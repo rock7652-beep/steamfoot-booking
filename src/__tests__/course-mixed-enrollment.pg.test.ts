@@ -111,6 +111,19 @@ let created=false;
   return {kind,storeId,fixed,free,waiting,actor,member,template,input,create,card,reserve};
  }
 
+ it("sports: waitlist and booking agree on qualified teachers for legacy cards",async()=>{
+  const f=await fixture("sports",1),session=await f.create(),card=await f.card(f.waiting);
+  const legacy={kind:"plan",durationMinutes:60,trialPrice:null,trialDuration:null,providerIds:[randomUUID()]};
+  const selected={...legacy,providerScope:"SELECTED"};
+  await db().coursePointPlan.update({where:{id:card.planId},data:{chargeSettings:legacy}});
+  await db().coursePointCard.update({where:{id:card.id},data:{chargeSettingsSnapshot:selected}});
+  const input={sessionId:session.id,customerIds:[f.waiting],cardId:card.id,requestKey:randomUUID()};
+  await expect(joinCourseWaitlist(f.member(f.waiting),input)).rejects.toThrow("此方案未開放所選授課人員");
+  expect(await db().courseWaitlistEntry.count({where:{sessionId:session.id}})).toBe(0);
+  await db().coursePointCard.update({where:{id:card.id},data:{chargeSettingsSnapshot:legacy}});
+  expect(await joinCourseWaitlist(f.member(f.waiting),input)).toMatchObject({position:1});
+ });
+
  for(const kind of ["sports","music"] as const){
   it.each(["OPEN","ASSIGNED","MIXED"] as const)(`${kind}: regular single classes ignore charge selection even with configured fees (%s)`,async mode=>{
    const f=await fixture(kind,3);
