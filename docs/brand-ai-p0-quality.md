@@ -131,3 +131,28 @@ checkpoint使用私有檔原子rename與單程序lock。正常跨日續跑只處
 本次推送僅供程式碼審查：不更新campaign的受評SHA、不觸發workflow_dispatch、不修改Environment、Secrets、workflow或Vercel部署設定。PR CI中的模型job只接受明確的workflow_dispatch，普通PR synchronize不會進入模型job；vercel.json對fix/brand-ai-p0-quality保持deploymentEnabled=false。新版本的多問題回答、前文傳遞及自然引導以fake驗證，真實模型品質尚未通過。
 
 本批推送前新增多問題同輪回答驗證：價格與試用可一起回答，並保持來源、前文及一次模型結果的接線；不代表真實模型語意已通過。推送前最終相關測試157項、TypeScript、變更檔ESLint及diff check通過。
+
+## 優惠跨截止時間修訂及待批准重測方案
+
+優惠截止文字改由`YEAR_END_OFFER_END - 1ms`搭配既有`toLocalDateStr`產生台灣最後有效日，與官網使用同一個exclusive cutoff；不再另寫日期。方案是否有效與加贈月數仍沿用官網helper。
+
+每次以相同問題與原profile重取核准知識版本：額度等待後、模型回傳後與fallback前若改變，回ERROR／KNOWLEDGE_CHANGED，不再用舊來源修正或補救。reply在稽核儲存與session檢查的await之後、開始LINE請求之前再核對版本，已過期則不發送。這涵蓋到期發生在quota、模型或持久化期間。檢查保證發送開始時資料有效；外部LINE排程或網路傳送後的顯示時刻無法由應用程式撤回，不能宣稱控制平台交付時間。
+
+本機測試涵蓋截止前1ms、截止當下、quota等待跨期、模型成功／失敗跨期與稽核儲存跨期，仍禁止過期知識及舊fallback。正常多問題、前文、資料隔離、去重及費控回歸照舊，不新增真實請求。
+
+### 唯讀帳本核對與限制
+
+原Run 46157867019的加密state與review檔案均保留。審閱封套由本機既有私鑰驗證GCM context後核對：13次呼叫對應12題FINISHED，來源SHA仍75b0b1e1；公開job摘要與封套同為70次／US$0.07896保守占用、halted。原checkpoint AES Secret未取出，因此本機沒有獨立解密state.enc；核對其密文hash與公開job／已驗證review的一致性，不冒稱已讀取全部內部狀態。密文hash保存在本機交付包，未改寫原檔。真正續跑前須由既有Secret環境再次解密驗證。
+
+目前仍是高風險停止，可執行額度0。保留70次預留時，同批100上限名目僅剩30次、US$0.92104；57次未用預留差額不自動釋放。跨日只改當日計數，同批占用不回補。無未經批准的checkpoint改寫、刪除歷史或新batch重設。
+
+### 建議下一次整批核准的精確範圍（本輪未執行）
+
+- 保留原13次實際紀錄、70次保守占用與原campaign的失敗結果／halt，不釋放57次差額。新修正版受評SHA須先固定並經審查，不能沿用舊candidate。
+- 第一組僅選既有題庫CS-17（年繳）、CS-08（實店）、CS-07（自然釐清）、CS-40（多問題）、CS-22（前文理解）；最多10次含修正、並行1，保守新增US$0.01128。同batch累計最多80次／US$0.09024，保留20次名目重測餘額。不把5題成功宣稱35題通過。
+- 僅批准後才可建立同batch的受限retest授權及對帳確認狀態：綁定原run、密文hash、原受評SHA與新受評SHA、批准題目及10次上限；保留原halt／帳本，僅對此已審查retest放行。必須拒絕錯誤hash、舊世代、重複確認或額度漂移，並以既有state key加密保存新checkpoint。
+- 現有runner只有halt後拒絕，沒有對帳放行入口；上述對帳狀態轉移仍需最小程式實作與測試，不能以手動刪halt或直接重跑代替。本次不修改workflow、campaign或checkpoint來假裝已可執行。下一次批准須明列此工程與受限狀態寫入，實作測試及來源審查通過後才可發出模型job。
+- GitHub既有Environment仍需本人核准新Secret job；不重建Environment、不換Key、不部署Vercel。批次結束／失敗即停止，保留用量與結果，不自動擴大到其餘20次。
+- 若優先組通過，剩餘20次最多保守覆蓋10題；在不釋放原預留的前提下，不能保證本批完成其餘23題並達34/35。完整35題發布門檻維持，不足時另外提交可證明未發出呼叫的預留對帳方案，不降低門檻或偷換為5題驗收。
+
+本輪本機驗證：162項品牌／評估器回歸及30項一次性PostgreSQL 17.6額度／V2整合通過；TypeScript、變更檔ESLint、diff check通過。全程fake transport；真實模型呼叫新增0。本輪推送不會執行模型job，campaign受評SHA仍保持舊值以阻止未審查新版被誤測。

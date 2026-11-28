@@ -9,6 +9,8 @@ import type { BrandAiStage, BrandAiDiagnostics } from "./brand-ai-diagnostics";
 import { prisma } from "@/lib/db";
 import { replySteamButlerMessage } from "@/lib/line";
 import { selectBrandAiAnswer, type BrandAiEnv } from "./brand-ai-provider";
+import { brandKnowledge } from "./brand-ai-knowledge";
+import { emptyBrandProfile } from "./brand-ai-dialogue";
 import {
   reserveBrandAiCall,
   releaseBrandAiCall,
@@ -197,6 +199,16 @@ export async function handleBrandAiText(
         outcome: "ERROR",
         code: "SAFETY_OR_SESSION_STALE",
         stage: "memory",
+      });
+      return;
+    }
+    // Recheck after storage/session awaits, immediately before starting LINE delivery.
+    // A valid generation can become stale while persisting its audit record.
+    if (answer.knowledgeVersion && answer.knowledgeVersion !== brandKnowledge(
+      input.text + JSON.stringify(memory?.profile ?? emptyBrandProfile),
+    ).version) {
+      log("brand_ai_suppressed", {
+        outcome: "ERROR", code: "KNOWLEDGE_CHANGED", stage: "delivery",
       });
       return;
     }

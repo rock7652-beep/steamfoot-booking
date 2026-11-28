@@ -5,6 +5,7 @@ import { BOOKING_TYPES } from "@/lib/public-booking-types";
 import { trialGuides } from "@/lib/trial-guides";
 import { PUBLIC_GUIDES, guidePath } from "@/lib/public-guides";
 import {
+  YEAR_END_OFFER_END,
   PUBLIC_PRICING_PLANS,
   PUBLIC_MONTHLY_SUBSCRIPTION_COPY,
   getPublicPricingOffer,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/public-marketing-copy";
 import { ALLIANCE_BRANCH_PRICING_COPY } from "@/lib/alliance-subscription";
 import { PUBLIC_STORE_CASES } from "@/lib/public-store-cases";
+import { toLocalDateStr } from "@/lib/date-utils";
 import { BRAND_AI_FAQ } from "@/lib/brand-ai-faq";
 
 export type BrandKnowledge = {
@@ -41,6 +43,7 @@ const source = (
 export function brandKnowledge(query: string, now = Date.now()) {
   const offer = getPublicPricingOffer(now),
     addons = getPublicAddonOffer(now);
+  const offerLastDate = toLocalDateStr(new Date(YEAR_END_OFFER_END - 1)).replaceAll("-", "/");
   const bonusMonths = getPublicOfferHighlights(now).bonusMonths;
   const moduleKeywords: Record<string, RegExp> = {
     beauty: /beauty|美容|美業|美甲|美睫|按摩|SPA/iu,
@@ -104,7 +107,7 @@ export function brandKnowledge(query: string, now = Date.now()) {
         `plan-${plan.id}`,
         plan.name,
         "/pricing",
-        `${plan.audience}；${plan.purpose}。月繳每期 NT$${plan.monthly}，12期合計 NT$${plan.annual}；最低承諾12個月，不含年繳贈送。年繳 NT$${plan.annual} 一次繳清，使用${offer.months}個月${bonusMonths > 0 ? `（含加贈${bonusMonths}個月）` : ""}。${offer.active ? "年繳贈送優惠至2026/12/31（台灣時間），自正式啟用起算。" : "目前沒有核准的年繳贈送優惠。"}\n${plan.benefits.join("；")}`,
+        `${plan.audience}；${plan.purpose}。月繳每期 NT$${plan.monthly}，12期合計 NT$${plan.annual}；最低承諾12個月，不含年繳贈送。年繳 NT$${plan.annual} 一次繳清，使用${offer.months}個月${bonusMonths > 0 ? `（含加贈${bonusMonths}個月）` : ""}。${offer.active ? `年繳贈送優惠至${offerLastDate}（台灣時間），自正式啟用起算。` : "目前沒有核准的年繳贈送優惠。"}\n${plan.benefits.join("；")}`,
       ),
     ),
     ...relevantModules.map((module) => ({

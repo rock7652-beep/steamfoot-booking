@@ -99,9 +99,10 @@ export async function selectBrandAiAnswer(
       ...(termKind ? { termKind } : {}),
     });
   };
-  const knowledge = dialogue
-    ? brandKnowledge(question + JSON.stringify(profile))
-    : null;
+  const knowledgeQuery = question + JSON.stringify(profile);
+  const knowledge = dialogue ? brandKnowledge(knowledgeQuery) : null;
+  const knowledgeChanged = () => knowledge !== null &&
+    brandKnowledge(knowledgeQuery).version !== knowledge.version;
   diagnostics.availableSourceIds = knowledge
     ? knowledge.sources.map((s) => s.id)
     : BRAND_AI_FAQ.map((s) => s.id);
@@ -207,6 +208,10 @@ export async function selectBrandAiAnswer(
         if (!(await Promise.race([beforeRequest(attempt), expired]))) {
           fail(attempt, "budget", "CALL_NOT_AUTHORIZED");
           break;
+        }
+        if (knowledgeChanged()) {
+          fail(attempt, "validation", "KNOWLEDGE_CHANGED");
+          return result;
         }
         if (controller.signal.aborted || performance.now() >= deadline) {
           fail(attempt, "budget", "DEADLINE");
@@ -316,6 +321,10 @@ export async function selectBrandAiAnswer(
         result.outputTokens = null;
         break;
       }
+      if (knowledgeChanged()) {
+        fail(attempt, "validation", "KNOWLEDGE_CHANGED");
+        return result;
+      }
       try {
         output = JSON.parse(
           parsed.output
@@ -379,6 +388,10 @@ export async function selectBrandAiAnswer(
       }
     }
     if (knowledge && (validationFailed || diagnostics.attempts > 0)) {
+      if (knowledgeChanged()) {
+        fail(diagnostics.attempts, "validation", "KNOWLEDGE_CHANGED");
+        return result;
+      }
       const fallback = brandAiSafeFallback(
         question,
         knowledge.sources,

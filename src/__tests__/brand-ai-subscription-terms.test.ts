@@ -6,6 +6,8 @@ import {
 } from "@/server/services/brand-ai-dialogue";
 import { brandAiTermKind } from "@/server/services/brand-ai-diagnostics";
 import { selectBrandAiAnswer } from "@/server/services/brand-ai-provider";
+import { YEAR_END_OFFER_END } from "@/lib/public-pricing-offer";
+import { toLocalDateStr } from "@/lib/date-utils";
 
 const activeAt = Date.parse("2026-11-28T12:00:00+08:00");
 const profile = {
@@ -34,6 +36,49 @@ const transport = (text: string) =>
     }],
   }));
 afterEach(() => vi.useRealTimers());
+
+it("derives the last eligible Taiwan date from the public exclusive cutoff", () => {
+  const before = brandKnowledge("年繳", YEAR_END_OFFER_END - 1);
+  const expected = toLocalDateStr(new Date(YEAR_END_OFFER_END - 1)).replaceAll("-", "/");
+  expect(before.sources.find((s) => s.id === "plan-BASIC")!.text)
+    .toContain(`優惠至${expected}（台灣時間）`);
+  const after = brandKnowledge("年繳", YEAR_END_OFFER_END);
+  expect(after.sources.find((s) => s.id === "plan-BASIC")!.text)
+    .not.toContain("加贈2個月");
+  expect(after.version).not.toBe(before.version);
+});
+
+it("does not call the model when quota authorization crosses the cutoff", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(YEAR_END_OFFER_END - 1);
+  const fake = transport(bonusAnswer);
+  const result = await selectBrandAiAnswer("基本版年繳優惠",
+    { BRAND_AI_VERSION: "2", OPENAI_API_KEY: "synthetic" }, fake, async () => {
+      vi.setSystemTime(YEAR_END_OFFER_END);
+      return true;
+    });
+  expect(fake).not.toHaveBeenCalled();
+  expect(result.outcome).toBe("ERROR");
+  expect(result.diagnostics?.failures.at(-1)?.code).toBe("KNOWLEDGE_CHANGED");
+});
+
+it.each([false, true])("does not return stale generated/fallback offers after transport crosses cutoff (%s)", async (reject) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(YEAR_END_OFFER_END - 1);
+  const fake = transport(bonusAnswer);
+  const delayed = vi.fn<typeof fetch>(async (...args) => {
+    vi.setSystemTime(YEAR_END_OFFER_END);
+    if (reject) throw Error("synthetic transport failure");
+    return fake(...args);
+  });
+  const result = await selectBrandAiAnswer("基本版年繳優惠",
+    { BRAND_AI_VERSION: "2", OPENAI_API_KEY: "synthetic" }, delayed, async () => true);
+  expect(result.outcome).toBe("ERROR");
+  expect(result.text).not.toContain("加贈");
+  expect(result.diagnostics?.route).toBe("uncertain");
+  expect(result.diagnostics?.failures.at(-1)?.code).toBe("KNOWLEDGE_CHANGED");
+  expect(delayed).toHaveBeenCalledTimes(1);
+});
 
 it("accepts the public annual bonus without permitting model-invented arithmetic", () => {
   const sources = brandKnowledge("基本版年繳和月繳有什麼差別？", activeAt).sources;
