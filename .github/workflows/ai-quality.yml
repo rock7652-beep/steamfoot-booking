@@ -2,6 +2,13 @@ name: Shared AI quality
 
 on:
   workflow_call:
+    secrets:
+      AI_QUALITY_OPENAI_API_KEY:
+        description: Preview-only API Key; resolved by the protected Environment
+        required: true
+      AI_QUALITY_STATE_KEY:
+        description: Existing encrypted checkpoint Key from the same Environment
+        required: true
     inputs:
       mode:
         description: initialize once or evaluate using the fixed checkpoint
@@ -50,6 +57,23 @@ jobs:
           else
             echo 'AI quality disabled; no model calls.'
           fi
+
+      - name: Verify named test Secret bindings
+        if: steps.ready.outputs.enabled == '1'
+        env:
+          AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
+          AI_QUALITY_STATE_KEY: ${{ secrets.AI_QUALITY_STATE_KEY }}
+        run: |
+          node <<'NODE'
+          const names = ['AI_QUALITY_OPENAI_API_KEY', 'AI_QUALITY_STATE_KEY'];
+          const missing = names.filter((name) => !process.env[name]?.trim());
+          if (missing.length) {
+            console.error(JSON.stringify({ stage: 'secret-bindings', code: 'TEST_SECRET_BINDING_MISSING', missing }));
+            process.exitCode = 1;
+          } else {
+            console.log('TEST_SECRET_BINDINGS_PRESENT');
+          }
+          NODE
 
       - name: Trusted harness checkout
         if: steps.ready.outputs.enabled == '1'

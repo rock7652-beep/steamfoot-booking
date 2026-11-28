@@ -73,6 +73,11 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode != 'preflight'
     needs: ai-quality-admission
     uses: ./.github/workflows/ai-quality.yml
+    # Environment-only secrets must still be passed by name across workflow_call.
+    # The called job's protected Environment supplies their values after approval.
+    secrets:
+      AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
+      AI_QUALITY_STATE_KEY: ${{ secrets.AI_QUALITY_STATE_KEY }}
     with:
       mode: ${{ inputs.quality_mode }}
       campaign: ${{ inputs.campaign }}

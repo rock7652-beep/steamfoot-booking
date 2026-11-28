@@ -1,5 +1,5 @@
 {
-  "phase": "TRUE_MODEL_EVALUATION_PENDING_OWNER_SETTINGS",
+  "phase": "INITIALIZATION_SECRET_CONTRACT_FIX_LOCAL_PASSED",
   "date": "2026-11-28",
   "pr": 1602,
   "baselineSha": "596e229c8c3b1c105463977dd08f6182344531d2",
@@ -68,5 +68,33 @@
     "retestCalls": 30,
     "batchBudgetUsd": 1
   },
-  "actual35CasesEvaluated": 0
+  "actual35CasesEvaluated": 0,
+  "secretBindingFix": {
+    "failedRun": 46154136766,
+    "job": 141007083915,
+    "actualFailure": {
+      "stage": "precheck",
+      "code": "SETTING_MISSING:OPENAI_API_KEY"
+    },
+    "observedBindings": {
+      "OPENAI_API_KEY": "empty",
+      "AI_QUALITY_STATE_KEY": "empty"
+    },
+    "artifacts": 0,
+    "modelCalls": 0,
+    "rootCause": "Caller omitted named Environment secret forwarding and callee workflow_call secret contract",
+    "officialRule": "https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows",
+    "change": "Exactly two named secrets; required declarations; pre-check before checkout/npm",
+    "broadInheritance": false,
+    "existingSettingsChanged": false,
+    "localTests": {
+      "focusedPassed": 28,
+      "typescript": "passed",
+      "eslint": "passed",
+      "callerCalleeYaml": "validated",
+      "actualPrecheck": "local Git, crypto and corpus checks; network forbidden",
+      "safetyNegatives": "empty/missing/invalid keys and dirty candidate still refused"
+    },
+    "cloudValidation": "pending owner-approved new initialization; original run not rerun"
+  }
 }

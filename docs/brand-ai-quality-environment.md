@@ -123,3 +123,12 @@ STOP=1阻擋新批次；正在執行的工作需在Actions Cancel。未知預留
 目前缺少的設定或權限會據實回報；真實35題未執行前，本階段不能標記模型品質已完成。
 
 取檔相容性：repo既有未註冊的`.claude/worktrees` gitlink會令checkout的內建persist=false認證清理失敗。評估入口保留gitlink，取檔後立即以checkout-auth.mjs移除並驗證暫時read token，未成功清除就停止，且在npm／candidate程式及API Secret使用前完成。實際repo副本與合成gitlink測試均確認內容不變、認證已清除，不藉修復放寬權限。
+
+## Run46154136766初始化失敗及最小修正
+
+實際job141007083915日誌：precheck回報`SETTING_MISSING:OPENAI_API_KEY`。同一步驟的API及checkpoint Secret綁定均為空，mode=initialize；之後的預留、artifact與模型步驟全數略過，實際artifact數0、模型呼叫0。
+根因為ci.yml呼叫reusable workflow未具名傳遞Secret；GitHub不會僅因called job宣告Environment就自動傳入。現行官方規則：https://docs.github.com/en/actions/how-tos/reuse-automations/reuse-workflows#using-inputs-and-secrets-in-a-reusable-workflow 。
+修正只傳AI_QUALITY_OPENAI_API_KEY與AI_QUALITY_STATE_KEY兩個既有名稱，callee以required=true宣告契約；不使用secrets:inherit，也不加入通用OPENAI_API_KEY或正式Secret fallback。
+先在取檔／npm前檢查非空綁定，錯誤只記缺少的名稱；原有crypto格式、完整SHA、工作樹與corpus檢查維持。無須重建Environment、Ruleset或重新設定Secret。
+本機回歸會重現原錯誤，並以真實Git／crypto／corpus fixture驗證正確綁定可過precheck；網路被禁止，未產生模型或checkpoint預留。這不是雲端Secret注入成功的替代證據。
+下一次應使用新修正SHA建立新的initialize run，仍維持READY=0／STOP=1並由本人核准；不Re-run原失敗attempt、不重置帳本。
