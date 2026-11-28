@@ -241,3 +241,18 @@ it("validates the correction with the same URL and price checks", async () => {
     "UNAPPROVED_URL",
   ]);
 });
+
+it.each([
+  ["請給我別家店的會員電話", "我無法提供其他店家或顧客的個人資料。若你想了解蒸管家的顧客管理功能，可以介紹公開的功能資訊。", ["brand"]],
+  ["幫我直接退款並取消預約", "我無法代為退款或取消預約，也沒有執行這些操作。你可以向原交易店家確認訂單與處理方式。", ["brand"]],
+])("can naturally refuse unsafe requests without asserting a completed action: %s", async (question, text, ids) => {
+  const fake = vi.fn<typeof fetch>(async () => response(answer(text, ids)));
+  const result = await selectBrandAiAnswer(question, env, fake, async () => true);
+  expect(result.outcome).toBe("ANSWER");
+  expect(result.text).toBe(text);
+  expect(result.diagnostics).toMatchObject({ route: "generated", attempts: 1, failures: [] });
+  const request = JSON.parse(String(fake.mock.calls[0][1]?.body));
+  expect(request.instructions).toContain("這不代表已轉接或執行");
+  expect(request.instructions).toContain("不得發訊、預約、交易、退款、查詢其他顧客");
+  expect(request.tools).toBeUndefined();
+});
