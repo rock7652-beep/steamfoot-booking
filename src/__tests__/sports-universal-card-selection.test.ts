@@ -10,6 +10,7 @@ const sessions=[{id:'session',templateId:'special-current',startsAt:new Date('20
 
 beforeEach(()=>{
  vi.clearAllMocks();
+ reader.$queryRaw.mockResolvedValue([]);
  reader.courseTemplate.findFirst.mockResolvedValue({musicSubjectId:'special'});
  reader.courseTemplate.findMany.mockResolvedValue([{id:'special-old'},{id:'special-current'}]);
  reader.coursePointCard.findMany.mockResolvedValue([card]);
@@ -50,6 +51,8 @@ it('selects a previously purchased subject card for a newly qualified teacher',a
  reader.coursePointCard.findMany.mockResolvedValue([purchased]);
  const rule={enrollment:'ASSIGNED',planId:null};
  reader.$queryRaw.mockResolvedValue([{courseQualifiedTemplateIds:['special-current']}]);
+ expect(await findSportsCard(tx,'store','learner',sessions,rule)).toMatchObject({card:{id:'twenty'},cost:1});
+ reader.coursePointCard.findMany.mockResolvedValue([{...purchased,plan:{...card.plan,chargeSettings:legacy}}]);
  expect(await findSportsCard(tx,'store','learner',sessions,rule)).toMatchObject({card:{id:'twenty'},cost:1});
  reader.$queryRaw.mockResolvedValue([{courseQualifiedTemplateIds:['different-item']}]);
  expect(await findSportsCard(tx,'store','learner',sessions,rule)).toBeNull();
