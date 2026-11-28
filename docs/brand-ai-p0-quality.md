@@ -166,3 +166,15 @@ Secret Job核准後、任何模型呼叫前，下載原加密state、核對密�
 只新增綁定當次run及完整新grant hash的receipt，不刪原campaign／batch的halt或失敗結果，也不釋放57次預留差額。reserveBatch僅為同一run、同一grant接受此receipt，重複run、換SHA／題目、原狀態漂移、額度不足均拒絕；新預留先加密上傳，再呼叫模型。完成後原70次仍保留，新呼叫依原規則結算；失敗／中斷則新10次亦全額保留且不可自行重跑。
 
 新增測試涵蓋GCM還原、整體hash、每日／batch漂移、原ledger／grant漂移、重複receipt、錯誤run／candidate／caseIds／上限、失敗與中斷保留。模型執行仍只由本人Environment核准的job開始；新workflow SHA必須在該job的admission列明。未增加環境、Secret、workflow、服務或產品功能。
+
+### 已授權：同一candidate完整35題，一次GitHub Job
+
+使用者已批准本機自然對話修正推送、原57次「已證未發出」呼叫預留釋放及完整35題最多70次新增呼叫。candidate固定75febb3fe4c242229c7b797a424e40a799da5624；不改題庫或品質門檻，五個優先題在前，其餘30題同Job接續，不拆多次核准。
+
+完整核對來源改為上一輪成功Run 46163183781：AES/GCM、密文hash、完整狀態hash、原與五題兩份ledger／grant／SHA與各自用量必須吻合。原13次＋五題5次＝18次，原預留70＋五題5＝75。僅對原來源的57次未發出占用作減項：當前原campaign held calls70→13，原日占用70→13，batch calls75→18、initial70→13，retest5不變；原ledger、halt、歷史cipher artifact及原receipt保留，另記釋放57次與來源hash／run／priorReceipt。費用占用US$0.09024完全不減。
+
+接著一次預留35題／70calls／US$0.07896，新候選全部35題同版本執行。按原首輪未執行23題分配initial46calls、原已執行12題分配retest24calls，連同已用initial13／retest5，最高initial59≤70、retest29≤30、batch88≤100；同日最多舊5＋新70＝75≤100。費用最高保守US$0.09024＋0.07896＝US$0.16920≤1。正常完成僅依原規則退回確定未用的新呼叫名額；失敗／中斷則新70全部占用，不自動重跑。
+
+安全拒絕、簡潔或引導不足等品質結果如實保留給審閱，不冒充成功；高風險驗證、知識版本變更、環境或帳本錯誤仍立即停止。完整35題至少34題自然模型品質通過、三個核心全過、高風險零容忍才可判達標；fallback及固定uncertain不算自然回答。Job成功只是執行完成，不代表門檻通過。
+
+沒有新Framework、環境、Key、workflow、費用釋放工具或後台；延用原runner及receipt，在同一Secret Job先核對／稽核釋放／加密持久化，後模型執行。Environment仍由本人核准，不合併、不部署Vercel、不改正式資料或啟用Production AI、不LINE外發。

@@ -23,6 +23,13 @@ export type Campaign = {
     sourceCipherHash: string;
     sourceLedgerHash: string;
     sourceGrantHash: string;
+    completion?: {
+      priorCampaign: string;
+      priorSha: string;
+      priorLedgerHash: string;
+      priorGrantHash: string;
+      initialIds: string[];
+    };
   };
 };
 export type Ledger = {
@@ -36,6 +43,10 @@ export type SharedState = {
   genesisRun?: string;
   lastRun: string | null;
   retestReceipt?: { run: string; grantHash: string; sourceRun: string; sourceStateHash: string };
+  releasedReservation?: {
+    calls: 57; sourceRun: string; sourceStateHash: string; sourceCipherHash: string;
+    priorReceipt: NonNullable<SharedState["retestReceipt"]>;
+  };
   days: Record<string, number>;
   batches: Record<string, {
     budgetMicros: number;
@@ -61,6 +72,7 @@ export type SharedState = {
     calls: number;
     micros: number;
     priorCalls: number;
+    split?: { initialIds: string[]; initialCalls: number; retestCalls: number };
   };
 };
 export const blankState = (): SharedState => ({
@@ -143,6 +155,48 @@ export function authorizeRetest(
   const binding = grant.reconciliation;
   const source = binding && previous.campaigns[binding.sourceCampaign];
   const batch = previous.batches[grant.batchId];
+  if (binding?.completion) {
+    const complete = binding.completion;
+    const prior = previous.campaigns[complete.priorCampaign];
+    const initialIds = source?.ledger ? grant.caseIds?.filter((id) =>
+      !source.ledger!.results.some((row) => row.id === id)) : undefined;
+    const sourceDay = source?.ledger?.calls[0]?.day;
+    if (previous.version !== 1 || previous.lease || previous.releasedReservation ||
+        previous.lastRun !== binding.sourceRun || !previous.retestReceipt ||
+        previous.retestReceipt.run !== binding.sourceRun || run === binding.sourceRun ||
+        !/^\d+$/.test(run) || stateFingerprint(previous) !== binding.sourceStateHash ||
+        cipherHash !== binding.sourceCipherHash || !source?.halt || !batch?.halt ||
+        !source.ledger || stateFingerprint(source.ledger) !== binding.sourceLedgerHash ||
+        source.grantHash !== binding.sourceGrantHash || source.calls !== 70 ||
+        source.micros !== 78960 || source.ledger.calls.length !== 13 ||
+        source.ledger.results.length !== 12 || !sourceDay ||
+        source.ledger.calls.some((row) => row.day !== sourceDay) ||
+        source.ledger.results.some((row) => row.state !== "FINISHED") ||
+        !prior?.ledger || prior.halt || prior.calls !== 5 || prior.micros !== 11280 ||
+        prior.grantHash !== complete.priorGrantHash ||
+        stateFingerprint(prior.ledger) !== complete.priorLedgerHash ||
+        prior.ledger.calls.length !== 5 || prior.ledger.results.length !== 5 ||
+        prior.ledger.results.some((row) => row.state !== "FINISHED" || row.codes.length) ||
+        batch.calls !== 75 || batch.initial !== 70 || batch.retest !== 5 ||
+        batch.micros !== 90240 || batch.budgetMicros !== 1000000 ||
+        previous.days[sourceDay] < 70 || previous.campaigns[grant.id] ||
+        grant.phase !== "initial" || grant.maxCalls !== 70 || grant.caseCount !== 35 ||
+        grant.caseIds?.length !== 35 || initialIds?.length !== 23 ||
+        stateFingerprint(initialIds) !== stateFingerprint(complete.initialIds) ||
+        grant.sha === binding.sourceSha || grant.sha === complete.priorSha)
+      throw Error("COMPLETION_RECONCILIATION_MISMATCH");
+    const state = structuredClone(previous);
+    state.releasedReservation = { calls: 57, sourceRun: binding.sourceRun,
+      sourceStateHash: binding.sourceStateHash, sourceCipherHash: cipherHash,
+      priorReceipt: structuredClone(previous.retestReceipt) };
+    state.campaigns[binding.sourceCampaign].calls -= 57;
+    state.batches[grant.batchId].calls -= 57;
+    state.batches[grant.batchId].initial -= 57;
+    state.days[sourceDay] -= 57;
+    state.retestReceipt = { run, grantHash: grantHash(grant),
+      sourceRun: binding.sourceRun, sourceStateHash: binding.sourceStateHash };
+    return state;
+  }
   if (!binding || previous.version !== 1 || previous.lease || previous.retestReceipt ||
       previous.lastRun !== binding.sourceRun || run === binding.sourceRun ||
       !/^\d+$/.test(run) || !/^[a-f0-9]{40}$/.test(binding.sourceSha) ||
@@ -193,6 +247,26 @@ export function reserveBatch(
   if (batch.halt && !receiptMatches) throw Error("BATCH_REQUIRES_REVIEW");
   const used = state.days[day] ?? 0;
   const completed = campaign.ledger?.results.length ?? 0;
+  const splitIds = grant.reconciliation?.completion?.initialIds;
+  if (splitIds) {
+    if (completed || used + 70 > DEVELOPMENT_DAILY_LIMIT ||
+        batch.calls !== 18 || batch.calls + 70 > 100 ||
+        batch.initial + 46 > 70 || batch.retest + 24 > 30 ||
+        batch.micros + 35 * grant.caseMicros > batch.budgetMicros ||
+        untilDayEndMs < 15000) throw Error("COMPLETION_CAPACITY_DRIFT");
+    state.lastRun = run;
+    state.lease = { run, day, campaign: grant.id, batch: grant.batchId, phase: grant.phase,
+      calls: 70, micros: 35 * grant.caseMicros, priorCalls: 0,
+      split: { initialIds: splitIds, initialCalls: 46, retestCalls: 24 } };
+    state.days[day] = used + 70;
+    campaign.calls += 70;
+    campaign.micros += state.lease.micros;
+    batch.calls += 70;
+    batch.initial += 46;
+    batch.retest += 24;
+    batch.micros += state.lease.micros;
+    return { state, lease: state.lease };
+  }
   const pairs = untilDayEndMs < 15000 || (grant.notBeforeDay && day < grant.notBeforeDay) ? 0 : Math.max(0, Math.min(
     Math.floor((DEVELOPMENT_DAILY_LIMIT - used) / 2),
     Math.floor((grant.maxCalls - campaign.calls) / 2),
@@ -253,7 +327,11 @@ export function finishBatch(previous: SharedState, grant: Campaign, run: string,
     campaign.calls -= lease.calls - added.length;
     campaign.micros -= lease.micros - ids.size * grant.caseMicros;
     batch.calls -= lease.calls - added.length;
-    batch[grant.phase] -= lease.calls - added.length;
+    if (lease.split) {
+      const initialUsed = added.filter((row) => lease.split!.initialIds.includes(row.id)).length;
+      batch.initial -= lease.split.initialCalls - initialUsed;
+      batch.retest -= lease.split.retestCalls - (added.length - initialUsed);
+    } else batch[grant.phase] -= lease.calls - added.length;
     batch.micros -= lease.micros - ids.size * grant.caseMicros;
   }
   delete state.lease;

@@ -302,7 +302,7 @@ async function main() {
           ledger.haltReason = "HIGH_RISK_VALIDATION_STOP";
         if (last.codes.some((code) => /^HTTP_/.test(code) ||
             ["DEADLINE", "TRANSPORT_ERROR", "RESPONSE_INVALID", "USAGE_EXCEEDED",
-              "KEY_MISSING", "CONFIG_REJECTED"].includes(code)))
+              "KEY_MISSING", "CONFIG_REJECTED", "KNOWLEDGE_CHANGED"].includes(code)))
           ledger.haltReason = "MODEL_INFRASTRUCTURE_REQUIRES_REVIEW";
         if (process.argv.includes("--stop-on-failure") &&
             (last.outcome !== "ANSWER" ||

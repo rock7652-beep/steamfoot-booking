@@ -39,6 +39,13 @@ function campaign(): Campaign {
     if (!original || original.sha !== grant.reconciliation.sourceSha ||
         digest(JSON.stringify(original)) !== grant.reconciliation.sourceGrantHash)
       throw Error("SOURCE_GRANT_NOT_REVIEWED");
+    if (grant.reconciliation.completion) {
+      const complete = grant.reconciliation.completion;
+      const prior = manifest.campaigns.find((row: Campaign) => row.id === complete.priorCampaign);
+      if (!prior || prior.sha !== complete.priorSha ||
+          digest(JSON.stringify(prior)) !== complete.priorGrantHash)
+        throw Error("PRIOR_GRANT_NOT_REVIEWED");
+    }
   }
   return grant;
 }
@@ -192,18 +199,22 @@ async function main() {
     let state = await previousState(key);
     if (grant.reconciliation) {
       state = authorizeRetest(state, grant, env("GITHUB_RUN_ID"), previousCipherHash ?? "");
-      console.log(JSON.stringify({ stage: "RETEST_RECONCILIATION_VERIFIED",
+      console.log(JSON.stringify({ stage: grant.reconciliation.completion
+        ? "COMPLETION_RECONCILIATION_VERIFIED" : "RETEST_RECONCILIATION_VERIFIED",
         sourceRun: grant.reconciliation.sourceRun,
         sourceStateHash: grant.reconciliation.sourceStateHash,
         sourceLedgerHash: grant.reconciliation.sourceLedgerHash,
         sourceSha: grant.reconciliation.sourceSha, candidateSha: grant.sha,
-        recordedCalls: 13, originalHeldCalls: 70, originalHeldMicros: 78960,
-        originalHaltPreserved: true, caseIds: grant.caseIds, maxNewCalls: 10 }));
+        recordedCalls: grant.reconciliation.completion ? 18 : 13,
+        releasedUnusedCalls: grant.reconciliation.completion ? 57 : 0,
+        currentHeldCalls: grant.reconciliation.completion ? 18 : 70,
+        preservedHeldMicros: grant.reconciliation.completion ? 90240 : 78960,
+        originalHaltPreserved: true, caseIds: grant.caseIds, maxNewCalls: grant.maxCalls }));
     }
     const day = toLocalDateStr();
     const batch = reserveBatch(state, grant, env("GITHUB_RUN_ID"), day,
       dayRange(day).end.getTime() + 1 - Date.now());
-    if (grant.reconciliation && batch.lease?.calls !== 10)
+    if (grant.reconciliation && batch.lease?.calls !== grant.maxCalls)
       throw Error("RETEST_CAPACITY_DRIFT_NO_CALLS");
     privateWrite(privateState, batch.state);
     if (batch.state.campaigns[grant.id].ledger)
@@ -231,7 +242,7 @@ async function main() {
       "--batch-calls", String(state.lease.calls), "--expected-day", state.lease.day,
       "--batch-cases", String(state.lease.calls / 2),
       ...(grant.caseIds ? ["--case-ids", grant.caseIds.join(",")] : []),
-      ...(grant.reconciliation ? ["--stop-on-failure"] : []),
+      ...(grant.reconciliation && !grant.reconciliation.completion ? ["--stop-on-failure"] : []),
       "--ledger", privateLedger,
     ], { cwd: resolve(root, "candidate"), env: childEnv, stdio: "pipe", timeout: 600000 });
     // Do not forward exception text, stdout or stderr from secret-bearing candidate code.
