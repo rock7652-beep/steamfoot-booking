@@ -11,9 +11,10 @@ export function sportsCardCoachCheck(tx:Pick<Prisma.TransactionClient,"$queryRaw
   const {coachId,templateId}=session;
   if(!charge.success||!coachId)return false;
   const current=courseChargeSettings.safeParse(card.plan?.chargeSettings);
-  if(charge.data.providerScope!==undefined||!current.success||current.data.providerScope!=="QUALIFIED"){
+  if(charge.data.providerScope!==undefined||!current.success||current.data.providerScope==="SELECTED"){
    return courseChargeAllowsProvider(charge.data,coachId);
   }
+  if(current.data.providerScope===undefined&&courseChargeAllowsProvider(charge.data,coachId))return true;
   // A legacy list predates qualification-based plans. Check the scheduled item
   // against the same confirmed staff qualifications used when scheduling it.
   let staff=qualifications.get(coachId);
