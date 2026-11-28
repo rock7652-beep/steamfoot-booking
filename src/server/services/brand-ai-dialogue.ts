@@ -195,7 +195,7 @@ export function parseBrandDialogue(
       (m) => m[0].replace(/年|月|-/g, "/").replace(/日/g, ""),
     );
   if (dates(text).some((date) => !dates(evidence).includes(date)))
-    throw Error("UNAPPROVED_TERMS");
+    throw Error("UNAPPROVED_TERMS", { cause: "date" });
   if (/[零一二三四五六七八九十百千萬]+(?:元|塊)/u.test(text))
     throw Error("UNVERIFIABLE_PRICE");
   const durations = (s: string) =>
@@ -206,7 +206,7 @@ export function parseBrandDialogue(
     ].map((m) => m[1] + m[2]);
   const approvedDurations = new Set(durations(evidence));
   if (durations(text).some((d) => !approvedDurations.has(d)))
-    throw Error("UNAPPROVED_TERMS");
+    throw Error("UNAPPROVED_TERMS", { cause: "duration" });
   for (const claim of [
     "終身免費",
     "無條件退款",

@@ -13,6 +13,7 @@ export type BrandAiDiagnostic = {
   stage: BrandAiStage;
   code: string;
   sourceIds: string[];
+  termKind?: "date" | "duration";
 };
 export type BrandAiDiagnostics = {
   model: string;
@@ -46,4 +47,12 @@ export function brandAiValidationCode(error: unknown) {
   return error instanceof Error && validationCodes.has(error.message)
     ? error.message
     : "OUTPUT_SCHEMA";
+}
+/** Allowlisted reason only; never copy rejected customer/model text into logs. */
+export function brandAiTermKind(error: unknown): "date" | "duration" | undefined {
+  return error instanceof Error &&
+    error.message === "UNAPPROVED_TERMS" &&
+    (error.cause === "date" || error.cause === "duration")
+    ? error.cause
+    : undefined;
 }

@@ -1,0 +1,107 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { brandKnowledge } from "@/server/services/brand-ai-knowledge";
+import {
+  emptyBrandProfile,
+  parseBrandDialogue,
+} from "@/server/services/brand-ai-dialogue";
+import { brandAiTermKind } from "@/server/services/brand-ai-diagnostics";
+import { selectBrandAiAnswer } from "@/server/services/brand-ai-provider";
+
+const activeAt = Date.parse("2026-11-28T12:00:00+08:00");
+const profile = {
+  industry: "beauty" as const,
+  staffCount: 2,
+  storeCount: 1,
+  mode: "appointment" as const,
+  needs: ["booking" as const],
+  plan: "BASIC" as const,
+};
+const choice = (answer: string) => ({
+  action: "answer",
+  answer,
+  sourceIds: ["plan-BASIC"],
+  profile,
+});
+const bonusAnswer =
+  "基本版年繳 NT$17,760，使用14個月，含加贈2個月；優惠至2026/12/31（台灣時間），自正式啟用起算。月繳每期 NT$1,480，共12期，最低承諾12個月，不含年繳贈送。";
+const transport = (text: string) =>
+  vi.fn<typeof fetch>(async () => Response.json({
+    status: "completed",
+    usage: { input_tokens: 3000, output_tokens: 150 },
+    output: [{
+      type: "message",
+      content: [{ type: "output_text", text: JSON.stringify(choice(text)) }],
+    }],
+  }));
+afterEach(() => vi.useRealTimers());
+
+it("accepts the public annual bonus without permitting model-invented arithmetic", () => {
+  const sources = brandKnowledge("基本版年繳和月繳有什麼差別？", activeAt).sources;
+  expect(parseBrandDialogue(choice(bonusAnswer), sources, emptyBrandProfile)?.text)
+    .toBe(bonusAnswer);
+  // A plan source with no explicit bonus cannot authorize the claim on its own.
+  const withoutBonus = sources.map((s) => ({
+    ...s,
+    text: s.text.replace(/（含加贈2個月）/g, ""),
+  }));
+  expect(() => parseBrandDialogue(choice(bonusAnswer), withoutBonus, emptyBrandProfile))
+    .toThrow("UNAPPROVED_TERMS");
+});
+
+it("does not retain expired bonus knowledge", () => {
+  const sources = brandKnowledge(
+    "基本版年繳和月繳有什麼差別？",
+    Date.parse("2027-01-01T00:00:00+08:00"),
+  ).sources;
+  expect(sources.find((s) => s.id === "plan-BASIC")!.text).not.toContain("加贈2個月");
+  expect(() => parseBrandDialogue(choice(bonusAnswer), sources, emptyBrandProfile))
+    .toThrow("UNAPPROVED_TERMS");
+});
+
+it("uses the approved bonus in a single generated answer, not a repair or fallback", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(activeAt);
+  const fake = transport(bonusAnswer);
+  const result = await selectBrandAiAnswer(
+    "基本版年繳和月繳有什麼差別？",
+    { BRAND_AI_VERSION: "2", OPENAI_API_KEY: "synthetic" },
+    fake,
+    async () => true,
+    { ...emptyBrandProfile, ...profile },
+  );
+  expect(result).toMatchObject({
+    outcome: "ANSWER",
+    text: bonusAnswer,
+    diagnostics: { route: "generated", attempts: 1, failures: [] },
+  });
+  expect(fake).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["基本版年繳 NT$17,760，使用15個月。", "duration"],
+  ["基本版年繳 NT$17,760，加贈3個月。", "duration"],
+  ["基本版年繳 NT$17,760，優惠至2027/12/31。", "date"],
+])("still rejects altered terms with safe diagnostic detail: %s", async (text, termKind) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(activeAt);
+  const fake = transport(text);
+  const result = await selectBrandAiAnswer(
+    "基本版年繳和月繳有什麼差別？",
+    { BRAND_AI_VERSION: "2", OPENAI_API_KEY: "synthetic" },
+    fake,
+    async () => true,
+  );
+  expect(result.diagnostics?.failures[0]).toMatchObject({
+    code: "UNAPPROVED_TERMS",
+    stage: "validation",
+    termKind,
+    sourceIds: ["plan-BASIC"],
+  });
+  expect(result.text).not.toBe(text);
+  expect(JSON.stringify(result.diagnostics)).not.toContain(text);
+});
+
+it("does not copy arbitrary error causes into diagnostics", () => {
+  expect(brandAiTermKind(new Error("UNAPPROVED_TERMS", { cause: "private text" })))
+    .toBeUndefined();
+});

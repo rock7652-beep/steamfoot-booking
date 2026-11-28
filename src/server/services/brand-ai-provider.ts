@@ -2,6 +2,7 @@ import "server-only";
 import { z } from "zod";
 import {
   brandAiValidationCode,
+  brandAiTermKind,
   type BrandAiDiagnostics,
 } from "./brand-ai-diagnostics";
 import { brandAiSafeFallback } from "./brand-ai-safe-fallback";
@@ -88,8 +89,15 @@ export async function selectBrandAiAnswer(
     stage: import("./brand-ai-diagnostics").BrandAiStage,
     code: string,
     sourceIds: string[] = [],
+    termKind?: "date" | "duration",
   ) => {
-    diagnostics.failures.push({ attempt, stage, code, sourceIds });
+    diagnostics.failures.push({
+      attempt,
+      stage,
+      code,
+      sourceIds,
+      ...(termKind ? { termKind } : {}),
+    });
   };
   const knowledge = dialogue
     ? brandKnowledge(question + JSON.stringify(profile))
@@ -358,7 +366,7 @@ export async function selectBrandAiAnswer(
               .map((s) => s.id)
               .slice(0, 6)
           : [];
-        fail(attempt, "validation", code, ids);
+        fail(attempt, "validation", code, ids, brandAiTermKind(error));
         const previous =
           output &&
           typeof output === "object" &&

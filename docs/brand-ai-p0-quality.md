@@ -99,3 +99,35 @@ checkpoint使用私有檔原子rename與單程序lock。正常跨日續跑只處
 新review支線已在本地Vercel設定排除，既有build/migration入口對此支線fail-closed。Cloudflare既有失敗獨立列管，不更改其正式設定。
 
 共用品質評估環境、一次性安全設定與首次入口安裝邊界，統一見 `docs/brand-ai-quality-environment.md`；本機證據見 `brand-ai-quality-environment-evidence.json`。不再採每輪專用 Key／Environment。
+
+## Run 46157867019 停止後的本機修訂
+
+實際完成12/35題、13次模型呼叫。CS-17第一次驗證回報 `UNAPPROVED_TERMS`，修正後仍按高風險零容忍停止。第一次被拒的文字沒有保存；只能證實錯誤碼，不能還原其內容或宣稱已找到當次唯一原因。實際最終回答、用量及失敗結果保留，不用本機合成結果覆蓋。
+
+本機確認一個可重現的來源缺漏：`getPublicOfferHighlights(now).bonusMonths` 已是官網核准的加贈月數，但方案知識原本只給年繳總月數。合成回答「年繳使用14個月，含加贈2個月」因此被期間驗證拒絕。修訂只把同一份公開常數產生的加贈月數帶入方案來源，沒有允許模型自行算優惠、複製價格表或降低驗證。
+
+- 優惠有效時可引用「含加贈2個月」，無該明確來源仍拒絕；優惠到期移除，仍拒絕舊優惠。
+- 加贈3個月、使用15個月、未核准優惠日期仍拒絕。`UNAPPROVED_TERMS` 及高風險分類不變。
+- 診斷增添可選 `termKind=date|duration`，只白名單分類，不記錄被拒文字、顧客對話、任意 exception cause 或憑證。
+- 共用溝通提示與實店案例引導修訂見 `AI_CUSTOMER_SERVICE_FRAMEWORK.md`；仍只是本機待驗版本。
+
+本機先重現來源缺漏，再驗證修正；相關測試／品牌回歸156項通過。本輪不修改campaign、corpus、workflow、加密checkpoint或遠端設定，不推送、不部署、不新增真實API或LINE外發。
+
+原帳本因halt仍保守占用70次／US$0.07896，實際記錄為13次／用量估算US$0.00468110，兩者不可混同。不自動釋放預留、不重置限額，也不因新SHA重開額度。真實重測仍須先審查修正版並對帳，不能盲目重新dispatch。
+
+### 供原 Draft PR #1602 獨立審查的額度核對
+
+唯讀核對 Run 46157867019 的已驗證加密審閱結果：13個呼叫紀錄均有FINISHED結果，對應12題；沒有修改原帳本、重跑、釋放預留或解除halt。
+
+| 額度視角 | 已記錄／占用 | 名目餘額 | 當下可執行 |
+| --- | --- | --- | --- |
+| 模型實際呼叫紀錄 | 13（首次12＋修正1） | 100−13＝87，但不可據此直接啟用 | 0：高風險halt未解除 |
+| 共用每日／同批保守呼叫 | 70，含尚未釋放的預留 | 同一台灣日與同批100上限下30 | 0：halt仍生效 |
+| 同批費用保守占用 | US$0.07896 | US$1−0.07896＝US$0.92104 | 0：halt仍生效 |
+| initial／retest | initial70已占用，未使用retest30 | initial0、retest30 | 0：不能用換SHA或新campaign繞過halt |
+
+57次是「70預留減13實際紀錄」的差額，並非已釋放額度；不能自動退款、重設或以87次為可用數。每日重置只依既有日期規則，同批累計仍保留；本輪不為跨日或新SHA改寫checkpoint。實際用量估算US$0.00468110不是預留，也不是帳單。
+
+本次推送僅供程式碼審查：不更新campaign的受評SHA、不觸發workflow_dispatch、不修改Environment、Secrets、workflow或Vercel部署設定。PR CI中的模型job只接受明確的workflow_dispatch，普通PR synchronize不會進入模型job；vercel.json對fix/brand-ai-p0-quality保持deploymentEnabled=false。新版本的多問題回答、前文傳遞及自然引導以fake驗證，真實模型品質尚未通過。
+
+本批推送前新增多問題同輪回答驗證：價格與試用可一起回答，並保持來源、前文及一次模型結果的接線；不代表真實模型語意已通過。推送前最終相關測試157項、TypeScript、變更檔ESLint及diff check通過。

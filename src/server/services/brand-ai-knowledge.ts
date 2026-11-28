@@ -9,6 +9,7 @@ import {
   PUBLIC_MONTHLY_SUBSCRIPTION_COPY,
   getPublicPricingOffer,
   getPublicAddonOffer,
+  getPublicOfferHighlights,
 } from "@/lib/public-pricing-offer";
 import {
   PUBLIC_TRIAL_COPY,
@@ -40,6 +41,7 @@ const source = (
 export function brandKnowledge(query: string, now = Date.now()) {
   const offer = getPublicPricingOffer(now),
     addons = getPublicAddonOffer(now);
+  const bonusMonths = getPublicOfferHighlights(now).bonusMonths;
   const moduleKeywords: Record<string, RegExp> = {
     beauty: /beauty|美容|美業|美甲|美睫|按摩|SPA/iu,
     fitness: /fitness|運動|瑜珈|健身|皮拉提斯/iu,
@@ -102,7 +104,7 @@ export function brandKnowledge(query: string, now = Date.now()) {
         `plan-${plan.id}`,
         plan.name,
         "/pricing",
-        `${plan.audience}；${plan.purpose}。月繳每期 NT$${plan.monthly}，12期合計 NT$${plan.annual}；最低承諾12個月，不含年繳贈送。年繳 NT$${plan.annual} 一次繳清，使用${offer.months}個月。${offer.active ? "年繳贈送優惠至2026/12/31（台灣時間），自正式啟用起算。" : "目前沒有核准的年繳贈送優惠。"}\n${plan.benefits.join("；")}`,
+        `${plan.audience}；${plan.purpose}。月繳每期 NT$${plan.monthly}，12期合計 NT$${plan.annual}；最低承諾12個月，不含年繳贈送。年繳 NT$${plan.annual} 一次繳清，使用${offer.months}個月${bonusMonths > 0 ? `（含加贈${bonusMonths}個月）` : ""}。${offer.active ? "年繳贈送優惠至2026/12/31（台灣時間），自正式啟用起算。" : "目前沒有核准的年繳贈送優惠。"}\n${plan.benefits.join("；")}`,
       ),
     ),
     ...relevantModules.map((module) => ({
