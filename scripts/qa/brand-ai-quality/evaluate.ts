@@ -222,7 +222,8 @@ async function main() {
           item.channel === "api" &&
           (!selectedIds || selectedIds.includes(item.id)) &&
           !ledger.results.some((r) => r.id === item.id),
-      ).slice(0, batchCases)) {
+      ).sort((a, b) => selectedIds
+        ? selectedIds.indexOf(a.id) - selectedIds.indexOf(b.id) : 0).slice(0, batchCases)) {
         if (
           !canStartEvaluationCase(
             ledger.calls,
@@ -303,6 +304,11 @@ async function main() {
             ["DEADLINE", "TRANSPORT_ERROR", "RESPONSE_INVALID", "USAGE_EXCEEDED",
               "KEY_MISSING", "CONFIG_REJECTED"].includes(code)))
           ledger.haltReason = "MODEL_INFRASTRUCTURE_REQUIRES_REVIEW";
+        if (process.argv.includes("--stop-on-failure") &&
+            (last.outcome !== "ANSWER" ||
+              !["generated", "repaired"].includes(last.route) ||
+              last.codes.includes("KNOWLEDGE_CHANGED")))
+          ledger.haltReason ??= "RETEST_KNOWLEDGE_OR_ENVIRONMENT_STOP";
         save();
         if (ledger.haltReason) break;
       }

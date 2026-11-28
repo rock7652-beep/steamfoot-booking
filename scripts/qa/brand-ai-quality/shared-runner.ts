@@ -6,6 +6,7 @@ import { dayRange, toLocalDateStr } from "../../../src/lib/date-utils";
 import { reviewRecipient, sealReview } from "./review-envelope";
 import { blankState, digest, seal, unseal, reserveBatch, finishBatch,
   validateGrant, requireOriginalRun, requireContinuousHistory,
+  authorizeRetest,
   type Campaign, type SharedState, type Ledger } from "./shared-state";
 
 const workflowPath = ".github/workflows/ci.yml";
@@ -13,6 +14,7 @@ const sourceBranches = ["fix/brand-ai-p0-quality"];
 const root = resolve(dirname(process.argv[1]), "..", "..", "..");
 const temporary = resolve(process.env.RUNNER_TEMP ?? "/tmp", "steamfoot-ai-quality");
 const context = "rock7652-beep/steamfoot-booking:steamfoot-ai-quality:v1";
+let previousCipherHash: string | undefined;
 const privateState = resolve(temporary, "state.private.json");
 const privateLedger = resolve(temporary, "ledger.private.json");
 const encrypted = resolve(temporary, "state.enc");
@@ -31,6 +33,13 @@ function campaign(): Campaign {
   if (!grant || Date.now() >= Date.parse(grant.ratesValidUntil) ||
       !Number.isFinite(Date.parse(grant.ratesValidUntil))) throw Error("CAMPAIGN_OR_RATE_NOT_APPROVED");
   validateGrant(grant);
+  if (grant.reconciliation) {
+    const original = manifest.campaigns.find((row: Campaign) =>
+      row.id === grant.reconciliation.sourceCampaign);
+    if (!original || original.sha !== grant.reconciliation.sourceSha ||
+        digest(JSON.stringify(original)) !== grant.reconciliation.sourceGrantHash)
+      throw Error("SOURCE_GRANT_NOT_REVIEWED");
+  }
   return grant;
 }
 async function api(path: string): Promise<Record<string, unknown>> {
@@ -108,6 +117,7 @@ async function previousState(key: string): Promise<SharedState> {
       const state = unseal(text, key, context);
       if (state.lastRun !== String(prior.id) || state.genesisRun !== genesisId)
         throw Error("CHECKPOINT_RUN_MISMATCH");
+      previousCipherHash = digest(text);
       return state;
   }
   throw Error("CHECKPOINT_HISTORY_MISSING_NO_RESET");
@@ -147,6 +157,8 @@ async function main() {
       candidateSha: grant.sha, campaign: grant.id, batch: grant.batchId,
       phase: grant.phase, cases: grant.caseCount, campaignCalls: grant.maxCalls,
       batchCalls: 100, dailyCalls: 100, batchBudgetUsd: grant.budgetMicros / 1000000 };
+    Object.assign(summary, grant.reconciliation ? { reconciliation: grant.reconciliation,
+      caseIds: grant.caseIds, addedMicros: grant.caseCount * grant.caseMicros } : {});
     console.log(JSON.stringify(summary));
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY,
@@ -177,10 +189,22 @@ async function main() {
       appendFileSync(env("GITHUB_OUTPUT"), "calls=0\n");
       return;
     }
-    const state = await previousState(key);
+    let state = await previousState(key);
+    if (grant.reconciliation) {
+      state = authorizeRetest(state, grant, env("GITHUB_RUN_ID"), previousCipherHash ?? "");
+      console.log(JSON.stringify({ stage: "RETEST_RECONCILIATION_VERIFIED",
+        sourceRun: grant.reconciliation.sourceRun,
+        sourceStateHash: grant.reconciliation.sourceStateHash,
+        sourceLedgerHash: grant.reconciliation.sourceLedgerHash,
+        sourceSha: grant.reconciliation.sourceSha, candidateSha: grant.sha,
+        recordedCalls: 13, originalHeldCalls: 70, originalHeldMicros: 78960,
+        originalHaltPreserved: true, caseIds: grant.caseIds, maxNewCalls: 10 }));
+    }
     const day = toLocalDateStr();
     const batch = reserveBatch(state, grant, env("GITHUB_RUN_ID"), day,
       dayRange(day).end.getTime() + 1 - Date.now());
+    if (grant.reconciliation && batch.lease?.calls !== 10)
+      throw Error("RETEST_CAPACITY_DRIFT_NO_CALLS");
     privateWrite(privateState, batch.state);
     if (batch.state.campaigns[grant.id].ledger)
       privateWrite(privateLedger, batch.state.campaigns[grant.id].ledger);
@@ -207,6 +231,7 @@ async function main() {
       "--batch-calls", String(state.lease.calls), "--expected-day", state.lease.day,
       "--batch-cases", String(state.lease.calls / 2),
       ...(grant.caseIds ? ["--case-ids", grant.caseIds.join(",")] : []),
+      ...(grant.reconciliation ? ["--stop-on-failure"] : []),
       "--ledger", privateLedger,
     ], { cwd: resolve(root, "candidate"), env: childEnv, stdio: "pipe", timeout: 600000 });
     // Do not forward exception text, stdout or stderr from secret-bearing candidate code.
@@ -229,7 +254,8 @@ async function main() {
         corpusHash: grant.corpusHash, ledger: c.ledger,
         reservedOrChargedCalls: batch?.calls ?? 0,
         conservativeMicros: batch?.micros ?? 0,
-        unresolvedReservation: Boolean(finished.lease), halted: Boolean(c.halt || batch?.halt),
+        unresolvedReservation: Boolean(finished.lease), halted: Boolean(c.halt),
+        historicalBatchHaltPreserved: Boolean(batch?.halt),
       }, process.env.AI_QUALITY_REVIEW_PUBLIC_KEY,
       `${env("GITHUB_REPOSITORY")}:${grant.id}:${env("GITHUB_RUN_ID")}`), { mode: 0o600 });
     }

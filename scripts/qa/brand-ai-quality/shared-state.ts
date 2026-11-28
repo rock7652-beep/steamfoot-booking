@@ -15,6 +15,15 @@ export type Campaign = {
   caseCount: number;
   notBeforeDay?: string;
   caseIds?: string[];
+  reconciliation?: {
+    sourceRun: string;
+    sourceCampaign: string;
+    sourceSha: string;
+    sourceStateHash: string;
+    sourceCipherHash: string;
+    sourceLedgerHash: string;
+    sourceGrantHash: string;
+  };
 };
 export type Ledger = {
   calls: { id: string; attempt: number; day: string }[];
@@ -26,6 +35,7 @@ export type SharedState = {
   version: 1;
   genesisRun?: string;
   lastRun: string | null;
+  retestReceipt?: { run: string; grantHash: string; sourceRun: string; sourceStateHash: string };
   days: Record<string, number>;
   batches: Record<string, {
     budgetMicros: number;
@@ -57,6 +67,16 @@ export const blankState = (): SharedState => ({
   version: 1, lastRun: null, days: {}, batches: {}, campaigns: {},
 });
 export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+/** Stable across JSON transport/property order; binds every checkpoint field. */
+export function stateFingerprint(value: unknown): string {
+  const sorted = (input: unknown): unknown => Array.isArray(input)
+    ? input.map(sorted)
+    : input && typeof input === "object"
+      ? Object.fromEntries(Object.entries(input).sort(([a], [b]) => a.localeCompare(b))
+        .map(([key, item]) => [key, sorted(item)]))
+      : input;
+  return digest(JSON.stringify(sorted(value)));
+}
 const grantHash = (grant: Campaign) => digest(JSON.stringify(grant));
 export function requireOriginalRun(run: { status: string; run_attempt: number }) {
   if (run.status !== "completed") throw Error("OTHER_RUN_NOT_COMPLETE");
@@ -115,6 +135,36 @@ export function validateGrant(grant: Campaign) {
       (grant.notBeforeDay !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(grant.notBeforeDay)))
     throw Error("GRANT_NOT_APPROVED");
 }
+/** One reviewed retest only. No refunds, deleted failures, or cleared halt flags. */
+export function authorizeRetest(
+  previous: SharedState, grant: Campaign, run: string, cipherHash: string,
+) {
+  validateGrant(grant);
+  const binding = grant.reconciliation;
+  const source = binding && previous.campaigns[binding.sourceCampaign];
+  const batch = previous.batches[grant.batchId];
+  if (!binding || previous.version !== 1 || previous.lease || previous.retestReceipt ||
+      previous.lastRun !== binding.sourceRun || run === binding.sourceRun ||
+      !/^\d+$/.test(run) || !/^[a-f0-9]{40}$/.test(binding.sourceSha) ||
+      stateFingerprint(previous) !== binding.sourceStateHash ||
+      cipherHash !== binding.sourceCipherHash ||
+      !source?.halt || !source.ledger || !batch?.halt ||
+      stateFingerprint(source.ledger) !== binding.sourceLedgerHash ||
+      source.grantHash !== binding.sourceGrantHash ||
+      source.calls !== 70 || source.micros !== 78960 ||
+      source.ledger.calls.length !== 13 || source.ledger.results.length !== 12 ||
+      source.ledger.results.some((row) => row.state !== "FINISHED") ||
+      batch.calls !== 70 || batch.initial !== 70 || batch.retest !== 0 ||
+      batch.micros !== 78960 || batch.budgetMicros !== 1000000 ||
+      previous.campaigns[grant.id] || grant.id === binding.sourceCampaign ||
+      grant.phase !== "retest" || grant.maxCalls !== 10 || grant.caseCount !== 5 ||
+      grant.caseIds?.length !== 5 || grant.sha === binding.sourceSha)
+    throw Error("RETEST_RECONCILIATION_MISMATCH");
+  const state = structuredClone(previous);
+  state.retestReceipt = { run, grantHash: grantHash(grant),
+    sourceRun: binding.sourceRun, sourceStateHash: binding.sourceStateHash };
+  return state;
+}
 export function reserveBatch(
   previous: SharedState, grant: Campaign, run: string, day: string,
   untilDayEndMs: number,
@@ -135,7 +185,12 @@ export function reserveBatch(
     budgetMicros: grant.budgetMicros, calls: 0, micros: 0, initial: 0, retest: 0,
   };
   if (batch.budgetMicros !== grant.budgetMicros) throw Error("BATCH_BUDGET_CHANGED_NO_RESET");
-  if (batch.halt) throw Error("BATCH_REQUIRES_REVIEW");
+  const receiptMatches = grant.reconciliation && state.retestReceipt?.run === run &&
+    state.retestReceipt.grantHash === grantHash(grant) &&
+    state.retestReceipt.sourceRun === grant.reconciliation.sourceRun &&
+    state.retestReceipt.sourceStateHash === grant.reconciliation.sourceStateHash;
+  if (grant.reconciliation && !receiptMatches) throw Error("RETEST_RECEIPT_REQUIRED");
+  if (batch.halt && !receiptMatches) throw Error("BATCH_REQUIRES_REVIEW");
   const used = state.days[day] ?? 0;
   const completed = campaign.ledger?.results.length ?? 0;
   const pairs = untilDayEndMs < 15000 || (grant.notBeforeDay && day < grant.notBeforeDay) ? 0 : Math.max(0, Math.min(
@@ -178,6 +233,7 @@ export function finishBatch(previous: SharedState, grant: Campaign, run: string,
   const ids = new Set(added.map((call) => call.id));
   if (ids.size > lease.calls / 2 ||
       added.some((call) => call.day !== lease.day || ![1, 2].includes(call.attempt) ||
+        (grant.caseIds !== undefined && !grant.caseIds.includes(call.id)) ||
         before.some((prior) => prior.id === call.id)) ||
       new Set(newResults.map((row) => row.id)).size !== newResults.length ||
       newResults.some((row) => !ids.has(row.id)) ||

@@ -13,6 +13,35 @@
       "caseMicros": 2256,
       "caseCount": 35,
       "ratesValidUntil": "2026-12-28T00:00:00Z"
+    },
+    {
+      "id": "p0-1602-retest-1",
+      "batchId": "p0-1602",
+      "phase": "retest",
+      "sha": "5c7db7a08ab1281d1c3bcb21d79b9aa911670cf7",
+      "corpusHash": "bc8b288c0118fc2d51a38b6bd51061737c09045e11e7823cfabed8e697097b38",
+      "model": "gpt-6-luna",
+      "maxCalls": 10,
+      "budgetMicros": 1000000,
+      "caseMicros": 2256,
+      "caseCount": 5,
+      "ratesValidUntil": "2026-12-28T00:00:00Z",
+      "caseIds": [
+        "CS-17",
+        "CS-08",
+        "CS-07",
+        "CS-40",
+        "CS-22"
+      ],
+      "reconciliation": {
+        "sourceRun": "46157867019",
+        "sourceCampaign": "p0-1602",
+        "sourceSha": "75b0b1e16c46798a793dda91d551499109fcbf29",
+        "sourceStateHash": "f1d769cd10eb1e57c0209b5689fb8b84944c2d0ec2531f39634e2628c87966cc",
+        "sourceCipherHash": "434009031e1c42ef6f785b646d412faa133a7705e2eff0f88c77aa5f1196357f",
+        "sourceLedgerHash": "8e9c24670ebf049709f851434d6e8ae70795701ecf22cb9a1bd1e10ca57474eb",
+        "sourceGrantHash": "6847fdbbbd86aa6cf21d218a3753ffa70023cf0c240033f7c8b231ebb791cea4"
+      }
     }
   ]
 }

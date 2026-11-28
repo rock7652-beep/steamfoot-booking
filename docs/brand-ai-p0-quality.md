@@ -156,3 +156,13 @@ checkpoint使用私有檔原子rename與單程序lock。正常跨日續跑只處
 - 若優先組通過，剩餘20次最多保守覆蓋10題；在不釋放原預留的前提下，不能保證本批完成其餘23題並達34/35。完整35題發布門檻維持，不足時另外提交可證明未發出呼叫的預留對帳方案，不降低門檻或偷換為5題驗收。
 
 本輪本機驗證：162項品牌／評估器回歸及30項一次性PostgreSQL 17.6額度／V2整合通過；TypeScript、變更檔ESLint、diff check通過。全程fake transport；真實模型呼叫新增0。本輪推送不會執行模型job，campaign受評SHA仍保持舊值以阻止未審查新版被誤測。
+
+### 已授權的五題重測入口
+
+沿用原runner及加密checkpoint，新增`p0-1602-retest-1`授權：candidate固定5c7db7a08ab1281d1c3bcb21d79b9aa911670cf7，順序CS-17／CS-08／CS-07／CS-40／CS-22，最多10次及US$0.01128保守預留，同batch、每日100次、並行1不變。
+
+Secret Job核准後、任何模型呼叫前，下載原加密state、核對密文hash、以既有state Secret驗證GCM並解密；比對完整狀態hash、ledger hash、原grant hash／SHA、lastRun、13次紀錄、70次／78960micros及原halt。預期完整狀態hash來自原已驗證review與既有狀態轉移重建，不冒稱本機已解密原state；原密文在受控環境不符即停止。
+
+只新增綁定當次run及完整新grant hash的receipt，不刪原campaign／batch的halt或失敗結果，也不釋放57次預留差額。reserveBatch僅為同一run、同一grant接受此receipt，重複run、換SHA／題目、原狀態漂移、額度不足均拒絕；新預留先加密上傳，再呼叫模型。完成後原70次仍保留，新呼叫依原規則結算；失敗／中斷則新10次亦全額保留且不可自行重跑。
+
+新增測試涵蓋GCM還原、整體hash、每日／batch漂移、原ledger／grant漂移、重複receipt、錯誤run／candidate／caseIds／上限、失敗與中斷保留。模型執行仍只由本人Environment核准的job開始；新workflow SHA必須在該job的admission列明。未增加環境、Secret、workflow、服務或產品功能。
