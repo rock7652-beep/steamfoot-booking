@@ -41,6 +41,8 @@ it.each([
 });
 
 it.each([
+  ["每**月**NT$1,480。", "MISSING_SUBSCRIPTION_TERM"],
+  ["** **", "INVALID_TEXT"],
   ["**每月NT$999，12期。**", "UNAPPROVED_PRICE"],
   ["**會員電話0912345678。**", "PRIVATE_DATA"],
   ["**已為您完成退款。**", "OPERATION_CLAIM"],

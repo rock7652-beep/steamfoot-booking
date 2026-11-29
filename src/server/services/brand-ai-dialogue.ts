@@ -133,18 +133,14 @@ export function parseBrandDialogue(
     cited.length !== choice.sourceIds.length
   )
     throw Error("INVALID_SOURCES");
-  if (
-    cited.some((s) => s.id.startsWith("plan-")) &&
-    /月繳|月費|每月|每期/u.test(choice.answer) &&
-    !/(?:12|十二)\s*(?:個月|期)/u.test(choice.answer)
-  )
-    throw Error("MISSING_SUBSCRIPTION_TERM");
   const evidence = cited.map((s) => s.text).join("\n");
   // LINE text has no Markdown renderer. Normalize presentation before checking
   // facts; this never adds a URL or accepts a host/path outside cited sources.
   let text = choice.answer.trim()
     .replace(/\*\*([^*\n]+)\*\*/gu, "$1")
-    .replace(/\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/gu, "$1：$2");
+    .replace(/\[([^\]\n]+)\]\((https:\/\/[^\s)]+)\)/gu, "$1：$2")
+    .trim();
+  if (!text) throw Error("INVALID_TEXT");
   const approvedUrls = new Set(cited.flatMap((s) => [s.url, ...(s.urls ?? [])]));
   text = text.replace(/https?:\/\/[^\s<>"「」『』，。；、）)]+/gu, (link) => {
     if (approvedUrls.has(link)) return link;
@@ -152,6 +148,12 @@ export function parseBrandDialogue(
     if (!approvedUrls.has(withoutPunctuation)) throw Error("UNAPPROVED_URL");
     return withoutPunctuation;
   });
+  if (
+    cited.some((s) => s.id.startsWith("plan-")) &&
+    /月繳|月費|每月|每期/u.test(text) &&
+    !/(?:12|十二)\s*(?:個月|期)/u.test(text)
+  )
+    throw Error("MISSING_SUBSCRIPTION_TERM");
   // Normalize full-width digits/currency without merging Chinese clause commas
   // into thousands separators (e.g. NT$1480，12期).
   const normalizeFacts = (s: string) =>
