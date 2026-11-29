@@ -1,0 +1,100 @@
+import "server-only";
+import { prisma } from "@/lib/db";
+import { todayRange } from "@/lib/date-utils";
+import { selectBrandAiAnswer, type BrandAiEnv } from "./brand-ai-provider";
+import { emptyBrandProfile } from "./brand-ai-dialogue";
+import { estimateBrandAiMicros } from "./brand-ai-pricing";
+import { readAiButlerSettings } from "./ai-butler-settings";
+import { buildStoreAiKnowledge } from "./store-ai-knowledge";
+import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
+
+export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
+export type TrialTurn = { speaker: "user" | "assistant"; text: string };
+
+/** Per-store daily cap on trial turns (each turn is at most two model calls). */
+export function storeAiTrialDailyLimit(env: BrandAiEnv) {
+  const value = env.STORE_AI_TRIAL_DAILY_LIMIT;
+  return value && /^[1-9]\d{0,3}$/.test(value) ? Number(value) : 50;
+}
+
+export class StoreAiTrialError extends Error {}
+
+export type StoreAiTrialResult = {
+  outcome: "ANSWER" | "HANDOFF" | "ERROR";
+  text: string;
+  simulated: { action: StoreAiSimulatedAction; label: string; allowed: boolean } | null;
+  usage: { model: string; attempts: number; inputTokens: number | null; outputTokens: number | null; estimatedMicros: number | null; latencyMs: number };
+  today: { turns: number; limit: number; estimatedMicros: number };
+};
+
+async function todayUsage(storeId: string, database: typeof prisma) {
+  const today = todayRange();
+  const rows = await database.storeAiTrialLog.findMany({
+    where: { storeId, createdAt: { gte: today.start, lte: today.end } },
+    select: { model: true, inputTokens: true, outputTokens: true },
+  });
+  const micros = rows.reduce((sum, r) => sum + ((r.model && estimateBrandAiMicros(r.model, r.inputTokens ?? 0, r.outputTokens ?? 0)) || 0), 0);
+  return { turns: rows.length, estimatedMicros: micros };
+}
+
+/**
+ * One simulated customer message for the store's AI butler. Uses the shared
+ * dialogue core with this store's knowledge and permissions. Never reads or
+ * writes customers, bookings, wallets, makeup credits or transactions, and never
+ * sends LINE messages: the only write is this store's own usage row.
+ */
+export async function runStoreAiTrial(input: {
+  storeId: string; actorUserId: string; message: string; recent: TrialTurn[];
+  env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
+}): Promise<StoreAiTrialResult> {
+  const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
+  const message = input.message.normalize("NFC").trim();
+  if (!message || message.length > STORE_AI_TRIAL_MESSAGE_MAX) throw new StoreAiTrialError(`訊息需為 1～${STORE_AI_TRIAL_MESSAGE_MAX} 字`);
+  const recent = input.recent.slice(-6).map((t) => ({ speaker: t.speaker, text: t.text.slice(0, 500) }));
+  // Deployment-level AI emergency stop applies to every AI product on the shared core.
+  if (env.BRAND_AI_ENABLED !== "1" || !env.OPENAI_API_KEY?.trim()) throw new StoreAiTrialError("AI 服務目前停用，暫時無法試聊");
+
+  const limit = storeAiTrialDailyLimit(env);
+  const today = todayRange();
+  const logId = await database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-trial:" + storeId}))`;
+    const used = await tx.storeAiTrialLog.count({ where: { storeId, createdAt: { gte: today.start, lte: today.end } } });
+    if (used >= limit) throw new StoreAiTrialError(`今日試聊已達 ${limit} 次上限，明天再試`);
+    return (await tx.storeAiTrialLog.create({ data: { storeId, actorUserId }, select: { id: true } })).id;
+  });
+
+  const started = Date.now();
+  const { settings } = await readAiButlerSettings(storeId, database);
+  const knowledge = await buildStoreAiKnowledge(storeId, settings, database);
+  const { domain, captured } = storeDialogueDomain(knowledge, settings, knowledge.storeName);
+  const answer = await selectBrandAiAnswer(
+    message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
+    recent.length ? { recentConversation: recent } : undefined, domain,
+  );
+  const latencyMs = Date.now() - started;
+  const diag = answer.diagnostics;
+  const model = diag?.model ?? env.BRAND_AI_MODEL ?? "gpt-6-luna";
+  await database.storeAiTrialLog.update({
+    where: { id: logId },
+    data: {
+      outcome: answer.outcome, model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
+      // Codes only: never message, answer or model draft text.
+      diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })) } : undefined,
+    },
+  });
+  const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
+  return {
+    outcome: answer.outcome,
+    text: answer.text,
+    simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
+    usage: {
+      model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
+      estimatedMicros: answer.inputTokens === null ? null : estimateBrandAiMicros(model, answer.inputTokens, answer.outputTokens ?? 0),
+    },
+    today: { ...(await todayUsage(storeId, database)), limit },
+  };
+}
+
+export async function readStoreAiTrialToday(storeId: string, env: BrandAiEnv = process.env, database = prisma) {
+  return { ...(await todayUsage(storeId, database)), limit: storeAiTrialDailyLimit(env) };
+}

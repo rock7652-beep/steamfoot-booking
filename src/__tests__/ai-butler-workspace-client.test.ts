@@ -7,6 +7,7 @@ import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 const action = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("@/app/(dashboard)/dashboard/settings/ai-butler/actions", () => ({ saveAiButlerSection: action }));
+vi.mock("@/app/(dashboard)/dashboard/settings/ai-butler/trial-actions", () => ({ sendAiButlerTrialMessage: vi.fn() }));
 import { AiButlerWorkspace } from "@/app/(dashboard)/dashboard/settings/ai-butler/ai-butler-workspace";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,7 +21,7 @@ const setValue = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => 
 
 it("keeps other sections' drafts when a save returns newer data, and resyncs after its own save", async () => {
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  await act(async () => root.render(createElement(AiButlerWorkspace, { storeId: "s1", initial: { settings: base, updatedAt: null }, dutyContext: duty, lineConnected: false })));
+  await act(async () => root.render(createElement(AiButlerWorkspace, { storeId: "s1", initial: { settings: base, updatedAt: null }, dutyContext: duty, lineConnected: false, trialToday: { turns: 0, limit: 50, estimatedMicros: 0 } })));
   const details = (title: string) => host.querySelector<HTMLDetailsElement>(`details[aria-label="${title}"]`)!;
   const name = () => details("服務方式").querySelector<HTMLInputElement>("input")!;
   const transport = () => details("門市知識").querySelectorAll<HTMLTextAreaElement>("textarea")[1];

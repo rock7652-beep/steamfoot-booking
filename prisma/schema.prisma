@@ -707,6 +707,7 @@ model Store {
   digitalButlerLeadActivities DigitalButlerLeadActivity[]
   digitalButlerExecutionLogs  DigitalButlerExecutionLog[]
   aiButlerSetting             StoreAiButlerSetting?
+  aiTrialLogs                 StoreAiTrialLog[]
 
   staff                             Staff[]
   courseStaffPersonLinks           CourseStaffPersonLink[]
@@ -1014,6 +1015,25 @@ model StoreAiButlerSetting {
   updatedByUserId String?
   updatedAt       DateTime @default(now()) @updatedAt @db.Timestamptz(3)
   store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+}
+
+// 門市 AI 試聊用量：只記錄模型、Token、延遲與結果代碼，不保存對話內容。
+// 與品牌 AI 的 BrandAiReplyLog 分開，不占品牌每日上限，也不互相影響。
+model StoreAiTrialLog {
+  id           String   @id @default(cuid())
+  storeId      String
+  actorUserId  String
+  outcome      String   @default("PENDING") @db.VarChar(16)
+  model        String?  @db.VarChar(40)
+  attempts     Int      @default(0)
+  inputTokens  Int?
+  outputTokens Int?
+  latencyMs    Int?
+  diagnostics  Json?    @db.JsonB
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, createdAt])
 }
 
 // ============================================================
