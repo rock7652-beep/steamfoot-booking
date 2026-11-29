@@ -1,0 +1,1 @@
+export const BRAND_AI_USAGE_MAX_RANGE_DAYS = 366;

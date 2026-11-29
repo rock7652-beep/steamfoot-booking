@@ -25,6 +25,16 @@ model BrandAiConversation {
   @@index([expiresAt])
 }
 
+// HQ runtime switch for the brand LINE AI (single row id="brand"). Effective
+// service also requires the deployment-level BRAND_AI_ENABLED=1; HQ can never
+// override a deployment stop. Changes are audited in AuditLog (module brand_ai).
+model BrandAiControl {
+  id              String   @id @default("brand") @db.VarChar(16)
+  enabled         Boolean  @default(true)
+  updatedByUserId String?
+  updatedAt       DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+}
+
 model BrandAiReplyLog {
   webhookEventId  String              @id
   outcome         BrandAiReplyOutcome @default(ERROR)

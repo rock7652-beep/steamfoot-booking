@@ -72,6 +72,7 @@ export async function brandLineLocalPostgres() {
       ),
     );
     await admin.query(readFileSync("prisma/migrations/20261128073000_brand_ai_p0_diagnostics/migration.sql", "utf8"));
+    await admin.query(readFileSync("prisma/migrations/20261129130000_brand_ai_control/migration.sql", "utf8"));
     await admin.query(`CREATE ROLE brand_line_runtime LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
       GRANT USAGE ON SCHEMA public TO brand_line_runtime;
       ALTER DATABASE postgres SET timezone='Asia/Taipei'`);
@@ -82,7 +83,8 @@ export async function brandLineLocalPostgres() {
       ).replaceAll("steamfoot_ai_preview_20261125", "brand_line_runtime"),
     );
     await admin.query(
-      'GRANT SELECT,INSERT,UPDATE,DELETE ON "BrandAiConversation" TO brand_line_runtime; CREATE POLICY brand_memory_runtime ON "BrandAiConversation" TO brand_line_runtime USING(true) WITH CHECK(true);',
+      'GRANT SELECT,INSERT,UPDATE,DELETE ON "BrandAiConversation" TO brand_line_runtime; CREATE POLICY brand_memory_runtime ON "BrandAiConversation" TO brand_line_runtime USING(true) WITH CHECK(true);' +
+        ' GRANT SELECT ON "BrandAiControl" TO brand_line_runtime; CREATE POLICY brand_control_runtime_read ON "BrandAiControl" FOR SELECT TO brand_line_runtime USING(true);',
     );
     return {
       admin,

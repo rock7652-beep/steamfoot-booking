@@ -1,0 +1,140 @@
+import "server-only";
+import { prisma } from "@/lib/db";
+import { dayRange, todayRange } from "@/lib/date-utils";
+import { estimateBrandAiMicros } from "@/server/services/brand-ai-pricing";
+
+/**
+ * HQ usage of the brand LINE AI, computed only from BrandAiReplyLog.
+ * createdAt is a UTC TIMESTAMP without zone (Prisma default), so it is converted
+ * explicitly; model/repair start columns are timestamptz.
+ * Model calls are counted by their start timestamps (the same rule as the daily
+ * service limit); outcomes, tokens and latency by the event's createdAt.
+ * The log stores no LINE user id, so unique customers cannot be counted.
+ */
+export type BrandAiUsage = {
+  events: number;
+  firstCalls: number;
+  repairCalls: number;
+  answered: number;
+  handoff: number;
+  errored: number;
+  /** Events that ended before any model call (capacity, session or config stop). */
+  noModelCall: number;
+  /** ANSWER sent with at least one recorded validation/delivery failure. */
+  repairedAnswers: number;
+  inputTokens: number;
+  outputTokens: number;
+  latency: { avgMs: number | null; p50Ms: number | null; p90Ms: number | null };
+  estimatedMicros: number;
+  unpricedEvents: number;
+  byModel: { model: string; events: number; inputTokens: number; outputTokens: number; estimatedMicros: number | null }[];
+  byDay: { date: string; calls: number; answered: number; failed: number; estimatedMicros: number; unpricedEvents: number }[];
+};
+
+export { BRAND_AI_USAGE_MAX_RANGE_DAYS } from "./brand-ai-limits";
+
+const n = (value: bigint | number | null | undefined) => Number(value ?? 0);
+
+export async function getBrandAiUsage(startDate: string, endDate: string, database = prisma): Promise<BrandAiUsage> {
+  const start = dayRange(startDate).start;
+  const end = dayRange(endDate).end;
+  const [calls] = await database.$queryRaw<{ first: bigint; repair: bigint }[]>`
+    SELECT count(*) FILTER (WHERE "modelStartedAt" >= ${start}::timestamptz AND "modelStartedAt" <= ${end}::timestamptz) AS first,
+           count(*) FILTER (WHERE "repairStartedAt" >= ${start}::timestamptz AND "repairStartedAt" <= ${end}::timestamptz) AS repair
+    FROM "BrandAiReplyLog"
+    WHERE ("modelStartedAt" >= ${start}::timestamptz AND "modelStartedAt" <= ${end}::timestamptz)
+       OR ("repairStartedAt" >= ${start}::timestamptz AND "repairStartedAt" <= ${end}::timestamptz)`;
+  const [summary] = await database.$queryRaw<{
+    events: bigint; answered: bigint; handoff: bigint; errored: bigint; no_model: bigint; repaired: bigint;
+    input_tokens: bigint | null; output_tokens: bigint | null;
+    avg_ms: number | null; p50_ms: number | null; p90_ms: number | null;
+  }[]>`
+    SELECT count(*) AS events,
+           count(*) FILTER (WHERE outcome = 'ANSWER') AS answered,
+           count(*) FILTER (WHERE outcome = 'HANDOFF') AS handoff,
+           count(*) FILTER (WHERE outcome = 'ERROR') AS errored,
+           count(*) FILTER (WHERE "modelStartedAt" IS NULL) AS no_model,
+           count(*) FILTER (WHERE outcome = 'ANSWER' AND diagnostics->>'route' = 'repaired') AS repaired,
+           sum("inputTokens") AS input_tokens,
+           sum("outputTokens") AS output_tokens,
+           avg("latencyMs") FILTER (WHERE outcome = 'ANSWER') AS avg_ms,
+           percentile_cont(0.5) WITHIN GROUP (ORDER BY "latencyMs") FILTER (WHERE outcome = 'ANSWER') AS p50_ms,
+           percentile_cont(0.9) WITHIN GROUP (ORDER BY "latencyMs") FILTER (WHERE outcome = 'ANSWER') AS p90_ms
+    FROM "BrandAiReplyLog"
+    WHERE ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz`;
+  const models = await database.$queryRaw<{ model: string | null; events: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
+    SELECT diagnostics->>'model' AS model, count(*) AS events,
+           sum("inputTokens") AS input_tokens, sum("outputTokens") AS output_tokens
+    FROM "BrandAiReplyLog"
+    WHERE ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz AND "modelStartedAt" IS NOT NULL
+    GROUP BY 1 ORDER BY 2 DESC`;
+  // Outcomes/tokens belong to the event's day; calls belong to each call's own
+  // start day (same rule as the headline counters and the daily service limit).
+  const days = await database.$queryRaw<{ date: string; model: string | null; answered: bigint; failed: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
+    SELECT to_char((("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Taipei')::date, 'YYYY-MM-DD') AS date,
+           diagnostics->>'model' AS model,
+           count(*) FILTER (WHERE outcome = 'ANSWER') AS answered,
+           count(*) FILTER (WHERE outcome <> 'ANSWER') AS failed,
+           sum("inputTokens") AS input_tokens, sum("outputTokens") AS output_tokens
+    FROM "BrandAiReplyLog"
+    WHERE ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz
+    GROUP BY 1, 2`;
+  const dayCalls = await database.$queryRaw<{ date: string; calls: bigint }[]>`
+    SELECT to_char((at AT TIME ZONE 'Asia/Taipei')::date, 'YYYY-MM-DD') AS date, count(*) AS calls
+    FROM (
+      SELECT "modelStartedAt" AS at FROM "BrandAiReplyLog" WHERE "modelStartedAt" >= ${start}::timestamptz AND "modelStartedAt" <= ${end}::timestamptz
+      UNION ALL
+      SELECT "repairStartedAt" FROM "BrandAiReplyLog" WHERE "repairStartedAt" >= ${start}::timestamptz AND "repairStartedAt" <= ${end}::timestamptz
+    ) AS started
+    GROUP BY 1`;
+
+  const byModel = models.map((row) => {
+    const model = row.model ?? "未記錄";
+    const inputTokens = n(row.input_tokens), outputTokens = n(row.output_tokens);
+    return { model, events: n(row.events), inputTokens, outputTokens,
+      estimatedMicros: row.model ? estimateBrandAiMicros(row.model, inputTokens, outputTokens) : null };
+  });
+  const dayMap = new Map<string, BrandAiUsage["byDay"][number]>();
+  const dayOf = (date: string) => {
+    const day = dayMap.get(date) ?? { date, calls: 0, answered: 0, failed: 0, estimatedMicros: 0, unpricedEvents: 0 };
+    dayMap.set(date, day);
+    return day;
+  };
+  for (const row of dayCalls) dayOf(row.date).calls += n(row.calls);
+  for (const row of days) {
+    const day = dayOf(row.date);
+    day.answered += n(row.answered); day.failed += n(row.failed);
+    const micros = row.model ? estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens)) : null;
+    if (micros === null) day.unpricedEvents += n(row.answered) + n(row.failed);
+    day.estimatedMicros += micros ?? 0;
+  }
+  const round = (v: number | null) => (v === null ? null : Math.round(Number(v)));
+  return {
+    events: n(summary?.events),
+    firstCalls: n(calls?.first),
+    repairCalls: n(calls?.repair),
+    answered: n(summary?.answered),
+    handoff: n(summary?.handoff),
+    errored: n(summary?.errored),
+    noModelCall: n(summary?.no_model),
+    repairedAnswers: n(summary?.repaired),
+    inputTokens: n(summary?.input_tokens),
+    outputTokens: n(summary?.output_tokens),
+    latency: { avgMs: round(summary?.avg_ms ?? null), p50Ms: round(summary?.p50_ms ?? null), p90Ms: round(summary?.p90_ms ?? null) },
+    estimatedMicros: byModel.reduce((sum, row) => sum + (row.estimatedMicros ?? 0), 0),
+    unpricedEvents: byModel.filter((row) => row.estimatedMicros === null).reduce((sum, row) => sum + row.events, 0),
+    byModel,
+    byDay: [...dayMap.values()].sort((a, b) => b.date.localeCompare(a.date)),
+  };
+}
+
+/** Live service facts for the status row: today's calls vs the daily limit and open leases. */
+export async function getBrandAiLiveStatus(database = prisma) {
+  const today = todayRange();
+  const [row] = await database.$queryRaw<{ today_calls: bigint; leases: bigint; last_answer: Date | null }[]>`
+    SELECT (SELECT count(*) FROM "BrandAiReplyLog" WHERE "modelStartedAt" >= ${today.start}::timestamptz AND "modelStartedAt" <= ${today.end}::timestamptz)
+         + (SELECT count(*) FROM "BrandAiReplyLog" WHERE "repairStartedAt" >= ${today.start}::timestamptz AND "repairStartedAt" <= ${today.end}::timestamptz) AS today_calls,
+           (SELECT count(*) FROM "BrandAiReplyLog" WHERE "modelLeaseUntil" > now()) AS leases,
+           (SELECT max("createdAt") FROM "BrandAiReplyLog" WHERE outcome = 'ANSWER') AS last_answer`;
+  return { todayCalls: n(row?.today_calls), activeLeases: n(row?.leases), lastAnswerAt: row?.last_answer ?? null };
+}
