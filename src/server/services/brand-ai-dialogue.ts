@@ -243,7 +243,10 @@ export function parseBrandDialogue(
   }).join("");
   if (
     cited.some((s) => s.id.startsWith("plan-") || s.id === "multi-store-estimates") &&
-    /月繳|月費|每月|每期|[／/]月/u.test(priceClaims) && amounts(priceClaims).length > 0 &&
+    // Only a sentence that actually quotes a monthly amount needs the term;
+    // "月繳沒有年繳贈送" next to an annual price is not a monthly quote.
+    priceClaims.split(/[。！？\n]/u).some((sentence) =>
+      /月繳|月費|每月|每期|[／/]月/u.test(sentence) && amounts(sentence).length > 0) &&
     (!/(?:12|十二)\s*(?:個月|期)|(?:承諾|綁約|合約|簽約)(?:期)?(?:為|是|至少|需)?\s*(?:一|1)年/u.test(priceClaims) ||
       /(?:不需|不用|無須|沒有|免|不必).{0,3}(?:承諾|綁約|合約)/u.test(priceClaims))
   )
