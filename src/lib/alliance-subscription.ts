@@ -2,7 +2,16 @@
 /**展店版主方案月繳為 NT$2,980 × 12 期；年繳總額同為 NT$35,760。僅供試算，不執行扣款。 */
 export const ALLIANCE_BASE_MONTHLY = 2980;
 export const ALLIANCE_STANDARD_BRANCH_LIMIT = 15;
-export const ALLIANCE_BRANCH_PRICING_COPY = "首間分店免串接費，第 2～5 間每間 $500／月，第 6～15 間每間 $300／月，分段計算。各分店系統月費另計，16 間起另行報價。";
+export const ALLIANCE_BRANCH_CONNECTION_TIERS = [
+  { first: 2, last: 5, monthlyFee: 500 },
+  { first: 6, last: ALLIANCE_STANDARD_BRANCH_LIMIT, monthlyFee: 300 },
+] as const;
+export const ALLIANCE_BRANCH_PRICING_COPY =
+  "首間分店免串接費，" +
+  ALLIANCE_BRANCH_CONNECTION_TIERS.map(
+    ({ first, last, monthlyFee }) => `第 ${first}～${last} 間每間 $${monthlyFee}／月`,
+  ).join("，") +
+  `，分段計算。各分店系統月費另計，${ALLIANCE_STANDARD_BRANCH_LIMIT + 1} 間起另行報價。`;
 export type OrganizationStore = {
   id: string; name: string; parentStoreId: string | null;
   plan: string; maxStoresOverride: number | null;
@@ -17,7 +26,11 @@ export function branchCapacity(store: OrganizationStore): number {
 export function branchConnectionMonthlyFee(branchCount: number): number | null {
   if (!Number.isSafeInteger(branchCount) || branchCount < 0) throw new Error("請輸入有效的分店間數");
   if (branchCount > ALLIANCE_STANDARD_BRANCH_LIMIT) return null;
-  return Math.max(0, Math.min(branchCount, 5) - 1) * 500 + Math.max(0, branchCount - 5) * 300;
+  return ALLIANCE_BRANCH_CONNECTION_TIERS.reduce(
+    (total, { first, last, monthlyFee }) =>
+      total + Math.max(0, Math.min(branchCount, last) - first + 1) * monthlyFee,
+    0,
+  );
 }
 export function managementMonthlyFee(branchCount: number): number | null {
   const fee = branchConnectionMonthlyFee(branchCount);

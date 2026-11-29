@@ -16,12 +16,9 @@ import { PUBLIC_STORE_CASES } from "@/lib/public-store-cases";
 import { beautyStudioQualityConversation } from "./fixtures-brand-ai-customer-service";
 
 it("shares communication rules without a brand catalog or customer context", () => {
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("預設約50～150字");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("不為字數截掉重要條件");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("一次最多一個問題");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain(
-    "不代表其中每個細節都已告知",
-  );
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("自主決定");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("重要交易條件");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toMatch(/50～150|一次最多|每則都/);
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toMatch(
     /暖暖|暖沐|NT\$1480|DATABASE_URL|userId/,
   );
@@ -74,14 +71,113 @@ it.each(beautyStudioQualityConversation)(
     );
     expect(result.outcome).toBe("ANSWER");
     expect(result.text).toBe(turn.answer);
-    expect(result.text.length).toBeLessThanOrEqual(150);
-    expect((result.text.match(/[？?]/g) ?? []).length).toBeLessThanOrEqual(1);
     const body = JSON.parse(String(fake.mock.calls[0][1]?.body));
     expect(body.instructions).toContain(AI_CUSTOMER_SERVICE_INSTRUCTIONS);
     expect(body.store).toBe(false);
     expect(body.tools).toBeUndefined();
   },
 );
+
+it("preserves a useful follow-up and the next direct answer with confirmed context", async () => {
+  const confirmed = {
+    industry: "beauty" as const,
+    staffCount: 2,
+    storeCount: 1,
+    mode: "appointment" as const,
+    needs: ["booking" as const],
+    plan: "BASIC" as const,
+  };
+  const responses = [
+    {
+      answer: beautyStudioQualityConversation[4].answer,
+      sourceIds: ["public-cases"],
+    },
+    {
+      answer:
+        "顧客不用另外下載 App，可從店家 LINE 的顧客入口選擇服務與時間；首次使用需完成必要授權與資料填寫。",
+      sourceIds: ["module-beauty"],
+    },
+  ];
+  let nextResponse = 0;
+  const fake = vi.fn<typeof fetch>(async () => {
+    const row = responses[nextResponse++];
+    return Response.json({
+      status: "completed",
+      usage: { input_tokens: 3000, output_tokens: 150 },
+      output: [{
+        type: "message",
+        content: [{
+          type: "output_text",
+          text: JSON.stringify({ action: "answer", ...row, profile: confirmed }),
+        }],
+      }],
+    });
+  });
+  const env = { BRAND_AI_VERSION: "2", OPENAI_API_KEY: "synthetic" };
+  const first = await selectBrandAiAnswer(
+    "我想看實體店面的範例",
+    env,
+    fake,
+    async () => true,
+    { ...emptyBrandProfile, ...confirmed },
+  );
+  expect(first.outcome).toBe("ANSWER");
+  expect(first.text).toBe(responses[0].answer);
+  expect(first.text.indexOf("https://www.steamfoot.com/cases"))
+    .toBeLessThan(first.text.indexOf("你比較想了解"));
+  expect(first.profile).toMatchObject(confirmed);
+  const second = await selectBrandAiAnswer(
+    "顧客如何預約，要另外下載 App 嗎？",
+    env,
+    fake,
+    async () => true,
+    first.profile!,
+  );
+  expect(second.outcome).toBe("ANSWER");
+  expect(second.text).toBe(responses[1].answer);
+  expect(second.text).not.toMatch(/[？?]/);
+  const body = JSON.parse(String(fake.mock.calls[1][1]?.body));
+  const input = JSON.parse(body.input[0].content);
+  expect(input.profile).toMatchObject(confirmed);
+  expect(body.instructions).toContain("前文");
+  expect(body.instructions).toContain("真實店家案例");
+  expect(fake).toHaveBeenCalledTimes(2);
+});
+
+it("preserves a grounded answer to both price and trial questions in one turn", async () => {
+  const answer =
+    "兩人工作室可以先看基本版：月繳每期 NT$1,480，共12期、最低承諾12個月。\n\n試用可到 https://www.steamfoot.com/apply 申請，免費體驗30天，從帳號可正常使用當天起算；送出申請不會扣款。";
+  const fake = vi.fn<typeof fetch>(async () => Response.json({
+    status: "completed",
+    usage: { input_tokens: 3000, output_tokens: 200 },
+    output: [{
+      type: "message",
+      content: [{
+        type: "output_text",
+        text: JSON.stringify({
+          action: "answer",
+          answer,
+          sourceIds: ["plan-BASIC", "trial-application", "trial"],
+          profile: {
+            industry: "beauty", staffCount: 2, storeCount: 1,
+            mode: "appointment", needs: ["booking"], plan: "BASIC",
+          },
+        }),
+      }],
+    }],
+  }));
+  const result = await selectBrandAiAnswer(
+    "我們兩人美容工作室想知道多少錢，也想知道怎麼申請試用？",
+    { BRAND_AI_VERSION: "2", OPENAI_API_KEY: "synthetic" },
+    fake,
+    async () => true,
+  );
+  expect(result.outcome).toBe("ANSWER");
+  expect(result.text).toBe(answer);
+  expect(result.knowledgeIds).toEqual(["plan-BASIC", "trial-application", "trial"]);
+  expect(result.diagnostics?.route).toBe("generated");
+  expect(fake).toHaveBeenCalledTimes(1);
+});
 
 it.each([
   "已為您轉接真人，請稍候。",

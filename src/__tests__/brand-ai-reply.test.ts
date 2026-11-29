@@ -6,6 +6,8 @@ import {
   selectBrandAiAnswer,
 } from "@/server/services/brand-ai-provider";
 import { handleBrandAiText } from "@/server/services/brand-ai-reply";
+import { emptyBrandProfile } from "@/server/services/brand-ai-dialogue";
+import { YEAR_END_OFFER_END } from "@/lib/public-pricing-offer";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
@@ -36,6 +38,11 @@ vi.mock("@/lib/db", () => ({
   prisma: { brandAiReplyLog: { create: mocks.create, update: mocks.update } },
 }));
 vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply }));
+vi.mock("@/server/services/brand-ai-memory", () => ({
+  loadBrandMemory: vi.fn(async () => ({ profile: emptyBrandProfile })),
+  brandMemoryCurrent: vi.fn(async () => true),
+  saveBrandMemory: vi.fn(async () => true),
+}));
 const actor = () => `synthetic-${randomUUID()}`;
 const response = (choice: unknown, extra = {}) =>
   Response.json({
@@ -93,6 +100,35 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("suppresses an offer that expires during audit persistence before LINE delivery", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(YEAR_END_OFFER_END - 1);
+  const { input, env } = setup();
+  const log = vi.fn();
+  const fake = vi.fn<typeof fetch>(async () => response({
+    action: "answer",
+    answer: "基本版年繳 NT$17,760，可使用14個月，含加贈2個月，優惠至2026/12/31。",
+    sourceIds: ["plan-BASIC"],
+    profile: {
+      industry: null, staffCount: null, storeCount: null, mode: null,
+      needs: [], plan: null,
+    },
+  }));
+  mocks.update.mockImplementationOnce(async () => {
+    vi.setSystemTime(YEAR_END_OFFER_END);
+    return {};
+  });
+  await handleBrandAiText({ ...input, text: "基本版年繳優惠" }, log, {
+    env: { ...env, BRAND_AI_VERSION: "2" }, transport: fake,
+  });
+  expect(fake).toHaveBeenCalledTimes(1);
+  expect(mocks.update).toHaveBeenCalled();
+  expect(mocks.reply).not.toHaveBeenCalled();
+  expect(log).toHaveBeenCalledWith("brand_ai_suppressed", {
+    outcome: "ERROR", code: "KNOWLEDGE_CHANGED", stage: "delivery",
+  });
 });
 
 it.each([undefined, "0", "true"])(
@@ -153,7 +189,14 @@ it.each(BRAND_AI_FAQ)(
     );
     expect(mocks.update).toHaveBeenLastCalledWith({
       where: { webhookEventId: input.webhookEventId },
-      data: { outcome: "ANSWER" },
+      data: expect.objectContaining({
+        outcome: "ANSWER",
+        diagnostics: expect.objectContaining({
+          attempts: 1,
+          model: "gpt-6-luna",
+          route: "generated",
+        }),
+      }),
     });
     const saved = JSON.stringify([
       mocks.create.mock.calls,
@@ -253,7 +296,9 @@ it.each([
   );
   expect(JSON.stringify(log.mock.calls)).not.toContain(input.text);
   expect(mocks.update).toHaveBeenLastCalledWith(
-    expect.objectContaining({ data: { outcome: "ERROR" } }),
+    expect.objectContaining({
+      data: expect.objectContaining({ outcome: "ERROR" }),
+    }),
   );
 });
 it("enforces 12 seconds even for a fake transport that ignores AbortSignal", async () => {
@@ -316,7 +361,9 @@ it.each(["failure", "throw"])(
     expect(mocks.create).toHaveBeenCalledTimes(1);
     if (kind === "failure")
       expect(mocks.update).toHaveBeenLastCalledWith(
-        expect.objectContaining({ data: { outcome: "ERROR" } }),
+        expect.objectContaining({
+          data: expect.objectContaining({ outcome: "ERROR" }),
+        }),
       );
   },
 );

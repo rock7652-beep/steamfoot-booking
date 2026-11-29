@@ -23,13 +23,13 @@ export const beautyStudioQualityConversation = [
   {
     question: "有範例嗎",
     answer:
-      "你想看實際店家使用的案例，還是美容工作室的功能示意？兩者不同，我可以依你想了解的方向提供目前公開的資料。",
+      "目前公開的真實店家案例是蒸足門市，美業則有功能示意。\n\n你想先看實際店家使用案例，還是美業的操作畫面？",
     sourceIds: ["public-cases", "module-beauty"],
   },
   {
     question: "我想看實體店面的範例",
     answer:
-      "目前公開的實店案例是蒸足門市，還沒有可提供的美容工作室實例。\n\n可先參考暖暖蒸足的預約流程，但它不是美業案例：\nhttps://www.steamfoot.com/cases",
+      "目前可公開的是暖暖、暖沐兩家蒸足門市，並非美容工作室。先看實際案例：\nhttps://www.steamfoot.com/cases\n\n你比較想了解顧客如何預約，還是店家如何管理？",
     sourceIds: ["public-cases"],
   },
 ];

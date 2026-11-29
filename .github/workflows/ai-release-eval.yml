@@ -1,0 +1,84 @@
+name: Brand AI release evaluation
+
+# One-shot 35-case evaluation of the dispatched commit.
+# - Same protected Environment and Secret as the existing quality workflow;
+#   every run still requires the Environment approval.
+# - Hard per-run call cap (max 80) is enforced before every model request.
+# - Answers are encrypted to the reviewer public key; logs contain counts only.
+# - Historical quality ledgers and artifacts are not read or modified.
+
+on:
+  # Called from CI (workflow_dispatch, quality_mode=release).
+  workflow_call:
+    secrets:
+      AI_QUALITY_OPENAI_API_KEY:
+        required: true
+    inputs:
+      review_public_key:
+        description: Base64 PEM RSA (3072-4096) reviewer public key
+        required: true
+        type: string
+      max_calls:
+        description: Per-run model call cap (1-80)
+        required: false
+        type: string
+        default: '80'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: steamfoot-ai-quality-global-v1
+  cancel-in-progress: false
+
+jobs:
+  release-eval:
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: steamfoot-ai-quality
+    env:
+      BRAND_AI_ENABLED: '0'
+    steps:
+      - name: Checkout dispatched commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # persist=false cleanup fails on pre-existing malformed gitlinks; clear
+          # the temporary read token immediately instead (same as ai-quality.yml).
+          persist-credentials: true
+
+      - name: Remove temporary checkout authentication
+        run: node scripts/qa/brand-ai-quality/checkout-auth.mjs
+
+      - name: Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - name: Install without lifecycle scripts or secrets
+        run: npm ci --ignore-scripts --no-audit
+
+      - name: Offline retrieval check (no secrets)
+        run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/evaluate.ts
+
+      - name: Model evaluation
+        env:
+          OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
+          AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
+          AI_QUALITY_RELEASE_MAX_CALLS: ${{ inputs.max_calls }}
+          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
+          AI_QUALITY_RELEASE_OUTPUT: ${{ runner.temp }}/brand-ai-release/review.enc
+        run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts
+
+      - name: Upload encrypted review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: brand-ai-release-${{ github.run_id }}
+          path: ${{ runner.temp }}/brand-ai-release/review.enc
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Remove private temporary files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/brand-ai-release"
