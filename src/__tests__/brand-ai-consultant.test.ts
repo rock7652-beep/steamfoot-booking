@@ -18,7 +18,7 @@ function transport(answer: string, sourceIds: string[]) {
 it("derives multi-store totals from the public plan and branch constants", () => {
   const text = multiStoreEstimates();
   expect(text).toContain("2 間店｜各店獨立訂閱基本版：每期 NT$2,960");
-  expect(text).toContain("每期 NT$4,460（展店版 NT$2,980＋分店串接費 NT$0＋分店基本版 1 × NT$1,480）");
+  expect(text).toContain("每期 NT$4,460（展店版 NT$2,980＋首間分店免串接費＋分店基本版 1 × NT$1,480）");
   expect(text).toContain("3 間店｜各店獨立訂閱基本版：每期 NT$4,440");
   expect(text).toContain("不按人數計");
 });
@@ -102,4 +102,20 @@ it("labels trial-only limits so they are not presented as plan features", async 
   const { brandKnowledge } = await import("@/server/services/brand-ai-knowledge");
   const trial = brandKnowledge("試用").sources.find((s) => s.id === "trial")!;
   expect(trial.text.split("\n").every((line) => line.startsWith("【免費體驗期間】"))).toBe(true);
+});
+
+it.each([
+  ["基本版每月 NT$0，按 12 期收取，最低承諾 12 個月。", ["multi-store-estimates", "plan-BASIC"]],
+  ["單店基本版每期 NT$7,400，按 12 期收取，最低承諾 12 個月。", ["multi-store-estimates", "plan-BASIC"]],
+  ["兩間店各用基本版，每期共 NT$7,400，按 12 期收取，最低承諾 12 個月。", ["multi-store-estimates", "plan-BASIC"]],
+])("scopes multi-store totals to their plan and store count (Codex P1): %s", async (answer, sources) => {
+  const result = await selectBrandAiAnswer("價格", env, transport(answer, sources), async () => true);
+  expect(result.outcome).not.toBe("ANSWER");
+});
+
+it("enforces the subscription term when only the multi-store source is cited (Codex P1)", async () => {
+  const result = await selectBrandAiAnswer("價格", env,
+    transport("基本版每月 NT$1,480，不用綁約。", ["multi-store-estimates"]), async () => true);
+  expect(result.outcome).not.toBe("ANSWER");
+  expect(result.diagnostics?.failures[0].code).toBe("MISSING_SUBSCRIPTION_TERM");
 });

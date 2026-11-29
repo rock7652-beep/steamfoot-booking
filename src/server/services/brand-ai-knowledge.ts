@@ -45,28 +45,39 @@ const ntd = (n: number) => "NT$" + n.toLocaleString("en-US");
  * the model can compare multi-store options without doing its own arithmetic.
  * Monthly plan fees are per store (not per person); excludes add-ons and LINE fees.
  */
+export type MultiStoreEstimate = { stores: number; plan: "BASIC" | "GROWTH"; independent: number; alliance: number; connection: number };
+/** One authoritative table, used both for the knowledge text and price validation. */
+export function multiStoreEstimateRows(): MultiStoreEstimate[] {
+  const plans = Object.fromEntries(PUBLIC_PRICING_PLANS.map((p) => [p.id, p]));
+  const rows: MultiStoreEstimate[] = [];
+  for (let stores = 2; stores <= 5; stores++) {
+    const branches = stores - 1;
+    for (const id of ["BASIC", "GROWTH"] as const) {
+      rows.push({
+        stores, plan: id,
+        independent: plans[id].monthly * stores,
+        alliance: (managementMonthlyFee(branches) ?? 0) + plans[id].monthly * branches,
+        connection: branchConnectionMonthlyFee(branches) ?? 0,
+      });
+    }
+  }
+  return rows;
+}
 export function multiStoreEstimates(): string {
   const plans = Object.fromEntries(PUBLIC_PRICING_PLANS.map((p) => [p.id, p]));
-  const allianceMonthly = plans.ALLIANCE.monthly;
   const lines = [
     "以下為月繳每期試算：系統月費以「每間店」計，不按人數計；均按 12 期收取、最低承諾 12 個月；未含加購、LINE 訊息費等外部費用。",
   ];
-  for (let stores = 2; stores <= 5; stores++) {
-    const branches = stores - 1;
-    const connection = branchConnectionMonthlyFee(branches) ?? 0;
-    const hq = managementMonthlyFee(branches) ?? 0;
-    for (const id of ["BASIC", "GROWTH"] as const) {
-      const plan = plans[id];
-      const independent = plan.monthly * stores;
-      const alliance = hq + plan.monthly * branches;
-      lines.push(
-        stores + " 間店｜各店獨立訂閱" + plan.name + "：每期 " + ntd(independent) +
-        "（" + stores + " × " + ntd(plan.monthly) + "），各店分開管理、無總部集中查看。" +
-        "改用展店版（總部 1 間＋分店 " + branches + " 間選" + plan.name + "）：每期 " + ntd(alliance) +
-        "（展店版 " + ntd(allianceMonthly) + "＋分店串接費 " + ntd(connection) + "＋分店" + plan.name +
-        " " + branches + " × " + ntd(plan.monthly) + "），總部可集中查看多店營運。",
-      );
-    }
+  for (const row of multiStoreEstimateRows()) {
+    const plan = plans[row.plan], branches = row.stores - 1;
+    const connection = row.connection === 0 ? "首間分店免串接費" : "分店串接費 " + ntd(row.connection);
+    lines.push(
+      row.stores + " 間店｜各店獨立訂閱" + plan.name + "：每期 " + ntd(row.independent) +
+      "（" + row.stores + " × " + ntd(plan.monthly) + "），各店分開管理、無總部集中查看。" +
+      "改用展店版（總部 1 間＋分店 " + branches + " 間選" + plan.name + "）：每期 " + ntd(row.alliance) +
+      "（展店版 " + ntd(plans.ALLIANCE.monthly) + "＋" + connection + "＋分店" + plan.name +
+      " " + branches + " × " + ntd(plan.monthly) + "），總部可集中查看多店營運。",
+    );
   }
   return lines.join("\n");
 }
