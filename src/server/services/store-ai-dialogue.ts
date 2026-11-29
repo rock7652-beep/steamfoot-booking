@@ -25,7 +25,14 @@ const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 const DONE_CLAIM = /已(?:經)?(?:為|幫|替)?您?(?:成功|完成)?(?:預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)/;
 const digits = (value: string) => value.replace(/[,\s-]/g, "");
 
-/** Deterministic guardrails for store answers; not a semantic proof. */
+const amounts = (text: string) => new Set([...text.matchAll(AMOUNT)].map((m) => digits(m[1] ?? m[2] ?? "")).filter(Boolean));
+const contacts = (text: string) => new Set([...(text.match(PHONE) ?? []).map(digits), ...(text.match(EMAIL) ?? []).map((e) => e.toLowerCase())]);
+
+/**
+ * Deterministic guardrails for store answers; not a semantic proof. Money and
+ * contacts are compared as complete values extracted from the approved sources,
+ * so digits inside a phone number, date or count never authorise a price.
+ */
 export function parseStoreDialogue(
   output: unknown, sources: BrandKnowledge[], customerStatements: string,
 ): { text: string; sourceIds: string[]; simulatedAction: StoreAiSimulatedAction } | null {
@@ -38,18 +45,19 @@ export function parseStoreDialogue(
   const known = new Set(sources.map((s) => s.id));
   if (sourceIds.some((id) => !known.has(id))) throw Error("INVALID_SOURCES");
   const corpus = sources.map((s) => s.text).join("\n");
-  const corpusDigits = digits(corpus);
   for (const url of text.match(URL) ?? []) if (!corpus.includes(url)) throw Error("UNAPPROVED_URL");
+  const approvedAmounts = amounts(corpus);
+  const customerAmounts = amounts(customerStatements);
   for (const match of text.matchAll(AMOUNT)) {
     const amount = digits(match[1] ?? match[2] ?? "");
-    if (!amount || corpusDigits.includes(amount)) continue;
+    if (!amount || approvedAmounts.has(amount)) continue;
     // A customer's own figure may be repeated only to correct it.
     const sentence = text.slice(Math.max(0, (match.index ?? 0) - 20), (match.index ?? 0) + match[0].length);
-    if (digits(customerStatements).includes(amount) && /不是|並非|沒有|不提供/.test(sentence)) continue;
+    if (customerAmounts.has(amount) && /不是|並非|沒有|不提供/.test(sentence)) continue;
     throw Error("UNAPPROVED_PRICE");
   }
-  for (const value of [...(text.match(PHONE) ?? []), ...(text.match(EMAIL) ?? [])])
-    if (!corpusDigits.includes(digits(value)) && !corpus.includes(value)) throw Error("PRIVATE_DATA");
+  const approvedContacts = contacts(corpus);
+  for (const value of contacts(text)) if (!approvedContacts.has(value)) throw Error("PRIVATE_DATA");
   if (DONE_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
   return { text, sourceIds, simulatedAction };
 }

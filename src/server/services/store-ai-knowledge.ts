@@ -2,7 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { parseBusinessPeriods } from "@/lib/business-periods";
-import { addTaiwanDuration, dayRange, toLocalDateStr } from "@/lib/date-utils";
+import { addTaiwanDuration, dayRange, formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
+import { resolveCustomerBookingWindow } from "@/lib/shop-config";
 import {
   AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -29,7 +30,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     database.store.findUnique({ where: { id: storeId }, select: { name: true } }),
     database.shopConfig.findUnique({
       where: { storeId },
-      select: { shopName: true, shopPhone: true, address: true, lineOfficialId: true, bookingWindowDays: true,
+      select: { shopName: true, shopPhone: true, address: true, lineOfficialId: true, bookingWindowDays: true, bookableUntilDate: true, bookingOpensAt: true,
         customerBookingLeadMinutes: true, trialEnabled: true, trialDefaultPrice: true },
     }),
     database.businessHours.findMany({ where: { storeId }, orderBy: { dayOfWeek: "asc" } }),
@@ -70,7 +71,12 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   }
 
   if (shop) {
-    const rules = [`顧客可預約未來 ${shop.bookingWindowDays} 天內的時段。`,
+    // Same window rule as the customer booking flow (bookableUntilDate / bookingOpensAt / rolling days).
+    const now = new Date();
+    const window = resolveCustomerBookingWindow(shop, now);
+    const rules = [
+      window.opensAt && now < window.opensAt ? `顧客自行預約將於 ${formatTWDateTime(window.opensAt)} 開放，開放前無法自行預約。` : null,
+      window.days === null ? `顧客可自行預約到 ${toLocalDateStr(window.closesAt)}（含當日）。` : `顧客可自行預約未來 ${window.days} 天（${window.days * 24} 小時）內的時段。`,
       `顧客自行預約需在開始前 ${shop.customerBookingLeadMinutes} 分鐘完成。`,
       shop.trialEnabled ? `首次體驗價 ${ntd(Number(shop.trialDefaultPrice))}。` : null].filter(Boolean);
     sources.push(source("booking-rules", "預約規則", rules.join("\n")));

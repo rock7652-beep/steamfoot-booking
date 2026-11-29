@@ -21,6 +21,9 @@ it("accepts answers grounded in the store's own data", () => {
 
 it.each([
   ["體驗只要 NT$299。", "UNAPPROVED_PRICE"],
+  ["體驗只要 NT$99。", "UNAPPROVED_PRICE"],   // digits inside NT$499 (Codex P2)
+  ["體驗只要 NT$555。", "UNAPPROVED_PRICE"],  // digits inside the phone number
+  ["體驗只要 30 元。", "UNAPPROVED_PRICE"],   // a day count is not a price
   ["詳情請看 https://example.com/promo", "UNAPPROVED_URL"],
   ["已為您取消明天的預約。", "OPERATION_CLAIM"],
   ["已幫您發放補課券。", "OPERATION_CLAIM"],
@@ -34,7 +37,7 @@ it("rejects sources outside this store's knowledge", () => {
 });
 
 // Fake database: only the tables the trial may touch. Any other access throws.
-function fakeDb(opts: { used?: number } = {}) {
+function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?: Date } = {}) {
   const logs: Record<string, unknown>[] = [];
   const settings = { ...defaultAiButlerSettings(), enabled: false, assistantName: "小暖", styleNote: "親切自然",
     capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true }, knowledge: { transport: "捷運站旁" } };
@@ -53,7 +56,8 @@ function fakeDb(opts: { used?: number } = {}) {
     storeAiButlerSetting: { findUnique: async () => ({ ...settings, updatedAt: new Date() }) },
     store: { findUnique: async () => ({ name: "暖暖蒸足" }) },
     shopConfig: { findUnique: async () => ({ shopName: "暖暖蒸足", shopPhone: "03-555-1234", address: "竹北市", lineOfficialId: null,
-      bookingWindowDays: 14, customerBookingLeadMinutes: 30, trialEnabled: true, trialDefaultPrice: 499 }) },
+      bookingWindowDays: 14, bookableUntilDate: opts.bookableUntilDate ?? null, bookingOpensAt: opts.bookingOpensAt ?? null,
+      customerBookingLeadMinutes: 30, trialEnabled: true, trialDefaultPrice: 499 }) },
     businessHours: { findMany: async () => [{ dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "21:00", segments: null, slotInterval: 60, defaultCapacity: 4 }] },
     specialBusinessDay: { findMany: async () => [] },
     servicePlan: { findMany: async () => [{ name: "體驗", category: "TRIAL", price: 499, sessionCount: 1, validityDays: 30, description: null }] },
@@ -114,4 +118,15 @@ it("falls back to the cautious reply when the model claims a completed operation
   expect(result.outcome).toBe("ERROR");
   expect(result.simulated).toBeNull();
   expect(logs[0]).toMatchObject({ outcome: "ERROR", attempts: 2 });
+});
+
+it("describes the booking window with the same rule as the customer booking flow (Codex P2)", async () => {
+  const rules = async (opts: Parameters<typeof fakeDb>[0]) => {
+    const transport = reply(answer("好"));
+    await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "可以預約多久以後？", recent: [], database: fakeDb(opts).db, env, transport });
+    return JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules").text;
+  };
+  expect(await rules({})).toContain("未來 14 天（336 小時）");
+  expect(await rules({ bookableUntilDate: new Date("2026-12-20T00:00:00Z") })).toContain("可自行預約到 2026-12-20（含當日）");
+  expect(await rules({ bookingOpensAt: new Date(Date.now() + 86_400_000) })).toContain("開放前無法自行預約");
 });
