@@ -100,7 +100,7 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
       {usage && unsent ? (
         <ReminderSettingsList label="明細">
           <ReminderSettingRow
-            title="未成功送出"
+            title="未成功回覆"
             description={unsent.total
               ? `${int(unsent.total)} 則・${BRAND_AI_UNSENT_REASON_LABEL[unsent.byReason[0].reason]}${unsent.byReason.length > 1 ? " 等" : ""}`
               : "無"}
@@ -128,10 +128,13 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
                     ))}
                   </ul>
                 </div>
-                {usage.handoff ? <p className="text-earth-500">另有 {int(usage.handoff)} 則已回覆「請專人協助」說明，不列入未送出。</p> : null}
+                <p className="text-earth-500">
+                  未採用 AI 回答時，系統會改送請顧客稍候或洽專人的保守說明（LINE 發送失敗除外）。
+                  {usage.handoff ? `另有 ${int(usage.handoff)} 則依規則轉請專人協助，不列在這裡。` : ""}
+                </p>
               </div>
             ) : (
-              <p className="text-sm text-earth-500">此期間所有訊息都已送出。</p>
+              <p className="text-sm text-earth-500">此期間所有訊息都已成功回覆或轉人工。</p>
             )}
           </ReminderSettingRow>
 

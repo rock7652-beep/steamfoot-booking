@@ -122,4 +122,12 @@ it.skipIf(!enabled)("lists unsent messages with reasons, newest first", async ()
   expect(unsent.total).toBe(3);
   expect(unsent.recent.map((row) => row.reason)).toEqual(["protection", "line", "validation"]);
   expect(unsent.recent[0].at.toISOString()).toBe("2026-11-29T05:00:00.000Z");
+
+  // Totals cover the whole range even when the recent list is capped at 10.
+  for (let i = 0; i < 12; i++)
+    await fixture.admin.query(`INSERT INTO "BrandAiReplyLog"("webhookEventId", outcome, "createdAt") VALUES ($1, 'ERROR', '2026-11-29T07:00:00Z'::timestamptz AT TIME ZONE 'UTC')`, [`p${i}`]);
+  const many = await getBrandAiUnsent("2026-11-29", "2026-11-29", db);
+  expect(many.total).toBe(15);
+  expect(many.byReason[0]).toEqual({ reason: "protection", count: 13 });
+  expect(many.recent).toHaveLength(10);
 });

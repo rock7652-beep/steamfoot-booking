@@ -140,11 +140,21 @@ export async function getBrandAiLiveStatus(database = prisma) {
   return { todayCalls: n(row?.today_calls), activeLeases: n(row?.leases), lastAnswerAt: row?.last_answer ?? null };
 }
 
-/** Messages that ended without a sent AI answer (outcome ERROR), with owner-facing reasons. */
+/** Messages without a successful AI answer (outcome ERROR), with owner-facing reasons. */
 export async function getBrandAiUnsent(startDate: string, endDate: string, database = prisma) {
   const start = dayRange(startDate).start;
   const end = dayRange(endDate).end;
-  const rows = await database.$queryRaw<{ at: Date; model_started: boolean; stage: string | null; code: string | null }[]>`
+  // Totals cover the whole range; only the recent list is limited.
+  const groups = await database.$queryRaw<{ model_started: boolean; stage: string | null; code: string | null; count: bigint }[]>`
+    SELECT "modelStartedAt" IS NOT NULL AS model_started,
+           diagnostics->'failures'->-1->>'stage' AS stage,
+           diagnostics->'failures'->-1->>'code' AS code,
+           count(*) AS count
+    FROM "BrandAiReplyLog"
+    WHERE outcome = 'ERROR'
+      AND ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz
+    GROUP BY 1, 2, 3`;
+  const recentRows = await database.$queryRaw<{ at: Date; model_started: boolean; stage: string | null; code: string | null }[]>`
     SELECT ("createdAt" AT TIME ZONE 'UTC') AS at,
            "modelStartedAt" IS NOT NULL AS model_started,
            diagnostics->'failures'->-1->>'stage' AS stage,
@@ -153,14 +163,15 @@ export async function getBrandAiUnsent(startDate: string, endDate: string, datab
     WHERE outcome = 'ERROR'
       AND ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz
     ORDER BY "createdAt" DESC
-    LIMIT 1000`;
-  const items = rows.map((row) => ({ at: row.at, reason: brandAiUnsentReason({ modelStarted: row.model_started, stage: row.stage, code: row.code }) }));
+    LIMIT 10`;
+  const reason = (row: { model_started: boolean; stage: string | null; code: string | null }) =>
+    brandAiUnsentReason({ modelStarted: row.model_started, stage: row.stage, code: row.code });
   const counts = new Map<BrandAiUnsentReason, number>();
-  for (const item of items) counts.set(item.reason, (counts.get(item.reason) ?? 0) + 1);
+  for (const row of groups) counts.set(reason(row), (counts.get(reason(row)) ?? 0) + n(row.count));
   return {
-    total: items.length,
-    byReason: [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([reason, count]) => ({ reason, count })),
-    recent: items.slice(0, 10),
+    total: [...counts.values()].reduce((sum, count) => sum + count, 0),
+    byReason: [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([key, count]) => ({ reason: key, count })),
+    recent: recentRows.map((row) => ({ at: row.at, reason: reason(row) })),
   };
 }
 export type BrandAiUnsent = Awaited<ReturnType<typeof getBrandAiUnsent>>;
