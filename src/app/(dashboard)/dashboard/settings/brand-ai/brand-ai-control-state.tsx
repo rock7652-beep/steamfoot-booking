@@ -23,9 +23,21 @@ export type BrandAiControlSnapshot = {
 
 const Context = createContext<{ snapshot: BrandAiControlSnapshot; confirm: (next: BrandAiControlSnapshot) => void } | null>(null);
 
+const snapshotKey = (s: BrandAiControlSnapshot) => `${s.enabled}|${s.state}|${s.updatedAt ?? ""}|${s.audits[0]?.id ?? ""}`;
+/** Server snapshot wins unless the locally confirmed write is strictly newer. */
+const newer = (local: BrandAiControlSnapshot, server: BrandAiControlSnapshot) =>
+  (local.updatedAt ?? "") > (server.updatedAt ?? "") ? local : server;
+
 export function BrandAiControlProvider({ initial, children }: { initial: BrandAiControlSnapshot; children: ReactNode }) {
-  const [snapshot, confirm] = useState(initial);
-  return <Context.Provider value={{ snapshot, confirm }}>{children}</Context.Provider>;
+  const [snapshot, setSnapshot] = useState(initial);
+  const [sourceKey, setSourceKey] = useState(() => snapshotKey(initial));
+  // A period change re-renders the page with fresh server data while keeping this
+  // provider mounted: adopt it (e.g. another admin changed the switch meanwhile).
+  if (snapshotKey(initial) !== sourceKey) {
+    setSourceKey(snapshotKey(initial));
+    setSnapshot(newer(snapshot, initial));
+  }
+  return <Context.Provider value={{ snapshot, confirm: setSnapshot }}>{children}</Context.Provider>;
 }
 
 export function useBrandAiControl() {
