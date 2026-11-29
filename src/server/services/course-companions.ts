@@ -1,5 +1,6 @@
 import {recordCourseStoreNotice} from './course-store-notices';
 import { resolveSportsEntitlement } from "@/lib/sports-entitlement";
+import { sportsCardCoachCheck } from "./sports-card-coach";
 import { readSportsSessionRule } from "./sports-staging-schedule";
 import { isMusicCourseStore } from "./course-business-profile";
 import "server-only";
@@ -60,6 +61,8 @@ export async function changeCompanionUsage(tx: Prisma.TransactionClient, actor: 
   const compatibleTemplateIds=await (await import("./sports-teaching-templates")).readSportsTeachingTemplates(tx,actor.storeId,booking.session.template.musicSubjectId);
   const rights=card?resolveSportsEntitlement({...card,templateRestricted:card.requestKey?.startsWith("no-show-makeup:")??false},{templateId:booking.session.templateId,subjectId:booking.session.template.musicSubjectId??null,pointCost:booking.session.pointCost,enrollment:sportsRule?.enrollment==="OPEN"?"OPEN":null,legacyPlanId:sportsRule?.planId??null,compatibleTemplateIds}):null;
   if(rights&&!rights.eligible)return fail(rights.reason);
+  if(sportsRule&&card&&card.id!==booking.cardId&&!(await sportsCardCoachCheck(tx,actor.storeId)(card,booking.session)))
+    return fail("此方案未開放所選授課人員");
   const pointCost = card ? card.id===booking.cardId?booking.pointCost:rights?.eligible?rights.cost:0 : 0;
   const trialPrice = input.mode === "TRIAL" ? input.trialPrice ?? 0 : null;
   if (trialPrice !== null && (!Number.isSafeInteger(trialPrice) || trialPrice < 0 || trialPrice > 1000000)) return fail("體驗金額不正確");

@@ -1,11 +1,11 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 vi.mock('server-only',()=>({}));
-const m=vi.hoisted(()=>({session:vi.fn(),cards:vi.fn(),rule:vi.fn(),templates:vi.fn(),sessionBatch:vi.fn()}));
-vi.mock('@/lib/course-db',()=>({coursePrisma:{courseSession:{findFirst:m.session,findMany:m.sessionBatch},coursePointCard:{findMany:m.cards},courseTemplate:{findMany:m.templates}}}));
+const m=vi.hoisted(()=>({session:vi.fn(),cards:vi.fn(),rule:vi.fn(),templates:vi.fn(),sessionBatch:vi.fn(),staff:vi.fn()}));
+vi.mock('@/lib/course-db',()=>({coursePrisma:{$queryRaw:m.staff,courseSession:{findFirst:m.session,findMany:m.sessionBatch},coursePointCard:{findMany:m.cards},courseTemplate:{findMany:m.templates}}}));
 vi.mock('@/server/services/sports-staging-schedule',()=>({readSportsSessionRule:m.rule}));
 import {readSportsRosterBalances} from '@/server/services/sports-roster-balance';
 const card=(id:string,remaining:number,held=0)=>({id,remaining,storeId:'store',sportsMode:'ASSIGNED',sportsSubjectId:'dance',sportsCost:1,unit:'SESSION',planId:'plan',templateIds:['old'],nameSnapshot:'十堂舞蹈',requestKey:'normal',termSessionIds:[],members:[{customerId:'a'},{customerId:'b'}],bookings:[{pointCost:held}]});
-beforeEach(()=>{vi.clearAllMocks();m.session.mockResolvedValue({id:'session',templateId:'current',startsAt:new Date('2099-10-28'),pointCost:1,template:{musicSubjectId:'dance'}});m.rule.mockResolvedValue({enrollment:'ASSIGNED',planId:null});m.cards.mockResolvedValue([]);m.templates.mockResolvedValue([{id:'current'},{id:'old'}]);});
+beforeEach(()=>{vi.clearAllMocks();m.staff.mockResolvedValue([]);m.session.mockResolvedValue({id:'session',templateId:'current',startsAt:new Date('2099-10-28'),pointCost:1,template:{musicSubjectId:'dance'}});m.rule.mockResolvedValue({enrollment:'ASSIGNED',planId:null});m.cards.mockResolvedValue([]);m.templates.mockResolvedValue([{id:'current'},{id:'old'}]);});
 it('uses the same subject balance for fixed and open learners, excluding unscoped cards',async()=>{
  m.rule.mockResolvedValue({enrollment:'OPEN',planId:null,payload:{students:[{customerId:'a',cardId:null}]}});
  m.cards.mockResolvedValue([card('assigned',10),{...card('open',20),sportsMode:'OPEN',sportsSubjectId:null,sportsCost:null}]);
@@ -35,6 +35,7 @@ it('shares only session metadata and always re-reads current cards and held amou
   expect((await readSportsRosterBalances('store','session',['a'])).get('a')).toMatchObject({remaining:10,available:7});
   expect((await readSportsRosterBalances('store','session',['a'])).get('a')).toMatchObject({remaining:8,available:6});
  });
+
  expect(m.session).toHaveBeenCalledTimes(1);expect(m.templates).toHaveBeenCalledTimes(1);expect(m.cards).toHaveBeenCalledTimes(2);
 });
 it('uses joined member/hold reads only for the ordinary read client, retaining transaction reads',async()=>{
@@ -73,15 +74,29 @@ it.each(['ASSIGNED','OPEN'])('shows the purchased 20-lesson universal balance fo
  expect((await readSportsRosterBalances('store','session',['a'])).has('a')).toBe(false);
 });
 
- it('combines old OPEN item rights with the purchased provider agreement after new plans use qualifications',async()=>{
+ it('counts legacy cards with a teacher qualified for the scheduled item',async()=>{
   m.rule.mockResolvedValue({enrollment:'OPEN',planId:null});
   const session={id:'session',templateId:'current',coachId:'old-coach',startsAt:new Date('2099-10-28'),pointCost:7,template:{musicSubjectId:'dance'}};
   m.session.mockResolvedValue(session);
   const original={kind:'plan',durationMinutes:60,trialPrice:null,trialDuration:null,providerIds:['old-coach']};
   const universal={...card('old-universal',20,2),sportsMode:'OPEN',sportsSubjectId:null,sportsCost:null,templateIds:[],chargeSettingsSnapshot:original,plan:{storeId:'store',templateIds:['old'],chargeSettings:{...original,providerIds:[],providerScope:'QUALIFIED'}}};
   m.cards.mockResolvedValue([universal]);
+  m.staff.mockResolvedValue([{courseQualifiedTemplateIds:['current']}]);
   expect((await readSportsRosterBalances('store','session',['a'])).get('a')).toMatchObject({remaining:20,available:18,cost:1});
   m.session.mockResolvedValue({...session,coachId:'new-coach'});
+  expect((await readSportsRosterBalances('store','session',['a'])).get('a')?.available).toBe(18);
+  m.staff.mockResolvedValue([{courseQualifiedTemplateIds:['other']}]);
   expect((await readSportsRosterBalances('store','session',['a'])).size).toBe(0);
   expect(universal).toMatchObject({remaining:20,bookings:[{pointCost:2}],chargeSettingsSnapshot:original});
  });
+
+it('shows all three balances when the active plan and sold cards still use legacy teacher lists',async()=>{
+ const legacy={kind:'plan',durationMinutes:60,trialPrice:null,trialDuration:null,providerIds:['old-coach']};
+ m.session.mockResolvedValue({id:'session',templateId:'current',coachId:'new-coach',startsAt:new Date('2099-11-29'),pointCost:1,template:{musicSubjectId:'dance'}});
+ m.staff.mockResolvedValue([{courseQualifiedTemplateIds:['current']}]);
+ m.cards.mockResolvedValue(['a','b','c'].map(id=>({...card(id,10),members:[{customerId:id}],
+  chargeSettingsSnapshot:legacy,plan:{chargeSettings:legacy}})));
+ const result=await readSportsRosterBalances('store','session',['a','b','c']);
+ expect([...result.values()].map(row=>row.available)).toEqual([10,10,10]);
+ expect(m.staff).toHaveBeenCalledTimes(1);
+});

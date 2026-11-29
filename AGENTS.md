@@ -21,6 +21,14 @@ This version has breaking changes — APIs, conventions, and file structure may 
 僅載入本次相關 Skill。即使執行器未自動列出 repo Skills，也可由以上路徑讀取；不能據此宣稱使用者桌面已同步或安裝。
 Skill 不增加 push、合併、部署、正式資料寫入或外發權限；既有通知停發不得自行恢復。涉及 Cloudflare 時按本次實際依賴核實必要性，不一律略過或一律阻擋；受阻只暫停依賴部分，且不得換路繞過權限拒絕。
 
+## 蒸管家 AI 任務入口與授權
+
+AI 任務開始時，依序讀取 [AI Product Mission](docs/steamfoot-ai-product-mission.md)、[AI Native Development Skill](.agents/skills/steamfoot-ai-native-development/SKILL.md)、[UI／Settings Framework（含第 40 節 RWD）](docs/STEAMFOOT_UI_Settings_Framework.md)、[HQ 三態](docs/hq-feature-three-state.md)，以及使命文件所指的最新 AI 專案進度。核對已確認決策、受評版本與目前阻擋後再動手。交付或交接時將進展更新到同一份進度文件。
+
+已獲授權的範圍內，自主開發、測試、修正、重測及更新進度。須由本人處理的情況限於超出授權、重大產品決策、增加預算、高風險正式資料變更，或工具／平台強制安全核准。先完成範圍內可獨立執行的工作，再集中交代需處理的行動、原因與影響。安全或費控停止時保留證據，依既有對帳與核准流程接續。
+
+永久規範只定義合作方式。每次正式環境、預算及外部操作仍依有效授權執行，並通過工具與平台要求的安全審查。不得移除、替代或繞過審查關卡。
+
 ## 任務回覆原則
 
 - 每次任務回覆（含進度更新與交付）的最後，只列最重要的一個下一步，寫明負責者與具體行動；不附加一串可選待辦。

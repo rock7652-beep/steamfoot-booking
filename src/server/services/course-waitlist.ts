@@ -2,6 +2,7 @@ import {sportsNativePreview} from "@/lib/sports-native-preview";
 import { loadCoursePrismaRuntime } from "@/lib/generated-prisma-runtime";
 const courseClientRuntime = loadCoursePrismaRuntime();
 import { resolveSportsEntitlement } from "@/lib/sports-entitlement";
+import { sportsCardCoachCheck } from "./sports-card-coach";
 import { readSportsSessionRule } from "./sports-staging-schedule";
 import {sessionWaitlistPolicy} from "./sports-session-waitlist";
 import { isMusicCourseStore } from "./course-business-profile";
@@ -119,6 +120,8 @@ export async function joinCourseWaitlist(
   const compatibleTemplateIds=await (await import("./sports-teaching-templates")).readSportsTeachingTemplates(tx,actor.storeId,activeSession.template.musicSubjectId);
     const rights=resolveSportsEntitlement({...activeCard,templateRestricted:activeCard.requestKey?.startsWith("no-show-makeup:")??false},{templateId:activeSession.templateId,subjectId:activeSession.template.musicSubjectId??null,pointCost:activeSession.pointCost,enrollment:sportsRule?.enrollment==="OPEN"?"OPEN":null,legacyPlanId:sportsRule?.planId??null,compatibleTemplateIds});
     if(!rights.eligible)fail(rights.reason);
+    if(sportsRule&&!(await sportsCardCoachCheck(tx,actor.storeId)(activeCard,activeSession)))
+      fail("此方案未開放所選授課人員");
     if (activeCard.termSessionIds.length && !activeCard.termSessionIds.includes(activeSession.id))
       fail("此方案僅能使用指定課次");
     if (!customerIds.every(customerId => activeCard.members.some(member => member.customerId === customerId)))

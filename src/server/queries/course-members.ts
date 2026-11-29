@@ -1,4 +1,5 @@
 import {sportsOpenPlanTemplateIds} from "@/lib/sports-entitlement";
+import {sportsCardCoachCheck} from "@/server/services/sports-card-coach";
 import {courseCustomerPhone} from "@/lib/course-customer-contact";
 import {calendarMonthReadActive} from "@/server/services/calendar-month-read-scope";
 import {courseCalendarRead} from '@/server/services/course-calendar-read-scope';
@@ -25,8 +26,8 @@ import { musicSourceDisplayNote } from "@/lib/music-source-import";
 import {courseSessionAdjustmentRecords} from '@/server/services/course-session-adjustment-records';
 import type {SessionAdjustmentRecord} from '@/lib/plan-session-adjustment';
 
-export async function getCourseCards(storeId: string, customerId?: string, page?: { where: Prisma.CoursePointCardWhereInput; skip?: number; take?: number; entries?: boolean }) {
-  const cards = await measureMusicRead("cardRows",()=>coursePrisma.coursePointCard.findMany({
+export async function getCourseCards(storeId: string, customerId?: string, page?: { where: Prisma.CoursePointCardWhereInput; skip?: number; take?: number; entries?: boolean; sportsSession?: {id:string;templateId:string;coachId:string} }) {
+  const rows = await measureMusicRead("cardRows",()=>coursePrisma.coursePointCard.findMany({
     where: {
       ...page?.where,
       storeId,
@@ -42,6 +43,11 @@ export async function getCourseCards(storeId: string, customerId?: string, page?
     ...(page ? { skip: page.skip, take: page.take } : {}),
     orderBy: [{ expiresAt: { sort: "asc", nulls: "last" } }, { id: "asc" }],
   }));
+  const sportsSession=page?.sportsSession;
+  const allowsCoach=sportsSession?sportsCardCoachCheck(coursePrisma,storeId):null;
+  const cards= sportsSession&&allowsCoach ? (await Promise.all(rows.map(async card=>
+    (!card.termSessionIds.length||card.termSessionIds.includes(sportsSession.id))&&await allowsCoach(card,sportsSession)?card:null,
+  ))).filter(card=>card!==null) : rows;
   const [people,adjustments] = await Promise.all([measureMusicRead("cardMembers",()=>prisma.customer.findMany({
     where: {
       storeId,
