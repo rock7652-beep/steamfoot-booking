@@ -80,6 +80,7 @@ export function CreateBookingForm({ customerId, days, activeWallets, simplified 
       if (result.success) {
         setDirty(false);
         requestKey.complete();
+        window.dispatchEvent(new Event("booking:created"));
         onSuccess?.();
         toast.success("預約已建立");
         setCalendarRefresh((count) => count + 1);

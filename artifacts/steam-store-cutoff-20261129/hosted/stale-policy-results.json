@@ -1,0 +1,8 @@
+{
+  "entry": "member-submit",
+  "loadedPolicyMinutes": 0,
+  "submittedPolicyMinutes": 60,
+  "selectedSlot": "23:00",
+  "backendRejectedClosedSlot": true,
+  "bookingNotCreated": true
+}

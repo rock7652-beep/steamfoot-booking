@@ -1,4 +1,6 @@
 import { getStoreFeaturePresentation } from "@/lib/feature-gate";
+import { SteamBookingCutoffRow } from "@/components/settings/steam-booking-cutoff-row";
+import { readSteamBookingLeadMinutes } from "@/server/services/steam-booking-cutoff";
 import {resolveBookingLineEntry} from "@/server/services/booking-line-entry";
 import {PublicBookingLinkRow} from "@/components/settings/public-booking-link-row";
 import { CustomerLabelsSettings } from "@/components/customer-labels";
@@ -116,6 +118,7 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
     canBooking,
     canDuty,
     canReadCustomers,
+    steamLeadMinutes,
   ] = await Promise.all([
     getCurrentStorePlan().catch(() => "EXPERIENCE" as const),
     getCachedShopConfig(activeStoreId).catch(() => ({
@@ -138,6 +141,7 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
     checkPermission(user.role, user.staffId, "booking.read"),
     checkPermission(user.role, user.staffId, "duty.manage"),
     checkPermission(user.role, user.staffId, "customer.read"),
+    industry === "steamfoot" ? readSteamBookingLeadMinutes(activeStoreId) : Promise.resolve(30),
   ]);
 
 
@@ -206,6 +210,7 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
           content: (
             <>
               <SettingsListRow title="預約開放設定" summary={hoursLine} href="/dashboard/settings/hours" action="修改" />
+              {industry === "steamfoot" && <SteamBookingCutoffRow key={activeStoreId} storeId={activeStoreId} initialMinutes={steamLeadMinutes} canEdit={canHours} />}
               <SettingsListRow title="值班聯動" summary={dutyOn ? "開啟・依值班開放預約" : "關閉"} href="/dashboard/settings/duty" action="設定" />
             </>
           ),

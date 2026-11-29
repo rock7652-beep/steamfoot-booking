@@ -154,7 +154,7 @@ export function TrialBookingManager() {
 
   return <main className="mx-auto min-h-dvh max-w-lg bg-[#f7f2ea] p-6 text-earth-900">
     <h1 className="text-2xl font-bold">預約自助處理</h1>
-    <p className="mt-2 text-sm text-earth-600">您可確認會到、同店改期一次，或取消預約。距離預約 12 小時內請直接聯絡門市。改期選擇的新時段須在開始前至少 30 分鐘預約。</p>
+    <p className="mt-2 text-sm text-earth-600">您可確認會到、同店改期一次，或取消預約。距離預約 12 小時內請直接聯絡門市。改期選擇的新時段依門市設定的顧客預約截止時間開放。</p>
     {!token && <p role="alert" className="mt-4">預約連結不完整，請從 LINE 提醒卡片重新開啟。</p>}
     {message && <p role="status" aria-live="polite" className="mt-4 rounded-xl bg-white p-3 text-sm">{message}</p>}
     {action === "cancel" ? cancelButton : action === "reschedule" ? rescheduleSection : action === "confirm" ? <button disabled={disabled} className="mt-6 w-full rounded-xl bg-primary-600 p-3 font-semibold text-white disabled:opacity-40" onClick={() => void confirmAttendance()}>{pending ? "確認中…" : "確認會到"}</button> : <>

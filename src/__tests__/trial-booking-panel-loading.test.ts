@@ -35,3 +35,17 @@ it("handles a failed preload and allows the next actual open to retry", async ()
   await act(async () => host.querySelector("button")!.click());
   expect(host.querySelector("form")).not.toBeNull(); expect(m.form).toHaveBeenCalledTimes(2);
 });
+it("notifies the roster after a confirmed trial create even without a parent callback", async () => {
+  m.form.mockResolvedValue({success:true,data:{settings,staffOptions:[{id:"staff",displayName:"驗收店長"}]}});
+  m.slots.mockResolvedValue({slots:[{startTime:"12:00",available:3,isEnabled:true,isPast:false}]});
+  m.create.mockResolvedValue({success:true});
+  const created=vi.fn();window.addEventListener("booking:created",created);
+  try {
+    await act(async()=>root.render(React.createElement(TrialBookingDrawer,{preset:{date:"2026-10-05",customerId:"customer",customerName:"合成顧客"}})));
+    await act(async()=>host.querySelector("button")!.click());
+    const select=async (option:string,value:string)=>{const field=host.querySelector<HTMLOptionElement>(`option[value="${option}"]`)!.parentElement as HTMLSelectElement;await act(async()=>{Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,"value")!.set!.call(field,value);field.dispatchEvent(new Event("change",{bubbles:true}));});};
+    await select("staff","staff");await select("12:00","12:00");
+    await act(async()=>host.querySelector("form")!.dispatchEvent(new Event("submit",{bubbles:true,cancelable:true})));
+    expect(m.create).toHaveBeenCalledOnce();expect(created).toHaveBeenCalledOnce();
+  } finally {window.removeEventListener("booking:created",created);}
+});
