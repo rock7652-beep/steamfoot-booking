@@ -555,6 +555,7 @@ CS-18 兩次皆已發出，各保留一筆呼叫。首答有 2,787 input／361 o
 - **儲存**：每個區塊分開儲存（Framework 第 18 節）。
   - 交易內依序：建立預設列 → `FOR UPDATE` 鎖定 → 合併 → 驗證 → 寫入 → `recordOperationAudit`（`StoreAiButlerSetting`，`AI_BUTLER_ENABLED`／`AI_BUTLER_DISABLED`／`AI_BUTLER_SETTINGS_UPDATED`，含前後值）。
   - 回傳讀回的設定；畫面只更新該區塊，不重新讀取整頁。
+  - 每個區塊各自保存草稿：只有自己儲存成功才同步並收合。其他人改了這個區塊時，沒有草稿就顯示最新值，有草稿則保留草稿（Codex P2）。
   - 門市切換時拒絕寫入。
 - **Migration**：`20261130090000_store_ai_butler_setting`，additive，只建空表＋RLS；沒有資料列等於「AI 關閉」。
 

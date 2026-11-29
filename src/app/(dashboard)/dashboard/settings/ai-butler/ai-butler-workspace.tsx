@@ -26,6 +26,8 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
   const [snapshot, setSnapshot] = useState(initial);
   const [pending, setPending] = useState<Section | null>(null);
   const [errors, setErrors] = useState<Partial<Record<Section, string>>>({});
+  // Bumped only when that section itself saved: its draft syncs and the row collapses.
+  const [saved, setSaved] = useState<Record<Section, number>>({ enabled: 0, profile: 0, serviceHours: 0, capabilities: 0, knowledge: 0 });
   const [, startTransition] = useTransition();
   const s = snapshot.settings;
 
@@ -37,7 +39,7 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
       try {
         const result = await saveAiButlerSection({ storeId, section, value });
         if (!result.success) setErrors((e) => ({ ...e, [section]: result.error }));
-        else { setSnapshot(result.data); onDone?.(); }
+        else { setSnapshot(result.data); setSaved((v) => ({ ...v, [section]: v[section] + 1 })); onDone?.(); }
       } catch {
         setErrors((e) => ({ ...e, [section]: "結果未確認，請重新整理後核對" }));
       } finally {
@@ -50,12 +52,6 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
   const readCount = AI_BUTLER_CAPABILITIES.filter((c) => c.kind === "read" && s.capabilities[c.key]).length;
   const writeCount = AI_BUTLER_CAPABILITIES.filter((c) => c.kind === "write" && s.capabilities[c.key]).length;
   const knowledgeCount = Object.keys(s.knowledge).length;
-  // Each row resets (and collapses) only when its own confirmed value changes,
-  // so saving one section never discards another section's unsaved draft.
-  const hoursKey = JSON.stringify(s.serviceHours);
-  const profileKey = JSON.stringify([s.assistantName, s.styleNote]);
-  const capabilitiesKey = JSON.stringify(s.capabilities);
-  const knowledgeKey = JSON.stringify(s.knowledge);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -79,15 +75,15 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
 
       <ReminderSettingsScope>
         <ReminderSettingsList label="AI 數位管家設定">
-          <HoursRow key={hoursKey} settings={s} pending={pending === "serviceHours"} error={errors.serviceHours} save={save} resetToken={hoursKey} />
-          <ProfileRow key={profileKey} settings={s} pending={pending === "profile"} error={errors.profile} save={save} resetToken={profileKey} />
+          <HoursRow settings={s} pending={pending === "serviceHours"} error={errors.serviceHours} save={save} savedVersion={saved.serviceHours} />
+          <ProfileRow settings={s} pending={pending === "profile"} error={errors.profile} save={save} savedVersion={saved.profile} />
           <ReminderSettingRow title="工作權限" description={`查詢 ${readCount} 項・店務操作 ${writeCount} 項`} action="修改"
-            pending={pending === "capabilities"} error={errors.capabilities} resetToken={capabilitiesKey}>
-            <CapabilitiesEditor key={capabilitiesKey} settings={s} pending={pending === "capabilities"} onSave={(capabilities, done) => save("capabilities", { capabilities }, done)} />
+            pending={pending === "capabilities"} error={errors.capabilities} resetToken={saved.capabilities}>
+            <CapabilitiesEditor savedVersion={saved.capabilities} settings={s} pending={pending === "capabilities"} onSave={(capabilities, done) => save("capabilities", { capabilities }, done)} />
           </ReminderSettingRow>
           <ReminderSettingRow title="門市知識" description={`沿用門市營運資料${knowledgeCount ? `・補充 ${knowledgeCount} 項` : ""}`} action="修改"
-            pending={pending === "knowledge"} error={errors.knowledge} resetToken={knowledgeKey}>
-            <KnowledgeEditor key={knowledgeKey} settings={s} pending={pending === "knowledge"} onSave={(knowledge, done) => save("knowledge", { knowledge }, done)} />
+            pending={pending === "knowledge"} error={errors.knowledge} resetToken={saved.knowledge}>
+            <KnowledgeEditor savedVersion={saved.knowledge} settings={s} pending={pending === "knowledge"} onSave={(knowledge, done) => save("knowledge", { knowledge }, done)} />
           </ReminderSettingRow>
           <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・AI 回覆尚未開放" : "尚未設定門市官方 LINE"}
             control={<span className={`text-sm ${lineConnected ? "text-green-700" : "text-earth-500"}`}>{lineConnected ? "已串接" : "未串接"}</span>} />
@@ -101,6 +97,23 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
 
 type SaveFn = (section: Section, value: unknown, onDone?: () => void) => void;
 
+/**
+ * Local draft of one section. It follows the confirmed value while untouched,
+ * keeps the user's edits when someone else changes the section meanwhile, and
+ * resyncs after this section's own successful save (savedVersion changes).
+ */
+function useSectionDraft<T>(confirmed: T, savedVersion: number) {
+  const key = JSON.stringify(confirmed);
+  const [draft, setDraft] = useState(confirmed);
+  const [base, setBase] = useState({ key, savedVersion });
+  if (base.key !== key || base.savedVersion !== savedVersion) {
+    const untouched = JSON.stringify(draft) === base.key;
+    if (untouched || base.savedVersion !== savedVersion) setDraft(confirmed);
+    setBase({ key, savedVersion });
+  }
+  return [draft, setDraft, JSON.stringify(draft) !== key] as const;
+}
+
 function Actions({ pending, onSave, saveLabel = "儲存" }: { pending: boolean; onSave: () => void; saveLabel?: string }) {
   return (
     <div className="mt-3 flex flex-wrap justify-end gap-2">
@@ -110,12 +123,14 @@ function Actions({ pending, onSave, saveLabel = "儲存" }: { pending: boolean; 
   );
 }
 
-function HoursRow({ settings, pending, error, save, resetToken }: { settings: AiButlerSettings; pending: boolean; error?: string; save: SaveFn; resetToken: string }) {
-  const [mode, setMode] = useState<AiButlerHoursMode>(settings.serviceHours.mode);
-  const [custom, setCustom] = useState<AiButlerCustomWindow[]>(settings.serviceHours.custom.length ? settings.serviceHours.custom : [{ weekday: 1, start: "21:00", end: "09:00" }]);
-  const dirty = mode !== settings.serviceHours.mode || (mode === "CUSTOM" && JSON.stringify(custom) !== JSON.stringify(settings.serviceHours.custom));
+function HoursRow({ settings, pending, error, save, savedVersion }: { settings: AiButlerSettings; pending: boolean; error?: string; save: SaveFn; savedVersion: number }) {
+  const [draft, setDraft, dirty] = useSectionDraft(settings.serviceHours, savedVersion);
+  const mode = draft.mode;
+  const custom: AiButlerCustomWindow[] = draft.custom.length ? draft.custom : [{ weekday: 1, start: "21:00", end: "09:00" }];
+  const setMode = (next: AiButlerHoursMode) => setDraft({ mode: next, custom: next === "CUSTOM" ? custom : [] });
+  const setCustom = (next: AiButlerCustomWindow[]) => setDraft({ mode, custom: next });
   return (
-    <ReminderSettingRow title="服務時間" description={describeAiButlerHours(settings.serviceHours)} action="修改" pending={pending} error={error} dirty={dirty} resetToken={resetToken}>
+    <ReminderSettingRow title="服務時間" description={describeAiButlerHours(settings.serviceHours)} action="修改" pending={pending} error={error} dirty={dirty} resetToken={savedVersion}>
       <fieldset className="flex flex-col gap-2 text-sm">
         <legend className="sr-only">服務時間</legend>
         {(Object.keys(AI_BUTLER_HOURS_LABEL) as AiButlerHoursMode[]).map((key) => (
@@ -151,12 +166,13 @@ function HoursRow({ settings, pending, error, save, resetToken }: { settings: Ai
   );
 }
 
-function ProfileRow({ settings, pending, error, save, resetToken }: { settings: AiButlerSettings; pending: boolean; error?: string; save: SaveFn; resetToken: string }) {
-  const [name, setName] = useState(settings.assistantName ?? "");
-  const [note, setNote] = useState(settings.styleNote ?? "");
-  const dirty = name !== (settings.assistantName ?? "") || note !== (settings.styleNote ?? "");
+function ProfileRow({ settings, pending, error, save, savedVersion }: { settings: AiButlerSettings; pending: boolean; error?: string; save: SaveFn; savedVersion: number }) {
+  const [draft, setDraft, dirty] = useSectionDraft({ name: settings.assistantName ?? "", note: settings.styleNote ?? "" }, savedVersion);
+  const { name, note } = draft;
+  const setName = (value: string) => setDraft({ ...draft, name: value });
+  const setNote = (value: string) => setDraft({ ...draft, note: value });
   return (
-    <ReminderSettingRow title="服務方式" description={`智能適應${settings.styleNote ? "・已補充說明" : ""}`} action="修改" pending={pending} error={error} dirty={dirty} resetToken={resetToken}>
+    <ReminderSettingRow title="服務方式" description={`智能適應${settings.styleNote ? "・已補充說明" : ""}`} action="修改" pending={pending} error={error} dirty={dirty} resetToken={savedVersion}>
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-earth-600">AI 依門市特色、顧客需求與對話情境自行調整語氣與說明方式，不需另外選擇固定風格。</p>
         <Field label={`數位管家名稱（最多 ${AI_BUTLER_NAME_MAX} 字）`}>
@@ -173,8 +189,8 @@ function ProfileRow({ settings, pending, error, save, resetToken }: { settings: 
   );
 }
 
-function CapabilitiesEditor({ settings, pending, onSave }: { settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["capabilities"], done: () => void) => void }) {
-  const [caps, setCaps] = useState(settings.capabilities);
+function CapabilitiesEditor({ settings, pending, onSave, savedVersion }: { settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["capabilities"], done: () => void) => void; savedVersion: number }) {
+  const [caps, setCaps] = useSectionDraft(settings.capabilities, savedVersion);
   const group = (kind: "read" | "write", title: string) => (
     <div>
       <p className="mb-1 font-medium text-earth-800">{title}</p>
@@ -197,8 +213,8 @@ function CapabilitiesEditor({ settings, pending, onSave }: { settings: AiButlerS
   );
 }
 
-function KnowledgeEditor({ settings, pending, onSave }: { settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["knowledge"], done: () => void) => void }) {
-  const [values, setValues] = useState<Record<string, string>>(Object.fromEntries(AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => [f.key, settings.knowledge[f.key] ?? ""])));
+function KnowledgeEditor({ settings, pending, onSave, savedVersion }: { settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["knowledge"], done: () => void) => void; savedVersion: number }) {
+  const [values, setValues] = useSectionDraft<Record<string, string>>(Object.fromEntries(AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => [f.key, settings.knowledge[f.key] ?? ""])), savedVersion);
   return (
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-earth-600">
