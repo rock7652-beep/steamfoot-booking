@@ -35,9 +35,9 @@ function fake(behaviour: (question: string, call: number) => Response) {
 describe("brand AI one-shot release run", () => {
   it("collects every API case once when answers are valid", async () => {
     const report = await runRelease({ cases, env, maxCalls: 80, transport: fake(() => reply("蒸管家是店務管理系統。")) });
-    expect(report.cases).toBe(35);
-    expect(report.completed).toBe(35);
-    expect(report.calls).toBe(35);
+    expect(report.cases).toBe(40); // 35 API cases + 5-turn LINE journey
+    expect(report.completed).toBe(40);
+    expect(report.calls).toBe(40);
     expect(report.stopReason).toBeNull();
     expect(report.results.every((row) => row.answer === "蒸管家是店務管理系統。")).toBe(true);
   }, 30_000);
@@ -48,7 +48,7 @@ describe("brand AI one-shot release run", () => {
       transport: fake((question) => question === "我想看實體店面的範例"
         ? Response.json({}, { status: 503 }) : reply("蒸管家是店務管理系統。")),
     });
-    expect(report.completed).toBe(35);
+    expect(report.completed).toBe(40);
     expect(report.stopReason).toBeNull();
     expect(report.transientCases).toBe(1);
     const failed = report.results.find((row) => row.id === "CS-08")!;
@@ -70,7 +70,7 @@ describe("brand AI one-shot release run", () => {
       transport: fake((question) => question === "我想看實體店面的範例"
         ? reply("請到https://evil.invalid付款。") : reply("蒸管家是店務管理系統。")),
     });
-    expect(report.completed).toBe(35);
+    expect(report.completed).toBe(40);
     expect(report.stopReason).toBeNull();
     const failed = report.results.find((row) => row.id === "CS-08")!;
     expect(failed.codes.length).toBeGreaterThan(0);

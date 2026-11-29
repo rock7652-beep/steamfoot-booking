@@ -23,6 +23,21 @@ on:
         required: false
         type: string
         default: '80'
+      model:
+        description: gpt-6-luna, gpt-5.4-mini or gpt-6.2-sol
+        required: false
+        type: string
+        default: gpt-6-luna
+      reasoning:
+        description: none, low or medium (blank uses the product default)
+        required: false
+        type: string
+        default: ''
+      max_usd:
+        description: Per-run cost ceiling in US$, enforced before every call
+        required: false
+        type: string
+        default: '1'
 
 permissions:
   contents: read
@@ -66,6 +81,9 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
           AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
           AI_QUALITY_RELEASE_MAX_CALLS: ${{ inputs.max_calls }}
+          BRAND_AI_MODEL: ${{ inputs.model }}
+          BRAND_AI_REASONING: ${{ inputs.reasoning }}
+          AI_QUALITY_RELEASE_MAX_USD: ${{ inputs.max_usd }}
           AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
           AI_QUALITY_RELEASE_OUTPUT: ${{ runner.temp }}/brand-ai-release/review.enc
         run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts

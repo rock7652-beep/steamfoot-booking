@@ -39,7 +39,7 @@ vi.mock("@/lib/db", () => ({
 }));
 vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply }));
 vi.mock("@/server/services/brand-ai-memory", () => ({
-  loadBrandMemory: vi.fn(async () => ({ profile: emptyBrandProfile })),
+  loadBrandMemory: vi.fn(async () => ({ profile: emptyBrandProfile, recent: [] })),
   brandMemoryCurrent: vi.fn(async () => true),
   saveBrandMemory: vi.fn(async () => true),
 }));
@@ -301,12 +301,12 @@ it.each([
     }),
   );
 });
-it("enforces 12 seconds even for a fake transport that ignores AbortSignal", async () => {
+it("enforces 20 seconds even for a fake transport that ignores AbortSignal", async () => {
   vi.useFakeTimers();
   const { input, env } = setup(),
     transport = vi.fn<typeof fetch>(() => new Promise(() => {}));
   const task = handleBrandAiText(input, vi.fn(), { env, transport });
-  await vi.advanceTimersByTimeAsync(11_999);
+  await vi.advanceTimersByTimeAsync(19_999);
   expect(mocks.reply).not.toHaveBeenCalled();
   await vi.advanceTimersByTimeAsync(1);
   await task;
@@ -452,7 +452,7 @@ it.each(["daily_limit", "concurrent_limit"])(
     );
   },
 );
-it("does not start a late OpenAI call after quota approval outlives the 12-second deadline", async () => {
+it("does not start a late OpenAI call after quota approval outlives the 20-second deadline", async () => {
   vi.useFakeTimers();
   const { input, env } = setup(),
     transport = success();
@@ -464,7 +464,7 @@ it("does not start a late OpenAI call after quota approval outlives the 12-secon
       }),
   );
   const task = handleBrandAiText(input, vi.fn(), { env, transport });
-  await vi.advanceTimersByTimeAsync(12_000);
+  await vi.advanceTimersByTimeAsync(20_000);
   await task;
   approve("allowed");
   await vi.advanceTimersByTimeAsync(1);

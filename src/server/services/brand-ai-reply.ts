@@ -3,6 +3,7 @@ import {
   loadBrandMemory,
   saveBrandMemory,
   brandMemoryCurrent,
+  appendBrandTurns,
   type BrandMemory,
 } from "./brand-ai-memory";
 import type { BrandAiStage, BrandAiDiagnostics } from "./brand-ai-diagnostics";
@@ -169,6 +170,7 @@ export async function handleBrandAiText(
         return status === "allowed" && safe();
       },
       memory?.profile,
+      memory?.recent?.length ? { recentConversation: memory.recent } : undefined,
     );
     diagnostic = answer.diagnostics;
     stage = "storage";
@@ -233,7 +235,8 @@ export async function handleBrandAiText(
     });
     if (memory && reply.success && answer.profile && safe()) {
       stage = "memory";
-      const saved = await saveBrandMemory(memory, answer.profile, database);
+      const saved = await saveBrandMemory(memory, answer.profile, database,
+        appendBrandTurns(memory.recent ?? [], input.text, answer.text));
       if (!saved)
         log("brand_ai_memory_stale", {
           outcome: "ERROR",
