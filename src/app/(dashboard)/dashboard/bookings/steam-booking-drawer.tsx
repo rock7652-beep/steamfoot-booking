@@ -20,7 +20,7 @@ export function SteamBookingDrawer({date,makeup=false,triggerLabel,onCreated,tri
   const [data,setData]=useState<Data|null>(null);
   const dirty=useRef(false),pending=useRef(false),generation=useRef(0);
   const created=useRef(false);
-  useEffect(()=>{if(!open&&created.current){created.current=false;if(onCreated)onCreated();else window.dispatchEvent(new Event("booking:created"));}},[open,onCreated]);
+  useEffect(()=>{if(!open&&created.current){created.current=false;window.dispatchEvent(new Event("booking:created"));onCreated?.();}},[open,onCreated]);
   function close(){if(pending.current)return;if(dirty.current&&!window.confirm("尚有未儲存的預約資料，要捨棄嗎？"))return;generation.current++;setOpen(false);}
   async function show(){
     const request=++generation.current;dirty.current=false;setData(null);setError("");setOpen(true);setLoading(true);

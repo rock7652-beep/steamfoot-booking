@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBookingRefresh } from "@/lib/booking-refresh";
+import { createBookingRefresh, createBookingRefreshGate } from "@/lib/booking-refresh";
 
 function setup() {
   let resolve!: (value: string) => void;
@@ -66,4 +66,52 @@ describe("booking background refresh", () => {
     await retry;
     expect(s.apply).toHaveBeenCalledWith("recovered");
   });
+});
+
+it("queues a confirmed create during an older read and discards the older snapshot", async () => {
+  let resolve!: (v: string) => void;
+  const load = vi.fn(() => new Promise<string>(done => { resolve = done; }));
+  const apply = vi.fn();
+  const controller = createBookingRefresh({ load, apply, paused: () => false, onBusy: vi.fn(), onError: vi.fn() });
+  const first = controller.refresh();
+  await controller.refresh(true);
+  resolve("before create");
+  await first;
+  expect(apply).not.toHaveBeenCalled();
+  expect(load).toHaveBeenCalledTimes(2);
+  resolve("new booking, updated roster and capacity");
+  await Promise.resolve();
+  expect(apply).toHaveBeenCalledWith("new booking, updated roster and capacity");
+  controller.dispose();
+});
+
+it("retains a create while paused and reads as soon as editing finishes", async () => {
+  vi.useFakeTimers();
+  let paused = true;
+  const load = vi.fn().mockResolvedValue("created");
+  const controller = createBookingRefresh({ load, apply: vi.fn(), paused: () => paused, onBusy: vi.fn(), onError: vi.fn() });
+  await controller.refresh(true);
+  await vi.advanceTimersByTimeAsync(300);
+  expect(load).not.toHaveBeenCalled();
+  paused = false;
+  await vi.advanceTimersByTimeAsync(100);
+  expect(load).toHaveBeenCalledOnce();
+  controller.dispose(); vi.useRealTimers();
+});
+
+
+it("preserves a queued create across paused effect disposal and recreation", async () => {
+  const gate = createBookingRefreshGate();
+  const load = vi.fn().mockResolvedValue("latest store and day");
+  const apply = vi.fn();
+  const options = {gate,load,apply,onBusy:vi.fn(),onError:vi.fn()};
+  const paused = createBookingRefresh({...options,paused:()=>true});
+  await paused.refresh(true);
+  paused.dispose();
+  const resumed = createBookingRefresh({...options,paused:()=>false});
+  resumed.schedule();
+  await Promise.resolve();
+  expect(load).toHaveBeenCalledOnce();
+  expect(apply).toHaveBeenCalledWith("latest store and day");
+  resumed.dispose();
 });

@@ -202,6 +202,7 @@ function setupDefaults() {
   }));
   mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) =>
     cb({
+      shopConfig: { findUnique: vi.fn(async () => ({ customerBookingLeadMinutes: 30 })) },
       auditLog: { create: vi.fn(async () => ({ id: "audit-test" })) },
       booking: {
         aggregate: mockBookingAggregate,
@@ -419,7 +420,8 @@ describe("STAFF createBooking — 仍可代任意顧客建立預約", () => {
     setupDefaults();
   });
 
-  it("STAFF role 不會走 resolveCustomerForUser，input.customerId 直接被使用", async () => {
+  it("STAFF can create inside the customer cutoff and retains the target customer", async () => {
+    vi.setSystemTime(new Date("2026-04-27T02:59:59Z"));
     mockRequireSession.mockResolvedValue({
       role: "OWNER",
       storeId: STORE_A,

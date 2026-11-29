@@ -19,6 +19,8 @@ const state = vi.hoisted(() => ({
   bookingFindFirst: vi.fn(),
   bookingAggregate: vi.fn(),
   bookingCreate: vi.fn(),
+  lead: 30,
+  transactionLead: 30,
   trialLinkUpdateMany: vi.fn(),
 }));
 
@@ -31,8 +33,9 @@ vi.mock("@/lib/db", () => ({
       updateMany: state.customerUpdateMany,
     },
     booking: { findFirst: state.bookingFindFirst },
-    shopConfig: { findUnique: vi.fn(async () => ({ bookingWindowDays: 14, bookingOpensAt: null, bookableUntilDate: null })) },
+    shopConfig: { findUnique: vi.fn(async () => ({ customerBookingLeadMinutes: state.lead, bookingWindowDays: 14, bookingOpensAt: null, bookableUntilDate: null })) },
     $transaction: vi.fn(async (callback) => callback({
+      shopConfig: { findUnique: vi.fn(async () => ({ customerBookingLeadMinutes: state.transactionLead })) },
       customer: { updateMany: state.customerUpdateMany },
       booking: { aggregate: state.bookingAggregate, create: state.bookingCreate },
       trialBookingLink: { updateMany: state.trialLinkUpdateMany },
@@ -132,6 +135,7 @@ beforeEach(() => {
   });
   state.bookingFindFirst.mockResolvedValue(null);
   state.bookingAggregate.mockResolvedValue({ _sum: { people: 0 } });
+  state.lead = 30; state.transactionLead = 30;
   state.bookingCreate.mockResolvedValue({ id: BOOKING_ID });
   state.trialLinkUpdateMany.mockResolvedValue({ count: 1 });
 });
@@ -354,3 +358,23 @@ describe("public trial booking cutoff", () => {
 });
 
 afterEach(() => vi.useRealTimers());
+
+
+describe("store-specific public customer cutoff", () => {
+  it.each([0, 15, 60, 120])("accepts exactly %i minutes before and rejects one millisecond later", async minutes => {
+    state.lead = minutes; state.transactionLead = minutes;
+    const deadline = new Date("2026-08-19T02:00:00Z").getTime() - minutes * 60_000;
+    vi.setSystemTime(deadline);
+    expect(await submitPublicTrialBooking({ ...input, entry: undefined })).toMatchObject({status:"ok"});
+    state.bookingCreate.mockClear();
+    vi.setSystemTime(deadline + 1);
+    expect(await submitPublicTrialBooking({ ...input, entry: undefined })).toMatchObject({status:"slot_closed"});
+    expect(state.bookingCreate).not.toHaveBeenCalled();
+  });
+  it("uses the latest setting at the final write even if it changed after the form loaded", async () => {
+    state.lead = 30; state.transactionLead = 60;
+    vi.setSystemTime(new Date("2026-08-19T01:30:00Z"));
+    expect(await submitPublicTrialBooking({...input,entry:undefined})).toMatchObject({status:"slot_closed"});
+    expect(state.bookingCreate).not.toHaveBeenCalled();
+  });
+});
