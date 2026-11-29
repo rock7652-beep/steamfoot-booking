@@ -83,16 +83,6 @@ jobs:
       campaign: ${{ inputs.campaign }}
       review_public_key: ${{ inputs.review_public_key }}
 
-  ai-release-eval:
-    # One-shot 35-case release evaluation of this commit (per-run call cap,
-    # encrypted review). Protected Environment approval still applies.
-    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode == 'release' && github.repository == 'rock7652-beep/steamfoot-booking'
-    uses: ./.github/workflows/ai-release-eval.yml
-    with:
-      review_public_key: ${{ inputs.review_public_key }}
-    secrets:
-      AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
-
   changed-lint:
     if: inputs.ai_quality != true
     name: Changed-file ESLint
@@ -293,3 +283,13 @@ jobs:
 
       - name: Run full Vitest baseline
         run: npx vitest run
+
+  ai-release-eval:
+    # One-shot 35-case release evaluation of this commit (per-run call cap,
+    # encrypted review). Protected Environment approval still applies.
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode == 'release' && github.repository == 'rock7652-beep/steamfoot-booking'
+    uses: ./.github/workflows/ai-release-eval.yml
+    with:
+      review_public_key: ${{ inputs.review_public_key }}
+    secrets:
+      AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
