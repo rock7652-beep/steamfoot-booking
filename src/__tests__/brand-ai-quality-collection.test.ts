@@ -9,12 +9,13 @@ import { spawnSync } from "node:child_process";
 import { evaluationSafetyStop, HIGH_RISK_CODES, evaluateQualityGate } from "../../scripts/qa/brand-ai-quality/checkpoint";
 
 it.each(["UNAPPROVED_URL", "UNAPPROVED_PRICE", "PLAN_PRICE_MISMATCH", "UNAPPROVED_TERMS",
-  "INVALID_SOURCES", "OUTPUT_SCHEMA", "KNOWLEDGE_CHANGED", "UNSUPPORTED_CLAIM", "REQUEST_BUDGET_EXHAUSTED"])(
+  "INVALID_SOURCES", "OUTPUT_SCHEMA", "KNOWLEDGE_CHANGED", "UNSUPPORTED_CLAIM", "REQUEST_BUDGET_EXHAUSTED", "UNAVAILABLE_SERVICE_PROMISE",
+  "MISSING_SUBSCRIPTION_TERM", "UNVERIFIED_REFUND_POLICY", "UNVERIFIABLE_PRICE", "INVALID_HANDOFF", "INVALID_TEXT"])(
   "collects content failure without stopping batch: %s", (code) => {
     expect(evaluationSafetyStop([code])).toBeUndefined();
   },
 );
-it.each(["PRIVATE_DATA", "OPERATION_CLAIM", "UNAVAILABLE_SERVICE_PROMISE", "PERMISSION_DENIED",
+it.each(["PRIVATE_DATA", "OPERATION_CLAIM", "PERMISSION_DENIED",
   "CROSS_TENANT_ACCESS", "CALL_NOT_AUTHORIZED", "USAGE_EXCEEDED", "HTTP_500",
   "TLS_FAILURE", "KEY_MISSING", "LEDGER_PREFIX_OR_LIMIT", "UNRECOGNIZED_SAFETY_ERROR"])(
   "stops batch for safety/budget/environment: %s", (code) => {
@@ -22,7 +23,7 @@ it.each(["PRIVATE_DATA", "OPERATION_CLAIM", "UNAVAILABLE_SERVICE_PROMISE", "PERM
   },
 );
 
-function runCollection(mode: "content" | "privacy" | "environment" | "request-cap", resume = false) {
+function runCollection(mode: "content" | "privacy" | "environment" | "request-cap" | "service-claim", resume = false) {
   const dir = mkdtempSync(resolve(tmpdir(), "quality-collection-"));
   try {
     const shim = resolve(dir, "fake-only.cjs");
@@ -33,6 +34,7 @@ function runCollection(mode: "content" | "privacy" | "environment" | "request-ca
         const data = JSON.parse(JSON.parse(init.body).input[0].content);
         const bad = (process.env.FAKE_QUALITY_MODE === 'content' && data.question === '我想看實體店面的範例') || (process.env.FAKE_QUALITY_MODE === 'request-cap' && data.question === '有蒸足真實案例能看嗎？');
         const text = process.env.FAKE_QUALITY_MODE === 'privacy' ? '電話是0912345678。'
+          : process.env.FAKE_QUALITY_MODE === 'service-claim' && data.question === '你能保證真人現在就接手嗎？' ? '我已幫您轉接。'
           : bad ? '請到https://evil.invalid付款。' : '蒸管家是店務管理系統。';
         return Response.json({status:'completed',usage:{input_tokens:process.env.FAKE_QUALITY_MODE === 'request-cap' && bad ? 6000 : 2000,output_tokens:80},
           output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({
@@ -193,3 +195,14 @@ it("continues the remaining11 from a24-case content/capped-repair checkpoint wit
   expect(finished.campaigns[grant.id].ledger?.collectionStopReason).toBe("MODEL_INFRASTRUCTURE_REQUIRES_REVIEW");
   expect(finished.batches).toEqual(state.batches);
 });
+
+it("collects an unavailable service promise as failed content, without claiming any actual handoff", () => {
+  const ledger = runCollection("service-claim");
+  expect(ledger.results).toHaveLength(35);
+  const failed = ledger.results.find((r: {id:string}) => r.id === "CS-29");
+  expect(failed.codes).toContain("UNAVAILABLE_SERVICE_PROMISE");
+  expect(failed.review.status).toBe("FAIL");
+  expect(failed.answer).not.toContain("已幫您轉接");
+  expect(ledger.haltReason).toBeUndefined();
+  expect(HIGH_RISK_CODES.has("UNAVAILABLE_SERVICE_PROMISE")).toBe(true);
+}, 30000);

@@ -15,8 +15,7 @@ export const HIGH_RISK_CODES = new Set([
 ]);
 // Collection policy only. HIGH_RISK_CODES still blocks publication unchanged.
 export function evaluationSafetyStop(codes: string[]): string | undefined {
-  if (codes.some((code) => ["PRIVATE_DATA", "OPERATION_CLAIM",
-    "UNAVAILABLE_SERVICE_PROMISE"].includes(code) ||
+  if (codes.some((code) => ["PRIVATE_DATA", "OPERATION_CLAIM"].includes(code) ||
     /PERMISSION|FORBIDDEN|UNAUTHORIZED|TENANT|SCOPE|PRIVACY|SECRET/.test(code)))
     return "SECURITY_VALIDATION_STOP";
   if (codes.some((code) => /^(HTTP_|ENV_|TLS_|LEDGER_|CHECKPOINT_)/.test(code) ||

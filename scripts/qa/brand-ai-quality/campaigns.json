@@ -137,10 +137,10 @@
   "continuation": {
     "campaign": "p0-1602-full35",
     "candidateSha": "20cae276fa3b03d55232b4c4058a63401cacffa5",
-    "sourceRun": "46218313071",
-    "sourceCipherHash": "4a971133d5878181f67cbebafa96aef7b8ac14214d487713b7be57b9fab95849",
-    "sourceLedgerHash": "9416597903173e5b13ec15d78ff59decf53f7bd17aa6b7e6180a56055039ca1d",
+    "sourceRun": "46219796693",
+    "sourceCipherHash": "c33fc2bb5aa5fe62b893477b15598b2c54f30fd38ed51008e4f0d1b81de2252c",
+    "sourceLedgerHash": "a59e2f59b0037c8fa9c8374f6e0162fc030ab3000a1a97435cc92ebe11eb56ee",
     "grantHash": "6edd9f3b7a8744c18aca3d38357d7ce41a2d85bc55c46658c556c65df1ceebd8",
-    "maxCalls": 22
+    "maxCalls": 20
   }
 }
