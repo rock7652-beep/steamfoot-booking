@@ -288,7 +288,7 @@ function BookingsManagerContent({
         return { revision, snapshot };
       },
       apply: ({ revision, snapshot }) => {
-        if (revision !== noteRevision.current) return;
+        if (revision !== noteRevision.current) { void refreshRef.current?.(); return; }
         if(snapshot.customerLabels)seedLabels?.(snapshot.customerLabels);
         setMonthData(snapshot.monthData);
         setMonthSchedule(snapshot.monthSchedule);

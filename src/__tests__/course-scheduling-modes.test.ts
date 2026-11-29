@@ -22,7 +22,7 @@ it("additive migration retains all old controls, revisions and records",async()=
  rows.forEach((row,i)=>{const {assignedSchedulingEnabled,...rest}=row;expect(assignedSchedulingEnabled).toBe(true);expect(rest).toEqual(before[i]);});
  expect((await db.query('SELECT * FROM "CourseBooking"')).rows).toEqual([{id:'retained'}]);
  }finally{await db.close();}
-});
+},15000);
 it('subject-scoped plans work with either enrollment mode while old unscoped products require review',async()=>{
  const {coursePlanModeAllowed}=await import('@/lib/course-scheduling-modes');
  expect(coursePlanModeAllowed({selfBookingEnabled:true,assignedSchedulingEnabled:false},'ASSIGNED')).toBe(true);

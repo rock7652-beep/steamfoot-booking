@@ -1,0 +1,23 @@
+{
+  "results": [
+    {
+      "entry": "member",
+      "width": 390,
+      "height": 844,
+      "storeCutoff60Applied": true,
+      "slot23Closed": true,
+      "noPageOverflow": true
+    },
+    {
+      "entry": "member",
+      "width": 360,
+      "height": 800,
+      "storeCutoff60Applied": true,
+      "slot23Closed": true,
+      "noPageOverflow": true
+    },
+    {
+      "nextDaySlotSelectable": true
+    }
+  ]
+}

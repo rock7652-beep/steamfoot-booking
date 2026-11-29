@@ -140,7 +140,7 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
     checkPermission(user.role, user.staffId, "booking.read"),
     checkPermission(user.role, user.staffId, "duty.manage"),
     checkPermission(user.role, user.staffId, "customer.read"),
-    readSteamBookingLeadMinutes(activeStoreId),
+    industry === "steamfoot" ? readSteamBookingLeadMinutes(activeStoreId) : Promise.resolve(30),
   ]);
 
 
