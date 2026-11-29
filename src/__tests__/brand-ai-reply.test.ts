@@ -42,6 +42,7 @@ vi.mock("@/server/services/brand-ai-memory", () => ({
   loadBrandMemory: vi.fn(async () => ({ profile: emptyBrandProfile, recent: [] })),
   brandMemoryCurrent: vi.fn(async () => true),
   saveBrandMemory: vi.fn(async () => true),
+  reserveBrandSessionTurn: vi.fn(async () => true),
 }));
 const actor = () => `synthetic-${randomUUID()}`;
 const response = (choice: unknown, extra = {}) =>

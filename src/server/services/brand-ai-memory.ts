@@ -16,7 +16,7 @@ export type BrandMemory = {
   revision: number;
   profile: BrandProfile;
   recent: BrandTurn[];
-  /** Answered turns in this 30-minute session (abnormal-traffic guard only). */
+  /** Model requests in this 30-minute session, any outcome (abnormal-traffic guard only). */
   turns: number;
 };
 // Short-term session context only: at most 6 turns, each truncated, stored in the
@@ -106,26 +106,35 @@ export async function saveBrandMemory(
   recent: BrandTurn[] = memory.recent ?? [],
 ) {
   const safeProfile = { ...brandProfileSchema.parse(profile),
-    recent: z.array(turnSchema).max(BRAND_MEMORY_TURNS).parse(recent),
-    turns: (memory.turns ?? 0) + 1 };
-  return database.$transaction(
-    async (tx) => {
-      const [{ now }] = await tx.$queryRaw<
-        { now: Date }[]
-      >`SELECT clock_timestamp() AS now`;
-      const result = await tx.brandAiConversation.updateMany({
-        where: {
-          scopeKey: memory.scopeKey,
-          sessionId: memory.sessionId,
-          revision: memory.revision,
-          expiresAt: { gt: now },
-        },
-        data: { profile: safeProfile, revision: { increment: 1 } },
-      });
-      return result.count === 1;
-    },
-    { maxWait: 2000, timeout: 5000 },
-  );
+    recent: z.array(turnSchema).max(BRAND_MEMORY_TURNS).parse(recent) };
+  // The burst counter is owned by reserveBrandSessionTurn; keep the stored value.
+  const updated = await database.$executeRaw`UPDATE "BrandAiConversation"
+    SET profile = ${JSON.stringify(safeProfile)}::jsonb
+        || jsonb_build_object('turns', COALESCE(profile->'turns', '0'::jsonb)),
+      revision = revision + 1
+    WHERE "scopeKey"=${memory.scopeKey} AND "sessionId"=${memory.sessionId}::uuid
+      AND revision=${memory.revision} AND "expiresAt">clock_timestamp()`;
+  return updated === 1;
+}
+
+/**
+ * Abnormal-traffic guard: atomically count this request against the current
+ * 30-minute session BEFORE any model call, whatever the outcome (answer,
+ * handoff, fallback or failure). Does not change the revision used by CAS.
+ */
+export async function reserveBrandSessionTurn(
+  memory: BrandMemory,
+  limit: number,
+  database = prisma,
+) {
+  const rows = await database.$queryRaw<{ turns: number }[]>`UPDATE "BrandAiConversation"
+    SET profile = jsonb_set(profile, '{turns}',
+      to_jsonb(COALESCE((profile->>'turns')::int, 0) + 1))
+    WHERE "scopeKey"=${memory.scopeKey} AND "sessionId"=${memory.sessionId}::uuid
+      AND "expiresAt">clock_timestamp()
+      AND COALESCE((profile->>'turns')::int, 0) < ${limit}
+    RETURNING (profile->>'turns')::int AS turns`;
+  return rows.length === 1;
 }
 
 export async function purgeExpiredBrandMemory(database = prisma) {

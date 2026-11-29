@@ -4,6 +4,7 @@ import {
   saveBrandMemory,
   brandMemoryCurrent,
   appendBrandTurns,
+  reserveBrandSessionTurn,
   type BrandMemory,
 } from "./brand-ai-memory";
 import type { BrandAiStage, BrandAiDiagnostics } from "./brand-ai-diagnostics";
@@ -158,7 +159,7 @@ export async function handleBrandAiText(
     if (env.BRAND_AI_VERSION === "2") {
       if (!safe()) return;
       memory = await loadBrandMemory(input.userId!, database);
-      if ((memory.turns ?? 0) >= sessionTurnLimit) {
+      if (!(await reserveBrandSessionTurn(memory, sessionTurnLimit, database))) {
         // Abnormal burst from one customer: no model call; the event stays ERROR.
         log("brand_ai_session_limit", { outcome: "ERROR", code: "SESSION_TURN_LIMIT", stage: "budget" });
         return;

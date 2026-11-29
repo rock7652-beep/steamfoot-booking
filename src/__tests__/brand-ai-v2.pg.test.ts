@@ -316,7 +316,8 @@ it.skipIf(!enabled)(
           where: { scopeKey: seed.scopeKey },
         })
       ).profile,
-    ).toEqual(before.profile);
+    // Only the pre-call burst counter may change; context stays unpoisoned.
+    ).toEqual({ ...(before.profile as object), turns: expect.any(Number) });
   },
 );
 
@@ -348,9 +349,9 @@ it.skipIf(!enabled)(
     finish();
     await pending;
     expect(mocks.reply).not.toHaveBeenCalled();
-    expect((await a.brandAiConversation.findFirstOrThrow()).profile).toEqual(
-      emptyBrandProfile,
-    );
+    expect((await a.brandAiConversation.findFirstOrThrow()).profile).toEqual({
+      ...emptyBrandProfile, turns: 1, // counted before the call; nothing else saved
+    });
     expect(
       await a.brandAiReplyLog.count({
         where: { modelLeaseUntil: { not: null } },
@@ -718,4 +719,23 @@ it.skipIf(!enabled)("public audience: session burst guard and service-wide concu
   // A different customer is unaffected by the first customer's burst.
   await handleBrandAiText(input(actor(), "你好"), log, { env: publicEnv, transport: fake, database: a });
   expect(fake).toHaveBeenCalledTimes(3);
+}, 30000);
+
+it.skipIf(!enabled)("counts failed and handoff requests against the session burst guard (Codex P2)", async () => {
+  const user = actor(), log = vi.fn();
+  const publicEnv = { ...env("not-in-any-allowlist"), BRAND_AI_AUDIENCE: "public",
+    BRAND_AI_SESSION_TURN_LIMIT: "2", BRAND_AI_DAILY_CALL_LIMIT: "100", BRAND_AI_CONCURRENCY: "3" };
+  const handoff = () => Response.json({ status: "completed", usage: { input_tokens: 100, output_tokens: 20 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+      action: "handoff", answer: "", sourceIds: [], profile: { industry: null, staffCount: null,
+        storeCount: null, mode: null, needs: [], plan: null } }) }] }] });
+  let call = 0;
+  // First a provider failure, then a model handoff: neither saves a profile.
+  const fake = vi.fn<typeof fetch>(async () => (++call === 1 ? Response.json({}, { status: 500 }) : handoff()));
+  for (let i = 0; i < 3; i++)
+    await handleBrandAiText(input(user, `連發${i + 1}`), log, { env: publicEnv, transport: fake, database: a });
+  expect(fake).toHaveBeenCalledTimes(2);
+  expect(log.mock.calls.some(([event]) => event === "brand_ai_session_limit")).toBe(true);
+  const row = await a.brandAiConversation.findUniqueOrThrow({ where: { scopeKey: brandMemoryKey(user) } });
+  expect((row.profile as { turns: number }).turns).toBe(2);
 }, 30000);
