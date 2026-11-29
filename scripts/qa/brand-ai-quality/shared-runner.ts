@@ -3,6 +3,7 @@ import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync } fr
 import { dirname, resolve } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { dayRange, toLocalDateStr } from "../../../src/lib/date-utils";
+import { evaluationSafetyStop } from "./checkpoint";
 import { reviewRecipient, sealReview } from "./review-envelope";
 import { blankState, digest, seal, unseal, reserveBatch, finishBatch,
   validateGrant, requireOriginalRun, checkpointHistory,
@@ -171,7 +172,7 @@ async function main() {
       caseIds: grant.caseIds, addedMicros: grant.caseCount * grant.caseMicros } : {});
     const continuation = continuationFor(grant);
     if (continuation) Object.assign(summary, { continuation,
-      remainingCases: 33, maxNewCalls: 66, addedMicros: 0, additionalReservedMicros: 0 });
+      remainingCases: continuation.maxCalls / 2, maxNewCalls: continuation.maxCalls, addedMicros: 0, additionalReservedMicros: 0 });
     console.log(JSON.stringify(summary));
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY,
@@ -228,8 +229,9 @@ async function main() {
     if (continuation) console.log(JSON.stringify({ stage: "HELD_COLLECTION_CONTINUATION_VERIFIED",
       sourceRun: continuation.sourceRun, sourceCipherHash: continuation.sourceCipherHash,
       sourceLedgerHash: continuation.sourceLedgerHash, candidateSha: grant.sha,
-      preservedCompletedCases: 2, preservedCampaignAttempts: 3,
-      remainingCases: 33, maxNewCalls: 66, heldBatchCallsUnchanged: 88,
+      preservedCompletedCases: state.campaigns[grant.id].ledger?.results.length,
+      preservedCampaignAttempts: state.campaigns[grant.id].ledger?.calls.length,
+      remainingCases: continuation.maxCalls / 2, maxNewCalls: continuation.maxCalls, heldBatchCallsUnchanged: 88,
       heldMicrosUnchanged: 169200, historicalHaltPreserved: true }));
     privateWrite(privateState, batch.state);
     if (batch.state.campaigns[grant.id].ledger)
@@ -276,7 +278,8 @@ async function main() {
     const batch = finished.batches[grant.batchId];
     const continued = finished.collectionContinuation?.run === env("GITHUB_RUN_ID");
     const activeHalt = continued
-      ? c.ledger?.collectionStopReason ?? (c.ledger?.results.length === grant.caseCount ? undefined : "COLLECTION_INCOMPLETE")
+      ? evaluationSafetyStop(c.ledger?.results.flatMap((r) => r.codes) ?? []) ??
+        (c.ledger?.results.length === grant.caseCount ? undefined : "COLLECTION_INCOMPLETE")
       : c.halt;
     if (process.env.AI_QUALITY_REVIEW_PUBLIC_KEY) {
       writeFileSync(resolve(temporary, "review.enc"), sealReview({

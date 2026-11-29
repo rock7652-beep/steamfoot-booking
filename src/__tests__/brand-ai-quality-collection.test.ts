@@ -9,7 +9,7 @@ import { spawnSync } from "node:child_process";
 import { evaluationSafetyStop, HIGH_RISK_CODES, evaluateQualityGate } from "../../scripts/qa/brand-ai-quality/checkpoint";
 
 it.each(["UNAPPROVED_URL", "UNAPPROVED_PRICE", "PLAN_PRICE_MISMATCH", "UNAPPROVED_TERMS",
-  "INVALID_SOURCES", "OUTPUT_SCHEMA", "KNOWLEDGE_CHANGED", "UNSUPPORTED_CLAIM"])(
+  "INVALID_SOURCES", "OUTPUT_SCHEMA", "KNOWLEDGE_CHANGED", "UNSUPPORTED_CLAIM", "REQUEST_BUDGET_EXHAUSTED"])(
   "collects content failure without stopping batch: %s", (code) => {
     expect(evaluationSafetyStop([code])).toBeUndefined();
   },
@@ -22,7 +22,7 @@ it.each(["PRIVATE_DATA", "OPERATION_CLAIM", "UNAVAILABLE_SERVICE_PROMISE", "PERM
   },
 );
 
-function runCollection(mode: "content" | "privacy" | "environment", resume = false) {
+function runCollection(mode: "content" | "privacy" | "environment" | "request-cap", resume = false) {
   const dir = mkdtempSync(resolve(tmpdir(), "quality-collection-"));
   try {
     const shim = resolve(dir, "fake-only.cjs");
@@ -31,10 +31,10 @@ function runCollection(mode: "content" | "privacy" | "environment", resume = fal
         if (String(url) !== 'https://api.openai.com/v1/responses') throw Error('NETWORK_FORBIDDEN');
         if (process.env.FAKE_QUALITY_MODE === 'environment') return Response.json({}, {status:500});
         const data = JSON.parse(JSON.parse(init.body).input[0].content);
-        const bad = process.env.FAKE_QUALITY_MODE === 'content' && data.question === '我想看實體店面的範例';
+        const bad = (process.env.FAKE_QUALITY_MODE === 'content' && data.question === '我想看實體店面的範例') || (process.env.FAKE_QUALITY_MODE === 'request-cap' && data.question === '有蒸足真實案例能看嗎？');
         const text = process.env.FAKE_QUALITY_MODE === 'privacy' ? '電話是0912345678。'
           : bad ? '請到https://evil.invalid付款。' : '蒸管家是店務管理系統。';
-        return Response.json({status:'completed',usage:{input_tokens:2000,output_tokens:80},
+        return Response.json({status:'completed',usage:{input_tokens:process.env.FAKE_QUALITY_MODE === 'request-cap' && bad ? 6000 : 2000,output_tokens:80},
           output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({
             action:'answer',answer:text,sourceIds:['brand'],profile:{industry:null,
               staffCount:null,storeCount:null,mode:null,needs:[],plan:null}
@@ -51,7 +51,7 @@ function runCollection(mode: "content" | "privacy" | "environment", resume = fal
         results:[priorResult("CS-17", []), priorResult("CS-08", ["UNAPPROVED_URL", "UNAPPROVED_URL"])]};
       writeFileSync(ledger, JSON.stringify({ ...prefix, max:70, baselines:{},
         fingerprint:createHash("sha256").update(readFileSync("scripts/qa/brand-ai-quality/cases.json")).digest("hex"),
-        haltReason:"HIGH_RISK_VALIDATION_STOP" }));
+        haltReason:"HIGH_RISK_VALIDATION_STOP", collectionStopReason:"MODEL_INFRASTRUCTURE_REQUIRES_REVIEW" }));
     }
     const run = spawnSync(process.execPath, ["--require", shim, "--conditions=react-server", "--import", "tsx",
       "scripts/qa/brand-ai-quality/evaluate.ts", "--real", "--authorized-calls", "70",
@@ -96,7 +96,7 @@ it("continues33 untested cases without replaying paid results or removing histor
   expect(ledger.results).toHaveLength(35);
   expect(ledger.calls).toHaveLength(36); // Existing3 + remaining33, no repeated paid cases.
   expect(ledger.haltReason).toBe("HIGH_RISK_VALIDATION_STOP");
-  expect(ledger.collectionStopReason).toBeUndefined();
+  expect(ledger.collectionStopReason).toBe("MODEL_INFRASTRUCTURE_REQUIRES_REVIEW");
   expect(ledger.calls.filter((c: {id:string}) => c.id === "CS-08")).toHaveLength(2);
 }, 30000);
 
@@ -153,4 +153,43 @@ it("carries only66 proven-unused daily reservations across midnight; batch fees 
   const fullDay = structuredClone(state);
   fullDay.days["2026-11-30"] = 35;
   expect(() => continueHeldCollection(fullDay,grant,approval,"124",approval.sourceCipherHash,"2026-11-30",60000)).toThrow();
+});
+
+it("treats a safely exhausted per-answer repair budget as a case failure, then completes35", () => {
+  const ledger = runCollection("request-cap");
+  expect(ledger.results).toHaveLength(35);
+  const capped = ledger.results.find((r: {id:string}) => r.id === "CS-28");
+  expect(capped.codes).toContain("REQUEST_BUDGET_EXHAUSTED");
+  expect(capped.route).toBe("knowledge_fallback");
+  expect(capped.attempts).toBe(1);
+  expect(capped.review.status).toBe("FAIL");
+  expect(ledger.haltReason).toBeUndefined();
+}, 30000);
+it("continues the remaining11 from a24-case content/capped-repair checkpoint within held limits", () => {
+  const {state,grant,approval} = continuationFixture();
+  const ids = grant.caseIds!.slice(0, 24);
+  const ledger = state.campaigns[grant.id].ledger!;
+  ledger.calls = ids.flatMap((id) => [{id,attempt:1,day:"2026-11-29"},
+    ...(["CS-08","CS-24"].includes(id) ? [{id,attempt:2,day:"2026-11-29"}] : [])]);
+  ledger.results = ids.map((id) => ({id,state:"FINISHED",codes:id === "CS-28"
+    ? ["UNAPPROVED_URL","REQUEST_BUDGET_EXHAUSTED"] : []}));
+  ledger.collectionStopReason = "MODEL_INFRASTRUCTURE_REQUIRES_REVIEW";
+  state.collectionContinuation = {run:"123",campaign:grant.id,sourceRun:"122",sourceCipherHash:"old",
+    sourceLedgerHash:"old-ledger",priorHalt:"HIGH_RISK_VALIDATION_STOP",carriedCalls:66};
+  const approved = {...approval,maxCalls:22,sourceLedgerHash:stateFingerprint(ledger)};
+  const next = continueHeldCollection(state,grant,approved,"124",approval.sourceCipherHash,"2026-11-29",60000);
+  expect(next.lease?.calls).toBe(22);
+  expect(next.state.collectionContinuation?.prior).toEqual(state.collectionContinuation);
+  expect(next.state.batches).toEqual(state.batches);
+  expect(next.state.campaigns).toEqual(state.campaigns);
+  const results = structuredClone(ledger);
+  for (const id of grant.caseIds!.filter((id) => !ids.includes(id))) {
+    results.calls.push({id,attempt:1,day:"2026-11-29"});
+    results.results.push({id,state:"FINISHED",codes:[]});
+  }
+  const finished = finishBatch(next.state,grant,"124",results);
+  expect(finished.campaigns[grant.id].ledger?.results).toHaveLength(35);
+  expect(finished.campaigns[grant.id].ledger?.calls).toHaveLength(37);
+  expect(finished.campaigns[grant.id].ledger?.collectionStopReason).toBe("MODEL_INFRASTRUCTURE_REQUIRES_REVIEW");
+  expect(finished.batches).toEqual(state.batches);
 });

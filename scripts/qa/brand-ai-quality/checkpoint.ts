@@ -21,11 +21,12 @@ export function evaluationSafetyStop(codes: string[]): string | undefined {
     return "SECURITY_VALIDATION_STOP";
   if (codes.some((code) => /^(HTTP_|ENV_|TLS_|LEDGER_|CHECKPOINT_)/.test(code) ||
     ["DEADLINE", "TRANSPORT_ERROR", "RESPONSE_INVALID", "USAGE_EXCEEDED",
-      "KEY_MISSING", "CONFIG_REJECTED", "CALL_NOT_AUTHORIZED", "AUTHORIZATION_ERROR",
-      "REQUEST_BUDGET_EXHAUSTED"].includes(code)))
+      "KEY_MISSING", "CONFIG_REJECTED", "CALL_NOT_AUTHORIZED", "AUTHORIZATION_ERROR"].includes(code)))
     return "MODEL_INFRASTRUCTURE_REQUIRES_REVIEW";
+  // A per-answer repair ceiling is expected: no extra call is sent. The case
+  // fails safely; global lease/budget violations above still stop the batch.
   const contentCodes = new Set([...HIGH_RISK_CODES, "INVALID_HANDOFF", "INVALID_SOURCES",
-    "INVALID_TEXT", "OUTPUT_SCHEMA", "KNOWLEDGE_CHANGED"]);
+    "INVALID_TEXT", "OUTPUT_SCHEMA", "KNOWLEDGE_CHANGED", "REQUEST_BUDGET_EXHAUSTED"]);
   if (codes.some((code) => !contentCodes.has(code))) return "UNKNOWN_SAFETY_CODE_STOP";
   return undefined;
 }

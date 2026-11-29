@@ -204,7 +204,7 @@ async function main() {
         ledger.haltReason === "HIGH_RISK_VALIDATION_STOP" &&
         !ledger.results.some((r) => evaluationSafetyStop(r.codes));
       if (
-        (ledger.haltReason && !continuingContentFailure) || ledger.collectionStopReason ||
+        (ledger.haltReason && !continuingContentFailure) || (ledger.collectionStopReason && !continuingContentFailure) ||
         ledger.results.some(
           (r) =>
             evaluationSafetyStop(r.codes),
@@ -219,6 +219,7 @@ async function main() {
         throw Error("CHECKPOINT_REQUIRES_REVIEW");
       }
       save();
+      let activeCollectionStop: string | undefined;
       const batchLimit = Math.min(max, ledger.calls.length + batchCalls);
       for (const row of cases.filter(
         (item) =>
@@ -306,7 +307,7 @@ async function main() {
           : evaluationSafetyStop(last.codes);
         if (stop) {
           ledger.haltReason ??= stop;
-          ledger.collectionStopReason = stop;
+          ledger.collectionStopReason = activeCollectionStop = stop;
         }
         save();
         if (stop) break;
@@ -319,7 +320,7 @@ async function main() {
             .length,
           incomplete: ledger.results.filter((r) => r.state === "INCOMPLETE")
             .length,
-          haltReason: ledger.collectionStopReason ?? (continuingContentFailure ? null : ledger.haltReason) ?? null,
+          haltReason: activeCollectionStop ?? (continuingContentFailure ? null : ledger.haltReason) ?? null,
           historicalHaltPreserved: Boolean(continuingContentFailure),
           humanQuality: "PENDING",
           lineSends: 0,
