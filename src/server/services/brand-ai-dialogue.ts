@@ -179,13 +179,13 @@ export function parseBrandDialogue(
     /(?:我的|我們的|我|我們)?預算(?:大約|約|是|為|只有|最多|上限|每月|\s)*(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)?\s*([\d,]+)(?:\s*(?:元|塊))?/giu,
   )].map((m) => m[1].replaceAll(",", "")));
   let priceClaims = normalizeFacts(text).replace(
-    /(?:您|你)(?:提到的|的)?(?:每月)?預算(?:大約|約|是|為|只有|最多|上限|每月|\s)*(?:(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)\s*[\d,]+|[\d,]+\s*(?:元|塊))(?=[，,。；;！？\n]|$)/giu,
-    (statement) => amounts(statement).every((n) => customerBudgets.has(n)) ? "顧客預算" : statement,
+    /(^|[，,。；;！？\n])\s*(?:您|你)(?:提到的|的)?(?:每月)?預算(?:大約|約|是|為|只有|最多|上限|每月|\s)*(?:(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)\s*[\d,]+|[\d,]+\s*(?:元|塊))(?=[，,。；;！？\n]|$)/giu,
+    (statement, boundary: string) => amounts(statement).every((n) => customerBudgets.has(n)) ? boundary + "顧客預算" : statement,
   );
   const customerQuotedAmounts = new Set(amounts(question));
   priceClaims = priceClaims.replace(
-    /(?<!不|非)(?:不是|並非|不等於)\s*(?:(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)\s*[\d,]+|[\d,]+\s*(?:元|塊))(?=[，,。；;！？\n]|$)/giu,
-    (denial) => amounts(denial).every((n) => customerQuotedAmounts.has(n)) ? "否定顧客轉述金額" : denial,
+    /(^|[，,。；;！？\n])\s*(?:不是|並非|不等於)\s*(?:(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)\s*[\d,]+|[\d,]+\s*(?:元|塊))(?=[，,。；;！？\n]|$)/giu,
+    (denial, boundary: string) => amounts(denial).every((n) => customerQuotedAmounts.has(n)) ? boundary + "否定顧客轉述金額" : denial,
   );
   if (
     cited.some((s) => s.id.startsWith("plan-")) &&

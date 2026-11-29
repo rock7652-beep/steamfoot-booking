@@ -19,6 +19,9 @@ it.each([
   ["基本版每月NT$999，12期。", "我的預算999元"],
   ["您的預算是1500元就能買基本版。", "我的預算1500元"],
   ["您的預算是1500元。", "我的預算1600元"],
+  ["基本版月費即您的預算是1500元，12期。", "我的預算1500元"],
+  ["不是不是999元。", "是不是999元？"],
+  ["不能說不是999元。", "是不是999元？"],
 ])("still rejects unapproved quotes or invented customer amounts: %s", (text, question) => {
   expect(() => parse(text, question)).toThrow("UNAPPROVED_PRICE");
 });
