@@ -105,6 +105,16 @@ export function requireContinuousHistory(genesis: number, current: number, numbe
     if (!present.has(n)) throw Error("RUN_HISTORY_GAP_NO_ROLLBACK");
   }
 }
+/** A waiting approval may outlive unrelated PR CI, never a later Secret dispatch. */
+export function checkpointHistory<T extends { run_number: number; event: string }>(
+  genesis: number, current: number, history: T[],
+): T[] {
+  if (history.some((row) => row.run_number > current && row.event !== "pull_request"))
+    throw Error("LATER_DISPATCH_REQUIRES_REVIEW");
+  const scoped = history.filter((row) => row.run_number <= current);
+  requireContinuousHistory(genesis, current, scoped.map((row) => row.run_number));
+  return scoped;
+}
 function keyBytes(key: string) {
   const normalized = key.trim();
   if (!/^[0-9a-f]{64}$/i.test(normalized)) throw Error("STATE_KEY_FORMAT");

@@ -5,7 +5,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { dayRange, toLocalDateStr } from "../../../src/lib/date-utils";
 import { reviewRecipient, sealReview } from "./review-envelope";
 import { blankState, digest, seal, unseal, reserveBatch, finishBatch,
-  validateGrant, requireOriginalRun, requireContinuousHistory,
+  validateGrant, requireOriginalRun, checkpointHistory,
   authorizeRetest,
   type Campaign, type SharedState, type Ledger } from "./shared-state";
 
@@ -84,9 +84,8 @@ async function previousState(key: string): Promise<SharedState> {
     if (runs.length < 100 || runs.some((row) => row.run_number <= Number(genesis.run_number))) break;
     if (page === 100) throw Error("RUN_HISTORY_INCOMPLETE_NO_BOOTSTRAP");
   }
-  requireContinuousHistory(Number(genesis.run_number), Number(run.run_number),
-    history.map((row) => row.run_number));
-  for (const prior of history.sort((a, b) => b.run_number - a.run_number)) {
+  const scoped = checkpointHistory(Number(genesis.run_number), Number(run.run_number), history);
+  for (const prior of scoped.sort((a, b) => b.run_number - a.run_number)) {
       if (String(prior.id) === env("GITHUB_RUN_ID")) continue;
       // Normal PR CI can never enter the secret-bearing dispatch-only job.
       // Keep its number in the history audit, without treating its reruns as model reruns.

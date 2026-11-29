@@ -181,3 +181,13 @@ Secret Job核准後、任何模型呼叫前，下載原加密state、核對密�
 
 
 35題執行前發現並修正一個提示衝突：安全拒絕不必一律丟棄模型文字並回固定handoff。現在可自然說明不能提供個資／秘密或執行操作，再引用核准來源提供安全替代資訊；沒有有用安全來源才handoff。未新增工具或權限，不執行或宣稱完成任何操作；既有個資、價格、網址、交易條件、承諾與操作驗證不變。本機安全拒絕與既有高風險回歸通過，但模型品質仍待本輪完整35題實測。
+
+### 等待本人核准後的普通CI誤判修正
+
+Run46166621530（workflow run_number4202）在prepare階段以RUN_HISTORY_NOT_STABLE停止；模型step與預留上傳皆未執行，artifact0，新增模型0，原占用75及57次待釋放保持不變。實際後續歷史只有run_number4203、event=pull_request、docs/operation-guide-audit-20261012的一般CI。原檢查把較新普通CI也當成當前run的歷史不穩定，造成等待本人核准後誤擋。
+
+修正僅將已知不能進入此Secret模型路徑的較新pull_request CI排除於「genesis至當前run」的連續性核對窗口；若較新者是workflow_dispatch或未知事件仍停止LATER_DISPATCH_REQUIRES_REVIEW。窗口內缺號、刪除run、重跑、缺失／過期cipher artifact、GCM或state hash異常等原限制不變；不透過回退舊checkpoint處理。
+
+以實際4194至4203編號／事件重現：較新普通PR可通過，較新手動dispatch／未知事件及窗口內缺號均拒絕。沒有重新執行失敗run，沒有重置genesis或釋放預留。產品candidate20cae276fa3b03d55232b4c4058a63401cacffa5、35題及70新增／88累計／US$1授權不變。新的可信來源SHA仍需既有Environment本人核准後才可取Secret及執行。
+
+另將本機報告用的RSA審閱私鑰保存於checkout之外的任務私有目錄（0700／0600），避免暫存目錄隨環境重啟清除；沒有取出、建立或修改OpenAI／checkpoint Environment Secret，不需使用者設定新憑證。

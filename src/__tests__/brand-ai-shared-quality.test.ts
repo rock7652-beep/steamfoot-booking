@@ -6,7 +6,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { generateKeyPairSync } from "node:crypto";
 import { sealReview, openReview } from "../../scripts/qa/brand-ai-quality/review-envelope";
 import { blankState, reserveBatch, finishBatch, seal, unseal, digest,
-  requireOriginalRun, requireContinuousHistory,
+  requireOriginalRun, requireContinuousHistory, checkpointHistory,
   type Campaign, type Ledger } from "../../scripts/qa/brand-ai-quality/shared-state";
 import { toLocalDateStr } from "../lib/date-utils";
 
@@ -20,6 +20,23 @@ const grant: Campaign = {
 const ledger = (count: number, day = "2026-11-28", offset = 0): Ledger => ({
   calls: Array.from({ length: count }, (_, n) => ({ id: `case-${n + offset}`, attempt: 1, day })),
   results: Array.from({ length: count }, (_, n) => ({ id: `case-${n + offset}`, state: "FINISHED", codes: [] })),
+});
+it("allows a later unrelated PR CI after approval wait, but never hides later dispatches or history gaps", () => {
+  const original = Array.from({ length: 9 }, (_, i) => ({
+    run_number: 4194 + i,
+    event: [4194, 4195, 4199, 4202].includes(4194 + i) ? "workflow_dispatch" : "pull_request",
+  }));
+  expect(checkpointHistory(4194, 4202, [
+    { run_number: 4203, event: "pull_request" }, ...original,
+  ])).toEqual(original);
+  expect(() => checkpointHistory(4194, 4202, [
+    { run_number: 4203, event: "workflow_dispatch" }, ...original,
+  ])).toThrow("LATER_DISPATCH");
+  expect(() => checkpointHistory(4194, 4202, [
+    { run_number: 4203, event: "unknown" }, ...original,
+  ])).toThrow("LATER_DISPATCH");
+  expect(() => checkpointHistory(4194, 4202, original.filter((r) => r.run_number !== 4199)))
+    .toThrow("HISTORY_GAP");
 });
 describe("durable quality reservations", () => {
   it("finishes35 two-attempt cases in one day then allows at most30 retest calls across all SHAs", () => {
