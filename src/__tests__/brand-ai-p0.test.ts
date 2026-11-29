@@ -25,6 +25,20 @@ const response = (value: unknown, input = 3000, output = 120) =>
     ],
   });
 afterEach(() => vi.useRealTimers());
+it("supplies approved real-store links and guidance when the customer asks for a real example", async () => {
+  const link = "https://www.steamfoot.com/cases?store=nuanmu";
+  const fake = vi.fn<typeof fetch>().mockResolvedValue(response(answer(
+    `目前沒有公開美業實店案例。可以看核准的暖沐蒸足案例：${link}`,
+    ["public-cases"],
+  )));
+  const result = await selectBrandAiAnswer("我想看實體店面的範例", env, fake, async () => true);
+  const request = JSON.parse(String(fake.mock.calls[0][1]?.body));
+  expect(request.instructions).toContain("優先提供已核准的店家案例及案例連結");
+  expect(request.input[0].content).toContain(link);
+  expect(result).toMatchObject({ outcome: "ANSWER", knowledgeIds: ["public-cases"] });
+  expect(result.text).toContain(link);
+});
+
 it("corrects a validation failure once, records safe diagnostics and sums both usages", async () => {
   const fake = vi
     .fn<typeof fetch>()
