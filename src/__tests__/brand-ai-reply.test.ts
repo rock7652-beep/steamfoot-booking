@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   paused: vi.fn(),
   blocked: vi.fn(),
   token: vi.fn(),
+  control: vi.fn(),
 }));
 vi.mock("@/server/services/brand-ai-quota", () => ({
   claimLimitedBrandAiReply: mocks.claim,
@@ -35,7 +36,10 @@ vi.mock("@/lib/line-config", () => ({
   getSteamButlerLineAccessToken: mocks.token,
 }));
 vi.mock("@/lib/db", () => ({
-  prisma: { brandAiReplyLog: { create: mocks.create, update: mocks.update } },
+  prisma: {
+    brandAiReplyLog: { create: mocks.create, update: mocks.update },
+    brandAiControl: { findUnique: mocks.control },
+  },
 }));
 vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply }));
 vi.mock("@/server/services/brand-ai-memory", () => ({
@@ -90,6 +94,7 @@ beforeEach(() => {
   mocks.paused.mockReturnValue(false);
   mocks.blocked.mockReturnValue(false);
   mocks.token.mockReturnValue("synthetic");
+  mocks.control.mockResolvedValue(null);
   // Every test must supply fake OpenAI transport; accidentally using real fetch fails.
   vi.stubGlobal(
     "fetch",
@@ -542,4 +547,46 @@ it("falls back to conservative limits for invalid configuration", async () => {
   await handleBrandAiText(input, vi.fn(), {
     env: { ...env, BRAND_AI_DAILY_CALL_LIMIT: "-1", BRAND_AI_CONCURRENCY: "999" }, transport: success() });
   expect(mocks.reserve.mock.calls[0].at(-1)).toMatchObject({ daily: 20, concurrency: 1 });
+});
+
+it.each([
+  ["HQ turned it off", () => mocks.control.mockResolvedValue({ enabled: false })],
+  ["the switch cannot be read", () => mocks.control.mockRejectedValue(Object.assign(Error("db"), { code: "P1001" }))],
+])("does not write, call the model or reply when %s", async (_label, arrange) => {
+  arrange();
+  const { input, env } = setup();
+  const transport = success();
+  const log = vi.fn();
+  await handleBrandAiText(input, log, { env, transport });
+  expect(mocks.create).not.toHaveBeenCalled();
+  expect(mocks.claim).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
+  expect(mocks.reply).not.toHaveBeenCalled();
+});
+
+it("keeps serving when HQ switch is on or the control table is not migrated yet", async () => {
+  for (const arrange of [
+    () => mocks.control.mockResolvedValue({ enabled: true }),
+    () => mocks.control.mockRejectedValue(Object.assign(Error("missing"), { code: "P2021" })),
+  ]) {
+    vi.clearAllMocks();
+    mocks.create.mockResolvedValue({}); mocks.update.mockResolvedValue({});
+    mocks.reply.mockResolvedValue({ success: true }); mocks.reserve.mockResolvedValue("allowed");
+    mocks.token.mockReturnValue("synthetic"); mocks.paused.mockReturnValue(false); mocks.blocked.mockReturnValue(false);
+    arrange();
+    const { input, env } = setup();
+    const transport = success();
+    await handleBrandAiText(input, vi.fn(), { env, transport });
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(mocks.reply).toHaveBeenCalledTimes(1);
+  }
+});
+
+it("never lets the HQ switch override the deployment stop", async () => {
+  mocks.control.mockResolvedValue({ enabled: true });
+  const { input, env } = setup();
+  const transport = success();
+  await handleBrandAiText(input, vi.fn(), { env: { ...env, BRAND_AI_ENABLED: "0" }, transport });
+  expect(mocks.control).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
 });

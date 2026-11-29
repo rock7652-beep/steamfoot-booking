@@ -15,16 +15,12 @@ import { selectBrandAiAnswer } from "../../../src/server/services/brand-ai-provi
 import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_INPUT_BYTES, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
 import { brandAiReasoning, BRAND_AI_REASONING_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-provider";
 import { HIGH_RISK_CODES } from "./checkpoint";
+import { BRAND_AI_PRICES } from "../../../src/server/services/brand-ai-pricing";
 import { sealReview } from "./review-envelope";
 
 export const RELEASE_MAX_CALLS = 80;
 export const MAX_TRANSIENT_CASES = 3;
-// Official list prices, micro-US$ per token (US$ per 1M tokens).
-const PRICES: Record<string, { input: number; output: number }> = {
-  "gpt-6-luna": { input: 0.1, output: 0.5 },
-  "gpt-5.4-mini": { input: 0.75, output: 4.5 },
-  "gpt-6.2-sol": { input: 2, output: 10 },
-};
+const PRICES = BRAND_AI_PRICES;
 export function worstCaseMicrosPerCall(model: string, reasoning: string) {
   const price = PRICES[model];
   if (!price) throw Error("RELEASE_MODEL_UNPRICED");

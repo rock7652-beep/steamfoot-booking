@@ -21,20 +21,9 @@ import {
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 import { getSteamButlerLineAccessToken } from "@/lib/line-config";
+import { brandAiServiceLimits, readBrandAiHqSwitch } from "./brand-ai-control";
 
-// Service-wide cost and abnormal-traffic protection. Invalid values fall back to
-// the conservative acceptance defaults (20 calls/day, 1 concurrent call).
-export function brandAiServiceLimits(env: BrandAiEnv) {
-  const int = (value: string | undefined, fallback: number, max: number) =>
-    value !== undefined && /^[1-9]\d*$/.test(value) && Number(value) <= max ? Number(value) : fallback;
-  return {
-    daily: int(env.BRAND_AI_DAILY_CALL_LIMIT, 20, 100_000),
-    concurrency: int(env.BRAND_AI_CONCURRENCY, 1, 20),
-    // One customer cannot exhaust the shared daily ceiling; normal use never
-    // reaches this many answers within one 30-minute session.
-    sessionTurns: int(env.BRAND_AI_SESSION_TURN_LIMIT, 40, 1_000),
-  };
-}
+export { brandAiServiceLimits };
 
 type Input = {
   webhookEventId?: string;
@@ -77,6 +66,14 @@ export async function handleBrandAiText(
   if (!safe()) return;
   if (input.text === "找到適合方案" || input.text === "我想了解適合我的方案")
     return;
+  // HQ runtime switch, read before any write or model call. Off/unreadable means
+  // no AI reply; the brand menu command and all store LINE flows are unaffected.
+  const hqSwitch = await readBrandAiHqSwitch(database);
+  if (hqSwitch !== "enabled") {
+    if (hqSwitch === "unavailable")
+      log("brand_ai_control_unavailable", { outcome: "ERROR", code: "CONTROL_UNAVAILABLE", stage: "configuration" });
+    return;
+  }
   const serviceLimits = brandAiServiceLimits(env);
   const sessionTurnLimit = serviceLimits.sessionTurns;
   const webhookEventId = input.webhookEventId;

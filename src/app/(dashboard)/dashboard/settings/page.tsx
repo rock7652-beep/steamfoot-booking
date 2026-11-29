@@ -68,6 +68,20 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
                 進入 LINE 官方帳號管理
               </Link>
             </section>
+            {user.role === "ADMIN" ? (
+              <section className="rounded-xl border border-earth-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-semibold text-earth-900">品牌智能 AI</h2>
+                <p className="mt-2 text-sm leading-relaxed text-earth-500">
+                  官方 LINE 智能客服的即時開關、服務狀態、用量與預估成本。
+                </p>
+                <Link
+                  href="/dashboard/settings/brand-ai"
+                  className="mt-4 inline-flex h-11 items-center rounded-lg bg-primary-600 px-4 text-sm font-medium text-white hover:bg-primary-700"
+                >
+                  進入品牌智能 AI
+                </Link>
+              </section>
+            ) : null}
           </div>
         ) : (
           <div className="rounded-xl border border-earth-200 bg-white p-8 text-center">
