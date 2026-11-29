@@ -150,3 +150,20 @@ it("does not copy arbitrary error causes into diagnostics", () => {
   expect(brandAiTermKind(new Error("UNAPPROVED_TERMS", { cause: "private text" })))
     .toBeUndefined();
 });
+
+it("separates cited branch connection tiers from plan installments in the CS-18 answer", () => {
+  const sources = brandKnowledge("之後開分店，要怎麼選？", activeAt).sources;
+  const answer = "可先維持基本版，確定展店再評估展店版。分店計費方面，第 2～5 間每間另加 NT$500／月，第 6～15 間每間另加 NT$300／月，分段計算；各分店系統月費另計。";
+  const value = { ...choice(answer), sourceIds: ["branches", "plan-BASIC", "plan-ALLIANCE"] };
+  const validate = (text: string, sourceIds = value.sourceIds) =>
+    parseBrandDialogue({ ...value, answer: text, sourceIds }, sources, emptyBrandProfile);
+
+  expect(validate(answer)?.text).toBe(answer);
+  expect(() => validate(answer, ["plan-BASIC", "plan-ALLIANCE"])).toThrow("UNAPPROVED_PRICE");
+  expect(() => validate(answer.replace("NT$500", "NT$300"))).toThrow("UNAPPROVED_PRICE");
+  expect(() => validate(answer.replace("第 6～15 間", "第 6～16 間"))).toThrow("UNAPPROVED_PRICE");
+  expect(() => validate(answer + "基本版月費為 NT$1,480。")).toThrow("MISSING_SUBSCRIPTION_TERM");
+  expect(() => validate(answer + "基本版每期 NT$500，最低承諾 12 個月。")).toThrow("UNAPPROVED_PRICE");
+  expect(() => validate(answer + "基本版每期 NT$2,980，最低承諾 12 個月。")).toThrow("PLAN_PRICE_MISMATCH");
+  expect(validate(answer + "基本版每期 NT$1,480，最低承諾 12 個月。")?.text).toContain("NT$1,480");
+});

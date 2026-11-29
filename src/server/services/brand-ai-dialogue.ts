@@ -1,6 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { AI_CUSTOMER_SERVICE_INSTRUCTIONS } from "./ai-customer-service-framework";
+import { ALLIANCE_BRANCH_CONNECTION_TIERS } from "@/lib/alliance-subscription";
 import { PUBLIC_PRICING_PLANS } from "@/lib/public-pricing-offer";
 import { PUBLIC_ADDON_GROUPS } from "@/lib/public-marketing-copy";
 const needIds = [
@@ -172,7 +173,9 @@ export function parseBrandDialogue(
         /(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*(?:元|塊)/giu,
       ),
     ].map((m) => (m[1] ?? m[2]).replaceAll(",", ""));
-  const approvedAmounts = new Set(amounts(evidence));
+  const approvedAmounts = new Set(amounts(
+    cited.filter((source) => source.id !== "branches").map((source) => source.text).join("\n"),
+  ));
   // Only explicitly attributed budgets from THIS customer question are exempt.
   // Never add customer numbers to the approved enterprise price set.
   const customerBudgets = new Set([...normalizeFacts(question).matchAll(
@@ -194,9 +197,25 @@ export function parseBrandDialogue(
       /(?:元|塊|\d)[」』"”]?\s*$/u.test(clause)
       ? "否定顧客轉述金額" : clause;
   }).join("");
+  // A cited, exact per-branch tier is a connection fee. Remove only the
+  // verified clause from plan price checks. Other quoted money stays scoped
+  // to the usual sources, plan matching and minimum commitment rules.
+  const citesBranchPricing = cited.some((source) => source.id === "branches");
+  priceClaims = priceClaims.split(/([，；。！？;\n]|,(?!\d{3}(?!\d)))/u).map((clause) => {
+    const compact = normalizeClaim(clause);
+    const tier = /^(?:(?:分店)?串接費[:：]?)?第(\d+)[~–—-](\d+)間每間(?:分店)?(?:另加|加收|另收)?(?:nt\$|ntd|新臺幣|新台幣|台幣|\$)?(\d{1,3}(?:,\d{3})+|\d+)元?(?:\/月|每月)$/u
+      .exec(compact);
+    if (!tier) return clause;
+    const [, first, last, fee] = tier;
+    if (!citesBranchPricing || !ALLIANCE_BRANCH_CONNECTION_TIERS.some((expected) =>
+      Number(first) === expected.first && Number(last) === expected.last &&
+      Number(fee.replaceAll(",", "")) === expected.monthlyFee))
+      throw Error("UNAPPROVED_PRICE");
+    return "分店串接費";
+  }).join("");
   if (
     cited.some((s) => s.id.startsWith("plan-")) &&
-    /月繳|月費|每月|每期/u.test(priceClaims) && amounts(priceClaims).length > 0 &&
+    /月繳|月費|每月|每期|[／/]月/u.test(priceClaims) && amounts(priceClaims).length > 0 &&
     (!/(?:12|十二)\s*(?:個月|期)|(?:承諾|綁約|合約|簽約)(?:期)?(?:為|是|至少|需)?\s*(?:一|1)年/u.test(priceClaims) ||
       /(?:不需|不用|無須|沒有|免|不必).{0,3}(?:承諾|綁約|合約)/u.test(priceClaims))
   )
