@@ -18,7 +18,7 @@ function transport(answer: string, sourceIds: string[]) {
 it("derives multi-store totals from the public plan and branch constants", () => {
   const text = multiStoreEstimates();
   expect(text).toContain("2 間店｜各店獨立訂閱基本版：每期 NT$2,960");
-  expect(text).toContain("每期 NT$4,460（展店版 NT$2,980＋分店串接費 NT$0＋分店基本版 1 × NT$1,480）");
+  expect(text).toContain("每期 NT$4,460（展店版 NT$2,980＋首間分店免串接費＋分店基本版 1 × NT$1,480）");
   expect(text).toContain("3 間店｜各店獨立訂閱基本版：每期 NT$4,440");
   expect(text).toContain("不按人數計");
 });
@@ -102,4 +102,32 @@ it("labels trial-only limits so they are not presented as plan features", async 
   const { brandKnowledge } = await import("@/server/services/brand-ai-knowledge");
   const trial = brandKnowledge("試用").sources.find((s) => s.id === "trial")!;
   expect(trial.text.split("\n").every((line) => line.startsWith("【免費體驗期間】"))).toBe(true);
+});
+
+it.each([
+  ["基本版每月 NT$0，按 12 期收取，最低承諾 12 個月。", ["multi-store-estimates", "plan-BASIC"]],
+  ["單店基本版每期 NT$7,400，按 12 期收取，最低承諾 12 個月。", ["multi-store-estimates", "plan-BASIC"]],
+  ["兩間店各用基本版，每期共 NT$7,400，按 12 期收取，最低承諾 12 個月。", ["multi-store-estimates", "plan-BASIC"]],
+])("scopes multi-store totals to their plan and store count (Codex P1): %s", async (answer, sources) => {
+  const result = await selectBrandAiAnswer("價格", env, transport(answer, sources), async () => true);
+  expect(result.outcome).not.toBe("ANSWER");
+});
+
+it("enforces the subscription term when only the multi-store source is cited (Codex P1)", async () => {
+  const result = await selectBrandAiAnswer("價格", env,
+    transport("基本版每月 NT$1,480，不用綁約。", ["multi-store-estimates"]), async () => true);
+  expect(result.outcome).not.toBe("ANSWER");
+  expect(result.diagnostics?.failures[0].code).toBe("MISSING_SUBSCRIPTION_TERM");
+});
+
+it("does not demand the monthly term when monthly is only mentioned beside an annual price (observed CS-19)", async () => {
+  const fake = transport("如果你問的是基本版年繳「加贈 2 個月」優惠，期限到 2026/12/31（台灣時間），並自正式啟用日起算。年繳 NT$17,760 一次繳清，可使用 14 個月。月繳方案沒有這項年繳贈送優惠。詳情：https://www.steamfoot.com/pricing", ["plan-BASIC"]);
+  const result = await selectBrandAiAnswer("現在優惠有截止日期嗎？", env, fake, async () => true);
+  expect(result.diagnostics?.failures).toEqual([]);
+});
+
+it("still requires the term when a monthly amount is quoted", async () => {
+  const fake = transport("基本版月繳每期 NT$1,480。", ["plan-BASIC"]);
+  const result = await selectBrandAiAnswer("基本版月費", env, fake, async () => true);
+  expect(result.diagnostics?.failures[0].code).toBe("MISSING_SUBSCRIPTION_TERM");
 });
