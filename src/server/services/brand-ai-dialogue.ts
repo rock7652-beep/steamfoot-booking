@@ -196,9 +196,12 @@ export function parseBrandDialogue(
   const customerQuotedAmounts = new Set(amounts(question));
   // A complete, single-negation uncertainty clause is not an enterprise quote.
   // Keep any affirmative continuation and double negation subject to price checks.
-  priceClaims = priceClaims.split(/([，,。；;！？\n]|但是|不過|然而|可是|而是|但)/u).map((clause) => {
+  priceClaims = priceClaims.split(/([，,。；;！？：\n]|但是|不過|然而|可是|而是|但)/u).map((clause) => {
     const quoted = amounts(clause);
-    const denial = /^(?:不是|並非|不等於|(?:無法|不能)(?:確認|證實))/u.test(clause.trim());
+    // e.g. "基本版不是 NT$999" or "核准價格不是 NT$999": the denial must directly
+    // precede the customer's own quoted amount at the end of the clause.
+    const denial = /^(?:不是|並非|不等於|(?:無法|不能)(?:確認|證實))/u.test(clause.trim()) ||
+      /^[^\d$＄]{0,20}?(?:不是|並非|不等於|(?:無法|不能)(?:確認|證實))\s*(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)?\s*[\d,]+\s*(?:元|塊)?[」』"”]?\s*$/u.test(clause.trim());
     const negations = clause.match(/不是|並非|不等於|無法|不能|沒有|不會|不需|無須/gu) ?? [];
     return denial && negations.length === 1 && quoted.length === 1 &&
       customerQuotedAmounts.has(quoted[0]) &&

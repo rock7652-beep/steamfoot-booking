@@ -114,7 +114,9 @@ export function brandKnowledge(query: string, now = Date.now()) {
       "trial",
       "免費體驗及到期規則",
       "/apply",
-      Object.values(PUBLIC_TRIAL_COPY).join("\n"),
+      // Every line is a trial-period rule; label it so the model does not
+      // generalise trial limits (e.g. unlimited accounts) to paid plans.
+      Object.values(PUBLIC_TRIAL_COPY).map((line) => "【免費體驗期間】" + line).join("\n"),
     ),
     source(
       "subscription",
