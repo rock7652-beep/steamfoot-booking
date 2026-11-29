@@ -11,6 +11,7 @@ import { getLineConfigForStore } from "@/lib/line-config";
 import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { readAiButlerSettings } from "@/server/services/ai-butler-settings";
+import { readStoreAiTrialToday } from "@/server/services/store-ai-trial";
 import { AiButlerWorkspace } from "./ai-butler-workspace";
 
 export default async function AiButlerSettingsPage() {
@@ -38,7 +39,7 @@ export default async function AiButlerSettingsPage() {
 
   const today = toLocalDateStr();
   const yesterday = addTaiwanDuration(today, -1, "DAY");
-  const [snapshot, day] = await Promise.all([readAiButlerSettings(storeId), loadDayBusinessHoursContext(storeId, today)]);
+  const [snapshot, day, trialToday] = await Promise.all([readAiButlerSettings(storeId), loadDayBusinessHoursContext(storeId, today), readStoreAiTrialToday(storeId)]);
   const line = getLineConfigForStore(storeId);
 
   return (
@@ -53,6 +54,7 @@ export default async function AiButlerSettingsPage() {
           yesterday: { weekday: parseTaiwanDateToDbDate(yesterday).getUTCDay() },
         }}
         lineConnected={Boolean(line.accessToken && line.channelSecret)}
+        trialToday={trialToday}
       />
     </PageShell>
   );

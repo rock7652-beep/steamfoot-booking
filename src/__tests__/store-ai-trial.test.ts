@@ -1,0 +1,117 @@
+import { beforeEach, expect, it, vi } from "vitest";
+import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
+
+vi.mock("@/lib/db", () => ({ prisma: {} }));
+import { parseStoreDialogue } from "@/server/services/store-ai-dialogue";
+import { runStoreAiTrial, StoreAiTrialError } from "@/server/services/store-ai-trial";
+
+const sources = [
+  { id: "plans", title: "服務方案與價格", url: "", text: "體驗（體驗）：NT$499，1 次，購買後 30 天內使用\n10 次套餐（套餐）：NT$4,200，10 次" },
+  { id: "store", title: "門市資訊", url: "", text: "門市名稱：暖暖蒸足\n電話：03-555-1234" },
+];
+const answer = (text: string, extra: Record<string, unknown> = {}) =>
+  ({ action: "answer", answer: text, sourceIds: ["plans"], simulatedAction: "none", ...extra });
+
+it("accepts answers grounded in the store's own data", () => {
+  expect(parseStoreDialogue(answer("首次體驗 NT$499，10 次套餐 4,200 元。"), sources, "")).toMatchObject({ simulatedAction: "none" });
+  expect(parseStoreDialogue(answer("可以來電 03-555-1234 詢問。", { sourceIds: ["store"] }), sources, "")).not.toBeNull();
+  expect(parseStoreDialogue(answer("不是 300 元，體驗價是 NT$499。"), sources, "體驗只要300元嗎")).not.toBeNull();
+  expect(parseStoreDialogue({ ...answer(""), action: "handoff" }, sources, "")).toBeNull();
+});
+
+it.each([
+  ["體驗只要 NT$299。", "UNAPPROVED_PRICE"],
+  ["詳情請看 https://example.com/promo", "UNAPPROVED_URL"],
+  ["已為您取消明天的預約。", "OPERATION_CLAIM"],
+  ["已幫您發放補課券。", "OPERATION_CLAIM"],
+  ["請聯絡店長 0912-345-678。", "PRIVATE_DATA"],
+])("rejects %s", (text, code) => {
+  expect(() => parseStoreDialogue(answer(text), sources, "")).toThrow(code);
+});
+
+it("rejects sources outside this store's knowledge", () => {
+  expect(() => parseStoreDialogue(answer("好的", { sourceIds: ["plan-BASIC"] }), sources, "")).toThrow("INVALID_SOURCES");
+});
+
+// Fake database: only the tables the trial may touch. Any other access throws.
+function fakeDb(opts: { used?: number } = {}) {
+  const logs: Record<string, unknown>[] = [];
+  const settings = { ...defaultAiButlerSettings(), enabled: false, assistantName: "小暖", styleNote: "親切自然",
+    capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true }, knowledge: { transport: "捷運站旁" } };
+  const db = {
+    $transaction: async (fn: (tx: unknown) => unknown) => fn({
+      $executeRaw: vi.fn(async () => 0),
+      storeAiTrialLog: {
+        count: async () => opts.used ?? 0,
+        create: async ({ data }: { data: Record<string, unknown> }) => { logs.push({ id: "log-1", ...data }); return { id: "log-1" }; },
+      },
+    }),
+    storeAiTrialLog: {
+      update: async ({ data }: { data: Record<string, unknown> }) => Object.assign(logs[0], data),
+      findMany: async () => logs.map((l) => ({ model: l.model ?? null, inputTokens: l.inputTokens ?? null, outputTokens: l.outputTokens ?? null })),
+    },
+    storeAiButlerSetting: { findUnique: async () => ({ ...settings, updatedAt: new Date() }) },
+    store: { findUnique: async () => ({ name: "暖暖蒸足" }) },
+    shopConfig: { findUnique: async () => ({ shopName: "暖暖蒸足", shopPhone: "03-555-1234", address: "竹北市", lineOfficialId: null,
+      bookingWindowDays: 14, customerBookingLeadMinutes: 30, trialEnabled: true, trialDefaultPrice: 499 }) },
+    businessHours: { findMany: async () => [{ dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "21:00", segments: null, slotInterval: 60, defaultCapacity: 4 }] },
+    specialBusinessDay: { findMany: async () => [] },
+    servicePlan: { findMany: async () => [{ name: "體驗", category: "TRIAL", price: 499, sessionCount: 1, validityDays: 30, description: null }] },
+  };
+  return { db: db as never, logs };
+}
+const env = { BRAND_AI_ENABLED: "1", OPENAI_API_KEY: "synthetic" };
+const reply = (body: Record<string, unknown>) => vi.fn<typeof fetch>(async () => Response.json({
+  status: "completed", usage: { input_tokens: 3000, output_tokens: 150 },
+  output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(body) }] }],
+}));
+
+beforeEach(() => vi.clearAllMocks());
+
+it("answers from this store's knowledge with recent context and records usage only", async () => {
+  const { db, logs } = fakeDb();
+  const transport = reply(answer("首次體驗 NT$499，捷運站旁很好找。", { sourceIds: ["plans", "note-transport"] }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "體驗多少？", database: db, env, transport,
+    recent: [{ speaker: "user", text: "我第一次來" }, { speaker: "assistant", text: "歡迎！" }] });
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  const content = JSON.parse(body.input[0].content);
+  expect(content.approvedKnowledge.map((s: { id: string }) => s.id)).toEqual(
+    ["store", "hours", "plans", "booking-rules", "note-transport", "capabilities", "storePreference"]);
+  expect(JSON.stringify(content)).not.toContain("plan-BASIC"); // no brand knowledge
+  expect(content.recentConversation).toHaveLength(2);
+  expect(body.instructions).toContain("暖暖蒸足");
+  expect(body.instructions).toContain("小暖");
+  expect(result).toMatchObject({ outcome: "ANSWER", simulated: null, usage: { inputTokens: 3000, outputTokens: 150, estimatedMicros: 375 } });
+  expect(result.today).toEqual({ turns: 1, limit: 50, estimatedMicros: 375 });
+  expect(logs[0]).toMatchObject({ storeId: "s1", actorUserId: "u1", outcome: "ANSWER", attempts: 1, inputTokens: 3000 });
+  expect(JSON.stringify(logs[0])).not.toContain("體驗多少"); // no conversation text stored
+});
+
+it("marks store work as simulated and applies the store's permissions", async () => {
+  const { db } = fakeDb();
+  const noShow = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "我今天不能去", recent: [], database: db, env,
+    transport: reply(answer("了解，正式服務會先核對您的預約，再依門市規則協助處理。", { sourceIds: ["capabilities"], simulatedAction: "no_show_makeup" })) });
+  expect(noShow.simulated).toEqual({ action: "no_show_makeup", label: "依門市規則處理未到與補課券", allowed: true });
+  const cancel = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "幫我取消", recent: [], database: db, env,
+    transport: reply(answer("這項需要由門市人員協助處理。", { sourceIds: ["capabilities"], simulatedAction: "cancel_booking" })) });
+  expect(cancel.simulated).toMatchObject({ action: "cancel_booking", allowed: false });
+});
+
+it("enforces the daily cap and the deployment-level AI stop before any model call", async () => {
+  const transport = reply(answer("好"));
+  await expect(runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "hi", recent: [], database: fakeDb({ used: 50 }).db, env, transport }))
+    .rejects.toThrow(StoreAiTrialError);
+  await expect(runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "hi", recent: [], database: fakeDb().db,
+    env: { ...env, BRAND_AI_ENABLED: "0" }, transport })).rejects.toThrow("AI 服務目前停用");
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it("falls back to the cautious reply when the model claims a completed operation", async () => {
+  const { db, logs } = fakeDb();
+  const transport = reply(answer("已為您取消預約。", { simulatedAction: "cancel_booking" }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "取消", recent: [], database: db, env, transport });
+  expect(transport).toHaveBeenCalledTimes(2); // one repair attempt
+  expect(result.outcome).toBe("ERROR");
+  expect(result.simulated).toBeNull();
+  expect(logs[0]).toMatchObject({ outcome: "ERROR", attempts: 2 });
+});

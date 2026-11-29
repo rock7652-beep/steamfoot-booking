@@ -11,6 +11,7 @@ import {
 } from "@/lib/ai-butler-settings";
 import type { AiButlerSettingsSnapshot } from "@/server/services/ai-butler-settings";
 import { saveAiButlerSection } from "./actions";
+import { AiButlerTrialChat, type TrialToday } from "./ai-butler-trial-chat";
 
 type Section = "enabled" | "profile" | "serviceHours" | "capabilities" | "knowledge";
 type DutyContext = Omit<Parameters<typeof isAiButlerOnDuty>[0], "settings">;
@@ -20,8 +21,8 @@ const input = `${inline} w-full`;
 const primary = "min-h-11 rounded-lg bg-primary-600 px-4 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-60";
 const secondary = "min-h-11 rounded-lg border border-earth-300 px-4 text-sm text-earth-700 hover:bg-earth-50";
 
-export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected }: {
-  storeId: string; initial: AiButlerSettingsSnapshot; dutyContext: DutyContext; lineConnected: boolean;
+export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected, trialToday }: {
+  storeId: string; initial: AiButlerSettingsSnapshot; dutyContext: DutyContext; lineConnected: boolean; trialToday: TrialToday;
 }) {
   const [snapshot, setSnapshot] = useState(initial);
   const [pending, setPending] = useState<Section | null>(null);
@@ -87,8 +88,9 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
           </ReminderSettingRow>
           <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・AI 回覆尚未開放" : "尚未設定門市官方 LINE"}
             control={<span className={`text-sm ${lineConnected ? "text-green-700" : "text-earth-500"}`}>{lineConnected ? "已串接" : "未串接"}</span>} />
-          <ReminderSettingRow title="AI 試聊" description="以本店設定模擬顧客對話，不會影響真實資料；下一版開放"
-            control={<span className="text-sm text-earth-500">準備中</span>} />
+          <ReminderSettingRow title="AI 試聊" description="以本店設定模擬顧客對話；不影響真實資料" action="開始試聊">
+            <AiButlerTrialChat storeId={storeId} initialToday={trialToday} assistantName={s.assistantName ?? AI_BUTLER_DEFAULT_NAME} />
+          </ReminderSettingRow>
         </ReminderSettingsList>
       </ReminderSettingsScope>
     </div>
