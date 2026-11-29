@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
@@ -11,8 +11,8 @@ import { BrandAiSwitch } from "@/app/(dashboard)/dashboard/settings/brand-ai/bra
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const serving = { enabled: true, state: "SERVING" as const, updatedAt: "2026-11-29T14:00:00.000Z", audits: [] };
 const tree = (initial: typeof serving | Record<string, unknown>) =>
-  createElement(BrandAiControlProvider, { initial: initial as never },
-    createElement(BrandAiStatusText), createElement(BrandAiSwitch, { deploymentEnabled: true }), createElement(BrandAiAuditList));
+  createElement(BrandAiControlProvider, { initial: initial as never, children: createElement(Fragment, null,
+    createElement(BrandAiStatusText), createElement(BrandAiSwitch, { deploymentEnabled: true }), createElement(BrandAiAuditList)) });
 
 it("updates status and audit list from the confirmed result, and keeps state on failure", async () => {
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
