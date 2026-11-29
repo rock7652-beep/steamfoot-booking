@@ -7,14 +7,9 @@ import type { BrandAiUnsent, BrandAiUsage } from "@/server/queries/brand-ai-usag
 import { BRAND_AI_UNSENT_REASON_LABEL } from "@/server/queries/brand-ai-failure-reasons";
 import { BRAND_AI_USAGE_MAX_RANGE_DAYS } from "@/server/queries/brand-ai-limits";
 import { BrandAiSwitch } from "./brand-ai-switch";
+import { BrandAiAuditList, BrandAiControlProvider, BrandAiLastChange, BrandAiStatusText } from "./brand-ai-control-state";
+import type { BrandAiAuditEntry } from "@/server/queries/brand-ai-switch-audits";
 
-const STATE_TEXT: Record<BrandAiServiceState, { label: string; tone: string; note?: string }> = {
-  SERVING: { label: "服務中", tone: "text-green-700" },
-  HQ_STOPPED: { label: "已停用", tone: "text-amber-700" },
-  DEPLOYMENT_STOPPED: { label: "緊急停止中", tone: "text-red-700", note: "部署層已停用，需由部署設定恢復，無法從這裡開啟" },
-  DELIVERY_BLOCKED: { label: "LINE 發送暫停", tone: "text-red-700", note: "目前不會回覆顧客" },
-  UNKNOWN: { label: "無法確認狀態", tone: "text-red-700", note: "為安全起見，系統暫不回覆" },
-};
 const PRESETS = [
   { id: "today", label: "今日" },
   { id: "week", label: "本週" },
@@ -35,26 +30,23 @@ export type BrandAiOverviewProps = {
   unsent: BrandAiUnsent | null;
   range: { startDate: string; endDate: string; preset: string };
   controlUpdatedAt: Date | null;
-  audits: { id: string; enabled: boolean; actor: string | null; at: Date }[];
+  audits: BrandAiAuditEntry[];
 };
 
 /** Presentation only; data, permissions and the HQ switch are resolved by the page. */
 export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, unsent, range, controlUpdatedAt, audits }: BrandAiOverviewProps) {
-  const stateText = STATE_TEXT[state];
   const custom = range.preset === "custom";
 
   return (
+    <BrandAiControlProvider initial={{ enabled: hqEnabled, state, updatedAt: controlUpdatedAt?.toISOString() ?? null, audits }}>
     <PageShell className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-4 px-4 py-4 sm:px-5">
       {/* Status bar: name | status | switch */}
       <section aria-label="服務狀態" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-earth-200 bg-white px-4 py-3 shadow-sm">
         <div className="min-w-0">
           <h1 className="admin-page-title">蒸管家品牌智能 AI</h1>
-          <p className="text-sm text-earth-600">
-            <span role="status" className={`font-semibold ${stateText.tone}`}>{stateText.label}</span>
-            {stateText.note ? `・${stateText.note}` : ""}
-          </p>
+          <BrandAiStatusText />
         </div>
-        <BrandAiSwitch enabled={hqEnabled} deploymentEnabled={deployment.deploymentEnabled} />
+        <BrandAiSwitch deploymentEnabled={deployment.deploymentEnabled} />
       </section>
 
       <section aria-labelledby="brand-ai-usage" className="flex min-w-0 flex-col gap-3 rounded-xl border border-earth-200 bg-white p-4 shadow-sm">
@@ -193,25 +185,15 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
 
           <ReminderSettingRow
             title="開關紀錄"
-            description={controlUpdatedAt ? `最近變更 ${formatTWDateTime(controlUpdatedAt)}` : "尚未由總部變更"}
+            description={<BrandAiLastChange />}
             action="查看"
           >
-            {audits.length ? (
-              <ul className="divide-y divide-earth-100 text-sm">
-                {audits.map((entry) => (
-                  <li key={entry.id} className="flex flex-wrap justify-between gap-2 py-1.5">
-                    <span>{entry.enabled ? "啟用" : "停用"}・{entry.actor ?? "總部人員"}</span>
-                    <span className="tabular-nums text-earth-500">{formatTWDateTime(entry.at)}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-earth-500">尚無總部開關紀錄。</p>
-            )}
+            <BrandAiAuditList />
           </ReminderSettingRow>
         </ReminderSettingsList>
       ) : null}
     </PageShell>
+    </BrandAiControlProvider>
   );
 }
 

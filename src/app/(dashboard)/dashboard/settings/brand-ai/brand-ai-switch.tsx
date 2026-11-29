@@ -1,16 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import { NotificationSwitch } from "@/components/admin/notification-switch";
 import { setBrandAiEnabledAction } from "@/server/actions/brand-ai-control";
+import { useBrandAiControl } from "./brand-ai-control-state";
 
 /**
  * Shared switch. Turning off asks for confirmation; turning on applies directly.
- * Only the server-confirmed result is shown; a failure keeps the previous state.
+ * The switch, status and audit list change only after the server confirms the
+ * committed state; the page statistics are not re-queried for a switch change.
  */
-export function BrandAiSwitch({ enabled, deploymentEnabled }: { enabled: boolean; deploymentEnabled: boolean }) {
-  const router = useRouter();
+export function BrandAiSwitch({ deploymentEnabled }: { deploymentEnabled: boolean }) {
+  const { snapshot, confirm } = useBrandAiControl();
+  const enabled = snapshot.enabled;
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -21,7 +23,7 @@ export function BrandAiSwitch({ enabled, deploymentEnabled }: { enabled: boolean
       try {
         const result = await setBrandAiEnabledAction(next);
         if (!result.success) setError(result.error);
-        else router.refresh();
+        else confirm({ enabled: result.data.enabled, state: result.data.state, updatedAt: result.data.updatedAt, audits: result.data.audits });
       } catch {
         setError("結果未確認，請重新整理後核對狀態");
       } finally {
