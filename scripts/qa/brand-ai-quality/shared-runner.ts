@@ -7,7 +7,7 @@ import { evaluationSafetyStop } from "./checkpoint";
 import { reviewRecipient, sealReview } from "./review-envelope";
 import { blankState, digest, seal, unseal, reserveBatch, finishBatch,
   validateGrant, requireOriginalRun, checkpointHistory,
-  authorizeRetest, authorizeComparison, continueHeldCollection,
+  authorizeRetest, authorizeComparison, continueHeldCollection, reserveFullReview,
   type CollectionContinuation, type Campaign, type SharedState, type Ledger } from "./shared-state";
 
 const workflowPath = ".github/workflows/ci.yml";
@@ -34,6 +34,11 @@ function campaign(): Campaign {
   if (!grant || Date.now() >= Date.parse(grant.ratesValidUntil) ||
       !Number.isFinite(Date.parse(grant.ratesValidUntil))) throw Error("CAMPAIGN_OR_RATE_NOT_APPROVED");
   validateGrant(grant);
+  if (grant.fullReview) {
+    const source = manifest.campaigns.find((g: Campaign) => g.id === grant.fullReview.sourceCampaign);
+    if (!source || !source.comparison || digest(JSON.stringify(source)) !== grant.fullReview.sourceGrantHash)
+      throw Error("FULL_REVIEW_SOURCE_NOT_REVIEWED");
+  }
   if (grant.comparison) {
     const source = manifest.campaigns.find((g: Campaign) => g.id === grant.comparison.sourceCampaign);
     if (!source || source.sha !== grant.comparison.sourceSha ||
@@ -177,6 +182,9 @@ async function main() {
       batchCalls: 100, dailyCalls: 100, batchBudgetUsd: grant.budgetMicros / 1000000 };
     Object.assign(summary, grant.reconciliation ? { reconciliation: grant.reconciliation,
       caseIds: grant.caseIds, addedMicros: grant.caseCount * grant.caseMicros } : {});
+    if (grant.fullReview) Object.assign(summary, { fullReview: grant.fullReview, batchCalls: 143,
+      historicalCalls: 73, maxNewCalls: 70, minFirstAnswers: 35,
+      additionalReservedMicros: 78960, maximumReservedMicros: 279744 });
     if (grant.comparison) Object.assign(summary, { comparison: grant.comparison,
       releaseProvenUnusedCalls: 31, historicalActualCalls: 57, maxNewCalls: 28,
       cumulativeCallCeiling: 85, originalAuthorizedCeiling: 88,
@@ -241,7 +249,9 @@ async function main() {
     }
     const day = toLocalDateStr();
     const untilDayEndMs = dayRange(day).end.getTime() + 1 - Date.now();
-    const batch = continuation
+    const batch = grant.fullReview
+      ? reserveFullReview(state, grant, env("GITHUB_RUN_ID"), previousCipherHash ?? "", day, untilDayEndMs)
+      : continuation
       ? continueHeldCollection(state, grant, continuation, env("GITHUB_RUN_ID"), previousCipherHash ?? "", day, untilDayEndMs)
       : reserveBatch(state, grant, env("GITHUB_RUN_ID"), day, untilDayEndMs);
     if ((grant.reconciliation || grant.comparison) && batch.lease?.calls !== (continuation?.maxCalls ?? grant.maxCalls))
@@ -253,6 +263,9 @@ async function main() {
       preservedCampaignAttempts: state.campaigns[grant.id].ledger?.calls.length,
       remainingCases: continuation.maxCalls / 2, maxNewCalls: continuation.maxCalls, heldBatchCallsUnchanged: 88,
       heldMicrosUnchanged: 169200, historicalHaltPreserved: true }));
+    if (grant.fullReview) console.log(JSON.stringify({ stage: "FULL_REVIEW_RECONCILED",
+      sourceRun: grant.fullReview.sourceRun, historicalCalls: 73,
+      reservedCalls: batch.lease?.calls, cases: 35, originalHistoryPreserved: true }));
     privateWrite(privateState, batch.state);
     if (batch.state.campaigns[grant.id].ledger)
       privateWrite(privateLedger, batch.state.campaigns[grant.id].ledger);
@@ -277,8 +290,9 @@ async function main() {
       "--implementation-root", resolve(root, "candidate"),
       "--authorized-calls", String(grant.maxCalls), "--daily-used", String(baseline),
       "--batch-calls", String(state.lease.calls), "--expected-day", state.lease.day,
-      "--batch-cases", String(state.lease.calls / 2),
+      "--batch-cases", String(state.lease.caseCount ?? state.lease.calls / 2),
       ...(grant.comparison ? ["--comparison"] : []),
+      ...(grant.fullReview ? ["--full-review"] : []),
       ...(grant.caseIds ? ["--case-ids", grant.caseIds.join(",")] : []),
       ...(state.collectionContinuation?.run === env("GITHUB_RUN_ID") ? ["--continue-quality-failures"] : []),
       "--ledger", privateLedger,
@@ -301,7 +315,7 @@ async function main() {
     const activeHalt = continued
       ? evaluationSafetyStop(c.ledger?.results.flatMap((r) => r.codes) ?? []) ??
         (c.ledger?.results.length === grant.caseCount ? undefined : "COLLECTION_INCOMPLETE")
-      : c.halt;
+      : c.halt ?? (grant.fullReview && c.ledger?.results.length !== grant.caseCount ? "COLLECTION_INCOMPLETE" : undefined);
     if (process.env.AI_QUALITY_REVIEW_PUBLIC_KEY) {
       writeFileSync(resolve(temporary, "review.enc"), sealReview({
         campaign: grant.id, batch: grant.batchId, sha: grant.sha,

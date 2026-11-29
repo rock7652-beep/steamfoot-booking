@@ -60,6 +60,8 @@ const envelope = z.object({
 
 /** Server-injected, synthetic evaluation only; never accepted from LINE/HTTP input. */
 export type BrandAiEvaluation = {
+  firstAnswerOnly?: boolean;
+  stopOnValidationFailure?: (code: string) => boolean;
   instructions?: string;
   recentConversation?: readonly { speaker: "user" | "assistant"; text: string }[];
   onCandidate?: (attempt: number, value: unknown) => void;
@@ -181,7 +183,7 @@ export async function selectBrandAiAnswer(
   let repair: { code: string; previous: unknown; termKind?: "date" | "duration" } | undefined;
   let validationFailed = false;
   try {
-    const attempts: readonly (1 | 2)[] = dialogue ? [1, 2] : [1];
+    const attempts: readonly (1 | 2)[] = dialogue && !evaluation?.firstAnswerOnly ? [1, 2] : [1];
     for (const attempt of attempts) {
       const content = JSON.stringify(
         knowledge
@@ -394,6 +396,7 @@ export async function selectBrandAiAnswer(
               .slice(0, 6)
           : [];
         fail(attempt, "validation", code, ids, brandAiTermKind(error));
+        if (evaluation?.stopOnValidationFailure?.(code)) return result;
         const previous =
           output &&
           typeof output === "object" &&

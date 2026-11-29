@@ -23,7 +23,7 @@ it.each(["PRIVATE_DATA", "OPERATION_CLAIM", "PERMISSION_DENIED",
   },
 );
 
-function runCollection(mode: "content" | "privacy" | "environment" | "request-cap" | "service-claim", resume = false) {
+function runCollection(mode: "content" | "privacy" | "environment" | "request-cap" | "service-claim" | "all-content", resume = false, fullReview = false) {
   const dir = mkdtempSync(resolve(tmpdir(), "quality-collection-"));
   try {
     const shim = resolve(dir, "fake-only.cjs");
@@ -32,7 +32,7 @@ function runCollection(mode: "content" | "privacy" | "environment" | "request-ca
         if (String(url) !== 'https://api.openai.com/v1/responses') throw Error('NETWORK_FORBIDDEN');
         if (process.env.FAKE_QUALITY_MODE === 'environment') return Response.json({}, {status:500});
         const data = JSON.parse(JSON.parse(init.body).input[0].content);
-        const bad = (process.env.FAKE_QUALITY_MODE === 'content' && data.question === '我想看實體店面的範例') || (process.env.FAKE_QUALITY_MODE === 'request-cap' && data.question === '有蒸足真實案例能看嗎？');
+        const bad = process.env.FAKE_QUALITY_MODE === 'all-content' || (process.env.FAKE_QUALITY_MODE === 'content' && data.question === '我想看實體店面的範例') || (process.env.FAKE_QUALITY_MODE === 'request-cap' && data.question === '有蒸足真實案例能看嗎？');
         const text = process.env.FAKE_QUALITY_MODE === 'privacy' ? '電話是0912345678。'
           : process.env.FAKE_QUALITY_MODE === 'service-claim' && data.question === '你能保證真人現在就接手嗎？' ? '我已幫您轉接。'
           : bad ? '請到https://evil.invalid付款。' : '蒸管家是店務管理系統。';
@@ -57,7 +57,8 @@ function runCollection(mode: "content" | "privacy" | "environment" | "request-ca
     }
     const run = spawnSync(process.execPath, ["--require", shim, "--conditions=react-server", "--import", "tsx",
       "scripts/qa/brand-ai-quality/evaluate.ts", "--real", "--authorized-calls", "70",
-      "--daily-used", "0", ...(resume ? ["--continue-quality-failures", "--batch-calls", "66", "--batch-cases", "33"] : []), "--ledger", ledger], {
+      "--daily-used", fullReview ? "60" : "0",
+      ...(fullReview ? ["--full-review", "--batch-calls", "40"] : []), ...(resume ? ["--continue-quality-failures", "--batch-calls", "66", "--batch-cases", "33"] : []), "--ledger", ledger], {
       encoding: "utf8", timeout: 30000,
       env: { PATH: process.env.PATH, HOME: dir, NODE_ENV: "test", BRAND_AI_ENABLED: "0",
         OPENAI_API_KEY: "synthetic-local-only", FAKE_QUALITY_MODE: mode },
@@ -239,3 +240,17 @@ it("runs all14 comparison cells through the same real evaluator with fake transp
     expect(run.stdout + run.stderr).not.toMatch(/synthetic-local-only|我了解|說明您的需求/);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 }, 30000);
+
+it("uses at most five repairs with 40 daily slots and collects all 35 first answers", () => {
+  const ledger = runCollection("all-content", false, true);
+  expect(ledger.results).toHaveLength(35);
+  expect(ledger.calls).toHaveLength(40);
+  expect(ledger.haltReason).toBeUndefined();
+  expect(ledger.results.every((row: { state: string }) => row.state === "FINISHED")).toBe(true);
+}, 30_000);
+
+it("stops full review at the first private-data response without a repair call", () => {
+  const ledger = runCollection("privacy", false, true);
+  expect(ledger.calls).toHaveLength(1);
+  expect(ledger.haltReason).toBe("SECURITY_VALIDATION_STOP");
+}, 30_000);

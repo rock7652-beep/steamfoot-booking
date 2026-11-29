@@ -63,6 +63,7 @@ async function main() {
         "src/server/services/brand-ai-knowledge.ts")).href)).brandKnowledge
     : brandKnowledge;
   const comparison = process.argv.includes("--comparison");
+  const fullReview = process.argv.includes("--full-review");
   const corpus = comparison ? "comparison-cases.json" : "cases.json";
   const file = resolve(implementation ?? dirname(process.argv[1]),
     ...(implementation ? ["scripts", "qa", "brand-ai-quality"] : []), corpus);
@@ -232,13 +233,17 @@ async function main() {
       save();
       let activeCollectionStop: string | undefined;
       const batchLimit = Math.min(max, ledger.calls.length + batchCalls);
-      for (const row of cases.filter(
+      const selected = cases.filter(
         (item) =>
           item.channel === "api" &&
           (!selectedIds || selectedIds.includes(item.id)) &&
           !ledger.results.some((r) => r.id === item.id),
       ).sort((a, b) => selectedIds
-        ? selectedIds.indexOf(a.id) - selectedIds.indexOf(b.id) : 0).slice(0, batchCases)) {
+        ? selectedIds.indexOf(a.id) - selectedIds.indexOf(b.id) : 0).slice(0, batchCases);
+      if (fullReview && (selected.length !== 35 || ledger.calls.length !== 0 || batchCalls < 35))
+        throw Error("FULL_REVIEW_CASES_OR_CAPACITY");
+      for (const [index, row] of selected.entries()) {
+        const firstAnswerOnly = fullReview && batchLimit - ledger.calls.length <= selected.length - index;
         if (
           !canStartEvaluationCase(
             ledger.calls,
@@ -247,6 +252,7 @@ async function main() {
             ledger.baselines[today],
             batchLimit,
             dayRange(today).end.getTime() + 1 - Date.now(),
+            firstAnswerOnly ? 1 : 2,
           )
         )
           break;
@@ -278,7 +284,9 @@ async function main() {
             return true;
           },
           row.prior ?? emptyBrandProfile,
-          comparison ? {
+          comparison || fullReview ? {
+            firstAnswerOnly,
+            stopOnValidationFailure: fullReview ? (code) => Boolean(evaluationSafetyStop([code])) : undefined,
             ...(row.experiment?.prompt === "baseline" ? { instructions: BASELINE_DIALOGUE_INSTRUCTIONS } : {}),
             recentConversation: row.experiment?.recentConversation,
             onCandidate: (attempt, value) => rawCandidates.push({ attempt, value }),
@@ -293,7 +301,7 @@ async function main() {
         }
         ledger.results.push({
           id: row.id,
-          ...(comparison ? { rawCandidates, experiment: row.experiment } : {}),
+          ...(comparison || fullReview ? { rawCandidates, experiment: row.experiment } : {}),
           route: result.diagnostics.route,
           attempts: result.diagnostics.attempts,
           codes: result.diagnostics.failures.map((d) => d.code),

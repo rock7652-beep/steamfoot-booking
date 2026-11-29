@@ -19,6 +19,13 @@ export type Campaign = {
   caseCount: number;
   notBeforeDay?: string;
   caseIds?: string[];
+  fullReview?: {
+    sourceRun: string;
+    sourceCampaign: string;
+    sourceCipherHash: string;
+    sourceLedgerHash: string;
+    sourceGrantHash: string;
+  };
   comparison?: {
     sourceRun: string; sourceCampaign: string; sourceSha: string;
     sourceCipherHash: string; sourceLedgerHash: string; sourceGrantHash: string;
@@ -89,6 +96,7 @@ export type SharedState = {
     calls: number;
     micros: number;
     priorCalls: number;
+    caseCount?: number;
     split?: { initialIds: string[]; initialCalls: number; retestCalls: number };
   };
 };
@@ -282,11 +290,56 @@ export function authorizeComparison(previous: SharedState, grant: Campaign, run:
     sourceStateHash: stateFingerprint(previous), releasedCalls: 31 };
   return state;
 }
+/** Reserve enough calls to give every case a first answer before allocating retries. */
+export function reserveFullReview(
+  previous: SharedState, grant: Campaign, run: string, cipherHash: string,
+  day: string, untilDayEndMs: number,
+) {
+  validateGrant(grant);
+  const binding = grant.fullReview;
+  const source = binding && previous.campaigns[binding.sourceCampaign];
+  const ledger = source?.ledger;
+  const batch = previous.batches[grant.batchId];
+  const history = Object.values(previous.campaigns).flatMap((campaign) => campaign.ledger?.calls ?? []);
+  if (!binding || previous.lease || previous.lastRun !== binding.sourceRun ||
+      run === binding.sourceRun || !/^\d+$/.test(run) || cipherHash !== binding.sourceCipherHash ||
+      !ledger || stateFingerprint(ledger) !== binding.sourceLedgerHash ||
+      source.grantHash !== binding.sourceGrantHash || source.halt || ledger.haltReason ||
+      ledger.calls.length !== 16 || ledger.results.length !== 14 ||
+      ledger.results.some((row) => row.state !== "FINISHED" || evaluationSafetyStop(row.codes)) ||
+      history.length !== 73 || batch?.calls !== 73 ||
+      batch.initial + batch.retest !== batch.calls || batch.micros !== 200784 ||
+      batch.budgetMicros !== 1000000 || grant.budgetMicros !== batch.budgetMicros ||
+      previous.campaigns[grant.id] || grant.maxCalls !== 70 || grant.caseCount !== 35 ||
+      grant.caseIds?.length !== 35 || grant.phase !== "initial")
+    throw Error("FULL_REVIEW_RECONCILIATION_MISMATCH");
+
+  const used = previous.days[day] ?? 0;
+  if (used !== history.filter((call) => call.day === day).length)
+    throw Error("DAILY_HISTORY_DRIFT");
+  const calls = Math.min(grant.maxCalls, 143 - batch.calls, DEVELOPMENT_DAILY_LIMIT - used);
+  const micros = grant.caseCount * grant.caseMicros;
+  if (calls < grant.caseCount || batch.micros + micros > batch.budgetMicros ||
+      untilDayEndMs < 10 * 60_000)
+    throw Error("FULL_REVIEW_CAPACITY_NO_CALLS");
+
+  const state = structuredClone(previous);
+  state.lastRun = run;
+  state.lease = { run, day, campaign: grant.id, batch: grant.batchId, phase: grant.phase,
+    calls, micros, caseCount: grant.caseCount, priorCalls: 0 };
+  state.days[day] = used + calls;
+  state.campaigns[grant.id] = { grantHash: grantHash(grant), calls, micros, ledger: null };
+  state.batches[grant.batchId].calls += calls;
+  state.batches[grant.batchId].initial += calls;
+  state.batches[grant.batchId].micros += micros;
+  return { state, lease: state.lease };
+}
 export function reserveBatch(
   previous: SharedState, grant: Campaign, run: string, day: string,
   untilDayEndMs: number,
 ) {
   validateGrant(grant);
+  if (grant.fullReview) throw Error("FULL_REVIEW_REQUIRES_BOUND_CHECKPOINT");
   const state: SharedState = structuredClone(previous);
   if (state.lease) throw Error("INTERRUPTED_RESERVATION_RECONCILE_NO_REFUND");
   if (state.lastRun === run) throw Error("RUN_ALREADY_USED");
@@ -424,7 +477,7 @@ export function finishBatch(previous: SharedState, grant: Campaign, run: string,
   const added = ledger.calls.slice(before.length);
   const newResults = ledger.results.slice(beforeResults.length);
   const ids = new Set(added.map((call) => call.id));
-  if (ids.size > lease.calls / 2 ||
+  if (ids.size > (lease.caseCount ?? lease.calls / 2) ||
       added.some((call) => call.day !== lease.day || ![1, 2].includes(call.attempt) ||
         (grant.caseIds !== undefined && !grant.caseIds.includes(call.id)) ||
         before.some((prior) => prior.id === call.id)) ||
