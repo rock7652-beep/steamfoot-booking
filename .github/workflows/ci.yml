@@ -21,7 +21,7 @@ on:
       quality_mode:
         description: preflight has no Environment, secrets, model calls or deployments
         type: choice
-        options: [preflight, initialize, evaluate]
+        options: [preflight, initialize, evaluate, release]
         default: preflight
       campaign:
         description: Reviewed campaign ID; blank uses the active campaign
@@ -42,7 +42,7 @@ concurrency:
 
 jobs:
   ai-quality-admission:
-    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && github.repository == 'rock7652-beep/steamfoot-booking'
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode != 'release' && github.repository == 'rock7652-beep/steamfoot-booking'
     name: AI quality read-only admission
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -69,8 +69,18 @@ jobs:
           AI_QUALITY_CAMPAIGN: ${{ inputs.campaign }}
         run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/shared-runner.ts inspect
 
+  ai-release-eval:
+    # One-shot 35-case release evaluation of this commit (per-run call cap,
+    # encrypted review). Protected Environment approval still applies.
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode == 'release' && github.repository == 'rock7652-beep/steamfoot-booking'
+    uses: ./.github/workflows/ai-release-eval.yml
+    with:
+      review_public_key: ${{ inputs.review_public_key }}
+    secrets:
+      AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
+
   ai-quality:
-    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode != 'preflight'
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode != 'preflight' && inputs.quality_mode != 'release'
     needs: ai-quality-admission
     uses: ./.github/workflows/ai-quality.yml
     # Environment-only secrets must still be passed by name across workflow_call.

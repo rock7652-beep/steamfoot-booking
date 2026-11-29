@@ -8,7 +8,11 @@ name: Brand AI release evaluation
 # - Historical quality ledgers and artifacts are not read or modified.
 
 on:
-  workflow_dispatch:
+  # Called from CI (workflow_dispatch, quality_mode=release).
+  workflow_call:
+    secrets:
+      AI_QUALITY_OPENAI_API_KEY:
+        required: true
     inputs:
       review_public_key:
         description: Base64 PEM RSA (3072-4096) reviewer public key
