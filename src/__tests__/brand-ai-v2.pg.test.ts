@@ -162,10 +162,17 @@ it.skipIf(!enabled)(
       JSON.parse(String(fake.mock.calls[2][1]?.body)).input[0].content,
     );
     expect(third.profile).toEqual(emptyBrandProfile);
+    // The second turn sees the first exchange as bounded session context.
+    expect(second.recentConversation?.[0]).toEqual({ speaker: "user", text: first.text });
+    // Another customer never receives this customer's context.
+    expect(third.recentConversation).toBeUndefined();
     expect(await a.brandAiConversation.count()).toBe(2);
-    const stored = JSON.stringify(await a.brandAiConversation.findMany());
-    for (const privateValue of [user, other, first.text])
-      expect(stored).not.toContain(privateValue);
+    const rows = await a.brandAiConversation.findMany();
+    // LINE userIds are never stored; recent turns stay in their own HMAC scope.
+    const stored = JSON.stringify(rows);
+    for (const privateValue of [user, other]) expect(stored).not.toContain(privateValue);
+    const otherRow = rows.find((row) => row.scopeKey === brandMemoryKey(other))!;
+    expect(JSON.stringify(otherRow)).not.toContain(first.text);
     expect(JSON.stringify(log.mock.calls)).not.toContain(user);
     expect(mocks.reply).toHaveBeenNthCalledWith(
       2,

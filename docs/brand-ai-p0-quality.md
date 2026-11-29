@@ -369,3 +369,18 @@ CS-18 兩次皆已發出，各保留一筆呼叫。首答有 2,787 input／361 o
 - CS-20 未通過（保守判定）：回答「老師／教練等人員數量不限」，來源只在試用條款中說明不限數量，正式方案沒有同等來源。非價格或安全問題，列為上線後知識修正。
 
 發布後續：`.github/workflows/ci.yml` 只調整 release job 位置以符合既有 workflow 契約測試，產品程式不變。正式 DB 唯讀前檢與 `p0-register-history.proposed.sql` 基線完全一致（161 筆履歷、md5 `f862f66d4a758a0109c87f737b0a9476`、BrandAiReplyLog 11 欄、未登記）。
+
+### 2026-11-29：顧問式對話改善與模型對照（Claude Code）
+
+正式 LINE 白名單 5 句實測（08:25–08:27 UTC，正式 BrandAiReplyLog 診斷）：前 4 句 ANSWER；「之後開分店要怎麼選」兩次模型都已作答（246／325 output tokens），皆被 `UNAPPROVED_PRICE` 擋下，修正一次因共用 512 token／12 秒額度而 `RESPONSE_INVALID`／`REQUEST_BUDGET_EXHAUSTED`。另確認正式環境未傳對話前文、模型為 gpt-6-luna 且 reasoning=none。
+
+改善（`fix/brand-ai-consultant`）：伺服器以官網常數計算的多店試算知識（按店計、不按人數）；方案價驗證接受該試算但不接受他方案價；短期對話前文（最近 6 句、每句 500 字、存於既有 session 列、30 分鐘隨 session 清除）；每次嘗試各自輸出額度、整輪 20 秒；顧問目標提示（理解經營資源、問一個關鍵問題、比較總成本、具體試用情境）；試用條款標示「免費體驗期間」；自然的「不是 NT$999」否定句不再誤擋。
+
+同版本對照（35 題＋5 句連續 LINE 對話，前文延續）：
+
+| Run | 模型 | 結果 | 呼叫／估算費用 |
+| --- | --- | --- | --- |
+| [#4244](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/46243837930) | gpt-6-luna / none | 35 題 33 通過（CS-20 試用條款泛化、CS-31 否定句誤擋，兩者已修）；LINE 5 句全過，展店題提供兩店 NT$2,960 vs NT$4,460 比較並追問店數 | 43 次／約 US$0.022 |
+| [#4245](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/46243840476) | gpt-5.4-mini / low | 較冗長、驗證失敗較多，展店題仍失敗 | 50 次／約 US$0.24 |
+
+決策：正式維持 gpt-6-luna、reasoning none。修正版需同版本 35 題重驗後再發布。

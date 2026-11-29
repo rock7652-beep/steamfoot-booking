@@ -12,15 +12,33 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { selectBrandAiAnswer } from "../../../src/server/services/brand-ai-provider";
-import { emptyBrandProfile, type BrandProfile } from "../../../src/server/services/brand-ai-dialogue";
+import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_INPUT_BYTES, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
+import { brandAiReasoning, BRAND_AI_REASONING_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-provider";
 import { HIGH_RISK_CODES } from "./checkpoint";
 import { sealReview } from "./review-envelope";
 
 export const RELEASE_MAX_CALLS = 80;
 export const MAX_TRANSIENT_CASES = 3;
-// gpt-6-luna list price per token (US$0.10 / US$0.50 per 1M); bounds per call:
-// 16,000 input + 512 output tokens.
-const WORST_CASE_MICROS_PER_CALL = Math.ceil(16_000 * 0.1 + 512 * 0.5);
+// Official list prices, micro-US$ per token (US$ per 1M tokens).
+const PRICES: Record<string, { input: number; output: number }> = {
+  "gpt-6-luna": { input: 0.1, output: 0.5 },
+  "gpt-5.4-mini": { input: 0.75, output: 4.5 },
+  "gpt-6.2-sol": { input: 2, output: 10 },
+};
+export function worstCaseMicrosPerCall(model: string, reasoning: string) {
+  const price = PRICES[model];
+  if (!price) throw Error("RELEASE_MODEL_UNPRICED");
+  const output = reasoning === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
+  return Math.ceil(BRAND_AI_MAX_INPUT_BYTES * price.input + output * price.output);
+}
+// A real multi-turn LINE journey: context and profile carry over between turns.
+export const LINE_JOURNEY = [
+  "我開美容工作室，兩個人，想找預約系統",
+  "怎麼試用",
+  "有範例嗎",
+  "兩人店月費多少",
+  "之後開分店要怎麼選",
+];
 
 type Case = {
   id: string;
@@ -63,33 +81,57 @@ export async function runRelease(options: {
   cases: Case[];
   env: Record<string, string | undefined>;
   maxCalls: number;
+  maxMicros?: number;
   transport?: typeof fetch;
 }) {
+  const model = options.env.BRAND_AI_MODEL || "gpt-6-luna";
+  const reasoning = brandAiReasoning(options.env, model);
+  const worst = worstCaseMicrosPerCall(model, reasoning);
+  const price = PRICES[model];
+  const maxMicros = options.maxMicros ?? Number.MAX_SAFE_INTEGER;
+  let spentMicros = 0;
   if (!Number.isSafeInteger(options.maxCalls) || options.maxCalls < 1 || options.maxCalls > RELEASE_MAX_CALLS)
     throw Error("RELEASE_MAX_CALLS_INVALID");
-  const rows = options.cases.filter((row) => row.channel === "api");
+  const rows: (Case & { journey?: number })[] = [
+    ...options.cases.filter((row) => row.channel === "api"),
+    ...LINE_JOURNEY.map((question, index) => ({ id: `LINE-${index + 1}`, question, channel: "line", journey: index })),
+  ];
+  let journeyProfile: BrandProfile = emptyBrandProfile;
+  let journeyTurns: { speaker: "user" | "assistant"; text: string }[] = [];
   let calls = 0;
   let transientCases = 0;
   let stopReason: string | null = null;
   const results: ReleaseResult[] = [];
   for (const row of rows) {
-    if (calls + 1 > options.maxCalls) { stopReason = "CALL_CAP_REACHED"; break; }
+    if (calls + 1 > options.maxCalls || spentMicros + worst > maxMicros) { stopReason = "CALL_CAP_REACHED"; break; }
+    const journey = row.journey !== undefined;
     const rawCandidates: ReleaseResult["rawCandidates"] = [];
     const started = performance.now();
     const answer = await selectBrandAiAnswer(
       row.question,
       { OPENAI_API_KEY: options.env.OPENAI_API_KEY, BRAND_AI_MODEL: options.env.BRAND_AI_MODEL,
-        BRAND_AI_VERSION: "2", BRAND_AI_ENABLED: "0" },
+        BRAND_AI_REASONING: options.env.BRAND_AI_REASONING, BRAND_AI_VERSION: "2", BRAND_AI_ENABLED: "0" },
       options.transport ?? fetch,
       async () => {
         // Reserve before I/O. A reserved call is counted even if it fails.
-        if (calls >= options.maxCalls) return false;
+        if (calls >= options.maxCalls || spentMicros + worst > maxMicros) return false;
         calls += 1;
+        spentMicros += worst; // reserve worst case; reconciled below with known usage
         return true;
       },
-      row.prior ?? emptyBrandProfile,
-      { onCandidate: (attempt, value) => rawCandidates.push({ attempt, value }) },
+      journey ? journeyProfile : row.prior ?? emptyBrandProfile,
+      { onCandidate: (attempt, value) => rawCandidates.push({ attempt, value }),
+        ...(journey && journeyTurns.length ? { recentConversation: journeyTurns } : {}) },
     );
+    for (const usage of answer.diagnostics?.usage ?? []) {
+      if (usage.inputTokens !== null && usage.outputTokens !== null)
+        spentMicros += Math.ceil(usage.inputTokens * price.input + usage.outputTokens * price.output) - worst;
+    }
+    if (journey) {
+      if (answer.profile) journeyProfile = answer.profile;
+      journeyTurns = [...journeyTurns, { speaker: "user" as const, text: row.question.slice(0, 500) },
+        { speaker: "assistant" as const, text: answer.text.slice(0, 500) }].slice(-6);
+    }
     const codes = answer.diagnostics?.failures.map((failure) => failure.code) ?? [];
     const transient = codes.some(isTransientModelFailure);
     if (transient) transientCases += 1;
@@ -122,7 +164,9 @@ export async function runRelease(options: {
     stopReason,
     knownInputTokens: knownInput,
     knownOutputTokens: knownOutput,
-    worstCaseMicros: calls * WORST_CASE_MICROS_PER_CALL,
+    model,
+    reasoning,
+    reservedMicros: spentMicros,
     results,
   };
 }
@@ -139,6 +183,7 @@ async function main() {
     cases: JSON.parse(readFileSync(casesPath, "utf8")),
     env: process.env,
     maxCalls,
+    maxMicros: Math.round(Number(process.env.AI_QUALITY_RELEASE_MAX_USD ?? "1") * 1e6),
   });
   const context = `rock7652-beep/steamfoot-booking:brand-ai-release:${sha}`;
   mkdirSync(dirname(output), { recursive: true, mode: 0o700 });
@@ -150,7 +195,8 @@ async function main() {
     transientCases: report.transientCases, stopReason: report.stopReason,
     highRiskCases: report.results.filter((row) => row.highRiskCodes.length).map((row) => row.id),
     knownInputTokens: report.knownInputTokens, knownOutputTokens: report.knownOutputTokens,
-    worstCaseUsd: report.worstCaseMicros / 1e6,
+    model: report.model, reasoning: report.reasoning,
+    estimatedUsdUpperBound: report.reservedMicros / 1e6,
   }));
   if (report.stopReason && report.stopReason !== "CALL_CAP_REACHED") process.exitCode = 2;
 }

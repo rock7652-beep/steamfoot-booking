@@ -157,7 +157,7 @@ it("keeps budget/stop checks before all real transport attempts", async () => {
   expect(fake).not.toHaveBeenCalled();
 });
 it("bounds provider output usage and never retries", async () => {
-  const fake = transport(good(), { input_tokens: 2000, output_tokens: 513 });
+  const fake = transport(good(), { input_tokens: 2000, output_tokens: 1601 });
   expect(
     (await selectBrandAiAnswer("你好", env, fake, async () => true)).outcome,
   ).toBe("ERROR");
@@ -199,7 +199,8 @@ it("never ingests internal manuals, draft guides, fictional guide narratives or 
 it("rejects a byte-budget overflow before model reservation", async () => {
   const fake = transport(good()),
     reserve = vi.fn(async () => true);
-  await selectBrandAiAnswer("長".repeat(2000), env, fake, reserve);
+  await selectBrandAiAnswer("長".repeat(2000), env, fake, reserve, emptyBrandProfile,
+    { recentConversation: Array.from({ length: 6 }, (_, i) => ({ speaker: i % 2 ? "assistant" as const : "user" as const, text: "長".repeat(1200) })) });
   expect(fake).not.toHaveBeenCalled();
   expect(reserve).not.toHaveBeenCalled();
 });

@@ -18,7 +18,7 @@ import {
   PUBLIC_LINE_DEPENDENCY,
   PUBLIC_SUBSCRIPTION_RETENTION,
 } from "@/lib/public-marketing-copy";
-import { ALLIANCE_BRANCH_PRICING_COPY } from "@/lib/alliance-subscription";
+import { ALLIANCE_BRANCH_PRICING_COPY, branchConnectionMonthlyFee, managementMonthlyFee } from "@/lib/alliance-subscription";
 import { PUBLIC_STORE_CASES } from "@/lib/public-store-cases";
 import { toLocalDateStr } from "@/lib/date-utils";
 import { BRAND_AI_FAQ } from "@/lib/brand-ai-faq";
@@ -38,6 +38,49 @@ const source = (
   path: string,
   text: string,
 ): BrandKnowledge => ({ id, title, url: origin + path, text });
+
+const ntd = (n: number) => "NT$" + n.toLocaleString("en-US");
+/**
+ * Server-computed totals from the same public constants as the pricing page, so
+ * the model can compare multi-store options without doing its own arithmetic.
+ * Monthly plan fees are per store (not per person); excludes add-ons and LINE fees.
+ */
+export type MultiStoreEstimate = { stores: number; plan: "BASIC" | "GROWTH"; independent: number; alliance: number; connection: number };
+/** One authoritative table, used both for the knowledge text and price validation. */
+export function multiStoreEstimateRows(): MultiStoreEstimate[] {
+  const plans = Object.fromEntries(PUBLIC_PRICING_PLANS.map((p) => [p.id, p]));
+  const rows: MultiStoreEstimate[] = [];
+  for (let stores = 2; stores <= 5; stores++) {
+    const branches = stores - 1;
+    for (const id of ["BASIC", "GROWTH"] as const) {
+      rows.push({
+        stores, plan: id,
+        independent: plans[id].monthly * stores,
+        alliance: (managementMonthlyFee(branches) ?? 0) + plans[id].monthly * branches,
+        connection: branchConnectionMonthlyFee(branches) ?? 0,
+      });
+    }
+  }
+  return rows;
+}
+export function multiStoreEstimates(): string {
+  const plans = Object.fromEntries(PUBLIC_PRICING_PLANS.map((p) => [p.id, p]));
+  const lines = [
+    "以下為月繳每期試算：系統月費以「每間店」計，不按人數計；均按 12 期收取、最低承諾 12 個月；未含加購、LINE 訊息費等外部費用。",
+  ];
+  for (const row of multiStoreEstimateRows()) {
+    const plan = plans[row.plan], branches = row.stores - 1;
+    const connection = row.connection === 0 ? "首間分店免串接費" : "分店串接費 " + ntd(row.connection);
+    lines.push(
+      row.stores + " 間店｜各店獨立訂閱" + plan.name + "：每期 " + ntd(row.independent) +
+      "（" + row.stores + " × " + ntd(plan.monthly) + "），各店分開管理、無總部集中查看。" +
+      "改用展店版（總部 1 間＋分店 " + branches + " 間選" + plan.name + "）：每期 " + ntd(row.alliance) +
+      "（展店版 " + ntd(plans.ALLIANCE.monthly) + "＋" + connection + "＋分店" + plan.name +
+      " " + branches + " × " + ntd(plan.monthly) + "），總部可集中查看多店營運。",
+    );
+  }
+  return lines.join("\n");
+}
 
 /** Explicit public allowlist, never a filesystem/doc crawler or tenant query. */
 export function brandKnowledge(query: string, now = Date.now()) {
@@ -82,7 +125,9 @@ export function brandKnowledge(query: string, now = Date.now()) {
       "trial",
       "免費體驗及到期規則",
       "/apply",
-      Object.values(PUBLIC_TRIAL_COPY).join("\n"),
+      // Every line is a trial-period rule; label it so the model does not
+      // generalise trial limits (e.g. unlimited accounts) to paid plans.
+      Object.values(PUBLIC_TRIAL_COPY).map((line) => "【免費體驗期間】" + line).join("\n"),
     ),
     source(
       "subscription",
@@ -95,6 +140,12 @@ export function brandKnowledge(query: string, now = Date.now()) {
       "分店計費規則",
       "/pricing",
       ALLIANCE_BRANCH_PRICING_COPY,
+    ),
+    source(
+      "multi-store-estimates",
+      "多店月費試算（依官網公開價格計算）",
+      "/pricing",
+      multiStoreEstimates(),
     ),
     source(
       "line",

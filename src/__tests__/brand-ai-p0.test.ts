@@ -66,7 +66,7 @@ it("corrects a validation failure once, records safe diagnostics and sums both u
   });
   expect(allow.mock.calls).toEqual([[1], [2]]);
   const second = JSON.parse(String(fake.mock.calls[1][1]?.body));
-  expect(second.max_output_tokens).toBe(392);
+  expect(second.max_output_tokens).toBe(1600); // each attempt keeps its own output budget
   expect(JSON.parse(second.input[0].content).repair.code).toBe(
     "UNAPPROVED_PRICE",
   );
@@ -165,7 +165,7 @@ it("does not retry HTTP errors or leak an error payload; unknown usage stays unk
   });
   expect(JSON.stringify(result)).not.toContain("do-not-log");
 });
-it("shares one12s deadline between both attempts instead of restarting a timer", async () => {
+it("shares one 20s deadline between both attempts instead of restarting a timer", async () => {
   vi.useFakeTimers();
   let calls = 0;
   const fake = vi.fn<typeof fetch>(
@@ -177,32 +177,36 @@ it("shares one12s deadline between both attempts instead of restarting a timer",
             resolve(
               response(n === 1 ? answer("NT$999", ["plan-BASIC"]) : answer()),
             ),
-          n === 1 ? 8000 : 6000,
+          n === 1 ? 12000 : 10000,
         );
       }),
   );
   const pending = selectBrandAiAnswer("怎麼試用", env, fake, async () => true);
-  await vi.advanceTimersByTimeAsync(12000);
+  await vi.advanceTimersByTimeAsync(20000);
   const result = await pending;
   expect(fake).toHaveBeenCalledTimes(2);
   expect(result.diagnostics?.failures.at(-1)?.code).toBe("DEADLINE");
   expect(result.inputTokens).toBeNull();
   expect(result.diagnostics?.route).toBe("knowledge_fallback");
 });
-it("does not repair when the first output has exhausted the512token total budget", async () => {
-  const fake = vi.fn<typeof fetch>(async () =>
-    response(answer("NT$999", ["plan-BASIC"]), 3000, 512),
-  );
-  const result = await selectBrandAiAnswer(
-    "怎麼試用",
-    env,
-    fake,
-    async () => true,
-  );
+it("does not repair when the deadline leaves too little time for a correction", async () => {
+  vi.useFakeTimers();
+  const fake = vi.fn<typeof fetch>(() => new Promise((resolve) =>
+    setTimeout(() => resolve(response(answer("NT$999", ["plan-BASIC"]), 3000, 300)), 18000)));
+  const pending = selectBrandAiAnswer("怎麼試用", env, fake, async () => true);
+  await vi.advanceTimersByTimeAsync(18000);
+  const result = await pending;
+  vi.useRealTimers();
   expect(fake).toHaveBeenCalledTimes(1);
-  expect(result.diagnostics?.failures.at(-1)?.code).toBe(
-    "REQUEST_BUDGET_EXHAUSTED",
+  expect(result.diagnostics?.failures.at(-1)?.code).toBe("REQUEST_BUDGET_EXHAUSTED");
+});
+it("gives a correction its own full output budget so long answers are not truncated", async () => {
+  const fake = vi.fn<typeof fetch>(async () =>
+    response(answer("NT$999", ["plan-BASIC"]), 3000, 1600),
   );
+  await selectBrandAiAnswer("怎麼試用", env, fake, async () => true);
+  expect(fake).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(fake.mock.calls[1][1]?.body)).max_output_tokens).toBe(1600);
 });
 
 it("binds a named plan price even when the wrong price appears in another cited plan", async () => {
@@ -223,7 +227,7 @@ it("binds a named plan price even when the wrong price appears in another cited 
 
 it("does not spend another call when the remaining input budget is insufficient", async () => {
   const fake = vi.fn<typeof fetch>(async () =>
-    response(answer("NT$999", ["plan-BASIC"]), 15000, 100),
+    response(answer("NT$999", ["plan-BASIC"]), 47000, 100),
   );
   const result = await selectBrandAiAnswer(
     "怎麼試用",
