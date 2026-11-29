@@ -1,3 +1,4 @@
+import { readSteamBookingLeadMinutes } from "./steam-booking-cutoff";
 import { steamBookingTimeLeft } from "@/lib/steam-customer-booking-cutoff";
 import { loadSelectedBookingServices, selectedBookingServiceName, selectedServicesCoverDate } from "./booking-service-selection";
 import { acquireBookingSlotLocks } from "./booking-slot-lock";
@@ -48,8 +49,8 @@ function selfServiceAllowed(booking: { bookingDate: Date; slotTime: string }, no
   return bookingStartsAt(booking).getTime() - now.getTime() >= SELF_SERVICE_CUTOFF_MS;
 }
 
-export function isTrialRescheduleTargetAllowed(date: string, slotTime: string, now: Date): boolean {
-  return steamBookingTimeLeft(date, slotTime, now.getTime()) >= 0;
+export function isTrialRescheduleTargetAllowed(date: string, slotTime: string, now: Date, leadMinutes = 30): boolean {
+  return steamBookingTimeLeft(date, slotTime, now.getTime(), leadMinutes) >= 0;
 }
 
 function isValidTrialRescheduleDate(date: string): boolean {
@@ -153,6 +154,7 @@ export async function listTrialRescheduleSlotOptions(token: string, date: string
   ]);
   const used = new Map(grouped.map(row => [row.slotTime, row._sum.people ?? 0]));
   const duty = new Set(dutyRows.map(row => row.slotTime));
+  const leadMinutes = await readSteamBookingLeadMinutes(booking.storeId);
   const clock = now?.getTime() ?? Date.now();
   return applySlotOverrides(ctx.rule, ctx.slotOverrides)
     .filter(slot =>
@@ -161,7 +163,7 @@ export async function listTrialRescheduleSlotOptions(token: string, date: string
       (!dutyEnabled || duty.has(slot.startTime)) &&
       (slot.capacity - (used.get(slot.startTime) ?? 0)) >= booking.people
     )
-    .map(({ startTime }) => ({ startTime, bookingTimeLeftMs: steamBookingTimeLeft(date, startTime, clock) }));
+    .map(({ startTime }) => ({ startTime, bookingTimeLeftMs: steamBookingTimeLeft(date, startTime, clock, leadMinutes) }));
 }
 
 export async function rescheduleTrialBooking(token: string, date: string, slotTime: string, requestedAt?: Date): Promise<"rescheduled" | "unavailable" | "slot_full" | "slot_closed"> {
@@ -176,7 +178,7 @@ export async function rescheduleTrialBooking(token: string, date: string, slotTi
   ) return "unavailable";
   if (!(await isRescheduleStoreWritable(booking.storeId))) return "unavailable";
   if (!selectedServicesCoverDate(await loadSelectedBookingServices(booking), date)) return "unavailable";
-  if (!isTrialRescheduleTargetAllowed(date, slotTime, now)) return "slot_closed";
+  if (!isTrialRescheduleTargetAllowed(date, slotTime, now, await readSteamBookingLeadMinutes(booking.storeId))) return "slot_closed";
   const ctx = await loadDayBusinessHoursContext(booking.storeId, date);
   const slot = !ctx.rule.closed
     ? applySlotOverrides(ctx.rule, ctx.slotOverrides).find(item => item.isEnabled && item.startTime === slotTime)
@@ -213,7 +215,7 @@ export async function rescheduleTrialBooking(token: string, date: string, slotTi
       }
       const occupied = await tx.booking.aggregate({ where: { storeId: booking.storeId, bookingDate: ctx.dateObj, slotTime, bookingStatus: { in: [...PENDING_STATUSES] }, NOT: { id: booking.id } }, _sum: { people: true } });
       if ((occupied._sum.people ?? 0) + current.people > slot.capacity) return "slot_full";
-      if (!isTrialRescheduleTargetAllowed(date, slotTime, requestedAt ?? new Date())) return "slot_closed";
+      if (!isTrialRescheduleTargetAllowed(date, slotTime, requestedAt ?? new Date(), await readSteamBookingLeadMinutes(booking.storeId, tx))) return "slot_closed";
       await tx.booking.update({ where: { id: booking.id }, data: {
         originalBookingDate: current.bookingDate, originalSlotTime: current.slotTime,
         bookingDate: parseTaiwanDateToDbDate(date), slotTime, customerRescheduleCount: { increment: 1 }, customerRescheduledAt: now, customerConfirmedAt: null,

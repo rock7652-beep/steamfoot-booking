@@ -1,5 +1,6 @@
 "use server";
 
+import { readSteamBookingLeadMinutes } from "@/server/services/steam-booking-cutoff";
 import { steamBookingTimeLeft } from "@/lib/steam-customer-booking-cutoff";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/session";
@@ -96,6 +97,7 @@ export async function fetchMonthAvailability(
     return { days: closedDays };
   }
 
+  const leadMinutes = user.role === "CUSTOMER" ? await readSteamBookingLeadMinutes(storeId) : 30;
   const ctx = await loadMonthBusinessHoursContext(storeId, year, month);
 
   // duty 排程功能：必須帶該店 storeId（避免讀到 DEFAULT_STORE_ID 設定 + 跨店污染）
@@ -164,7 +166,7 @@ export async function fetchMonthAvailability(
       if (!s.isEnabled) continue; // disabled override 不計入
       const booked = bookedMap.get(`${dateStr}|${s.startTime}`) ?? 0;
       const isPast = isToday && s.startTime <= nowHHmm;
-      const unavailable = isPast || (user.role === "CUSTOMER" && steamBookingTimeLeft(dateStr, s.startTime, now) < 0);
+      const unavailable = user.role === "CUSTOMER" ? steamBookingTimeLeft(dateStr, s.startTime, now, leadMinutes) < 0 : isPast;
       const effectiveCap = unavailable ? booked : s.capacity;
 
       totalCap += s.capacity;
@@ -244,7 +246,7 @@ export async function fetchDaySlots(date: string, requestedStoreId?: string, opt
     user.role === "CUSTOMER"
       ? prisma.shopConfig.findUnique({
           where: { storeId },
-          select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true },
+          select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true, customerBookingLeadMinutes: true },
         })
       : Promise.resolve(null),
   ]);
@@ -265,8 +267,8 @@ export async function fetchDaySlots(date: string, requestedStoreId?: string, opt
       if (!isCustomerSlotWithinBookingWindow(date, s.startTime, bookingWindowConfig)) continue;
     }
     const booked = bookedMap.get(s.startTime) ?? 0;
-    const isPast = isToday && nowHHmm !== null && s.startTime <= nowHHmm;
-    const bookingTimeLeftMs = user.role === "CUSTOMER" ? steamBookingTimeLeft(date, s.startTime, now) : undefined;
+    const isPast = user.role === "CUSTOMER" ? steamBookingTimeLeft(date, s.startTime, now, 0) < 0 : isToday && nowHHmm !== null && s.startTime <= nowHHmm;
+    const bookingTimeLeftMs = user.role === "CUSTOMER" ? steamBookingTimeLeft(date, s.startTime, now, bookingWindowConfig?.customerBookingLeadMinutes) : undefined;
     result.push({
       startTime: s.startTime,
       capacity: s.capacity,

@@ -1,4 +1,5 @@
 "use server";
+import { steamStoreBookingTimeLeft } from "@/server/services/steam-booking-cutoff";
 import { steamBookingTimeLeft, STEAM_SLOT_CLOSED_MESSAGE } from "@/lib/steam-customer-booking-cutoff";
 import {addonsPrisma} from '@/lib/addons-db';
 import {AppError} from "@/lib/errors";
@@ -10,7 +11,7 @@ import { z } from "zod";
 import { cookies } from "next/headers";
 import { prisma } from "@/lib/db";
 import { normalizePhone } from "@/lib/normalize";
-import { getNowTaipeiHHmm, toLocalDateStr } from "@/lib/date-utils";
+import { toLocalDateStr } from "@/lib/date-utils";
 import { PENDING_STATUSES } from "@/lib/booking-constants";
 import {
   applySlotOverrides,
@@ -149,7 +150,7 @@ export async function fetchPublicTrialMonth(
       : Promise.resolve([]),
     prisma.shopConfig?.findUnique({
       where: { storeId: store.id },
-      select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true },
+      select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true, customerBookingLeadMinutes: true },
     }),
   ]);
 
@@ -196,7 +197,7 @@ export async function fetchPublicTrialMonth(
     }
 
     const availableSlots = bookableSlots.filter((slot) => {
-      if (steamBookingTimeLeft(dateStr, slot.startTime, now) < 0) return false;
+      if (steamBookingTimeLeft(dateStr, slot.startTime, now, bookingWindowConfig?.customerBookingLeadMinutes) < 0) return false;
       const booked = bookingMap.get(`${dateStr}|${slot.startTime}`) ?? 0;
       return booked < slot.capacity;
     }).length;
@@ -205,7 +206,7 @@ export async function fetchPublicTrialMonth(
       date: dateStr,
       status: availableSlots > 0 ? "open" : "full",
       availableSlots,
-      ...(bookableSlots.some((slot) => steamBookingTimeLeft(dateStr, slot.startTime, now) < 0) && { hasClosedSlots: true }),
+      ...(bookableSlots.some((slot) => steamBookingTimeLeft(dateStr, slot.startTime, now, bookingWindowConfig?.customerBookingLeadMinutes) < 0) && { hasClosedSlots: true }),
     });
   }
 
@@ -252,14 +253,12 @@ export async function fetchPublicTrialSlots(
       : Promise.resolve([]),
     prisma.shopConfig?.findUnique({
       where: { storeId: store.id },
-      select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true },
+      select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true, customerBookingLeadMinutes: true },
     }),
   ]);
 
   const booked = new Map(bookings.map((row) => [row.slotTime, row._sum.people ?? 0]));
   const duty = new Set(dutyRows.map((row) => row.slotTime));
-  const isToday = date === today;
-  const nowHHmm = isToday ? getNowTaipeiHHmm() : null;
   const now = Date.now();
 
   const slots = resolved
@@ -267,8 +266,8 @@ export async function fetchPublicTrialSlots(
     .filter((slot) => !dutyEnabled || duty.has(slot.startTime))
     .map((slot) => {
       const bookedCount = booked.get(slot.startTime) ?? 0;
-      const isPast = nowHHmm !== null && slot.startTime <= nowHHmm;
-      const bookingTimeLeftMs = steamBookingTimeLeft(date, slot.startTime, now);
+      const isPast = steamBookingTimeLeft(date, slot.startTime, now, 0) < 0;
+      const bookingTimeLeftMs = steamBookingTimeLeft(date, slot.startTime, now, bookingWindowConfig?.customerBookingLeadMinutes);
       return {
         startTime: slot.startTime,
         capacity: slot.capacity,
@@ -333,12 +332,12 @@ export async function submitPublicTrialBooking(input: unknown): Promise<PublicTr
     if (!slot) return { status: "slot_unavailable" };
     const bookingWindowConfig = await prisma.shopConfig?.findUnique({
       where: { storeId: store.id },
-      select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true },
+      select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true, customerBookingLeadMinutes: true },
     });
     if (!isCustomerSlotWithinBookingWindow(data.bookingDate, data.slotTime, bookingWindowConfig)) {
       return { status: "slot_unavailable" };
     }
-    if (steamBookingTimeLeft(data.bookingDate, data.slotTime) < 0) return { status: "slot_closed" };
+    if (steamBookingTimeLeft(data.bookingDate, data.slotTime, Date.now(), bookingWindowConfig?.customerBookingLeadMinutes) < 0) return { status: "slot_closed" };
 
     if (await isDutySchedulingEnabled(store.id)) {
       const duty = await prisma.dutyAssignment.findFirst({
@@ -490,7 +489,7 @@ export async function submitPublicTrialBooking(input: unknown): Promise<PublicTr
           });
         }
 
-        if (steamBookingTimeLeft(data.bookingDate, data.slotTime) < 0) {
+        if (await steamStoreBookingTimeLeft(store.id, data.bookingDate, data.slotTime, tx) < 0) {
           throw new AppError("BUSINESS_RULE", STEAM_SLOT_CLOSED_MESSAGE);
         }
         const created = await tx.booking.create({

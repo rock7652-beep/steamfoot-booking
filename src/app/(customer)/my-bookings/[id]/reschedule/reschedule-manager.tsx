@@ -151,7 +151,7 @@ export function CustomerBookingRescheduleManager({ bookingId }: Props) {
     <div className="py-6">
       <div className="rounded-2xl border border-earth-200 bg-white p-5 shadow-sm">
         <h1 className="text-2xl font-bold text-earth-900">更改預約時間</h1>
-        <p className="mt-2 text-sm text-earth-600">每筆預約可自行改期一次，須在原預約開始前至少 12 小時完成。新時段須在開始前至少 30 分鐘預約。</p>
+        <p className="mt-2 text-sm text-earth-600">每筆預約可自行改期一次，須在原預約開始前至少 12 小時完成。新時段依門市設定的顧客預約截止時間開放。</p>
         {!current && !message && <LoadingStatus>讀取預約資料中，請稍候…</LoadingStatus>}
         {current && <p className="mt-4 rounded-xl bg-earth-50 p-3 text-earth-800">目前預約：<strong>{current}</strong></p>}
         {message && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-sm text-amber-900">{message}</p>}

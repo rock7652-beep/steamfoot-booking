@@ -1,6 +1,7 @@
 "use server";
 
-import { steamBookingTimeLeft, STEAM_SLOT_CLOSED_MESSAGE } from "@/lib/steam-customer-booking-cutoff";
+import { steamStoreBookingTimeLeft } from "@/server/services/steam-booking-cutoff";
+import { STEAM_SLOT_CLOSED_MESSAGE } from "@/lib/steam-customer-booking-cutoff";
 import { loadSelectedBookingServices, selectedServicesCoverDate } from "@/server/services/booking-service-selection";
 import {addonsPrisma} from '@/lib/addons-db';
 import {persistCustomerBookingGoods} from "@/server/services/customer-booking-goods";
@@ -547,7 +548,7 @@ export async function createBooking(
     const bookingDateObj = new Date(data.bookingDate + "T00:00:00Z");
     const backfilled = user.role !== "CUSTOMER" && (data.bookingDate < todayStr || data.bookingDate === todayStr && data.slotTime <= getNowTaipeiHHmm());
 
-    if (user.role === "CUSTOMER" && steamBookingTimeLeft(data.bookingDate, data.slotTime) < 0) {
+    if (user.role === "CUSTOMER" && await steamStoreBookingTimeLeft(storeId, data.bookingDate, data.slotTime) < 0) {
       throw new AppError("BUSINESS_RULE", STEAM_SLOT_CLOSED_MESSAGE);
     }
 
@@ -691,7 +692,7 @@ export async function createBooking(
         });
       }
 
-      if (user.role === "CUSTOMER" && steamBookingTimeLeft(data.bookingDate, data.slotTime) < 0) {
+      if (user.role === "CUSTOMER" && await steamStoreBookingTimeLeft(storeId, data.bookingDate, data.slotTime, tx) < 0) {
         throw new AppError("BUSINESS_RULE", STEAM_SLOT_CLOSED_MESSAGE);
       }
       const created = await tx.booking.create({

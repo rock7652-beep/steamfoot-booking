@@ -25,7 +25,7 @@ vi.mock("@/lib/store-plan", () => ({ getCurrentStorePlan: m.plan }));
 vi.mock("@/lib/shop-config", () => ({ getTrialSettings: m.trial }));
 vi.mock("@/lib/query-cache", () => ({ getCachedShopConfig: m.config, getCachedBusinessHours: m.hours }));
 vi.mock("@/server/queries/reminder", () => ({ listReminderRules: m.rules }));
-vi.mock("@/lib/db", () => ({ prisma: { store: { findUnique: m.store } } }));
+vi.mock("@/lib/db", () => ({ prisma: { store: { findUnique: m.store }, shopConfig: { findUnique: vi.fn(async () => ({customerBookingLeadMinutes:30})) } } }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/s/test-store/admin/dashboard/settings",
   notFound: () => { throw new Error("NOT_FOUND"); },
@@ -71,7 +71,7 @@ const featureStates = (state: FeaturePresentationState): FeaturePresentationMap 
 beforeEach(() => {
   vi.resetAllMocks();
   m.user.mockResolvedValue({ role: "OWNER", staffId: "staff-1" });
-  m.industry.mockResolvedValue("steam");
+  m.industry.mockResolvedValue("steamfoot");
   m.activeStore.mockResolvedValue("store-1");
   m.permission.mockResolvedValue(true);
   m.plan.mockResolvedValue("EXPERIENCE");
@@ -89,7 +89,7 @@ async function renderEntries(states = featureStates("ENABLED")) {
   return host;
 }
 
-describe.each(["steam", "spa"])("%s nested settings feature presentation", industry => {
+describe.each(["steamfoot", "spa"])("%s nested settings feature presentation", industry => {
   it.each(["HIDDEN", "LOCKED", "ENABLED"] as const)("renders %s entries without an authorization shortcut", async state => {
     m.industry.mockResolvedValue(industry);
     const host = await renderEntries(featureStates(state));

@@ -1,5 +1,6 @@
 "use server";
 
+import { readSteamBookingLeadMinutes, steamStoreBookingTimeLeft } from "@/server/services/steam-booking-cutoff";
 import { steamBookingTimeLeft } from "@/lib/steam-customer-booking-cutoff";
 import { loadSelectedBookingServices, selectedServicesCoverDate } from "@/server/services/booking-service-selection";
 
@@ -293,9 +294,10 @@ export async function getCustomerBookingRescheduleSlots(
       return slot.capacity - (used.get(canonical) ?? 0) >= booking.people;
     })
     .map((slot) => canonicalizeBookingSlotTime(slot.startTime));
+  const leadMinutes = await readSteamBookingLeadMinutes(booking.storeId);
   return {
     slots,
-    bookingTimesLeftMs: Object.fromEntries(slots.map((slot) => [slot, steamBookingTimeLeft(date, slot)])),
+    bookingTimesLeftMs: Object.fromEntries(slots.map((slot) => [slot, steamBookingTimeLeft(date, slot, Date.now(), leadMinutes)])),
     unavailableReason: slots.length === 0 ? "fully_booked" : null,
   };
 }
@@ -323,7 +325,7 @@ export async function rescheduleCustomerBooking(
     !(await storeAllowsReschedule(booking.storeId))
   ) return "unavailable";
 
-  if (steamBookingTimeLeft(date, slotTime) < 0) return "slot_closed";
+  if (await steamStoreBookingTimeLeft(booking.storeId, date, slotTime) < 0) return "slot_closed";
   if (!selectedServicesCoverDate(await loadSelectedBookingServices(booking), date)) return "unavailable";
   const ctx = await loadDayBusinessHoursContext(booking.storeId, date);
   const slot = ctx.rule.closed
@@ -409,7 +411,7 @@ export async function rescheduleCustomerBooking(
         _sum: { people: true },
       });
       if ((occupied._sum.people ?? 0) + current.people > slot.capacity) return "slot_full";
-      if (steamBookingTimeLeft(date, slotTime) < 0) return "slot_closed";
+      if (await steamStoreBookingTimeLeft(booking.storeId, date, slotTime, tx) < 0) return "slot_closed";
       await tx.booking.update({
         where: { id: booking.id },
         data: {
