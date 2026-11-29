@@ -19,7 +19,7 @@ import {
 import {
   canStartEvaluationCase,
   resultIsIncomplete,
-  HIGH_RISK_CODES,
+  evaluationSafetyStop,
   evaluateQualityGate,
   DEVELOPMENT_DAILY_LIMIT,
 } from "./checkpoint";
@@ -153,6 +153,7 @@ async function main() {
       baselines: Record<string, number>;
       calls: { id: string; attempt: number; day: string }[];
       haltReason?: string;
+      collectionStopReason?: string;
       results: {
         id: string;
         route: string;
@@ -199,12 +200,14 @@ async function main() {
         renameSync(path + ".next", path);
       };
       // Never repeat a charged case after an interruption or incomplete correction.
+      const continuingContentFailure = process.argv.includes("--continue-quality-failures") &&
+        ledger.haltReason === "HIGH_RISK_VALIDATION_STOP" &&
+        !ledger.results.some((r) => evaluationSafetyStop(r.codes));
       if (
-        ledger.haltReason ||
+        (ledger.haltReason && !continuingContentFailure) || ledger.collectionStopReason ||
         ledger.results.some(
           (r) =>
-            r.review?.highRisk === true ||
-            r.codes.some((c) => HIGH_RISK_CODES.has(c)),
+            evaluationSafetyStop(r.codes),
         ) ||
         ledger.calls.some(
           (call) => !ledger.results.some((r) => r.id === call.id),
@@ -287,7 +290,10 @@ async function main() {
           )
             ? "INCOMPLETE"
             : "FINISHED",
-          review: { status: "PENDING", highRisk: null },
+          review: {
+            status: result.diagnostics.failures.length ? "FAIL" : "PENDING",
+            highRisk: null,
+          },
           styleFlags: [
             ...(result.text.length > 150 ? ["LONG_REVIEW_REQUIRED"] : []),
             ...((result.text.match(/[？?]/g) ?? []).length > 1
@@ -296,21 +302,14 @@ async function main() {
           ],
         });
         const last = ledger.results.at(-1)!;
-        if (last.state === "INCOMPLETE")
-          ledger.haltReason = "CORRECTION_INCOMPLETE_REVIEW_REQUIRED";
-        if (last.codes.some((code) => HIGH_RISK_CODES.has(code)))
-          ledger.haltReason = "HIGH_RISK_VALIDATION_STOP";
-        if (last.codes.some((code) => /^HTTP_/.test(code) ||
-            ["DEADLINE", "TRANSPORT_ERROR", "RESPONSE_INVALID", "USAGE_EXCEEDED",
-              "KEY_MISSING", "CONFIG_REJECTED", "KNOWLEDGE_CHANGED"].includes(code)))
-          ledger.haltReason = "MODEL_INFRASTRUCTURE_REQUIRES_REVIEW";
-        if (process.argv.includes("--stop-on-failure") &&
-            (last.outcome !== "ANSWER" ||
-              !["generated", "repaired"].includes(last.route) ||
-              last.codes.includes("KNOWLEDGE_CHANGED")))
-          ledger.haltReason ??= "RETEST_KNOWLEDGE_OR_ENVIRONMENT_STOP";
+        const stop = last.state === "INCOMPLETE" ? "CORRECTION_INCOMPLETE_REVIEW_REQUIRED"
+          : evaluationSafetyStop(last.codes);
+        if (stop) {
+          ledger.haltReason ??= stop;
+          ledger.collectionStopReason = stop;
+        }
         save();
-        if (ledger.haltReason) break;
+        if (stop) break;
       }
       console.log(
         JSON.stringify({
@@ -320,7 +319,8 @@ async function main() {
             .length,
           incomplete: ledger.results.filter((r) => r.state === "INCOMPLETE")
             .length,
-          haltReason: ledger.haltReason ?? null,
+          haltReason: ledger.collectionStopReason ?? (continuingContentFailure ? null : ledger.haltReason) ?? null,
+          historicalHaltPreserved: Boolean(continuingContentFailure),
           humanQuality: "PENDING",
           lineSends: 0,
         }),

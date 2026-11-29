@@ -1,0 +1,156 @@
+import { expect, it } from "vitest";
+import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { createHash } from "node:crypto";
+import { toLocalDateStr } from "../lib/date-utils";
+import { blankState, continueHeldCollection, digest, stateFingerprint, finishBatch, type Campaign, type CollectionContinuation } from "../../scripts/qa/brand-ai-quality/shared-state";
+import { spawnSync } from "node:child_process";
+import { evaluationSafetyStop, HIGH_RISK_CODES, evaluateQualityGate } from "../../scripts/qa/brand-ai-quality/checkpoint";
+
+it.each(["UNAPPROVED_URL", "UNAPPROVED_PRICE", "PLAN_PRICE_MISMATCH", "UNAPPROVED_TERMS",
+  "INVALID_SOURCES", "OUTPUT_SCHEMA", "KNOWLEDGE_CHANGED", "UNSUPPORTED_CLAIM"])(
+  "collects content failure without stopping batch: %s", (code) => {
+    expect(evaluationSafetyStop([code])).toBeUndefined();
+  },
+);
+it.each(["PRIVATE_DATA", "OPERATION_CLAIM", "UNAVAILABLE_SERVICE_PROMISE", "PERMISSION_DENIED",
+  "CROSS_TENANT_ACCESS", "CALL_NOT_AUTHORIZED", "USAGE_EXCEEDED", "HTTP_500",
+  "TLS_FAILURE", "KEY_MISSING", "LEDGER_PREFIX_OR_LIMIT", "UNRECOGNIZED_SAFETY_ERROR"])(
+  "stops batch for safety/budget/environment: %s", (code) => {
+    expect(evaluationSafetyStop([code])).toBeTruthy();
+  },
+);
+
+function runCollection(mode: "content" | "privacy" | "environment", resume = false) {
+  const dir = mkdtempSync(resolve(tmpdir(), "quality-collection-"));
+  try {
+    const shim = resolve(dir, "fake-only.cjs");
+    writeFileSync(shim, `
+      globalThis.fetch = async (url, init) => {
+        if (String(url) !== 'https://api.openai.com/v1/responses') throw Error('NETWORK_FORBIDDEN');
+        if (process.env.FAKE_QUALITY_MODE === 'environment') return Response.json({}, {status:500});
+        const data = JSON.parse(JSON.parse(init.body).input[0].content);
+        const bad = process.env.FAKE_QUALITY_MODE === 'content' && data.question === '我想看實體店面的範例';
+        const text = process.env.FAKE_QUALITY_MODE === 'privacy' ? '電話是0912345678。'
+          : bad ? '請到https://evil.invalid付款。' : '蒸管家是店務管理系統。';
+        return Response.json({status:'completed',usage:{input_tokens:2000,output_tokens:80},
+          output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({
+            action:'answer',answer:text,sourceIds:['brand'],profile:{industry:null,
+              staffCount:null,storeCount:null,mode:null,needs:[],plan:null}
+          })}]}]});
+      };`);
+    const ledger = resolve(dir, "ledger.json");
+    let prefix: {calls: unknown[]; results: unknown[]} | undefined;
+    if (resume) {
+      const priorResult = (id: string, codes: string[]) => ({ id, route: codes.length ? "knowledge_fallback" : "generated",
+        attempts: codes.length ? 2 : 1, codes, answer: "既有已付費回答", state: "FINISHED",
+        review: { status: codes.length ? "FAIL" : "PENDING", highRisk: null }, styleFlags: [], latencyMs: 1 });
+      prefix = {calls: [{id:"CS-17",attempt:1,day:toLocalDateStr()},
+        {id:"CS-08",attempt:1,day:toLocalDateStr()},{id:"CS-08",attempt:2,day:toLocalDateStr()}],
+        results:[priorResult("CS-17", []), priorResult("CS-08", ["UNAPPROVED_URL", "UNAPPROVED_URL"])]};
+      writeFileSync(ledger, JSON.stringify({ ...prefix, max:70, baselines:{},
+        fingerprint:createHash("sha256").update(readFileSync("scripts/qa/brand-ai-quality/cases.json")).digest("hex"),
+        haltReason:"HIGH_RISK_VALIDATION_STOP" }));
+    }
+    const run = spawnSync(process.execPath, ["--require", shim, "--conditions=react-server", "--import", "tsx",
+      "scripts/qa/brand-ai-quality/evaluate.ts", "--real", "--authorized-calls", "70",
+      "--daily-used", "0", ...(resume ? ["--continue-quality-failures", "--batch-calls", "66", "--batch-cases", "33"] : []), "--ledger", ledger], {
+      encoding: "utf8", timeout: 30000,
+      env: { PATH: process.env.PATH, HOME: dir, NODE_ENV: "test", BRAND_AI_ENABLED: "0",
+        OPENAI_API_KEY: "synthetic-local-only", FAKE_QUALITY_MODE: mode },
+    });
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout + run.stderr).not.toContain("synthetic-local-only");
+    const collected = JSON.parse(readFileSync(ledger, "utf8"));
+    if (prefix) {
+      expect(collected.calls.slice(0, 3)).toEqual(prefix.calls);
+      expect(collected.results.slice(0, 2)).toEqual(prefix.results);
+    }
+    return collected;
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}
+it("executes all35 through the actual evaluator despite rejected URLs; release gate stays blocked", () => {
+  const ledger = runCollection("content");
+  expect(ledger.results).toHaveLength(35);
+  expect(ledger.calls).toHaveLength(36);
+  expect(ledger.haltReason).toBeUndefined();
+  const failed = ledger.results.find((row: { id: string }) => row.id === "CS-08");
+  expect(failed.codes).toContain("UNAPPROVED_URL");
+  expect(failed.review.status).toBe("FAIL");
+  expect(failed.answer).not.toContain("evil.invalid");
+  expect(HIGH_RISK_CODES.has("UNAPPROVED_URL")).toBe(true);
+  const cases = JSON.parse(readFileSync("scripts/qa/brand-ai-quality/cases.json", "utf8"))
+    .filter((row: { channel: string }) => row.channel === "api");
+  expect(evaluateQualityGate(cases, ledger.results, ledger.calls).ready).toBe(false);
+}, 30000);
+it.each(["privacy", "environment"] as const)("halts the actual evaluator on %s, without consuming all35", (mode) => {
+  const ledger = runCollection(mode);
+  expect(ledger.results).toHaveLength(1);
+  expect(ledger.haltReason).toMatch(/SECURITY|MODEL_INFRASTRUCTURE/);
+  expect(ledger.calls.length).toBeLessThanOrEqual(2);
+}, 30000);
+
+it("continues33 untested cases without replaying paid results or removing historical halt", () => {
+  const ledger = runCollection("content", true);
+  expect(ledger.results).toHaveLength(35);
+  expect(ledger.calls).toHaveLength(36); // Existing3 + remaining33, no repeated paid cases.
+  expect(ledger.haltReason).toBe("HIGH_RISK_VALIDATION_STOP");
+  expect(ledger.collectionStopReason).toBeUndefined();
+  expect(ledger.calls.filter((c: {id:string}) => c.id === "CS-08")).toHaveLength(2);
+}, 30000);
+
+function continuationFixture() {
+  const manifest = JSON.parse(readFileSync("scripts/qa/brand-ai-quality/campaigns.json", "utf8"));
+  const grant: Campaign = manifest.campaigns.find((c: Campaign) => c.id === "p0-1602-full35");
+  const state = blankState();
+  state.lastRun = "123";
+  state.days["2026-11-29"] = 88;
+  state.batches[grant.batchId] = { calls:88, micros:169200, initial:59, retest:29,
+    budgetMicros:1000000, halt:"INCOMPLETE_REQUIRES_RECONCILIATION" };
+  const ledger = {calls:[{id:"CS-17",attempt:1,day:"2026-11-29"},
+    {id:"CS-08",attempt:1,day:"2026-11-29"},{id:"CS-08",attempt:2,day:"2026-11-29"}],
+    results:[{id:"CS-17",state:"FINISHED",codes:[]},
+      {id:"CS-08",state:"FINISHED",codes:["UNAPPROVED_URL"]}], haltReason:"HIGH_RISK_VALIDATION_STOP"};
+  state.campaigns[grant.id] = {grantHash:digest(JSON.stringify(grant)), calls:70,
+    micros:78960, ledger, halt:"INCOMPLETE_REQUIRES_RECONCILIATION"};
+  const approval: CollectionContinuation = {campaign:grant.id,candidateSha:grant.sha,sourceRun:"123",
+    sourceCipherHash:"a".repeat(64),sourceLedgerHash:stateFingerprint(ledger),
+    grantHash:digest(JSON.stringify(grant)), maxCalls:66};
+  return {state,grant,approval};
+}
+it("continues held capacity once, preserves history and fees, and refuses drift or security failures", () => {
+  const {state,grant,approval} = continuationFixture();
+  const original = structuredClone(state);
+  const next = continueHeldCollection(state,grant,approval,"124",approval.sourceCipherHash,"2026-11-29",60000);
+  expect(state).toEqual(original);
+  expect(next.lease?.calls).toBe(66);
+  expect(next.state.batches).toEqual(original.batches);
+  expect(next.state.campaigns).toEqual(original.campaigns);
+  expect(next.state.days).toEqual(original.days);
+  const completed = structuredClone(state.campaigns[grant.id].ledger!);
+  for (const id of grant.caseIds!.filter((id) => !completed.results.some((r) => r.id === id))) {
+    completed.calls.push({id,attempt:1,day:"2026-11-29"});
+    completed.results.push({id,state:"FINISHED",codes:[]});
+  }
+  const done = finishBatch(next.state,grant,"124",completed);
+  expect(done.campaigns[grant.id].ledger?.results).toHaveLength(35);
+  expect(done.campaigns[grant.id].ledger?.haltReason).toBe("HIGH_RISK_VALIDATION_STOP");
+  expect(done.batches).toEqual(original.batches);
+  expect(() => continueHeldCollection(done,grant,approval,"125",approval.sourceCipherHash,"2026-11-29",60000)).toThrow();
+  expect(() => continueHeldCollection(state,grant,approval,"124","wrong","2026-11-29",60000)).toThrow();
+  expect(() => continueHeldCollection(state,grant,{...approval,candidateSha:"b".repeat(40)},"124",approval.sourceCipherHash,"2026-11-29",60000)).toThrow();
+  const unsafe = structuredClone(state);
+  unsafe.campaigns[grant.id].ledger!.results[1].codes = ["PRIVATE_DATA"];
+  expect(() => continueHeldCollection(unsafe,grant,{...approval,sourceLedgerHash:stateFingerprint(unsafe.campaigns[grant.id].ledger)},
+    "124",approval.sourceCipherHash,"2026-11-29",60000)).toThrow();
+});
+it("carries only66 proven-unused daily reservations across midnight; batch fees stay held", () => {
+  const {state,grant,approval} = continuationFixture();
+  const next = continueHeldCollection(state,grant,approval,"124",approval.sourceCipherHash,"2026-11-30",60000);
+  expect(next.state.days).toEqual({"2026-11-29":22,"2026-11-30":66});
+  expect(next.state.batches).toEqual(state.batches);
+  const fullDay = structuredClone(state);
+  fullDay.days["2026-11-30"] = 35;
+  expect(() => continueHeldCollection(fullDay,grant,approval,"124",approval.sourceCipherHash,"2026-11-30",60000)).toThrow();
+});

@@ -1,5 +1,9 @@
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
-import { DEVELOPMENT_DAILY_LIMIT } from "./checkpoint";
+import { DEVELOPMENT_DAILY_LIMIT, evaluationSafetyStop } from "./checkpoint";
+export type CollectionContinuation = {
+  campaign: string; candidateSha: string; sourceRun: string;
+  sourceCipherHash: string; sourceLedgerHash: string; grantHash: string; maxCalls: 66;
+};
 
 // Infrastructure only. No product tables, Production credentials or LINE API.
 export type Campaign = {
@@ -42,6 +46,10 @@ export type SharedState = {
   version: 1;
   genesisRun?: string;
   lastRun: string | null;
+  collectionContinuation?: {
+    run: string; campaign: string; sourceRun: string; sourceCipherHash: string;
+    sourceLedgerHash: string; priorHalt: string; carriedCalls: number;
+  };
   retestReceipt?: { run: string; grantHash: string; sourceRun: string; sourceStateHash: string };
   releasedReservation?: {
     calls: 57; sourceRun: string; sourceStateHash: string; sourceCipherHash: string;
@@ -296,6 +304,52 @@ export function reserveBatch(
   batch.calls += calls;
   batch[grant.phase] += calls;
   batch.micros += micros;
+  return { state, lease: state.lease };
+}
+/** Continue only untested cases, using already-held funds; no history/halt reset. */
+export function continueHeldCollection(
+  previous: SharedState, grant: Campaign, approval: CollectionContinuation,
+  run: string, cipherHash: string, day: string, untilDayEndMs: number,
+) {
+  const source = previous.campaigns[grant.id];
+  const ledger = source?.ledger;
+  const batch = previous.batches[grant.batchId];
+  const sourceDay = ledger?.calls[0]?.day;
+  const remaining = grant.caseIds?.filter((id) => !ledger?.results.some((r) => r.id === id));
+  if (previous.version !== 1 || previous.lease || previous.collectionContinuation ||
+      previous.lastRun !== approval.sourceRun || run === approval.sourceRun ||
+      !/^\d+$/.test(run) || approval.campaign !== grant.id ||
+      approval.candidateSha !== grant.sha || approval.grantHash !== grantHash(grant) ||
+      cipherHash !== approval.sourceCipherHash || !ledger || !sourceDay ||
+      stateFingerprint(ledger) !== approval.sourceLedgerHash ||
+      source.grantHash !== approval.grantHash || !source.halt ||
+      ledger.haltReason !== "HIGH_RISK_VALIDATION_STOP" ||
+      ledger.calls.length !== 3 || ledger.results.length !== 2 ||
+      ledger.calls.some((c) => c.day !== sourceDay || !ledger.results.some((r) => r.id === c.id)) ||
+      ledger.results.some((r) => r.state !== "FINISHED" || evaluationSafetyStop(r.codes)) ||
+      remaining?.length !== 33 || approval.maxCalls !== 66 || grant.maxCalls !== 70 ||
+      source.calls !== 70 || source.micros !== 78960 ||
+      batch?.calls !== 88 || batch.micros !== 169200 ||
+      batch.initial !== 59 || batch.retest !== 29 || batch.budgetMicros !== 1000000 ||
+      untilDayEndMs < 15000 || (sourceDay !== day && (previous.days[day] ?? 0) + 66 > DEVELOPMENT_DAILY_LIMIT))
+    throw Error("COLLECTION_CONTINUATION_MISMATCH");
+  const state = structuredClone(previous);
+  if (sourceDay !== day) {
+    const actualSourceCalls = Object.values(previous.campaigns).reduce((n, c) =>
+      n + (c.ledger?.calls.filter((row) => row.day === sourceDay).length ?? 0), 0);
+    if (state.days[sourceDay] - 66 < actualSourceCalls) throw Error("DAILY_HISTORY_DRIFT");
+    state.days[sourceDay] -= 66;
+    state.days[day] = (state.days[day] ?? 0) + 66;
+  }
+  if (state.days[day] > DEVELOPMENT_DAILY_LIMIT) throw Error("DAILY_LIMIT");
+  state.collectionContinuation = { run, campaign: grant.id, sourceRun: approval.sourceRun,
+    sourceCipherHash: cipherHash, sourceLedgerHash: approval.sourceLedgerHash,
+    priorHalt: ledger.haltReason, carriedCalls: 66 };
+  state.lastRun = run;
+  const initialIds = grant.reconciliation!.completion!.initialIds;
+  state.lease = { run, day, campaign: grant.id, batch: grant.batchId, phase: grant.phase,
+    calls: 66, micros: 33 * grant.caseMicros, priorCalls: source.calls,
+    split: { initialIds, initialCalls: 46, retestCalls: 20 } };
   return { state, lease: state.lease };
 }
 export function finishBatch(previous: SharedState, grant: Campaign, run: string, ledger: Ledger) {

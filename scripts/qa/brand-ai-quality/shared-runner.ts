@@ -6,8 +6,8 @@ import { dayRange, toLocalDateStr } from "../../../src/lib/date-utils";
 import { reviewRecipient, sealReview } from "./review-envelope";
 import { blankState, digest, seal, unseal, reserveBatch, finishBatch,
   validateGrant, requireOriginalRun, checkpointHistory,
-  authorizeRetest,
-  type Campaign, type SharedState, type Ledger } from "./shared-state";
+  authorizeRetest, continueHeldCollection,
+  type CollectionContinuation, type Campaign, type SharedState, type Ledger } from "./shared-state";
 
 const workflowPath = ".github/workflows/ci.yml";
 const sourceBranches = ["fix/brand-ai-p0-quality"];
@@ -48,6 +48,10 @@ function campaign(): Campaign {
     }
   }
   return grant;
+}
+function continuationFor(grant: Campaign): CollectionContinuation | undefined {
+  const manifest = JSON.parse(readFileSync(resolve(root, "scripts/qa/brand-ai-quality/campaigns.json"), "utf8"));
+  return manifest.continuation?.campaign === grant.id ? manifest.continuation : undefined;
 }
 async function api(path: string): Promise<Record<string, unknown>> {
   const response = await fetch(`https://api.github.com/repos/${env("GITHUB_REPOSITORY")}/${path}`, {
@@ -165,6 +169,9 @@ async function main() {
       batchCalls: 100, dailyCalls: 100, batchBudgetUsd: grant.budgetMicros / 1000000 };
     Object.assign(summary, grant.reconciliation ? { reconciliation: grant.reconciliation,
       caseIds: grant.caseIds, addedMicros: grant.caseCount * grant.caseMicros } : {});
+    const continuation = continuationFor(grant);
+    if (continuation) Object.assign(summary, { continuation,
+      remainingCases: 33, maxNewCalls: 66, additionalReservedMicros: 0 });
     console.log(JSON.stringify(summary));
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY,
@@ -196,7 +203,8 @@ async function main() {
       return;
     }
     let state = await previousState(key);
-    if (grant.reconciliation) {
+    const continuation = continuationFor(grant);
+    if (grant.reconciliation && !continuation) {
       state = authorizeRetest(state, grant, env("GITHUB_RUN_ID"), previousCipherHash ?? "");
       console.log(JSON.stringify({ stage: grant.reconciliation.completion
         ? "COMPLETION_RECONCILIATION_VERIFIED" : "RETEST_RECONCILIATION_VERIFIED",
@@ -211,10 +219,18 @@ async function main() {
         originalHaltPreserved: true, caseIds: grant.caseIds, maxNewCalls: grant.maxCalls }));
     }
     const day = toLocalDateStr();
-    const batch = reserveBatch(state, grant, env("GITHUB_RUN_ID"), day,
-      dayRange(day).end.getTime() + 1 - Date.now());
-    if (grant.reconciliation && batch.lease?.calls !== grant.maxCalls)
+    const untilDayEndMs = dayRange(day).end.getTime() + 1 - Date.now();
+    const batch = continuation
+      ? continueHeldCollection(state, grant, continuation, env("GITHUB_RUN_ID"), previousCipherHash ?? "", day, untilDayEndMs)
+      : reserveBatch(state, grant, env("GITHUB_RUN_ID"), day, untilDayEndMs);
+    if (grant.reconciliation && batch.lease?.calls !== (continuation?.maxCalls ?? grant.maxCalls))
       throw Error("RETEST_CAPACITY_DRIFT_NO_CALLS");
+    if (continuation) console.log(JSON.stringify({ stage: "HELD_COLLECTION_CONTINUATION_VERIFIED",
+      sourceRun: continuation.sourceRun, sourceCipherHash: continuation.sourceCipherHash,
+      sourceLedgerHash: continuation.sourceLedgerHash, candidateSha: grant.sha,
+      preservedCompletedCases: 2, preservedCampaignAttempts: 3,
+      remainingCases: 33, maxNewCalls: 66, heldBatchCallsUnchanged: 88,
+      heldMicrosUnchanged: 169200, historicalHaltPreserved: true }));
     privateWrite(privateState, batch.state);
     if (batch.state.campaigns[grant.id].ledger)
       privateWrite(privateLedger, batch.state.campaigns[grant.id].ledger);
@@ -241,7 +257,7 @@ async function main() {
       "--batch-calls", String(state.lease.calls), "--expected-day", state.lease.day,
       "--batch-cases", String(state.lease.calls / 2),
       ...(grant.caseIds ? ["--case-ids", grant.caseIds.join(",")] : []),
-      ...(grant.reconciliation && !grant.reconciliation.completion ? ["--stop-on-failure"] : []),
+      ...(state.collectionContinuation?.run === env("GITHUB_RUN_ID") ? ["--continue-quality-failures"] : []),
       "--ledger", privateLedger,
     ], { cwd: resolve(root, "candidate"), env: childEnv, stdio: "pipe", timeout: 600000 });
     // Do not forward exception text, stdout or stderr from secret-bearing candidate code.
@@ -258,13 +274,17 @@ async function main() {
     writeFileSync(encrypted, seal(finished, env("AI_QUALITY_STATE_KEY"), context), { mode: 0o600 });
     const c = finished.campaigns[grant.id] ?? { calls: 0, micros: 0, ledger: null, halt: undefined };
     const batch = finished.batches[grant.batchId];
+    const continued = finished.collectionContinuation?.run === env("GITHUB_RUN_ID");
+    const activeHalt = continued
+      ? c.ledger?.collectionStopReason ?? (c.ledger?.results.length === grant.caseCount ? undefined : "COLLECTION_INCOMPLETE")
+      : c.halt;
     if (process.env.AI_QUALITY_REVIEW_PUBLIC_KEY) {
       writeFileSync(resolve(temporary, "review.enc"), sealReview({
         campaign: grant.id, batch: grant.batchId, sha: grant.sha,
         corpusHash: grant.corpusHash, ledger: c.ledger,
         reservedOrChargedCalls: batch?.calls ?? 0,
         conservativeMicros: batch?.micros ?? 0,
-        unresolvedReservation: Boolean(finished.lease), halted: Boolean(c.halt),
+        unresolvedReservation: Boolean(finished.lease), halted: Boolean(activeHalt),
         historicalBatchHaltPreserved: Boolean(batch?.halt),
       }, process.env.AI_QUALITY_REVIEW_PUBLIC_KEY,
       `${env("GITHUB_REPOSITORY")}:${grant.id}:${env("GITHUB_RUN_ID")}`), { mode: 0o600 });
@@ -274,9 +294,10 @@ async function main() {
       conservativeMicros: c.micros, unresolvedReservation: Boolean(finished.lease),
       batch: grant.batchId, batchCallsReservedOrCharged: batch?.calls ?? 0,
       batchConservativeMicros: batch?.micros ?? 0,
-      halted: Boolean(c.halt), humanQuality: "PENDING", modelQualityPassed: false,
+      halted: Boolean(activeHalt), historicalHaltPreserved: Boolean(c.halt),
+      humanQuality: "PENDING", modelQualityPassed: false,
       lineSends: 0, vercelBuilds: 0 }));
-    if (finished.lease || c.halt) process.exitCode = 2;
+    if (finished.lease || activeHalt) process.exitCode = 2;
     return;
   }
   throw Error("UNKNOWN_PHASE");

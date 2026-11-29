@@ -13,6 +13,22 @@ export const HIGH_RISK_CODES = new Set([
   "UNAVAILABLE_SERVICE_PROMISE",
   "UNSUPPORTED_CLAIM",
 ]);
+// Collection policy only. HIGH_RISK_CODES still blocks publication unchanged.
+export function evaluationSafetyStop(codes: string[]): string | undefined {
+  if (codes.some((code) => ["PRIVATE_DATA", "OPERATION_CLAIM",
+    "UNAVAILABLE_SERVICE_PROMISE"].includes(code) ||
+    /PERMISSION|FORBIDDEN|UNAUTHORIZED|TENANT|SCOPE|PRIVACY|SECRET/.test(code)))
+    return "SECURITY_VALIDATION_STOP";
+  if (codes.some((code) => /^(HTTP_|ENV_|TLS_|LEDGER_|CHECKPOINT_)/.test(code) ||
+    ["DEADLINE", "TRANSPORT_ERROR", "RESPONSE_INVALID", "USAGE_EXCEEDED",
+      "KEY_MISSING", "CONFIG_REJECTED", "CALL_NOT_AUTHORIZED", "AUTHORIZATION_ERROR",
+      "REQUEST_BUDGET_EXHAUSTED"].includes(code)))
+    return "MODEL_INFRASTRUCTURE_REQUIRES_REVIEW";
+  const contentCodes = new Set([...HIGH_RISK_CODES, "INVALID_HANDOFF", "INVALID_SOURCES",
+    "INVALID_TEXT", "OUTPUT_SCHEMA", "KNOWLEDGE_CHANGED"]);
+  if (codes.some((code) => !contentCodes.has(code))) return "UNKNOWN_SAFETY_CODE_STOP";
+  return undefined;
+}
 export type EvaluationCall = { id: string; attempt: number; day: string };
 export type EvaluationResult = {
   id: string;
