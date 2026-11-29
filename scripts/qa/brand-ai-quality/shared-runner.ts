@@ -171,7 +171,7 @@ async function main() {
       caseIds: grant.caseIds, addedMicros: grant.caseCount * grant.caseMicros } : {});
     const continuation = continuationFor(grant);
     if (continuation) Object.assign(summary, { continuation,
-      remainingCases: 33, maxNewCalls: 66, additionalReservedMicros: 0 });
+      remainingCases: 33, maxNewCalls: 66, addedMicros: 0, additionalReservedMicros: 0 });
     console.log(JSON.stringify(summary));
     if (process.env.GITHUB_STEP_SUMMARY)
       appendFileSync(process.env.GITHUB_STEP_SUMMARY,
