@@ -3,7 +3,7 @@ import { PageShell, KpiStrip } from "@/components/desktop";
 import { ReminderSettingRow, ReminderSettingsList } from "@/components/admin/reminder-settings-list";
 import { formatTWDateTime } from "@/lib/date-utils";
 import type { BrandAiDeploymentStatus, BrandAiServiceState } from "@/server/services/brand-ai-control";
-import type { BrandAiUnsent, BrandAiUsage } from "@/server/queries/brand-ai-usage";
+import type { BrandAiUnsent, BrandAiUsage, StoreAiTrialUsage } from "@/server/queries/brand-ai-usage";
 import { BRAND_AI_UNSENT_REASON_LABEL } from "@/server/queries/brand-ai-failure-reasons";
 import { BRAND_AI_USAGE_MAX_RANGE_DAYS } from "@/server/queries/brand-ai-limits";
 import { BrandAiSwitch } from "./brand-ai-switch";
@@ -31,10 +31,11 @@ export type BrandAiOverviewProps = {
   range: { startDate: string; endDate: string; preset: string };
   controlUpdatedAt: Date | null;
   audits: BrandAiAuditEntry[];
+  storeTrials: StoreAiTrialUsage;
 };
 
 /** Presentation only; data, permissions and the HQ switch are resolved by the page. */
-export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, unsent, range, controlUpdatedAt, audits }: BrandAiOverviewProps) {
+export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, unsent, range, controlUpdatedAt, audits, storeTrials }: BrandAiOverviewProps) {
   const custom = range.preset === "custom";
 
   return (
@@ -171,13 +172,40 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
                   </table>
                 </div>
               ) : null}
+              <div className="min-w-0 overflow-x-auto">
+                <table className="w-full min-w-[480px]">
+                  <caption className="py-1 text-left font-medium text-earth-900">門市 AI 試聊用量</caption>
+                  <thead>
+                    <tr className="border-b border-earth-200 text-left text-earth-500">
+                      <th className="py-1.5 font-normal">門市</th>
+                      <th className="py-1.5 text-right font-normal">試聊次數</th>
+                      <th className="py-1.5 text-right font-normal">模型呼叫</th>
+                      <th className="py-1.5 text-right font-normal">Input／Output</th>
+                      <th className="py-1.5 text-right font-normal">預估費用</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {storeTrials.length ? storeTrials.map((row) => (
+                      <tr key={row.store} className="border-b border-earth-100 last:border-0">
+                        <td className="py-1.5">{row.store}</td>
+                        <td className="py-1.5 text-right tabular-nums">{int(row.turns)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{int(row.calls)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{int(row.inputTokens)}／{int(row.outputTokens)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{usd(row.estimatedMicros)}</td>
+                      </tr>
+                    )) : (
+                      <tr><td colSpan={5} className="py-1.5 text-earth-500">此期間沒有門市試聊。</td></tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
               <div className="text-earth-500">
                 <p className="font-medium text-earth-700">統計定義</p>
                 <ul className="mt-1 list-disc space-y-0.5 pl-5">
                   <li>收到訊息：顧客傳來的一對一文字訊息；成功回覆：AI 已送出回答。</li>
                   <li>回覆速度：成功回覆的中位數。預估費用依 OpenAI 官網牌價與實際 Token 計算，不是帳單。{usage.unpricedEvents ? `另有 ${int(usage.unpricedEvents)} 則未記錄模型，未計入。` : ""}</li>
                   <li>系統不保存顧客識別，不統計服務人數；也沒有「問題是否解決」的資料，暫不呈現解決率。</li>
-                  <li>目前只有品牌官方 LINE，門市 AI 開通後依店家分列。</li>
+                  <li>門市 AI 試聊用量另列，與品牌官方 LINE 分開計算，不占品牌每日上限。</li>
                 </ul>
               </div>
             </div>

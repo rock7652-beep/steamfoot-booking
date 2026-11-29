@@ -9,7 +9,7 @@ import {
   brandAiServiceState,
   readBrandAiHqSwitch,
 } from "@/server/services/brand-ai-control";
-import { BRAND_AI_USAGE_MAX_RANGE_DAYS, getBrandAiLiveStatus, getBrandAiUnsent, getBrandAiUsage } from "@/server/queries/brand-ai-usage";
+import { BRAND_AI_USAGE_MAX_RANGE_DAYS, getBrandAiLiveStatus, getBrandAiUnsent, getBrandAiUsage, getStoreAiTrialUsage } from "@/server/queries/brand-ai-usage";
 import { readBrandAiSwitchAudits } from "@/server/queries/brand-ai-switch-audits";
 import { BrandAiOverview } from "./brand-ai-overview";
 
@@ -23,13 +23,14 @@ export default async function BrandAiSettingsPage({ searchParams }: { searchPara
   const range = resolveAnalysisRange({ ...params, preset: params.preset ?? (params.startDate ? undefined : "today") });
   const tooLong = addTaiwanDuration(range.startDate, BRAND_AI_USAGE_MAX_RANGE_DAYS, "DAY") <= range.endDate;
   const deployment = brandAiDeploymentStatus();
-  const [hqSwitch, live, usage, unsent, control, audits] = await Promise.all([
+  const [hqSwitch, live, usage, unsent, control, audits, storeTrials] = await Promise.all([
     readBrandAiHqSwitch(),
     getBrandAiLiveStatus(),
     tooLong ? null : getBrandAiUsage(range.startDate, range.endDate),
     tooLong ? null : getBrandAiUnsent(range.startDate, range.endDate),
     prisma.brandAiControl.findUnique({ where: { id: "brand" } }).catch(() => null),
     readBrandAiSwitchAudits().catch(() => []),
+    tooLong ? [] : getStoreAiTrialUsage(range.startDate, range.endDate).catch(() => []),
   ]);
   return (
     <BrandAiOverview
@@ -42,6 +43,7 @@ export default async function BrandAiSettingsPage({ searchParams }: { searchPara
       range={range}
       controlUpdatedAt={control?.updatedAt ?? null}
       audits={audits}
+      storeTrials={storeTrials}
     />
   );
 }

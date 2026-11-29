@@ -46,9 +46,7 @@ export function AiButlerTrialChat({ storeId, initialToday, assistantName }: { st
       <p className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900">
         模擬對話：使用目前已儲存的設定與門市資料。不會查詢或修改真實會員、預約、堂數、補課券或交易，也不會發送 LINE。
       </p>
-      <p className="text-earth-500">
-        今日試聊 {today.turns}／{today.limit} 次・預估費用 {usd(today.estimatedMicros)}（依官網牌價估算，非帳單）
-      </p>
+      <p className="text-earth-500">今日試聊 {today.turns}／{today.limit} 次</p>
 
       <div className="flex max-h-[28rem] min-h-24 flex-col gap-2 overflow-y-auto rounded-lg border border-earth-200 bg-earth-50/50 p-3" aria-live="polite">
         {turns.length === 0 ? <p className="text-earth-500">以顧客身分輸入問題，例如「明天下午還能預約嗎？」「體驗價多少？」「我今天臨時不能去」。</p> : null}
@@ -65,9 +63,13 @@ export function AiButlerTrialChat({ storeId, initialToday, assistantName }: { st
               </p>
             ) : null}
             {turn.meta ? (
-              <span className="text-xs tabular-nums text-earth-500">
-                {turn.meta.usage.model}・Input {turn.meta.usage.inputTokens ?? "—"}／Output {turn.meta.usage.outputTokens ?? "—"}・約 {usd(turn.meta.usage.estimatedMicros)}・{(turn.meta.usage.latencyMs / 1000).toFixed(1)} 秒
-              </span>
+              // Technical usage is collapsed for store managers; HQ sees the detailed cost.
+              <details className="text-xs text-earth-500">
+                <summary className="cursor-pointer select-none">技術明細</summary>
+                <span className="tabular-nums">
+                  {turn.meta.usage.model}・Input {turn.meta.usage.inputTokens ?? "—"}／Output {turn.meta.usage.outputTokens ?? "—"}・約 {usd(turn.meta.usage.estimatedMicros)}（官網牌價估算，非帳單）・{(turn.meta.usage.latencyMs / 1000).toFixed(1)} 秒
+                </span>
+              </details>
             ) : null}
           </div>
         ))}

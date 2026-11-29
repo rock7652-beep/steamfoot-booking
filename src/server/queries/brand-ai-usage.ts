@@ -175,3 +175,25 @@ export async function getBrandAiUnsent(startDate: string, endDate: string, datab
   };
 }
 export type BrandAiUnsent = Awaited<ReturnType<typeof getBrandAiUnsent>>;
+
+/** Store AI trial usage per store (HQ only). Separate from the brand LINE log. */
+export async function getStoreAiTrialUsage(startDate: string, endDate: string, database = prisma) {
+  const start = dayRange(startDate).start;
+  const end = dayRange(endDate).end;
+  const rows = await database.$queryRaw<{ store: string; model: string | null; turns: bigint; calls: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
+    SELECT s.name AS store, l.model, count(*) AS turns, sum(l.attempts) AS calls,
+           sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens
+    FROM "StoreAiTrialLog" l JOIN "Store" s ON s.id = l."storeId"
+    WHERE l."createdAt" >= ${start}::timestamptz AND l."createdAt" <= ${end}::timestamptz
+    GROUP BY 1, 2`;
+  const byStore = new Map<string, { store: string; turns: number; calls: number; inputTokens: number; outputTokens: number; estimatedMicros: number }>();
+  for (const row of rows) {
+    const item = byStore.get(row.store) ?? { store: row.store, turns: 0, calls: 0, inputTokens: 0, outputTokens: 0, estimatedMicros: 0 };
+    item.turns += n(row.turns); item.calls += n(row.calls);
+    item.inputTokens += n(row.input_tokens); item.outputTokens += n(row.output_tokens);
+    item.estimatedMicros += (row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens))) || 0;
+    byStore.set(row.store, item);
+  }
+  return [...byStore.values()].sort((a, b) => b.estimatedMicros - a.estimatedMicros);
+}
+export type StoreAiTrialUsage = Awaited<ReturnType<typeof getStoreAiTrialUsage>>;
