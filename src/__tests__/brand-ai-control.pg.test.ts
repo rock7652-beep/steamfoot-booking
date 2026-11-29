@@ -98,4 +98,16 @@ it.skipIf(!enabled)("aggregates calls, outcomes, latency, tokens and estimated c
     ["2026-11-29", 1, 1, 0],
   ]);
   expect(both.estimatedMicros).toBe(1450 + 500);
+
+  // Claimed 23:59:50 Taipei, model started 00:00:10: the call counts on the next day,
+  // matching the headline counter and the daily service limit.
+  await fixture.admin.query(
+    `INSERT INTO "BrandAiReplyLog"("webhookEventId", outcome, "createdAt", "modelStartedAt", "repairStartedAt", "inputTokens", "outputTokens", diagnostics)
+     VALUES ('e5', 'ANSWER', '2026-11-29T15:59:50Z'::timestamptz AT TIME ZONE 'UTC', '2026-11-29T16:00:10Z', '2026-11-29T16:00:20Z', 100, 10, '{"model":"gpt-6-luna"}')`);
+  const split = await getBrandAiUsage("2026-11-29", "2026-11-30", db);
+  expect(split.byDay.map((row) => [row.date, row.calls, row.answered])).toEqual([
+    ["2026-11-30", 5, 1],
+    ["2026-11-29", 1, 2],
+  ]);
+  expect(split.byDay.reduce((sum, row) => sum + row.calls, 0)).toBe(split.firstCalls + split.repairCalls);
 });

@@ -68,17 +68,25 @@ export async function getBrandAiUsage(startDate: string, endDate: string, databa
     FROM "BrandAiReplyLog"
     WHERE ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz AND "modelStartedAt" IS NOT NULL
     GROUP BY 1 ORDER BY 2 DESC`;
-  const days = await database.$queryRaw<{ date: string; model: string | null; calls: bigint; answered: bigint; failed: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
+  // Outcomes/tokens belong to the event's day; calls belong to each call's own
+  // start day (same rule as the headline counters and the daily service limit).
+  const days = await database.$queryRaw<{ date: string; model: string | null; answered: bigint; failed: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
     SELECT to_char((("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Taipei')::date, 'YYYY-MM-DD') AS date,
            diagnostics->>'model' AS model,
-           count(*) FILTER (WHERE "modelStartedAt" IS NOT NULL)
-             + count(*) FILTER (WHERE "repairStartedAt" IS NOT NULL) AS calls,
            count(*) FILTER (WHERE outcome = 'ANSWER') AS answered,
            count(*) FILTER (WHERE outcome <> 'ANSWER') AS failed,
            sum("inputTokens") AS input_tokens, sum("outputTokens") AS output_tokens
     FROM "BrandAiReplyLog"
     WHERE ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz
-    GROUP BY 1, 2 ORDER BY 1 DESC`;
+    GROUP BY 1, 2`;
+  const dayCalls = await database.$queryRaw<{ date: string; calls: bigint }[]>`
+    SELECT to_char((at AT TIME ZONE 'Asia/Taipei')::date, 'YYYY-MM-DD') AS date, count(*) AS calls
+    FROM (
+      SELECT "modelStartedAt" AS at FROM "BrandAiReplyLog" WHERE "modelStartedAt" >= ${start}::timestamptz AND "modelStartedAt" <= ${end}::timestamptz
+      UNION ALL
+      SELECT "repairStartedAt" FROM "BrandAiReplyLog" WHERE "repairStartedAt" >= ${start}::timestamptz AND "repairStartedAt" <= ${end}::timestamptz
+    ) AS started
+    GROUP BY 1`;
 
   const byModel = models.map((row) => {
     const model = row.model ?? "未記錄";
@@ -87,13 +95,18 @@ export async function getBrandAiUsage(startDate: string, endDate: string, databa
       estimatedMicros: row.model ? estimateBrandAiMicros(row.model, inputTokens, outputTokens) : null };
   });
   const dayMap = new Map<string, BrandAiUsage["byDay"][number]>();
+  const dayOf = (date: string) => {
+    const day = dayMap.get(date) ?? { date, calls: 0, answered: 0, failed: 0, estimatedMicros: 0, unpricedEvents: 0 };
+    dayMap.set(date, day);
+    return day;
+  };
+  for (const row of dayCalls) dayOf(row.date).calls += n(row.calls);
   for (const row of days) {
-    const day = dayMap.get(row.date) ?? { date: row.date, calls: 0, answered: 0, failed: 0, estimatedMicros: 0, unpricedEvents: 0 };
-    day.calls += n(row.calls); day.answered += n(row.answered); day.failed += n(row.failed);
+    const day = dayOf(row.date);
+    day.answered += n(row.answered); day.failed += n(row.failed);
     const micros = row.model ? estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens)) : null;
-    if (micros === null) day.unpricedEvents += n(row.calls);
+    if (micros === null) day.unpricedEvents += n(row.answered) + n(row.failed);
     day.estimatedMicros += micros ?? 0;
-    dayMap.set(row.date, day);
   }
   const round = (v: number | null) => (v === null ? null : Math.round(Number(v)));
   return {
@@ -111,7 +124,7 @@ export async function getBrandAiUsage(startDate: string, endDate: string, databa
     estimatedMicros: byModel.reduce((sum, row) => sum + (row.estimatedMicros ?? 0), 0),
     unpricedEvents: byModel.filter((row) => row.estimatedMicros === null).reduce((sum, row) => sum + row.events, 0),
     byModel,
-    byDay: [...dayMap.values()],
+    byDay: [...dayMap.values()].sort((a, b) => b.date.localeCompare(a.date)),
   };
 }
 

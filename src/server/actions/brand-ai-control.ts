@@ -27,12 +27,14 @@ export async function setBrandAiEnabledAction(enabled: boolean): Promise<ActionR
       throw new AppError("FORBIDDEN", "部署層已停用品牌智能 AI，需先由部署設定恢復，總部無法從這裡重新啟用");
 
     const row = await prisma.$transaction(async (tx) => {
-      const before = await tx.brandAiControl.findUnique({ where: { id: "brand" } });
-      const previous = before?.enabled ?? true;
-      const saved = await tx.brandAiControl.upsert({
+      // Materialise the singleton (a missing row already means "enabled"), then
+      // lock it so concurrent HQ requests decide the audit entry in order.
+      await tx.$executeRaw`INSERT INTO "BrandAiControl"("id", "enabled") VALUES ('brand', true) ON CONFLICT ("id") DO NOTHING`;
+      const [locked] = await tx.$queryRaw<{ enabled: boolean }[]>`SELECT "enabled" FROM "BrandAiControl" WHERE "id" = 'brand' FOR UPDATE`;
+      const previous = locked?.enabled ?? true;
+      const saved = await tx.brandAiControl.update({
         where: { id: "brand" },
-        create: { id: "brand", enabled, updatedByUserId: user.id },
-        update: { enabled, updatedByUserId: user.id },
+        data: { enabled, updatedByUserId: user.id },
       });
       if (previous !== enabled)
         await tx.auditLog.create({
