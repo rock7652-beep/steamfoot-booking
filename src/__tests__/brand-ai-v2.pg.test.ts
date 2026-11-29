@@ -554,7 +554,7 @@ it.skipIf(!enabled)(
       const fake = vi.fn<typeof fetch>(async (_url, init) => {
         const body = JSON.parse(String(init?.body));
         const payload = JSON.parse(body.input[0].content);
-        expect(body.instructions).toContain("預設約50～150字");
+        expect(body.instructions).toContain("自主決定");
         expect(payload.question).toBe(turn.question);
         if (index)
           expect(payload.profile).toMatchObject({

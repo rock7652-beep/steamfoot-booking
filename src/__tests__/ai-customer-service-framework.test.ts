@@ -16,12 +16,9 @@ import { PUBLIC_STORE_CASES } from "@/lib/public-store-cases";
 import { beautyStudioQualityConversation } from "./fixtures-brand-ai-customer-service";
 
 it("shares communication rules without a brand catalog or customer context", () => {
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("預設約50～150字");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("不為字數截掉重要條件");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("一次最多一個問題");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain(
-    "不代表其中每個細節都已告知",
-  );
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("自主決定");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("重要交易條件");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toMatch(/50～150|一次最多|每則都/);
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toMatch(
     /暖暖|暖沐|NT\$1480|DATABASE_URL|userId/,
   );
@@ -74,8 +71,6 @@ it.each(beautyStudioQualityConversation)(
     );
     expect(result.outcome).toBe("ANSWER");
     expect(result.text).toBe(turn.answer);
-    expect(result.text.length).toBeLessThanOrEqual(150);
-    expect((result.text.match(/[？?]/g) ?? []).length).toBeLessThanOrEqual(1);
     const body = JSON.parse(String(fake.mock.calls[0][1]?.body));
     expect(body.instructions).toContain(AI_CUSTOMER_SERVICE_INSTRUCTIONS);
     expect(body.store).toBe(false);
@@ -144,9 +139,8 @@ it("preserves a useful follow-up and the next direct answer with confirmed conte
   const body = JSON.parse(String(fake.mock.calls[1][1]?.body));
   const input = JSON.parse(body.input[0].content);
   expect(input.profile).toMatchObject(confirmed);
-  expect(body.instructions).toContain("不重問前文已確認");
-  expect(body.instructions).toContain("不必附加推銷或問句");
-  expect(body.instructions).toContain("不用功能示意取代");
+  expect(body.instructions).toContain("前文");
+  expect(body.instructions).toContain("真實店家案例");
   expect(fake).toHaveBeenCalledTimes(2);
 });
 

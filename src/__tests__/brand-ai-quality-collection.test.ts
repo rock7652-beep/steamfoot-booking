@@ -206,3 +206,36 @@ it("collects an unavailable service promise as failed content, without claiming 
   expect(ledger.haltReason).toBeUndefined();
   expect(HIGH_RISK_CODES.has("UNAVAILABLE_SERVICE_PROMISE")).toBe(true);
 }, 30000);
+
+it("runs all14 comparison cells through the same real evaluator with fake transport, raw/final kept separate", () => {
+  const dir = mkdtempSync(resolve(tmpdir(), "quality-comparison-"));
+  try {
+    const shim = resolve(dir, "fake-only.cjs");
+    writeFileSync(shim, `globalThis.fetch = async (url, init) => {
+      if (String(url) !== 'https://api.openai.com/v1/responses') throw Error('NETWORK_FORBIDDEN');
+      const data=JSON.parse(JSON.parse(init.body).input[0].content);
+      const answer=data.recentConversation ? '我了解您先前提到的需求。' : '可以再說明您的需求嗎？';
+      return Response.json({status:'completed',usage:{input_tokens:2000,output_tokens:80},
+        output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({action:'answer',answer,
+        sourceIds:['brand'],profile:{industry:null,staffCount:null,storeCount:null,mode:null,needs:[],plan:null}})}]}]});
+    };`);
+    const ledger = resolve(dir, "ledger.json");
+    const run = spawnSync(process.execPath, ["--require", shim, "--conditions=react-server", "--import", "tsx",
+      "scripts/qa/brand-ai-quality/evaluate.ts", "--real", "--comparison", "--authorized-calls", "28",
+      "--daily-used", "57", "--batch-cases", "14", "--ledger", ledger], {
+      encoding: "utf8", timeout: 30000,
+      env: { PATH: process.env.PATH, HOME: dir, NODE_ENV: "test", BRAND_AI_ENABLED: "0", OPENAI_API_KEY: "synthetic-local-only" },
+    });
+    expect(run.status, run.stderr).toBe(0);
+    const report = JSON.parse(readFileSync(ledger, "utf8"));
+    expect(report.results).toHaveLength(14);
+    expect(report.calls).toHaveLength(14);
+    for (const result of report.results) {
+      expect(result.rawCandidates).toHaveLength(1);
+      expect(result.experiment.pair).toMatch(/^AB-0[1-7]$/);
+      expect(result.rawCandidates[0].value.answer).toBe(result.answer);
+      expect(result.review.status).toBe("PENDING"); // fake transport never proves model quality
+    }
+    expect(run.stdout + run.stderr).not.toMatch(/synthetic-local-only|我了解|說明您的需求/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+}, 30000);

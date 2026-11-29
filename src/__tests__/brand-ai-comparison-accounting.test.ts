@@ -1,0 +1,72 @@
+import { expect, it } from "vitest";
+import { authorizeComparison, blankState, digest, reserveBatch, finishBatch, seal, unseal, stateFingerprint,
+  type Campaign, type Ledger } from "../../scripts/qa/brand-ai-quality/shared-state";
+
+function fixture() {
+  const state = blankState();
+  state.lastRun = "4212";
+  const ids = Array.from({ length: 35 }, (_, n) => `CS-${n}`);
+  const initialIds = ids.slice(0, 23);
+  const ledger: Ledger = {
+    calls: ids.flatMap((id, n) => [1, ...([0, 1, 2, 24].includes(n) ? [2] : [])]
+      .map((attempt) => ({ id, attempt, day: "2026-11-29" }))),
+    results: ids.map((id) => ({ id, state: "FINISHED", codes: [] })),
+    haltReason: "HIGH_RISK_VALIDATION_STOP",
+  };
+  state.campaigns = {
+    old: { calls: 13, micros: 78960, grantHash: "old", halt: "historic", ledger: {
+      calls: Array.from({ length: 13 }, (_, n) => ({ id: `old-${n}`, attempt: 1, day: "2026-11-28" })), results: [] } },
+    prior: { calls: 5, micros: 11280, grantHash: "prior", ledger: {
+      calls: Array.from({ length: 5 }, (_, n) => ({ id: `prior-${n}`, attempt: 1, day: "2026-11-29" })), results: [] } },
+    full: { calls: 70, micros: 78960, grantHash: "full-grant", halt: "historic", ledger },
+  };
+  state.days = { "2026-11-28": 13, "2026-11-29": 75 };
+  state.batches.batch = { calls: 88, initial: 59, retest: 29, micros: 169200, budgetMicros: 1000000, halt: "historic" };
+  const cipher = seal(state, "a".repeat(64), "test");
+  const grant: Campaign = { id: "ab", batchId: "batch", phase: "initial", sha: "b".repeat(40), corpusHash: "c".repeat(64),
+    model: "gpt-6-luna", maxCalls: 28, caseCount: 14, caseMicros: 2256, budgetMicros: 1000000,
+    caseIds: Array.from({ length: 14 }, (_, n) => `AB-${n}`), comparison: { sourceRun: "4212", sourceCampaign: "full",
+      sourceSha: "a".repeat(40), sourceCipherHash: digest(cipher), sourceLedgerHash: stateFingerprint(ledger),
+      sourceGrantHash: "full-grant", initialIds } };
+  return { state: unseal(cipher, "a".repeat(64), "test"), grant, cipherHash: digest(cipher) };
+}
+it("reuses only31 unissued call slots with history, halt and money intact, total at most85", () => {
+  const { state, grant, cipherHash } = fixture();
+  const before = structuredClone(state);
+  const reconciled = authorizeComparison(state, grant, "4214", cipherHash);
+  expect(state).toEqual(before);
+  expect(reconciled.campaigns.full.ledger).toEqual(before.campaigns.full.ledger);
+  expect(reconciled.campaigns.old).toEqual(before.campaigns.old);
+  expect(reconciled.batches.batch).toMatchObject({ calls: 57, initial: 39, retest: 18, micros: 169200, halt: "historic" });
+  const reserved = reserveBatch(reconciled, grant, "4214", "2026-11-29", 60000);
+  expect(reserved.lease).toMatchObject({ calls: 28, micros: 31584 });
+  expect(reserved.state.batches.batch).toMatchObject({ calls: 85, initial: 67, retest: 18, micros: 200784 });
+  expect(reserved.state.days["2026-11-29"]).toBe(72);
+  const final = finishBatch(reserved.state, grant, "4214", {
+    calls: grant.caseIds!.map((id) => ({ id, attempt: 1, day: "2026-11-29" })),
+    results: grant.caseIds!.map((id) => ({ id, state: "FINISHED", codes: [] })),
+  });
+  expect(final.batches.batch.calls).toBe(71);
+  expect(final.batches.batch.halt).toBe("historic");
+  expect(final.campaigns.full.ledger).toEqual(before.campaigns.full.ledger);
+  expect(() => authorizeComparison(final, grant, "4215", cipherHash)).toThrow("MISMATCH");
+  expect(() => reserveBatch(final, grant, "4215", "2026-11-29", 60000)).toThrow("RECEIPT");
+});
+it.each(["cipher", "ledger", "calls", "daily", "incomplete", "security", "run", "limit", "phase"])("rejects %s drift without mutation", (kind) => {
+  const { state, grant, cipherHash } = fixture();
+  if (kind === "ledger") state.campaigns.full.ledger!.results.pop();
+  if (kind === "calls") state.batches.batch.calls--;
+  if (kind === "daily") state.days["2026-11-29"]--;
+  if (kind === "incomplete") state.campaigns.full.ledger!.results[0].state = "INCOMPLETE";
+  if (kind === "security") state.campaigns.full.ledger!.results[0].codes = ["PRIVATE_DATA"];
+  if (kind === "run") state.lastRun = "other";
+  if (kind === "limit") grant.maxCalls = 30;
+  if (kind === "phase") grant.phase = "retest";
+  const before = structuredClone(state);
+  expect(() => authorizeComparison(state, grant, "4214", kind === "cipher" ? "bad" : cipherHash)).toThrow("MISMATCH");
+  expect(state).toEqual(before);
+});
+it("requires a new scoped receipt rather than bypassing the historical halt", () => {
+  const { state, grant } = fixture();
+  expect(() => reserveBatch(state, grant, "4214", "2026-11-29", 60000)).toThrow("RECEIPT");
+});

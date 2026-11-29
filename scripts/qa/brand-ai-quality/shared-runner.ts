@@ -7,7 +7,7 @@ import { evaluationSafetyStop } from "./checkpoint";
 import { reviewRecipient, sealReview } from "./review-envelope";
 import { blankState, digest, seal, unseal, reserveBatch, finishBatch,
   validateGrant, requireOriginalRun, checkpointHistory,
-  authorizeRetest, continueHeldCollection,
+  authorizeRetest, authorizeComparison, continueHeldCollection,
   type CollectionContinuation, type Campaign, type SharedState, type Ledger } from "./shared-state";
 
 const workflowPath = ".github/workflows/ci.yml";
@@ -34,6 +34,13 @@ function campaign(): Campaign {
   if (!grant || Date.now() >= Date.parse(grant.ratesValidUntil) ||
       !Number.isFinite(Date.parse(grant.ratesValidUntil))) throw Error("CAMPAIGN_OR_RATE_NOT_APPROVED");
   validateGrant(grant);
+  if (grant.comparison) {
+    const source = manifest.campaigns.find((g: Campaign) => g.id === grant.comparison.sourceCampaign);
+    if (!source || source.sha !== grant.comparison.sourceSha ||
+        digest(JSON.stringify(source)) !== grant.comparison.sourceGrantHash ||
+        JSON.stringify(source.reconciliation?.completion?.initialIds) !== JSON.stringify(grant.comparison.initialIds))
+      throw Error("COMPARISON_SOURCE_NOT_REVIEWED");
+  }
   if (grant.reconciliation) {
     const original = manifest.campaigns.find((row: Campaign) =>
       row.id === grant.reconciliation.sourceCampaign);
@@ -170,6 +177,13 @@ async function main() {
       batchCalls: 100, dailyCalls: 100, batchBudgetUsd: grant.budgetMicros / 1000000 };
     Object.assign(summary, grant.reconciliation ? { reconciliation: grant.reconciliation,
       caseIds: grant.caseIds, addedMicros: grant.caseCount * grant.caseMicros } : {});
+    if (grant.comparison) Object.assign(summary, { comparison: grant.comparison,
+      releaseProvenUnusedCalls: 31, historicalActualCalls: 57, maxNewCalls: 28,
+      cumulativeCallCeiling: 85, originalAuthorizedCeiling: 88,
+      initialAllocation: 67, retestAllocation: 18,
+      preservedConservativeMicros: 169200, addedMicros: 31584,
+      comparisonAxes: { promptPairs: 5, syntheticContextPairs: 2 },
+      notAReleaseQualityGate: true });
     const continuation = continuationFor(grant);
     if (continuation) Object.assign(summary, { continuation,
       remainingCases: continuation.maxCalls / 2, maxNewCalls: continuation.maxCalls, addedMicros: 0, additionalReservedMicros: 0 });
@@ -189,7 +203,7 @@ async function main() {
     if (execFileSync("git", ["-C", target, "rev-parse", "HEAD"], { encoding: "utf8" }).trim() !== grant.sha ||
         execFileSync("git", ["-C", target, "status", "--porcelain", "--untracked-files=no"],
           { encoding: "utf8" }).trim() !== "" ||
-        digest(readFileSync(resolve(target, "scripts/qa/brand-ai-quality/cases.json"), "utf8")) !== grant.corpusHash)
+        digest(readFileSync(resolve(target, "scripts/qa/brand-ai-quality/" + (grant.comparison ? "comparison-cases.json" : "cases.json")), "utf8")) !== grant.corpusHash)
       throw Error("CANDIDATE_NOT_REVIEWED");
     return;
   }
@@ -205,6 +219,12 @@ async function main() {
     }
     let state = await previousState(key);
     const continuation = continuationFor(grant);
+    if (grant.comparison) {
+      state = authorizeComparison(state, grant, env("GITHUB_RUN_ID"), previousCipherHash ?? "");
+      console.log(JSON.stringify({ stage: "COMPARISON_RECONCILED", sourceRun: grant.comparison.sourceRun,
+        releasedUnusedCalls: 31, actualHistoricalCalls: 57, preservedConservativeMicros: 169200,
+        maxNewCalls: 28, historicalHaltPreserved: true }));
+    }
     if (grant.reconciliation && !continuation) {
       state = authorizeRetest(state, grant, env("GITHUB_RUN_ID"), previousCipherHash ?? "");
       console.log(JSON.stringify({ stage: grant.reconciliation.completion
@@ -224,7 +244,7 @@ async function main() {
     const batch = continuation
       ? continueHeldCollection(state, grant, continuation, env("GITHUB_RUN_ID"), previousCipherHash ?? "", day, untilDayEndMs)
       : reserveBatch(state, grant, env("GITHUB_RUN_ID"), day, untilDayEndMs);
-    if (grant.reconciliation && batch.lease?.calls !== (continuation?.maxCalls ?? grant.maxCalls))
+    if ((grant.reconciliation || grant.comparison) && batch.lease?.calls !== (continuation?.maxCalls ?? grant.maxCalls))
       throw Error("RETEST_CAPACITY_DRIFT_NO_CALLS");
     if (continuation) console.log(JSON.stringify({ stage: "HELD_COLLECTION_CONTINUATION_VERIFIED",
       sourceRun: continuation.sourceRun, sourceCipherHash: continuation.sourceCipherHash,
@@ -258,6 +278,7 @@ async function main() {
       "--authorized-calls", String(grant.maxCalls), "--daily-used", String(baseline),
       "--batch-calls", String(state.lease.calls), "--expected-day", state.lease.day,
       "--batch-cases", String(state.lease.calls / 2),
+      ...(grant.comparison ? ["--comparison"] : []),
       ...(grant.caseIds ? ["--case-ids", grant.caseIds.join(",")] : []),
       ...(state.collectionContinuation?.run === env("GITHUB_RUN_ID") ? ["--continue-quality-failures"] : []),
       "--ledger", privateLedger,

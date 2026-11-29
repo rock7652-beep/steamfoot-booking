@@ -252,7 +252,7 @@ it.each([
   expect(result.text).toBe(text);
   expect(result.diagnostics).toMatchObject({ route: "generated", attempts: 1, failures: [] });
   const request = JSON.parse(String(fake.mock.calls[0][1]?.body));
-  expect(request.instructions).toContain("這不代表已轉接或執行");
-  expect(request.instructions).toContain("不得發訊、預約、交易、退款、查詢其他顧客");
+  expect(request.instructions).toContain("不等於本對話已轉接或安排聯繫");
+  expect(request.instructions).toContain("不得發訊、預約、交易、退款、查詢私有資料");
   expect(request.tools).toBeUndefined();
 });

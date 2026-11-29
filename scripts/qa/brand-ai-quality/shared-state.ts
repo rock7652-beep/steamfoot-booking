@@ -19,6 +19,11 @@ export type Campaign = {
   caseCount: number;
   notBeforeDay?: string;
   caseIds?: string[];
+  comparison?: {
+    sourceRun: string; sourceCampaign: string; sourceSha: string;
+    sourceCipherHash: string; sourceLedgerHash: string; sourceGrantHash: string;
+    initialIds: string[];
+  };
   reconciliation?: {
     sourceRun: string;
     sourceCampaign: string;
@@ -52,6 +57,8 @@ export type SharedState = {
   genesisRun?: string;
   lastRun: string | null;
   collectionContinuation?: CollectionReceipt;
+  comparisonReceipt?: { run: string; grantHash: string; sourceRun: string;
+    sourceStateHash: string; releasedCalls: number };
   retestReceipt?: { run: string; grantHash: string; sourceRun: string; sourceStateHash: string };
   releasedReservation?: {
     calls: 57; sourceRun: string; sourceStateHash: string; sourceCipherHash: string;
@@ -239,6 +246,42 @@ export function authorizeRetest(
     sourceRun: binding.sourceRun, sourceStateHash: binding.sourceStateHash };
   return state;
 }
+/** Reuse only authenticated, proven-unissued call slots; never release money/history. */
+export function authorizeComparison(previous: SharedState, grant: Campaign, run: string, cipherHash: string) {
+  validateGrant(grant);
+  const binding = grant.comparison;
+  const source = binding && previous.campaigns[binding.sourceCampaign];
+  const ledger = source?.ledger;
+  const batch = previous.batches[grant.batchId];
+  const day = ledger?.calls[0]?.day;
+  const allCalls = Object.values(previous.campaigns).flatMap((c) => c.ledger?.calls ?? []);
+  const initialUsed = ledger?.calls.filter((c) => binding!.initialIds.includes(c.id)).length;
+  if (!binding || previous.lease || previous.comparisonReceipt ||
+      previous.lastRun !== binding.sourceRun || run === binding.sourceRun || !/^\d+$/.test(run) ||
+      cipherHash !== binding.sourceCipherHash || !ledger || !day ||
+      stateFingerprint(ledger) !== binding.sourceLedgerHash || source!.grantHash !== binding.sourceGrantHash ||
+      source!.calls !== 70 || source!.micros !== 78960 || ledger.calls.length !== 39 ||
+      ledger.results.length !== 35 || new Set(ledger.results.map((r) => r.id)).size !== 35 ||
+      ledger.results.some((r) => r.state !== "FINISHED" || evaluationSafetyStop(r.codes)) ||
+      ledger.calls.some((c) => c.day !== day || !ledger.results.some((r) => r.id === c.id)) ||
+      initialUsed !== 26 || allCalls.length !== 57 ||
+      previous.days[day] !== allCalls.filter((c) => c.day === day).length + 31 ||
+      batch?.calls !== 88 || batch.initial !== 59 || batch.retest !== 29 ||
+      batch.micros !== 169200 || batch.budgetMicros !== 1000000 ||
+      previous.campaigns[grant.id] || grant.phase !== "initial" || grant.maxCalls !== 28 ||
+      grant.caseCount !== 14 || grant.caseIds?.length !== 14 || grant.sha === binding.sourceSha)
+    throw Error("COMPARISON_RECONCILIATION_MISMATCH");
+  const state = structuredClone(previous);
+  // Source reserve split:46 initial/24 retest; actual26/13. Only unused20/11 are freed.
+  state.campaigns[binding.sourceCampaign].calls -= 31;
+  state.batches[grant.batchId].calls -= 31;
+  state.batches[grant.batchId].initial -= 20;
+  state.batches[grant.batchId].retest -= 11;
+  state.days[day] -= 31;
+  state.comparisonReceipt = { run, grantHash: grantHash(grant), sourceRun: binding.sourceRun,
+    sourceStateHash: stateFingerprint(previous), releasedCalls: 31 };
+  return state;
+}
 export function reserveBatch(
   previous: SharedState, grant: Campaign, run: string, day: string,
   untilDayEndMs: number,
@@ -259,11 +302,16 @@ export function reserveBatch(
     budgetMicros: grant.budgetMicros, calls: 0, micros: 0, initial: 0, retest: 0,
   };
   if (batch.budgetMicros !== grant.budgetMicros) throw Error("BATCH_BUDGET_CHANGED_NO_RESET");
-  const receiptMatches = grant.reconciliation && state.retestReceipt?.run === run &&
+  const retestMatches = grant.reconciliation && state.retestReceipt?.run === run &&
     state.retestReceipt.grantHash === grantHash(grant) &&
     state.retestReceipt.sourceRun === grant.reconciliation.sourceRun &&
     state.retestReceipt.sourceStateHash === grant.reconciliation.sourceStateHash;
-  if (grant.reconciliation && !receiptMatches) throw Error("RETEST_RECEIPT_REQUIRED");
+  const comparisonMatches = grant.comparison && state.comparisonReceipt?.run === run &&
+    state.comparisonReceipt.grantHash === grantHash(grant) &&
+    state.comparisonReceipt.sourceRun === grant.comparison.sourceRun;
+  if (grant.comparison && !comparisonMatches) throw Error("COMPARISON_RECEIPT_REQUIRED");
+  const receiptMatches = retestMatches || comparisonMatches;
+  if (grant.reconciliation && !retestMatches) throw Error("RETEST_RECEIPT_REQUIRED");
   if (batch.halt && !receiptMatches) throw Error("BATCH_REQUIRES_REVIEW");
   const used = state.days[day] ?? 0;
   const completed = campaign.ledger?.results.length ?? 0;
@@ -290,7 +338,7 @@ export function reserveBatch(
   const pairs = untilDayEndMs < 15000 || (grant.notBeforeDay && day < grant.notBeforeDay) ? 0 : Math.max(0, Math.min(
     Math.floor((DEVELOPMENT_DAILY_LIMIT - used) / 2),
     Math.floor((grant.maxCalls - campaign.calls) / 2),
-    Math.floor((100 - batch.calls) / 2),
+    Math.floor(((grant.comparison ? 88 : 100) - batch.calls) / 2),
     Math.floor(((grant.phase === "initial" ? 70 : 30) - batch[grant.phase]) / 2),
     Math.floor((batch.budgetMicros - batch.micros) / grant.caseMicros),
     grant.caseCount - completed,

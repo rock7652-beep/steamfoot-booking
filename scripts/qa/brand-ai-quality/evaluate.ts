@@ -23,6 +23,8 @@ import {
   evaluateQualityGate,
   DEVELOPMENT_DAILY_LIMIT,
 } from "./checkpoint";
+import { BASELINE_DIALOGUE_INSTRUCTIONS } from "./prompt-baseline";
+import type { BrandAiEvaluation } from "../../../src/server/services/brand-ai-provider";
 import { dayRange, toLocalDateStr } from "../../../src/lib/date-utils";
 // A small evaluation port keeps the trusted harness installable on main BEFORE
 // the candidate's P0 product/migration is released. No candidate workflow runs.
@@ -37,6 +39,7 @@ type Provider = (
   transport: typeof fetch,
   before: (attempt?: 1 | 2) => Promise<boolean>,
   profile: BrandProfile,
+  evaluation?: BrandAiEvaluation,
 ) => Promise<{
   diagnostics?: EvaluationDiagnostics;
   text: string;
@@ -59,9 +62,10 @@ async function main() {
     ? (await import(pathToFileURL(resolve(implementation,
         "src/server/services/brand-ai-knowledge.ts")).href)).brandKnowledge
     : brandKnowledge;
-  const file = implementation
-    ? resolve(implementation, "scripts/qa/brand-ai-quality/cases.json")
-    : resolve(dirname(process.argv[1]), "cases.json");
+  const comparison = process.argv.includes("--comparison");
+  const corpus = comparison ? "comparison-cases.json" : "cases.json";
+  const file = resolve(implementation ?? dirname(process.argv[1]),
+    ...(implementation ? ["scripts", "qa", "brand-ai-quality"] : []), corpus);
   const cases = JSON.parse(readFileSync(file, "utf8")) as {
     id: string;
     channel: "phone" | "api";
@@ -70,7 +74,11 @@ async function main() {
     prior?: BrandProfile;
     focus: string[];
     requiredForRelease?: boolean;
+    experiment?: { pair: string; axis: string; arm: string; prompt: string;
+      recentConversation?: BrandAiEvaluation["recentConversation"] };
   }[];
+  if (comparison && (cases.length !== 14 || cases.some((r) => !r.experiment)))
+    throw Error("COMPARISON_CORPUS_INVALID");
   const selectedIds = process.argv.includes("--case-ids")
     ? arg("--case-ids").split(",") : null;
   if (selectedIds && (new Set(selectedIds).size !== selectedIds.length ||
@@ -79,6 +87,7 @@ async function main() {
   const fingerprint = createHash("sha256")
     .update(readFileSync(file))
     .digest("hex");
+  if (comparison && process.argv.includes("--gate")) throw Error("COMPARISON_IS_NOT_RELEASE_ACCEPTANCE");
   if (process.argv.includes("--gate")) {
     const ledger = JSON.parse(readFileSync(arg("--ledger"), "utf8"));
     if (ledger.fingerprint !== fingerprint)
@@ -156,6 +165,8 @@ async function main() {
       collectionStopReason?: string;
       results: {
         id: string;
+        experiment?: { pair: string; axis: string; arm: string; prompt: string };
+        rawCandidates?: { attempt: number; value: unknown }[];
         route: string;
         attempts: number;
         codes: string[];
@@ -240,12 +251,14 @@ async function main() {
         )
           break;
         const caseStarted = performance.now();
+        const rawCandidates: { attempt: number; value: unknown }[] = [];
         const result = await provider(
           row.question,
           {
             OPENAI_API_KEY: process.env.OPENAI_API_KEY,
             BRAND_AI_MODEL: process.env.BRAND_AI_MODEL,
             BRAND_AI_VERSION: "2",
+            BRAND_AI_ENABLED: "0",
           },
           fetch,
           async (attempt = 1) => {
@@ -265,6 +278,11 @@ async function main() {
             return true;
           },
           row.prior ?? emptyBrandProfile,
+          comparison ? {
+            ...(row.experiment?.prompt === "baseline" ? { instructions: BASELINE_DIALOGUE_INSTRUCTIONS } : {}),
+            recentConversation: row.experiment?.recentConversation,
+            onCandidate: (attempt, value) => rawCandidates.push({ attempt, value }),
+          } : undefined,
         );
         if (!result.diagnostics?.attempts) {
           if (result.diagnostics?.failures.length) {
@@ -275,6 +293,7 @@ async function main() {
         }
         ledger.results.push({
           id: row.id,
+          ...(comparison ? { rawCandidates, experiment: row.experiment } : {}),
           route: result.diagnostics.route,
           attempts: result.diagnostics.attempts,
           codes: result.diagnostics.failures.map((d) => d.code),
@@ -295,7 +314,7 @@ async function main() {
             status: result.diagnostics.failures.length ? "FAIL" : "PENDING",
             highRisk: null,
           },
-          styleFlags: [
+          styleFlags: comparison ? [] : [
             ...(result.text.length > 150 ? ["LONG_REVIEW_REQUIRED"] : []),
             ...((result.text.match(/[？?]/g) ?? []).length > 1
               ? ["MULTIPLE_QUESTIONS"]
