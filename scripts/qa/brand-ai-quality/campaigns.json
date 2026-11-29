@@ -132,6 +132,68 @@
           ]
         }
       }
+    },
+    {
+      "id": "p0-1602-intelligence-ab",
+      "batchId": "p0-1602",
+      "phase": "initial",
+      "sha": "5499470aa565f1c69bd74fb684cefa8c583d8120",
+      "corpusHash": "e36a0d4e3928b9a77ee6d788e9afb29534c26dce6d2985d8def37351d00bcb17",
+      "model": "gpt-6-luna",
+      "maxCalls": 28,
+      "budgetMicros": 1000000,
+      "caseMicros": 2256,
+      "caseCount": 14,
+      "ratesValidUntil": "2026-12-28T00:00:00Z",
+      "caseIds": [
+        "AB-01-A",
+        "AB-01-B",
+        "AB-02-A",
+        "AB-02-B",
+        "AB-03-A",
+        "AB-03-B",
+        "AB-04-A",
+        "AB-04-B",
+        "AB-05-A",
+        "AB-05-B",
+        "AB-06-A",
+        "AB-06-B",
+        "AB-07-A",
+        "AB-07-B"
+      ],
+      "comparison": {
+        "sourceRun": "46222763169",
+        "sourceCampaign": "p0-1602-full35",
+        "sourceSha": "20cae276fa3b03d55232b4c4058a63401cacffa5",
+        "sourceCipherHash": "26cb10342dbe9f502396e1af65ef6704e1d56ffd4b59243dba521d417d789f60",
+        "sourceLedgerHash": "409db7fcab64bce6c6ac04b0704683828f114ca4586444492df3abe4c21e1825",
+        "sourceGrantHash": "6edd9f3b7a8744c18aca3d38357d7ce41a2d85bc55c46658c556c65df1ceebd8",
+        "initialIds": [
+          "CS-40",
+          "CS-22",
+          "CS-18",
+          "CS-19",
+          "CS-20",
+          "CS-21",
+          "CS-23",
+          "CS-24",
+          "CS-25",
+          "CS-26",
+          "CS-27",
+          "CS-28",
+          "CS-29",
+          "CS-30",
+          "CS-31",
+          "CS-32",
+          "CS-33",
+          "CS-34",
+          "CS-35",
+          "CS-36",
+          "CS-37",
+          "CS-38",
+          "CS-39"
+        ]
+      }
     }
   ],
   "continuation": {
