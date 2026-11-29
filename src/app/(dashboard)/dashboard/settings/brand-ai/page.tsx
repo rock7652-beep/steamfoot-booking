@@ -10,6 +10,7 @@ import {
   readBrandAiHqSwitch,
 } from "@/server/services/brand-ai-control";
 import { BRAND_AI_USAGE_MAX_RANGE_DAYS, getBrandAiLiveStatus, getBrandAiUnsent, getBrandAiUsage } from "@/server/queries/brand-ai-usage";
+import { readBrandAiSwitchAudits } from "@/server/queries/brand-ai-switch-audits";
 import { BrandAiOverview } from "./brand-ai-overview";
 
 export default async function BrandAiSettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
@@ -28,12 +29,7 @@ export default async function BrandAiSettingsPage({ searchParams }: { searchPara
     tooLong ? null : getBrandAiUsage(range.startDate, range.endDate),
     tooLong ? null : getBrandAiUnsent(range.startDate, range.endDate),
     prisma.brandAiControl.findUnique({ where: { id: "brand" } }).catch(() => null),
-    prisma.auditLog.findMany({
-      where: { module: "brand_ai", targetType: "BrandAiControl" },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-      select: { id: true, action: true, createdAt: true, actor: { select: { name: true } } },
-    }).catch(() => []),
+    readBrandAiSwitchAudits().catch(() => []),
   ]);
   return (
     <BrandAiOverview
@@ -45,7 +41,7 @@ export default async function BrandAiSettingsPage({ searchParams }: { searchPara
       unsent={unsent}
       range={range}
       controlUpdatedAt={control?.updatedAt ?? null}
-      audits={audits.map((entry) => ({ id: entry.id, enabled: entry.action === "BRAND_AI_ENABLED", actor: entry.actor?.name ?? null, at: entry.createdAt }))}
+      audits={audits}
     />
   );
 }
