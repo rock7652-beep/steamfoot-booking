@@ -1,0 +1,226 @@
+"use client";
+
+import { useState, useTransition, type ReactNode } from "react";
+import { NotificationSwitch } from "@/components/admin/notification-switch";
+import { ReminderSettingRow, ReminderSettingsList, ReminderSettingsScope, closeReminderRow } from "@/components/admin/reminder-settings-list";
+import {
+  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, AI_BUTLER_HOURS_LABEL, AI_BUTLER_KNOWLEDGE_FIELDS,
+  AI_BUTLER_KNOWLEDGE_MAX, AI_BUTLER_NAME_MAX, AI_BUTLER_STYLE_MAX,
+  describeAiButlerHours, isAiButlerOnDuty,
+  type AiButlerCustomWindow, type AiButlerHoursMode, type AiButlerSettings,
+} from "@/lib/ai-butler-settings";
+import type { AiButlerSettingsSnapshot } from "@/server/services/ai-butler-settings";
+import { saveAiButlerSection } from "./actions";
+
+type Section = "enabled" | "profile" | "serviceHours" | "capabilities" | "knowledge";
+type DutyContext = Omit<Parameters<typeof isAiButlerOnDuty>[0], "settings">;
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+const inline = "min-h-11 rounded-lg border border-earth-300 px-3 text-sm";
+const input = `${inline} w-full`;
+const primary = "min-h-11 rounded-lg bg-primary-600 px-4 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-60";
+const secondary = "min-h-11 rounded-lg border border-earth-300 px-4 text-sm text-earth-700 hover:bg-earth-50";
+
+export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected }: {
+  storeId: string; initial: AiButlerSettingsSnapshot; dutyContext: DutyContext; lineConnected: boolean;
+}) {
+  const [snapshot, setSnapshot] = useState(initial);
+  const [pending, setPending] = useState<Section | null>(null);
+  const [errors, setErrors] = useState<Partial<Record<Section, string>>>({});
+  const [, startTransition] = useTransition();
+  const s = snapshot.settings;
+
+  /** Saves one section; only the server-confirmed settings replace local state (Framework §18). */
+  const save = (section: Section, value: unknown, onDone?: () => void) => {
+    setPending(section);
+    setErrors((e) => ({ ...e, [section]: undefined }));
+    startTransition(async () => {
+      try {
+        const result = await saveAiButlerSection({ storeId, section, value });
+        if (!result.success) setErrors((e) => ({ ...e, [section]: result.error }));
+        else { setSnapshot(result.data); onDone?.(); }
+      } catch {
+        setErrors((e) => ({ ...e, [section]: "結果未確認，請重新整理後核對" }));
+      } finally {
+        setPending(null);
+      }
+    });
+  };
+
+  const onDuty = isAiButlerOnDuty({ settings: s, ...dutyContext });
+  const readCount = AI_BUTLER_CAPABILITIES.filter((c) => c.kind === "read" && s.capabilities[c.key]).length;
+  const writeCount = AI_BUTLER_CAPABILITIES.filter((c) => c.kind === "write" && s.capabilities[c.key]).length;
+  const knowledgeCount = Object.keys(s.knowledge).length;
+  // Each row resets (and collapses) only when its own confirmed value changes,
+  // so saving one section never discards another section's unsaved draft.
+  const hoursKey = JSON.stringify(s.serviceHours);
+  const profileKey = JSON.stringify([s.assistantName, s.styleNote]);
+  const capabilitiesKey = JSON.stringify(s.capabilities);
+  const knowledgeKey = JSON.stringify(s.knowledge);
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <section aria-label="AI 數位管家狀態" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-earth-200 bg-white px-4 py-3 shadow-sm">
+        <div className="min-w-0">
+          <p className="font-semibold text-earth-900">{s.assistantName ?? AI_BUTLER_DEFAULT_NAME}</p>
+          <p className="text-sm text-earth-600">
+            <span role="status" className={`font-semibold ${s.enabled ? "text-green-700" : "text-earth-600"}`}>
+              {s.enabled ? (onDuty ? "已開啟・目前在服務時段" : "已開啟・目前非服務時段") : "已關閉"}
+            </span>
+            ・LINE 回覆尚未開放，目前開啟不會回覆顧客
+          </p>
+          {errors.enabled ? <p role="alert" className="text-sm text-red-700">{errors.enabled}</p> : null}
+        </div>
+        <label className="flex min-h-11 items-center gap-2">
+          <span className="text-sm text-earth-600">{pending === "enabled" ? "儲存中…" : s.enabled ? "開啟" : "關閉"}</span>
+          <NotificationSwitch aria-label="AI 數位管家開關" checked={s.enabled} disabled={pending !== null}
+            onChange={(e) => save("enabled", { enabled: e.target.checked })} />
+        </label>
+      </section>
+
+      <ReminderSettingsScope>
+        <ReminderSettingsList label="AI 數位管家設定">
+          <HoursRow key={hoursKey} settings={s} pending={pending === "serviceHours"} error={errors.serviceHours} save={save} resetToken={hoursKey} />
+          <ProfileRow key={profileKey} settings={s} pending={pending === "profile"} error={errors.profile} save={save} resetToken={profileKey} />
+          <ReminderSettingRow title="工作權限" description={`查詢 ${readCount} 項・店務操作 ${writeCount} 項`} action="修改"
+            pending={pending === "capabilities"} error={errors.capabilities} resetToken={capabilitiesKey}>
+            <CapabilitiesEditor key={capabilitiesKey} settings={s} pending={pending === "capabilities"} onSave={(capabilities, done) => save("capabilities", { capabilities }, done)} />
+          </ReminderSettingRow>
+          <ReminderSettingRow title="門市知識" description={`沿用門市營運資料${knowledgeCount ? `・補充 ${knowledgeCount} 項` : ""}`} action="修改"
+            pending={pending === "knowledge"} error={errors.knowledge} resetToken={knowledgeKey}>
+            <KnowledgeEditor key={knowledgeKey} settings={s} pending={pending === "knowledge"} onSave={(knowledge, done) => save("knowledge", { knowledge }, done)} />
+          </ReminderSettingRow>
+          <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・AI 回覆尚未開放" : "尚未設定門市官方 LINE"}
+            control={<span className={`text-sm ${lineConnected ? "text-green-700" : "text-earth-500"}`}>{lineConnected ? "已串接" : "未串接"}</span>} />
+          <ReminderSettingRow title="AI 試聊" description="以本店設定模擬顧客對話，不會影響真實資料；下一版開放"
+            control={<span className="text-sm text-earth-500">準備中</span>} />
+        </ReminderSettingsList>
+      </ReminderSettingsScope>
+    </div>
+  );
+}
+
+type SaveFn = (section: Section, value: unknown, onDone?: () => void) => void;
+
+function Actions({ pending, onSave, saveLabel = "儲存" }: { pending: boolean; onSave: () => void; saveLabel?: string }) {
+  return (
+    <div className="mt-3 flex flex-wrap justify-end gap-2">
+      <button type="button" className={secondary} disabled={pending} onClick={closeReminderRow}>取消</button>
+      <button type="button" className={primary} disabled={pending} onClick={onSave}>{pending ? "儲存中…" : saveLabel}</button>
+    </div>
+  );
+}
+
+function HoursRow({ settings, pending, error, save, resetToken }: { settings: AiButlerSettings; pending: boolean; error?: string; save: SaveFn; resetToken: string }) {
+  const [mode, setMode] = useState<AiButlerHoursMode>(settings.serviceHours.mode);
+  const [custom, setCustom] = useState<AiButlerCustomWindow[]>(settings.serviceHours.custom.length ? settings.serviceHours.custom : [{ weekday: 1, start: "21:00", end: "09:00" }]);
+  const dirty = mode !== settings.serviceHours.mode || (mode === "CUSTOM" && JSON.stringify(custom) !== JSON.stringify(settings.serviceHours.custom));
+  return (
+    <ReminderSettingRow title="服務時間" description={describeAiButlerHours(settings.serviceHours)} action="修改" pending={pending} error={error} dirty={dirty} resetToken={resetToken}>
+      <fieldset className="flex flex-col gap-2 text-sm">
+        <legend className="sr-only">服務時間</legend>
+        {(Object.keys(AI_BUTLER_HOURS_LABEL) as AiButlerHoursMode[]).map((key) => (
+          <label key={key} className="flex min-h-11 items-center gap-2">
+            <input type="radio" name="ai-hours" checked={mode === key} onChange={() => setMode(key)} />
+            {AI_BUTLER_HOURS_LABEL[key]}
+          </label>
+        ))}
+        {mode === "CUSTOM" ? (
+          <div className="flex flex-col gap-2 pl-6">
+            {custom.map((w, i) => (
+              <div key={i} className="flex flex-wrap items-center gap-2">
+                <select aria-label="星期" value={w.weekday} className={`${inline} w-24`}
+                  onChange={(e) => setCustom(custom.map((x, j) => (j === i ? { ...x, weekday: Number(e.target.value) } : x)))}>
+                  {WEEKDAYS.map((d, n) => <option key={n} value={n}>週{d}</option>)}
+                </select>
+                <input type="time" aria-label="開始" value={w.start} className={`${inline} w-32`}
+                  onChange={(e) => setCustom(custom.map((x, j) => (j === i ? { ...x, start: e.target.value } : x)))} />
+                <span>～</span>
+                <input type="time" aria-label="結束" value={w.end} className={`${inline} w-32`}
+                  onChange={(e) => setCustom(custom.map((x, j) => (j === i ? { ...x, end: e.target.value } : x)))} />
+                <button type="button" className={secondary} onClick={() => setCustom(custom.filter((_, j) => j !== i))} disabled={custom.length === 1}>移除</button>
+              </div>
+            ))}
+            <button type="button" className={`${secondary} self-start`} onClick={() => setCustom([...custom, { weekday: 1, start: "09:00", end: "18:00" }])}>新增時段</button>
+            <p className="text-earth-500">結束早於開始代表跨午夜，例如 21:00～09:00 會服務到隔天早上。</p>
+          </div>
+        ) : null}
+        <p className="text-earth-500">AI 服務時間不等於可預約時間；預約仍依門市規則。門市開關關閉時，任何時段都不服務。</p>
+      </fieldset>
+      <Actions pending={pending} onSave={() => save("serviceHours", { serviceHours: { mode, custom: mode === "CUSTOM" ? custom : [] } })} />
+    </ReminderSettingRow>
+  );
+}
+
+function ProfileRow({ settings, pending, error, save, resetToken }: { settings: AiButlerSettings; pending: boolean; error?: string; save: SaveFn; resetToken: string }) {
+  const [name, setName] = useState(settings.assistantName ?? "");
+  const [note, setNote] = useState(settings.styleNote ?? "");
+  const dirty = name !== (settings.assistantName ?? "") || note !== (settings.styleNote ?? "");
+  return (
+    <ReminderSettingRow title="服務方式" description={`智能適應${settings.styleNote ? "・已補充說明" : ""}`} action="修改" pending={pending} error={error} dirty={dirty} resetToken={resetToken}>
+      <div className="flex flex-col gap-3 text-sm">
+        <p className="text-earth-600">AI 依門市特色、顧客需求與對話情境自行調整語氣與說明方式，不需另外選擇固定風格。</p>
+        <Field label={`數位管家名稱（最多 ${AI_BUTLER_NAME_MAX} 字）`}>
+          <input value={name} maxLength={AI_BUTLER_NAME_MAX} placeholder={AI_BUTLER_DEFAULT_NAME} onChange={(e) => setName(e.target.value)} className={input} />
+        </Field>
+        <Field label={`補充說明（選填，最多 ${AI_BUTLER_STYLE_MAX} 字）`}>
+          <textarea value={note} maxLength={AI_BUTLER_STYLE_MAX} rows={3} onChange={(e) => setNote(e.target.value)} className={`${input} py-2`}
+            placeholder="例如：希望像店長一樣親切自然，先了解顧客需求再建議，不過度推銷。" />
+        </Field>
+        <p className="text-earth-500">顧客會清楚知道正在與 AI 對話。</p>
+      </div>
+      <Actions pending={pending} onSave={() => save("profile", { assistantName: name, styleNote: note })} />
+    </ReminderSettingRow>
+  );
+}
+
+function CapabilitiesEditor({ settings, pending, onSave }: { settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["capabilities"], done: () => void) => void }) {
+  const [caps, setCaps] = useState(settings.capabilities);
+  const group = (kind: "read" | "write", title: string) => (
+    <div>
+      <p className="mb-1 font-medium text-earth-800">{title}</p>
+      {AI_BUTLER_CAPABILITIES.filter((c) => c.kind === kind).map((c) => (
+        <label key={c.key} className="flex min-h-11 items-center justify-between gap-3 border-b border-earth-100">
+          <span className="text-earth-800">{c.label}</span>
+          <NotificationSwitch aria-label={c.label} checked={caps[c.key]} onChange={(e) => setCaps({ ...caps, [c.key]: e.target.checked })} />
+        </label>
+      ))}
+    </div>
+  );
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <p className="text-earth-500">工作能力將逐步開放；開放前不會執行，開放後依此授權，並由系統核對顧客身分、門市規則與即時狀態。</p>
+      {group("read", "查詢")}
+      {group("write", "店務操作（預設關閉）")}
+      <p className="text-earth-600">一律交由真人：{AI_BUTLER_ALWAYS_HUMAN.join("、")}。</p>
+      <Actions pending={pending} onSave={() => onSave(caps, () => undefined)} />
+    </div>
+  );
+}
+
+function KnowledgeEditor({ settings, pending, onSave }: { settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["knowledge"], done: () => void) => void }) {
+  const [values, setValues] = useState<Record<string, string>>(Object.fromEntries(AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => [f.key, settings.knowledge[f.key] ?? ""])));
+  return (
+    <div className="flex flex-col gap-3 text-sm">
+      <p className="text-earth-600">
+        AI 直接沿用門市已建立的營業時間與公休、服務項目與價格、方案、預約規則與聯絡資訊，同一份資料只維護一次；修改請到原本的設定頁。以下只補充系統沒有的資訊。
+      </p>
+      {AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => (
+        <Field key={f.key} label={`${f.label}（選填，最多 ${AI_BUTLER_KNOWLEDGE_MAX} 字）`}>
+          <textarea value={values[f.key]} rows={2} maxLength={AI_BUTLER_KNOWLEDGE_MAX} className={`${input} py-2`}
+            onChange={(e) => setValues({ ...values, [f.key]: e.target.value })} />
+        </Field>
+      ))}
+      <p className="text-earth-500">顧客對話不會自動變成門市知識。</p>
+      <Actions pending={pending} onSave={() => onSave(values, () => undefined)} />
+    </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="text-earth-600">{label}</span>
+      {children}
+    </label>
+  );
+}
