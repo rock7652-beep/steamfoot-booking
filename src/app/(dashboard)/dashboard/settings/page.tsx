@@ -1,3 +1,4 @@
+import { getStoreFeaturePresentation } from "@/lib/feature-gate";
 import { SteamBookingCutoffRow } from "@/components/settings/steam-booking-cutoff-row";
 import { readSteamBookingLeadMinutes } from "@/server/services/steam-booking-cutoff";
 import {resolveBookingLineEntry} from "@/server/services/booking-line-entry";
@@ -144,6 +145,10 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
   ]);
 
 
+  // Independent AI product: SaaS-only stores (HIDDEN) never see the section.
+  const aiButlerPresentation = industry === "steamfoot" && canHours
+    ? await getStoreFeaturePresentation(activeStoreId, FEATURES.AI_BUTLER).catch(() => "HIDDEN" as const)
+    : "HIDDEN";
   const planInfo = PRICING_PLAN_INFO[plan];
   const planLabel = planInfo?.label ?? plan;
   const openDays = weeklyHours.filter((h) => h.isOpen);
@@ -226,6 +231,15 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
           label: "通知與顧客經營",
           content: commonNotificationRows,
         },
+        ...(canHours && aiButlerPresentation !== "HIDDEN" ? [{
+          id: "ai",
+          label: "AI 數位管家",
+          content: (
+            <FeatureEntry feature={FEATURES.AI_BUTLER} label="AI 數位管家">
+              <SettingsListRow title="AI 數位管家" summary="開關、服務時間、服務方式、工作權限與門市知識" href="/dashboard/settings/ai-butler" action="設定" />
+            </FeatureEntry>
+          ),
+        }] : []),
         {
           id: "subscription",
           label: "系統方案與用量",

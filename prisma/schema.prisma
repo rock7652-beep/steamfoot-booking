@@ -706,6 +706,7 @@ model Store {
   digitalButlerLeads          DigitalButlerLead[]
   digitalButlerLeadActivities DigitalButlerLeadActivity[]
   digitalButlerExecutionLogs  DigitalButlerExecutionLog[]
+  aiButlerSetting             StoreAiButlerSetting?
 
   staff                             Staff[]
   courseStaffPersonLinks           CourseStaffPersonLink[]
@@ -998,6 +999,21 @@ model DigitalButlerExecutionLog {
 
   @@unique([storeId, eventKey])
   @@index([storeId, conversationId, createdAt])
+}
+
+// 門市 AI 數位管家設定（獨立 AI 產品；資格見 StoreFeatureEntitlement "ai_butler"）。
+// 只記錄門市授權與偏好；實際回覆與店務仍由伺服器核對資格、規則與權限。
+model StoreAiButlerSetting {
+  storeId         String   @id
+  enabled         Boolean  @default(false)
+  assistantName   String?  @db.VarChar(20)
+  styleNote       String?  @db.VarChar(500)
+  serviceHours    Json     @db.JsonB
+  capabilities    Json     @db.JsonB
+  knowledge       Json     @db.JsonB
+  updatedByUserId String?
+  updatedAt       DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
 // ============================================================
