@@ -625,6 +625,12 @@ export const NAV_GROUPS: NavGroup[] = [
     hqItem("/dashboard/frontend-preview"), hqItem("/dashboard/device-preview"),
     hqItem("/dashboard/system-status"), hqItem("/dashboard/operation-audits"), hqItem("/dashboard/member-link-reviews"),
     hqItem("/dashboard/settings/plans", "系統方案介紹"), hqItem("/dashboard/upgrade-requests"),
+    // HQ platform service: audit.read is ADMIN-only and false in store view (same gate as the page).
+    { href: "/dashboard/settings/brand-ai", label: "品牌智能 AI", permission: "audit.read", icon: (
+      <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+        <path strokeLinecap="round" strokeLinejoin="round" d="M8.625 9.75a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.142-4.03 7.5-9 7.5a10.45 10.45 0 01-4.06-.797L3 20.25l1.465-3.665C3.545 15.323 3 13.75 3 12c0-4.142 4.03-7.5 9-7.5s9 3.358 9 7.5z" />
+      </svg>
+    ) },
   ] },
 ];
 

@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { dayRange, todayRange } from "@/lib/date-utils";
 import { estimateBrandAiMicros } from "@/server/services/brand-ai-pricing";
+import { brandAiUnsentReason, type BrandAiUnsentReason } from "./brand-ai-failure-reasons";
 
 /**
  * HQ usage of the brand LINE AI, computed only from BrandAiReplyLog.
@@ -138,3 +139,28 @@ export async function getBrandAiLiveStatus(database = prisma) {
            (SELECT max("createdAt") FROM "BrandAiReplyLog" WHERE outcome = 'ANSWER') AS last_answer`;
   return { todayCalls: n(row?.today_calls), activeLeases: n(row?.leases), lastAnswerAt: row?.last_answer ?? null };
 }
+
+/** Messages that ended without a sent AI answer (outcome ERROR), with owner-facing reasons. */
+export async function getBrandAiUnsent(startDate: string, endDate: string, database = prisma) {
+  const start = dayRange(startDate).start;
+  const end = dayRange(endDate).end;
+  const rows = await database.$queryRaw<{ at: Date; model_started: boolean; stage: string | null; code: string | null }[]>`
+    SELECT ("createdAt" AT TIME ZONE 'UTC') AS at,
+           "modelStartedAt" IS NOT NULL AS model_started,
+           diagnostics->'failures'->-1->>'stage' AS stage,
+           diagnostics->'failures'->-1->>'code' AS code
+    FROM "BrandAiReplyLog"
+    WHERE outcome = 'ERROR'
+      AND ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz
+    ORDER BY "createdAt" DESC
+    LIMIT 1000`;
+  const items = rows.map((row) => ({ at: row.at, reason: brandAiUnsentReason({ modelStarted: row.model_started, stage: row.stage, code: row.code }) }));
+  const counts = new Map<BrandAiUnsentReason, number>();
+  for (const item of items) counts.set(item.reason, (counts.get(item.reason) ?? 0) + 1);
+  return {
+    total: items.length,
+    byReason: [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([reason, count]) => ({ reason, count })),
+    recent: items.slice(0, 10),
+  };
+}
+export type BrandAiUnsent = Awaited<ReturnType<typeof getBrandAiUnsent>>;
