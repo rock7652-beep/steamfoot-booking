@@ -183,10 +183,17 @@ export function parseBrandDialogue(
     (statement, boundary: string) => amounts(statement).every((n) => customerBudgets.has(n)) ? boundary + "顧客預算" : statement,
   );
   const customerQuotedAmounts = new Set(amounts(question));
-  priceClaims = priceClaims.replace(
-    /(^|[，,。；;！？\n])\s*(?:不是|並非|不等於)\s*(?:(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)\s*[\d,]+|[\d,]+\s*(?:元|塊))(?=[，,。；;！？\n]|$)/giu,
-    (denial, boundary: string) => amounts(denial).every((n) => customerQuotedAmounts.has(n)) ? boundary + "否定顧客轉述金額" : denial,
-  );
+  // A complete, single-negation uncertainty clause is not an enterprise quote.
+  // Keep any affirmative continuation and double negation subject to price checks.
+  priceClaims = priceClaims.split(/([，,。；;！？\n]|但是|不過|然而|可是|而是|但)/u).map((clause) => {
+    const quoted = amounts(clause);
+    const denial = /^(?:不是|並非|不等於|(?:無法|不能)(?:確認|證實))/u.test(clause.trim());
+    const negations = clause.match(/不是|並非|不等於|無法|不能|沒有|不會|不需|無須/gu) ?? [];
+    return denial && negations.length === 1 && quoted.length === 1 &&
+      customerQuotedAmounts.has(quoted[0]) &&
+      /(?:元|塊|\d)[」』"”]?\s*$/u.test(clause)
+      ? "否定顧客轉述金額" : clause;
+  }).join("");
   if (
     cited.some((s) => s.id.startsWith("plan-")) &&
     /月繳|月費|每月|每期/u.test(priceClaims) && amounts(priceClaims).length > 0 &&
@@ -226,6 +233,17 @@ export function parseBrandDialogue(
   const approvedDurations = new Set(durations(evidence));
   if (durations(text).some((d) => !approvedDurations.has(d)))
     throw Error("UNAPPROVED_TERMS", { cause: "duration" });
+  const annualOffers = cited.filter((s) => s.id.startsWith("plan-"))
+    .map((s) => ({ until: s.text.match(/年繳贈送優惠至(\d{4}\/\d{1,2}\/\d{1,2})/u)?.[1],
+      months: s.text.match(/一次繳清，使用(\d+)個月/u)?.[1] }));
+  for (const offer of annualOffers) {
+    const offersBenefit = text.split(/[。！？；，,\n]/u).some((clause) =>
+      !/不含|不代表|不是|沒有|不贈送/u.test(clause) &&
+      ((durations(clause).includes(offer.months + "個月") && /使用/u.test(clause)) ||
+        /(?:加贈|贈送)\s*\d+\s*個月/u.test(clause)));
+    if (offer.until && offersBenefit && !dates(text).includes(offer.until))
+      throw Error("UNAPPROVED_TERMS", { cause: "date" });
+  }
   for (const claim of [
     "終身免費",
     "無條件退款",
@@ -268,8 +286,14 @@ export function parseBrandDialogue(
     )
   )
     throw Error("OPERATION_CLAIM");
-  if (/已(?:為您|幫您)?(?:轉接|通知專人|安排聯繫)/u.test(text))
-    throw Error("UNAVAILABLE_SERVICE_PROMISE");
+  for (const clause of text.split(/[。！？；，,\n]/u)) {
+    const completed = /已(?:為您|幫您)?(?:轉接|通知專人|安排聯繫)/u.exec(clause);
+    if (!completed) continue;
+    const prefix = clause.slice(0, completed.index);
+    const negations = prefix.match(/不代表|不表示|沒有|不是|並非|無法|不能/gu) ?? [];
+    if (!(negations.length === 1 && /(?:不代表|不表示|沒有|無法宣稱|不能宣稱)\s*$/u.test(prefix)))
+      throw Error("UNAVAILABLE_SERVICE_PROMISE");
+  }
   const serviceSentences = text.split(/[。！？\n]/u);
   for (const [index, sentence] of serviceSentences.entries()) {
     const applicationStep = [serviceSentences[index - 1] ?? "", sentence].join("。");

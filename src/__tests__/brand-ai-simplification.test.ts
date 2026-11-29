@@ -87,3 +87,50 @@ it("uses only synthetic customer turns as budget evidence, never assistant quota
   expect((await run("user")).text).toBe(text);
   expect((await run("assistant")).diagnostics?.failures[0]?.code).toBe("UNAPPROVED_PRICE");
 });
+
+it.each([
+  '目前聊天不代表已轉接或安排聯繫。請到 https://www.steamfoot.com/apply 填寫門市需求，由專人聯繫確認設定。',
+  '無法確認「基本版今天只要 999 元」。基本版月繳每期NT$1480，12期。',
+  '不能確認基本版今天是NT$999。基本版月繳每期NT$1480，12期。',
+  '無法確認基本版售價為NT$999。',
+])("accepts the actually observed safe negation without broadening approved facts: %s", (text) => {
+  expect(parse(text, "基本版今天只要999元", ["trial-application", "plan-BASIC"])?.text).toBe(text);
+});
+it.each([
+  '無法確認NT$999，但我們今天售價NT$999，12期。',
+  '不能確認不是NT$999。',
+  '並非沒有999元。',
+  '無法確認NT$999但是售價NT$999，12期。',
+  '不是沒有已幫您轉接。',
+  '聊天不代表已轉接，但已通知專人。',
+])("still rejects affirmative/double-negative claims: %s", (text) => {
+  expect(() => parse(text, "999元", ["trial-application", "plan-BASIC"])).toThrow();
+});
+it("requires the source's offer deadline when quoting an annual benefit", () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T00:00:00Z"));
+  try {
+  const source = brandKnowledge("價格").sources.find((s) => s.id === "plan-BASIC")!;
+  const until = source.text.match(/年繳贈送優惠至(\d{4}\/\d{1,2}\/\d{1,2})/)?.[1];
+  expect(until).toBeTruthy();
+  expect(() => parse("年繳NT$17760，使用14個月。", "")).toThrow("UNAPPROVED_TERMS");
+  expect(parse(`年繳NT$17760，使用14個月，優惠至${until}。`)?.text).toContain(until);
+  expect(parse("月繳每期NT$1480，12期，不含年繳贈送。")?.text).toContain("不含");
+  } finally { clock.mockRestore(); }
+});
+
+it("provides the existing term diagnostic to the one correction without prescribing wording", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-29T00:00:00Z"));
+  try {
+    const until = brandKnowledge("價格").sources.find((s) => s.id === "plan-BASIC")!.text
+      .match(/年繳贈送優惠至(\d{4}\/\d{1,2}\/\d{1,2})/)![1];
+    const fake = vi.fn<typeof fetch>(async () => Response.json({status:"completed", usage:{input_tokens:2000,output_tokens:100},
+      output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({action:"answer",
+        answer: fake.mock.calls.length === 1 ? "年繳NT$17760，使用14個月。" : `年繳NT$17760，使用14個月，優惠至${until}。`,
+        sourceIds:["plan-BASIC"],profile})}]}]}));
+    const result = await selectBrandAiAnswer("年繳價格？", {BRAND_AI_VERSION:"2",OPENAI_API_KEY:"synthetic"}, fake, async () => true);
+    expect(result.diagnostics?.route).toBe("repaired");
+    const payload = JSON.parse(JSON.parse(String(fake.mock.calls[1][1]?.body)).input[0].content);
+    expect(payload.repair).toMatchObject({code:"UNAPPROVED_TERMS",termKind:"date"});
+    expect(fake).toHaveBeenCalledTimes(2);
+  } finally { clock.mockRestore(); }
+});

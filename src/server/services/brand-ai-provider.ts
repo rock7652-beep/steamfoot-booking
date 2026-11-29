@@ -178,7 +178,7 @@ export async function selectBrandAiAnswer(
   }, 12_000);
   let usedInput = 0,
     usedOutput = 0;
-  let repair: { code: string; previous: unknown } | undefined;
+  let repair: { code: string; previous: unknown; termKind?: "date" | "duration" } | undefined;
   let validationFailed = false;
   try {
     const attempts: readonly (1 | 2)[] = dialogue ? [1, 2] : [1];
@@ -402,7 +402,9 @@ export async function selectBrandAiAnswer(
           output.answer.length <= 1200
             ? output.answer
             : null;
-        repair = { code, previous: code === "PRIVATE_DATA" ? null : previous };
+        const termKind = brandAiTermKind(error);
+        repair = { code, ...(termKind ? { termKind } : {}),
+          previous: code === "PRIVATE_DATA" ? null : previous };
       }
     }
     if (knowledge && (validationFailed || diagnostics.attempts > 0)) {

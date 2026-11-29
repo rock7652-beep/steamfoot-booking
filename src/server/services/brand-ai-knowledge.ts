@@ -63,7 +63,7 @@ export function brandKnowledge(query: string, now = Date.now()) {
         PUBLIC_STORE_CASES.map((item) => `${item.name}：${item.intro}`).join(
           "\n",
         ) +
-          "\n目前核准的實際店家案例只有上述蒸足門市，沒有美業、運動或音樂店家的公開案例。不得推測名稱、成效、聯絡或參訪安排。",
+          "\n目前可公開分享的實際店家案例只有上述蒸足門市，沒有美業、運動或音樂店家的公開案例。不得推測名稱、成效、聯絡或參訪安排。",
       ),
       urls: PUBLIC_STORE_CASES.map(
         (item) => `${origin}/cases?store=${item.id}`,
@@ -107,7 +107,7 @@ export function brandKnowledge(query: string, now = Date.now()) {
         `plan-${plan.id}`,
         plan.name,
         "/pricing",
-        `${plan.audience}；${plan.purpose}。月繳每期 NT$${plan.monthly}，12期合計 NT$${plan.annual}；最低承諾12個月，不含年繳贈送。年繳 NT$${plan.annual} 一次繳清，使用${offer.months}個月${bonusMonths > 0 ? `（含加贈${bonusMonths}個月）` : ""}。${offer.active ? `年繳贈送優惠至${offerLastDate}（台灣時間），自正式啟用起算。` : "目前沒有核准的年繳贈送優惠。"}\n${plan.benefits.join("；")}`,
+        `${plan.audience}；${plan.purpose}。月繳每期 NT$${plan.monthly}，12期合計 NT$${plan.annual}；最低承諾12個月，不含年繳贈送。年繳 NT$${plan.annual} 一次繳清，使用${offer.months}個月${bonusMonths > 0 ? `（含加贈${bonusMonths}個月）` : ""}。${offer.active ? `年繳贈送優惠至${offerLastDate}（台灣時間），自正式啟用起算。` : "目前沒有年繳贈送優惠。"}\n${plan.benefits.join("；")}`,
       ),
     ),
     ...relevantModules.map((module) => ({
@@ -131,7 +131,7 @@ export function brandKnowledge(query: string, now = Date.now()) {
       "terms",
       "公開服務條款",
       "/terms",
-      "服務條款請查看官網；沒有核准的個案資訊時須請專人核對，不自行承諾或操作。",
+      "服務條款請查看官網；沒有個案資訊時須請專人核對，不自行承諾或操作。",
     ),
     source(
       "refunds",
