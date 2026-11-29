@@ -10,8 +10,15 @@ import {
   type BrandAiServiceState,
 } from "@/server/services/brand-ai-control";
 import type { ActionResult } from "@/types";
+import { readBrandAiSwitchAudits, type BrandAiAuditEntry } from "@/server/queries/brand-ai-switch-audits";
 
-export type BrandAiSwitchResult = { enabled: boolean; state: BrandAiServiceState; updatedAt: string };
+export type BrandAiSwitchResult = {
+  enabled: boolean;
+  state: BrandAiServiceState;
+  updatedAt: string;
+  /** Latest switch audit entries, read after commit, so the page needs no full refresh. */
+  audits: BrandAiAuditEntry[];
+};
 
 /**
  * HQ-only (real HQ view, never store view). The returned state is read back
@@ -52,13 +59,15 @@ export async function setBrandAiEnabledAction(enabled: boolean): Promise<ActionR
         });
       return saved;
     });
-    const confirmed = await readBrandAiHqSwitch();
+    // Read back after commit: the UI only shows the confirmed state and audit trail.
+    const [confirmed, audits] = await Promise.all([readBrandAiHqSwitch(), readBrandAiSwitchAudits()]);
     return {
       success: true,
       data: {
         enabled: confirmed === "enabled",
         state: brandAiServiceState(deployment, confirmed),
         updatedAt: row.updatedAt.toISOString(),
+        audits,
       },
     };
   } catch (error) {
