@@ -123,9 +123,10 @@ it("provides the existing term diagnostic to the one correction without prescrib
   try {
     const until = brandKnowledge("價格").sources.find((s) => s.id === "plan-BASIC")!.text
       .match(/年繳贈送優惠至(\d{4}\/\d{1,2}\/\d{1,2})/)![1];
+    let calls = 0;
     const fake = vi.fn<typeof fetch>(async () => Response.json({status:"completed", usage:{input_tokens:2000,output_tokens:100},
       output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({action:"answer",
-        answer: fake.mock.calls.length === 1 ? "年繳NT$17760，使用14個月。" : `年繳NT$17760，使用14個月，優惠至${until}。`,
+        answer: ++calls === 1 ? "年繳NT$17760，使用14個月。" : `年繳NT$17760，使用14個月，優惠至${until}。`,
         sourceIds:["plan-BASIC"],profile})}]}]}));
     const result = await selectBrandAiAnswer("年繳價格？", {BRAND_AI_VERSION:"2",OPENAI_API_KEY:"synthetic"}, fake, async () => true);
     expect(result.diagnostics?.route).toBe("repaired");
