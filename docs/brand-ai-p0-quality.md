@@ -472,6 +472,15 @@ CS-18 兩次皆已發出，各保留一筆呼叫。首答有 2,787 input／361 o
   - **尺寸**：1366×900、1024×768、768×1024 都沒有整頁水平溢出，開關按鈕高 44px、可點到。768 寬時 KPI 列在自己的區塊內橫向捲動（共用 `KpiStrip` 既有行為），成本同時顯示在服務表。
   - **未驗**：Vercel Preview 與正式環境的實際操作，以及正式 LINE 停用後確實不回覆，留待部署後在正式 HQ 驗收。
 
+### 發布狀態（2026-11-29）
+- 使用者授權後，#1611 以 squash 合併為 main `879a634b`（PR head `d6fd4cdd`，CI 全過；Cloudflare Workers Builds 為既知獨立問題）。
+- 正式資料庫已套用 `20261129130000_brand_ai_control`，並在同一個交易內登記到 `_prisma_migrations`（checksum `128a5aaa…6e66`，履歷 162 → 163）。核對結果：
+  - 表內 0 列，代表服務維持原狀；
+  - RLS 已啟用，`anon`／`authenticated` 沒有讀取權限；
+  - 欄位與 migration 一致；
+  - 未結租約 0。
+- **未部署**：正式站仍為 `ca615bd6`。部署由 GPT／使用者執行，部署後在正式 HQ 驗收停用與啟用，並以實際 LINE 確認行為。
+
 ### 發布順序（需授權）
 正式建置的 `ci-migrate` 只在設定 `PRODUCTION_MIGRATION_TARGET` 時套用 migration，部署本身不會建立新表。程式在資料表不存在時維持原服務，所以兩個步驟的先後不影響現有品牌 AI；只是 migration 完成前，HQ 開關會顯示資料表尚未更新、無法儲存。
 1. 在正式資料庫套用 additive migration `20261129130000_brand_ai_control`（只建空表＋RLS，並登記到 `_prisma_migrations`；套用後服務不變）。
