@@ -36,3 +36,13 @@ it("estimates cost from list prices and refuses unknown models", () => {
   expect(estimateBrandAiMicros("gpt-6-luna", 4118, 232)).toBeCloseTo(527.8);
   expect(estimateBrandAiMicros("unknown", 1, 1)).toBeNull();
 });
+
+it("explains unsent messages in owner terms from stored stage/code only", async () => {
+  const { brandAiUnsentReason } = await import("@/server/queries/brand-ai-failure-reasons");
+  expect(brandAiUnsentReason({ modelStarted: true, stage: "delivery", code: "LINE_SEND_FAILED" })).toBe("line");
+  expect(brandAiUnsentReason({ modelStarted: true, stage: "validation", code: "UNAPPROVED_PRICE" })).toBe("validation");
+  expect(brandAiUnsentReason({ modelStarted: true, stage: "budget", code: "DEADLINE" })).toBe("provider");
+  expect(brandAiUnsentReason({ modelStarted: true, stage: "transport", code: "HTTP_429" })).toBe("provider");
+  expect(brandAiUnsentReason({ modelStarted: false, stage: null, code: null })).toBe("protection");
+  expect(brandAiUnsentReason({ modelStarted: true, stage: null, code: null })).toBe("unknown");
+});

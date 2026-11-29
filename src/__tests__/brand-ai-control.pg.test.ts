@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { brandLineLocalPostgres } from "../../scripts/qa/brand-line-local-postgres.mjs";
 import { handleBrandAiText } from "@/server/services/brand-ai-reply";
 import { readBrandAiHqSwitch } from "@/server/services/brand-ai-control";
-import { getBrandAiUsage } from "@/server/queries/brand-ai-usage";
+import { getBrandAiUnsent, getBrandAiUsage } from "@/server/queries/brand-ai-usage";
 
 const mocks = vi.hoisted(() => ({ reply: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -110,4 +110,24 @@ it.skipIf(!enabled)("aggregates calls, outcomes, latency, tokens and estimated c
     ["2026-11-29", 1, 2],
   ]);
   expect(split.byDay.reduce((sum, row) => sum + row.calls, 0)).toBe(split.firstCalls + split.repairCalls);
+});
+
+it.skipIf(!enabled)("lists unsent messages with reasons, newest first", async () => {
+  await fixture.admin.query(`INSERT INTO "BrandAiReplyLog"("webhookEventId", outcome, "createdAt", "modelStartedAt", diagnostics) VALUES
+    ('u1', 'ERROR', '2026-11-29T03:00:00Z'::timestamptz AT TIME ZONE 'UTC', '2026-11-29T03:00:00Z', '{"failures":[{"stage":"validation","code":"UNAPPROVED_PRICE"}]}'),
+    ('u2', 'ERROR', '2026-11-29T04:00:00Z'::timestamptz AT TIME ZONE 'UTC', '2026-11-29T04:00:00Z', '{"failures":[{"stage":"validation","code":"X"},{"stage":"delivery","code":"LINE_SEND_FAILED"}]}'),
+    ('u3', 'ERROR', '2026-11-29T05:00:00Z'::timestamptz AT TIME ZONE 'UTC', NULL, NULL),
+    ('u4', 'ANSWER', '2026-11-29T06:00:00Z'::timestamptz AT TIME ZONE 'UTC', '2026-11-29T06:00:00Z', NULL)`);
+  const unsent = await getBrandAiUnsent("2026-11-29", "2026-11-29", db);
+  expect(unsent.total).toBe(3);
+  expect(unsent.recent.map((row) => row.reason)).toEqual(["protection", "line", "validation"]);
+  expect(unsent.recent[0].at.toISOString()).toBe("2026-11-29T05:00:00.000Z");
+
+  // Totals cover the whole range even when the recent list is capped at 10.
+  for (let i = 0; i < 12; i++)
+    await fixture.admin.query(`INSERT INTO "BrandAiReplyLog"("webhookEventId", outcome, "createdAt") VALUES ($1, 'ERROR', '2026-11-29T07:00:00Z'::timestamptz AT TIME ZONE 'UTC')`, [`p${i}`]);
+  const many = await getBrandAiUnsent("2026-11-29", "2026-11-29", db);
+  expect(many.total).toBe(15);
+  expect(many.byReason[0]).toEqual({ reason: "protection", count: 13 });
+  expect(many.recent).toHaveLength(10);
 });
