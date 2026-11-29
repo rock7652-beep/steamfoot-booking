@@ -187,6 +187,7 @@ async function main() {
       caseIds: grant.caseIds, addedMicros: grant.caseCount * grant.caseMicros } : {});
     if (grant.fullReview) Object.assign(summary, { fullReview: grant.fullReview, batchCalls: 143,
       historicalCalls: grant.fullReview.releaseUnusedCalls ? 87 : 73, maxNewCalls: grant.maxCalls,
+      dailyCalls: grant.fullReview.sameDayCallLimit ?? 100,
       notBeforeDay: grant.notBeforeDay, minFirstAnswers: 35, additionalReservedMicros: 78960,
       maximumReservedMicros: grant.fullReview.releaseUnusedCalls ? 358704 : 279744 });
     if (grant.comparison) Object.assign(summary, { comparison: grant.comparison,
@@ -298,6 +299,8 @@ async function main() {
       "--batch-cases", String(state.lease.caseCount ?? state.lease.calls / 2),
       ...(grant.comparison ? ["--comparison"] : []),
       ...(grant.fullReview ? ["--full-review"] : []),
+      ...(grant.fullReview?.sameDayCallLimit
+        ? ["--daily-limit", String(grant.fullReview.sameDayCallLimit)] : []),
       ...(grant.caseIds ? ["--case-ids", grant.caseIds.join(",")] : []),
       ...(state.collectionContinuation?.run === env("GITHUB_RUN_ID") ? ["--continue-quality-failures"] : []),
       "--ledger", privateLedger,

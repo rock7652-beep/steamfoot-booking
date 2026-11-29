@@ -26,6 +26,7 @@ export type Campaign = {
     sourceLedgerHash: string;
     sourceGrantHash: string;
     releaseUnusedCalls?: 26;
+    sameDayCallLimit?: 130;
   };
   comparison?: {
     sourceRun: string; sourceCampaign: string; sourceSha: string;
@@ -323,7 +324,8 @@ export function reserveFullReview(
     const released = binding.releaseUnusedCalls!;
     const unreconciled = "INCOMPLETE_REQUIRES_RECONCILIATION";
     if (!reservedDay || previous.fullReviewRelease || day !== grant.notBeforeDay ||
-        day <= reservedDay || source.micros !== 78960 ||
+        (binding.sameDayCallLimit === 130 ? day !== reservedDay : day <= reservedDay) ||
+        source.micros !== 78960 ||
         source.halt !== unreconciled || batch.halt !== unreconciled ||
         ledger.haltReason !== "MODEL_INFRASTRUCTURE_REQUIRES_REVIEW" ||
         !ledger.results.at(-1)?.codes.includes("RESPONSE_INVALID") ||
@@ -350,7 +352,9 @@ export function reserveFullReview(
   const used = state.days[day] ?? 0;
   if (used !== history.filter((call) => call.day === day).length)
     throw Error("DAILY_HISTORY_DRIFT");
-  const calls = Math.min(grant.maxCalls, 143 - state.batches[grant.batchId].calls, DEVELOPMENT_DAILY_LIMIT - used);
+  const dailyLimit = recovering && binding.sameDayCallLimit === 130
+    ? binding.sameDayCallLimit : DEVELOPMENT_DAILY_LIMIT;
+  const calls = Math.min(grant.maxCalls, 143 - state.batches[grant.batchId].calls, dailyLimit - used);
   const micros = grant.caseCount * grant.caseMicros;
   if ((grant.notBeforeDay && day < grant.notBeforeDay) ||
       calls < grant.caseCount || batch.micros + micros > batch.budgetMicros ||

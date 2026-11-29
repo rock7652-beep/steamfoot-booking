@@ -136,6 +136,13 @@ it("releases only the 26 unissued reservations, preserves the halt and fees, and
       sourceLedgerHash: stateFingerprint(ledger), sourceGrantHash: "tested", releaseUnusedCalls: 26 } };
   expect(() => reserveFullReview(before, review, "4223", "pinned", day, 700000)).toThrow();
   expect(() => reserveFullReview(before, review, "4223", "wrong", "2026-11-30", 700000)).toThrow();
+  const sameDay: Campaign = { ...review, notBeforeDay: day,
+    fullReview: { ...review.fullReview!, sameDayCallLimit: 130 } };
+  const today = reserveFullReview(before, sameDay, "4223", "pinned", day, 700000);
+  expect(today.lease?.calls).toBe(56);
+  expect(today.state.days[day]).toBe(130);
+  expect(today.state.batches[grant.batchId].calls).toBe(143);
+  expect(() => reserveFullReview(before, sameDay, "4223", "pinned", "2026-11-30", 700000)).toThrow();
   const next = reserveFullReview(before, review, "4223", "pinned", "2026-11-30", 700000);
   expect(next.lease).toMatchObject({ calls: 56, micros: 78960, caseCount: 35 });
   expect(next.state.fullReviewRelease).toMatchObject({ calls: 26, sourceRun: "4222" });

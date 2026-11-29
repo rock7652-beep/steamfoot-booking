@@ -23,7 +23,7 @@ it.each(["PRIVATE_DATA", "OPERATION_CLAIM", "PERMISSION_DENIED",
   },
 );
 
-function runCollection(mode: "content" | "privacy" | "environment" | "request-cap" | "service-claim" | "all-content" | "single-format" | "repeated-format", resume = false, fullReview = false) {
+function runCollection(mode: "content" | "privacy" | "environment" | "request-cap" | "service-claim" | "all-content" | "single-format" | "repeated-format", resume = false, fullReview = false, sameDay = false) {
   const dir = mkdtempSync(resolve(tmpdir(), "quality-collection-"));
   try {
     const shim = resolve(dir, "fake-only.cjs");
@@ -59,9 +59,10 @@ function runCollection(mode: "content" | "privacy" | "environment" | "request-ca
         haltReason:"HIGH_RISK_VALIDATION_STOP", collectionStopReason:"MODEL_INFRASTRUCTURE_REQUIRES_REVIEW" }));
     }
     const run = spawnSync(process.execPath, ["--require", shim, "--conditions=react-server", "--import", "tsx",
-      "scripts/qa/brand-ai-quality/evaluate.ts", "--real", "--authorized-calls", "70",
-      "--daily-used", fullReview ? "60" : "0",
-      ...(fullReview ? ["--full-review", "--batch-calls", "40"] : []), ...(resume ? ["--continue-quality-failures", "--batch-calls", "66", "--batch-cases", "33"] : []), "--ledger", ledger], {
+      "scripts/qa/brand-ai-quality/evaluate.ts", "--real", "--authorized-calls", sameDay ? "56" : "70",
+      "--daily-used", sameDay ? "74" : fullReview ? "60" : "0",
+      ...(fullReview ? ["--full-review", "--batch-calls", sameDay ? "56" : "40"] : []),
+      ...(sameDay ? ["--daily-limit", "130"] : []), ...(resume ? ["--continue-quality-failures", "--batch-calls", "66", "--batch-cases", "33"] : []), "--ledger", ledger], {
       encoding: "utf8", timeout: 30000,
       env: { PATH: process.env.PATH, HOME: dir, NODE_ENV: "test", BRAND_AI_ENABLED: "0",
         OPENAI_API_KEY: "synthetic-local-only", FAKE_QUALITY_MODE: mode },
@@ -273,4 +274,11 @@ it("stops immediately on a repeated malformed response in full review", () => {
   const ledger = runCollection("repeated-format", false, true);
   expect(ledger.calls).toHaveLength(2);
   expect(ledger.haltReason).toBe("MODEL_INFRASTRUCTURE_REQUIRES_REVIEW");
+}, 30_000);
+
+it("completes 35 first answers and only 21 repairs on the one authorized 130-call day", () => {
+  const ledger = runCollection("all-content", false, true, true);
+  expect(ledger.results).toHaveLength(35);
+  expect(ledger.calls).toHaveLength(56);
+  expect(ledger.haltReason).toBeUndefined();
 }, 30_000);

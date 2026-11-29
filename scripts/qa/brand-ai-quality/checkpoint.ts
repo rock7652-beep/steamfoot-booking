@@ -45,12 +45,13 @@ export function canStartEvaluationCase(
   max: number,
   untilDayEndMs: number,
   neededCalls: 1 | 2 = 2,
+  dailyLimit = DEVELOPMENT_DAILY_LIMIT,
 ) {
   // Reserve scheduling capacity for both possible calls without charging unused slots.
   return (
     !calls.some((c) => c.id === id) &&
     calls.length + neededCalls <= max &&
-    calls.filter((c) => c.day === day).length + baseline + neededCalls <= DEVELOPMENT_DAILY_LIMIT &&
+    calls.filter((c) => c.day === day).length + baseline + neededCalls <= dailyLimit &&
     untilDayEndMs >= 15000
   );
 }

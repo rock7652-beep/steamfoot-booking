@@ -126,6 +126,11 @@ async function main() {
     // Does not use or pull Production credentials. Only synthetic/public corpus.
     const max = Number(arg("--authorized-calls")),
       external = Number(arg("--daily-used"));
+    const dailyLimit = process.argv.includes("--daily-limit")
+      ? Number(arg("--daily-limit")) : DEVELOPMENT_DAILY_LIMIT;
+    if (dailyLimit !== DEVELOPMENT_DAILY_LIMIT &&
+        (!fullReview || dailyLimit !== 130 || max !== 56 || external !== 74))
+      throw Error("EVALUATION_DAILY_OVERRIDE_OUT_OF_SCOPE");
     const batchCalls = process.argv.includes("--batch-calls")
       ? Number(arg("--batch-calls")) : max;
     const batchCases = process.argv.includes("--batch-cases")
@@ -140,7 +145,7 @@ async function main() {
       !process.argv.includes("--daily-used") ||
       !Number.isInteger(external) ||
       external < 0 ||
-      external > DEVELOPMENT_DAILY_LIMIT ||
+      external > dailyLimit ||
       !process.argv.includes("--ledger") ||
       !process.env.OPENAI_API_KEY ||
       process.env.NODE_TLS_REJECT_UNAUTHORIZED === "0" ||
@@ -254,6 +259,7 @@ async function main() {
             batchLimit,
             dayRange(today).end.getTime() + 1 - Date.now(),
             firstAnswerOnly ? 1 : 2,
+            dailyLimit,
           )
         )
           break;
@@ -277,7 +283,7 @@ async function main() {
               ledger.calls.length >= batchLimit ||
               ledger.calls.filter((c) => c.day === day).length +
                 ledger.baselines[day] >=
-                DEVELOPMENT_DAILY_LIMIT
+                dailyLimit
             )
               return false;
             ledger.calls.push({ id: row.id, attempt, day });
