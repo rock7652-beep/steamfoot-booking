@@ -143,6 +143,22 @@ it("releases only the 26 unissued reservations, preserves the halt and fees, and
   expect(today.state.days[day]).toBe(130);
   expect(today.state.batches[grant.batchId].calls).toBe(143);
   expect(() => reserveFullReview(before, sameDay, "4223", "pinned", "2026-11-30", 700000)).toThrow();
+  const finishedLedger: Ledger = {
+    calls: [...ids.map((id) => ({ id, attempt: 1, day })), { id: ids.at(-1)!, attempt: 2, day }],
+    results: ids.map((id) => ({ id, state: "FINISHED", codes: [] })),
+  };
+  const finished = finishBatch(today.state, sameDay, "4223", finishedLedger);
+  const recheck: Campaign = { ...sameDay, id: "same-day-recheck", maxCalls: 70,
+    fullReview: { sourceRun: "4223", sourceCampaign: sameDay.id, sourceCipherHash: "completed",
+      sourceLedgerHash: stateFingerprint(finishedLedger), sourceGrantHash: digest(JSON.stringify(sameDay)), sameDayCallLimit: 180 } };
+  const approved = reserveFullReview(finished, recheck, "4224", "completed", day, 700000);
+  expect(approved.lease).toMatchObject({ calls: 70, caseCount: 35 });
+  expect(approved.state.days[day]).toBe(180);
+  expect(approved.state.batches[grant.batchId]).toMatchObject({ calls: 193, micros: 437664, halt: halted });
+  expect(approved.state.campaigns[sameDay.id]).toEqual(finished.campaigns[sameDay.id]);
+  expect(approved.state.campaigns[recheck.id].ledger).toBeNull();
+  expect(() => reserveFullReview(finished, recheck, "4224", "completed", "2026-11-30", 700000)).toThrow();
+  expect(() => reserveFullReview(finished, recheck, "4224", "different-checkpoint", day, 700000)).toThrow();
   const next = reserveFullReview(before, review, "4223", "pinned", "2026-11-30", 700000);
   expect(next.lease).toMatchObject({ calls: 56, micros: 78960, caseCount: 35 });
   expect(next.state.fullReviewRelease).toMatchObject({ calls: 26, sourceRun: "4222" });

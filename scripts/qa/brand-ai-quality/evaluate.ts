@@ -129,7 +129,8 @@ async function main() {
     const dailyLimit = process.argv.includes("--daily-limit")
       ? Number(arg("--daily-limit")) : DEVELOPMENT_DAILY_LIMIT;
     if (dailyLimit !== DEVELOPMENT_DAILY_LIMIT &&
-        (!fullReview || dailyLimit !== 130 || max !== 56 || external !== 74))
+        (!fullReview || !((dailyLimit === 130 && max === 56 && external === 74) ||
+          (dailyLimit === 180 && max === 70 && external === 110))))
       throw Error("EVALUATION_DAILY_OVERRIDE_OUT_OF_SCOPE");
     const batchCalls = process.argv.includes("--batch-calls")
       ? Number(arg("--batch-calls")) : max;

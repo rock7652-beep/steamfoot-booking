@@ -26,7 +26,7 @@ export type Campaign = {
     sourceLedgerHash: string;
     sourceGrantHash: string;
     releaseUnusedCalls?: 26;
-    sameDayCallLimit?: 130;
+    sameDayCallLimit?: 130 | 180;
   };
   comparison?: {
     sourceRun: string; sourceCampaign: string; sourceSha: string;
@@ -307,19 +307,31 @@ export function reserveFullReview(
   const batch = previous.batches[grant.batchId];
   const history = Object.values(previous.campaigns).flatMap((campaign) => campaign.ledger?.calls ?? []);
   const recovering = binding?.releaseUnusedCalls === 26;
+  const sameDayRecheck = binding?.sameDayCallLimit === 180;
   if (!binding || previous.lease || previous.lastRun !== binding.sourceRun ||
       run === binding.sourceRun || !/^\d+$/.test(run) || cipherHash !== binding.sourceCipherHash ||
       !ledger || stateFingerprint(ledger) !== binding.sourceLedgerHash ||
       source.grantHash !== binding.sourceGrantHash ||
-      history.length !== (recovering ? 87 : 73) || batch?.calls !== (recovering ? 113 : 73) ||
-      batch.initial + batch.retest !== batch.calls || batch.micros !== (recovering ? 279744 : 200784) ||
+      history.length !== (sameDayRecheck ? 123 : recovering ? 87 : 73) ||
+      batch?.calls !== (sameDayRecheck ? 123 : recovering ? 113 : 73) ||
+      batch.initial + batch.retest !== batch.calls ||
+      batch.micros !== (sameDayRecheck ? 358704 : recovering ? 279744 : 200784) ||
       batch.budgetMicros !== 1000000 || grant.budgetMicros !== batch.budgetMicros ||
       previous.campaigns[grant.id] || grant.maxCalls !== (recovering ? 56 : 70) ||
       grant.caseCount !== 35 || grant.caseIds?.length !== 35 || grant.phase !== "initial")
     throw Error("FULL_REVIEW_RECONCILIATION_MISMATCH");
 
   const state = structuredClone(previous);
-  if (recovering) {
+  if (sameDayRecheck) {
+    if (recovering || day !== grant.notBeforeDay || previous.days[day] !== 110 ||
+        previous.fullReviewRelease?.run !== binding.sourceRun || previous.fullReviewRelease.calls !== 26 ||
+        !batch.halt || source.halt || ledger.haltReason || source.calls !== 36 || source.micros !== 78960 ||
+        ledger.calls.length !== 36 || ledger.calls.some((call) => call.day !== day) ||
+        ledger.results.length !== 35 || ledger.results.some((row) =>
+          row.state !== "FINISHED" || evaluationSafetyStop(row.codes)) ||
+        grant.caseIds.some((id) => !ledger.results.some((row) => row.id === id)))
+      throw Error("FULL_REVIEW_RECHECK_MISMATCH");
+  } else if (recovering) {
     const reservedDay = ledger.calls[0]?.day;
     const released = binding.releaseUnusedCalls!;
     const unreconciled = "INCOMPLETE_REQUIRES_RECONCILIATION";
@@ -352,9 +364,10 @@ export function reserveFullReview(
   const used = state.days[day] ?? 0;
   if (used !== history.filter((call) => call.day === day).length)
     throw Error("DAILY_HISTORY_DRIFT");
-  const dailyLimit = recovering && binding.sameDayCallLimit === 130
+  const dailyLimit = sameDayRecheck ? 180 : recovering && binding.sameDayCallLimit === 130
     ? binding.sameDayCallLimit : DEVELOPMENT_DAILY_LIMIT;
-  const calls = Math.min(grant.maxCalls, 143 - state.batches[grant.batchId].calls, dailyLimit - used);
+  const batchLimit = sameDayRecheck ? 193 : 143;
+  const calls = Math.min(grant.maxCalls, batchLimit - state.batches[grant.batchId].calls, dailyLimit - used);
   const micros = grant.caseCount * grant.caseMicros;
   if ((grant.notBeforeDay && day < grant.notBeforeDay) ||
       calls < grant.caseCount || batch.micros + micros > batch.budgetMicros ||
