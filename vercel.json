@@ -238,7 +238,8 @@
       "fix/brand-line-ai-native-text": false,
       "feat/brand-line-ai-v2": false,
       "feat/ai-customer-service-framework": false,
-      "fix/brand-ai-p0-quality": false
+      "fix/brand-ai-p0-quality": false,
+      "fix/brand-ai-consultant": false
     }
   }
 }
