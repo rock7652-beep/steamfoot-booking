@@ -384,3 +384,13 @@ CS-18 兩次皆已發出，各保留一筆呼叫。首答有 2,787 input／361 o
 | [#4245](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/46243840476) | gpt-5.4-mini / low | 較冗長、驗證失敗較多，展店題仍失敗 | 50 次／約 US$0.24 |
 
 決策：正式維持 gpt-6-luna、reasoning none。修正版需同版本 35 題重驗後再發布。
+
+### 2026-11-29：#1608 正式 LINE 驗收與對外開放準備（Claude Code）
+
+#1608（`df052435`）部署後，本人白名單 5 句官方 LINE 實測（台灣 17:20–17:22，正式 BrandAiReplyLog）：5/5 ANSWER、route=generated、attempts=1、驗證失敗 0、修正 0、未結租約 0；模型 gpt-6-luna；input 4,223–4,836／output 223–454 tokens；延遲 2.7–7.4 秒；5 筆合計約 US$0.003（官網價估算）。展店題引用 branches／multi-store-estimates／plan-ALLIANCE。短期記憶 1 個 session、保留 6 句、30 分鐘到期，清除排程每 10 分鐘。回答偏長屬服務風格，依實際顧客回饋改善，不設固定字數。
+
+對外開放（`fix/brand-ai-public-launch`，預設行為不變）：
+- `BRAND_AI_AUDIENCE=public`：一對一使用者皆可使用；群組／聊天室仍排除；未設定時維持白名單。
+- `BRAND_AI_DAILY_CALL_LIMIT`（預設 20）、`BRAND_AI_CONCURRENCY`（預設 1）：全服務費用與異常流量保護，不是顧客配額。
+- `BRAND_AI_SESSION_TURN_LIMIT`（預設 40）：單一顧客 30 分鐘內異常連發保護，正常使用不會觸及。
+- 不建立商業配額、訂閱分級或超額收費。
