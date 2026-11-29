@@ -40,6 +40,10 @@ on:
         description: Release evaluation reasoning effort (blank uses the product default)
         type: string
         required: false
+      release_max_usd:
+        description: Release evaluation cost ceiling in US$ (enforced before every call)
+        type: string
+        default: '0.15'
 
 permissions:
   contents: read
@@ -302,5 +306,6 @@ jobs:
       review_public_key: ${{ inputs.review_public_key }}
       model: ${{ inputs.release_model }}
       reasoning: ${{ inputs.release_reasoning }}
+      max_usd: ${{ inputs.release_max_usd }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
