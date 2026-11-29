@@ -508,3 +508,37 @@ it("does not send a handoff or call the provider once the absolute claim ceiling
   expect(transport).not.toHaveBeenCalled();
   expect(mocks.reply).not.toHaveBeenCalled();
 });
+
+it("serves every one-to-one customer when the audience is public", async () => {
+  const { input, env } = setup();
+  const transport = success();
+  await handleBrandAiText({ ...input, userId: actor() }, vi.fn(), {
+    env: { ...env, BRAND_AI_ALLOWED_LINE_USER_IDS: "", BRAND_AI_AUDIENCE: "public" }, transport });
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(mocks.reply).toHaveBeenCalledTimes(1);
+});
+
+it("keeps groups, rooms and non-public audiences out even with public launch code", async () => {
+  const { input, env } = setup();
+  const transport = success();
+  await handleBrandAiText({ ...input, sourceType: "group" }, vi.fn(), {
+    env: { ...env, BRAND_AI_AUDIENCE: "public" }, transport });
+  await handleBrandAiText({ ...input, userId: actor() }, vi.fn(), {
+    env: { ...env, BRAND_AI_AUDIENCE: "whitelist" }, transport });
+  expect(transport).not.toHaveBeenCalled();
+  expect(mocks.reply).not.toHaveBeenCalled();
+});
+
+it("passes configured service-wide daily and concurrency limits to the reservation", async () => {
+  const { input, env } = setup();
+  await handleBrandAiText(input, vi.fn(), {
+    env: { ...env, BRAND_AI_DAILY_CALL_LIMIT: "2000", BRAND_AI_CONCURRENCY: "8" }, transport: success() });
+  expect(mocks.reserve.mock.calls[0].at(-1)).toEqual({ daily: 2000, concurrency: 8, sessionTurns: 40 });
+});
+
+it("falls back to conservative limits for invalid configuration", async () => {
+  const { input, env } = setup();
+  await handleBrandAiText(input, vi.fn(), {
+    env: { ...env, BRAND_AI_DAILY_CALL_LIMIT: "-1", BRAND_AI_CONCURRENCY: "999" }, transport: success() });
+  expect(mocks.reserve.mock.calls[0].at(-1)).toMatchObject({ daily: 20, concurrency: 1 });
+});

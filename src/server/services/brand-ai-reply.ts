@@ -21,6 +21,20 @@ import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 import { getSteamButlerLineAccessToken } from "@/lib/line-config";
 
+// Service-wide cost and abnormal-traffic protection. Invalid values fall back to
+// the conservative acceptance defaults (20 calls/day, 1 concurrent call).
+export function brandAiServiceLimits(env: BrandAiEnv) {
+  const int = (value: string | undefined, fallback: number, max: number) =>
+    value !== undefined && /^[1-9]\d*$/.test(value) && Number(value) <= max ? Number(value) : fallback;
+  return {
+    daily: int(env.BRAND_AI_DAILY_CALL_LIMIT, 20, 100_000),
+    concurrency: int(env.BRAND_AI_CONCURRENCY, 1, 20),
+    // One customer cannot exhaust the shared daily ceiling; normal use never
+    // reaches this many answers within one 30-minute session.
+    sessionTurns: int(env.BRAND_AI_SESSION_TURN_LIMIT, 40, 1_000),
+  };
+}
+
 type Input = {
   webhookEventId?: string;
   userId?: string;
@@ -51,16 +65,19 @@ export async function handleBrandAiText(
     env.BRAND_AI_ENABLED === "1" &&
     input.sourceType === "user" &&
     Boolean(input.userId && input.replyToken) &&
-    (env.BRAND_AI_ALLOWED_LINE_USER_IDS ?? "")
-      .split(",")
-      .map((id) => id.trim())
-      .includes(input.userId!) &&
+    (env.BRAND_AI_AUDIENCE === "public" ||
+      (env.BRAND_AI_ALLOWED_LINE_USER_IDS ?? "")
+        .split(",")
+        .map((id) => id.trim())
+        .includes(input.userId!)) &&
     !isSystemLineDeliveryPaused() &&
     !isPreviewExternalIntegrationBlocked() &&
     Boolean(getSteamButlerLineAccessToken());
   if (!safe()) return;
   if (input.text === "找到適合方案" || input.text === "我想了解適合我的方案")
     return;
+  const serviceLimits = brandAiServiceLimits(env);
+  const sessionTurnLimit = serviceLimits.sessionTurns;
   const webhookEventId = input.webhookEventId;
   if (!webhookEventId || webhookEventId.length > 200) {
     log("brand_ai_event_invalid", {
@@ -141,6 +158,11 @@ export async function handleBrandAiText(
     if (env.BRAND_AI_VERSION === "2") {
       if (!safe()) return;
       memory = await loadBrandMemory(input.userId!, database);
+      if ((memory.turns ?? 0) >= sessionTurnLimit) {
+        // Abnormal burst from one customer: no model call; the event stays ERROR.
+        log("brand_ai_session_limit", { outcome: "ERROR", code: "SESSION_TURN_LIMIT", stage: "budget" });
+        return;
+      }
     }
     stage = "provider";
     const answer = await selectBrandAiAnswer(
@@ -156,6 +178,7 @@ export async function handleBrandAiText(
               60_000,
               attempt,
               callLimit,
+              serviceLimits,
             )
           : await reserveBrandAiCall(
               webhookEventId,
@@ -163,6 +186,7 @@ export async function handleBrandAiText(
               30_000,
               attempt,
               callLimit,
+              serviceLimits,
             );
         reserved = reserved || status === "allowed";
         if (status !== "allowed")

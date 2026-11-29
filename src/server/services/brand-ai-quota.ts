@@ -29,6 +29,7 @@ export async function reserveBrandAiCall(
   leaseMs = 30_000,
   attempt: 1 | 2 = 1,
   absoluteCallLimit?: number,
+  limits: { daily: number; concurrency: number } = { daily: 20, concurrency: 1 },
 ) {
   return database.$transaction(
     async (tx) => {
@@ -42,7 +43,8 @@ export async function reserveBrandAiCall(
           count(*) FILTER(WHERE "modelStartedAt">=${range.start} AND "modelStartedAt"<=${range.end})
           + count(*) FILTER(WHERE "repairStartedAt">=${range.start} AND "repairStartedAt"<=${range.end}) AS daily
         FROM "BrandAiReplyLog"`;
-      if (usage.daily >= BigInt(20)) return "daily_limit" as const;
+      // Service-wide protection (cost and abnormal traffic), not a customer quota.
+      if (usage.daily >= BigInt(limits.daily)) return "daily_limit" as const;
       if (
         absoluteCallLimit !== undefined &&
         (!Number.isSafeInteger(absoluteCallLimit) ||
@@ -56,7 +58,7 @@ export async function reserveBrandAiCall(
           ...(attempt === 2 ? { webhookEventId: { not: webhookEventId } } : {}),
         },
       });
-      if (active >= 1) return "concurrent_limit" as const;
+      if (active >= limits.concurrency) return "concurrent_limit" as const;
       const changed = await tx.brandAiReplyLog.updateMany({
         where: {
           webhookEventId,

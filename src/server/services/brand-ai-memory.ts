@@ -16,6 +16,8 @@ export type BrandMemory = {
   revision: number;
   profile: BrandProfile;
   recent: BrandTurn[];
+  /** Answered turns in this 30-minute session (abnormal-traffic guard only). */
+  turns: number;
 };
 // Short-term session context only: at most 6 turns, each truncated, stored in the
 // same row and removed with the 30-minute session (purgeExpiredBrandMemory).
@@ -23,9 +25,10 @@ export const BRAND_MEMORY_TURNS = 6;
 export const BRAND_MEMORY_TURN_CHARS = 500;
 const turnSchema = z.object({ speaker: z.enum(["user", "assistant"]),
   text: z.string().max(BRAND_MEMORY_TURN_CHARS) }).strict();
-function readState(value: unknown): { profile: BrandProfile; recent: BrandTurn[] } {
-  const { recent, ...profile } = (value ?? {}) as Record<string, unknown>;
+function readState(value: unknown): { profile: BrandProfile; recent: BrandTurn[]; turns: number } {
+  const { recent, turns, ...profile } = (value ?? {}) as Record<string, unknown>;
   return {
+    turns: z.number().int().nonnegative().catch(0).parse(turns ?? 0),
     profile: brandProfileSchema.parse(profile),
     recent: z.array(turnSchema).max(BRAND_MEMORY_TURNS).catch([]).parse(recent ?? []),
   };
@@ -103,7 +106,8 @@ export async function saveBrandMemory(
   recent: BrandTurn[] = memory.recent ?? [],
 ) {
   const safeProfile = { ...brandProfileSchema.parse(profile),
-    recent: z.array(turnSchema).max(BRAND_MEMORY_TURNS).parse(recent) };
+    recent: z.array(turnSchema).max(BRAND_MEMORY_TURNS).parse(recent),
+    turns: (memory.turns ?? 0) + 1 };
   return database.$transaction(
     async (tx) => {
       const [{ now }] = await tx.$queryRaw<

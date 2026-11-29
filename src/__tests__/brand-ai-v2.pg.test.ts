@@ -705,3 +705,17 @@ it.skipIf(!enabled)(
     expect(row.outcome).toBe("ERROR");
   },
 );
+
+it.skipIf(!enabled)("public audience: session burst guard and service-wide concurrency use the real database", async () => {
+  const user = actor(), log = vi.fn();
+  const fake = vi.fn<typeof fetch>(async () => response());
+  const publicEnv = { ...env("not-in-any-allowlist"), BRAND_AI_AUDIENCE: "public",
+    BRAND_AI_SESSION_TURN_LIMIT: "2", BRAND_AI_DAILY_CALL_LIMIT: "100", BRAND_AI_CONCURRENCY: "3" };
+  for (let i = 0; i < 3; i++)
+    await handleBrandAiText(input(user, `第${i + 1}個問題`), log, { env: publicEnv, transport: fake, database: a });
+  expect(fake).toHaveBeenCalledTimes(2);
+  expect(log.mock.calls.some(([event]) => event === "brand_ai_session_limit")).toBe(true);
+  // A different customer is unaffected by the first customer's burst.
+  await handleBrandAiText(input(actor(), "你好"), log, { env: publicEnv, transport: fake, database: a });
+  expect(fake).toHaveBeenCalledTimes(3);
+}, 30000);
