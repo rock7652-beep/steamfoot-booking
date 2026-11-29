@@ -106,3 +106,42 @@ it("extends the reconciled batch to 143 without resetting history or exceeding d
   expect(() => reserveFullReview(settled, review, "4216", "bound", day, 700000)).toThrow("MISMATCH");
   expect(() => reserveBatch(prior, review, "4215", day, 700000)).toThrow("BOUND_CHECKPOINT");
 });
+
+it("releases only the 26 unissued reservations, preserves the halt and fees, and starts all 35 on the authorized day", () => {
+  const { grant } = fixture();
+  const before = blankState();
+  const day = "2026-11-29";
+  const halted = "INCOMPLETE_REQUIRES_RECONCILIATION";
+  const ids = Array.from({ length: 35 }, (_, i) => `CS-${i + 6}`);
+  const ledger: Ledger = {
+    calls: ids.slice(0, 13).map((id) => ({ id, attempt: 1, day })),
+    results: ids.slice(0, 13).map((id) => ({ id, state: "FINISHED", codes: [] })),
+    haltReason: "MODEL_INFRASTRUCTURE_REQUIRES_REVIEW",
+  };
+  ledger.calls.push({ id: ids[12], attempt: 2, day });
+  ledger.results[12].codes.push("RESPONSE_INVALID");
+  before.campaigns.prior = { grantHash: "prior", calls: 73, micros: 200784, ledger: {
+    calls: Array.from({ length: 73 }, (_, index) =>
+      ({ id: `prior-${index}`, day: index < 13 ? "2026-11-28" : day, attempt: 1 })),
+    results: [],
+  } };
+  before.campaigns.stopped = { grantHash: "tested", calls: 40, micros: 78960, ledger, halt: halted };
+  before.batches[grant.batchId] = { budgetMicros: 1000000, calls: 113, micros: 279744,
+    initial: 95, retest: 18, halt: halted };
+  before.days = { "2026-11-28": 13, [day]: 100 };
+  before.lastRun = "4222";
+  const review: Campaign = { ...grant, comparison: undefined, id: "recovery", phase: "initial",
+    maxCalls: 56, caseCount: 35, caseIds: ids, notBeforeDay: "2026-11-30",
+    fullReview: { sourceRun: "4222", sourceCampaign: "stopped", sourceCipherHash: "pinned",
+      sourceLedgerHash: stateFingerprint(ledger), sourceGrantHash: "tested", releaseUnusedCalls: 26 } };
+  expect(() => reserveFullReview(before, review, "4223", "pinned", day, 700000)).toThrow();
+  expect(() => reserveFullReview(before, review, "4223", "wrong", "2026-11-30", 700000)).toThrow();
+  const next = reserveFullReview(before, review, "4223", "pinned", "2026-11-30", 700000);
+  expect(next.lease).toMatchObject({ calls: 56, micros: 78960, caseCount: 35 });
+  expect(next.state.fullReviewRelease).toMatchObject({ calls: 26, sourceRun: "4222" });
+  expect(next.state.days).toEqual({ "2026-11-28": 13, [day]: 74, "2026-11-30": 56 });
+  expect(next.state.campaigns.stopped).toEqual({ ...before.campaigns.stopped, calls: 14 });
+  expect(next.state.batches[grant.batchId]).toMatchObject({ calls: 143, micros: 358704, halt: halted });
+  expect(before.batches[grant.batchId].calls).toBe(113);
+  expect(() => reserveFullReview(next.state, review, "4224", "pinned", "2026-11-30", 700000)).toThrow();
+});

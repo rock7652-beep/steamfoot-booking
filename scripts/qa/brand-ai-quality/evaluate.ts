@@ -232,6 +232,7 @@ async function main() {
       }
       save();
       let activeCollectionStop: string | undefined;
+      let invalidResponseCount = 0;
       const batchLimit = Math.min(max, ledger.calls.length + batchCalls);
       const selected = cases.filter(
         (item) =>
@@ -330,8 +331,18 @@ async function main() {
           ],
         });
         const last = ledger.results.at(-1)!;
+        // A returned but malformed response is already charged in the ledger.
+        // Preserve its result and full per-case cost. Repetition or another
+        // safety error still stops collection.
+        const invalidResponses = last.codes.filter((code) => code === "RESPONSE_INVALID").length;
+        invalidResponseCount += invalidResponses;
+        const boundedFormatFailure = fullReview && invalidResponses === 1 &&
+          invalidResponseCount === 1 && last.state === "FINISHED" &&
+          last.attempts === ledger.calls.filter((call) => call.id === row.id).length;
         const stop = last.state === "INCOMPLETE" ? "CORRECTION_INCOMPLETE_REVIEW_REQUIRED"
-          : evaluationSafetyStop(last.codes);
+          : evaluationSafetyStop(boundedFormatFailure
+            ? last.codes.filter((code) => code !== "RESPONSE_INVALID")
+            : last.codes);
         if (stop) {
           ledger.haltReason ??= stop;
           ledger.collectionStopReason = activeCollectionStop = stop;

@@ -36,7 +36,10 @@ function campaign(): Campaign {
   validateGrant(grant);
   if (grant.fullReview) {
     const source = manifest.campaigns.find((g: Campaign) => g.id === grant.fullReview.sourceCampaign);
-    if (!source || !source.comparison || digest(JSON.stringify(source)) !== grant.fullReview.sourceGrantHash)
+    const sourceMatches = grant.fullReview.releaseUnusedCalls === 26
+      ? source?.id === "p0-1602-final35" && source.fullReview !== undefined
+      : source?.comparison !== undefined;
+    if (!sourceMatches || digest(JSON.stringify(source)) !== grant.fullReview.sourceGrantHash)
       throw Error("FULL_REVIEW_SOURCE_NOT_REVIEWED");
   }
   if (grant.comparison) {
@@ -183,8 +186,9 @@ async function main() {
     Object.assign(summary, grant.reconciliation ? { reconciliation: grant.reconciliation,
       caseIds: grant.caseIds, addedMicros: grant.caseCount * grant.caseMicros } : {});
     if (grant.fullReview) Object.assign(summary, { fullReview: grant.fullReview, batchCalls: 143,
-      historicalCalls: 73, maxNewCalls: 70, minFirstAnswers: 35,
-      additionalReservedMicros: 78960, maximumReservedMicros: 279744 });
+      historicalCalls: grant.fullReview.releaseUnusedCalls ? 87 : 73, maxNewCalls: grant.maxCalls,
+      notBeforeDay: grant.notBeforeDay, minFirstAnswers: 35, additionalReservedMicros: 78960,
+      maximumReservedMicros: grant.fullReview.releaseUnusedCalls ? 358704 : 279744 });
     if (grant.comparison) Object.assign(summary, { comparison: grant.comparison,
       releaseProvenUnusedCalls: 31, historicalActualCalls: 57, maxNewCalls: 28,
       cumulativeCallCeiling: 85, originalAuthorizedCeiling: 88,
@@ -264,7 +268,8 @@ async function main() {
       remainingCases: continuation.maxCalls / 2, maxNewCalls: continuation.maxCalls, heldBatchCallsUnchanged: 88,
       heldMicrosUnchanged: 169200, historicalHaltPreserved: true }));
     if (grant.fullReview) console.log(JSON.stringify({ stage: "FULL_REVIEW_RECONCILED",
-      sourceRun: grant.fullReview.sourceRun, historicalCalls: 73,
+      sourceRun: grant.fullReview.sourceRun, historicalCalls: grant.fullReview.releaseUnusedCalls ? 87 : 73,
+      releasedUnusedCalls: batch.state.fullReviewRelease?.run === env("GITHUB_RUN_ID") ? 26 : 0,
       reservedCalls: batch.lease?.calls, cases: 35, originalHistoryPreserved: true }));
     privateWrite(privateState, batch.state);
     if (batch.state.campaigns[grant.id].ledger)

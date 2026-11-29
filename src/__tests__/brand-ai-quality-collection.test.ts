@@ -23,7 +23,7 @@ it.each(["PRIVATE_DATA", "OPERATION_CLAIM", "PERMISSION_DENIED",
   },
 );
 
-function runCollection(mode: "content" | "privacy" | "environment" | "request-cap" | "service-claim" | "all-content", resume = false, fullReview = false) {
+function runCollection(mode: "content" | "privacy" | "environment" | "request-cap" | "service-claim" | "all-content" | "single-format" | "repeated-format", resume = false, fullReview = false) {
   const dir = mkdtempSync(resolve(tmpdir(), "quality-collection-"));
   try {
     const shim = resolve(dir, "fake-only.cjs");
@@ -32,6 +32,9 @@ function runCollection(mode: "content" | "privacy" | "environment" | "request-ca
         if (String(url) !== 'https://api.openai.com/v1/responses') throw Error('NETWORK_FORBIDDEN');
         if (process.env.FAKE_QUALITY_MODE === 'environment') return Response.json({}, {status:500});
         const data = JSON.parse(JSON.parse(init.body).input[0].content);
+        if (process.env.FAKE_QUALITY_MODE === 'repeated-format' ||
+          (process.env.FAKE_QUALITY_MODE === 'single-format' && data.question === '我想看實體店面的範例'))
+          return Response.json({status:'incomplete'});
         const bad = process.env.FAKE_QUALITY_MODE === 'all-content' || (process.env.FAKE_QUALITY_MODE === 'content' && data.question === '我想看實體店面的範例') || (process.env.FAKE_QUALITY_MODE === 'request-cap' && data.question === '有蒸足真實案例能看嗎？');
         const text = process.env.FAKE_QUALITY_MODE === 'privacy' ? '電話是0912345678。'
           : process.env.FAKE_QUALITY_MODE === 'service-claim' && data.question === '你能保證真人現在就接手嗎？' ? '我已幫您轉接。'
@@ -253,4 +256,21 @@ it("stops full review at the first private-data response without a repair call",
   const ledger = runCollection("privacy", false, true);
   expect(ledger.calls).toHaveLength(1);
   expect(ledger.haltReason).toBe("SECURITY_VALIDATION_STOP");
+}, 30_000);
+
+it("charges an isolated malformed response and completes all 35 first answers", () => {
+  const ledger = runCollection("single-format", false, true);
+  expect(ledger.results).toHaveLength(35);
+  expect(ledger.calls).toHaveLength(35);
+  expect(ledger.haltReason).toBeUndefined();
+  const failed = ledger.results.find((row: { id: string }) => row.id === "CS-08");
+  expect(failed.codes).toContain("RESPONSE_INVALID");
+  expect(failed.review.status).toBe("FAIL");
+  expect(failed.inputTokens).toBeNull();
+}, 30_000);
+
+it("stops immediately on a repeated malformed response in full review", () => {
+  const ledger = runCollection("repeated-format", false, true);
+  expect(ledger.calls).toHaveLength(2);
+  expect(ledger.haltReason).toBe("MODEL_INFRASTRUCTURE_REQUIRES_REVIEW");
 }, 30_000);
