@@ -1,4 +1,4 @@
-import { MUSIC_TRIAL_FEE_PREVIEW_BRANCH } from "./sports-shared-card-preview-scope.mjs";
+import { SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH } from "./sports-shared-card-preview-scope.mjs";
 import {assertSubscriptionReferralQa} from './subscription-referral-qa-scope.mjs';
 import {assertCompactOperationsPreview} from "./compact-operations-preview-scope.mjs";
 import {isMarketingPublicationLocalQa} from './marketing-publication-local-qa.mjs';
@@ -418,7 +418,7 @@ export function assertReviewedReleaseEnvironment(env) {
     assertCourseSelfBookingPreviewEnvironment(env);
     return "course-self-booking-preview";
   }
-  if (env.VERCEL_GIT_COMMIT_REF === MUSIC_TRIAL_FEE_PREVIEW_BRANCH) {
+  if ([SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH].includes(env.VERCEL_GIT_COMMIT_REF)) {
     assertSportsSharedCardPreviewEnvironment(env);
     return "module-roster-preview";
   }

@@ -67,6 +67,7 @@
   "git": {
     "deploymentEnabled": {
       "feat/music-trial-fee-basis-20261130": false,
+      "fix/course-trial-basis-fitness-20261130": false,
       "fix/monthly-summary-amount-sort-20261130": false,
       "fix/course-hourly-mixed-trial-20261130": false,
       "docs/steamfoot-ai-project-standards": false,

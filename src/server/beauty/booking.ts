@@ -1,3 +1,4 @@
+import {captureTrialFeeBase} from '@/lib/trial-fee-basis';
 import {expandServiceJourney} from '@/lib/beauty/expand-service-journey';
 import {beautyOpenTimeWindows} from "@/lib/beauty/open-time-windows";
 import {assertTechnicianCanComplete} from './technician-service';
@@ -73,6 +74,7 @@ export async function settings(tx: Tx, storeId: string) {
   return (
     {
       storeId,
+      trialFeeBasis: "TRIAL_PRICE",
       revision: 0,
       notifications: false,
       backendNoticesEnabled:true,
@@ -455,6 +457,7 @@ export async function reserveParty(
           buffer: s.buffer,
           price: (p.isTrial??d.isTrial) ? s.trialPrice! : s.price,
           isTrial: p.isTrial??d.isTrial,
+          trialFeeBase:(p.isTrial??d.isTrial)?captureTrialFeeBase(policy.trialFeeBasis,s.trialFeeBasis,s.trialPrice!,s.price).base:null,
           cardId: p.cardId,
           rate: allocation.rate,
           cancelDeduct: policy.cancelDeduct,
@@ -707,6 +710,7 @@ export async function transition(
           card?.paid ?? baseServiceCollected(b.price,paid,b.addOnItems),
           card?.sessions ?? 1,
           b.baseServiceDuration??b.duration,
+          b.isTrial && !b.cardId ? b.trialFeeBase : null,
         )
       : 0;
   // Technician disbursement is handled by the shop. Historical FEE rows remain

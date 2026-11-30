@@ -46,7 +46,7 @@ export type CourseSettingsWorkspaceProps = {
   source?:CourseSettingsSource;
   publicTrialHref?:string|null;
   moduleContent?: { label:string; storeSavePath:string; sections:Partial<Record<CourseSettingsSection,ReactNode>> };
-  trialFeeBasis?:"TRIAL_PRICE"|"REGULAR_PRICE";canTrialFee?:boolean;
+  trialFeeBasis?:"TRIAL_PRICE"|"REGULAR_PRICE";canTrialFee?:boolean;trialFeeSave?:import("@/components/admin/use-settings-save").SettingsSaveTransport;
   native?:boolean; music?:boolean; shopPhone?:string; lineOfficialId?:string;
   today?: string; trialSettings?: TrialSettings;
   panelContent?: ReactNode;
@@ -258,7 +258,7 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
           {editor({ section: "payment", bankName: props.bankName, bankCode: props.bankCode, bankAccountNumber: props.bankAccountNumber }, true)}
           <p className="mt-2 text-sm text-earth-500">付款聯繫：{props.lineOfficialUrl ? "沿用店家官方 LINE" : "尚未設定官方 LINE"} <button type="button" className="min-h-10 px-2 text-primary-700 underline" onClick={() => select("store")}>前往店家資料</button></p>
         </Row> : <p className="py-5 text-sm text-earth-500">目前帳號沒有付款設定權限。</p>}
-        {props.music&&props.canTrialFee&&<Row title="教師拆帳設定" summary={`體驗課拆帳基準・${musicTrialFeeBasisLabels[savedTrialBasis]}`} expanded={expandedRow==='trial-fee'} onEdit={()=>openRow('trial-fee')}><MusicTrialFeeSettings storeId={props.storeId} initial={savedTrialBasis} onStatus={(dirty,pending)=>report('trial-fee',{dirty,pending})} onSaved={basis=>{setSavedTrialBasis(basis);closeSavedRow('trial-fee',false);}}/></Row>}
+        {props.canTrialFee&&<Row title="體驗拆帳基準" summary={props.source?.personnelKind==="beauty"&&savedTrialBasis==="REGULAR_PRICE"?"依單次服務原價":musicTrialFeeBasisLabels[savedTrialBasis]} expanded={expandedRow==='trial-fee'} onEdit={()=>openRow('trial-fee')}><MusicTrialFeeSettings save={props.trialFeeSave} beauty={props.source?.personnelKind==="beauty"} storeId={props.storeId} initial={savedTrialBasis} onStatus={(dirty,pending)=>report('trial-fee',{dirty,pending})} onSaved={basis=>{setSavedTrialBasis(basis);closeSavedRow('trial-fee',false);}}/></Row>}
         {(props.source?.publicTrialHref!==undefined||props.publicTrialHref!==undefined)&&<PublicBookingLinkRow href={props.source?.publicTrialHref??props.publicTrialHref??null}/>}
         {props.canTrial && props.trialSettings ? <Row
           title="體驗設定"

@@ -139,6 +139,7 @@ export async function collect(
               baseServiceCollected(b.price,existing.reduce((s, p) => s + p.amount, 0),b.addOnItems),
               1,
               b.baseServiceDuration??b.duration,
+              b.isTrial && !b.cardId ? b.trialFeeBase : null,
             ),
             revision: { increment: 1 },
           },

@@ -30,7 +30,7 @@ export async function saveBeautyCharge(input:unknown){
    if(owner.serviceIds.length!==1||owner.serviceIds[0]!==draft.serviceId)throw new AppError('VALIDATION','既有多服務方案請保留原適用範圍');
    const json=JSON.stringify(patch.chargeTechnicianRule);
    if(draft.kind==='single'){
-    const count=await tx.$executeRaw`UPDATE "BeautyService" SET "singleChargeName"=${draft.name},price=${draft.price},"trialPrice"=${draft.trialPrice},"trialDuration"=${draft.trialMinutes},"singlePriceConfigured"=true,"chargeTechnicianRule"=${json}::jsonb,revision=${patch.revision} WHERE "storeId"=${a.storeId} AND id=${id} AND revision=${d.expectedRevision}`;
+    const count=await tx.$executeRaw`UPDATE "BeautyService" SET "singleChargeName"=${draft.name},price=${draft.price},"trialPrice"=${draft.trialPrice},"trialDuration"=${draft.trialMinutes},"trialFeeBasis"=${draft.trialFeeBasis&&draft.trialFeeBasis!=='INHERIT'?draft.trialFeeBasis:null},"singlePriceConfigured"=true,"chargeTechnicianRule"=${json}::jsonb,revision=${patch.revision} WHERE "storeId"=${a.storeId} AND id=${id} AND revision=${d.expectedRevision}`;
     if(count!==1)throw new AppError('CONFLICT','服務收費版本已更新');
    }else{
     if(!d.planId)await tx.beautyPlan.create({data:{id,storeId:a.storeId,name:draft.name,sessions:draft.sessions,price:draft.price,validDays:draft.validDays,serviceIds:[draft.serviceId],allowShared:draft.allowShared,active:true}});
