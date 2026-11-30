@@ -253,6 +253,7 @@ export function serviceFee(
   paid: number,
   sessions = 1,
   duration = 60,
+  trialFeeBase?:number|null,
 ): number {
   const r = rate.parse(rule);
   if (
@@ -260,13 +261,13 @@ export function serviceFee(
     sessions < 1 ||
     !Number.isInteger(duration) ||
     duration <= 0 ||
-    ![list, paid].every((n) => Number.isSafeInteger(n) && n >= 0)
+    ![list, paid,...(trialFeeBase==null?[]:[trialFeeBase])].every((n) => Number.isSafeInteger(n) && n >= 0)
   )
     throw new Error("計酬金額待核對");
   if (r.mode === "HOURLY") return Math.round((r.value * duration) / 60);
   return r.mode === "FIXED"
     ? r.value
     : Math.round(
-        (((r.base === "LIST" ? list : paid) / sessions) * r.value) / 100,
+        (((trialFeeBase??(r.base === "LIST" ? list : paid)) / sessions) * r.value) / 100,
       );
 }

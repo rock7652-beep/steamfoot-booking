@@ -62,7 +62,7 @@ async function readCourseSharedHub({view, panel, panelQuery}:{view:CourseHubView
       hasStoreFeature(storeId, FEATURES.CUSTOMER_CARE),
       hasStoreFeature(storeId, FEATURES.COURSE_WAITLIST),
       prisma.storeFeatureEntitlement.findFirst({where:{storeId,featureKey:"business.music",status:"ENABLED"},select:{id:true}}),
-      process.env.COURSE_AGREEMENTS_FITNESS_ENABLED === "1" ? prisma.storeFeatureEntitlement.findFirst({where:{storeId,featureKey:"business.fitness",status:"ENABLED"},select:{id:true}}) : null,
+      prisma.storeFeatureEntitlement.findFirst({where:{storeId,featureKey:"business.fitness",status:"ENABLED"},select:{id:true}}),
     ])),
     canPaymentRequest.then(allowed => allowed ? settingsStep("read_usage", () => getStoreUsage(storeId)) : null),
     ]);
@@ -84,12 +84,12 @@ async function readCourseSharedHub({view, panel, panelQuery}:{view:CourseHubView
     body = (<>
       {!readOnly&&["OWNER","ADMIN"].includes(user.role)&&<CourseSetupGuide storeId={storeId} key={`setup:${storeId}`} manual {...await settingsStep("read_setup", () => getCourseSetup(storeId,user.id))} localSections/>}
       <CourseSettingsWorkspace canAddOns={canAddOns}
-        canAgreementRecords={process.env.COURSE_AGREEMENTS_ENABLED === "1" && (music || !!fitnessGrant) && await checkPermission(user.role,user.staffId,"customer.read") && await checkPermission(user.role,user.staffId,"business_hours.view")}
-        canAgreements={process.env.COURSE_AGREEMENTS_ENABLED === "1" && (music || !!fitnessGrant) && canEdit && !readOnly}
+        canAgreementRecords={process.env.COURSE_AGREEMENTS_ENABLED === "1" && (music || process.env.COURSE_AGREEMENTS_FITNESS_ENABLED === "1" && !!fitnessGrant) && await checkPermission(user.role,user.staffId,"customer.read") && await checkPermission(user.role,user.staffId,"business_hours.view")}
+        canAgreements={process.env.COURSE_AGREEMENTS_ENABLED === "1" && (music || process.env.COURSE_AGREEMENTS_FITNESS_ENABLED === "1" && !!fitnessGrant) && canEdit && !readOnly}
         publicTrialHref={store?.slug ? resolveBookingLineEntry(store.slug)?.url??null : null}
         native={(await sportsNativePreview(storeId))} music={music}
         trialFeeBasis={rule?.musicTrialFeeBasis === "REGULAR_PRICE" ? "REGULAR_PRICE" : "TRIAL_PRICE"}
-        canTrialFee={!readOnly&&music&&await checkPermission(user.role,user.staffId,"staff.manage")&&await (await import("@/server/services/music-finance-access")).canMusicFinance(user,storeId,"teacher.settlement.confirm")}
+        canTrialFee={!readOnly&&(music||!!fitnessGrant)&&await checkPermission(user.role,user.staffId,"staff.manage")&&await (await import("@/server/services/music-finance-access")).canMusicFinance(user,storeId,"teacher.settlement.confirm")}
         panelContent={featurePanelAllowed ? <CourseSettingsPanelContent panel={panel} query={panelQuery} /> : null}
         key={`settings:${storeId}`}
         canDigitalButler={canPayment && !readOnly}
