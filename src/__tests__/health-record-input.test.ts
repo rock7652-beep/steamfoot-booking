@@ -43,6 +43,20 @@ describe("healthRecordInputSchema", () => {
     expect(result.success).toBe(false);
   });
 
+  it.each([87.3, 100])("accepts muscle mass of %s kg", (muscleMass) => {
+    const parsed = healthRecordInputSchema.parse({
+      ...valid,
+      muscleMass: String(muscleMass),
+    });
+    expect(parsed.muscleMass).toBe(muscleMass);
+  });
+
+  it("rejects muscle mass above 100 kg with a field error", () => {
+    const result = healthRecordInputSchema.safeParse({ ...valid, muscleMass: "100.1" });
+    expect(result.success ? null : result.error.flatten().fieldErrors.muscleMass)
+      .toEqual(["肌肉量不可高於 100"]);
+  });
+
   it("rejects impossible physical values", () => {
     const result = healthRecordInputSchema.safeParse({ ...valid, weight: "500" });
     expect(result.success).toBe(false);

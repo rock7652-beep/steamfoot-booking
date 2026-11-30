@@ -18,7 +18,7 @@ export const healthRecordInputSchema = z
     weight: optionalMetric("體重", 20, 300),
     bmi: optionalMetric("BMI", 5, 100),
     bodyFat: optionalMetric("體脂肪", 1, 70),
-    muscleMass: optionalMetric("肌肉量", 5, 80),
+    muscleMass: optionalMetric("肌肉量", 5, 100),
     boneMass: optionalMetric("骨量", 0.5, 8),
     visceralFat: optionalMetric("內臟脂肪", 1, 60),
     bmr: optionalMetric("基礎代謝", 200, 5000),
