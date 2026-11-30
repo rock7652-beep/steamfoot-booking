@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { todayRange } from "@/lib/date-utils";
-import { selectBrandAiAnswer, type BrandAiEnv } from "./brand-ai-provider";
+import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
 import { estimateBrandAiMicros } from "./brand-ai-pricing";
 import { readAiButlerSettings } from "./ai-butler-settings";
@@ -61,6 +61,8 @@ export async function runStoreAiTrial(input: {
   dailyLimit?: number;
   /** Description of the conversation partner when no verified customer is given. */
   unverifiedNote?: string;
+  /** Channel tools for any customer of this channel (e.g. handing over to a person on LINE). */
+  channelTools?: AiDialogueTool[];
 }): Promise<StoreAiTrialResult & { logId: string }> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
@@ -91,6 +93,7 @@ export async function runStoreAiTrial(input: {
     ...storeAiTools(storeId, settings),
     ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
+    ...(input.channelTools ?? []),
     ...(verified ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
   ];

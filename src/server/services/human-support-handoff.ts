@@ -266,3 +266,43 @@ export async function runHumanSupportFinalReminders(now = new Date()): Promise<H
 
   return result;
 }
+
+export type StoreAiHumanSupportOutcome = "OPENED" | "ALREADY_OPEN" | "NO_SUPPORT_CHANNEL" | "FAILED";
+
+/**
+ * The store AI hands a LINE customer to a person through the same support case
+ * the Digital Butler flow opens when a customer chooses 「真人客服」: a support
+ * lead on the store's live flow, its manager notification and reminders, and the
+ * same pause / resume rules for the AI (see store-ai-line `humanSupportHold`).
+ * Any customer qualifies; membership or a booking is not required.
+ */
+export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTextMessage): Promise<StoreAiHumanSupportOutcome> {
+  try {
+    const senderIdHash = hashDigitalButlerSensitiveValue(input.senderId);
+    const openCase = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
+      status: { in: ["NEW", "CONTACTING", "QUOTED"] as ("NEW" | "CONTACTING" | "QUOTED")[] },
+      conversation: { provider: input.provider, senderIdHash } };
+    if (await prisma.digitalButlerLead.findFirst({ where: openCase, select: { id: true } })) return "ALREADY_OPEN";
+    const flow = await prisma.storeDigitalButlerFlow.findFirst({
+      where: { storeId: input.storeId, enabled: true, status: "PUBLISHED", currentPublishedVersionId: { not: null } },
+      orderBy: { updatedAt: "desc" }, select: { id: true, currentPublishedVersionId: true },
+    });
+    if (!flow?.currentPublishedVersionId) return "NO_SUPPORT_CHANNEL";
+    // The state the flow leaves when a customer chooses a person: a cancelled conversation.
+    const encrypted = encryptDigitalButlerValue(input.senderId);
+    const now = new Date();
+    await prisma.digitalButlerConversation.create({ data: {
+      storeId: input.storeId, flowId: flow.id, flowVersionId: flow.currentPublishedVersionId, provider: input.provider,
+      channelAccountId: input.channelAccountId, senderIdHash,
+      senderIdCiphertext: Uint8Array.from(encrypted.ciphertext), senderIdIv: Uint8Array.from(encrypted.iv),
+      senderIdAuthTag: Uint8Array.from(encrypted.authTag), senderIdKeyVersion: encrypted.keyVersion,
+      status: "CANCELLED", cancelledAt: now, expiresAt: now, currentStepKey: null,
+    } });
+    await recordHumanSupportHandoff(input);
+    return (await prisma.digitalButlerLead.findFirst({ where: openCase, select: { id: true } })) ? "OPENED" : "FAILED";
+  } catch (error) {
+    console.error("[HumanSupportHandoff] store AI handoff failed", { storeId: input.storeId,
+      error: error instanceof Error ? error.message : "Unknown error" });
+    return "FAILED";
+  }
+}
