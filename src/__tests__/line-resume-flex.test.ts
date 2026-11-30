@@ -45,3 +45,12 @@ it('resumes new store and central push/reply with only Flex payloads at the actu
  expect(fetch).toHaveBeenCalledTimes(4);
  for(const call of fetch.mock.calls){const body=JSON.parse(String((call as unknown as [string,RequestInit])[1].body));expect(body.messages).toMatchObject([{type:'flex',altText:'綁定已完成'}]);}
 });
+it('sends AI conversation replies as LINE native text on both store and central channels',async()=>{
+ vi.useFakeTimers();vi.setSystemTime(new Date('2026-10-30T15:00:00Z'));
+ for(const [key,value] of Object.entries({LINE_DELIVERY_RESUME_AT:'2026-10-30T14:00:00.000Z',VERCEL_ENV:'production',STORE_LINE_CONFIG_JSON:'',STORE_LINE_ADDITIONAL_CONFIG_JSON:'',LINE_HSINCHU_CHANNEL_ACCESS_TOKEN:'synthetic-store-token',STEAM_BUTLER_LINE_CHANNEL_ACCESS_TOKEN:'synthetic-central-token'}))vi.stubEnv(key,value);
+ const fetch=vi.fn(async()=>({ok:true,status:200,json:async()=>({})}));vi.stubGlobal('fetch',fetch);
+ const messages=[{type:'text' as const,text:'今天下午還有空位。\n預約：https://example.invalid/book'}];
+ const results=await Promise.all([replyMessage('store-hsinchu','reply',messages,{format:'native-text'}),replySteamButlerMessage('reply',messages,{format:'native-text'})]);
+ for(const result of results)expect(result.success).toBe(true);
+ for(const call of fetch.mock.calls){const body=JSON.parse(String((call as unknown as [string,RequestInit])[1].body));expect(body.messages).toEqual(messages);}
+});

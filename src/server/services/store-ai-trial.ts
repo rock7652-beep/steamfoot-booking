@@ -7,6 +7,7 @@ import { estimateBrandAiMicros } from "./brand-ai-pricing";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
+import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
@@ -90,10 +91,12 @@ export async function runStoreAiTrial(input: {
     ...storeAiTools(storeId, settings),
     ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
+    ...(verified ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+      session: verified.session, database }) : []),
   ];
   const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
     text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" }];
-  const { domain, captured } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools);
+  const { domain, captured } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   const answer = await selectBrandAiAnswer(
     message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
