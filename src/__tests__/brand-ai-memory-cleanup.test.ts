@@ -3,6 +3,7 @@ const mocks = vi.hoisted(() => ({ purge: vi.fn(), blocked: vi.fn() }));
 vi.mock("@/server/services/brand-ai-memory", () => ({
   purgeExpiredBrandMemory: mocks.purge,
 }));
+vi.mock("@/server/services/store-ai-line", () => ({ purgeExpiredStoreAiConversations: async () => 0 }));
 vi.mock("@/lib/runtime-env", () => ({
   isPreviewExternalIntegrationBlocked: mocks.blocked,
 }));

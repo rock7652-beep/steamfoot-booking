@@ -292,6 +292,7 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, destina
             messageId: event.message.id,
           },
           destination,
+          event.source?.type,
         );
       }
       break;
@@ -362,6 +363,7 @@ async function handleTextMessage(
   replyToken?: string,
   eventIdentity?: Parameters<typeof lineWebhookEventKey>[0],
   verifiedDestination?: string,
+  sourceType?: string,
 ) {
   console.log("[LINE] Text message received", { userId: maskLineUserId(lineUserId), storeId, textLength: text.length });
 
@@ -502,6 +504,20 @@ async function handleTextMessage(
     const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity);
     if (result?.handled && result.messages.length > 0) {
       await replyDigitalButlerMessages(storeId, replyToken, result, lineUserId);
+    }
+    // Store AI butler only answers what nothing above handled (including a
+    // Digital Butler conversation already handed to a human). Its gates (HQ
+    // eligibility, store switch, service hours, deployment stop) fail closed,
+    // leaving the previous behaviour unchanged.
+    // One-to-one chats only: never answer (or expose member data) in a group or room.
+    if (!result?.handled && eventIdentity.webhookEventId && sourceType === "user") {
+      try {
+        const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
+        const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId: eventIdentity.webhookEventId, sourceType });
+        if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
+      } catch {
+        console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));
+      }
     }
   }
 }

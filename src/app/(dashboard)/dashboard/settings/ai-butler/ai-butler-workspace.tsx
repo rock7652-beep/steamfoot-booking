@@ -2,9 +2,11 @@
 
 import { useState, useTransition, type ReactNode } from "react";
 import { NotificationSwitch } from "@/components/admin/notification-switch";
+import { DashboardLink } from "@/components/dashboard-link";
 import { ReminderSettingRow, ReminderSettingsList, ReminderSettingsScope, closeReminderRow } from "@/components/admin/reminder-settings-list";
 import {
-  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_LATE_CANCEL_POLICIES, AI_BUTLER_DEFAULT_NAME, AI_BUTLER_HOURS_LABEL, AI_BUTLER_KNOWLEDGE_FIELDS,
+  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_LATE_CANCEL_POLICIES,
+  AI_BUTLER_HANDOFF_IDLE_MAX, AI_BUTLER_HANDOFF_IDLE_MIN, AI_BUTLER_HANDOFF_IDLE_PRESETS, AI_BUTLER_DEFAULT_NAME, AI_BUTLER_HOURS_LABEL, AI_BUTLER_KNOWLEDGE_FIELDS,
   AI_BUTLER_KNOWLEDGE_MAX, AI_BUTLER_NAME_MAX, AI_BUTLER_STYLE_MAX,
   describeAiButlerHours, isAiButlerOnDuty,
   type AiButlerCustomWindow, type AiButlerHoursMode, type AiButlerSettings,
@@ -13,7 +15,7 @@ import type { AiButlerSettingsSnapshot } from "@/server/services/ai-butler-setti
 import { saveAiButlerSection } from "./actions";
 import { AiButlerTrialChat, type TrialToday } from "./ai-butler-trial-chat";
 
-type Section = "enabled" | "profile" | "serviceHours" | "capabilities" | "knowledge";
+type Section = "enabled" | "profile" | "serviceHours" | "capabilities" | "knowledge" | "humanHandoff";
 type DutyContext = Omit<Parameters<typeof isAiButlerOnDuty>[0], "settings">;
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 const inline = "min-h-11 rounded-lg border border-earth-300 px-3 text-sm";
@@ -28,7 +30,7 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
   const [pending, setPending] = useState<Section | null>(null);
   const [errors, setErrors] = useState<Partial<Record<Section, string>>>({});
   // Bumped only when that section itself saved: its draft syncs and the row collapses.
-  const [saved, setSaved] = useState<Record<Section, number>>({ enabled: 0, profile: 0, serviceHours: 0, capabilities: 0, knowledge: 0 });
+  const [saved, setSaved] = useState<Record<Section, number>>({ enabled: 0, profile: 0, serviceHours: 0, capabilities: 0, knowledge: 0, humanHandoff: 0 });
   const [, startTransition] = useTransition();
   const s = snapshot.settings;
 
@@ -63,7 +65,9 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
             <span role="status" className={`font-semibold ${s.enabled ? "text-green-700" : "text-earth-600"}`}>
               {s.enabled ? (onDuty ? "已開啟・目前在服務時段" : "已開啟・目前非服務時段") : "已關閉"}
             </span>
-            ・LINE 回覆尚未開放，目前開啟不會回覆顧客
+            {s.enabled
+              ? onDuty ? "・會回覆官方 LINE 上其他功能未處理的訊息" : "・非服務時段不回覆，維持原有 LINE 行為"
+              : "・目前不回覆官方 LINE 訊息"}
           </p>
           {errors.enabled ? <p role="alert" className="text-sm text-red-700">{errors.enabled}</p> : null}
         </div>
@@ -86,7 +90,8 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
             pending={pending === "knowledge"} error={errors.knowledge} resetToken={saved.knowledge}>
             <KnowledgeEditor savedVersion={saved.knowledge} settings={s} pending={pending === "knowledge"} onSave={(knowledge, done) => save("knowledge", { knowledge }, done)} />
           </ReminderSettingRow>
-          <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・AI 回覆尚未開放" : "尚未設定門市官方 LINE"}
+          <HandoffRow settings={s} pending={pending === "humanHandoff"} error={errors.humanHandoff} save={save} savedVersion={saved.humanHandoff} />
+          <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・開啟且在服務時段時，AI 回覆其他功能未處理的訊息；已綁定會員可查詢與處理本人預約" : "尚未設定門市官方 LINE，AI 無法在 LINE 服務"}
             control={<span className={`text-sm ${lineConnected ? "text-green-700" : "text-earth-500"}`}>{lineConnected ? "已串接" : "未串接"}</span>} />
           <ReminderSettingRow title="AI 試聊" description="以本店設定模擬顧客對話；不影響真實資料" action="開始試聊">
             <AiButlerTrialChat storeId={storeId} initialToday={trialToday} assistantName={s.assistantName ?? AI_BUTLER_DEFAULT_NAME} />
@@ -164,6 +169,53 @@ function HoursRow({ settings, pending, error, save, savedVersion }: { settings: 
         <p className="text-earth-500">AI 服務時間不等於可預約時間；預約仍依門市規則。門市開關關閉時，任何時段都不服務。</p>
       </fieldset>
       <Actions pending={pending} onSave={() => save("serviceHours", { serviceHours: { mode, custom: mode === "CUSTOM" ? custom : [] } })} />
+    </ReminderSettingRow>
+  );
+}
+
+function HandoffRow({ settings, pending, error, save, savedVersion }: { settings: AiButlerSettings; pending: boolean; error?: string; save: SaveFn; savedVersion: number }) {
+  const [draft, setDraft, dirty] = useSectionDraft(settings.humanHandoff, savedVersion);
+  const summary = settings.humanHandoff.resume === "MANUAL" ? "手動恢復：店長處理完成後恢復" : `自動恢復：顧客閒置 ${settings.humanHandoff.idleMinutes} 分鐘`;
+  return (
+    <ReminderSettingRow title="真人接手" description={summary} action="修改" pending={pending} error={error} dirty={dirty} resetToken={savedVersion}>
+      <div className="flex flex-col gap-3 text-sm">
+        <p className="text-earth-600">顧客透過數位管家要求真人客服後，AI 只暫停這位顧客，不影響其他顧客。恢復後仍依開關、服務時間與工作權限運作。</p>
+        <fieldset className="flex flex-col gap-1">
+          <legend className="sr-only">恢復方式</legend>
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="radio" name="handoff-resume" checked={draft.resume === "MANUAL"} onChange={() => setDraft({ ...draft, resume: "MANUAL" })} />
+            手動恢復：在「數位管家名單」把這位顧客的真人客服案件結案後恢復
+          </label>
+          <label className="flex min-h-11 items-center gap-2">
+            <input type="radio" name="handoff-resume" checked={draft.resume === "AUTO"} onChange={() => setDraft({ ...draft, resume: "AUTO" })} />
+            自動恢復：門市人員已接手後，顧客閒置一段時間再恢復
+          </label>
+        </fieldset>
+        {draft.resume === "AUTO" ? (
+          <div className="flex flex-col gap-2 pl-6">
+            <div className="flex flex-wrap items-center gap-2" role="group" aria-label="閒置分鐘快速選擇">
+              {AI_BUTLER_HANDOFF_IDLE_PRESETS.map((m) => (
+                <button key={m} type="button" onClick={() => setDraft({ ...draft, idleMinutes: m })} aria-pressed={draft.idleMinutes === m}
+                  className={`min-h-11 rounded-lg border px-3 ${draft.idleMinutes === m ? "border-primary-600 bg-primary-50 font-medium text-primary-700" : "border-earth-300 text-earth-700 hover:bg-earth-50"}`}>
+                  {m} 分鐘
+                </button>
+              ))}
+            </div>
+            <label className="flex flex-wrap items-center gap-2">
+              <span className="text-earth-600">自訂</span>
+              <input type="number" inputMode="numeric" min={AI_BUTLER_HANDOFF_IDLE_MIN} max={AI_BUTLER_HANDOFF_IDLE_MAX} value={draft.idleMinutes}
+                onChange={(e) => setDraft({ ...draft, idleMinutes: Number(e.target.value) })} className={`${inline} w-28`} aria-label="閒置分鐘" />
+              <span className="text-earth-600">分鐘（{AI_BUTLER_HANDOFF_IDLE_MIN}～{AI_BUTLER_HANDOFF_IDLE_MAX}）</span>
+            </label>
+            <p className="text-earth-500">
+              尚未有人處理的案件不會因逾時恢復；需在數位管家名單標記「聯繫中」或記錄聯繫後才開始計時，顧客每傳新訊息就重新計時。
+              在 LINE 官方帳號後台直接回覆顧客，系統無法偵測，不會延後計時。
+            </p>
+          </div>
+        ) : null}
+        <DashboardLink href="/dashboard/digital-butler/leads?handoff=waiting" className="inline-flex min-h-11 items-center self-start text-primary-700 underline">查看等待真人的顧客</DashboardLink>
+      </div>
+      <Actions pending={pending} onSave={() => save("humanHandoff", { humanHandoff: draft })} />
     </ReminderSettingRow>
   );
 }

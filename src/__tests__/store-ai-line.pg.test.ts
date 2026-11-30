@@ -1,0 +1,180 @@
+// Isolated acceptance of the store AI on the official LINE, on a disposable full-schema PostgreSQL.
+// Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
+import { afterAll, beforeEach, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/auth", () => ({ auth: async () => null }));
+vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
+vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => false }));
+vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false }));
+vi.mock("@/lib/line-config", () => ({
+  getLineConfigForStore: () => ({ accessToken: "synthetic", channelSecret: "local-only-store-secret", storeSlug: "ai-line", expectedBasicId: null }),
+  getSteamButlerLineAccessToken: () => null,
+}));
+
+const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
+process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const { prisma } = await import("@/lib/db");
+const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
+const { defaultAiButlerSettings, aiButlerCapabilitiesColumn } = await import("@/lib/ai-butler-settings");
+const { parseTaiwanDateToDbDate, toLocalDateStr } = await import("@/lib/date-utils");
+
+const STORE = "ai-line";
+const env = { BRAND_AI_ENABLED: "1", OPENAI_API_KEY: "synthetic" };
+const replies: { storeId: string; text: string }[] = [];
+const reply = vi.fn(async (storeId: string, _token: string, messages: { text?: string }[]) => {
+  replies.push({ storeId, text: messages[0].text ?? "" });
+  return { success: true as const };
+});
+const notices: { eventKey: string; needsManager: boolean }[] = [];
+const notify = vi.fn(async (event: { eventKey: string; needsManager: boolean }) => { notices.push(event); return { status: "sent" as const, sentCount: 1, failedCount: 0 }; });
+
+const message = (answer: string, sourceIds = ["store"]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 50 },
+  output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }] });
+const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => vi.fn<typeof fetch>()
+  .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "c1" }] }))
+  .mockResolvedValueOnce(message(finalText, ["tool-booking-change"]));
+
+async function seed(opts: { grant?: boolean; enabled?: boolean; hours?: object } = {}) {
+  await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
+  await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
+  await prisma.store.create({ data: { id: STORE, slug: STORE, name: "LINE 驗收店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
+  await prisma.user.create({ data: { id: "owner-u", email: "owner@example.invalid", name: "店長", role: "OWNER" } });
+  await prisma.staff.create({ data: { id: "staff-1", userId: "owner-u", storeId: STORE, displayName: "店長", isOwner: true } });
+  await prisma.user.create({ data: { id: "cust-u", email: "cust@example.invalid", name: "王小明", role: "CUSTOMER" } });
+  await prisma.customer.create({ data: { id: "cust-a", storeId: STORE, name: "王小明", phone: "0900000001", userId: "cust-u", lineUserId: "U-linked", lineLinkStatus: "LINKED" } });
+  await prisma.servicePlan.create({ data: { id: "plan-10", storeId: STORE, name: "10堂", category: "PACKAGE", price: 5990, sessionCount: 10 } });
+  await prisma.customerPlanWallet.create({ data: { id: "wallet-a", customerId: "cust-a", storeId: STORE, planId: "plan-10",
+    purchasedPrice: 5990, totalSessions: 10, remainingSessions: 5, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
+  if (opts.grant !== false) await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "ai_butler", status: "ENABLED" } });
+  const settings = { ...defaultAiButlerSettings(), lateCancelPolicy: "DEDUCT_WITH_MAKEUP" as const,
+    capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true } };
+  await prisma.storeAiButlerSetting.create({ data: { storeId: STORE, enabled: opts.enabled ?? true,
+    serviceHours: opts.hours ?? { mode: "ALWAYS", custom: [] }, capabilities: aiButlerCapabilitiesColumn(settings), knowledge: {} } });
+}
+async function lateBooking(id: string) {
+  const at = new Date(Date.now() + 3 * 3_600_000 + 8 * 3_600_000);
+  await prisma.booking.create({ data: { id, customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(at.toISOString().slice(0, 10)),
+    slotTime: `${String(at.getUTCHours()).padStart(2, "0")}:00`, revenueStaffId: "staff-1", customerPlanWalletId: "wallet-a" } });
+}
+let event = 0;
+const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`, sourceType = "user") =>
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never });
+
+beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); });
+afterAll(async () => { if (enabled) await prisma.$disconnect(); });
+
+it.skipIf(!enabled)("keeps the existing LINE behaviour when the store switch, HQ eligibility or service hours say no", async () => {
+  const transport = vi.fn<typeof fetch>(async () => message("你好"));
+  await seed({ enabled: false });
+  expect(await send("U-linked", "你好", transport)).toBe("NOT_SERVING");
+  await seed({ grant: false });
+  expect(await send("U-linked", "你好", transport)).toBe("NOT_SERVING");
+  const day = new Date(Date.now() + 8 * 3_600_000).getUTCDay();
+  await seed({ hours: { mode: "CUSTOM", custom: [{ weekday: (day + 3) % 7, start: "09:00", end: "10:00" }] } });
+  expect(await send("U-linked", "你好", transport)).toBe("NOT_SERVING");
+  expect(transport).not.toHaveBeenCalled();
+  expect(reply).not.toHaveBeenCalled();
+  expect(await prisma.storeAiTrialLog.count()).toBe(0);
+});
+
+it.skipIf(!enabled)("answers an unlinked LINE user with general help only (no personal tools)", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("您好，歡迎詢問營業時間與方案。"));
+  expect(await send("U-stranger", "你們幾點開", transport)).toBe("REPLIED");
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect((body.tools ?? []).map((t: { name: string }) => t.name)).toEqual(["get_available_slots"]);
+  expect(JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text).toContain("尚未綁定本店會員");
+  expect(replies).toEqual([{ storeId: STORE, text: "您好，歡迎詢問營業時間與方案。" }]);
+  expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ channel: "LINE", outcome: "ANSWER", diagnostics: expect.objectContaining({ delivered: true, verifiedCustomer: false }) });
+});
+
+it.skipIf(!enabled)("a linked member: preview in one message, confirm in the next, store work done once, manager notified", async () => {
+  await seed();
+  await lateBooking("bk-line");
+  expect(await send("U-linked", "我今天臨時不能去", toolTurn("report_cannot_attend", { bookingId: "bk-line", confirm: false }, "會記為未到扣堂並發 7 天補課券，確認嗎？"))).toBe("REPLIED");
+  const state = await prisma.storeAiConversation.findFirst();
+  expect(JSON.stringify(state)).not.toContain("U-linked"); // no LINE userId stored
+  expect(state!.state).toMatchObject({ session: { pending: { bookingId: "bk-line", action: "NO_SHOW_MAKEUP" } } });
+
+  expect(await send("U-linked", "確認", toolTurn("report_cannot_attend", { bookingId: "bk-line", confirm: true }, "已為您處理：扣堂並發放 7 天補課券。"))).toBe("REPLIED");
+  expect(await prisma.booking.findUnique({ where: { id: "bk-line" } })).toMatchObject({ bookingStatus: "NO_SHOW", noShowMakeupGranted: true });
+  expect((await prisma.customerPlanWallet.findUnique({ where: { id: "wallet-a" } }))!.remainingSessions).toBe(4);
+  expect(await prisma.makeupCredit.count({ where: { originalBookingId: "bk-line" } })).toBe(1);
+  expect(notices).toMatchObject([{ eventKey: "ai-booking:bk-line:NO_SHOW_MAKEUP", needsManager: false }]);
+  expect(replies.at(-1)!.text).toContain("已為您處理");
+  expect(await prisma.storeAiTrialLog.count({ where: { channel: "LINE" } })).toBe(2);
+});
+
+it.skipIf(!enabled)("processes a redelivered LINE event once", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-stranger", "你好", transport, "evt-dup")).toBe("REPLIED");
+  expect(await send("U-stranger", "你好", transport, "evt-dup")).toBe("DUPLICATE");
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(reply).toHaveBeenCalledTimes(1);
+});
+
+it.skipIf(!enabled)("records a failed LINE reply and does not advance the conversation", async () => {
+  await seed();
+  reply.mockImplementationOnce(async () => ({ success: false as never }));
+  expect(await send("U-stranger", "你好", vi.fn<typeof fetch>(async () => message("您好")))).toBe("REPLY_FAILED");
+  expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ delivered: false }) });
+  expect(await prisma.storeAiConversation.count()).toBe(0);
+});
+
+it.skipIf(!enabled)("never answers in a LINE group or room, even for a linked member (Codex P1)", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  for (const type of ["group", "room"]) expect(await send("U-linked", "我的預約", transport, `evt-${type}`, type)).toBe("NOT_SERVING");
+  expect(transport).not.toHaveBeenCalled();
+  expect(reply).not.toHaveBeenCalled();
+});
+
+async function supportCase(status: "NEW" | "CONTACTING" | "WON") {
+  const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "名單收集" } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "fv-1", storeId: STORE, flowId: "flow-1", version: 1, definition: {} } });
+  await prisma.digitalButlerConversation.create({ data: { id: "conv-1", storeId: STORE, flowId: "flow-1", flowVersionId: "fv-1", provider: "LINE",
+    channelAccountId: "dest", senderIdHash: hashDigitalButlerSensitiveValue("U-linked"), status: "CANCELLED", expiresAt: new Date(Date.now() + 3_600_000) } });
+  await prisma.digitalButlerLead.create({ data: { id: "lead-1", storeId: STORE, flowId: "flow-1", conversationId: "conv-1",
+    completionActionKey: "__human_support_handoff__", submittedAnswers: {}, status } });
+}
+async function setHandoff(resume: "MANUAL" | "AUTO", idleMinutes = 30) {
+  const row = await prisma.storeAiButlerSetting.findUniqueOrThrow({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: {
+    ...(row.capabilities as object), human_handoff_resume: resume, human_handoff_idle_minutes: idleMinutes } } });
+}
+
+it.skipIf(!enabled)("manual resume: silent for this customer until staff close the support case", async () => {
+  await seed();
+  await supportCase("CONTACTING");
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF");
+  expect(await send("U-stranger", "請問一下", transport)).toBe("REPLIED"); // other customers unaffected
+  await prisma.digitalButlerLead.update({ where: { id: "lead-1" }, data: { status: "WON" } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
+});
+
+it.skipIf(!enabled)("auto resume: a case nobody picked up never times out", async () => {
+  await seed();
+  await setHandoff("AUTO", 5);
+  await supportCase("NEW");
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalButlerLead" SET "updatedAt" = now() - interval '3 days'`);
+  expect(await send("U-linked", "還在嗎", vi.fn<typeof fetch>(async () => message("您好")))).toBe("HUMAN_HANDOFF");
+});
+
+it.skipIf(!enabled)("auto resume: after staff picked it up, resumes once the customer is idle; new messages restart the timer", async () => {
+  await seed();
+  await setHandoff("AUTO", 5);
+  await supportCase("CONTACTING");
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalButlerLead" SET "updatedAt" = now() - interval '10 minutes'`);
+  // A customer message while held restarts the timer (state.lastCustomerAt).
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await prisma.storeAiConversation.create({ data: { scopeKey: storeAiScopeKey(STORE, "U-linked"), storeId: STORE,
+    state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: Date.now() - 60_000 }, expiresAt: new Date(Date.now() + 3_600_000) } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF"); // 1 minute idle < 5
+  await prisma.storeAiConversation.updateMany({ data: { state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: Date.now() - 6 * 60_000 } } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED"); // 6 minutes idle >= 5
+});
