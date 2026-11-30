@@ -196,3 +196,15 @@ it("replays reasoning items with tool outputs and requests encrypted reasoning f
   expect(types).toEqual(["reasoning", "function_call", "function_call_output"]);
   expect(second.input[1]).toEqual(reasoningItem);
 });
+
+it("keeps simulation wording to the trial; the official LINE is real service", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const trial = storeDialogueInstructions(settings, "暖暖蒸足", "TRIAL");
+  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE");
+  expect(trial).toContain("正式服務時會先核對身分");
+  expect(line).not.toContain("正式服務時會先核對身分");
+  expect(line).toContain("正式服務，不是試聊或模擬");
+  // Details already given in the conversation are reused, in both modes.
+  for (const text of [trial, line]) expect(text).toContain("直接使用，只詢問缺少的必要資料");
+});

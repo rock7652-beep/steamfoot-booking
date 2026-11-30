@@ -9,6 +9,7 @@ import { isStaffRole } from "@/lib/permissions";
 import { resolveCentralMemberCustomerForStore } from "@/server/services/central-member-resolver";
 import { VIEWED_STORE_COOKIE_NAME } from "@/lib/store-view-mode-constants";
 import { registerAuditActor } from "@/server/services/audit-actor-context";
+import { verifiedChannelCustomer } from "@/lib/verified-channel-customer";
 
 // ============================================================
 // Session helpers
@@ -233,7 +234,7 @@ export async function requireHqStoreSwitchActor() {
   return user;
 }
 
-export const getCurrentUser = cache(() => memoizeReadRequest("session.current-user", async () => {
+const getSessionCurrentUser = cache(() => memoizeReadRequest("session.current-user", async () => {
   const user = await getAuthenticatedUser();
   if (!user) return null;
   if (user.role === "ADMIN") {
@@ -248,6 +249,16 @@ export const getCurrentUser = cache(() => memoizeReadRequest("session.current-us
   }
   return registerAuditActor(user);
 }));
+
+/**
+ * 目前使用者。伺服器已驗證的通路顧客（例如官方 LINE 已綁定會員，見
+ * verified-channel-customer）只在該範圍內以本人顧客身分執行，不經 cookie session。
+ */
+export async function getCurrentUser() {
+  const channel = verifiedChannelCustomer();
+  if (channel) return registerAuditActor(channel);
+  return getSessionCurrentUser();
+}
 
 /** 取得 session；若未登入拋出 UNAUTHORIZED */
 export async function requireSession() {
