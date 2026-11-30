@@ -42,6 +42,7 @@ export async function resolveScheduleCharge(tx:Prisma.TransactionClient,storeId:
  const storeRule = music && music.length ? await tx.courseBookingRule.findUnique({where:{storeId}}) : null;
  const quote=quoteCourseCharge(settings,input.isTrial,input.open,input.defaultTrialPrice);
  const captured=music&&music.length?captureTrialFeeBase(storeRule?.musicTrialFeeBasis,settings.trialFeeBasis,quote.trialPrice??input.defaultTrialPrice,plan.price):null;
+ if(captured?.basis==='REGULAR_PRICE'&&settings.kind!=='single')throw new AppError('VALIDATION','依單次課原價拆帳時，請選擇單次收費方式');
  const trialFeeBasis=captured?.basis;
  const trialFeeBase=captured?.basis==='REGULAR_PRICE'?captured.base:undefined;
  return {snapshot:{planId:plan.id,name:plan.name,price:plan.price,...(trialFeeBasis?{trialFeeBasis}:{}),...(trialFeeBase!==undefined?{trialFeeBase}:{}),storeCost:plan.storeCost,settings,trialPrice:input.open?input.defaultTrialPrice:input.isTrial?quote.trialPrice:settings.kind==='single'?settings.trialPrice:null,isTrial:input.isTrial},...quote,duration:input.open||settings.kind==='plan'?input.durationMinutes:quote.duration};

@@ -42,6 +42,9 @@ it('fitness captures the store default and a per-charge exception',async()=>{
  tx.coursePointPlan.findFirst.mockResolvedValue({...plan,chargeSettings:{...settings,trialFeeBasis:'TRIAL_PRICE'} as typeof settings});
  tx.$queryRaw.mockResolvedValueOnce([{id:'teacher',qualificationIds:['dance']}]).mockResolvedValueOnce([{id:'fitness-grant'}]);
  expect((await resolveScheduleCharge(tx as unknown as Prisma.TransactionClient,'store',input))?.snapshot).toMatchObject({trialPrice:800,trialFeeBasis:'TRIAL_PRICE'});
+ tx.coursePointPlan.findFirst.mockResolvedValue({...plan,chargeSettings:{...settings,kind:'plan',trialPrice:null} as unknown as typeof settings});
+ tx.$queryRaw.mockResolvedValueOnce([{id:'teacher',qualificationIds:['dance']}]).mockResolvedValueOnce([{id:'fitness-grant'}]);
+ await expect(resolveScheduleCharge(tx as unknown as Prisma.TransactionClient,'store',{...input,open:true})).rejects.toThrow('請選擇單次收費方式');
  tx.courseBookingRule.findUnique.mockResolvedValue({musicTrialFeeBasis:'REGULAR_PRICE'});
  await expect(resolveScheduleCharge(tx as unknown as Prisma.TransactionClient,'store',{...input,chargePlanId:undefined})).rejects.toThrow('請先選擇單次收費方式');
 });
