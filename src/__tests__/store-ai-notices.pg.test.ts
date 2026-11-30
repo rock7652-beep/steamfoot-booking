@@ -58,3 +58,15 @@ it.skipIf(!enabled)("a manager request shows the customer and request, opens its
   expect(again.success && again.items.find((n) => n.kind === "SUPPORT")!.customerName).toContain("王小明｜顧客需求");
   expect((sent.mock.calls as unknown as [{ eventKey: string }][]).map(([e]) => e.eventKey)).toEqual(["ai-request:bk:1:r2", "ai-request:bk:1:r2"]);
 });
+
+it.skipIf(!enabled)("a member without a login account still gets an actionable item, without inventing an audit actor (Codex P2)", async () => {
+  await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
+  const sent = vi.fn(async () => ({ status: "sent" as const, sentCount: 1, failedCount: 0 }));
+  await askStoreManager({ storeId: STORE, storeSlug: STORE, eventKey: "ai-late:bk:15", bookingId: "bk", customerName: "王小明",
+    bookingDate: "2026-12-01", slotTime: "15:00", reason: "顧客告知約晚到 15 分鐘", outcome: "AI 未變更預約", actorUserId: null, notify: sent as never });
+  const read = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
+  const item = read.success ? read.items.find((n) => n.kind === "SUPPORT") : undefined;
+  expect(item).toMatchObject({ targetId: "bk" });
+  expect(item!.customerName).toBe("王小明｜顧客告知約晚到 15 分鐘，請門市安排");
+  expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_MANAGER_REQUEST", targetId: "bk", afterJson: { path: ["eventKey"], equals: "ai-late:bk:15" } } })).toBe(0);
+});

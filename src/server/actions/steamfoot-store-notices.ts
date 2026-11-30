@@ -20,6 +20,14 @@ async function scope(storeId:string,permission:"booking.read"|"booking.update"|"
 }
 /** Requests the store AI handed to the manager point at a booking: show the customer and the
  * request (kept in the audit log), so the item is useful even if its LINE notice was not delivered. */
+/** Without an audit entry (e.g. a LINE member with no login account), the request's own identity still says what it is. */
+function aiRequestFromKey(key:string){
+ const late=/^ai-late:[^:]+:(\d+)/.exec(key);if(late)return `顧客告知約晚到 ${late[1]} 分鐘，請門市安排`;
+ if(key.startsWith('ai-late:'))return '顧客告知會晚到，請門市安排';
+ const people=/^ai-people-request:[^:]+:(\d+)-(\d+)/.exec(key);if(people)return `顧客希望人數由 ${people[1]} 位改為 ${people[2]} 位，請店長決定`;
+ if(key.startsWith('ai-booking:'))return '顧客表示臨時無法前來，請店長決定';
+ return '顧客提出預約調整需求，詳情請查看與顧客的對話';
+}
 async function describeAiManagerRequests(storeId:string,rows:Array<{kind:string;targetId?:string|null;customerName:string}>){
  const ai=rows.filter(n=>n.kind==='SUPPORT'&&n.targetId&&n.customerName.startsWith('eventKey:'));
  if(!ai.length)return;
@@ -31,7 +39,7 @@ async function describeAiManagerRequests(storeId:string,rows:Array<{kind:string;
  const names=new Map(bookings.map(b=>[b.id,b.customer.name]));
  for(const n of ai){
   const key=n.customerName.slice(9);
-  const summary=audits.find(a=>a.targetId===n.targetId&&(a.afterJson as {eventKey?:string}|null)?.eventKey===key)?.summary;
+  const summary=audits.find(a=>a.targetId===n.targetId&&(a.afterJson as {eventKey?:string}|null)?.eventKey===key)?.summary??aiRequestFromKey(key);
   n.customerName=`${names.get(n.targetId!)??'顧客'}${summary?`｜${summary.slice(0,120)}`:''}`;
  }
 }
