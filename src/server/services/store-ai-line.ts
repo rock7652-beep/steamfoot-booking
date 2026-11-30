@@ -16,6 +16,8 @@ import { readAiButlerSettings } from "./ai-butler-settings";
 import { runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
 import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
+import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY } from "./human-support-handoff";
+import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 
 const STATE_TTL_MS = 30 * 60_000;
 const TURN_CHARS = 500;
@@ -55,6 +57,22 @@ export async function storeAiLineGate(storeId: string, env: BrandAiEnv, database
   return onDuty ? settings : null;
 }
 
+/** Human support requested via the Digital Butler and still open (NEW/CONTACTING) within 24 hours. */
+export async function awaitingHumanSupport(storeId: string, lineUserId: string, database = prisma) {
+  let senderIdHash: string;
+  // Without the Digital Butler key no handoff can exist, so nothing to wait for.
+  try { senderIdHash = hashDigitalButlerSensitiveValue(lineUserId); } catch { return false; }
+  const lead = await database.digitalButlerLead.findFirst({
+    where: {
+      storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: { in: ["NEW", "CONTACTING"] },
+      updatedAt: { gte: new Date(Date.now() - 24 * 3_600_000) },
+      conversation: { provider: "LINE", senderIdHash },
+    },
+    select: { id: true },
+  });
+  return Boolean(lead);
+}
+
 export type StoreAiLineOutcome = "NOT_SERVING" | "DUPLICATE" | "LIMITED" | "REPLIED" | "REPLY_FAILED" | "ERROR";
 
 /**
@@ -65,13 +83,18 @@ export type StoreAiLineOutcome = "NOT_SERVING" | "DUPLICATE" | "LIMITED" | "REPL
  */
 export async function handleStoreAiLineText(input: {
   storeId: string; lineUserId: string; text: string; replyToken: string; webhookEventId: string;
+  /** LINE event source type; only one-to-one chats ("user") are served. */
+  sourceType?: string;
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
 }): Promise<StoreAiLineOutcome> {
   const { storeId, lineUserId, replyToken, webhookEventId, env = process.env, database = prisma, reply = replyMessage } = input;
   const text = input.text.trim();
+  if (input.sourceType !== "user") return "NOT_SERVING";
   if (!text || text.length > 500 || !webhookEventId || webhookEventId.length > 200) return "NOT_SERVING";
   if (!(await storeAiLineGate(storeId, env, database))) return "NOT_SERVING";
+  // A customer waiting for human support is the staff's: the AI stays silent.
+  if (await awaitingHumanSupport(storeId, lineUserId, database)) return "NOT_SERVING";
 
   const store = await database.store.findUnique({ where: { id: storeId }, select: { slug: true } });
   if (!store) return "NOT_SERVING";

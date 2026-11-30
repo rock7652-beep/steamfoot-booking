@@ -748,6 +748,8 @@ CS-18 兩次皆已發出，各保留一筆呼叫。首答有 2,787 input／361 o
   - HQ `ai_butler` 資格與蒸足模組；
   - 門市 AI 開關與服務時間（含營業時間、公休、跨午夜）。
 - **身分**：沿用既有 LINE 會員綁定（webhook 已驗簽，`Customer.lineUserId` 加上 `lineLinkStatus=LINKED`，每店唯一）。已綁定會員可用本人工具；未綁定只做一般諮詢，並提示先完成綁定或聯繫門市。
+- **只服務一對一聊天**：`source.type=user`；群組與聊天室不回覆，避免會員資料出現在群組（Codex P1）。
+- **真人客服優先**：24 小時內有尚未結案（NEW／CONTACTING）的數位管家真人客服請求時，AI 不回覆，交給門市人員（Codex P2）。
 - **對話脈絡與待確認店務**：新表 `StoreAiConversation`。
   - scopeKey 是以門市自己的 LINE channel secret 計算的 HMAC，不保存 userId，每店隔離；最近 6 句，30 分鐘到期。
   - 以 revision 防止並發覆寫；過期資料併入既有品牌記憶清除排程。
@@ -769,7 +771,8 @@ CS-18 兩次皆已發出，各保留一筆呼叫。首答有 2,787 input／361 o
   - 第二則確認後完成未到扣堂與 7 天補課券，堂數 5 → 4，店長收到通知，回覆「已為您處理」。
 - 同一 LINE 事件重送：只呼叫模型與回覆一次。
 - LINE 回覆失敗：紀錄 delivered=false，對話狀態不前進。
-- 連同 3b／3c 共 13 個情境通過；相關單元、webhook、LINE、booking、品牌測試共 3,437 項通過。
+- 群組／聊天室不回覆；等待真人客服時 AI 靜默，結案後恢復。
+- 連同 3b／3c 共 15 個情境通過；相關單元、webhook、LINE、booking、品牌測試共 3,437 項通過。
 
 ### 正式上線前（集中部署與驗收）
 1. 套用正式 migration `20261130150000_store_ai_line`（需授權）。

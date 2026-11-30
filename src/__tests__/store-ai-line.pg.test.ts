@@ -12,6 +12,7 @@ vi.mock("@/lib/line-config", () => ({
 }));
 
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
+process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const { prisma } = await import("@/lib/db");
 const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
 const { defaultAiButlerSettings, aiButlerCapabilitiesColumn } = await import("@/lib/ai-butler-settings");
@@ -57,8 +58,8 @@ async function lateBooking(id: string) {
     slotTime: `${String(at.getUTCHours()).padStart(2, "0")}:00`, revenueStaffId: "staff-1", customerPlanWalletId: "wallet-a" } });
 }
 let event = 0;
-const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`) =>
-  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, env, transport, reply: reply as never, notify: notify as never });
+const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`, sourceType = "user") =>
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never });
 
 beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
@@ -120,4 +121,28 @@ it.skipIf(!enabled)("records a failed LINE reply and does not advance the conver
   expect(await send("U-stranger", "你好", vi.fn<typeof fetch>(async () => message("您好")))).toBe("REPLY_FAILED");
   expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ delivered: false }) });
   expect(await prisma.storeAiConversation.count()).toBe(0);
+});
+
+it.skipIf(!enabled)("never answers in a LINE group or room, even for a linked member (Codex P1)", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  for (const type of ["group", "room"]) expect(await send("U-linked", "我的預約", transport, `evt-${type}`, type)).toBe("NOT_SERVING");
+  expect(transport).not.toHaveBeenCalled();
+  expect(reply).not.toHaveBeenCalled();
+});
+
+it.skipIf(!enabled)("stays silent while the customer waits for human support (Codex P2)", async () => {
+  await seed();
+  const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "名單收集" } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "fv-1", storeId: STORE, flowId: "flow-1", version: 1, definition: {} } });
+  await prisma.digitalButlerConversation.create({ data: { id: "conv-1", storeId: STORE, flowId: "flow-1", flowVersionId: "fv-1", provider: "LINE",
+    channelAccountId: "dest", senderIdHash: hashDigitalButlerSensitiveValue("U-linked"), status: "CANCELLED", expiresAt: new Date(Date.now() + 3_600_000) } });
+  await prisma.digitalButlerLead.create({ data: { storeId: STORE, flowId: "flow-1", conversationId: "conv-1",
+    completionActionKey: "__human_support_handoff__", submittedAnswers: {}, status: "NEW" } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-linked", "請問一下", transport)).toBe("NOT_SERVING");
+  // Once staff close it, the AI may help again.
+  await prisma.digitalButlerLead.updateMany({ data: { status: "WON" } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
 });
