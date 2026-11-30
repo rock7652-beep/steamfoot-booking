@@ -113,6 +113,8 @@ it.skipIf(!enabled)("processes a redelivered LINE event once", async () => {
   expect(await send("U-stranger", "你好", transport, "evt-dup")).toBe("DUPLICATE");
   expect(transport).toHaveBeenCalledTimes(1);
   expect(reply).toHaveBeenCalledTimes(1);
+  // AI conversation is sent as LINE native text, never converted to the system Flex card.
+  expect(reply).toHaveBeenCalledWith(STORE, "rt", [{ type: "text", text: "您好" }], { format: "native-text" });
 });
 
 it.skipIf(!enabled)("records a failed LINE reply and does not advance the conversation", async () => {
