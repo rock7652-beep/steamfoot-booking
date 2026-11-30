@@ -93,7 +93,8 @@ export function storeAiBookingTools(input: {
   const tools: AiDialogueTool[] = [];
   const caps = settings.capabilities;
   type Kind = "CREATE" | "RESCHEDULE" | "PEOPLE";
-  type Details = { bookingId?: string; date: string; time: string; people: number };
+  /** `from`: the booking's headcount when previewed; a different headcount needs a fresh confirmation. */
+  type Details = { bookingId?: string; date: string; time: string; people: number; from?: number };
   // LINE runs in a Route Handler: use the existing route-compatible cache invalidation.
   const asCustomer = <T>(work: () => Promise<T>) => runAsVerifiedChannelCustomer(
     { userId: customer.userId!, customerId: customer.customerId, name: customer.name, storeId, storeSlug },
@@ -101,7 +102,7 @@ export function storeAiBookingTools(input: {
   const same = (kind: Kind, d: Details) => {
     const p = session.pendingBooking;
     return !!p && p.kind === kind && p.bookingId === d.bookingId && p.date === d.date && p.time === d.time
-      && p.people === d.people && now() - p.at <= CONFIRM_TTL_MS;
+      && p.people === d.people && p.from === d.from && now() - p.at <= CONFIRM_TTL_MS;
   };
   /** Confirmed in a later message than the preview of the very same details. */
   const confirmedEarlier = (kind: Kind, d: Details) => same(kind, d) && session.pendingBooking!.turn < session.turn;
@@ -296,7 +297,19 @@ export function storeAiBookingTools(input: {
         if (adding ? !caps.create_booking : !caps.cancel_booking) return toManager("門市未授權 AI 處理");
         // Fewer people close to the start follows the store's late-cancel rules: the manager decides.
         if (!adding && !free) return toManager(`開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內減少人數，依門市規則處理`);
-        const details = { bookingId: booking.id, date, time: booking.slotTime, people };
+        const details = { bookingId: booking.id, date, time: booking.slotTime, people, from: booking.people };
+        if (adding) {
+          // The same customer booking gates as a new booking: store open, subscription writable,
+          // and seats available in the customer's own booking view (window, cutoff, duty, capacity).
+          const { isStoreSubscriptionWriteBlocked } = await import("@/lib/subscription-guard");
+          const { slots } = await computeDaySlots(storeId, date, { customer: true, allowPast: false });
+          const seats = slots.find((s) => s.startTime === booking.slotTime)?.available ?? 0;
+          if (await isStoreSubscriptionWriteBlocked(storeId))
+            return { text: JSON.stringify({ executed: false, error: "STORE_NOT_ACCEPTING", reason: "門市目前無法新增預約，請聯繫門市", ...change }) };
+          if (seats < people - booking.people)
+            return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", seatsLeft: seats, reason: "此時段名額不足或目前不開放預約", ...change,
+              otherSlots: slots.filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12) }) };
+        }
         if (!(confirm === true && (free || confirmedEarlier("PEOPLE", details)))) {
           remember("PEOPLE", details);
           return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change }) };
@@ -382,7 +395,7 @@ export function storeAiBookingTools(input: {
         const [{ isStoreSubscriptionWriteBlocked }, { checkBookingLimit }] = await Promise.all([import("@/lib/subscription-guard"), import("@/lib/shop-config")]);
         if (await isStoreSubscriptionWriteBlocked(storeId) || !(await checkBookingLimit(storeId)).allowed)
           return { text: JSON.stringify({ executed: false, error: "STORE_NOT_ACCEPTING", reason: "門市目前無法新增預約，請聯繫門市", ...change }) };
-        const details = { bookingId: booking.id, date, time, people };
+        const details = { bookingId: booking.id, date, time, people, from: booking.people };
         if (!(confirm === true && (freelyUndoable(date, time) || confirmedEarlier("PEOPLE", details)))) {
           remember("PEOPLE", details);
           return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change }) };

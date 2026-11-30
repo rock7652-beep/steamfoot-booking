@@ -269,7 +269,7 @@ it.skipIf(!enabled)("adding a companion reserves a plan session within the slot'
     slotTime: "15:00", people: 2, revenueStaffId: "staff-1", bookingStatus: "PENDING" } }); // capacity 4: 2 seats left
   const tooMany = multiTurn([["change_booking_people", { bookingId: "bk-one", people: 4, confirm: true }]], "名額不足。");
   await turnN({ turn: 0 }, tooMany, "再加三位");
-  expect(allOutputs(tooMany)[0]).toMatchObject({ executed: false, reason: "此時段名額不足" });
+  expect(allOutputs(tooMany)[0]).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE", seatsLeft: 1 });
   const add = multiTurn([["change_booking_people", { bookingId: "bk-one", people: 2, confirm: true }]], "已為您增加一位。");
   await turnN({ turn: 0 }, add, "多一位朋友");
   expect(allOutputs(add)[0]).toMatchObject({ executed: true, from: 1, to: 2 });
@@ -333,4 +333,42 @@ it.skipIf(!enabled)("a repeated partial move retries a failed notification witho
   expect(notices[0].eventKey).toBe(`ai-move:bk-m:${allOutputs(first)[0].newBookingId}`);
   expect(await prisma.booking.findUnique({ where: { id: "bk-m" } })).toMatchObject({ people: 1 });
   expect(await prisma.booking.count()).toBe(2);
+});
+
+it.skipIf(!enabled)("adding people follows the same store gates as a new booking; removing people still works (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-g", 2);
+  await prisma.store.update({ where: { id: STORE }, data: { operatingStatus: "PAUSED" } });
+  const add = multiTurn([["change_booking_people", { bookingId: "bk-g", people: 3, confirm: true }]], "目前無法加人。");
+  await turnN({ turn: 0 }, add, "多一位");
+  expect(allOutputs(add)[0]).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE" });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-g" } })).toMatchObject({ people: 2 });
+  const less = multiTurn([["change_booking_people", { bookingId: "bk-g", people: 1, confirm: true }]], "已調整為一位。");
+  await turnN({ turn: 0 }, less, "少一位");
+  expect(allOutputs(less)[0]).toMatchObject({ executed: true, to: 1 });
+});
+
+it.skipIf(!enabled)("a confirmation is bound to the headcount the customer saw (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await prisma.businessHours.updateMany({ where: { storeId: STORE }, data: { openTime: "00:00", closeTime: "23:59", defaultCapacity: 6 } });
+  const soon = new Date(Date.now() + 4 * 3_600_000 + 8 * 3_600_000);
+  const date = soon.toISOString().slice(0, 10), time = `${String(soon.getUTCHours()).padStart(2, "0")}:00`;
+  await reserve("bk-c", 3, {}, date, time);
+  const session = { turn: 0 };
+  const ask = multiTurn([["change_booking_people", { bookingId: "bk-c", people: 4, confirm: true }]], "開始前 12 小時內，確認要加一位嗎？");
+  await turnN(session, ask, "再加一位");
+  expect(allOutputs(ask)[0]).toMatchObject({ executed: false, needsCustomerConfirmation: true, from: 3, to: 4 });
+  // Staff reduce the booking to one person before the customer confirms.
+  await prisma.booking.update({ where: { id: "bk-c" }, data: { people: 1 } });
+  const reserved = await prisma.walletSession.findMany({ where: { bookingId: "bk-c" }, orderBy: { sessionNo: "desc" }, take: 2 });
+  for (const s of reserved) await prisma.walletSession.update({ where: { id: s.id }, data: { status: "AVAILABLE", bookingId: null, reservedAt: null } });
+  const confirm = multiTurn([["change_booking_people", { bookingId: "bk-c", people: 4, confirm: true }]], "人數有變動，請再確認。");
+  await turnN(session, confirm, "好");
+  expect(allOutputs(confirm)[0]).toMatchObject({ executed: false, needsCustomerConfirmation: true, from: 1, to: 4 });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-c" } })).toMatchObject({ people: 1 });
+  // Confirming what was shown now (1 → 4) in a later message executes it.
+  const ok = multiTurn([["change_booking_people", { bookingId: "bk-c", people: 4, confirm: true }]], "已調整為四位。");
+  await turnN(session, ok, "好，四位");
+  expect(allOutputs(ok)[0]).toMatchObject({ executed: true, from: 1, to: 4 });
+  expect(await prisma.walletSession.count({ where: { bookingId: "bk-c", status: "RESERVED" } })).toBe(4);
 });
