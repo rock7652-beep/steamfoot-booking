@@ -4,7 +4,7 @@ import { AppError } from "@/lib/errors";
 import { NO_SHOW_MAKEUP_VALID_DAYS, type NoShowChoice } from "@/lib/booking-constants";
 import { createFinancialTransaction } from "./financial-transaction";
 import { allocateSessionsFefo, completeSessions, partialReleaseSessions, releaseSessions } from "./wallet-session";
-import { PENDING_STATUSES } from "@/lib/booking-constants";
+import { CUSTOMER_RESCHEDULE_LIMIT, PENDING_STATUSES } from "@/lib/booking-constants";
 import { applySlotOverrides, loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { isWalletUsableForServiceDate } from "@/lib/wallet-booking-integrity";
 import { acquireBookingSlotLocks, bookingSlotTimeVariants } from "./booking-slot-lock";
@@ -367,8 +367,10 @@ export async function executeSteamSplitMove(
     await tx.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
     const current = await tx.booking.findUnique({ where: { id: bookingId }, select: {
       bookingDate: true, slotTime: true, people: true, bookingStatus: true, bookingType: true, isMakeup: true, customerPlanWalletId: true,
-      _count: { select: { makeupCreditLinks: true } } } });
+      customerRescheduleCount: true, _count: { select: { makeupCreditLinks: true } } } });
     if (!current || !(PENDING_STATUSES as readonly string[]).includes(current.bookingStatus)) throw new AppError("CONFLICT", "預約已結束或已取消");
+    // A partial move is a customer reschedule for the people who move: same limit as a whole reschedule.
+    if (current.customerRescheduleCount >= CUSTOMER_RESCHEDULE_LIMIT) throw new AppError("BUSINESS_RULE", "這筆預約已改期過，需由門市協助調整");
     if (current.bookingDate.getTime() !== expected.bookingDate.getTime() || current.slotTime !== expected.slotTime || current.people !== expected.people)
       throw new AppError("CONFLICT", "預約已被其他操作更新，請重新確認");
     if (current.bookingType !== "PACKAGE_SESSION" || current.isMakeup || current._count.makeupCreditLinks > 0 || !current.customerPlanWalletId)
@@ -387,6 +389,10 @@ export async function executeSteamSplitMove(
     const occupied = await tx.booking.aggregate({ where: { storeId: booking.storeId, bookingDate: toDate,
       slotTime: { in: bookingSlotTimeVariants(move.slotTime) }, bookingStatus: { in: [...PENDING_STATUSES] } }, _sum: { people: true } });
     if ((occupied._sum.people ?? 0) + move.people > slot.capacity) throw new AppError("BUSINESS_RULE", "新時段名額不足");
+    // One booking per customer per slot: also makes a repeated move request a no-op.
+    const already = await tx.booking.findFirst({ where: { storeId: booking.storeId, customerId: booking.customerId, bookingDate: toDate,
+      slotTime: { in: bookingSlotTimeVariants(move.slotTime) }, bookingStatus: { in: [...PENDING_STATUSES] } }, select: { id: true } });
+    if (already) throw new AppError("CONFLICT", "顧客在新時段已有預約");
 
     // Move the people's own reserved plan sessions (latest first, like a partial release).
     const sessions = await tx.walletSession.findMany({ where: { bookingId, status: "RESERVED" }, orderBy: { sessionNo: "desc" },
@@ -399,6 +405,9 @@ export async function executeSteamSplitMove(
       customerId: booking.customerId, storeId: booking.storeId, bookingDate: toDate, slotTime: move.slotTime,
       revenueStaffId: booking.revenueStaffId, bookedByType: "CUSTOMER", bookingType: "PACKAGE_SESSION",
       customerPlanWalletId: sessions[0].wallet.id, people: move.people, bookingStatus: "PENDING",
+      // The moved people used their self-service reschedule, traceable to where they came from.
+      originalBookingDate: current.bookingDate, originalSlotTime: current.slotTime,
+      customerRescheduleCount: current.customerRescheduleCount + 1, customerRescheduledAt: new Date(),
     }, select: { id: true } });
     await tx.walletSession.updateMany({ where: { id: { in: sessions.map((s) => s.id) }, bookingId, status: "RESERVED" },
       data: { bookingId: created.id, reservedAt: new Date() } });

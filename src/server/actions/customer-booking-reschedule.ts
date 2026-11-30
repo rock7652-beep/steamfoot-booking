@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/session";
 import { requireCustomerBookingEligibility } from "@/lib/customer-booking-eligibility";
 import { parseTaipeiDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { PENDING_STATUSES } from "@/lib/booking-constants";
+import { CUSTOMER_RESCHEDULE_LIMIT, PENDING_STATUSES } from "@/lib/booking-constants";
 import { applySlotOverrides, loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { isDutySchedulingEnabled, resolveBookableUntilDate } from "@/lib/shop-config";
 import { isStoreBookable } from "@/lib/store-operating-status";
@@ -22,7 +22,6 @@ import {
 import { revalidateBookingMutation } from "@/lib/booking-route-mutation";
 
 const CUSTOMER_RESCHEDULE_CUTOFF_MS = 12 * 60 * 60 * 1000;
-const CUSTOMER_RESCHEDULE_LIMIT = 1;
 const CUSTOMER_RESCHEDULABLE_TYPES = ["PACKAGE_SESSION", "SINGLE", "FIRST_TRIAL"] as const;
 
 type AuthorizedBooking = {

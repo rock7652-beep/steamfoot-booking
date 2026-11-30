@@ -239,3 +239,6 @@ export const BOOKING_TYPE_LABEL: Record<string, string> = {
   SINGLE: "單次",
   PACKAGE_SESSION: "課程堂數",
 };
+
+/** Self-service reschedules a customer may make per booking (a partial move counts as one). */
+export const CUSTOMER_RESCHEDULE_LIMIT = 1;

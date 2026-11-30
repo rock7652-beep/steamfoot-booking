@@ -203,6 +203,26 @@ it.skipIf(!enabled)("one person stays, the other moves to another time: one atom
   expect(await prisma.auditLog.count({ where: { targetId: "bk-two", action: "AUTO_AI_PEOPLE", actorUserId: "cust-a-u" } })).toBe(1);
   expect(await prisma.auditLog.count({ where: { targetId: other!.id, action: "CREATE", actorUserId: "cust-a-u" } })).toBe(1);
   expect(notices).toHaveLength(1);
+  // The moved people used their self-service reschedule (Codex P2).
+  expect(other).toMatchObject({ customerRescheduleCount: 1, originalSlotTime: "15:00" });
+
+  // The same request again replays the result: nobody else moves (Codex P1).
+  const again = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]], "已完成。");
+  await turnN({ turn: 0 }, again, "一位改到四點");
+  expect(allOutputs(again)[0]).toMatchObject({ executed: true, alreadyDone: true, newBookingId: moved.newBookingId });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-two" } })).toMatchObject({ people: 1 });
+  expect(await prisma.booking.count()).toBe(2);
+  expect(await prisma.walletSession.count({ where: { walletId: "wallet-a", status: "RESERVED" } })).toBe(2);
+});
+
+it.skipIf(!enabled)("an already rescheduled booking cannot be split by the customer (Codex P2)", async () => {
+  await seed();
+  await reserve("bk-moved-once", 2, { customerRescheduleCount: 1 });
+  const work = multiTurn([["move_some_people", { bookingId: "bk-moved-once", people: 1, date: DAY, time: "16:00", confirm: true }]], "需由門市協助。");
+  await turnN({ turn: 0 }, work, "一位改到四點");
+  expect(allOutputs(work)[0]).toMatchObject({ executed: false, reason: "這筆預約已改期過，需由門市協助調整", note: "原預約維持不變" });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-moved-once" } })).toMatchObject({ people: 2 });
+  expect(await prisma.booking.count()).toBe(1);
 });
 
 it.skipIf(!enabled)("a partial move that cannot fully succeed leaves the original booking exactly as it was", async () => {
@@ -211,7 +231,7 @@ it.skipIf(!enabled)("a partial move that cannot fully succeed leaves the origina
   const snapshot = async () => ({
     booking: await prisma.booking.findUnique({ where: { id: "bk-two" }, select: { people: true, slotTime: true, bookingStatus: true } }),
     reserved: await prisma.walletSession.count({ where: { bookingId: "bk-two", status: "RESERVED" } }),
-    bookings: await prisma.booking.count(), walletReserved: await prisma.walletSession.count({ where: { status: "RESERVED" } }),
+    bookings: await prisma.booking.count({ where: { customerId: "cust-a" } }), walletReserved: await prisma.walletSession.count({ where: { status: "RESERVED" } }),
   });
   const before = await snapshot();
   const { executeSteamSplitMove } = await import("@/server/services/steam-booking-status");
@@ -219,7 +239,8 @@ it.skipIf(!enabled)("a partial move that cannot fully succeed leaves the origina
   const move = (time = "16:00", date = DAY) => executeSteamSplitMove("bk-two", { people: 1, date, slotTime: time }, original, { actorUserId: "cust-a-u" });
 
   // 1. The new slot fills up between the preview and the move.
-  await prisma.booking.create({ data: { id: "bk-full", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY), slotTime: "16:00", people: 4, revenueStaffId: "staff-1" } });
+  await prisma.customer.create({ data: { id: "cust-other", storeId: STORE, name: "其他顧客", phone: "0912000000" } });
+  await prisma.booking.create({ data: { id: "bk-full", customerId: "cust-other", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY), slotTime: "16:00", people: 4, revenueStaffId: "staff-1" } });
   await expect(move()).rejects.toThrow("新時段名額不足");
   const full = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]], "四點已滿，原預約維持不變。");
   await turn({ turn: 0 }, full, "一位改到四點");

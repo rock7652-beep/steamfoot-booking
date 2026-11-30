@@ -341,8 +341,18 @@ export function storeAiBookingTools(input: {
         });
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const from = { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime };
-        if (people >= booking.people) return { text: JSON.stringify({ executed: false, error: "MOVE_ALL", reason: "要移動全部人數請用 reschedule_booking" }) };
         if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE" }) };
+        // A repeated request (the same move already done) replays its result instead of moving more people.
+        const target = await database.booking.findFirst({ where: { storeId, customerId: customer.customerId, bookingDate: parseTaiwanDateToDbDate(date),
+          slotTime: time, bookingStatus: { in: ["PENDING", "CONFIRMED"] } }, select: { id: true, people: true } });
+        if (target) {
+          const fromHere = await database.auditLog.findFirst({ where: { storeId, targetType: "Booking", targetId: target.id, action: "CREATE",
+            afterJson: { path: ["from"], equals: booking.id } }, select: { id: true } });
+          return { text: JSON.stringify(fromHere
+            ? { executed: true, alreadyDone: true, bookingId: booking.id, newBookingId: target.id, from, to: { date, time }, moving: target.people, staying: booking.people }
+            : { executed: false, error: "ALREADY_BOOKED", bookingId: target.id, people: target.people, reason: "顧客在新時段已有預約；可調整該筆人數" }) };
+        }
+        if (people >= booking.people) return { text: JSON.stringify({ executed: false, error: "MOVE_ALL", reason: "要移動全部人數請用 reschedule_booking" }) };
         const change = { bookingId: booking.id, from, to: { date, time }, moving: people, staying: booking.people - people };
         // The original booking changes too: like a reschedule, it must still be outside the free window.
         if (!freelyUndoable(booking.bookingDate, booking.slotTime))
