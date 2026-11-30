@@ -83,6 +83,7 @@ export async function runStoreAiTrial(input: {
       outcome: answer.outcome, model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
       diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
+        requests: diag.requests ?? diag.attempts,
         ...(diag.tools?.length ? { tools: diag.tools } : {}) } : undefined,
     },
   });

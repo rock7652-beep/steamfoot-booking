@@ -26,6 +26,8 @@ export type BrandAiDiagnostics = {
   attempts: number;
   route: "generated" | "repaired" | "knowledge_fallback" | "uncertain";
   failures: BrandAiDiagnostic[];
+  /** Every paid model request in this turn, including tool follow-ups. */
+  requests?: number;
   /** Tool names and success only; never arguments or results. */
   tools?: { name: string; ok: boolean }[];
 };

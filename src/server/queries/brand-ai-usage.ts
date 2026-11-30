@@ -181,7 +181,9 @@ export async function getStoreAiTrialUsage(startDate: string, endDate: string, d
   const start = dayRange(startDate).start;
   const end = dayRange(endDate).end;
   const rows = await database.$queryRaw<{ store: string; model: string | null; turns: bigint; calls: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
-    SELECT s.name AS store, l.model, count(*) AS turns, sum(l.attempts) AS calls,
+    SELECT s.name AS store, l.model, count(*) AS turns,
+           -- Paid requests include tool follow-ups; older rows only have attempts.
+           sum(COALESCE((l.diagnostics->>'requests')::int, l.attempts)) AS calls,
            sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens
     FROM "StoreAiTrialLog" l JOIN "Store" s ON s.id = l."storeId"
     WHERE l."createdAt" >= ${start}::timestamptz AND l."createdAt" <= ${end}::timestamptz

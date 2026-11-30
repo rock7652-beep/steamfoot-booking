@@ -299,6 +299,7 @@ export async function selectBrandAiAnswer(
           }
           requestAuthorized = true;
           if (!followUp) diagnostics.attempts++;
+          diagnostics.requests = (diagnostics.requests ?? 0) + 1;
           diagnostics.usage.push({
             attempt,
             inputTokens: null,
@@ -322,6 +323,7 @@ export async function selectBrandAiAnswer(
                   background: false,
                   max_output_tokens: maxOutput,
                   reasoning: { effort: reasoning },
+                  ...(tools.length && reasoning !== "none" ? { include: ["reasoning.encrypted_content"] } : {}),
                   instructions: attemptInstructions,
                   input: [{ role: "user", content }, ...toolItems],
                   ...(tools.length ? { tools, tool_choice: toolCalls >= MAX_TOOL_CALLS ? "none" : "auto" } : {}),
@@ -377,6 +379,12 @@ export async function selectBrandAiAnswer(
           // Tools: run server-side, scoped by the domain; the model decides which to call.
           const calls = parsed.output.filter((item) => item.type === "function_call");
           if (calls.length && tools.length) {
+            // Reasoning items returned with tool calls must be passed back with the outputs
+            // (OpenAI function calling); replay them exactly as returned, bounded in size.
+            const rawItems = Array.isArray((raw as { output?: unknown }).output) ? (raw as { output: unknown[] }).output : [];
+            for (const item of rawItems)
+              if (item && typeof item === "object" && (item as { type?: unknown }).type === "reasoning" && JSON.stringify(item).length <= 16_000)
+                toolItems.push(item);
             for (const call of calls) {
               const tool = domain.tools?.find((t) => t.name === call.name);
               let outputText: string;

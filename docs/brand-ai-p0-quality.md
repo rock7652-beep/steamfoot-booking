@@ -666,6 +666,8 @@ CS-18 兩次皆已發出，各保留一筆呼叫。首答有 2,787 input／361 o
   - 模型自行決定是否呼叫；伺服器執行時綁定已授權的門市，不接受模型指定的門市。
   - 每則訊息最多 3 次工具，用盡後 `tool_choice: none`。工具結果成為可引用、可驗證的來源；修正嘗試沿用已取得的結果。
   - 共用同一個 20 秒期限與 Token 預算；診斷只記錄工具名稱與成敗。
+  - 推理模型呼叫工具時，原樣帶回 reasoning items（`store:false` 搭配 `reasoning.encrypted_content`）；正式環境用的 gpt-6-luna reasoning none 不受影響（Codex P2）。
+  - 每次付費請求都記在 `diagnostics.requests`；HQ 門市試聊用量的「模型呼叫」改用它計算，舊紀錄沿用 attempts（Codex P2）。
   - 品牌 AI 沒有工具，行為不變。
 - **即時時間**：門市知識新增「現在時間」，包括台灣日期、星期、時間與時區，以及未來 14 天的日期與星期對照。
 - **即時空位工具** `get_available_slots`：

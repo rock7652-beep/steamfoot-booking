@@ -160,7 +160,7 @@ it("lets the model choose the availability tool, runs it for this store and grou
   const output = second.input.find((item: { type?: string }) => item.type === "function_call_output");
   expect(JSON.parse(output.output).availableSlots).toEqual([{ time: "14:00", seatsLeft: 3 }]);
   expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_available_slots"], usage: { inputTokens: 5500, outputTokens: 100 } });
-  expect(logs[0]).toMatchObject({ attempts: 1, diagnostics: { tools: [{ name: "get_available_slots", ok: true }] } });
+  expect(logs[0]).toMatchObject({ attempts: 1, diagnostics: { requests: 2, tools: [{ name: "get_available_slots", ok: true }] } });
 });
 
 it("offers no availability tool when the store has not authorised it, and rejects out-of-range dates", async () => {
@@ -176,4 +176,23 @@ it("offers no availability tool when the store has not authorised it, and reject
   expect(JSON.parse((await tool.run({ date: "2020-01-01" })).text).error).toBe("DATE_OUT_OF_RANGE");
   expect(JSON.parse((await tool.run({ date: "not-a-date" })).text).error).toBe("DATE_OUT_OF_RANGE");
   expect(slots).not.toHaveBeenCalled();
+});
+
+it("replays reasoning items with tool outputs and requests encrypted reasoning for reasoning models (Codex P2)", async () => {
+  slots.mockResolvedValue({ slots: [{ startTime: "14:00", capacity: 4, bookedCount: 0, available: 4, isEnabled: true }] });
+  const { toLocalDateStr } = await import("@/lib/date-utils");
+  const reasoningItem = { type: "reasoning", id: "rs_1", summary: [], encrypted_content: "opaque" };
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 40 },
+      output: [reasoningItem, { type: "function_call", name: "get_available_slots", arguments: JSON.stringify({ date: toLocalDateStr() }), call_id: "call-1" }] }))
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(answer("今天 14:00 有 4 個名額。", { sourceIds: ["tool-availability"] })) }] }] }));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "今天有空嗎", recent: [], database: fakeDb().db,
+    env: { ...env, BRAND_AI_MODEL: "gpt-5.4-mini", BRAND_AI_REASONING: "low" }, transport });
+  const first = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(first.include).toEqual(["reasoning.encrypted_content"]);
+  const second = JSON.parse(String(transport.mock.calls[1][1]?.body));
+  const types = second.input.slice(1).map((item: { type: string }) => item.type);
+  expect(types).toEqual(["reasoning", "function_call", "function_call_output"]);
+  expect(second.input[1]).toEqual(reasoningItem);
 });
