@@ -309,3 +309,38 @@ jobs:
       max_usd: ${{ inputs.release_max_usd }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
+
+  store-ai-work-postgres:
+    # Isolated acceptance of the store AI work flow on a disposable full-schema database.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-test-only
+          POSTGRES_DB: store_ai_work_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d store_ai_work_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+      DIRECT_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+      STORE_AI_WORK_PG_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Create schema in disposable database
+        run: npx prisma db push --skip-generate
+      - name: Store AI work flow on PostgreSQL
+        run: npx vitest run src/__tests__/store-ai-work.pg.test.ts

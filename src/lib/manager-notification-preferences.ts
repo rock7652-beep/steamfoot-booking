@@ -89,6 +89,8 @@ export const MANAGER_EVENT_PREFERENCE: Record<string, ManagerPreferenceKey> = {
   DIGITAL_BUTLER_LEAD_CREATED: "lead",
   HUMAN_SUPPORT_REQUESTED: "support",
   HUMAN_SUPPORT_FINAL_REMINDER: "support",
+  // Store work by the AI butler follows the same recipients as human-support alerts.
+  AI_BUTLER_BOOKING_CHANGE: "support",
   TRANSFER_PENDING_CONFIRMATION: "payment",
   INCOMPLETE_SERVICE_REMINDER: "incomplete",
   DAILY_ACTION_DIGEST: "digest",

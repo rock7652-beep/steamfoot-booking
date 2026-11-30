@@ -224,6 +224,8 @@ function setupBusinessHours() {
       booking: {
         aggregate: mockBookingAggregate,
         findFirst: mockBookingFindFirst,
+        // Cancel re-reads the locked row before changing it.
+        findUnique: vi.fn(async () => ({ bookingStatus: "PENDING" })),
         create: mockBookingCreate,
         update: mockBookingUpdate,
         updateMany: (...a: unknown[]) => mockTxBookingUpdateMany(...a),

@@ -7,7 +7,7 @@ import { requireWritablePermission } from "@/lib/permissions";
 import { resolveWriteStoreId } from "@/lib/store";
 import { requireStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
-import { defaultAiButlerSettings, parseAiButlerSettings, type AiButlerSettings } from "@/lib/ai-butler-settings";
+import { aiButlerCapabilitiesColumn, defaultAiButlerSettings, parseAiButlerSettings, type AiButlerSettings } from "@/lib/ai-butler-settings";
 import { recordOperationAudit } from "@/server/services/operation-audit";
 import { readAiButlerSettings, type AiButlerSettingsSnapshot } from "@/server/services/ai-butler-settings";
 import type { ActionResult } from "@/types";
@@ -39,7 +39,7 @@ export async function saveAiButlerSection(raw: unknown): Promise<ActionResult<Ai
     await prisma.$transaction(async (tx) => {
       const defaults = defaultAiButlerSettings();
       await tx.$executeRaw`INSERT INTO "StoreAiButlerSetting"("storeId", "serviceHours", "capabilities", "knowledge")
-        VALUES (${storeId}, ${JSON.stringify(defaults.serviceHours)}::jsonb, ${JSON.stringify(defaults.capabilities)}::jsonb, '{}'::jsonb)
+        VALUES (${storeId}, ${JSON.stringify(defaults.serviceHours)}::jsonb, ${JSON.stringify(aiButlerCapabilitiesColumn(defaults))}::jsonb, '{}'::jsonb)
         ON CONFLICT ("storeId") DO NOTHING`;
       await tx.$queryRaw`SELECT "storeId" FROM "StoreAiButlerSetting" WHERE "storeId" = ${storeId} FOR UPDATE`;
       const current = (await readAiButlerSettings(storeId, tx as typeof prisma)).settings;
@@ -50,7 +50,7 @@ export async function saveAiButlerSection(raw: unknown): Promise<ActionResult<Ai
           data.section === "enabled" ? { enabled: v.enabled === true }
           : data.section === "profile" ? { assistantName: v.assistantName, styleNote: v.styleNote }
           : data.section === "serviceHours" ? { serviceHours: v.serviceHours }
-          : data.section === "capabilities" ? { capabilities: v.capabilities }
+          : data.section === "capabilities" ? { capabilities: v.capabilities, lateCancelPolicy: v.lateCancelPolicy ?? current.lateCancelPolicy }
           : { knowledge: v.knowledge };
         next = parseAiButlerSettings({ ...current, ...patch });
       } catch (error) {
@@ -60,7 +60,7 @@ export async function saveAiButlerSection(raw: unknown): Promise<ActionResult<Ai
         where: { storeId },
         data: {
           enabled: next.enabled, assistantName: next.assistantName, styleNote: next.styleNote,
-          serviceHours: next.serviceHours, capabilities: next.capabilities, knowledge: next.knowledge,
+          serviceHours: next.serviceHours, capabilities: aiButlerCapabilitiesColumn(next), knowledge: next.knowledge,
           updatedByUserId: user.id,
         },
       });
