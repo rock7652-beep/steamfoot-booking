@@ -145,3 +145,42 @@ it.skipIf(!enabled)("never touches another customer's booking", async () => {
   expect(result(attempt)).toMatchObject({ executed: false, error: "BOOKING_NOT_FOUND" });
   expect((await prisma.booking.findUnique({ where: { id: "bk-other" } }))!.bookingStatus).toBe("PENDING");
 });
+
+it.skipIf(!enabled)("asks again when the booking changed between preview and confirmation (Codex P2)", async () => {
+  await seed("NOTIFY_MANAGER");
+  await booking("bk-moved", 72);
+  const session = { turn: 0 };
+  await turn(session, toolTurn("report_cannot_attend", { bookingId: "bk-moved", confirm: false }, "要幫您取消嗎？"), "那天不能去");
+  // Staff reschedule it (still more than 12 hours away, so the action stays CANCEL).
+  await prisma.booking.update({ where: { id: "bk-moved" }, data: { slotTime: "18:00" } });
+  const confirm = toolTurn("report_cannot_attend", { bookingId: "bk-moved", confirm: true }, "預約時間有變動，請再確認一次。");
+  await turn(session, confirm, "確認");
+  expect(result(confirm)).toMatchObject({ executed: false, needsCustomerConfirmation: true, time: "18:00" });
+  expect((await prisma.booking.findUnique({ where: { id: "bk-moved" } }))!.bookingStatus).toBe("PENDING");
+});
+
+it.skipIf(!enabled)("lists only wallets valid on the Taiwan business date (Codex P2)", async () => {
+  await seed("NOTIFY_MANAGER");
+  await prisma.customerPlanWallet.create({ data: { id: "wallet-expired", customerId: "cust-a", storeId: STORE, planId: "plan-10", purchasedPrice: 5990,
+    totalSessions: 10, remainingSessions: 3, startDate: parseTaiwanDateToDbDate("2026-01-01"), expiryDate: parseTaiwanDateToDbDate("2026-02-01"), status: "ACTIVE" } });
+  const lookup = toolTurn("get_my_entitlements", {}, "您目前有 10堂 方案剩 5 堂。");
+  await turn({ turn: 0 }, lookup, "我還剩幾堂");
+  expect(result(lookup).plans).toEqual([expect.objectContaining({ remainingSessions: 5, expiryDate: "無期限" })]);
+});
+
+it.skipIf(!enabled)("retries only the manager notification after completed store work (Codex P2)", async () => {
+  await seed("DEDUCT_WITH_MAKEUP");
+  await booking("bk-retry", 3);
+  const session = { turn: 0 };
+  await turn(session, toolTurn("report_cannot_attend", { bookingId: "bk-retry", confirm: false }, "確認嗎？"), "今天不能去");
+  notify.mockImplementationOnce(async () => { throw new Error("LINE down"); }); // the completion notice fails
+  await turn(session, toolTurn("report_cannot_attend", { bookingId: "bk-retry", confirm: true }, "已為您處理。"), "確認");
+  expect((await prisma.customerPlanWallet.findUnique({ where: { id: "wallet-a" } }))!.remainingSessions).toBe(4);
+  notify.mockClear(); notices.length = 0;
+  const again = toolTurn("report_cannot_attend", { bookingId: "bk-retry", confirm: true }, "這筆已處理完成。");
+  await turn(session, again, "有處理好嗎");
+  expect(result(again)).toMatchObject({ executed: false, error: "ALREADY_PROCESSED" });
+  expect(notices).toMatchObject([{ eventKey: "ai-booking:bk-retry:NO_SHOW_MAKEUP", needsManager: false }]);
+  expect((await prisma.customerPlanWallet.findUnique({ where: { id: "wallet-a" } }))!.remainingSessions).toBe(4);
+  expect(await prisma.makeupCredit.count({ where: { originalBookingId: "bk-retry" } })).toBe(1);
+});

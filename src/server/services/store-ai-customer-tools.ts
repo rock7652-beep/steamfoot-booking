@@ -20,7 +20,8 @@ export type StoreAiCustomer = { customerId: string; userId: string | null; name:
  */
 export type StoreAiSession = {
   turn: number;
-  pending?: { bookingId: string; action: BookingChangeAction; turn: number; at: number };
+  /** The exact booking details shown in the preview; any change requires a new confirmation. */
+  pending?: { bookingId: string; action: BookingChangeAction; date: string; time: string; people: number; turn: number; at: number };
 };
 
 type BookingChangeAction = "CANCEL" | "NO_SHOW_MAKEUP" | "NO_SHOW" | "NOTIFY_MANAGER";
@@ -103,7 +104,9 @@ export function storeAiCustomerTools(input: {
         const today = dayRange(toLocalDateStr()).start;
         const [wallets, credits] = await Promise.all([
           database.customerPlanWallet.findMany({
-            where: { storeId, customerId: customer.customerId, status: "ACTIVE" },
+            // Stored status can lag expiry maintenance: also require a valid expiry date.
+            where: { storeId, customerId: customer.customerId, status: "ACTIVE", remainingSessions: { gt: 0 },
+              OR: [{ expiryDate: null }, { expiryDate: { gte: parseTaiwanDateToDbDate(toLocalDateStr()) } }] },
             select: { remainingSessions: true, totalSessions: true, expiryDate: true, plan: { select: { name: true } } },
             orderBy: { expiryDate: "asc" }, take: 10,
           }),
@@ -135,18 +138,33 @@ export function storeAiCustomerTools(input: {
         const { bookingId, confirm } = (args ?? {}) as { bookingId?: unknown; confirm?: unknown };
         const booking = await ownedBooking(storeId, customer.customerId, bookingId, database);
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
-        if (booking.bookingStatus !== "PENDING" && booking.bookingStatus !== "CONFIRMED")
-          return { text: JSON.stringify({ executed: false, error: "ALREADY_PROCESSED", status: booking.bookingStatus }) };
         const date = booking.bookingDate.toISOString().slice(0, 10);
+        if (booking.bookingStatus !== "PENDING" && booking.bookingStatus !== "CONFIRMED") {
+          // Completed earlier by the AI: only re-send its notification (same event key, so a
+          // sent one is never duplicated and a failed one is retried). Never repeat the store work.
+          const done = await database.auditLog.findFirst({
+            where: { storeId, targetType: "Booking", targetId: booking.id, action: { in: ["AUTO_AI_CANCEL", "AUTO_AI_NO_SHOW"] } },
+            orderBy: { createdAt: "desc" }, select: { action: true, afterJson: true },
+          });
+          if (done) {
+            const makeup = (done.afterJson as { makeupGranted?: boolean } | null)?.makeupGranted === true;
+            const action: BookingChangeAction = done.action === "AUTO_AI_CANCEL" ? "CANCEL" : makeup ? "NO_SHOW_MAKEUP" : "NO_SHOW";
+            await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-booking:${booking.id}:${action}`, storeId, storeSlug, bookingId: booking.id,
+              customerName: customer.name, bookingDate: date, slotTime: booking.slotTime, reason: "顧客表示臨時無法前來",
+              outcome: ACTION_TEXT[action], needsManager: false }).catch(() => undefined);
+          }
+          return { text: JSON.stringify({ executed: false, error: "ALREADY_PROCESSED", status: booking.bookingStatus }) };
+        }
         const decision = decideBookingChange(booking, settings, now());
         const facts = { bookingId: booking.id, date, time: booking.slotTime, action: decision.action, outcome: ACTION_TEXT[decision.action],
           makeupBooking: booking.isMakeup, ...(booking.isMakeup && decision.action === "NO_SHOW_MAKEUP" ? { note: "補課預約未到不會再發放補課券" } : {}) };
 
         const pending = session.pending;
         const confirmable = confirm === true && pending?.bookingId === booking.id && pending.action === decision.action
+          && pending.date === date && pending.time === booking.slotTime && pending.people === booking.people
           && pending.turn < session.turn && now() - pending.at <= CONFIRM_TTL_MS;
         if (!confirmable) {
-          session.pending = { bookingId: booking.id, action: decision.action, turn: session.turn, at: now() };
+          session.pending = { bookingId: booking.id, action: decision.action, date, time: booking.slotTime, people: booking.people, turn: session.turn, at: now() };
           return { text: JSON.stringify({ executed: false, needsCustomerConfirmation: true, ...facts }) };
         }
         session.pending = undefined;

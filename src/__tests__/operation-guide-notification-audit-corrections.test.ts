@@ -49,7 +49,8 @@ describe("merged notification and HQ audit guide corrections", () => {
   });
 
   it("explains saved Flex versus legacy text retries without widening the scope", () => {
-    expect(Object.keys(MANAGER_EVENT_PREFERENCE)).toHaveLength(9);
+    // 9 existing types + AI_BUTLER_BOOKING_CHANGE (store AI work, same recipients as human support).
+    expect(Object.keys(MANAGER_EVENT_PREFERENCE)).toHaveLength(10);
     expect(guide("F04").details.join(" ")).toContain("重試沿用該次已保存的卡片內容");
     expect(guide("F04").details.join(" ")).toContain("仍以原文字重試");
     expect(guide("F04").details.join(" ")).toContain("週報、LINE 綁定回覆與顧客手動訊息不在此範圍");
