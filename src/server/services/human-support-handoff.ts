@@ -282,7 +282,19 @@ export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTex
     const openCase = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
       status: { in: ["NEW", "CONTACTING", "QUOTED"] as ("NEW" | "CONTACTING" | "QUOTED")[] },
       conversation: { provider: input.provider, senderIdHash } };
-    if (await prisma.digitalButlerLead.findFirst({ where: openCase, select: { id: true } })) return "ALREADY_OPEN";
+    const existing = await prisma.digitalButlerLead.findFirst({ where: openCase, orderBy: { updatedAt: "desc" }, select: { id: true } });
+    if (existing) {
+      // The customer asks for a person again: record the message on the open case, which also
+      // restarts its activity, so an idle AUTO-resumed case holds the AI again.
+      const lastMessage = input.text.trim().slice(0, 160);
+      const encrypted = lastMessage ? encryptDigitalButlerValue(lastMessage) : null;
+      await prisma.digitalButlerLead.update({ where: { id: existing.id }, data: {
+        lastMessageAt: input.occurredAt > new Date() ? new Date() : input.occurredAt,
+        ...(encrypted ? { lastMessageCiphertext: Uint8Array.from(encrypted.ciphertext), lastMessageIv: Uint8Array.from(encrypted.iv),
+          lastMessageAuthTag: Uint8Array.from(encrypted.authTag) } : {}),
+      } });
+      return "ALREADY_OPEN";
+    }
     const flow = await prisma.storeDigitalButlerFlow.findFirst({
       where: { storeId: input.storeId, enabled: true, status: "PUBLISHED", currentPublishedVersionId: { not: null } },
       orderBy: { updatedAt: "desc" }, select: { id: true, currentPublishedVersionId: true },
