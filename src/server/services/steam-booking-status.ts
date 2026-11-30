@@ -1,0 +1,262 @@
+import "server-only";
+import { prisma } from "@/lib/db";
+import { AppError } from "@/lib/errors";
+import { NO_SHOW_MAKEUP_VALID_DAYS, type NoShowChoice } from "@/lib/booking-constants";
+import { createFinancialTransaction } from "./financial-transaction";
+import { completeSessions, releaseSessions } from "./wallet-session";
+import { recordOperationAudit } from "./operation-audit";
+
+/** Steamfoot customers may cancel by themselves until this many hours before the booking. */
+export const STEAM_CUSTOMER_SELF_CANCEL_HOURS = 12;
+
+export type SteamBookingActor = {
+  /** Audited actor: the staff user, or the verified customer the AI acted for. */
+  actorUserId: string;
+  /** Revenue staff for deductions when the booking has none (staff actions only). */
+  revenueStaffFallback?: string | null;
+  /** Caller's tenant check, run after the booking is loaded. */
+  assertStore?: (storeId: string) => void;
+  auditAction?: string;
+  auditSummary?: string;
+};
+
+/**
+ * Mark a steamfoot booking as no-show: deduct (optionally grant makeup credits
+ * valid NO_SHOW_MAKEUP_VALID_DAYS). Shared by the staff action and the store AI.
+ * The booking row is locked and its status re-read, so repeats never deduct or
+ * grant twice; makeup bookings never create new credits. Authorization is the
+ * caller's responsibility.
+ */
+export async function executeSteamNoShow(
+  bookingId: string,
+  choice: NoShowChoice,
+  ctx: SteamBookingActor,
+): Promise<{ customerId: string; storeId: string }> {
+
+    const booking = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      include: {
+        customer: true,
+        customerPlanWallet: true,
+        makeupCreditLinks: { select: { makeupCreditId: true } },
+      },
+    });
+    if (!booking) throw new AppError("NOT_FOUND", "預約不存在");
+    ctx.assertStore?.(booking.storeId);
+    if (
+      booking.bookingStatus !== "CONFIRMED" &&
+      booking.bookingStatus !== "PENDING"
+    ) {
+      throw new AppError("VALIDATION", "只能對待到店的預約標記未到");
+    }
+
+    // 拆解 UI choice → DB 欄位
+    // 兩個選項皆「扣堂」（名額已被佔用，原堂照扣）；差別僅在是否額外發補課券。
+    const shouldDeduct =
+      choice === "DEDUCTED" || choice === "DEDUCTED_WITH_MAKEUP";
+    const shouldGrantMakeup = choice === "DEDUCTED_WITH_MAKEUP";
+    const dbPolicy = shouldDeduct ? "DEDUCTED" : "NOT_DEDUCTED";
+    const bookingPeopleForLedger = booking.people ?? 1;
+    const makeupLinkCount = booking.makeupCreditLinks?.length ?? 0;
+    const legacyAllMakeupWithoutLinks =
+      booking.isMakeup && makeupLinkCount === 0 && !booking.customerPlanWallet;
+    const fallbackWalletPeople = legacyAllMakeupWithoutLinks
+      ? 0
+      : Math.max(0, bookingPeopleForLedger - makeupLinkCount);
+
+    if (shouldDeduct && booking.customerPlanWallet && !booking.revenueStaffId && !ctx.revenueStaffFallback)
+      throw new AppError("BUSINESS_RULE", "這筆預約沒有服務人員紀錄，請由店長處理");
+
+    await prisma.$transaction(async (tx) => {
+      // 0. race-safe：鎖 Booking row，串行化同 booking 的並發未到/完成/收款。
+      //    防雙擊或併發 markNoShow 重複扣堂、重複建立補課券。
+      //    鎖定後重查狀態（防 TOCTOU：外層 findUnique 後可能已被別的呼叫 commit）。
+      await tx.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
+      const fresh = await tx.booking.findUnique({
+        where: { id: bookingId },
+        select: { bookingStatus: true },
+      });
+      if (!fresh) throw new AppError("NOT_FOUND", "預約不存在");
+      if (
+        fresh.bookingStatus !== "PENDING" &&
+        fresh.bookingStatus !== "CONFIRMED"
+      ) {
+        throw new AppError("CONFLICT", "預約狀態已變更，請重新整理");
+      }
+
+      // 1. 標記未到 + 記錄扣堂策略 + 是否發補課
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          bookingStatus: "NO_SHOW",
+          noShowPolicy: dbPolicy,
+          noShowMakeupGranted: shouldGrantMakeup,
+        },
+      });
+
+      // 2. 若扣堂 → 扣 wallet + 寫 usage record
+      // multi-person + multi-wallet：people=N 全 RESERVED row → COMPLETED；
+      // 寫 N 筆 SESSION_DEDUCTION，每筆 customerPlanWalletId 對應該 session 所屬 wallet
+      const wallet = booking.customerPlanWallet;
+      if (shouldDeduct && wallet) {
+        const { completed, items } = await completeSessions(
+          tx,
+          bookingId,
+          new Date(),
+        );
+
+        const dateStr = booking.bookingDate.toISOString().slice(0, 10);
+        const peopleSuffix =
+          booking.people > 1 ? `（${booking.people} 人預約）` : "";
+        // audit：扣堂交易 note 標明是否同時發補課，方便追查
+        const noteBase = shouldGrantMakeup
+          ? `未到扣堂＋發 ${NO_SHOW_MAKEUP_VALID_DAYS} 日補課`
+          : "未到扣堂";
+
+        if (completed > 0) {
+          for (const it of items) {
+            await createFinancialTransaction(tx, {
+              data: {
+                customerId: booking.customerId,
+                bookingId: booking.id,
+                revenueStaffId: booking.revenueStaffId ?? ctx.revenueStaffFallback!,
+                customerPlanWalletId: it.walletId,
+                transactionType: "SESSION_DEDUCTION",
+                paymentMethod: "CASH",
+                amount: 0,
+                quantity: 1,
+                note: `${noteBase}（${dateStr} ${booking.slotTime}）${peopleSuffix}`,
+                storeId: booking.storeId,
+              },
+            });
+          }
+        } else {
+          // legacy fallback：counter 扣到 primary wallet
+          if (fallbackWalletPeople > 0) {
+            const newRemaining = Math.max(
+              0,
+              wallet.remainingSessions - fallbackWalletPeople,
+            );
+            await tx.customerPlanWallet.update({
+              where: { id: wallet.id },
+              data: {
+                remainingSessions: newRemaining,
+                status: newRemaining <= 0 ? "USED_UP" : "ACTIVE",
+              },
+            });
+            for (let i = 0; i < fallbackWalletPeople; i++) {
+              await createFinancialTransaction(tx, {
+                data: {
+                  customerId: booking.customerId,
+                  bookingId: booking.id,
+                  revenueStaffId: booking.revenueStaffId ?? ctx.revenueStaffFallback!,
+                  customerPlanWalletId: wallet.id,
+                  transactionType: "SESSION_DEDUCTION",
+                  paymentMethod: "CASH",
+                  amount: 0,
+                  quantity: 1,
+                  note: `${noteBase}（${dateStr} ${booking.slotTime}）${peopleSuffix}`,
+                  storeId: booking.storeId,
+                },
+              });
+            }
+          }
+        }
+      } else if (!shouldDeduct && wallet) {
+        // 不扣堂未到 → 釋放全部 RESERVED → AVAILABLE（補課 / 舊資料無 row 則 no-op）
+        await releaseSessions(tx, bookingId);
+      }
+
+      // 3. 若扣堂＋給補課 → 只依方案扣抵的人數建補課券。
+      // 混合預約不可把已用補課券的部分再發新券，避免補課券無限複製。
+      // 純補課預約 fallbackWalletPeople=0，因此不會產生新券。
+      if (shouldGrantMakeup && fallbackWalletPeople > 0) {
+        const expiredAt = new Date();
+        expiredAt.setDate(expiredAt.getDate() + NO_SHOW_MAKEUP_VALID_DAYS);
+        for (let i = 0; i < fallbackWalletPeople; i++) {
+          await tx.makeupCredit.create({
+            data: {
+              customerId: booking.customerId,
+              originalBookingId: booking.id,
+              isUsed: false,
+              expiredAt,
+              storeId: booking.storeId,
+            },
+          });
+        }
+      }
+    });
+
+    await recordOperationAudit({
+      actorUserId: ctx.actorUserId, storeId: booking.storeId, module: "STEAM",
+      targetType: "Booking", targetId: bookingId, action: ctx.auditAction ?? "NO_SHOW", summary: ctx.auditSummary ?? "標記未到",
+      after: { policy: dbPolicy, makeupGranted: shouldGrantMakeup },
+    });
+    return { customerId: booking.customerId, storeId: booking.storeId };
+}
+
+/**
+ * Cancel a steamfoot booking (no deduction: sessions are only deducted on
+ * attendance); makeup credits used by a makeup booking are returned. Shared by
+ * the staff/customer action and the store AI. Deadline rules stay with callers.
+ */
+export async function executeSteamCancel(
+  bookingId: string,
+  note: string | undefined,
+  ctx: SteamBookingActor,
+): Promise<{ customerId: string; storeId: string }> {
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId }, select: { id: true, storeId: true, customerId: true, isMakeup: true, makeupCreditId: true, notes: true } });
+  if (!booking) throw new AppError("NOT_FOUND", "預約不存在");
+  ctx.assertStore?.(booking.storeId);
+    await prisma.$transaction(async (tx) => {
+      // Serialize duplicate requests (e.g. repeated customer messages): only one cancels.
+      await tx.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
+      const fresh = await tx.booking.findUnique({ where: { id: bookingId }, select: { bookingStatus: true } });
+      if (!fresh || fresh.bookingStatus === "CANCELLED") throw new AppError("CONFLICT", "預約已取消");
+      if (fresh.bookingStatus === "COMPLETED") throw new AppError("BUSINESS_RULE", "已出席的預約無法取消");
+      await tx.booking.update({
+        where: { id: bookingId },
+        data: {
+          bookingStatus: "CANCELLED",
+          notes: note ? `[取消] ${note}` : booking.notes,
+          // PR-NoShow-2：清掉 legacy 單張券指向。Booking.makeupCreditId 為 @unique，
+          // 不清會讓已取消的預約持續佔住該券的唯一槽位 → 顧客重訂該券 / 還原他筆會撞 unique。
+          // 非補課預約本欄本就為 null，設 null 為 no-op，安全。
+          makeupCreditId: null,
+        },
+      });
+
+      // 補課取消 → 退回全部使用的補課券（PR-NoShow-2：people=N → N 張）
+      // 讀 join table 取全部券；刪除 link（釋放，讓券可再被預約）；券改回 isUsed=false。
+      if (booking.isMakeup) {
+        const links = await tx.bookingMakeupCredit.findMany({
+          where: { bookingId },
+          select: { makeupCreditId: true },
+        });
+        const creditIds = links.map((l) => l.makeupCreditId);
+        // legacy fallback：舊資料若無 join row 但有單一 makeupCreditId
+        if (creditIds.length === 0 && booking.makeupCreditId) {
+          creditIds.push(booking.makeupCreditId);
+        }
+        if (creditIds.length > 0) {
+          await tx.makeupCredit.updateMany({
+            where: { id: { in: creditIds } },
+            data: { isUsed: false },
+          });
+          await tx.bookingMakeupCredit.deleteMany({ where: { bookingId } });
+        }
+      }
+
+      // 釋放單堂明細 RESERVED → AVAILABLE（補課 / 舊資料無 row 則 no-op）
+      // multi-person：對該 booking 的全部 RESERVED row 操作
+      await releaseSessions(tx, bookingId);
+
+      await recordOperationAudit({
+        actorUserId: ctx.actorUserId, storeId: booking.storeId, module: "STEAM",
+        targetType: "Booking", targetId: bookingId, action: ctx.auditAction ?? "CANCEL", summary: ctx.auditSummary ?? "取消預約",
+        after: note ? { reason: note } : undefined,
+      }, tx);
+    });
+
+  return { customerId: booking.customerId, storeId: booking.storeId };
+}

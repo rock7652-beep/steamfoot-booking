@@ -68,6 +68,20 @@ type StoreManagerNotificationEvent =
       slotTime: string;
     }
   | {
+      /** Store work the AI butler did (or needs the manager to decide) for a verified customer. */
+      type: "AI_BUTLER_BOOKING_CHANGE";
+      eventKey: string;
+      storeId: string;
+      storeSlug: string;
+      bookingId: string;
+      customerName: string;
+      bookingDate: string;
+      slotTime: string;
+      reason: string;
+      outcome: string;
+      needsManager: boolean;
+    }
+  | {
       type: "DAILY_ACTION_DIGEST";
       course?: boolean;
       eventKey: string;
@@ -115,6 +129,22 @@ export function buildStoreManagerNotificationMessage(
   event: StoreManagerNotificationEvent & {eventCreatedAt?:Date},
 ): Extract<LineMessage, { type: "text" }>[] {
   switch (event.type) {
+    case "AI_BUTLER_BOOKING_CHANGE":
+      return [{
+        type: "text",
+        text: [
+          event.needsManager ? "🤖 AI 數位管家：需要店長決定" : "🤖 AI 數位管家已處理預約異動",
+          "",
+          `顧客：${event.customerName}`,
+          `原預約：${event.bookingDate} ${event.slotTime}`,
+          `原因：${event.reason}`,
+          `處理：${event.outcome}`,
+          "操作者：AI 數位管家（已核對會員身分與門市規則）",
+          "",
+          `查看預約：${bookingUrl(event.storeSlug, event.bookingId)}`,
+        ].join("\n"),
+      }];
+
     case "DIGITAL_BUTLER_LEAD_CREATED":
       return [{
         type: "text",

@@ -82,7 +82,7 @@ it("answers from this store's knowledge with recent context and records usage on
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   const content = JSON.parse(body.input[0].content);
   expect(content.approvedKnowledge.map((s: { id: string }) => s.id)).toEqual(
-    ["now", "store", "hours", "plans", "booking-rules", "note-transport", "capabilities", "storePreference"]);
+    ["now", "store", "hours", "plans", "booking-rules", "note-transport", "capabilities", "customer", "storePreference"]);
   expect(content.approvedKnowledge[0].text).toMatch(/現在是台灣時間（Asia\/Taipei，UTC\+8）\d{4}-\d{2}-\d{2}（週.）/);
   expect(JSON.stringify(content)).not.toContain("plan-BASIC"); // no brand knowledge
   expect(content.recentConversation).toHaveLength(2);

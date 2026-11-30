@@ -4,7 +4,7 @@ import { useState, useTransition, type ReactNode } from "react";
 import { NotificationSwitch } from "@/components/admin/notification-switch";
 import { ReminderSettingRow, ReminderSettingsList, ReminderSettingsScope, closeReminderRow } from "@/components/admin/reminder-settings-list";
 import {
-  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, AI_BUTLER_HOURS_LABEL, AI_BUTLER_KNOWLEDGE_FIELDS,
+  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_LATE_CANCEL_POLICIES, AI_BUTLER_DEFAULT_NAME, AI_BUTLER_HOURS_LABEL, AI_BUTLER_KNOWLEDGE_FIELDS,
   AI_BUTLER_KNOWLEDGE_MAX, AI_BUTLER_NAME_MAX, AI_BUTLER_STYLE_MAX,
   describeAiButlerHours, isAiButlerOnDuty,
   type AiButlerCustomWindow, type AiButlerHoursMode, type AiButlerSettings,
@@ -80,7 +80,7 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
           <ProfileRow settings={s} pending={pending === "profile"} error={errors.profile} save={save} savedVersion={saved.profile} />
           <ReminderSettingRow title="工作權限" description={`查詢 ${readCount} 項・店務操作 ${writeCount} 項`} action="修改"
             pending={pending === "capabilities"} error={errors.capabilities} resetToken={saved.capabilities}>
-            <CapabilitiesEditor savedVersion={saved.capabilities} settings={s} pending={pending === "capabilities"} onSave={(capabilities, done) => save("capabilities", { capabilities }, done)} />
+            <CapabilitiesEditor savedVersion={saved.capabilities} settings={s} pending={pending === "capabilities"} onSave={(value, done) => save("capabilities", value, done)} />
           </ReminderSettingRow>
           <ReminderSettingRow title="門市知識" description={`沿用門市營運資料${knowledgeCount ? `・補充 ${knowledgeCount} 項` : ""}`} action="修改"
             pending={pending === "knowledge"} error={errors.knowledge} resetToken={saved.knowledge}>
@@ -191,8 +191,10 @@ function ProfileRow({ settings, pending, error, save, savedVersion }: { settings
   );
 }
 
-function CapabilitiesEditor({ settings, pending, onSave, savedVersion }: { settings: AiButlerSettings; pending: boolean; onSave: (v: AiButlerSettings["capabilities"], done: () => void) => void; savedVersion: number }) {
-  const [caps, setCaps] = useSectionDraft(settings.capabilities, savedVersion);
+function CapabilitiesEditor({ settings, pending, onSave, savedVersion }: { settings: AiButlerSettings; pending: boolean; onSave: (v: Pick<AiButlerSettings, "capabilities" | "lateCancelPolicy">, done: () => void) => void; savedVersion: number }) {
+  const [draft, setDraft] = useSectionDraft({ capabilities: settings.capabilities, lateCancelPolicy: settings.lateCancelPolicy }, savedVersion);
+  const caps = draft.capabilities;
+  const setCaps = (capabilities: AiButlerSettings["capabilities"]) => setDraft({ ...draft, capabilities });
   const group = (kind: "read" | "write", title: string) => (
     <div>
       <p className="mb-1 font-medium text-earth-800">{title}</p>
@@ -209,8 +211,18 @@ function CapabilitiesEditor({ settings, pending, onSave, savedVersion }: { setti
       <p className="text-earth-500">工作能力將逐步開放；開放前不會執行，開放後依此授權，並由系統核對顧客身分、門市規則與即時狀態。</p>
       {group("read", "查詢")}
       {group("write", "店務操作（預設關閉）")}
+      <fieldset className="flex flex-col gap-1">
+        <legend className="mb-1 font-medium text-earth-800">臨時無法前來（超過自行取消期限）</legend>
+        {AI_BUTLER_LATE_CANCEL_POLICIES.map((p) => (
+          <label key={p.key} className="flex min-h-11 items-center gap-2">
+            <input type="radio" name="late-cancel-policy" checked={draft.lateCancelPolicy === p.key} onChange={() => setDraft({ ...draft, lateCancelPolicy: p.key })} />
+            {p.label}
+          </label>
+        ))}
+        <p className="text-earth-500">期限內由 AI 依「協助取消預約」權限處理；超過期限後依此選擇。扣堂與發券需同時開啟「依門市規則處理未到與補課券」；補課預約未到不會再發補課券。處理後即時通知店長。</p>
+      </fieldset>
       <p className="text-earth-600">一律交由真人：{AI_BUTLER_ALWAYS_HUMAN.join("、")}。</p>
-      <Actions pending={pending} onSave={() => onSave(caps, () => undefined)} />
+      <Actions pending={pending} onSave={() => onSave(draft, () => undefined)} />
     </div>
   );
 }

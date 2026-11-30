@@ -7,6 +7,8 @@ import { estimateBrandAiMicros } from "./brand-ai-pricing";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
+import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
+import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
 
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
@@ -49,6 +51,8 @@ async function todayUsage(storeId: string, database: typeof prisma) {
 export async function runStoreAiTrial(input: {
   storeId: string; actorUserId: string; message: string; recent: TrialTurn[];
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
+  /** A channel-verified customer (never set by the trial UI); enables the customer tools. */
+  customer?: { customer: StoreAiCustomer; session: StoreAiSession; storeSlug: string; notify?: typeof notifyStoreManagerOnLine };
 }): Promise<StoreAiTrialResult> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
@@ -69,7 +73,16 @@ export async function runStoreAiTrial(input: {
   const started = Date.now();
   const { settings } = await readAiButlerSettings(storeId, database);
   const knowledge = await buildStoreAiKnowledge(storeId, settings, database);
-  const { domain, captured } = storeDialogueDomain(knowledge, settings, knowledge.storeName, storeAiTools(storeId, settings));
+  const verified = input.customer;
+  if (verified) verified.session.turn += 1;
+  const tools = [
+    ...storeAiTools(storeId, settings),
+    ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+      session: verified.session, database, notify: verified.notify }) : []),
+  ];
+  const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
+    text: verified ? `已驗證的本店會員：${verified.customer.name}。` : "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" }];
+  const { domain, captured } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools);
   const answer = await selectBrandAiAnswer(
     message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
@@ -92,7 +105,7 @@ export async function runStoreAiTrial(input: {
     outcome: answer.outcome,
     text: answer.text,
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
-    lookups: (diag?.tools ?? []).filter((t) => t.ok).map((t) => t.name),
+    lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
     usage: {
       model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
       estimatedMicros: answer.inputTokens === null ? null : estimateBrandAiMicros(model, answer.inputTokens, answer.outputTokens ?? 0),

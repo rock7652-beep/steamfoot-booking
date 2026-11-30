@@ -42,6 +42,18 @@ export const AI_BUTLER_CAPABILITIES = [
 export type AiButlerCapability = (typeof AI_BUTLER_CAPABILITIES)[number]["key"];
 export const AI_BUTLER_ALWAYS_HUMAN = ["退款", "金額調整", "例外發券", "任意修改會員權益"] as const;
 
+/**
+ * How the AI handles a customer who cannot come after the store's self-cancel
+ * deadline. Each store decides; the default leaves it to the manager. The
+ * deduction/makeup rules themselves are the store's existing no-show rules.
+ */
+export const AI_BUTLER_LATE_CANCEL_POLICIES = [
+  { key: "NOTIFY_MANAGER", label: "通知店長決定" },
+  { key: "DEDUCT_WITH_MAKEUP", label: "扣堂並發放補課券（依門市補課券效期）" },
+  { key: "DEDUCT_ONLY", label: "扣堂，不發放補課券" },
+] as const;
+export type AiButlerLateCancelPolicy = (typeof AI_BUTLER_LATE_CANCEL_POLICIES)[number]["key"];
+
 export const AI_BUTLER_KNOWLEDGE_FIELDS = [
   { key: "brand", label: "品牌特色" },
   { key: "transport", label: "交通與停車" },
@@ -57,6 +69,8 @@ export type AiButlerSettings = {
   styleNote: string | null;
   serviceHours: AiButlerServiceHours;
   capabilities: Record<AiButlerCapability, boolean>;
+  /** Stored inside the capabilities JSON column (key late_cancel_policy). */
+  lateCancelPolicy: AiButlerLateCancelPolicy;
   knowledge: Partial<Record<AiButlerKnowledgeKey, string>>;
 };
 
@@ -68,6 +82,7 @@ export function defaultAiButlerSettings(): AiButlerSettings {
     styleNote: null,
     serviceHours: { mode: "ALWAYS", custom: [] },
     capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, c.kind === "read"])) as Record<AiButlerCapability, boolean>,
+    lateCancelPolicy: "NOTIFY_MANAGER",
     knowledge: {},
   };
 }
@@ -111,14 +126,23 @@ export function parseAiButlerSettings(value: unknown): AiButlerSettings {
     const text = clean(know[key], AI_BUTLER_KNOWLEDGE_MAX);
     if (text) knowledge[key] = text;
   }
+  const policyRaw = raw.lateCancelPolicy ?? caps.late_cancel_policy;
+  const lateCancelPolicy = AI_BUTLER_LATE_CANCEL_POLICIES.some((p) => p.key === policyRaw)
+    ? (policyRaw as AiButlerLateCancelPolicy) : base.lateCancelPolicy;
   return {
     enabled: raw.enabled === true,
     assistantName: clean(raw.assistantName, AI_BUTLER_NAME_MAX),
     styleNote: clean(raw.styleNote, AI_BUTLER_STYLE_MAX),
     serviceHours: raw.serviceHours === undefined ? base.serviceHours : parseAiButlerServiceHours(raw.serviceHours),
     capabilities,
+    lateCancelPolicy,
     knowledge,
   };
+}
+
+/** The JSON stored in the capabilities column. */
+export function aiButlerCapabilitiesColumn(settings: Pick<AiButlerSettings, "capabilities" | "lateCancelPolicy">) {
+  return { ...settings.capabilities, late_cancel_policy: settings.lateCancelPolicy };
 }
 
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
