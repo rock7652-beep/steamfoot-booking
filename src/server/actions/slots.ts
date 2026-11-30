@@ -14,12 +14,12 @@ import {
   userForViewContext,
 } from "@/lib/store-view-context-server";
 import { AppError } from "@/lib/errors";
+import { computeDaySlots } from "@/server/services/day-slot-availability";
 import { PENDING_STATUSES } from "@/lib/booking-constants";
 import { isStoreBookable } from "@/lib/store-operating-status";
 import {
   applySlotOverrides,
   enumerateMonthDates,
-  loadDayBusinessHoursContext,
   loadMonthBusinessHoursContext,
 } from "@/lib/business-hours-resolver";
 import type { SlotAvailability } from "@/types";
@@ -214,78 +214,7 @@ export async function fetchDaySlots(date: string, requestedStoreId?: string, opt
     await requirePermission("booking.create", undefined, { storeId });
   }
 
-  if (!(await isStoreBookable(storeId))) return { slots: [] };
-
-  const ctx = await loadDayBusinessHoursContext(storeId, date);
-
-  if (ctx.rule.closed) return { slots: [] };
-
-  const resolvedSlots = applySlotOverrides(ctx.rule, ctx.slotOverrides);
-  if (resolvedSlots.length === 0) return { slots: [] };
-
-  const { isDutySchedulingEnabled } = await import("@/lib/shop-config");
-  const dutyFeatureInUse = await isDutySchedulingEnabled(storeId);
-
-  const [existingBookings, dutySlots, bookingWindowConfig] = await Promise.all([
-    prisma.booking.groupBy({
-      by: ["slotTime"],
-      where: {
-        bookingDate: ctx.dateObj,
-        bookingStatus: { in: [...PENDING_STATUSES] },
-        storeId,
-      },
-      _sum: { people: true },
-    }),
-    dutyFeatureInUse
-      ? prisma.dutyAssignment.findMany({
-          where: { storeId, date: ctx.dateObj },
-          select: { slotTime: true },
-          distinct: ["slotTime"],
-        })
-      : Promise.resolve([]),
-    user.role === "CUSTOMER"
-      ? prisma.shopConfig.findUnique({
-          where: { storeId },
-          select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true, customerBookingLeadMinutes: true },
-        })
-      : Promise.resolve(null),
-  ]);
-
-  const bookedMap = new Map(existingBookings.map((b) => [b.slotTime, b._sum.people ?? 0]));
-  const dutySlotSet = new Set(dutySlots.map((d) => d.slotTime));
-
-  const todayStr = toLocalDateStr();
-  const isToday = date === todayStr;
-  const nowHHmm = isToday ? getNowTaipeiHHmm() : null;
-
-  const now = Date.now();
-  const result: SlotAvailability[] = [];
-  for (const s of resolvedSlots) {
-    if (!s.isEnabled) continue;
-    if (user.role === "CUSTOMER") {
-      const { isCustomerSlotWithinBookingWindow } = await import("@/lib/shop-config");
-      if (!isCustomerSlotWithinBookingWindow(date, s.startTime, bookingWindowConfig)) continue;
-    }
-    const booked = bookedMap.get(s.startTime) ?? 0;
-    const isPast = user.role === "CUSTOMER" ? steamBookingTimeLeft(date, s.startTime, now, 0) < 0 : isToday && nowHHmm !== null && s.startTime <= nowHHmm;
-    const bookingTimeLeftMs = user.role === "CUSTOMER" ? steamBookingTimeLeft(date, s.startTime, now, bookingWindowConfig?.customerBookingLeadMinutes) : undefined;
-    result.push({
-      startTime: s.startTime,
-      capacity: s.capacity,
-      bookedCount: booked,
-      available: (isPast && !allowPast) || (bookingTimeLeftMs !== undefined && bookingTimeLeftMs < 0) ? 0 : Math.max(0, s.capacity - booked),
-      isEnabled: true,
-      isPast,
-      ...(bookingTimeLeftMs !== undefined && { bookingTimeLeftMs }),
-    });
-  }
-
-  result.sort((a, b) => a.startTime.localeCompare(b.startTime));
-
-  if (dutyFeatureInUse) {
-    return { slots: result.filter((s) => dutySlotSet.has(s.startTime)) };
-  }
-  return { slots: result };
+  return computeDaySlots(storeId, date, { customer: user.role === "CUSTOMER", allowPast });
 }
 
 // ============================================================

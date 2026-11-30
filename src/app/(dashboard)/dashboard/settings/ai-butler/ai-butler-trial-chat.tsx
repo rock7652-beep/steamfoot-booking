@@ -8,6 +8,7 @@ type Turn = { speaker: "user" | "assistant"; text: string; meta?: Omit<StoreAiTr
 export type TrialToday = StoreAiTrialResult["today"];
 
 const MAX = 500;
+const LOOKUP_LABEL: Record<string, string> = { get_available_slots: "可預約時間" };
 const usd = (micros: number | null) => (micros === null ? "—" : `US$${(micros / 1_000_000).toFixed(4)}`);
 
 /**
@@ -56,6 +57,11 @@ export function AiButlerTrialChat({ storeId, initialToday, assistantName }: { st
           <div key={i} className="flex max-w-[90%] flex-col gap-1 self-start">
             <span className="text-xs text-earth-500">{assistantName}・模擬回覆{turn.meta?.outcome !== "ANSWER" ? "（未採用 AI 回答，改用保守說明）" : ""}</span>
             <div className="whitespace-pre-wrap break-words rounded-lg border border-earth-200 bg-white px-3 py-2 text-earth-900">{turn.text}</div>
+            {turn.meta?.lookups.length ? (
+              <p className="rounded-md bg-blue-50 px-2 py-1 text-xs text-blue-800">
+                已即時查詢：{turn.meta.lookups.map((name) => LOOKUP_LABEL[name] ?? name).join("、")}（唯讀）
+              </p>
+            ) : null}
             {turn.meta?.simulated ? (
               <p className={`rounded-md px-2 py-1 text-xs ${turn.meta.simulated.allowed ? "bg-green-50 text-green-800" : "bg-earth-100 text-earth-700"}`}>
                 模擬店務：{turn.meta.simulated.label}・
