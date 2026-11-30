@@ -37,6 +37,7 @@ it.skipIf(!enabled)("a manager request shows the customer and request, opens its
   expect(await askStoreManager({ storeId: STORE, storeSlug: STORE, eventKey: "ai-request:bk:1", bookingId: "bk", customerName: "王小明",
     bookingDate: "2026-12-01", slotTime: "15:00", reason: "顧客需求（2 位）：一位改到 19:30", outcome: "AI 未變更預約，請店長確認後回覆顧客",
     actorUserId: "cust-u", notify: notify as never })).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 1000)); // allow for runner/database clock skew
 
   const read = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   expect(read.success).toBe(true);
@@ -53,6 +54,7 @@ it.skipIf(!enabled)("a manager request shows the customer and request, opens its
   const ask = () => askStoreManager({ storeId: STORE, storeSlug: STORE, eventKey: "ai-request:bk:1", bookingId: "bk", customerName: "王小明",
     bookingDate: "2026-12-01", slotTime: "15:00", reason: "顧客需求（2 位）：一位改到 19:30", outcome: "AI 未變更預約", actorUserId: "cust-u", notify: sent as never });
   await ask(); await ask();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   const again = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   expect(again.success && again.items.filter((n) => n.kind === "SUPPORT")).toHaveLength(1);
   expect(again.success && again.items.find((n) => n.kind === "SUPPORT")!.customerName).toContain("王小明｜顧客需求");
@@ -64,9 +66,12 @@ it.skipIf(!enabled)("a member without a login account still gets an actionable i
   const sent = vi.fn(async () => ({ status: "sent" as const, sentCount: 1, failedCount: 0 }));
   await askStoreManager({ storeId: STORE, storeSlug: STORE, eventKey: "ai-late:bk:15", bookingId: "bk", customerName: "王小明",
     bookingDate: "2026-12-01", slotTime: "15:00", reason: "顧客告知約晚到 15 分鐘", outcome: "AI 未變更預約", actorUserId: null, notify: sent as never });
+  // The reader shows items published up to its own clock; allow for clock skew between the runner and the database.
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   const read = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   const item = read.success ? read.items.find((n) => n.kind === "SUPPORT") : undefined;
-  expect(item).toMatchObject({ targetId: "bk" });
+  const rows = await prisma.$queryRawUnsafe(`SELECT "eventKey","eventType","targetId","publishedAt",now() AS "dbNow" FROM "DigitalManagerNotice"`);
+  expect(item, JSON.stringify({ read, rows, jsNow: new Date() })).toMatchObject({ targetId: "bk" });
   expect(item!.customerName).toBe("王小明｜顧客告知約晚到 15 分鐘，請門市安排");
   expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_MANAGER_REQUEST", targetId: "bk", afterJson: { path: ["eventKey"], equals: "ai-late:bk:15" } } })).toBe(0);
 });
