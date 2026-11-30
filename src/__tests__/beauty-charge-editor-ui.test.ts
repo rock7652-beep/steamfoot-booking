@@ -84,3 +84,13 @@ it('keeps optional sections collapsed with summaries and preserves their saved v
  fill('price','1100');await submit();expect(save).toHaveBeenCalledWith(expect.objectContaining({price:1100,storeCost:300,trialPrice:250,trialStoreCost:0,trialMinutes:30,technicianIds:['t']}));
 });
 it('uses service qualifications for plans without any duplicate technician checkboxes',async()=>{const save=vi.fn<BeautyChargePort['save']>().mockResolvedValue({success:true});mount({perChargeTechnicians:true,save},{expectedStoreId:'store',kind:'plan',serviceId:'s',name:'五次按摩',price:4500,sessions:5,validDays:90,allowShared:true,technicianIds:[]});expect(document.querySelector('[data-charge-technicians]')).toBeNull();await submit();expect(save).toHaveBeenCalledWith(expect.objectContaining({technicianIds:['t']}));});
+
+it('edits a trial commission exception through the shared fee form',async()=>{
+ const save=vi.fn<BeautyChargePort['save']>().mockResolvedValue({success:true});
+ mount({perChargeTechnicians:true,save},{...savedSingle,trialPrice:800,trialFeeBasis:'REGULAR_PRICE'});
+ const select=[...document.querySelectorAll('label')].find(el=>el.textContent?.startsWith('體驗拆帳基準'))?.querySelector('select') as HTMLSelectElement;
+ expect(select.value).toBe('REGULAR_PRICE');
+ act(()=>{select.value='TRIAL_PRICE';select.dispatchEvent(new Event('change',{bubbles:true}));});
+ await submit();
+ expect(save).toHaveBeenCalledWith(expect.objectContaining({trialFeeBasis:'TRIAL_PRICE',trialPrice:800}));
+});

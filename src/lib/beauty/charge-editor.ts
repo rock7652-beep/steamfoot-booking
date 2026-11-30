@@ -6,7 +6,7 @@ const shared={
 };
 /** A multiple-session charge has no trial fields; reject rather than silently save them. */
 export const beautyChargeDraft=z.discriminatedUnion('kind',[
- z.object({...shared,kind:z.literal('single'),sessions:z.literal(1),trialStoreCost:money.nullable().optional(),trialPrice:money.nullable(),trialMinutes:z.number().int().min(5).max(720).nullable()}).strict(),
+ z.object({...shared,kind:z.literal('single'),sessions:z.literal(1),trialStoreCost:money.nullable().optional(),trialFeeBasis:z.enum(['INHERIT','TRIAL_PRICE','REGULAR_PRICE']).optional(),trialPrice:money.nullable(),trialMinutes:z.number().int().min(5).max(720).nullable()}).strict(),
  z.object({...shared,kind:z.literal('plan'),sessions:z.number().int().min(2).max(10000),validDays:z.number().int().min(1).max(3650),allowShared:z.boolean()}).strict(),
 ]);
 export type BeautyChargeDraft=z.infer<typeof beautyChargeDraft>;

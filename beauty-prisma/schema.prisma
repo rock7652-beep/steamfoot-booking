@@ -13,6 +13,7 @@ datasource db {
 // Additive independent module. Shared identities and CourseRoom spaces are
 // referenced by store-scoped SQL FKs in the reviewed candidate, never copied.
 model BeautySetting {
+  trialFeeBasis String @default("TRIAL_PRICE")
   serviceAddOnsEnabled Boolean @default(false)
   backendNoticesEnabled Boolean @default(true)
   bookableUntilDate String?
@@ -30,6 +31,7 @@ model BeautySetting {
 }
 
 model BeautyService {
+  trialFeeBasis String?
   imageId String?
   addOnGroups Json @default("[]")
   // Nullable additions preserve historical data; activated only after reviewed schema rollout.
@@ -135,6 +137,7 @@ model BeautyGroup {
 }
 
 model BeautyAppointment {
+  trialFeeBase Int?
   serviceImageId String?
   addOnItems Json @default("[]")
   // Nullable: old appointments retain their original fee calculation.

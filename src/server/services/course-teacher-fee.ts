@@ -71,7 +71,7 @@ export async function readTeacherFeeSeats(tx: Pick<Prisma.TransactionClient, "$q
     const charge = courseChargeSnapshot.safeParse(row.chargeSnapshot);
     const trialCharge = row.bookingKind === "TRIAL" && charge.success && charge.data.isTrial && charge.data.trialFeeBasis ? charge.data : null;
     if (trialCharge?.trialFeeBasis === "REGULAR_PRICE" && trialCharge.trialFeeBase !== undefined && !verified) originalUnitPrice = trialCharge.trialFeeBase;
-    const sportsCharge=row.bookingKind==="TRIAL"?row.trialPrice:Number(row.purchaseCount)===1&&row.listPrice!==null&&row.points!==null&&row.points>0&&row.pointCost>=0 ? row.listPrice*row.pointCost/row.points : null;
+    const sportsCharge=row.bookingKind==="TRIAL"?(trialCharge?.trialFeeBasis==="REGULAR_PRICE"?trialCharge.trialFeeBase??null:row.trialPrice):Number(row.purchaseCount)===1&&row.listPrice!==null&&row.points!==null&&row.points>0&&row.pointCost>=0 ? row.listPrice*row.pointCost/row.points : null;
     // Keep source snapshots/keys on the server; expose only the existing fee-seat shape.
     seats.push({ planId:row.planId ?? trialCharge?.planId, tuitionTemplateId:row.tuitionTemplateId, sportsCharge, id:row.id, customerName:row.customerName, status:row.status, bookingKind:row.bookingKind,
       absenceKind:row.absenceKind, originalUnitPrice, ...(trialCharge ? {trialReceipt:row.trialReceipt,trialFeeBase:trialCharge.trialFeeBasis === "REGULAR_PRICE" ? trialCharge.trialFeeBase : row.trialPrice??undefined} : {}), ...(discountedBasis?{discountedBasis}:{}),

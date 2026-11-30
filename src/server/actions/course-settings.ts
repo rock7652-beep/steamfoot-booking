@@ -148,8 +148,8 @@ export async function saveMusicTrialFeeBasis(input:unknown) {
     const {storeId,user}=await courseManager('staff.manage');
     if(d.expectedStoreId!==storeId)throw new AppError('CONFLICT','目前門市已切換，請重新開啟設定');
     const {prisma}=await import('@/lib/db');
-    const grant=await prisma.storeFeatureEntitlement.findFirst({where:{storeId,featureKey:'business.music',status:'ENABLED'},select:{id:true}});
-    if(!grant)throw new AppError('FORBIDDEN','此設定僅適用音樂教室');
+    const grant=await prisma.storeFeatureEntitlement.findFirst({where:{storeId,featureKey:{in:['business.music','business.fitness']},status:'ENABLED'},select:{id:true}});
+    if(!grant)throw new AppError('FORBIDDEN','此設定僅適用已開通課程的門市');
     const {requireMusicFinance}=await import('@/server/services/music-finance-access');
     await requireMusicFinance(user,storeId,'teacher.settlement.confirm');
     await assertStoreSubscriptionWritable(storeId);
