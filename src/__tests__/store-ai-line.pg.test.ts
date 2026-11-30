@@ -282,3 +282,17 @@ it.skipIf(!enabled)("asking for a person again on an idle AUTO-resumed case rest
   expect(quiet).not.toHaveBeenCalled();
   expect(await prisma.digitalButlerLead.count()).toBe(1);
 });
+
+it.skipIf(!enabled)("two requests for a person at once open a single case (Codex P2)", async () => {
+  await seed();
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "門市流程", status: "PUBLISHED", enabled: true } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
+  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
+  const { openHumanSupportFromStoreAi } = await import("@/server/services/human-support-handoff");
+  const request = (messageId: string, text: string) => openHumanSupportFromStoreAi({ storeId: STORE, provider: "LINE", channelAccountId: "dest-1",
+    senderId: "U-stranger", messageId, occurredAt: new Date(), text });
+  const outcomes = await Promise.all([request("m-a", "請店長打給我"), request("m-b", "我要找真人")]);
+  expect(outcomes.sort()).toEqual(["ALREADY_OPEN", "OPENED"]);
+  expect(await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } })).toBe(1);
+  expect(await prisma.digitalButlerConversation.count({ where: { storeId: STORE } })).toBe(1);
+});
