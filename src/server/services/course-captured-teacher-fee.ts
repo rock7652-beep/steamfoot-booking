@@ -18,12 +18,18 @@ export function capturedTeacherFee(snapshot:CapturedTeacherFee,seats:TeacherFeeS
   if (seats.some(seat => seat.openingIssue)) return {amount:null,issue:seats.find(seat => seat.openingIssue)!.openingIssue!,details:[]};
   if (seats.some(seat => seat.openingPriceSource||seat.verifiedOpeningMakeupFee) && !isTeacherFeeV2(snapshot.rule)) return {amount:null,issue:"期初方案尚未核對此計薪版本",details:[]};
   if(snapshot.revision===0)return {amount:null,issue:"舊課次費率待核對",details:[]};
-  const planSnapshot=snapshot.rule as {planRules?:Record<string,unknown>;calculationVersion?:number}|null;
+  const planSnapshot=snapshot.rule as {planRules?:Record<string,unknown>;calculationVersion?:number;mode?:string;value?:number}|null;
   if(planSnapshot?.planRules){
     if(seats.some(seat=>seat.status==="RESERVED"))return {amount:null,issue:"尚有學員待點名",details:[]};
     const due=seats.filter(seat=>seat.bookingKind!=="TEACHER_MAKEUP"&&(seat.status==="ATTENDED"||seat.status==="NO_SHOW"||seat.absenceKind==="GROUP_LEAVE_FORFEITED"));
     if(!due.length)return {amount:0,issue:null,details:[]};
-    const rules=due.map(seat=>seat.planId?planSnapshot.planRules![seat.planId]:null);
+    // A trial without a plan follows the session's captured hourly rule.
+    const hourlyRule=planSnapshot.calculationVersion===3&&planSnapshot.mode==="HOUR"
+      ? {mode:planSnapshot.mode,value:planSnapshot.value}
+      : null;
+    const rules=due.map(seat=>seat.planId
+      ? planSnapshot.planRules![seat.planId]
+      : seat.bookingKind==="TRIAL"?hourlyRule:null);
     // Trial/opening/legacy rows without a native plan keep their captured algorithm.
     if(due.some(seat=>seat.planId)){
       const parsed=rules.map(rule=>compensationRule.safeParse(rule));

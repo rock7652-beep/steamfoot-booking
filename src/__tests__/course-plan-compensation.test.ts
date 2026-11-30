@@ -38,3 +38,23 @@ it('retains historical hourly agreements without allowing new or changed hourly 
  expect(()=>validatePlanCompensation(old,null)).toThrow();expect(()=>validatePlanCompensation({...old,value:900},old)).toThrow();
  expect(capturedTeacherFee(snapshot(3,{A1:old},90),[seat]).amount).toBe(1200);
 });
+
+const trialSeat={...seat,id:'trial',bookingKind:'TRIAL',planId:null,sportsCharge:null};
+const hourlySnapshot=(planRule:unknown,minutes=60)=>{
+ const capture=snapshot(3,{A1:planRule},minutes);
+ return {...capture,rule:{...capture.rule,mode:'HOUR',value:700}};
+};
+
+it.each([[90,1,1050],[60,4,700]])('counts a mixed hourly class once (%s minutes, %s plan seats)',(minutes,count,amount)=>{
+ const planSeats=Array.from({length:count},(_,i)=>({...seat,id:`plan-${i}`}));
+ expect(capturedTeacherFee(hourlySnapshot({mode:'HOUR',value:700},minutes),[trialSeat,...planSeats])).toMatchObject({amount,issue:null});
+});
+
+it('still flags pending attendance and missing or incompatible plan rules in a mixed hourly class',()=>{
+ const capture=hourlySnapshot({mode:'HOUR',value:700});
+ expect(capturedTeacherFee(capture,[seat,{...trialSeat,status:'RESERVED'}])).toMatchObject({amount:null,issue:'尚有學員待點名'});
+ expect(capturedTeacherFee(capture,[trialSeat,{...seat,planId:'unknown'}])).toMatchObject({amount:null,issue:'收費方案計酬待核對'});
+ for(const rule of [{mode:'HOUR',value:800},{mode:'SHARE',value:60}]){
+  expect(capturedTeacherFee(hourlySnapshot(rule),[trialSeat,seat])).toMatchObject({amount:null,issue:expect.stringContaining('請核對')});
+ }
+});
