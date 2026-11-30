@@ -69,13 +69,22 @@ async function ownedBooking(storeId: string, customerId: string, bookingId: unkn
  * support notification (the store's own "要求真人客服" preference). Completed AI work is
  * not pushed: the reminder center already records every booking change, with audit.
  */
-export async function askStoreManager(input: {
+export async function askStoreManager(request: {
   storeId: string; storeSlug: string; eventKey: string; bookingId: string; customerName: string; bookingDate: string; slotTime: string;
   reason: string; outcome: string; database?: typeof prisma; notify?: typeof notifyStoreManagerOnLine;
   /** The verified customer the AI acted for: the request summary is kept in the existing audit log. */
   actorUserId?: string | null;
 }) {
+  let input = request;
   const { database = prisma, notify = notifyStoreManagerOnLine } = input;
+  // One identity per occurrence: a retry while the request is still pending reuses it (no duplicate);
+  // the same request again after it was closed is a new occurrence.
+  const latest = await database.$queryRaw<{ eventKey: string; handledAt: Date | null; n: number }[]>`
+    SELECT "eventKey","handledAt",(count(*) OVER ())::int AS n FROM public."DigitalManagerNotice"
+    WHERE "storeId"=${input.storeId} AND ("eventKey"=${input.eventKey} OR "eventKey" LIKE ${`${input.eventKey}:r%`})
+    ORDER BY "createdAt" DESC LIMIT 1`.catch(() => []);
+  const eventKey = !latest[0] ? input.eventKey : latest[0].handledAt ? `${input.eventKey}:r${latest[0].n + 1}` : latest[0].eventKey;
+  input = { ...input, eventKey };
   // The request itself, readable in the back office even if the LINE notice is off or fails.
   if (input.actorUserId) await recordOperationAudit({ actorUserId: input.actorUserId, storeId: input.storeId, module: "STEAM", targetType: "Booking",
     targetId: input.bookingId, action: "AUTO_AI_MANAGER_REQUEST", summary: `${input.reason}（${input.outcome}）`.slice(0, 200),

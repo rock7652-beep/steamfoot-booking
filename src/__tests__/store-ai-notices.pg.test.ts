@@ -47,4 +47,14 @@ it.skipIf(!enabled)("a manager request shows the customer and request, opens its
   await closeStoreManagerRequests(STORE, "bk");
   const after = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   expect(after.success && after.items.some((n) => n.kind === "SUPPORT")).toBe(false);
+
+  // The same request again after it closed is a new pending item; a retry while it is pending is not (Codex P2).
+  const sent = vi.fn(async () => ({ status: "sent" as const, sentCount: 1, failedCount: 0 }));
+  const ask = () => askStoreManager({ storeId: STORE, storeSlug: STORE, eventKey: "ai-request:bk:1", bookingId: "bk", customerName: "王小明",
+    bookingDate: "2026-12-01", slotTime: "15:00", reason: "顧客需求（2 位）：一位改到 19:30", outcome: "AI 未變更預約", actorUserId: "cust-u", notify: sent as never });
+  await ask(); await ask();
+  const again = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
+  expect(again.success && again.items.filter((n) => n.kind === "SUPPORT")).toHaveLength(1);
+  expect(again.success && again.items.find((n) => n.kind === "SUPPORT")!.customerName).toContain("王小明｜顧客需求");
+  expect((sent.mock.calls as unknown as [{ eventKey: string }][]).map(([e]) => e.eventKey)).toEqual(["ai-request:bk:1:r2", "ai-request:bk:1:r2"]);
 });
