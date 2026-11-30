@@ -15,9 +15,11 @@
 - 相關回歸 220 檔：216 passed / 4 skipped，1,616 passed / 27 skipped。
 - 設定／收費 UI 及美業權限儲存 4 檔 73 項通過，含個別基準切換送出。
 - 第一批 4 檔 33 項通過，含音樂與運動 900/800 基準、40% / 60%、免費、固定／鐘點及 PGlite migration 舊值保留／約束。
-- TypeScript 首輪通過，最終版本待重測。ESLint 待最終核對。
+- 最終 TypeScript 與 changed-file ESLint 通過。補上運動門市非音樂資格仍顯示設定的 UI 回歸，與基準測試共 47 項通過。
 - 僅隔離 steamfoot-preview 已套用三個美業欄位；正式資料庫未修改。
-- Preview、桌機/iPad/窄容器與登入後完整業務尚未驗證，不標示正式可用。
+- 首個 Preview dpl_E4TvgxozjXzMQw7UiPPwJe97NbA8，SHA 56e3ec8ddaf36e046fc91c3b072d93c364e439c6，已 READY。
+- 預覽全域原本未開通美業，已只對本支線加上美業與三個既有合成測試店的收費編輯旗標，沿用 legacy 模式的隔離資料庫，明確停止美業通知。需於新配置建置後驗收。
+- 桌機/iPad/窄容器與登入後完整業務尚未驗證，不標示正式可用。
 
 ## 發布與下一步
 
