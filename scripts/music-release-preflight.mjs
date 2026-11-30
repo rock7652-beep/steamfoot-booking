@@ -1,3 +1,5 @@
+// Keep this review branch away from inherited databases until isolated Preview is configured.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("feat/music-trial-fee-basis-20261130")) throw Error("Trial fee basis review requires isolated Preview configuration");
 // P0 review remains local/CI until its exact migration and release are approved.
 if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("fix/brand-ai-p0-quality")) {
   throw Error("Brand AI P0 review cannot deploy or access databases");

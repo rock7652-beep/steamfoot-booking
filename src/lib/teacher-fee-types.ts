@@ -8,6 +8,8 @@ export type TeacherFeeSeat = {
   openingIssue?: string | null;
   verifiedOpeningMakeupFee?: boolean;
   verifiedTrialFeeBase?: number;
+  trialFeeBase?: number;
+  trialReceipt?: number;
   id: string;
   customerName: string;
   status: string;

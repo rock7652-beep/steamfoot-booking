@@ -1,0 +1,1 @@
+ALTER TABLE "CourseBookingRule" ADD COLUMN "musicTrialFeeBasis" TEXT NOT NULL DEFAULT 'TRIAL_PRICE' CHECK ("musicTrialFeeBasis" IN ('TRIAL_PRICE','REGULAR_PRICE'));

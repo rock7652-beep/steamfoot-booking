@@ -815,7 +815,7 @@ export async function createCourseSchedule(input: unknown) {
             await reserveCourseInTransaction(tx,{storeId,userId:user.id,name:user.name??"店長"},{sessionId:session.id,customerId:learner.customerId??trialCustomerIds.get(learner.participantKey!)??null,customerName:learner.customerName,cardId:learner.cardId,trialPrice:learner.cardId===null?learner.trialPrice:undefined,onSite:true,requestKey:`schedule:${data.requestKey}:${session.id}:${learner.customerId??learner.participantKey}`},limits!.maxMonthlyBookings);
           }
         }
-        if(data.templateId.startsWith("teaching:")){const {captureTeachingTuitionFees}=await import("@/server/services/music-teaching-item");await captureTeachingTuitionFees(tx,storeId,data.requestKey);}
+        if(data.templateId.startsWith("teaching:")||data.templateId.startsWith("teaching-trial:")){const {captureTeachingTuitionFees}=await import("@/server/services/music-teaching-item");await captureTeachingTuitionFees(tx,storeId,data.requestKey);}
         return { count: occurrences.length };
       },
       { timeout: 15000 },
