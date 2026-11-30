@@ -1,6 +1,6 @@
 // Isolated acceptance of the store AI on the official LINE, on a disposable full-schema PostgreSQL.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
-import { afterAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
@@ -14,6 +14,7 @@ vi.mock("@/lib/line-config", () => ({
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const { prisma } = await import("@/lib/db");
+const { installDigitalManagerNoticeTable } = await import("./helpers/digital-manager-notice-test-table");
 const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
 const { defaultAiButlerSettings, aiButlerCapabilitiesColumn } = await import("@/lib/ai-butler-settings");
 const { parseTaiwanDateToDbDate, toLocalDateStr } = await import("@/lib/date-utils");
@@ -37,6 +38,7 @@ const toolTurn = (name: string, args: Record<string, unknown>, finalText: string
 
 async function seed(opts: { grant?: boolean; enabled?: boolean; hours?: object } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
+  await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
   await prisma.store.create({ data: { id: STORE, slug: STORE, name: "LINE 驗收店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
   await prisma.user.create({ data: { id: "owner-u", email: "owner@example.invalid", name: "店長", role: "OWNER" } });
@@ -62,6 +64,7 @@ const send = (lineUserId: string, text: string, transport: typeof fetch, webhook
   handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never });
 
 beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); });
+beforeAll(async () => { if (enabled) await installDigitalManagerNoticeTable(prisma); });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
 
 it.skipIf(!enabled)("keeps the existing LINE behaviour when the store switch, HQ eligibility or service hours say no", async () => {
@@ -89,7 +92,7 @@ it.skipIf(!enabled)("answers an unlinked LINE user with general help only (no pe
   expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ channel: "LINE", outcome: "ANSWER", diagnostics: expect.objectContaining({ delivered: true, verifiedCustomer: false }) });
 });
 
-it.skipIf(!enabled)("a linked member: preview in one message, confirm in the next, store work done once, manager notified", async () => {
+it.skipIf(!enabled)("a linked member: preview in one message, confirm in the next, store work done once, no extra push", async () => {
   await seed();
   await lateBooking("bk-line");
   expect(await send("U-linked", "我今天臨時不能去", toolTurn("report_cannot_attend", { bookingId: "bk-line", confirm: false }, "會記為未到扣堂並發 7 天補課券，確認嗎？"))).toBe("REPLIED");
@@ -101,7 +104,7 @@ it.skipIf(!enabled)("a linked member: preview in one message, confirm in the nex
   expect(await prisma.booking.findUnique({ where: { id: "bk-line" } })).toMatchObject({ bookingStatus: "NO_SHOW", noShowMakeupGranted: true });
   expect((await prisma.customerPlanWallet.findUnique({ where: { id: "wallet-a" } }))!.remainingSessions).toBe(4);
   expect(await prisma.makeupCredit.count({ where: { originalBookingId: "bk-line" } })).toBe(1);
-  expect(notices).toMatchObject([{ eventKey: "ai-booking:bk-line:NO_SHOW_MAKEUP", needsManager: false }]);
+  expect(notices).toEqual([]); // the reminder center and audit record completed work
   expect(replies.at(-1)!.text).toContain("已為您處理");
   expect(await prisma.storeAiTrialLog.count({ where: { channel: "LINE" } })).toBe(2);
 });

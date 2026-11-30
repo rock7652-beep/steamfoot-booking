@@ -249,11 +249,13 @@ export async function selectBrandAiAnswer(
       const content = JSON.stringify(
         knowledge
           ? {
-              question,
+              // Chronological: knowledge first, then the earlier turns (oldest → newest),
+              // and the customer's latest message last.
               profile,
-              ...(evaluation?.recentConversation ? { recentConversation: evaluation.recentConversation } : {}),
               approvedKnowledge: knowledge.sources,
+              ...(evaluation?.recentConversation ? { recentConversation: evaluation.recentConversation } : {}),
               ...(repair ? { repair } : {}),
+              question,
             }
           : { question, faq: BRAND_AI_FAQ },
       );

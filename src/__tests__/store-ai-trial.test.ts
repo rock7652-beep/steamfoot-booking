@@ -86,6 +86,9 @@ it("answers from this store's knowledge with recent context and records usage on
   expect(content.approvedKnowledge[0].text).toMatch(/現在是台灣時間（Asia\/Taipei，UTC\+8）\d{4}-\d{2}-\d{2}（週.）/);
   expect(JSON.stringify(content)).not.toContain("plan-BASIC"); // no brand knowledge
   expect(content.recentConversation).toHaveLength(2);
+  // Chronological input: earlier turns oldest first, the customer's latest message last.
+  expect(Object.keys(content).slice(-2)).toEqual(["recentConversation", "question"]);
+  expect(content.recentConversation.map((t: { text: string }) => t.text)).toEqual(["我第一次來", "歡迎！"]);
   expect(body.instructions).toContain("暖暖蒸足");
   expect(body.instructions).toContain("小暖");
   expect(result).toMatchObject({ outcome: "ANSWER", simulated: null, usage: { inputTokens: 3000, outputTokens: 150, estimatedMicros: 375 } });

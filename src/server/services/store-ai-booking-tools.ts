@@ -13,6 +13,7 @@ import { computeDaySlots } from "./day-slot-availability";
 import { STORE_AI_AVAILABILITY_DAYS } from "./store-ai-tools";
 import { executeSteamPeopleChange, executeSteamSplitMove, STEAM_CUSTOMER_SELF_CANCEL_HOURS } from "./steam-booking-status";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
+import { askStoreManager, closeStoreManagerRequests } from "./store-ai-customer-tools";
 
 const CONFIRM_TTL_MS = 30 * 60_000;
 const MAX_PEOPLE = 4;
@@ -240,6 +241,7 @@ export function storeAiBookingTools(input: {
         session.pendingBooking = undefined;
         if (result !== "rescheduled")
           return { text: JSON.stringify({ executed: false, error: result, reason: RESCHEDULE_REASONS[result], otherSlots: (await allowedSlots()).slice(0, 12) }) };
+        await closeStoreManagerRequests(storeId, booking.id, database);
         return { text: JSON.stringify({ executed: true, bookingId: booking.id, from, to: { date, time }, people: booking.people }) };
       },
     });
@@ -271,30 +273,18 @@ export function storeAiBookingTools(input: {
         });
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const date = booking.bookingDate.toISOString().slice(0, 10);
-        const peopleNotice = (auditId: string, before: number, after: number) => notify({ type: "AI_BUTLER_BOOKING_CHANGE",
-          eventKey: `ai-people:${auditId}`, storeId, storeSlug, bookingId: booking.id, customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
-          reason: "顧客調整同行人數", outcome: `人數由 ${before} 位改為 ${after} 位，${after > before ? "增加的人數已保留方案堂數" : "減少的人數已釋放保留堂數，不扣堂"}`,
-          needsManager: false,
-        }).catch(() => ({ status: "failed" as const }));
-        if (people === booking.people) {
-          // Already this many people: if the AI made that change, only retry its notification (never the change).
-          const done = await database.auditLog.findFirst({ where: { storeId, targetType: "Booking", targetId: booking.id, action: "AUTO_AI_PEOPLE",
-            createdAt: { gte: new Date(now() - 24 * 3_600_000) } }, orderBy: { createdAt: "desc" }, select: { id: true, beforeJson: true, afterJson: true } });
-          const before = (done?.beforeJson as { people?: number } | null)?.people, after = (done?.afterJson as { people?: number } | null)?.people;
-          if (done && typeof before === "number" && after === people) await peopleNotice(done.id, before, after);
-          return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", people }) };
-        }
+        if (people === booking.people) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", people }) };
         const adding = people > booking.people;
         const free = freelyUndoable(booking.bookingDate, booking.slotTime);
         const change = { bookingId: booking.id, date, time: booking.slotTime, from: booking.people, to: people };
         const toManager = async (reason: string) => {
           // A preview only says the store would decide; the request is sent when the customer asks for it.
           if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, ...change }) };
-          const notified = await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-people-request:${booking.id}:${booking.people}-${people}:${toLocalDateStr()}`, storeId, storeSlug,
-            bookingId: booking.id, customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
-            reason: `顧客希望人數由 ${booking.people} 位改為 ${people} 位（${reason}）`, outcome: "AI 未變更預約，請店長決定", needsManager: true,
-          }).catch(() => ({ status: "failed" as const }));
-          return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified: notified.status === "sent", reason, ...change }) };
+          const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
+            eventKey: `ai-people-request:${booking.id}:${booking.people}-${people}:${toLocalDateStr()}`, bookingId: booking.id,
+            customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
+            reason: `顧客希望人數由 ${booking.people} 位改為 ${people} 位（${reason}）`, outcome: "AI 未變更預約，請店長決定" });
+          return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified, reason, ...change }) };
         };
         if (adding ? !caps.create_booking : !caps.cancel_booking) return toManager("門市未授權 AI 處理");
         // Fewer people close to the start follows the store's late-cancel rules: the manager decides.
@@ -331,9 +321,9 @@ export function storeAiBookingTools(input: {
           return { text: JSON.stringify({ executed: false, error: error instanceof AppError ? error.code : "FAILED", reason, ...change }) };
         }
         await withBookingRouteMutation(async () => revalidateBookingMutation(customer.customerId)).catch(() => undefined);
-        // One notification per committed change, keyed by its audit record.
-        const notified = changed.auditId ? await peopleNotice(changed.auditId, booking.people, people) : { status: "failed" as const };
-        return { text: JSON.stringify({ executed: true, ...change, managerNotified: notified.status === "sent" }) };
+        // Recorded by the reminder center and audit; no extra push. Earlier requests about it close.
+        await closeStoreManagerRequests(storeId, booking.id, database);
+        return { text: JSON.stringify({ executed: true, ...change, auditId: changed.auditId }) };
       },
     });
   }
@@ -367,19 +357,14 @@ export function storeAiBookingTools(input: {
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const from = { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime };
         if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE" }) };
-        const moveNotice = (newBookingId: string, moving: number) => notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-move:${booking.id}:${newBookingId}`,
-          storeId, storeSlug, bookingId: booking.id, customerName: customer.name, bookingDate: from.date, slotTime: from.time,
-          reason: "顧客將部分同行者改到其他時段", outcome: `${moving} 位改到 ${date} ${time}，其餘維持原時段，堂數隨人移動`,
-          needsManager: false }).catch(() => ({ status: "failed" as const }));
         // A repeated request (the same move already done) replays its result instead of moving more people.
         const target = await database.booking.findFirst({ where: { storeId, customerId: customer.customerId, bookingDate: parseTaiwanDateToDbDate(date),
           slotTime: time, bookingStatus: { in: ["PENDING", "CONFIRMED"] } }, select: { id: true, people: true } });
         if (target) {
           const fromHere = await database.auditLog.findFirst({ where: { storeId, targetType: "Booking", targetId: target.id, action: "CREATE",
             afterJson: { path: ["from"], equals: booking.id } }, select: { id: true } });
-          // Only the same move (same people) already done is replayed: retry its notification, never the move.
+          // Only the same move (same people) already done is replayed, never the move itself.
           const same = fromHere && target.people === people;
-          if (same) await moveNotice(target.id, target.people);
           return { text: JSON.stringify(same
             ? { executed: true, alreadyDone: true, bookingId: booking.id, newBookingId: target.id, from, to: { date, time }, moving: target.people, staying: booking.people }
             : { executed: false, error: "ALREADY_BOOKED", bookingId: target.id, people: target.people, reason: "顧客在新時段已有預約；可調整該筆人數" }) };
@@ -422,8 +407,8 @@ export function storeAiBookingTools(input: {
         // Existing rule for customer bookings: a same-day booking alerts the managers.
         const { notifySameDayBookingManagers } = await import("./same-day-booking-manager-notification");
         await notifySameDayBookingManagers(storeId, moved.newBookingId).catch(() => undefined);
-        const notified = await moveNotice(moved.newBookingId, people);
-        return { text: JSON.stringify({ executed: true, ...change, newBookingId: moved.newBookingId, managerNotified: notified.status === "sent" }) };
+        await closeStoreManagerRequests(storeId, booking.id, database);
+        return { text: JSON.stringify({ executed: true, ...change, newBookingId: moved.newBookingId }) };
       },
     });
   }

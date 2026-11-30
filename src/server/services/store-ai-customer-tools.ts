@@ -9,6 +9,9 @@ import type { AiDialogueTool } from "./brand-ai-provider";
 import { executeSteamCancel, executeSteamNoShow, STEAM_CUSTOMER_SELF_CANCEL_HOURS } from "./steam-booking-status";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { revalidateBookingMutation, withBookingRouteMutation } from "@/lib/booking-route-mutation";
+import { recordDigitalManagerNotice } from "./digital-manager-notices";
+import { recordOperationAudit } from "./operation-audit";
+import { CUSTOMER_RESCHEDULE_LIMIT } from "@/lib/booking-constants";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 const CONFIRM_TTL_MS = 30 * 60_000;
@@ -61,6 +64,49 @@ async function ownedBooking(storeId: string, customerId: string, bookingId: unkn
 }
 
 /**
+ * Something the manager has to decide. Same channel as any request for a person: the
+ * store's pending "真人客服" item in the back-office reminder center plus the existing
+ * support notification (the store's own "要求真人客服" preference). Completed AI work is
+ * not pushed: the reminder center already records every booking change, with audit.
+ */
+export async function askStoreManager(request: {
+  storeId: string; storeSlug: string; eventKey: string; bookingId: string; customerName: string; bookingDate: string; slotTime: string;
+  reason: string; outcome: string; database?: typeof prisma; notify?: typeof notifyStoreManagerOnLine;
+  /** The verified customer the AI acted for: the request summary is kept in the existing audit log. */
+  actorUserId?: string | null;
+}) {
+  let input = request;
+  const { database = prisma, notify = notifyStoreManagerOnLine } = input;
+  // One identity per occurrence: a retry while the request is still pending reuses it (no duplicate);
+  // the same request again after it was closed is a new occurrence.
+  const latest = await database.$queryRaw<{ eventKey: string; handledAt: Date | null; n: number }[]>`
+    SELECT "eventKey","handledAt",(count(*) OVER ())::int AS n FROM public."DigitalManagerNotice"
+    WHERE "storeId"=${input.storeId} AND ("eventKey"=${input.eventKey} OR "eventKey" LIKE ${`${input.eventKey}:r%`})
+    ORDER BY "createdAt" DESC LIMIT 1`.catch(() => []);
+  const eventKey = !latest[0] ? input.eventKey : latest[0].handledAt ? `${input.eventKey}:r${latest[0].n + 1}` : latest[0].eventKey;
+  input = { ...input, eventKey };
+  // The request itself, readable in the back office even if the LINE notice is off or fails.
+  if (input.actorUserId) await recordOperationAudit({ actorUserId: input.actorUserId, storeId: input.storeId, module: "STEAM", targetType: "Booking",
+    targetId: input.bookingId, action: "AUTO_AI_MANAGER_REQUEST", summary: `${input.reason}（${input.outcome}）`.slice(0, 200),
+    after: { eventKey: input.eventKey } }, database).catch(() => undefined);
+  // The pending back-office item; if it cannot be written, the manager is still notified.
+  await recordDigitalManagerNotice(database, { storeId: input.storeId, eventKey: input.eventKey, eventType: "HUMAN_SUPPORT_REQUESTED", targetId: input.bookingId })
+    .catch((error) => console.error("[StoreAi] manager notice not recorded", { storeId: input.storeId, error: error instanceof Error ? error.message : "unknown" }));
+  const sent = await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: input.eventKey, storeId: input.storeId, storeSlug: input.storeSlug,
+    bookingId: input.bookingId, customerName: input.customerName, bookingDate: input.bookingDate, slotTime: input.slotTime,
+    reason: input.reason, outcome: input.outcome, needsManager: true }).catch(() => ({ status: "failed" as const }));
+  return sent.status === "sent";
+}
+
+/** The customer changed this booking themselves: earlier requests to the manager about it no longer apply. */
+export async function closeStoreManagerRequests(storeId: string, bookingId: string, database = prisma) {
+  await database.$executeRaw`UPDATE public."DigitalManagerNotice"
+    SET "handledAt"=now(),"handledById"='system',"handledByName"='AI 數位管家',revision=revision+1,"updatedAt"=now()
+    WHERE "storeId"=${storeId} AND "targetId"=${bookingId} AND "eventType"='HUMAN_SUPPORT_REQUESTED'
+      AND "eventKey" LIKE 'ai-%' AND "handledAt" IS NULL`.catch(() => undefined);
+}
+
+/**
  * Tools for a verified customer of this store. Every query is bound to the
  * server-resolved storeId and customerId; store work reuses the existing
  * steamfoot cancel / no-show services and is idempotent via their row locks.
@@ -85,15 +131,17 @@ export function storeAiCustomerTools(input: {
           where: { storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] },
             bookingDate: { gte: parseTaiwanDateToDbDate(today), lte: parseTaiwanDateToDbDate(addTaiwanDuration(today, 60, "DAY")) } },
           orderBy: [{ bookingDate: "asc" }, { slotTime: "asc" }], take: 10,
-          select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true },
+          select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true, customerRescheduleCount: true },
         });
         return { text: JSON.stringify({ customer: customer.name, bookings: rows.map((b) => {
           const date = b.bookingDate.toISOString().slice(0, 10);
           const decision = decideBookingChange(b, settings, now());
           return { bookingId: b.id, date, weekday: `週${WEEKDAYS[b.bookingDate.getUTCDay()]}`, time: b.slotTime, people: b.people,
             makeupBooking: b.isMakeup, hoursUntilStart: Math.round(decision.hoursUntil * 10) / 10,
-            selfCancelAllowed: decision.withinSelfCancel };
-        }), selfCancelRule: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時以上可取消且不扣堂` }) };
+            selfCancelAllowed: decision.withinSelfCancel,
+            // The customer's own reschedule allowance (a partial move counts as one).
+            customerRescheduleAvailable: b.customerRescheduleCount < CUSTOMER_RESCHEDULE_LIMIT };
+        }), rescheduleRule: `每筆預約可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者改時段），之後由門市協助`, selfCancelRule: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時以上可取消且不扣堂` }) };
       },
     });
   }
@@ -144,19 +192,7 @@ export function storeAiCustomerTools(input: {
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const date = booking.bookingDate.toISOString().slice(0, 10);
         if (booking.bookingStatus !== "PENDING" && booking.bookingStatus !== "CONFIRMED") {
-          // Completed earlier by the AI: only re-send its notification (same event key, so a
-          // sent one is never duplicated and a failed one is retried). Never repeat the store work.
-          const done = await database.auditLog.findFirst({
-            where: { storeId, targetType: "Booking", targetId: booking.id, action: { in: ["AUTO_AI_CANCEL", "AUTO_AI_NO_SHOW"] } },
-            orderBy: { createdAt: "desc" }, select: { action: true, afterJson: true },
-          });
-          if (done) {
-            const makeup = (done.afterJson as { makeupGranted?: boolean } | null)?.makeupGranted === true;
-            const action: BookingChangeAction = done.action === "AUTO_AI_CANCEL" ? "CANCEL" : makeup ? "NO_SHOW_MAKEUP" : "NO_SHOW";
-            await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-booking:${booking.id}:${action}`, storeId, storeSlug, bookingId: booking.id,
-              customerName: customer.name, bookingDate: date, slotTime: booking.slotTime, reason: "顧客表示臨時無法前來",
-              outcome: ACTION_TEXT[action], needsManager: false }).catch(() => undefined);
-          }
+          // Already completed (by the AI or the store): never repeat the store work.
           return { text: JSON.stringify({ executed: false, error: "ALREADY_PROCESSED", status: booking.bookingStatus }) };
         }
         const decision = decideBookingChange(booking, settings, now());
@@ -204,16 +240,14 @@ export function storeAiCustomerTools(input: {
           action = "NOTIFY_MANAGER";
           outcome = `${ACTION_TEXT.NOTIFY_MANAGER}（自動處理未完成：${error instanceof AppError ? error.message : "系統錯誤"}）`;
         }
-        // Store work is committed; notification failure never repeats it.
-        const notified = await notify({
-          type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-booking:${booking.id}:${action}`, storeId, storeSlug, bookingId: booking.id,
-          customerName: customer.name, bookingDate: date, slotTime: booking.slotTime, reason: "顧客表示臨時無法前來",
-          outcome, needsManager: action === "NOTIFY_MANAGER",
-        }).catch(() => ({ status: "failed" as const }));
-        return { text: JSON.stringify({
-          executed: action !== "NOTIFY_MANAGER", ...facts, action, outcome,
-          managerNotified: notified.status === "sent",
-        }) };
+        // Done: recorded by the reminder center and audit, no extra push; earlier requests about it close.
+        if (action !== "NOTIFY_MANAGER") {
+          await closeStoreManagerRequests(storeId, booking.id, database);
+          return { text: JSON.stringify({ executed: true, ...facts, action, outcome }) };
+        }
+        const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-booking:${booking.id}:${action}`, bookingId: booking.id,
+          customerName: customer.name, bookingDate: date, slotTime: booking.slotTime, reason: "顧客表示臨時無法前來", outcome, database, notify });
+        return { text: JSON.stringify({ executed: false, ...facts, action, outcome, managerNotified }) };
       },
     });
   }
@@ -239,11 +273,10 @@ export function storeAiCustomerTools(input: {
           return { text: JSON.stringify({ managerNotified: false, error: "BOOKING_NOT_ACTIVE", status: booking.bookingStatus }) };
         const date = booking.bookingDate.toISOString().slice(0, 10);
         const key = createHash("sha256").update(text).digest("hex").slice(0, 16);
-        const notified = await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-request:${booking.id}:${key}`, storeId, storeSlug,
-          bookingId: booking.id, customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
-          reason: `顧客需求（${booking.people} 位）：${text}`, outcome: "AI 未變更預約，請店長確認後回覆顧客", needsManager: true,
-        }).catch(() => ({ status: "failed" as const }));
-        return { text: JSON.stringify({ bookingChanged: false, managerNotified: notified.status === "sent",
+        const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-request:${booking.id}:${key}`, bookingId: booking.id,
+          customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
+          reason: `顧客需求（${booking.people} 位）：${text}`, outcome: "AI 未變更預約，請店長確認後回覆顧客", database, notify });
+        return { text: JSON.stringify({ bookingChanged: false, managerNotified,
           note: "預約維持原狀，由門市確認後回覆" }) };
       },
     });
@@ -267,11 +300,10 @@ export function storeAiCustomerTools(input: {
         if (date !== toLocalDateStr() || (booking.bookingStatus !== "PENDING" && booking.bookingStatus !== "CONFIRMED"))
           return { text: JSON.stringify({ managerNotified: false, error: "NOT_TODAY_ACTIVE_BOOKING" }) };
         const minutes = typeof minutesLate === "number" && Number.isInteger(minutesLate) && minutesLate > 0 && minutesLate <= 180 ? minutesLate : null;
-        const notified = await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-late:${booking.id}:${minutes ?? "unknown"}`, storeId, storeSlug,
-          bookingId: booking.id, customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
-          reason: minutes ? `顧客告知約晚到 ${minutes} 分鐘` : "顧客告知會晚到", outcome: "AI 未變更預約，請門市安排", needsManager: true,
-        }).catch(() => ({ status: "failed" as const }));
-        return { text: JSON.stringify({ bookingChanged: false, managerNotified: notified.status === "sent",
+        const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-late:${booking.id}:${minutes ?? "unknown"}`, bookingId: booking.id,
+          customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
+          reason: minutes ? `顧客告知約晚到 ${minutes} 分鐘` : "顧客告知會晚到", outcome: "AI 未變更預約，請門市安排", database, notify });
+        return { text: JSON.stringify({ bookingChanged: false, managerNotified,
           slotTime: booking.slotTime }) };
       },
     });
