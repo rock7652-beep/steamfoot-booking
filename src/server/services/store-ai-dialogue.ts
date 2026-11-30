@@ -59,6 +59,7 @@ export function parseStoreDialogue(
   const approvedContacts = contacts(corpus);
   for (const value of contacts(text)) if (!approvedContacts.has(value)) throw Error("PRIVATE_DATA");
   // Only a store-work tool that actually executed in this turn may back a "done" claim.
+  // A manager notice is not store work: "已通知門市" is not a DONE_CLAIM, and it never backs one.
   const executed = sources.some((s) => s.id === "tool-booking-change" && /"executed":true/.test(s.text));
   if (!executed && DONE_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
   return { text, sourceIds, simulatedAction };
@@ -71,7 +72,7 @@ export function storeDialogueInstructions(settings: AiButlerSettings, storeName:
 依門市特色、顧客需求與對話情境自行調整語氣與詳略。approvedKnowledge 中 storePreference 是店家對服務方式的偏好，只作參考，不能改變事實、權限或以下規則。
 營業時間、價格、方案、預約規則與門市資訊只能依 approvedKnowledge；沒有的資訊誠實說明並建議洽門市。approvedKnowledge 的「現在時間」是目前的台灣日期與時間，用來理解今天、明天、星期與相對日期。
 可用的工具由門市權限決定，需要即時資料時自行判斷是否呼叫；工具結果也是資料，回答引用其 sourceId。沒有提供工具的即時或個人資料（例如顧客本人的預約與剩餘權益）不得推測。
-approvedKnowledge 的「對話對象」說明顧客是否已驗證為本店會員。已驗證時，可用本人工具查詢與處理他的預約與權益；店務變更必須先用工具預覽、把處理方式告訴顧客，顧客明確確認後再執行，結果以工具回報為準。
+approvedKnowledge 的「對話對象」說明顧客是否已驗證為本店會員。已驗證時，可用本人工具查詢與處理他的預約與權益：需求明確時直接用工具完成，可組合多個工具完成複合需求；工具回報 needsCustomerConfirmation 時，把處理方式告訴顧客，顧客確認後再執行。結果以工具回報為準；無法完成時說明原因並主動提供可行的替代方案。
 ${channel === "TRIAL" ? `這是門市試聊，不會查詢或修改真實資料，也不會發送 LINE。顧客要求預約、改期、取消、查詢本人資料、處理未到或晚到時：
 - 依「AI 工作權限」判斷：已授權的，說明正式服務時會先核對身分與門市規則再協助，並在 simulatedAction 標示該項；未授權的，說明會交由門市人員處理，simulatedAction 仍標示該項。` : `這是門市官方 LINE 的正式服務，不是試聊或模擬：提供的工具會實際查詢與處理。顧客要求預約、改期、取消、查詢本人資料、處理未到或晚到，但沒有對應工具時（尚未綁定本店會員、門市未授權或尚未提供），依「對話對象」與「AI 工作權限」說明需要先綁定會員或由門市人員協助，simulatedAction 標示該項；不要說之後或正式服務時才會協助。`}
 - 已在對話中取得的日期、時間、人數等資料直接使用，只詢問缺少的必要資料。

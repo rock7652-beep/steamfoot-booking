@@ -32,7 +32,7 @@ const toolResult = (transport: ReturnType<typeof vi.fn>) => JSON.parse(
 const offeredTools = (transport: ReturnType<typeof vi.fn>) =>
   (JSON.parse(String(transport.mock.calls[0][1]?.body)).tools ?? []).map((t: { name: string }) => t.name);
 
-async function seed(caps: { create_booking: boolean; reschedule_booking: boolean } = { create_booking: true, reschedule_booking: true }) {
+async function seed(caps: Record<string, boolean> = { create_booking: true, reschedule_booking: true, cancel_booking: true }) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
   await prisma.store.create({ data: { id: STORE, slug: STORE, name: "AI 預約驗收店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
@@ -60,18 +60,13 @@ beforeAll(async () => { if (enabled) await prisma.$connect(); });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
 beforeEach(() => { vi.clearAllMocks(); });
 
-it.skipIf(!enabled)("creates a two-person booking only after the customer confirms the previewed details, once", async () => {
+it.skipIf(!enabled)("smart confirmation: a clear two-person request is booked directly, and a repeat never books twice", async () => {
   await seed();
   const session = { turn: 0 };
-  const preview = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 2, confirm: true }, "可以，兩位使用方案各 1 堂，確認幫您預約嗎？");
-  await turn(session, preview, `${DAY} 下午三點兩位`);
-  expect(offeredTools(preview)).toEqual(expect.arrayContaining(["book_appointment", "reschedule_booking"]));
-  expect(toolResult(preview)).toMatchObject({ executed: false, needsCustomerConfirmation: true, people: 2 }); // same-turn confirm is only a preview
-  expect(await prisma.booking.count()).toBe(0);
-
-  const confirm = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 2, confirm: true }, "已為您預約，兩位，到時見！");
-  const answer = await turn(session, confirm, "好，麻煩了");
-  expect(toolResult(confirm)).toMatchObject({ executed: true, people: 2, planSessionsUsed: 2 });
+  const book = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 2, confirm: true }, "已為您預約兩位，到時見！");
+  const answer = await turn(session, book, `${DAY} 下午三點兩位，幫我預約`);
+  expect(offeredTools(book)).toEqual(expect.arrayContaining(["book_appointment", "reschedule_booking", "change_booking_people"]));
+  expect(toolResult(book)).toMatchObject({ executed: true, people: 2, planSessionsUsed: 2 });
   expect(answer.outcome).toBe("ANSWER"); // the done claim is backed by the executed tool
   const rows = await prisma.booking.findMany();
   expect(rows).toHaveLength(1);
@@ -82,10 +77,9 @@ it.skipIf(!enabled)("creates a two-person booking only after the customer confir
   // Existing audit trail: the verified customer's own login is the actor.
   expect(await prisma.auditLog.findFirst({ where: { targetId: rows[0].id, action: "CREATE" } })).toMatchObject({ actorUserId: "cust-a-u" });
 
-  // Repeating the confirmation never creates a second booking.
-  const again = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 2, confirm: true }, "這筆預約已建立。");
-  await turn(session, again, "確認");
-  expect(toolResult(again)).toMatchObject({ executed: false });
+  const again = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 2, confirm: true }, "這個時段您已有預約。");
+  await turn(session, again, "好");
+  expect(toolResult(again)).toMatchObject({ executed: false, error: "ALREADY_BOOKED" });
   expect(await prisma.booking.count()).toBe(1);
 });
 
@@ -103,20 +97,19 @@ it.skipIf(!enabled)("applies the store's existing rules: entitlement and capacit
   expect(await prisma.booking.count()).toBe(0);
 });
 
-it.skipIf(!enabled)("reschedules the customer's own booking with the existing reschedule rules", async () => {
+it.skipIf(!enabled)("reschedules the customer's own booking directly with the existing reschedule rules", async () => {
   await seed();
   await prisma.booking.create({ data: { id: "bk-1", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY),
     slotTime: "15:00", revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION", customerPlanWalletId: "wallet-a" } });
-  const session = { turn: 0 };
-  const preview = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: false }, `可改到 ${LATER} 11:00，確認嗎？`);
-  await turn(session, preview, "可以改到隔天早上十一點嗎");
-  expect(toolResult(preview)).toMatchObject({ executed: false, needsCustomerConfirmation: true, to: { date: LATER, time: "11:00" } });
-  const confirm = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已為您改期。");
-  await turn(session, confirm, "好");
-  expect(toolResult(confirm)).toMatchObject({ executed: true });
+  const move = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已為您改期。");
+  await turn({ turn: 0 }, move, "改到隔天早上十一點");
+  expect(toolResult(move)).toMatchObject({ executed: true });
   const row = await prisma.booking.findUnique({ where: { id: "bk-1" } });
   expect(row!.bookingDate.toISOString().slice(0, 10)).toBe(LATER);
   expect(row).toMatchObject({ slotTime: "11:00", customerRescheduleCount: 1 });
+  const again = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已經是這個時段。");
+  await turn({ turn: 0 }, again, "改到隔天早上十一點");
+  expect(toolResult(again)).toMatchObject({ executed: false, error: "NO_CHANGE" });
 });
 
 it.skipIf(!enabled)("offers no booking tools without the store's permission, and the customer scope ends with the work", async () => {
@@ -150,4 +143,257 @@ it.skipIf(!enabled)("keeps the confirmation key after an uncertain failure, so t
   expect(toolResult(retry)).toMatchObject({ executed: true });
   expect(await prisma.booking.count()).toBe(1);
   expect(await prisma.walletSession.count({ where: { status: "RESERVED" } })).toBe(1);
+});
+
+it.skipIf(!enabled)("a confirmation still counts when the model previews again in the same message", async () => {
+  await seed();
+  const session = { turn: 0 };
+  await turn(session, toolTurn("book_appointment", { date: DAY, time: "15:00", people: 2, confirm: false }, "確認幫您預約兩位嗎？"), "下午三點兩位");
+  const transport = vi.fn<typeof fetch>();
+  for (const [i, confirm] of [false, true].entries())
+    transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+      output: [{ type: "function_call", name: "book_appointment", arguments: JSON.stringify({ date: DAY, time: "15:00", people: 2, confirm }), call_id: `c${i}` }] }));
+  transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+      action: "answer", answer: "已為您預約兩位。", sourceIds: ["tool-booking-change"], simulatedAction: "none" }) }] }] }));
+  await turn(session, transport, "好的，預約");
+  expect(await prisma.booking.count()).toBe(1);
+});
+
+// Several tool calls in one message (a composite request), then the answer.
+const multiTurn = (calls: [string, Record<string, unknown>][], finalText: string) => {
+  const transport = vi.fn<typeof fetch>();
+  calls.forEach(([name, args], i) => transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: `c${i}` }] })));
+  transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+      action: "answer", answer: finalText, sourceIds: ["tool-booking-change"], simulatedAction: "none" }) }] }] }));
+  return transport;
+};
+const allOutputs = (transport: ReturnType<typeof vi.fn>) => JSON.parse(String(transport.mock.calls.at(-1)![1]?.body)).input
+  .filter((i: { type?: string }) => i.type === "function_call_output").map((i: { output: string }) => JSON.parse(i.output));
+const notices: { eventKey: string; needsManager: boolean; outcome: string }[] = [];
+const notify = vi.fn(async (event: { eventKey: string; needsManager: boolean; outcome: string }) => { notices.push(event); return { status: "sent" as const, sentCount: 1, failedCount: 0 }; });
+const turnN = (session: { turn: number }, transport: typeof fetch, message: string) => runStoreAiTrial({
+  storeId: STORE, actorUserId: "cust-a-u", message, recent: [], env, transport, channel: "LINE",
+  customer: { customer, session, storeSlug: STORE, notify: notify as never } });
+const reserve = async (id: string, people: number, extra: Record<string, unknown> = {}, date = DAY, slotTime = "15:00") => {
+  await prisma.booking.create({ data: { id, customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(date), slotTime, people,
+    revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION", customerPlanWalletId: "wallet-a", ...extra } });
+  const free = await prisma.walletSession.findMany({ where: { walletId: "wallet-a", status: "AVAILABLE" }, orderBy: { sessionNo: "asc" }, take: people });
+  for (const s of free) await prisma.walletSession.update({ where: { id: s.id }, data: { status: "RESERVED", bookingId: id, reservedAt: new Date() } });
+};
+
+it.skipIf(!enabled)("one person stays, the other moves to another time: one atomic step", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-two", 2);
+  const work = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]],
+    "已為您調整：一位維持 15:00，另一位改到 16:00。");
+  const answer = await turnN({ turn: 0 }, work, "一位維持三點，另一位改到四點");
+  const [moved] = allOutputs(work);
+  expect(moved).toMatchObject({ executed: true, moving: 1, staying: 1 });
+  expect(answer.outcome).toBe("ANSWER");
+  expect(await prisma.booking.findUnique({ where: { id: "bk-two" } })).toMatchObject({ people: 1, slotTime: "15:00", bookingStatus: "PENDING" });
+  const other = await prisma.booking.findUnique({ where: { id: moved.newBookingId } });
+  expect(other).toMatchObject({ people: 1, slotTime: "16:00", bookingType: "PACKAGE_SESSION", customerId: "cust-a", bookingStatus: "PENDING" });
+  // The moved person's own reserved session moved with them: nothing lost or doubled.
+  expect(await prisma.walletSession.count({ where: { bookingId: "bk-two", status: "RESERVED" } })).toBe(1);
+  expect(await prisma.walletSession.count({ where: { bookingId: other!.id, status: "RESERVED" } })).toBe(1);
+  expect(await prisma.walletSession.count({ where: { walletId: "wallet-a", status: "RESERVED" } })).toBe(2);
+  expect(await prisma.auditLog.count({ where: { targetId: "bk-two", action: "AUTO_AI_PEOPLE", actorUserId: "cust-a-u" } })).toBe(1);
+  expect(await prisma.auditLog.count({ where: { targetId: other!.id, action: "CREATE", actorUserId: "cust-a-u" } })).toBe(1);
+  expect(notices).toHaveLength(1);
+  // The moved people used their self-service reschedule (Codex P2).
+  expect(other).toMatchObject({ customerRescheduleCount: 1, originalSlotTime: "15:00" });
+
+  // The same request again replays the result: nobody else moves (Codex P1).
+  const again = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]], "已完成。");
+  await turnN({ turn: 0 }, again, "一位改到四點");
+  expect(allOutputs(again)[0]).toMatchObject({ executed: true, alreadyDone: true, newBookingId: moved.newBookingId });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-two" } })).toMatchObject({ people: 1 });
+  expect(await prisma.booking.count()).toBe(2);
+  expect(await prisma.walletSession.count({ where: { walletId: "wallet-a", status: "RESERVED" } })).toBe(2);
+});
+
+it.skipIf(!enabled)("an already rescheduled booking cannot be split by the customer (Codex P2)", async () => {
+  await seed();
+  await reserve("bk-moved-once", 2, { customerRescheduleCount: 1 });
+  const work = multiTurn([["move_some_people", { bookingId: "bk-moved-once", people: 1, date: DAY, time: "16:00", confirm: true }]], "需由門市協助。");
+  await turnN({ turn: 0 }, work, "一位改到四點");
+  expect(allOutputs(work)[0]).toMatchObject({ executed: false, reason: "這筆預約已改期過，需由門市協助調整", note: "原預約維持不變" });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-moved-once" } })).toMatchObject({ people: 2 });
+  expect(await prisma.booking.count()).toBe(1);
+});
+
+it.skipIf(!enabled)("a partial move that cannot fully succeed leaves the original booking exactly as it was", async () => {
+  await seed();
+  await reserve("bk-two", 2);
+  const snapshot = async () => ({
+    booking: await prisma.booking.findUnique({ where: { id: "bk-two" }, select: { people: true, slotTime: true, bookingStatus: true } }),
+    reserved: await prisma.walletSession.count({ where: { bookingId: "bk-two", status: "RESERVED" } }),
+    bookings: await prisma.booking.count({ where: { customerId: "cust-a" } }), walletReserved: await prisma.walletSession.count({ where: { status: "RESERVED" } }),
+  });
+  const before = await snapshot();
+  const { executeSteamSplitMove } = await import("@/server/services/steam-booking-status");
+  const original = (await prisma.booking.findUnique({ where: { id: "bk-two" } }))!;
+  const move = (time = "16:00", date = DAY) => executeSteamSplitMove("bk-two", { people: 1, date, slotTime: time }, original, { actorUserId: "cust-a-u" });
+
+  // 1. The new slot fills up between the preview and the move.
+  await prisma.customer.create({ data: { id: "cust-other", storeId: STORE, name: "其他顧客", phone: "0912000000" } });
+  await prisma.booking.create({ data: { id: "bk-full", customerId: "cust-other", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY), slotTime: "16:00", people: 4, revenueStaffId: "staff-1" } });
+  await expect(move()).rejects.toThrow("新時段名額不足");
+  const full = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]], "四點已滿，原預約維持不變。");
+  await turn({ turn: 0 }, full, "一位改到四點");
+  expect(toolResult(full)).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE", note: "原預約維持不變" });
+  await prisma.booking.delete({ where: { id: "bk-full" } });
+
+  // 2. The plan does not cover the new date.
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(DAY) } });
+  await expect(move("11:00", LATER)).rejects.toThrow("方案在新日期已過期");
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: null } });
+
+  // 3. A later step fails after the new booking and session move were written: everything rolls back.
+  await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION test_fail_audit() RETURNS trigger AS $$ BEGIN
+    IF NEW."targetType" = 'Booking' AND NEW.action = 'CREATE' THEN RAISE EXCEPTION 'injected failure'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+  await prisma.$executeRawUnsafe(`CREATE TRIGGER test_fail_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION test_fail_audit()`);
+  try { await expect(move()).rejects.toThrow(); }
+  finally { await prisma.$executeRawUnsafe(`DROP TRIGGER test_fail_audit ON "AuditLog"`); }
+
+  expect(await snapshot()).toEqual(before);
+});
+
+it.skipIf(!enabled)("adding a companion reserves a plan session within the slot's capacity", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-one", 1);
+  await prisma.booking.create({ data: { id: "bk-others", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY),
+    slotTime: "15:00", people: 2, revenueStaffId: "staff-1", bookingStatus: "PENDING" } }); // capacity 4: 2 seats left
+  const tooMany = multiTurn([["change_booking_people", { bookingId: "bk-one", people: 4, confirm: true }]], "名額不足。");
+  await turnN({ turn: 0 }, tooMany, "再加三位");
+  expect(allOutputs(tooMany)[0]).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE", seatsLeft: 1 });
+  const add = multiTurn([["change_booking_people", { bookingId: "bk-one", people: 2, confirm: true }]], "已為您增加一位。");
+  await turnN({ turn: 0 }, add, "多一位朋友");
+  expect(allOutputs(add)[0]).toMatchObject({ executed: true, from: 1, to: 2 });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-one" } })).toMatchObject({ people: 2 });
+  expect(await prisma.walletSession.count({ where: { bookingId: "bk-one", status: "RESERVED" } })).toBe(2);
+});
+
+it.skipIf(!enabled)("people changes the store must decide go to the manager and leave the booking unchanged", async () => {
+  await seed(); notices.length = 0;
+  // Within 12 hours of the start: fewer people follows the store's late-cancel rules.
+  const soon = new Date(Date.now() + 4 * 3_600_000 + 8 * 3_600_000);
+  await reserve("bk-soon", 2, {}, soon.toISOString().slice(0, 10), `${String(soon.getUTCHours()).padStart(2, "0")}:00`);
+  const late = multiTurn([["change_booking_people", { bookingId: "bk-soon", people: 1, confirm: true }]], "已通知門市協助。");
+  await turnN({ turn: 0 }, late, "朋友今天不能來了");
+  expect(allOutputs(late)[0]).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-soon" } })).toMatchObject({ people: 2 });
+  // A booking that used makeup credits keeps per-person entitlements for the store to choose.
+  await prisma.makeupCredit.create({ data: { id: "mc-1", customerId: "cust-a", storeId: STORE, isUsed: true, originalBookingId: "bk-soon" } });
+  await reserve("bk-makeup", 2, { slotTime: "17:00" }, DAY, "17:00");
+  await prisma.bookingMakeupCredit.create({ data: { bookingId: "bk-makeup", makeupCreditId: "mc-1", customerId: "cust-a", storeId: STORE } });
+  const mixed = multiTurn([["change_booking_people", { bookingId: "bk-makeup", people: 1, confirm: true }]], "已通知門市協助。");
+  await turnN({ turn: 0 }, mixed, "改一位");
+  expect(allOutputs(mixed)[0]).toMatchObject({ executed: false, managerNotified: true });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-makeup" } })).toMatchObject({ people: 2 });
+  expect(notices.every((n) => n.needsManager)).toBe(true);
+});
+
+it.skipIf(!enabled)("each committed people change has its own notification, retried (never redone) on a repeat (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-n", 2);
+  const set = async (people: number, message = "改人數") => {
+    const t = multiTurn([["change_booking_people", { bookingId: "bk-n", people, confirm: true }]], "已調整。");
+    await turnN({ turn: 0 }, t, message);
+    return allOutputs(t)[0];
+  };
+  // The first notice fails; repeating the request retries only the notice, with the same key.
+  notify.mockImplementationOnce(async () => { throw new Error("LINE down"); });
+  expect(await set(3)).toMatchObject({ executed: true, managerNotified: false });
+  expect(await set(3)).toMatchObject({ executed: false, error: "NO_CHANGE" });
+  const audits = await prisma.auditLog.findMany({ where: { targetId: "bk-n", action: "AUTO_AI_PEOPLE" }, orderBy: { createdAt: "asc" } });
+  expect(audits).toHaveLength(1);
+  expect(notices.map((n) => n.eventKey)).toEqual([`ai-people:${audits[0].id}`]);
+  // 3 → 2 → 3: every change is a distinct notification.
+  await set(2); await set(3);
+  const all = await prisma.auditLog.findMany({ where: { targetId: "bk-n", action: "AUTO_AI_PEOPLE" }, orderBy: { createdAt: "asc" } });
+  expect(all).toHaveLength(3);
+  expect(new Set(notices.map((n) => n.eventKey)).size).toBe(3);
+  expect(await prisma.walletSession.count({ where: { bookingId: "bk-n", status: "RESERVED" } })).toBe(3);
+});
+
+it.skipIf(!enabled)("a repeated partial move retries a failed notification without moving anyone (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-m", 2);
+  const move = () => multiTurn([["move_some_people", { bookingId: "bk-m", people: 1, date: DAY, time: "16:00", confirm: true }]], "已完成。");
+  notify.mockImplementationOnce(async () => { throw new Error("LINE down"); });
+  const first = move(); await turnN({ turn: 0 }, first, "一位改到四點");
+  expect(allOutputs(first)[0]).toMatchObject({ executed: true, managerNotified: false });
+  const again = move(); await turnN({ turn: 0 }, again, "一位改到四點");
+  expect(allOutputs(again)[0]).toMatchObject({ executed: true, alreadyDone: true });
+  expect(notices).toHaveLength(1);
+  expect(notices[0].eventKey).toBe(`ai-move:bk-m:${allOutputs(first)[0].newBookingId}`);
+  expect(await prisma.booking.findUnique({ where: { id: "bk-m" } })).toMatchObject({ people: 1 });
+  expect(await prisma.booking.count()).toBe(2);
+});
+
+it.skipIf(!enabled)("adding people follows the same store gates as a new booking; removing people still works (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-g", 2);
+  await prisma.store.update({ where: { id: STORE }, data: { operatingStatus: "PAUSED" } });
+  const add = multiTurn([["change_booking_people", { bookingId: "bk-g", people: 3, confirm: true }]], "目前無法加人。");
+  await turnN({ turn: 0 }, add, "多一位");
+  expect(allOutputs(add)[0]).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE" });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-g" } })).toMatchObject({ people: 2 });
+  const less = multiTurn([["change_booking_people", { bookingId: "bk-g", people: 1, confirm: true }]], "已調整為一位。");
+  await turnN({ turn: 0 }, less, "少一位");
+  expect(allOutputs(less)[0]).toMatchObject({ executed: true, to: 1 });
+});
+
+it.skipIf(!enabled)("a confirmation is bound to the headcount the customer saw (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await prisma.businessHours.updateMany({ where: { storeId: STORE }, data: { openTime: "00:00", closeTime: "23:59", defaultCapacity: 6 } });
+  const soon = new Date(Date.now() + 4 * 3_600_000 + 8 * 3_600_000);
+  const date = soon.toISOString().slice(0, 10), time = `${String(soon.getUTCHours()).padStart(2, "0")}:00`;
+  await reserve("bk-c", 3, {}, date, time);
+  const session = { turn: 0 };
+  const ask = multiTurn([["change_booking_people", { bookingId: "bk-c", people: 4, confirm: true }]], "開始前 12 小時內，確認要加一位嗎？");
+  await turnN(session, ask, "再加一位");
+  expect(allOutputs(ask)[0]).toMatchObject({ executed: false, needsCustomerConfirmation: true, from: 3, to: 4 });
+  // Staff reduce the booking to one person before the customer confirms.
+  await prisma.booking.update({ where: { id: "bk-c" }, data: { people: 1 } });
+  const reserved = await prisma.walletSession.findMany({ where: { bookingId: "bk-c" }, orderBy: { sessionNo: "desc" }, take: 2 });
+  for (const s of reserved) await prisma.walletSession.update({ where: { id: s.id }, data: { status: "AVAILABLE", bookingId: null, reservedAt: null } });
+  const confirm = multiTurn([["change_booking_people", { bookingId: "bk-c", people: 4, confirm: true }]], "人數有變動，請再確認。");
+  await turnN(session, confirm, "好");
+  expect(allOutputs(confirm)[0]).toMatchObject({ executed: false, needsCustomerConfirmation: true, from: 1, to: 4 });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-c" } })).toMatchObject({ people: 1 });
+  // Confirming what was shown now (1 → 4) in a later message executes it.
+  const ok = multiTurn([["change_booking_people", { bookingId: "bk-c", people: 4, confirm: true }]], "已調整為四位。");
+  await turnN(session, ok, "好，四位");
+  expect(allOutputs(ok)[0]).toMatchObject({ executed: true, from: 1, to: 4 });
+  expect(await prisma.walletSession.count({ where: { bookingId: "bk-c", status: "RESERVED" } })).toBe(4);
+});
+
+it.skipIf(!enabled)("replays only the same move, and previews never notify the manager (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-four", 4);
+  const move = (people: number) => multiTurn([["move_some_people", { bookingId: "bk-four", people, date: DAY, time: "16:00", confirm: true }]], "好的。");
+  const first = move(1); await turnN({ turn: 0 }, first, "一位改到四點");
+  expect(allOutputs(first)[0]).toMatchObject({ executed: true, moving: 1 });
+  const more = move(2); await turnN({ turn: 0 }, more, "兩位改到四點");
+  expect(allOutputs(more)[0]).toMatchObject({ executed: false, error: "ALREADY_BOOKED", people: 1 });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-four" } })).toMatchObject({ people: 3 });
+
+  // Fewer people within 12 hours: a preview only says the store decides; asking for it notifies.
+  const soon = new Date(Date.now() + 4 * 3_600_000 + 8 * 3_600_000);
+  await reserve("bk-soon2", 1, {}, soon.toISOString().slice(0, 10), `${String(soon.getUTCHours()).padStart(2, "0")}:00`);
+  await prisma.booking.update({ where: { id: "bk-soon2" }, data: { people: 2 } });
+  notices.length = 0;
+  const preview = multiTurn([["change_booking_people", { bookingId: "bk-soon2", people: 1, confirm: false }]], "會請門市協助。");
+  await turnN({ turn: 0 }, preview, "如果朋友不能來會怎樣");
+  expect(allOutputs(preview)[0]).toMatchObject({ executed: false, preview: true, wouldNotifyManager: true });
+  expect(notices).toHaveLength(0);
+  const ask = multiTurn([["change_booking_people", { bookingId: "bk-soon2", people: 1, confirm: true }]], "已請門市協助。");
+  await turnN({ turn: 0 }, ask, "朋友不能來，請幫我處理");
+  expect(allOutputs(ask)[0]).toMatchObject({ executed: false, managerNotified: true });
+  expect(notices).toMatchObject([{ needsManager: true }]);
 });

@@ -2,13 +2,17 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { addTaiwanDuration, dayRange, isAnalysisDate, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
+import { getBookingDateTime } from "@/lib/booking-constants";
+import { AppError } from "@/lib/errors";
 import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import { runAsVerifiedChannelCustomer } from "@/lib/verified-channel-customer";
-import { withBookingRouteMutation } from "@/lib/booking-route-mutation";
+import { revalidateBookingMutation, withBookingRouteMutation } from "@/lib/booking-route-mutation";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer, StoreAiSession } from "./store-ai-customer-tools";
 import { computeDaySlots } from "./day-slot-availability";
 import { STORE_AI_AVAILABILITY_DAYS } from "./store-ai-tools";
+import { executeSteamPeopleChange, executeSteamSplitMove, STEAM_CUSTOMER_SELF_CANCEL_HOURS } from "./steam-booking-status";
+import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 
 const CONFIRM_TTL_MS = 30 * 60_000;
 const MAX_PEOPLE = 4;
@@ -42,6 +46,10 @@ const RESCHEDULE_REASONS: Record<string, string> = {
 /** Outcomes where the booking may already exist; everything else is final. */
 const UNCERTAIN_CREATE = new Set(["service_unavailable", "makeup_unavailable"]);
 
+/** Hours until a booking starts (Taiwan time). */
+const hoursUntil = (date: string | Date, time: string, now: number) =>
+  (getBookingDateTime(typeof date === "string" ? parseTaiwanDateToDbDate(date) : date, time).getTime() - now) / 3_600_000;
+
 const requestKey = (...parts: (string | number)[]) =>
   `ai-${createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 40)}`;
 
@@ -67,41 +75,59 @@ async function entitlementPreview(storeId: string, customerId: string, date: str
 }
 
 /**
- * New bookings and reschedules for a verified customer, through the existing
- * customer self-service actions run as that customer. Every rule (eligibility,
- * plan and makeup entitlements, capacity, cutoffs, booking limits, reschedule
- * limits, idempotency, notifications) stays in those actions. A preview is
- * required, and the exact previewed details must be confirmed in a later message.
+ * New bookings, reschedules and people changes for a verified customer, through the
+ * existing customer self-service actions (run as that customer) and the shared
+ * steamfoot booking service. Every rule (eligibility, entitlements, capacity,
+ * cutoffs, limits, idempotency, audit, notifications) stays in those services.
+ *
+ * Smart confirmation: when the customer's request is clear the model executes
+ * directly (confirm=true). The server only asks the customer to confirm, in a
+ * later message, when the result cannot be undone for free: the booking would
+ * start within the free self-cancel window.
  */
 export function storeAiBookingTools(input: {
   storeId: string; storeSlug: string; settings: AiButlerSettings; customer: StoreAiCustomer; session: StoreAiSession;
-  database?: typeof prisma; now?: () => number;
+  database?: typeof prisma; notify?: typeof notifyStoreManagerOnLine; now?: () => number;
 }): AiDialogueTool[] {
-  const { storeId, storeSlug, settings, customer, session, database = prisma, now = Date.now } = input;
+  const { storeId, storeSlug, settings, customer, session, database = prisma, notify = notifyStoreManagerOnLine, now = Date.now } = input;
   const tools: AiDialogueTool[] = [];
+  const caps = settings.capabilities;
+  type Kind = "CREATE" | "RESCHEDULE" | "PEOPLE";
+  /** `from`: the booking's headcount when previewed; a different headcount needs a fresh confirmation. */
+  type Details = { bookingId?: string; date: string; time: string; people: number; from?: number };
   // LINE runs in a Route Handler: use the existing route-compatible cache invalidation.
   const asCustomer = <T>(work: () => Promise<T>) => runAsVerifiedChannelCustomer(
     { userId: customer.userId!, customerId: customer.customerId, name: customer.name, storeId, storeSlug },
     () => withBookingRouteMutation(work));
-  const confirmable = (kind: "CREATE" | "RESCHEDULE", details: { bookingId?: string; date: string; time: string; people: number }) => {
+  const same = (kind: Kind, d: Details) => {
     const p = session.pendingBooking;
-    return !!p && p.kind === kind && p.bookingId === details.bookingId && p.date === details.date && p.time === details.time
-      && p.people === details.people && p.turn < session.turn && now() - p.at <= CONFIRM_TTL_MS;
+    return !!p && p.kind === kind && p.bookingId === d.bookingId && p.date === d.date && p.time === d.time
+      && p.people === d.people && p.from === d.from && now() - p.at <= CONFIRM_TTL_MS;
   };
+  /** Confirmed in a later message than the preview of the very same details. */
+  const confirmedEarlier = (kind: Kind, d: Details) => same(kind, d) && session.pendingBooking!.turn < session.turn;
+  // A re-preview of identical details keeps the earlier one, so a confirmation in this
+  // message still counts even when the model checks again before executing.
+  const remember = (kind: Kind, d: Details) => { if (!same(kind, d)) session.pendingBooking = { kind, ...d, turn: session.turn, at: now() }; };
+  /** Free to undo afterwards: the customer can still cancel without charge. */
+  const freelyUndoable = (date: string | Date, time: string) => hoursUntil(date, time, now()) >= STEAM_CUSTOMER_SELF_CANCEL_HOURS;
+  const askToConfirm = (facts: Record<string, unknown>) => ({ text: JSON.stringify({ executed: false, needsCustomerConfirmation: true, ...facts,
+    reason: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內的異動之後無法免費取消，請顧客確認後再執行` }) });
   const loginRequired = () => ({ text: JSON.stringify({ executed: false, error: "MEMBER_LOGIN_REQUIRED",
     reason: "此會員尚未建立本店登入帳號，請顧客由會員專區預約或聯繫門市" }) });
+  const confirmParam = { type: "boolean", description: "顧客已明確提出這項需求且內容完整時為 true（直接執行）；需要先讓顧客看處理方式時為 false（只預覽）" };
 
-  if (settings.capabilities.create_booking) {
+  if (caps.create_booking) {
     tools.push({
       name: "book_appointment",
-      description: "為這位已驗證會員在本門市建立新預約（使用方案堂數，補課券優先）。confirm=false 先預覽日期、時間、人數與可用權益並告知顧客；顧客在之後的訊息明確確認同一內容後，再以 confirm=true 建立。",
+      description: "為這位已驗證會員在本門市建立新預約（使用方案堂數，補課券優先）。需求明確時 confirm=true 直接建立；系統若回報 needsCustomerConfirmation，告知顧客並在顧客確認後再以 confirm=true 建立。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: {
           date: { type: "string", description: "台灣日期 YYYY-MM-DD" },
           time: { type: "string", description: "時段開始時間 HH:mm" },
           people: { type: "integer", minimum: 1, maximum: MAX_PEOPLE, description: "人數（含本人與同行者）" },
-          confirm: { type: "boolean" },
+          confirm: confirmParam,
         },
         required: ["date", "time", "people", "confirm"],
       },
@@ -113,52 +139,65 @@ export function storeAiBookingTools(input: {
           return { text: JSON.stringify({ executed: false, error: "INVALID_INPUT", allowed: `${toLocalDateStr()} 起 ${STORE_AI_AVAILABILITY_DAYS} 天內、1～${MAX_PEOPLE} 人` }) };
         if (!customer.userId) return loginRequired();
         const details = { date, time, people };
+        const otherSlots = async () => (await computeDaySlots(storeId, date, { customer: true, allowPast: false })).slots
+          .filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12);
+        const execute = confirm === true && (confirmedEarlier("CREATE", details) || freelyUndoable(date, time));
 
-        if (confirm !== true || !confirmable("CREATE", details)) {
+        if (!execute) {
           const { slots } = await computeDaySlots(storeId, date, { customer: true, allowPast: false });
           const slot = slots.find((s) => s.startTime === time);
           if (!slot || slot.available < people)
             return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", date, time, people,
-              seatsLeft: slot?.available ?? 0,
-              otherSlots: slots.filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12) }) };
+              seatsLeft: slot?.available ?? 0, otherSlots: slots.filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12) }) };
           const entitlement = await entitlementPreview(storeId, customer.customerId, date, database);
           if (entitlement.planSessions + entitlement.makeupCredits < people)
             return { text: JSON.stringify({ executed: false, error: "INSUFFICIENT_ENTITLEMENT", people, ...entitlement,
               reason: "可用堂數與補課券不足這次人數，需先購買方案或聯繫門市" }) };
-          session.pendingBooking = { kind: "CREATE", ...details, turn: session.turn, at: now() };
-          return { text: JSON.stringify({ executed: false, needsCustomerConfirmation: true, date, time, people,
-            usage: `每人 1 堂；補課券優先使用（可用 ${entitlement.makeupCredits} 張），其餘使用方案堂數（可用 ${entitlement.planSessions} 堂）` }) };
+          remember("CREATE", details);
+          const facts = { date, time, people,
+            usage: `每人 1 堂；補課券優先使用（可用 ${entitlement.makeupCredits} 張），其餘使用方案堂數（可用 ${entitlement.planSessions} 堂）` };
+          return confirm === true ? askToConfirm(facts) : { text: JSON.stringify({ executed: false, preview: true, ...facts }) };
         }
 
+        // A repeated request must not book the same slot twice (a retry after an uncertain
+        // outcome is the exception: it replays the original key below).
+        if (!confirmedEarlier("CREATE", details)) {
+          const existing = await database.booking.findFirst({ where: { storeId, customerId: customer.customerId,
+            bookingDate: parseTaiwanDateToDbDate(date), slotTime: time, bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
+            select: { id: true, people: true } });
+          if (existing) return { text: JSON.stringify({ executed: false, error: "ALREADY_BOOKED", bookingId: existing.id, people: existing.people,
+            reason: "顧客在這個時段已有預約；要增加同行者請調整人數" }) };
+        }
+        // The confirmation's key: a retry after an uncertain outcome replays it instead of booking again.
+        remember("CREATE", details);
         const pending = session.pendingBooking!;
         // Loaded on use: the customer actions pull in the session/auth stack.
         const { submitLiffMemberBooking } = await import("@/server/actions/liff-member-booking");
         const result = await asCustomer(() => submitLiffMemberBooking({
           bookingDate: date, slotTime: time, people,
-          // Same confirmation → same key: a retry never creates a second booking.
           requestKey: requestKey("store-ai-create", storeId, customer.customerId, date, time, people, pending.at),
         }));
-        // An uncertain outcome keeps the confirmation (and its key), so a retry replays it instead of booking again.
         if (!UNCERTAIN_CREATE.has(result.status)) session.pendingBooking = undefined;
         if (result.status !== "ok")
-          return { text: JSON.stringify({ executed: false, error: result.status, reason: CREATE_REASONS[result.status] ?? CREATE_REASONS.service_unavailable }) };
+          return { text: JSON.stringify({ executed: false, error: result.status, reason: CREATE_REASONS[result.status] ?? CREATE_REASONS.service_unavailable,
+            ...(/^slot_/.test(result.status) ? { otherSlots: await otherSlots() } : {}) }) };
         return { text: JSON.stringify({ executed: true, bookingId: result.bookingId, date, time, people,
           makeupCreditsUsed: result.usedMakeupCount, planSessionsUsed: result.planSessionCount }) };
       },
     });
   }
 
-  if (settings.capabilities.reschedule_booking) {
+  if (caps.reschedule_booking) {
     tools.push({
       name: "reschedule_booking",
-      description: "將這位已驗證會員的某筆預約改到新的日期時段（依門市改期規則）。bookingId 由查詢本人預約取得。confirm=false 先預覽並告知顧客；顧客在之後的訊息明確確認同一內容後，再以 confirm=true 改期。",
+      description: "將這位已驗證會員的某筆整筆預約改到新的日期時段（依門市改期規則）。bookingId 由查詢本人預約取得。需求明確時 confirm=true 直接改期；系統若回報 needsCustomerConfirmation，告知顧客並在顧客確認後再執行。只移動其中幾位時改用 move_some_people。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: {
           bookingId: { type: "string" },
           date: { type: "string", description: "新的台灣日期 YYYY-MM-DD" },
           time: { type: "string", description: "新的時段開始時間 HH:mm" },
-          confirm: { type: "boolean" },
+          confirm: confirmParam,
         },
         required: ["bookingId", "date", "time", "confirm"],
       },
@@ -175,30 +214,216 @@ export function storeAiBookingTools(input: {
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const from = { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime };
         const details = { bookingId: booking.id, date, time, people: booking.people };
-
-        if (confirm !== true || !confirmable("RESCHEDULE", details)) {
-          // The customer reschedule rules themselves decide which new slots are allowed.
-          const { listCustomerBookingRescheduleSlots } = await import("@/server/actions/customer-booking-reschedule");
-          const allowed = await asCustomer(() => listCustomerBookingRescheduleSlots(booking.id, date)).catch(() => [] as string[]);
-          if (!allowed.includes(time))
-            return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", from, date, time,
-              otherSlots: allowed.slice(0, 12), reason: RESCHEDULE_REASONS.unavailable }) };
-          session.pendingBooking = { kind: "RESCHEDULE", ...details, turn: session.turn, at: now() };
-          return { text: JSON.stringify({ executed: false, needsCustomerConfirmation: true, bookingId: booking.id, from,
-            to: { date, time }, people: booking.people }) };
-        }
+        // The customer reschedule rules themselves decide which new slots are allowed.
+        const { listCustomerBookingRescheduleSlots, rescheduleCustomerBooking } = await import("@/server/actions/customer-booking-reschedule");
+        const allowedSlots = () => asCustomer(() => listCustomerBookingRescheduleSlots(booking.id, date)).catch(() => [] as string[]);
+        const earlier = confirmedEarlier("RESCHEDULE", details);
 
         // Already moved by an earlier attempt of this same confirmation (e.g. it failed after committing).
-        if (from.date === date && from.time === time) {
+        if (confirm === true && earlier && from.date === date && from.time === time) {
           session.pendingBooking = undefined;
           return { text: JSON.stringify({ executed: true, bookingId: booking.id, to: { date, time }, people: booking.people }) };
         }
-        const { rescheduleCustomerBooking } = await import("@/server/actions/customer-booking-reschedule");
+        if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", to: { date, time } }) };
+        if (!(confirm === true && (earlier || freelyUndoable(date, time)))) {
+          const allowed = await allowedSlots();
+          if (!allowed.includes(time))
+            return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", from, date, time,
+              otherSlots: allowed.slice(0, 12), reason: RESCHEDULE_REASONS.unavailable }) };
+          remember("RESCHEDULE", details);
+          const facts = { bookingId: booking.id, from, to: { date, time }, people: booking.people };
+          return confirm === true ? askToConfirm(facts) : { text: JSON.stringify({ executed: false, preview: true, ...facts }) };
+        }
+
+        remember("RESCHEDULE", details);
         const result = await asCustomer(() => rescheduleCustomerBooking(booking.id, date, time));
         session.pendingBooking = undefined;
         if (result !== "rescheduled")
-          return { text: JSON.stringify({ executed: false, error: result, reason: RESCHEDULE_REASONS[result] }) };
+          return { text: JSON.stringify({ executed: false, error: result, reason: RESCHEDULE_REASONS[result], otherSlots: (await allowedSlots()).slice(0, 12) }) };
         return { text: JSON.stringify({ executed: true, bookingId: booking.id, from, to: { date, time }, people: booking.people }) };
+      },
+    });
+  }
+
+  // Adding people is a booking (create permission); removing people is a cancellation (cancel permission).
+  if (caps.create_booking || caps.cancel_booking) {
+    tools.push({
+      name: "change_booking_people",
+      description: "調整這位已驗證會員某筆預約的人數（增加或減少同行者，各使用 1 堂方案）。需求明確時 confirm=true 直接執行。部分同行者改到其他時段時不要用本工具，改用 move_some_people（一次完成，不會只做一半）。",
+      parameters: {
+        type: "object", additionalProperties: false,
+        properties: {
+          bookingId: { type: "string" },
+          people: { type: "integer", minimum: 1, maximum: MAX_PEOPLE, description: "調整後的總人數（含本人）" },
+          confirm: confirmParam,
+        },
+        required: ["bookingId", "people", "confirm"],
+      },
+      sourceId: "tool-booking-change",
+      run: async (args) => {
+        const { bookingId, people, confirm } = (args ?? {}) as { bookingId?: unknown; people?: unknown; confirm?: unknown };
+        if (typeof bookingId !== "string" || bookingId.length > 64 || typeof people !== "number" || !Number.isInteger(people) || people < 1 || people > MAX_PEOPLE)
+          return { text: JSON.stringify({ executed: false, error: "INVALID_INPUT", allowed: `1～${MAX_PEOPLE} 人` }) };
+        if (!customer.userId) return loginRequired();
+        const booking = await database.booking.findFirst({
+          where: { id: bookingId, storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
+          select: { id: true, bookingDate: true, slotTime: true, people: true },
+        });
+        if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
+        const date = booking.bookingDate.toISOString().slice(0, 10);
+        const peopleNotice = (auditId: string, before: number, after: number) => notify({ type: "AI_BUTLER_BOOKING_CHANGE",
+          eventKey: `ai-people:${auditId}`, storeId, storeSlug, bookingId: booking.id, customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
+          reason: "顧客調整同行人數", outcome: `人數由 ${before} 位改為 ${after} 位，${after > before ? "增加的人數已保留方案堂數" : "減少的人數已釋放保留堂數，不扣堂"}`,
+          needsManager: false,
+        }).catch(() => ({ status: "failed" as const }));
+        if (people === booking.people) {
+          // Already this many people: if the AI made that change, only retry its notification (never the change).
+          const done = await database.auditLog.findFirst({ where: { storeId, targetType: "Booking", targetId: booking.id, action: "AUTO_AI_PEOPLE",
+            createdAt: { gte: new Date(now() - 24 * 3_600_000) } }, orderBy: { createdAt: "desc" }, select: { id: true, beforeJson: true, afterJson: true } });
+          const before = (done?.beforeJson as { people?: number } | null)?.people, after = (done?.afterJson as { people?: number } | null)?.people;
+          if (done && typeof before === "number" && after === people) await peopleNotice(done.id, before, after);
+          return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", people }) };
+        }
+        const adding = people > booking.people;
+        const free = freelyUndoable(booking.bookingDate, booking.slotTime);
+        const change = { bookingId: booking.id, date, time: booking.slotTime, from: booking.people, to: people };
+        const toManager = async (reason: string) => {
+          // A preview only says the store would decide; the request is sent when the customer asks for it.
+          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, ...change }) };
+          const notified = await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-people-request:${booking.id}:${booking.people}-${people}:${toLocalDateStr()}`, storeId, storeSlug,
+            bookingId: booking.id, customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
+            reason: `顧客希望人數由 ${booking.people} 位改為 ${people} 位（${reason}）`, outcome: "AI 未變更預約，請店長決定", needsManager: true,
+          }).catch(() => ({ status: "failed" as const }));
+          return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified: notified.status === "sent", reason, ...change }) };
+        };
+        if (adding ? !caps.create_booking : !caps.cancel_booking) return toManager("門市未授權 AI 處理");
+        // Fewer people close to the start follows the store's late-cancel rules: the manager decides.
+        if (!adding && !free) return toManager(`開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內減少人數，依門市規則處理`);
+        const details = { bookingId: booking.id, date, time: booking.slotTime, people, from: booking.people };
+        if (adding) {
+          // The same customer booking gates as a new booking: store open, subscription writable,
+          // and seats available in the customer's own booking view (window, cutoff, duty, capacity).
+          const { isStoreSubscriptionWriteBlocked } = await import("@/lib/subscription-guard");
+          const { slots } = await computeDaySlots(storeId, date, { customer: true, allowPast: false });
+          const seats = slots.find((s) => s.startTime === booking.slotTime)?.available ?? 0;
+          if (await isStoreSubscriptionWriteBlocked(storeId))
+            return { text: JSON.stringify({ executed: false, error: "STORE_NOT_ACCEPTING", reason: "門市目前無法新增預約，請聯繫門市", ...change }) };
+          if (seats < people - booking.people)
+            return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", seatsLeft: seats, reason: "此時段名額不足或目前不開放預約", ...change,
+              otherSlots: slots.filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12) }) };
+        }
+        if (!(confirm === true && (free || confirmedEarlier("PEOPLE", details)))) {
+          remember("PEOPLE", details);
+          return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change }) };
+        }
+
+        session.pendingBooking = undefined;
+        let changed;
+        try {
+          changed = await executeSteamPeopleChange(booking.id, people, booking, {
+            actorUserId: customer.userId, assertStore: (id) => { if (id !== storeId) throw new AppError("FORBIDDEN", "門市不符"); },
+            auditAction: "AUTO_AI_PEOPLE", auditSummary: `AI 數位管家代顧客將人數由 ${booking.people} 位改為 ${people} 位`,
+          });
+        } catch (error) {
+          const reason = error instanceof AppError ? error.message : "系統暫時無法調整人數";
+          // Rules the customer cannot satisfy (makeup credits, registered companions) go to the manager.
+          if (error instanceof AppError && /由門市調整/.test(reason)) return toManager(reason);
+          return { text: JSON.stringify({ executed: false, error: error instanceof AppError ? error.code : "FAILED", reason, ...change }) };
+        }
+        await withBookingRouteMutation(async () => revalidateBookingMutation(customer.customerId)).catch(() => undefined);
+        // One notification per committed change, keyed by its audit record.
+        const notified = changed.auditId ? await peopleNotice(changed.auditId, booking.people, people) : { status: "failed" as const };
+        return { text: JSON.stringify({ executed: true, ...change, managerNotified: notified.status === "sent" }) };
+      },
+    });
+  }
+  // Some of the group to another time: one atomic step, never "fewer people" without the new booking.
+  if (caps.reschedule_booking) {
+    tools.push({
+      name: "move_some_people",
+      description: "把這位已驗證會員某筆預約中的部分人數改到另一個日期時段（例如兩位中一位維持、一位改時段）。一次完成：新時段建立、原預約人數減少、已保留的堂數一起移過去；任何一步不成立時原預約完全不變。需求明確時 confirm=true 直接執行。",
+      parameters: {
+        type: "object", additionalProperties: false,
+        properties: {
+          bookingId: { type: "string" },
+          people: { type: "integer", minimum: 1, maximum: MAX_PEOPLE - 1, description: "要改到新時段的人數（少於原預約人數）" },
+          date: { type: "string", description: "新的台灣日期 YYYY-MM-DD" },
+          time: { type: "string", description: "新的時段開始時間 HH:mm" },
+          confirm: confirmParam,
+        },
+        required: ["bookingId", "people", "date", "time", "confirm"],
+      },
+      sourceId: "tool-booking-change",
+      run: async (args) => {
+        const { bookingId, people, date, time, confirm } = (args ?? {}) as { bookingId?: unknown; people?: unknown; date?: unknown; time?: unknown; confirm?: unknown };
+        if (typeof bookingId !== "string" || bookingId.length > 64 || !validDate(date) || typeof time !== "string" || !TIME.test(time)
+          || typeof people !== "number" || !Number.isInteger(people) || people < 1)
+          return { text: JSON.stringify({ executed: false, error: "INVALID_INPUT" }) };
+        if (!customer.userId) return loginRequired();
+        const booking = await database.booking.findFirst({
+          where: { id: bookingId, storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
+          select: { id: true, bookingDate: true, slotTime: true, people: true },
+        });
+        if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
+        const from = { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime };
+        if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE" }) };
+        const moveNotice = (newBookingId: string, moving: number) => notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-move:${booking.id}:${newBookingId}`,
+          storeId, storeSlug, bookingId: booking.id, customerName: customer.name, bookingDate: from.date, slotTime: from.time,
+          reason: "顧客將部分同行者改到其他時段", outcome: `${moving} 位改到 ${date} ${time}，其餘維持原時段，堂數隨人移動`,
+          needsManager: false }).catch(() => ({ status: "failed" as const }));
+        // A repeated request (the same move already done) replays its result instead of moving more people.
+        const target = await database.booking.findFirst({ where: { storeId, customerId: customer.customerId, bookingDate: parseTaiwanDateToDbDate(date),
+          slotTime: time, bookingStatus: { in: ["PENDING", "CONFIRMED"] } }, select: { id: true, people: true } });
+        if (target) {
+          const fromHere = await database.auditLog.findFirst({ where: { storeId, targetType: "Booking", targetId: target.id, action: "CREATE",
+            afterJson: { path: ["from"], equals: booking.id } }, select: { id: true } });
+          // Only the same move (same people) already done is replayed: retry its notification, never the move.
+          const same = fromHere && target.people === people;
+          if (same) await moveNotice(target.id, target.people);
+          return { text: JSON.stringify(same
+            ? { executed: true, alreadyDone: true, bookingId: booking.id, newBookingId: target.id, from, to: { date, time }, moving: target.people, staying: booking.people }
+            : { executed: false, error: "ALREADY_BOOKED", bookingId: target.id, people: target.people, reason: "顧客在新時段已有預約；可調整該筆人數" }) };
+        }
+        if (people >= booking.people) return { text: JSON.stringify({ executed: false, error: "MOVE_ALL", reason: "要移動全部人數請用 reschedule_booking" }) };
+        const change = { bookingId: booking.id, from, to: { date, time }, moving: people, staying: booking.people - people };
+        // The original booking changes too: like a reschedule, it must still be outside the free window.
+        if (!freelyUndoable(booking.bookingDate, booking.slotTime))
+          return { text: JSON.stringify({ executed: false, error: "INSIDE_CUTOFF", reason: `原預約開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內無法自行調整，請聯繫門市`, ...change }) };
+        // Same customer availability the booking flow uses (window, cutoff, duty, closures, capacity).
+        const { slots } = await computeDaySlots(storeId, date, { customer: true, allowPast: false });
+        const slot = slots.find((s) => s.startTime === time);
+        if (!slot || slot.available < people)
+          return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", ...change, seatsLeft: slot?.available ?? 0,
+            otherSlots: slots.filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12), note: "原預約維持不變" }) };
+        const [{ isStoreSubscriptionWriteBlocked }, { checkBookingLimit }] = await Promise.all([import("@/lib/subscription-guard"), import("@/lib/shop-config")]);
+        if (await isStoreSubscriptionWriteBlocked(storeId) || !(await checkBookingLimit(storeId)).allowed)
+          return { text: JSON.stringify({ executed: false, error: "STORE_NOT_ACCEPTING", reason: "門市目前無法新增預約，請聯繫門市", ...change }) };
+        const details = { bookingId: booking.id, date, time, people, from: booking.people };
+        if (!(confirm === true && (freelyUndoable(date, time) || confirmedEarlier("PEOPLE", details)))) {
+          remember("PEOPLE", details);
+          return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change }) };
+        }
+
+        session.pendingBooking = undefined;
+        let moved;
+        try {
+          moved = await executeSteamSplitMove(booking.id, { people, date, slotTime: time }, booking, {
+            actorUserId: customer.userId, assertStore: (id) => { if (id !== storeId) throw new AppError("FORBIDDEN", "門市不符"); },
+            auditAction: "AUTO_AI_PEOPLE", auditSummary: `AI 數位管家代顧客將 ${people} 位改到 ${date} ${time}`,
+          });
+        } catch (error) {
+          // Nothing was changed: the whole move is one transaction.
+          return { text: JSON.stringify({ executed: false, error: error instanceof AppError ? error.code : "FAILED",
+            reason: error instanceof AppError ? error.message : "系統暫時無法調整", note: "原預約維持不變", ...change,
+            otherSlots: (await computeDaySlots(storeId, date, { customer: true, allowPast: false })).slots
+              .filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12) }) };
+        }
+        await withBookingRouteMutation(async () => revalidateBookingMutation(customer.customerId)).catch(() => undefined);
+        // Existing rule for customer bookings: a same-day booking alerts the managers.
+        const { notifySameDayBookingManagers } = await import("./same-day-booking-manager-notification");
+        await notifySameDayBookingManagers(storeId, moved.newBookingId).catch(() => undefined);
+        const notified = await moveNotice(moved.newBookingId, people);
+        return { text: JSON.stringify({ executed: true, ...change, newBookingId: moved.newBookingId, managerNotified: notified.status === "sent" }) };
       },
     });
   }

@@ -75,7 +75,8 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     sources.push(source("hours", "營業時間與公休", lines.join("\n")));
   }
 
-  if (plans.length) {
+  // Prices follow the store's "services" permission, like every other capability.
+  if (settings.capabilities.services && plans.length) {
     sources.push(source("plans", "服務方案與價格", plans.map((p) =>
       `${p.name}（${CATEGORY[p.category] ?? p.category}）：${ntd(Number(p.price))}，${p.sessionCount} 次` +
       `${p.validityDays ? `，購買後 ${p.validityDays} 天內使用` : "，無使用期限"}${p.description ? `。${p.description}` : ""}`).join("\n")));
