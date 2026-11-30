@@ -14,13 +14,22 @@ export function MonthlyDetailList({lines,feeLabel,actions,canEditAdjustments=fal
  const totals=summarizeSettlement(visible);
  const merged=new Map<string,ReturnType<typeof summarizeSettlement>[number]>(basePeople.filter(p=>p.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())).map(p=>[p.id,{...p,profit:0,fee:0,addition:0,deduction:0,adjustment:0,paid:0,remaining:0,issues:0,lines:[]}]));
  for(const p of totals)merged.set(p.id,p);
- const people=[...merged.values()].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant'));
+ const people=[...merged.values()].map(person=>({
+  ...person,
+  total:person.issues>0||person.lines.some(line=>line.amount===null)
+   ? null
+   : person.fee+person.profit+person.adjustment,
+ })).sort((a,b)=>{
+  if(a.total===null&&b.total!==null)return -1;
+  if(b.total===null&&a.total!==null)return 1;
+  return (b.total??0)-(a.total??0)||a.name.localeCompare(b.name,'zh-Hant');
+ });
  const ordered=[...visible].sort((a,b)=>new Date(a.date).getTime()-new Date(b.date).getTime()||a.name.localeCompare(b.name,'zh-Hant')||identity(a).localeCompare(identity(b)));
  const selected=lines.find(line=>identity(line)===selectedKey);
  return <section className="min-w-0 space-y-2" aria-label="月結彙總與逐筆明細">
   <div className="flex flex-wrap items-center gap-2"><input type="search" aria-label="搜尋月結人員" placeholder="搜尋人員" value={query} onChange={e=>setQuery(e.target.value)} className="min-h-11 w-full min-w-0 rounded-lg border border-earth-200 bg-white px-3 text-sm sm:max-w-xs"/>{actions&&<div className="ml-auto flex flex-wrap gap-2">{actions}</div>}</div>
   <div className="[&_th:not(:first-child)]:text-right"><RosterTable label="人員月結彙總" dense minWidth={showProfit?1040:880} columns={['人員',...(showProfit?['店長利潤']:[]),feeLabel,'增項','減項','總計']}>
-   {people.map(person=>{const unresolved=person.issues>0||person.lines.some(line=>line.amount===null),total=person.fee+person.profit+person.adjustment;return <tr key={person.id} data-monthly-person={person.id}><td className="font-medium">{person.name}</td>{showProfit&&<td className="text-right tabular-nums">{person.lines.some(l=>l.kind==='PROFIT'&&(l.issue||l.amount===null))?'待核對':money(person.profit)}</td>}<td className="text-right tabular-nums">{person.lines.some(l=>(showProfit?l.kind==='FEE':l.kind!=='ADJUSTMENT')&&(l.issue||l.amount===null))?'待核對':money(person.fee+(showProfit?0:person.profit))}</td><td className="text-right tabular-nums">+{money(person.addition)}</td><td className="text-right tabular-nums">−{money(person.deduction)}</td><td className="text-right font-semibold tabular-nums">{unresolved?'待核對':money(total)}</td></tr>;})}
+   {people.map(person=><tr key={person.id} data-monthly-person={person.id}><td className="font-medium">{person.name}</td>{showProfit&&<td className="text-right tabular-nums">{person.lines.some(l=>l.kind==='PROFIT'&&(l.issue||l.amount===null))?'待核對':money(person.profit)}</td>}<td className="text-right tabular-nums">{person.lines.some(l=>(showProfit?l.kind==='FEE':l.kind!=='ADJUSTMENT')&&(l.issue||l.amount===null))?'待核對':money(person.fee+(showProfit?0:person.profit))}</td><td className="text-right tabular-nums">+{money(person.addition)}</td><td className="text-right tabular-nums">−{money(person.deduction)}</td><td className="text-right font-semibold tabular-nums">{person.total===null?'待核對':money(person.total)}</td></tr>)}
    {!people.length&&<tr data-list-divider><td colSpan={showProfit?6:5} className="text-earth-500">{query?'找不到符合的人員。':'本月沒有結算紀錄。'}</td></tr>}
   </RosterTable></div>
   <div className="flex flex-wrap items-center justify-between gap-2 text-sm"><h3 className="font-semibold">逐筆明細</h3><span className="text-earth-500">{ordered.length} 筆 · 依日期排列</span></div>

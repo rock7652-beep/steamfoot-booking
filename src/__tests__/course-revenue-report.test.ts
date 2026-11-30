@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only",()=>({}));
-const m=vi.hoisted(()=>({raw:vi.fn(),trials:vi.fn(),scope:vi.fn(),orders:vi.fn(),refunds:vi.fn(),store:vi.fn(),people:vi.fn(),staff:vi.fn()}));
+const m=vi.hoisted(()=>({raw:vi.fn(),trials:vi.fn(),scope:vi.fn(),orders:vi.fn(),refunds:vi.fn(),store:vi.fn(),people:vi.fn(),staff:vi.fn(),templates:vi.fn(),subjects:vi.fn()}));
 vi.mock("@/lib/industry-module-server",()=>({requireCourseStore:m.scope}));
-vi.mock("@/lib/course-db",()=>({coursePrisma:{$transaction:async (work: (tx: unknown)=>unknown)=>work({$queryRaw:m.raw,courseTrialPayment:{findMany:m.trials},coursePurchase:{findMany:m.orders},coursePurchaseRefund:{findMany:m.refunds}}),coursePurchase:{findMany:m.orders},coursePurchaseRefund:{findMany:m.refunds}}}));
+vi.mock("@/lib/course-db",()=>({coursePrisma:{$transaction:async (work: (tx: unknown)=>unknown)=>work({$queryRaw:m.raw,courseTrialPayment:{findMany:m.trials},coursePurchase:{findMany:m.orders},coursePurchaseRefund:{findMany:m.refunds},courseTemplate:{findMany:m.templates},musicSubject:{findMany:m.subjects}}),coursePurchase:{findMany:m.orders},coursePurchaseRefund:{findMany:m.refunds}}}));
 vi.mock("@/lib/db",()=>({prisma:{store:{findUniqueOrThrow:m.store},customer:{findMany:m.people},staff:{findMany:m.staff}}}));
 import { getCourseRevenueReport } from "@/server/queries/course-revenue-report";
 const purchase={id:"p1",customerId:"a",name:"十點",unit:"POINT",price:1000,confirmedAt:new Date("2026-09-16T16:30:00Z"),confirmedBy:"owner",revenueStaffId:null,note:"測試"};
@@ -35,6 +35,23 @@ describe("course revenue adapter",()=>{
 });
 
 it("adds paid trial revenue without adding attendance or point consumption",async()=>{m.trials.mockResolvedValue([{id:"trial",amount:499,paymentMethod:"CASH",createdAt:new Date("2026-09-17T02:00Z"),actorUserId:"owner",note:"體驗",booking:{customerId:"a",session:{nameSnapshot:"核心"}}}]);const result=await getCourseRevenueReport("a",filters);expect(result.kpi.totalRevenue).toBe(1499);expect(result.summary[0].trialRevenue).toBe(499);expect(result.data.find(r=>r.id==="trial")).toMatchObject({unit:"TRIAL",isFirstPurchase:false,paymentMethod:"CASH"});expect(m.trials.mock.calls[0][0].where).toMatchObject({storeId:"a",OR:expect.any(Array)});});
+
+it("uses purchased item snapshots, including for refunds, without duplicating cross-item or unknown receipts",async()=>{
+ const violin={...purchase,templateIds:["v1","v2"]};
+ const multi={...purchase,id:"multi",templateIds:["v1","drums"]};
+ const missing={...purchase,id:"old",templateIds:["v1","missing"]};
+ m.orders.mockImplementation(async args=>args.select?[]:[violin,multi,missing]);
+ m.templates.mockResolvedValue([{id:"v1",musicSubjectId:"v"},{id:"v2",musicSubjectId:"v"},{id:"drums",musicSubjectId:"d"}]);
+ m.subjects.mockResolvedValue([{id:"v",name:"小提琴"},{id:"d",name:"爵士鼓"}]);
+ const date=new Date("2026-09-17T02:00Z");
+ m.refunds.mockResolvedValue([{id:"refund",amount:200,createdAt:date,reason:"退款",method:"CASH",purchase:violin}]);
+ m.trials.mockResolvedValue([{id:"trial",amount:499,paymentMethod:"CASH",createdAt:date,actorUserId:"owner",note:"體驗",booking:{customerId:"a",session:{nameSnapshot:"爵士鼓",templateId:"drums"}}}]);
+ const report=await getCourseRevenueReport("a",filters,{includeTeachingItems:true});
+ expect(m.templates).toHaveBeenCalledWith(expect.objectContaining({where:{storeId:"a",id:{in:["v1","v2","drums","missing"]}}}));
+ expect(m.subjects).toHaveBeenCalledWith(expect.objectContaining({where:{storeId:"a"}}));
+ expect(Object.fromEntries(report.data.map(row=>[row.id,row.teachingItemId]))).toEqual({p1:"subject:v",refund:"subject:v",trial:"subject:d",multi:"multiple",old:"unassigned"});
+ expect(report.kpi.netRevenue).toBe(3299);
+});
 
 it("keeps correction reversals on their posting date and preserves split methods",async()=>{
  m.orders.mockResolvedValue([]);

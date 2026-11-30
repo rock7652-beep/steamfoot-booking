@@ -1,7 +1,7 @@
 import type {ReportFilters,TransactionDetail,StoreRevenueSummary} from '@/lib/report-queries';
 import {paymentMethodReportAmount,type PaymentSplitInput} from '@/lib/payment-splits';
 import {sumBeautySaleShares,type BeautySaleShare} from '@/lib/beauty/receipt-allocation';
-export type ModuleRevenueRow=TransactionDetail&{customerId:string|null;staffId:string|null;refund:boolean;unit:string;paymentSplits:PaymentSplitInput[];saleAllocation?:BeautySaleShare};
+export type ModuleRevenueRow=TransactionDetail&{customerId:string|null;staffId:string|null;refund:boolean;unit:string;paymentSplits:PaymentSplitInput[];saleAllocation?:BeautySaleShare;teachingItemId?:string};
 /** One filter and aggregation core for the original course/service report and exports. */
 export function moduleRevenueReport(rows:ModuleRevenueRow[],storeId:string,storeName:string,filters:ReportFilters){
   const keyword=filters.keyword?.trim().toLocaleLowerCase();
