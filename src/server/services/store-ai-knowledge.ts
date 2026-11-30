@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { parseBusinessPeriods } from "@/lib/business-periods";
-import { addTaiwanDuration, dayRange, formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
+import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { resolveCustomerBookingWindow } from "@/lib/shop-config";
 import {
   AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, type AiButlerSettings,
@@ -39,12 +39,23 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
       orderBy: { date: "asc" }, take: 20,
     }),
     database.servicePlan.findMany({
-      where: { storeId, isActive: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], take: 30,
+      // Customer-facing plans only: member-only or internal plans are never offered by the AI.
+      where: { storeId, isActive: true, publicVisible: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], take: 30,
       select: { name: true, category: true, price: true, sessionCount: true, validityDays: true, description: true },
     }),
   ]);
   const sources: BrandKnowledge[] = [];
-  const name = shop?.shopName && shop.shopName !== "蒸足" ? shop.shopName : store?.name ?? "本店";
+  const brandName = store?.name ?? "本店";
+  const name = shop?.shopName && shop.shopName !== "蒸足" && shop.shopName !== brandName ? `${brandName}（${shop.shopName}）` : brandName;
+
+  // Live clock so the model can resolve 今天／明天／下週三 on its own.
+  const nowDate = new Date();
+  const dateLine = (date: string) => `${date}（週${WEEKDAYS[parseTaiwanDateToDbDate(date).getUTCDay()]}）`;
+  const upcoming = Array.from({ length: 14 }, (_, i) => addTaiwanDuration(today, i, "DAY"));
+  sources.push(source("now", "現在時間", [
+    `現在是台灣時間（Asia/Taipei，UTC+8）${dateLine(today)} ${formatTWDateTime(nowDate).slice(11)}。`,
+    `未來 14 天：${upcoming.map(dateLine).join("、")}。`,
+  ].join("\n")));
 
   const contact = [`門市名稱：${name}`, shop?.address && `地址：${shop.address}`, shop?.shopPhone && `電話：${shop.shopPhone}`,
     shop?.lineOfficialId && `官方 LINE：${shop.lineOfficialId}`].filter(Boolean);

@@ -6,6 +6,7 @@ import { emptyBrandProfile } from "./brand-ai-dialogue";
 import { estimateBrandAiMicros } from "./brand-ai-pricing";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
+import { storeAiTools } from "./store-ai-tools";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
 
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
@@ -23,6 +24,8 @@ export type StoreAiTrialResult = {
   outcome: "ANSWER" | "HANDOFF" | "ERROR";
   text: string;
   simulated: { action: StoreAiSimulatedAction; label: string; allowed: boolean } | null;
+  /** Read tools that actually ran for this reply (names only). */
+  lookups: string[];
   usage: { model: string; attempts: number; inputTokens: number | null; outputTokens: number | null; estimatedMicros: number | null; latencyMs: number };
   today: { turns: number; limit: number; estimatedMicros: number };
 };
@@ -66,7 +69,7 @@ export async function runStoreAiTrial(input: {
   const started = Date.now();
   const { settings } = await readAiButlerSettings(storeId, database);
   const knowledge = await buildStoreAiKnowledge(storeId, settings, database);
-  const { domain, captured } = storeDialogueDomain(knowledge, settings, knowledge.storeName);
+  const { domain, captured } = storeDialogueDomain(knowledge, settings, knowledge.storeName, storeAiTools(storeId, settings));
   const answer = await selectBrandAiAnswer(
     message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
@@ -79,7 +82,8 @@ export async function runStoreAiTrial(input: {
     data: {
       outcome: answer.outcome, model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
-      diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })) } : undefined,
+      diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
+        ...(diag.tools?.length ? { tools: diag.tools } : {}) } : undefined,
     },
   });
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
@@ -87,6 +91,7 @@ export async function runStoreAiTrial(input: {
     outcome: answer.outcome,
     text: answer.text,
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
+    lookups: (diag?.tools ?? []).filter((t) => t.ok).map((t) => t.name),
     usage: {
       model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
       estimatedMicros: answer.inputTokens === null ? null : estimateBrandAiMicros(model, answer.inputTokens, answer.outputTokens ?? 0),

@@ -26,6 +26,8 @@ export type BrandAiDiagnostics = {
   attempts: number;
   route: "generated" | "repaired" | "knowledge_fallback" | "uncertain";
   failures: BrandAiDiagnostic[];
+  /** Tool names and success only; never arguments or results. */
+  tools?: { name: string; ok: boolean }[];
 };
 const validationCodes = new Set([
   "INVALID_HANDOFF",

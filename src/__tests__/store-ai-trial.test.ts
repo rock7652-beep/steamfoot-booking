@@ -2,6 +2,8 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
+const slots = vi.hoisted(() => vi.fn());
+vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: slots }));
 import { parseStoreDialogue } from "@/server/services/store-ai-dialogue";
 import { runStoreAiTrial, StoreAiTrialError } from "@/server/services/store-ai-trial";
 
@@ -80,7 +82,8 @@ it("answers from this store's knowledge with recent context and records usage on
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   const content = JSON.parse(body.input[0].content);
   expect(content.approvedKnowledge.map((s: { id: string }) => s.id)).toEqual(
-    ["store", "hours", "plans", "booking-rules", "note-transport", "capabilities", "storePreference"]);
+    ["now", "store", "hours", "plans", "booking-rules", "note-transport", "capabilities", "storePreference"]);
+  expect(content.approvedKnowledge[0].text).toMatch(/現在是台灣時間（Asia\/Taipei，UTC\+8）\d{4}-\d{2}-\d{2}（週.）/);
   expect(JSON.stringify(content)).not.toContain("plan-BASIC"); // no brand knowledge
   expect(content.recentConversation).toHaveLength(2);
   expect(body.instructions).toContain("暖暖蒸足");
@@ -129,4 +132,48 @@ it("describes the booking window with the same rule as the customer booking flow
   expect(await rules({})).toContain("未來 14 天（336 小時）");
   expect(await rules({ bookableUntilDate: new Date("2026-12-20T00:00:00Z") })).toContain("可自行預約到 2026-12-20（含當日）");
   expect(await rules({ bookingOpensAt: new Date(Date.now() + 86_400_000) })).toContain("開放前無法自行預約");
+});
+
+const toolCall = (name: string, args: Record<string, unknown>) => Response.json({
+  status: "completed", usage: { input_tokens: 2500, output_tokens: 20 },
+  output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "call-1" }],
+});
+
+it("lets the model choose the availability tool, runs it for this store and grounds the answer in it", async () => {
+  slots.mockResolvedValue({ slots: [
+    { startTime: "14:00", capacity: 4, bookedCount: 1, available: 3, isEnabled: true },
+    { startTime: "15:00", capacity: 4, bookedCount: 4, available: 0, isEnabled: true },
+  ] });
+  const { db, logs } = fakeDb();
+  const { toLocalDateStr, addTaiwanDuration } = await import("@/lib/date-utils");
+  const date = addTaiwanDuration(toLocalDateStr(), 1, "DAY");
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(toolCall("get_available_slots", { date }))
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
+        answer("明天 14:00 還有 3 個名額，15:00 已額滿。", { sourceIds: ["tool-availability"] })) }] }] }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "明天下午還能預約嗎？", recent: [], database: db, env, transport });
+  expect(slots).toHaveBeenCalledWith("s1", date, { customer: true, allowPast: false });
+  const first = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(first.tools.map((t: { name: string }) => t.name)).toEqual(["get_available_slots"]);
+  const second = JSON.parse(String(transport.mock.calls[1][1]?.body));
+  const output = second.input.find((item: { type?: string }) => item.type === "function_call_output");
+  expect(JSON.parse(output.output).availableSlots).toEqual([{ time: "14:00", seatsLeft: 3 }]);
+  expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_available_slots"], usage: { inputTokens: 5500, outputTokens: 100 } });
+  expect(logs[0]).toMatchObject({ attempts: 1, diagnostics: { tools: [{ name: "get_available_slots", ok: true }] } });
+});
+
+it("offers no availability tool when the store has not authorised it, and rejects out-of-range dates", async () => {
+  const { db } = fakeDb();
+  const off = { ...db as object, storeAiButlerSetting: { findUnique: async () => ({ ...defaultAiButlerSettings(),
+    capabilities: { ...defaultAiButlerSettings().capabilities, availability: false }, updatedAt: new Date() }) } };
+  const transport = reply(answer("好"));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "明天有空位嗎", recent: [], database: off as never, env, transport });
+  expect(JSON.parse(String(transport.mock.calls[0][1]?.body)).tools).toBeUndefined();
+
+  const { storeAiTools } = await import("@/server/services/store-ai-tools");
+  const [tool] = storeAiTools("s1", defaultAiButlerSettings());
+  expect(JSON.parse((await tool.run({ date: "2020-01-01" })).text).error).toBe("DATE_OUT_OF_RANGE");
+  expect(JSON.parse((await tool.run({ date: "not-a-date" })).text).error).toBe("DATE_OUT_OF_RANGE");
+  expect(slots).not.toHaveBeenCalled();
 });
