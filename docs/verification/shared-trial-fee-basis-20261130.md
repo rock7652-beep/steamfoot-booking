@@ -45,3 +45,10 @@
 最後增補：依單次原價時拒絕多次方案總價，包含 open trial 的後端校驗。4 檔 56 項測試與 ESLint 通過；最終支線 head 的 CI／部署狀態以 PR #1633 檢查為準，其他介面與上述驗收版本相同。不因此宣稱已正式發布。
 
 正式發版仍需指定 additive migration `20261130230000_shared_trial_fee_basis`，SHA-256 `cff8fe9b8981e9453ae0a637cce0f6323ef737f54f72dae58a63476cc1749bbd`。正式資料庫未套用，正式站未合併。
+
+
+## 最終檢查的時間邊界修正
+
+受評應用 `aa1c67f618d64657ce9863e7a92b2def452eaff8` 的完整 Vitest、型別、指定測試、ESLint、運動共卡與混合報名通過，最終預覽 `dpl_HZTZqL1RVtkLXuE2ZgWUXgAnq4GV` READY。既有 AI PostgreSQL 中「無登入帳號仍有可操作提醒」的立即讀取斷言兩次失敗。通知時間由 PostgreSQL 產生（sub-millisecond），讀取明確以 JS Date 的 now 為上限；將該測試改為 2 秒上限／10ms 間隔的讀取重試，保留 targetId、顧客需求及不得虛構 audit actor 的原斷言，不修改產品通知程式或時間保護。
+
+此後續提交僅測試／證據差異，沿用已 READY 的 aa1c67f 應用預覽，不新增建置。以最新 PR head 的遠端檢查確認測試修正結果後再發布。
