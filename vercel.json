@@ -66,6 +66,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/course-hourly-mixed-trial-20261130": false,
       "docs/steamfoot-ai-project-standards": false,
       "fix/hours-picker-save-20261124": false,
       "fix/hours-keyboard-input-20261124": false,

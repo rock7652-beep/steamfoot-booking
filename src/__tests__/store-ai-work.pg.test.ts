@@ -148,7 +148,7 @@ it.skipIf(!enabled)("never touches another customer's booking", async () => {
 
 it.skipIf(!enabled)("asks again when the booking changed between preview and confirmation (Codex P2)", async () => {
   await seed("NOTIFY_MANAGER");
-  await booking("bk-moved", 72);
+  await booking("bk-moved", 72, { slotTime: "17:00" });
   const session = { turn: 0 };
   await turn(session, toolTurn("report_cannot_attend", { bookingId: "bk-moved", confirm: false }, "要幫您取消嗎？"), "那天不能去");
   // Staff reschedule it (still more than 12 hours away, so the action stays CANCEL).
