@@ -74,6 +74,9 @@ export async function humanSupportHold(
   storeId: string, lineUserId: string, handoff: AiButlerHumanHandoff, lastCustomerAt: number | null,
   database = prisma, now = Date.now(),
 ): Promise<boolean> {
+  // Support cases are worked in the Digital Butler back office. Without that entitlement (or
+  // after it lapses) staff cannot pick a case up, so an existing case never keeps the AI paused.
+  if (!(await hasStoreFeature(storeId, FEATURES.DIGITAL_BUTLER))) return false;
   let senderIdHash: string;
   // Without the Digital Butler key no handoff can exist, so nothing to wait for.
   try { senderIdHash = hashDigitalButlerSensitiveValue(lineUserId); } catch { return false; }

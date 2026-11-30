@@ -284,6 +284,11 @@ export type StoreAiHumanSupportOutcome = "OPENED" | "ALREADY_OPEN" | "NO_SUPPORT
  */
 export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTextMessage): Promise<StoreAiHumanSupportOutcome> {
   try {
+    // Staff work support cases in the Digital Butler back office: without that entitlement
+    // nobody could pick the case up, so the AI must not hand over (or pause) at all.
+    const { hasStoreFeature } = await import("@/lib/feature-gate");
+    const { FEATURES } = await import("@/lib/feature-flags");
+    if (!(await hasStoreFeature(input.storeId, FEATURES.DIGITAL_BUTLER))) return "NO_SUPPORT_CHANNEL";
     const senderIdHash = hashDigitalButlerSensitiveValue(input.senderId);
     const openCase = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
       status: { in: ["NEW", "CONTACTING", "QUOTED"] as ("NEW" | "CONTACTING" | "QUOTED")[] },

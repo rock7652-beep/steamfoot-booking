@@ -60,6 +60,13 @@ async function lateBooking(id: string) {
     slotTime: `${String(at.getUTCHours()).padStart(2, "0")}:00`, revenueStaffId: "staff-1", customerPlanWalletId: "wallet-a" } });
 }
 let event = 0;
+/** A store whose staff can work support cases: the Digital Butler entitlement and a live flow. */
+async function liveSupportFlow(entitlement: { status?: "ENABLED"; expiresAt?: Date } | null = { status: "ENABLED" }) {
+  if (entitlement) await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "digital_butler", status: "ENABLED", ...entitlement } });
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "門市流程", status: "PUBLISHED", enabled: true } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
+  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
+}
 const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`, sourceType = "user") =>
   handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never });
 
@@ -138,6 +145,8 @@ it.skipIf(!enabled)("never answers in a LINE group or room, even for a linked me
 
 async function supportCase(status: "NEW" | "CONTACTING" | "WON") {
   const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
+  // Staff can work support cases only with the Digital Butler entitlement.
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "digital_butler", status: "ENABLED" } });
   await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "名單收集" } });
   await prisma.digitalButlerFlowVersion.create({ data: { id: "fv-1", storeId: STORE, flowId: "flow-1", version: 1, definition: {} } });
   await prisma.digitalButlerConversation.create({ data: { id: "conv-1", storeId: STORE, flowId: "flow-1", flowVersionId: "fv-1", provider: "LINE",
@@ -186,9 +195,7 @@ it.skipIf(!enabled)("auto resume: after staff picked it up, resumes once the cus
 
 it.skipIf(!enabled)("any customer can be handed to a person: same support case, AI pauses, and resumes when staff close it", async () => {
   await seed();
-  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "門市流程", status: "PUBLISHED", enabled: true } });
-  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
-  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
+  await liveSupportFlow();
   const channel = { channelAccountId: "dest-1", messageId: "m-1", occurredAt: new Date() };
   const ask = (lineUserId: string, transport: typeof fetch) => handleStoreAiLineText({ storeId: STORE, lineUserId, text: "請店長直接打給我", replyToken: "rt",
     webhookEventId: `evt-${++event}`, sourceType: "user", env, transport, reply: reply as never, notify: notify as never, channel });
@@ -255,9 +262,7 @@ it.skipIf(!enabled)("knowledge carries only this store's own trial and member en
 
 it.skipIf(!enabled)("asking for a person again on an idle AUTO-resumed case restarts the hold (Codex P2)", async () => {
   await seed();
-  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "門市流程", status: "PUBLISHED", enabled: true } });
-  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
-  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
+  await liveSupportFlow();
   const row = await prisma.storeAiButlerSetting.findUnique({ where: { storeId: STORE } });
   await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row!.capabilities as object), human_handoff_resume: "AUTO", human_handoff_idle_minutes: 30 } } });
   const channel = { channelAccountId: "dest-1", messageId: "m-1", occurredAt: new Date() };
@@ -285,9 +290,7 @@ it.skipIf(!enabled)("asking for a person again on an idle AUTO-resumed case rest
 
 it.skipIf(!enabled)("two requests for a person at once open a single case (Codex P2)", async () => {
   await seed();
-  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "門市流程", status: "PUBLISHED", enabled: true } });
-  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
-  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
+  await liveSupportFlow();
   const { openHumanSupportFromStoreAi } = await import("@/server/services/human-support-handoff");
   const request = (messageId: string, text: string) => openHumanSupportFromStoreAi({ storeId: STORE, provider: "LINE", channelAccountId: "dest-1",
     senderId: "U-stranger", messageId, occurredAt: new Date(), text });
@@ -299,9 +302,7 @@ it.skipIf(!enabled)("two requests for a person at once open a single case (Codex
 
 it.skipIf(!enabled)("completing a case never overwrites a newer message on it (Codex P2)", async () => {
   await seed();
-  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "門市流程", status: "PUBLISHED", enabled: true } });
-  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
-  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
+  await liveSupportFlow();
   const { openHumanSupportFromStoreAi, recordHumanSupportHandoff } = await import("@/server/services/human-support-handoff");
   const { decryptDigitalButlerValue, encryptDigitalButlerValue } = await import("@/lib/digital-butler-crypto");
   const base = { storeId: STORE, provider: "LINE" as const, channelAccountId: "dest-1", senderId: "U-stranger" };
@@ -312,4 +313,36 @@ it.skipIf(!enabled)("completing a case never overwrites a newer message on it (C
   await recordHumanSupportHandoff({ ...base, messageId: "m-1", occurredAt: new Date(Date.now() - 60_000), text: "請店長打給我" }, lead.conversationId);
   const after = (await prisma.digitalButlerLead.findUnique({ where: { id: lead.id } }))!;
   expect(decryptDigitalButlerValue({ ciphertext: Buffer.from(after.lastMessageCiphertext!), iv: Buffer.from(after.lastMessageIv!), authTag: Buffer.from(after.lastMessageAuthTag!), keyVersion: encryptDigitalButlerValue("x").keyVersion })).toBe("改打 0912-000-000");
+});
+
+
+it.skipIf(!enabled)("without the Digital Butler entitlement: no case, no pause, and the customer is told it cannot be handed over online (Codex P2)", async () => {
+  for (const entitlement of [null, { expiresAt: new Date(Date.now() - 60_000) }]) { // never granted, or expired
+    await seed();
+    await liveSupportFlow(entitlement); // a published flow remains, but staff cannot open its cases
+    const handover = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+        output: [{ type: "function_call", name: "request_human_support", arguments: "{}", call_id: "c1" }] }))
+      .mockResolvedValueOnce(message("目前無法線上轉接真人，請來電門市。", ["tool-human-support"]));
+    expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-stranger", text: "我要找真人", replyToken: "rt", webhookEventId: `evt-${++event}`,
+      sourceType: "user", env, transport: handover, reply: reply as never, notify: notify as never,
+      channel: { channelAccountId: "dest-1", messageId: "m-1", occurredAt: new Date() } })).toBe("REPLIED");
+    const output = JSON.parse(JSON.parse(String(handover.mock.calls[1][1]?.body)).input.find((i: { type?: string }) => i.type === "function_call_output").output);
+    expect(output).toMatchObject({ handedOver: false });
+    expect(await prisma.digitalButlerLead.count()).toBe(0);
+    expect(await send("U-stranger", "那我想問價格", vi.fn<typeof fetch>(async () => message("好的。")))).toBe("REPLIED"); // not paused
+  }
+});
+
+it.skipIf(!enabled)("an existing support case never keeps the AI paused after the entitlement lapses", async () => {
+  await seed();
+  await liveSupportFlow();
+  const { openHumanSupportFromStoreAi } = await import("@/server/services/human-support-handoff");
+  expect(await openHumanSupportFromStoreAi({ storeId: STORE, provider: "LINE", channelAccountId: "dest-1", senderId: "U-stranger",
+    messageId: "m-1", occurredAt: new Date(), text: "請店長打給我" })).toBe("OPENED");
+  expect(await send("U-stranger", "還在嗎", vi.fn<typeof fetch>())).toBe("HUMAN_HANDOFF"); // entitled: paused while staff handle it
+  await prisma.storeFeatureEntitlement.updateMany({ where: { storeId: STORE, featureKey: "digital_butler" }, data: { expiresAt: new Date(Date.now() - 60_000) } });
+  const resumed = vi.fn<typeof fetch>(async () => message("請說。"));
+  expect(await send("U-stranger", "還在嗎", resumed)).toBe("REPLIED"); // lapsed: the open case no longer holds the AI
+  expect(resumed).toHaveBeenCalled();
 });
