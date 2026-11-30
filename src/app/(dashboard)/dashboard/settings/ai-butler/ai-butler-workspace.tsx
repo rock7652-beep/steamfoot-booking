@@ -63,7 +63,9 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
             <span role="status" className={`font-semibold ${s.enabled ? "text-green-700" : "text-earth-600"}`}>
               {s.enabled ? (onDuty ? "已開啟・目前在服務時段" : "已開啟・目前非服務時段") : "已關閉"}
             </span>
-            ・LINE 回覆尚未開放，目前開啟不會回覆顧客
+            {s.enabled
+              ? onDuty ? "・會回覆官方 LINE 上其他功能未處理的訊息" : "・非服務時段不回覆，維持原有 LINE 行為"
+              : "・目前不回覆官方 LINE 訊息"}
           </p>
           {errors.enabled ? <p role="alert" className="text-sm text-red-700">{errors.enabled}</p> : null}
         </div>
@@ -86,7 +88,7 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
             pending={pending === "knowledge"} error={errors.knowledge} resetToken={saved.knowledge}>
             <KnowledgeEditor savedVersion={saved.knowledge} settings={s} pending={pending === "knowledge"} onSave={(knowledge, done) => save("knowledge", { knowledge }, done)} />
           </ReminderSettingRow>
-          <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・AI 回覆尚未開放" : "尚未設定門市官方 LINE"}
+          <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・開啟且在服務時段時，AI 回覆其他功能未處理的訊息；已綁定會員可查詢與處理本人預約" : "尚未設定門市官方 LINE，AI 無法在 LINE 服務"}
             control={<span className={`text-sm ${lineConnected ? "text-green-700" : "text-earth-500"}`}>{lineConnected ? "已串接" : "未串接"}</span>} />
           <ReminderSettingRow title="AI 試聊" description="以本店設定模擬顧客對話；不影響真實資料" action="開始試聊">
             <AiButlerTrialChat storeId={storeId} initialToday={trialToday} assistantName={s.assistantName ?? AI_BUTLER_DEFAULT_NAME} />

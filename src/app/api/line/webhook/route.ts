@@ -503,6 +503,19 @@ async function handleTextMessage(
     if (result?.handled && result.messages.length > 0) {
       await replyDigitalButlerMessages(storeId, replyToken, result, lineUserId);
     }
+    // Store AI butler only answers what nothing above handled (including a
+    // Digital Butler conversation already handed to a human). Its gates (HQ
+    // eligibility, store switch, service hours, deployment stop) fail closed,
+    // leaving the previous behaviour unchanged.
+    if (!result?.handled && eventIdentity.webhookEventId) {
+      try {
+        const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
+        const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId: eventIdentity.webhookEventId });
+        if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
+      } catch {
+        console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));
+      }
+    }
   }
 }
 

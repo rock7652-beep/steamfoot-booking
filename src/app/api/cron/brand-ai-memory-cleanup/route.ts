@@ -10,7 +10,12 @@ export async function GET(request: Request) {
   if (isPreviewExternalIntegrationBlocked())
     return Response.json({ error: "Production only" }, { status: 403 });
   try {
-    return Response.json({ deleted: await purgeExpiredBrandMemory() });
+    // Brand and store AI short-term memory share the same expiry sweep.
+    const deleted = await purgeExpiredBrandMemory();
+    const storeDeleted = await import("@/server/services/store-ai-line")
+      .then((m) => m.purgeExpiredStoreAiConversations()).catch(() => null);
+    // Same response shape (a single count): brand plus store expired rows.
+    return Response.json({ deleted: deleted + (storeDeleted ?? 0) });
   } catch {
     return Response.json({ error: "Memory cleanup failed" }, { status: 500 });
   }

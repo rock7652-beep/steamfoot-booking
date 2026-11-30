@@ -35,7 +35,7 @@ export type StoreAiTrialResult = {
 async function todayUsage(storeId: string, database: typeof prisma) {
   const today = todayRange();
   const rows = await database.storeAiTrialLog.findMany({
-    where: { storeId, createdAt: { gte: today.start, lte: today.end } },
+    where: { storeId, channel: "TRIAL", createdAt: { gte: today.start, lte: today.end } },
     select: { model: true, inputTokens: true, outputTokens: true },
   });
   const micros = rows.reduce((sum, r) => sum + ((r.model && estimateBrandAiMicros(r.model, r.inputTokens ?? 0, r.outputTokens ?? 0)) || 0), 0);
@@ -53,7 +53,14 @@ export async function runStoreAiTrial(input: {
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   /** A channel-verified customer (never set by the trial UI); enables the customer tools. */
   customer?: { customer: StoreAiCustomer; session: StoreAiSession; storeSlug: string; notify?: typeof notifyStoreManagerOnLine };
-}): Promise<StoreAiTrialResult> {
+  /** TRIAL (store settings page) or LINE (the store's official account). */
+  channel?: "TRIAL" | "LINE";
+  /** LINE event id: the usage row is the per-event claim, so a redelivery is processed once. */
+  webhookEventId?: string;
+  dailyLimit?: number;
+  /** Description of the conversation partner when no verified customer is given. */
+  unverifiedNote?: string;
+}): Promise<StoreAiTrialResult & { logId: string }> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
   if (!message || message.length > STORE_AI_TRIAL_MESSAGE_MAX) throw new StoreAiTrialError(`訊息需為 1～${STORE_AI_TRIAL_MESSAGE_MAX} 字`);
@@ -61,13 +68,17 @@ export async function runStoreAiTrial(input: {
   // Deployment-level AI emergency stop applies to every AI product on the shared core.
   if (env.BRAND_AI_ENABLED !== "1" || !env.OPENAI_API_KEY?.trim()) throw new StoreAiTrialError("AI 服務目前停用，暫時無法試聊");
 
-  const limit = storeAiTrialDailyLimit(env);
+  const channel = input.channel ?? "TRIAL";
+  const limit = input.dailyLimit ?? storeAiTrialDailyLimit(env);
   const today = todayRange();
   const logId = await database.$transaction(async (tx) => {
-    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-trial:" + storeId}))`;
-    const used = await tx.storeAiTrialLog.count({ where: { storeId, createdAt: { gte: today.start, lte: today.end } } });
-    if (used >= limit) throw new StoreAiTrialError(`今日試聊已達 ${limit} 次上限，明天再試`);
-    return (await tx.storeAiTrialLog.create({ data: { storeId, actorUserId }, select: { id: true } })).id;
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-${channel}:` + storeId}))`;
+    const used = await tx.storeAiTrialLog.count({ where: { storeId, channel, createdAt: { gte: today.start, lte: today.end } } });
+    if (used >= limit) throw new StoreAiTrialError(channel === "TRIAL" ? `今日試聊已達 ${limit} 次上限，明天再試` : "DAILY_LIMIT");
+    return (await tx.storeAiTrialLog.create({
+      data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}) },
+      select: { id: true },
+    })).id;
   });
 
   const started = Date.now();
@@ -81,7 +92,7 @@ export async function runStoreAiTrial(input: {
       session: verified.session, database, notify: verified.notify }) : []),
   ];
   const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
-    text: verified ? `已驗證的本店會員：${verified.customer.name}。` : "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" }];
+    text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" }];
   const { domain, captured } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools);
   const answer = await selectBrandAiAnswer(
     message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
@@ -102,6 +113,7 @@ export async function runStoreAiTrial(input: {
   });
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
   return {
+    logId,
     outcome: answer.outcome,
     text: answer.text,
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,

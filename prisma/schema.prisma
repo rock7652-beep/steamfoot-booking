@@ -708,6 +708,7 @@ model Store {
   digitalButlerExecutionLogs  DigitalButlerExecutionLog[]
   aiButlerSetting             StoreAiButlerSetting?
   aiTrialLogs                 StoreAiTrialLog[]
+  aiConversations             StoreAiConversation[]
 
   staff                             Staff[]
   courseStaffPersonLinks           CourseStaffPersonLink[]
@@ -1017,12 +1018,15 @@ model StoreAiButlerSetting {
   store           Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
-// 門市 AI 試聊用量：只記錄模型、Token、延遲與結果代碼，不保存對話內容。
+// 門市 AI 用量（試聊與官方 LINE）：只記錄模型、Token、延遲與結果代碼，不保存對話內容。
 // 與品牌 AI 的 BrandAiReplyLog 分開，不占品牌每日上限，也不互相影響。
+// LINE 事件以 webhookEventId 去重；同一事件只處理一次。
 model StoreAiTrialLog {
-  id           String   @id @default(cuid())
-  storeId      String
-  actorUserId  String
+  id             String   @id @default(cuid())
+  storeId        String
+  actorUserId    String
+  channel        String   @default("TRIAL") @db.VarChar(8)
+  webhookEventId String?  @unique
   outcome      String   @default("PENDING") @db.VarChar(16)
   model        String?  @db.VarChar(40)
   attempts     Int      @default(0)
@@ -1034,6 +1038,20 @@ model StoreAiTrialLog {
   store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
   @@index([storeId, createdAt])
+}
+
+// 門市 AI 對話短期狀態（每店每位 LINE 顧客一列）：最近對話與待確認店務，30 分鐘到期。
+// scopeKey 是以門市 LINE channel secret 計算的 HMAC，不保存 LINE userId。
+model StoreAiConversation {
+  scopeKey  String   @id @db.VarChar(64)
+  storeId   String
+  revision  Int      @default(0)
+  state     Json     @db.JsonB
+  expiresAt DateTime @db.Timestamptz(3)
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+  @@index([storeId])
 }
 
 // ============================================================

@@ -342,5 +342,5 @@ jobs:
       - run: npm ci
       - name: Create schema in disposable database
         run: npx prisma db push --skip-generate
-      - name: Store AI work flow on PostgreSQL
-        run: npx vitest run src/__tests__/store-ai-work.pg.test.ts
+      - name: Store AI work flow and official LINE on PostgreSQL
+        run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts

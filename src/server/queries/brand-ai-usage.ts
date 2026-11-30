@@ -180,21 +180,22 @@ export type BrandAiUnsent = Awaited<ReturnType<typeof getBrandAiUnsent>>;
 export async function getStoreAiTrialUsage(startDate: string, endDate: string, database = prisma) {
   const start = dayRange(startDate).start;
   const end = dayRange(endDate).end;
-  const rows = await database.$queryRaw<{ store: string; model: string | null; turns: bigint; calls: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
-    SELECT s.name AS store, l.model, count(*) AS turns,
+  const rows = await database.$queryRaw<{ store: string; channel: string; model: string | null; turns: bigint; calls: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
+    SELECT s.name AS store, l.channel, l.model, count(*) AS turns,
            -- Paid requests include tool follow-ups; older rows only have attempts.
            sum(COALESCE((l.diagnostics->>'requests')::int, l.attempts)) AS calls,
            sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens
     FROM "StoreAiTrialLog" l JOIN "Store" s ON s.id = l."storeId"
     WHERE l."createdAt" >= ${start}::timestamptz AND l."createdAt" <= ${end}::timestamptz
-    GROUP BY 1, 2`;
-  const byStore = new Map<string, { store: string; turns: number; calls: number; inputTokens: number; outputTokens: number; estimatedMicros: number }>();
+    GROUP BY 1, 2, 3`;
+  const byStore = new Map<string, { store: string; channel: string; turns: number; calls: number; inputTokens: number; outputTokens: number; estimatedMicros: number }>();
   for (const row of rows) {
-    const item = byStore.get(row.store) ?? { store: row.store, turns: 0, calls: 0, inputTokens: 0, outputTokens: 0, estimatedMicros: 0 };
+    const key = `${row.store}\0${row.channel}`;
+    const item = byStore.get(key) ?? { store: row.store, channel: row.channel, turns: 0, calls: 0, inputTokens: 0, outputTokens: 0, estimatedMicros: 0 };
     item.turns += n(row.turns); item.calls += n(row.calls);
     item.inputTokens += n(row.input_tokens); item.outputTokens += n(row.output_tokens);
     item.estimatedMicros += (row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens))) || 0;
-    byStore.set(row.store, item);
+    byStore.set(key, item);
   }
   return [...byStore.values()].sort((a, b) => b.estimatedMicros - a.estimatedMicros);
 }
