@@ -280,14 +280,14 @@ export async function executeSteamPeopleChange(
   newPeople: number,
   expected: { bookingDate: Date; slotTime: string; people: number },
   ctx: SteamBookingActor,
-): Promise<{ customerId: string; storeId: string; people: number }> {
+): Promise<{ customerId: string; storeId: string; people: number; auditId: string | null }> {
   if (!Number.isInteger(newPeople) || newPeople < 1 || newPeople > 4) throw new AppError("VALIDATION", "人數須介於 1 至 4 人");
   const booking = await prisma.booking.findUnique({ where: { id: bookingId },
     select: { id: true, storeId: true, customerId: true, bookingDate: true, slotTime: true } });
   if (!booking) throw new AppError("NOT_FOUND", "預約不存在");
   ctx.assertStore?.(booking.storeId);
   const date = booking.bookingDate.toISOString().slice(0, 10);
-  await prisma.$transaction(async (tx) => {
+  const auditId = await prisma.$transaction(async (tx) => {
     await acquireBookingSlotLocks(tx, [{ storeId: booking.storeId, bookingDate: date, slotTime: booking.slotTime }]);
     await tx.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
     const current = await tx.booking.findUnique({ where: { id: bookingId }, select: {
@@ -301,7 +301,7 @@ export async function executeSteamPeopleChange(
       throw new AppError("BUSINESS_RULE", "這筆預約含補課券或非方案預約，需由門市調整人數");
     const [group] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingParticipantGroup" WHERE "bookingId" = ${bookingId} LIMIT 1`;
     if (group) throw new AppError("BUSINESS_RULE", "這筆預約已登記同行者，需由門市調整人數");
-    if (newPeople === current.people) return;
+    if (newPeople === current.people) return null;
 
     const reserved = await tx.walletSession.count({ where: { bookingId, status: "RESERVED" } });
     if (newPeople > current.people) {
@@ -327,13 +327,14 @@ export async function executeSteamPeopleChange(
       await partialReleaseSessions(tx, bookingId, reserved - newPeople);
     }
     await tx.booking.update({ where: { id: bookingId }, data: { people: newPeople } });
-    await recordOperationAudit({
+    // The audit record identifies this change (e.g. for its notification).
+    return (await recordOperationAudit({
       actorUserId: ctx.actorUserId, storeId: booking.storeId, module: "STEAM", targetType: "Booking", targetId: bookingId,
       action: ctx.auditAction ?? "UPDATE", summary: ctx.auditSummary ?? "修改預約人數",
       before: { people: current.people }, after: { people: newPeople },
-    }, tx);
+    }, tx)).id;
   });
-  return { customerId: booking.customerId, storeId: booking.storeId, people: newPeople };
+  return { customerId: booking.customerId, storeId: booking.storeId, people: newPeople, auditId };
 }
 
 /**

@@ -296,3 +296,41 @@ it.skipIf(!enabled)("people changes the store must decide go to the manager and 
   expect(await prisma.booking.findUnique({ where: { id: "bk-makeup" } })).toMatchObject({ people: 2 });
   expect(notices.every((n) => n.needsManager)).toBe(true);
 });
+
+it.skipIf(!enabled)("each committed people change has its own notification, retried (never redone) on a repeat (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-n", 2);
+  const set = async (people: number, message = "改人數") => {
+    const t = multiTurn([["change_booking_people", { bookingId: "bk-n", people, confirm: true }]], "已調整。");
+    await turnN({ turn: 0 }, t, message);
+    return allOutputs(t)[0];
+  };
+  // The first notice fails; repeating the request retries only the notice, with the same key.
+  notify.mockImplementationOnce(async () => { throw new Error("LINE down"); });
+  expect(await set(3)).toMatchObject({ executed: true, managerNotified: false });
+  expect(await set(3)).toMatchObject({ executed: false, error: "NO_CHANGE" });
+  const audits = await prisma.auditLog.findMany({ where: { targetId: "bk-n", action: "AUTO_AI_PEOPLE" }, orderBy: { createdAt: "asc" } });
+  expect(audits).toHaveLength(1);
+  expect(notices.map((n) => n.eventKey)).toEqual([`ai-people:${audits[0].id}`]);
+  // 3 → 2 → 3: every change is a distinct notification.
+  await set(2); await set(3);
+  const all = await prisma.auditLog.findMany({ where: { targetId: "bk-n", action: "AUTO_AI_PEOPLE" }, orderBy: { createdAt: "asc" } });
+  expect(all).toHaveLength(3);
+  expect(new Set(notices.map((n) => n.eventKey)).size).toBe(3);
+  expect(await prisma.walletSession.count({ where: { bookingId: "bk-n", status: "RESERVED" } })).toBe(3);
+});
+
+it.skipIf(!enabled)("a repeated partial move retries a failed notification without moving anyone (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-m", 2);
+  const move = () => multiTurn([["move_some_people", { bookingId: "bk-m", people: 1, date: DAY, time: "16:00", confirm: true }]], "已完成。");
+  notify.mockImplementationOnce(async () => { throw new Error("LINE down"); });
+  const first = move(); await turnN({ turn: 0 }, first, "一位改到四點");
+  expect(allOutputs(first)[0]).toMatchObject({ executed: true, managerNotified: false });
+  const again = move(); await turnN({ turn: 0 }, again, "一位改到四點");
+  expect(allOutputs(again)[0]).toMatchObject({ executed: true, alreadyDone: true });
+  expect(notices).toHaveLength(1);
+  expect(notices[0].eventKey).toBe(`ai-move:bk-m:${allOutputs(first)[0].newBookingId}`);
+  expect(await prisma.booking.findUnique({ where: { id: "bk-m" } })).toMatchObject({ people: 1 });
+  expect(await prisma.booking.count()).toBe(2);
+});
