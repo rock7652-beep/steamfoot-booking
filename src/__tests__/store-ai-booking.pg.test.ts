@@ -11,6 +11,7 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: as
 
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
 const { prisma } = await import("@/lib/db");
+const { installDigitalManagerNoticeTable } = await import("./helpers/digital-manager-notice-test-table");
 const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
 const { getCurrentUser } = await import("@/lib/session");
 const { defaultAiButlerSettings, aiButlerCapabilitiesColumn } = await import("@/lib/ai-butler-settings");
@@ -34,6 +35,7 @@ const offeredTools = (transport: ReturnType<typeof vi.fn>) =>
 
 async function seed(caps: Record<string, boolean> = { create_booking: true, reschedule_booking: true, cancel_booking: true }) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
+  await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
   await prisma.store.create({ data: { id: STORE, slug: STORE, name: "AI 預約驗收店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
   await prisma.user.create({ data: { id: "owner-u", email: "owner@example.invalid", name: "店長", role: "OWNER" } });
@@ -56,7 +58,7 @@ const turn = (session: { turn: number }, transport: typeof fetch, message: strin
   storeId: STORE, actorUserId: "cust-a-u", message, recent: [], env, transport, channel: "LINE",
   customer: { customer, session, storeSlug: STORE } });
 
-beforeAll(async () => { if (enabled) await prisma.$connect(); });
+beforeAll(async () => { if (enabled) { await prisma.$connect(); await installDigitalManagerNoticeTable(prisma); } });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
 beforeEach(() => { vi.clearAllMocks(); });
 
@@ -202,7 +204,7 @@ it.skipIf(!enabled)("one person stays, the other moves to another time: one atom
   expect(await prisma.walletSession.count({ where: { walletId: "wallet-a", status: "RESERVED" } })).toBe(2);
   expect(await prisma.auditLog.count({ where: { targetId: "bk-two", action: "AUTO_AI_PEOPLE", actorUserId: "cust-a-u" } })).toBe(1);
   expect(await prisma.auditLog.count({ where: { targetId: other!.id, action: "CREATE", actorUserId: "cust-a-u" } })).toBe(1);
-  expect(notices).toHaveLength(1);
+  expect(notices).toEqual([]); // recorded by the reminder center and audit, no extra push
   // The moved people used their self-service reschedule (Codex P2).
   expect(other).toMatchObject({ customerRescheduleCount: 1, originalSlotTime: "15:00" });
 
@@ -297,7 +299,7 @@ it.skipIf(!enabled)("people changes the store must decide go to the manager and 
   expect(notices.every((n) => n.needsManager)).toBe(true);
 });
 
-it.skipIf(!enabled)("each committed people change has its own notification, retried (never redone) on a repeat (Codex P2)", async () => {
+it.skipIf(!enabled)("each committed people change is audited, repeats change nothing, and nothing extra is pushed", async () => {
   await seed(); notices.length = 0;
   await reserve("bk-n", 2);
   const set = async (people: number, message = "改人數") => {
@@ -305,32 +307,23 @@ it.skipIf(!enabled)("each committed people change has its own notification, retr
     await turnN({ turn: 0 }, t, message);
     return allOutputs(t)[0];
   };
-  // The first notice fails; repeating the request retries only the notice, with the same key.
-  notify.mockImplementationOnce(async () => { throw new Error("LINE down"); });
-  expect(await set(3)).toMatchObject({ executed: true, managerNotified: false });
+  expect(await set(3)).toMatchObject({ executed: true });
   expect(await set(3)).toMatchObject({ executed: false, error: "NO_CHANGE" });
-  const audits = await prisma.auditLog.findMany({ where: { targetId: "bk-n", action: "AUTO_AI_PEOPLE" }, orderBy: { createdAt: "asc" } });
-  expect(audits).toHaveLength(1);
-  expect(notices.map((n) => n.eventKey)).toEqual([`ai-people:${audits[0].id}`]);
-  // 3 → 2 → 3: every change is a distinct notification.
   await set(2); await set(3);
-  const all = await prisma.auditLog.findMany({ where: { targetId: "bk-n", action: "AUTO_AI_PEOPLE" }, orderBy: { createdAt: "asc" } });
-  expect(all).toHaveLength(3);
-  expect(new Set(notices.map((n) => n.eventKey)).size).toBe(3);
+  expect(await prisma.auditLog.count({ where: { targetId: "bk-n", action: "AUTO_AI_PEOPLE" } })).toBe(3);
+  expect(notices).toEqual([]);
   expect(await prisma.walletSession.count({ where: { bookingId: "bk-n", status: "RESERVED" } })).toBe(3);
 });
 
-it.skipIf(!enabled)("a repeated partial move retries a failed notification without moving anyone (Codex P2)", async () => {
+it.skipIf(!enabled)("a repeated partial move changes nothing and pushes nothing", async () => {
   await seed(); notices.length = 0;
   await reserve("bk-m", 2);
   const move = () => multiTurn([["move_some_people", { bookingId: "bk-m", people: 1, date: DAY, time: "16:00", confirm: true }]], "已完成。");
-  notify.mockImplementationOnce(async () => { throw new Error("LINE down"); });
   const first = move(); await turnN({ turn: 0 }, first, "一位改到四點");
-  expect(allOutputs(first)[0]).toMatchObject({ executed: true, managerNotified: false });
+  expect(allOutputs(first)[0]).toMatchObject({ executed: true });
   const again = move(); await turnN({ turn: 0 }, again, "一位改到四點");
   expect(allOutputs(again)[0]).toMatchObject({ executed: true, alreadyDone: true });
-  expect(notices).toHaveLength(1);
-  expect(notices[0].eventKey).toBe(`ai-move:bk-m:${allOutputs(first)[0].newBookingId}`);
+  expect(notices).toEqual([]);
   expect(await prisma.booking.findUnique({ where: { id: "bk-m" } })).toMatchObject({ people: 1 });
   expect(await prisma.booking.count()).toBe(2);
 });
