@@ -4,7 +4,9 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
-vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined, updateTag: () => undefined }));
+// LINE runs in a Route Handler, where updateTag() is not allowed (Server Actions only).
+vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined,
+  updateTag: () => { throw Error("updateTag can only be called from within a Server Action"); } }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: async () => ({ get: () => undefined }) }));
 
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
@@ -127,4 +129,25 @@ it.skipIf(!enabled)("offers no booking tools without the store's permission, and
   expect(offeredTools(transport)).not.toContain("reschedule_booking");
   // Outside the tool call there is no customer identity.
   expect(await getCurrentUser()).toBeNull();
+});
+
+it.skipIf(!enabled)("keeps the confirmation key after an uncertain failure, so the retry replays instead of booking again (Codex P1)", async () => {
+  await seed();
+  const session = { turn: 0 };
+  await turn(session, toolTurn("book_appointment", { date: DAY, time: "15:00", people: 1, confirm: false }, "確認幫您預約嗎？"), "下午三點一位");
+  // The booking commits, then the post-commit lookup fails: the outcome is uncertain to the customer.
+  const original = prisma.booking.findFirst.bind(prisma.booking);
+  const spy = vi.spyOn(prisma.booking, "findFirst").mockImplementation(((args: { select?: Record<string, unknown> }) =>
+    args?.select && "makeupCreditId" in args.select ? Promise.reject(Error("lookup failed")) : original(args as never)) as never);
+  const first = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 1, confirm: true }, "系統暫時忙碌，請稍後再說一次。");
+  await turn(session, first, "好");
+  spy.mockRestore();
+  expect(toolResult(first)).toMatchObject({ executed: false, error: "service_unavailable" });
+  expect(await prisma.booking.count()).toBe(1);
+
+  const retry = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 1, confirm: true }, "已為您預約。");
+  await turn(session, retry, "好");
+  expect(toolResult(retry)).toMatchObject({ executed: true });
+  expect(await prisma.booking.count()).toBe(1);
+  expect(await prisma.walletSession.count({ where: { status: "RESERVED" } })).toBe(1);
 });

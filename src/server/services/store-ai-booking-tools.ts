@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { addTaiwanDuration, dayRange, isAnalysisDate, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import { runAsVerifiedChannelCustomer } from "@/lib/verified-channel-customer";
+import { withBookingRouteMutation } from "@/lib/booking-route-mutation";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer, StoreAiSession } from "./store-ai-customer-tools";
 import { computeDaySlots } from "./day-slot-availability";
@@ -37,6 +38,9 @@ const RESCHEDULE_REASONS: Record<string, string> = {
   slot_full: "新時段名額已滿",
   slot_closed: "新時段已過預約截止時間",
 };
+
+/** Outcomes where the booking may already exist; everything else is final. */
+const UNCERTAIN_CREATE = new Set(["service_unavailable", "makeup_unavailable"]);
 
 const requestKey = (...parts: (string | number)[]) =>
   `ai-${createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 40)}`;
@@ -75,8 +79,10 @@ export function storeAiBookingTools(input: {
 }): AiDialogueTool[] {
   const { storeId, storeSlug, settings, customer, session, database = prisma, now = Date.now } = input;
   const tools: AiDialogueTool[] = [];
+  // LINE runs in a Route Handler: use the existing route-compatible cache invalidation.
   const asCustomer = <T>(work: () => Promise<T>) => runAsVerifiedChannelCustomer(
-    { userId: customer.userId!, customerId: customer.customerId, name: customer.name, storeId, storeSlug }, work);
+    { userId: customer.userId!, customerId: customer.customerId, name: customer.name, storeId, storeSlug },
+    () => withBookingRouteMutation(work));
   const confirmable = (kind: "CREATE" | "RESCHEDULE", details: { bookingId?: string; date: string; time: string; people: number }) => {
     const p = session.pendingBooking;
     return !!p && p.kind === kind && p.bookingId === details.bookingId && p.date === details.date && p.time === details.time
@@ -125,7 +131,6 @@ export function storeAiBookingTools(input: {
         }
 
         const pending = session.pendingBooking!;
-        session.pendingBooking = undefined;
         // Loaded on use: the customer actions pull in the session/auth stack.
         const { submitLiffMemberBooking } = await import("@/server/actions/liff-member-booking");
         const result = await asCustomer(() => submitLiffMemberBooking({
@@ -133,6 +138,8 @@ export function storeAiBookingTools(input: {
           // Same confirmation → same key: a retry never creates a second booking.
           requestKey: requestKey("store-ai-create", storeId, customer.customerId, date, time, people, pending.at),
         }));
+        // An uncertain outcome keeps the confirmation (and its key), so a retry replays it instead of booking again.
+        if (!UNCERTAIN_CREATE.has(result.status)) session.pendingBooking = undefined;
         if (result.status !== "ok")
           return { text: JSON.stringify({ executed: false, error: result.status, reason: CREATE_REASONS[result.status] ?? CREATE_REASONS.service_unavailable }) };
         return { text: JSON.stringify({ executed: true, bookingId: result.bookingId, date, time, people,
@@ -181,9 +188,14 @@ export function storeAiBookingTools(input: {
             to: { date, time }, people: booking.people }) };
         }
 
-        session.pendingBooking = undefined;
+        // Already moved by an earlier attempt of this same confirmation (e.g. it failed after committing).
+        if (from.date === date && from.time === time) {
+          session.pendingBooking = undefined;
+          return { text: JSON.stringify({ executed: true, bookingId: booking.id, to: { date, time }, people: booking.people }) };
+        }
         const { rescheduleCustomerBooking } = await import("@/server/actions/customer-booking-reschedule");
         const result = await asCustomer(() => rescheduleCustomerBooking(booking.id, date, time));
+        session.pendingBooking = undefined;
         if (result !== "rescheduled")
           return { text: JSON.stringify({ executed: false, error: result, reason: RESCHEDULE_REASONS[result] }) };
         return { text: JSON.stringify({ executed: true, bookingId: booking.id, from, to: { date, time }, people: booking.people }) };

@@ -809,4 +809,7 @@ CS-18 兩次皆已發出，各保留一筆呼叫。首答有 2,787 input／361 o
 - 權益不足或時段未開放：在請顧客確認前就說明，並提供其他可預約時段。
 - 改期：依既有改期規則完成，改期次數加 1。
 - 未授權時不提供工具；工具範圍外沒有顧客身分。
-- 三個 PG 檔共 21 個測試、全部單元測試（17,877 個）、tsc 與 eslint 均通過。
+- Codex P1 修正：
+  - LINE 在 Route Handler 執行，改用既有 `withBookingRouteMutation` 做快取失效；改期 action 改用 `revalidateBookingMutation`，在 Server Action 中行為不變。測試中的 `updateTag` 會依 Route Handler 限制拋錯。
+  - 結果不確定（如已寫入但回查失敗）時保留同一確認與 requestKey，重試只會重播，不會建立第二筆；改期若已完成則直接回報完成。
+- 三個 PG 檔共 22 個測試、全部單元測試（17,877 個）、tsc 與 eslint 均通過。
