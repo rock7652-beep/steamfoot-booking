@@ -372,3 +372,28 @@ it.skipIf(!enabled)("a confirmation is bound to the headcount the customer saw (
   expect(allOutputs(ok)[0]).toMatchObject({ executed: true, from: 1, to: 4 });
   expect(await prisma.walletSession.count({ where: { bookingId: "bk-c", status: "RESERVED" } })).toBe(4);
 });
+
+it.skipIf(!enabled)("replays only the same move, and previews never notify the manager (Codex P2)", async () => {
+  await seed(); notices.length = 0;
+  await reserve("bk-four", 4);
+  const move = (people: number) => multiTurn([["move_some_people", { bookingId: "bk-four", people, date: DAY, time: "16:00", confirm: true }]], "好的。");
+  const first = move(1); await turnN({ turn: 0 }, first, "一位改到四點");
+  expect(allOutputs(first)[0]).toMatchObject({ executed: true, moving: 1 });
+  const more = move(2); await turnN({ turn: 0 }, more, "兩位改到四點");
+  expect(allOutputs(more)[0]).toMatchObject({ executed: false, error: "ALREADY_BOOKED", people: 1 });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-four" } })).toMatchObject({ people: 3 });
+
+  // Fewer people within 12 hours: a preview only says the store decides; asking for it notifies.
+  const soon = new Date(Date.now() + 4 * 3_600_000 + 8 * 3_600_000);
+  await reserve("bk-soon2", 1, {}, soon.toISOString().slice(0, 10), `${String(soon.getUTCHours()).padStart(2, "0")}:00`);
+  await prisma.booking.update({ where: { id: "bk-soon2" }, data: { people: 2 } });
+  notices.length = 0;
+  const preview = multiTurn([["change_booking_people", { bookingId: "bk-soon2", people: 1, confirm: false }]], "會請門市協助。");
+  await turnN({ turn: 0 }, preview, "如果朋友不能來會怎樣");
+  expect(allOutputs(preview)[0]).toMatchObject({ executed: false, preview: true, wouldNotifyManager: true });
+  expect(notices).toHaveLength(0);
+  const ask = multiTurn([["change_booking_people", { bookingId: "bk-soon2", people: 1, confirm: true }]], "已請門市協助。");
+  await turnN({ turn: 0 }, ask, "朋友不能來，請幫我處理");
+  expect(allOutputs(ask)[0]).toMatchObject({ executed: false, managerNotified: true });
+  expect(notices).toMatchObject([{ needsManager: true }]);
+});

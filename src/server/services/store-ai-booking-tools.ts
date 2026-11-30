@@ -288,6 +288,8 @@ export function storeAiBookingTools(input: {
         const free = freelyUndoable(booking.bookingDate, booking.slotTime);
         const change = { bookingId: booking.id, date, time: booking.slotTime, from: booking.people, to: people };
         const toManager = async (reason: string) => {
+          // A preview only says the store would decide; the request is sent when the customer asks for it.
+          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, ...change }) };
           const notified = await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: `ai-people-request:${booking.id}:${booking.people}-${people}:${toLocalDateStr()}`, storeId, storeSlug,
             bookingId: booking.id, customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
             reason: `顧客希望人數由 ${booking.people} 位改為 ${people} 位（${reason}）`, outcome: "AI 未變更預約，請店長決定", needsManager: true,
@@ -375,9 +377,10 @@ export function storeAiBookingTools(input: {
         if (target) {
           const fromHere = await database.auditLog.findFirst({ where: { storeId, targetType: "Booking", targetId: target.id, action: "CREATE",
             afterJson: { path: ["from"], equals: booking.id } }, select: { id: true } });
-          // The move was already done: only retry its notification (same key), never the move.
-          if (fromHere) await moveNotice(target.id, target.people);
-          return { text: JSON.stringify(fromHere
+          // Only the same move (same people) already done is replayed: retry its notification, never the move.
+          const same = fromHere && target.people === people;
+          if (same) await moveNotice(target.id, target.people);
+          return { text: JSON.stringify(same
             ? { executed: true, alreadyDone: true, bookingId: booking.id, newBookingId: target.id, from, to: { date, time }, moving: target.people, staying: booking.people }
             : { executed: false, error: "ALREADY_BOOKED", bookingId: target.id, people: target.people, reason: "顧客在新時段已有預約；可調整該筆人數" }) };
         }
