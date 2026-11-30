@@ -70,8 +70,7 @@ it.skipIf(!enabled)("a member without a login account still gets an actionable i
   await new Promise((resolve) => setTimeout(resolve, 1000));
   const read = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   const item = read.success ? read.items.find((n) => n.kind === "SUPPORT") : undefined;
-  const rows = await prisma.$queryRawUnsafe(`SELECT "eventKey","eventType","targetId","publishedAt",now() AS "dbNow" FROM "DigitalManagerNotice"`);
-  expect(item, JSON.stringify({ read, rows, jsNow: new Date() })).toMatchObject({ targetId: "bk" });
+  expect(item).toMatchObject({ targetId: "bk" });
   expect(item!.customerName).toBe("王小明｜顧客告知約晚到 15 分鐘，請門市安排");
   expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_MANAGER_REQUEST", targetId: "bk", afterJson: { path: ["eventKey"], equals: "ai-late:bk:15" } } })).toBe(0);
 });

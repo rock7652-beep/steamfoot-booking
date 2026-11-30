@@ -110,7 +110,8 @@ export async function recordHumanSupportHandoff(
       },
       update: {
         ...profileSnapshot,
-        ...messageSnapshot,
+        // A bound case already holds its message, possibly a newer one: only enrich the profile.
+        ...(conversationId ? {} : messageSnapshot),
       },
       create: {
         storeId: input.storeId,

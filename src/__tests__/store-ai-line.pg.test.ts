@@ -296,3 +296,20 @@ it.skipIf(!enabled)("two requests for a person at once open a single case (Codex
   expect(await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } })).toBe(1);
   expect(await prisma.digitalButlerConversation.count({ where: { storeId: STORE } })).toBe(1);
 });
+
+it.skipIf(!enabled)("completing a case never overwrites a newer message on it (Codex P2)", async () => {
+  await seed();
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "門市流程", status: "PUBLISHED", enabled: true } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
+  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
+  const { openHumanSupportFromStoreAi, recordHumanSupportHandoff } = await import("@/server/services/human-support-handoff");
+  const { decryptDigitalButlerValue, encryptDigitalButlerValue } = await import("@/lib/digital-butler-crypto");
+  const base = { storeId: STORE, provider: "LINE" as const, channelAccountId: "dest-1", senderId: "U-stranger" };
+  expect(await openHumanSupportFromStoreAi({ ...base, messageId: "m-1", occurredAt: new Date(Date.now() - 60_000), text: "請店長打給我" })).toBe("OPENED");
+  expect(await openHumanSupportFromStoreAi({ ...base, messageId: "m-2", occurredAt: new Date(), text: "改打 0912-000-000" })).toBe("ALREADY_OPEN");
+  const lead = (await prisma.digitalButlerLead.findFirst())!;
+  // The first request's late completion step runs again with its older message.
+  await recordHumanSupportHandoff({ ...base, messageId: "m-1", occurredAt: new Date(Date.now() - 60_000), text: "請店長打給我" }, lead.conversationId);
+  const after = (await prisma.digitalButlerLead.findUnique({ where: { id: lead.id } }))!;
+  expect(decryptDigitalButlerValue({ ciphertext: Buffer.from(after.lastMessageCiphertext!), iv: Buffer.from(after.lastMessageIv!), authTag: Buffer.from(after.lastMessageAuthTag!), keyVersion: encryptDigitalButlerValue("x").keyVersion })).toBe("改打 0912-000-000");
+});
