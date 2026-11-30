@@ -184,3 +184,82 @@ it.skipIf(!enabled)("retries only the manager notification after completed store
   expect((await prisma.customerPlanWallet.findUnique({ where: { id: "wallet-a" } }))!.remainingSessions).toBe(4);
   expect(await prisma.makeupCredit.count({ where: { originalBookingId: "bk-retry" } })).toBe(1);
 });
+
+// Scripted model that calls several tools in sequence within one message, then answers.
+const toolTurns = (calls: [string, Record<string, unknown>][], finalText: string, sourceId = "tool-booking-change") => {
+  const transport = vi.fn<typeof fetch>();
+  calls.forEach(([name, args], i) => transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: `c${i}` }] })));
+  transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+      action: "answer", answer: finalText, sourceIds: [sourceId], simulatedAction: "none" }) }] }] }));
+  return transport;
+};
+const outputs = (transport: ReturnType<typeof vi.fn>) => {
+  const last = JSON.parse(String(transport.mock.calls.at(-1)![1]?.body));
+  return last.input.filter((i: { type?: string }) => i.type === "function_call_output").map((i: { output: string }) => JSON.parse(i.output));
+};
+
+it.skipIf(!enabled)("production case: the customer confirms and the model previews again before cancelling in the same message", async () => {
+  await seed("DEDUCT_WITH_MAKEUP");
+  await booking("bk-prod", 25, { people: 2 });
+  const session = { turn: 0 };
+  await turn(session, toolTurn("report_cannot_attend", { bookingId: "bk-prod", confirm: false }, "符合免費取消期限，要幫您取消兩位的預約嗎？"), "明天不能去了");
+  // "好的，取消": the model re-checks (confirm=false) and then confirms, all in this message.
+  const confirm = toolTurns([["report_cannot_attend", { bookingId: "bk-prod", confirm: false }], ["report_cannot_attend", { bookingId: "bk-prod", confirm: true }]],
+    "已為您取消預約，不扣堂。");
+  const answer = await turn(session, confirm, "好的，取消");
+  expect(outputs(confirm).at(-1)).toMatchObject({ executed: true, action: "CANCEL" });
+  expect(answer.outcome).toBe("ANSWER");
+  expect((await prisma.booking.findUnique({ where: { id: "bk-prod" } }))!.bookingStatus).toBe("CANCELLED");
+  expect(await prisma.auditLog.count({ where: { targetId: "bk-prod", action: "AUTO_AI_CANCEL" } })).toBe(1);
+  expect(notices).toMatchObject([{ eventKey: "ai-booking:bk-prod:CANCEL", needsManager: false }]);
+});
+
+it.skipIf(!enabled)("a preview and a confirmation in the very first message still never execute", async () => {
+  await seed("DEDUCT_WITH_MAKEUP");
+  await booking("bk-first", 25);
+  const attempt = toolTurns([["report_cannot_attend", { bookingId: "bk-first", confirm: false }], ["report_cannot_attend", { bookingId: "bk-first", confirm: true }]],
+    "要幫您取消嗎？");
+  await turn({ turn: 0 }, attempt, "明天不能去，幫我取消");
+  expect(outputs(attempt).at(-1)).toMatchObject({ executed: false, needsCustomerConfirmation: true });
+  expect((await prisma.booking.findUnique({ where: { id: "bk-first" } }))!.bookingStatus).toBe("PENDING");
+});
+
+it.skipIf(!enabled)("changes customers cannot make themselves go to the manager once; the booking stays as it is", async () => {
+  await seed("DEDUCT_WITH_MAKEUP");
+  await booking("bk-split", 30, { people: 2 });
+  const ask = toolTurns([["request_booking_change", { bookingId: "bk-split", request: "一位維持原時段，另一位改到 19:30" }]], "已通知門市，確認後會回覆您。", "tool-store-request");
+  const answer = await turn({ turn: 0 }, ask, "一位維持，一位改七點半");
+  expect(outputs(ask)[0]).toMatchObject({ bookingChanged: false, managerNotified: true });
+  expect(answer.outcome).toBe("ANSWER"); // backed by the notice that was actually sent
+  expect(notices).toMatchObject([{ needsManager: true }]);
+  expect(notices[0].eventKey).toMatch(/^ai-request:bk-split:/);
+  expect(await prisma.booking.findUnique({ where: { id: "bk-split" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
+});
+
+it.skipIf(!enabled)("late arrival: notifies the store for today's booking only, when the store allows it", async () => {
+  await seed("DEDUCT_WITH_MAKEUP");
+  const today = toLocalDateStr();
+  await prisma.booking.create({ data: { id: "bk-today", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(today), slotTime: "23:00", revenueStaffId: "staff-1" } });
+  const off = toolTurns([], "會請門市協助。", "store");
+  await turn({ turn: 0 }, off, "我會晚到");
+  expect(JSON.parse(String(off.mock.calls[0][1]?.body)).tools.map((t: { name: string }) => t.name)).not.toContain("report_late_arrival");
+
+  const row = await prisma.storeAiButlerSetting.findUnique({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row!.capabilities as object), late_arrival: true } } });
+  const late = toolTurns([["report_late_arrival", { bookingId: "bk-today", minutesLate: 15 }]], "已通知門市您約晚到 15 分鐘。", "tool-store-request");
+  await turn({ turn: 0 }, late, "我會晚 15 分鐘");
+  expect(outputs(late)[0]).toMatchObject({ bookingChanged: false, managerNotified: true });
+  expect(notices).toMatchObject([{ eventKey: "ai-late:bk-today:15", needsManager: true }]);
+  expect((await prisma.booking.findUnique({ where: { id: "bk-today" } }))!.bookingStatus).toBe("PENDING");
+});
+
+it.skipIf(!enabled)("prices are given only when the store allows service and price lookups", async () => {
+  await seed("NOTIFY_MANAGER");
+  const row = await prisma.storeAiButlerSetting.findUnique({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row!.capabilities as object), services: false } } });
+  const transport = toolTurns([], "價格請洽門市。", "store");
+  await turn({ turn: 0 }, transport, "多少錢");
+  expect(String(transport.mock.calls[0][1]?.body)).not.toContain("服務方案與價格");
+});

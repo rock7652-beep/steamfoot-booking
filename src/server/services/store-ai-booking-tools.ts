@@ -88,6 +88,14 @@ export function storeAiBookingTools(input: {
     return !!p && p.kind === kind && p.bookingId === details.bookingId && p.date === details.date && p.time === details.time
       && p.people === details.people && p.turn < session.turn && now() - p.at <= CONFIRM_TTL_MS;
   };
+  // A re-preview of identical details keeps the earlier preview, so a confirmation in this
+  // message still counts even when the model checks again before executing.
+  const keepOrPreview = (kind: "CREATE" | "RESCHEDULE", details: { bookingId?: string; date: string; time: string; people: number }) => {
+    const p = session.pendingBooking;
+    const same = !!p && p.kind === kind && p.bookingId === details.bookingId && p.date === details.date && p.time === details.time
+      && p.people === details.people && now() - p.at <= CONFIRM_TTL_MS;
+    if (!same) session.pendingBooking = { kind, ...details, turn: session.turn, at: now() };
+  };
   const loginRequired = () => ({ text: JSON.stringify({ executed: false, error: "MEMBER_LOGIN_REQUIRED",
     reason: "此會員尚未建立本店登入帳號，請顧客由會員專區預約或聯繫門市" }) });
 
@@ -125,7 +133,7 @@ export function storeAiBookingTools(input: {
           if (entitlement.planSessions + entitlement.makeupCredits < people)
             return { text: JSON.stringify({ executed: false, error: "INSUFFICIENT_ENTITLEMENT", people, ...entitlement,
               reason: "可用堂數與補課券不足這次人數，需先購買方案或聯繫門市" }) };
-          session.pendingBooking = { kind: "CREATE", ...details, turn: session.turn, at: now() };
+          keepOrPreview("CREATE", details);
           return { text: JSON.stringify({ executed: false, needsCustomerConfirmation: true, date, time, people,
             usage: `每人 1 堂；補課券優先使用（可用 ${entitlement.makeupCredits} 張），其餘使用方案堂數（可用 ${entitlement.planSessions} 堂）` }) };
         }
@@ -183,7 +191,7 @@ export function storeAiBookingTools(input: {
           if (!allowed.includes(time))
             return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", from, date, time,
               otherSlots: allowed.slice(0, 12), reason: RESCHEDULE_REASONS.unavailable }) };
-          session.pendingBooking = { kind: "RESCHEDULE", ...details, turn: session.turn, at: now() };
+          keepOrPreview("RESCHEDULE", details);
           return { text: JSON.stringify({ executed: false, needsCustomerConfirmation: true, bookingId: booking.id, from,
             to: { date, time }, people: booking.people }) };
         }

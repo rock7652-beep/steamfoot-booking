@@ -151,3 +151,18 @@ it.skipIf(!enabled)("keeps the confirmation key after an uncertain failure, so t
   expect(await prisma.booking.count()).toBe(1);
   expect(await prisma.walletSession.count({ where: { status: "RESERVED" } })).toBe(1);
 });
+
+it.skipIf(!enabled)("a confirmation still counts when the model previews again in the same message", async () => {
+  await seed();
+  const session = { turn: 0 };
+  await turn(session, toolTurn("book_appointment", { date: DAY, time: "15:00", people: 2, confirm: false }, "確認幫您預約兩位嗎？"), "下午三點兩位");
+  const transport = vi.fn<typeof fetch>();
+  for (const [i, confirm] of [false, true].entries())
+    transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+      output: [{ type: "function_call", name: "book_appointment", arguments: JSON.stringify({ date: DAY, time: "15:00", people: 2, confirm }), call_id: `c${i}` }] }));
+  transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+      action: "answer", answer: "已為您預約兩位。", sourceIds: ["tool-booking-change"], simulatedAction: "none" }) }] }] }));
+  await turn(session, transport, "好的，預約");
+  expect(await prisma.booking.count()).toBe(1);
+});
