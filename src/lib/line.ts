@@ -226,10 +226,11 @@ async function pushMessageWithAccessToken(
 export async function replyMessage(
   storeId: string,
   replyToken: string,
-  messages: LineMessage[]
+  messages: LineMessage[],
+  options?: { format: "native-text"; timeoutMs?: number }
 ): Promise<LineReplyResult> {
   if (isSystemLineDeliveryPaused()) return { success: false, error: "系統 LINE 發送已全面暫停，須店主確認後才能恢復", httpStatus: null, errorType: "delivery_paused" };
-  return replyMessageWithAccessToken(getLineAccessTokenForStore(storeId), replyToken, messages);
+  return replyMessageWithAccessToken(getLineAccessTokenForStore(storeId), replyToken, messages, options);
 }
 
 export async function replySteamButlerMessage(
@@ -273,8 +274,9 @@ async function replyMessageWithAccessToken(
       },
       body: JSON.stringify({
         replyToken,
-        // Only the brand AI caller opts in. Existing cards and store replies
-        // retain the shared Flex conversion and all delivery safety checks.
+        // Only AI conversation replies (brand and store AI) opt in. Existing
+        // cards and other store replies keep the shared Flex conversion and
+        // all delivery safety checks.
         messages: options?.format === "native-text"
           ? messages
           : systemLineFlexMessages(messages),

@@ -18,4 +18,6 @@ description: 蒸管家 AI 產品與工程規範，適用於客服、提示、知
 
 - **正式開放與營運**。依使命文件推進，先完成隔離發布門檻，再用官方 LINE 白名單驗證真實旅程。確認公眾服務的權限、隱私、異常流量與整體費用防護後開放所有顧客。白名單及每日 20 次屬驗收限制。正式環境優先以服務整體預算、異常流量與並行控制管理風險，正常顧客無預設對話配額或方案分級。一般回答品質問題按個案改善，保留必要的緊急停止。
 
+AI 一般對話在 LINE 一律以原生文字回覆：呼叫既有 `replyMessage`／`replySteamButlerMessage` 時帶 `{ format: "native-text" }`，不經系統 Flex 卡片轉換。品牌 AI、門市 AI 及未來 SPA、運動、音樂等模組的 AI 對話都沿用此設定。其他既有 LINE 通知與卡片維持原本呈現。回歸測試須在 LINE API 邊界核對送出的是原文。
+
 AI 介面與設定沿用 [UI／Settings Framework](../../../docs/STEAMFOOT_UI_Settings_Framework.md)、[HQ 三態](../../../docs/hq-feature-three-state.md) 及 Framework 第 40 節 RWD。畫面的可見或鎖定狀態與伺服器授權各自驗證；驗收涵蓋受影響的角色、門市與裝置。執行與授權邊界由 [AGENTS.md](../../../AGENTS.md) 管理。

@@ -154,7 +154,8 @@ export async function handleStoreAiLineText(input: {
     return "ERROR";
   }
 
-  const sent = await reply(storeId, replyToken, [{ type: "text", text: result.text }]);
+  // AI conversation is LINE native text, like the brand AI; never the system Flex card.
+  const sent = await reply(storeId, replyToken, [{ type: "text", text: result.text }], { format: "native-text" });
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
