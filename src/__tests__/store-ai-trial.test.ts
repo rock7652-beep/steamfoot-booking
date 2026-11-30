@@ -208,3 +208,9 @@ it("keeps simulation wording to the trial; the official LINE is real service", a
   // Details already given in the conversation are reused, in both modes.
   for (const text of [trial, line]) expect(text).toContain("直接使用，只詢問缺少的必要資料");
 });
+
+it("a manager notice never backs a claim that the booking itself changed (Codex P1)", () => {
+  const notice = { id: "tool-store-request", title: "店長通知", url: "", text: JSON.stringify({ bookingChanged: false, managerNotified: true }) };
+  expect(() => parseStoreDialogue(answer("已為您取消明天的預約。", { sourceIds: ["tool-store-request"] }), [...sources, notice], "")).toThrow("OPERATION_CLAIM");
+  expect(parseStoreDialogue(answer("已通知門市，確認後會回覆您。", { sourceIds: ["tool-store-request"] }), [...sources, notice], "")).not.toBeNull();
+});

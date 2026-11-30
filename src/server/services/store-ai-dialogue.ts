@@ -58,9 +58,9 @@ export function parseStoreDialogue(
   }
   const approvedContacts = contacts(corpus);
   for (const value of contacts(text)) if (!approvedContacts.has(value)) throw Error("PRIVATE_DATA");
-  // Only a store-work tool that actually executed (or a manager notice actually sent) in this turn may back a "done" claim.
-  const executed = sources.some((s) => (s.id === "tool-booking-change" && /"executed":true/.test(s.text))
-    || (s.id === "tool-store-request" && /"managerNotified":true/.test(s.text)));
+  // Only a store-work tool that actually executed in this turn may back a "done" claim.
+  // A manager notice is not store work: "已通知門市" is not a DONE_CLAIM, and it never backs one.
+  const executed = sources.some((s) => s.id === "tool-booking-change" && /"executed":true/.test(s.text));
   if (!executed && DONE_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
   return { text, sourceIds, simulatedAction };
 }
