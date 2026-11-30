@@ -9,6 +9,7 @@ vi.mock('@/server/actions/course-schedule-check',()=>({inspectCourseSchedule:vi.
 vi.mock('@/server/actions/music-schedule-rooms',()=>({getMusicScheduleRooms:vi.fn()}));
 vi.mock('@/server/actions/course-schedule-enrollment',()=>({loadCourseScheduleEnrollmentOptions:vi.fn().mockResolvedValue({success:true,cards:[],customers:[]}),createScheduleCustomer:vi.fn()}));
 import {MusicScheduleWizard} from '@/app/(dashboard)/dashboard/courses/music-schedule-wizard';
+import {loadCourseChargeOptions} from '@/server/actions/course-charge';
 import {getMusicSlotMatches} from '@/server/actions/course-slot-matches';
 import {loadCourseScheduleEnrollmentOptions} from '@/server/actions/course-schedule-enrollment';
 import {inspectCourseSchedule} from '@/server/actions/course-schedule-check';
@@ -170,4 +171,22 @@ it('submits fixed learners with total open capacity and omits them when the mixe
   await act(async()=>root.render(React.createElement(MusicScheduleWizard,{...props,schedulingModes:{selfBookingEnabled:true,assignedSchedulingEnabled:false}})));
   expect(host.querySelector('[aria-label="同時安排固定學員"]')).toBeNull();
  }finally{await act(async()=>root.unmount());}
+});
+
+
+it('offers qualified teachers for a trial charge that uses live qualifications', async () => {
+ Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});
+ const subject={id:'trial-basis-subject',name:'鋼琴',isActive:true};
+ const props={subjects:[subject],templates:[],rooms:[{id:'trial-room',name:'教室'}],coaches:[{id:'qualified',displayName:'合格老師'}],initialDate:'2026-11-30',initialTemplateId:'teaching-trial:trial-basis-subject',seed:{time:'18:00',roomId:'trial-room'},requestKey:'qualified-trial-charge',isTrial:true,onCreated:vi.fn()};
+ vi.mocked(loadCourseChargeOptions).mockResolvedValueOnce({success:true,enabled:true,defaultTrialPrice:800,rows:[{
+  id:'single',name:'鋼琴單次',price:900,open:false,settings:{kind:'single',durationMinutes:60,trialPrice:800,trialDuration:60,providerScope:'QUALIFIED',providerIds:[]},
+ }]});
+ vi.mocked(getMusicSlotMatches).mockResolvedValue({success:true,data:[{time:'18:00',roomId:'trial-room',coachIds:['qualified']}],unavailable:[],blocker:undefined});
+ vi.mocked(inspectCourseSchedule).mockResolvedValue({success:true,issues:[]});
+ const host=document.createElement('div'),root=createRoot(host);
+ try {
+  await act(async()=>root.render(React.createElement(MusicScheduleWizard,props)));
+  expect(host.querySelector('[aria-label="排課收費方式"]')?.textContent).toContain('$800');
+  expect(host.querySelector('[aria-label="授課教師"] option[value="qualified"]')?.textContent).toBe('合格老師');
+ } finally {await act(async()=>root.unmount());}
 });
