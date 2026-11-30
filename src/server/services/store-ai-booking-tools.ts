@@ -280,7 +280,7 @@ export function storeAiBookingTools(input: {
         const toManager = async (reason: string) => {
           // A preview only says the store would decide; the request is sent when the customer asks for it.
           if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, ...change }) };
-          const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify,
+          const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
             eventKey: `ai-people-request:${booking.id}:${booking.people}-${people}:${toLocalDateStr()}`, bookingId: booking.id,
             customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
             reason: `顧客希望人數由 ${booking.people} 位改為 ${people} 位（${reason}）`, outcome: "AI 未變更預約，請店長決定" });

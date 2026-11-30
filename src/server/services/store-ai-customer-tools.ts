@@ -10,6 +10,7 @@ import { executeSteamCancel, executeSteamNoShow, STEAM_CUSTOMER_SELF_CANCEL_HOUR
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { revalidateBookingMutation, withBookingRouteMutation } from "@/lib/booking-route-mutation";
 import { recordDigitalManagerNotice } from "./digital-manager-notices";
+import { recordOperationAudit } from "./operation-audit";
 import { CUSTOMER_RESCHEDULE_LIMIT } from "@/lib/booking-constants";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
@@ -71,8 +72,14 @@ async function ownedBooking(storeId: string, customerId: string, bookingId: unkn
 export async function askStoreManager(input: {
   storeId: string; storeSlug: string; eventKey: string; bookingId: string; customerName: string; bookingDate: string; slotTime: string;
   reason: string; outcome: string; database?: typeof prisma; notify?: typeof notifyStoreManagerOnLine;
+  /** The verified customer the AI acted for: the request summary is kept in the existing audit log. */
+  actorUserId?: string | null;
 }) {
   const { database = prisma, notify = notifyStoreManagerOnLine } = input;
+  // The request itself, readable in the back office even if the LINE notice is off or fails.
+  if (input.actorUserId) await recordOperationAudit({ actorUserId: input.actorUserId, storeId: input.storeId, module: "STEAM", targetType: "Booking",
+    targetId: input.bookingId, action: "AUTO_AI_MANAGER_REQUEST", summary: `${input.reason}（${input.outcome}）`.slice(0, 200),
+    after: { eventKey: input.eventKey } }, database).catch(() => undefined);
   // The pending back-office item; if it cannot be written, the manager is still notified.
   await recordDigitalManagerNotice(database, { storeId: input.storeId, eventKey: input.eventKey, eventType: "HUMAN_SUPPORT_REQUESTED", targetId: input.bookingId })
     .catch((error) => console.error("[StoreAi] manager notice not recorded", { storeId: input.storeId, error: error instanceof Error ? error.message : "unknown" }));
@@ -229,7 +236,7 @@ export function storeAiCustomerTools(input: {
           await closeStoreManagerRequests(storeId, booking.id, database);
           return { text: JSON.stringify({ executed: true, ...facts, action, outcome }) };
         }
-        const managerNotified = await askStoreManager({ storeId, storeSlug, eventKey: `ai-booking:${booking.id}:${action}`, bookingId: booking.id,
+        const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-booking:${booking.id}:${action}`, bookingId: booking.id,
           customerName: customer.name, bookingDate: date, slotTime: booking.slotTime, reason: "顧客表示臨時無法前來", outcome, database, notify });
         return { text: JSON.stringify({ executed: false, ...facts, action, outcome, managerNotified }) };
       },
@@ -257,7 +264,7 @@ export function storeAiCustomerTools(input: {
           return { text: JSON.stringify({ managerNotified: false, error: "BOOKING_NOT_ACTIVE", status: booking.bookingStatus }) };
         const date = booking.bookingDate.toISOString().slice(0, 10);
         const key = createHash("sha256").update(text).digest("hex").slice(0, 16);
-        const managerNotified = await askStoreManager({ storeId, storeSlug, eventKey: `ai-request:${booking.id}:${key}`, bookingId: booking.id,
+        const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-request:${booking.id}:${key}`, bookingId: booking.id,
           customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
           reason: `顧客需求（${booking.people} 位）：${text}`, outcome: "AI 未變更預約，請店長確認後回覆顧客", database, notify });
         return { text: JSON.stringify({ bookingChanged: false, managerNotified,
@@ -284,7 +291,7 @@ export function storeAiCustomerTools(input: {
         if (date !== toLocalDateStr() || (booking.bookingStatus !== "PENDING" && booking.bookingStatus !== "CONFIRMED"))
           return { text: JSON.stringify({ managerNotified: false, error: "NOT_TODAY_ACTIVE_BOOKING" }) };
         const minutes = typeof minutesLate === "number" && Number.isInteger(minutesLate) && minutesLate > 0 && minutesLate <= 180 ? minutesLate : null;
-        const managerNotified = await askStoreManager({ storeId, storeSlug, eventKey: `ai-late:${booking.id}:${minutes ?? "unknown"}`, bookingId: booking.id,
+        const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-late:${booking.id}:${minutes ?? "unknown"}`, bookingId: booking.id,
           customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
           reason: minutes ? `顧客告知約晚到 ${minutes} 分鐘` : "顧客告知會晚到", outcome: "AI 未變更預約，請門市安排", database, notify });
         return { text: JSON.stringify({ bookingChanged: false, managerNotified,

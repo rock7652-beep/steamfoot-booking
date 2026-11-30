@@ -18,6 +18,23 @@ async function scope(storeId:string,permission:"booking.read"|"booking.update"|"
  if(await getStoreIndustryModule(storeId)!=="steamfoot")throw new AppError("FORBIDDEN","此通知僅適用蒸足模組");
  return user;
 }
+/** Requests the store AI handed to the manager point at a booking: show the customer and the
+ * request (kept in the audit log), so the item is useful even if its LINE notice was not delivered. */
+async function describeAiManagerRequests(storeId:string,rows:Array<{kind:string;targetId?:string|null;customerName:string}>){
+ const ai=rows.filter(n=>n.kind==='SUPPORT'&&n.targetId&&n.customerName.startsWith('eventKey:'));
+ if(!ai.length)return;
+ const ids=[...new Set(ai.map(n=>n.targetId!))];
+ const [bookings,audits]=await Promise.all([
+  prisma.booking.findMany({where:{storeId,id:{in:ids}},select:{id:true,customer:{select:{name:true}}}}),
+  prisma.auditLog.findMany({where:{storeId,targetType:'Booking',targetId:{in:ids},action:'AUTO_AI_MANAGER_REQUEST'},orderBy:{createdAt:'desc'},select:{targetId:true,summary:true,afterJson:true}}),
+ ]);
+ const names=new Map(bookings.map(b=>[b.id,b.customer.name]));
+ for(const n of ai){
+  const key=n.customerName.slice(9);
+  const summary=audits.find(a=>a.targetId===n.targetId&&(a.afterJson as {eventKey?:string}|null)?.eventKey===key)?.summary;
+  n.customerName=`${names.get(n.targetId!)??'顧客'}${summary?`｜${summary.slice(0,120)}`:''}`;
+ }
+}
 export async function loadSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadResult> {
  return withNoticeDiagnostics(()=>readSteamfootStoreNotices(input));
 }
@@ -36,7 +53,7 @@ async function readSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadR
    prisma.$queryRaw<Row[]>`SELECT * FROM (
  (
     SELECT id,kind,"bookingId" AS "targetId","customerName","serviceName" AS "courseName","staffName" AS "coachName","previousStaffName" AS "previousCoachName","startsAt","previousStartsAt","affectedCount",details,"readAt" AS "handledAt","readByName" AS "handledByName",revision,"createdAt","updatedAt","publishedAt" FROM public."SteamfootStoreNotice" WHERE "storeId"=${d.storeId} AND kind NOT IN ('COMPLETE','NO_SHOW','RESTORE') AND "publishedAt">${window.after} AND "publishedAt"<=${window.through} AND ((${!d.handled} AND "readAt" IS NULL) OR (${d.handled} AND ("readAt" IS NOT NULL OR "publishedAt"<=${window.latestAfter}))) ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}
-    ) UNION ALL ( SELECT 'digital:'||id AS id,CASE "eventType" WHEN 'OUTSTANDING_PAYMENT' THEN 'RECEIVABLE' WHEN 'TRANSFER_PENDING_CONFIRMATION' THEN 'PAYMENT' WHEN 'DIGITAL_BUTLER_LEAD_CREATED' THEN 'LEAD' WHEN 'VIP_INTEREST' THEN 'VIP' WHEN 'INCOMPLETE_SERVICE_REMINDER' THEN 'REMINDER' WHEN 'DAILY_ACTION_DIGEST' THEN 'DIGEST' ELSE 'SUPPORT' END,NULL::text,CASE "eventType" WHEN 'OUTSTANDING_PAYMENT' THEN '顧客' WHEN 'TRANSFER_PENDING_CONFIRMATION' THEN '方案付款' WHEN 'DIGITAL_BUTLER_LEAD_CREATED' THEN '顧客詢問' WHEN 'VIP_INTEREST' THEN '續購需求' WHEN 'INCOMPLETE_SERVICE_REMINDER' THEN '服務未完成' WHEN 'DAILY_ACTION_DIGEST' THEN '門市' ELSE '真人客服' END,''::text,''::text,NULL::text,"createdAt",NULL::timestamptz,1,'{}'::jsonb,"readAt" AS "handledAt","readByName" AS "handledByName",revision,"createdAt","updatedAt","publishedAt" FROM public."DigitalManagerNotice" WHERE "storeId"=${d.storeId} AND "handledAt" IS NULL AND ("eventType"<>'OUTSTANDING_PAYMENT' OR id=ANY(${receivableIds}::text[])) AND ("eventType" IN ('OUTSTANDING_PAYMENT','DIGITAL_BUTLER_LEAD_CREATED','HUMAN_SUPPORT_REQUESTED','HUMAN_SUPPORT_FINAL_REMINDER','VIP_INTEREST','INCOMPLETE_SERVICE_REMINDER','DAILY_ACTION_DIGEST') OR ("eventType"='TRANSFER_PENDING_CONFIRMATION' AND "eventKey" LIKE 'pending-payment:%')) AND "publishedAt">${window.after} AND "publishedAt"<=${window.through} AND ((${!d.handled} AND "readAt" IS NULL) OR (${d.handled} AND ("readAt" IS NOT NULL OR "publishedAt"<=${window.latestAfter}))) ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}
+    ) UNION ALL ( SELECT 'digital:'||id AS id,CASE "eventType" WHEN 'OUTSTANDING_PAYMENT' THEN 'RECEIVABLE' WHEN 'TRANSFER_PENDING_CONFIRMATION' THEN 'PAYMENT' WHEN 'DIGITAL_BUTLER_LEAD_CREATED' THEN 'LEAD' WHEN 'VIP_INTEREST' THEN 'VIP' WHEN 'INCOMPLETE_SERVICE_REMINDER' THEN 'REMINDER' WHEN 'DAILY_ACTION_DIGEST' THEN 'DIGEST' ELSE 'SUPPORT' END,CASE WHEN "eventType"='HUMAN_SUPPORT_REQUESTED' AND "eventKey" LIKE 'ai-%' THEN "targetId" END,CASE WHEN "eventType"='HUMAN_SUPPORT_REQUESTED' AND "eventKey" LIKE 'ai-%' THEN 'eventKey:'||"eventKey" ELSE CASE "eventType" WHEN 'OUTSTANDING_PAYMENT' THEN '顧客' WHEN 'TRANSFER_PENDING_CONFIRMATION' THEN '方案付款' WHEN 'DIGITAL_BUTLER_LEAD_CREATED' THEN '顧客詢問' WHEN 'VIP_INTEREST' THEN '續購需求' WHEN 'INCOMPLETE_SERVICE_REMINDER' THEN '服務未完成' WHEN 'DAILY_ACTION_DIGEST' THEN '門市' ELSE '真人客服' END END,''::text,''::text,NULL::text,"createdAt",NULL::timestamptz,1,'{}'::jsonb,"readAt" AS "handledAt","readByName" AS "handledByName",revision,"createdAt","updatedAt","publishedAt" FROM public."DigitalManagerNotice" WHERE "storeId"=${d.storeId} AND "handledAt" IS NULL AND ("eventType"<>'OUTSTANDING_PAYMENT' OR id=ANY(${receivableIds}::text[])) AND ("eventType" IN ('OUTSTANDING_PAYMENT','DIGITAL_BUTLER_LEAD_CREATED','HUMAN_SUPPORT_REQUESTED','HUMAN_SUPPORT_FINAL_REMINDER','VIP_INTEREST','INCOMPLETE_SERVICE_REMINDER','DAILY_ACTION_DIGEST') OR ("eventType"='TRANSFER_PENDING_CONFIRMATION' AND "eventKey" LIKE 'pending-payment:%')) AND "publishedAt">${window.after} AND "publishedAt"<=${window.through} AND ((${!d.handled} AND "readAt" IS NULL) OR (${d.handled} AND ("readAt" IS NOT NULL OR "publishedAt"<=${window.latestAfter}))) ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}
    )
  ) AS notices ORDER BY "publishedAt" DESC,id DESC OFFSET ${d.offset} LIMIT 51`,
    prisma.$queryRaw<Array<{count:number;latest:Date|null}>>`SELECT count(*)::int AS count,max("publishedAt") AS latest FROM (SELECT "publishedAt" FROM public."SteamfootStoreNotice" WHERE "storeId"=${d.storeId} AND kind NOT IN ('COMPLETE','NO_SHOW','RESTORE') AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now} UNION ALL SELECT "publishedAt" FROM public."DigitalManagerNotice" WHERE "storeId"=${d.storeId} AND "handledAt" IS NULL AND ("eventType"<>'OUTSTANDING_PAYMENT' OR id=ANY(${receivableIds}::text[])) AND ("eventType" IN ('OUTSTANDING_PAYMENT','DIGITAL_BUTLER_LEAD_CREATED','HUMAN_SUPPORT_REQUESTED','HUMAN_SUPPORT_FINAL_REMINDER','VIP_INTEREST','INCOMPLETE_SERVICE_REMINDER','DAILY_ACTION_DIGEST') OR ("eventType"='TRANSFER_PENDING_CONFIRMATION' AND "eventKey" LIKE 'pending-payment:%')) AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now}) AS pending`,
@@ -45,6 +62,7 @@ async function readSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadR
    child?Promise.resolve(false):checkPermission(user.role,user.staffId,"customer.read"),
    child?Promise.resolve(false):checkPermission(user.role,user.staffId,"transaction.read")
   ]);
+  await describeAiManagerRequests(d.storeId,rows);
   return {success:true,storeId:d.storeId,enabled:true,count:totals[0]?.count??0,latestAt:totals[0]?.latest?.toISOString()??null,canHandle,more:rows.length>50,items:rows.slice(0,50).map(n=>({...n,targetId:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.targetId:n.targetId,amountDue:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.amount:undefined,customerName:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.customerName??'顧客':n.customerName,canViewCourse:n.kind==='RECEIVABLE'?canReceivableRead:n.kind==='PAYMENT'?canPayment:n.kind==='LEAD'||n.kind==='SUPPORT'||n.kind==='VIP'?canCustomers:n.kind==='REMINDER'||n.kind==='DIGEST'?!child:true,startsAt:n.startsAt.toISOString(),previousStartsAt:n.previousStartsAt?.toISOString()??null,handledAt:n.handledAt?.toISOString()??null,createdAt:n.createdAt.toISOString(),updatedAt:n.updatedAt.toISOString(),publishedAt:(n.publishedAt??n.createdAt).toISOString()}))};
  }catch(e){const r=handleActionError(e);return {success:false,error:r.success?"操作失敗":r.error};}
 }
