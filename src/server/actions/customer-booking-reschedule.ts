@@ -19,7 +19,7 @@ import {
   bookingSlotTimeVariants,
   canonicalizeBookingSlotTime,
 } from "@/server/services/booking-slot-lock";
-import { revalidateBookings } from "@/lib/revalidation";
+import { revalidateBookingMutation } from "@/lib/booking-route-mutation";
 
 const CUSTOMER_RESCHEDULE_CUTOFF_MS = 12 * 60 * 60 * 1000;
 const CUSTOMER_RESCHEDULE_LIMIT = 1;
@@ -427,7 +427,7 @@ export async function rescheduleCustomerBooking(
       return "rescheduled";
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     if (result === "rescheduled") {
-      revalidateBookings(booking.customerId);
+      revalidateBookingMutation(booking.customerId);
     }
     return result;
   } catch (error) {

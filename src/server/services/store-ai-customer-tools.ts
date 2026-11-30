@@ -22,6 +22,8 @@ export type StoreAiSession = {
   turn: number;
   /** The exact booking details shown in the preview; any change requires a new confirmation. */
   pending?: { bookingId: string; action: BookingChangeAction; date: string; time: string; people: number; turn: number; at: number };
+  /** The previewed new booking or reschedule; confirmed only in a later message with identical details. */
+  pendingBooking?: { kind: "CREATE" | "RESCHEDULE"; bookingId?: string; date: string; time: string; people: number; turn: number; at: number };
 };
 
 type BookingChangeAction = "CANCEL" | "NO_SHOW_MAKEUP" | "NO_SHOW" | "NOTIFY_MANAGER";

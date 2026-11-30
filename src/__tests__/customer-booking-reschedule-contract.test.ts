@@ -43,7 +43,8 @@ describe("customer booking reschedule contract", () => {
     expect(action).toContain("canonicalizeBookingSlotTime(row.slotTime)");
     expect(action).toContain("parseTaipeiDateTime(date, canonicalizeBookingSlotTime(slotTime))");
     expect(action).toContain("sameSlotTime(slotTime, current.slotTime)");
-    expect(action).toContain("revalidateBookings(booking.customerId)");
+    // Same invalidation as revalidateBookings in a Server Action; route-compatible for LINE.
+    expect(action).toContain("revalidateBookingMutation(booking.customerId)");
     expect(action).not.toContain('revalidatePath("/my-bookings")');
     expect(action).toContain('canReschedule: unavailableReason === null');
     expect(action).toContain('"inside_cutoff"');
