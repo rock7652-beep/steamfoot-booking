@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 
 const action = vi.hoisted(() => vi.fn());
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }), usePathname: () => "/s/store/admin/dashboard/settings/ai-butler" }));
 vi.mock("@/app/(dashboard)/dashboard/settings/ai-butler/actions", () => ({ saveAiButlerSection: action }));
 vi.mock("@/app/(dashboard)/dashboard/settings/ai-butler/trial-actions", () => ({ sendAiButlerTrialMessage: vi.fn() }));
 import { AiButlerWorkspace } from "@/app/(dashboard)/dashboard/settings/ai-butler/ai-butler-workspace";
