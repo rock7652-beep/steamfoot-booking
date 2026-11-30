@@ -184,25 +184,61 @@ const reserve = async (id: string, people: number, extra: Record<string, unknown
   for (const s of free) await prisma.walletSession.update({ where: { id: s.id }, data: { status: "RESERVED", bookingId: id, reservedAt: new Date() } });
 };
 
-it.skipIf(!enabled)("composite request: one person stays, the other moves to another time, in one message", async () => {
+it.skipIf(!enabled)("one person stays, the other moves to another time: one atomic step", async () => {
   await seed(); notices.length = 0;
   await reserve("bk-two", 2);
-  const work = multiTurn([
-    ["change_booking_people", { bookingId: "bk-two", people: 1, confirm: true }],
-    ["book_appointment", { date: DAY, time: "16:00", people: 1, confirm: true }],
-  ], "已為您調整：一位維持 15:00，另一位改到 16:00。");
+  const work = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]],
+    "已為您調整：一位維持 15:00，另一位改到 16:00。");
   const answer = await turnN({ turn: 0 }, work, "一位維持三點，另一位改到四點");
-  const [less, moved] = allOutputs(work);
-  expect(less).toMatchObject({ executed: true, from: 2, to: 1 });
-  expect(moved).toMatchObject({ executed: true, people: 1 });
+  const [moved] = allOutputs(work);
+  expect(moved).toMatchObject({ executed: true, moving: 1, staying: 1 });
   expect(answer.outcome).toBe("ANSWER");
   expect(await prisma.booking.findUnique({ where: { id: "bk-two" } })).toMatchObject({ people: 1, slotTime: "15:00", bookingStatus: "PENDING" });
+  const other = await prisma.booking.findUnique({ where: { id: moved.newBookingId } });
+  expect(other).toMatchObject({ people: 1, slotTime: "16:00", bookingType: "PACKAGE_SESSION", customerId: "cust-a", bookingStatus: "PENDING" });
+  // The moved person's own reserved session moved with them: nothing lost or doubled.
   expect(await prisma.walletSession.count({ where: { bookingId: "bk-two", status: "RESERVED" } })).toBe(1);
-  const other = await prisma.booking.findFirst({ where: { slotTime: "16:00" } });
   expect(await prisma.walletSession.count({ where: { bookingId: other!.id, status: "RESERVED" } })).toBe(1);
-  expect(await prisma.walletSession.count({ where: { walletId: "wallet-a", status: "RESERVED" } })).toBe(2); // nothing lost or doubled
+  expect(await prisma.walletSession.count({ where: { walletId: "wallet-a", status: "RESERVED" } })).toBe(2);
   expect(await prisma.auditLog.count({ where: { targetId: "bk-two", action: "AUTO_AI_PEOPLE", actorUserId: "cust-a-u" } })).toBe(1);
-  expect(notices).toMatchObject([{ eventKey: "ai-people:bk-two:2-1", needsManager: false }]);
+  expect(await prisma.auditLog.count({ where: { targetId: other!.id, action: "CREATE", actorUserId: "cust-a-u" } })).toBe(1);
+  expect(notices).toHaveLength(1);
+});
+
+it.skipIf(!enabled)("a partial move that cannot fully succeed leaves the original booking exactly as it was", async () => {
+  await seed();
+  await reserve("bk-two", 2);
+  const snapshot = async () => ({
+    booking: await prisma.booking.findUnique({ where: { id: "bk-two" }, select: { people: true, slotTime: true, bookingStatus: true } }),
+    reserved: await prisma.walletSession.count({ where: { bookingId: "bk-two", status: "RESERVED" } }),
+    bookings: await prisma.booking.count(), walletReserved: await prisma.walletSession.count({ where: { status: "RESERVED" } }),
+  });
+  const before = await snapshot();
+  const { executeSteamSplitMove } = await import("@/server/services/steam-booking-status");
+  const original = (await prisma.booking.findUnique({ where: { id: "bk-two" } }))!;
+  const move = (time = "16:00", date = DAY) => executeSteamSplitMove("bk-two", { people: 1, date, slotTime: time }, original, { actorUserId: "cust-a-u" });
+
+  // 1. The new slot fills up between the preview and the move.
+  await prisma.booking.create({ data: { id: "bk-full", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY), slotTime: "16:00", people: 4, revenueStaffId: "staff-1" } });
+  await expect(move()).rejects.toThrow("新時段名額不足");
+  const full = multiTurn([["move_some_people", { bookingId: "bk-two", people: 1, date: DAY, time: "16:00", confirm: true }]], "四點已滿，原預約維持不變。");
+  await turn({ turn: 0 }, full, "一位改到四點");
+  expect(toolResult(full)).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE", note: "原預約維持不變" });
+  await prisma.booking.delete({ where: { id: "bk-full" } });
+
+  // 2. The plan does not cover the new date.
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(DAY) } });
+  await expect(move("11:00", LATER)).rejects.toThrow("方案在新日期已過期");
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: null } });
+
+  // 3. A later step fails after the new booking and session move were written: everything rolls back.
+  await prisma.$executeRawUnsafe(`CREATE OR REPLACE FUNCTION test_fail_audit() RETURNS trigger AS $$ BEGIN
+    IF NEW."targetType" = 'Booking' AND NEW.action = 'CREATE' THEN RAISE EXCEPTION 'injected failure'; END IF; RETURN NEW; END $$ LANGUAGE plpgsql`);
+  await prisma.$executeRawUnsafe(`CREATE TRIGGER test_fail_audit BEFORE INSERT ON "AuditLog" FOR EACH ROW EXECUTE FUNCTION test_fail_audit()`);
+  try { await expect(move()).rejects.toThrow(); }
+  finally { await prisma.$executeRawUnsafe(`DROP TRIGGER test_fail_audit ON "AuditLog"`); }
+
+  expect(await snapshot()).toEqual(before);
 });
 
 it.skipIf(!enabled)("adding a companion reserves a plan session within the slot's capacity", async () => {
