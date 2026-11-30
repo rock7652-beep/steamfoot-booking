@@ -21,6 +21,10 @@ export async function resolveScheduleCharge(tx:Prisma.TransactionClient,storeId:
    const plans=await tx.coursePointPlan.findMany({where:{storeId,isActive:true,...(input.sports?{sportsMode:{not:'OPEN'}}:{}),OR:[{templateIds:{hasSome:related.map(t=>t.id)}},...(subjectId?[{sportsMode:'ASSIGNED' as const,sportsSubjectId:subjectId},{sportsMode:'SUBJECTS' as const,sportsSubjectIds:{has:subjectId}}]:[])]},select:{chargeSettings:true}});
    if(plans.some(p=>courseChargeSettings.safeParse(p.chargeSettings).success))throw new AppError('VALIDATION','請選擇本次收費方式');
   }
+  if(input.isTrial&&!input.sports){
+   const rule=await tx.courseBookingRule.findUnique({where:{storeId}});
+   if(rule?.musicTrialFeeBasis==='REGULAR_PRICE')throw new AppError('VALIDATION','依單次課原價拆帳時，請先選擇單次收費方式');
+  }
   return null;
  }
  const plan=await tx.coursePointPlan.findFirst({where:{storeId,id:input.chargePlanId,isActive:true}});
@@ -33,6 +37,10 @@ export async function resolveScheduleCharge(tx:Prisma.TransactionClient,storeId:
  if(!template||!(plan.sportsMode==='SUBJECTS'?!!template.musicSubjectId&&plan.sportsSubjectIds.includes(template.musicSubjectId):plan.sportsMode==='ASSIGNED'&&plan.sportsSubjectId?plan.sportsSubjectId===template.musicSubjectId:allowed.some(t=>t.id===template.id||t.musicSubjectId&&t.musicSubjectId===template.musicSubjectId)))throw new AppError('VALIDATION','此收費方式不適用所選教學項目');
  if(!courseChargeAllowsProvider(settings,input.coachId))throw new AppError('VALIDATION','此收費方式未開放所選授課人員');
  await assertChargeProviders(tx,storeId,virtualSubject?allowed.map(t=>t.id):[input.templateId],{...settings,providerScope:'SELECTED',providerIds:[input.coachId]});
+ const music = input.isTrial && !input.sports && await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM "StoreFeatureEntitlement" WHERE "storeId"=${storeId} AND "featureKey"='business.music' AND status::text='ENABLED' LIMIT 1`;
+ const storeRule = music && music.length ? await tx.courseBookingRule.findUnique({where:{storeId}}) : null;
+ const trialFeeBasis = music && music.length ? (settings.trialFeeBasis && settings.trialFeeBasis !== 'INHERIT' ? settings.trialFeeBasis : storeRule?.musicTrialFeeBasis ?? 'TRIAL_PRICE') : undefined;
+ const trialFeeBase = input.isTrial && trialFeeBasis === 'REGULAR_PRICE' ? plan.price : undefined;
  const quote=quoteCourseCharge(settings,input.isTrial,input.open,input.defaultTrialPrice);
- return {snapshot:{planId:plan.id,name:plan.name,price:plan.price,storeCost:plan.storeCost,settings,trialPrice:input.open?input.defaultTrialPrice:input.isTrial?quote.trialPrice:settings.kind==='single'?settings.trialPrice:null,isTrial:input.isTrial},...quote,duration:input.open||settings.kind==='plan'?input.durationMinutes:quote.duration};
+ return {snapshot:{planId:plan.id,name:plan.name,price:plan.price,...(trialFeeBasis?{trialFeeBasis}:{}),...(trialFeeBase!==undefined?{trialFeeBase}:{}),storeCost:plan.storeCost,settings,trialPrice:input.open?input.defaultTrialPrice:input.isTrial?quote.trialPrice:settings.kind==='single'?settings.trialPrice:null,isTrial:input.isTrial},...quote,duration:input.open||settings.kind==='plan'?input.durationMinutes:quote.duration};
 }

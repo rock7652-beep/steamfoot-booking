@@ -1,4 +1,7 @@
 "use client";
+import {MusicTrialFeeSettings} from "./music-trial-fee-settings";
+import {musicTrialFeeBasisLabels} from "@/lib/music-trial-fee-basis";
+
 import { MySubscriptionReferralCode } from "@/components/subscription-referrals/my-code";
 import { createMySubscriptionReferralCode } from "@/server/actions/subscription-referral";
 import {PublicBookingLinkRow} from "@/components/settings/public-booking-link-row";
@@ -43,6 +46,7 @@ export type CourseSettingsWorkspaceProps = {
   source?:CourseSettingsSource;
   publicTrialHref?:string|null;
   moduleContent?: { label:string; storeSavePath:string; sections:Partial<Record<CourseSettingsSection,ReactNode>> };
+  trialFeeBasis?:"TRIAL_PRICE"|"REGULAR_PRICE";canTrialFee?:boolean;
   native?:boolean; music?:boolean; shopPhone?:string; lineOfficialId?:string;
   today?: string; trialSettings?: TrialSettings;
   panelContent?: ReactNode;
@@ -115,6 +119,7 @@ const lead = (minutes: number) => {
 };
 
 export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProps) {
+  const [savedTrialBasis,setSavedTrialBasis]=useState(sourceProps.trialFeeBasis??"TRIAL_PRICE");
   const personnelText = useCoursePersonnelText();
   const personnel = useCoursePersonnelLabel();
   const reminderState = useFeaturePresentation(FEATURES.LINE_REMINDER);
@@ -253,6 +258,7 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
           {editor({ section: "payment", bankName: props.bankName, bankCode: props.bankCode, bankAccountNumber: props.bankAccountNumber }, true)}
           <p className="mt-2 text-sm text-earth-500">付款聯繫：{props.lineOfficialUrl ? "沿用店家官方 LINE" : "尚未設定官方 LINE"} <button type="button" className="min-h-10 px-2 text-primary-700 underline" onClick={() => select("store")}>前往店家資料</button></p>
         </Row> : <p className="py-5 text-sm text-earth-500">目前帳號沒有付款設定權限。</p>}
+        {props.music&&props.canTrialFee&&<Row title="教師拆帳設定" summary={`體驗課拆帳基準・${musicTrialFeeBasisLabels[savedTrialBasis]}`} expanded={expandedRow==='trial-fee'} onEdit={()=>openRow('trial-fee')}><MusicTrialFeeSettings storeId={props.storeId} initial={savedTrialBasis} onStatus={(dirty,pending)=>report('trial-fee',{dirty,pending})} onSaved={basis=>{setSavedTrialBasis(basis);closeSavedRow('trial-fee',false);}}/></Row>}
         {(props.source?.publicTrialHref!==undefined||props.publicTrialHref!==undefined)&&<PublicBookingLinkRow href={props.source?.publicTrialHref??props.publicTrialHref??null}/>}
         {props.canTrial && props.trialSettings ? <Row
           title="體驗設定"

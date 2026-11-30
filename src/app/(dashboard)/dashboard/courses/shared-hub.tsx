@@ -88,6 +88,8 @@ async function readCourseSharedHub({view, panel, panelQuery}:{view:CourseHubView
         canAgreements={process.env.COURSE_AGREEMENTS_ENABLED === "1" && (music || !!fitnessGrant) && canEdit && !readOnly}
         publicTrialHref={store?.slug ? resolveBookingLineEntry(store.slug)?.url??null : null}
         native={(await sportsNativePreview(storeId))} music={music}
+        trialFeeBasis={rule?.musicTrialFeeBasis === "REGULAR_PRICE" ? "REGULAR_PRICE" : "TRIAL_PRICE"}
+        canTrialFee={!readOnly&&music&&await checkPermission(user.role,user.staffId,"staff.manage")&&await (await import("@/server/services/music-finance-access")).canMusicFinance(user,storeId,"teacher.settlement.confirm")}
         panelContent={featurePanelAllowed ? <CourseSettingsPanelContent panel={panel} query={panelQuery} /> : null}
         key={`settings:${storeId}`}
         canDigitalButler={canPayment && !readOnly}

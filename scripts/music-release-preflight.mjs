@@ -1,3 +1,14 @@
+import {isIsolatedCourseConnection} from './course-preview-scope.mjs';
+
+// Bound this review branch to the existing isolated Vercel database.
+import {MUSIC_TRIAL_FEE_PREVIEW_BRANCH} from './sports-shared-card-preview-scope.mjs';
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes(MUSIC_TRIAL_FEE_PREVIEW_BRANCH)) {
+  if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'preview' ||
+      ![process.env.DATABASE_URL, process.env.DIRECT_URL].every(isIsolatedCourseConnection)) {
+    throw Error('Trial fee basis Preview requires both database connections to target steamfoot-preview');
+  }
+  console.info('[music-trial-fee-preview] isolated_database=true');
+}
 // P0 review remains local/CI until its exact migration and release are approved.
 if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("fix/brand-ai-p0-quality")) {
   throw Error("Brand AI P0 review cannot deploy or access databases");
