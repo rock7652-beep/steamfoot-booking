@@ -10,7 +10,7 @@ import { FEATURES } from "@/lib/feature-flags";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { isAiButlerOnDuty } from "@/lib/ai-butler-settings";
+import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
 import type { BrandAiEnv } from "./brand-ai-provider";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
@@ -30,7 +30,7 @@ export function storeAiLineDailyLimit(env: BrandAiEnv) {
   return value && /^[1-9]\d{0,4}$/.test(value) ? Number(value) : 300;
 }
 
-type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number };
+type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number };
 
 /** Per store and LINE user, keyed with that store's own channel secret; the userId is never stored. */
 export function storeAiScopeKey(storeId: string, lineUserId: string) {
@@ -57,23 +57,38 @@ export async function storeAiLineGate(storeId: string, env: BrandAiEnv, database
   return onDuty ? settings : null;
 }
 
-/** Human support requested via the Digital Butler and still open (NEW/CONTACTING) within 24 hours. */
-export async function awaitingHumanSupport(storeId: string, lineUserId: string, database = prisma) {
+const OPEN_SUPPORT = ["NEW", "CONTACTING", "QUOTED"] as const;
+
+/**
+ * Whether this customer is still with a human after a Digital Butler support
+ * request. Only reliable signals count: the support case status and staff
+ * actions in the back office, plus customer messages (staff replies typed in
+ * the LINE Official Account Manager are invisible to the system).
+ *  - MANUAL: held until staff close the case (WON / LOST / PAUSED).
+ *  - AUTO: a case nobody has picked up (NEW) never times out; once staff have
+ *    picked it up, the AI resumes after `idleMinutes` without customer
+ *    activity or staff updates. Only this customer is affected.
+ */
+export async function humanSupportHold(
+  storeId: string, lineUserId: string, handoff: AiButlerHumanHandoff, lastCustomerAt: number | null,
+  database = prisma, now = Date.now(),
+): Promise<boolean> {
   let senderIdHash: string;
   // Without the Digital Butler key no handoff can exist, so nothing to wait for.
   try { senderIdHash = hashDigitalButlerSensitiveValue(lineUserId); } catch { return false; }
   const lead = await database.digitalButlerLead.findFirst({
-    where: {
-      storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: { in: ["NEW", "CONTACTING"] },
-      updatedAt: { gte: new Date(Date.now() - 24 * 3_600_000) },
-      conversation: { provider: "LINE", senderIdHash },
-    },
-    select: { id: true },
+    where: { storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: { in: [...OPEN_SUPPORT] },
+      conversation: { provider: "LINE", senderIdHash } },
+    orderBy: { updatedAt: "desc" },
+    select: { status: true, updatedAt: true, lastContactedAt: true },
   });
-  return Boolean(lead);
+  if (!lead) return false;
+  if (handoff.resume === "MANUAL" || lead.status === "NEW") return true;
+  const lastActivity = Math.max(lead.updatedAt.getTime(), lead.lastContactedAt?.getTime() ?? 0, lastCustomerAt ?? 0);
+  return now - lastActivity < handoff.idleMinutes * 60_000;
 }
 
-export type StoreAiLineOutcome = "NOT_SERVING" | "DUPLICATE" | "LIMITED" | "REPLIED" | "REPLY_FAILED" | "ERROR";
+export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" | "LIMITED" | "REPLIED" | "REPLY_FAILED" | "ERROR";
 
 /**
  * Store official LINE text that no existing feature handled. Returns NOT_SERVING
@@ -92,9 +107,26 @@ export async function handleStoreAiLineText(input: {
   const text = input.text.trim();
   if (input.sourceType !== "user") return "NOT_SERVING";
   if (!text || text.length > 500 || !webhookEventId || webhookEventId.length > 200) return "NOT_SERVING";
-  if (!(await storeAiLineGate(storeId, env, database))) return "NOT_SERVING";
-  // A customer waiting for human support is the staff's: the AI stays silent.
-  if (await awaitingHumanSupport(storeId, lineUserId, database)) return "NOT_SERVING";
+  const settings = await storeAiLineGate(storeId, env, database);
+  if (!settings) return "NOT_SERVING";
+
+  // Short-lived conversation state with optimistic concurrency (revision).
+  const scopeKey = storeAiScopeKey(storeId, lineUserId);
+  const row = await database.storeAiConversation.findUnique({ where: { scopeKey } });
+  const live = row && row.expiresAt > new Date() ? row : null;
+  const state: State = (live?.state as State | undefined) ?? { recent: [], session: { turn: 0 }, turns: 0 };
+
+  // A customer with a human stays with the human; their new message restarts the idle timer.
+  if (await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)) {
+    const held: State = { ...state, recent: [], lastCustomerAt: Date.now() };
+    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000));
+    await database.storeAiConversation.upsert({
+      where: { scopeKey },
+      create: { scopeKey, storeId, state: held, expiresAt },
+      update: { state: held, expiresAt, revision: { increment: 1 } },
+    }).catch(() => undefined);
+    return "HUMAN_HANDOFF";
+  }
 
   const store = await database.store.findUnique({ where: { id: storeId }, select: { slug: true } });
   if (!store) return "NOT_SERVING";
@@ -103,11 +135,6 @@ export async function handleStoreAiLineText(input: {
     select: { id: true, userId: true, name: true },
   });
 
-  // Short-lived conversation state with optimistic concurrency (revision).
-  const scopeKey = storeAiScopeKey(storeId, lineUserId);
-  const row = await database.storeAiConversation.findUnique({ where: { scopeKey } });
-  const live = row && row.expiresAt > new Date() ? row : null;
-  const state: State = (live?.state as State | undefined) ?? { recent: [], session: { turn: 0 }, turns: 0 };
   if (state.turns >= SESSION_TURN_LIMIT) return "LIMITED";
 
   let result;

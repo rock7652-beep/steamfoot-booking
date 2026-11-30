@@ -12,15 +12,15 @@ import { recordOperationAudit } from "@/server/services/operation-audit";
 import { readAiButlerSettings, type AiButlerSettingsSnapshot } from "@/server/services/ai-butler-settings";
 import type { ActionResult } from "@/types";
 
-const SECTIONS = ["enabled", "profile", "serviceHours", "capabilities", "knowledge"] as const;
+const SECTIONS = ["enabled", "profile", "serviceHours", "capabilities", "knowledge", "humanHandoff"] as const;
 const input = z.object({ storeId: z.string().min(1), section: z.enum(SECTIONS), value: z.unknown() });
 const SECTION_LABEL: Record<(typeof SECTIONS)[number], string> = {
-  enabled: "AI 數位管家開關", profile: "服務方式", serviceHours: "服務時間", capabilities: "工作權限", knowledge: "門市知識",
+  enabled: "AI 數位管家開關", profile: "服務方式", serviceHours: "服務時間", capabilities: "工作權限", knowledge: "門市知識", humanHandoff: "真人接手",
 };
 const VALIDATION_MESSAGE: Record<string, string> = {
   TEXT_TOO_LONG: "內容超過字數上限", INVALID_TEXT: "內容格式不正確", INVALID_HOURS_MODE: "請選擇服務時間",
   CUSTOM_WINDOWS_REQUIRED: "自訂時段至少需要一段", INVALID_WINDOW: "時段格式不正確，開始與結束不可相同",
-  INVALID_WEEKDAY: "星期不正確", TOO_MANY_WINDOWS: "自訂時段最多 21 段",
+  INVALID_WEEKDAY: "星期不正確", TOO_MANY_WINDOWS: "自訂時段最多 21 段", INVALID_IDLE_MINUTES: "閒置分鐘需為 5～1440 的整數",
 };
 
 /**
@@ -51,6 +51,7 @@ export async function saveAiButlerSection(raw: unknown): Promise<ActionResult<Ai
           : data.section === "profile" ? { assistantName: v.assistantName, styleNote: v.styleNote }
           : data.section === "serviceHours" ? { serviceHours: v.serviceHours }
           : data.section === "capabilities" ? { capabilities: v.capabilities, lateCancelPolicy: v.lateCancelPolicy ?? current.lateCancelPolicy }
+          : data.section === "humanHandoff" ? { humanHandoff: v.humanHandoff }
           : { knowledge: v.knowledge };
         next = parseAiButlerSettings({ ...current, ...patch });
       } catch (error) {

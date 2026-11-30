@@ -76,3 +76,12 @@ it("supports custom windows that cross midnight", () => {
 it("keeps full-width Chinese punctuation unchanged", () => {
   expect(parseAiButlerSettings({ styleNote: "親切自然，先了解需求。" }).styleNote).toBe("親切自然，先了解需求。");
 });
+
+it("defaults the human handoff to manual resume and validates the idle minutes", () => {
+  expect(defaultAiButlerSettings().humanHandoff).toEqual({ resume: "MANUAL", idleMinutes: 30 });
+  expect(parseAiButlerSettings({ humanHandoff: { resume: "AUTO", idleMinutes: 15 } }).humanHandoff).toEqual({ resume: "AUTO", idleMinutes: 15 });
+  expect(() => parseAiButlerSettings({ humanHandoff: { resume: "AUTO", idleMinutes: 2 } })).toThrow("INVALID_IDLE_MINUTES");
+  expect(() => parseAiButlerSettings({ humanHandoff: { resume: "AUTO", idleMinutes: 1.5 } })).toThrow("INVALID_IDLE_MINUTES");
+  // Stored form lives in the capabilities column.
+  expect(parseAiButlerSettings({ capabilities: { human_handoff_resume: "AUTO", human_handoff_idle_minutes: 60 } }).humanHandoff).toEqual({ resume: "AUTO", idleMinutes: 60 });
+});

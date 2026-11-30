@@ -131,18 +131,50 @@ it.skipIf(!enabled)("never answers in a LINE group or room, even for a linked me
   expect(reply).not.toHaveBeenCalled();
 });
 
-it.skipIf(!enabled)("stays silent while the customer waits for human support (Codex P2)", async () => {
-  await seed();
+async function supportCase(status: "NEW" | "CONTACTING" | "WON") {
   const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
   await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-1", storeId: STORE, name: "名單收集" } });
   await prisma.digitalButlerFlowVersion.create({ data: { id: "fv-1", storeId: STORE, flowId: "flow-1", version: 1, definition: {} } });
   await prisma.digitalButlerConversation.create({ data: { id: "conv-1", storeId: STORE, flowId: "flow-1", flowVersionId: "fv-1", provider: "LINE",
     channelAccountId: "dest", senderIdHash: hashDigitalButlerSensitiveValue("U-linked"), status: "CANCELLED", expiresAt: new Date(Date.now() + 3_600_000) } });
-  await prisma.digitalButlerLead.create({ data: { storeId: STORE, flowId: "flow-1", conversationId: "conv-1",
-    completionActionKey: "__human_support_handoff__", submittedAnswers: {}, status: "NEW" } });
+  await prisma.digitalButlerLead.create({ data: { id: "lead-1", storeId: STORE, flowId: "flow-1", conversationId: "conv-1",
+    completionActionKey: "__human_support_handoff__", submittedAnswers: {}, status } });
+}
+async function setHandoff(resume: "MANUAL" | "AUTO", idleMinutes = 30) {
+  const row = await prisma.storeAiButlerSetting.findUniqueOrThrow({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: {
+    ...(row.capabilities as object), human_handoff_resume: resume, human_handoff_idle_minutes: idleMinutes } } });
+}
+
+it.skipIf(!enabled)("manual resume: silent for this customer until staff close the support case", async () => {
+  await seed();
+  await supportCase("CONTACTING");
   const transport = vi.fn<typeof fetch>(async () => message("您好"));
-  expect(await send("U-linked", "請問一下", transport)).toBe("NOT_SERVING");
-  // Once staff close it, the AI may help again.
-  await prisma.digitalButlerLead.updateMany({ data: { status: "WON" } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF");
+  expect(await send("U-stranger", "請問一下", transport)).toBe("REPLIED"); // other customers unaffected
+  await prisma.digitalButlerLead.update({ where: { id: "lead-1" }, data: { status: "WON" } });
   expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
+});
+
+it.skipIf(!enabled)("auto resume: a case nobody picked up never times out", async () => {
+  await seed();
+  await setHandoff("AUTO", 5);
+  await supportCase("NEW");
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalButlerLead" SET "updatedAt" = now() - interval '3 days'`);
+  expect(await send("U-linked", "還在嗎", vi.fn<typeof fetch>(async () => message("您好")))).toBe("HUMAN_HANDOFF");
+});
+
+it.skipIf(!enabled)("auto resume: after staff picked it up, resumes once the customer is idle; new messages restart the timer", async () => {
+  await seed();
+  await setHandoff("AUTO", 5);
+  await supportCase("CONTACTING");
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalButlerLead" SET "updatedAt" = now() - interval '10 minutes'`);
+  // A customer message while held restarts the timer (state.lastCustomerAt).
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await prisma.storeAiConversation.create({ data: { scopeKey: storeAiScopeKey(STORE, "U-linked"), storeId: STORE,
+    state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: Date.now() - 60_000 }, expiresAt: new Date(Date.now() + 3_600_000) } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF"); // 1 minute idle < 5
+  await prisma.storeAiConversation.updateMany({ data: { state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: Date.now() - 6 * 60_000 } } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED"); // 6 minutes idle >= 5
 });

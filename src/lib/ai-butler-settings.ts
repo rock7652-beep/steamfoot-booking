@@ -54,6 +54,19 @@ export const AI_BUTLER_LATE_CANCEL_POLICIES = [
 ] as const;
 export type AiButlerLateCancelPolicy = (typeof AI_BUTLER_LATE_CANCEL_POLICIES)[number]["key"];
 
+/**
+ * When the AI resumes for a customer after a human-support handoff. Staff
+ * replies made in the LINE Official Account Manager are not visible to the
+ * system, so only customer messages and staff actions in the back office count.
+ *  - MANUAL: until staff close the support case in the Digital Butler leads.
+ *  - AUTO: once staff have picked it up (not NEW) and the customer has been
+ *    idle for idleMinutes; a case still waiting for a human never times out.
+ */
+export type AiButlerHumanHandoff = { resume: "MANUAL" | "AUTO"; idleMinutes: number };
+export const AI_BUTLER_HANDOFF_IDLE_PRESETS = [5, 15, 30, 60, 120] as const;
+export const AI_BUTLER_HANDOFF_IDLE_MIN = 5;
+export const AI_BUTLER_HANDOFF_IDLE_MAX = 1440;
+
 export const AI_BUTLER_KNOWLEDGE_FIELDS = [
   { key: "brand", label: "品牌特色" },
   { key: "transport", label: "交通與停車" },
@@ -71,6 +84,8 @@ export type AiButlerSettings = {
   capabilities: Record<AiButlerCapability, boolean>;
   /** Stored inside the capabilities JSON column (key late_cancel_policy). */
   lateCancelPolicy: AiButlerLateCancelPolicy;
+  /** Stored inside the capabilities JSON column (keys human_handoff_*). */
+  humanHandoff: AiButlerHumanHandoff;
   knowledge: Partial<Record<AiButlerKnowledgeKey, string>>;
 };
 
@@ -83,6 +98,7 @@ export function defaultAiButlerSettings(): AiButlerSettings {
     serviceHours: { mode: "ALWAYS", custom: [] },
     capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, c.kind === "read"])) as Record<AiButlerCapability, boolean>,
     lateCancelPolicy: "NOTIFY_MANAGER",
+    humanHandoff: { resume: "MANUAL", idleMinutes: 30 },
     knowledge: {},
   };
 }
@@ -129,6 +145,14 @@ export function parseAiButlerSettings(value: unknown): AiButlerSettings {
   const policyRaw = raw.lateCancelPolicy ?? caps.late_cancel_policy;
   const lateCancelPolicy = AI_BUTLER_LATE_CANCEL_POLICIES.some((p) => p.key === policyRaw)
     ? (policyRaw as AiButlerLateCancelPolicy) : base.lateCancelPolicy;
+  const handoffRaw = (raw.humanHandoff ?? { resume: caps.human_handoff_resume, idleMinutes: caps.human_handoff_idle_minutes }) as Record<string, unknown>;
+  const idle = Number(handoffRaw.idleMinutes);
+  if (raw.humanHandoff !== undefined && (!Number.isInteger(idle) || idle < AI_BUTLER_HANDOFF_IDLE_MIN || idle > AI_BUTLER_HANDOFF_IDLE_MAX))
+    throw new Error("INVALID_IDLE_MINUTES");
+  const humanHandoff: AiButlerHumanHandoff = {
+    resume: handoffRaw.resume === "AUTO" ? "AUTO" : "MANUAL",
+    idleMinutes: Number.isInteger(idle) && idle >= AI_BUTLER_HANDOFF_IDLE_MIN && idle <= AI_BUTLER_HANDOFF_IDLE_MAX ? idle : base.humanHandoff.idleMinutes,
+  };
   return {
     enabled: raw.enabled === true,
     assistantName: clean(raw.assistantName, AI_BUTLER_NAME_MAX),
@@ -136,13 +160,16 @@ export function parseAiButlerSettings(value: unknown): AiButlerSettings {
     serviceHours: raw.serviceHours === undefined ? base.serviceHours : parseAiButlerServiceHours(raw.serviceHours),
     capabilities,
     lateCancelPolicy,
+    humanHandoff,
     knowledge,
   };
 }
 
 /** The JSON stored in the capabilities column. */
-export function aiButlerCapabilitiesColumn(settings: Pick<AiButlerSettings, "capabilities" | "lateCancelPolicy">) {
-  return { ...settings.capabilities, late_cancel_policy: settings.lateCancelPolicy };
+export function aiButlerCapabilitiesColumn(settings: Pick<AiButlerSettings, "capabilities" | "lateCancelPolicy"> & Partial<Pick<AiButlerSettings, "humanHandoff">>) {
+  const handoff = settings.humanHandoff ?? defaultAiButlerSettings().humanHandoff;
+  return { ...settings.capabilities, late_cancel_policy: settings.lateCancelPolicy,
+    human_handoff_resume: handoff.resume, human_handoff_idle_minutes: handoff.idleMinutes };
 }
 
 const minutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
