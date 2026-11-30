@@ -1,4 +1,6 @@
 import "server-only";
+import { resolvePublicTrialLiffConfig } from "@/lib/liff/public-trial-config";
+import { resolveCentralMemberLiffIdForStore } from "@/lib/liff/central-member-config";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { parseBusinessPeriods } from "@/lib/business-periods";
@@ -27,7 +29,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   const today = toLocalDateStr();
   const until = addTaiwanDuration(today, 30, "DAY");
   const [store, shop, hours, special, plans] = await Promise.all([
-    database.store.findUnique({ where: { id: storeId }, select: { name: true } }),
+    database.store.findUnique({ where: { id: storeId }, select: { name: true, slug: true } }),
     database.shopConfig.findUnique({
       where: { storeId },
       select: { shopName: true, shopPhone: true, address: true, lineOfficialId: true, bookingWindowDays: true, bookableUntilDate: true, bookingOpensAt: true,
@@ -93,6 +95,16 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
       shop.trialEnabled ? `首次體驗價 ${ntd(Number(shop.trialDefaultPrice))}。` : null].filter(Boolean);
     sources.push(source("booking-rules", "預約規則", rules.join("\n")));
   }
+
+  // This store's own official entries (never another store's): first-trial booking for
+  // non-members, and the member entry that verifies LINE and links the member to this store.
+  const trialLiff = store?.slug ? resolvePublicTrialLiffConfig(store.slug)?.liffId : null;
+  const memberLiff = resolveCentralMemberLiffIdForStore(store?.slug);
+  const entries = [
+    trialLiff && shop?.trialEnabled ? `首次體驗預約（新顧客，不需先成為會員）：https://liff.line.me/${trialLiff}` : null,
+    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可直接預約、查詢方案）：https://liff.line.me/${memberLiff}` : null,
+  ].filter(Boolean);
+  if (entries.length) sources.push(source("entries", "官方預約與會員入口", entries.join("\n")));
 
   for (const field of AI_BUTLER_KNOWLEDGE_FIELDS) {
     const text = settings.knowledge[field.key];

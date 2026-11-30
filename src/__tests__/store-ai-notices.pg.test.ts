@@ -37,6 +37,7 @@ it.skipIf(!enabled)("a manager request shows the customer and request, opens its
   expect(await askStoreManager({ storeId: STORE, storeSlug: STORE, eventKey: "ai-request:bk:1", bookingId: "bk", customerName: "王小明",
     bookingDate: "2026-12-01", slotTime: "15:00", reason: "顧客需求（2 位）：一位改到 19:30", outcome: "AI 未變更預約，請店長確認後回覆顧客",
     actorUserId: "cust-u", notify: notify as never })).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 1000)); // allow for runner/database clock skew
 
   const read = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   expect(read.success).toBe(true);
@@ -53,6 +54,7 @@ it.skipIf(!enabled)("a manager request shows the customer and request, opens its
   const ask = () => askStoreManager({ storeId: STORE, storeSlug: STORE, eventKey: "ai-request:bk:1", bookingId: "bk", customerName: "王小明",
     bookingDate: "2026-12-01", slotTime: "15:00", reason: "顧客需求（2 位）：一位改到 19:30", outcome: "AI 未變更預約", actorUserId: "cust-u", notify: sent as never });
   await ask(); await ask();
+  await new Promise((resolve) => setTimeout(resolve, 1000));
   const again = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   expect(again.success && again.items.filter((n) => n.kind === "SUPPORT")).toHaveLength(1);
   expect(again.success && again.items.find((n) => n.kind === "SUPPORT")!.customerName).toContain("王小明｜顧客需求");

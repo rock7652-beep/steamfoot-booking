@@ -513,7 +513,8 @@ async function handleTextMessage(
     if (!result?.handled && eventIdentity.webhookEventId && sourceType === "user") {
       try {
         const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
-        const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId: eventIdentity.webhookEventId, sourceType });
+        const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId: eventIdentity.webhookEventId, sourceType,
+          channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()) } });
         if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
       } catch {
         console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));

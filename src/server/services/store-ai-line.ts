@@ -16,7 +16,8 @@ import { readAiButlerSettings } from "./ai-butler-settings";
 import { runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
 import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
-import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY } from "./human-support-handoff";
+import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
+import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 
 const STATE_TTL_MS = 30 * 60_000;
@@ -73,6 +74,9 @@ export async function humanSupportHold(
   storeId: string, lineUserId: string, handoff: AiButlerHumanHandoff, lastCustomerAt: number | null,
   database = prisma, now = Date.now(),
 ): Promise<boolean> {
+  // Support cases are worked in the Digital Butler back office. Without that entitlement (or
+  // after it lapses) staff cannot pick a case up, so an existing case never keeps the AI paused.
+  if (!(await hasStoreFeature(storeId, FEATURES.DIGITAL_BUTLER))) return false;
   let senderIdHash: string;
   // Without the Digital Butler key no handoff can exist, so nothing to wait for.
   try { senderIdHash = hashDigitalButlerSensitiveValue(lineUserId); } catch { return false; }
@@ -100,6 +104,9 @@ export async function handleStoreAiLineText(input: {
   storeId: string; lineUserId: string; text: string; replyToken: string; webhookEventId: string;
   /** LINE event source type; only one-to-one chats ("user") are served. */
   sourceType?: string;
+  /** The LINE event identity, so the AI can hand this customer to a person through the existing support case. */
+  channel?: { channelAccountId: string; messageId: string; occurredAt: Date };
+  handoff?: typeof openHumanSupportFromStoreAi;
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
 }): Promise<StoreAiLineOutcome> {
@@ -137,12 +144,30 @@ export async function handleStoreAiLineText(input: {
 
   if (state.turns >= SESSION_TURN_LIMIT) return "LIMITED";
 
+  // Any customer can ask for a person: the same support case, notification and AI pause as the flow's 「真人客服」.
+  const channel = input.channel;
+  const handoff = input.handoff ?? openHumanSupportFromStoreAi;
+  const channelTools: AiDialogueTool[] = channel ? [{
+    name: "request_human_support",
+    description: "把這位顧客轉給門市真人處理：顧客要求真人或店長親自聯繫、客訴、特殊需求，或你已無法協助時使用。會建立門市的真人客服待辦並通知門市；之後由門市人員接手這位顧客的對話，你暫停回覆。不需要是會員或有預約。",
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    sourceId: "tool-human-support",
+    run: async () => {
+      const outcome = await handoff({ storeId, provider: "LINE", channelAccountId: channel.channelAccountId, senderId: lineUserId,
+        messageId: channel.messageId, occurredAt: channel.occurredAt, text, webhookEventId });
+      return { text: JSON.stringify(outcome === "OPENED" || outcome === "ALREADY_OPEN"
+        ? { handedOver: true, alreadyWaiting: outcome === "ALREADY_OPEN", note: "門市人員會接手這段對話" }
+        : { handedOver: false, reason: outcome === "NO_SUPPORT_CHANNEL" ? "門市尚未開放線上真人客服，請提供門市電話或營業時間" : "暫時無法轉接，請提供門市電話" }) };
+    },
+  }] : [];
+
   let result;
   try {
     result = await runStoreAiTrial({
+      channelTools,
       storeId, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
-      unverifiedNote: "尚未綁定本店會員的 LINE 顧客：只能一般諮詢；需要查詢本人預約、權益或處理預約時，請顧客先完成本店會員綁定或直接聯繫門市。",
+      unverifiedNote: "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。",
       ...(customer ? { customer: {
         customer: { customerId: customer.id, userId: customer.userId, name: customer.name },
         session: state.session, storeSlug: store.slug, notify: input.notify,
