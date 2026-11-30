@@ -815,7 +815,11 @@ export async function createCourseSchedule(input: unknown) {
             await reserveCourseInTransaction(tx,{storeId,userId:user.id,name:user.name??"店長"},{sessionId:session.id,customerId:learner.customerId??trialCustomerIds.get(learner.participantKey!)??null,customerName:learner.customerName,cardId:learner.cardId,trialPrice:learner.cardId===null?learner.trialPrice:undefined,onSite:true,requestKey:`schedule:${data.requestKey}:${session.id}:${learner.customerId??learner.participantKey}`},limits!.maxMonthlyBookings);
           }
         }
-        if(data.templateId.startsWith("teaching:")||data.templateId.startsWith("teaching-trial:")){const {captureTeachingTuitionFees}=await import("@/server/services/music-teaching-item");await captureTeachingTuitionFees(tx,storeId,data.requestKey);}
+        if(data.templateId.startsWith("teaching:")){const {captureTeachingTuitionFees}=await import("@/server/services/music-teaching-item");await captureTeachingTuitionFees(tx,storeId,data.requestKey);}
+        else if(data.templateId.startsWith("teaching-trial:")){
+          const {captureTeachingPlanFees}=await import("@/server/services/course-plan-compensation");
+          await captureTeachingPlanFees(tx,storeId,null,data.requestKey);
+        }
         return { count: occurrences.length };
       },
       { timeout: 15000 },
@@ -1095,6 +1099,10 @@ export async function moveCourseSessions(input: unknown) {
         if(students.length)await recordCourseStoreNotice(tx,{storeId,userId:user.id,name:user.name??"門市人員"},{subjectKey:`session:${change.session.id}`,kind:change.startsAt.getTime()!==change.session.startsAt.getTime()?"MOVE":"UPDATE",customerName:change.session.nameSnapshot,courseName:change.session.nameSnapshot,coachId:d.coachId,previousCoachId:change.session.coachId,startsAt:change.startsAt,previousStartsAt:change.session.startsAt,affectedCount:students.length,details:{students:students.map(s=>s.customerName)}});
       }
       if(source.templateId.startsWith("teaching:")){const {captureTeachingTuitionFees}=await import("@/server/services/music-teaching-item");await captureTeachingTuitionFees(tx,storeId,source.requestKey,selectedIds);}
+      else if(source.templateId.startsWith("teaching-trial:")){
+        const {captureTeachingPlanFees}=await import("@/server/services/course-plan-compensation");
+        await captureTeachingPlanFees(tx,storeId,selectedIds,source.requestKey);
+      }
       const updated=await tx.courseSession.findMany({where:{storeId,id:{in:selectedIds},cancelledAt:null},include:{bookings:true}});
       return { count: changes.length, ...(native?{moved}:{}), sessions:updated.map(session=>({...session,startsAt:session.startsAt.toISOString(),endsAt:session.endsAt.toISOString(),rescheduledFromStartsAt:session.rescheduledFromStartsAt?.toISOString()??null,rescheduledFromEndsAt:session.rescheduledFromEndsAt?.toISOString()??null,rescheduledAt:session.rescheduledAt?.toISOString()??null,isFixed:session.scheduleType==="FIXED",isBiweekly:session.scheduleFrequency==="BIWEEKLY",bookings:session.bookings.map(booking=>({id:booking.id,customerId:booking.customerId,customerName:booking.customerName,status:booking.status,bookingKind:booking.bookingKind,checkedInAt:booking.checkedInAt?.toISOString()??null}))})) };
 
