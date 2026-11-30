@@ -3,7 +3,12 @@ import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { NO_SHOW_MAKEUP_VALID_DAYS, type NoShowChoice } from "@/lib/booking-constants";
 import { createFinancialTransaction } from "./financial-transaction";
-import { completeSessions, releaseSessions } from "./wallet-session";
+import { allocateSessionsFefo, completeSessions, partialReleaseSessions, releaseSessions } from "./wallet-session";
+import { PENDING_STATUSES } from "@/lib/booking-constants";
+import { applySlotOverrides, loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
+import { isWalletUsableForServiceDate } from "@/lib/wallet-booking-integrity";
+import { acquireBookingSlotLocks, bookingSlotTimeVariants } from "./booking-slot-lock";
+import { steamStoreBookingTimeLeft } from "./steam-booking-cutoff";
 import { recordOperationAudit } from "./operation-audit";
 
 /** Steamfoot customers may cancel by themselves until this many hours before the booking. */
@@ -259,4 +264,74 @@ export async function executeSteamCancel(
     });
 
   return { customerId: booking.customerId, storeId: booking.storeId };
+}
+
+
+/**
+ * Change the number of people on a member's plan booking. Same composition as the
+ * back-office people change (slot locks, capacity, FEFO reserve / partial release)
+ * plus the customer booking rules for added people: the store's booking cutoff and
+ * plans valid on the booking date. Bookings that use makeup credits or have
+ * per-person participant records are left to the store: their per-person
+ * entitlements need a person to choose. Authorization is the caller's.
+ */
+export async function executeSteamPeopleChange(
+  bookingId: string,
+  newPeople: number,
+  expected: { bookingDate: Date; slotTime: string; people: number },
+  ctx: SteamBookingActor,
+): Promise<{ customerId: string; storeId: string; people: number }> {
+  if (!Number.isInteger(newPeople) || newPeople < 1 || newPeople > 4) throw new AppError("VALIDATION", "人數須介於 1 至 4 人");
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId },
+    select: { id: true, storeId: true, customerId: true, bookingDate: true, slotTime: true } });
+  if (!booking) throw new AppError("NOT_FOUND", "預約不存在");
+  ctx.assertStore?.(booking.storeId);
+  const date = booking.bookingDate.toISOString().slice(0, 10);
+  await prisma.$transaction(async (tx) => {
+    await acquireBookingSlotLocks(tx, [{ storeId: booking.storeId, bookingDate: date, slotTime: booking.slotTime }]);
+    await tx.$queryRaw`SELECT id FROM "Booking" WHERE id = ${bookingId} FOR UPDATE`;
+    const current = await tx.booking.findUnique({ where: { id: bookingId }, select: {
+      bookingDate: true, slotTime: true, people: true, bookingStatus: true, bookingType: true, isMakeup: true, customerPlanWalletId: true,
+      _count: { select: { makeupCreditLinks: true } } } });
+    if (!current || !(PENDING_STATUSES as readonly string[]).includes(current.bookingStatus))
+      throw new AppError("CONFLICT", "預約已結束或已取消");
+    if (current.bookingDate.getTime() !== expected.bookingDate.getTime() || current.slotTime !== expected.slotTime || current.people !== expected.people)
+      throw new AppError("CONFLICT", "預約已被其他操作更新，請重新確認");
+    if (current.bookingType !== "PACKAGE_SESSION" || current.isMakeup || current._count.makeupCreditLinks > 0 || !current.customerPlanWalletId)
+      throw new AppError("BUSINESS_RULE", "這筆預約含補課券或非方案預約，需由門市調整人數");
+    const [group] = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM "BookingParticipantGroup" WHERE "bookingId" = ${bookingId} LIMIT 1`;
+    if (group) throw new AppError("BUSINESS_RULE", "這筆預約已登記同行者，需由門市調整人數");
+    if (newPeople === current.people) return;
+
+    const reserved = await tx.walletSession.count({ where: { bookingId, status: "RESERVED" } });
+    if (newPeople > current.people) {
+      if (await steamStoreBookingTimeLeft(booking.storeId, date, booking.slotTime, tx) < 0)
+        throw new AppError("BUSINESS_RULE", "已過預約截止時間，無法加人");
+      const context = await loadDayBusinessHoursContext(booking.storeId, date, tx);
+      const slot = context.rule.closed ? undefined
+        : applySlotOverrides(context.rule, context.slotOverrides).find((item) => item.isEnabled && item.startTime === booking.slotTime);
+      if (!slot) throw new AppError("BUSINESS_RULE", "此時段目前未開放");
+      const occupied = await tx.booking.aggregate({ where: { storeId: booking.storeId, bookingDate: current.bookingDate,
+        slotTime: { in: bookingSlotTimeVariants(booking.slotTime) }, bookingStatus: { in: [...PENDING_STATUSES] }, NOT: { id: bookingId } },
+        _sum: { people: true } });
+      if ((occupied._sum.people ?? 0) + newPeople > slot.capacity) throw new AppError("BUSINESS_RULE", "此時段名額不足");
+      const wallets = (await tx.customerPlanWallet.findMany({ where: { storeId: booking.storeId, customerId: booking.customerId, status: "ACTIVE" },
+        select: { id: true, status: true, expiryDate: true, createdAt: true, remainingSessions: true } }))
+        .filter((wallet) => isWalletUsableForServiceDate(wallet, current.bookingDate));
+      const need = newPeople - reserved;
+      if (need > 0) {
+        if (wallets.reduce((sum, w) => sum + w.remainingSessions, 0) < need) throw new AppError("BUSINESS_RULE", "方案次數不足");
+        await allocateSessionsFefo(tx, { candidates: wallets, bookingId, count: need, preferredWalletId: current.customerPlanWalletId });
+      }
+    } else if (reserved > newPeople) {
+      await partialReleaseSessions(tx, bookingId, reserved - newPeople);
+    }
+    await tx.booking.update({ where: { id: bookingId }, data: { people: newPeople } });
+    await recordOperationAudit({
+      actorUserId: ctx.actorUserId, storeId: booking.storeId, module: "STEAM", targetType: "Booking", targetId: bookingId,
+      action: ctx.auditAction ?? "UPDATE", summary: ctx.auditSummary ?? "修改預約人數",
+      before: { people: current.people }, after: { people: newPeople },
+    }, tx);
+  });
+  return { customerId: booking.customerId, storeId: booking.storeId, people: newPeople };
 }

@@ -25,7 +25,7 @@ export type StoreAiSession = {
   /** The exact booking details shown in the preview; any change requires a new confirmation. */
   pending?: { bookingId: string; action: BookingChangeAction; date: string; time: string; people: number; turn: number; at: number };
   /** The previewed new booking or reschedule; confirmed only in a later message with identical details. */
-  pendingBooking?: { kind: "CREATE" | "RESCHEDULE"; bookingId?: string; date: string; time: string; people: number; turn: number; at: number };
+  pendingBooking?: { kind: "CREATE" | "RESCHEDULE" | "PEOPLE"; bookingId?: string; date: string; time: string; people: number; turn: number; at: number };
 };
 
 type BookingChangeAction = "CANCEL" | "NO_SHOW_MAKEUP" | "NO_SHOW" | "NOTIFY_MANAGER";
@@ -131,7 +131,7 @@ export function storeAiCustomerTools(input: {
   if (caps.own_bookings) {
     tools.push({
       name: "report_cannot_attend",
-      description: "顧客表示某筆預約無法前來時使用。confirm=false 先取得門市規則下的處理方式並告知顧客；顧客在之後的訊息明確確認後，再以 confirm=true 執行。",
+      description: "顧客表示某筆整筆預約無法前來或要取消時使用，處理方式依門市規則決定。需求明確時 confirm=true：免費取消或通知店長會直接執行；若會扣堂或發券，系統回報 needsCustomerConfirmation，告知顧客處理方式，顧客確認後再以 confirm=true 執行。confirm=false 只查詢處理方式。只取消其中幾位時改用 change_booking_people。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: { bookingId: { type: "string" }, confirm: { type: "boolean" } },
@@ -167,7 +167,10 @@ export function storeAiCustomerTools(input: {
         const confirmable = confirm === true && pending?.bookingId === booking.id && pending.action === decision.action
           && pending.date === date && pending.time === booking.slotTime && pending.people === booking.people
           && pending.turn < session.turn && now() - pending.at <= CONFIRM_TTL_MS;
-        if (!confirmable) {
+        // Smart confirmation: a free cancellation or a notice to the manager runs directly when the
+        // request is clear; deductions and makeup credits need the customer's confirmation first.
+        const direct = confirm === true && (decision.action === "CANCEL" || decision.action === "NOTIFY_MANAGER");
+        if (!confirmable && !direct) {
           // A re-preview of the same details keeps the earlier preview, so the customer's
           // confirmation in this message still counts (the model may preview again first).
           const same = pending?.bookingId === booking.id && pending.action === decision.action && pending.date === date

@@ -63,18 +63,18 @@ beforeAll(async () => { if (enabled) await prisma.$connect(); });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
 beforeEach(() => { notices.length = 0; notify.mockClear(); });
 
-it.skipIf(!enabled)("within the self-cancel window: preview, then cancel only after the customer confirms in a later message", async () => {
+it.skipIf(!enabled)("smart confirmation: a clear request for a free cancellation is completed directly", async () => {
   await seed("NOTIFY_MANAGER");
   await booking("bk-early", 72);
   const session = { turn: 0 };
-  const preview = toolTurn("report_cannot_attend", { bookingId: "bk-early", confirm: true }, "可以為您取消，不會扣堂，要幫您取消嗎？");
-  await turn(session, preview, "我那天不能去了");
-  expect(result(preview)).toMatchObject({ executed: false, needsCustomerConfirmation: true, action: "CANCEL" }); // confirm in the same turn is not enough
+  const lookup = toolTurn("report_cannot_attend", { bookingId: "bk-early", confirm: false }, "可以免費取消，不扣堂。");
+  await turn(session, lookup, "那天可以取消嗎");
+  expect(result(lookup)).toMatchObject({ executed: false, action: "CANCEL" }); // confirm=false only asks
   expect((await prisma.booking.findUnique({ where: { id: "bk-early" } }))!.bookingStatus).toBe("PENDING");
 
-  const confirm = toolTurn("report_cannot_attend", { bookingId: "bk-early", confirm: true }, "已為您取消預約，不扣堂。");
-  const answer = await turn(session, confirm, "對，幫我取消");
-  expect(result(confirm)).toMatchObject({ executed: true, action: "CANCEL" });
+  const cancel = toolTurn("report_cannot_attend", { bookingId: "bk-early", confirm: true }, "已為您取消預約，不扣堂。");
+  const answer = await turn({ turn: 0 }, cancel, "那天不能去，幫我取消");
+  expect(result(cancel)).toMatchObject({ executed: true, action: "CANCEL" });
   expect(answer.outcome).toBe("ANSWER"); // "已為您取消" is allowed because the tool executed
   const row = await prisma.booking.findUnique({ where: { id: "bk-early" } });
   expect(row!.bookingStatus).toBe("CANCELLED");
@@ -147,15 +147,16 @@ it.skipIf(!enabled)("never touches another customer's booking", async () => {
 });
 
 it.skipIf(!enabled)("asks again when the booking changed between preview and confirmation (Codex P2)", async () => {
-  await seed("NOTIFY_MANAGER");
-  await booking("bk-moved", 72);
+  await seed("DEDUCT_WITH_MAKEUP");
+  await booking("bk-moved", 4);
   const session = { turn: 0 };
-  await turn(session, toolTurn("report_cannot_attend", { bookingId: "bk-moved", confirm: false }, "要幫您取消嗎？"), "那天不能去");
-  // Staff reschedule it (still more than 12 hours away, so the action stays CANCEL).
-  await prisma.booking.update({ where: { id: "bk-moved" }, data: { slotTime: "18:00" } });
-  const confirm = toolTurn("report_cannot_attend", { bookingId: "bk-moved", confirm: true }, "預約時間有變動，請再確認一次。");
+  await turn(session, toolTurn("report_cannot_attend", { bookingId: "bk-moved", confirm: true }, "會扣堂並發補課券，確認嗎？"), "今天不能去");
+  // Staff move it (still within 12 hours, so the action stays NO_SHOW_MAKEUP).
+  const moved = (await prisma.booking.findUnique({ where: { id: "bk-moved" } }))!;
+  await prisma.booking.update({ where: { id: "bk-moved" }, data: { people: moved.people + 1 } });
+  const confirm = toolTurn("report_cannot_attend", { bookingId: "bk-moved", confirm: true }, "預約有變動，請再確認一次。");
   await turn(session, confirm, "確認");
-  expect(result(confirm)).toMatchObject({ executed: false, needsCustomerConfirmation: true, time: "18:00" });
+  expect(result(confirm)).toMatchObject({ executed: false, needsCustomerConfirmation: true, action: "NO_SHOW_MAKEUP" });
   expect((await prisma.booking.findUnique({ where: { id: "bk-moved" } }))!.bookingStatus).toBe("PENDING");
 });
 
@@ -216,9 +217,9 @@ it.skipIf(!enabled)("production case: the customer confirms and the model previe
   expect(notices).toMatchObject([{ eventKey: "ai-booking:bk-prod:CANCEL", needsManager: false }]);
 });
 
-it.skipIf(!enabled)("a preview and a confirmation in the very first message still never execute", async () => {
+it.skipIf(!enabled)("deductions still need the customer's confirmation: a preview and a confirmation in the first message never execute", async () => {
   await seed("DEDUCT_WITH_MAKEUP");
-  await booking("bk-first", 25);
+  await booking("bk-first", 4);
   const attempt = toolTurns([["report_cannot_attend", { bookingId: "bk-first", confirm: false }], ["report_cannot_attend", { bookingId: "bk-first", confirm: true }]],
     "要幫您取消嗎？");
   await turn({ turn: 0 }, attempt, "明天不能去，幫我取消");

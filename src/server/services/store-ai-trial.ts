@@ -92,7 +92,7 @@ export async function runStoreAiTrial(input: {
     ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
     ...(verified ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
-      session: verified.session, database }) : []),
+      session: verified.session, database, notify: verified.notify }) : []),
   ];
   const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
     text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" }];
