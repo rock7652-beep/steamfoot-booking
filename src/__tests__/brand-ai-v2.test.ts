@@ -1,6 +1,6 @@
 import { AI_CUSTOMER_SERVICE_UNCERTAIN_REPLY } from "@/server/services/ai-customer-service-framework";
 import { afterEach, expect, it, vi } from "vitest";
-import { selectBrandAiAnswer } from "@/server/services/brand-ai-provider";
+import { BRAND_DIALOGUE_DOMAIN, selectBrandAiAnswer } from "@/server/services/brand-ai-provider";
 import { brandKnowledge } from "@/server/services/brand-ai-knowledge";
 import {
   emptyBrandProfile,
@@ -199,10 +199,16 @@ it("never ingests internal manuals, draft guides, fictional guide narratives or 
 it("rejects a byte-budget overflow before model reservation", async () => {
   const fake = transport(good()),
     reserve = vi.fn(async () => true);
-  await selectBrandAiAnswer("長".repeat(2000), env, fake, reserve, emptyBrandProfile,
-    { recentConversation: Array.from({ length: 6 }, (_, i) => ({ speaker: i % 2 ? "assistant" as const : "user" as const, text: "長".repeat(1200) })) });
+  // Customer input alone (2,000-character question, six 1,200-character turns) now fits the temporary
+  // 64,000-byte cap; an oversized domain (e.g. a store's knowledge) is still stopped before any reservation.
+  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  const oversized = { ...BRAND_DIALOGUE_DOMAIN, knowledge: () => ({ version: "oversized", sources: [{ id: "big", title: "big", url: "", text: "長".repeat(Math.ceil(BRAND_AI_MAX_INPUT_BYTES / 3) + 100) }] }) };
+  const result = await selectBrandAiAnswer("長".repeat(2000), env, fake, reserve, emptyBrandProfile,
+    { recentConversation: Array.from({ length: 6 }, (_, i) => ({ speaker: i % 2 ? "assistant" as const : "user" as const, text: "長".repeat(1200) })) }, oversized);
   expect(fake).not.toHaveBeenCalled();
   expect(reserve).not.toHaveBeenCalled();
+  expect(result.diagnostics?.failures.at(-1)?.code).toBe("REQUEST_BUDGET_EXHAUSTED");
+  expect(result.diagnostics?.maxInputBytes).toBeGreaterThan(BRAND_AI_MAX_INPUT_BYTES);
 });
 
 it("does not mistake numbered multi-question formatting for an unsupported factual number", async () => {

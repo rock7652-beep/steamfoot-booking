@@ -399,3 +399,77 @@ it.skipIf(!enabled)("knowledge reuses the store's own published flow introductio
   expect(intro).toContain("溫熱蒸氣包覆雙腳");
   expect(intro).not.toContain("草稿內容");
 });
+
+// Capacity regression (2026-12-01 19:48 production: a member's slot lookup ended in REQUEST_BUDGET_EXHAUSTED).
+// Mocked model usage follows the real request size (~4 bytes per input token, measured with gpt-6-luna), so the
+// per-turn 48,000-token limit is exercised as in production.
+const sized = (output: object[]) => async (_url: unknown, init?: RequestInit) => Response.json({ status: "completed",
+  usage: { input_tokens: Math.ceil(Buffer.byteLength(String(init?.body ?? "")) / 4), output_tokens: 40 }, output });
+const call = (name: string, args: object, id: string) => sized([{ type: "function_call", name, arguments: JSON.stringify(args), call_id: id }]);
+const final = (answer: string, sourceIds: string[]) => sized([{ type: "message", content: [{ type: "output_text",
+  text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }]);
+const turnLog = async () => {
+  const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[] }) };
+};
+
+it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool round trips answers (the 19:48 failure)", async () => {
+  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  await seed();
+  await lateBooking("bk-cap");
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_bookings", {}, "c1"))
+    .mockImplementationOnce(call("get_available_slots", { date: toLocalDateStr() }, "c2"))
+    .mockImplementationOnce(call("get_my_entitlements", {}, "c3"))
+    .mockImplementationOnce(final("您今天有一筆預約，剩餘 5 堂。", ["tool-my-bookings"]));
+  expect(await send("U-linked", "今天營業到幾點？我今天的預約和剩幾堂？", transport)).toBe("REPLIED");
+  const t = await turnLog();
+  expect(t).toMatchObject({ outcome: "ANSWER", requests: 4, failures: [] });
+  expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
+});
+
+// Every knowledge source at its code-level cap, a full conversation context and five open customer requests:
+// two tool round trips still answer with at least 12,000 bytes to spare; growth of the fixed part of a member
+// turn (instructions, knowledge, tool definitions) beyond that fails CI instead of failing customers.
+it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledge at its cap) fits the budgets", async () => {
+  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  const { randomUUID } = await import("node:crypto");
+  await seed();
+  await liveSupportFlow();
+  await lateBooking("bk-cap");
+  // Store introduction at its 4,000-character cap, 30 public plans.
+  await prisma.digitalButlerStep.create({ data: { storeId: STORE, flowVersionId: "flow-v1", stepKey: "intro", position: 1, type: "TEXT",
+    config: { text: "蒸足以溫熱蒸氣包覆雙腳，放鬆並促進循環。".repeat(220) } } });
+  for (let i = 1; i <= 29; i++) await prisma.servicePlan.create({ data: { storeId: STORE, name: `方案${i}：舒緩放鬆療程組合`, category: "PACKAGE",
+    price: 1000 + i * 100, sessionCount: i, isActive: true, publicVisible: true } });
+  // Announcements at their 3,000-character cap.
+  const today = toLocalDateStr();
+  const items = [];
+  for (let n = 0; n < 5; n++) {
+    const id = randomUUID();
+    await prisma.imageAnnouncementAsset.create({ data: { id, storeId: STORE, content: Buffer.from("x"), mimeType: "image/png" } });
+    await prisma.imageAnnouncementInsight.create({ data: { assetId: id, storeId: STORE, status: "READY", recognizedAt: new Date(), content: { hasEvent: true, otherText: "",
+      events: Array.from({ length: 6 }, (_, k) => ({ title: `第${n}-${k}場週年慶健康講座與手作活動`, dates: [`${Number(today.slice(0, 4)) + 1}-01-0${k + 1}`], yearPrinted: true,
+        timeText: "14:00–15:30", location: "竹北市科大一路80號門市二樓", signup: "請私訊店長報名，名額有限，額滿為止", priceText: "買10堂送2堂，每人限購2張",
+        notes: "活動包含健康新知、展店計劃介紹與週年慶小禮物" })) } } });
+    items.push({ id, startsOn: "", endsOn: "", enabled: true, displayMode: "original" });
+  }
+  await prisma.imageAnnouncementSet.create({ data: { storeId: STORE, items } });
+  // Five open customer requests (200-character summaries).
+  for (let n = 0; n < 5; n++) await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-linked"),
+    member: { customerId: "cust-a", userId: "cust-u", name: "王小明" }, category: "SPECIAL_REQUEST", summary: `需求${n}：${"希望門市協助安排無香精精油與較安靜的座位".repeat(9)}`.slice(0, 200), notify: notify as never });
+  // A full conversation context: three earlier exchanges of 500 characters each way.
+  for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_bookings", {}, "c1"))
+    .mockImplementationOnce(call("get_available_slots", { date: today }, "c2"))
+    .mockImplementationOnce(final("您今天有一筆預約，今天還有空位。", ["tool-my-bookings"]));
+  expect(await send("U-linked", "我今天的預約和今天還有哪些空位？", transport)).toBe("REPLIED");
+  const t = await turnLog();
+  expect(t).toMatchObject({ outcome: "ANSWER", requests: 3, failures: [] });
+  // The old 22,000-byte cap could not even send this turn's first request.
+  expect(t.maxInputBytes).toBeGreaterThan(22_000);
+  expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
+});
