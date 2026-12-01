@@ -117,8 +117,15 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
     const outcome = await database.$transaction(async (tx) => {
       // One requester at a time: a retry or two quick messages never create the same need twice.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-customer-request:${storeId}:${requesterKey}`}))`;
-      const open = await listOpenCustomerRequests(storeId, requesterKey, tx);
-      const target = input.updatesRequestId ? open.find((r) => r.id === input.updatesRequestId) : undefined;
+      let open = await listOpenCustomerRequests(storeId, requesterKey, tx);
+      let target = input.updatesRequestId ? open.find((r) => r.id === input.updatesRequestId) : undefined;
+      if (target) {
+        // Same row lock as a staff status change: whichever comes second sees the other's result, so a
+        // completed request is never silently updated and staff 處理歷程 is never overwritten.
+        const [locked] = await tx.$queryRaw<Array<{ status: string }>>`
+          SELECT status FROM public."StoreCustomerRequest" WHERE id=${target.id} AND "storeId"=${storeId} FOR UPDATE`;
+        if (!locked || locked.status === "DONE") { open = open.filter((r) => r.id !== target!.id); target = undefined; }
+      }
       if (target) {
         const before = await tx.storeCustomerRequest.findUniqueOrThrow({ where: { id: target.id }, select: { summary: true, preferredDate: true, people: true, revision: true, history: true, category: true } });
         if (before.summary === summary && before.preferredDate === preferredDate && before.people === people && before.category === category) {

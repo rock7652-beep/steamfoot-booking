@@ -256,6 +256,11 @@ it.skipIf(!enabled)("待處理 → 處理中 → 已完成 with 處理歷程 and
   expect(done).toMatchObject({ requestStatus: "DONE", handledByName: "店長" });
   expect(done.requestHistory?.[0].text).toBe("店長：處理中 → 已完成");
   expect(await listOpenCustomerRequests(STORE, mine.requesterKey)).toEqual([]);
+  // Marking a completed request unread changes reading only: it stays in history and out of the count (Codex P2).
+  const { markSteamfootStoreNotice } = await import("@/server/actions/steamfoot-store-notices");
+  expect(await markSteamfootStoreNotice({ storeId: STORE, id: done.id, handled: false, revision: done.revision })).toMatchObject({ success: true });
+  expect(await reminderItem(r.requestId)).toMatchObject({ item: undefined, count: 0 });
+  expect((await reminderItem(r.requestId, true)).item).toMatchObject({ requestStatus: "DONE", handledAt: null });
   // 重新開啟 brings it back.
   expect(await setStatus(r.requestId, "IN_PROGRESS")).toMatchObject({ requestStatus: "IN_PROGRESS" });
   expect((await reminderItem(r.requestId)).item).toMatchObject({ requestStatus: "IN_PROGRESS" });
@@ -302,4 +307,41 @@ it.skipIf(!enabled)("the reminder item keeps the complete request, even a 200-ch
   const r = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   if (!r.success) throw Error(r.error);
   expect(r.items.find((n) => n.kind === "REQUEST")?.customerName).toBe(`謝小姐（未綁定會員）｜特殊需求：${summary}（12/13・2 位）`);
+});
+
+it.skipIf(!enabled)("a customer update racing a staff completion never overwrites the 處理歷程 or edits a completed request (Codex P2)", async () => {
+  await seed();
+  const mine = { storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-guest"), notify: notify as never };
+  const r = await relayCustomerRequest({ ...mine, category: "EVENT_SIGNUP", summary: "12/13 週年慶想參加", preferredDate: "2026-12-13", people: 1 });
+  if (!r.requestRecorded) throw Error("not recorded");
+  const { item } = await reminderItem(r.requestId);
+  const { setCustomerRequestStatus } = await import("@/server/services/store-customer-requests");
+  // Staff complete it while holding the row; the customer's update arrives in the middle of that transaction.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let lockTaken!: () => void;
+  const locked = new Promise<void>((resolve) => { lockTaken = resolve; });
+  const staff = prisma.$transaction(async (tx) => {
+    await tx.$queryRawUnsafe(`SELECT id FROM "StoreCustomerRequest" WHERE id='${r.requestId}' FOR UPDATE`);
+    lockTaken();
+    await held;
+    await tx.$executeRawUnsafe(`UPDATE "StoreCustomerRequest" SET status='DONE',"statusChangedAt"=now(),"statusByName"='店長',revision=revision+1,
+      history=history||'[{"at":"2026-12-01T10:00:00.000Z","kind":"status","from":"PENDING","to":"DONE","by":"店長"}]'::jsonb WHERE id='${r.requestId}'`);
+  }, { timeout: 20_000 });
+  await locked;
+  const customer = relayCustomerRequest({ ...mine, category: "EVENT_SIGNUP", summary: "12/13 週年慶想參加，改為 2 位", preferredDate: "2026-12-13", people: 2, updatesRequestId: r.requestId });
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  release();
+  await staff;
+  const result = await customer;
+  // The completed request keeps the staff history and its content; the change becomes a new open request.
+  const original = await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: r.requestId } });
+  expect(original).toMatchObject({ status: "DONE", people: 1, summary: "12/13 週年慶想參加" });
+  expect(original.history).toEqual([expect.objectContaining({ kind: "status", to: "DONE" })]);
+  expect(result).toMatchObject({ requestRecorded: true, updated: false, alreadyRecorded: false });
+  expect(result.requestRecorded && result.requestId !== r.requestId).toBe(true);
+  expect((await listOpenCustomerRequests(STORE, mine.requesterKey)).map((o) => o.people)).toEqual([2]);
+  // The staff path itself also serialises: a stale revision after the change is refused.
+  expect(await setCustomerRequestStatus({ storeId: STORE, noticeId: item!.id.slice(8), status: "IN_PROGRESS", revision: item!.requestRevision!, actor: { id: "owner-u", name: "店長" } }))
+    .toEqual({ ok: false, error: "CONFLICT" });
 });

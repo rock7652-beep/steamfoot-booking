@@ -21,8 +21,8 @@ const REQUEST_ACTIONS:Record<StoreNoticeRequestStatus,Array<{to:StoreNoticeReque
  IN_PROGRESS:[{to:"DONE",label:"標為完成"},{to:"PENDING",label:"改回待處理"}],
  DONE:[{to:"IN_PROGRESS",label:"重新開啟"}],
 };
-/** An open customer request stays in 最新消息 (and the count) until staff complete it, read or not. */
-function openRequest(n:StoreNoticeItem){return n.kind==="REQUEST"&&!!n.requestStatus&&n.requestStatus!=="DONE";}
+/** A customer request's place follows its status, never its read state: open ones stay in 最新消息 (and the count), completed ones in history. */
+function statusPlacedRequest(n:StoreNoticeItem){return n.kind==="REQUEST"&&!!n.requestStatus;}
 function compactNotice(n:StoreNoticeItem){return n.kind==="RECEIVABLE"||n.kind==="PAYMENT"||n.kind==="LEAD"||n.kind==="SUPPORT"||n.kind==="VIP"||n.kind==="REMINDER"||n.kind==="DIGEST"||n.kind==="REQUEST";}
 export function StoreNoticeBell({storeId,namespace,initialEnabled=false,initialSummary,loadNotices,markNotice,markAllNotices,setRequestStatus,onViewTarget,closeOnViewTarget=false,targetLabel="查看預約",refreshKey=0,labels=STORE_NOTICE_LABELS}:{
  storeId:string;namespace:"course"|"steamfoot"|"beauty";initialEnabled?:boolean;
@@ -101,7 +101,7 @@ export function StoreNoticeBell({storeId,namespace,initialEnabled=false,initialS
  async function toggle(n:StoreNoticeItem) {
   if(busy.current||!canHandle)return;busy.current=true;generation.current++;reader.clear();setPending(n.id);setRowError({});setError("");setFeedback('');
   const previous=items,oldCount=count;const target=!n.handledAt;
-  const stays=openRequest(n);
+  const stays=statusPlacedRequest(n);
   const leavesSection=!stays&&(!handled&&target||handled&&!target&&noticeSection(new Date(n.publishedAt??n.createdAt))==='latest');
   setItems(list=>leavesSection?list.filter(i=>i.id!==n.id):list.map(i=>i.id===n.id?{...i,handledAt:target?new Date().toISOString():null}:i));if(!stays)setCount(c=>Math.max(0,c+(target?-1:1)));
   try{const r=await markNotice({storeId,id:n.id,handled:target,revision:n.revision});if(!mounted.current)return;
