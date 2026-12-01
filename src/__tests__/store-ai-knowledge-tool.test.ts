@@ -33,3 +33,17 @@ it("moves the largest long sources behind a read-only tool and lists them in an 
   // Only deferred topics can be read; nothing else is reachable through the tool.
   expect(JSON.parse((await tool.run({ topics: ["plans"] })).text)).toEqual({ error: "UNKNOWN_TOPIC" });
 });
+
+it("a batched read of every deferred topic at its cap fits the tool's result limit (Codex P2)", async () => {
+  const { steamfootTrialFaq } = await import("@/lib/steamfoot-trial-faq");
+  const { AI_BUTLER_KNOWLEDGE_FIELDS, AI_BUTLER_KNOWLEDGE_MAX } = await import("@/lib/ai-butler-settings");
+  const faq = steamfootTrialFaq({ storeLabel: "門市", where: "首次體驗預約頁" }).map((i) => `問：${i.question}\n答：${i.answer}`).join("\n");
+  const sources = [...core, src("store-intro", 4000), src("announcements", 3000), { id: "trial-faq", title: "首次體驗常見問題（官網）", url: "", text: faq },
+    ...AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => src(`note-${f.key}`, AI_BUTLER_KNOWLEDGE_MAX))];
+  const out = splitStoreKnowledge(sources);
+  const [tool] = out.tools;
+  const text = (await tool.run({ topics: out.deferredIds })).text;
+  expect(JSON.parse(text).map((t: { id: string }) => t.id).sort()).toEqual([...out.deferredIds].sort());
+  expect(text.length).toBeLessThanOrEqual(tool.maxResultChars!);
+  expect(tool.referenceOnly).toBe(true);
+});

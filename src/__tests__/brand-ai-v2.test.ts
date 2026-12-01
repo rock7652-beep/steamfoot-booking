@@ -273,3 +273,26 @@ it("shortens only long tool outputs when degrading (AI Core Framework §5)", asy
   expect(call.arguments).toHaveLength(5000); // arguments are never changed
   expect(compactToolResults([short])).toBe(false);
 });
+
+it("a reference lookup does not use the operational tool budget, and long results are cut with a marker (Codex P2)", async () => {
+  const { limitToolResult } = await import("@/server/services/brand-ai-provider");
+  const ran: string[] = [];
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async () => { ran.push(name); return { text: name === "knowledge" ? "K".repeat(12_000) : `{"ok":"${name}"}` }; }, ...extra });
+  const domain = { ...BRAND_DIALOGUE_DOMAIN,
+    tools: [tool("knowledge", { referenceOnly: true, maxResultChars: 16_000 }), tool("a"), tool("b"), tool("c")] };
+  const callOf = (name: string, i: number) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "function_call", name, arguments: "{}", call_id: `c${i}` }] });
+  const fake = vi.fn<typeof fetch>();
+  ["knowledge", "a", "b", "c"].forEach((name, i) => fake.mockResolvedValueOnce(callOf(name, i)));
+  fake.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] }));
+  await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+  expect(ran).toEqual(["knowledge", "a", "b", "c"]); // three operational calls remain after the knowledge read
+  const last = JSON.parse(String(fake.mock.calls.at(-1)![1]?.body));
+  const outputs = last.input.filter((i: { type?: string }) => i.type === "function_call_output");
+  expect(outputs[0].output).toHaveLength(12_000); // within the tool's own cap: nothing dropped
+  expect(limitToolResult("x".repeat(10), 4)).toMatch(/^xxxx…（內容過長，已截斷/);
+  expect(limitToolResult("short", 8000)).toBe("short");
+});

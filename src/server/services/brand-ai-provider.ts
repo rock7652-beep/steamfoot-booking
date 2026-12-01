@@ -108,7 +108,19 @@ export type AiDialogueTool = {
    * e.g. booking changes need a booking id that only the booking lookup returns. Never widens permissions.
    */
   requires?: string;
+  /** Longest result passed to the model (characters); longer results are cut with an explicit marker. Default 8,000. */
+  maxResultChars?: number;
+  /**
+   * Read-only reference lookup (e.g. on-demand store knowledge) that does not use the operational tool budget
+   * (MAX_TOOL_CALLS); at most once per turn, so moving knowledge out of the prompt never costs a booking step.
+   */
+  referenceOnly?: boolean;
 };
+const TRUNCATED_NOTE = "…（內容過長，已截斷；只依以上內容回答，未列出的部分不得推測）";
+/** Never cut a result silently: the model is told that the rest is missing. */
+export function limitToolResult(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max)}${TRUNCATED_NOTE}` : text;
+}
 /** A tool result longer than this is shortened when the next request would exceed the budget. */
 export const TOOL_RESULT_COMPACT_CHARS = 2000;
 /** Shortens every long tool output in place; true when anything changed. The full results stay server-side. */
@@ -117,7 +129,7 @@ export function compactToolResults(items: unknown[]) {
   for (const item of items) {
     const output = item as { type?: unknown; output?: unknown };
     if (output?.type === "function_call_output" && typeof output.output === "string" && output.output.length > TOOL_RESULT_COMPACT_CHARS) {
-      output.output = `${output.output.slice(0, TOOL_RESULT_COMPACT_CHARS)}…（內容過長，已截斷；只依以上內容回答，未列出的部分不得推測）`;
+      output.output = limitToolResult(output.output, TOOL_RESULT_COMPACT_CHARS);
       changed = true;
     }
   }
@@ -266,6 +278,7 @@ export async function selectBrandAiAnswer(
   const toolItems: unknown[] = [];
   const toolSources: BrandKnowledge[] = [];
   let toolCalls = 0;
+  let referenceCalls = 0;
   let compacted = false;
   try {
     const attempts: readonly (1 | 2)[] = dialogue && !evaluation?.firstAnswerOnly ? [1, 2] : [1];
@@ -440,8 +453,14 @@ export async function selectBrandAiAnswer(
               let outputText: string;
               let ok = false;
               try {
-                if (!tool || toolCalls >= MAX_TOOL_CALLS) throw new Error("TOOL_UNAVAILABLE");
-                toolCalls++;
+                if (!tool) throw new Error("TOOL_UNAVAILABLE");
+                if (tool.referenceOnly) {
+                  if (referenceCalls >= 1) throw new Error("TOOL_UNAVAILABLE");
+                  referenceCalls++;
+                } else {
+                  if (toolCalls >= MAX_TOOL_CALLS) throw new Error("TOOL_UNAVAILABLE");
+                  toolCalls++;
+                }
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
                 ok = true;
                 ranOk.add(tool.name);
@@ -453,7 +472,7 @@ export async function selectBrandAiAnswer(
               (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok });
               toolItems.push(
                 { type: "function_call", call_id: call.call_id, name: call.name, arguments: call.arguments },
-                { type: "function_call_output", call_id: call.call_id, output: outputText.slice(0, 8000) },
+                { type: "function_call_output", call_id: call.call_id, output: limitToolResult(outputText, tool?.maxResultChars ?? 8000) },
               );
             }
             followUp = true;

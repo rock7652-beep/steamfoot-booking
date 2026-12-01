@@ -35,6 +35,10 @@ export function splitStoreKnowledge(sources: BrandKnowledge[], budget = RESIDENT
     parameters: { type: "object", additionalProperties: false, required: ["topics"],
       properties: { topics: { type: "array", minItems: 1, maxItems: deferred.length, items: { type: "string", enum: deferred.map((s) => s.id) } } } },
     sourceId: "tool-store-knowledge",
+    // Every deferred topic at its cap fits (intro 4,000 + announcements 3,000 + notes 5×1,000 + FAQ + JSON), so a
+    // batched read never drops a topic; the budget check still compacts it when a turn would not fit (Codex P2).
+    maxResultChars: 16_000,
+    referenceOnly: true,
     run: async (args) => {
       const topics = (args as { topics?: unknown })?.topics;
       const wanted = Array.isArray(topics) ? deferred.filter((s) => topics.includes(s.id)) : [];
