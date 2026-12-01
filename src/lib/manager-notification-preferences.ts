@@ -25,9 +25,9 @@ export const MANAGER_NOTIFICATION_OPTIONS = [
   },
   {
     key: "support",
-    label: "要求真人客服",
+    label: "真人客服與顧客需求",
     group: "顧客需求",
-    description: "要求接手時通知；超過 30 分鐘未接手再提醒一次。",
+    description: "顧客要求真人接手，或 AI 數位管家轉達需要門市處理的需求（預約調整、活動報名、特殊需求等）時通知；真人客服超過 30 分鐘未接手再提醒一次。",
   },
   {
     key: "payment",
@@ -91,6 +91,8 @@ export const MANAGER_EVENT_PREFERENCE: Record<string, ManagerPreferenceKey> = {
   HUMAN_SUPPORT_FINAL_REMINDER: "support",
   // Store work by the AI butler follows the same recipients as human-support alerts.
   AI_BUTLER_BOOKING_CHANGE: "support",
+  // Customer needs the AI relayed (event sign-up, special requests…) reach the same recipients.
+  CUSTOMER_REQUEST: "support",
   TRANSFER_PENDING_CONFIRMATION: "payment",
   INCOMPLETE_SERVICE_REMINDER: "incomplete",
   DAILY_ACTION_DIGEST: "digest",

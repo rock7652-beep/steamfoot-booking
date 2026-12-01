@@ -87,6 +87,23 @@ type StoreManagerNotificationEvent =
       nextStep?: string;
     }
   | {
+      /** A customer need the store AI recorded for the store (not store work the AI did). */
+      type: "CUSTOMER_REQUEST";
+      eventKey: string;
+      storeId: string;
+      storeSlug: string;
+      requestId: string;
+      /** Set for a verified member: the item links to the customer. */
+      customerId?: string;
+      customerName: string;
+      categoryLabel: string;
+      summary: string;
+      preferredDate?: string;
+      people?: number;
+      /** A supplement or change to a request the store already has. */
+      updated: boolean;
+    }
+  | {
       type: "DAILY_ACTION_DIGEST";
       course?: boolean;
       eventKey: string;
@@ -160,6 +177,26 @@ export function buildStoreManagerNotificationMessage(
           `查看預約：${bookingUrl(event.storeSlug, event.bookingId)}`,
         ].join("\n"),
       }];
+
+    case "CUSTOMER_REQUEST": {
+      // Who, what they want, what the AI did (recorded only, nothing promised), what to do next.
+      const when = [event.preferredDate ? `希望日期：${bookingDayLabel(event.preferredDate)}` : "", event.people ? `${event.people} 位` : ""].filter(Boolean).join("・");
+      return [{
+        type: "text",
+        text: [
+          `${event.updated ? "顧客需求更新" : "顧客需求"}｜${event.categoryLabel}`,
+          "",
+          `顧客：${event.customerName}${event.customerId ? "" : "（尚未綁定會員）"}`,
+          `需求：${event.summary}`,
+          ...(when ? [when] : []),
+          "AI 已記錄需求，未承諾任何結果",
+          `下一步：${event.customerId ? "請與顧客聯繫確認" : "請在 LINE 官方帳號與顧客聯繫確認"}`,
+          "",
+          event.customerId ? `查看顧客：${managerUrl(event.storeSlug, `/customers/${encodeURIComponent(event.customerId)}`)}`
+            : `查看門市提醒：${managerUrl(event.storeSlug, "")}`,
+        ].join("\n"),
+      }];
+    }
 
     case "DIGITAL_BUTLER_LEAD_CREATED":
       return [{

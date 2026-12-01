@@ -2,6 +2,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useCourseDraftGuard } from "@/components/admin/use-course-draft-guard";
 import { announcementImageUrl, announcementStatus, type AnnouncementDisplayMode, type AnnouncementSnapshot, type ImageAnnouncement } from "@/lib/image-announcements";
+import { readAnnouncementInsights, reRecognizeAnnouncement, setAnnouncementCited, type AnnouncementInsightsResult, type AnnouncementInsightView } from "@/server/actions/announcement-insights";
+import { AnnouncementAiInsight } from "./ai-insight";
 
 type Draft = Omit<ImageAnnouncement, "displayMode"> & { displayMode: AnnouncementDisplayMode; file?: File; url: string; notice?: string };
 const button = "min-h-11 min-w-11 rounded-lg border border-earth-200 px-3 text-sm disabled:opacity-40";
@@ -42,6 +44,27 @@ export function ImageAnnouncementManager({ initial, storeId, storeSlug, canManag
   const input = useRef<HTMLInputElement>(null);
   const replacement = useRef<string | null>(null);
   useEffect(() => () => { urls.current.forEach(url => URL.revokeObjectURL(url)); }, []);
+  // What the store AI read from each saved image (only when the store AI is on). Refreshed while reading.
+  const [insights, setInsights] = useState<{ enabled: boolean; items: AnnouncementInsightView[] }>({ enabled: false, items: [] });
+  const [insightBusy, setInsightBusy] = useState(false);
+  const [insightRound, setInsightRound] = useState(0);
+  function applyInsights(r: AnnouncementInsightsResult) { if (r.success && r.storeId === storeId) setInsights({ enabled: r.enabled, items: r.items }); else if (!r.success) setError(r.error); }
+  useEffect(() => {
+    let live = true, polls = 0, timer: ReturnType<typeof setTimeout> | undefined;
+    const tick = async () => {
+      const r = await readAnnouncementInsights({ storeId }).catch(() => null);
+      if (!live || !r?.success || r.storeId !== storeId) return;
+      setInsights({ enabled: r.enabled, items: r.items });
+      const waiting = r.enabled && saved.items.some(item => ["顯示中", "排程中"].includes(announcementStatus(item)) && !r.items.some(i => i.assetId === item.id && i.status !== "PENDING"));
+      if (waiting && ++polls < 24) timer = setTimeout(tick, 5000);
+    };
+    void tick();
+    return () => { live = false; if (timer) clearTimeout(timer); };
+  }, [storeId, saved, insightRound]);
+  async function insightAction(run: () => Promise<AnnouncementInsightsResult>) {
+    setInsightBusy(true); setError("");
+    try { applyInsights(await run()); setInsightRound(v => v + 1); } catch { setError("操作失敗，請重試"); } finally { setInsightBusy(false); }
+  }
   useCourseDraftGuard(dirty, pending);
   function changed(next: Draft[]) { setItems(next); setDirty(true); setMessage(""); setError(""); }
   function patch(id: string, values: Partial<Draft>) { changed(items.map(item => item.id === id ? { ...item, ...values } : item)); }
@@ -127,6 +150,11 @@ export function ImageAnnouncementManager({ initial, storeId, storeSlug, canManag
             {item.startsOn && item.endsOn && item.endsOn < item.startsOn && <p className="text-sm text-red-700">下架日期不可早於上架日期</p>}
             <div className="flex items-center justify-between gap-2"><label className="flex min-h-9 items-center gap-2 text-sm"><input type="checkbox" checked={item.enabled} onChange={event => patch(item.id, { enabled: event.target.checked })} />啟用</label><button type="button" className={`${button} min-h-9 text-red-700`} onClick={() => { if (confirm("刪除此圖片？儲存後將從本店首頁移除，無法復原。")) { changed(items.filter(row => row.id !== item.id)); setEditing(null); } }}>刪除圖片</button></div>
           </fieldset>}
+          {insights.enabled && saved.items.some(savedItem => savedItem.id === item.id && !item.file) && <AnnouncementAiInsight
+            insight={insights.items.find(i => i.assetId === item.id)} canManage={canManage} busy={insightBusy || pending}
+            shown={announcementStatus(saved.items.find(savedItem => savedItem.id === item.id)!) === "顯示中"}
+            onRecognize={() => void insightAction(() => reRecognizeAnnouncement({ storeId, assetId: item.id }))}
+            onCite={cited => void insightAction(() => setAnnouncementCited({ storeId, assetId: item.id, cited }))} />}
         </div>
       </article>)}
     </div>

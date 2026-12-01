@@ -63,6 +63,8 @@ export async function runStoreAiTrial(input: {
   unverifiedNote?: string;
   /** Channel tools for any customer of this channel (e.g. handing over to a person on LINE). */
   channelTools?: AiDialogueTool[];
+  /** Server-built context for this customer (e.g. their needs the store has not handled yet). */
+  contextSources?: { id: string; title: string; text: string }[];
 }): Promise<StoreAiTrialResult & { logId: string }> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
@@ -98,7 +100,8 @@ export async function runStoreAiTrial(input: {
       session: verified.session, database, notify: verified.notify }) : []),
   ];
   const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
-    text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" }];
+    text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
+    ...(input.contextSources ?? []).map((s) => ({ ...s, url: "" }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   const answer = await selectBrandAiAnswer(
     message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,

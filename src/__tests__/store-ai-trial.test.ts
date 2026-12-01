@@ -48,9 +48,21 @@ it("says a person or the store was told only when a tool actually did it this tu
   const notified = { id: "tool-store-request", title: "通知", url: "", text: JSON.stringify({ bookingChanged: false, managerNotified: true }) };
   expect(parseStoreDialogue(answer("好的，已幫您轉給店長。", { sourceIds: ["tool-human-support"] }), [...sources, handed], "")).not.toBeNull();
   expect(parseStoreDialogue(answer("好的，已幫您通知店長，原預約維持不變。", { sourceIds: ["tool-store-request"] }), [...sources, notified], "")).not.toBeNull();
+  // A recorded customer need backs "已轉給門市" even when the LINE push failed (recording and pushing are judged separately).
+  const recorded = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: true, managerNotified: false }) };
+  expect(parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: ["tool-customer-request"] }), [...sources, recorded], "")).not.toBeNull();
+  const failed = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: false, error: "FAILED" }) };
+  expect(() => parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: [] }), [...sources, failed], "")).toThrow("OPERATION_CLAIM");
+  // Seen with the real model: 「已轉請竹北店確認」 / 「已請門市確認」 without any tool call is a false claim.
+  for (const text of ["已轉請竹北店確認這項優惠，確認前請以門市回覆為準。", "已請門市確認後回覆您。", "已請竹北店確認名額。"])
+    expect(() => parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "")).toThrow("OPERATION_CLAIM");
+  expect(parseStoreDialogue(answer("建議您直接詢問門市確認。", { sourceIds: [] }), sources, "")).not.toBeNull();
   // Without a validated answer the reply reports the real result, never the generic "cannot hand over".
   expect(storeFallbackReply([JSON.stringify({ managerNotified: true })], true)).toContain("已幫您通知店長");
   expect(storeFallbackReply([JSON.stringify({ handedOver: true })], true)).toContain("已幫您轉給門市人員");
+  // A recorded customer need: the store has it even when its LINE notice failed; nothing is promised.
+  expect(storeFallbackReply([JSON.stringify({ requestRecorded: true, managerNotified: false })], true)).toBe("好的，已幫您把需求轉給門市，門市確認後會再與您聯繫；目前尚未確認結果。");
+  expect(storeFallbackReply([JSON.stringify({ requestRecorded: false, error: "FAILED" })], true)).not.toContain("已幫您");
   expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true)).not.toContain("已幫您");
   // A refused handover is not offered again; a completed change outranks an earlier manager notice.
   expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true)).not.toContain("找真人");

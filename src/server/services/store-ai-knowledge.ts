@@ -1,6 +1,8 @@
 import "server-only";
 import { resolvePublicTrialLiffConfig } from "@/lib/liff/public-trial-config";
 import { resolveCentralMemberLiffIdForStore } from "@/lib/liff/central-member-config";
+import { steamfootTrialFaq } from "@/lib/steamfoot-trial-faq";
+import { activeAnnouncementKnowledge } from "./announcement-knowledge";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { parseBusinessPeriods } from "@/lib/business-periods";
@@ -29,7 +31,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   const today = toLocalDateStr();
   const until = addTaiwanDuration(today, 30, "DAY");
   const [store, shop, hours, special, plans] = await Promise.all([
-    database.store.findUnique({ where: { id: storeId }, select: { name: true, slug: true } }),
+    database.store.findUnique({ where: { id: storeId }, select: { name: true, slug: true, industryModule: true } }),
     database.shopConfig.findUnique({
       where: { storeId },
       select: { shopName: true, shopPhone: true, address: true, lineOfficialId: true, bookingWindowDays: true, bookableUntilDate: true, bookingOpensAt: true,
@@ -115,6 +117,18 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可直接預約、查詢方案）：https://liff.line.me/${memberLiff}` : null,
   ].filter(Boolean);
   if (entries.length) sources.push(source("entries", "官方預約與會員入口", entries.join("\n")));
+
+  // The first-trial questions the public trial page already answers (duration, group size, payment…),
+  // from the same shared source as that page, so the store never types them again.
+  if (store?.industryModule === "STEAMFOOT" && shop?.trialEnabled) {
+    sources.push(source("trial-faq", "首次體驗常見問題（官網）", steamfootTrialFaq({ storeLabel: shop.shopName && shop.shopName !== "蒸足" ? shop.shopName : "門市", where: "首次體驗預約頁" })
+      .map((item) => `問：${item.question}\n答：${item.answer}`).join("\n")));
+  }
+
+  // Events and notices read from the store's own image announcements (only those shown right now,
+  // events not yet over, not stopped by the store). Image text is data, read once in the background.
+  const announcements = await activeAnnouncementKnowledge(storeId, database).catch(() => null);
+  if (announcements) sources.push(source("announcements", "門市公告（由圖片公告辨識，可能有誤）", announcements));
 
   for (const field of AI_BUTLER_KNOWLEDGE_FIELDS) {
     const text = settings.knowledge[field.key];

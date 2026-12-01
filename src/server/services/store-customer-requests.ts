@@ -1,0 +1,223 @@
+import "server-only";
+import { createHash, randomUUID } from "node:crypto";
+import { prisma } from "@/lib/db";
+import { getUserProfile } from "@/lib/line";
+import { recordDigitalManagerNotice } from "./digital-manager-notices";
+import { recordOperationAudit } from "./operation-audit";
+import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
+
+/**
+ * Customer needs the store AI cannot complete itself and relays to the store: event sign-up,
+ * promotion questions, special requests, refunds or complaints, anything else for a person.
+ * Shared by every industry module: it needs only the store and the requester, never a
+ * module's booking rules. The reminder-center item is the existing DigitalManagerNotice.
+ */
+import { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_STATUSES, type CustomerRequestCategory, type CustomerRequestStatus } from "@/lib/customer-request-categories";
+export { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_STATUSES, type CustomerRequestCategory, type CustomerRequestStatus };
+
+/** At most this many needs open per requester: the AI cannot flood the store's reminders. */
+const MAX_OPEN_PER_REQUESTER = 5;
+/** Content updates and status changes kept per request (the 處理歷程); the oldest drop off. */
+const HISTORY_MAX = 20;
+
+/**
+ * Lifecycle (shared presentation: 待處理 / 處理中 / 已完成). Only staff change it, in the reminder center.
+ * 「標為已讀」 only records that the notice was seen; it never completes a request.
+ */
+export type CustomerRequestHistoryEntry =
+  | { at: string; kind?: "update"; summary: string; preferredDate: string | null; people: number | null }
+  | { at: string; kind: "status"; from: CustomerRequestStatus; to: CustomerRequestStatus; by: string };
+
+export function appendCustomerRequestHistory(history: unknown, entry: CustomerRequestHistoryEntry) {
+  return [...(Array.isArray(history) ? history : []), entry].slice(-HISTORY_MAX);
+}
+
+export function customerRequestEventKey(id: string) {
+  return `customer-request:${id}`;
+}
+
+const normalize = (text: string) => text.normalize("NFKC").toLowerCase().replace(/[\s\p{P}\p{S}]+/gu, "");
+
+/** Identity of the need itself: the same need retried is recognised; different needs never merge. */
+export function customerRequestNeedKey(category: string, summary: string, preferredDate?: string | null) {
+  return createHash("sha256").update(`${category}\0${normalize(summary)}\0${preferredDate ?? ""}`).digest("hex");
+}
+
+export type OpenCustomerRequest = {
+  id: string; category: CustomerRequestCategory; summary: string; preferredDate: string | null; people: number | null;
+  status: Exclude<CustomerRequestStatus, "DONE">; createdAt: Date;
+};
+
+/**
+ * This requester's needs the store has not completed (待處理 or 處理中), however old: an open request
+ * stays in the reminder center until staff complete it, so it always has a completion path.
+ */
+export async function listOpenCustomerRequests(
+  storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma,
+): Promise<OpenCustomerRequest[]> {
+  return database.$queryRaw<OpenCustomerRequest[]>`
+    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt"
+    FROM public."StoreCustomerRequest" r
+    WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND r.status<>'DONE'
+    ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
+}
+
+/** Plain text for the AI's context: lets a follow-up update its own need instead of opening another. */
+export function describeOpenCustomerRequests(open: OpenCustomerRequest[]) {
+  if (!open.length) return "";
+  return open.map((r) => `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}`
+    + `｜門市${CUSTOMER_REQUEST_STATUSES[r.status] ?? "待處理"}`
+    + `${r.preferredDate ? `｜希望日期 ${r.preferredDate}` : ""}${r.people ? `｜${r.people} 位` : ""}`).join("\n");
+}
+
+export type RelayCustomerRequestInput = {
+  storeId: string; storeSlug: string; requesterKey: string;
+  /** Raw LINE user, used only to read the display name for a new non-member request; never stored. */
+  lineUserId?: string;
+  member?: { customerId: string; userId: string | null; name: string } | null;
+  category: CustomerRequestCategory; summary: string; preferredDate?: string | null; people?: number | null;
+  /** Set by the AI when the customer adds to or changes a need the store already has. */
+  updatesRequestId?: string | null;
+  database?: typeof prisma; notify?: typeof notifyStoreManagerOnLine;
+  profile?: typeof getUserProfile;
+};
+
+export type RelayCustomerRequestResult =
+  | { requestRecorded: true; requestId: string; updated: boolean; alreadyRecorded: boolean; managerNotified: boolean }
+  | { requestRecorded: false; error: "INVALID_REQUEST" | "TOO_MANY_OPEN_REQUESTS" | "FAILED" };
+
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+async function displayNameFor(input: RelayCustomerRequestInput) {
+  if (input.member) return input.member.name.slice(0, 60);
+  if (!input.lineUserId) return null;
+  const read = input.profile ?? getUserProfile;
+  const profile = await read(input.storeId, input.lineUserId, { signal: AbortSignal.timeout(2_000) }).catch(() => null);
+  return profile?.displayName?.trim().slice(0, 60) || null;
+}
+
+/**
+ * Record (or update) one customer need and tell the store. Recording and the LINE notice are
+ * judged separately: the customer may be told the store has the request only when it is
+ * recorded; a failed notice never undoes it (the reminder center still shows it).
+ */
+export async function relayCustomerRequest(input: RelayCustomerRequestInput): Promise<RelayCustomerRequestResult> {
+  const { storeId, requesterKey, database = prisma, notify = notifyStoreManagerOnLine } = input;
+  const summary = input.summary.normalize("NFC").replace(/\s+/g, " ").trim().slice(0, 200);
+  const category = input.category;
+  const preferredDate = input.preferredDate && DATE.test(input.preferredDate) && !Number.isNaN(Date.parse(input.preferredDate)) ? input.preferredDate : null;
+  const people = Number.isInteger(input.people) && input.people! >= 1 && input.people! <= 50 ? input.people! : null;
+  if (!summary || !(category in CUSTOMER_REQUEST_CATEGORIES) || !/^[a-f0-9]{64}$/.test(requesterKey)) {
+    return { requestRecorded: false, error: "INVALID_REQUEST" };
+  }
+  const needKey = customerRequestNeedKey(category, summary, preferredDate);
+  try {
+    // Display name lookup is outside the transaction (a slow LINE call never holds the lock).
+    const displayName = input.updatesRequestId ? null : await displayNameFor(input);
+    const outcome = await database.$transaction(async (tx) => {
+      // One requester at a time: a retry or two quick messages never create the same need twice.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-customer-request:${storeId}:${requesterKey}`}))`;
+      let open = await listOpenCustomerRequests(storeId, requesterKey, tx);
+      let target = input.updatesRequestId ? open.find((r) => r.id === input.updatesRequestId) : undefined;
+      if (target) {
+        // Same row lock as a staff status change: whichever comes second sees the other's result, so a
+        // completed request is never silently updated and staff 處理歷程 is never overwritten.
+        const [locked] = await tx.$queryRaw<Array<{ status: string }>>`
+          SELECT status FROM public."StoreCustomerRequest" WHERE id=${target.id} AND "storeId"=${storeId} FOR UPDATE`;
+        if (!locked || locked.status === "DONE") { open = open.filter((r) => r.id !== target!.id); target = undefined; }
+      }
+      if (target) {
+        const before = await tx.storeCustomerRequest.findUniqueOrThrow({ where: { id: target.id }, select: { summary: true, preferredDate: true, people: true, revision: true, history: true, category: true } });
+        if (before.summary === summary && before.preferredDate === preferredDate && before.people === people && before.category === category) {
+          return { id: target.id, updated: false, alreadyRecorded: true, revision: before.revision };
+        }
+        // The previous content is kept with the status changes (處理歷程); the status itself is untouched.
+        const history = appendCustomerRequestHistory(before.history,
+          { at: new Date().toISOString(), kind: "update", summary: before.summary, preferredDate: before.preferredDate, people: before.people });
+        const row = await tx.storeCustomerRequest.update({ where: { id: target.id },
+          data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 } }, select: { revision: true } });
+        // The same reminder item comes back to the top as unread; the request keeps its status (待處理 or 處理中).
+        await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "publishedAt"=now(),"readAt"=NULL,"readById"=NULL,"readByName"=NULL,revision=revision+1,"updatedAt"=now()
+          WHERE "storeId"=${storeId} AND "eventKey"=${customerRequestEventKey(target.id)} AND "handledAt" IS NULL`;
+        return { id: target.id, updated: true, alreadyRecorded: false, revision: row.revision };
+      }
+      const same = open.find((r) => customerRequestNeedKey(r.category, r.summary, r.preferredDate) === needKey);
+      if (same) return { id: same.id, updated: false, alreadyRecorded: true, revision: 0 };
+      if (open.length >= MAX_OPEN_PER_REQUESTER) return null;
+      const id = randomUUID();
+      await tx.storeCustomerRequest.create({ data: {
+        id, storeId, requesterKey, customerId: input.member?.customerId ?? null, displayName,
+        category, summary, preferredDate, people, needKey,
+      } });
+      await recordDigitalManagerNotice(tx, { storeId, eventKey: customerRequestEventKey(id), eventType: "CUSTOMER_REQUEST", targetId: id });
+      return { id, updated: false, alreadyRecorded: false, revision: 0 };
+    });
+    if (!outcome) return { requestRecorded: false, error: "TOO_MANY_OPEN_REQUESTS" };
+    if (outcome.alreadyRecorded) return { requestRecorded: true, requestId: outcome.id, updated: false, alreadyRecorded: true, managerNotified: false };
+
+    if (input.member?.userId) {
+      await recordOperationAudit({ actorUserId: input.member.userId, storeId, module: "STEAM", targetType: "StoreCustomerRequest",
+        targetId: outcome.id, action: "AUTO_AI_CUSTOMER_REQUEST",
+        summary: `${CUSTOMER_REQUEST_CATEGORIES[category]}：${summary}`.slice(0, 200), after: { updated: outcome.updated } }, database).catch(() => undefined);
+    }
+    const request = await database.storeCustomerRequest.findUniqueOrThrow({ where: { id: outcome.id }, select: { displayName: true, customerId: true } });
+    const sent = await notify({
+      type: "CUSTOMER_REQUEST", storeId, storeSlug: input.storeSlug, requestId: outcome.id,
+      eventKey: outcome.updated ? `${customerRequestEventKey(outcome.id)}:r${outcome.revision}` : customerRequestEventKey(outcome.id),
+      ...(request.customerId ? { customerId: request.customerId } : {}),
+      customerName: request.displayName ?? "LINE 顧客", categoryLabel: CUSTOMER_REQUEST_CATEGORIES[category], summary,
+      ...(preferredDate ? { preferredDate } : {}), ...(people ? { people } : {}), updated: outcome.updated,
+    }).catch(() => ({ status: "failed" as const }));
+    return { requestRecorded: true, requestId: outcome.id, updated: outcome.updated, alreadyRecorded: false, managerNotified: sent.status === "sent" };
+  } catch (error) {
+    console.error("[StoreCustomerRequest] relay failed", { storeId, error: error instanceof Error ? error.message : "unknown" });
+    return { requestRecorded: false, error: "FAILED" };
+  }
+}
+
+/** Completed requests are removed 180 days after completion by the existing AI memory cleanup; open ones are never removed. */
+export async function purgeHandledCustomerRequests(database = prisma, olderThanDays = 180) {
+  return database.$executeRaw`DELETE FROM public."StoreCustomerRequest"
+    WHERE status='DONE' AND "statusChangedAt" < now() - make_interval(days => ${olderThanDays}::int)`;
+}
+
+export type SetCustomerRequestStatusResult =
+  | { ok: true; status: CustomerRequestStatus; revision: number; statusChangedAt: Date; statusByName: string }
+  | { ok: false; error: "NOT_FOUND" | "CONFLICT" | "UNCHANGED" };
+
+/**
+ * Staff move a request between 待處理 / 處理中 / 已完成 from its reminder item. `revision` is the request's
+ * revision the staff member saw: a customer update in between is a conflict, never silently completed.
+ * Completing also marks the reminder read (seen); reading alone never completes.
+ */
+export async function setCustomerRequestStatus(input: {
+  storeId: string; noticeId: string; status: CustomerRequestStatus; revision: number;
+  actor: { id: string; name: string | null };
+}, database = prisma): Promise<SetCustomerRequestStatusResult> {
+  const { storeId, noticeId, status, revision, actor } = input;
+  if (!(status in CUSTOMER_REQUEST_STATUSES)) return { ok: false, error: "NOT_FOUND" };
+  const by = (actor.name ?? "門市人員").slice(0, 60);
+  return database.$transaction(async (tx) => {
+    const [found] = await tx.$queryRaw<Array<{ id: string; status: CustomerRequestStatus; revision: number; history: unknown; summary: string; category: string }>>`
+      SELECT r.id, r.status, r.revision, r.history, r.summary, r.category FROM public."DigitalManagerNotice" n
+      JOIN public."StoreCustomerRequest" r ON r."storeId"=n."storeId" AND n."eventKey"='customer-request:'||r.id
+      WHERE n."storeId"=${storeId} AND n.id=${noticeId} AND n."eventType"='CUSTOMER_REQUEST' FOR UPDATE OF r`;
+    if (!found) return { ok: false, error: "NOT_FOUND" } as const;
+    if (found.revision !== revision) return { ok: false, error: "CONFLICT" } as const;
+    if (found.status === status) return { ok: false, error: "UNCHANGED" } as const;
+    const now = new Date();
+    const history = appendCustomerRequestHistory(found.history, { at: now.toISOString(), kind: "status", from: found.status, to: status, by });
+    const row = await tx.storeCustomerRequest.update({ where: { id: found.id },
+      data: { status, statusChangedAt: now, statusById: actor.id, statusByName: by, history, revision: { increment: 1 } },
+      select: { revision: true } });
+    if (status === "DONE") {
+      await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "readAt"=${now},"readById"=${actor.id},"readByName"=${by},revision=revision+1,"updatedAt"=now()
+        WHERE "storeId"=${storeId} AND id=${noticeId} AND "readAt" IS NULL`;
+    }
+    await recordOperationAudit({ actorUserId: actor.id, actorNameSnapshot: actor.name, storeId, module: "STEAM", targetType: "StoreCustomerRequest",
+      targetId: found.id, action: "SET_CUSTOMER_REQUEST_STATUS",
+      summary: `顧客需求${CUSTOMER_REQUEST_STATUSES[found.status]}→${CUSTOMER_REQUEST_STATUSES[status]}：${found.summary}`.slice(0, 200),
+      before: { status: found.status }, after: { status } }, tx);
+    return { ok: true, status, revision: row.revision, statusChangedAt: now, statusByName: by } as const;
+  });
+}

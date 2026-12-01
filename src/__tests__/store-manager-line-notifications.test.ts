@@ -256,4 +256,17 @@ describe("AI butler manager notice", () => {
       "查看預約：https://www.steamfoot.com/s/zhubei/admin/dashboard/bookings?bookingId=bk"]);
     expect(message.text).not.toContain("操作者");
   });
+
+  it("a customer need: category, who (non-member marked), what, recorded only, next step, where to look", async () => {
+    const { buildStoreManagerNotificationMessage } = await import("@/server/services/store-manager-line-notifications");
+    const [guest] = buildStoreManagerNotificationMessage({ type: "CUSTOMER_REQUEST", eventKey: "customer-request:r1", storeId: "s", storeSlug: "zhubei",
+      requestId: "r1", customerName: "謝小姐", categoryLabel: "活動報名", summary: "12/13 週年慶想參加", preferredDate: "2026-12-13", people: 2, updated: false });
+    expect(guest.text.split("\n")).toEqual(["顧客需求｜活動報名", "", "顧客：謝小姐（尚未綁定會員）", "需求：12/13 週年慶想參加",
+      "希望日期：12/13・2 位", "AI 已記錄需求，未承諾任何結果", "下一步：請在 LINE 官方帳號與顧客聯繫確認", "",
+      "查看門市提醒：https://www.steamfoot.com/s/zhubei/admin/dashboard"]);
+    const [member] = buildStoreManagerNotificationMessage({ type: "CUSTOMER_REQUEST", eventKey: "customer-request:r2:r1", storeId: "s", storeSlug: "zhubei",
+      requestId: "r2", customerId: "c1", customerName: "王小明", categoryLabel: "特殊需求", summary: "想指定女性技師", updated: true });
+    expect(member.text.split("\n")).toEqual(["顧客需求更新｜特殊需求", "", "顧客：王小明", "需求：想指定女性技師",
+      "AI 已記錄需求，未承諾任何結果", "下一步：請與顧客聯繫確認", "", "查看顧客：https://www.steamfoot.com/s/zhubei/admin/dashboard/customers/c1"]);
+  });
 });
