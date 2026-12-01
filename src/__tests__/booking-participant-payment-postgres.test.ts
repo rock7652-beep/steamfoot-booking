@@ -62,9 +62,14 @@ function client(connection: { query: PGlite["query"] }): Prisma.TransactionClien
     transactionAuditLog: { create: async () => ({ id: randomUUID() }) },
     transaction: {
       count: async ({ where }: { where: { refundOfTransactionId: string } }) => (await connection.query<{n:number}>(`SELECT count(*)::int AS n FROM "Transaction" WHERE "refundOfTransactionId"=$1 AND status='SUCCESS'`,[where.refundOfTransactionId])).rows[0].n,
-      findFirst: async ({ where }: { where: { id: string; storeId: string; customerId: string | null } }) =>
-        (await connection.query(`SELECT id, amount, "paymentMethod", note FROM "Transaction" WHERE id=$1 AND "storeId"=$2 AND "customerId" IS NOT DISTINCT FROM $3
-        AND status='SUCCESS' AND "paymentStatus"='SUCCESS' AND "refundAmount"=0`, [where.id, where.storeId, where.customerId])).rows[0] ?? null,
+      findFirst: async ({ where }: { where: Prisma.TransactionWhereInput }) => {
+        const owners = where.OR ?? [where];
+        const matches = owners.map((owner, index) =>
+          `("customerId" IS NOT DISTINCT FROM $${index * 2 + 3} AND ($${index * 2 + 4}::text IS NULL OR "unregisteredParticipantId" = $${index * 2 + 4}))`);
+        return (await connection.query(`SELECT id, amount, "paymentMethod", note FROM "Transaction" WHERE id=$1 AND "storeId"=$2
+          AND (${matches.join(" OR ")}) AND status='SUCCESS' AND "paymentStatus"='SUCCESS' AND "refundAmount"=0`,
+        [where.id, where.storeId, ...owners.flatMap(owner => [owner.customerId, owner.unregisteredParticipantId ?? null])])).rows[0] ?? null;
+      },
       findMany: async ({ where }: { where: { storeId: string; bookingId: string; customerId: string; customerPlanWalletId: string } }) =>
         (await connection.query(`SELECT id,amount FROM "Transaction" WHERE "storeId"=$1 AND "bookingId"=$2 AND "customerId" IS NOT DISTINCT FROM $3 AND "customerPlanWalletId"=$4 AND "transactionType"='SESSION_DEDUCTION' AND status='SUCCESS'`,[where.storeId,where.bookingId,where.customerId,where.customerPlanWalletId])).rows,
       updateMany: async ({where}: {where:{id:string}}) => ({count:(await connection.query(`UPDATE "Transaction" SET status='VOIDED' WHERE id=$1 AND status='SUCCESS'`,[where.id])).affectedRows}),
@@ -95,10 +100,14 @@ beforeAll(async () => {
   await db.exec(readFileSync("docs/sql/booking-participants-draft.sql", "utf8"));
   await db.exec(readFileSync("docs/sql/booking-participants-lifecycle-upgrade.sql", "utf8"));
   await db.exec(readFileSync("docs/sql/booking-unregistered-participant-payment-upgrade.sql", "utf8"));
+  const paidCompanionUpgrade = readFileSync("docs/sql/booking-paid-companion-identity-upgrade.sql", "utf8");
+  await db.exec(paidCompanionUpgrade);
+  await db.exec(paidCompanionUpgrade);
   await db.exec(readFileSync("docs/sql/booking-participants-companion-removal-upgrade.sql", "utf8"));
 });
 beforeEach(async () => {
   await db.exec(readFileSync("docs/sql/booking-unregistered-participant-payment-upgrade.sql", "utf8"));
+  await db.exec(readFileSync("docs/sql/booking-paid-companion-identity-upgrade.sql", "utf8"));
   await db.exec(readFileSync("docs/sql/booking-participants-companion-removal-upgrade.sql", "utf8"));
   vi.resetAllMocks(); h.capacity = 4;
   h.snapshot.mockResolvedValue({}); h.award.mockResolvedValue(undefined);
@@ -333,6 +342,33 @@ describe("select, complete, restore and cancel are separate participant operatio
       { status: "VOIDED", customerId: null, unregisteredParticipantId: companion.id },
     ]);
     expect(h.award).not.toHaveBeenCalled();
+  });
+  it("links the restored paid companion once without rewriting or duplicating the receipt", async () => {
+    vi.stubEnv("BOOKING_UNREGISTERED_PARTICIPANTS_ENABLED", "true");
+    const [primary, companion] = await init();
+    await collect(primary.id);
+    const original = await collect(companion.id);
+    await restore((await init())[1]);
+    const pending = (await init())[1];
+    await expect(db.query(`UPDATE "BookingParticipant" SET "customerId"='guest', revision=revision+1 WHERE id=$1`,
+      [pending.id])).rejects.toThrow(/Collection must belong/);
+    const input = { ...operation(pending), customerId: "guest", actor: { id: "operator" } };
+    const link = () => db.transaction(tx => linkBookingParticipantCustomer(client(tx), input));
+    await link();
+    await link();
+    const linked = (await init())[1];
+    expect(linked).toMatchObject({ id: companion.id, customerId: "guest", status: "PENDING", revision: pending.revision + 1 });
+    expect((await db.query(`SELECT action FROM "AuditLog" WHERE action='LINK_PAID_BOOKING_COMPANION'`)).rows).toHaveLength(1);
+    await db.transaction(tx => completePreviouslyPaidParticipant(client(tx), operation(linked)));
+    expect((await init())[1]).toMatchObject({ customerId: "guest", status: "COMPLETED" });
+    expect(await collect(companion.id)).toMatchObject({ transactionId: original.transactionId, created: false });
+    expect((await db.query(`SELECT id, amount, "customerId", "unregisteredParticipantId" FROM "Transaction"
+      WHERE "unregisteredParticipantId"=$1`, [companion.id])).rows).toEqual([
+      { id: original.transactionId, amount: 499, customerId: null, unregisteredParticipantId: companion.id },
+    ]);
+    expect(h.payment).toHaveBeenCalledTimes(2);
+    expect(h.award).toHaveBeenCalledTimes(1);
+    await db.query(`UPDATE "Transaction" SET status='VOIDED' WHERE id=$1`, [original.transactionId]);
   });
   it("paid trial restoration retains cash and re-completion never collects twice", async () => {
     await db.exec(`UPDATE "Booking" SET people=1`); const [person] = await init(); await collect(person.id);
