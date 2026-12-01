@@ -69,12 +69,16 @@ export async function readTeacherFeeSeats(tx: Pick<Prisma.TransactionClient, "$q
     if(discountedBasis&&discountedBasis.lessons>0)originalUnitPrice=discountedBasis.total/discountedBasis.lessons;
     const seats = grouped.get(row.sessionId) ?? [];
     const charge = courseChargeSnapshot.safeParse(row.chargeSnapshot);
-    const trialCharge = row.bookingKind === "TRIAL" && charge.success && charge.data.isTrial && charge.data.trialFeeBasis ? charge.data : null;
-    if (trialCharge?.trialFeeBasis === "REGULAR_PRICE" && trialCharge.trialFeeBase !== undefined && !verified) originalUnitPrice = trialCharge.trialFeeBase;
-    const sportsCharge=row.bookingKind==="TRIAL"?(trialCharge?.trialFeeBasis==="REGULAR_PRICE"?trialCharge.trialFeeBase??null:row.trialPrice):Number(row.purchaseCount)===1&&row.listPrice!==null&&row.points!==null&&row.points>0&&row.pointCost>=0 ? row.listPrice*row.pointCost/row.points : null;
+    const trialCharge = row.bookingKind === "TRIAL" && charge.success && charge.data.isTrial ? charge.data : null;
+    const trialBasis = trialCharge?.recalculatedTrialFeeBasis ?? trialCharge?.trialFeeBasis;
+    const trialBase = trialBasis === "REGULAR_PRICE"
+      ? trialCharge?.recalculatedTrialFeeBasis ? trialCharge.price : trialCharge?.trialFeeBase
+      : row.trialPrice ?? undefined;
+    if (trialBasis === "REGULAR_PRICE" && trialBase !== undefined && !verified) originalUnitPrice = trialBase;
+    const sportsCharge=row.bookingKind==="TRIAL"?(trialBase??null):Number(row.purchaseCount)===1&&row.listPrice!==null&&row.points!==null&&row.points>0&&row.pointCost>=0 ? row.listPrice*row.pointCost/row.points : null;
     // Keep source snapshots/keys on the server; expose only the existing fee-seat shape.
-    seats.push({ planId:row.planId ?? trialCharge?.planId, tuitionTemplateId:row.tuitionTemplateId, sportsCharge, id:row.id, customerName:row.customerName, status:row.status, bookingKind:row.bookingKind,
-      absenceKind:row.absenceKind, originalUnitPrice, ...(trialCharge ? {trialReceipt:row.trialReceipt,trialFeeBase:trialCharge.trialFeeBasis === "REGULAR_PRICE" ? trialCharge.trialFeeBase : row.trialPrice??undefined} : {}), ...(discountedBasis?{discountedBasis}:{}),
+    seats.push({ planId:row.planId ?? (trialCharge?.trialFeeBasis ? trialCharge.planId : undefined), tuitionTemplateId:row.tuitionTemplateId, sportsCharge, id:row.id, customerName:row.customerName, status:row.status, bookingKind:row.bookingKind,
+      absenceKind:row.absenceKind, originalUnitPrice, ...(trialBasis ? {trialReceipt:row.trialReceipt,trialFeeBase:trialBase} : {}), ...(discountedBasis?{discountedBasis}:{}),
       ...(verified&&row.bookingKind==="TRIAL"?{verifiedTrialFeeBase:verified.price}:{}),
       ...(openingMakeupSource ? { openingMakeupSource: true, openingIssue: verified?null:MUSIC_OPENING_MAKEUP_FEE_ISSUE,verifiedOpeningMakeupFee:!!verified?.makeup } : {}),
       ...(!openingMakeupSource && (verified||opening.kind !== "NATIVE" || openingIssue) ? { openingPriceSource:true, openingIssue } : {}) });

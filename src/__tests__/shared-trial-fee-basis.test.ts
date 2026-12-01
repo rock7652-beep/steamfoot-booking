@@ -59,3 +59,55 @@ it('adds beauty defaults without recalculating historical appointments',async()=
   await expect(db.exec(`UPDATE "BeautyAppointment" SET "trialFeeBase"=-1`)).rejects.toThrow();
  }finally{await db.close();}
 });
+
+it('updates inherited course snapshots in open and reopened months and preserves recorded prices',async()=>{
+ const db=new PGlite();
+ try{
+  await db.exec(`
+   CREATE TABLE "CourseSession" (id text primary key,"storeId" text,"startsAt" timestamptz,"cancelledAt" timestamptz,"isTrial" boolean,"chargeSnapshot" jsonb);
+   CREATE TABLE "CourseBooking" ("storeId" text,"sessionId" text,"bookingKind" text,status text,"absenceKind" text);
+   CREATE TABLE "CourseCompensationSnapshot" ("storeId" text,"sessionId" text,rule jsonb);
+   CREATE TABLE "StaffAdjustmentMonth" ("storeId" text,month text,locked boolean);
+   CREATE TABLE "CourseMonthlySettlement" ("storeId" text,month text);
+   INSERT INTO "StaffAdjustmentMonth" VALUES ('store','2026-10',false),('store','2026-09',true);
+   INSERT INTO "CourseCompensationSnapshot" VALUES ('store','hourly','{"mode":"HOUR"}');
+   INSERT INTO "CourseMonthlySettlement" VALUES ('store','2026-08'),('store','2026-10');`);
+  const snapshot={planId:'single',name:'體驗',isTrial:true,price:900,trialPrice:800,settings:{kind:'single',durationMinutes:60,trialPrice:800,trialDuration:null,providerIds:['coach']}};
+  const fixtures=[
+   {id:'open',date:'2026-11-15 05:00Z',snapshot,store:'store'},
+   {id:'future',date:'2027-01-01 05:00Z',snapshot,store:'store'},
+   {id:'reopened',date:'2026-09-30 16:00Z',snapshot,store:'store'},
+   {id:'locked',date:'2026-09-30 15:59Z',snapshot,store:'store'},
+   {id:'legacy-closed',date:'2026-08-01 05:00Z',snapshot,store:'store'},
+   {id:'override',date:'2026-11-15 05:00Z',snapshot:{...snapshot,settings:{...snapshot.settings,trialFeeBasis:'TRIAL_PRICE'}},store:'store'},
+   {id:'unknown',date:'2026-11-15 05:00Z',snapshot:null,store:'store'},
+   {id:'hourly',date:'2026-11-15 05:00Z',snapshot:null,store:'store'},
+   {id:'other-store',date:'2026-11-15 05:00Z',snapshot,store:'other'},
+  ];
+  for(const row of fixtures) await db.query('INSERT INTO "CourseSession" VALUES ($1,$2,$3,NULL,true,$4::jsonb)',[row.id,row.store,row.date,JSON.stringify(row.snapshot)]);
+  const query=(parts:TemplateStringsArray,...args:unknown[])=>db.query(parts.reduce((sql,part,index)=>sql+(index?`$${index}`:'')+part,''),args);
+  const tx={$queryRaw:async (...args:Parameters<typeof query>)=>(await query(...args)).rows,$executeRaw:async (...args:Parameters<typeof query>)=>(await query(...args)).affectedRows};
+  const {recalculateCourseTrialFees}=await import('@/server/services/recalculate-course-trial-fees');
+  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','REGULAR_PRICE')).toEqual({updated:3,needsReview:1});
+  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','REGULAR_PRICE')).toEqual({updated:0,needsReview:1});
+  const changed=()=>db.query('SELECT id,"chargeSnapshot" AS snapshot FROM "CourseSession" WHERE "chargeSnapshot" ? \'recalculatedTrialFeeBasis\' ORDER BY id');
+  expect((await changed()).rows).toEqual(['future','open','reopened'].map(id=>({id,snapshot:{...snapshot,recalculatedTrialFeeBasis:'REGULAR_PRICE'}})));
+  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','TRIAL_PRICE')).toEqual({updated:3,needsReview:1});
+  expect((await changed()).rows).toEqual(['future','open','reopened'].map(id=>({id,snapshot:{...snapshot,recalculatedTrialFeeBasis:'TRIAL_PRICE'}})));
+ }finally{await db.close();}
+});
+
+it('recalculates period fees with the saved price without changing the legacy plan or receipt',async()=>{
+ const {readTeacherFeeSeats,capturedTeacherFee}=await import('@/server/services/course-teacher-fee');
+ const chargeSnapshot={planId:'single',name:'體驗',price:1500,trialPrice:1400,isTrial:true,settings:{kind:'single',durationMinutes:60,trialPrice:1400,trialDuration:null,providerIds:['coach']}};
+ const row={id:'seat',sessionId:'course',bookingKind:'TRIAL',status:'ATTENDED',trialPrice:1400,trialReceipt:1400,cardId:null,customerId:null,planId:null,chargeSnapshot};
+ const snapshot={rule:{mode:'SHARE',value:50,calculationVersion:3,planRules:{single:{mode:'SHARE',value:40}}}};
+ const query=vi.fn();
+ const tx={$queryRaw:query} as unknown as Prisma.TransactionClient;
+ for(const [basis,expected] of [['REGULAR_PRICE',750],['TRIAL_PRICE',700]] as const){
+  query.mockResolvedValueOnce([{...row,chargeSnapshot:{...chargeSnapshot,recalculatedTrialFeeBasis:basis}}]);
+  const seats=(await readTeacherFeeSeats(tx,'store',['course'])).get('course')!;
+  expect(seats[0]).toMatchObject({planId:undefined,trialReceipt:1400,trialFeeBase:expected*2});
+  expect(capturedTeacherFee(snapshot,seats)).toMatchObject({amount:expected,issue:null});
+ }
+});

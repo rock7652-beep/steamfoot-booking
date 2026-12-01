@@ -144,6 +144,7 @@ export async function saveCoursePaymentSettings(input: Parameters<typeof updateS
 export async function saveMusicTrialFeeBasis(input:unknown) {
   try {
     const {musicTrialFeeSettingInput}=await import('@/lib/music-trial-fee-basis');
+    const {recalculateCourseTrialFees}=await import('@/server/services/recalculate-course-trial-fees');
     const d=musicTrialFeeSettingInput.parse(input);
     const {storeId,user}=await courseManager('staff.manage');
     if(d.expectedStoreId!==storeId)throw new AppError('CONFLICT','目前門市已切換，請重新開啟設定');
@@ -156,11 +157,15 @@ export async function saveMusicTrialFeeBasis(input:unknown) {
     const data=await courseTransaction(storeId,async tx=>{
       const current=await tx.courseBookingRule.findUnique({where:{storeId}});
       const before=current?.musicTrialFeeBasis??'TRIAL_PRICE';
-      if(before===d.basis)return {basis:d.basis};
-      if(before!==d.expectedBasis)throw new AppError('CONFLICT','設定已有更新，請重新開啟後核對');
-      await tx.courseBookingRule.upsert({where:{storeId},create:{storeId,musicTrialFeeBasis:d.basis},update:{musicTrialFeeBasis:d.basis}});
-      await enqueueOperationAudit({actorUserId:user.id,actorNameSnapshot:user.name,storeId,module:'COURSE',targetType:'CourseBookingRule',targetId:storeId,action:'UPDATE',summary:'修改體驗課拆帳基準',before:{basis:before},after:{basis:d.basis}},tx);
-      return {basis:d.basis};
+      if(before!==d.expectedBasis && before!==d.basis)throw new AppError('CONFLICT','設定已有更新，請重新開啟後核對');
+      if(before!==d.basis){
+        await tx.courseBookingRule.upsert({where:{storeId},create:{storeId,musicTrialFeeBasis:d.basis},update:{musicTrialFeeBasis:d.basis}});
+      }
+      const recalculation=await recalculateCourseTrialFees(tx,storeId,d.basis);
+      if(before!==d.basis || recalculation.updated){
+        await enqueueOperationAudit({actorUserId:user.id,actorNameSnapshot:user.name,storeId,module:'COURSE',targetType:'CourseBookingRule',targetId:storeId,action:'UPDATE',summary:'儲存體驗課拆帳基準並重算未確認課次',before:{basis:before},after:{basis:d.basis,recalculation}},tx);
+      }
+      return {basis:d.basis,recalculation};
     });
     let syncWarning=false;
     try{revalidatePath('/dashboard','layout');}catch{syncWarning=true;}

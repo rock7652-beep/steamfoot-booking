@@ -2,6 +2,9 @@ import {z} from 'zod';
 export const trialFeeBasis=z.enum(['TRIAL_PRICE','REGULAR_PRICE']);
 export const trialFeeBasisOverride=z.enum(['INHERIT','TRIAL_PRICE','REGULAR_PRICE']);
 export const trialFeeSetting=z.object({basis:trialFeeBasis});
+export const trialFeeSettingResult=trialFeeSetting.extend({
+ recalculation:z.object({updated:z.number().int().nonnegative(),needsReview:z.number().int().nonnegative()}).optional(),
+});
 export const trialFeeSettingInput=trialFeeSetting.extend({expectedStoreId:z.string().min(1),expectedBasis:trialFeeBasis});
 export const trialFeeBasisLabels={TRIAL_PRICE:'依體驗價',REGULAR_PRICE:'依單次課原價'} as const;
 /** Resolve once at booking time. Existing bookings retain their captured basis. */
