@@ -34,8 +34,29 @@ it.each([
   expect(() => parseStoreDialogue(answer(text), sources, "")).toThrow(code);
 });
 
-it("rejects sources outside this store's knowledge", () => {
-  expect(() => parseStoreDialogue(answer("好的", { sourceIds: ["plan-BASIC"] }), sources, "")).toThrow("INVALID_SOURCES");
+it("never keeps a source that did not back this answer (e.g. a tool that did not run) as evidence", () => {
+  expect(parseStoreDialogue(answer("好的", { sourceIds: ["plan-BASIC", "plans"] }), sources, "")).toMatchObject({ sourceIds: ["plans"] });
+  // Dropping it never lets an unbacked claim through.
+  expect(() => parseStoreDialogue(answer("已為您取消明天的預約。", { sourceIds: ["tool-booking-change"] }), sources, "")).toThrow("OPERATION_CLAIM");
+});
+
+it("says a person or the store was told only when a tool actually did it this turn", async () => {
+  const { storeFallbackReply } = await import("@/server/services/store-ai-dialogue");
+  for (const text of ["好的，已幫您轉給店長，請稍候。", "已通知門市您會晚到。"])
+    expect(() => parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "")).toThrow("OPERATION_CLAIM");
+  const handed = { id: "tool-human-support", title: "真人客服", url: "", text: JSON.stringify({ handedOver: true }) };
+  const notified = { id: "tool-store-request", title: "通知", url: "", text: JSON.stringify({ bookingChanged: false, managerNotified: true }) };
+  expect(parseStoreDialogue(answer("好的，已幫您轉給店長。", { sourceIds: ["tool-human-support"] }), [...sources, handed], "")).not.toBeNull();
+  expect(parseStoreDialogue(answer("好的，已幫您通知店長，原預約維持不變。", { sourceIds: ["tool-store-request"] }), [...sources, notified], "")).not.toBeNull();
+  // Without a validated answer the reply reports the real result, never the generic "cannot hand over".
+  expect(storeFallbackReply([JSON.stringify({ managerNotified: true })], true)).toContain("已幫您通知店長");
+  expect(storeFallbackReply([JSON.stringify({ handedOver: true })], true)).toContain("已幫您轉給門市人員");
+  expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true)).not.toContain("已幫您");
+  // A refused handover is not offered again; a completed change outranks an earlier manager notice.
+  expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true)).not.toContain("找真人");
+  expect(storeFallbackReply([JSON.stringify({ managerNotified: true }), JSON.stringify({ executed: true })], true)).toContain("已為您處理完成");
+  for (const results of [[], [JSON.stringify({ managerNotified: true })]])
+    expect(storeFallbackReply(results, true)).not.toContain("無法代為轉接");
 });
 
 // Fake database: only the tables the trial may touch. Any other access throws.
@@ -62,6 +83,7 @@ function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?
       customerBookingLeadMinutes: 30, trialEnabled: true, trialDefaultPrice: 499 }) },
     businessHours: { findMany: async () => [{ dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "21:00", segments: null, slotInterval: 60, defaultCapacity: 4 }] },
     specialBusinessDay: { findMany: async () => [] },
+    digitalButlerStep: { findMany: async () => [] },
     servicePlan: { findMany: async () => [{ name: "體驗", category: "TRIAL", price: 499, sessionCount: 1, validityDays: 30, description: null }] },
   };
   return { db: db as never, logs };

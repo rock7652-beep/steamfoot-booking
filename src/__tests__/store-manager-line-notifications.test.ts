@@ -244,3 +244,16 @@ describe("store manager LINE notifications", () => {
     expect(text).not.toContain("U123");
   });
 });
+
+describe("AI butler manager notice", () => {
+  it("leads with the event, then customer, booking, request, result and next step; no audit details", async () => {
+    const { buildStoreManagerNotificationMessage } = await import("@/server/services/store-manager-line-notifications");
+    const { toLocalDateStr } = await import("@/lib/date-utils");
+    const [message] = buildStoreManagerNotificationMessage({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: "ai-late:bk:10", storeId: "s", storeSlug: "zhubei",
+      bookingId: "bk", customerName: "王小明", bookingDate: toLocalDateStr(), slotTime: "16:00", people: 2, title: "顧客晚到通知",
+      reason: "晚到 10 分鐘", outcome: "原預約維持不變", needsManager: true });
+    expect(message.text.split("\n")).toEqual(["顧客晚到通知", "", "顧客：王小明", "今日 16:00・2 位", "晚到 10 分鐘", "原預約維持不變", "",
+      "查看預約：https://www.steamfoot.com/s/zhubei/admin/dashboard/bookings?bookingId=bk"]);
+    expect(message.text).not.toContain("操作者");
+  });
+});

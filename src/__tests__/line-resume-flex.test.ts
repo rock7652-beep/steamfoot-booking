@@ -54,3 +54,8 @@ it('sends AI conversation replies as LINE native text on both store and central 
  for(const result of results)expect(result.success).toBe(true);
  for(const call of fetch.mock.calls){const body=JSON.parse(String((call as unknown as [string,RequestInit])[1].body));expect(body.messages).toEqual(messages);}
 });
+it('store AI LINE replies are plain text without Markdown emphasis or headings',async()=>{
+ const {lineText}=await import('@/lib/line-plain-text');
+ expect(lineText('首次體驗優惠價是 **NT$499**（原價 NT$799）。\n## 預約方式\n__立即預約__')).toBe('首次體驗優惠價是 NT$499（原價 NT$799）。\n預約方式\n立即預約');
+ expect(lineText('2*3=6，a_b_c')).toBe('2*3=6，a_b_c');
+});

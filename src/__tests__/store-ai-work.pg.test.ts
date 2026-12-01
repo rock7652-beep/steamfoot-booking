@@ -291,3 +291,19 @@ it.skipIf(!enabled)("own bookings show whether the customer can still reschedule
   const rows = result(lookup).bookings as { bookingId: string; customerRescheduleAvailable: boolean }[];
   expect(Object.fromEntries(rows.map((b) => [b.bookingId, b.customerRescheduleAvailable]))).toEqual({ "bk-used": false, "bk-fresh": true });
 });
+
+it.skipIf(!enabled)("late arrival without a booking id uses the customer's single booking today; several ask which", async () => {
+  await seed("DEDUCT_WITH_MAKEUP");
+  const row = await prisma.storeAiButlerSetting.findUnique({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row!.capabilities as object), late_arrival: true } } });
+  const today = toLocalDateStr();
+  await prisma.booking.create({ data: { id: "bk-only", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(today), slotTime: "23:00", revenueStaffId: "staff-1" } });
+  const late = toolTurns([["report_late_arrival", { bookingId: "", minutesLate: 10 }]], "已通知門市您會晚到 10 分鐘。", "tool-store-request");
+  await turn({ turn: 0 }, late, "今天會晚到10分鐘");
+  expect(outputs(late)[0]).toMatchObject({ managerNotified: true, bookingChanged: false });
+  expect(notices.at(-1)).toMatchObject({ eventKey: "ai-late:bk-only:10" });
+  await prisma.booking.create({ data: { id: "bk-two", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(today), slotTime: "22:00", revenueStaffId: "staff-1" } });
+  const which = toolTurns([["report_late_arrival", { bookingId: "guess", minutesLate: 10 }]], "請問是哪一筆預約？", "tool-store-request");
+  await turn({ turn: 0 }, which, "今天會晚到10分鐘");
+  expect(outputs(which)[0]).toMatchObject({ managerNotified: false, error: "SEVERAL_BOOKINGS_TODAY" });
+});

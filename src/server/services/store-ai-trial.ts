@@ -99,7 +99,7 @@ export async function runStoreAiTrial(input: {
   ];
   const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
     text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" }];
-  const { domain, captured } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
+  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   const answer = await selectBrandAiAnswer(
     message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
@@ -121,7 +121,8 @@ export async function runStoreAiTrial(input: {
   return {
     logId,
     outcome: answer.outcome,
-    text: answer.text,
+    // Without a validated answer, report what the tools actually did (never the brand AI's generic reply).
+    text: answer.outcome === "ANSWER" ? answer.text : fallbackText(),
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
     lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
     usage: {

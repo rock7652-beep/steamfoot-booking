@@ -390,3 +390,47 @@ it.skipIf(!enabled)("replays only the same move, and previews never notify the m
   expect(allOutputs(ask)[0]).toMatchObject({ executed: false, managerNotified: true });
   expect(notices).toMatchObject([{ needsManager: true }]);
 });
+
+it.skipIf(!enabled)("within 12 hours: partial cancel and partial/whole reschedule go to the manager; nothing changes", async () => {
+  await seed(); notices.length = 0;
+  await prisma.businessHours.updateMany({ where: { storeId: STORE }, data: { openTime: "00:00", closeTime: "23:59", defaultCapacity: 6 } });
+  const soon = new Date(Date.now() + 4 * 3_600_000 + 8 * 3_600_000);
+  const date = soon.toISOString().slice(0, 10), time = `${String(soon.getUTCHours()).padStart(2, "0")}:00`;
+  await reserve("bk-soon", 2, {}, date, time);
+  const { installDigitalManagerNoticeTable } = await import("./helpers/digital-manager-notice-test-table");
+  await installDigitalManagerNoticeTable(prisma);
+  await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
+
+  // More absentees than the booking holds is stale or wrong input: nothing is cancelled or notified.
+  const tooMany = multiTurn([["report_cannot_attend", { bookingId: "bk-soon", people: 3, confirm: true }]], "請確認人數。");
+  await turnN({ turn: 0 }, tooMany, "三位都不能來");
+  expect(allOutputs(tooMany)[0]).toMatchObject({ executed: false, error: "PEOPLE_EXCEEDS_BOOKING", bookingPeople: 2 });
+  expect(notices).toHaveLength(0);
+  expect(await prisma.booking.findUnique({ where: { id: "bk-soon" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
+
+  // One of two cannot come (customer used the "cannot attend" wording).
+  const partial = multiTurn([["report_cannot_attend", { bookingId: "bk-soon", people: 1, confirm: true }]], "已通知店長，其他同行者維持原預約。");
+  await turnN({ turn: 0 }, partial, "兩位中有一位今天不能來");
+  expect(allOutputs(partial)[0]).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true, absent: 1, staying: 1 });
+  // One moves to another time / the whole booking moves.
+  const move = multiTurn([["move_some_people", { bookingId: "bk-soon", people: 1, date: LATER, time: "11:00", confirm: true }]], "已轉達店長。");
+  await turnN({ turn: 0 }, move, "一位改到後天十一點");
+  expect(allOutputs(move)[0]).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true });
+  const whole = multiTurn([["reschedule_booking", { bookingId: "bk-soon", date: LATER, time: "11:00", confirm: true }]], "已轉達店長。");
+  await turnN({ turn: 0 }, whole, "整筆改到後天十一點");
+  expect(allOutputs(whole)[0]).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true });
+
+  expect(notices.map((n) => n.eventKey)).toEqual([expect.stringMatching(/^ai-partial-absent:bk-soon:/), expect.stringMatching(/^ai-move-request:bk-soon:1:/), expect.stringMatching(/^ai-move-request:bk-soon:2:/)]);
+  expect(notices.every((n) => n.needsManager)).toBe(true);
+  // Pending back-office items point at the booking; the booking, its people and sessions are unchanged.
+  expect(await prisma.$queryRawUnsafe(`SELECT count(*)::int AS n FROM "DigitalManagerNotice" WHERE "targetId"='bk-soon' AND "handledAt" IS NULL`)).toEqual([{ n: 3 }]);
+  expect(await prisma.booking.findUnique({ where: { id: "bk-soon" } })).toMatchObject({ people: 2, slotTime: time, bookingStatus: "PENDING" });
+  expect(await prisma.walletSession.count({ where: { bookingId: "bk-soon", status: "RESERVED" } })).toBe(2);
+  expect(await prisma.makeupCredit.count()).toBe(0);
+  expect(await prisma.booking.count()).toBe(1);
+  // A preview (confirm=false) never notifies.
+  notices.length = 0;
+  const peek = multiTurn([["report_cannot_attend", { bookingId: "bk-soon", people: 1, confirm: false }]], "會交由店長處理。");
+  await turnN({ turn: 0 }, peek, "如果一位不能來呢");
+  expect(notices).toHaveLength(0);
+});

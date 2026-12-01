@@ -74,6 +74,8 @@ export async function askStoreManager(request: {
   reason: string; outcome: string; database?: typeof prisma; notify?: typeof notifyStoreManagerOnLine;
   /** The verified customer the AI acted for: the request summary is kept in the existing audit log. */
   actorUserId?: string | null;
+  /** Notification title, people on the booking and the manager's next step. */
+  title?: string; people?: number; nextStep?: string;
 }) {
   let input = request;
   const { database = prisma, notify = notifyStoreManagerOnLine } = input;
@@ -94,7 +96,9 @@ export async function askStoreManager(request: {
     .catch((error) => console.error("[StoreAi] manager notice not recorded", { storeId: input.storeId, error: error instanceof Error ? error.message : "unknown" }));
   const sent = await notify({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: input.eventKey, storeId: input.storeId, storeSlug: input.storeSlug,
     bookingId: input.bookingId, customerName: input.customerName, bookingDate: input.bookingDate, slotTime: input.slotTime,
-    reason: input.reason, outcome: input.outcome, needsManager: true }).catch(() => ({ status: "failed" as const }));
+    reason: input.reason, outcome: input.outcome, needsManager: true,
+    ...(input.title ? { title: input.title } : {}), ...(input.people ? { people: input.people } : {}), ...(input.nextStep ? { nextStep: input.nextStep } : {}),
+  }).catch(() => ({ status: "failed" as const }));
   return sent.status === "sent";
 }
 
@@ -179,21 +183,40 @@ export function storeAiCustomerTools(input: {
   if (caps.own_bookings) {
     tools.push({
       name: "report_cannot_attend",
-      description: "顧客表示某筆整筆預約無法前來或要取消時使用，處理方式依門市規則決定。需求明確時 confirm=true：免費取消或通知店長會直接執行；若會扣堂或發券，系統回報 needsCustomerConfirmation，告知顧客處理方式，顧客確認後再以 confirm=true 執行。confirm=false 只查詢處理方式。只取消其中幾位時改用 change_booking_people。",
+      description: "顧客表示某筆預約無法前來或要取消時使用，處理方式依門市規則決定。people 為無法前來的人數（全部無法前來時填原預約人數）。需求明確時 confirm=true：免費取消或通知店長會直接執行；若會扣堂或發券，系統回報 needsCustomerConfirmation，告知顧客處理方式，顧客確認後再以 confirm=true 執行。只有部分同行者無法前來時，開始前 12 小時內會交由店長處理。confirm=false 只查詢處理方式。",
       parameters: {
         type: "object", additionalProperties: false,
-        properties: { bookingId: { type: "string" }, confirm: { type: "boolean" } },
-        required: ["bookingId", "confirm"],
+        properties: { bookingId: { type: "string" }, people: { type: "integer", minimum: 1, maximum: 4, description: "無法前來的人數" },
+          confirm: { type: "boolean", description: "顧客告知無法前來時為 true；只是詢問「如果……會怎樣」時為 false。轉達店長不需要顧客再確認；會扣堂或發券時系統會另外要求確認。" } },
+        required: ["bookingId", "people", "confirm"],
       },
       sourceId: "tool-booking-change",
       run: async (args) => {
-        const { bookingId, confirm } = (args ?? {}) as { bookingId?: unknown; confirm?: unknown };
+        const { bookingId, confirm, people: absent } = (args ?? {}) as { bookingId?: unknown; confirm?: unknown; people?: unknown };
         const booking = await ownedBooking(storeId, customer.customerId, bookingId, database);
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const date = booking.bookingDate.toISOString().slice(0, 10);
         if (booking.bookingStatus !== "PENDING" && booking.bookingStatus !== "CONFIRMED") {
           // Already completed (by the AI or the store): never repeat the store work.
           return { text: JSON.stringify({ executed: false, error: "ALREADY_PROCESSED", status: booking.bookingStatus }) };
+        }
+        // A count larger than the booking is stale or wrong input: never turn it into a whole-booking cancel.
+        if (absent !== undefined && !(typeof absent === "number" && Number.isInteger(absent) && absent > 0 && absent <= booking.people))
+          return { text: JSON.stringify({ executed: false, error: "PEOPLE_EXCEEDS_BOOKING", bookingPeople: booking.people, absent }) };
+        // Only some of the group: never treat it as the whole booking (the others keep theirs).
+        if (typeof absent === "number" && Number.isInteger(absent) && absent > 0 && absent < booking.people) {
+          const partial = { bookingId: booking.id, date, time: booking.slotTime, people: booking.people, absent, staying: booking.people - absent };
+          if (decideBookingChange(booking, settings, now()).withinSelfCancel)
+            return { text: JSON.stringify({ executed: false, error: "PARTIAL_USE_CHANGE_PEOPLE", ...partial,
+              reason: "開始前 12 小時以上，部分同行者取消請用 change_booking_people 調整人數（免費釋放堂數）" }) };
+          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, wouldNotifyManager: true, ...partial,
+            reason: "開始前 12 小時內部分同行者無法前來，交由店長依門市規則處理，其他同行者維持原預約" }) };
+          const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, database, notify,
+            eventKey: `ai-partial-absent:${booking.id}:${booking.people}-${absent}`, bookingId: booking.id, customerName: customer.name,
+            bookingDate: date, slotTime: booking.slotTime, title: "顧客臨時取消（部分同行者）", people: booking.people,
+            reason: `${absent} 位無法前來，其餘 ${booking.people - absent} 位維持`, outcome: "原預約維持不變，AI 未扣堂或發券",
+            nextStep: "完成服務時填寫實到人數，依門市規則處理未到者" });
+          return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified, ...partial }) };
         }
         const decision = decideBookingChange(booking, settings, now());
         const facts = { bookingId: booking.id, date, time: booking.slotTime, action: decision.action, outcome: ACTION_TEXT[decision.action],
@@ -246,7 +269,8 @@ export function storeAiCustomerTools(input: {
           return { text: JSON.stringify({ executed: true, ...facts, action, outcome }) };
         }
         const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-booking:${booking.id}:${action}`, bookingId: booking.id,
-          customerName: customer.name, bookingDate: date, slotTime: booking.slotTime, reason: "顧客表示臨時無法前來", outcome, database, notify });
+          customerName: customer.name, bookingDate: date, slotTime: booking.slotTime, reason: "顧客表示臨時無法前來", outcome, database, notify,
+          title: "顧客臨時取消", people: booking.people, nextStep: "依門市規則處理這筆預約，或聯繫顧客" });
         return { text: JSON.stringify({ executed: false, ...facts, action, outcome, managerNotified }) };
       },
     });
@@ -275,7 +299,8 @@ export function storeAiCustomerTools(input: {
         const key = createHash("sha256").update(text).digest("hex").slice(0, 16);
         const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-request:${booking.id}:${key}`, bookingId: booking.id,
           customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
-          reason: `顧客需求（${booking.people} 位）：${text}`, outcome: "AI 未變更預約，請店長確認後回覆顧客", database, notify });
+          reason: `顧客需求：${text}`, outcome: "原預約維持不變", database, notify,
+          title: "顧客預約需求", people: booking.people, nextStep: "確認後回覆顧客" });
         return { text: JSON.stringify({ bookingChanged: false, managerNotified,
           note: "預約維持原狀，由門市確認後回覆" }) };
       },
@@ -285,24 +310,33 @@ export function storeAiCustomerTools(input: {
   if (caps.late_arrival) {
     tools.push({
       name: "report_late_arrival",
-      description: "顧客告知今天的預約會晚到時使用：通知門市預計晚到時間，不變更預約、不扣堂。",
+      description: "顧客告知今天的預約會晚到時使用：通知門市預計晚到時間，不變更預約、不扣堂。bookingId 可留空，系統會使用顧客今天唯一的有效預約。",
       parameters: {
         type: "object", additionalProperties: false,
-        properties: { bookingId: { type: "string" }, minutesLate: { type: "integer", minimum: 1, maximum: 180 } },
+        properties: { bookingId: { type: "string", description: "今天的預約；不確定時留空字串" }, minutesLate: { type: "integer", minimum: 1, maximum: 180 } },
         required: ["bookingId", "minutesLate"],
       },
       sourceId: "tool-store-request",
       run: async (args) => {
         const { bookingId, minutesLate } = (args ?? {}) as { bookingId?: unknown; minutesLate?: unknown };
-        const booking = await ownedBooking(storeId, customer.customerId, bookingId, database);
-        if (!booking) return { text: JSON.stringify({ managerNotified: false, error: "BOOKING_NOT_FOUND" }) };
+        // An unknown or empty id falls back to the customer's own single active booking today.
+        let booking = await ownedBooking(storeId, customer.customerId, bookingId, database);
+        if (!booking) {
+          const today = await database.booking.findMany({ where: { storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] },
+            bookingDate: parseTaiwanDateToDbDate(toLocalDateStr()) }, take: 2,
+            select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true, bookingStatus: true } });
+          if (today.length === 1) booking = today[0];
+          else return { text: JSON.stringify({ managerNotified: false, error: today.length ? "SEVERAL_BOOKINGS_TODAY" : "NO_BOOKING_TODAY",
+            ...(today.length ? { bookings: today.map((b) => ({ bookingId: b.id, time: b.slotTime })) } : {}) }) };
+        }
         const date = booking.bookingDate.toISOString().slice(0, 10);
         if (date !== toLocalDateStr() || (booking.bookingStatus !== "PENDING" && booking.bookingStatus !== "CONFIRMED"))
           return { text: JSON.stringify({ managerNotified: false, error: "NOT_TODAY_ACTIVE_BOOKING" }) };
         const minutes = typeof minutesLate === "number" && Number.isInteger(minutesLate) && minutesLate > 0 && minutesLate <= 180 ? minutesLate : null;
         const managerNotified = await askStoreManager({ storeId, storeSlug, actorUserId: customer.userId, eventKey: `ai-late:${booking.id}:${minutes ?? "unknown"}`, bookingId: booking.id,
           customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
-          reason: minutes ? `顧客告知約晚到 ${minutes} 分鐘` : "顧客告知會晚到", outcome: "AI 未變更預約，請門市安排", database, notify });
+          reason: minutes ? `晚到 ${minutes} 分鐘` : "顧客告知會晚到", outcome: "原預約維持不變", database, notify,
+          title: "顧客晚到通知", people: booking.people });
         return { text: JSON.stringify({ bookingChanged: false, managerNotified,
           slotTime: booking.slotTime }) };
       },

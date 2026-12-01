@@ -116,7 +116,7 @@ export function storeAiBookingTools(input: {
     reason: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內的異動之後無法免費取消，請顧客確認後再執行` }) });
   const loginRequired = () => ({ text: JSON.stringify({ executed: false, error: "MEMBER_LOGIN_REQUIRED",
     reason: "此會員尚未建立本店登入帳號，請顧客由會員專區預約或聯繫門市" }) });
-  const confirmParam = { type: "boolean", description: "顧客已明確提出這項需求且內容完整時為 true（直接執行）；需要先讓顧客看處理方式時為 false（只預覽）" };
+  const confirmParam = { type: "boolean", description: "顧客已明確提出需求或告知事實（例如有人不能來、要改時間）且內容完整時為 true，直接執行；只是詢問「如果……會怎樣」時為 false（只預覽）。轉達店長不需要顧客再確認。" };
 
   if (caps.create_booking) {
     tools.push({
@@ -226,6 +226,16 @@ export function storeAiBookingTools(input: {
           return { text: JSON.stringify({ executed: true, bookingId: booking.id, to: { date, time }, people: booking.people }) };
         }
         if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", to: { date, time } }) };
+        // Within the free window the customer cannot reschedule: the request goes to the manager (nothing changes).
+        if (!freelyUndoable(booking.bookingDate, booking.slotTime)) {
+          const reason = `原預約開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內不能自行改期，交由店長處理`;
+          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, from, to: { date, time } }) };
+          const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
+            eventKey: `ai-move-request:${booking.id}:${booking.people}:${date}:${time}`, bookingId: booking.id, customerName: customer.name,
+            bookingDate: from.date, slotTime: from.time, people: booking.people, title: "顧客改期需求",
+            reason: `希望改到 ${date.slice(5).replace("-", "/")} ${time}`, outcome: "原預約維持不變", nextStep: "確認名額後調整預約並回覆顧客" });
+          return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified, reason, from, to: { date, time } }) };
+        }
         if (!(confirm === true && (earlier || freelyUndoable(date, time)))) {
           const allowed = await allowedSlots();
           if (!allowed.includes(time))
@@ -282,8 +292,10 @@ export function storeAiBookingTools(input: {
           if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, ...change }) };
           const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
             eventKey: `ai-people-request:${booking.id}:${booking.people}-${people}:${toLocalDateStr()}`, bookingId: booking.id,
-            customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
-            reason: `顧客希望人數由 ${booking.people} 位改為 ${people} 位（${reason}）`, outcome: "AI 未變更預約，請店長決定" });
+            customerName: customer.name, bookingDate: date, slotTime: booking.slotTime, people: booking.people,
+            title: adding ? "顧客增加人數需求" : "顧客臨時取消（部分同行者）",
+            reason: `希望由 ${booking.people} 位改為 ${people} 位`, outcome: "原預約維持不變，AI 未扣堂或發券",
+            nextStep: adding ? "確認名額後回覆顧客" : "完成服務時填寫實到人數，依門市規則處理未到者" });
           return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified, reason, ...change }) };
         };
         if (adding ? !caps.create_booking : !caps.cancel_booking) return toManager("門市未授權 AI 處理");
@@ -372,8 +384,17 @@ export function storeAiBookingTools(input: {
         if (people >= booking.people) return { text: JSON.stringify({ executed: false, error: "MOVE_ALL", reason: "要移動全部人數請用 reschedule_booking" }) };
         const change = { bookingId: booking.id, from, to: { date, time }, moving: people, staying: booking.people - people };
         // The original booking changes too: like a reschedule, it must still be outside the free window.
-        if (!freelyUndoable(booking.bookingDate, booking.slotTime))
-          return { text: JSON.stringify({ executed: false, error: "INSIDE_CUTOFF", reason: `原預約開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內無法自行調整，請聯繫門市`, ...change }) };
+        // Inside it, the request goes to the manager (the AI changes nothing).
+        if (!freelyUndoable(booking.bookingDate, booking.slotTime)) {
+          const reason = `原預約開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內不能自行改期，交由店長處理`;
+          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, ...change }) };
+          const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
+            eventKey: `ai-move-request:${booking.id}:${people}:${date}:${time}`, bookingId: booking.id, customerName: customer.name,
+            bookingDate: from.date, slotTime: from.time, people: booking.people, title: "顧客改期需求",
+            reason: `${people} 位希望改到 ${date.slice(5).replace("-", "/")} ${time}，其餘 ${booking.people - people} 位維持`,
+            outcome: "原預約維持不變", nextStep: "確認名額後調整預約並回覆顧客" });
+          return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified, reason, ...change }) };
+        }
         // Same customer availability the booking flow uses (window, cutoff, duty, closures, capacity).
         const { slots } = await computeDaySlots(storeId, date, { customer: true, allowPast: false });
         const slot = slots.find((s) => s.startTime === time);
