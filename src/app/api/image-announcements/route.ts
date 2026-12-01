@@ -68,7 +68,8 @@ export async function POST(request: Request) {
       return { revision: revision + 1, items };
     });
     // The store AI reads new images in the background (never delays the save; failures retry on the schedule).
-    after(() => refreshStoreAnnouncementInsights(storeId).catch(() => undefined));
+    // Outside a request scope (e.g. a direct call) after() throws; the 10-minute schedule reads the images then.
+    try { after(() => refreshStoreAnnouncementInsights(storeId).catch(() => undefined)); } catch { /* scheduled sweep covers it */ }
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const result = handleActionError(error);

@@ -6,7 +6,8 @@ const formSource = readFileSync(
   "src/app/pricing/experience/zhubei/book/zhubei-trial-booking-form.tsx",
   "utf8",
 );
-const pageSource = readFileSync("src/app/pricing/experience/zhubei/book/page.tsx", "utf8");
+// The trial FAQ lives in a shared module read by the page and the store AI.
+const pageSource = readFileSync("src/app/pricing/experience/zhubei/book/page.tsx", "utf8") + readFileSync("src/lib/steamfoot-trial-faq.ts", "utf8");
 
 describe("public trial booking people limit", () => {
   it("rejects public submissions above two people", () => {
