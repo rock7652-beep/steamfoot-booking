@@ -491,7 +491,7 @@ it.skipIf(!enabled)("a reply that only promises a lookup is repaired into a real
   expect(t).toMatchObject({ outcome: "ANSWER", failures: [expect.objectContaining({ code: "LOOKUP_PROMISED_WITHOUT_TOOL", attempt: 1 })] });
 });
 
-it.skipIf(!enabled)("records the request size breakdown and logs a budget failure without content", async () => {
+it.skipIf(!enabled)("records the request size breakdown and logs an unanswered turn without content", async () => {
   await seed();
   const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("今天營業到晚上 8 點。", ["store"]));
   await send("U-linked", "今天營業到幾點", transport);
