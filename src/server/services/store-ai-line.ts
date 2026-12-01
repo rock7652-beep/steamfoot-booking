@@ -20,6 +20,8 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
+import { CUSTOMER_REQUEST_CATEGORIES, describeOpenCustomerRequests, listOpenCustomerRequests, relayCustomerRequest,
+  type CustomerRequestCategory } from "./store-customer-requests";
 
 const STATE_TTL_MS = 30 * 60_000;
 const TURN_CHARS = 500;
@@ -150,7 +152,7 @@ export async function handleStoreAiLineText(input: {
   const handoff = input.handoff ?? openHumanSupportFromStoreAi;
   const channelTools: AiDialogueTool[] = channel ? [{
     name: "request_human_support",
-    description: "把這位顧客轉給門市真人處理：顧客要求真人或店長親自聯繫、客訴、特殊需求，或你已無法協助時使用。會建立門市的真人客服待辦並通知門市；之後由門市人員接手這位顧客的對話，你暫停回覆。不需要是會員或有預約。",
+    description: "把這段對話交給門市真人接手：只在顧客明確要求真人、店長或專人與他對話時使用。會建立真人客服待辦並通知門市，之後由門市人員接手這位顧客的對話，你暫停回覆。只是要門市處理一件事（活動報名、特殊需求、退費、客訴等）而沒有要求真人接手時，改用「轉達顧客需求」工具，你繼續服務。不需要是會員或有預約。",
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     sourceId: "tool-human-support",
     run: async () => {
@@ -162,10 +164,42 @@ export async function handleStoreAiLineText(input: {
     },
   }] : [];
 
+  // Any customer can leave a need for the store (event sign-up, special request, refund, complaint…):
+  // recorded as a reminder item; the AI keeps serving. Different needs stay separate items.
+  const requester = { requesterKey: scopeKey, member: customer ? { customerId: customer.id, userId: customer.userId, name: customer.name } : null };
+  const openRequests = await listOpenCustomerRequests(storeId, scopeKey, database).catch(() => []);
+  const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
+  channelTools.push({
+    name: "relay_customer_request",
+    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴、其他要門市確認的事。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用；意圖不明先簡短詢問。同一件需求的補充或變更，帶 updatesRequestId（見「顧客尚未處理的需求」）更新原需求；不同需求不要帶。",
+    parameters: { type: "object", additionalProperties: false,
+      properties: {
+        category: { type: "string", enum: categories, description: "EVENT_SIGNUP 活動報名、PROMOTION 優惠詢問、SPECIAL_REQUEST 特殊需求、REFUND_OR_COMPLAINT 退費或客訴、OTHER 其他" },
+        summary: { type: "string", maxLength: 200, description: "給門市看的一句話需求摘要，含顧客說的關鍵細節（活動名稱、日期、時間等），不加入顧客沒說的內容" },
+        preferredDate: { type: ["string", "null"], description: "顧客提到的日期 YYYY-MM-DD；沒有就 null" },
+        people: { type: ["integer", "null"], description: "顧客提到的人數；沒有就 null" },
+        updatesRequestId: { type: ["string", "null"], description: "同一件需求的補充或變更時，填原需求的 requestId；新需求填 null" },
+      },
+      required: ["category", "summary", "preferredDate", "people", "updatesRequestId"] },
+    sourceId: "tool-customer-request",
+    run: async (args) => {
+      const a = (args ?? {}) as { category?: string; summary?: string; preferredDate?: string | null; people?: number | null; updatesRequestId?: string | null };
+      const out = await relayCustomerRequest({ storeId, storeSlug: store.slug, lineUserId, ...requester,
+        category: (categories.includes(a.category as CustomerRequestCategory) ? a.category : "OTHER") as CustomerRequestCategory,
+        summary: String(a.summary ?? ""), preferredDate: a.preferredDate ?? null, people: a.people ?? null,
+        updatesRequestId: a.updatesRequestId ?? null, database, notify: input.notify });
+      return { text: JSON.stringify(out.requestRecorded
+        ? { ...out, note: out.alreadyRecorded ? "門市已有這筆需求，不重複建立" : "已記錄並轉給門市確認；尚未確認結果，不能承諾" }
+        : { ...out, note: out.error === "TOO_MANY_OPEN_REQUESTS" ? "這位顧客已有多筆需求待門市處理，請說明門市會先處理" : "暫時無法記錄，請建議顧客直接聯繫門市" }) };
+    },
+  });
+  const contextSources = openRequests.length
+    ? [{ id: "customer-requests", title: "顧客尚未處理的需求", text: describeOpenCustomerRequests(openRequests) }] : [];
+
   let result;
   try {
     result = await runStoreAiTrial({
-      channelTools,
+      channelTools, contextSources,
       storeId, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
       unverifiedNote: "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。",

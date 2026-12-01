@@ -14,8 +14,11 @@ export async function GET(request: Request) {
     const deleted = await purgeExpiredBrandMemory();
     const storeDeleted = await import("@/server/services/store-ai-line")
       .then((m) => m.purgeExpiredStoreAiConversations()).catch(() => null);
-    // Same response shape (a single count): brand plus store expired rows.
-    return Response.json({ deleted: deleted + (storeDeleted ?? 0) });
+    // Customer needs the store already handled are kept 180 days, then removed with the same sweep.
+    const requestsDeleted = await import("@/server/services/store-customer-requests")
+      .then((m) => m.purgeHandledCustomerRequests()).catch(() => null);
+    // Same response shape (a single count): brand plus store expired rows plus handled requests.
+    return Response.json({ deleted: deleted + (storeDeleted ?? 0) + (requestsDeleted ?? 0) });
   } catch {
     return Response.json({ error: "Memory cleanup failed" }, { status: 500 });
   }

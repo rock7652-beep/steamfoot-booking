@@ -15,6 +15,7 @@ export function managerNotificationPreviewSamples(course = false, beauty = false
     ] : []),
     sample("lead", "數位管家新名單", `🙋 新詢問\n姓名：示範顧客\n電話：示範電話\n需求：了解服務\n來源：LINE\n店別：示範門市\n目前進度：已留下聯絡資料\n${link("查看名單")}`),
     sample("support", "要求真人客服", `🙋 顧客要求真人客服\n來源：LINE\n狀態：等待門市夥伴接手\n${link("前往後台接手")}`),
+    ...(!course && !beauty ? [sample("support", "顧客需求（AI 轉達）", `顧客需求｜活動報名\n顧客：示範顧客（尚未綁定會員）\n需求：示範活動想參加\n希望日期：示範日期・2 位\nAI 已記錄需求，未承諾任何結果\n下一步：請在 LINE 官方帳號與顧客聯繫確認\n${link("查看門市提醒")}`)] : []),
     sample("supportFinal", "真人客服催辦", `⚠️ 真人客服仍未接手\n已等待超過 30 分鐘。\n這是最後一次即時提醒，後續會保留在今日待辦。\n${link("前往後台接手")}`),
     sample("payment", "待確認付款", course
       ? `課程方案待確認付款\n示範門市\n顧客：示範學員\n方案：示範課程方案\n應付金額：NT$2400\n請至後台核對入帳後再確認發卡。\n${link("查看待核帳訂單")}`

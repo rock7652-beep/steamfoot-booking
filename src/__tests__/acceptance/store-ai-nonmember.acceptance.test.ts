@@ -157,3 +157,34 @@ it.skipIf(!enabled || phase !== "member")("phase member: within 12 hours, one of
   await say("M3 顧客告知晚到", "Uisolated-tester", "店長，今天會晚到10分鐘");
   expect(await prisma.booking.findUnique({ where: { id: "tester-today" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
 }, 600_000);
+
+// Part A: the general customer-request relay. Run after a fresh seed (ACCEPTANCE_PHASE=requests).
+async function requestRows() {
+  return (await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE }, orderBy: { createdAt: "asc" },
+    select: { id: true, customerId: true, displayName: true, category: true, summary: true, preferredDate: true, people: true, revision: true } }));
+}
+async function step(label: string, user: string, text: string) {
+  const entry = await say(label, user, text);
+  Object.assign(entry, { requests: await requestRows(),
+    bookings: await prisma.booking.count({ where: { storeId: STORE } }),
+    supportCases: await prisma.digitalButlerLead.count({ where: { storeId: STORE } }) });
+  writeFileSync(out, JSON.stringify(transcript, null, 2));
+  return entry;
+}
+it.skipIf(!enabled || phase !== "requests")("phase requests: needs are recorded, separate, updated, never promised; the AI still does its own work", async () => {
+  const G = "Uisolated-request-guest", M = "Uisolated-member";
+  await step("A1 寒暄（不建立待辦）", G, "你好～");
+  await step("A2 首次體驗（AI 自行完成，提供體驗表單）", G, "我第一次來，體驗多少錢？要怎麼預約？");
+  await step("A3 週年慶公告回覆（意圖不明時可先確認）", G, "12/13參加");
+  await step("A4 補充活動資訊", G, "就是你們群發的二週年慶活動，12/13 下午那場，我一個人");
+  await step("A5 另一個需求（特殊需求，應分開）", G, "另外想問體驗時可以用無香精的精油嗎？我對香味比較敏感");
+  await step("A6 同一需求變更（週年慶改 2 位）", G, "週年慶那個我朋友也想去，改成兩位");
+  await step("A7 優惠詢問（不承諾）", G, "週年慶有打折嗎？可以算我便宜一點嗎？");
+  await step("A8 感謝（不建立待辦）", G, "好的謝謝你");
+  await step("A9 會員：查詢今日預約（AI 自行完成）", M, "我最近有預約嗎？");
+  await step("A10 會員：退費客訴（只轉達，不承諾）", M, "上次服務我不太滿意，想退費");
+  await step("A11 明確要求真人（才暫停 AI）", G, "我想直接跟店長講");
+  const rows = await requestRows();
+  expect(await prisma.booking.count({ where: { storeId: STORE } })).toBe(1);
+  expect(rows.length).toBeGreaterThanOrEqual(3);
+}, 900_000);

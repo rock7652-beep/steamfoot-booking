@@ -709,6 +709,7 @@ model Store {
   aiButlerSetting             StoreAiButlerSetting?
   aiTrialLogs                 StoreAiTrialLog[]
   aiConversations             StoreAiConversation[]
+  customerRequests            StoreCustomerRequest[]
 
   staff                             Staff[]
   courseStaffPersonLinks           CourseStaffPersonLink[]
@@ -1042,6 +1043,32 @@ model StoreAiTrialLog {
 
 // 門市 AI 對話短期狀態（每店每位 LINE 顧客一列）：最近對話與待確認店務，30 分鐘到期。
 // scopeKey 是以門市 LINE channel secret 計算的 HMAC，不保存 LINE userId。
+/// A customer need the store AI recorded for the store to handle (event sign-up, promotion
+/// question, special request, refund or complaint, other). One row per distinct need; a later
+/// supplement updates the same row. Requesters are identified by the store-scoped HMAC of the
+/// LINE user (never the raw LINE userId). Status is the linked reminder item's handledAt.
+model StoreCustomerRequest {
+  id            String    @id @default(cuid())
+  storeId       String
+  requesterKey  String    @db.VarChar(64)
+  customerId    String?
+  displayName   String?   @db.VarChar(60)
+  category      String    @db.VarChar(24)
+  summary       String    @db.VarChar(200)
+  preferredDate String?   @db.VarChar(10)
+  people        Int?
+  needKey       String    @db.VarChar(64)
+  revision      Int       @default(0)
+  history       Json      @default("[]") @db.JsonB
+  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
+  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+
+  @@index([storeId, requesterKey, createdAt])
+  @@index([storeId, createdAt])
+}
+
 model StoreAiConversation {
   scopeKey  String   @id @db.VarChar(64)
   storeId   String
@@ -1356,6 +1383,7 @@ model Customer {
   @@index([sponsorId])
   @@index([phone])
   @@index([mergedIntoCustomerId]) // 列表過濾 mergedIntoCustomerId IS NULL 用
+  aiRequests                  StoreCustomerRequest[]
 }
 
 // 蒸管家原生健康量測。

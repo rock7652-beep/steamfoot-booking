@@ -93,7 +93,8 @@ it.skipIf(!enabled)("answers an unlinked LINE user with general help only (no pe
   const transport = vi.fn<typeof fetch>(async () => message("您好，歡迎詢問營業時間與方案。"));
   expect(await send("U-stranger", "你們幾點開", transport)).toBe("REPLIED");
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
-  expect((body.tools ?? []).map((t: { name: string }) => t.name)).toEqual(["get_available_slots"]);
+  // General help plus leaving a need for the store; no personal tools.
+  expect((body.tools ?? []).map((t: { name: string }) => t.name)).toEqual(["get_available_slots", "relay_customer_request"]);
   expect(JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text).toContain("尚未連結本店會員");
   expect(replies).toEqual([{ storeId: STORE, text: "您好，歡迎詢問營業時間與方案。" }]);
   expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ channel: "LINE", outcome: "ANSWER", diagnostics: expect.objectContaining({ delivered: true, verifiedCustomer: false }) });
