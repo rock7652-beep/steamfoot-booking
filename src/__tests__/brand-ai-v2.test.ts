@@ -313,3 +313,24 @@ it("a reference lookup can be repeated up to its own per-turn limit, then is ref
   await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
   expect(ran).toEqual(["knowledge", "knowledge", "a"]);
 });
+
+it("reference reads stay callable after the operational budget is spent; an over-limit call forces an answer (Codex P2)", async () => {
+  const ran: string[] = [];
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async () => { ran.push(name); return { text: `{"ok":"${name}"}` }; }, ...extra });
+  const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("knowledge", { referenceOnly: true }), tool("a"), tool("b"), tool("c")] };
+  const call = (name: string, i: number) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "function_call", name, arguments: "{}", call_id: `c${i}` }] });
+  const fake = vi.fn<typeof fetch>();
+  ["a", "b", "c", "knowledge", "a"].forEach((name, i) => fake.mockResolvedValueOnce(call(name, i)));
+  fake.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] }));
+  await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+  const choices = fake.mock.calls.map((c) => JSON.parse(String(c[1]?.body)).tool_choice);
+  // Request 4 (after a, b, c) may still read knowledge; request 6 (after the over-limit call) must answer.
+  expect(choices).toEqual(["auto", "auto", "auto", "auto", "none", "none"]);
+  expect(ran).toEqual(["a", "b", "c", "knowledge"]);
+  const last = JSON.parse(String(fake.mock.calls.at(-1)![1]?.body));
+  expect(last.input.filter((i: { type?: string }) => i.type === "function_call_output").at(-1).output).toContain("TOOL_LIMIT_REACHED");
+});

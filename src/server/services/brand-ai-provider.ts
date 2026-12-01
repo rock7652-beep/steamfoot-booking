@@ -281,6 +281,11 @@ export async function selectBrandAiAnswer(
   const toolSources: BrandKnowledge[] = [];
   let toolCalls = 0;
   const referenceCalls = new Map<string, number>();
+  // After the operational budget is spent, reference reads with capacity stay callable (Codex P2). A call to an
+  // exhausted operational tool is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
+  let mustAnswer = false;
+  const referenceLeft = () => offered.some((t) => t.referenceOnly && (referenceCalls.get(t.name) ?? 0) < (t.maxCallsPerTurn ?? 1));
+  const toolChoice = () => (toolCalls >= MAX_TOOL_CALLS && (mustAnswer || !referenceLeft()) ? "none" : "auto");
   let compacted = false;
   try {
     const attempts: readonly (1 | 2)[] = dialogue && !evaluation?.firstAnswerOnly ? [1, 2] : [1];
@@ -390,7 +395,7 @@ export async function selectBrandAiAnswer(
                   ...(tools.length && reasoning !== "none" ? { include: ["reasoning.encrypted_content"] } : {}),
                   instructions: attemptInstructions,
                   input: [{ role: "user", content }, ...toolItems],
-                  ...(tools.length ? { tools, tool_choice: toolCalls >= MAX_TOOL_CALLS ? "none" : "auto" } : {}),
+                  ...(tools.length ? { tools, tool_choice: toolChoice() } : {}),
                   text: { format },
                 }),
               },
@@ -461,16 +466,21 @@ export async function selectBrandAiAnswer(
                   if (used >= (tool.maxCallsPerTurn ?? 1)) throw new Error("TOOL_UNAVAILABLE");
                   referenceCalls.set(tool.name, used + 1);
                 } else {
-                  if (toolCalls >= MAX_TOOL_CALLS) throw new Error("TOOL_UNAVAILABLE");
+                  if (toolCalls >= MAX_TOOL_CALLS) {
+                    mustAnswer = true;
+                    throw new Error("TOOL_LIMIT_REACHED");
+                  }
                   toolCalls++;
                 }
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
                 ok = true;
                 ranOk.add(tool.name);
                 toolSources.push({ id: tool.sourceId, title: tool.name, url: "", text: outputText });
-              } catch {
+              } catch (error) {
                 // Never pass internal errors to the model; it can explain or retry with other arguments.
-                outputText = JSON.stringify({ error: "TOOL_FAILED" });
+                outputText = JSON.stringify(error instanceof Error && error.message === "TOOL_LIMIT_REACHED"
+                  ? { error: "TOOL_LIMIT_REACHED", note: "本輪已無法再執行此類工具，請依已取得的結果回答" }
+                  : { error: "TOOL_FAILED" });
               }
               (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok });
               toolItems.push(
