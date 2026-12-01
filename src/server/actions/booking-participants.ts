@@ -156,7 +156,7 @@ export async function attachBookingCompanion(input: z.infer<typeof identitySchem
       const slot = slots.find(item => item.position === data.position);
       if (!slot) throw new AppError("NOT_FOUND", "本次預約沒有這個同行名額");
       await linkBookingParticipantCustomer(tx, {
-        storeId, participantId: slot.id, customerId: data.customerId, revision: data.revision,
+        storeId, participantId: slot.id, customerId: data.customerId, revision: data.revision, actor: user,
       });
       return initializeBookingParticipants(tx, { storeId, bookingId: data.bookingId });
     });
@@ -195,7 +195,7 @@ export async function createBookingCompanion(input: {
         storeId, name: customerInput.name, phone: customerInput.phone,
         customerStage: "LEAD", selfBookingEnabled: false, assignedStaffId: null,
       }, select: { id: true, name: true } });
-      await linkBookingParticipantCustomer(tx, { storeId, participantId: slot.id, customerId: customer.id, revision: slotInput.revision });
+      await linkBookingParticipantCustomer(tx, { storeId, participantId: slot.id, customerId: customer.id, revision: slotInput.revision, actor: user });
       return { customerId: customer.id, name: customer.name };
     }, { timeout: 15_000 });
     revalidateBookingMutation(result.customerId);
