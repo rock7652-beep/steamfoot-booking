@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { AppError } from "@/lib/errors";
 import { recordOperationAudit } from "./operation-audit";
 import { refreshWalletCounter } from "./wallet-session";
-import { lockPaymentParticipant, synchronizeParticipantBooking } from "./booking-participant-payment";
+import { lockPaymentParticipant, participantReceiptOwner, synchronizeParticipantBooking } from "./booking-participant-payment";
 
 type Input = { storeId: string; participantId: string; revision: number; actorUserId: string; actor?: object; summary?: string };
 type Person = Awaited<ReturnType<typeof lockPaymentParticipant>>;
@@ -163,7 +163,7 @@ export async function completePreviouslyPaidParticipant(tx: Prisma.TransactionCl
     throw new AppError("CONFLICT", "這位顧客的收款或服務狀態已變更");
   }
   const payment = await tx.transaction.findFirst({ where: { id: person.collectionTransactionId, storeId: input.storeId,
-    customerId: person.customerId!, status: "SUCCESS", paymentStatus: { in: ["SUCCESS", "CONFIRMED"] }, refundAmount: 0 }, select: { id: true } });
+    ...participantReceiptOwner(person), status: "SUCCESS", paymentStatus: { in: ["SUCCESS", "CONFIRMED"] }, refundAmount: 0 }, select: { id: true } });
   const refunds = await tx.transaction.count({ where: { refundOfTransactionId: person.collectionTransactionId,
     storeId: input.storeId, status: "SUCCESS", paymentStatus: { in: ["SUCCESS", "CONFIRMED"] } } });
   if (!payment || refunds) throw new AppError("BUSINESS_RULE", "原款項已更正或退款，請先核對收款");

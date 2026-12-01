@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { AppError } from "@/lib/errors";
+import { recordOperationAudit } from "./operation-audit";
 
 export type BookingParticipantRow = {
   id: string; groupId: string; storeId: string; position: number;
@@ -64,6 +65,7 @@ export async function readParticipants(tx: Prisma.TransactionClient, storeId: st
  */
 export async function linkBookingParticipantCustomer(tx: Prisma.TransactionClient, input: {
   storeId: string; participantId: string; customerId: string; revision: number;
+  actor?: { id: string };
 }): Promise<void> {
   const bookings = await tx.$queryRaw<{ id: string; bookingStatus: string }[]>`
     SELECT b.id, b."bookingStatus" FROM "Booking" b
@@ -89,8 +91,8 @@ export async function linkBookingParticipantCustomer(tx: Prisma.TransactionClien
     SELECT g.id FROM "BookingParticipantGroup" g
     JOIN "BookingParticipant" p ON p."groupId" = g.id AND p."storeId" = g."storeId"
     WHERE p.id = ${input.participantId} AND g."storeId" = ${input.storeId} FOR UPDATE OF g`;
-  const participants = await tx.$queryRaw<BookingParticipantRow[]>`
-    SELECT id, "groupId", "storeId", position, source, "customerId", service, status, revision
+  const participants = await tx.$queryRaw<(BookingParticipantRow & { collectionTransactionId: string | null })[]>`
+    SELECT id, "groupId", "storeId", position, source, "customerId", service, status, revision, "collectionTransactionId"
     FROM "BookingParticipant" WHERE id = ${input.participantId} AND "storeId" = ${input.storeId} FOR UPDATE`;
   const participant = participants[0];
   if (!participant) throw new AppError("NOT_FOUND", "同行者不存在或不屬於本店");
@@ -102,9 +104,40 @@ export async function linkBookingParticipantCustomer(tx: Prisma.TransactionClien
     SELECT id FROM "BookingParticipant" WHERE "groupId" = ${participant.groupId}
       AND "storeId" = ${input.storeId} AND "customerId" = ${input.customerId}`;
   if (duplicate.length) throw new AppError("BUSINESS_RULE", "這位顧客已在本次預約中");
+  if (participant.collectionTransactionId) {
+    const [receipt] = await tx.$queryRaw<{ ready: boolean }[]>`
+      SELECT (
+        COALESCE(pg_get_functiondef(to_regprocedure('public.booking_participant_identity_guard()')), '') LIKE '%app.booking_paid_companion_identity%'
+        AND COALESCE(pg_get_functiondef(to_regprocedure('public.booking_unregistered_receipt_guard()')), '') LIKE '%paid_companion_identity%'
+      ) AS ready
+      FROM "Transaction" t
+      WHERE t.id = ${participant.collectionTransactionId} AND t."storeId" = ${input.storeId}
+        AND t."bookingId" = ${bookings[0].id} AND t."unregisteredParticipantId" = ${participant.id}
+        AND t."customerId" IS NULL AND t.status::text = 'SUCCESS'
+        AND t."paymentStatus"::text IN ('SUCCESS', 'CONFIRMED')
+        AND COALESCE(t."refundAmount", 0) = 0
+        AND NOT EXISTS (
+          SELECT 1 FROM "Transaction" r WHERE r."refundOfTransactionId" = t.id AND r."storeId" = t."storeId"
+            AND r.status::text = 'SUCCESS' AND r."paymentStatus"::text IN ('SUCCESS', 'CONFIRMED')
+        )
+      FOR UPDATE OF t`;
+    if (!receipt) throw new AppError("BUSINESS_RULE", "同行者的原收款已更正或不一致，請先核對收款。");
+    if (!receipt.ready || !input.actor) throw new AppError("BUSINESS_RULE", "已收款同行者的補建檔功能尚未開放。");
+    const audit = await recordOperationAudit({
+      actor: input.actor, actorUserId: input.actor.id, storeId: input.storeId, module: "STEAM",
+      targetType: "BookingParticipant", targetId: participant.id, action: "LINK_PAID_BOOKING_COMPANION",
+      summary: "補綁已收款同行者，保留原收款",
+      before: { revision: participant.revision, customerId: null },
+      after: { customerId: input.customerId, collectionTransactionId: participant.collectionTransactionId },
+    }, tx);
+    await tx.$queryRaw`SELECT set_config('app.booking_paid_companion_identity', ${audit.id}, true)`;
+  }
   const changed = await tx.$executeRaw(Prisma.sql`
     UPDATE "BookingParticipant" SET "customerId" = ${input.customerId}, revision = revision + 1,
       "updatedAt" = CURRENT_TIMESTAMP
     WHERE id = ${participant.id} AND "storeId" = ${input.storeId} AND revision = ${input.revision}`);
+  if (participant.collectionTransactionId) {
+    await tx.$queryRaw`SELECT set_config('app.booking_paid_companion_identity', '', true)`;
+  }
   if (changed !== 1) throw new AppError("CONFLICT", "同行者資料已變更，請重新確認");
 }

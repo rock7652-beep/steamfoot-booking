@@ -65,6 +65,12 @@ export async function synchronizeParticipantBooking(tx: Prisma.TransactionClient
   return resolved;
 }
 
+/** A linked customer can complete a previously anonymous receipt on this same slot. */
+export function participantReceiptOwner(person: { id: string; customerId: string | null }): Prisma.TransactionWhereInput {
+  const anonymousReceipt = { customerId: null, unregisteredParticipantId: person.id };
+  return person.customerId ? { OR: [{ customerId: person.customerId }, anonymousReceipt] } : anonymousReceipt;
+}
+
 export async function collectParticipantTrialInTransaction(tx: Prisma.TransactionClient, input: {
   storeId: string; participantId: string; revision: number; amount: number;
   paymentMethod: PaymentMethod; note?: string; serviceStaffId: string | null; settings: TrialSettings;
@@ -76,7 +82,7 @@ export async function collectParticipantTrialInTransaction(tx: Prisma.Transactio
   }
   if (person.collectionTransactionId) {
     const receipt = await tx.transaction.findFirst({ where: {
-      id: person.collectionTransactionId, storeId: input.storeId, customerId: person.customerId,
+      id: person.collectionTransactionId, storeId: input.storeId, ...participantReceiptOwner(person),
       transactionType: "TRIAL_PURCHASE", status: "SUCCESS", paymentStatus: "SUCCESS",
     }, select: { id: true, amount: true, paymentMethod: true, note: true } });
     if (person.status === "COMPLETED" && receipt && Number(receipt.amount) === input.amount &&
