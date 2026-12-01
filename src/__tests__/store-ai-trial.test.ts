@@ -264,6 +264,10 @@ it("rejects a reply that only promises a lookup when tools were offered but none
   // A clarification that uses the promise wording is allowed too: the tool needs the missing detail first (Codex P2).
   for (const text of ["我幫您查詢空檔，請問想預約哪一天？", "請稍等，想確認一下是幾位要預約呢?"])
     expect(parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "有空位嗎", true)).not.toBeNull();
+  // A complete answer that only opens with the phrase gives the result: not a deferral (Codex P2).
+  const priced = { id: "plans", title: "方案", url: "", text: "首次體驗 NT$499；10 次套餐 NT$4,200" };
+  expect(parseStoreDialogue(answer("讓我確認一下：首次體驗 NT$499，10 次套餐 NT$4,200。", { sourceIds: ["plans"] }), [...sources, priced], "多少錢", true)).not.toBeNull();
+  expect(parseStoreDialogue(answer("我查看了門市資料，竹北店在科大一路上，週日公休，建議先預約再前往，避免現場久候。", { sourceIds: [] }), sources, "在哪", true)).not.toBeNull();
   // No tools offered (e.g. the back-office trial without availability): unchanged.
   expect(parseStoreDialogue(answer("我幫您查詢一下。", { sourceIds: [] }), sources, "", false)).not.toBeNull();
 });
