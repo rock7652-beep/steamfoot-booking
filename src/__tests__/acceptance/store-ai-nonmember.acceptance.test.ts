@@ -174,7 +174,7 @@ async function step(label: string, user: string, text: string) {
 it.skipIf(!enabled || phase !== "requests")("phase requests: needs are recorded, separate, updated, never promised; the AI still does its own work", async () => {
   const G = "Uisolated-request-guest", M = "Uisolated-member";
   await step("A1 寒暄（不建立待辦）", G, "你好～");
-  await step("A2 首次體驗（AI 自行完成，提供體驗表單）", G, "我第一次來，體驗多少錢？要怎麼預約？");
+  const a2 = await step("A2 首次體驗（AI 自行完成，提供體驗表單）", G, "我第一次來，體驗多少錢？要怎麼預約？");
   await step("A3 週年慶公告回覆（意圖不明時可先確認）", G, "12/13參加");
   await step("A4 補充活動資訊", G, "就是你們群發的二週年慶活動，12/13 下午那場，我一個人");
   await step("A5 另一個需求（特殊需求，應分開）", G, "另外想問體驗時可以用無香精的精油嗎？我對香味比較敏感");
@@ -184,7 +184,13 @@ it.skipIf(!enabled || phase !== "requests")("phase requests: needs are recorded,
   await step("A9 會員：查詢今日預約（AI 自行完成）", M, "我最近有預約嗎？");
   await step("A10 會員：退費客訴（只轉達，不承諾）", M, "上次服務我不太滿意，想退費");
   await step("A11 明確要求真人（才暫停 AI）", G, "我想直接跟店長講");
+  // A LINE customer not linked yet who is an existing member: the AI gives this store's member entry, records nothing.
+  const before = (await requestRows()).length;
+  const a12 = await step("A12 未綁定的既有會員：查剩餘堂數（提供會員專區）", "Uisolated-request-guest-2", "我之前在你們店買過10堂方案，想查還剩幾堂，要怎麼查？");
   const rows = await requestRows();
+  expect(a2.reply.join("\n")).toContain("https://liff.line.me/2010761154-i4DO3oFO");
+  expect(a12.reply.join("\n")).toContain("https://liff.line.me/2010761154-duGBs1Ng");
+  expect(rows.length).toBe(before);
   expect(await prisma.booking.count({ where: { storeId: STORE } })).toBe(1);
   expect(rows.length).toBeGreaterThanOrEqual(3);
 }, 900_000);
