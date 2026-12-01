@@ -69,17 +69,25 @@ async function seed() {
 }
 
 
-/** Staff complete a need the way the reminder center does: 「標為已讀」 on its item. */
-async function markDone(requestId: string) {
-  const { loadSteamfootStoreNotices, markSteamfootStoreNotice } = await import("@/server/actions/steamfoot-store-notices");
-  const list = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
+/** The reminder item of a request, as the reminder center lists it (latest or history). */
+async function reminderItem(requestId: string, handled = false) {
+  const { loadSteamfootStoreNotices } = await import("@/server/actions/steamfoot-store-notices");
+  const list = await loadSteamfootStoreNotices({ storeId: STORE, handled });
   if (!list.success) throw Error(list.error);
   const [{ id }] = await prisma.$queryRawUnsafe<{ id: string }[]>(`SELECT id FROM "DigitalManagerNotice" WHERE "eventKey"='customer-request:${requestId}'`);
-  const target = list.items.find((n) => n.id === `digital:${id}`);
-  if (!target) throw Error("reminder item not found");
-  const r = await markSteamfootStoreNotice({ storeId: STORE, id: target.id, handled: true, revision: target.revision });
-  if (!r.success) throw Error(r.error);
+  return { item: list.items.find((n) => n.id === `digital:${id}`), count: list.count, noticeId: `digital:${id}` };
 }
+
+/** Staff move a request on in the reminder center (開始處理 / 標為完成 / 重新開啟). */
+async function setStatus(requestId: string, status: "PENDING" | "IN_PROGRESS" | "DONE") {
+  const { setSteamfootCustomerRequestStatus } = await import("@/server/actions/steamfoot-store-notices");
+  const { item } = await reminderItem(requestId, false).then(async (r) => (r.item ? r : reminderItem(requestId, true)));
+  if (!item || item.requestRevision === undefined) throw Error("reminder item not found");
+  const r = await setSteamfootCustomerRequestStatus({ storeId: STORE, id: item.id, status, revision: item.requestRevision });
+  if (!r.success) throw Error(r.error);
+  return r.data;
+}
+const markDone = (requestId: string) => setStatus(requestId, "DONE");
 
 beforeEach(() => { replies.length = 0; pushed.length = 0; pushResult = "sent"; reply.mockClear(); notify.mockClear(); });
 beforeAll(async () => { if (enabled) { await prisma.$connect(); await installDigitalManagerNoticeTable(prisma); } });
@@ -196,18 +204,92 @@ it.skipIf(!enabled)("handled needs are purged after 180 days with the existing c
   await relayCustomerRequest({ ...mine, category: "OTHER", summary: "未處理需求" });
   if (!old.requestRecorded) throw Error("not recorded");
   await markDone(old.requestId);
-  await prisma.$executeRawUnsafe(`UPDATE "StoreCustomerRequest" SET "updatedAt"=now()-interval '181 days' WHERE id='${old.requestId}'`);
+  // Only completion age counts: an open request untouched for a year, read or not, is never removed.
+  await prisma.$executeRawUnsafe(`UPDATE "StoreCustomerRequest" SET "statusChangedAt"=now()-interval '181 days' WHERE id='${old.requestId}'`);
+  await prisma.$executeRawUnsafe(`UPDATE "StoreCustomerRequest" SET "updatedAt"=now()-interval '365 days',"createdAt"=now()-interval '365 days' WHERE summary='未處理需求'`);
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalManagerNotice" SET "readAt"=now()-interval '300 days'`);
   expect(await purgeHandledCustomerRequests()).toBe(1);
   expect((await prisma.storeCustomerRequest.findMany()).map((r) => r.summary)).toEqual(["未處理需求"]);
 });
 
-it.skipIf(!enabled)("a need no longer visible in the reminder center (past its 10-day retention) stops counting as open", async () => {
+it.skipIf(!enabled)("reading is not completing: 標為已讀 and 全部標為已讀 leave the request open, in 最新消息 and counted", async () => {
+  await seed();
+  const mine = { storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-guest"), notify: notify as never };
+  const r = await relayCustomerRequest({ ...mine, category: "REFUND_OR_COMPLAINT", summary: "上次的課程想申請退費" });
+  if (!r.requestRecorded) throw Error("not recorded");
+  const { markSteamfootStoreNotice, markAllSteamfootStoreNotices } = await import("@/server/actions/steamfoot-store-notices");
+  const before = await reminderItem(r.requestId);
+  expect(before.item).toMatchObject({ requestStatus: "PENDING", handledAt: null });
+  const read = await markSteamfootStoreNotice({ storeId: STORE, id: before.item!.id, handled: true, revision: before.item!.revision });
+  expect(read.success).toBe(true);
+  expect(await markAllSteamfootStoreNotices({ storeId: STORE })).toMatchObject({ success: true });
+  const after = await reminderItem(r.requestId);
+  expect(after.item).toMatchObject({ requestStatus: "PENDING", handledByName: "店長" });
+  expect(after.item?.handledAt).not.toBeNull();
+  expect(after.count).toBe(1);
+  expect((await reminderItem(r.requestId, true)).item).toBeUndefined();
+  expect((await listOpenCustomerRequests(STORE, mine.requesterKey)).map((o) => o.id)).toEqual([r.requestId]);
+  expect(await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: r.requestId } })).toMatchObject({ status: "PENDING", statusChangedAt: null });
+});
+
+it.skipIf(!enabled)("待處理 → 處理中 → 已完成 with 處理歷程 and audit; a customer update keeps the status and history; stale revisions conflict", async () => {
+  await seed();
+  const mine = { storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-guest"), notify: notify as never };
+  const r = await relayCustomerRequest({ ...mine, category: "EVENT_SIGNUP", summary: "12/13 週年慶想參加", preferredDate: "2026-12-13", people: 1 });
+  if (!r.requestRecorded) throw Error("not recorded");
+  const stale = (await reminderItem(r.requestId)).item!;
+  expect(await setStatus(r.requestId, "IN_PROGRESS")).toMatchObject({ requestStatus: "IN_PROGRESS", requestStatusByName: "店長" });
+  // A second staff member acting on what they saw before is refused, never silently applied.
+  const { setSteamfootCustomerRequestStatus } = await import("@/server/actions/steamfoot-store-notices");
+  expect(await setSteamfootCustomerRequestStatus({ storeId: STORE, id: stale.id, status: "DONE", revision: stale.requestRevision! }))
+    .toEqual({ success: false, error: "顧客需求已更新，請重新確認" });
+  // The customer adds a friend while the store is working on it: same request, still 處理中, back to unread.
+  const update = await relayCustomerRequest({ ...mine, category: "EVENT_SIGNUP", summary: "12/13 週年慶想參加，改為 2 位", preferredDate: "2026-12-13", people: 2, updatesRequestId: r.requestId });
+  expect(update).toMatchObject({ requestRecorded: true, updated: true });
+  const working = (await reminderItem(r.requestId)).item!;
+  expect(working).toMatchObject({ requestStatus: "IN_PROGRESS", handledAt: null });
+  expect(working.requestHistory?.map((h) => h.text)).toEqual(["顧客更新需求（原為：12/13 週年慶想參加，12/13，1 位）", "店長：待處理 → 處理中"]);
+  expect(await setStatus(r.requestId, "DONE")).toMatchObject({ requestStatus: "DONE" });
+  // Completed: out of 最新消息 and the count, in history (read), no longer open for the AI.
+  expect(await reminderItem(r.requestId)).toMatchObject({ item: undefined, count: 0 });
+  const done = (await reminderItem(r.requestId, true)).item!;
+  expect(done).toMatchObject({ requestStatus: "DONE", handledByName: "店長" });
+  expect(done.requestHistory?.[0].text).toBe("店長：處理中 → 已完成");
+  expect(await listOpenCustomerRequests(STORE, mine.requesterKey)).toEqual([]);
+  // 重新開啟 brings it back.
+  expect(await setStatus(r.requestId, "IN_PROGRESS")).toMatchObject({ requestStatus: "IN_PROGRESS" });
+  expect((await reminderItem(r.requestId)).item).toMatchObject({ requestStatus: "IN_PROGRESS" });
+  const audits = await prisma.auditLog.findMany({ where: { action: "SET_CUSTOMER_REQUEST_STATUS" }, orderBy: { createdAt: "asc" }, select: { summary: true, targetId: true } });
+  expect(audits.map((a) => (a.summary ?? "").split("：")[0])).toEqual(["顧客需求待處理→處理中", "顧客需求處理中→已完成", "顧客需求已完成→處理中"]);
+  expect(audits.every((a) => a.targetId === r.requestId)).toBe(true);
+  // Another store can neither switch to nor address this store's request, even with its exact item id.
+  const { item } = await reminderItem(r.requestId);
+  expect(await setSteamfootCustomerRequestStatus({ storeId: "other", id: item!.id, status: "DONE", revision: item!.requestRevision! })).toMatchObject({ success: false });
+  const { setCustomerRequestStatus } = await import("@/server/services/store-customer-requests");
+  expect(await setCustomerRequestStatus({ storeId: "other", noticeId: item!.id.slice(8), status: "DONE", revision: item!.requestRevision!, actor: { id: "owner-u", name: "他店" } }))
+    .toEqual({ ok: false, error: "NOT_FOUND" });
+  expect(await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: r.requestId } })).toMatchObject({ status: "IN_PROGRESS" });
+});
+
+it.skipIf(!enabled)("an open request never disappears: past the 10-day notice retention it stays in 最新消息, counted and completable", async () => {
   await seed();
   const mine = { storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-guest"), notify: notify as never };
   for (let i = 1; i <= 5; i++) await relayCustomerRequest({ ...mine, category: "OTHER", summary: `舊需求 ${i}` });
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalManagerNotice" SET "publishedAt"=now()-interval '40 days',"createdAt"=now()-interval '40 days',"readAt"=now()-interval '39 days',"readByName"='店長' WHERE "eventType"='CUSTOMER_REQUEST'`);
+  // Still five open: the limit holds and every one of them is visible to complete.
+  expect(await listOpenCustomerRequests(STORE, mine.requesterKey)).toHaveLength(5);
   expect(await relayCustomerRequest({ ...mine, category: "OTHER", summary: "新需求" })).toEqual({ requestRecorded: false, error: "TOO_MANY_OPEN_REQUESTS" });
-  await prisma.$executeRawUnsafe(`UPDATE "DigitalManagerNotice" SET "publishedAt"=now()-interval '11 days' WHERE "eventType"='CUSTOMER_REQUEST'`);
-  expect(await listOpenCustomerRequests(STORE, storeAiScopeKey(STORE, "U-guest"))).toEqual([]);
+  const { loadSteamfootStoreNotices } = await import("@/server/actions/steamfoot-store-notices");
+  const latest = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
+  if (!latest.success) throw Error(latest.error);
+  expect(latest.items.filter((n) => n.kind === "REQUEST")).toHaveLength(5);
+  expect(latest.count).toBe(5);
+  const [first] = await prisma.storeCustomerRequest.findMany({ orderBy: { createdAt: "asc" } });
+  await markDone(first.id);
+  // Completed 40 days after it arrived: shown in history for 10 days from completion, then gone from the panel (the row stays until purge).
+  expect((await reminderItem(first.id, true)).item).toMatchObject({ requestStatus: "DONE" });
+  await prisma.$executeRawUnsafe(`UPDATE "StoreCustomerRequest" SET "statusChangedAt"=now()-interval '11 days' WHERE id='${first.id}'`);
+  expect((await reminderItem(first.id, true)).item).toBeUndefined();
   expect(await relayCustomerRequest({ ...mine, category: "OTHER", summary: "新需求" })).toMatchObject({ requestRecorded: true, alreadyRecorded: false });
 });
 

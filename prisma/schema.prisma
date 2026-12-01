@@ -1060,6 +1060,11 @@ model StoreCustomerRequest {
   people        Int?
   needKey       String    @db.VarChar(64)
   revision      Int       @default(0)
+  /// PENDING 待處理 / IN_PROGRESS 處理中 / DONE 已完成. Reading the reminder never completes a request.
+  status          String    @default("PENDING") @db.VarChar(12)
+  statusChangedAt DateTime? @db.Timestamptz(3)
+  statusById      String?
+  statusByName    String?   @db.VarChar(60)
   history       Json      @default("[]") @db.JsonB
   createdAt     DateTime  @default(now()) @db.Timestamptz(3)
   updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
@@ -1068,6 +1073,7 @@ model StoreCustomerRequest {
 
   @@index([storeId, requesterKey, createdAt])
   @@index([storeId, createdAt])
+  @@index([storeId, status])
 }
 
 model StoreAiConversation {

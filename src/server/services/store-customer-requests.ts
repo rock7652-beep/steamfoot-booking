@@ -1,7 +1,6 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
-import { NOTICE_RETENTION_MS } from "@/lib/store-notice-lifecycle";
 import { getUserProfile } from "@/lib/line";
 import { recordDigitalManagerNotice } from "./digital-manager-notices";
 import { recordOperationAudit } from "./operation-audit";
@@ -13,17 +12,25 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
  * Shared by every industry module: it needs only the store and the requester, never a
  * module's booking rules. The reminder-center item is the existing DigitalManagerNotice.
  */
-import { CUSTOMER_REQUEST_CATEGORIES, type CustomerRequestCategory } from "@/lib/customer-request-categories";
-export { CUSTOMER_REQUEST_CATEGORIES, type CustomerRequestCategory };
+import { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_STATUSES, type CustomerRequestCategory, type CustomerRequestStatus } from "@/lib/customer-request-categories";
+export { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_STATUSES, type CustomerRequestCategory, type CustomerRequestStatus };
 
 /** At most this many needs open per requester: the AI cannot flood the store's reminders. */
 const MAX_OPEN_PER_REQUESTER = 5;
+/** Content updates and status changes kept per request (the 處理歷程); the oldest drop off. */
+const HISTORY_MAX = 20;
+
 /**
- * A need is open only while its reminder item is still visible in the reminder center (same retention),
- * so staff can always complete what counts toward the limit; older unread needs no longer block new ones.
+ * Lifecycle (shared presentation: 待處理 / 處理中 / 已完成). Only staff change it, in the reminder center.
+ * 「標為已讀」 only records that the notice was seen; it never completes a request.
  */
-const OPEN_WINDOW_MS = NOTICE_RETENTION_MS;
-const HISTORY_MAX = 10;
+export type CustomerRequestHistoryEntry =
+  | { at: string; kind?: "update"; summary: string; preferredDate: string | null; people: number | null }
+  | { at: string; kind: "status"; from: CustomerRequestStatus; to: CustomerRequestStatus; by: string };
+
+export function appendCustomerRequestHistory(history: unknown, entry: CustomerRequestHistoryEntry) {
+  return [...(Array.isArray(history) ? history : []), entry].slice(-HISTORY_MAX);
+}
 
 export function customerRequestEventKey(id: string) {
   return `customer-request:${id}`;
@@ -37,19 +44,21 @@ export function customerRequestNeedKey(category: string, summary: string, prefer
 }
 
 export type OpenCustomerRequest = {
-  id: string; category: CustomerRequestCategory; summary: string; preferredDate: string | null; people: number | null; createdAt: Date;
+  id: string; category: CustomerRequestCategory; summary: string; preferredDate: string | null; people: number | null;
+  status: Exclude<CustomerRequestStatus, "DONE">; createdAt: Date;
 };
 
-/** This requester's needs the store has not handled yet: the reminder item is neither handled nor marked read (「標為已讀」 = done). */
+/**
+ * This requester's needs the store has not completed (待處理 or 處理中), however old: an open request
+ * stays in the reminder center until staff complete it, so it always has a completion path.
+ */
 export async function listOpenCustomerRequests(
   storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<OpenCustomerRequest[]> {
   return database.$queryRaw<OpenCustomerRequest[]>`
-    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r."createdAt"
+    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt"
     FROM public."StoreCustomerRequest" r
-    JOIN public."DigitalManagerNotice" n ON n."storeId"=r."storeId" AND n."eventKey"='customer-request:'||r.id
-    WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND n."handledAt" IS NULL AND n."readAt" IS NULL
-      AND n."publishedAt" > ${new Date(Date.now() - OPEN_WINDOW_MS)}
+    WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND r.status<>'DONE'
     ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
 }
 
@@ -57,6 +66,7 @@ export async function listOpenCustomerRequests(
 export function describeOpenCustomerRequests(open: OpenCustomerRequest[]) {
   if (!open.length) return "";
   return open.map((r) => `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}`
+    + `｜門市${CUSTOMER_REQUEST_STATUSES[r.status] ?? "待處理"}`
     + `${r.preferredDate ? `｜希望日期 ${r.preferredDate}` : ""}${r.people ? `｜${r.people} 位` : ""}`).join("\n");
 }
 
@@ -114,11 +124,12 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
         if (before.summary === summary && before.preferredDate === preferredDate && before.people === people && before.category === category) {
           return { id: target.id, updated: false, alreadyRecorded: true, revision: before.revision };
         }
-        const history = [...(Array.isArray(before.history) ? before.history : []),
-          { at: new Date().toISOString(), summary: before.summary, preferredDate: before.preferredDate, people: before.people }].slice(-HISTORY_MAX);
+        // The previous content is kept with the status changes (處理歷程); the status itself is untouched.
+        const history = appendCustomerRequestHistory(before.history,
+          { at: new Date().toISOString(), kind: "update", summary: before.summary, preferredDate: before.preferredDate, people: before.people });
         const row = await tx.storeCustomerRequest.update({ where: { id: target.id },
           data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 } }, select: { revision: true } });
-        // The same reminder item comes back to the top as unread; its handled state is untouched (still pending).
+        // The same reminder item comes back to the top as unread; the request keeps its status (待處理 or 處理中).
         await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "publishedAt"=now(),"readAt"=NULL,"readById"=NULL,"readByName"=NULL,revision=revision+1,"updatedAt"=now()
           WHERE "storeId"=${storeId} AND "eventKey"=${customerRequestEventKey(target.id)} AND "handledAt" IS NULL`;
         return { id: target.id, updated: true, alreadyRecorded: false, revision: row.revision };
@@ -157,9 +168,49 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
   }
 }
 
-/** Handled requests older than this are removed by the existing AI memory cleanup. */
+/** Completed requests are removed 180 days after completion by the existing AI memory cleanup; open ones are never removed. */
 export async function purgeHandledCustomerRequests(database = prisma, olderThanDays = 180) {
-  return database.$executeRaw`DELETE FROM public."StoreCustomerRequest" r USING public."DigitalManagerNotice" n
-    WHERE n."storeId"=r."storeId" AND n."eventKey"='customer-request:'||r.id AND (n."handledAt" IS NOT NULL OR n."readAt" IS NOT NULL)
-      AND r."updatedAt" < now() - make_interval(days => ${olderThanDays}::int)`;
+  return database.$executeRaw`DELETE FROM public."StoreCustomerRequest"
+    WHERE status='DONE' AND "statusChangedAt" < now() - make_interval(days => ${olderThanDays}::int)`;
+}
+
+export type SetCustomerRequestStatusResult =
+  | { ok: true; status: CustomerRequestStatus; revision: number; statusChangedAt: Date; statusByName: string }
+  | { ok: false; error: "NOT_FOUND" | "CONFLICT" | "UNCHANGED" };
+
+/**
+ * Staff move a request between 待處理 / 處理中 / 已完成 from its reminder item. `revision` is the request's
+ * revision the staff member saw: a customer update in between is a conflict, never silently completed.
+ * Completing also marks the reminder read (seen); reading alone never completes.
+ */
+export async function setCustomerRequestStatus(input: {
+  storeId: string; noticeId: string; status: CustomerRequestStatus; revision: number;
+  actor: { id: string; name: string | null };
+}, database = prisma): Promise<SetCustomerRequestStatusResult> {
+  const { storeId, noticeId, status, revision, actor } = input;
+  if (!(status in CUSTOMER_REQUEST_STATUSES)) return { ok: false, error: "NOT_FOUND" };
+  const by = (actor.name ?? "門市人員").slice(0, 60);
+  return database.$transaction(async (tx) => {
+    const [found] = await tx.$queryRaw<Array<{ id: string; status: CustomerRequestStatus; revision: number; history: unknown; summary: string; category: string }>>`
+      SELECT r.id, r.status, r.revision, r.history, r.summary, r.category FROM public."DigitalManagerNotice" n
+      JOIN public."StoreCustomerRequest" r ON r."storeId"=n."storeId" AND n."eventKey"='customer-request:'||r.id
+      WHERE n."storeId"=${storeId} AND n.id=${noticeId} AND n."eventType"='CUSTOMER_REQUEST' FOR UPDATE OF r`;
+    if (!found) return { ok: false, error: "NOT_FOUND" } as const;
+    if (found.revision !== revision) return { ok: false, error: "CONFLICT" } as const;
+    if (found.status === status) return { ok: false, error: "UNCHANGED" } as const;
+    const now = new Date();
+    const history = appendCustomerRequestHistory(found.history, { at: now.toISOString(), kind: "status", from: found.status, to: status, by });
+    const row = await tx.storeCustomerRequest.update({ where: { id: found.id },
+      data: { status, statusChangedAt: now, statusById: actor.id, statusByName: by, history, revision: { increment: 1 } },
+      select: { revision: true } });
+    if (status === "DONE") {
+      await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "readAt"=${now},"readById"=${actor.id},"readByName"=${by},revision=revision+1,"updatedAt"=now()
+        WHERE "storeId"=${storeId} AND id=${noticeId} AND "readAt" IS NULL`;
+    }
+    await recordOperationAudit({ actorUserId: actor.id, actorNameSnapshot: actor.name, storeId, module: "STEAM", targetType: "StoreCustomerRequest",
+      targetId: found.id, action: "SET_CUSTOMER_REQUEST_STATUS",
+      summary: `顧客需求${CUSTOMER_REQUEST_STATUSES[found.status]}→${CUSTOMER_REQUEST_STATUSES[status]}：${found.summary}`.slice(0, 200),
+      before: { status: found.status }, after: { status } }, tx);
+    return { ok: true, status, revision: row.revision, statusChangedAt: now, statusByName: by } as const;
+  });
 }
