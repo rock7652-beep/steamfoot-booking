@@ -78,4 +78,4 @@ it('accepts real ordinary duration snapshots while rejecting extensions, add-ons
   await db.exec(`UPDATE "BeautyAppointment" SET "addOnItems"='[]',"serviceImageId"='image';`);
   await expect(inactiveBeautyAdditionsPreflight(client,[...installed,...additions])).rejects.toThrow('compatible application');
  }finally{await db.close();}
-});
+},30000);

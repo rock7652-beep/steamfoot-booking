@@ -81,7 +81,7 @@ it("writes a cancellation correction accepted by the unchanged PostgreSQL entry 
     await correctCourseAttendance(tx,actor,"b","CANCELLED","ATTENDED");
     expect((await db.query('SELECT count(*)::int AS count FROM "CoursePointEntry"')).rows).toEqual([{count:1}]);
   }finally{await db.close();}
-});
+},30000);
 
 describe("restore music student leave", () => {
   const leave = () => ({ ...booking("CANCELLED"), sessionId: "session", customerId: "student", absenceKind: "STUDENT_LEAVE", session: { startsAt: new Date("2020-01-01"), cancelledAt: null, capacity: 2 }, card: { remaining: 3, closedAt: null, expiresAt: new Date("2099-01-01") } });

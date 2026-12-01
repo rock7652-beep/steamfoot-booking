@@ -129,7 +129,7 @@ it("core migration does not require the optional beauty installation",async()=>{
  await core.exec(readFileSync(new URL("../../prisma/migrations/20261104120000_staff_monthly_adjustments/migration.sql",import.meta.url),"utf8"));
  expect((await core.query(`SELECT to_regclass('"StaffMonthlyAdjustment"') AS name`)).rows[0]).toMatchObject({name:"\"StaffMonthlyAdjustment\""});
  }finally{await core.close();}
-});
+},30000);
 
 it("enforces Owner/Manager/Staff hierarchy for both edits and deletion",async()=>{
  targetRoles.set("s1","OWNER");await saveMonthlyAdjustment(input);

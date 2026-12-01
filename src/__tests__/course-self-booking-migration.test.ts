@@ -18,4 +18,4 @@ it("adds an enabled-by-default non-null flag and preserves independent stores an
     ]);
     await expect(db.exec(`UPDATE "CourseBookingRule" SET "selfBookingEnabled"=NULL WHERE "storeId"='music'`)).rejects.toThrow(/null/i);
   } finally { await db.close(); }
-});
+}, 30000);

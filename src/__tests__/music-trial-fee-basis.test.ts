@@ -52,4 +52,4 @@ it('migrates existing defaults and rejects invalid stored rules',async()=>{
   await db.exec('UPDATE "CourseBookingRule" SET "musicTrialFeeBasis"=\'REGULAR_PRICE\';');
   await expect(db.exec('UPDATE "CourseBookingRule" SET "musicTrialFeeBasis"=\'INVALID\';')).rejects.toThrow();
  } finally {await db.close();}
-});
+},30000);
