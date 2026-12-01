@@ -30,7 +30,7 @@ const RELAY_CLAIM = /已(?:經)?(?:為您|幫您|替您)?(?:把[^。！？\n]{0,
 // AI cannot reply again later, so the customer is left without a result (production 2026-12-01 21:18).
 // A reply that asks the customer something (e.g. which date to look up) is a clarification, not a deferral.
 const ASKS_CUSTOMER = /[?？]/;
-const LOOKUP_PROMISE = /(?:我|讓我)(?:來|先|馬上|立即|立刻|這就|現在)?(?:幫|為|替)您?(?:查詢|查一下|查看一下|查看|確認一下|查查)|(?:請|麻煩)?(?:您)?稍(?:候|等)(?:一下|片刻)?/;
+const LOOKUP_PROMISE = /(?:我|讓我)(?:來|先|馬上|立即|立刻|這就|現在)?(?:幫|為|替)?[您你]?(?:查詢|查一下|查看一下|查看|確認一下|查查)|(?:請|麻煩)?[您你]?稍(?:候|等)(?:一下|片刻)?/;
 const digits = (value: string) => value.replace(/[,\s-]/g, "");
 
 const amounts = (text: string) => new Set([...text.matchAll(AMOUNT)].map((m) => digits(m[1] ?? m[2] ?? "")).filter(Boolean));

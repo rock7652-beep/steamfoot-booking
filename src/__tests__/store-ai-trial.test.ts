@@ -254,7 +254,8 @@ it("a manager notice never backs a claim that the booking itself changed (Codex 
 
 it("rejects a reply that only promises a lookup when tools were offered but none ran (2026-12-01 21:18)", () => {
   const ran = { id: "tool-my-entitlements", title: "get_my_entitlements", url: "", text: "{\"remaining\":5}" };
-  for (const text of ["好的，我幫您查詢一下～", "讓我先幫您確認一下您的剩餘堂數。", "請稍候，我查一下。"])
+  for (const text of ["好的，我幫您查詢一下～", "讓我先幫您確認一下您的剩餘堂數。", "請稍候，我查一下。",
+    "我幫你查一下目前有效方案和剩餘堂數。", "我先查一下喔"]) // 「你」 too: isolated real-model run 2026-12-01
     expect(() => parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "我還剩幾堂", true)).toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
   // A tool ran this turn: the answer carries its result.
   expect(parseStoreDialogue(answer("我幫您查詢了：目前剩 5 堂。", { sourceIds: ["tool-my-entitlements"] }), [...sources, ran], "我還剩幾堂", true)).not.toBeNull();
