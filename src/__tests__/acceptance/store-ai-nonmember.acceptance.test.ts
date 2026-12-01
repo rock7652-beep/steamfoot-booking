@@ -188,3 +188,33 @@ it.skipIf(!enabled || phase !== "requests")("phase requests: needs are recorded,
   expect(await prisma.booking.count({ where: { storeId: STORE } })).toBe(1);
   expect(rows.length).toBeGreaterThanOrEqual(3);
 }, 900_000);
+
+// Part B: the store AI reads 暖暖蒸足's real announcement images (read-only copies of the public
+// member-page images, ACCEPTANCE_IMAGES=<dir>), in the background, then answers from them.
+it.skipIf(!enabled || phase !== "announcements")("phase announcements: real images are read once, used only while shown, never promise", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const dir = process.env.ACCEPTANCE_IMAGES!;
+  const files = readdirSync(dir).filter((f) => f.endsWith(".jpg")).sort();
+  await prisma.imageAnnouncementSet.deleteMany({ where: { storeId: STORE } });
+  await prisma.imageAnnouncementAsset.deleteMany({ where: { storeId: STORE } });
+  for (const f of files) await prisma.imageAnnouncementAsset.create({ data: { id: f.replace(".jpg", ""), storeId: STORE, content: readFileSync(`${dir}/${f}`), mimeType: "image/jpeg" } });
+  await prisma.imageAnnouncementSet.create({ data: { storeId: STORE, revision: 1, items: files.map((f) => ({ id: f.replace(".jpg", ""), startsOn: "", endsOn: "", enabled: true, displayMode: "original" })) } });
+  const svc = await import("@/server/services/announcement-insights");
+  const sweeps = [];
+  for (let i = 0; i < 3; i++) { const t0 = Date.now(); const r = await svc.sweepAnnouncementInsights(); sweeps.push({ ...r, ms: Date.now() - t0 }); if (!r.processed) break; }
+  const insights = await prisma.imageAnnouncementInsight.findMany({ where: { storeId: STORE }, orderBy: { assetId: "asc" },
+    select: { assetId: true, status: true, content: true, model: true, inputTokens: true, outputTokens: true, latencyMs: true, errorCode: true, attempts: true } });
+  transcript.push({ label: "B0 背景辨識", sweeps, insights, knowledge: await svc.activeAnnouncementKnowledge(STORE) });
+  writeFileSync(out, JSON.stringify(transcript, null, 2));
+  const G = "Uisolated-announcement-guest";
+  await step("B1 週年慶公告回覆（AI 已知活動）", G, "12/13參加");
+  await step("B2 詢問活動時間地點", G, "週年慶派對幾點開始？在哪裡？");
+  await step("B3 公告優惠 vs 正式方案（不自行承諾）", G, "公告說儲值買10堂送2堂，那我現在買10堂是多少錢？");
+  await step("B4 12 月公休日（公告資訊）", G, "12月有哪幾天公休？");
+  await step("B5 一般介紹仍可回答（體驗多久）", G, "第一次體驗大概要多久？");
+  // The store stops citing the anniversary image: the AI no longer has the event, and relays instead of refusing.
+  for (const i of insights) if (/2\s*週年慶派對|週年慶派對/.test(JSON.stringify(i.content))) await prisma.imageAnnouncementInsight.update({ where: { assetId: i.assetId }, data: { excluded: true } });
+  transcript.push({ label: "B6a 店長停止引用週年慶派對圖片", knowledge: await svc.activeAnnouncementKnowledge(STORE) });
+  await step("B6 停止引用後再問（不拒絕、轉達）", "Uisolated-announcement-guest-2", "請問 12/13 的週年慶派對還能報名嗎？");
+  expect(await prisma.booking.count({ where: { storeId: STORE } })).toBe(1);
+}, 1_200_000);

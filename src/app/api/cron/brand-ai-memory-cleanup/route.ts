@@ -1,6 +1,8 @@
 import { purgeExpiredBrandMemory } from "@/server/services/brand-ai-memory";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 export const dynamic = "force-dynamic";
+// Includes reading up to 3 announcement images.
+export const maxDuration = 120;
 export async function GET(request: Request) {
   if (
     !process.env.CRON_SECRET ||
@@ -17,6 +19,9 @@ export async function GET(request: Request) {
     // Customer needs the store already handled are kept 180 days, then removed with the same sweep.
     const requestsDeleted = await import("@/server/services/store-customer-requests")
       .then((m) => m.purgeHandledCustomerRequests()).catch(() => null);
+    // Same 10-minute schedule: read existing announcements of stores whose AI is live, and retry failures
+    // (at most 3 images per run, so the sweep stays short).
+    await import("@/server/services/announcement-insights").then((m) => m.sweepAnnouncementInsights()).catch(() => null);
     // Same response shape (a single count): brand plus store expired rows plus handled requests.
     return Response.json({ deleted: deleted + (storeDeleted ?? 0) + (requestsDeleted ?? 0) });
   } catch {

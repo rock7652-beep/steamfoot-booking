@@ -53,6 +53,10 @@ it("says a person or the store was told only when a tool actually did it this tu
   expect(parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: ["tool-customer-request"] }), [...sources, recorded], "")).not.toBeNull();
   const failed = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: false, error: "FAILED" }) };
   expect(() => parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: [] }), [...sources, failed], "")).toThrow("OPERATION_CLAIM");
+  // Seen with the real model: 「已轉請竹北店確認」 / 「已請門市確認」 without any tool call is a false claim.
+  for (const text of ["已轉請竹北店確認這項優惠，確認前請以門市回覆為準。", "已請門市確認後回覆您。", "已請竹北店確認名額。"])
+    expect(() => parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "")).toThrow("OPERATION_CLAIM");
+  expect(parseStoreDialogue(answer("建議您直接詢問門市確認。", { sourceIds: [] }), sources, "")).not.toBeNull();
   // Without a validated answer the reply reports the real result, never the generic "cannot hand over".
   expect(storeFallbackReply([JSON.stringify({ managerNotified: true })], true)).toContain("已幫您通知店長");
   expect(storeFallbackReply([JSON.stringify({ handedOver: true })], true)).toContain("已幫您轉給門市人員");

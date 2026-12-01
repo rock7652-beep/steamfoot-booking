@@ -710,6 +710,7 @@ model Store {
   aiTrialLogs                 StoreAiTrialLog[]
   aiConversations             StoreAiConversation[]
   customerRequests            StoreCustomerRequest[]
+  announcementInsights        ImageAnnouncementInsight[]
 
   staff                             Staff[]
   courseStaffPersonLinks           CourseStaffPersonLink[]
@@ -3688,10 +3689,38 @@ model ImageAnnouncementAsset {
   content Bytes
   mimeType String
   store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  insight ImageAnnouncementInsight?
   @@index([storeId])
 }
 
 // Private server-only notice data; Store FKs and capture trigger live in SQL.
+/// What the store AI read from one image announcement (Part B). Keyed by the image id: replacing an
+/// image creates a new id, deleting it removes this row. Whether it is used is decided per turn from the
+/// announcement list (enabled, dates) and the event dates; excluded = the store stopped citing it.
+model ImageAnnouncementInsight {
+  assetId       String                 @id
+  storeId       String
+  status        String                 @default("PENDING") @db.VarChar(12)
+  attempts      Int                    @default(0)
+  nextAttemptAt DateTime               @default(now()) @db.Timestamptz(3)
+  content       Json?                  @db.JsonB
+  excluded      Boolean                @default(false)
+  excludedById  String?
+  model         String?                @db.VarChar(40)
+  inputTokens   Int?
+  outputTokens  Int?
+  latencyMs     Int?
+  errorCode     String?                @db.VarChar(40)
+  recognizedAt  DateTime?              @db.Timestamptz(3)
+  createdAt     DateTime               @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime               @updatedAt @db.Timestamptz(3)
+  asset         ImageAnnouncementAsset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  store         Store                  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
+  @@index([status, nextAttemptAt])
+}
+
 model SteamfootNoticeSetting {
   storeId String @id
   enabled Boolean @default(true)
