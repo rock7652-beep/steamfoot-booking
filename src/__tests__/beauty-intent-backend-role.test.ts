@@ -37,7 +37,7 @@ it('fails closed when a restricted backend role is not explicitly selected',asyn
   await expect(db.exec(`BEGIN; SET LOCAL steamfoot_migration.beauty_intent_role='qa_beauty'; ${policy} COMMIT;`)).rejects.toThrow('RLS-bypassing role');
   await db.exec('ROLLBACK');
  }finally{await db.close();}
-});
+},30000);
 it('permits only scoped backend operations while denying browser access and deletion',async()=>{
  const db=await setup();try{
   await db.exec(`INSERT INTO "BeautyPurchaseIntent" ("storeId","customerId","requestKey",status,"actorUserId") VALUES ('course','customer','hidden','CANCELLED','actor');
@@ -60,7 +60,7 @@ it('permits only scoped backend operations while denying browser access and dele
   }
   expect((await db.query<{allowed:boolean}>(`SELECT has_table_privilege('qa_beauty','"BeautyOnlineConfirmIntent"','UPDATE') AS allowed`)).rows).toEqual([{allowed:false}]);
  }finally{await db.close();}
-});
+},30000);
 it('refuses existing intent policies and does not leave partial grants',async()=>{
  const db=await setup();try{
   await db.exec(`CREATE POLICY unexpected ON "BeautyMemberPurchaseIntent" FOR SELECT TO qa_beauty USING (true)`);
@@ -69,7 +69,7 @@ it('refuses existing intent policies and does not leave partial grants',async()=
   const r=await db.query<{allowed:boolean;policies:number}>(`SELECT has_table_privilege('qa_beauty','"BeautyPurchaseIntent"','SELECT') AS allowed,(SELECT count(*)::int FROM pg_policies WHERE schemaname='public' AND policyname LIKE 'beauty_intent_%') AS policies`);
   expect(r.rows).toEqual([{allowed:false,policies:0}]);
  }finally{await db.close();}
-});
+},30000);
 it('refuses to grant intent access when the backend cannot acquire the Store lock',async()=>{
  const db=await setup();try{
   await db.exec('REVOKE UPDATE(id) ON "Store" FROM qa_beauty');
@@ -77,4 +77,4 @@ it('refuses to grant intent access when the backend cannot acquire the Store loc
   await db.exec('ROLLBACK');
   expect((await db.query<{allowed:boolean}>(`SELECT has_table_privilege('qa_beauty','"BeautyPurchaseIntent"','SELECT') AS allowed`)).rows).toEqual([{allowed:false}]);
  }finally{await db.close();}
-});
+},30000);

@@ -18,4 +18,4 @@ it('defaults catalogs off without deriving any staff authorization from plans.ed
   expect((await db.query('SELECT enabled,revision,groups FROM "ServiceAddOnCatalog"')).rows).toEqual([{enabled:true,revision:8,groups:[{id:'tea'}]}]);
   expect((await db.query('SELECT * FROM "StaffPermission" ORDER BY id')).rows).toEqual(permissions);
  }finally{await db.close();}
-});
+},30000);

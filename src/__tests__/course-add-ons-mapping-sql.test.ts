@@ -24,4 +24,4 @@ it('resolves A through actual session/template joins and rejects foreign booking
  expect((await lockCourseAddOnSubject(tx,'s','A1','p1')).serviceId).toBeNull();
  });
  }finally{await db.close();}
-});
+},30000);

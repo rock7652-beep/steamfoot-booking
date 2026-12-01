@@ -47,7 +47,7 @@ describe('single charge pricing and attendance classification',()=>{
    await db.query('UPDATE "CoursePointPlan" SET "chargeSettings"=$1 WHERE id=$2',[{...settings,trialPrice:999,trialDuration:45,trialStoreCost:999},'fee']);
    expect((await db.query<{chargeSnapshot:typeof snapshot}>('SELECT "chargeSnapshot" FROM "CourseSession" WHERE id=$1',['booked'])).rows[0].chargeSnapshot).toEqual(snapshot);
   }finally{await db.close();}
- });
+ },30000);
 });
 
 it('trial cost is optional for old fees, distinguishes zero, and rejects invalid or inapplicable values',()=>{

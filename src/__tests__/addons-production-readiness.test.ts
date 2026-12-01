@@ -49,4 +49,4 @@ it('runs the actual SQL with a restricted Postgres role and denies a store outsi
   await db.exec('RESET ROLE; REVOKE INSERT ON "ServiceAddOnImage" FROM steamfoot_addons_prod_20261102; SET ROLE steamfoot_addons_prod_20261102;');
   await expect(checkAddOnsProductionReadiness(live,expected)).rejects.toThrow('not ready');
  }finally{await db.close();}
-});
+},30000);

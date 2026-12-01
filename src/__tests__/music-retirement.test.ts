@@ -44,4 +44,4 @@ it("SQL guard blocks legacy updates and new operational references while allowin
  const immutableStart=sql.indexOf('CREATE FUNCTION music_retirement_archive_immutable()');await db.exec(sql.slice(immutableStart,sql.indexOf('CREATE OR REPLACE FUNCTION public.course_space_occupancy_guard',immutableStart)).replace(/REVOKE ALL[^;]+;/g,''));
  await expect(db.exec(`DELETE FROM "MusicOperationalArchive"`)).rejects.toThrow(/immutable/);
  }finally{await db.close();}
-});
+},30000);

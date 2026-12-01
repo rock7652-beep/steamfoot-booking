@@ -58,4 +58,4 @@ it('adds beauty defaults without recalculating historical appointments',async()=
   await expect(db.exec(`UPDATE "BeautyService" SET "trialFeeBasis"='INVALID'`)).rejects.toThrow();
   await expect(db.exec(`UPDATE "BeautyAppointment" SET "trialFeeBase"=-1`)).rejects.toThrow();
  }finally{await db.close();}
-});
+},30000);

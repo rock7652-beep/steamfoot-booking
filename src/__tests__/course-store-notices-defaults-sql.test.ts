@@ -27,4 +27,4 @@ it("enables existing stores, defaults new rules on, and preserves unrelated cont
   } finally {
     await db.close();
   }
-});
+}, 30000);

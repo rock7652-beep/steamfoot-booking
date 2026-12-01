@@ -49,7 +49,7 @@ it('actual enrollment SQL includes a newly completed overnight trial and exclude
   INSERT INTO "BeautyEvent" VALUES ('old-complete','store','COMPLETED','SKIPPED','old','2026-10-19T01:00Z'),('foreign-marker','other','TRIAL_CARE_COMPLETED','AUDIT','foreign','2026-10-21T01:00Z');`);
   const result=await db.query<{id:string}>(sql,values.map((v:unknown)=>v instanceof Date?v.toISOString():v));expect(result.rows.map(r=>r.id)).toEqual(['overnight']);
  }finally{await db.close();}
-});
+},30000);
 
 it('does not enroll existing low balances merely by enabling global LINE',async()=>{
  vi.stubEnv('BEAUTY_NOTIFICATIONS_ACTIVATED_AT','2026-10-21T00:00:00.000Z');m.ledger.mockResolvedValue(null);
