@@ -6,6 +6,7 @@ import {
   runRelease,
   isTransientModelFailure,
   RELEASE_MAX_CALLS,
+  worstCaseMicrosPerCall,
 } from "../../scripts/qa/brand-ai-quality/release-run";
 import { sealReview, openReview } from "../../scripts/qa/brand-ai-quality/review-envelope";
 
@@ -106,4 +107,15 @@ describe("brand AI one-shot release run", () => {
     expect(sealed).not.toContain("ok\"");
     expect(openReview(sealed, privateKey.export({ type: "pkcs8", format: "pem" }).toString(), "ctx")).toEqual({ answer: "ok" });
   });
+});
+
+it("reserves each call against a hard input bound, not the calibrated estimate (Codex P2)", async () => {
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const { BRAND_AI_PRICES } = await import("@/server/services/brand-ai-pricing");
+  for (const model of Object.keys(BRAND_AI_PRICES)) {
+    // A sent request is at most this many bytes, and input tokens never exceed input bytes.
+    const hardInput = requestInputBytesCeiling(aiModelProfile(model));
+    expect(worstCaseMicrosPerCall(model, "none")).toBeGreaterThanOrEqual(hardInput * BRAND_AI_PRICES[model].input);
+    expect(hardInput).toBeGreaterThan(aiModelProfile(model).requestInputTokens);
+  }
 });
