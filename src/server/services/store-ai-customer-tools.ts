@@ -186,7 +186,8 @@ export function storeAiCustomerTools(input: {
       description: "顧客表示某筆預約無法前來或要取消時使用，處理方式依門市規則決定。people 為無法前來的人數（全部無法前來時填原預約人數）。需求明確時 confirm=true：免費取消或通知店長會直接執行；若會扣堂或發券，系統回報 needsCustomerConfirmation，告知顧客處理方式，顧客確認後再以 confirm=true 執行。只有部分同行者無法前來時，開始前 12 小時內會交由店長處理。confirm=false 只查詢處理方式。",
       parameters: {
         type: "object", additionalProperties: false,
-        properties: { bookingId: { type: "string" }, people: { type: "integer", minimum: 1, maximum: 4, description: "無法前來的人數" }, confirm: { type: "boolean" } },
+        properties: { bookingId: { type: "string" }, people: { type: "integer", minimum: 1, maximum: 4, description: "無法前來的人數" },
+          confirm: { type: "boolean", description: "顧客告知無法前來時為 true；只是詢問「如果……會怎樣」時為 false。轉達店長不需要顧客再確認；會扣堂或發券時系統會另外要求確認。" } },
         required: ["bookingId", "people", "confirm"],
       },
       sourceId: "tool-booking-change",
@@ -306,17 +307,25 @@ export function storeAiCustomerTools(input: {
   if (caps.late_arrival) {
     tools.push({
       name: "report_late_arrival",
-      description: "顧客告知今天的預約會晚到時使用：通知門市預計晚到時間，不變更預約、不扣堂。",
+      description: "顧客告知今天的預約會晚到時使用：通知門市預計晚到時間，不變更預約、不扣堂。bookingId 可留空，系統會使用顧客今天唯一的有效預約。",
       parameters: {
         type: "object", additionalProperties: false,
-        properties: { bookingId: { type: "string" }, minutesLate: { type: "integer", minimum: 1, maximum: 180 } },
+        properties: { bookingId: { type: "string", description: "今天的預約；不確定時留空字串" }, minutesLate: { type: "integer", minimum: 1, maximum: 180 } },
         required: ["bookingId", "minutesLate"],
       },
       sourceId: "tool-store-request",
       run: async (args) => {
         const { bookingId, minutesLate } = (args ?? {}) as { bookingId?: unknown; minutesLate?: unknown };
-        const booking = await ownedBooking(storeId, customer.customerId, bookingId, database);
-        if (!booking) return { text: JSON.stringify({ managerNotified: false, error: "BOOKING_NOT_FOUND" }) };
+        // An unknown or empty id falls back to the customer's own single active booking today.
+        let booking = await ownedBooking(storeId, customer.customerId, bookingId, database);
+        if (!booking) {
+          const today = await database.booking.findMany({ where: { storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] },
+            bookingDate: parseTaiwanDateToDbDate(toLocalDateStr()) }, take: 2,
+            select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true, bookingStatus: true } });
+          if (today.length === 1) booking = today[0];
+          else return { text: JSON.stringify({ managerNotified: false, error: today.length ? "SEVERAL_BOOKINGS_TODAY" : "NO_BOOKING_TODAY",
+            ...(today.length ? { bookings: today.map((b) => ({ bookingId: b.id, time: b.slotTime })) } : {}) }) };
+        }
         const date = booking.bookingDate.toISOString().slice(0, 10);
         if (date !== toLocalDateStr() || (booking.bookingStatus !== "PENDING" && booking.bookingStatus !== "CONFIRMED"))
           return { text: JSON.stringify({ managerNotified: false, error: "NOT_TODAY_ACTIVE_BOOKING" }) };

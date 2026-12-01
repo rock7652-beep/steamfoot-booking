@@ -116,7 +116,7 @@ export function storeAiBookingTools(input: {
     reason: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內的異動之後無法免費取消，請顧客確認後再執行` }) });
   const loginRequired = () => ({ text: JSON.stringify({ executed: false, error: "MEMBER_LOGIN_REQUIRED",
     reason: "此會員尚未建立本店登入帳號，請顧客由會員專區預約或聯繫門市" }) });
-  const confirmParam = { type: "boolean", description: "顧客已明確提出這項需求且內容完整時為 true（直接執行）；需要先讓顧客看處理方式時為 false（只預覽）" };
+  const confirmParam = { type: "boolean", description: "顧客已明確提出需求或告知事實（例如有人不能來、要改時間）且內容完整時為 true，直接執行；只是詢問「如果……會怎樣」時為 false（只預覽）。轉達店長不需要顧客再確認。" };
 
   if (caps.create_booking) {
     tools.push({

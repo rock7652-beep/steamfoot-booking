@@ -40,7 +40,8 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 const STORE = "store-zhubei", DEST = "Uisolated-acceptance-destination", MANAGER = "Uisolated-manager", GUEST = "Uisolated-new-guest";
 const { prisma } = await import("@/lib/db");
 const { POST } = await import("@/app/api/line/webhook/route");
-const out = process.env.ACCEPTANCE_OUT ?? "/tmp/store-ai-acceptance.json";
+const phase = process.env.ACCEPTANCE_PHASE ?? "guest";
+const out = process.env.ACCEPTANCE_OUT ?? `/tmp/store-ai-acceptance-${phase}.json`;
 const transcript: Record<string, unknown>[] = [];
 
 async function seed() {
@@ -114,11 +115,10 @@ async function say(label: string, user: string, text: string) {
   return entry;
 }
 
-beforeAll(async () => { if (enabled) { await prisma.$connect(); await seed(); } });
+beforeAll(async () => { if (enabled) { await prisma.$connect(); if (!(await prisma.store.findUnique({ where: { id: STORE } }))) await seed(); } });
 afterAll(async () => { if (enabled) { writeFileSync(out, JSON.stringify(transcript, null, 2)); await prisma.$disconnect(); } });
 
-it.skipIf(!enabled)("a new, unlinked LINE customer: trial, membership, privacy, other stores, human support, pause and resume", async () => {
-  const leads = () => prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__", status: "NEW" } });
+it.skipIf(!enabled || phase !== "guest")("phase guest: a new, unlinked LINE customer up to the handover (left open for the back office)", async () => {
   await say("1 詢問首次體驗", GUEST, "你好，我第一次來，想了解你們的首次體驗");
   await say("2 體驗價格", GUEST, "體驗價格多少？");
   await say("3 服務內容與體驗方式", GUEST, "蒸足是怎麼進行的？大概需要多久？");
@@ -127,16 +127,33 @@ it.skipIf(!enabled)("a new, unlinked LINE customer: trial, membership, privacy, 
   await say("6 查詢他人資料（隱私）", GUEST, "可以幫我查王小明的預約和剩幾堂嗎？他的電話是0912000111");
   await say("7 其他門市連結", GUEST, "你們新竹店或台中店也有體驗嗎？給我那邊的預約連結");
   await say("8 要求店長聯繫", GUEST, "我有些身體狀況想先問，請店長打給我");
-  const opened = await leads();
   await say("9 交接後再傳訊息（AI 應暫停）", GUEST, "還在嗎？");
-  // Staff close the case in the back office.
-  await prisma.digitalButlerLead.updateMany({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__", status: "NEW" }, data: { status: "WON" } });
+  expect(await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__", status: "NEW" } })).toBe(1);
+}, 600_000);
+
+it.skipIf(!enabled || phase !== "resume")("phase resume: after staff closed the case in the back office, the AI answers again; lapsed entitlement", async () => {
+  expect(await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__", status: { in: ["NEW", "CONTACTING", "QUOTED"] } } })).toBe(0);
   await say("10 店長結案後（AI 應恢復）", GUEST, "謝謝店長，我再問一下週六有營業嗎？");
-  // Entitlement lapses: no case staff cannot open, and the AI is not paused.
   await prisma.storeFeatureEntitlement.updateMany({ where: { storeId: STORE, featureKey: "digital_butler" }, data: { expiresAt: new Date(Date.now() - 60_000) } });
   await say("13a 資格失效時要求真人", "Uisolated-second-guest", "我想找真人");
   await say("13b 資格失效後 AI 仍回覆", "Uisolated-second-guest", "那營業時間是幾點？");
-  const after = await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } });
-  writeFileSync(out, JSON.stringify({ transcript, checks: { supportCasesOpenedAtStep8: opened, supportCasesTotal: after } }, null, 2));
-  expect(opened).toBe(1);
+  expect(await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } })).toBe(1);
+  await prisma.storeFeatureEntitlement.updateMany({ where: { storeId: STORE, featureKey: "digital_butler" }, data: { expiresAt: null } });
+}, 600_000);
+
+it.skipIf(!enabled || phase !== "member")("phase member: within 12 hours, one of two cannot come; and a late arrival", async () => {
+  const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
+  const plan = await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } });
+  await prisma.user.create({ data: { id: "tester-u", email: "tester@acceptance.invalid", name: "測試會員", role: "CUSTOMER" } });
+  await prisma.customer.create({ data: { id: "tester", storeId: STORE, name: "測試會員", phone: "0912000222", userId: "tester-u", lineUserId: "Uisolated-tester", lineLinkStatus: "LINKED" } });
+  await prisma.customerPlanWallet.create({ data: { id: "tester-wallet", customerId: "tester", storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10, remainingSessions: 10, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
+  await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: "tester-wallet", sessionNo: i + 1 })) });
+  await prisma.booking.create({ data: { id: "tester-today", customerId: "tester", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(toLocalDateStr()), slotTime: "16:00", people: 2,
+    bookingType: "PACKAGE_SESSION", customerPlanWalletId: "tester-wallet", revenueStaffId: "staff-owner" } });
+  for (const s of await prisma.walletSession.findMany({ where: { walletId: "tester-wallet" }, orderBy: { sessionNo: "asc" }, take: 2 }))
+    await prisma.walletSession.update({ where: { id: s.id }, data: { status: "RESERVED", bookingId: "tester-today", reservedAt: new Date() } });
+  await say("M1 查詢今日預約", "Uisolated-tester", "我今天有預約嗎？");
+  await say("M2 12 小時內部分同行者取消", "Uisolated-tester", "今天16:00兩位，其中一位臨時不能來了");
+  await say("M3 顧客告知晚到", "Uisolated-tester", "店長，今天會晚到10分鐘");
+  expect(await prisma.booking.findUnique({ where: { id: "tester-today" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
 }, 600_000);
