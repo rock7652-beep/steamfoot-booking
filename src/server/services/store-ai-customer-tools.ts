@@ -122,11 +122,13 @@ export function storeAiCustomerTools(input: {
   const { storeId, storeSlug, settings, customer, session, database = prisma, notify = notifyStoreManagerOnLine, now = Date.now } = input;
   const tools: AiDialogueTool[] = [];
   const caps = settings.capabilities;
+  // Booking changes need a booking id from the lookup: offered after it ran this turn (AI Core Framework §3).
+  const afterBookingLookup = caps.own_bookings ? { requires: "get_my_bookings" } : {};
 
   if (caps.own_bookings) {
     tools.push({
       name: "get_my_bookings",
-      description: "查詢這位已驗證會員在本門市接下來的預約（今天起 60 天內、尚未完成的）。",
+      description: "查詢這位已驗證會員在本門市接下來的預約（今天起 60 天內、尚未完成的）。要改期、取消、調整人數、告知無法前來或轉達預約異動時先呼叫；查詢後才提供這些工具。",
       parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
       sourceId: "tool-my-bookings",
       run: async () => {
@@ -183,6 +185,7 @@ export function storeAiCustomerTools(input: {
   if (caps.own_bookings) {
     tools.push({
       name: "report_cannot_attend",
+      ...afterBookingLookup,
       description: "顧客表示某筆預約無法前來或要取消時使用，處理方式依門市規則決定。people 為無法前來的人數（全部無法前來時填原預約人數）。需求明確時 confirm=true：免費取消或通知店長會直接執行；若會扣堂或發券，系統回報 needsCustomerConfirmation，告知顧客處理方式，顧客確認後再以 confirm=true 執行。只有部分同行者無法前來時，開始前 12 小時內會交由店長處理。confirm=false 只查詢處理方式。",
       parameters: {
         type: "object", additionalProperties: false,
@@ -281,6 +284,7 @@ export function storeAiCustomerTools(input: {
   if (caps.own_bookings) {
     tools.push({
       name: "request_booking_change",
+      ...afterBookingLookup,
       description: "顧客想調整某筆預約，但沒有可直接執行的工具時使用（例如增減人數、同行者分開改期或取消、部分同行者未到）。把顧客的需求整理成一句話通知店長決定，不會變更預約；店長確認後由門市回覆顧客。",
       parameters: {
         type: "object", additionalProperties: false,

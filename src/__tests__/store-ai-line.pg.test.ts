@@ -1,5 +1,6 @@
 // Isolated acceptance of the store AI on the official LINE, on a disposable full-schema PostgreSQL.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
+import { scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
@@ -31,10 +32,7 @@ const notify = vi.fn(async (event: { eventKey: string; needsManager: boolean }) 
 
 const message = (answer: string, sourceIds = ["store"]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 50 },
   output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }] });
-const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => vi.fn<typeof fetch>()
-  .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "c1" }] }))
-  .mockResolvedValueOnce(message(finalText, ["tool-booking-change"]));
+const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => scriptedToolTurns([[name, args]], message(finalText, ["tool-booking-change"]));
 
 async function seed(opts: { grant?: boolean; enabled?: boolean; hours?: object } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
