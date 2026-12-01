@@ -1,7 +1,7 @@
 import { deriveBaseUrl } from "@/lib/base-url";
 import { type LineMessage } from "@/lib/line";
 import { deliverManagerNotification } from "./manager-notification-delivery";
-import { toLocalDateStr } from "@/lib/date-utils";
+import { addTaiwanDuration, toLocalDateStr } from "@/lib/date-utils";
 import { providerNotificationLabel } from "@/lib/digital-butler-provider";
 
 type StoreManagerNotificationEvent =
@@ -80,6 +80,11 @@ type StoreManagerNotificationEvent =
       reason: string;
       outcome: string;
       needsManager: boolean;
+      /** Event title shown first (e.g. 顧客晚到通知); people on the booking. */
+      title?: string;
+      people?: number;
+      /** What the manager should do next. */
+      nextStep?: string;
     }
   | {
       type: "DAILY_ACTION_DIGEST";
@@ -121,6 +126,15 @@ function waitingHumanSupportUrl(storeSlug: string): string {
   return managerUrl(storeSlug, "/digital-butler/leads?handoff=waiting");
 }
 
+/** 今日 / 明日 / MM/DD, in Taiwan time. */
+function bookingDayLabel(date: string): string {
+  const today = toLocalDateStr();
+  if (date === today) return "今日";
+  const tomorrow = addTaiwanDuration(today, 1, "DAY");
+  if (date === tomorrow) return "明日";
+  return `${date.slice(5, 7)}/${date.slice(8, 10)}`;
+}
+
 function bookingUrl(storeSlug: string, bookingId: string): string {
   return managerUrl(storeSlug, `/bookings?bookingId=${encodeURIComponent(bookingId)}`);
 }
@@ -130,16 +144,18 @@ export function buildStoreManagerNotificationMessage(
 ): Extract<LineMessage, { type: "text" }>[] {
   switch (event.type) {
     case "AI_BUTLER_BOOKING_CHANGE":
+      // Short and scannable: who, which booking, what was asked, what the AI did, what to do next.
+      // Identity checks and the full audit trail stay in the back office.
       return [{
         type: "text",
         text: [
-          event.needsManager ? "🤖 AI 數位管家：需要店長決定" : "🤖 AI 數位管家已處理預約異動",
+          event.title ?? (event.needsManager ? "需要店長處理" : "預約已異動"),
           "",
           `顧客：${event.customerName}`,
-          `原預約：${event.bookingDate} ${event.slotTime}`,
-          `原因：${event.reason}`,
-          `處理：${event.outcome}`,
-          "操作者：AI 數位管家（已核對會員身分與門市規則）",
+          `${bookingDayLabel(event.bookingDate)} ${event.slotTime}${event.people ? `・${event.people} 位` : ""}`,
+          event.reason,
+          event.outcome,
+          ...(event.nextStep ? [`下一步：${event.nextStep}`] : []),
           "",
           `查看預約：${bookingUrl(event.storeSlug, event.bookingId)}`,
         ].join("\n"),

@@ -346,3 +346,41 @@ it.skipIf(!enabled)("an existing support case never keeps the AI paused after th
   expect(await send("U-stranger", "還在嗎", resumed)).toBe("REPLIED"); // lapsed: the open case no longer holds the AI
   expect(resumed).toHaveBeenCalled();
 });
+
+// Production case (12/01 08:56): the model claimed a handover without calling the tool.
+it.skipIf(!enabled)("「店長在嗎」: an unbacked handover claim is retried and the real handover happens", async () => {
+  await seed();
+  await liveSupportFlow();
+  const transport = vi.fn<typeof fetch>()
+    // Attempt 1: claims the handover and cites the tool, but never called it.
+    .mockResolvedValueOnce(message("好的，已幫您轉給店長，請稍候。", ["tool-human-support"]))
+    // Attempt 2 (repair): calls the tool, then answers from its result.
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+      output: [{ type: "function_call", name: "request_human_support", arguments: "{}", call_id: "c1" }] }))
+    .mockResolvedValueOnce(message("好的，已幫您轉給店長，店長會盡快聯繫您。", ["tool-human-support"]));
+  expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "店長在嗎", replyToken: "rt", webhookEventId: `evt-${++event}`,
+    sourceType: "user", env, transport, reply: reply as never, notify: notify as never,
+    channel: { channelAccountId: "dest-1", messageId: "m-1", occurredAt: new Date() } })).toBe("REPLIED");
+  expect(replies.at(-1)!.text).toBe("好的，已幫您轉給店長，店長會盡快聯繫您。");
+  expect(await prisma.digitalButlerLead.count({ where: { status: "NEW" } })).toBe(1);
+});
+
+// Production case (12/01 09:01): the late notice was sent, but the answer failed validation twice.
+it.skipIf(!enabled)("a successful late notice is never answered with \"cannot hand over\"", async () => {
+  await seed();
+  const today = toLocalDateStr();
+  await prisma.booking.create({ data: { id: "bk-today", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(today),
+    slotTime: "23:00", people: 2, revenueStaffId: "staff-1", customerPlanWalletId: "wallet-a" } });
+  const row = await prisma.storeAiButlerSetting.findUnique({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row!.capabilities as object), late_arrival: true } } });
+  const invalid = () => message("晚到要加收 NT$999。", ["tool-store-request"]); // an unapproved price: fails validation
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+      output: [{ type: "function_call", name: "report_late_arrival", arguments: JSON.stringify({ bookingId: "bk-today", minutesLate: 10 }), call_id: "c1" }] }))
+    .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+  expect(await send("U-linked", "店長，今天會晚到10分鐘", transport)).toBe("REPLIED");
+  expect(notices).toMatchObject([{ eventKey: "ai-late:bk-today:10", needsManager: true }]);
+  expect(replies.at(-1)!.text).toContain("已幫您通知店長");
+  expect(replies.at(-1)!.text).not.toContain("無法代為轉接");
+  expect(await prisma.booking.findUnique({ where: { id: "bk-today" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
+});
