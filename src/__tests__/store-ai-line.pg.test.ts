@@ -414,7 +414,8 @@ const turnLog = async () => {
 };
 
 it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool round trips answers (the 19:48 failure)", async () => {
-  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const BRAND_AI_MAX_INPUT_BYTES = requestInputBytesCeiling(aiModelProfile("gpt-6-luna"));
   await seed();
   await lateBooking("bk-cap");
   const transport = vi.fn<typeof fetch>()
@@ -432,7 +433,8 @@ it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool
 // two tool round trips still answer with at least 12,000 bytes to spare; growth of the fixed part of a member
 // turn (instructions, knowledge, tool definitions) beyond that fails CI instead of failing customers.
 it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledge at its cap) fits the budgets", async () => {
-  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const BRAND_AI_MAX_INPUT_BYTES = requestInputBytesCeiling(aiModelProfile("gpt-6-luna"));
   const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
   const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
   const { randomUUID } = await import("node:crypto");

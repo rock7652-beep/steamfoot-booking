@@ -201,7 +201,8 @@ it("rejects a byte-budget overflow before model reservation", async () => {
     reserve = vi.fn(async () => true);
   // Customer input alone (2,000-character question, six 1,200-character turns) now fits the temporary
   // 64,000-byte cap; an oversized domain (e.g. a store's knowledge) is still stopped before any reservation.
-  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const BRAND_AI_MAX_INPUT_BYTES = requestInputBytesCeiling(aiModelProfile("gpt-6-luna"));
   const oversized = { ...BRAND_DIALOGUE_DOMAIN, knowledge: () => ({ version: "oversized", sources: [{ id: "big", title: "big", url: "", text: "長".repeat(Math.ceil(BRAND_AI_MAX_INPUT_BYTES / 3) + 100) }] }) };
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const result = await selectBrandAiAnswer("長".repeat(2000), env, fake, reserve, emptyBrandProfile,

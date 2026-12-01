@@ -13,7 +13,7 @@
 
 | 項目 | 值 | 說明 |
 |---|---|---|
-| 單次請求上限 | 64,000 bytes（暫時） | 由 AI Core Framework 的模型別 token 預算取代 |
+| 單次請求上限 | 64,000 bytes（暫時） | 已由階段 2 的模型別 token 預算取代（見下方） |
 | 每輪 token 上限 | 48,000（不變） | 已呼叫的請求以 API 回報的實際用量計 |
 | 事前 token 估算 | bytes ÷ 3（原為 bytes ÷ 1） | 實測約 4 bytes／token，仍偏保守 |
 | 輸出、期限、費用、權限、驗證 | 不變 | |
@@ -100,6 +100,21 @@
 | 承諾查詢卻未執行 | 驗證代碼 `LOOKUP_PROMISED_WITHOUT_TOOL` | 本輪提供工具但沒有任何工具執行，回答卻只說「幫您查詢／請稍候」且沒有向顧客提問時退回修正一次（詢問缺少的日期等資訊不算）；修正仍可呼叫工具 |
 
 Vercel 日誌查詢：搜尋 `ai_request_budget_exhausted` 或 `store_ai_turn_not_answered`。
+
+## 模型別 token 預算（階段 2）
+
+模型設定表：`src/server/services/ai-model-profiles.ts`；單價仍只放在 `brand-ai-pricing.ts`（11/28 查核的官方牌價），兩表模型必須一致（單元測試檢查）。
+
+| 項目 | 值 | 說明 |
+|---|---|---|
+| 單次請求上限 | 21,400 tokens（事前估算） | 取代 64,000 bytes；21,400 × 3 = 64,200 bytes，容量不低於熱修 |
+| 每輪輸入上限 | 48,000 tokens | 不變；已送出的請求以 API 回報用量計 |
+| 校準係數 | 3 bytes／token | 實測約 3.9–4.0，估算仍偏高；新增模型或量測改變時更新並附日期 |
+| bytes 防呆 | 256,000 bytes | 只擋資料異常，不作日常容量控制 |
+| 上下文容量 | 未確認（null） | 待依官方模型頁填入；確認前不以此放寬上限 |
+| 未知模型 | 沿用預設模型預算；成本顯示為未定價 | 與階段 2 前相同 |
+
+單輪最壞成本（48,000 輸入＋兩次輸出；輸出每次 1,600，啟用推理時 3,000；牌價）：gpt-6-luna 約 US$0.0064、gpt-5.4-mini 約 US$0.0504、gpt-6.2-sol（預設推理 low）約 US$0.156（`worstCaseTurnMicros`）。每店每日最壞成本＝此值 × 該通道每日次數上限（`STORE_AI_TRIAL_DAILY_LIMIT`、`STORE_AI_LINE_DAILY_LIMIT`）；另設獨立金額上限屬預算決策，未經同意不新增。發布前品質測試（`release-run.ts`）的費用預留以硬上限計：單次請求最多 64,200 bytes，輸入 token 不會超過 bytes；校準後的 token 估算只用於容量，不用於費用預留。
 
 ## 新增 AI 功能時的檢查清單
 
