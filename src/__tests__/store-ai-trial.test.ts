@@ -80,6 +80,7 @@ function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?
       customerBookingLeadMinutes: 30, trialEnabled: true, trialDefaultPrice: 499 }) },
     businessHours: { findMany: async () => [{ dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "21:00", segments: null, slotInterval: 60, defaultCapacity: 4 }] },
     specialBusinessDay: { findMany: async () => [] },
+    digitalButlerStep: { findMany: async () => [] },
     servicePlan: { findMany: async () => [{ name: "體驗", category: "TRIAL", price: 499, sessionCount: 1, validityDays: 30, description: null }] },
   };
   return { db: db as never, logs };

@@ -384,3 +384,17 @@ it.skipIf(!enabled)("a successful late notice is never answered with \"cannot ha
   expect(replies.at(-1)!.text).not.toContain("無法代為轉接");
   expect(await prisma.booking.findUnique({ where: { id: "bk-today" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
 });
+
+it.skipIf(!enabled)("knowledge reuses the store's own published flow introductions, never a draft's", async () => {
+  const { buildStoreAiKnowledge } = await import("@/server/services/store-ai-knowledge");
+  await seed();
+  await liveSupportFlow();
+  await prisma.digitalButlerStep.create({ data: { storeId: STORE, flowVersionId: "flow-v1", stepKey: "intro", position: 0, type: "TEXT", config: { text: "蒸足會以溫熱蒸氣包覆雙腳。" } } });
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-draft", storeId: STORE, name: "草稿", status: "DRAFT", enabled: false } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "draft-v1", storeId: STORE, flowId: "flow-draft", version: 1, definition: {} } });
+  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-draft" }, data: { currentPublishedVersionId: "draft-v1" } });
+  await prisma.digitalButlerStep.create({ data: { storeId: STORE, flowVersionId: "draft-v1", stepKey: "intro", position: 0, type: "TEXT", config: { text: "草稿內容不應出現" } } });
+  const intro = (await buildStoreAiKnowledge(STORE, defaultAiButlerSettings())).sources.find((s) => s.id === "store-intro")!.text;
+  expect(intro).toContain("溫熱蒸氣包覆雙腳");
+  expect(intro).not.toContain("草稿內容");
+});

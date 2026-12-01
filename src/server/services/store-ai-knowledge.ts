@@ -96,6 +96,16 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     sources.push(source("booking-rules", "預約規則", rules.join("\n")));
   }
 
+  // The store's own published Digital Butler introductions (service, suitability, fees, location):
+  // maintained once by the store, reused here instead of asking it to type them again.
+  const flowSteps = await database.digitalButlerStep.findMany({
+    where: { storeId, type: "TEXT", flowVersion: { currentForFlow: { storeId, enabled: true, status: "PUBLISHED" } } },
+    orderBy: { position: "asc" }, take: 20, select: { config: true },
+  });
+  const flowTexts = [...new Set(flowSteps.map((step) => (step.config as { text?: unknown } | null)?.text)
+    .filter((text): text is string => typeof text === "string" && text.trim().length > 0).map((text) => text.trim()))];
+  if (flowTexts.length) sources.push(source("store-intro", "門市服務介紹（店家已發布）", flowTexts.join("\n\n").slice(0, 4000)));
+
   // This store's own official entries (never another store's): first-trial booking for
   // non-members, and the member entry that verifies LINE and links the member to this store.
   const trialLiff = store?.slug ? resolvePublicTrialLiffConfig(store.slug)?.liffId : null;
