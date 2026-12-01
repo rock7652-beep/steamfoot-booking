@@ -1189,13 +1189,14 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 
 | 階段 | PR | 內容 | 本機驗證 | Codex |
 |---|---|---|---|---|
-| 1 監控與防承諾 | [#1643](https://github.com/rock7652-beep/steamfoot-booking/pull/1643)（base main） | 每輪各區塊 bytes／token；日誌 `ai_request_budget_exhausted`、`store_ai_turn_not_answered`；`LOOKUP_PROMISED_WITHOUT_TOOL`（待改善第 1 項） | GitHub CI：Typecheck、ESLint、Full Vitest、Targeted、store-ai-work-postgres 全過 | 三項 P2 已修正，待複審 |
-| 2 模型別預算 | [#1644](https://github.com/rock7652-beep/steamfoot-booking/pull/1644) | 模型設定表；token 預算（21,400／48,000）；單輪最壞成本；發布測試費用預留用硬上限 | 單元、Postgres、實模型 17 輪 | 兩項 P2 已修正，待複審 |
+| 1 監控與防承諾 | [#1643](https://github.com/rock7652-beep/steamfoot-booking/pull/1643)（base main） | 每輪各區塊 bytes／token；日誌 `ai_request_budget_exhausted`、`store_ai_turn_not_answered`；`LOOKUP_PROMISED_WITHOUT_TOOL`（待改善第 1 項） | GitHub CI：Typecheck、ESLint、Full Vitest、Targeted、store-ai-work-postgres 全過 | 三項 P2 已修正；複審通過（648fe1cb） |
+| 2 模型別預算 | [#1644](https://github.com/rock7652-beep/steamfoot-booking/pull/1644) | 模型設定表；token 預算（21,400／48,000）；單輪最壞成本；發布測試費用預留用硬上限 | 單元、Postgres、實模型 17 輪 | 兩項 P2 已修正；複審通過（a9a32cd6） |
 | 3 動態工具 | [#1645](https://github.com/rock7652-beep/steamfoot-booking/pull/1645) | 預約異動工具於查詢本人預約後提供；規則去重 | 會員首次請求 20,933→15,948 bytes；實模型 17 輪 | 無問題 |
-| 4–5 按需知識與降級 | [#1646](https://github.com/rock7652-beep/steamfoot-booking/pull/1646) | 長篇知識超過 4,000 bytes 改以知識工具取得；工具結果截斷後再送出 | 暖暖實際公告按需回答正確；CI 最壞情況可回答 | 審查中 |
+| 4–5 按需知識與降級 | [#1646](https://github.com/rock7652-beep/steamfoot-booking/pull/1646) | 長篇知識超過 4,000 bytes 改以知識工具取得；工具結果截斷後再送出 | 暖暖實際公告按需回答正確；CI 最壞情況可回答 | 三項 P2 已修正（知識結果完整、不占操作工具額度）；複審通過（f481c126） |
 
 - #1644–#1646 的 base 是前一階段支線，所以 main 的 GitHub CI 不會在這些 PR 上執行；依序改到 main 後才會跑。Workers Builds 與 Vercel 預覽閘門是既有失敗，未修改。
 - 實測中發現並修正：模型回「我幫**你**查一下」時，原本的守門沒有攔下（只比對「您」）。
 - 正式唯讀觀察：只有暖暖啟用 AI；近兩日 LINE 最大請求 P50 26,181 bytes、P90 回覆 5.0 秒。這是部署後比較的基準。
+- 2026-12-01 23:33：四個 PR 的 Codex 審查全部通過，等待依序合併授權。
 - 未做：預算用盡時，依查詢結果逐項組成回覆（目前仍回通用備援）；模型上下文容量尚未依官方頁確認。
 - 待改善事項 2–9 不在本輪範圍，維持記錄。
