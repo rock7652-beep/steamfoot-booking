@@ -458,6 +458,49 @@ describeWithPostgres("booking production actions — real schema PostgreSQL", ()
     const wallet = await db().customerPlanWallet.findUnique({ where: { id: holder.wallet.id } });
     expect(wallet?.remainingSessions).toBe(2);
     expect(boundary.createBookingCreatedEvent).not.toHaveBeenCalled();
+
+    const memberUser = await db().user.update({
+      where: { id: `admin_${base.storeId}` },
+      data: { role: "CUSTOMER" },
+    });
+    await db().customer.update({
+      where: { id: holder.customer.id },
+      data: { userId: memberUser.id, phone: "0912345678" },
+    });
+    boundary.requireSession.mockResolvedValue({
+      ...memberUser,
+      storeId: base.storeId,
+      customerId: holder.customer.id,
+    });
+    const preferred = await db().customerPlanWallet.create({
+      data: {
+        storeId: base.storeId,
+        customerId: holder.customer.id,
+        planId: base.planId,
+        purchasedPrice: 1000,
+        totalSessions: 1,
+        remainingSessions: 1,
+        startDate: dateObj,
+        expiryDate,
+        sessions: { create: { sessionNo: 1, status: "AVAILABLE" } },
+      },
+    });
+    const planOnly = await actions.createBooking({
+      customerId: holder.customer.id,
+      bookingDate: date,
+      slotTime: "10:00",
+      bookingType: "PACKAGE_SESSION",
+      customerPlanWalletId: preferred.id,
+      expectedMakeupCount: 0,
+    });
+    expect(planOnly.success, JSON.stringify(planOnly)).toBe(true);
+    if (!planOnly.success) return;
+    expect(await db().walletSession.findFirst({ where: { bookingId: planOnly.data.bookingId } })).toMatchObject({
+      walletId: preferred.id,
+      status: "RESERVED",
+    });
+    expect(await db().makeupCredit.findUnique({ where: { id: credit.id } })).toMatchObject({ isUsed: false });
+    expect(await db().bookingMakeupCredit.count({ where: { bookingId: planOnly.data.bookingId } })).toBe(0);
   });
 
   it("E: allows same-customer split bookings while canonical capacity remains enforced", async () => {

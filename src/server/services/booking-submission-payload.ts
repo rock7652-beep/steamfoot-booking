@@ -21,6 +21,7 @@ export type BookingCreateIntentInput = {
   expectedAmount?: number | null;
   assignedStaffId?: string | null;
   skipDutyCheck?: boolean;
+  expectedMakeupCount?: number;
   customerPlanWalletId?: string | null;
 };
 
@@ -41,6 +42,7 @@ export type CanonicalBookingCreateIntent = {
   assignedStaffId: string | null;
   skipDutyCheck: boolean;
   makeupPolicy: "AUTO_PRIORITY" | "NONE";
+  expectedMakeupCount?: number;
   walletSelectionMode: BookingWalletSelectionMode;
   preferredWalletId: string | null;
   treatmentIds: string[] | null;
@@ -77,6 +79,7 @@ export function buildCanonicalBookingCreateIntent(
     skipDutyCheck: input.skipDutyCheck ?? false,
     makeupPolicy:
       input.bookingType === "PACKAGE_SESSION" ? "AUTO_PRIORITY" : "NONE",
+    ...(input.expectedMakeupCount !== undefined ? { expectedMakeupCount: input.expectedMakeupCount } : {}),
     walletSelectionMode,
     preferredWalletId:
       walletSelectionMode === "PREFERRED_WALLET" ? preferredWalletId : null,
@@ -117,6 +120,9 @@ export function hashCanonicalBookingCreateIntent(
   // Keep the tuple byte-for-byte compatible for all existing Steamfoot
   // booking retries. SPA composition is appended only when explicitly used.
   if (intent.treatmentIds) orderedTuple.push(intent.treatmentIds);
+  if (intent.expectedMakeupCount !== undefined) {
+    orderedTuple.push({ expectedMakeupCount: intent.expectedMakeupCount });
+  }
   if(intent.sharedGoods)orderedTuple.push({sharedGoods:intent.sharedGoods});
   return createHash("sha256").update(JSON.stringify(orderedTuple)).digest("hex");
 }

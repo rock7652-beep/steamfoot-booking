@@ -395,6 +395,51 @@ describe("CUSTOMER createBooking — customerPlanWalletId 必須屬於 canonical
     mockCustomerFindUnique.mockResolvedValue(REAL_CUSTOMER_RECORD);
   });
 
+  it("reserves the member’s chosen plan and leaves makeup credits untouched", async () => {
+    mockMakeupCount.mockResolvedValue(1);
+    mockCustomerFindUnique.mockResolvedValue({
+      ...REAL_CUSTOMER_RECORD,
+      planWallets: [
+        ...REAL_CUSTOMER_RECORD.planWallets,
+        { id: "second-plan", storeId: STORE_A, remainingSessions: 2, expiryDate: null },
+      ],
+    });
+    const { createBooking } = await import("@/server/actions/booking");
+    const { allocateSessionsFefo } = await import("@/server/services/wallet-session");
+    const result = await createBooking({
+      customerId: REAL_CUSTOMER_ID,
+      bookingDate: "2026-04-27",
+      slotTime: "11:00",
+      bookingType: "PACKAGE_SESSION",
+      customerPlanWalletId: "second-plan",
+      expectedMakeupCount: 0,
+    });
+
+    expect(result.success, JSON.stringify(result)).toBe(true);
+    expect(mockMakeupCount).not.toHaveBeenCalled();
+    expect(mockBookingCreate).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ isMakeup: false, makeupCreditId: null, customerPlanWalletId: "second-plan" }),
+    }));
+    expect(allocateSessionsFefo).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({
+      count: 1,
+      preferredWalletId: "second-plan",
+    }));
+  });
+
+  it("asks for confirmation again if the promised makeup credit is no longer available", async () => {
+    const { createBooking } = await import("@/server/actions/booking");
+    const result = await createBooking({
+      customerId: REAL_CUSTOMER_ID,
+      bookingDate: "2026-04-27",
+      slotTime: "11:00",
+      bookingType: "PACKAGE_SESSION",
+      expectedMakeupCount: 1,
+    });
+
+    expect(result).toMatchObject({ success: false, error: expect.stringContaining("補課資格已變動") });
+    expect(mockBookingCreate).not.toHaveBeenCalled();
+  });
+
   it("client 送別人的 walletId → 拒絕，error 屬於 FORBIDDEN", async () => {
     const { createBooking } = await import("@/server/actions/booking");
     const result = await createBooking({

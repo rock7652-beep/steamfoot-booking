@@ -64,6 +64,16 @@ describe("booking submission payload", () => {
     expect(walletA.payloadHash).not.toBe(walletB.payloadHash);
   });
 
+  it("distinguishes a plan-only request from a confirmed makeup request and a legacy request", () => {
+    const hashes = [
+      buildBookingCreatePayloadHash(base).payloadHash,
+      buildBookingCreatePayloadHash({ ...base, expectedMakeupCount: 0 }).payloadHash,
+      buildBookingCreatePayloadHash({ ...base, expectedMakeupCount: 1 }).payloadHash,
+    ];
+
+    expect(new Set(hashes).size).toBe(3);
+  });
+
   it("does not accept execution allocation details as payload input", () => {
     const intent = buildCanonicalBookingCreateIntent(base);
     expect(intent).not.toHaveProperty("walletSessionIds");

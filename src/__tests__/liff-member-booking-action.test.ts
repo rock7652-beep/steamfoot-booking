@@ -269,13 +269,13 @@ describe("submitLiffMemberBooking action (PR-G2)", () => {
     it("forwards the chosen wallet as a preference while keeping canonical customer and store identity", async () => {
       mockCreateBooking.mockResolvedValue({ success: true, data: { bookingId: "preferred" } });
       await submitLiffMemberBooking({
-        ...VALID_INPUT, customerPlanWalletId: "wallet-chosen", requestKey: "liff_preference_0123456789",
+        ...VALID_INPUT, customerPlanWalletId: "wallet-chosen", expectedMakeupCount: 0, requestKey: "liff_preference_0123456789",
         customerId: "foreign-customer", storeId: "foreign-store", servicePlanId: "foreign-plan",
       } as Parameters<typeof submitLiffMemberBooking>[0]);
       expect(mockCreateBooking).toHaveBeenCalledWith({
         customerId: CANONICAL_CUSTOMER_ID, bookingDate: VALID_INPUT.bookingDate,
         slotTime: VALID_INPUT.slotTime, bookingType: "PACKAGE_SESSION", people: 1,
-        customerPlanWalletId: "wallet-chosen",
+        customerPlanWalletId: "wallet-chosen", expectedMakeupCount: 0,
       }, { requestKey: "liff_preference_0123456789", source: "liff-member" });
     });
 

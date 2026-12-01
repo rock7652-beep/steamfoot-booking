@@ -37,6 +37,7 @@
  */
 
 import { STEAM_SLOT_CLOSED_MESSAGE } from "@/lib/steam-customer-booking-cutoff";
+import { SteamBookingCreditChoice } from "@/components/steam-booking-credit-choice";
 import { useSteamBookingCutoff } from "@/hooks/use-steam-booking-cutoff";
 import { useRouter } from "next/navigation";
 import { refreshLiffSession } from "@/lib/liff/session-refresh";
@@ -126,10 +127,11 @@ export function MemberBookingForm({ storeSlug, storeName, liffId, contactUrl }: 
   );
   const router = useRouter();
   const [state, setState] = useState<State>({ kind: "initializing" });
-  // PR-NoShow-2：有效補課券（最早到期優先）。people=N 時券 >= N 即自動使用 N 張。
+  // 以預約日判斷可用補課券，實際抵用由顧客選擇。
   const [makeupCredits, setMakeupCredits] = useState<LiffMakeupCreditRow[]>([]);
   const [planWallets, setPlanWallets] = useState<LiffWalletRow[]>([]);
   const [preferredWalletId, setPreferredWalletId] = useState("");
+  const [usePlanOnly, setUsePlanOnly] = useState(false);
   // 預約人數（1~4）。
   const [people, setPeople] = useState(bookingNextPeople ?? 1);
   const [upcomingBookings, setUpcomingBookings] = useState<
@@ -342,7 +344,7 @@ export function MemberBookingForm({ storeSlug, storeName, liffId, contactUrl }: 
   async function handleSubmit() {
     if (!selectedDate || !selectedSlot) return;
     if (state.kind !== "ready" && state.kind !== "blocked") return;
-    if (preferredWalletUnavailable) return;
+    if (preferredWalletUnavailable || cannotCoverPeople) return;
     if (makeupCount > 0) {
       const usage = planSessionCount > 0
         ? `，另使用 ${planSessionCount} 堂方案`
@@ -362,6 +364,7 @@ export function MemberBookingForm({ storeSlug, storeName, liffId, contactUrl }: 
         bookingDate: selectedDate,
         slotTime: selectedSlot,
         people,
+        expectedMakeupCount: makeupCount,
         ...(planSessionCount > 0 && preferredWalletId
           ? { customerPlanWalletId: preferredWalletId }
           : {}),
@@ -556,8 +559,7 @@ export function MemberBookingForm({ storeSlug, storeName, liffId, contactUrl }: 
     state.kind === "blocked"
       ? state.wallet.totalAvailable
       : 0;
-  const cannotCoverPeople =
-    makeupCredits.length + walletAvail < people;
+
   const maxBookablePeople = Math.min(4, makeupCredits.length + walletAvail);
   const bookedDates = useMemo(
     () => [...new Set(upcomingBookings.map((booking) => booking.bookingDate))],
@@ -569,11 +571,18 @@ export function MemberBookingForm({ storeSlug, storeName, liffId, contactUrl }: 
       .map((booking) => booking.slotTime),
     [selectedDate, upcomingBookings],
   );
-  const makeupCount = Math.min(makeupCredits.length, people);
-  const planSessionCount = people - makeupCount;
-  const preferredWallet = planWallets.find(wallet => wallet.id === preferredWalletId);
+  const creditsForDate = makeupCredits.filter(
+    credit => !selectedDate || !credit.expiredAt || credit.expiredAt >= selectedDate,
+  );
   const walletCoversDate = (wallet: LiffWalletRow) =>
     !selectedDate || !wallet.expiryDate || wallet.expiryDate >= selectedDate;
+  const walletsForDate = planWallets.filter(walletCoversDate);
+  const availablePlans = walletsForDate.reduce((total, wallet) => total + wallet.availableToBook, 0);
+  const canChooseUse = creditsForDate.length > 0 && (availablePlans >= people || usePlanOnly);
+  const makeupCount = usePlanOnly ? 0 : Math.min(creditsForDate.length, people);
+  const planSessionCount = people - makeupCount;
+  const cannotCoverPeople = availablePlans < planSessionCount;
+  const preferredWallet = planWallets.find(wallet => wallet.id === preferredWalletId);
   const preferredWalletUnavailable = planSessionCount > 0 && !!preferredWalletId &&
     (!preferredWallet || !walletCoversDate(preferredWallet));
   const deductionSummary = [
@@ -711,11 +720,19 @@ export function MemberBookingForm({ storeSlug, storeName, liffId, contactUrl }: 
             </span>
           </div>
 
+          {canChooseUse && (
+            <SteamBookingCreditChoice
+              usePlan={usePlanOnly}
+              onChange={setUsePlanOnly}
+              disabled={state.kind === "submitting"}
+            />
+          )}
+
           {makeupCount > 0 && (
             <div role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-base text-amber-900">
               <p className="font-semibold">本次優先使用 {makeupCount} 張補課券</p>
               <p>{planSessionCount > 0 ? `另使用 ${planSessionCount} 堂方案，補課部分不扣方案堂數。` : "本次不扣方案堂數。"}</p>
-              {makeupCredits[0]?.expiredAt && <p className="mt-1">最早到期：{makeupCredits[0].expiredAt.replaceAll("-", "/")}</p>}
+              {creditsForDate[0]?.expiredAt && <p className="mt-1">最早到期：{creditsForDate[0].expiredAt.replaceAll("-", "/")}</p>}
             </div>
           )}
 
@@ -742,6 +759,11 @@ export function MemberBookingForm({ storeSlug, storeName, liffId, contactUrl }: 
                 </p>
               )}
             </label>
+          )}
+          {cannotCoverPeople && (
+            <p role="status" className="text-sm text-red-800">
+              此日期可使用的堂數不足，請調整人數、使用方式或日期。
+            </p>
           )}
           {preferredWalletUnavailable && (
             <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-base text-red-800">
