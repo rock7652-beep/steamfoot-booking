@@ -260,6 +260,9 @@ it("rejects a reply that only promises a lookup when tools were offered but none
   expect(parseStoreDialogue(answer("我幫您查詢了：目前剩 5 堂。", { sourceIds: ["tool-my-entitlements"] }), [...sources, ran], "我還剩幾堂", true)).not.toBeNull();
   // Offering help or asking for a missing detail is not a promise.
   expect(parseStoreDialogue(answer("我可以幫您查詢空檔，請問想查哪一天？", { sourceIds: [] }), sources, "有空位嗎", true)).not.toBeNull();
+  // A clarification that uses the promise wording is allowed too: the tool needs the missing detail first (Codex P2).
+  for (const text of ["我幫您查詢空檔，請問想預約哪一天？", "請稍等，想確認一下是幾位要預約呢?"])
+    expect(parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "有空位嗎", true)).not.toBeNull();
   // No tools offered (e.g. the back-office trial without availability): unchanged.
   expect(parseStoreDialogue(answer("我幫您查詢一下。", { sourceIds: [] }), sources, "", false)).not.toBeNull();
 });

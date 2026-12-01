@@ -97,7 +97,7 @@
 | 每輪容量分區 | diagnostics `budget`（門市 AI 寫入 `StoreAiTrialLog.diagnostics`；品牌 AI 寫入回覆紀錄） | 最大請求的 instructions／data／knowledge／schema／toolDefinitions／toolResults bytes、估算 token、已用 token；只記數字 |
 | 預算失敗日誌 | `console.warn` 事件 `ai_request_budget_exhausted` | 模型、嘗試次數、bytes、估算 token、已用 token、剩餘時間、各區 bytes；不含內容 |
 | 未產生答案日誌 | `console.warn` 事件 `store_ai_turn_not_answered` | 門市、結果、錯誤代碼、請求數、工具名稱、最大請求、耗時；不含訊息或回答 |
-| 承諾查詢卻未執行 | 驗證代碼 `LOOKUP_PROMISED_WITHOUT_TOOL` | 本輪提供工具但沒有任何工具執行，回答卻只說「幫您查詢／請稍候」時退回修正一次；修正仍可呼叫工具 |
+| 承諾查詢卻未執行 | 驗證代碼 `LOOKUP_PROMISED_WITHOUT_TOOL` | 本輪提供工具但沒有任何工具執行，回答卻只說「幫您查詢／請稍候」且沒有向顧客提問時退回修正一次（詢問缺少的日期等資訊不算）；修正仍可呼叫工具 |
 
 Vercel 日誌查詢：搜尋 `ai_request_budget_exhausted` 或 `store_ai_turn_not_answered`。
 

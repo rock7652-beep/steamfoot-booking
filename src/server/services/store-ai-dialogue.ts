@@ -28,6 +28,8 @@ const DONE_CLAIM = /已(?:經)?(?:為|幫|替)?您?(?:成功|完成)?(?:預約|�
 const RELAY_CLAIM = /已(?:經)?(?:為您|幫您|替您)?(?:把[^。！？\n]{0,20})?(?:轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄給|轉請|請(?:店長|門市|專人|人員|[^。！？\n]{0,6}店))(?:店長|門市|真人|專人|人員)?/;
 // A reply that only promises to look something up ("我幫您查詢一下", "請稍候") while no tool ran this turn: the
 // AI cannot reply again later, so the customer is left without a result (production 2026-12-01 21:18).
+// A reply that asks the customer something (e.g. which date to look up) is a clarification, not a deferral.
+const ASKS_CUSTOMER = /[?？]/;
 const LOOKUP_PROMISE = /(?:我|讓我)(?:來|先|馬上|立即|立刻|這就|現在)?(?:幫|為|替)您?(?:查詢|查一下|查看一下|查看|確認一下|查查)|(?:請|麻煩)?(?:您)?稍(?:候|等)(?:一下|片刻)?/;
 const digits = (value: string) => value.replace(/[,\s-]/g, "");
 
@@ -49,7 +51,7 @@ export function parseStoreDialogue(
   const text = answer.trim();
   if (!text) throw Error("INVALID_TEXT");
   // Tool results this turn are the sources whose id starts with "tool-" (only tools that actually ran are listed).
-  if (toolsOffered && !sources.some((s) => s.id.startsWith("tool-")) && LOOKUP_PROMISE.test(text)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
+  if (toolsOffered && !sources.some((s) => s.id.startsWith("tool-")) && LOOKUP_PROMISE.test(text) && !ASKS_CUSTOMER.test(text)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
   // The schema offers every tool's source id; one whose tool did not run this turn is not
   // evidence, so it is dropped (claims are checked below against what actually ran).
   const known = new Set(sources.map((s) => s.id));
