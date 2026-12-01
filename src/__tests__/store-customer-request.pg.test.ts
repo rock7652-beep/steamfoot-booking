@@ -68,6 +68,19 @@ async function seed() {
   await prisma.customer.create({ data: { id: "cust-a", storeId: STORE, name: "王小明", phone: "0900000001", userId: "cust-u", lineUserId: "U-member", lineLinkStatus: "LINKED" } });
 }
 
+
+/** Staff complete a need the way the reminder center does: 「標為已讀」 on its item. */
+async function markDone(requestId: string) {
+  const { loadSteamfootStoreNotices, markSteamfootStoreNotice } = await import("@/server/actions/steamfoot-store-notices");
+  const list = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
+  if (!list.success) throw Error(list.error);
+  const [{ id }] = await prisma.$queryRawUnsafe<{ id: string }[]>(`SELECT id FROM "DigitalManagerNotice" WHERE "eventKey"='customer-request:${requestId}'`);
+  const target = list.items.find((n) => n.id === `digital:${id}`);
+  if (!target) throw Error("reminder item not found");
+  const r = await markSteamfootStoreNotice({ storeId: STORE, id: target.id, handled: true, revision: target.revision });
+  if (!r.success) throw Error(r.error);
+}
+
 beforeEach(() => { replies.length = 0; pushed.length = 0; pushResult = "sent"; reply.mockClear(); notify.mockClear(); });
 beforeAll(async () => { if (enabled) { await prisma.$connect(); await installDigitalManagerNoticeTable(prisma); } });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
@@ -150,8 +163,10 @@ it.skipIf(!enabled)("store and requester isolation; open-request limit; handled 
   expect(await listOpenCustomerRequests("other", storeAiScopeKey(STORE, "U-guest"))).toEqual([]);
   for (let i = 2; i <= 5; i++) await relayCustomerRequest({ ...mine, category: "OTHER", summary: `需求 ${i}` });
   expect(await relayCustomerRequest({ ...mine, category: "OTHER", summary: "需求 6" })).toEqual({ requestRecorded: false, error: "TOO_MANY_OPEN_REQUESTS" });
-  // The store handles one: it is no longer open, and the same words later are a new occurrence.
-  await prisma.$executeRawUnsafe(`UPDATE "DigitalManagerNotice" SET "handledAt"=now() WHERE "eventKey"='customer-request:${r.requestRecorded ? r.requestId : ""}'`);
+  // The store marks one done in the reminder center: it is no longer open (frees the limit), and the
+  // same words later are a new, unread occurrence.
+  if (!r.requestRecorded) throw Error("not recorded");
+  await markDone(r.requestId);
   const later = await relayCustomerRequest({ ...mine, category: "OTHER", summary: "我的需求" });
   expect(later).toMatchObject({ requestRecorded: true, alreadyRecorded: false });
   expect(later.requestRecorded && r.requestRecorded && later.requestId !== r.requestId).toBe(true);
@@ -180,7 +195,7 @@ it.skipIf(!enabled)("handled needs are purged after 180 days with the existing c
   const old = await relayCustomerRequest({ ...mine, category: "OTHER", summary: "舊需求" });
   await relayCustomerRequest({ ...mine, category: "OTHER", summary: "未處理需求" });
   if (!old.requestRecorded) throw Error("not recorded");
-  await prisma.$executeRawUnsafe(`UPDATE "DigitalManagerNotice" SET "handledAt"=now() WHERE "eventKey"='customer-request:${old.requestId}'`);
+  await markDone(old.requestId);
   await prisma.$executeRawUnsafe(`UPDATE "StoreCustomerRequest" SET "updatedAt"=now()-interval '181 days' WHERE id='${old.requestId}'`);
   expect(await purgeHandledCustomerRequests()).toBe(1);
   expect((await prisma.storeCustomerRequest.findMany()).map((r) => r.summary)).toEqual(["未處理需求"]);

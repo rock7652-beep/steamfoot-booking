@@ -24,7 +24,7 @@ const MAX_ATTEMPTS = 3;
 const RETRY_BASE_MS = 10 * 60_000;
 /** A claimed row is retried after this if its worker died mid-way. */
 const CLAIM_MS = 5 * 60_000;
-const RECOGNITION_TIMEOUT_MS = 45_000;
+const RECOGNITION_TIMEOUT_MS = 45_000; // budget (60s) + one read (45s) stays under the 120s route limit
 
 const jsonSchema = {
   type: "object", additionalProperties: false, required: ["hasEvent", "events", "otherText"],
@@ -107,23 +107,27 @@ export async function queueAnnouncementInsights(storeId: string, database = pris
   })).count;
 }
 
-/** Claim due rows so two workers (a save and the schedule) never read the same image at once. */
-async function claimDue(limit: number, storeId: string | undefined, database: typeof prisma) {
-  return database.$queryRaw<{ assetId: string; storeId: string; attempts: number }[]>`
-    UPDATE public."ImageAnnouncementInsight" i SET "nextAttemptAt"=now()+make_interval(secs => ${CLAIM_MS / 1000}::int), attempts=attempts+1, "updatedAt"=now()
+/**
+ * Claim one due row so two workers (a save and the schedule) never read the same image at once. Claiming
+ * only defers the row; an attempt is counted when it finishes, so a run cut off at its deadline costs none.
+ */
+async function claimNext(storeId: string | undefined, database: typeof prisma) {
+  const rows = await database.$queryRaw<{ assetId: string; storeId: string; attempts: number }[]>`
+    UPDATE public."ImageAnnouncementInsight" i SET "nextAttemptAt"=now()+make_interval(secs => ${CLAIM_MS / 1000}::int), "updatedAt"=now()
     WHERE i."assetId" IN (
       SELECT "assetId" FROM public."ImageAnnouncementInsight"
       WHERE status IN ('PENDING','FAILED') AND attempts < ${MAX_ATTEMPTS} AND "nextAttemptAt" <= now()
         AND (${storeId ?? null}::text IS NULL OR "storeId"=${storeId ?? null})
-      ORDER BY "nextAttemptAt" LIMIT ${limit} FOR UPDATE SKIP LOCKED)
+      ORDER BY "nextAttemptAt" LIMIT 1 FOR UPDATE SKIP LOCKED)
     RETURNING i."assetId", i."storeId", i.attempts`;
+  return rows[0] ?? null;
 }
 
 /**
  * Read due images (bounded). Failures retry with backoff up to 3 attempts in total; nothing here
  * is on a customer's turn, and nothing notifies the manager.
  */
-export async function processDueAnnouncementInsights(input: { limit?: number; storeId?: string; env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma } = {}) {
+export async function processDueAnnouncementInsights(input: { limit?: number; storeId?: string; env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma; budgetMs?: number } = {}) {
   const { limit = 3, env = process.env, database = prisma } = input;
   const eligible = new Map<string, boolean>();
   const isEligible = async (storeId: string) => {
@@ -131,12 +135,17 @@ export async function processDueAnnouncementInsights(input: { limit?: number; st
     return eligible.get(storeId)!;
   };
   if (input.storeId && !(await isEligible(input.storeId))) return { processed: 0, ready: 0, failed: 0 };
-  const rows = await claimDue(limit, input.storeId, database);
-  let ready = 0, failed = 0;
-  for (const row of rows) {
+  // Start another image only while one more read (at most RECOGNITION_TIMEOUT_MS) still fits the route's
+  // 120-second limit; anything left is picked up by the next 10-minute run.
+  const started = Date.now(), budgetMs = input.budgetMs ?? 60_000;
+  let processed = 0, ready = 0, failed = 0;
+  while (processed < limit && Date.now() - started < budgetMs) {
+    const row = await claimNext(input.storeId, database);
+    if (!row) break;
+    processed++;
     if (!(await isEligible(row.storeId))) {
-      // The store's AI is off: give the attempt back and wait (no cost while it is off).
-      await database.imageAnnouncementInsight.update({ where: { assetId: row.assetId }, data: { attempts: { decrement: 1 }, nextAttemptAt: new Date(Date.now() + 6 * 3_600_000) } }).catch(() => undefined);
+      // The store's AI is off: wait without spending an attempt (no cost while it is off).
+      await database.imageAnnouncementInsight.update({ where: { assetId: row.assetId }, data: { nextAttemptAt: new Date(Date.now() + 6 * 3_600_000) } }).catch(() => undefined);
       continue;
     }
     try {
@@ -147,7 +156,7 @@ export async function processDueAnnouncementInsights(input: { limit?: number; st
       if (!asset || !store) continue; // Deleted meanwhile: the insight row went with it.
       const result = await recognizeAnnouncementImage({ image: asset.content, mimeType: asset.mimeType, storeName: store.name, today: toLocalDateStr(), env, transport: input.transport });
       await database.imageAnnouncementInsight.updateMany({ where: { assetId: row.assetId, storeId: row.storeId }, data: {
-        status: result.content.hasEvent || result.content.otherText ? "READY" : "NO_EVENT", content: result.content, errorCode: null,
+        status: result.content.hasEvent || result.content.otherText ? "READY" : "NO_EVENT", content: result.content, errorCode: null, attempts: { increment: 1 },
         model: result.model, inputTokens: result.inputTokens, outputTokens: result.outputTokens, latencyMs: result.latencyMs, recognizedAt: new Date(),
       } });
       ready++;
@@ -155,11 +164,11 @@ export async function processDueAnnouncementInsights(input: { limit?: number; st
       failed++;
       const code = (error instanceof Error ? error.message : "UNKNOWN").slice(0, 40);
       await database.imageAnnouncementInsight.updateMany({ where: { assetId: row.assetId, storeId: row.storeId }, data: {
-        status: "FAILED", errorCode: code, nextAttemptAt: new Date(Date.now() + RETRY_BASE_MS * 2 ** (row.attempts - 1)),
+        status: "FAILED", errorCode: code, attempts: { increment: 1 }, nextAttemptAt: new Date(Date.now() + RETRY_BASE_MS * 2 ** row.attempts),
       } }).catch(() => undefined);
     }
   }
-  return { processed: rows.length, ready, failed };
+  return { processed, ready, failed };
 }
 
 /** After a save: queue this store's new images and read them in the background. */

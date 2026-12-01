@@ -36,7 +36,7 @@ export type OpenCustomerRequest = {
   id: string; category: CustomerRequestCategory; summary: string; preferredDate: string | null; people: number | null; createdAt: Date;
 };
 
-/** This requester's needs the store has not handled yet (reminder item still pending). */
+/** This requester's needs the store has not handled yet: the reminder item is neither handled nor marked read (「標為已讀」 = done). */
 export async function listOpenCustomerRequests(
   storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<OpenCustomerRequest[]> {
@@ -44,7 +44,7 @@ export async function listOpenCustomerRequests(
     SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r."createdAt"
     FROM public."StoreCustomerRequest" r
     JOIN public."DigitalManagerNotice" n ON n."storeId"=r."storeId" AND n."eventKey"='customer-request:'||r.id
-    WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND n."handledAt" IS NULL
+    WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND n."handledAt" IS NULL AND n."readAt" IS NULL
       AND r."createdAt" > now() - make_interval(days => ${OPEN_WINDOW_DAYS}::int)
     ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
 }
@@ -115,7 +115,7 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
         const row = await tx.storeCustomerRequest.update({ where: { id: target.id },
           data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 } }, select: { revision: true } });
         // The same reminder item comes back to the top as unread; its handled state is untouched (still pending).
-        await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "publishedAt"=now(),revision=revision+1,"updatedAt"=now()
+        await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "publishedAt"=now(),"readAt"=NULL,"readById"=NULL,"readByName"=NULL,revision=revision+1,"updatedAt"=now()
           WHERE "storeId"=${storeId} AND "eventKey"=${customerRequestEventKey(target.id)} AND "handledAt" IS NULL`;
         return { id: target.id, updated: true, alreadyRecorded: false, revision: row.revision };
       }
@@ -156,6 +156,6 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
 /** Handled requests older than this are removed by the existing AI memory cleanup. */
 export async function purgeHandledCustomerRequests(database = prisma, olderThanDays = 180) {
   return database.$executeRaw`DELETE FROM public."StoreCustomerRequest" r USING public."DigitalManagerNotice" n
-    WHERE n."storeId"=r."storeId" AND n."eventKey"='customer-request:'||r.id AND n."handledAt" IS NOT NULL
+    WHERE n."storeId"=r."storeId" AND n."eventKey"='customer-request:'||r.id AND (n."handledAt" IS NOT NULL OR n."readAt" IS NOT NULL)
       AND r."updatedAt" < now() - make_interval(days => ${olderThanDays}::int)`;
 }

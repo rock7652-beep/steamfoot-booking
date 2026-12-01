@@ -169,3 +169,32 @@ it.skipIf(!enabled)("the store AI's knowledge carries current announcements and 
     text: expect.stringContaining("參加方式 回覆官方 LINE 報名") });
   expect(sources.find((s) => s.id === "trial-faq")?.text).toContain("首次蒸足體驗約 45 分鐘");
 });
+
+it.skipIf(!enabled)("a batch stops starting new images near the route deadline; unfinished images keep their attempts", async () => {
+  await seed();
+  await announce(STORE, [{ id: A }, { id: B }, { id: C }]);
+  await svc.queueAnnouncementInsights(STORE);
+  // Each read takes ~60 ms; a 100 ms budget starts at most two images.
+  const slow = vi.fn<typeof fetch>(async () => { await new Promise((r) => setTimeout(r, 60)); return read(anniversary); });
+  const first = await svc.processDueAnnouncementInsights({ storeId: STORE, env, transport: slow, limit: 5, budgetMs: 100 });
+  expect(first.processed).toBeLessThanOrEqual(2);
+  expect(first.processed).toBeGreaterThanOrEqual(1);
+  const rows = await prisma.imageAnnouncementInsight.findMany({ orderBy: { assetId: "asc" }, select: { status: true, attempts: true } });
+  // Images not reached were never claimed: still pending with no attempt spent.
+  expect(rows.filter((r) => r.status === "PENDING").every((r) => r.attempts === 0)).toBe(true);
+  expect(rows.filter((r) => r.status === "READY").every((r) => r.attempts === 1)).toBe(true);
+  // The next run picks up the rest.
+  await svc.processDueAnnouncementInsights({ storeId: STORE, env, transport: slow, limit: 5 });
+  expect(await prisma.imageAnnouncementInsight.count({ where: { status: "READY" } })).toBe(3);
+});
+
+it.skipIf(!enabled)("a run cut off mid-read does not spend an attempt; the row is retried after the claim expires", async () => {
+  await seed();
+  await announce(STORE, [{ id: A }]);
+  await svc.queueAnnouncementInsights(STORE);
+  // Simulate a worker killed after claiming: the claim only deferred the row.
+  await prisma.$executeRawUnsafe(`UPDATE "ImageAnnouncementInsight" SET "nextAttemptAt"=now()+interval '5 minutes'`);
+  expect(await prisma.imageAnnouncementInsight.findUniqueOrThrow({ where: { assetId: A } })).toMatchObject({ status: "PENDING", attempts: 0 });
+  await prisma.$executeRawUnsafe(`UPDATE "ImageAnnouncementInsight" SET "nextAttemptAt"=now()-interval '1 second'`);
+  expect(await svc.processDueAnnouncementInsights({ storeId: STORE, env, transport: vi.fn<typeof fetch>(async () => read(anniversary)) })).toMatchObject({ ready: 1 });
+});
