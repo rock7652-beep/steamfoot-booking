@@ -36,6 +36,8 @@ export type BrandAiDiagnostics = {
   maxInputBytes?: number;
   /** Size breakdown of that largest request (UTF-8 bytes per part; numbers only, never content). */
   budget?: BrandAiRequestBudget;
+  /** Degradation steps taken instead of failing (AI Core Framework §5), e.g. TOOL_RESULTS_COMPACTED. */
+  degraded?: string[];
   /** Tool names and success only; never arguments or results. */
   tools?: { name: string; ok: boolean }[];
 };
