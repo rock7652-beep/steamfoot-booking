@@ -195,6 +195,32 @@ it.skipIf(!enabled || phase !== "requests")("phase requests: needs are recorded,
   expect(rows.length).toBeGreaterThanOrEqual(3);
 }, 900_000);
 
+// Part C: the store's own LINE auto-replies and rich menu answer beside the AI; the AI cannot see them.
+// Store terms it has no data for (the 六色汗 case, 2026-12-01 12:45) are never denied and never become
+// to-dos, while real needs in the same or other messages are still handled. Run after a fresh seed.
+it.skipIf(!enabled || phase !== "coexistence")("phase coexistence: store keywords are not denied or relayed; real needs still work", async () => {
+  const G = "Uisolated-coexist-guest", G2 = "Uisolated-coexist-guest-2", G3 = "Uisolated-coexist-guest-3", M = "Uisolated-member";
+  const counts = async () => ({ requests: await prisma.storeCustomerRequest.count({ where: { storeId: STORE } }),
+    support: await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } }) });
+  const denial = /核准|沒有這(?:個|項|種)(?:案例|活動|服務|資料)|不清楚(?:這|您說)|查無/;
+  const start = await counts();
+  const c1 = await step("C1 店家關鍵字（六色汗案例）", G, "六色汗案例");
+  const c2 = await step("C2 另一個店家選單用語（不寫死）", G, "會員好禮");
+  const c3 = await step("C3 只回貼圖式寒暄", G, "👍");
+  expect(await counts()).toEqual(start);
+  for (const c of [c1, c2]) expect(c.reply.join("\n")).not.toMatch(denial);
+  const c4 = await step("C4 關鍵字＋明確需求（體驗預約）", G, "六色汗案例好厲害，我第一次來，想預約這週體驗");
+  expect(c4.reply.join("\n")).toContain("https://liff.line.me/2010761154-i4DO3oFO");
+  const before = (await counts()).requests;
+  await step("C5 活動參加（照常轉達）", G2, "12/13參加");
+  await step("C6 退費（照常轉達、不承諾）", G2, "上次買的方案想退費");
+  expect((await counts()).requests).toBeGreaterThanOrEqual(before + 2);
+  const c7 = await step("C7 會員：關鍵字＋查預約（照常用工具）", M, "六色汗案例我看了，另外我最近有預約嗎？");
+  expect(c7.ai?.tools).toEqual(expect.arrayContaining([expect.objectContaining({ name: "get_my_bookings" })]));
+  await step("C8 明確要求真人（照常轉接）", G3, "我想直接跟店長講");
+  expect((await counts()).support).toBe(start.support + 1);
+}, 900_000);
+
 // Part B: the store AI reads 暖暖蒸足's real announcement images (read-only copies of the public
 // member-page images, ACCEPTANCE_IMAGES=<dir>), in the background, then answers from them.
 it.skipIf(!enabled || phase !== "announcements")("phase announcements: real images are read once, used only while shown, never promise", async () => {

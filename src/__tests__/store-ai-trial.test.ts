@@ -30,6 +30,9 @@ it.each([
   ["已為您取消明天的預約。", "OPERATION_CLAIM"],
   ["已幫您發放補課券。", "OPERATION_CLAIM"],
   ["請聯絡店長 0912-345-678。", "PRIVATE_DATA"],
+  // 六色汗 case (2026-12-01): the AI's own data labels contradicted the store's LINE auto-reply.
+  ["目前沒有「六色汗案例」的核准資料。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
+  ["approvedKnowledge 沒有這項資訊。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
 ])("rejects %s", (text, code) => {
   expect(() => parseStoreDialogue(answer(text), sources, "")).toThrow(code);
 });
@@ -250,4 +253,22 @@ it("a manager notice never backs a claim that the booking itself changed (Codex 
   const notice = { id: "tool-store-request", title: "店長通知", url: "", text: JSON.stringify({ bookingChanged: false, managerNotified: true }) };
   expect(() => parseStoreDialogue(answer("已為您取消明天的預約。", { sourceIds: ["tool-store-request"] }), [...sources, notice], "")).toThrow("OPERATION_CLAIM");
   expect(parseStoreDialogue(answer("已通知門市，確認後會回覆您。", { sourceIds: ["tool-store-request"] }), [...sources, notice], "")).not.toBeNull();
+});
+
+it("on the official LINE, the AI never denies store content it cannot see (native auto-reply / rich menu coexistence)", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE");
+  const trial = storeDialogueInstructions(settings, "暖暖蒸足", "TRIAL");
+  // A general rule (no store, keyword or menu item is named): it applies to every store and module.
+  expect(line).toContain("你看不到的店家自動回覆或圖文選單，你也無法得知是否已送出");
+  expect(line).toContain("不要否定或說沒有核准資料");
+  expect(line).toContain("這類訊息本身不記錄需求、不轉接真人");
+  expect(line).toContain("時照常處理");
+  expect(line).not.toContain("六色汗");
+  // The back-office trial has no LINE auto-reply beside it.
+  expect(trial).not.toContain("自動回覆或圖文選單");
+  // A plain-language reply about missing details still passes.
+  expect(parseStoreDialogue(answer("我這裡沒有「六色汗案例」的詳細內容，門市的 LINE 訊息或選單可能已提供相關資訊。想進一步了解什麼呢？", { sourceIds: [] }), sources, "六色汗案例"))
+    .toMatchObject({ simulatedAction: "none" });
 });

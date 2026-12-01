@@ -171,7 +171,7 @@ export async function handleStoreAiLineText(input: {
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   channelTools.push({
     name: "relay_customer_request",
-    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（包括顧客表達不滿）、其他要門市確認的事。顧客沒有明確要求真人對話時，用此工具而不是真人客服。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用。顧客只是詢問資訊（時間、地點、公休、價格、活動內容）時，依資料回答即可，不要用此工具；資料之間不一致時，說明兩者並請顧客以門市確認為準，也不要用此工具，除非顧客要求門市回覆他。意圖不明先簡短詢問。同一件需求的補充或變更，帶 updatesRequestId（見「顧客尚未處理的需求」）更新原需求；不同需求不要帶。",
+    description: "記錄顧客要門市處理、你無法自行完成的需求：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（含表達不滿）、其他要門市確認的事；只記錄，不承諾結果。顧客沒有明確要求真人對話時用此工具，不用真人客服。能自己完成的事、寒暄、感謝、只是詢問資訊（依資料回答；資料不一致時說明並請以門市確認為準）不要用；意圖不明先簡短詢問。同一件需求的補充或變更帶 updatesRequestId（見「顧客尚未處理的需求」），不同需求不帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
         category: { type: "string", enum: categories, description: "EVENT_SIGNUP 活動報名、PROMOTION 優惠詢問、SPECIAL_REQUEST 特殊需求、REFUND_OR_COMPLAINT 退費或客訴、OTHER 其他" },
