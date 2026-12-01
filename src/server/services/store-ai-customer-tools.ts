@@ -200,6 +200,9 @@ export function storeAiCustomerTools(input: {
           // Already completed (by the AI or the store): never repeat the store work.
           return { text: JSON.stringify({ executed: false, error: "ALREADY_PROCESSED", status: booking.bookingStatus }) };
         }
+        // A count larger than the booking is stale or wrong input: never turn it into a whole-booking cancel.
+        if (absent !== undefined && !(typeof absent === "number" && Number.isInteger(absent) && absent > 0 && absent <= booking.people))
+          return { text: JSON.stringify({ executed: false, error: "PEOPLE_EXCEEDS_BOOKING", bookingPeople: booking.people, absent }) };
         // Only some of the group: never treat it as the whole booking (the others keep theirs).
         if (typeof absent === "number" && Number.isInteger(absent) && absent > 0 && absent < booking.people) {
           const partial = { bookingId: booking.id, date, time: booking.slotTime, people: booking.people, absent, staying: booking.people - absent };

@@ -144,9 +144,11 @@ export function storeDialogueDomain(
 export function storeFallbackReply(results: string[], canHandOver: boolean) {
   const all = results.join("\n");
   if (/"handedOver":true/.test(all)) return "好的，已幫您轉給門市人員，店長會盡快與您聯繫。";
-  if (/"managerNotified":true/.test(all)) return "好的，已幫您通知店長，原預約維持不變，店長會協助後續處理。";
+  // A completed booking change outranks an earlier manager notice in the same turn (it may have closed it).
   if (/"executed":true/.test(all)) return "已為您處理完成，詳細內容可以在會員專區的預約查看。";
-  return canHandOver
+  if (/"managerNotified":true/.test(all)) return "好的，已幫您通知店長，原預約維持不變，店長會協助後續處理。";
+  // Handover was refused (no support channel or entitlement): don't offer it again.
+  return canHandOver && !/"handedOver":false/.test(all)
     ? "抱歉，這個問題我需要再確認。需要的話可以跟我說「找真人」，我會幫您轉給門市人員。"
     : "抱歉，這個問題我暫時無法確認，建議直接聯繫門市。";
 }

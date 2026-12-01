@@ -401,6 +401,13 @@ it.skipIf(!enabled)("within 12 hours: partial cancel and partial/whole reschedul
   await installDigitalManagerNoticeTable(prisma);
   await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
 
+  // More absentees than the booking holds is stale or wrong input: nothing is cancelled or notified.
+  const tooMany = multiTurn([["report_cannot_attend", { bookingId: "bk-soon", people: 3, confirm: true }]], "請確認人數。");
+  await turnN({ turn: 0 }, tooMany, "三位都不能來");
+  expect(allOutputs(tooMany)[0]).toMatchObject({ executed: false, error: "PEOPLE_EXCEEDS_BOOKING", bookingPeople: 2 });
+  expect(notices).toHaveLength(0);
+  expect(await prisma.booking.findUnique({ where: { id: "bk-soon" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
+
   // One of two cannot come (customer used the "cannot attend" wording).
   const partial = multiTurn([["report_cannot_attend", { bookingId: "bk-soon", people: 1, confirm: true }]], "已通知店長，其他同行者維持原預約。");
   await turnN({ turn: 0 }, partial, "兩位中有一位今天不能來");

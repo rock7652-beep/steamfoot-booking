@@ -52,6 +52,9 @@ it("says a person or the store was told only when a tool actually did it this tu
   expect(storeFallbackReply([JSON.stringify({ managerNotified: true })], true)).toContain("已幫您通知店長");
   expect(storeFallbackReply([JSON.stringify({ handedOver: true })], true)).toContain("已幫您轉給門市人員");
   expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true)).not.toContain("已幫您");
+  // A refused handover is not offered again; a completed change outranks an earlier manager notice.
+  expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true)).not.toContain("找真人");
+  expect(storeFallbackReply([JSON.stringify({ managerNotified: true }), JSON.stringify({ executed: true })], true)).toContain("已為您處理完成");
   for (const results of [[], [JSON.stringify({ managerNotified: true })]])
     expect(storeFallbackReply(results, true)).not.toContain("無法代為轉接");
 });
