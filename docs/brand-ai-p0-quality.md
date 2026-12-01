@@ -1182,3 +1182,20 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - **#1636**：正式結案（產品負責人 2026-12-01 確認）。正式驗收：顧客需求建立與更新、三態處理、店長通知、稽核、圖片辨識 5/5、外部活動提問、退費、真人客服暫停與恢復；另三項見上節（無資料庫佐證）。
 - 暖暖蒸足 AI 維持啟用（21:05 起，操作稽核 `aiena-41acd9f3…`），其他門市未啟用。
 - 後續：進入 [AI Core Framework](ai-core-framework.md) 共用底層優化（監控診斷、模型別 token 與成本預算、動態工具、按需知識、多輪工具與降級、避免承諾查詢卻未執行）；Part C 保留於 `feat/store-ai-line-coexistence`、Part D 暫緩，待共用核心穩定後接續。
+
+## AI Core Framework 階段 1–5（2026-12-01，待審查與合併授權）
+
+規範與每階段數據見 [AI Core Framework](ai-core-framework.md)。四個 PR 疊在一起，必須依序合併；都沒有 Migration、設定或資料表變更，也不需要店家操作。尚未合併、未部署，正式資料未變更。
+
+| 階段 | PR | 內容 | 本機驗證 | Codex |
+|---|---|---|---|---|
+| 1 監控與防承諾 | [#1643](https://github.com/rock7652-beep/steamfoot-booking/pull/1643)（base main） | 每輪各區塊 bytes／token；日誌 `ai_request_budget_exhausted`、`store_ai_turn_not_answered`；`LOOKUP_PROMISED_WITHOUT_TOOL`（待改善第 1 項） | GitHub CI：Typecheck、ESLint、Full Vitest、Targeted、store-ai-work-postgres 全過 | 三項 P2 已修正，待複審 |
+| 2 模型別預算 | [#1644](https://github.com/rock7652-beep/steamfoot-booking/pull/1644) | 模型設定表；token 預算（21,400／48,000）；單輪最壞成本；發布測試費用預留用硬上限 | 單元、Postgres、實模型 17 輪 | 兩項 P2 已修正，待複審 |
+| 3 動態工具 | [#1645](https://github.com/rock7652-beep/steamfoot-booking/pull/1645) | 預約異動工具於查詢本人預約後提供；規則去重 | 會員首次請求 20,933→15,948 bytes；實模型 17 輪 | 無問題 |
+| 4–5 按需知識與降級 | [#1646](https://github.com/rock7652-beep/steamfoot-booking/pull/1646) | 長篇知識超過 4,000 bytes 改以知識工具取得；工具結果截斷後再送出 | 暖暖實際公告按需回答正確；CI 最壞情況可回答 | 審查中 |
+
+- #1644–#1646 的 base 是前一階段支線，所以 main 的 GitHub CI 不會在這些 PR 上執行；依序改到 main 後才會跑。Workers Builds 與 Vercel 預覽閘門是既有失敗，未修改。
+- 實測中發現並修正：模型回「我幫**你**查一下」時，原本的守門沒有攔下（只比對「您」）。
+- 正式唯讀觀察：只有暖暖啟用 AI；近兩日 LINE 最大請求 P50 26,181 bytes、P90 回覆 5.0 秒。這是部署後比較的基準。
+- 未做：預算用盡時，依查詢結果逐項組成回覆（目前仍回通用備援）；模型上下文容量尚未依官方頁確認。
+- 待改善事項 2–9 不在本輪範圍，維持記錄。
