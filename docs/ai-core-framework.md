@@ -82,13 +82,24 @@
 | 階段 | 內容 | 驗收 |
 |---|---|---|
 | 0 熱修（本 PR） | 暫時 64,000 bytes、token 估算校正、`maxInputBytes` 遙測、CI 容量測試 | 正式會員工具查詢恢復；全量 CI、Codex |
-| 1 觀測 | 每輪分區 bytes／token 紀錄；日誌輸出預算失敗；營運面板顯示接近上限 | 一週正式數據，取得各區塊實際分佈 |
+| 1 觀測 | 每輪分區 bytes／token 紀錄；日誌輸出預算失敗；營運面板顯示接近上限（面板待階段 2 與成本一併呈現） | 一週正式數據，取得各區塊實際分佈 |
 | 2 模型別 token 預算 | 模型設定表（上下文、單價、每輪上限）；以 token 取代 bytes 作為主要限制；校準係數 | 隔離實模型多輪工具測試；成本不高於階段 0 |
 | 3 動態工具與規則去重 | 工具分組依身分與狀態提供；指令與工具描述去重 | 會員固定內容回到 16,000 bytes 以下；行為回歸全過 |
 | 4 按需知識與降級 | 唯讀知識工具；降級流程 | 最壞情況不再失敗；P90 回覆時間不增加 |
 | 5 其他模組 | 美業、運動、音樂等模組沿用同一框架；驗收後才開放 | 各模組容量測試與隔離驗收 |
 
 每一階段獨立 PR、獨立驗收；未經授權不合併、不部署。
+
+## 已實作的觀測與防護（階段 1）
+
+| 項目 | 位置 | 內容 |
+|---|---|---|
+| 每輪容量分區 | diagnostics `budget`（門市 AI 寫入 `StoreAiTrialLog.diagnostics`；品牌 AI 寫入回覆紀錄） | 最大請求的 instructions／data／knowledge／schema／toolDefinitions／toolResults bytes、估算 token、已用 token；只記數字 |
+| 預算失敗日誌 | `console.warn` 事件 `ai_request_budget_exhausted` | 模型、嘗試次數、bytes、估算 token、已用 token、剩餘時間、各區 bytes；不含內容 |
+| 未產生答案日誌 | `console.warn` 事件 `store_ai_turn_not_answered` | 門市、結果、錯誤代碼、請求數、工具名稱、最大請求、耗時；不含訊息或回答 |
+| 承諾查詢卻未執行 | 驗證代碼 `LOOKUP_PROMISED_WITHOUT_TOOL` | 本輪提供工具但沒有任何工具執行，回答卻只說「幫您查詢／請稍候」且沒有向顧客提問時退回修正一次（詢問缺少的日期等資訊不算）；修正仍可呼叫工具 |
+
+Vercel 日誌查詢：搜尋 `ai_request_budget_exhausted` 或 `store_ai_turn_not_answered`。
 
 ## 新增 AI 功能時的檢查清單
 

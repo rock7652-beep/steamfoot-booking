@@ -251,3 +251,29 @@ it("a manager notice never backs a claim that the booking itself changed (Codex 
   expect(() => parseStoreDialogue(answer("已為您取消明天的預約。", { sourceIds: ["tool-store-request"] }), [...sources, notice], "")).toThrow("OPERATION_CLAIM");
   expect(parseStoreDialogue(answer("已通知門市，確認後會回覆您。", { sourceIds: ["tool-store-request"] }), [...sources, notice], "")).not.toBeNull();
 });
+
+it("rejects a reply that only promises a lookup when tools were offered but none ran (2026-12-01 21:18)", () => {
+  const ran = { id: "tool-my-entitlements", title: "get_my_entitlements", url: "", text: "{\"remaining\":5}" };
+  for (const text of ["好的，我幫您查詢一下～", "讓我先幫您確認一下您的剩餘堂數。", "請稍候，我查一下。",
+    "我幫你查一下目前有效方案和剩餘堂數。", "我先查一下喔"]) // 「你」 too: isolated real-model run 2026-12-01
+    expect(() => parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "我還剩幾堂", true)).toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // A tool ran this turn: the answer carries its result.
+  expect(parseStoreDialogue(answer("我幫您查詢了：目前剩 5 堂。", { sourceIds: ["tool-my-entitlements"] }), [...sources, ran], "我還剩幾堂", true)).not.toBeNull();
+  // Offering help or asking for a missing detail is not a promise.
+  expect(parseStoreDialogue(answer("我可以幫您查詢空檔，請問想查哪一天？", { sourceIds: [] }), sources, "有空位嗎", true)).not.toBeNull();
+  // A clarification that uses the promise wording is allowed too: the tool needs the missing detail first (Codex P2).
+  for (const text of ["我幫您查詢空檔，請問想預約哪一天？", "請稍等，想確認一下是幾位要預約呢?"])
+    expect(parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "有空位嗎", true)).not.toBeNull();
+  // A complete answer that only opens with the phrase gives the result: not a deferral (Codex P2).
+  const priced = { id: "plans", title: "方案", url: "", text: "首次體驗 NT$499；10 次套餐 NT$4,200" };
+  expect(parseStoreDialogue(answer("讓我確認一下：首次體驗 NT$499，10 次套餐 NT$4,200。", { sourceIds: ["plans"] }), [...sources, priced], "多少錢", true)).not.toBeNull();
+  expect(parseStoreDialogue(answer("我查看了門市資料，竹北店在科大一路上，週日公休，建議先預約再前往，避免現場久候。", { sourceIds: [] }), sources, "在哪", true)).not.toBeNull();
+  // No tools offered (e.g. the back-office trial without availability): unchanged.
+  expect(parseStoreDialogue(answer("我幫您查詢一下。", { sourceIds: [] }), sources, "", false)).not.toBeNull();
+});
+
+it("tells the model to call the tool instead of promising a lookup", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  for (const channel of ["TRIAL", "LINE"] as const)
+    expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", channel)).toContain("直接呼叫工具取得結果後再回答");
+});

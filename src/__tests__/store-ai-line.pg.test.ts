@@ -473,3 +473,39 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   expect(t.maxInputBytes).toBeGreaterThan(22_000);
   expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
 });
+
+it.skipIf(!enabled)("a reply that only promises a lookup is repaired into a real lookup (production 2026-12-01 21:18)", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(final("好的，我幫您查詢一下剩餘堂數～", []))
+    .mockImplementationOnce(call("get_my_entitlements", {}, "c1"))
+    .mockImplementationOnce(final("您目前剩 5 堂。", ["tool-my-entitlements"]));
+  expect(await send("U-linked", "我還剩幾堂？", transport)).toBe("REPLIED");
+  expect(replies.at(-1)!.text).toBe("您目前剩 5 堂。");
+  // The repair request carried the error code and could still use the tools.
+  const repair = JSON.parse(String(transport.mock.calls[1][1]?.body));
+  expect(repair.instructions).toContain("前次輸出未通過驗證");
+  expect(JSON.stringify(repair)).toContain("LOOKUP_PROMISED_WITHOUT_TOOL");
+  expect((repair.tools ?? []).map((t: { name: string }) => t.name)).toContain("get_my_entitlements");
+  const t = await turnLog();
+  expect(t).toMatchObject({ outcome: "ANSWER", failures: [expect.objectContaining({ code: "LOOKUP_PROMISED_WITHOUT_TOOL", attempt: 1 })] });
+});
+
+it.skipIf(!enabled)("records the request size breakdown and logs an unanswered turn without content", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("今天營業到晚上 8 點。", ["store"]));
+  await send("U-linked", "今天營業到幾點", transport);
+  const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  const budget = (log!.diagnostics as { budget?: Record<string, number>; maxInputBytes?: number }).budget!;
+  expect(Object.keys(budget).sort()).toEqual(["data", "estimatedInputTokens", "instructions", "knowledge", "schema", "toolDefinitions", "toolResults", "usedInputTokens"]);
+  const diag = log!.diagnostics as { maxInputBytes: number };
+  expect(budget.instructions + budget.data + budget.schema + budget.toolDefinitions + budget.toolResults).toBe(diag.maxInputBytes);
+  expect(JSON.stringify(log!.diagnostics)).not.toContain("營業");
+  // A turn without a validated answer: a structured warning (codes and numbers only) reaches the deployment logs.
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  await send("U-linked", "你好", vi.fn<typeof fetch>(final("請到 https://evil.invalid 付款。", ["store"])));
+  const events = warn.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
+  warn.mockRestore();
+  expect(events).toContainEqual(expect.objectContaining({ event: "store_ai_turn_not_answered", outcome: "ERROR", codes: ["UNAPPROVED_URL", "UNAPPROVED_URL"] }));
+  expect(JSON.stringify(events)).not.toContain("evil");
+});

@@ -203,12 +203,21 @@ it("rejects a byte-budget overflow before model reservation", async () => {
   // 64,000-byte cap; an oversized domain (e.g. a store's knowledge) is still stopped before any reservation.
   const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
   const oversized = { ...BRAND_DIALOGUE_DOMAIN, knowledge: () => ({ version: "oversized", sources: [{ id: "big", title: "big", url: "", text: "長".repeat(Math.ceil(BRAND_AI_MAX_INPUT_BYTES / 3) + 100) }] }) };
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const result = await selectBrandAiAnswer("長".repeat(2000), env, fake, reserve, emptyBrandProfile,
     { recentConversation: Array.from({ length: 6 }, (_, i) => ({ speaker: i % 2 ? "assistant" as const : "user" as const, text: "長".repeat(1200) })) }, oversized);
+  const logged = warn.mock.calls.map((c) => String(c[0]));
+  warn.mockRestore();
+  // Searchable in the deployment logs, numbers only.
+  const event = JSON.parse(logged.find((line) => line.includes("ai_request_budget_exhausted"))!);
+  expect(event).toMatchObject({ event: "ai_request_budget_exhausted", attempt: 1 });
+  expect(event.bytes).toBeGreaterThan(BRAND_AI_MAX_INPUT_BYTES);
+  expect(logged.join("")).not.toContain("長長");
   expect(fake).not.toHaveBeenCalled();
   expect(reserve).not.toHaveBeenCalled();
   expect(result.diagnostics?.failures.at(-1)?.code).toBe("REQUEST_BUDGET_EXHAUSTED");
   expect(result.diagnostics?.maxInputBytes).toBeGreaterThan(BRAND_AI_MAX_INPUT_BYTES);
+  expect(result.diagnostics?.budget?.knowledge).toBeGreaterThan(BRAND_AI_MAX_INPUT_BYTES - 1000);
 });
 
 it("does not mistake numbered multi-question formatting for an unsupported factual number", async () => {

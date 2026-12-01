@@ -180,6 +180,7 @@ export async function selectBrandAiAnswer(
   const knowledge = dialogue ? domain.knowledge(knowledgeQuery) : null;
   const knowledgeChanged = () => knowledge !== null &&
     domain.knowledge(knowledgeQuery).version !== knowledge.version;
+  const knowledgeBytes = knowledge ? Buffer.byteLength(JSON.stringify(knowledge.sources), "utf8") : 0;
   diagnostics.availableSourceIds = knowledge
     ? knowledge.sources.map((s) => s.id)
     : BRAND_AI_FAQ.map((s) => s.id);
@@ -280,6 +281,15 @@ export async function selectBrandAiAnswer(
           attemptInstructions + content + JSON.stringify(format) + JSON.stringify(toolItems) + JSON.stringify(tools),
           "utf8",
         );
+        // Capacity telemetry (AI Core Framework §6): numbers per part of the request, never content.
+        const segments = {
+          instructions: Buffer.byteLength(attemptInstructions, "utf8"), data: Buffer.byteLength(content, "utf8"), knowledge: knowledgeBytes,
+          schema: Buffer.byteLength(JSON.stringify(format), "utf8"), toolDefinitions: Buffer.byteLength(JSON.stringify(tools), "utf8"),
+          toolResults: Buffer.byteLength(JSON.stringify(toolItems), "utf8"),
+        };
+        if (bytes >= (diagnostics.maxInputBytes ?? 0)) {
+          diagnostics.budget = { ...segments, estimatedInputTokens: estimatedInputTokens(bytes), usedInputTokens: usedInput };
+        }
         diagnostics.maxInputBytes = Math.max(diagnostics.maxInputBytes ?? 0, bytes);
         const maxOutput = dialogue
           ? Math.min(2 * perAttemptOutput - usedOutput, perAttemptOutput)
@@ -292,6 +302,10 @@ export async function selectBrandAiAnswer(
           ((attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500)
         ) {
           fail(attempt, "budget", "REQUEST_BUDGET_EXHAUSTED");
+          // Searchable in the deployment logs (it was only in the database diagnostics before).
+          console.warn(JSON.stringify({ event: "ai_request_budget_exhausted", model: diagnostics.model, attempt, bytes,
+            estimatedInputTokens: estimatedInputTokens(bytes), usedInputTokens: usedInput, maxOutputTokens: maxOutput,
+            msLeft: Math.round(deadline - performance.now()), followUp, ...segments }));
           break attemptLoop;
         }
         let requestAuthorized = false;
