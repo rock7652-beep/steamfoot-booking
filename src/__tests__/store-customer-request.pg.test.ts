@@ -200,3 +200,13 @@ it.skipIf(!enabled)("handled needs are purged after 180 days with the existing c
   expect(await purgeHandledCustomerRequests()).toBe(1);
   expect((await prisma.storeCustomerRequest.findMany()).map((r) => r.summary)).toEqual(["未處理需求"]);
 });
+
+it.skipIf(!enabled)("a need no longer visible in the reminder center (past its 10-day retention) stops counting as open", async () => {
+  await seed();
+  const mine = { storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-guest"), notify: notify as never };
+  for (let i = 1; i <= 5; i++) await relayCustomerRequest({ ...mine, category: "OTHER", summary: `舊需求 ${i}` });
+  expect(await relayCustomerRequest({ ...mine, category: "OTHER", summary: "新需求" })).toEqual({ requestRecorded: false, error: "TOO_MANY_OPEN_REQUESTS" });
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalManagerNotice" SET "publishedAt"=now()-interval '11 days' WHERE "eventType"='CUSTOMER_REQUEST'`);
+  expect(await listOpenCustomerRequests(STORE, storeAiScopeKey(STORE, "U-guest"))).toEqual([]);
+  expect(await relayCustomerRequest({ ...mine, category: "OTHER", summary: "新需求" })).toMatchObject({ requestRecorded: true, alreadyRecorded: false });
+});

@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
+import { NOTICE_RETENTION_MS } from "@/lib/store-notice-lifecycle";
 import { getUserProfile } from "@/lib/line";
 import { recordDigitalManagerNotice } from "./digital-manager-notices";
 import { recordOperationAudit } from "./operation-audit";
@@ -17,8 +18,11 @@ export { CUSTOMER_REQUEST_CATEGORIES, type CustomerRequestCategory };
 
 /** At most this many needs open per requester: the AI cannot flood the store's reminders. */
 const MAX_OPEN_PER_REQUESTER = 5;
-/** Open needs the AI sees again (so a follow-up updates the right one) are from this window. */
-const OPEN_WINDOW_DAYS = 30;
+/**
+ * A need is open only while its reminder item is still visible in the reminder center (same retention),
+ * so staff can always complete what counts toward the limit; older unread needs no longer block new ones.
+ */
+const OPEN_WINDOW_MS = NOTICE_RETENTION_MS;
 const HISTORY_MAX = 10;
 
 export function customerRequestEventKey(id: string) {
@@ -45,7 +49,7 @@ export async function listOpenCustomerRequests(
     FROM public."StoreCustomerRequest" r
     JOIN public."DigitalManagerNotice" n ON n."storeId"=r."storeId" AND n."eventKey"='customer-request:'||r.id
     WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND n."handledAt" IS NULL AND n."readAt" IS NULL
-      AND r."createdAt" > now() - make_interval(days => ${OPEN_WINDOW_DAYS}::int)
+      AND n."publishedAt" > ${new Date(Date.now() - OPEN_WINDOW_MS)}
     ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
 }
 
