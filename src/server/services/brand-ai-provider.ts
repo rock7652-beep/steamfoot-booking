@@ -1,4 +1,5 @@
 import "server-only";
+import { AI_ANOMALY_REQUEST_BYTES, aiModelProfile, estimateInputTokens } from "./ai-model-profiles";
 import { z } from "zod";
 import {
   brandAiValidationCode,
@@ -11,8 +12,6 @@ import {
   emptyBrandProfile,
   type BrandProfile,
   BRAND_AI_DIALOGUE_INSTRUCTIONS,
-  BRAND_AI_MAX_INPUT_BYTES,
-  BRAND_AI_MAX_INPUT_TOKENS,
   BRAND_AI_MAX_OUTPUT_TOKENS,
   brandDialogueFormat,
   parseBrandDialogue,
@@ -33,14 +32,8 @@ export type BrandAiAnswer = {
   inputTokens: number | null;
   outputTokens: number | null;
 };
-/**
- * Conservative pre-send token estimate for the per-turn token limit (the limit itself is unchanged).
- * Counting every byte as a token (the previous estimate) over-counted about 4x and stopped worst-case
- * store AI turns before the model was called. Measured store AI requests average ~3.9-4.0 UTF-8 bytes per
- * input token (Chinese text plus JSON); three bytes per token still over-counts them. Calls already made
- * this turn count with the usage the API reports, and the turn total is re-checked after each call.
- */
-export const estimatedInputTokens = (bytes: number) => Math.ceil(bytes / 3);
+/** Conservative pre-send token estimate with the default model's calibration (see ai-model-profiles). */
+export const estimatedInputTokens = (bytes: number) => estimateInputTokens(bytes, aiModelProfile("gpt-6-luna"));
 // One request budget for the whole turn (quota wait, first answer and one repair).
 // LINE reply tokens stay valid well beyond this; the reply itself has its own 8s cap.
 export const BRAND_AI_DEADLINE_MS = 20_000;
@@ -189,6 +182,8 @@ export async function selectBrandAiAnswer(
     result.knowledgeIds = [];
   }
   const model = env.BRAND_AI_MODEL || "gpt-6-luna";
+  // Token budgets per model (AI Core Framework §1–2); bytes only guard against anomalies.
+  const modelProfile = aiModelProfile(model);
   if (
     !env.OPENAI_API_KEY?.trim() ||
     !BRAND_AI_MODELS.includes(model) ||
@@ -288,7 +283,7 @@ export async function selectBrandAiAnswer(
           toolResults: Buffer.byteLength(JSON.stringify(toolItems), "utf8"),
         };
         if (bytes >= (diagnostics.maxInputBytes ?? 0)) {
-          diagnostics.budget = { ...segments, estimatedInputTokens: estimatedInputTokens(bytes), usedInputTokens: usedInput };
+          diagnostics.budget = { ...segments, estimatedInputTokens: estimateInputTokens(bytes, modelProfile), usedInputTokens: usedInput };
         }
         diagnostics.maxInputBytes = Math.max(diagnostics.maxInputBytes ?? 0, bytes);
         const maxOutput = dialogue
@@ -296,15 +291,17 @@ export async function selectBrandAiAnswer(
           : 256;
         if (
           (dialogue &&
-            (bytes > BRAND_AI_MAX_INPUT_BYTES ||
-              estimatedInputTokens(bytes) + 2000 > BRAND_AI_MAX_INPUT_TOKENS - usedInput)) ||
+            (bytes > AI_ANOMALY_REQUEST_BYTES ||
+              estimateInputTokens(bytes, modelProfile) > modelProfile.requestInputTokens ||
+              estimateInputTokens(bytes, modelProfile) + 2000 > modelProfile.turnInputTokens - usedInput)) ||
           maxOutput < 64 ||
           ((attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500)
         ) {
           fail(attempt, "budget", "REQUEST_BUDGET_EXHAUSTED");
           // Searchable in the deployment logs (it was only in the database diagnostics before).
           console.warn(JSON.stringify({ event: "ai_request_budget_exhausted", model: diagnostics.model, attempt, bytes,
-            estimatedInputTokens: estimatedInputTokens(bytes), usedInputTokens: usedInput, maxOutputTokens: maxOutput,
+            estimatedInputTokens: estimateInputTokens(bytes, modelProfile), requestInputTokens: modelProfile.requestInputTokens,
+            turnInputTokens: modelProfile.turnInputTokens, usedInputTokens: usedInput, maxOutputTokens: maxOutput,
             msLeft: Math.round(deadline - performance.now()), followUp, ...segments }));
           break attemptLoop;
         }
@@ -396,7 +393,7 @@ export async function selectBrandAiAnswer(
           result.outputTokens = usedOutput;
           if (
             parsed.usage.output_tokens > maxOutput ||
-            (dialogue && usedInput > BRAND_AI_MAX_INPUT_TOKENS)
+            (dialogue && usedInput > modelProfile.turnInputTokens)
           ) {
             fail(attempt, "budget", "USAGE_EXCEEDED");
             break attemptLoop;

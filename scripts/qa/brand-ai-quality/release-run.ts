@@ -12,7 +12,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { selectBrandAiAnswer } from "../../../src/server/services/brand-ai-provider";
-import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_INPUT_BYTES, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
+import { aiModelProfile } from "../../../src/server/services/ai-model-profiles";
+import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
 import { brandAiReasoning, BRAND_AI_REASONING_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-provider";
 import { HIGH_RISK_CODES } from "./checkpoint";
 import { BRAND_AI_PRICES } from "../../../src/server/services/brand-ai-pricing";
@@ -25,7 +26,8 @@ export function worstCaseMicrosPerCall(model: string, reasoning: string) {
   const price = PRICES[model];
   if (!price) throw Error("RELEASE_MODEL_UNPRICED");
   const output = reasoning === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
-  return Math.ceil(BRAND_AI_MAX_INPUT_BYTES * price.input + output * price.output);
+  // The pre-send check rejects any request whose conservative estimate exceeds the model's per-request budget.
+  return Math.ceil(aiModelProfile(model).requestInputTokens * price.input + output * price.output);
 }
 // A real multi-turn LINE journey: context and profile carry over between turns.
 export const LINE_JOURNEY = [
