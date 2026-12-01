@@ -19,7 +19,8 @@
     "C135",
     "M01",
     "C157",
-    "DM01"
+    "DM01",
+    "AI-HQ01"
   ],
   "cumulativeDraftNewGuideIds": [
     "C178",
@@ -154,7 +155,8 @@
     "AI-STORE01",
     "AI-STORE02",
     "MONTH01",
-    "C157"
+    "C157",
+    "AI-HQ01"
   ],
   "interactionPendingGuideIds": [
     "I20",
@@ -750,7 +752,7 @@
   "interactionStatus": "latest-revisions-await-authenticated-acceptance",
   "allArticlesInteractionVerified": false,
   "allSystemCoverageComplete": false,
-  "continuation": "2026-12-01：新增1題共用體驗拆帳、更新9題；234題／15類，156題文章差異待驗。",
+  "continuation": "2026-12-01：新增1題共用體驗拆帳、更新10題；234題／15類，156題文章差異待驗。",
   "supplementalCourseReview": {
     "baseCommit": "f7ac8433f062c83dd2d756aeecd2e513a33c239e",
     "newGuideIds": [
@@ -952,7 +954,7 @@
       "I20仍需具store_operation_audit的隔離OWNER身分"
     ],
     "nonBlockingFollowups": [
-      "唯讀核對本批10題文章，不修改拆帳／AI設定，不建預約、交易或呼叫模型／發LINE。"
+      "唯讀核對本批11題文章，不儲存設定、不做交易、不呼叫模型或LINE。"
     ],
     "rolesVerified": [],
     "mergeReadiness": "新草稿不自動合併；PR1307已發布，待驗紀錄保留。"
@@ -1512,16 +1514,16 @@
     1634
   ],
   "currentValidation": {
-    "status": "tests-and-lint-passed-typecheck-pending",
+    "status": "local-checks-passed",
     "newScreenshots": 0,
     "notificationsSent": false,
     "customerOrBusinessMutations": false,
     "testFilesPassed": 58,
     "testsPassed": 280,
     "eslint": "passed",
-    "typecheck": "pending",
+    "typecheck": "passed-after-generating-all-three-clients",
     "whitespace": "passed-against-audited-main",
-    "searchAndPermissionChecks": 10
+    "searchAndPermissionChecks": 11
   },
   "sourceAddedBackendGuideIds": [],
   "previewPackagingRepair": {

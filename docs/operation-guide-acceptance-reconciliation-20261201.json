@@ -2502,7 +2502,7 @@
       ],
       "status": "delta-pending",
       "functionalEvidence": "#1614隔離登入預約／改期與課表更新、#1611／1613／1615 HQ驗收、#1617門市設定正式驗收保留各自範圍；#1619本機登入只驗保守回覆與無店務異動，真實模型待原任務驗收。不是本版指南登入通過，不重做交易或模型呼叫。",
-      "latestAuditDateTaipei": "2026-11-30"
+      "latestAuditDateTaipei": "2026-12-01"
     },
     {
       "id": "AI-STORE01",
