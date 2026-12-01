@@ -198,3 +198,11 @@ it.skipIf(!enabled)("a run cut off mid-read does not spend an attempt; the row i
   await prisma.$executeRawUnsafe(`UPDATE "ImageAnnouncementInsight" SET "nextAttemptAt"=now()-interval '1 second'`);
   expect(await svc.processDueAnnouncementInsights({ storeId: STORE, env, transport: vi.fn<typeof fetch>(async () => read(anniversary)) })).toMatchObject({ ready: 1 });
 });
+
+it("a yearless past date is not rolled into next year (11/30 read on 12/01 stays expired)", () => {
+  const e = { title: "", timeText: "", location: "", signup: "", priceText: "", notes: "" };
+  const out = svc.normalizeEventYears({ hasEvent: true, otherText: "", events: [
+    { ...e, dates: ["2027-11-30", "2026-12-13", "2027-01-02"] },
+  ] }, "2026-12-01");
+  expect(out.events[0].dates).toEqual(["2026-11-30", "2026-12-13", "2027-01-02"]);
+});
