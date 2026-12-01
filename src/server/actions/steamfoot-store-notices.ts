@@ -56,7 +56,8 @@ async function describeCustomerRequests(storeId:string,rows:Array<{kind:string;t
   if(!r){n.customerName='顧客需求（已移除）';n.targetId=null;continue;}
   const label=(CUSTOMER_REQUEST_CATEGORIES as Record<string,string>)[r.category]??'顧客需求';
   const when=[r.preferredDate?`${r.preferredDate.slice(5,7)}/${r.preferredDate.slice(8,10)}`:'',r.people?`${r.people} 位`:''].filter(Boolean).join('・');
-  n.customerName=`${r.displayName??'LINE 顧客'}${r.customerId?'':'（未綁定會員）'}｜${label}：${r.summary}${when?`（${when}）`:''}`.slice(0,200);
+  // Never truncated (name ≤60, summary ≤200, date/people short): the item is the full record for non-members.
+  n.customerName=`${r.displayName??'LINE 顧客'}${r.customerId?'':'（未綁定會員）'}｜${label}：${r.summary}${when?`（${when}）`:''}`;
   n.targetId=r.customerId;
  }
 }

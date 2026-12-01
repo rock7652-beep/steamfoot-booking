@@ -210,3 +210,14 @@ it.skipIf(!enabled)("a need no longer visible in the reminder center (past its 1
   expect(await listOpenCustomerRequests(STORE, storeAiScopeKey(STORE, "U-guest"))).toEqual([]);
   expect(await relayCustomerRequest({ ...mine, category: "OTHER", summary: "新需求" })).toMatchObject({ requestRecorded: true, alreadyRecorded: false });
 });
+
+it.skipIf(!enabled)("the reminder item keeps the complete request, even a 200-character summary with date and headcount", async () => {
+  await seed();
+  const summary = "需求".repeat(100);
+  await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-guest"), lineUserId: "U-guest", notify: notify as never,
+    category: "SPECIAL_REQUEST", summary, preferredDate: "2026-12-13", people: 2 });
+  const { loadSteamfootStoreNotices } = await import("@/server/actions/steamfoot-store-notices");
+  const r = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
+  if (!r.success) throw Error(r.error);
+  expect(r.items.find((n) => n.kind === "REQUEST")?.customerName).toBe(`謝小姐（未綁定會員）｜特殊需求：${summary}（12/13・2 位）`);
+});
