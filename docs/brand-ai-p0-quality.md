@@ -1101,7 +1101,7 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 ## 第二階段（#1636）：通用需求交辦與圖片公告自動辨識（2026-12-01，待合併授權）
 - Part A：`relay_customer_request`＋`StoreCustomerRequest`，沿用提醒中心（新增「顧客需求」分類）與既有通知偏好「真人客服與顧客需求」；非會員可建立、AI 繼續服務；只有明確要求真人才轉接；提醒中心「標為已讀」即完成。
 - Part B：`ImageAnnouncementInsight` 以圖片 ID 快取，儲存後與既有 10 分鐘排程背景辨識；停用、下架、刪除、換圖、活動日期已過、停止引用即不引用；只在 AI 已啟用的蒸足門市辨識。
-- 驗收：全部單元測試 17,911、資料庫測試 71 通過；真實模型 Part A 最後兩輪 11/11、Part B 5 張真實公告首輪成功；Codex 4 項回饋已修正。報告：https://claude.ai/artifact/AebbgMwgVKKkq1hiM4nGP4（私人連結）。
+- 驗收：全部單元測試 17,911、資料庫測試 76 通過；真實模型 Part A 最後兩輪 11/11、Part B 5 張真實公告首輪成功；Codex 9 項回饋已修正、最新提交無問題。報告：https://claude.ai/artifact/AebbgMwgVKKkq1hiM4nGP4（私人連結）。
 - 部署前須授權並套用兩個新資料表遷移：`20261201120000_store_customer_request`、`20261201130000_image_announcement_insight`。
 - 新增研究（未開發，見架構研究文件）：研究 C LINE 原生自動回覆共存（六色汗 12:45）、研究 D LINE 圖片理解（13:42）。
 - 同行者補建檔（台中 08:30）：已由 #1637 修正並合併，正式資料庫已套用 SQL，正式站程式尚未部署 #1637。
