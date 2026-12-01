@@ -1,5 +1,6 @@
 import "server-only";
 import { createHmac } from "node:crypto";
+import { lineText } from "@/lib/line-plain-text";
 import { prisma } from "@/lib/db";
 import { replyMessage } from "@/lib/line";
 import { getLineConfigForStore } from "@/lib/line-config";
@@ -180,7 +181,7 @@ export async function handleStoreAiLineText(input: {
   }
 
   // AI conversation is LINE native text, like the brand AI; never the system Flex card.
-  const sent = await reply(storeId, replyToken, [{ type: "text", text: result.text }], { format: "native-text" });
+  const sent = await reply(storeId, replyToken, [{ type: "text", text: lineText(result.text) }], { format: "native-text" });
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
