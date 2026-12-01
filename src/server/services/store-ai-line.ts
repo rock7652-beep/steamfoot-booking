@@ -152,7 +152,7 @@ export async function handleStoreAiLineText(input: {
   const handoff = input.handoff ?? openHumanSupportFromStoreAi;
   const channelTools: AiDialogueTool[] = channel ? [{
     name: "request_human_support",
-    description: "把這段對話交給門市真人接手：只在顧客明確要求真人、店長或專人與他對話時使用。會建立真人客服待辦並通知門市，之後由門市人員接手這位顧客的對話，你暫停回覆。只是要門市處理一件事（活動報名、特殊需求、退費、客訴等）而沒有要求真人接手時，改用「轉達顧客需求」工具，你繼續服務。不需要是會員或有預約。",
+    description: "把這段對話交給門市真人接手：只在顧客明確要求真人、店長或專人與他對話時使用。會建立真人客服待辦並通知門市，之後由門市人員接手這位顧客的對話，你暫停回覆。只是要門市處理一件事（活動報名、特殊需求、退費、客訴等），即使顧客不滿，只要沒有明確要求真人、店長或專人和他對話，就改用「轉達顧客需求」工具，你繼續服務；退費或客訴本身不是轉接理由。不需要是會員或有預約。",
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     sourceId: "tool-human-support",
     run: async () => {
@@ -171,7 +171,7 @@ export async function handleStoreAiLineText(input: {
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   channelTools.push({
     name: "relay_customer_request",
-    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴、其他要門市確認的事。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用；顧客只是詢問資訊、你已依資料回答（即使提醒以門市確認為準）時也不要用；意圖不明先簡短詢問。同一件需求的補充或變更，帶 updatesRequestId（見「顧客尚未處理的需求」）更新原需求；不同需求不要帶。",
+    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（包括顧客表達不滿）、其他要門市確認的事。顧客沒有明確要求真人對話時，用此工具而不是真人客服。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用。顧客只是詢問資訊（時間、地點、公休、價格、活動內容）時，依資料回答即可，不要用此工具；資料之間不一致時，說明兩者並請顧客以門市確認為準，也不要用此工具，除非顧客要求門市回覆他。意圖不明先簡短詢問。同一件需求的補充或變更，帶 updatesRequestId（見「顧客尚未處理的需求」）更新原需求；不同需求不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
         category: { type: "string", enum: categories, description: "EVENT_SIGNUP 活動報名、PROMOTION 優惠詢問、SPECIAL_REQUEST 特殊需求、REFUND_OR_COMPLAINT 退費或客訴、OTHER 其他" },
