@@ -260,3 +260,16 @@ it("keeps the last recommendation when a follow-up makes no new recommendation",
   );
   expect(result.profile?.plan).toBe("GROWTH");
 });
+
+it("shortens only long tool outputs when degrading (AI Core Framework §5)", async () => {
+  const { compactToolResults, TOOL_RESULT_COMPACT_CHARS } = await import("@/server/services/brand-ai-provider");
+  const long = { type: "function_call_output", call_id: "a", output: "x".repeat(TOOL_RESULT_COMPACT_CHARS + 500) };
+  const short = { type: "function_call_output", call_id: "b", output: "{\"remaining\":5}" };
+  const call = { type: "function_call", call_id: "a", name: "t", arguments: "y".repeat(5000) };
+  expect(compactToolResults([call, long, short])).toBe(true);
+  expect(long.output.startsWith("x".repeat(TOOL_RESULT_COMPACT_CHARS))).toBe(true);
+  expect(long.output).toContain("已截斷");
+  expect(short.output).toBe("{\"remaining\":5}");
+  expect(call.arguments).toHaveLength(5000); // arguments are never changed
+  expect(compactToolResults([short])).toBe(false);
+});

@@ -109,6 +109,20 @@ export type AiDialogueTool = {
    */
   requires?: string;
 };
+/** A tool result longer than this is shortened when the next request would exceed the budget. */
+export const TOOL_RESULT_COMPACT_CHARS = 2000;
+/** Shortens every long tool output in place; true when anything changed. The full results stay server-side. */
+export function compactToolResults(items: unknown[]) {
+  let changed = false;
+  for (const item of items) {
+    const output = item as { type?: unknown; output?: unknown };
+    if (output?.type === "function_call_output" && typeof output.output === "string" && output.output.length > TOOL_RESULT_COMPACT_CHARS) {
+      output.output = `${output.output.slice(0, TOOL_RESULT_COMPACT_CHARS)}…（內容過長，已截斷；只依以上內容回答，未列出的部分不得推測）`;
+      changed = true;
+    }
+  }
+  return changed;
+}
 /** Tool executions per customer turn (each follow-up is another paid model request). */
 export const MAX_TOOL_CALLS = 3;
 export const BRAND_DIALOGUE_DOMAIN: AiDialogueDomain = {
@@ -252,6 +266,7 @@ export async function selectBrandAiAnswer(
   const toolItems: unknown[] = [];
   const toolSources: BrandKnowledge[] = [];
   let toolCalls = 0;
+  let compacted = false;
   try {
     const attempts: readonly (1 | 2)[] = dialogue && !evaluation?.firstAnswerOnly ? [1, 2] : [1];
     attemptLoop: for (const attempt of attempts) {
@@ -296,14 +311,19 @@ export async function selectBrandAiAnswer(
         const maxOutput = dialogue
           ? Math.min(2 * perAttemptOutput - usedOutput, perAttemptOutput)
           : 256;
-        if (
-          (dialogue &&
-            (bytes > AI_ANOMALY_REQUEST_BYTES ||
-              estimateInputTokens(bytes, modelProfile) > modelProfile.requestInputTokens ||
-              estimateInputTokens(bytes, modelProfile) + 2000 > modelProfile.turnInputTokens - usedInput)) ||
-          maxOutput < 64 ||
-          ((attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500)
-        ) {
+        const overInput = dialogue &&
+          (bytes > AI_ANOMALY_REQUEST_BYTES ||
+            estimateInputTokens(bytes, modelProfile) > modelProfile.requestInputTokens ||
+            estimateInputTokens(bytes, modelProfile) + 2000 > modelProfile.turnInputTokens - usedInput);
+        if (overInput || maxOutput < 64 || ((attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500)) {
+          // Degrade before failing (AI Core Framework §5): shorten long tool results once, then check again.
+          if (overInput && !compacted && compactToolResults(toolItems)) {
+            compacted = true;
+            (diagnostics.degraded ??= []).push("TOOL_RESULTS_COMPACTED");
+            console.warn(JSON.stringify({ event: "ai_request_degraded", step: "TOOL_RESULTS_COMPACTED", model: diagnostics.model, attempt,
+              bytes, usedInputTokens: usedInput, toolResults: segments.toolResults }));
+            continue;
+          }
           fail(attempt, "budget", "REQUEST_BUDGET_EXHAUSTED");
           // Searchable in the deployment logs (it was only in the database diagnostics before).
           console.warn(JSON.stringify({ event: "ai_request_budget_exhausted", model: diagnostics.model, attempt, bytes,

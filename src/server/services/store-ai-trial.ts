@@ -7,6 +7,7 @@ import { estimateBrandAiMicros } from "./brand-ai-pricing";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
+import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
@@ -88,10 +89,14 @@ export async function runStoreAiTrial(input: {
 
   const started = Date.now();
   const { settings } = await readAiButlerSettings(storeId, database);
-  const knowledge = await buildStoreAiKnowledge(storeId, settings, database);
+  const built = await buildStoreAiKnowledge(storeId, settings, database);
+  // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
+  const onDemand = splitStoreKnowledge(built.sources);
+  const knowledge = { ...built, sources: onDemand.sources };
   const verified = input.customer;
   if (verified) verified.session.turn += 1;
   const tools = [
+    ...onDemand.tools,
     ...storeAiTools(storeId, settings),
     ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
@@ -117,7 +122,7 @@ export async function runStoreAiTrial(input: {
       // Codes only: never message, answer or model draft text.
       diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
-        ...(diag.budget ? { budget: diag.budget } : {}),
+        ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}) } : undefined,
     },
   });

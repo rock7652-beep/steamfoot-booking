@@ -408,7 +408,7 @@ const final = (answer: string, sourceIds: string[]) => sized([{ type: "message",
   text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }]);
 const turnLog = async () => {
   const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
-  return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[] }) };
+  return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[]; tools?: unknown[]; degraded?: string[] }) };
 };
 
 it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool round trips answers (the 19:48 failure)", async () => {
@@ -462,13 +462,27 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
     member: { customerId: "cust-a", userId: "cust-u", name: "王小明" }, category: "SPECIAL_REQUEST", summary: `需求${n}：${"希望門市協助安排無香精精油與較安靜的座位".repeat(9)}`.slice(0, 200), notify: notify as never });
   // A full conversation context: three earlier exchanges of 500 characters each way.
   for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
+  // Long knowledge beyond the resident budget is read on demand (AI Core Framework §4): the worst case reads
+  // every deferred topic as well as two live lookups in the same turn.
+  const deferred = ["announcements", "store-intro"];
   const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_store_knowledge", { topics: deferred }, "c0"))
     .mockImplementationOnce(call("get_my_bookings", {}, "c1"))
     .mockImplementationOnce(call("get_available_slots", { date: today }, "c2"))
     .mockImplementationOnce(final("您今天有一筆預約，今天還有空位。", ["tool-my-bookings"]));
   expect(await send("U-linked", "我今天的預約和今天還有哪些空位？", transport)).toBe("REPLIED");
+  const first = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  const knowledgeTool = first.tools.find((tool: { name: string }) => tool.name === "get_store_knowledge");
+  expect(knowledgeTool.parameters.properties.topics.items.enum.sort()).toEqual(deferred);
+  expect(first.input[0].content).toContain("knowledge-index");
+  expect(first.input[0].content).not.toContain("蒸足以溫熱蒸氣包覆雙腳，放鬆並促進循環。".repeat(3)); // only a 40-character hint stays
   const t = await turnLog();
-  expect(t).toMatchObject({ outcome: "ANSWER", requests: 3, failures: [] });
+  expect(t).toMatchObject({ outcome: "ANSWER", requests: 4, failures: [] });
+  expect(t.tools).toEqual([{ name: "get_store_knowledge", ok: true }, { name: "get_my_bookings", ok: true }, { name: "get_available_slots", ok: true }]);
+  // The last request would exceed the turn budget: long tool results are shortened instead of failing (§5).
+  expect(t.degraded).toEqual(["TOOL_RESULTS_COMPACTED"]);
+  const last = JSON.parse(String(transport.mock.calls.at(-1)![1]?.body));
+  expect(last.input.find((i: { call_id?: string; type?: string }) => i.type === "function_call_output" && i.call_id === "c0").output).toContain("已截斷");
   // The old 22,000-byte cap could not even send this turn's first request.
   expect(t.maxInputBytes).toBeGreaterThan(22_000);
   expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);

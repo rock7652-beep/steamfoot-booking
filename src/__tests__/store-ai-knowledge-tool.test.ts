@@ -1,0 +1,35 @@
+import { expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "@/server/services/store-ai-knowledge-tool";
+
+const src = (id: string, chars: number) => ({ id, title: id, url: "", text: "長".repeat(chars) });
+const core = [src("now", 50), src("hours", 300), src("plans", 2000), src("capabilities", 200)];
+
+it("keeps a typical store's knowledge resident: nothing changes", () => {
+  const sources = [...core, src("trial-faq", 400), src("announcements", 500)];
+  const out = splitStoreKnowledge(sources);
+  expect(out.sources).toBe(sources);
+  expect(out.tools).toEqual([]);
+});
+
+it("moves the largest long sources behind a read-only tool and lists them in an index", async () => {
+  // 4,000-character intro (12,000 bytes) + announcements: over the resident budget.
+  const sources = [...core, src("store-intro", 4000), src("trial-faq", 400), src("announcements", 800), src("note-faq", 100)];
+  const out = splitStoreKnowledge(sources);
+  expect(out.deferredIds).toEqual(["store-intro"]);
+  const ids = out.sources.map((s) => s.id);
+  expect(ids).not.toContain("store-intro");
+  expect(ids).toEqual(expect.arrayContaining(["now", "hours", "plans", "capabilities", "trial-faq", "announcements", "note-faq", "knowledge-index"]));
+  const resident = out.sources.filter((s) => ["trial-faq", "announcements", "note-faq"].includes(s.id)).reduce((n, s) => n + Buffer.byteLength(s.text), 0);
+  expect(resident).toBeLessThanOrEqual(RESIDENT_LONG_KNOWLEDGE_BYTES);
+  expect(out.sources.find((s) => s.id === "knowledge-index")!.text).toContain("store-intro");
+  // Core facts are never deferred, however large.
+  expect(splitStoreKnowledge([src("plans", 9000), src("trial-faq", 100)]).tools).toEqual([]);
+
+  const [tool] = out.tools;
+  expect(tool).toMatchObject({ name: "get_store_knowledge", sourceId: "tool-store-knowledge" });
+  const got = JSON.parse((await tool.run({ topics: ["store-intro"] })).text);
+  expect(got).toEqual([{ id: "store-intro", title: "store-intro", text: "長".repeat(4000) }]);
+  // Only deferred topics can be read; nothing else is reachable through the tool.
+  expect(JSON.parse((await tool.run({ topics: ["plans"] })).text)).toEqual({ error: "UNKNOWN_TOPIC" });
+});
