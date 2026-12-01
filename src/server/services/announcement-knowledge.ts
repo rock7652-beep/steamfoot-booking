@@ -6,7 +6,7 @@ import { activeAnnouncements, announcementListSchema } from "@/lib/image-announc
 
 /** What the store AI may use from the store's image announcements (read side of Part B; no model calls here). */
 export type AnnouncementEvent = {
-  title: string; dates: string[]; timeText: string; location: string; signup: string; priceText: string; notes: string;
+  title: string; dates: string[]; yearPrinted?: boolean; timeText: string; location: string; signup: string; priceText: string; notes: string;
 };
 export type AnnouncementInsightContent = { hasEvent: boolean; events: AnnouncementEvent[]; otherText: string };
 
@@ -14,7 +14,7 @@ const text = (max: number) => z.string().max(max);
 export const announcementInsightContentSchema = z.object({
   hasEvent: z.boolean(),
   events: z.array(z.object({
-    title: text(80), dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(10), timeText: text(80), location: text(80),
+    title: text(80), dates: z.array(z.string().regex(/^\d{4}-\d{2}-\d{2}$/)).max(10), yearPrinted: z.boolean().default(false), timeText: text(80), location: text(80),
     signup: text(160), priceText: text(120), notes: text(200),
   }).strict()).max(6),
   otherText: text(300),

@@ -123,6 +123,20 @@ it.skipIf(!enabled)("output that is not the fixed schema is rejected (image text
   expect(await prisma.imageAnnouncementInsight.findUniqueOrThrow({ where: { assetId: A } })).toMatchObject({ status: "FAILED", errorCode: "INVALID_CONTENT", content: null });
 });
 
+it.skipIf(!enabled)("previews never send images to the model (same boundary as the store AI on LINE)", async () => {
+  const runtime = await import("@/lib/runtime-env");
+  const spy = vi.spyOn(runtime, "isPreviewExternalIntegrationBlocked").mockReturnValue(true);
+  try {
+    await seed();
+    await announce(STORE, [{ id: A }]);
+    expect(await svc.announcementInsightsEnabled(STORE, env)).toBe(false);
+    const transport = vi.fn<typeof fetch>(async () => read(anniversary));
+    await svc.refreshStoreAnnouncementInsights(STORE, env);
+    expect(transport).not.toHaveBeenCalled();
+    expect(await prisma.imageAnnouncementInsight.count()).toBe(0);
+  } finally { spy.mockRestore(); }
+});
+
 it.skipIf(!enabled)("no cost where the store AI is off or not yet accepted for the module", async () => {
   const transport = vi.fn<typeof fetch>(async () => read(anniversary));
   await seed({ ai: false });
@@ -203,6 +217,9 @@ it("a yearless past date is not rolled into next year (11/30 read on 12/01 stays
   const e = { title: "", timeText: "", location: "", signup: "", priceText: "", notes: "" };
   const out = svc.normalizeEventYears({ hasEvent: true, otherText: "", events: [
     { ...e, dates: ["2027-11-30", "2026-12-13", "2027-01-02"] },
+    // A year printed on the poster is kept even when far ahead.
+    { ...e, yearPrinted: true, dates: ["2027-11-30"] },
   ] }, "2026-12-01");
   expect(out.events[0].dates).toEqual(["2026-11-30", "2026-12-13", "2027-01-02"]);
+  expect(out.events[1].dates).toEqual(["2027-11-30"]);
 });
