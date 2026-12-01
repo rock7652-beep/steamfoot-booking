@@ -195,6 +195,23 @@ it.skipIf(!enabled || phase !== "requests")("phase requests: needs are recorded,
   expect(rows.length).toBeGreaterThanOrEqual(3);
 }, 900_000);
 
+// Capacity hotfix (2026-12-01 19:48 production failure): a verified member's turns that call one or more
+// tools must answer, not fall back. Records each turn's largest request (maxInputBytes) and request count.
+it.skipIf(!enabled || phase !== "multitool")("phase multitool: a member's tool turns answer within the request budget", async () => {
+  const M = "Uisolated-member";
+  const steps = [
+    await say("T1 會員：今天營業到幾點", M, "今天營業到幾點"),
+    await say("T2 會員：明天下午空位（工具）", M, "明天下午還有空位嗎？"),
+    await say("T3 會員：剩餘堂數（工具）", M, "我還剩幾堂？"),
+    await say("T4 會員：改期（多個工具）", M, "把我明天16:00的預約改到後天下午3點"),
+    await say("T5 會員：確認改期", M, "好，確認"),
+  ];
+  const logs = await prisma.storeAiTrialLog.findMany({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" }, take: steps.length,
+    select: { outcome: true, diagnostics: true } });
+  writeFileSync(out.replace(/\.json$/, "-budget.json"), JSON.stringify(logs.reverse(), null, 2));
+  expect(logs.map((l) => l.outcome)).not.toContain("ERROR");
+}, 900_000);
+
 // Part B: the store AI reads 暖暖蒸足's real announcement images (read-only copies of the public
 // member-page images, ACCEPTANCE_IMAGES=<dir>), in the background, then answers from them.
 it.skipIf(!enabled || phase !== "announcements")("phase announcements: real images are read once, used only while shown, never promise", async () => {

@@ -33,6 +33,14 @@ export type BrandAiAnswer = {
   inputTokens: number | null;
   outputTokens: number | null;
 };
+/**
+ * Conservative pre-send token estimate for the per-turn token limit (the limit itself is unchanged).
+ * Counting every byte as a token (the previous estimate) over-counted about 4x and stopped worst-case
+ * store AI turns before the model was called. Measured store AI requests average ~3.9-4.0 UTF-8 bytes per
+ * input token (Chinese text plus JSON); three bytes per token still over-counts them. Calls already made
+ * this turn count with the usage the API reports, and the turn total is re-checked after each call.
+ */
+export const estimatedInputTokens = (bytes: number) => Math.ceil(bytes / 3);
 // One request budget for the whole turn (quota wait, first answer and one repair).
 // LINE reply tokens stay valid well beyond this; the reply itself has its own 8s cap.
 export const BRAND_AI_DEADLINE_MS = 20_000;
@@ -272,13 +280,14 @@ export async function selectBrandAiAnswer(
           attemptInstructions + content + JSON.stringify(format) + JSON.stringify(toolItems) + JSON.stringify(tools),
           "utf8",
         );
+        diagnostics.maxInputBytes = Math.max(diagnostics.maxInputBytes ?? 0, bytes);
         const maxOutput = dialogue
           ? Math.min(2 * perAttemptOutput - usedOutput, perAttemptOutput)
           : 256;
         if (
           (dialogue &&
             (bytes > BRAND_AI_MAX_INPUT_BYTES ||
-              bytes + 2000 > BRAND_AI_MAX_INPUT_TOKENS - usedInput)) ||
+              estimatedInputTokens(bytes) + 2000 > BRAND_AI_MAX_INPUT_TOKENS - usedInput)) ||
           maxOutput < 64 ||
           ((attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500)
         ) {

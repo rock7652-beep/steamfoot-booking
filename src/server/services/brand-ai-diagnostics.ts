@@ -28,6 +28,8 @@ export type BrandAiDiagnostics = {
   failures: BrandAiDiagnostic[];
   /** Every paid model request in this turn, including tool follow-ups. */
   requests?: number;
+  /** Largest pre-send request size of this turn in UTF-8 bytes (capacity telemetry; no content). */
+  maxInputBytes?: number;
   /** Tool names and success only; never arguments or results. */
   tools?: { name: string; ok: boolean }[];
 };
