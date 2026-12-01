@@ -1,6 +1,7 @@
 // Isolated acceptance on a disposable PostgreSQL with the full schema (prisma db push):
 // the store AI creates and reschedules bookings through the existing customer actions.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-booking.pg.test.ts
+import { offeredToolNames, scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
@@ -22,16 +23,12 @@ const env = { BRAND_AI_ENABLED: "1", OPENAI_API_KEY: "synthetic" };
 const DAY = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
 const LATER = addTaiwanDuration(toLocalDateStr(), 4, "DAY");
 
-const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => vi.fn<typeof fetch>()
-  .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "c1" }] }))
-  .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
+const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => scriptedToolTurns([[name, args]],
+  Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
     output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
       action: "answer", answer: finalText, sourceIds: ["tool-booking-change"], simulatedAction: "none" }) }] }] }));
-const toolResult = (transport: ReturnType<typeof vi.fn>) => JSON.parse(
-  JSON.parse(String(transport.mock.calls[1][1]?.body)).input.find((i: { type?: string }) => i.type === "function_call_output").output);
-const offeredTools = (transport: ReturnType<typeof vi.fn>) =>
-  (JSON.parse(String(transport.mock.calls[0][1]?.body)).tools ?? []).map((t: { name: string }) => t.name);
+const toolResult = (transport: ReturnType<typeof vi.fn>) => scriptedToolOutputs(transport).at(-1);
+const offeredTools = offeredToolNames;
 
 async function seed(caps: Record<string, boolean> = { create_booking: true, reschedule_booking: true, cancel_booking: true }) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
@@ -67,7 +64,9 @@ it.skipIf(!enabled)("smart confirmation: a clear two-person request is booked di
   const session = { turn: 0 };
   const book = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 2, confirm: true }, "已為您預約兩位，到時見！");
   const answer = await turn(session, book, `${DAY} 下午三點兩位，幫我預約`);
-  expect(offeredTools(book)).toEqual(expect.arrayContaining(["book_appointment", "reschedule_booking", "change_booking_people"]));
+  // Booking changes need a booking id: they are offered only after the booking lookup ran (AI Core Framework §3).
+  expect(offeredTools(book)).toContain("book_appointment");
+  expect(offeredTools(book)).not.toContain("reschedule_booking");
   expect(toolResult(book)).toMatchObject({ executed: true, people: 2, planSessionsUsed: 2 });
   expect(answer.outcome).toBe("ANSWER"); // the done claim is backed by the executed tool
   const rows = await prisma.booking.findMany();
@@ -112,6 +111,37 @@ it.skipIf(!enabled)("reschedules the customer's own booking directly with the ex
   const again = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已經是這個時段。");
   await turn({ turn: 0 }, again, "改到隔天早上十一點");
   expect(toolResult(again)).toMatchObject({ executed: false, error: "NO_CHANGE" });
+});
+
+it.skipIf(!enabled)("offers booking changes only after the booking lookup ran in the same turn (AI Core Framework §3)", async () => {
+  await seed();
+  await prisma.booking.create({ data: { id: "bk-1", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY),
+    slotTime: "15:00", revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION", customerPlanWalletId: "wallet-a" } });
+  const offeredIn = (transport: ReturnType<typeof vi.fn>, i: number) =>
+    JSON.parse(String(transport.mock.calls[i][1]?.body)).tools.map((t: { name: string }) => t.name);
+  const move = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已為您改期。");
+  await turn({ turn: 0 }, move, "改到隔天早上十一點");
+  expect(offeredIn(move, 0)).toContain("get_my_bookings");
+  expect(offeredIn(move, 0)).not.toContain("reschedule_booking");
+  expect(offeredIn(move, 1)).toContain("reschedule_booking"); // after the lookup
+  expect(toolResult(move)).toMatchObject({ executed: true });
+
+  // A model that calls a change tool it was not offered gets nothing done.
+  const direct = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+      output: [{ type: "function_call", name: "reschedule_booking", arguments: JSON.stringify({ bookingId: "bk-1", date: DAY, time: "15:00", confirm: true }), call_id: "c1" }] }))
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "answer", answer: "請問要改到哪一天？", sourceIds: [], simulatedAction: "none" }) }] }] }));
+  await turn({ turn: 0 }, direct, "改回原本三點");
+  expect(toolResult(direct)).toEqual({ error: "TOOL_FAILED" });
+  expect((await prisma.booking.findUnique({ where: { id: "bk-1" } }))!.slotTime).toBe("11:00");
+
+  // Without the booking lookup permission there is no prerequisite: the change tools are offered as before.
+  await seed({ create_booking: true, reschedule_booking: true, cancel_booking: true, own_bookings: false });
+  const noLookup = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 1, confirm: true }, "已為您預約。");
+  await turn({ turn: 0 }, noLookup, `${DAY} 下午三點預約`);
+  expect(offeredIn(noLookup, 0)).not.toContain("get_my_bookings");
+  expect(offeredIn(noLookup, 0)).toContain("reschedule_booking");
 });
 
 it.skipIf(!enabled)("offers no booking tools without the store's permission, and the customer scope ends with the work", async () => {
@@ -163,17 +193,11 @@ it.skipIf(!enabled)("a confirmation still counts when the model previews again i
 });
 
 // Several tool calls in one message (a composite request), then the answer.
-const multiTurn = (calls: [string, Record<string, unknown>][], finalText: string) => {
-  const transport = vi.fn<typeof fetch>();
-  calls.forEach(([name, args], i) => transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
-    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: `c${i}` }] })));
-  transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+const multiTurn = (calls: [string, Record<string, unknown>][], finalText: string) => scriptedToolTurns(calls,
+  Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
     output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
       action: "answer", answer: finalText, sourceIds: ["tool-booking-change"], simulatedAction: "none" }) }] }] }));
-  return transport;
-};
-const allOutputs = (transport: ReturnType<typeof vi.fn>) => JSON.parse(String(transport.mock.calls.at(-1)![1]?.body)).input
-  .filter((i: { type?: string }) => i.type === "function_call_output").map((i: { output: string }) => JSON.parse(i.output));
+const allOutputs = scriptedToolOutputs;
 const notices: { eventKey: string; needsManager: boolean; outcome: string }[] = [];
 const notify = vi.fn(async (event: { eventKey: string; needsManager: boolean; outcome: string }) => { notices.push(event); return { status: "sent" as const, sentCount: 1, failedCount: 0 }; });
 const turnN = (session: { turn: number }, transport: typeof fetch, message: string) => runStoreAiTrial({

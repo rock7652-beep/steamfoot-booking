@@ -103,6 +103,11 @@ export type AiDialogueTool = {
   sourceId: string;
   /** Server-side, already scoped to the authorized tenant; never trusts model-provided scope. */
   run: (args: unknown) => Promise<{ text: string }>;
+  /**
+   * Offered only after this other tool ran successfully earlier in the same turn (AI Core Framework §3):
+   * e.g. booking changes need a booking id that only the booking lookup returns. Never widens permissions.
+   */
+  requires?: string;
 };
 /** Tool executions per customer turn (each follow-up is another paid model request). */
 export const MAX_TOOL_CALLS = 3;
@@ -239,7 +244,11 @@ export async function selectBrandAiAnswer(
   let repair: { code: string; previous: unknown; termKind?: "date" | "duration" } | undefined;
   let validationFailed = false;
   // Tool state is shared by both answer attempts so a repair reuses gathered facts.
-  const tools = (domain.tools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.parameters, strict: true }));
+  // Tools offered per request: a tool with `requires` appears once that tool has run successfully this turn.
+  const ranOk = new Set<string>();
+  const offeredTools = () => (domain.tools ?? []).filter((t) => !t.requires || ranOk.has(t.requires));
+  let offered = offeredTools();
+  let tools = offered.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.parameters, strict: true }));
   const toolItems: unknown[] = [];
   const toolSources: BrandKnowledge[] = [];
   let toolCalls = 0;
@@ -263,6 +272,8 @@ export async function selectBrandAiAnswer(
       let output: unknown;
       let parsed!: z.infer<typeof envelope>;
       for (;;) {
+        offered = offeredTools();
+        tools = offered.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.parameters, strict: true }));
         const attemptInstructions =
           instructions +
           (repair
@@ -404,7 +415,8 @@ export async function selectBrandAiAnswer(
               if (item && typeof item === "object" && (item as { type?: unknown }).type === "reasoning" && JSON.stringify(item).length <= 16_000)
                 toolItems.push(item);
             for (const call of calls) {
-              const tool = domain.tools?.find((t) => t.name === call.name);
+              // Only a tool offered in this request may run (a locked tool is unavailable until its prerequisite ran).
+              const tool = offered.find((t) => t.name === call.name);
               let outputText: string;
               let ok = false;
               try {
@@ -412,6 +424,7 @@ export async function selectBrandAiAnswer(
                 toolCalls++;
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
                 ok = true;
+                ranOk.add(tool.name);
                 toolSources.push({ id: tool.sourceId, title: tool.name, url: "", text: outputText });
               } catch {
                 // Never pass internal errors to the model; it can explain or retry with other arguments.
