@@ -206,7 +206,7 @@ it.skipIf(!enabled || phase !== "coexistence")("phase coexistence: store keyword
   const start = await counts();
   const c1 = await step("C1 店家關鍵字（六色汗案例）", G, "六色汗案例");
   const c2 = await step("C2 另一個店家選單用語（不寫死）", G, "會員好禮");
-  const c3 = await step("C3 只回貼圖式寒暄", G, "👍");
+  await step("C3 只回貼圖式寒暄", G, "👍");
   expect(await counts()).toEqual(start);
   for (const c of [c1, c2]) expect(c.reply.join("\n")).not.toMatch(denial);
   const c4 = await step("C4 關鍵字＋明確需求（體驗預約）", G, "六色汗案例好厲害，我第一次來，想預約這週體驗");
