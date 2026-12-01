@@ -112,9 +112,11 @@ export type AiDialogueTool = {
   maxResultChars?: number;
   /**
    * Read-only reference lookup (e.g. on-demand store knowledge) that does not use the operational tool budget
-   * (MAX_TOOL_CALLS); at most once per turn, so moving knowledge out of the prompt never costs a booking step.
+   * (MAX_TOOL_CALLS), so moving knowledge out of the prompt never costs a booking step. Bounded separately by
+   * maxCallsPerTurn (default 1), e.g. one read per deferred topic.
    */
   referenceOnly?: boolean;
+  maxCallsPerTurn?: number;
 };
 const TRUNCATED_NOTE = "…（內容過長，已截斷；只依以上內容回答，未列出的部分不得推測）";
 /** Never cut a result silently: the model is told that the rest is missing. */
@@ -278,7 +280,7 @@ export async function selectBrandAiAnswer(
   const toolItems: unknown[] = [];
   const toolSources: BrandKnowledge[] = [];
   let toolCalls = 0;
-  let referenceCalls = 0;
+  const referenceCalls = new Map<string, number>();
   let compacted = false;
   try {
     const attempts: readonly (1 | 2)[] = dialogue && !evaluation?.firstAnswerOnly ? [1, 2] : [1];
@@ -455,8 +457,9 @@ export async function selectBrandAiAnswer(
               try {
                 if (!tool) throw new Error("TOOL_UNAVAILABLE");
                 if (tool.referenceOnly) {
-                  if (referenceCalls >= 1) throw new Error("TOOL_UNAVAILABLE");
-                  referenceCalls++;
+                  const used = referenceCalls.get(tool.name) ?? 0;
+                  if (used >= (tool.maxCallsPerTurn ?? 1)) throw new Error("TOOL_UNAVAILABLE");
+                  referenceCalls.set(tool.name, used + 1);
                 } else {
                   if (toolCalls >= MAX_TOOL_CALLS) throw new Error("TOOL_UNAVAILABLE");
                   toolCalls++;

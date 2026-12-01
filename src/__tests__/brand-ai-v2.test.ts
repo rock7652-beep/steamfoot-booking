@@ -296,3 +296,20 @@ it("a reference lookup does not use the operational tool budget, and long result
   expect(limitToolResult("x".repeat(10), 4)).toMatch(/^xxxx…（內容過長，已截斷/);
   expect(limitToolResult("short", 8000)).toBe("short");
 });
+
+it("a reference lookup can be repeated up to its own per-turn limit, then is refused (Codex P2)", async () => {
+  const ran: string[] = [];
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async () => { ran.push(name); return { text: `{"ok":"${name}"}` }; }, ...extra });
+  const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("knowledge", { referenceOnly: true, maxCallsPerTurn: 2 }), tool("a")] };
+  const calls = (...names: string[]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: names.map((name, i) => ({ type: "function_call", name, arguments: "{}", call_id: `${name}${i}${Math.random()}` })) });
+  const fake = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(calls("knowledge", "knowledge")) // two topics read in parallel
+    .mockResolvedValueOnce(calls("knowledge", "a")) // a third read exceeds the limit; operational tools still run
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] }));
+  await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+  expect(ran).toEqual(["knowledge", "knowledge", "a"]);
+});

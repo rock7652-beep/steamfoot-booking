@@ -39,6 +39,8 @@ export function splitStoreKnowledge(sources: BrandKnowledge[], budget = RESIDENT
     // batched read never drops a topic; the budget check still compacts it when a turn would not fit (Codex P2).
     maxResultChars: 16_000,
     referenceOnly: true,
+    // Topics may be read separately (sequentially or in parallel): one read per deferred topic (Codex P2).
+    maxCallsPerTurn: deferred.length,
     run: async (args) => {
       const topics = (args as { topics?: unknown })?.topics;
       const wanted = Array.isArray(topics) ? deferred.filter((s) => topics.includes(s.id)) : [];

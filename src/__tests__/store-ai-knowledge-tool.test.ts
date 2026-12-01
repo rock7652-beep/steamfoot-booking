@@ -46,4 +46,5 @@ it("a batched read of every deferred topic at its cap fits the tool's result lim
   expect(JSON.parse(text).map((t: { id: string }) => t.id).sort()).toEqual([...out.deferredIds].sort());
   expect(text.length).toBeLessThanOrEqual(tool.maxResultChars!);
   expect(tool.referenceOnly).toBe(true);
+  expect(tool.maxCallsPerTurn).toBe(out.deferredIds.length); // each topic can be read on its own
 });
