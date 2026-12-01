@@ -1,5 +1,5 @@
 import "server-only";
-import { AI_ANOMALY_REQUEST_BYTES, aiModelProfile, estimateInputTokens } from "./ai-model-profiles";
+import { AI_ANOMALY_REQUEST_BYTES, BRAND_AI_REASONING_OUTPUT_TOKENS, aiModelProfile, brandAiReasoning, estimateInputTokens } from "./ai-model-profiles";
 import { z } from "zod";
 import {
   brandAiValidationCode,
@@ -38,12 +38,8 @@ export const estimatedInputTokens = (bytes: number) => estimateInputTokens(bytes
 // LINE reply tokens stay valid well beyond this; the reply itself has its own 8s cap.
 export const BRAND_AI_DEADLINE_MS = 20_000;
 // Reasoning tokens count toward max_output_tokens, so reasoning models need room.
-export const BRAND_AI_REASONING_OUTPUT_TOKENS = 3000;
-export function brandAiReasoning(env: BrandAiEnv, model: string): "none" | "low" | "medium" {
-  const value = env.BRAND_AI_REASONING;
-  if (value === "none" || value === "low" || value === "medium") return value;
-  return model === "gpt-6.2-sol" ? "low" : "none";
-}
+// Model settings live in the model profile table (AI Core Framework §1); re-exported for existing callers.
+export { BRAND_AI_REASONING_OUTPUT_TOKENS, brandAiReasoning } from "./ai-model-profiles";
 export const BRAND_AI_MODELS = ["gpt-6-luna", "gpt-5.4-mini", "gpt-6.2-sol"];
 const selection = z
   .object({
