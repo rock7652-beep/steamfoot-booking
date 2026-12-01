@@ -71,7 +71,7 @@ it.skipIf(!enabled)("the AI uses only what is shown now: disabled, expired, dele
   await announce(STORE, [{ id: A }]);
   const transport = vi.fn<typeof fetch>(async () => read(anniversary));
   await svc.queueAnnouncementInsights(STORE); await svc.processDueAnnouncementInsights({ storeId: STORE, env, transport });
-  expect(await svc.activeAnnouncementKnowledge(STORE)).toContain("二週年慶｜日期");
+  expect(await svc.activeAnnouncementKnowledge(STORE)).toContain(`二週年慶｜日期 ${future}`);
   // Disabled now → not used (no re-read needed).
   await announce(STORE, [{ id: A, enabled: false }]);
   expect(await svc.activeAnnouncementKnowledge(STORE)).toBeNull();
@@ -222,4 +222,15 @@ it("a yearless past date is not rolled into next year (11/30 read on 12/01 stays
   ] }, "2026-12-01");
   expect(out.events[0].dates).toEqual(["2026-11-30", "2026-12-13", "2027-01-02"]);
   expect(out.events[1].dates).toEqual(["2027-11-30"]);
+});
+
+it.skipIf(!enabled)("a queued image is not read once its announcement is disabled (no paid retry)", async () => {
+  await seed();
+  await announce(STORE, [{ id: A }]);
+  await svc.queueAnnouncementInsights(STORE);
+  await announce(STORE, [{ id: A, enabled: false }]);
+  const transport = vi.fn<typeof fetch>(async () => read(anniversary));
+  expect(await svc.processDueAnnouncementInsights({ storeId: STORE, env, transport })).toMatchObject({ ready: 0, failed: 0 });
+  expect(transport).not.toHaveBeenCalled();
+  expect(await prisma.imageAnnouncementInsight.findUniqueOrThrow({ where: { assetId: A } })).toMatchObject({ status: "PENDING", attempts: 0 });
 });

@@ -23,7 +23,6 @@ export const announcementInsightContentSchema = z.object({
 
 const contentSchema = announcementInsightContentSchema;
 
-const shortDate = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 /**
  * What the AI may use this turn: only announcements shown right now (enabled, within their dates),
@@ -43,7 +42,8 @@ export async function activeAnnouncementKnowledge(storeId: string, database = pr
     if (!parsed.success) continue;
     for (const e of parsed.data.events) {
       if (e.dates.length && e.dates.every((d) => d < today)) continue; // The event is over.
-      lines.push(`- ${[e.title || "活動", e.dates.length ? `日期 ${e.dates.map(shortDate).join("、")}` : "", e.timeText && `時間 ${e.timeText}`,
+      lines.push(`- ${[e.title || "活動", // Full YYYY-MM-DD for the model, so a next-year event is never mistaken for this year's.
+        e.dates.length ? `日期 ${e.dates.join("、")}` : "", e.timeText && `時間 ${e.timeText}`,
         e.location && `地點 ${e.location}`, e.signup && `參加方式 ${e.signup}`, e.priceText && `公告寫的價格或優惠 ${e.priceText}`, e.notes].filter(Boolean).join("｜")}`);
     }
     if (parsed.data.otherText) lines.push(`- 公告：${parsed.data.otherText}`);

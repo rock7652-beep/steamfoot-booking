@@ -143,6 +143,14 @@ async function claimNext(storeId: string | undefined, database: typeof prisma) {
   return rows[0] ?? null;
 }
 
+/** Whether the image is still a shown or scheduled announcement of its store (checked before each paid read). */
+async function stillWanted(storeId: string, assetId: string, database: typeof prisma) {
+  const set = await database.imageAnnouncementSet.findUnique({ where: { storeId }, select: { items: true } });
+  const items = announcementListSchema.safeParse(set?.items ?? []);
+  const item = items.success ? items.data.find((i) => i.id === assetId) : undefined;
+  return !!item && ["顯示中", "排程中"].includes(announcementStatus(item, toLocalDateStr()));
+}
+
 /**
  * Read due images (bounded). Failures retry with backoff up to 3 attempts in total; nothing here
  * is on a customer's turn, and nothing notifies the manager.
@@ -163,6 +171,11 @@ export async function processDueAnnouncementInsights(input: { limit?: number; st
     const row = await claimNext(input.storeId, database);
     if (!row) break;
     processed++;
+    // The announcement may have been disabled, expired or taken down since it was queued: no paid read then.
+    if (!(await stillWanted(row.storeId, row.assetId, database))) {
+      await database.imageAnnouncementInsight.update({ where: { assetId: row.assetId }, data: { nextAttemptAt: new Date(Date.now() + 6 * 3_600_000) } }).catch(() => undefined);
+      continue;
+    }
     if (!(await isEligible(row.storeId))) {
       // The store's AI is off: wait without spending an attempt (no cost while it is off).
       await database.imageAnnouncementInsight.update({ where: { assetId: row.assetId }, data: { nextAttemptAt: new Date(Date.now() + 6 * 3_600_000) } }).catch(() => undefined);
