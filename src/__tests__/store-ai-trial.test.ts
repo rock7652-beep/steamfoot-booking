@@ -251,3 +251,21 @@ it("a manager notice never backs a claim that the booking itself changed (Codex 
   expect(() => parseStoreDialogue(answer("已為您取消明天的預約。", { sourceIds: ["tool-store-request"] }), [...sources, notice], "")).toThrow("OPERATION_CLAIM");
   expect(parseStoreDialogue(answer("已通知門市，確認後會回覆您。", { sourceIds: ["tool-store-request"] }), [...sources, notice], "")).not.toBeNull();
 });
+
+it("rejects a reply that only promises a lookup when tools were offered but none ran (2026-12-01 21:18)", () => {
+  const ran = { id: "tool-my-entitlements", title: "get_my_entitlements", url: "", text: "{\"remaining\":5}" };
+  for (const text of ["好的，我幫您查詢一下～", "讓我先幫您確認一下您的剩餘堂數。", "請稍候，我查一下。"])
+    expect(() => parseStoreDialogue(answer(text, { sourceIds: [] }), sources, "我還剩幾堂", true)).toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // A tool ran this turn: the answer carries its result.
+  expect(parseStoreDialogue(answer("我幫您查詢了：目前剩 5 堂。", { sourceIds: ["tool-my-entitlements"] }), [...sources, ran], "我還剩幾堂", true)).not.toBeNull();
+  // Offering help or asking for a missing detail is not a promise.
+  expect(parseStoreDialogue(answer("我可以幫您查詢空檔，請問想查哪一天？", { sourceIds: [] }), sources, "有空位嗎", true)).not.toBeNull();
+  // No tools offered (e.g. the back-office trial without availability): unchanged.
+  expect(parseStoreDialogue(answer("我幫您查詢一下。", { sourceIds: [] }), sources, "", false)).not.toBeNull();
+});
+
+it("tells the model to call the tool instead of promising a lookup", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  for (const channel of ["TRIAL", "LINE"] as const)
+    expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", channel)).toContain("直接呼叫工具取得結果後再回答");
+});

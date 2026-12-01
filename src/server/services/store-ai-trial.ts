@@ -117,9 +117,15 @@ export async function runStoreAiTrial(input: {
       // Codes only: never message, answer or model draft text.
       diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
+        ...(diag.budget ? { budget: diag.budget } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}) } : undefined,
     },
   });
+  // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
+  // text), so a fallback reply can be traced from the deployment logs without the database.
+  if (answer.outcome !== "ANSWER") console.warn(JSON.stringify({ event: "store_ai_turn_not_answered", storeId: input.storeId,
+    outcome: answer.outcome, codes: diag?.failures.map((f) => f.code) ?? [], requests: diag?.requests ?? diag?.attempts ?? 0,
+    tools: diag?.tools?.map((t) => t.name) ?? [], maxInputBytes: diag?.maxInputBytes ?? null, latencyMs }));
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
   return {
     logId,
