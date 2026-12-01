@@ -1,8 +1,8 @@
 import {isIsolatedCourseConnection} from './course-preview-scope.mjs';
 
 // Bound this review branch to the existing isolated Vercel database.
-import {SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH} from './sports-shared-card-preview-scope.mjs';
-if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].some(branch=>[MUSIC_TRIAL_FEE_PREVIEW_BRANCH,SHARED_TRIAL_FEE_PREVIEW_BRANCH].includes(branch))) {
+import {SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH,RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH} from './sports-shared-card-preview-scope.mjs';
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].some(branch=>[MUSIC_TRIAL_FEE_PREVIEW_BRANCH,SHARED_TRIAL_FEE_PREVIEW_BRANCH,RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH].includes(branch))) {
   if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'preview' ||
       ![process.env.DATABASE_URL, process.env.DIRECT_URL].every(isIsolatedCourseConnection)) {
     throw Error('Trial fee basis Preview requires both database connections to target steamfoot-preview');

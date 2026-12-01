@@ -18,9 +18,11 @@ export const CUSTOMER_PRIMARY_PREVIEW_BRANCH = "fix/customer-primary-read-priori
 export const STEAM_TRANSACTION_REPLACEMENT_PREVIEW_BRANCH = "fix/steam-transaction-replacement";
 export const STEAM_CUSTOMER_BOOKING_CUTOFF_PREVIEW_BRANCH = "fix/steam-customer-booking-cutoff-20261125";
 export const SHARED_TRIAL_FEE_PREVIEW_BRANCH = "fix/course-trial-basis-fitness-20261130";
+export const RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH = "fix/trial-fee-recalculate-open-months";
 export const MUSIC_TRIAL_FEE_PREVIEW_BRANCH = "feat/music-trial-fee-basis-20261130";
 const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
   SHARED_TRIAL_FEE_PREVIEW_BRANCH,
+  RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH,
   MUSIC_TRIAL_FEE_PREVIEW_BRANCH,
   "fix/steam-refresh-store-cutoff",
   "fix/cash-withdrawal-correction",
