@@ -48,12 +48,24 @@ export function requestInputBytesCeiling(profile: AiModelProfile) {
   return profile.requestInputTokens * profile.bytesPerToken;
 }
 
+/** Output cap per attempt when the model reasons (reasoning tokens are billed as output). */
+export const BRAND_AI_REASONING_OUTPUT_TOKENS = 3000;
+
+/** Reasoning effort: BRAND_AI_REASONING when valid, otherwise the model's default. */
+export function brandAiReasoning(env: { BRAND_AI_REASONING?: string }, model: string): "none" | "low" | "medium" {
+  const value = env.BRAND_AI_REASONING;
+  if (value === "none" || value === "low" || value === "medium") return value;
+  return model === "gpt-6.2-sol" ? "low" : "none";
+}
+
 /**
  * Most one dialogue turn can cost (micro-US$ at list price): the full turn input budget plus two attempts of
- * output. Null for an unpriced model. Daily ceiling = this × the channel's daily turn limit.
+ * output at the cap that applies to this model's reasoning setting. Null for an unpriced model.
+ * Daily ceiling = this × the channel's daily turn limit.
  */
-export function worstCaseTurnMicros(model: string) {
+export function worstCaseTurnMicros(model: string, env: { BRAND_AI_REASONING?: string } = {}) {
   const price = BRAND_AI_PRICES[model];
   if (!price) return null;
-  return Math.ceil(aiModelProfile(model).turnInputTokens * price.input + 2 * BRAND_AI_MAX_OUTPUT_TOKENS * price.output);
+  const output = brandAiReasoning(env, model) === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
+  return Math.ceil(aiModelProfile(model).turnInputTokens * price.input + 2 * output * price.output);
 }
