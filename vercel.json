@@ -66,6 +66,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "docs/store-ai-anniversary-case-20261201": false,
       "feat/music-trial-fee-basis-20261130": false,
       "fix/course-trial-basis-fitness-20261130": false,
       "fix/monthly-summary-amount-sort-20261130": false,
