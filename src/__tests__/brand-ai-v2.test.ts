@@ -374,13 +374,28 @@ describe("AI Native Framework A: query and operation tool budgets (HQ operating 
   it("an identical call reuses the earlier result: it never runs twice or uses budget", async () => {
     const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("bookings", { kind: "query" }), tool("book")], toolBudget: { query: 1, operation: 1 } };
     const fake = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(calls(["bookings", {}], ["book", { slot: "14:00" }]))
-      .mockResolvedValueOnce(calls(["bookings", {}], ["book", { slot: "14:00" }])) // the model repeats both
+      .mockResolvedValueOnce(calls(["bookings", {}]))
+      .mockResolvedValueOnce(calls(["bookings", {}])) // the same lookup again, nothing changed in between
+      .mockResolvedValueOnce(calls(["book", { slot: "14:00" }]))
+      .mockResolvedValueOnce(calls(["book", { slot: "14:00" }])) // the model repeats the operation
       .mockResolvedValueOnce(final());
     const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
     expect(ran).toEqual(["bookings", "book"]); // an operation is never executed twice in one turn
-    expect(answer.diagnostics?.tools).toEqual([{ name: "bookings", ok: true }, { name: "book", ok: true },
-      { name: "bookings", ok: true, reused: true }, { name: "book", ok: true, reused: true }]);
+    expect(answer.diagnostics?.tools).toEqual([{ name: "bookings", ok: true }, { name: "bookings", ok: true, reused: true },
+      { name: "book", ok: true }, { name: "book", ok: true, reused: true }]);
+  });
+
+  it("after a successful operation, query results are looked up again instead of reused (Codex P2)", async () => {
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("bookings", { kind: "query" }), tool("cancel")] };
+    const fake = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(calls(["bookings", {}]))
+      .mockResolvedValueOnce(calls(["cancel", { id: "b1" }]))
+      .mockResolvedValueOnce(calls(["bookings", {}], ["cancel", { id: "b1" }])) // fresh list; the cancel is not repeated
+      .mockResolvedValueOnce(final());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(ran).toEqual(["bookings", "cancel", "bookings"]);
+    expect(answer.diagnostics?.tools?.map((t) => `${t.name}${t.reused ? "(reused)" : ""}`))
+      .toEqual(["bookings", "cancel", "bookings", "cancel(reused)"]);
   });
 
   it("HQ can adjust the policy per deployment; invalid values keep the approved defaults", async () => {

@@ -5,6 +5,12 @@ import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./bra
 import { emptyBrandProfile } from "./brand-ai-dialogue";
 import { estimateBrandAiMicros } from "./brand-ai-pricing";
 import { aiOperatingPolicy } from "./ai-operating-policy";
+import { DEFAULT_AI_MODEL, worstCaseTurnMicros } from "./ai-model-profiles";
+
+/** A claimed turn is reserved at its worst-case cost while in flight (the turn deadline is 20 seconds). */
+const IN_FLIGHT_RESERVE_MS = 2 * 60_000;
+/** Reserve for an unpriced model: the default model's worst case. */
+const FALLBACK_TURN_RESERVE_MICROS = 11_200;
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
@@ -84,12 +90,19 @@ export async function runStoreAiTrial(input: {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-${channel}:` + storeId}))`;
     const used = await tx.storeAiTrialLog.count({ where: { storeId, channel, createdAt: { gte: today.start, lte: today.end } } });
     if (used >= limit) throw new StoreAiTrialError(channel === "TRIAL" ? `今日試聊已達 ${limit} 次上限，明天再試` : "DAILY_LIMIT");
-    // Store daily AI cost, all channels together (HQ operating policy, list-price estimate). Checked before the
-    // model: one turn may finish slightly above it, the next one does not start.
+    // Store daily AI cost, all channels together (HQ operating policy, list-price estimate), checked before the
+    // model. One store-wide lock covers LINE and TRIAL, and every turn still in flight (claimed in the last two
+    // minutes, not finished) is reserved at the worst-case turn cost, so concurrent customers cannot all pass
+    // below the limit (Codex P1). A turn that crashed stops being reserved after two minutes.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
     const policy = aiOperatingPolicy(env);
-    const spent = (await tx.storeAiTrialLog.groupBy({ by: ["model"], where: { storeId, createdAt: { gte: today.start, lte: today.end } },
+    const finished = (await tx.storeAiTrialLog.groupBy({ by: ["model"],
+      where: { storeId, createdAt: { gte: today.start, lte: today.end }, outcome: { not: "PENDING" } },
       _sum: { inputTokens: true, outputTokens: true } }))
       .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, row._sum.inputTokens ?? 0, row._sum.outputTokens ?? 0)) || 0), 0);
+    const inFlight = await tx.storeAiTrialLog.count({ where: { storeId, outcome: "PENDING",
+      createdAt: { gte: new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS)) } } });
+    const spent = finished + inFlight * (worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS);
     if (spent >= policy.storeDailyCostMicros) {
       console.warn(JSON.stringify({ event: "store_ai_daily_cost_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
       throw new StoreAiTrialError(channel === "TRIAL" ? "今日 AI 費用已達安全上限，明天再試" : "DAILY_COST_LIMIT");

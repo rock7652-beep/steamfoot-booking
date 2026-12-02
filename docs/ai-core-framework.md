@@ -206,10 +206,10 @@ Vercel 日誌查詢：搜尋 `ai_request_budget_exhausted` 或 `store_ai_turn_no
 
 | 政策 | 初始值 | HQ 調整方式（部署設定） | 實作 |
 |---|---|---|---|
-| 每輪工具預算 | 查詢 6、操作 2 | `AI_TOOL_QUERY_LIMIT`、`AI_TOOL_OPERATION_LIMIT` | 工具宣告 `kind: "query"` 才算查詢；未宣告一律算操作（新增工具忘記標示時仍走嚴格預算）。同工具同參數在同一輪重複呼叫時重用前次結果，不重跑、不占預算（操作不會重複執行） |
+| 每輪工具預算 | 查詢 6、操作 2 | `AI_TOOL_QUERY_LIMIT`、`AI_TOOL_OPERATION_LIMIT` | 工具宣告 `kind: "query"` 才算查詢；未宣告一律算操作（新增工具忘記標示時仍走嚴格預算）。同工具同參數在同一輪重複呼叫時重用前次結果，不重跑、不占預算（操作不會重複執行）；操作成功後查詢結果失效，之後的查詢會重新取得最新資料 |
 | 每輪 input token | 96,000（原 48,000） | 模型設定表 `ai-model-profiles.ts` | 6＋2 約需 9 次請求；48,000 會讓這類對話以 `REQUEST_BUDGET_EXHAUSTED` 結束。gpt-6-luna 單輪最壞約 US$0.011 |
 | 單一顧客 | 每小時 20 輪、30 萬 input tokens | `STORE_AI_CUSTOMER_HOURLY_TURNS`、`STORE_AI_CUSTOMER_HOURLY_INPUT_TOKENS` | 取代「30 輪後不回覆」。觸及時不呼叫模型，以原生文字回覆並告知約幾分鐘後恢復；日誌 `store_ai_customer_limited`。對話停 30 分鐘或滿一小時後重新計算 |
-| 每店每日成本 | US$1（所有 AI 通道合計，牌價估算） | `STORE_AI_DAILY_COST_LIMIT_USD` | 呼叫模型前核對；達 80% 記錄 `store_ai_daily_cost_near_limit`，達上限記錄 `store_ai_daily_cost_limit` 並回覆顧客「今天的 AI 自動回覆已暫停」 |
+| 每店每日成本 | US$1（所有 AI 通道合計，牌價估算） | `STORE_AI_DAILY_COST_LIMIT_USD` | 呼叫模型前在全店同一把鎖內核對，進行中（2 分鐘內、未完成）的對話以單輪最壞成本預留，避免多位顧客同時通過；達 80% 記錄 `store_ai_daily_cost_near_limit`，達上限記錄 `store_ai_daily_cost_limit` 並回覆顧客「今天的 AI 自動回覆已暫停」 |
 | 每店每日次數 | 300（不變） | `STORE_AI_LINE_DAILY_LIMIT` | 達上限時同樣回覆顧客，不再無聲 |
 
 驗收（隔離）：查詢與操作分別計算、超額呼叫要求直接回答、同參數重用不重跑、HQ 調整與無效值回到預設；顧客每小時與每店每日保護都會回覆且不呼叫模型；CI 容量測試「會員 6 查詢＋2 操作＋完整前文」在單次請求上限與每輪預算內回答；降級（截斷工具結果）路徑仍有回歸測試。

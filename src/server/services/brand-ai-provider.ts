@@ -293,7 +293,9 @@ export async function selectBrandAiAnswer(
   // result without running again or using budget.
   const budget = domain.toolBudget ?? aiOperatingPolicy(env).toolBudget;
   const used = { query: 0, operation: 0 };
-  const reuse = new Map<string, string>();
+  // Reuse cache: an operation result is kept (never executed twice); query results are dropped after any
+  // successful operation, since a booking or entitlement change makes them stale (Codex P2).
+  const reuse = new Map<string, { text: string; kind: "query" | "operation" }>();
   const referenceCalls = new Map<string, number>();
   // A call over its budget is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
   let mustAnswer = false;
@@ -474,7 +476,7 @@ export async function selectBrandAiAnswer(
               let outputText: string;
               let ok = false;
               const reuseKey = `${String(call.name)}\0${String(call.arguments ?? "{}")}`;
-              const previous = tool ? reuse.get(reuseKey) : undefined;
+              const previous = tool ? reuse.get(reuseKey)?.text : undefined;
               try {
                 if (!tool) throw new Error("TOOL_UNAVAILABLE");
                 if (previous !== undefined) {
@@ -501,7 +503,9 @@ export async function selectBrandAiAnswer(
                 }
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
                 ok = true;
-                reuse.set(reuseKey, outputText);
+                if (!tool.referenceOnly && toolKind(tool) === "operation")
+                  for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
+                reuse.set(reuseKey, { text: outputText, kind: tool.referenceOnly ? "query" : toolKind(tool) });
                 ranOk.add(tool.name);
                 toolSources.push({ id: tool.sourceId, title: tool.name, url: "", text: outputText });
               } catch (error) {

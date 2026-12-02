@@ -708,3 +708,21 @@ it.skipIf(!enabled)("AI Native A: when the store's daily turns or cost are reach
   expect(reply).toHaveBeenCalledWith(STORE, "rt", [{ type: "text", text: STORE_AI_LIMIT_REPLIES.store }], { format: "native-text" });
 });
 
+it.skipIf(!enabled)("AI Native A: turns still in flight are reserved against the daily cost limit, across LINE and TRIAL (Codex P1)", async () => {
+  await seed();
+  // US$0.99 already spent today (gpt-6-luna: 9.9 million input tokens), finished.
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 9_900_000, outputTokens: 0 } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  // A stale claim (crashed more than two minutes ago) is not reserved: this turn may start.
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "TRIAL", createdAt: new Date(Date.now() - 3 * 60_000) } });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  // Another customer's turn is in flight on the trial channel: its worst case (~US$0.011) is reserved, so no new
+  // turn starts even though finished spending alone is still below US$1.
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, channel: "LINE", outcome: { not: "PENDING" }, inputTokens: { lt: 9_000_000 } } });
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "y", channel: "TRIAL" } });
+  transport.mockClear();
+  expect(await send("U-other", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+});
+
