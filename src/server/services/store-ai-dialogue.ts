@@ -26,6 +26,38 @@ const STORE_ACTION_CLAIMS: Record<string, readonly string[]> = {
   "取消預約": ["取消", "處理完成"], "記為未到": [],
 };
 const CLAIM_VERB = /預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排|處理完成/g;
+type RecordedRequest = { summary: string; open: boolean };
+/** Needs recorded in earlier turns, from 「顧客的需求與處理狀態」 (requestId｜category｜summary｜status…). */
+function recordedRequests(sources: { id: string; text: string }[]): RecordedRequest[] {
+  const text = sources.find((s) => s.id === "customer-requests")?.text ?? "";
+  return text.split("\n").filter((line) => line.startsWith("- requestId ")).map((line) => {
+    const fields = line.split("｜");
+    return { summary: fields[2] ?? "", open: line.includes("尚未結案") };
+  });
+}
+// Words every relay sentence shares; they say nothing about which need it is.
+const RELAY_FILLER = new Set(["已經", "已將", "已把", "已幫", "已為", "轉給", "轉交", "轉達", "通知", "門市", "店長", "您的", "你的", "先前", "之前",
+  "稍後", "回覆", "需求", "詢問", "確認", "人員", "處理", "已轉", "給門", "市確", "市稍", "後回", "覆您", "覆你",
+  // Too common across needs to identify one.
+  "預約", "方案", "時間", "顧客", "希望", "想要", "可以", "是否", "能否"]);
+const bigrams = (value: string) => {
+  const chars = [...value.replace(/[^\p{Script=Han}\p{L}\p{N}]/gu, "")];
+  return new Set(chars.slice(0, -1).map((c, i) => c + chars[i + 1]).filter((b) => !RELAY_FILLER.has(b)));
+};
+/**
+ * A claim about an earlier need is evidence only for that need: the sentence carrying the claim shares a content
+ * bigram (e.g. 「延期」) with one recorded request's own summary (Codex P2). A new need still needs this turn's tool.
+ */
+function refersToRecordedRequest(text: string, claim: RegExp, recorded: RecordedRequest[]) {
+  if (!recorded.length) return false;
+  const pattern = new RegExp(claim.source, claim.flags.replace("g", ""));
+  const sentences = text.split(/(?<=[。！？!?\n])/).filter((sentence) => pattern.test(sentence));
+  return sentences.length > 0 && sentences.every((sentence) => {
+    const said = bigrams(sentence);
+    return recorded.some((r) => [...bigrams(r.summary)].some((b) => said.has(b)));
+  });
+}
+
 /** Every operation the text claims as done is backed by a recorded store action of the same kind. */
 function claimsBackedByStoreActions(text: string, sources: { id: string; text: string }[]) {
   const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
@@ -70,6 +102,7 @@ const AI_LOOKUP_PROMISE = [
 // A later answer promised in other words: 「稍後回覆您」「查好再告訴你」. Backed only when a person really follows up.
 const LATER_REPLY = String.raw`(?:稍後|待會|等等|之後|晚點|馬上|查好|確認好|查到)(?:再|就|會)?[^。！？!?\n]{0,6}?(?:回覆|告訴|通知|回報|跟[您你]說)[您你]?`;
 const LOOKUP_PROMISE = new RegExp([...AI_LOOKUP_PROMISE, LATER_REPLY].join("|"), "g");
+const LATER_REPLY_PATTERN = new RegExp(LATER_REPLY);
 const AI_ONLY_PROMISE = new RegExp(AI_LOOKUP_PROMISE.join("|"), "g");
 /**
  * Only a reply that defers the result: the last promise ends the reply (at most a short topic follows, e.g.
@@ -118,10 +151,10 @@ export function parseStoreDialogue(
   const relayed = sources.some((s) => /"handedOver":true|"managerNotified":true|"requestRecorded":true/.test(s.text));
   // Needs recorded in earlier turns (Human-AI Context Sharing, H): any recorded need was really relayed; an open
   // one is still being followed up by a person.
-  const requests = sources.find((s) => s.id === "customer-requests")?.text ?? "";
-  const recordedBefore = /requestId /.test(requests);
-  const openBefore = /尚未結案/.test(requests);
-  if (toolsOffered && defersLookup(text, relayed || openBefore)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // Only for the same need (Codex P2): the claim's sentence must share the request's own content.
+  const recorded = recordedRequests(sources);
+  const followedUpBefore = refersToRecordedRequest(text, LATER_REPLY_PATTERN, recorded.filter((r) => r.open));
+  if (toolsOffered && defersLookup(text, relayed || followedUpBefore)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
   // The schema offers every tool's source id; one whose tool did not run this turn is not
   // evidence, so it is dropped (claims are checked below against what actually ran).
   const known = new Set(sources.map((s) => s.id));
@@ -147,7 +180,7 @@ export function parseStoreDialogue(
   if (!executed && DONE_CLAIM.test(text) && !claimsBackedByStoreActions(text, sources)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
-  if (!relayed && !recordedBefore && RELAY_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
+  if (!relayed && RELAY_CLAIM.test(text) && !refersToRecordedRequest(text, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };
 }
 

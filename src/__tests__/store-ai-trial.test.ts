@@ -420,6 +420,19 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
       .toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
   });
 
+  it("an earlier need backs a relay claim only about that need; a new need still needs this turn's tool (Codex P2)", async () => {
+    const { parseStoreDialogue } = await import("@/server/services/store-ai-dialogue");
+    const refundDone = { id: "customer-requests", title: "顧客的需求與處理狀態", url: "",
+      text: "- requestId r9｜退費或客訴｜顧客要求退回上月多扣的款項｜需求狀態：門市已結案（已完成，不再更新此需求）" };
+    // Last week's refund was relayed; today's event sign-up was not: the claim is rejected.
+    expect(() => parseStoreDialogue(answer("您的活動參加意願已轉給門市。", { sourceIds: [] }), [...base, refundDone], "我想參加活動", true))
+      .toThrow("OPERATION_CLAIM");
+    expect(parseStoreDialogue(answer("您先前的退款要求已轉給門市。", { sourceIds: [] }), [...base, refundDone], "退款呢", true)).not.toBeNull();
+    // 「門市稍後回覆」 likewise needs the open need it refers to.
+    expect(() => parseStoreDialogue(answer("您的活動報名已轉給門市，門市稍後回覆您。", { sourceIds: [] }), [...base, openRequest], "報名", true))
+      .toThrow();
+  });
+
   it("the LINE instructions state the three states once; the trial channel is unchanged", async () => {
     const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
     const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");

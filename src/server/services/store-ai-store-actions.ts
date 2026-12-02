@@ -40,11 +40,11 @@ export async function recentStoreActionsForCustomer(input: {
   const [wallets, bookings] = await Promise.all([
     database.customerPlanWallet.findMany({ where: { storeId, customerId }, select: { id: true, plan: { select: { name: true } } }, take: 50 }),
     database.booking.findMany({ where: { storeId, customerId, bookingDate: { gte: new Date(since.getTime() - STORE_ACTION_WINDOW_DAYS * 24 * 3_600_000) } },
-      select: { id: true, bookingDate: true, slotTime: true }, orderBy: { bookingDate: "desc" }, take: 200 }),
+      select: { id: true }, orderBy: { bookingDate: "desc" }, take: 200 }),
   ]);
   if (!wallets.length && !bookings.length) return [];
   const planName = new Map(wallets.map((w) => [w.id, w.plan?.name ?? "方案"]));
-  const booking = new Map(bookings.map((b) => [b.id, `${b.bookingDate.toISOString().slice(0, 10)} ${b.slotTime}`]));
+  const booking = new Set(bookings.map((b) => b.id));
   // Target ids are this store's own plans and bookings of this member; older audit rows may lack storeId.
   const rows = await database.auditLog.findMany({
     where: {
@@ -56,7 +56,7 @@ export async function recentStoreActionsForCustomer(input: {
         { OR: [{ actorRoleSnapshot: null }, { actorRoleSnapshot: { not: "CUSTOMER" } }] },
         { OR: [
         { targetType: "CustomerPlanWallet", targetId: { in: [...planName.keys()] }, action: { in: PLAN_ACTIONS } },
-        { targetType: "Booking", targetId: { in: [...booking.keys()] }, action: { in: Object.keys(BOOKING_ACTIONS) } },
+        { targetType: "Booking", targetId: { in: [...booking] }, action: { in: Object.keys(BOOKING_ACTIONS) } },
       ] }],
     },
     select: { action: true, targetType: true, targetId: true, beforeJson: true, afterJson: true, createdAt: true },
@@ -73,16 +73,16 @@ export async function recentStoreActionsForCustomer(input: {
       const { from, to } = planExpiry(row.action, obj(row.beforeJson), obj(row.afterJson));
       if (from && to && from !== to) facts.push({ at: row.createdAt, kind: "PLAN_EXPIRY_CHANGED", text: `方案「${plan}」使用期限由 ${from} 調整為 ${to}` });
     } else {
-      const current = booking.get(row.targetId ?? "");
       const kind = BOOKING_ACTIONS[row.action];
-      if (!current || !kind) continue;
-      // A booking can be rescheduled after it was created, so a creation only states the date and time recorded in
-      // its own audit; without them it states no time (Codex P2). Cancelled or no-show bookings no longer move, so
-      // their current date and time are the ones at that event.
-      const after = obj(row.afterJson);
-      const createdAt = day(after?.bookingDate) && typeof after?.slotTime === "string" ? `${day(after?.bookingDate)} ${after.slotTime}` : null;
-      const text = kind === "BOOKING_CREATED_BY_STORE" ? (createdAt ? `門市為您建立 ${createdAt} 的預約` : "門市為您建立了一筆預約")
-        : kind === "BOOKING_CANCELLED_BY_STORE" ? `門市取消了 ${current} 的預約` : `${current} 的預約記為未到`;
+      if (!booking.has(row.targetId ?? "") || !kind) continue;
+      // A booking can be rescheduled after it was created, and a cancelled or no-show booking can be restored and
+      // rescheduled, so each fact only states the date and time recorded in its own audit; without them it states
+      // no time (Codex P2).
+      const recorded = [obj(row.afterJson), obj(row.beforeJson)]
+        .map((j) => (day(j?.bookingDate) && typeof j?.slotTime === "string" ? `${day(j?.bookingDate)} ${j.slotTime}` : null)).find(Boolean) ?? null;
+      const text = kind === "BOOKING_CREATED_BY_STORE" ? (recorded ? `門市為您建立 ${recorded} 的預約` : "門市為您建立了一筆預約")
+        : kind === "BOOKING_CANCELLED_BY_STORE" ? (recorded ? `門市取消了 ${recorded} 的預約` : "門市取消了一筆預約")
+        : (recorded ? `${recorded} 的預約記為未到` : "一筆預約記為未到");
       facts.push({ at: row.createdAt, kind, text });
     }
     if (facts.length >= MAX_FACTS) break;

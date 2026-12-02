@@ -825,6 +825,8 @@ it.skipIf(!enabled)("H: older expiry audits and staff booking actions become fac
   // or no time when the audit has none.
   await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "Booking", targetId: "bk-h",
     action: "CREATE", afterJson: { bookingDate: "2026-11-20", slotTime: "10:00" } } });
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "Booking", targetId: "bk-h",
+    action: "NO_SHOW", beforeJson: { bookingDate: "2026-11-25", slotTime: "15:00", bookingStatus: "CONFIRMED" } } });
   await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "Booking", targetId: "bk-h", action: "CREATE" } });
   // Older than the 30-day window, and an unrelated action type.
   await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "CustomerPlanWallet", targetId: "wallet-a",
@@ -834,12 +836,14 @@ it.skipIf(!enabled)("H: older expiry audits and staff booking actions become fac
   const facts = await recentStoreActionsForCustomer({ storeId: STORE, customerId: "cust-a", database: prisma });
   const texts = facts.map((f) => f.text);
   expect(texts).toContainEqual("方案「10堂」使用期限由 2026-12-01 調整為 2026-12-31");
-  expect(texts.some((t) => t.startsWith("門市取消了 "))).toBe(true);
+  // No time recorded in the cancellation audit: no time is asserted (the booking may have been restored and moved).
+  expect(texts).toContainEqual("門市取消了一筆預約");
   expect(texts.join()).not.toContain("2026-02-01");
   expect(texts.join()).not.toContain("私下約定");
   expect(texts).toContainEqual("門市為您建立 2026-11-20 10:00 的預約");
   expect(texts).toContainEqual("門市為您建立了一筆預約");
-  expect(facts).toHaveLength(4);
+  expect(texts).toContainEqual("2026-11-25 15:00 的預約記為未到");
+  expect(facts).toHaveLength(5);
   // Another store's member sees nothing of this store.
   expect(await recentStoreActionsForCustomer({ storeId: "other-store", customerId: "cust-a", database: prisma })).toEqual([]);
 });
