@@ -49,6 +49,9 @@ describe("memory claims need their own result", () => {
     // Asking for consent, or a relay 「記錄」, is not a memory claim.
     expect(parseStoreDialogue(answer("要幫您記住常約時段「平日晚上」嗎？"), sources, "")).not.toBeNull();
     expect(parseStoreDialogue(answer("你同意我記住這個常約時段嗎？"), sources, "")).not.toBeNull();
+    // A refusal acknowledged is not a save (Codex P2).
+    for (const text of ["好的，不會記住。", "了解，我不會幫您記住稱呼。", "這項沒有記住。"])
+      expect(parseStoreDialogue(answer(text), [...sources, tool("remember_preference", { saved: false, declined: true })], "")).not.toBeNull();
   });
 
   it("partial results state memory work only from its own result", () => {

@@ -1187,6 +1187,7 @@ it.skipIf(!enabled)("D: a refusal is kept and not asked again; corrections and r
   let transport = remember({ ...name, declined: true }, "好的，不會記住。");
   await send("U-linked", "不用", transport);
   expect(scriptedToolOutputs(transport)[0]).toMatchObject({ declined: true });
+  expect(replies.at(-1)!.text).toBe("好的，不會記住。"); // the acknowledgement passes validation (Codex P2)
   transport = remember(name, "了解。");
   await send("U-linked", "叫我王小姐", transport);
   expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, error: "DECLINED_BEFORE" });

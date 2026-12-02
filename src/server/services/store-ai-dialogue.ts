@@ -174,6 +174,13 @@ function claimsPaymentConfirmed(text: string) {
 // (「已幫您記錄需求」 is a relay, not memory, so only 記住／更正 count.)
 const MEMORY_SAVED_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:記住|更正)|記住(?:了|囉|好了)|(?:會|將)(?:幫|為|替)?[您你]?(?:把|將)?[^。！？?\n]{0,15}(?:記住|更正)/;
 const MEMORY_DELETED_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:刪除|清除|移除|刪掉)|(?:刪除|清除|刪掉)(?:了|囉|好了)/;
+// 「好的，不會記住。」「我不會幫您記住」 describe a refusal, not a save (Codex P2).
+function claimsMemorySaved(text: string) {
+  return text.split(/(?<=[。！？!?\n，,；;])/).some((clause) => {
+    const match = clause.match(MEMORY_SAVED_CLAIM);
+    return Boolean(match) && !/(?:不|沒有|未|無法|不再)$/.test(clause.slice(0, match!.index));
+  });
+}
 const toolSucceeded = (sources: { title?: string; text: string }[], tool: string, field: string) =>
   sources.some((s) => s.title === tool && new RegExp(`"${field}":true`).test(s.text));
 
@@ -283,7 +290,7 @@ export function parseStoreDialogue(
   if (claimsPaymentConfirmed(text)) throw Error("OPERATION_CLAIM");
   // Being handed to a person is its own kind of action: a recorded need or a manager notice does not back it.
   if (HANDOVER_CLAIM.test(text) && !sources.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
-  if (MEMORY_SAVED_CLAIM.test(text) && !toolSucceeded(sources, "remember_preference", "saved")) throw Error("OPERATION_CLAIM");
+  if (claimsMemorySaved(text) && !toolSucceeded(sources, "remember_preference", "saved")) throw Error("OPERATION_CLAIM");
   if (MEMORY_DELETED_CLAIM.test(text) && !toolSucceeded(sources, "forget_memory", "deleted")) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };
 }
