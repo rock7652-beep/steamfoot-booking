@@ -154,8 +154,9 @@ const DONE_CLAIM = new RegExp([
 // Claims that the customer was handed to a person or the store was told.
 // Also 「已幫您把(需求/意願…)轉給門市」 (up to 20 characters between 把 and the verb) and 「已轉請／已請門市確認」.
 const RELAY_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,20})?(?:轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄給|轉請|請(?:店長|門市|專人|人員|[^。！？\n]{0,6}店))(?:店長|門市|真人|專人|人員)?/;
-// 「已幫您轉接真人／已轉給專人」: a handover to a person, which only the handover tool backs.
-const HANDOVER_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,20})?(?:轉接|轉給|轉交)(?:給)?(?:真人|專人|門市人員|客服人員)/;
+// A handover of the conversation to a person (「已幫您轉接真人」「已轉給專人」), which only the handover tool backs. A request
+// handed to the store staff (「已幫您把退款需求轉給門市人員」) is a relay, checked by RELAY_CLAIM (Codex P2).
+const HANDOVER_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,20})?轉接|已(?:經)?(?:為|幫|替)?[您你]?(?:轉給|轉交)(?:給)?(?:真人|專人)/;
 // The model's own data labels and tool names are never shown to a customer: a reply about missing information
 // says so in plain words (「沒有核准資料」 contradicted the store's own LINE auto-reply in the 六色汗 case).
 const INTERNAL_TERM = /核准(?:資料|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;

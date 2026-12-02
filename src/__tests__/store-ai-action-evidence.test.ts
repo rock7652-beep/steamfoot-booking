@@ -71,6 +71,10 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已幫您轉接真人。", [recorded])).toThrow("OPERATION_CLAIM");
     expect(parse("已幫您把需求轉給門市，門市確認後會回覆您。", [recorded])).not.toBeNull();
     expect(parse("已幫您轉接真人，門市人員會接手。", [handed])).not.toBeNull();
+    // A request handed to the staff is a relay, not a conversation handover (Codex P2).
+    expect(parse("已幫您把退款需求轉給門市人員，門市確認後會回覆您。", [recorded])).not.toBeNull();
+    expect(() => parse("已轉給專人。", [recorded])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已幫您把對話轉接給門市人員。", [recorded])).toThrow("OPERATION_CLAIM");
   });
 
   it("the store's executed actions (H) back only their own kind and target", () => {
