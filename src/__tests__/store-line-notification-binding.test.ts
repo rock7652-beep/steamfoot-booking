@@ -9,7 +9,7 @@ beforeEach(()=>{vi.resetAllMocks();m.find.mockResolvedValueOnce(row).mockResolve
 it('binds the code-selected shared-account store, retaining unrelated preferences',async()=>{
  const result=await bindStoreLineNotificationRecipient(input);expect(result.storeId).toBe('b');expect(result.reply).toContain('已綁定成功');
  expect(m.find.mock.calls[0][0].where).toEqual({storeId:{in:['a','b']},bindingCode:'ABCDEF1234'});
- expect(m.update).toHaveBeenCalledWith({where:expect.objectContaining({id:'recipient-b',storeId:'b',bindingCode:'ABCDEF1234',lineUserId:null,linkedAt:null}),data:{lineUserId:'verified-line-subject',bindingCode:null,bindingCodeExpiresAt:null,linkedAt:expect.any(Date),isActive:true}});
+ expect(m.update).toHaveBeenCalledWith({where:expect.objectContaining({id:'recipient-b',storeId:'b',bindingCode:'ABCDEF1234',lineUserId:null,linkedAt:null}),data:{lineUserId:'verified-line-subject',bindingCode:null,bindingCodeExpiresAt:null,linkedAt:expect.any(Date),isActive:true,staffId:undefined,bindingStaffId:null}});
 });
 it.each(['missing','expired','occupied','claimed','race'])('does not falsely enable a %s binding',async mode=>{
  m.find.mockReset();m.find.mockResolvedValueOnce(mode==='missing'?null:mode==='expired'?{...row,bindingCodeExpiresAt:new Date(0)}:mode==='claimed'?{...row,lineUserId:'other'}:row).mockResolvedValueOnce(mode==='occupied'?{id:'other'}:null);

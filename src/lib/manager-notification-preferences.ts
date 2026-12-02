@@ -47,13 +47,23 @@ export const MANAGER_NOTIFICATION_OPTIONS = [
     group: "店務提醒",
     description: "每天上午 9 點，有待處理事項才通知。",
   },
+  {
+    key: "managerReport",
+    label: "AI 數位店長日報",
+    group: "店務提醒",
+    description: "每天上午 9 點，彙整昨日營運、今日預約、顧客需求、方案到期與 AI 數位管家成果；內容依此人員的後台權限顯示，與每日待辦分開。",
+  },
 ] as const;
+/** Preferences that start off until the recipient turns them on. */
+const OFF_BY_DEFAULT: readonly string[] = ["incomplete", "managerReport"];
 export type ManagerPreferenceKey =
   (typeof MANAGER_NOTIFICATION_OPTIONS)[number]["key"];
 export type ManagerPreferences = Record<ManagerPreferenceKey, boolean>;
 /** Only expose events whose course data adapters are connected. */
-export function managerNotificationOptions(course = false, beauty = false) {
-  return MANAGER_NOTIFICATION_OPTIONS.filter(option => !beauty || ["sameDay", "trial", "payment", "incomplete", "digest"].includes(option.key)).filter(option => !course || (option.key !== "trial" && option.key !== "vip")).map(option => {
+/** managerReport: the store's AI 數位店長日報 is available (steamfoot store whose store AI is live); hidden otherwise. */
+export function managerNotificationOptions(course = false, beauty = false, managerReport = false) {
+  return MANAGER_NOTIFICATION_OPTIONS.filter(option => option.key !== "managerReport" || (managerReport && !course && !beauty))
+    .filter(option => !beauty || ["sameDay", "trial", "payment", "incomplete", "digest"].includes(option.key)).filter(option => !course || (option.key !== "trial" && option.key !== "vip")).map(option => {
     if (beauty && option.key === "incomplete") return { ...option, description: "實際服務結束一小時後仍未完成才提醒，不會自動扣次或完成服務。" };
     if (beauty && option.key === "digest") return { ...option, description: "每天上午 9 點，有待核帳方案或昨日未完成服務才通知。" };
     if (!course) return option;
@@ -78,7 +88,7 @@ export function managerPreferences(
         ? sameDay
         : typeof p[o.key] === "boolean"
           ? p[o.key]
-          : o.key !== "incomplete",
+          : !OFF_BY_DEFAULT.includes(o.key),
     ]),
   ) as ManagerPreferences;
 }
@@ -96,4 +106,5 @@ export const MANAGER_EVENT_PREFERENCE: Record<string, ManagerPreferenceKey> = {
   TRANSFER_PENDING_CONFIRMATION: "payment",
   INCOMPLETE_SERVICE_REMINDER: "incomplete",
   DAILY_ACTION_DIGEST: "digest",
+  STORE_MANAGER_REPORT: "managerReport",
 };

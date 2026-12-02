@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { managerNotificationPreviewSamples } from "./manager-notification-preview";
 
 describe("manager notification preview inventory", () => {
-  it("covers all ten steamfoot events (incl. AI-relayed customer needs) with usable card contents", () => {
+  it("covers all eleven steamfoot events (incl. AI-relayed customer needs and the AI store manager report) with usable card contents", () => {
     const samples = managerNotificationPreviewSamples();
-    expect(samples).toHaveLength(10);
-    expect(new Set(samples.map(sample => sample.key)).size).toBe(10);
+    expect(samples).toHaveLength(11);
+    expect(new Set(samples.map(sample => sample.key)).size).toBe(11);
     for (const sample of samples) {
       expect(sample.title).toBeTruthy();
       expect(sample.details.length).toBeGreaterThan(0);

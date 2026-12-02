@@ -70,7 +70,12 @@ export async function readSteamReminderPanel(params: ReminderParams, expectedSto
     ? null
     : timing.measure("line-health", () => getCurrentLineOfficialAccountStatus().catch(() => null));
 const contentRequest = (async () => {
- if (activeTab === "manager") return { kind: "manager" as const, recipients: await timing.measure("recipients", listStoreLineNotificationRecipients) };
+ if (activeTab === "manager") {
+   const [recipients, managerReport] = await Promise.all([timing.measure("recipients", listStoreLineNotificationRecipients),
+     // AI 數位店長日報: offered only where the store's AI is live (HQ grant and store switch); hidden otherwise.
+     import("@/server/services/store-manager-report").then((m) => m.storeManagerReportEnabled(storeId)).catch(() => false)]);
+   return { kind: "manager" as const, recipients, managerReport };
+ }
  if (activeTab === "logs") return { kind: "logs" as const, logs: await listNotificationCenterLogs(params) };
  const [workOrderEnabled] = await pendingSettings;
     const [state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, activationEnabled] =

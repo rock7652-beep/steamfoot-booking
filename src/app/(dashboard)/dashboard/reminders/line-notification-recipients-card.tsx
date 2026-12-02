@@ -12,6 +12,7 @@ import {
   createStoreLineNotificationRecipient,
   resumeStoreLineNotificationRecipient,
   removeStoreLineNotificationRecipient,
+  confirmStoreLineNotificationRecipientStaff,
 } from "@/server/actions/store-line-notification-recipients";
 import {
   managerPreferences,
@@ -26,22 +27,26 @@ type Recipient = {
   sameDayBookingEnabled: boolean;
   preferences: unknown;
   legacyStaffId?: string | null;
+  /** The confirmed back-office account (AI 數位店長日報 follows its permissions). */
+  staffName?: string | null;
 };
-function BindingInstructions({ url }: { url: string }) {
+function BindingInstructions({ url, confirming = false }: { url: string; confirming?: boolean }) {
   const parsed = new URL(url);
   const basicId = decodeURIComponent(parsed.pathname.split("/")[3] || "");
   const message = decodeURIComponent(parsed.search.slice(1));
   return <div className="my-3 space-y-2 rounded-lg bg-earth-50 p-4 text-sm" role="status">
-    <p>請使用要接收通知的 LINE 帳號，搜尋並加入本店官方帳號 <strong>{basicId}</strong>，再傳送下方訊息。</p>
+    <p>{confirming ? <>請用目前接收這位人員通知的 LINE，向本店官方帳號 <strong>{basicId}</strong> 傳送下方訊息，確認是您本人。</>
+      : <>請使用要接收通知的 LINE 帳號，搜尋並加入本店官方帳號 <strong>{basicId}</strong>，再傳送下方訊息。</>}</p>
     <p className="break-all font-medium" tabIndex={0}>{message}</p>
     <button type="button" className="rounded-lg border border-primary-200 px-3 py-2 text-primary-800" onClick={async () => { try { await navigator.clipboard.writeText(message); toast.success("已複製綁定訊息"); } catch { toast.error("無法自動複製，請手動選取上方訊息。"); } }}>複製綁定訊息</button>
     <p>收到綁定成功回覆後，回到此頁重新整理。此訊息只能由本人使用，請勿轉傳。</p>
   </div>;
 }
-function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = false, readOnly = false }: { item: Recipient; storeId: string; onConfirmed: (id: string, key: string, enabled: boolean) => void; course?: boolean; beauty?:boolean;readOnly?:boolean }) {
+function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = false, readOnly = false, managerReport = false }: { item: Recipient; storeId: string; onConfirmed: (id: string, key: string, enabled: boolean) => void; course?: boolean; beauty?:boolean;readOnly?:boolean;managerReport?:boolean }) {
   const mutation = useKeyedReminderMutation();
   const [bindingPending,startBinding]=useTransition();
   const [bindingUrl,setBindingUrl]=useState<string | null>(null);
+  const [confirmUrl,setConfirmUrl]=useState<string | null>(null);
   const pending = mutation.pending||bindingPending;
   useSettingsPanelGuard(false, pending);
   const [saved, setSaved] = useState("");
@@ -50,7 +55,7 @@ function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = fa
     return { ...current, preferences: { ...managerPreferences(current.preferences, current.sameDayBookingEnabled), [change.key]: change.enabled }, ...(change.key === "sameDay" ? { sameDayBookingEnabled: change.enabled } : {}) };
   });
   const p = managerPreferences(display.preferences, display.sameDayBookingEnabled);
-  const options = managerNotificationOptions(course,beauty);
+  const options = managerNotificationOptions(course,beauty,managerReport);
   function save(key: string, action: () => Promise<{ success: boolean; error?: string }>, enabled?: boolean) {
     setSaved("");
     const previous = key === "active" ? display.isActive : p[key as keyof typeof p];
@@ -69,6 +74,7 @@ function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = fa
             <span>{item.linkedAt ? "LINE 已綁定" : "等待 LINE 綁定"}</span>
             <span>{display.isActive && item.linkedAt ? `已開啟 ${options.filter(option => p[option.key]).length} 項提醒` : !item.linkedAt ? "綁定後可接收" : "已暫停 · 保留設定"}</span>
             {item.legacyStaffId && <span>沿用原負責顧客範圍</span>}
+            {managerReport && item.linkedAt && <span>{item.staffName ? `後台人員：${item.staffName}` : "尚未確認後台人員"}</span>}
             <span role="status">{pending ? "儲存中…" : saved}</span>
           </div>
         </div>
@@ -80,6 +86,7 @@ function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = fa
               onChange={e => { const on = e.target.checked; save("active", () => saveManagerNotification(storeId, item.id, "active", on), on); }}
               className={notificationSwitchClass} />
           </label>
+          {managerReport&&item.linkedAt&&!item.staffName&&!readOnly&&<button type="button" disabled={pending} className="min-h-11 rounded-lg border border-primary-200 px-3 text-sm text-primary-800 disabled:opacity-50" onClick={()=>startBinding(async()=>{try{const result=await confirmStoreLineNotificationRecipientStaff(item.id,storeId);if(result.success)setConfirmUrl(result.data.bindUrl);else toast.error(result.error);}catch{toast.error("連線未完成，請稍後重試。");}})}>{bindingPending?"開啟中…":"確認本人帳號"}</button>}
           {!item.linkedAt&&!readOnly&&<button type="button" disabled={pending} className="min-h-11 rounded-lg border border-primary-200 px-3 text-sm text-primary-800 disabled:opacity-50" onClick={()=>startBinding(async()=>{try{const result=await resumeStoreLineNotificationRecipient(item.id,storeId);if(result.success)setBindingUrl(result.data.bindUrl);else toast.error(result.error);}catch{toast.error("連線未完成，請稍後重試。");}})}>{bindingPending?"開啟中…":"繼續綁定"}</button>}
           {!readOnly&&<details className="relative">
             <summary className="flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg text-sm" aria-label={`${item.displayName} 更多操作`}>⋯</summary>
@@ -90,9 +97,10 @@ function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = fa
       </div>
       {!item.linkedAt&&<p className="py-2 text-sm text-earth-600">點選「繼續綁定」取得步驟與綁定訊息；收到綁定成功回覆後，重新整理此頁。</p>}
       {bindingUrl && !item.linkedAt && <BindingInstructions url={bindingUrl}/>}
+      {confirmUrl && item.linkedAt && !item.staffName && <BindingInstructions url={confirmUrl} confirming/>}
       <div className="mt-3">
        <ReminderSettingsList label={`${item.displayName} 的通知設定`}>
-        {options.map(o=><ReminderSettingRow key={o.key} title={o.label} description={o.description} action="預覽" pending={mutation.isPending(o.key)} error={mutation.errors[o.key]} control={<><span className="text-sm text-earth-500">{mutation.isPending(o.key)?'儲存中…':p[o.key]?'開啟':'關閉'}</span><input aria-label={`${item.displayName} ${o.label}`} type="checkbox" role="switch" className={notificationSwitchClass} checked={p[o.key]} disabled={readOnly||mutation.isPending(o.key)||mutation.isPending('active')||mutation.isPending('remove')||!display.isActive||!item.linkedAt} aria-busy={mutation.isPending(o.key)} onChange={e=>{const on=e.target.checked;save(o.key,()=>saveManagerNotification(storeId,item.id,o.key,on),on);}}/></>}><ManagerNotificationPreview kind={o.key} course={course} beauty={beauty}/></ReminderSettingRow>)}
+        {options.map(o=><ReminderSettingRow key={o.key} title={o.label} description={o.key==="managerReport"&&!item.staffName?`${o.description}（需先由本人點選「確認本人帳號」）`:o.description} action="預覽" pending={mutation.isPending(o.key)} error={mutation.errors[o.key]} control={<><span className="text-sm text-earth-500">{mutation.isPending(o.key)?'儲存中…':p[o.key]?'開啟':'關閉'}</span><input aria-label={`${item.displayName} ${o.label}`} type="checkbox" role="switch" className={notificationSwitchClass} checked={p[o.key]} disabled={readOnly||mutation.isPending(o.key)||mutation.isPending('active')||mutation.isPending('remove')||!display.isActive||!item.linkedAt||(o.key==="managerReport"&&!item.staffName&&!p[o.key])} aria-busy={mutation.isPending(o.key)} onChange={e=>{const on=e.target.checked;save(o.key,()=>saveManagerNotification(storeId,item.id,o.key,on),on);}}/></>}><ManagerNotificationPreview kind={o.key} course={course} beauty={beauty}/></ReminderSettingRow>)}
        </ReminderSettingsList>
       </div>
       {(mutation.errors.active || mutation.errors.remove) && <p role="alert" className="mt-2 text-sm text-red-700">{mutation.errors.active || mutation.errors.remove}</p>}
@@ -107,6 +115,7 @@ export function LineNotificationRecipientsCard({
   bindingUnavailable,
   showHeading = true,
   readOnly = false,
+  managerReport = false,
 }: {
   recipients: Recipient[];
   storeId: string;
@@ -115,6 +124,8 @@ export function LineNotificationRecipientsCard({
   bindingUnavailable?: string;
   showHeading?: boolean;
   readOnly?: boolean;
+  /** AI 數位店長日報 is available here (steamfoot store whose store AI is live). */
+  managerReport?: boolean;
 }) {
   const router = useRouter();
   const [newBindingUrl, setNewBindingUrl] = useState<string | null>(null);
@@ -154,7 +165,7 @@ export function LineNotificationRecipientsCard({
       ) : null}
       {recipients.length === 0 && (
         <p className="rounded-lg bg-earth-50 p-3 text-sm text-earth-600">
-          尚未綁定通知人員。{!readOnly && <>完成綁定後，即可設定總開關與 {managerNotificationOptions(course,beauty).length} 項個別提醒。</>}
+          尚未綁定通知人員。{!readOnly && <>完成綁定後，即可設定總開關與 {managerNotificationOptions(course,beauty,managerReport).length} 項個別提醒。</>}
         </p>
       )}
       {recipients.length > 0 && <>
@@ -169,7 +180,7 @@ export function LineNotificationRecipientsCard({
         </div>
         <p className="text-xs text-earth-500" role="status">符合 {filtered.length} 位收件人</p>
 </div></details>
-        {recipients.map(item=><div key={item.id} hidden={selectedId!==item.id}><RecipientCard beauty={beauty} readOnly={readOnly} storeId={storeId} onConfirmed={confirm} course={course} item={item}/></div>)}
+        {recipients.map(item=><div key={item.id} hidden={selectedId!==item.id}><RecipientCard beauty={beauty} readOnly={readOnly} storeId={storeId} onConfirmed={confirm} course={course} item={item} managerReport={managerReport}/></div>)}
         {!filtered.length && <div className="rounded-xl border border-earth-200 bg-white p-5 text-sm text-earth-500">沒有符合條件的人員。<button type="button" onClick={() => { setQuery(""); setStatus("ALL"); setRoleFilter(""); }} className="ml-3 text-primary-700 underline">清除篩選</button></div>}
 
       </>}

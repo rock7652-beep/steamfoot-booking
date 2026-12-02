@@ -39,6 +39,19 @@ export async function countYesterdayIncompleteServices(
   });
 }
 
+/** AI 數位店長日報 for one store (stores whose store AI is live): one report, rendered per recipient. */
+async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date) {
+  try {
+    const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+    if (!(await storeManagerReportEnabled(storeId))) return;
+    const report = await buildStoreManagerReport(storeId, now);
+    // The per-recipient log (store, recipient, eventKey) keeps a re-run from sending the same day's report twice.
+    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: `store-manager-report:${storeId}:${today}`, storeId, storeSlug, report });
+  } catch (error) {
+    console.error("[DailyActionDigest] store manager report failed", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
+  }
+}
+
 export async function runDailyActionDigest(now = new Date()): Promise<DailyActionDigestResult> {
  const acceptance=digitalManagerCronPreviewScope();
  now=acceptance?.now??now;
@@ -97,21 +110,11 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         }),
       ]);
 
-      // AI 數位店長 1.0 (E): stores whose store AI is live also get the read-only operations report, every day.
-      // A failure here never blocks the existing to-do digest.
-      const managerReport = await (async () => {
-        try {
-          const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
-          if (!(await storeManagerReportEnabled(store.id))) return null;
-          // Built once; each recipient sees only what their own role and permissions allow (see notifyStoreManagerOnLine).
-          return await buildStoreManagerReport(store.id, now);
-        } catch (error) {
-          console.error("[DailyActionDigest] store manager report failed", { storeId: store.id, error: error instanceof Error ? error.message : "Unknown error" });
-          return null;
-        }
-      })();
+      // AI 數位店長日報: its own notification and preference (default off), sent every day to recipients who turned it
+      // on, independent of whether there are to-dos. A failure here never blocks the to-do digest.
+      await sendStoreManagerReport(store.id, store.slug, todayTW, now);
 
-      if (pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0 && !managerReport) {
+      if (pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0) {
         result.storesSkipped += 1;
         continue;
       }
@@ -150,7 +153,6 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         incompleteServiceCount,
         waitingSupportCount,
         waitingSupportDetails: waitingSupportLeads.map((lead) => ({ name: lead.customerDisplayName ?? lead.customerReference ?? "未辨識顧客", provider: lead.conversation.provider, lastMessageAt: lead.lastMessageAt })),
-        ...(managerReport ? { managerReport } : {}),
       });
 
       if (delivery.status === "sent") {
