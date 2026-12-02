@@ -96,12 +96,18 @@ export async function runStoreAiTrial(input: {
     // below the limit (Codex P1). A turn that crashed stops being reserved after two minutes.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
     const policy = aiOperatingPolicy(env);
-    const finished = (await tx.storeAiTrialLog.groupBy({ by: ["model"],
-      where: { storeId, createdAt: { gte: today.start, lte: today.end }, outcome: { not: "PENDING" } },
-      _sum: { inputTokens: true, outputTokens: true } }))
-      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, row._sum.inputTokens ?? 0, row._sum.outputTokens ?? 0)) || 0), 0);
-    const inFlight = await tx.storeAiTrialLog.count({ where: { storeId, outcome: "PENDING",
-      createdAt: { gte: new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS)) } } });
+    // Finished costs and in-flight reservations come from one statement (one snapshot): a turn finishing between two
+    // separate reads would otherwise be counted in neither (Codex P2).
+    const cutoff = new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS));
+    const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null; turns: bigint | number }[]>`
+      SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns
+      FROM public."StoreAiTrialLog"
+      WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
+        AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
+      GROUP BY model, outcome = 'PENDING'`;
+    const finished = usage.filter((row) => !row.pending)
+      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0))) || 0), 0);
+    const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
     const spent = finished + inFlight * (worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS);
     if (spent >= policy.storeDailyCostMicros) {
       console.warn(JSON.stringify({ event: "store_ai_daily_cost_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));

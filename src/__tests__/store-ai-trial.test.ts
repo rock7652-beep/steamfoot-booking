@@ -88,10 +88,11 @@ function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?
   const db = {
     $transaction: async (fn: (tx: unknown) => unknown) => fn({
       $executeRaw: vi.fn(async () => 0),
+      // Today's finished usage and in-flight turns, for the store daily cost limit (AI Native Framework A).
+      $queryRaw: vi.fn(async () => opts.spentInputTokens
+        ? [{ model: "gpt-6-luna", pending: false, input: BigInt(opts.spentInputTokens), output: BigInt(0), turns: BigInt(1) }] : []),
       storeAiTrialLog: {
         count: async () => opts.used ?? 0,
-        // Today's usage by model, for the store daily cost limit (AI Native Framework A).
-        groupBy: async () => opts.spentInputTokens ? [{ model: "gpt-6-luna", _sum: { inputTokens: opts.spentInputTokens, outputTokens: 0 } }] : [],
         create: async ({ data }: { data: Record<string, unknown> }) => { logs.push({ id: "log-1", ...data }); return { id: "log-1" }; },
       },
     }),
