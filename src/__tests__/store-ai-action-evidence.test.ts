@@ -79,7 +79,9 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("門市已幫您取消 12/3 14:00 的預約。", [actions])).not.toBeNull();
     expect(() => parse("門市已幫您取消 12/4 的預約。", [actions])).toThrow("OPERATION_CLAIM");
     expect(() => parse("門市已幫您預約 12/3 14:00。", [actions])).toThrow("OPERATION_CLAIM");
-    // Counts such as 「剩 5/10 堂」 are not dates.
+    // Counts such as 「剩 5/10 堂」 are not dates, also within the claim's own clause and with a space (Codex P2).
+    expect(parse("已為您取消 12/3 14:00 的預約（方案剩 5/10 堂）。", [actions])).not.toBeNull();
+    expect(parse("已為您取消 12/3 14:00 的預約（方案剩 5/10堂）。", [actions])).not.toBeNull();
     expect(parse("門市已幫您取消 12/3 14:00 的預約，方案剩 5/10 堂。", [actions])).not.toBeNull();
   });
 });

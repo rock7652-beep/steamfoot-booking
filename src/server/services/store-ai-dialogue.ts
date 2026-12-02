@@ -69,7 +69,7 @@ type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set
 /** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
 function targetsIn(text: string) {
   const dates = new Set<string>();
-  for (const m of text.matchAll(/(?:(\d{4})[-/年])?(\d{1,2})[-/月](\d{1,2})(?:日|號)?(?![\d堂位次人張])/g)) {
+  for (const m of text.matchAll(/(?:(\d{4})[-/年])?(\d{1,2})[-/月](\d{1,2})(?:日|號)?(?!\d)(?!\s*[堂位次人張])/g)) {
     if (Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[3]) >= 1 && Number(m[3]) <= 31) dates.add(`${Number(m[2])}-${Number(m[3])}`);
   }
   const times = new Set<string>();
