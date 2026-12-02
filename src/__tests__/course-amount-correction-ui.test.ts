@@ -61,3 +61,13 @@ it('shows and retains the original attribution when it is absent from current st
  await act(async()=>button('儲存更正').click());
  expect(m.edit).toHaveBeenCalledWith(expect.objectContaining({price:7000,revenueStaffId:'historical-staff'}));
 });
+
+it('closes the old detail after an authoritative monetary correction instead of displaying stale amounts',async()=>{
+ const closed=vi.fn();
+ await act(async()=>root.render(createElement(CourseTransactionActions,{initialOpen:true,onClosed:closed,order,allocationSummary:"",canEdit:true,canVoid:true,canRefund:false,canConfirm:false,staffOptions:[]})));
+ await act(async()=>button('更正').click());
+ await change(host.querySelector('input[type="number"]')!,'7000');
+ await change([...host.querySelectorAll('textarea')].at(-1)!,'原金額登錯');
+ await act(async()=>button('儲存更正').click());
+ expect(closed).toHaveBeenCalledOnce();expect(host.querySelector('input')).toBeNull();expect(host.textContent).not.toContain('原實付金額');expect(m.refresh).toHaveBeenCalledOnce();
+});

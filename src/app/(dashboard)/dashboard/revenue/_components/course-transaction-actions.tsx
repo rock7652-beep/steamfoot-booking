@@ -70,7 +70,7 @@ export function CourseTransactionActions({ source,quiet=false, initialOpen=false
         if (!result.success) {setMessageFailed(true); const unknown="uncertain" in result&&result.uncertain===true;setUncertain(unknown);if(!unknown)frozen.current=null;setMessage(result.error??"操作失敗");return; }
         frozen.current=null;setUncertain(false);
         if("syncWarning" in result&&result.syncWarning){setMessage("已儲存，畫面待同步；請重新整理核對。");return;}
-        setMessage(action === "refund" ? cardBased?"退款已登錄，方案已停用。":"退款已登錄。" : action === "void" ? source?.restoreService?"收款已作廢，請核對更新後的服務狀態。":"交易已作廢，額度與收款紀錄已沖銷。" : action === "edit" ? "已儲存交易更正。" : "已核帳並發卡。"); setMode("detail"); publishMusicFinanceChange(); onUpdated?.(); router.refresh();
+        setMessage(action === "refund" ? cardBased?"退款已登錄，方案已停用。":"退款已登錄。" : action === "void" ? source?.restoreService?"收款已作廢，請核對更新後的服務狀態。":"交易已作廢，額度與收款紀錄已沖銷。" : action === "edit" ? "已儲存交易更正。" : "已核帳並發卡。"); setMode("detail"); if(monetaryEdit&&!source){setOpen(false);onClosed?.();} publishMusicFinanceChange(); onUpdated?.(); router.refresh();
       } catch {setMessageFailed(true); if(source||monetaryEdit)setUncertain(true);setMessage("送出失敗，已保留內容；請稍後重試。"); }
     });
   }
