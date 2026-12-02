@@ -22,7 +22,8 @@ import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources } from "./store-ai-line-guidance";
-import { CUSTOMER_REQUEST_CATEGORIES, describeOpenCustomerRequests, listOpenCustomerRequests, relayCustomerRequest,
+import { actionsAfter, recentStoreActionsForCustomer, storeActionSources } from "./store-ai-store-actions";
+import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
 const STATE_TTL_MS = 30 * 60_000;
@@ -197,10 +198,16 @@ export async function handleStoreAiLineText(input: {
   // recorded as a reminder item; the AI keeps serving. Different needs stay separate items.
   const requester = { requesterKey: scopeKey, member: customer ? { customerId: customer.id, userId: customer.userId, name: customer.name } : null };
   const openRequests = await listOpenCustomerRequests(storeId, scopeKey, database).catch(() => []);
+  // Human-AI Context Sharing (H): what the store executed in the system for this verified member, and needs the
+  // store closed recently. Read-only from existing records; fail-closed (nothing shown) on any error.
+  const doneRequests = await listRecentlyDoneCustomerRequests(storeId, scopeKey, database).catch(() => []);
+  const storeActions = customer
+    ? await recentStoreActionsForCustomer({ storeId, customerId: customer.id, database }).catch(() => [])
+    : [];
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   channelTools.push({
     name: "relay_customer_request",
-    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（包括顧客表達不滿）、其他要門市確認的事。顧客沒有明確要求真人對話時，用此工具而不是真人客服。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用。顧客只是詢問資訊（時間、地點、公休、價格、活動內容）時依資料回答，不要用此工具；資料不一致時也不要用，除非顧客要求門市回覆他。同一件需求的補充或變更，帶 updatesRequestId（見「顧客尚未處理的需求」）更新原需求；不同需求不要帶。",
+    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（包括顧客表達不滿）、其他要門市確認的事。顧客沒有明確要求真人對話時，用此工具而不是真人客服。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用。顧客只是詢問資訊（時間、地點、公休、價格、活動內容）時依資料回答，不要用此工具；資料不一致時也不要用，除非顧客要求門市回覆他。同一件需求的補充或變更，帶 updatesRequestId（見「顧客的需求與處理狀態」中尚未結案的需求）更新原需求；已結案的需求與不同需求不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
         category: { type: "string", enum: categories, description: "EVENT_SIGNUP 活動報名、PROMOTION 優惠詢問、SPECIAL_REQUEST 特殊需求、REFUND_OR_COMPLAINT 退費或客訴、OTHER 其他" },
@@ -226,7 +233,10 @@ export async function handleStoreAiLineText(input: {
   // the buttons are, so it can understand a tap and point to the menu. Fail-closed: no guidance on any error.
   const guidance = await loadLineGuidance(storeId, { database, lineFetch: input.lineFetch }).catch(() => []);
   const contextSources = [
-    ...(openRequests.length ? [{ id: "customer-requests", title: "顧客尚未處理的需求", text: describeOpenCustomerRequests(openRequests) }] : []),
+    ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
+      text: describeCustomerRequestsWithActions(openRequests, doneRequests,
+        (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text)) }] : []),
+    ...storeActionSources(storeActions),
     ...lineGuidanceSources(guidance, text),
     ...pendingQuestionSources(input.pendingQuestion),
   ];
