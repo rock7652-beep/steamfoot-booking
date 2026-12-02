@@ -54,8 +54,11 @@ export async function correctCoursePurchaseAmount(tx: Prisma.TransactionClient, 
         throw new AppError("CONFLICT", "原收款紀錄不一致，尚未更正");
     if (cash[0].paymentMethod === "CASH")
         await lockCashDay(tx, actor.storeId, cash[0].entryDate, { requireOpen: true, allowClosedSupplement: true });
+    // Correct a receipt without replacing an independently agreed tuition/discount basis.
+    const correctedListPrice = receipt || order.listPrice !== null && order.listPrice !== order.price
+        ? order.listPrice ?? input.price : input.price;
     const developer = Math.min(input.price, order.developerProfitSnapshot ?? 0);
-    await tx.coursePurchase.update({ where: { id: purchaseId }, data: { ...(input.price===0?{paymentMethod:"DISCOUNT"}:order.paymentMethod==="DISCOUNT"?{paymentMethod:"OTHER"}:{}),price: input.price, listPrice: input.price, discountKind: "AMOUNT", discountValue: 0, storeCostSnapshot: input.price - developer, developerProfitSnapshot: developer } });
+    await tx.coursePurchase.update({ where: { id: purchaseId }, data: { ...(input.price===0?{paymentMethod:"DISCOUNT"}:order.paymentMethod==="DISCOUNT"?{paymentMethod:"OTHER"}:{}),price: input.price, listPrice: correctedListPrice, discountKind: "AMOUNT", discountValue: Math.max(0,correctedListPrice-input.price), storeCostSnapshot: input.price - developer, developerProfitSnapshot: developer } });
     await tx.$executeRaw `UPDATE "CashbookEntry" SET amount=${correctedAmount},"updatedAt"=now() WHERE "storeId"=${actor.storeId} AND id=${cashId}`;
     if (receipt) {
         const terms = await tx.$queryRaw<Array<{
@@ -69,7 +72,7 @@ export async function correctCoursePurchaseAmount(tx: Prisma.TransactionClient, 
         await tx.$executeRaw`
           UPDATE "CourseCompensationSnapshot" snap
           SET rule=snap.rule || jsonb_build_object('recalculatedCardUnitPrices',
-            COALESCE(snap.rule->'recalculatedCardUnitPrices','{}'::jsonb) || jsonb_build_object(${order.cardId}::text,${input.price}::numeric/${order.points}::numeric))
+            COALESCE(snap.rule->'recalculatedCardUnitPrices','{}'::jsonb) || jsonb_build_object(${order.cardId}::text,${correctedListPrice}::numeric/${order.points}::numeric))
           WHERE snap."storeId"=${actor.storeId} AND EXISTS (
             SELECT 1 FROM "CourseBooking" b WHERE b."storeId"=snap."storeId" AND b."sessionId"=snap."sessionId" AND b."cardId"=${order.cardId})`;
     }
@@ -85,5 +88,5 @@ export async function correctCoursePurchaseAmount(tx: Prisma.TransactionClient, 
     INSERT INTO "AuditLog" (id,"actorUserId","storeId",module,"targetType","targetId",action,summary,"beforeJson","afterJson")
     VALUES (${crypto.randomUUID()},${actor.userId},${actor.storeId},'COURSE','CoursePurchase',${purchaseId},'CORRECT_AMOUNT',${reason},
       ${JSON.stringify({ price: order.price, listPrice: order.listPrice, storeCostSnapshot: order.storeCostSnapshot, developerProfitSnapshot: order.developerProfitSnapshot, cashId, receiptAmount: previousAmount })}::jsonb,
-      ${JSON.stringify({ price: input.price, listPrice: input.price, storeCostSnapshot: input.price - developer, developerProfitSnapshot: developer, cashId, receiptAmount: correctedAmount })}::jsonb)`;
+      ${JSON.stringify({ price: input.price, listPrice: correctedListPrice, storeCostSnapshot: input.price - developer, developerProfitSnapshot: developer, cashId, receiptAmount: correctedAmount })}::jsonb)`;
 }

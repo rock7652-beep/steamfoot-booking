@@ -1,5 +1,5 @@
 import "server-only";
-import {toLocalMonthStr} from "@/lib/date-utils";
+import {toLocalMonthStr,todayRange} from "@/lib/date-utils";
 import type { Prisma } from "../../../generated/course-client";
 import { courseChargeSnapshot } from "@/lib/course-charge-settings";
 import { trialFeeBasis } from "@/lib/trial-fee-basis";
@@ -11,11 +11,12 @@ export async function recalculateCourseTrialFees(
   storeId: string,
   basis: z.infer<typeof trialFeeBasis>,
 ) {
+  const effectiveFrom=todayRange().start;
   const sessions = await tx.$queryRaw<Array<{ id: string; startsAt:Date; chargeSnapshot: unknown }>>`
     SELECT s.id, s."startsAt", s."chargeSnapshot"
     FROM "CourseSession" s
     LEFT JOIN "CourseCompensationSnapshot" c ON c."storeId"=s."storeId" AND c."sessionId"=s.id
-    WHERE s."storeId"=${storeId} AND s."cancelledAt" IS NULL
+    WHERE s."storeId"=${storeId} AND s."cancelledAt" IS NULL AND s."startsAt">=${effectiveFrom}
       AND (c.rule IS NULL OR c.rule->>'mode'='SHARE'
         OR c.rule->'planRules' @? '$.* ? (@.mode == "SHARE")'
         OR c.rule->'tuitionRules' @? '$.* ? (@.mode == "SHARE")')

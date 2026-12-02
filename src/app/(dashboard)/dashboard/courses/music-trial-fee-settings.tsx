@@ -31,7 +31,7 @@ export function MusicTrialFeeSettings({storeId,initial,onStatus,onSaved,save=sav
       <legend className="sr-only">體驗課拆帳基準</legend>
       {(['TRIAL_PRICE','REGULAR_PRICE'] as const).map(value=><label key={value} className="flex min-h-11 items-center gap-2"><input type="radio" name="trialFeeBasis" value={value} checked={basis===value} onChange={()=>{setBasis(value);setMessage('');onStatus(value!==saved,false);}}/>{beauty&&value==='REGULAR_PRICE'?'依單次服務原價':musicTrialFeeBasisLabels[value]}</label>)}
     </fieldset>
-    <p className="text-sm text-earth-600">{beauty?'套用新增體驗預約；人員比例依原計酬設定。':'儲存後重算相關體驗課與歷史月結。個別收費設定優先。'}</p>
+    <p className="text-sm text-earth-600">{beauty?'套用新增體驗預約；人員比例依原計酬設定。':'今天起的體驗課生效，舊帳不變。個別收費設定優先。'}</p>
     {message&&<p role="status" className="text-sm">{message}</p>}
     <div className="flex flex-wrap items-center justify-end gap-2">
       <span className="mr-auto text-sm">{mutation.pending?'儲存中…':basis!==saved?'未儲存':''}</span>

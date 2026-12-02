@@ -14,7 +14,7 @@ beforeAll(async () => {
  CREATE TABLE "CourseMusicTuition"("storeId" text,"purchaseId" text,due int);
  CREATE TABLE "CoursePurchaseRefund"("storeId" text,"purchaseId" text,amount int);
  CREATE TABLE "CashbookEntry"(id text,"storeId" text,amount int,"entryDate" date,type text,"paymentMethod" text,"updatedAt" timestamptz);
- CREATE TABLE "CourseBooking"("storeId" text,"sessionId" text,"cardId" text);
+ CREATE TABLE "CourseBooking"("storeId" text,"sessionId" text,"cardId" text,status text);
  CREATE TABLE "CourseSession"(id text,"storeId" text,"startsAt" timestamptz,"chargeSnapshot" jsonb,"cancelledAt" timestamptz);
  CREATE TABLE "CourseCompensationSnapshot"("storeId" text,"sessionId" text,rule jsonb);
  CREATE TABLE "CoursePointCard"(id text,remaining int,"storeId" text,"planId" text);
@@ -60,14 +60,14 @@ beforeEach(async () => {
  INSERT INTO "CoursePointCard" VALUES ('card',9,'store','plan');
  INSERT INTO "CoursePointPlan" VALUES ('plan','store',7000,10,'SESSION');
  INSERT INTO "CourseSession" VALUES ('lesson','store','2026-11-20T11:00Z',NULL,NULL);
- INSERT INTO "CourseBooking" VALUES ('store','lesson','card');
+ INSERT INTO "CourseBooking" VALUES ('store','lesson','card','ATTENDED');
  INSERT INTO "CourseCompensationSnapshot" VALUES ('store','lesson','{"mode":"SHARE","value":50,"recalculatedPlanUnitPrices":{"plan":800}}');`);
 });
 it('corrects original revenue and fee basis together, preserving commission and quota', async () => {
     await correctCoursePurchaseAmount(tx, actor, 'order', { price: 7000, expectedPrice: 8000 }, '金額登錯');
     const row = (await db.query('SELECT price,"listPrice","storeCostSnapshot","developerProfitSnapshot" FROM "CoursePurchase"')).rows[0];
-    expect((await db.query<{rule:{recalculatedCardUnitPrices:Record<string,number>}}>('SELECT rule FROM "CourseCompensationSnapshot"')).rows[0].rule.recalculatedCardUnitPrices.card).toBe(700);
-    expect(row).toEqual({ price: 7000, listPrice: 7000, storeCostSnapshot: 6500, developerProfitSnapshot: 500 });
+    expect((await db.query<{rule:{recalculatedCardUnitPrices:Record<string,number>}}>('SELECT rule FROM "CourseCompensationSnapshot"')).rows[0].rule.recalculatedCardUnitPrices.card).toBe(1500);
+    expect(row).toEqual({ price: 7000, listPrice: 15000, storeCostSnapshot: 6500, developerProfitSnapshot: 500 });
     expect((await db.query('SELECT amount,"entryDate" FROM "CashbookEntry"')).rows).toEqual([{ amount: 7000, entryDate: new Date('2026-11-17') }]);
     expect((await db.query('SELECT remaining FROM "CoursePointCard"')).rows).toEqual([{ remaining: 9 }]);
     expect(refresh).toHaveBeenCalledWith(tx, actor, ['2026-11', '2026-11'], '金額登錯');
@@ -103,16 +103,7 @@ it('updates a single music installment using its original receipt and payment da
     expect((await db.query('SELECT amount FROM "CashbookEntry"')).rows).toEqual([{ amount: 7000 }]);
 });
 
-it('changing a plan price updates its existing sale, calculation basis and original receipt together',async()=>{
- await recalculateCoursePlanPrices(tx,actor,'plan',8000,7000);
- expect((await db.query('SELECT price FROM "CoursePurchase"')).rows).toEqual([{price:7000}]);
- expect((await db.query('SELECT amount FROM "CashbookEntry"')).rows).toEqual([{amount:7000}]);
- const rule=(await db.query<{rule:{recalculatedPlanUnitPrices:Record<string,number>}}>('SELECT rule FROM "CourseCompensationSnapshot"')).rows[0].rule;
- expect(rule.recalculatedPlanUnitPrices.plan).toBe(700);
- expect(refresh).toHaveBeenCalled();
-});
-
-it('changes an unpaid tuition balance without inventing another customer payment',async()=>{
+it('a catalog price change leaves original receipts, quota and partially paid tuition untouched',async()=>{
  await db.exec(`UPDATE "CoursePurchase" SET price=4000,"storeCostSnapshot"=3500;
  DELETE FROM "CashbookEntry";
  INSERT INTO "CashbookEntry" VALUES ('music-receipt:partial','store',4000,'2026-11-17','INCOME','OTHER',now());
@@ -122,14 +113,15 @@ it('changes an unpaid tuition balance without inventing another customer payment
  expect((await db.query('SELECT price FROM "CoursePurchase"')).rows).toEqual([{price:4000}]);
  expect((await db.query('SELECT amount FROM "CashbookEntry"')).rows).toEqual([{amount:4000}]);
  expect((await db.query('SELECT amount FROM "CourseMusicReceipt"')).rows).toEqual([{amount:4000}]);
- expect((await db.query('SELECT due FROM "CourseMusicTuition"')).rows).toEqual([{due:7000}]);
+ expect((await db.query('SELECT due FROM "CourseMusicTuition"')).rows).toEqual([{due:8000}]);
+ expect((await db.query('SELECT remaining FROM "CoursePointCard"')).rows).toEqual([{remaining:9}]);
+ expect(refresh).not.toHaveBeenCalled();
 });
-it('requires sensitive financial authorization before changing existing sale amounts',async()=>{
- await db.exec('BEGIN');
- const authorize=vi.fn().mockRejectedValue(Error('permission denied'));
- await expect(recalculateCoursePlanPrices(tx,actor,'plan',8000,7000,authorize)).rejects.toThrow('permission denied');
- await db.exec('ROLLBACK');
- expect(authorize).toHaveBeenCalledOnce();
- expect((await db.query('SELECT price FROM "CoursePurchase"')).rows).toEqual([{price:8000}]);
- expect((await db.query('SELECT * FROM "AuditLog"')).rows).toEqual([]);
+
+it('corrects a mistyped undiscounted original fee basis together with the receipt',async()=>{
+ await db.exec('UPDATE "CoursePurchase" SET "listPrice"=8000');
+ await correctCoursePurchaseAmount(tx,actor,'order',{price:7000,expectedPrice:8000},'原價登錯');
+ expect((await db.query('SELECT price,"listPrice" FROM "CoursePurchase"')).rows).toEqual([{price:7000,listPrice:7000}]);
+ const row=(await db.query<{rule:{recalculatedCardUnitPrices:{card:number}}}>('SELECT rule FROM "CourseCompensationSnapshot"')).rows[0];
+ expect(row.rule.recalculatedCardUnitPrices.card).toBe(700);
 });

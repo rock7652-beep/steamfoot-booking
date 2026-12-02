@@ -60,7 +60,7 @@ it('adds beauty defaults without recalculating historical appointments',async()=
  }finally{await db.close();}
 });
 
-it('updates inherited course snapshots across confirmed, open and reopened months',async()=>{
+it('updates only inherited trial snapshots from today while preserving historical months',async()=>{
  const db=new PGlite();
  try{
   await db.exec(`
@@ -88,12 +88,12 @@ it('updates inherited course snapshots across confirmed, open and reopened month
   const query=(parts:TemplateStringsArray,...args:unknown[])=>db.query(parts.reduce((sql,part,index)=>sql+(index?`$${index}`:'')+part,''),args);
   const tx={$queryRaw:async (...args:Parameters<typeof query>)=>(await query(...args)).rows,$executeRaw:async (...args:Parameters<typeof query>)=>(await query(...args)).affectedRows};
   const {recalculateCourseTrialFees}=await import('@/server/services/recalculate-course-trial-fees');
-  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','REGULAR_PRICE')).toMatchObject({updated:5,needsReview:1});
-  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','REGULAR_PRICE')).toMatchObject({updated:0,needsReview:1});
+  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','REGULAR_PRICE')).toMatchObject({updated:1,needsReview:0});
+  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','REGULAR_PRICE')).toMatchObject({updated:0,needsReview:0});
   const changed=()=>db.query('SELECT id,"chargeSnapshot" AS snapshot FROM "CourseSession" WHERE "chargeSnapshot" ? \'recalculatedTrialFeeBasis\' ORDER BY id');
-  expect((await changed()).rows).toEqual(['future','legacy-closed','locked','open','reopened'].map(id=>({id,snapshot:{...snapshot,recalculatedTrialFeeBasis:'REGULAR_PRICE'}})));
-  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','TRIAL_PRICE')).toMatchObject({updated:5,needsReview:1});
-  expect((await changed()).rows).toEqual(['future','legacy-closed','locked','open','reopened'].map(id=>({id,snapshot:{...snapshot,recalculatedTrialFeeBasis:'TRIAL_PRICE'}})));
+  expect((await changed()).rows).toEqual(['future'].map(id=>({id,snapshot:{...snapshot,recalculatedTrialFeeBasis:'REGULAR_PRICE'}})));
+  expect(await recalculateCourseTrialFees(tx as unknown as Prisma.TransactionClient,'store','TRIAL_PRICE')).toMatchObject({updated:1,needsReview:0});
+  expect((await changed()).rows).toEqual(['future'].map(id=>({id,snapshot:{...snapshot,recalculatedTrialFeeBasis:'TRIAL_PRICE'}})));
  }finally{await db.close();}
 });
 

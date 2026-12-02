@@ -346,11 +346,7 @@ export async function saveCoursePointPlan(input: unknown) {
       if (!result.count) throw new AppError(expected?"CONFLICT":"NOT_FOUND", expected?"方案已有更新，輸入已保留。請核對目前資料後再編輯。":"找不到本店方案");
       if(previous && previous.price!==data.price){
         const {recalculateCoursePlanPrices}=await import("@/server/services/recalculate-course-plan-prices");
-        await recalculateCoursePlanPrices(tx,{storeId,userId:user.id},planId,previous.price,data.price,async()=>{
-          const {requireWritablePermission}=await import("@/lib/permissions");
-          await requireWritablePermission("transaction.void");
-          await courseManager("transaction.void");
-        });
+        await recalculateCoursePlanPrices(tx,{storeId,userId:user.id},planId,previous.price,data.price);
       }
       if(receipt)return tx.coursePointPlan.findFirstOrThrow({where:{id:planId,storeId}});
     } else

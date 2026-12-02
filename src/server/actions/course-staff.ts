@@ -368,7 +368,7 @@ async function saveCourseStaffWork(input:unknown,receipt?:Omit<ReturnType<typeof
             if(counterpart.user.name!==d.name)await tx.user.update({where:{id:counterpart.userId},data:{name:d.name}});
           }
         }
-        let compensationChanged=false;
+        let compensationChanged=d.defaultClassFee!==undefined && (existing?.courseDefaultClassFee==null?null:Number(existing.courseDefaultClassFee))!==d.defaultClassFee;
         if(d.musicSettings) {
           const before=await tx.$queryRaw<MusicTeacherSettings[]>`SELECT "defaultRatio"::float8 AS "defaultRatio","subjectRules",revision FROM "CourseTeacherCompensationSetting" WHERE "storeId"=${storeId} AND "staffId"=${staffId} FOR UPDATE`;
           if((before[0]?.revision??0)!==d.musicSettings.revision)throw new AppError("CONFLICT","老師拆帳設定已更新，請重新開啟核對");
@@ -380,7 +380,7 @@ async function saveCourseStaffWork(input:unknown,receipt?:Omit<ReturnType<typeof
           const ids=keys.filter(key=>!key.startsWith("plan:"));
           if(ids.length){const subjects=await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM "MusicSubject" WHERE "storeId"=${storeId} AND id=ANY(${ids}::text[])`;if(subjects.length!==ids.length)throw new AppError("FORBIDDEN","科目包含非本店資料");}
           await tx.$executeRaw`INSERT INTO "CourseTeacherCompensationSetting" ("storeId","staffId","defaultRatio","subjectRules",revision) VALUES (${storeId},${staffId},${d.musicSettings.defaultRatio},${JSON.stringify(d.musicSettings.subjectRules)}::jsonb,1) ON CONFLICT ("storeId","staffId") DO UPDATE SET "defaultRatio"=EXCLUDED."defaultRatio","subjectRules"=EXCLUDED."subjectRules",revision="CourseTeacherCompensationSetting".revision+1,"updatedAt"=now()`;
-          await tx.$executeRaw`INSERT INTO "AuditLog" (id,"actorUserId","targetType","targetId",action,"beforeJson","afterJson","createdAt") VALUES (${crypto.randomUUID()},${user.id},'CourseTeacherCompensationSetting',${staffId},'UPDATE',${JSON.stringify(before[0]?{...before[0],staffName:d.name}:null)}::jsonb,${JSON.stringify({...d.musicSettings,staffName:d.name,storeId,scope:"ALL_RELATED_SESSIONS"})}::jsonb,now())`;
+          await tx.$executeRaw`INSERT INTO "AuditLog" (id,"actorUserId","targetType","targetId",action,"beforeJson","afterJson","createdAt") VALUES (${crypto.randomUUID()},${user.id},'CourseTeacherCompensationSetting',${staffId},'UPDATE',${JSON.stringify(before[0]?{...before[0],staffName:d.name}:null)}::jsonb,${JSON.stringify({...d.musicSettings,staffName:d.name,storeId,scope:"FROM_TODAY"})}::jsonb,now())`;
         }
         if (d.teachingFees) {
           const priorFees=await tx.$queryRaw<Array<{templateId:string;rules:unknown;revision:number}>>`SELECT "templateId",rules,revision FROM "CourseCompensation" WHERE "storeId"=${storeId} AND "staffId"=${staffId}`;
@@ -388,7 +388,7 @@ async function saveCourseStaffWork(input:unknown,receipt?:Omit<ReturnType<typeof
           const feeSnapshot=(fees:Array<{templateId:string;rules:unknown}>)=>Object.fromEntries(fees.map(f=>[f.templateId,{name:feeTemplates.find(t=>t.id===f.templateId)?.name??"課程名稱未保存",rules:f.rules}]));
           const nextFees=new Map(priorFees.map(f=>[f.templateId,f]));
           for(const fee of d.teachingFees)nextFees.set(fee.templateId,{templateId:fee.templateId,rules:fee.value?[fee.value]:[],revision:fee.revision});
-          await tx.$executeRaw`INSERT INTO "AuditLog" (id,"actorUserId","targetType","targetId",action,"beforeJson","afterJson","createdAt") VALUES (${crypto.randomUUID()},${user.id},'CourseCompensation',${staffId},'UPDATE',${JSON.stringify({storeId,staffName:d.name,teachingFees:feeSnapshot(priorFees)})}::jsonb,${JSON.stringify({storeId,staffName:d.name,teachingFees:feeSnapshot([...nextFees.values()]),scope:"ALL_RELATED_SESSIONS"})}::jsonb,now())`;
+          await tx.$executeRaw`INSERT INTO "AuditLog" (id,"actorUserId","targetType","targetId",action,"beforeJson","afterJson","createdAt") VALUES (${crypto.randomUUID()},${user.id},'CourseCompensation',${staffId},'UPDATE',${JSON.stringify({storeId,staffName:d.name,teachingFees:feeSnapshot(priorFees)})}::jsonb,${JSON.stringify({storeId,staffName:d.name,teachingFees:feeSnapshot([...nextFees.values()]),scope:"FROM_TODAY"})}::jsonb,now())`;
           for (const fee of d.teachingFees) {
             const rules = JSON.stringify(fee.value ? [fee.value] : []);
             compensationChanged ||= JSON.stringify(priorFees.find(f=>f.templateId===fee.templateId)?.rules??[])!==rules;

@@ -1,7 +1,7 @@
 import "server-only";
 import type { Prisma } from "../../../generated/course-client";
 import { AppError } from "@/lib/errors";
-import { toLocalMonthStr } from "@/lib/date-utils";
+import { toLocalMonthStr, todayRange } from "@/lib/date-utils";
 import { readCourseMonthlySettlement } from "./course-monthly-settlement";
 import { captureTeachingPlanFees } from "./course-plan-compensation";
 import { captureTeachingTuitionFees } from "./music-teaching-item";
@@ -18,6 +18,7 @@ type Scope = {
 /** The caller checks write permissions and holds Store FOR UPDATE for the whole save. */
 export async function recalculateCourseFinancialHistory(tx: Client, actor: Actor, scope: Scope) {
     const { storeId, userId } = actor;
+    const effectiveFrom = todayRange().start;
     const sessions = await tx.$queryRaw<Array<{
         id: string;
         startsAt: Date;
@@ -28,7 +29,7 @@ export async function recalculateCourseFinancialHistory(tx: Client, actor: Actor
     SELECT s.id,s."startsAt",s."requestKey",s."templateId",c.rule
     FROM "CourseSession" s
     JOIN "CourseCompensationSnapshot" c ON c."storeId"=s."storeId" AND c."sessionId"=s.id
-    WHERE s."storeId"=${storeId} AND s."cancelledAt" IS NULL
+    WHERE s."storeId"=${storeId} AND s."cancelledAt" IS NULL AND s."startsAt">=${effectiveFrom} AND c.rule->>'historicalFeeCorrection' IS DISTINCT FROM 'true'
       AND (${scope.staffId ?? null}::text IS NULL OR c."staffId"=${scope.staffId ?? null})
       AND (${scope.templateId ?? null}::text IS NULL OR s."templateId"=${scope.templateId ?? null}
         OR EXISTS (SELECT 1 FROM "CourseTemplate" a JOIN "CourseTemplate" b
@@ -51,8 +52,10 @@ export async function recalculateCourseFinancialHistory(tx: Client, actor: Actor
       SELECT COALESCE(individual.rules->0,settings."subjectRules"->t."musicSubjectId",
         CASE WHEN settings."defaultRatio" IS NOT NULL THEN
           jsonb_build_object('mode','SHARE','value',settings."defaultRatio"*100) END,
-        defaults.rules->0) AS rule
+        CASE WHEN teacher."courseDefaultClassFee" IS NOT NULL THEN jsonb_build_object('mode','CLASS','value',teacher."courseDefaultClassFee") END,
+        defaults.rules->0,CASE WHEN t."musicTeacherShare" IS NOT NULL THEN jsonb_build_object('mode','SHARE','value',t."musicTeacherShare"*100) END) AS rule
       FROM "CourseTemplate" t
+      LEFT JOIN "Staff" teacher ON teacher.id=s."coachId" AND teacher."storeId"=s."storeId"
       LEFT JOIN "CourseCompensation" individual ON individual."storeId"=s."storeId"
         AND individual."templateId"=s."templateId" AND individual."staffId"=s."coachId"
         AND jsonb_array_length(individual.rules)=1
@@ -70,12 +73,12 @@ export async function recalculateCourseFinancialHistory(tx: Client, actor: Actor
     }
     await captureTeachingPlanFees(tx, storeId, ids);
     const months = [...new Set(sessions.map(s => toLocalMonthStr(s.startsAt)))].sort();
-    await refreshCourseSettlementMonths(tx, actor, months, "修改拆帳或金額後自動重算");
+    await refreshCourseSettlementMonths(tx, actor, months, "費率從今天生效");
     await tx.$executeRaw `
     INSERT INTO "AuditLog" (id,"actorUserId","storeId",module,"targetType","targetId",action,summary,"beforeJson","afterJson")
     VALUES (${crypto.randomUUID()},${userId},${storeId},'COURSE','CourseCompensationSnapshot',${scope.staffId ?? scope.planId ?? scope.templateId ?? storeId},
-      'RECALCULATE','儲存後重算相關歷史課程與月結',${JSON.stringify({ sessions })}::jsonb,
-      ${JSON.stringify({ scope, sessionIds: ids, months })}::jsonb)`;
+      'RECALCULATE','費率從今天生效，保留過去課次' ,${JSON.stringify({ sessions })}::jsonb,
+      ${JSON.stringify({ scope, effectiveFrom, sessionIds: ids, months })}::jsonb)`;
     return { sessions: ids.length, months };
 }
 /** Adds a new confirmed version only for months which already have a confirmation. */
