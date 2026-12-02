@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -378,4 +378,43 @@ it("only the AI's own tool names count as internal; store contacts with undersco
     .filter((n) => n !== "store_grounded_dialogue"));
   names.add("get_store_knowledge");
   expect([...STORE_AI_TOOL_NAMES].sort()).toEqual([...names].sort());
+});
+
+describe("Human-AI Context Sharing (H): claims need evidence from the system, not from assumptions", () => {
+  const base = [{ id: "store-info", title: "門市資訊", url: "", text: "暖暖蒸足" }];
+  const openRequest = { id: "customer-requests", title: "顧客的需求與處理狀態", url: "",
+    text: "- requestId r1｜其他｜詢問課卡能否延期｜需求狀態：門市待處理（尚未結案）" };
+  const doneRequest = { id: "customer-requests", title: "顧客的需求與處理狀態", url: "",
+    text: "- requestId r1｜其他｜詢問課卡能否延期｜需求狀態：門市已結案（已完成，不再更新此需求）" };
+  const storeActions = { id: "store-actions", title: "門市近期為這位會員處理的事項", url: "",
+    text: "- 2026-12-02 08:18｜系統已執行｜方案「10堂」使用期限由 2026-12-29 調整為 2027-01-28" };
+
+  it("a completed store action from the system records backs 「已處理完成」; without it the claim is rejected", async () => {
+    const { parseStoreDialogue } = await import("@/server/services/store-ai-dialogue");
+    const done = "門市已為您處理完成，方案期限已調整為 2027-01-28，您不需要再做什麼。";
+    expect(() => parseStoreDialogue(answer(done, { sourceIds: [] }), [...base, openRequest], "我需要做什麼", true)).toThrow("OPERATION_CLAIM");
+    expect(parseStoreDialogue(answer(done, { sourceIds: ["store-actions"] }), [...base, openRequest, storeActions], "我需要做什麼", true))
+      .toMatchObject({ text: done });
+  });
+
+  it("a need recorded in an earlier turn backs 「已轉給門市」; an open one also backs a person's later reply", async () => {
+    const { parseStoreDialogue } = await import("@/server/services/store-ai-dialogue");
+    const relayedOnly = "您先前的延期詢問已轉給門市。";
+    expect(() => parseStoreDialogue(answer(relayedOnly, { sourceIds: [] }), base, "進度如何", true)).toThrow("OPERATION_CLAIM");
+    expect(parseStoreDialogue(answer(relayedOnly, { sourceIds: [] }), [...base, doneRequest], "進度如何", true)).not.toBeNull();
+    const relayed = "您先前的延期詢問已轉給門市，門市稍後回覆您。";
+    expect(parseStoreDialogue(answer(relayed, { sourceIds: [] }), [...base, openRequest], "進度如何", true)).not.toBeNull();
+    // A closed need was relayed, but nobody is following it up any more: 「稍後回覆」 is not backed.
+    expect(() => parseStoreDialogue(answer(relayed, { sourceIds: [] }), [...base, doneRequest], "進度如何", true))
+      .toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
+  });
+
+  it("the LINE instructions state the three states once; the trial channel is unchanged", async () => {
+    const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+    const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
+    expect(line).toContain("三種狀態不同");
+    expect(line).toContain("你看不到這些人工訊息，不要否定");
+    expect(line).toContain("個別處理只適用這位顧客，不是全店規則");
+    expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("三種狀態不同");
+  });
 });

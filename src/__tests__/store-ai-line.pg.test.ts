@@ -741,3 +741,82 @@ it.skipIf(!enabled)("AI Native A: a failed turn with unknown usage counts at its
   expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
 });
 
+
+// Human-AI Context Sharing (H): the 2026-12-02 production case (a member asked to extend a plan; the store replied
+// in LINE Official Account Manager and extended the plan in the back office; the request stayed 待處理).
+it.skipIf(!enabled)("H: the AI sees what the store executed after a request, without closing it or leaking internal notes", async () => {
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  await seed();
+  const requested = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-linked"),
+    member: { customerId: "cust-a", userId: "cust-u", name: "王小明" }, category: "OTHER", summary: "詢問課卡能否延期", notify: notify as never });
+  expect(requested.requestRecorded).toBe(true);
+  const requestId = requested.requestRecorded ? requested.requestId : "";
+  // The owner extends the plan in the back office afterwards (existing audit format, with an internal reason).
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, module: "STEAM", source: "MANUAL",
+    targetType: "CustomerPlanWallet", targetId: "wallet-a", action: "CARD_EXPIRY", summary: "調整方案期限，保留原堂數與收款",
+    beforeJson: { status: "ACTIVE", expiresAt: "2026-12-29T00:00:00.000Z", remaining: 5 },
+    afterJson: { reason: "內部備註：之後轉儲值金", result: { id: "wallet-a", closed: false, expiresAt: "2027-01-28T00:00:00.000Z", remaining: 5 } },
+    createdAt: new Date(Date.now() + 1_000) } });
+  // Not part of this member's view: the customer's own action, another store, another member.
+  await prisma.auditLog.create({ data: { actorUserId: "cust-u", actorRoleSnapshot: "CUSTOMER", storeId: STORE, targetType: "CustomerPlanWallet",
+    targetId: "wallet-a", action: "CARD_EXPIRY", beforeJson: { expiresAt: "2027-01-28T00:00:00.000Z" }, afterJson: { result: { expiresAt: "2027-03-01T00:00:00.000Z" } } } });
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "CustomerPlanWallet",
+    targetId: "wallet-other", action: "CARD_EXPIRY", beforeJson: { expiresAt: "2026-05-01T00:00:00.000Z" }, afterJson: { result: { expiresAt: "2026-09-09T00:00:00.000Z" } } } });
+
+  const done = "門市已為您處理完成：方案期限已由 2026-12-29 延到 2027-01-28，您不需要再做什麼。";
+  const transport = vi.fn<typeof fetch>(async () => message(done, ["store-actions"]));
+  await new Promise((r) => setTimeout(r, 1_100)); // after the audit's timestamp
+  expect(await send("U-linked", "我需要做什麼嗎？", transport)).toBe("REPLIED");
+  // The evidence-backed answer is delivered, not the generic fallback of 12/2 11:52.
+  expect(replies.at(-1)!.text).toBe(done);
+  const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const actions = knowledge.find((s) => s.id === "store-actions")!.text;
+  expect(actions).toContain("系統已執行｜方案「10堂」使用期限由 2026-12-29 調整為 2027-01-28");
+  expect(actions).toContain("不是全店規則");
+  const requests = knowledge.find((s) => s.id === "customer-requests")!.text;
+  expect(requests).toContain(`requestId ${requestId}`);
+  expect(requests).toContain("尚未結案");
+  expect(requests).toContain("需求建立後，系統紀錄門市已執行");
+  // No internal reason, no other member's or the customer's own change.
+  const all = JSON.stringify(knowledge);
+  expect(all).not.toContain("內部備註");
+  expect(all).not.toContain("2026-09-09");
+  expect(all).not.toContain("2027-03-01");
+  // Nothing is closed automatically.
+  expect(await prisma.storeCustomerRequest.findUnique({ where: { id: requestId } })).toMatchObject({ status: "PENDING" });
+
+  // An unverified customer never sees member actions; a closed request is shown as closed.
+  const visitor = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-stranger", "你好", visitor)).toBe("REPLIED");
+  expect(String(JSON.parse(String(visitor.mock.calls[0][1]?.body)).input[0].content)).not.toContain("store-actions");
+  await prisma.storeCustomerRequest.update({ where: { id: requestId }, data: { status: "DONE", statusChangedAt: new Date() } });
+  const again = vi.fn<typeof fetch>(async () => message("好的"));
+  expect(await send("U-linked", "謝謝", again)).toBe("REPLIED");
+  const after = JSON.parse(JSON.parse(String(again.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  expect(after.find((s) => s.id === "customer-requests")!.text).toContain("門市已結案");
+});
+
+it.skipIf(!enabled)("H: older expiry audits and staff booking actions become facts; old or other-store rows do not", async () => {
+  const { recentStoreActionsForCustomer } = await import("@/server/services/store-ai-store-actions");
+  await seed();
+  await lateBooking("bk-h");
+  // The older EDIT_EXPIRY path writes no storeId and no role snapshot.
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", targetType: "CustomerPlanWallet", targetId: "wallet-a", action: "EDIT_EXPIRY",
+    beforeJson: { expiryDate: "2026-12-01", status: "ACTIVE" }, afterJson: { expiryDate: "2026-12-31", status: "ACTIVE", direction: "EXTEND", reason: "私下約定" } } });
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "STAFF", storeId: STORE, targetType: "Booking", targetId: "bk-h", action: "CANCEL" } });
+  // Older than the 30-day window, and an unrelated action type.
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "CustomerPlanWallet", targetId: "wallet-a",
+    action: "CARD_EXPIRY", beforeJson: { expiresAt: "2026-01-01T00:00:00.000Z" }, afterJson: { result: { expiresAt: "2026-02-01T00:00:00.000Z" } },
+    createdAt: new Date(Date.now() - 40 * 24 * 3_600_000) } });
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "Booking", targetId: "bk-h", action: "BOOKING_NOTE_UPDATED" } });
+  const facts = await recentStoreActionsForCustomer({ storeId: STORE, customerId: "cust-a", database: prisma });
+  const texts = facts.map((f) => f.text);
+  expect(texts).toContainEqual("方案「10堂」使用期限由 2026-12-01 調整為 2026-12-31");
+  expect(texts.some((t) => t.startsWith("門市取消了 "))).toBe(true);
+  expect(texts.join()).not.toContain("2026-02-01");
+  expect(texts.join()).not.toContain("私下約定");
+  expect(facts).toHaveLength(2);
+  // Another store's member sees nothing of this store.
+  expect(await recentStoreActionsForCustomer({ storeId: "other-store", customerId: "cust-a", database: prisma })).toEqual([]);
+});

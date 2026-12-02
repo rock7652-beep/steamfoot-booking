@@ -62,13 +62,43 @@ export async function listOpenCustomerRequests(
     ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
 }
 
-/** Plain text for the AI's context: lets a follow-up update its own need instead of opening another. */
-export function describeOpenCustomerRequests(open: OpenCustomerRequest[]) {
-  if (!open.length) return "";
-  return open.map((r) => `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}`
-    + `｜門市${CUSTOMER_REQUEST_STATUSES[r.status] ?? "待處理"}`
-    + `${r.preferredDate ? `｜希望日期 ${r.preferredDate}` : ""}${r.people ? `｜${r.people} 位` : ""}`).join("\n");
+/** Requests the store completed recently, shown to the AI as 「需求已結案」 (Human-AI Context Sharing, H). */
+export const RECENTLY_DONE_DAYS = 7;
+export type RecentlyDoneCustomerRequest = {
+  id: string; category: CustomerRequestCategory; summary: string; statusChangedAt: Date | null; createdAt: Date;
+};
+export async function listRecentlyDoneCustomerRequests(
+  storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma, now = new Date(),
+): Promise<RecentlyDoneCustomerRequest[]> {
+  const since = new Date(now.getTime() - RECENTLY_DONE_DAYS * 24 * 3_600_000);
+  return database.$queryRaw<RecentlyDoneCustomerRequest[]>`
+    SELECT r.id, r.category, r.summary, r."statusChangedAt", r."createdAt"
+    FROM public."StoreCustomerRequest" r
+    WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND r.status='DONE'
+      AND COALESCE(r."statusChangedAt", r."updatedAt") >= ${since}
+    ORDER BY COALESCE(r."statusChangedAt", r."updatedAt") DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
 }
+
+/**
+ * The AI's view of this customer's needs in three distinct states (docs/ai-native-next-phase-plan.md §H):
+ * the request's own status (結案 or not), and the store's executed actions recorded after the request was created.
+ * An executed action never closes a request or proves it is related: the AI weighs type, time and content.
+ */
+export function describeCustomerRequestsWithActions(
+  open: OpenCustomerRequest[], done: RecentlyDoneCustomerRequest[], actionsAfter: (createdAt: Date) => string[],
+) {
+  const lines = [
+    ...open.map((r) => {
+      const after = actionsAfter(r.createdAt);
+      return `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}｜需求狀態：門市${CUSTOMER_REQUEST_STATUSES[r.status] ?? "待處理"}（尚未結案）`
+        + `${r.preferredDate ? `｜希望日期 ${r.preferredDate}` : ""}${r.people ? `｜${r.people} 位` : ""}`
+        + (after.length ? `\n  需求建立後，系統紀錄門市已執行（是否與此需求有關，請依操作類型、時間與內容判斷；不代表需求已結案）：${after.join("；")}` : "");
+    }),
+    ...done.map((r) => `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}｜需求狀態：門市已結案（已完成，不再更新此需求）`),
+  ];
+  return lines.join("\n");
+}
+
 
 export type RelayCustomerRequestInput = {
   storeId: string; storeSlug: string; requesterKey: string;

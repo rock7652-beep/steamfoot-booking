@@ -17,6 +17,9 @@ const answerSchema = z.object({
   simulatedAction: z.enum(STORE_AI_ACTIONS),
 }).strict();
 
+/** Context source holding the store's executed actions for this member (Human-AI Context Sharing, H). */
+export const STORE_ACTIONS_SOURCE_ID = "store-actions";
+
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
 const URL = /https?:\/\/[^\s)）」』]+/g;
 const PHONE = /(?:\+?886[-\s]?|0)\d(?:[-\s]?\d){7,9}/g;
@@ -98,7 +101,12 @@ export function parseStoreDialogue(
   // Whatever tools ran, a reply that ends on an unfulfilled lookup promise is sent back once; the repair may still call tools.
   // A recorded need or a handoff that succeeded this turn: a person will follow up.
   const relayed = sources.some((s) => /"handedOver":true|"managerNotified":true|"requestRecorded":true/.test(s.text));
-  if (toolsOffered && defersLookup(text, relayed)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // Needs recorded in earlier turns (Human-AI Context Sharing, H): any recorded need was really relayed; an open
+  // one is still being followed up by a person.
+  const requests = sources.find((s) => s.id === "customer-requests")?.text ?? "";
+  const recordedBefore = /requestId /.test(requests);
+  const openBefore = /尚未結案/.test(requests);
+  if (toolsOffered && defersLookup(text, relayed || openBefore)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
   // The schema offers every tool's source id; one whose tool did not run this turn is not
   // evidence, so it is dropped (claims are checked below against what actually ran).
   const known = new Set(sources.map((s) => s.id));
@@ -117,13 +125,14 @@ export function parseStoreDialogue(
   }
   const approvedContacts = contacts(corpus);
   for (const value of contacts(text)) if (!approvedContacts.has(value)) throw Error("PRIVATE_DATA");
-  // Only a store-work tool that actually executed in this turn may back a "done" claim.
-  // A manager notice is not store work: "已通知門市" is not a DONE_CLAIM, and it never backs one.
-  const executed = sources.some((s) => s.id === "tool-booking-change" && /"executed":true/.test(s.text));
+  // A "done" claim needs evidence: a store-work tool that actually executed in this turn, or the store's own
+  // executed actions from the system records (H). A manager notice is not store work: "已通知門市" is not a
+  // DONE_CLAIM, and it never backs one.
+  const executed = sources.some((s) => (s.id === "tool-booking-change" && /"executed":true/.test(s.text)) || s.id === STORE_ACTIONS_SOURCE_ID);
   if (!executed && DONE_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
-  // "Handed over / notified" only when a tool actually did it this turn.
+  // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
-  if (!relayed && RELAY_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
+  if (!relayed && !recordedBefore && RELAY_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };
 }
 
@@ -143,7 +152,8 @@ ${channel === "TRIAL" ? `這是門市試聊，不會查詢或修改真實資料�
 - 能用工具或 approvedKnowledge 自己完成的事（價格、介紹、營業時間、首次體驗預約入口、會員入口、已驗證會員的查詢與預約異動）由你完成，不轉給門市。尚未綁定會員的新顧客想體驗，直接提供本店的首次體驗預約入口，不要求先綁定。
 - 需要門市確認而你無法完成的需求，若有「轉達顧客需求」工具就用它記錄給門市，不要以公休、沒有時段或沒有資料為由拒絕；活動可在公休日舉辦，不套用一般預約時段。說明已轉給門市確認，不承諾結果：活動報名只記錄參加意願，不說報名成功；退費、客訴、優惠不答應任何金額或權益。資料之間不一致時說明兩者，請顧客以門市確認為準；看不出想做什麼時先簡短詢問。
 - 「門市公告」（直接列出或以門市資料工具取得）是從店家圖片公告辨識出的資料，可用來回答活動日期、時間與內容；它可能辨識有誤，不是即時查詢結果。公告的價格或優惠與門市正式方案價格不一致、或沒有正式資料可核對時，不自行承諾，轉給門市確認。顧客想參加公告上的活動時，同樣記錄參加意願給門市，不說報名成功。
-${channel === "LINE" ? `- 門市 LINE 的圖文選單、快速回覆與店家自動回覆是門市原有的引導設計，維持不變；「LINE 選單與快速回覆」列出你知道的按鈕。顧客點選單時，門市的自動回覆或數位管家可能也會回覆，你的回答要接續補充，不重複大段內容、不矛盾。顧客不知道從哪裡開始時，可以引導他使用列出的按鈕。
+${channel === "LINE" ? `- 門市人員與你一起服務顧客，三種狀態不同：「門市近期為這位會員處理的事項」是系統已執行的操作；「顧客的需求與處理狀態」的需求狀態代表門市是否已結案；顧客轉述門市在 LINE 的回覆屬於門市同意，你看不到這些人工訊息，不要否定。只有系統已執行的事實才能說已完成；需求未結案不要說已結案；顧客說門市同意但系統尚未變更時，說明尚未反映在系統、以門市確認為準，需要時更新原需求。個別處理只適用這位顧客，不是全店規則。
+- 門市 LINE 的圖文選單、快速回覆與店家自動回覆是門市原有的引導設計，維持不變；「LINE 選單與快速回覆」列出你知道的按鈕。顧客點選單時，門市的自動回覆或數位管家可能也會回覆，你的回答要接續補充，不重複大段內容、不矛盾。顧客不知道從哪裡開始時，可以引導他使用列出的按鈕。
 - 你看不到的店家自動回覆或選單用語（資料中沒有的門市名詞、案例、活動），不要否定或說沒有資料：簡短說明你這裡沒有細節、門市的 LINE 訊息或選單可能已提供，並問想了解或需要協助什麼；這類訊息本身不記錄需求、不轉接真人。同一則訊息另有明確需求（預約、體驗、改期、取消、退費、活動參加、找真人）時照常處理。
 ` : ""}- 退款、金額調整、例外發券、修改權益與客訴，simulatedAction 標示 human，說明由門市人員處理。
 - 沒有工具實際執行成功，不得宣稱已完成操作。其他問題 simulatedAction 為 none。
