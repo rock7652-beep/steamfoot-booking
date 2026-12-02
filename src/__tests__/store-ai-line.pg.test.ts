@@ -419,8 +419,17 @@ it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) rea
   await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-g-v1", storeId: STORE, flowId: "flow-g", version: 1,
     definition: { trigger: { keywords: ["我想了解蒸足"] }, steps: [] }, publishedAt: new Date() } });
   await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-g" }, data: { currentPublishedVersionId: "flow-g-v1" } });
+  // A disabled Digital Butler is never offered as guidance: its flows cannot run (Codex P2).
+  await prisma.store.update({ where: { id: STORE }, data: { digitalButlerEnabled: false } });
+  const off = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，想了解什麼呢？", ["store"]));
+  expect(await send("U-guest", "我不知道要從哪裡開始", off)).toBe("REPLIED");
+  expect(String(JSON.parse(String(off.mock.calls[0][1]?.body)).input[0].content)).not.toContain("line-guidance");
+  clearLineGuidanceCache();
+  await prisma.store.update({ where: { id: STORE }, data: { digitalButlerEnabled: true } });
+  await prisma.storeFeatureEntitlement.deleteMany({ where: { storeId: STORE, featureKey: "digital_butler" } });
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "digital_butler", status: "ENABLED" } });
   const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("可以點選單或輸入「我想了解蒸足」查看介紹。", ["line-guidance"]));
-  expect(await send("U-guest", "我不知道要從哪裡開始", transport)).toBe("REPLIED");
+  expect(await send("U-guest2", "我不知道要從哪裡開始", transport)).toBe("REPLIED");
   const content = String(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content);
   expect(content).toContain("line-guidance");
   expect(content).toContain("數位管家關鍵字「先了解、再預約」：送出「我想了解蒸足」");

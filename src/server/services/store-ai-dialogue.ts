@@ -26,7 +26,8 @@ const DONE_CLAIM = new RegExp([
   // 「已為您預約」「已經幫你取消」
   String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
   // 「已將您的預約取消了」「已把預約改期到…」: the action ends the clause (「已把您的取消需求轉給門市」 is a relay, not done).
-  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)[^。！？\n]{0,20}?(?:預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`,
+  // The gap never spans a relay verb: 「已將您的需求轉給門市安排」 is a relay, checked by RELAY_CLAIM (Codex P2).
+  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)(?:(?!轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄|轉請|請)[^。！？\n]){0,20}?(?:預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`,
 ].join("|"));
 // Claims that the customer was handed to a person or the store was told.
 // Also 「已幫您把(需求/意願…)轉給門市」 (up to 20 characters between 把 and the verb) and 「已轉請／已請門市確認」.

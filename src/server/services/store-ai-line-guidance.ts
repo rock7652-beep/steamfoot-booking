@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getLineAccessTokenForStore } from "@/lib/line-config";
 import { digitalButlerTriggerKeywords } from "./digital-butler-runtime";
+import { requireDigitalButlerConversationActivation } from "@/lib/digital-butler-entitlement";
 
 /**
  * The store's own LINE guidance (rich menu buttons and Digital Butler keywords), so the AI understands what a
@@ -52,7 +53,8 @@ export async function readDigitalButlerGuidance(storeId: string, database = pris
     .slice(0, MAX_ITEMS);
 }
 
-export async function loadLineGuidance(storeId: string, opts: { database?: typeof prisma; lineFetch?: typeof fetch; now?: number } = {}) {
+export async function loadLineGuidance(storeId: string, opts: { database?: typeof prisma; lineFetch?: typeof fetch; now?: number;
+  activation?: (storeId: string) => Promise<void> } = {}) {
   const now = opts.now ?? Date.now();
   const hit = cache.get(storeId);
   if (hit && now - hit.at < CACHE_MS) return hit.items;
@@ -61,7 +63,9 @@ export async function loadLineGuidance(storeId: string, opts: { database?: typeo
   try { token = getLineAccessTokenForStore(storeId); } catch { token = null; }
   const [menu, flows] = await Promise.all([
     token ? readRichMenuGuidance(token, opts.lineFetch).catch(() => []) : Promise.resolve([]),
-    readDigitalButlerGuidance(storeId, opts.database).catch(() => []),
+    // Same activation as the Digital Butler runtime (entitlement and store switch): never point to a flow that cannot run (Codex P2).
+    (opts.activation ?? requireDigitalButlerConversationActivation)(storeId)
+      .then(() => readDigitalButlerGuidance(storeId, opts.database)).catch(() => []),
   ]);
   const items = [...menu, ...flows];
   cache.set(storeId, { at: now, items });

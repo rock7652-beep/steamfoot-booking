@@ -3,6 +3,7 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 vi.mock("@/lib/line-config", () => ({ getLineAccessTokenForStore: () => null }));
 vi.mock("@/server/services/digital-butler-runtime", () => ({ digitalButlerTriggerKeywords: () => [] }));
+vi.mock("@/lib/digital-butler-entitlement", () => ({ requireDigitalButlerConversationActivation: async () => undefined }));
 import { lineGuidanceSources, readRichMenuGuidance } from "@/server/services/store-ai-line-guidance";
 
 const menu = { richMenuId: "richmenu-abc123", areas: [

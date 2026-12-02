@@ -307,6 +307,9 @@ it("a relay sentence that mentions a cancellation is not a done claim once the r
   const relayed = { id: "tool-store-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: true }) };
   expect(parseStoreDialogue(answer("已把您的取消需求轉給門市確認，尚未確認結果。", { sourceIds: ["tool-store-request"] }), [...sources, relayed], ""))
     .not.toBeNull();
+  // 「…轉給門市安排」 after a real relay is a relay, not a completed booking (Codex P2); without the relay it is still rejected.
+  expect(parseStoreDialogue(answer("已將您的需求轉給門市安排。", { sourceIds: ["tool-store-request"] }), [...sources, relayed], "")).not.toBeNull();
+  expect(() => parseStoreDialogue(answer("已將您的需求轉給門市安排。", { sourceIds: [] }), sources, "")).toThrow("OPERATION_CLAIM");
 });
 
 it("only the AI's own tool names count as internal; store contacts with underscores pass (Codex P2)", async () => {
