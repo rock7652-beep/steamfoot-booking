@@ -96,6 +96,24 @@ export async function humanSupportHold(
   return now - lastActivity < handoff.idleMinutes * 60_000;
 }
 
+/**
+ * Whether the store AI would actually take this message now (the same checks handleStoreAiLineText applies before
+ * calling the model): one-to-one chat, message size, every store gate, the customer's turn limit and no human
+ * holding this customer. A guidance flow hands a message over only when this is true, so the customer is never
+ * left without a reply (Codex P2).
+ */
+export async function storeAiLineWillAnswer(input: { storeId: string; lineUserId: string; text: string; sourceType?: string;
+  webhookEventId?: string }, env: BrandAiEnv = process.env, database = prisma): Promise<boolean> {
+  const text = input.text.trim();
+  if (input.sourceType !== "user" || !text || text.length > 500 || !input.webhookEventId || input.webhookEventId.length > 200) return false;
+  const settings = await storeAiLineGate(input.storeId, env, database);
+  if (!settings) return false;
+  const row = await database.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(input.storeId, input.lineUserId) } });
+  const state = row && row.expiresAt > new Date() ? (row.state as State | undefined) : undefined;
+  if ((state?.turns ?? 0) >= SESSION_TURN_LIMIT) return false;
+  return !(await humanSupportHold(input.storeId, input.lineUserId, settings.humanHandoff, state?.lastCustomerAt ?? null, database));
+}
+
 export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" | "LIMITED" | "REPLIED" | "REPLY_FAILED" | "ERROR";
 
 /**

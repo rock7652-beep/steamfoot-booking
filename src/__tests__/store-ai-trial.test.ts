@@ -294,6 +294,12 @@ it("a question mark or an unrelated tool result does not excuse a reply that sti
   for (const text of ["我幫您查詢了，目前沒有預約。", "我幫您查詢了：目前剩 5 堂。"]) expect(defersLookup(text)).toBe(false);
   // Asking the missing detail after the promise stays a clarification.
   expect(defersLookup("我幫您查詢空檔，請問想預約哪一天？")).toBe(false);
+  // A completed lookup whose result is text (often a negative result) is an answer, not a promise (Codex P2).
+  for (const text of ["我幫您確認一下，目前沒有預約。", "我幫您查詢，目前沒有可用的補課券。", "我幫你查看，這週六已額滿"])
+    expect(defersLookup(text)).toBe(false);
+  // ...but a clause that only promises a later answer still leaves the customer waiting.
+  for (const text of ["我幫您查詢一下，請稍候。", "我幫您確認一下，稍後回覆您。", "好的，我查好再告訴你喔"])
+    expect(defersLookup(text)).toBe(true);
 });
 
 

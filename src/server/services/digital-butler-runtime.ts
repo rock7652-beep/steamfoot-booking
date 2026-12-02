@@ -102,6 +102,8 @@ export type DigitalButlerRuntimeResult = {
    * understands the context of a free-form message instead of the flow rejecting it.
    */
   pendingQuestion?: string;
+  /** DEFERRED_TO_AI only: what the flow would have replied, sent if the AI ends up not answering. */
+  fallbackMessages?: DigitalButlerOutboundMessageIntent[];
   replyGuard?: {
     conversationId: string;
     requiresActiveConversation: true;
@@ -893,10 +895,16 @@ export class DigitalButlerRuntime {
       if (aiServing === undefined) aiServing = input.deferToAi ? await input.deferToAi().catch(() => false) : false;
       return aiServing;
     };
-    const deferred = (): DigitalButlerRuntimeResult => ({
-      handled: false, messages: [], outcome: "DEFERRED_TO_AI", pendingQuestion: pendingQuestionText(step),
-    });
-    const notAnAnswer = Boolean(validateAnswer(step, input.text).error);
+    const validationError = validateAnswer(step, input.text).error;
+    const deferred = (closed: boolean): DigitalButlerRuntimeResult => {
+      const information = informationReply(steps, input.text);
+      return {
+        handled: false, messages: [], outcome: "DEFERRED_TO_AI", pendingQuestion: pendingQuestionText(step),
+        // A still-open question is asked again (as before); a closed one has nothing left to ask.
+        fallbackMessages: closed ? [] : information ? [information, questionMessage(step)] : [questionMessage(step, validationError)],
+      };
+    };
+    const notAnAnswer = Boolean(validationError);
     const staleFreeText = step.type === "FREE_TEXT" && Boolean(conversation.updatedAt)
       && Date.now() - conversation.updatedAt!.getTime() > DIGITAL_BUTLER_FREE_TEXT_ANSWER_WINDOW_MS;
     // A listed choice (even one such as「地址與營業時間」) stays with the flow; only free-text steps let the AI take
@@ -905,7 +913,7 @@ export class DigitalButlerRuntime {
     if ((notAnAnswer || staleFreeText || freeTextQuestion) && await servedByAi()) {
       // A stale free-text question would otherwise take a later message as a name or inquiry: close it.
       if (staleFreeText) await this.repository.cancelConversation(conversation.storeId, conversation.id);
-      return finish(deferred(), conversation.id);
+      return finish(deferred(Boolean(staleFreeText)), conversation.id);
     }
 
     // Information questions intentionally run after terminal global commands

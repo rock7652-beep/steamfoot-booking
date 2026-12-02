@@ -74,6 +74,8 @@ describe("an active guidance flow hands the customer's own words to the store AI
     const result = await run("我上次的預約還在嗎？", aiServing);
     expect(result).toMatchObject({ handled: false, messages: [], outcome: "DEFERRED_TO_AI" });
     expect(result.pendingQuestion).toBe("可選：蒸足如何進行、地址與營業時間、轉接客服");
+    // If the AI ends up not answering, the flow's own prompt is still available to send.
+    expect(result.fallbackMessages).toEqual([expect.objectContaining({ type: "text", text: "請點選下方提供的選項。" })]);
     // The menu stays usable: the flow is neither cancelled nor turned into a support case after a previous miss.
     expect(repository.cancelConversation).not.toHaveBeenCalled();
     expect(repository.createLead).not.toHaveBeenCalled();
@@ -114,7 +116,8 @@ describe("an active guidance flow hands the customer's own words to the store AI
     repository.findActiveConversation.mockResolvedValue(
       conversation("inquiry", new Date(Date.now() - DIGITAL_BUTLER_FREE_TEXT_ANSWER_WINDOW_MS - 1_000)));
     const result = await run("明天還有空位嗎", aiServing);
-    expect(result).toMatchObject({ handled: false, outcome: "DEFERRED_TO_AI", pendingQuestion: "請簡單告訴我們您想詢問的內容" });
+    expect(result).toMatchObject({ handled: false, outcome: "DEFERRED_TO_AI", pendingQuestion: "請簡單告訴我們您想詢問的內容",
+      fallbackMessages: [] });
     expect(repository.saveAnswer).not.toHaveBeenCalled();
     expect(repository.cancelConversation).toHaveBeenCalledWith("store-warm", "conversation-1");
   });

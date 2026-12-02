@@ -566,3 +566,32 @@ it.skipIf(!enabled)("records the request size breakdown and logs an unanswered t
   expect(events).toContainEqual(expect.objectContaining({ event: "store_ai_turn_not_answered", outcome: "ERROR", codes: ["UNAPPROVED_URL", "UNAPPROVED_URL"] }));
   expect(JSON.stringify(events)).not.toContain("evil");
 });
+
+it.skipIf(!enabled)("a guidance flow hands a message over only when the AI will really answer it (Codex P2)", async () => {
+  const { storeAiLineWillAnswer, storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const will = (text: string, lineUserId = "U-stranger", sourceType = "user") =>
+    storeAiLineWillAnswer({ storeId: STORE, lineUserId, text, sourceType, webhookEventId: `evt-${++event}` }, env, prisma);
+  await seed();
+  expect(await will("今天開到幾點")).toBe(true);
+  expect(await will("今".repeat(501))).toBe(false); // the AI ignores messages over 500 characters
+  expect(await will("   ")).toBe(false);
+  expect(await will("有人在嗎", "U-stranger", "group")).toBe(false);
+  // This customer reached the session turn limit.
+  await prisma.storeAiConversation.create({ data: { scopeKey: storeAiScopeKey(STORE, "U-linked"), storeId: STORE,
+    state: { recent: [], session: { turn: 0 }, turns: 30 }, expiresAt: new Date(Date.now() + 3_600_000) } });
+  expect(await will("請問一下", "U-linked")).toBe(false);
+  // A person is handling this customer.
+  await liveSupportFlow();
+  await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-stranger", text: "請店長直接打給我", replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, reply: reply as never, notify: notify as never, showLoading,
+    channel: { channelAccountId: "dest-1", messageId: "m-will", occurredAt: new Date() },
+    transport: vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+        output: [{ type: "function_call", name: "request_human_support", arguments: "{}", call_id: "c1" }] }))
+      .mockResolvedValueOnce(message("已轉給門市，店長會盡快聯繫您。", ["tool-human-support"])) });
+  expect(await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } })).toBe(1);
+  expect(await will("還在嗎")).toBe(false);
+  // The store switch is off.
+  await seed({ enabled: false });
+  expect(await will("今天開到幾點")).toBe(false);
+});

@@ -44,7 +44,12 @@ const TOOL_NAME = new RegExp(`(?<![\\w@.])(?:${STORE_AI_TOOL_NAMES.join("|")})(?
 // again later, so the customer is left without a result (production 2026-12-01 21:18). This holds even when some
 // other tool ran this turn (a knowledge read does not answer "我幫您查剩餘堂數"), so the check looks at the reply
 // itself: a promise that is followed by a result, or by a question to the customer, is not a deferral.
-const LOOKUP_PROMISE = /(?:(?:我|讓我)(?:再|來|先|馬上|立即|立刻|這就|現在)*(?:幫|為|替)?[您你]?(?:查詢|查一下|查看一下|查看|確認一下|查查)|(?:請|麻煩)?[您你]?稍(?:候|等)(?:一下|片刻)?)(?![了過完好到])/g;
+const LOOKUP_PROMISE = new RegExp([
+  String.raw`(?:我|讓我)(?:再|來|先|馬上|立即|立刻|這就|現在)*(?:幫|為|替)?[您你]?(?:查詢|查一下|查看一下|查看|確認一下|查查)(?![了過完好到])`,
+  String.raw`(?:請|麻煩)?[您你]?稍(?:候|等)(?:一下|片刻)?`,
+  // A later answer promised in other words: 「稍後回覆您」「查好再告訴你」.
+  String.raw`(?:稍後|待會|等等|之後|晚點|馬上|查好|確認好|查到)(?:再|就|會)?[^。！？!?\n]{0,6}?(?:回覆|告訴|通知|回報|跟[您你]說)[您你]?`,
+].join("|"), "g");
 /**
  * Only a reply that defers the result: the last promise ends the reply (at most a short topic follows, e.g.
  * 「我幫你查一下目前有效方案和剩餘堂數。」). An answer that goes on to give content after the phrase
@@ -59,6 +64,9 @@ export function defersLookup(text: string) {
   const rest = text.slice((last.index ?? 0) + last[0].length);
   if (/[?？]/.test(rest)) return false;
   if (/[：:\d]/.test(rest)) return false;
+  // The promise is followed by its own result clause (「我幫您確認一下，目前沒有預約。」): an answer (Codex P2).
+  // A topic that merely continues the promise (「我幫你查一下目前有效方案和剩餘堂數。」) has no clause break.
+  if (/^[\s～~]*[，,；;]\s*[^\s，,。.！!～~、喔哦唷呦啊呢]{2,}/.test(rest)) return false;
   return rest.replace(/[\s，,。.！!～~、喔哦唷呦啊呢]/g, "").length <= 20;
 }
 const digits = (value: string) => value.replace(/[,\s-]/g, "");

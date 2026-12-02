@@ -506,8 +506,8 @@ async function handleTextMessage(
     // An active guidance flow keeps its buttons (rich menu, quick reply); the customer's own words go to the store
     // AI when it serves now, instead of being rejected as an invalid choice.
     const deferToAi = aiEligible ? async () => {
-      const { storeAiLineGate } = await import("@/server/services/store-ai-line");
-      return Boolean(await storeAiLineGate(storeId, process.env));
+      const { storeAiLineWillAnswer } = await import("@/server/services/store-ai-line");
+      return storeAiLineWillAnswer({ storeId, lineUserId, text, sourceType, webhookEventId: eventIdentity.webhookEventId });
     } : undefined;
     const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity, deferToAi);
     if (result?.handled && result.messages.length > 0) {
@@ -524,6 +524,12 @@ async function handleTextMessage(
           pendingQuestion: result?.outcome === "DEFERRED_TO_AI" ? result.pendingQuestion : undefined,
           channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()) } });
         if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
+        // The flow handed this message over but the AI did not answer (daily limit, error, a race with a gate):
+        // the flow's own reply is sent instead, so the customer is never left without a response.
+        if (result?.outcome === "DEFERRED_TO_AI" && (outcome === "NOT_SERVING" || outcome === "LIMITED" || outcome === "ERROR")
+          && result.fallbackMessages?.length) {
+          await replyDigitalButlerMessages(storeId, replyToken, { ...result, handled: true, messages: result.fallbackMessages }, lineUserId);
+        }
       } catch {
         console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));
       }
