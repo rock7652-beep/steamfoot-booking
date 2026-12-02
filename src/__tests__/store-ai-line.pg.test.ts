@@ -506,7 +506,7 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   // D long-term memory at its cap: every key with a 60-character value (the turn carries at most 500 bytes).
   const memoryAt = new Date();
   await prisma.storeAiCustomerMemory.createMany({ data: ["preferred_time", "party_size", "preferred_name", "communication"].map((key) => ({
-    storeId: STORE, customerId: "cust-a", key, value: "平日晚上七點後與家人一起前來".repeat(5).slice(0, 30),
+    storeId: STORE, customerId: "cust-a", key, value: "平日晚上七點後與家人一起前來".repeat(5).slice(0, 20),
     sourceTurnAt: memoryAt, lastUsedAt: memoryAt, expiresAt: new Date(Date.now() + 86_400_000) })) });
   // A full conversation context: three earlier exchanges of 500 characters each way.
   for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));

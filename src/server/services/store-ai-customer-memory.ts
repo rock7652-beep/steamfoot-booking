@@ -23,7 +23,8 @@ export const STORE_AI_MEMORY_TOOL_SOURCE_ID = "tool-customer-memory";
 const CONTEXT_ITEMS = 5;
 // Within the approved 5 items / 500 bytes; 400 keeps the 12,000 bytes the worst-case turn leaves for tool results.
 const CONTEXT_BYTES = 400;
-const VALUE_MAX = 30;
+// 20 characters keeps every key (4) within the 400 bytes a turn carries, so nothing remembered is left out (Codex P2).
+const VALUE_MAX = 20;
 const CONSENT_TTL_MS = 30 * 60_000;
 const DAY_MS = 86_400_000;
 

@@ -15,7 +15,7 @@ describe("customer memory", () => {
   it("keeps short, plain preferences only", () => {
     expect(memoryValue("  平日晚上 7 點後 ")).toBe("平日晚上 7 點後");
     expect(memoryValue("2 位")).toBe("2 位");
-    for (const value of ["0912-345-678", "a@b.co", "A123456789", "帳號 123456789012", "", "x".repeat(31), 3])
+    for (const value of ["0912-345-678", "a@b.co", "A123456789", "帳號 123456789012", "", "x".repeat(21), 3])
       expect(memoryValue(value)).toBeNull();
   });
 
@@ -25,10 +25,10 @@ describe("customer memory", () => {
     expect(source.text).toContain("常約時段：平日晚上");
     expect(source.text).toContain("以查詢為準");
     const long = storeAiMemorySource(["preferred_time", "party_size", "preferred_name", "communication"]
-      .map((key) => item(key as never, "很".repeat(30))));
+      .map((key) => item(key as never, "很".repeat(20))));
     const lines = long.text.split("\n").filter((line) => line.includes("：很"));
     expect(Buffer.byteLength(lines.join("\n"), "utf8")).toBeLessThanOrEqual(400);
-    expect(lines.length).toBe(3);
+    expect(lines.length).toBe(4); // every key fits at its longest value (Codex P2)
     expect(storeAiMemorySource([]).text).toContain("（目前沒有）");
   });
 });
@@ -49,6 +49,10 @@ describe("memory claims need their own result", () => {
     // Asking for consent, or a relay 「記錄」, is not a memory claim.
     expect(parseStoreDialogue(answer("要幫您記住常約時段「平日晚上」嗎？"), sources, "")).not.toBeNull();
     expect(parseStoreDialogue(answer("你同意我記住這個常約時段嗎？"), sources, "")).not.toBeNull();
+    // A booking correction is not a memory claim (Codex P2).
+    expect(parseStoreDialogue(answer("已幫您更正預約人數為 3 位。"), [...sources, { id: "tool-booking-change", title: "change_booking_people", url: "",
+      text: JSON.stringify({ executed: true, date: "2026-12-05", time: "14:00", from: 2, to: 3 }) }], "")).not.toBeNull();
+    expect(() => parseStoreDialogue(answer("已幫您更正稱呼為小明。"), sources, "")).toThrow("OPERATION_CLAIM");
     // A refusal acknowledged is not a save (Codex P2).
     for (const text of ["好的，不會記住。", "了解，我不會幫您記住稱呼。", "這項沒有記住。"])
       expect(parseStoreDialogue(answer(text), [...sources, tool("remember_preference", { saved: false, declined: true })], "")).not.toBeNull();

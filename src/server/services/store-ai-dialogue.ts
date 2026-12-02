@@ -173,12 +173,15 @@ function claimsPaymentConfirmed(text: string) {
 // 「已刪除／已清除您的偏好」 only when forget_memory deleted. A proposal awaiting consent is not saved (「會記住」 is a promise).
 // (「已幫您記錄需求」 is a relay, not memory, so only 記住／更正 count.)
 const MEMORY_SAVED_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:記住|更正)|記住(?:了|囉|好了)|(?:會|將)(?:幫|為|替)?[您你]?(?:把|將)?[^。！？?\n]{0,15}(?:記住|更正)/;
+// 「更正」 is a memory claim only about a remembered preference; 「已更正預約人數」 is booking work (Codex P2).
+const MEMORY_TARGET = /偏好|稱呼|常約|溝通方式|記住|記得|同行人數/;
 const MEMORY_DELETED_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:刪除|清除|移除|刪掉)|(?:刪除|清除|刪掉)(?:了|囉|好了)/;
 // 「好的，不會記住。」「我不會幫您記住」 describe a refusal, not a save (Codex P2).
 function claimsMemorySaved(text: string) {
   return text.split(/(?<=[。！？!?\n，,；;])/).some((clause) => {
     const match = clause.match(MEMORY_SAVED_CLAIM);
-    return Boolean(match) && !/(?:不|沒有|未|無法|不再)$/.test(clause.slice(0, match!.index));
+    if (!match || /(?:不|沒有|未|無法|不再)$/.test(clause.slice(0, match.index))) return false;
+    return match[0].includes("記住") || (MEMORY_TARGET.test(clause) && !/預約/.test(clause));
   });
 }
 const toolSucceeded = (sources: { title?: string; text: string }[], tool: string, field: string) =>
