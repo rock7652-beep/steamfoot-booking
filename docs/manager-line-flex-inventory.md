@@ -30,7 +30,9 @@
 - 尚未發送真實 LINE 或完成 LINE 手機／桌機／iPad 渲染驗收；本地測試不等同正式送達。
 - 正式發布須先套用 migration 並 regenerate Prisma client。
 
-## 後台訊息預覽
+## 後台訊息預覽（2026-12-02 已移除）
+
+> 依[減法原則](STEAMFOOT_UI_Settings_Framework.md)（第 6.4.1 節），店長通知內容固定、只能開關，後台不再提供卡片預覽；樣式核對改看發送紀錄與 LINE 實機。下方保留為歷史紀錄，範例資料 `src/lib/manager-notification-preview.ts` 仍供測試使用。
 
 提醒管理的店長通知區新增預設收合的「查看訊息預覽」。蒸足涵蓋上述 9 種通知；運動／音樂呈現適用的 7 種，排除蒸足體驗預約與 VIP 續購需求。使用既有 LineCardPreview 與實際發送卡片共用的文字解析、色彩，僅顯示虛構示範資料，預覽按鈕不執行操作、不發送 LINE。此預覽用於檢視卡片內容與風格，實際 LINE 排版仍以 LINE 用戶端為準。
 

@@ -147,20 +147,20 @@ export function SteamReminderView({ data }: { data: SteamReminderData }) {
 
         {activeTab === "manager" && quotaEmail && <details className="rounded-lg border border-earth-200 bg-white px-4"><summary className="min-h-11 cursor-pointer py-3 text-sm text-primary-700">進階：額度 Email 提醒</summary><LineQuotaEmailSetting key={`quota-email:${storeId}`} initial={quotaEmail} /></details>}
         {content}
-        <details className="rounded-xl border border-earth-200 bg-white p-4">
+        {(health || data.hqMaintainer) && <details className="rounded-xl border border-earth-200 bg-white p-4">
           <summary className="cursor-pointer text-sm font-medium text-earth-700">
-            進階工具
+            {data.hqMaintainer ? "進階工具" : "LINE 連線與用量"}
           </summary>
           <div className="mt-4 space-y-4">
             {health && <StoreLineHealthCard initialStatus={health} />}
-            <Link
+            {data.hqMaintainer && <Link
               href="/dashboard/reminders/tools"
               className="inline-block text-sm text-primary-700"
             >
-              手動測試與舊版模板 →
-            </Link>
+              總部維護：手動測試與舊版模板 →
+            </Link>}
           </div>
-        </details>
+        </details>}
       </PageShell>
     </FeatureGate></ReminderSettingsScope>
   );

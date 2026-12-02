@@ -11,11 +11,10 @@ import {isReadOnlyStoreTarget} from "@/lib/store-read-only";
 import {getCurrentUser} from "@/lib/session";
 import {checkPermission} from "@/lib/permissions";
 import {notFound} from "next/navigation";
-import {CourseLowBalanceSettings} from "../../courses/reminders/low-balance-settings";
+import {PlanReminderManager} from "@/components/admin/plan-reminder-manager";
 import {TrialCareCard} from "../../reminders/trial-care-card";
 import {defaultTrialCareRules,trialCareRulesSchema} from "@/lib/trial-care";
-import {readBeautyExpiry} from "@/lib/beauty/reminders";
-import {saveBeautyPlanReminderSetting,saveBeautyTrialCareSettings,stopBeautyCustomerTrialCare} from "@/server/actions/beauty-reminders";
+import {getBeautyPlanReminderWorkspace,saveBeautyPlanReminderBatch,saveBeautyTrialCareSettings,stopBeautyCustomerTrialCare} from "@/server/actions/beauty-reminders";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 import { ReminderCenter } from "@/components/admin/reminder-center";
 import { prisma } from "@/lib/db";
@@ -53,9 +52,9 @@ export default async function BeautyRemindersPage({searchParams}:{searchParams:P
     ]);
     content = <div className="min-w-0 rounded-xl border border-earth-200 bg-white px-4"><TechnicianNotificationSettings key={storeId+":tech"} readOnly={readOnly} technicians={technicians.map(t=>({id:t.id,name:t.name,linked:!!t.userId}))} initial={{TECH_DIGEST:techDigest,TECH_CHANGE:techChange}}/></div>;
   } else if (enabled) {
-    const [policy,plans,care,careLogs,store,activationEnabled] = await Promise.all([
+    const [policy,planWorkspace,care,careLogs,store,activationEnabled] = await Promise.all([
       beautyPrisma.beautySetting.findUnique({where:{storeId}}),
-      beautyPrisma.beautyPlan.findMany({where:{storeId},orderBy:[{active:"desc"},{name:"asc"}],select:{id:true,name:true,active:true,lowBalanceEnabled:true,lowBalanceThreshold:true,expiryReminder:true,revision:true}}),
+      getBeautyPlanReminderWorkspace(),
       prisma.trialCareSetting.findUnique({where:{storeId}}),
       prisma.trialCareLog.findMany({where:{storeId,module:"BEAUTY"},orderBy:{createdAt:"desc"},take:50,include:{customer:{select:{name:true}}}}),
       prisma.store.findUniqueOrThrow({where:{id:storeId},select:{name:true}}),
@@ -64,7 +63,7 @@ export default async function BeautyRemindersPage({searchParams}:{searchParams:P
     content = <div className="space-y-3"><LineMessagePolicy preview={isPreviewExternalIntegrationBlocked()} paused={isSystemLineDeliveryPaused()} resumeAt={lineDeliveryResumeAt()?.toISOString()??null}/><ReminderSettingsList label="顧客通知">
       <PlanActivationNotificationSetting key={`${storeId}-activation`} storeId={storeId} initialEnabled={activationEnabled} readOnly={readOnly}/>
       <BeautyServiceNotificationSetting storeId={storeId} initialEnabled={!!policy?.notifications} readOnly={readOnly}/>
-      <CourseLowBalanceSettings readOnly={readOnly} key={storeId} storeId={storeId} beauty saveSetting={saveBeautyPlanReminderSetting} plans={plans.map(p=>({id:p.id,name:p.name,unit:'VISIT',isActive:p.active,lowBalanceEnabled:p.lowBalanceEnabled,lowBalanceThreshold:p.lowBalanceThreshold,expiry:readBeautyExpiry(p.expiryReminder),revision:p.revision}))}/>
+      <PlanReminderManager module="beauty" readOnly={readOnly} key={`${storeId}-plans`} workspace={planWorkspace} save={saveBeautyPlanReminderBatch as never}/>
       <TrialCareCard readOnly={readOnly} canStop={!readOnly&&await checkPermission(user.role,user.staffId,"customer.update")} key={storeId+':care'} storeId={storeId} storeName={store.name} initialEnabled={!!care?.enabled&&trialCareRulesSchema.safeParse(care.rules).success} initialRules={trialCareRulesSchema.safeParse(care?.rules).data??defaultTrialCareRules()} initialRevision={care?.updatedAt.toISOString()??null} deliveryBlocked={blocked} saveSettings={saveBeautyTrialCareSettings} stopCare={stopBeautyCustomerTrialCare} logs={careLogs.map(l=>({id:l.id,customerId:l.customerId,customerName:l.customer.name,stage:l.stage,status:l.status,reason:l.reason,createdAt:l.createdAt.toISOString()}))}/>
 
     </ReminderSettingsList></div>;

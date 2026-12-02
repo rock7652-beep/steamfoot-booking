@@ -60,7 +60,17 @@ describe("reminder concrete-store mutations", () => {
     expect(mocks.ruleUpdate).not.toHaveBeenCalled();
   });
 
-  it("rejects a message template id owned by another store", async () => {
+  it("legacy templates are HQ-maintained: store staff cannot create or update them", async () => {
+    mocks.templateFindUnique.mockResolvedValue({ id: "template-a", storeId: "mother" });
+    const { updateMessageTemplate, createMessageTemplate } = await import("@/server/actions/reminder");
+    expect(await updateMessageTemplate("template-a", { name: "changed" })).toMatchObject({ success: false, error: expect.stringContaining("總部維護") });
+    expect(await createMessageTemplate({ name: "新模板", channel: "LINE", body: "內容" } as never)).toMatchObject({ success: false, error: expect.stringContaining("總部維護") });
+    expect(mocks.templateUpdate).not.toHaveBeenCalled();
+  });
+
+  it("rejects a message template id owned by another store (even for HQ)", async () => {
+    const { requireStaffSession } = await import("@/lib/session");
+    vi.mocked(requireStaffSession).mockResolvedValueOnce({ role: "ADMIN", storeId: null } as never);
     mocks.templateFindUnique.mockResolvedValue({ id: "template-b", storeId: "branch-b" });
     const { updateMessageTemplate } = await import("@/server/actions/reminder");
     const result = await updateMessageTemplate("template-b", { name: "changed" });

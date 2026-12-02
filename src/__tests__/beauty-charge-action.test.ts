@@ -3,6 +3,7 @@ const m=vi.hoisted(()=>({manager:vi.fn(),permission:vi.fn(),transaction:vi.fn(),
 vi.mock('next/cache',()=>({revalidatePath:vi.fn()}));
 vi.mock('@/lib/permissions',()=>({requirePermission:m.permission}));
 vi.mock('@/lib/feature-gate',()=>({requireStoreFeature:vi.fn()}));
+vi.mock('@/server/services/plan-reminder-config',()=>({applyBeautyNewPlanReminderDefaults:async()=>null}));
 vi.mock('@/server/beauty/access',()=>({beautyManager:m.manager,beautyTransaction:m.transaction,audit:m.audit,command:async(_tx:unknown,_a:unknown,_key:unknown,_payload:unknown,work:()=>unknown)=>work()}));
 import {saveBeautyCharge} from '@/server/actions/beauty-charge';
 const single={expectedStoreId:'store',kind:'single',serviceId:'s',name:'獨立收費名稱',price:1000,sessions:1,trialPrice:0,trialMinutes:45,technicianIds:['t']};

@@ -212,6 +212,7 @@ export async function previewBookingTestReminder(
   console.info("[BOOKING_ACTION]", "previewBookingTestReminder");
   try {
     const user = await requirePermission("booking.update");
+    requireHqReminderMaintainer(user);
     const storeId = await resolveWriteStoreId(user);
     const { bookingId } = bookingTestReminderSchema.parse(input);
     const booking = await loadBookingTestReminderTarget(bookingId, storeId);
@@ -260,6 +261,7 @@ export async function sendBookingTestReminder(
   console.info("[BOOKING_ACTION]", "sendBookingTestReminder");
   try {
     const user = await requirePermission("booking.update");
+    requireHqReminderMaintainer(user);
     const storeId = await resolveWriteStoreId(user);
     const { bookingId } = bookingTestReminderSchema.parse(input);
     const booking = await loadBookingTestReminderTarget(bookingId, storeId);
@@ -922,6 +924,12 @@ export async function saveTrialLineCardReminderSetting(
   }
 }
 
+
+/** 舊版文字模板與手動測試工具由總部維護（2026-12-02 減法）；門市後台不再提供入口。 */
+function requireHqReminderMaintainer(user: { role: string }) {
+  if (user.role !== "ADMIN") throw new AppError("FORBIDDEN", "舊版文字模板與手動測試由總部維護，請聯絡總部。");
+}
+
 // ============================================================
 // MessageTemplate CRUD
 // ============================================================
@@ -931,6 +939,7 @@ export async function createMessageTemplate(
 ): Promise<ActionResult<{ templateId: string }>> {
   try {
     const user = await requireStaffSession();
+    requireHqReminderMaintainer(user);
     const data = createTemplateSchema.parse(input);
     if (isSystemLineCardReminderTemplate(data.name)) {
       throw new AppError("VALIDATION", "此模板名稱由系統保留");
@@ -969,6 +978,7 @@ export async function updateMessageTemplate(
 ): Promise<ActionResult<void>> {
   try {
     const user = await requireStaffSession();
+    requireHqReminderMaintainer(user);
     const data = updateTemplateSchema.parse(input);
     const storeId = await resolveWriteStoreId(user);
     await requireStoreFeature(storeId, FEATURES.LINE_REMINDER);
@@ -1087,6 +1097,7 @@ export async function sendLineSmokeTest(
 ): Promise<ActionResult<{ messageLogId: string; storeName: string }>> {
   try {
     const user = await requirePermission("customer.read");
+    requireHqReminderMaintainer(user);
     if (!isLineSmokeTestEnabled()) {
       throw new AppError("FORBIDDEN", "LINE smoke test is disabled");
     }

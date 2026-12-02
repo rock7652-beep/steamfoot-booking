@@ -1,0 +1,40 @@
+/* Reminder Management workspace: layout follows the dialog's own width, not the viewport. */
+.root { container-type: inline-size; display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; flex: 1 1 auto; }
+.settings, .preview { min-width: 0; min-height: 0; }
+.settings { container-type: inline-size; }
+.preview { border-top: 1px solid #eeeae3; background: #fcfbf8; }
+.switcher { display: flex; gap: 4px; padding: 8px 16px 0; }
+.paneHidden { display: none; }
+.planGrid { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 8px; align-items: center; }
+.planCols { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; }
+.planCols > :last-child { margin-left: auto; }
+.listHead { display: none; }
+
+@container (min-width: 660px) {
+  .planGrid { grid-template-columns: 44px minmax(160px, 1fr) 170px 170px 88px; }
+  .planCols > :last-child { margin-left: 0; }
+  .planCols { display: contents; }
+  .listHead { display: grid; }
+  .cellLabel { display: none; }
+}
+@container (min-width: 960px) {
+  .layout { grid-template-columns: minmax(0, 1fr) minmax(320px, 380px); }
+  .preview { border-top: 0; border-left: 1px solid #eeeae3; }
+  .switcher { display: none; }
+  .paneHidden { display: block; }
+}
+
+/* Desktop / iPad: header and save bar stay put, each pane scrolls once. */
+@media (min-width: 640px) and (min-height: 501px), (min-width: 640px) and (pointer: fine) {
+  .layout { overflow: hidden; }
+  .settings, .preview { overflow-y: auto; overscroll-behavior: contain; }
+}
+/* Phone: the dialog itself is the single scroll owner; header and save bar stick. */
+@media (max-width: 639px), (max-height: 500px) and (pointer: coarse) {
+  .root, .layout { flex: none; min-height: auto; }
+  .stickyTop { position: sticky; top: 0; z-index: 2; }
+  /* Focused / scrolled-to controls must not hide under the sticky header or save bar. */
+  :global([role="dialog"]):has(> .root) { scroll-padding-block: 140px 150px; }
+}
+.footer { position: sticky; bottom: 0; z-index: 2; }

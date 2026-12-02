@@ -8,8 +8,16 @@ details.row > .summary { cursor:pointer; }
 .heading { min-width:0; overflow-wrap:anywhere; font-size:16px; line-height:1.5; }
 .control { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; min-width:0; }
 .action { display:flex; align-items:center; justify-content:flex-end; grid-column:1/-1; min-height:44px; gap:8px; color:#45685a; font-size:14px; }
+.actionButton { min-width:44px; border-radius:8px; font-weight:500; }
+.actionButton:hover { text-decoration:underline; }
+.actionButton:focus-visible { outline:2px solid #45685a; outline-offset:2px; }
+.actionButton:disabled { opacity:.4; cursor:not-allowed; }
 .chevron { display:inline-block; transition:transform .15s; }
-.row[open] > .summary .chevron { transform:rotate(180deg); }
+.row[open] > .summary .actionButton { min-width:44px; border-radius:8px; font-weight:500; }
+.actionButton:hover { text-decoration:underline; }
+.actionButton:focus-visible { outline:2px solid #45685a; outline-offset:2px; }
+.actionButton:disabled { opacity:.4; cursor:not-allowed; }
+.chevron { transform:rotate(180deg); }
 .body { min-width:0; border-top:1px solid #eeeae3; padding:16px; background:#fcfbf8; }
 .body textarea,.body input,.body select { max-width:100%; }
 @container (min-width:560px) {

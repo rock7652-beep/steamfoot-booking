@@ -2,8 +2,8 @@ vi.mock("@/server/beauty/notification-worker-context",()=>({beautyWorkerLineAllo
 import {PGlite} from "@electric-sql/pglite";
 import {beforeEach,afterEach,it,expect,vi} from 'vitest';
 import {defaultTrialCareRules} from '@/lib/trial-care';
-const m=vi.hoisted(()=>({blocked:vi.fn(),stores:vi.fn(),feature:vi.fn(),plans:vi.fn(),cards:vi.fn(),plan:vi.fn(),card:vi.fn(),count:vi.fn(),purchased:vi.fn(),pending:vi.fn(),trials:vi.fn(),booking:vi.fn(),care:vi.fn(),transaction:vi.fn(),query:vi.fn(),person:vi.fn(),pref:vi.fn(),planPref:vi.fn(),existing:vi.fn(),messageCreate:vi.fn(),failure:vi.fn(),template:vi.fn(),careExisting:vi.fn(),careCount:vi.fn(),careCreate:vi.fn(),careUpdate:vi.fn(),send:vi.fn(),ledger:vi.fn()}));
-vi.mock('@/lib/db',()=>({prisma:{store:{findMany:m.stores},trialCareSetting:{findUnique:m.care},messageLog:{upsert:m.failure},$transaction:m.transaction}}));
+const m=vi.hoisted(()=>({config:vi.fn(),blocked:vi.fn(),stores:vi.fn(),feature:vi.fn(),plans:vi.fn(),cards:vi.fn(),plan:vi.fn(),card:vi.fn(),count:vi.fn(),purchased:vi.fn(),pending:vi.fn(),trials:vi.fn(),booking:vi.fn(),care:vi.fn(),transaction:vi.fn(),query:vi.fn(),person:vi.fn(),pref:vi.fn(),planPref:vi.fn(),existing:vi.fn(),messageCreate:vi.fn(),failure:vi.fn(),template:vi.fn(),careExisting:vi.fn(),careCount:vi.fn(),careCreate:vi.fn(),careUpdate:vi.fn(),send:vi.fn(),ledger:vi.fn()}));
+vi.mock('@/lib/db',()=>({prisma:{$queryRaw:m.config,store:{findMany:m.stores},trialCareSetting:{findUnique:m.care},messageLog:{upsert:m.failure},$transaction:m.transaction}}));
 vi.mock('@/lib/beauty-db',()=>({beautyPrisma:{beautyLedger:{findFirst:m.ledger},beautyPlan:{findMany:m.plans,findFirst:m.plan},beautyCard:{findMany:m.cards,findFirst:m.card,count:m.purchased},beautyAppointment:{count:m.count,findFirst:m.booking},beautyPurchase:{count:m.pending},$queryRaw:m.trials}}));
 vi.mock('@/lib/runtime-env',()=>({isPreviewExternalIntegrationBlocked:m.blocked,isPreview:()=>false,isProduction:()=>true}));
 vi.mock('@/lib/feature-gate',()=>({hasStoreFeature:m.feature}));vi.mock('@/server/services/course-card-notification-delivery',()=>({deliverCourseCardNotification:m.send}));
@@ -12,7 +12,7 @@ const now=new Date('2026-10-22T02:00Z'),person={id:'member',name:'家人',lineUs
 const card={id:'card',storeId:'store',planId:'plan',customerId:'buyer',memberIds:['member'],name:'十次方案',remaining:2,expiresAt:new Date('2026-12-01'),closedAt:null};
 const plan={id:'plan',storeId:'store',active:true,lowBalanceEnabled:true,lowBalanceThreshold:2,expiryReminder:{enabled:false,days:[14,7]}};
 const setting={enabled:true,activatedAt:new Date('2026-10-20T00:00Z'),updatedAt:new Date('2026-10-20T00:00Z'),rules:defaultTrialCareRules()};
-beforeEach(()=>{vi.resetAllMocks();vi.stubEnv('BEAUTY_MODULE_ENABLED','1');vi.stubEnv('BEAUTY_NOTIFICATIONS_ENABLED','1');vi.stubEnv('NEXTAUTH_URL','https://qa.invalid');m.blocked.mockReturnValue(false);m.feature.mockResolvedValue(true);m.stores.mockResolvedValue([{id:'store',name:'美業店',slug:'beauty'}]);m.plans.mockResolvedValue([plan]);m.cards.mockResolvedValue([card]);m.plan.mockResolvedValue(plan);m.card.mockResolvedValue(card);m.count.mockResolvedValue(0);m.purchased.mockResolvedValue(0);m.pending.mockResolvedValue(0);m.trials.mockResolvedValue([]);m.booking.mockResolvedValue({id:'trial'});m.care.mockResolvedValue(null);m.query.mockResolvedValue([{id:'store'}]);m.person.mockResolvedValue(person);m.pref.mockResolvedValue(null);m.planPref.mockResolvedValue(null);m.existing.mockResolvedValue(null);m.careExisting.mockResolvedValue(null);m.careCount.mockResolvedValue(0);m.failure.mockResolvedValue({});m.send.mockResolvedValue('SENT');m.transaction.mockImplementation(work=>work({$queryRaw:m.query,customer:{findFirst:m.person},trialCareSetting:{findUnique:m.care},trialCarePreference:{findUnique:m.pref},messageTemplate:{findFirst:m.planPref,upsert:m.template},messageLog:{findFirst:m.existing,create:m.messageCreate},trialCareLog:{findUnique:m.careExisting,count:m.careCount,create:m.careCreate,update:m.careUpdate}}));});
+beforeEach(()=>{vi.resetAllMocks();m.config.mockResolvedValue([]);vi.stubEnv('BEAUTY_MODULE_ENABLED','1');vi.stubEnv('BEAUTY_NOTIFICATIONS_ENABLED','1');vi.stubEnv('NEXTAUTH_URL','https://qa.invalid');m.blocked.mockReturnValue(false);m.feature.mockResolvedValue(true);m.stores.mockResolvedValue([{id:'store',name:'美業店',slug:'beauty'}]);m.plans.mockResolvedValue([plan]);m.cards.mockResolvedValue([card]);m.plan.mockResolvedValue(plan);m.card.mockResolvedValue(card);m.count.mockResolvedValue(0);m.purchased.mockResolvedValue(0);m.pending.mockResolvedValue(0);m.trials.mockResolvedValue([]);m.booking.mockResolvedValue({id:'trial'});m.care.mockResolvedValue(null);m.query.mockResolvedValue([{id:'store'}]);m.person.mockResolvedValue(person);m.pref.mockResolvedValue(null);m.planPref.mockResolvedValue(null);m.existing.mockResolvedValue(null);m.careExisting.mockResolvedValue(null);m.careCount.mockResolvedValue(0);m.failure.mockResolvedValue({});m.send.mockResolvedValue('SENT');m.transaction.mockImplementation(work=>work({$queryRaw:m.query,customer:{findFirst:m.person},trialCareSetting:{findUnique:m.care},trialCarePreference:{findUnique:m.pref},messageTemplate:{findFirst:m.planPref,upsert:m.template},messageLog:{findFirst:m.existing,create:m.messageCreate},trialCareLog:{findUnique:m.careExisting,count:m.careCount,create:m.careCreate,update:m.careUpdate}}));});
 afterEach(()=>vi.unstubAllEnvs());
 it.each(['off','preview','module'])('returns before any read/write/transport when %s is blocked',async mode=>{if(mode==='off')vi.stubEnv('BEAUTY_NOTIFICATIONS_ENABLED','0');if(mode==='module')vi.stubEnv('BEAUTY_MODULE_ENABLED','0');if(mode==='preview')m.blocked.mockReturnValue(true);expect(await runBeautyCareReminders(now)).toEqual({sent:0,skipped:0,failed:0});expect(m.stores).not.toHaveBeenCalled();expect(m.send).not.toHaveBeenCalled();});
 it('uses only Beauty cards and current member identity through shared verified transport',async()=>{expect(await runBeautyCareReminders(now)).toMatchObject({sent:1});expect(m.send.mock.calls[0][1]).toMatchObject({storeId:'store',person:{id:'member'}});expect(m.card.mock.calls[0][0].where).toEqual({id:'card',storeId:'store',memberIds:{has:'member'}});expect(m.messageCreate.mock.calls[0][0].data).not.toHaveProperty('courseCardId');});
@@ -62,4 +62,20 @@ it('enrolls an existing card after a new post-activation ledger event',async()=>
 it('does not backfill pre-activation completed trials',async()=>{
  trial();vi.stubEnv('BEAUTY_NOTIFICATIONS_ACTIVATED_AT','2026-10-22T01:00:00.000Z');
  await runBeautyCareReminders(now);expect(m.send).not.toHaveBeenCalled();expect(m.trials.mock.calls[0].slice(1)).toContainEqual(new Date('2026-10-22T01:00Z'));
+});
+
+const since=(planId:string,at:string)=>[{updatedAt:new Date('2026-10-21T00:00Z'),body:JSON.stringify({v:1,defaults:{balance:{enabled:false,thresholds:{}},expiry:{enabled:false,days:[14,7]}},custom:{balance:[planId],expiry:[]},balanceSince:{[planId]:at}})}];
+it('a low-balance rule turned on from the reminder center does not batch-send to balances unchanged since then',async()=>{
+ m.config.mockResolvedValue(since('plan','2026-10-22T01:00:00.000Z'));m.ledger.mockResolvedValue(null);
+ await runBeautyCareReminders(now);expect(m.send).not.toHaveBeenCalled();
+ expect(m.ledger.mock.calls.at(-1)![0].where.createdAt.gte.toISOString()).toBe('2026-10-22T01:00:00.000Z');
+});
+it('enrolls the card once its balance changes after the rule was turned on',async()=>{
+ m.config.mockResolvedValue(since('plan','2026-10-22T01:00:00.000Z'));m.ledger.mockResolvedValue({id:'after-rule'});
+ expect(await runBeautyCareReminders(now)).toMatchObject({sent:1});
+});
+it('fails closed for low-balance (only) when the reminder config cannot be read or is invalid',async()=>{
+ m.ledger.mockResolvedValue({id:'after'});
+ m.config.mockRejectedValue(new Error('db'));await runBeautyCareReminders(now);expect(m.send).not.toHaveBeenCalled();
+ m.config.mockResolvedValue([{updatedAt:new Date('2026-10-21T00:00Z'),body:'{broken'}]);await runBeautyCareReminders(now);expect(m.send).not.toHaveBeenCalled();
 });
