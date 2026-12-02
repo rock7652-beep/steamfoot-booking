@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { lineText } from "@/lib/line-plain-text";
 import { prisma } from "@/lib/db";
-import { replyMessage, startLineLoadingAnimation, type LineLoadingResult } from "@/lib/line";
+import { fetchLineMessageImage, replyMessage, startLineLoadingAnimation, type LineLoadingResult } from "@/lib/line";
 import { getLineConfigForStore } from "@/lib/line-config";
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
@@ -15,7 +15,8 @@ import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-set
 import type { BrandAiEnv } from "./brand-ai-provider";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { aiOperatingPolicy } from "./ai-operating-policy";
-import { CUSTOMER_LIMIT_ERROR, customerHourlyUsage, customerLimitMinutes, runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
+import { CUSTOMER_LIMIT_ERROR, customerHourlyUsage, customerLimitMinutes, IMAGE_LIMIT_ERROR, runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
+import { CUSTOMER_IMAGE_LABELS, customerImageSource, customerImageTurnText, describeCustomerImage, unreadableImageSource, type CustomerImageKind } from "./store-ai-customer-image";
 import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
@@ -33,7 +34,13 @@ const MAX_TURNS = 6;
 export const STORE_AI_LIMIT_REPLIES = {
   customer: (minutes: number) => `訊息收到了。目前對話比較密集，我先暫停自動回覆約 ${minutes} 分鐘；這段時間可以使用下方選單，或直接留言給門市。`,
   store: "訊息收到了。今天的 AI 自動回覆已暫停，明天會恢復；這段時間可以使用下方選單，或直接留言給門市。",
+  image: "圖片收到了。今天可以由 AI 讀取的圖片已達上限，請直接用文字告訴我您的需求，我一樣可以協助；也可以使用下方選單或留言給門市。",
 } as const;
+/** The customer turn the AI sees for an image (its content arrives as a separate, unstored description). */
+export const STORE_AI_IMAGE_MESSAGE = "（顧客傳來一張圖片，內容見「顧客剛傳來的圖片」）";
+/** Once read: this turn is about this image only (a new image, not one sent earlier). */
+export const storeAiImageMessage = (kind: CustomerImageKind) =>
+  `（顧客剛傳來一張新的${CUSTOMER_IMAGE_LABELS[kind]}圖片，內容見「顧客剛傳來的圖片」；這是新的一張，請只依這張圖片回應，不要當成先前圖片的補充）`;
 
 export function storeAiLineDailyLimit(env: BrandAiEnv) {
   const value = env.STORE_AI_LINE_DAILY_LIMIT;
@@ -144,9 +151,19 @@ export async function handleStoreAiLineText(input: {
   pendingQuestion?: string;
   /** Shared LINE loading animation (tests inject it). */
   loading?: typeof startLineLoadingAnimation;
+  /**
+   * A customer image (AI Native Framework C) instead of text: read in memory into a description without personal
+   * data, then answered by the same store AI. Neither the image nor the description is stored.
+   */
+  image?: { messageId: string; fetchImage?: typeof fetchLineMessageImage };
 }): Promise<StoreAiLineOutcome> {
   const { storeId, lineUserId, replyToken, webhookEventId, env = process.env, database = prisma, reply = replyMessage } = input;
-  const text = input.text.trim();
+  const text = input.image ? STORE_AI_IMAGE_MESSAGE : input.text.trim();
+  const imageDaily = aiOperatingPolicy(env).imageDaily;
+  // This turn's image kind, known once the image is read (before the model answers).
+  let imageKind: CustomerImageKind = "UNREADABLE";
+  // HQ can turn image reading off (a limit of 0): the image is left to the existing behaviour (no reply).
+  if (input.image && (imageDaily.customer === 0 || imageDaily.store === 0)) return "NOT_SERVING";
   if (input.sourceType !== "user") return "NOT_SERVING";
   if (!text || text.length > 500 || !webhookEventId || webhookEventId.length > 200) return "NOT_SERVING";
   const settings = await storeAiLineGate(storeId, env, database);
@@ -219,6 +236,9 @@ export async function handleStoreAiLineText(input: {
       required: ["category", "summary", "preferredDate", "people", "updatesRequestId"] },
     sourceId: "tool-customer-request",
     run: async (args) => {
+      // An unreadable or unrelated image is not a need for the store: nothing is recorded (C, deterministic).
+      if (input.image && (imageKind === "OTHER" || imageKind === "UNREADABLE"))
+        return { text: JSON.stringify({ requestRecorded: false, error: "IMAGE_NOT_A_REQUEST", note: "這張圖片不需要轉給門市；請先詢問顧客需要什麼協助" }) };
       const a = (args ?? {}) as { category?: string; summary?: string; preferredDate?: string | null; people?: number | null; updatesRequestId?: string | null };
       const out = await relayCustomerRequest({ storeId, storeSlug: store.slug, lineUserId, ...requester,
         category: (categories.includes(a.category as CustomerRequestCategory) ? a.category : "OTHER") as CustomerRequestCategory,
@@ -245,6 +265,31 @@ export async function handleStoreAiLineText(input: {
   // limits), before knowledge, tools and the model; it never delays or blocks the answer (AI Core interaction rule).
   const loading: { pending?: Promise<LineLoadingResult> } = {};
   const startLoading = input.loading ?? startLineLoadingAnimation;
+  // The image is read only after the turn is claimed (not a duplicate, within every limit), so a limited or
+  // duplicate image costs nothing. Only its kind is kept (as a code); the description lives for this turn only.
+  const image = input.image;
+  type Prepared = { contextSources: { id: string; title: string; text: string }[]; inputTokens: number | null; outputTokens: number | null;
+    diagnostics: Record<string, string>; message?: string };
+  const prepare = image ? async (): Promise<Prepared> => {
+    const got = await (image.fetchImage ?? fetchLineMessageImage)(storeId, image.messageId);
+    if (!got.ok) return { contextSources: [unreadableImageSource()], inputTokens: 0, outputTokens: 0, diagnostics: { imageKind: imageKind, imageError: got.reason } };
+    try {
+      const described = await describeCustomerImage({ image: got.bytes, mimeType: got.mimeType, env, transport: input.transport });
+      imageKind = described.kind;
+      // The turn names this image's kind, so it is never mistaken for an image sent earlier in the conversation.
+      return { contextSources: [customerImageSource(described.kind, described.description)], inputTokens: described.inputTokens,
+        outputTokens: described.outputTokens, diagnostics: { imageKind: described.kind }, message: storeAiImageMessage(described.kind) };
+    } catch (error) {
+      // A rejected request costs nothing; a timeout or unreadable response may have been charged (unknown: null).
+      const code = error instanceof Error ? error.message.slice(0, 40) : "UNKNOWN";
+      const known = (key: "inputTokens" | "outputTokens") => {
+        const value = (error as Record<string, unknown> | null)?.[key];
+        return typeof value === "number" ? value : /^HTTP_/.test(code) ? 0 : null;
+      };
+      return { contextSources: [unreadableImageSource()], inputTokens: known("inputTokens"), outputTokens: known("outputTokens"),
+        diagnostics: { imageKind: "UNREADABLE", imageError: code } };
+    }
+  } : undefined;
   let result;
   try {
     result = await runStoreAiTrial({
@@ -254,6 +299,7 @@ export async function handleStoreAiLineText(input: {
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
       customerLimit: { key: scopeKey, ...aiOperatingPolicy(env).customerHourly },
+      ...(prepare ? { prepare, imageLimit: imageDaily } : {}),
       unverifiedNote: "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。",
       ...(customer ? { customer: {
         customer: { customerId: customer.id, userId: customer.userId, name: customer.name },
@@ -262,6 +308,12 @@ export async function handleStoreAiLineText(input: {
     });
   } catch (error) {
     if (typeof error === "object" && error && "code" in error && error.code === "P2002") return "DUPLICATE";
+    if (error instanceof StoreAiTrialError && error.message.startsWith(`${IMAGE_LIMIT_ERROR}:`)) {
+      // Image limit (per customer or store, per Taiwan day): no read, but the customer is asked to write instead.
+      console.info(JSON.stringify({ event: "store_ai_image_limited", storeId, scope: error.message.split(":")[1] }));
+      await reply(storeId, replyToken, [{ type: "text", text: STORE_AI_LIMIT_REPLIES.image }], { format: "native-text" });
+      return "LIMITED";
+    }
     if (error instanceof StoreAiTrialError) {
       // A protection applies (HQ policy): no model call, but the customer still gets an answer.
       const customerMinutes = error.message.startsWith(`${CUSTOMER_LIMIT_ERROR}:`) ? Number(error.message.split(":")[1]) || 1 : null;
@@ -289,7 +341,8 @@ export async function handleStoreAiLineText(input: {
 
   if (sent.success) {
     const next: State = {
-      recent: [...state.recent, { speaker: "user" as const, text: text.slice(0, TURN_CHARS) },
+      // An image is remembered only as 「顧客傳了一張〇〇圖片」, never its content.
+      recent: [...state.recent, { speaker: "user" as const, text: (image ? customerImageTurnText(imageKind) : text).slice(0, TURN_CHARS) },
         { speaker: "assistant" as const, text: result.text.slice(0, TURN_CHARS) }].slice(-MAX_TURNS),
       session: state.session,
       turns: state.turns + 1,

@@ -41,6 +41,7 @@ export function customerLimitMinutes(usage: Awaited<ReturnType<typeof customerHo
   return Math.max(1, Math.ceil(((usage.oldest?.getTime() ?? now.getTime()) + HOUR_MS - now.getTime()) / 60_000));
 }
 export const CUSTOMER_LIMIT_ERROR = "CUSTOMER_HOURLY_LIMIT";
+export const IMAGE_LIMIT_ERROR = "IMAGE_DAILY_LIMIT";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
@@ -107,6 +108,19 @@ export async function runStoreAiTrial(input: {
   onClaimed?: () => void;
   /** Per-customer hourly protection, checked atomically with the claim (same store lock as the cost limit). */
   customerLimit?: CustomerHourlyLimit;
+  /**
+   * A customer image turn (AI Native Framework C): its daily limits are checked with the claim (per customer by the
+   * customerLimit key, and per store), and the row is marked so later image turns count it.
+   */
+  imageLimit?: { customer: number; store: number };
+  /**
+   * Runs after the claim and before the model (e.g. reading the customer's image); its sources join this turn's
+   * context and its token usage is added to the turn's own, so cost limits include it.
+   */
+  prepare?: () => Promise<{ contextSources: { id: string; title: string; text: string }[]; inputTokens: number | null; outputTokens: number | null;
+    diagnostics?: Record<string, string | number | boolean>;
+    /** Replaces this turn's customer message once it is known (e.g. which kind of image was sent). */
+    message?: string }>;
 }): Promise<StoreAiTrialResult & { logId: string }> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
@@ -160,15 +174,27 @@ export async function runStoreAiTrial(input: {
       const minutes = customerLimitMinutes(await customerHourlyUsage(tx, storeId, input.customerLimit.key), input.customerLimit);
       if (minutes !== null) throw new StoreAiTrialError(`${CUSTOMER_LIMIT_ERROR}:${minutes}`);
     }
+    if (input.imageLimit) {
+      const key = input.customerLimit?.key ?? "";
+      const [images] = await tx.$queryRaw<{ store: bigint | number; customer: bigint | number }[]>`
+        SELECT COUNT(*) AS store, COUNT(*) FILTER (WHERE diagnostics->>'requester' = ${key}) AS customer
+        FROM public."StoreAiTrialLog"
+        WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end} AND diagnostics ? 'image'`;
+      if (Number(images?.store ?? 0) >= input.imageLimit.store) throw new StoreAiTrialError(`${IMAGE_LIMIT_ERROR}:store`);
+      if (Number(images?.customer ?? 0) >= input.imageLimit.customer) throw new StoreAiTrialError(`${IMAGE_LIMIT_ERROR}:customer`);
+    }
+    const marks = { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}), ...(input.imageLimit ? { image: true } : {}) };
     return (await tx.storeAiTrialLog.create({
       data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}),
-        ...(input.customerLimit ? { diagnostics: { requester: input.customerLimit.key } } : {}) },
+        ...(Object.keys(marks).length ? { diagnostics: marks } : {}) },
       select: { id: true },
     })).id;
   });
 
   const started = Date.now();
   input.onClaimed?.();
+  // Failures inside prepare are its own to handle (it returns a fallback source); a throw still ends the turn safely.
+  const prepared = input.prepare ? await input.prepare() : null;
   const { settings } = await readAiButlerSettings(storeId, database);
   const built = await buildStoreAiKnowledge(storeId, settings, database);
   // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
@@ -187,21 +213,26 @@ export async function runStoreAiTrial(input: {
   ];
   const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
     text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
-    ...(input.contextSources ?? []).map((s) => ({ ...s, url: "" }))];
+    ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "" }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   const answer = await selectBrandAiAnswer(
-    message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
+    prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
   );
   const latencyMs = Date.now() - started;
   const diag = answer.diagnostics;
   const model = diag?.model ?? env.BRAND_AI_MODEL ?? "gpt-6-luna";
+  // A prepare step (the image read) is one more model request of this turn: its usage is added, and an unknown part
+  // makes the whole turn unknown so the cost limit charges it at the worst case.
+  const sum = (a: number | null, b: number | null | undefined) => (prepared ? (a === null || b === null || b === undefined ? null : a + b) : a);
+  const inputTokens = sum(answer.inputTokens, prepared?.inputTokens), outputTokens = sum(answer.outputTokens, prepared?.outputTokens);
   await database.storeAiTrialLog.update({
     where: { id: logId },
     data: {
-      outcome: answer.outcome, model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
+      outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
-      diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
+      diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
+        ...(input.imageLimit ? { image: true } : {}), ...(prepared?.diagnostics ?? {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}) } : undefined,
@@ -221,8 +252,8 @@ export async function runStoreAiTrial(input: {
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
     lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
     usage: {
-      model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
-      estimatedMicros: answer.inputTokens === null ? null : estimateBrandAiMicros(model, answer.inputTokens, answer.outputTokens ?? 0),
+      model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
+      estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0),
     },
     today: { ...(await todayUsage(storeId, database)), limit },
   };

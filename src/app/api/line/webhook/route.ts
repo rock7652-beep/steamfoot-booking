@@ -294,8 +294,30 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, destina
           destination,
           event.source?.type,
         );
+      } else if (event.message?.type === "image" && event.message.id) {
+        await handleImageMessage(lineUserId, storeId, event, destination);
       }
       break;
+  }
+}
+
+/**
+ * A customer's image in a one-to-one chat (AI Native Framework C): the store AI reads it in memory and answers with
+ * the same gates, tools and validation as text. Any gate closed (AI off, group chat, limits, a person handling this
+ * customer) keeps the previous behaviour: no system reply. Images hosted elsewhere (external content) are not read.
+ */
+async function handleImageMessage(lineUserId: string, storeId: string, event: LineWebhookEvent, destination?: string) {
+  const message = event.message;
+  if (!event.replyToken || !destination || !event.webhookEventId || event.source?.type !== "user" || !message?.id) return;
+  if (message.contentProvider?.type && message.contentProvider.type !== "line") return;
+  try {
+    const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
+    const outcome = await handleStoreAiLineText({ storeId, lineUserId, text: "", replyToken: event.replyToken, webhookEventId: event.webhookEventId,
+      sourceType: event.source.type, image: { messageId: message.id },
+      channel: { channelAccountId: destination, messageId: message.id, occurredAt: new Date(event.timestamp ?? Date.now()) } });
+    if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line_image", storeId, outcome }));
+  } catch {
+    console.error(JSON.stringify({ event: "store_ai_line_image", storeId, outcome: "ERROR" }));
   }
 }
 
@@ -1024,5 +1046,5 @@ interface LineWebhookEvent {
   webhookEventId?: string;
   timestamp?: number;
   deliveryContext?: { isRedelivery?: boolean };
-  message?: { type: string; id?: string; text?: string };
+  message?: { type: string; id?: string; text?: string; contentProvider?: { type?: string } };
 }

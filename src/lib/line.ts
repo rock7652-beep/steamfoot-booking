@@ -274,6 +274,52 @@ export async function startLineLoadingAnimation(
   }
 }
 
+/** LINE message content (images) is served from the data host, not the messaging API host. */
+const LINE_DATA_API_BASE = "https://api-data.line.me/v2/bot";
+export const LINE_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export type LineContentResult =
+  | { ok: true; bytes: Uint8Array; mimeType: string }
+  | { ok: false; reason: "token_not_configured" | "preview_blocked" | "line_api_rejected" | "unsupported_type" | "too_large" | "network_error" };
+
+/**
+ * Downloads a message's image into memory only (never written anywhere), with the store's own channel token.
+ * Bounded in size and time; any failure returns a short reason code.
+ */
+export async function fetchLineMessageImage(storeId: string, messageId: string,
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number; maxBytes?: number } = {}): Promise<LineContentResult> {
+  try {
+    if (!/^\d{1,32}$/.test(messageId)) return { ok: false, reason: "line_api_rejected" };
+    if (isPreviewExternalIntegrationBlocked()) return { ok: false, reason: "preview_blocked" };
+    const token = getLineAccessTokenForStore(storeId);
+    if (!token) return { ok: false, reason: "token_not_configured" };
+    const res = await (options.fetchImpl ?? fetch)(`${LINE_DATA_API_BASE}/message/${messageId}/content`, {
+      signal: AbortSignal.timeout(options.timeoutMs ?? 8_000), headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+    });
+    if (!res.ok) { await res.body?.cancel().catch(() => undefined); return { ok: false, reason: "line_api_rejected" }; }
+    const mimeType = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mimeType)) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, reason: "unsupported_type" };
+    }
+    const max = options.maxBytes ?? LINE_IMAGE_MAX_BYTES;
+    if (Number(res.headers.get("content-length") ?? 0) > max) { await res.body?.cancel().catch(() => undefined); return { ok: false, reason: "too_large" }; }
+    const reader = res.body?.getReader();
+    if (!reader) return { ok: false, reason: "network_error" };
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > max) { await reader.cancel().catch(() => undefined); return { ok: false, reason: "too_large" }; }
+      chunks.push(part.value);
+    }
+    return { ok: true, bytes: new Uint8Array(Buffer.concat(chunks)), mimeType };
+  } catch {
+    return { ok: false, reason: "network_error" };
+  }
+}
+
 /** Reply to a webhook event */
 export async function replyMessage(
   storeId: string,

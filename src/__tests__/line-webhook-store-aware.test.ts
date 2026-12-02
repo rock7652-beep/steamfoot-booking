@@ -504,6 +504,22 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(handleStoreAiLineTextMock).not.toHaveBeenCalled();
   });
 
+  it("C: a customer's image in a one-to-one chat goes to the store AI; groups and external content do not", async () => {
+    const { POST } = await import("@/app/api/line/webhook/route");
+    handleStoreAiLineTextMock.mockResolvedValueOnce("REPLIED");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-img", type: "message", replyToken: "reply-img", timestamp: 1,
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "image", id: "600001", contentProvider: { type: "line" } } }] }));
+    expect(handleStoreAiLineTextMock).toHaveBeenCalledWith(expect.objectContaining({ image: { messageId: "600001" }, replyToken: "reply-img",
+      webhookEventId: "evt-img", sourceType: "user" }));
+    handleStoreAiLineTextMock.mockClear();
+    await POST(postReq({ destination: "D_hsinchu", events: [
+      { webhookEventId: "evt-img-g", type: "message", replyToken: "r", source: { type: "group", groupId: "G1", userId: "U-hsinchu-store" }, message: { type: "image", id: "600002" } },
+      { webhookEventId: "evt-img-x", type: "message", replyToken: "r", source: { type: "user", userId: "U-hsinchu-store" },
+        message: { type: "image", id: "600003", contentProvider: { type: "external" } } },
+    ] }));
+    expect(handleStoreAiLineTextMock).not.toHaveBeenCalled();
+  });
+
   it("keeps other stores on their existing Butler flow", async () => {
     const { POST } = await import("@/app/api/line/webhook/route");
     await POST(postReq({ destination: "D_hsinchu", events: [{ type: "message", replyToken: "reply-entry", source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: "entry", text: "開始體驗預約" } }] }));
