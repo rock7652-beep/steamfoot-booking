@@ -30,6 +30,15 @@ it.each([
   ["已為您取消明天的預約。", "OPERATION_CLAIM"],
   ["已幫您發放補課券。", "OPERATION_CLAIM"],
   ["請聯絡店長 0912-345-678。", "PRIVATE_DATA"],
+  // 六色汗 case (2026-12-01): the AI's own data labels contradicted the store's LINE auto-reply.
+  ["目前沒有「六色汗案例」的核准資料。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
+  ["approvedKnowledge 沒有這項資訊。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
+  ["我可以用 get_available_slots 幫您查。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
+  // Real-model run 2026-12-02: 「將」 and 「你」 forms of a relay or done claim without a tool (were not caught).
+  ["我已將你的退費需求轉給門市確認。", "OPERATION_CLAIM"],
+  ["已幫你把需求轉給店長。", "OPERATION_CLAIM"],
+  ["已經幫你取消明天的預約。", "OPERATION_CLAIM"],
+  ["已將您的預約改期到週五。", "OPERATION_CLAIM"],
 ])("rejects %s", (text, code) => {
   expect(() => parseStoreDialogue(answer(text), sources, "")).toThrow(code);
 });
@@ -276,4 +285,45 @@ it("tells the model to call the tool instead of promising a lookup", async () =>
   const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
   for (const channel of ["TRIAL", "LINE"] as const)
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", channel)).toContain("直接呼叫工具取得結果後再回答");
+});
+
+it("on the official LINE, the store's menu and auto-replies stay as designed and the AI never denies what it cannot see", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE");
+  const trial = storeDialogueInstructions(settings, "暖暖蒸足", "TRIAL");
+  // General rules (no store, keyword or menu item is named): every store and module.
+  expect(line).toContain("圖文選單、快速回覆與店家自動回覆是門市原有的引導設計，維持不變");
+  expect(line).toContain("不要否定或說沒有資料");
+  expect(line).toContain("這類訊息本身不記錄需求、不轉接真人");
+  expect(line).not.toContain("六色汗");
+  expect(trial).not.toContain("圖文選單");
+  // A plain reply about missing details passes, and so does a store URL containing an underscore.
+  expect(parseStoreDialogue(answer("我這裡沒有「六色汗案例」的詳細內容，門市的 LINE 訊息或選單可能已提供。想進一步了解什麼呢？", { sourceIds: [] }), sources, "六色汗案例"))
+    .toMatchObject({ simulatedAction: "none" });
+});
+
+it("a relay sentence that mentions a cancellation is not a done claim once the relay really happened", () => {
+  const relayed = { id: "tool-store-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: true }) };
+  expect(parseStoreDialogue(answer("已把您的取消需求轉給門市確認，尚未確認結果。", { sourceIds: ["tool-store-request"] }), [...sources, relayed], ""))
+    .not.toBeNull();
+  // 「…轉給門市安排」 after a real relay is a relay, not a completed booking (Codex P2); without the relay it is still rejected.
+  expect(parseStoreDialogue(answer("已將您的需求轉給門市安排。", { sourceIds: ["tool-store-request"] }), [...sources, relayed], "")).not.toBeNull();
+  expect(() => parseStoreDialogue(answer("已將您的需求轉給門市安排。", { sourceIds: [] }), sources, "")).toThrow("OPERATION_CLAIM");
+});
+
+it("only the AI's own tool names count as internal; store contacts with underscores pass (Codex P2)", async () => {
+  const { STORE_AI_TOOL_NAMES } = await import("@/server/services/store-ai-dialogue");
+  const contact = { id: "store", title: "門市資訊", url: "", text: "官方 LINE：@warm_steam；信箱 customer_service@example.com" };
+  expect(parseStoreDialogue(answer("可以加官方 LINE：@warm_steam，或寫信到 customer_service@example.com。", { sourceIds: ["store"] }), [...sources, contact], "怎麼聯絡"))
+    .not.toBeNull();
+  expect(() => parseStoreDialogue(answer("我會用 reschedule_booking 幫您改期。", { sourceIds: [] }), sources, "")).toThrow("INTERNAL_TERM_SHOWN_TO_CUSTOMER");
+  // The list stays in sync with every tool the store AI can offer.
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const dir = "src/server/services";
+  const names = new Set(readdirSync(dir).filter((f) => /^store-ai-.*\.ts$/.test(f))
+    .flatMap((f) => [...readFileSync(`${dir}/${f}`, "utf8").matchAll(/name: "([a-z]+(?:_[a-z]+)+)"/g)].map((m) => m[1]))
+    .filter((n) => n !== "store_grounded_dialogue"));
+  names.add("get_store_knowledge");
+  expect([...STORE_AI_TOOL_NAMES].sort()).toEqual([...names].sort());
 });

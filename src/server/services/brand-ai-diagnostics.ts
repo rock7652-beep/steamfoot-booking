@@ -57,6 +57,7 @@ const validationCodes = new Set([
   "UNAVAILABLE_SERVICE_PROMISE",
   "PRIVATE_DATA",
   "LOOKUP_PROMISED_WITHOUT_TOOL",
+  "INTERNAL_TERM_SHOWN_TO_CUSTOMER",
 ]);
 export function brandAiValidationCode(error: unknown) {
   return error instanceof Error && validationCodes.has(error.message)

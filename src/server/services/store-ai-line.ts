@@ -20,6 +20,7 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
+import { lineGuidanceSources, loadLineGuidance } from "./store-ai-line-guidance";
 import { CUSTOMER_REQUEST_CATEGORIES, describeOpenCustomerRequests, listOpenCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
@@ -112,6 +113,8 @@ export async function handleStoreAiLineText(input: {
   handoff?: typeof openHumanSupportFromStoreAi;
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
+  /** Read-only LINE API access for the store's rich menu (tests inject it). */
+  lineFetch?: typeof fetch;
 }): Promise<StoreAiLineOutcome> {
   const { storeId, lineUserId, replyToken, webhookEventId, env = process.env, database = prisma, reply = replyMessage } = input;
   const text = input.text.trim();
@@ -193,8 +196,13 @@ export async function handleStoreAiLineText(input: {
         : { ...out, note: out.error === "TOO_MANY_OPEN_REQUESTS" ? "這位顧客已有多筆需求待門市處理，請說明門市會先處理" : "暫時無法記錄，請建議顧客直接聯繫門市" }) };
     },
   });
-  const contextSources = openRequests.length
-    ? [{ id: "customer-requests", title: "顧客尚未處理的需求", text: describeOpenCustomerRequests(openRequests) }] : [];
+  // The store's own LINE guidance (rich menu, Digital Butler keywords) stays as designed; the AI only learns what
+  // the buttons are, so it can understand a tap and point to the menu. Fail-closed: no guidance on any error.
+  const guidance = await loadLineGuidance(storeId, { database, lineFetch: input.lineFetch }).catch(() => []);
+  const contextSources = [
+    ...(openRequests.length ? [{ id: "customer-requests", title: "顧客尚未處理的需求", text: describeOpenCustomerRequests(openRequests) }] : []),
+    ...lineGuidanceSources(guidance, text),
+  ];
 
   let result;
   try {
