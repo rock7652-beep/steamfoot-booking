@@ -77,14 +77,21 @@ export async function saveCoursePlanReminderBatch(input: unknown) {
     await requireStoreFeature(storeId, FEATURES.LINE_REMINDER);
     const data = planReminderBatchSchema.parse(input);
     if (data.expectedStoreId !== storeId) throw new AppError("CONFLICT", "目前門市已切換，修改已保留。請重新開啟。");
-    const ids = await coursePlanScope(storeId);
-    const scope = new Set(ids);
-    if (Object.keys(data.plans).some(id => !scope.has(id))) throw new AppError("NOT_FOUND", "找不到本店方案，請重新開啟後再儲存。");
     const result = await prisma.$transaction(async tx => {
       await lockCourseStore(tx, storeId);
+      // Scope is read under the store lock so a plan created or removed meanwhile is handled consistently.
+      const ids = await coursePlanScope(storeId);
+      const scope = new Set(ids);
+      if (Object.keys(data.plans).some(id => !scope.has(id))) throw new AppError("NOT_FOUND", "找不到本店方案，請重新開啟後再儲存。");
       const stored = await readPlanReminderConfig(tx, storeId, "course", true);
       if (stored.revision !== data.expectedConfigRevision) throw new AppError("CONFLICT", "全店預設已被其他人更新，修改已保留。請重新開啟後再儲存。");
       const plans = await readCourseRulePlans(tx, storeId, ids);
+      const current = new Map(plans.map(plan => [plan.id, plan.rule]));
+      for (const [id, seen] of Object.entries(data.baseline ?? {})) {
+        const now = current.get(id);
+        if (now && (now.balance.enabled !== seen.balance.enabled || now.balance.threshold !== seen.balance.threshold || now.expiry.enabled !== seen.expiry.enabled || now.expiry.days.join() !== seen.expiry.days.join()))
+          throw new AppError("CONFLICT", "部分方案提醒已被其他人更新，修改已保留。請重新開啟後再儲存。");
+      }
       const computed = computePlanReminderSave({ module: "course", plans, config: stored.config, changes: { defaults: data.defaults, plans: data.plans } });
       if (computed.errors.length) throw new AppError("VALIDATION", computed.errors[0].message);
       const balanceGroups = new Map<string, string[]>(), expiryRows: { id: string; body: string }[] = [];
@@ -109,6 +116,8 @@ export async function saveCoursePlanReminderBatch(input: unknown) {
       return computed.summary;
     }, { timeout: 30000 });
     revalidatePath("/dashboard/courses/reminders"); revalidatePath("/dashboard/courses");
-    return { success: true as const, summary: result, workspace: await getCoursePlanReminderWorkspace() };
+    // The save is committed; a failed re-read must not be reported as a failed save.
+    const workspace = await getCoursePlanReminderWorkspace().catch(() => null);
+    return { success: true as const, summary: result, workspace };
   } catch (error) { return handleActionError(error); }
 }

@@ -14,7 +14,7 @@ import {beautyPrisma} from "@/lib/beauty-db";
 import {readBeautyExpiry} from "@/lib/beauty/reminders";
 import {courseExpiryPlanSchema} from "@/lib/course-plan-reminders";
 import {computePlanReminderSave,planReminderBatchSchema} from "@/lib/plan-reminder-rules";
-import {readPlanReminderConfig,writePlanReminderConfig} from "@/server/services/plan-reminder-config";
+import {readPlanReminderConfig,recordBeautyBalanceSince,writePlanReminderConfig} from "@/server/services/plan-reminder-config";
 
 async function lockCoreBeauty(tx:Prisma.TransactionClient,storeId:string) {
   const rows=await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM "Store" WHERE id=${storeId} AND "industryModule"::text='BEAUTY' AND "operatingStatus"::text IN ('ACTIVE','TRIAL') FOR UPDATE`;
@@ -27,8 +27,10 @@ export async function saveBeautyPlanReminderSetting(input:unknown) {
     if(d.expectedStoreId!==a.storeId)throw new AppError("CONFLICT","目前店家已切換，請重新整理");
     await requireStoreFeature(a.storeId,FEATURES.LINE_REMINDER);
     const revision=await beautyTransaction(a,async tx=>{
+      const prior=await tx.beautyPlan.findFirst({where:{storeId:a.storeId,id:d.planId,revision:d.expectedRevision},select:{lowBalanceEnabled:true,lowBalanceThreshold:true}});
       const changed=await tx.beautyPlan.updateMany({where:{storeId:a.storeId,id:d.planId,revision:d.expectedRevision},data:{lowBalanceEnabled:d.enabled,lowBalanceThreshold:d.threshold,expiryReminder:d.expiry,revision:{increment:1}}});
-      if(changed.count!==1)throw new AppError("CONFLICT","方案已更新或不屬於本店，請重新開啟");
+      if(!prior||changed.count!==1)throw new AppError("CONFLICT","方案已更新或不屬於本店，請重新開啟");
+      await recordBeautyBalanceSince(prisma,a.storeId,d.planId,{enabled:prior.lowBalanceEnabled,threshold:prior.lowBalanceThreshold},{enabled:d.enabled,threshold:d.threshold});
       await maintainCatalogCharge(tx,a.storeId,'plan',{id:d.planId,revision:d.expectedRevision+1},false);
       await audit(tx,a,"PLAN_REMINDER_SETTING",JSON.stringify(d));
       return d.expectedRevision+1;
@@ -138,6 +140,8 @@ export async function saveBeautyPlanReminderBatch(input:unknown) {
       return computed.summary;
     });
     revalidatePath("/dashboard/beauty");revalidatePath("/dashboard/beauty/reminders");
-    return {success:true as const,summary,workspace:await getBeautyPlanReminderWorkspace()};
+    // Committed already; a failed re-read must not be reported as a failed save.
+    const workspace=await getBeautyPlanReminderWorkspace().catch(()=>null);
+    return {success:true as const,summary,workspace};
   }catch(e){return handleActionError(e);}
 }

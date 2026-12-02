@@ -82,6 +82,11 @@ export const planReminderBatchSchema = z.object({
   plans: z.record(z.string().min(1), planChangeSchema).refine(value => Object.keys(value).length <= 5000, "一次最多 5000 個方案"),
   /** 美業：使用者明確修改的方案須符合開啟時的版本。 */
   revisions: z.record(z.string(), z.number().int().nonnegative()).optional(),
+  /** 課程：使用者明確修改的方案，開啟時看到的提醒規則；與目前不符即視為並發修改。 */
+  baseline: z.record(z.string(), z.object({
+    balance: z.object({ enabled: z.boolean(), threshold: z.number().int().nullable() }),
+    expiry: z.object({ enabled: z.boolean(), days: z.array(z.number().int()) }),
+  })).optional(),
 });
 
 /** 無設定列＝沿用系統預設；內容損毀時保守沿用系統預設並標示，儲存會以修訂檢查覆寫。 */
@@ -151,7 +156,7 @@ export function computePlanReminderSave(input: { module: PlanReminderModule; pla
   if (nextDefaults.balance.enabled) {
     const missing = [...new Set(plans.map(p => p.unit))].filter(u => nextDefaults.balance.thresholds[u] === undefined);
     if (missing.length) errors.push({ field: "defaults", message: `全店預設已開啟剩餘提醒，請填寫${missing.map(u => QUOTA_UNIT_LABEL[u]).join("、")}的門檻。` });
-    if (QUOTA_UNITS.some(u => (nextDefaults.balance.thresholds[u] ?? 0) > max)) errors.push({ field: "defaults", message: `剩餘門檻請填 0–${max} 的整數。` });
+    if (QUOTA_UNITS.some(u => { const t = nextDefaults.balance.thresholds[u]; return t !== undefined && (!Number.isInteger(t) || t < 0 || t > max); })) errors.push({ field: "defaults", message: `剩餘門檻請填 0–${max} 的整數。` });
   }
   if (nextDefaults.expiry.days.length < 1 || nextDefaults.expiry.days.length > MAX_EXPIRY_DAYS) errors.push({ field: "defaults", message: `全店預設到期天數需 1–${MAX_EXPIRY_DAYS} 個。` });
 

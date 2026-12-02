@@ -47,9 +47,22 @@ it("saves the store default, updates only following plans grouped per unit, and 
   // Only reminder columns/rows are written; nothing is queued or sent.
   expect(m.execute.mock.calls.every(c => /CoursePointPlan"\s*SET "lowBalanceEnabled"|MessageTemplate/.test(sql(c)))).toBe(true);
 });
-it("rejects another store's plan before any write", async () => {
+it("rejects another store's plan (scope read under the store lock) before any write", async () => {
   expect(await saveCoursePlanReminderBatch({ expectedStoreId: "s", expectedConfigRevision: null, plans: { other: { balance: { mode: "default" } } } })).toMatchObject({ success: false });
-  expect(m.transaction).not.toHaveBeenCalled();
+  expect(m.lock.mock.invocationCallOrder[0]).toBeLessThan(m.scope.mock.invocationCallOrder[0]);
+  expect(m.execute).not.toHaveBeenCalled();
+});
+it("rejects a plan whose rule changed since the editor opened (course per-plan concurrency)", async () => {
+  const baseline = { c: { balance: { enabled: true, threshold: 4 }, expiry: { enabled: true, days: [30] } } };
+  expect(await saveCoursePlanReminderBatch({ expectedStoreId: "s", expectedConfigRevision: null, baseline, plans: { c: { balance: { mode: "default" } } } })).toMatchObject({ success: false, error: expect.stringContaining("已被其他人更新") });
+  expect(m.execute).not.toHaveBeenCalled();
+  baseline.c.balance.threshold = 5;
+  expect(await saveCoursePlanReminderBatch({ expectedStoreId: "s", expectedConfigRevision: null, baseline, plans: { c: { balance: { mode: "default" } } } })).toMatchObject({ success: true });
+});
+it("a committed save stays a success when the post-save reload fails", async () => {
+  let reads = 0;
+  m.scope.mockImplementation(async () => { if (++reads > 1) throw new Error("reload"); return coursePlans.map(p => ({ id: p.id })); });
+  expect(await saveCoursePlanReminderBatch({ expectedStoreId: "s", expectedConfigRevision: null, defaults, plans: {} })).toMatchObject({ success: true, workspace: null });
 });
 it("rejects a switched store and a stale default revision, keeping drafts on the client", async () => {
   expect(await saveCoursePlanReminderBatch({ expectedStoreId: "x", expectedConfigRevision: null, plans: {} })).toMatchObject({ success: false });
@@ -111,4 +124,22 @@ it("new plans follow a saved store default; stores without one are untouched", a
   // An explicit value from the beauty plan form is kept; untouched fields follow the default.
   const beauty = await applyBeautyNewPlanReminderDefaults(tx as never, tx as never, "b", { id: "n", lowBalanceEnabled: true, lowBalanceThreshold: 6, expiryReminder: { enabled: false, days: [14, 7] } });
   expect(beauty).toEqual({ balance: { enabled: true, threshold: 6 }, expiry: { enabled: true, days: [21, 7] } });
+  // An explicit "off" from the form is kept too, and does not record a start time.
+  m.execute.mockClear();
+  expect(await applyBeautyNewPlanReminderDefaults(tx as never, tx as never, "b", { id: "n2", lowBalanceEnabled: false, lowBalanceThreshold: null, expiryReminder: { enabled: false, days: [14, 7] } }, { balanceExplicit: true })).toMatchObject({ balance: { enabled: false } });
+  expect(m.execute.mock.calls.filter(c => sql(c).includes('"MessageTemplate"'))).toHaveLength(0);
+  // Without an explicit value the default (on) applies and a start time is recorded.
+  config = [{ updatedAt: new Date("2026-12-02T00:00:00Z"), body: JSON.stringify({ v: 1, defaults: { ...defaults, balance: { enabled: true, thresholds: { VISIT: 2 } } }, custom: { balance: [], expiry: [] }, balanceSince: {} }) }];
+  m.execute.mockClear();
+  await applyBeautyNewPlanReminderDefaults(tx as never, tx as never, "b", { id: "n3", lowBalanceEnabled: false, lowBalanceThreshold: null, expiryReminder: { enabled: false, days: [14, 7] } });
+  const since = m.execute.mock.calls.find(c => sql(c).includes('"MessageTemplate"'))!;
+  expect(Object.keys(JSON.parse(since.find(v => typeof v === "string" && v.includes("balanceSince")) as string).balanceSince)).toEqual(["n3"]);
+});
+it("recordBeautyBalanceSince records only when a rule turns on or is raised", async () => {
+  const { recordBeautyBalanceSince } = await import("@/server/services/plan-reminder-config");
+  await recordBeautyBalanceSince({ $queryRaw: m.query, $executeRaw: m.execute } as never, "b", "p", { enabled: true, threshold: 3 }, { enabled: true, threshold: 2 });
+  await recordBeautyBalanceSince({ $queryRaw: m.query, $executeRaw: m.execute } as never, "b", "p", { enabled: true, threshold: 3 }, { enabled: false, threshold: 5 });
+  expect(m.execute).not.toHaveBeenCalled();
+  await recordBeautyBalanceSince({ $queryRaw: m.query, $executeRaw: m.execute } as never, "b", "p", { enabled: true, threshold: 3 }, { enabled: true, threshold: 4 });
+  expect(m.execute).toHaveBeenCalledOnce();
 });

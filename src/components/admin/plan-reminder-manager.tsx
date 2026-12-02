@@ -15,7 +15,7 @@ import {
 import styles from "./plan-reminder-manager.module.css";
 
 export type PlanReminderWorkspace = { storeId: string; plans: PlanReminderPlan[]; config: PlanReminderConfig; configRevision: string | null; configInvalid?: boolean };
-type SaveResult = { success: true; workspace: PlanReminderWorkspace; summary?: unknown } | { success: false; error: string };
+type SaveResult = { success: true; workspace: PlanReminderWorkspace | null; summary?: unknown } | { success: false; error: string };
 type Focus = { kind: "defaults" } | { kind: "plan"; id: string } | { kind: "batch" };
 type BatchField<T> = { mode: "skip" } | { mode: "default" } | { mode: "custom"; value: T };
 type BatchDraft = { scope: "all" | "filtered" | "selected"; balance: BatchField<{ enabled: boolean; thresholds: Partial<Record<QuotaUnit, number | null>> }>; expiry: BatchField<ExpiryRule> };
@@ -35,6 +35,7 @@ export function PlanReminderManager({ module, music = false, workspace, readOnly
   masterExpiryEnabled?: boolean;
 }) {
   const [saved, setSaved] = useState(workspace);
+  const [stale, setStale] = useState(false);
   const [draftDefaults, setDraftDefaults] = useState<StoreDefaults | null>(null);
   const [draftPlans, setDraftPlans] = useState<Record<string, PlanChange>>({});
   const [open, setOpen] = useState(false);
@@ -105,7 +106,7 @@ export function PlanReminderManager({ module, music = false, workspace, readOnly
         if (batch.balance.mode === "default") change.balance = { mode: "default" };
         if (batch.balance.mode === "custom") change.balance = { mode: "custom", value: { enabled: batch.balance.value.enabled, threshold: batch.balance.value.thresholds[s.plan.unit] ?? (batch.balance.value.enabled ? null : s.rule.balance.threshold) } };
         if (batch.expiry.mode === "default") change.expiry = { mode: "default" };
-        if (batch.expiry.mode === "custom") change.expiry = { mode: "custom", value: { enabled: batch.expiry.value.enabled, days: batch.expiry.value.days.length ? batch.expiry.value.days : s.rule.expiry.days } };
+        if (batch.expiry.mode === "custom") change.expiry = { mode: "custom", value: { enabled: batch.expiry.value.enabled, days: batch.expiry.value.enabled && batch.expiry.value.days.length ? batch.expiry.value.days : s.rule.expiry.days } };
         next[s.plan.id] = change;
       }
       return next;
@@ -115,20 +116,22 @@ export function PlanReminderManager({ module, music = false, workspace, readOnly
   }
 
   function submit() {
-    if (busy.current || readOnly || !dirty || computed.errors.length) return;
+    if (busy.current || readOnly || stale || !dirty || computed.errors.length) return;
     busy.current = true;
     const plans = Object.fromEntries(Object.entries(draftPlans).filter(([id]) => computed.byId.get(id)?.explicit));
     const payload = {
       expectedStoreId: saved.storeId, expectedConfigRevision: saved.configRevision,
       ...(defaultsDirty ? { defaults: draftDefaults } : {}), plans,
-      ...(module === "beauty" ? { revisions: Object.fromEntries(Object.keys(plans).map(id => [id, computed.byId.get(id)?.plan.revision ?? 0])) } : {}),
+      ...(module === "beauty" ? { revisions: Object.fromEntries(Object.keys(plans).map(id => [id, computed.byId.get(id)?.plan.revision ?? 0])) } : { baseline: Object.fromEntries(Object.keys(plans).map(id => [id, computed.byId.get(id)!.plan.rule])) }),
     };
     const affected = computed.summary.affected;
     start(async () => {
       try {
         const result = await save(payload);
         if (!result.success) { setMessage({ tone: "error", text: `${result.error}（修改已保留）` }); return; }
-        setSaved(result.workspace); setDraftDefaults(null); setDraftPlans({}); setConfirming(false);
+        setDraftDefaults(null); setDraftPlans({}); setConfirming(false);
+        if (!result.workspace) { setStale(true); setMessage({ tone: "info", text: "已儲存 ✓。最新設定載入失敗，請重新整理頁面後再修改。" }); return; }
+        setSaved(result.workspace);
         setMessage({ tone: "ok", text: `已儲存 ✓${affected ? `（${affected} 個方案）` : ""}` });
       } catch {
         setMessage({ tone: "error", text: "連線失敗，修改已保留，請重試。" });
@@ -164,7 +167,7 @@ export function PlanReminderManager({ module, music = false, workspace, readOnly
           <div className={styles.layout}>
             <div ref={settingsRef} className={`${styles.settings} ${pane === "settings" ? "" : styles.paneHidden}`}>
               <div className="min-w-0 space-y-3 p-4">
-                <fieldset disabled={readOnly || pending} className="min-w-0"><DefaultsCard module={module} defaults={defaults} units={units} error={defaultsError} dirty={defaultsDirty} masterOff={masterOff} onEdit={editDefaults} onFocus={() => setFocus({ kind: "defaults" })} inherit={computed.states.length - counts.custom} /></fieldset>
+                <fieldset disabled={readOnly || stale || pending} className="min-w-0"><DefaultsCard module={module} defaults={defaults} units={units} error={defaultsError} dirty={defaultsDirty} masterOff={masterOff} onEdit={editDefaults} onFocus={() => setFocus({ kind: "defaults" })} inherit={computed.states.length - counts.custom} /></fieldset>
 
                 <section aria-label="方案清單" className="rounded-xl border border-earth-200 bg-white">
                   <div className="flex flex-wrap items-center gap-2 p-3">
@@ -174,7 +177,7 @@ export function PlanReminderManager({ module, music = false, workspace, readOnly
                     </select>
                     <button type="button" aria-expanded={batchOpen} onClick={() => { setBatchOpen(v => !v); setFocus({ kind: "batch" }); }} className={btn}>批次設定</button>
                   </div>
-                  {batchOpen && <fieldset disabled={readOnly || pending} className="min-w-0"><BatchPanel module={module} batch={batch} setBatch={setBatch} counts={{ all: computed.states.length, filtered: filtered.length, selected: selected.size }} units={batchUnits} onApply={applyBatch} onFocus={() => setFocus({ kind: "batch" })} /></fieldset>}
+                  {batchOpen && <fieldset disabled={readOnly || stale || pending} className="min-w-0"><BatchPanel module={module} batch={batch} setBatch={setBatch} counts={{ all: computed.states.length, filtered: filtered.length, selected: selected.size }} units={batchUnits} onApply={applyBatch} onFocus={() => setFocus({ kind: "batch" })} /></fieldset>}
                   <div className="flex flex-wrap items-center justify-between gap-2 border-t border-earth-100 px-3 py-2 text-sm text-earth-600">
                     <span role="status">符合 {filtered.length} 項{selected.size ? `・已勾選 ${selected.size} 項` : ""}</span>
                     <span className="flex flex-wrap gap-2">
@@ -205,7 +208,7 @@ export function PlanReminderManager({ module, music = false, workspace, readOnly
                           </div>
                         </div>
                         {err && <p role="alert" className="px-3 pb-2 text-sm text-red-700">{err}</p>}
-                        {isOpen && <fieldset disabled={readOnly || pending} className="min-w-0"><PlanEditor module={module} plan={p} rule={s.rule} modes={s.modes} defaults={defaults} onField={(field, change) => { setPlanField(p.id, field, change); setFocus({ kind: "plan", id: p.id }); }} onRestore={() => restorePlan(p.id)} onPreview={() => { setFocus({ kind: "plan", id: p.id }); setPane("preview"); }} /></fieldset>}
+                        {isOpen && <fieldset disabled={readOnly || stale || pending} className="min-w-0"><PlanEditor module={module} plan={p} rule={s.rule} modes={s.modes} defaults={defaults} onField={(field, change) => { setPlanField(p.id, field, change); setFocus({ kind: "plan", id: p.id }); }} onRestore={() => restorePlan(p.id)} onPreview={() => { setFocus({ kind: "plan", id: p.id }); setPane("preview"); }} /></fieldset>}
                       </li>;
                     })}
                   </ul>
@@ -224,7 +227,7 @@ export function PlanReminderManager({ module, music = false, workspace, readOnly
               <div className="flex flex-wrap gap-2">
                 {confirming
                   ? <><button type="button" className={btn} disabled={pending} onClick={() => setConfirming(false)}>返回修改</button><button type="button" className={primaryBtn} disabled={pending} onClick={submit}>{pending ? "儲存中…" : "確認儲存"}</button></>
-                  : <><button type="button" className={btn} disabled={readOnly || pending || !dirty} onClick={discardAll}>取消全部修改</button><button type="button" className={primaryBtn} disabled={readOnly || pending || !dirty || computed.errors.length > 0} onClick={() => setConfirming(true)}>儲存全部修改</button></>}
+                  : <><button type="button" className={btn} disabled={readOnly || stale || pending || !dirty} onClick={discardAll}>取消全部修改</button><button type="button" className={primaryBtn} disabled={readOnly || stale || pending || !dirty || computed.errors.length > 0} onClick={() => setConfirming(true)}>儲存全部修改</button></>}
               </div>
             </div>
           </footer>

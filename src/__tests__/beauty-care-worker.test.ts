@@ -74,3 +74,8 @@ it('enrolls the card once its balance changes after the rule was turned on',asyn
  m.config.mockResolvedValue(since('plan','2026-10-22T01:00:00.000Z'));m.ledger.mockResolvedValue({id:'after-rule'});
  expect(await runBeautyCareReminders(now)).toMatchObject({sent:1});
 });
+it('fails closed for low-balance (only) when the reminder config cannot be read or is invalid',async()=>{
+ m.ledger.mockResolvedValue({id:'after'});
+ m.config.mockRejectedValue(new Error('db'));await runBeautyCareReminders(now);expect(m.send).not.toHaveBeenCalled();
+ m.config.mockResolvedValue([{updatedAt:new Date('2026-10-21T00:00Z'),body:'{broken'}]);await runBeautyCareReminders(now);expect(m.send).not.toHaveBeenCalled();
+});

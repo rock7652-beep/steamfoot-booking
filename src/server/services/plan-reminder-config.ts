@@ -59,13 +59,32 @@ export async function applyCourseNewPlanReminderDefaults(tx: RawClient, storeId:
 }
 
 /** Beauty create paths: config is read from the main database, the plan is written in the beauty transaction. */
-export async function applyBeautyNewPlanReminderDefaults(main: RawClient, tx: RawClient, storeId: string, plan: { id: string; lowBalanceEnabled: boolean; lowBalanceThreshold: number | null; expiryReminder: unknown }) {
+export async function applyBeautyNewPlanReminderDefaults(main: RawClient, tx: RawClient, storeId: string, plan: { id: string; lowBalanceEnabled: boolean; lowBalanceThreshold: number | null; expiryReminder: unknown }, options: { balanceExplicit?: boolean } = {}) {
   const parsed = plan.expiryReminder as { enabled?: unknown; days?: unknown } | null;
   const expiry = { enabled: parsed?.enabled === true, days: Array.isArray(parsed?.days) ? (parsed.days as number[]) : [14, 7] };
   const current = { balance: { enabled: plan.lowBalanceEnabled, threshold: plan.lowBalanceThreshold }, expiry };
-  const next = await newPlanReminderValues(main, storeId, "beauty", "VISIT", current);
+  const found = await newPlanReminderValues(main, storeId, "beauty", "VISIT", current);
+  // A plan form that submitted the low-balance fields (even "off") keeps them; only untouched fields follow the default.
+  const next = found && options.balanceExplicit ? { ...found, balance: current.balance } : found;
   if (!next || (next.balance.enabled === current.balance.enabled && next.balance.threshold === current.balance.threshold && next.expiry.enabled === expiry.enabled && next.expiry.days.join() === expiry.days.join())) return null;
   const json = JSON.stringify({ enabled: next.expiry.enabled, days: next.expiry.days });
   await tx.$executeRaw`UPDATE "BeautyPlan" SET "lowBalanceEnabled"=${next.balance.enabled},"lowBalanceThreshold"=${next.balance.threshold},"expiryReminder"=${json}::jsonb WHERE id=${plan.id} AND "storeId"=${storeId}`;
+  await recordBeautyBalanceSince(main, storeId, plan.id, current.balance, next.balance);
   return next;
+}
+
+/**
+ * Beauty only: any path that turns a low-balance rule on or raises it records a start time, so the
+ * 5-minute worker reminds only balances that change afterwards (no backlog send on a settings save).
+ * Runs inside the caller's beauty transaction; a failure aborts that transaction.
+ */
+export async function recordBeautyBalanceSince(main: RawClient, storeId: string, planId: string, before: { enabled: boolean; threshold: number | null }, after: { enabled: boolean; threshold: number | null }) {
+  if (!after.enabled || (before.enabled && (after.threshold ?? 0) <= (before.threshold ?? 0))) return;
+  for (let attempt = 0; ; attempt++) {
+    const stored = await readPlanReminderConfig(main, storeId, "beauty");
+    try {
+      await writePlanReminderConfig(main, storeId, { ...stored.config, balanceSince: { ...stored.config.balanceSince, [planId]: new Date().toISOString() } }, stored.revision);
+      return;
+    } catch (error) { if (attempt >= 2) throw error; }
+  }
 }
