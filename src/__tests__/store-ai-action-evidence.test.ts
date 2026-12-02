@@ -28,6 +28,15 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您取消 12/5 16:00 的預約。", [cancelled])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您取消 12月5日 下午2點 的預約。", [cancelled])).not.toBeNull();
     expect(parse("您 12/9 的預約不變；已為您取消 12/5 14:00 的預約。", [cancelled])).not.toBeNull();
+    // Explicit minutes in Chinese times (Codex P2).
+    const half = tool("report_cannot_attend", { executed: true, date: "2026-12-05", time: "14:30", action: "CANCEL" });
+    expect(parse("已為您取消 12/5 下午2點30分 的預約。", [half])).not.toBeNull();
+    expect(parse("已為您取消 12/5 下午2點半 的預約。", [half])).not.toBeNull();
+    expect(() => parse("已為您取消 12/5 下午2點 的預約。", [half])).toThrow("OPERATION_CLAIM");
+    // Two claims in one clause are each matched to their own targets (Codex P2).
+    const booked = tool("book_appointment", { executed: true, date: "2026-12-06", time: "16:00", people: 1 });
+    expect(parse("已為您取消 12/5 14:00 的預約並已為您預約 12/6 16:00。", [cancelled, booked])).not.toBeNull();
+    expect(() => parse("已為您取消 12/6 16:00 的預約並已為您預約 12/5 14:00。", [cancelled, booked])).toThrow("OPERATION_CLAIM");
   });
 
   it("partial success: the completed part is stated, the failed part honestly; claiming both is rejected", () => {

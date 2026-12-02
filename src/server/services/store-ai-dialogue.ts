@@ -74,9 +74,10 @@ function targetsIn(text: string) {
   }
   const times = new Set<string>();
   for (const m of text.matchAll(/(\d{1,2})[:：](\d{2})/g)) times.add(`${Number(m[1])}:${m[2]}`);
-  for (const m of text.matchAll(/(上午|早上|中午|下午|晚上)?(\d{1,2})點(半)?/g)) {
+  // 「下午2點」「2點半」「下午2點30分」 (Codex P2: explicit minutes).
+  for (const m of text.matchAll(/(上午|早上|中午|下午|晚上)?(\d{1,2})點(?:(\d{1,2})分|(半))?/g)) {
     const hour = Number(m[2]) + (m[1] && /下午|晚上/.test(m[1]) && Number(m[2]) < 12 ? 12 : 0);
-    times.add(`${hour}:${m[3] ? "30" : "00"}`);
+    times.add(`${hour}:${m[3] ? m[3].padStart(2, "0") : m[4] ? "30" : "00"}`);
   }
   return { dates, times };
 }
@@ -121,10 +122,15 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
 function claimsBackedByEvidence(text: string, sources: { id: string; title?: string; text: string }[]) {
   const evidence = actionEvidence(sources);
   for (const clause of text.split(/(?<=[。！？!?\n，,；;])/)) {
-    for (const match of clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))) {
+    const claims = [...clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))];
+    for (const [i, match] of claims.entries()) {
       const verb = [...match[0].matchAll(CLAIM_VERB)].at(-1)?.[0];
       if (!verb) continue;
-      const { dates, times } = targetsIn(clause);
+      // Each claim's own targets (Codex P2): from its start to the next claim in the clause; the first claim also
+      // takes what precedes it (「12/5 14:00 的預約已為您取消」).
+      const from = i === 0 ? 0 : match.index ?? 0;
+      const to = claims[i + 1]?.index ?? clause.length;
+      const { dates, times } = targetsIn(clause.slice(from, to));
       const backed = evidence.some((e) => e.verbs.includes(verb)
         && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t)));
       if (!backed) return false;
