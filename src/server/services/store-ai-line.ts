@@ -15,7 +15,7 @@ import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-set
 import type { BrandAiEnv } from "./brand-ai-provider";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { aiOperatingPolicy } from "./ai-operating-policy";
-import { runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
+import { CUSTOMER_LIMIT_ERROR, customerHourlyUsage, customerLimitMinutes, runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
 import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
@@ -29,21 +29,6 @@ import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, listO
 const STATE_TTL_MS = 30 * 60_000;
 const TURN_CHARS = 500;
 const MAX_TURNS = 6;
-const HOUR_MS = 60 * 60_000;
-
-/**
- * Per-customer protection (AI Native Framework A, replacing the fixed 30 turns that left the customer without any
- * reply): model turns and reported input tokens within a rolling hour, from the HQ operating policy. The window
- * restarts after an hour, or when the conversation state expires after 30 minutes without messages.
- */
-export function storeAiCustomerLimit(state: Pick<State, "window"> | undefined, env: BrandAiEnv = process.env, now = Date.now()) {
-  const window = state?.window && now - state.window.start < HOUR_MS ? state.window : null;
-  if (!window) return null;
-  const { turns, inputTokens } = aiOperatingPolicy(env).customerHourly;
-  if (window.turns < turns && window.inputTokens < inputTokens) return null;
-  return { resumeInMinutes: Math.max(1, Math.ceil((window.start + HOUR_MS - now) / 60_000)) };
-}
-
 /** Sent without calling the model when a protection applies: the customer always gets an answer (native text). */
 export const STORE_AI_LIMIT_REPLIES = {
   customer: (minutes: number) => `訊息收到了。目前對話比較密集，我先暫停自動回覆約 ${minutes} 分鐘；這段時間可以使用下方選單，或直接留言給門市。`,
@@ -55,9 +40,7 @@ export function storeAiLineDailyLimit(env: BrandAiEnv) {
   return value && /^[1-9]\d{0,4}$/.test(value) ? Number(value) : 300;
 }
 
-type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number;
-  /** Model usage of this customer in the current rolling hour. */
-  window?: { start: number; turns: number; inputTokens: number } };
+type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number };
 
 /** Per store and LINE user, keyed with that store's own channel secret; the userId is never stored. */
 export function storeAiScopeKey(storeId: string, lineUserId: string) {
@@ -132,7 +115,9 @@ export async function storeAiLineWillAnswer(input: { storeId: string; lineUserId
   if (!settings) return false;
   const row = await database.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(input.storeId, input.lineUserId) } });
   const state = row && row.expiresAt > new Date() ? (row.state as State | undefined) : undefined;
-  if (storeAiCustomerLimit(state, env)) return false;
+  // Per-customer hourly protection (read-only here; the claim re-checks it atomically).
+  const usage = await customerHourlyUsage(database, input.storeId, storeAiScopeKey(input.storeId, input.lineUserId)).catch(() => null);
+  if (!usage || customerLimitMinutes(usage, aiOperatingPolicy(env).customerHourly) !== null) return false;
   return !(await humanSupportHold(input.storeId, input.lineUserId, settings.humanHandoff, state?.lastCustomerAt ?? null, database));
 }
 
@@ -191,13 +176,6 @@ export async function handleStoreAiLineText(input: {
     where: { storeId, lineUserId, lineLinkStatus: "LINKED" },
     select: { id: true, userId: true, name: true },
   });
-
-  const customerLimit = storeAiCustomerLimit(state, env);
-  if (customerLimit) {
-    console.info(JSON.stringify({ event: "store_ai_customer_limited", storeId, resumeInMinutes: customerLimit.resumeInMinutes }));
-    await reply(storeId, replyToken, [{ type: "text", text: STORE_AI_LIMIT_REPLIES.customer(customerLimit.resumeInMinutes) }], { format: "native-text" });
-    return "LIMITED";
-  }
 
   // Any customer can ask for a person: the same support case, notification and AI pause as the flow's 「真人客服」.
   const channel = input.channel;
@@ -274,6 +252,8 @@ export async function handleStoreAiLineText(input: {
       channelTools, contextSources,
       storeId, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
+      // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
+      customerLimit: { key: scopeKey, ...aiOperatingPolicy(env).customerHourly },
       unverifiedNote: "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。",
       ...(customer ? { customer: {
         customer: { customerId: customer.id, userId: customer.userId, name: customer.name },
@@ -283,9 +263,13 @@ export async function handleStoreAiLineText(input: {
   } catch (error) {
     if (typeof error === "object" && error && "code" in error && error.code === "P2002") return "DUPLICATE";
     if (error instanceof StoreAiTrialError) {
-      // Store daily turns or cost reached (HQ policy): no model call, but the customer still gets an answer.
-      console.info(JSON.stringify({ event: "store_ai_store_limited", storeId, reason: error.message }));
-      await reply(storeId, replyToken, [{ type: "text", text: STORE_AI_LIMIT_REPLIES.store }], { format: "native-text" });
+      // A protection applies (HQ policy): no model call, but the customer still gets an answer.
+      const customerMinutes = error.message.startsWith(`${CUSTOMER_LIMIT_ERROR}:`) ? Number(error.message.split(":")[1]) || 1 : null;
+      console.info(JSON.stringify(customerMinutes !== null
+        ? { event: "store_ai_customer_limited", storeId, resumeInMinutes: customerMinutes }
+        : { event: "store_ai_store_limited", storeId, reason: error.message }));
+      await reply(storeId, replyToken, [{ type: "text", text: customerMinutes !== null
+        ? STORE_AI_LIMIT_REPLIES.customer(customerMinutes) : STORE_AI_LIMIT_REPLIES.store }], { format: "native-text" });
       return "LIMITED";
     }
     return "ERROR";
@@ -309,11 +293,6 @@ export async function handleStoreAiLineText(input: {
         { speaker: "assistant" as const, text: result.text.slice(0, TURN_CHARS) }].slice(-MAX_TURNS),
       session: state.session,
       turns: state.turns + 1,
-      window: (() => {
-        const now = Date.now();
-        const current = state.window && now - state.window.start < HOUR_MS ? state.window : { start: now, turns: 0, inputTokens: 0 };
-        return { start: current.start, turns: current.turns + 1, inputTokens: current.inputTokens + (result.usage.inputTokens ?? 0) };
-      })(),
     };
     const expiresAt = new Date(Date.now() + STATE_TTL_MS);
     if (!live) {

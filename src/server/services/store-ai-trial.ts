@@ -5,12 +5,42 @@ import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./bra
 import { emptyBrandProfile } from "./brand-ai-dialogue";
 import { estimateBrandAiMicros } from "./brand-ai-pricing";
 import { aiOperatingPolicy } from "./ai-operating-policy";
-import { DEFAULT_AI_MODEL, worstCaseTurnMicros } from "./ai-model-profiles";
+import { DEFAULT_AI_MODEL, aiModelProfile, worstCaseTurnMicros } from "./ai-model-profiles";
 
 /** A claimed turn is reserved at its worst-case cost while in flight (the turn deadline is 20 seconds). */
 const IN_FLIGHT_RESERVE_MS = 2 * 60_000;
 /** Reserve for an unpriced model: the default model's worst case. */
 const FALLBACK_TURN_RESERVE_MICROS = 11_200;
+const HOUR_MS = 60 * 60_000;
+
+/** Per-customer protection (HQ operating policy): model turns and input tokens in a rolling hour. */
+export type CustomerHourlyLimit = { key: string; turns: number; inputTokens: number };
+
+/**
+ * One customer's AI usage in the last hour, from the usage rows themselves (diagnostics.requester, the store-scoped
+ * HMAC; never a LINE userId). Turns still in flight, and finished turns whose usage is unknown, are reserved at the
+ * per-turn input budget, so messages sent in quick succession cannot pass together (Codex P2).
+ */
+export async function customerHourlyUsage(database: Pick<typeof prisma, "$queryRaw">, storeId: string, key: string, now = new Date()) {
+  const since = new Date(now.getTime() - HOUR_MS);
+  const cutoff = new Date(now.getTime() - IN_FLIGHT_RESERVE_MS);
+  const reserve = aiModelProfile(DEFAULT_AI_MODEL).turnInputTokens;
+  const [row] = await database.$queryRaw<{ turns: bigint | number; tokens: bigint | number | null; oldest: Date | null }[]>`
+    SELECT COUNT(*) AS turns, MIN("createdAt") AS oldest,
+      SUM(CASE WHEN outcome = 'PENDING' AND "createdAt" >= ${cutoff} THEN ${reserve}
+               WHEN outcome <> 'PENDING' AND attempts > 0 AND "inputTokens" IS NULL THEN ${reserve}
+               ELSE COALESCE("inputTokens", 0) END) AS tokens
+    FROM public."StoreAiTrialLog"
+    WHERE "storeId" = ${storeId} AND "createdAt" >= ${since} AND diagnostics->>'requester' = ${key}`;
+  return { turns: Number(row?.turns ?? 0), inputTokens: Number(row?.tokens ?? 0), oldest: row?.oldest ?? null };
+}
+
+/** Minutes until the customer's hourly protection releases, or null when it does not apply. */
+export function customerLimitMinutes(usage: Awaited<ReturnType<typeof customerHourlyUsage>>, limit: Omit<CustomerHourlyLimit, "key">, now = new Date()) {
+  if (usage.turns < limit.turns && usage.inputTokens < limit.inputTokens) return null;
+  return Math.max(1, Math.ceil(((usage.oldest?.getTime() ?? now.getTime()) + HOUR_MS - now.getTime()) / 60_000));
+}
+export const CUSTOMER_LIMIT_ERROR = "CUSTOMER_HOURLY_LIMIT";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
@@ -75,6 +105,8 @@ export async function runStoreAiTrial(input: {
   contextSources?: { id: string; title: string; text: string }[];
   /** Called once this turn is claimed (not a duplicate, within limits), before knowledge, tools and the model. */
   onClaimed?: () => void;
+  /** Per-customer hourly protection, checked atomically with the claim (same store lock as the cost limit). */
+  customerLimit?: CustomerHourlyLimit;
 }): Promise<StoreAiTrialResult & { logId: string }> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
@@ -124,8 +156,13 @@ export async function runStoreAiTrial(input: {
     }
     if (spent >= policy.storeDailyCostMicros * policy.costWarningRatio)
       console.warn(JSON.stringify({ event: "store_ai_daily_cost_near_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
+    if (input.customerLimit) {
+      const minutes = customerLimitMinutes(await customerHourlyUsage(tx, storeId, input.customerLimit.key), input.customerLimit);
+      if (minutes !== null) throw new StoreAiTrialError(`${CUSTOMER_LIMIT_ERROR}:${minutes}`);
+    }
     return (await tx.storeAiTrialLog.create({
-      data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}) },
+      data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}),
+        ...(input.customerLimit ? { diagnostics: { requester: input.customerLimit.key } } : {}) },
       select: { id: true },
     })).id;
   });
@@ -164,7 +201,7 @@ export async function runStoreAiTrial(input: {
     data: {
       outcome: answer.outcome, model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
-      diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
+      diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}) } : undefined,

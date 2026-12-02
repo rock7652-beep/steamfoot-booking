@@ -604,10 +604,9 @@ it.skipIf(!enabled)("a guidance flow hands a message over only when the AI will 
   expect(await will("今".repeat(501))).toBe(false); // the AI ignores messages over 500 characters
   expect(await will("   ")).toBe(false);
   expect(await will("有人在嗎", "U-stranger", "group")).toBe(false);
-  // This customer reached the hourly protection (HQ operating policy: 20 turns per hour).
-  await prisma.storeAiConversation.create({ data: { scopeKey: storeAiScopeKey(STORE, "U-linked"), storeId: STORE,
-    state: { recent: [], session: { turn: 0 }, turns: 20, window: { start: Date.now() - 60_000, turns: 20, inputTokens: 100_000 } },
-    expiresAt: new Date(Date.now() + 3_600_000) } });
+  // This customer reached the hourly protection (HQ operating policy: 20 turns per hour), counted from usage rows.
+  for (let i = 0; i < 20; i++) await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER",
+    model: "gpt-6-luna", inputTokens: 2000, outputTokens: 40, attempts: 1, diagnostics: { requester: storeAiScopeKey(STORE, "U-linked") } } });
   expect(await will("請問一下", "U-linked")).toBe(false);
   // A person is handling this customer.
   await liveSupportFlow();
@@ -670,29 +669,46 @@ it.skipIf(!enabled)("loading animation: not shown for AI off, group/room, a rede
 it.skipIf(!enabled)("AI Native A: a customer over the hourly protection still gets a reply, without a model call", async () => {
   const { storeAiScopeKey, STORE_AI_LIMIT_REPLIES } = await import("@/server/services/store-ai-line");
   await seed();
+  const key = storeAiScopeKey(STORE, "U-stranger");
   const transport = vi.fn<typeof fetch>(async () => message("您好"));
-  // Turns and tokens accumulate in the rolling hour after each answered message.
+  // Every answered turn is counted from its own usage row (requester = the store-scoped HMAC, never the LINE userId).
   expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
-  const row = await prisma.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(STORE, "U-stranger") } });
-  expect((row!.state as { window: { turns: number; inputTokens: number } }).window).toMatchObject({ turns: 1, inputTokens: 2000 });
-  // At the limit: a native text reply, no claim, no model call, no loading animation.
-  const window = { start: Date.now() - 50 * 60_000, turns: 20, inputTokens: 40_000 };
-  await prisma.storeAiConversation.update({ where: { scopeKey: storeAiScopeKey(STORE, "U-stranger") },
-    data: { state: { ...(row!.state as object), window } } });
+  const row = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  expect(row!.diagnostics).toMatchObject({ requester: key });
+  expect(JSON.stringify(row!.diagnostics)).not.toContain("U-stranger");
+  // 20 turns in the last hour (the oldest 50 minutes ago): a native text reply, no claim, no model call, no animation.
+  await prisma.storeAiTrialLog.deleteMany({});
+  for (let i = 0; i < 20; i++) await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER",
+    model: "gpt-6-luna", inputTokens: 2000, outputTokens: 40, attempts: 1, diagnostics: { requester: key },
+    createdAt: new Date(Date.now() - (i === 0 ? 50 : 5) * 60_000) } });
   transport.mockClear(); reply.mockClear(); loading.mockClear();
   expect(await send("U-stranger", "還在嗎", transport)).toBe("LIMITED");
   expect(transport).not.toHaveBeenCalled();
   expect(loading).not.toHaveBeenCalled();
   expect(reply).toHaveBeenCalledWith(STORE, "rt", [{ type: "text", text: STORE_AI_LIMIT_REPLIES.customer(10) }], { format: "native-text" });
-  // The token limit applies the same way, and the hour then restarts.
-  await prisma.storeAiConversation.update({ where: { scopeKey: storeAiScopeKey(STORE, "U-stranger") },
-    data: { state: { ...(row!.state as object), window: { start: Date.now() - 5 * 60_000, turns: 3, inputTokens: 300_000 } } } });
+  // The token limit applies the same way; turns older than an hour no longer count.
+  await prisma.storeAiTrialLog.deleteMany({});
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 300_000, outputTokens: 40, attempts: 3, diagnostics: { requester: key } } });
   expect(await send("U-stranger", "還在嗎", transport)).toBe("LIMITED");
-  await prisma.storeAiConversation.update({ where: { scopeKey: storeAiScopeKey(STORE, "U-stranger") },
-    data: { state: { ...(row!.state as object), window: { start: Date.now() - 61 * 60_000, turns: 20, inputTokens: 300_000 } } } });
+  await prisma.storeAiTrialLog.updateMany({ data: { createdAt: new Date(Date.now() - 61 * 60_000) } });
   expect(await send("U-stranger", "還在嗎", transport)).toBe("REPLIED");
   // Another customer of the same store is unaffected.
   expect(await send("U-other", "你好", transport)).toBe("REPLIED");
+});
+
+it.skipIf(!enabled)("AI Native A: messages sent in quick succession cannot pass the hourly protection together (Codex P2)", async () => {
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await seed();
+  const key = storeAiScopeKey(STORE, "U-stranger");
+  // 19 turns already used and 2 messages arrive at once: the claim is serialized under the store lock and counts the
+  // other in-flight turn, so exactly one reaches the model.
+  for (let i = 0; i < 19; i++) await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER",
+    model: "gpt-6-luna", inputTokens: 2000, outputTokens: 40, attempts: 1, diagnostics: { requester: key } } });
+  const transport = vi.fn<typeof fetch>(async () => { await new Promise((r) => setTimeout(r, 300)); return message("您好"); });
+  const outcomes = await Promise.all([send("U-stranger", "第一則", transport), send("U-stranger", "第二則", transport)]);
+  expect(outcomes.sort()).toEqual(["LIMITED", "REPLIED"]);
+  expect(transport).toHaveBeenCalledTimes(1);
 });
 
 it.skipIf(!enabled)("AI Native A: when the store's daily turns or cost are reached, the customer is told instead of silence", async () => {
