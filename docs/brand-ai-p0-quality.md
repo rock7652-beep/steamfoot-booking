@@ -1311,3 +1311,16 @@ Codex 另提出四項 P2，皆已修正：
 | LINE 載入動畫（#1650） | 11:36 起 5/5 筆 `diagnostics.loading = STARTED`，回覆照常送達，回覆時間沒有增加 |
 
 結論：AI Core 預算、按需知識與工具上限在正式環境如預期運作；最初失敗的 REQUEST_BUDGET_EXHAUSTED 沒有再出現。需追蹤：`OPERATION_CLAIM` 是否重複出現（屬宣稱驗證範圍，與 #1651 補強的承諾查詢驗證相鄰）。
+
+## 2026-12-02 18:15：每日提醒排程正式複查之一（18:00 主排程，版本 15bc7f31／#1649）
+
+唯讀連接器（`transaction_read_only = on`），未手動觸發、未補發、未修改資料。
+
+| 項目 | 結果 |
+|---|---|
+| 主排程狀態 | CronRunLog `cmx5yghoa…`：18:00:34 開始、18:00:48 完成，**OK**（10-26 以來首次不是 FAILED）；`errorMessage` 為 null；沒有整批錯誤 |
+| 未開通模組略過 | store-course（療癒運動俱樂部）NEXT_DAY 與 EXPIRY 都是 SKIPPED，原因「未開通運動或音樂模組，略過課程提醒」，不計失敗 |
+| 課程提醒 | store-silverlily NEXT_DAY PROCESSED；store-youngsky EXPIRY PROCESSED（9-28 以來首次執行，目前沒有到期對象）；課程共 11 筆：送出 4、略過 7、失敗 0；`failedStores = 0` |
+| 蒸足提醒 | 共 9 筆：送出 6、略過 3、失敗 0。近 8 日送出數 4～17，在正常範圍內 |
+| 防重複 | 今日 18:00 後的 SENT 沒有同一預約＋規則＋觸發時間的重複，也沒有與先前紀錄重複；course-reminder 送出 4 筆，與排程摘要一致 |
+| 預期 18:30 | 主排程為 OK，備援重試應為 noop，不新增 CronRunLog 列（18:45 複查） |
