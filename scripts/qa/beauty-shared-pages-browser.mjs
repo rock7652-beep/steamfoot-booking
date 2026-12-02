@@ -59,16 +59,16 @@ try {
   // Next.js integrates native history with useSearchParams; emulate that integration only.
   await page.evaluate(()=>{const replace=history.replaceState.bind(history);history.replaceState=(...args)=>{replace(...args);window.dispatchEvent(new Event('qa-route'));};});
   const results=[];
-  for(const module of ['beauty','sports','music']) {
-    await page.getByLabel('驗收模組').selectOption(module);
-    await page.evaluate(m=>{history.replaceState(null,'',m==='beauty'?'?tab=設定&section=store':'?view=settings&section=store');},module);
+  for(const mod of ['beauty','sports','music']) {
+    await page.getByLabel('驗收模組').selectOption(mod);
+    await page.evaluate(m=>{history.replaceState(null,'',m==='beauty'?'?tab=設定&section=store':'?view=settings&section=store');},mod);
     for(const [width,height] of [[1366,900],[1920,1080],[1024,768],[768,1024],[560,768]]) {
       await page.setViewportSize({width,height});
       for(const view of ['settings','analytics','care','consumption','reminders','reminder-settings']) {
         await page.getByLabel('驗收頁面').selectOption(view);
-        if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Overflow '+module+'/'+view+'/'+width);
-        if(module==='beauty')await page.screenshot({path:path.join(output,view+'-'+width+'.png'),fullPage:true});
-        results.push({module,view,width,height,overflow:false});
+        if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Overflow '+mod+'/'+view+'/'+width);
+        if(mod==='beauty')await page.screenshot({path:path.join(output,view+'-'+width+'.png'),fullPage:true});
+        results.push({module:mod,view,width,height,overflow:false});
       }
     }
     await page.getByLabel('驗收頁面').selectOption('settings');
@@ -83,8 +83,8 @@ try {
     // The next fixture remount intentionally discards synthetic data, never sends a save.
     await page.getByLabel('驗收頁面').selectOption('care');
     const form=page.locator('form');
-    if(module==='beauty'&&await form.locator('input[name="tab"]').inputValue()!=='顧客經營')throw Error('Care filter lost module');
-    results.push({module,draftCategoryPreserved:true,draftResizePreserved:true});
+    if(mod==='beauty'&&await form.locator('input[name="tab"]').inputValue()!=='顧客經營')throw Error('Care filter lost mod');
+    results.push({module:mod,draftCategoryPreserved:true,draftResizePreserved:true});
     await page.getByLabel('驗收頁面').selectOption('settings');
   }
   await page.getByLabel('驗收模組').selectOption('beauty');
@@ -92,27 +92,27 @@ try {
   await page.setViewportSize({width:1366,height:900});
   await page.getByRole('button',{name:/來客人次/}).first().click();
   const customer=page.getByRole('link',{name:/測試顧客長名稱/});
-  if(!(await customer.getAttribute('href')).includes('/dashboard/beauty?tab=顧客管理'))throw Error('Analytics customer link entered course module');
-  for(const module of ['beauty','music']) {
-    await page.getByLabel('驗收模組').selectOption(module);
+  if(!(await customer.getAttribute('href')).includes('/dashboard/beauty?tab=顧客管理'))throw Error('Analytics customer link entered course mod');
+  for(const mod of ['beauty','music']) {
+    await page.getByLabel('驗收模組').selectOption(mod);
     await page.getByLabel('驗收頁面').selectOption('consumption');
     await page.getByRole('button',{name:/^篩選/}).click();
     if(!(await page.getByRole('dialog').isVisible()))throw Error('Consumption filter dialog missing');
-    if(module==='beauty' && !(await page.getByLabel('取消／未到扣次').isVisible()))throw Error('Beauty deduction label missing');
+    if(mod==='beauty' && !(await page.getByLabel('取消／未到扣次').isVisible()))throw Error('Beauty deduction label missing');
     await page.getByRole('button',{name:'關閉篩選',exact:true}).click();
     const href=await page.getByRole('link',{name:/測試顧客長名稱/}).getAttribute('href');
-    if(!href.includes(module==='beauty'?'/dashboard/beauty?':'/dashboard/courses?'))throw Error('Consumption wrong customer route');
+    if(!href.includes(mod==='beauty'?'/dashboard/beauty?':'/dashboard/courses?'))throw Error('Consumption wrong customer route');
     await page.getByLabel('驗收頁面').selectOption('reminders');
     await page.getByLabel('驗收提醒頁籤').selectOption('manager');
-    if(module==='beauty' && await page.getByRole('button',{name:/設定提醒|解除綁定|綁定我的 LINE/}).count())throw Error('Read-only manager offers LINE mutations');
+    if(mod==='beauty' && await page.getByRole('button',{name:/設定提醒|解除綁定|綁定我的 LINE/}).count())throw Error('Read-only manager offers LINE mutations');
     await page.setViewportSize({width:390,height:844});
     if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Manager overflow');
     await page.getByLabel('驗收提醒頁籤').selectOption('logs');
     if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1))throw Error('Logs overflow');
     await page.getByText(/測試長名稱顧客/).click();
     const logHref=await page.getByRole('link',{name:'查看顧客 →'}).getAttribute('href');
-    if(!logHref.includes(module==='beauty'?'/dashboard/beauty?':'/dashboard/courses?'))throw Error('Reminder wrong customer route');
-    results.push({module,consumptionFilter:true,consumptionCustomerLink:true,reminderCustomerLink:true,phone390:true});
+    if(!logHref.includes(mod==='beauty'?'/dashboard/beauty?':'/dashboard/courses?'))throw Error('Reminder wrong customer route');
+    results.push({module:mod,consumptionFilter:true,consumptionCustomerLink:true,reminderCustomerLink:true,phone390:true});
   }
   await page.getByLabel('驗收模組').selectOption('beauty');
   await page.getByLabel('驗收頁面').selectOption('manager-settings');
@@ -133,8 +133,8 @@ try {
   if(await page.getByRole('button',{name:'設定提醒 ⌄'}).count())throw Error('Readonly offers mutation');
   await page.getByLabel('唯讀驗收').uncheck();
   results.push({module:'beauty',managerFivePreviews:true,lineOffNoBinding:true,readOnly:true});
-  for(const module of ['beauty','music']) {
-    await page.getByLabel('驗收模組').selectOption(module);
+  for(const mod of ['beauty','music']) {
+    await page.getByLabel('驗收模組').selectOption(mod);
     await page.getByLabel('驗收頁面').selectOption('reminder-settings');
     await page.setViewportSize({width:1366,height:900});
     await page.getByRole('button',{name:/管理方案/}).click();
@@ -152,7 +152,7 @@ try {
     await page.getByRole('button',{name:'確認儲存',exact:true}).click();
     await page.getByText(/已儲存 ✓/).waitFor();
     const writes=await page.evaluate(()=>window.reminderSaves);
-    if(module==='beauty'&&writes.slice(-2).map(w=>w.revisions?.plan0).join(',')!=='0,1')throw Error('Reminder revision did not advance');
+    if(mod==='beauty'&&writes.slice(-2).map(w=>w.revisions?.plan0).join(',')!=='0,1')throw Error('Reminder revision did not advance');
     await page.getByRole('button',{name:'關閉管理方案提醒'}).click();
     await page.getByRole('switch',{name:'啟用整組體驗關懷',exact:true}).click();
     await page.getByText('體驗後關心',{exact:true}).click();
@@ -169,7 +169,7 @@ try {
     await page.getByRole('button',{name:'關閉管理方案提醒'}).click();
     if(!(await page.getByRole('switch',{name:'啟用整組體驗關懷',exact:true}).isDisabled()))throw Error('Read-only care can edit');
     await page.getByLabel('唯讀驗收').uncheck();
-    results.push({module,reminderReopen:true,revision:true,careDraftResize:true,blockedDeliveryCopy:true,readOnlyControls:true});
+    results.push({module:mod,reminderReopen:true,revision:true,careDraftResize:true,blockedDeliveryCopy:true,readOnlyControls:true});
   }
   if(failures.length)throw Error(failures.join('\n'));
   writeFileSync(path.join(output,'results.json'),JSON.stringify({synthetic:true,businessAcceptance:false,physicalDevice:false,results,errors:failures},null,2));

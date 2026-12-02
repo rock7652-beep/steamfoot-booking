@@ -8,7 +8,6 @@ function SyntheticPlanReminders({module,readOnly}:{module:string;readOnly:boolea
 import {TrialCareCard} from '../../src/app/(dashboard)/dashboard/reminders/trial-care-card';
 import {defaultTrialCareRules} from '../../src/lib/trial-care';
 declare global {interface Window {reminderSaves?:unknown[]}}
-async function saveSyntheticPlan(input:unknown){(window.reminderSaves??=[]).push(input);return {success:true,revision:Number((input as {expectedRevision?:number}).expectedRevision??0)+1};}
 async function saveSyntheticCare(input:unknown){(window.reminderSaves??=[]).push(input);return {success:true,revision:'synthetic-revision'};}
 import {ReminderCenter} from '../../src/components/admin/reminder-center';
 import {NotificationLogList} from '../../src/app/(dashboard)/dashboard/reminders/notification-log-list';

@@ -64,22 +64,22 @@ try {
   }
 
   // 1) Layout at every size, three modules, 77 plans (mixed units for sports).
-  for (const module of ["course", "music", "beauty"]) for (const [name, w, h] of SIZES) {
-    await load(`module=${module}&size=77${module === "course" ? "&mixed=1" : ""}`, [w, h]);
-    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw Error(`page overflow ${module}/${name}`);
+  for (const mod of ["course", "music", "beauty"]) for (const [name, w, h] of SIZES) {
+    await load(`module=${mod}&size=77${mod === "course" ? "&mixed=1" : ""}`, [w, h]);
+    if (await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1)) throw Error(`page overflow ${mod}/${name}`);
     await openManager();
     const g = await geometry();
-    if (g.pageOverflow || g.dialogOverflow || !g.fits) throw Error(`dialog geometry ${module}/${name} ${JSON.stringify(g)}`);
-    if (!g.footerVisible) throw Error(`save bar not reachable ${module}/${name}`);
-    if (w >= 1024 && !g.sideBySide) throw Error(`expected settings+preview side by side ${module}/${name}`);
+    if (g.pageOverflow || g.dialogOverflow || !g.fits) throw Error(`dialog geometry ${mod}/${name} ${JSON.stringify(g)}`);
+    if (!g.footerVisible) throw Error(`save bar not reachable ${mod}/${name}`);
+    if (w >= 1024 && !g.sideBySide) throw Error(`expected settings+preview side by side ${mod}/${name}`);
     if (w < 1024) {
-      if (g.sideBySide) throw Error(`expected settings/preview switch ${module}/${name}`);
+      if (g.sideBySide) throw Error(`expected settings/preview switch ${mod}/${name}`);
       await page.getByRole("tab", { name: "通知預覽" }).click();
       await page.getByText("示意資料，預覽不會發送通知").waitFor();
       await page.getByRole("tab", { name: "設定" }).click();
     }
-    await page.screenshot({ path: path.join(output, `${module}-${name}.png`) });
-    results.push({ module, size: name, plans: 77, ...g });
+    await page.screenshot({ path: path.join(output, `${mod}-${name}.png`) });
+    results.push({ module: mod, size: name, plans: 77, ...g });
   }
 
   // 2) Batch 1500 mixed plans; fine-tune; save summary; success keeps place; resize keeps drafts.
