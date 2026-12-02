@@ -3,8 +3,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { monthRange,toLocalMonthStr } from "@/lib/date-utils";
-import { hasStoreFeature } from "@/lib/feature-gate";
-import { FEATURES } from "@/lib/feature-flags";
+import { courseReminderStoreGate } from "./course-reminder-store-gate";
 import { checkReminderSendLimit } from "@/lib/usage-gate";
 import { getStoreForPlanByStoreId } from "@/lib/store-plan";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
@@ -19,10 +18,16 @@ export { COURSE_REMINDER_TRIGGER, COURSE_REMINDER_DEFAULT, courseReminderId, get
 export async function runCourseReminders(now=new Date(),onlyStoreId?:string) {
  const acceptance=currentPreviewLineAcceptance();
  if(acceptance && onlyStoreId!==acceptance.storeId) throw new Error("驗收店家不匹配");
- const summary={total:0,sent:0,skipped:0,failed:0};
+ const summary={total:0,sent:0,skipped:0,failed:0,storesNotActivated:0,storeErrors:0};
  const rules=await prisma.reminderRule.findMany({where:{triggerType:COURSE_REMINDER_TRIGGER,isEnabled:true,channel:"LINE",...(onlyStoreId?{storeId:onlyStoreId}:{}),store:{industryModule:"COURSE"}},include:{template:true}});
  for(const rule of rules) {
-  if(!(await hasStoreFeature(rule.storeId,FEATURES.LINE_REMINDER))) continue;
+  // One store's module state or failure never stops the other stores' reminders.
+  let gate;
+  try { gate=await courseReminderStoreGate(rule.storeId); }
+  catch (error) { summary.storeErrors++;summary.failed++;console.error("[Course reminders] store check failed",{storeId:rule.storeId,error:error instanceof Error?error.name:"Unknown"});continue; }
+  if(gate==="NOT_ACTIVATED"){summary.storesNotActivated++;continue;}
+  if(gate!=="READY") continue;
+  try {
   const map=await prisma.shopConfig.findUnique({where:{storeId:rule.storeId},select:{address:true,mapUrl:true}});
   const candidates=await getCourseReminderCandidates(rule.storeId,now),plan=await getStoreForPlanByStoreId(rule.storeId);
   for(const {booking,customer,store,date} of candidates) {
@@ -70,9 +75,14 @@ export async function runCourseReminders(now=new Date(),onlyStoreId?:string) {
     console.error("[Course reminders] delivery failed", {storeId:store.id,bookingId:booking.id,error: error instanceof Error ? error.name : "Unknown"});
    }
   }
+ } catch (error) {
+  summary.storeErrors++;summary.failed++;
+  console.error("[Course reminders] store failed",{storeId:rule.storeId,error:error instanceof Error?error.name:"Unknown"});
+ }
  }
  if(acceptance) return summary;
  const {runCourseExpiryReminders}=await import("./course-expiry-reminders");
  const expiry=await runCourseExpiryReminders(now,onlyStoreId);
- return {total:summary.total+expiry.total,sent:summary.sent+expiry.sent,skipped:summary.skipped+expiry.skipped,failed:summary.failed+expiry.failed};
+ return {total:summary.total+expiry.total,sent:summary.sent+expiry.sent,skipped:summary.skipped+expiry.skipped,failed:summary.failed+expiry.failed,
+  storesNotActivated:summary.storesNotActivated+(expiry.storesNotActivated??0),storeErrors:summary.storeErrors+(expiry.storeErrors??0)};
 }

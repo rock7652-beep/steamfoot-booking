@@ -27,6 +27,22 @@ const readSportsStore = cache(async (storeId: string) => {
   return rows[0]?.enabled === true;
 });
 
+/**
+ * Non-throwing form of the activation rule above, for background jobs: a course store with neither the fitness
+ * nor the music module is not activated, so course work (reminders) is skipped for it instead of failing the job.
+ */
+export async function courseModuleActivationRequired(storeId: string): Promise<boolean> {
+  const rows = await prisma.$queryRaw<Array<{ required: boolean }>>`
+    SELECT EXISTS (
+      SELECT 1 FROM "Store" s
+      WHERE s.id = ${storeId} AND s."industryModule"::text = 'COURSE'
+        AND NOT EXISTS (SELECT 1 FROM "StoreFeatureEntitlement" e
+          WHERE e."storeId" = s.id AND e."featureKey" IN ('business.fitness', 'business.music') AND e.status::text = 'ENABLED')
+    ) AS required
+  `;
+  return rows[0]?.required === true;
+}
+
 export async function sportsProductionStore(storeId?: string): Promise<boolean> {
   if (process.env.VERCEL_ENV !== "production" || !storeId) return false;
   if (!await readSportsStore(storeId)) return false;
