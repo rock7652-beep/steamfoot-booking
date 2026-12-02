@@ -1,0 +1,91 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/db", () => ({ prisma: {} }));
+import { parseStoreDialogue, STORE_ACTIONS_SOURCE_ID } from "@/server/services/store-ai-dialogue";
+
+// Action-level Evidence Validation (docs/ai-core-framework.md §8): every operation the reply claims as done needs
+// an executed result of the same kind for the same target. Another operation's success never backs it.
+const base = [{ id: "store", title: "門市資訊", url: "", text: "門市名稱：暖暖蒸足" }];
+const tool = (name: string, result: Record<string, unknown>, id = "tool-booking-change") =>
+  ({ id, title: name, url: "", text: JSON.stringify(result) });
+const reply = (text: string, sourceIds = ["tool-booking-change"]) =>
+  ({ action: "answer", answer: text, sourceIds, simulatedAction: "none" });
+const parse = (text: string, sources: { id: string; title: string; url: string; text: string }[]) =>
+  parseStoreDialogue(reply(text), [...base, ...sources], "", true);
+
+const cancelled = tool("report_cannot_attend", { executed: true, bookingId: "b1", date: "2026-12-05", time: "14:00", action: "CANCEL", outcome: "取消預約，不扣堂" });
+
+describe("Action-level Evidence Validation", () => {
+  it("a cancellation never backs another kind of claim (the B4 real-model case: 「已幫您延期完成」)", () => {
+    expect(() => parse("門市已幫您延期完成，也已為您處理完成。", [cancelled])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約 12/8 10:00。", [cancelled])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您取消 12/5 14:00 的預約，不扣堂。", [cancelled])).not.toBeNull();
+    expect(parse("已為您處理完成。", [cancelled])).not.toBeNull();
+  });
+
+  it("the claim's target must be the executed one: another date or time is rejected", () => {
+    expect(() => parse("已為您取消 12/6 14:00 的預約。", [cancelled])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您取消 12/5 16:00 的預約。", [cancelled])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您取消 12月5日 下午2點 的預約。", [cancelled])).not.toBeNull();
+    expect(parse("您 12/9 的預約不變；已為您取消 12/5 14:00 的預約。", [cancelled])).not.toBeNull();
+    // Explicit minutes in Chinese times (Codex P2).
+    const half = tool("report_cannot_attend", { executed: true, date: "2026-12-05", time: "14:30", action: "CANCEL" });
+    expect(parse("已為您取消 12/5 下午2點30分 的預約。", [half])).not.toBeNull();
+    expect(parse("已為您取消 12/5 下午2點半 的預約。", [half])).not.toBeNull();
+    expect(() => parse("已為您取消 12/5 下午2點 的預約。", [half])).toThrow("OPERATION_CLAIM");
+    // Two claims in one clause are each matched to their own targets (Codex P2).
+    const booked = tool("book_appointment", { executed: true, date: "2026-12-06", time: "16:00", people: 1 });
+    expect(parse("已為您取消 12/5 14:00 的預約並已為您預約 12/6 16:00。", [cancelled, booked])).not.toBeNull();
+    expect(() => parse("已為您取消 12/6 16:00 的預約並已為您預約 12/5 14:00。", [cancelled, booked])).toThrow("OPERATION_CLAIM");
+  });
+
+  it("partial success: the completed part is stated, the failed part honestly; claiming both is rejected", () => {
+    const booked = tool("book_appointment", { executed: true, bookingId: "n1", date: "2026-12-05", time: "14:00", people: 1 });
+    const refused = tool("reschedule_booking", { executed: false, error: "SLOT_NOT_AVAILABLE", from: { date: "2026-12-07", time: "10:00" }, date: "2026-12-08", time: "10:00" });
+    expect(parse("已為您預約 12/5 14:00。12/7 的預約改到 12/8 10:00 沒有成功，因為該時段額滿，原預約維持不變。", [booked, refused])).not.toBeNull();
+    expect(() => parse("已為您預約 12/5 14:00，也已將 12/7 的預約改期到 12/8 10:00。", [booked, refused])).toThrow("OPERATION_CLAIM");
+    const moved = tool("reschedule_booking", { executed: true, bookingId: "b2", from: { date: "2026-12-07", time: "10:00" }, to: { date: "2026-12-08", time: "10:00" } });
+    expect(parse("已為您預約 12/5 14:00，也已將 12/7 的預約改期到 12/8 10:00。", [booked, moved])).not.toBeNull();
+  });
+
+  it("a no-show is not a cancellation, and a makeup booking's no-show issues no makeup credit", () => {
+    const noShow = tool("report_cannot_attend", { executed: true, date: "2026-12-05", time: "14:00", action: "NO_SHOW_MAKEUP", makeupBooking: false });
+    expect(() => parse("已為您取消 12/5 14:00 的預約。", [noShow])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您扣堂，並已發放補課券。", [noShow])).not.toBeNull();
+    const makeupNoShow = tool("report_cannot_attend", { executed: true, date: "2026-12-05", time: "14:00", action: "NO_SHOW_MAKEUP", makeupBooking: true });
+    expect(() => parse("已為您扣堂，並已發放補課券。", [makeupNoShow])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您扣堂；補課預約未到不會再發放補課券。", [makeupNoShow])).not.toBeNull();
+  });
+
+  it("a preview, a refusal or a manager notice backs no completed claim", () => {
+    const preview = tool("book_appointment", { executed: false, preview: true, date: "2026-12-05", time: "14:00" });
+    const notice = tool("reschedule_booking", { executed: false, managerNotified: true, to: { date: "2026-12-08", time: "10:00" } });
+    expect(() => parse("已為您預約 12/5 14:00。", [preview])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已將預約改期到 12/8 10:00。", [notice])).toThrow("OPERATION_CLAIM");
+    expect(parse("已通知店長您想改到 12/8 10:00，原預約維持不變。", [notice])).not.toBeNull();
+  });
+
+  it("being handed to a person needs the handover itself; a recorded need does not back it", () => {
+    const recorded = tool("relay_customer_request", { requestRecorded: true, managerNotified: true }, "tool-customer-request");
+    const handed = tool("request_human_support", { handedOver: true }, "tool-human-support");
+    expect(() => parse("已幫您轉接真人。", [recorded])).toThrow("OPERATION_CLAIM");
+    expect(parse("已幫您把需求轉給門市，門市確認後會回覆您。", [recorded])).not.toBeNull();
+    expect(parse("已幫您轉接真人，門市人員會接手。", [handed])).not.toBeNull();
+    // A request handed to the staff is a relay, not a conversation handover (Codex P2).
+    expect(parse("已幫您把退款需求轉給門市人員，門市確認後會回覆您。", [recorded])).not.toBeNull();
+    expect(() => parse("已轉給專人。", [recorded])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已幫您把對話轉接給門市人員。", [recorded])).toThrow("OPERATION_CLAIM");
+  });
+
+  it("the store's executed actions (H) back only their own kind and target", () => {
+    const actions = { id: STORE_ACTIONS_SOURCE_ID, title: "門市近期為這位會員處理的事項", url: "",
+      text: "以下是…：\n- 2026/12/02 09:00｜系統已執行｜取消預約｜門市取消了 2026-12-03 14:00 的預約" };
+    expect(parse("門市已幫您取消 12/3 14:00 的預約。", [actions])).not.toBeNull();
+    expect(() => parse("門市已幫您取消 12/4 的預約。", [actions])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("門市已幫您預約 12/3 14:00。", [actions])).toThrow("OPERATION_CLAIM");
+    // Counts such as 「剩 5/10 堂」 are not dates, also within the claim's own clause and with a space (Codex P2).
+    expect(parse("已為您取消 12/3 14:00 的預約（方案剩 5/10 堂）。", [actions])).not.toBeNull();
+    expect(parse("已為您取消 12/3 14:00 的預約（方案剩 5/10堂）。", [actions])).not.toBeNull();
+    expect(parse("門市已幫您取消 12/3 14:00 的預約，方案剩 5/10 堂。", [actions])).not.toBeNull();
+  });
+});

@@ -409,6 +409,130 @@ describe("AI Native Framework A: query and operation tool budgets (HQ operating 
   });
 });
 
+describe("AI Native Framework B: partial result when the turn ends without a validated answer", () => {
+  const ran: string[] = [];
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async (args: unknown) => { ran.push(name); return { text: JSON.stringify({ name, executed: (args as { ok?: boolean })?.ok === true }) }; },
+    ...extra });
+  const slots = tool("slots", { kind: "query", summarize: () => "12/5（週六）目前可預約：14:00" });
+  // An operation states completion only from its own executed result.
+  const book = tool("book", { summarize: (text: string) => (JSON.parse(text).executed ? "已為您預約 12/5（週六） 14:00" : null) });
+  const calls = (...items: [string, object][]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: items.map(([name, args], i) => ({ type: "function_call", name, arguments: JSON.stringify(args), call_id: `${name}${i}${Math.random()}` })) });
+  const invalid = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "message", content: [{ type: "output_text", text: "不是 JSON" }] }] });
+  beforeEach(() => { ran.length = 0; });
+
+  it("validation failing twice returns the facts the tools established, not a generic reply", async () => {
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, book] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(answer.outcome).toBe("ERROR"); // still recorded as unanswered
+    expect(answer.partial).toEqual(["12/5（週六）目前可預約：14:00"]);
+    expect(answer.diagnostics?.route).toBe("partial_result");
+    expect(answer.diagnostics?.partialTools).toEqual(["slots"]);
+  });
+
+  it("budget exhaustion keeps the facts gathered before it", async () => {
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}]))
+      .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 200_000, output_tokens: 20 }, output: [] }));
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(answer.diagnostics?.failures.map((f) => f.code)).toContain("USAGE_EXCEEDED");
+    expect(answer.partial).toEqual(["12/5（週六）目前可預約：14:00"]);
+  });
+
+  it("an operation that did not execute is never reported; one that did comes first and makes earlier lookups stale", async () => {
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, book] };
+    const notDone = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["book", { ok: false }])).mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const preview = await selectBrandAiAnswer("你好", env, notDone, async () => true, emptyBrandProfile, undefined, domain);
+    expect(preview.partial).toBeUndefined();
+    expect(preview.diagnostics?.route).not.toBe("partial_result");
+    const done = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["book", { ok: true }]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, done, async () => true, emptyBrandProfile, undefined, domain);
+    // The availability read before the booking is outdated by it, so only the booking is stated.
+    expect(answer.partial).toEqual(["已為您預約 12/5（週六） 14:00"]);
+  });
+
+  it("a refused or previewed operation keeps the facts already retrieved (Codex P2)", async () => {
+    const refusing = tool("book", { summarize: () => ({ text: "", done: false }) }); // e.g. ALREADY_BOOKED: no fact, no change
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, refusing] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["book", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(answer.partial).toEqual(["12/5（週六）目前可預約：14:00"]);
+    // An operation that cannot say whether it changed anything is treated as a change.
+    const silent = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, tool("other")] };
+    const again = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["other", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    expect((await selectBrandAiAnswer("你好", env, again, async () => true, emptyBrandProfile, undefined, silent)).partial).toBeUndefined();
+  });
+
+  it("a reused identical call adds no duplicate fact; a tool without a summary adds none", async () => {
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, tool("knowledge", { referenceOnly: true })] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}], ["knowledge", {}])).mockResolvedValueOnce(calls(["slots", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(ran).toEqual(["slots", "knowledge"]);
+    expect(answer.partial).toEqual(["12/5（週六）目前可預約：14:00"]);
+  });
+
+  it("a completed change supersedes an earlier notice about the same booking, never the reverse (Codex P2)", async () => {
+    const op = (name: string, done: boolean, subject = "booking:b1") => tool(name, { summarize: () => ({ text: `${name}:${done}`, subject, done }) });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [op("notify", false), op("move", true), op("notifyAgain", false), op("other", false, "booking:b2")],
+      toolBudget: { query: 6, operation: 6 } };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["notify", {}], ["other", {}])).mockResolvedValueOnce(calls(["move", {}]))
+      .mockResolvedValueOnce(calls(["notifyAgain", {}])).mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    // The notice about b1 is replaced by the completed move; a later different operation about b1 is still stated; b2 is unaffected.
+    expect(answer.partial).toEqual(["other:false", "move:true", "notifyAgain:false"]);
+  });
+
+  it("a later preview of an operation that already completed for the same booking is dropped (Codex P2)", async () => {
+    let n = 0;
+    const move = tool("move", { summarize: () => (n++ === 0 ? { text: "move:true", subject: "booking:b1", done: true }
+      : { text: "move:pending", subject: "booking:b1", done: false }) });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [move] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["move", { a: 1 }])).mockResolvedValueOnce(calls(["move", { a: 2 }]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(answer.partial).toEqual(["move:true"]);
+  });
+
+  it("an operation reporting an uncertain outcome makes earlier lookups stale (Codex P2)", async () => {
+    const maybe = tool("book", { summarize: () => ({ text: "", uncertain: true }) });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, maybe] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["book", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    expect((await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain)).partial).toBeUndefined();
+  });
+
+  it("an operation that fails or times out after starting makes earlier lookups stale (Codex P2)", async () => {
+    const failing = tool("cancel", { run: async () => { ran.push("cancel"); throw new Error("committed, then failed"); } });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, failing] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["cancel", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(ran).toEqual(["slots", "cancel"]);
+    expect(answer.partial).toBeUndefined();
+  });
+
+  it("a summary that throws is skipped, and a validated answer never carries partial facts", async () => {
+    const broken = tool("broken", { kind: "query", summarize: () => { throw new Error("bad"); } });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [broken, slots] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["broken", {}], ["slots", {}]))
+      .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+        output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] }));
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(answer.outcome).toBe("ANSWER");
+    expect(answer.partial).toBeUndefined();
+    const failing = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["broken", {}])).mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    expect((await selectBrandAiAnswer("你好", env, failing, async () => true, emptyBrandProfile, undefined, domain)).partial).toBeUndefined();
+  });
+});
+
 it("long tool results that would exceed the per-request ceiling are shortened once instead of failing (AI Core §5)", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   // Three lookups of ~24,000 bytes each: the fourth request would exceed the 21,400-token (64,200-byte) ceiling.

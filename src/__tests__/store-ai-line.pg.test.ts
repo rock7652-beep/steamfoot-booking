@@ -392,8 +392,10 @@ it.skipIf(!enabled)("a successful late notice is never answered with \"cannot ha
     .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
   expect(await send("U-linked", "店長，今天會晚到10分鐘", transport)).toBe("REPLIED");
   expect(notices).toMatchObject([{ eventKey: "ai-late:bk-today:10", needsManager: true }]);
-  expect(replies.at(-1)!.text).toContain("已幫您通知店長");
+  // Partial result (B): the notice the tool really sent, in its own words, instead of a generic line.
+  expect(replies.at(-1)!.text).toContain("已通知門市您會晚到，原預約 23:00 維持不變");
   expect(replies.at(-1)!.text).not.toContain("無法代為轉接");
+  expect(replies.at(-1)!.text).not.toContain("NT$999");
   expect(await prisma.booking.findUnique({ where: { id: "bk-today" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
 });
 
@@ -859,5 +861,31 @@ it.skipIf(!enabled)("AI Native A: unknown usage is charged at the worst case of 
   const transport = vi.fn<typeof fetch>(async () => message("您好"));
   expect(await send("U-stranger", "你好", transport)).toBe("LIMITED");
   expect(transport).not.toHaveBeenCalled();
+});
+
+
+// AI Native Framework B: the 2026-12-02 11:52 shape (a lookup succeeded, both answers failed OPERATION_CLAIM). The
+// customer now gets the facts the lookup established, written by the server, instead of the generic fallback.
+it.skipIf(!enabled)("B: a turn that fails validation twice replies with the looked-up facts only (partial result)", async () => {
+  await seed();
+  const claim = "門市已幫您延期完成，您不用再做什麼。"; // no evidence for this claim: rejected both times
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_entitlements", {}, "e1"))
+    .mockImplementationOnce(final(claim, ["tool-my-entitlements"]))
+    .mockImplementationOnce(final(claim, ["tool-my-entitlements"]));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  expect(await send("U-linked", "我的課卡延期好了嗎？還剩幾堂？", transport)).toBe("REPLIED");
+  const events = warn.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
+  warn.mockRestore();
+  const text = replies.at(-1)!.text;
+  // This store has no live support channel, so the rest points to the store instead of offering 「找真人」.
+  expect(text).toBe("這次先幫您確認到：\n・您的方案：「10堂」剩 5 堂（共 10 堂），無使用期限\n其他部分這次沒能完整回覆，可以再問我一次，或直接聯繫門市。");
+  expect(text).not.toMatch(/延期完成|已為您處理完成|需要再確認/);
+  const t = await turnLog();
+  expect(t).toMatchObject({ outcome: "ERROR", route: "partial_result", partialTools: ["get_my_entitlements"],
+    failures: [expect.objectContaining({ code: "OPERATION_CLAIM" }), expect.objectContaining({ code: "OPERATION_CLAIM" })] });
+  expect(events).toContainEqual(expect.objectContaining({ event: "store_ai_turn_not_answered", route: "partial_result" }));
+  // Diagnostics keep names and codes only, never the facts or the customer's words.
+  expect(JSON.stringify(t)).not.toMatch(/10堂|剩 5 堂|課卡/);
 });
 

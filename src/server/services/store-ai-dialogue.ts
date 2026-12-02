@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AI_CUSTOMER_SERVICE_INSTRUCTIONS } from "./ai-customer-service-framework";
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
+import { storeAiToolFact } from "./store-ai-tool-facts";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -22,10 +23,10 @@ export const STORE_ACTIONS_SOURCE_ID = "store-actions";
 // Which claimed operations each recorded store action can back (Codex P1): a plan-expiry change never backs
 // 「已幫您取消」. The labels are the ones written by describeStoreActions.
 const STORE_ACTION_CLAIMS: Record<string, readonly string[]> = {
-  "方案期限調整": ["延後", "處理完成"], "方案結束": ["處理完成"], "建立預約": ["預約", "安排", "處理完成"],
+  "方案期限調整": ["延後", "延期", "處理完成"], "方案結束": ["處理完成"], "建立預約": ["預約", "安排", "處理完成"],
   "取消預約": ["取消", "處理完成"], "記為未到": [],
 };
-const CLAIM_VERB = /預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排|處理完成/g;
+const CLAIM_VERB = /預約|取消|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成/g;
 type RecordedRequest = { summary: string; open: boolean };
 /** Needs recorded in earlier turns, from 「顧客的需求與處理狀態」 (requestId｜category｜summary｜status…). */
 function recordedRequests(sources: { id: string; text: string }[]): RecordedRequest[] {
@@ -58,13 +59,84 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
   });
 }
 
-/** Every operation the text claims as done is backed by a recorded store action of the same kind. */
-function claimsBackedByStoreActions(text: string, sources: { id: string; text: string }[]) {
+/**
+ * Action-level Evidence Validation (AI Native Framework, docs/ai-core-framework.md §8). Each completed operation the
+ * reply claims needs its own evidence: an executed result of the same kind, for the same target. Evidence comes from
+ * this turn's tool results (`executed:true` only) or the store's executed actions in the system records (H).
+ * Another operation's success never backs it.
+ */
+type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string> };
+/** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
+function targetsIn(text: string) {
+  const dates = new Set<string>();
+  for (const m of text.matchAll(/(?:(\d{4})[-/年])?(\d{1,2})[-/月](\d{1,2})(?:日|號)?(?!\d)(?!\s*[堂位次人張])/g)) {
+    if (Number(m[2]) >= 1 && Number(m[2]) <= 12 && Number(m[3]) >= 1 && Number(m[3]) <= 31) dates.add(`${Number(m[2])}-${Number(m[3])}`);
+  }
+  const times = new Set<string>();
+  for (const m of text.matchAll(/(\d{1,2})[:：](\d{2})/g)) times.add(`${Number(m[1])}:${m[2]}`);
+  // 「下午2點」「2點半」「下午2點30分」 (Codex P2: explicit minutes).
+  for (const m of text.matchAll(/(上午|早上|中午|下午|晚上)?(\d{1,2})點(?:(\d{1,2})分|(半))?/g)) {
+    const hour = Number(m[2]) + (m[1] && /下午|晚上/.test(m[1]) && Number(m[2]) < 12 ? 12 : 0);
+    times.add(`${hour}:${m[3] ? m[3].padStart(2, "0") : m[4] ? "30" : "00"}`);
+  }
+  return { dates, times };
+}
+// The operations each executed tool result backs; a no-show is not a cancellation, and a makeup booking's no-show
+// issues no new makeup credit.
+const MOVE_VERBS = ["改期", "延後", "延期", "安排", "處理完成"] as const;
+const TOOL_CLAIMS: Record<string, (r: Record<string, unknown>) => readonly string[]> = {
+  book_appointment: () => ["預約", "安排", "處理完成"],
+  reschedule_booking: () => MOVE_VERBS,
+  move_some_people: () => MOVE_VERBS,
+  change_booking_people: () => ["預約", "取消", "安排", "處理完成"],
+  report_cannot_attend: (r) => r.action === "CANCEL" ? ["取消", "處理完成"]
+    : r.action === "NO_SHOW_MAKEUP" && r.makeupBooking !== true ? ["扣除", "扣堂", "登記", "發放", "發送", "處理完成"]
+    : r.action === "NO_SHOW" || r.action === "NO_SHOW_MAKEUP" ? ["扣除", "扣堂", "登記", "處理完成"] : [],
+};
+function actionEvidence(sources: { id: string; title?: string; text: string }[]): ActionEvidence[] {
+  const evidence: ActionEvidence[] = [];
+  for (const source of sources) {
+    const claims = source.title ? TOOL_CLAIMS[source.title] : undefined;
+    if (!claims) continue;
+    let r: Record<string, unknown>;
+    try { r = JSON.parse(source.text); } catch { continue; }
+    if (!r || r.executed !== true) continue;
+    const at = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : {});
+    const { dates, times } = targetsIn([r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time]
+      .filter((v) => typeof v === "string").join(" "));
+    evidence.push({ verbs: claims(r), dates, times });
+  }
+  // The store's executed actions (H), one line each: 「- time｜系統已執行｜label｜text」.
   const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
-  const allowed = new Set(Object.entries(STORE_ACTION_CLAIMS).filter(([label]) => records.includes(`｜${label}｜`)).flatMap(([, verbs]) => verbs));
-  const claimed = [...text.matchAll(new RegExp(DONE_CLAIM.source, "g"))]
-    .map((m) => [...m[0].matchAll(CLAIM_VERB)].at(-1)?.[0]).filter((v): v is string => Boolean(v));
-  return claimed.length > 0 && claimed.every((verb) => allowed.has(verb));
+  for (const line of records.split("\n")) {
+    const [, , label, detail] = line.split("｜");
+    const verbs = label ? STORE_ACTION_CLAIMS[label] : undefined;
+    if (verbs?.length) evidence.push({ verbs, ...targetsIn(detail ?? "") });
+  }
+  return evidence;
+}
+/**
+ * Every completed operation the text claims has evidence of its own kind; when the claim's clause names a date or
+ * time, the same evidence must concern it. A clause without a date or time is matched by kind only.
+ */
+function claimsBackedByEvidence(text: string, sources: { id: string; title?: string; text: string }[]) {
+  const evidence = actionEvidence(sources);
+  for (const clause of text.split(/(?<=[。！？!?\n，,；;])/)) {
+    const claims = [...clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))];
+    for (const [i, match] of claims.entries()) {
+      const verb = [...match[0].matchAll(CLAIM_VERB)].at(-1)?.[0];
+      if (!verb) continue;
+      // Each claim's own targets (Codex P2): from its start to the next claim in the clause; the first claim also
+      // takes what precedes it (「12/5 14:00 的預約已為您取消」).
+      const from = i === 0 ? 0 : match.index ?? 0;
+      const to = claims[i + 1]?.index ?? clause.length;
+      const { dates, times } = targetsIn(clause.slice(from, to));
+      const backed = evidence.some((e) => e.verbs.includes(verb)
+        && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t)));
+      if (!backed) return false;
+    }
+  }
+  return true;
 }
 
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
@@ -74,14 +146,17 @@ const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 // Claims that a store operation already happened (the trial never executes any).
 const DONE_CLAIM = new RegExp([
   // 「已為您預約」「已經幫你取消」
-  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
+  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
   // 「已將您的預約取消了」「已把預約改期到…」: the action ends the clause (「已把您的取消需求轉給門市」 is a relay, not done).
   // The gap never spans a relay verb: 「已將您的需求轉給門市安排」 is a relay, checked by RELAY_CLAIM (Codex P2).
-  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)(?:(?!轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄|轉請|請)[^。！？\n]){0,20}?(?:預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`,
+  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)(?:(?!轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄|轉請|請)[^。！？\n]){0,20}?(?:預約|取消|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`,
 ].join("|"));
 // Claims that the customer was handed to a person or the store was told.
 // Also 「已幫您把(需求/意願…)轉給門市」 (up to 20 characters between 把 and the verb) and 「已轉請／已請門市確認」.
 const RELAY_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,20})?(?:轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄給|轉請|請(?:店長|門市|專人|人員|[^。！？\n]{0,6}店))(?:店長|門市|真人|專人|人員)?/;
+// A handover of the conversation to a person (「已幫您轉接真人」「已轉給專人」), which only the handover tool backs. A request
+// handed to the store staff (「已幫您把退款需求轉給門市人員」) is a relay, checked by RELAY_CLAIM (Codex P2).
+const HANDOVER_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,20})?轉接|已(?:經)?(?:為|幫|替)?[您你]?(?:轉給|轉交)(?:給)?(?:真人|專人)/;
 // The model's own data labels and tool names are never shown to a customer: a reply about missing information
 // says so in plain words (「沒有核准資料」 contradicted the store's own LINE auto-reply in the 六色汗 case).
 const INTERNAL_TERM = /核准(?:資料|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;
@@ -173,14 +248,15 @@ export function parseStoreDialogue(
   }
   const approvedContacts = contacts(corpus);
   for (const value of contacts(text)) if (!approvedContacts.has(value)) throw Error("PRIVATE_DATA");
-  // A "done" claim needs evidence: a store-work tool that actually executed in this turn, or the store's own
-  // executed actions from the system records (H). A manager notice is not store work: "已通知門市" is not a
-  // DONE_CLAIM, and it never backs one.
-  const executed = sources.some((s) => s.id === "tool-booking-change" && /"executed":true/.test(s.text));
-  if (!executed && DONE_CLAIM.test(text) && !claimsBackedByStoreActions(text, sources)) throw Error("OPERATION_CLAIM");
+  // Action-level evidence: each "done" claim is backed by an executed result of the same kind and target, from this
+  // turn's tools or the store's executed actions (H). Another operation's success never backs it, and a manager
+  // notice is not store work ("已通知門市" is not a DONE_CLAIM and never backs one).
+  if (DONE_CLAIM.test(text) && !claimsBackedByEvidence(text, sources)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
   if (!relayed && RELAY_CLAIM.test(text) && !refersToRecordedRequest(text, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
+  // Being handed to a person is its own kind of action: a recorded need or a manager notice does not back it.
+  if (HANDOVER_CLAIM.test(text) && !sources.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };
 }
 
@@ -197,6 +273,7 @@ ${channel === "TRIAL" ? `這是門市試聊，不會查詢或修改真實資料�
 - 已在對話中取得的日期、時間、人數等資料直接使用，只詢問缺少的必要資料。
 - 需要即時或本人資料時，直接呼叫工具取得結果後再回答；不要只回覆會幫忙查詢或請顧客稍候，你之後無法再主動回覆。
 - 告知晚到、取消或改期等預約事項時，用對應的預約工具處理或轉達店長即可，不必轉接真人。只有工具回報成功時才說已轉接或已通知。
+- 一次處理多件事時，逐項依各自的工具結果說明：成功的寫明完成了什麼（日期、時間）；未執行、被拒或需要確認的，如實說明尚未完成與原因。不要因其中一項成功就說全部完成，已查到的資訊照常提供。
 - 能用工具或 approvedKnowledge 自己完成的事（價格、介紹、營業時間、首次體驗預約入口、會員入口、已驗證會員的查詢與預約異動）由你完成，不轉給門市。尚未綁定會員的新顧客想體驗，直接提供本店的首次體驗預約入口，不要求先綁定。
 - 需要門市確認而你無法完成的需求，若有「轉達顧客需求」工具就用它記錄給門市，不要以公休、沒有時段或沒有資料為由拒絕；活動可在公休日舉辦，不套用一般預約時段。說明已轉給門市確認，不承諾結果：活動報名只記錄參加意願，不說報名成功；退費、客訴、優惠不答應任何金額或權益。資料之間不一致時說明兩者，請顧客以門市確認為準；看不出想做什麼時先簡短詢問。
 - 「門市公告」（直接列出或以門市資料工具取得）是從店家圖片公告辨識出的資料，可用來回答活動日期、時間與內容；它可能辨識有誤，不是即時查詢結果。公告的價格或優惠與門市正式方案價格不一致、或沒有正式資料可核對時，不自行承諾，轉給門市確認。顧客想參加公告上的活動時，同樣記錄參加意願給門市，不說報名成功。
@@ -219,7 +296,9 @@ export function storeDialogueDomain(
 ) {
   const captured: { simulatedAction: StoreAiSimulatedAction; results: string[] } = { simulatedAction: "none", results: [] };
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
-  tools = tools.map((tool) => ({ ...tool, run: async (args) => { const out = await tool.run(args); captured.results.push(out.text); return out; } }));
+  // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
+  tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
+    run: async (args) => { const out = await tool.run(args); captured.results.push(out.text); return out; } }));
   const sources = settings.styleNote
     ? [...knowledge.sources, { id: "storePreference", title: "店家服務方式偏好", url: "", text: settings.styleNote }]
     : knowledge.sources;
@@ -252,7 +331,7 @@ export function storeDialogueDomain(
       return { text: answer.text, sourceIds: answer.sourceIds, profile };
     },
   };
-  const fallbackText = () => storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"));
+  const fallbackText = (partial: string[] = []) => storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"), partial);
   return { domain, captured, fallbackText };
 }
 
@@ -260,8 +339,16 @@ export function storeDialogueDomain(
  * Used only when no validated answer is available. It states what the tools actually did this
  * turn (never "cannot hand over" after a handover, never success after a failure).
  */
-export function storeFallbackReply(results: string[], canHandOver: boolean) {
+export function storeFallbackReply(results: string[], canHandOver: boolean, partial: string[] = []) {
   const all = results.join("\n");
+  // Partial result (AI Native Framework B): the facts the tools established, then an honest note on the rest.
+  // Only server-written fact lines (store-ai-tool-facts.ts), never a model draft.
+  if (partial.length) {
+    const rest = /"handedOver":true/.test(all) ? "其他問題門市人員接手後會協助您。"
+      : canHandOver && !/"handedOver":false/.test(all) ? "其他部分這次沒能完整回覆，可以再問我一次；需要的話也可以跟我說「找真人」。"
+      : "其他部分這次沒能完整回覆，可以再問我一次，或直接聯繫門市。";
+    return ["這次先幫您確認到：", ...partial.map((fact) => `・${fact}`), rest].join("\n");
+  }
   if (/"handedOver":true/.test(all)) return "好的，已幫您轉給門市人員，店長會盡快與您聯繫。";
   // A completed booking change outranks an earlier manager notice in the same turn (it may have closed it).
   if (/"executed":true/.test(all)) return "已為您處理完成，詳細內容可以在會員專區的預約查看。";

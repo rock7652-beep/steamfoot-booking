@@ -406,6 +406,11 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
     // One unbacked operation among several is still rejected.
     expect(() => parseStoreDialogue(answer("已幫您延後期限，也已為您預約週五。", { sourceIds: [] }), [...base, storeActions], "好", true))
       .toThrow("OPERATION_CLAIM");
+    // 「延期」 is a done claim too (found in B's regression): unbacked it is rejected, an expiry change backs it.
+    const extended = "門市已幫您延期完成，您不用再做什麼。";
+    expect(() => parseStoreDialogue(answer(extended, { sourceIds: [] }), base, "延期好了嗎", true)).toThrow("OPERATION_CLAIM");
+    expect(parseStoreDialogue(answer(extended, { sourceIds: [] }), [...base, storeActions], "延期好了嗎", true)).not.toBeNull();
+    expect(() => parseStoreDialogue(answer(extended, { sourceIds: [] }), [...base, cancelRecord], "延期好了嗎", true)).toThrow("OPERATION_CLAIM");
   });
 
   it("a need recorded in an earlier turn backs 「已轉給門市」; an open one also backs a person's later reply", async () => {

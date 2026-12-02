@@ -28,7 +28,7 @@ export type BrandAiDiagnostics = {
     outputTokens: number | null;
   }[];
   attempts: number;
-  route: "generated" | "repaired" | "knowledge_fallback" | "uncertain";
+  route: "generated" | "repaired" | "knowledge_fallback" | "partial_result" | "uncertain";
   failures: BrandAiDiagnostic[];
   /** Every paid model request in this turn, including tool follow-ups. */
   requests?: number;
@@ -40,6 +40,8 @@ export type BrandAiDiagnostics = {
   degraded?: string[];
   /** Tool names and success only; never arguments or results. */
   tools?: { name: string; ok: boolean; reused?: true }[];
+  /** Tools whose facts made up a partial-result reply (route partial_result); names only. */
+  partialTools?: string[];
 };
 const validationCodes = new Set([
   "INVALID_HANDOFF",

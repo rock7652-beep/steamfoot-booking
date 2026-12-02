@@ -237,7 +237,7 @@ export function storeAiBookingTools(input: {
             eventKey: `ai-move-request:${booking.id}:${booking.people}:${date}:${time}`, bookingId: booking.id, customerName: customer.name,
             bookingDate: from.date, slotTime: from.time, people: booking.people, title: "顧客改期需求",
             reason: `希望改到 ${date.slice(5).replace("-", "/")} ${time}`, outcome: "原預約維持不變", nextStep: "確認名額後調整預約並回覆顧客" });
-          return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified, reason, from, to: { date, time } }) };
+          return { text: JSON.stringify({ executed: false, bookingId: booking.id, bookingChanged: false, managerNotified, reason, from, to: { date, time } }) };
         }
         if (!(confirm === true && (earlier || freelyUndoable(date, time)))) {
           const allowed = await allowedSlots();
