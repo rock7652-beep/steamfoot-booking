@@ -142,7 +142,9 @@ export type AiDialogueTool = {
  * about the same subject (a manager notice, a pending confirmation), and a later not-done fact never replaces a
  * completed one, so the reply never states both "unchanged" and "changed" for the same booking (Codex P2).
  */
-export type PartialFact = { text: string; subject?: string; done?: boolean };
+export type PartialFact = { text: string; subject?: string; done?: boolean;
+  /** The operation may have changed data without saying so (e.g. committed, then a later step failed): earlier lookups are stale. */
+  uncertain?: boolean };
 /** Partial-result fact lines kept per turn; each line is capped so the reply stays short. */
 export const PARTIAL_RESULT_MAX_FACTS = 6;
 const PARTIAL_FACT_MAX_CHARS = 240;
@@ -540,7 +542,7 @@ export async function selectBrandAiAnswer(
                 // Earlier lookups become stale only when the operation reports a completed change; a refusal, preview
                 // or notice changes nothing, so the facts already retrieved stay (Codex P2). An operation that cannot
                 // tell (no summary, or a plain line without `done`) is treated as a change (fail-safe).
-                if (operation && (!tool.summarize || typeof summary === "string" || fact?.done)) facts = facts.filter((f) => f.kind !== "query");
+                if (operation && (!tool.summarize || typeof summary === "string" || fact?.done || fact?.uncertain)) facts = facts.filter((f) => f.kind !== "query");
                 if (tool.summarize) {
                   const { subject, done } = fact ?? {};
                   // A later incomplete fact is dropped only when the same operation already completed for this subject

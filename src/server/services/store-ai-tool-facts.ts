@@ -103,6 +103,25 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
   relay_customer_request: (r) => (r.requestRecorded === true ? "已把您的需求轉給門市，門市確認後會再與您聯繫（目前尚未確認結果）" : null),
 };
 
+// Tools that write bookings or entitlements, and the outcomes that establish nothing changed. Any other result of
+// these tools without `executed:true` (e.g. 「service_unavailable」 after a booking may have committed, or an
+// unexpected error code) is treated as uncertain, so earlier lookups are not stated as current (Codex P2).
+const WRITERS = new Set(["book_appointment", "reschedule_booking", "change_booking_people", "move_some_people", "report_cannot_attend"]);
+const NO_CHANGE_ERRORS = new Set(["ALREADY_BOOKED", "ALREADY_PROCESSED", "BOOKING_NOT_ACTIVE", "BOOKING_NOT_FOUND", "INSUFFICIENT_ENTITLEMENT",
+  "INVALID_INPUT", "MEMBER_LOGIN_REQUIRED", "MOVE_ALL", "NO_CHANGE", "PARTIAL_USE_CHANGE_PEOPLE", "PEOPLE_EXCEEDS_BOOKING",
+  "SLOT_NOT_AVAILABLE", "STORE_NOT_ACCEPTING"]);
+/** Booking-flow refusals that may have committed (the booking tool replays them with the same request key). */
+const UNCERTAIN_STATUSES = new Set(["service_unavailable", "makeup_unavailable"]);
+function changedNothing(r: Result) {
+  // Previews, confirmations and manager notices (sent or not) never touch the booking.
+  if (r.preview === true || r.needsCustomerConfirmation === true || typeof r.managerNotified === "boolean" || r.wouldNotifyManager === true
+    || r.bookingChanged === false) return true;
+  const error = typeof r.error === "string" ? r.error : null;
+  if (!error) return false;
+  // Lower-case statuses are the booking flows' own refusals, except the ones that may have committed.
+  return NO_CHANGE_ERRORS.has(error) || (/^[a-z_]+$/.test(error) && !UNCERTAIN_STATUSES.has(error));
+}
+
 /**
  * The partial-result summary for a store AI tool, or undefined when the tool has none (e.g. knowledge reads).
  * A fact about one booking carries its id and whether the change completed, so a completed change replaces an
@@ -113,9 +132,12 @@ export function storeAiToolFact(toolName: string) {
   return summarize ? (text: string): PartialFact | null => {
     const r = parse(text);
     const line = r ? summarize(r) : null;
-    if (!r) return null;
+    // An unreadable result of a writing tool cannot prove nothing changed.
+    if (!r) return WRITERS.has(toolName) ? { text: "", uncertain: true } : null;
     // A change that completed without a wordable fact still marks earlier lookups as stale.
-    if (!line) return r.executed === true ? { text: "", done: true } : null;
+    if (!line && r.executed === true) return { text: "", done: true };
+    if (WRITERS.has(toolName) && r.executed !== true && !changedNothing(r)) return { text: line ?? "", uncertain: true };
+    if (!line) return null;
     return { text: line, ...(typeof r.bookingId === "string" ? { subject: `booking:${r.bookingId}` } : {}), done: r.executed === true };
   } : undefined;
 }

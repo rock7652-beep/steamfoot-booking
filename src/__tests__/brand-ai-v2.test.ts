@@ -501,6 +501,14 @@ describe("AI Native Framework B: partial result when the turn ends without a val
     expect(answer.partial).toEqual(["move:true"]);
   });
 
+  it("an operation reporting an uncertain outcome makes earlier lookups stale (Codex P2)", async () => {
+    const maybe = tool("book", { summarize: () => ({ text: "", uncertain: true }) });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, maybe] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["book", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    expect((await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain)).partial).toBeUndefined();
+  });
+
   it("an operation that fails or times out after starting makes earlier lookups stale (Codex P2)", async () => {
     const failing = tool("cancel", { run: async () => { ran.push("cancel"); throw new Error("committed, then failed"); } });
     const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, failing] };

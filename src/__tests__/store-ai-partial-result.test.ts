@@ -6,7 +6,7 @@ import { storeFallbackReply } from "@/server/services/store-ai-dialogue";
 
 // AI Native Framework B: when a turn ends without a validated answer, the reply is built on the server from the
 // tools' structured results only. These lock that previews never read as done and unknown shapes say nothing.
-const fact = (tool: string, result: unknown) => storeAiToolFact(tool)!(JSON.stringify(result))?.text ?? null;
+const fact = (tool: string, result: unknown) => storeAiToolFact(tool)!(JSON.stringify(result))?.text || null;
 
 describe("store AI tool facts (partial result)", () => {
   it("states lookups from their structured fields", () => {
@@ -90,6 +90,14 @@ describe("store AI tool facts (partial result)", () => {
     // A refusal changes nothing (lookups stay valid); a completed change without wordable fields still counts as a change.
     expect(storeAiToolFact("book_appointment")!(JSON.stringify({ executed: false, error: "ALREADY_BOOKED", bookingId: "b1" }))).toBeNull();
     expect(storeAiToolFact("book_appointment")!(JSON.stringify({ executed: true }))).toEqual({ text: "", done: true });
+    // A booking that may have committed (the booking flow's uncertain status) or an unexpected error is uncertain (Codex P2).
+    expect(storeAiToolFact("book_appointment")!(JSON.stringify({ executed: false, error: "service_unavailable" }))).toEqual({ text: "", uncertain: true });
+    expect(storeAiToolFact("change_booking_people")!(JSON.stringify({ executed: false, error: "CONFLICT" }))).toEqual({ text: "", uncertain: true });
+    expect(storeAiToolFact("book_appointment")!("not json")).toEqual({ text: "", uncertain: true });
+    // Definitive refusals keep the lookups: nothing changed.
+    for (const error of ["slot_full", "SLOT_NOT_AVAILABLE", "INSUFFICIENT_ENTITLEMENT"])
+      expect(storeAiToolFact("book_appointment")!(JSON.stringify({ executed: false, error }))).toBeNull();
+    expect(storeAiToolFact("relay_customer_request")!(JSON.stringify({ requestRecorded: false, error: "FAILED" }))).toBeNull();
     expect(storeAiToolFact("get_my_bookings")!("[]")).toBeNull();
     expect(fact("get_my_entitlements", { plans: "x" })).toBeNull();
   });
