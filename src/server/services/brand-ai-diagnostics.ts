@@ -39,7 +39,7 @@ export type BrandAiDiagnostics = {
   /** Degradation steps taken instead of failing (AI Core Framework §5), e.g. TOOL_RESULTS_COMPACTED. */
   degraded?: string[];
   /** Tool names and success only; never arguments or results. */
-  tools?: { name: string; ok: boolean }[];
+  tools?: { name: string; ok: boolean; reused?: true }[];
 };
 const validationCodes = new Set([
   "INVALID_HANDOFF",

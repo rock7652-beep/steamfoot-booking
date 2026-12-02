@@ -524,9 +524,9 @@ async function handleTextMessage(
           pendingQuestion: result?.outcome === "DEFERRED_TO_AI" ? result.pendingQuestion : undefined,
           channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()) } });
         if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
-        // The flow handed this message over but the AI did not answer (daily limit, error, a race with a gate):
+        // The flow handed this message over but the AI did not answer (error, a race with a gate; a limit replies itself):
         // the flow's own reply is sent instead, so the customer is never left without a response.
-        if (result?.outcome === "DEFERRED_TO_AI" && (outcome === "NOT_SERVING" || outcome === "LIMITED" || outcome === "ERROR")
+        if (result?.outcome === "DEFERRED_TO_AI" && (outcome === "NOT_SERVING" || outcome === "ERROR")
           && result.fallbackMessages?.length) {
           await replyDigitalButlerMessages(storeId, replyToken, { ...result, handled: true, messages: result.fallbackMessages }, lineUserId);
         }

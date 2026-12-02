@@ -18,6 +18,7 @@ import {
 } from "./brand-ai-dialogue";
 import { AI_CUSTOMER_SERVICE_UNCERTAIN_REPLY } from "./ai-customer-service-framework";
 import { BRAND_AI_FAQ } from "@/lib/brand-ai-faq";
+import { AI_OPERATING_POLICY_DEFAULTS, aiOperatingPolicy } from "./ai-operating-policy";
 
 export const BRAND_AI_HANDOFF = AI_CUSTOMER_SERVICE_UNCERTAIN_REPLY;
 export type BrandAiEnv = Readonly<Record<string, string | undefined>>;
@@ -93,6 +94,8 @@ export type AiDialogueDomain = {
   fallback?: (question: string, sources: BrandKnowledge[], profile: BrandProfile) => { text: string; sourceIds: string[] } | null;
   /** Optional read tools the model may choose; each result becomes a citable source. */
   tools?: AiDialogueTool[];
+  /** Tool executions per turn by kind; defaults to the HQ operating policy (ai-operating-policy.ts). */
+  toolBudget?: { query: number; operation: number };
 };
 export type AiDialogueTool = {
   name: string;
@@ -117,6 +120,11 @@ export type AiDialogueTool = {
    */
   referenceOnly?: boolean;
   maxCallsPerTurn?: number;
+  /**
+   * "query": read-only lookup without side effects (availability, own bookings, entitlements); uses the larger
+   * query budget. Anything else, including a tool that does not declare a kind, counts as an operation (fail-safe).
+   */
+  kind?: "query" | "operation";
 };
 const TRUNCATED_NOTE = "…（內容過長，已截斷；只依以上內容回答，未列出的部分不得推測）";
 /** Never cut a result silently: the model is told that the rest is missing. */
@@ -137,8 +145,9 @@ export function compactToolResults(items: unknown[]) {
   }
   return changed;
 }
-/** Tool executions per customer turn (each follow-up is another paid model request). */
-export const MAX_TOOL_CALLS = 3;
+/** Default tool executions per customer turn by kind; the live values come from the HQ operating policy. */
+export const DEFAULT_TOOL_BUDGET = AI_OPERATING_POLICY_DEFAULTS.toolBudget;
+const toolKind = (tool: AiDialogueTool) => (tool.kind === "query" ? "query" : "operation");
 export const BRAND_DIALOGUE_DOMAIN: AiDialogueDomain = {
   knowledge: brandKnowledge,
   instructions: BRAND_AI_DIALOGUE_INSTRUCTIONS,
@@ -279,13 +288,20 @@ export async function selectBrandAiAnswer(
   let tools = offered.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.parameters, strict: true }));
   const toolItems: unknown[] = [];
   const toolSources: BrandKnowledge[] = [];
-  let toolCalls = 0;
+  // Two budgets (AI Native Framework A): read-only queries are wide, operations stay strict. Reference reads
+  // (on-demand knowledge) are bounded per tool. An identical call (same tool, same arguments) reuses the earlier
+  // result without running again or using budget.
+  const budget = domain.toolBudget ?? aiOperatingPolicy(env).toolBudget;
+  const used = { query: 0, operation: 0 };
+  // Reuse cache: an operation result is kept (never executed twice); query results are dropped after any
+  // successful operation, since a booking or entitlement change makes them stale (Codex P2).
+  const reuse = new Map<string, { text: string; kind: "query" | "operation" }>();
   const referenceCalls = new Map<string, number>();
-  // After the operational budget is spent, reference reads with capacity stay callable (Codex P2). A call to an
-  // exhausted operational tool is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
+  // A call over its budget is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
   let mustAnswer = false;
   const referenceLeft = () => offered.some((t) => t.referenceOnly && (referenceCalls.get(t.name) ?? 0) < (t.maxCallsPerTurn ?? 1));
-  const toolChoice = () => (toolCalls >= MAX_TOOL_CALLS && (mustAnswer || !referenceLeft()) ? "none" : "auto");
+  const budgetLeft = () => offered.some((t) => !t.referenceOnly && used[toolKind(t)] < budget[toolKind(t)]);
+  const toolChoice = () => (mustAnswer || (!budgetLeft() && !referenceLeft()) ? "none" : "auto");
   let compacted = false;
   try {
     const attempts: readonly (1 | 2)[] = dialogue && !evaluation?.firstAnswerOnly ? [1, 2] : [1];
@@ -459,21 +475,37 @@ export async function selectBrandAiAnswer(
               const tool = offered.find((t) => t.name === call.name);
               let outputText: string;
               let ok = false;
+              const reuseKey = `${String(call.name)}\0${String(call.arguments ?? "{}")}`;
+              const previous = tool ? reuse.get(reuseKey)?.text : undefined;
               try {
                 if (!tool) throw new Error("TOOL_UNAVAILABLE");
+                if (previous !== undefined) {
+                  outputText = previous;
+                  ok = true;
+                  (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok, reused: true });
+                  toolItems.push(
+                    { type: "function_call", call_id: call.call_id, name: call.name, arguments: call.arguments },
+                    { type: "function_call_output", call_id: call.call_id, output: limitToolResult(outputText, tool.maxResultChars ?? 8000) },
+                  );
+                  continue;
+                }
                 if (tool.referenceOnly) {
                   const used = referenceCalls.get(tool.name) ?? 0;
                   if (used >= (tool.maxCallsPerTurn ?? 1)) throw new Error("TOOL_UNAVAILABLE");
                   referenceCalls.set(tool.name, used + 1);
                 } else {
-                  if (toolCalls >= MAX_TOOL_CALLS) {
+                  const kind = toolKind(tool);
+                  if (used[kind] >= budget[kind]) {
                     mustAnswer = true;
                     throw new Error("TOOL_LIMIT_REACHED");
                   }
-                  toolCalls++;
+                  used[kind]++;
                 }
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
                 ok = true;
+                if (!tool.referenceOnly && toolKind(tool) === "operation")
+                  for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
+                reuse.set(reuseKey, { text: outputText, kind: tool.referenceOnly ? "query" : toolKind(tool) });
                 ranOk.add(tool.name);
                 toolSources.push({ id: tool.sourceId, title: tool.name, url: "", text: outputText });
               } catch (error) {

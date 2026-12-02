@@ -41,7 +41,7 @@ function runCollection(mode: "content" | "privacy" | "environment" | "request-ca
           : bad ? '請到https://evil.invalid付款。' : '蒸管家是店務管理系統。';
         // request-cap: the first answer leaves too little of the 48,000-token turn budget for a repair request
         // (pre-send estimate is bytes ÷ 3 since the 2026-12-01 capacity hotfix).
-        return Response.json({status:'completed',usage:{input_tokens:process.env.FAKE_QUALITY_MODE === 'request-cap' && bad ? 45000 : 2000,output_tokens:80},
+        return Response.json({status:'completed',usage:{input_tokens:process.env.FAKE_QUALITY_MODE === 'request-cap' && bad ? 93000 : 2000,output_tokens:80},
           output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({
             action:'answer',answer:text,sourceIds:['brand'],profile:{industry:null,
               staffCount:null,storeCount:null,mode:null,needs:[],plan:null}

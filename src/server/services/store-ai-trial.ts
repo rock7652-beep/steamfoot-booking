@@ -4,6 +4,43 @@ import { todayRange } from "@/lib/date-utils";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
 import { estimateBrandAiMicros } from "./brand-ai-pricing";
+import { aiOperatingPolicy } from "./ai-operating-policy";
+import { DEFAULT_AI_MODEL, aiModelProfile, worstCaseTurnMicros } from "./ai-model-profiles";
+
+/** A claimed turn is reserved at its worst-case cost while in flight (the turn deadline is 20 seconds). */
+const IN_FLIGHT_RESERVE_MS = 2 * 60_000;
+/** Reserve for an unpriced model: the default model's worst case. */
+const FALLBACK_TURN_RESERVE_MICROS = 11_200;
+const HOUR_MS = 60 * 60_000;
+
+/** Per-customer protection (HQ operating policy): model turns and input tokens in a rolling hour. */
+export type CustomerHourlyLimit = { key: string; turns: number; inputTokens: number };
+
+/**
+ * One customer's AI usage in the last hour, from the usage rows themselves (diagnostics.requester, the store-scoped
+ * HMAC; never a LINE userId). Turns still in flight, and finished turns whose usage is unknown, are reserved at the
+ * per-turn input budget, so messages sent in quick succession cannot pass together (Codex P2).
+ */
+export async function customerHourlyUsage(database: Pick<typeof prisma, "$queryRaw">, storeId: string, key: string, now = new Date()) {
+  const since = new Date(now.getTime() - HOUR_MS);
+  const cutoff = new Date(now.getTime() - IN_FLIGHT_RESERVE_MS);
+  const reserve = aiModelProfile(DEFAULT_AI_MODEL).turnInputTokens;
+  const [row] = await database.$queryRaw<{ turns: bigint | number; tokens: bigint | number | null; oldest: Date | null }[]>`
+    SELECT COUNT(*) AS turns, MIN("createdAt") AS oldest,
+      SUM(CASE WHEN outcome = 'PENDING' AND "createdAt" >= ${cutoff} THEN ${reserve}
+               WHEN outcome <> 'PENDING' AND attempts > 0 AND "inputTokens" IS NULL THEN ${reserve}
+               ELSE COALESCE("inputTokens", 0) END) AS tokens
+    FROM public."StoreAiTrialLog"
+    WHERE "storeId" = ${storeId} AND "createdAt" >= ${since} AND diagnostics->>'requester' = ${key}`;
+  return { turns: Number(row?.turns ?? 0), inputTokens: Number(row?.tokens ?? 0), oldest: row?.oldest ?? null };
+}
+
+/** Minutes until the customer's hourly protection releases, or null when it does not apply. */
+export function customerLimitMinutes(usage: Awaited<ReturnType<typeof customerHourlyUsage>>, limit: Omit<CustomerHourlyLimit, "key">, now = new Date()) {
+  if (usage.turns < limit.turns && usage.inputTokens < limit.inputTokens) return null;
+  return Math.max(1, Math.ceil(((usage.oldest?.getTime() ?? now.getTime()) + HOUR_MS - now.getTime()) / 60_000));
+}
+export const CUSTOMER_LIMIT_ERROR = "CUSTOMER_HOURLY_LIMIT";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
@@ -68,6 +105,8 @@ export async function runStoreAiTrial(input: {
   contextSources?: { id: string; title: string; text: string }[];
   /** Called once this turn is claimed (not a duplicate, within limits), before knowledge, tools and the model. */
   onClaimed?: () => void;
+  /** Per-customer hourly protection, checked atomically with the claim (same store lock as the cost limit). */
+  customerLimit?: CustomerHourlyLimit;
 }): Promise<StoreAiTrialResult & { logId: string }> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
@@ -83,8 +122,47 @@ export async function runStoreAiTrial(input: {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-${channel}:` + storeId}))`;
     const used = await tx.storeAiTrialLog.count({ where: { storeId, channel, createdAt: { gte: today.start, lte: today.end } } });
     if (used >= limit) throw new StoreAiTrialError(channel === "TRIAL" ? `今日試聊已達 ${limit} 次上限，明天再試` : "DAILY_LIMIT");
+    // Store daily AI cost, all channels together (HQ operating policy, list-price estimate), checked before the
+    // model. One store-wide lock covers LINE and TRIAL, and every turn still in flight (claimed in the last two
+    // minutes, not finished) is reserved at the worst-case turn cost, so concurrent customers cannot all pass
+    // below the limit (Codex P1). A turn that crashed stops being reserved after two minutes.
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
+    const policy = aiOperatingPolicy(env);
+    // Finished costs and in-flight reservations come from one statement (one snapshot): a turn finishing between two
+    // separate reads would otherwise be counted in neither (Codex P2).
+    const cutoff = new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS));
+    // A finished turn that called the model but whose total usage is unknown (a later request failed, so the shared
+    // core reports null rather than a partial count) is charged at the worst case, never as free (Codex P2).
+    const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null;
+      turns: bigint | number; unknown: bigint | number }[]>`
+      SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns,
+        COUNT(*) FILTER (WHERE outcome <> 'PENDING' AND attempts > 0 AND ("inputTokens" IS NULL OR "outputTokens" IS NULL)) AS unknown
+      FROM public."StoreAiTrialLog"
+      WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
+        AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
+      GROUP BY model, outcome = 'PENDING'`;
+    // In-flight turns have no model recorded yet: reserved at the current model's worst case. A finished turn with
+    // unknown usage is charged at the worst case of the model it actually used (Codex P2: a same-day switch to a
+    // cheaper model must not lower costs already incurred).
+    const worstTurn = worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS;
+    const finished = usage.filter((row) => !row.pending)
+      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0))) || 0)
+        + Number(row.unknown ?? 0) * ((row.model && worstCaseTurnMicros(row.model, env)) || worstTurn), 0);
+    const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
+    const spent = finished + inFlight * worstTurn;
+    if (spent >= policy.storeDailyCostMicros) {
+      console.warn(JSON.stringify({ event: "store_ai_daily_cost_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
+      throw new StoreAiTrialError(channel === "TRIAL" ? "今日 AI 費用已達安全上限，明天再試" : "DAILY_COST_LIMIT");
+    }
+    if (spent >= policy.storeDailyCostMicros * policy.costWarningRatio)
+      console.warn(JSON.stringify({ event: "store_ai_daily_cost_near_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
+    if (input.customerLimit) {
+      const minutes = customerLimitMinutes(await customerHourlyUsage(tx, storeId, input.customerLimit.key), input.customerLimit);
+      if (minutes !== null) throw new StoreAiTrialError(`${CUSTOMER_LIMIT_ERROR}:${minutes}`);
+    }
     return (await tx.storeAiTrialLog.create({
-      data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}) },
+      data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}),
+        ...(input.customerLimit ? { diagnostics: { requester: input.customerLimit.key } } : {}) },
       select: { id: true },
     })).id;
   });
@@ -123,7 +201,7 @@ export async function runStoreAiTrial(input: {
     data: {
       outcome: answer.outcome, model, attempts: diag?.attempts ?? 0, inputTokens: answer.inputTokens, outputTokens: answer.outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
-      diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
+      diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}) } : undefined,

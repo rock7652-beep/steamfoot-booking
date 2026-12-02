@@ -14,7 +14,8 @@ import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDa
 import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
 import type { BrandAiEnv } from "./brand-ai-provider";
 import { readAiButlerSettings } from "./ai-butler-settings";
-import { runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
+import { aiOperatingPolicy } from "./ai-operating-policy";
+import { CUSTOMER_LIMIT_ERROR, customerHourlyUsage, customerLimitMinutes, runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
 import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
@@ -27,8 +28,11 @@ import { CUSTOMER_REQUEST_CATEGORIES, describeOpenCustomerRequests, listOpenCust
 const STATE_TTL_MS = 30 * 60_000;
 const TURN_CHARS = 500;
 const MAX_TURNS = 6;
-/** One customer cannot exhaust the store's daily ceiling; normal use never reaches this in 30 minutes. */
-const SESSION_TURN_LIMIT = 30;
+/** Sent without calling the model when a protection applies: the customer always gets an answer (native text). */
+export const STORE_AI_LIMIT_REPLIES = {
+  customer: (minutes: number) => `訊息收到了。目前對話比較密集，我先暫停自動回覆約 ${minutes} 分鐘；這段時間可以使用下方選單，或直接留言給門市。`,
+  store: "訊息收到了。今天的 AI 自動回覆已暫停，明天會恢復；這段時間可以使用下方選單，或直接留言給門市。",
+} as const;
 
 export function storeAiLineDailyLimit(env: BrandAiEnv) {
   const value = env.STORE_AI_LINE_DAILY_LIMIT;
@@ -110,7 +114,9 @@ export async function storeAiLineWillAnswer(input: { storeId: string; lineUserId
   if (!settings) return false;
   const row = await database.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(input.storeId, input.lineUserId) } });
   const state = row && row.expiresAt > new Date() ? (row.state as State | undefined) : undefined;
-  if ((state?.turns ?? 0) >= SESSION_TURN_LIMIT) return false;
+  // Per-customer hourly protection (read-only here; the claim re-checks it atomically).
+  const usage = await customerHourlyUsage(database, input.storeId, storeAiScopeKey(input.storeId, input.lineUserId)).catch(() => null);
+  if (!usage || customerLimitMinutes(usage, aiOperatingPolicy(env).customerHourly) !== null) return false;
   return !(await humanSupportHold(input.storeId, input.lineUserId, settings.humanHandoff, state?.lastCustomerAt ?? null, database));
 }
 
@@ -169,8 +175,6 @@ export async function handleStoreAiLineText(input: {
     where: { storeId, lineUserId, lineLinkStatus: "LINKED" },
     select: { id: true, userId: true, name: true },
   });
-
-  if (state.turns >= SESSION_TURN_LIMIT) return "LIMITED";
 
   // Any customer can ask for a person: the same support case, notification and AI pause as the flow's 「真人客服」.
   const channel = input.channel;
@@ -238,6 +242,8 @@ export async function handleStoreAiLineText(input: {
       channelTools, contextSources,
       storeId, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
+      // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
+      customerLimit: { key: scopeKey, ...aiOperatingPolicy(env).customerHourly },
       unverifiedNote: "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。",
       ...(customer ? { customer: {
         customer: { customerId: customer.id, userId: customer.userId, name: customer.name },
@@ -246,7 +252,16 @@ export async function handleStoreAiLineText(input: {
     });
   } catch (error) {
     if (typeof error === "object" && error && "code" in error && error.code === "P2002") return "DUPLICATE";
-    if (error instanceof StoreAiTrialError) return "LIMITED";
+    if (error instanceof StoreAiTrialError) {
+      // A protection applies (HQ policy): no model call, but the customer still gets an answer.
+      const customerMinutes = error.message.startsWith(`${CUSTOMER_LIMIT_ERROR}:`) ? Number(error.message.split(":")[1]) || 1 : null;
+      console.info(JSON.stringify(customerMinutes !== null
+        ? { event: "store_ai_customer_limited", storeId, resumeInMinutes: customerMinutes }
+        : { event: "store_ai_store_limited", storeId, reason: error.message }));
+      await reply(storeId, replyToken, [{ type: "text", text: customerMinutes !== null
+        ? STORE_AI_LIMIT_REPLIES.customer(customerMinutes) : STORE_AI_LIMIT_REPLIES.store }], { format: "native-text" });
+      return "LIMITED";
+    }
     return "ERROR";
   }
 

@@ -22,7 +22,10 @@ export type AiModelProfile = {
 // JSON). 3 keeps the estimate above the real count. 21,400 tokens × 3 = 64,200 bytes ≥ the temporary 64,000-byte cap of #1642, so
 // capacity is unchanged; only the unit moves from bytes to tokens.
 const CALIBRATED_BYTES_PER_TOKEN = 3;
-const shared = { requestInputTokens: 21_400, turnInputTokens: 48_000, bytesPerToken: CALIBRATED_BYTES_PER_TOKEN, contextTokens: null };
+// Turn budget 96,000 (AI Native Framework A, 2026-12-02): the approved tool budget (6 queries + 2 operations) needs
+// about nine requests of ~10k tokens; 48,000 ended such turns in REQUEST_BUDGET_EXHAUSTED. The store daily cost
+// limit (ai-operating-policy.ts) bounds the total; per-turn worst case stays about US$0.011 on gpt-6-luna.
+const shared = { requestInputTokens: 21_400, turnInputTokens: 96_000, bytesPerToken: CALIBRATED_BYTES_PER_TOKEN, contextTokens: null };
 
 export const DEFAULT_AI_MODEL = "gpt-6-luna";
 export const AI_MODEL_PROFILES: Record<string, AiModelProfile> = {

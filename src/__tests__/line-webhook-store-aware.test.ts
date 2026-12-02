@@ -474,7 +474,17 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(replyMessageMock).not.toHaveBeenCalled();
   });
 
-  it.each(["NOT_SERVING", "LIMITED", "ERROR"])("sends the flow's own reply when the AI ends up not answering (%s)", async (outcome) => {
+  it("does not send a second reply when the AI answered with its own limit notice (LIMITED)", async () => {
+    handleStoreAiLineTextMock.mockResolvedValueOnce("LIMITED");
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
+      pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-fb-limited", type: "message", replyToken: "reply-fb",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: "fb-limited", text: "隨便問問" } }] }));
+    expect(replyMessageMock).not.toHaveBeenCalled(); // the store AI already replied with the limit notice
+  });
+
+  it.each(["NOT_SERVING", "ERROR"])("sends the flow's own reply when the AI ends up not answering (%s)", async (outcome) => {
     handleStoreAiLineTextMock.mockResolvedValueOnce(outcome);
     digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
       pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });

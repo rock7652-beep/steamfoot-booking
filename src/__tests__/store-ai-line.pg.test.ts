@@ -518,13 +518,45 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   const t = await turnLog();
   expect(t).toMatchObject({ outcome: "ANSWER", requests: 4, failures: [] });
   expect(t.tools).toEqual([{ name: "get_store_knowledge", ok: true }, { name: "get_my_bookings", ok: true }, { name: "get_available_slots", ok: true }]);
-  // The last request would exceed the turn budget: long tool results are shortened instead of failing (§5).
-  expect(t.degraded).toEqual(["TOOL_RESULTS_COMPACTED"]);
-  const last = JSON.parse(String(transport.mock.calls.at(-1)![1]?.body));
-  expect(last.input.find((i: { call_id?: string; type?: string }) => i.type === "function_call_output" && i.call_id === "c0").output).toContain("已截斷");
+  // With the 96,000-token turn budget (AI Native Framework A) this turn no longer needs to shorten tool results;
+  // the degradation path itself is covered in brand-ai-v2.test.ts (per-request ceiling).
+  expect(t.degraded).toBeUndefined();
   // The old 22,000-byte cap could not even send this turn's first request.
   expect(t.maxInputBytes).toBeGreaterThan(22_000);
   expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
+});
+
+// AI Native Framework A: the approved worst case of one turn, six queries and two operations, answers within the
+// per-turn budget (96,000 tokens) and the per-request ceiling, with a full conversation context.
+it.skipIf(!enabled)("capacity: a member's turn with 6 queries and 2 operations (the HQ tool budget) answers", async () => {
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const profile = aiModelProfile("gpt-6-luna");
+  await seed();
+  await lateBooking("bk-cap6");
+  for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
+  const day = (d: number) => { const t = new Date(Date.now() + (8 * 24 + d * 24) * 3_600_000); return t.toISOString().slice(0, 10); };
+  const relay = (summary: string) => ({ category: "SPECIAL_REQUEST", summary, preferredDate: null, people: null, updatesRequestId: null });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_bookings", {}, "q1"))
+    .mockImplementationOnce(call("get_my_entitlements", {}, "q2"))
+    .mockImplementationOnce(call("get_available_slots", { date: day(0) }, "q3"))
+    .mockImplementationOnce(call("get_available_slots", { date: day(1) }, "q4"))
+    .mockImplementationOnce(call("get_available_slots", { date: day(2) }, "q5"))
+    .mockImplementationOnce(call("get_available_slots", { date: day(3) }, "q6"))
+    .mockImplementationOnce(call("relay_customer_request", relay("希望安排靠窗座位"), "o1"))
+    .mockImplementationOnce(call("relay_customer_request", relay("想報名週年慶活動"), "o2"))
+    .mockImplementationOnce(final("已查好您的預約、剩餘堂數與這幾天的空位，兩項需求也已轉給門市確認。", ["tool-my-bookings", "tool-customer-request"]));
+  expect(await send("U-linked", "幫我看預約、剩幾堂、這四天空位，另外想坐靠窗也想報名週年慶", transport)).toBe("REPLIED");
+  const t = await turnLog() as Awaited<ReturnType<typeof turnLog>> & { budget?: { usedInputTokens: number } };
+  expect(t).toMatchObject({ outcome: "ANSWER", requests: 9, failures: [] });
+  expect(t.tools).toHaveLength(8);
+  expect((t.tools as { ok: boolean }[]).every((x) => x.ok)).toBe(true);
+  expect(t.maxInputBytes!).toBeLessThanOrEqual(requestInputBytesCeiling(profile));
+  // The old 48,000-token turn budget could not finish this turn; 96,000 leaves headroom.
+  const used = transport.mock.calls.reduce((sum, c) => sum + Math.ceil(Buffer.byteLength(String(c[1]?.body ?? "")) / 4), 0);
+  expect(used).toBeGreaterThan(48_000 - 30_000);
+  expect(used).toBeLessThan(profile.turnInputTokens * 0.8);
+  console.info(JSON.stringify({ capacity6plus2: { requests: t.requests, maxInputBytes: t.maxInputBytes, turnInputTokens: used } }));
 });
 
 it.skipIf(!enabled)("a reply that only promises a lookup is repaired into a real lookup (production 2026-12-01 21:18)", async () => {
@@ -572,9 +604,9 @@ it.skipIf(!enabled)("a guidance flow hands a message over only when the AI will 
   expect(await will("今".repeat(501))).toBe(false); // the AI ignores messages over 500 characters
   expect(await will("   ")).toBe(false);
   expect(await will("有人在嗎", "U-stranger", "group")).toBe(false);
-  // This customer reached the session turn limit.
-  await prisma.storeAiConversation.create({ data: { scopeKey: storeAiScopeKey(STORE, "U-linked"), storeId: STORE,
-    state: { recent: [], session: { turn: 0 }, turns: 30 }, expiresAt: new Date(Date.now() + 3_600_000) } });
+  // This customer reached the hourly protection (HQ operating policy: 20 turns per hour), counted from usage rows.
+  for (let i = 0; i < 20; i++) await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER",
+    model: "gpt-6-luna", inputTokens: 2000, outputTokens: 40, attempts: 1, diagnostics: { requester: storeAiScopeKey(STORE, "U-linked") } } });
   expect(await will("請問一下", "U-linked")).toBe(false);
   // A person is handling this customer.
   await liveSupportFlow();
@@ -633,3 +665,108 @@ it.skipIf(!enabled)("loading animation: not shown for AI off, group/room, a rede
   expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF");
   expect(loading).toHaveBeenCalledTimes(1);
 });
+
+it.skipIf(!enabled)("AI Native A: a customer over the hourly protection still gets a reply, without a model call", async () => {
+  const { storeAiScopeKey, STORE_AI_LIMIT_REPLIES } = await import("@/server/services/store-ai-line");
+  await seed();
+  const key = storeAiScopeKey(STORE, "U-stranger");
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  // Every answered turn is counted from its own usage row (requester = the store-scoped HMAC, never the LINE userId).
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  const row = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  expect(row!.diagnostics).toMatchObject({ requester: key });
+  expect(JSON.stringify(row!.diagnostics)).not.toContain("U-stranger");
+  // 20 turns in the last hour (the oldest 50 minutes ago): a native text reply, no claim, no model call, no animation.
+  await prisma.storeAiTrialLog.deleteMany({});
+  for (let i = 0; i < 20; i++) await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER",
+    model: "gpt-6-luna", inputTokens: 2000, outputTokens: 40, attempts: 1, diagnostics: { requester: key },
+    createdAt: new Date(Date.now() - (i === 0 ? 50 : 5) * 60_000) } });
+  transport.mockClear(); reply.mockClear(); loading.mockClear();
+  expect(await send("U-stranger", "還在嗎", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+  expect(loading).not.toHaveBeenCalled();
+  expect(reply).toHaveBeenCalledWith(STORE, "rt", [{ type: "text", text: STORE_AI_LIMIT_REPLIES.customer(10) }], { format: "native-text" });
+  // The token limit applies the same way; turns older than an hour no longer count.
+  await prisma.storeAiTrialLog.deleteMany({});
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 300_000, outputTokens: 40, attempts: 3, diagnostics: { requester: key } } });
+  expect(await send("U-stranger", "還在嗎", transport)).toBe("LIMITED");
+  await prisma.storeAiTrialLog.updateMany({ data: { createdAt: new Date(Date.now() - 61 * 60_000) } });
+  expect(await send("U-stranger", "還在嗎", transport)).toBe("REPLIED");
+  // Another customer of the same store is unaffected.
+  expect(await send("U-other", "你好", transport)).toBe("REPLIED");
+});
+
+it.skipIf(!enabled)("AI Native A: messages sent in quick succession cannot pass the hourly protection together (Codex P2)", async () => {
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await seed();
+  const key = storeAiScopeKey(STORE, "U-stranger");
+  // 19 turns already used and 2 messages arrive at once: the claim is serialized under the store lock and counts the
+  // other in-flight turn, so exactly one reaches the model.
+  for (let i = 0; i < 19; i++) await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER",
+    model: "gpt-6-luna", inputTokens: 2000, outputTokens: 40, attempts: 1, diagnostics: { requester: key } } });
+  const transport = vi.fn<typeof fetch>(async () => { await new Promise((r) => setTimeout(r, 300)); return message("您好"); });
+  const outcomes = await Promise.all([send("U-stranger", "第一則", transport), send("U-stranger", "第二則", transport)]);
+  expect(outcomes.sort()).toEqual(["LIMITED", "REPLIED"]);
+  expect(transport).toHaveBeenCalledTimes(1);
+});
+
+it.skipIf(!enabled)("AI Native A: when the store's daily turns or cost are reached, the customer is told instead of silence", async () => {
+  const { STORE_AI_LIMIT_REPLIES } = await import("@/server/services/store-ai-line");
+  await seed();
+  // Today's spend already at the US$1 HQ limit (gpt-6-luna: 10 million input tokens).
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "TRIAL", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 10_000_000, outputTokens: 0 } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  reply.mockClear();
+  expect(await send("U-stranger", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+  expect(reply).toHaveBeenCalledWith(STORE, "rt", [{ type: "text", text: STORE_AI_LIMIT_REPLIES.store }], { format: "native-text" });
+});
+
+it.skipIf(!enabled)("AI Native A: turns still in flight are reserved against the daily cost limit, across LINE and TRIAL (Codex P1)", async () => {
+  await seed();
+  // US$0.99 already spent today (gpt-6-luna: 9.9 million input tokens), finished.
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 9_900_000, outputTokens: 0 } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  // A stale claim (crashed more than two minutes ago) is not reserved: this turn may start.
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "TRIAL", createdAt: new Date(Date.now() - 3 * 60_000) } });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  // Another customer's turn is in flight on the trial channel: its worst case (~US$0.011) is reserved, so no new
+  // turn starts even though finished spending alone is still below US$1.
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, channel: "LINE", outcome: { not: "PENDING" }, inputTokens: { lt: 9_000_000 } } });
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "y", channel: "TRIAL" } });
+  transport.mockClear();
+  expect(await send("U-other", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it.skipIf(!enabled)("AI Native A: a failed turn with unknown usage counts at its worst case, never as free (Codex P2)", async () => {
+  await seed();
+  // US$0.99 spent, plus a finished turn that called the model but recorded no usage (a later request failed).
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 9_900_000, outputTokens: 0, attempts: 1 } });
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ERROR", model: "gpt-6-luna",
+    inputTokens: null, outputTokens: null, attempts: 2 } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-stranger", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+  // A turn that never reached the model (attempts 0) costs nothing.
+  await prisma.storeAiTrialLog.updateMany({ where: { storeId: STORE, outcome: "ERROR" }, data: { attempts: 0 } });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+});
+
+it.skipIf(!enabled)("AI Native A: unknown usage is charged at the worst case of the model that turn used, not today's model (Codex P2)", async () => {
+  await seed();
+  // US$0.80 spent on gpt-6-luna, then a failed gpt-6.2-sol turn with unknown usage (its worst case is ~US$0.25).
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 8_000_000, outputTokens: 0, attempts: 1 } });
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ERROR", model: "gpt-6.2-sol",
+    inputTokens: null, outputTokens: null, attempts: 2 } });
+  // HQ now runs the cheaper default model: the earlier sol turn still counts at its own worst case, so the US$1 limit holds.
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-stranger", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+});
+
