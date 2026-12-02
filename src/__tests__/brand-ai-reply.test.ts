@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   blocked: vi.fn(),
   token: vi.fn(),
   control: vi.fn(),
+  loading: vi.fn(),
 }));
 vi.mock("@/server/services/brand-ai-quota", () => ({
   claimLimitedBrandAiReply: mocks.claim,
@@ -41,7 +42,7 @@ vi.mock("@/lib/db", () => ({
     brandAiControl: { findUnique: mocks.control },
   },
 }));
-vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply }));
+vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply, startLineLoadingAnimation: mocks.loading }));
 vi.mock("@/server/services/brand-ai-memory", () => ({
   loadBrandMemory: vi.fn(async () => ({ profile: emptyBrandProfile, recent: [] })),
   brandMemoryCurrent: vi.fn(async () => true),
@@ -95,6 +96,7 @@ beforeEach(() => {
   mocks.blocked.mockReturnValue(false);
   mocks.token.mockReturnValue("synthetic");
   mocks.control.mockResolvedValue(null);
+  mocks.loading.mockResolvedValue({ started: true });
   // Every test must supply fake OpenAI transport; accidentally using real fetch fails.
   vi.stubGlobal(
     "fetch",
@@ -589,4 +591,49 @@ it("never lets the HQ switch override the deployment stop", async () => {
   await handleBrandAiText(input, vi.fn(), { env: { ...env, BRAND_AI_ENABLED: "0" }, transport });
   expect(mocks.control).not.toHaveBeenCalled();
   expect(transport).not.toHaveBeenCalled();
+});
+
+// LINE native loading animation (AI Core interaction rule): shared service, best effort, never delays the answer.
+it("starts the LINE loading animation once the event is claimed, before the model, and replies after it", async () => {
+  const { input, env } = setup();
+  const order: string[] = [];
+  mocks.loading.mockImplementation(async () => { order.push("loading"); return { started: true }; });
+  mocks.reply.mockImplementation(async () => { order.push("reply"); return { success: true }; });
+  const fake = vi.fn<typeof fetch>(async () => { order.push("model"); return response({ action: "answer", faqIds: ["Q1"] }); });
+  await handleBrandAiText(input, vi.fn(), { env, transport: fake });
+  expect(mocks.loading).toHaveBeenCalledTimes(1);
+  expect(mocks.loading).toHaveBeenCalledWith({ steamButler: true }, input.userId);
+  expect(order[0]).toBe("loading");
+  expect(order.at(-1)).toBe("reply");
+  expect(mocks.create.mock.invocationCallOrder[0]).toBeLessThan(mocks.loading.mock.invocationCallOrder[0]);
+});
+
+it("a failed or throwing loading animation never stops the answer", async () => {
+  for (const failure of [async () => ({ started: false, reason: "line_api_rejected", httpStatus: 400 }), async () => { throw Error("boom"); }]) {
+    vi.clearAllMocks();
+    mocks.create.mockResolvedValue({}); mocks.update.mockResolvedValue({}); mocks.reply.mockResolvedValue({ success: true });
+    mocks.reserve.mockResolvedValue("allowed"); mocks.token.mockReturnValue("synthetic");
+    mocks.loading.mockImplementation(failure);
+    const { input, env } = setup();
+    const log = vi.fn();
+    await handleBrandAiText(input, log, { env, transport: success() });
+    expect(mocks.reply).toHaveBeenCalledTimes(1);
+    expect(log).toHaveBeenCalledWith("brand_ai_loading_not_started", expect.objectContaining({ reason: expect.any(String) }));
+  }
+});
+
+it("no loading animation for a duplicate webhook, the HQ switch off, or a group chat", async () => {
+  // Duplicate: the claim row already exists.
+  const dup = setup();
+  mocks.create.mockRejectedValueOnce(Object.assign(Error("dup"), { code: "P2002" }));
+  await handleBrandAiText(dup.input, vi.fn(), { env: dup.env, transport: success() });
+  // HQ switch off.
+  const off = setup();
+  mocks.control.mockResolvedValueOnce({ enabled: false });
+  await handleBrandAiText(off.input, vi.fn(), { env: off.env, transport: success() });
+  // Not a one-to-one chat.
+  const group = setup();
+  await handleBrandAiText({ ...group.input, sourceType: "group" }, vi.fn(), { env: group.env, transport: success() });
+  expect(mocks.loading).not.toHaveBeenCalled();
+  expect(mocks.reply).not.toHaveBeenCalled();
 });

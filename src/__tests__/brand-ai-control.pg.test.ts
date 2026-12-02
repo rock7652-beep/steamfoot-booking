@@ -8,7 +8,7 @@ import { getBrandAiUnsent, getBrandAiUsage } from "@/server/queries/brand-ai-usa
 
 const mocks = vi.hoisted(() => ({ reply: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
-vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply }));
+vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply, startLineLoadingAnimation: async () => ({ started: true }) }));
 vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false }));
 vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => false }));
 vi.mock("@/lib/line-config", () => ({

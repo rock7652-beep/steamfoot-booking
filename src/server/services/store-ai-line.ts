@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { lineText } from "@/lib/line-plain-text";
 import { prisma } from "@/lib/db";
-import { replyMessage } from "@/lib/line";
+import { replyMessage, startLineLoadingAnimation, type LineLoadingResult } from "@/lib/line";
 import { getLineConfigForStore } from "@/lib/line-config";
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
@@ -115,6 +115,8 @@ export async function handleStoreAiLineText(input: {
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
   /** Read-only LINE API access for the store's rich menu (tests inject it). */
   lineFetch?: typeof fetch;
+  /** Shared LINE loading animation (tests inject it). */
+  loading?: typeof startLineLoadingAnimation;
 }): Promise<StoreAiLineOutcome> {
   const { storeId, lineUserId, replyToken, webhookEventId, env = process.env, database = prisma, reply = replyMessage } = input;
   const text = input.text.trim();
@@ -204,9 +206,14 @@ export async function handleStoreAiLineText(input: {
     ...lineGuidanceSources(guidance, text),
   ];
 
+  // LINE's native loading animation starts only once the AI has claimed this event (not a duplicate, within
+  // limits), before knowledge, tools and the model; it never delays or blocks the answer (AI Core interaction rule).
+  const loading: { pending?: Promise<LineLoadingResult> } = {};
+  const startLoading = input.loading ?? startLineLoadingAnimation;
   let result;
   try {
     result = await runStoreAiTrial({
+      onClaimed: () => { loading.pending = startLoading({ storeId }, lineUserId).catch((): LineLoadingResult => ({ started: false, reason: "network_error" })); },
       channelTools, contextSources,
       storeId, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
@@ -222,12 +229,16 @@ export async function handleStoreAiLineText(input: {
     return "ERROR";
   }
 
+  // The animation request must reach LINE before the reply (otherwise it would show after the answer). It has
+  // normally finished long before the model; its own short timeout bounds the wait.
+  const loadingResult = loading.pending ? await loading.pending : null;
   // AI conversation is LINE native text, like the brand AI; never the system Flex card.
   const sent = await reply(storeId, replyToken, [{ type: "text", text: lineText(result.text) }], { format: "native-text" });
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-      delivered: sent.success, verifiedCustomer: Boolean(customer) } },
+      delivered: sent.success, verifiedCustomer: Boolean(customer),
+      loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },
   }).catch(() => undefined);
 
   if (sent.success) {
