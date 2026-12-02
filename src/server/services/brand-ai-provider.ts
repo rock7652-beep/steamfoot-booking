@@ -498,6 +498,8 @@ export async function selectBrandAiAnswer(
               const tool = offered.find((t) => t.name === call.name);
               let outputText: string;
               let ok = false;
+              // An operation that started and then threw or timed out may have committed (Codex P2).
+              let runningOperation = false;
               const reuseKey = `${String(call.name)}\0${String(call.arguments ?? "{}")}`;
               const previous = tool ? reuse.get(reuseKey)?.text : undefined;
               try {
@@ -524,7 +526,9 @@ export async function selectBrandAiAnswer(
                   }
                   used[kind]++;
                 }
+                runningOperation = !tool.referenceOnly && toolKind(tool) === "operation";
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
+                runningOperation = false;
                 ok = true;
                 const operation = !tool.referenceOnly && toolKind(tool) === "operation";
                 if (operation) for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
@@ -539,7 +543,9 @@ export async function selectBrandAiAnswer(
                 if (operation && (!tool.summarize || typeof summary === "string" || fact?.done)) facts = facts.filter((f) => f.kind !== "query");
                 if (tool.summarize) {
                   const { subject, done } = fact ?? {};
-                  if (fact?.text && !(subject && !done && facts.some((f) => f.subject === subject && f.done))) {
+                  // A later incomplete fact is dropped only when the same operation already completed for this subject
+                  // (a stale re-preview); another operation's pending confirmation is still stated (Codex P2).
+                  if (fact?.text && !(subject && !done && facts.some((f) => f.subject === subject && f.done && f.tool === tool.name))) {
                     if (subject && done) facts = facts.filter((f) => f.subject !== subject || f.done);
                     facts.push({ tool: tool.name, kind: tool.referenceOnly ? "query" : toolKind(tool),
                       text: fact.text.slice(0, PARTIAL_FACT_MAX_CHARS), subject, done });
@@ -549,6 +555,11 @@ export async function selectBrandAiAnswer(
                 ranOk.add(tool.name);
                 toolSources.push({ id: tool.sourceId, title: tool.name, url: "", text: outputText });
               } catch (error) {
+                // Outcome unknown: lookups made before it may now be false, so they are no longer stated or reused.
+                if (runningOperation) {
+                  facts = facts.filter((f) => f.kind !== "query");
+                  for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
+                }
                 // Never pass internal errors to the model; it can explain or retry with other arguments.
                 outputText = JSON.stringify(error instanceof Error && error.message === "TOOL_LIMIT_REACHED"
                   ? { error: "TOOL_LIMIT_REACHED", note: "本輪已無法再執行此類工具，請依已取得的結果回答" }

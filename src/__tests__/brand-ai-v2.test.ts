@@ -486,8 +486,29 @@ describe("AI Native Framework B: partial result when the turn ends without a val
     const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["notify", {}], ["other", {}])).mockResolvedValueOnce(calls(["move", {}]))
       .mockResolvedValueOnce(calls(["notifyAgain", {}])).mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
     const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
-    // The notice about b1 is replaced by the completed move; a later notice about b1 does not undo it; b2 is unaffected.
-    expect(answer.partial).toEqual(["other:false", "move:true"]);
+    // The notice about b1 is replaced by the completed move; a later different operation about b1 is still stated; b2 is unaffected.
+    expect(answer.partial).toEqual(["other:false", "move:true", "notifyAgain:false"]);
+  });
+
+  it("a later preview of an operation that already completed for the same booking is dropped (Codex P2)", async () => {
+    let n = 0;
+    const move = tool("move", { summarize: () => (n++ === 0 ? { text: "move:true", subject: "booking:b1", done: true }
+      : { text: "move:pending", subject: "booking:b1", done: false }) });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [move] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["move", { a: 1 }])).mockResolvedValueOnce(calls(["move", { a: 2 }]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(answer.partial).toEqual(["move:true"]);
+  });
+
+  it("an operation that fails or times out after starting makes earlier lookups stale (Codex P2)", async () => {
+    const failing = tool("cancel", { run: async () => { ran.push("cancel"); throw new Error("committed, then failed"); } });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, failing] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["cancel", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(ran).toEqual(["slots", "cancel"]);
+    expect(answer.partial).toBeUndefined();
   });
 
   it("a summary that throws is skipped, and a validated answer never carries partial facts", async () => {
