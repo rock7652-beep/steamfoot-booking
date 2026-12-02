@@ -501,7 +501,15 @@ async function handleTextMessage(
   // 系統保留指令全部處理完畢後，才允許數位管家接手。執行層本身
   // fail-closed；未啟用、未命中或內部失敗都不改變既有 webhook 行為。
   if (replyToken && eventIdentity?.destination && eventIdentity.messageId) {
-    const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity);
+    // One-to-one chats only: never answer (or expose member data) in a group or room.
+    const aiEligible = Boolean(eventIdentity.webhookEventId) && sourceType === "user";
+    // An active guidance flow keeps its buttons (rich menu, quick reply); the customer's own words go to the store
+    // AI when it serves now, instead of being rejected as an invalid choice.
+    const deferToAi = aiEligible ? async () => {
+      const { storeAiLineGate } = await import("@/server/services/store-ai-line");
+      return Boolean(await storeAiLineGate(storeId, process.env));
+    } : undefined;
+    const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity, deferToAi);
     if (result?.handled && result.messages.length > 0) {
       await replyDigitalButlerMessages(storeId, replyToken, result, lineUserId);
     }
@@ -509,11 +517,11 @@ async function handleTextMessage(
     // Digital Butler conversation already handed to a human). Its gates (HQ
     // eligibility, store switch, service hours, deployment stop) fail closed,
     // leaving the previous behaviour unchanged.
-    // One-to-one chats only: never answer (or expose member data) in a group or room.
-    if (!result?.handled && eventIdentity.webhookEventId && sourceType === "user") {
+    if (!result?.handled && aiEligible && eventIdentity.webhookEventId) {
       try {
         const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
         const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId: eventIdentity.webhookEventId, sourceType,
+          pendingQuestion: result?.outcome === "DEFERRED_TO_AI" ? result.pendingQuestion : undefined,
           channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()) } });
         if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
       } catch {
@@ -610,6 +618,7 @@ async function handleDigitalButlerText(
   text: string,
   storeId: string,
   eventIdentity?: Parameters<typeof lineWebhookEventKey>[0],
+  deferToAi?: () => Promise<boolean>,
 ) {
   if (!eventIdentity?.destination || !eventIdentity.messageId) return null;
 
@@ -623,6 +632,7 @@ async function handleDigitalButlerText(
       webhookEventId: eventIdentity.webhookEventId,
       messageId: eventIdentity.messageId,
       occurredAt: new Date(eventIdentity.timestamp ?? Date.now()),
+      ...(deferToAi ? { deferToAi } : {}),
     });
   } catch {
     console.error("[Digital Butler] Isolated runtime failure", { storeId });

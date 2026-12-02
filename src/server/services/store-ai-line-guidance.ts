@@ -87,3 +87,14 @@ export function lineGuidanceSources(items: LineGuidanceItem[], message: string) 
     `顧客這則訊息與${tapped.source === "rich-menu" ? "圖文選單" : "數位管家"}「${tapped.label}」送出的文字相同，可能是點了選單；門市的自動回覆可能也已回覆，請接續補充，不重複、不矛盾。這是給你理解用的，不必對顧客說「你點了選單」，直接自然回應。` });
   return sources;
 }
+
+/**
+ * The question a store guidance flow asked and the customer has not answered with a button. The flow handed this
+ * message to the AI; the AI decides whether it answers that question or is a new need.
+ */
+export function pendingQuestionSources(question?: string) {
+  const text = question?.trim().slice(0, 600);
+  if (!text) return [];
+  return [{ id: "line-pending-question", title: "門市引導流程尚未回答的問題", text:
+    `門市 LINE 引導流程先前問過顧客：\n${text}\n顧客這則訊息不是選項或格式內的回答，已交給你。若是在回答這個問題就順著處理；若是新的問題或需求就直接回答或處理。不要求顧客重新點選或重新輸入，也不要提到流程。` }];
+}

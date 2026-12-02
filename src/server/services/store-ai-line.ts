@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { lineText } from "@/lib/line-plain-text";
 import { prisma } from "@/lib/db";
-import { replyMessage } from "@/lib/line";
+import { replyMessage, startLineLoadingAnimation } from "@/lib/line";
 import { getLineConfigForStore } from "@/lib/line-config";
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
@@ -20,7 +20,7 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
-import { lineGuidanceSources, loadLineGuidance } from "./store-ai-line-guidance";
+import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources } from "./store-ai-line-guidance";
 import { CUSTOMER_REQUEST_CATEGORIES, describeOpenCustomerRequests, listOpenCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
@@ -115,6 +115,10 @@ export async function handleStoreAiLineText(input: {
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
   /** Read-only LINE API access for the store's rich menu (tests inject it). */
   lineFetch?: typeof fetch;
+  /** A guidance-flow question the customer has not answered; this message was handed over from that flow. */
+  pendingQuestion?: string;
+  /** LINE's native loading indicator (tests inject it). */
+  showLoading?: (storeId: string, lineUserId: string) => Promise<unknown>;
 }): Promise<StoreAiLineOutcome> {
   const { storeId, lineUserId, replyToken, webhookEventId, env = process.env, database = prisma, reply = replyMessage } = input;
   const text = input.text.trim();
@@ -202,7 +206,14 @@ export async function handleStoreAiLineText(input: {
   const contextSources = [
     ...(openRequests.length ? [{ id: "customer-requests", title: "顧客尚未處理的需求", text: describeOpenCustomerRequests(openRequests) }] : []),
     ...lineGuidanceSources(guidance, text),
+    ...pendingQuestionSources(input.pendingQuestion),
   ];
+
+  // Every gate passed and the AI is about to think: show LINE's own typing indicator (never awaited, never blocks).
+  try {
+    void (input.showLoading ?? ((id, user) => startLineLoadingAnimation({ storeId: id }, user)))(storeId, lineUserId)
+      .catch(() => undefined);
+  } catch { /* display only */ }
 
   let result;
   try {

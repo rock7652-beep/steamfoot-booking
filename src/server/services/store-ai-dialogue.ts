@@ -40,21 +40,24 @@ export const STORE_AI_TOOL_NAMES = ["book_appointment", "change_booking_people",
   "get_my_entitlements", "get_store_knowledge", "move_some_people", "relay_customer_request", "report_cannot_attend",
   "report_late_arrival", "request_booking_change", "request_human_support", "reschedule_booking"] as const;
 const TOOL_NAME = new RegExp(`(?<![\\w@.])(?:${STORE_AI_TOOL_NAMES.join("|")})(?![\\w@])`);
-// A reply that only promises to look something up ("我幫您查詢一下", "請稍候") while no tool ran this turn: the
-// AI cannot reply again later, so the customer is left without a result (production 2026-12-01 21:18).
-// A reply that asks the customer something (e.g. which date to look up) is a clarification, not a deferral.
-const ASKS_CUSTOMER = /[?？]/;
-const LOOKUP_PROMISE = /(?:我|讓我)(?:來|先|馬上|立即|立刻|這就|現在)?(?:幫|為|替)?[您你]?(?:查詢|查一下|查看一下|查看|確認一下|查查)|(?:請|麻煩)?[您你]?稍(?:候|等)(?:一下|片刻)?/;
+// A reply that only promises to look something up ("我幫您查詢一下", "請稍候") and stops there: the AI cannot reply
+// again later, so the customer is left without a result (production 2026-12-01 21:18). This holds even when some
+// other tool ran this turn (a knowledge read does not answer "我幫您查剩餘堂數"), so the check looks at the reply
+// itself: a promise that is followed by a result, or by a question to the customer, is not a deferral.
+const LOOKUP_PROMISE = /(?:(?:我|讓我)(?:再|來|先|馬上|立即|立刻|這就|現在)*(?:幫|為|替)?[您你]?(?:查詢|查一下|查看一下|查看|確認一下|查查)|(?:請|麻煩)?[您你]?稍(?:候|等)(?:一下|片刻)?)(?![了過完好到])/g;
 /**
- * Only a reply that defers the result: the promise ends the reply (at most a short topic follows, e.g.
+ * Only a reply that defers the result: the last promise ends the reply (at most a short topic follows, e.g.
  * 「我幫你查一下目前有效方案和剩餘堂數。」). An answer that goes on to give content after the phrase
- * (「讓我確認一下：首次體驗 NT$499…」) or asks the customer something is not a deferral (Codex P2).
+ * (「讓我確認一下：首次體驗 NT$499…」) or asks the customer something after it is not a deferral (Codex P2).
+ * A question before the promise (「請問是明天嗎？我幫您查詢一下，請稍候。」) does not excuse it: the customer
+ * is still told to wait for a result that never comes.
  */
-function defersLookup(text: string) {
-  if (ASKS_CUSTOMER.test(text)) return false;
-  const match = LOOKUP_PROMISE.exec(text);
-  if (!match) return false;
-  const rest = text.slice((match.index ?? 0) + match[0].length);
+export function defersLookup(text: string) {
+  const matches = [...text.matchAll(LOOKUP_PROMISE)];
+  const last = matches.at(-1);
+  if (!last) return false;
+  const rest = text.slice((last.index ?? 0) + last[0].length);
+  if (/[?？]/.test(rest)) return false;
   if (/[：:\d]/.test(rest)) return false;
   return rest.replace(/[\s，,。.！!～~、喔哦唷呦啊呢]/g, "").length <= 20;
 }
@@ -79,7 +82,8 @@ export function parseStoreDialogue(
   if (!text) throw Error("INVALID_TEXT");
   if (INTERNAL_TERM.test(text) || TOOL_NAME.test(text.replace(URL, ""))) throw Error("INTERNAL_TERM_SHOWN_TO_CUSTOMER");
   // Tool results this turn are the sources whose id starts with "tool-" (only tools that actually ran are listed).
-  if (toolsOffered && !sources.some((s) => s.id.startsWith("tool-")) && defersLookup(text)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // Whatever tools ran, a reply that ends on an unfulfilled lookup promise is sent back once; the repair may still call tools.
+  if (toolsOffered && defersLookup(text)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
   // The schema offers every tool's source id; one whose tool did not run this turn is not
   // evidence, so it is dropped (claims are checked below against what actually ran).
   const known = new Set(sources.map((s) => s.id));
