@@ -176,7 +176,7 @@ function textFromConfig(step: RuntimeStep): string {
   return "";
 }
 
-function triggerKeywords(definition: Prisma.JsonValue): string[] {
+export function digitalButlerTriggerKeywords(definition: Prisma.JsonValue): string[] {
   const config = objectConfig(definition);
   const trigger = objectConfig((config.trigger ?? {}) as Prisma.JsonValue);
   const candidates = trigger.keywords ?? config.triggerKeywords ?? config.keywords;
@@ -535,7 +535,7 @@ class PrismaDigitalButlerRuntimeRepository implements RuntimeRepository {
     });
     for (const flow of flows) {
       if (!flow.publishedVersion) continue;
-      if (matchesDigitalButlerTriggerKeyword(triggerKeywords(flow.publishedVersion.definition), text)) {
+      if (matchesDigitalButlerTriggerKeyword(digitalButlerTriggerKeywords(flow.publishedVersion.definition), text)) {
         return { ...flow, startStepKey: null } as Awaited<ReturnType<RuntimeRepository["findTriggeredFlow"]>>;
       }
 

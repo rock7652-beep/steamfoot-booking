@@ -411,6 +411,23 @@ const turnLog = async () => {
   return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[]; tools?: unknown[]; degraded?: string[] }) };
 };
 
+it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) reaches the AI unchanged; the menu itself is never modified", async () => {
+  const { clearLineGuidanceCache } = await import("@/server/services/store-ai-line-guidance");
+  clearLineGuidanceCache();
+  await seed();
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-g", storeId: STORE, name: "先了解、再預約", status: "PUBLISHED", enabled: true } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-g-v1", storeId: STORE, flowId: "flow-g", version: 1,
+    definition: { trigger: { keywords: ["我想了解蒸足"] }, steps: [] }, publishedAt: new Date() } });
+  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-g" }, data: { currentPublishedVersionId: "flow-g-v1" } });
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("可以點選單或輸入「我想了解蒸足」查看介紹。", ["line-guidance"]));
+  expect(await send("U-guest", "我不知道要從哪裡開始", transport)).toBe("REPLIED");
+  const content = String(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content);
+  expect(content).toContain("line-guidance");
+  expect(content).toContain("數位管家關鍵字「先了解、再預約」：送出「我想了解蒸足」");
+  expect(await prisma.storeDigitalButlerFlow.findUnique({ where: { id: "flow-g" } })).toMatchObject({ enabled: true, status: "PUBLISHED" });
+  clearLineGuidanceCache();
+});
+
 it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool round trips answers (the 19:48 failure)", async () => {
   const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
   const BRAND_AI_MAX_INPUT_BYTES = requestInputBytesCeiling(aiModelProfile("gpt-6-luna"));
