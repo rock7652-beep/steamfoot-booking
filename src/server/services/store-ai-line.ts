@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { lineText } from "@/lib/line-plain-text";
 import { prisma } from "@/lib/db";
-import { replyMessage, startLineLoadingAnimation } from "@/lib/line";
+import { replyMessage } from "@/lib/line";
 import { getLineConfigForStore } from "@/lib/line-config";
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
@@ -135,8 +135,6 @@ export async function handleStoreAiLineText(input: {
   lineFetch?: typeof fetch;
   /** A guidance-flow question the customer has not answered; this message was handed over from that flow. */
   pendingQuestion?: string;
-  /** LINE's native loading indicator (tests inject it). */
-  showLoading?: (storeId: string, lineUserId: string) => Promise<unknown>;
 }): Promise<StoreAiLineOutcome> {
   const { storeId, lineUserId, replyToken, webhookEventId, env = process.env, database = prisma, reply = replyMessage } = input;
   const text = input.text.trim();
@@ -226,12 +224,6 @@ export async function handleStoreAiLineText(input: {
     ...lineGuidanceSources(guidance, text),
     ...pendingQuestionSources(input.pendingQuestion),
   ];
-
-  // Every gate passed and the AI is about to think: show LINE's own typing indicator (never awaited, never blocks).
-  try {
-    void (input.showLoading ?? ((id, user) => startLineLoadingAnimation({ storeId: id }, user)))(storeId, lineUserId)
-      .catch(() => undefined);
-  } catch { /* display only */ }
 
   let result;
   try {

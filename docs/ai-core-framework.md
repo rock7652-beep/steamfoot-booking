@@ -186,10 +186,6 @@ Vercel 日誌查詢：搜尋 `ai_request_budget_exhausted` 或 `store_ai_turn_no
 | AI 未服務時 | 完全維持原流程行為（含驗證失敗回覆與既有真人轉接） |
 | 位置 | `digital-butler-runtime.ts`（`deferToAi`）、`api/line/webhook/route.ts`、`store-ai-line-guidance.ts`（`pendingQuestionSources`） |
 
-### LINE 原生載入動畫（2026-12-02）
-
-盤點：原本沒有實作。現在門市 AI 在所有閘門通過、即將呼叫模型時，品牌 AI 在第一次模型呼叫獲准時，呼叫 LINE `POST /v2/bot/chat/loading/start`（20 秒，回覆送達即消失）。只限一對一聊天的 LINE userId；不送訊息、不占訊息額度；系統停發或預覽封鎖時不呼叫；失敗不影響回覆（1.5 秒逾時、不等待）。位置：`src/lib/line.ts` `startLineLoadingAnimation`。
-
 ## 固定上限研究：30 輪、3 次工具、預算耗盡（2026-12-02，研究，未改動上限）
 
 正式唯讀資料（近 7 天、只取數字）：門市 LINE 76 輪（ANSWER 72、ERROR 4）。

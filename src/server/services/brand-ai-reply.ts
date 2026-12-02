@@ -9,7 +9,7 @@ import {
 } from "./brand-ai-memory";
 import type { BrandAiStage, BrandAiDiagnostics } from "./brand-ai-diagnostics";
 import { prisma } from "@/lib/db";
-import { replySteamButlerMessage, startLineLoadingAnimation } from "@/lib/line";
+import { replySteamButlerMessage } from "@/lib/line";
 import { selectBrandAiAnswer, type BrandAiEnv } from "./brand-ai-provider";
 import { brandKnowledge } from "./brand-ai-knowledge";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
@@ -44,13 +44,10 @@ export async function handleBrandAiText(
     env = process.env,
     transport = fetch,
     database = prisma,
-    showLoading,
   }: {
     env?: BrandAiEnv;
     transport?: typeof fetch;
     database?: typeof prisma;
-    /** LINE's native loading indicator (tests inject it). */
-    showLoading?: (lineUserId: string) => Promise<unknown>;
   } = {},
 ) {
   // Default off. No DB read/write, provider call or reply for anyone else.
@@ -190,13 +187,6 @@ export async function handleBrandAiText(
               serviceLimits,
             );
         reserved = reserved || status === "allowed";
-        // The first model call is allowed: LINE's typing indicator until the reply arrives (best effort, not awaited).
-        if (status === "allowed" && attempt === 1 && input.userId) {
-          try {
-            void (showLoading ?? ((user: string) => startLineLoadingAnimation({ steamButler: true }, user)))(input.userId)
-              .catch(() => undefined);
-          } catch { /* display only */ }
-        }
         if (status !== "allowed")
           log("brand_ai_capacity_rejected", { reason: status });
         return status === "allowed" && safe();

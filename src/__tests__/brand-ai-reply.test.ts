@@ -13,7 +13,6 @@ const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   update: vi.fn(),
   reply: vi.fn(),
-  loading: vi.fn(async () => true),
   reserve: vi.fn(),
   claim: vi.fn(),
   release: vi.fn(),
@@ -42,7 +41,7 @@ vi.mock("@/lib/db", () => ({
     brandAiControl: { findUnique: mocks.control },
   },
 }));
-vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply, startLineLoadingAnimation: mocks.loading }));
+vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply }));
 vi.mock("@/server/services/brand-ai-memory", () => ({
   loadBrandMemory: vi.fn(async () => ({ profile: emptyBrandProfile, recent: [] })),
   brandMemoryCurrent: vi.fn(async () => true),
@@ -580,21 +579,7 @@ it("keeps serving when HQ switch is on or the control table is not migrated yet"
     await handleBrandAiText(input, vi.fn(), { env, transport });
     expect(transport).toHaveBeenCalledTimes(1);
     expect(mocks.reply).toHaveBeenCalledTimes(1);
-    // LINE's typing indicator once the first model call is allowed, on the brand channel for this user.
-    expect(mocks.loading).toHaveBeenCalledExactlyOnceWith({ steamButler: true }, input.userId);
   }
-});
-
-it("shows no typing indicator when the model call is not allowed", async () => {
-  vi.clearAllMocks();
-  mocks.create.mockResolvedValue({}); mocks.update.mockResolvedValue({});
-  mocks.reply.mockResolvedValue({ success: true }); mocks.reserve.mockResolvedValue("daily_limit");
-  mocks.token.mockReturnValue("synthetic"); mocks.paused.mockReturnValue(false); mocks.blocked.mockReturnValue(false);
-  mocks.control.mockResolvedValue({ enabled: true });
-  const { input, env } = setup();
-  await handleBrandAiText(input, vi.fn(), { env, transport: success() });
-  expect(mocks.reserve).toHaveBeenCalled();
-  expect(mocks.loading).not.toHaveBeenCalled();
 });
 
 it("never lets the HQ switch override the deployment stop", async () => {

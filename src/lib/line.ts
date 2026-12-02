@@ -222,35 +222,6 @@ async function pushMessageWithAccessToken(
   }
 }
 
-/**
- * LINE's native "typing" indicator for a one-to-one chat while the AI prepares its reply. Display only: it sends no
- * message, uses no message quota and disappears as soon as the reply arrives (or after `seconds`). Best effort: it
- * never throws or delays the reply, and is skipped while LINE delivery is paused or in a blocked preview.
- * https://developers.line.biz/en/reference/messaging-api/#display-a-loading-indicator
- */
-export async function startLineLoadingAnimation(
-  account: { storeId: string } | { steamButler: true },
-  chatId: string,
-  options: { seconds?: number; fetchImpl?: typeof fetch } = {},
-): Promise<boolean> {
-  try {
-    if (isSystemLineDeliveryPaused() || isPreviewExternalIntegrationBlocked()) return false;
-    // LINE accepts 5–60 seconds in steps of 5.
-    const seconds = Math.min(60, Math.max(5, Math.ceil((options.seconds ?? 20) / 5) * 5));
-    const token = "storeId" in account ? getLineAccessTokenForStore(account.storeId) : getSteamButlerLineAccessToken();
-    if (!token || !/^U[0-9a-f]{32}$/.test(chatId)) return false;
-    const res = await (options.fetchImpl ?? fetch)(`${LINE_API_BASE}/chat/loading/start`, {
-      method: "POST",
-      signal: AbortSignal.timeout(1_500),
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ chatId, loadingSeconds: seconds }),
-    });
-    return res.ok;
-  } catch {
-    return false;
-  }
-}
-
 /** Reply to a webhook event */
 export async function replyMessage(
   storeId: string,

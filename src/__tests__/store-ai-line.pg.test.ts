@@ -65,13 +65,12 @@ async function liveSupportFlow(entitlement: { status?: "ENABLED"; expiresAt?: Da
   await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
   await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
 }
-const showLoading = vi.fn(async () => true);
 const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`, sourceType = "user",
   extra: { pendingQuestion?: string } = {}) =>
   handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never,
-    notify: notify as never, showLoading, ...extra });
+    notify: notify as never, ...extra });
 
-beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); showLoading.mockClear(); });
+beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); });
 beforeAll(async () => { if (enabled) await installDigitalManagerNoticeTable(prisma); });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
 
@@ -86,21 +85,16 @@ it.skipIf(!enabled)("keeps the existing LINE behaviour when the store switch, HQ
   expect(await send("U-linked", "你好", transport)).toBe("NOT_SERVING");
   expect(transport).not.toHaveBeenCalled();
   expect(reply).not.toHaveBeenCalled();
-  expect(showLoading).not.toHaveBeenCalled(); // no typing indicator when the AI does not answer
   expect(await prisma.storeAiTrialLog.count()).toBe(0);
 });
 
-it.skipIf(!enabled)("shows LINE's typing indicator while answering, and understands a message handed over from a guidance flow", async () => {
+it.skipIf(!enabled)("understands a message handed over from a guidance flow", async () => {
   await seed();
   const transport = vi.fn<typeof fetch>(async () => message("目前週一至週六營業，今天開到晚上九點。"));
   expect(await send("U-stranger", "今天開到幾點", transport, undefined, "user",
     { pendingQuestion: "可選：蒸足如何進行、地址與營業時間、轉接客服" })).toBe("REPLIED");
-  expect(showLoading).toHaveBeenCalledExactlyOnceWith(STORE, "U-stranger");
   const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
   expect(knowledge.find((s) => s.id === "line-pending-question")?.text).toContain("可選：蒸足如何進行、地址與營業時間、轉接客服");
-  // A display failure never affects the reply.
-  showLoading.mockRejectedValueOnce(Error("LINE down"));
-  expect(await send("U-stranger", "謝謝", vi.fn<typeof fetch>(async () => message("不客氣")))).toBe("REPLIED");
 });
 
 it.skipIf(!enabled)("answers an unlinked LINE user with general help only (no personal tools)", async () => {
@@ -583,7 +577,7 @@ it.skipIf(!enabled)("a guidance flow hands a message over only when the AI will 
   // A person is handling this customer.
   await liveSupportFlow();
   await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-stranger", text: "請店長直接打給我", replyToken: "rt",
-    webhookEventId: `evt-${++event}`, sourceType: "user", env, reply: reply as never, notify: notify as never, showLoading,
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, reply: reply as never, notify: notify as never,
     channel: { channelAccountId: "dest-1", messageId: "m-will", occurredAt: new Date() },
     transport: vi.fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
