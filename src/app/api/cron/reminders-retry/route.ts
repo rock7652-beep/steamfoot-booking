@@ -33,7 +33,7 @@ const CRON_JOB_NAME = "reminders";
  *
  * Status 寫入規格（jobName='reminders'，讓 PR #190 banner 自然讀到 retry 結果）：
  *   summary.retryOf      → 觸發 retry 的主 cron row id（NO_PRIOR_RUN 時為 null）
- *   summary.retryReason  → "NO_PRIOR_RUN" / "PRIOR_FAILED" / "PRIOR_STUCK"
+ *   summary.retryReason  → "NO_PRIOR_RUN" / "PRIOR_FAILED" / "PRIOR_STUCK" / "PRIOR_COURSE_STORE_FAILED"
  *   summary.scannedAt    → retry 真實啟動 ISO 時刻
  *
  * 認證：要求 `Authorization: Bearer ${CRON_SECRET}`，與主 cron 共用同一把 secret。
