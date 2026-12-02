@@ -34,7 +34,11 @@ const RELAY_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！�
 // The model's own data labels and tool names are never shown to a customer: a reply about missing information
 // says so in plain words (「沒有核准資料」 contradicted the store's own LINE auto-reply in the 六色汗 case).
 const INTERNAL_TERM = /核准(?:資料|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;
-const TOOL_NAME = /\b[a-z]+(?:_[a-z]+)+\b/;
+// Only the AI's own tool names: store contacts such as 「@warm_steam」 or 「customer_service@…」 are not internal (Codex P2).
+export const STORE_AI_TOOL_NAMES = ["book_appointment", "change_booking_people", "get_available_slots", "get_my_bookings",
+  "get_my_entitlements", "get_store_knowledge", "move_some_people", "relay_customer_request", "report_cannot_attend",
+  "report_late_arrival", "request_booking_change", "request_human_support", "reschedule_booking"] as const;
+const TOOL_NAME = new RegExp(`(?<![\\w@.])(?:${STORE_AI_TOOL_NAMES.join("|")})(?![\\w@])`);
 // A reply that only promises to look something up ("我幫您查詢一下", "請稍候") while no tool ran this turn: the
 // AI cannot reply again later, so the customer is left without a result (production 2026-12-01 21:18).
 // A reply that asks the customer something (e.g. which date to look up) is a clarification, not a deferral.

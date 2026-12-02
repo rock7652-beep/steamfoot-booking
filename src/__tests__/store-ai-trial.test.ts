@@ -308,3 +308,19 @@ it("a relay sentence that mentions a cancellation is not a done claim once the r
   expect(parseStoreDialogue(answer("已把您的取消需求轉給門市確認，尚未確認結果。", { sourceIds: ["tool-store-request"] }), [...sources, relayed], ""))
     .not.toBeNull();
 });
+
+it("only the AI's own tool names count as internal; store contacts with underscores pass (Codex P2)", async () => {
+  const { STORE_AI_TOOL_NAMES } = await import("@/server/services/store-ai-dialogue");
+  const contact = { id: "store", title: "門市資訊", url: "", text: "官方 LINE：@warm_steam；信箱 customer_service@example.com" };
+  expect(parseStoreDialogue(answer("可以加官方 LINE：@warm_steam，或寫信到 customer_service@example.com。", { sourceIds: ["store"] }), [...sources, contact], "怎麼聯絡"))
+    .not.toBeNull();
+  expect(() => parseStoreDialogue(answer("我會用 reschedule_booking 幫您改期。", { sourceIds: [] }), sources, "")).toThrow("INTERNAL_TERM_SHOWN_TO_CUSTOMER");
+  // The list stays in sync with every tool the store AI can offer.
+  const { readFileSync, readdirSync } = await import("node:fs");
+  const dir = "src/server/services";
+  const names = new Set(readdirSync(dir).filter((f) => /^store-ai-.*\.ts$/.test(f))
+    .flatMap((f) => [...readFileSync(`${dir}/${f}`, "utf8").matchAll(/name: "([a-z]+(?:_[a-z]+)+)"/g)].map((m) => m[1]))
+    .filter((n) => n !== "store_grounded_dialogue"));
+  names.add("get_store_knowledge");
+  expect([...STORE_AI_TOOL_NAMES].sort()).toEqual([...names].sort());
+});
