@@ -10,6 +10,8 @@ import {requirePermission} from '@/lib/permissions';
 import {requireStoreFeature} from '@/lib/feature-gate';
 import {FEATURES} from '@/lib/feature-flags';
 import {AppError,handleActionError} from '@/lib/errors';
+import {prisma} from '@/lib/db';
+import {applyBeautyNewPlanReminderDefaults} from '@/server/services/plan-reminder-config';
 export async function saveBeautyCharge(input:unknown){
  try{
   const a=await beautyManager('plans.edit',true);await requirePermission('staff.view');await requireStoreFeature(a.storeId,FEATURES.PLAN_MANAGEMENT);await requireStoreFeature(a.storeId,FEATURES.STAFF_MANAGEMENT);
@@ -33,7 +35,7 @@ export async function saveBeautyCharge(input:unknown){
     const count=await tx.$executeRaw`UPDATE "BeautyService" SET "singleChargeName"=${draft.name},price=${draft.price},"trialPrice"=${draft.trialPrice},"trialDuration"=${draft.trialMinutes},"trialFeeBasis"=${draft.trialFeeBasis&&draft.trialFeeBasis!=='INHERIT'?draft.trialFeeBasis:null},"singlePriceConfigured"=true,"chargeTechnicianRule"=${json}::jsonb,revision=${patch.revision} WHERE "storeId"=${a.storeId} AND id=${id} AND revision=${d.expectedRevision}`;
     if(count!==1)throw new AppError('CONFLICT','服務收費版本已更新');
    }else{
-    if(!d.planId)await tx.beautyPlan.create({data:{id,storeId:a.storeId,name:draft.name,sessions:draft.sessions,price:draft.price,validDays:draft.validDays,serviceIds:[draft.serviceId],allowShared:draft.allowShared,active:true}});
+    if(!d.planId){const created=await tx.beautyPlan.create({data:{id,storeId:a.storeId,name:draft.name,sessions:draft.sessions,price:draft.price,validDays:draft.validDays,serviceIds:[draft.serviceId],allowShared:draft.allowShared,active:true}});await applyBeautyNewPlanReminderDefaults(prisma,tx,a.storeId,created);}
     const count=await tx.$executeRaw`UPDATE "BeautyPlan" SET name=${draft.name},sessions=${draft.sessions},price=${draft.price},"validDays"=${draft.validDays},"allowShared"=${draft.allowShared},"chargeTechnicianRule"=${json}::jsonb,revision=${patch.revision} WHERE "storeId"=${a.storeId} AND id=${id} AND revision=${d.expectedRevision}`;
     if(count!==1)throw new AppError('CONFLICT','方案收費版本已更新');
    }

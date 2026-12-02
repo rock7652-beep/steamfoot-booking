@@ -21,7 +21,7 @@ import { getCurrentLineOfficialAccountStatus } from "@/server/actions/line-offic
 import { listStoreLineNotificationRecipients } from "@/server/actions/store-line-notification-recipients";
 import { listNotificationCenterLogs } from "@/server/queries/notification-center";
 import { getCourseReminderSetting, getCourseExpiryReminderSetting } from "@/server/actions/course-reminders";
-import { getCoursePlanReminderSettings } from "@/server/actions/course-plan-reminders";
+import { getCoursePlanReminderWorkspace } from "@/server/actions/course-plan-reminders";
 import { coachBindingStatus } from "@/server/services/course-coach-notifications";
 import { COACH_NOTICE_KINDS, coachNoticeSettingId, type CoachNoticeKind } from "@/lib/course-coach-notifications";
 export type ReminderModule = "steamfoot" | "course";
@@ -123,7 +123,7 @@ return {kind: "coach" as const, initial: Object.fromEntries(COACH_NOTICE_KINDS.m
       const [setting, expiry, plans, care, careStore, careLogs, map, workOrderEnabled, activationEnabled] = await timing.measure("customer-data", () => Promise.all([
         getCourseReminderSetting(),
         getCourseExpiryReminderSetting(),
-        getCoursePlanReminderSettings(),
+        getCoursePlanReminderWorkspace(),
         prisma.trialCareSetting.findUnique({where:{storeId}}),
         prisma.store.findUniqueOrThrow({where:{id:storeId},select:{name:true}}),
         prisma.trialCareLog.findMany({where:{storeId,module:"COURSE"},orderBy:{createdAt:"desc"},take:50,include:{customer:{select:{name:true}}}}),

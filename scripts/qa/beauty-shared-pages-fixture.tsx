@@ -1,4 +1,10 @@
-import {CourseLowBalanceSettings} from '../../src/app/(dashboard)/dashboard/courses/reminders/low-balance-settings';
+import {PlanReminderManager} from '../../src/components/admin/plan-reminder-manager';
+import {syntheticPlanReminderStore} from './plan-reminder-synthetic';
+function SyntheticPlanReminders({module,readOnly}:{module:string;readOnly:boolean}){
+ const kind=module==='beauty'?'beauty' as const:'course' as const;
+ const [store]=useState(()=>syntheticPlanReminderStore(kind,Array.from({length:25},(_,i)=>({id:'plan'+i,name:'提醒方案測試長名稱 '+String(i).padStart(2,'0'),unit:kind==='beauty'?'VISIT' as const:'SESSION' as const,isActive:i<22,revision:0,rule:{balance:{enabled:false,threshold:null},expiry:{enabled:kind!=='beauty',days:[14,7]}}}))));
+ return <PlanReminderManager module={kind} music={module==='music'} readOnly={readOnly} save={store.save} workspace={store.initial}/>;
+}
 import {TrialCareCard} from '../../src/app/(dashboard)/dashboard/reminders/trial-care-card';
 import {defaultTrialCareRules} from '../../src/lib/trial-care';
 declare global {interface Window {reminderSaves?:unknown[]}}
@@ -37,7 +43,7 @@ function Fixture(){
  {reminderTab==='manager'?<LineNotificationRecipientsCard storeId="synthetic" readOnly={module==='beauty'} bindingUnavailable="隔離測試不建立 LINE 綁定" recipients={Array.from({length:25},(_,i)=>({id:String(i),displayName:'通知人員測試長名稱 '+i,roleLabel:'店長',isActive:false,linkedAt:null,sameDayBookingEnabled:false,preferences:{}}))}/>:<NotificationLogList beauty={module==='beauty'} course={module!=='beauty'} params={{}} baseHref={module==='beauty'?'/dashboard/beauty/reminders':'/dashboard/courses/reminders'} typeLabels={{BOOKED:'預約成立'}} data={{page:1,hasMore:false,typeOptions:['BOOKED'],rows:[{id:'event',audience:'customer',recipient:'測試長名稱顧客',type:'BOOKED',status:'SKIPPED',body:'測試訊息內容',error:null,at:new Date('2026-10-22T01:00Z'),customerId:'customer',channel:'LINE',responseAction:null,planName:null,managerStatus:null,managerError:null}]}}/>}
  </ReminderCenter></>}
  {view==='manager-settings'&&<LineNotificationRecipientsCard storeId="synthetic" beauty={module==='beauty'} course={module!=='beauty'} readOnly={readOnly} bindingUnavailable="LINE 維持關閉，不建立綁定或發送。" recipients={Array.from({length:25},(_,i)=>({id:'synthetic-manager-'+i,displayName:'測試通知人員長名稱 '+i,roleLabel:'店長',isActive:i%3!==0,linkedAt:new Date('2026-10-22T01:00Z'),sameDayBookingEnabled:false,preferences:{trial:false,payment:false,incomplete:false,digest:false}}))}/>}
- {view==='reminder-settings'&&<><CourseLowBalanceSettings key={module} storeId="synthetic" beauty={module==='beauty'} music={module==='music'} readOnly={readOnly} saveSetting={saveSyntheticPlan} plans={Array.from({length:25},(_,i)=>({id:'plan'+i,name:'提醒方案測試長名稱 '+String(i).padStart(2,'0'),unit:module==='beauty'?'VISIT':'SESSION',isActive:i<22,lowBalanceEnabled:false,lowBalanceThreshold:null,revision:0,expiry:{enabled:module!=='beauty',days:[14,7]}}))}/><TrialCareCard key={module+':care'} storeId="synthetic" storeName="美業體驗關懷測試店" initialEnabled={false} initialRules={defaultTrialCareRules()} logs={[]} deliveryBlocked readOnly={readOnly} saveSettings={saveSyntheticCare}/></>}
+ {view==='reminder-settings'&&<><SyntheticPlanReminders key={module} module={module} readOnly={readOnly}/><TrialCareCard key={module+':care'} storeId="synthetic" storeName="美業體驗關懷測試店" initialEnabled={false} initialRules={defaultTrialCareRules()} logs={[]} deliveryBlocked readOnly={readOnly} saveSettings={saveSyntheticCare}/></>}
  </div></main>;
 }
 createRoot(document.getElementById('root')!).render(<Fixture/>);

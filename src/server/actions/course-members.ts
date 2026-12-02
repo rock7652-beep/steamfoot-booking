@@ -1,4 +1,5 @@
 "use server";
+import { applyCourseNewPlanReminderDefaults } from "@/server/services/plan-reminder-config";
 import {courseCustomerPhoneFields} from "@/lib/course-customer-contact";
 import {getManagerCustomerWhere} from "@/lib/manager-visibility";
 import {readAuthorizedCourseSessionDetail} from '@/server/queries/authorized-course-session-detail';
@@ -345,8 +346,12 @@ export async function saveCoursePointPlan(input: unknown) {
       });
       if (!result.count) throw new AppError(expected?"CONFLICT":"NOT_FOUND", expected?"方案已有更新，輸入已保留。請核對目前資料後再編輯。":"找不到本店方案");
       if(receipt)return tx.coursePointPlan.findFirstOrThrow({where:{id:planId,storeId}});
-    } else
-      return tx.coursePointPlan.create({ data: { ...data, chargeSettings:data.chargeSettings??undefined, storeId, ...(receiptId?{id:receiptId}:{}) } });
+    } else {
+      const created = await tx.coursePointPlan.create({ data: { ...data, chargeSettings:data.chargeSettings??undefined, storeId, ...(receiptId?{id:receiptId}:{}) } });
+      // New plans follow the store reminder default (no-op until a default is saved).
+      const reminder = await applyCourseNewPlanReminderDefaults(tx, storeId, created);
+      return reminder ? { ...created, lowBalanceEnabled: reminder.balance.enabled, lowBalanceThreshold: reminder.balance.threshold } : created;
+    }
     };
     const row=await persist();
     if(!receipt||!row)return row;

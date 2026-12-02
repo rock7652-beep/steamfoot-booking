@@ -203,6 +203,10 @@ Settings Panel 應共用：標題、關閉按鈕、dirty guard、未儲存提示
 
 批次操作必須清楚顯示影響範圍。
 
+## 6.5 Reminder Management Framework（2026-12-02）
+
+運動、音樂、美業的方案提醒共用「管理方案」大型子視窗、全店預設＋個別例外、不受分頁限制的批次設定、依額度單位分組的門檻、到期天數標籤、左右／切換式預覽、儲存前摘要與固定儲存列。設計、資料相容、安全與盤點出的發送異常見 [Reminder Management Framework](reminder-management-framework.md)；本節與第 6.1–6.4 節為通用規則，不重複寫入該文件。
+
 ---
 
 # 7. 設定狀態規範
@@ -515,6 +519,7 @@ Settings Panel 應共用：標題、關閉按鈕、dirty guard、未儲存提示
 - Settings Workspace / Nav / List Row → 共用 settings primitives
 - Settings Panel → 共用 panel 容器，逐步取代只屬於單一模組的 panel wrapper
 - Reminder Center → 共用 tabs、panel、dirty guard、發送紀錄與健康狀態元件
+- 方案提醒管理 → `src/components/admin/plan-reminder-manager.tsx`＋`src/lib/plan-reminder-rules.ts`；運動、音樂、美業注入各自的儲存接點，前後端共用同一套預設／例外計算（見 [Reminder Management Framework](reminder-management-framework.md)）。
 - 方案開通通知 → `src/components/admin/plan-activation-notification-setting.tsx`；蒸足、運動、音樂與美業共用顧客提醒開關、LINE Flex 卡片、收合卡片預覽與儲存回饋，各模組在實際購買／核帳開通時建立事件，保留原帳務規則。
 - 顧客概況 → 現行音樂／運動／美業使用 `src/components/admin/customer-profile-layout.tsx` 的共用標題、聯絡與操作區、總覽排列，由 `CourseMemberWorkspace` 注入各模組內容；保留音樂「課程與學費」及各模組原紀錄分類。總覽依下次預約、方案、歸屬、備註排列，基本資料按需展開；LINE 身分與通知狀態分開，未知不寫成未連結。舊相容入口仍保留 `courses/customer-overview.tsx`。顧客基本資料編輯沿用 `CourseCustomerDraftForm`，美業注入有門市／權限／版本檢查的儲存接點，不改用課程寫入。
 - 顧客總覽的方案摘要以「可用」呈現，保留額度使用「預約保留」，與下次預約分開；不因顧客已有預約就推算占用。零保留不顯示「已預約 0」，計算口徑按需展開。音樂僅多個有效方案顯示合計，使用完整 totals，不重複單方案摘要；另發補課及需核對狀態保留。縮減區塊留白時維持原字級與 44px 操作尺寸。

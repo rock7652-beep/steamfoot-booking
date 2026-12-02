@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { setPlanExpiryReminderEnabled } from "@/server/actions/reminder";
 import { setCourseExpiryReminderEnabled } from "@/server/actions/course-reminders";
 
-export function PlanExpiryReminderSettingCard({ initialEnabled, course=false, music=false }: { initialEnabled: boolean; course?:boolean; music?:boolean }) {
+export function PlanExpiryReminderSettingCard({ initialEnabled, course=false, music=false, onEnabledChange }: { initialEnabled: boolean; course?:boolean; music?:boolean; onEnabledChange?:(enabled:boolean)=>void }) {
   const [enabled, setEnabled] = useState(initialEnabled);
   const [previewUnit, setPreviewUnit] = useState<"SESSION" | "POINT">("SESSION");
   const unitLabel = previewUnit === "SESSION" ? "堂" : "點";
@@ -20,6 +20,7 @@ export function PlanExpiryReminderSettingCard({ initialEnabled, course=false, mu
     const next = !enabled;
     void mutation.run("toggle", () => (course ? setCourseExpiryReminderEnabled : setPlanExpiryReminderEnabled)(next), () => {
       setEnabled(next);
+      onEnabledChange?.(next);
       toast.success(next ? "已開啟方案到期提醒" : "已關閉方案到期提醒");
     }, () => { setEnabled(next); return () => setEnabled(!next); });
   }

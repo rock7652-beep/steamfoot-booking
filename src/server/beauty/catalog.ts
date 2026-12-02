@@ -11,6 +11,8 @@ import {AppError} from '@/lib/errors';
 import {toLocalDateStr} from '@/lib/date-utils';
 import {serviceInput,technicianInput,planInput,rate} from '@/lib/beauty/contracts';
 import {audit,type BeautyActor} from './access';
+import {prisma} from '@/lib/db';
+import {applyBeautyNewPlanReminderDefaults} from '@/server/services/plan-reminder-config';
 
 /** Single catalog validator/writer shared by all management interfaces. */
 export async function persistBeautyCatalog(tx:Prisma.TransactionClient,a:BeautyActor,kind:'service'|'technician'|'plan',input:unknown){
@@ -71,7 +73,12 @@ export async function persistBeautyCatalog(tx:Prisma.TransactionClient,a:BeautyA
             data: { ...d, revision: { increment: 1 } },
           });
         } else
-          record = await tx.beautyPlan.create({ data: { ...d, storeId: a.storeId } });
+        {
+          const created = await tx.beautyPlan.create({ data: { ...d, storeId: a.storeId } });
+          // New plans follow the store reminder default; explicit form values are kept.
+          const reminder = await applyBeautyNewPlanReminderDefaults(prisma, tx, a.storeId, created);
+          record = reminder ? { ...created, lowBalanceEnabled: reminder.balance.enabled, lowBalanceThreshold: reminder.balance.threshold, expiryReminder: reminder.expiry } : created;
+        }
       } else {
         const { id, revision, ...d } = technicianInput.parse(input);
         if (
