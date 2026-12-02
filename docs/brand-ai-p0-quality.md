@@ -1219,3 +1219,20 @@ main（3902f85b）整合回歸：
 - 正式環境 Production deployment 仍為 0752e2bf；四次合併皆未觸發正式部署。暖暖蒸足 AI 設定未變更。
 - Cloudflare Workers Builds（main 同樣失敗）與 Vercel Preview 失敗為既有狀況，已在各 PR 留紀錄。
 - 部署後比較基準：近兩日 LINE 最大請求 P50 26,181 bytes、P90 回覆 5.0 秒。
+
+### 正式部署與唯讀驗收（2026-12-02）
+
+GPT 已完成 #1643～#1646 正式部署及 Promote：版本 3902f85b，Deployment `dpl_79pH4fyAYMGikwFYhRZyfY6EJCf5`，GitHub Production deployment 於 2026-12-02 00:23 UTC（08:23 台灣）成功。
+
+唯讀驗收（未建立交易、未改顧客權益、未變更 AI 開關）：
+
+| 項目 | 結果 |
+|---|---|
+| 正式網域 | www.steamfoot.com 回應的頁面 `data-dpl-id` 即為本次部署。steamfoot.com、steamfoot.tw 本環境的網路政策不允許連線，未直接驗證，以 GPT 回報的三網域切換為準 |
+| 既有頁面與端點 | 首頁、定價 200；登入、文件依設計轉址；LINE webhook GET 200；排程端點未帶授權一律 401 |
+| Migration | 無待套用或失敗；最新仍為 20261201130000。另有 16 筆 4–8 月的歷史回滾紀錄，皆已重新套用 |
+| AI 設定 | 只有暖暖蒸足啟用（`ai_butler` ENABLED），最後更新 12-01 21:05（重新啟用時），未變更 |
+| 資料完整性 | 顧客需求：待處理 1、已完成 2，無跨門市；圖片辨識 5/5 READY；暖暖近 7 天方案預約的保留堂數與人數一致；今日預約 8 筆 |
+| 資料庫錯誤 | 部署後 Postgres、連線池日誌無 ERROR／FATAL |
+| 新版遙測 | 部署後到 08:50 尚無真實 AI 對話（最後一則為 07:41，舊版）。`budget`、`degraded` 等新欄位待真實流量出現後核對，已排程 4 小時後唯讀複查 |
+| 既有缺口（與本次無關） | 排程 `reminders` 自 10/25 後每次都失敗，錯誤為「請先開通運動或音樂模組，才能使用課程功能。」，已另立任務，不在本輪修改 |
