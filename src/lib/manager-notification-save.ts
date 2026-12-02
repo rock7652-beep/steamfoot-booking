@@ -19,5 +19,10 @@ export async function saveManagerNotification(storeId: string, id: string, key: 
   if (!response.ok || result.success !== true || result.storeId !== storeId || result.data?.id !== id || result.data?.key !== key || result.data?.enabled !== enabled) {
     throw new Error("Unconfirmed notification preference receipt");
   }
-  return { success: true };
+  // AI 數位店長日報: the confirmed authoriser (whose permissions) and whether the report includes revenue.
+  const report = result.data?.report;
+  return { success: true, ...(report && typeof report === "object" ? { report: {
+    reportGrantedBy: typeof report.reportGrantedBy === "string" ? report.reportGrantedBy : null,
+    reportIncludesRevenue: report.reportIncludesRevenue === true,
+  } } : {}) };
 }

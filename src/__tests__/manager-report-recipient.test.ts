@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ permission: vi.fn(), store: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn(), enabled: vi.fn(),
+const m = vi.hoisted(() => ({ staffView: vi.fn(), permission: vi.fn(), store: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn(), enabled: vi.fn(),
   tx: { queryRaw: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn() } }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: m.permission }));
 vi.mock("@/lib/store", () => ({ getActiveStoreForRead: m.store }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: async () => "steamfoot" }));
 vi.mock("@/lib/line-config", () => ({ getLineConfigForStore: () => ({ expectedBasicId: "@own-store" }) }));
 vi.mock("@/server/services/manager-notification-delivery", () => ({ migrateManagerRecipients: vi.fn() }));
-vi.mock("@/server/services/store-manager-report", () => ({ storeManagerReportEnabled: m.enabled }));
+vi.mock("@/server/services/store-manager-report", () => ({ storeManagerReportEnabled: m.enabled, staffReportView: m.staffView }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {
   storeLineNotificationRecipient: { findFirst: m.find, updateMany: m.update }, staff: { findFirst: m.staff }, user: { findFirst: m.user },
@@ -26,6 +26,7 @@ beforeEach(() => {
   m.staff.mockResolvedValue({ id: "st1" });
   m.update.mockResolvedValue({ count: 1 });
   m.enabled.mockResolvedValue(true);
+  m.staffView.mockResolvedValue({ revenue: false, bookings: true, plans: false, ai: false });
   m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: null, legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
   m.tx.staff.mockResolvedValue({ id: "st1", displayName: "店主", user: { role: "OWNER" } });
 });
@@ -41,7 +42,10 @@ describe("AI store manager report preference", () => {
   });
 
   it("turning it on records the person who did so; turning it off clears them", async () => {
-    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(true);
+    m.staffView.mockResolvedValue({ revenue: true, bookings: true, plans: true, ai: true });
+    m.staff.mockImplementation(async ({ select }: { select: Record<string, unknown> }) => select.displayName ? { id: "st1", displayName: "店主", user: { role: "OWNER" } } : { id: "st1" });
+    // The receipt carries whose permissions the report now follows, so the card updates without a page refresh.
+    expect(await setManagerNotificationPreference("r", "managerReport", true, "a")).toEqual({ success: true, data: { reportGrantedBy: "店主", reportIncludesRevenue: true } });
     expect(m.staff).toHaveBeenCalledWith({ where: { id: "st1", storeId: "a", status: "ACTIVE" }, select: { id: true } });
     expect(m.tx.update).toHaveBeenCalledWith({ where: { id: "r" }, data: { preferences: expect.objectContaining({ managerReport: true, digest: true }), staffId: "st1" } });
     // Another person turning it on becomes the new authoriser.
@@ -50,6 +54,7 @@ describe("AI store manager report preference", () => {
     expect(m.tx.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ staffId: "st1" }) }));
     expect((await setManagerNotificationPreference("r", "managerReport", false, "a")).success).toBe(true);
     expect(m.tx.update).toHaveBeenLastCalledWith({ where: { id: "r" }, data: { preferences: expect.objectContaining({ managerReport: false }), staffId: null } });
+    expect(await setManagerNotificationPreference("r", "managerReport", false, "a")).toEqual({ success: true, data: { reportGrantedBy: null, reportIncludesRevenue: false } });
   });
 
   it("other preferences never overwrite or clear the report authoriser", async () => {

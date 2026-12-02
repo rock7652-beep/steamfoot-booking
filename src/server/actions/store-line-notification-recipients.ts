@@ -72,17 +72,27 @@ export async function listStoreLineNotificationRecipients() {
       linkedAt: true,
     },
   });
-  // Binding codes and LINE ids never leave the server. AI 數位店長日報 follows the person who turned it on
-  // (staffId = 開啟者); show whose permissions it uses and whether it includes revenue.
+  // Binding codes and LINE ids never leave the server.
+  return Promise.all(rows.map(async ({ staffId, lineUserId, ...row }) => ({ ...row,
+    ...(await reportGrantSummary(storeId, Boolean(lineUserId) && managerPreferences(row.preferences, row.sameDayBookingEnabled).managerReport ? staffId : null)) })));
+}
+
+export type ReportGrantSummary = { reportGrantedBy: string | null; reportIncludesRevenue: boolean };
+
+/** AI 數位店長日報 follows the person who turned it on (staffId = 開啟者): whose permissions, and whether that includes revenue. */
+async function reportGrantSummary(storeId: string, staffId: string | null): Promise<ReportGrantSummary> {
+  if (!staffId) return { reportGrantedBy: null, reportIncludesRevenue: false };
   const [{ resolveReportIdentity }, { staffReportView }] = await Promise.all([
     import("@/server/services/manager-report-identity"), import("@/server/services/store-manager-report"),
   ]);
-  return Promise.all(rows.map(async ({ staffId, lineUserId, ...row }) => {
-    const reportOn = Boolean(lineUserId) && managerPreferences(row.preferences, row.sameDayBookingEnabled).managerReport;
-    const grantor = reportOn && staffId ? await resolveReportIdentity(storeId, staffId).catch(() => null) : null;
-    const view = grantor ? await staffReportView(storeId, { id: grantor.staffId, role: grantor.role }, grantor.check).catch(() => null) : null;
-    return { ...row, reportGrantedBy: grantor?.name ?? null, reportIncludesRevenue: Boolean(view?.revenue) };
-  }));
+  // Display only: a lookup failure must never fail a save that has already committed.
+  try {
+    const grantor = await resolveReportIdentity(storeId, staffId);
+    const view = grantor ? await staffReportView(storeId, { id: grantor.staffId, role: grantor.role }, grantor.check) : null;
+    return { reportGrantedBy: grantor?.name ?? null, reportIncludesRevenue: Boolean(view?.revenue) };
+  } catch {
+    return { reportGrantedBy: null, reportIncludesRevenue: false };
+  }
 }
 
 export async function createStoreLineNotificationRecipient(
@@ -212,7 +222,7 @@ export async function setSameDayBookingReminder(
   }
 }
 
-export async function setManagerNotificationPreference(id: string, key: string, enabled: boolean, expectedStoreId?: string): Promise<ActionResult> {
+export async function setManagerNotificationPreference(id: string, key: string, enabled: boolean, expectedStoreId?: string): Promise<ActionResult<ReportGrantSummary | undefined>> {
   try {
     const { storeId, user } = await requireStoreActor(expectedStoreId);
     z.object({ id: z.string().min(1), key: z.enum(MANAGER_NOTIFICATION_OPTIONS.map(o => o.key) as [string, ...string[]]), enabled: z.boolean() }).parse({ id, key, enabled });
@@ -222,7 +232,7 @@ export async function setManagerNotificationPreference(id: string, key: string, 
     if (enabled && await getStoreIndustryModule(storeId) === "beauty" && !managerNotificationOptions(false,true).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入美業流程");
     }
-    await settingsStep("transaction", () => prisma.$transaction(async tx => {
+    const grantedStaffId = await settingsStep("transaction", () => prisma.$transaction(async tx => {
       await settingsStep("db_lock", () => tx.$queryRaw`SELECT id FROM "StoreLineNotificationRecipient" WHERE id = ${id} AND "storeId" = ${storeId} FOR UPDATE`);
       const recipient = await tx.storeLineNotificationRecipient.findFirst({ where: { id, storeId } });
       if (!recipient) throw new AppError("NOT_FOUND", "找不到通知人員");
@@ -246,11 +256,12 @@ export async function setManagerNotificationPreference(id: string, key: string, 
         ...(key === "sameDay" ? { sameDayBookingEnabled: enabled } : {}),
         ...reportGrant,
       } });
+      return "staffId" in reportGrant ? reportGrant.staffId ?? null : null;
     }));
     revalidatePath("/dashboard/reminders");
     revalidatePath("/dashboard/courses/reminders");
     revalidatePath("/dashboard/beauty/reminders");
     revalidatePath("/dashboard/beauty");
-    return { success: true, data: undefined };
+    return { success: true, data: key === "managerReport" ? await reportGrantSummary(storeId, grantedStaffId) : undefined };
   } catch (error) { return handleActionError(error); }
 }

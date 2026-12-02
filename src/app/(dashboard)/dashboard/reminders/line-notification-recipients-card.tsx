@@ -43,7 +43,7 @@ function BindingInstructions({ url }: { url: string }) {
     <p>收到綁定成功回覆後，回到此頁重新整理。此訊息只能由本人使用，請勿轉傳。</p>
   </div>;
 }
-function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = false, readOnly = false, managerReport = false }: { item: Recipient; storeId: string; onConfirmed: (id: string, key: string, enabled: boolean) => void; course?: boolean; beauty?:boolean;readOnly?:boolean;managerReport?:boolean }) {
+function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = false, readOnly = false, managerReport = false }: { item: Recipient; storeId: string; onConfirmed: (id: string, key: string, enabled: boolean, report?: Pick<Recipient, "reportGrantedBy" | "reportIncludesRevenue">) => void; course?: boolean; beauty?:boolean;readOnly?:boolean;managerReport?:boolean }) {
   const mutation = useKeyedReminderMutation();
   const [bindingPending,startBinding]=useTransition();
   const [bindingUrl,setBindingUrl]=useState<string | null>(null);
@@ -56,11 +56,13 @@ function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = fa
   });
   const p = managerPreferences(display.preferences, display.sameDayBookingEnabled);
   const options = managerNotificationOptions(course,beauty,managerReport);
-  function save(key: string, action: () => Promise<{ success: boolean; error?: string }>, enabled?: boolean) {
+  function save(key: string, action: () => Promise<{ success: boolean; error?: string; report?: Pick<Recipient, "reportGrantedBy" | "reportIncludesRevenue"> }>, enabled?: boolean) {
     setSaved("");
+    let report: Pick<Recipient, "reportGrantedBy" | "reportIncludesRevenue"> | undefined;
     const previous = key === "active" ? display.isActive : p[key as keyof typeof p];
     if(readOnly)return;
-    mutation.run(key, action, () => { if (enabled !== undefined) onConfirmed(item.id, key, enabled); setSaved("已儲存"); }, enabled === undefined ? undefined : () => {
+    mutation.run(key, async () => { const result = await action(); report = result.report; return result; },
+      () => { if (enabled !== undefined) onConfirmed(item.id, key, enabled, report); setSaved("已儲存"); }, enabled === undefined ? undefined : () => {
       patch({ key, enabled });
       return () => patch({ key, enabled: previous });
     });
@@ -129,12 +131,11 @@ export function LineNotificationRecipientsCard({
   const [snapshot, setSnapshot] = useState(initialRecipients);
   const [recipients, setRecipients] = useState(initialRecipients);
   if (snapshot !== initialRecipients) { setSnapshot(initialRecipients); setRecipients(initialRecipients); }
-  function confirm(id: string, key: string, enabled: boolean) {
-    setRecipients(current => current.map(item => item.id !== id ? item : key === "active"
+  function confirm(id: string, key: string, enabled: boolean, report?: Pick<Recipient, "reportGrantedBy" | "reportIncludesRevenue">) {
+    setRecipients(current => current.map(item => item.id !== id ? item : report ? { ...item, ...report,
+      preferences: { ...managerPreferences(item.preferences, item.sameDayBookingEnabled), [key]: enabled } } : key === "active"
       ? { ...item, isActive: enabled }
       : { ...item, preferences: { ...managerPreferences(item.preferences, item.sameDayBookingEnabled), [key]: enabled }, ...(key === "sameDay" ? { sameDayBookingEnabled: enabled } : {}) }));
-    // AI 數位店長日報 now follows whoever turned it on: reload who that is and whether it includes revenue.
-    if (key === "managerReport") router.refresh();
   }
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("ALL");

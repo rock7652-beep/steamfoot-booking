@@ -32,3 +32,8 @@ it("does not claim success after authorization rejection or an unknown transport
   expect((await POST(request())).status).toBe(400);
   expect(await (await POST(request())).json()).toMatchObject({ success: false, uncertain: true });
 });
+it("returns the report authoriser with the AI 數位店長日報 receipt", async () => {
+  actions.preference.mockResolvedValue({ success: true, data: { reportGrantedBy: "芊芊", reportIncludesRevenue: true } });
+  expect(await (await POST(request({ ...input, key: "managerReport" }))).json()).toEqual({ success: true, storeId: "store-a",
+    data: { id: "recipient-a", key: "managerReport", enabled: true, report: { reportGrantedBy: "芊芊", reportIncludesRevenue: true } } });
+});

@@ -13,3 +13,9 @@ it.each(["store", "field", "enabled"])("rejects mismatched %s receipts", async m
   vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ success: true, storeId: mismatch === "store" ? "other" : "store-a", data })));
   await expect(saveManagerNotification("store-a", "r", "trial", true)).rejects.toThrow("Unconfirmed");
 });
+it("AI 數位店長日報 receipts carry the confirmed authoriser and revenue flag (no page refresh)", async () => {
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ success: true, storeId: "store-a",
+    data: { id: "r", key: "managerReport", enabled: true, report: { reportGrantedBy: "芊芊", reportIncludesRevenue: true } } })));
+  expect(await saveManagerNotification("store-a", "r", "managerReport", true))
+    .toEqual({ success: true, report: { reportGrantedBy: "芊芊", reportIncludesRevenue: true } });
+});
