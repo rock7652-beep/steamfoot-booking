@@ -50,8 +50,15 @@ export async function listStoreAiMemories(storeId: string, customerId: string, d
   return rows.filter((row) => isKey(row.key) && row.value).map((row) => ({ ...row, key: row.key as StoreAiMemoryKey, value: row.value! }));
 }
 
+/** Keys the member said not to remember (no values kept), so they are not offered again in later conversations. */
+export async function listStoreAiDeclinedKeys(storeId: string, customerId: string, database = prisma, now = Date.now()): Promise<StoreAiMemoryKey[]> {
+  const rows = await database.storeAiCustomerMemory.findMany({
+    where: { storeId, customerId, status: "DECLINED", expiresAt: { gt: new Date(now) } }, select: { key: true } });
+  return rows.map((row) => row.key).filter(isKey);
+}
+
 /** What this turn may use: at most 5 items and 400 bytes, shown to the AI as data the member agreed to. */
-export function storeAiMemorySource(memories: StoreAiMemory[]) {
+export function storeAiMemorySource(memories: StoreAiMemory[], declined: StoreAiMemoryKey[] = []) {
   const lines: string[] = [];
   let bytes = 0;
   for (const memory of memories.slice(0, CONTEXT_ITEMS)) {
@@ -63,7 +70,8 @@ export function storeAiMemorySource(memories: StoreAiMemory[]) {
   }
   // Kept short: every byte here is taken from the room left for tool results (AI Core Framework capacity rule).
   return { id: STORE_AI_MEMORY_SOURCE_ID, title: "顧客同意記住的偏好",
-    text: `${lines.length ? lines.join("\n") : "（目前沒有）"}\n僅供參考，預約與堂數以查詢為準。` };
+    text: `${lines.length ? lines.join("\n") : "（目前沒有）"}\n僅供參考，預約與堂數以查詢為準。`
+      + (declined.length ? `\n顧客不希望記住（勿再詢問）：${declined.map((key) => STORE_AI_MEMORY_LABELS[key]).join("、")}` : "") };
 }
 
 /** Used this turn: the 180-day clock restarts (at most once a day per member, so a turn rarely writes). */
@@ -152,7 +160,8 @@ export function storeAiMemoryTools(input: { storeId: string; customer: StoreAiCu
         return { text: JSON.stringify({ saved: false, error: "DECLINED_BEFORE", reason: "顧客先前已表示不要記住此項，不再詢問" }) };
       // Correction of an item the member already agreed to keep.
       const correcting = live?.status === "ACTIVE";
-      const consented = (registered && pending!.value === value) || shown;
+      // After a refusal only the member's own request reopens the item: a proposal in words does not (Codex P2).
+      const consented = (registered && pending!.value === value) || (shown && live?.status !== "DECLINED");
       if (customerAgreed === true && (correcting || consented)) {
         if (correcting && live!.value === value) return { text: JSON.stringify({ saved: true, alreadySaved: true, key, value }) };
         await write(storeId, customerId, key, value, new Date(registered && !correcting ? pending!.at : at), database, at);

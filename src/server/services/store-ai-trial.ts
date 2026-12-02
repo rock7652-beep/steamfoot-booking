@@ -49,7 +49,7 @@ import { storeAiTools } from "./store-ai-tools";
 import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
-import { listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
+import { listStoreAiDeclinedKeys, listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
 
@@ -211,6 +211,7 @@ export async function runStoreAiTrial(input: {
     return null;
   }) : null;
   if (verified && memories?.length) await touchStoreAiMemories(storeId, verified.customer.customerId, database).catch(() => undefined);
+  const declinedKeys = verified && memories ? await listStoreAiDeclinedKeys(storeId, verified.customer.customerId, database).catch(() => []) : [];
   const tools = [
     ...onDemand.tools,
     ...storeAiTools(storeId, settings),
@@ -225,7 +226,7 @@ export async function runStoreAiTrial(input: {
   const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
     text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
     // Shown only when there is something remembered (an empty memory costs nothing in the request).
-    ...(memories?.length ? [{ ...storeAiMemorySource(memories), url: "" }] : []),
+    ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "" }] : []),
     ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "" }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   const answer = await selectBrandAiAnswer(

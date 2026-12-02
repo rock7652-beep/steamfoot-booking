@@ -1192,6 +1192,18 @@ it.skipIf(!enabled)("D: a refusal is kept and not asked again; corrections and r
   await send("U-linked", "叫我王小姐", transport);
   expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, error: "DECLINED_BEFORE" });
   expect(await memoryRows()).toEqual([expect.objectContaining({ key: "preferred_name", status: "DECLINED", value: null })]);
+  // In a later conversation the refusal is known (no value), and a proposal in words cannot reopen it (Codex P2).
+  await prisma.storeAiConversation.deleteMany({});
+  const later = vi.fn<typeof fetch>(async () => message("要幫您記住稱呼「王小姐」嗎？"));
+  await send("U-linked", "你好", later);
+  const known = (JSON.parse(JSON.parse(String(later.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[])
+    .find((source) => source.id === "customer-memory")!;
+  expect(known.text).toContain("顧客不希望記住（勿再詢問）：稱呼");
+  expect(known.text).not.toContain("王小姐");
+  transport = remember({ ...name, customerAgreed: true }, "要幫您記住稱呼嗎？");
+  await send("U-linked", "好", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
+  expect(await memoryRows()).toEqual([expect.objectContaining({ key: "preferred_name", status: "DECLINED" })]);
 
   // Correction of an item the member already keeps: at once.
   await prisma.storeAiCustomerMemory.create({ data: { storeId: STORE, customerId: "cust-a", key: "party_size", value: "2 位",
