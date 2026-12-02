@@ -18,9 +18,9 @@ describe("store AI tool facts (partial result)", () => {
     const many = Array.from({ length: 11 }, (_, i) => ({ time: `${String(10 + i).padStart(2, "0")}:00`, seatsLeft: 1 }));
     expect(fact("get_available_slots", { date: "2026-12-05", availableSlots: many })).toMatch(/等 11 個時段$/);
 
-    expect(fact("get_my_bookings", { bookings: [] })).toBe("您目前沒有接下來的預約");
+    expect(fact("get_my_bookings", { bookings: [] })).toBe("您 60 天內沒有尚未完成的預約");
     expect(fact("get_my_bookings", { bookings: [{ bookingId: "b1", date: "2026-12-05", time: "14:00", people: 2 }] }))
-      .toBe("您接下來的預約：12/5（週六） 14:00（2 位）");
+      .toBe("您 60 天內的預約：12/5（週六） 14:00（2 位）");
 
     // The 12/2 production case: the plan facts the customer asked for are stated even if the answer failed validation.
     expect(fact("get_my_entitlements", {
@@ -121,8 +121,8 @@ describe("store reply with a partial result", () => {
   it("after a handover the rest is left to the store; a refused handover is not offered again", () => {
     expect(storeFallbackReply([JSON.stringify({ handedOver: true })], true, ["已幫您轉給門市人員，門市人員會接手這段對話"]))
       .toMatch(/門市人員接手後會協助您。$/);
-    expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true, ["您目前沒有接下來的預約"])).not.toContain("找真人");
-    expect(storeFallbackReply([], false, ["您目前沒有接下來的預約"])).toContain("直接聯繫門市");
+    expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true, ["您 60 天內沒有尚未完成的預約"])).not.toContain("找真人");
+    expect(storeFallbackReply([], false, ["您 60 天內沒有尚未完成的預約"])).toContain("直接聯繫門市");
   });
 
   it("without facts the earlier fallback is unchanged", () => {

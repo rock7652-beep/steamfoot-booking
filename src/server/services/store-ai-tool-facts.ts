@@ -53,9 +53,10 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
   get_my_bookings: (r) => {
     if (!Array.isArray(r.bookings)) return null;
     const rows = r.bookings.map(obj).filter((b): b is Result => !!b && isDate(b.date) && isTime(b.time));
-    if (!rows.length) return "您目前沒有接下來的預約";
+    // The lookup covers today through 60 days (store windows can be longer), so the fact names that range (Codex P2).
+    if (!rows.length) return "您 60 天內沒有尚未完成的預約";
     const shown = rows.slice(0, 5).map((b) => `${at(b.date, b.time)}${count(b.people) ? `（${b.people} 位）` : ""}`);
-    return `您接下來的預約：${shown.join("、")}${rows.length > shown.length ? ` 等 ${rows.length} 筆` : ""}`;
+    return `您 60 天內的預約：${shown.join("、")}${rows.length > shown.length ? ` 等 ${rows.length} 筆` : ""}`;
   },
   get_my_entitlements: (r) => {
     if (!Array.isArray(r.plans)) return null;
