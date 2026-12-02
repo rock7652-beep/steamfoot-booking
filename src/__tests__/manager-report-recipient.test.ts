@@ -14,11 +14,11 @@ vi.mock("@/lib/db", () => ({ prisma: {
   $transaction: async (fn: (tx: unknown) => unknown) => fn({ $queryRaw: m.tx.queryRaw,
     storeLineNotificationRecipient: { findFirst: m.tx.find, update: m.tx.update }, staff: { findFirst: m.tx.staff }, user: { findFirst: m.tx.user }, account: { findFirst: async () => null } }),
 } }));
-import { confirmStoreLineNotificationRecipientStaff, setManagerNotificationPreference } from "@/server/actions/store-line-notification-recipients";
+import { setManagerNotificationPreference } from "@/server/actions/store-line-notification-recipients";
 import { managerNotificationOptions, managerPreferences } from "@/lib/manager-notification-preferences";
 
-// AI 數位店長日報: its own preference (off by default), offered where the store's AI is live, for a LINE confirmed as
-// a staff member's own back-office account.
+// AI 數位店長日報: its own preference (off by default), offered where the store's AI is live, authorised by the
+// person who turns it on (no separate confirmation).
 beforeEach(() => {
   vi.resetAllMocks();
   m.permission.mockResolvedValue({ id: "u1", staffId: "st1", role: "OWNER" });
@@ -26,7 +26,7 @@ beforeEach(() => {
   m.staff.mockResolvedValue({ id: "st1" });
   m.update.mockResolvedValue({ count: 1 });
   m.enabled.mockResolvedValue(true);
-  m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: "st1", legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
+  m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: null, legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
   m.tx.staff.mockResolvedValue({ id: "st1", displayName: "店主", user: { role: "OWNER" } });
 });
 
@@ -40,73 +40,50 @@ describe("AI store manager report preference", () => {
     expect(managerNotificationOptions(false, true, true).some((o) => o.key === "managerReport")).toBe(false);
   });
 
-  it("turns on only for a confirmed account of this store where the store's AI is live", async () => {
+  it("turning it on records the person who did so; turning it off clears them", async () => {
     expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(true);
-    expect(m.tx.update).toHaveBeenCalledWith({ where: { id: "r" }, data: { preferences: expect.objectContaining({ managerReport: true, digest: true }) } });
-    m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: null, legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
-    expect(await setManagerNotificationPreference("r", "managerReport", true, "a")).toMatchObject({ success: false, error: expect.stringContaining("確認") });
-    m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: "st-gone", legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
-    m.tx.staff.mockResolvedValue(null);
-    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(false);
+    expect(m.staff).toHaveBeenCalledWith({ where: { id: "st1", storeId: "a", status: "ACTIVE" }, select: { id: true } });
+    expect(m.tx.update).toHaveBeenCalledWith({ where: { id: "r" }, data: { preferences: expect.objectContaining({ managerReport: true, digest: true }), staffId: "st1" } });
+    // Another person turning it on becomes the new authoriser.
+    m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: "st-old", legacyStaffId: null, preferences: { managerReport: true }, sameDayBookingEnabled: false });
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(true);
+    expect(m.tx.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ staffId: "st1" }) }));
+    expect((await setManagerNotificationPreference("r", "managerReport", false, "a")).success).toBe(true);
+    expect(m.tx.update).toHaveBeenLastCalledWith({ where: { id: "r" }, data: { preferences: expect.objectContaining({ managerReport: false }), staffId: null } });
+  });
+
+  it("other preferences never overwrite or clear the report authoriser", async () => {
+    m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: "st-old", legacyStaffId: null, preferences: { managerReport: true }, sameDayBookingEnabled: false });
+    for (const [key, on] of [["digest", false], ["sameDay", true], ["vip", true]] as const) {
+      expect((await setManagerNotificationPreference("r", key, on, "a")).success).toBe(true);
+      expect(m.tx.update.mock.lastCall![0].data).not.toHaveProperty("staffId");
+    }
+  });
+
+  it("cannot be turned on without the store's AI, a bound active LINE, or an identity of the acting person here", async () => {
     m.enabled.mockResolvedValue(false);
     expect(await setManagerNotificationPreference("r", "managerReport", true, "a")).toMatchObject({ success: false, error: expect.stringContaining("AI 數位管家") });
-    // Turning it off is always possible.
-    expect((await setManagerNotificationPreference("r", "managerReport", false, "a")).success).toBe(true);
-  });
-});
-
-describe("confirm the recipient's own back-office account", () => {
-  it("issues a code owned by the acting staff member for the LINE already bound", async () => {
-    m.find.mockResolvedValue({ lineUserId: "U1" });
-    const result = await confirmStoreLineNotificationRecipientStaff("r", "a");
-    expect(result.success).toBe(true);
-    if (result.success) expect(decodeURIComponent(result.data.bindUrl)).toMatch(/綁定通知 [A-F0-9]{10}$/);
-    expect(m.staff).toHaveBeenCalledWith({ where: { id: "st1", storeId: "a", status: "ACTIVE" }, select: { id: true } });
-    expect(m.update).toHaveBeenCalledWith({ where: { id: "r", storeId: "a", lineUserId: "U1" },
-      data: { bindingCode: expect.stringMatching(/^[A-F0-9]{10}$/), bindingCodeExpiresAt: expect.any(Date), bindingStaffId: "st1" } });
-  });
-
-  it("refuses someone who is not staff of this store, an unbound recipient, or another store", async () => {
+    m.enabled.mockResolvedValue(true);
+    m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: null, staffId: null, legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(false);
+    m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: null, legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
+    m.permission.mockResolvedValue({ id: "u-x", staffId: "st-elsewhere", role: "MANAGER" });
     m.staff.mockResolvedValue(null);
-    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(false);
-    m.staff.mockResolvedValue({ id: "st1" });
-    m.find.mockResolvedValue({ lineUserId: null });
-    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(false);
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(false);
     m.store.mockResolvedValue("b");
-    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(false);
-    expect(m.update).not.toHaveBeenCalled();
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(false);
+    expect(m.tx.update).not.toHaveBeenCalled();
   });
-});
 
-// HQ administrators (no staff record in the store) confirm their own LINE as themselves.
-describe("HQ administrator's own confirmation", () => {
-  it("an active HQ administrator gets a code of their own; nobody else's identity is used", async () => {
+  it("an active HQ administrator authorises as themselves; an inactive one cannot", async () => {
     m.permission.mockResolvedValue({ id: "admin-u", staffId: null, role: "ADMIN" });
     m.user.mockResolvedValue({ id: "admin-u" });
-    m.find.mockResolvedValue({ lineUserId: "U1" });
-    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(true);
-    expect(m.user).toHaveBeenCalledWith({ where: { id: "admin-u", role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
-    expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ bindingStaffId: "hq:admin-u" }) }));
-  });
-
-  it("an inactive administrator, or a store role without a staff record here, cannot confirm", async () => {
-    m.find.mockResolvedValue({ lineUserId: "U1" });
-    m.permission.mockResolvedValue({ id: "admin-u", staffId: null, role: "ADMIN" });
-    m.user.mockResolvedValue(null);
-    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(false);
-    m.permission.mockResolvedValue({ id: "mgr-u", staffId: "st-elsewhere", role: "MANAGER" });
-    m.staff.mockResolvedValue(null);
-    m.user.mockResolvedValue({ id: "mgr-u" });
-    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(false);
-    expect(m.update).not.toHaveBeenCalled();
-  });
-
-  it("a recipient confirmed as an HQ administrator can turn the report on while that administrator is active", async () => {
-    m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: "hq:admin-u", legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
-    m.tx.user.mockResolvedValue({ name: "System Admin" });
     expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(true);
-    expect(m.tx.staff).not.toHaveBeenCalled();
-    m.tx.user.mockResolvedValue(null); // no longer an active administrator
+    expect(m.user).toHaveBeenCalledWith({ where: { id: "admin-u", role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
+    expect(m.tx.update).toHaveBeenLastCalledWith(expect.objectContaining({ data: expect.objectContaining({ staffId: "hq:admin-u" }) }));
+    m.user.mockResolvedValue(null);
+    m.tx.update.mockClear();
     expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(false);
+    expect(m.tx.update).not.toHaveBeenCalled();
   });
 });

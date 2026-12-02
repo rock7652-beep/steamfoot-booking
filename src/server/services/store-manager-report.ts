@@ -123,18 +123,13 @@ export function attentionItems(r: StoreManagerReport, view: ReportView = FULL_VI
 const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: true };
 
 /**
- * The recipient's own back-office account: confirmed when that staff member's own binding code was sent from this LINE
- * (staffId), or the staff member a legacy recipient was migrated from. It must be an active staff member of this store.
- * A LINE Login account is never matched: LINE gives the Login and Messaging channels different user ids. Anything else
- * is unknown, and an unknown recipient gets no report at all.
+ * AI 數位店長日報 follows the person who turned it on for this recipient (staffId = 開啟者). Their identity and current
+ * permissions are re-checked before every send: a stopped, demoted or other-store account means no report at all.
  */
-export async function recipientReportView(storeId: string,
-  recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId?: string | null },
+export async function recipientReportView(storeId: string, recipient: { staffId: string | null },
   database = prisma, check: typeof checkPermission = checkPermission): Promise<ReportView | null> {
-  const { resolveRecipientIdentity } = await import("./manager-report-identity");
-  // The same trusted-identity rules as the recipient list and the switch (Issue #1662). An HQ administrator holds
-  // the owner permissions in any store.
-  const identity = await resolveRecipientIdentity(storeId, recipient, database);
+  const { resolveReportIdentity } = await import("./manager-report-identity");
+  const identity = await resolveReportIdentity(storeId, recipient.staffId, database);
   if (!identity) return null;
   return staffReportView(storeId, { id: identity.staffId, role: identity.role }, identity.check ?? check);
 }

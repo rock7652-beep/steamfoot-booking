@@ -115,48 +115,48 @@ describe("store manager report under each recipient's own permissions", () => {
   const grants = (codes: string[]) => vi.fn(async (_role: string, _staffId: string | null, code: string) => codes.includes(code)) as never;
   const staff = (role: string) => ({ id: "st1", user: { role } });
 
-  it("the recipient's confirmed back-office account and its existing permissions decide the view", async () => {
+  it("the person who turned the report on and their current permissions decide the view", async () => {
     vi.mocked(hasStoreFeature).mockResolvedValue(true);
     const owner = database(staff("OWNER"));
-    expect(await recipientReportView("s", { staffId: "st1", legacyStaffId: null }, owner.db,
+    expect(await recipientReportView("s", { staffId: "st1" }, owner.db,
       grants(["transaction.read", "booking.read", "wallet.read", "business_hours.manage"]))).toEqual({ revenue: true, bookings: true, plans: true, ai: true });
     expect(owner.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st1", storeId: "s", status: "ACTIVE", user: { status: "ACTIVE" } } }));
-    // A legacy recipient migrated from a staff record keeps that staff member's permissions.
+    // Without an authoriser (nobody turned it on under the current rule) there is no report, whoever the LINE belongs to.
     const legacy = database(staff("OWNER"));
-    await recipientReportView("s", { staffId: null, legacyStaffId: "st-old" }, legacy.db, grants([]));
-    expect(legacy.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st-old", storeId: "s", status: "ACTIVE", user: { status: "ACTIVE" } } }));
+    expect(await recipientReportView("s", { staffId: null }, legacy.db, grants(["booking.read"]))).toBeNull();
+    expect(legacy.findFirst).not.toHaveBeenCalled();
     // A manager with transaction.read is still not shown revenue (the dashboard shows revenue to owners only).
-    expect(await recipientReportView("s", { staffId: "st1", legacyStaffId: null }, database(staff("MANAGER")).db,
+    expect(await recipientReportView("s", { staffId: "st1" }, database(staff("MANAGER")).db,
       grants(["transaction.read", "booking.read"]))).toEqual({ revenue: false, bookings: true, plans: false, ai: false });
     // Without the store's transaction or plan feature those sections stay hidden even for the owner.
     vi.mocked(hasStoreFeature).mockResolvedValue(false);
-    expect(await recipientReportView("s", { staffId: "st1", legacyStaffId: null }, owner.db,
+    expect(await recipientReportView("s", { staffId: "st1" }, owner.db,
       grants(["transaction.read", "wallet.read"]))).toMatchObject({ revenue: false, plans: false });
   });
 
-  it("no confirmed account, or one that is not an active staff member of this store, gets no report", async () => {
+  it("no authoriser, or one that is not an active staff member of this store, gets no report", async () => {
     const lookup = database(null);
-    expect(await recipientReportView("s", { staffId: null, legacyStaffId: null }, lookup.db, grants(["booking.read"]))).toBeNull();
+    expect(await recipientReportView("s", { staffId: null }, lookup.db, grants(["booking.read"]))).toBeNull();
     expect(lookup.findFirst).not.toHaveBeenCalled();
-    expect(await recipientReportView("s", { staffId: "st-other-store", legacyStaffId: null }, lookup.db, grants(["booking.read"]))).toBeNull();
+    expect(await recipientReportView("s", { staffId: "st-other-store" }, lookup.db, grants(["booking.read"]))).toBeNull();
   });
 
-  it("an HQ administrator confirmed as themselves sees the report with the owner permissions", async () => {
+  it("an HQ administrator who turned it on sees the report with the owner permissions", async () => {
     vi.mocked(hasStoreFeature).mockResolvedValue(true);
     const findFirst = vi.fn(async () => ({ name: "System Admin" }));
     const never = vi.fn(async () => false) as never;
-    expect(await recipientReportView("s", { staffId: "hq:admin-u", legacyStaffId: null }, { user: { findFirst }, staff: { findFirst: vi.fn() } } as never, never))
+    expect(await recipientReportView("s", { staffId: "hq:admin-u" }, { user: { findFirst }, staff: { findFirst: vi.fn() } } as never, never))
       .toEqual({ revenue: true, bookings: true, plans: true, ai: true });
     expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "admin-u", role: "ADMIN", status: "ACTIVE" } }));
     // No longer an active administrator: no report.
-    expect(await recipientReportView("s", { staffId: "hq:admin-u", legacyStaffId: null },
+    expect(await recipientReportView("s", { staffId: "hq:admin-u" },
       { user: { findFirst: vi.fn(async () => null) }, staff: { findFirst: vi.fn() } } as never, never)).toBeNull();
   });
 
   it("a permission that cannot be read counts as not granted", async () => {
     vi.mocked(hasStoreFeature).mockRejectedValue(new Error("db"));
     const failing = vi.fn(async (_r: string, _s: string | null, code: string) => { if (code === "booking.read") throw new Error("db"); return true; }) as never;
-    expect(await recipientReportView("s", { staffId: "st1", legacyStaffId: null }, database(staff("OWNER")).db, failing))
+    expect(await recipientReportView("s", { staffId: "st1" }, database(staff("OWNER")).db, failing))
       .toEqual({ revenue: false, bookings: false, plans: false, ai: true });
   });
 
