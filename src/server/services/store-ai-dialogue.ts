@@ -3,6 +3,7 @@ import { z } from "zod";
 import { AI_CUSTOMER_SERVICE_INSTRUCTIONS } from "./ai-customer-service-framework";
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
+import { storeAiToolFact } from "./store-ai-tool-facts";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -22,10 +23,10 @@ export const STORE_ACTIONS_SOURCE_ID = "store-actions";
 // Which claimed operations each recorded store action can back (Codex P1): a plan-expiry change never backs
 // 「已幫您取消」. The labels are the ones written by describeStoreActions.
 const STORE_ACTION_CLAIMS: Record<string, readonly string[]> = {
-  "方案期限調整": ["延後", "處理完成"], "方案結束": ["處理完成"], "建立預約": ["預約", "安排", "處理完成"],
+  "方案期限調整": ["延後", "延期", "處理完成"], "方案結束": ["處理完成"], "建立預約": ["預約", "安排", "處理完成"],
   "取消預約": ["取消", "處理完成"], "記為未到": [],
 };
-const CLAIM_VERB = /預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排|處理完成/g;
+const CLAIM_VERB = /預約|取消|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成/g;
 type RecordedRequest = { summary: string; open: boolean };
 /** Needs recorded in earlier turns, from 「顧客的需求與處理狀態」 (requestId｜category｜summary｜status…). */
 function recordedRequests(sources: { id: string; text: string }[]): RecordedRequest[] {
@@ -74,10 +75,10 @@ const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 // Claims that a store operation already happened (the trial never executes any).
 const DONE_CLAIM = new RegExp([
   // 「已為您預約」「已經幫你取消」
-  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
+  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
   // 「已將您的預約取消了」「已把預約改期到…」: the action ends the clause (「已把您的取消需求轉給門市」 is a relay, not done).
   // The gap never spans a relay verb: 「已將您的需求轉給門市安排」 is a relay, checked by RELAY_CLAIM (Codex P2).
-  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)(?:(?!轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄|轉請|請)[^。！？\n]){0,20}?(?:預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`,
+  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)(?:(?!轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄|轉請|請)[^。！？\n]){0,20}?(?:預約|取消|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`,
 ].join("|"));
 // Claims that the customer was handed to a person or the store was told.
 // Also 「已幫您把(需求/意願…)轉給門市」 (up to 20 characters between 把 and the verb) and 「已轉請／已請門市確認」.
@@ -219,7 +220,9 @@ export function storeDialogueDomain(
 ) {
   const captured: { simulatedAction: StoreAiSimulatedAction; results: string[] } = { simulatedAction: "none", results: [] };
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
-  tools = tools.map((tool) => ({ ...tool, run: async (args) => { const out = await tool.run(args); captured.results.push(out.text); return out; } }));
+  // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
+  tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
+    run: async (args) => { const out = await tool.run(args); captured.results.push(out.text); return out; } }));
   const sources = settings.styleNote
     ? [...knowledge.sources, { id: "storePreference", title: "店家服務方式偏好", url: "", text: settings.styleNote }]
     : knowledge.sources;
@@ -252,7 +255,7 @@ export function storeDialogueDomain(
       return { text: answer.text, sourceIds: answer.sourceIds, profile };
     },
   };
-  const fallbackText = () => storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"));
+  const fallbackText = (partial: string[] = []) => storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"), partial);
   return { domain, captured, fallbackText };
 }
 
@@ -260,8 +263,16 @@ export function storeDialogueDomain(
  * Used only when no validated answer is available. It states what the tools actually did this
  * turn (never "cannot hand over" after a handover, never success after a failure).
  */
-export function storeFallbackReply(results: string[], canHandOver: boolean) {
+export function storeFallbackReply(results: string[], canHandOver: boolean, partial: string[] = []) {
   const all = results.join("\n");
+  // Partial result (AI Native Framework B): the facts the tools established, then an honest note on the rest.
+  // Only server-written fact lines (store-ai-tool-facts.ts), never a model draft.
+  if (partial.length) {
+    const rest = /"handedOver":true/.test(all) ? "其他問題門市人員接手後會協助您。"
+      : canHandOver && !/"handedOver":false/.test(all) ? "其他部分這次沒能完整回覆，可以再問我一次；需要的話也可以跟我說「找真人」。"
+      : "其他部分這次沒能完整回覆，可以再問我一次，或直接聯繫門市。";
+    return ["這次先幫您確認到：", ...partial.map((fact) => `・${fact}`), rest].join("\n");
+  }
   if (/"handedOver":true/.test(all)) return "好的，已幫您轉給門市人員，店長會盡快與您聯繫。";
   // A completed booking change outranks an earlier manager notice in the same turn (it may have closed it).
   if (/"executed":true/.test(all)) return "已為您處理完成，詳細內容可以在會員專區的預約查看。";

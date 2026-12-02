@@ -1,0 +1,106 @@
+import { parseTaiwanDateToDbDate } from "@/lib/date-utils";
+
+/**
+ * Partial-result facts (AI Native Framework B). One server-side summary per store AI tool, written once here and
+ * attached to the tools by name: when a turn ends without a validated answer, the customer still gets what the
+ * tools really established. Only structured result fields are used (never a model draft); an operation states
+ * completion only from its own `executed:true`, a request to the store only from its own recorded or notified
+ * flag, and a preview never reads as done. Unknown shapes return null (say nothing rather than guess).
+ */
+type Result = Record<string, unknown>;
+const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
+const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+const isTime = (v: unknown): v is string => typeof v === "string" && /^\d{2}:\d{2}$/.test(v);
+const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+/** 12/5（週六） — DB booking and availability dates are Taiwan dates. */
+function day(date: string) {
+  const [, m, d] = date.split("-").map(Number);
+  return `${m}/${d}（週${WEEKDAYS[parseTaiwanDateToDbDate(date).getUTCDay()]}）`;
+}
+const at = (date: unknown, time: unknown) => (isDate(date) && isTime(time) ? `${day(date)} ${time}` : null);
+const fullDate = (v: unknown) => (isDate(v) ? v.replaceAll("-", "/") : null);
+
+function parse(text: string): Result | null {
+  try {
+    const value = JSON.parse(text);
+    return value && typeof value === "object" && !Array.isArray(value) ? value as Result : null;
+  } catch { return null; }
+}
+const obj = (v: unknown): Result | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Result : null);
+
+/** A pending confirmation: nothing changed yet, the customer decides. */
+const awaiting = (r: Result, what: string | null) =>
+  r.needsCustomerConfirmation === true && what ? `${what}尚未處理，需要您確認後才會執行` : null;
+/** The store was asked (nothing changed by the AI). */
+const notified = (r: Result, what: string | null) =>
+  r.executed !== true && r.managerNotified === true ? `已通知店長${what ? `：${what}` : ""}，原預約目前維持不變，店長確認後會回覆您` : null;
+
+const SUMMARIES: Record<string, (r: Result) => string | null> = {
+  get_available_slots: (r) => {
+    if (r.error || !isDate(r.date) || !Array.isArray(r.availableSlots)) return null;
+    const slots = r.availableSlots.map(obj).filter((s): s is Result => !!s && isTime(s.time));
+    if (!slots.length) return `${day(r.date)}目前沒有可預約的時段`;
+    const shown = slots.slice(0, 8).map((s) => (count(s.seatsLeft) !== null ? `${s.time}（剩 ${s.seatsLeft} 位）` : String(s.time)));
+    return `${day(r.date)}目前可預約：${shown.join("、")}${slots.length > shown.length ? ` 等 ${slots.length} 個時段` : ""}`;
+  },
+  get_my_bookings: (r) => {
+    if (!Array.isArray(r.bookings)) return null;
+    const rows = r.bookings.map(obj).filter((b): b is Result => !!b && isDate(b.date) && isTime(b.time));
+    if (!rows.length) return "您目前沒有接下來的預約";
+    const shown = rows.slice(0, 5).map((b) => `${at(b.date, b.time)}${count(b.people) ? `（${b.people} 位）` : ""}`);
+    return `您接下來的預約：${shown.join("、")}${rows.length > shown.length ? ` 等 ${rows.length} 筆` : ""}`;
+  },
+  get_my_entitlements: (r) => {
+    if (!Array.isArray(r.plans)) return null;
+    const plans = r.plans.map(obj).filter((p): p is Result => !!p && typeof p.plan === "string" && count(p.remainingSessions) !== null);
+    const parts = plans.slice(0, 4).map((p) => `「${p.plan}」剩 ${p.remainingSessions} 堂${count(p.totalSessions) ? `（共 ${p.totalSessions} 堂）` : ""}`
+      + (fullDate(p.expiryDate) ? `，使用期限至 ${fullDate(p.expiryDate)}` : p.expiryDate === "無期限" ? "，無使用期限" : ""));
+    const credits = obj(r.makeupCredits);
+    const creditCount = count(credits?.count);
+    const creditText = creditCount ? `可用補課券 ${creditCount} 張${fullDate(credits?.earliestExpiry) ? `，最早 ${fullDate(credits?.earliestExpiry)} 到期` : ""}` : null;
+    if (!parts.length) return creditText ? `您目前沒有可使用的方案堂數；${creditText}` : "您目前沒有可使用的方案堂數";
+    return `您的方案：${parts.join("；")}${creditText ? `；${creditText}` : ""}`;
+  },
+  report_cannot_attend: (r) => {
+    const when = at(r.date, r.time);
+    const outcome = typeof r.outcome === "string" ? r.outcome.slice(0, 60) : null;
+    if (r.executed === true && when && outcome) return `已為您處理 ${when} 的預約：${outcome}`;
+    if (r.executed !== true && r.managerNotified === true && count(r.absent))
+      return `已通知店長：${when ? `${when} 的預約` : "這筆預約"}有 ${r.absent} 位無法前來，原預約目前維持不變`;
+    return notified(r, when ? `您無法前來 ${when} 的預約` : null) ?? awaiting(r, when && outcome ? `${when} 的預約依門市規則將「${outcome}」，` : null);
+  },
+  request_booking_change: (r) => (r.managerNotified === true ? "已把您的預約需求通知店長，原預約維持不變，店長確認後會回覆您" : null),
+  report_late_arrival: (r) => (r.managerNotified === true ? `已通知門市您會晚到${isTime(r.slotTime) ? `，原預約 ${r.slotTime} 維持不變` : ""}` : null),
+  book_appointment: (r) => {
+    const when = at(r.date, r.time);
+    if (r.executed === true && when) return `已為您預約 ${when}${count(r.people) ? `，${r.people} 位` : ""}`;
+    return awaiting(r, when ? `${when}${count(r.people) ? `（${r.people} 位）` : ""}的預約，` : null);
+  },
+  reschedule_booking: (r) => {
+    const to = obj(r.to);
+    const when = at(to?.date, to?.time);
+    if (r.executed === true && when) return `已將您的預約改到 ${when}`;
+    return notified(r, when ? `您想改到 ${when}` : null) ?? awaiting(r, when ? `改到 ${when}，` : null);
+  },
+  change_booking_people: (r) => {
+    const when = at(r.date, r.time);
+    if (r.executed === true && when && count(r.to)) return `已將 ${when} 的預約調整為 ${r.to} 位`;
+    return notified(r, when && count(r.to) ? `${when} 的預約想調整為 ${r.to} 位` : null)
+      ?? awaiting(r, when && count(r.to) ? `${when} 的預約調整為 ${r.to} 位，` : null);
+  },
+  move_some_people: (r) => {
+    const to = obj(r.to);
+    const when = at(to?.date, to?.time);
+    if (r.executed === true && when && count(r.moving)) return `已將 ${r.moving} 位改到 ${when}${count(r.staying) ? `，其餘 ${r.staying} 位維持原時段` : ""}`;
+    return notified(r, when && count(r.moving) ? `${r.moving} 位想改到 ${when}` : null)
+      ?? awaiting(r, when && count(r.moving) ? `${r.moving} 位改到 ${when}，` : null);
+  },
+  request_human_support: (r) => (r.handedOver === true ? "已幫您轉給門市人員，門市人員會接手這段對話" : null),
+  relay_customer_request: (r) => (r.requestRecorded === true ? "已把您的需求轉給門市，門市確認後會再與您聯繫（目前尚未確認結果）" : null),
+};
+
+/** The partial-result summary for a store AI tool, or undefined when the tool has none (e.g. knowledge reads). */
+export function storeAiToolFact(toolName: string) {
+  const summarize = SUMMARIES[toolName];
+  return summarize ? (text: string) => { const r = parse(text); return r ? summarize(r) : null; } : undefined;
+}

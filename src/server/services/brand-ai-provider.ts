@@ -32,6 +32,11 @@ export type BrandAiAnswer = {
   text: string;
   inputTokens: number | null;
   outputTokens: number | null;
+  /**
+   * Without a validated answer: what this turn's tools actually established, as server-written fact lines
+   * (AI Native Framework B "partial result"). Never model text; the domain words the reply around them.
+   */
+  partial?: string[];
 };
 /** Conservative pre-send token estimate with the default model's calibration (see ai-model-profiles). */
 export const estimatedInputTokens = (bytes: number) => estimateInputTokens(bytes, aiModelProfile("gpt-6-luna"));
@@ -125,7 +130,16 @@ export type AiDialogueTool = {
    * query budget. Anything else, including a tool that does not declare a kind, counts as an operation (fail-safe).
    */
   kind?: "query" | "operation";
+  /**
+   * Server-side fact line for a successful result, used when the turn ends without a validated answer (budget,
+   * deadline, transport or repeated validation failure). Written from the tool's structured fields only, never
+   * from a model draft; an operation states completion only from its own executed result. null: nothing to say.
+   */
+  summarize?: (resultText: string) => string | null;
 };
+/** Partial-result fact lines kept per turn; each line is capped so the reply stays short. */
+export const PARTIAL_RESULT_MAX_FACTS = 6;
+const PARTIAL_FACT_MAX_CHARS = 240;
 const TRUNCATED_NOTE = "…（內容過長，已截斷；只依以上內容回答，未列出的部分不得推測）";
 /** Never cut a result silently: the model is told that the rest is missing. */
 export function limitToolResult(text: string, max: number) {
@@ -297,6 +311,9 @@ export async function selectBrandAiAnswer(
   // successful operation, since a booking or entitlement change makes them stale (Codex P2).
   const reuse = new Map<string, { text: string; kind: "query" | "operation" }>();
   const referenceCalls = new Map<string, number>();
+  // Partial result (B): fact lines from successful tool runs. A successful operation makes earlier query facts
+  // stale (the same rule as the reuse cache), so they are dropped.
+  let facts: { tool: string; kind: "query" | "operation"; text: string }[] = [];
   // A call over its budget is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
   let mustAnswer = false;
   const referenceLeft = () => offered.some((t) => t.referenceOnly && (referenceCalls.get(t.name) ?? 0) < (t.maxCallsPerTurn ?? 1));
@@ -503,8 +520,15 @@ export async function selectBrandAiAnswer(
                 }
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
                 ok = true;
-                if (!tool.referenceOnly && toolKind(tool) === "operation")
+                if (!tool.referenceOnly && toolKind(tool) === "operation") {
                   for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
+                  facts = facts.filter((f) => f.kind !== "query");
+                }
+                if (tool.summarize) {
+                  let line: string | null = null;
+                  try { line = tool.summarize(outputText); } catch { line = null; }
+                  if (line) facts.push({ tool: tool.name, kind: tool.referenceOnly ? "query" : toolKind(tool), text: line.slice(0, PARTIAL_FACT_MAX_CHARS) });
+                }
                 reuse.set(reuseKey, { text: outputText, kind: tool.referenceOnly ? "query" : toolKind(tool) });
                 ranOk.add(tool.name);
                 toolSources.push({ id: tool.sourceId, title: tool.name, url: "", text: outputText });
@@ -629,6 +653,15 @@ export async function selectBrandAiAnswer(
       if (knowledgeChanged()) {
         fail(diagnostics.attempts, "validation", "KNOWLEDGE_CHANGED");
         return result;
+      }
+      // Degrade instead of failing (AI Core Framework §5): facts the tools established this turn are not wasted.
+      // Operations first (what changed), then the latest lookups; the outcome stays unanswered.
+      if (facts.length) {
+        const ordered = [...facts.filter((f) => f.kind === "operation"), ...facts.filter((f) => f.kind === "query")]
+          .filter((f, i, all) => all.findIndex((g) => g.text === f.text) === i).slice(0, PARTIAL_RESULT_MAX_FACTS);
+        diagnostics.route = "partial_result";
+        diagnostics.partialTools = [...new Set(ordered.map((f) => f.tool.slice(0, 40)))];
+        return { ...result, partial: ordered.map((f) => f.text) };
       }
       const fallback = domain.fallback?.(
         question,

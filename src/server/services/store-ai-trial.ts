@@ -204,20 +204,20 @@ export async function runStoreAiTrial(input: {
       diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
-        ...(diag.tools?.length ? { tools: diag.tools } : {}) } : undefined,
+        ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}) } : undefined,
     },
   });
   // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
   // text), so a fallback reply can be traced from the deployment logs without the database.
   if (answer.outcome !== "ANSWER") console.warn(JSON.stringify({ event: "store_ai_turn_not_answered", storeId: input.storeId,
-    outcome: answer.outcome, codes: diag?.failures.map((f) => f.code) ?? [], requests: diag?.requests ?? diag?.attempts ?? 0,
+    outcome: answer.outcome, route: diag?.route ?? null, codes: diag?.failures.map((f) => f.code) ?? [], requests: diag?.requests ?? diag?.attempts ?? 0,
     tools: diag?.tools?.map((t) => t.name) ?? [], maxInputBytes: diag?.maxInputBytes ?? null, latencyMs }));
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
   return {
     logId,
     outcome: answer.outcome,
     // Without a validated answer, report what the tools actually did (never the brand AI's generic reply).
-    text: answer.outcome === "ANSWER" ? answer.text : fallbackText(),
+    text: answer.outcome === "ANSWER" ? answer.text : fallbackText(answer.partial),
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
     lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
     usage: {

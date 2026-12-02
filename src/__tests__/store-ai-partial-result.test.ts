@@ -1,0 +1,100 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/db", () => ({ prisma: {} }));
+import { storeAiToolFact } from "@/server/services/store-ai-tool-facts";
+import { storeFallbackReply } from "@/server/services/store-ai-dialogue";
+
+// AI Native Framework B: when a turn ends without a validated answer, the reply is built on the server from the
+// tools' structured results only. These lock that previews never read as done and unknown shapes say nothing.
+const fact = (tool: string, result: unknown) => storeAiToolFact(tool)!(JSON.stringify(result));
+
+describe("store AI tool facts (partial result)", () => {
+  it("states lookups from their structured fields", () => {
+    expect(fact("get_available_slots", { date: "2026-12-05", weekday: "週六",
+      availableSlots: [{ time: "14:00", seatsLeft: 2 }, { time: "16:00", seatsLeft: 1 }] }))
+      .toBe("12/5（週六）目前可預約：14:00（剩 2 位）、16:00（剩 1 位）");
+    expect(fact("get_available_slots", { date: "2026-12-07", availableSlots: [], note: "公休" })).toBe("12/7（週一）目前沒有可預約的時段");
+    expect(fact("get_available_slots", { error: "DATE_OUT_OF_RANGE" })).toBeNull();
+    const many = Array.from({ length: 11 }, (_, i) => ({ time: `${String(10 + i).padStart(2, "0")}:00`, seatsLeft: 1 }));
+    expect(fact("get_available_slots", { date: "2026-12-05", availableSlots: many })).toMatch(/等 11 個時段$/);
+
+    expect(fact("get_my_bookings", { bookings: [] })).toBe("您目前沒有接下來的預約");
+    expect(fact("get_my_bookings", { bookings: [{ bookingId: "b1", date: "2026-12-05", time: "14:00", people: 2 }] }))
+      .toBe("您接下來的預約：12/5（週六） 14:00（2 位）");
+
+    // The 12/2 production case: the plan facts the customer asked for are stated even if the answer failed validation.
+    expect(fact("get_my_entitlements", {
+      plans: [{ plan: "22堂課卡", remainingSessions: 20, totalSessions: 22, expiryDate: "2027-08-27" },
+        { plan: "體驗", remainingSessions: 1, totalSessions: 3, expiryDate: "無期限" }],
+      makeupCredits: { count: 2, earliestExpiry: "2026-12-08" },
+    })).toBe("您的方案：「22堂課卡」剩 20 堂（共 22 堂），使用期限至 2027/08/27；「體驗」剩 1 堂（共 3 堂），無使用期限；可用補課券 2 張，最早 2026/12/08 到期");
+    expect(fact("get_my_entitlements", { plans: [], makeupCredits: { count: 0, earliestExpiry: null } })).toBe("您目前沒有可使用的方案堂數");
+  });
+
+  it("an operation is done only when its own result says executed; previews and failures never read as done", () => {
+    expect(fact("book_appointment", { executed: true, bookingId: "b", date: "2026-12-05", time: "14:00", people: 2 })).toBe("已為您預約 12/5（週六） 14:00，2 位");
+    expect(fact("book_appointment", { executed: false, preview: true, date: "2026-12-05", time: "14:00", people: 2 })).toBeNull();
+    expect(fact("book_appointment", { executed: false, error: "SLOT_NOT_AVAILABLE", date: "2026-12-05", time: "14:00" })).toBeNull();
+    expect(fact("book_appointment", { executed: false, needsCustomerConfirmation: true, date: "2026-12-05", time: "14:00", people: 1 }))
+      .toBe("12/5（週六） 14:00（1 位）的預約，尚未處理，需要您確認後才會執行");
+
+    expect(fact("reschedule_booking", { executed: true, from: { date: "2026-12-05", time: "14:00" }, to: { date: "2026-12-06", time: "10:00" } }))
+      .toBe("已將您的預約改到 12/6（週日） 10:00");
+    expect(fact("reschedule_booking", { executed: false, bookingChanged: false, managerNotified: true, to: { date: "2026-12-06", time: "10:00" } }))
+      .toBe("已通知店長：您想改到 12/6（週日） 10:00，原預約目前維持不變，店長確認後會回覆您");
+    expect(fact("reschedule_booking", { executed: false, preview: true, wouldNotifyManager: true, to: { date: "2026-12-06", time: "10:00" } })).toBeNull();
+    expect(fact("reschedule_booking", { executed: false, managerNotified: false, to: { date: "2026-12-06", time: "10:00" } })).toBeNull();
+
+    expect(fact("report_cannot_attend", { executed: true, date: "2026-12-05", time: "14:00", outcome: "取消預約，不扣堂" }))
+      .toBe("已為您處理 12/5（週六） 14:00 的預約：取消預約，不扣堂");
+    expect(fact("report_cannot_attend", { executed: false, error: "ALREADY_PROCESSED", status: "CANCELLED" })).toBeNull();
+    expect(fact("report_cannot_attend", { executed: false, needsCustomerConfirmation: true, date: "2026-12-05", time: "14:00", outcome: "依門市規則記為未到並扣堂" }))
+      .toContain("尚未處理，需要您確認");
+    expect(fact("report_cannot_attend", { executed: false, action: "NOTIFY_MANAGER", managerNotified: true, date: "2026-12-07", time: "14:00" }))
+      .toBe("已通知店長：您無法前來 12/7（週一） 14:00 的預約，原預約目前維持不變，店長確認後會回覆您");
+    expect(fact("report_cannot_attend", { executed: false, managerNotified: true, absent: 1, date: "2026-12-05", time: "14:00" }))
+      .toBe("已通知店長：12/5（週六） 14:00 的預約有 1 位無法前來，原預約目前維持不變");
+
+    expect(fact("change_booking_people", { executed: true, date: "2026-12-05", time: "14:00", from: 2, to: 3 })).toBe("已將 12/5（週六） 14:00 的預約調整為 3 位");
+    expect(fact("move_some_people", { executed: true, to: { date: "2026-12-06", time: "10:00" }, moving: 1, staying: 1 }))
+      .toBe("已將 1 位改到 12/6（週日） 10:00，其餘 1 位維持原時段");
+    expect(fact("move_some_people", { executed: false, error: "FAILED", to: { date: "2026-12-06", time: "10:00" }, moving: 1 })).toBeNull();
+  });
+
+  it("requests to the store are stated only from their own recorded or notified result", () => {
+    expect(fact("request_human_support", { handedOver: true })).toContain("已幫您轉給門市人員");
+    expect(fact("request_human_support", { handedOver: false })).toBeNull();
+    expect(fact("relay_customer_request", { requestRecorded: true, managerNotified: false })).toContain("目前尚未確認結果");
+    expect(fact("relay_customer_request", { requestRecorded: false, error: "FAILED" })).toBeNull();
+    expect(fact("request_booking_change", { bookingChanged: false, managerNotified: false })).toBeNull();
+    expect(fact("report_late_arrival", { managerNotified: true, slotTime: "14:00" })).toBe("已通知門市您會晚到，原預約 14:00 維持不變");
+  });
+
+  it("knowledge reads and unknown tools have no summary; malformed results say nothing", () => {
+    expect(storeAiToolFact("get_store_knowledge")).toBeUndefined();
+    expect(storeAiToolFact("unknown_tool")).toBeUndefined();
+    expect(storeAiToolFact("get_my_bookings")!("not json")).toBeNull();
+    expect(storeAiToolFact("get_my_bookings")!("[]")).toBeNull();
+    expect(fact("get_my_entitlements", { plans: "x" })).toBeNull();
+  });
+});
+
+describe("store reply with a partial result", () => {
+  it("lists the facts, then says honestly that the rest was not completed", () => {
+    const text = storeFallbackReply([], true, ["您的方案：「22堂課卡」剩 20 堂"]);
+    expect(text).toBe("這次先幫您確認到：\n・您的方案：「22堂課卡」剩 20 堂\n其他部分這次沒能完整回覆，可以再問我一次；需要的話也可以跟我說「找真人」。");
+    expect(text).not.toMatch(/已為您處理完成|需要再確認/);
+  });
+
+  it("after a handover the rest is left to the store; a refused handover is not offered again", () => {
+    expect(storeFallbackReply([JSON.stringify({ handedOver: true })], true, ["已幫您轉給門市人員，門市人員會接手這段對話"]))
+      .toMatch(/門市人員接手後會協助您。$/);
+    expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true, ["您目前沒有接下來的預約"])).not.toContain("找真人");
+    expect(storeFallbackReply([], false, ["您目前沒有接下來的預約"])).toContain("直接聯繫門市");
+  });
+
+  it("without facts the earlier fallback is unchanged", () => {
+    expect(storeFallbackReply([JSON.stringify({ executed: true })], true)).toContain("已為您處理完成");
+    expect(storeFallbackReply([], true, [])).toContain("找真人");
+  });
+});
