@@ -1017,6 +1017,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
     channel, outcome, createdAt: at, diagnostics } });
   await log("LINE", "ANSWER", noon(yesterday), { image: true, completed: { booking_cancelled: 1 } });
   await log("LINE", "ERROR", noon(yesterday), { completed: { request_relayed: 1, unknown_work: 9 } });
+  await log("LINE", "ANSWER", noon(yesterday), { delivered: false, completed: { booking_cancelled: 1 } }); // answered, but not delivered
   await log("TRIAL", "ANSWER", noon(yesterday), { completed: { booking_created: 1 } }); // store trial, not customers
   await log("LINE", "ANSWER", noon(today), { completed: { booking_created: 1 } }); // today, not yesterday
 
@@ -1028,7 +1029,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
     today: { date: today, bookings: 2, people: 4, openSlots: slots.length },
     requests: { open: 2, stale: 1 },
     expiringPlans: { count: 1, earliest: addTaiwanDuration(today, 3, "DAY") },
-    ai: { turns: 2, answered: 1, images: 1, completed: { booking_cancelled: 1, request_relayed: 1 } },
+    ai: { turns: 3, answered: 1, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 } },
   });
   expect(report.attention).toEqual(expect.arrayContaining(["1 筆顧客需求超過 24 小時尚未處理", "昨天有 1 輪 AI 對話未能完整回答，顧客收到的是部分結果或轉介說明"]));
   // A store whose AI is off keeps the previous digest (no report).

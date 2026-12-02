@@ -17,7 +17,7 @@ const base: StoreManagerReport = {
   today: { date: "2026-12-02", bookings: 8, people: 11, openSlots: 6, nextOpenSlots: ["14:00", "15:00", "16:00"] },
   requests: { open: 3, stale: 1 },
   expiringPlans: { count: 2, earliest: "2026-12-05" },
-  ai: { turns: 25, answered: 23, images: 3, completed: { booking_cancelled: 1, request_relayed: 2, human_handoff: 1 } },
+  ai: { turns: 25, answered: 23, undelivered: 0, images: 3, completed: { booking_cancelled: 1, request_relayed: 2, human_handoff: 1 } },
   attention: [],
 };
 
@@ -30,7 +30,7 @@ describe("store manager report", () => {
       "今日（12/2）：待到店預約 8 筆（11 人）｜可預約時段 6 個（14:00、15:00、16:00 等）",
       "顧客需求：待處理 3 筆（超過 24 小時 1 筆）",
       "方案到期：7 天內 2 位（最早 12/5）",
-      "AI 數位管家昨日：回覆 25 輪（完整回答 23 輪，含圖片 3 張）；完成 取消預約 1、轉達顧客需求 2、轉接真人 1",
+      "AI 數位管家昨日：處理 25 輪（完整回答並送達 23 輪，含圖片 3 張）；完成 取消預約 1、轉達顧客需求 2、轉接真人 1",
       "",
       "值得注意：",
       "・1 筆顧客需求超過 24 小時尚未處理",
@@ -43,6 +43,12 @@ describe("store manager report", () => {
     const unknown = { ...base, today: { ...base.today, bookings: 0, openSlots: null, nextOpenSlots: [] } };
     expect(formatStoreManagerReport(unknown)[2]).toBe("今日（12/2）：待到店預約 0 筆（11 人）｜可預約時段暫時無法取得");
     expect(attentionItems(unknown).some((item) => item.includes("可預約時段"))).toBe(false);
+  });
+
+  it("a reply LINE did not deliver is not counted as answered (Codex P2)", () => {
+    const failed = { ...base, ai: { ...base.ai, answered: 22, undelivered: 1 } };
+    expect(formatStoreManagerReport(failed)[5]).toContain("完整回答並送達 22 輪，未送達 1 則");
+    expect(attentionItems(failed)).toEqual(expect.arrayContaining(["昨天有 1 則 AI 回覆未能送達顧客", "昨天有 2 輪 AI 對話未能完整回答，顧客收到的是部分結果或轉介說明"]));
   });
 
   it("attention items appear only when their own number says so", () => {
