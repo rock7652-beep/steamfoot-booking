@@ -788,7 +788,7 @@ it.skipIf(!enabled)("H: the AI sees what the store executed after a request, wit
   expect(replies.at(-1)!.text).toBe(done);
   const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
   const actions = knowledge.find((s) => s.id === "store-actions")!.text;
-  expect(actions).toContain("系統已執行｜方案「10堂」使用期限由 2026-12-29 調整為 2027-01-28");
+  expect(actions).toContain("系統已執行｜方案期限調整｜方案「10堂」使用期限由 2026-12-29 調整為 2027-01-28");
   expect(actions).toContain("不是全店規則");
   const requests = knowledge.find((s) => s.id === "customer-requests")!.text;
   expect(requests).toContain(`requestId ${requestId}`);
@@ -821,6 +821,11 @@ it.skipIf(!enabled)("H: older expiry audits and staff booking actions become fac
   await prisma.auditLog.create({ data: { actorUserId: "owner-u", targetType: "CustomerPlanWallet", targetId: "wallet-a", action: "EDIT_EXPIRY",
     beforeJson: { expiryDate: "2026-12-01", status: "ACTIVE" }, afterJson: { expiryDate: "2026-12-31", status: "ACTIVE", direction: "EXTEND", reason: "私下約定" } } });
   await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "STAFF", storeId: STORE, targetType: "Booking", targetId: "bk-h", action: "CANCEL" } });
+  // A store-created booking that was later rescheduled: the creation states the time recorded at creation (Codex P2),
+  // or no time when the audit has none.
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "Booking", targetId: "bk-h",
+    action: "CREATE", afterJson: { bookingDate: "2026-11-20", slotTime: "10:00" } } });
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "Booking", targetId: "bk-h", action: "CREATE" } });
   // Older than the 30-day window, and an unrelated action type.
   await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "CustomerPlanWallet", targetId: "wallet-a",
     action: "CARD_EXPIRY", beforeJson: { expiresAt: "2026-01-01T00:00:00.000Z" }, afterJson: { result: { expiresAt: "2026-02-01T00:00:00.000Z" } },
@@ -832,7 +837,9 @@ it.skipIf(!enabled)("H: older expiry audits and staff booking actions become fac
   expect(texts.some((t) => t.startsWith("門市取消了 "))).toBe(true);
   expect(texts.join()).not.toContain("2026-02-01");
   expect(texts.join()).not.toContain("私下約定");
-  expect(facts).toHaveLength(2);
+  expect(texts).toContainEqual("門市為您建立 2026-11-20 10:00 的預約");
+  expect(texts).toContainEqual("門市為您建立了一筆預約");
+  expect(facts).toHaveLength(4);
   // Another store's member sees nothing of this store.
   expect(await recentStoreActionsForCustomer({ storeId: "other-store", customerId: "cust-a", database: prisma })).toEqual([]);
 });

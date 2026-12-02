@@ -73,11 +73,16 @@ export async function recentStoreActionsForCustomer(input: {
       const { from, to } = planExpiry(row.action, obj(row.beforeJson), obj(row.afterJson));
       if (from && to && from !== to) facts.push({ at: row.createdAt, kind: "PLAN_EXPIRY_CHANGED", text: `方案「${plan}」使用期限由 ${from} 調整為 ${to}` });
     } else {
-      const when = booking.get(row.targetId ?? "");
+      const current = booking.get(row.targetId ?? "");
       const kind = BOOKING_ACTIONS[row.action];
-      if (!when || !kind) continue;
-      const text = kind === "BOOKING_CREATED_BY_STORE" ? `門市為您建立 ${when} 的預約`
-        : kind === "BOOKING_CANCELLED_BY_STORE" ? `門市取消了 ${when} 的預約` : `${when} 的預約記為未到`;
+      if (!current || !kind) continue;
+      // A booking can be rescheduled after it was created, so a creation only states the date and time recorded in
+      // its own audit; without them it states no time (Codex P2). Cancelled or no-show bookings no longer move, so
+      // their current date and time are the ones at that event.
+      const after = obj(row.afterJson);
+      const createdAt = day(after?.bookingDate) && typeof after?.slotTime === "string" ? `${day(after?.bookingDate)} ${after.slotTime}` : null;
+      const text = kind === "BOOKING_CREATED_BY_STORE" ? (createdAt ? `門市為您建立 ${createdAt} 的預約` : "門市為您建立了一筆預約")
+        : kind === "BOOKING_CANCELLED_BY_STORE" ? `門市取消了 ${current} 的預約` : `${current} 的預約記為未到`;
       facts.push({ at: row.createdAt, kind, text });
     }
     if (facts.length >= MAX_FACTS) break;
@@ -86,8 +91,13 @@ export async function recentStoreActionsForCustomer(input: {
 }
 
 /** Plain text for the AI: each fact is something the system executed, for this member only. */
+/** The kind of each executed action, in words; the claim check matches a claimed operation to these (Codex P1). */
+export const STORE_ACTION_LABELS: Record<StoreActionKind, string> = {
+  PLAN_EXPIRY_CHANGED: "方案期限調整", PLAN_CLOSED: "方案結束", BOOKING_CREATED_BY_STORE: "建立預約",
+  BOOKING_CANCELLED_BY_STORE: "取消預約", BOOKING_NO_SHOW: "記為未到",
+};
 export function describeStoreActions(facts: StoreActionFact[]) {
-  return facts.map((f) => `- ${formatTWDateTime(f.at)}｜系統已執行｜${f.text}`).join("\n");
+  return facts.map((f) => `- ${formatTWDateTime(f.at)}｜系統已執行｜${STORE_ACTION_LABELS[f.kind]}｜${f.text}`).join("\n");
 }
 
 export function storeActionSources(facts: StoreActionFact[]) {

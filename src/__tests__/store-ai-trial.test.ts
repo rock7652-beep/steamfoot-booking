@@ -387,7 +387,7 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
   const doneRequest = { id: "customer-requests", title: "顧客的需求與處理狀態", url: "",
     text: "- requestId r1｜其他｜詢問課卡能否延期｜需求狀態：門市已結案（已完成，不再更新此需求）" };
   const storeActions = { id: "store-actions", title: "門市近期為這位會員處理的事項", url: "",
-    text: "- 2026-12-02 08:18｜系統已執行｜方案「10堂」使用期限由 2026-12-29 調整為 2027-01-28" };
+    text: "- 2026-12-02 08:18｜系統已執行｜方案期限調整｜方案「10堂」使用期限由 2026-12-29 調整為 2027-01-28" };
 
   it("a completed store action from the system records backs 「已處理完成」; without it the claim is rejected", async () => {
     const { parseStoreDialogue } = await import("@/server/services/store-ai-dialogue");
@@ -395,6 +395,17 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
     expect(() => parseStoreDialogue(answer(done, { sourceIds: [] }), [...base, openRequest], "我需要做什麼", true)).toThrow("OPERATION_CLAIM");
     expect(parseStoreDialogue(answer(done, { sourceIds: ["store-actions"] }), [...base, openRequest, storeActions], "我需要做什麼", true))
       .toMatchObject({ text: done });
+  });
+
+  it("a recorded action backs only a claim of the same kind: an expiry change never backs 「已幫您取消」 (Codex P1)", async () => {
+    const { parseStoreDialogue } = await import("@/server/services/store-ai-dialogue");
+    const cancelled = "已幫您取消明天的預約。";
+    expect(() => parseStoreDialogue(answer(cancelled, { sourceIds: [] }), [...base, storeActions], "取消明天", true)).toThrow("OPERATION_CLAIM");
+    const cancelRecord = { ...storeActions, text: "- 2026-12-02 09:00｜系統已執行｜取消預約｜門市取消了 2026-12-03 14:00 的預約" };
+    expect(parseStoreDialogue(answer(cancelled, { sourceIds: [] }), [...base, cancelRecord], "取消好了嗎", true)).not.toBeNull();
+    // One unbacked operation among several is still rejected.
+    expect(() => parseStoreDialogue(answer("已幫您延後期限，也已為您預約週五。", { sourceIds: [] }), [...base, storeActions], "好", true))
+      .toThrow("OPERATION_CLAIM");
   });
 
   it("a need recorded in an earlier turn backs 「已轉給門市」; an open one also backs a person's later reply", async () => {

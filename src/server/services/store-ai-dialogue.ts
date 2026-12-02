@@ -19,6 +19,21 @@ const answerSchema = z.object({
 
 /** Context source holding the store's executed actions for this member (Human-AI Context Sharing, H). */
 export const STORE_ACTIONS_SOURCE_ID = "store-actions";
+// Which claimed operations each recorded store action can back (Codex P1): a plan-expiry change never backs
+// 「已幫您取消」. The labels are the ones written by describeStoreActions.
+const STORE_ACTION_CLAIMS: Record<string, readonly string[]> = {
+  "方案期限調整": ["延後", "處理完成"], "方案結束": ["處理完成"], "建立預約": ["預約", "安排", "處理完成"],
+  "取消預約": ["取消", "處理完成"], "記為未到": [],
+};
+const CLAIM_VERB = /預約|取消|改期|延後|發放|發送|扣除|扣堂|退款|登記|安排|處理完成/g;
+/** Every operation the text claims as done is backed by a recorded store action of the same kind. */
+function claimsBackedByStoreActions(text: string, sources: { id: string; text: string }[]) {
+  const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
+  const allowed = new Set(Object.entries(STORE_ACTION_CLAIMS).filter(([label]) => records.includes(`｜${label}｜`)).flatMap(([, verbs]) => verbs));
+  const claimed = [...text.matchAll(new RegExp(DONE_CLAIM.source, "g"))]
+    .map((m) => [...m[0].matchAll(CLAIM_VERB)].at(-1)?.[0]).filter((v): v is string => Boolean(v));
+  return claimed.length > 0 && claimed.every((verb) => allowed.has(verb));
+}
 
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
 const URL = /https?:\/\/[^\s)）」』]+/g;
@@ -128,8 +143,8 @@ export function parseStoreDialogue(
   // A "done" claim needs evidence: a store-work tool that actually executed in this turn, or the store's own
   // executed actions from the system records (H). A manager notice is not store work: "已通知門市" is not a
   // DONE_CLAIM, and it never backs one.
-  const executed = sources.some((s) => (s.id === "tool-booking-change" && /"executed":true/.test(s.text)) || s.id === STORE_ACTIONS_SOURCE_ID);
-  if (!executed && DONE_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
+  const executed = sources.some((s) => s.id === "tool-booking-change" && /"executed":true/.test(s.text));
+  if (!executed && DONE_CLAIM.test(text) && !claimsBackedByStoreActions(text, sources)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
   if (!relayed && !recordedBefore && RELAY_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
