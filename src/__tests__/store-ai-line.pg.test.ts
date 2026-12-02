@@ -1102,6 +1102,35 @@ it.skipIf(!enabled)("E: the daily report is its own opt-in notification, shown u
   }
 });
 
+it.skipIf(!enabled)("E: an HQ administrator without a staff record confirms their own LINE and receives the report", async () => {
+  const { bindStoreLineNotificationRecipient } = await import("@/server/services/store-line-notification-binding");
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const { notifyStoreManagerOnLine } = await import("@/server/services/store-manager-line-notifications");
+  await seed();
+  const push = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  try {
+    await prisma.user.create({ data: { id: "admin-u", email: "hq@example.invalid", name: "System Admin", role: "ADMIN" } });
+    await prisma.storeLineNotificationRecipient.create({ data: { id: "r-hq", storeId: STORE, displayName: "總部", roleLabel: "店主", lineUserId: "U-hq",
+      linkedAt: new Date(), isActive: true, preferences: { managerReport: true }, bindingCode: "DDDDDDDDDD",
+      bindingCodeExpiresAt: new Date(Date.now() + 3_600_000), bindingStaffId: "hq:admin-u" } });
+    // Only the LINE already bound here can use the administrator's own code.
+    expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-other", bindingCode: "DDDDDDDDDD" })).reply).toContain("已是本店通知人員");
+    expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-hq", bindingCode: "DDDDDDDDDD" })).reply).toContain("已確認");
+    expect(await prisma.storeLineNotificationRecipient.findUnique({ where: { id: "r-hq" } })).toMatchObject({ staffId: "hq:admin-u", bindingStaffId: null });
+    const report = await buildStoreManagerReport(STORE);
+    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-hq", storeId: STORE, storeSlug: STORE, report });
+    const body = (await prisma.managerNotificationLog.findFirst({ where: { recipientId: "r-hq", eventKey: "report-hq" } }))?.renderedBody;
+    expect(body).toMatch(/^📊 AI 數位店長日報/);
+    expect(body).toMatch(/營收 NT\$/);
+    // No longer an administrator: nothing is sent.
+    await prisma.user.update({ where: { id: "admin-u" }, data: { role: "MANAGER" } });
+    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-hq-2", storeId: STORE, storeSlug: STORE, report });
+    expect(await prisma.managerNotificationLog.count({ where: { eventKey: "report-hq-2" } })).toBe(0);
+  } finally {
+    push.mockRestore();
+  }
+});
+
 it.skipIf(!enabled)("E: a staff member's own code sent from the LINE confirms the recipient's back-office account", async () => {
   const { bindStoreLineNotificationRecipient } = await import("@/server/services/store-line-notification-binding");
   await seed();

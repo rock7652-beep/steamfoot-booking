@@ -130,11 +130,11 @@ const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: 
  */
 export async function recipientReportView(storeId: string, recipient: { staffId: string | null; legacyStaffId: string | null },
   database = prisma, check: typeof checkPermission = checkPermission): Promise<ReportView | null> {
-  const staffId = recipient.staffId ?? recipient.legacyStaffId;
-  if (!staffId) return null;
-  const staff = await database.staff.findFirst({ where: { id: staffId, storeId, status: "ACTIVE" }, select: { id: true, user: { select: { role: true } } } });
-  if (!staff) return null;
-  return staffReportView(storeId, { id: staff.id, role: staff.user.role }, check);
+  const { resolveReportIdentity } = await import("./manager-report-identity");
+  // An HQ administrator confirmed as themselves (`hq:<User id>`) holds the owner permissions in any store.
+  const identity = await resolveReportIdentity(storeId, recipient.staffId ?? recipient.legacyStaffId, database);
+  if (!identity) return null;
+  return staffReportView(storeId, { id: identity.staffId, role: identity.role }, identity.check ?? check);
 }
 
 /** The report sections one back-office user may see in this store, from their existing role and permissions. */

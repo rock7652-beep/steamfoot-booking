@@ -24,11 +24,10 @@ async function requireStore(expectedStoreId?: string) {
   return (await requireStoreActor(expectedStoreId)).storeId;
 }
 
-/** The acting back-office staff member of this store (active), or null (e.g. HQ acting on a store). */
-async function actorStaffId(storeId: string, user: { staffId?: string | null }) {
-  if (!user.staffId) return null;
-  const staff = await prisma.staff.findFirst({ where: { id: user.staffId, storeId, status: "ACTIVE" }, select: { id: true } });
-  return staff?.id ?? null;
+/** The acting person's own identity in this store: their staff record here, or themselves as an HQ administrator. */
+async function actorStaffId(storeId: string, user: { id?: string | null; role?: string | null; staffId?: string | null }) {
+  const { actorReportIdentity } = await import("@/server/services/manager-report-identity");
+  return actorReportIdentity(storeId, user);
 }
 
 async function requireStoreActor(expectedStoreId?: string) {
@@ -75,9 +74,9 @@ export async function listStoreLineNotificationRecipients() {
   // Binding codes are never listed: a code proves its issuer's back-office identity, so only the person who
   // generates it receives it (from the create / resume / confirm action) (Codex P1).
   // The confirmed back-office account's name (AI 數位店長日報 follows that account's permissions).
+  const { resolveReportIdentity } = await import("@/server/services/manager-report-identity");
   const ids = [...new Set(rows.flatMap((row) => row.staffId ?? row.legacyStaffId ?? []))];
-  const staff = ids.length ? await prisma.staff.findMany({ where: { id: { in: ids }, storeId, status: "ACTIVE" }, select: { id: true, displayName: true } }) : [];
-  const names = new Map(staff.map((s) => [s.id, s.displayName]));
+  const names = new Map(await Promise.all(ids.map(async (id) => [id, (await resolveReportIdentity(storeId, id))?.name ?? null] as const)));
   return rows.map(({ staffId, ...row }) => ({ ...row, staffName: names.get(staffId ?? row.legacyStaffId ?? "") ?? null }));
 }
 
@@ -147,7 +146,7 @@ export async function confirmStoreLineNotificationRecipientStaff(id:string,expec
     z.string().min(1).max(100).parse(id);
     const {storeId,user}=await requireStoreActor(expectedStoreId);
     const bindingStaffId=await actorStaffId(storeId,user);
-    if(!bindingStaffId)throw new AppError("FORBIDDEN","請以本人的門市後台帳號操作");
+    if(!bindingStaffId)throw new AppError("FORBIDDEN","請以本人的後台帳號（本店人員或總部管理者）操作");
     const basicId=getLineConfigForStore(storeId).expectedBasicId;
     if(!basicId)throw new AppError("BUSINESS_RULE","此分店尚未完成 LINE 官方帳號設定");
     const recipient=await prisma.storeLineNotificationRecipient.findFirst({where:{id,storeId},select:{lineUserId:true}});
@@ -251,9 +250,9 @@ export async function setManagerNotificationPreference(id: string, key: string, 
       if (enabled && key === "managerReport") {
         const { storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
         if (!(await storeManagerReportEnabled(storeId).catch(() => false))) throw new AppError("BUSINESS_RULE", "本店尚未啟用 AI 數位管家，無法開啟 AI 數位店長日報");
-        const staffId = recipient.staffId ?? recipient.legacyStaffId;
-        const staff = staffId ? await tx.staff.findFirst({ where: { id: staffId, storeId, status: "ACTIVE" }, select: { id: true } }) : null;
-        if (!staff) throw new AppError("BUSINESS_RULE", "請先以本人的後台帳號確認此 LINE，才能接收 AI 數位店長日報");
+        const { resolveReportIdentity } = await import("@/server/services/manager-report-identity");
+        const identity = await resolveReportIdentity(storeId, recipient.staffId ?? recipient.legacyStaffId, tx as typeof prisma);
+        if (!identity) throw new AppError("BUSINESS_RULE", "請先以本人的後台帳號確認此 LINE，才能接收 AI 數位店長日報");
       }
       const preferences = managerPreferences(recipient.preferences, recipient.sameDayBookingEnabled);
       await tx.storeLineNotificationRecipient.update({ where: { id }, data: {

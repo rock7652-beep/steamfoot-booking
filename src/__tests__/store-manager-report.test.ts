@@ -141,6 +141,18 @@ describe("store manager report under each recipient's own permissions", () => {
     expect(await recipientReportView("s", { staffId: "st-other-store", legacyStaffId: null }, lookup.db, grants(["booking.read"]))).toBeNull();
   });
 
+  it("an HQ administrator confirmed as themselves sees the report with the owner permissions", async () => {
+    vi.mocked(hasStoreFeature).mockResolvedValue(true);
+    const findFirst = vi.fn(async () => ({ name: "System Admin" }));
+    const never = vi.fn(async () => false) as never;
+    expect(await recipientReportView("s", { staffId: "hq:admin-u", legacyStaffId: null }, { user: { findFirst }, staff: { findFirst: vi.fn() } } as never, never))
+      .toEqual({ revenue: true, bookings: true, plans: true, ai: true });
+    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "admin-u", role: "ADMIN", status: "ACTIVE" } }));
+    // No longer an active administrator: no report.
+    expect(await recipientReportView("s", { staffId: "hq:admin-u", legacyStaffId: null },
+      { user: { findFirst: vi.fn(async () => null) }, staff: { findFirst: vi.fn() } } as never, never)).toBeNull();
+  });
+
   it("a permission that cannot be read counts as not granted", async () => {
     vi.mocked(hasStoreFeature).mockRejectedValue(new Error("db"));
     const failing = vi.fn(async (_r: string, _s: string | null, code: string) => { if (code === "booking.read") throw new Error("db"); return true; }) as never;

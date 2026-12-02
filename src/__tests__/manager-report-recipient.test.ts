@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ permission: vi.fn(), store: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), enabled: vi.fn(),
-  tx: { queryRaw: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn() } }));
+const m = vi.hoisted(() => ({ permission: vi.fn(), store: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn(), enabled: vi.fn(),
+  tx: { queryRaw: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn() } }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: m.permission }));
 vi.mock("@/lib/store", () => ({ getActiveStoreForRead: m.store }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: async () => "steamfoot" }));
@@ -10,9 +10,9 @@ vi.mock("@/server/services/manager-notification-delivery", () => ({ migrateManag
 vi.mock("@/server/services/store-manager-report", () => ({ storeManagerReportEnabled: m.enabled }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {
-  storeLineNotificationRecipient: { findFirst: m.find, updateMany: m.update }, staff: { findFirst: m.staff },
+  storeLineNotificationRecipient: { findFirst: m.find, updateMany: m.update }, staff: { findFirst: m.staff }, user: { findFirst: m.user },
   $transaction: async (fn: (tx: unknown) => unknown) => fn({ $queryRaw: m.tx.queryRaw,
-    storeLineNotificationRecipient: { findFirst: m.tx.find, update: m.tx.update }, staff: { findFirst: m.tx.staff } }),
+    storeLineNotificationRecipient: { findFirst: m.tx.find, update: m.tx.update }, staff: { findFirst: m.tx.staff }, user: { findFirst: m.tx.user } }),
 } }));
 import { confirmStoreLineNotificationRecipientStaff, setManagerNotificationPreference } from "@/server/actions/store-line-notification-recipients";
 import { managerNotificationOptions, managerPreferences } from "@/lib/manager-notification-preferences";
@@ -27,7 +27,7 @@ beforeEach(() => {
   m.update.mockResolvedValue({ count: 1 });
   m.enabled.mockResolvedValue(true);
   m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: "st1", legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
-  m.tx.staff.mockResolvedValue({ id: "st1" });
+  m.tx.staff.mockResolvedValue({ id: "st1", displayName: "店主", user: { role: "OWNER" } });
 });
 
 describe("AI store manager report preference", () => {
@@ -75,5 +75,38 @@ describe("confirm the recipient's own back-office account", () => {
     m.store.mockResolvedValue("b");
     expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(false);
     expect(m.update).not.toHaveBeenCalled();
+  });
+});
+
+// HQ administrators (no staff record in the store) confirm their own LINE as themselves.
+describe("HQ administrator's own confirmation", () => {
+  it("an active HQ administrator gets a code of their own; nobody else's identity is used", async () => {
+    m.permission.mockResolvedValue({ id: "admin-u", staffId: null, role: "ADMIN" });
+    m.user.mockResolvedValue({ id: "admin-u" });
+    m.find.mockResolvedValue({ lineUserId: "U1" });
+    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(true);
+    expect(m.user).toHaveBeenCalledWith({ where: { id: "admin-u", role: "ADMIN", status: "ACTIVE" }, select: { id: true } });
+    expect(m.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ bindingStaffId: "hq:admin-u" }) }));
+  });
+
+  it("an inactive administrator, or a store role without a staff record here, cannot confirm", async () => {
+    m.find.mockResolvedValue({ lineUserId: "U1" });
+    m.permission.mockResolvedValue({ id: "admin-u", staffId: null, role: "ADMIN" });
+    m.user.mockResolvedValue(null);
+    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(false);
+    m.permission.mockResolvedValue({ id: "mgr-u", staffId: "st-elsewhere", role: "MANAGER" });
+    m.staff.mockResolvedValue(null);
+    m.user.mockResolvedValue({ id: "mgr-u" });
+    expect((await confirmStoreLineNotificationRecipientStaff("r", "a")).success).toBe(false);
+    expect(m.update).not.toHaveBeenCalled();
+  });
+
+  it("a recipient confirmed as an HQ administrator can turn the report on while that administrator is active", async () => {
+    m.tx.find.mockResolvedValue({ id: "r", isActive: true, lineUserId: "U1", staffId: "hq:admin-u", legacyStaffId: null, preferences: {}, sameDayBookingEnabled: false });
+    m.tx.user.mockResolvedValue({ name: "System Admin" });
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(true);
+    expect(m.tx.staff).not.toHaveBeenCalled();
+    m.tx.user.mockResolvedValue(null); // no longer an active administrator
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(false);
   });
 });
