@@ -70,10 +70,10 @@ export async function listStoreLineNotificationRecipients() {
       legacyStaffId: true,
       staffId: true,
       linkedAt: true,
-      bindingCode: true,
-      bindingCodeExpiresAt: true,
     },
   });
+  // Binding codes are never listed: a code proves its issuer's back-office identity, so only the person who
+  // generates it receives it (from the create / resume / confirm action) (Codex P1).
   // The confirmed back-office account's name (AI 數位店長日報 follows that account's permissions).
   const ids = [...new Set(rows.flatMap((row) => row.staffId ?? row.legacyStaffId ?? []))];
   const staff = ids.length ? await prisma.staff.findMany({ where: { id: { in: ids }, storeId, status: "ACTIVE" }, select: { id: true, displayName: true } }) : [];
@@ -128,7 +128,8 @@ export async function resumeStoreLineNotificationRecipient(id:string,expectedSto
     // The person continuing the binding now owns the code (it is their own LINE they open).
     const bindingStaffId=await actorStaffId(storeId,user);
     let bindingCode=recipient.bindingCode;
-    const fresh=!bindingCode||!recipient.bindingCodeExpiresAt||recipient.bindingCodeExpiresAt<=new Date();
+    // A new owner always gets a new code, so a link issued to someone else can never confirm this person (Codex P1).
+    const fresh=!bindingCode||!recipient.bindingCodeExpiresAt||recipient.bindingCodeExpiresAt<=new Date()||recipient.bindingStaffId!==bindingStaffId;
     if(fresh)bindingCode=randomBytes(5).toString("hex").toUpperCase();
     const updated=await prisma.storeLineNotificationRecipient.updateMany({where:{id,storeId,lineUserId:null,linkedAt:null,bindingCode:recipient.bindingCode},
       data:{bindingStaffId,...(fresh?{bindingCode,bindingCodeExpiresAt:new Date(Date.now()+24*60*60*1000)}:{})}});
