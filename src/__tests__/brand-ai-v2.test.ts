@@ -456,6 +456,20 @@ describe("AI Native Framework B: partial result when the turn ends without a val
     expect(answer.partial).toEqual(["已為您預約 12/5（週六） 14:00"]);
   });
 
+  it("a refused or previewed operation keeps the facts already retrieved (Codex P2)", async () => {
+    const refusing = tool("book", { summarize: () => ({ text: "", done: false }) }); // e.g. ALREADY_BOOKED: no fact, no change
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, refusing] };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["book", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(answer.partial).toEqual(["12/5（週六）目前可預約：14:00"]);
+    // An operation that cannot say whether it changed anything is treated as a change.
+    const silent = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, tool("other")] };
+    const again = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(calls(["other", {}]))
+      .mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    expect((await selectBrandAiAnswer("你好", env, again, async () => true, emptyBrandProfile, undefined, silent)).partial).toBeUndefined();
+  });
+
   it("a reused identical call adds no duplicate fact; a tool without a summary adds none", async () => {
     const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots, tool("knowledge", { referenceOnly: true })] };
     const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}], ["knowledge", {}])).mockResolvedValueOnce(calls(["slots", {}]))

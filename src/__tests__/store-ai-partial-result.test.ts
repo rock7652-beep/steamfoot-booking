@@ -87,6 +87,9 @@ describe("store AI tool facts (partial result)", () => {
     expect(storeAiToolFact("request_booking_change")!(JSON.stringify({ bookingId: "b1", bookingChanged: false, managerNotified: true })))
       .toMatchObject({ subject: "booking:b1", done: false });
     expect(storeAiToolFact("get_my_bookings")!(JSON.stringify({ bookings: [] }))).not.toHaveProperty("subject");
+    // A refusal changes nothing (lookups stay valid); a completed change without wordable fields still counts as a change.
+    expect(storeAiToolFact("book_appointment")!(JSON.stringify({ executed: false, error: "ALREADY_BOOKED", bookingId: "b1" }))).toBeNull();
+    expect(storeAiToolFact("book_appointment")!(JSON.stringify({ executed: true }))).toEqual({ text: "", done: true });
     expect(storeAiToolFact("get_my_bookings")!("[]")).toBeNull();
     expect(fact("get_my_entitlements", { plans: "x" })).toBeNull();
   });

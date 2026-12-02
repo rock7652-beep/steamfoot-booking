@@ -526,14 +526,18 @@ export async function selectBrandAiAnswer(
                 }
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
                 ok = true;
-                if (!tool.referenceOnly && toolKind(tool) === "operation") {
-                  for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
-                  facts = facts.filter((f) => f.kind !== "query");
-                }
+                const operation = !tool.referenceOnly && toolKind(tool) === "operation";
+                if (operation) for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
+                let summary: PartialFact | string | null = null;
                 if (tool.summarize) {
-                  let summary: PartialFact | string | null = null;
                   try { summary = tool.summarize(outputText); } catch { summary = null; }
-                  const fact = typeof summary === "string" ? { text: summary } : summary;
+                }
+                const fact = typeof summary === "string" ? { text: summary } : summary;
+                // Earlier lookups become stale only when the operation reports a completed change; a refusal, preview
+                // or notice changes nothing, so the facts already retrieved stay (Codex P2). An operation that cannot
+                // tell (no summary, or a plain line without `done`) is treated as a change (fail-safe).
+                if (operation && (!tool.summarize || typeof summary === "string" || fact?.done)) facts = facts.filter((f) => f.kind !== "query");
+                if (tool.summarize) {
                   const { subject, done } = fact ?? {};
                   if (fact?.text && !(subject && !done && facts.some((f) => f.subject === subject && f.done))) {
                     if (subject && done) facts = facts.filter((f) => f.subject !== subject || f.done);

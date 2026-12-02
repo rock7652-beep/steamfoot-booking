@@ -113,7 +113,9 @@ export function storeAiToolFact(toolName: string) {
   return summarize ? (text: string): PartialFact | null => {
     const r = parse(text);
     const line = r ? summarize(r) : null;
-    if (!r || !line) return null;
+    if (!r) return null;
+    // A change that completed without a wordable fact still marks earlier lookups as stale.
+    if (!line) return r.executed === true ? { text: "", done: true } : null;
     return { text: line, ...(typeof r.bookingId === "string" ? { subject: `booking:${r.bookingId}` } : {}), done: r.executed === true };
   } : undefined;
 }
