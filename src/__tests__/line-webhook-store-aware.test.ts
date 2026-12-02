@@ -60,6 +60,8 @@ const digitalButlerHandleTextMock = vi.fn(
     messages: unknown[];
     outcome: string;
     replyGuard?: { conversationId: string; requiresActiveConversation: true };
+    pendingQuestion?: string;
+    fallbackMessages?: unknown[];
   }> => ({
     handled: false,
     messages: [],
@@ -133,6 +135,13 @@ vi.mock("@/server/services/line-rebind", () => ({
 vi.mock("@/lib/line-bind-log", () => ({
   logLineBindEvent: vi.fn(),
   maskLineUserId: (value: string | null | undefined) => value ? "masked" : "(none)",
+}));
+
+const storeAiLineWillAnswerMock = vi.fn(async (..._args: unknown[]): Promise<boolean> => false);
+const handleStoreAiLineTextMock = vi.fn(async (..._args: unknown[]) => "NOT_SERVING");
+vi.mock("@/server/services/store-ai-line", () => ({
+  storeAiLineWillAnswer: (...args: unknown[]) => storeAiLineWillAnswerMock(...args),
+  handleStoreAiLineText: (...args: unknown[]) => handleStoreAiLineTextMock(...args),
 }));
 
 vi.mock("@/server/services/digital-butler-runtime", () => ({
@@ -443,6 +452,46 @@ describe("LINE webhook store-aware signature and reply", () => {
     const reply = JSON.stringify(replyMessageMock.mock.calls);
     expect(reply).toContain(success ? "https://example.com/book?entry=opaque" : "暫時無法建立專屬預約連結");
     if (success) expect(reply).toContain("lineTrial=1");
+  });
+
+  it("hands a free-form message from an active guidance flow to the store AI with the pending question", async () => {
+    storeAiLineWillAnswerMock.mockResolvedValueOnce(true);
+    handleStoreAiLineTextMock.mockResolvedValueOnce("REPLIED");
+    digitalButlerHandleTextMock.mockImplementationOnce(async (raw: unknown) => {
+      const input = raw as { deferToAi?: () => Promise<boolean> };
+      // The flow asks whether the AI serves only when it would otherwise reject the message.
+      expect(await input.deferToAi?.()).toBe(true);
+      return { handled: false, messages: [], outcome: "DEFERRED_TO_AI", pendingQuestion: "可選：蒸足如何進行、轉接客服" };
+    });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-free", type: "message", replyToken: "reply-free",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: "free", text: "我上次的預約還在嗎？" } }] }));
+    // Eligibility of this very message and customer, not only the store gates (Codex P2).
+    expect(storeAiLineWillAnswerMock).toHaveBeenCalledWith(expect.objectContaining({
+      storeId: "store-hsinchu", lineUserId: "U-hsinchu-store", text: "我上次的預約還在嗎？", sourceType: "user", webhookEventId: "evt-free" }));
+    expect(handleStoreAiLineTextMock).toHaveBeenCalledWith(expect.objectContaining({
+      storeId: "store-hsinchu", text: "我上次的預約還在嗎？", pendingQuestion: "可選：蒸足如何進行、轉接客服" }));
+    expect(replyMessageMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["NOT_SERVING", "LIMITED", "ERROR"])("sends the flow's own reply when the AI ends up not answering (%s)", async (outcome) => {
+    handleStoreAiLineTextMock.mockResolvedValueOnce(outcome);
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
+      pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: `evt-fb-${outcome}`, type: "message", replyToken: "reply-fb",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: `fb-${outcome}`, text: "隨便問問" } }] }));
+    expect(replyMessageMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(replyMessageMock.mock.calls[0])).toContain("請點選下方提供的選項。");
+  });
+
+  it("never offers the AI hand-over in a group chat", async () => {
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-group", type: "message", replyToken: "reply-group",
+      source: { type: "group", groupId: "G1", userId: "U-hsinchu-store" }, message: { type: "text", id: "g", text: "有人在嗎" } }] }));
+    const call = digitalButlerHandleTextMock.mock.calls.at(-1)?.[0] as { deferToAi?: unknown } | undefined;
+    expect(call?.deferToAi).toBeUndefined();
+    expect(handleStoreAiLineTextMock).not.toHaveBeenCalled();
   });
 
   it("keeps other stores on their existing Butler flow", async () => {

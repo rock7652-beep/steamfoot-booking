@@ -281,6 +281,37 @@ it("rejects a reply that only promises a lookup when tools were offered but none
   expect(parseStoreDialogue(answer("我幫您查詢一下。", { sourceIds: [] }), sources, "", false)).not.toBeNull();
 });
 
+it("a question mark or an unrelated tool result does not excuse a reply that still leaves the customer waiting", async () => {
+  const { parseStoreDialogue, defersLookup } = await import("@/server/services/store-ai-dialogue");
+  const sources = [{ id: "store-info", title: "門市資訊", url: "", text: "暖暖蒸足" }];
+  const knowledge = { id: "tool-store-knowledge", title: "門市資料", url: "", text: "{\"topics\":[\"公告\"]}" };
+  // A question before the promise, or a lookup promised after another tool ran, still defers the result.
+  for (const text of ["請問是明天嗎？我幫您查詢一下，請稍候。", "了解～您是要查剩餘堂數嗎?好的，我先查一下喔",
+    "公告上的活動是 12/20。我再幫您查一下剩餘堂數。"])
+    expect(() => parseStoreDialogue(answer(text, { sourceIds: [] }), [...sources, knowledge], "我還剩幾堂", true))
+      .toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // A done lookup (「查詢了」「查到」) followed by its result is an answer, with or without a tool listed.
+  for (const text of ["我幫您查詢了，目前沒有預約。", "我幫您查詢了：目前剩 5 堂。"]) expect(defersLookup(text)).toBe(false);
+  // Asking the missing detail after the promise stays a clarification.
+  expect(defersLookup("我幫您查詢空檔，請問想預約哪一天？")).toBe(false);
+  // A completed lookup whose result is text (often a negative result) is an answer, not a promise (Codex P2).
+  for (const text of ["我幫您確認一下，目前沒有預約。", "我幫您查詢，目前沒有可用的補課券。", "我幫你查看，這週六已額滿"])
+    expect(defersLookup(text)).toBe(false);
+  // ...but a clause that only promises a later answer still leaves the customer waiting.
+  for (const text of ["我幫您查詢一下，請稍候。", "我幫您確認一下，稍後回覆您。", "好的，我查好再告訴你喔"])
+    expect(defersLookup(text)).toBe(true);
+  // A person's follow-up after a confirmed relay or handoff is real; without one it is still a dead end (Codex P2).
+  const relay = { id: "tool-customer-request", title: "relay_customer_request", url: "", text: "{\"requestRecorded\":true}" };
+  const handoff = { id: "tool-human-support", title: "request_human_support", url: "", text: "{\"handedOver\":true}" };
+  for (const ran of [relay, handoff])
+    expect(parseStoreDialogue(answer("已幫您把需求轉給門市，門市稍後回覆您。", { sourceIds: [ran.id] }), [...sources, ran], "我想報名活動", true)).not.toBeNull();
+  expect(() => parseStoreDialogue(answer("好的，門市稍後回覆您。", { sourceIds: [] }), sources, "我想報名活動", true)).toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // Even after a relay, the AI promising its own lookup still leaves the customer waiting.
+  expect(() => parseStoreDialogue(answer("已轉給門市。我再幫您查一下剩餘堂數。", { sourceIds: [relay.id] }), [...sources, relay], "我想報名活動", true))
+    .toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
+});
+
+
 it("tells the model to call the tool instead of promising a lookup", async () => {
   const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
   for (const channel of ["TRIAL", "LINE"] as const)

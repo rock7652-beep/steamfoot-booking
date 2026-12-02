@@ -8,6 +8,7 @@ import { recordHumanSupportHandoff } from "@/server/services/human-support-hando
 
 export type { DigitalButlerRuntimeResult } from "@/server/services/digital-butler-runtime-core";
 export {
+  DIGITAL_BUTLER_FREE_TEXT_ANSWER_WINDOW_MS,
   matchesDigitalButlerTriggerKeyword,
   topLevelChoiceEntryStepKey,
 } from "./digital-butler-runtime";

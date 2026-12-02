@@ -47,3 +47,13 @@ describe("store rich menu guidance (read-only)", () => {
     expect(lineGuidanceSources([], "六色汗案例")).toEqual([]);
   });
 });
+
+it("gives the AI the guidance-flow question the customer did not answer with a button", async () => {
+  const { pendingQuestionSources } = await import("@/server/services/store-ai-line-guidance");
+  expect(pendingQuestionSources(undefined)).toEqual([]);
+  expect(pendingQuestionSources("  ")).toEqual([]);
+  const [source] = pendingQuestionSources("可選：蒸足如何進行、轉接客服");
+  expect(source.id).toBe("line-pending-question");
+  expect(source.text).toContain("可選：蒸足如何進行、轉接客服");
+  expect(source.text).toContain("不要求顧客重新點選");
+});

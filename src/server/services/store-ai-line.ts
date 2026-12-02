@@ -20,7 +20,7 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
-import { lineGuidanceSources, loadLineGuidance } from "./store-ai-line-guidance";
+import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources } from "./store-ai-line-guidance";
 import { CUSTOMER_REQUEST_CATEGORIES, describeOpenCustomerRequests, listOpenCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
@@ -96,6 +96,24 @@ export async function humanSupportHold(
   return now - lastActivity < handoff.idleMinutes * 60_000;
 }
 
+/**
+ * Whether the store AI would actually take this message now (the same checks handleStoreAiLineText applies before
+ * calling the model): one-to-one chat, message size, every store gate, the customer's turn limit and no human
+ * holding this customer. A guidance flow hands a message over only when this is true, so the customer is never
+ * left without a reply (Codex P2).
+ */
+export async function storeAiLineWillAnswer(input: { storeId: string; lineUserId: string; text: string; sourceType?: string;
+  webhookEventId?: string }, env: BrandAiEnv = process.env, database = prisma): Promise<boolean> {
+  const text = input.text.trim();
+  if (input.sourceType !== "user" || !text || text.length > 500 || !input.webhookEventId || input.webhookEventId.length > 200) return false;
+  const settings = await storeAiLineGate(input.storeId, env, database);
+  if (!settings) return false;
+  const row = await database.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(input.storeId, input.lineUserId) } });
+  const state = row && row.expiresAt > new Date() ? (row.state as State | undefined) : undefined;
+  if ((state?.turns ?? 0) >= SESSION_TURN_LIMIT) return false;
+  return !(await humanSupportHold(input.storeId, input.lineUserId, settings.humanHandoff, state?.lastCustomerAt ?? null, database));
+}
+
 export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" | "LIMITED" | "REPLIED" | "REPLY_FAILED" | "ERROR";
 
 /**
@@ -115,6 +133,8 @@ export async function handleStoreAiLineText(input: {
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
   /** Read-only LINE API access for the store's rich menu (tests inject it). */
   lineFetch?: typeof fetch;
+  /** A guidance-flow question the customer has not answered; this message was handed over from that flow. */
+  pendingQuestion?: string;
   /** Shared LINE loading animation (tests inject it). */
   loading?: typeof startLineLoadingAnimation;
 }): Promise<StoreAiLineOutcome> {
@@ -204,6 +224,7 @@ export async function handleStoreAiLineText(input: {
   const contextSources = [
     ...(openRequests.length ? [{ id: "customer-requests", title: "顧客尚未處理的需求", text: describeOpenCustomerRequests(openRequests) }] : []),
     ...lineGuidanceSources(guidance, text),
+    ...pendingQuestionSources(input.pendingQuestion),
   ];
 
   // LINE's native loading animation starts only once the AI has claimed this event (not a duplicate, within

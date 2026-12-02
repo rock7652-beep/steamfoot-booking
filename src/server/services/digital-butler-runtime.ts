@@ -23,6 +23,11 @@ import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-n
 
 const ACTIVE_STATUSES = ["IN_PROGRESS", "WAITING_INPUT"] as const;
 const CONVERSATION_TTL_MS = 24 * 60 * 60 * 1000;
+/**
+ * While the store AI serves, a free-text flow question (name, inquiry) still takes the customer's next message as
+ * its answer only when the question was just asked; an older pending question no longer swallows a new topic.
+ */
+export const DIGITAL_BUTLER_FREE_TEXT_ANSWER_WINDOW_MS = 10 * 60 * 1000;
 const CHAT_BOOKING_COMPLETION_TEXT = [
   "已收到您的資料，店家將儘快與您聯絡。",
   "",
@@ -75,6 +80,8 @@ type RuntimeConversation = {
   flowVersionId: string;
   currentStepKey: string | null;
   expiresAt: Date;
+  /** Last time the flow advanced (Prisma @updatedAt); used to tell a fresh answer from a stale question. */
+  updatedAt?: Date;
   flowVersion: { steps: RuntimeStep[] };
   answers: Array<{
     step: { stepKey: string };
@@ -90,6 +97,13 @@ export type DigitalButlerRuntimeResult = {
   handled: boolean;
   messages: DigitalButlerOutboundMessageIntent[];
   outcome: string;
+  /**
+   * DEFERRED_TO_AI only: the flow question the customer has not answered (prompt and choices), so the store AI
+   * understands the context of a free-form message instead of the flow rejecting it.
+   */
+  pendingQuestion?: string;
+  /** DEFERRED_TO_AI only: what the flow would have replied, sent if the AI ends up not answering. */
+  fallbackMessages?: DigitalButlerOutboundMessageIntent[];
   replyGuard?: {
     conversationId: string;
     requiresActiveConversation: true;
@@ -242,6 +256,19 @@ function eventIdentity(input: DigitalButlerInboundTextMessage): {
     "message.text",
   ].join(":"));
   return { eventKey: `${providerKey}:fallback:${fallbackEventHash}`, fallbackEventHash };
+}
+
+/** The pending question in plain words for the store AI; zero-width placeholders are dropped. */
+function pendingQuestionText(step: RuntimeStep): string {
+  const prompt = textFromConfig(step).replace(/[\u200B-\u200D\uFEFF]/g, "").trim();
+  const options = objectConfig(step.config).options;
+  const labels = Array.isArray(options)
+    ? options.flatMap((option) => {
+        const label = objectConfig(option as Prisma.JsonValue).label;
+        return typeof label === "string" && label.trim() ? [label.trim().slice(0, 40)] : [];
+      }).slice(0, 13)
+    : [];
+  return [prompt.slice(0, 300), labels.length ? `可選：${labels.join("、")}` : ""].filter(Boolean).join("\n");
 }
 
 function questionMessage(
@@ -857,6 +884,36 @@ export class DigitalButlerRuntime {
           : [],
         outcome: cancelled ? "RESTART_REQUIRED" : "INACTIVE_CONVERSATION",
       }, conversation.id);
+    }
+
+    // While the store AI serves this customer, the flow keeps only what its buttons send: a listed choice, a valid
+    // phone, or (just asked) a free-text answer. Anything else is the customer's own words: the AI answers it with
+    // the pending question as context, instead of the flow rejecting it (and, on a second miss, opening a human
+    // support case that would pause the AI). Lazily checked, so stores without AI keep the original behaviour.
+    let aiServing: boolean | undefined;
+    const servedByAi = async () => {
+      if (aiServing === undefined) aiServing = input.deferToAi ? await input.deferToAi().catch(() => false) : false;
+      return aiServing;
+    };
+    const validationError = validateAnswer(step, input.text).error;
+    const deferred = (closed: boolean): DigitalButlerRuntimeResult => {
+      const information = informationReply(steps, input.text);
+      return {
+        handled: false, messages: [], outcome: "DEFERRED_TO_AI", pendingQuestion: pendingQuestionText(step),
+        // A still-open question is asked again (as before); a closed one has nothing left to ask.
+        fallbackMessages: closed ? [] : information ? [information, questionMessage(step)] : [questionMessage(step, validationError)],
+      };
+    };
+    const notAnAnswer = Boolean(validationError);
+    const staleFreeText = step.type === "FREE_TEXT" && Boolean(conversation.updatedAt)
+      && Date.now() - conversation.updatedAt!.getTime() > DIGITAL_BUTLER_FREE_TEXT_ANSWER_WINDOW_MS;
+    // A listed choice (even one such as「地址與營業時間」) stays with the flow; only free-text steps let the AI take
+    // an information question, since any words would otherwise be saved as the answer.
+    const freeTextQuestion = step.type === "FREE_TEXT" && Boolean(informationReply(steps, input.text));
+    if ((notAnAnswer || staleFreeText || freeTextQuestion) && await servedByAi()) {
+      // A stale free-text question would otherwise take a later message as a name or inquiry: close it.
+      if (staleFreeText) await this.repository.cancelConversation(conversation.storeId, conversation.id);
+      return finish(deferred(Boolean(staleFreeText)), conversation.id);
     }
 
     // Information questions intentionally run after terminal global commands
