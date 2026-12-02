@@ -39,16 +39,21 @@ export async function countYesterdayIncompleteServices(
   });
 }
 
-/** AI 數位店長日報 for one store (stores whose store AI is live): one report, rendered per recipient. */
-async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date) {
+/**
+ * AI 數位店長日報 for one store (stores whose store AI is live): one report, rendered per recipient.
+ * Returns whether any part of it failed, so the cron result reports it (Codex P2); it never stops the to-do digest.
+ */
+async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date): Promise<boolean> {
   try {
     const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
-    if (!(await storeManagerReportEnabled(storeId))) return;
+    if (!(await storeManagerReportEnabled(storeId))) return false;
     const report = await buildStoreManagerReport(storeId, now);
     // The per-recipient log (store, recipient, eventKey) keeps a re-run from sending the same day's report twice.
-    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: `store-manager-report:${storeId}:${today}`, storeId, storeSlug, report });
+    const delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: `store-manager-report:${storeId}:${today}`, storeId, storeSlug, report });
+    return delivery.status === "failed" || (delivery.status === "sent" && delivery.failedCount > 0);
   } catch (error) {
     console.error("[DailyActionDigest] store manager report failed", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
+    return true;
   }
 }
 
@@ -112,7 +117,7 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
 
       // AI 數位店長日報: its own notification and preference (default off), sent every day to recipients who turned it
       // on, independent of whether there are to-dos. A failure here never blocks the to-do digest.
-      await sendStoreManagerReport(store.id, store.slug, todayTW, now);
+      if (await sendStoreManagerReport(store.id, store.slug, todayTW, now)) result.failed += 1;
 
       if (pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0) {
         result.storesSkipped += 1;
