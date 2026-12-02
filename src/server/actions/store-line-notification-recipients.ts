@@ -226,42 +226,48 @@ export async function setManagerNotificationPreference(id: string, key: string, 
   try {
     const { storeId, user } = await requireStoreActor(expectedStoreId);
     z.object({ id: z.string().min(1), key: z.enum(MANAGER_NOTIFICATION_OPTIONS.map(o => o.key) as [string, ...string[]]), enabled: z.boolean() }).parse({ id, key, enabled });
-    if (enabled && await getStoreIndustryModule(storeId) === "course" && !managerNotificationOptions(true).some(option => option.key === key)) {
+    const industry = enabled ? await getStoreIndustryModule(storeId) : null;
+    if (industry === "course" && !managerNotificationOptions(true).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入課程流程");
     }
-    if (enabled && await getStoreIndustryModule(storeId) === "beauty" && !managerNotificationOptions(false,true).some(option => option.key === key)) {
+    if (industry === "beauty" && !managerNotificationOptions(false,true).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入美業流程");
     }
-    const grantedStaffId = await settingsStep("transaction", () => prisma.$transaction(async tx => {
+    // AI 數位店長日報 is authorised by the person who turns it on: its content follows that person's identity and
+    // permissions, re-checked before every send. Only this switch sets or clears the authoriser (staffId); every other
+    // preference leaves it untouched. The store and actor checks do not depend on the recipient row, so they run before
+    // the transaction: the row lock is held only for its own read and write (a cold module load or slow lookup inside
+    // it once exceeded the 5 s interactive-transaction limit).
+    let reportGrant: { staffId: string | null } | Record<string, never> = {};
+    if (key === "managerReport") {
+      if (enabled) {
+        const { storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
+        const [reportEnabled, staffId] = await Promise.all([
+          settingsStep("feature", () => storeManagerReportEnabled(storeId).catch(() => false)),
+          settingsStep("authorization", () => actorStaffId(storeId, user)),
+        ]);
+        if (!reportEnabled) throw new AppError("BUSINESS_RULE", "本店尚未啟用 AI 數位管家，無法開啟 AI 數位店長日報");
+        if (!staffId) throw new AppError("FORBIDDEN", "請以本店後台帳號開啟 AI 數位店長日報");
+        reportGrant = { staffId };
+      } else reportGrant = { staffId: null };
+    }
+    await settingsStep("transaction", () => prisma.$transaction(async tx => {
       await settingsStep("db_lock", () => tx.$queryRaw`SELECT id FROM "StoreLineNotificationRecipient" WHERE id = ${id} AND "storeId" = ${storeId} FOR UPDATE`);
-      const recipient = await tx.storeLineNotificationRecipient.findFirst({ where: { id, storeId } });
+      const recipient = await tx.storeLineNotificationRecipient.findFirst({ where: { id, storeId },
+        select: { isActive: true, lineUserId: true, preferences: true, sameDayBookingEnabled: true } });
       if (!recipient) throw new AppError("NOT_FOUND", "找不到通知人員");
       if (enabled && (!recipient.isActive || !recipient.lineUserId)) throw new AppError("BUSINESS_RULE", "請先綁定 LINE 並開啟接收通知");
-      // AI 數位店長日報 is authorised by the person who turns it on: its content follows that person's identity and
-      // permissions, re-checked before every send. Only this switch sets or clears the authoriser (staffId);
-      // every other preference leaves it untouched.
-      let reportGrant: { staffId: string | null } | Record<string, never> = {};
-      if (key === "managerReport") {
-        if (enabled) {
-          const { storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
-          if (!(await storeManagerReportEnabled(storeId).catch(() => false))) throw new AppError("BUSINESS_RULE", "本店尚未啟用 AI 數位管家，無法開啟 AI 數位店長日報");
-          const staffId = await actorStaffId(storeId, user);
-          if (!staffId) throw new AppError("FORBIDDEN", "請以本店後台帳號開啟 AI 數位店長日報");
-          reportGrant = { staffId };
-        } else reportGrant = { staffId: null };
-      }
       const preferences = managerPreferences(recipient.preferences, recipient.sameDayBookingEnabled);
       await tx.storeLineNotificationRecipient.update({ where: { id }, data: {
         preferences: { ...preferences, [key]: enabled },
         ...(key === "sameDay" ? { sameDayBookingEnabled: enabled } : {}),
         ...reportGrant,
       } });
-      return "staffId" in reportGrant ? reportGrant.staffId ?? null : null;
     }));
     revalidatePath("/dashboard/reminders");
     revalidatePath("/dashboard/courses/reminders");
     revalidatePath("/dashboard/beauty/reminders");
     revalidatePath("/dashboard/beauty");
-    return { success: true, data: key === "managerReport" ? await reportGrantSummary(storeId, grantedStaffId) : undefined };
+    return { success: true, data: key === "managerReport" ? await reportGrantSummary(storeId, "staffId" in reportGrant ? reportGrant.staffId : null) : undefined };
   } catch (error) { return handleActionError(error); }
 }
