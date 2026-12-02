@@ -1168,6 +1168,11 @@ it.skipIf(!enabled)("D: a preference is saved only when the member agrees in a l
   transport = remember({ key: "party_size", value: "4 位", customerAgreed: true }, "要幫您記住同行 4 位嗎？");
   await send("U-linked", "謝謝", transport);
   expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
+  // A refusal followed by an unrelated question is not a proposal (Codex P2).
+  await send("U-linked", "這次 5 個人", vi.fn<typeof fetch>(async () => message("好的，不會記住同行「5 位」。要幫您查明天的空位嗎？")));
+  transport = remember({ key: "party_size", value: "5 位", customerAgreed: true }, "要幫您記住同行 5 位嗎？");
+  await send("U-linked", "好", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
   // Contacts and long numbers are never remembered.
   transport = remember({ key: "communication", value: "打 0912-345-678 給我" }, "這項無法記住。");
   await send("U-linked", "記住我電話", transport);

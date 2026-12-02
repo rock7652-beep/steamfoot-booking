@@ -18,6 +18,8 @@ export const STORE_AI_MEMORY_LABELS: Record<StoreAiMemoryKey, string> = {
 };
 export const STORE_AI_MEMORY_RETENTION_DAYS = 180;
 export const STORE_AI_MEMORY_SOURCE_ID = "customer-memory";
+/** The memory tools' results echo what the customer said: evidence for memory claims, never an approved fact. */
+export const STORE_AI_MEMORY_TOOL_SOURCE_ID = "tool-customer-memory";
 const CONTEXT_ITEMS = 5;
 // Within the approved 5 items / 500 bytes; 400 keeps the 12,000 bytes the worst-case turn leaves for tool results.
 const CONTEXT_BYTES = 400;
@@ -103,8 +105,12 @@ export function storeAiMemoryTools(input: { storeId: string; customer: StoreAiCu
   const { storeId, customer, session, previousReply = "", database = prisma, now = Date.now } = input;
   const compact = (text: string) => text.replace(/[\s「」『』"']/g, "");
   /** The previous reply asked the member whether to remember exactly this content (a proposal in words). */
-  const askedToRemember = /記住|記下/.test(previousReply) && /[？?]|嗎/.test(previousReply);
-  const shownInPreviousReply = (value: string) => askedToRemember && compact(previousReply).includes(compact(value));
+  // A proposal in words: one sentence that asks (？／嗎) whether to remember (記住／記下) this exact content, and does
+  // not say it will not be remembered (Codex P2: 「不會記住「4 位」。要幫您查空位嗎？」 is not a proposal).
+  const sentences = previousReply.split(/(?<=[。！!？?\n])/);
+  const proposes = (sentence: string) => /記住|記下/.test(sentence) && /[？?]|嗎/.test(sentence) && !/不會|不要|不用|不再|不記|無法|不能/.test(sentence);
+  const askedToRemember = sentences.some(proposes);
+  const shownInPreviousReply = (value: string) => sentences.some((sentence) => proposes(sentence) && compact(sentence).includes(compact(value)));
   const customerId = customer.customerId;
   const keyParam = { type: "string", enum: [...STORE_AI_MEMORY_KEYS],
     description: "常約時段／同行人數／稱呼／溝通方式" };
@@ -118,7 +124,7 @@ export function storeAiMemoryTools(input: { storeId: string; customer: StoreAiCu
       customerAgreed: { type: "boolean" },
       declined: { type: "boolean" },
     } },
-    sourceId: "tool-customer-memory",
+    sourceId: STORE_AI_MEMORY_TOOL_SOURCE_ID,
     run: async (args) => {
       const { key, value: raw, customerAgreed, declined } = (args ?? {}) as Record<string, unknown>;
       if (!isKey(key)) return { text: JSON.stringify({ saved: false, error: "UNSUPPORTED_KEY" }) };
@@ -164,7 +170,7 @@ export function storeAiMemoryTools(input: { storeId: string; customer: StoreAiCu
       key: { ...keyParam, type: ["string", "null"], enum: [...STORE_AI_MEMORY_KEYS, null] },
       all: { type: "boolean" },
     } },
-    sourceId: "tool-customer-memory",
+    sourceId: STORE_AI_MEMORY_TOOL_SOURCE_ID,
     run: async (args) => {
       const { key, all } = (args ?? {}) as Record<string, unknown>;
       if (all !== true && !isKey(key)) return { text: JSON.stringify({ deleted: false, error: "UNSUPPORTED_KEY" }) };

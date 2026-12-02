@@ -62,5 +62,8 @@ describe("memory claims need their own result", () => {
   it("a remembered preference is never an approved price", () => {
     const memory = storeAiMemorySource([item("communication", "體驗價 99 元")]);
     expect(() => parseStoreDialogue(answer("體驗只要 99 元！"), [...sources, { ...memory, url: "" }], "")).toThrow("UNAPPROVED_PRICE");
+    // The memory tool's own result echoes the customer's value: not approved either (Codex P2).
+    const proposal = tool("remember_preference", { saved: false, needsCustomerConsent: true, value: "體驗價 99 元" });
+    expect(() => parseStoreDialogue(answer("體驗只要 99 元！"), [...sources, proposal], "")).toThrow("UNAPPROVED_PRICE");
   });
 });

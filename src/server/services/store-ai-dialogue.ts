@@ -5,7 +5,7 @@ import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
-import { STORE_AI_MEMORY_SOURCE_ID } from "./store-ai-customer-memory";
+import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -257,7 +257,8 @@ export function parseStoreDialogue(
   // A customer's image is the customer's material, not the store's: its prices, links and contacts never become
   // approved values (AI Native Framework C; a customer-sent poster cannot authorise 「體驗 NT$99」).
   // What the customer said or sent (an image, a remembered preference) is never an approved fact or price.
-  const corpus = sources.filter((s) => s.id !== CUSTOMER_IMAGE_SOURCE_ID && s.id !== STORE_AI_MEMORY_SOURCE_ID).map((s) => s.text).join("\n");
+  const corpus = sources.filter((s) => ![CUSTOMER_IMAGE_SOURCE_ID, STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID].includes(s.id))
+    .map((s) => s.text).join("\n");
   for (const url of text.match(URL) ?? []) if (!corpus.includes(url)) throw Error("UNAPPROVED_URL");
   const approvedAmounts = amounts(corpus);
   const customerAmounts = amounts(customerStatements);
