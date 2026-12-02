@@ -4,7 +4,7 @@ import { musicRetirementSql } from "@/server/services/music-retirement-sql";
 import "server-only";
 import { separateMusicPayroll } from "./music-payroll-cohorts";
 import { createHash } from "node:crypto";
-import type { Prisma } from "../../../generated/course-client";
+import type { CoursePurchase, Prisma } from "../../../generated/course-client";
 import { monthRange } from "@/lib/date-utils";
 import { capturedTeacherFee, readTeacherFeeSeats, type CapturedTeacherFee } from "./course-teacher-fee";
 import { currentDeveloperProfit, settlementMonth, type SettlementLine } from "@/lib/course-monthly-settlement";
@@ -15,12 +15,16 @@ export async function readSettlementSettings(tx:Pick<Prisma.TransactionClient,"$
 }
 export type SettlementRevision={id:string;revision:number;fingerprint:string;snapshot:SettlementLine[];reason:string;createdAt:Date};
 /** Uses a repeatable-read transaction for display, or the course store lock for writes. */
-export async function readCourseMonthlySettlement(tx:Prisma.TransactionClient,storeId:string,month:string) {
+export async function readCourseMonthlySettlement(tx:Pick<Prisma.TransactionClient,"$queryRaw">,storeId:string,month:string) {
   settlementMonth.parse(month);
   const {start,end}=monthRange(month);
   const [settings,orders,sessions,payments,feePayments,staff,revisions,adjustments,adjustmentMonth]=await Promise.all([
     readSettlementSettings(tx,storeId),
-    tx.coursePurchase.findMany({where:{storeId,confirmedAt:{gte:start,lte:end},status:{in:["CONFIRMED","REFUNDED","VOIDED"]}},include:{refunds:true},orderBy:{id:"asc"}}),
+    tx.$queryRaw<Array<CoursePurchase & {refunds:{amount:number}[]}>>`
+      SELECT p.*,COALESCE((SELECT jsonb_agg(jsonb_build_object('amount',r.amount))
+        FROM "CoursePurchaseRefund" r WHERE r."storeId"=p."storeId" AND r."purchaseId"=p.id),'[]'::jsonb) AS refunds
+      FROM "CoursePurchase" p WHERE p."storeId"=${storeId} AND p."confirmedAt">=${start} AND p."confirmedAt"<=${end}
+        AND p.status IN ('CONFIRMED','REFUNDED','VOIDED') ORDER BY p.id`,
     tx.$queryRaw<Array<{id:string;staffId:string;name:string;startsAt:Date;endsAt:Date;cancelledAt:Date|null;rule:unknown}&CapturedTeacherFee>>(RetirementPrisma.sql`SELECT s.id,COALESCE(c."staffId",s."coachId") AS "staffId",s."nameSnapshot" AS name,s."startsAt",s."endsAt",s."cancelledAt",s."teacherAttendance",c.rule,c.revision,c."musicPricePerLesson",c."musicTeacherFeeBase",c."musicTrialMode" FROM "CourseSession" s LEFT JOIN "CourseCompensationSnapshot" c ON c."sessionId"=s.id AND c."storeId"=s."storeId" WHERE s."storeId"=${storeId} ${musicRetirementSql(storeId,"CourseSession","s.id")} AND s."startsAt">=${start} AND s."startsAt"<=${end} ORDER BY s.id`),
     tx.$queryRaw<Array<{id:string;purchaseId:string;amount:number;createdAt:Date;note:string;voidedAt:Date|null;voidReason:string|null}>>`SELECT p.* FROM "CourseProfitPayment" p JOIN "CoursePurchase" o ON o.id=p."purchaseId" AND o."storeId"=p."storeId" WHERE p."storeId"=${storeId} AND o."confirmedAt">=${start} AND o."confirmedAt"<=${end} ORDER BY p."createdAt",p.id`,
     tx.$queryRaw<Array<{id:string;sessionId:string;amount:number;createdAt:Date;note:string;voidedAt:Date|null;voidReason:string|null}>>`SELECT p.* FROM "CourseFeePayment" p JOIN "CourseSession" s ON s.id=p."sessionId" AND s."storeId"=p."storeId" WHERE p."storeId"=${storeId} AND s."startsAt">=${start} AND s."startsAt"<=${end} ORDER BY p."createdAt",p.id`,

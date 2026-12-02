@@ -27,12 +27,14 @@ export async function readTeacherFeeSeats(tx: Pick<Prisma.TransactionClient, "$q
     FROM "CourseBooking" b
     JOIN "CourseSession" s ON s.id=b."sessionId" AND s."storeId"=b."storeId"
     LEFT JOIN "CoursePointCard" c ON c.id=b."cardId" AND c."storeId"=b."storeId"
+    LEFT JOIN "CourseCompensationSnapshot" fee_snapshot ON fee_snapshot."sessionId"=s.id AND fee_snapshot."storeId"=s."storeId"
     LEFT JOIN "CourseMusicOpeningState" os ON os."cardId"=c.id AND os."storeId"=c."storeId"
     LEFT JOIN "CourseBooking" source ON source.id=CASE WHEN c."requestKey" LIKE 'yjy-pilot-makeup:%' THEN substring(c."requestKey" from length('yjy-pilot-makeup:')+1) WHEN ${nativeMakeups} AND c."requestKey" LIKE 'music-leave-makeup:%' THEN substring(c."requestKey" from length('music-leave-makeup:')+1) ELSE NULL END AND source."storeId"=b."storeId"
     LEFT JOIN "CourseSession" ss ON ss.id=source."sessionId" AND ss."storeId"=b."storeId"
     LEFT JOIN "CourseMusicOpeningMakeupEntitlement" m ON m.id=b."musicOpeningMakeupEntitlementId" AND m."storeId"=b."storeId"
     LEFT JOIN LATERAL (
-      SELECT count(*) AS count,min(o."listPrice") AS "listPrice",min(o.points) AS points,min(o."musicBonusLessons") AS "musicBonusLessons",max(o."templateIds"[1]) AS "tuitionTemplateId"
+      SELECT count(*) AS count,
+        min(COALESCE((fee_snapshot.rule->'recalculatedCardUnitPrices'->>o."cardId")::numeric*o.points,(fee_snapshot.rule->'recalculatedPlanUnitPrices'->>o."planId")::numeric*o.points,o."listPrice"))::float8 AS "listPrice",min(o.points) AS points,min(o."musicBonusLessons") AS "musicBonusLessons",max(o."templateIds"[1]) AS "tuitionTemplateId"
       FROM "CoursePurchase" o WHERE o."storeId"=b."storeId" AND o."cardId"=CASE WHEN ${nativeMakeups} AND c."requestKey" LIKE 'music-leave-makeup:%' AND source.status='CANCELLED' AND source."absenceKind"='STUDENT_LEAVE' AND source."customerId"=b."customerId" THEN source."cardId" ELSE b."cardId" END AND o."confirmedAt" IS NOT NULL
     ) p ON true
     WHERE b."storeId"=${storeId} AND b."sessionId"=ANY(${sessionIds}::text[]) ORDER BY b.id`;

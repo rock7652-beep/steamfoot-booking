@@ -83,6 +83,11 @@ export async function saveMusicSubjectWithReceipt(input: unknown) {
             await enqueueOperationAudit({actorUserId:user.id,storeId,module:"FITNESS",targetType:"MusicSubject",targetId:row.id,action:"SPORTS_ITEM_RULE",summary:`設定「${row.name}」授課資格與計酬`,before:previousRule?{name:row.name,pointCost:previousRule.pointCost,coachNames:names(previousRule.coachIds),rules:previousRule.expectedCompensation?[previousRule.expectedCompensation]:[]}:undefined,after:{name:row.name,pointCost:sportsRule.pointCost,coachNames:names(sportsRule.coachIds),rules:[sportsRule.compensation]}},tx,requestKey);
           }
         }
+        if(!replay && (nativeDefaults?.compensation || sportsRule)){
+          const {recalculateCourseFinancialHistory}=await import("./course-financial-recalculation");
+          const {sportsTeachingTemplateId}=await import("./sports-teaching-rule");
+          await recalculateCourseFinancialHistory(tx,{storeId,userId:user.id},{templateId:sportsRule?sportsTeachingTemplateId(storeId,row.id):musicSubjectDefaultId(row.id)});
+        }
       };
       if (id) {
         const result = await tx.musicSubject.updateMany({where:{id,storeId,...(expectedUpdatedAt?{updatedAt:new Date(expectedUpdatedAt)}:{})},data:values});

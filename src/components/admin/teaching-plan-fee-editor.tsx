@@ -38,7 +38,7 @@ export function TeachingPlanFeeEditor({templates,plans,qualificationIds,settings
     })}
     {!visiblePlans.some(plan=>plan.subjectIds.includes(group.key))&&<p className="px-3 py-3 text-sm text-earth-500">沒有符合的收費方案</p>}
    </section>)}
-   <p className="text-sm text-earth-500">固定費用每場計一次，不依時間或人數倍增；既有課次保留原計酬。</p>
+   <p className="text-sm text-earth-500">固定費用每場計一次，不依時間或人數倍增；今天起的課次生效，過去課次保留原計酬。</p>
   </section>}
  </div>;
 }

@@ -1,0 +1,17 @@
+import {beforeEach,it,expect,vi} from 'vitest';
+const m=vi.hoisted(()=>({manager:vi.fn(),finance:vi.fn(),write:vi.fn(),preview:vi.fn(),apply:vi.fn(),readTx:vi.fn(),writeTx:vi.fn(),refresh:vi.fn()}));
+vi.mock('@/server/services/course-access',()=>({courseManager:m.manager,courseTransaction:m.writeTx}));
+vi.mock('@/lib/course-db',()=>({coursePrisma:{$transaction:m.readTx}}));
+vi.mock('@/lib/permissions',()=>({requireWritablePermission:m.write}));
+vi.mock('@/server/services/music-finance-access',()=>({requireMusicFinance:m.finance}));
+vi.mock('@/server/services/course-fee-history-correction',()=>({previewCourseFeeHistory:m.preview,applyCourseFeeHistory:m.apply}));
+vi.mock('next/cache',()=>({revalidatePath:m.refresh}));
+import {previewCourseFeeCorrection,applyCourseFeeCorrection} from '@/server/actions/course-fee-history-correction';
+const input={expectedStoreId:'store',staffId:'teacher',from:'2025-11-01',to:'2025-11-30',rule:{mode:'SHARE',value:60},reason:'登錯'};
+const actor={storeId:'store',user:{id:'owner',role:'OWNER',staffId:'owner-staff'}};
+beforeEach(()=>{vi.resetAllMocks();m.manager.mockResolvedValue(actor);m.readTx.mockImplementation(async work=>work({}));m.writeTx.mockImplementation(async(_store,work)=>work({}));m.preview.mockResolvedValue({fingerprint:'a'.repeat(64)});m.apply.mockResolvedValue({fingerprint:'a'.repeat(64)});});
+it('uses a consistent read for preview without calling the writer',async()=>{expect(await previewCourseFeeCorrection(input)).toMatchObject({success:true});expect(m.writeTx).not.toHaveBeenCalled();expect(m.apply).not.toHaveBeenCalled();expect(m.finance).toHaveBeenCalledWith(actor.user,'store','teacher.settlement.read','teacher');});
+it('rejects switched stores and insufficient roles before reading any fee data',async()=>{expect(await previewCourseFeeCorrection({...input,expectedStoreId:'other'})).toMatchObject({success:false});m.manager.mockResolvedValue({...actor,user:{...actor.user,role:'MANAGER'}});expect(await previewCourseFeeCorrection(input)).toMatchObject({success:false});expect(m.readTx).not.toHaveBeenCalled();});
+it('requires compensation and settlement write grants before applying under the store lock',async()=>{expect(await applyCourseFeeCorrection({...input,expectedFingerprint:'a'.repeat(64),requestKey:'718a6c6c-cfbd-4ff6-95cf-606b55e84761'})).toMatchObject({success:true});expect(m.write).toHaveBeenCalledWith('teacher.compensation.manage');expect(m.write).toHaveBeenCalledWith('teacher.settlement.confirm');expect(m.writeTx).toHaveBeenCalledWith('store',expect.any(Function));});
+it('rejects an invalid date range without reading or writing',async()=>{expect(await previewCourseFeeCorrection({...input,from:'2025-11-30',to:'2025-11-01'})).toMatchObject({success:false});expect(await previewCourseFeeCorrection({...input,from:'2025-02-31'})).toMatchObject({success:false});expect(m.readTx).not.toHaveBeenCalled();});
+it('a missing financial scope blocks both preview and mutation',async()=>{m.finance.mockRejectedValue(Error('not authorized'));expect(await applyCourseFeeCorrection({...input,expectedFingerprint:'a'.repeat(64),requestKey:'718a6c6c-cfbd-4ff6-95cf-606b55e84761'})).toMatchObject({success:false});expect(m.apply).not.toHaveBeenCalled();});

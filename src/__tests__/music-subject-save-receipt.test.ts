@@ -1,3 +1,4 @@
+vi.mock("@/server/services/course-financial-recalculation",()=>({recalculateCourseFinancialHistory:vi.fn()}));
 import { beforeEach, expect, it, vi } from "vitest";
 const m=vi.hoisted(()=>({native:false,finance:vi.fn(),feeFind:vi.fn(),feeSave:vi.fn(),templateUpsert:vi.fn(),audit:vi.fn(),manager:vi.fn(),feature:vi.fn(),create:vi.fn(),find:vi.fn(),update:vi.fn(),findSaved:vi.fn(),templates:vi.fn(),templateName:vi.fn(),templateUpdate:vi.fn(),templateCreate:vi.fn()}));
 vi.mock("@/server/services/music-finance-access",()=>({requireMusicFinance:m.finance}));

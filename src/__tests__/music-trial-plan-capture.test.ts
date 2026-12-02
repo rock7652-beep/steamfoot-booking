@@ -14,7 +14,7 @@ it('preserves no-plan trial fees and captures the incoming teacher plan override
    CREATE TABLE "CourseTemplate"(id text,"storeId" text,"musicSubjectId" text);
    CREATE TABLE "CoursePointPlan"(id text,"storeId" text,"templateIds" text[],"sportsSubjectId" text,"sportsSubjectIds" text[],"chargeSettings" jsonb);
    CREATE TABLE "CoursePointCard"("storeId" text,"planId" text,"templateIds" text[],"sportsSubjectId" text,"sportsSubjectIds" text[]);
-   CREATE TABLE "CourseTeacherCompensationSetting"("storeId" text,"staffId" text,"subjectRules" jsonb);
+   CREATE TABLE "CourseTeacherCompensationSetting"("storeId" text,"staffId" text,"subjectRules" jsonb,"defaultRatio" numeric);
    CREATE TABLE "CourseCompensation"("storeId" text,"staffId" text,"templateId" text,rules jsonb);
    INSERT INTO "CourseSession" VALUES('s','store','teaching-trial:piano','teacher-a','req');
    INSERT INTO "CourseTemplate" VALUES('teaching-trial:piano','store','piano'),('tuition','store','piano');
@@ -30,7 +30,7 @@ it('preserves no-plan trial fees and captures the incoming teacher plan override
   expect(capturedTeacherFee({rule:await rule(),revision:1},[trial]).amount).toBe(480);
   await db.exec(`
    INSERT INTO "CoursePointPlan" VALUES('single','store',ARRAY['tuition'],null,ARRAY[]::text[],'{"providerScope":"QUALIFIED"}');
-   INSERT INTO "CourseTeacherCompensationSetting" VALUES('store','teacher-a','{"plan:single":{"mode":"SHARE","value":60}}'),('store','teacher-b','{"plan:single":{"mode":"SHARE","value":40}}');
+   INSERT INTO "CourseTeacherCompensationSetting" ("storeId","staffId","subjectRules") VALUES('store','teacher-a','{"plan:single":{"mode":"SHARE","value":60}}'),('store','teacher-b','{"plan:single":{"mode":"SHARE","value":40}}');
   `);
   await captureTeachingPlanFees(tx,'store',null,'req');
   expect(capturedTeacherFee({rule:await rule(),revision:1},[{...trial,planId:'single'}]).amount).toBe(480);
