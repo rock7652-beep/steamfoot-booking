@@ -741,3 +741,16 @@ it.skipIf(!enabled)("AI Native A: a failed turn with unknown usage counts at its
   expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
 });
 
+it.skipIf(!enabled)("AI Native A: unknown usage is charged at the worst case of the model that turn used, not today's model (Codex P2)", async () => {
+  await seed();
+  // US$0.80 spent on gpt-6-luna, then a failed gpt-6.2-sol turn with unknown usage (its worst case is ~US$0.25).
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 8_000_000, outputTokens: 0, attempts: 1 } });
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ERROR", model: "gpt-6.2-sol",
+    inputTokens: null, outputTokens: null, attempts: 2 } });
+  // HQ now runs the cheaper default model: the earlier sol turn still counts at its own worst case, so the US$1 limit holds.
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-stranger", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+});
+

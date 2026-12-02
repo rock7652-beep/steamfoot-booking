@@ -109,10 +109,13 @@ export async function runStoreAiTrial(input: {
       WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
         AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
       GROUP BY model, outcome = 'PENDING'`;
+    // In-flight turns have no model recorded yet: reserved at the current model's worst case. A finished turn with
+    // unknown usage is charged at the worst case of the model it actually used (Codex P2: a same-day switch to a
+    // cheaper model must not lower costs already incurred).
     const worstTurn = worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS;
     const finished = usage.filter((row) => !row.pending)
       .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0))) || 0)
-        + Number(row.unknown ?? 0) * worstTurn, 0);
+        + Number(row.unknown ?? 0) * ((row.model && worstCaseTurnMicros(row.model, env)) || worstTurn), 0);
     const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
     const spent = finished + inFlight * worstTurn;
     if (spent >= policy.storeDailyCostMicros) {
