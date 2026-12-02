@@ -38,7 +38,7 @@ export function emptyCourseReminderSummary(): CourseReminderSummary {
   return { total: 0, sent: 0, skipped: 0, failed: 0, failedStores: 0, stores: [] };
 }
 
-/** Activation is decided once, by the shared course gate rule (sports-production-store), not re-implemented here. */
+/** Activation rule lives beside the course gate (sports-production-store); the pg regression test keeps both forms in agreement. */
 export { courseStoresRequiringActivation };
 
 /**

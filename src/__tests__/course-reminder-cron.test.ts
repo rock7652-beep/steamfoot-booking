@@ -44,3 +44,12 @@ it("one course store batch failure is PARTIAL with the per-store reason, not FAI
  expect((await RETRY(request())).status).toBe(200);
  expect(m.finish).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:"PARTIAL",errorMessage:"store-a(NEXT_DAY): course DB timeout"})}));
 });
+
+it("a retry caused only by a failed course store reruns the course engine, never the steamfoot engine",async()=>{
+ m.gate.mockResolvedValue({action:"retry",reason:"PRIOR_COURSE_STORE_FAILED",retryOf:"old"});
+ m.course.mockResolvedValue({total:1,sent:1,skipped:0,failed:0,failedStores:0,stores:[]});
+ const res=await RETRY(new NextRequest("http://localhost/api/cron/reminders-retry",{headers:{authorization:"Bearer test-secret"}}));
+ expect(res.status).toBe(200);
+ expect(m.steam).not.toHaveBeenCalled();
+ expect(m.course).toHaveBeenCalledTimes(1);
+});

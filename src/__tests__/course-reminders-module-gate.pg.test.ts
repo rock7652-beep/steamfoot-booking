@@ -39,7 +39,24 @@ afterAll(async () => {
 
 it.skipIf(!enabled)("the shared activation rule agrees with the gate: only the store without a module needs activation", async () => {
   const { courseStoresRequiringActivation } = await import("@/lib/sports-production-store");
-  expect([...await courseStoresRequiringActivation([OFF, ON, "missing-store"])]).toEqual([OFF]);
+  // Music alone activates; a fitness entitlement that is not ENABLED does not.
+  const MUSIC = "gate-course-music", DISABLED = "gate-course-fitness-disabled";
+  try {
+    for (const [id, featureKey, status] of [[MUSIC, "business.music", "ENABLED"], [DISABLED, "business.fitness", "DISABLED"]] as const) {
+      await prisma.storeFeatureEntitlement.deleteMany({ where: { storeId: id } });
+      await prisma.store.deleteMany({ where: { id } });
+      await prisma.store.create({ data: { id, slug: id, name: id, industryModule: "COURSE", plan: "GROWTH" } });
+      await prisma.storeFeatureEntitlement.create({ data: { storeId: id, featureKey, status } });
+    }
+    expect([...await courseStoresRequiringActivation([OFF, ON, MUSIC, DISABLED, "missing-store"])].sort()).toEqual([DISABLED, OFF].sort());
+    const { hasStoreFeature } = await import("@/lib/feature-gate");
+    await expect(hasStoreFeature(DISABLED, "line_reminder" as never)).rejects.toThrow("請先開通運動或音樂模組");
+  } finally {
+    for (const id of [MUSIC, DISABLED]) {
+      await prisma.storeFeatureEntitlement.deleteMany({ where: { storeId: id } });
+      await prisma.store.deleteMany({ where: { id } });
+    }
+  }
 });
 
 it.skipIf(!enabled)("the root cause: in production the feature check throws for a course store without a module", async () => {

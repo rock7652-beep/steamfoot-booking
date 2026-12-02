@@ -24,6 +24,7 @@ const CRON_JOB_NAME = "reminders";
  *
  * Gate 結果：
  *   - retry → 寫 CronRunLog STARTED → runReminders() → finalize OK/OK_EMPTY/FAILED
+ *     （PRIOR_COURSE_STORE_FAILED：主 cron 蒸足提醒已完成，只重跑課程提醒，不重發蒸足）
  *   - noop  → 直接回 200 + {skipped:"already-completed"}，**不寫 CronRunLog**
  *             （避免 noop row 把 dashboard 最新狀態蓋掉）
  *
@@ -79,7 +80,12 @@ export async function GET(request: NextRequest) {
     console.log(
       `[CronRetry] Running retry — reason: ${decision.reason}, retryOf: ${decision.retryOf ?? "none"}`,
     );
-    reminderResult = await runReminders();
+    // The main run already completed the steamfoot engine when only course stores failed. Its FAILED rows are not
+    // retry-safe (a push LINE accepted but that timed out would be sent twice), so only the course engine reruns;
+    // course sends are idempotent (SENT check under the store lock + the same LINE retry key).
+    reminderResult = decision.reason === "PRIOR_COURSE_STORE_FAILED"
+      ? { total: 0, sent: 0, skipped: 0, failed: 0, details: [] }
+      : await runReminders();
     console.log(
       `[CronRetry] Done: ${reminderResult.sent} sent, ${reminderResult.skipped} skipped, ${reminderResult.failed} failed`,
     );
