@@ -21,6 +21,7 @@ type CronRunRow = {
   jobName: string;
   startedAt: Date;
   status: CronRunStatus;
+  summary?: unknown;
 };
 
 let cronRuns: CronRunRow[] = [];
@@ -126,6 +127,36 @@ describe("decideReminderRetry — 7-case decision table", () => {
     if (decision.action === "noop") {
       expect(decision.reason).toBe("ALREADY_PARTIAL");
     }
+  });
+
+  it("latest row PARTIAL with a failed course store batch → retry (PRIOR_COURSE_STORE_FAILED)", async () => {
+    cronRuns.push({
+      id: "row-partial-course",
+      jobName: "reminders",
+      startedAt: at("10:00:00"),
+      status: "PARTIAL" as CronRunStatus,
+      summary: { courseReminders: { failedStores: 1, stores: [{ storeId: "s", batch: "NEXT_DAY", status: "FAILED", reason: "DB timeout" }] } },
+    });
+    const { decideReminderRetry } = await loadHelper();
+    const decision = await decideReminderRetry();
+    expect(decision.action).toBe("retry");
+    if (decision.action === "retry") {
+      expect(decision.reason).toBe("PRIOR_COURSE_STORE_FAILED");
+      expect(decision.retryOf).toBe("row-partial-course");
+    }
+  });
+
+  it("module-gate skips only (failedStores 0) stay noop — gated stores are not retried", async () => {
+    cronRuns.push({
+      id: "row-partial-gated",
+      jobName: "reminders",
+      startedAt: at("10:00:00"),
+      status: "PARTIAL" as CronRunStatus,
+      summary: { courseReminders: { failedStores: 0, stores: [{ storeId: "s", batch: "NEXT_DAY", status: "SKIPPED", reason: "未開通運動或音樂模組，略過課程提醒" }] } },
+    });
+    const { decideReminderRetry } = await loadHelper();
+    const decision = await decideReminderRetry();
+    expect(decision.action).toBe("noop");
   });
 
   it("latest row FAILED → retry (PRIOR_FAILED)", async () => {

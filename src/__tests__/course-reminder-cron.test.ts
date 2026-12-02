@@ -29,3 +29,27 @@ it("retry runs the course engine and includes its totals",async()=>{
 it("rejects unauthenticated requests before either engine",async()=>{
  expect((await GET(new NextRequest("https://example.test"))).status).toBe(401);expect(m.course).not.toHaveBeenCalled();expect(m.steam).not.toHaveBeenCalled();expect(m.quota).not.toHaveBeenCalled();
 });
+it("module-gated course store skipped with a reason keeps the run OK (regression: 2026-10-25 FAILED streak)",async()=>{
+ m.steam.mockResolvedValue({total:3,sent:3,skipped:0,failed:0,details:[]});
+ m.course.mockResolvedValue({total:1,sent:1,skipped:0,failed:0,failedStores:0,stores:[{storeId:"store-gated",batch:"NEXT_DAY",status:"SKIPPED",reason:"未開通運動或音樂模組，略過課程提醒"},{storeId:"store-open",batch:"NEXT_DAY",status:"PROCESSED"}]});
+ expect((await GET(request())).status).toBe(200);
+ const data=m.finish.mock.calls[0][0].data;expect(data).toMatchObject({status:"OK",errorMessage:null,sent:4});
+ expect(JSON.stringify(data.summary.courseReminders)).toContain("未開通運動或音樂模組");
+});
+it("one course store batch failure is PARTIAL with the per-store reason, not FAILED",async()=>{
+ m.course.mockResolvedValue({total:1,sent:1,skipped:0,failed:0,failedStores:1,stores:[{storeId:"store-a",batch:"NEXT_DAY",status:"FAILED",reason:"course DB timeout"},{storeId:"store-b",batch:"NEXT_DAY",status:"PROCESSED"}]});
+ expect((await GET(request())).status).toBe(200);
+ expect(m.finish).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:"PARTIAL",errorMessage:"store-a(NEXT_DAY): course DB timeout"})}));
+ m.finish.mockClear();
+ expect((await RETRY(request())).status).toBe(200);
+ expect(m.finish).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:"PARTIAL",errorMessage:"store-a(NEXT_DAY): course DB timeout"})}));
+});
+
+it("a retry caused only by a failed course store reruns the course engine, never the steamfoot engine",async()=>{
+ m.gate.mockResolvedValue({action:"retry",reason:"PRIOR_COURSE_STORE_FAILED",retryOf:"old"});
+ m.course.mockResolvedValue({total:1,sent:1,skipped:0,failed:0,failedStores:0,stores:[]});
+ const res=await RETRY(new NextRequest("http://localhost/api/cron/reminders-retry",{headers:{authorization:"Bearer test-secret"}}));
+ expect(res.status).toBe(200);
+ expect(m.steam).not.toHaveBeenCalled();
+ expect(m.course).toHaveBeenCalledTimes(1);
+});

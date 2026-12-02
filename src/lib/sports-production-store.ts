@@ -27,6 +27,26 @@ const readSportsStore = cache(async (storeId: string) => {
   return rows[0]?.enabled === true;
 });
 
+/** Either module activates a COURSE store; with neither, course features are blocked (gate above). */
+export const COURSE_MODULE_FEATURE_KEYS = ["business.fitness", "business.music"] as const;
+
+/**
+ * Non-throwing, batched form of the activation rule enforced by `readSportsStore`, for background jobs: of the given
+ * stores, the COURSE stores with neither module enabled. Course work (reminders) is skipped for them, never failed.
+ */
+export async function courseStoresRequiringActivation(storeIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(storeIds)];
+  if (ids.length === 0) return new Set();
+  const rows = await prisma.store.findMany({
+    where: {
+      id: { in: ids }, industryModule: "COURSE",
+      featureEntitlements: { none: { featureKey: { in: [...COURSE_MODULE_FEATURE_KEYS] }, status: "ENABLED" } },
+    },
+    select: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
+}
+
 export async function sportsProductionStore(storeId?: string): Promise<boolean> {
   if (process.env.VERCEL_ENV !== "production" || !storeId) return false;
   if (!await readSportsStore(storeId)) return false;
