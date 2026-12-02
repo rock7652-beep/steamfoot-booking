@@ -11,6 +11,8 @@ export async function captureTeachingPlanFees(tx:Pick<Prisma.TransactionClient,'
  FROM "CourseSession" session, LATERAL (
   SELECT jsonb_object_agg(plan.id,COALESCE(
    settings."subjectRules"->('plan:'||plan.id),
+   individual_tuition.rules->0,
+   individual_teaching.rules->0,
    settings."subjectRules"->teaching."musicSubjectId",
    CASE WHEN settings."defaultRatio" IS NOT NULL THEN
      jsonb_build_object('mode','SHARE','value',round((settings."defaultRatio"*100)::numeric,2)) END,
@@ -27,6 +29,12 @@ export async function captureTeachingPlanFees(tx:Pick<Prisma.TransactionClient,'
      OR card."sportsSubjectId"=teaching."musicSubjectId" OR teaching."musicSubjectId"=ANY(card."sportsSubjectIds"))))
   LEFT JOIN "CourseCompensationSnapshot" prior ON prior."sessionId"=session.id AND prior."storeId"=session."storeId"
   LEFT JOIN "CourseTeacherCompensationSetting" settings ON settings."storeId"=session."storeId" AND settings."staffId"=session."coachId"
+  LEFT JOIN "CourseCompensation" individual_tuition ON individual_tuition."storeId"=session."storeId"
+   AND individual_tuition."staffId"=session."coachId" AND individual_tuition."templateId"=plan."templateIds"[1]
+   AND jsonb_array_length(individual_tuition.rules)=1
+  LEFT JOIN "CourseCompensation" individual_teaching ON individual_teaching."storeId"=session."storeId"
+   AND individual_teaching."staffId"=session."coachId" AND individual_teaching."templateId"=session."templateId"
+   AND jsonb_array_length(individual_teaching.rules)=1
   LEFT JOIN LATERAL (
    SELECT c.rules FROM "CourseCompensation" c JOIN "CourseTemplate" t ON t.id=c."templateId" AND t."storeId"=c."storeId"
    WHERE c."storeId"=teaching."storeId" AND c."staffId"='' AND t."musicSubjectId"=teaching."musicSubjectId"

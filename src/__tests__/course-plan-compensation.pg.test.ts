@@ -34,3 +34,19 @@ it('moving a plan to B adopts B default while keeping its teacher override and o
  expect((await read('b')).planRules).toEqual({A1:{mode:'CLASS',value:600},A2:{mode:'CLASS',value:900}});
  expect(await read('a')).toEqual(before);
 });
+it('keeps an explicit tuition agreement ahead of shared teacher defaults',async()=>{
+ await db.exec(`UPDATE "CoursePointPlan" SET "templateIds"=ARRAY['tuition'] WHERE "storeId"='s';
+ UPDATE "CourseTeacherCompensationSetting" SET "defaultRatio"=0.5,"subjectRules"='{"plan:A1":{"mode":"CLASS","value":600},"A":{"mode":"SHARE","value":55}}';
+ INSERT INTO "CourseCompensation" VALUES ('s','tuition','t','[{"mode":"SHARE","value":70}]');`);
+ await captureTeachingPlanFees(tx,'s',['a']);
+ expect((await read('a')).planRules).toEqual({A1:{mode:'CLASS',value:600},A2:{mode:'SHARE',value:70},old:{mode:'SHARE',value:70}});
+});
+it('keeps a teaching-specific fixed fee and adopts shared rules when the exception is removed',async()=>{
+ await db.exec(`DELETE FROM "CourseCompensation" WHERE "staffId"='t';
+ INSERT INTO "CourseCompensation" VALUES ('s','teaching:A','t','[{"mode":"CLASS","value":900}]');`);
+ await captureTeachingPlanFees(tx,'s',['a']);
+ expect((await read('a')).planRules).toEqual({A1:{mode:'CLASS',value:600},A2:{mode:'CLASS',value:900},old:{mode:'CLASS',value:900}});
+ await db.exec(`DELETE FROM "CourseCompensation" WHERE "staffId"='t';`);
+ await captureTeachingPlanFees(tx,'s',['a']);
+ expect((await read('a')).planRules).toEqual({A1:{mode:'CLASS',value:600},A2:{mode:'SHARE',value:55},old:{mode:'SHARE',value:55}});
+});
