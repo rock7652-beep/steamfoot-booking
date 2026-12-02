@@ -47,6 +47,7 @@ const InputSchema = z.object({
   // PR-NoShow-2：LIFF 也支援多人預約（1~4）；未帶預設 1。
   people: z.number().int().min(1).max(4).optional(),
   customerPlanWalletId: z.string().trim().min(1).max(191).optional(),
+  expectedMakeupCount: z.number().int().min(0).max(4).optional(),
   requestKey: bookingSubmissionRequestKeySchema.optional(),
 });
 
@@ -101,7 +102,7 @@ export async function submitLiffMemberBooking(
       field: field === "slotTime" || field === "customerPlanWalletId" ? field : "bookingDate",
     };
   }
-  const { bookingDate, slotTime, requestKey, customerPlanWalletId } = parsed.data;
+  const { bookingDate, slotTime, requestKey, customerPlanWalletId, expectedMakeupCount } = parsed.data;
   const people = parsed.data.people ?? 1;
 
   // ── 2. Require CUSTOMER session ────────────────────
@@ -144,7 +145,7 @@ export async function submitLiffMemberBooking(
   //   - 不寫 Transaction / Cashbook / Wallet purchase（PACKAGE_SESSION booking 純扣堂語意）
   //
   // 只傳優先方案；createBooking 驗證其顧客／門市歸屬及實際預約日效期。
-  // 補課券仍由 server 自動優先選用，不接受 client 指定券或付款欄位。
+  // 顧客確認抵用張數；實際券仍由 server 按日期與效期選取。
   const bookingInput = {
     customerId,
     bookingDate,
@@ -152,6 +153,7 @@ export async function submitLiffMemberBooking(
     bookingType: "PACKAGE_SESSION" as const,
     people,
     ...(customerPlanWalletId ? { customerPlanWalletId } : {}),
+    ...(expectedMakeupCount !== undefined ? { expectedMakeupCount } : {}),
   };
   const result = requestKey
     ? await createBooking(bookingInput, { requestKey, source: "liff-member" })

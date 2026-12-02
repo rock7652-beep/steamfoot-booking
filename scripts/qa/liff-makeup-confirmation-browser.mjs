@@ -17,10 +17,10 @@ const mocks = {
   '@/lib/liff/client': `export class LiffInitError extends Error{};export const initLiff=async()=>{};export const isInLineClient=()=>true;export const getIDToken=()=>'synthetic-token';`,
   '@/lib/liff/session-refresh': `export const refreshLiffSession=async()=>({status:'session_created'});`,
   '@/lib/liff/profile-loader': `export const loadProfileWithSessionRefresh=async()=>{throw Error('Unexpected profile load')};`,
-  '@/server/actions/liff-my-wallets': `export const fetchLiffWallets=async()=>({status:'ok',active:window.qa.wallets??[{id:'wallet-single',planName:'暖暖蒸足方案',availableToBook:5,expiryDate:'2026-12-31'}],makeupCredits:Array.from({length:window.qa.credits},(_,i)=>({id:'synthetic-'+i,expiredAt:'2026-11-30'}))});`,
+  '@/server/actions/liff-my-wallets': `export const fetchLiffWallets=async()=>({status:'ok',active:window.qa.wallets??[{id:'wallet-single',planName:'暖暖蒸足方案',availableToBook:5,expiryDate:'2026-12-31'}],makeupCredits:Array.from({length:window.qa.credits},(_,i)=>({id:'synthetic-'+i,expiredAt:window.qa.creditExpiry??'2026-11-30'}))});`,
   '@/server/actions/liff-my-bookings': `export const fetchLiffBookings=async()=>({status:'ok',upcoming:[]});`,
   '@/server/actions/slots': `export const fetchMonthAvailability=async()=>({days:Object.fromEntries(['2026-11-03','2026-11-15'].map(d=>[d,{totalCapacity:10,totalBooked:0,slots:[{capacity:10,bookedPeople:0}]}]))});export const fetchDaySlots=async()=>({slots:[{startTime:'10:00',capacity:10,bookedCount:0,isPast:false,isEnabled:true}]});`,
-  '@/server/actions/liff-member-booking': `export const submitLiffMemberBooking=async(input)=>{window.qa.calls.push(input);await new Promise(r=>setTimeout(r,100));if(window.qa.fail){window.qa.fail=false;return {status:'payment_pending'}}const n=window.qa.actualCredits??Math.min(window.qa.credits,input.people);return {status:'ok',bookingId:'synthetic',bookingDate:input.bookingDate,slotTime:input.slotTime,usedMakeup:n>0,usedMakeupCount:n,planSessionCount:input.people-n}};`,
+  '@/server/actions/liff-member-booking': `export const submitLiffMemberBooking=async(input)=>{window.qa.calls.push(input);await new Promise(r=>setTimeout(r,100));if(window.qa.fail){window.qa.fail=false;return {status:'payment_pending'}}const n=window.qa.actualCredits??input.expectedMakeupCount;return {status:'ok',bookingId:'synthetic',bookingDate:input.bookingDate,slotTime:input.slotTime,usedMakeup:n>0,usedMakeupCount:n,planSessionCount:input.people-n}};`,
 };
 await build({stdin:{contents:`import React from 'react';import{createRoot}from'react-dom/client';import{MemberBookingForm}from'./src/app/(liff)/liff/member-booking/member-booking-form';createRoot(document.getElementById('root')).render(<><aside className="bg-yellow-50 p-2 text-sm">隔離預覽：合成資料，不建立正式預約</aside><MemberBookingForm storeSlug="synthetic" storeName="暖暖蒸足（隔離預覽）" liffId="synthetic" contactUrl=""/></>);`,resolveDir:root,loader:'tsx'},bundle:true,jsx:'automatic',format:'iife',outfile:path.join(output,'fixture.js'),define:{'process.env.NODE_ENV':'"development"'},alias:{'@':path.join(root,'src')},plugins:[{name:'isolation',setup(b){b.onResolve({filter:/.*/},args=>{if(mocks[args.path])return{path:args.path,namespace:'mock'};if(args.path.startsWith('@/server/'))throw Error('Unmocked server import '+args.path)});b.onLoad({filter:/.*/,namespace:'mock'},args=>({contents:mocks[args.path],loader:'tsx',resolveDir:root}));}}]});
 const css = await postcss([tailwind({base:root})]).process(readFileSync('src/app/globals.css','utf8'),{from:path.join(root,'src/app/globals.css')});
@@ -40,6 +40,8 @@ const scenarios=[
  {name:'server-updated',credits:1,people:1,actualCredits:0},
  {name:'two-plans-auto',credits:0,people:1,wallets},
  {name:'two-plans-selected',credits:0,people:1,wallets,choose:'wallet-b'},
+ {name:'keep-credit-select-plan',credits:1,people:1,wallets,choose:'wallet-b',keepCredit:true},
+ {name:'expired-credit-select-plan',credits:1,creditExpiry:'2026-11-02',people:1,wallets,choose:'wallet-b'},
  {name:'two-plans-mixed',credits:1,people:3,wallets,choose:'wallet-b'},
  {name:'date-invalidates-selection',credits:0,people:1,wallets,choose:'wallet-a',changeDate:true},
  {name:'makeup-covers-after-selection',credits:1,people:1,initialPeople:2,wallets,choose:'wallet-b'},
@@ -59,6 +61,15 @@ try {
    await page.getByText('1. 選擇日期',{exact:true}).waitFor();
    for(let i=1;i<(scenario.initialPeople??scenario.people);i++)await page.getByRole('button',{name:'+',exact:true}).click();
    await page.locator('button').filter({has:page.locator('span').filter({hasText:/^3$/})}).click();
+   const useChoice=page.getByRole('combobox',{name:'本次使用方式',exact:true});
+   if(scenario.keepCredit){
+    await useChoice.selectOption('plan');
+    await useChoice.selectOption('makeup');
+    assert.equal(await page.getByRole('combobox',{name:/選擇方案/}).count(),0);
+    await useChoice.selectOption('plan');
+   }
+   if(scenario.creditExpiry)assert.equal(await useChoice.count(),0,'Expired credit offered');
+   const expectedMakeupCount=scenario.keepCredit||scenario.creditExpiry?0:Math.min(scenario.credits,scenario.people);
    const selector=page.getByRole('combobox',{name:/選擇方案/});
    if(scenario.choose)await selector.selectOption(scenario.choose);
    if(scenario.initialPeople){
@@ -70,7 +81,7 @@ try {
     await page.getByRole('alert').filter({hasText:/所選方案在此預約日期無法使用/}).waitFor();
    }
    await page.getByRole('button',{name:/^10:00/}).click();
-   const submit=page.getByRole('button',{name:scenario.credits?'確認補課優先預約':'使用堂數預約',exact:true});
+   const submit=page.getByRole('button',{name:expectedMakeupCount?'確認補課優先預約':'使用堂數預約',exact:true});
    if(scenario.changeDate){
     assert.equal(await submit.isDisabled(),true,'Invalid date choice was allowed');
     assert.equal(await selector.locator('option[value="wallet-a"]').evaluate(e=>e.disabled),true,'Expired option was selectable');
@@ -89,7 +100,7 @@ try {
    await submit.waitFor();
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,'Horizontal overflow');
    await page.screenshot({path:path.join(output,`${scenario.name}-${width}-before.png`),fullPage:true});
-   if(scenario.credits){
+   if(expectedMakeupCount){
     const cancelled=page.waitForEvent('dialog');const click=submit.click();const d=await cancelled;assert.match(d.message(),/優先使用 1 張補課券/);if(scenario.people===3)assert.match(d.message(),/另使用 2 堂方案/);else assert.match(d.message(),/不扣方案堂數/);await d.dismiss();await click;
     assert.equal(await page.evaluate(()=>window.qa.calls.length),0,'Cancel submitted booking');
     const confirmed=page.waitForEvent('dialog');const click2=submit.click();await(await confirmed).accept();await click2;
@@ -98,11 +109,12 @@ try {
    assert.equal(await page.evaluate(()=>window.qa.calls.length),1,'Duplicate booking');
    const bookingInput=await page.evaluate(()=>window.qa.calls[0]);
    const expectedWallet=scenario.initialPeople||scenario.changeDate?undefined:scenario.choose;
+   assert.equal(bookingInput.expectedMakeupCount,expectedMakeupCount,'Wrong confirmed credit count submitted');
    assert.equal(bookingInput.customerPlanWalletId,expectedWallet,'Wrong preferred wallet submitted');
    const text=await page.locator('body').innerText();
-   if((scenario.actualCredits??scenario.credits)>0){assert.match(text,/已使用 1 張補課券/);if(scenario.people===3){assert.match(text,/另保留 2 堂方案/);assert.doesNotMatch(text,/本次不扣方案堂數/)}else assert.match(text,/本次不扣方案堂數/)}else assert.doesNotMatch(text,/已使用.*補課券/);
+   if((scenario.actualCredits??expectedMakeupCount)>0){assert.match(text,/已使用 1 張補課券/);if(scenario.people===3){assert.match(text,/另保留 2 堂方案/);assert.doesNotMatch(text,/本次不扣方案堂數/)}else assert.match(text,/本次不扣方案堂數/)}else assert.doesNotMatch(text,/已使用.*補課券/);
    await page.screenshot({path:path.join(output,`${scenario.name}-${width}-success.png`),fullPage:true});
-   results.push({width,...scenario,cancelDoesNotSubmit:!!scenario.credits,submitCount:1,noOverflow:true,submittedPreferredWallet:bookingInput.customerPlanWalletId??null});
+   results.push({width,...scenario,cancelDoesNotSubmit:!!expectedMakeupCount,submitCount:1,noOverflow:true,submittedPreferredWallet:bookingInput.customerPlanWalletId??null});
    await page.close();
   }
  }

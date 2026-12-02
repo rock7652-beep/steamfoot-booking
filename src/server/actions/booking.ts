@@ -239,6 +239,13 @@ export async function createBooking(
     }
     const bookingPeople = data.people ?? 1;
     const requestedMakeup = data.isMakeup ?? false;
+    const expectedMakeupCount = data.expectedMakeupCount;
+    if (
+      expectedMakeupCount !== undefined &&
+      (user.role !== "CUSTOMER" || data.bookingType !== "PACKAGE_SESSION" || expectedMakeupCount > bookingPeople)
+    ) {
+      throw new AppError("VALIDATION", "補課資格選擇不適用於此預約");
+    }
     // 補課券有效性以「預約日期」當天 00:00（台灣）為界，而非操作當下 now。
     // 補課資格只能在期限內使用，須依「預約 / 課程日期」判斷 expiredAt >= 預約日，
     // 否則會允許用對該預約日已過期的券（例：到 6/15 的券去預約 6/22）。
@@ -378,6 +385,7 @@ export async function createBooking(
         assignedStaffId: idempotency.assignedStaffId,
         skipDutyCheck: data.skipDutyCheck,
         customerPlanWalletId: requestedCustomerPlanWalletId,
+        expectedMakeupCount,
       });
       const claim = await claimBookingSubmission({
         storeId,
@@ -435,7 +443,7 @@ export async function createBooking(
         slotTime: data.slotTime,
       }));
 
-    const canApplyMakeup = data.bookingType === "PACKAGE_SESSION";
+    const canApplyMakeup = data.bookingType === "PACKAGE_SESSION" && expectedMakeupCount !== 0;
     // storeId 一併比對（防多店情境：顧客的券屬於某店，僅該店可消耗）。
     const validMakeupCount = canApplyMakeup
       ? await prisma.makeupCredit.count({
@@ -447,7 +455,10 @@ export async function createBooking(
         },
       })
       : 0;
-    const makeupPeople = Math.min(validMakeupCount, bookingPeople);
+    const makeupPeople = expectedMakeupCount ?? Math.min(validMakeupCount, bookingPeople);
+    if (makeupPeople > validMakeupCount) {
+      throw new AppError("CONFLICT", "補課資格已變動，請重新整理後確認本次使用方式");
+    }
     const walletPeople = bookingPeople - makeupPeople;
     const willUseMakeup = makeupPeople > 0;
     const bookingDateObj2 = new Date(data.bookingDate + "T00:00:00Z");

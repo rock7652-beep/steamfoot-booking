@@ -378,7 +378,7 @@ export const liffMessages = {
     /** 補課券無期限 */
     makeupNoExpiryLabel: "無使用期限",
     /** 補課券不扣堂註記 */
-    makeupNoDeductHint: "預約時自動優先使用，不扣方案堂數",
+    makeupNoDeductHint: "預約時預設優先使用補課券，可改用方案堂數",
 
     // wallet card — hero (大字)
     /** e.g. "可預約 3 堂" — 主視覺，用 walletAvailableToBook 結果 */

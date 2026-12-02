@@ -26,6 +26,7 @@ export const createBookingSchema = z.object({
   treatmentIds: z.array(z.string().min(1)).min(1).max(8).optional(),
   customerPlanWalletId: z.string().min(1).optional(),
   people: z.number().int().min(1).max(4).optional(),
+  expectedMakeupCount: z.number().int().min(0).max(4).optional(),
   isMakeup: z.boolean().optional(),
   makeupCreditId: z.string().min(1).optional(),
   notes: z.string().max(500).optional(),
