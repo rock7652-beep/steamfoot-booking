@@ -309,11 +309,12 @@ export function storeDialogueDomain(
   tools: AiDialogueTool[] = [],
   channel: "TRIAL" | "LINE" = "TRIAL",
 ) {
-  const captured: { simulatedAction: StoreAiSimulatedAction; results: string[] } = { simulatedAction: "none", results: [] };
+  const captured: { simulatedAction: StoreAiSimulatedAction; results: string[]; calls: { name: string; text: string }[] } =
+    { simulatedAction: "none", results: [], calls: [] };
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
   // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
   tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
-    run: async (args) => { const out = await tool.run(args); captured.results.push(out.text); return out; } }));
+    run: async (args) => { const out = await tool.run(args); captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text }); return out; } }));
   const sources = settings.styleNote
     ? [...knowledge.sources, { id: "storePreference", title: "店家服務方式偏好", url: "", text: settings.styleNote }]
     : knowledge.sources;

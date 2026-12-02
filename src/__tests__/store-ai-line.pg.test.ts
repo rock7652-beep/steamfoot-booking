@@ -6,10 +6,12 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
 vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => false }));
-vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false }));
+vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.com" }));
+vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false, isLineDeliveryEventCurrent: () => true }));
 vi.mock("@/lib/line-config", () => ({
   getLineConfigForStore: () => ({ accessToken: "synthetic", channelSecret: "local-only-store-secret", storeSlug: "ai-line", expectedBasicId: null }),
   getSteamButlerLineAccessToken: () => null,
+  getLineAccessTokenForStore: () => "synthetic",
 }));
 
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
@@ -981,4 +983,137 @@ it.skipIf(!enabled)("C: an unrelated image never becomes a request for the store
   expect(await sendImage("U-linked", transport)).toBe("REPLIED");
   expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
   expect(notify).not.toHaveBeenCalled();
+});
+
+// AI Native Framework E: the store manager report's numbers, each checked against seeded records.
+it.skipIf(!enabled)("E: the store manager report counts exactly what the records say", async () => {
+  const { buildStoreManagerReport, storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
+  const { computeDaySlots } = await import("@/server/services/day-slot-availability");
+  const { addTaiwanDuration, dayRange } = await import("@/lib/date-utils");
+  await seed();
+  const now = new Date();
+  const today = toLocalDateStr(now), yesterday = addTaiwanDuration(today, -1, "DAY");
+  const noon = (d: string) => new Date(dayRange(d).start.getTime() + 12 * 3_600_000);
+  const tx = (amount: number, at: Date, extra: Record<string, unknown> = {}) => prisma.transaction.create({ data: { storeId: STORE, revenueStaffId: "staff-1",
+    customerId: "cust-a", transactionType: "PACKAGE_PURCHASE", amount, createdAt: at, ...extra } as never });
+  await tx(5990, noon(yesterday));
+  await tx(-1000, noon(yesterday), { transactionType: "REFUND" });
+  await tx(800, noon(yesterday), { status: "VOIDED" }); // not revenue
+  await tx(4200, noon(today)); // today, not yesterday
+  const booking = (id: string, date: string, status: string, people: number) => prisma.booking.create({ data: { id, customerId: "cust-a", storeId: STORE,
+    bookingDate: parseTaiwanDateToDbDate(date), slotTime: "14:00", people, bookingStatus: status, revenueStaffId: "staff-1", customerPlanWalletId: "wallet-a" } as never });
+  await booking("b-y1", yesterday, "COMPLETED", 2);
+  await booking("b-y2", yesterday, "CANCELLED", 3);
+  await booking("b-t1", today, "PENDING", 3);
+  await booking("b-t2", today, "CONFIRMED", 1);
+  await booking("b-t3", today, "CANCELLED", 4);
+  const request = (status: string, createdAt: Date, key: string) => prisma.storeCustomerRequest.create({ data: { storeId: STORE, requesterKey: "r",
+    category: "OTHER", summary: "測試", needKey: key, status, createdAt } });
+  await request("PENDING", new Date(now.getTime() - 48 * 3_600_000), "n1");
+  await request("IN_PROGRESS", now, "n2");
+  await request("DONE", new Date(now.getTime() - 48 * 3_600_000), "n3");
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 3, "DAY")) } });
+  await prisma.customerPlanWallet.create({ data: { id: "wallet-later", customerId: "cust-a", storeId: STORE, planId: "plan-10", purchasedPrice: 5990,
+    totalSessions: 10, remainingSessions: 5, startDate: parseTaiwanDateToDbDate(today), expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 30, "DAY")) } });
+  const log = (channel: string, outcome: string, at: Date, diagnostics: object) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x",
+    channel, outcome, createdAt: at, diagnostics } });
+  await log("LINE", "ANSWER", noon(yesterday), { image: true, completed: { booking_cancelled: 1 } });
+  await log("LINE", "ERROR", noon(yesterday), { completed: { request_relayed: 1, unknown_work: 9 } });
+  await log("LINE", "ANSWER", noon(yesterday), { delivered: false, completed: { booking_cancelled: 1 } }); // answered, but not delivered
+  await log("TRIAL", "ANSWER", noon(yesterday), { completed: { booking_created: 1 } }); // store trial, not customers
+  await log("LINE", "ANSWER", noon(today), { completed: { booking_created: 1 } }); // today, not yesterday
+
+  expect(await storeManagerReportEnabled(STORE)).toBe(true);
+  const report = await buildStoreManagerReport(STORE, now);
+  const slots = (await computeDaySlots(STORE, today, { customer: true, allowPast: false })).slots.filter((s) => s.available > 0);
+  expect(report).toMatchObject({
+    yesterday: { date: yesterday, revenue: 4990, visits: 2 },
+    today: { date: today, bookings: 2, people: 4, openSlots: slots.length },
+    requests: { open: 2, stale: 1 },
+    expiringPlans: { count: 1, earliest: addTaiwanDuration(today, 3, "DAY") },
+    ai: { turns: 3, answered: 1, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 } },
+  });
+  expect(report.attention).toEqual(expect.arrayContaining(["1 筆顧客需求超過 24 小時尚未處理", "昨天有 1 輪 AI 對話未能完整回答，顧客收到的是部分結果或轉介說明"]));
+  // A store whose AI is off keeps the previous digest (no report).
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
+  expect(await storeManagerReportEnabled(STORE)).toBe(false);
+});
+
+// E: each recipient of the daily report sees only what their own role and existing permissions allow.
+it.skipIf(!enabled)("E: the daily report follows each recipient's role and permissions; unknown recipients get none", async () => {
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const { notifyStoreManagerOnLine } = await import("@/server/services/store-manager-line-notifications");
+  await seed();
+  const push = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  try {
+    // Owner (linked by the staff record), a manager with booking and transaction permissions (linked by LINE login),
+    // a staff member without any report permission, and a LINE user no staff member of this store logs in with.
+    await prisma.user.create({ data: { id: "mgr-u", email: "mgr@example.invalid", name: "副店長", role: "MANAGER" } });
+    await prisma.staff.create({ data: { id: "staff-mgr", userId: "mgr-u", storeId: STORE, displayName: "副店長" } });
+    await prisma.staffPermission.createMany({ data: ["booking.read", "transaction.read"].map((permission) => ({ staffId: "staff-mgr", permission })) });
+    await prisma.account.create({ data: { userId: "mgr-u", type: "oauth", provider: "line", providerAccountId: "U-mgr" } });
+    await prisma.user.create({ data: { id: "plain-u", email: "plain@example.invalid", name: "門市", role: "STAFF" } });
+    await prisma.staff.create({ data: { id: "staff-plain", userId: "plain-u", storeId: STORE, displayName: "門市" } });
+    const recipient = (id: string, lineUserId: string, legacyStaffId: string | null) => prisma.storeLineNotificationRecipient.create({
+      data: { id, storeId: STORE, displayName: id, roleLabel: "店長", lineUserId, legacyStaffId, isActive: true } as never });
+    await recipient("r-owner", "U-owner", "staff-1");
+    await recipient("r-mgr", "U-mgr", null);
+    await recipient("r-plain", "U-plain", "staff-plain");
+    await recipient("r-unknown", "U-unknown", null);
+    await recipient("r-other-store", "U-x", "staff-elsewhere");
+    await prisma.transaction.create({ data: { storeId: STORE, revenueStaffId: "staff-1", customerId: "cust-a", transactionType: "PACKAGE_PURCHASE", amount: 5990,
+      createdAt: new Date(Date.now() - 24 * 3_600_000) } as never });
+
+    const report = await buildStoreManagerReport(STORE);
+    const base = { type: "DAILY_ACTION_DIGEST" as const, storeId: STORE, storeSlug: STORE, incompleteServiceCount: 0, waitingSupportCount: 0, managerReport: report };
+    await notifyStoreManagerOnLine({ ...base, eventKey: "digest-1", pendingPaymentCount: 1 });
+    const body = async (recipientId: string) => (await prisma.managerNotificationLog.findFirst({ where: { recipientId, eventKey: "digest-1" } }))?.renderedBody;
+
+    const owner = await body("r-owner");
+    expect(owner).toContain("📊 AI 數位店長日報");
+    expect(owner).toMatch(/營收 NT\$/);
+    expect(owner).toContain("AI 數位管家昨日");
+    const manager = await body("r-mgr");
+    expect(manager).toContain("待到店預約");
+    expect(manager).not.toMatch(/營收|NT\$|方案到期|AI 數位管家昨日|🔒|權限/);
+    for (const id of ["r-plain", "r-unknown", "r-other-store"]) {
+      const text = await body(id);
+      expect(text).toContain("待確認付款：1 筆"); // the existing to-do digest is unchanged
+      expect(text).not.toMatch(/AI 數位店長|營收|NT\$|待到店預約|顧客需求：|方案到期|AI 數位管家/);
+    }
+
+    // With no to-dos the digest is sent only for the report: recipients who may see none of it get nothing.
+    await notifyStoreManagerOnLine({ ...base, eventKey: "digest-2", pendingPaymentCount: 0 });
+    const sent = await prisma.managerNotificationLog.findMany({ where: { eventKey: "digest-2" }, select: { recipientId: true } });
+    expect(sent.map((row) => row.recipientId).sort()).toEqual(["r-mgr", "r-owner"]);
+
+    // A failed delivery retried after the recipient lost permissions sends the re-rendered content, not the stored one (Codex P1).
+    await prisma.managerNotificationLog.updateMany({ where: { recipientId: "r-owner", eventKey: "digest-1" }, data: { status: "FAILED" } });
+    await prisma.user.update({ where: { id: "owner-u" }, data: { role: "MANAGER" } });
+    push.mockClear();
+    await notifyStoreManagerOnLine({ ...base, eventKey: "digest-1", pendingPaymentCount: 1 });
+    const retried = await prisma.managerNotificationLog.findFirst({ where: { recipientId: "r-owner", eventKey: "digest-1" } });
+    expect(retried).toMatchObject({ status: "SENT" });
+    expect(retried?.renderedBody).toContain("待確認付款：1 筆");
+    expect(retried?.renderedBody).not.toMatch(/AI 數位店長|營收|NT\$/);
+    const pushed = push.mock.calls.map(([, init]) => String((init as RequestInit | undefined)?.body ?? "")).join("\n");
+    expect(pushed).toContain("待確認付款");
+    expect(pushed).not.toMatch(/AI 數位店長|營收|NT\$/);
+  } finally {
+    push.mockRestore();
+  }
+});
+
+it.skipIf(!enabled)("E: a turn records the store work its tools completed (codes and counts only)", async () => {
+  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const addDays = (d: string, n: number) => addTaiwanDuration(d, n, "DAY");
+  await seed();
+  await prisma.booking.create({ data: { id: "bk-free", customerId: "cust-a", storeId: STORE,
+    bookingDate: parseTaiwanDateToDbDate(addDays(toLocalDateStr(), 5)), slotTime: "15:00", revenueStaffId: "staff-1", customerPlanWalletId: "wallet-a" } });
+  const row = await prisma.storeAiButlerSetting.findUnique({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row!.capabilities as object), cancel_booking: true } } });
+  const transport = toolTurn("report_cannot_attend", { bookingId: "bk-free", people: 1, confirm: true }, "已為您取消預約，不扣堂。");
+  expect(await send("U-linked", "那天不能去了，幫我取消", transport)).toBe("REPLIED");
+  const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  expect((log!.diagnostics as { completed?: object }).completed).toEqual({ booking_cancelled: 1 });
 });
