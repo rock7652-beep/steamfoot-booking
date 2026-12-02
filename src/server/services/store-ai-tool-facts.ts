@@ -29,9 +29,15 @@ function parse(text: string): Result | null {
 }
 const obj = (v: unknown): Result | null => (v && typeof v === "object" && !Array.isArray(v) ? v as Result : null);
 
-/** A pending confirmation: nothing changed yet, the customer decides. */
-const awaiting = (r: Result, what: string | null) =>
-  r.needsCustomerConfirmation === true && what ? `${what}尚未處理，需要您確認後才會執行` : null;
+/**
+ * A pending confirmation: nothing changed yet, the customer decides. The consequence the tool reports (e.g. no free
+ * cancellation within 12 hours) is stated, so the customer never confirms without it (Codex P2).
+ */
+const awaiting = (r: Result, what: string | null) => {
+  if (r.needsCustomerConfirmation !== true || !what) return null;
+  const consequence = typeof r.reason === "string" ? r.reason.replace(/[，,]?\s*請顧客確認後再執行[。.]?$/, "").trim().slice(0, 80) : "";
+  return `${what}尚未處理，需要您確認後才會執行${consequence ? `（${consequence}）` : ""}`;
+};
 /** The store was asked (nothing changed by the AI). */
 const notified = (r: Result, what: string | null) =>
   r.executed !== true && r.managerNotified === true ? `已通知店長${what ? `：${what}` : ""}，原預約目前維持不變，店長確認後會回覆您` : null;

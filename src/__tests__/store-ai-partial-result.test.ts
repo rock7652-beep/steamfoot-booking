@@ -37,6 +37,14 @@ describe("store AI tool facts (partial result)", () => {
     expect(fact("book_appointment", { executed: false, error: "SLOT_NOT_AVAILABLE", date: "2026-12-05", time: "14:00" })).toBeNull();
     expect(fact("book_appointment", { executed: false, needsCustomerConfirmation: true, date: "2026-12-05", time: "14:00", people: 1 }))
       .toBe("12/5（週六） 14:00（1 位）的預約，尚未處理，需要您確認後才會執行");
+    // The consequence the tool reports is part of the confirmation (Codex P2).
+    const reason = "開始前 12 小時內的異動之後無法免費取消，請顧客確認後再執行";
+    expect(fact("book_appointment", { executed: false, needsCustomerConfirmation: true, date: "2026-12-05", time: "14:00", people: 1, reason }))
+      .toBe("12/5（週六） 14:00（1 位）的預約，尚未處理，需要您確認後才會執行（開始前 12 小時內的異動之後無法免費取消）");
+    expect(fact("reschedule_booking", { executed: false, needsCustomerConfirmation: true, to: { date: "2026-12-06", time: "10:00" }, reason }))
+      .toContain("無法免費取消");
+    expect(fact("change_booking_people", { executed: false, needsCustomerConfirmation: true, date: "2026-12-05", time: "14:00", from: 1, to: 2, reason }))
+      .toContain("無法免費取消");
 
     expect(fact("reschedule_booking", { executed: true, from: { date: "2026-12-05", time: "14:00" }, to: { date: "2026-12-06", time: "10:00" } }))
       .toBe("已將您的預約改到 12/6（週日） 10:00");
