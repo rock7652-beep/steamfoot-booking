@@ -6,7 +6,7 @@ import { storeFallbackReply } from "@/server/services/store-ai-dialogue";
 
 // AI Native Framework B: when a turn ends without a validated answer, the reply is built on the server from the
 // tools' structured results only. These lock that previews never read as done and unknown shapes say nothing.
-const fact = (tool: string, result: unknown) => storeAiToolFact(tool)!(JSON.stringify(result));
+const fact = (tool: string, result: unknown) => storeAiToolFact(tool)!(JSON.stringify(result))?.text ?? null;
 
 describe("store AI tool facts (partial result)", () => {
   it("states lookups from their structured fields", () => {
@@ -48,6 +48,13 @@ describe("store AI tool facts (partial result)", () => {
     expect(fact("report_cannot_attend", { executed: true, date: "2026-12-05", time: "14:00", outcome: "取消預約，不扣堂" }))
       .toBe("已為您處理 12/5（週六） 14:00 的預約：取消預約，不扣堂");
     expect(fact("report_cannot_attend", { executed: false, error: "ALREADY_PROCESSED", status: "CANCELLED" })).toBeNull();
+    // A makeup booking marked no-show issues no new makeup credit, whatever the store's general policy text says (Codex P2).
+    const makeup = { date: "2026-12-05", time: "14:00", action: "NO_SHOW_MAKEUP", makeupBooking: true,
+      outcome: "依門市規則記為未到並扣堂，發放 10 天補課券", note: "補課預約未到不會再發放補課券" };
+    for (const result of [{ executed: true, ...makeup }, { executed: false, needsCustomerConfirmation: true, ...makeup }]) {
+      expect(fact("report_cannot_attend", result)).toContain("補課預約未到不會再發放補課券");
+      expect(fact("report_cannot_attend", result)).not.toContain("發放 10 天補課券");
+    }
     expect(fact("report_cannot_attend", { executed: false, needsCustomerConfirmation: true, date: "2026-12-05", time: "14:00", outcome: "依門市規則記為未到並扣堂" }))
       .toContain("尚未處理，需要您確認");
     expect(fact("report_cannot_attend", { executed: false, action: "NOTIFY_MANAGER", managerNotified: true, date: "2026-12-07", time: "14:00" }))
@@ -74,6 +81,12 @@ describe("store AI tool facts (partial result)", () => {
     expect(storeAiToolFact("get_store_knowledge")).toBeUndefined();
     expect(storeAiToolFact("unknown_tool")).toBeUndefined();
     expect(storeAiToolFact("get_my_bookings")!("not json")).toBeNull();
+    // A fact about one booking carries its id and whether the change completed (used to drop superseded notices).
+    expect(storeAiToolFact("reschedule_booking")!(JSON.stringify({ executed: true, bookingId: "b1", to: { date: "2026-12-06", time: "10:00" } })))
+      .toMatchObject({ subject: "booking:b1", done: true });
+    expect(storeAiToolFact("request_booking_change")!(JSON.stringify({ bookingId: "b1", bookingChanged: false, managerNotified: true })))
+      .toMatchObject({ subject: "booking:b1", done: false });
+    expect(storeAiToolFact("get_my_bookings")!(JSON.stringify({ bookings: [] }))).not.toHaveProperty("subject");
     expect(storeAiToolFact("get_my_bookings")!("[]")).toBeNull();
     expect(fact("get_my_entitlements", { plans: "x" })).toBeNull();
   });

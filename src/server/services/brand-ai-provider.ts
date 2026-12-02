@@ -135,8 +135,14 @@ export type AiDialogueTool = {
    * deadline, transport or repeated validation failure). Written from the tool's structured fields only, never
    * from a model draft; an operation states completion only from its own executed result. null: nothing to say.
    */
-  summarize?: (resultText: string) => string | null;
+  summarize?: (resultText: string) => PartialFact | string | null;
 };
+/**
+ * A fact line about one subject (e.g. a booking id). A completed change (`done`) supersedes earlier not-done facts
+ * about the same subject (a manager notice, a pending confirmation), and a later not-done fact never replaces a
+ * completed one, so the reply never states both "unchanged" and "changed" for the same booking (Codex P2).
+ */
+export type PartialFact = { text: string; subject?: string; done?: boolean };
 /** Partial-result fact lines kept per turn; each line is capped so the reply stays short. */
 export const PARTIAL_RESULT_MAX_FACTS = 6;
 const PARTIAL_FACT_MAX_CHARS = 240;
@@ -313,7 +319,7 @@ export async function selectBrandAiAnswer(
   const referenceCalls = new Map<string, number>();
   // Partial result (B): fact lines from successful tool runs. A successful operation makes earlier query facts
   // stale (the same rule as the reuse cache), so they are dropped.
-  let facts: { tool: string; kind: "query" | "operation"; text: string }[] = [];
+  let facts: { tool: string; kind: "query" | "operation"; text: string; subject?: string; done?: boolean }[] = [];
   // A call over its budget is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
   let mustAnswer = false;
   const referenceLeft = () => offered.some((t) => t.referenceOnly && (referenceCalls.get(t.name) ?? 0) < (t.maxCallsPerTurn ?? 1));
@@ -525,9 +531,15 @@ export async function selectBrandAiAnswer(
                   facts = facts.filter((f) => f.kind !== "query");
                 }
                 if (tool.summarize) {
-                  let line: string | null = null;
-                  try { line = tool.summarize(outputText); } catch { line = null; }
-                  if (line) facts.push({ tool: tool.name, kind: tool.referenceOnly ? "query" : toolKind(tool), text: line.slice(0, PARTIAL_FACT_MAX_CHARS) });
+                  let summary: PartialFact | string | null = null;
+                  try { summary = tool.summarize(outputText); } catch { summary = null; }
+                  const fact = typeof summary === "string" ? { text: summary } : summary;
+                  const { subject, done } = fact ?? {};
+                  if (fact?.text && !(subject && !done && facts.some((f) => f.subject === subject && f.done))) {
+                    if (subject && done) facts = facts.filter((f) => f.subject !== subject || f.done);
+                    facts.push({ tool: tool.name, kind: tool.referenceOnly ? "query" : toolKind(tool),
+                      text: fact.text.slice(0, PARTIAL_FACT_MAX_CHARS), subject, done });
+                  }
                 }
                 reuse.set(reuseKey, { text: outputText, kind: tool.referenceOnly ? "query" : toolKind(tool) });
                 ranOk.add(tool.name);

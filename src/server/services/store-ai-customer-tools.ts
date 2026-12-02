@@ -307,7 +307,7 @@ export function storeAiCustomerTools(input: {
           customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
           reason: `顧客需求：${text}`, outcome: "原預約維持不變", database, notify,
           title: "顧客預約需求", people: booking.people, nextStep: "確認後回覆顧客" });
-        return { text: JSON.stringify({ bookingChanged: false, managerNotified,
+        return { text: JSON.stringify({ bookingId: booking.id, bookingChanged: false, managerNotified,
           note: "預約維持原狀，由門市確認後回覆" }) };
       },
     });
@@ -343,7 +343,7 @@ export function storeAiCustomerTools(input: {
           customerName: customer.name, bookingDate: date, slotTime: booking.slotTime,
           reason: minutes ? `晚到 ${minutes} 分鐘` : "顧客告知會晚到", outcome: "原預約維持不變", database, notify,
           title: "顧客晚到通知", people: booking.people });
-        return { text: JSON.stringify({ bookingChanged: false, managerNotified,
+        return { text: JSON.stringify({ bookingId: booking.id, bookingChanged: false, managerNotified,
           slotTime: booking.slotTime }) };
       },
     });

@@ -465,6 +465,17 @@ describe("AI Native Framework B: partial result when the turn ends without a val
     expect(answer.partial).toEqual(["12/5（週六）目前可預約：14:00"]);
   });
 
+  it("a completed change supersedes an earlier notice about the same booking, never the reverse (Codex P2)", async () => {
+    const op = (name: string, done: boolean, subject = "booking:b1") => tool(name, { summarize: () => ({ text: `${name}:${done}`, subject, done }) });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [op("notify", false), op("move", true), op("notifyAgain", false), op("other", false, "booking:b2")],
+      toolBudget: { query: 6, operation: 6 } };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["notify", {}], ["other", {}])).mockResolvedValueOnce(calls(["move", {}]))
+      .mockResolvedValueOnce(calls(["notifyAgain", {}])).mockResolvedValueOnce(invalid()).mockResolvedValueOnce(invalid());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    // The notice about b1 is replaced by the completed move; a later notice about b1 does not undo it; b2 is unaffected.
+    expect(answer.partial).toEqual(["other:false", "move:true"]);
+  });
+
   it("a summary that throws is skipped, and a validated answer never carries partial facts", async () => {
     const broken = tool("broken", { kind: "query", summarize: () => { throw new Error("bad"); } });
     const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [broken, slots] };

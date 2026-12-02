@@ -1,4 +1,5 @@
 import { parseTaiwanDateToDbDate } from "@/lib/date-utils";
+import type { PartialFact } from "./brand-ai-provider";
 
 /**
  * Partial-result facts (AI Native Framework B). One server-side summary per store AI tool, written once here and
@@ -63,7 +64,10 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
   },
   report_cannot_attend: (r) => {
     const when = at(r.date, r.time);
-    const outcome = typeof r.outcome === "string" ? r.outcome.slice(0, 60) : null;
+    // A makeup booking marked no-show never issues another makeup credit: the generic policy text would say it
+    // does, so the exception the tool reports wins (Codex P2).
+    const outcome = r.makeupBooking === true && r.action === "NO_SHOW_MAKEUP" ? "依門市規則記為未到並扣堂；補課預約未到不會再發放補課券"
+      : typeof r.outcome === "string" ? r.outcome.slice(0, 60) : null;
     if (r.executed === true && when && outcome) return `已為您處理 ${when} 的預約：${outcome}`;
     if (r.executed !== true && r.managerNotified === true && count(r.absent))
       return `已通知店長：${when ? `${when} 的預約` : "這筆預約"}有 ${r.absent} 位無法前來，原預約目前維持不變`;
@@ -99,8 +103,17 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
   relay_customer_request: (r) => (r.requestRecorded === true ? "已把您的需求轉給門市，門市確認後會再與您聯繫（目前尚未確認結果）" : null),
 };
 
-/** The partial-result summary for a store AI tool, or undefined when the tool has none (e.g. knowledge reads). */
+/**
+ * The partial-result summary for a store AI tool, or undefined when the tool has none (e.g. knowledge reads).
+ * A fact about one booking carries its id and whether the change completed, so a completed change replaces an
+ * earlier manager notice or pending confirmation about the same booking in the reply.
+ */
 export function storeAiToolFact(toolName: string) {
   const summarize = SUMMARIES[toolName];
-  return summarize ? (text: string) => { const r = parse(text); return r ? summarize(r) : null; } : undefined;
+  return summarize ? (text: string): PartialFact | null => {
+    const r = parse(text);
+    const line = r ? summarize(r) : null;
+    if (!r || !line) return null;
+    return { text: line, ...(typeof r.bookingId === "string" ? { subject: `booking:${r.bookingId}` } : {}), done: r.executed === true };
+  } : undefined;
 }
