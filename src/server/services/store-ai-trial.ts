@@ -66,6 +66,8 @@ export async function runStoreAiTrial(input: {
   channelTools?: AiDialogueTool[];
   /** Server-built context for this customer (e.g. their needs the store has not handled yet). */
   contextSources?: { id: string; title: string; text: string }[];
+  /** Called once this turn is claimed (not a duplicate, within limits), before knowledge, tools and the model. */
+  onClaimed?: () => void;
 }): Promise<StoreAiTrialResult & { logId: string }> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
@@ -88,6 +90,7 @@ export async function runStoreAiTrial(input: {
   });
 
   const started = Date.now();
+  input.onClaimed?.();
   const { settings } = await readAiButlerSettings(storeId, database);
   const built = await buildStoreAiKnowledge(storeId, settings, database);
   // Long sources beyond the resident budget are read on demand (AI Core Framework §4).

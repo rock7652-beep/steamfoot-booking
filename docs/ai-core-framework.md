@@ -186,6 +186,20 @@ Vercel 日誌查詢：搜尋 `ai_request_budget_exhausted` 或 `store_ai_turn_no
 | AI 未服務時 | 完全維持原流程行為（含驗證失敗回覆與既有真人轉接） |
 | 位置 | `digital-butler-runtime.ts`（`deferToAi`）、`api/line/webhook/route.ts`、`store-ai-line-guidance.ts`（`pendingQuestionSources`） |
 
+## 互動體驗：LINE 原生載入動畫（2026-12-02）
+
+顧客在 LINE 傳訊後，AI 準備回覆期間顯示 LINE 原生「輸入中」動畫（Messaging API「Display a loading animation」）。
+
+| 項目 | 規範 |
+|---|---|
+| 共用服務 | `startLineLoadingAnimation`（`src/lib/line.ts`）；品牌 AI（中央 OA）與門市 AI（各店 OA）共用，所有產業模組共用；不新增門市設定 |
+| 觸發時機 | AI 確認接手後才觸發：通過開關／授權／值班時段、非重複事件（事件已登記）、非真人接管、未超過每日與單一顧客上限；在載入知識、工具與模型之前 |
+| 不觸發 | AI 停用或不在服務時段、重複 Webhook、真人客服接管中、群組／多人聊天室（只接受一對一的 LINE 使用者）、預覽隔離、系統 LINE 暫停 |
+| 秒數 | 20 秒（LINE 允許 5–60、每 5 秒）。回覆送達時 LINE 自動消除，最長 20 秒後自動消失；不延長、不重送 |
+| 不影響回答 | 動畫請求不等待、與模型並行；送出回覆前才等它完成（2 秒逾時），確保動畫不會在回覆之後才出現。失敗、逾時或例外只代表沒有動畫，照常回覆 |
+| 觀測 | 門市 AI 的對話紀錄 `diagnostics.loading`（STARTED 或失敗原因）；品牌 AI 失敗時記錄 `brand_ai_loading_not_started`。LINE 回傳 202 不代表顧客一定看到（未開啟聊天畫面、LINE 版本低於 13.16.0 時不顯示），不得宣稱「已顯示」 |
+| 既有功能 | 不影響圖文選單、快速回覆、數位管家流程與既有對話；動畫不是訊息，不計訊息額度 |
+
 ## 固定上限研究：30 輪、3 次工具、預算耗盡（2026-12-02，研究，未改動上限）
 
 正式唯讀資料（近 7 天、只取數字）：門市 LINE 76 輪（ANSWER 72、ERROR 4）。
@@ -220,3 +234,4 @@ Vercel 日誌查詢：搜尋 `ai_request_budget_exhausted` 或 `store_ai_turn_no
 - 規則是否已在別處出現？能否合併？
 - 是否需要每輪常駐，還是可按需載入？
 - 是否記錄必要遙測，且不含內容與個資？
+- 新的 LINE AI 回覆入口是否沿用共用載入動畫，且只在確認接手後觸發？

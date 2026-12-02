@@ -6,6 +6,7 @@ import { toLocalDateStr } from "@/lib/date-utils";
 import { prisma } from "@/lib/db";
 import { getAllActiveStoreIds } from "@/lib/store";
 import { CronRunStatus } from "@prisma/client";
+import { courseStoreFailureMessage, type CourseReminderStoreOutcome } from "@/server/services/course-reminder-store-isolation";
 
 export const dynamic = "force-dynamic";
 
@@ -178,7 +179,12 @@ export async function GET(request: NextRequest) {
   const reminderResult = results.reminders as
     | { total?: number; sent?: number; skipped?: number; failed?: number; error?: string }
     | undefined;
-  const courseResult = results.courseReminders as typeof reminderResult;
+  const courseResult = results.courseReminders as
+    | (NonNullable<typeof reminderResult> & { failedStores?: number; stores?: CourseReminderStoreOutcome[] })
+    | undefined;
+  // A single course store's batch failure is isolated inside runCourseReminders
+  // (module-gated stores are skipped with a reason) → PARTIAL, never FAILED.
+  const courseStoreFailures = courseResult?.failedStores ?? 0;
   const reminderFailed = reminderResult?.error != null || courseResult?.error != null;
   const combined = {
     total: (reminderResult?.total ?? 0) + (courseResult?.total ?? 0),
@@ -191,7 +197,7 @@ export async function GET(request: NextRequest) {
   let terminalStatus: CronRunStatus;
   if (reminderFailed) {
     terminalStatus = CronRunStatus.FAILED;
-  } else if (combined.failed > 0 || otherFailed) {
+  } else if (combined.failed > 0 || otherFailed || courseStoreFailures > 0) {
     terminalStatus = CronRunStatus.PARTIAL;
   } else if (combined.total === 0) {
     terminalStatus = CronRunStatus.OK_EMPTY;
@@ -206,7 +212,9 @@ export async function GET(request: NextRequest) {
     skipped: combined.skipped,
     failed: combined.failed,
     summary: results as Record<string, unknown>,
-    errorMessage: reminderFailed ? String(reminderResult?.error ?? courseResult?.error) : null,
+    errorMessage: reminderFailed
+      ? String(reminderResult?.error ?? courseResult?.error)
+      : courseStoreFailureMessage(courseResult),
   });
 
   if (failedTasks.length > 0) {

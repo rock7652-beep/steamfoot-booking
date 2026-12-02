@@ -100,6 +100,7 @@ const mockPrisma = {
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 
 vi.mock("@/lib/line", () => ({
+  startLineLoadingAnimation: async () => ({ started: true }),
   verifyLineSignature: (storeId: string, body: string, signature: string) =>
     verifyLineSignatureMock(storeId, body, signature),
   replyMessage: (storeId: string, replyToken: string, messages: unknown[]) =>

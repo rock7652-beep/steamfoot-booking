@@ -33,7 +33,7 @@ export const STUCK_THRESHOLD_MS = 5 * 60 * 1000;
 
 const REMINDER_JOB_NAME = "reminders";
 
-export type RetryReason = "NO_PRIOR_RUN" | "PRIOR_FAILED" | "PRIOR_STUCK";
+export type RetryReason = "NO_PRIOR_RUN" | "PRIOR_FAILED" | "PRIOR_STUCK" | "PRIOR_COURSE_STORE_FAILED";
 export type NoopReason =
   | "ALREADY_OK"
   | "ALREADY_OK_EMPTY"
@@ -60,7 +60,7 @@ export async function decideReminderRetry(
       startedAt: { gte: todayStart, lte: todayEnd },
     },
     orderBy: { startedAt: "desc" },
-    select: { id: true, status: true, startedAt: true },
+    select: { id: true, status: true, startedAt: true, summary: true },
   });
 
   if (!latest) {
@@ -73,6 +73,14 @@ export async function decideReminderRetry(
     case "OK_EMPTY":
       return { action: "noop", reason: "ALREADY_OK_EMPTY", latestRunId: latest.id };
     case "PARTIAL":
+      // A course store whose whole batch threw (e.g. transient DB error) is isolated
+      // as PARTIAL; it still deserves the backup retry, otherwise tomorrow's run
+      // targets a different date and those reminders are lost. Module-gate skips are
+      // not failures (failedStores stays 0) and are never retried. Re-running is
+      // safe: both engines skip messages already SENT.
+      if (courseStoreFailuresOf(latest.summary) > 0) {
+        return { action: "retry", reason: "PRIOR_COURSE_STORE_FAILED", retryOf: latest.id };
+      }
       return { action: "noop", reason: "ALREADY_PARTIAL", latestRunId: latest.id };
     case "FAILED":
       return { action: "retry", reason: "PRIOR_FAILED", retryOf: latest.id };
@@ -89,6 +97,14 @@ export async function decideReminderRetry(
       throw new Error(`Unhandled CronRunStatus: ${String(_exhaustive)}`);
     }
   }
+}
+
+function courseStoreFailuresOf(summary: unknown): number {
+  if (!summary || typeof summary !== "object") return 0;
+  const course = (summary as { courseReminders?: unknown }).courseReminders;
+  if (!course || typeof course !== "object") return 0;
+  const failed = (course as { failedStores?: unknown }).failedStores;
+  return typeof failed === "number" && failed > 0 ? failed : 0;
 }
 
 /** 給 route 寫 summary marker 用 — 不導出進 production 路徑，只方便閱讀 */
@@ -129,8 +145,11 @@ export type { CronRunStatus };
 export function computeRetryStatus(
   result: { total: number; sent: number; failed: number } | null,
   errorMessage: string | null,
+  failedStores = 0,
 ): CronRunStatus {
   if (errorMessage) return "FAILED";
+  // An isolated per-store course batch failure must stay visible even with no messages.
+  if (failedStores > 0) return "PARTIAL";
   if (!result || result.total === 0) return "OK_EMPTY";
   if (result.failed > 0) return "PARTIAL";
   return "OK";

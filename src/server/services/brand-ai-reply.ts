@@ -9,7 +9,7 @@ import {
 } from "./brand-ai-memory";
 import type { BrandAiStage, BrandAiDiagnostics } from "./brand-ai-diagnostics";
 import { prisma } from "@/lib/db";
-import { replySteamButlerMessage } from "@/lib/line";
+import { replySteamButlerMessage, startLineLoadingAnimation, type LineLoadingResult } from "@/lib/line";
 import { selectBrandAiAnswer, type BrandAiEnv } from "./brand-ai-provider";
 import { brandKnowledge } from "./brand-ai-knowledge";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
@@ -44,10 +44,13 @@ export async function handleBrandAiText(
     env = process.env,
     transport = fetch,
     database = prisma,
+    loading: startLoading = startLineLoadingAnimation,
   }: {
     env?: BrandAiEnv;
     transport?: typeof fetch;
     database?: typeof prisma;
+    /** Shared LINE loading animation (tests inject it). */
+    loading?: typeof startLineLoadingAnimation;
   } = {},
 ) {
   // Default off. No DB read/write, provider call or reply for anyone else.
@@ -163,6 +166,9 @@ export async function handleBrandAiText(
       }
     }
     stage = "provider";
+    // The event is claimed (not a duplicate, within limits): show LINE's native loading animation before the model.
+    // Best effort, never awaited here; awaited just before the reply so it cannot arrive after the answer.
+    const loading = startLoading({ steamButler: true }, input.userId!).catch((): LineLoadingResult => ({ started: false, reason: "network_error" }));
     const answer = await selectBrandAiAnswer(
       input.text,
       env,
@@ -237,6 +243,8 @@ export async function handleBrandAiText(
       return;
     }
     stage = "delivery";
+    const loadingResult = await loading;
+    if (!loadingResult.started) log("brand_ai_loading_not_started", { reason: loadingResult.reason, httpStatus: loadingResult.httpStatus ?? null });
     const reply = await replySteamButlerMessage(
       input.replyToken!,
       [{ type: "text", text: answer.text }],

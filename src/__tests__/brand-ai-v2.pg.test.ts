@@ -18,7 +18,7 @@ import {
 
 const mocks = vi.hoisted(() => ({ reply: vi.fn(), paused: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
-vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply }));
+vi.mock("@/lib/line", () => ({ replySteamButlerMessage: mocks.reply, startLineLoadingAnimation: async () => ({ started: true }) }));
 vi.mock("@/lib/line-delivery-pause", () => ({
   isSystemLineDeliveryPaused: mocks.paused,
 }));
