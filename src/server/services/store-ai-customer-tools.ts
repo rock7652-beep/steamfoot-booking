@@ -29,6 +29,8 @@ export type StoreAiSession = {
   pending?: { bookingId: string; action: BookingChangeAction; date: string; time: string; people: number; turn: number; at: number };
   /** The previewed new booking or reschedule; confirmed only in a later message with identical details. */
   pendingBooking?: { kind: "CREATE" | "RESCHEDULE" | "PEOPLE"; bookingId?: string; date: string; time: string; people: number; from?: number; turn: number; at: number };
+  /** A preference the AI proposed to remember (D); saved only when the member agrees in a later message. */
+  pendingMemory?: { key: string; value: string; turn: number; at: number };
 };
 
 type BookingChangeAction = "CANCEL" | "NO_SHOW_MAKEUP" | "NO_SHOW" | "NOTIFY_MANAGER";

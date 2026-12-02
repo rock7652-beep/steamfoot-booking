@@ -42,6 +42,8 @@ export async function unlinkCustomerLine(input: { customerId: string; storeId: s
         channelKey: { not: { startsWith: "login:" } } },
       data: { status: "REJECTED" },
     });
+    // D long-term memory belongs to the LINE conversation: removed with the link.
+    await tx.storeAiCustomerMemory.deleteMany({ where: { customerId: input.customerId, storeId: input.storeId } });
     await tx.customer.update({
       where: { id: input.customerId, storeId: input.storeId },
       data: { lineUserId: null, lineName: null, lineLinkedAt: null, lineLinkStatus: "UNLINKED", lineBindingCode: null, lineBindingCodeCreatedAt: null },
