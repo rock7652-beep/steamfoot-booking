@@ -342,7 +342,7 @@ export async function notifyStoreManagerOnLine(
     eventCreatedAt:event.eventCreatedAt,
     sameDayTrial: event.type === "PUBLIC_TRIAL_BOOKING_CREATED" && event.bookingDate === toLocalDateStr(),
     messages: buildStoreManagerNotificationMessage(event),
-    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null }) => {
+    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId: string }) => {
       const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
       // A recipient without a confirmed back-office account, or whose permissions cannot be read, gets nothing.
       const view = await recipientReportView(event.storeId, recipient).catch(() => null);

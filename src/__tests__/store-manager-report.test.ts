@@ -120,11 +120,11 @@ describe("store manager report under each recipient's own permissions", () => {
     const owner = database(staff("OWNER"));
     expect(await recipientReportView("s", { staffId: "st1", legacyStaffId: null }, owner.db,
       grants(["transaction.read", "booking.read", "wallet.read", "business_hours.manage"]))).toEqual({ revenue: true, bookings: true, plans: true, ai: true });
-    expect(owner.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st1", storeId: "s", status: "ACTIVE" } }));
+    expect(owner.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st1", storeId: "s", status: "ACTIVE", user: { status: "ACTIVE" } } }));
     // A legacy recipient migrated from a staff record keeps that staff member's permissions.
     const legacy = database(staff("OWNER"));
     await recipientReportView("s", { staffId: null, legacyStaffId: "st-old" }, legacy.db, grants([]));
-    expect(legacy.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st-old", storeId: "s", status: "ACTIVE" } }));
+    expect(legacy.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st-old", storeId: "s", status: "ACTIVE", user: { status: "ACTIVE" } } }));
     // A manager with transaction.read is still not shown revenue (the dashboard shows revenue to owners only).
     expect(await recipientReportView("s", { staffId: "st1", legacyStaffId: null }, database(staff("MANAGER")).db,
       grants(["transaction.read", "booking.read"]))).toEqual({ revenue: false, bookings: true, plans: false, ai: false });
