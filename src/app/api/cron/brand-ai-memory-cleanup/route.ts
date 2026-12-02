@@ -16,6 +16,9 @@ export async function GET(request: Request) {
     const deleted = await purgeExpiredBrandMemory();
     const storeDeleted = await import("@/server/services/store-ai-line")
       .then((m) => m.purgeExpiredStoreAiConversations()).catch(() => null);
+    // D long-term memory: a member's preferences unused for 180 days (and earlier refusals) are removed here too.
+    const memoriesDeleted = await import("@/server/services/store-ai-customer-memory")
+      .then((m) => m.purgeExpiredStoreAiMemories()).catch(() => null);
     // Customer needs the store already handled are kept 180 days, then removed with the same sweep.
     const requestsDeleted = await import("@/server/services/store-customer-requests")
       .then((m) => m.purgeHandledCustomerRequests()).catch(() => null);
@@ -23,7 +26,7 @@ export async function GET(request: Request) {
     // (at most 3 images per run, so the sweep stays short).
     await import("@/server/services/announcement-insights").then((m) => m.sweepAnnouncementInsights()).catch(() => null);
     // Same response shape (a single count): brand plus store expired rows plus handled requests.
-    return Response.json({ deleted: deleted + (storeDeleted ?? 0) + (requestsDeleted ?? 0) });
+    return Response.json({ deleted: deleted + (storeDeleted ?? 0) + (memoriesDeleted ?? 0) + (requestsDeleted ?? 0) });
   } catch {
     return Response.json({ error: "Memory cleanup failed" }, { status: 500 });
   }

@@ -1,6 +1,6 @@
 // Isolated acceptance of the store AI on the official LINE, on a disposable full-schema PostgreSQL.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
-import { scriptedToolTurns } from "./helpers/store-ai-scripted-model";
+import { scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
@@ -503,6 +503,11 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   // Five open customer requests (200-character summaries).
   for (let n = 0; n < 5; n++) await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-linked"),
     member: { customerId: "cust-a", userId: "cust-u", name: "王小明" }, category: "SPECIAL_REQUEST", summary: `需求${n}：${"希望門市協助安排無香精精油與較安靜的座位".repeat(9)}`.slice(0, 200), notify: notify as never });
+  // D long-term memory at its cap: every key with a 60-character value (the turn carries at most 500 bytes).
+  const memoryAt = new Date();
+  await prisma.storeAiCustomerMemory.createMany({ data: ["preferred_time", "party_size", "preferred_name", "communication"].map((key) => ({
+    storeId: STORE, customerId: "cust-a", key, value: "平日晚上七點後與家人一起前來".repeat(5).slice(0, 20),
+    sourceTurnAt: memoryAt, lastUsedAt: memoryAt, expiresAt: new Date(Date.now() + 86_400_000) })) });
   // A full conversation context: three earlier exchanges of 500 characters each way.
   for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
   // Long knowledge beyond the resident budget is read on demand (AI Core Framework §4): the worst case reads
@@ -518,6 +523,7 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   const knowledgeTool = first.tools.find((tool: { name: string }) => tool.name === "get_store_knowledge");
   expect(knowledgeTool.parameters.properties.topics.items.enum.sort()).toEqual(deferred);
   expect(first.input[0].content).toContain("knowledge-index");
+  expect(first.input[0].content).toContain("customer-memory");
   expect(first.input[0].content).not.toContain("蒸足以溫熱蒸氣包覆雙腳，放鬆並促進循環。".repeat(3)); // only a 40-character hint stays
   const t = await turnLog();
   expect(t).toMatchObject({ outcome: "ANSWER", requests: 4, failures: [] });
@@ -1131,4 +1137,135 @@ it.skipIf(!enabled)("E: a turn records the store work its tools completed (codes
   expect(await send("U-linked", "那天不能去了，幫我取消", transport)).toBe("REPLIED");
   const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
   expect((log!.diagnostics as { completed?: object }).completed).toEqual({ booking_cancelled: 1 });
+});
+
+// AI Native Framework D: long-term memory with the member's consent, per store, readable, correctable and removable.
+const MEMORY = "tool-customer-memory";
+const memoryRows = () => prisma.storeAiCustomerMemory.findMany({ orderBy: { key: "asc" },
+  select: { storeId: true, customerId: true, key: true, status: true, value: true, revision: true } });
+const remember = (args: Record<string, unknown>, finalText: string) =>
+  scriptedToolTurns([["remember_preference", { customerAgreed: false, declined: false, ...args }]], message(finalText, [MEMORY]));
+
+it.skipIf(!enabled)("D: a preference is saved only when the member agrees in a later message", async () => {
+  await seed();
+  const time = { key: "preferred_time", value: "平日晚上 7 點後" };
+  // The model cannot skip consent by claiming agreement in the proposal turn.
+  let transport = remember({ ...time, customerAgreed: true }, "要幫您記住常約時段「平日晚上 7 點後」嗎？");
+  expect(await send("U-linked", "我都約平日晚上七點後", transport)).toBe("REPLIED");
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
+  expect(await memoryRows()).toEqual([]);
+  // The member agrees in the next message: saved.
+  transport = remember({ ...time, customerAgreed: true }, "好的，已幫您記住常約時段：平日晚上 7 點後。");
+  expect(await send("U-linked", "好啊", transport)).toBe("REPLIED");
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: true, key: "preferred_time" });
+  expect(replies.at(-1)!.text).toContain("已幫您記住");
+  expect(await memoryRows()).toEqual([{ storeId: STORE, customerId: "cust-a", key: "preferred_time", status: "ACTIVE", value: "平日晚上 7 點後", revision: 0 }]);
+  // A different value than the one proposed is not consented.
+  transport = remember({ key: "party_size", value: "2 位" }, "要幫您記住常同行 2 位嗎？");
+  await send("U-linked", "通常兩個人", transport);
+  transport = remember({ key: "party_size", value: "3 位", customerAgreed: true }, "要幫您記住常同行 3 位嗎？");
+  await send("U-linked", "好", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
+  // Consent is the very next message: agreeing two messages later is a new proposal.
+  await send("U-linked", "我習慣傳文字", remember({ key: "communication", value: "文字訊息" }, "要幫您記住溝通方式「文字訊息」嗎？"));
+  await send("U-linked", "今天有空位嗎", vi.fn<typeof fetch>(async () => message("今天還有空位。")));
+  transport = remember({ key: "communication", value: "文字訊息", customerAgreed: true }, "要幫您記住溝通方式「文字訊息」嗎？");
+  await send("U-linked", "好", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
+  // A proposal the AI made in words (the previous reply asked about this exact content) counts as shown to the member.
+  await prisma.storeAiCustomerMemory.deleteMany({ where: { key: "communication" } });
+  await send("U-linked", "我都傳訊息比較方便", vi.fn<typeof fetch>(async () => message("了解～要幫您記住溝通方式「傳訊息即可」嗎？")));
+  transport = remember({ key: "communication", value: "傳訊息即可", customerAgreed: true }, "好的，已幫您記住溝通方式：傳訊息即可。");
+  await send("U-linked", "好", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: true });
+  // A statement that it will not be remembered is not a proposal.
+  await send("U-linked", "這次 4 個人", vi.fn<typeof fetch>(async () => message("好的，不會記住同行「4 位」。")));
+  transport = remember({ key: "party_size", value: "4 位", customerAgreed: true }, "要幫您記住同行 4 位嗎？");
+  await send("U-linked", "謝謝", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
+  // A refusal followed by an unrelated question is not a proposal (Codex P2).
+  await send("U-linked", "這次 5 個人", vi.fn<typeof fetch>(async () => message("好的，不會記住同行「5 位」。要幫您查明天的空位嗎？")));
+  transport = remember({ key: "party_size", value: "5 位", customerAgreed: true }, "要幫您記住同行 5 位嗎？");
+  await send("U-linked", "好", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
+  // Contacts and long numbers are never remembered.
+  transport = remember({ key: "communication", value: "打 0912-345-678 給我" }, "這項無法記住。");
+  await send("U-linked", "記住我電話", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, error: "INVALID_VALUE" });
+  expect((await memoryRows()).map((r) => r.key)).toEqual(["communication", "preferred_time"]);
+});
+
+it.skipIf(!enabled)("D: a refusal is kept and not asked again; corrections and removal run when the member asks", async () => {
+  await seed();
+  const name = { key: "preferred_name", value: "王小姐" };
+  await send("U-linked", "叫我王小姐就好", remember(name, "要幫您記住稱呼「王小姐」嗎？"));
+  let transport = remember({ ...name, declined: true }, "好的，不會記住。");
+  await send("U-linked", "不用", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ declined: true });
+  expect(replies.at(-1)!.text).toBe("好的，不會記住。"); // the acknowledgement passes validation (Codex P2)
+  transport = remember(name, "了解。");
+  await send("U-linked", "叫我王小姐", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, error: "DECLINED_BEFORE" });
+  expect(await memoryRows()).toEqual([expect.objectContaining({ key: "preferred_name", status: "DECLINED", value: null })]);
+  // In a later conversation the refusal is known (no value), and a proposal in words cannot reopen it (Codex P2).
+  await prisma.storeAiConversation.deleteMany({});
+  const later = vi.fn<typeof fetch>(async () => message("要幫您記住稱呼「王小姐」嗎？"));
+  await send("U-linked", "你好", later);
+  const known = (JSON.parse(JSON.parse(String(later.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[])
+    .find((source) => source.id === "customer-memory")!;
+  expect(known.text).toContain("顧客不希望記住（勿再詢問）：稱呼");
+  expect(known.text).not.toContain("王小姐");
+  transport = remember({ ...name, customerAgreed: true }, "要幫您記住稱呼嗎？");
+  await send("U-linked", "好", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: false, needsCustomerConsent: true });
+  expect(await memoryRows()).toEqual([expect.objectContaining({ key: "preferred_name", status: "DECLINED" })]);
+
+  // Correction of an item the member already keeps: at once.
+  await prisma.storeAiCustomerMemory.create({ data: { storeId: STORE, customerId: "cust-a", key: "party_size", value: "2 位",
+    sourceTurnAt: new Date(), lastUsedAt: new Date(), expiresAt: new Date(Date.now() + 86_400_000) } });
+  transport = remember({ key: "party_size", value: "3 位", customerAgreed: true }, "已幫您更正同行人數為 3 位。");
+  await send("U-linked", "以後改成三個人", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ saved: true, corrected: true });
+  expect((await memoryRows()).find((r) => r.key === "party_size")).toMatchObject({ value: "3 位", revision: 1 });
+
+  // 「你記得我什麼」: the remembered items are in this turn's context (not the refusal).
+  transport = vi.fn<typeof fetch>(async () => message("我記得您常同行 3 位。", [MEMORY]));
+  await send("U-linked", "你記得我什麼", transport);
+  const sources = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const memory = sources.find((s) => s.id === MEMORY.replace("tool-", ""))!;
+  expect(memory.text).toContain("同行人數：3 位");
+  expect(memory.text).not.toContain("王小姐");
+
+  // Removal of everything (including the refusal).
+  transport = scriptedToolTurns([["forget_memory", { key: null, all: true }]], message("已幫您刪除本店記住的所有偏好。", [MEMORY]));
+  await send("U-linked", "全部刪掉", transport);
+  expect(scriptedToolOutputs(transport)[0]).toMatchObject({ deleted: true, all: true, removed: 2 });
+  expect(await memoryRows()).toEqual([]);
+});
+
+it.skipIf(!enabled)("D: claims need their own result; memory stays in its store and ends after 180 days unused", async () => {
+  const { purgeExpiredStoreAiMemories, listStoreAiMemories } = await import("@/server/services/store-ai-customer-memory");
+  await seed();
+  // 「已記住」 while only proposing is not sent.
+  const transport = remember({ key: "preferred_time", value: "週末早上" }, "已幫您記住週末早上的偏好！");
+  expect(await send("U-linked", "我都週末早上來", transport)).toBe("REPLIED");
+  expect(replies.at(-1)!.text).not.toContain("已幫您記住");
+  const deleted = vi.fn<typeof fetch>(async () => message("已幫您刪除稱呼。", [MEMORY]));
+  await send("U-linked", "刪掉我的稱呼", deleted);
+  expect(replies.at(-1)!.text).not.toContain("已幫您刪除");
+
+  // Another store's member memory is never read here; expired memory is not read and is purged.
+  await prisma.store.create({ data: { id: "other-store", slug: "other-store", name: "他店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
+  await prisma.customer.create({ data: { id: "cust-other", storeId: "other-store", name: "王小明", phone: "0900000001" } });
+  const at = new Date();
+  await prisma.storeAiCustomerMemory.createMany({ data: [
+    { storeId: "other-store", customerId: "cust-other", key: "preferred_name", value: "他店稱呼", sourceTurnAt: at, lastUsedAt: at, expiresAt: new Date(Date.now() + 86_400_000) },
+    { storeId: STORE, customerId: "cust-a", key: "communication", value: "文字即可", sourceTurnAt: at, lastUsedAt: at, expiresAt: new Date(Date.now() - 1000) },
+  ] });
+  expect(await listStoreAiMemories(STORE, "cust-a")).toEqual([]);
+  expect(await purgeExpiredStoreAiMemories()).toBe(1);
+  expect((await memoryRows()).map((r) => r.storeId)).toEqual(["other-store"]);
+  // A member's memory goes with the member.
+  await prisma.customer.delete({ where: { id: "cust-other" } });
+  expect(await memoryRows()).toEqual([]);
 });

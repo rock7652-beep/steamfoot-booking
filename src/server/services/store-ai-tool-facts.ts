@@ -108,6 +108,10 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
   },
   request_human_support: (r) => (r.handedOver === true ? "已幫您轉給門市人員，門市人員會接手這段對話" : null),
   relay_customer_request: (r) => (r.requestRecorded === true ? "已把您的需求轉給門市，門市確認後會再與您聯繫（目前尚未確認結果）" : null),
+  // D long-term memory: stated only from the tool's own saved / deleted result (a proposal awaiting consent says nothing).
+  remember_preference: (r) => (r.saved === true && typeof r.label === "string" && typeof r.value === "string"
+    ? `已${r.corrected === true ? "更正" : "記住"}您的${r.label}：${r.value}` : null),
+  forget_memory: (r) => (r.deleted === true ? (r.all === true ? "已刪除本店記住的您的所有偏好" : "已刪除您指定的偏好") : null),
 };
 
 // Tools that write bookings or entitlements, and the outcomes that establish nothing changed. Any other result of
