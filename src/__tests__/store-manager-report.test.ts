@@ -7,7 +7,8 @@ vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: vi.fn() }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: vi.fn() }));
 vi.mock("@/server/services/ai-butler-settings", () => ({ readAiButlerSettings: vi.fn() }));
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: vi.fn() }));
-import { attentionItems, formatStoreManagerReport, type StoreManagerReport } from "@/server/services/store-manager-report";
+import { attentionItems, formatStoreManagerReport, recipientReportView, type ReportView, type StoreManagerReport } from "@/server/services/store-manager-report";
+import { hasStoreFeature } from "@/lib/feature-gate";
 import { completedStoreWork } from "@/server/services/store-ai-tool-facts";
 import { buildStoreManagerNotificationMessage } from "@/server/services/store-manager-line-notifications";
 
@@ -71,15 +72,81 @@ describe("store manager report", () => {
     ])).toEqual({ booking_created: 1, booking_cancelled: 1, no_show_recorded: 1, manager_notified: 1, request_relayed: 1, human_handoff: 1 });
   });
 
-  it("the digest carries the report; with no to-dos it still says so plainly", () => {
-    const [message] = buildStoreManagerNotificationMessage({ type: "DAILY_ACTION_DIGEST", eventKey: "k", storeId: "s", storeSlug: "s",
-      pendingPaymentCount: 0, incompleteServiceCount: 0, waitingSupportCount: 0, managerReport: formatStoreManagerReport(base) }) as { text: string }[];
+  it("the digest carries only the report lines given for the recipient; the shared message has none", () => {
+    const event = { type: "DAILY_ACTION_DIGEST" as const, eventKey: "k", storeId: "s", storeSlug: "s",
+      pendingPaymentCount: 0, incompleteServiceCount: 0, waitingSupportCount: 0, managerReport: base };
+    const [message] = buildStoreManagerNotificationMessage(event, formatStoreManagerReport(base)) as { text: string }[];
     expect(message.text).toContain("目前沒有待辦事項");
     expect(message.text).not.toContain("共 0 件待處理");
     expect(message.text).toContain("📊 AI 數位店長日報");
-    const [plain] = buildStoreManagerNotificationMessage({ type: "DAILY_ACTION_DIGEST", eventKey: "k", storeId: "s", storeSlug: "s",
-      pendingPaymentCount: 1, incompleteServiceCount: 0, waitingSupportCount: 0 }) as { text: string }[];
-    expect(plain.text).toContain("共 1 件待處理");
-    expect(plain.text).not.toContain("AI 數位店長");
+    // Sent only for the report, but nothing in it is visible to this recipient: nothing is sent.
+    expect(buildStoreManagerNotificationMessage(event)).toEqual([]);
+    const [shared] = buildStoreManagerNotificationMessage({ ...event, pendingPaymentCount: 1 }) as { text: string }[];
+    expect(shared.text).toContain("共 1 件待處理");
+    expect(shared.text).not.toMatch(/AI 數位店長|營收|NT\$/);
+  });
+});
+
+describe("store manager report under each recipient's own permissions", () => {
+  const none: ReportView = { revenue: false, bookings: false, plans: false, ai: false };
+  const text = (view: ReportView) => formatStoreManagerReport(base, view).join("\n");
+
+  it("revenue only for those allowed to see it, with no locked placeholder", () => {
+    expect(text({ revenue: true, bookings: true, plans: true, ai: true })).toContain("營收 NT$12,300");
+    const staff = text({ revenue: false, bookings: true, plans: true, ai: true });
+    expect(staff).not.toMatch(/營收|NT\$|🔒|無權|權限/);
+    expect(staff).toContain("昨日（12/1）：服務 15 人次");
+  });
+
+  it("each section and its attention items follow their own permission", () => {
+    const revenueOnly = text({ ...none, revenue: true });
+    expect(revenueOnly).toBe("📊 AI 數位店長日報\n昨日（12/1）：營收 NT$12,300");
+    const plansOnly = formatStoreManagerReport(base, { ...none, plans: true });
+    expect(plansOnly).toEqual(["📊 AI 數位店長日報", "方案到期：7 天內 2 位（最早 12/5）", "", "值得注意：", "・2 位會員的方案 7 天內到期（最早 12/5），可提醒使用或續約"]);
+    const noBookings = text({ revenue: true, bookings: false, plans: true, ai: true });
+    expect(noBookings).not.toMatch(/待到店預約|顧客需求：|超過 24 小時|服務 15 人次|可預約時段/);
+    expect(text({ revenue: true, bookings: true, plans: true, ai: false })).not.toMatch(/AI 數位管家昨日|AI 對話|AI 回覆/);
+    expect(formatStoreManagerReport(base, none)).toEqual([]);
+  });
+
+  type StaffRow = { id: string; storeId: string; status: string; user: { role: string } };
+  const database = (rows: StaffRow[]) => {
+    const findMany = vi.fn(async () => rows);
+    return { db: { staff: { findMany } } as never, findMany };
+  };
+  const grants = (codes: string[]) => vi.fn(async (_role: string, _staffId: string | null, code: string) => codes.includes(code)) as never;
+  const staff = (role: string): StaffRow => ({ id: "st1", storeId: "s", status: "ACTIVE", user: { role } });
+
+  it("the recipient's identity and existing permissions decide the view", async () => {
+    vi.mocked(hasStoreFeature).mockResolvedValue(true);
+    const owner = database([staff("OWNER")]);
+    expect(await recipientReportView("s", { lineUserId: "U1", legacyStaffId: "st1" }, owner.db,
+      grants(["transaction.read", "booking.read", "wallet.read", "business_hours.manage"]))).toEqual({ revenue: true, bookings: true, plans: true, ai: true });
+    expect(owner.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st1", storeId: "s", status: "ACTIVE" } }));
+    // A manager with transaction.read is still not shown revenue (the dashboard shows revenue to owners only).
+    expect(await recipientReportView("s", { lineUserId: "U1", legacyStaffId: "st1" }, database([staff("MANAGER")]).db,
+      grants(["transaction.read", "booking.read"]))).toEqual({ revenue: false, bookings: true, plans: false, ai: false });
+    // Without the store's transaction or plan feature those sections stay hidden even for the owner.
+    vi.mocked(hasStoreFeature).mockResolvedValue(false);
+    expect(await recipientReportView("s", { lineUserId: "U1", legacyStaffId: "st1" }, owner.db,
+      grants(["transaction.read", "wallet.read"]))).toMatchObject({ revenue: false, plans: false });
+  });
+
+  it("a recipient found only by LINE login must match exactly one active staff member of this store", async () => {
+    vi.mocked(hasStoreFeature).mockResolvedValue(true);
+    const one = database([staff("OWNER")]);
+    expect(await recipientReportView("s", { lineUserId: "U1", legacyStaffId: null }, one.db, grants(["booking.read"]))).toMatchObject({ bookings: true });
+    expect(one.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { storeId: "s", status: "ACTIVE",
+      user: { accounts: { some: { provider: "line", providerAccountId: "U1" } } } } }));
+    expect(await recipientReportView("s", { lineUserId: "U1", legacyStaffId: null }, database([]).db, grants(["booking.read"]))).toBeNull();
+    expect(await recipientReportView("s", { lineUserId: "U1", legacyStaffId: null }, database([staff("OWNER"), { ...staff("OWNER"), id: "st2" }]).db,
+      grants(["booking.read"]))).toBeNull();
+  });
+
+  it("a permission that cannot be read counts as not granted", async () => {
+    vi.mocked(hasStoreFeature).mockRejectedValue(new Error("db"));
+    const failing = vi.fn(async (_r: string, _s: string | null, code: string) => { if (code === "booking.read") throw new Error("db"); return true; }) as never;
+    expect(await recipientReportView("s", { lineUserId: "U1", legacyStaffId: "st1" }, database([staff("OWNER")]).db, failing))
+      .toEqual({ revenue: false, bookings: false, plans: false, ai: true });
   });
 });

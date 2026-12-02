@@ -3,6 +3,7 @@ import { type LineMessage } from "@/lib/line";
 import { deliverManagerNotification } from "./manager-notification-delivery";
 import { addTaiwanDuration, toLocalDateStr } from "@/lib/date-utils";
 import { providerNotificationLabel } from "@/lib/digital-butler-provider";
+import type { StoreManagerReport } from "./store-manager-report";
 
 type StoreManagerNotificationEvent =
   | {
@@ -113,8 +114,11 @@ type StoreManagerNotificationEvent =
       incompleteServiceCount: number;
       waitingSupportCount?: number;
       waitingSupportDetails?: Array<{ name: string; provider: string | null; lastMessageAt: Date | null }>;
-      /** AI 數位店長 1.0: the read-only operations report lines (stores whose store AI is live). */
-      managerReport?: string[];
+      /**
+       * AI 數位店長 1.0: the read-only operations report (stores whose store AI is live). Never part of the shared
+       * message: each recipient gets only the sections their own role and permissions allow.
+       */
+      managerReport?: StoreManagerReport;
     };
 
 export type { ManagerDeliveryResult as StoreManagerNotificationResult } from "./manager-notification-delivery";
@@ -160,6 +164,8 @@ function bookingUrl(storeSlug: string, bookingId: string): string {
 
 export function buildStoreManagerNotificationMessage(
   event: StoreManagerNotificationEvent & {eventCreatedAt?:Date},
+  /** The report lines this recipient may see (DAILY_ACTION_DIGEST only); the shared message has none. */
+  reportLines: string[] = [],
 ): Extract<LineMessage, { type: "text" }>[] {
   switch (event.type) {
     case "AI_BUTLER_BOOKING_CHANGE":
@@ -303,7 +309,9 @@ export function buildStoreManagerNotificationMessage(
         lines.push(`・${item.name}｜${providerNotificationLabel(item.provider)}｜想找真人客服${item.lastMessageAt ? `｜${item.lastMessageAt.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}` : ""}`);
       }
       if (total > 0) lines.push("", `共 ${total} 件待處理`);
-      if (event.managerReport?.length) lines.push("", ...event.managerReport);
+      // Sent only because of the report (no to-dos) but nothing in it is visible to this recipient: nothing to send.
+      if (total === 0 && event.managerReport && !reportLines.length) return [];
+      if (reportLines.length) lines.push("", ...reportLines);
       if (waitingSupportCount > 0) lines.push(``, `前往接手客服：${waitingHumanSupportUrl(event.storeSlug)}`);
       else lines.push("", `前往後台：${managerUrl(event.storeSlug, event.course ? "/courses" : "")}`);
       return [{ type: "text", text: lines.join("\n") }];
@@ -327,5 +335,12 @@ export async function notifyStoreManagerOnLine(
     eventCreatedAt:event.eventCreatedAt,
     sameDayTrial: event.type === "PUBLIC_TRIAL_BOOKING_CREATED" && event.bookingDate === toLocalDateStr(),
     messages: buildStoreManagerNotificationMessage(event),
+    ...(event.type === "DAILY_ACTION_DIGEST" && event.managerReport ? { messagesFor: async (recipient: { lineUserId: string; legacyStaffId: string | null }) => {
+      const report = event.managerReport!;
+      const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
+      // An unidentified recipient, or one whose permissions cannot be read, gets no operations data at all.
+      const view = await recipientReportView(event.storeId, recipient).catch(() => null);
+      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(report, view) : []);
+    } } : {}),
   });
 }

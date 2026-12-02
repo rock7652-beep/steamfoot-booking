@@ -118,6 +118,11 @@ export async function deliverManagerNotification(input: {
   assignedStaffId?: string | null;
   /** Server-only observer rechecks its own current business subject. */
   beforeDeliver?: () => Promise<boolean>;
+  /**
+   * Content that depends on who receives it (e.g. the daily report under each recipient's own permissions).
+   * Resolved per recipient before the payload is persisted; null (or a failure) keeps `messages`, [] skips the recipient.
+   */
+  messagesFor?: (recipient: { id: string; lineUserId: string; legacyStaffId: string | null }) => Promise<{ type: "text"; text: string }[] | null>;
 }): Promise<ManagerDeliveryResult> {
   try {
     const key = MANAGER_EVENT_PREFERENCE[input.type];
@@ -175,6 +180,15 @@ export async function deliverManagerNotification(input: {
       );
       if (!(latest[key] || (input.sameDayTrial && latest.sameDay))) continue;
       if (!await allowed()) continue;
+      // A failed per-recipient render falls back to the shared messages (which carry no recipient-specific content);
+      // an empty render means there is nothing for this recipient.
+      const messages = input.messagesFor
+        ? (await input.messagesFor({ id: current.id, lineUserId: current.lineUserId, legacyStaffId: current.legacyStaffId }).catch((error) => {
+            console.error("[ManagerNotification] per-recipient content failed", { storeId: input.storeId, type: input.type, error: error instanceof Error ? error.message : "Unknown error" });
+            return null;
+          })) ?? input.messages
+        : input.messages;
+      if (!messages.length) continue;
       let log;
       try {
         log = await prisma.managerNotificationLog.create({
@@ -186,9 +200,9 @@ export async function deliverManagerNotification(input: {
             eventKey: input.eventKey,
             type: input.type,
             renderedMessages: [buildManagerNotificationCard(
-              input.messages.map(m => m.text).join("\n"), store?.name ?? store?.slug ?? "門市通知", store?.slug,
+              messages.map(m => m.text).join("\n"), store?.name ?? store?.slug ?? "門市通知", store?.slug,
             )] as unknown as Prisma.InputJsonValue,
-            renderedBody: input.messages
+            renderedBody: messages
               .map((m) => m.text)
               .join("\n"),
           },

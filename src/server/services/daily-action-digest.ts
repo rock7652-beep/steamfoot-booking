@@ -101,9 +101,10 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
       // A failure here never blocks the existing to-do digest.
       const managerReport = await (async () => {
         try {
-          const { storeManagerReportEnabled, buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
+          const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
           if (!(await storeManagerReportEnabled(store.id))) return null;
-          return formatStoreManagerReport(await buildStoreManagerReport(store.id, now));
+          // Built once; each recipient sees only what their own role and permissions allow (see notifyStoreManagerOnLine).
+          return await buildStoreManagerReport(store.id, now);
         } catch (error) {
           console.error("[DailyActionDigest] store manager report failed", { storeId: store.id, error: error instanceof Error ? error.message : "Unknown error" });
           return null;

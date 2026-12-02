@@ -8,6 +8,7 @@ import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { computeDaySlots } from "./day-slot-availability";
 import { STORE_AI_WORK_LABELS, type StoreAiWork } from "./store-ai-tool-facts";
+import { checkPermission, type PermissionCode } from "@/lib/permissions";
 
 /**
  * AI 數位店長 1.0 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily operations
@@ -92,34 +93,77 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
 
 const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
+/**
+ * What one recipient may see, from the existing roles and permissions only (no new settings or permission system),
+ * matching the back office pages that show the same data:
+ * - revenue: like the dashboard's revenue card, OWNER (or HQ ADMIN) with transaction.read and the store's transaction
+ *   management feature (the card is masked for every other role);
+ * - bookings, open slots and customer requests: booking.read (bookings, and the reminder center's customer requests);
+ * - expiring plans: wallet.read with the plan management feature;
+ * - the AI butler's results: business_hours.manage (the AI butler settings page).
+ */
+export type ReportView = { revenue: boolean; bookings: boolean; plans: boolean; ai: boolean };
+type ReportSection = keyof ReportView;
+type Attention = { section: ReportSection; text: string };
+
 /** Facts worth the manager's attention, each with its own number (rules written once, no invented conclusions). */
-export function attentionItems(r: StoreManagerReport): string[] {
-  const items: string[] = [];
-  if (r.requests.stale > 0) items.push(`${r.requests.stale} 筆顧客需求超過 ${STALE_REQUEST_HOURS} 小時尚未處理`);
-  if (r.expiringPlans.count > 0)
-    items.push(`${r.expiringPlans.count} 位會員的方案 ${EXPIRING_PLAN_DAYS} 天內到期（最早 ${md(r.expiringPlans.earliest!)}），可提醒使用或續約`);
-  if (r.today.bookings === 0 && r.today.openSlots !== null && r.today.openSlots > 0) items.push(`今天目前沒有待到店預約，仍有 ${r.today.openSlots} 個可預約時段`);
-  if (r.ai.undelivered > 0) items.push(`昨天有 ${r.ai.undelivered} 則 AI 回覆未能送達顧客`);
+export function attentionItems(r: StoreManagerReport, view: ReportView = FULL_VIEW): string[] {
+  const items: Attention[] = [];
+  if (r.requests.stale > 0) items.push({ section: "bookings", text: `${r.requests.stale} 筆顧客需求超過 ${STALE_REQUEST_HOURS} 小時尚未處理` });
+  if (r.expiringPlans.count > 0) items.push({ section: "plans",
+    text: `${r.expiringPlans.count} 位會員的方案 ${EXPIRING_PLAN_DAYS} 天內到期（最早 ${md(r.expiringPlans.earliest!)}），可提醒使用或續約` });
+  if (r.today.bookings === 0 && r.today.openSlots !== null && r.today.openSlots > 0)
+    items.push({ section: "bookings", text: `今天目前沒有待到店預約，仍有 ${r.today.openSlots} 個可預約時段` });
+  if (r.ai.undelivered > 0) items.push({ section: "ai", text: `昨天有 ${r.ai.undelivered} 則 AI 回覆未能送達顧客` });
   const unanswered = r.ai.turns - r.ai.answered - r.ai.undelivered;
-  if (unanswered > 0) items.push(`昨天有 ${unanswered} 輪 AI 對話未能完整回答，顧客收到的是部分結果或轉介說明`);
-  return items.slice(0, 4);
+  if (unanswered > 0) items.push({ section: "ai", text: `昨天有 ${unanswered} 輪 AI 對話未能完整回答，顧客收到的是部分結果或轉介說明` });
+  return items.filter((item) => view[item.section]).map((item) => item.text).slice(0, 4);
+}
+const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: true };
+
+/**
+ * The recipient's own back-office identity: the staff member the recipient was set up for, or the one active staff
+ * member of this store whose LINE login is this recipient. Anything else (not found, another store, inactive, or
+ * more than one match) is unknown, and an unknown recipient gets no report at all.
+ */
+export async function recipientReportView(storeId: string, recipient: { lineUserId: string; legacyStaffId: string | null },
+  database = prisma, check: typeof checkPermission = checkPermission): Promise<ReportView | null> {
+  const select = { id: true, storeId: true, status: true, user: { select: { role: true } } } as const;
+  const candidates = recipient.legacyStaffId
+    ? await database.staff.findMany({ where: { id: recipient.legacyStaffId, storeId, status: "ACTIVE" }, select, take: 2 })
+    : await database.staff.findMany({ where: { storeId, status: "ACTIVE",
+        user: { accounts: { some: { provider: "line", providerAccountId: recipient.lineUserId } } } }, select, take: 2 });
+  if (candidates.length !== 1) return null;
+  const staff = candidates[0];
+  const role = staff.user.role;
+  const can = async (code: PermissionCode) => { try { return await check(role, staff.id, code); } catch { return false; } };
+  const [transactions, bookings, wallets, settings, txFeature, planFeature] = await Promise.all([
+    can("transaction.read"), can("booking.read"), can("wallet.read"), can("business_hours.manage"),
+    hasStoreFeature(storeId, FEATURES.TRANSACTION_MANAGEMENT).catch(() => false), hasStoreFeature(storeId, FEATURES.PLAN_MANAGEMENT).catch(() => false),
+  ]);
+  return { revenue: (role === "OWNER" || role === "ADMIN") && transactions && txFeature, bookings, plans: wallets && planFeature, ai: settings };
 }
 
 const money = (n: number) => `NT$${Math.round(n).toLocaleString("en-US")}`;
 
-/** The report as text lines appended to the daily digest (LINE native text). */
-export function formatStoreManagerReport(r: StoreManagerReport): string[] {
+/**
+ * The report as text lines for one recipient (LINE native text). A section the recipient may not see is left out
+ * entirely, with no locked placeholder; with nothing visible there is no report at all.
+ */
+export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView = FULL_VIEW): string[] {
   const work = (Object.entries(r.ai.completed) as [StoreAiWork, number][]).filter(([, n]) => n > 0)
     .map(([key, n]) => `${STORE_AI_WORK_LABELS[key]} ${n}`);
-  const lines = [
-    `📊 AI 數位店長日報`,
-    `昨日（${md(r.yesterday.date)}）：營收 ${money(r.yesterday.revenue)}｜服務 ${r.yesterday.visits} 人次`,
-    `今日（${md(r.today.date)}）：待到店預約 ${r.today.bookings} 筆（${r.today.people} 人）｜${r.today.openSlots === null ? "可預約時段暫時無法取得"
-      : `可預約時段 ${r.today.openSlots} 個${r.today.nextOpenSlots.length ? `（${r.today.nextOpenSlots.join("、")}${r.today.openSlots > r.today.nextOpenSlots.length ? " 等" : ""}）` : ""}`}`,
-    `顧客需求：待處理 ${r.requests.open} 筆${r.requests.stale ? `（超過 ${STALE_REQUEST_HOURS} 小時 ${r.requests.stale} 筆）` : ""}`,
-    `方案到期：${EXPIRING_PLAN_DAYS} 天內 ${r.expiringPlans.count} 位${r.expiringPlans.earliest ? `（最早 ${md(r.expiringPlans.earliest)}）` : ""}`,
-    `AI 數位管家昨日：處理 ${r.ai.turns} 輪（完整回答並送達 ${r.ai.answered} 輪${r.ai.undelivered ? `，未送達 ${r.ai.undelivered} 則` : ""}${r.ai.images ? `，含圖片 ${r.ai.images} 張` : ""}）${work.length ? `；完成 ${work.join("、")}` : ""}`,
-  ];
-  if (r.attention.length) lines.push("", "值得注意：", ...r.attention.map((item) => `・${item}`));
-  return lines;
+  const yesterday = [view.revenue ? `營收 ${money(r.yesterday.revenue)}` : null, view.bookings ? `服務 ${r.yesterday.visits} 人次` : null]
+    .filter(Boolean).join("｜");
+  const body = [
+    yesterday ? `昨日（${md(r.yesterday.date)}）：${yesterday}` : null,
+    view.bookings ? `今日（${md(r.today.date)}）：待到店預約 ${r.today.bookings} 筆（${r.today.people} 人）｜${r.today.openSlots === null ? "可預約時段暫時無法取得"
+      : `可預約時段 ${r.today.openSlots} 個${r.today.nextOpenSlots.length ? `（${r.today.nextOpenSlots.join("、")}${r.today.openSlots > r.today.nextOpenSlots.length ? " 等" : ""}）` : ""}`}` : null,
+    view.bookings ? `顧客需求：待處理 ${r.requests.open} 筆${r.requests.stale ? `（超過 ${STALE_REQUEST_HOURS} 小時 ${r.requests.stale} 筆）` : ""}` : null,
+    view.plans ? `方案到期：${EXPIRING_PLAN_DAYS} 天內 ${r.expiringPlans.count} 位${r.expiringPlans.earliest ? `（最早 ${md(r.expiringPlans.earliest)}）` : ""}` : null,
+    view.ai ? `AI 數位管家昨日：處理 ${r.ai.turns} 輪（完整回答並送達 ${r.ai.answered} 輪${r.ai.undelivered ? `，未送達 ${r.ai.undelivered} 則` : ""}${r.ai.images ? `，含圖片 ${r.ai.images} 張` : ""}）${work.length ? `；完成 ${work.join("、")}` : ""}` : null,
+  ].filter((line): line is string => line !== null);
+  if (!body.length) return [];
+  const attention = attentionItems(r, view);
+  return ["📊 AI 數位店長日報", ...body, ...(attention.length ? ["", "值得注意：", ...attention.map((item) => `・${item}`)] : [])];
 }
