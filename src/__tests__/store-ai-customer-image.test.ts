@@ -60,12 +60,14 @@ describe("store AI answers about a customer image", () => {
   const answer = (text: string) => ({ action: "answer", answer: text, sourceIds: [], simulatedAction: "none" });
 
   it("never confirms a payment, whatever the tools did", () => {
-    for (const text of ["已確認收到您的款項，謝謝！", "您的轉帳已入帳。", "款項已確認，預約保留。", "付款已經成功囉。"])
+    for (const text of ["已確認收到您的款項，謝謝！", "您的轉帳已入帳。", "款項已確認，預約保留。", "付款已經成功囉。",
+      "付款成功，謝謝您！", "已收款，謝謝您。", "轉帳成功囉！"])
       expect(() => parseStoreDialogue(answer(text), sources, "")).toThrow("OPERATION_CLAIM");
     expect(parseStoreDialogue(answer("收到您的截圖了，款項需要門市確認，確認後由門市回覆您。"), sources, "")).not.toBeNull();
     expect(parseStoreDialogue(answer("轉帳成功後可以傳截圖給我們。"), sources, "")).not.toBeNull();
     // Disclaimers deny the confirmation (Codex P2).
-    for (const text of ["無法確認您的付款成功，請等門市核對。", "收到截圖不代表款項已入帳。", "門市會確認是否已入帳。", "款項尚未確認，請以門市回覆為準。"])
+    for (const text of ["無法確認您的付款成功，請等門市核對。", "收到截圖不代表款項已入帳。", "門市會確認是否已入帳。", "款項尚未確認，請以門市回覆為準。",
+      "付款成功後，門市會通知您。", "轉帳成功的話可以傳截圖給我們。", "門市會確認付款成功與否。"])
       expect(parseStoreDialogue(answer(text), sources, "")).not.toBeNull();
   });
 
