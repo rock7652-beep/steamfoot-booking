@@ -51,3 +51,13 @@ it('requires selecting which installment to correct and sends that receipt ID',a
  await change(select,'second');await act(async()=>button('儲存更正').click());
  expect(m.edit).toHaveBeenCalledWith(expect.objectContaining({price:7000,receiptId:'second'}));
 });
+
+it('shows and retains the original attribution when it is absent from current staff options',async()=>{
+ await open({revenueStaffId:'historical-staff'});
+ const select=[...host.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.value==='historical-staff'))!;
+ expect(select.value).toBe('historical-staff');
+ expect(select.selectedOptions[0].textContent).toBe('原歸屬人員（保留）');
+ await change(host.querySelector('input[type="number"]')!,'7000');
+ await act(async()=>button('儲存更正').click());
+ expect(m.edit).toHaveBeenCalledWith(expect.objectContaining({price:7000,revenueStaffId:'historical-staff'}));
+});
