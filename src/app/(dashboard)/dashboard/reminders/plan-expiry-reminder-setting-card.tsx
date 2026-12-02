@@ -29,7 +29,7 @@ export function PlanExpiryReminderSettingCard({ initialEnabled, course=false, mu
       <div className={`border-t border-earth-100 ${course ? "p-3" : "p-4"}`}>
         {course && !music && <div role="group" aria-label="通知預覽單位" className="mb-3 flex flex-wrap items-center gap-2">
           <span className="text-xs text-earth-500">通知預覽</span>
-          {(["SESSION", "POINT"] as const).map(unit => <button key={unit} type="button" aria-pressed={previewUnit === unit} onClick={() => setPreviewUnit(unit)} className={`min-h-9 rounded-lg border px-3 text-sm ${previewUnit === unit ? "border-earth-700 bg-earth-100 font-semibold text-earth-900" : "border-earth-200 bg-white text-earth-600"}`}>{unit === "SESSION" ? "堂數制" : "點數制"}</button>)}
+          {(["SESSION", "POINT"] as const).map(unit => <button key={unit} type="button" aria-pressed={previewUnit === unit} onClick={() => setPreviewUnit(unit)} className={`min-h-11 rounded-lg border px-3 text-sm ${previewUnit === unit ? "border-earth-700 bg-earth-100 font-semibold text-earth-900" : "border-earth-200 bg-white text-earth-600"}`}>{unit === "SESSION" ? "堂數制" : "點數制"}</button>)}
         </div>}
         <LineCardPreview title="方案提醒" subtitle="方案將於 14 天後到期" actions={course ? [{ label: "查看方案與期限" }, { label: "立即預約" }, { label: "購買／續購方案" }, { label: "諮詢店長", variant: "link" }] : [{ label: "立即預約" }, { label: "諮詢店長", variant: "link" }]}>
           <p className="font-semibold">王小美 您好</p><p>方案名稱　{music?"吉他個別課 4 堂":course?(previewUnit==="SESSION"?"課程堂數方案":"課程點數方案"):"蒸足保養 5 堂"}</p><p>{music?"剩餘 5 堂／占用 3 堂／可用 2 堂":course?`剩餘 5 ${unitLabel}／占用 3 ${unitLabel}／可用 2 ${unitLabel}`:"剩餘堂數　2 堂"}</p><p>方案到期日　2026/09/30</p><p>課程需於方案有效期限內完成，預約日期不可晚於到期日。</p>
