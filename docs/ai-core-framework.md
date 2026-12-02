@@ -97,7 +97,7 @@
 | 每輪容量分區 | diagnostics `budget`（門市 AI 寫入 `StoreAiTrialLog.diagnostics`；品牌 AI 寫入回覆紀錄） | 最大請求的 instructions／data／knowledge／schema／toolDefinitions／toolResults bytes、估算 token、已用 token；只記數字 |
 | 預算失敗日誌 | `console.warn` 事件 `ai_request_budget_exhausted` | 模型、嘗試次數、bytes、估算 token、已用 token、剩餘時間、各區 bytes；不含內容 |
 | 未產生答案日誌 | `console.warn` 事件 `store_ai_turn_not_answered` | 門市、結果、錯誤代碼、請求數、工具名稱、最大請求、耗時；不含訊息或回答 |
-| 承諾查詢卻未執行 | 驗證代碼 `LOOKUP_PROMISED_WITHOUT_TOOL` | 本輪提供工具，回答卻以「幫您查詢／請稍候」結尾、之後沒有結果也沒有向顧客提問時退回修正一次（詢問缺少的日期等資訊不算）；修正仍可呼叫工具。2026-12-02 補強：只看**最後一個**承諾之後的內容，承諾前的問號不能豁免；其他工具（例如門市資料）已執行也不能豁免；「查詢了」「查到」等已完成寫法、承諾後接著給出文字結果（「我幫您確認一下，目前沒有預約。」）不算承諾；「稍後回覆您」「查好再告訴你」仍算 |
+| 承諾查詢卻未執行 | 驗證代碼 `LOOKUP_PROMISED_WITHOUT_TOOL` | 本輪提供工具，回答卻以「幫您查詢／請稍候」結尾、之後沒有結果也沒有向顧客提問時退回修正一次（詢問缺少的日期等資訊不算）；修正仍可呼叫工具。2026-12-02 補強：只看**最後一個**承諾之後的內容，承諾前的問號不能豁免；其他工具（例如門市資料）已執行也不能豁免；「查詢了」「查到」等已完成寫法、承諾後接著給出文字結果（「我幫您確認一下，目前沒有預約。」）不算承諾；「稍後回覆您」「查好再告訴你」仍算，但同輪已成功轉達需求或轉接真人時，「門市稍後回覆您」是真人會跟進，不算 |
 
 Vercel 日誌查詢：搜尋 `ai_request_budget_exhausted` 或 `store_ai_turn_not_answered`。
 

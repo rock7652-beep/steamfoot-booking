@@ -300,6 +300,15 @@ it("a question mark or an unrelated tool result does not excuse a reply that sti
   // ...but a clause that only promises a later answer still leaves the customer waiting.
   for (const text of ["我幫您查詢一下，請稍候。", "我幫您確認一下，稍後回覆您。", "好的，我查好再告訴你喔"])
     expect(defersLookup(text)).toBe(true);
+  // A person's follow-up after a confirmed relay or handoff is real; without one it is still a dead end (Codex P2).
+  const relay = { id: "tool-customer-request", title: "relay_customer_request", url: "", text: "{\"requestRecorded\":true}" };
+  const handoff = { id: "tool-human-support", title: "request_human_support", url: "", text: "{\"handedOver\":true}" };
+  for (const ran of [relay, handoff])
+    expect(parseStoreDialogue(answer("已幫您把需求轉給門市，門市稍後回覆您。", { sourceIds: [ran.id] }), [...sources, ran], "我想報名活動", true)).not.toBeNull();
+  expect(() => parseStoreDialogue(answer("好的，門市稍後回覆您。", { sourceIds: [] }), sources, "我想報名活動", true)).toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // Even after a relay, the AI promising its own lookup still leaves the customer waiting.
+  expect(() => parseStoreDialogue(answer("已轉給門市。我再幫您查一下剩餘堂數。", { sourceIds: [relay.id] }), [...sources, relay], "我想報名活動", true))
+    .toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
 });
 
 

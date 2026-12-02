@@ -44,12 +44,15 @@ const TOOL_NAME = new RegExp(`(?<![\\w@.])(?:${STORE_AI_TOOL_NAMES.join("|")})(?
 // again later, so the customer is left without a result (production 2026-12-01 21:18). This holds even when some
 // other tool ran this turn (a knowledge read does not answer "我幫您查剩餘堂數"), so the check looks at the reply
 // itself: a promise that is followed by a result, or by a question to the customer, is not a deferral.
-const LOOKUP_PROMISE = new RegExp([
+// The AI promising to look something up itself.
+const AI_LOOKUP_PROMISE = [
   String.raw`(?:我|讓我)(?:再|來|先|馬上|立即|立刻|這就|現在)*(?:幫|為|替)?[您你]?(?:查詢|查一下|查看一下|查看|確認一下|查查)(?![了過完好到])`,
   String.raw`(?:請|麻煩)?[您你]?稍(?:候|等)(?:一下|片刻)?`,
-  // A later answer promised in other words: 「稍後回覆您」「查好再告訴你」.
-  String.raw`(?:稍後|待會|等等|之後|晚點|馬上|查好|確認好|查到)(?:再|就|會)?[^。！？!?\n]{0,6}?(?:回覆|告訴|通知|回報|跟[您你]說)[您你]?`,
-].join("|"), "g");
+];
+// A later answer promised in other words: 「稍後回覆您」「查好再告訴你」. Backed only when a person really follows up.
+const LATER_REPLY = String.raw`(?:稍後|待會|等等|之後|晚點|馬上|查好|確認好|查到)(?:再|就|會)?[^。！？!?\n]{0,6}?(?:回覆|告訴|通知|回報|跟[您你]說)[您你]?`;
+const LOOKUP_PROMISE = new RegExp([...AI_LOOKUP_PROMISE, LATER_REPLY].join("|"), "g");
+const AI_ONLY_PROMISE = new RegExp(AI_LOOKUP_PROMISE.join("|"), "g");
 /**
  * Only a reply that defers the result: the last promise ends the reply (at most a short topic follows, e.g.
  * 「我幫你查一下目前有效方案和剩餘堂數。」). An answer that goes on to give content after the phrase
@@ -57,8 +60,10 @@ const LOOKUP_PROMISE = new RegExp([
  * A question before the promise (「請問是明天嗎？我幫您查詢一下，請稍候。」) does not excuse it: the customer
  * is still told to wait for a result that never comes.
  */
-export function defersLookup(text: string) {
-  const matches = [...text.matchAll(LOOKUP_PROMISE)];
+export function defersLookup(text: string, personFollowsUp = false) {
+  // After a confirmed relay or human handoff, 「門市稍後回覆您」 is a real follow-up by a person (Codex P2);
+  // the AI promising its own lookup is still checked.
+  const matches = [...text.matchAll(personFollowsUp ? AI_ONLY_PROMISE : LOOKUP_PROMISE)];
   const last = matches.at(-1);
   if (!last) return false;
   const rest = text.slice((last.index ?? 0) + last[0].length);
@@ -91,7 +96,9 @@ export function parseStoreDialogue(
   if (INTERNAL_TERM.test(text) || TOOL_NAME.test(text.replace(URL, ""))) throw Error("INTERNAL_TERM_SHOWN_TO_CUSTOMER");
   // Tool results this turn are the sources whose id starts with "tool-" (only tools that actually ran are listed).
   // Whatever tools ran, a reply that ends on an unfulfilled lookup promise is sent back once; the repair may still call tools.
-  if (toolsOffered && defersLookup(text)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
+  // A recorded need or a handoff that succeeded this turn: a person will follow up.
+  const relayed = sources.some((s) => /"handedOver":true|"managerNotified":true|"requestRecorded":true/.test(s.text));
+  if (toolsOffered && defersLookup(text, relayed)) throw Error("LOOKUP_PROMISED_WITHOUT_TOOL");
   // The schema offers every tool's source id; one whose tool did not run this turn is not
   // evidence, so it is dropped (claims are checked below against what actually ran).
   const known = new Set(sources.map((s) => s.id));
@@ -116,7 +123,6 @@ export function parseStoreDialogue(
   if (!executed && DONE_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool actually did it this turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
-  const relayed = sources.some((s) => /"handedOver":true|"managerNotified":true|"requestRecorded":true/.test(s.text));
   if (!relayed && RELAY_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };
 }
