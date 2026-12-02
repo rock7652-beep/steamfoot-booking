@@ -71,6 +71,7 @@ import { IdentityDiagnosticPanel } from "./_components/identity-diagnostic-panel
 import { CustomerHealthOverviewCard } from "./_components/customer-health-overview-card";
 import { getLatestNativeHealthRecord } from "@/lib/native-health-service";
 import { LineBindingSection } from "./line-binding-section";
+import { AiMemorySection } from "./ai-memory-section";
 import { getLineConfigForStore } from "@/lib/line-config";
 import { partitionPendingBookings, customerWalletSummary } from "./customer-detail-summary";
 import { CustomerDetailSection } from "./customer-detail-section";
@@ -240,6 +241,21 @@ export default async function CustomerDetailPage({ params }: PageProps) {
   const derivedSource = deriveCustomerSource(identitySnapshot);
 
   const canEdit = user.role !== "CUSTOMER" && !isViewMode;
+  // D long-term memory: what the store AI remembers (stores with the AI butler only); removal needs customer.update.
+  const aiMemory = await (async () => {
+    if (!(await hasStoreFeature(effectiveStoreId, FEATURES.AI_BUTLER).catch(() => false))) return null;
+    const [{ listStoreAiMemories, STORE_AI_MEMORY_LABELS }, { toLocalDateStr }] = await Promise.all([
+      import("@/server/services/store-ai-customer-memory"), import("@/lib/date-utils")]);
+    const [memories, canDelete] = await Promise.all([
+      listStoreAiMemories(effectiveStoreId, id),
+      canEdit ? checkPermission(user.role, user.staffId, "customer.update").catch(() => false) : Promise.resolve(false),
+    ]);
+    return { canDelete, items: memories.map((m) => ({ key: m.key, label: STORE_AI_MEMORY_LABELS[m.key], value: m.value,
+      savedAt: toLocalDateStr(m.sourceTurnAt), expiresAt: toLocalDateStr(m.expiresAt) })) };
+  })().catch((error) => {
+    console.error("[customer-detail] ai memory query failed", { ...logCtx, step: "aiMemory", error: error instanceof Error ? error.message : String(error) });
+    return null;
+  });
   const canRunLineRebindDryRun = Boolean(getLineConfigForStore(effectiveStoreId).expectedBasicId);
   const [canManageLineRebind, activeLineRebindRequest] = await Promise.all([
     (user.role === "OWNER" || user.role === "ADMIN") && !isViewMode
@@ -918,6 +934,13 @@ export default async function CustomerDetailPage({ params }: PageProps) {
                   } : null}
                 />
                 </CustomerDetailSection>
+              </div>
+            )}
+
+            {aiMemory && (
+              <div className="mt-3 border-t border-earth-100 pt-3">
+                <p className="mb-2 text-sm font-semibold text-earth-700">AI 記住的偏好</p>
+                <AiMemorySection customerId={id} items={aiMemory.items} canDelete={aiMemory.canDelete} />
               </div>
             )}
 

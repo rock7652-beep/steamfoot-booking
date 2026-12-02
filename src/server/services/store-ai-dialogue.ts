@@ -5,6 +5,7 @@ import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
+import { STORE_AI_MEMORY_SOURCE_ID } from "./store-ai-customer-memory";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -168,12 +169,20 @@ function claimsPaymentConfirmed(text: string) {
     return Boolean(match) && !PAYMENT_DISCLAIMER.test(clause.slice(0, match!.index));
   });
 }
+// D long-term memory: 「已幫您記住」「記下了」「已更正您的稱呼」 only when remember_preference saved this turn, and
+// 「已刪除／已清除您的偏好」 only when forget_memory deleted. A proposal awaiting consent is not saved (「會記住」 is a promise).
+// (「已幫您記錄需求」 is a relay, not memory, so only 記住／更正 count.)
+const MEMORY_SAVED_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:記住|更正)|記住(?:了|囉|好了)|(?:會|將)(?:幫|為|替)?[您你]?(?:把|將)?[^。！？?\n]{0,15}(?:記住|更正)/;
+const MEMORY_DELETED_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:刪除|清除|移除|刪掉)|(?:刪除|清除|刪掉)(?:了|囉|好了)/;
+const toolSucceeded = (sources: { title?: string; text: string }[], tool: string, field: string) =>
+  sources.some((s) => s.title === tool && new RegExp(`"${field}":true`).test(s.text));
+
 // The model's own data labels and tool names are never shown to a customer: a reply about missing information
 // says so in plain words (「沒有核准資料」 contradicted the store's own LINE auto-reply in the 六色汗 case).
 const INTERNAL_TERM = /核准(?:資料|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;
 // Only the AI's own tool names: store contacts such as 「@warm_steam」 or 「customer_service@…」 are not internal (Codex P2).
-export const STORE_AI_TOOL_NAMES = ["book_appointment", "change_booking_people", "get_available_slots", "get_my_bookings",
-  "get_my_entitlements", "get_store_knowledge", "move_some_people", "relay_customer_request", "report_cannot_attend",
+export const STORE_AI_TOOL_NAMES = ["book_appointment", "change_booking_people", "forget_memory", "get_available_slots", "get_my_bookings",
+  "get_my_entitlements", "get_store_knowledge", "move_some_people", "relay_customer_request", "remember_preference", "report_cannot_attend",
   "report_late_arrival", "request_booking_change", "request_human_support", "reschedule_booking"] as const;
 const TOOL_NAME = new RegExp(`(?<![\\w@.])(?:${STORE_AI_TOOL_NAMES.join("|")})(?![\\w@])`);
 // A reply that only promises to look something up ("我幫您查詢一下", "請稍候") and stops there: the AI cannot reply
@@ -247,7 +256,8 @@ export function parseStoreDialogue(
   const cited = sourceIds.filter((id) => known.has(id));
   // A customer's image is the customer's material, not the store's: its prices, links and contacts never become
   // approved values (AI Native Framework C; a customer-sent poster cannot authorise 「體驗 NT$99」).
-  const corpus = sources.filter((s) => s.id !== CUSTOMER_IMAGE_SOURCE_ID).map((s) => s.text).join("\n");
+  // What the customer said or sent (an image, a remembered preference) is never an approved fact or price.
+  const corpus = sources.filter((s) => s.id !== CUSTOMER_IMAGE_SOURCE_ID && s.id !== STORE_AI_MEMORY_SOURCE_ID).map((s) => s.text).join("\n");
   for (const url of text.match(URL) ?? []) if (!corpus.includes(url)) throw Error("UNAPPROVED_URL");
   const approvedAmounts = amounts(corpus);
   const customerAmounts = amounts(customerStatements);
@@ -272,6 +282,8 @@ export function parseStoreDialogue(
   if (claimsPaymentConfirmed(text)) throw Error("OPERATION_CLAIM");
   // Being handed to a person is its own kind of action: a recorded need or a manager notice does not back it.
   if (HANDOVER_CLAIM.test(text) && !sources.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
+  if (MEMORY_SAVED_CLAIM.test(text) && !toolSucceeded(sources, "remember_preference", "saved")) throw Error("OPERATION_CLAIM");
+  if (MEMORY_DELETED_CLAIM.test(text) && !toolSucceeded(sources, "forget_memory", "deleted")) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };
 }
 

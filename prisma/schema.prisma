@@ -1,5 +1,5 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
   previewFeatures = ["relationJoins"]
 }
 
@@ -16,10 +16,10 @@ enum BrandAiReplyOutcome {
 }
 
 model BrandAiConversation {
-  scopeKey  String @id @db.VarChar(64)
-  sessionId String @db.Uuid
-  revision  Int @default(0)
-  profile   Json @db.JsonB
+  scopeKey  String   @id @db.VarChar(64)
+  sessionId String   @db.Uuid
+  revision  Int      @default(0)
+  profile   Json     @db.JsonB
   expiresAt DateTime @db.Timestamptz(3)
 
   @@index([expiresAt])
@@ -36,19 +36,19 @@ model BrandAiControl {
 }
 
 model BrandAiReplyLog {
-  webhookEventId  String              @id
-  outcome         BrandAiReplyOutcome @default(ERROR)
-  faqId           String?
+  webhookEventId   String              @id
+  outcome          BrandAiReplyOutcome @default(ERROR)
+  faqId            String?
   knowledgeVersion String?
-  knowledgeIds String[] @default([])
-  inputTokens     Int?
-  outputTokens    Int?
-  latencyMs       Int?
-  modelStartedAt  DateTime?           @db.Timestamptz(3)
-  repairStartedAt DateTime? @db.Timestamptz(3)
-  diagnostics Json? @db.JsonB
-  modelLeaseUntil DateTime?           @db.Timestamptz(3)
-  createdAt       DateTime            @default(now())
+  knowledgeIds     String[]            @default([])
+  inputTokens      Int?
+  outputTokens     Int?
+  latencyMs        Int?
+  modelStartedAt   DateTime?           @db.Timestamptz(3)
+  repairStartedAt  DateTime?           @db.Timestamptz(3)
+  diagnostics      Json?               @db.JsonB
+  modelLeaseUntil  DateTime?           @db.Timestamptz(3)
+  createdAt        DateTime            @default(now())
 
   @@index([modelStartedAt])
   @@index([modelLeaseUntil])
@@ -644,18 +644,18 @@ model VerificationToken {
 // ============================================================
 
 model Store {
-  monthlyAdjustments StaffMonthlyAdjustment[]
-  adjustmentMonths StaffAdjustmentMonth[]
-  lineQuotaSetting LineQuotaSetting?
-  lineQuotaAlerts LineQuotaAlert[]
-  imageAnnouncementSet ImageAnnouncementSet?
-  imageAnnouncementAssets ImageAnnouncementAsset[]
-  inventorySuppliers InventorySupplier[]
-  inventoryProducts InventoryProduct[]
-  inventoryOrders InventoryOrder[]
-  inventoryPayments InventoryPayment[]
-  inventoryStockCounts InventoryStockCount[]
-  inventoryCommands InventoryCommand[]
+  monthlyAdjustments         StaffMonthlyAdjustment[]
+  adjustmentMonths           StaffAdjustmentMonth[]
+  lineQuotaSetting           LineQuotaSetting?
+  lineQuotaAlerts            LineQuotaAlert[]
+  imageAnnouncementSet       ImageAnnouncementSet?
+  imageAnnouncementAssets    ImageAnnouncementAsset[]
+  inventorySuppliers         InventorySupplier[]
+  inventoryProducts          InventoryProduct[]
+  inventoryOrders            InventoryOrder[]
+  inventoryPayments          InventoryPayment[]
+  inventoryStockCounts       InventoryStockCount[]
+  inventoryCommands          InventoryCommand[]
   trialCareSetting           TrialCareSetting?
   trialCarePreferences       TrialCarePreference[]
   trialCareLogs              TrialCareLog[]
@@ -666,7 +666,7 @@ model Store {
   slug                       String                   @unique
   domain                     String?                  @unique // 自訂網域，如 "steamfoot-zhubei.com"
   lineDestination            String?                  @unique // LINE Official Account bot userId (webhook destination)
-  catalogSortOrder Int @default(0)
+  catalogSortOrder           Int                      @default(0)
   archivedAt                 DateTime? // HQ catalog only; operational access and records are retained
   isDefault                  Boolean                  @default(false)
   isDemo                     Boolean                  @default(false) // Demo 店 — 僅供展示或測試
@@ -709,11 +709,12 @@ model Store {
   aiButlerSetting             StoreAiButlerSetting?
   aiTrialLogs                 StoreAiTrialLog[]
   aiConversations             StoreAiConversation[]
+  aiCustomerMemories          StoreAiCustomerMemory[]
   customerRequests            StoreCustomerRequest[]
   announcementInsights        ImageAnnouncementInsight[]
 
   staff                             Staff[]
-  courseStaffPersonLinks           CourseStaffPersonLink[]
+  courseStaffPersonLinks            CourseStaffPersonLink[]
   staffMemberLinks                  StaffMemberLink[]
   customers                         Customer[]
   customerIdentityLinks             CustomerIdentityLink[]
@@ -762,13 +763,13 @@ model Store {
   customerHealthRecords             CustomerHealthRecord[]
   moduleInstallation                StoreModuleInstallation?
 
-  cashDrawerSessions CashDrawerSession[]
-  cashDrawerEntries  CashDrawerEntry[]
-  settlements        StoreSettlement[]
+  cashDrawerSessions  CashDrawerSession[]
+  cashDrawerEntries   CashDrawerEntry[]
+  settlements         StoreSettlement[]
+  inventoryReceivings InventoryReceiving[]
 
   @@index([parentStoreId])
   @@index([industryModule])
-  inventoryReceivings InventoryReceiving[]
 }
 
 model StoreLineNotificationRecipient {
@@ -1029,15 +1030,15 @@ model StoreAiTrialLog {
   actorUserId    String
   channel        String   @default("TRIAL") @db.VarChar(8)
   webhookEventId String?  @unique
-  outcome      String   @default("PENDING") @db.VarChar(16)
-  model        String?  @db.VarChar(40)
-  attempts     Int      @default(0)
-  inputTokens  Int?
-  outputTokens Int?
-  latencyMs    Int?
-  diagnostics  Json?    @db.JsonB
-  createdAt    DateTime @default(now()) @db.Timestamptz(3)
-  store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  outcome        String   @default("PENDING") @db.VarChar(16)
+  model          String?  @db.VarChar(40)
+  attempts       Int      @default(0)
+  inputTokens    Int?
+  outputTokens   Int?
+  latencyMs      Int?
+  diagnostics    Json?    @db.JsonB
+  createdAt      DateTime @default(now()) @db.Timestamptz(3)
+  store          Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
   @@index([storeId, createdAt])
 }
@@ -1049,27 +1050,27 @@ model StoreAiTrialLog {
 /// supplement updates the same row. Requesters are identified by the store-scoped HMAC of the
 /// LINE user (never the raw LINE userId). Status is the linked reminder item's handledAt.
 model StoreCustomerRequest {
-  id            String    @id @default(cuid())
-  storeId       String
-  requesterKey  String    @db.VarChar(64)
-  customerId    String?
-  displayName   String?   @db.VarChar(60)
-  category      String    @db.VarChar(24)
-  summary       String    @db.VarChar(200)
-  preferredDate String?   @db.VarChar(10)
-  people        Int?
-  needKey       String    @db.VarChar(64)
-  revision      Int       @default(0)
+  id              String    @id @default(cuid())
+  storeId         String
+  requesterKey    String    @db.VarChar(64)
+  customerId      String?
+  displayName     String?   @db.VarChar(60)
+  category        String    @db.VarChar(24)
+  summary         String    @db.VarChar(200)
+  preferredDate   String?   @db.VarChar(10)
+  people          Int?
+  needKey         String    @db.VarChar(64)
+  revision        Int       @default(0)
   /// PENDING 待處理 / IN_PROGRESS 處理中 / DONE 已完成. Reading the reminder never completes a request.
   status          String    @default("PENDING") @db.VarChar(12)
   statusChangedAt DateTime? @db.Timestamptz(3)
   statusById      String?
   statusByName    String?   @db.VarChar(60)
-  history       Json      @default("[]") @db.JsonB
-  createdAt     DateTime  @default(now()) @db.Timestamptz(3)
-  updatedAt     DateTime  @updatedAt @db.Timestamptz(3)
-  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  customer      Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  history         Json      @default("[]") @db.JsonB
+  createdAt       DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime  @updatedAt @db.Timestamptz(3)
+  store           Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customer        Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
 
   @@index([storeId, requesterKey, createdAt])
   @@index([storeId, createdAt])
@@ -1153,27 +1154,27 @@ model StoreSettlement {
 // ============================================================
 
 model Staff {
-  monthlyAdjustments StaffMonthlyAdjustment[]
-  courseDefaultClassFee         Decimal?    @db.Decimal(10, 0) // 運動教室每堂預設授課費；空白與 0 元不同
-  courseCoachEnabled            Boolean     @default(false)
-  courseQualificationsConfirmed Boolean     @default(false)
-  courseQualifiedTemplateIds    String[]    @default([])
-  courseBirthday                DateTime?   @db.Date
-  emergencyContactRelation      String      @default("")
-  phone                         String      @default("")
-  emergencyContactName          String      @default("")
-  emergencyContactPhone         String      @default("")
-  id                            String      @id @default(cuid())
-  userId                        String      @unique
+  monthlyAdjustments            StaffMonthlyAdjustment[]
+  courseDefaultClassFee         Decimal?                 @db.Decimal(10, 0) // 運動教室每堂預設授課費；空白與 0 元不同
+  courseCoachEnabled            Boolean                  @default(false)
+  courseQualificationsConfirmed Boolean                  @default(false)
+  courseQualifiedTemplateIds    String[]                 @default([])
+  courseBirthday                DateTime?                @db.Date
+  emergencyContactRelation      String                   @default("")
+  phone                         String                   @default("")
+  emergencyContactName          String                   @default("")
+  emergencyContactPhone         String                   @default("")
+  id                            String                   @id @default(cuid())
+  userId                        String                   @unique
   storeId                       String
   displayName                   String
-  colorCode                     String      @default("#6366f1") // 後台日曆識別色
-  isOwner                       Boolean     @default(false)
-  monthlySpaceFee               Decimal     @default(0) @db.Decimal(10, 0) // 每月固定空間分租費
-  spaceFeeEnabled               Boolean     @default(false)
-  status                        StaffStatus @default(ACTIVE)
-  createdAt                     DateTime    @default(now())
-  updatedAt                     DateTime    @updatedAt
+  colorCode                     String                   @default("#6366f1") // 後台日曆識別色
+  isOwner                       Boolean                  @default(false)
+  monthlySpaceFee               Decimal                  @default(0) @db.Decimal(10, 0) // 每月固定空間分租費
+  spaceFeeEnabled               Boolean                  @default(false)
+  status                        StaffStatus              @default(ACTIVE)
+  createdAt                     DateTime                 @default(now())
+  updatedAt                     DateTime                 @updatedAt
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   store Store @relation(fields: [storeId], references: [id])
@@ -1210,8 +1211,8 @@ model Staff {
   courseAvailabilityExceptions CourseStaffAvailabilityException[]
 
   // 會員登入與營運人員紀錄分離。連結不改寫 Staff.userId，避免破壞舊預約、排班與結算關係。
-  memberLink StaffMemberLink?
-  courseManagerPersonLink CourseStaffPersonLink? @relation("CourseManagerPerson")
+  memberLink                 StaffMemberLink?
+  courseManagerPersonLink    CourseStaffPersonLink? @relation("CourseManagerPerson")
   courseInstructorPersonLink CourseStaffPersonLink? @relation("CourseInstructorPerson")
 
   // 註銷的單堂明細
@@ -1249,20 +1250,20 @@ model StaffMemberLink {
 // Optional association between two independent work identities at the same store.
 // This never grants access or changes the instructor's member/LINE login.
 model CourseStaffPersonLink {
-  id String @id @default(cuid())
-  storeId String
-  managerStaffId String
+  id                String   @id @default(cuid())
+  storeId           String
+  managerStaffId    String
   instructorStaffId String
-  linkedByUserId String?
-  createdAt DateTime @default(now())
+  linkedByUserId    String?
+  createdAt         DateTime @default(now())
 
-  manager Staff @relation("CourseManagerPerson", fields: [managerStaffId, storeId], references: [id, storeId], onDelete: Restrict)
+  manager    Staff @relation("CourseManagerPerson", fields: [managerStaffId, storeId], references: [id, storeId], onDelete: Restrict)
   instructor Staff @relation("CourseInstructorPerson", fields: [instructorStaffId, storeId], references: [id, storeId], onDelete: Restrict)
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  store      Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
 
-  @@index([storeId])
   @@unique([managerStaffId, storeId])
   @@unique([instructorStaffId, storeId])
+  @@index([storeId])
 }
 
 // ============================================================
@@ -1270,15 +1271,14 @@ model CourseStaffPersonLink {
 // ============================================================
 
 model Customer {
-  @@unique([storeId, id])
   trialCarePreferences     TrialCarePreference[]
   trialCareLogs            TrialCareLog[]
   id                       String                @id @default(cuid())
   userId                   String?               @unique // nullable: 有些顧客不一定有登入帳號
   storeId                  String
   name                     String
-  phone                    String                // 個人手機／身分比對；共用聯絡電話學員留空
-  contactPhone             String?               // 家長聯絡電話；不作登入或 LINE 身分比對
+  phone                    String // 個人手機／身分比對；共用聯絡電話學員留空
+  contactPhone             String? // 家長聯絡電話；不作登入或 LINE 身分比對
   email                    String? // 用於 Google 綁定比對（per-store unique）
   googleId                 String? // Google sub ID（per-store unique）
   avatar                   String? // Google 大頭貼 URL（未來 UI 用）
@@ -1350,7 +1350,8 @@ model Customer {
   bookingRecurrenceGroups     BookingRecurrenceGroup[]
 
   // 預約
-  bookings Booking[]
+  aiMemories          StoreAiCustomerMemory[]
+  bookings            Booking[]
   bookingParticipants BookingParticipant[]
 
   // 補課資格
@@ -1373,16 +1374,18 @@ model Customer {
   identityLinks                   CustomerIdentityLink[]
   centralMemberLinkReviewRequests CentralMemberLinkReviewRequest[]
   lineRebindRequests              LineRebindRequest[]
+  aiRequests                      StoreCustomerRequest[]
 
-  // Non-empty identity phones retain uq_store_customer_phone via a SQL partial unique index.
-  @@index([storeId, phone])
-  @@index([storeId, contactPhone])
+  @@unique([storeId, id])
   @@unique([storeId, email], name: "uq_store_customer_email")
   @@unique([storeId, googleId], name: "uq_store_customer_google")
   @@unique([storeId, lineUserId], name: "uq_store_customer_line")
   @@unique([storeId, lineBindingCode], name: "uq_store_customer_binding_code")
   @@unique([id, storeId])
   @@unique([referralCode], name: "uq_customer_referral_code")
+  // Non-empty identity phones retain uq_store_customer_phone via a SQL partial unique index.
+  @@index([storeId, phone])
+  @@index([storeId, contactPhone])
   @@index([storeId])
   @@index([assignedStaffId])
   @@index([customerStage])
@@ -1390,7 +1393,6 @@ model Customer {
   @@index([sponsorId])
   @@index([phone])
   @@index([mergedIntoCustomerId]) // 列表過濾 mergedIntoCustomerId IS NULL 用
-  aiRequests                  StoreCustomerRequest[]
 }
 
 // 蒸管家原生健康量測。
@@ -1478,16 +1480,16 @@ model HealthflowLinkCallback {
 // Read-only course phone groups. Tenant FKs, RLS and revocation triggers live
 // in the SQL migration; this is not a CustomerIdentityLink or a booking grant.
 model CoursePhoneViewGrant {
-  id String @id @default(cuid())
-  storeId String
-  userId String
-  anchorCustomerId String
-  phone String
+  id                String    @id @default(cuid())
+  storeId           String
+  userId            String
+  anchorCustomerId  String
+  phone             String
   confirmedByUserId String
-  confirmedAt DateTime @default(now())
-  revokedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  confirmedAt       DateTime  @default(now())
+  revokedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
 
   @@unique([storeId, userId, phone])
   @@index([storeId, anchorCustomerId])
@@ -1496,43 +1498,45 @@ model CoursePhoneViewGrant {
 // Own-channel webhook evidence; phone selects a candidate but never approves it.
 // Scoped FKs and RLS are defined in the separately reviewed SQL draft.
 model StoreMemberConnection {
-  @@unique([storeId, id])
-  id String @id @default(cuid())
-  storeId String
-  customerId String
-  identityProvider String
-  lineUserId String
-  channelKey String
-  phone String
-  verificationCode String
-  status String @default("PENDING")
-  centralUserId String?
-  expiresAt DateTime
-  confirmedAt DateTime?
+  id                String    @id @default(cuid())
+  storeId           String
+  customerId        String
+  identityProvider  String
+  lineUserId        String
+  channelKey        String
+  phone             String
+  verificationCode  String
+  status            String    @default("PENDING")
+  centralUserId     String?
+  expiresAt         DateTime
+  confirmedAt       DateTime?
   confirmedByUserId String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([storeId, id])
   @@unique([storeId, lineUserId])
   @@index([storeId, customerId, status])
 }
 
 model WorkOrderReadyNotification {
-  id String @id @default(cuid())
-  storeId String
-  orderId String
-  customerId String
-  connectionId String?
-  status String @default("PENDING")
-  retryKey String @unique
-  snapshot Json?
-  attempts Int @default(0)
-  nextAttemptAt DateTime @default(now())
-  retryUntil DateTime
-  sentAt DateTime?
+  id            String    @id @default(cuid())
+  storeId       String
+  orderId       String
+  customerId    String
+  connectionId  String?
+  status        String    @default("PENDING")
+  retryKey      String    @unique
+  snapshot      Json?
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now())
+  retryUntil    DateTime
+  sentAt        DateTime?
   lastAttemptAt DateTime?
-  errorMessage String?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  errorMessage  String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
   @@unique([storeId, orderId])
   @@index([status, nextAttemptAt])
   @@index([storeId, customerId])
@@ -1670,16 +1674,16 @@ model LineOAuthAttempt {
 // ============================================================
 
 model CustomerFollowUp {
-  id              String                 @id @default(cuid())
-  customerId      String
-  storeId         String
-  createdByUserId String
-  result          CustomerFollowUpResult
-  note            String?
-  careReason      String? // null: legacy general contact, never dismiss a specific reminder
-  careYear        Int? // annual birthday acknowledgement
-  nextFollowUpDate DateTime? @db.Date
-  createdAt       DateTime               @default(now())
+  id               String                 @id @default(cuid())
+  customerId       String
+  storeId          String
+  createdByUserId  String
+  result           CustomerFollowUpResult
+  note             String?
+  careReason       String? // null: legacy general contact, never dismiss a specific reminder
+  careYear         Int? // annual birthday acknowledgement
+  nextFollowUpDate DateTime?              @db.Date
+  createdAt        DateTime               @default(now())
 
   customer  Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
   store     Store    @relation(fields: [storeId], references: [id])
@@ -1952,54 +1956,54 @@ model BookingSlot {
 // ============================================================
 
 model Booking {
-  participantGroup BookingParticipantGroup?
-  id                      String               @id @default(cuid())
+  participantGroup        BookingParticipantGroup?
+  id                      String                   @id @default(cuid())
   customerId              String
   storeId                 String
-  bookingDate             DateTime             @db.Date
+  bookingDate             DateTime                 @db.Date
   slotTime                String // "HH:mm"，對應 BookingSlot.startTime
   revenueStaffId          String? // 冗餘快照：營收歸屬店長（nullable: 顧客可能尚未指派）
   serviceStaffId          String? // 當天實際服務/值班店長（nullable, 可後補）
-  bookedByType            BookedByType         @default(CUSTOMER)
+  bookedByType            BookedByType             @default(CUSTOMER)
   bookedByStaffId         String? // 若由店長代約，記錄是哪位店長
-  bookingType             BookingType          @default(PACKAGE_SESSION)
+  bookingType             BookingType              @default(PACKAGE_SESSION)
   servicePlanId           String? // 使用哪個方案（nullable for flexibility）
   customerPlanWalletId    String? // 若使用套餐，對應哪個錢包
-  people                  Int                  @default(1) // 預約人數（1~4）— 原本預約人數，不可被部分到店流程改寫
+  people                  Int                      @default(1) // 預約人數（1~4）— 原本預約人數，不可被部分到店流程改寫
   // 多人預約的實際到店人數（FIRST_TRIAL 與 PACKAGE_SESSION）。
   // null = 未明確記錄／視為 attendedPeople == people（向後相容、不破現有資料）。
   // 1..people = 店長於 完成服務 時記錄；attendedPeople < people 表示部分到店，
   // 體驗收款預設改用 attendedPeople 計算；0 不寫入（0 走 markNoShow）。
   attendedPeople          Int?
-  isMakeup                Boolean              @default(false) // 是否為補課預約
-  makeupCreditId          String?              @unique // 若為補課，關聯使用的補課資格
+  isMakeup                Boolean                  @default(false) // 是否為補課預約
+  makeupCreditId          String?                  @unique // 若為補課，關聯使用的補課資格
   trialCareCompletedAt    DateTime? // Set only on new service completion; never backfill
-  isCheckedIn             Boolean              @default(false) // 已棄用，保留向後相容
-  bookingStatus           BookingStatus        @default(PENDING)
+  isCheckedIn             Boolean                  @default(false) // 已棄用，保留向後相容
+  bookingStatus           BookingStatus            @default(PENDING)
   noShowPolicy            String? // "DEDUCTED" | "NOT_DEDUCTED"；整筆或部分未到時使用
   noShowMakeupGranted     Boolean? // 整筆或部分未到是否有發補課資格
-  reminderSent            Boolean              @default(false)
+  reminderSent            Boolean                  @default(false)
   // Customer-operated trial booking lifecycle. Nullable/default values keep
   // every historical booking compatible with the existing payment flow.
   trialBookingChannel     TrialBookingChannel?
   // Entry link used for this trial booking. Independent of login and notification identity.
-  bookingSource           String?              @db.VarChar(16)
+  bookingSource           String?                  @db.VarChar(16)
   customerConfirmedAt     DateTime?
   customerRescheduledAt   DateTime?
   customerCancelledAt     DateTime?
   customerCancelledSource String?
-  customerRescheduleCount Int                  @default(0)
-  originalBookingDate     DateTime?            @db.Date
+  customerRescheduleCount Int                      @default(0)
+  originalBookingDate     DateTime?                @db.Date
   originalSlotTime        String?
   notes                   String?
   // 體驗 499 PR-2：建立體驗預約當下的預計收款金額快照（僅 FIRST_TRIAL 設值）。
   // nullable：其他預約型別 / 既有資料一律 NULL。未來體驗價調整不回寫舊預約。
   // 實際收款金額在 PR-3 以 Transaction.amount 記錄，不存這裡。
-  expectedAmount          Decimal?             @db.Decimal(10, 0)
+  expectedAmount          Decimal?                 @db.Decimal(10, 0)
   recurrenceGroupId       String?
   recurrenceIndex         Int?
-  createdAt               DateTime             @default(now())
-  updatedAt               DateTime             @updatedAt
+  createdAt               DateTime                 @default(now())
+  updatedAt               DateTime                 @updatedAt
 
   customer           Customer                @relation(fields: [customerId], references: [id])
   store              Store                   @relation(fields: [storeId], references: [id])
@@ -2195,26 +2199,26 @@ model BookingMakeupCredit {
 // ============================================================
 
 model Transaction {
-  id                   String          @id @default(cuid())
-  customerId           String?
+  id                        String          @id @default(cuid())
+  customerId                String?
   unregisteredParticipantId String? // immutable receipt subject when no customer identity is provided
-  storeId              String
-  bookingId            String? // nullable: 購課交易不一定綁定預約
-  revenueStaffId       String // 冗餘快照：營收歸屬店長
-  serviceStaffId       String? // 服務/值班店長
-  soldByStaffId        String? // 本次操作/成交店長（紀錄誰開通）
-  customerPlanWalletId String? // 若為堂數扣抵或套餐購買，關聯到錢包
-  transactionType      TransactionType
-  paymentMethod        PaymentMethod   @default(CASH)
-  amount               Decimal         @db.Decimal(10, 0) // 實收金額（折扣後）
-  originalAmount       Decimal?        @db.Decimal(10, 0) // 原價（null = 無折扣）
-  discountType         String? // "none" | "fixed" | "percentage"
-  discountValue        Decimal?        @db.Decimal(10, 2) // 折扣值（金額 or 百分比）
-  discountReason       String? // 折扣原因 / 活動名稱
-  quantity             Int? // 堂數（用於 SESSION_DEDUCTION）
-  note                 String?
-  createdAt            DateTime        @default(now())
-  updatedAt            DateTime        @updatedAt
+  storeId                   String
+  bookingId                 String? // nullable: 購課交易不一定綁定預約
+  revenueStaffId            String // 冗餘快照：營收歸屬店長
+  serviceStaffId            String? // 服務/值班店長
+  soldByStaffId             String? // 本次操作/成交店長（紀錄誰開通）
+  customerPlanWalletId      String? // 若為堂數扣抵或套餐購買，關聯到錢包
+  transactionType           TransactionType
+  paymentMethod             PaymentMethod   @default(CASH)
+  amount                    Decimal         @db.Decimal(10, 0) // 實收金額（折扣後）
+  originalAmount            Decimal?        @db.Decimal(10, 0) // 原價（null = 無折扣）
+  discountType              String? // "none" | "fixed" | "percentage"
+  discountValue             Decimal?        @db.Decimal(10, 2) // 折扣值（金額 or 百分比）
+  discountReason            String? // 折扣原因 / 活動名稱
+  quantity                  Int? // 堂數（用於 SESSION_DEDUCTION）
+  note                      String?
+  createdAt                 DateTime        @default(now())
+  updatedAt                 DateTime        @updatedAt
 
   // === 付款確認（PR-1 新增）===
   // ⚠️ TRANSFER 交易必須由 application layer 明確寫入 paymentStatus = "PENDING"。
@@ -2276,22 +2280,22 @@ model Transaction {
   refundedAt            DateTime?
   refundedByUserId      String?
 
-  customer            Customer?                 @relation(fields: [customerId], references: [id])
-  store               Store                     @relation(fields: [storeId], references: [id])
-  booking             Booking?                  @relation(fields: [bookingId], references: [id])
-  revenueStaff        Staff                     @relation("RevenueStaff", fields: [revenueStaffId], references: [id])
-  serviceStaff        Staff?                    @relation("ServiceStaff", fields: [serviceStaffId], references: [id])
-  soldByStaff         Staff?                    @relation("SoldByStaff", fields: [soldByStaffId], references: [id])
-  customerPlanWallet  CustomerPlanWallet?       @relation(fields: [customerPlanWalletId], references: [id])
-  servicePlan         ServicePlan?              @relation("TransactionPlan", fields: [planId], references: [id])
-  voidedBy            User?                     @relation("VoidedTransactions", fields: [voidedByUserId], references: [id])
-  auditLogs           TransactionAuditLog[]
-  refundOfTransaction Transaction?              @relation("TransactionRefunds", fields: [refundOfTransactionId], references: [id], onDelete: Restrict)
-  refunds             Transaction[]             @relation("TransactionRefunds")
-  refundedBy          User?                     @relation("RefundedTransactions", fields: [refundedByUserId], references: [id])
-  paymentSplits       TransactionPaymentSplit[]
-  collectedParticipant BookingParticipant? @relation("ParticipantCollection")
-  unregisteredParticipant BookingParticipant? @relation("UnregisteredParticipantReceipt", fields: [unregisteredParticipantId, storeId], references: [id, storeId], onDelete: Restrict)
+  customer                Customer?                 @relation(fields: [customerId], references: [id])
+  store                   Store                     @relation(fields: [storeId], references: [id])
+  booking                 Booking?                  @relation(fields: [bookingId], references: [id])
+  revenueStaff            Staff                     @relation("RevenueStaff", fields: [revenueStaffId], references: [id])
+  serviceStaff            Staff?                    @relation("ServiceStaff", fields: [serviceStaffId], references: [id])
+  soldByStaff             Staff?                    @relation("SoldByStaff", fields: [soldByStaffId], references: [id])
+  customerPlanWallet      CustomerPlanWallet?       @relation(fields: [customerPlanWalletId], references: [id])
+  servicePlan             ServicePlan?              @relation("TransactionPlan", fields: [planId], references: [id])
+  voidedBy                User?                     @relation("VoidedTransactions", fields: [voidedByUserId], references: [id])
+  auditLogs               TransactionAuditLog[]
+  refundOfTransaction     Transaction?              @relation("TransactionRefunds", fields: [refundOfTransactionId], references: [id], onDelete: Restrict)
+  refunds                 Transaction[]             @relation("TransactionRefunds")
+  refundedBy              User?                     @relation("RefundedTransactions", fields: [refundedByUserId], references: [id])
+  paymentSplits           TransactionPaymentSplit[]
+  collectedParticipant    BookingParticipant?       @relation("ParticipantCollection")
+  unregisteredParticipant BookingParticipant?       @relation("UnregisteredParticipantReceipt", fields: [unregisteredParticipantId, storeId], references: [id, storeId], onDelete: Restrict)
 
   @@unique([id, storeId])
   @@index([storeId])
@@ -2386,32 +2390,32 @@ model Reminder {
 // ============================================================
 
 model OperationAuditOutbox {
-  id String @id
-  payload Json
-  createdAt DateTime @default(now())
-  nextAttemptAt DateTime @default(now())
-  deliveredAt DateTime?
-  attempts Int @default(0)
+  id            String    @id
+  payload       Json
+  createdAt     DateTime  @default(now())
+  nextAttemptAt DateTime  @default(now())
+  deliveredAt   DateTime?
+  attempts      Int       @default(0)
 
   @@index([deliveredAt, nextAttemptAt, createdAt])
 }
 
 model AuditLog {
-  id          String   @id @default(cuid())
-  actorUserId String
+  id                String   @id @default(cuid())
+  actorUserId       String
   actorNameSnapshot String?
   actorRoleSnapshot String?
-  source String @default("MANUAL")
-  loginRecordId String?
-  storeId     String?
-  module      String?
-  targetType  String // e.g. "Customer", "Booking", "Transaction"
-  targetId    String
-  action      String // e.g. "CREATE", "UPDATE", "DELETE", "TRANSFER"
-  summary     String?
-  beforeJson  Json? // 變更前資料快照
-  afterJson   Json? // 變更後資料快照
-  createdAt   DateTime @default(now())
+  source            String   @default("MANUAL")
+  loginRecordId     String?
+  storeId           String?
+  module            String?
+  targetType        String // e.g. "Customer", "Booking", "Transaction"
+  targetId          String
+  action            String // e.g. "CREATE", "UPDATE", "DELETE", "TRANSFER"
+  summary           String?
+  beforeJson        Json? // 變更前資料快照
+  afterJson         Json? // 變更後資料快照
+  createdAt         DateTime @default(now())
 
   actor User @relation(fields: [actorUserId], references: [id])
 
@@ -2563,40 +2567,40 @@ model SpaceFeeRecord {
 // ============================================================
 
 model ShopConfig {
-  coursePersonnelLabel String? // Per-store presentation only: 老師 / 教練; null preserves module defaults
-  workOrderReadyNotificationEnabled Boolean @default(false)
-  id                       String    @id @default(cuid())
-  storeId                  String    @unique
-  shopName                 String    @default("蒸足")
-  dutySchedulingEnabled    Boolean   @default(false)
+  coursePersonnelLabel              String? // Per-store presentation only: 老師 / 教練; null preserves module defaults
+  workOrderReadyNotificationEnabled Boolean   @default(false)
+  id                                String    @id @default(cuid())
+  storeId                           String    @unique
+  shopName                          String    @default("蒸足")
+  dutySchedulingEnabled             Boolean   @default(false)
   // === PR-2 新增：前台購買頁顯示用（全 nullable；格式驗證交給 app layer）===
-  bankName                 String? // 銀行名稱，例：「永豐銀行」
-  bankCode                 String? // 銀行代號，例：「807」
-  bankAccountNumber        String? // 帳號，例：「19301800020681」
-  shopPhone                String? // 對外聯絡電話，工單等共用
-  lineOfficialId           String? // 對外官方 LINE ID，與連結分開
-  lineOfficialUrl          String? // LINE@ 連結，例：「https://lin.ee/UvRnFFK」
-  referralShareTemplate    String? // 每店推薦分享模板；僅允許 {storeName} / {url}
+  bankName                          String? // 銀行名稱，例：「永豐銀行」
+  bankCode                          String? // 銀行代號，例：「807」
+  bankAccountNumber                 String? // 帳號，例：「19301800020681」
+  shopPhone                         String? // 對外聯絡電話，工單等共用
+  lineOfficialId                    String? // 對外官方 LINE ID，與連結分開
+  lineOfficialUrl                   String? // LINE@ 連結，例：「https://lin.ee/UvRnFFK」
+  referralShareTemplate             String? // 每店推薦分享模板；僅允許 {storeName} / {url}
   // === PR-trial 新增：體驗課設定（全有 default；不影響既有店家營運）===
-  trialEnabled             Boolean   @default(true) // 是否啟用體驗單功能（關閉則隱藏「建立體驗單」入口）
-  trialDefaultPrice        Decimal   @default(499) @db.Decimal(10, 0) // 預設體驗價格
-  trialAllowPriceEdit      Boolean   @default(true) // 建立體驗單時是否允許調整價格
-  trialMinPrice            Decimal   @default(0) @db.Decimal(10, 0) // 最低可輸入價格
-  trialMaxPrice            Decimal   @default(3000) @db.Decimal(10, 0) // 最高可輸入價格
+  trialEnabled                      Boolean   @default(true) // 是否啟用體驗單功能（關閉則隱藏「建立體驗單」入口）
+  trialDefaultPrice                 Decimal   @default(499) @db.Decimal(10, 0) // 預設體驗價格
+  trialAllowPriceEdit               Boolean   @default(true) // 建立體驗單時是否允許調整價格
+  trialMinPrice                     Decimal   @default(0) @db.Decimal(10, 0) // 最低可輸入價格
+  trialMaxPrice                     Decimal   @default(3000) @db.Decimal(10, 0) // 最高可輸入價格
   // === PR-1 新增：顧客自助預約可預約到的日期（含當日）；null = 回到預設 +14 天 ===
-  bookableUntilDate        DateTime? @db.Date
-  bookingOpensAt           DateTime? // 可先排好時段，指定到點才對顧客開放
-  bookingWindowDays        Int       @default(14) // 顧客可預約未來幾個 24 小時
-  customerBookingLeadMinutes Int     @default(30) // 各店顧客預約截止；店長代訂不適用
-  weeklyRecurrenceEnabled  Boolean   @default(false)
-  weeklyRecurrenceMaxWeeks Int       @default(8)
+  bookableUntilDate                 DateTime? @db.Date
+  bookingOpensAt                    DateTime? // 可先排好時段，指定到點才對顧客開放
+  bookingWindowDays                 Int       @default(14) // 顧客可預約未來幾個 24 小時
+  customerBookingLeadMinutes        Int       @default(30) // 各店顧客預約截止；店長代訂不適用
+  weeklyRecurrenceEnabled           Boolean   @default(false)
+  weeklyRecurrenceMaxWeeks          Int       @default(8)
   // === PR-E 新增：店家地址與 Google Maps 短網址（per-store LIFF 顯示用）===
   // 取代 src/lib/liff/messages.ts 的 storeAddress / storeMapUrl 全域常數。
   // Nullable：未填 → server resolver 回退到常數，確保任何時點 LIFF 不空白。
-  address                  String? // 例：「302新竹縣竹北市中崙里科大一路80號」
-  mapUrl                   String? // 例：「https://maps.app.goo.gl/EyqUvkAaHCxu6iWz5?g_st=ic」
-  createdAt                DateTime  @default(now())
-  updatedAt                DateTime  @updatedAt
+  address                           String? // 例：「302新竹縣竹北市中崙里科大一路80號」
+  mapUrl                            String? // 例：「https://maps.app.goo.gl/EyqUvkAaHCxu6iWz5?g_st=ic」
+  createdAt                         DateTime  @default(now())
+  updatedAt                         DateTime  @updatedAt
 
   store Store @relation(fields: [storeId], references: [id])
 }
@@ -2654,7 +2658,7 @@ model MessageTemplate {
 
 // Cross-module transactional outbox. Source references remain module-owned.
 model PlanActivationNotification {
-  id            String @id
+  id            String    @id
   storeId       String
   customerId    String
   module        String
@@ -2662,13 +2666,13 @@ model PlanActivationNotification {
   entitlementId String
   snapshot      Json
   body          String
-  status        String @default("PENDING")
+  status        String    @default("PENDING")
   errorMessage  String?
   retryKey      String
   route         Json?
-  attempts      Int @default(0)
-  nextAttemptAt DateTime @default(now()) @db.Timestamp(3)
-  createdAt     DateTime @default(now()) @db.Timestamp(3)
+  attempts      Int       @default(0)
+  nextAttemptAt DateTime  @default(now()) @db.Timestamp(3)
+  createdAt     DateTime  @default(now()) @db.Timestamp(3)
   loggedAt      DateTime? @db.Timestamp(3)
   lastAttemptAt DateTime? @db.Timestamp(3)
 
@@ -3308,19 +3312,19 @@ model StoreModuleInstallation {
 }
 
 model ManagerNotificationLog {
-  id            String    @id @default(cuid())
-  storeId       String
-  recipientId   String
-  recipientName String
-  eventKey      String
-  type          String
-  status        String    @default("PENDING")
-  renderedBody  String
+  id               String    @id @default(cuid())
+  storeId          String
+  recipientId      String
+  recipientName    String
+  eventKey         String
+  type             String
+  status           String    @default("PENDING")
+  renderedBody     String
   renderedMessages Json?
-  errorMessage  String?
-  createdAt     DateTime  @default(now())
-  sentAt        DateTime?
-  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  errorMessage     String?
+  createdAt        DateTime  @default(now())
+  sentAt           DateTime?
+  store            Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
 
   @@unique([storeId, recipientId, eventKey])
   @@index([storeId, createdAt])
@@ -3391,50 +3395,57 @@ model StaffRentTerm {
 }
 
 model CustomerLabelSetting {
-  storeId String @id
-  enabled Boolean @default(false)
-  nextCategoryNumber Int @default(1)
+  storeId            String  @id
+  enabled            Boolean @default(false)
+  nextCategoryNumber Int     @default(1)
 }
+
 model CustomerLabelCategory {
-  id String @id @default(cuid())
-  storeId String
-  name String
-  number Int
+  id       String  @id @default(cuid())
+  storeId  String
+  name     String
+  number   Int
   position Int
-  active Boolean @default(true)
+  active   Boolean @default(true)
+
   @@unique([storeId, number])
   @@unique([storeId, name])
   @@unique([storeId, id])
 }
+
 model CustomerLabel {
-  position Int @default(0)
-  id String @id @default(cuid())
-  storeId String
+  position   Int     @default(0)
+  id         String  @id @default(cuid())
+  storeId    String
   categoryId String
-  name String
-  active Boolean @default(true)
+  name       String
+  active     Boolean @default(true)
+
   @@unique([storeId, categoryId, name])
   @@unique([storeId, id])
 }
+
 model CustomerLabelAssignment {
-  storeId String
+  storeId    String
   customerId String
-  labelId String
+  labelId    String
+
   @@id([storeId, customerId, labelId])
   @@index([storeId, labelId, customerId])
 }
+
 model TrialApplication {
-  id                 String   @id @default(uuid())
-  requestId          String   @unique
+  id                 String             @id @default(uuid())
+  requestId          String             @unique
   resumeTokenHash    String
   storeName          String
   contactEmail       String
   payload            Json
-  status             String   @default("RECEIVED")
-  notificationStatus String   @default("PENDING")
-  revision           Int      @default(1)
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  status             String             @default("RECEIVED")
+  notificationStatus String             @default("PENDING")
+  revision           Int                @default(1)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
   consultationLeads  ConsultationLead[]
 
   @@index([status, createdAt])
@@ -3443,8 +3454,8 @@ model TrialApplication {
 // Stage 1 consultation/interest, separate from stage 2 account/setup intake.
 // Deploy the reviewed additive SQL manually before enabling CONSULTATION_HQ_ENABLED.
 model ConsultationLead {
-  id                 String   @id @default(uuid())
-  requestId          String   @unique
+  id                 String                     @id @default(uuid())
+  requestId          String                     @unique
   payloadHash        String
   originalPayload    Json
   storeName          String
@@ -3456,18 +3467,18 @@ model ConsultationLead {
   websiteUrl         String?
   facebookUrl        String?
   instagramUrl       String?
-  status             String   @default("NEW")
-  revision           Int      @default(1)
-  sheetStatus        String   @default("PENDING") // PENDING / SENDING / CONFIRMED / UNKNOWN / NOT_SENT_PREVIEW / LEGACY_IMPORTED
-  legacyImport       Json?    // Immutable historical source provenance; no outbound attempt
+  status             String                     @default("NEW")
+  revision           Int                        @default(1)
+  sheetStatus        String                     @default("PENDING") // PENDING / SENDING / CONFIRMED / UNKNOWN / NOT_SENT_PREVIEW / LEGACY_IMPORTED
+  legacyImport       Json? // Immutable historical source provenance; no outbound attempt
   sheetAttemptedAt   DateTime?
   sheetConfirmedAt   DateTime?
   trialApplicationId String?
   trialLinkedAt      DateTime?
   trialLinkedBy      String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
-  trialApplication   TrialApplication? @relation(fields: [trialApplicationId], references: [id], onDelete: Restrict)
+  createdAt          DateTime                   @default(now())
+  updatedAt          DateTime                   @updatedAt
+  trialApplication   TrialApplication?          @relation(fields: [trialApplicationId], references: [id], onDelete: Restrict)
   activities         ConsultationLeadActivity[]
 
   @@index([status, createdAt])
@@ -3477,12 +3488,12 @@ model ConsultationLead {
 
 // Append-only contact notes/status/link history, authored by an authenticated HQ admin.
 model ConsultationLeadActivity {
-  id        String   @id @default(uuid())
+  id        String           @id @default(uuid())
   leadId    String
   actorId   String
   type      String
   note      String
-  createdAt DateTime @default(now())
+  createdAt DateTime         @default(now())
   lead      ConsultationLead @relation(fields: [leadId], references: [id], onDelete: Restrict)
 
   @@index([leadId, createdAt])
@@ -3490,151 +3501,162 @@ model ConsultationLeadActivity {
 
 // Shared single-store inventory. Client roles have no direct table grants.
 model InventorySupplier {
-  id String @id @default(cuid())
-  storeId String
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  name String
-  contact String
-  phone String
-  address String
-  active Boolean @default(true)
+  id        String   @id @default(cuid())
+  storeId   String
+  store     Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  name      String
+  contact   String
+  phone     String
+  address   String
+  active    Boolean  @default(true)
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
+
   @@index([storeId, active])
 }
+
 model InventoryProduct {
-  id String @id @default(cuid())
-  storeId String
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  name String
-  stock Int @default(0)
-  averageCost Decimal @default(0) @db.Decimal(18, 6)
-  pendingCosts Json @default("{}")
-  details Json @default("{}")
-  price Int
-  active Boolean @default(true)
-  revision Int @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String   @id @default(cuid())
+  storeId      String
+  store        Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  name         String
+  stock        Int      @default(0)
+  averageCost  Decimal  @default(0) @db.Decimal(18, 6)
+  pendingCosts Json     @default("{}")
+  details      Json     @default("{}")
+  price        Int
+  active       Boolean  @default(true)
+  revision     Int      @default(1)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
   @@index([storeId, active])
 }
+
 model InventoryOrder {
-  @@unique([storeId, id])
-  settlements Json @default("[]")
-  voided Boolean @default(false)
-  id String @id @default(cuid())
-  storeId String
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  workOrder Json? // Canonical work-order metadata; amounts and stock remain this order.
-  workOrderNumber String?
+  settlements       Json     @default("[]")
+  voided            Boolean  @default(false)
+  id                String   @id @default(cuid())
+  storeId           String
+  store             Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  workOrder         Json? // Canonical work-order metadata; amounts and stock remain this order.
+  workOrderNumber   String?
   workOrderSequence Int?
-  kind String // SALE / PURCHASE
-  date DateTime @db.Date
-  partyId String
-  partyName String
-  partyPhone String
-  priceCategory String @default("GENERAL")
-  lines Json // authoritative snapshots; costs never sent to unprivileged clients
-  freight Int @default(0)
-  delivery String @default("自取")
-  channel String @default("")
-  shippingNote String @default("")
-  internalNote String @default("")
-  total Int
-  paid Int @default(0)
-  revision Int @default(1)
-  requestId String
-  requestHash String
-  actorId String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  kind              String // SALE / PURCHASE
+  date              DateTime @db.Date
+  partyId           String
+  partyName         String
+  partyPhone        String
+  priceCategory     String   @default("GENERAL")
+  lines             Json // authoritative snapshots; costs never sent to unprivileged clients
+  freight           Int      @default(0)
+  delivery          String   @default("自取")
+  channel           String   @default("")
+  shippingNote      String   @default("")
+  internalNote      String   @default("")
+  total             Int
+  paid              Int      @default(0)
+  revision          Int      @default(1)
+  requestId         String
+  requestHash       String
+  actorId           String
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([storeId, id])
   @@unique([storeId, requestId])
   @@unique([storeId, workOrderNumber])
   @@index([storeId, kind, date])
   @@index([storeId, kind, partyId])
 }
+
 model InventoryPayment {
-  correction Json?
-  id String @id @default(cuid())
-  storeId String
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  kind String
-  partyId String
-  partyName String
-  partyPhone String
-  date DateTime @db.Date
-  method String
-  total Int
+  correction  Json?
+  id          String   @id @default(cuid())
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  kind        String
+  partyId     String
+  partyName   String
+  partyPhone  String
+  date        DateTime @db.Date
+  method      String
+  total       Int
   allocations Json // orderId, amount, remainingAfter (receipt-time snapshot)
-  requestId String
+  requestId   String
   requestHash String
-  actorId String
-  createdAt DateTime @default(now())
+  actorId     String
+  createdAt   DateTime @default(now())
+
   @@unique([storeId, requestId])
   @@index([storeId, kind, partyId, date])
 }
+
 model InventoryStockCount {
-  id String @id @default(cuid())
-  storeId String
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  date DateTime @db.Date
-  reason String
-  lines Json // productId, name, before, actual, difference
-  requestId String
+  id          String   @id @default(cuid())
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  date        DateTime @db.Date
+  reason      String
+  lines       Json // productId, name, before, actual, difference
+  requestId   String
   requestHash String
-  actorId String
-  actorName String
-  createdAt DateTime @default(now())
+  actorId     String
+  actorName   String
+  createdAt   DateTime @default(now())
+
   @@unique([storeId, requestId])
   @@index([storeId, date])
 }
 
 model InventoryCommand {
-  storeId String
-  store Store @relation(fields: [storeId], references: [id], onDelete: Restrict)
-  requestId String
+  storeId     String
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  requestId   String
   requestHash String
-  orderId String
-  createdAt DateTime @default(now())
+  orderId     String
+  createdAt   DateTime @default(now())
+
   @@id([storeId, requestId])
 }
 
-
 model InventoryReceiving {
-  store Store @relation(fields:[storeId],references:[id],onDelete:Restrict)
-  id String @id @default(cuid())
-  storeId String
-  date DateTime @db.Date
-  supplierId String @default("")
-  supplierName String @default("")
-  deliveryNumber String @default("")
-  note String @default("")
-  lines Json
-  history Json
-  revision Int @default(1)
-  orderId String?
-  requestId String
-  requestHash String
-  actorId String
-  actorName String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  store          Store    @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  id             String   @id @default(cuid())
+  storeId        String
+  date           DateTime @db.Date
+  supplierId     String   @default("")
+  supplierName   String   @default("")
+  deliveryNumber String   @default("")
+  note           String   @default("")
+  lines          Json
+  history        Json
+  revision       Int      @default(1)
+  orderId        String?
+  requestId      String
+  requestHash    String
+  actorId        String
+  actorName      String
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
   @@unique([storeId, requestId])
   @@index([storeId, date])
 }
 
 // Authentication evidence only; never stores credentials, tokens, raw IP or raw headers.
 model StaffLoginRecord {
-  id String @id @default(cuid())
-  actorUserId String?
+  id                String    @id @default(cuid())
+  actorUserId       String?
   actorNameSnapshot String?
   actorRoleSnapshot String?
-  storeId String?
-  outcome String
-  reason String?
-  device String
-  createdAt DateTime @default(now())
-  lastUsedAt DateTime?
+  storeId           String?
+  outcome           String
+  reason            String?
+  device            String
+  createdAt         DateTime  @default(now())
+  lastUsedAt        DateTime?
+
   @@index([storeId, createdAt])
   @@index([actorUserId, createdAt])
   @@index([createdAt])
@@ -3642,39 +3664,41 @@ model StaffLoginRecord {
 
 // No backfill: legacy group payments remain unsplit until explicitly reviewed.
 model BookingParticipantGroup {
-  id String @id @default(cuid())
-  bookingId String @unique
-  storeId String
+  id             String               @id @default(cuid())
+  bookingId      String               @unique
+  storeId        String
   originalPeople Int
-  createdAt DateTime @default(now())
-  booking Booking @relation(fields: [bookingId, storeId], references: [id, storeId], onDelete: Restrict)
-  participants BookingParticipant[]
+  createdAt      DateTime             @default(now())
+  booking        Booking              @relation(fields: [bookingId, storeId], references: [id, storeId], onDelete: Restrict)
+  participants   BookingParticipant[]
+
   @@unique([bookingId, storeId])
   @@unique([id, storeId])
   @@index([storeId])
 }
 
 model BookingParticipant {
-  id String @id @default(cuid())
-  groupId String
-  storeId String
-  position Int
-  source String // RESERVATION / WALK_IN
-  customerId String?
-  service String // FIRST_TRIAL / SINGLE / PACKAGE_SESSION
-  status String @default("PENDING") // PENDING / COMPLETED / NO_SHOW / CANCELLED
-  arrivedAt DateTime?
-  completedAt DateTime?
-  expectedAmount Decimal? @db.Decimal(10, 0)
-  collectionTransactionId String? @unique
-  walletSessionId String? @unique // exact personal deduction; never whole booking
-  revision Int @default(1)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  group BookingParticipantGroup @relation(fields: [groupId, storeId], references: [id, storeId], onDelete: Restrict)
-  customer Customer? @relation(fields: [customerId, storeId], references: [id, storeId], onDelete: Restrict)
-  unregisteredTransactions Transaction[] @relation("UnregisteredParticipantReceipt")
-  collectionTransaction Transaction? @relation("ParticipantCollection", fields: [collectionTransactionId, storeId], references: [id, storeId], onDelete: Restrict)
+  id                       String                  @id @default(cuid())
+  groupId                  String
+  storeId                  String
+  position                 Int
+  source                   String // RESERVATION / WALK_IN
+  customerId               String?
+  service                  String // FIRST_TRIAL / SINGLE / PACKAGE_SESSION
+  status                   String                  @default("PENDING") // PENDING / COMPLETED / NO_SHOW / CANCELLED
+  arrivedAt                DateTime?
+  completedAt              DateTime?
+  expectedAmount           Decimal?                @db.Decimal(10, 0)
+  collectionTransactionId  String?                 @unique
+  walletSessionId          String?                 @unique // exact personal deduction; never whole booking
+  revision                 Int                     @default(1)
+  createdAt                DateTime                @default(now())
+  updatedAt                DateTime                @updatedAt
+  group                    BookingParticipantGroup @relation(fields: [groupId, storeId], references: [id, storeId], onDelete: Restrict)
+  customer                 Customer?               @relation(fields: [customerId, storeId], references: [id, storeId], onDelete: Restrict)
+  unregisteredTransactions Transaction[]           @relation("UnregisteredParticipantReceipt")
+  collectionTransaction    Transaction?            @relation("ParticipantCollection", fields: [collectionTransactionId, storeId], references: [id, storeId], onDelete: Restrict)
+
   @@unique([collectionTransactionId, storeId])
   @@unique([groupId, position])
   @@unique([id, storeId])
@@ -3683,19 +3707,20 @@ model BookingParticipant {
 
 // Image-only, store-scoped homepage announcements. Assets never travel in RSC JSON.
 model ImageAnnouncementSet {
-  storeId String @id
-  revision Int @default(0)
-  items Json @default("[]")
-  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeId  String @id
+  revision Int    @default(0)
+  items    Json   @default("[]")
+  store    Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
 model ImageAnnouncementAsset {
-  id String @id
-  storeId String
-  content Bytes
+  id       String                    @id
+  storeId  String
+  content  Bytes
   mimeType String
-  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
-  insight ImageAnnouncementInsight?
+  store    Store                     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  insight  ImageAnnouncementInsight?
+
   @@index([storeId])
 }
 
@@ -3728,34 +3753,35 @@ model ImageAnnouncementInsight {
 }
 
 model SteamfootNoticeSetting {
-  storeId String @id
-  enabled Boolean @default(true)
+  storeId   String   @id
+  enabled   Boolean  @default(true)
   updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
 }
 
 model SteamfootStoreNotice {
-  id String @id @default(dbgenerated("gen_random_uuid()::text"))
-  storeId String
-  bookingId String
-  kind String
-  customerName String
-  serviceName String
-  staffName String
+  id                String    @id @default(dbgenerated("gen_random_uuid()::text"))
+  storeId           String
+  bookingId         String
+  kind              String
+  customerName      String
+  serviceName       String
+  staffName         String
   previousStaffName String?
-  startsAt DateTime @db.Timestamptz(3)
-  previousStartsAt DateTime? @db.Timestamptz(3)
-  affectedCount Int @default(1)
-  details Json @default("{}")
-  publishedAt DateTime @default(now()) @db.Timestamptz(3)
-  readAt DateTime? @db.Timestamptz(3)
-  readById String?
-  readByName String?
-  handledAt DateTime? @db.Timestamptz(3)
-  handledById String?
-  handledByName String?
-  revision Int @default(0)
-  createdAt DateTime @default(now()) @db.Timestamptz(3)
-  updatedAt DateTime @default(now()) @updatedAt @db.Timestamptz(3)
+  startsAt          DateTime  @db.Timestamptz(3)
+  previousStartsAt  DateTime? @db.Timestamptz(3)
+  affectedCount     Int       @default(1)
+  details           Json      @default("{}")
+  publishedAt       DateTime  @default(now()) @db.Timestamptz(3)
+  readAt            DateTime? @db.Timestamptz(3)
+  readById          String?
+  readByName        String?
+  handledAt         DateTime? @db.Timestamptz(3)
+  handledById       String?
+  handledByName     String?
+  revision          Int       @default(0)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(3)
+  updatedAt         DateTime  @default(now()) @updatedAt @db.Timestamptz(3)
+
   @@unique([storeId, bookingId])
   @@index([storeId, handledAt, startsAt])
   @@index([storeId, publishedAt(sort: Desc), id(sort: Desc)])
@@ -3763,154 +3789,193 @@ model SteamfootStoreNotice {
 
 // Default-on monitoring for all real operating stores; explicit opt-outs are retained.
 model LineQuotaSetting {
-  storeId String @id
-  enabled Boolean @default(true)
-  activatedAt DateTime @default(now())
-  snapshot Json?
+  storeId       String    @id
+  enabled       Boolean   @default(true)
+  activatedAt   DateTime  @default(now())
+  snapshot      Json?
   lastCheckedAt DateTime?
-  lastError String?
-  updatedAt DateTime @updatedAt
-  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  lastError     String?
+  updatedAt     DateTime  @updatedAt
+  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
 }
 
 model LineQuotaAlert {
-  id String @id @default(cuid())
-  storeId String
-  eventKey String
-  email String
-  subject String
-  body String
-  status String @default("PENDING")
+  id            String    @id @default(cuid())
+  storeId       String
+  eventKey      String
+  email         String
+  subject       String
+  body          String
+  status        String    @default("PENDING")
   lastAttemptAt DateTime?
-  sentAt DateTime?
-  error String?
-  createdAt DateTime @default(now())
-  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  sentAt        DateTime?
+  error         String?
+  createdAt     DateTime  @default(now())
+  store         Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
   @@unique([storeId, eventKey])
   @@index([storeId, createdAt])
 }
 
 // Module-specific adapters own authorization and payment; common snapshots never change scheduling.
 model ServiceAddOnCatalog {
-  enabled Boolean @default(false)
-  storeId String
-  module String
-  revision Int @default(0)
-  groups Json @default("[]")
-  @@id([storeId,module])
+  enabled  Boolean @default(false)
+  storeId  String
+  module   String
+  revision Int     @default(0)
+  groups   Json    @default("[]")
+
+  @@id([storeId, module])
 }
+
 model ServiceAddOnImage {
-  id String @id
-  storeId String
-  module String
-  content Bytes
+  id        String   @id
+  storeId   String
+  module    String
+  content   Bytes
   thumbnail Bytes
   createdAt DateTime @default(now())
-  @@index([storeId,module])
+
+  @@index([storeId, module])
 }
+
 model ServiceAddOnOrder {
-  id String @id
-  storeId String
-  module String
-  bookingId String
-  participantId String?
-  ownership String @default("PERSON")
+  id             String   @id
+  storeId        String
+  module         String
+  bookingId      String
+  participantId  String?
+  ownership      String   @default("PERSON")
   reservationKey String?
-  items Json @default("[]")
-  total Int @default(0)
-  revision Int @default(0)
-  cancelled Boolean @default(false)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  @@unique([id,storeId])
-  @@unique([storeId,module,participantId])
-  @@unique([storeId,module,bookingId,reservationKey])
-  @@index([storeId,module,ownership])
-  @@index([storeId,module,bookingId])
+  items          Json     @default("[]")
+  total          Int      @default(0)
+  revision       Int      @default(0)
+  cancelled      Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([id, storeId])
+  @@unique([storeId, module, participantId])
+  @@unique([storeId, module, bookingId, reservationKey])
+  @@index([storeId, module, ownership])
+  @@index([storeId, module, bookingId])
 }
+
 model ServiceAddOnReceipt {
-  id String @id
-  storeId String
-  orderId String
-  amount Int
-  method String
+  id         String   @id
+  storeId    String
+  orderId    String
+  amount     Int
+  method     String
   originalId String?
-  actorId String
-  createdAt DateTime @default(now())
-  @@unique([id,storeId])
-  @@index([storeId,orderId])
-  @@index([storeId,originalId])
+  actorId    String
+  createdAt  DateTime @default(now())
+
+  @@unique([id, storeId])
+  @@index([storeId, orderId])
+  @@index([storeId, originalId])
 }
+
 model ServiceAddOnCommand {
-  storeId String
+  storeId    String
   requestKey String
-  hash String
-  result Json
-  createdAt DateTime @default(now())
-  @@id([storeId,requestKey])
+  hash       String
+  result     Json
+  createdAt  DateTime @default(now())
+
+  @@id([storeId, requestKey])
 }
 
 model StaffMonthlyAdjustment {
-  id String @id
-  storeId String
-  staffId String?
+  id           String    @id
+  storeId      String
+  staffId      String?
   // BeautyTechnician composite FK is maintained by the cross-client SQL migration.
   technicianId String?
-  month String
-  date String
-  direction String
-  amount Int
-  reason String
-  revision Int @default(1)
-  deletedAt DateTime? @db.Timestamptz
-  createdAt DateTime @default(now()) @db.Timestamptz
-  store Store @relation(fields:[storeId], references:[id], onDelete:Restrict)
-  staff Staff? @relation(fields:[staffId,storeId], references:[id,storeId], onDelete:Restrict)
-  @@unique([storeId,id])
+  month        String
+  date         String
+  direction    String
+  amount       Int
+  reason       String
+  revision     Int       @default(1)
+  deletedAt    DateTime? @db.Timestamptz
+  createdAt    DateTime  @default(now()) @db.Timestamptz
+  store        Store     @relation(fields: [storeId], references: [id], onDelete: Restrict)
+  staff        Staff?    @relation(fields: [staffId, storeId], references: [id, storeId], onDelete: Restrict)
+
+  @@unique([storeId, id])
 }
+
 model StaffAdjustmentMonth {
-  storeId String
-  month String
-  locked Boolean @default(false)
-  revision Int @default(1)
-  store Store @relation(fields:[storeId], references:[id], onDelete:Restrict)
-  @@id([storeId,month])
+  storeId  String
+  month    String
+  locked   Boolean @default(false)
+  revision Int     @default(1)
+  store    Store   @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  @@id([storeId, month])
 }
 
 // Manual messages use a durable outbox; scoped SQL constraints live in the additive migration.
 model CustomerMessageBatch {
-  id String @id
-  storeId String
+  id          String    @id
+  storeId     String
   createdById String
-  body String
-  payload Json
-  channelKey String
-  status String @default("DRAFT")
-  immediate Boolean
-  scheduledAt DateTime @db.Timestamp(3)
-  expiresAt DateTime @db.Timestamp(3)
-  createdAt DateTime @default(now()) @db.Timestamp(3)
+  body        String
+  payload     Json
+  channelKey  String
+  status      String    @default("DRAFT")
+  immediate   Boolean
+  scheduledAt DateTime  @db.Timestamp(3)
+  expiresAt   DateTime  @db.Timestamp(3)
+  createdAt   DateTime  @default(now()) @db.Timestamp(3)
   confirmedAt DateTime? @db.Timestamp(3)
   cancelledAt DateTime? @db.Timestamp(3)
+
   @@unique([id, storeId])
   @@index([storeId, createdAt(sort: Desc)], map: "CustomerMessageBatch_store_created_idx")
   @@index([status, scheduledAt], map: "CustomerMessageBatch_due_idx")
 }
+
 model CustomerMessageRecipient {
-  id String @id
-  batchId String
-  storeId String
-  customerId String
-  nameSnapshot String
-  lineUserId String?
-  status String
-  reason String?
-  retryKey String @unique
-  attempts Int @default(0)
+  id             String    @id
+  batchId        String
+  storeId        String
+  customerId     String
+  nameSnapshot   String
+  lineUserId     String?
+  status         String
+  reason         String?
+  retryKey       String    @unique
+  attempts       Int       @default(0)
   firstAttemptAt DateTime? @db.Timestamp(3)
-  nextAttemptAt DateTime @default(now()) @db.Timestamp(3)
-  acceptedAt DateTime? @db.Timestamp(3)
+  nextAttemptAt  DateTime  @default(now()) @db.Timestamp(3)
+  acceptedAt     DateTime? @db.Timestamp(3)
+
   @@unique([batchId, customerId])
   @@index([status, nextAttemptAt], map: "CustomerMessageRecipient_due_idx")
   @@index([batchId, status], map: "CustomerMessageRecipient_batch_idx")
+}
+
+/// AI Native Framework D: a stable preference a LINE-linked member agreed the store AI may remember (180 days unused).
+model StoreAiCustomerMemory {
+  id           String   @id @default(cuid())
+  storeId      String
+  customerId   String
+  /// preferred_time | party_size | preferred_name | communication
+  key          String   @db.VarChar(32)
+  /// ACTIVE: remembered; DECLINED: the customer said no (not asked again until it expires).
+  status       String   @default("ACTIVE") @db.VarChar(8)
+  value        String?  @db.VarChar(100)
+  sourceTurnAt DateTime @db.Timestamptz(3)
+  lastUsedAt   DateTime @db.Timestamptz(3)
+  expiresAt    DateTime @db.Timestamptz(3)
+  revision     Int      @default(0)
+  createdAt    DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime @updatedAt @db.Timestamptz(3)
+  store        Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customer     Customer @relation(fields: [customerId, storeId], references: [id, storeId], onDelete: Cascade)
+
+  @@unique([storeId, customerId, key])
+  @@index([expiresAt])
 }
