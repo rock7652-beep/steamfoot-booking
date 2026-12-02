@@ -19,7 +19,7 @@ const reply = vi.hoisted(() =>
   ),
 );
 vi.mock("@/lib/db", () => ({ prisma: {} }));
-vi.mock("@/lib/line", () => ({ replySteamButlerMessage: reply }));
+vi.mock("@/lib/line", () => ({ replySteamButlerMessage: reply, startLineLoadingAnimation: async () => ({ started: true }) }));
 vi.mock("@/lib/line-delivery-pause", () => ({
   isSystemLineDeliveryPaused: () => false,
 }));

@@ -65,10 +65,13 @@ async function liveSupportFlow(entitlement: { status?: "ENABLED"; expiresAt?: Da
   await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
   await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
 }
+/** Shared LINE loading animation (never reaches LINE in tests). */
+const loading = vi.fn<(...args: unknown[]) => Promise<{ started: boolean }>>(async () => ({ started: true }));
 const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`, sourceType = "user") =>
-  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never });
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never,
+    loading: loading as never });
 
-beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); });
+beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); loading.mockReset(); loading.mockImplementation(async () => ({ started: true as const })); });
 beforeAll(async () => { if (enabled) await installDigitalManagerNoticeTable(prisma); });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
 
@@ -548,4 +551,46 @@ it.skipIf(!enabled)("records the request size breakdown and logs an unanswered t
   warn.mockRestore();
   expect(events).toContainEqual(expect.objectContaining({ event: "store_ai_turn_not_answered", outcome: "ERROR", codes: ["UNAPPROVED_URL", "UNAPPROVED_URL"] }));
   expect(JSON.stringify(events)).not.toContain("evil");
+});
+
+// LINE native loading animation (AI Core interaction rule).
+it.skipIf(!enabled)("loading animation: starts once the AI takes the message, before the model, and the reply follows it", async () => {
+  await seed();
+  const order: string[] = [];
+  loading.mockImplementation(async () => { order.push("loading"); return { started: true as const }; });
+  reply.mockImplementationOnce(async () => { order.push("reply"); return { success: true as const }; });
+  const transport = vi.fn<typeof fetch>(async () => { order.push("model"); return message("您好"); });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  expect(loading).toHaveBeenCalledTimes(1);
+  expect(loading).toHaveBeenCalledWith({ storeId: STORE }, "U-stranger");
+  expect(order[0]).toBe("loading");
+  expect(order.at(-1)).toBe("reply");
+  expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ loading: "STARTED" }) });
+});
+
+it.skipIf(!enabled)("loading animation: a LINE rejection, a throw or a slow call never stops or replaces the answer", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  loading.mockImplementationOnce(async () => ({ started: false, reason: "line_api_rejected", httpStatus: 400 }) as never);
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  loading.mockImplementationOnce(async () => { throw Error("boom"); });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  expect(replies.map((r) => r.text)).toEqual(["您好", "您好"]);
+  const logs = await prisma.storeAiTrialLog.findMany({ orderBy: { createdAt: "asc" }, select: { diagnostics: true } });
+  expect(logs.map((l) => (l.diagnostics as { loading?: string }).loading)).toEqual(["line_api_rejected", "network_error"]);
+});
+
+it.skipIf(!enabled)("loading animation: not shown for AI off, group/room, a redelivered event, or a customer with a person", async () => {
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  await seed({ enabled: false });
+  expect(await send("U-linked", "你好", transport)).toBe("NOT_SERVING");
+  await seed();
+  for (const type of ["group", "room"]) expect(await send("U-linked", "你好", transport, `evt-l-${type}`, type)).toBe("NOT_SERVING");
+  expect(loading).not.toHaveBeenCalled();
+  expect(await send("U-stranger", "你好", transport, "evt-l-dup")).toBe("REPLIED");
+  expect(await send("U-stranger", "你好", transport, "evt-l-dup")).toBe("DUPLICATE");
+  expect(loading).toHaveBeenCalledTimes(1);
+  await supportCase("CONTACTING");
+  expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF");
+  expect(loading).toHaveBeenCalledTimes(1);
 });
