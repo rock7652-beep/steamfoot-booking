@@ -99,16 +99,22 @@ export async function runStoreAiTrial(input: {
     // Finished costs and in-flight reservations come from one statement (one snapshot): a turn finishing between two
     // separate reads would otherwise be counted in neither (Codex P2).
     const cutoff = new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS));
-    const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null; turns: bigint | number }[]>`
-      SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns
+    // A finished turn that called the model but whose total usage is unknown (a later request failed, so the shared
+    // core reports null rather than a partial count) is charged at the worst case, never as free (Codex P2).
+    const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null;
+      turns: bigint | number; unknown: bigint | number }[]>`
+      SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns,
+        COUNT(*) FILTER (WHERE outcome <> 'PENDING' AND attempts > 0 AND ("inputTokens" IS NULL OR "outputTokens" IS NULL)) AS unknown
       FROM public."StoreAiTrialLog"
       WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
         AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
       GROUP BY model, outcome = 'PENDING'`;
+    const worstTurn = worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS;
     const finished = usage.filter((row) => !row.pending)
-      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0))) || 0), 0);
+      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0))) || 0)
+        + Number(row.unknown ?? 0) * worstTurn, 0);
     const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
-    const spent = finished + inFlight * (worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS);
+    const spent = finished + inFlight * worstTurn;
     if (spent >= policy.storeDailyCostMicros) {
       console.warn(JSON.stringify({ event: "store_ai_daily_cost_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
       throw new StoreAiTrialError(channel === "TRIAL" ? "今日 AI 費用已達安全上限，明天再試" : "DAILY_COST_LIMIT");

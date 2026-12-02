@@ -726,3 +726,18 @@ it.skipIf(!enabled)("AI Native A: turns still in flight are reserved against the
   expect(transport).not.toHaveBeenCalled();
 });
 
+it.skipIf(!enabled)("AI Native A: a failed turn with unknown usage counts at its worst case, never as free (Codex P2)", async () => {
+  await seed();
+  // US$0.99 spent, plus a finished turn that called the model but recorded no usage (a later request failed).
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 9_900_000, outputTokens: 0, attempts: 1 } });
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ERROR", model: "gpt-6-luna",
+    inputTokens: null, outputTokens: null, attempts: 2 } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-stranger", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+  // A turn that never reached the model (attempts 0) costs nothing.
+  await prisma.storeAiTrialLog.updateMany({ where: { storeId: STORE, outcome: "ERROR" }, data: { attempts: 0 } });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+});
+
