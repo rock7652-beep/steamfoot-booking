@@ -1,0 +1,71 @@
+import { BRAND_AI_PRICES } from "./brand-ai-pricing";
+import { BRAND_AI_MAX_OUTPUT_TOKENS } from "./brand-ai-dialogue";
+
+/**
+ * Per-model input budgets for the shared AI core (docs/ai-core-framework.md §1–2). Budgets are in tokens; bytes
+ * are only an anomaly guard. Prices stay in brand-ai-pricing.ts (one place); every model here must be priced.
+ * Values that are not confirmed stay null (no guessed context windows).
+ */
+export type AiModelProfile = {
+  id: string;
+  /** Pre-send input estimate per request (tokens). */
+  requestInputTokens: number;
+  /** All requests of one turn together (tokens), checked before each request and against reported usage. */
+  turnInputTokens: number;
+  /** Calibration for the pre-send estimate: UTF-8 bytes per input token, kept below the measured ratio. */
+  bytesPerToken: number;
+  /** Native context window (tokens); null until confirmed from the provider's model page. */
+  contextTokens: number | null;
+};
+
+// Measured 2026-12-01 on production store AI turns: ~3.9–4.0 bytes per reported input token (Chinese text +
+// JSON). 3 keeps the estimate above the real count. 21,400 tokens × 3 = 64,200 bytes ≥ the temporary 64,000-byte cap of #1642, so
+// capacity is unchanged; only the unit moves from bytes to tokens.
+const CALIBRATED_BYTES_PER_TOKEN = 3;
+const shared = { requestInputTokens: 21_400, turnInputTokens: 48_000, bytesPerToken: CALIBRATED_BYTES_PER_TOKEN, contextTokens: null };
+
+export const DEFAULT_AI_MODEL = "gpt-6-luna";
+export const AI_MODEL_PROFILES: Record<string, AiModelProfile> = {
+  "gpt-6-luna": { id: "gpt-6-luna", ...shared },
+  "gpt-5.4-mini": { id: "gpt-5.4-mini", ...shared },
+  "gpt-6.2-sol": { id: "gpt-6.2-sol", ...shared },
+};
+
+/** Requests larger than this are anomalies (corrupt data), whatever the model. */
+export const AI_ANOMALY_REQUEST_BYTES = 256_000;
+
+/** Unknown models use the default model's budgets (the pre-stage-2 behaviour); cost then reports as unpriced. */
+export function aiModelProfile(model: string): AiModelProfile {
+  return AI_MODEL_PROFILES[model] ?? AI_MODEL_PROFILES[DEFAULT_AI_MODEL];
+}
+
+export function estimateInputTokens(bytes: number, profile: AiModelProfile) {
+  return Math.ceil(bytes / profile.bytesPerToken);
+}
+
+/** Largest request (UTF-8 bytes) whose pre-send estimate still fits the model's per-request budget. */
+export function requestInputBytesCeiling(profile: AiModelProfile) {
+  return profile.requestInputTokens * profile.bytesPerToken;
+}
+
+/** Output cap per attempt when the model reasons (reasoning tokens are billed as output). */
+export const BRAND_AI_REASONING_OUTPUT_TOKENS = 3000;
+
+/** Reasoning effort: BRAND_AI_REASONING when valid, otherwise the model's default. */
+export function brandAiReasoning(env: { BRAND_AI_REASONING?: string }, model: string): "none" | "low" | "medium" {
+  const value = env.BRAND_AI_REASONING;
+  if (value === "none" || value === "low" || value === "medium") return value;
+  return model === "gpt-6.2-sol" ? "low" : "none";
+}
+
+/**
+ * Most one dialogue turn can cost (micro-US$ at list price): the full turn input budget plus two attempts of
+ * output at the cap that applies to this model's reasoning setting. Null for an unpriced model.
+ * Daily ceiling = this × the channel's daily turn limit.
+ */
+export function worstCaseTurnMicros(model: string, env: { BRAND_AI_REASONING?: string } = {}) {
+  const price = BRAND_AI_PRICES[model];
+  if (!price) return null;
+  const output = brandAiReasoning(env, model) === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
+  return Math.ceil(aiModelProfile(model).turnInputTokens * price.input + 2 * output * price.output);
+}

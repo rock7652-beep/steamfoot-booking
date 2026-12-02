@@ -7,6 +7,7 @@ import { estimateBrandAiMicros } from "./brand-ai-pricing";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
+import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
@@ -65,6 +66,8 @@ export async function runStoreAiTrial(input: {
   channelTools?: AiDialogueTool[];
   /** Server-built context for this customer (e.g. their needs the store has not handled yet). */
   contextSources?: { id: string; title: string; text: string }[];
+  /** Called once this turn is claimed (not a duplicate, within limits), before knowledge, tools and the model. */
+  onClaimed?: () => void;
 }): Promise<StoreAiTrialResult & { logId: string }> {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
@@ -87,11 +90,16 @@ export async function runStoreAiTrial(input: {
   });
 
   const started = Date.now();
+  input.onClaimed?.();
   const { settings } = await readAiButlerSettings(storeId, database);
-  const knowledge = await buildStoreAiKnowledge(storeId, settings, database);
+  const built = await buildStoreAiKnowledge(storeId, settings, database);
+  // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
+  const onDemand = splitStoreKnowledge(built.sources);
+  const knowledge = { ...built, sources: onDemand.sources };
   const verified = input.customer;
   if (verified) verified.session.turn += 1;
   const tools = [
+    ...onDemand.tools,
     ...storeAiTools(storeId, settings),
     ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
@@ -117,9 +125,15 @@ export async function runStoreAiTrial(input: {
       // Codes only: never message, answer or model draft text.
       diagnostics: diag ? { route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
+        ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}) } : undefined,
     },
   });
+  // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
+  // text), so a fallback reply can be traced from the deployment logs without the database.
+  if (answer.outcome !== "ANSWER") console.warn(JSON.stringify({ event: "store_ai_turn_not_answered", storeId: input.storeId,
+    outcome: answer.outcome, codes: diag?.failures.map((f) => f.code) ?? [], requests: diag?.requests ?? diag?.attempts ?? 0,
+    tools: diag?.tools?.map((t) => t.name) ?? [], maxInputBytes: diag?.maxInputBytes ?? null, latencyMs }));
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
   return {
     logId,

@@ -1,5 +1,6 @@
 // Isolated acceptance on a disposable PostgreSQL with the full schema (prisma db push).
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-work.pg.test.ts
+import { scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
@@ -19,12 +20,10 @@ const notices: Notice[] = [];
 const notify = vi.fn(async (event: Notice) => { notices.push(event); return { status: "sent" as const, sentCount: 1, failedCount: 0 }; });
 
 // Scripted model: first a tool call, then a final answer citing the tool.
-const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => vi.fn<typeof fetch>()
-  .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "c1" }] }))
-  .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
-    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
-      action: "answer", answer: finalText, sourceIds: ["tool-booking-change"], simulatedAction: "none" }) }] }] }));
+const answerWith = (finalText: string, sourceId = "tool-booking-change") => Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
+  output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+    action: "answer", answer: finalText, sourceIds: [sourceId], simulatedAction: "none" }) }] }] });
+const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => scriptedToolTurns([[name, args]], answerWith(finalText));
 
 async function seed(policy: "DEDUCT_WITH_MAKEUP" | "NOTIFY_MANAGER", cancelAllowed = true) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
@@ -58,8 +57,7 @@ const customer = { customerId: "cust-a", userId: "cust-a-u", name: "王小明" }
 const turn = (session: { turn: number }, transport: typeof fetch, message: string) => runStoreAiTrial({
   storeId: STORE, actorUserId: "cust-a-u", message, recent: [], env, transport,
   customer: { customer, session, storeSlug: STORE, notify: notify as never } });
-const result = (transport: ReturnType<typeof vi.fn>) => JSON.parse(
-  JSON.parse(String(transport.mock.calls[1][1]?.body)).input.find((i: { type?: string }) => i.type === "function_call_output").output);
+const result = (transport: ReturnType<typeof vi.fn>) => scriptedToolOutputs(transport).at(-1);
 
 beforeAll(async () => { if (enabled) { await prisma.$connect(); await installDigitalManagerNoticeTable(prisma); } });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
@@ -204,19 +202,9 @@ it.skipIf(!enabled)("a request to the manager closes when the customer then chan
 });
 
 // Scripted model that calls several tools in sequence within one message, then answers.
-const toolTurns = (calls: [string, Record<string, unknown>][], finalText: string, sourceId = "tool-booking-change") => {
-  const transport = vi.fn<typeof fetch>();
-  calls.forEach(([name, args], i) => transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: `c${i}` }] })));
-  transport.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
-    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
-      action: "answer", answer: finalText, sourceIds: [sourceId], simulatedAction: "none" }) }] }] }));
-  return transport;
-};
-const outputs = (transport: ReturnType<typeof vi.fn>) => {
-  const last = JSON.parse(String(transport.mock.calls.at(-1)![1]?.body));
-  return last.input.filter((i: { type?: string }) => i.type === "function_call_output").map((i: { output: string }) => JSON.parse(i.output));
-};
+const toolTurns = (calls: [string, Record<string, unknown>][], finalText: string, sourceId = "tool-booking-change") =>
+  scriptedToolTurns(calls, answerWith(finalText, sourceId));
+const outputs = scriptedToolOutputs;
 
 it.skipIf(!enabled)("production case: the customer confirms and the model previews again before cancelling in the same message", async () => {
   await seed("DEDUCT_WITH_MAKEUP");

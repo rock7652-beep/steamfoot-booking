@@ -201,14 +201,24 @@ it("rejects a byte-budget overflow before model reservation", async () => {
     reserve = vi.fn(async () => true);
   // Customer input alone (2,000-character question, six 1,200-character turns) now fits the temporary
   // 64,000-byte cap; an oversized domain (e.g. a store's knowledge) is still stopped before any reservation.
-  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const BRAND_AI_MAX_INPUT_BYTES = requestInputBytesCeiling(aiModelProfile("gpt-6-luna"));
   const oversized = { ...BRAND_DIALOGUE_DOMAIN, knowledge: () => ({ version: "oversized", sources: [{ id: "big", title: "big", url: "", text: "長".repeat(Math.ceil(BRAND_AI_MAX_INPUT_BYTES / 3) + 100) }] }) };
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
   const result = await selectBrandAiAnswer("長".repeat(2000), env, fake, reserve, emptyBrandProfile,
     { recentConversation: Array.from({ length: 6 }, (_, i) => ({ speaker: i % 2 ? "assistant" as const : "user" as const, text: "長".repeat(1200) })) }, oversized);
+  const logged = warn.mock.calls.map((c) => String(c[0]));
+  warn.mockRestore();
+  // Searchable in the deployment logs, numbers only.
+  const event = JSON.parse(logged.find((line) => line.includes("ai_request_budget_exhausted"))!);
+  expect(event).toMatchObject({ event: "ai_request_budget_exhausted", attempt: 1 });
+  expect(event.bytes).toBeGreaterThan(BRAND_AI_MAX_INPUT_BYTES);
+  expect(logged.join("")).not.toContain("長長");
   expect(fake).not.toHaveBeenCalled();
   expect(reserve).not.toHaveBeenCalled();
   expect(result.diagnostics?.failures.at(-1)?.code).toBe("REQUEST_BUDGET_EXHAUSTED");
   expect(result.diagnostics?.maxInputBytes).toBeGreaterThan(BRAND_AI_MAX_INPUT_BYTES);
+  expect(result.diagnostics?.budget?.knowledge).toBeGreaterThan(BRAND_AI_MAX_INPUT_BYTES - 1000);
 });
 
 it("does not mistake numbered multi-question formatting for an unsupported factual number", async () => {
@@ -249,4 +259,78 @@ it("keeps the last recommendation when a follow-up makes no new recommendation",
     { ...emptyBrandProfile, plan: "GROWTH" },
   );
   expect(result.profile?.plan).toBe("GROWTH");
+});
+
+it("shortens only long tool outputs when degrading (AI Core Framework §5)", async () => {
+  const { compactToolResults, TOOL_RESULT_COMPACT_CHARS } = await import("@/server/services/brand-ai-provider");
+  const long = { type: "function_call_output", call_id: "a", output: "x".repeat(TOOL_RESULT_COMPACT_CHARS + 500) };
+  const short = { type: "function_call_output", call_id: "b", output: "{\"remaining\":5}" };
+  const call = { type: "function_call", call_id: "a", name: "t", arguments: "y".repeat(5000) };
+  expect(compactToolResults([call, long, short])).toBe(true);
+  expect(long.output.startsWith("x".repeat(TOOL_RESULT_COMPACT_CHARS))).toBe(true);
+  expect(long.output).toContain("已截斷");
+  expect(short.output).toBe("{\"remaining\":5}");
+  expect(call.arguments).toHaveLength(5000); // arguments are never changed
+  expect(compactToolResults([short])).toBe(false);
+});
+
+it("a reference lookup does not use the operational tool budget, and long results are cut with a marker (Codex P2)", async () => {
+  const { limitToolResult } = await import("@/server/services/brand-ai-provider");
+  const ran: string[] = [];
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async () => { ran.push(name); return { text: name === "knowledge" ? "K".repeat(12_000) : `{"ok":"${name}"}` }; }, ...extra });
+  const domain = { ...BRAND_DIALOGUE_DOMAIN,
+    tools: [tool("knowledge", { referenceOnly: true, maxResultChars: 16_000 }), tool("a"), tool("b"), tool("c")] };
+  const callOf = (name: string, i: number) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "function_call", name, arguments: "{}", call_id: `c${i}` }] });
+  const fake = vi.fn<typeof fetch>();
+  ["knowledge", "a", "b", "c"].forEach((name, i) => fake.mockResolvedValueOnce(callOf(name, i)));
+  fake.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] }));
+  await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+  expect(ran).toEqual(["knowledge", "a", "b", "c"]); // three operational calls remain after the knowledge read
+  const last = JSON.parse(String(fake.mock.calls.at(-1)![1]?.body));
+  const outputs = last.input.filter((i: { type?: string }) => i.type === "function_call_output");
+  expect(outputs[0].output).toHaveLength(12_000); // within the tool's own cap: nothing dropped
+  expect(limitToolResult("x".repeat(10), 4)).toMatch(/^xxxx…（內容過長，已截斷/);
+  expect(limitToolResult("short", 8000)).toBe("short");
+});
+
+it("a reference lookup can be repeated up to its own per-turn limit, then is refused (Codex P2)", async () => {
+  const ran: string[] = [];
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async () => { ran.push(name); return { text: `{"ok":"${name}"}` }; }, ...extra });
+  const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("knowledge", { referenceOnly: true, maxCallsPerTurn: 2 }), tool("a")] };
+  const calls = (...names: string[]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: names.map((name, i) => ({ type: "function_call", name, arguments: "{}", call_id: `${name}${i}${Math.random()}` })) });
+  const fake = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(calls("knowledge", "knowledge")) // two topics read in parallel
+    .mockResolvedValueOnce(calls("knowledge", "a")) // a third read exceeds the limit; operational tools still run
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] }));
+  await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+  expect(ran).toEqual(["knowledge", "knowledge", "a"]);
+});
+
+it("reference reads stay callable after the operational budget is spent; an over-limit call forces an answer (Codex P2)", async () => {
+  const ran: string[] = [];
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async () => { ran.push(name); return { text: `{"ok":"${name}"}` }; }, ...extra });
+  const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("knowledge", { referenceOnly: true }), tool("a"), tool("b"), tool("c")] };
+  const call = (name: string, i: number) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "function_call", name, arguments: "{}", call_id: `c${i}` }] });
+  const fake = vi.fn<typeof fetch>();
+  ["a", "b", "c", "knowledge", "a"].forEach((name, i) => fake.mockResolvedValueOnce(call(name, i)));
+  fake.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] }));
+  await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+  const choices = fake.mock.calls.map((c) => JSON.parse(String(c[1]?.body)).tool_choice);
+  // Request 4 (after a, b, c) may still read knowledge; request 6 (after the over-limit call) must answer.
+  expect(choices).toEqual(["auto", "auto", "auto", "auto", "none", "none"]);
+  expect(ran).toEqual(["a", "b", "c", "knowledge"]);
+  const last = JSON.parse(String(fake.mock.calls.at(-1)![1]?.body));
+  expect(last.input.filter((i: { type?: string }) => i.type === "function_call_output").at(-1).output).toContain("TOOL_LIMIT_REACHED");
 });

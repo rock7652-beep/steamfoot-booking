@@ -12,7 +12,8 @@
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { resolve, dirname } from "node:path";
 import { selectBrandAiAnswer } from "../../../src/server/services/brand-ai-provider";
-import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_INPUT_BYTES, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
+import { aiModelProfile, requestInputBytesCeiling } from "../../../src/server/services/ai-model-profiles";
+import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
 import { brandAiReasoning, BRAND_AI_REASONING_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-provider";
 import { HIGH_RISK_CODES } from "./checkpoint";
 import { BRAND_AI_PRICES } from "../../../src/server/services/brand-ai-pricing";
@@ -25,7 +26,9 @@ export function worstCaseMicrosPerCall(model: string, reasoning: string) {
   const price = PRICES[model];
   if (!price) throw Error("RELEASE_MODEL_UNPRICED");
   const output = reasoning === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
-  return Math.ceil(BRAND_AI_MAX_INPUT_BYTES * price.input + output * price.output);
+  // Hard bound for a cost reservation: a sent request is at most the per-request byte ceiling, and input tokens
+  // never exceed input bytes. (The calibrated token estimate is for capacity only, not for spending; Codex P2.)
+  return Math.ceil(requestInputBytesCeiling(aiModelProfile(model)) * price.input + output * price.output);
 }
 // A real multi-turn LINE journey: context and profile carry over between turns.
 export const LINE_JOURNEY = [

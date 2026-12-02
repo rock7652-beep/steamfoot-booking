@@ -1,6 +1,6 @@
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>Object.fromEntries(["settings","store","cards","people","feature","plan","limit","preview","recipient","route","push","central","raw","setting","existing","upsert","update","updateMany","count"].map(k=>[k,vi.fn()])));
-vi.mock("@/lib/db",()=>({prisma:{store:{findFirst:m.store},messageTemplate:{findMany:m.settings},customer:{findMany:m.people},messageLog:{upsert:m.upsert,updateMany:m.updateMany},$transaction:async(fn:(tx:unknown)=>unknown)=>fn({$queryRaw:m.raw,messageTemplate:{findFirst:m.setting},messageLog:{findUnique:m.existing,upsert:m.upsert,update:m.update,count:m.count}})}}));
+vi.mock("@/lib/db",()=>({prisma:{store:{findFirst:m.store,findMany:async()=>[]},messageTemplate:{findMany:m.settings},customer:{findMany:m.people},messageLog:{upsert:m.upsert,updateMany:m.updateMany},$transaction:async(fn:(tx:unknown)=>unknown)=>fn({$queryRaw:m.raw,messageTemplate:{findFirst:m.setting},messageLog:{findUnique:m.existing,upsert:m.upsert,update:m.update,count:m.count}})}}));
 vi.mock("@/lib/course-db",()=>({coursePrisma:{coursePointCard:{findMany:m.cards}}}));
 vi.mock("@/lib/base-url",()=>({deriveBaseUrl:()=>"https://example.test"}));
 vi.mock("@/lib/feature-gate",()=>({hasStoreFeature:m.feature}));

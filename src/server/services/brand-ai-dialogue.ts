@@ -41,17 +41,10 @@ export const emptyBrandProfile: BrandProfile = {
 // token per character, plus the JSON profile. A smaller cap truncates long
 // consultative answers into an "incomplete" response.
 export const BRAND_AI_MAX_OUTPUT_TOKENS = 1600;
-// Conservative byte ceiling: tokenizer tokens cannot exceed input bytes;
-// reserve additional space for message/schema framing, not a character estimate.
-// Covers both attempts of one turn, including bounded recent conversation.
-export const BRAND_AI_MAX_INPUT_TOKENS = 48_000;
-// Pre-send size check per request (instructions + data + schema + tool definitions + tool results).
-// Bytes over-count tokens about 4x for Chinese (measured: a 21,245-byte request used ~5,300 input tokens),
-// so 22,000 (set for the tool-less brand AI in #1602/#1608) left store AI member turns no room for a tool
-// result (production 2026-12-01 19:48: REQUEST_BUDGET_EXHAUSTED after one slot lookup).
-// TEMPORARY (2026-12-01 owner decision): 64,000 until the AI Core Framework replaces it with a per-model token
-// budget (docs/ai-core-framework.md). The token, output, deadline and cost limits are unchanged.
-export const BRAND_AI_MAX_INPUT_BYTES = 64_000;
+// Input tokens of all requests of one turn (both attempts, tool follow-ups, bounded recent conversation).
+export const BRAND_AI_MAX_INPUT_TOKENS = 48_000; // = AI_MODEL_PROFILES["gpt-6-luna"].turnInputTokens
+// Per-request and per-turn input budgets are per model, in tokens: see ai-model-profiles.ts
+// (docs/ai-core-framework.md). BRAND_AI_MAX_INPUT_TOKENS is the default model's turn budget, kept for callers.
 export const BRAND_AI_DIALOGUE_INSTRUCTIONS = `${AI_CUSTOMER_SERVICE_INSTRUCTIONS}
 你代表蒸管家品牌，像熟悉門市經營的顧問一樣思考：先理解顧客的經營型態、人員與空間設備等資源、店數、目前做法和想解決的問題，再推論蒸管家能怎麼幫忙。
 資訊不足而會影響建議時，主動問一個最關鍵的問題；比較方案時說明差異、適用情境與總成本（多店成本以多店試算為準）；建議試用時，具體指出應實際測試的情境。recentConversation是本次對話先前的往來（由舊到新），question是最新一則訊息；用來理解指代與延續脈絡，以最新需求為準。

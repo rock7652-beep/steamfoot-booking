@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { runReminders } from "@/server/reminder-engine";
 import { prisma } from "@/lib/db";
 import { CronRunStatus } from "@prisma/client";
+import { courseStoreFailureMessage, type CourseReminderSummary } from "@/server/services/course-reminder-store-isolation";
 import {
   decideReminderRetry,
   computeRetryStatus,
@@ -23,6 +24,7 @@ const CRON_JOB_NAME = "reminders";
  *
  * Gate 結果：
  *   - retry → 寫 CronRunLog STARTED → runReminders() → finalize OK/OK_EMPTY/FAILED
+ *     （PRIOR_COURSE_STORE_FAILED：主 cron 蒸足提醒已完成，只重跑課程提醒，不重發蒸足）
  *   - noop  → 直接回 200 + {skipped:"already-completed"}，**不寫 CronRunLog**
  *             （避免 noop row 把 dashboard 最新狀態蓋掉）
  *
@@ -32,7 +34,7 @@ const CRON_JOB_NAME = "reminders";
  *
  * Status 寫入規格（jobName='reminders'，讓 PR #190 banner 自然讀到 retry 結果）：
  *   summary.retryOf      → 觸發 retry 的主 cron row id（NO_PRIOR_RUN 時為 null）
- *   summary.retryReason  → "NO_PRIOR_RUN" / "PRIOR_FAILED" / "PRIOR_STUCK"
+ *   summary.retryReason  → "NO_PRIOR_RUN" / "PRIOR_FAILED" / "PRIOR_STUCK" / "PRIOR_COURSE_STORE_FAILED"
  *   summary.scannedAt    → retry 真實啟動 ISO 時刻
  *
  * 認證：要求 `Authorization: Bearer ${CRON_SECRET}`，與主 cron 共用同一把 secret。
@@ -72,13 +74,18 @@ export async function GET(request: NextRequest) {
 
   let reminderResult: Awaited<ReturnType<typeof runReminders>> | null = null;
   let errorMessage: string | null = null;
-  let courseResult: {total:number;sent:number;skipped:number;failed:number} | null = null;
+  let courseResult: CourseReminderSummary | null = null;
 
   try {
     console.log(
       `[CronRetry] Running retry — reason: ${decision.reason}, retryOf: ${decision.retryOf ?? "none"}`,
     );
-    reminderResult = await runReminders();
+    // The main run already completed the steamfoot engine when only course stores failed. Its FAILED rows are not
+    // retry-safe (a push LINE accepted but that timed out would be sent twice), so only the course engine reruns;
+    // course sends are idempotent (SENT check under the store lock + the same LINE retry key).
+    reminderResult = decision.reason === "PRIOR_COURSE_STORE_FAILED"
+      ? { total: 0, sent: 0, skipped: 0, failed: 0, details: [] }
+      : await runReminders();
     console.log(
       `[CronRetry] Done: ${reminderResult.sent} sent, ${reminderResult.skipped} skipped, ${reminderResult.failed} failed`,
     );
@@ -98,7 +105,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Finalize — 無論成功失敗都更新該 row 的 status + summary
-  const terminalStatus = computeRetryStatus(reminderResult, errorMessage);
+  const terminalStatus = computeRetryStatus(reminderResult, errorMessage, courseResult?.failedStores ?? 0);
   const summary: Record<string, unknown> = {
     retryOf: decision.retryOf,
     retryReason: decision.reason,
@@ -115,7 +122,7 @@ export async function GET(request: NextRequest) {
     skipped: reminderResult?.skipped ?? null,
     failed: reminderResult?.failed ?? null,
     summary,
-    errorMessage,
+    errorMessage: errorMessage ?? courseStoreFailureMessage(courseResult),
   });
 
   // 同主 cron 的 hardening 哲學：engine throw → 500，讓 Vercel cron history 紅燈

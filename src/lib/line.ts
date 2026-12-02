@@ -222,6 +222,58 @@ async function pushMessageWithAccessToken(
   }
 }
 
+/** LINE's native "typing" animation (Messaging API loading indicator). */
+export const LINE_LOADING_DEFAULT_SECONDS = 20;
+const LINE_LOADING_TIMEOUT_MS = 2_000;
+
+export type LineLoadingResult =
+  | { started: true }
+  | { started: false; reason: "not_one_to_one" | "invalid_seconds" | "token_not_configured" | "preview_blocked" | "delivery_paused" | "line_api_rejected" | "network_error"; httpStatus?: number };
+
+/** Which official account shows the animation: a store's own OA or the central Steam Butler OA. */
+export type LineLoadingChannel = { storeId: string } | { steamButler: true };
+
+/**
+ * Shows LINE's native loading animation in a one-to-one chat while the AI prepares its reply. Shared by every AI
+ * product (brand AI on the central OA, store AI on each store OA) and every industry module; no store setting.
+ *
+ * - Best effort: never throws; any failure only means no animation. Callers start it without awaiting, run the
+ *   model, and await it just before replying so the animation request always reaches LINE before the reply.
+ * - LINE removes it when the reply arrives, or after `loadingSeconds` (5–60, step 5; default 20) at the latest.
+ * - Only user chats: LINE rejects group and multi-person chats. A 202 does not prove it was shown (the customer
+ *   may not be viewing the chat), so it is never reported to anyone as displayed.
+ * - Same outbound guards as replies: preview isolation and the system-wide LINE pause.
+ */
+export async function startLineLoadingAnimation(
+  channel: LineLoadingChannel,
+  chatId: string,
+  options: { loadingSeconds?: number; fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<LineLoadingResult> {
+  const loadingSeconds = options.loadingSeconds ?? LINE_LOADING_DEFAULT_SECONDS;
+  try {
+    // LINE user ids start with "U"; group ("C") and room ("R") ids are not eligible.
+    if (!/^U[0-9a-f]{32}$/.test(chatId)) return { started: false, reason: "not_one_to_one" };
+    if (!Number.isInteger(loadingSeconds) || loadingSeconds < 5 || loadingSeconds > 60 || loadingSeconds % 5 !== 0) {
+      return { started: false, reason: "invalid_seconds" };
+    }
+    if (isSystemLineDeliveryPaused()) return { started: false, reason: "delivery_paused" };
+    if (isPreviewExternalIntegrationBlocked()) return { started: false, reason: "preview_blocked" };
+    const token = "storeId" in channel ? getLineAccessTokenForStore(channel.storeId) : getSteamButlerLineAccessToken();
+    if (!token) return { started: false, reason: "token_not_configured" };
+    const res = await (options.fetchImpl ?? fetch)(`${LINE_API_BASE}/chat/loading/start`, {
+      method: "POST",
+      signal: AbortSignal.timeout(options.timeoutMs ?? LINE_LOADING_TIMEOUT_MS),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ chatId, loadingSeconds }),
+      cache: "no-store",
+    });
+    if (!res.ok) return { started: false, reason: "line_api_rejected", httpStatus: res.status };
+    return { started: true };
+  } catch {
+    return { started: false, reason: "network_error" };
+  }
+}
+
 /** Reply to a webhook event */
 export async function replyMessage(
   storeId: string,

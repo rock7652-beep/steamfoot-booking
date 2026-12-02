@@ -1,5 +1,6 @@
 // Isolated acceptance of the store AI on the official LINE, on a disposable full-schema PostgreSQL.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
+import { scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
@@ -31,10 +32,7 @@ const notify = vi.fn(async (event: { eventKey: string; needsManager: boolean }) 
 
 const message = (answer: string, sourceIds = ["store"]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 50 },
   output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }] });
-const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => vi.fn<typeof fetch>()
-  .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "c1" }] }))
-  .mockResolvedValueOnce(message(finalText, ["tool-booking-change"]));
+const toolTurn = (name: string, args: Record<string, unknown>, finalText: string) => scriptedToolTurns([[name, args]], message(finalText, ["tool-booking-change"]));
 
 async function seed(opts: { grant?: boolean; enabled?: boolean; hours?: object } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
@@ -67,10 +65,14 @@ async function liveSupportFlow(entitlement: { status?: "ENABLED"; expiresAt?: Da
   await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-v1", storeId: STORE, flowId: "flow-1", version: 1, definition: {}, publishedAt: new Date() } });
   await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-1" }, data: { currentPublishedVersionId: "flow-v1" } });
 }
-const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`, sourceType = "user") =>
-  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never });
+/** Shared LINE loading animation (never reaches LINE in tests). */
+const loading = vi.fn<(...args: unknown[]) => Promise<{ started: boolean }>>(async () => ({ started: true }));
+const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`, sourceType = "user",
+  extra: { pendingQuestion?: string } = {}) =>
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never,
+    loading: loading as never, ...extra });
 
-beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); });
+beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); loading.mockReset(); loading.mockImplementation(async () => ({ started: true as const })); });
 beforeAll(async () => { if (enabled) await installDigitalManagerNoticeTable(prisma); });
 afterAll(async () => { if (enabled) await prisma.$disconnect(); });
 
@@ -86,6 +88,15 @@ it.skipIf(!enabled)("keeps the existing LINE behaviour when the store switch, HQ
   expect(transport).not.toHaveBeenCalled();
   expect(reply).not.toHaveBeenCalled();
   expect(await prisma.storeAiTrialLog.count()).toBe(0);
+});
+
+it.skipIf(!enabled)("understands a message handed over from a guidance flow", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("目前週一至週六營業，今天開到晚上九點。"));
+  expect(await send("U-stranger", "今天開到幾點", transport, undefined, "user",
+    { pendingQuestion: "可選：蒸足如何進行、地址與營業時間、轉接客服" })).toBe("REPLIED");
+  const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "line-pending-question")?.text).toContain("可選：蒸足如何進行、地址與營業時間、轉接客服");
 });
 
 it.skipIf(!enabled)("answers an unlinked LINE user with general help only (no personal tools)", async () => {
@@ -410,11 +421,38 @@ const final = (answer: string, sourceIds: string[]) => sized([{ type: "message",
   text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }]);
 const turnLog = async () => {
   const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
-  return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[] }) };
+  return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[]; tools?: unknown[]; degraded?: string[] }) };
 };
 
+it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) reaches the AI unchanged; the menu itself is never modified", async () => {
+  const { clearLineGuidanceCache } = await import("@/server/services/store-ai-line-guidance");
+  clearLineGuidanceCache();
+  await seed();
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-g", storeId: STORE, name: "先了解、再預約", status: "PUBLISHED", enabled: true } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-g-v1", storeId: STORE, flowId: "flow-g", version: 1,
+    definition: { trigger: { keywords: ["我想了解蒸足"] }, steps: [] }, publishedAt: new Date() } });
+  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-g" }, data: { currentPublishedVersionId: "flow-g-v1" } });
+  // A disabled Digital Butler is never offered as guidance: its flows cannot run (Codex P2).
+  await prisma.store.update({ where: { id: STORE }, data: { digitalButlerEnabled: false } });
+  const off = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，想了解什麼呢？", ["store"]));
+  expect(await send("U-guest", "我不知道要從哪裡開始", off)).toBe("REPLIED");
+  expect(String(JSON.parse(String(off.mock.calls[0][1]?.body)).input[0].content)).not.toContain("line-guidance");
+  clearLineGuidanceCache();
+  await prisma.store.update({ where: { id: STORE }, data: { digitalButlerEnabled: true } });
+  await prisma.storeFeatureEntitlement.deleteMany({ where: { storeId: STORE, featureKey: "digital_butler" } });
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "digital_butler", status: "ENABLED" } });
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("可以點選單或輸入「我想了解蒸足」查看介紹。", ["line-guidance"]));
+  expect(await send("U-guest2", "我不知道要從哪裡開始", transport)).toBe("REPLIED");
+  const content = String(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content);
+  expect(content).toContain("line-guidance");
+  expect(content).toContain("數位管家關鍵字「先了解、再預約」：送出「我想了解蒸足」");
+  expect(await prisma.storeDigitalButlerFlow.findUnique({ where: { id: "flow-g" } })).toMatchObject({ enabled: true, status: "PUBLISHED" });
+  clearLineGuidanceCache();
+});
+
 it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool round trips answers (the 19:48 failure)", async () => {
-  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const BRAND_AI_MAX_INPUT_BYTES = requestInputBytesCeiling(aiModelProfile("gpt-6-luna"));
   await seed();
   await lateBooking("bk-cap");
   const transport = vi.fn<typeof fetch>()
@@ -432,7 +470,8 @@ it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool
 // two tool round trips still answer with at least 12,000 bytes to spare; growth of the fixed part of a member
 // turn (instructions, knowledge, tool definitions) beyond that fails CI instead of failing customers.
 it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledge at its cap) fits the budgets", async () => {
-  const { BRAND_AI_MAX_INPUT_BYTES } = await import("@/server/services/brand-ai-dialogue");
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const BRAND_AI_MAX_INPUT_BYTES = requestInputBytesCeiling(aiModelProfile("gpt-6-luna"));
   const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
   const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
   const { randomUUID } = await import("node:crypto");
@@ -462,14 +501,135 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
     member: { customerId: "cust-a", userId: "cust-u", name: "王小明" }, category: "SPECIAL_REQUEST", summary: `需求${n}：${"希望門市協助安排無香精精油與較安靜的座位".repeat(9)}`.slice(0, 200), notify: notify as never });
   // A full conversation context: three earlier exchanges of 500 characters each way.
   for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
+  // Long knowledge beyond the resident budget is read on demand (AI Core Framework §4): the worst case reads
+  // every deferred topic as well as two live lookups in the same turn.
+  const deferred = ["announcements", "store-intro"];
   const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_store_knowledge", { topics: deferred }, "c0"))
     .mockImplementationOnce(call("get_my_bookings", {}, "c1"))
     .mockImplementationOnce(call("get_available_slots", { date: today }, "c2"))
     .mockImplementationOnce(final("您今天有一筆預約，今天還有空位。", ["tool-my-bookings"]));
   expect(await send("U-linked", "我今天的預約和今天還有哪些空位？", transport)).toBe("REPLIED");
+  const first = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  const knowledgeTool = first.tools.find((tool: { name: string }) => tool.name === "get_store_knowledge");
+  expect(knowledgeTool.parameters.properties.topics.items.enum.sort()).toEqual(deferred);
+  expect(first.input[0].content).toContain("knowledge-index");
+  expect(first.input[0].content).not.toContain("蒸足以溫熱蒸氣包覆雙腳，放鬆並促進循環。".repeat(3)); // only a 40-character hint stays
   const t = await turnLog();
-  expect(t).toMatchObject({ outcome: "ANSWER", requests: 3, failures: [] });
+  expect(t).toMatchObject({ outcome: "ANSWER", requests: 4, failures: [] });
+  expect(t.tools).toEqual([{ name: "get_store_knowledge", ok: true }, { name: "get_my_bookings", ok: true }, { name: "get_available_slots", ok: true }]);
+  // The last request would exceed the turn budget: long tool results are shortened instead of failing (§5).
+  expect(t.degraded).toEqual(["TOOL_RESULTS_COMPACTED"]);
+  const last = JSON.parse(String(transport.mock.calls.at(-1)![1]?.body));
+  expect(last.input.find((i: { call_id?: string; type?: string }) => i.type === "function_call_output" && i.call_id === "c0").output).toContain("已截斷");
   // The old 22,000-byte cap could not even send this turn's first request.
   expect(t.maxInputBytes).toBeGreaterThan(22_000);
   expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
+});
+
+it.skipIf(!enabled)("a reply that only promises a lookup is repaired into a real lookup (production 2026-12-01 21:18)", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(final("好的，我幫您查詢一下剩餘堂數～", []))
+    .mockImplementationOnce(call("get_my_entitlements", {}, "c1"))
+    .mockImplementationOnce(final("您目前剩 5 堂。", ["tool-my-entitlements"]));
+  expect(await send("U-linked", "我還剩幾堂？", transport)).toBe("REPLIED");
+  expect(replies.at(-1)!.text).toBe("您目前剩 5 堂。");
+  // The repair request carried the error code and could still use the tools.
+  const repair = JSON.parse(String(transport.mock.calls[1][1]?.body));
+  expect(repair.instructions).toContain("前次輸出未通過驗證");
+  expect(JSON.stringify(repair)).toContain("LOOKUP_PROMISED_WITHOUT_TOOL");
+  expect((repair.tools ?? []).map((t: { name: string }) => t.name)).toContain("get_my_entitlements");
+  const t = await turnLog();
+  expect(t).toMatchObject({ outcome: "ANSWER", failures: [expect.objectContaining({ code: "LOOKUP_PROMISED_WITHOUT_TOOL", attempt: 1 })] });
+});
+
+it.skipIf(!enabled)("records the request size breakdown and logs an unanswered turn without content", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("今天營業到晚上 8 點。", ["store"]));
+  await send("U-linked", "今天營業到幾點", transport);
+  const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  const budget = (log!.diagnostics as { budget?: Record<string, number>; maxInputBytes?: number }).budget!;
+  expect(Object.keys(budget).sort()).toEqual(["data", "estimatedInputTokens", "instructions", "knowledge", "schema", "toolDefinitions", "toolResults", "usedInputTokens"]);
+  const diag = log!.diagnostics as { maxInputBytes: number };
+  expect(budget.instructions + budget.data + budget.schema + budget.toolDefinitions + budget.toolResults).toBe(diag.maxInputBytes);
+  expect(JSON.stringify(log!.diagnostics)).not.toContain("營業");
+  // A turn without a validated answer: a structured warning (codes and numbers only) reaches the deployment logs.
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  await send("U-linked", "你好", vi.fn<typeof fetch>(final("請到 https://evil.invalid 付款。", ["store"])));
+  const events = warn.mock.calls.map((c) => String(c[0])).filter((line) => line.startsWith("{")).map((line) => JSON.parse(line));
+  warn.mockRestore();
+  expect(events).toContainEqual(expect.objectContaining({ event: "store_ai_turn_not_answered", outcome: "ERROR", codes: ["UNAPPROVED_URL", "UNAPPROVED_URL"] }));
+  expect(JSON.stringify(events)).not.toContain("evil");
+});
+
+it.skipIf(!enabled)("a guidance flow hands a message over only when the AI will really answer it (Codex P2)", async () => {
+  const { storeAiLineWillAnswer, storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const will = (text: string, lineUserId = "U-stranger", sourceType = "user") =>
+    storeAiLineWillAnswer({ storeId: STORE, lineUserId, text, sourceType, webhookEventId: `evt-${++event}` }, env, prisma);
+  await seed();
+  expect(await will("今天開到幾點")).toBe(true);
+  expect(await will("今".repeat(501))).toBe(false); // the AI ignores messages over 500 characters
+  expect(await will("   ")).toBe(false);
+  expect(await will("有人在嗎", "U-stranger", "group")).toBe(false);
+  // This customer reached the session turn limit.
+  await prisma.storeAiConversation.create({ data: { scopeKey: storeAiScopeKey(STORE, "U-linked"), storeId: STORE,
+    state: { recent: [], session: { turn: 0 }, turns: 30 }, expiresAt: new Date(Date.now() + 3_600_000) } });
+  expect(await will("請問一下", "U-linked")).toBe(false);
+  // A person is handling this customer.
+  await liveSupportFlow();
+  await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-stranger", text: "請店長直接打給我", replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, reply: reply as never, notify: notify as never, loading: loading as never,
+    channel: { channelAccountId: "dest-1", messageId: "m-will", occurredAt: new Date() },
+    transport: vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+        output: [{ type: "function_call", name: "request_human_support", arguments: "{}", call_id: "c1" }] }))
+      .mockResolvedValueOnce(message("已轉給門市，店長會盡快聯繫您。", ["tool-human-support"])) });
+  expect(await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } })).toBe(1);
+  expect(await will("還在嗎")).toBe(false);
+  // The store switch is off.
+  await seed({ enabled: false });
+  expect(await will("今天開到幾點")).toBe(false);
+});
+
+// LINE native loading animation (AI Core interaction rule).
+it.skipIf(!enabled)("loading animation: starts once the AI takes the message, before the model, and the reply follows it", async () => {
+  await seed();
+  const order: string[] = [];
+  loading.mockImplementation(async () => { order.push("loading"); return { started: true as const }; });
+  reply.mockImplementationOnce(async () => { order.push("reply"); return { success: true as const }; });
+  const transport = vi.fn<typeof fetch>(async () => { order.push("model"); return message("您好"); });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  expect(loading).toHaveBeenCalledTimes(1);
+  expect(loading).toHaveBeenCalledWith({ storeId: STORE }, "U-stranger");
+  expect(order[0]).toBe("loading");
+  expect(order.at(-1)).toBe("reply");
+  expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ loading: "STARTED" }) });
+});
+
+it.skipIf(!enabled)("loading animation: a LINE rejection, a throw or a slow call never stops or replaces the answer", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  loading.mockImplementationOnce(async () => ({ started: false, reason: "line_api_rejected", httpStatus: 400 }) as never);
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  loading.mockImplementationOnce(async () => { throw Error("boom"); });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  expect(replies.map((r) => r.text)).toEqual(["您好", "您好"]);
+  const logs = await prisma.storeAiTrialLog.findMany({ orderBy: { createdAt: "asc" }, select: { diagnostics: true } });
+  expect(logs.map((l) => (l.diagnostics as { loading?: string }).loading)).toEqual(["line_api_rejected", "network_error"]);
+});
+
+it.skipIf(!enabled)("loading animation: not shown for AI off, group/room, a redelivered event, or a customer with a person", async () => {
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  await seed({ enabled: false });
+  expect(await send("U-linked", "你好", transport)).toBe("NOT_SERVING");
+  await seed();
+  for (const type of ["group", "room"]) expect(await send("U-linked", "你好", transport, `evt-l-${type}`, type)).toBe("NOT_SERVING");
+  expect(loading).not.toHaveBeenCalled();
+  expect(await send("U-stranger", "你好", transport, "evt-l-dup")).toBe("REPLIED");
+  expect(await send("U-stranger", "你好", transport, "evt-l-dup")).toBe("DUPLICATE");
+  expect(loading).toHaveBeenCalledTimes(1);
+  await supportCase("CONTACTING");
+  expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF");
+  expect(loading).toHaveBeenCalledTimes(1);
 });

@@ -1,4 +1,5 @@
 import "server-only";
+import { AI_ANOMALY_REQUEST_BYTES, BRAND_AI_REASONING_OUTPUT_TOKENS, aiModelProfile, brandAiReasoning, estimateInputTokens } from "./ai-model-profiles";
 import { z } from "zod";
 import {
   brandAiValidationCode,
@@ -11,8 +12,6 @@ import {
   emptyBrandProfile,
   type BrandProfile,
   BRAND_AI_DIALOGUE_INSTRUCTIONS,
-  BRAND_AI_MAX_INPUT_BYTES,
-  BRAND_AI_MAX_INPUT_TOKENS,
   BRAND_AI_MAX_OUTPUT_TOKENS,
   brandDialogueFormat,
   parseBrandDialogue,
@@ -33,24 +32,14 @@ export type BrandAiAnswer = {
   inputTokens: number | null;
   outputTokens: number | null;
 };
-/**
- * Conservative pre-send token estimate for the per-turn token limit (the limit itself is unchanged).
- * Counting every byte as a token (the previous estimate) over-counted about 4x and stopped worst-case
- * store AI turns before the model was called. Measured store AI requests average ~3.9-4.0 UTF-8 bytes per
- * input token (Chinese text plus JSON); three bytes per token still over-counts them. Calls already made
- * this turn count with the usage the API reports, and the turn total is re-checked after each call.
- */
-export const estimatedInputTokens = (bytes: number) => Math.ceil(bytes / 3);
+/** Conservative pre-send token estimate with the default model's calibration (see ai-model-profiles). */
+export const estimatedInputTokens = (bytes: number) => estimateInputTokens(bytes, aiModelProfile("gpt-6-luna"));
 // One request budget for the whole turn (quota wait, first answer and one repair).
 // LINE reply tokens stay valid well beyond this; the reply itself has its own 8s cap.
 export const BRAND_AI_DEADLINE_MS = 20_000;
 // Reasoning tokens count toward max_output_tokens, so reasoning models need room.
-export const BRAND_AI_REASONING_OUTPUT_TOKENS = 3000;
-export function brandAiReasoning(env: BrandAiEnv, model: string): "none" | "low" | "medium" {
-  const value = env.BRAND_AI_REASONING;
-  if (value === "none" || value === "low" || value === "medium") return value;
-  return model === "gpt-6.2-sol" ? "low" : "none";
-}
+// Model settings live in the model profile table (AI Core Framework §1); re-exported for existing callers.
+export { BRAND_AI_REASONING_OUTPUT_TOKENS, brandAiReasoning } from "./ai-model-profiles";
 export const BRAND_AI_MODELS = ["gpt-6-luna", "gpt-5.4-mini", "gpt-6.2-sol"];
 const selection = z
   .object({
@@ -114,7 +103,40 @@ export type AiDialogueTool = {
   sourceId: string;
   /** Server-side, already scoped to the authorized tenant; never trusts model-provided scope. */
   run: (args: unknown) => Promise<{ text: string }>;
+  /**
+   * Offered only after this other tool ran successfully earlier in the same turn (AI Core Framework §3):
+   * e.g. booking changes need a booking id that only the booking lookup returns. Never widens permissions.
+   */
+  requires?: string;
+  /** Longest result passed to the model (characters); longer results are cut with an explicit marker. Default 8,000. */
+  maxResultChars?: number;
+  /**
+   * Read-only reference lookup (e.g. on-demand store knowledge) that does not use the operational tool budget
+   * (MAX_TOOL_CALLS), so moving knowledge out of the prompt never costs a booking step. Bounded separately by
+   * maxCallsPerTurn (default 1), e.g. one read per deferred topic.
+   */
+  referenceOnly?: boolean;
+  maxCallsPerTurn?: number;
 };
+const TRUNCATED_NOTE = "…（內容過長，已截斷；只依以上內容回答，未列出的部分不得推測）";
+/** Never cut a result silently: the model is told that the rest is missing. */
+export function limitToolResult(text: string, max: number) {
+  return text.length > max ? `${text.slice(0, max)}${TRUNCATED_NOTE}` : text;
+}
+/** A tool result longer than this is shortened when the next request would exceed the budget. */
+export const TOOL_RESULT_COMPACT_CHARS = 2000;
+/** Shortens every long tool output in place; true when anything changed. The full results stay server-side. */
+export function compactToolResults(items: unknown[]) {
+  let changed = false;
+  for (const item of items) {
+    const output = item as { type?: unknown; output?: unknown };
+    if (output?.type === "function_call_output" && typeof output.output === "string" && output.output.length > TOOL_RESULT_COMPACT_CHARS) {
+      output.output = limitToolResult(output.output, TOOL_RESULT_COMPACT_CHARS);
+      changed = true;
+    }
+  }
+  return changed;
+}
 /** Tool executions per customer turn (each follow-up is another paid model request). */
 export const MAX_TOOL_CALLS = 3;
 export const BRAND_DIALOGUE_DOMAIN: AiDialogueDomain = {
@@ -180,6 +202,7 @@ export async function selectBrandAiAnswer(
   const knowledge = dialogue ? domain.knowledge(knowledgeQuery) : null;
   const knowledgeChanged = () => knowledge !== null &&
     domain.knowledge(knowledgeQuery).version !== knowledge.version;
+  const knowledgeBytes = knowledge ? Buffer.byteLength(JSON.stringify(knowledge.sources), "utf8") : 0;
   diagnostics.availableSourceIds = knowledge
     ? knowledge.sources.map((s) => s.id)
     : BRAND_AI_FAQ.map((s) => s.id);
@@ -188,6 +211,8 @@ export async function selectBrandAiAnswer(
     result.knowledgeIds = [];
   }
   const model = env.BRAND_AI_MODEL || "gpt-6-luna";
+  // Token budgets per model (AI Core Framework §1–2); bytes only guard against anomalies.
+  const modelProfile = aiModelProfile(model);
   if (
     !env.OPENAI_API_KEY?.trim() ||
     !BRAND_AI_MODELS.includes(model) ||
@@ -247,10 +272,21 @@ export async function selectBrandAiAnswer(
   let repair: { code: string; previous: unknown; termKind?: "date" | "duration" } | undefined;
   let validationFailed = false;
   // Tool state is shared by both answer attempts so a repair reuses gathered facts.
-  const tools = (domain.tools ?? []).map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.parameters, strict: true }));
+  // Tools offered per request: a tool with `requires` appears once that tool has run successfully this turn.
+  const ranOk = new Set<string>();
+  const offeredTools = () => (domain.tools ?? []).filter((t) => !t.requires || ranOk.has(t.requires));
+  let offered = offeredTools();
+  let tools = offered.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.parameters, strict: true }));
   const toolItems: unknown[] = [];
   const toolSources: BrandKnowledge[] = [];
   let toolCalls = 0;
+  const referenceCalls = new Map<string, number>();
+  // After the operational budget is spent, reference reads with capacity stay callable (Codex P2). A call to an
+  // exhausted operational tool is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
+  let mustAnswer = false;
+  const referenceLeft = () => offered.some((t) => t.referenceOnly && (referenceCalls.get(t.name) ?? 0) < (t.maxCallsPerTurn ?? 1));
+  const toolChoice = () => (toolCalls >= MAX_TOOL_CALLS && (mustAnswer || !referenceLeft()) ? "none" : "auto");
+  let compacted = false;
   try {
     const attempts: readonly (1 | 2)[] = dialogue && !evaluation?.firstAnswerOnly ? [1, 2] : [1];
     attemptLoop: for (const attempt of attempts) {
@@ -271,6 +307,8 @@ export async function selectBrandAiAnswer(
       let output: unknown;
       let parsed!: z.infer<typeof envelope>;
       for (;;) {
+        offered = offeredTools();
+        tools = offered.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.parameters, strict: true }));
         const attemptInstructions =
           instructions +
           (repair
@@ -280,18 +318,38 @@ export async function selectBrandAiAnswer(
           attemptInstructions + content + JSON.stringify(format) + JSON.stringify(toolItems) + JSON.stringify(tools),
           "utf8",
         );
+        // Capacity telemetry (AI Core Framework §6): numbers per part of the request, never content.
+        const segments = {
+          instructions: Buffer.byteLength(attemptInstructions, "utf8"), data: Buffer.byteLength(content, "utf8"), knowledge: knowledgeBytes,
+          schema: Buffer.byteLength(JSON.stringify(format), "utf8"), toolDefinitions: Buffer.byteLength(JSON.stringify(tools), "utf8"),
+          toolResults: Buffer.byteLength(JSON.stringify(toolItems), "utf8"),
+        };
+        if (bytes >= (diagnostics.maxInputBytes ?? 0)) {
+          diagnostics.budget = { ...segments, estimatedInputTokens: estimateInputTokens(bytes, modelProfile), usedInputTokens: usedInput };
+        }
         diagnostics.maxInputBytes = Math.max(diagnostics.maxInputBytes ?? 0, bytes);
         const maxOutput = dialogue
           ? Math.min(2 * perAttemptOutput - usedOutput, perAttemptOutput)
           : 256;
-        if (
-          (dialogue &&
-            (bytes > BRAND_AI_MAX_INPUT_BYTES ||
-              estimatedInputTokens(bytes) + 2000 > BRAND_AI_MAX_INPUT_TOKENS - usedInput)) ||
-          maxOutput < 64 ||
-          ((attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500)
-        ) {
+        const overInput = dialogue &&
+          (bytes > AI_ANOMALY_REQUEST_BYTES ||
+            estimateInputTokens(bytes, modelProfile) > modelProfile.requestInputTokens ||
+            estimateInputTokens(bytes, modelProfile) + 2000 > modelProfile.turnInputTokens - usedInput);
+        if (overInput || maxOutput < 64 || ((attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500)) {
+          // Degrade before failing (AI Core Framework §5): shorten long tool results once, then check again.
+          if (overInput && !compacted && compactToolResults(toolItems)) {
+            compacted = true;
+            (diagnostics.degraded ??= []).push("TOOL_RESULTS_COMPACTED");
+            console.warn(JSON.stringify({ event: "ai_request_degraded", step: "TOOL_RESULTS_COMPACTED", model: diagnostics.model, attempt,
+              bytes, usedInputTokens: usedInput, toolResults: segments.toolResults }));
+            continue;
+          }
           fail(attempt, "budget", "REQUEST_BUDGET_EXHAUSTED");
+          // Searchable in the deployment logs (it was only in the database diagnostics before).
+          console.warn(JSON.stringify({ event: "ai_request_budget_exhausted", model: diagnostics.model, attempt, bytes,
+            estimatedInputTokens: estimateInputTokens(bytes, modelProfile), requestInputTokens: modelProfile.requestInputTokens,
+            turnInputTokens: modelProfile.turnInputTokens, usedInputTokens: usedInput, maxOutputTokens: maxOutput,
+            msLeft: Math.round(deadline - performance.now()), followUp, ...segments }));
           break attemptLoop;
         }
         let requestAuthorized = false;
@@ -337,7 +395,7 @@ export async function selectBrandAiAnswer(
                   ...(tools.length && reasoning !== "none" ? { include: ["reasoning.encrypted_content"] } : {}),
                   instructions: attemptInstructions,
                   input: [{ role: "user", content }, ...toolItems],
-                  ...(tools.length ? { tools, tool_choice: toolCalls >= MAX_TOOL_CALLS ? "none" : "auto" } : {}),
+                  ...(tools.length ? { tools, tool_choice: toolChoice() } : {}),
                   text: { format },
                 }),
               },
@@ -382,7 +440,7 @@ export async function selectBrandAiAnswer(
           result.outputTokens = usedOutput;
           if (
             parsed.usage.output_tokens > maxOutput ||
-            (dialogue && usedInput > BRAND_AI_MAX_INPUT_TOKENS)
+            (dialogue && usedInput > modelProfile.turnInputTokens)
           ) {
             fail(attempt, "budget", "USAGE_EXCEEDED");
             break attemptLoop;
@@ -397,23 +455,37 @@ export async function selectBrandAiAnswer(
               if (item && typeof item === "object" && (item as { type?: unknown }).type === "reasoning" && JSON.stringify(item).length <= 16_000)
                 toolItems.push(item);
             for (const call of calls) {
-              const tool = domain.tools?.find((t) => t.name === call.name);
+              // Only a tool offered in this request may run (a locked tool is unavailable until its prerequisite ran).
+              const tool = offered.find((t) => t.name === call.name);
               let outputText: string;
               let ok = false;
               try {
-                if (!tool || toolCalls >= MAX_TOOL_CALLS) throw new Error("TOOL_UNAVAILABLE");
-                toolCalls++;
+                if (!tool) throw new Error("TOOL_UNAVAILABLE");
+                if (tool.referenceOnly) {
+                  const used = referenceCalls.get(tool.name) ?? 0;
+                  if (used >= (tool.maxCallsPerTurn ?? 1)) throw new Error("TOOL_UNAVAILABLE");
+                  referenceCalls.set(tool.name, used + 1);
+                } else {
+                  if (toolCalls >= MAX_TOOL_CALLS) {
+                    mustAnswer = true;
+                    throw new Error("TOOL_LIMIT_REACHED");
+                  }
+                  toolCalls++;
+                }
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
                 ok = true;
+                ranOk.add(tool.name);
                 toolSources.push({ id: tool.sourceId, title: tool.name, url: "", text: outputText });
-              } catch {
+              } catch (error) {
                 // Never pass internal errors to the model; it can explain or retry with other arguments.
-                outputText = JSON.stringify({ error: "TOOL_FAILED" });
+                outputText = JSON.stringify(error instanceof Error && error.message === "TOOL_LIMIT_REACHED"
+                  ? { error: "TOOL_LIMIT_REACHED", note: "本輪已無法再執行此類工具，請依已取得的結果回答" }
+                  : { error: "TOOL_FAILED" });
               }
               (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok });
               toolItems.push(
                 { type: "function_call", call_id: call.call_id, name: call.name, arguments: call.arguments },
-                { type: "function_call_output", call_id: call.call_id, output: outputText.slice(0, 8000) },
+                { type: "function_call_output", call_id: call.call_id, output: limitToolResult(outputText, tool?.maxResultChars ?? 8000) },
               );
             }
             followUp = true;

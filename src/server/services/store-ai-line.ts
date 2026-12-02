@@ -2,7 +2,7 @@ import "server-only";
 import { createHmac } from "node:crypto";
 import { lineText } from "@/lib/line-plain-text";
 import { prisma } from "@/lib/db";
-import { replyMessage } from "@/lib/line";
+import { replyMessage, startLineLoadingAnimation, type LineLoadingResult } from "@/lib/line";
 import { getLineConfigForStore } from "@/lib/line-config";
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
@@ -20,6 +20,7 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
+import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources } from "./store-ai-line-guidance";
 import { CUSTOMER_REQUEST_CATEGORIES, describeOpenCustomerRequests, listOpenCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
@@ -95,6 +96,24 @@ export async function humanSupportHold(
   return now - lastActivity < handoff.idleMinutes * 60_000;
 }
 
+/**
+ * Whether the store AI would actually take this message now (the same checks handleStoreAiLineText applies before
+ * calling the model): one-to-one chat, message size, every store gate, the customer's turn limit and no human
+ * holding this customer. A guidance flow hands a message over only when this is true, so the customer is never
+ * left without a reply (Codex P2).
+ */
+export async function storeAiLineWillAnswer(input: { storeId: string; lineUserId: string; text: string; sourceType?: string;
+  webhookEventId?: string }, env: BrandAiEnv = process.env, database = prisma): Promise<boolean> {
+  const text = input.text.trim();
+  if (input.sourceType !== "user" || !text || text.length > 500 || !input.webhookEventId || input.webhookEventId.length > 200) return false;
+  const settings = await storeAiLineGate(input.storeId, env, database);
+  if (!settings) return false;
+  const row = await database.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(input.storeId, input.lineUserId) } });
+  const state = row && row.expiresAt > new Date() ? (row.state as State | undefined) : undefined;
+  if ((state?.turns ?? 0) >= SESSION_TURN_LIMIT) return false;
+  return !(await humanSupportHold(input.storeId, input.lineUserId, settings.humanHandoff, state?.lastCustomerAt ?? null, database));
+}
+
 export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" | "LIMITED" | "REPLIED" | "REPLY_FAILED" | "ERROR";
 
 /**
@@ -112,6 +131,12 @@ export async function handleStoreAiLineText(input: {
   handoff?: typeof openHumanSupportFromStoreAi;
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
+  /** Read-only LINE API access for the store's rich menu (tests inject it). */
+  lineFetch?: typeof fetch;
+  /** A guidance-flow question the customer has not answered; this message was handed over from that flow. */
+  pendingQuestion?: string;
+  /** Shared LINE loading animation (tests inject it). */
+  loading?: typeof startLineLoadingAnimation;
 }): Promise<StoreAiLineOutcome> {
   const { storeId, lineUserId, replyToken, webhookEventId, env = process.env, database = prisma, reply = replyMessage } = input;
   const text = input.text.trim();
@@ -171,7 +196,7 @@ export async function handleStoreAiLineText(input: {
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   channelTools.push({
     name: "relay_customer_request",
-    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（包括顧客表達不滿）、其他要門市確認的事。顧客沒有明確要求真人對話時，用此工具而不是真人客服。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用。顧客只是詢問資訊（時間、地點、公休、價格、活動內容）時，依資料回答即可，不要用此工具；資料之間不一致時，說明兩者並請顧客以門市確認為準，也不要用此工具，除非顧客要求門市回覆他。意圖不明先簡短詢問。同一件需求的補充或變更，帶 updatesRequestId（見「顧客尚未處理的需求」）更新原需求；不同需求不要帶。",
+    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（包括顧客表達不滿）、其他要門市確認的事。顧客沒有明確要求真人對話時，用此工具而不是真人客服。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用。顧客只是詢問資訊（時間、地點、公休、價格、活動內容）時依資料回答，不要用此工具；資料不一致時也不要用，除非顧客要求門市回覆他。同一件需求的補充或變更，帶 updatesRequestId（見「顧客尚未處理的需求」）更新原需求；不同需求不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
         category: { type: "string", enum: categories, description: "EVENT_SIGNUP 活動報名、PROMOTION 優惠詢問、SPECIAL_REQUEST 特殊需求、REFUND_OR_COMPLAINT 退費或客訴、OTHER 其他" },
@@ -193,12 +218,23 @@ export async function handleStoreAiLineText(input: {
         : { ...out, note: out.error === "TOO_MANY_OPEN_REQUESTS" ? "這位顧客已有多筆需求待門市處理，請說明門市會先處理" : "暫時無法記錄，請建議顧客直接聯繫門市" }) };
     },
   });
-  const contextSources = openRequests.length
-    ? [{ id: "customer-requests", title: "顧客尚未處理的需求", text: describeOpenCustomerRequests(openRequests) }] : [];
+  // The store's own LINE guidance (rich menu, Digital Butler keywords) stays as designed; the AI only learns what
+  // the buttons are, so it can understand a tap and point to the menu. Fail-closed: no guidance on any error.
+  const guidance = await loadLineGuidance(storeId, { database, lineFetch: input.lineFetch }).catch(() => []);
+  const contextSources = [
+    ...(openRequests.length ? [{ id: "customer-requests", title: "顧客尚未處理的需求", text: describeOpenCustomerRequests(openRequests) }] : []),
+    ...lineGuidanceSources(guidance, text),
+    ...pendingQuestionSources(input.pendingQuestion),
+  ];
 
+  // LINE's native loading animation starts only once the AI has claimed this event (not a duplicate, within
+  // limits), before knowledge, tools and the model; it never delays or blocks the answer (AI Core interaction rule).
+  const loading: { pending?: Promise<LineLoadingResult> } = {};
+  const startLoading = input.loading ?? startLineLoadingAnimation;
   let result;
   try {
     result = await runStoreAiTrial({
+      onClaimed: () => { loading.pending = startLoading({ storeId }, lineUserId).catch((): LineLoadingResult => ({ started: false, reason: "network_error" })); },
       channelTools, contextSources,
       storeId, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
@@ -214,12 +250,16 @@ export async function handleStoreAiLineText(input: {
     return "ERROR";
   }
 
+  // The animation request must reach LINE before the reply (otherwise it would show after the answer). It has
+  // normally finished long before the model; its own short timeout bounds the wait.
+  const loadingResult = loading.pending ? await loading.pending : null;
   // AI conversation is LINE native text, like the brand AI; never the system Flex card.
   const sent = await reply(storeId, replyToken, [{ type: "text", text: lineText(result.text) }], { format: "native-text" });
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-      delivered: sent.success, verifiedCustomer: Boolean(customer) } },
+      delivered: sent.success, verifiedCustomer: Boolean(customer),
+      loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },
   }).catch(() => undefined);
 
   if (sent.success) {

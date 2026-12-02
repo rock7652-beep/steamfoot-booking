@@ -15,6 +15,10 @@ export type BrandAiDiagnostic = {
   sourceIds: string[];
   termKind?: "date" | "duration";
 };
+export type BrandAiRequestBudget = {
+  instructions: number; data: number; knowledge: number; schema: number; toolDefinitions: number; toolResults: number;
+  estimatedInputTokens: number; usedInputTokens: number;
+};
 export type BrandAiDiagnostics = {
   model: string;
   availableSourceIds: string[];
@@ -30,6 +34,10 @@ export type BrandAiDiagnostics = {
   requests?: number;
   /** Largest pre-send request size of this turn in UTF-8 bytes (capacity telemetry; no content). */
   maxInputBytes?: number;
+  /** Size breakdown of that largest request (UTF-8 bytes per part; numbers only, never content). */
+  budget?: BrandAiRequestBudget;
+  /** Degradation steps taken instead of failing (AI Core Framework §5), e.g. TOOL_RESULTS_COMPACTED. */
+  degraded?: string[];
   /** Tool names and success only; never arguments or results. */
   tools?: { name: string; ok: boolean }[];
 };
@@ -48,6 +56,8 @@ const validationCodes = new Set([
   "OPERATION_CLAIM",
   "UNAVAILABLE_SERVICE_PROMISE",
   "PRIVATE_DATA",
+  "LOOKUP_PROMISED_WITHOUT_TOOL",
+  "INTERNAL_TERM_SHOWN_TO_CUSTOMER",
 ]);
 export function brandAiValidationCode(error: unknown) {
   return error instanceof Error && validationCodes.has(error.message)

@@ -93,6 +93,8 @@ export function storeAiBookingTools(input: {
   const { storeId, storeSlug, settings, customer, session, database = prisma, notify = notifyStoreManagerOnLine, now = Date.now } = input;
   const tools: AiDialogueTool[] = [];
   const caps = settings.capabilities;
+  // Booking changes need a booking id from the lookup: offered after it ran this turn (AI Core Framework §3).
+  const afterBookingLookup = caps.own_bookings ? { requires: "get_my_bookings" } : {};
   type Kind = "CREATE" | "RESCHEDULE" | "PEOPLE";
   /** `from`: the booking's headcount when previewed; a different headcount needs a fresh confirmation. */
   type Details = { bookingId?: string; date: string; time: string; people: number; from?: number };
@@ -191,6 +193,7 @@ export function storeAiBookingTools(input: {
   if (caps.reschedule_booking) {
     tools.push({
       name: "reschedule_booking",
+      ...afterBookingLookup,
       description: "將這位已驗證會員的某筆整筆預約改到新的日期時段（依門市改期規則）。bookingId 由查詢本人預約取得。需求明確時 confirm=true 直接改期；系統若回報 needsCustomerConfirmation，告知顧客並在顧客確認後再執行。只移動其中幾位時改用 move_some_people。",
       parameters: {
         type: "object", additionalProperties: false,
@@ -261,6 +264,7 @@ export function storeAiBookingTools(input: {
   if (caps.create_booking || caps.cancel_booking) {
     tools.push({
       name: "change_booking_people",
+      ...afterBookingLookup,
       description: "調整這位已驗證會員某筆預約的人數（增加或減少同行者，各使用 1 堂方案）。需求明確時 confirm=true 直接執行。部分同行者改到其他時段時不要用本工具，改用 move_some_people（一次完成，不會只做一半）。",
       parameters: {
         type: "object", additionalProperties: false,
@@ -343,6 +347,7 @@ export function storeAiBookingTools(input: {
   if (caps.reschedule_booking) {
     tools.push({
       name: "move_some_people",
+      ...afterBookingLookup,
       description: "把這位已驗證會員某筆預約中的部分人數改到另一個日期時段（例如兩位中一位維持、一位改時段）。一次完成：新時段建立、原預約人數減少、已保留的堂數一起移過去；任何一步不成立時原預約完全不變。需求明確時 confirm=true 直接執行。",
       parameters: {
         type: "object", additionalProperties: false,
