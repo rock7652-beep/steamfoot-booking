@@ -2,7 +2,6 @@
 import {ReminderSettingRow,ReminderSettingsList} from "@/components/admin/reminder-settings-list";
 import { useKeyedReminderMutation } from "./reminder-setting-feedback";
 import { saveManagerNotification } from "@/lib/manager-notification-save";
-import { ManagerNotificationPreview } from "./manager-notification-preview";
 import {notificationSwitchClass} from "@/components/admin/notification-switch";
 import { useSettingsPanelGuard } from "@/components/admin/settings-panel-context";
 import { useState, useTransition, useOptimistic } from "react";
@@ -102,7 +101,7 @@ function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = fa
       {confirmUrl && item.linkedAt && !item.staffName && <BindingInstructions url={confirmUrl} confirming/>}
       <div className="mt-3">
        <ReminderSettingsList label={`${item.displayName} 的通知設定`}>
-        {options.map(o=><ReminderSettingRow key={o.key} title={o.label} description={o.key==="managerReport"&&!item.staffName?`${o.description}（需先由本人點選「確認本人帳號」）`:o.description} action="預覽" pending={mutation.isPending(o.key)} error={mutation.errors[o.key]} control={<><span className="text-sm text-earth-500">{mutation.isPending(o.key)?'儲存中…':p[o.key]?'開啟':'關閉'}</span><input aria-label={`${item.displayName} ${o.label}`} type="checkbox" role="switch" className={notificationSwitchClass} checked={p[o.key]} disabled={readOnly||mutation.isPending(o.key)||mutation.isPending('active')||mutation.isPending('remove')||!display.isActive||!item.linkedAt||(o.key==="managerReport"&&!item.staffName&&!p[o.key])} aria-busy={mutation.isPending(o.key)} onChange={e=>{const on=e.target.checked;save(o.key,()=>saveManagerNotification(storeId,item.id,o.key,on),on);}}/></>}><ManagerNotificationPreview kind={o.key} course={course} beauty={beauty}/></ReminderSettingRow>)}
+        {options.map(o=><ReminderSettingRow key={o.key} title={o.label} description={o.key==="managerReport"&&!item.staffName?`${o.description}（需先由本人點選「確認本人帳號」）`:o.description} pending={mutation.isPending(o.key)} error={mutation.errors[o.key]} control={<><span className="text-sm text-earth-500">{mutation.isPending(o.key)?'儲存中…':p[o.key]?'開啟':'關閉'}</span><input aria-label={`${item.displayName} ${o.label}`} type="checkbox" role="switch" className={notificationSwitchClass} checked={p[o.key]} disabled={readOnly||mutation.isPending(o.key)||mutation.isPending('active')||mutation.isPending('remove')||!display.isActive||!item.linkedAt||(o.key==="managerReport"&&!item.staffName&&!p[o.key])} aria-busy={mutation.isPending(o.key)} onChange={e=>{const on=e.target.checked;save(o.key,()=>saveManagerNotification(storeId,item.id,o.key,on),on);}}/></>}/>)}
        </ReminderSettingsList>
       </div>
       {(mutation.errors.active || mutation.errors.remove) && <p role="alert" className="mt-2 text-sm text-red-700">{mutation.errors.active || mutation.errors.remove}</p>}

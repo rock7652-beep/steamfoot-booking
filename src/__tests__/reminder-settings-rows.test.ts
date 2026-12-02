@@ -55,11 +55,11 @@ it('keeps a pending recipient write scoped to its original person after selectin
  await act(async()=>{select.value='A';select.dispatchEvent(new Event('change',{bubbles:true}));});expect(a.checked).toBe(true);
 });
 
-it('keeps read-only recipient controls disabled while allowing previews',async()=>{
+it('keeps read-only recipient controls disabled; fixed manager notices have no preview to open',async()=>{
  const recipient={id:'r',displayName:'唯讀店長',roleLabel:'店長',isActive:true,linkedAt:new Date(),sameDayBookingEnabled:false,preferences:{}};
  await act(async()=>root.render(h(ReminderSettingsScope,null,h(LineNotificationRecipientsCard,{storeId:'store-a',recipients:[recipient],readOnly:true}))));
  expect(Array.from(host.querySelectorAll<HTMLInputElement>('input[role=switch]')).every(input=>input.disabled)).toBe(true);
- await open(rows()[0]);expect(rows()[0].open).toBe(true);expect(rows()[0].textContent).toContain('示範資料');expect(m.preference).not.toHaveBeenCalled();
+ expect(host.textContent).not.toContain('示範資料');expect(m.preference).not.toHaveBeenCalled();
 });
 
 function Guarded({dirty,pending,href='/next'}:{dirty:boolean;pending:boolean;href?:string}){useSettingsPanelGuard(dirty,pending);const navigate=useSettingsPanelNavigation();return h('button',{onClick:()=>navigate?.(href)},'leave');}

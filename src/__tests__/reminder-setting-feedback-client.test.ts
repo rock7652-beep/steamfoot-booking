@@ -62,7 +62,8 @@ async function render(element: ReactElement) {
   }, element)));
 }
 function toggle() { return host.querySelector<HTMLButtonElement>('[role="switch"]')!; }
-function summary() { return host.querySelector("summary")!; }
+// Switch-only rows (fixed content, no preview) render a static summary instead of <summary>.
+function summary() { return (host.querySelector("summary") ?? host.querySelector("[data-reminder-row] > div"))!; }
 function saveButton() { return [...host.querySelectorAll("button")].find(button => /^(儲存變更|儲存中…)$/.test(button.textContent ?? ""))!; }
 function latestGuard() { return actions.report.mock.calls.filter(call => call[1] !== null).at(-1)?.[1]; }
 async function inputText(input: HTMLTextAreaElement | HTMLInputElement, value: string) {
@@ -95,7 +96,7 @@ describe.each(cases)("$name toggle feedback", item => {
     await render(item.render());
     await act(async () => { toggle().click(); toggle().click(); });
     expect(item.toggle).toHaveBeenCalledExactlyOnceWith(...item.args);
-    expect(host.querySelector("details")!.open).toBe(false);
+    expect(host.querySelector("details")?.open ?? false).toBe(false);
     expect(summary().querySelector('[role="status"].w-16')!.textContent).toBe("儲存中…");
     expect(toggle().disabled).toBe(true);
     expect(toggle().getAttribute("aria-busy")).toBe("true");
