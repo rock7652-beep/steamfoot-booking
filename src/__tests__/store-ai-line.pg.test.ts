@@ -518,13 +518,45 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   const t = await turnLog();
   expect(t).toMatchObject({ outcome: "ANSWER", requests: 4, failures: [] });
   expect(t.tools).toEqual([{ name: "get_store_knowledge", ok: true }, { name: "get_my_bookings", ok: true }, { name: "get_available_slots", ok: true }]);
-  // The last request would exceed the turn budget: long tool results are shortened instead of failing (§5).
-  expect(t.degraded).toEqual(["TOOL_RESULTS_COMPACTED"]);
-  const last = JSON.parse(String(transport.mock.calls.at(-1)![1]?.body));
-  expect(last.input.find((i: { call_id?: string; type?: string }) => i.type === "function_call_output" && i.call_id === "c0").output).toContain("已截斷");
+  // With the 96,000-token turn budget (AI Native Framework A) this turn no longer needs to shorten tool results;
+  // the degradation path itself is covered in brand-ai-v2.test.ts (per-request ceiling).
+  expect(t.degraded).toBeUndefined();
   // The old 22,000-byte cap could not even send this turn's first request.
   expect(t.maxInputBytes).toBeGreaterThan(22_000);
   expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
+});
+
+// AI Native Framework A: the approved worst case of one turn, six queries and two operations, answers within the
+// per-turn budget (96,000 tokens) and the per-request ceiling, with a full conversation context.
+it.skipIf(!enabled)("capacity: a member's turn with 6 queries and 2 operations (the HQ tool budget) answers", async () => {
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const profile = aiModelProfile("gpt-6-luna");
+  await seed();
+  await lateBooking("bk-cap6");
+  for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
+  const day = (d: number) => { const t = new Date(Date.now() + (8 * 24 + d * 24) * 3_600_000); return t.toISOString().slice(0, 10); };
+  const relay = (summary: string) => ({ category: "SPECIAL_REQUEST", summary, preferredDate: null, people: null, updatesRequestId: null });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_bookings", {}, "q1"))
+    .mockImplementationOnce(call("get_my_entitlements", {}, "q2"))
+    .mockImplementationOnce(call("get_available_slots", { date: day(0) }, "q3"))
+    .mockImplementationOnce(call("get_available_slots", { date: day(1) }, "q4"))
+    .mockImplementationOnce(call("get_available_slots", { date: day(2) }, "q5"))
+    .mockImplementationOnce(call("get_available_slots", { date: day(3) }, "q6"))
+    .mockImplementationOnce(call("relay_customer_request", relay("希望安排靠窗座位"), "o1"))
+    .mockImplementationOnce(call("relay_customer_request", relay("想報名週年慶活動"), "o2"))
+    .mockImplementationOnce(final("已查好您的預約、剩餘堂數與這幾天的空位，兩項需求也已轉給門市確認。", ["tool-my-bookings", "tool-customer-request"]));
+  expect(await send("U-linked", "幫我看預約、剩幾堂、這四天空位，另外想坐靠窗也想報名週年慶", transport)).toBe("REPLIED");
+  const t = await turnLog() as Awaited<ReturnType<typeof turnLog>> & { budget?: { usedInputTokens: number } };
+  expect(t).toMatchObject({ outcome: "ANSWER", requests: 9, failures: [] });
+  expect(t.tools).toHaveLength(8);
+  expect((t.tools as { ok: boolean }[]).every((x) => x.ok)).toBe(true);
+  expect(t.maxInputBytes!).toBeLessThanOrEqual(requestInputBytesCeiling(profile));
+  // The old 48,000-token turn budget could not finish this turn; 96,000 leaves headroom.
+  const used = transport.mock.calls.reduce((sum, c) => sum + Math.ceil(Buffer.byteLength(String(c[1]?.body ?? "")) / 4), 0);
+  expect(used).toBeGreaterThan(48_000 - 30_000);
+  expect(used).toBeLessThan(profile.turnInputTokens * 0.8);
+  console.info(JSON.stringify({ capacity6plus2: { requests: t.requests, maxInputBytes: t.maxInputBytes, turnInputTokens: used } }));
 });
 
 it.skipIf(!enabled)("a reply that only promises a lookup is repaired into a real lookup (production 2026-12-01 21:18)", async () => {
@@ -572,9 +604,10 @@ it.skipIf(!enabled)("a guidance flow hands a message over only when the AI will 
   expect(await will("今".repeat(501))).toBe(false); // the AI ignores messages over 500 characters
   expect(await will("   ")).toBe(false);
   expect(await will("有人在嗎", "U-stranger", "group")).toBe(false);
-  // This customer reached the session turn limit.
+  // This customer reached the hourly protection (HQ operating policy: 20 turns per hour).
   await prisma.storeAiConversation.create({ data: { scopeKey: storeAiScopeKey(STORE, "U-linked"), storeId: STORE,
-    state: { recent: [], session: { turn: 0 }, turns: 30 }, expiresAt: new Date(Date.now() + 3_600_000) } });
+    state: { recent: [], session: { turn: 0 }, turns: 20, window: { start: Date.now() - 60_000, turns: 20, inputTokens: 100_000 } },
+    expiresAt: new Date(Date.now() + 3_600_000) } });
   expect(await will("請問一下", "U-linked")).toBe(false);
   // A person is handling this customer.
   await liveSupportFlow();
@@ -633,3 +666,45 @@ it.skipIf(!enabled)("loading animation: not shown for AI off, group/room, a rede
   expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF");
   expect(loading).toHaveBeenCalledTimes(1);
 });
+
+it.skipIf(!enabled)("AI Native A: a customer over the hourly protection still gets a reply, without a model call", async () => {
+  const { storeAiScopeKey, STORE_AI_LIMIT_REPLIES } = await import("@/server/services/store-ai-line");
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  // Turns and tokens accumulate in the rolling hour after each answered message.
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+  const row = await prisma.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(STORE, "U-stranger") } });
+  expect((row!.state as { window: { turns: number; inputTokens: number } }).window).toMatchObject({ turns: 1, inputTokens: 2000 });
+  // At the limit: a native text reply, no claim, no model call, no loading animation.
+  const window = { start: Date.now() - 50 * 60_000, turns: 20, inputTokens: 40_000 };
+  await prisma.storeAiConversation.update({ where: { scopeKey: storeAiScopeKey(STORE, "U-stranger") },
+    data: { state: { ...(row!.state as object), window } } });
+  transport.mockClear(); reply.mockClear(); loading.mockClear();
+  expect(await send("U-stranger", "還在嗎", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+  expect(loading).not.toHaveBeenCalled();
+  expect(reply).toHaveBeenCalledWith(STORE, "rt", [{ type: "text", text: STORE_AI_LIMIT_REPLIES.customer(10) }], { format: "native-text" });
+  // The token limit applies the same way, and the hour then restarts.
+  await prisma.storeAiConversation.update({ where: { scopeKey: storeAiScopeKey(STORE, "U-stranger") },
+    data: { state: { ...(row!.state as object), window: { start: Date.now() - 5 * 60_000, turns: 3, inputTokens: 300_000 } } } });
+  expect(await send("U-stranger", "還在嗎", transport)).toBe("LIMITED");
+  await prisma.storeAiConversation.update({ where: { scopeKey: storeAiScopeKey(STORE, "U-stranger") },
+    data: { state: { ...(row!.state as object), window: { start: Date.now() - 61 * 60_000, turns: 20, inputTokens: 300_000 } } } });
+  expect(await send("U-stranger", "還在嗎", transport)).toBe("REPLIED");
+  // Another customer of the same store is unaffected.
+  expect(await send("U-other", "你好", transport)).toBe("REPLIED");
+});
+
+it.skipIf(!enabled)("AI Native A: when the store's daily turns or cost are reached, the customer is told instead of silence", async () => {
+  const { STORE_AI_LIMIT_REPLIES } = await import("@/server/services/store-ai-line");
+  await seed();
+  // Today's spend already at the US$1 HQ limit (gpt-6-luna: 10 million input tokens).
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "TRIAL", outcome: "ANSWER", model: "gpt-6-luna",
+    inputTokens: 10_000_000, outputTokens: 0 } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  reply.mockClear();
+  expect(await send("U-stranger", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+  expect(reply).toHaveBeenCalledWith(STORE, "rt", [{ type: "text", text: STORE_AI_LIMIT_REPLIES.store }], { format: "native-text" });
+});
+

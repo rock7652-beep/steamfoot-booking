@@ -1,5 +1,5 @@
 import { AI_CUSTOMER_SERVICE_UNCERTAIN_REPLY } from "@/server/services/ai-customer-service-framework";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { BRAND_DIALOGUE_DOMAIN, selectBrandAiAnswer } from "@/server/services/brand-ai-provider";
 import { brandKnowledge } from "@/server/services/brand-ai-knowledge";
 import {
@@ -281,7 +281,8 @@ it("a reference lookup does not use the operational tool budget, and long result
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     run: async () => { ran.push(name); return { text: name === "knowledge" ? "K".repeat(12_000) : `{"ok":"${name}"}` }; }, ...extra });
   const domain = { ...BRAND_DIALOGUE_DOMAIN,
-    tools: [tool("knowledge", { referenceOnly: true, maxResultChars: 16_000 }), tool("a"), tool("b"), tool("c")] };
+    tools: [tool("knowledge", { referenceOnly: true, maxResultChars: 16_000 }), tool("a"), tool("b"), tool("c")],
+    toolBudget: { query: 6, operation: 3 } };
   const callOf = (name: string, i: number) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
     output: [{ type: "function_call", name, arguments: "{}", call_id: `c${i}` }] });
   const fake = vi.fn<typeof fetch>();
@@ -304,7 +305,8 @@ it("a reference lookup can be repeated up to its own per-turn limit, then is ref
     run: async () => { ran.push(name); return { text: `{"ok":"${name}"}` }; }, ...extra });
   const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("knowledge", { referenceOnly: true, maxCallsPerTurn: 2 }), tool("a")] };
   const calls = (...names: string[]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: names.map((name, i) => ({ type: "function_call", name, arguments: "{}", call_id: `${name}${i}${Math.random()}` })) });
+    // Each read names its own topic (identical calls would reuse the earlier result).
+    output: names.map((name, i) => ({ type: "function_call", name, arguments: JSON.stringify({ topic: `${name}-${Math.random()}` }), call_id: `${name}${i}${Math.random()}` })) });
   const fake = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(calls("knowledge", "knowledge")) // two topics read in parallel
     .mockResolvedValueOnce(calls("knowledge", "a")) // a third read exceeds the limit; operational tools still run
@@ -319,9 +321,11 @@ it("reference reads stay callable after the operational budget is spent; an over
   const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     run: async () => { ran.push(name); return { text: `{"ok":"${name}"}` }; }, ...extra });
-  const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("knowledge", { referenceOnly: true }), tool("a"), tool("b"), tool("c")] };
+  const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("knowledge", { referenceOnly: true }), tool("a"), tool("b"), tool("c")],
+    toolBudget: { query: 6, operation: 3 } };
+  // Distinct arguments: an identical repeat would reuse the earlier result instead of using budget.
   const call = (name: string, i: number) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name, arguments: "{}", call_id: `c${i}` }] });
+    output: [{ type: "function_call", name, arguments: JSON.stringify({ i }), call_id: `c${i}` }] });
   const fake = vi.fn<typeof fetch>();
   ["a", "b", "c", "knowledge", "a"].forEach((name, i) => fake.mockResolvedValueOnce(call(name, i)));
   fake.mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
@@ -334,3 +338,79 @@ it("reference reads stay callable after the operational budget is spent; an over
   const last = JSON.parse(String(fake.mock.calls.at(-1)![1]?.body));
   expect(last.input.filter((i: { type?: string }) => i.type === "function_call_output").at(-1).output).toContain("TOOL_LIMIT_REACHED");
 });
+
+describe("AI Native Framework A: query and operation tool budgets (HQ operating policy)", () => {
+  const ran: string[] = [];
+  const tool = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: name, sourceId: `tool-${name}`,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async () => { ran.push(name); return { text: `{"ok":"${name}"}` }; }, ...extra });
+  const calls = (...items: [string, object][]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: items.map(([name, args], i) => ({ type: "function_call", name, arguments: JSON.stringify(args), call_id: `${name}${i}${Math.random()}` })) });
+  const final = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] });
+  beforeEach(() => { ran.length = 0; });
+
+  it("defaults to 6 query and 2 operation calls; a tool without a kind counts as an operation", async () => {
+    const { aiOperatingPolicy, AI_OPERATING_POLICY_DEFAULTS } = await import("@/server/services/ai-operating-policy");
+    expect(AI_OPERATING_POLICY_DEFAULTS.toolBudget).toEqual({ query: 6, operation: 2 });
+    expect(aiOperatingPolicy({}).toolBudget).toEqual({ query: 6, operation: 2 });
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("slots", { kind: "query" }), tool("book"), tool("change", { kind: "operation" })] };
+    const fake = vi.fn<typeof fetch>()
+      // Seven distinct availability lookups and three operations requested over three requests.
+      .mockResolvedValueOnce(calls(...[1, 2, 3, 4].map((d) => ["slots", { d }] as [string, object]), ["book", { p: 1 }]))
+      .mockResolvedValueOnce(calls(["slots", { d: 5 }], ["slots", { d: 6 }], ["change", { p: 1 }]))
+      .mockResolvedValueOnce(calls(["slots", { d: 7 }], ["book", { p: 2 }]))
+      .mockResolvedValueOnce(final());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(ran.filter((n) => n === "slots")).toHaveLength(6);
+    expect(ran.filter((n) => n !== "slots")).toEqual(["book", "change"]);
+    const last = JSON.parse(String(fake.mock.calls.at(-1)![1]?.body));
+    expect(last.tool_choice).toBe("none"); // over-limit calls force an answer
+    const outputs = last.input.filter((i: { type?: string }) => i.type === "function_call_output").map((o: { output: string }) => o.output);
+    expect(outputs.filter((o: string) => o.includes("TOOL_LIMIT_REACHED"))).toHaveLength(2);
+    expect(answer.diagnostics?.tools?.filter((t) => !t.ok)).toHaveLength(2);
+  });
+
+  it("an identical call reuses the earlier result: it never runs twice or uses budget", async () => {
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("bookings", { kind: "query" }), tool("book")], toolBudget: { query: 1, operation: 1 } };
+    const fake = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(calls(["bookings", {}], ["book", { slot: "14:00" }]))
+      .mockResolvedValueOnce(calls(["bookings", {}], ["book", { slot: "14:00" }])) // the model repeats both
+      .mockResolvedValueOnce(final());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+    expect(ran).toEqual(["bookings", "book"]); // an operation is never executed twice in one turn
+    expect(answer.diagnostics?.tools).toEqual([{ name: "bookings", ok: true }, { name: "book", ok: true },
+      { name: "bookings", ok: true, reused: true }, { name: "book", ok: true, reused: true }]);
+  });
+
+  it("HQ can adjust the policy per deployment; invalid values keep the approved defaults", async () => {
+    const { aiOperatingPolicy } = await import("@/server/services/ai-operating-policy");
+    expect(aiOperatingPolicy({ AI_TOOL_QUERY_LIMIT: "8", AI_TOOL_OPERATION_LIMIT: "3", STORE_AI_CUSTOMER_HOURLY_TURNS: "40",
+      STORE_AI_CUSTOMER_HOURLY_INPUT_TOKENS: "500000", STORE_AI_DAILY_COST_LIMIT_USD: "2.5" })).toMatchObject({
+      toolBudget: { query: 8, operation: 3 }, customerHourly: { turns: 40, inputTokens: 500_000 }, storeDailyCostMicros: 2_500_000 });
+    expect(aiOperatingPolicy({ AI_TOOL_QUERY_LIMIT: "0", AI_TOOL_OPERATION_LIMIT: "abc", STORE_AI_CUSTOMER_HOURLY_TURNS: "-1",
+      STORE_AI_DAILY_COST_LIMIT_USD: "1000" })).toMatchObject({
+      toolBudget: { query: 6, operation: 2 }, customerHourly: { turns: 20, inputTokens: 300_000 }, storeDailyCostMicros: 1_000_000 });
+  });
+});
+
+it("long tool results that would exceed the per-request ceiling are shortened once instead of failing (AI Core §5)", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  // Three lookups of ~24,000 bytes each: the fourth request would exceed the 21,400-token (64,200-byte) ceiling.
+  const tool = (name: string) => ({ name, kind: "query" as const, description: name, sourceId: `tool-${name}`, maxResultChars: 8000,
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    run: async () => ({ text: "查".repeat(8000) }) });
+  const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [tool("a"), tool("b"), tool("c")] };
+  const call = (name: string) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "function_call", name, arguments: "{}", call_id: `c-${name}` }] });
+  const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(call("a")).mockResolvedValueOnce(call("b")).mockResolvedValueOnce(call("c"))
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 120 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(good()) }] }] }));
+  const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, domain);
+  expect(answer.diagnostics?.degraded).toEqual(["TOOL_RESULTS_COMPACTED"]);
+  expect(answer.diagnostics?.failures).toEqual([]);
+  const last = JSON.parse(String(fake.mock.calls.at(-1)![1]?.body));
+  expect(last.input.filter((i: { type?: string }) => i.type === "function_call_output").every((o: { output: string }) => o.output.includes("已截斷"))).toBe(true);
+  warn.mockRestore();
+});
+

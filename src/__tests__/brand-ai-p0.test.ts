@@ -227,7 +227,7 @@ it("binds a named plan price even when the wrong price appears in another cited 
 
 it("does not spend another call when the remaining input budget is insufficient", async () => {
   const fake = vi.fn<typeof fetch>(async () =>
-    response(answer("NT$999", ["plan-BASIC"]), 47000, 100),
+    response(answer("NT$999", ["plan-BASIC"]), 95000, 100), // near the 96,000-token turn budget
   );
   const result = await selectBrandAiAnswer(
     "怎麼試用",

@@ -25,6 +25,7 @@ export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "
         required: ["date"],
       },
       sourceId: "tool-availability",
+      kind: "query",
       run: async (args) => {
         const date = (args as { date?: unknown })?.date;
         const today = toLocalDateStr();

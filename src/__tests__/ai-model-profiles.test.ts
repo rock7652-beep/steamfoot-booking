@@ -27,10 +27,10 @@ describe("AI model profiles", () => {
 
   it("bounds the worst-case cost of one turn per model", () => {
     // 48,000 input + 2 attempts of output at list price (micro-US$): 1,600 per attempt, 3,000 when reasoning.
-    expect(worstCaseTurnMicros("gpt-6-luna")).toBe(6_400);
-    expect(worstCaseTurnMicros("gpt-5.4-mini")).toBe(50_400);
-    expect(worstCaseTurnMicros("gpt-6.2-sol")).toBe(156_000); // reasons ("low") by default (Codex P2)
-    expect(worstCaseTurnMicros("gpt-6.2-sol", { BRAND_AI_REASONING: "none" })).toBe(128_000);
-    expect(worstCaseTurnMicros("gpt-6-luna", { BRAND_AI_REASONING: "low" })).toBe(7_800);
+    expect(worstCaseTurnMicros("gpt-6-luna")).toBe(11_200);
+    expect(worstCaseTurnMicros("gpt-5.4-mini")).toBe(86_400);
+    expect(worstCaseTurnMicros("gpt-6.2-sol")).toBe(252_000); // reasons ("low") by default (Codex P2)
+    expect(worstCaseTurnMicros("gpt-6.2-sol", { BRAND_AI_REASONING: "none" })).toBe(224_000);
+    expect(worstCaseTurnMicros("gpt-6-luna", { BRAND_AI_REASONING: "low" })).toBe(12_600);
   });
 });

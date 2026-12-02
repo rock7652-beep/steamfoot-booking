@@ -131,6 +131,7 @@ export function storeAiCustomerTools(input: {
       description: "查詢這位已驗證會員在本門市接下來的預約（今天起 60 天內、尚未完成的）。要改期、取消、調整人數、告知無法前來或轉達預約異動時先呼叫；查詢後才提供這些工具。",
       parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
       sourceId: "tool-my-bookings",
+      kind: "query",
       run: async () => {
         const today = toLocalDateStr();
         const rows = await database.booking.findMany({
@@ -158,6 +159,7 @@ export function storeAiCustomerTools(input: {
       description: "查詢這位已驗證會員在本門市的有效方案、剩餘堂數與可用補課券。",
       parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
       sourceId: "tool-my-entitlements",
+      kind: "query",
       run: async () => {
         const today = dayRange(toLocalDateStr()).start;
         const [wallets, credits] = await Promise.all([

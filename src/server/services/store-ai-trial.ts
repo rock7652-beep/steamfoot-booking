@@ -4,6 +4,7 @@ import { todayRange } from "@/lib/date-utils";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
 import { estimateBrandAiMicros } from "./brand-ai-pricing";
+import { aiOperatingPolicy } from "./ai-operating-policy";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
@@ -83,6 +84,18 @@ export async function runStoreAiTrial(input: {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-${channel}:` + storeId}))`;
     const used = await tx.storeAiTrialLog.count({ where: { storeId, channel, createdAt: { gte: today.start, lte: today.end } } });
     if (used >= limit) throw new StoreAiTrialError(channel === "TRIAL" ? `今日試聊已達 ${limit} 次上限，明天再試` : "DAILY_LIMIT");
+    // Store daily AI cost, all channels together (HQ operating policy, list-price estimate). Checked before the
+    // model: one turn may finish slightly above it, the next one does not start.
+    const policy = aiOperatingPolicy(env);
+    const spent = (await tx.storeAiTrialLog.groupBy({ by: ["model"], where: { storeId, createdAt: { gte: today.start, lte: today.end } },
+      _sum: { inputTokens: true, outputTokens: true } }))
+      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, row._sum.inputTokens ?? 0, row._sum.outputTokens ?? 0)) || 0), 0);
+    if (spent >= policy.storeDailyCostMicros) {
+      console.warn(JSON.stringify({ event: "store_ai_daily_cost_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
+      throw new StoreAiTrialError(channel === "TRIAL" ? "今日 AI 費用已達安全上限，明天再試" : "DAILY_COST_LIMIT");
+    }
+    if (spent >= policy.storeDailyCostMicros * policy.costWarningRatio)
+      console.warn(JSON.stringify({ event: "store_ai_daily_cost_near_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
     return (await tx.storeAiTrialLog.create({
       data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}) },
       select: { id: true },

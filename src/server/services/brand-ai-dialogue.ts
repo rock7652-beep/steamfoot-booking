@@ -42,7 +42,7 @@ export const emptyBrandProfile: BrandProfile = {
 // consultative answers into an "incomplete" response.
 export const BRAND_AI_MAX_OUTPUT_TOKENS = 1600;
 // Input tokens of all requests of one turn (both attempts, tool follow-ups, bounded recent conversation).
-export const BRAND_AI_MAX_INPUT_TOKENS = 48_000; // = AI_MODEL_PROFILES["gpt-6-luna"].turnInputTokens
+export const BRAND_AI_MAX_INPUT_TOKENS = 96_000; // = AI_MODEL_PROFILES["gpt-6-luna"].turnInputTokens
 // Per-request and per-turn input budgets are per model, in tokens: see ai-model-profiles.ts
 // (docs/ai-core-framework.md). BRAND_AI_MAX_INPUT_TOKENS is the default model's turn budget, kept for callers.
 export const BRAND_AI_DIALOGUE_INSTRUCTIONS = `${AI_CUSTOMER_SERVICE_INSTRUCTIONS}

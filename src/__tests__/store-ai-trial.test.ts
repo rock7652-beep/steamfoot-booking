@@ -81,7 +81,7 @@ it("says a person or the store was told only when a tool actually did it this tu
 });
 
 // Fake database: only the tables the trial may touch. Any other access throws.
-function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?: Date } = {}) {
+function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?: Date; spentInputTokens?: number } = {}) {
   const logs: Record<string, unknown>[] = [];
   const settings = { ...defaultAiButlerSettings(), enabled: false, assistantName: "小暖", styleNote: "親切自然",
     capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true }, knowledge: { transport: "捷運站旁" } };
@@ -90,6 +90,8 @@ function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?
       $executeRaw: vi.fn(async () => 0),
       storeAiTrialLog: {
         count: async () => opts.used ?? 0,
+        // Today's usage by model, for the store daily cost limit (AI Native Framework A).
+        groupBy: async () => opts.spentInputTokens ? [{ model: "gpt-6-luna", _sum: { inputTokens: opts.spentInputTokens, outputTokens: 0 } }] : [],
         create: async ({ data }: { data: Record<string, unknown> }) => { logs.push({ id: "log-1", ...data }); return { id: "log-1" }; },
       },
     }),
@@ -157,6 +159,24 @@ it("enforces the daily cap and the deployment-level AI stop before any model cal
   await expect(runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "hi", recent: [], database: fakeDb().db,
     env: { ...env, BRAND_AI_ENABLED: "0" }, transport })).rejects.toThrow("AI 服務目前停用");
   expect(transport).not.toHaveBeenCalled();
+});
+
+it("stops before the model once the store's daily AI cost reaches the HQ limit (US$1 by default)", async () => {
+  const transport = reply(answer("好"));
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  // gpt-6-luna list price US$0.10 per million input tokens: 10 million tokens = US$1.
+  await expect(runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "hi", recent: [],
+    database: fakeDb({ spentInputTokens: 10_000_000 }).db, env, transport })).rejects.toThrow("今日 AI 費用已達安全上限");
+  await expect(runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "hi", recent: [], channel: "LINE",
+    database: fakeDb({ spentInputTokens: 10_000_000 }).db, env, transport })).rejects.toThrow("DAILY_COST_LIMIT");
+  expect(transport).not.toHaveBeenCalled();
+  // HQ raised the policy: the same spend is allowed, with a near-limit warning at 80%.
+  warn.mockClear();
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "hi", recent: [],
+    database: fakeDb({ spentInputTokens: 10_000_000 }).db, env: { ...env, STORE_AI_DAILY_COST_LIMIT_USD: "1.2" }, transport });
+  expect(transport).toHaveBeenCalled();
+  expect(warn.mock.calls.map((c) => String(c[0])).join()).toContain("store_ai_daily_cost_near_limit");
+  warn.mockRestore();
 });
 
 it("falls back to the cautious reply when the model claims a completed operation", async () => {

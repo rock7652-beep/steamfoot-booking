@@ -1162,3 +1162,12 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - 部署前 11:52 有 1 輪 ERROR：`OPERATION_CLAIM` 驗證兩次失敗後回通用備援，未執行任何工具；屬既有缺口，列入下一階段 B「部分結果回覆」。
 - 下一階段：[AI Native Framework 下一階段藍圖](ai-native-next-phase-plan.md)（提案，待使用者核准優先順序與成本決策後實作）。
 
+
+## 2026-12-02：AI Native Framework 下一階段核准與 A 階段（分支 `claude/ai-native-a-dynamic-budget`）
+
+- 使用者正式核准藍圖、開發順序（A → B → C → E → D）、營運政策初始值、數位店長 1.0 範圍、核心產品定位與開發原則；已寫入 [下一階段藍圖](ai-native-next-phase-plan.md)、[AI Product Mission](steamfoot-ai-product-mission.md) 與 [AI Core Framework](ai-core-framework.md#動態對話及工具預算ai-native-framework-a2026-12-02)。
+- 開工核對：開啟中的 PR 沒有 AI 核心或門市 AI 相關重疊（#1596 為 11/27 舊草稿）。
+- A 階段實作：營運政策模組；查詢 6／操作 2 工具預算與同參數重用；每輪 input 96,000 tokens；單一顧客每小時保護且一定回覆；每店每日 US$1 成本上限與 80% 預警；每日次數上限也改為回覆顧客。
+- 驗證與阻擋：見本分支 PR；正式部署需使用者授權。
+- 12/2 真人客服與 AI 銜接案例（課卡延期）：正式唯讀核對與根本原因見 [藍圖 H 人機協作情境共享](ai-native-next-phase-plan.md#h-人機協作情境共享human-ai-context-sharing2026-12-02-新增提案)。結論：門市已在系統完成延期（AuditLog `CARD_EXPIRY` 12/29→1/28），但需求仍為待處理、權益工具不回近期變更、驗證不承認先前的人工操作，導致 11:52 改回通用備援。建議 A 完成後優先處理。
+
