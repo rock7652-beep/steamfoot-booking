@@ -105,3 +105,5 @@ export function unreadableImageSource() {
 
 /** What the conversation history keeps about the image (no content). */
 export const customerImageTurnText = (kind: CustomerImageKind) => `（顧客傳了一張${CUSTOMER_IMAGE_LABELS[kind]}圖片）`;
+/** What the conversation history keeps about the reply to an image (its details may come from the image). */
+export const customerImageReplyTurnText = (kind: CustomerImageKind) => `（已就這張${CUSTOMER_IMAGE_LABELS[kind]}圖片回覆顧客）`;

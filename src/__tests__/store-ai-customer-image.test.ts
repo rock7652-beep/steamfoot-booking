@@ -64,6 +64,9 @@ describe("store AI answers about a customer image", () => {
       expect(() => parseStoreDialogue(answer(text), sources, "")).toThrow("OPERATION_CLAIM");
     expect(parseStoreDialogue(answer("收到您的截圖了，款項需要門市確認，確認後由門市回覆您。"), sources, "")).not.toBeNull();
     expect(parseStoreDialogue(answer("轉帳成功後可以傳截圖給我們。"), sources, "")).not.toBeNull();
+    // Disclaimers deny the confirmation (Codex P2).
+    for (const text of ["無法確認您的付款成功，請等門市核對。", "收到截圖不代表款項已入帳。", "門市會確認是否已入帳。", "款項尚未確認，請以門市回覆為準。"])
+      expect(parseStoreDialogue(answer(text), sources, "")).not.toBeNull();
   });
 
   it("a price from the customer's image is never an approved price", () => {

@@ -923,6 +923,9 @@ it.skipIf(!enabled)("C: a payment screenshot is understood, answered without con
   const stored = JSON.stringify([log, conversation]);
   expect(stored).not.toMatch(/日期 12\/1|付款或轉帳相關截圖，/);
   expect(JSON.stringify(conversation!.state)).toContain("（顧客傳了一張付款或轉帳截圖圖片）");
+  // The reply is kept only as its kind too, since it may repeat image details (Codex P2).
+  expect(JSON.stringify(conversation!.state)).not.toContain(answer);
+  expect(JSON.stringify(conversation!.state)).toContain("（已就這張付款或轉帳截圖圖片回覆顧客）");
 });
 
 it.skipIf(!enabled)("C: an answer that confirms the payment is rejected; the customer gets an honest reply instead", async () => {

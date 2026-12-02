@@ -160,6 +160,14 @@ const RELAY_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！�
 const HANDOVER_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,20})?轉接|已(?:經)?(?:為|幫|替)?[您你]?(?:轉給|轉交)(?:給)?(?:真人|專人)/;
 // 「已確認收到您的款項」「轉帳已入帳」「付款成功」: no tool can verify a payment, so this is never backed.
 const PAYMENT_CONFIRMED_CLAIM = /已(?:經)?(?:為您|幫您)?(?:確認|收到|核對)(?:收到|到)?(?:您(?:的)?)?(?:款項|付款|匯款|轉帳|入帳|費用)|(?:款項|匯款|轉帳|付款|費用)(?:已(?:經)?|有)(?:確認|入帳|收到|核對|到帳)|(?:付款|轉帳|匯款)已(?:經)?成功|您的(?:付款|轉帳|匯款)成功/;
+// A disclaimer is not a claim (Codex P2): 「無法確認您的付款成功」「收到截圖不代表款項已入帳」「確認是否已入帳」.
+const PAYMENT_DISCLAIMER = /無法|不能|不代表|不等於|並非|不是|尚未|還沒|還未|未能|沒有|是否|如果|若|假如|待/;
+function claimsPaymentConfirmed(text: string) {
+  return text.split(/(?<=[。！？!?\n，,；;])/).some((clause) => {
+    const match = clause.match(PAYMENT_CONFIRMED_CLAIM);
+    return Boolean(match) && !PAYMENT_DISCLAIMER.test(clause.slice(0, match!.index));
+  });
+}
 // The model's own data labels and tool names are never shown to a customer: a reply about missing information
 // says so in plain words (「沒有核准資料」 contradicted the store's own LINE auto-reply in the 六色汗 case).
 const INTERNAL_TERM = /核准(?:資料|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;
@@ -261,7 +269,7 @@ export function parseStoreDialogue(
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
   if (!relayed && RELAY_CLAIM.test(text) && !refersToRecordedRequest(text, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
   // No tool confirms payments: the AI never says money was received or a payment went through (C: payment screenshots).
-  if (PAYMENT_CONFIRMED_CLAIM.test(text)) throw Error("OPERATION_CLAIM");
+  if (claimsPaymentConfirmed(text)) throw Error("OPERATION_CLAIM");
   // Being handed to a person is its own kind of action: a recorded need or a manager notice does not back it.
   if (HANDOVER_CLAIM.test(text) && !sources.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };

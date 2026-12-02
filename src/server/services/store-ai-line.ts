@@ -16,7 +16,7 @@ import type { BrandAiEnv } from "./brand-ai-provider";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { aiOperatingPolicy } from "./ai-operating-policy";
 import { CUSTOMER_LIMIT_ERROR, customerHourlyUsage, customerLimitMinutes, IMAGE_LIMIT_ERROR, runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
-import { CUSTOMER_IMAGE_LABELS, customerImageSource, customerImageTurnText, describeCustomerImage, unreadableImageSource, type CustomerImageKind } from "./store-ai-customer-image";
+import { CUSTOMER_IMAGE_LABELS, customerImageReplyTurnText, customerImageSource, customerImageTurnText, describeCustomerImage, unreadableImageSource, type CustomerImageKind } from "./store-ai-customer-image";
 import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
@@ -342,8 +342,10 @@ export async function handleStoreAiLineText(input: {
   if (sent.success) {
     const next: State = {
       // An image is remembered only as 「顧客傳了一張〇〇圖片」, never its content.
+      // The reply to an image may repeat its details, so it is kept only as what kind of image was answered (Codex P2).
+      // Anything the store must follow up is in the customer request the AI recorded, not in this history.
       recent: [...state.recent, { speaker: "user" as const, text: (image ? customerImageTurnText(imageKind) : text).slice(0, TURN_CHARS) },
-        { speaker: "assistant" as const, text: result.text.slice(0, TURN_CHARS) }].slice(-MAX_TURNS),
+        { speaker: "assistant" as const, text: (image ? customerImageReplyTurnText(imageKind) : result.text).slice(0, TURN_CHARS) }].slice(-MAX_TURNS),
       session: state.session,
       turns: state.turns + 1,
     };
