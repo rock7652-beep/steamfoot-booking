@@ -128,11 +128,13 @@ const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: 
  * A LINE Login account is never matched: LINE gives the Login and Messaging channels different user ids. Anything else
  * is unknown, and an unknown recipient gets no report at all.
  */
-export async function recipientReportView(storeId: string, recipient: { staffId: string | null; legacyStaffId: string | null },
+export async function recipientReportView(storeId: string,
+  recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId?: string | null },
   database = prisma, check: typeof checkPermission = checkPermission): Promise<ReportView | null> {
-  const { resolveReportIdentity } = await import("./manager-report-identity");
-  // An HQ administrator confirmed as themselves (`hq:<User id>`) holds the owner permissions in any store.
-  const identity = await resolveReportIdentity(storeId, recipient.staffId ?? recipient.legacyStaffId, database);
+  const { resolveRecipientIdentity } = await import("./manager-report-identity");
+  // The same trusted-identity rules as the recipient list and the switch (Issue #1662). An HQ administrator holds
+  // the owner permissions in any store.
+  const identity = await resolveRecipientIdentity(storeId, recipient, database);
   if (!identity) return null;
   return staffReportView(storeId, { id: identity.staffId, role: identity.role }, identity.check ?? check);
 }
