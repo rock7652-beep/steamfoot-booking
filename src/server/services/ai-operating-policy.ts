@@ -17,6 +17,8 @@ export type AiOperatingPolicy = {
   storeDailyCostMicros: number;
   /** Share of the store daily cost at which a near-limit warning is logged. */
   costWarningRatio: number;
+  /** Customer images the store AI reads per Taiwan day: per customer of one store, and per store. */
+  imageDaily: { customer: number; store: number };
 };
 
 export const AI_OPERATING_POLICY_DEFAULTS: AiOperatingPolicy = {
@@ -24,6 +26,7 @@ export const AI_OPERATING_POLICY_DEFAULTS: AiOperatingPolicy = {
   customerHourly: { turns: 20, inputTokens: 300_000 },
   storeDailyCostMicros: 1_000_000, // US$1
   costWarningRatio: 0.8,
+  imageDaily: { customer: 5, store: 50 },
 };
 
 type PolicyEnv = BrandAiEnv & {
@@ -32,6 +35,8 @@ type PolicyEnv = BrandAiEnv & {
   STORE_AI_CUSTOMER_HOURLY_TURNS?: string;
   STORE_AI_CUSTOMER_HOURLY_INPUT_TOKENS?: string;
   STORE_AI_DAILY_COST_LIMIT_USD?: string;
+  STORE_AI_IMAGE_CUSTOMER_DAILY?: string;
+  STORE_AI_IMAGE_STORE_DAILY?: string;
 };
 
 const int = (value: string | undefined, fallback: number, min: number, max: number) =>
@@ -55,5 +60,9 @@ export function aiOperatingPolicy(env: PolicyEnv = process.env): AiOperatingPoli
     },
     storeDailyCostMicros: usdMicros(env.STORE_AI_DAILY_COST_LIMIT_USD, d.storeDailyCostMicros),
     costWarningRatio: d.costWarningRatio,
+    imageDaily: {
+      customer: int(env.STORE_AI_IMAGE_CUSTOMER_DAILY, d.imageDaily.customer, 0, 100),
+      store: int(env.STORE_AI_IMAGE_STORE_DAILY, d.imageDaily.store, 0, 10_000),
+    },
   };
 }

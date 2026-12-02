@@ -4,6 +4,7 @@ import { AI_CUSTOMER_SERVICE_INSTRUCTIONS } from "./ai-customer-service-framewor
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
+import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -157,6 +158,16 @@ const RELAY_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！�
 // A handover of the conversation to a person (「已幫您轉接真人」「已轉給專人」), which only the handover tool backs. A request
 // handed to the store staff (「已幫您把退款需求轉給門市人員」) is a relay, checked by RELAY_CLAIM (Codex P2).
 const HANDOVER_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,20})?轉接|已(?:經)?(?:為|幫|替)?[您你]?(?:轉給|轉交)(?:給)?(?:真人|專人)/;
+// 「已確認收到您的款項」「轉帳已入帳」「付款成功」: no tool can verify a payment, so this is never backed.
+const PAYMENT_CONFIRMED_CLAIM = /已(?:經)?(?:為您|幫您)?(?:確認|收到|核對)(?:收到|到)?(?:您(?:的)?)?(?:款項|付款|匯款|轉帳|入帳|費用)|(?:款項|匯款|轉帳|付款|費用)(?:已(?:經)?|有)(?:確認|入帳|收到|核對|到帳)|(?:付款|轉帳|匯款)(?:已(?:經)?)?成功(?!後|時|的話|才|即|就|與否)|已(?:經)?(?:收款|收到款|入帳)/;
+// A disclaimer is not a claim (Codex P2): 「無法確認您的付款成功」「收到截圖不代表款項已入帳」「確認是否已入帳」.
+const PAYMENT_DISCLAIMER = /無法|不能|不代表|不等於|並非|不是|尚未|還沒|還未|未能|沒有|是否|如果|若|假如|待/;
+function claimsPaymentConfirmed(text: string) {
+  return text.split(/(?<=[。！？!?\n，,；;])/).some((clause) => {
+    const match = clause.match(PAYMENT_CONFIRMED_CLAIM);
+    return Boolean(match) && !PAYMENT_DISCLAIMER.test(clause.slice(0, match!.index));
+  });
+}
 // The model's own data labels and tool names are never shown to a customer: a reply about missing information
 // says so in plain words (「沒有核准資料」 contradicted the store's own LINE auto-reply in the 六色汗 case).
 const INTERNAL_TERM = /核准(?:資料|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;
@@ -234,7 +245,9 @@ export function parseStoreDialogue(
   // evidence, so it is dropped (claims are checked below against what actually ran).
   const known = new Set(sources.map((s) => s.id));
   const cited = sourceIds.filter((id) => known.has(id));
-  const corpus = sources.map((s) => s.text).join("\n");
+  // A customer's image is the customer's material, not the store's: its prices, links and contacts never become
+  // approved values (AI Native Framework C; a customer-sent poster cannot authorise 「體驗 NT$99」).
+  const corpus = sources.filter((s) => s.id !== CUSTOMER_IMAGE_SOURCE_ID).map((s) => s.text).join("\n");
   for (const url of text.match(URL) ?? []) if (!corpus.includes(url)) throw Error("UNAPPROVED_URL");
   const approvedAmounts = amounts(corpus);
   const customerAmounts = amounts(customerStatements);
@@ -255,6 +268,8 @@ export function parseStoreDialogue(
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
   if (!relayed && RELAY_CLAIM.test(text) && !refersToRecordedRequest(text, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
+  // No tool confirms payments: the AI never says money was received or a payment went through (C: payment screenshots).
+  if (claimsPaymentConfirmed(text)) throw Error("OPERATION_CLAIM");
   // Being handed to a person is its own kind of action: a recorded need or a manager notice does not back it.
   if (HANDOVER_CLAIM.test(text) && !sources.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };

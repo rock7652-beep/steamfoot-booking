@@ -889,3 +889,96 @@ it.skipIf(!enabled)("B: a turn that fails validation twice replies with the look
   expect(JSON.stringify(t)).not.toMatch(/10堂|剩 5 堂|課卡/);
 });
 
+
+// AI Native Framework C: customer images. The image is read in memory into a description without personal data,
+// answered by the same store AI, and nothing but the kind (a code) is kept.
+const visionReply = (kind: string, description: string) => Response.json({ status: "completed", usage: { input_tokens: 900, output_tokens: 80 },
+  output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ kind, description }) }] }] });
+const jpeg = vi.fn(async () => ({ ok: true as const, bytes: new Uint8Array([0xff, 0xd8, 0xff]), mimeType: "image/jpeg" }));
+const sendImage = (lineUserId: string, transport: typeof fetch, opts: { sourceType?: string; env?: Record<string, string>; fetchImage?: unknown } = {}) =>
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text: "", replyToken: "rt", webhookEventId: `evt-${++event}`, sourceType: opts.sourceType ?? "user",
+    env: { ...env, ...(opts.env ?? {}) }, transport, reply: reply as never, notify: notify as never, loading: loading as never,
+    image: { messageId: "600001", fetchImage: (opts.fetchImage ?? jpeg) as never } });
+
+it.skipIf(!enabled)("C: a payment screenshot is understood, answered without confirming payment, and its content is never stored", async () => {
+  await seed();
+  const answer = "收到您的付款截圖了，款項需要門市確認，確認後會由門市回覆您。";
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(visionReply("PAYMENT_SCREENSHOT", "付款或轉帳相關截圖，日期 12/1，帳號 123456789012"))
+    .mockResolvedValueOnce(message(answer, ["customer-image"]));
+  expect(await sendImage("U-linked", transport)).toBe("REPLIED");
+  expect(replies.at(-1)!.text).toBe(answer);
+  const visionBody = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(visionBody.input[0].content[1]).toMatchObject({ type: "input_image", detail: "low" });
+  // The store AI sees the scrubbed description and the payment rule, as data.
+  const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[1][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const shown = knowledge.find((s) => s.id === "customer-image")!.text;
+  expect(shown).toContain("不能確認、判定或宣稱付款成功");
+  expect(shown).not.toContain("123456789012");
+  // Stored: the kind and usage only. Neither the description nor the image is in the conversation or the usage row.
+  const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  expect(log).toMatchObject({ outcome: "ANSWER", inputTokens: 2900, outputTokens: 130, attempts: 2 });
+  expect(log!.diagnostics).toMatchObject({ image: true, imageKind: "PAYMENT_SCREENSHOT" });
+  const conversation = await prisma.storeAiConversation.findFirst({ where: { storeId: STORE } });
+  const stored = JSON.stringify([log, conversation]);
+  expect(stored).not.toMatch(/日期 12\/1|付款或轉帳相關截圖，/);
+  expect(JSON.stringify(conversation!.state)).toContain("（顧客傳了一張付款或轉帳截圖圖片）");
+  // The reply is kept only as its kind too, since it may repeat image details (Codex P2).
+  expect(JSON.stringify(conversation!.state)).not.toContain(answer);
+  expect(JSON.stringify(conversation!.state)).toContain("（已就這張付款或轉帳截圖圖片回覆顧客）");
+});
+
+it.skipIf(!enabled)("C: an answer that confirms the payment is rejected; the customer gets an honest reply instead", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(visionReply("PAYMENT_SCREENSHOT", "付款或轉帳相關截圖"))
+    .mockImplementation(async () => message("已確認收到您的款項，謝謝！", ["customer-image"]));
+  expect(await sendImage("U-linked", transport)).toBe("REPLIED");
+  expect(replies.at(-1)!.text).not.toMatch(/已確認收到|款項已確認|入帳/);
+  const t = await turnLog();
+  expect(t.failures).toEqual([expect.objectContaining({ code: "OPERATION_CLAIM" }), expect.objectContaining({ code: "OPERATION_CLAIM" })]);
+});
+
+it.skipIf(!enabled)("C: per-customer and per-store daily image limits answer in text without reading the image", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async (_url, init) => JSON.parse(String(init?.body)).input?.[0]?.content?.[1]?.type === "input_image"
+    ? visionReply("OTHER", "風景照") : message("看起來是一張風景照，請問有什麼需要協助的嗎？", ["customer-image"]));
+  const limits = { STORE_AI_IMAGE_CUSTOMER_DAILY: "2", STORE_AI_IMAGE_STORE_DAILY: "3" };
+  expect(await sendImage("U-linked", transport, { env: limits })).toBe("REPLIED");
+  expect(await sendImage("U-linked", transport, { env: limits })).toBe("REPLIED");
+  jpeg.mockClear(); transport.mockClear();
+  expect(await sendImage("U-linked", transport, { env: limits })).toBe("LIMITED");
+  expect(replies.at(-1)!.text).toContain("圖片已達上限");
+  expect(jpeg).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
+  // Another customer still has their own allowance until the store's limit.
+  expect(await sendImage("U-other", transport, { env: limits })).toBe("REPLIED");
+  expect(await sendImage("U-third", transport, { env: limits })).toBe("LIMITED");
+  // Text keeps working after the image limit.
+  expect(await send("U-linked", "今天營業到幾點", vi.fn<typeof fetch>(async () => message("今天營業到晚上 8 點。")))).toBe("REPLIED");
+});
+
+it.skipIf(!enabled)("C: groups, a limit of 0 and an unreadable image", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("這張圖片我這裡看不清楚，可以用文字告訴我您的需求嗎？", ["customer-image"]));
+  expect(await sendImage("U-linked", transport, { sourceType: "group" })).toBe("NOT_SERVING");
+  expect(await sendImage("U-linked", transport, { env: { STORE_AI_IMAGE_CUSTOMER_DAILY: "0" } })).toBe("NOT_SERVING");
+  expect(transport).not.toHaveBeenCalled();
+  // The download failed: no image call; the AI asks for a text description.
+  expect(await sendImage("U-linked", transport, { fetchImage: vi.fn(async () => ({ ok: false, reason: "line_api_rejected" })) })).toBe("REPLIED");
+  expect(transport).toHaveBeenCalledTimes(1);
+  const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "customer-image")!.text).toContain("請顧客用文字說明需求");
+  expect((await turnLog()) as Record<string, unknown>).toMatchObject({ imageKind: "UNREADABLE", imageError: "line_api_rejected" });
+});
+
+it.skipIf(!enabled)("C: an unrelated image never becomes a request for the store, even if the model tries", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(visionReply("OTHER", "風景插畫"))
+    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客傳了一張風景圖", preferredDate: null, people: null, updatesRequestId: null }, "r1"))
+    .mockResolvedValueOnce(message("看起來是一張風景圖，請問需要什麼協助呢？", ["customer-image"]));
+  expect(await sendImage("U-linked", transport)).toBe("REPLIED");
+  expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
+  expect(notify).not.toHaveBeenCalled();
+});
