@@ -1,7 +1,7 @@
 import "server-only";
 import { AppError } from "@/lib/errors";
 import {
-  materializeBalance, materializeExpiry, parsePlanReminderConfig, planReminderConfigId, sameBalance, sameExpiry,
+  emptyConfig, materializeBalance, materializeExpiry, parsePlanReminderConfig, planReminderConfigId, sameBalance, sameExpiry,
   serializePlanReminderConfig, systemDefaults, type PlanReminderConfig, type PlanReminderModule, type QuotaUnit,
 } from "@/lib/plan-reminder-rules";
 
@@ -12,22 +12,44 @@ type RawClient = {
 };
 const CONFIG_NAME = "方案提醒全店預設";
 
+const PLACEHOLDER_AT = "1970-01-01 00:00:00";
+
 export async function readPlanReminderConfig(db: RawClient, storeId: string, module: PlanReminderModule, lock = false) {
   const id = planReminderConfigId(storeId);
   const rows = lock
-    ? await db.$queryRaw<{ body: string; updatedAt: Date }[]>`SELECT body,"updatedAt" FROM "MessageTemplate" WHERE id=${id} AND "storeId"=${storeId} FOR UPDATE`
-    : await db.$queryRaw<{ body: string; updatedAt: Date }[]>`SELECT body,"updatedAt" FROM "MessageTemplate" WHERE id=${id} AND "storeId"=${storeId}`;
+    ? await db.$queryRaw<{ body: string; updatedAt: Date; placeholder: boolean }[]>`SELECT body,"updatedAt",("updatedAt"=${PLACEHOLDER_AT}::timestamp) AS placeholder FROM "MessageTemplate" WHERE id=${id} AND "storeId"=${storeId} FOR UPDATE`
+    : await db.$queryRaw<{ body: string; updatedAt: Date; placeholder: boolean }[]>`SELECT body,"updatedAt",("updatedAt"=${PLACEHOLDER_AT}::timestamp) AS placeholder FROM "MessageTemplate" WHERE id=${id} AND "storeId"=${storeId}`;
   const row = rows[0];
-  const { config, invalid } = parsePlanReminderConfig(row?.body, module);
-  return { config, invalid, revision: row ? row.updatedAt.toISOString() : null };
+  // A placeholder row (see ensurePlanReminderConfigRow) is "no saved default": same config and a null revision.
+  if (!row || row.placeholder) return { config: emptyConfig(module), invalid: false, revision: null };
+  const { config, invalid } = parsePlanReminderConfig(row.body, module);
+  return { config, invalid, revision: row.updatedAt.toISOString() };
 }
 
-/** Optimistic revision check: a concurrent default change returns CONFLICT instead of silently overwriting. */
-export async function writePlanReminderConfig(db: RawClient, storeId: string, config: PlanReminderConfig, expectedRevision: string | null) {
+/**
+ * Beauty transactions hold `SELECT … FROM "Store" FOR UPDATE` on their own connection. Inserting the config row
+ * from the main connection would need a key-share lock on that Store row (MessageTemplate.storeId FK) and wait
+ * for the transaction that is waiting for it. Create the row before such a transaction opens; afterwards only
+ * UPDATEs of non-key columns happen, which take no lock on Store.
+ */
+export async function ensurePlanReminderConfigRow(main: RawClient, storeId: string) {
+  await main.$executeRaw`INSERT INTO "MessageTemplate"(id,"storeId",name,channel,body,"isDefault","createdAt","updatedAt") VALUES (${planReminderConfigId(storeId)},${storeId},${CONFIG_NAME},'LINE'::"ReminderChannel",'{}',false,now(),${PLACEHOLDER_AT}::timestamp) ON CONFLICT (id) DO NOTHING`;
+}
+
+/**
+ * Optimistic revision check: a concurrent default change returns CONFLICT instead of silently overwriting.
+ * `insert: false` (beauty, inside a Store-locked transaction) never INSERTs; the row must already exist.
+ */
+export async function writePlanReminderConfig(db: RawClient, storeId: string, config: PlanReminderConfig, expectedRevision: string | null, options: { insert?: boolean } = {}) {
   const id = planReminderConfigId(storeId), body = serializePlanReminderConfig(config);
-  const count = expectedRevision === null
-    ? await db.$executeRaw`INSERT INTO "MessageTemplate"(id,"storeId",name,channel,body,"isDefault","createdAt","updatedAt") VALUES (${id},${storeId},${CONFIG_NAME},'LINE'::"ReminderChannel",${body},false,now(),clock_timestamp()) ON CONFLICT (id) DO NOTHING`
-    : await db.$executeRaw`UPDATE "MessageTemplate" SET body=${body},"updatedAt"=GREATEST(clock_timestamp(),"updatedAt"+interval '1 millisecond') WHERE id=${id} AND "storeId"=${storeId} AND "updatedAt"=(${new Date(expectedRevision).toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+  let count: number;
+  if (expectedRevision === null) {
+    count = await db.$executeRaw`UPDATE "MessageTemplate" SET body=${body},"updatedAt"=clock_timestamp() WHERE id=${id} AND "storeId"=${storeId} AND "updatedAt"=${PLACEHOLDER_AT}::timestamp`;
+    if (count === 0 && options.insert !== false)
+      count = await db.$executeRaw`INSERT INTO "MessageTemplate"(id,"storeId",name,channel,body,"isDefault","createdAt","updatedAt") VALUES (${id},${storeId},${CONFIG_NAME},'LINE'::"ReminderChannel",${body},false,now(),clock_timestamp()) ON CONFLICT (id) DO NOTHING`;
+  } else {
+    count = await db.$executeRaw`UPDATE "MessageTemplate" SET body=${body},"updatedAt"=GREATEST(clock_timestamp(),"updatedAt"+interval '1 millisecond') WHERE id=${id} AND "storeId"=${storeId} AND "updatedAt"=(${new Date(expectedRevision).toISOString()}::timestamptz AT TIME ZONE 'UTC')`;
+  }
   if (count !== 1) throw new AppError("CONFLICT", "全店預設已被其他人更新，修改已保留。請重新開啟後再儲存。");
 }
 
@@ -83,7 +105,7 @@ export async function recordBeautyBalanceSince(main: RawClient, storeId: string,
   for (let attempt = 0; ; attempt++) {
     const stored = await readPlanReminderConfig(main, storeId, "beauty");
     try {
-      await writePlanReminderConfig(main, storeId, { ...stored.config, balanceSince: { ...stored.config.balanceSince, [planId]: new Date().toISOString() } }, stored.revision);
+      await writePlanReminderConfig(main, storeId, { ...stored.config, balanceSince: { ...stored.config.balanceSince, [planId]: new Date().toISOString() } }, stored.revision, { insert: false });
       return;
     } catch (error) { if (attempt >= 2) throw error; }
   }

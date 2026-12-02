@@ -24,12 +24,21 @@ const coursePlans = [
   { id: "c", name: "C", unit: "SESSION", isActive: true, lowBalanceEnabled: true, lowBalanceThreshold: 5, expiryBody: JSON.stringify({ enabled: true, days: [30] }) },
 ];
 let config: { body: string; updatedAt: Date }[] = [];
+let placeholder = false;
+const PLACEHOLDER = "1970-01-01 00:00:00";
+const isEnsure = (call: unknown[]) => sql(call).includes('INSERT INTO "MessageTemplate"') && call.includes(PLACEHOLDER);
+const configWrite = (call: unknown[]) => sql(call).includes('"MessageTemplate"') && !isEnsure(call) && !sql(call).includes("unnest");
 beforeEach(() => {
-  vi.resetAllMocks(); config = [];
+  vi.resetAllMocks(); config = []; placeholder = false;
   m.manager.mockResolvedValue({ storeId: "s" }); m.entitlement.mockResolvedValue(null);
   m.scope.mockResolvedValue(coursePlans.map(p => ({ id: p.id })));
   m.query.mockImplementation(async (...call: unknown[]) => sql(call).includes('FROM "CoursePointPlan"') ? coursePlans : sql(call).includes('FROM "MessageTemplate"') ? config : []);
-  m.execute.mockImplementation(async (...call: unknown[]) => sql(call).includes('UPDATE "CoursePointPlan"') ? (call[3] as string[]).length : 1);
+  m.execute.mockImplementation(async (...call: unknown[]) => {
+    if (sql(call).includes('UPDATE "CoursePointPlan"')) return (call[3] as string[]).length;
+    if (isEnsure(call)) { placeholder = true; return 1; }
+    if (sql(call).includes('UPDATE "MessageTemplate"') && call.includes(PLACEHOLDER)) return placeholder ? 1 : 0;
+    return 1;
+  });
   m.transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work({ $queryRaw: m.query, $executeRaw: m.execute }));
 });
 const defaults = { balance: { enabled: true, thresholds: { SESSION: 2, POINT: 20 } }, expiry: { enabled: true, days: [21, 7] } };
@@ -97,13 +106,16 @@ it("beauty: checks opened revisions, bumps each written plan and records the low
   expect(m.beautyUpdate).toHaveBeenCalledOnce();
   expect(m.beautyUpdate.mock.calls[0][0]).toMatchObject({ where: { storeId: "b", id: "p1", revision: 3 }, data: { lowBalanceEnabled: true, lowBalanceThreshold: 2, revision: { increment: 1 } } });
   expect(m.charge).toHaveBeenCalledWith(expect.anything(), "b", "plan", { id: "p1", revision: 4 }, false);
-  const written = m.execute.mock.calls.find(c => sql(c).includes('INSERT INTO "MessageTemplate"'))!;
-  expect(Object.keys(JSON.parse(written[4] as string).balanceSince)).toEqual(["p1"]);
+  // The config row is created before the Store-locked beauty transaction; inside it only an UPDATE runs.
+  expect(isEnsure(m.execute.mock.calls[0])).toBe(true);
+  expect(m.execute.mock.calls.filter(c => configWrite(c) && sql(c).includes("INSERT"))).toHaveLength(0);
+  const written = m.execute.mock.calls.find(c => configWrite(c) && sql(c).includes('UPDATE "MessageTemplate"'))!;
+  expect(Object.keys(JSON.parse(written[1] as string).balanceSince)).toEqual(["p1"]);
 });
 it("beauty: a plan changed elsewhere since opening is a conflict with no writes", async () => {
   beautySetup();
   expect(await saveBeautyPlanReminderBatch({ expectedStoreId: "b", expectedConfigRevision: null, revisions: { p1: 2 }, plans: { p1: { balance: { mode: "default" } } } })).toMatchObject({ success: false, error: expect.stringContaining("已被更新") });
-  expect(m.beautyUpdate).not.toHaveBeenCalled(); expect(m.execute).not.toHaveBeenCalled();
+  expect(m.beautyUpdate).not.toHaveBeenCalled(); expect(m.execute.mock.calls.filter(configWrite)).toHaveLength(0);
 });
 it("beauty: a default-config write failure aborts the plan transaction", async () => {
   beautySetup();
@@ -140,6 +152,12 @@ it("recordBeautyBalanceSince records only when a rule turns on or is raised", as
   await recordBeautyBalanceSince({ $queryRaw: m.query, $executeRaw: m.execute } as never, "b", "p", { enabled: true, threshold: 3 }, { enabled: true, threshold: 2 });
   await recordBeautyBalanceSince({ $queryRaw: m.query, $executeRaw: m.execute } as never, "b", "p", { enabled: true, threshold: 3 }, { enabled: false, threshold: 5 });
   expect(m.execute).not.toHaveBeenCalled();
+  // Runs inside the Store-locked beauty transaction: it only UPDATEs the pre-created row, never INSERTs.
+  placeholder = true;
   await recordBeautyBalanceSince({ $queryRaw: m.query, $executeRaw: m.execute } as never, "b", "p", { enabled: true, threshold: 3 }, { enabled: true, threshold: 4 });
   expect(m.execute).toHaveBeenCalledOnce();
+  expect(sql(m.execute.mock.calls[0])).toContain('UPDATE "MessageTemplate"');
+  placeholder = false; m.execute.mockClear();
+  await expect(recordBeautyBalanceSince({ $queryRaw: m.query, $executeRaw: m.execute } as never, "b", "p", { enabled: false, threshold: null }, { enabled: true, threshold: 1 })).rejects.toThrow("已被其他人更新");
+  expect(m.execute.mock.calls.some(c => sql(c).includes("INSERT"))).toBe(false);
 });

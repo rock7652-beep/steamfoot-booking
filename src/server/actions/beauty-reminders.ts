@@ -14,7 +14,7 @@ import {beautyPrisma} from "@/lib/beauty-db";
 import {readBeautyExpiry} from "@/lib/beauty/reminders";
 import {courseExpiryPlanSchema} from "@/lib/course-plan-reminders";
 import {computePlanReminderSave,planReminderBatchSchema} from "@/lib/plan-reminder-rules";
-import {readPlanReminderConfig,recordBeautyBalanceSince,writePlanReminderConfig} from "@/server/services/plan-reminder-config";
+import {ensurePlanReminderConfigRow,readPlanReminderConfig,recordBeautyBalanceSince,writePlanReminderConfig} from "@/server/services/plan-reminder-config";
 
 async function lockCoreBeauty(tx:Prisma.TransactionClient,storeId:string) {
   const rows=await tx.$queryRaw<Array<{id:string}>>`SELECT id FROM "Store" WHERE id=${storeId} AND "industryModule"::text='BEAUTY' AND "operatingStatus"::text IN ('ACTIVE','TRIAL') FOR UPDATE`;
@@ -26,6 +26,7 @@ export async function saveBeautyPlanReminderSetting(input:unknown) {
     const a=await beautyManager("business_hours.manage",true),d=beautyPlanReminderSchema.parse(input);
     if(d.expectedStoreId!==a.storeId)throw new AppError("CONFLICT","目前店家已切換，請重新整理");
     await requireStoreFeature(a.storeId,FEATURES.LINE_REMINDER);
+    await ensurePlanReminderConfigRow(prisma,a.storeId);
     const revision=await beautyTransaction(a,async tx=>{
       const prior=await tx.beautyPlan.findFirst({where:{storeId:a.storeId,id:d.planId,revision:d.expectedRevision},select:{lowBalanceEnabled:true,lowBalanceThreshold:true}});
       const changed=await tx.beautyPlan.updateMany({where:{storeId:a.storeId,id:d.planId,revision:d.expectedRevision},data:{lowBalanceEnabled:d.enabled,lowBalanceThreshold:d.threshold,expiryReminder:d.expiry,revision:{increment:1}}});
@@ -117,6 +118,8 @@ export async function saveBeautyPlanReminderBatch(input:unknown) {
     const a=await beautyManager("business_hours.manage",true),d=planReminderBatchSchema.parse(input);
     if(d.expectedStoreId!==a.storeId)throw new AppError("CONFLICT","目前店家已切換，修改已保留。請重新開啟。");
     await requireStoreFeature(a.storeId,FEATURES.LINE_REMINDER);
+    // Create the config row first: inserting it inside the Store-locked transaction would wait on that lock.
+    await ensurePlanReminderConfigRow(prisma,a.storeId);
     const summary=await beautyTransaction(a,async tx=>{
       const stored=await readPlanReminderConfig(prisma,a.storeId,"beauty");
       if(stored.revision!==d.expectedConfigRevision)throw new AppError("CONFLICT","全店預設已被其他人更新，修改已保留。請重新開啟後再儲存。");
@@ -136,7 +139,7 @@ export async function saveBeautyPlanReminderBatch(input:unknown) {
       }
       await audit(tx,a,"PLAN_REMINDER_BATCH",JSON.stringify({summary:computed.summary,defaults:d.defaults??null,plans:Object.keys(d.plans),written:computed.writes.map(s=>s.plan.id)}));
       // Main-database config is written last; a failure here rolls the plan writes back.
-      if(computed.configChanged||stored.invalid)await writePlanReminderConfig(prisma,a.storeId,computed.config,stored.revision);
+      if(computed.configChanged||stored.invalid)await writePlanReminderConfig(prisma,a.storeId,computed.config,stored.revision,{insert:false});
       return computed.summary;
     });
     revalidatePath("/dashboard/beauty");revalidatePath("/dashboard/beauty/reminders");

@@ -4,7 +4,7 @@ import {defaultTrialCareRules} from '@/lib/trial-care';
 const m=vi.hoisted(()=>({actor:vi.fn(),member:vi.fn(),feature:vi.fn(),beautyTx:vi.fn(),coreTx:vi.fn(),audit:vi.fn(),update:vi.fn(),query:vi.fn(),care:vi.fn(),upsert:vi.fn(),coreAudit:vi.fn(),person:vi.fn(),preference:vi.fn(),template:vi.fn(),planRaw:vi.fn(),planWrite:vi.fn()}));
 vi.mock('@/server/beauty/access',()=>({beautyManager:m.actor,beautyMember:m.member,beautyTransaction:m.beautyTx,audit:m.audit}));
 vi.mock('@/lib/db',()=>({prisma:{$transaction:m.coreTx}}));
-vi.mock('@/server/services/plan-reminder-config',()=>({readPlanReminderConfig:vi.fn(),writePlanReminderConfig:vi.fn(),recordBeautyBalanceSince:vi.fn()}));
+vi.mock('@/server/services/plan-reminder-config',()=>({readPlanReminderConfig:vi.fn(),writePlanReminderConfig:vi.fn(),recordBeautyBalanceSince:vi.fn(),ensurePlanReminderConfigRow:vi.fn()}));
 vi.mock('@/lib/feature-gate',()=>({requireStoreFeature:m.feature}));vi.mock('next/cache',()=>({revalidatePath:vi.fn()}));
 import {saveBeautyPlanReminderSetting,saveBeautyTrialCareSettings,stopBeautyCustomerTrialCare,setBeautyPlanReminderPreference,setBeautyTrialCarePreference} from '@/server/actions/beauty-reminders';
 const base={planId:'plan',expectedStoreId:'store',expectedRevision:7,enabled:true,threshold:2,expiry:{enabled:true,days:[14,7]}};
