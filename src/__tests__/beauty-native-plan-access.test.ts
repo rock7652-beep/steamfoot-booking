@@ -5,6 +5,8 @@ vi.mock('@/lib/permissions',()=>({requirePermission:m.permission}));
 vi.mock('@/lib/feature-gate',()=>({requireStoreFeature:m.feature}));
 vi.mock('@/server/beauty/access',()=>({beautyManager:m.manager,beautyTransaction:m.transaction,command:m.command}));
 vi.mock('@/server/beauty/catalog',()=>({persistBeautyCatalog:m.persist}));
+vi.mock('@/server/services/plan-reminder-config',()=>({ensurePlanReminderConfigRow:vi.fn()}));
+vi.mock('@/lib/db',()=>({prisma:{}}));
 import {saveBeautyNativePlan} from '@/server/actions/beauty-native-plan';
 const prior={id:'p',revision:4,name:'五次方案',sessions:5,price:4500,validDays:90,active:true,allowShared:true,customerPurchasable:false,serviceIds:['s','s2'],lowBalanceEnabled:true,lowBalanceThreshold:2,expiryReminder:{enabled:true,days:[7]}};
 const technician={id:'t',revision:3,serviceIds:['s'],rates:{s:{mode:'FIXED',value:300}}};

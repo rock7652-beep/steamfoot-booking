@@ -21,7 +21,7 @@ import { getCurrentLineOfficialAccountStatus } from "@/server/actions/line-offic
 import { listStoreLineNotificationRecipients } from "@/server/actions/store-line-notification-recipients";
 import { listNotificationCenterLogs } from "@/server/queries/notification-center";
 import { getCourseReminderSetting, getCourseExpiryReminderSetting } from "@/server/actions/course-reminders";
-import { getCoursePlanReminderSettings } from "@/server/actions/course-plan-reminders";
+import { getCoursePlanReminderWorkspace } from "@/server/actions/course-plan-reminders";
 import { coachBindingStatus } from "@/server/services/course-coach-notifications";
 import { COACH_NOTICE_KINDS, coachNoticeSettingId, type CoachNoticeKind } from "@/lib/course-coach-notifications";
 export type ReminderModule = "steamfoot" | "course";
@@ -38,12 +38,12 @@ async function access(module: ReminderModule, expectedStoreId?: string, expected
   const canUnassigned=module === "course" && (await Promise.all([checkPermission(user.role,user.staffId,"customer.read"),checkPermission(user.role,user.staffId,"wallet.read")])).every(Boolean);
   if(!lineEnabled&&!canUnassigned)throw new AppError("FORBIDDEN","無法存取提醒管理");
   const readOnly=isReadOnlyStoreTarget(user,storeId)||!!(await resolveStoreViewContextFromCookie(user))?.isViewMode;
-  return {storeId,actorId:user.id,lineEnabled,canUnassigned,readOnly};
+  return {storeId,actorId:user.id,lineEnabled,canUnassigned,readOnly,hqMaintainer:user.role==="ADMIN"};
 }
 export async function readSteamReminderPanel(params: ReminderParams, expectedStoreId?: string, expectedActorId?: string) {
  const timing = new OperationTiming("steam-reminders.read");
  try {
- const { storeId, actorId,readOnly } = await access("steamfoot", expectedStoreId, expectedActorId);
+ const { storeId, actorId,readOnly,hqMaintainer } = await access("steamfoot", expectedStoreId, expectedActorId);
  const [plan, workOrdersEnabled] = await Promise.all([getCurrentStorePlan(), hasStoreFeature(storeId, FEATURES.WORK_ORDERS)]);
   const activeTab =
     params.tab === "logs"
@@ -94,7 +94,7 @@ const contentRequest = (async () => {
 return { kind: "customer" as const, state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, workOrderEnabled, activationEnabled };
 })();
 const [health, settings, content] = await Promise.all([healthRequest, pendingSettings, contentRequest]);
-return { deliveryPaused:isSystemLineDeliveryPaused(),deliveryResumeAt:lineDeliveryResumeAt()?.toISOString()??null, module: "steamfoot" as const, actorId, storeId, readOnly, params, plan, activeTab, customerSection, workOrdersEnabled, previewBlocked, health, quotaEmail: settings[1], content };
+return { deliveryPaused:isSystemLineDeliveryPaused(),deliveryResumeAt:lineDeliveryResumeAt()?.toISOString()??null, module: "steamfoot" as const, actorId, storeId, readOnly, hqMaintainer, params, plan, activeTab, customerSection, workOrdersEnabled, previewBlocked, health, quotaEmail: settings[1], content };
 } finally { timing.finish(); }
 }
 export type SteamReminderData = Awaited<ReturnType<typeof readSteamReminderPanel>>;
@@ -123,7 +123,7 @@ return {kind: "coach" as const, initial: Object.fromEntries(COACH_NOTICE_KINDS.m
       const [setting, expiry, plans, care, careStore, careLogs, map, workOrderEnabled, activationEnabled] = await timing.measure("customer-data", () => Promise.all([
         getCourseReminderSetting(),
         getCourseExpiryReminderSetting(),
-        getCoursePlanReminderSettings(),
+        getCoursePlanReminderWorkspace(),
         prisma.trialCareSetting.findUnique({where:{storeId}}),
         prisma.store.findUniqueOrThrow({where:{id:storeId},select:{name:true}}),
         prisma.trialCareLog.findMany({where:{storeId,module:"COURSE"},orderBy:{createdAt:"desc"},take:50,include:{customer:{select:{name:true}}}}),

@@ -14,6 +14,7 @@ import {trialCareRulesSchema,trialCareDueAt,trialCareSkipReason,renderTrialCareB
 import {deliverCourseCardNotification} from "@/server/services/course-card-notification-delivery";
 import {LINE_CARD_COLORS,LINE_CARD_STYLES} from "@/lib/line-card-theme";
 import type {LineMessage} from "@/lib/line";
+import {readPlanReminderConfig} from "@/server/services/plan-reminder-config";
 
 type Store={id:string;name:string;slug:string};
 type Person={id:string;name:string;lineUserId:string|null;lineLinkStatus:string};
@@ -65,6 +66,10 @@ async function runPlans(store:Store,now:Date,result:Summary) {
   const plans=await beautyPrisma.beautyPlan.findMany({where:{storeId:store.id,active:true}});
   const enabled=plans.filter(p=>p.lowBalanceEnabled||(p.expiryReminder as {enabled?:boolean})?.enabled===true);
   if(!enabled.length)return;
+  // A low-balance rule switched on or raised from the reminder center only covers balances that change afterwards.
+  // Fail closed for low-balance only: an unreadable/invalid config must not reopen backlog sends.
+  let balanceSince:Record<string,string>={},balanceBlocked=false;
+  try{const stored=await readPlanReminderConfig(prisma,store.id,"beauty");balanceSince=stored.config.balanceSince;balanceBlocked=stored.invalid;}catch{balanceBlocked=true;}
   const cards=await beautyPrisma.beautyCard.findMany({where:{storeId:store.id,planId:{in:enabled.map(p=>p.id)},closedAt:null,expiresAt:{gt:now}}});
   for(const candidate of cards) {
     const plan=enabled.find(p=>p.id===candidate.planId)!;
@@ -73,7 +78,10 @@ async function runPlans(store:Store,now:Date,result:Summary) {
       if(activatedAt&&kind.startsWith("PLAN_EXPIRY")&&parseTaipeiDateTime(toLocalDateStr(now),"18:00")!<activatedAt)continue;
       // Existing balances do not enroll on global enable. A new grant/use or
       // other ledger change after activation starts the current balance journey.
-      if(activatedAt&&!kind.startsWith("PLAN_EXPIRY")&&!await beautyPrisma.beautyLedger.findFirst({where:{storeId:store.id,cardId:candidate.id,createdAt:{gte:activatedAt}},select:{id:true}}))continue;
+      if(balanceBlocked&&!kind.startsWith("PLAN_EXPIRY"))continue;
+      const ruleSince=balanceSince[plan.id]?new Date(balanceSince[plan.id]):null;
+      const balanceStart=activatedAt&&ruleSince?(ruleSince>activatedAt?ruleSince:activatedAt):activatedAt??ruleSince;
+      if(balanceStart&&!kind.startsWith("PLAN_EXPIRY")&&!await beautyPrisma.beautyLedger.findFirst({where:{storeId:store.id,cardId:candidate.id,createdAt:{gte:balanceStart}},select:{id:true}}))continue;
       const id=beautyCareId(store.id,customerId,kind.startsWith("PLAN_EXPIRY")?`${candidate.id}:${toLocalDateStr(candidate.expiresAt)}`:candidate.id,kind);
       try {
         const status=await prisma.$transaction(async tx=>{

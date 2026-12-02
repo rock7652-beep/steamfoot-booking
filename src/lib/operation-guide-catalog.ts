@@ -1196,17 +1196,18 @@ export const additionalGuides: OperationGuide[] = [
     "steps": [
       "開啟提醒管理；桌機在設定側邊面板、手機在滿版面板操作。",
       "選顧客通知、店長通知或技師／老師／教練通知（依模組與門市稱呼顯示）；發送紀錄位於右側。顧客通知直接列出預約、關懷、方案，工單開通時才顯示取件提醒。",
-      "店長通知先選「通知收件人」，再調整這位人員的個別開關；各列可展開預覽。開關各自儲存，數位管家不受個人 LINE 偏好影響。顧客通知一次展開一列，切換時保留草稿；文字須儲存才生效，取消會還原。實際發送結果另從發送紀錄查。"
+      "店長通知先選「通知收件人」，再調整這位人員的個別開關；各列只顯示名稱、說明與開關。開關各自儲存，數位管家不受個人 LINE 偏好影響。顧客通知一次展開一列，切換時保留草稿；文字須儲存才生效，取消會還原。實際發送結果另從發送紀錄查。"
     ],
-    "important": "顧客與店長是不同收件對象；開啟前先核對。預覽按鈕不跳轉業務操作、不發 LINE，不需為了看樣式建立真實預約或收款。",
+    "important": "顧客與店長是不同收件對象；開啟前先核對。店長通知不提供卡片預覽，切換開關也不發 LINE；不要為測試通知建立真實預約或收款，實際結果以發送紀錄核對。",
     "success": "各分頁的設定符合預期。",
-    "keywords": "LINE 通知 開關 提醒 設定側邊面板 顧客提醒 店長通知 工單待取件 發送紀錄 提醒類型 下拉選單 預約前 體驗後 方案使用 查看訊息預覽 通知類型 通知分類 設定提醒 收合 精簡列 Email 額度 Flex 示範資料 9種",
+    "keywords": "LINE 通知 開關 提醒 設定側邊面板 顧客提醒 店長通知 通知收件人 個別開關 工單待取件 發送紀錄 提醒類型 預約前 體驗後 方案使用 通知分類 設定提醒 收合 精簡列 Email 額度 Flex",
     "details": [
       planActivationGuideDetail,
+      "舊版文字模板與手動測試工具由總部維護，門市後台不提供入口；既有規則與發送照常。進階區只顯示 LINE 連線與用量。美業「本店 LINE 通知」是顧客、店長與技師通知的共用開關，說明直接寫在該列。",
       "編輯列收合時會保留草稿；切換分頁或關閉面板前，請先儲存需要保留的內容。正在儲存時，切換或關閉會先阻擋。一般表單依序送出；店長通知的不同個別開關各自儲存，只鎖定正在處理的同一項。若失敗會保留未送出的畫面值並顯示錯誤，不要把畫面切換當成成功。顯示摘要不等於已送出任何通知。",
-      "蒸足的店長預覽列出 11 種示範：當日新預約、新體驗預約、VIP 續購需求、數位管家新名單、要求真人客服、顧客需求（AI 轉達）、真人客服催辦、待確認付款、服務未完成、每日待辦摘要、AI 數位店長日報。實際發送仍依門市業務事件與收件人偏好，不會因切換預覽而啟用。「AI 數位店長日報」只在已啟用 AI 數位管家的門市出現，預設關閉，已綁定 LINE 的收件人直接開啟即可，不需另外確認；日報內容依「開啟者」本人的後台權限，每次發送前重新核對，開啟者停用或權限調整後跟著變更。含營收時開關旁會顯示「包含營收」，開關說明也會註明依誰的權限。",
-      "預覽類型數不等於個別開關數；真人客服催辦與 AI 數位管家轉達的顧客需求（活動報名、特殊需求、退費或客訴等）共用「真人客服與顧客需求」開關，不另設開關。運動／音樂店長預覽是適用的 7 種，入口與差異見 C123。",
-      "預覽只供查看卡片內容與風格；實際 LINE 排版、門市及按鈕目的地仍須在 LINE 核對，不能以預覽代替送達驗收。",
+      "蒸足的店長通知涵蓋 11 種事件：當日新預約、新體驗預約、VIP 續購需求、數位管家新名單、要求真人客服、顧客需求（AI 轉達）、真人客服催辦、待確認付款、服務未完成、每日待辦摘要、AI 數位店長日報。實際發送依門市業務事件與收件人偏好。「AI 數位店長日報」只在已啟用 AI 數位管家的門市出現，預設關閉，已綁定 LINE 的收件人直接開啟即可，不需另外確認；日報內容依「開啟者」本人的後台權限，每次發送前重新核對，開啟者停用或權限調整後跟著變更。含營收時開關旁會顯示「包含營收」，開關說明也會註明依誰的權限。",
+      "事件數不等於個別開關數；真人客服催辦與 AI 數位管家轉達的顧客需求（活動報名、特殊需求、退費或客訴等）共用「真人客服與顧客需求」開關，不另設開關。運動／音樂店長通知適用其中 7 種，入口與差異見 C123。",
+      "店長通知列不提供卡片預覽；實際 LINE 排版、門市及按鈕目的地須在 LINE 核對，送達以發送紀錄為準。",
       "店長通知的進階區另有 LINE 額度 Email 通知；它寄給本店啟用中老闆的登入信箱，與下方店長 LINE 綁定及個別提醒開關不同，操作見 F13。",
       "切換提醒分頁只讀該分頁需要的資料；畫面保留讀取回饋，關閉設定視窗會回原設定位置，不必等待整個後台重新載入。空白或讀取中不代表設定被刪除。"
     ],
@@ -1220,7 +1221,6 @@ export const additionalGuides: OperationGuide[] = [
       "src/app/(dashboard)/dashboard/reminders/page.tsx",
       "src/app/(dashboard)/dashboard/reminders/trial-care-card.tsx",
       "src/app/(dashboard)/dashboard/reminders/line-notification-recipients-card.tsx",
-      "src/app/(dashboard)/dashboard/reminders/manager-notification-preview.tsx",
       "src/lib/manager-notification-preview.ts",
       "src/lib/manager-notification-preferences.ts",
       "src/app/(dashboard)/dashboard/reminders/reminder-section-picker.tsx",
@@ -1240,14 +1240,14 @@ export const additionalGuides: OperationGuide[] = [
     "steps": [
       "在店長通知找到正確收件人，確認 LINE 已綁定並開啟「接收 LINE 通知」。",
       "選擇「通知收件人」，核對這位人員的「當日新預約」開關；變更後等待「已儲存」。",
-      "要看卡片樣式時展開「當日新預約」列的「預覽」；實際發送結果從發送紀錄核對。"
+      "店長通知列不提供卡片預覽；實際發送結果從發送紀錄核對。"
     ],
-    "important": "接收人需完成本店 LINE 綁定；示範預覽不發送通知，也不能測試綁定或送達，不要為看樣式新增真實預約。",
+    "important": "接收人需完成本店 LINE 綁定；切換開關不發送通知，也不能測試綁定或送達，不要為測試通知新增真實預約。",
     "success": "開關與收件人正確，能追查通知結果。",
-    "keywords": "當天 臨時預約 店長通知 當日新預約 查看訊息預覽 通知類型 Flex 示範資料",
+    "keywords": "當天 臨時預約 店長通知 當日新預約 通知收件人 發送紀錄 Flex",
     "details": [
-      "新版當日新預約店長通知使用 Flex 卡片。預覽按鈕僅展示，不會跳轉；實際卡片需另核對正確門市與預約連結。",
-      "預覽不改變觸發規則。此當日通知針對蒸足顧客自行預約今天的服務；共用預覽不代表各模組都會發送。課程店另有自己的當日新預約通知，設定入口見 C123。開啟設定不會把任意舊預約重新發送。"
+      "新版當日新預約店長通知使用 Flex 卡片；實際卡片需在 LINE 核對正確門市與預約連結。",
+      "卡片樣式不改變觸發規則。此當日通知針對蒸足顧客自行預約今天的服務；共用的店長通知設定不代表各模組都會發送。課程店另有自己的當日新預約通知，設定入口見 C123。開啟設定不會把任意舊預約重新發送。"
     ],
     "modules": [
       "steamfoot",
@@ -1258,7 +1258,6 @@ export const additionalGuides: OperationGuide[] = [
     "sources": [
       "src/app/(dashboard)/dashboard/reminders/page.tsx",
       "src/app/(dashboard)/dashboard/reminders/line-notification-recipients-card.tsx",
-      "src/app/(dashboard)/dashboard/reminders/manager-notification-preview.tsx",
       "src/lib/manager-notification-preferences.ts",
       "src/server/services/same-day-booking-manager-notification.ts",
       "src/server/services/manager-notification-delivery.ts"
@@ -1278,13 +1277,13 @@ export const additionalGuides: OperationGuide[] = [
       "核對正確門市、通知規則、發送時間及收件身分；店長通知再查該收件人的 LINE 綁定、接收總開關與個別偏好。",
       "若失敗，保留原因，檢查綁定與官方帳號狀態後處理；收到 LINE 額度 Email 時，另確認是分店或共用 LINE、剩餘額度及每日失敗摘要。"
     ],
-    "important": "沒有紀錄與發送失敗不是同一件事；不要直接重複發送。預覽看起來正確或發送紀錄顯示成功，不代表本人已在 LINE 看見或點過連結。",
+    "important": "沒有紀錄與發送失敗不是同一件事；不要直接重複發送。發送紀錄顯示成功，不代表本人已在 LINE 看見或點過連結。",
     "success": "",
     "keywords": "收不到 漏發 失敗 紀錄 體驗預約 通知尚未完成 LINE 額度 Email 80% 95% 用完 每日失敗摘要 共用LINE 分店LINE 通知已連結 店長 Flex 文字 重試 保存卡片 收件人偏好 登入前持續有效 撤銷登入授權 會員登入待確認 確認通知連結 允許重新登入 LINE 通知設定完成 簡短回覆",
     "details": [
       "新版店長自動通知的 9 種店務事件使用 Flex 卡片；系統重試沿用該次已保存的卡片內容。舊紀錄若沒有保存卡片，仍以原文字重試，所以舊通知顯示文字不一定是異常。",
       "上述卡片範圍是當日新預約、新體驗預約、VIP 續購需求、數位管家新名單、真人客服要求與催辦、待確認付款、服務未完成／出席待處理及每日待辦。週報、LINE 綁定回覆與顧客手動訊息不在此範圍；原觸發規則不因卡片樣式改變。",
-      "課程顧客收到的改期、取消、確認會到與續購提醒是另一種用途，請看 C167；不要拿店長示範卡片測試顧客操作。",
+      "課程顧客收到的改期、取消、確認會到與續購提醒是另一種用途，請看 C167；不要拿店長通知測試顧客操作。",
       "公開體驗完成頁的「體驗預約成功」與 LINE 通知狀態是兩件事。若預約已成功但通知尚未完成，不要重複預約；先依 F12 核對完成頁顯示的狀態。",
       "加入官方 LINE、送出電話或開啟設定連結都不等於通知已成功。以完成頁的「LINE 通知已連結」、LINE 回覆「通知設定完成」及後續發送紀錄分別核對。",
       "通知設定完成不代表會員已能登入。蒸足顧客登入時若出現確認碼，請在顧客資料的「本店會員與 LINE」核對本人、手機及同一組確認碼，再按「已核對本人與確認碼，允許重新登入」。請顧客重新進入會員專區完成登入；後台顯示已授權時，仍不代表顧客已登入。",
@@ -1313,7 +1312,6 @@ export const additionalGuides: OperationGuide[] = [
       "src/server/services/configured-course-line-webhook.ts",
       "src/server/services/manager-notification-delivery.ts",
       "src/lib/manager-notification-preferences.ts",
-      "src/app/(dashboard)/dashboard/reminders/manager-notification-preview.tsx",
       "docs/manager-line-flex-inventory.md",
       "src/components/admin/store-member-connection-panel.tsx",
       "src/server/services/liff-login-recovery.ts",
