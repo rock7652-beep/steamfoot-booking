@@ -34,5 +34,9 @@ describe("daily action digest source contract", () => {
     expect(route).toContain("Unauthorized");
     expect(service).toContain("for (const store of stores)");
     expect(service).toContain("[DailyActionDigest] store failed");
+    // AI 數位店長日報 is its own notification; its delivery failures count in the cron result (Codex P2).
+    expect(service).toContain('type: "STORE_MANAGER_REPORT"');
+    expect(service).toContain("if (await sendStoreManagerReport(store.id, store.slug, todayTW, now)) result.failed += 1;");
+    expect(service).toContain('delivery.status === "failed" || (delivery.status === "sent" && delivery.failedCount > 0)');
   });
 });

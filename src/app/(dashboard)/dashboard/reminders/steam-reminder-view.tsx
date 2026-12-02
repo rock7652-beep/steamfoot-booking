@@ -27,9 +27,9 @@ export function SteamReminderView({ data }: { data: SteamReminderData }) {
   const enabled = true;
   let content;
   if (data.content.kind === "manager") {
-    const { recipients } = data.content;
+    const { recipients, managerReport } = data.content;
     content = (
-      <LineNotificationRecipientsCard storeId={storeId} key={storeId} recipients={recipients} readOnly={data.readOnly} showHeading={false} />
+      <LineNotificationRecipientsCard storeId={storeId} key={storeId} recipients={recipients} readOnly={data.readOnly} showHeading={false} managerReport={managerReport} />
     );
   } else if (data.content.kind === "logs") {
     content = (

@@ -57,10 +57,10 @@ export async function listNotificationCenterLogs(
   // Stored daily digests carry the report as rendered for their own recipient; another viewer sees it only within
   // their own report permissions (Codex P1).
   const page30 = rows.slice(0, 30);
-  if (page30.some((row) => row.type === "DAILY_ACTION_DIGEST" && row.body?.includes("AI 數位店長日報"))) {
+  if (page30.some((row) => (row.type === "DAILY_ACTION_DIGEST" || row.type === "STORE_MANAGER_REPORT") && row.body?.includes("AI 數位店長日報"))) {
     const { staffReportView, redactStoreManagerReport } = await import("@/server/services/store-manager-report");
     const view = await staffReportView(storeId, { id: user.staffId ?? null, role: user.role });
-    for (const row of page30) if (row.type === "DAILY_ACTION_DIGEST" && row.body) row.body = redactStoreManagerReport(row.body, view);
+    for (const row of page30) if ((row.type === "DAILY_ACTION_DIGEST" || row.type === "STORE_MANAGER_REPORT") && row.body) row.body = redactStoreManagerReport(row.body, view);
   }
   return {
     rows: page30,

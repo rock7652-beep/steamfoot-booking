@@ -16,14 +16,14 @@ const course: GuideAccess = { ...steam, module: "course" };
 const contents = (id: string) => JSON.stringify(guide(id));
 
 describe("merged notification and HQ audit guide corrections", () => {
-  it("documents the actual ten (steamfoot) and seven (course) fictional manager preview types", () => {
+  it("documents the actual eleven (steamfoot) and seven (course) fictional manager preview types", () => {
     const standardSamples = managerNotificationPreviewSamples();
     const courseSamples = managerNotificationPreviewSamples(true);
-    expect(standardSamples).toHaveLength(10);
+    expect(standardSamples).toHaveLength(11);
     expect(courseSamples).toHaveLength(7);
     for (const sample of standardSamples) expect(contents("F01")).toContain(sample.label);
     for (const sample of courseSamples) expect(contents("C123")).toContain(sample.label);
-    expect(contents("F01")).toContain("10 種");
+    expect(contents("F01")).toContain("11 種");
     expect(contents("C123")).toContain("7 種");
     expect(contents("C123")).toContain("不含蒸足新體驗預約與 VIP 續購需求");
     expect(contents("F01")).toContain("共用「真人客服與顧客需求」開關，不另設開關");
@@ -50,8 +50,8 @@ describe("merged notification and HQ audit guide corrections", () => {
 
   it("explains saved Flex versus legacy text retries without widening the scope", () => {
     // 9 existing types + AI_BUTLER_BOOKING_CHANGE (store AI work) + CUSTOMER_REQUEST (needs the AI relays),
-    // both on the same recipients and preference as human support.
-    expect(Object.keys(MANAGER_EVENT_PREFERENCE)).toHaveLength(11);
+    // both on the same recipients and preference as human support, + STORE_MANAGER_REPORT (its own preference).
+    expect(Object.keys(MANAGER_EVENT_PREFERENCE)).toHaveLength(12);
     expect(guide("F04").details.join(" ")).toContain("重試沿用該次已保存的卡片內容");
     expect(guide("F04").details.join(" ")).toContain("仍以原文字重試");
     expect(guide("F04").details.join(" ")).toContain("週報、LINE 綁定回覆與顧客手動訊息不在此範圍");

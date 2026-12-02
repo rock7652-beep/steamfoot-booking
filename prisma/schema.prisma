@@ -774,6 +774,11 @@ model Store {
 
 model StoreLineNotificationRecipient {
   preferences           Json      @default("{}")
+  /// The back-office staff member this LINE belongs to: confirmed only when the code that staff member generated
+  /// was sent from this LINE (AI 數位店長日報 follows this staff member's own permissions).
+  staffId               String?
+  /// The staff member who generated the current binding code (promoted to staffId when the code is used).
+  bindingStaffId        String?
   legacyStaffId         String?
   sameDayBookingEnabled Boolean   @default(false)
   id                    String    @id @default(cuid())

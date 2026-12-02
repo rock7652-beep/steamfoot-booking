@@ -114,11 +114,17 @@ type StoreManagerNotificationEvent =
       incompleteServiceCount: number;
       waitingSupportCount?: number;
       waitingSupportDetails?: Array<{ name: string; provider: string | null; lastMessageAt: Date | null }>;
+    }
+  | {
       /**
-       * AI 數位店長 1.0: the read-only operations report (stores whose store AI is live). Never part of the shared
-       * message: each recipient gets only the sections their own role and permissions allow.
+       * AI 數位店長日報 (its own preference, default off). Never a shared message: each recipient gets only the sections
+       * their own back-office account's permissions allow, and a recipient without a confirmed account gets nothing.
        */
-      managerReport?: StoreManagerReport;
+      type: "STORE_MANAGER_REPORT";
+      eventKey: string;
+      storeId: string;
+      storeSlug: string;
+      report: StoreManagerReport;
     };
 
 export type { ManagerDeliveryResult as StoreManagerNotificationResult } from "./manager-notification-delivery";
@@ -164,7 +170,7 @@ function bookingUrl(storeSlug: string, bookingId: string): string {
 
 export function buildStoreManagerNotificationMessage(
   event: StoreManagerNotificationEvent & {eventCreatedAt?:Date},
-  /** The report lines this recipient may see (DAILY_ACTION_DIGEST only); the shared message has none. */
+  /** The report lines this recipient may see (STORE_MANAGER_REPORT only). */
   reportLines: string[] = [],
 ): Extract<LineMessage, { type: "text" }>[] {
   switch (event.type) {
@@ -309,13 +315,14 @@ export function buildStoreManagerNotificationMessage(
         lines.push(`・${item.name}｜${providerNotificationLabel(item.provider)}｜想找真人客服${item.lastMessageAt ? `｜${item.lastMessageAt.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}` : ""}`);
       }
       if (total > 0) lines.push("", `共 ${total} 件待處理`);
-      // Sent only because of the report (no to-dos) but nothing in it is visible to this recipient: nothing to send.
-      if (total === 0 && event.managerReport && !reportLines.length) return [];
-      if (reportLines.length) lines.push("", ...reportLines);
       if (waitingSupportCount > 0) lines.push(``, `前往接手客服：${waitingHumanSupportUrl(event.storeSlug)}`);
       else lines.push("", `前往後台：${managerUrl(event.storeSlug, event.course ? "/courses" : "")}`);
       return [{ type: "text", text: lines.join("\n") }];
     }
+
+    case "STORE_MANAGER_REPORT":
+      // Nothing visible to this recipient: nothing is sent.
+      return reportLines.length ? [{ type: "text", text: [...reportLines, "", `前往後台：${managerUrl(event.storeSlug, "")}`].join("\n") }] : [];
   }
 }
 
@@ -335,12 +342,11 @@ export async function notifyStoreManagerOnLine(
     eventCreatedAt:event.eventCreatedAt,
     sameDayTrial: event.type === "PUBLIC_TRIAL_BOOKING_CREATED" && event.bookingDate === toLocalDateStr(),
     messages: buildStoreManagerNotificationMessage(event),
-    ...(event.type === "DAILY_ACTION_DIGEST" && event.managerReport ? { messagesFor: async (recipient: { lineUserId: string; legacyStaffId: string | null }) => {
-      const report = event.managerReport!;
+    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null }) => {
       const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
-      // An unidentified recipient, or one whose permissions cannot be read, gets no operations data at all.
+      // A recipient without a confirmed back-office account, or whose permissions cannot be read, gets nothing.
       const view = await recipientReportView(event.storeId, recipient).catch(() => null);
-      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(report, view) : []);
+      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view) : []);
     } } : {}),
   });
 }

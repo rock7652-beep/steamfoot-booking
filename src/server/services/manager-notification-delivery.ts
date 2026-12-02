@@ -122,7 +122,7 @@ export async function deliverManagerNotification(input: {
    * Content that depends on who receives it (e.g. the daily report under each recipient's own permissions).
    * Resolved per recipient before the payload is persisted; null (or a failure) keeps `messages`, [] skips the recipient.
    */
-  messagesFor?: (recipient: { id: string; lineUserId: string; legacyStaffId: string | null }) => Promise<{ type: "text"; text: string }[] | null>;
+  messagesFor?: (recipient: { id: string; lineUserId: string; staffId: string | null; legacyStaffId: string | null }) => Promise<{ type: "text"; text: string }[] | null>;
 }): Promise<ManagerDeliveryResult> {
   try {
     const key = MANAGER_EVENT_PREFERENCE[input.type];
@@ -183,7 +183,7 @@ export async function deliverManagerNotification(input: {
       // A failed per-recipient render falls back to the shared messages (which carry no recipient-specific content);
       // an empty render means there is nothing for this recipient.
       const messages = input.messagesFor
-        ? (await input.messagesFor({ id: current.id, lineUserId: current.lineUserId, legacyStaffId: current.legacyStaffId }).catch((error) => {
+        ? (await input.messagesFor({ id: current.id, lineUserId: current.lineUserId, staffId: current.staffId, legacyStaffId: current.legacyStaffId }).catch((error) => {
             console.error("[ManagerNotification] per-recipient content failed", { storeId: input.storeId, type: input.type, error: error instanceof Error ? error.message : "Unknown error" });
             return null;
           })) ?? input.messages

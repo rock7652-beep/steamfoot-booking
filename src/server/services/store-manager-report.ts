@@ -123,19 +123,18 @@ export function attentionItems(r: StoreManagerReport, view: ReportView = FULL_VI
 const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: true };
 
 /**
- * The recipient's own back-office identity: the staff member the recipient was set up for, or the one active staff
- * member of this store whose LINE login is this recipient. Anything else (not found, another store, inactive, or
- * more than one match) is unknown, and an unknown recipient gets no report at all.
+ * The recipient's own back-office account: confirmed when that staff member's own binding code was sent from this LINE
+ * (staffId), or the staff member a legacy recipient was migrated from. It must be an active staff member of this store.
+ * A LINE Login account is never matched: LINE gives the Login and Messaging channels different user ids. Anything else
+ * is unknown, and an unknown recipient gets no report at all.
  */
-export async function recipientReportView(storeId: string, recipient: { lineUserId: string; legacyStaffId: string | null },
+export async function recipientReportView(storeId: string, recipient: { staffId: string | null; legacyStaffId: string | null },
   database = prisma, check: typeof checkPermission = checkPermission): Promise<ReportView | null> {
-  const select = { id: true, storeId: true, status: true, user: { select: { role: true } } } as const;
-  const candidates = recipient.legacyStaffId
-    ? await database.staff.findMany({ where: { id: recipient.legacyStaffId, storeId, status: "ACTIVE" }, select, take: 2 })
-    : await database.staff.findMany({ where: { storeId, status: "ACTIVE",
-        user: { accounts: { some: { provider: "line", providerAccountId: recipient.lineUserId } } } }, select, take: 2 });
-  if (candidates.length !== 1) return null;
-  return staffReportView(storeId, { id: candidates[0].id, role: candidates[0].user.role }, check);
+  const staffId = recipient.staffId ?? recipient.legacyStaffId;
+  if (!staffId) return null;
+  const staff = await database.staff.findFirst({ where: { id: staffId, storeId, status: "ACTIVE" }, select: { id: true, user: { select: { role: true } } } });
+  if (!staff) return null;
+  return staffReportView(storeId, { id: staff.id, role: staff.user.role }, check);
 }
 
 /** The report sections one back-office user may see in this store, from their existing role and permissions. */
