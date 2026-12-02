@@ -129,8 +129,11 @@ export type { CronRunStatus };
 export function computeRetryStatus(
   result: { total: number; sent: number; failed: number } | null,
   errorMessage: string | null,
+  failedStores = 0,
 ): CronRunStatus {
   if (errorMessage) return "FAILED";
+  // An isolated per-store course batch failure must stay visible even with no messages.
+  if (failedStores > 0) return "PARTIAL";
   if (!result || result.total === 0) return "OK_EMPTY";
   if (result.failed > 0) return "PARTIAL";
   return "OK";

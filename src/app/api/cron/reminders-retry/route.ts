@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { runReminders } from "@/server/reminder-engine";
 import { prisma } from "@/lib/db";
 import { CronRunStatus } from "@prisma/client";
+import { courseStoreFailureMessage, type CourseReminderSummary } from "@/server/services/course-reminder-store-isolation";
 import {
   decideReminderRetry,
   computeRetryStatus,
@@ -72,7 +73,7 @@ export async function GET(request: NextRequest) {
 
   let reminderResult: Awaited<ReturnType<typeof runReminders>> | null = null;
   let errorMessage: string | null = null;
-  let courseResult: {total:number;sent:number;skipped:number;failed:number} | null = null;
+  let courseResult: CourseReminderSummary | null = null;
 
   try {
     console.log(
@@ -98,7 +99,7 @@ export async function GET(request: NextRequest) {
   }
 
   // Finalize — 無論成功失敗都更新該 row 的 status + summary
-  const terminalStatus = computeRetryStatus(reminderResult, errorMessage);
+  const terminalStatus = computeRetryStatus(reminderResult, errorMessage, courseResult?.failedStores ?? 0);
   const summary: Record<string, unknown> = {
     retryOf: decision.retryOf,
     retryReason: decision.reason,
@@ -115,7 +116,7 @@ export async function GET(request: NextRequest) {
     skipped: reminderResult?.skipped ?? null,
     failed: reminderResult?.failed ?? null,
     summary,
-    errorMessage,
+    errorMessage: errorMessage ?? courseStoreFailureMessage(courseResult),
   });
 
   // 同主 cron 的 hardening 哲學：engine throw → 500，讓 Vercel cron history 紅燈
