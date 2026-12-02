@@ -1326,3 +1326,10 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - 本機 PostgreSQL 實測（五位接收者）：店主（店員紀錄）收到完整日報；店長（LINE 登入、有預約與交易權限）只收到預約、需求區塊；無權限店員、不明 LINE 使用者、指向他店店員的接收者只收到原待辦通知；沒有待辦時，後三者不收到任何訊息。
   - Codex 審查（`18d5719`）兩項 P1 已修正：提醒中心通知紀錄依查閱者權限隱藏他人日報；失敗重試改送依當下權限重新產生的內容（本機 PostgreSQL 實測：店主降為店長後重試，送出內容不含營收；未修正版本此測試失敗）。
 
+
+## 2026-12-02：D 顧客記憶正式 Migration（#1658，版本 `d1bc9fd`）
+- 依使用者授權，正式資料庫 `qijlnhtpbintanzpxkvf` 僅套用 `20261202120000_store_ai_customer_memory`；SQL 與 `_prisma_migrations` 單筆登記在同一交易（checksum `b422a803…dc7c4`，與 PR 版本檔案 sha256 一致，履歷 171 → 172，activeFailures 0）。未夾帶其他 Migration，未修改既有顧客資料（Customer 864 筆不變）。
+- 前檢：目標表／約束／履歷均不存在；`Customer(id, storeId)` 唯一索引存在（複合 FK 目標），無孤兒顧客。
+- 驗收（唯讀連接器 `supabase_read_only_user`）：12 欄、PK、Store FK 與 Customer 複合 FK（皆 CASCADE）、key／status／revision／value 四個 CHECK、`(storeId, customerId, key)` 唯一索引與 `expiresAt` 索引；RLS 開啟，ACL 僅 postgres，anon／authenticated／service_role 無權限；0 筆。
+- 回復方案：新表為純新增，應用尚未寫入前可 `DROP TABLE "StoreAiCustomerMemory"` 並刪除本筆 `_prisma_migrations` 紀錄；已有記憶資料後先停用 D 功能再評估。
+- 後續：合併、正式部署與 Promote 由 GPT 接續。日報設定維持獨立支線。
