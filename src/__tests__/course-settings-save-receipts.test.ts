@@ -1,3 +1,4 @@
+vi.mock("@/server/services/recalculate-course-plan-prices",()=>({recalculateCoursePlanPrices:vi.fn()}));
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({access:vi.fn(),transaction:vi.fn(),template:vi.fn(),createTemplate:vi.fn(),updateTemplate:vi.fn(),room:vi.fn(),updateRoom:vi.fn(),roomUse:vi.fn(),duration:vi.fn(),plan:vi.fn(),createPlan:vi.fn(),updatePlan:vi.fn(),revalidate:vi.fn(),music:vi.fn(),term:vi.fn(),templateList:vi.fn()}));
 vi.mock("@/lib/auth",()=>({auth:vi.fn()}));

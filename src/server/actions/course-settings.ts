@@ -162,8 +162,10 @@ export async function saveMusicTrialFeeBasis(input:unknown) {
         await tx.courseBookingRule.upsert({where:{storeId},create:{storeId,musicTrialFeeBasis:d.basis},update:{musicTrialFeeBasis:d.basis}});
       }
       const recalculation=await recalculateCourseTrialFees(tx,storeId,d.basis);
+      const {refreshCourseSettlementMonths}=await import("@/server/services/course-financial-recalculation");
+      await refreshCourseSettlementMonths(tx,{storeId,userId:user.id},recalculation.months,"修改體驗拆帳基準後重算月結");
       if(before!==d.basis || recalculation.updated){
-        await enqueueOperationAudit({actorUserId:user.id,actorNameSnapshot:user.name,storeId,module:'COURSE',targetType:'CourseBookingRule',targetId:storeId,action:'UPDATE',summary:'儲存體驗課拆帳基準並重算未確認課次',before:{basis:before},after:{basis:d.basis,recalculation}},tx);
+        await enqueueOperationAudit({actorUserId:user.id,actorNameSnapshot:user.name,storeId,module:'COURSE',targetType:'CourseBookingRule',targetId:storeId,action:'UPDATE',summary:'儲存體驗課拆帳基準並重算相關課次與月結',before:{basis:before},after:{basis:d.basis,recalculation}},tx);
       }
       return {basis:d.basis,recalculation};
     });

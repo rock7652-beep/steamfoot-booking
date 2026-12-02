@@ -37,3 +37,17 @@ it("keeps the reason required for metadata corrections",async()=>{
   expect(await editCoursePurchase({purchaseId:"purchase",note:"備註",revenueStaffId:null})).toMatchObject({success:false});
   expect(m.edit).not.toHaveBeenCalled();
 });
+
+it('requires the existing sensitive transaction permission before correcting an amount',async()=>{
+ m.permission.mockImplementation(async permission=>{if(permission==='transaction.void')throw Error('尚未授權更正金額');});
+ const result=await editCoursePurchase({purchaseId:'order',reason:'輸入錯誤',note:'',revenueStaffId:null,price:7000,expectedPrice:8000});
+ expect(result.success).toBe(false);
+ expect(m.transaction).not.toHaveBeenCalled();
+ expect(m.edit).not.toHaveBeenCalled();
+});
+it('passes the original amount and selected receipt into the same locked correction',async()=>{
+ const result=await editCoursePurchase({purchaseId:'order',reason:'輸入錯誤',note:'',revenueStaffId:null,price:7000,expectedPrice:8000,receiptId:'receipt'});
+ expect(result.success).toBe(true);
+ expect(m.permission).toHaveBeenCalledWith('transaction.void');
+ expect(m.edit).toHaveBeenCalledWith('locked-tx',{storeId:'own-store',userId:'manager'},expect.objectContaining({price:7000,expectedPrice:8000,receiptId:'receipt'}));
+});

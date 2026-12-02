@@ -21,6 +21,7 @@ export const SHARED_TRIAL_FEE_PREVIEW_BRANCH = "fix/course-trial-basis-fitness-2
 export const RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH = "fix/trial-fee-recalculate-open-months";
 export const MUSIC_TRIAL_FEE_PREVIEW_BRANCH = "feat/music-trial-fee-basis-20261130";
 const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
+  "fix/financial-history-recalculation-20261203",
   "fix/course-expiry-preview-units-20261202",
   SHARED_TRIAL_FEE_PREVIEW_BRANCH,
   RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH,

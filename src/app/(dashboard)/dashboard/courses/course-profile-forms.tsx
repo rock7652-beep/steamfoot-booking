@@ -333,8 +333,8 @@ export function CoursePlanDraftForm({catalog:source,subjectLabel="教學項目",
                 {!music&&profitEnabled&&<>
                 <details name="fitness-plan-sections" className="sm:col-span-2"><summary className="min-h-11 cursor-pointer border-t border-earth-100 py-2 text-sm">更多設定</summary><fieldset className="flex flex-wrap items-end gap-4"><legend className="sr-only">方案使用方式</legend>{profitEnabled&&<label className="block max-w-xs text-sm">店家成本<input className={field} name="storeCost" type="number" min="0" required value={draft.values.storeCost} onChange={e=>draft.set("storeCost",e.target.value)}/></label>}{profitEnabled&&<p><span className="text-earth-500">預估利潤</span><strong className={`ml-2 ${estimatedProfit<0?"text-red-700":"text-primary-800"}`}>NT$ {estimatedProfit.toLocaleString("zh-TW")}</strong></p>}</fieldset></details>
                 </>}
-                {!music&&<p className="sm:col-span-2 text-sm text-earth-500">
-                  {source?"修改僅影響新購買；下架保留既有額度。":"金額、堂數與效期修改僅影響新購買；舊通用堂數卡依本收費勾選的教學項目使用。下架保留既有額度。"}
+                {<p className="sm:col-span-2 text-sm text-earth-500">
+                  {source?"修改僅影響新購買；下架保留既有額度。":"修改金額會同步重算既有交易、教師拆帳與月結。堂數與效期套用新購買。"}
                 </p>}
               </>}</fieldset></form>;
 }

@@ -1,3 +1,5 @@
+import {assertCourseFinancialPreview} from './course-preview-scope.mjs';
+assertCourseFinancialPreview(process.env);
 import {isIsolatedCourseConnection} from './course-preview-scope.mjs';
 
 // Bound this review branch to the existing isolated Vercel database.

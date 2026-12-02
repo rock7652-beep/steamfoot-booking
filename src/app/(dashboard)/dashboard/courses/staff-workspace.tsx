@@ -559,7 +559,7 @@ export function CourseStaffWorkspace({
               <div data-staff-tab="qualifications" hidden={tab!=="qualifications" || !coachEnabled} className="space-y-3">
                 <section className="space-y-2">
 
-                  {!music&&<div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium text-primary-900">{source?.compactServices?"服務與拆帳":feeEnabled?"授課課程／費用":"可教授課程"}</h3><span className="text-sm text-earth-500">{source?.compactServices?"新預約生效":"僅套用新課次"} · 已選 {qualificationIds.length} {source?.compactServices?"項":"門"}</span></div>}
+                  {!music&&<div className="flex flex-wrap items-center justify-between gap-2"><h3 className="font-medium text-primary-900">{source?.compactServices?"服務與拆帳":feeEnabled?"授課課程／費用":"可教授課程"}</h3><span className="text-sm text-earth-500">{source?.compactServices?"新預約生效":"儲存後重算相關課次與月結"} · 已選 {qualificationIds.length} {source?.compactServices?"項":"門"}</span></div>}
 
                   {!music && !sportsNative && feeEnabled && canEditFees && <label className="grid items-center gap-x-3 text-sm sm:grid-cols-[12rem_12rem_1fr]">預設授課費（元／堂）<input className={field} type="number" name="defaultClassFee" min="0" max="1000000" step="1" placeholder="未設定" defaultValue={person?.defaultClassFee??""} onChange={()=>{setDefaultFeeDirty(true);setTeachingDirty(true);}}/><span className="text-sm text-earth-500">留空沿用預設；0 不計費。</span></label>}
 

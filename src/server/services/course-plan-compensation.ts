@@ -1,6 +1,6 @@
 import 'server-only';
 import type {Prisma} from '../../../generated/course-client';
-/** Captured once with a new/reassigned class. Old classes never read live settings.
+/** Captured for new/reassigned classes and refreshed by an authorized financial settings save.
  * Per-plan keys prevent equal-priced plans from sharing an individual override.
  */
 export async function captureTeachingPlanFees(tx:Pick<Prisma.TransactionClient,'$executeRaw'>,storeId:string,sessionIds:string[]|null,requestKey:string|null=null){
@@ -11,6 +11,9 @@ export async function captureTeachingPlanFees(tx:Pick<Prisma.TransactionClient,'
  FROM "CourseSession" session, LATERAL (
   SELECT jsonb_object_agg(plan.id,COALESCE(
    settings."subjectRules"->('plan:'||plan.id),
+   settings."subjectRules"->teaching."musicSubjectId",
+   CASE WHEN settings."defaultRatio" IS NOT NULL THEN
+     jsonb_build_object('mode','SHARE','value',round((settings."defaultRatio"*100)::numeric,2)) END,
    item_default.rules->0,
    CASE WHEN plan."chargeSettings"->>'providerScope'='QUALIFIED' THEN NULL
     ELSE COALESCE(prior.rule->'tuitionRules'->plan."templateIds"[1],prior.rule - 'planRules' - 'planRuleVersion') END,

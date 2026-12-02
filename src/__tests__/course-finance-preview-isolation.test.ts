@@ -1,0 +1,10 @@
+import {readFileSync} from 'node:fs';
+import {expect,it} from 'vitest';
+import {assertCourseFinancialPreview} from '../../scripts/course-preview-scope.mjs';
+const branch='fix/financial-history-recalculation-20261203';
+const testUrl='postgresql://postgres.ttworfzgwejdeolegkxl:synthetic@aws-0-ap-northeast-1.pooler.supabase.com:5432/postgres';
+const valid={VERCEL:'1',VERCEL_ENV:'preview',VERCEL_GIT_COMMIT_REF:branch,DATABASE_URL:testUrl,DIRECT_URL:testUrl};
+it('permits the reviewed branch only with both isolated connections',()=>{expect(()=>assertCourseFinancialPreview(valid)).not.toThrow();});
+it.each([{VERCEL_ENV:'production'},{DATABASE_URL:'postgresql://postgres:synthetic@db.qijlnhtpbintanzpxkvf.supabase.co/postgres'},{DIRECT_URL:''},{VERCEL:'',VERCEL_GIT_COMMIT_REF:'',CF_PAGES_BRANCH:branch}])('rejects unverified execution targets %j',override=>{expect(()=>assertCourseFinancialPreview({...valid,...override})).toThrow('Preview');});
+it('leaves other branches under their own deployment checks',()=>{expect(()=>assertCourseFinancialPreview({...valid,VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'main'})).not.toThrow();});
+it('keeps automatic builds disabled while awaiting this version’s isolated review',()=>{expect(JSON.parse(readFileSync('vercel.json','utf8')).git.deploymentEnabled[branch]).toBe(false);});

@@ -9,13 +9,13 @@ beforeAll(async()=>{
  CREATE TABLE "CoursePointCard"("storeId" text,"planId" text,"templateIds" text[],"sportsSubjectId" text,"sportsSubjectIds" text[]);
  CREATE TABLE "CoursePointPlan"(id text,"storeId" text,"templateIds" text[],"sportsSubjectId" text,"sportsSubjectIds" text[],"chargeSettings" jsonb);
  CREATE TABLE "CourseCompensation"("storeId" text,"templateId" text,"staffId" text,rules jsonb);
- CREATE TABLE "CourseTeacherCompensationSetting"("storeId" text,"staffId" text,"subjectRules" jsonb);
+ CREATE TABLE "CourseTeacherCompensationSetting"("storeId" text,"staffId" text,"subjectRules" jsonb,"defaultRatio" numeric);
  CREATE TABLE "CourseSession"(id text,"storeId" text,"templateId" text,"coachId" text,"requestKey" text);
  CREATE TABLE "CourseCompensationSnapshot"("sessionId" text,"storeId" text,rule jsonb);
  INSERT INTO "CourseTemplate" VALUES('teaching:A','s','A'),('subject_schedule_A','s','A'),('tuition','s','A'),('teaching:B','s','B'),('subject_schedule_B','s','B');
  INSERT INTO "CoursePointPlan" VALUES('A1','s',ARRAY['tuition'],NULL,ARRAY[]::text[],'{"providerScope":"QUALIFIED"}'),('A2','s',ARRAY['tuition'],NULL,ARRAY[]::text[],'{"providerScope":"QUALIFIED"}'),('old','s',ARRAY['tuition'],NULL,ARRAY[]::text[],'{"providerIds":["t"]}'),('foreign','other',ARRAY['tuition'],NULL,ARRAY[]::text[],'{"providerScope":"QUALIFIED"}');
  INSERT INTO "CourseCompensation" VALUES('s','subject_schedule_A','','[{"mode":"SHARE","value":60}]'),('s','subject_schedule_B','','[{"mode":"CLASS","value":900}]');
- INSERT INTO "CourseTeacherCompensationSetting" VALUES('s','t','{"plan:A1":{"mode":"CLASS","value":600}}');
+ INSERT INTO "CourseTeacherCompensationSetting" ("storeId","staffId","subjectRules") VALUES('s','t','{"plan:A1":{"mode":"CLASS","value":600}}');
  INSERT INTO "CourseSession" VALUES('a','s','teaching:A','t','request'),('b','s','teaching:B','t','request'),('foreign','other','teaching:A','t','request');
  INSERT INTO "CourseCompensationSnapshot" VALUES('a','s','{"mode":"SHARE","value":70,"calculationVersion":2,"tuitionRules":{"tuition":{"mode":"SHARE","value":70}}}'),('b','s','{"mode":"SHARE","value":70,"calculationVersion":2}'),('foreign','other','{"mode":"SHARE","value":99}');`);
 },30000);
