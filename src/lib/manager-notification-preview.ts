@@ -21,7 +21,7 @@ export function managerNotificationPreviewSamples(course = false, beauty = false
       ? `課程方案待確認付款\n示範門市\n顧客：示範學員\n方案：示範課程方案\n應付金額：NT$2400\n請至後台核對入帳後再確認發卡。\n${link("查看待核帳訂單")}`
       : `💰 等待確認入帳\n姓名：示範顧客\n方案：示範方案\n金額：NT$2,400\n後四碼：1234\n${link("前往後台確認")}`),
     sample("incomplete", course ? "出席待處理" : "服務未完成", `${course ? "🔔 課程出席尚未處理" : "🔔 服務尚未完成"}\n顧客：示範顧客\n預約日期：示範日期\n預約時間：14:00\n狀態：${course ? "課程結束一小時後仍待處理出席，包含已報到者" : "服務時段結束後仍未完成"}\n${link("前往後台處理")}`),
-    ...(!course && !beauty ? [sample("managerReport", "AI 數位店長日報", `📊 AI 數位店長日報\n昨日（示範日期）：營收 NT$12,300｜服務 15 人次\n今日（示範日期）：待到店預約 8 筆（11 人）｜可預約時段 6 個\n顧客需求：待處理 3 筆\n方案到期：7 天內 2 位\nAI 數位管家昨日：處理 25 輪（完整回答並送達 23 輪）\n\n值得注意：\n・2 位會員的方案 7 天內到期，可提醒使用或續約\n（實際內容依此人員的後台權限顯示，無權限的項目不會出現）\n${link("前往後台")}`)] : []),
+    ...(!course && !beauty ? [sample("managerReport", "AI 數位店長日報", `📊 AI 數位店長日報\n昨日（示範日期）：營收 NT$12,300｜服務 15 人次\n今日（示範日期）：待到店預約 8 筆（11 人）｜可預約時段 6 個\n顧客需求：待處理 3 筆\n方案到期：7 天內 2 位\nAI 數位管家昨日：處理 25 輪（完整回答並送達 23 輪）\n\n值得注意：\n・2 位會員的方案 7 天內到期，可提醒使用或續約\n（實際內容依開啟者的後台權限顯示，無權限的項目不會出現）\n${link("前往後台")}`)] : []),
     sample("digest", "每日待辦摘要", `☀️ 今日待辦\n💰 待確認付款：2 筆\n🔔 ${course ? "昨日待處理出席：3 人次" : "昨日未完成服務：3 筆"}\n🙋 尚未接手客服：1 位\n共 6 件待處理\n${link("前往接手客服")}`),
   ].filter(item => !beauty || managerNotificationOptions(false,true).some(option=>option.key===item.key)).map(item=>{
     if(!beauty)return item;

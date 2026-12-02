@@ -72,20 +72,34 @@ export async function listStoreLineNotificationRecipients() {
       linkedAt: true,
     },
   });
-  // Binding codes are never listed: a code proves its issuer's back-office identity, so only the person who
-  // generates it receives it (from the create / resume / confirm action) (Codex P1).
-  // The confirmed back-office account's name (AI 數位店長日報 follows that account's permissions).
-  // The same trusted-identity rules as the report switch and delivery (Issue #1662). LINE ids never leave the server.
-  const { resolveRecipientIdentity } = await import("@/server/services/manager-report-identity");
+  // Binding codes and LINE ids never leave the server.
   return Promise.all(rows.map(async ({ staffId, lineUserId, ...row }) => ({ ...row,
-    staffName: (await resolveRecipientIdentity(storeId, { staffId, legacyStaffId: row.legacyStaffId, lineUserId }))?.name ?? null })));
+    ...(await reportGrantSummary(storeId, Boolean(lineUserId) && managerPreferences(row.preferences, row.sameDayBookingEnabled).managerReport ? staffId : null)) })));
+}
+
+export type ReportGrantSummary = { reportGrantedBy: string | null; reportIncludesRevenue: boolean };
+
+/** AI 數位店長日報 follows the person who turned it on (staffId = 開啟者): whose permissions, and whether that includes revenue. */
+async function reportGrantSummary(storeId: string, staffId: string | null): Promise<ReportGrantSummary> {
+  if (!staffId) return { reportGrantedBy: null, reportIncludesRevenue: false };
+  const [{ resolveReportIdentity }, { staffReportView }] = await Promise.all([
+    import("@/server/services/manager-report-identity"), import("@/server/services/store-manager-report"),
+  ]);
+  // Display only: a lookup failure must never fail a save that has already committed.
+  try {
+    const grantor = await resolveReportIdentity(storeId, staffId);
+    const view = grantor ? await staffReportView(storeId, { id: grantor.staffId, role: grantor.role }, grantor.check) : null;
+    return { reportGrantedBy: grantor?.name ?? null, reportIncludesRevenue: Boolean(view?.revenue) };
+  } catch {
+    return { reportGrantedBy: null, reportIncludesRevenue: false };
+  }
 }
 
 export async function createStoreLineNotificationRecipient(
   input: z.infer<typeof recipientSchema>,
 ): Promise<ActionResult<{ bindUrl: string }>> {
   try {
-    const { storeId, user } = await requireStoreActor();
+    const { storeId } = await requireStoreActor();
     const values = recipientSchema.parse(input);
     if (await getStoreIndustryModule(storeId) === "beauty") {
       const {beautyNotificationDeliveryBlocked} = await import("@/lib/beauty/notification-policy");
@@ -96,8 +110,7 @@ export async function createStoreLineNotificationRecipient(
     const bindingCode = randomBytes(5).toString("hex").toUpperCase();
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
     await prisma.storeLineNotificationRecipient.create({
-      // 「綁定我的 LINE」: the code belongs to the staff member who generated it, confirmed when it is sent from LINE.
-      data: { storeId, ...values, bindingCode, bindingCodeExpiresAt: expiresAt, bindingStaffId: await actorStaffId(storeId, user) },
+      data: { storeId, ...values, bindingCode, bindingCodeExpiresAt: expiresAt },
     });
     const command = `綁定通知 ${bindingCode}`;
     const bindUrl = `https://line.me/R/oaMessage/${encodeURIComponent(basicId)}/?${encodeURIComponent(command)}`;
@@ -115,7 +128,7 @@ export async function createStoreLineNotificationRecipient(
 export async function resumeStoreLineNotificationRecipient(id:string,expectedStoreId:string):Promise<ActionResult<{bindUrl:string}>>{
   try {
     z.string().min(1).max(100).parse(id);
-    const {storeId,user}=await requireStoreActor(expectedStoreId);
+    const {storeId}=await requireStoreActor(expectedStoreId);
     if(await getStoreIndustryModule(storeId)==="beauty"){
       const {beautyNotificationDeliveryBlocked}=await import("@/lib/beauty/notification-policy");
       if(beautyNotificationDeliveryBlocked())throw new AppError("BUSINESS_RULE","LINE 維持關閉，暫不建立綁定");
@@ -125,37 +138,14 @@ export async function resumeStoreLineNotificationRecipient(id:string,expectedSto
     const recipient=await prisma.storeLineNotificationRecipient.findFirst({where:{id,storeId}});
     if(!recipient)throw new AppError("NOT_FOUND","找不到本店通知人員");
     if(recipient.lineUserId||recipient.linkedAt)throw new AppError("CONFLICT","已完成綁定，請重新整理提醒管理");
-    // The person continuing the binding now owns the code (it is their own LINE they open).
-    const bindingStaffId=await actorStaffId(storeId,user);
     let bindingCode=recipient.bindingCode;
-    // A new owner always gets a new code, so a link issued to someone else can never confirm this person (Codex P1).
-    const fresh=!bindingCode||!recipient.bindingCodeExpiresAt||recipient.bindingCodeExpiresAt<=new Date()||recipient.bindingStaffId!==bindingStaffId;
-    if(fresh)bindingCode=randomBytes(5).toString("hex").toUpperCase();
-    const updated=await prisma.storeLineNotificationRecipient.updateMany({where:{id,storeId,lineUserId:null,linkedAt:null,bindingCode:recipient.bindingCode},
-      data:{bindingStaffId,...(fresh?{bindingCode,bindingCodeExpiresAt:new Date(Date.now()+24*60*60*1000)}:{})}});
-    if(updated.count!==1)throw new AppError("CONFLICT","綁定狀態已有更新，請重新整理後再試");
-    return {success:true,data:{bindUrl:`https://line.me/R/oaMessage/${encodeURIComponent(basicId)}/?${encodeURIComponent(`綁定通知 ${bindingCode}`)}`}};
-  }catch(error){return handleActionError(error);}
-}
-
-/**
- * AI 數位店長日報: confirm that an already bound LINE is the acting staff member's own. The staff member sends the
- * returned code from that same LINE; only then is the recipient linked to their back-office account (and its permissions).
- */
-export async function confirmStoreLineNotificationRecipientStaff(id:string,expectedStoreId:string):Promise<ActionResult<{bindUrl:string}>>{
-  try {
-    z.string().min(1).max(100).parse(id);
-    const {storeId,user}=await requireStoreActor(expectedStoreId);
-    const bindingStaffId=await actorStaffId(storeId,user);
-    if(!bindingStaffId)throw new AppError("FORBIDDEN","請以本人的後台帳號（本店人員或總部管理者）操作");
-    const basicId=getLineConfigForStore(storeId).expectedBasicId;
-    if(!basicId)throw new AppError("BUSINESS_RULE","此分店尚未完成 LINE 官方帳號設定");
-    const recipient=await prisma.storeLineNotificationRecipient.findFirst({where:{id,storeId},select:{lineUserId:true}});
-    if(!recipient)throw new AppError("NOT_FOUND","找不到本店通知人員");
-    if(!recipient.lineUserId)throw new AppError("CONFLICT","尚未完成 LINE 綁定，請先點選「繼續綁定」");
-    const bindingCode=randomBytes(5).toString("hex").toUpperCase();
-    await prisma.storeLineNotificationRecipient.updateMany({where:{id,storeId,lineUserId:recipient.lineUserId},
-      data:{bindingCode,bindingCodeExpiresAt:new Date(Date.now()+24*60*60*1000),bindingStaffId}});
+    const fresh=!bindingCode||!recipient.bindingCodeExpiresAt||recipient.bindingCodeExpiresAt<=new Date();
+    if(fresh){
+      bindingCode=randomBytes(5).toString("hex").toUpperCase();
+      const updated=await prisma.storeLineNotificationRecipient.updateMany({where:{id,storeId,lineUserId:null,linkedAt:null,bindingCode:recipient.bindingCode},
+        data:{bindingCode,bindingCodeExpiresAt:new Date(Date.now()+24*60*60*1000)}});
+      if(updated.count!==1)throw new AppError("CONFLICT","綁定狀態已有更新，請重新整理後再試");
+    }
     return {success:true,data:{bindUrl:`https://line.me/R/oaMessage/${encodeURIComponent(basicId)}/?${encodeURIComponent(`綁定通知 ${bindingCode}`)}`}};
   }catch(error){return handleActionError(error);}
 }
@@ -232,9 +222,9 @@ export async function setSameDayBookingReminder(
   }
 }
 
-export async function setManagerNotificationPreference(id: string, key: string, enabled: boolean, expectedStoreId?: string): Promise<ActionResult> {
+export async function setManagerNotificationPreference(id: string, key: string, enabled: boolean, expectedStoreId?: string): Promise<ActionResult<ReportGrantSummary | undefined>> {
   try {
-    const storeId = await requireStore(expectedStoreId);
+    const { storeId, user } = await requireStoreActor(expectedStoreId);
     z.object({ id: z.string().min(1), key: z.enum(MANAGER_NOTIFICATION_OPTIONS.map(o => o.key) as [string, ...string[]]), enabled: z.boolean() }).parse({ id, key, enabled });
     if (enabled && await getStoreIndustryModule(storeId) === "course" && !managerNotificationOptions(true).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入課程流程");
@@ -242,29 +232,36 @@ export async function setManagerNotificationPreference(id: string, key: string, 
     if (enabled && await getStoreIndustryModule(storeId) === "beauty" && !managerNotificationOptions(false,true).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入美業流程");
     }
-    await settingsStep("transaction", () => prisma.$transaction(async tx => {
+    const grantedStaffId = await settingsStep("transaction", () => prisma.$transaction(async tx => {
       await settingsStep("db_lock", () => tx.$queryRaw`SELECT id FROM "StoreLineNotificationRecipient" WHERE id = ${id} AND "storeId" = ${storeId} FOR UPDATE`);
       const recipient = await tx.storeLineNotificationRecipient.findFirst({ where: { id, storeId } });
       if (!recipient) throw new AppError("NOT_FOUND", "找不到通知人員");
       if (enabled && (!recipient.isActive || !recipient.lineUserId)) throw new AppError("BUSINESS_RULE", "請先綁定 LINE 並開啟接收通知");
-      // AI 數位店長日報: only where the store's AI is live, and only for a LINE confirmed as a staff member's own.
-      if (enabled && key === "managerReport") {
-        const { storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
-        if (!(await storeManagerReportEnabled(storeId).catch(() => false))) throw new AppError("BUSINESS_RULE", "本店尚未啟用 AI 數位管家，無法開啟 AI 數位店長日報");
-        const { resolveRecipientIdentity } = await import("@/server/services/manager-report-identity");
-        const identity = await resolveRecipientIdentity(storeId, recipient, tx as typeof prisma);
-        if (!identity) throw new AppError("BUSINESS_RULE", "請先以本人的後台帳號確認此 LINE，才能接收 AI 數位店長日報");
+      // AI 數位店長日報 is authorised by the person who turns it on: its content follows that person's identity and
+      // permissions, re-checked before every send. Only this switch sets or clears the authoriser (staffId);
+      // every other preference leaves it untouched.
+      let reportGrant: { staffId: string | null } | Record<string, never> = {};
+      if (key === "managerReport") {
+        if (enabled) {
+          const { storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
+          if (!(await storeManagerReportEnabled(storeId).catch(() => false))) throw new AppError("BUSINESS_RULE", "本店尚未啟用 AI 數位管家，無法開啟 AI 數位店長日報");
+          const staffId = await actorStaffId(storeId, user);
+          if (!staffId) throw new AppError("FORBIDDEN", "請以本店後台帳號開啟 AI 數位店長日報");
+          reportGrant = { staffId };
+        } else reportGrant = { staffId: null };
       }
       const preferences = managerPreferences(recipient.preferences, recipient.sameDayBookingEnabled);
       await tx.storeLineNotificationRecipient.update({ where: { id }, data: {
         preferences: { ...preferences, [key]: enabled },
         ...(key === "sameDay" ? { sameDayBookingEnabled: enabled } : {}),
+        ...reportGrant,
       } });
+      return "staffId" in reportGrant ? reportGrant.staffId ?? null : null;
     }));
     revalidatePath("/dashboard/reminders");
     revalidatePath("/dashboard/courses/reminders");
     revalidatePath("/dashboard/beauty/reminders");
     revalidatePath("/dashboard/beauty");
-    return { success: true, data: undefined };
+    return { success: true, data: key === "managerReport" ? await reportGrantSummary(storeId, grantedStaffId) : undefined };
   } catch (error) { return handleActionError(error); }
 }

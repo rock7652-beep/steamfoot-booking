@@ -1046,7 +1046,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
 });
 
 // E: each recipient of the daily report sees only what their own role and existing permissions allow.
-it.skipIf(!enabled)("E: the daily report is its own opt-in notification, shown under each recipient's confirmed back-office account", async () => {
+it.skipIf(!enabled)("E: the daily report is its own opt-in notification, following the permissions of whoever turned it on", async () => {
   const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   const { notifyStoreManagerOnLine } = await import("@/server/services/store-manager-line-notifications");
   await seed();
@@ -1057,15 +1057,13 @@ it.skipIf(!enabled)("E: the daily report is its own opt-in notification, shown u
     await prisma.staffPermission.createMany({ data: ["booking.read", "transaction.read"].map((permission) => ({ staffId: "staff-mgr", permission })) });
     await prisma.user.create({ data: { id: "plain-u", email: "plain@example.invalid", name: "門市", role: "STAFF" } });
     await prisma.staff.create({ data: { id: "staff-plain", userId: "plain-u", storeId: STORE, displayName: "門市" } });
-    // Issue #1662: a recipient whose LINE id is exactly an active staff member's own LINE login is that staff member.
-    await prisma.account.create({ data: { userId: "mgr-u", type: "oauth", provider: "line", providerAccountId: "U-login-only" } });
     const on = { managerReport: true, digest: true };
     const recipient = (id: string, lineUserId: string, staffId: string | null, preferences: object = on) => prisma.storeLineNotificationRecipient.create({
       data: { id, storeId: STORE, displayName: id, roleLabel: "店長", lineUserId, staffId, isActive: true, preferences } as never });
     await recipient("r-owner", "U-owner", "staff-1");
     await recipient("r-mgr", "U-mgr", "staff-mgr");
     await recipient("r-plain", "U-plain", "staff-plain");
-    await recipient("r-unconfirmed", "U-login-only", null); // no confirmation, but the manager's own LINE login
+    await recipient("r-no-grant", "U-no-grant", null); // switched on before the authoriser rule: nobody's permissions, no report
     await recipient("r-other-store", "U-x", "staff-elsewhere");
     await recipient("r-owner-off", "U-owner-2", "staff-1", { digest: true }); // the report is off by default
     await prisma.transaction.create({ data: { storeId: STORE, revenueStaffId: "staff-1", customerId: "cust-a", transactionType: "PACKAGE_PURCHASE", amount: 5990,
@@ -1074,9 +1072,7 @@ it.skipIf(!enabled)("E: the daily report is its own opt-in notification, shown u
     const report = await buildStoreManagerReport(STORE);
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-1", storeId: STORE, storeSlug: STORE, report });
     const logs = await prisma.managerNotificationLog.findMany({ where: { eventKey: "report-1" }, select: { recipientId: true, renderedBody: true } });
-    expect(logs.map((l) => l.recipientId).sort()).toEqual(["r-mgr", "r-owner", "r-unconfirmed"]);
-    // Recognised as the manager: the manager's own view, never more.
-    expect(logs.find((l) => l.recipientId === "r-unconfirmed")!.renderedBody).not.toMatch(/營收|NT\$|方案到期|AI 數位管家昨日/);
+    expect(logs.map((l) => l.recipientId).sort()).toEqual(["r-mgr", "r-owner"]);
     const owner = logs.find((l) => l.recipientId === "r-owner")!.renderedBody;
     expect(owner).toMatch(/^📊 AI 數位店長日報/);
     expect(owner).toMatch(/營收 NT\$/);
@@ -1104,8 +1100,7 @@ it.skipIf(!enabled)("E: the daily report is its own opt-in notification, shown u
   }
 });
 
-it.skipIf(!enabled)("E: an HQ administrator without a staff record confirms their own LINE and receives the report", async () => {
-  const { bindStoreLineNotificationRecipient } = await import("@/server/services/store-line-notification-binding");
+it.skipIf(!enabled)("E: an HQ administrator without a staff record who turned it on receives the report", async () => {
   const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   const { notifyStoreManagerOnLine } = await import("@/server/services/store-manager-line-notifications");
   await seed();
@@ -1113,12 +1108,7 @@ it.skipIf(!enabled)("E: an HQ administrator without a staff record confirms thei
   try {
     await prisma.user.create({ data: { id: "admin-u", email: "hq@example.invalid", name: "System Admin", role: "ADMIN" } });
     await prisma.storeLineNotificationRecipient.create({ data: { id: "r-hq", storeId: STORE, displayName: "總部", roleLabel: "店主", lineUserId: "U-hq",
-      linkedAt: new Date(), isActive: true, preferences: { managerReport: true }, bindingCode: "DDDDDDDDDD",
-      bindingCodeExpiresAt: new Date(Date.now() + 3_600_000), bindingStaffId: "hq:admin-u" } });
-    // Only the LINE already bound here can use the administrator's own code.
-    expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-other", bindingCode: "DDDDDDDDDD" })).reply).toContain("已是本店通知人員");
-    expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-hq", bindingCode: "DDDDDDDDDD" })).reply).toContain("已確認");
-    expect(await prisma.storeLineNotificationRecipient.findUnique({ where: { id: "r-hq" } })).toMatchObject({ staffId: "hq:admin-u", bindingStaffId: null });
+      linkedAt: new Date(), isActive: true, preferences: { managerReport: true }, staffId: "hq:admin-u" } });
     const report = await buildStoreManagerReport(STORE);
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-hq", storeId: STORE, storeSlug: STORE, report });
     const body = (await prisma.managerNotificationLog.findFirst({ where: { recipientId: "r-hq", eventKey: "report-hq" } }))?.renderedBody;
@@ -1133,54 +1123,32 @@ it.skipIf(!enabled)("E: an HQ administrator without a staff record confirms thei
   }
 });
 
-// Issue #1662: an existing recipient whose LINE is provably a staff member's own needs no second confirmation.
-it.skipIf(!enabled)("E: an existing LINE that is the staff member's own LINE login is recognised without confirmation", async () => {
+// The authoriser is only ever the person who turned the report on: LINE binding and LINE login never set it.
+it.skipIf(!enabled)("E: LINE binding stays the existing flow and never sets the report authoriser", async () => {
+  const { bindStoreLineNotificationRecipient } = await import("@/server/services/store-line-notification-binding");
   const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   const { notifyStoreManagerOnLine } = await import("@/server/services/store-manager-line-notifications");
-  const { resolveRecipientIdentity } = await import("@/server/services/manager-report-identity");
   await seed();
   const push = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
   try {
+    const future = new Date(Date.now() + 3_600_000);
+    await prisma.storeLineNotificationRecipient.create({ data: { id: "r-new", storeId: STORE, displayName: "店長", roleLabel: "店長",
+      bindingCode: "AAAAAAAAAA", bindingCodeExpiresAt: future } });
+    expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-owner-line", bindingCode: "AAAAAAAAAA" })).reply).toContain("綁定成功");
+    expect(await prisma.storeLineNotificationRecipient.findUnique({ where: { id: "r-new" } })).toMatchObject({ lineUserId: "U-owner-line", staffId: null });
+    // An already bound recipient cannot be re-bound with a code.
+    await prisma.storeLineNotificationRecipient.create({ data: { id: "r-old", storeId: STORE, displayName: "芊芊", roleLabel: "店主", lineUserId: "U-old",
+      linkedAt: new Date(), isActive: true, bindingCode: "BBBBBBBBBB", bindingCodeExpiresAt: future } });
+    expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-old", bindingCode: "BBBBBBBBBB" })).reply).toContain("已是本店通知人員");
+    // Even when the LINE is the owner's own LINE login, a report switched on without an authoriser is not sent.
     await prisma.account.create({ data: { userId: "owner-u", type: "oauth", provider: "line", providerAccountId: "U-owner-line" } });
-    await prisma.account.create({ data: { userId: "cust-u", type: "oauth", provider: "line", providerAccountId: "U-member-line" } });
-    const recipient = (id: string, lineUserId: string) => prisma.storeLineNotificationRecipient.create({ data: { id, storeId: STORE, displayName: id,
-      roleLabel: "店長", lineUserId, linkedAt: new Date(), isActive: true, preferences: { managerReport: true } } });
-    await recipient("r-owner-line", "U-owner-line");
-    await recipient("r-member-line", "U-member-line"); // the manager's member (customer) account is not evidence
-    expect(await resolveRecipientIdentity(STORE, { staffId: null, legacyStaffId: null, lineUserId: "U-owner-line" })).toMatchObject({ staffId: "staff-1" });
-    expect(await resolveRecipientIdentity(STORE, { staffId: null, legacyStaffId: null, lineUserId: "U-member-line" })).toBeNull();
+    await prisma.storeLineNotificationRecipient.update({ where: { id: "r-new" }, data: { preferences: { managerReport: true } } });
     const report = await buildStoreManagerReport(STORE);
-    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-trusted", storeId: STORE, storeSlug: STORE, report });
-    const logs = await prisma.managerNotificationLog.findMany({ where: { eventKey: "report-trusted" }, select: { recipientId: true } });
-    expect(logs.map((l) => l.recipientId)).toEqual(["r-owner-line"]);
-    // Nothing was written to the recipients themselves.
-    expect(await prisma.storeLineNotificationRecipient.count({ where: { staffId: { not: null } } })).toBe(0);
+    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-nogrant", storeId: STORE, storeSlug: STORE, report });
+    expect(await prisma.managerNotificationLog.count({ where: { eventKey: "report-nogrant" } })).toBe(0);
   } finally {
     push.mockRestore();
   }
-});
-
-it.skipIf(!enabled)("E: a staff member's own code sent from the LINE confirms the recipient's back-office account", async () => {
-  const { bindStoreLineNotificationRecipient } = await import("@/server/services/store-line-notification-binding");
-  await seed();
-  const future = new Date(Date.now() + 3_600_000);
-  // A new binding: the staff member who generated the code becomes the confirmed account.
-  await prisma.storeLineNotificationRecipient.create({ data: { id: "r-new", storeId: STORE, displayName: "店長", roleLabel: "店長",
-    bindingCode: "AAAAAAAAAA", bindingCodeExpiresAt: future, bindingStaffId: "staff-1" } });
-  expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-new", bindingCode: "AAAAAAAAAA" })).reply).toContain("綁定成功");
-  expect(await prisma.storeLineNotificationRecipient.findUnique({ where: { id: "r-new" } })).toMatchObject({ lineUserId: "U-new", staffId: "staff-1", bindingStaffId: null });
-  // An existing recipient: confirmed only when the code comes from the LINE already bound there.
-  await prisma.storeLineNotificationRecipient.create({ data: { id: "r-old", storeId: STORE, displayName: "芊芊", roleLabel: "店主", lineUserId: "U-old",
-    linkedAt: new Date(), isActive: true, bindingCode: "BBBBBBBBBB", bindingCodeExpiresAt: future, bindingStaffId: "staff-1" } });
-  expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-someone-else", bindingCode: "BBBBBBBBBB" })).reply).toContain("已是本店通知人員");
-  expect(await prisma.storeLineNotificationRecipient.findUnique({ where: { id: "r-old" } })).toMatchObject({ staffId: null });
-  expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-old", bindingCode: "BBBBBBBBBB" })).reply).toContain("已確認");
-  expect(await prisma.storeLineNotificationRecipient.findUnique({ where: { id: "r-old" } }))
-    .toMatchObject({ lineUserId: "U-old", staffId: "staff-1", bindingCode: null, bindingStaffId: null });
-  // An expired confirmation code changes nothing.
-  await prisma.storeLineNotificationRecipient.update({ where: { id: "r-new" }, data: { bindingCode: "CCCCCCCCCC", bindingCodeExpiresAt: new Date(Date.now() - 1000), bindingStaffId: "staff-1", staffId: null } });
-  expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-new", bindingCode: "CCCCCCCCCC" })).reply).toContain("超過 24 小時");
-  expect(await prisma.storeLineNotificationRecipient.findUnique({ where: { id: "r-new" } })).toMatchObject({ staffId: null });
 });
 
 it.skipIf(!enabled)("E: a turn records the store work its tools completed (codes and counts only)", async () => {

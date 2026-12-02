@@ -17,6 +17,6 @@ export const POST = settingsSavePOST(schema, async input => {
     ? await setStoreLineNotificationRecipientActive(id, enabled, expectedStoreId)
     : await setManagerNotificationPreference(id, key, enabled, expectedStoreId);
   return result.success
-    ? { success: true, data: { id, key, enabled }, storeId: expectedStoreId }
+    ? { success: true, data: { id, key, enabled, ...(result.data ? { report: result.data } : {}) }, storeId: expectedStoreId }
     : result;
 });
