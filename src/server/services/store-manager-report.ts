@@ -20,7 +20,8 @@ const STALE_REQUEST_HOURS = 24;
 
 export type StoreManagerReport = {
   yesterday: { date: string; revenue: number; visits: number };
-  today: { date: string; bookings: number; people: number; openSlots: number; nextOpenSlots: string[] };
+  /** openSlots is null when availability could not be read (never shown as zero). */
+  today: { date: string; bookings: number; people: number; openSlots: number | null; nextOpenSlots: string[] };
   requests: { open: number; stale: number };
   expiringPlans: { count: number; earliest: string | null };
   ai: { turns: number; answered: number; images: number; completed: Partial<Record<StoreAiWork, number>> };
@@ -39,38 +40,45 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const yesterday = addTaiwanDuration(today, -1, "DAY");
   const y = dayRange(yesterday);
   const staleBefore = new Date(now.getTime() - STALE_REQUEST_HOURS * 3_600_000);
-  const [revenue, visits, todayAgg, slots, open, stale, expiring, aiRows] = await Promise.all([
+  const [revenue, visits, todayAgg, slots, open, stale, [expiring], [ai], completedRows] = await Promise.all([
     // Same definition as the dashboard's revenue card (net of refunds, successful transactions).
     database.transaction.aggregate({ where: { storeId, createdAt: { gte: y.start, lte: y.end }, transactionType: { in: [...REVENUE_NET_TYPES] },
       status: REVENUE_VALID_STATUS }, _sum: { amount: true } }),
     database.booking.aggregate({ where: { storeId, bookingDate: parseTaiwanDateToDbDate(yesterday), bookingStatus: "COMPLETED" }, _sum: { people: true } }),
     database.booking.aggregate({ where: { storeId, bookingDate: parseTaiwanDateToDbDate(today), bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
       _count: { id: true }, _sum: { people: true } }),
-    computeDaySlots(storeId, today, { customer: true, allowPast: false }).then((r) => r.slots.filter((s) => s.available > 0)).catch(() => []),
+    // A failed availability read is reported as unavailable, not as zero open slots (Codex P2).
+    computeDaySlots(storeId, today, { customer: true, allowPast: false }).then((r) => r.slots.filter((s) => s.available > 0)).catch((error) => {
+      console.error("[StoreManagerReport] availability unavailable", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
+      return null;
+    }),
     database.storeCustomerRequest.count({ where: { storeId, status: { in: ["PENDING", "IN_PROGRESS"] } } }),
     database.storeCustomerRequest.count({ where: { storeId, status: { in: ["PENDING", "IN_PROGRESS"] }, createdAt: { lt: staleBefore } } }),
-    database.customerPlanWallet.findMany({ where: { storeId, status: "ACTIVE", remainingSessions: { gt: 0 },
-      expiryDate: { gte: parseTaiwanDateToDbDate(today), lte: parseTaiwanDateToDbDate(addTaiwanDuration(today, EXPIRING_PLAN_DAYS, "DAY")) } },
-      select: { customerId: true, expiryDate: true }, orderBy: { expiryDate: "asc" }, take: 500 }),
-    database.storeAiTrialLog.findMany({ where: { storeId, channel: "LINE", createdAt: { gte: y.start, lte: y.end } },
-      select: { outcome: true, diagnostics: true }, take: 5_000 }),
+    // Totals are aggregated in the database over every matching row, never from a capped sample (Codex P2).
+    database.$queryRaw<{ members: bigint | number; earliest: Date | null }[]>`
+      SELECT COUNT(DISTINCT "customerId") AS members, MIN("expiryDate") AS earliest FROM public."CustomerPlanWallet"
+      WHERE "storeId" = ${storeId} AND status = 'ACTIVE' AND "remainingSessions" > 0
+        AND "expiryDate" >= ${parseTaiwanDateToDbDate(today)} AND "expiryDate" <= ${parseTaiwanDateToDbDate(addTaiwanDuration(today, EXPIRING_PLAN_DAYS, "DAY"))}`,
+    database.$queryRaw<{ turns: bigint | number; answered: bigint | number; images: bigint | number }[]>`
+      SELECT COUNT(*) AS turns, COUNT(*) FILTER (WHERE outcome = 'ANSWER') AS answered,
+        COUNT(*) FILTER (WHERE diagnostics->>'image' = 'true') AS images
+      FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${y.end}`,
+    database.$queryRaw<{ work: string; total: bigint | number }[]>`
+      SELECT c.key AS work, SUM(CASE WHEN jsonb_typeof(c.value) = 'number' THEN (c.value)::numeric ELSE 0 END) AS total
+      FROM public."StoreAiTrialLog" l, jsonb_each(CASE WHEN jsonb_typeof(l.diagnostics->'completed') = 'object' THEN l.diagnostics->'completed' ELSE '{}'::jsonb END) c
+      WHERE l."storeId" = ${storeId} AND l.channel = 'LINE' AND l."createdAt" >= ${y.start} AND l."createdAt" <= ${y.end}
+      GROUP BY c.key`,
   ]);
   const completed: Partial<Record<StoreAiWork, number>> = {};
-  let images = 0;
-  for (const row of aiRows) {
-    const d = (row.diagnostics ?? {}) as { image?: unknown; completed?: Record<string, unknown> };
-    if (d.image === true) images++;
-    for (const [work, count] of Object.entries(d.completed ?? {}))
-      if (work in STORE_AI_WORK_LABELS && typeof count === "number") completed[work as StoreAiWork] = (completed[work as StoreAiWork] ?? 0) + count;
-  }
-  const members = new Set(expiring.map((w) => w.customerId));
+  for (const row of completedRows)
+    if (row.work in STORE_AI_WORK_LABELS && Number(row.total) > 0) completed[row.work as StoreAiWork] = Number(row.total);
   const report: StoreManagerReport = {
     yesterday: { date: yesterday, revenue: Number(revenue._sum.amount ?? 0), visits: visits._sum.people ?? 0 },
-    today: { date: today, bookings: todayAgg._count.id, people: todayAgg._sum.people ?? 0, openSlots: slots.length,
-      nextOpenSlots: slots.slice(0, 3).map((s) => s.startTime) },
+    today: { date: today, bookings: todayAgg._count.id, people: todayAgg._sum.people ?? 0, openSlots: slots ? slots.length : null,
+      nextOpenSlots: (slots ?? []).slice(0, 3).map((s) => s.startTime) },
     requests: { open, stale },
-    expiringPlans: { count: members.size, earliest: expiring[0]?.expiryDate ? expiring[0].expiryDate.toISOString().slice(0, 10) : null },
-    ai: { turns: aiRows.length, answered: aiRows.filter((r) => r.outcome === "ANSWER").length, images, completed },
+    expiringPlans: { count: Number(expiring?.members ?? 0), earliest: expiring?.earliest ? expiring.earliest.toISOString().slice(0, 10) : null },
+    ai: { turns: Number(ai?.turns ?? 0), answered: Number(ai?.answered ?? 0), images: Number(ai?.images ?? 0), completed },
     attention: [],
   };
   report.attention = attentionItems(report);
@@ -85,7 +93,7 @@ export function attentionItems(r: StoreManagerReport): string[] {
   if (r.requests.stale > 0) items.push(`${r.requests.stale} 筆顧客需求超過 ${STALE_REQUEST_HOURS} 小時尚未處理`);
   if (r.expiringPlans.count > 0)
     items.push(`${r.expiringPlans.count} 位會員的方案 ${EXPIRING_PLAN_DAYS} 天內到期（最早 ${md(r.expiringPlans.earliest!)}），可提醒使用或續約`);
-  if (r.today.bookings === 0 && r.today.openSlots > 0) items.push(`今天目前沒有待到店預約，仍有 ${r.today.openSlots} 個可預約時段`);
+  if (r.today.bookings === 0 && r.today.openSlots !== null && r.today.openSlots > 0) items.push(`今天目前沒有待到店預約，仍有 ${r.today.openSlots} 個可預約時段`);
   const unanswered = r.ai.turns - r.ai.answered;
   if (unanswered > 0) items.push(`昨天有 ${unanswered} 輪 AI 對話未能完整回答，顧客收到的是部分結果或轉介說明`);
   return items.slice(0, 4);
@@ -100,7 +108,8 @@ export function formatStoreManagerReport(r: StoreManagerReport): string[] {
   const lines = [
     `📊 AI 數位店長日報`,
     `昨日（${md(r.yesterday.date)}）：營收 ${money(r.yesterday.revenue)}｜服務 ${r.yesterday.visits} 人次`,
-    `今日（${md(r.today.date)}）：待到店預約 ${r.today.bookings} 筆（${r.today.people} 人）｜可預約時段 ${r.today.openSlots} 個${r.today.nextOpenSlots.length ? `（${r.today.nextOpenSlots.join("、")}${r.today.openSlots > r.today.nextOpenSlots.length ? " 等" : ""}）` : ""}`,
+    `今日（${md(r.today.date)}）：待到店預約 ${r.today.bookings} 筆（${r.today.people} 人）｜${r.today.openSlots === null ? "可預約時段暫時無法取得"
+      : `可預約時段 ${r.today.openSlots} 個${r.today.nextOpenSlots.length ? `（${r.today.nextOpenSlots.join("、")}${r.today.openSlots > r.today.nextOpenSlots.length ? " 等" : ""}）` : ""}`}`,
     `顧客需求：待處理 ${r.requests.open} 筆${r.requests.stale ? `（超過 ${STALE_REQUEST_HOURS} 小時 ${r.requests.stale} 筆）` : ""}`,
     `方案到期：${EXPIRING_PLAN_DAYS} 天內 ${r.expiringPlans.count} 位${r.expiringPlans.earliest ? `（最早 ${md(r.expiringPlans.earliest)}）` : ""}`,
     `AI 數位管家昨日：回覆 ${r.ai.turns} 輪（完整回答 ${r.ai.answered} 輪${r.ai.images ? `，含圖片 ${r.ai.images} 張` : ""}）${work.length ? `；完成 ${work.join("、")}` : ""}`,

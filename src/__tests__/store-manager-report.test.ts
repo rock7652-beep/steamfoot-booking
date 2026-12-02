@@ -39,6 +39,12 @@ describe("store manager report", () => {
     ]);
   });
 
+  it("availability that could not be read is shown as unavailable, never as zero (Codex P2)", () => {
+    const unknown = { ...base, today: { ...base.today, bookings: 0, openSlots: null, nextOpenSlots: [] } };
+    expect(formatStoreManagerReport(unknown)[2]).toBe("今日（12/2）：待到店預約 0 筆（11 人）｜可預約時段暫時無法取得");
+    expect(attentionItems(unknown).some((item) => item.includes("可預約時段"))).toBe(false);
+  });
+
   it("attention items appear only when their own number says so", () => {
     const quiet = { ...base, requests: { open: 0, stale: 0 }, expiringPlans: { count: 0, earliest: null }, ai: { ...base.ai, answered: 25 } };
     expect(attentionItems(quiet)).toEqual([]);
