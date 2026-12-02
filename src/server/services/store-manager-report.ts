@@ -9,6 +9,7 @@ import { readAiButlerSettings } from "./ai-butler-settings";
 import { computeDaySlots } from "./day-slot-availability";
 import { STORE_AI_WORK_LABELS, type StoreAiWork } from "./store-ai-tool-facts";
 import { checkPermission, type PermissionCode } from "@/lib/permissions";
+import type { UserRole } from "@prisma/client";
 
 /**
  * AI 數位店長 1.0 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily operations
@@ -134,8 +135,13 @@ export async function recipientReportView(storeId: string, recipient: { lineUser
     : await database.staff.findMany({ where: { storeId, status: "ACTIVE",
         user: { accounts: { some: { provider: "line", providerAccountId: recipient.lineUserId } } } }, select, take: 2 });
   if (candidates.length !== 1) return null;
-  const staff = candidates[0];
-  const role = staff.user.role;
+  return staffReportView(storeId, { id: candidates[0].id, role: candidates[0].user.role }, check);
+}
+
+/** The report sections one back-office user may see in this store, from their existing role and permissions. */
+export async function staffReportView(storeId: string, staff: { id: string | null; role: UserRole },
+  check: typeof checkPermission = checkPermission): Promise<ReportView> {
+  const role = staff.role;
   const can = async (code: PermissionCode) => { try { return await check(role, staff.id, code); } catch { return false; } };
   const [transactions, bookings, wallets, settings, txFeature, planFeature] = await Promise.all([
     can("transaction.read"), can("booking.read"), can("wallet.read"), can("business_hours.manage"),
@@ -166,4 +172,33 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
   if (!body.length) return [];
   const attention = attentionItems(r, view);
   return ["📊 AI 數位店長日報", ...body, ...(attention.length ? ["", "值得注意：", ...attention.map((item) => `・${item}`)] : [])];
+}
+
+const REPORT_HEADER = "📊 AI 數位店長日報";
+/** The sections a rendered report shows (each visible section always has its own main line). */
+function sectionsShown(lines: string[]): ReportView {
+  const yesterday = lines.find((line) => line.startsWith("昨日（")) ?? "";
+  return {
+    revenue: yesterday.includes("營收 "),
+    bookings: /服務 \d+ 人次/.test(yesterday) || lines.some((line) => line.startsWith("今日（") || line.startsWith("顧客需求：")),
+    plans: lines.some((line) => line.startsWith("方案到期：")),
+    ai: lines.some((line) => line.startsWith("AI 數位管家昨日")),
+  };
+}
+
+/**
+ * A stored daily digest shown to another back-office user (the notification log): the report part stays only when
+ * the viewer may see every section it shows; otherwise it is removed, with no locked placeholder (Codex P1).
+ */
+export function redactStoreManagerReport(body: string, viewer: ReportView): string {
+  const lines = body.split("\n");
+  const start = lines.indexOf(REPORT_HEADER);
+  if (start < 0) return body;
+  let end = lines.findIndex((line, i) => i > start && line.startsWith("前往"));
+  if (end < 0) end = lines.length;
+  while (end > start && lines[end - 1] === "") end--;
+  const shown = sectionsShown(lines.slice(start, end));
+  if ((Object.keys(shown) as ReportSection[]).every((section) => !shown[section] || viewer[section])) return body;
+  const from = start > 0 && lines[start - 1] === "" ? start - 1 : start;
+  return [...lines.slice(0, from), ...lines.slice(end)].join("\n");
 }

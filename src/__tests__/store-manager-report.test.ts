@@ -7,7 +7,7 @@ vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: vi.fn() }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: vi.fn() }));
 vi.mock("@/server/services/ai-butler-settings", () => ({ readAiButlerSettings: vi.fn() }));
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: vi.fn() }));
-import { attentionItems, formatStoreManagerReport, recipientReportView, type ReportView, type StoreManagerReport } from "@/server/services/store-manager-report";
+import { attentionItems, formatStoreManagerReport, recipientReportView, redactStoreManagerReport, type ReportView, type StoreManagerReport } from "@/server/services/store-manager-report";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { completedStoreWork } from "@/server/services/store-ai-tool-facts";
 import { buildStoreManagerNotificationMessage } from "@/server/services/store-manager-line-notifications";
@@ -148,5 +148,21 @@ describe("store manager report under each recipient's own permissions", () => {
     const failing = vi.fn(async (_r: string, _s: string | null, code: string) => { if (code === "booking.read") throw new Error("db"); return true; }) as never;
     expect(await recipientReportView("s", { lineUserId: "U1", legacyStaffId: "st1" }, database([staff("OWNER")]).db, failing))
       .toEqual({ revenue: false, bookings: false, plans: false, ai: true });
+  });
+
+  it("a stored digest shows its report to another viewer only within the viewer's own permissions (Codex P1)", () => {
+    const event = { type: "DAILY_ACTION_DIGEST" as const, eventKey: "k", storeId: "s", storeSlug: "s",
+      pendingPaymentCount: 1, incompleteServiceCount: 0, waitingSupportCount: 0, managerReport: base };
+    const all: ReportView = { revenue: true, bookings: true, plans: true, ai: true };
+    const ownerCopy = buildStoreManagerNotificationMessage(event, formatStoreManagerReport(base, all))[0].text;
+    expect(redactStoreManagerReport(ownerCopy, all)).toBe(ownerCopy);
+    const manager = redactStoreManagerReport(ownerCopy, { ...all, revenue: false });
+    expect(manager).not.toMatch(/AI 數位店長|營收|NT\$|待到店預約|🔒/);
+    expect(manager).toBe(buildStoreManagerNotificationMessage(event)[0].text); // exactly the to-do digest
+    // A copy rendered for a manager (no revenue) is shown to another viewer holding the same sections.
+    const managerCopy = buildStoreManagerNotificationMessage(event, formatStoreManagerReport(base, { ...none, bookings: true }))[0].text;
+    expect(redactStoreManagerReport(managerCopy, { ...none, bookings: true })).toBe(managerCopy);
+    expect(redactStoreManagerReport(managerCopy, { ...none, ai: true })).not.toContain("待到店預約");
+    expect(redactStoreManagerReport("☀️ 今日待辦\n\n目前沒有待辦事項", none)).toBe("☀️ 今日待辦\n\n目前沒有待辦事項");
   });
 });

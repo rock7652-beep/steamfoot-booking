@@ -7,10 +7,11 @@ vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
 vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => false }));
 vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.com" }));
-vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false }));
+vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false, isLineDeliveryEventCurrent: () => true }));
 vi.mock("@/lib/line-config", () => ({
   getLineConfigForStore: () => ({ accessToken: "synthetic", channelSecret: "local-only-store-secret", storeSlug: "ai-line", expectedBasicId: null }),
   getSteamButlerLineAccessToken: () => null,
+  getLineAccessTokenForStore: () => "synthetic",
 }));
 
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
@@ -1085,6 +1086,19 @@ it.skipIf(!enabled)("E: the daily report follows each recipient's role and permi
     await notifyStoreManagerOnLine({ ...base, eventKey: "digest-2", pendingPaymentCount: 0 });
     const sent = await prisma.managerNotificationLog.findMany({ where: { eventKey: "digest-2" }, select: { recipientId: true } });
     expect(sent.map((row) => row.recipientId).sort()).toEqual(["r-mgr", "r-owner"]);
+
+    // A failed delivery retried after the recipient lost permissions sends the re-rendered content, not the stored one (Codex P1).
+    await prisma.managerNotificationLog.updateMany({ where: { recipientId: "r-owner", eventKey: "digest-1" }, data: { status: "FAILED" } });
+    await prisma.user.update({ where: { id: "owner-u" }, data: { role: "MANAGER" } });
+    push.mockClear();
+    await notifyStoreManagerOnLine({ ...base, eventKey: "digest-1", pendingPaymentCount: 1 });
+    const retried = await prisma.managerNotificationLog.findFirst({ where: { recipientId: "r-owner", eventKey: "digest-1" } });
+    expect(retried).toMatchObject({ status: "SENT" });
+    expect(retried?.renderedBody).toContain("待確認付款：1 筆");
+    expect(retried?.renderedBody).not.toMatch(/AI 數位店長|營收|NT\$/);
+    const pushed = push.mock.calls.map(([, init]) => String((init as RequestInit | undefined)?.body ?? "")).join("\n");
+    expect(pushed).toContain("待確認付款");
+    expect(pushed).not.toMatch(/AI 數位店長|營收|NT\$/);
   } finally {
     push.mockRestore();
   }

@@ -189,6 +189,12 @@ export async function deliverManagerNotification(input: {
           })) ?? input.messages
         : input.messages;
       if (!messages.length) continue;
+      const rendered = {
+        renderedMessages: [buildManagerNotificationCard(
+          messages.map(m => m.text).join("\n"), store?.name ?? store?.slug ?? "門市通知", store?.slug,
+        )] as unknown as Prisma.InputJsonValue,
+        renderedBody: messages.map((m) => m.text).join("\n"),
+      };
       let log;
       try {
         log = await prisma.managerNotificationLog.create({
@@ -199,12 +205,7 @@ export async function deliverManagerNotification(input: {
             recipientName: current.displayName,
             eventKey: input.eventKey,
             type: input.type,
-            renderedMessages: [buildManagerNotificationCard(
-              messages.map(m => m.text).join("\n"), store?.name ?? store?.slug ?? "門市通知", store?.slug,
-            )] as unknown as Prisma.InputJsonValue,
-            renderedBody: messages
-              .map((m) => m.text)
-              .join("\n"),
+            ...rendered,
           },
         });
       } catch (error) {
@@ -234,15 +235,17 @@ export async function deliverManagerNotification(input: {
             failedCount++;
             continue;
           }
+          // Per-recipient content is re-rendered under the recipient's current permissions; the retry sends that,
+          // never an earlier payload rendered before a permission change (Codex P1).
           const claimed = await prisma.managerNotificationLog.updateMany({
             where: { id: existing.id, status: "FAILED" },
-            data: { status: "PENDING" },
+            data: { status: "PENDING", ...(input.messagesFor ? rendered : {}) },
           });
           if (!claimed.count) {
             failedCount++;
             continue;
           }
-          log = existing;
+          log = input.messagesFor ? { ...existing, ...rendered } : existing;
         } else throw error;
       }
       try {
