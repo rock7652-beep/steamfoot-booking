@@ -97,7 +97,20 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         }),
       ]);
 
-      if (pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0) {
+      // AI 數位店長 1.0 (E): stores whose store AI is live also get the read-only operations report, every day.
+      // A failure here never blocks the existing to-do digest.
+      const managerReport = await (async () => {
+        try {
+          const { storeManagerReportEnabled, buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
+          if (!(await storeManagerReportEnabled(store.id))) return null;
+          return formatStoreManagerReport(await buildStoreManagerReport(store.id, now));
+        } catch (error) {
+          console.error("[DailyActionDigest] store manager report failed", { storeId: store.id, error: error instanceof Error ? error.message : "Unknown error" });
+          return null;
+        }
+      })();
+
+      if (pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0 && !managerReport) {
         result.storesSkipped += 1;
         continue;
       }
@@ -136,6 +149,7 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         incompleteServiceCount,
         waitingSupportCount,
         waitingSupportDetails: waitingSupportLeads.map((lead) => ({ name: lead.customerDisplayName ?? lead.customerReference ?? "未辨識顧客", provider: lead.conversation.provider, lastMessageAt: lead.lastMessageAt })),
+        ...(managerReport ? { managerReport } : {}),
       });
 
       if (delivery.status === "sent") {

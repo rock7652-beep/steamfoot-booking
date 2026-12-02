@@ -113,6 +113,8 @@ type StoreManagerNotificationEvent =
       incompleteServiceCount: number;
       waitingSupportCount?: number;
       waitingSupportDetails?: Array<{ name: string; provider: string | null; lastMessageAt: Date | null }>;
+      /** AI 數位店長 1.0: the read-only operations report lines (stores whose store AI is live). */
+      managerReport?: string[];
     };
 
 export type { ManagerDeliveryResult as StoreManagerNotificationResult } from "./manager-notification-delivery";
@@ -293,13 +295,15 @@ export function buildStoreManagerNotificationMessage(
       const waitingSupportCount = event.waitingSupportCount ?? 0;
       const total = event.pendingPaymentCount + event.incompleteServiceCount + waitingSupportCount;
       const lines = ["☀️ 今日待辦", ""];
+      if (total === 0) lines.push("目前沒有待辦事項");
       if (event.pendingPaymentCount > 0) lines.push(`💰 待確認付款：${event.pendingPaymentCount} 筆`);
       if (event.incompleteServiceCount > 0) lines.push(event.course ? `🔔 昨日待處理出席：${event.incompleteServiceCount} 人次` : `🔔 昨日未完成服務：${event.incompleteServiceCount} 筆`);
       if (waitingSupportCount > 0) lines.push(`🙋 尚未接手客服：${waitingSupportCount} 位`);
       for (const item of (event.waitingSupportDetails ?? []).slice(0, 5)) {
         lines.push(`・${item.name}｜${providerNotificationLabel(item.provider)}｜想找真人客服${item.lastMessageAt ? `｜${item.lastMessageAt.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}` : ""}`);
       }
-      lines.push("", `共 ${total} 件待處理`);
+      if (total > 0) lines.push("", `共 ${total} 件待處理`);
+      if (event.managerReport?.length) lines.push("", ...event.managerReport);
       if (waitingSupportCount > 0) lines.push(``, `前往接手客服：${waitingHumanSupportUrl(event.storeSlug)}`);
       else lines.push("", `前往後台：${managerUrl(event.storeSlug, event.course ? "/courses" : "")}`);
       return [{ type: "text", text: lines.join("\n") }];

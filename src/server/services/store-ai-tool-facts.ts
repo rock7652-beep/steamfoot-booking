@@ -148,3 +148,35 @@ export function storeAiToolFact(toolName: string) {
     return { text: line, ...(typeof r.bookingId === "string" ? { subject: `booking:${r.bookingId}` } : {}), done: r.executed === true };
   } : undefined;
 }
+
+/**
+ * AI 數位店長 (AI Native Framework E): what the store AI completed this turn, counted only from each tool's own
+ * success result (an executed change, a recorded need, a handover, a manager notice). Codes and counts only.
+ */
+export const STORE_AI_WORK_LABELS = {
+  booking_created: "建立預約", booking_rescheduled: "改期", booking_moved: "部分人數改時段", people_changed: "調整人數",
+  booking_cancelled: "取消預約", no_show_recorded: "記為未到", request_relayed: "轉達顧客需求", human_handoff: "轉接真人",
+  manager_notified: "通知店長",
+} as const;
+export type StoreAiWork = keyof typeof STORE_AI_WORK_LABELS;
+export function completedStoreWork(calls: { name: string; text: string }[]): Partial<Record<StoreAiWork, number>> {
+  const done: Partial<Record<StoreAiWork, number>> = {};
+  const add = (work: StoreAiWork) => { done[work] = (done[work] ?? 0) + 1; };
+  for (const call of calls) {
+    const r = parse(call.text);
+    if (!r) continue;
+    if (r.executed === true) {
+      const work: StoreAiWork | null = call.name === "book_appointment" ? "booking_created" : call.name === "reschedule_booking" ? "booking_rescheduled"
+        : call.name === "move_some_people" ? (r.alreadyDone === true ? null : "booking_moved") : call.name === "change_booking_people" ? "people_changed"
+        : call.name === "report_cannot_attend" ? (r.action === "CANCEL" ? "booking_cancelled" : "no_show_recorded") : null;
+      if (work) add(work);
+    } else if (call.name === "relay_customer_request") {
+      // A new need only: a supplement to, or a repeat of, a recorded need is not another request.
+      if (r.requestRecorded === true && r.alreadyRecorded !== true && r.updated !== true) add("request_relayed");
+    } else if (call.name === "request_human_support") {
+      if (r.handedOver === true && r.alreadyWaiting !== true) add("human_handoff");
+    } else if (r.managerNotified === true) add("manager_notified");
+  }
+  return done;
+}
+

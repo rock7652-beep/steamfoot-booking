@@ -982,3 +982,70 @@ it.skipIf(!enabled)("C: an unrelated image never becomes a request for the store
   expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
   expect(notify).not.toHaveBeenCalled();
 });
+
+// AI Native Framework E: the store manager report's numbers, each checked against seeded records.
+it.skipIf(!enabled)("E: the store manager report counts exactly what the records say", async () => {
+  const { buildStoreManagerReport, storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
+  const { computeDaySlots } = await import("@/server/services/day-slot-availability");
+  const { addTaiwanDuration, dayRange } = await import("@/lib/date-utils");
+  await seed();
+  const now = new Date();
+  const today = toLocalDateStr(now), yesterday = addTaiwanDuration(today, -1, "DAY");
+  const noon = (d: string) => new Date(dayRange(d).start.getTime() + 12 * 3_600_000);
+  const tx = (amount: number, at: Date, extra: Record<string, unknown> = {}) => prisma.transaction.create({ data: { storeId: STORE, revenueStaffId: "staff-1",
+    customerId: "cust-a", transactionType: "PACKAGE_PURCHASE", amount, createdAt: at, ...extra } as never });
+  await tx(5990, noon(yesterday));
+  await tx(-1000, noon(yesterday), { transactionType: "REFUND" });
+  await tx(800, noon(yesterday), { status: "VOIDED" }); // not revenue
+  await tx(4200, noon(today)); // today, not yesterday
+  const booking = (id: string, date: string, status: string, people: number) => prisma.booking.create({ data: { id, customerId: "cust-a", storeId: STORE,
+    bookingDate: parseTaiwanDateToDbDate(date), slotTime: "14:00", people, bookingStatus: status, revenueStaffId: "staff-1", customerPlanWalletId: "wallet-a" } as never });
+  await booking("b-y1", yesterday, "COMPLETED", 2);
+  await booking("b-y2", yesterday, "CANCELLED", 3);
+  await booking("b-t1", today, "PENDING", 3);
+  await booking("b-t2", today, "CONFIRMED", 1);
+  await booking("b-t3", today, "CANCELLED", 4);
+  const request = (status: string, createdAt: Date, key: string) => prisma.storeCustomerRequest.create({ data: { storeId: STORE, requesterKey: "r",
+    category: "OTHER", summary: "測試", needKey: key, status, createdAt } });
+  await request("PENDING", new Date(now.getTime() - 48 * 3_600_000), "n1");
+  await request("IN_PROGRESS", now, "n2");
+  await request("DONE", new Date(now.getTime() - 48 * 3_600_000), "n3");
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 3, "DAY")) } });
+  await prisma.customerPlanWallet.create({ data: { id: "wallet-later", customerId: "cust-a", storeId: STORE, planId: "plan-10", purchasedPrice: 5990,
+    totalSessions: 10, remainingSessions: 5, startDate: parseTaiwanDateToDbDate(today), expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 30, "DAY")) } });
+  const log = (channel: string, outcome: string, at: Date, diagnostics: object) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x",
+    channel, outcome, createdAt: at, diagnostics } });
+  await log("LINE", "ANSWER", noon(yesterday), { image: true, completed: { booking_cancelled: 1 } });
+  await log("LINE", "ERROR", noon(yesterday), { completed: { request_relayed: 1, unknown_work: 9 } });
+  await log("TRIAL", "ANSWER", noon(yesterday), { completed: { booking_created: 1 } }); // store trial, not customers
+  await log("LINE", "ANSWER", noon(today), { completed: { booking_created: 1 } }); // today, not yesterday
+
+  expect(await storeManagerReportEnabled(STORE)).toBe(true);
+  const report = await buildStoreManagerReport(STORE, now);
+  const slots = (await computeDaySlots(STORE, today, { customer: true, allowPast: false })).slots.filter((s) => s.available > 0);
+  expect(report).toMatchObject({
+    yesterday: { date: yesterday, revenue: 4990, visits: 2 },
+    today: { date: today, bookings: 2, people: 4, openSlots: slots.length },
+    requests: { open: 2, stale: 1 },
+    expiringPlans: { count: 1, earliest: addTaiwanDuration(today, 3, "DAY") },
+    ai: { turns: 2, answered: 1, images: 1, completed: { booking_cancelled: 1, request_relayed: 1 } },
+  });
+  expect(report.attention).toEqual(expect.arrayContaining(["1 筆顧客需求超過 24 小時尚未處理", "昨天有 1 輪 AI 對話未能完整回答，顧客收到的是部分結果或轉介說明"]));
+  // A store whose AI is off keeps the previous digest (no report).
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
+  expect(await storeManagerReportEnabled(STORE)).toBe(false);
+});
+
+it.skipIf(!enabled)("E: a turn records the store work its tools completed (codes and counts only)", async () => {
+  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const addDays = (d: string, n: number) => addTaiwanDuration(d, n, "DAY");
+  await seed();
+  await prisma.booking.create({ data: { id: "bk-free", customerId: "cust-a", storeId: STORE,
+    bookingDate: parseTaiwanDateToDbDate(addDays(toLocalDateStr(), 5)), slotTime: "15:00", revenueStaffId: "staff-1", customerPlanWalletId: "wallet-a" } });
+  const row = await prisma.storeAiButlerSetting.findUnique({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row!.capabilities as object), cancel_booking: true } } });
+  const transport = toolTurn("report_cannot_attend", { bookingId: "bk-free", people: 1, confirm: true }, "已為您取消預約，不扣堂。");
+  expect(await send("U-linked", "那天不能去了，幫我取消", transport)).toBe("REPLIED");
+  const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  expect((log!.diagnostics as { completed?: object }).completed).toEqual({ booking_cancelled: 1 });
+});

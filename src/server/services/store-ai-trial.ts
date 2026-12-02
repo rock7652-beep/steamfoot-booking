@@ -1,6 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { todayRange } from "@/lib/date-utils";
+import { completedStoreWork } from "./store-ai-tool-facts";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
 import { estimateBrandAiMicros } from "./brand-ai-pricing";
@@ -224,6 +225,7 @@ export async function runStoreAiTrial(input: {
   const model = diag?.model ?? env.BRAND_AI_MODEL ?? "gpt-6-luna";
   // A prepare step (the image read) is one more model request of this turn: its usage is added, and an unknown part
   // makes the whole turn unknown so the cost limit charges it at the worst case.
+  const completed = completedStoreWork(captured.calls);
   const sum = (a: number | null, b: number | null | undefined) => (prepared ? (a === null || b === null || b === undefined ? null : a + b) : a);
   const inputTokens = sum(answer.inputTokens, prepared?.inputTokens), outputTokens = sum(answer.outputTokens, prepared?.outputTokens);
   await database.storeAiTrialLog.update({
@@ -232,7 +234,9 @@ export async function runStoreAiTrial(input: {
       outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
       diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
-        ...(input.imageLimit ? { image: true } : {}), ...(prepared?.diagnostics ?? {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
+        ...(input.imageLimit ? { image: true } : {}), ...(prepared?.diagnostics ?? {}),
+        // E: completed store work this turn, from the tools' own success results (counts only).
+        ...(Object.keys(completed).length ? { completed } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}) } : undefined,
