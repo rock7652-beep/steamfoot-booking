@@ -44,7 +44,10 @@ it.skipIf(!enabled)("the root cause: in production the feature check throws for 
 
 it.skipIf(!enabled)("course reminders skip the not-activated store and still process the activated one", async () => {
   const { runCourseReminders } = await import("@/server/services/course-reminders");
-  const results = [await runCourseReminders(new Date(), OFF), await runCourseReminders(new Date(), ON), await runCourseReminders(new Date())];
+  // A fixed time before the 18:00 cutoff: candidate loading (course-schema tables, absent in this database) is out of
+  // scope here, so the result never depends on when CI runs (Codex P2).
+  const morning = new Date("2026-12-02T09:00:00+08:00");
+  const results = [await runCourseReminders(morning, OFF), await runCourseReminders(morning, ON), await runCourseReminders(morning)];
   // Next-day rule and expiry setting of the not-activated store are both skipped, never thrown.
   expect(results[0]).toMatchObject({ storesNotActivated: 2, storeErrors: 0, failed: 0 });
   expect(results[1]).toMatchObject({ storesNotActivated: 0, storeErrors: 0 });
