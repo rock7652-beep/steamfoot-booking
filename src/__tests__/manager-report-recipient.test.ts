@@ -12,7 +12,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {
   storeLineNotificationRecipient: { findFirst: m.find, updateMany: m.update }, staff: { findFirst: m.staff }, user: { findFirst: m.user },
   $transaction: async (fn: (tx: unknown) => unknown) => fn({ $queryRaw: m.tx.queryRaw,
-    storeLineNotificationRecipient: { findFirst: m.tx.find, update: m.tx.update }, staff: { findFirst: m.tx.staff }, user: { findFirst: m.tx.user } }),
+    storeLineNotificationRecipient: { findFirst: m.tx.find, update: m.tx.update }, staff: { findFirst: m.tx.staff }, user: { findFirst: m.tx.user }, account: { findFirst: async () => null } }),
 } }));
 import { confirmStoreLineNotificationRecipientStaff, setManagerNotificationPreference } from "@/server/actions/store-line-notification-recipients";
 import { managerNotificationOptions, managerPreferences } from "@/lib/manager-notification-preferences";

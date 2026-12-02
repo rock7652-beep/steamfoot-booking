@@ -38,7 +38,9 @@ function BindingInstructions({ url, confirming = false }: { url: string; confirm
     <p>{confirming ? <>請用目前接收這位人員通知的 LINE，向本店官方帳號 <strong>{basicId}</strong> 傳送下方訊息，確認是您本人。</>
       : <>請使用要接收通知的 LINE 帳號，搜尋並加入本店官方帳號 <strong>{basicId}</strong>，再傳送下方訊息。</>}</p>
     <p className="break-all font-medium" tabIndex={0}>{message}</p>
-    <button type="button" className="rounded-lg border border-primary-200 px-3 py-2 text-primary-800" onClick={async () => { try { await navigator.clipboard.writeText(message); toast.success("已複製綁定訊息"); } catch { toast.error("無法自動複製，請手動選取上方訊息。"); } }}>複製綁定訊息</button>
+    {/* Shortest path (Issue #1662): opens the store's official account with the message filled in, on this device. */}
+    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-lg bg-primary-700 px-4 text-white">開啟 LINE 傳送{confirming ? "確認" : "綁定"}訊息</a>
+    <button type="button" className="ml-2 min-h-11 rounded-lg border border-primary-200 px-3 py-2 text-primary-800" onClick={async () => { try { await navigator.clipboard.writeText(message); toast.success("已複製綁定訊息"); } catch { toast.error("無法自動複製，請手動選取上方訊息。"); } }}>複製綁定訊息</button>
     <p>收到綁定成功回覆後，回到此頁重新整理。此訊息只能由本人使用，請勿轉傳。</p>
   </div>;
 }

@@ -68,16 +68,17 @@ export async function listStoreLineNotificationRecipients() {
       preferences: true,
       legacyStaffId: true,
       staffId: true,
+      lineUserId: true,
       linkedAt: true,
     },
   });
   // Binding codes are never listed: a code proves its issuer's back-office identity, so only the person who
   // generates it receives it (from the create / resume / confirm action) (Codex P1).
   // The confirmed back-office account's name (AI 數位店長日報 follows that account's permissions).
-  const { resolveReportIdentity } = await import("@/server/services/manager-report-identity");
-  const ids = [...new Set(rows.flatMap((row) => row.staffId ?? row.legacyStaffId ?? []))];
-  const names = new Map(await Promise.all(ids.map(async (id) => [id, (await resolveReportIdentity(storeId, id))?.name ?? null] as const)));
-  return rows.map(({ staffId, ...row }) => ({ ...row, staffName: names.get(staffId ?? row.legacyStaffId ?? "") ?? null }));
+  // The same trusted-identity rules as the report switch and delivery (Issue #1662). LINE ids never leave the server.
+  const { resolveRecipientIdentity } = await import("@/server/services/manager-report-identity");
+  return Promise.all(rows.map(async ({ staffId, lineUserId, ...row }) => ({ ...row,
+    staffName: (await resolveRecipientIdentity(storeId, { staffId, legacyStaffId: row.legacyStaffId, lineUserId }))?.name ?? null })));
 }
 
 export async function createStoreLineNotificationRecipient(
@@ -250,8 +251,8 @@ export async function setManagerNotificationPreference(id: string, key: string, 
       if (enabled && key === "managerReport") {
         const { storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
         if (!(await storeManagerReportEnabled(storeId).catch(() => false))) throw new AppError("BUSINESS_RULE", "本店尚未啟用 AI 數位管家，無法開啟 AI 數位店長日報");
-        const { resolveReportIdentity } = await import("@/server/services/manager-report-identity");
-        const identity = await resolveReportIdentity(storeId, recipient.staffId ?? recipient.legacyStaffId, tx as typeof prisma);
+        const { resolveRecipientIdentity } = await import("@/server/services/manager-report-identity");
+        const identity = await resolveRecipientIdentity(storeId, recipient, tx as typeof prisma);
         if (!identity) throw new AppError("BUSINESS_RULE", "請先以本人的後台帳號確認此 LINE，才能接收 AI 數位店長日報");
       }
       const preferences = managerPreferences(recipient.preferences, recipient.sameDayBookingEnabled);
