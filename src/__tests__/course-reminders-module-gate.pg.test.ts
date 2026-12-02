@@ -37,6 +37,11 @@ afterAll(async () => {
   if (enabled) await prisma.$disconnect();
 });
 
+it.skipIf(!enabled)("the shared activation rule agrees with the gate: only the store without a module needs activation", async () => {
+  const { courseStoresRequiringActivation } = await import("@/lib/sports-production-store");
+  expect([...await courseStoresRequiringActivation([OFF, ON, "missing-store"])]).toEqual([OFF]);
+});
+
 it.skipIf(!enabled)("the root cause: in production the feature check throws for a course store without a module", async () => {
   const { hasStoreFeature } = await import("@/lib/feature-gate");
   await expect(hasStoreFeature(OFF, "line_reminder" as never)).rejects.toThrow("請先開通運動或音樂模組");
@@ -48,10 +53,43 @@ it.skipIf(!enabled)("course reminders skip the not-activated store and still pro
   // scope here, so the result never depends on when CI runs (Codex P2).
   const morning = new Date("2026-12-02T09:00:00+08:00");
   const results = [await runCourseReminders(morning, OFF), await runCourseReminders(morning, ON), await runCourseReminders(morning)];
-  // Next-day rule and expiry setting of the not-activated store are both skipped, never thrown.
-  expect(results[0]).toMatchObject({ storesNotActivated: 2, storeErrors: 0, failed: 0 });
-  expect(results[1]).toMatchObject({ storesNotActivated: 0, storeErrors: 0 });
-  // The whole batch (all stores) completes; the not-activated store is counted, not fatal.
-  expect(results[2].storesNotActivated).toBeGreaterThanOrEqual(2);
-  expect(results[2].storeErrors).toBe(0);
+  // Next-day rule and expiry setting of the not-activated store are both skipped with a reason, never thrown, and
+  // never counted as a store failure (so the 18:30 retry is not triggered by it).
+  expect(results[0]).toMatchObject({ failed: 0, failedStores: 0 });
+  expect(results[0].stores).toEqual([
+    { storeId: OFF, batch: "NEXT_DAY", status: "SKIPPED", reason: expect.stringContaining("未開通運動或音樂模組") },
+    { storeId: OFF, batch: "EXPIRY", status: "SKIPPED", reason: expect.stringContaining("未開通運動或音樂模組") },
+  ]);
+  expect(results[1]).toMatchObject({ failedStores: 0, stores: [{ storeId: ON, batch: "NEXT_DAY", status: "PROCESSED" }] });
+  // The whole batch (all stores) completes; the not-activated store is reported, not fatal.
+  expect(results[2].failedStores).toBe(0);
+  expect(results[2].stores).toEqual(expect.arrayContaining([
+    { storeId: OFF, batch: "NEXT_DAY", status: "SKIPPED", reason: expect.any(String) },
+    { storeId: ON, batch: "NEXT_DAY", status: "PROCESSED" },
+  ]));
+});
+
+it.skipIf(!enabled)("18:30 retry: a PARTIAL run is retried only when a course store really failed, never for module skips", async () => {
+  const { decideReminderRetry } = await import("@/server/reminder-cron-retry");
+  const { runCourseReminders } = await import("@/server/services/course-reminders");
+  const { dayRange } = await import("@/lib/date-utils");
+  // A dedicated day so other suites' cron rows cannot interfere.
+  const day = "2030-01-15", retryAt = new Date(`${day}T18:30:00+08:00`), mainAt = new Date(`${day}T18:00:00+08:00`);
+  const range = dayRange(day);
+  const clear = () => prisma.cronRunLog.deleteMany({ where: { jobName: "reminders", startedAt: { gte: range.start, lte: range.end } } });
+  const record = async (courseReminders: unknown) => {
+    await clear();
+    return prisma.cronRunLog.create({ data: { jobName: "reminders", startedAt: mainAt, finishedAt: mainAt, status: "PARTIAL", summary: { courseReminders } as never } });
+  };
+  try {
+    // Real summary of a run where the only course issue is the not-activated store.
+    const skippedOnly = await runCourseReminders(new Date("2026-12-02T09:00:00+08:00"), OFF);
+    await record(skippedOnly);
+    expect(await decideReminderRetry(retryAt)).toMatchObject({ action: "noop", reason: "ALREADY_PARTIAL" });
+    // Same run, but one activated store's batch threw: the backup run retries it (sent messages are deduplicated).
+    const failedRun = await record({ ...skippedOnly, failedStores: 1, stores: [...skippedOnly.stores, { storeId: ON, batch: "NEXT_DAY", status: "FAILED", reason: "timeout" }] });
+    expect(await decideReminderRetry(retryAt)).toEqual({ action: "retry", reason: "PRIOR_COURSE_STORE_FAILED", retryOf: failedRun.id });
+  } finally {
+    await clear();
+  }
 });

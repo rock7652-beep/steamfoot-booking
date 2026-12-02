@@ -1,8 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
-vi.mock("@/lib/sports-production-store",()=>({courseModuleActivationRequired:vi.fn(async()=>false)}));
-vi.mock("@/server/services/course-expiry-reminders",()=>({runCourseExpiryReminders:vi.fn(async()=>({total:0,sent:0,skipped:0,failed:0}))}));
+vi.mock("@/server/services/course-expiry-reminders",()=>({runCourseExpiryReminders:vi.fn(async()=>({total:0,sent:0,skipped:0,failed:0,failedStores:0,stores:[]}))}));
 const m = vi.hoisted(() => ({ rules:vi.fn(),store:vi.fn(),bookings:vi.fn(),customers:vi.fn(),feature:vi.fn(),plan:vi.fn(),limit:vi.fn(),blocked:vi.fn(),recipient:vi.fn(),route:vi.fn(),push:vi.fn(),central:vi.fn(),raw:vi.fn(),existing:vi.fn(),upsert:vi.fn(),update:vi.fn(),count:vi.fn(),currentRule:vi.fn(),manager:vi.fn(),requireFeature:vi.fn(),template:vi.fn(),ruleUpsert:vi.fn() }));
-vi.mock("@/lib/db",()=>({prisma:{shopConfig:{findUnique:vi.fn(async()=>({address:"測試地址",mapUrl:"https://maps.google.com/test"}))},store:{findFirst:m.store},customer:{findMany:m.customers},reminderRule:{findMany:m.rules,findFirst:m.currentRule},$transaction:async(fn: (tx:unknown)=>unknown)=>fn({$queryRaw:m.raw,messageLog:{findUnique:m.existing,upsert:m.upsert,update:m.update,count:m.count},reminderRule:{findFirst:m.currentRule,upsert:m.ruleUpsert},messageTemplate:{upsert:m.template}})}}));
+vi.mock("@/lib/db",()=>({prisma:{shopConfig:{findUnique:vi.fn(async()=>({address:"測試地址",mapUrl:"https://maps.google.com/test"}))},store:{findFirst:m.store,findMany:async()=>[]},customer:{findMany:m.customers},reminderRule:{findMany:m.rules,findFirst:m.currentRule},$transaction:async(fn: (tx:unknown)=>unknown)=>fn({$queryRaw:m.raw,messageLog:{findUnique:m.existing,upsert:m.upsert,update:m.update,count:m.count},reminderRule:{findFirst:m.currentRule,upsert:m.ruleUpsert},messageTemplate:{upsert:m.template}})}}));
 vi.mock("@/lib/course-db",()=>({coursePrisma:{courseBooking:{findMany:m.bookings}}}));
 vi.mock("@/lib/base-url",()=>({deriveBaseUrl:()=>"https://example.test"}));
 vi.mock("@/lib/feature-gate",()=>({hasStoreFeature:m.feature,requireStoreFeature:m.requireFeature}));
@@ -102,25 +101,4 @@ it.each([{bookingKind:"OPENING_MAKEUP"},{bookingKind:"TRIAL",musicOpeningMakeupE
  expect(await runCourseReminders(now,"s")).toMatchObject({total:0,sent:0,failed:0});
  expect(m.bookings).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({bookingKind:{not:"OPENING_MAKEUP"},musicOpeningMakeupEntitlementId:null})}));
  for(const effect of [m.upsert,m.update,m.push,m.central])expect(effect).not.toHaveBeenCalled();
-});
-
-// Reminders cron 2026-09-28〜12-02: a course store without the fitness/music module made the feature check throw in
-// production and stopped every other store's course reminders. Each store is now gated and isolated.
-it("skips a course store whose module is not activated and still serves the other stores",async()=>{
- const {courseModuleActivationRequired}=await import("@/lib/sports-production-store");
- vi.mocked(courseModuleActivationRequired).mockImplementation(async(storeId:string)=>storeId==="not-activated");
- m.rules.mockResolvedValue([{id:"r0",storeId:"not-activated",templateId:"t",template:null},{id:"rule",storeId:"s",templateId:"template",template:{body:"請準時"}}]);
- const result=await runCourseReminders(now);
- expect(result).toMatchObject({sent:1,storesNotActivated:1,storeErrors:0});
- expect(m.feature).not.toHaveBeenCalledWith("not-activated",expect.anything());
- expect(m.push).toHaveBeenCalledTimes(1);
-});
-it("one store's failure is counted for that store only; later stores still get their reminders",async()=>{
- const {courseModuleActivationRequired}=await import("@/lib/sports-production-store");
- vi.mocked(courseModuleActivationRequired).mockResolvedValue(false);
- m.rules.mockResolvedValue([{id:"r0",storeId:"broken",templateId:"t",template:null},{id:"rule",storeId:"s",templateId:"template",template:{body:"請準時"}}]);
- m.feature.mockImplementation(async(storeId:string)=>{ if(storeId==="broken") throw new Error("請先開通運動或音樂模組，才能使用課程功能。"); return true; });
- const result=await runCourseReminders(now);
- expect(result).toMatchObject({sent:1,storeErrors:1,failed:1});
- expect(m.push).toHaveBeenCalledTimes(1);
 });

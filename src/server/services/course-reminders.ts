@@ -3,7 +3,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { monthRange,toLocalMonthStr } from "@/lib/date-utils";
-import { courseReminderStoreGate } from "./course-reminder-store-gate";
+import { hasStoreFeature } from "@/lib/feature-gate";
+import { FEATURES } from "@/lib/feature-flags";
 import { checkReminderSendLimit } from "@/lib/usage-gate";
 import { getStoreForPlanByStoreId } from "@/lib/store-plan";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
@@ -12,22 +13,22 @@ import { resolveCentralLineRecipientForCustomer } from "./central-line-recipient
 import { resolveVerifiedReminderLineRoute } from "./verified-reminder-line-route";
 import { buildPackageBookingReminderLineMessages, buildPackageBookingTestReminderLineMessages } from "./trial-booking-reminder-line-message";
 
+import { COURSE_MODULE_NOT_ENABLED_REASON, courseStoresRequiringActivation, emptyCourseReminderSummary, runIsolatedCourseStore, skipCourseStore, type CourseReminderSummary } from "./course-reminder-store-isolation";
 import { COURSE_REMINDER_TRIGGER, COURSE_REMINDER_DEFAULT, getCourseReminderCandidates, prepareCourseReminderEvent, courseReminderRetryKey } from "./course-reminder-events";
 export { COURSE_REMINDER_TRIGGER, COURSE_REMINDER_DEFAULT, courseReminderId, getCourseReminderCandidates } from "./course-reminder-events";
 
-export async function runCourseReminders(now=new Date(),onlyStoreId?:string) {
+export async function runCourseReminders(now=new Date(),onlyStoreId?:string):Promise<CourseReminderSummary> {
  const acceptance=currentPreviewLineAcceptance();
  if(acceptance && onlyStoreId!==acceptance.storeId) throw new Error("驗收店家不匹配");
- const summary={total:0,sent:0,skipped:0,failed:0,storesNotActivated:0,storeErrors:0};
+ const summary=emptyCourseReminderSummary();
  const rules=await prisma.reminderRule.findMany({where:{triggerType:COURSE_REMINDER_TRIGGER,isEnabled:true,channel:"LINE",...(onlyStoreId?{storeId:onlyStoreId}:{}),store:{industryModule:"COURSE"}},include:{template:true}});
+ const notActivated=await courseStoresRequiringActivation(rules.map(rule=>rule.storeId));
  for(const rule of rules) {
-  // One store's module state or failure never stops the other stores' reminders.
-  let gate;
-  try { gate=await courseReminderStoreGate(rule.storeId); }
-  catch (error) { summary.storeErrors++;summary.failed++;console.error("[Course reminders] store check failed",{storeId:rule.storeId,error:error instanceof Error?error.name:"Unknown"});continue; }
-  if(gate==="NOT_ACTIVATED"){summary.storesNotActivated++;continue;}
-  if(gate!=="READY") continue;
-  try {
+  // A COURSE store without fitness/music cannot use course features: skip it
+  // (rule left untouched) instead of letting the module gate abort every store.
+  if(notActivated.has(rule.storeId)) { skipCourseStore(summary,rule.storeId,"NEXT_DAY",COURSE_MODULE_NOT_ENABLED_REASON); continue; }
+  await runIsolatedCourseStore(summary,rule.storeId,"NEXT_DAY",async()=>{
+  if(!(await hasStoreFeature(rule.storeId,FEATURES.LINE_REMINDER))) return;
   const map=await prisma.shopConfig.findUnique({where:{storeId:rule.storeId},select:{address:true,mapUrl:true}});
   const candidates=await getCourseReminderCandidates(rule.storeId,now),plan=await getStoreForPlanByStoreId(rule.storeId);
   for(const {booking,customer,store,date} of candidates) {
@@ -75,14 +76,10 @@ export async function runCourseReminders(now=new Date(),onlyStoreId?:string) {
     console.error("[Course reminders] delivery failed", {storeId:store.id,bookingId:booking.id,error: error instanceof Error ? error.name : "Unknown"});
    }
   }
- } catch (error) {
-  summary.storeErrors++;summary.failed++;
-  console.error("[Course reminders] store failed",{storeId:rule.storeId,error:error instanceof Error?error.name:"Unknown"});
- }
+  });
  }
  if(acceptance) return summary;
  const {runCourseExpiryReminders}=await import("./course-expiry-reminders");
  const expiry=await runCourseExpiryReminders(now,onlyStoreId);
- return {total:summary.total+expiry.total,sent:summary.sent+expiry.sent,skipped:summary.skipped+expiry.skipped,failed:summary.failed+expiry.failed,
-  storesNotActivated:summary.storesNotActivated+(expiry.storesNotActivated??0),storeErrors:summary.storeErrors+(expiry.storeErrors??0)};
+ return {total:summary.total+expiry.total,sent:summary.sent+expiry.sent,skipped:summary.skipped+expiry.skipped,failed:summary.failed+expiry.failed,failedStores:summary.failedStores+expiry.failedStores,stores:[...summary.stores,...expiry.stores]};
 }

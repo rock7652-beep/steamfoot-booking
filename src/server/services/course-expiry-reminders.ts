@@ -7,7 +7,9 @@ import {coursePrisma} from "@/lib/course-db";
 import {addTaiwanDuration,dayRange,toLocalDateStr} from "@/lib/date-utils";
 import {parseCourseExpiryPlan} from "@/lib/course-plan-reminders";
 import {courseExpirySettingId, courseExpiryPlanPrefix, courseExpiryPlanId} from "@/lib/course-expiry-reminder";
-import {courseReminderStoreGate} from "./course-reminder-store-gate";
+import {hasStoreFeature} from "@/lib/feature-gate";
+import {FEATURES} from "@/lib/feature-flags";
+import {COURSE_MODULE_NOT_ENABLED_REASON,courseStoresRequiringActivation,emptyCourseReminderSummary,runIsolatedCourseStore,skipCourseStore,type CourseReminderSummary} from "./course-reminder-store-isolation";
 import {courseMemberNotificationUrl} from "./course-delivery-links";
 import {buildPlanExpiryLineMessages} from "./plan-expiry-notifications";
 
@@ -28,19 +30,16 @@ export async function getCourseExpiryCandidates(storeId:string,now=new Date()) {
   });
 }
 
-export async function runCourseExpiryReminders(now=new Date(),onlyStoreId?:string) {
-  const summary={total:0,sent:0,skipped:0,failed:0,storesNotActivated:0,storeErrors:0};
+export async function runCourseExpiryReminders(now=new Date(),onlyStoreId?:string):Promise<CourseReminderSummary> {
+  const summary=emptyCourseReminderSummary();
   const settings=await prisma.messageTemplate.findMany({where:{id:{startsWith:"course-expiry-reminder-enabled:"},body:"enabled",...(onlyStoreId?{storeId:onlyStoreId}:{}),store:{industryModule:"COURSE"}},include:{store:{select:{id:true,slug:true,name:true}}}});
+  const notActivated=await courseStoresRequiringActivation(settings.flatMap(setting=>setting.store?[setting.store.id]:[]));
   for(const setting of settings) {
     const store=setting.store;
     if(!store || setting.id!==courseExpirySettingId(store.id)) continue;
-    // One store's module state or failure never stops the other stores' reminders.
-    let gate;
-    try { gate=await courseReminderStoreGate(store.id); }
-    catch (error) { summary.storeErrors++;summary.failed++;console.error("[Course expiry reminders] store check failed",{storeId:store.id,error:error instanceof Error?error.name:"Unknown"});continue; }
-    if(gate==="NOT_ACTIVATED"){summary.storesNotActivated++;continue;}
-    if(gate!=="READY") continue;
-    try {
+    if(notActivated.has(store.id)) { skipCourseStore(summary,store.id,"EXPIRY",COURSE_MODULE_NOT_ENABLED_REASON); continue; }
+    await runIsolatedCourseStore(summary,store.id,"EXPIRY",async()=>{
+    if(!(await hasStoreFeature(store.id,FEATURES.LINE_REMINDER))) return;
     for(const candidate of await getCourseExpiryCandidates(store.id,now)) {
       const people=await prisma.customer.findMany({where:{storeId:store.id,id:{in:candidate.card.members.map(m=>m.customerId)},mergedIntoCustomerId:null},select:{id:true,name:true,lineUserId:true,lineLinkStatus:true}});
       for(const person of people) {
@@ -74,10 +73,7 @@ export async function runCourseExpiryReminders(now=new Date(),onlyStoreId?:strin
         }
       }
     }
-    } catch (error) {
-      summary.storeErrors++;summary.failed++;
-      console.error("[Course expiry reminders] store failed",{storeId:store.id,error:error instanceof Error?error.name:"Unknown"});
-    }
+    });
   }
   return summary;
 }

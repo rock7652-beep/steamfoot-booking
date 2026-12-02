@@ -27,20 +27,24 @@ const readSportsStore = cache(async (storeId: string) => {
   return rows[0]?.enabled === true;
 });
 
+/** Either module activates a COURSE store; with neither, course features are blocked (gate above). */
+export const COURSE_MODULE_FEATURE_KEYS = ["business.fitness", "business.music"] as const;
+
 /**
- * Non-throwing form of the activation rule above, for background jobs: a course store with neither the fitness
- * nor the music module is not activated, so course work (reminders) is skipped for it instead of failing the job.
+ * Non-throwing, batched form of the activation rule enforced by `readSportsStore`, for background jobs: of the given
+ * stores, the COURSE stores with neither module enabled. Course work (reminders) is skipped for them, never failed.
  */
-export async function courseModuleActivationRequired(storeId: string): Promise<boolean> {
-  const rows = await prisma.$queryRaw<Array<{ required: boolean }>>`
-    SELECT EXISTS (
-      SELECT 1 FROM "Store" s
-      WHERE s.id = ${storeId} AND s."industryModule"::text = 'COURSE'
-        AND NOT EXISTS (SELECT 1 FROM "StoreFeatureEntitlement" e
-          WHERE e."storeId" = s.id AND e."featureKey" IN ('business.fitness', 'business.music') AND e.status::text = 'ENABLED')
-    ) AS required
-  `;
-  return rows[0]?.required === true;
+export async function courseStoresRequiringActivation(storeIds: string[]): Promise<Set<string>> {
+  const ids = [...new Set(storeIds)];
+  if (ids.length === 0) return new Set();
+  const rows = await prisma.store.findMany({
+    where: {
+      id: { in: ids }, industryModule: "COURSE",
+      featureEntitlements: { none: { featureKey: { in: [...COURSE_MODULE_FEATURE_KEYS] }, status: "ENABLED" } },
+    },
+    select: { id: true },
+  });
+  return new Set(rows.map((row) => row.id));
 }
 
 export async function sportsProductionStore(storeId?: string): Promise<boolean> {
