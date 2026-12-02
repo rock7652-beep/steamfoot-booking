@@ -135,11 +135,11 @@
 | 管理方案（預設＋例外、批次、預覽） | — | 有 | 有 | 保留 |
 | 美業「本店 LINE 通知」總開關、額度 Email、LINE 連線狀態、發送紀錄 | — | — | — | 保留（各模組既有獨立開關與營運資訊） |
 
-**建議，未執行（需產品決定）**
+**第二輪（2026-12-02 使用者確認後執行）**
 
-1. 蒸足「進階工具 → 手動測試與舊版模板」：舊版文字模板只供維護既有規則，未綁規則的不會發送。可評估改由總部維護後自店長介面移除。
-2. 美業「本店 LINE 通知」列的「查看範圍」展開內容與描述大致重複，可評估併入描述。
-3. 底層通知：加入好友歡迎訊息已不發送，綁定結果回覆為必要流程，本次未發現可直接停用的底層通知。
-4. 程式清理：`src/lib/manager-notification-preview.ts` 與 `src/components/admin/plan-activation-card-preview.tsx` 現只供測試／QA 使用，可於後續一併清理。
+1. 蒸足「進階工具 → 手動測試與舊版模板」改由總部維護：入口只對總部（ADMIN）顯示，頁面與 `createMessageTemplate`／`updateMessageTemplate`／`sendLineSmokeTest`／`previewBookingTestReminder`／`sendBookingTestReminder` 後端一律檢查總部身分。門市進階區改名「LINE 連線與用量」，只放連線狀態。既有模板規則與發送引擎不變。手動測試在正式站原本就停用（`LINE_SMOKE_TEST_ENABLED`），預約測試提醒的介面亦未被任何頁面使用，查無門市營運情境。
+2. 美業「本店 LINE 通知」移除「查看範圍」展開，說明併入原描述。
+3. 底層通知：加入好友歡迎訊息已不發送，綁定結果回覆為必要流程，未發現可直接停用的底層通知。
+4. 後續可清理：`src/lib/manager-notification-preview.ts` 與 `src/components/admin/plan-activation-card-preview.tsx` 現只供測試／QA 使用。
 
 **驗收（隔離合成資料，非正式站）**：`node scripts/qa/reminder-reduction-browser.mjs`，七個畫面（蒸足、運動、音樂、美業顧客通知，店長、教練、技師通知）×桌機 1366、iPad 橫向、iPad 直向、手機 390。修改前後開關數相同（蒸足 5、運動 2、音樂 2、美業 2、店長 9、教練 3、技師 2），固定預覽入口由 8／3／3／2／8／3／2 減為 4（皆為可編輯內容）／0／0／0／0／0／0，無水平溢位。

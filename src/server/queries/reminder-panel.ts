@@ -38,12 +38,12 @@ async function access(module: ReminderModule, expectedStoreId?: string, expected
   const canUnassigned=module === "course" && (await Promise.all([checkPermission(user.role,user.staffId,"customer.read"),checkPermission(user.role,user.staffId,"wallet.read")])).every(Boolean);
   if(!lineEnabled&&!canUnassigned)throw new AppError("FORBIDDEN","無法存取提醒管理");
   const readOnly=isReadOnlyStoreTarget(user,storeId)||!!(await resolveStoreViewContextFromCookie(user))?.isViewMode;
-  return {storeId,actorId:user.id,lineEnabled,canUnassigned,readOnly};
+  return {storeId,actorId:user.id,lineEnabled,canUnassigned,readOnly,hqMaintainer:user.role==="ADMIN"};
 }
 export async function readSteamReminderPanel(params: ReminderParams, expectedStoreId?: string, expectedActorId?: string) {
  const timing = new OperationTiming("steam-reminders.read");
  try {
- const { storeId, actorId,readOnly } = await access("steamfoot", expectedStoreId, expectedActorId);
+ const { storeId, actorId,readOnly,hqMaintainer } = await access("steamfoot", expectedStoreId, expectedActorId);
  const [plan, workOrdersEnabled] = await Promise.all([getCurrentStorePlan(), hasStoreFeature(storeId, FEATURES.WORK_ORDERS)]);
   const activeTab =
     params.tab === "logs"
@@ -94,7 +94,7 @@ const contentRequest = (async () => {
 return { kind: "customer" as const, state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, workOrderEnabled, activationEnabled };
 })();
 const [health, settings, content] = await Promise.all([healthRequest, pendingSettings, contentRequest]);
-return { deliveryPaused:isSystemLineDeliveryPaused(),deliveryResumeAt:lineDeliveryResumeAt()?.toISOString()??null, module: "steamfoot" as const, actorId, storeId, readOnly, params, plan, activeTab, customerSection, workOrdersEnabled, previewBlocked, health, quotaEmail: settings[1], content };
+return { deliveryPaused:isSystemLineDeliveryPaused(),deliveryResumeAt:lineDeliveryResumeAt()?.toISOString()??null, module: "steamfoot" as const, actorId, storeId, readOnly, hqMaintainer, params, plan, activeTab, customerSection, workOrdersEnabled, previewBlocked, health, quotaEmail: settings[1], content };
 } finally { timing.finish(); }
 }
 export type SteamReminderData = Awaited<ReturnType<typeof readSteamReminderPanel>>;
