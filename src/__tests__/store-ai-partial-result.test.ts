@@ -9,6 +9,21 @@ import { storeFallbackReply } from "@/server/services/store-ai-dialogue";
 const fact = (tool: string, result: unknown) => storeAiToolFact(tool)!(JSON.stringify(result))?.text || null;
 
 describe("store AI tool facts (partial result)", () => {
+  it("states course lookups (P1) from their structured fields", () => {
+    expect(fact("get_course_schedule", { date: "2026-12-05", classes: [{ name: "晨間瑜伽", time: "09:00", seatsLeft: 3 }, { name: "肌力循環", time: "19:00", seatsLeft: 0 }] }))
+      .toBe("12/5（週六）的課程：09:00 晨間瑜伽（剩 3 位）、19:00 肌力循環（額滿）");
+    expect(fact("get_course_schedule", { date: "2026-12-05", classes: [] })).toBe("12/5（週六）沒有開放會員預約的課程");
+    expect(fact("get_course_schedule", { error: "DATE_OUT_OF_RANGE" })).toBeNull();
+    expect(fact("get_my_course_bookings", { bookings: [] })).toBe("您 60 天內沒有排定的課程");
+    expect(fact("get_my_course_bookings", { bookings: [{ date: "2026-12-05", time: "09:00", className: "晨間瑜伽" }, { date: "2026-12-06", time: "10:00", className: "伸展", learner: "小明" }] }))
+      .toBe("您 60 天內的課程：12/5（週六） 09:00 晨間瑜伽、12/6（週日） 10:00 伸展（小明）");
+    expect(fact("get_my_course_balance", { cards: [] })).toBe("您目前沒有有效的課程方案");
+    expect(fact("get_my_course_balance", { cards: [{ plan: "團課 12 堂", unit: "堂", available: 6, heldForUpcomingClasses: 1, expiryDate: "2027-02-01" }, { plan: "點數卡", unit: "點", available: 30, heldForUpcomingClasses: 0, expiryDate: "無期限" }] }))
+      .toBe("您的課程方案：「團課 12 堂」可用 6 堂（另有 1 堂保留給接下來的課），使用期限至 2027/02/01；「點數卡」可用 30 點，無使用期限");
+    // A course store asking for a person without the online support desk: the need was recorded, never a handover.
+    expect(fact("request_human_support", { handedOver: false, requestRecorded: true })).toBe("已把您的需求轉給門市人員，門市會再與您聯繫（目前尚未確認結果）");
+  });
+
   it("states lookups from their structured fields", () => {
     expect(fact("get_available_slots", { date: "2026-12-05", weekday: "週六",
       availableSlots: [{ time: "14:00", seatsLeft: 2 }, { time: "16:00", seatsLeft: 1 }] }))

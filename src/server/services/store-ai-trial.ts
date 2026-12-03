@@ -46,6 +46,8 @@ export const IMAGE_LIMIT_ERROR = "IMAGE_DAILY_LIMIT";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
+import { storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
+import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
@@ -94,6 +96,8 @@ async function todayUsage(storeId: string, database: typeof prisma) {
  */
 export async function runStoreAiTrial(input: {
   storeId: string; actorUserId: string; message: string; recent: TrialTurn[];
+  /** The store's AI module (read by the caller's gate): decides which knowledge and tools exist. */
+  module?: StoreAiModule;
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   /** A channel-verified customer (never set by the trial UI); enables the customer tools. */
   customer?: { customer: StoreAiCustomer; session: StoreAiSession; storeSlug: string; notify?: typeof notifyStoreManagerOnLine };
@@ -204,8 +208,10 @@ export async function runStoreAiTrial(input: {
   input.onClaimed?.();
   // Failures inside prepare are its own to handle (it returns a fallback source); a throw still ends the turn safely.
   const prepared = input.prepare ? await input.prepare() : null;
-  const { settings } = await readAiButlerSettings(storeId, database);
-  const built = await buildStoreAiKnowledge(storeId, settings, database);
+  const aiModule = input.module ?? "steamfoot";
+  // Capabilities this module does not offer are off for this turn, whatever was saved (never offered, never claimed).
+  const settings = storeAiModuleSettings((await readAiButlerSettings(storeId, database)).settings, aiModule);
+  const built = await buildStoreAiKnowledge(storeId, settings, database, aiModule);
   // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
   const onDemand = splitStoreKnowledge(built.sources);
   const knowledge = { ...built, sources: onDemand.sources };
@@ -219,13 +225,15 @@ export async function runStoreAiTrial(input: {
   }) : null;
   if (verified && memories?.length) await touchStoreAiMemories(storeId, verified.customer.customerId, database).catch(() => undefined);
   const declinedKeys = verified && memories ? await listStoreAiDeclinedKeys(storeId, verified.customer.customerId, database).catch(() => []) : [];
+  const course = aiModule === "course";
   const tools = [
     ...onDemand.tools,
-    ...storeAiTools(storeId, settings),
-    ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
-      session: verified.session, database, notify: verified.notify }) : []),
+    ...(course ? storeAiCourseTools(storeId, settings, { database }) : storeAiTools(storeId, settings)),
+    ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database })
+      : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+        session: verified.session, database, notify: verified.notify })) : []),
     ...(input.channelTools ?? []),
-    ...(verified ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+    ...(verified && !course ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
     ...(verified && memories ? storeAiMemoryTools({ storeId, customer: verified.customer, session: verified.session, database,
       previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "" }) : []),

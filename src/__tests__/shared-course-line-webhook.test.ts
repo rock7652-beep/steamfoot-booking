@@ -111,3 +111,31 @@ it('dispatches a notification code before member handling and uses its matched s
  expect(await handleConfiguredCourseLineWebhook(input)).toBe('handled');expect(m.bind).toHaveBeenCalledWith({storeIds:['a','b'],lineUserId:'verified-subject',bindingCode:'ABCDEF1234'});expect(m.reply).toHaveBeenCalledWith('b','reply',[{type:'text',text:'綁定成功'}]);expect(m.links).not.toHaveBeenCalled();expect(m.update).not.toHaveBeenCalled();
  m.bind.mockClear();m.verify.mockReturnValue(false);await handleConfiguredCourseLineWebhook(input);expect(m.bind).not.toHaveBeenCalled();
 });
+const customerMessage = (message: Record<string, unknown>, source: Record<string, unknown> = { type: "user", userId: "U" + "2".repeat(32) }) =>
+  ({ ...request(), events: [{ type: "message", source, message, replyToken: "reply", webhookEventId: "evt-ai", timestamp: Date.now() }] });
+it("hands a customer's own message on a single-store course OA to that store's AI, after signature and system commands", async () => {
+  vi.stubEnv("STORE_LINE_CONFIG_JSON", JSON.stringify([{ ...a, sharedAccountKey: undefined }]));
+  const storeAi = vi.fn(async () => "REPLIED" as const);
+  expect(await handleConfiguredCourseLineWebhook({ ...customerMessage({ type: "text", id: "m1", text: "明天有什麼課？" }), storeAi })).toBe("handled");
+  expect(storeAi).toHaveBeenCalledWith(expect.objectContaining({ storeId: "a", lineUserId: "U" + "2".repeat(32), text: "明天有什麼課？", replyToken: "reply",
+    webhookEventId: "evt-ai", sourceType: "user", channel: expect.objectContaining({ channelAccountId: a.destination, messageId: "m1" }) }));
+  expect(storeAi.mock.calls[0]).not.toHaveProperty("0.image");
+  // An image the customer sent from LINE is read by the same AI; one hosted elsewhere is not.
+  await handleConfiguredCourseLineWebhook({ ...customerMessage({ type: "image", id: "m2" }), storeAi });
+  expect(storeAi).toHaveBeenLastCalledWith(expect.objectContaining({ text: "", image: { messageId: "m2" } }));
+  storeAi.mockClear();
+  await handleConfiguredCourseLineWebhook({ ...customerMessage({ type: "image", id: "m3", contentProvider: { type: "external" } }), storeAi });
+  // Group chats, the phone rebind and an invalid signature never reach the AI.
+  await handleConfiguredCourseLineWebhook({ ...customerMessage({ type: "text", id: "m4", text: "你好" }, { type: "group", userId: "U" + "2".repeat(32) }), storeAi });
+  m.rebind.mockResolvedValue("linked");
+  await handleConfiguredCourseLineWebhook({ ...customerMessage({ type: "text", id: "m5", text: "0912345678" }), storeAi });
+  m.verify.mockReturnValue(false);
+  expect(await handleConfiguredCourseLineWebhook({ ...customerMessage({ type: "text", id: "m6", text: "你好" }), storeAi })).toBe("invalid_signature");
+  expect(storeAi).not.toHaveBeenCalled();
+});
+it("never guesses a store for the AI on a shared course OA", async () => {
+  const storeAi = vi.fn(async () => "REPLIED" as const);
+  expect(await handleConfiguredCourseLineWebhook({ ...customerMessage({ type: "text", id: "m1", text: "明天有什麼課？" }), storeAi })).toBe("handled");
+  expect(storeAi).not.toHaveBeenCalled();
+  expect(m.reply).not.toHaveBeenCalled();
+});

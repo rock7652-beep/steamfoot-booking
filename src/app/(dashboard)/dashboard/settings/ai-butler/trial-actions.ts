@@ -6,7 +6,7 @@ import { requireWritablePermission } from "@/lib/permissions";
 import { resolveWriteStoreId } from "@/lib/store";
 import { requireStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
-import { getStoreIndustryModule } from "@/lib/industry-module-server";
+import { readStoreAiModule } from "@/server/services/store-ai-module";
 import { runStoreAiTrial, StoreAiTrialError, STORE_AI_TRIAL_MESSAGE_MAX, type StoreAiTrialResult } from "@/server/services/store-ai-trial";
 import type { ActionResult } from "@/types";
 
@@ -24,8 +24,9 @@ export async function sendAiButlerTrialMessage(raw: unknown): Promise<ActionResu
     const data = input.parse(raw);
     if (data.storeId !== storeId) throw new AppError("CONFLICT", "門市已切換，請重新整理後再試聊");
     await requireStoreFeature(storeId, FEATURES.AI_BUTLER);
-    if ((await getStoreIndustryModule(storeId)) !== "steamfoot") throw new AppError("FORBIDDEN", "此模組尚未開放 AI 試聊");
-    return { success: true, data: await runStoreAiTrial({ storeId, actorUserId: user.id, message: data.message, recent: data.recent }) };
+    const aiModule = await readStoreAiModule(storeId);
+    if (!aiModule) throw new AppError("FORBIDDEN", "此模組尚未開放 AI 試聊");
+    return { success: true, data: await runStoreAiTrial({ storeId, module: aiModule, actorUserId: user.id, message: data.message, recent: data.recent }) };
   } catch (error) {
     if (error instanceof StoreAiTrialError) return { success: false, error: error.message };
     return handleActionError(error);

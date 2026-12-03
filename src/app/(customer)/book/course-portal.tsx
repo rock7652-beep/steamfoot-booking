@@ -5,7 +5,7 @@ import { readCoursePersonnelLabel } from "@/server/services/course-personnel-lab
 import { sportsCourseName } from "@/lib/course-template-presentation";
 import {sportsNativePreview} from "@/lib/sports-native-preview";
 import {sportsScheduleRule} from "@/lib/sports-staging-types";
-import {assertSportsProductionReady,sportsRulesAvailable} from "@/server/services/sports-production-readiness";
+import {assertSportsProductionReady} from "@/server/services/sports-production-readiness";
 import {sportsStagingEnabled} from '@/lib/sports-staging';
 import { isMusicOpeningMakeupBooking } from "@/lib/music-opening-runtime";
 import { courseCardPublicMembers } from "@/lib/course-card-public-members";
@@ -19,6 +19,7 @@ import { resolveCustomerBookingWindow } from "@/lib/shop-config";
 import { courseAccount } from "@/server/services/course-access";
 import { coursePrisma } from "@/lib/course-db";
 import { getCourseCards } from "@/server/queries/course-members";
+import { courseMemberBookingAccess, courseMemberOpenSessionWhere, readSportsSessionRules } from "@/server/queries/course-member-reads";
 import { getCourseMemberRecords } from "@/server/queries/course-member-records";
 import { readCoursePhonePlanGrids } from "@/server/queries/course-phone-plan-grids";
 import { getCoursePlanHistory } from "@/server/queries/course-plan-history";
@@ -128,24 +129,7 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
   const [planHistory,planGrids] = await Promise.all([timing.measure("plan_history", () => getCoursePlanHistory(storeId, customer.id, cards.map(card => card.id), now)), timing.measure("plan_grids",()=>readCoursePhonePlanGrids(storeId,customer.id,cards.map(card=>card.id),undefined,gridLearners))]);
   // Independent opening rights are visible only to their own learner. Shared
   // cards/reserver identity never grant access to another learner's entitlement.
-  const memberBookingAccess = {
-    OR: [
-      {
-        bookingKind: { not: "OPENING_MAKEUP" },
-        musicOpeningMakeupEntitlementId: null,
-        OR: [
-          { cardId: { in: cards.map(card => card.id) } },
-          { bookingKind: "TRIAL", customerId: customer.id },
-          { reserverCustomerId: customer.id },
-        ],
-      },
-      {
-        bookingKind: "OPENING_MAKEUP", customerId: customer.id,
-        cardId: null, pointCost: 0, makeupForBookingId: null,
-        musicOpeningMakeupEntitlement: { is: { storeId, customerId: customer.id } },
-      },
-    ],
-  };
+  const memberBookingAccess = courseMemberBookingAccess(storeId, customer.id, cards.map(card => card.id));
   const cardProjectionById = new Map(cards.map(card=>[card.id,card]));
   const projectedExpiry = (cardId:string|null,fallback:Date|null|undefined) => { const card=cardProjectionById.get(cardId??"");return card?card.expiresAt:fallback?.toISOString()??null; };
   const sessionInclude = {
@@ -166,7 +150,7 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
     },
   } as const;
   if ((await sportsStagingEnabled(storeId))) await coursePrisma.$transaction(tx=>assertSportsProductionReady(tx,storeId));
-  const sportsRules=(await sportsRulesAvailable(coursePrisma,storeId))?await coursePrisma.$queryRaw<Array<{sessionId:string;enrollment:string;planId:string|null;trialPrice:number;payload?:unknown}>>`SELECT "sessionId",enrollment,"planId","trialPrice",payload FROM "SportsStagingSessionRule" WHERE "storeId"=${storeId}`:[];
+  const sportsRules=await readSportsSessionRules(storeId);
   const sportsWaitlist=new Map((await sportsNativePreview(storeId))?sportsRules.flatMap(row=>{const parsed=sportsScheduleRule.safeParse(row.payload);return parsed.success&&parsed.data.waitlist?[[row.sessionId,{enabled:parsed.data.enrollment==="OPEN"&&parsed.data.waitlist.limit>0,limit:parsed.data.waitlist.limit}] as const]:[];}):[]);
   const assignedSportsIds=sportsRules.filter(row=>row.enrollment==='ASSIGNED').map(row=>row.sessionId);
   const [
@@ -184,14 +168,7 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
   ] = await timing.measure("member_reads", async () => Promise.all([
     memberEnabled
       ? coursePrisma.courseSession.findMany({
-          where: {
-            storeId,
-            cancelledAt: null,
-            bookingAudience: "OPEN",
-            template: {isActive:true,visibility:"PUBLIC"},
-            ...(assignedSportsIds.length?{id:{notIn:assignedSportsIds}}:{}),
-            startsAt: { gte: range.start, lte: range.end },
-          },
+          where: courseMemberOpenSessionWhere(storeId, range, assignedSportsIds),
           include: sessionInclude,
           orderBy: { startsAt: "asc" },
         })

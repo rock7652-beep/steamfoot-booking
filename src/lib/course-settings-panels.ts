@@ -11,6 +11,7 @@ export const COURSE_SETTINGS_PANELS = {
   care: { title: "顧客關懷", section: "notifications", href: "/dashboard/growth", width: 1040 },
   referral: { title: "推薦分享", section: "notifications", href: "/dashboard/settings/referral-share", width: 1040 },
   butler: { title: "LINE 自動回覆", section: "notifications", href: "/dashboard/settings/digital-butler", width: 1040 },
+  ai: { title: "AI 數位管家", section: "notifications", href: "/dashboard/settings/ai-butler", width: 1040 },
 } as const;
 export type CourseSettingsPanel = keyof typeof COURSE_SETTINGS_PANELS;
 export function isCourseSettingsPanel(value?: string | null): value is CourseSettingsPanel {

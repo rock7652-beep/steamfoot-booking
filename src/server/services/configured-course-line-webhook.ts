@@ -14,7 +14,10 @@ export async function handleConfiguredCourseLineWebhook(input: {
   destination?: string;
   body: string;
   signature: string | null;
-  events: Array<Parameters<typeof handleConfiguredCourseLineFollow>[1] & { message?: { type?: string; text?: string }; replyToken?: string }>;
+  events: Array<Parameters<typeof handleConfiguredCourseLineFollow>[1] & { message?: { type?: string; text?: string; id?: string; contentProvider?: { type?: string } };
+    replyToken?: string; webhookEventId?: string; source?: { userId?: string; type?: string } }>;
+  /** The store AI (tests inject it). */
+  storeAi?: typeof import("./store-ai-line").handleStoreAiLineText;
 }): Promise<"unconfigured" | "invalid_signature" | "handled"> {
   const configs = readStoreLineConfigs().filter(c => c.destination === input.destination);
   if (!configs.length) return "unconfigured";
@@ -59,7 +62,30 @@ export async function handleConfiguredCourseLineWebhook(input: {
       }
     }
     // Follow/unfollow state is retained; no welcome reply is sent for single or shared OAs.
+    // A customer's own message that nothing above handled goes to the store AI, only on a single-store OA: a shared
+    // OA never guesses which store the customer means. The AI's own gates (HQ eligibility, the store's switch,
+    // service hours, limits) fail closed, leaving the previous behaviour (no reply) unchanged.
+    if (configs.length === 1 && event.type === "message") await answerWithStoreAi(configs[0].storeId, input.destination!, event, input.storeAi);
 
   }
   return "handled";
+}
+
+async function answerWithStoreAi(storeId: string, destination: string, event: Parameters<typeof handleConfiguredCourseLineWebhook>[0]["events"][number],
+  storeAi?: typeof import("./store-ai-line").handleStoreAiLineText) {
+  const message = event.message, lineUserId = event.source?.userId;
+  if (!message?.id || !lineUserId || !event.replyToken || !event.webhookEventId || event.source?.type !== "user") return;
+  const text = message.type === "text" ? message.text?.trim() ?? "" : "";
+  // Images hosted elsewhere (external content) are not read.
+  const image = message.type === "image" && (!message.contentProvider?.type || message.contentProvider.type === "line");
+  if (!text && !image) return;
+  try {
+    const handle = storeAi ?? (await import("./store-ai-line")).handleStoreAiLineText;
+    const outcome = await handle({ storeId, lineUserId, text, replyToken: event.replyToken, webhookEventId: event.webhookEventId, sourceType: event.source.type,
+      ...(image ? { image: { messageId: message.id } } : {}),
+      channel: { channelAccountId: destination, messageId: message.id, occurredAt: new Date(event.timestamp ?? Date.now()) } });
+    if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: image ? "store_ai_line_image" : "store_ai_line", storeId, outcome }));
+  } catch {
+    console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));
+  }
 }

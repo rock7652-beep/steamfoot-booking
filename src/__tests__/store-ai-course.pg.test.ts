@@ -1,0 +1,252 @@
+// Isolated acceptance of the store AI for a course (fitness) store on its own configured official LINE, on a
+// disposable full-schema PostgreSQL with the course tables (P1 cross-module, read-only).
+// Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-course.pg.test.ts
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+
+vi.mock("@/lib/auth", () => ({ auth: async () => null }));
+vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
+vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => false }));
+vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.com" }));
+vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false, isLineDeliveryEventCurrent: () => true }));
+vi.mock("@/lib/line-config", () => ({
+  getLineConfigForStore: () => ({ accessToken: "synthetic", channelSecret: "local-only-course-secret", storeSlug: "ai-course", expectedBasicId: null }),
+  getSteamButlerLineAccessToken: () => null,
+  getLineAccessTokenForStore: () => "synthetic",
+}));
+// The store's own configured OA (its login provider decides the member identity); synthetic, never a real channel.
+const lineConfig = vi.hoisted(() => ({ storeId: "ai-course", slug: "ai-course", providerId: "1234", loginChannelId: "5678", messagingProviderId: "1234",
+  messagingChannelId: "9012", liffId: "5678-course", basicId: "@course", destination: `U${"a".repeat(32)}`, accessTokenEnv: "SYNTHETIC_TOKEN",
+  channelSecretEnv: "SYNTHETIC_SECRET" }));
+vi.mock("@/lib/store-line-config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/store-line-config")>()),
+  readStoreLineConfigs: () => [lineConfig],
+  getConfiguredStoreLine: (idOrSlug: string) => (idOrSlug === lineConfig.storeId || idOrSlug === lineConfig.slug ? lineConfig : null),
+}));
+
+const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
+process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+const { prisma } = await import("@/lib/db");
+const { coursePrisma } = await import("@/lib/course-db");
+const { installDigitalManagerNoticeTable } = await import("./helpers/digital-manager-notice-test-table");
+const { installCourseTables } = await import("./helpers/course-test-tables");
+const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
+const { defaultAiButlerSettings, aiButlerCapabilitiesColumn, AI_BUTLER_CAPABILITIES } = await import("@/lib/ai-butler-settings");
+type AiButlerSettings = import("@/lib/ai-butler-settings").AiButlerSettings;
+const { addTaiwanDuration, toLocalDateStr } = await import("@/lib/date-utils");
+
+const STORE = "ai-course", OTHER = "ai-course-other";
+const env = { BRAND_AI_ENABLED: "1", OPENAI_API_KEY: "synthetic" };
+const replies: string[] = [];
+const reply = vi.fn(async (_storeId: string, _token: string, messages: { text?: string }[]) => { replies.push(messages[0].text ?? ""); return { success: true as const }; });
+const notify = vi.fn(async () => ({ status: "sent" as const, sentCount: 1, failedCount: 0 }));
+const loading = vi.fn(async () => ({ started: true as const }));
+let event = 0;
+const send = (lineUserId: string, text: string, transport: typeof fetch, extra: { channel?: boolean } = {}) =>
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId: `course-evt-${++event}`, sourceType: "user", env, transport,
+    reply: reply as never, notify: notify as never, loading: loading as never,
+    ...(extra.channel ? { channel: { channelAccountId: lineConfig.destination, messageId: `m-${event}`, occurredAt: new Date() },
+      handoff: async () => "NO_SUPPORT_CHANNEL" as const } : {}) });
+
+// Mocked model usage follows the real request size (~4 bytes per input token), as in store-ai-line.pg.test.ts.
+const sized = (output: object[]) => async (_url: unknown, init?: RequestInit) => Response.json({ status: "completed",
+  usage: { input_tokens: Math.ceil(Buffer.byteLength(String(init?.body ?? "")) / 4), output_tokens: 40 }, output });
+const call = (name: string, args: object, id: string) => sized([{ type: "function_call", name, arguments: JSON.stringify(args), call_id: id }]);
+const final = (answer: string, sourceIds: string[]) => sized([{ type: "message", content: [{ type: "output_text",
+  text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }]);
+const body = (transport: ReturnType<typeof vi.fn>, i = 0) => JSON.parse(String(transport.mock.calls[i][1]?.body));
+const toolNames = (transport: ReturnType<typeof vi.fn>) => [...new Set(transport.mock.calls.flatMap((c) => (JSON.parse(String(c[1]?.body)).tools ?? []).map((t: { name: string }) => t.name)))].sort();
+/** The tool outputs the model saw in the last request, in call order. */
+const outputs = (transport: ReturnType<typeof vi.fn>) => (body(transport, transport.mock.calls.length - 1).input as { type?: string; output?: string }[])
+  .filter((i) => i.type === "function_call_output").map((i) => JSON.parse(i.output!));
+const turnLog = async () => {
+  const log = await prisma.storeAiTrialLog.findFirst({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[]; tools?: { name: string; ok: boolean }[]; verifiedCustomer?: boolean }) };
+};
+
+const tomorrow = () => addTaiwanDuration(toLocalDateStr(), 1, "DAY");
+const at = (date: string, time: string) => new Date(`${date}T${time}:00+08:00`);
+let seq = 0;
+async function courseSession(storeId: string, opts: { name: string; time: string; date?: string; capacity?: number; audience?: string; visibility?: string;
+  cancelled?: boolean; template?: string }) {
+  const date = opts.date ?? tomorrow(), id = `s-${++seq}`;
+  const templateId = opts.template ?? `t-${storeId}`;
+  if (opts.visibility) await coursePrisma.courseTemplate.create({ data: { id: `t-${seq}`, storeId, name: opts.name, durationMinutes: 60, pointCost: 1, capacity: 10,
+    visibility: opts.visibility } as never });
+  await coursePrisma.courseSession.create({ data: { id, storeId, templateId: opts.visibility ? `t-${seq}` : templateId, roomId: `r-${storeId}`, coachId: "coach-1",
+    nameSnapshot: opts.name, startsAt: at(date, opts.time), endsAt: new Date(at(date, opts.time).getTime() + 3_600_000), pointCost: 1,
+    capacity: opts.capacity ?? 10, requestKey: id, requestIndex: 0, createdById: "owner-u", bookingAudience: opts.audience ?? "OPEN",
+    ...(opts.cancelled ? { cancelledAt: new Date() } : {}) } });
+  return id;
+}
+async function book(sessionId: string, customerId: string, cardId: string | null, storeId = STORE) {
+  await coursePrisma.courseBooking.create({ data: { id: `b-${++seq}`, storeId, sessionId, customerId, cardId, operatorUserId: "owner-u", operatorName: "店長",
+    customerName: "學員", pointCost: 1, requestKey: `b-${seq}`, status: "RESERVED" } as never });
+}
+
+async function seed(opts: { memberEnabled?: boolean } = {}) {
+  await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
+  await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
+  await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
+  for (const table of ["CourseBooking", "CourseCardMember", "CoursePointCard", "CoursePointPlan", "CourseSession", "CourseTemplate", "CourseRoom", "CourseBookingRule"])
+    await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
+  for (const id of [STORE, OTHER]) {
+    await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "銀色課程驗收店" : "其他課程店", industryModule: "COURSE", plan: "GROWTH" } });
+    await prisma.storeFeatureEntitlement.create({ data: { storeId: id, featureKey: "business.fitness", status: "ENABLED" } });
+    await coursePrisma.courseRoom.create({ data: { id: `r-${id}`, storeId: id, name: "A 教室" } });
+    await coursePrisma.courseTemplate.create({ data: { id: `t-${id}`, storeId: id, name: "核心訓練", durationMinutes: 60, pointCost: 1, capacity: 10 } });
+  }
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "ai_butler", status: "ENABLED" } });
+  // Every capability saved on, including steamfoot booking work: a course store must never be offered it.
+  await prisma.storeAiButlerSetting.create({ data: { storeId: STORE, enabled: true, serviceHours: { mode: "ALWAYS", custom: [] }, knowledge: {},
+    capabilities: aiButlerCapabilitiesColumn({ ...defaultAiButlerSettings(),
+      capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, true])) as AiButlerSettings["capabilities"] }) } });
+  await coursePrisma.courseBookingRule.create({ data: { storeId: STORE, selfBookingEnabled: true, selfLeaveEnabled: false, selfRescheduleEnabled: false, bookingLeadMinutes: 360 } });
+  await prisma.user.create({ data: { id: "owner-u", email: "owner@example.invalid", name: "店長", role: "OWNER" } });
+  await prisma.staff.create({ data: { id: "coach-1", userId: "owner-u", storeId: STORE, displayName: "林教練", isOwner: true } });
+  // A member verified through this store's own LINE login provider.
+  await prisma.user.create({ data: { id: "mem-u", email: "mem@example.invalid", name: "陳小美", role: "CUSTOMER", status: "ACTIVE" } });
+  await prisma.customer.create({ data: { id: "mem-a", storeId: STORE, name: "陳小美", phone: "0900000002", userId: "mem-u" } });
+  await prisma.customerIdentityLink.create({ data: { userId: "mem-u", storeId: STORE, customerId: "mem-a", provider: "line-provider:1234", providerAccountId: "U-course" } });
+  if (opts.memberEnabled === false) await prisma.staffMemberLink.create({ data: { userId: "mem-u", storeId: STORE, staffId: "coach-1", courseMemberEnabled: false } as never });
+  await prisma.customer.create({ data: { id: "mem-b", storeId: STORE, name: "另一位學員", phone: "0900000003" } });
+  await coursePrisma.coursePointPlan.create({ data: { id: "plan-12", storeId: STORE, name: "團課 12 堂", points: 12, price: 4800, validDays: 90, unit: "SESSION" } });
+  await coursePrisma.coursePointPlan.create({ data: { id: "plan-staff", storeId: STORE, name: "教練內部方案", points: 1, price: 0, validDays: 30, unit: "SESSION", customerPurchasable: false } });
+  await coursePrisma.coursePointCard.create({ data: { id: "card-a", storeId: STORE, planId: "plan-12", nameSnapshot: "團課 12 堂", remaining: 7, unit: "SESSION",
+    requestKey: "card-a", expiresAt: at(addTaiwanDuration(toLocalDateStr(), 60, "DAY"), "23:59") } as never });
+  await coursePrisma.courseCardMember.create({ data: { cardId: "card-a", storeId: STORE, customerId: "mem-a" } });
+  await coursePrisma.coursePointCard.create({ data: { id: "card-b", storeId: STORE, planId: "plan-12", nameSnapshot: "團課 12 堂", remaining: 12, unit: "SESSION", requestKey: "card-b" } as never });
+  await coursePrisma.courseCardMember.create({ data: { cardId: "card-b", storeId: STORE, customerId: "mem-b" } });
+  const yoga = await courseSession(STORE, { name: "晨間瑜伽", time: "09:00" });
+  const full = await courseSession(STORE, { name: "肌力循環", time: "19:00", capacity: 1 });
+  await courseSession(STORE, { name: "私人指定課", time: "11:00", audience: "ASSIGNED" });
+  await courseSession(STORE, { name: "停課的伸展", time: "13:00", cancelled: true });
+  await courseSession(STORE, { name: "內部教練課", time: "15:00", visibility: "PRIVATE" });
+  await courseSession(OTHER, { name: "別店的課", time: "10:00" });
+  await book(yoga, "mem-a", "card-a");
+  await book(full, "mem-b", "card-b");
+}
+
+beforeEach(() => { replies.length = 0; reply.mockClear(); notify.mockClear(); loading.mockClear(); });
+beforeAll(async () => { if (enabled) { await installDigitalManagerNoticeTable(prisma); await installCourseTables(prisma); } }, 120_000);
+afterAll(async () => { if (enabled) { await prisma.$disconnect(); await coursePrisma.$disconnect(); } });
+
+it.skipIf(!enabled)("an unverified LINE user of a course store gets course knowledge and the schedule only, never steamfoot work", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_schedule", { date: tomorrow() }, "c1"))
+    .mockImplementationOnce(final("明天 09:00 有晨間瑜伽、19:00 有肌力循環（額滿）。", ["tool-course-schedule"]));
+  expect(await send("U-guest", "明天有什麼課？", transport)).toBe("REPLIED");
+  expect(toolNames(transport)).toEqual(["get_course_schedule", "relay_customer_request"]);
+  const knowledge = JSON.parse(body(transport).input[0].content).approvedKnowledge as { id: string; title: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "plans")?.text).toBe("團課 12 堂：NT$4,800，12 堂，購買後 90 天內使用"); // the internal plan is never offered
+  expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("開課前 360 分鐘");
+  expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("門市未開放自行請假");
+  const capabilities = knowledge.find((s) => s.id === "capabilities")!.text;
+  // Steamfoot booking work is never listed for a course store, as authorized or not.
+  for (const c of AI_BUTLER_CAPABILITIES.filter((c) => c.kind === "write")) expect(capabilities).not.toContain(c.label);
+  expect(capabilities).toContain("AI 不代為預約、請假、改期或取消課程");
+  expect(knowledge.find((s) => s.id === "entries")?.text).toContain("https://liff.line.me/5678-course"); // the store's own member entry
+  expect(JSON.stringify(knowledge)).not.toContain("首次體驗");
+  expect(knowledge.find((s) => s.id === "customer")?.text).toContain("尚未連結本店會員");
+  const [schedule] = outputs(transport);
+  expect(schedule.classes.map((c: { name: string }) => c.name)).toEqual(["晨間瑜伽", "肌力循環"]); // no assigned, cancelled, private or other-store class
+  expect(schedule.classes[0]).toMatchObject({ time: "09:00", endTime: "10:00", coach: "林教練", room: "A 教室", seatsLeft: 9, selfBookable: true });
+  expect(schedule.classes[1]).toMatchObject({ seatsLeft: 0, selfBookable: false });
+  expect(JSON.stringify(schedule)).not.toContain("另一位學員");
+  expect(await turnLog()).toMatchObject({ outcome: "ANSWER", verifiedCustomer: false });
+});
+
+it.skipIf(!enabled)("a member verified by the store's own LINE login reads only their own bookings and balance; nothing is changed", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
+    .mockImplementationOnce(call("get_my_course_balance", {}, "c2"))
+    .mockImplementationOnce(final("您明天 09:00 有晨間瑜伽，團課 12 堂可用 6 堂。", ["tool-my-course-bookings", "tool-my-course-balance"]));
+  const before = await coursePrisma.courseBooking.findMany({ orderBy: { id: "asc" } });
+  expect(await send("U-course", "我明天有課嗎？還剩幾堂？", transport)).toBe("REPLIED");
+  expect(toolNames(transport)).toEqual(["forget_memory", "get_course_schedule", "get_my_course_balance", "get_my_course_bookings", "relay_customer_request", "remember_preference"]);
+  const [bookings, balance] = outputs(transport);
+  expect(bookings.bookings).toEqual([{ date: tomorrow(), weekday: expect.any(String), time: "09:00", endTime: "10:00", className: "晨間瑜伽", coach: "林教練", room: "A 教室" }]);
+  expect(bookings.changeRules).toMatchObject({ selfLeave: "門市未開放自行請假，請假由門市處理", selfReschedule: "門市未開放自行改期，改期由門市處理" });
+  expect(balance.cards).toEqual([{ plan: "團課 12 堂", unit: "堂", remaining: 7, heldForUpcomingClasses: 1, available: 6, expiryDate: addTaiwanDuration(toLocalDateStr(), 60, "DAY") }]);
+  expect(await coursePrisma.courseBooking.findMany({ orderBy: { id: "asc" } })).toEqual(before);
+  expect(await turnLog()).toMatchObject({ outcome: "ANSWER", verifiedCustomer: true, failures: [] });
+  expect(replies).toEqual(["您明天 09:00 有晨間瑜伽，團課 12 堂可用 6 堂。"]);
+});
+
+it.skipIf(!enabled)("a LINE user id from another provider, or an account whose member role is off, is not a member", async () => {
+  await seed();
+  // The same LINE user id under the central provider is not this store's login identity.
+  await prisma.customerIdentityLink.updateMany({ where: { customerId: "mem-a" }, data: { provider: "line" } });
+  const other = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，可以詢問課表與方案。", ["store"]));
+  expect(await send("U-course", "我還剩幾堂", other)).toBe("REPLIED");
+  expect(toolNames(other)).toEqual(["get_course_schedule", "relay_customer_request"]);
+  await seed({ memberEnabled: false });
+  const off = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，可以詢問課表與方案。", ["store"]));
+  expect(await send("U-course", "我還剩幾堂", off)).toBe("REPLIED");
+  expect(toolNames(off)).toEqual(["get_course_schedule", "relay_customer_request"]);
+});
+
+it.skipIf(!enabled)("without the online support desk, asking for a person reaches the store as a customer need", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("request_human_support", {}, "c1"))
+    .mockImplementationOnce(final("已把您的需求轉給門市人員，門市會再與您聯繫。", ["tool-human-support"]));
+  expect(await send("U-course", "我要找真人", transport, { channel: true })).toBe("REPLIED");
+  expect(outputs(transport)[0]).toMatchObject({ handedOver: false, requestRecorded: true });
+  const request = await prisma.storeCustomerRequest.findFirst({ where: { storeId: STORE } });
+  expect(request).toMatchObject({ customerId: "mem-a", category: "OTHER", status: "PENDING" });
+  expect(request!.summary).toContain("顧客希望由門市人員聯繫");
+  expect(await prisma.$queryRaw`SELECT count(*)::int AS n FROM public."DigitalManagerNotice" WHERE "storeId"=${STORE} AND "eventType"='CUSTOMER_REQUEST' AND "handledAt" IS NULL`).toEqual([{ n: 1 }]);
+  expect(notify).toHaveBeenCalledTimes(1);
+});
+
+// Every course source at its cap (30 purchasable plans, introduction and announcements at their caps), 30 classes in
+// a day, 10 upcoming bookings, 10 cards, five open requests, memories and a full context: three course lookups and a
+// deferred-knowledge read still answer with at least 12,000 bytes to spare.
+it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budgets", async () => {
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const ceiling = requestInputBytesCeiling(aiModelProfile("gpt-6-luna"));
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  await seed();
+  for (let i = 1; i <= 29; i++) await coursePrisma.coursePointPlan.create({ data: { storeId: STORE, name: `方案${i}：核心肌群與體態雕塑團體課程組合`, points: i, price: 1000 + i * 100, validDays: 180, unit: "SESSION" } });
+  await prisma.storeDigitalButlerFlow.create({ data: { id: "flow-c", storeId: STORE, name: "門市流程", status: "PUBLISHED", enabled: true } });
+  await prisma.digitalButlerFlowVersion.create({ data: { id: "flow-c-v1", storeId: STORE, flowId: "flow-c", version: 1, definition: {}, publishedAt: new Date() } });
+  await prisma.storeDigitalButlerFlow.update({ where: { id: "flow-c" }, data: { currentPublishedVersionId: "flow-c-v1" } });
+  await prisma.digitalButlerStep.create({ data: { storeId: STORE, flowVersionId: "flow-c-v1", stepKey: "intro", position: 1, type: "TEXT",
+    config: { text: "小班制團體課程，依學員程度循序漸進安排動作與強度。".repeat(170) } } });
+  const day = addTaiwanDuration(toLocalDateStr(), 2, "DAY");
+  for (let i = 0; i < 30; i++) {
+    const id = await courseSession(STORE, { name: `第${i + 1}堂：核心肌群強化與體態雕塑進階團課`, time: `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`, date: day });
+    if (i < 9) await book(id, "mem-a", "card-a");
+  }
+  for (let i = 0; i < 9; i++) {
+    await coursePrisma.coursePointCard.create({ data: { id: `card-x${i}`, storeId: STORE, planId: "plan-12", nameSnapshot: `方案${i}：核心肌群與體態雕塑團體課程組合`,
+      remaining: 20, unit: "SESSION", requestKey: `card-x${i}`, expiresAt: at(addTaiwanDuration(toLocalDateStr(), 90, "DAY"), "23:59") } as never });
+    await coursePrisma.courseCardMember.create({ data: { cardId: `card-x${i}`, storeId: STORE, customerId: "mem-a" } });
+  }
+  for (let n = 0; n < 5; n++) await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-course"),
+    member: { customerId: "mem-a", userId: "mem-u", name: "陳小美" }, category: "SPECIAL_REQUEST", summary: `需求${n}：${"希望門市協助安排靠窗位置與較安靜的時段".repeat(9)}`.slice(0, 200), notify: notify as never });
+  const memoryAt = new Date();
+  await prisma.storeAiCustomerMemory.createMany({ data: ["preferred_time", "party_size", "preferred_name", "communication"].map((key) => ({
+    storeId: STORE, customerId: "mem-a", key, value: "平日晚上七點後與家人一起前來".repeat(5).slice(0, 20), sourceTurnAt: memoryAt, lastUsedAt: memoryAt,
+    expiresAt: new Date(Date.now() + 86_400_000) })) });
+  for (let n = 0; n < 3; n++) await send("U-course", `第${n}題：${"想了解團體課程的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_store_knowledge", { topics: ["store-intro"] }, "c0"))
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
+    .mockImplementationOnce(call("get_course_schedule", { date: day }, "c2"))
+    .mockImplementationOnce(call("get_my_course_balance", {}, "c3"))
+    .mockImplementationOnce(final("已查好您的課程、當天課表與剩餘堂數。", ["tool-my-course-bookings"]));
+  expect(await send("U-course", "我後天的課、後天課表和剩幾堂？", transport)).toBe("REPLIED");
+  const [, bookings, schedule, balance] = outputs(transport);
+  expect(bookings.bookings).toHaveLength(10);
+  expect(schedule.classes).toHaveLength(30);
+  expect(balance.cards).toHaveLength(10);
+  const t = await turnLog();
+  expect(t).toMatchObject({ outcome: "ANSWER", requests: 5, failures: [] });
+  expect(t.tools!.every((x) => x.ok)).toBe(true);
+  expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(ceiling);
+  console.info(JSON.stringify({ courseCapacity: { maxInputBytes: t.maxInputBytes, ceiling } }));
+});

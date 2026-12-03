@@ -46,6 +46,26 @@ export const AI_BUTLER_CAPABILITIES = [
   { key: "late_arrival", label: "處理顧客晚到", kind: "write", defaultOn: false },
 ] as const;
 export type AiButlerCapability = (typeof AI_BUTLER_CAPABILITIES)[number]["key"];
+/**
+ * Industry modules the store AI serves (one shared AI core; each module brings its own data and tools). A module
+ * offers only the capabilities it has tools for: the rest are never offered, listed or shown for that module, and
+ * the store's saved choices for them are kept unchanged. Cross-module P1 (2026-12-03): course stores get lookups.
+ */
+export type StoreAiModule = "steamfoot" | "course";
+export const STORE_AI_MODULE_CAPABILITIES: Record<StoreAiModule, readonly AiButlerCapability[]> = {
+  steamfoot: AI_BUTLER_CAPABILITIES.map((c) => c.key),
+  course: ["services", "availability", "own_bookings", "own_entitlements"],
+};
+/** The store AI module for an industry module id, or null when the store AI does not serve it yet. */
+export function storeAiModuleOf(industryModule: string | null | undefined): StoreAiModule | null {
+  return industryModule === "steamfoot" || industryModule === "course" ? industryModule : null;
+}
+/** The settings this module can act on: unsupported capabilities are off for this turn (never saved). */
+export function storeAiModuleSettings(settings: AiButlerSettings, module: StoreAiModule): AiButlerSettings {
+  const supported = new Set(STORE_AI_MODULE_CAPABILITIES[module]);
+  return { ...settings, capabilities: Object.fromEntries(Object.entries(settings.capabilities)
+    .map(([key, on]) => [key, on && supported.has(key as AiButlerCapability)])) as AiButlerSettings["capabilities"] };
+}
 export const AI_BUTLER_ALWAYS_HUMAN = ["退款", "金額調整", "例外發券", "任意修改會員權益"] as const;
 
 /**
