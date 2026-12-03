@@ -57,7 +57,7 @@ it('shows a customer request status first and moves it only through the status b
  await act(async()=>root.render(createElement(SteamfootStoreNoticeBell,{storeId:'s'})));
  await click('數位店長｜門市提醒，1 筆未讀');
  expect(host.ownerDocument.body.textContent).toContain('顧客需求待處理');
- expect(host.ownerDocument.body.textContent).toContain('顧客需求在標為完成前保留於最新消息');
+ expect(host.ownerDocument.body.textContent).toContain('顧客需求在結案（已處理或無需處理）前保留於最新消息');
  // 標為已讀 records reading only: the open request stays in 最新消息.
  await click('標為已讀：謝小姐（未綁定會員）｜退費或客訴：想申請退費');
  expect(m.mark).toHaveBeenCalledWith({storeId:'s',id:'digital:req',handled:true,revision:0});
