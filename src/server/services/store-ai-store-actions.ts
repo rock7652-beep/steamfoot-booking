@@ -13,7 +13,10 @@ import { STORE_ACTIONS_SOURCE_ID } from "./store-ai-dialogue";
  * "System executed" is distinct from "store agreed" (a staff reply the system cannot see) and from "request
  * closed" (the customer request's own status); see docs/ai-native-next-phase-plan.md §H.
  */
-export type StoreActionFact = { at: Date; kind: StoreActionKind; text: string };
+/** `expiry` (YYYY-MM-DD, before and after, with the plan name) is kept for an expiry change, so its direction and plan can be checked; `bookingDate`
+ * is the booking date its own audit recorded, so a booking action can be matched to the booking a request named. */
+export type StoreActionFact = { at: Date; kind: StoreActionKind; text: string; expiry?: { from: string; to: string; plan: string; /** the plan's expiry now (it may have been reverted since) */ now?: string | null }; bookingDate?: string;
+  /** The booking's status now (a cancellation may have been reverted since). */ bookingStatusNow?: string };
 export type StoreActionKind = "PLAN_EXPIRY_CHANGED" | "PLAN_CLOSED" | "BOOKING_CREATED_BY_STORE" | "BOOKING_CANCELLED_BY_STORE" | "BOOKING_NO_SHOW";
 
 export const STORE_ACTION_WINDOW_DAYS = 30;
@@ -38,13 +41,14 @@ export async function recentStoreActionsForCustomer(input: {
   const now = input.now ?? new Date();
   const since = new Date(now.getTime() - STORE_ACTION_WINDOW_DAYS * 24 * 3_600_000);
   const [wallets, bookings] = await Promise.all([
-    database.customerPlanWallet.findMany({ where: { storeId, customerId }, select: { id: true, plan: { select: { name: true } } }, take: 50 }),
+    database.customerPlanWallet.findMany({ where: { storeId, customerId }, select: { id: true, expiryDate: true, plan: { select: { name: true } } }, take: 50 }),
     database.booking.findMany({ where: { storeId, customerId, bookingDate: { gte: new Date(since.getTime() - STORE_ACTION_WINDOW_DAYS * 24 * 3_600_000) } },
-      select: { id: true }, orderBy: { bookingDate: "desc" }, take: 200 }),
+      select: { id: true, bookingStatus: true }, orderBy: { bookingDate: "desc" }, take: 200 }),
   ]);
   if (!wallets.length && !bookings.length) return [];
   const planName = new Map(wallets.map((w) => [w.id, w.plan?.name ?? "方案"]));
-  const booking = new Set(bookings.map((b) => b.id));
+  const expiryNow = new Map(wallets.map((w) => [w.id, w.expiryDate ? w.expiryDate.toISOString().slice(0, 10) : null]));
+  const booking = new Map(bookings.map((b) => [b.id, b.bookingStatus as string]));
   // Target ids are this store's own plans and bookings of this member; older audit rows may lack storeId.
   const rows = await database.auditLog.findMany({
     where: {
@@ -56,7 +60,7 @@ export async function recentStoreActionsForCustomer(input: {
         { OR: [{ actorRoleSnapshot: null }, { actorRoleSnapshot: { not: "CUSTOMER" } }] },
         { OR: [
         { targetType: "CustomerPlanWallet", targetId: { in: [...planName.keys()] }, action: { in: PLAN_ACTIONS } },
-        { targetType: "Booking", targetId: { in: [...booking] }, action: { in: Object.keys(BOOKING_ACTIONS) } },
+        { targetType: "Booking", targetId: { in: [...booking.keys()] }, action: { in: Object.keys(BOOKING_ACTIONS) } },
       ] }],
     },
     select: { action: true, targetType: true, targetId: true, beforeJson: true, afterJson: true, createdAt: true },
@@ -71,19 +75,19 @@ export async function recentStoreActionsForCustomer(input: {
         continue;
       }
       const { from, to } = planExpiry(row.action, obj(row.beforeJson), obj(row.afterJson));
-      if (from && to && from !== to) facts.push({ at: row.createdAt, kind: "PLAN_EXPIRY_CHANGED", text: `方案「${plan}」使用期限由 ${from} 調整為 ${to}` });
+      if (from && to && from !== to) facts.push({ at: row.createdAt, kind: "PLAN_EXPIRY_CHANGED", text: `方案「${plan}」使用期限由 ${from} 調整為 ${to}`, expiry: { from, to, plan, now: expiryNow.get(row.targetId ?? "") ?? null } });
     } else {
       const kind = BOOKING_ACTIONS[row.action];
       if (!booking.has(row.targetId ?? "") || !kind) continue;
       // A booking can be rescheduled after it was created, and a cancelled or no-show booking can be restored and
       // rescheduled, so each fact only states the date and time recorded in its own audit; without them it states
       // no time (Codex P2).
-      const recorded = [obj(row.afterJson), obj(row.beforeJson)]
-        .map((j) => (day(j?.bookingDate) && typeof j?.slotTime === "string" ? `${day(j?.bookingDate)} ${j.slotTime}` : null)).find(Boolean) ?? null;
+      const at = [obj(row.afterJson), obj(row.beforeJson)].find((j) => day(j?.bookingDate) && typeof j?.slotTime === "string");
+      const recorded = at ? `${day(at.bookingDate)} ${at.slotTime}` : null;
       const text = kind === "BOOKING_CREATED_BY_STORE" ? (recorded ? `門市為您建立 ${recorded} 的預約` : "門市為您建立了一筆預約")
         : kind === "BOOKING_CANCELLED_BY_STORE" ? (recorded ? `門市取消了 ${recorded} 的預約` : "門市取消了一筆預約")
         : (recorded ? `${recorded} 的預約記為未到` : "一筆預約記為未到");
-      facts.push({ at: row.createdAt, kind, text });
+      facts.push({ at: row.createdAt, kind, text, ...(at ? { bookingDate: day(at.bookingDate)! } : {}), bookingStatusNow: booking.get(row.targetId ?? "") });
     }
     if (facts.length >= MAX_FACTS) break;
   }

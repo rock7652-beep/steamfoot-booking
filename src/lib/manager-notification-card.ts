@@ -22,6 +22,16 @@ export function managerNotificationPresentation(body: string, storeSlug?: string
   return { title, details, actions };
 }
 
+/**
+ * One body line. A line starting with ■ is a section heading (a longer report reads as sections on a phone), a line
+ * starting with ・ is an item of the section above; any other line is plain text. Presentation only.
+ */
+function detailLine(text: string, index: number) {
+  if (text.startsWith("■ ")) return { type: "text" as const, text: text.slice(2), color: colors.primary, weight: "bold" as const, size: "md" as const,
+    wrap: true, ...(index > 0 ? { margin: "xl" as const } : {}) };
+  return { type: "text" as const, text, color: colors.text, size: "sm" as const, wrap: true, ...(text.startsWith("・") ? { offsetStart: "4px" } : {}) };
+}
+
 export function buildManagerNotificationCard(body: string, storeName: string, storeSlug?: string): LineFlexMessage {
   const { title, details, actions } = managerNotificationPresentation(body, storeSlug);
   return {
@@ -35,9 +45,7 @@ export function buildManagerNotificationCard(body: string, storeName: string, st
           { type: "text", text: storeName, color: colors.headerSubtext, size: "sm", wrap: true },
         ] },
       body: { type: "box", layout: "vertical", spacing: "md", contents:
-        (details.length ? details : ["請查看後台通知內容"]).map(text => ({
-          type: "text", text, color: colors.text, size: "sm", wrap: true,
-        })) },
+        (details.length ? details : ["請查看後台通知內容"]).map((text, index) => detailLine(text, index)) },
       ...(actions.length ? { footer: { type: "box", layout: "vertical", spacing: "sm", contents: actions } } : {}),
     },
   };

@@ -9,5 +9,38 @@ export const CUSTOMER_REQUEST_CATEGORIES = {
 export type CustomerRequestCategory = keyof typeof CUSTOMER_REQUEST_CATEGORIES;
 
 /** Request lifecycle shown in the reminder center. Reading the reminder never completes a request. */
-export const CUSTOMER_REQUEST_STATUSES = { PENDING: "待處理", IN_PROGRESS: "處理中", DONE: "已完成" } as const;
+export const CUSTOMER_REQUEST_STATUSES = { PENDING: "待處理", IN_PROGRESS: "處理中", DONE: "已結案" } as const;
 export type CustomerRequestStatus = keyof typeof CUSTOMER_REQUEST_STATUSES;
+
+/**
+ * How a closed (DONE) request was closed. Stored on the closing status entry of the request's 處理歷程 (history),
+ * so the database status stays DONE for both and every open/closed rule is unchanged. An older DONE without one
+ * reads as HANDLED.
+ */
+export const CUSTOMER_REQUEST_OUTCOMES = { HANDLED: "已處理", DISMISSED: "無需處理" } as const;
+export type CustomerRequestOutcome = keyof typeof CUSTOMER_REQUEST_OUTCOMES;
+
+type StatusEntry = { kind?: unknown; from?: unknown; to?: unknown; outcome?: unknown };
+function lastClosing(history: unknown): StatusEntry | null {
+  if (!Array.isArray(history)) return null;
+  for (let i = history.length - 1; i >= 0; i--) {
+    const e = history[i] as StatusEntry | null;
+    if (e && typeof e === "object" && e.kind === "status" && e.to === "DONE") return e;
+  }
+  return null;
+}
+
+/** The outcome of the request's latest closing (only meaningful while the request is DONE). */
+export function customerRequestOutcome(history: unknown): CustomerRequestOutcome {
+  return lastClosing(history)?.outcome === "DISMISSED" ? "DISMISSED" : "HANDLED";
+}
+
+/** 復原: a mistaken closing goes back to the status it was closed from (待處理 or 處理中). */
+export function customerRequestRestoreStatus(history: unknown): Exclude<CustomerRequestStatus, "DONE"> {
+  return lastClosing(history)?.from === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING";
+}
+
+/** Status label a person reads: a closed request shows how it was closed. */
+export function customerRequestStatusLabel(status: CustomerRequestStatus, history: unknown) {
+  return status === "DONE" ? CUSTOMER_REQUEST_OUTCOMES[customerRequestOutcome(history)] : CUSTOMER_REQUEST_STATUSES[status];
+}

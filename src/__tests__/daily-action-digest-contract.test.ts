@@ -36,7 +36,9 @@ describe("daily action digest source contract", () => {
     expect(service).toContain("[DailyActionDigest] store failed");
     // AI 數位店長日報 is its own notification; its delivery failures count in the cron result (Codex P2).
     expect(service).toContain('type: "STORE_MANAGER_REPORT"');
-    expect(service).toContain("if (await sendStoreManagerReport(store.id, store.slug, todayTW, now)) result.failed += 1;");
+    expect(service).toContain("if (merged.failed) result.failed += 1;");
+    // One notification a day: the digest skips only recipients the report already carried the to-dos to.
+    expect(service).toContain("mergedReportEventKey: merged.eventKey");
     expect(service).toContain('delivery.status === "failed" || (delivery.status === "sent" && delivery.failedCount > 0)');
   });
 });

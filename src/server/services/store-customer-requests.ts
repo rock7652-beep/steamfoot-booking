@@ -12,8 +12,9 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
  * Shared by every industry module: it needs only the store and the requester, never a
  * module's booking rules. The reminder-center item is the existing DigitalManagerNotice.
  */
-import { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_STATUSES, type CustomerRequestCategory, type CustomerRequestStatus } from "@/lib/customer-request-categories";
-export { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_STATUSES, type CustomerRequestCategory, type CustomerRequestStatus };
+import { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_OUTCOMES, CUSTOMER_REQUEST_STATUSES, customerRequestOutcome, customerRequestStatusLabel,
+  type CustomerRequestCategory, type CustomerRequestOutcome, type CustomerRequestStatus } from "@/lib/customer-request-categories";
+export { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_OUTCOMES, CUSTOMER_REQUEST_STATUSES, type CustomerRequestCategory, type CustomerRequestOutcome, type CustomerRequestStatus };
 
 /** At most this many needs open per requester: the AI cannot flood the store's reminders. */
 const MAX_OPEN_PER_REQUESTER = 5;
@@ -21,12 +22,12 @@ const MAX_OPEN_PER_REQUESTER = 5;
 const HISTORY_MAX = 20;
 
 /**
- * Lifecycle (shared presentation: 待處理 / 處理中 / 已完成). Only staff change it, in the reminder center.
+ * Lifecycle (shared presentation: 待處理 / 處理中 / 已結案 as 已處理 or 無需處理). Only staff change it, in the reminder center.
  * 「標為已讀」 only records that the notice was seen; it never completes a request.
  */
 export type CustomerRequestHistoryEntry =
   | { at: string; kind?: "update"; summary: string; preferredDate: string | null; people: number | null }
-  | { at: string; kind: "status"; from: CustomerRequestStatus; to: CustomerRequestStatus; by: string };
+  | { at: string; kind: "status"; from: CustomerRequestStatus; to: CustomerRequestStatus; by: string; outcome?: CustomerRequestOutcome };
 
 export function appendCustomerRequestHistory(history: unknown, entry: CustomerRequestHistoryEntry) {
   return [...(Array.isArray(history) ? history : []), entry].slice(-HISTORY_MAX);
@@ -65,14 +66,14 @@ export async function listOpenCustomerRequests(
 /** Requests the store completed recently, shown to the AI as 「需求已結案」 (Human-AI Context Sharing, H). */
 export const RECENTLY_DONE_DAYS = 7;
 export type RecentlyDoneCustomerRequest = {
-  id: string; category: CustomerRequestCategory; summary: string; statusChangedAt: Date | null; createdAt: Date;
+  id: string; category: CustomerRequestCategory; summary: string; statusChangedAt: Date | null; createdAt: Date; history?: unknown;
 };
 export async function listRecentlyDoneCustomerRequests(
   storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma, now = new Date(),
 ): Promise<RecentlyDoneCustomerRequest[]> {
   const since = new Date(now.getTime() - RECENTLY_DONE_DAYS * 24 * 3_600_000);
   return database.$queryRaw<RecentlyDoneCustomerRequest[]>`
-    SELECT r.id, r.category, r.summary, r."statusChangedAt", r."createdAt"
+    SELECT r.id, r.category, r.summary, r."statusChangedAt", r."createdAt", r.history
     FROM public."StoreCustomerRequest" r
     WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND r.status='DONE'
       AND COALESCE(r."statusChangedAt", r."updatedAt") >= ${since}
@@ -94,7 +95,10 @@ export function describeCustomerRequestsWithActions(
         + `${r.preferredDate ? `｜希望日期 ${r.preferredDate}` : ""}${r.people ? `｜${r.people} 位` : ""}`
         + (after.length ? `\n  需求建立後，系統紀錄門市已執行（是否與此需求有關，請依操作類型、時間與內容判斷；不代表需求已結案）：${after.join("；")}` : "");
     }),
-    ...done.map((r) => `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}｜需求狀態：門市已結案（已完成，不再更新此需求）`),
+    // 結案 is the store's record, not a message to the customer: the AI never says the store told them, and a
+    // 無需處理 closing is never described as done for the customer. A new need or an objection is a new request.
+    ...done.map((r) => `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}｜需求狀態：門市已結案（${
+      customerRequestOutcome(r.history) === "DISMISSED" ? "門市判斷無需處理，不代表已為顧客完成" : "門市已處理"}；結案不代表已通知顧客；不再更新此需求，顧客有新需求或對結果有異議時另行記錄）`),
   ];
   return lines.join("\n");
 }
@@ -212,20 +216,23 @@ export async function purgeHandledCustomerRequests(database = prisma, olderThanD
 }
 
 export type SetCustomerRequestStatusResult =
-  | { ok: true; status: CustomerRequestStatus; revision: number; statusChangedAt: Date; statusByName: string }
+  | { ok: true; status: CustomerRequestStatus; revision: number; statusChangedAt: Date; statusByName: string; history: unknown[] }
   | { ok: false; error: "NOT_FOUND" | "CONFLICT" | "UNCHANGED" };
 
 /**
- * Staff move a request between 待處理 / 處理中 / 已完成 from its reminder item. `revision` is the request's
+ * Staff move a request between 待處理 / 處理中 / 已結案 from its reminder item. Closing records its outcome
+ * (已處理 or 無需處理, default 已處理) with no reason required; 復原 reopens it to the status it was closed from.
+ * A status change only touches the request and its reminder: no payment, plan, booking or LINE message. `revision` is the request's
  * revision the staff member saw: a customer update in between is a conflict, never silently completed.
  * Completing also marks the reminder read (seen); reading alone never completes.
  */
 export async function setCustomerRequestStatus(input: {
   storeId: string; noticeId: string; status: CustomerRequestStatus; revision: number;
-  actor: { id: string; name: string | null };
+  outcome?: CustomerRequestOutcome; actor: { id: string; name: string | null };
 }, database = prisma): Promise<SetCustomerRequestStatusResult> {
   const { storeId, noticeId, status, revision, actor } = input;
   if (!(status in CUSTOMER_REQUEST_STATUSES)) return { ok: false, error: "NOT_FOUND" };
+  const outcome: CustomerRequestOutcome | undefined = status === "DONE" ? (input.outcome === "DISMISSED" ? "DISMISSED" : "HANDLED") : undefined;
   const by = (actor.name ?? "門市人員").slice(0, 60);
   return database.$transaction(async (tx) => {
     const [found] = await tx.$queryRaw<Array<{ id: string; status: CustomerRequestStatus; revision: number; history: unknown; summary: string; category: string }>>`
@@ -236,7 +243,7 @@ export async function setCustomerRequestStatus(input: {
     if (found.revision !== revision) return { ok: false, error: "CONFLICT" } as const;
     if (found.status === status) return { ok: false, error: "UNCHANGED" } as const;
     const now = new Date();
-    const history = appendCustomerRequestHistory(found.history, { at: now.toISOString(), kind: "status", from: found.status, to: status, by });
+    const history = appendCustomerRequestHistory(found.history, { at: now.toISOString(), kind: "status", from: found.status, to: status, by, ...(outcome ? { outcome } : {}) });
     const row = await tx.storeCustomerRequest.update({ where: { id: found.id },
       data: { status, statusChangedAt: now, statusById: actor.id, statusByName: by, history, revision: { increment: 1 } },
       select: { revision: true } });
@@ -246,8 +253,8 @@ export async function setCustomerRequestStatus(input: {
     }
     await recordOperationAudit({ actorUserId: actor.id, actorNameSnapshot: actor.name, storeId, module: "STEAM", targetType: "StoreCustomerRequest",
       targetId: found.id, action: "SET_CUSTOMER_REQUEST_STATUS",
-      summary: `顧客需求${CUSTOMER_REQUEST_STATUSES[found.status]}→${CUSTOMER_REQUEST_STATUSES[status]}：${found.summary}`.slice(0, 200),
-      before: { status: found.status }, after: { status } }, tx);
-    return { ok: true, status, revision: row.revision, statusChangedAt: now, statusByName: by } as const;
+      summary: `顧客需求${customerRequestStatusLabel(found.status, found.history)}→${outcome ? CUSTOMER_REQUEST_OUTCOMES[outcome] : CUSTOMER_REQUEST_STATUSES[status]}：${found.summary}`.slice(0, 200),
+      before: { status: found.status }, after: { status, ...(outcome ? { outcome } : {}) } }, tx);
+    return { ok: true, status, revision: row.revision, statusChangedAt: now, statusByName: by, history } as const;
   });
 }
