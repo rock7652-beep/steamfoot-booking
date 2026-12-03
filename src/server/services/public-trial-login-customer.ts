@@ -78,7 +78,7 @@ export async function resolvePublicTrialLoginCustomer(input: {
         storeId: input.entry.storeId, lineUserId: notificationId, ...(candidate ? { id: { not: candidate.id } } : {}) }, select: { id: true } }));
       const joinNotification = notificationFree && (!candidate || (!candidate.lineUserId && !chatProven)) ? {
         lineUserId: notificationId, lineLinkStatus: "LINKED" as const, lineLinkedAt: new Date(),
-        lineLinkSource: notificationId === proof.lineUserId ? "LOGIN" as const : "TRIAL" as const,
+        lineLinkSource: chatProven ? "CHAT" as const : "LOGIN" as const,
       } : {};
       if (candidate && await tx.centralMemberLinkReviewRequest.findFirst({ where: {
         storeId: input.entry.storeId, customerId: candidate.id, type: "UNLINK_REQUEST", status: "APPROVED" }, select: { id: true } })) return { status: "conflict" as const };

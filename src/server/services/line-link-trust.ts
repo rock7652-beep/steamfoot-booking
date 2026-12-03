@@ -8,11 +8,13 @@ import type { LineLinkSource, Prisma } from "@prisma/client";
  * - PHONE: sent a phone number to the official account. Anyone who knows the
  *   number can do this, so it only makes the LINE a notification recipient.
  * - NULL: bound before the source was recorded; unknown until proven.
- * - CODE / TRIAL / STAFF / LOGIN / BRIDGE: established by a store-issued code,
- *   a one-time chat link, staff approval or a verified LINE Login.
+ * - CHAT: the LINE that received a store chat link (e.g. trial booking). A link
+ *   can be forwarded, so it proves who received it, not who used it.
+ * - CODE / TRIAL / STAFF / LOGIN: a code carried by the customer from the store
+ *   or their own booking into their chat, staff approval, or a verified LINE Login.
  */
 export function isTrustedLineLinkSource(source: LineLinkSource | null | undefined): boolean {
-  return source === "CODE" || source === "TRIAL" || source === "STAFF" || source === "LOGIN" || source === "BRIDGE";
+  return source === "CODE" || source === "TRIAL" || source === "STAFF" || source === "LOGIN";
 }
 
 type TrustReader = Pick<Prisma.TransactionClient, "account" | "customerIdentityLink">;

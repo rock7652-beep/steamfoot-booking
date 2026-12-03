@@ -27,12 +27,12 @@ beforeEach(() => {
   tx.user.create.mockResolvedValue({ id: "new-user" });
 });
 describe("first member login using the verified notification identity", () => {
-  it.each(["PHONE", null])("a %s-sourced recipient is not ownership proof and goes to store review", async source => {
+  it.each(["PHONE", "CHAT", null])("a %s-sourced recipient is not ownership proof and goes to store review", async source => {
     tx.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource: source }]);
     expect(await activateVerifiedNotificationMember(input)).toBe("review");
     expect(tx.user.create).not.toHaveBeenCalled(); expect(tx.account.create).not.toHaveBeenCalled();
   });
-  it.each(["CODE", "TRIAL", "STAFF", "LOGIN", "BRIDGE"])("a %s-sourced recipient remains ownership proof", async source => {
+  it.each(["CODE", "TRIAL", "STAFF", "LOGIN"])("a %s-sourced recipient remains ownership proof", async source => {
     tx.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource: source }]);
     expect(await activateVerifiedNotificationMember(input)).toBe("activated");
   });

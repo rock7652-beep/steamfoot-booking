@@ -17,6 +17,7 @@ process.env.NEXTAUTH_URL ??= "https://synthetic.example.invalid";
 
 import { isTrustedLineRecipient } from "@/server/services/line-link-trust";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
+import { resolvePublicTrialLineCustomer } from "@/server/services/public-trial-line-customer";
 import { createTrialBookingChatLink, claimChatEntryNotificationIdentity, resolveTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
 import { resolvePublicTrialLoginCustomer } from "@/server/services/public-trial-login-customer";
 import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
@@ -95,7 +96,8 @@ function migrationTriggerStatements(): string[] {
     expect(await isTrustedLineRecipient(db!, { ...customer, lineLinkSource: null })).toBe(false);
     // Same Provider: the recipient is exactly the member's verified Login id.
     expect(await isTrustedLineRecipient(db!, { userId: customer.userId, lineUserId: loginUid, lineLinkSource: null })).toBe(true);
-    expect(await isTrustedLineRecipient(db!, { userId: customer.userId, lineUserId: messagingUid, lineLinkSource: "BRIDGE" })).toBe(true);
+    expect(await isTrustedLineRecipient(db!, { userId: customer.userId, lineUserId: messagingUid, lineLinkSource: "STAFF" })).toBe(true);
+    expect(await isTrustedLineRecipient(db!, { userId: customer.userId, lineUserId: messagingUid, lineLinkSource: "CHAT" })).toBe(false);
   });
 
   it("legacy LINE login never resolves a member from a phone-only or unknown-source recipient", async () => {
@@ -131,8 +133,20 @@ function migrationTriggerStatements(): string[] {
     const result = await resolvePublicTrialLoginCustomer({ entry: entry!, name: "新體驗客", phone: "0990000503" });
     expect(result.status).toBe("resolved");
     const created = await db!.customer.findFirstOrThrow({ where: { phone: "0990000503" }, include: { identityLinks: true } });
-    expect(created).toMatchObject({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "TRIAL", userId: expect.any(String) });
+    expect(created).toMatchObject({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "CHAT", userId: expect.any(String) });
+    // The chat id may belong to whoever forwarded the link: notifications only, no AI personal data.
+    expect(await isTrustedLineRecipient(db!, created)).toBe(false);
     expect(created.identityLinks).toEqual([expect.objectContaining({ provider: "line", providerAccountId: loginUid })]);
+  });
+
+  it("a trial chat entry plus someone's phone number gives only an untrusted recipient", async () => {
+    const victim = await db!.customer.create({ data: { storeId: "store", name: "既有顧客", phone: "0990000507" } });
+    expect(await resolvePublicTrialLineCustomer({ storeId: "store", phone: "0990000507", messagingLineUserId: strangerUid })).toMatchObject({ status: "rebound" });
+    const after = await db!.customer.findUniqueOrThrow({ where: { id: victim.id } });
+    expect(after).toMatchObject({ lineUserId: strangerUid, lineLinkSource: "PHONE" });
+    expect(await isTrustedLineRecipient(db!, after)).toBe(false);
+    expect(await resolveVerifiedLineCustomer("store", strangerUid)).toBeNull();
+    expect(await activateVerifiedNotificationMember({ storeId: "store", lineUserId: strangerUid })).toBe("review");
   });
 
   it("a record bound only by phone is never adopted by a trial login, even from the same chat", async () => {

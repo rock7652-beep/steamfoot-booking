@@ -325,11 +325,11 @@ enum LineLinkStatus {
 /// 通知對象（Customer.lineUserId）的建立方式。只有 PHONE 是單憑手機號碼，不可作為本人證明。
 enum LineLinkSource {
   PHONE
+  CHAT
   CODE
   TRIAL
   STAFF
   LOGIN
-  BRIDGE
 }
 
 // 店長核准式 LINE 重新綁定的安全工作流。PR-1 只會捕捉候選身份，
