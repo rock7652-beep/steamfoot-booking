@@ -1,5 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { STALE_REQUEST_HOURS } from "@/lib/store-notice-requests";
 import { addTaiwanDuration, dayRange, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { REVENUE_NET_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants";
 import { hasStoreFeature } from "@/lib/feature-gate";
@@ -19,7 +20,6 @@ import type { UserRole } from "@prisma/client";
  * each attention item quotes its own number; nothing is estimated, written or decided for the manager.
  */
 export const EXPIRING_PLAN_DAYS = 7;
-const STALE_REQUEST_HOURS = 24;
 /** A long list shows its priority items and its total; the rest is in the back office (查看待辦). */
 const LIST_LIMIT = 3;
 const SUMMARY_CHARS = 18;
