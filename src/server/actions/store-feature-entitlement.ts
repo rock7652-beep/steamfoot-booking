@@ -253,7 +253,7 @@ export async function setDigitalButlerActivationAction(
         (!entitlement.startsAt || entitlement.startsAt <= now) &&
         (!entitlement.expiresAt || entitlement.expiresAt >= now);
       if (!active) {
-        return { success: null, error: "請先為此店開啟有效的數位管家功能授權" };
+        return { success: null, error: "請先為此店開啟有效的 LINE 自動回覆功能授權" };
       }
     }
 
@@ -266,7 +266,7 @@ export async function setDigitalButlerActivationAction(
     revalidatePath("/dashboard/settings/digital-butler");
     revalidatePath("/dashboard/digital-butler/leads");
     return {
-      success: enabled ? "數位管家已啟用" : "數位管家已緊急關閉",
+      success: enabled ? "LINE 自動回覆已啟用" : "LINE 自動回覆已緊急關閉",
       error: null,
     };
   } catch (error) {

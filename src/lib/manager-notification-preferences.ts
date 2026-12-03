@@ -19,7 +19,7 @@ export const MANAGER_NOTIFICATION_OPTIONS = [
   },
   {
     key: "lead",
-    label: "數位管家新名單",
+    label: "LINE 自動回覆新名單",
     group: "顧客需求",
     description: "顧客留下聯絡資料時通知。",
   },

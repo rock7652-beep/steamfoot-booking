@@ -54,6 +54,8 @@ import type { notifyStoreManagerOnLine } from "./store-manager-line-notification
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
 
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
+const RECENT_LATEST_CHARS = 500;
+const RECENT_EARLIER_CHARS = 250;
 export type TrialTurn = { speaker: "user" | "assistant"; text: string };
 
 /** Per-store daily cap on trial turns (each turn is at most two model calls). */
@@ -127,7 +129,12 @@ export async function runStoreAiTrial(input: {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
   if (!message || message.length > STORE_AI_TRIAL_MESSAGE_MAX) throw new StoreAiTrialError(`訊息需為 1～${STORE_AI_TRIAL_MESSAGE_MAX} 字`);
-  const recent = input.recent.slice(-6).map((t) => ({ speaker: t.speaker, text: t.text.slice(0, 500) }));
+  // Minimum necessary context (AI Core Framework): the latest exchange stays whole for references such as
+  // "the second slot"; earlier turns keep their first 250 characters, marked so the model knows they are cut.
+  const recent = input.recent.slice(-6).map((t, i, all) => {
+    const cap = i >= all.length - 2 ? RECENT_LATEST_CHARS : RECENT_EARLIER_CHARS;
+    return { speaker: t.speaker, text: t.text.length > cap ? `${t.text.slice(0, cap)}…` : t.text };
+  });
   // Deployment-level AI emergency stop applies to every AI product on the shared core.
   if (env.BRAND_AI_ENABLED !== "1" || !env.OPENAI_API_KEY?.trim()) throw new StoreAiTrialError("AI 服務目前停用，暫時無法試聊");
 

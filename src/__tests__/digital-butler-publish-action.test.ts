@@ -39,7 +39,7 @@ describe("publishDigitalButlerFlowAction diagnostics", () => {
 
     await expect(publishDigitalButlerFlowAction("flow-1")).resolves.toEqual({
       success: false,
-      error: "數位管家發布失敗，請稍後再試。\n診斷代碼：DBP-ABC123DEF456",
+      error: "LINE 自動回覆發布失敗，請稍後再試。\n診斷代碼：DBP-ABC123DEF456",
     });
     expect(h.logFailure).toHaveBeenCalledWith({
       diagnosticId: "DBP-ABC123DEF456",

@@ -345,7 +345,7 @@ it("on the official LINE, the store's menu and auto-replies stay as designed and
   const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE");
   const trial = storeDialogueInstructions(settings, "暖暖蒸足", "TRIAL");
   // General rules (no store, keyword or menu item is named): every store and module.
-  expect(line).toContain("圖文選單、快速回覆與店家自動回覆是門市原有的引導設計，維持不變");
+  expect(line).toContain("圖文選單、快速回覆與店家自動回覆是門市原有引導，維持不變");
   expect(line).toContain("不要否定或說沒有資料");
   expect(line).toContain("這類訊息本身不記錄需求、不轉接真人");
   expect(line).not.toContain("六色汗");

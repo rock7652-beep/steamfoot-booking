@@ -224,14 +224,14 @@ export async function handleStoreAiLineText(input: {
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   channelTools.push({
     name: "relay_customer_request",
-    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（包括顧客表達不滿）、其他要門市確認的事。顧客沒有明確要求真人對話時，用此工具而不是真人客服。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用。顧客只是詢問資訊（時間、地點、公休、價格、活動內容）時依資料回答，不要用此工具；資料不一致時也不要用，除非顧客要求門市回覆他。同一件需求的補充或變更，帶 updatesRequestId（見「顧客的需求與處理狀態」中尚未結案的需求）更新原需求；已結案的需求與不同需求不要帶。",
+    description: "記錄顧客需要門市處理、你無法用其他工具或核准資訊完成的需求：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（含表達不滿）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。寒暄、感謝、單純詢問資訊（含資料不一致，除非顧客要門市回覆他）不要用。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
-        category: { type: "string", enum: categories, description: "EVENT_SIGNUP 活動報名、PROMOTION 優惠詢問、SPECIAL_REQUEST 特殊需求、REFUND_OR_COMPLAINT 退費或客訴、OTHER 其他" },
-        summary: { type: "string", maxLength: 200, description: "給門市看的一句話需求摘要，含顧客說的關鍵細節（活動名稱、日期、時間等），不加入顧客沒說的內容" },
+        category: { type: "string", enum: categories, description: "依序為活動報名／優惠詢問／特殊需求／退費或客訴／其他" },
+        summary: { type: "string", maxLength: 200, description: "給門市的一句話摘要，含顧客說的關鍵細節（活動名稱、日期、時間），不加入顧客沒說的內容" },
         preferredDate: { type: ["string", "null"], description: "顧客提到的日期 YYYY-MM-DD；沒有就 null" },
         people: { type: ["integer", "null"], description: "顧客提到的人數；沒有就 null" },
-        updatesRequestId: { type: ["string", "null"], description: "同一件需求的補充或變更時，填原需求的 requestId；新需求填 null" },
+        updatesRequestId: { type: ["string", "null"], description: "原需求的 requestId；新需求 null" },
       },
       required: ["category", "summary", "preferredDate", "people", "updatesRequestId"] },
     sourceId: "tool-customer-request",

@@ -26,7 +26,7 @@ export function DigitalButlerActivationForm({
       <input type="hidden" name="enabled" value={enabled ? "false" : "true"} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold text-amber-950">數位管家執行開關</p>
+          <p className="text-sm font-semibold text-amber-950">LINE 自動回覆執行開關</p>
           <p className="mt-1 text-xs leading-relaxed text-amber-800">
             功能授權控制後台入口；此開關控制 LINE 是否實際啟動對話。緊急關閉不會刪除流程或名單。
           </p>
