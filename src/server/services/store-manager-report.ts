@@ -94,9 +94,15 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       SELECT COUNT(DISTINCT "customerId") AS members, MIN("expiryDate") AS earliest FROM public."CustomerPlanWallet"
       WHERE "storeId" = ${storeId} AND status = 'ACTIVE' AND "remainingSessions" > 0
         AND "expiryDate" >= ${parseTaiwanDateToDbDate(today)} AND "expiryDate" <= ${expiringTo}`,
-    database.customerPlanWallet.findMany({ where: { storeId, status: "ACTIVE", remainingSessions: { gt: 0 }, expiryDate: { gte: parseTaiwanDateToDbDate(today), lte: expiringTo } },
-      select: { remainingSessions: true, expiryDate: true, customer: { select: { name: true } }, plan: { select: { name: true } } },
-      orderBy: [{ expiryDate: "asc" }, { remainingSessions: "asc" }], take: LIST_LIMIT }),
+    // One line per member (their earliest-expiring plan), so the listed names and the member total agree (Codex P2).
+    database.$queryRaw<{ name: string; plan: string | null; remaining: number; expiry: Date }[]>`
+      SELECT x.name, x.plan, x.remaining, x.expiry FROM (
+        SELECT DISTINCT ON (w."customerId") c.name, p.name AS plan, w."remainingSessions" AS remaining, w."expiryDate" AS expiry
+        FROM public."CustomerPlanWallet" w JOIN public."Customer" c ON c.id = w."customerId" LEFT JOIN public."ServicePlan" p ON p.id = w."planId"
+        WHERE w."storeId" = ${storeId} AND w.status = 'ACTIVE' AND w."remainingSessions" > 0
+          AND w."expiryDate" >= ${parseTaiwanDateToDbDate(today)} AND w."expiryDate" <= ${expiringTo}
+        ORDER BY w."customerId", w."expiryDate", w."remainingSessions") x
+      ORDER BY x.expiry, x.remaining, x.name LIMIT ${LIST_LIMIT}`,
     // A reply LINE did not deliver is not service the customer received (Codex P2); completed store work is counted
     // separately, from the work itself.
     database.$queryRaw<{ turns: bigint | number; answered: bigint | number; undelivered: bigint | number; images: bigint | number }[]>`
@@ -132,8 +138,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
         status: r.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING", stale: isStale(r) })),
     },
     expiringPlans: { count: Number(expiring?.members ?? 0), earliest: expiring?.earliest ? expiring.earliest.toISOString().slice(0, 10) : null,
-      items: expiringRows.filter((w) => w.expiryDate).map((w) => ({ name: w.customer.name, plan: w.plan?.name ?? "方案", remaining: w.remainingSessions,
-        expiry: w.expiryDate!.toISOString().slice(0, 10) })) },
+      items: expiringRows.map((w) => ({ name: w.name, plan: w.plan ?? "方案", remaining: Number(w.remaining),
+        expiry: w.expiry.toISOString().slice(0, 10) })) },
     ai: { turns: Number(ai?.turns ?? 0), answered: Number(ai?.answered ?? 0), undelivered: Number(ai?.undelivered ?? 0), images: Number(ai?.images ?? 0), completed },
     attention: [],
     ...(todo ? { todo } : {}),

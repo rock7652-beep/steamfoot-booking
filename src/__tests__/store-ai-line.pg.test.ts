@@ -1022,6 +1022,9 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 3, "DAY")) } });
   await prisma.customerPlanWallet.create({ data: { id: "wallet-later", customerId: "cust-a", storeId: STORE, planId: "plan-10", purchasedPrice: 5990,
     totalSessions: 10, remainingSessions: 5, startDate: parseTaiwanDateToDbDate(today), expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 30, "DAY")) } });
+  // A second expiring plan of the same member: one line per member, showing the earliest (Codex P2).
+  await prisma.customerPlanWallet.create({ data: { id: "wallet-soon", customerId: "cust-a", storeId: STORE, planId: "plan-10", purchasedPrice: 5990,
+    totalSessions: 10, remainingSessions: 2, startDate: parseTaiwanDateToDbDate(today), expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 2, "DAY")) } });
   const log = (channel: string, outcome: string, at: Date, diagnostics: object) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x",
     channel, outcome, createdAt: at, diagnostics } });
   await log("LINE", "ANSWER", noon(yesterday), { image: true, completed: { booking_cancelled: 1 } });
@@ -1038,9 +1041,10 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
     today: { date: today, bookings: 2, people: 4, openSlots: slots.length },
     requests: { open: 2, stale: 1, pending: 1, inProgress: 1, created: 2, closedYesterday: { handled: 0, dismissed: 0 },
       items: [{ name: "LINE 顧客", summary: "測試", status: "PENDING", stale: true }, { name: "LINE 顧客", summary: "測試", status: "IN_PROGRESS", stale: false }] },
-    expiringPlans: { count: 1, earliest: addTaiwanDuration(today, 3, "DAY"), items: [expect.objectContaining({ remaining: expect.any(Number), expiry: addTaiwanDuration(today, 3, "DAY") })] },
+    expiringPlans: { count: 1, earliest: addTaiwanDuration(today, 2, "DAY"), items: [expect.objectContaining({ remaining: 2, expiry: addTaiwanDuration(today, 2, "DAY") })] },
     ai: { turns: 3, answered: 1, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 } },
   });
+  expect(report.expiringPlans.items).toHaveLength(1);
   expect(report.attention).toEqual(expect.arrayContaining(["昨天有 1 輪 AI 對話未完整回答，建議查看對話紀錄"]));
   // 今日公休 only from a confirmed closed day; a request closed yesterday is counted by its outcome.
   expect(report.today.closed).toBe(false);
