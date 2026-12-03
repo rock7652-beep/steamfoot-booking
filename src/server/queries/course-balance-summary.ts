@@ -8,9 +8,13 @@ import { getCourseCards } from "./course-members";
  * No opening reservations are added a second time to materialized RESERVED rows.
  */
 export async function getCourseBalanceSummary(storeId: string, customerId: string, music: boolean, dataScope?: string): Promise<CourseBalanceTotal[]> {
-  const cards = await getCourseCards(storeId, customerId, {
+  return courseBalanceTotals(await getCourseActiveCards(storeId, customerId, music, dataScope));
+}
+
+/** The member's active cards behind the balance (also read by the store AI, so both report the same balance). */
+export function getCourseActiveCards(storeId: string, customerId: string, music: boolean, dataScope?: string) {
+  return getCourseCards(storeId, customerId, {
     where: { AND: [musicCardWhere(storeId, dataScope)], closedAt: null, ...courseCardActiveExpiryWhere(new Date(), true), ...(music ? { unit: "SESSION" } : {}) },
     skip: 0, take: 2_147_483_647, entries: false,
   });
-  return courseBalanceTotals(cards);
 }

@@ -12,7 +12,7 @@ import {AppError,handleActionError} from "@/lib/errors";
 import {recordOperationAudit} from "@/server/services/operation-audit";
 import type {StoreNoticeItem,StoreNoticeLoadResult,StoreNoticeMarkResult,StoreNoticeRequestStatusResult} from "@/lib/store-notices";
 import {noticeReadStep,withNoticeDiagnostics} from '@/server/services/notice-read-timing';
-import {CUSTOMER_REQUEST_CATEGORIES,CUSTOMER_REQUEST_OUTCOMES,CUSTOMER_REQUEST_STATUSES,customerRequestOutcome,customerRequestRestoreStatus,type CustomerRequestStatus} from "@/lib/customer-request-categories";
+import {describeCustomerRequests,requestState} from "@/server/services/store-customer-request-items";
 const id=z.string().min(1).max(100);
 /** Open requests listed at the top; more than this is shown as a count (a customer may hold at most five open). */
 const OPEN_REQUEST_LIMIT=200;
@@ -46,46 +46,6 @@ async function describeAiManagerRequests(storeId:string,rows:Array<{kind:string;
   const key=n.customerName.slice(9);
   const summary=audits.find(a=>a.targetId===n.targetId&&(a.afterJson as {eventKey?:string}|null)?.eventKey===key)?.summary??aiRequestFromKey(key);
   n.customerName=`${names.get(n.targetId!)??'顧客'}${summary?`｜${summary.slice(0,120)}`:''}`;
- }
-}
-/** 處理歷程 for the expanded item: status changes and the customer's earlier versions, newest first. */
-function requestHistoryLines(history:unknown){
- if(!Array.isArray(history))return [];
- return history.slice(-10).reverse().flatMap(h=>{
-  if(!h||typeof h!=='object'||typeof (h as {at?:unknown}).at!=='string')return [];
-  const e=h as {at:string;kind?:string;from?:string;to?:string;by?:string;outcome?:string;summary?:string;preferredDate?:string|null;people?:number|null};
-  if(e.kind==='status'){
-   const from=CUSTOMER_REQUEST_STATUSES[e.from as CustomerRequestStatus],to=e.to==='DONE'?CUSTOMER_REQUEST_OUTCOMES[e.outcome==='DISMISSED'?'DISMISSED':'HANDLED']:CUSTOMER_REQUEST_STATUSES[e.to as CustomerRequestStatus];
-   return from&&to?[{at:e.at,text:e.from==='DONE'?`${e.by??'門市人員'}：復原為${to}`:`${e.by??'門市人員'}：${from} → ${to}`}]:[];
-  }
-  return [{at:e.at,text:`顧客更新需求（原為：${e.summary??''}${e.preferredDate?`，${e.preferredDate.slice(5,7)}/${e.preferredDate.slice(8,10)}`:''}${e.people?`，${e.people} 位`:''}）`}];
- });
-}
-/** Customer needs the AI relayed: show who and what in the item itself. A verified member's item opens the customer;
- * a LINE customer who is not a member yet has no record to open (the store replies in the LINE Official Account). */
-/** The request fields of a reminder item, from the request row (shared by the list and a status change's receipt). */
-function requestState(r:{status:string;revision:number;statusByName:string|null;statusChangedAt:Date|null;history:unknown;createdAt?:Date}){
- const status=(r.status in CUSTOMER_REQUEST_STATUSES?r.status:'PENDING') as CustomerRequestStatus;
- return {requestStatus:status,requestRevision:r.revision,requestStatusByName:r.statusByName,requestStatusAt:r.statusChangedAt?.toISOString()??null,
-  ...(status==='DONE'?{requestOutcome:customerRequestOutcome(r.history),requestRestoreTo:customerRequestRestoreStatus(r.history)}:{}),
-  requestHistory:requestHistoryLines(r.history),...(r.createdAt?{requestCreatedAt:r.createdAt.toISOString()}:{})};
-}
-async function describeCustomerRequests(storeId:string,viewer:{plans:boolean},rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'|'requestOutcome'|'requestRestoreTo'|'requestEvidence'>>){
- const list=rows.filter(n=>n.kind==='REQUEST'&&n.customerName.startsWith('request:'));
- if(!list.length)return;
- const requests=await prisma.storeCustomerRequest.findMany({where:{storeId,id:{in:list.map(n=>n.customerName.slice(8))}},select:{id:true,customerId:true,displayName:true,category:true,summary:true,preferredDate:true,people:true,status:true,statusByName:true,statusChangedAt:true,revision:true,history:true,createdAt:true}});
- const byId=new Map(requests.map(r=>[r.id,r]));
- // 建議結案: read-only, fail-closed; a hint never closes anything.
- const evidence=await import("@/server/services/store-customer-request-evidence").then(m=>m.customerRequestClosureEvidence(storeId,requests,prisma,new Date(),viewer)).catch(()=>new Map<string,string>());
- for(const n of list){
-  const r=byId.get(n.customerName.slice(8));
-  if(!r){n.customerName='顧客需求（已移除）';n.targetId=null;continue;}
-  const label=(CUSTOMER_REQUEST_CATEGORIES as Record<string,string>)[r.category]??'顧客需求';
-  const when=[r.preferredDate?`${r.preferredDate.slice(5,7)}/${r.preferredDate.slice(8,10)}`:'',r.people?`${r.people} 位`:''].filter(Boolean).join('・');
-  // Never truncated (name ≤60, summary ≤200, date/people short): the item is the full record for non-members.
-  n.customerName=`${r.displayName??'LINE 顧客'}${r.customerId?'':'（未綁定會員）'}｜${label}：${r.summary}${when?`（${when}）`:''}`;
-  n.targetId=r.customerId;
-  Object.assign(n,requestState(r),{requestEvidence:evidence.get(r.id)??null});
  }
 }
 export async function loadSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadResult> {

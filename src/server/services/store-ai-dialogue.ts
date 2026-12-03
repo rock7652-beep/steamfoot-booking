@@ -192,8 +192,8 @@ const toolSucceeded = (sources: { title?: string; text: string }[], tool: string
 // says so in plain words (「沒有核准資料」 contradicted the store's own LINE auto-reply in the 六色汗 case).
 const INTERNAL_TERM = /核准(?:資料|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;
 // Only the AI's own tool names: store contacts such as 「@warm_steam」 or 「customer_service@…」 are not internal (Codex P2).
-export const STORE_AI_TOOL_NAMES = ["book_appointment", "change_booking_people", "forget_memory", "get_available_slots", "get_my_bookings",
-  "get_my_entitlements", "get_store_knowledge", "move_some_people", "relay_customer_request", "remember_preference", "report_cannot_attend",
+export const STORE_AI_TOOL_NAMES = ["book_appointment", "change_booking_people", "forget_memory", "get_available_slots", "get_course_schedule",
+  "get_my_bookings", "get_my_course_balance", "get_my_course_bookings", "get_my_entitlements", "get_store_knowledge", "move_some_people", "relay_customer_request", "remember_preference", "report_cannot_attend",
   "report_late_arrival", "request_booking_change", "request_human_support", "reschedule_booking"] as const;
 const TOOL_NAME = new RegExp(`(?<![\\w@.])(?:${STORE_AI_TOOL_NAMES.join("|")})(?![\\w@])`);
 // A reply that only promises to look something up ("我幫您查詢一下", "請稍候") and stops there: the AI cannot reply

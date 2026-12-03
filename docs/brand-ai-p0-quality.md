@@ -1513,3 +1513,83 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - HQ 寫入 `ai_butler` 試用資格；真人接手需要 `digital_butler` 資格（目前 HIDDEN），由使用者決定是否一併開放。
 - 店長自行開啟 AI。
 - 正式 LINE 真機驗收。
+
+## 2026-12-03：P1 跨模組（課程唯讀）（分支 `claude/ai-cross-module-p1`，疊在 #1671 之上）
+
+依使用者同意的 P1 範圍：以共用 AI Core 為基礎，改由模組能力判定接入既有課程服務。不複製 AI Core，不新增設定、頁面或資料表，未寫入正式資料，未開通銀百合。P2–P4 未動工。
+
+**模組化**
+- `STORE_AI_MODULE_CAPABILITIES`：課程只提供 `services`、`availability`、`own_bookings`、`own_entitlements`，蒸足維持全部能力。
+- `runStoreAiTrial({ module })` 每輪以 `storeAiModuleSettings` 關閉模組不支援的能力；已儲存的設定值不刪除。
+- 設定頁只列出該模組提供的能力。課程沒有店務操作群組和晚取消設定，摘要為「查詢 4 項」。
+
+**課程唯讀工具（`store-ai-course-tools.ts`）**
+- `get_course_schedule`：查 62 天內某日的課表。
+- `get_my_course_bookings`：查本人 60 天內的預約，含代約學員，並附請假與改期規則。
+- `get_my_course_balance`：查剩餘堂數或點數、保留給接下來課程的數量、可用數量與期限。
+- 課表的「可自行預約」也套用會員預約開放期間（`resolveCustomerBookingWindow`，與 `course-booking.ts` 相同；預設 14 天、`bookingOpensAt`、`bookableUntilDate`），期間外標為尚未開放。課程知識也寫明此期間。教師請假／未到或已釋出的課標為停課（`stopped`），不列為可預約，與 `course-booking.ts` 相同。
+- 本人預約每次最多 10 筆；超過時回傳 `more` 與預約層級游標 `nextCursor`（上課時間＋預約 id），可帶 `cursor` 續查，同一時段超過 10 筆也能逐批取完；問特定日期可帶 `fromDate`。不把截斷結果當成完整清單（Codex #1673）。同行者預約（無顧客資料）以預約上的名字標示 `learner`。
+- 全部沿用會員專區的可見規則：`courseMemberOpenSessionWhere`、`courseMemberBookingAccess`、`readSportsSessionRules`、`getCourseActiveCards`。指定制課程不列出；音樂店只算堂數卡。
+- AI 不預約、不請假、不改期、不取消。
+
+**課程知識**
+- 方案只列可購買的 `CoursePointPlan`。音樂方案寫「首堂上課起算 n 天內使用」；音樂卡尚未開始上課時，剩餘查詢回報「首堂上課起算 n 天」，不顯示 2099 佔位日期（與會員專區 `publicCard` 相同）。
+- 加入課程預約規則（自助預約與截止時間、自助請假、自助改期）。
+- 會員入口使用該店設定的 LIFF，不帶蒸足體驗 LIFF。
+
+**身分（`resolveStoreAiLineMember`）**
+- 蒸足沿用 `LINKED` 規則。
+- 課程只認該店設定 OA 的登入 Provider（`resolveVerifiedLineCustomer` 搭配 `storeLineIdentityProvider`），不認電話或姓名。
+- 會員角色關閉（`courseMemberEnabled=false`）或該店沒有設定 OA 時，一律視為未驗證，只提供一般說明。
+
+**LINE 路由**
+- 設定 OA 若只屬一家門市，文字與 LINE 圖片訊息改走門市 AI（`answerWithStoreAi`）。
+- 共用 OA 保留明確選店，不由 AI 回覆。
+- 好友加入、會員連結與電話改綁流程不變。
+
+**共用能力**
+- 圖片理解、長期記憶與費控沿用共用 AI Core。
+- 真人接手：課程沒有 `digital_butler` 時，改以 `relayCustomerRequest` 記為顧客需求（`requestRecorded`），結果文字不宣稱已完成。
+- 課程提醒鈴新增置頂的「顧客需求」，可直接處理狀態（`setCourseCustomerRequestStatus`，權限 `booking.update`）。顧客需求的共用描述抽到 `store-customer-request-items.ts`，蒸足行為不變。
+
+**設定入口**
+- 課程設定的「通知」分頁新增「AI 數位管家」列，在原位開啟右側面板（面板代碼 `ai`）。
+- 頁面本身仍檢查 `business_hours.manage`、模組與 HIDDEN／LOCKED 狀態。
+- 「官方 LINE」狀態改依模組判斷：課程需要該店專屬的設定 OA，兩個密鑰都已設定，且不與他店共用（`storeAiLineConnected`），與 webhook 的實際路由一致。
+
+**容量**
+- 課程最壞情境一輪 50,373 bytes（含 11 筆預約的分頁欄位）。加上 12,000 bytes 餘裕為 62,373 bytes，低於上限 64,200 bytes。
+- 已寫入 `store-ai-course.pg.test.ts`，CI 的 store AI PG 步驟會執行。
+
+**測試**
+- 課程 PG：9/9（未驗證、已驗證唯讀、他 Provider 或角色關閉、真人接手轉達、預約開放期間與預約分頁、同時段超過 10 筆與同行者、停課、音樂首堂起算、最壞容量）。
+- 既有 AI PG 回歸：108/108。
+- 受影響單元測試：191/191。
+- 全套測試：18,171 通過。
+- tsc 與 eslint 無錯誤。
+
+**隔離環境真實模型驗收**
+- 環境：測試 DB，運動規則；正式模型經 proxy。
+- 課表、本人預約、剩餘堂數、預約截圖的圖片理解、請假與預約需求轉達、要求真人，結果都正確。
+- 課程預約數前後不變。
+- 一輪 1.5–5.7 秒，輸入約 6–20k tokens。
+- 曾出現一次「已預約」被完成宣稱檢查攔下。已把欄位與用語改為「保留給接下來的課」，重測 3/3 通過。
+
+**UI（本機預覽）**
+- 驗收尺寸：桌機 1366、iPad 橫向 1024、iPad 直向 768。
+- 課程設定列、AI 面板與提醒鈴的顧客需求都無溢出。
+- 限制：使用測試門市資料，正式 LINE 真機尚未驗收。
+
+**銀百合相容性（唯讀，未輸出任何環境變數或憑證）**
+- 銀百合是其 OA 上唯一的門市，因此會進入門市 AI 路由。
+- 會員 LINE 身分以 `line` 為主（31 筆），另有 `line-messaging:` 4 筆；會員連線同樣以 `line` 為主。
+- 課程 AI 能否認得會員，取決於銀百合的設定 OA 是否為 CENTRAL 模式（Provider `line`）。正式開通時須在不輸出值的前提下核對；若非 CENTRAL，已綁會員只會得到一般說明。
+- 11 筆會員連結的會員角色是關閉的，AI 不會把這些帳號當成會員。
+- `digital_butler` 為 HIDDEN，真人接手會走「顧客需求」轉達，在課程提醒鈴處理。
+
+**正式開通前尚需（不提前執行）**
+- P1 合併並部署。
+- 核對銀百合設定 OA 的身分模式。
+- HQ 寫入 `ai_butler` 試用資格，30 天從功能實際可用時起算。
+- 店長自行開啟 AI。
+- 正式 LINE 真機驗收。
