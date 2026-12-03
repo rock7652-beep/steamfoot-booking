@@ -196,10 +196,10 @@ it.skipIf(!enabled)("the reminder center lists 「顧客需求」 with who and w
   const r = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   if (!r.success) throw Error(r.error);
   expect(r.items.filter((n) => n.kind === "REQUEST")).toEqual([]);
-  // Pinned, the customer who has waited longest first.
+  // Pinned, the most recent first (2026-12-03 user decision).
   expect(r.requests!.map((n) => ({ name: n.customerName, target: n.targetId ?? null, view: n.canViewCourse }))).toEqual([
-    { name: "謝小姐（未綁定會員）｜活動報名：12/13 週年慶想參加（12/13・2 位）", target: null, view: false },
     { name: "王小明｜特殊需求：想指定女性技師", target: "cust-a", view: true },
+    { name: "謝小姐（未綁定會員）｜活動報名：12/13 週年慶想參加（12/13・2 位）", target: null, view: false },
   ]);
   expect(r.requestCount).toBe(2);
   expect(r.count).toBe(2);
@@ -441,12 +441,13 @@ it.skipIf(!enabled)("門市提醒減法: open requests stay pinned above many ge
   const reportOpen = async () => (await buildStoreManagerReport(STORE, new Date(), prisma)).requests.open;
   let r = await latest();
   expect(r.items).toHaveLength(50);expect(r.more).toBe(true);expect(r.items.every((n) => n.kind === "BOOKING")).toBe(true);
-  expect(r.requests!.map((n) => n.customerName.split("：")[1])).toEqual(["課卡延期", "已轉帳 5,591，請確認", "3堂方案想續約"]);
+  // The most recent first (2026-12-03 user decision).
+  expect(r.requests!.map((n) => n.customerName.split("：")[1])).toEqual(["3堂方案想續約", "已轉帳 5,591，請確認", "課卡延期"]);
   expect(r.requestCount).toBe(3);expect(await reportOpen()).toBe(3);
   // The next page of general notices never repeats a request.
   const page2 = await loadSteamfootStoreNotices({ storeId: STORE, handled: false, offset: 50 });
   expect(page2.success && page2.items.every((n) => n.kind === "BOOKING")).toBe(true);
-  // Manager A closes the first one; manager B still holds the old revision and cannot close it a second time.
+  // Manager A closes the first (most recent) one; manager B still holds the old revision and cannot close it a second time.
   const first = r.requests![0];
   expect(await setSteamfootCustomerRequestStatus({ storeId: STORE, id: first.id, status: "DONE", outcome: "HANDLED", revision: first.requestRevision! })).toMatchObject({ success: true });
   expect(await setSteamfootCustomerRequestStatus({ storeId: STORE, id: first.id, status: "DONE", outcome: "DISMISSED", revision: first.requestRevision! }))
