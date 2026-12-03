@@ -1340,7 +1340,7 @@ it.skipIf(!enabled)("a member known only by the store's LINE notification: real 
   expect(names).toEqual(expect.arrayContaining(["get_my_bookings", "relay_customer_request"]));
   for (const name of ["book_appointment", "reschedule_booking", "change_booking_people", "move_some_people"]) expect(names).not.toContain(name);
   const who = JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text as string;
-  expect(who).toContain("尚未完成會員登入連結"); expect(who).toContain("用 LINE 傳送確認碼"); expect(who).toContain("王小明");
+  expect(who).toContain("尚未完成會員登入連結"); expect(who).toContain("門市當面核對本人"); expect(who).toContain("王小明");
   expect(await prisma.storeAiTrialLog.findFirst({ orderBy: { createdAt: "desc" } })).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: true }) });
 });
 
