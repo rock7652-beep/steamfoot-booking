@@ -52,6 +52,13 @@ describe("建議結案 evidence", () => {
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [fact("PLAN_EXPIRY_CHANGED", "2026-12-01T23:00:00+08:00")])).toBeNull();
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [fact("BOOKING_CREATED_BY_STORE", "2026-12-02T00:30:00+08:00")])).toBeNull();
     expect(matchClosureEvidence({ summary: "已轉帳 5,591", createdAt: created }, [extended, fact("BOOKING_CREATED_BY_STORE", "2026-12-02T01:00:00+08:00")])).toBeNull();
+    // The customer revised the open request after the extension (a further one): the earlier action is not evidence.
+    const revised = { summary: "課卡再延期一個月", createdAt: created, history: [{ at: "2026-12-02T16:00:00+08:00", kind: "update", summary: "課卡延期", preferredDate: null, people: null }] };
+    expect(matchClosureEvidence(revised, [extended])).toBeNull();
+    const later = fact("PLAN_EXPIRY_CHANGED", "2026-12-02T17:00:00+08:00");
+    expect(matchClosureEvidence(revised, [extended, later])).toBe(later);
+    // A status change (start, close, restore) is not a new need.
+    expect(matchClosureEvidence({ ...revised, history: [{ at: "2026-12-02T16:00:00+08:00", kind: "status", from: "PENDING", to: "IN_PROGRESS", by: "店長" }] }, [extended])).toBe(extended);
     expect(closureEvidenceText(extended)).toBe("系統紀錄 2026-12-02 15:00 已執行：方案「3堂」使用期限由 2026-12-31 調整為 2027-01-31。如確認已滿足需求，可標為已處理。");
   });
 });

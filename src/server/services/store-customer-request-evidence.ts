@@ -7,7 +7,7 @@ import { recentStoreActionsForCustomer, type StoreActionFact, type StoreActionKi
  * AI 工作閉環: when the store has already executed what an open customer request asked for, the reminder item
  * suggests closing it. Deterministic and read-only: the request must state an action this system records with its
  * own evidence (延期 with the old and new expiry, 取消), the same verified member must have that executed action in the operation audit after the request was
- * created, and staff still close it themselves. A reschedule is not matched: its audit (UPDATE) records no
+ * created or last updated by the customer, and staff still close it themselves. A reschedule is not matched: its audit (UPDATE) records no
  * before/after date, and a later booking creation is not proof that the requested one was moved (Codex P2). Same customer or nearby time alone is never evidence; a claim the
  * system cannot see (e.g. 「已轉帳」) has no executed action and never gets a hint, and nothing is closed
  * automatically. "Executed" is not "closed" and neither is "customer notified".
@@ -23,11 +23,26 @@ export function requestActionKinds(summary: string): StoreActionKind[] {
   return [...new Set(INTENTS.filter((i) => i.pattern.test(text)).flatMap((i) => i.kinds))];
 }
 
-/** The first executed action after the request that matches its need, or null. */
-export function matchClosureEvidence(request: { summary: string; createdAt: Date }, facts: StoreActionFact[]): StoreActionFact | null {
+/**
+ * When the current need was stated: the request's creation, or its latest content update (the customer changed what
+ * they asked, e.g. a further extension). An action before that cannot prove the revised need (Codex P2).
+ */
+export function requestNeedStatedAt(request: { createdAt: Date; history?: unknown }): Date {
+  let at = request.createdAt.getTime();
+  for (const entry of Array.isArray(request.history) ? request.history : []) {
+    if (!entry || typeof entry !== "object" || ("kind" in entry && entry.kind !== "update")) continue;
+    const t = Date.parse(String((entry as { at?: unknown }).at));
+    if (Number.isFinite(t) && t > at) at = t;
+  }
+  return new Date(at);
+}
+
+/** The first executed action after the current need was stated that matches it, or null. */
+export function matchClosureEvidence(request: { summary: string; createdAt: Date; history?: unknown }, facts: StoreActionFact[]): StoreActionFact | null {
   const kinds = requestActionKinds(request.summary);
   if (!kinds.length) return null;
-  const matching = facts.filter((f) => kinds.includes(f.kind) && f.at.getTime() > request.createdAt.getTime());
+  const since = requestNeedStatedAt(request).getTime();
+  const matching = facts.filter((f) => kinds.includes(f.kind) && f.at.getTime() > since);
   return matching.sort((a, b) => a.at.getTime() - b.at.getTime())[0] ?? null;
 }
 
@@ -41,7 +56,7 @@ export function closureEvidenceText(fact: StoreActionFact) {
  */
 export async function customerRequestClosureEvidence(
   storeId: string,
-  requests: Array<{ id: string; customerId: string | null; summary: string; createdAt: Date; status: string }>,
+  requests: Array<{ id: string; customerId: string | null; summary: string; createdAt: Date; status: string; history?: unknown }>,
   database: typeof prisma = prisma, now = new Date(),
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
