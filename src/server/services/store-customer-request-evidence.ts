@@ -38,23 +38,44 @@ export function requestNeedStatedAt(request: { createdAt: Date; history?: unknow
 }
 
 /**
- * An expiry change proves an extension only when it moved the expiry later; a shortening is the opposite. A
- * cancellation proves the request only when the request names a booking date and the cancelled booking is on it: a
- * member's other booking is not the one asked about, and without a date the link cannot be verified (Codex P2).
+ * The member's plan this request is about: the one plan whose name the request names, or the member's only plan.
+ * Several named, or none named while the member has several plans: unknown, and no extension can prove it (Codex P2).
  */
-function fulfils(fact: StoreActionFact, preferredDate: string | null | undefined) {
-  if (fact.kind === "PLAN_EXPIRY_CHANGED") return !!fact.expiry && DAY.test(fact.expiry.from) && DAY.test(fact.expiry.to) && fact.expiry.to > fact.expiry.from;
+export function requestedPlan(summary: string, memberPlans: string[]): string | null {
+  const text = summary.normalize("NFKC");
+  const held = memberPlans.filter(Boolean);
+  const plans = [...new Set(held)];
+  // 「13堂」 also contains 「3堂」: a name inside a longer named one is not named itself.
+  const named = plans.filter((p) => text.includes(p.normalize("NFKC")));
+  const own = named.filter((p) => !named.some((q) => q !== p && q.includes(p)));
+  const one = own.length ? (own.length === 1 ? own[0] : null) : (plans.length === 1 ? plans[0] : null);
+  // Two plans of the same name: which one was extended cannot be told apart.
+  return one && held.filter((p) => p === one).length === 1 ? one : null;
+}
+
+/**
+ * An expiry change proves an extension only when it moved the expiry later (a shortening is the opposite) and only for
+ * the plan the request is about. A cancellation proves the request only when the request names a booking date and
+ * the cancelled booking is on it: a member's other booking or plan is not the one asked about, and when the link
+ * cannot be verified there is no hint (Codex P2).
+ */
+function fulfils(fact: StoreActionFact, preferredDate: string | null | undefined, plan: string | null) {
+  if (fact.kind === "PLAN_EXPIRY_CHANGED") return !!fact.expiry && !!plan && fact.expiry.plan === plan
+    && DAY.test(fact.expiry.from) && DAY.test(fact.expiry.to) && fact.expiry.to > fact.expiry.from;
   if (fact.kind === "BOOKING_CANCELLED_BY_STORE") return !!preferredDate && DAY.test(preferredDate) && fact.bookingDate === preferredDate;
   return false;
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
-/** The first executed action after the current need was stated that matches it, or null. */
-export function matchClosureEvidence(request: { summary: string; createdAt: Date; history?: unknown; preferredDate?: string | null }, facts: StoreActionFact[]): StoreActionFact | null {
+/** The first executed action after the current need was stated that matches it, or null. `memberPlans`: the names of
+ * the member's plans at this store (one entry per plan held). */
+export function matchClosureEvidence(request: { summary: string; createdAt: Date; history?: unknown; preferredDate?: string | null },
+  facts: StoreActionFact[], memberPlans: string[] = []): StoreActionFact | null {
   const kinds = requestActionKinds(request.summary);
   if (!kinds.length) return null;
   const since = requestNeedStatedAt(request).getTime();
-  const matching = facts.filter((f) => kinds.includes(f.kind) && f.at.getTime() > since && fulfils(f, request.preferredDate));
+  const plan = requestedPlan(request.summary, memberPlans);
+  const matching = facts.filter((f) => kinds.includes(f.kind) && f.at.getTime() > since && fulfils(f, request.preferredDate, plan));
   return matching.sort((a, b) => a.at.getTime() - b.at.getTime())[0] ?? null;
 }
 
@@ -74,10 +95,19 @@ export async function customerRequestClosureEvidence(
   const result = new Map<string, string>();
   const candidates = requests.filter((r) => r.status !== "DONE" && r.customerId && requestActionKinds(r.summary).length);
   const customers = [...new Set(candidates.map((r) => r.customerId!))];
-  const facts = new Map(await Promise.all(customers.map(async (customerId) =>
-    [customerId, await recentStoreActionsForCustomer({ storeId, customerId, now, database }).catch(() => [] as StoreActionFact[])] as const)));
+  const read = await Promise.all(customers.map(async (customerId) => {
+    const [facts, plans] = await Promise.all([
+      recentStoreActionsForCustomer({ storeId, customerId, now, database }),
+      // Same names the facts use, one entry per plan held.
+      database.customerPlanWallet.findMany({ where: { storeId, customerId }, select: { plan: { select: { name: true } } }, take: 50 })
+        .then((rows) => rows.map((w) => w.plan?.name ?? "方案")),
+    ]).catch(() => [[] as StoreActionFact[], [] as string[]] as const);
+    return [customerId, { facts, plans }] as const;
+  }));
+  const byCustomer = new Map(read);
   for (const r of candidates) {
-    const fact = matchClosureEvidence(r, facts.get(r.customerId!) ?? []);
+    const member = byCustomer.get(r.customerId!);
+    const fact = member ? matchClosureEvidence(r, member.facts, member.plans) : null;
     if (fact) result.set(r.id, closureEvidenceText(fact));
   }
   return result;

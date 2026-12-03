@@ -13,9 +13,9 @@ import { STORE_ACTIONS_SOURCE_ID } from "./store-ai-dialogue";
  * "System executed" is distinct from "store agreed" (a staff reply the system cannot see) and from "request
  * closed" (the customer request's own status); see docs/ai-native-next-phase-plan.md §H.
  */
-/** `expiry` (YYYY-MM-DD, before and after) is kept for an expiry change, so its direction can be checked; `bookingDate`
+/** `expiry` (YYYY-MM-DD, before and after, with the plan name) is kept for an expiry change, so its direction and plan can be checked; `bookingDate`
  * is the booking date its own audit recorded, so a booking action can be matched to the booking a request named. */
-export type StoreActionFact = { at: Date; kind: StoreActionKind; text: string; expiry?: { from: string; to: string }; bookingDate?: string };
+export type StoreActionFact = { at: Date; kind: StoreActionKind; text: string; expiry?: { from: string; to: string; plan: string }; bookingDate?: string };
 export type StoreActionKind = "PLAN_EXPIRY_CHANGED" | "PLAN_CLOSED" | "BOOKING_CREATED_BY_STORE" | "BOOKING_CANCELLED_BY_STORE" | "BOOKING_NO_SHOW";
 
 export const STORE_ACTION_WINDOW_DAYS = 30;
@@ -73,7 +73,7 @@ export async function recentStoreActionsForCustomer(input: {
         continue;
       }
       const { from, to } = planExpiry(row.action, obj(row.beforeJson), obj(row.afterJson));
-      if (from && to && from !== to) facts.push({ at: row.createdAt, kind: "PLAN_EXPIRY_CHANGED", text: `方案「${plan}」使用期限由 ${from} 調整為 ${to}`, expiry: { from, to } });
+      if (from && to && from !== to) facts.push({ at: row.createdAt, kind: "PLAN_EXPIRY_CHANGED", text: `方案「${plan}」使用期限由 ${from} 調整為 ${to}`, expiry: { from, to, plan } });
     } else {
       const kind = BOOKING_ACTIONS[row.action];
       if (!booking.has(row.targetId ?? "") || !kind) continue;

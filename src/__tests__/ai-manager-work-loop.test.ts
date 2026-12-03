@@ -7,7 +7,7 @@ vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.c
 vi.mock("@/server/services/manager-notification-delivery", () => ({ deliverManagerNotification: h.deliver }));
 
 import { customerRequestOutcome, customerRequestRestoreStatus, customerRequestStatusLabel } from "@/lib/customer-request-categories";
-import { matchClosureEvidence, requestActionKinds, closureEvidenceText } from "@/server/services/store-customer-request-evidence";
+import { matchClosureEvidence, requestActionKinds, closureEvidenceText, requestedPlan } from "@/server/services/store-customer-request-evidence";
 import { buildManagerNotificationCard } from "@/lib/manager-notification-card";
 import { reportCarriedTodo } from "@/server/services/daily-report-merge";
 import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-notifications";
@@ -33,8 +33,9 @@ describe("customer request closing outcome", () => {
 
 describe("建議結案 evidence", () => {
   const created = new Date("2026-12-02T00:25:00+08:00");
+  const ONE = ["3堂"]; // the member holds one plan
   const fact = (kind: StoreActionFact["kind"], at: string, text = "x"): StoreActionFact =>
-    ({ kind, at: new Date(at), text, ...(kind === "PLAN_EXPIRY_CHANGED" ? { expiry: { from: "2026-12-31", to: "2027-01-31" } } : {}) });
+    ({ kind, at: new Date(at), text, ...(kind === "PLAN_EXPIRY_CHANGED" ? { expiry: { from: "2026-12-31", to: "2027-01-31", plan: "3堂" } } : {}) });
   it("only a stated need the system records can be matched", () => {
     expect(requestActionKinds("課卡延期")).toEqual(["PLAN_EXPIRY_CHANGED"]);
     expect(requestActionKinds("想延長使用期限")).toEqual(["PLAN_EXPIRY_CHANGED"]);
@@ -48,18 +49,18 @@ describe("建議結案 evidence", () => {
   });
   it("needs the matching action after the request: same customer or nearby time alone is not evidence", () => {
     const extended = fact("PLAN_EXPIRY_CHANGED", "2026-12-02T15:00:00+08:00", "方案「3堂」使用期限由 2026-12-31 調整為 2027-01-31");
-    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [extended])).toBe(extended);
+    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [extended], ONE)).toBe(extended);
     // Before the request, or a different kind of action right after it: no hint.
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [fact("PLAN_EXPIRY_CHANGED", "2026-12-01T23:00:00+08:00")])).toBeNull();
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [fact("BOOKING_CREATED_BY_STORE", "2026-12-02T00:30:00+08:00")])).toBeNull();
     expect(matchClosureEvidence({ summary: "已轉帳 5,591", createdAt: created }, [extended, fact("BOOKING_CREATED_BY_STORE", "2026-12-02T01:00:00+08:00")])).toBeNull();
     // The customer revised the open request after the extension (a further one): the earlier action is not evidence.
     const revised = { summary: "課卡再延期一個月", createdAt: created, history: [{ at: "2026-12-02T16:00:00+08:00", kind: "update", summary: "課卡延期", preferredDate: null, people: null }] };
-    expect(matchClosureEvidence(revised, [extended])).toBeNull();
+    expect(matchClosureEvidence(revised, [extended], ONE)).toBeNull();
     const later = fact("PLAN_EXPIRY_CHANGED", "2026-12-02T17:00:00+08:00");
-    expect(matchClosureEvidence(revised, [extended, later])).toBe(later);
+    expect(matchClosureEvidence(revised, [extended, later], ONE)).toBe(later);
     // A status change (start, close, restore) is not a new need.
-    expect(matchClosureEvidence({ ...revised, history: [{ at: "2026-12-02T16:00:00+08:00", kind: "status", from: "PENDING", to: "IN_PROGRESS", by: "店長" }] }, [extended])).toBe(extended);
+    expect(matchClosureEvidence({ ...revised, history: [{ at: "2026-12-02T16:00:00+08:00", kind: "status", from: "PENDING", to: "IN_PROGRESS", by: "店長" }] }, [extended], ONE)).toBe(extended);
     // A cancellation proves the request only for the booking date it named (Codex P2).
     const cancelled = (date?: string): StoreActionFact => ({ kind: "BOOKING_CANCELLED_BY_STORE", at: new Date("2026-12-02T15:00:00+08:00"), text: "x", ...(date ? { bookingDate: date } : {}) });
     const cancel = { summary: "取消預約（12/10 那堂）", createdAt: created, preferredDate: "2026-12-10" };
@@ -70,8 +71,18 @@ describe("建議結案 evidence", () => {
     expect(matchClosureEvidence({ ...cancel, preferredDate: null }, [cancelled("2026-12-10")])).toBeNull();
     // An expiry change proves an extension only when the date moved later (Codex P2).
     const shortened: StoreActionFact = { ...extended, expiry: { from: "2027-01-31", to: "2026-12-31" } };
-    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [shortened])).toBeNull();
-    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [{ ...extended, expiry: undefined }])).toBeNull();
+    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [shortened], ONE)).toBeNull();
+    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [{ ...extended, expiry: undefined }], ONE)).toBeNull();
+    // Extending another of the member's plans is not evidence for this one (Codex P2).
+    const tenExtended: StoreActionFact = { ...extended, expiry: { from: "2026-12-31", to: "2027-01-31", plan: "10堂" } };
+    expect(matchClosureEvidence({ summary: "3堂課卡延期", createdAt: created }, [tenExtended], ["3堂", "10堂"])).toBeNull();
+    expect(matchClosureEvidence({ summary: "3堂課卡延期", createdAt: created }, [tenExtended, extended], ["3堂", "10堂"])).toBe(extended);
+    // Several plans and none named, or two plans of the same name: the plan cannot be verified, so no hint.
+    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [extended], ["3堂", "10堂"])).toBeNull();
+    expect(matchClosureEvidence({ summary: "3堂課卡延期", createdAt: created }, [extended], ["3堂", "3堂"])).toBeNull();
+    expect(requestedPlan("13堂想延期", ["3堂", "13堂"])).toBe("13堂");
+    expect(requestedPlan("3堂和10堂都延期", ["3堂", "10堂"])).toBeNull();
+    expect(requestedPlan("課卡延期", [])).toBeNull();
     expect(closureEvidenceText(extended)).toBe("系統紀錄 2026-12-02 15:00 已執行：方案「3堂」使用期限由 2026-12-31 調整為 2027-01-31。如確認已滿足需求，可標為已處理。");
   });
 });
