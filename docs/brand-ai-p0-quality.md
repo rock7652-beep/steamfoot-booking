@@ -1414,3 +1414,24 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - **無 migration**；正式資料只以唯讀連接器查詢。
 - **目前阻擋**：無；等待正式發布授權。
 
+
+## 2026-12-03：AI 種子門市 30 天試用資格｜唯讀盤查（分支 `claude/ai-seed-store-trial-30days-a3f1no`）
+
+範圍：暖沐蒸足、以斯帖蒸足坊、銀百合音樂/舞蹈。暖暖蒸足與其他門市維持現況。僅唯讀核對（程式 `cc9f464`＋「蒸管家｜正式資料庫唯讀」連接器），未寫入正式資料。
+
+**機制（沿用既有，不新增頁面／資料表／開關）**
+- AI 數位管家資格＝獨立功能 `ai_butler`（HQ 三態，不隨方案或體驗版繼承）：無覆寫列＝HIDDEN；ENABLED 且在 `startsAt`～`expiresAt` 內才可用；到期後為 LOCKED，停止服務、保留設定，不收費。HQ 寫入路徑：`setStoreFeatureEntitlement`（交易＋稽核 `SET_AI_BUTLER_FEATURE`）。
+- 門市開關 `StoreAiButlerSetting.enabled` 預設關閉；HQ 開通資格不會自動啟動 AI 回覆。
+- AI 數位店長日報＝`ai_butler` 資格＋門市開關，且每位接收者的日報偏好預設關閉、由開啟者授權，不會自動發送。
+- 試用期限只有 HQ 設定的固定日期；**沒有「從門市實際啟用日起算 30 天」的既有機制**。
+
+**正式資料現況**
+| 門市 | 模組／方案 | `ai_butler` | 門市 AI 設定 | LINE OA |
+| --- | --- | --- | --- | --- |
+| 暖沐蒸足 `store-taichung` | STEAMFOOT／GROWTH | 無（HIDDEN） | 無 | 已綁定 |
+| 以斯帖蒸足坊 `store-hsinchu` | STEAMFOOT／GROWTH | 無（HIDDEN） | 無 | 已綁定 |
+| 銀百合音樂/舞蹈 `store-silverlily` | COURSE（business.fitness）／BASIC | 無（HIDDEN） | 無 | 已綁定 |
+
+**銀百合限制**：AI 設定頁、試聊、LINE 回覆閘門與數位店長日報皆限 `steamfoot` 模組（`settings/ai-butler/page.tsx`、`trial-actions.ts`、`store-ai-line.ts`、`store-manager-report.ts`）。課程模組尚未支援；開通資格也看不到開關、不會運作，不得套用蒸足規則繞過。
+
+**正式開通所需資料變更（待授權）**：HQ 店家功能頁對兩家蒸足店各寫入一列 `ai_butler`＝ENABLED、來源 PROMO、起訖日、備註「AI 種子門市 30 天試用，不自動收費」。銀百合不寫入。
