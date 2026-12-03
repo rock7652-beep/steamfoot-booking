@@ -1018,6 +1018,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   await request("PENDING", new Date(now.getTime() - 48 * 3_600_000), "n1");
   await request("IN_PROGRESS", now, "n2");
   await request("DONE", new Date(now.getTime() - 48 * 3_600_000), "n3");
+  await request("DONE", now, "n4"); // received and already closed today: still a new request (Codex P2)
   await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 3, "DAY")) } });
   await prisma.customerPlanWallet.create({ data: { id: "wallet-later", customerId: "cust-a", storeId: STORE, planId: "plan-10", purchasedPrice: 5990,
     totalSessions: 10, remainingSessions: 5, startDate: parseTaiwanDateToDbDate(today), expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 30, "DAY")) } });
@@ -1035,7 +1036,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   expect(report).toMatchObject({
     yesterday: { date: yesterday, revenue: 4990, visits: 2 },
     today: { date: today, bookings: 2, people: 4, openSlots: slots.length },
-    requests: { open: 2, stale: 1, pending: 1, inProgress: 1, created: 1, closedYesterday: { handled: 0, dismissed: 0 },
+    requests: { open: 2, stale: 1, pending: 1, inProgress: 1, created: 2, closedYesterday: { handled: 0, dismissed: 0 },
       items: [{ name: "LINE 顧客", summary: "測試", status: "PENDING", stale: true }, { name: "LINE 顧客", summary: "測試", status: "IN_PROGRESS", stale: false }] },
     expiringPlans: { count: 1, earliest: addTaiwanDuration(today, 3, "DAY"), items: [expect.objectContaining({ remaining: expect.any(Number), expiry: addTaiwanDuration(today, 3, "DAY") })] },
     ai: { turns: 3, answered: 1, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 } },

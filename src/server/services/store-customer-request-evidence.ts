@@ -37,19 +37,24 @@ export function requestNeedStatedAt(request: { createdAt: Date; history?: unknow
   return new Date(at);
 }
 
-/** An expiry change proves an extension only when it moved the expiry later; a shortening is the opposite (Codex P2). */
-function fulfils(fact: StoreActionFact) {
-  if (fact.kind !== "PLAN_EXPIRY_CHANGED") return true;
-  return !!fact.expiry && DAY.test(fact.expiry.from) && DAY.test(fact.expiry.to) && fact.expiry.to > fact.expiry.from;
+/**
+ * An expiry change proves an extension only when it moved the expiry later; a shortening is the opposite. A
+ * cancellation proves the request only when the request names a booking date and the cancelled booking is on it: a
+ * member's other booking is not the one asked about, and without a date the link cannot be verified (Codex P2).
+ */
+function fulfils(fact: StoreActionFact, preferredDate: string | null | undefined) {
+  if (fact.kind === "PLAN_EXPIRY_CHANGED") return !!fact.expiry && DAY.test(fact.expiry.from) && DAY.test(fact.expiry.to) && fact.expiry.to > fact.expiry.from;
+  if (fact.kind === "BOOKING_CANCELLED_BY_STORE") return !!preferredDate && DAY.test(preferredDate) && fact.bookingDate === preferredDate;
+  return false;
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /** The first executed action after the current need was stated that matches it, or null. */
-export function matchClosureEvidence(request: { summary: string; createdAt: Date; history?: unknown }, facts: StoreActionFact[]): StoreActionFact | null {
+export function matchClosureEvidence(request: { summary: string; createdAt: Date; history?: unknown; preferredDate?: string | null }, facts: StoreActionFact[]): StoreActionFact | null {
   const kinds = requestActionKinds(request.summary);
   if (!kinds.length) return null;
   const since = requestNeedStatedAt(request).getTime();
-  const matching = facts.filter((f) => kinds.includes(f.kind) && f.at.getTime() > since && fulfils(f));
+  const matching = facts.filter((f) => kinds.includes(f.kind) && f.at.getTime() > since && fulfils(f, request.preferredDate));
   return matching.sort((a, b) => a.at.getTime() - b.at.getTime())[0] ?? null;
 }
 
@@ -63,7 +68,7 @@ export function closureEvidenceText(fact: StoreActionFact) {
  */
 export async function customerRequestClosureEvidence(
   storeId: string,
-  requests: Array<{ id: string; customerId: string | null; summary: string; createdAt: Date; status: string; history?: unknown }>,
+  requests: Array<{ id: string; customerId: string | null; summary: string; createdAt: Date; status: string; history?: unknown; preferredDate?: string | null }>,
   database: typeof prisma = prisma, now = new Date(),
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();

@@ -13,8 +13,9 @@ import { STORE_ACTIONS_SOURCE_ID } from "./store-ai-dialogue";
  * "System executed" is distinct from "store agreed" (a staff reply the system cannot see) and from "request
  * closed" (the customer request's own status); see docs/ai-native-next-phase-plan.md §H.
  */
-/** `expiry` (YYYY-MM-DD, before and after) is kept for an expiry change, so its direction can be checked. */
-export type StoreActionFact = { at: Date; kind: StoreActionKind; text: string; expiry?: { from: string; to: string } };
+/** `expiry` (YYYY-MM-DD, before and after) is kept for an expiry change, so its direction can be checked; `bookingDate`
+ * is the booking date its own audit recorded, so a booking action can be matched to the booking a request named. */
+export type StoreActionFact = { at: Date; kind: StoreActionKind; text: string; expiry?: { from: string; to: string }; bookingDate?: string };
 export type StoreActionKind = "PLAN_EXPIRY_CHANGED" | "PLAN_CLOSED" | "BOOKING_CREATED_BY_STORE" | "BOOKING_CANCELLED_BY_STORE" | "BOOKING_NO_SHOW";
 
 export const STORE_ACTION_WINDOW_DAYS = 30;
@@ -79,12 +80,12 @@ export async function recentStoreActionsForCustomer(input: {
       // A booking can be rescheduled after it was created, and a cancelled or no-show booking can be restored and
       // rescheduled, so each fact only states the date and time recorded in its own audit; without them it states
       // no time (Codex P2).
-      const recorded = [obj(row.afterJson), obj(row.beforeJson)]
-        .map((j) => (day(j?.bookingDate) && typeof j?.slotTime === "string" ? `${day(j?.bookingDate)} ${j.slotTime}` : null)).find(Boolean) ?? null;
+      const at = [obj(row.afterJson), obj(row.beforeJson)].find((j) => day(j?.bookingDate) && typeof j?.slotTime === "string");
+      const recorded = at ? `${day(at.bookingDate)} ${at.slotTime}` : null;
       const text = kind === "BOOKING_CREATED_BY_STORE" ? (recorded ? `門市為您建立 ${recorded} 的預約` : "門市為您建立了一筆預約")
         : kind === "BOOKING_CANCELLED_BY_STORE" ? (recorded ? `門市取消了 ${recorded} 的預約` : "門市取消了一筆預約")
         : (recorded ? `${recorded} 的預約記為未到` : "一筆預約記為未到");
-      facts.push({ at: row.createdAt, kind, text });
+      facts.push({ at: row.createdAt, kind, text, ...(at ? { bookingDate: day(at.bookingDate)! } : {}) });
     }
     if (facts.length >= MAX_FACTS) break;
   }

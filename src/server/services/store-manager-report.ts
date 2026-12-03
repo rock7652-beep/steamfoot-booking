@@ -80,6 +80,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       database.storeCustomerRequest.count({ where: { storeId, status: "PENDING" } }),
       database.storeCustomerRequest.count({ where: { storeId, status: "IN_PROGRESS" } }),
       database.storeCustomerRequest.count({ where: { storeId, status: { in: ["PENDING", "IN_PROGRESS"] }, createdAt: { lt: staleBefore } } }),
+      // 近 24 小時新增 counts every request received in the window, including ones already closed (Codex P2).
+      database.storeCustomerRequest.count({ where: { storeId, createdAt: { gte: staleBefore } } }),
       ...(["PENDING", "IN_PROGRESS"] as const).map((status) => database.storeCustomerRequest.findMany({ where: { storeId, status },
         select: { displayName: true, summary: true, status: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: LIST_LIMIT })),
     ]),
@@ -109,7 +111,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const completed: Partial<Record<StoreAiWork, number>> = {};
   for (const row of completedRows)
     if (row.work in STORE_AI_WORK_LABELS && Number(row.total) > 0) completed[row.work as StoreAiWork] = Number(row.total);
-  const [pending, inProgress, stale, pendingRows, inProgressRows] = openRequests as [number, number, number,
+  const [pending, inProgress, stale, created, pendingRows, inProgressRows] = openRequests as [number, number, number, number,
     { displayName: string | null; summary: string; status: string; createdAt: Date }[], { displayName: string | null; summary: string; status: string; createdAt: Date }[]];
   const isStale = (r: { createdAt: Date }) => r.createdAt.getTime() < staleBefore.getTime();
   // Priority: overdue first, then 待處理 before 處理中, oldest first within each.
@@ -121,7 +123,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     today: { date: today, bookings: todayAgg._count.id, people: todayAgg._sum.people ?? 0, openSlots: slots ? slots.length : null,
       nextOpenSlots: (slots ?? []).slice(0, 3).map((s) => s.startTime), closed },
     requests: {
-      open: pending + inProgress, stale, pending, inProgress, created: pending + inProgress - stale,
+      open: pending + inProgress, stale, pending, inProgress, created,
       closedYesterday: { handled: closedRows.length - dismissed, dismissed },
       items: prioritized.slice(0, LIST_LIMIT).map((r) => ({ name: r.displayName ?? "LINE 顧客", summary: short(r.summary),
         status: r.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING", stale: isStale(r) })),
