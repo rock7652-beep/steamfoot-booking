@@ -84,7 +84,7 @@ it("says a person or the store was told only when a tool actually did it this tu
 function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?: Date; spentInputTokens?: number } = {}) {
   const logs: Record<string, unknown>[] = [];
   const settings = { ...defaultAiButlerSettings(), enabled: false, assistantName: "小暖", styleNote: "親切自然",
-    capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true }, knowledge: { transport: "捷運站旁" } };
+    capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true, cancel_booking: false }, knowledge: { transport: "捷運站旁" } };
   const db = {
     $transaction: async (fn: (tx: unknown) => unknown) => fn({
       $executeRaw: vi.fn(async () => 0),
