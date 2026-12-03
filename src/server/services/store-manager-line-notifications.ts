@@ -114,6 +114,8 @@ type StoreManagerNotificationEvent =
       incompleteServiceCount: number;
       waitingSupportCount?: number;
       waitingSupportDetails?: Array<{ name: string; provider: string | null; lastMessageAt: Date | null }>;
+      /** Today's AI 數位店長日報 event, when the store sends one: recipients it already carried these to-dos to are skipped. */
+      mergedReportEventKey?: string;
     }
   | {
       /**
@@ -320,9 +322,13 @@ export function buildStoreManagerNotificationMessage(
       return [{ type: "text", text: lines.join("\n") }];
     }
 
-    case "STORE_MANAGER_REPORT":
-      // Nothing visible to this recipient: nothing is sent.
-      return reportLines.length ? [{ type: "text", text: [...reportLines, "", `前往後台：${managerUrl(event.storeSlug, "")}`].join("\n") }] : [];
+    case "STORE_MANAGER_REPORT": {
+      // Nothing visible to this recipient: nothing is sent. 查看待辦 opens the existing reminder center (customer requests).
+      if (!reportLines.length) return [];
+      const support = reportLines.some((line) => line.startsWith("・尚未接手客服"));
+      return [{ type: "text", text: [...reportLines, "", `查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`,
+        ...(support ? [`前往接手客服：${waitingHumanSupportUrl(event.storeSlug)}`] : [])].join("\n") }];
+    }
   }
 }
 
@@ -342,11 +348,18 @@ export async function notifyStoreManagerOnLine(
     eventCreatedAt:event.eventCreatedAt,
     sameDayTrial: event.type === "PUBLIC_TRIAL_BOOKING_CREATED" && event.bookingDate === toLocalDateStr(),
     messages: buildStoreManagerNotificationMessage(event),
-    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId: string }) => {
+    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId: string; preferences: { digest?: boolean } }) => {
       const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
       // A recipient without a confirmed back-office account, or whose permissions cannot be read, gets nothing.
       const view = await recipientReportView(event.storeId, recipient).catch(() => null);
-      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view) : []);
+      // The day's to-dos join the report only for a recipient who also receives the to-do digest (no wider than before).
+      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view, { withTodo: recipient.preferences.digest === true }) : []);
+    } } : {}),
+    ...(event.type === "DAILY_ACTION_DIGEST" && event.mergedReportEventKey ? { messagesFor: async (recipient: { id: string }) => {
+      // One notification a day: a recipient whose report today already carried these to-dos gets no separate digest.
+      // Anything else (no report, a failed report, a report without the to-dos) keeps the digest, so nothing is lost.
+      const { reportCarriedTodo } = await import("./daily-report-merge");
+      return (await reportCarriedTodo(event.storeId, recipient.id, event.mergedReportEventKey!)) ? [] : null;
     } } : {}),
   });
 }

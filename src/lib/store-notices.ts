@@ -7,8 +7,13 @@ export const STORE_NOTICE_LABELS={BOOKING:"預約",LEAVE:"請假",CANCEL:"取消
 // Keep the course payload compatible while sharing presentation across modules.
 // Customer requests (REQUEST) carry their own lifecycle; read state (handledAt above) never completes them.
 export type StoreNoticeRequestStatus='PENDING'|'IN_PROGRESS'|'DONE';
-export type StoreNoticeItem=Omit<CourseNoticeItem,"kind">&{kind:keyof typeof STORE_NOTICE_LABELS;targetId?:string;amountDue?:number;
- requestStatus?:StoreNoticeRequestStatus;requestRevision?:number;requestStatusAt?:string|null;requestStatusByName?:string|null;requestHistory?:Array<{at:string;text:string}>};
-export type StoreNoticeRequestStatusResult={success:false;error:string}|{success:true;storeId:string;data:{id:string;requestStatus:StoreNoticeRequestStatus;requestRevision:number;requestStatusAt:string;requestStatusByName:string}};
+/** How a closed (DONE) request was closed: 已處理 or 無需處理. */
+export type StoreNoticeRequestOutcome='HANDLED'|'DISMISSED';
+type RequestState={requestStatus:StoreNoticeRequestStatus;requestRevision:number;requestStatusAt:string|null;requestStatusByName:string|null;
+ requestOutcome?:StoreNoticeRequestOutcome;requestRestoreTo?:Exclude<StoreNoticeRequestStatus,'DONE'>;requestHistory?:Array<{at:string;text:string}>;
+ /** Read-only hint: the store executed a matching action after the request (never closes it). */
+ requestEvidence?:string|null};
+export type StoreNoticeItem=Omit<CourseNoticeItem,"kind">&{kind:keyof typeof STORE_NOTICE_LABELS;targetId?:string;amountDue?:number}&Partial<RequestState>;
+export type StoreNoticeRequestStatusResult={success:false;error:string}|{success:true;storeId:string;data:{id:string}&RequestState};
 export type StoreNoticeLoadResult=({success:false;error:string}|{success:true;storeId:string;enabled:boolean;items:StoreNoticeItem[];count:number;canHandle:boolean;more:boolean;latestAt?:string|null})&{readTiming?:NoticeReadTiming};
 export type StoreNoticeMarkResult={success:false;error:string}|{success:true;storeId:string;data:{id:string;revision:number;handledAt:string|null;handledByName:string|null}};

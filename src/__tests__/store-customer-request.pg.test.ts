@@ -79,11 +79,11 @@ async function reminderItem(requestId: string, handled = false) {
 }
 
 /** Staff move a request on in the reminder center (開始處理 / 標為完成 / 重新開啟). */
-async function setStatus(requestId: string, status: "PENDING" | "IN_PROGRESS" | "DONE") {
+async function setStatus(requestId: string, status: "PENDING" | "IN_PROGRESS" | "DONE", outcome?: "HANDLED" | "DISMISSED") {
   const { setSteamfootCustomerRequestStatus } = await import("@/server/actions/steamfoot-store-notices");
   const { item } = await reminderItem(requestId, false).then(async (r) => (r.item ? r : reminderItem(requestId, true)));
   if (!item || item.requestRevision === undefined) throw Error("reminder item not found");
-  const r = await setSteamfootCustomerRequestStatus({ storeId: STORE, id: item.id, status, revision: item.requestRevision });
+  const r = await setSteamfootCustomerRequestStatus({ storeId: STORE, id: item.id, status, ...(outcome ? { outcome } : {}), revision: item.requestRevision });
   if (!r.success) throw Error(r.error);
   return r.data;
 }
@@ -254,7 +254,8 @@ it.skipIf(!enabled)("待處理 → 處理中 → 已完成 with 處理歷程 and
   expect(await reminderItem(r.requestId)).toMatchObject({ item: undefined, count: 0 });
   const done = (await reminderItem(r.requestId, true)).item!;
   expect(done).toMatchObject({ requestStatus: "DONE", handledByName: "店長" });
-  expect(done.requestHistory?.[0].text).toBe("店長：處理中 → 已完成");
+  expect(done.requestHistory?.[0].text).toBe("店長：處理中 → 已處理");
+  expect(done).toMatchObject({ requestOutcome: "HANDLED", requestRestoreTo: "IN_PROGRESS" });
   expect(await listOpenCustomerRequests(STORE, mine.requesterKey)).toEqual([]);
   // Marking a completed request unread changes reading only: it stays in history and out of the count (Codex P2).
   const { markSteamfootStoreNotice } = await import("@/server/actions/steamfoot-store-notices");
@@ -265,7 +266,7 @@ it.skipIf(!enabled)("待處理 → 處理中 → 已完成 with 處理歷程 and
   expect(await setStatus(r.requestId, "IN_PROGRESS")).toMatchObject({ requestStatus: "IN_PROGRESS" });
   expect((await reminderItem(r.requestId)).item).toMatchObject({ requestStatus: "IN_PROGRESS" });
   const audits = await prisma.auditLog.findMany({ where: { action: "SET_CUSTOMER_REQUEST_STATUS" }, orderBy: { createdAt: "asc" }, select: { summary: true, targetId: true } });
-  expect(audits.map((a) => (a.summary ?? "").split("：")[0])).toEqual(["顧客需求待處理→處理中", "顧客需求處理中→已完成", "顧客需求已完成→處理中"]);
+  expect(audits.map((a) => (a.summary ?? "").split("：")[0])).toEqual(["顧客需求待處理→處理中", "顧客需求處理中→已處理", "顧客需求已處理→處理中"]);
   expect(audits.every((a) => a.targetId === r.requestId)).toBe(true);
   // Another store can neither switch to nor address this store's request, even with its exact item id.
   const { item } = await reminderItem(r.requestId);
@@ -344,4 +345,62 @@ it.skipIf(!enabled)("a customer update racing a staff completion never overwrite
   // The staff path itself also serialises: a stale revision after the change is refused.
   expect(await setCustomerRequestStatus({ storeId: STORE, noticeId: item!.id.slice(8), status: "IN_PROGRESS", revision: item!.requestRevision!, actor: { id: "owner-u", name: "店長" } }))
     .toEqual({ ok: false, error: "CONFLICT" });
+});
+
+it.skipIf(!enabled)("closing: 已處理 or 無需處理 without a reason, 復原 restores, the store executed it is only a hint (暖暖蒸足 cases)", async () => {
+  await seed();
+  // 孫雅亭 asked to extend her plan; the store extended it afterwards (an audit the system recorded).
+  await prisma.servicePlan.create({ data: { id: "plan-3", storeId: STORE, name: "3堂", category: "PACKAGE", price: 3000, sessionCount: 3 } });
+  await prisma.customer.create({ data: { id: "cust-sun", storeId: STORE, name: "孫雅亭", phone: "0900000002" } });
+  await prisma.customerPlanWallet.create({ data: { id: "w-sun", storeId: STORE, customerId: "cust-sun", planId: "plan-3", purchasedPrice: 3000,
+    totalSessions: 3, remainingSessions: 2, startDate: new Date("2026-10-01"), expiryDate: new Date("2026-12-31"), status: "ACTIVE" } });
+  const relay = (key: string, summary: string, member?: { customerId: string; userId: string | null; name: string }) =>
+    relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, key), notify: notify as never,
+      category: "OTHER", summary, ...(member ? { member } : { lineUserId: key }) });
+  const sun = await relay("U-sun", "課卡延期，想延長使用期限", { customerId: "cust-sun", userId: null, name: "孫雅亭" });
+  const huang = await relay("U-huang", "傳了付款截圖", { customerId: "cust-a", userId: "cust-u", name: "黃彥陸" });
+  const ada = await relay("U-ada", "已轉帳 5,591，請確認");
+  if (!sun.requestRecorded || !huang.requestRecorded || !ada.requestRecorded) throw Error("not recorded");
+  // Before the store acts there is no hint (same customer or time alone is never evidence).
+  expect((await reminderItem(sun.requestId)).item?.requestEvidence).toBeNull();
+  await prisma.auditLog.create({ data: { actorUserId: "owner-u", storeId: STORE, action: "EDIT_EXPIRY", targetType: "CustomerPlanWallet", targetId: "w-sun",
+    actorRoleSnapshot: "OWNER", beforeJson: { expiryDate: "2026-12-31" }, afterJson: { expiryDate: "2027-01-31" }, createdAt: new Date(Date.now() + 1_000) } });
+  const sunItem = (await reminderItem(sun.requestId)).item!;
+  expect(sunItem.requestEvidence).toMatch(/^系統紀錄 .+ 已執行：方案「3堂」使用期限由 2026-12-31 調整為 2027-01-31。如確認已滿足需求，可標為已處理。$/);
+  // A hint never closes anything.
+  expect(sunItem.requestStatus).toBe("PENDING");
+  // Ada Lin says she has paid: nothing the system executed proves it, so no hint and no payment state.
+  expect((await reminderItem(ada.requestId)).item?.requestEvidence).toBeNull();
+  const before = { tx: await prisma.transaction.count(), wallets: await prisma.customerPlanWallet.findMany(), bookings: await prisma.booking.count() };
+  pushed.length = 0;
+  // 黃彥陸's screenshot was a test: 無需處理, no reason asked.
+  expect(await setStatus(huang.requestId, "DONE", "DISMISSED")).toMatchObject({ requestStatus: "DONE", requestOutcome: "DISMISSED", requestRestoreTo: "PENDING" });
+  const dismissed = (await reminderItem(huang.requestId, true)).item!;
+  expect(dismissed.requestHistory?.[0].text).toBe("店長：待處理 → 無需處理");
+  expect(await setStatus(sun.requestId, "DONE", "HANDLED")).toMatchObject({ requestOutcome: "HANDLED" });
+  // Closed: out of the to-do count and the AI's open list; no payment, plan or booking change and no LINE message.
+  expect((await reminderItem(huang.requestId)).count).toBe(1);
+  expect(await listOpenCustomerRequests(STORE, storeAiScopeKey(STORE, "U-huang"))).toEqual([]);
+  expect({ tx: await prisma.transaction.count(), wallets: await prisma.customerPlanWallet.findMany(), bookings: await prisma.booking.count() }).toEqual(before);
+  expect(pushed).toEqual([]);
+  // The AI sees how it was closed, and that closing is not telling the customer.
+  const { listRecentlyDoneCustomerRequests, describeCustomerRequestsWithActions } = await import("@/server/services/store-customer-requests");
+  const closed = await listRecentlyDoneCustomerRequests(STORE, storeAiScopeKey(STORE, "U-huang"));
+  expect(describeCustomerRequestsWithActions([], closed, () => [])).toContain("門市判斷無需處理，不代表已為顧客完成；結案不代表已通知顧客");
+  // 復原 a mistaken closing: back to 待處理 with the history kept, and an audit for each step.
+  expect(await setStatus(huang.requestId, "PENDING")).toMatchObject({ requestStatus: "PENDING" });
+  const restored = (await reminderItem(huang.requestId)).item!;
+  expect(restored.requestHistory?.map((h) => h.text)).toEqual(["店長：復原為待處理", "店長：待處理 → 無需處理"]);
+  const audits = await prisma.auditLog.findMany({ where: { action: "SET_CUSTOMER_REQUEST_STATUS", targetId: huang.requestId }, orderBy: { createdAt: "asc" }, select: { summary: true, afterJson: true } });
+  expect(audits.map((a) => (a.summary ?? "").split("：")[0])).toEqual(["顧客需求待處理→無需處理", "顧客需求無需處理→待處理"]);
+  expect(audits[0].afterJson).toEqual({ status: "DONE", outcome: "DISMISSED" });
+  // Two managers: the second, acting on the closed view, is refused rather than closing it twice.
+  const stale = (await reminderItem(ada.requestId)).item!;
+  expect(await setStatus(ada.requestId, "DONE", "DISMISSED")).toMatchObject({ requestOutcome: "DISMISSED" });
+  const { setSteamfootCustomerRequestStatus } = await import("@/server/actions/steamfoot-store-notices");
+  expect(await setSteamfootCustomerRequestStatus({ storeId: STORE, id: stale.id, status: "DONE", outcome: "HANDLED", revision: stale.requestRevision! }))
+    .toEqual({ success: false, error: "顧客需求已更新，請重新確認" });
+  // Ada asks again after it was closed: a new request is recorded (re-accepted), never the closed one updated.
+  const again = await relay("U-ada", "已轉帳 5,591，請確認");
+  expect(again).toMatchObject({ requestRecorded: true, alreadyRecorded: false });
 });

@@ -9,9 +9,9 @@ import {getActiveStoreForRead,resolveWriteStoreId} from "@/lib/store";
 import {getStoreIndustryModule} from "@/lib/industry-module-server";
 import {AppError,handleActionError} from "@/lib/errors";
 import {recordOperationAudit} from "@/server/services/operation-audit";
-import type {StoreNoticeItem,StoreNoticeLoadResult,StoreNoticeMarkResult} from "@/lib/store-notices";
+import type {StoreNoticeItem,StoreNoticeLoadResult,StoreNoticeMarkResult,StoreNoticeRequestStatusResult} from "@/lib/store-notices";
 import {noticeReadStep,withNoticeDiagnostics} from '@/server/services/notice-read-timing';
-import {CUSTOMER_REQUEST_CATEGORIES,CUSTOMER_REQUEST_STATUSES,type CustomerRequestStatus} from "@/lib/customer-request-categories";
+import {CUSTOMER_REQUEST_CATEGORIES,CUSTOMER_REQUEST_OUTCOMES,CUSTOMER_REQUEST_STATUSES,customerRequestOutcome,customerRequestRestoreStatus,type CustomerRequestStatus} from "@/lib/customer-request-categories";
 const id=z.string().min(1).max(100);
 async function scope(storeId:string,permission:"booking.read"|"booking.update"|"business_hours.manage") {
  const user=permission==="booking.read"?await requirePermission(permission):await requireWritablePermission(permission);
@@ -50,18 +50,30 @@ function requestHistoryLines(history:unknown){
  if(!Array.isArray(history))return [];
  return history.slice(-10).reverse().flatMap(h=>{
   if(!h||typeof h!=='object'||typeof (h as {at?:unknown}).at!=='string')return [];
-  const e=h as {at:string;kind?:string;from?:string;to?:string;by?:string;summary?:string;preferredDate?:string|null;people?:number|null};
-  if(e.kind==='status'){const from=CUSTOMER_REQUEST_STATUSES[e.from as CustomerRequestStatus],to=CUSTOMER_REQUEST_STATUSES[e.to as CustomerRequestStatus];return from&&to?[{at:e.at,text:`${e.by??'門市人員'}：${from} → ${to}`}]:[];}
+  const e=h as {at:string;kind?:string;from?:string;to?:string;by?:string;outcome?:string;summary?:string;preferredDate?:string|null;people?:number|null};
+  if(e.kind==='status'){
+   const from=CUSTOMER_REQUEST_STATUSES[e.from as CustomerRequestStatus],to=e.to==='DONE'?CUSTOMER_REQUEST_OUTCOMES[e.outcome==='DISMISSED'?'DISMISSED':'HANDLED']:CUSTOMER_REQUEST_STATUSES[e.to as CustomerRequestStatus];
+   return from&&to?[{at:e.at,text:e.from==='DONE'?`${e.by??'門市人員'}：復原為${to}`:`${e.by??'門市人員'}：${from} → ${to}`}]:[];
+  }
   return [{at:e.at,text:`顧客更新需求（原為：${e.summary??''}${e.preferredDate?`，${e.preferredDate.slice(5,7)}/${e.preferredDate.slice(8,10)}`:''}${e.people?`，${e.people} 位`:''}）`}];
  });
 }
 /** Customer needs the AI relayed: show who and what in the item itself. A verified member's item opens the customer;
  * a LINE customer who is not a member yet has no record to open (the store replies in the LINE Official Account). */
-async function describeCustomerRequests(storeId:string,rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'>>){
+/** The request fields of a reminder item, from the request row (shared by the list and a status change's receipt). */
+function requestState(r:{status:string;revision:number;statusByName:string|null;statusChangedAt:Date|null;history:unknown}){
+ const status=(r.status in CUSTOMER_REQUEST_STATUSES?r.status:'PENDING') as CustomerRequestStatus;
+ return {requestStatus:status,requestRevision:r.revision,requestStatusByName:r.statusByName,requestStatusAt:r.statusChangedAt?.toISOString()??null,
+  ...(status==='DONE'?{requestOutcome:customerRequestOutcome(r.history),requestRestoreTo:customerRequestRestoreStatus(r.history)}:{}),
+  requestHistory:requestHistoryLines(r.history)};
+}
+async function describeCustomerRequests(storeId:string,rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'|'requestOutcome'|'requestRestoreTo'|'requestEvidence'>>){
  const list=rows.filter(n=>n.kind==='REQUEST'&&n.customerName.startsWith('request:'));
  if(!list.length)return;
- const requests=await prisma.storeCustomerRequest.findMany({where:{storeId,id:{in:list.map(n=>n.customerName.slice(8))}},select:{id:true,customerId:true,displayName:true,category:true,summary:true,preferredDate:true,people:true,status:true,statusByName:true,statusChangedAt:true,revision:true,history:true}});
+ const requests=await prisma.storeCustomerRequest.findMany({where:{storeId,id:{in:list.map(n=>n.customerName.slice(8))}},select:{id:true,customerId:true,displayName:true,category:true,summary:true,preferredDate:true,people:true,status:true,statusByName:true,statusChangedAt:true,revision:true,history:true,createdAt:true}});
  const byId=new Map(requests.map(r=>[r.id,r]));
+ // 建議結案: read-only, fail-closed; a hint never closes anything.
+ const evidence=await import("@/server/services/store-customer-request-evidence").then(m=>m.customerRequestClosureEvidence(storeId,requests)).catch(()=>new Map<string,string>());
  for(const n of list){
   const r=byId.get(n.customerName.slice(8));
   if(!r){n.customerName='顧客需求（已移除）';n.targetId=null;continue;}
@@ -70,9 +82,7 @@ async function describeCustomerRequests(storeId:string,rows:Array<{kind:string;t
   // Never truncated (name ≤60, summary ≤200, date/people short): the item is the full record for non-members.
   n.customerName=`${r.displayName??'LINE 顧客'}${r.customerId?'':'（未綁定會員）'}｜${label}：${r.summary}${when?`（${when}）`:''}`;
   n.targetId=r.customerId;
-  n.requestStatus=(r.status in CUSTOMER_REQUEST_STATUSES?r.status:'PENDING') as CustomerRequestStatus;n.requestRevision=r.revision;
-  n.requestStatusByName=r.statusByName;n.requestStatusAt=r.statusChangedAt?.toISOString()??null;
-  n.requestHistory=requestHistoryLines(r.history);
+  Object.assign(n,requestState(r),{requestEvidence:evidence.get(r.id)??null});
  }
 }
 export async function loadSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadResult> {
@@ -170,15 +180,16 @@ export async function markAllSteamfootStoreNotices(input:unknown) {
  }catch(e){const r=handleActionError(e);return {success:false as const,error:r.success?"操作失敗":r.error};}
 }
 
-/** 待處理 / 處理中 / 已完成 for a customer request, from its reminder item (same permission as handling reminders). */
-export async function setSteamfootCustomerRequestStatus(input:unknown):Promise<{success:false;error:string}|{success:true;storeId:string;data:{id:string;requestStatus:CustomerRequestStatus;requestRevision:number;requestStatusAt:string;requestStatusByName:string}}> {
+/** 待處理 / 處理中 / 已結案（已處理・無需處理）/ 復原 for a customer request, from its reminder item (same permission as handling reminders). */
+export async function setSteamfootCustomerRequestStatus(input:unknown):Promise<StoreNoticeRequestStatusResult> {
  try {
-  const d=z.object({storeId:id,id,status:z.enum(['PENDING','IN_PROGRESS','DONE']),revision:z.number().int().nonnegative()}).parse(input);
+  const d=z.object({storeId:id,id,status:z.enum(['PENDING','IN_PROGRESS','DONE']),outcome:z.enum(['HANDLED','DISMISSED']).optional(),revision:z.number().int().nonnegative()}).parse(input);
   if(!d.id.startsWith('digital:'))throw new AppError("NOT_FOUND","找不到顧客需求");
   const user=await scope(d.storeId,"booking.update");
   const {setCustomerRequestStatus}=await import("@/server/services/store-customer-requests");
-  const r=await setCustomerRequestStatus({storeId:d.storeId,noticeId:d.id.slice(8),status:d.status,revision:d.revision,actor:{id:user.id,name:user.name??null}});
+  const r=await setCustomerRequestStatus({storeId:d.storeId,noticeId:d.id.slice(8),status:d.status,outcome:d.outcome,revision:d.revision,actor:{id:user.id,name:user.name??null}});
   if(!r.ok)throw new AppError(r.error==="NOT_FOUND"?"NOT_FOUND":"CONFLICT",r.error==="NOT_FOUND"?"找不到顧客需求":"顧客需求已更新，請重新確認");
-  return {success:true,storeId:d.storeId,data:{id:d.id,requestStatus:r.status,requestRevision:r.revision,requestStatusAt:r.statusChangedAt.toISOString(),requestStatusByName:r.statusByName}};
+  // A closed or reopened request carries no 建議結案 hint until the list is read again.
+  return {success:true,storeId:d.storeId,data:{id:d.id,...requestState({status:r.status,revision:r.revision,statusByName:r.statusByName,statusChangedAt:r.statusChangedAt,history:r.history}),requestEvidence:null}};
  }catch(e){const r=handleActionError(e);return {success:false,error:r.success?"操作失敗":r.error};}
 }

@@ -257,8 +257,10 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
     // ── 分店 admin routes (/s/[slug]/admin/*) ──
     if (subPath.startsWith("/admin")) {
       if (!isLoggedIn) {
-        // 保留 storeSlug，讓 /hq/login 登入後導向該店後台
-        return NextResponse.redirect(new URL(`/hq/login?store=${storeSlug}`, req.url));
+        // 保留 storeSlug，讓 /hq/login 登入後導向該店後台；LINE 日報「查看待辦」只帶固定意圖，不帶任意返回網址。
+        const login = new URL(`/hq/login?store=${storeSlug}`, req.url);
+        if (req.nextUrl.searchParams.get("notices") === "open") login.searchParams.set("intent", "notices");
+        return NextResponse.redirect(login);
       }
       if (role === "CUSTOMER") {
         return NextResponse.redirect(new URL(`/s/${storeSlug}/book`, req.url));

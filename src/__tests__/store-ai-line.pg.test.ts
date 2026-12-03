@@ -1035,11 +1035,20 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   expect(report).toMatchObject({
     yesterday: { date: yesterday, revenue: 4990, visits: 2 },
     today: { date: today, bookings: 2, people: 4, openSlots: slots.length },
-    requests: { open: 2, stale: 1 },
-    expiringPlans: { count: 1, earliest: addTaiwanDuration(today, 3, "DAY") },
+    requests: { open: 2, stale: 1, pending: 1, inProgress: 1, created: 1, closedYesterday: { handled: 0, dismissed: 0 },
+      items: [{ name: "LINE 顧客", summary: "測試", status: "PENDING", stale: true }, { name: "LINE 顧客", summary: "測試", status: "IN_PROGRESS", stale: false }] },
+    expiringPlans: { count: 1, earliest: addTaiwanDuration(today, 3, "DAY"), items: [expect.objectContaining({ remaining: expect.any(Number), expiry: addTaiwanDuration(today, 3, "DAY") })] },
     ai: { turns: 3, answered: 1, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 } },
   });
-  expect(report.attention).toEqual(expect.arrayContaining(["1 筆顧客需求超過 24 小時尚未處理", "昨天有 1 輪 AI 對話未能完整回答，顧客收到的是部分結果或轉介說明"]));
+  expect(report.attention).toEqual(expect.arrayContaining(["昨天有 1 輪 AI 對話未完整回答，建議查看對話紀錄"]));
+  // 今日公休 only from a confirmed closed day; a request closed yesterday is counted by its outcome.
+  expect(report.today.closed).toBe(false);
+  await prisma.specialBusinessDay.create({ data: { storeId: STORE, date: parseTaiwanDateToDbDate(today), type: "closed", reason: "公休" } });
+  await prisma.storeCustomerRequest.updateMany({ where: { needKey: "n3" }, data: { statusChangedAt: noon(yesterday),
+    history: [{ at: noon(yesterday).toISOString(), kind: "status", from: "PENDING", to: "DONE", by: "店長", outcome: "DISMISSED" }] } });
+  const closedDay = await buildStoreManagerReport(STORE, now);
+  expect(closedDay.today.closed).toBe(true);
+  expect(closedDay.requests.closedYesterday).toEqual({ handled: 0, dismissed: 1 });
   // A store whose AI is off keeps the previous digest (no report).
   await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
   expect(await storeManagerReportEnabled(STORE)).toBe(false);
@@ -1076,10 +1085,10 @@ it.skipIf(!enabled)("E: the daily report is its own opt-in notification, followi
     const owner = logs.find((l) => l.recipientId === "r-owner")!.renderedBody;
     expect(owner).toMatch(/^📊 AI 數位店長日報/);
     expect(owner).toMatch(/營收 NT\$/);
-    expect(owner).toContain("AI 數位管家昨日");
+    expect(owner).toContain("■ AI 工作成果");
     const manager = logs.find((l) => l.recipientId === "r-mgr")!.renderedBody;
     expect(manager).toContain("待到店預約");
-    expect(manager).not.toMatch(/營收|NT\$|方案到期|AI 數位管家昨日|🔒|權限/);
+    expect(manager).not.toMatch(/營收|NT\$|■ 顧客關懷|■ AI 工作成果|🔒|權限/);
 
     // The to-do digest never carries the report, for anyone.
     await notifyStoreManagerOnLine({ type: "DAILY_ACTION_DIGEST", eventKey: "digest-1", storeId: STORE, storeSlug: STORE,
@@ -1087,6 +1096,18 @@ it.skipIf(!enabled)("E: the daily report is its own opt-in notification, followi
     const digests = await prisma.managerNotificationLog.findMany({ where: { eventKey: "digest-1" }, select: { renderedBody: true } });
     expect(digests.length).toBe(6);
     for (const d of digests) expect(d.renderedBody).not.toMatch(/AI 數位店長|營收|NT\$|待到店預約/);
+
+    // One notification a day: the report carries the to-dos to recipients who also get the digest; the digest then
+    // skips exactly them and still reaches everyone else.
+    const merged = await buildStoreManagerReport(STORE, undefined, undefined, { pendingPayment: 1, incompleteService: 0, waitingSupport: 0, waitingSupportNames: [] });
+    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-2", storeId: STORE, storeSlug: STORE, report: merged });
+    const reports2 = await prisma.managerNotificationLog.findMany({ where: { eventKey: "report-2" }, select: { recipientId: true, renderedBody: true } });
+    expect(reports2.map((l) => l.recipientId).sort()).toEqual(["r-mgr", "r-owner"]);
+    for (const l of reports2) expect(l.renderedBody).toContain("■ 優先待辦\n・待確認付款 1 筆");
+    await notifyStoreManagerOnLine({ type: "DAILY_ACTION_DIGEST", eventKey: "digest-2", storeId: STORE, storeSlug: STORE,
+      pendingPaymentCount: 1, incompleteServiceCount: 0, waitingSupportCount: 0, mergedReportEventKey: "report-2" });
+    const digests2 = await prisma.managerNotificationLog.findMany({ where: { eventKey: "digest-2" }, select: { recipientId: true } });
+    expect(digests2.map((l) => l.recipientId).sort()).toEqual(["r-no-grant", "r-other-store", "r-owner-off", "r-plain"]);
 
     // A failed report retried after the recipient lost permissions is re-rendered: nothing visible, nothing sent (Codex P1).
     await prisma.managerNotificationLog.updateMany({ where: { recipientId: "r-owner", eventKey: "report-1" }, data: { status: "FAILED" } });

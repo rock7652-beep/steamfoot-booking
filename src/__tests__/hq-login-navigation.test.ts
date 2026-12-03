@@ -47,3 +47,10 @@ it('does not turn staff intent into owner authority, and keeps administrators in
  expect((await hqLoginAction({error:null},data)).redirectTo).toBe('/s/own-store/admin/dashboard');
  m.find.mockResolvedValue({id:'hq',role:'ADMIN',status:'ACTIVE'});expect((await hqLoginAction({error:null},data)).redirectTo).toBe('/hq/dashboard/stores/referrals');
 });
+it('reopens the reminder center after login only for the exact LINE daily report intent, on the dashboard the role resolver chose',async()=>{
+ const data=form();data.set('intent','notices');data.set('returnTo','https://evil.example');
+ expect(await hqLoginAction({error:null},data)).toEqual({error:null,redirectTo:'/s/own-store/admin/dashboard?notices=open'});
+ m.find.mockResolvedValue({id:'hq',role:'ADMIN',status:'ACTIVE'});expect((await hqLoginAction({error:null},data)).redirectTo).toBe('/hq/dashboard?notices=open');
+ data.set('intent','notices-x');m.find.mockResolvedValue({id:'staff',role:'STAFF',status:'ACTIVE',staff:{storeId:'own-store'}});
+ expect((await hqLoginAction({error:null},data)).redirectTo).toBe('/s/own-store/admin/dashboard');
+});
