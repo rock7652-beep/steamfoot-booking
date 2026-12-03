@@ -62,13 +62,16 @@ describe("建議結案 evidence", () => {
     // A status change (start, close, restore) is not a new need.
     expect(matchClosureEvidence({ ...revised, history: [{ at: "2026-12-02T16:00:00+08:00", kind: "status", from: "PENDING", to: "IN_PROGRESS", by: "店長" }] }, [extended], ONE)).toBe(extended);
     // A cancellation proves the request only for the booking date it named (Codex P2).
-    const cancelled = (date?: string): StoreActionFact => ({ kind: "BOOKING_CANCELLED_BY_STORE", at: new Date("2026-12-02T15:00:00+08:00"), text: "x", ...(date ? { bookingDate: date } : {}) });
+    const cancelled = (date?: string, now = "CANCELLED"): StoreActionFact => ({ kind: "BOOKING_CANCELLED_BY_STORE", at: new Date("2026-12-02T15:00:00+08:00"), text: "x",
+      ...(date ? { bookingDate: date } : {}), bookingStatusNow: now });
     const cancel = { summary: "取消預約（12/10 那堂）", createdAt: created, preferredDate: "2026-12-10" };
     expect(requestActionKinds(cancel.summary)).toEqual(["BOOKING_CANCELLED_BY_STORE"]);
     expect(matchClosureEvidence(cancel, [cancelled("2026-12-20")])).toBeNull();
     expect(matchClosureEvidence(cancel, [cancelled()])).toBeNull();
     expect(matchClosureEvidence(cancel, [cancelled("2026-12-20"), cancelled("2026-12-10")])?.bookingDate).toBe("2026-12-10");
     expect(matchClosureEvidence({ ...cancel, preferredDate: null }, [cancelled("2026-12-10")])).toBeNull();
+    // The store restored the booking after cancelling it: the cancellation no longer proves anything (Codex P2).
+    expect(matchClosureEvidence(cancel, [cancelled("2026-12-10", "PENDING")])).toBeNull();
     // An expiry change proves an extension only when the date moved later (Codex P2).
     const shortened: StoreActionFact = { ...extended, expiry: { from: "2027-01-31", to: "2026-12-31", plan: "3堂" } };
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [shortened], ONE)).toBeNull();

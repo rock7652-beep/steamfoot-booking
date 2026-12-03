@@ -67,13 +67,13 @@ function requestState(r:{status:string;revision:number;statusByName:string|null;
   ...(status==='DONE'?{requestOutcome:customerRequestOutcome(r.history),requestRestoreTo:customerRequestRestoreStatus(r.history)}:{}),
   requestHistory:requestHistoryLines(r.history)};
 }
-async function describeCustomerRequests(storeId:string,rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'|'requestOutcome'|'requestRestoreTo'|'requestEvidence'>>){
+async function describeCustomerRequests(storeId:string,viewer:{plans:boolean},rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'|'requestOutcome'|'requestRestoreTo'|'requestEvidence'>>){
  const list=rows.filter(n=>n.kind==='REQUEST'&&n.customerName.startsWith('request:'));
  if(!list.length)return;
  const requests=await prisma.storeCustomerRequest.findMany({where:{storeId,id:{in:list.map(n=>n.customerName.slice(8))}},select:{id:true,customerId:true,displayName:true,category:true,summary:true,preferredDate:true,people:true,status:true,statusByName:true,statusChangedAt:true,revision:true,history:true,createdAt:true}});
  const byId=new Map(requests.map(r=>[r.id,r]));
  // 建議結案: read-only, fail-closed; a hint never closes anything.
- const evidence=await import("@/server/services/store-customer-request-evidence").then(m=>m.customerRequestClosureEvidence(storeId,requests)).catch(()=>new Map<string,string>());
+ const evidence=await import("@/server/services/store-customer-request-evidence").then(m=>m.customerRequestClosureEvidence(storeId,requests,prisma,new Date(),viewer)).catch(()=>new Map<string,string>());
  for(const n of list){
   const r=byId.get(n.customerName.slice(8));
   if(!r){n.customerName='顧客需求（已移除）';n.targetId=null;continue;}
@@ -100,7 +100,7 @@ async function readSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadR
   }
   const child=user.role!=="ADMIN"&&user.storeId!==d.storeId;
   type Row=Omit<StoreNoticeItem,"startsAt"|"previousStartsAt"|"handledAt"|"createdAt"|"updatedAt">&{startsAt:Date;previousStartsAt:Date|null;handledAt:Date|null;createdAt:Date;updatedAt:Date;publishedAt?:Date};
-  const [rows,totals,canHandle,canPayment,canCustomers,canReceivableRead]=await Promise.all([
+  const [rows,totals,canHandle,canPayment,canCustomers,canReceivableRead,canWallet]=await Promise.all([
    prisma.$queryRaw<Row[]>`SELECT * FROM (
  (
     SELECT id,kind,"bookingId" AS "targetId","customerName","serviceName" AS "courseName","staffName" AS "coachName","previousStaffName" AS "previousCoachName","startsAt","previousStartsAt","affectedCount",details,"readAt" AS "handledAt","readByName" AS "handledByName",revision,"createdAt","updatedAt","publishedAt" FROM public."SteamfootStoreNotice" WHERE "storeId"=${d.storeId} AND kind NOT IN ('COMPLETE','NO_SHOW','RESTORE') AND "publishedAt">${window.after} AND "publishedAt"<=${window.through} AND ((${!d.handled} AND "readAt" IS NULL) OR (${d.handled} AND ("readAt" IS NOT NULL OR "publishedAt"<=${window.latestAfter}))) ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}
@@ -111,10 +111,12 @@ async function readSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadR
    child?Promise.resolve(false):checkPermission(user.role,user.staffId,"booking.update"),
    child?Promise.resolve(false):checkPermission(user.role,user.staffId,"transaction.create"),
    child?Promise.resolve(false):checkPermission(user.role,user.staffId,"customer.read"),
-   child?Promise.resolve(false):checkPermission(user.role,user.staffId,"transaction.read")
+   child?Promise.resolve(false):checkPermission(user.role,user.staffId,"transaction.read"),
+   // 建議結案 for a plan extension shows the plan and its expiry dates: only with plan read access (Codex P1).
+   child?Promise.resolve(false):checkPermission(user.role,user.staffId,"wallet.read")
   ]);
   await describeAiManagerRequests(d.storeId,rows);
-  await describeCustomerRequests(d.storeId,rows);
+  await describeCustomerRequests(d.storeId,{plans:canWallet},rows);
   return {success:true,storeId:d.storeId,enabled:true,count:totals[0]?.count??0,latestAt:totals[0]?.latest?.toISOString()??null,canHandle,more:rows.length>50,items:rows.slice(0,50).map(n=>({...n,targetId:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.targetId:n.targetId,amountDue:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.amount:undefined,customerName:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.customerName??'顧客':n.customerName,canViewCourse:n.kind==='RECEIVABLE'?canReceivableRead:n.kind==='PAYMENT'?canPayment:n.kind==='LEAD'||n.kind==='SUPPORT'||n.kind==='VIP'?canCustomers:n.kind==='REQUEST'?canCustomers&&!!n.targetId:n.kind==='REMINDER'||n.kind==='DIGEST'?!child:true,startsAt:n.startsAt.toISOString(),previousStartsAt:n.previousStartsAt?.toISOString()??null,handledAt:n.handledAt?.toISOString()??null,createdAt:n.createdAt.toISOString(),updatedAt:n.updatedAt.toISOString(),publishedAt:(n.publishedAt??n.createdAt).toISOString()}))};
  }catch(e){const r=handleActionError(e);return {success:false,error:r.success?"操作失敗":r.error};}
 }

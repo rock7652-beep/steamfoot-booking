@@ -62,7 +62,9 @@ export function requestedPlan(summary: string, memberPlans: string[]): string | 
 function fulfils(fact: StoreActionFact, preferredDate: string | null | undefined, plan: string | null) {
   if (fact.kind === "PLAN_EXPIRY_CHANGED") return !!fact.expiry && !!plan && fact.expiry.plan === plan
     && DAY.test(fact.expiry.from) && DAY.test(fact.expiry.to) && fact.expiry.to > fact.expiry.from;
-  if (fact.kind === "BOOKING_CANCELLED_BY_STORE") return !!preferredDate && DAY.test(preferredDate) && fact.bookingDate === preferredDate;
+  // A cancellation the store has since reverted (the booking is no longer cancelled) proves nothing (Codex P2).
+  if (fact.kind === "BOOKING_CANCELLED_BY_STORE") return !!preferredDate && DAY.test(preferredDate) && fact.bookingDate === preferredDate
+    && fact.bookingStatusNow === "CANCELLED";
   return false;
 }
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
@@ -91,16 +93,20 @@ export async function customerRequestClosureEvidence(
   storeId: string,
   requests: Array<{ id: string; customerId: string | null; summary: string; createdAt: Date; status: string; history?: unknown; preferredDate?: string | null }>,
   database: typeof prisma = prisma, now = new Date(),
+  /** What the viewer may see: plan names and expiry dates only with plan (wallet) read access (Codex P1). */
+  viewer: { plans: boolean } = { plans: false },
 ): Promise<Map<string, string>> {
   const result = new Map<string, string>();
-  const candidates = requests.filter((r) => r.status !== "DONE" && r.customerId && requestActionKinds(r.summary).length);
+  const shown = (kinds: StoreActionKind[]) => kinds.filter((k) => k !== "PLAN_EXPIRY_CHANGED" || viewer.plans);
+  const candidates = requests.filter((r) => r.status !== "DONE" && r.customerId && shown(requestActionKinds(r.summary)).length);
   const customers = [...new Set(candidates.map((r) => r.customerId!))];
   const read = await Promise.all(customers.map(async (customerId) => {
     const [facts, plans] = await Promise.all([
-      recentStoreActionsForCustomer({ storeId, customerId, now, database }),
+      recentStoreActionsForCustomer({ storeId, customerId, now, database })
+        .then((facts) => facts.filter((f) => f.kind !== "PLAN_EXPIRY_CHANGED" || viewer.plans)),
       // Same names the facts use, one entry per plan held.
-      database.customerPlanWallet.findMany({ where: { storeId, customerId }, select: { plan: { select: { name: true } } }, take: 50 })
-        .then((rows) => rows.map((w) => w.plan?.name ?? "方案")),
+      viewer.plans ? database.customerPlanWallet.findMany({ where: { storeId, customerId }, select: { plan: { select: { name: true } } }, take: 50 })
+        .then((rows) => rows.map((w) => w.plan?.name ?? "方案")) : Promise.resolve([] as string[]),
     ]).catch(() => [[] as StoreActionFact[], [] as string[]] as const);
     return [customerId, { facts, plans }] as const;
   }));

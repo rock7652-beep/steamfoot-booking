@@ -4,6 +4,8 @@
 // refused as a closed-day booking; it is recorded for the store as a sign-up intention.
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
+const denied = vi.hoisted(() => new Set<string>());
+
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
 vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => false }));
@@ -18,7 +20,7 @@ vi.mock("@/lib/line", async (load) => ({ ...(await load<typeof import("@/lib/lin
 vi.mock("@/lib/permissions", async (load) => ({ ...(await load<typeof import("@/lib/permissions")>()),
   requirePermission: async () => ({ id: "owner-u", role: "OWNER", storeId: "req", staffId: "staff-1", name: "店長" }),
   requireWritablePermission: async () => ({ id: "owner-u", role: "OWNER", storeId: "req", staffId: "staff-1", name: "店長" }),
-  checkPermission: async () => true }));
+  checkPermission: async (_role: unknown, _staff: unknown, code: string) => !denied.has(code) }));
 vi.mock("@/lib/store", async (load) => ({ ...(await load<typeof import("@/lib/store")>()),
   getActiveStoreForRead: async () => "req", resolveWriteStoreId: async () => "req" }));
 
@@ -365,6 +367,13 @@ it.skipIf(!enabled)("closing: 已處理 or 無需處理 without a reason, 復原
   expect((await reminderItem(sun.requestId)).item?.requestEvidence).toBeNull();
   await prisma.auditLog.create({ data: { actorUserId: "owner-u", storeId: STORE, action: "EDIT_EXPIRY", targetType: "CustomerPlanWallet", targetId: "w-sun",
     actorRoleSnapshot: "OWNER", beforeJson: { expiryDate: "2026-12-31" }, afterJson: { expiryDate: "2027-01-31" }, createdAt: new Date(Date.now() + 1_000) } });
+  // A viewer without plan read access sees the request, but not the plan and its expiry dates (Codex P1).
+  denied.add("wallet.read");
+  try {
+    const hidden = (await reminderItem(sun.requestId)).item!;
+    expect(hidden.customerName).toContain("課卡延期");
+    expect(hidden.requestEvidence).toBeNull();
+  } finally { denied.clear(); }
   const sunItem = (await reminderItem(sun.requestId)).item!;
   expect(sunItem.requestEvidence).toMatch(/^系統紀錄 .+ 已執行：方案「3堂」使用期限由 2026-12-31 調整為 2027-01-31。如確認已滿足需求，可標為已處理。$/);
   // A hint never closes anything.
