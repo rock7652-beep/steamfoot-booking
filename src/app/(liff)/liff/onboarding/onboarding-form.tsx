@@ -40,7 +40,7 @@ type FormState =
   | { kind: "not_in_line_app" }
   | { kind: "expired" }
   | { kind: "identity_review_required"; referenceId?: string }
-  | { kind: "login_review_pending"; referenceId: string; verificationCode: string; confirmUrl?: string }
+  | { kind: "login_review_pending"; referenceId: string; verificationCode: string }
   | { kind: "service_unavailable" }
   | { kind: "ready"; idToken: string; defaultName: string; pictureUrl: string | null }
   | { kind: "submitting"; idToken: string; defaultName: string; pictureUrl: string | null }
@@ -181,7 +181,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
         setState({ kind: "ready", idToken, defaultName, pictureUrl });
         return;
       case "login_review_pending":
-        setState({ kind: "login_review_pending", referenceId: result.referenceId, verificationCode: result.verificationCode, confirmUrl: result.confirmUrl });
+        setState({ kind: "login_review_pending", referenceId: result.referenceId, verificationCode: result.verificationCode });
         return;
       case "ok": {
         setState({ kind: "completing" });
@@ -264,10 +264,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
       )}
       {state.kind === "login_review_pending" && (
         <InfoBlock tone="yellow"
-          body={coursePhoneBinding ? `已送出電話綁定申請。請向店家出示確認碼 ${state.verificationCode}，確認後重新進入本店，即可查看同電話學員的課程。` : state.confirmUrl
-            ? `已綁定本店 LINE 通知的會員，按下方按鈕送出確認碼 ${state.verificationCode}，收到確認後重新開啟會員專區即可登入。也可向店家出示確認碼。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`
-            : `已送出會員登入確認申請。請向店家出示確認碼 ${state.verificationCode}，核對本人後，重新開啟會員專區即可登入。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`}
-          actionUrl={coursePhoneBinding ? undefined : state.confirmUrl} actionLabel="用 LINE 傳送確認碼"
+          body={coursePhoneBinding ? `已送出電話綁定申請。請向店家出示確認碼 ${state.verificationCode}，確認後重新進入本店，即可查看同電話學員的課程。` : `已送出會員登入確認申請。請向店家出示確認碼 ${state.verificationCode}，門市核對本人並確認後，重新開啟會員專區即可直接登入，不需再填資料。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`}
           showRetry showContactStore contactUrl={contactUrl} />
       )}
 
@@ -417,11 +414,7 @@ function InfoBlock({
   showRetry,
   showContactStore,
   contactUrl,
-  actionUrl,
-  actionLabel,
 }: {
-  actionUrl?: string;
-  actionLabel?: string;
   tone: "green" | "red" | "yellow" | "earth";
   title?: string;
   body: string;
@@ -441,11 +434,6 @@ function InfoBlock({
       {title && <p className="font-medium">{title}</p>}
       <p className="break-words text-sm leading-6 opacity-90">{body}</p>
       <div className="flex flex-wrap gap-2">
-        {actionUrl && actionLabel && (
-          <a href={actionUrl} className="inline-flex min-h-11 items-center rounded-md bg-primary-700 px-3 py-2 text-sm font-medium text-white">
-            {actionLabel}
-          </a>
-        )}
         {showRetry && (
           <button
             type="button"
