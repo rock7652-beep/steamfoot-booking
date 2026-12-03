@@ -466,6 +466,21 @@ async function handleTextMessage(
     );
     return;
   }
+  // The member confirms their own fresh Login request from the LINE this store
+  // already bound to them; possession of both identities is the proof.
+  const loginConfirmMatch = text.match(/^確認登入\s*([A-F0-9]{6})$/i);
+  if (loginConfirmMatch && sourceType === "user") {
+    const { confirmLiffLoginRecoveryFromBoundLine } = await import("@/server/services/liff-login-recovery");
+    const status = await confirmLiffLoginRecoveryFromBoundLine({ storeId, messagingLineUserId: lineUserId, verificationCode: loginConfirmMatch[1] });
+    const replies = {
+      confirmed: "已確認是您本人。請回到會員專區重新開啟，即可直接登入。",
+      not_found: "找不到有效的登入確認碼。請回到會員專區重新開啟，再按「用 LINE 傳送確認碼」。",
+      review: "這個 LINE 無法直接確認此登入，原有資料未變更。請到門市出示確認碼，由店家核對本人。",
+      unavailable: "暫時無法確認，原有資料未變更。請稍後再傳送一次。",
+    };
+    if (replyToken) await replyMessage(storeId, replyToken, [{ type: "text", text: replies[status] }]);
+    return;
+  }
   const normalizedPhone = normalizePhone(text);
   if (/^09\d{8}$/.test(normalizedPhone)) {
     if (verifiedDestination) {

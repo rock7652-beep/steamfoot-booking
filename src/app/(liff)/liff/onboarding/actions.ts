@@ -4,6 +4,7 @@ import { activateUnlinkedStoreMember } from "@/server/services/precreated-first-
 import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
 import { requestLiffLoginRecovery } from "@/server/services/liff-login-recovery";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
+import { getLineConfigForStore } from "@/lib/line-config";
 
 /**
  * LIFF onboarding server action (PR-C2)
@@ -65,7 +66,7 @@ export type OnboardingActionResult =
   | { status: "ambiguous"; referenceId?: string }                     // ambiguous_multiple_candidates
   | { status: "expired" }                       // ID token expired
   | { status: "identity_review_required"; referenceId?: string }
-  | { status: "login_review_pending"; referenceId: string; verificationCode: string }
+  | { status: "login_review_pending"; referenceId: string; verificationCode: string; confirmUrl?: string }
   | { status: "service_unavailable" };          // network / config / store not found / unexpected
 
 export async function submitOnboarding(
@@ -164,7 +165,12 @@ export async function submitOnboarding(
     const result = await requestLiffLoginRecovery({ storeId: store.id, channelId: verified.channelId, lineUserId: verified.lineUserId, phone });
     if (result.status === "unavailable") return { status: "service_unavailable" };
     const referenceId = recordReview("store_membership_unconfirmed", "first_login_confirmation");
-    return result.status === "pending" ? { status: "login_review_pending", referenceId, verificationCode: result.verificationCode } : { status: "identity_review_required", referenceId };
+    if (result.status !== "pending") return { status: "identity_review_required", referenceId };
+    // Same response for every member: the store's chat decides whether the
+    // sender is the LINE already bound to this record. Reveals nothing here.
+    const basicId = getLineConfigForStore(store.id).expectedBasicId;
+    const confirmUrl = basicId ? `https://line.me/R/oaMessage/${encodeURIComponent(basicId)}/?${encodeURIComponent(`確認登入 ${result.verificationCode}`)}` : undefined;
+    return { status: "login_review_pending", referenceId, verificationCode: result.verificationCode, ...(confirmUrl ? { confirmUrl } : {}) };
   };
 
   // Recheck verified ownership even if this page was opened directly or left open.

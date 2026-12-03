@@ -31,6 +31,7 @@ import { canOnboardVerifiedBeautyMember } from "@/server/services/beauty-line-on
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
+import { completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
 import {
   LiffIdTokenError,
   verifyLiffIdToken,
@@ -183,6 +184,10 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
         // token again. Activation alone never counts as a created session.
         customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
         if (!customer) throw new Error("FIRST_LOGIN_OWNERSHIP_UNAVAILABLE");
+      } else if (await completeApprovedLiffLoginRecovery(store.id, verified.lineUserId)) {
+        // An approved request for this exact Login subject completes without
+        // asking the member to fill the form again.
+        customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
       }
     }
   } catch (error) {

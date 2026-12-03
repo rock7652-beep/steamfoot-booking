@@ -3,15 +3,17 @@ const m = vi.hoisted(() => ({ transaction: vi.fn(), access: vi.fn(), context: vi
   store: { findUnique: vi.fn() }, customer: { findMany: vi.fn(), update: vi.fn() },
   user: { findUnique: vi.fn(), create: vi.fn() }, account: { findUnique: vi.fn(), findMany: vi.fn() },
   link: { findFirst: vi.fn(), findMany: vi.fn() },
-  request: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn() },
+  request: { findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(), upsert: vi.fn(), update: vi.fn() },
+  bound: vi.fn(), completeFirst: vi.fn(),
   grant: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() }, audit: vi.fn() }));
-const tx = { $queryRaw: vi.fn(), customer: m.customer, user: m.user, account: m.account,
+const tx = { $queryRaw: vi.fn(), customer: { ...m.customer, findFirst: m.bound }, user: m.user, account: m.account,
   customerIdentityLink: m.link, storeMemberConnection: m.request, lineRebindRequest: m.grant, auditLog: { create: m.audit } };
-vi.mock("@/lib/db", () => ({ prisma: { $transaction: m.transaction, store: m.store } }));
+vi.mock("@/lib/db", () => ({ prisma: { $transaction: m.transaction, store: m.store, storeMemberConnection: m.request } }));
+vi.mock("@/server/services/store-member-connection", () => ({ completeAuthorizedFirstStoreLogin: m.completeFirst }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: m.module }));
 vi.mock("@/server/services/inventory", () => ({ inventoryTransactionAccess: m.access }));
 vi.mock("@/server/services/store-liff-context", () => ({ resolveStoreLiffContext: m.context, assertStoreLiffContext: m.assertContext }));
-import { requestLiffLoginRecovery, approveLiffLoginRecovery } from "@/server/services/liff-login-recovery";
+import { requestLiffLoginRecovery, approveLiffLoginRecovery, confirmLiffLoginRecoveryFromBoundLine, completeApprovedLiffLoginRecovery, SELF_CONFIRM_WINDOW_MS } from "@/server/services/liff-login-recovery";
 import { sha256 } from "@/server/services/line-rebind";
 import type { InventoryContext } from "@/server/services/inventory";
 const input = { storeId: "s", channelId: "123", lineUserId: "U-verified", phone: "0912345678" };
@@ -150,5 +152,69 @@ describe("staff approval of verified login recovery", () => {
     m.request.findFirst.mockResolvedValue({ ...pending(), status: "APPROVED" });
     await expect(approveLiffLoginRecovery(ctx, "r", "c", "ABC123")).rejects.toThrow(/已確認/);
     expect(m.grant.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("member confirms a fresh Login request from the LINE this store already bound", () => {
+  const boundUid = "U" + "a".repeat(32);
+  const fresh = () => ({ ...pending(), updatedAt: new Date() });
+  const send = (code = "abc123") => confirmLiffLoginRecoveryFromBoundLine({ storeId: "s", messagingLineUserId: boundUid, verificationCode: code });
+  beforeEach(() => {
+    m.request.findMany.mockResolvedValue([fresh()]);
+    m.bound.mockResolvedValue({ id: "c" });
+    m.customer.findMany.mockResolvedValue([{ ...customer, userId: null, identityLinks: [] }]);
+    m.user.findUnique.mockResolvedValue(null); m.account.findMany.mockResolvedValue([]); m.link.findMany.mockResolvedValue([]);
+  });
+  it("grants the exact pinned capture with the member as actor; notification identity untouched", async () => {
+    expect(await send()).toBe("confirmed");
+    expect(m.request.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ storeId: "s", verificationCode: "ABC123", status: "PENDING" }) }));
+    expect(m.bound).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: "c", storeId: "s", lineUserId: boundUid, lineLinkStatus: "LINKED", mergedIntoCustomerId: null }) }));
+    expect(m.grant.create).toHaveBeenCalledWith({ data: expect.objectContaining({ createdByUserId: "new-user",
+      reason: "LIFF_LOGIN_FIRST_CAPTURE_V1:verified:" + fingerprint, untilUsed: true }) });
+    expect(m.customer.update).toHaveBeenCalledWith({ where: { id: "c" }, data: { userId: "new-user" } });
+    expect(JSON.stringify(m.customer.update.mock.calls)).not.toContain("lineUserId");
+    expect(m.audit).toHaveBeenCalledWith({ data: expect.objectContaining({ afterJson: expect.objectContaining({ basis: "bound_store_messaging_sent_code" }) }) });
+  });
+  it("rejects a sender that is not the LINE bound to that same customer", async () => {
+    m.bound.mockResolvedValue(null);
+    expect(await send()).toBe("review"); expect(m.grant.create).not.toHaveBeenCalled(); expect(m.user.create).not.toHaveBeenCalled();
+  });
+  it("rejects a stale request outside the short window", async () => {
+    m.request.findMany.mockResolvedValue([{ ...pending(), updatedAt: new Date(Date.now() - SELF_CONFIRM_WINDOW_MS - 1000) }]);
+    expect(await send()).toBe("review"); expect(m.bound).not.toHaveBeenCalled(); expect(m.grant.create).not.toHaveBeenCalled();
+  });
+  it.each([[[]], [[{ ...pending(), updatedAt: new Date() }, { ...pending(), id: "r2", updatedAt: new Date() }]]])("treats unknown or ambiguous codes as not found", async rows => {
+    m.request.findMany.mockResolvedValue(rows);
+    expect(await send()).toBe("not_found"); expect(m.grant.create).not.toHaveBeenCalled();
+  });
+  it("ignores malformed codes without touching the database", async () => {
+    expect(await send("ZZZ")).toBe("not_found"); expect(m.transaction).not.toHaveBeenCalled();
+  });
+  it("keeps store isolation for independent providers and other modules", async () => {
+    m.context.mockResolvedValue({ config: {}, identityProvider: "line-provider:901", channelId: "9" });
+    expect(await send()).toBe("review"); expect(m.transaction).not.toHaveBeenCalled();
+    m.context.mockResolvedValue({ identityProvider: "line", channelId: "123", config: null }); m.module.mockResolvedValue("beauty");
+    expect(await send()).toBe("review"); expect(m.transaction).not.toHaveBeenCalled();
+  });
+  it("still refuses when the phone already belongs to another member account", async () => {
+    m.user.findUnique.mockResolvedValue({ id: "someone" });
+    expect(await send()).toBe("review"); expect(m.grant.create).not.toHaveBeenCalled();
+  });
+  it("reports outages as unavailable", async () => {
+    m.transaction.mockRejectedValue(new Error("db down"));
+    expect(await send()).toBe("unavailable");
+  });
+});
+describe("approved Login request completes on next open", () => {
+  it("uses the approved request's stored phone for the exact verified subject", async () => {
+    m.request.findUnique.mockResolvedValue({ status: "APPROVED", phone: input.phone, channelKey: "login:123" });
+    m.completeFirst.mockResolvedValue(true);
+    expect(await completeApprovedLiffLoginRecovery("s", input.lineUserId)).toBe(true);
+    expect(m.request.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { storeId_lineUserId: { storeId: "s", lineUserId: "login:" + fingerprint } } }));
+    expect(m.completeFirst).toHaveBeenCalledWith({ storeId: "s", phone: input.phone, candidateLineUserId: input.lineUserId });
+  });
+  it.each([null, { status: "PENDING", phone: input.phone, channelKey: "login:123" }, { status: "APPROVED", phone: input.phone, channelKey: "dest" }])("does nothing without an approved Login request", async row => {
+    m.request.findUnique.mockResolvedValue(row);
+    expect(await completeApprovedLiffLoginRecovery("s", input.lineUserId)).toBe(false); expect(m.completeFirst).not.toHaveBeenCalled();
   });
 });

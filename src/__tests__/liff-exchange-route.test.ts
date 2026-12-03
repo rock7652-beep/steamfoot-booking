@@ -19,6 +19,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mockModule = vi.fn();
 const mockNotificationActivation = vi.hoisted(() => vi.fn(async () => "not_applicable"));
+const mockCompleteApproved = vi.hoisted(() => vi.fn(async () => false));
+vi.mock("@/server/services/liff-login-recovery", () => ({ completeApprovedLiffLoginRecovery: mockCompleteApproved }));
 vi.mock("@/server/services/verified-notification-first-login", () => ({ activateVerifiedNotificationMember: mockNotificationActivation }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: (...args: unknown[]) => mockModule(...args) }));
 const mockSignIn = vi.fn();
@@ -109,6 +111,16 @@ describe("POST /api/liff/exchange", () => {
     mockNotificationActivation.mockResolvedValueOnce("not_applicable");
     expect(await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }))).json()).toMatchObject({ status: "need_onboarding" });
     expect(mockSignIn).not.toHaveBeenCalled();
+  });
+  it("completes an already-approved Login request for the exact subject without the form", async () => {
+    mockModule.mockResolvedValue("steamfoot");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "u", name: "會員" });
+    mockCompleteApproved.mockResolvedValueOnce(true);
+    const body = await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }))).json();
+    expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, verifiedOk().lineUserId);
+    expect(body).toMatchObject({ status: "session_created" });
   });
   it("allows a steamfoot membership review form without minting a session", async () => {
     mockModule.mockResolvedValue("steamfoot");
