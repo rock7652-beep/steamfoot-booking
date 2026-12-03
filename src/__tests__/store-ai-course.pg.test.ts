@@ -369,7 +369,7 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
 });
 
 // P2-2: a verified member's own course booking work runs through the member portal's own actions, as that member.
-const rule = (data: { selfBookingEnabled?: boolean; selfLeaveEnabled?: boolean; selfRescheduleEnabled?: boolean | null; cancellationLeadMinutes?: number; bookingLeadMinutes?: number }) =>
+const rule = (data: { selfBookingEnabled?: boolean; selfLeaveEnabled?: boolean; selfRescheduleEnabled?: boolean; cancellationLeadMinutes?: number; bookingLeadMinutes?: number }) =>
   coursePrisma.courseBookingRule.update({ where: { storeId: STORE }, data });
 const ownBooking = async (sessionId?: string) => (await coursePrisma.courseBooking.findFirst({ where: { storeId: STORE, customerId: "mem-a", ...(sessionId ? { sessionId } : {}) },
   orderBy: { createdAt: "desc" } }))!;
