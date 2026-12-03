@@ -12,8 +12,12 @@ export type StoreNoticeRequestOutcome='HANDLED'|'DISMISSED';
 type RequestState={requestStatus:StoreNoticeRequestStatus;requestRevision:number;requestStatusAt:string|null;requestStatusByName:string|null;
  requestOutcome?:StoreNoticeRequestOutcome;requestRestoreTo?:Exclude<StoreNoticeRequestStatus,'DONE'>;requestHistory?:Array<{at:string;text:string}>;
  /** Read-only hint: the store executed a matching action after the request (never closes it). */
- requestEvidence?:string|null};
+ requestEvidence?:string|null;
+ /** When the customer first asked (the request row), for the pinned list's order and 超過 24 小時. */
+ requestCreatedAt?:string};
 export type StoreNoticeItem=Omit<CourseNoticeItem,"kind">&{kind:keyof typeof STORE_NOTICE_LABELS;targetId?:string;amountDue?:number}&Partial<RequestState>;
 export type StoreNoticeRequestStatusResult={success:false;error:string}|{success:true;storeId:string;data:{id:string}&RequestState};
-export type StoreNoticeLoadResult=({success:false;error:string}|{success:true;storeId:string;enabled:boolean;items:StoreNoticeItem[];count:number;canHandle:boolean;more:boolean;latestAt?:string|null})&{readTiming?:NoticeReadTiming};
+export type StoreNoticeLoadResult=({success:false;error:string}|{success:true;storeId:string;enabled:boolean;items:StoreNoticeItem[];count:number;canHandle:boolean;more:boolean;latestAt?:string|null;
+ /** 最新消息 only, modules with customer requests: every open request, pinned above the list and kept out of `items`. */
+ requests?:StoreNoticeItem[];requestCount?:number})&{readTiming?:NoticeReadTiming};
 export type StoreNoticeMarkResult={success:false;error:string}|{success:true;storeId:string;data:{id:string;revision:number;handledAt:string|null;handledByName:string|null}};

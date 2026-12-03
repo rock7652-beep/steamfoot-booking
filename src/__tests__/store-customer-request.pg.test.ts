@@ -57,6 +57,7 @@ const pending = () => prisma.$queryRawUnsafe<{ eventKey: string; eventType: stri
 async function seed() {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
   await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
+  await prisma.$executeRawUnsafe(`TRUNCATE "SteamfootStoreNotice"`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
   for (const id of [STORE, "other"]) {
     await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "需求驗收店" : "他店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
@@ -77,7 +78,10 @@ async function reminderItem(requestId: string, handled = false) {
   const list = await loadSteamfootStoreNotices({ storeId: STORE, handled });
   if (!list.success) throw Error(list.error);
   const [{ id }] = await prisma.$queryRawUnsafe<{ id: string }[]>(`SELECT id FROM "DigitalManagerNotice" WHERE "eventKey"='customer-request:${requestId}'`);
-  return { item: list.items.find((n) => n.id === `digital:${id}`), count: list.count, noticeId: `digital:${id}` };
+  // Open requests are pinned apart from the paged list (and only there); closed ones are listed in history.
+  const all = [...(list.requests ?? []), ...list.items];
+  expect(list.items.some((n) => n.kind === "REQUEST" && n.requestStatus !== "DONE")).toBe(false);
+  return { item: all.find((n) => n.id === `digital:${id}`), count: list.count, requestCount: list.requestCount, noticeId: `digital:${id}` };
 }
 
 /** Staff move a request on in the reminder center (開始處理 / 標為完成 / 重新開啟). */
@@ -191,11 +195,13 @@ it.skipIf(!enabled)("the reminder center lists 「顧客需求」 with who and w
   const { loadSteamfootStoreNotices } = await import("@/server/actions/steamfoot-store-notices");
   const r = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   if (!r.success) throw Error(r.error);
-  const items = r.items.filter((n) => n.kind === "REQUEST");
-  expect(items.map((n) => ({ name: n.customerName, target: n.targetId ?? null, view: n.canViewCourse }))).toEqual([
-    { name: "王小明｜特殊需求：想指定女性技師", target: "cust-a", view: true },
+  expect(r.items.filter((n) => n.kind === "REQUEST")).toEqual([]);
+  // Pinned, the customer who has waited longest first.
+  expect(r.requests!.map((n) => ({ name: n.customerName, target: n.targetId ?? null, view: n.canViewCourse }))).toEqual([
     { name: "謝小姐（未綁定會員）｜活動報名：12/13 週年慶想參加（12/13・2 位）", target: null, view: false },
+    { name: "王小明｜特殊需求：想指定女性技師", target: "cust-a", view: true },
   ]);
+  expect(r.requestCount).toBe(2);
   expect(r.count).toBe(2);
 });
 
@@ -290,7 +296,10 @@ it.skipIf(!enabled)("an open request never disappears: past the 10-day notice re
   const { loadSteamfootStoreNotices } = await import("@/server/actions/steamfoot-store-notices");
   const latest = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   if (!latest.success) throw Error(latest.error);
-  expect(latest.items.filter((n) => n.kind === "REQUEST")).toHaveLength(5);
+  // Read and 40 days old: still pinned, never limited by read state or retention.
+  expect(latest.items.filter((n) => n.kind === "REQUEST")).toHaveLength(0);
+  expect(latest.requests).toHaveLength(5);
+  expect(latest.requestCount).toBe(5);
   expect(latest.count).toBe(5);
   const [first] = await prisma.storeCustomerRequest.findMany({ orderBy: { createdAt: "asc" } });
   await markDone(first.id);
@@ -309,7 +318,7 @@ it.skipIf(!enabled)("the reminder item keeps the complete request, even a 200-ch
   const { loadSteamfootStoreNotices } = await import("@/server/actions/steamfoot-store-notices");
   const r = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
   if (!r.success) throw Error(r.error);
-  expect(r.items.find((n) => n.kind === "REQUEST")?.customerName).toBe(`謝小姐（未綁定會員）｜特殊需求：${summary}（12/13・2 位）`);
+  expect(r.requests?.find((n) => n.kind === "REQUEST")?.customerName).toBe(`謝小姐（未綁定會員）｜特殊需求：${summary}（12/13・2 位）`);
 });
 
 it.skipIf(!enabled)("a customer update racing a staff completion never overwrites the 處理歷程 or edits a completed request (Codex P2)", async () => {
@@ -413,4 +422,48 @@ it.skipIf(!enabled)("closing: 已處理 or 無需處理 without a reason, 復原
   // Ada asks again after it was closed: a new request is recorded (re-accepted), never the closed one updated.
   const again = await relay("U-ada", "已轉帳 5,591，請確認");
   expect(again).toMatchObject({ requestRecorded: true, alreadyRecorded: false });
+});
+
+it.skipIf(!enabled)("門市提醒減法: open requests stay pinned above many general notices; closing, a second manager and 復原 keep the panel and the daily report on one state", async () => {
+  await seed();
+  const asked: string[] = [];
+  for (const [user, summary] of [["U-a", "課卡延期"], ["U-b", "已轉帳 5,591，請確認"], ["U-c", "3堂方案想續約"]] as const) {
+    const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, user), notify: notify as never, category: "OTHER", summary });
+    if (!r.requestRecorded) throw Error("not recorded");
+    asked.push(r.requestId);
+  }
+  // The 正式站 screenshot: dozens of booking notices published after the requests.
+  await prisma.$executeRawUnsafe(`INSERT INTO "SteamfootStoreNotice"(id,"storeId","bookingId",kind,"customerName","serviceName","staffName","startsAt","publishedAt","updatedAt")
+    SELECT 'general-'||i,'${STORE}','booking-'||i,'BOOKING','預約顧客'||i,'蒸足','店長',now()+interval '1 day',now()-(i||' minutes')::interval,now() FROM generate_series(1,60) i`);
+  const { loadSteamfootStoreNotices, setSteamfootCustomerRequestStatus } = await import("@/server/actions/steamfoot-store-notices");
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const latest = async () => { const r = await loadSteamfootStoreNotices({ storeId: STORE, handled: false }); if (!r.success) throw Error(r.error); return r; };
+  const reportOpen = async () => (await buildStoreManagerReport(STORE, new Date(), prisma)).requests.open;
+  let r = await latest();
+  expect(r.items).toHaveLength(50);expect(r.more).toBe(true);expect(r.items.every((n) => n.kind === "BOOKING")).toBe(true);
+  expect(r.requests!.map((n) => n.customerName.split("：")[1])).toEqual(["課卡延期", "已轉帳 5,591，請確認", "3堂方案想續約"]);
+  expect(r.requestCount).toBe(3);expect(await reportOpen()).toBe(3);
+  // The next page of general notices never repeats a request.
+  const page2 = await loadSteamfootStoreNotices({ storeId: STORE, handled: false, offset: 50 });
+  expect(page2.success && page2.items.every((n) => n.kind === "BOOKING")).toBe(true);
+  // Manager A closes the first one; manager B still holds the old revision and cannot close it a second time.
+  const first = r.requests![0];
+  expect(await setSteamfootCustomerRequestStatus({ storeId: STORE, id: first.id, status: "DONE", outcome: "HANDLED", revision: first.requestRevision! })).toMatchObject({ success: true });
+  expect(await setSteamfootCustomerRequestStatus({ storeId: STORE, id: first.id, status: "DONE", outcome: "DISMISSED", revision: first.requestRevision! }))
+    .toEqual({ success: false, error: "顧客需求已更新，請重新確認" });
+  r = await latest();
+  expect(r.requests!.map((n) => n.id)).not.toContain(first.id);expect(r.requestCount).toBe(2);expect(await reportOpen()).toBe(2);
+  const history = await loadSteamfootStoreNotices({ storeId: STORE, handled: true });
+  const closed = history.success ? history.items.find((n) => n.id === first.id) : undefined;
+  expect(closed).toMatchObject({ requestStatus: "DONE", requestOutcome: "HANDLED", requestRestoreTo: "PENDING" });
+  expect(closed!.requestHistory![0].text).toBe("店長：待處理 → 已處理");
+  // 復原: back to 待處理 and pinned again in its place; the report counts it again.
+  expect(await setSteamfootCustomerRequestStatus({ storeId: STORE, id: first.id, status: "PENDING", revision: closed!.requestRevision! })).toMatchObject({ success: true });
+  r = await latest();
+  expect(r.requests!.map((n) => n.id)[0]).toBe(first.id);expect(r.requestCount).toBe(3);expect(await reportOpen()).toBe(3);
+  // Closing touched only the request: no booking, payment or plan row was written.
+  expect(await prisma.booking.count({ where: { storeId: STORE } })).toBe(0);
+  expect(await prisma.transaction.count({ where: { storeId: STORE } })).toBe(0);
+  expect(pushed.filter((p) => p.type !== "CUSTOMER_REQUEST")).toEqual([]);
+  expect(asked).toHaveLength(3);
 });

@@ -49,22 +49,26 @@ it('restores the previous setting on failure and disables writes for read-only u
  const toggle=host.querySelector<HTMLInputElement>('[role=switch]')!;await act(async()=>toggle.click());expect(toggle.checked).toBe(true);expect(host.textContent).toContain('設定已更新');
  await act(async()=>root.render(createElement(SteamfootNoticeSetting,{storeId:'s',initialEnabled:true,canEdit:false})));expect(toggle.disabled).toBe(true);
 });
-it('shows a customer request status first and moves it only through the status buttons; reading keeps an open request listed',async()=>{
+it('pins an open customer request above general notices and moves it only through the status buttons; reading keeps it pinned',async()=>{
  const request={...row,id:'digital:req',targetId:null,kind:'REQUEST',customerName:'謝小姐（未綁定會員）｜退費或客訴：想申請退費',coachName:'',canViewCourse:false,requestStatus:'PENDING',requestRevision:0,requestStatusAt:null,requestStatusByName:null,requestHistory:[]};
- m.load.mockResolvedValue({...response(),items:[request]});
+ m.load.mockResolvedValue({...response(),requests:[request],requestCount:1,count:2});
  m.mark.mockResolvedValue({success:true,storeId:'s',data:{id:'digital:req',revision:1,handledAt:'2030-01-11T03:00:00Z',handledByName:'店長'}});
  m.status.mockResolvedValue({success:true,storeId:'s',data:{id:'digital:req',requestStatus:'IN_PROGRESS',requestRevision:1,requestStatusAt:'2030-01-11T03:00:00Z',requestStatusByName:'店長'}});
  await act(async()=>root.render(createElement(SteamfootStoreNoticeBell,{storeId:'s'})));
- await click('數位店長｜門市提醒，1 筆未讀');
- expect(host.ownerDocument.body.textContent).toContain('顧客需求待處理');
- expect(host.ownerDocument.body.textContent).toContain('顧客需求在結案（已處理或無需處理）前保留於最新消息');
- // 標為已讀 records reading only: the open request stays in 最新消息.
+ await click('數位店長｜門市提醒，2 筆未讀');
+ const text=host.ownerDocument.body.textContent!;
+ expect(text).toContain('一般通知已讀後移至歷史，顧客需求保留至結案。');
+ expect(text.indexOf('顧客需求待處理 1')).toBeLessThan(text.indexOf('一般通知小美'));
+ // Name bold, need in normal weight, no repeated status line.
+ expect(document.querySelector('section strong')?.textContent).toBe('謝小姐（未綁定會員）');
+ expect([...document.querySelectorAll('section span')].some(s=>s.textContent==='退費或客訴：想申請退費'&&s.className.includes('font-normal'))).toBe(true);
+ // 標為已讀 records reading only: the open request stays pinned.
  await click('標為已讀：謝小姐（未綁定會員）｜退費或客訴：想申請退費');
  expect(m.mark).toHaveBeenCalledWith({storeId:'s',id:'digital:req',handled:true,revision:0});
  expect(m.status).not.toHaveBeenCalled();
- expect(host.ownerDocument.body.textContent).toContain('想申請退費');
- await click('謝小姐（未綁定會員）｜退費或客訴：想申請退費');
- expect(host.ownerDocument.body.textContent).toContain('處理狀態：待處理');
+ expect(document.querySelector('section')?.textContent).toContain('想申請退費');
+ await click('謝小姐（未綁定會員）');
+ expect(host.ownerDocument.body.textContent).not.toContain('處理狀態：');
  await click('開始處理');
  expect(m.status).toHaveBeenCalledWith({storeId:'s',id:'digital:req',status:'IN_PROGRESS',revision:0});
 });
