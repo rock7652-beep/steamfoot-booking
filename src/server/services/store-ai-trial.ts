@@ -54,7 +54,7 @@ import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from 
  * login account yet. The AI can look up their bookings but cannot book for them; what it can do instead is a fact. */
 export const STORE_AI_NOTIFICATION_ONLY_MEMBER = "已綁定本店 LINE 通知的會員，但尚未完成會員登入連結：可查詢本人預約與權益，不能代為預約或異動。"
   + "想預約或異動時，沿用對話中已確認的日期、時間與人數，用轉達顧客需求記錄或更新原需求，由門市確認；"
-  + "完成登入連結的方法是開啟會員專區送出一次資料，門市當面核對本人後確認，之後重新開啟即可登入，不需重新註冊。顧客說已試過仍無法登入時，不再重複提供連結。會員：";
+  + "完成登入連結的方法是開啟會員專區用 LINE 登入一次；系統無法自動確認本人時，由門市核對後確認，之後重新開啟即可登入，不需重新註冊。顧客說已試過仍無法登入時，不再重複提供連結。會員：";
 import { listStoreAiDeclinedKeys, listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
