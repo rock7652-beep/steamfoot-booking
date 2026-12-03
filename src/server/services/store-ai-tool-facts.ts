@@ -75,7 +75,7 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
     const classes = r.classes.map(obj).filter((c): c is Result => !!c && isTime(c.time) && typeof c.name === "string");
     if (!classes.length) return `${day(r.date)}沒有開放會員預約的課程`;
     const shown = classes.slice(0, 8).map((c) => `${c.time} ${String(c.name).slice(0, 20)}`
-      + (count(c.seatsLeft) !== null ? (c.seatsLeft === 0 ? "（額滿）" : `（剩 ${c.seatsLeft} 位）`) : ""));
+      + (c.stopped === true ? "（停課）" : count(c.seatsLeft) !== null ? (c.seatsLeft === 0 ? "（額滿）" : `（剩 ${c.seatsLeft} 位）`) : ""));
     const notOpen = classes.some((c) => c.notOpenYet === true) ? "（尚未開放會員預約）" : "";
     return `${day(r.date)}的課程${notOpen}：${shown.join("、")}${classes.length > shown.length ? ` 等 ${classes.length} 堂` : ""}`;
   },

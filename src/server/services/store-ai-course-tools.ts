@@ -51,7 +51,7 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
   if (!settings.capabilities.availability) return [];
   return [{
     name: "get_course_schedule",
-    description: "查詢某一天（台灣日期）開放會員自行預約的課程：課名、時間、授課人員、教室、剩餘名額，以及現在是否還能自行預約（已計入預約截止時間）。",
+    description: "查詢某一天（台灣日期）開放會員自行預約的課程：課名、時間、授課人員、教室、剩餘名額，以及現在是否還能自行預約（已計入預約截止時間與開放期間；stopped 為停課）。",
     parameters: { type: "object", additionalProperties: false,
       properties: { date: { type: "string", description: "台灣日期 YYYY-MM-DD" } }, required: ["date"] },
     sourceId: "tool-course-schedule",
@@ -69,7 +69,7 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
       const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
       const sessions = await course.courseSession.findMany({
         where: courseMemberOpenSessionWhere(storeId, dayRange(date), assigned),
-        select: { nameSnapshot: true, startsAt: true, endsAt: true, capacity: true, coachId: true, room: { select: { name: true } },
+        select: { nameSnapshot: true, startsAt: true, endsAt: true, capacity: true, coachId: true, teacherAttendance: true, releasedAt: true, room: { select: { name: true } },
           _count: { select: { bookings: { where: { status: { not: "CANCELLED" } } } } } },
         orderBy: { startsAt: "asc" }, take: MAX_CLASSES,
       });
@@ -83,9 +83,12 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
       const classes = sessions.map((s) => {
         const seatsLeft = Math.max(0, s.capacity - s._count.bookings);
         const inWindow = windowOpen && s.startsAt <= window.closesAt;
+        // Same stops the booking service rejects: the teacher is on leave or absent, or the slot was released.
+        const stopped = s.teacherAttendance === "LEAVE" || s.teacherAttendance === "NO_SHOW" || !!s.releasedAt;
         return { name: s.nameSnapshot, time: hhmm(s.startsAt), endTime: hhmm(s.endsAt), coach: coaches.get(s.coachId) ?? null,
-          room: s.room.name, seatsLeft, selfBookable: selfBooking && inWindow && seatsLeft > 0 && s.startsAt.getTime() - leadMs > now(),
-          ...(selfBooking && !inWindow ? { notOpenYet: true } : {}) };
+          room: s.room.name, ...(stopped ? { stopped: true, selfBookable: false } : { seatsLeft,
+            selfBookable: selfBooking && inWindow && seatsLeft > 0 && s.startsAt.getTime() - leadMs > now(),
+            ...(selfBooking && !inWindow ? { notOpenYet: true } : {}) }) };
       });
       return { text: JSON.stringify({
         date, weekday: weekday(date), classes,

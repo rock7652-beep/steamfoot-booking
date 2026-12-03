@@ -1527,7 +1527,7 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - `get_course_schedule`：查 62 天內某日的課表。
 - `get_my_course_bookings`：查本人 60 天內的預約，含代約學員，並附請假與改期規則。
 - `get_my_course_balance`：查剩餘堂數或點數、保留給接下來課程的數量、可用數量與期限。
-- 課表的「可自行預約」也套用會員預約開放期間（`resolveCustomerBookingWindow`，與 `course-booking.ts` 相同；預設 14 天、`bookingOpensAt`、`bookableUntilDate`），期間外標為尚未開放。課程知識也寫明此期間。
+- 課表的「可自行預約」也套用會員預約開放期間（`resolveCustomerBookingWindow`，與 `course-booking.ts` 相同；預設 14 天、`bookingOpensAt`、`bookableUntilDate`），期間外標為尚未開放。課程知識也寫明此期間。教師請假／未到或已釋出的課標為停課（`stopped`），不列為可預約，與 `course-booking.ts` 相同。
 - 本人預約每次最多 10 筆；超過時回傳 `more` 與 `nextFromDate`，可帶 `fromDate` 續查，不把截斷結果當成完整清單（Codex #1673）。
 - 全部沿用會員專區的可見規則：`courseMemberOpenSessionWhere`、`courseMemberBookingAccess`、`readSportsSessionRules`、`getCourseActiveCards`。指定制課程不列出；音樂店只算堂數卡。
 - AI 不預約、不請假、不改期、不取消。
@@ -1562,7 +1562,7 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - 已寫入 `store-ai-course.pg.test.ts`，CI 的 store AI PG 步驟會執行。
 
 **測試**
-- 課程 PG：6/6（未驗證、已驗證唯讀、他 Provider 或角色關閉、真人接手轉達、預約開放期間與預約分頁、最壞容量）。
+- 課程 PG：7/7（未驗證、已驗證唯讀、他 Provider 或角色關閉、真人接手轉達、預約開放期間與預約分頁、停課、最壞容量）。
 - 既有 AI PG 回歸：108/108。
 - 受影響單元測試：191/191。
 - 全套測試：18,171 通過。

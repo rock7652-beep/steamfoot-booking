@@ -240,6 +240,26 @@ it.skipIf(!enabled)("schedule follows the member booking window; a long booking 
   expect(tomorrowClasses.selfBookingRule).toContain("開放前無法自行預約");
 });
 
+// Codex #1673: a class stopped by the teacher's leave or a released slot is never offered as bookable.
+it.skipIf(!enabled)("a class stopped by teacher leave or a released slot is shown as stopped, never bookable", async () => {
+  await seed();
+  const leave = await courseSession(STORE, { name: "教師請假的課", time: "12:00" });
+  const released = await courseSession(STORE, { name: "已釋出的課", time: "17:00" });
+  await coursePrisma.courseSession.update({ where: { id: leave }, data: { teacherAttendance: "LEAVE" } as never });
+  await coursePrisma.courseSession.update({ where: { id: released }, data: { releasedAt: new Date() } });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_schedule", { date: tomorrow() }, "c1"))
+    .mockImplementationOnce(final("12:00 與 17:00 的課停課。", ["tool-course-schedule"]));
+  expect(await send("U-guest", "明天有什麼課？", transport)).toBe("REPLIED");
+  const [schedule] = outputs(transport);
+  const byName = Object.fromEntries(schedule.classes.map((c: { name: string }) => [c.name, c]));
+  expect(byName["教師請假的課"]).toMatchObject({ stopped: true, selfBookable: false });
+  expect(byName["已釋出的課"]).toMatchObject({ stopped: true, selfBookable: false });
+  expect(byName["教師請假的課"].seatsLeft).toBeUndefined();
+  expect(byName["晨間瑜伽"]).toMatchObject({ selfBookable: true });
+  expect(byName["晨間瑜伽"].stopped).toBeUndefined();
+});
+
 // Every course source at its cap (30 purchasable plans, introduction and announcements at their caps), 30 classes in
 // a day, 10 upcoming bookings, 10 cards, five open requests, memories and a full context: three course lookups and a
 // deferred-knowledge read still answer with at least 12,000 bytes to spare.
