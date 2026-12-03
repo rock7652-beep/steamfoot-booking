@@ -18,8 +18,8 @@ describe("store AI tool facts (partial result)", () => {
     expect(fact("get_my_course_bookings", { bookings: [{ date: "2026-12-05", time: "09:00", className: "晨間瑜伽" }, { date: "2026-12-06", time: "10:00", className: "伸展", learner: "小明" }] }))
       .toBe("您的課程：12/5（週六） 09:00 晨間瑜伽、12/6（週日） 10:00 伸展（小明）");
     // A truncated lookup says more remain and where to continue (Codex #1673).
-    expect(fact("get_my_course_bookings", { bookings: [{ date: "2026-12-05", time: "09:00", className: "晨間瑜伽" }], more: true, nextFromDate: "2027-01-08" }))
-      .toBe("您的課程：12/5（週六） 09:00 晨間瑜伽；之後還有其他課程（可從 1/8（週五）起再查）");
+    expect(fact("get_my_course_bookings", { bookings: [{ date: "2026-12-05", time: "09:00", className: "晨間瑜伽" }], more: true, nextCursor: "1796000000000.b-1" }))
+      .toBe("您的課程：12/5（週六） 09:00 晨間瑜伽；之後還有其他課程");
     expect(fact("get_course_schedule", { date: "2026-12-30", classes: [{ name: "晨間瑜伽", time: "09:00", seatsLeft: 3, notOpenYet: true }] }))
       .toBe("12/30（週三）的課程（尚未開放會員預約）：09:00 晨間瑜伽（剩 3 位）");
     expect(fact("get_course_schedule", { date: "2026-12-05", classes: [{ name: "晨間瑜伽", time: "09:00", stopped: true, selfBookable: false }] }))

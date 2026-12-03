@@ -86,7 +86,7 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
     const shown = rows.slice(0, 5).map((b) => `${at(b.date, b.time)}${typeof b.className === "string" ? ` ${b.className.slice(0, 20)}` : ""}`
       + (typeof b.learner === "string" ? `（${b.learner.slice(0, 10)}）` : ""));
     // A truncated lookup is never presented as the whole schedule.
-    const tail = r.more === true ? `；之後還有其他課程${isDate(r.nextFromDate) ? `（可從 ${day(r.nextFromDate)}起再查）` : ""}`
+    const tail = r.more === true ? "；之後還有其他課程"
       : rows.length > shown.length ? ` 等 ${rows.length} 筆` : "";
     return `您的課程：${shown.join("、")}${tail}`;
   },

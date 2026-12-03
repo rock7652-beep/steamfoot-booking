@@ -221,9 +221,9 @@ it.skipIf(!enabled)("schedule follows the member booking window; a long booking 
   expect(schedule.selfBookingRule).toContain("未來 14 天內");
   expect(page1.bookings).toHaveLength(10);
   // Tomorrow's seeded class and 週課1–9 fill the first page; 週課10 (day 29) and 週課11 (day 32) remain.
-  expect(page1).toMatchObject({ more: true, nextFromDate: addTaiwanDuration(toLocalDateStr(), 29, "DAY") });
+  expect(page1).toMatchObject({ more: true, nextCursor: expect.stringMatching(/^\d+\.b-\d+$/) });
   const next = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("get_my_course_bookings", { fromDate: page1.nextFromDate }, "c1"))
+    .mockImplementationOnce(call("get_my_course_bookings", { cursor: page1.nextCursor }, "c1"))
     .mockImplementationOnce(final("之後還有週課10、週課11。", ["tool-my-course-bookings"]));
   expect(await send("U-course", "後面還有哪些課？", next)).toBe("REPLIED");
   const [page2] = outputs(next);
@@ -238,6 +238,31 @@ it.skipIf(!enabled)("schedule follows the member booking window; a long booking 
   const [tomorrowClasses] = outputs(closed);
   expect(tomorrowClasses.classes.every((c: { selfBookable: boolean; notOpenYet?: boolean }) => !c.selfBookable && c.notOpenYet)).toBe(true);
   expect(tomorrowClasses.selfBookingRule).toContain("開放前無法自行預約");
+});
+
+// Codex #1673: more than ten bookings at one class time (the member booked for family and companions) are all
+// reachable through the booking-level cursor, and a companion booking names the companion.
+it.skipIf(!enabled)("bookings at one class time page through a booking-level cursor; companions keep their names", async () => {
+  await seed();
+  const big = await courseSession(STORE, { name: "親子團課", time: "10:00", date: addTaiwanDuration(toLocalDateStr(), 3, "DAY"), capacity: 30 });
+  for (let i = 1; i <= 12; i++) await coursePrisma.courseBooking.create({ data: { id: `b-comp-${String(i).padStart(2, "0")}`, storeId: STORE, sessionId: big,
+    customerId: null, reserverCustomerId: "mem-a", cardId: "card-a", companionIndex: i, operatorUserId: "mem-u", operatorName: "陳小美",
+    customerName: `同行者${i}`, pointCost: 1, requestKey: `b-comp-${i}`, status: "RESERVED" } as never });
+  const seen: string[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < 3; page++) {
+    const transport = vi.fn<typeof fetch>()
+      .mockImplementationOnce(call("get_my_course_bookings", cursor ? { cursor } : {}, "c1"))
+      .mockImplementationOnce(final("已查好您的課程。", ["tool-my-course-bookings"]));
+    expect(await send("U-course", `第${page + 1}批課程`, transport)).toBe("REPLIED");
+    const [result] = outputs(transport);
+    seen.push(...result.bookings.map((b: { className: string; learner?: string }) => `${b.className}:${b.learner ?? "本人"}`));
+    cursor = result.nextCursor;
+    if (!result.more) break;
+  }
+  // Tomorrow's own class plus all twelve companions, each exactly once, then the list ends.
+  expect(seen).toEqual(["晨間瑜伽:本人", ...Array.from({ length: 12 }, (_, i) => `親子團課:同行者${i + 1}`)]);
+  expect(cursor).toBeUndefined();
 });
 
 // Codex #1673: a class stopped by the teacher's leave or a released slot is never offered as bookable.
@@ -320,7 +345,7 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
   expect(await send("U-course", "我後天的課、後天課表和剩幾堂？", transport)).toBe("REPLIED");
   const [, bookings, schedule, balance] = outputs(transport);
   expect(bookings.bookings).toHaveLength(10);
-  expect(bookings).toMatchObject({ more: true, nextFromDate: day });
+  expect(bookings).toMatchObject({ more: true, nextCursor: expect.stringMatching(/^\d+\.b-\d+$/) });
   expect(schedule.classes).toHaveLength(30);
   expect(balance.cards).toHaveLength(10);
   const t = await turnLog();
