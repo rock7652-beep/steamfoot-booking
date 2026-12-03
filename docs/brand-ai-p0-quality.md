@@ -1527,6 +1527,8 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - `get_course_schedule`：查 62 天內某日的課表。
 - `get_my_course_bookings`：查本人 60 天內的預約，含代約學員，並附請假與改期規則。
 - `get_my_course_balance`：查剩餘堂數或點數、保留給接下來課程的數量、可用數量與期限。
+- 課表的「可自行預約」也套用會員預約開放期間（`resolveCustomerBookingWindow`，與 `course-booking.ts` 相同；預設 14 天、`bookingOpensAt`、`bookableUntilDate`），期間外標為尚未開放。課程知識也寫明此期間。
+- 本人預約每次最多 10 筆；超過時回傳 `more` 與 `nextFromDate`，可帶 `fromDate` 續查，不把截斷結果當成完整清單（Codex #1673）。
 - 全部沿用會員專區的可見規則：`courseMemberOpenSessionWhere`、`courseMemberBookingAccess`、`readSportsSessionRules`、`getCourseActiveCards`。指定制課程不列出；音樂店只算堂數卡。
 - AI 不預約、不請假、不改期、不取消。
 
@@ -1556,11 +1558,11 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - 「官方 LINE」狀態改依模組判斷：課程需要該店專屬的設定 OA，兩個密鑰都已設定，且不與他店共用（`storeAiLineConnected`），與 webhook 的實際路由一致。
 
 **容量**
-- 課程最壞情境一輪 49,597 bytes。加上 12,000 bytes 餘裕為 61,597 bytes，低於上限 64,200 bytes。
+- 課程最壞情境一輪 50,156 bytes（含 11 筆預約的分頁欄位）。加上 12,000 bytes 餘裕為 62,156 bytes，低於上限 64,200 bytes。
 - 已寫入 `store-ai-course.pg.test.ts`，CI 的 store AI PG 步驟會執行。
 
 **測試**
-- 課程 PG：5/5（未驗證、已驗證唯讀、他 Provider 或角色關閉、真人接手轉達、最壞容量）。
+- 課程 PG：6/6（未驗證、已驗證唯讀、他 Provider 或角色關閉、真人接手轉達、預約開放期間與預約分頁、最壞容量）。
 - 既有 AI PG 回歸：108/108。
 - 受影響單元測試：191/191。
 - 全套測試：18,171 通過。

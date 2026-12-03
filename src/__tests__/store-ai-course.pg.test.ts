@@ -201,6 +201,45 @@ it.skipIf(!enabled)("without the online support desk, asking for a person reache
   expect(notify).toHaveBeenCalledTimes(1);
 });
 
+// Codex #1673: the AI follows the same member booking window the booking service enforces, and a member with more
+// than ten upcoming classes is told more remain and can read them from a later date.
+it.skipIf(!enabled)("schedule follows the member booking window; a long booking list is paged, never silently cut", async () => {
+  await seed();
+  const far = addTaiwanDuration(toLocalDateStr(), 30, "DAY");
+  await courseSession(STORE, { name: "月底瑜伽", time: "09:00", date: far });
+  for (let i = 0; i < 11; i++) await book(await courseSession(STORE, { name: `週課${i + 1}`, time: "18:00", date: addTaiwanDuration(toLocalDateStr(), 2 + i * 3, "DAY") }), "mem-a", "card-a");
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_schedule", { date: far }, "c1"))
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c2"))
+    .mockImplementationOnce(final("月底的課還沒開放預約；您還有更多課程。", ["tool-course-schedule"]));
+  expect(await send("U-course", "下個月底有課嗎？我排了哪些課？", transport)).toBe("REPLIED");
+  const knowledge = JSON.parse(body(transport).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("會員可自行預約未來 14 天內的課程");
+  const [schedule, page1] = outputs(transport);
+  // Default 14-day window: the class 30 days away has seats but is not yet open, as the member portal shows.
+  expect(schedule.classes).toEqual([expect.objectContaining({ name: "月底瑜伽", seatsLeft: 10, selfBookable: false, notOpenYet: true })]);
+  expect(schedule.selfBookingRule).toContain("未來 14 天內");
+  expect(page1.bookings).toHaveLength(10);
+  // Tomorrow's seeded class and 週課1–9 fill the first page; 週課10 (day 29) and 週課11 (day 32) remain.
+  expect(page1).toMatchObject({ more: true, nextFromDate: addTaiwanDuration(toLocalDateStr(), 29, "DAY") });
+  const next = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", { fromDate: page1.nextFromDate }, "c1"))
+    .mockImplementationOnce(final("之後還有週課10、週課11。", ["tool-my-course-bookings"]));
+  expect(await send("U-course", "後面還有哪些課？", next)).toBe("REPLIED");
+  const [page2] = outputs(next);
+  expect(page2.bookings.map((b: { className: string }) => b.className)).toEqual(["週課10", "週課11"]);
+  expect(page2.more).toBeUndefined();
+  // A configured opening time keeps every class closed until then.
+  await prisma.shopConfig.create({ data: { storeId: STORE, bookingOpensAt: new Date(Date.now() + 86_400_000) } });
+  const closed = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_schedule", { date: tomorrow() }, "c1"))
+    .mockImplementationOnce(final("目前尚未開放預約。", ["tool-course-schedule"]));
+  expect(await send("U-guest", "明天有課嗎", closed)).toBe("REPLIED");
+  const [tomorrowClasses] = outputs(closed);
+  expect(tomorrowClasses.classes.every((c: { selfBookable: boolean; notOpenYet?: boolean }) => !c.selfBookable && c.notOpenYet)).toBe(true);
+  expect(tomorrowClasses.selfBookingRule).toContain("開放前無法自行預約");
+});
+
 // Every course source at its cap (30 purchasable plans, introduction and announcements at their caps), 30 classes in
 // a day, 10 upcoming bookings, 10 cards, five open requests, memories and a full context: three course lookups and a
 // deferred-knowledge read still answer with at least 12,000 bytes to spare.
@@ -219,7 +258,7 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
   const day = addTaiwanDuration(toLocalDateStr(), 2, "DAY");
   for (let i = 0; i < 30; i++) {
     const id = await courseSession(STORE, { name: `第${i + 1}堂：核心肌群強化與體態雕塑進階團課`, time: `${String(6 + Math.floor(i / 2)).padStart(2, "0")}:${i % 2 ? "30" : "00"}`, date: day });
-    if (i < 9) await book(id, "mem-a", "card-a");
+    if (i < 10) await book(id, "mem-a", "card-a"); // 11 upcoming bookings: the lookup returns 10 and says more remain
   }
   for (let i = 0; i < 9; i++) {
     await coursePrisma.coursePointCard.create({ data: { id: `card-x${i}`, storeId: STORE, planId: "plan-12", nameSnapshot: `方案${i}：核心肌群與體態雕塑團體課程組合`,
@@ -242,6 +281,7 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
   expect(await send("U-course", "我後天的課、後天課表和剩幾堂？", transport)).toBe("REPLIED");
   const [, bookings, schedule, balance] = outputs(transport);
   expect(bookings.bookings).toHaveLength(10);
+  expect(bookings).toMatchObject({ more: true, nextFromDate: day });
   expect(schedule.classes).toHaveLength(30);
   expect(balance.cards).toHaveLength(10);
   const t = await turnLog();

@@ -7,7 +7,8 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { parseBusinessPeriods } from "@/lib/business-periods";
 import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { resolveCustomerBookingWindow } from "@/lib/shop-config";
+import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
+import { courseBookingWindowText } from "./store-ai-course-tools";
 import {
   AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, STORE_AI_MODULE_CAPABILITIES, type AiButlerSettings, type StoreAiModule,
 } from "@/lib/ai-butler-settings";
@@ -89,7 +90,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
       `${p.validityDays ? `，購買後 ${p.validityDays} 天內使用` : "，無使用期限"}${p.description ? `。${p.description}` : ""}`).join("\n")));
   }
 
-  if (module === "course") sources.push(...await courseKnowledge(storeId, settings, database, course));
+  if (module === "course") sources.push(...await courseKnowledge(storeId, settings, database, course, shop));
   else if (shop) {
     // Same window rule as the customer booking flow (bookableUntilDate / bookingOpensAt / rolling days).
     const now = new Date();
@@ -154,7 +155,8 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
 }
 
 /** Course plans and booking rules, from the same course settings the member portal and back office use. */
-async function courseKnowledge(storeId: string, settings: AiButlerSettings, database: typeof prisma, course: typeof coursePrisma) {
+async function courseKnowledge(storeId: string, settings: AiButlerSettings, database: typeof prisma, course: typeof coursePrisma,
+  shop: CustomerBookingWindowConfig | null) {
   const music = !!(await database.storeFeatureEntitlement.findFirst({ where: { storeId, featureKey: "business.music", status: "ENABLED" }, select: { storeId: true } }));
   const [plans, rule] = await Promise.all([
     settings.capabilities.services ? course.coursePointPlan.findMany({
@@ -172,8 +174,9 @@ async function courseKnowledge(storeId: string, settings: AiButlerSettings, data
   const selfBooking = rule?.selfBookingEnabled ?? true, selfLeave = rule?.selfLeaveEnabled ?? true, selfReschedule = rule?.selfRescheduleEnabled ?? true;
   sources.push(source("booking-rules", "課程預約規則", [
     selfBooking ? `會員可在會員專區自行預約課程${rule?.bookingLeadMinutes ? `，需在開課前 ${rule.bookingLeadMinutes} 分鐘以前完成` : ""}。` : "門市目前未開放會員自行預約，課程由門市安排。",
+    selfBooking ? courseBookingWindowText(shop) : null,
     selfLeave ? `會員可在會員專區自行請假${rule?.cancellationLeadMinutes ? `（開課前 ${rule.cancellationLeadMinutes} 分鐘以前）` : ""}。` : "門市未開放自行請假，請假需由門市處理。",
     selfReschedule ? "會員可在會員專區自行改期。" : "門市未開放自行改期，改期需由門市處理。",
-  ].join("\n")));
+  ].filter(Boolean).join("\n")));
   return sources;
 }

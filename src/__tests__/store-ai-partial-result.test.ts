@@ -14,9 +14,14 @@ describe("store AI tool facts (partial result)", () => {
       .toBe("12/5（週六）的課程：09:00 晨間瑜伽（剩 3 位）、19:00 肌力循環（額滿）");
     expect(fact("get_course_schedule", { date: "2026-12-05", classes: [] })).toBe("12/5（週六）沒有開放會員預約的課程");
     expect(fact("get_course_schedule", { error: "DATE_OUT_OF_RANGE" })).toBeNull();
-    expect(fact("get_my_course_bookings", { bookings: [] })).toBe("您 60 天內沒有排定的課程");
+    expect(fact("get_my_course_bookings", { bookings: [] })).toBe("您查詢期間內沒有排定的課程");
     expect(fact("get_my_course_bookings", { bookings: [{ date: "2026-12-05", time: "09:00", className: "晨間瑜伽" }, { date: "2026-12-06", time: "10:00", className: "伸展", learner: "小明" }] }))
-      .toBe("您 60 天內的課程：12/5（週六） 09:00 晨間瑜伽、12/6（週日） 10:00 伸展（小明）");
+      .toBe("您的課程：12/5（週六） 09:00 晨間瑜伽、12/6（週日） 10:00 伸展（小明）");
+    // A truncated lookup says more remain and where to continue (Codex #1673).
+    expect(fact("get_my_course_bookings", { bookings: [{ date: "2026-12-05", time: "09:00", className: "晨間瑜伽" }], more: true, nextFromDate: "2027-01-08" }))
+      .toBe("您的課程：12/5（週六） 09:00 晨間瑜伽；之後還有其他課程（可從 1/8（週五）起再查）");
+    expect(fact("get_course_schedule", { date: "2026-12-30", classes: [{ name: "晨間瑜伽", time: "09:00", seatsLeft: 3, notOpenYet: true }] }))
+      .toBe("12/30（週三）的課程（尚未開放會員預約）：09:00 晨間瑜伽（剩 3 位）");
     expect(fact("get_my_course_balance", { cards: [] })).toBe("您目前沒有有效的課程方案");
     expect(fact("get_my_course_balance", { cards: [{ plan: "團課 12 堂", unit: "堂", available: 6, heldForUpcomingClasses: 1, expiryDate: "2027-02-01" }, { plan: "點數卡", unit: "點", available: 30, heldForUpcomingClasses: 0, expiryDate: "無期限" }] }))
       .toBe("您的課程方案：「團課 12 堂」可用 6 堂（另有 1 堂保留給接下來的課），使用期限至 2027/02/01；「點數卡」可用 30 點，無使用期限");

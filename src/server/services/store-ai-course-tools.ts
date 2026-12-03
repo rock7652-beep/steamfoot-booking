@@ -8,13 +8,24 @@ import type { StoreAiCustomer } from "./store-ai-customer-tools";
 import { courseMemberBookingAccess, courseMemberOpenSessionWhere, readSportsSessionRules } from "@/server/queries/course-member-reads";
 import { getCourseActiveCards } from "@/server/queries/course-balance-summary";
 import { getCourseCards } from "@/server/queries/course-members";
+import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 export const STORE_AI_COURSE_SCHEDULE_DAYS = 62;
 const BOOKING_DAYS = 60;
 const MAX_CLASSES = 30;
+const MAX_BOOKINGS = 10;
 
 type CourseDeps = { database?: typeof prisma; course?: typeof coursePrisma; now?: () => number };
+
+/** The member booking window (same helper the course booking service enforces), as one line for the AI. */
+export function courseBookingWindowText(shop: CustomerBookingWindowConfig | null | undefined, now = new Date()): string {
+  const window = resolveCustomerBookingWindow(shop, now);
+  return [
+    window.opensAt && now < window.opensAt ? `會員自行預約將於 ${formatTWDateTime(window.opensAt)} 開放，開放前無法自行預約。` : null,
+    window.days === null ? `會員可自行預約到 ${toLocalDateStr(window.closesAt)}（含當日）的課程。` : `會員可自行預約未來 ${window.days} 天內的課程。`,
+  ].filter(Boolean).join("");
+}
 
 const weekday = (date: string) => `週${WEEKDAYS[parseTaiwanDateToDbDate(date).getUTCDay()]}`;
 const hhmm = (date: Date) => formatTWDateTime(date).slice(11);
@@ -50,9 +61,10 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
       const today = toLocalDateStr();
       if (typeof date !== "string" || !isAnalysisDate(date) || date < today || date > addTaiwanDuration(today, STORE_AI_COURSE_SCHEDULE_DAYS, "DAY"))
         return { text: JSON.stringify({ error: "DATE_OUT_OF_RANGE", allowed: `${today} 起 ${STORE_AI_COURSE_SCHEDULE_DAYS} 天內` }) };
-      const [rule, sportsRules] = await Promise.all([
+      const [rule, sportsRules, shop] = await Promise.all([
         course.courseBookingRule.findUnique({ where: { storeId }, select: { selfBookingEnabled: true, bookingLeadMinutes: true } }),
         readSportsSessionRules(storeId),
+        database.shopConfig.findUnique({ where: { storeId }, select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true } }),
       ]);
       const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
       const sessions = await course.courseSession.findMany({
@@ -64,15 +76,22 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
       const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
       const selfBooking = rule?.selfBookingEnabled ?? true;
       const leadMs = (rule?.bookingLeadMinutes ?? 0) * 60_000;
+      // Same booking window the course booking service enforces for members (course-booking.ts).
+      const at = new Date(now());
+      const window = resolveCustomerBookingWindow(shop, at);
+      const windowOpen = !window.opensAt || at >= window.opensAt;
       const classes = sessions.map((s) => {
         const seatsLeft = Math.max(0, s.capacity - s._count.bookings);
+        const inWindow = windowOpen && s.startsAt <= window.closesAt;
         return { name: s.nameSnapshot, time: hhmm(s.startsAt), endTime: hhmm(s.endsAt), coach: coaches.get(s.coachId) ?? null,
-          room: s.room.name, seatsLeft, selfBookable: selfBooking && seatsLeft > 0 && s.startsAt.getTime() - leadMs > now() };
+          room: s.room.name, seatsLeft, selfBookable: selfBooking && inWindow && seatsLeft > 0 && s.startsAt.getTime() - leadMs > now(),
+          ...(selfBooking && !inWindow ? { notOpenYet: true } : {}) };
       });
       return { text: JSON.stringify({
         date, weekday: weekday(date), classes,
         selfBookingRule: !selfBooking ? "門市目前未開放會員自行預約，需由門市安排"
-          : rule?.bookingLeadMinutes ? `會員可在開課前 ${rule.bookingLeadMinutes} 分鐘以前，於會員專區自行預約` : "會員可於會員專區自行預約",
+          : (rule?.bookingLeadMinutes ? `會員可在開課前 ${rule.bookingLeadMinutes} 分鐘以前，於會員專區自行預約。` : "會員可於會員專區自行預約。")
+            + courseBookingWindowText(shop, at),
         ...(classes.length ? {} : { note: "當日沒有開放會員預約的課程" }),
       }) };
     },
@@ -86,25 +105,35 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
   if (settings.capabilities.own_bookings) {
     tools.push({
       name: "get_my_course_bookings",
-      description: "查詢本人接下來 60 天內排定、尚未上課的課程（說明時用「您有…的課」）。本人想請假、改期或取消時也先查詢，再依回傳規則說明（AI 不直接變更預約）。",
-      parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+      description: "查詢本人排定、尚未上課的課程（說明時用「您有…的課」），預設從現在起 60 天內；問特定日期以後的課時帶 fromDate。每次最多 10 筆，more 為 true 時可用 nextFromDate 再查。本人想請假、改期或取消時也先查詢，再依回傳規則說明（AI 不直接變更預約）。",
+      parameters: { type: "object", additionalProperties: false,
+        properties: { fromDate: { type: "string", description: "從這天（台灣日期 YYYY-MM-DD）起查詢，選填" } }, required: [] },
       sourceId: "tool-my-course-bookings",
       kind: "query",
-      run: async () => {
+      run: async (args) => {
+        const fromDate = (args as { fromDate?: unknown } | undefined)?.fromDate;
+        const today = toLocalDateStr(new Date(now()));
+        if (fromDate !== undefined && (typeof fromDate !== "string" || !isAnalysisDate(fromDate) || fromDate > addTaiwanDuration(today, STORE_AI_COURSE_SCHEDULE_DAYS, "DAY")))
+          return { text: JSON.stringify({ error: "DATE_OUT_OF_RANGE", allowed: `${today} 起 ${STORE_AI_COURSE_SCHEDULE_DAYS} 天內` }) };
         const music = await isMusicStore(storeId, database);
         const cards = (await getCourseCards(storeId, customer.customerId, { where: {}, entries: false })).filter((c) => !music || c.unit === "SESSION");
-        const from = new Date(now());
-        const [rows, rule] = await Promise.all([
+        const nowAt = new Date(now());
+        const from = typeof fromDate === "string" && fromDate > today ? dayRange(fromDate).start : nowAt;
+        const until = new Date(nowAt.getTime() + BOOKING_DAYS * 86_400_000);
+        const [found, rule] = await Promise.all([
           course.courseBooking.findMany({
             where: { storeId, status: "RESERVED",
               AND: [courseMemberBookingAccess(storeId, customer.customerId, cards.map((c) => c.id)),
                 { OR: [{ customerId: customer.customerId }, { reserverCustomerId: customer.customerId }] }],
-              session: { cancelledAt: null, startsAt: { gte: from, lte: new Date(from.getTime() + BOOKING_DAYS * 86_400_000) } } },
+              session: { cancelledAt: null, startsAt: { gte: from, lte: new Date(Math.max(until.getTime(), from.getTime() + BOOKING_DAYS * 86_400_000)) } } },
             select: { customerId: true, session: { select: { nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, room: { select: { name: true } } } } },
-            orderBy: { session: { startsAt: "asc" } }, take: 10,
+            orderBy: { session: { startsAt: "asc" } }, take: MAX_BOOKINGS + 1,
           }),
           course.courseBookingRule.findUnique({ where: { storeId }, select: { selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: true } }),
         ]);
+        // Never present a truncated list as complete: say so and give the date to continue from.
+        const more = found.length > MAX_BOOKINGS;
+        const rows = found.slice(0, MAX_BOOKINGS);
         const coaches = await coachNames(storeId, rows.map((r) => r.session.coachId), database);
         const others = new Set(rows.map((r) => r.customerId).filter((id): id is string => !!id && id !== customer.customerId));
         const learners = others.size ? new Map((await database.customer.findMany({ where: { storeId, id: { in: [...others] } }, select: { id: true, name: true } }))
@@ -119,6 +148,7 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
               // A booking this member made for another learner (shared card or family) names that learner.
               ...(b.customerId && b.customerId !== customer.customerId ? { learner: learners.get(b.customerId) ?? "其他學員" } : {}) };
           }),
+          ...(more ? { more: true, nextFromDate: toLocalDateStr(found[MAX_BOOKINGS].session.startsAt) } : {}),
           changeRules: {
             selfLeave: rule?.selfLeaveEnabled ?? true ? `會員可於會員專區自行請假${lead ? `（開課前 ${lead} 分鐘以前）` : ""}` : "門市未開放自行請假，請假由門市處理",
             selfReschedule: rule?.selfRescheduleEnabled ?? true ? "會員可於會員專區自行改期" : "門市未開放自行改期，改期由門市處理",
