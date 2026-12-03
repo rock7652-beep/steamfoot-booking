@@ -1,6 +1,6 @@
 # 2026-12-03 後台指南差異對照
 
-162題文章差異待驗，原92題證據保留，70題無逐題登入證據；新增待驗5，清題0。
+162題文章差異待驗，原93題證據保留，69題無逐題登入證據；新增待驗5，清題0。
 
 |題號|題目|原證據|差異欄位|
 |---|---|---|---|
@@ -165,6 +165,6 @@
 |MEM01|如何查看或刪除 AI 記住的顧客偏好？|無逐題指南登入證據|id, title, category, modules, permission, feature, path, summary, answer, steps, details, important, success, sources, keywords, kind, verification|
 |RPT01|AI 數位店長日報怎麼開啟，依誰的權限顯示？|無逐題指南登入證據|id, title, category, modules, permission, feature, path, summary, answer, steps, details, important, success, sources, keywords, kind, verification|
 |BEAUTY14|美業方案的剩餘與到期提醒如何批次設定？|無逐題指南登入證據|id, title, category, modules, permission, feature, path, summary, answer, steps, details, important, success, sources, keywords, kind, verification|
-|C120|每個課程方案的低額度與到期提醒怎麼設定？|無逐題指南登入證據|summary, keywords, steps, important, details, sources|
+|C120|每個課程方案的低額度與到期提醒怎麼設定？|#1250（使用者確認）|summary, keywords, steps, important, details, sources|
 
 下一步由助理只讀驗證本批指南差異，不重做歷史交易。

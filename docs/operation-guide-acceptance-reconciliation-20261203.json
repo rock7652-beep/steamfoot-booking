@@ -3,8 +3,8 @@
   "sourceMain": "79707841d69b832da8284d8fb641646545ee19e3",
   "priorPendingReviewed": 157,
   "currentPending": 162,
-  "priorGuideAcceptancePreserved": 92,
-  "noPerGuideLoginEvidence": 70,
+  "priorGuideAcceptancePreserved": 93,
+  "noPerGuideLoginEvidence": 69,
   "cleared": [],
   "rows": [
     {
@@ -2762,7 +2762,7 @@
       "id": "C120",
       "title": "每個課程方案的低額度與到期提醒怎麼設定？",
       "category": "care",
-      "priorEvidence": "無逐題指南登入證據",
+      "priorEvidence": "#1250（使用者確認）",
       "changedFields": [
         "summary",
         "keywords",
@@ -2772,7 +2772,7 @@
         "sources"
       ],
       "status": "delta-pending",
-      "functionalEvidence": "保留原PR功能證據；不是本版指南登入通過，不重做交易或通知。；#1664既有隔離交易／月結與#1665合成RWD、AI各PR隔離模型證據保留各自版本，不當本版文章驗收。",
+      "functionalEvidence": "保留原PR功能證據；不是本版指南登入通過，不重做交易或通知。；#1664既有隔離交易／月結與#1665合成RWD、AI各PR隔離模型證據保留各自版本，不當本版文章驗收。；C120原指南驗收保留，本輪只驗方案提醒管理後續差異。",
       "latestAuditDateTaipei": "2026-12-03"
     }
   ]

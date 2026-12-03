@@ -45,7 +45,7 @@ describe("incremental guide audit accounting", () => {
     expect(history.interactionPendingGuideIds.every((id: string) => state.interactionPendingGuideIds.includes(id))).toBe(true);
     const reconciliation = JSON.parse(readFileSync(state.acceptanceReconciliation.data, "utf8"));
     expect(reconciliation.rows.map((row: { id: string }) => row.id).sort()).toEqual([...state.interactionPendingGuideIds].sort());
-    expect(reconciliation.priorGuideAcceptancePreserved).toBe(92);
-    expect(reconciliation.noPerGuideLoginEvidence).toBe(70);
+    expect(reconciliation.priorGuideAcceptancePreserved).toBe(93);
+    expect(reconciliation.noPerGuideLoginEvidence).toBe(69);
   });
 });

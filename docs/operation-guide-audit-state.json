@@ -1630,8 +1630,8 @@
     "data": "docs/operation-guide-acceptance-reconciliation-20261203.json",
     "reviewedOriginalPending": 157,
     "currentPending": 162,
-    "priorGuideAcceptancePreserved": 92,
-    "noPerGuideLoginEvidence": 70,
+    "priorGuideAcceptancePreserved": 93,
+    "noPerGuideLoginEvidence": 69,
     "guideIdsCleared": [],
     "policy": "preserve historical acceptance; verify only changed content, access and entry paths; no repeated business transactions"
   }
