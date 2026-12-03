@@ -70,7 +70,7 @@ describe("建議結案 evidence", () => {
     expect(matchClosureEvidence(cancel, [cancelled("2026-12-20"), cancelled("2026-12-10")])?.bookingDate).toBe("2026-12-10");
     expect(matchClosureEvidence({ ...cancel, preferredDate: null }, [cancelled("2026-12-10")])).toBeNull();
     // An expiry change proves an extension only when the date moved later (Codex P2).
-    const shortened: StoreActionFact = { ...extended, expiry: { from: "2027-01-31", to: "2026-12-31" } };
+    const shortened: StoreActionFact = { ...extended, expiry: { from: "2027-01-31", to: "2026-12-31", plan: "3堂" } };
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [shortened], ONE)).toBeNull();
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [{ ...extended, expiry: undefined }], ONE)).toBeNull();
     // Extending another of the member's plans is not evidence for this one (Codex P2).
