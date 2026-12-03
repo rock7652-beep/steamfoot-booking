@@ -1051,9 +1051,15 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   await prisma.specialBusinessDay.create({ data: { storeId: STORE, date: parseTaiwanDateToDbDate(today), type: "closed", reason: "公休" } });
   await prisma.storeCustomerRequest.updateMany({ where: { needKey: "n3" }, data: { statusChangedAt: noon(yesterday),
     history: [{ at: noon(yesterday).toISOString(), kind: "status", from: "PENDING", to: "DONE", by: "店長", outcome: "DISMISSED" }] } });
+  // Only the latest closing counts: dismissed, restored, then closed as handled is 已處理 (aggregated in SQL, Codex P2).
+  await prisma.storeCustomerRequest.updateMany({ where: { needKey: "n4" }, data: { statusChangedAt: noon(yesterday), history: [
+    { at: noon(yesterday).toISOString(), kind: "status", from: "PENDING", to: "DONE", by: "店長", outcome: "DISMISSED" },
+    { at: noon(yesterday).toISOString(), kind: "status", from: "DONE", to: "PENDING", by: "店長" },
+    { at: noon(yesterday).toISOString(), kind: "update", summary: "x", preferredDate: null, people: null },
+    { at: noon(yesterday).toISOString(), kind: "status", from: "PENDING", to: "DONE", by: "店長", outcome: "HANDLED" }] } });
   const closedDay = await buildStoreManagerReport(STORE, now);
   expect(closedDay.today.closed).toBe(true);
-  expect(closedDay.requests.closedYesterday).toEqual({ handled: 0, dismissed: 1 });
+  expect(closedDay.requests.closedYesterday).toEqual({ handled: 1, dismissed: 1 });
   // A store whose AI is off keeps the previous digest (no report).
   await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
   expect(await storeManagerReportEnabled(STORE)).toBe(false);
