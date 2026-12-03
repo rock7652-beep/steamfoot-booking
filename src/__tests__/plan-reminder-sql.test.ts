@@ -7,7 +7,7 @@ vi.mock("@/lib/db", () => ({ get prisma() { return m.db; } }));
 vi.mock("@/lib/course-db", () => ({ coursePrisma: { coursePointPlan: { findMany: m.scope } } }));
 vi.mock("@/server/services/course-access", () => ({ courseManager: async () => ({ storeId: "s" }) }));
 vi.mock("@/server/services/course-store-lock", () => ({ lockCourseStore: async () => undefined }));
-vi.mock("@/server/services/music-plan-scope", () => ({ musicPlanWhere: () => ({}) }));
+vi.mock("@/server/services/music-plan-scope", () => ({ musicPlanWhere: () => ({}), LEGACY_MUSIC_PLAN_IDS: [] }));
 vi.mock("@/lib/permissions", () => ({ requireWritablePermission: async () => undefined }));
 vi.mock("@/lib/feature-gate", () => ({ requireStoreFeature: async () => undefined }));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
@@ -24,7 +24,8 @@ beforeAll(async () => {
   await pg.exec(`CREATE TYPE "ReminderChannel" AS ENUM ('EMAIL','LINE','SMS');
     CREATE TABLE "MessageTemplate" ("id" TEXT PRIMARY KEY,"storeId" TEXT NOT NULL,"name" TEXT NOT NULL,"channel" "ReminderChannel" NOT NULL DEFAULT 'LINE',"body" TEXT NOT NULL,"isDefault" BOOLEAN NOT NULL DEFAULT false,"createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,"updatedAt" TIMESTAMP(3) NOT NULL);
     CREATE TYPE "CoursePointUnit" AS ENUM ('SESSION','POINT');
-    CREATE TABLE "CoursePointPlan" ("id" TEXT PRIMARY KEY,"storeId" TEXT NOT NULL,"name" TEXT NOT NULL,"unit" "CoursePointUnit" NOT NULL DEFAULT 'SESSION',"isActive" BOOLEAN NOT NULL DEFAULT true,"points" INT NOT NULL DEFAULT 10,"lowBalanceEnabled" BOOLEAN NOT NULL DEFAULT false,"lowBalanceThreshold" INT);`);
+    CREATE TABLE "CoursePointPlan" ("id" TEXT PRIMARY KEY,"storeId" TEXT NOT NULL,"name" TEXT NOT NULL,"unit" "CoursePointUnit" NOT NULL DEFAULT 'SESSION',"isActive" BOOLEAN NOT NULL DEFAULT true,"points" INT NOT NULL DEFAULT 10,"lowBalanceEnabled" BOOLEAN NOT NULL DEFAULT false,"lowBalanceThreshold" INT);
+    CREATE TABLE "StoreFeatureEntitlement" ("id" TEXT PRIMARY KEY,"storeId" TEXT NOT NULL,"featureKey" TEXT NOT NULL,"status" TEXT NOT NULL);`);
   const client = {
     $queryRaw: async (s: TemplateStringsArray, ...v: unknown[]) => (await pg.query(toSql(s), v)).rows,
     $executeRaw: async (s: TemplateStringsArray, ...v: unknown[]) => (await pg.query(toSql(s), v)).affectedRows ?? 0,
@@ -84,4 +85,12 @@ it("a new course plan gets the saved default through real SQL", async () => {
   await applyCourseNewPlanReminderDefaults(m.db as never, "s", { id: "n", unit: "POINT", lowBalanceEnabled: false, lowBalanceThreshold: null });
   expect((await pg.query(`SELECT "lowBalanceEnabled","lowBalanceThreshold" FROM "CoursePointPlan" WHERE id='n'`)).rows).toEqual([{ lowBalanceEnabled: true, lowBalanceThreshold: 30 }]);
   expect((await pg.query(`SELECT body FROM "MessageTemplate" WHERE id='course-expiry-plan:s:n'`)).rows).toEqual([{ body: '{"enabled":true,"days":[10]}' }]);
+});
+
+it("music stores manage session plans only; the scope is read through real SQL", async () => {
+  await pg.exec(`INSERT INTO "StoreFeatureEntitlement" VALUES ('e','s','business.music','ENABLED')`);
+  try {
+    expect((await getCoursePlanReminderWorkspace()).plans.map(p => p.id)).toEqual(["a", "c"]);
+  } finally { await pg.exec(`DELETE FROM "StoreFeatureEntitlement"`); }
+  expect((await getCoursePlanReminderWorkspace()).plans.map(p => p.id)).toEqual(["a", "b", "c"]);
 });

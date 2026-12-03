@@ -1,5 +1,6 @@
 "use server";
-import { musicPlanWhere } from "@/server/services/music-plan-scope";
+import { LEGACY_MUSIC_PLAN_IDS, musicPlanWhere } from "@/server/services/music-plan-scope";
+import { musicDataScope } from "@/server/services/music-data-scope";
 import { prisma } from "@/lib/db";
 import { coursePrisma } from "@/lib/course-db";
 import { courseManager } from "@/server/services/course-access";
@@ -41,9 +42,16 @@ export async function saveCoursePlanReminderSetting(input: unknown) {
   } catch (error) { return handleActionError(error); }
 }
 
-async function coursePlanScope(storeId: string) {
-  const music = !!await prisma.storeFeatureEntitlement.findFirst({ where: { storeId, featureKey: "business.music", status: "ENABLED" }, select: { id: true } });
-  const rows = await coursePrisma.coursePointPlan.findMany({ where: { storeId, ...musicPlanWhere(storeId), ...(music ? { unit: "SESSION" } : {}) }, select: { id: true } });
+/**
+ * Plan IDs managed here. Reads through the given client only: inside the save transaction it must be `tx`,
+ * because the transaction already holds the pool's connection (connection_limit=1 in production).
+ */
+async function coursePlanScope(db: { $queryRaw: typeof prisma.$queryRaw }, storeId: string) {
+  const scope = musicDataScope(storeId);
+  const rows = await db.$queryRaw<{ id: string }[]>`SELECT p.id FROM "CoursePointPlan" p
+    WHERE p."storeId"=${storeId}
+      AND (p.unit::text='SESSION' OR NOT EXISTS (SELECT 1 FROM "StoreFeatureEntitlement" e WHERE e."storeId"=${storeId} AND e."featureKey"='business.music' AND e.status::text='ENABLED'))
+      AND (${scope}::text IS NULL OR (p.id = ANY(${LEGACY_MUSIC_PLAN_IDS}::text[])) = (${scope}::text = 'legacy'))`;
   return rows.map(row => row.id);
 }
 type CourseRuleRow = { id: string; name: string; unit: string; isActive: boolean; lowBalanceEnabled: boolean; lowBalanceThreshold: number | null; expiryBody: string | null };
@@ -59,7 +67,7 @@ async function readCourseRulePlans(db: { $queryRaw: typeof prisma.$queryRaw }, s
 export async function getCoursePlanReminderWorkspace() {
   const { storeId } = await courseManager("business_hours.manage");
   await requireStoreFeature(storeId, FEATURES.LINE_REMINDER);
-  const ids = await coursePlanScope(storeId);
+  const ids = await coursePlanScope(prisma, storeId);
   const [plans, stored] = await Promise.all([readCourseRulePlans(prisma, storeId, ids), readPlanReminderConfig(prisma, storeId, "course")]);
   return { storeId, plans, config: { ...stored.config, balanceSince: {} }, configRevision: stored.revision, configInvalid: stored.invalid };
 }
@@ -80,7 +88,7 @@ export async function saveCoursePlanReminderBatch(input: unknown) {
     const result = await prisma.$transaction(async tx => {
       await lockCourseStore(tx, storeId);
       // Scope is read under the store lock so a plan created or removed meanwhile is handled consistently.
-      const ids = await coursePlanScope(storeId);
+      const ids = await coursePlanScope(tx, storeId);
       const scope = new Set(ids);
       if (Object.keys(data.plans).some(id => !scope.has(id))) throw new AppError("NOT_FOUND", "找不到本店方案，請重新開啟後再儲存。");
       const stored = await readPlanReminderConfig(tx, storeId, "course", true);

@@ -1,13 +1,13 @@
 // QA-only in-browser stand-in for the batch save actions. Uses the same shared computation as the server.
 import {computePlanReminderSave,emptyConfig,type PlanReminderModule,type PlanReminderPlan} from '../../src/lib/plan-reminder-rules';
 import type {PlanReminderWorkspace} from '../../src/components/admin/plan-reminder-manager';
-declare global {interface Window {reminderSaves?:unknown[];reminderSaveFail?:boolean}}
+declare global {interface Window {reminderSaves?:unknown[];reminderSaveFail?:boolean;reminderSaveDelay?:number}}
 export function syntheticPlanReminderStore(module:PlanReminderModule,plans:PlanReminderPlan[]){
   let workspace:PlanReminderWorkspace={storeId:'synthetic',configRevision:null,config:emptyConfig(module),plans};
   let tick=0;
   async function save(input:unknown){
     (window.reminderSaves??=[]).push(input);
-    await new Promise(r=>setTimeout(r,150));
+    await new Promise(r=>setTimeout(r,window.reminderSaveDelay??150));
     if(window.reminderSaveFail)return {success:false as const,error:'模擬儲存失敗'};
     const d=input as {expectedConfigRevision:string|null;defaults?:PlanReminderWorkspace['config']['defaults'];plans:Record<string,never>;revisions?:Record<string,number>};
     if(d.expectedConfigRevision!==workspace.configRevision)return {success:false as const,error:'全店預設已被其他人更新'};

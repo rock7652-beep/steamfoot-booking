@@ -382,8 +382,10 @@ aside[role="dialog"][style*="width: 520px"] > .flex.h-full.flex-col > .border-b.
   opacity: 1;
 }
 
+/* iOS Safari zooms into any focused field under 16px and keeps the zoom, cutting off the right edge and footer.
+   Sheets portaled to <body> (e.g. 管理方案提醒) sit outside [data-dashboard-content], so they are listed too. */
 @media (max-width: 767px) {
-  [data-dashboard-content] :where(
+  :is([data-dashboard-content], [data-right-sheet]) :where(
     input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="color"]):not([type="range"]):not([type="file"]),
     select,
     textarea
