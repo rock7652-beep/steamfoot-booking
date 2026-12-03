@@ -97,7 +97,8 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
     if (!cards.length) return "您目前沒有有效的課程方案";
     return `您的課程方案：${cards.slice(0, 4).map((c) => `「${c.plan}」可用 ${c.available} ${c.unit}`
       + (count(c.heldForUpcomingClasses) ? `（另有 ${c.heldForUpcomingClasses} ${c.unit}保留給接下來的課）` : "")
-      + (fullDate(c.expiryDate) ? `，使用期限至 ${fullDate(c.expiryDate)}` : c.expiryDate === "無期限" ? "，無使用期限" : "")).join("；")}`;
+      + (fullDate(c.expiryDate) ? `，使用期限至 ${fullDate(c.expiryDate)}` : c.expiryDate === "無期限" ? "，無使用期限"
+        : typeof c.expiryDate === "string" && /^首堂上課起算 \d{1,4} 天$/.test(c.expiryDate) ? `，使用期限${c.expiryDate}` : "")).join("；")}`;
   },
   report_cannot_attend: (r) => {
     const when = at(r.date, r.time);

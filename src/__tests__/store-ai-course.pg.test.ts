@@ -260,6 +260,25 @@ it.skipIf(!enabled)("a class stopped by teacher leave or a released slot is show
   expect(byName["晨間瑜伽"].stopped).toBeUndefined();
 });
 
+// Codex #1673: a music plan's validity starts with the first lesson, in the plan list and in a member's balance.
+it.skipIf(!enabled)("music: plan validity and an unactivated card count from the first lesson, never a placeholder date", async () => {
+  await seed();
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+  await coursePrisma.coursePointCard.create({ data: { id: "card-music", storeId: STORE, planId: "plan-12", nameSnapshot: "鋼琴 10 堂", remaining: 10, unit: "SESSION",
+    requestKey: "card-music", musicValidityDays: 120, expiresAt: new Date("2099-12-31T15:59:59Z") } as never });
+  await coursePrisma.courseCardMember.create({ data: { cardId: "card-music", storeId: STORE, customerId: "mem-a" } });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_balance", {}, "c1"))
+    .mockImplementationOnce(final("鋼琴 10 堂可用 10 堂，首堂上課起算 120 天。", ["tool-my-course-balance"]));
+  expect(await send("U-course", "我的鋼琴課期限到什麼時候？", transport)).toBe("REPLIED");
+  const knowledge = JSON.parse(body(transport).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "plans")?.text).toBe("團課 12 堂：NT$4,800，12 堂，首堂上課起算 90 天內使用");
+  const [balance] = outputs(transport);
+  const piano = balance.cards.find((c: { plan: string }) => c.plan === "鋼琴 10 堂");
+  expect(piano).toMatchObject({ expiryDate: "首堂上課起算 120 天" });
+  expect(JSON.stringify(balance)).not.toContain("2099");
+});
+
 // Every course source at its cap (30 purchasable plans, introduction and announcements at their caps), 30 classes in
 // a day, 10 upcoming bookings, 10 cards, five open requests, memories and a full context: three course lookups and a
 // deferred-knowledge read still answer with at least 12,000 bytes to spare.

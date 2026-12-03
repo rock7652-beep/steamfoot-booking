@@ -170,7 +170,8 @@ async function courseKnowledge(storeId: string, settings: AiButlerSettings, data
   ]);
   const sources: BrandKnowledge[] = [];
   if (plans.length) sources.push(source("plans", "課程方案與價格", plans.map((p) =>
-    `${p.name}：${ntd(p.price)}，${p.points} ${p.unit === "SESSION" ? "堂" : "點"}${p.validDays ? `，購買後 ${p.validDays} 天內使用` : ""}`).join("\n")));
+    // Music plans start their validity at the first lesson (course-portal confirmCoursePurchase), others at purchase.
+    `${p.name}：${ntd(p.price)}，${p.points} ${p.unit === "SESSION" ? "堂" : "點"}${p.validDays ? (music ? `，首堂上課起算 ${p.validDays} 天內使用` : `，購買後 ${p.validDays} 天內使用`) : ""}`).join("\n")));
   const selfBooking = rule?.selfBookingEnabled ?? true, selfLeave = rule?.selfLeaveEnabled ?? true, selfReschedule = rule?.selfRescheduleEnabled ?? true;
   sources.push(source("booking-rules", "課程預約規則", [
     selfBooking ? `會員可在會員專區自行預約課程${rule?.bookingLeadMinutes ? `，需在開課前 ${rule.bookingLeadMinutes} 分鐘以前完成` : ""}。` : "門市目前未開放會員自行預約，課程由門市安排。",

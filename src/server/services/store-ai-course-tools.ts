@@ -171,10 +171,13 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
       run: async () => {
         const music = await isMusicStore(storeId, database);
         const cards = await getCourseActiveCards(storeId, customer.customerId, music);
-        return { text: JSON.stringify({ cards: cards.slice(0, 10).map((c) => ({
-          plan: c.name, unit: c.unit === "SESSION" ? "堂" : "點", remaining: c.remaining, heldForUpcomingClasses: c.held, available: c.available,
-          expiryDate: c.expiresAt ? toLocalDateStr(new Date(c.expiresAt)) : "無期限",
-        })) }) };
+        return { text: JSON.stringify({ cards: cards.slice(0, 10).map((c) => {
+          // A music card not yet activated stores a placeholder expiry; its validity starts with the first lesson
+          // (same rule as the member's phone summary, course-phone-summary.ts publicCard).
+          const activationDays = c.expiryKind !== "NO_EXPIRY" && c.musicValidityDays && !c.musicActivatedAt && !c.openingImported ? c.musicValidityDays : null;
+          return { plan: c.name, unit: c.unit === "SESSION" ? "堂" : "點", remaining: c.remaining, heldForUpcomingClasses: c.held, available: c.available,
+            expiryDate: activationDays ? `首堂上課起算 ${activationDays} 天` : c.expiryKind === "NO_EXPIRY" || !c.expiresAt ? "無期限" : toLocalDateStr(new Date(c.expiresAt)) };
+        }) }) };
       },
     });
   }

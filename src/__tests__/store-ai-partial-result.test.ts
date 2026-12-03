@@ -24,6 +24,9 @@ describe("store AI tool facts (partial result)", () => {
       .toBe("12/30（週三）的課程（尚未開放會員預約）：09:00 晨間瑜伽（剩 3 位）");
     expect(fact("get_course_schedule", { date: "2026-12-05", classes: [{ name: "晨間瑜伽", time: "09:00", stopped: true, selfBookable: false }] }))
       .toBe("12/5（週六）的課程：09:00 晨間瑜伽（停課）");
+    // A music card not yet activated: validity starts with the first lesson, never the stored placeholder date.
+    expect(fact("get_my_course_balance", { cards: [{ plan: "鋼琴 10 堂", unit: "堂", available: 10, heldForUpcomingClasses: 0, expiryDate: "首堂上課起算 120 天" }] }))
+      .toBe("您的課程方案：「鋼琴 10 堂」可用 10 堂，使用期限首堂上課起算 120 天");
     expect(fact("get_my_course_balance", { cards: [] })).toBe("您目前沒有有效的課程方案");
     expect(fact("get_my_course_balance", { cards: [{ plan: "團課 12 堂", unit: "堂", available: 6, heldForUpcomingClasses: 1, expiryDate: "2027-02-01" }, { plan: "點數卡", unit: "點", available: 30, heldForUpcomingClasses: 0, expiryDate: "無期限" }] }))
       .toBe("您的課程方案：「團課 12 堂」可用 6 堂（另有 1 堂保留給接下來的課），使用期限至 2027/02/01；「點數卡」可用 30 點，無使用期限");
