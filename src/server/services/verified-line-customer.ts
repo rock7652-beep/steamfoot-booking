@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
 
+import { isTrustedLineLinkSource } from "./line-link-trust";
 import { LineIdentityReviewError, type LineIdentityReviewReason } from "./line-identity-review";
 
 const customerSelect = {
@@ -48,8 +49,9 @@ export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: s
     });
     if (rows.length > 1) return reject("ambiguous_legacy_identity");
     if (rows.length === 0) return null;
-    // A phone-only notification binding is not a login identity.
-    if (rows[0].lineLinkSource === "PHONE") return null;
+    // A notification recipient is a login identity only when its source is
+    // trusted; phone-only and unknown (pre-recording) bindings are not.
+    if (!isTrustedLineLinkSource(rows[0].lineLinkSource)) return null;
     customer = rows[0];
     userId = customer.userId;
   }

@@ -1,4 +1,3 @@
-import { bridgeChatNotificationIdentity } from "@/server/services/line-link-bridge";
 import { OperationTiming } from "@/lib/operation-timing";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
 /**
@@ -45,8 +44,6 @@ export const dynamic = "force-dynamic";
 const BodySchema = z.object({
   idToken: z.string().min(1, "idToken is required"),
   storeSlug: z.string().min(1, "storeSlug is required"),
-  /** Optional one-time entry from the store chat this member area was opened from. */
-  chatEntry: z.string().min(1).max(200).optional(),
 });
 
 type ResponseBody =
@@ -289,13 +286,6 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
       },
       401
     );
-  }
-
-  // Different-Provider stores: join this chat's notification id to the member
-  // who just signed in (never affects the session if it does not apply).
-  if (parsed.chatEntry && customer.userId) {
-    try { await bridgeChatNotificationIdentity({ storeId: store.id, customerId: customer.id, chatEntry: parsed.chatEntry }); }
-    catch { console.error("[liff/exchange] notification bridge unavailable"); }
   }
 
   logLineBindEvent({

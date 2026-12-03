@@ -44,18 +44,22 @@ export async function resolvePublicTrialLoginCustomer(input: {
       // id (different Provider) or the Login id itself when it is reachable.
       const notificationId = input.entry.notificationLineUserId ??
         (input.entry.notificationVerified === true ? proof.lineUserId : undefined);
+      // A chat entry proves only who received the link, not who opened it (it can
+      // be forwarded). Such an id is joined only to a record created by this
+      // booking; existing records accept only the visitor's own Login id.
+      const chatProven = Boolean(notificationId && notificationId !== proof.lineUserId);
       if (storeLinks.length > 1 || candidates.length > 1) return { status: "conflict" as const };
       if (storeLinks.length) {
         const linked = await tx.customer.findFirst({ where: { id: storeLinks[0].customerId,
           storeId: input.entry.storeId, mergedIntoCustomerId: null,
           OR: [{ userId: null }, { userId: account!.userId }] }, select: customerSelect });
         if (!linked || (candidates.length && candidates[0].id !== linked.id)) return { status: "conflict" as const };
-        // A verified member without a recipient: join the chat-proven id once.
-        if (notificationId && !linked.lineUserId && !(await tx.customer.findFirst({ where: {
+        // A verified member without a recipient: join their own reachable Login id.
+        if (notificationId && !chatProven && !linked.lineUserId && !(await tx.customer.findFirst({ where: {
           storeId: input.entry.storeId, lineUserId: notificationId }, select: { id: true } }))) {
           const joined = await tx.customer.update({ where: { id: linked.id }, data: {
             lineUserId: notificationId, lineLinkStatus: "LINKED", lineLinkedAt: new Date(),
-            lineLinkSource: notificationId === proof.lineUserId ? "LOGIN" : "TRIAL" }, select: customerSelect });
+            lineLinkSource: "LOGIN" }, select: customerSelect });
           return { status: "resolved" as const, customer: joined, customerCreated: false, ownerId: account!.userId };
         }
         return { status: "resolved" as const, customer: linked, customerCreated: false, ownerId: account!.userId };
@@ -72,7 +76,7 @@ export async function resolvePublicTrialLoginCustomer(input: {
       // already receives it; otherwise the booking proceeds without it.
       const notificationFree = notificationId && !(await tx.customer.findFirst({ where: {
         storeId: input.entry.storeId, lineUserId: notificationId, ...(candidate ? { id: { not: candidate.id } } : {}) }, select: { id: true } }));
-      const joinNotification = notificationFree && (!candidate || !candidate.lineUserId) ? {
+      const joinNotification = notificationFree && (!candidate || (!candidate.lineUserId && !chatProven)) ? {
         lineUserId: notificationId, lineLinkStatus: "LINKED" as const, lineLinkedAt: new Date(),
         lineLinkSource: notificationId === proof.lineUserId ? "LOGIN" as const : "TRIAL" as const,
       } : {};

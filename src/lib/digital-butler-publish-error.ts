@@ -11,5 +11,5 @@ export function digitalButlerPublishErrorMessage(error: unknown): string {
     }
     return `流程發布的資料庫操作失敗（${error.code}）。`;
   }
-  return "數位管家發布失敗，請稍後再試。";
+  return "LINE 自動回覆發布失敗，請稍後再試。";
 }

@@ -16,7 +16,7 @@ process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= randomBytes(32).toString("base64ur
 process.env.NEXTAUTH_URL ??= "https://synthetic.example.invalid";
 
 import { isTrustedLineRecipient } from "@/server/services/line-link-trust";
-import { bridgeChatNotificationIdentity, memberBridgeLinkForChat } from "@/server/services/line-link-bridge";
+import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { createTrialBookingChatLink, claimChatEntryNotificationIdentity, resolveTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
 import { resolvePublicTrialLoginCustomer } from "@/server/services/public-trial-login-customer";
 import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
@@ -81,6 +81,9 @@ function migrationTriggerStatements(): string[] {
     expect((await db!.customer.findUniqueOrThrow({ where: { id: c.id } })).lineLinkSource).toBeNull();
     await db!.customer.update({ where: { id: c.id }, data: { lineUserId: messagingUid, lineLinkSource: "PHONE" } });
     expect((await db!.customer.findUniqueOrThrow({ where: { id: c.id } })).lineLinkSource).toBe("PHONE");
+    // A second phone-only binding from another LINE stays PHONE (never becomes unknown).
+    await db!.customer.update({ where: { id: c.id }, data: { lineUserId: strangerUid, lineLinkSource: "PHONE" } });
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: c.id } })).lineLinkSource).toBe("PHONE");
     await db!.customer.update({ where: { id: c.id }, data: { lineUserId: null, lineLinkStatus: "UNLINKED" } }); // existing unbind
     expect((await db!.customer.findUniqueOrThrow({ where: { id: c.id } })).lineLinkSource).toBeNull();
   });
@@ -95,29 +98,24 @@ function migrationTriggerStatements(): string[] {
     expect(await isTrustedLineRecipient(db!, { userId: customer.userId, lineUserId: messagingUid, lineLinkSource: "BRIDGE" })).toBe(true);
   });
 
-  it("different Provider: a chat-delivered one-time link opened by the signed-in member proves the phone-bound recipient once", async () => {
-    const { customer } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
-    const link = await memberBridgeLinkForChat("store", messagingUid);
-    expect(link).toMatch(/^https:\/\/liff\.line\.me\/[^?]+\?chat=/);
-    const chatEntry = new URL(link!).searchParams.get("chat")!;
-    expect(await bridgeChatNotificationIdentity({ storeId: "store", customerId: customer.id, chatEntry })).toBe("bridged");
-    const after = await db!.customer.findUniqueOrThrow({ where: { id: customer.id } });
-    expect(after).toMatchObject({ lineUserId: messagingUid, lineLinkSource: "BRIDGE", userId: customer.userId });
-    expect(await isTrustedLineRecipient(db!, after)).toBe(true);
-    // One use only.
-    expect(await bridgeChatNotificationIdentity({ storeId: "store", customerId: customer.id, chatEntry })).toBe("not_applicable");
+  it("legacy LINE login never resolves a member from a phone-only or unknown-source recipient", async () => {
+    const user = await db!.user.create({ data: { name: "密碼會員", phone, role: "CUSTOMER", status: "ACTIVE" } });
+    const victim = await db!.customer.create({ data: { storeId: "store", name: "密碼會員", phone, userId: user.id,
+      lineUserId: strangerUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" } });
+    expect(await resolveVerifiedLineCustomer("store", strangerUid)).toBeNull();
+    await db!.customer.update({ where: { id: victim.id }, data: { lineLinkSource: null } });
+    expect(await resolveVerifiedLineCustomer("store", strangerUid)).toBeNull();
+    await db!.customer.update({ where: { id: victim.id }, data: { lineLinkSource: "CODE" } });
+    expect(await resolveVerifiedLineCustomer("store", strangerUid)).toMatchObject({ id: victim.id });
   });
 
-  it("a stranger's chat link cannot prove another member's recipient, and non-members are never bridged", async () => {
-    const { customer } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
-    const strangerEntry = new URL((await memberBridgeLinkForChat("store", strangerUid))!).searchParams.get("chat")!;
-    // The stranger's chat id differs from this member's recipient: nothing changes.
-    expect(await bridgeChatNotificationIdentity({ storeId: "store", customerId: customer.id, chatEntry: strangerEntry })).toBe("not_applicable");
-    expect((await db!.customer.findUniqueOrThrow({ where: { id: customer.id } })).lineLinkSource).toBe("PHONE");
-    const lead = await db!.customer.create({ data: { storeId: "store", name: "非會員", phone: "0990000502" } });
-    const entry = new URL((await memberBridgeLinkForChat("store", strangerUid))!).searchParams.get("chat")!;
-    expect(await bridgeChatNotificationIdentity({ storeId: "store", customerId: lead.id, chatEntry: entry })).toBe("not_applicable");
-    expect((await db!.customer.findUniqueOrThrow({ where: { id: lead.id } })).lineUserId).toBeNull();
+  it("a forwarded chat entry never joins someone else's chat to an existing member", async () => {
+    const { customer } = await member();
+    const login = await createTrialBookingChatLink({ storeId: "store", channel: "LINE", chatIdentity: loginUid,
+      verifiedLogin: { channelId: resolveCentralMemberLineLoginChannelId(), lineUserId: loginUid }, notificationVerified: false, notificationLineUserId: strangerUid });
+    const entry = await resolveTrialBookingChatLink(new URL(login.url).searchParams.get("entry")!);
+    expect(await resolvePublicTrialLoginCustomer({ entry: entry!, name: "既有會員", phone })).toMatchObject({ status: "resolved" });
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: customer.id } })).lineUserId).toBeNull();
   });
 
   it("LINE trial booking: the chat entry and LINE Login are joined at booking, without a separate notification step", async () => {

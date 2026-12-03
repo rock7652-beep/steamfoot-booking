@@ -9,9 +9,9 @@ const PROVIDER_LABELS: Record<string, string> = {
 };
 
 const PROVIDER_NOTIFICATION_LABELS: Record<string, string> = {
-  LINE: "LINE 數位管家",
-  MESSENGER: "Messenger 數位管家",
-  INSTAGRAM: "Instagram 數位管家",
+  LINE: "LINE 自動回覆",
+  MESSENGER: "Messenger 自動回覆",
+  INSTAGRAM: "Instagram 自動回覆",
   WEB: "官網表單",
 };
 

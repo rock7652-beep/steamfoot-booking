@@ -45,3 +45,19 @@ it("keeps other sections' drafts when a save returns newer data, and resyncs aft
   expect(details("服務方式").textContent).not.toContain("未儲存");
   await act(async () => root.unmount());
 });
+
+it("a course store sees and saves only the course capabilities; saved steamfoot choices stay unchanged", async () => {
+  const { AI_BUTLER_CAPABILITIES, STORE_AI_MODULE_CAPABILITIES } = await import("@/lib/ai-butler-settings");
+  const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
+  const saved = { ...base, capabilities: { ...base.capabilities, cancel_booking: true } };
+  await act(async () => root.render(createElement(AiButlerWorkspace, { storeId: "s1", module: "course", initial: { settings: saved, updatedAt: null }, dutyContext: duty, lineConnected: false, trialToday: { turns: 0, limit: 50, estimatedMicros: 0 } })));
+  const section = host.querySelector<HTMLDetailsElement>('details[aria-label="工作權限"]')!;
+  expect(section.textContent).not.toContain("店務操作");
+  const switches = [...section.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')].map((i) => i.getAttribute("aria-label"));
+  expect(switches).toEqual(AI_BUTLER_CAPABILITIES.filter((c) => STORE_AI_MODULE_CAPABILITIES.course.includes(c.key)).map((c) => c.label));
+  expect(section.querySelector("fieldset")).toBeNull(); // no late-cancel policy for a module without booking work
+  action.mockResolvedValueOnce({ success: true, data: { updatedAt: "2026-11-30T01:00:00.000Z", settings: saved } });
+  await act(async () => [...section.querySelectorAll("button")].find((b) => b.textContent === "儲存")!.click());
+  expect(action.mock.lastCall![0].value.capabilities).toMatchObject({ cancel_booking: true });
+  await act(async () => root.unmount());
+});

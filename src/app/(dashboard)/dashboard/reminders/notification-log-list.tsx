@@ -5,7 +5,7 @@ const labels: Record<string, string> = {
   SAME_DAY_BOOKING_CREATED: "當日新預約",
   PUBLIC_TRIAL_BOOKING_CREATED: "新體驗預約",
   VIP_INTEREST: "VIP 續購需求",
-  DIGITAL_BUTLER_LEAD_CREATED: "數位管家新名單",
+  DIGITAL_BUTLER_LEAD_CREATED: "LINE 自動回覆新名單",
   HUMAN_SUPPORT_REQUESTED: "要求真人客服",
   HUMAN_SUPPORT_FINAL_REMINDER: "真人客服未接手",
   TRANSFER_PENDING_CONFIRMATION: "待確認付款",

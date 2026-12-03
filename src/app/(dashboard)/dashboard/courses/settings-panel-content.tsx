@@ -21,5 +21,6 @@ async function Content({ panel, query }: { panel: string; query?: string }) {
     case "care": { const { default: Page } = await import("../growth/page"); return <Page searchParams={searchParams} />; }
     case "referral": { const { default: Page } = await import("../settings/referral-share/page"); return <Page />; }
     case "butler": { const { default: Page } = await import("../settings/digital-butler/page"); return <Page />; }
+    case "ai": { const { default: Page } = await import("../settings/ai-butler/page"); return <Page />; }
   }
 }

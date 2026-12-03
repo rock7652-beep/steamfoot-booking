@@ -43,10 +43,6 @@ const bindLineToCustomerInStoreMock = vi.fn();
 const probeStoreLineRecipientMock = vi.fn();
 const captureStoreMemberConnectionMock = vi.fn();
 const completePhoneLineRebindMock = vi.fn<(...args: unknown[]) => Promise<"not_requested" | "linked" | "conflict">>().mockResolvedValue("not_requested");
-const isTrustedLineRecipientMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
-const memberBridgeLinkForChatMock = vi.hoisted(() => vi.fn(async (..._args: unknown[]): Promise<string | null> => null));
-vi.mock("@/server/services/line-link-trust", () => ({ isTrustedLineRecipient: (...args: unknown[]) => isTrustedLineRecipientMock(...args) }));
-vi.mock("@/server/services/line-link-bridge", () => ({ memberBridgeLinkForChat: (...args: unknown[]) => memberBridgeLinkForChatMock(...args) }));
 vi.mock("@/server/services/phone-line-rebind", () => ({ completePhoneLineRebind: (...args: unknown[]) => completePhoneLineRebindMock(...args) }));
 vi.mock("@/server/services/store-member-connection", () => ({ captureStoreMemberConnection: (...args: unknown[]) => captureStoreMemberConnectionMock(...args), connectionReplyText: async (result: string) => result === "pending" ? "已收到電話，請門市核對本人後確認；尚未完成綁定。" : "資料需要確認" }));
 const captureLineRebindCandidateMock = vi.fn();
@@ -593,7 +589,7 @@ describe("LINE webhook store-aware signature and reply", () => {
       [{ type: "text", text: "請問您想了解哪一項服務？",
         quickReply: { items: expect.arrayContaining([
           expect.objectContaining({ action: { type: "message", label: "聯絡真人", text: "真人客服" } }),
-          expect.objectContaining({ action: { type: "message", label: "結束數位管家", text: "結束" } }),
+          expect.objectContaining({ action: { type: "message", label: "結束自動回覆", text: "結束" } }),
         ]) },
       }],
     );
@@ -725,12 +721,9 @@ describe("LINE webhook store-aware signature and reply", () => {
     );
   });
 
-  it("phone binding is recorded as phone-only; a member whose LINE is unproven gets a one-time member link", async () => {
+  it("phone binding is recorded as phone-only and its reply carries no member link", async () => {
     mockPrisma.customer.findMany.mockResolvedValueOnce([{ id: "customer-hsinchu", userId: "member-user", lineUserId: null }]);
     mockPrisma.customer.updateMany.mockResolvedValueOnce({ count: 1 });
-    mockPrisma.customer.findUnique.mockResolvedValueOnce({ userId: "member-user", lineUserId: "U-hsinchu-store", lineLinkSource: "PHONE" });
-    isTrustedLineRecipientMock.mockResolvedValueOnce(false);
-    memberBridgeLinkForChatMock.mockResolvedValueOnce("https://liff.line.me/member?chat=one-time");
 
     const { POST } = await import("@/app/api/line/webhook/route");
     const res = await POST(postReq({
@@ -742,10 +735,9 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(res.status).toBe(200);
     expect(mockPrisma.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ lineUserId: "U-hsinchu-store", lineLinkStatus: "LINKED", lineLinkSource: "PHONE" }) }));
-    expect(memberBridgeLinkForChatMock).toHaveBeenCalledWith("store-hsinchu", "U-hsinchu-store");
     const text = (replyMessageMock.mock.calls.at(-1)![2] as Array<{ text: string }>)[0].text;
     expect(text).toContain("LINE 通知設定完成！");
-    expect(text).toContain("https://liff.line.me/member?chat=one-time");
+    expect(text).not.toContain("liff.line.me");
   });
 
   it("re-sending the phone from the same LINE never downgrades an existing trusted source", async () => {
@@ -759,7 +751,6 @@ describe("LINE webhook store-aware signature and reply", () => {
     }));
     expect(mockPrisma.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.not.objectContaining({ lineLinkSource: expect.anything() }) }));
-    expect(memberBridgeLinkForChatMock).not.toHaveBeenCalled();
   });
 
   it("rejects invalid per-store signatures before handling events", async () => {

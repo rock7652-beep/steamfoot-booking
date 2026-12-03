@@ -25,7 +25,7 @@ describe("Digital Butler LINE reply sanitation", () => {
         quickReply: { items: [
           ...quickReply.items,
           { type: "action", action: { type: "message", label: "聯絡真人", text: "真人客服" } },
-          { type: "action", action: { type: "message", label: "結束數位管家", text: "結束" } },
+          { type: "action", action: { type: "message", label: "結束自動回覆", text: "結束" } },
         ] },
       },
     ]);

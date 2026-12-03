@@ -229,11 +229,7 @@ export function LiffShell({
       // ── 3. /api/liff/exchange ──
       setState({ kind: "exchanging" });
       try {
-        const body = await measureLiffClientPhase("session_exchange", () => refreshLiffSession({
-          idToken, storeSlug,
-          // One-time entry from the store chat (different-Provider identity bridge).
-          ...(chatEntryFromUrl() ? { chatEntry: chatEntryFromUrl()! } : {}),
-        }));
+        const body = await measureLiffClientPhase("session_exchange", () => refreshLiffSession({ idToken, storeSlug }));
         if (cancelled) return;
 
         if (body.status === "session_created") {
@@ -767,7 +763,3 @@ function ChevronRightIcon() {
 
 // PR-E2b：DisabledCta 元件移除 — 3 顆 CTA (booking / myBookings / wallets) 已全部 wire。
 // 若未來新增 disabled CTA 需求，可從 git history 找回。
-
-function chatEntryFromUrl(): string | null {
-  try { return new URLSearchParams(window.location.search).get("chat"); } catch { return null; }
-}

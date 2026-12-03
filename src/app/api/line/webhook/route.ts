@@ -1,5 +1,3 @@
-import { isTrustedLineRecipient } from "@/server/services/line-link-trust";
-import { memberBridgeLinkForChat } from "@/server/services/line-link-bridge";
 import { resolveBookingLineEntry } from "@/server/services/booking-line-entry";
 import { bindStoreLineNotificationRecipient } from "@/server/services/store-line-notification-binding";
 import { handleMemberConnectionWebhook } from "@/server/services/store-member-connection-webhook";
@@ -868,18 +866,6 @@ async function handlePhoneBindingRequest(
 
   if (!replyToken) return;
 
-  // A verified member whose recipient is not yet proven to be them (phone-only
-  // binding, different LINE Provider) gets one link that joins the two once.
-  let bridgeUrl: string | null = null;
-  if (!lineIdentityOwnedByOtherCustomer && (result.status === "bound_existing" || result.status === "already_synced") && result.userId) {
-    try {
-      const row = await prisma.customer.findUnique({ where: { id: result.customerId }, select: { userId: true, lineUserId: true, lineLinkSource: true } });
-      if (row && row.lineUserId === lineUserId && !(await isTrustedLineRecipient(prisma, row))) {
-        bridgeUrl = await memberBridgeLinkForChat(storeId, lineUserId);
-      }
-    } catch { bridgeUrl = null; }
-  }
-
   // Notification success is not evidence of Login. Recovery guidance belongs
   // in the member portal, which verifies the actual Login identity and request.
   const text = lineIdentityOwnedByOtherCustomer
@@ -894,9 +880,7 @@ async function handlePhoneBindingRequest(
             ? "此顧客資料已綁定其他 LINE，如需變更請聯繫店長協助。"
             : "目前無法完成綁定，請稍後再試或聯繫店長協助。";
 
-  await replyMessage(storeId, replyToken, [{ type: "text", text: bridgeUrl
-    ? `${text}\n\n會員請點此確認一次本人，之後在聊天中也能查詢預約與方案（30 分鐘內有效）：\n${bridgeUrl}`
-    : text }]);
+  await replyMessage(storeId, replyToken, [{ type: "text", text }]);
 }
 
 // ============================================================

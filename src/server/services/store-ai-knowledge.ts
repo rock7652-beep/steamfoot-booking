@@ -7,10 +7,13 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { parseBusinessPeriods } from "@/lib/business-periods";
 import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { resolveCustomerBookingWindow } from "@/lib/shop-config";
+import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
+import { courseBookingWindowText } from "./store-ai-course-tools";
 import {
-  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, type AiButlerSettings,
+  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, STORE_AI_MODULE_CAPABILITIES, type AiButlerSettings, type StoreAiModule,
 } from "@/lib/ai-butler-settings";
+import { coursePrisma } from "@/lib/course-db";
+import { getConfiguredStoreLine } from "@/lib/store-line-config";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
@@ -27,7 +30,8 @@ const source = (id: string, title: string, text: string): BrandKnowledge => ({ i
  *  - the store's supplementary knowledge and its work permissions.
  * Never reads customers, bookings, wallets or transactions.
  */
-export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerSettings, database = prisma) {
+export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerSettings, database = prisma, module: StoreAiModule = "steamfoot",
+  course: typeof coursePrisma = coursePrisma) {
   const today = toLocalDateStr();
   const until = addTaiwanDuration(today, 30, "DAY");
   const [store, shop, hours, special, plans] = await Promise.all([
@@ -42,7 +46,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
       where: { storeId, date: { gte: dayRange(today).start, lte: dayRange(until).end } },
       orderBy: { date: "asc" }, take: 20,
     }),
-    database.servicePlan.findMany({
+    module !== "steamfoot" ? [] : database.servicePlan.findMany({
       // Customer-facing plans only: member-only or internal plans are never offered by the AI.
       where: { storeId, isActive: true, publicVisible: true }, orderBy: [{ sortOrder: "asc" }, { name: "asc" }], take: 30,
       select: { name: true, category: true, price: true, sessionCount: true, validityDays: true, description: true },
@@ -86,7 +90,8 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
       `${p.validityDays ? `，購買後 ${p.validityDays} 天內使用` : "，無使用期限"}${p.description ? `。${p.description}` : ""}`).join("\n")));
   }
 
-  if (shop) {
+  if (module === "course") sources.push(...await courseKnowledge(storeId, settings, database, course, shop));
+  else if (shop) {
     // Same window rule as the customer booking flow (bookableUntilDate / bookingOpensAt / rolling days).
     const now = new Date();
     const window = resolveCustomerBookingWindow(shop, now);
@@ -110,11 +115,12 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
 
   // This store's own official entries (never another store's): first-trial booking for
   // non-members, and the member entry that verifies LINE and links the member to this store.
-  const trialLiff = store?.slug ? resolvePublicTrialLiffConfig(store.slug)?.liffId : null;
-  const memberLiff = resolveCentralMemberLiffIdForStore(store?.slug);
+  const trialLiff = store?.slug && module === "steamfoot" ? resolvePublicTrialLiffConfig(store.slug)?.liffId : null;
+  // A course store's member entry is its own configured LINE (never another store's or the central steamfoot entry).
+  const memberLiff = module === "course" ? (store?.slug ? getConfiguredStoreLine(store.slug)?.liffId ?? null : null) : resolveCentralMemberLiffIdForStore(store?.slug);
   const entries = [
     trialLiff && shop?.trialEnabled ? `首次體驗預約（新顧客，不需先成為會員）：https://liff.line.me/${trialLiff}` : null,
-    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可直接預約、查詢方案）：https://liff.line.me/${memberLiff}` : null,
+    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可${module === "course" ? "預約課程、請假、查詢堂數" : "直接預約、查詢方案"}）：https://liff.line.me/${memberLiff}` : null,
   ].filter(Boolean);
   if (entries.length) sources.push(source("entries", "官方預約與會員入口", entries.join("\n")));
 
@@ -135,12 +141,43 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     if (text) sources.push(source(`note-${field.key}`, field.label, text));
   }
 
-  const allowed = AI_BUTLER_CAPABILITIES.filter((c) => settings.capabilities[c.key]).map((c) => c.label);
-  const denied = AI_BUTLER_CAPABILITIES.filter((c) => !settings.capabilities[c.key]).map((c) => c.label);
+  // Only what this module offers: a course store's AI never lists steamfoot booking work as authorized or not.
+  const offered = AI_BUTLER_CAPABILITIES.filter((c) => STORE_AI_MODULE_CAPABILITIES[module].includes(c.key));
+  const allowed = offered.filter((c) => settings.capabilities[c.key]).map((c) => c.label);
+  const denied = offered.filter((c) => !settings.capabilities[c.key]).map((c) => c.label);
   sources.push(source("capabilities", "AI 工作權限",
     `門市授權 AI 協助：${allowed.join("、") || "無"}。\n未授權，需交由門市人員：${denied.join("、") || "無"}。\n` +
+    (module === "course" ? "AI 不代為預約、請假、改期或取消課程：會員可在會員專區自行處理（依門市規則），其他情況轉達門市。\n" : "") +
     `一律由真人處理：${AI_BUTLER_ALWAYS_HUMAN.join("、")}。`));
 
   const version = createHash("sha256").update(JSON.stringify(sources)).digest("hex");
   return { version, sources, storeName: name };
+}
+
+/** Course plans and booking rules, from the same course settings the member portal and back office use. */
+async function courseKnowledge(storeId: string, settings: AiButlerSettings, database: typeof prisma, course: typeof coursePrisma,
+  shop: CustomerBookingWindowConfig | null) {
+  const music = !!(await database.storeFeatureEntitlement.findFirst({ where: { storeId, featureKey: "business.music", status: "ENABLED" }, select: { storeId: true } }));
+  const [plans, rule] = await Promise.all([
+    settings.capabilities.services ? course.coursePointPlan.findMany({
+      // Plans a customer may buy only (internal or staff-assigned plans are never offered by the AI).
+      where: { storeId, isActive: true, customerPurchasable: true, ...(music ? { unit: "SESSION" } : {}) },
+      orderBy: [{ price: "asc" }, { name: "asc" }], take: 30,
+      select: { name: true, unit: true, points: true, price: true, validDays: true },
+    }) : [],
+    course.courseBookingRule.findUnique({ where: { storeId },
+      select: { selfBookingEnabled: true, bookingLeadMinutes: true, selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: true } }),
+  ]);
+  const sources: BrandKnowledge[] = [];
+  if (plans.length) sources.push(source("plans", "課程方案與價格", plans.map((p) =>
+    // Music plans start their validity at the first lesson (course-portal confirmCoursePurchase), others at purchase.
+    `${p.name}：${ntd(p.price)}，${p.points} ${p.unit === "SESSION" ? "堂" : "點"}${p.validDays ? (music ? `，首堂上課起算 ${p.validDays} 天內使用` : `，購買後 ${p.validDays} 天內使用`) : ""}`).join("\n")));
+  const selfBooking = rule?.selfBookingEnabled ?? true, selfLeave = rule?.selfLeaveEnabled ?? true, selfReschedule = rule?.selfRescheduleEnabled ?? true;
+  sources.push(source("booking-rules", "課程預約規則", [
+    selfBooking ? `會員可在會員專區自行預約課程${rule?.bookingLeadMinutes ? `，需在開課前 ${rule.bookingLeadMinutes} 分鐘以前完成` : ""}。` : "門市目前未開放會員自行預約，課程由門市安排。",
+    selfBooking ? courseBookingWindowText(shop) : null,
+    selfLeave ? `會員可在會員專區自行請假${rule?.cancellationLeadMinutes ? `（開課前 ${rule.cancellationLeadMinutes} 分鐘以前）` : ""}。` : "門市未開放自行請假，請假需由門市處理。",
+    selfReschedule ? "會員可在會員專區自行改期。" : "門市未開放自行改期，改期需由門市處理。",
+  ].filter(Boolean).join("\n")));
+  return sources;
 }

@@ -1066,7 +1066,7 @@ export class DigitalButlerRuntime {
         if (config.contents && typeof config.contents === "object") {
           messages.push({
             type: "card",
-            altText: typeof config.altText === "string" ? config.altText : "數位管家訊息",
+            altText: typeof config.altText === "string" ? config.altText : "LINE 自動回覆訊息",
             payload: config.contents as Record<string, unknown>,
           });
         }
@@ -1153,7 +1153,7 @@ export class DigitalButlerRuntime {
         keyVersion: "v1",
       });
       const rawName = input.submittedAnswers.name;
-      const customerName = typeof rawName === "string" && rawName.trim() ? rawName.trim() : "數位管家顧客";
+      const customerName = typeof rawName === "string" && rawName.trim() ? rawName.trim() : "LINE 自動回覆顧客";
       const requestValue = input.submittedAnswers.requestType ?? input.submittedAnswers["request-type"];
       const requestType = requestValue && typeof requestValue === "object" && !Array.isArray(requestValue)
         ? String((requestValue as Record<string, unknown>).label ?? (requestValue as Record<string, unknown>).value ?? "未指定")

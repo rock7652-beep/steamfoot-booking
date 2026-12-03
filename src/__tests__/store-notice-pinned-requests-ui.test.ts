@@ -32,11 +32,10 @@ beforeEach(()=>{vi.clearAllMocks();Object.assign(globalThis,{IS_REACT_ACT_ENVIRO
  host=document.createElement('div');document.body.append(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
 
-it('the order is most urgent first: over 24 hours, then 待處理 before 處理中, then the longest waiting', ()=>{
- const now=Date.parse('2030-01-10T12:00:00Z');
+it('the order is 待處理 before 處理中, the most recent first within each (an old request is not moved up)', ()=>{
  const list=[request('a','A','x','IN_PROGRESS','2030-01-10T10:00:00Z'),request('b','B','x','PENDING','2030-01-10T11:00:00Z'),
   request('c','C','x','IN_PROGRESS','2030-01-08T00:00:00Z'),request('d','D','x','PENDING','2030-01-10T09:00:00Z'),request('e','E','x','PENDING','2030-01-09T00:00:00Z')];
- expect(sortOpenRequests(list,now).map(r=>r.id)).toEqual(['e','c','d','b','a']);
+ expect(sortOpenRequests(list).map(r=>r.id)).toEqual(['b','d','e','a','c']);
 });
 
 it('with many general notices, open requests stay pinned at the top with their count; general notices keep their own list and paging', async()=>{

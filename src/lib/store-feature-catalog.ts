@@ -58,11 +58,11 @@ export const MANAGEABLE_STORE_FEATURES: StoreFeatureCatalogItem[] = [
     // Full single-store trials include Digital Butler; paid plans still
     // require an explicit HQ grant. Conversation activation remains separate.
     key: FEATURES.DIGITAL_BUTLER,
-    label: "數位管家",
+    label: "LINE 自動回覆",
     module: "顧客",
-    description: "LINE 與 Messenger 數位管家對話、名單與真人客服交接。",
+    description: "LINE 與 Messenger 自動回覆對話、名單與真人客服交接。",
   },
-  { key: FEATURES.AI_BUTLER, label: "AI 數位管家", module: "顧客", description: "獨立 AI 產品，不隨 SaaS 方案或體驗版開通，須總部單獨開通；未開通的店家 SaaS 功能完全不受影響。開通後由門市設定開關、服務時間、服務方式、工作權限與門市知識。隱藏或鎖定停止 AI 服務，保留設定。與「數位管家」名單流程分開。" },
+  { key: FEATURES.AI_BUTLER, label: "AI 數位管家", module: "顧客", description: "獨立 AI 產品，不隨 SaaS 方案或體驗版開通，須總部單獨開通；未開通的店家 SaaS 功能完全不受影響。開通後由門市設定開關、服務時間、服務方式、工作權限與門市知識。隱藏或鎖定停止 AI 服務，保留設定。與「LINE 自動回覆」名單流程分開。" },
   {
     key: FEATURES.CUSTOMER_CARE,
     label: "顧客經營",

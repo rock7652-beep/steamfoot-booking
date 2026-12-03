@@ -125,8 +125,8 @@ export function storeAiMemoryTools(input: { storeId: string; customer: StoreAiCu
     description: "常約時段／同行人數／稱呼／溝通方式" };
   return [{
     name: "remember_preference",
-    description: "記住會員的一項穩定偏好（不記健康、付款、證件、他人資料）。提議時先呼叫（customerAgreed=false）再詢問；顧客下一則同意才以相同內容 customerAgreed=true 呼叫；"
-      + "顧客拒絕提議時呼叫 declined=true。更正已記住的項目直接以新內容 customerAgreed=true 呼叫。",
+    description: "記住會員的一項穩定偏好（不記健康、付款、證件、他人資料）。提議時先以 customerAgreed=false 呼叫再詢問；顧客下一則同意才以相同內容 customerAgreed=true 呼叫，"
+      + "拒絕時 declined=true。更正已記住的項目直接以新內容 customerAgreed=true 呼叫。",
     parameters: { type: "object", additionalProperties: false, required: ["key", "value", "customerAgreed", "declined"], properties: {
       key: keyParam,
       value: { type: "string", description: `${VALUE_MAX} 字內，如「平日晚上 7 點後」` },

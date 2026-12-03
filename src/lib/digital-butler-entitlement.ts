@@ -25,6 +25,6 @@ export async function requireDigitalButlerConversationActivation(
     select: { digitalButlerEnabled: true },
   });
   if (!store?.digitalButlerEnabled) {
-    throw new AppError("FORBIDDEN", "數位管家目前未啟用");
+    throw new AppError("FORBIDDEN", "LINE 自動回覆目前未啟用");
   }
 }

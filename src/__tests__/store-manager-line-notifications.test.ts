@@ -198,10 +198,10 @@ describe("store manager LINE notifications", () => {
     });
 
     expect(messages[0]).toMatchObject({
-      text: expect.stringContaining("來源：Messenger 數位管家"),
+      text: expect.stringContaining("來源：Messenger 自動回覆"),
     });
     expect(messages[0]).not.toMatchObject({
-      text: expect.stringContaining("來源：LINE 數位管家"),
+      text: expect.stringContaining("來源：LINE 自動回覆"),
     });
     expect(messages[0]).toMatchObject({
       text: expect.stringContaining("需求：請店家聯絡"),

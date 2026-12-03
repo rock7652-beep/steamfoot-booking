@@ -69,6 +69,37 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
     if (!parts.length) return creditText ? `您目前沒有可使用的方案堂數；${creditText}` : "您目前沒有可使用的方案堂數";
     return `您的方案：${parts.join("；")}${creditText ? `；${creditText}` : ""}`;
   },
+  // Course module (P1, read-only).
+  get_course_schedule: (r) => {
+    if (r.error || !isDate(r.date) || !Array.isArray(r.classes)) return null;
+    const classes = r.classes.map(obj).filter((c): c is Result => !!c && isTime(c.time) && typeof c.name === "string");
+    if (!classes.length) return `${day(r.date)}沒有開放會員預約的課程`;
+    const shown = classes.slice(0, 8).map((c) => `${c.time} ${String(c.name).slice(0, 20)}`
+      + (c.stopped === true ? "（停課）" : count(c.seatsLeft) !== null ? (c.seatsLeft === 0 ? "（額滿）" : `（剩 ${c.seatsLeft} 位）`) : ""));
+    const notOpen = classes.some((c) => c.notOpenYet === true) ? "（尚未開放會員預約）" : "";
+    return `${day(r.date)}的課程${notOpen}：${shown.join("、")}${classes.length > shown.length ? ` 等 ${classes.length} 堂` : ""}`;
+  },
+  get_my_course_bookings: (r) => {
+    if (!Array.isArray(r.bookings)) return null;
+    const rows = r.bookings.map(obj).filter((b): b is Result => !!b && isDate(b.date) && isTime(b.time));
+    if (!rows.length) return "您查詢期間內沒有排定的課程";
+    const shown = rows.slice(0, 5).map((b) => `${at(b.date, b.time)}${typeof b.className === "string" ? ` ${b.className.slice(0, 20)}` : ""}`
+      + (typeof b.learner === "string" ? `（${b.learner.slice(0, 10)}）` : ""));
+    // A truncated lookup is never presented as the whole schedule.
+    const tail = r.more === true ? "；之後還有其他課程"
+      : rows.length > shown.length ? ` 等 ${rows.length} 筆` : "";
+    return `您的課程：${shown.join("、")}${tail}`;
+  },
+  get_my_course_balance: (r) => {
+    if (!Array.isArray(r.cards)) return null;
+    const cards = r.cards.map(obj).filter((c): c is Result => !!c && typeof c.plan === "string" && count(c.available) !== null
+      && (c.unit === "堂" || c.unit === "點"));
+    if (!cards.length) return "您目前沒有有效的課程方案";
+    return `您的課程方案：${cards.slice(0, 4).map((c) => `「${c.plan}」可用 ${c.available} ${c.unit}`
+      + (count(c.heldForUpcomingClasses) ? `（另有 ${c.heldForUpcomingClasses} ${c.unit}保留給接下來的課）` : "")
+      + (fullDate(c.expiryDate) ? `，使用期限至 ${fullDate(c.expiryDate)}` : c.expiryDate === "無期限" ? "，無使用期限"
+        : typeof c.expiryDate === "string" && /^首堂上課起算 \d{1,4} 天$/.test(c.expiryDate) ? `，使用期限${c.expiryDate}` : "")).join("；")}`;
+  },
   report_cannot_attend: (r) => {
     const when = at(r.date, r.time);
     // A makeup booking marked no-show never issues another makeup credit: the generic policy text would say it
@@ -106,7 +137,8 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
     return notified(r, when && count(r.moving) ? `${r.moving} 位想改到 ${when}` : null)
       ?? awaiting(r, when && count(r.moving) ? `${r.moving} 位改到 ${when}，` : null);
   },
-  request_human_support: (r) => (r.handedOver === true ? "已幫您轉給門市人員，門市人員會接手這段對話" : null),
+  request_human_support: (r) => (r.handedOver === true ? "已幫您轉給門市人員，門市人員會接手這段對話"
+    : r.requestRecorded === true ? "已把您的需求轉給門市人員，門市會再與您聯繫（目前尚未確認結果）" : null),
   relay_customer_request: (r) => (r.requestRecorded === true ? "已把您的需求轉給門市，門市確認後會再與您聯繫（目前尚未確認結果）" : null),
   // D long-term memory: stated only from the tool's own saved / deleted result (a proposal awaiting consent says nothing).
   remember_preference: (r) => (r.saved === true && typeof r.label === "string" && typeof r.value === "string"
@@ -179,6 +211,7 @@ export function completedStoreWork(calls: { name: string; text: string }[]): Par
       if (r.requestRecorded === true && r.alreadyRecorded !== true && r.updated !== true) add("request_relayed");
     } else if (call.name === "request_human_support") {
       if (r.handedOver === true && r.alreadyWaiting !== true) add("human_handoff");
+      else if (r.requestRecorded === true && r.alreadyRecorded !== true) add("request_relayed");
     } else if (r.managerNotified === true) add("manager_notified");
   }
   return done;

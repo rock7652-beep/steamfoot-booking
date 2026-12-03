@@ -5,6 +5,7 @@ import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({read:vi.fn(),manager:vi.fn(),transaction:vi.fn(),rule:vi.fn(),query:vi.fn(),permission:vi.fn(),audit:vi.fn()}));
 vi.mock("@/lib/course-db",()=>({coursePrisma:{courseBookingRule:{findUnique:m.rule},$queryRaw:m.query}}));
 vi.mock("@/lib/permissions",()=>({checkPermission:m.permission}));
+vi.mock("@/server/services/store-customer-request-notices",()=>({readCustomerRequestNoticeState:async()=>({open:[],done:[]})}));
 vi.mock("@/server/services/course-access",()=>({courseManagerRead:m.read,courseManager:m.manager,courseTransaction:m.transaction}));
 vi.mock("@/server/services/operation-audit-outbox",()=>({enqueueOperationAudit:m.audit}));
 import {loadCombinedCourseStoreNotices,markAllCourseStoreNotices,loadCourseDigitalManagerNotices,markCourseDigitalManagerNotice} from "@/server/actions/course-digital-manager-notices";

@@ -1,4 +1,3 @@
-import { isTrustedLineRecipient } from "./line-link-trust";
 import "server-only";
 import { createHmac } from "node:crypto";
 import { lineText } from "@/lib/line-plain-text";
@@ -9,7 +8,7 @@ import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
-import { getStoreIndustryModule } from "@/lib/industry-module-server";
+import { readStoreAiModule, resolveStoreAiLineMember } from "./store-ai-module";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
@@ -62,7 +61,7 @@ export async function storeAiLineGate(storeId: string, env: BrandAiEnv, database
   if (env.BRAND_AI_ENABLED !== "1" || !env.OPENAI_API_KEY?.trim()) return null;
   if (isSystemLineDeliveryPaused() || isPreviewExternalIntegrationBlocked()) return null;
   if (!(await hasStoreFeature(storeId, FEATURES.AI_BUTLER))) return null;
-  if ((await getStoreIndustryModule(storeId)) !== "steamfoot") return null;
+  if (!(await readStoreAiModule(storeId))) return null;
   const { settings } = await readAiButlerSettings(storeId, database);
   if (!settings.enabled) return null;
   const today = toLocalDateStr();
@@ -189,15 +188,9 @@ export async function handleStoreAiLineText(input: {
   }
 
   const store = await database.store.findUnique({ where: { id: storeId }, select: { slug: true } });
-  if (!store) return "NOT_SERVING";
-  const recipient = await database.customer.findFirst({
-    where: { storeId, lineUserId, lineLinkStatus: "LINKED", mergedIntoCustomerId: null },
-    select: { id: true, userId: true, name: true, lineUserId: true, lineLinkSource: true },
-  });
-  // Only a recipient proven to be this person identifies the customer; a
-  // phone-only or unrecorded binding gets no personal data or member tools.
-  const customer = recipient && await isTrustedLineRecipient(database, recipient)
-    ? { id: recipient.id, userId: recipient.userId, name: recipient.name } : null;
+  const aiModule = await readStoreAiModule(storeId);
+  if (!store || !aiModule) return "NOT_SERVING";
+  const customer = await resolveStoreAiLineMember(storeId, aiModule, lineUserId, database);
 
   // Any customer can ask for a person: the same support case, notification and AI pause as the flow's 「真人客服」.
   const channel = input.channel;
@@ -210,6 +203,16 @@ export async function handleStoreAiLineText(input: {
     run: async () => {
       const outcome = await handoff({ storeId, provider: "LINE", channelAccountId: channel.channelAccountId, senderId: lineUserId,
         messageId: channel.messageId, occurredAt: channel.occurredAt, text, webhookEventId });
+      // A course store without the online support desk: the request still reaches a person, as a customer need in the
+      // course reminder center plus the manager's LINE notice (the AI keeps serving meanwhile).
+      if (outcome === "NO_SUPPORT_CHANNEL" && aiModule === "course") {
+        const relayed = await relayCustomerRequest({ storeId, storeSlug: store.slug, lineUserId, ...requester, category: "OTHER",
+          summary: `顧客希望由門市人員聯繫：${(input.image ? "（傳來一張圖片）" : text).slice(0, 150)}`, preferredDate: null, people: null,
+          updatesRequestId: null, database, notify: input.notify }).catch(() => null);
+        return { text: JSON.stringify(relayed?.requestRecorded
+          ? { handedOver: false, requestRecorded: true, alreadyRecorded: relayed.alreadyRecorded === true, note: "已轉給門市人員，門市會再與顧客聯繫；目前仍由你回覆" }
+          : { handedOver: false, reason: "暫時無法轉接，請提供門市電話" }) };
+      }
       return { text: JSON.stringify(outcome === "OPENED" || outcome === "ALREADY_OPEN"
         ? { handedOver: true, alreadyWaiting: outcome === "ALREADY_OPEN", note: "門市人員會接手這段對話" }
         : { handedOver: false, reason: outcome === "NO_SUPPORT_CHANNEL" ? "門市尚未開放線上真人客服，請提供門市電話或營業時間" : "暫時無法轉接，請提供門市電話" }) };
@@ -229,14 +232,14 @@ export async function handleStoreAiLineText(input: {
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   channelTools.push({
     name: "relay_customer_request",
-    description: "把顧客需要門市處理、但你無法用其他工具或已核准資訊完成的需求記錄給門市：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（包括顧客表達不滿）、其他要門市確認的事。顧客沒有明確要求真人對話時，用此工具而不是真人客服。只記錄，不承諾結果。能自己完成的（查詢資訊、首次體驗或會員入口、會員預約與異動）不要用。一般寒暄、感謝不要用。顧客只是詢問資訊（時間、地點、公休、價格、活動內容）時依資料回答，不要用此工具；資料不一致時也不要用，除非顧客要求門市回覆他。同一件需求的補充或變更，帶 updatesRequestId（見「顧客的需求與處理狀態」中尚未結案的需求）更新原需求；已結案的需求與不同需求不要帶。",
+    description: "記錄顧客需要門市處理、你無法用其他工具或核准資訊完成的需求：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（含表達不滿）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。寒暄、感謝、單純詢問資訊（含資料不一致，除非顧客要門市回覆他）不要用。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
-        category: { type: "string", enum: categories, description: "EVENT_SIGNUP 活動報名、PROMOTION 優惠詢問、SPECIAL_REQUEST 特殊需求、REFUND_OR_COMPLAINT 退費或客訴、OTHER 其他" },
-        summary: { type: "string", maxLength: 200, description: "給門市看的一句話需求摘要，含顧客說的關鍵細節（活動名稱、日期、時間等），不加入顧客沒說的內容" },
+        category: { type: "string", enum: categories, description: "依序為活動報名／優惠詢問／特殊需求／退費或客訴／其他" },
+        summary: { type: "string", maxLength: 200, description: "給門市的一句話摘要，含顧客說的關鍵細節（活動名稱、日期、時間），不加入顧客沒說的內容" },
         preferredDate: { type: ["string", "null"], description: "顧客提到的日期 YYYY-MM-DD；沒有就 null" },
         people: { type: ["integer", "null"], description: "顧客提到的人數；沒有就 null" },
-        updatesRequestId: { type: ["string", "null"], description: "同一件需求的補充或變更時，填原需求的 requestId；新需求填 null" },
+        updatesRequestId: { type: ["string", "null"], description: "原需求的 requestId；新需求 null" },
       },
       required: ["category", "summary", "preferredDate", "people", "updatesRequestId"] },
     sourceId: "tool-customer-request",
@@ -300,12 +303,14 @@ export async function handleStoreAiLineText(input: {
     result = await runStoreAiTrial({
       onClaimed: () => { loading.pending = startLoading({ storeId }, lineUserId).catch((): LineLoadingResult => ({ started: false, reason: "network_error" })); },
       channelTools, contextSources,
-      storeId, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
+      storeId, module: aiModule, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
       customerLimit: { key: scopeKey, ...aiOperatingPolicy(env).customerHourly },
       ...(prepare ? { prepare, imageLimit: imageDaily } : {}),
-      unverifiedNote: "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。",
+      unverifiedNote: aiModule === "course"
+        ? "尚未連結本店會員的 LINE 顧客：可一般諮詢課程、課表與方案；既有會員可由會員專區驗證 LINE 並連結本店會員後查詢自己的課程預約與剩餘堂數（見「官方預約與會員入口」）；需要真人時可轉交門市。"
+        : "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。",
       ...(customer ? { customer: {
         customer: { customerId: customer.id, userId: customer.userId, name: customer.name },
         session: state.session, storeSlug: store.slug, notify: input.notify,

@@ -118,12 +118,12 @@ export function storeAiBookingTools(input: {
     reason: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內的異動之後無法免費取消，請顧客確認後再執行` }) });
   const loginRequired = () => ({ text: JSON.stringify({ executed: false, error: "MEMBER_LOGIN_REQUIRED",
     reason: "此會員尚未建立本店登入帳號，請顧客由會員專區預約或聯繫門市" }) });
-  const confirmParam = { type: "boolean", description: "顧客已明確提出需求或告知事實（例如有人不能來、要改時間）且內容完整時為 true，直接執行；只是詢問「如果……會怎樣」時為 false（只預覽）。轉達店長不需要顧客再確認。" };
+  const confirmParam = { type: "boolean", description: "需求明確完整時 true（直接執行）；只詢問「如果……會怎樣」時 false（只預覽）" };
 
   if (caps.create_booking) {
     tools.push({
       name: "book_appointment",
-      description: "為這位已驗證會員在本門市建立新預約（使用方案堂數，補課券優先）。需求明確時 confirm=true 直接建立；系統若回報 needsCustomerConfirmation，告知顧客並在顧客確認後再以 confirm=true 建立。",
+      description: "建立新預約（使用方案堂數，補課券優先）。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: {
@@ -194,7 +194,7 @@ export function storeAiBookingTools(input: {
     tools.push({
       name: "reschedule_booking",
       ...afterBookingLookup,
-      description: "將這位已驗證會員的某筆整筆預約改到新的日期時段（依門市改期規則）。bookingId 由查詢本人預約取得。需求明確時 confirm=true 直接改期；系統若回報 needsCustomerConfirmation，告知顧客並在顧客確認後再執行。只移動其中幾位時改用 move_some_people。",
+      description: "把整筆預約改到新的日期時段（依門市改期規則）。只移動其中幾位改用 move_some_people。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: {
@@ -265,7 +265,7 @@ export function storeAiBookingTools(input: {
     tools.push({
       name: "change_booking_people",
       ...afterBookingLookup,
-      description: "調整這位已驗證會員某筆預約的人數（增加或減少同行者，各使用 1 堂方案）。需求明確時 confirm=true 直接執行。部分同行者改到其他時段時不要用本工具，改用 move_some_people（一次完成，不會只做一半）。",
+      description: "調整預約人數（增減同行者，各使用 1 堂方案）。部分同行者改到其他時段改用 move_some_people。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: {
@@ -348,7 +348,7 @@ export function storeAiBookingTools(input: {
     tools.push({
       name: "move_some_people",
       ...afterBookingLookup,
-      description: "把這位已驗證會員某筆預約中的部分人數改到另一個日期時段（例如兩位中一位維持、一位改時段）。一次完成：新時段建立、原預約人數減少、已保留的堂數一起移過去；任何一步不成立時原預約完全不變。需求明確時 confirm=true 直接執行。",
+      description: "把預約中的部分人數改到另一個日期時段（例如兩位中一位改時段）。一次完成；任何一步不成立時原預約完全不變。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: {
