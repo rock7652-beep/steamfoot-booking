@@ -467,3 +467,17 @@ it.skipIf(!enabled)("門市提醒減法: open requests stay pinned above many ge
   expect(pushed.filter((p) => p.type !== "CUSTOMER_REQUEST")).toEqual([]);
   expect(asked).toHaveLength(3);
 });
+
+it.skipIf(!enabled)("a requester who becomes a verified member keeps the same need, now attached to their customer record", async () => {
+  await seed();
+  const base = { storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-guest"), lineUserId: "U-guest", notify: notify as never };
+  const first = await relayCustomerRequest({ ...base, category: "OTHER", summary: "會員無法登入，想預約 12/4 15:00", preferredDate: "2026-12-04" });
+  if (!first.requestRecorded) throw Error("not recorded");
+  expect(await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } })).toMatchObject({ customerId: null });
+  const customer = await prisma.customer.findFirstOrThrow({ where: { storeId: STORE } });
+  const updated = await relayCustomerRequest({ ...base, member: { customerId: customer.id, userId: null, name: customer.name },
+    category: "OTHER", summary: "已綁定 LINE 通知，仍想預約 12/4 15:00", preferredDate: "2026-12-04", updatesRequestId: first.requestId });
+  expect(updated).toMatchObject({ requestRecorded: true, updated: true });
+  expect(await prisma.storeCustomerRequest.count()).toBe(1);
+  expect(await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } })).toMatchObject({ customerId: customer.id, revision: 1 });
+});

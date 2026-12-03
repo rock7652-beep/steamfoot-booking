@@ -49,6 +49,12 @@ import { storeAiTools } from "./store-ai-tools";
 import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
+
+/** Identity state, written once: a store member recognised by their bound LINE notification who has no member
+ * login account yet. The AI can look up their bookings but cannot book for them; what it can do instead is a fact. */
+export const STORE_AI_NOTIFICATION_ONLY_MEMBER = "已綁定本店 LINE 通知的會員，但尚未完成會員登入連結：可查詢本人預約與權益，不能代為預約或異動。"
+  + "想預約或異動時，沿用對話中已確認的日期、時間與人數，用轉達顧客需求記錄或更新原需求，由門市確認；"
+  + "完成登入連結的方法是開啟會員專區送出資料後按「用 LINE 傳送確認碼」，在這個聊天室送出即可，不需重新註冊。顧客說已試過仍無法登入時，不再重複提供連結。會員：";
 import { listStoreAiDeclinedKeys, listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
@@ -218,13 +224,16 @@ export async function runStoreAiTrial(input: {
     ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
     ...(input.channelTools ?? []),
-    ...(verified ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+    // Booking changes run as the member's own login account. A member known only by the store's LINE
+    // notification (no login account yet) is not offered tools that would only refuse (see 對話對象).
+    ...(verified?.customer.userId ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
     ...(verified && memories ? storeAiMemoryTools({ storeId, customer: verified.customer, session: verified.session, database,
       previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "" }) : []),
   ];
   const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
-    text: verified ? `已驗證的本店會員：${verified.customer.name}。` : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
+    text: verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`)
+      : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
     // Shown only when there is something remembered (an empty memory costs nothing in the request).
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "" }] : []),
     ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "" }))];

@@ -228,7 +228,7 @@ function ProfileRow({ settings, pending, error, save, savedVersion }: { settings
   return (
     <ReminderSettingRow title="服務方式" description={`智能適應${settings.styleNote ? "・已補充說明" : ""}`} action="修改" pending={pending} error={error} dirty={dirty} resetToken={savedVersion}>
       <div className="flex flex-col gap-3 text-sm">
-        <p className="text-earth-600">AI 依門市特色、顧客需求與對話情境自行調整語氣與說明方式，不需另外選擇固定風格。</p>
+        <p className="text-earth-600">AI 依門市特色、顧客需求與對話情境自行調整語氣與說明方式，不需另外選擇固定風格。名稱用於 AI 自我介紹與試聊；補充說明是回覆語氣與服務方式的參考，不會改變門市資料、預約規則或工作權限。</p>
         <Field label={`數位管家名稱（最多 ${AI_BUTLER_NAME_MAX} 字）`}>
           <input value={name} maxLength={AI_BUTLER_NAME_MAX} placeholder={AI_BUTLER_DEFAULT_NAME} onChange={(e) => setName(e.target.value)} className={input} />
         </Field>
