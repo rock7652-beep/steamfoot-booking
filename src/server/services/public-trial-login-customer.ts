@@ -70,7 +70,7 @@ export async function resolvePublicTrialLoginCustomer(input: {
       // trusted source. No name/phone shortcut; a phone-only binding is not proof.
       if (candidate && (candidate.mergedIntoCustomerId || candidate.identityLinks.length ||
           (candidate.userId ? candidate.userId !== account?.userId :
-            !notificationId || candidate.lineUserId !== notificationId ||
+            !notificationId || chatProven || candidate.lineUserId !== notificationId ||
             !isTrustedLineLinkSource(candidate.lineLinkSource)))) return { status: "conflict" as const };
       // Join the proven notification id only when no other record in this store
       // already receives it; otherwise the booking proceeds without it.

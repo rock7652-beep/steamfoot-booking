@@ -149,6 +149,15 @@ function migrationTriggerStatements(): string[] {
     expect(await activateVerifiedNotificationMember({ storeId: "store", lineUserId: strangerUid })).toBe("review");
   });
 
+  it("an existing record is never adopted through a chat link, even when its recipient is trusted", async () => {
+    await db!.customer.create({ data: { storeId: "store", name: "門市顧客", phone: "0990000508", lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "STAFF" } });
+    const login = await createTrialBookingChatLink({ storeId: "store", channel: "LINE", chatIdentity: strangerUid,
+      verifiedLogin: { channelId: resolveCentralMemberLineLoginChannelId(), lineUserId: strangerUid }, notificationVerified: false, notificationLineUserId: messagingUid });
+    const entry = await resolveTrialBookingChatLink(new URL(login.url).searchParams.get("entry")!);
+    expect((await resolvePublicTrialLoginCustomer({ entry: entry!, name: "門市顧客", phone: "0990000508" })).status).toBe("conflict");
+    expect(await db!.user.count({ where: { role: "CUSTOMER" } })).toBe(0);
+  });
+
   it("a record bound only by phone is never adopted by a trial login, even from the same chat", async () => {
     await db!.customer.create({ data: { storeId: "store", name: "門市顧客", phone: "0990000504", lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" } });
     const login = await createTrialBookingChatLink({ storeId: "store", channel: "LINE", chatIdentity: loginUid,
