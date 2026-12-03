@@ -6,7 +6,7 @@ const FALLBACK_QUICK_REPLY_CARRIER = "請選擇：";
 const ACTIVE_REPLY_OUTCOMES = new Set(["WAITING_INPUT", "VALIDATION_FAILED", "INFORMATION_ANSWERED"]);
 const ESCAPE_QUICK_REPLIES: NonNullable<LineTextMessage["quickReply"]>["items"] = [
   { type: "action", action: { type: "message", label: "聯絡真人", text: "真人客服" } },
-  { type: "action", action: { type: "message", label: "結束數位管家", text: "結束" } },
+  { type: "action", action: { type: "message", label: "結束自動回覆", text: "結束" } },
 ];
 
 export type DigitalButlerReplyDiagnostics = {

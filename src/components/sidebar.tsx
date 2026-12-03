@@ -151,7 +151,7 @@ export const STORE_ADMIN_NAV: NavItem[] = [
   },
   {
     href: "/dashboard/digital-butler/leads",
-    label: "數位管家名單",
+    label: "LINE 自動回覆名單",
     permission: "customer.read",
     requiredFeature: FEATURES.DIGITAL_BUTLER,
     icon: (

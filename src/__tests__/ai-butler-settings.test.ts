@@ -29,12 +29,15 @@ it.each([
   expect(await getStoreFeaturePresentation("store-a", FEATURES.AI_BUTLER)).toBe(presentation);
 });
 
-it("defaults to off, 24h once enabled, adaptive style and read-only work", () => {
+it("defaults to off, 24h once enabled, adaptive style, lookups and reversible booking help", () => {
   const d = defaultAiButlerSettings();
   expect(d.enabled).toBe(false);
   expect(d.serviceHours).toEqual({ mode: "ALWAYS", custom: [] });
   expect(d.capabilities.services && d.capabilities.availability && d.capabilities.own_bookings).toBe(true);
-  expect(d.capabilities.create_booking || d.capabilities.cancel_booking || d.capabilities.no_show_makeup).toBe(false);
+  expect(d.capabilities.own_entitlements).toBe(true);
+  expect(d.capabilities.create_booking && d.capabilities.reschedule_booking && d.capabilities.cancel_booking).toBe(true);
+  expect(d.capabilities.no_show_makeup || d.capabilities.late_arrival).toBe(false);
+  expect(d.lateCancelPolicy).toBe("NOTIFY_MANAGER");
 });
 
 it("validates and normalises submitted settings", () => {
@@ -84,4 +87,14 @@ it("defaults the human handoff to manual resume and validates the idle minutes",
   expect(() => parseAiButlerSettings({ humanHandoff: { resume: "AUTO", idleMinutes: 1.5 } })).toThrow("INVALID_IDLE_MINUTES");
   // Stored form lives in the capabilities column.
   expect(parseAiButlerSettings({ capabilities: { human_handoff_resume: "AUTO", human_handoff_idle_minutes: 60 } }).humanHandoff).toEqual({ resume: "AUTO", idleMinutes: 60 });
+});
+
+it("a module offers only its own capabilities: unsupported ones are off for the turn, supported ones keep the store's choice", async () => {
+  const { storeAiModuleOf, storeAiModuleSettings, STORE_AI_MODULE_CAPABILITIES, AI_BUTLER_CAPABILITIES } = await import("@/lib/ai-butler-settings");
+  expect([storeAiModuleOf("steamfoot"), storeAiModuleOf("course"), storeAiModuleOf("beauty"), storeAiModuleOf("spa"), storeAiModuleOf(null)]).toEqual(["steamfoot", "course", null, null, null]);
+  const all = { ...defaultAiButlerSettings(), capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, true])) as ReturnType<typeof defaultAiButlerSettings>["capabilities"] };
+  const course = storeAiModuleSettings(all, "course");
+  expect(Object.entries(course.capabilities).filter(([, on]) => on).map(([k]) => k).sort()).toEqual([...STORE_AI_MODULE_CAPABILITIES.course].sort());
+  expect(storeAiModuleSettings({ ...all, capabilities: { ...all.capabilities, availability: false } }, "course").capabilities.availability).toBe(false);
+  expect(storeAiModuleSettings(all, "steamfoot")).toEqual(all);
 });

@@ -77,9 +77,12 @@ async function readCourseSharedHub({view, panel, panelQuery}:{view:CourseHubView
     const subscriptionReferral=canSubscriptionReferral?{...await settingsStep("read_subscription",()=>readStoreSubscriptionReferralCode(storeId)),storeId,canCreate:!readOnly}:undefined;
     // Direct panel queries must not render protected server content for a hidden/locked
     // feature, an unauthorized account or a read-only store view.
+    const canAiButler = !readOnly && await checkPermission(user.role,user.staffId,"business_hours.manage");
     const featurePanelAllowed = panel === "addons" ? canAddOns : panel === "reminders" ? !readOnly && canEdit && lineReminder
       : panel === "referral" ? !readOnly && canPayment && referralShare
       : panel === "butler" ? !readOnly && canPayment && digitalButler
+      // The AI page itself rechecks the module, permission and HIDDEN/LOCKED state.
+      : panel === "ai" ? canAiButler
       : true;
     body = (<>
       {!readOnly&&["OWNER","ADMIN"].includes(user.role)&&<CourseSetupGuide storeId={storeId} key={`setup:${storeId}`} manual {...await settingsStep("read_setup", () => getCourseSetup(storeId,user.id))} localSections/>}
@@ -93,6 +96,7 @@ async function readCourseSharedHub({view, panel, panelQuery}:{view:CourseHubView
         panelContent={featurePanelAllowed ? <CourseSettingsPanelContent panel={panel} query={panelQuery} /> : null}
         key={`settings:${storeId}`}
         canDigitalButler={canPayment && !readOnly}
+        canAiButler={canAiButler}
         canReferralShare={canPayment && !readOnly}
         canUnassignedPlans={canPlans && await checkPermission(user.role,user.staffId,"customer.read")}
         subscriptionSummary={canPayment ? subscriptionSummary : undefined}

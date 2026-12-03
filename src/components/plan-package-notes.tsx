@@ -16,7 +16,7 @@ export function PlanPackageNotes() {
       <ul className="mt-2 list-disc space-y-1 pl-5">
         <li>基本版：資料匯出／現金抽屜<strong>免費 2 選 1</strong>；另一項需要時再加購。</li>
         <li>專業版：顧客經營、分析、現金抽屜、資料匯出內含；健康追蹤／月結管理／課程候補<strong>免費 3 選 1</strong>，超出名額才需額外加購。</li>
-        <li>展店版：總部適用工具與經營功能內含；加購商品內含；加做項目、進銷存、工單及數位管家除外。分店仍依各自購買的方案開通；數位管家需個別確認開通。</li>
+        <li>展店版：總部適用工具與經營功能內含；加購商品內含；加做項目、進銷存、工單及 LINE 自動回覆除外。分店仍依各自購買的方案開通；LINE 自動回覆需個別確認開通。</li>
       </ul>
       <p className="mt-2">免費任選可之後再決定，由總部協助開通；額度內選配不另收費。已內含的功能不重複收費，各門市保留獨立開關。</p>
       <details className="mt-3 border-t border-earth-100 pt-2">

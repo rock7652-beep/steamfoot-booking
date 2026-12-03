@@ -113,7 +113,7 @@ describe("actual HQ shell rendering", () => {
       }
     }
     expect(html.indexOf(music ? "收費方式" : "方案管理")).toBeLessThan(html.indexOf("人員管理"));
-    expect(html).not.toContain("數位管家名單</span>");
+    expect(html).not.toContain("LINE 自動回覆名單</span>");
     expect(html).toContain('aria-label="預覽工具"');
   });
   it.each([false, true])("orders course management by first-store setup (music=%s)", music => {

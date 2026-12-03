@@ -130,7 +130,7 @@ export function storeAiCustomerTools(input: {
   if (caps.own_bookings) {
     tools.push({
       name: "get_my_bookings",
-      description: "查詢這位已驗證會員在本門市接下來的預約（今天起 60 天內、尚未完成的）。要改期、取消、調整人數、告知無法前來或轉達預約異動時先呼叫；查詢後才提供這些工具。",
+      description: "查詢本人接下來 60 天內尚未完成的預約。改期、取消、調整人數、無法前來或轉達異動前先呼叫，之後才提供這些工具。",
       parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
       sourceId: "tool-my-bookings",
       kind: "query",
@@ -158,7 +158,7 @@ export function storeAiCustomerTools(input: {
   if (caps.own_entitlements) {
     tools.push({
       name: "get_my_entitlements",
-      description: "查詢這位已驗證會員在本門市的有效方案、剩餘堂數與可用補課券。",
+      description: "查詢本人的有效方案、剩餘堂數與可用補課券。",
       parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
       sourceId: "tool-my-entitlements",
       kind: "query",
@@ -190,11 +190,11 @@ export function storeAiCustomerTools(input: {
     tools.push({
       name: "report_cannot_attend",
       ...afterBookingLookup,
-      description: "顧客表示某筆預約無法前來或要取消時使用，處理方式依門市規則決定。people 為無法前來的人數（全部無法前來時填原預約人數）。需求明確時 confirm=true：免費取消或通知店長會直接執行；若會扣堂或發券，系統回報 needsCustomerConfirmation，告知顧客處理方式，顧客確認後再以 confirm=true 執行。只有部分同行者無法前來時，開始前 12 小時內會交由店長處理。confirm=false 只查詢處理方式。",
+      description: "顧客某筆預約無法前來或要取消時使用，處理方式依門市規則（免費取消、通知店長，或需顧客確認的扣堂／發券）。people 為無法前來人數（全部時填原人數）；只有部分同行者且開始前 12 小時內時交由店長。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: { bookingId: { type: "string" }, people: { type: "integer", minimum: 1, maximum: 4, description: "無法前來的人數" },
-          confirm: { type: "boolean", description: "顧客告知無法前來時為 true；只是詢問「如果……會怎樣」時為 false。轉達店長不需要顧客再確認；會扣堂或發券時系統會另外要求確認。" } },
+          confirm: { type: "boolean", description: "顧客告知無法前來時 true；只詢問「如果……會怎樣」時 false（只查詢處理方式）" } },
         required: ["bookingId", "people", "confirm"],
       },
       sourceId: "tool-booking-change",
@@ -289,7 +289,7 @@ export function storeAiCustomerTools(input: {
     tools.push({
       name: "request_booking_change",
       ...afterBookingLookup,
-      description: "顧客想調整某筆預約，但沒有可直接執行的工具時使用（例如增減人數、同行者分開改期或取消、部分同行者未到）。把顧客的需求整理成一句話通知店長決定，不會變更預約；店長確認後由門市回覆顧客。",
+      description: "想調整預約但沒有可直接執行的工具時（例如增減人數、同行者分開改期或取消、部分同行者未到），把需求整理成一句話通知店長決定；不會變更預約，由門市回覆顧客。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: { bookingId: { type: "string" }, request: { type: "string", maxLength: 200, description: "顧客的需求摘要" } },
@@ -318,7 +318,7 @@ export function storeAiCustomerTools(input: {
   if (caps.late_arrival) {
     tools.push({
       name: "report_late_arrival",
-      description: "顧客告知今天的預約會晚到時使用：通知門市預計晚到時間，不變更預約、不扣堂。bookingId 可留空，系統會使用顧客今天唯一的有效預約。",
+      description: "顧客告知今天的預約會晚到時，通知門市預計晚到時間；不變更預約、不扣堂。bookingId 可留空，系統使用今天唯一的有效預約。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: { bookingId: { type: "string", description: "今天的預約；不確定時留空字串" }, minutesLate: { type: "integer", minimum: 1, maximum: 180 } },

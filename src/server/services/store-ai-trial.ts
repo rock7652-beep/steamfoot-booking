@@ -46,6 +46,8 @@ export const IMAGE_LIMIT_ERROR = "IMAGE_DAILY_LIMIT";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
+import { storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
+import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
@@ -60,6 +62,8 @@ import type { notifyStoreManagerOnLine } from "./store-manager-line-notification
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
 
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
+const RECENT_LATEST_CHARS = 500;
+const RECENT_EARLIER_CHARS = 250;
 export type TrialTurn = { speaker: "user" | "assistant"; text: string };
 
 /** Per-store daily cap on trial turns (each turn is at most two model calls). */
@@ -98,6 +102,8 @@ async function todayUsage(storeId: string, database: typeof prisma) {
  */
 export async function runStoreAiTrial(input: {
   storeId: string; actorUserId: string; message: string; recent: TrialTurn[];
+  /** The store's AI module (read by the caller's gate): decides which knowledge and tools exist. */
+  module?: StoreAiModule;
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   /** A channel-verified customer (never set by the trial UI); enables the customer tools. */
   customer?: { customer: StoreAiCustomer; session: StoreAiSession; storeSlug: string; notify?: typeof notifyStoreManagerOnLine };
@@ -133,7 +139,12 @@ export async function runStoreAiTrial(input: {
   const { storeId, actorUserId, env = process.env, transport = fetch, database = prisma } = input;
   const message = input.message.normalize("NFC").trim();
   if (!message || message.length > STORE_AI_TRIAL_MESSAGE_MAX) throw new StoreAiTrialError(`訊息需為 1～${STORE_AI_TRIAL_MESSAGE_MAX} 字`);
-  const recent = input.recent.slice(-6).map((t) => ({ speaker: t.speaker, text: t.text.slice(0, 500) }));
+  // Minimum necessary context (AI Core Framework): the latest exchange stays whole for references such as
+  // "the second slot"; earlier turns keep their first 250 characters, marked so the model knows they are cut.
+  const recent = input.recent.slice(-6).map((t, i, all) => {
+    const cap = i >= all.length - 2 ? RECENT_LATEST_CHARS : RECENT_EARLIER_CHARS;
+    return { speaker: t.speaker, text: t.text.length > cap ? `${t.text.slice(0, cap)}…` : t.text };
+  });
   // Deployment-level AI emergency stop applies to every AI product on the shared core.
   if (env.BRAND_AI_ENABLED !== "1" || !env.OPENAI_API_KEY?.trim()) throw new StoreAiTrialError("AI 服務目前停用，暫時無法試聊");
 
@@ -203,8 +214,10 @@ export async function runStoreAiTrial(input: {
   input.onClaimed?.();
   // Failures inside prepare are its own to handle (it returns a fallback source); a throw still ends the turn safely.
   const prepared = input.prepare ? await input.prepare() : null;
-  const { settings } = await readAiButlerSettings(storeId, database);
-  const built = await buildStoreAiKnowledge(storeId, settings, database);
+  const aiModule = input.module ?? "steamfoot";
+  // Capabilities this module does not offer are off for this turn, whatever was saved (never offered, never claimed).
+  const settings = storeAiModuleSettings((await readAiButlerSettings(storeId, database)).settings, aiModule);
+  const built = await buildStoreAiKnowledge(storeId, settings, database, aiModule);
   // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
   const onDemand = splitStoreKnowledge(built.sources);
   const knowledge = { ...built, sources: onDemand.sources };
@@ -218,15 +231,17 @@ export async function runStoreAiTrial(input: {
   }) : null;
   if (verified && memories?.length) await touchStoreAiMemories(storeId, verified.customer.customerId, database).catch(() => undefined);
   const declinedKeys = verified && memories ? await listStoreAiDeclinedKeys(storeId, verified.customer.customerId, database).catch(() => []) : [];
+  const course = aiModule === "course";
   const tools = [
     ...onDemand.tools,
-    ...storeAiTools(storeId, settings),
-    ...(verified ? storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
-      session: verified.session, database, notify: verified.notify }) : []),
+    ...(course ? storeAiCourseTools(storeId, settings, { database }) : storeAiTools(storeId, settings)),
+    ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database })
+      : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+        session: verified.session, database, notify: verified.notify })) : []),
     ...(input.channelTools ?? []),
     // Booking changes run as the member's own login account. A member known only by the store's LINE
     // notification (no login account yet) is not offered tools that would only refuse (see 對話對象).
-    ...(verified?.customer.userId ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+    ...(verified && !course && verified.customer.userId ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
     ...(verified && memories ? storeAiMemoryTools({ storeId, customer: verified.customer, session: verified.session, database,
       previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "" }) : []),

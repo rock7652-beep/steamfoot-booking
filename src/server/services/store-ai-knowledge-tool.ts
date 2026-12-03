@@ -31,7 +31,7 @@ export function splitStoreKnowledge(sources: BrandKnowledge[], budget = RESIDENT
       deferred.map((s) => `- ${s.id}：${s.title}（${hint(s.text)}）`).join("\n") };
   const tool: AiDialogueTool = {
     name: STORE_KNOWLEDGE_TOOL,
-    description: "取得本門市未直接列出的資料（見「可查詢的門市資料」），例如服務介紹、體驗常見問題、門市公告。回答這些主題前先取得，可一次取得多項。",
+    description: "取得「可查詢的門市資料」列出的主題內容（服務介紹、體驗常見問題、門市公告等）；回答這些主題前先取得，可一次取多項。",
     parameters: { type: "object", additionalProperties: false, required: ["topics"],
       properties: { topics: { type: "array", minItems: 1, maxItems: deferred.length, items: { type: "string", enum: deferred.map((s) => s.id) } } } },
     sourceId: "tool-store-knowledge",

@@ -5,7 +5,7 @@ import { NotificationSwitch } from "@/components/admin/notification-switch";
 import { DashboardLink } from "@/components/dashboard-link";
 import { ReminderSettingRow, ReminderSettingsList, ReminderSettingsScope, closeReminderRow } from "@/components/admin/reminder-settings-list";
 import {
-  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_LATE_CANCEL_POLICIES,
+  AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_LATE_CANCEL_POLICIES, STORE_AI_MODULE_CAPABILITIES, type StoreAiModule,
   AI_BUTLER_HANDOFF_IDLE_MAX, AI_BUTLER_HANDOFF_IDLE_MIN, AI_BUTLER_HANDOFF_IDLE_PRESETS, AI_BUTLER_DEFAULT_NAME, AI_BUTLER_HOURS_LABEL, AI_BUTLER_KNOWLEDGE_FIELDS,
   AI_BUTLER_KNOWLEDGE_MAX, AI_BUTLER_NAME_MAX, AI_BUTLER_STYLE_MAX,
   describeAiButlerHours, isAiButlerOnDuty,
@@ -23,9 +23,11 @@ const input = `${inline} w-full`;
 const primary = "min-h-11 rounded-lg bg-primary-600 px-4 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-60";
 const secondary = "min-h-11 rounded-lg border border-earth-300 px-4 text-sm text-earth-700 hover:bg-earth-50";
 
-export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected, trialToday }: {
-  storeId: string; initial: AiButlerSettingsSnapshot; dutyContext: DutyContext; lineConnected: boolean; trialToday: TrialToday;
+export function AiButlerWorkspace({ storeId, module = "steamfoot", initial, dutyContext, lineConnected, trialToday }: {
+  storeId: string; module?: StoreAiModule; initial: AiButlerSettingsSnapshot; dutyContext: DutyContext; lineConnected: boolean; trialToday: TrialToday;
 }) {
+  // Only what this module can do is shown; saved choices for the rest stay unchanged.
+  const offered = AI_BUTLER_CAPABILITIES.filter((c) => STORE_AI_MODULE_CAPABILITIES[module].includes(c.key));
   const [snapshot, setSnapshot] = useState(initial);
   const [pending, setPending] = useState<Section | null>(null);
   const [errors, setErrors] = useState<Partial<Record<Section, string>>>({});
@@ -52,8 +54,8 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
   };
 
   const onDuty = isAiButlerOnDuty({ settings: s, ...dutyContext });
-  const readCount = AI_BUTLER_CAPABILITIES.filter((c) => c.kind === "read" && s.capabilities[c.key]).length;
-  const writeCount = AI_BUTLER_CAPABILITIES.filter((c) => c.kind === "write" && s.capabilities[c.key]).length;
+  const readCount = offered.filter((c) => c.kind === "read" && s.capabilities[c.key]).length;
+  const writeCount = offered.filter((c) => c.kind === "write" && s.capabilities[c.key]).length;
   const knowledgeCount = Object.keys(s.knowledge).length;
 
   return (
@@ -82,9 +84,9 @@ export function AiButlerWorkspace({ storeId, initial, dutyContext, lineConnected
         <ReminderSettingsList label="AI 數位管家設定">
           <HoursRow settings={s} pending={pending === "serviceHours"} error={errors.serviceHours} save={save} savedVersion={saved.serviceHours} />
           <ProfileRow settings={s} pending={pending === "profile"} error={errors.profile} save={save} savedVersion={saved.profile} />
-          <ReminderSettingRow title="工作權限" description={`查詢 ${readCount} 項・店務操作 ${writeCount} 項`} action="修改"
+          <ReminderSettingRow title="工作權限" description={offered.some((c) => c.kind === "write") ? `查詢 ${readCount} 項・店務操作 ${writeCount} 項` : `查詢 ${readCount} 項`} action="修改"
             pending={pending === "capabilities"} error={errors.capabilities} resetToken={saved.capabilities}>
-            <CapabilitiesEditor savedVersion={saved.capabilities} settings={s} pending={pending === "capabilities"} onSave={(value, done) => save("capabilities", value, done)} />
+            <CapabilitiesEditor offered={offered} savedVersion={saved.capabilities} settings={s} pending={pending === "capabilities"} onSave={(value, done) => save("capabilities", value, done)} />
           </ReminderSettingRow>
           <ReminderSettingRow title="門市知識" description={`沿用門市營運資料${knowledgeCount ? `・補充 ${knowledgeCount} 項` : ""}`} action="修改"
             pending={pending === "knowledge"} error={errors.knowledge} resetToken={saved.knowledge}>
@@ -179,12 +181,12 @@ function HandoffRow({ settings, pending, error, save, savedVersion }: { settings
   return (
     <ReminderSettingRow title="真人接手" description={summary} action="修改" pending={pending} error={error} dirty={dirty} resetToken={savedVersion}>
       <div className="flex flex-col gap-3 text-sm">
-        <p className="text-earth-600">顧客透過數位管家要求真人客服後，AI 只暫停這位顧客，不影響其他顧客。恢復後仍依開關、服務時間與工作權限運作。</p>
+        <p className="text-earth-600">顧客要求真人客服後，AI 只暫停這位顧客，不影響其他顧客。恢復後仍依開關、服務時間與工作權限運作。</p>
         <fieldset className="flex flex-col gap-1">
           <legend className="sr-only">恢復方式</legend>
           <label className="flex min-h-11 items-center gap-2">
             <input type="radio" name="handoff-resume" checked={draft.resume === "MANUAL"} onChange={() => setDraft({ ...draft, resume: "MANUAL" })} />
-            手動恢復：在「數位管家名單」把這位顧客的真人客服案件結案後恢復
+            手動恢復：在「LINE 自動回覆名單」把這位顧客的真人客服案件結案後恢復
           </label>
           <label className="flex min-h-11 items-center gap-2">
             <input type="radio" name="handoff-resume" checked={draft.resume === "AUTO"} onChange={() => setDraft({ ...draft, resume: "AUTO" })} />
@@ -208,7 +210,7 @@ function HandoffRow({ settings, pending, error, save, savedVersion }: { settings
               <span className="text-earth-600">分鐘（{AI_BUTLER_HANDOFF_IDLE_MIN}～{AI_BUTLER_HANDOFF_IDLE_MAX}）</span>
             </label>
             <p className="text-earth-500">
-              尚未有人處理的案件不會因逾時恢復；需在數位管家名單標記「聯繫中」或記錄聯繫後才開始計時，顧客每傳新訊息就重新計時。
+              尚未有人處理的案件不會因逾時恢復；需在 LINE 自動回覆名單標記「聯繫中」或記錄聯繫後才開始計時，顧客每傳新訊息就重新計時。
               在 LINE 官方帳號後台直接回覆顧客，系統無法偵測，不會延後計時。
             </p>
           </div>
@@ -229,7 +231,7 @@ function ProfileRow({ settings, pending, error, save, savedVersion }: { settings
     <ReminderSettingRow title="服務方式" description={`智能適應${settings.styleNote ? "・已補充說明" : ""}`} action="修改" pending={pending} error={error} dirty={dirty} resetToken={savedVersion}>
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-earth-600">AI 依門市特色、顧客需求與對話情境自行調整語氣與說明方式，不需另外選擇固定風格。名稱用於 AI 自我介紹與試聊；補充說明是回覆語氣與服務方式的參考，不會改變門市資料、預約規則或工作權限。</p>
-        <Field label={`數位管家名稱（最多 ${AI_BUTLER_NAME_MAX} 字）`}>
+        <Field label={`AI 數位管家名稱（最多 ${AI_BUTLER_NAME_MAX} 字）`}>
           <input value={name} maxLength={AI_BUTLER_NAME_MAX} placeholder={AI_BUTLER_DEFAULT_NAME} onChange={(e) => setName(e.target.value)} className={input} />
         </Field>
         <Field label={`補充說明（選填，最多 ${AI_BUTLER_STYLE_MAX} 字）`}>
@@ -243,14 +245,14 @@ function ProfileRow({ settings, pending, error, save, savedVersion }: { settings
   );
 }
 
-function CapabilitiesEditor({ settings, pending, onSave, savedVersion }: { settings: AiButlerSettings; pending: boolean; onSave: (v: Pick<AiButlerSettings, "capabilities" | "lateCancelPolicy">, done: () => void) => void; savedVersion: number }) {
+function CapabilitiesEditor({ offered, settings, pending, onSave, savedVersion }: { offered: typeof AI_BUTLER_CAPABILITIES[number][]; settings: AiButlerSettings; pending: boolean; onSave: (v: Pick<AiButlerSettings, "capabilities" | "lateCancelPolicy">, done: () => void) => void; savedVersion: number }) {
   const [draft, setDraft] = useSectionDraft({ capabilities: settings.capabilities, lateCancelPolicy: settings.lateCancelPolicy }, savedVersion);
   const caps = draft.capabilities;
   const setCaps = (capabilities: AiButlerSettings["capabilities"]) => setDraft({ ...draft, capabilities });
   const group = (kind: "read" | "write", title: string) => (
     <div>
       <p className="mb-1 font-medium text-earth-800">{title}</p>
-      {AI_BUTLER_CAPABILITIES.filter((c) => c.kind === kind).map((c) => (
+      {offered.filter((c) => c.kind === kind).map((c) => (
         <label key={c.key} className="flex min-h-11 items-center justify-between gap-3 border-b border-earth-100">
           <span className="text-earth-800">{c.label}</span>
           <NotificationSwitch aria-label={c.label} checked={caps[c.key]} onChange={(e) => setCaps({ ...caps, [c.key]: e.target.checked })} />
@@ -262,8 +264,8 @@ function CapabilitiesEditor({ settings, pending, onSave, savedVersion }: { setti
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-earth-500">工作能力將逐步開放；開放前不會執行，開放後依此授權，並由系統核對顧客身分、門市規則與即時狀態。</p>
       {group("read", "查詢")}
-      {group("write", "店務操作（預設關閉）")}
-      <fieldset className="flex flex-col gap-1">
+      {offered.some((c) => c.kind === "write") && group("write", "店務操作")}
+      {offered.some((c) => c.key === "cancel_booking") && <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 font-medium text-earth-800">臨時無法前來（超過自行取消期限）</legend>
         {AI_BUTLER_LATE_CANCEL_POLICIES.map((p) => (
           <label key={p.key} className="flex min-h-11 items-center gap-2">
@@ -272,7 +274,7 @@ function CapabilitiesEditor({ settings, pending, onSave, savedVersion }: { setti
           </label>
         ))}
         <p className="text-earth-500">期限內由 AI 依「協助取消預約」權限處理；超過期限後依此選擇。扣堂與發券需同時開啟「依門市規則處理未到與補課券」；補課預約未到不會再發補課券。處理後即時通知店長。</p>
-      </fieldset>
+      </fieldset>}
       <p className="text-earth-600">一律交由真人：{AI_BUTLER_ALWAYS_HUMAN.join("、")}。</p>
       <Actions pending={pending} onSave={() => onSave(draft, () => undefined)} />
     </div>

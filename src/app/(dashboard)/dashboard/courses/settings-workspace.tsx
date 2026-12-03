@@ -58,7 +58,7 @@ export type CourseSettingsWorkspaceProps = {
   canEdit: boolean; canPayment: boolean; canStaff: boolean; canPlans: boolean;
   canTrial?: boolean; canHours?: boolean; canDutyRead?: boolean; canDutyManage?: boolean; canReminders?: boolean; canCare?: boolean;
   // Destination permissions only; HQ feature presentation comes from the shared provider.
-  canDigitalButler?: boolean; canReferralShare?: boolean; canUnassignedPlans?: boolean; subscriptionSummary?: string;
+  canDigitalButler?: boolean; canAiButler?: boolean; canReferralShare?: boolean; canUnassignedPlans?: boolean; subscriptionSummary?: string;
   subscriptionReferral?:{storeId:string;code:string|null;available:boolean;readError:boolean;canCreate:boolean};
   bookingOpensAt?: string | null; bookingWindowDays?: number; bookableUntilDate?: string | null; dutyEnabled?: boolean;
   trialEnabled?: boolean; trialPrice?: number; usageMetrics?: UsageMetric[];
@@ -125,6 +125,7 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
   const reminderState = useFeaturePresentation(FEATURES.LINE_REMINDER);
   const referralState = useFeaturePresentation(FEATURES.REFERRAL_SHARE);
   const butlerState = useFeaturePresentation(FEATURES.DIGITAL_BUTLER);
+  const aiState = useFeaturePresentation(FEATURES.AI_BUTLER);
   type SectionRow={id:string;values:CourseSettingsSectionInput|TrialSettings};
   const sources=useMemo<SectionRow[]>(()=>[
     {id:"personnel",values:{section:"personnel",personnelLabel:personnel.label}},
@@ -153,6 +154,7 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
   const featurePanelAllowed = panel === "reminders" ? props.canUnassignedPlans || (props.canReminders && reminderState !== "HIDDEN" && reminderState !== "LOCKED")
     : panel === "referral" ? props.canReferralShare && referralState !== "HIDDEN" && referralState !== "LOCKED"
     : panel === "butler" ? props.canDigitalButler && butlerState !== "HIDDEN" && butlerState !== "LOCKED"
+    : panel === "ai" ? props.canAiButler && aiState !== "HIDDEN"
     : true;
   const [status, setStatus] = useState<Record<string, { dirty: boolean; pending: boolean }>>({});
   const [leaveHref, setLeaveHref] = useState<string | null>(null);
@@ -284,18 +286,20 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
 /** Same notification rows and feature/permission presentation for every module. */
 export function CourseNotificationSettings(props:CourseSettingsWorkspaceProps&{backendControl?:ReactNode;labels?:ReactNode;careSummary?:string;links?:{reminders?:string;care?:string;referral?:string;butler?:string}}){
  const personnelText = useCoursePersonnelText();
- const reminderState=useFeaturePresentation(FEATURES.LINE_REMINDER),referralState=useFeaturePresentation(FEATURES.REFERRAL_SHARE),butlerState=useFeaturePresentation(FEATURES.DIGITAL_BUTLER);
+ const reminderState=useFeaturePresentation(FEATURES.LINE_REMINDER),referralState=useFeaturePresentation(FEATURES.REFERRAL_SHARE),butlerState=useFeaturePresentation(FEATURES.DIGITAL_BUTLER),aiState=useFeaturePresentation(FEATURES.AI_BUTLER);
   const hasNotificationEntries = props.canUnassignedPlans || props.canCare
     || (props.canReminders && reminderState !== "HIDDEN")
     || (props.canReferralShare && referralState !== "HIDDEN")
-    || (props.canDigitalButler && butlerState !== "HIDDEN");
+    || (props.canDigitalButler && butlerState !== "HIDDEN")
+    || (props.canAiButler && aiState !== "HIDDEN");
  return <>
         <p className="px-4 py-3 text-sm text-earth-600">門市小鈴噹持續接收營運通知；提示音可在小鈴噹內調整。</p>
         {props.labels??<CustomerLabelsSettings />}
         {props.canUnassignedPlans ? <Row title="提醒管理" summary={personnelText(courseDisplayText("顧客待辦・顧客提醒・教師通知・發送紀錄", !!props.music))} action="管理" href={props.links?.reminders??"/dashboard/courses/reminders?tab=manager"} /> : props.canReminders && <FeatureEntry feature={FEATURES.LINE_REMINDER} label="提醒管理"><Row title="提醒管理" summary={personnelText(courseDisplayText("顧客提醒・人員通知・教練通知・發送紀錄", !!props.music))} action="管理" href={props.links?.reminders??"/dashboard/courses/reminders?tab=customer"} /></FeatureEntry>}
         {props.canCare && <Row title="顧客關懷" summary={props.careSummary??"生日・未回課・方案關懷"} action="查看" href={props.links?.care??"/dashboard/growth"} />}
         {props.canReferralShare && <FeatureEntry feature={FEATURES.REFERRAL_SHARE} label="推薦分享"><Row title="推薦分享" summary="已開通" action="編輯" href={props.links?.referral??"/dashboard/settings/referral-share"} /></FeatureEntry>}
-        {props.canDigitalButler && <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="數位管家"><Row title="數位管家" summary="已開通" action="管理" href={props.links?.butler??"/dashboard/settings/digital-butler"} /></FeatureEntry>}
+        {props.canDigitalButler && <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="LINE 自動回覆"><Row title="LINE 自動回覆" summary="已開通" action="管理" href={props.links?.butler??"/dashboard/settings/digital-butler"} /></FeatureEntry>}
+        {props.canAiButler && <FeatureEntry feature={FEATURES.AI_BUTLER} label="AI 數位管家"><Row title="AI 數位管家" summary="開關、服務時間、工作權限與門市知識" action="設定" href="/dashboard/settings/ai-butler" /></FeatureEntry>}
         {!hasNotificationEntries && <p className="py-5 text-sm text-earth-500">目前沒有可使用的通知設定，請聯絡有權限的管理者。</p>}
  </>;
 }

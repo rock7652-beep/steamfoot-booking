@@ -28,18 +28,44 @@ export const AI_BUTLER_HOURS_LABEL: Record<AiButlerHoursMode, string> = {
 };
 
 /** Capabilities the store may authorise. High-risk work is never listed here: always human. */
+/**
+ * defaultOn: stores that never saved their work permissions start with lookups and
+ * freely reversible booking help (new / reschedule / cancel within the store's rules)
+ * on (2026-12-03 user decision). Entitlement-affecting work stays off until the store
+ * opts in. Saved rows keep their own values.
+ */
 export const AI_BUTLER_CAPABILITIES = [
-  { key: "services", label: "查詢服務項目與價格", kind: "read" },
-  { key: "availability", label: "查詢可預約時間", kind: "read" },
-  { key: "own_bookings", label: "查詢顧客本人預約", kind: "read" },
-  { key: "own_entitlements", label: "查詢顧客本人有效方案與剩餘權益", kind: "read" },
-  { key: "create_booking", label: "協助新增預約", kind: "write" },
-  { key: "reschedule_booking", label: "協助預約改期", kind: "write" },
-  { key: "cancel_booking", label: "協助取消預約", kind: "write" },
-  { key: "no_show_makeup", label: "依門市規則處理未到與補課券", kind: "write" },
-  { key: "late_arrival", label: "處理顧客晚到", kind: "write" },
+  { key: "services", label: "查詢服務項目與價格", kind: "read", defaultOn: true },
+  { key: "availability", label: "查詢可預約時間", kind: "read", defaultOn: true },
+  { key: "own_bookings", label: "查詢顧客本人預約", kind: "read", defaultOn: true },
+  { key: "own_entitlements", label: "查詢顧客本人有效方案與剩餘權益", kind: "read", defaultOn: true },
+  { key: "create_booking", label: "協助新增預約", kind: "write", defaultOn: true },
+  { key: "reschedule_booking", label: "協助預約改期", kind: "write", defaultOn: true },
+  { key: "cancel_booking", label: "協助取消預約", kind: "write", defaultOn: true },
+  { key: "no_show_makeup", label: "依門市規則處理未到與補課券", kind: "write", defaultOn: false },
+  { key: "late_arrival", label: "處理顧客晚到", kind: "write", defaultOn: false },
 ] as const;
 export type AiButlerCapability = (typeof AI_BUTLER_CAPABILITIES)[number]["key"];
+/**
+ * Industry modules the store AI serves (one shared AI core; each module brings its own data and tools). A module
+ * offers only the capabilities it has tools for: the rest are never offered, listed or shown for that module, and
+ * the store's saved choices for them are kept unchanged. Cross-module P1 (2026-12-03): course stores get lookups.
+ */
+export type StoreAiModule = "steamfoot" | "course";
+export const STORE_AI_MODULE_CAPABILITIES: Record<StoreAiModule, readonly AiButlerCapability[]> = {
+  steamfoot: AI_BUTLER_CAPABILITIES.map((c) => c.key),
+  course: ["services", "availability", "own_bookings", "own_entitlements"],
+};
+/** The store AI module for an industry module id, or null when the store AI does not serve it yet. */
+export function storeAiModuleOf(industryModule: string | null | undefined): StoreAiModule | null {
+  return industryModule === "steamfoot" || industryModule === "course" ? industryModule : null;
+}
+/** The settings this module can act on: unsupported capabilities are off for this turn (never saved). */
+export function storeAiModuleSettings(settings: AiButlerSettings, module: StoreAiModule): AiButlerSettings {
+  const supported = new Set(STORE_AI_MODULE_CAPABILITIES[module]);
+  return { ...settings, capabilities: Object.fromEntries(Object.entries(settings.capabilities)
+    .map(([key, on]) => [key, on && supported.has(key as AiButlerCapability)])) as AiButlerSettings["capabilities"] };
+}
 export const AI_BUTLER_ALWAYS_HUMAN = ["退款", "金額調整", "例外發券", "任意修改會員權益"] as const;
 
 /**
@@ -96,7 +122,7 @@ export function defaultAiButlerSettings(): AiButlerSettings {
     assistantName: null,
     styleNote: null,
     serviceHours: { mode: "ALWAYS", custom: [] },
-    capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, c.kind === "read"])) as Record<AiButlerCapability, boolean>,
+    capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, c.defaultOn])) as Record<AiButlerCapability, boolean>,
     lateCancelPolicy: "NOTIFY_MANAGER",
     humanHandoff: { resume: "MANUAL", idleMinutes: 30 },
     knowledge: {},
