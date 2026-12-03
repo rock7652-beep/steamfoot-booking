@@ -43,6 +43,15 @@ it.each([
   expect(() => parseStoreDialogue(answer(text), sources, "")).toThrow(code);
 });
 
+it("does not read a date and time as a phone number, but still catches a phone number next to one", () => {
+  // Live run 2026-12-03: "2026-12-06 15:00" matched the phone pattern and a correct reschedule answer was rejected.
+  const slotsSource = { id: "tool-slots", title: "可預約時段", url: "", text: "2026-12-06 15:00\n2026-12-07 11:00" };
+  for (const text of ["可預約 2026-12-06 15:00 或 2026-12-07 11:00。", "2026/12/06 15:00 還有 2 位。"])
+    expect(parseStoreDialogue(answer(text, { sourceIds: ["tool-slots"] }), [...sources, slotsSource], "")).not.toBeNull();
+  for (const text of ["2026-12-06 請撥 0912345678。", "電話 +886 912 345 678", "02 2345 6789 詢問"])
+    expect(() => parseStoreDialogue(answer(text, { sourceIds: ["tool-slots"] }), [...sources, slotsSource], "")).toThrow("PRIVATE_DATA");
+});
+
 it("never keeps a source that did not back this answer (e.g. a tool that did not run) as evidence", () => {
   expect(parseStoreDialogue(answer("好的", { sourceIds: ["plan-BASIC", "plans"] }), sources, "")).toMatchObject({ sourceIds: ["plans"] });
   // Dropping it never lets an unbacked claim through.

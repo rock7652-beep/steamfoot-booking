@@ -143,7 +143,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
 
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
 const URL = /https?:\/\/[^\s)）」』]+/g;
-const PHONE = /(?:\+?886[-\s]?|0)\d(?:[-\s]?\d){7,9}/g;
+// Digit boundaries: a date and time such as "2026-12-06 15:00" is not a phone number.
+const PHONE = /(?<![\d+])(?:\+?886[-\s]?|0)\d(?:[-\s]?\d){7,9}(?!\d)/g;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 // Claims that a store operation already happened (the trial never executes any).
 const DONE_CLAIM = new RegExp([
