@@ -68,6 +68,12 @@ Development & Release Framework（2026-12-02 使用者確認）。目標：降�
 - 權限矩陣文件：`docs/role-permission-matrix.md`
 
 
+## 資料庫交易與連線池
+
+- 正式環境各 Prisma client 的連線池只有 1 條（`connection_limit=1`）。`prisma.$transaction`／`coursePrisma.$transaction`／`beautyTransaction` 內 **MUST** 只用該交易的 `tx` 讀寫；**禁止**在交易內呼叫同一 client 的外部實例（例如 `prisma.storeFeatureEntitlement.findFirst()`），或呼叫內部會使用外部 client 的 helper，否則會等待交易自己占用的連線直到 pool timeout（2026-12-03 方案提醒儲存 DB_CONNECTION）。
+- 權限、模組資格等前置檢查放在交易前；需在鎖內一致讀取的資料改傳 `tx`。另一個 client 在交易內寫入時，先確認不會等待本交易持有的鎖。
+- 不以加大 timeout 或連線數處理此類錯誤。交易流程變更須有真實 PostgreSQL、`connection_limit=1` 的回歸測試（例：`src/__tests__/course-plan-reminder-pool.pg.test.ts`），保留不得移除。
+
 ## 蒸管家 UI／Settings Framework
 
 凡涉及以下工作，開始前必須先閱讀 `docs/STEAMFOOT_UI_Settings_Framework.md`，並以該文件作為設計、開發與驗收基準：

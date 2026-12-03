@@ -344,3 +344,8 @@ jobs:
         run: npx prisma db push --skip-generate
       - name: Store AI work flow and official LINE on PostgreSQL
         run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts
+      - name: Plan reminder saves with one pooled connection (connection_limit=1)
+        env:
+          PLAN_REMINDER_POOL_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+          PLAN_REMINDER_LOCK_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+        run: npx vitest run --config vitest.pg.config.ts --no-file-parallelism src/__tests__/course-plan-reminder-pool.pg.test.ts src/__tests__/plan-reminder-store-lock.pg.test.ts

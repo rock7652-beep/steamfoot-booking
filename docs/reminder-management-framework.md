@@ -143,3 +143,13 @@
 4. 後續可清理：`src/lib/manager-notification-preview.ts` 與 `src/components/admin/plan-activation-card-preview.tsx` 現只供測試／QA 使用。
 
 **驗收（隔離合成資料，非正式站）**：`node scripts/qa/reminder-reduction-browser.mjs`，七個畫面（蒸足、運動、音樂、美業顧客通知，店長、教練、技師通知）×桌機 1366、iPad 橫向、iPad 直向、手機 390。修改前後開關數相同（蒸足 5、運動 2、音樂 2、美業 2、店長 9、教練 3、技師 2），固定預覽入口由 8／3／3／2／8／3／2 減為 4（皆為可編輯內容）／0／0／0／0／0／0，無水平溢位。
+
+## 9. 正式站修正：方案提醒儲存與手機儲存畫面（2026-12-03）
+
+**P1 儲存失敗（DB_CONNECTION）**：運動／音樂「管理方案」儲存交易已持有連線池唯一連線（正式 `connection_limit=1`），交易內的方案範圍查詢卻改用交易外的 `prisma.storeFeatureEntitlement.findFirst()`／`coursePrisma`，等待同一連線直到 pool timeout。修正為範圍查詢（音樂權限判斷＋方案 ID）以同一交易的 `tx` 讀取（`coursePlanScope(tx, storeId)`），不增加 timeout 或連線數。交易失敗即整筆回滾；舊流程在任何寫入前就失敗，不會有部分寫入。美業使用獨立連線的 beauty client，主連線寫入於交易外先建立設定列，不受影響。
+
+**P2 iPhone Safari 儲存畫面截斷**：管理方案視窗以 portal 掛到 `body`，不在 `[data-dashboard-content]` 內，輸入欄位只有 14px；iOS Safari 聚焦門檻欄位時自動放大且不復原，確認儲存／儲存中／失敗畫面右側開關與底部按鈕被截斷。`globals.css` 手機 16px 規則擴及 `[data-right-sheet]`，桌機與 iPad 不變。
+
+**驗收**
+- 真實隔離 PostgreSQL（兩個 client 皆 `connection_limit=1`、`pool_timeout=3`）：`PLAN_REMINDER_POOL_PG_URL=… npx vitest run --config vitest.pg.config.ts src/__tests__/course-plan-reminder-pool.pg.test.ts`。77 個方案、76 個沿用預設＋1 個例外，剩餘提醒關閉 → 剩 1 堂；修正前重現「資料庫連線異常」，修正後儲存成功、重新讀取 76 個為剩 1 堂、例外維持剩 3 堂與 30 天到期；顧客卡片、點數帳、他店方案與 MessageLog 不變；失敗儲存不寫入。
+- 手機三狀態：`node scripts/qa/plan-reminder-manager-browser.mjs` 第 5 段，390×844、375×667、320×568 的確認儲存、儲存中、儲存失敗，欄位皆 ≥16px、無水平溢位、開關與底部按鈕在視窗內。修正前同腳本偵測到 4 個 14px 欄位。Chromium 無法重現 iOS 放大本身，真機 Safari 仍須上線後確認。
