@@ -520,3 +520,29 @@ it.skipIf(!enabled)("P2-2: with several usable plans the member chooses one; the
   expect(booked).toMatchObject({ executed: true, plan: "晨間 10 堂" });
   expect(await ownBooking()).toMatchObject({ cardId: "card-a2", status: "RESERVED" });
 });
+
+// Codex #1678: booking into a music group lesson is not freely reversible (a later leave still debits), and a
+// server-issued makeup card id (with a colon) is a valid plan choice.
+it.skipIf(!enabled)("P2-2 music: booking a group lesson needs confirmation; a makeup card id is a valid plan choice", async () => {
+  await seed();
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+  await coursePrisma.courseTemplate.update({ where: { id: `t-${STORE}` }, data: { classType: "GROUP" } });
+  await rule({ selfLeaveEnabled: true, cancellationLeadMinutes: 0 });
+  await coursePrisma.coursePointCard.create({ data: { id: "music-leave-card:b-1", storeId: STORE, planId: "plan-12", nameSnapshot: "補課 1 堂", remaining: 1, unit: "SESSION",
+    requestKey: "music-leave-card:b-1", expiresAt: at(addTaiwanDuration(toLocalDateStr(), 90, "DAY"), "23:59") } as never });
+  await coursePrisma.courseCardMember.create({ data: { cardId: "music-leave-card:b-1", storeId: STORE, customerId: "mem-a" } });
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  await courseSession(STORE, { name: "團體樂理", time: "08:00", date });
+  const args = { date, time: "08:00", className: null, planId: "music-leave-card:b-1", confirm: true };
+  const ask = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", args, "c1"))
+    .mockImplementationOnce(final("這是團體課，預約後若請假仍會扣 1 堂，請問確認預約嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "三天後早上八點的團體樂理用補課堂數預約", ask)).toBe("REPLIED");
+  expect(outputs(ask)[0]).toMatchObject({ executed: false, needsCustomerConfirmation: true, plan: "補課 1 堂", leaveRule: expect.stringContaining("仍會扣 1 堂") });
+  const confirm = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", args, "c1"))
+    .mockImplementationOnce(final("已為您預約。", ["tool-booking-change"]));
+  expect(await send("U-course", "確認", confirm)).toBe("REPLIED");
+  expect(outputs(confirm)[0]).toMatchObject({ executed: true });
+  expect(await ownBooking()).toMatchObject({ cardId: "music-leave-card:b-1", status: "RESERVED" });
+});

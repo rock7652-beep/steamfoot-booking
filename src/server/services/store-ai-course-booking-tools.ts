@@ -12,7 +12,8 @@ import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
 import { storeAiConfirmation, type StoreAiSession } from "./store-ai-operation";
 
-const ID = /^[A-Za-z0-9_-]{1,100}$/;
+// Server-issued ids (e.g. music makeup cards 「music-leave-card:…」); bounded like the member actions' own validation.
+const ID = /^[^\s]{1,100}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** A class start the model read from the schedule (台灣日期與時間), or null. */
 const startOf = (date: unknown, time: unknown) => (typeof date === "string" && isAnalysisDate(date) && typeof time === "string" && TIME.test(time) ? parseTaipeiDateTime(date, time) : null);
@@ -58,7 +59,16 @@ export function storeAiCourseBookingTools(input: {
   };
   /** The store's open classes starting at this time (the actions decide who may book them). */
   const classesAt = (startsAt: Date) => course.courseSession.findMany({ where: { storeId, startsAt, cancelledAt: null, bookingAudience: "OPEN" },
-    select: { id: true, templateId: true, nameSnapshot: true, startsAt: true }, orderBy: { id: "asc" }, take: 5 });
+    select: { id: true, templateId: true, nameSnapshot: true, startsAt: true, pointCost: true, template: { select: { classType: true } } },
+    orderBy: { id: "asc" }, take: 5 });
+  /**
+   * What a later leave from this class would cost the member (the portal's own leave wording), or null when free.
+   * A music group lesson's leave still debits, so booking or moving into one is not freely reversible (Codex P1).
+   */
+  const leaveDebit = async (classType: string | null | undefined, unit: string, cost: number) => {
+    const text = (await music()) ? courseLeaveDebitMessage(true, { classType, unit, cost }) : null;
+    return text && !/不扣堂/.test(text) ? text : null;
+  };
   const beforeCutoff = (rule: Rule, startsAt: Date) => startsAt.getTime() - (rule?.cancellationLeadMinutes ?? 0) * 60_000 > now();
   /** The one rule a member's own undo follows: self-leave open and before the store's cancellation cutoff. */
   const undoable = (rule: Rule, startsAt: Date) => courseSelfLeaveEnabled(rule) && beforeCutoff(rule, startsAt);
@@ -101,12 +111,14 @@ export function storeAiCourseBookingTools(input: {
         if (!card) return { text: JSON.stringify({ executed: false, error: "PLAN_CHOICE_NEEDED", ...facts, reason: "請顧客選擇要使用的方案",
           plans: cards.slice(0, 6).map((c) => ({ planId: c.id, plan: c.name, available: c.available, unit: c.unit === "SESSION" ? "堂" : "點" })) }) };
         const details = { date: facts.date, time: facts.time, people: 1, target: `${sessionId}:${card.id}` };
-        const free = undoable(rule, target.startsAt);
+        const debit = await leaveDebit(target.template.classType, card.unit, target.pointCost);
+        const free = !debit && undoable(rule, target.startsAt);
         if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || free)) {
           create.remember("CREATE", details);
-          const preview = { ...facts, plan: card.name };
+          const preview = { ...facts, plan: card.name, ...(debit ? { leaveRule: debit } : {}) };
           return confirm === true
-            ? askToConfirm(preview, courseSelfLeaveEnabled(rule) ? `已過${cutoffText(rule)}的取消截止時間，預約後無法自行取消` : "門市未開放自行請假，預約後需由門市取消")
+            ? askToConfirm(preview, debit ? `預約後若請假：${debit.replace(/。$/, "")}`
+              : courseSelfLeaveEnabled(rule) ? `已過${cutoffText(rule)}的取消截止時間，預約後無法自行取消` : "門市未開放自行請假，預約後需由門市取消")
             : { text: JSON.stringify({ executed: false, preview: true, ...preview }) };
         }
         const pending = create.remember("CREATE", details);
@@ -147,9 +159,11 @@ export function storeAiCourseBookingTools(input: {
           return relay("CUTOFF_PASSED", `原課程已過${cutoffText(rule)}的異動截止時間`, facts);
         const details = { bookingId, ...facts.to, people: 1, target: sessionId };
         // Moving again later is free while the new class is still before the cutoff (and self-leave is open).
-        if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || undoable(rule, target.startsAt))) {
+        const debit = await leaveDebit(target.template.classType, booking.unit, booking.cost);
+        if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || (!debit && undoable(rule, target.startsAt)))) {
           move.remember("RESCHEDULE", details);
-          return confirm === true ? askToConfirm(facts, `新時段已過${cutoffText(rule)}的取消截止時間，改期後無法自行取消或再改`)
+          return confirm === true ? askToConfirm({ ...facts, ...(debit ? { leaveRule: debit } : {}) }, debit ? `改期後若請假：${debit.replace(/。$/, "")}`
+            : `新時段已過${cutoffText(rule)}的取消截止時間，改期後無法自行取消或再改`)
             : { text: JSON.stringify({ executed: false, preview: true, ...facts }) };
         }
         const { rescheduleMemberCourseBooking } = await import("@/server/actions/course-booking-notification");
