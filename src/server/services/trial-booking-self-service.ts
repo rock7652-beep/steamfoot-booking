@@ -6,7 +6,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { parseTaipeiDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { PENDING_STATUSES } from "@/lib/booking-constants";
+import { PENDING_STATUSES, STEAM_CUSTOMER_SELF_SERVICE_HOURS } from "@/lib/booking-constants";
 import { applySlotOverrides, loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { isDutySchedulingEnabled } from "@/lib/shop-config";
 import { isStoreBookable } from "@/lib/store-operating-status";
@@ -43,7 +43,7 @@ function bookingStartsAt(booking: { bookingDate: Date; slotTime: string }): Date
   return parseTaipeiDateTime(booking.bookingDate.toISOString().slice(0, 10), booking.slotTime) ?? new Date(Number.NaN);
 }
 
-const SELF_SERVICE_CUTOFF_MS = 12 * 60 * 60 * 1000;
+const SELF_SERVICE_CUTOFF_MS = STEAM_CUSTOMER_SELF_SERVICE_HOURS * 3_600_000;
 
 function selfServiceAllowed(booking: { bookingDate: Date; slotTime: string }, now: Date): boolean {
   return bookingStartsAt(booking).getTime() - now.getTime() >= SELF_SERVICE_CUTOFF_MS;

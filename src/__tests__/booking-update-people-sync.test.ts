@@ -115,6 +115,8 @@ vi.mock("@/lib/date-utils", async importOriginal => ({
 }));
 vi.mock("@/lib/booking-constants", () => ({
   PENDING_STATUSES: ["PENDING", "CONFIRMED"] as const,
+  STEAM_CUSTOMER_SELF_SERVICE_HOURS: 12,
+  steamCustomerSelfServiceOpen: () => true,
   getBookingDateTime: (d: Date) => d,
 }));
 vi.mock("@/lib/revalidation", () => ({ revalidateBookings: vi.fn() }));
