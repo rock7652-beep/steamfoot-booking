@@ -135,7 +135,8 @@ export async function executeLineRebind(input: {
 
       const customerUpdated = await tx.customer.updateMany({
         where: { id: request.customerId, storeId: request.storeId, userId: targetUserId, lineUserId: oldUserId },
-        data: { lineUserId: candidateUserId, lineLinkStatus: "LINKED", lineLinkedAt: now, lineLinkSource: "STAFF" },
+        // The candidate is whoever first sent the phone while the window was open; staff execution is the gate.
+        data: { lineUserId: candidateUserId, lineLinkStatus: "LINKED", lineLinkedAt: now, lineLinkSource: "PHONE" },
       });
       if (customerUpdated.count !== 1) throw new RebindRejected("LINE_REBIND_REQUEST_STATE_CHANGED");
       const linkUpdated = await tx.customerIdentityLink.updateMany({
