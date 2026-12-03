@@ -1593,3 +1593,14 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - HQ 寫入 `ai_butler` 試用資格，30 天從功能實際可用時起算。
 - 店長自行開啟 AI。
 - 正式 LINE 真機驗收。
+
+## 2026-12-03：全產業共用 Framework 盤查（唯讀，分支 `claude/ai-seed-store-trial-30days-a3f1no`）
+
+依使用者重新定義：P2＝全模組共用 AI 店務操作 Framework，P3＝全模組共用 AI 營運管理 Framework，P4＝美業業務能力接入及驗收。以正式上線的 #1673 為基準盤查蒸足、運動、音樂、美業；只讀程式，未改程式、正式資料或門市設定，未開通銀百合，P2／P3 未動工。
+
+- 盤查結果、重複邏輯、模組差異、最小必要調整與分階段方案：[ai-shared-operations-framework.md](ai-shared-operations-framework.md)。
+- 共用原則已納入 AI Native Development Skill 與使命文件「跨模組路線」。
+- 主要發現：蒸足 AI 工具重寫了取消時限、名額、歸屬等服務已有的檢查；轉店長有兩條路徑；三模組提醒中心重複同一段查詢與已讀邏輯；顧客需求稽核寫死蒸足模組、美業提醒中心未接；日報只開放蒸足；門市 AI 成本沒有 HQ 檢視。
+- 進行中相關 PR：#1675（AI 依會員狀態接續需求，改動 `store-ai-line.ts`、`store-customer-requests.ts`），P2／P3 動工前須先核對以免重疊。
+- 下一步：使用者確認分階段方案後，從 P2-1（共用操作流程＋蒸足減法，行為不變）開始。
+
