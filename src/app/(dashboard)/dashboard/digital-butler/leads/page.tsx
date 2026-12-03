@@ -72,7 +72,7 @@ export default async function DigitalButlerLeadsPage({ searchParams }: PageProps
   return (
     <PageShell compact>
       <PageHeader compact
-        title="數位管家名單"
+        title="LINE 自動回覆名單"
         subtitle="查看顧客需求、指派負責人並更新處理進度"
       />
       <DigitalButlerLeadList

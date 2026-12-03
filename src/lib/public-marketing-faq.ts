@@ -44,7 +44,7 @@ export const PUBLIC_MARKETING_FAQ: { label: string; questions: Question[] }[] =
         {
           question: "已經有官方 LINE，可以接著使用嗎？",
           answers: [
-            "先確認現有官方 LINE 的設定與管理權限，再安排顧客入口串接。三個付費方案皆內含 LINE 提醒、顧客標籤及 LIFF 顧客入口，數位管家則需另行開通。",
+            "先確認現有官方 LINE 的設定與管理權限，再安排顧客入口串接。三個付費方案皆內含 LINE 提醒、顧客標籤及 LIFF 顧客入口，LINE 自動回覆則需另行開通。",
           ],
         },
       ],

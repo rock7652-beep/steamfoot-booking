@@ -28,16 +28,22 @@ export const AI_BUTLER_HOURS_LABEL: Record<AiButlerHoursMode, string> = {
 };
 
 /** Capabilities the store may authorise. High-risk work is never listed here: always human. */
+/**
+ * defaultOn: stores that never saved their work permissions start with lookups and
+ * freely reversible booking help (new / reschedule / cancel within the store's rules)
+ * on (2026-12-03 user decision). Entitlement-affecting work stays off until the store
+ * opts in. Saved rows keep their own values.
+ */
 export const AI_BUTLER_CAPABILITIES = [
-  { key: "services", label: "查詢服務項目與價格", kind: "read" },
-  { key: "availability", label: "查詢可預約時間", kind: "read" },
-  { key: "own_bookings", label: "查詢顧客本人預約", kind: "read" },
-  { key: "own_entitlements", label: "查詢顧客本人有效方案與剩餘權益", kind: "read" },
-  { key: "create_booking", label: "協助新增預約", kind: "write" },
-  { key: "reschedule_booking", label: "協助預約改期", kind: "write" },
-  { key: "cancel_booking", label: "協助取消預約", kind: "write" },
-  { key: "no_show_makeup", label: "依門市規則處理未到與補課券", kind: "write" },
-  { key: "late_arrival", label: "處理顧客晚到", kind: "write" },
+  { key: "services", label: "查詢服務項目與價格", kind: "read", defaultOn: true },
+  { key: "availability", label: "查詢可預約時間", kind: "read", defaultOn: true },
+  { key: "own_bookings", label: "查詢顧客本人預約", kind: "read", defaultOn: true },
+  { key: "own_entitlements", label: "查詢顧客本人有效方案與剩餘權益", kind: "read", defaultOn: true },
+  { key: "create_booking", label: "協助新增預約", kind: "write", defaultOn: true },
+  { key: "reschedule_booking", label: "協助預約改期", kind: "write", defaultOn: true },
+  { key: "cancel_booking", label: "協助取消預約", kind: "write", defaultOn: true },
+  { key: "no_show_makeup", label: "依門市規則處理未到與補課券", kind: "write", defaultOn: false },
+  { key: "late_arrival", label: "處理顧客晚到", kind: "write", defaultOn: false },
 ] as const;
 export type AiButlerCapability = (typeof AI_BUTLER_CAPABILITIES)[number]["key"];
 export const AI_BUTLER_ALWAYS_HUMAN = ["退款", "金額調整", "例外發券", "任意修改會員權益"] as const;
@@ -96,7 +102,7 @@ export function defaultAiButlerSettings(): AiButlerSettings {
     assistantName: null,
     styleNote: null,
     serviceHours: { mode: "ALWAYS", custom: [] },
-    capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, c.kind === "read"])) as Record<AiButlerCapability, boolean>,
+    capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, c.defaultOn])) as Record<AiButlerCapability, boolean>,
     lateCancelPolicy: "NOTIFY_MANAGER",
     humanHandoff: { resume: "MANUAL", idleMinutes: 30 },
     knowledge: {},

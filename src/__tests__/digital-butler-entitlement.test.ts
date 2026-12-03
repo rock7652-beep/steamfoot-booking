@@ -33,7 +33,7 @@ describe("Digital Butler backend entitlement", () => {
 
   it("requires the store-level switch for runtime conversation activation", async () => {
     h.storeFindUnique.mockResolvedValue({ digitalButlerEnabled: false });
-    await expect(requireDigitalButlerConversationActivation("store-a")).rejects.toThrow("數位管家目前未啟用");
+    await expect(requireDigitalButlerConversationActivation("store-a")).rejects.toThrow("LINE 自動回覆目前未啟用");
     expect(h.storeFindUnique).toHaveBeenCalledWith({
       where: { id: "store-a" }, select: { digitalButlerEnabled: true },
     });
@@ -46,7 +46,7 @@ describe("Digital Butler backend entitlement", () => {
 
   it("does not bypass the activation switch for a former Demo store", async () => {
     h.storeFindUnique.mockResolvedValue({ digitalButlerEnabled: false });
-    await expect(requireDigitalButlerConversationActivation("demo-store")).rejects.toThrow("數位管家目前未啟用");
+    await expect(requireDigitalButlerConversationActivation("demo-store")).rejects.toThrow("LINE 自動回覆目前未啟用");
     expect(h.requireStoreFeature).toHaveBeenCalledWith("demo-store", "digital_butler");
     expect(h.storeFindUnique).toHaveBeenCalledWith({where:{id:"demo-store"},select:{digitalButlerEnabled:true}});
   });

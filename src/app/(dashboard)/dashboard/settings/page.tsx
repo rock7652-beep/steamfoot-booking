@@ -190,14 +190,14 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
               action="編輯"
             />
           </FeatureEntry>
-          <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="數位管家">
-            <SettingsListRow title="數位管家" summary="已開通" href="/dashboard/settings/digital-butler" action="管理" />
+          <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="LINE 自動回覆">
+            <SettingsListRow title="LINE 自動回覆" summary="已開通" href="/dashboard/settings/digital-butler" action="管理" />
           </FeatureEntry>
         </>
       ) : null}
       {canReadCustomers ? (
-        <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="數位管家名單">
-          <SettingsListRow title="數位管家名單" summary="查看顧客互動名單" href="/dashboard/digital-butler/leads" action="查看" />
+        <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="LINE 自動回覆名單">
+          <SettingsListRow title="LINE 自動回覆名單" summary="查看顧客互動名單" href="/dashboard/digital-butler/leads" action="查看" />
         </FeatureEntry>
       ) : null}
     </>

@@ -30,7 +30,7 @@ export default async function DigitalButlerSettingsPage() {
   return (
     <PageShell>
       <PageHeader
-        title="數位管家"
+        title="LINE 自動回覆"
         subtitle="建立 LINE 自動互動流程；草稿不會影響已發布版本"
         actions={
           <Link

@@ -59,8 +59,8 @@ import type { FeaturePresentationState } from "@/lib/effective-entitlement";
 const entries = [
   { title: "提醒管理", href: "/settings?section=notifications&panel=reminders&panelQuery=tab%3Dcustomer" },
   { title: "推薦分享", href: "/settings/referral-share" },
-  { title: "數位管家", href: "/settings/digital-butler" },
-  { title: "數位管家名單", href: "/digital-butler/leads" },
+  { title: "LINE 自動回覆", href: "/settings/digital-butler" },
+  { title: "LINE 自動回覆名單", href: "/digital-butler/leads" },
 ];
 const featureStates = (state: FeaturePresentationState): FeaturePresentationMap => ({
   [FEATURES.LINE_REMINDER]: state,
@@ -151,8 +151,8 @@ describe("nested entries retain the destination role policy", () => {
 
   it.each([
     ["business_hours.manage", ["提醒管理"]],
-    ["plans.edit", ["推薦分享", "數位管家"]],
-    ["customer.read", ["數位管家名單"]],
+    ["plans.edit", ["推薦分享", "LINE 自動回覆"]],
+    ["customer.read", ["LINE 自動回覆名單"]],
   ])("uses %s independently of other permissions", async (permission, titles) => {
     m.user.mockResolvedValue({ role: "STAFF", staffId: "staff-1" });
     m.permission.mockImplementation(async (_role, _staffId, requested) => requested === permission);

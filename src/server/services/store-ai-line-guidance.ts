@@ -79,12 +79,12 @@ const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, "").r
 /** Knowledge source for the AI, plus a note when this message is exactly a button's text (a likely tap). */
 export function lineGuidanceSources(items: LineGuidanceItem[], message: string) {
   if (!items.length) return [];
-  const lines = items.map((i) => `- ${i.source === "rich-menu" ? "圖文選單" : "數位管家關鍵字"}「${i.label}」：` +
+  const lines = items.map((i) => `- ${i.source === "rich-menu" ? "圖文選單" : "LINE 自動回覆關鍵字"}「${i.label}」：` +
     (i.sends ? `送出「${i.sends}」` : `開啟 ${i.opens}`));
   const sources = [{ id: "line-guidance", title: "LINE 選單與快速回覆", text: `門市 LINE 原有的引導（維持原設計）：\n${lines.join("\n")}` }];
   const tapped = items.find((i) => i.sends && normalize(i.sends) === normalize(message));
   if (tapped) sources.push({ id: "line-tap", title: "這則訊息來自選單", text:
-    `顧客這則訊息與${tapped.source === "rich-menu" ? "圖文選單" : "數位管家"}「${tapped.label}」送出的文字相同，可能是點了選單；門市的自動回覆可能也已回覆，請接續補充，不重複、不矛盾。這是給你理解用的，不必對顧客說「你點了選單」，直接自然回應。` });
+    `顧客這則訊息與${tapped.source === "rich-menu" ? "圖文選單" : "LINE 自動回覆"}「${tapped.label}」送出的文字相同，可能是點了選單；門市的自動回覆可能也已回覆，請接續補充，不重複、不矛盾。這是給你理解用的，不必對顧客說「你點了選單」，直接自然回應。` });
   return sources;
 }
 

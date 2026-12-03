@@ -19,7 +19,8 @@ process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 const { prisma } = await import("@/lib/db");
 const { installDigitalManagerNoticeTable } = await import("./helpers/digital-manager-notice-test-table");
 const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
-const { defaultAiButlerSettings, aiButlerCapabilitiesColumn } = await import("@/lib/ai-butler-settings");
+const { defaultAiButlerSettings, aiButlerCapabilitiesColumn, AI_BUTLER_CAPABILITIES } = await import("@/lib/ai-butler-settings");
+type AiButlerSettings = import("@/lib/ai-butler-settings").AiButlerSettings;
 const { parseTaiwanDateToDbDate, toLocalDateStr } = await import("@/lib/date-utils");
 
 const STORE = "ai-line";
@@ -449,7 +450,7 @@ it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) rea
   expect(await send("U-guest2", "我不知道要從哪裡開始", transport)).toBe("REPLIED");
   const content = String(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content);
   expect(content).toContain("line-guidance");
-  expect(content).toContain("數位管家關鍵字「先了解、再預約」：送出「我想了解蒸足」");
+  expect(content).toContain("LINE 自動回覆關鍵字「先了解、再預約」：送出「我想了解蒸足」");
   expect(await prisma.storeDigitalButlerFlow.findUnique({ where: { id: "flow-g" } })).toMatchObject({ enabled: true, status: "PUBLISHED" });
   clearLineGuidanceCache();
 });
@@ -470,7 +471,7 @@ it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool
   expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
 });
 
-// Every knowledge source at its code-level cap, a full conversation context and five open customer requests:
+// Every knowledge source at its code-level cap, all nine store operations on, a full conversation context and five open customer requests:
 // two tool round trips still answer with at least 12,000 bytes to spare; growth of the fixed part of a member
 // turn (instructions, knowledge, tool definitions) beyond that fails CI instead of failing customers.
 it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledge at its cap) fits the budgets", async () => {
@@ -480,6 +481,9 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
   const { randomUUID } = await import("node:crypto");
   await seed();
+  // Every work permission on (the largest tool set a store can configure, e.g. 暖暖蒸足 in production).
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: aiButlerCapabilitiesColumn({
+    ...defaultAiButlerSettings(), capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, true])) as AiButlerSettings["capabilities"] }) } });
   await liveSupportFlow();
   await lateBooking("bk-cap");
   // Store introduction at its 4,000-character cap, 30 public plans.

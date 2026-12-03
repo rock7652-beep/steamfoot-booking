@@ -29,12 +29,15 @@ it.each([
   expect(await getStoreFeaturePresentation("store-a", FEATURES.AI_BUTLER)).toBe(presentation);
 });
 
-it("defaults to off, 24h once enabled, adaptive style and read-only work", () => {
+it("defaults to off, 24h once enabled, adaptive style, lookups and reversible booking help", () => {
   const d = defaultAiButlerSettings();
   expect(d.enabled).toBe(false);
   expect(d.serviceHours).toEqual({ mode: "ALWAYS", custom: [] });
   expect(d.capabilities.services && d.capabilities.availability && d.capabilities.own_bookings).toBe(true);
-  expect(d.capabilities.create_booking || d.capabilities.cancel_booking || d.capabilities.no_show_makeup).toBe(false);
+  expect(d.capabilities.own_entitlements).toBe(true);
+  expect(d.capabilities.create_booking && d.capabilities.reschedule_booking && d.capabilities.cancel_booking).toBe(true);
+  expect(d.capabilities.no_show_makeup || d.capabilities.late_arrival).toBe(false);
+  expect(d.lateCancelPolicy).toBe("NOTIFY_MANAGER");
 });
 
 it("validates and normalises submitted settings", () => {

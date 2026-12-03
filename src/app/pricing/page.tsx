@@ -168,13 +168,13 @@ export default async function PricingPage() {
             <li><PricingOfferTerms initialNow={initialNow} /></li>
             <li>展店版月繳 NT$2,980／月，最低承諾 12 個月（合計 NT$35,760，無贈送）；或年繳 NT$35,760，優惠期間使用 14 個月。年繳包含總部管理。{ALLIANCE_BRANCH_PRICING_COPY} 各分店另購基本版或專業版。首間分店免串接費；例如 6 間分店的串接費共 $2,300／月；各分店基本版 NT$1,480／月、專業版 NT$2,480／月。</li>
             <li>年繳總額僅計主方案，額外模組與分店串接管理費另計；使用期間自正式啟用日起算。</li>
-            <li>LINE 顧客入口（LIFF）可預約、取消與查詢堂數；各門市保留獨立開關。數位管家不列入全含範圍，需另行確認開通。</li>
+            <li>LINE 顧客入口（LIFF）可預約、取消與查詢堂數；各門市保留獨立開關。LINE 自動回覆不列入全含範圍，需另行確認開通。</li>
           </ul>
         </details>
         <details className="mt-4 border-t border-[#153B31]/15 py-3"><summary className="min-h-11 cursor-pointer py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-4">申請前須知</summary>
           <dl className="mt-3 grid gap-4 text-base leading-7 sm:grid-cols-3">
             <div><dt className="font-medium">體驗怎麼開始？</dt><dd className="mt-1 text-[#4C6259]">填寫門市需求後，由專人聯繫，確認體驗內容與期限，再提供登入方式。</dd></div>
-            <div><dt className="font-medium">開通前確認哪些費用？</dt><dd className="mt-1 text-[#4C6259]">確認選用項目、額外費用與優惠期間後再開通；數位管家另行確認開通，LINE 訊息等第三方費用另外確認。</dd></div>
+            <div><dt className="font-medium">開通前確認哪些費用？</dt><dd className="mt-1 text-[#4C6259]">確認選用項目、額外費用與優惠期間後再開通；LINE 自動回覆另行確認開通，LINE 訊息等第三方費用另外確認。</dd></div>
             <div><dt className="font-medium">健康追蹤提供什麼？</dt><dd className="mt-1 text-[#4C6259]">量測紀錄、歷史數據與變化趨勢，協助體態追蹤；不作醫療診斷或效果保證。</dd></div>
           </dl></details>
       </section>

@@ -49,10 +49,10 @@ describe("store feature catalog", () => {
 
     expect(feature).toMatchObject({
       key: "digital_butler",
-      label: "數位管家",
+      label: "LINE 自動回覆",
       module: "顧客",
     });
-    expect(getStoreFeatureLabel(FEATURES.DIGITAL_BUTLER)).toBe("數位管家");
+    expect(getStoreFeatureLabel(FEATURES.DIGITAL_BUTLER)).toBe("LINE 自動回覆");
     expect(MANAGEABLE_STORE_FEATURES.map((item) => item.key)).not.toContain("not_a_feature");
   });
 

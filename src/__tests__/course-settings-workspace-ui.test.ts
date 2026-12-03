@@ -49,7 +49,7 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove();vi.
 const notificationEntries = [
   { title: "提醒管理", panel: "reminders", feature: FEATURES.LINE_REMINDER, permission: "canReminders" },
   { title: "推薦分享", panel: "referral", feature: FEATURES.REFERRAL_SHARE, permission: "canReferralShare" },
-  { title: "數位管家", panel: "butler", feature: FEATURES.DIGITAL_BUTLER, permission: "canDigitalButler" },
+  { title: "LINE 自動回覆", panel: "butler", feature: FEATURES.DIGITAL_BUTLER, permission: "canDigitalButler" },
 ] as const;
 const notificationProps = { ...defaults, canReminders: true, canReferralShare: true, canDigitalButler: true, canCare: false, canUnassignedPlans: false };
 async function renderNotificationEntries(states: FeaturePresentationMap, props = notificationProps) {
@@ -87,7 +87,7 @@ describe.each([false, true])("course notification three-state presentation (musi
     expect(section.textContent).not.toContain("提醒管理");
     expect(section.textContent).toContain("推薦分享未開通");
     expect(section.querySelectorAll("a")).toHaveLength(1);
-    expect(section.querySelector('a[aria-label="開啟數位管家"]')).not.toBeNull();
+    expect(section.querySelector('a[aria-label="開啟LINE 自動回覆"]')).not.toBeNull();
     expect(section.textContent).not.toContain("目前沒有可使用的通知設定");
   });
   it.each(notificationEntries)("never grants $title without its destination permission", async entry => {

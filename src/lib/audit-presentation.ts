@@ -11,7 +11,7 @@ export const auditTargetLabels: Record<string, string> = {
   CashbookEntry: "現金收支", Transaction: "收款單", CashDrawerSession: "現金結帳", Store: "店家資料", StoreView: "店家檢視",
   BusinessHours: "營業時段", CustomerLabel: "顧客標籤", User: "帳號資料", CustomerIdentityLink: "會員綁定",
   CentralMemberLinkReviewRequest: "會員綁定申請", LineRebindRequest: "LINE 換綁申請", TrialApplication: "試用申請",
-  DataExport: "資料匯出", DigitalButlerConversation: "顧客對話", DigitalButlerFlow: "數位管家流程", StoreAiButlerSetting: "AI 數位管家設定", MessengerPage: "粉絲專頁設定",
+  DataExport: "資料匯出", DigitalButlerConversation: "顧客對話", DigitalButlerFlow: "LINE 自動回覆流程", StoreAiButlerSetting: "AI 數位管家設定", MessengerPage: "粉絲專頁設定",
   InventoryOrder: "進銷貨單", InventoryProduct: "商品", InventorySupplier: "供應商", InventoryPayment: "單據收付款", InventoryStockCount: "庫存盤點",
 };
 const actions: Record<string, string> = {

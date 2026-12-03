@@ -179,12 +179,12 @@ function HandoffRow({ settings, pending, error, save, savedVersion }: { settings
   return (
     <ReminderSettingRow title="真人接手" description={summary} action="修改" pending={pending} error={error} dirty={dirty} resetToken={savedVersion}>
       <div className="flex flex-col gap-3 text-sm">
-        <p className="text-earth-600">顧客透過數位管家要求真人客服後，AI 只暫停這位顧客，不影響其他顧客。恢復後仍依開關、服務時間與工作權限運作。</p>
+        <p className="text-earth-600">顧客要求真人客服後，AI 只暫停這位顧客，不影響其他顧客。恢復後仍依開關、服務時間與工作權限運作。</p>
         <fieldset className="flex flex-col gap-1">
           <legend className="sr-only">恢復方式</legend>
           <label className="flex min-h-11 items-center gap-2">
             <input type="radio" name="handoff-resume" checked={draft.resume === "MANUAL"} onChange={() => setDraft({ ...draft, resume: "MANUAL" })} />
-            手動恢復：在「數位管家名單」把這位顧客的真人客服案件結案後恢復
+            手動恢復：在「LINE 自動回覆名單」把這位顧客的真人客服案件結案後恢復
           </label>
           <label className="flex min-h-11 items-center gap-2">
             <input type="radio" name="handoff-resume" checked={draft.resume === "AUTO"} onChange={() => setDraft({ ...draft, resume: "AUTO" })} />
@@ -208,7 +208,7 @@ function HandoffRow({ settings, pending, error, save, savedVersion }: { settings
               <span className="text-earth-600">分鐘（{AI_BUTLER_HANDOFF_IDLE_MIN}～{AI_BUTLER_HANDOFF_IDLE_MAX}）</span>
             </label>
             <p className="text-earth-500">
-              尚未有人處理的案件不會因逾時恢復；需在數位管家名單標記「聯繫中」或記錄聯繫後才開始計時，顧客每傳新訊息就重新計時。
+              尚未有人處理的案件不會因逾時恢復；需在 LINE 自動回覆名單標記「聯繫中」或記錄聯繫後才開始計時，顧客每傳新訊息就重新計時。
               在 LINE 官方帳號後台直接回覆顧客，系統無法偵測，不會延後計時。
             </p>
           </div>
@@ -229,7 +229,7 @@ function ProfileRow({ settings, pending, error, save, savedVersion }: { settings
     <ReminderSettingRow title="服務方式" description={`智能適應${settings.styleNote ? "・已補充說明" : ""}`} action="修改" pending={pending} error={error} dirty={dirty} resetToken={savedVersion}>
       <div className="flex flex-col gap-3 text-sm">
         <p className="text-earth-600">AI 依門市特色、顧客需求與對話情境自行調整語氣與說明方式，不需另外選擇固定風格。</p>
-        <Field label={`數位管家名稱（最多 ${AI_BUTLER_NAME_MAX} 字）`}>
+        <Field label={`AI 數位管家名稱（最多 ${AI_BUTLER_NAME_MAX} 字）`}>
           <input value={name} maxLength={AI_BUTLER_NAME_MAX} placeholder={AI_BUTLER_DEFAULT_NAME} onChange={(e) => setName(e.target.value)} className={input} />
         </Field>
         <Field label={`補充說明（選填，最多 ${AI_BUTLER_STYLE_MAX} 字）`}>
@@ -262,7 +262,7 @@ function CapabilitiesEditor({ settings, pending, onSave, savedVersion }: { setti
     <div className="flex flex-col gap-3 text-sm">
       <p className="text-earth-500">工作能力將逐步開放；開放前不會執行，開放後依此授權，並由系統核對顧客身分、門市規則與即時狀態。</p>
       {group("read", "查詢")}
-      {group("write", "店務操作（預設關閉）")}
+      {group("write", "店務操作")}
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 font-medium text-earth-800">臨時無法前來（超過自行取消期限）</legend>
         {AI_BUTLER_LATE_CANCEL_POLICIES.map((p) => (
