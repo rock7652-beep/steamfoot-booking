@@ -1,14 +1,19 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   manager: vi.fn(), permission: vi.fn(), feature: vi.fn(), lock: vi.fn(), transaction: vi.fn(), query: vi.fn(), execute: vi.fn(),
-  entitlement: vi.fn(), scope: vi.fn(), beautyManager: vi.fn(), beautyTx: vi.fn(), beautyPlans: vi.fn(), beautyUpdate: vi.fn(), charge: vi.fn(), audit: vi.fn(),
+  entitlement: vi.fn(), scope: vi.fn(), state: { inTx: false }, beautyManager: vi.fn(), beautyTx: vi.fn(), beautyPlans: vi.fn(), beautyUpdate: vi.fn(), charge: vi.fn(), audit: vi.fn(),
 }));
-vi.mock("@/lib/db", () => ({ prisma: { $transaction: m.transaction, $queryRaw: m.query, $executeRaw: m.execute, storeFeatureEntitlement: { findFirst: m.entitlement } } }));
-vi.mock("@/lib/course-db", () => ({ coursePrisma: { coursePointPlan: { findMany: m.scope } } }));
+const outside = vi.hoisted(() => <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A) => {
+  if (m.state.inTx) throw new Error("outer client used inside the transaction");
+  return fn(...args);
+});
+// Production pools hold one connection: the outer clients must not be used while the save transaction is open.
+vi.mock("@/lib/db", () => ({ prisma: { $transaction: m.transaction, $queryRaw: outside(m.query), $executeRaw: outside(m.execute), storeFeatureEntitlement: { findFirst: outside(m.entitlement) } } }));
+vi.mock("@/lib/course-db", () => ({ coursePrisma: { coursePointPlan: { findMany: outside(m.scope) } } }));
 vi.mock("@/lib/beauty-db", () => ({ beautyPrisma: { beautyPlan: { findMany: m.beautyPlans } } }));
 vi.mock("@/server/services/course-access", () => ({ courseManager: m.manager }));
 vi.mock("@/server/services/course-store-lock", () => ({ lockCourseStore: m.lock }));
-vi.mock("@/server/services/music-plan-scope", () => ({ musicPlanWhere: () => ({}) }));
+vi.mock("@/server/services/music-plan-scope", () => ({ musicPlanWhere: () => ({}), LEGACY_MUSIC_PLAN_IDS: [] }));
 vi.mock("@/lib/permissions", () => ({ requireWritablePermission: m.permission }));
 vi.mock("@/lib/feature-gate", () => ({ requireStoreFeature: m.feature }));
 vi.mock("@/server/beauty/access", () => ({ beautyManager: m.beautyManager, beautyTransaction: m.beautyTx, audit: m.audit, beautyMember: vi.fn() }));
@@ -32,14 +37,17 @@ beforeEach(() => {
   vi.resetAllMocks(); config = []; placeholder = false;
   m.manager.mockResolvedValue({ storeId: "s" }); m.entitlement.mockResolvedValue(null);
   m.scope.mockResolvedValue(coursePlans.map(p => ({ id: p.id })));
-  m.query.mockImplementation(async (...call: unknown[]) => sql(call).includes('FROM "CoursePointPlan"') ? coursePlans : sql(call).includes('FROM "MessageTemplate"') ? config : []);
+  m.query.mockImplementation(async (...call: unknown[]) => sql(call).includes('"StoreFeatureEntitlement"') ? m.scope(...call) : sql(call).includes('FROM "CoursePointPlan"') ? coursePlans : sql(call).includes('FROM "MessageTemplate"') ? config : []);
   m.execute.mockImplementation(async (...call: unknown[]) => {
     if (sql(call).includes('UPDATE "CoursePointPlan"')) return (call[3] as string[]).length;
     if (isEnsure(call)) { placeholder = true; return 1; }
     if (sql(call).includes('UPDATE "MessageTemplate"') && call.includes(PLACEHOLDER)) return placeholder ? 1 : 0;
     return 1;
   });
-  m.transaction.mockImplementation(async (work: (tx: unknown) => unknown) => work({ $queryRaw: m.query, $executeRaw: m.execute }));
+  m.transaction.mockImplementation(async (work: (tx: unknown) => unknown) => {
+    m.state.inTx = true;
+    try { return await work({ $queryRaw: m.query, $executeRaw: m.execute }); } finally { m.state.inTx = false; }
+  });
 });
 const defaults = { balance: { enabled: true, thresholds: { SESSION: 2, POINT: 20 } }, expiry: { enabled: true, days: [21, 7] } };
 

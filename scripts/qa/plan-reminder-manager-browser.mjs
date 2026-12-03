@@ -185,6 +185,39 @@ try {
   await page.getByText("全店到期提醒：關閉中").waitFor();
   await page.screenshot({ path: path.join(output, "course-master-off-1366.png") });
   results.push({ scenario: "master-switch-off-shown" });
+
+  // 5) iPhone: confirm / saving / failed states. Fields must be ≥16px (else iOS Safari zooms in and keeps the zoom,
+  // cutting off the right-side switches and the save bar); nothing may overflow the dialog or the viewport.
+  async function phoneState(label) {
+    const g = await page.evaluate(() => {
+      const d = document.querySelector('[role="dialog"]'), r = d.getBoundingClientRect();
+      const small = [...d.querySelectorAll('input:not([type=checkbox]):not([type=radio]),select,textarea')].map(e => [e.getAttribute("aria-label"), parseFloat(getComputedStyle(e).fontSize)]).filter(([, f]) => f < 16);
+      const outside = [...d.querySelectorAll('[role="switch"], footer button')].filter(e => e.offsetParent).map(e => e.getBoundingClientRect()).filter(b => b.left < -1 || b.right > innerWidth + 1).length;
+      const footer = d.querySelector("footer").getBoundingClientRect();
+      return { small, outside, pageOverflow: document.documentElement.scrollWidth > innerWidth + 1, dialogOverflow: d.scrollWidth > r.width + 1, footerVisible: footer.bottom <= innerHeight + 1 && footer.top < innerHeight };
+    });
+    if (g.small.length || g.outside || g.pageOverflow || g.dialogOverflow || !g.footerVisible) throw Error(`phone ${label} ${JSON.stringify(g)}`);
+    await page.screenshot({ path: path.join(output, `phone-${label}.png`) });
+    return g;
+  }
+  for (const [name, w, h] of [["phone-390", 390, 844], ["phone-375", 375, 667], ["phone-320", 320, 568]]) {
+    await load("module=course&size=77", [w, h]);
+    await openManager();
+    await page.getByRole("switch", { name: "全店預設剩餘提醒" }).check();
+    await page.getByLabel(/^全店預設.+數門檻$/).fill("1");
+    await page.getByRole("button", { name: "儲存全部修改" }).click();
+    await phoneState(`${name}-confirm`);
+    await page.evaluate(() => { window.reminderSaveFail = true; window.reminderSaveDelay = 1500; });
+    await page.getByRole("button", { name: "確認儲存" }).click();
+    await page.getByRole("status").filter({ hasText: "儲存中…" }).waitFor();
+    await phoneState(`${name}-saving`);
+    await page.getByText("模擬儲存失敗（修改已保留）").waitFor();
+    await phoneState(`${name}-failed`);
+    await page.evaluate(() => { window.reminderSaveFail = false; window.reminderSaveDelay = 150; });
+    if (await page.getByRole("button", { name: "返回修改" }).isVisible()) await page.getByRole("button", { name: "返回修改" }).click();
+    await page.getByRole("button", { name: "取消全部修改" }).click(); // clean, so the next load is not held by the leave guard
+    results.push({ scenario: `phone-save-states-${name}`, states: ["confirm", "saving", "failed"], fieldsAtLeast16px: true, noOverflow: true });
+  }
   if (failures.length) throw Error(failures.join("\n"));
 } finally { await browser.close(); }
 writeFileSync(path.join(output, "results.json"), JSON.stringify(results, null, 2));
