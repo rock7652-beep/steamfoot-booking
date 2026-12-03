@@ -21,6 +21,8 @@ const mockModule = vi.fn();
 const mockNotificationActivation = vi.hoisted(() => vi.fn(async () => "not_applicable"));
 const mockCompleteApproved = vi.hoisted(() => vi.fn(async () => false));
 vi.mock("@/server/services/liff-login-recovery", () => ({ completeApprovedLiffLoginRecovery: mockCompleteApproved }));
+const mockBridge = vi.hoisted(() => vi.fn(async () => "bridged"));
+vi.mock("@/server/services/line-link-bridge", () => ({ bridgeChatNotificationIdentity: mockBridge }));
 vi.mock("@/server/services/verified-notification-first-login", () => ({ activateVerifiedNotificationMember: mockNotificationActivation }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: (...args: unknown[]) => mockModule(...args) }));
 const mockSignIn = vi.fn();
@@ -119,8 +121,23 @@ describe("POST /api/liff/exchange", () => {
     mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "u", name: "會員" });
     mockCompleteApproved.mockResolvedValueOnce(true);
     const body = await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }))).json();
-    expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, verifiedOk().lineUserId);
+    expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, verifiedOk().lineUserId, verifiedOk().channelId);
     expect(body).toMatchObject({ status: "session_created" });
+  });
+  it("a signed-in member opening a one-time chat link joins that chat's notification id; failures never block login", async () => {
+    mockModule.mockResolvedValue("steamfoot");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    mockResolveCustomer.mockResolvedValue({ id: "c", userId: "u", name: "會員" });
+    let body = await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei", chatEntry: "chat.secret" }))).json();
+    expect(mockBridge).toHaveBeenCalledWith({ storeId: STORE.id, customerId: "c", chatEntry: "chat.secret" });
+    expect(body).toMatchObject({ status: "session_created" });
+    mockBridge.mockRejectedValueOnce(new Error("down"));
+    body = await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei", chatEntry: "chat.secret" }))).json();
+    expect(body).toMatchObject({ status: "session_created" });
+    mockBridge.mockClear();
+    await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }));
+    expect(mockBridge).not.toHaveBeenCalled();
   });
   it("allows a steamfoot membership review form without minting a session", async () => {
     mockModule.mockResolvedValue("steamfoot");

@@ -458,7 +458,7 @@ export const liffMessages = {
     title: "確認您的會員資料",
     body: "請輸入您在店內留下的姓名與手機號碼，我們會用手機確認您的會員資料。",
     nameLabel: "姓名",
-    namePlaceholder: "請輸入姓名",
+    namePlaceholder: "請填寫本名（與門市登記相同）",
     phoneLabel: "手機號碼",
     phonePlaceholder: "0912 345 678",
     phoneHelp: "請輸入您在店內留下的手機號碼",

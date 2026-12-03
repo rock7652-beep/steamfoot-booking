@@ -18,7 +18,7 @@ export async function consumeCustomerLineBindingCode(input: { customerId: string
         lineUserId: null, lineLinkStatus: "UNLINKED", lineBindingCode: input.code,
         lineBindingCodeCreatedAt: { gt: new Date(Date.now() - 24 * 60 * 60 * 1000) },
       }, data: {
-        lineUserId: input.lineUserId, lineLinkStatus: "LINKED", lineLinkedAt: new Date(),
+        lineUserId: input.lineUserId, lineLinkStatus: "LINKED", lineLinkedAt: new Date(), lineLinkSource: "CODE",
         lineBindingCode: null, lineBindingCodeCreatedAt: null,
       } });
       return updated.count === 1;

@@ -1,0 +1,161 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { randomBytes, randomUUID } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { PrismaClient } from "@prisma/client";
+import { resolveBookingConcurrencyTestDatabaseUrl } from "./helpers/booking-concurrency-test-db";
+
+const state = vi.hoisted(() => ({ db: null as PrismaClient | null }));
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get: (_target, key) => {
+  if (!state.db) throw new Error("Explicit local test database required");
+  const value = Reflect.get(state.db, key);
+  return typeof value === "function" ? value.bind(state.db) : value;
+} }) }));
+process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= randomBytes(32).toString("base64url");
+process.env.NEXTAUTH_URL ??= "https://synthetic.example.invalid";
+
+import { isTrustedLineRecipient } from "@/server/services/line-link-trust";
+import { bridgeChatNotificationIdentity, memberBridgeLinkForChat } from "@/server/services/line-link-bridge";
+import { createTrialBookingChatLink, claimChatEntryNotificationIdentity, resolveTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
+import { resolvePublicTrialLoginCustomer } from "@/server/services/public-trial-login-customer";
+import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
+import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
+import { activateUnlinkedStoreMember } from "@/server/services/precreated-first-line-login";
+
+const url = resolveBookingConcurrencyTestDatabaseUrl(process.env);
+const schema = `line_link_source_${randomUUID().replaceAll("-", "")}`;
+const scoped = url ? new URL(url) : null;
+scoped?.searchParams.set("schema", schema);
+const db = scoped ? new PrismaClient({ datasourceUrl: scoped.toString() }) : null;
+const tables = ["Store", "User", "Account", "Customer", "CustomerIdentityLink", "AuditLog", "TrialBookingLink",
+  "CentralMemberLinkReviewRequest", "LineRebindRequest"];
+const messagingUid = "U" + "a".repeat(32); // store OA (Messaging) id
+const loginUid = "U" + "b".repeat(32); // central LINE Login id (different Provider)
+const strangerUid = "U" + "c".repeat(32);
+const phone = "0990000501";
+
+/** Runs the migration's own trigger SQL, so the tested guard is the shipped one. */
+function migrationTriggerStatements(): string[] {
+  const sql = readFileSync("prisma/migrations/20261204090000_customer_line_link_source/migration.sql", "utf8");
+  const fn = sql.slice(sql.indexOf("CREATE OR REPLACE FUNCTION"), sql.indexOf("LANGUAGE plpgsql;") + "LANGUAGE plpgsql;".length);
+  const trigger = sql.slice(sql.indexOf("CREATE TRIGGER"), sql.indexOf("COMMIT;")).trim().replace(/;$/, "");
+  return [fn, trigger];
+}
+
+(url ? describe : describe.skip)("LINE binding source and trusted identity — isolated PostgreSQL", () => {
+  beforeAll(async () => {
+    state.db = db;
+    await db!.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
+    await db!.$executeRawUnsafe(`SET search_path TO "${schema}"`);
+    const ddl = execFileSync("node_modules/.bin/prisma", ["migrate", "diff", "--from-empty", "--to-schema-datamodel", "prisma", "--script"], { encoding: "utf8" });
+    for (const sql of ddl.replace(/^--.*$/gm, "").split(";").map(s => s.trim()).filter(Boolean)) {
+      const table = sql.match(/^(?:CREATE TABLE|ALTER TABLE) "([^"]+)"/)?.[1] ?? sql.match(/^CREATE (?:UNIQUE )?INDEX .*? ON "([^"]+)"/)?.[1];
+      const referenced = sql.match(/REFERENCES "([^"]+)"/)?.[1];
+      if (sql.startsWith("CREATE TYPE") || (table && tables.includes(table) && (!referenced || tables.includes(referenced)))) await db!.$executeRawUnsafe(sql);
+    }
+    for (const statement of migrationTriggerStatements()) await db!.$executeRawUnsafe(`SET search_path TO "${schema}"; ${statement}`.replace(/^SET search_path TO "[^"]+"; /, ""));
+  }, 60000);
+  beforeEach(async () => {
+    await db!.$executeRawUnsafe(`TRUNCATE ${tables.map(t => `"${t}"`).join(",")} CASCADE`);
+    await db!.store.create({ data: { id: "store", name: "合成竹北店", slug: "zhubei", industryModule: "STEAMFOOT" } });
+  });
+  afterAll(async () => {
+    if (db) { await db.$executeRawUnsafe(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); await db.$disconnect(); }
+    state.db = null;
+  });
+
+  const member = async (data: Record<string, unknown> = {}) => {
+    const user = await db!.user.create({ data: { name: "既有會員", phone, role: "CUSTOMER", status: "ACTIVE" } });
+    await db!.account.create({ data: { userId: user.id, provider: "line", providerAccountId: loginUid, type: "oauth" } });
+    const customer = await db!.customer.create({ data: { storeId: "store", name: "既有會員", phone, userId: user.id, ...data } });
+    await db!.customerIdentityLink.create({ data: { userId: user.id, storeId: "store", customerId: customer.id, provider: "line", providerAccountId: loginUid, lineUserId: loginUid } });
+    return { user, customer };
+  };
+
+  it("the migration trigger never lets a new LINE inherit an older trusted source", async () => {
+    const c = await db!.customer.create({ data: { storeId: "store", name: "顧客", phone, lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
+    await db!.customer.update({ where: { id: c.id }, data: { lineLinkedAt: new Date() } });
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: c.id } })).lineLinkSource).toBe("CODE"); // unrelated update keeps it
+    await db!.customer.update({ where: { id: c.id }, data: { lineUserId: strangerUid } }); // a writer that states no source
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: c.id } })).lineLinkSource).toBeNull();
+    await db!.customer.update({ where: { id: c.id }, data: { lineUserId: messagingUid, lineLinkSource: "PHONE" } });
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: c.id } })).lineLinkSource).toBe("PHONE");
+    await db!.customer.update({ where: { id: c.id }, data: { lineUserId: null, lineLinkStatus: "UNLINKED" } }); // existing unbind
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: c.id } })).lineLinkSource).toBeNull();
+  });
+
+  it("phone-only and unrecorded bindings are not trusted; a same-Provider Login id or trusted source is", async () => {
+    const { customer } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
+    expect(await isTrustedLineRecipient(db!, customer)).toBe(false);
+    await db!.customer.update({ where: { id: customer.id }, data: { lineLinkSource: null } });
+    expect(await isTrustedLineRecipient(db!, { ...customer, lineLinkSource: null })).toBe(false);
+    // Same Provider: the recipient is exactly the member's verified Login id.
+    expect(await isTrustedLineRecipient(db!, { userId: customer.userId, lineUserId: loginUid, lineLinkSource: null })).toBe(true);
+    expect(await isTrustedLineRecipient(db!, { userId: customer.userId, lineUserId: messagingUid, lineLinkSource: "BRIDGE" })).toBe(true);
+  });
+
+  it("different Provider: a chat-delivered one-time link opened by the signed-in member proves the phone-bound recipient once", async () => {
+    const { customer } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
+    const link = await memberBridgeLinkForChat("store", messagingUid);
+    expect(link).toMatch(/^https:\/\/liff\.line\.me\/[^?]+\?chat=/);
+    const chatEntry = new URL(link!).searchParams.get("chat")!;
+    expect(await bridgeChatNotificationIdentity({ storeId: "store", customerId: customer.id, chatEntry })).toBe("bridged");
+    const after = await db!.customer.findUniqueOrThrow({ where: { id: customer.id } });
+    expect(after).toMatchObject({ lineUserId: messagingUid, lineLinkSource: "BRIDGE", userId: customer.userId });
+    expect(await isTrustedLineRecipient(db!, after)).toBe(true);
+    // One use only.
+    expect(await bridgeChatNotificationIdentity({ storeId: "store", customerId: customer.id, chatEntry })).toBe("not_applicable");
+  });
+
+  it("a stranger's chat link cannot prove another member's recipient, and non-members are never bridged", async () => {
+    const { customer } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
+    const strangerEntry = new URL((await memberBridgeLinkForChat("store", strangerUid))!).searchParams.get("chat")!;
+    // The stranger's chat id differs from this member's recipient: nothing changes.
+    expect(await bridgeChatNotificationIdentity({ storeId: "store", customerId: customer.id, chatEntry: strangerEntry })).toBe("not_applicable");
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: customer.id } })).lineLinkSource).toBe("PHONE");
+    const lead = await db!.customer.create({ data: { storeId: "store", name: "非會員", phone: "0990000502" } });
+    const entry = new URL((await memberBridgeLinkForChat("store", strangerUid))!).searchParams.get("chat")!;
+    expect(await bridgeChatNotificationIdentity({ storeId: "store", customerId: lead.id, chatEntry: entry })).toBe("not_applicable");
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: lead.id } })).lineUserId).toBeNull();
+  });
+
+  it("LINE trial booking: the chat entry and LINE Login are joined at booking, without a separate notification step", async () => {
+    const chat = await createTrialBookingChatLink({ storeId: "store", channel: "LINE", chatIdentity: messagingUid });
+    const chatEntry = new URL(chat.url).searchParams.get("entry")!;
+    const notificationLineUserId = await claimChatEntryNotificationIdentity(chatEntry, "store");
+    expect(notificationLineUserId).toBe(messagingUid);
+    expect(await claimChatEntryNotificationIdentity(chatEntry, "store")).toBeNull(); // consumed once
+    const login = await createTrialBookingChatLink({ storeId: "store", channel: "LINE", chatIdentity: loginUid,
+      verifiedLogin: { channelId: resolveCentralMemberLineLoginChannelId(), lineUserId: loginUid }, notificationVerified: false, notificationLineUserId: notificationLineUserId! });
+    const entry = await resolveTrialBookingChatLink(new URL(login.url).searchParams.get("entry")!);
+    expect(entry?.notificationLineUserId).toBe(messagingUid);
+    const result = await resolvePublicTrialLoginCustomer({ entry: entry!, name: "新體驗客", phone: "0990000503" });
+    expect(result.status).toBe("resolved");
+    const created = await db!.customer.findFirstOrThrow({ where: { phone: "0990000503" }, include: { identityLinks: true } });
+    expect(created).toMatchObject({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "TRIAL", userId: expect.any(String) });
+    expect(created.identityLinks).toEqual([expect.objectContaining({ provider: "line", providerAccountId: loginUid })]);
+  });
+
+  it("a record bound only by phone is never adopted by a trial login, even from the same chat", async () => {
+    await db!.customer.create({ data: { storeId: "store", name: "門市顧客", phone: "0990000504", lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" } });
+    const login = await createTrialBookingChatLink({ storeId: "store", channel: "LINE", chatIdentity: loginUid,
+      verifiedLogin: { channelId: resolveCentralMemberLineLoginChannelId(), lineUserId: loginUid }, notificationVerified: false, notificationLineUserId: messagingUid });
+    const entry = await resolveTrialBookingChatLink(new URL(login.url).searchParams.get("entry")!);
+    expect((await resolvePublicTrialLoginCustomer({ entry: entry!, name: "門市顧客", phone: "0990000504" })).status).toBe("conflict");
+    expect(await db!.user.count({ where: { role: "CUSTOMER" } })).toBe(0);
+  });
+
+  it("first login never activates from a phone-only binding or from name and phone alone", async () => {
+    // Same Provider: the phone-bound recipient equals the Login id, but the binding proves nothing.
+    await db!.customer.create({ data: { storeId: "store", name: "門市顧客", phone: "0990000505", lineUserId: loginUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" } });
+    expect(await activateVerifiedNotificationMember({ storeId: "store", lineUserId: loginUid })).toBe("review");
+    expect(await activateUnlinkedStoreMember({ storeId: "store", lineUserId: loginUid, name: "門市顧客", phone: "0990000505" })).toBe("review");
+    await db!.customer.create({ data: { storeId: "store", name: "現場客", phone: "0990000506" } });
+    expect(await activateUnlinkedStoreMember({ storeId: "store", lineUserId: strangerUid, name: "現場客", phone: "0990000506" })).toBe("review");
+    expect(await db!.user.count({ where: { role: "CUSTOMER" } })).toBe(0);
+    // A store-code binding of the same Login id still activates once.
+    await db!.customer.updateMany({ where: { phone: "0990000505" }, data: { lineLinkSource: "CODE" } });
+    expect(await activateVerifiedNotificationMember({ storeId: "store", lineUserId: loginUid })).toBe("activated");
+  });
+});

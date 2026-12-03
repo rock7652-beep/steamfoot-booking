@@ -1,6 +1,6 @@
 import { reportLiffMemberSessionExpired } from "./session-events";
 
-export type LiffSessionInput = { idToken: string; storeSlug: string };
+export type LiffSessionInput = { idToken: string; storeSlug: string; chatEntry?: string };
 export type LiffSessionResult =
   | { status: "session_created"; displayName: string | null }
   | { status: "need_onboarding"; displayName: string | null }

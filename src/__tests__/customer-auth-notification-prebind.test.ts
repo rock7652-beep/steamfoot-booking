@@ -69,25 +69,16 @@ describe("customerRegisterAction notification prebind", () => {
     );
   });
 
-  it("activates the existing Customer and preserves its LINE notification recipient", async () => {
+  it("a LINE notification binding plus a phone number never activates a member by password", async () => {
     const { customerRegisterAction } = await import("@/server/actions/customer-auth");
 
+    // The binding may be phone-only: knowing the number is not proof of ownership.
     const result = await customerRegisterAction({ error: null }, formData());
 
-    expect(result).toEqual({ error: null });
-    expect(mockCustomerUpdateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({
-        id: "customer-prebound",
-        userId: null,
-        lineUserId: "messaging-line-user-id",
-        lineLinkStatus: "LINKED",
-      }),
-      data: expect.not.objectContaining({ lineUserId: expect.anything() }),
-    }));
-    expect(mockSignIn).toHaveBeenCalledWith("customer-phone", expect.objectContaining({
-      phone: "0900000825",
-      storeId: "store-zhubei",
-    }));
+    expect(result).toEqual({ error: "NEEDS_ACTIVATION" });
+    expect(mockTransaction).not.toHaveBeenCalled();
+    expect(mockCustomerUpdateMany).not.toHaveBeenCalled();
+    expect(mockSignIn).not.toHaveBeenCalled();
   });
 
   it("recognizes LINE-only membership before offering password activation", async () => {

@@ -322,6 +322,16 @@ enum LineLinkStatus {
   BLOCKED
 }
 
+/// 通知對象（Customer.lineUserId）的建立方式。只有 PHONE 是單憑手機號碼，不可作為本人證明。
+enum LineLinkSource {
+  PHONE
+  CODE
+  TRIAL
+  STAFF
+  LOGIN
+  BRIDGE
+}
+
 // 店長核准式 LINE 重新綁定的安全工作流。PR-1 只會捕捉候選身份，
 // 不會修改 Customer 或 CustomerIdentityLink。
 enum LineRebindRequestStatus {
@@ -1299,6 +1309,8 @@ model Customer {
   lineUserId               String? // LINE user ID (per-store unique)
   lineLinkedAt             DateTime? // LINE 綁定時間
   lineLinkStatus           LineLinkStatus        @default(UNLINKED)
+  /// 目前 lineUserId 的建立方式；NULL＝欄位建立前的舊資料（來源不明）。DB trigger 會在 lineUserId 改變而未指定來源時清為 NULL。
+  lineLinkSource           LineLinkSource?
   lineBindingCode          String? // 6 碼綁定碼（per-store unique）
   lineBindingCodeCreatedAt DateTime? // 綁定碼產生時間
   notes                    String? // 內部備註

@@ -44,7 +44,7 @@ async function seed(opts: { grant?: boolean; enabled?: boolean; hours?: object }
   await prisma.user.create({ data: { id: "owner-u", email: "owner@example.invalid", name: "店長", role: "OWNER" } });
   await prisma.staff.create({ data: { id: "staff-1", userId: "owner-u", storeId: STORE, displayName: "店長", isOwner: true } });
   await prisma.user.create({ data: { id: "cust-u", email: "cust@example.invalid", name: "王小明", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "cust-a", storeId: STORE, name: "王小明", phone: "0900000001", userId: "cust-u", lineUserId: "U-linked", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "cust-a", storeId: STORE, name: "王小明", phone: "0900000001", userId: "cust-u", lineUserId: "U-linked", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.servicePlan.create({ data: { id: "plan-10", storeId: STORE, name: "10堂", category: "PACKAGE", price: 5990, sessionCount: 10 } });
   await prisma.customerPlanWallet.create({ data: { id: "wallet-a", customerId: "cust-a", storeId: STORE, planId: "plan-10",
     purchasedPrice: 5990, totalSessions: 10, remainingSessions: 5, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
@@ -111,6 +111,19 @@ it.skipIf(!enabled)("answers an unlinked LINE user with general help only (no pe
   expect(JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text).toContain("尚未連結本店會員");
   expect(replies).toEqual([{ storeId: STORE, text: "您好，歡迎詢問營業時間與方案。" }]);
   expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ channel: "LINE", outcome: "ANSWER", diagnostics: expect.objectContaining({ delivered: true, verifiedCustomer: false }) });
+});
+
+it.skipIf(!enabled)("a LINE bound only by sending a phone number gets no personal data or member tools", async () => {
+  await seed();
+  // Anyone who knows the number could have sent it: the binding is a notification recipient only.
+  await prisma.customer.update({ where: { id: "cust-a" }, data: { lineLinkSource: "PHONE" } });
+  const transport = vi.fn<typeof fetch>(async () => message("請先開啟會員專區確認身分。"));
+  expect(await send("U-linked", "我還剩幾堂", transport)).toBe("REPLIED");
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect((body.tools ?? []).map((t: { name: string }) => t.name)).toEqual(["get_available_slots", "relay_customer_request"]);
+  const knowledge = JSON.stringify(JSON.parse(body.input[0].content).approvedKnowledge);
+  expect(knowledge).toContain("尚未連結本店會員"); expect(knowledge).not.toContain("王小明");
+  expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: false }) });
 });
 
 it.skipIf(!enabled)("a linked member: preview in one message, confirm in the next, store work done once, no extra push", async () => {

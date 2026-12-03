@@ -136,17 +136,10 @@ export async function customerRegisterAction(
     if (existingCustomer.userId || existingCustomer.identityLinks?.length) {
       return { error: "此手機號碼已註冊，請直接登入" };
     }
-    // Official LINE phone binding is notification-only. It intentionally
-    // creates/updates Customer without reserving a login User. Let the real
-    // customer finish password registration while preserving that recipient.
-    if (
-      !existingCustomer.lineUserId ||
-      !existingCustomer.lineLinkedAt ||
-      existingCustomer.lineLinkStatus !== "LINKED"
-    ) {
-      // 後台建立的顧客，導向帳號開通
-      return { error: "NEEDS_ACTIVATION" };
-    }
+    // A notification binding (possibly phone-only) and a phone number are not
+    // proof of who is registering. Existing store records are activated only
+    // through verified LINE login or store confirmation, never by password.
+    return { error: "NEEDS_ACTIVATION" };
   }
 
   if (!existingCustomer) {
@@ -204,13 +197,7 @@ export async function customerRegisterAction(
     // 建立 User + Customer（sponsorId 先留空，由 bindReferralToCustomer 在下方補）
     const created = existingUser
       ? await prisma.$transaction(async (tx) => {
-          const customer = existingCustomer
-            ? await tx.customer.update({
-                where: { id: existingCustomer.id },
-                data: { name, gender, birthday, notes, authSource: "EMAIL" },
-                select: { id: true },
-              })
-            : await tx.customer.create({
+          const customer = await tx.customer.create({
                 data: {
                   name,
                   phone,
@@ -247,44 +234,6 @@ export async function customerRegisterAction(
           });
           return { customer };
         })
-      : existingCustomer
-        ? await prisma.$transaction(async (tx) => {
-            const user = await tx.user.create({
-              data: { name, phone, passwordHash, role: "CUSTOMER", status: "ACTIVE" },
-              select: { id: true },
-            });
-            const activated = await tx.customer.updateMany({
-              where: {
-                id: existingCustomer.id,
-                storeId,
-                phone,
-                userId: null,
-                identityLinks: { none: {} },
-                mergedIntoCustomerId: null,
-                lineUserId: existingCustomer.lineUserId,
-                lineLinkStatus: "LINKED",
-              },
-              data: {
-                userId: user.id,
-                name,
-                gender,
-                birthday,
-                notes,
-                authSource: "EMAIL",
-              },
-            });
-            if (activated.count !== 1) throw new Error("PREBOUND_CUSTOMER_STALE");
-            await tx.auditLog.create({
-              data: {
-                actorUserId: user.id,
-                targetType: "Customer",
-                targetId: existingCustomer.id,
-                action: "ACTIVATE_NOTIFICATION_PREBIND",
-                afterJson: { storeId, entryPoint: "phone_password" },
-              },
-            });
-            return { customer: { id: existingCustomer.id } };
-          })
       : await prisma.user.create({
           data: {
             name,

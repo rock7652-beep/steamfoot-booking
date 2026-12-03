@@ -76,6 +76,7 @@ export async function resolvePublicTrialLineCustomer(input: {
         lineUserId: messagingLineUserId,
         lineLinkStatus: "LINKED",
         lineLinkedAt: new Date(),
+        lineLinkSource: "TRIAL",
       },
     });
     if (rebound.count !== 1) return { status: "conflict" };

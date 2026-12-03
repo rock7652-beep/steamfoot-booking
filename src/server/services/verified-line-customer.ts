@@ -44,10 +44,12 @@ export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: s
     // Preserve unambiguous legacy identities; never pick an arbitrary duplicate.
     const rows = await prisma.customer.findMany({
       where: { storeId, lineUserId, mergedIntoCustomerId: null },
-      select: customerSelect, take: 2,
+      select: { ...customerSelect, lineLinkSource: true }, take: 2,
     });
     if (rows.length > 1) return reject("ambiguous_legacy_identity");
     if (rows.length === 0) return null;
+    // A phone-only notification binding is not a login identity.
+    if (rows[0].lineLinkSource === "PHONE") return null;
     customer = rows[0];
     userId = customer.userId;
   }

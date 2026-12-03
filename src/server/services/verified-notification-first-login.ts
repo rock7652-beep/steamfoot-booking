@@ -1,9 +1,11 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { normalizePhone } from "@/lib/normalize";
+import { isTrustedLineLinkSource } from "./line-link-trust";
 
 /** Internal: call only after verifying a fresh token against the store's LINE
- * Login channel. The exact notification subject is the ownership proof; names
+ * Login channel. The exact notification subject is the ownership proof only
+ * when that recipient came from a trusted source (never phone-only); names
  * and phone numbers supplied by the browser are never accepted here.
  * Existing owners, provider migrations and other modules retain their flows.
  */
@@ -19,12 +21,15 @@ export async function activateVerifiedNotificationMember(input: {
       const rows = await tx.customer.findMany({
         where: { storeId: input.storeId, lineUserId: input.lineUserId,
           lineLinkStatus: "LINKED", mergedIntoCustomerId: null },
-        select: { id: true, name: true, phone: true, userId: true,
+        select: { id: true, name: true, phone: true, userId: true, lineLinkSource: true,
           identityLinks: { select: { id: true } } }, take: 2,
       });
       if (!rows.length) return "not_applicable";
       if (rows.length !== 1) return "review";
       const customer = rows[0];
+      // A phone-only (or unrecorded) binding proves nobody's identity: anyone
+      // knowing the number can send it. Such records go to store review.
+      if (!isTrustedLineLinkSource(customer.lineLinkSource)) return "review";
       // Keep the original phone, recipient, bookings and wallets. A malformed
       // or already-owned record requires reconciliation, never a new customer.
       if (customer.userId || customer.identityLinks.length ||

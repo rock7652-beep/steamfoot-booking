@@ -48,6 +48,7 @@ export function PublicTrialLiffBridge({
           }
         }
 
+        const chatEntry = new URLSearchParams(window.location.search).get("chat");
         const idToken = getIDToken();
         if (!idToken) {
           setState("expired");
@@ -57,7 +58,11 @@ export function PublicTrialLiffBridge({
         const response = await fetch("/api/liff/public-trial-entry", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ idToken, storeSlug }),
+          body: JSON.stringify({
+            idToken, storeSlug,
+            // One-time entry from the store chat, if this LIFF was opened from it.
+            ...(chatEntry ? { chatEntry } : {}),
+          }),
         });
         const body = (await response.json().catch(() => null)) as
           | { status: "ok"; entry: string }

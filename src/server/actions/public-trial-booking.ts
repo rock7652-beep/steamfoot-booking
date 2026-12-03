@@ -391,7 +391,7 @@ export async function submitPublicTrialBooking(input: unknown): Promise<PublicTr
             customerStage: "LEAD",
             selfBookingEnabled: false,
             ...(chatLink?.channel === "LINE"
-              ? { lineUserId: chatLink.chatIdentity, lineLinkStatus: "LINKED" as const, lineLinkedAt: new Date() }
+              ? { lineUserId: chatLink.chatIdentity, lineLinkStatus: "LINKED" as const, lineLinkedAt: new Date(), lineLinkSource: "TRIAL" as const }
               : {}),
           },
           select: { id: true, name: true, assignedStaffId: true, lineUserId: true, lineLinkStatus: true },

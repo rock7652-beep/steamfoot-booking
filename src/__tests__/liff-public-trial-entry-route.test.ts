@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
   resolveStore: vi.fn(),
   probe: vi.fn(),
   createLink: vi.fn(),
+  claimChat: vi.fn(),
   module: vi.fn(),
   sports: vi.fn(),
 }));
@@ -27,6 +28,7 @@ vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: mocks.m
 vi.mock("@/server/services/sports-public-trial-store", () => ({ requireSportsPublicTrialStore: mocks.sports }));
 vi.mock("@/server/services/trial-booking-chat-link", () => ({
   createTrialBookingChatLink: (...args: unknown[]) => mocks.createLink(...args),
+  claimChatEntryNotificationIdentity: (...args: unknown[]) => mocks.claimChat(...args),
 }));
 
 import { POST } from "@/app/api/liff/public-trial-entry/route";
@@ -137,6 +139,29 @@ describe("POST /api/liff/public-trial-entry", () => {
       verifiedLogin: { channelId: "2010761154", lineUserId: "Uaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
       notificationVerified: false,
     }));
+  });
+
+  it("different Provider: joins the one-time chat entry's notification id to this Login proof", async () => {
+    mocks.probe.mockResolvedValue({ status: "INCOMPATIBLE" });
+    mocks.claimChat.mockResolvedValue("U" + "c".repeat(32));
+    const response = await POST(request({ idToken: "verified-liff-token", storeSlug: "zhubei", chatEntry: "chat-link.secret" }));
+    expect(response.status).toBe(200);
+    expect(mocks.claimChat).toHaveBeenCalledWith("chat-link.secret", "store-zhubei");
+    expect(mocks.createLink).toHaveBeenCalledWith(expect.objectContaining({
+      verifiedLogin: { channelId: "2010761154", lineUserId: "Uaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" },
+      notificationVerified: false, notificationLineUserId: "U" + "c".repeat(32),
+    }));
+  });
+
+  it("an invalid, used or foreign chat entry adds nothing; a reachable Login id needs no chat entry", async () => {
+    mocks.probe.mockResolvedValue({ status: "INCOMPATIBLE" });
+    mocks.claimChat.mockResolvedValue(null);
+    expect((await POST(request({ idToken: "verified-liff-token", storeSlug: "zhubei", chatEntry: "used" }))).status).toBe(200);
+    expect(mocks.createLink).toHaveBeenLastCalledWith(expect.not.objectContaining({ notificationLineUserId: expect.anything() }));
+    mocks.probe.mockResolvedValue({ status: "COMPATIBLE" });
+    mocks.claimChat.mockClear();
+    await POST(request({ idToken: "verified-liff-token", storeSlug: "zhubei", chatEntry: "chat-link.secret" }));
+    expect(mocks.claimChat).not.toHaveBeenCalled();
   });
 
   it.each(["hsinchu", "taichung"])(

@@ -167,7 +167,7 @@ export async function submitOnboarding(
     const referenceId = recordReview("store_membership_unconfirmed", "first_login_confirmation");
     if (result.status !== "pending") return { status: "identity_review_required", referenceId };
     // Staff must check the person in store; make the pending confirmation visible where they already work.
-    await remindStoreOfLoginReview(store.id, store.slug, verified.lineUserId, phone);
+    await remindStoreOfLoginReview(store.id, store.slug, phone);
     return { status: "login_review_pending", referenceId, verificationCode: result.verificationCode };
   };
 

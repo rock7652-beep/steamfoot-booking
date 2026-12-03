@@ -1,3 +1,7 @@
+// LINE identity-source review: migration is rehearsed on loopback only until production approval.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].some(ref => typeof ref === "string" && ref.startsWith("claude/steamfoot-line-binding-ai-fix-7npsxm"))) {
+  throw Error("LINE identity-source review cannot deploy or access hosted databases");
+}
 // P0 review remains local/CI until its exact migration and release are approved.
 if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("fix/brand-ai-p0-quality")) {
   throw Error("Brand AI P0 review cannot deploy or access databases");

@@ -124,7 +124,9 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
           // best-effort，失敗就空著讓使用者輸入
         }
         if (cancelled) return;
-        setNameValue(defaultName);
+        // The LINE display name is often a nickname; store records use the real
+        // name, so the field starts empty and asks for it.
+        setNameValue("");
         setState({ kind: "ready", idToken, defaultName, pictureUrl });
       } catch (err) {
         if (cancelled) return;

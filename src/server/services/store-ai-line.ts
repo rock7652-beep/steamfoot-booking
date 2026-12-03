@@ -1,3 +1,4 @@
+import { isTrustedLineRecipient } from "./line-link-trust";
 import "server-only";
 import { createHmac } from "node:crypto";
 import { lineText } from "@/lib/line-plain-text";
@@ -189,10 +190,14 @@ export async function handleStoreAiLineText(input: {
 
   const store = await database.store.findUnique({ where: { id: storeId }, select: { slug: true } });
   if (!store) return "NOT_SERVING";
-  const customer = await database.customer.findFirst({
-    where: { storeId, lineUserId, lineLinkStatus: "LINKED" },
-    select: { id: true, userId: true, name: true },
+  const recipient = await database.customer.findFirst({
+    where: { storeId, lineUserId, lineLinkStatus: "LINKED", mergedIntoCustomerId: null },
+    select: { id: true, userId: true, name: true, lineUserId: true, lineLinkSource: true },
   });
+  // Only a recipient proven to be this person identifies the customer; a
+  // phone-only or unrecorded binding gets no personal data or member tools.
+  const customer = recipient && await isTrustedLineRecipient(database, recipient)
+    ? { id: recipient.id, userId: recipient.userId, name: recipient.name } : null;
 
   // Any customer can ask for a person: the same support case, notification and AI pause as the flow's 「真人客服」.
   const channel = input.channel;

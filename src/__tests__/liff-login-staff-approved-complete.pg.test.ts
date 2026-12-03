@@ -60,11 +60,12 @@ const phone = "0990000401";
   it("after staff confirm the person, the next open links the Login identity once; notifications untouched", async () => {
     const pending = await requestLiffLoginRecovery({ storeId: "store", channelId: "123", lineUserId: loginUid, phone });
     const code = (pending as { verificationCode: string }).verificationCode;
-    expect(await completeApprovedLiffLoginRecovery("store", loginUid)).toBe(false); // nothing before staff confirm
+    expect(await completeApprovedLiffLoginRecovery("store", loginUid, "123")).toBe(false); // nothing before staff confirm
     const request = await db!.storeMemberConnection.findFirstOrThrow();
     await approveLiffLoginRecovery(staff, request.id, "member", code);
-    expect(await completeApprovedLiffLoginRecovery("store", otherUid)).toBe(false); // another Login cannot use it
-    expect(await completeApprovedLiffLoginRecovery("store", loginUid)).toBe(true);
+    expect(await completeApprovedLiffLoginRecovery("store", otherUid, "123")).toBe(false); // another Login cannot use it
+    expect(await completeApprovedLiffLoginRecovery("store", loginUid, "999")).toBe(false); // another Login channel cannot use it
+    expect(await completeApprovedLiffLoginRecovery("store", loginUid, "123")).toBe(true);
     const after = await db!.customer.findUniqueOrThrow({ where: { id: "member" }, include: { identityLinks: true } });
     expect(after).toMatchObject({ lineUserId: messagingUid, lineLinkStatus: "LINKED", userId: expect.any(String) });
     expect(after.identityLinks).toEqual([expect.objectContaining({ provider: "line", providerAccountId: loginUid, userId: after.userId })]);
@@ -72,14 +73,14 @@ const phone = "0990000401";
     expect(await db!.customer.count()).toBe(1);
     expect(await db!.user.count({ where: { role: "CUSTOMER" } })).toBe(1);
     // The grant is used up: a repeat neither duplicates nor reopens anything.
-    expect(await completeApprovedLiffLoginRecovery("store", loginUid)).toBe(false);
+    expect(await completeApprovedLiffLoginRecovery("store", loginUid, "123")).toBe(false);
     expect(await db!.customerIdentityLink.count()).toBe(1);
   });
 
   it("the store's notification binding alone never links a Login identity", async () => {
     await requestLiffLoginRecovery({ storeId: "store", channelId: "123", lineUserId: loginUid, phone });
-    expect(await completeApprovedLiffLoginRecovery("store", loginUid)).toBe(false);
-    expect(await completeApprovedLiffLoginRecovery("store", messagingUid)).toBe(false);
+    expect(await completeApprovedLiffLoginRecovery("store", loginUid, "123")).toBe(false);
+    expect(await completeApprovedLiffLoginRecovery("store", messagingUid, "123")).toBe(false);
     expect(await db!.customerIdentityLink.count()).toBe(0);
     expect(await db!.user.count({ where: { role: "CUSTOMER" } })).toBe(0);
   });

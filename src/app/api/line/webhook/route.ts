@@ -1,3 +1,6 @@
+import { isTrustedLineRecipient } from "@/server/services/line-link-trust";
+import { memberBridgeLinkForChat } from "@/server/services/line-link-bridge";
+import { resolveBookingLineEntry } from "@/server/services/booking-line-entry";
 import { bindStoreLineNotificationRecipient } from "@/server/services/store-line-notification-binding";
 import { handleMemberConnectionWebhook } from "@/server/services/store-member-connection-webhook";
 import { handleConfiguredCourseLineWebhook } from "@/server/services/configured-course-line-webhook";
@@ -399,6 +402,15 @@ async function handleTextMessage(
       const link = await createTrialBookingChatLink({ storeId, channel: "LINE", chatIdentity: lineUserId });
       const pilotUrl = new URL(link.url);
       pilotUrl.searchParams.set("lineTrial", "1");
+      // Prefer the LINE Login entry carrying this one-time chat entry, so the
+      // booking links the member login and this chat's notifications at once.
+      const liffEntry = resolveBookingLineEntry("zhubei");
+      const chatEntry = pilotUrl.searchParams.get("entry");
+      if (liffEntry && !liffEntry.configured && chatEntry) {
+        const liffUrl = new URL(liffEntry.url);
+        liffUrl.searchParams.set("chat", chatEntry);
+        pilotUrl.href = liffUrl.toString();
+      }
       await replyMessage(storeId, replyToken, [{ type: "flex", altText: "開啟您的專屬體驗預約", contents: {
         type: "bubble",
         body: { type: "box", layout: "vertical", contents: [{ type: "text", wrap: true, text: "請先加入本店好友，再開啟專屬表單。電話只需在表單填一次，預約時同步連結通知；連結限本人使用，30 分鐘內有效。" }] },
@@ -792,6 +804,9 @@ async function handlePhoneBindingRequest(
           lineUserId,
           lineLinkStatus: "LINKED",
           lineLinkedAt: new Date(),
+          // Notification recipient only: a phone number proves no identity.
+          // Re-sending from the same LINE keeps the existing (maybe trusted) source.
+          ...(customer.lineUserId !== lineUserId ? { lineLinkSource: "PHONE" as const } : {}),
         },
       }));
 
@@ -853,6 +868,18 @@ async function handlePhoneBindingRequest(
 
   if (!replyToken) return;
 
+  // A verified member whose recipient is not yet proven to be them (phone-only
+  // binding, different LINE Provider) gets one link that joins the two once.
+  let bridgeUrl: string | null = null;
+  if (!lineIdentityOwnedByOtherCustomer && (result.status === "bound_existing" || result.status === "already_synced") && result.userId) {
+    try {
+      const row = await prisma.customer.findUnique({ where: { id: result.customerId }, select: { userId: true, lineUserId: true, lineLinkSource: true } });
+      if (row && row.lineUserId === lineUserId && !(await isTrustedLineRecipient(prisma, row))) {
+        bridgeUrl = await memberBridgeLinkForChat(storeId, lineUserId);
+      }
+    } catch { bridgeUrl = null; }
+  }
+
   // Notification success is not evidence of Login. Recovery guidance belongs
   // in the member portal, which verifies the actual Login identity and request.
   const text = lineIdentityOwnedByOtherCustomer
@@ -867,7 +894,9 @@ async function handlePhoneBindingRequest(
             ? "此顧客資料已綁定其他 LINE，如需變更請聯繫店長協助。"
             : "目前無法完成綁定，請稍後再試或聯繫店長協助。";
 
-  await replyMessage(storeId, replyToken, [{ type: "text", text }]);
+  await replyMessage(storeId, replyToken, [{ type: "text", text: bridgeUrl
+    ? `${text}\n\n會員請點此確認一次本人，之後在聊天中也能查詢預約與方案（30 分鐘內有效）：\n${bridgeUrl}`
+    : text }]);
 }
 
 // ============================================================

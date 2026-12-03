@@ -120,7 +120,7 @@ describe("submitOnboarding action (PR-C2)", () => {
     vi.mocked(storePhoneNeedsConfirmation).mockResolvedValueOnce(true);
     mockRecovery.mockResolvedValueOnce({ status: "pending", verificationCode: "ABC123" });
     await expect(submitOnboarding(VALID_INPUT)).resolves.toEqual({ status: "login_review_pending", verificationCode: "ABC123", referenceId: expect.any(String) });
-    expect(mockRemind).toHaveBeenCalledWith(STORE.id, STORE.slug, LINE_USER_ID, VALID_INPUT.phone);
+    expect(mockRemind).toHaveBeenCalledWith(STORE.id, STORE.slug, VALID_INPUT.phone);
     expect(mockRecovery).toHaveBeenCalledWith({ storeId: STORE.id, channelId: CHANNEL, lineUserId: LINE_USER_ID, phone: VALID_INPUT.phone });
     expect(mockBindLine).not.toHaveBeenCalled();
   });
