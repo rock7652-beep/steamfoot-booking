@@ -1469,3 +1469,47 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - 已知限制（主線同樣存在）：「取消 A 改約 B 兩位」偶爾以改期處理且未增加人數——1 輪完整完成（改期並調為兩位）、1 輪維持 1 位並如實告知顧客未調整人數；不會誤稱完成。S1 偶有 OPERATION_CLAIM 自動修復，主線同樣出現。
 - 畫面驗收（本機隔離，`SPORTS_LIVE_FLOW_QA` 既有本機範圍：loopback 拋棄式資料庫、`next dev`、Playwright 實際登入，版本 `3c1130a`）：門市店主看「顧客經營」分頁（LINE 自動回覆名單）、名單頁標題、設定「通知與顧客經營」（LINE 自動回覆／LINE 自動回覆名單）、AI 數位管家設定頁；HQ 管理者看店家功能頁（LINE 自動回覆執行開關）。桌機 1366、iPad 1024×768／768×1024 皆單行顯示、無截斷、無整頁水平捲動。本機限制：`DigitalManagerNotice` 未建（與本次無關的開發錯誤記錄）；未驗正式 LINE 真機。
 - **無 migration、無正式資料寫入**；正式發布待授權。
+
+## 2026-12-03：AI Native Framework 跨模組支援盤查｜銀百合種子門市（唯讀）
+
+範圍：蒸足、運動、音樂、美業共用 AI Core、AI 數位管家、AI 數位店長。只讀程式與「正式資料庫唯讀」連接器；未改程式或正式資料，未開通銀百合。保留 #1671 的瘦身結果與 12,000 bytes 安全餘裕。
+
+**產業限制（現況）**：`storeAiLineGate`、AI 設定頁、試聊與 `storeManagerReportEnabled` 都寫死 `steamfoot`。通知偏好 `managerNotificationOptions` 對課程／美業隱藏「AI 數位店長日報」。每日摘要 cron 排除美業。`relayCustomerRequest` 本身不分模組，但後台只有蒸足的提醒頁讀得到。HQ 三態：`ai_butler` 走獨立資格（無覆寫為 HIDDEN，期限內 ENABLED 才可用），不分模組。
+
+**可直接共用（不分模組）**：`selectBrandAiAnswer` 核心、對話驗證、動態工具、按需知識、部分結果回覆、長期記憶、圖片理解、真人接手（`openHumanSupportFromStoreAi`／`DigitalButlerLead`）、店長 LINE 通知（`deliverManagerNotification`）、`StoreAiTrialLog` 工作成果、費控與頻率保護、門市 AI 設定與上班時段、`Customer` LINE 綁定。
+
+**蒸足專屬、需改為依模組提供**：常駐知識（`ServicePlan` 方案、預約規則、蒸足體驗 FAQ）；預約、權益、改期與取消工具（`computeDaySlots`、`steam-booking-status`、LIFF actions）；日報的營收、到店、空檔與到期方案。
+
+**課程既有服務（可直接接入，不複製）**
+| 能力 | 既有服務 | 備註 |
+|---|---|---|
+| 查課表／名額 | 會員入口 `loadCoursePortal` 內嵌查詢 | 需抽成共用 query（僅搬移，不改規則） |
+| 堂數／點數／到期／共用卡 | `getCourseBalanceSummary`、`getCourseCards` | 已是純函式 |
+| 預約 | `reserveCourseInTransaction`（`courseTransaction` 內，`actor.customerId` 套用會員規則） | 體驗課僅店長或運動公開體驗 |
+| 請假／取消 | `settleCourseBooking(STUDENT_LEAVE／CANCELLED)` | 受 `selfLeaveEnabled`、截止時間與扣堂政策 `courseDebitPolicy` 約束 |
+| 改期 | `rescheduleMemberCourseBooking` 內嵌 | 需抽成服務，受 `selfRescheduleEnabled` 約束 |
+| 補課 | 音樂請假自動補課卡；排補課只限店長 | 運動無補課 |
+| 固定課 | `CourseScheduleSeries` 自動帶入預約 | 請假走同一 `settleCourseBooking` |
+| 身分 | `resolveVerifiedLineCustomer`（含 Provider 身分） | 門市 AI 目前只用 `customer.lineUserId`，課程共用 OA 需改用此 resolver |
+
+**銀百合正式資料（唯讀）**：
+- 模組與資格：`COURSE`，資格為 `business.fitness`（運動規則，非音樂），方案 BASIC；`digital_butler` HIDDEN、`ai_butler` 無，AI 設定 0 筆。
+- 會員：80 位，33 位已綁 LINE。
+- 課程：近 30 天 809 筆課程預約，全為團體班（開放 396、指定 56），無個別課或固定課。
+- 方案卡：57 張堂數卡，有效 38。
+- 自助規則：預約開、請假關、改期關。
+- 已設定 `lineDestination`；店長通知收件人 2 位。
+
+**分階段方案（減法、沿用既有服務）**
+1. **P1 模組化閘門與唯讀（共用）**：移除寫死的 `steamfoot`，改由各模組提供的知識與工具組決定。課程先提供課表、本人預約與剩餘堂數三項唯讀能力，身分改用 `resolveVerifiedLineCustomer`。容量測試新增課程最壞情境。
+2. **P2 課程店務**：預約；請假、取消、改期依門市自助開關與扣堂政策。關閉的動作改為轉達店長。只抽出既有內嵌邏輯，不另寫規則。
+3. **P3 數位店長日報**：日報資料改為依模組提供：課程用 `CourseBooking`、方案卡與 `getCourseManagerTodoCounts`，美業用 `BeautyAppointment`／`BeautyCard`。開放課程門市的日報偏好。顧客需求清單接上課程提醒頁。
+4. **P4 美業**：沿用 `reserveParty`／`transition` 等交易核心；改期需先從 action 抽出。
+
+**銀百合正式開通前的必要條件**：
+- P1（P2 視需要）合併並部署。
+- 隔離環境以運動規則完成真實模型驗收：查課表、查剩餘堂數、預約；請假與改期因開關關閉，須轉達店長。
+- 確認 LINE OA 走 `lineDestination` 路徑，而非課程共用 OA 設定（共用 OA 目前不進門市 AI）。
+- HQ 寫入 `ai_butler` 試用資格；真人接手需要 `digital_butler` 資格（目前 HIDDEN），由使用者決定是否一併開放。
+- 店長自行開啟 AI。
+- 正式 LINE 真機驗收。
