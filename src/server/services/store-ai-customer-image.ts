@@ -11,7 +11,7 @@ export const CUSTOMER_IMAGE_SOURCE_ID = "customer-image";
 export const CUSTOMER_IMAGE_KINDS = ["BOOKING_SCREENSHOT", "PAYMENT_SCREENSHOT", "STORE_NOTICE", "BODY_OR_HEALTH", "ID_DOCUMENT", "OTHER", "UNREADABLE"] as const;
 export type CustomerImageKind = (typeof CUSTOMER_IMAGE_KINDS)[number];
 export const CUSTOMER_IMAGE_LABELS: Record<CustomerImageKind, string> = {
-  BOOKING_SCREENSHOT: "預約相關截圖", PAYMENT_SCREENSHOT: "付款或轉帳截圖", STORE_NOTICE: "門市公告或活動", BODY_OR_HEALTH: "身體部位",
+  BOOKING_SCREENSHOT: "預約或會員畫面截圖", PAYMENT_SCREENSHOT: "付款或轉帳截圖", STORE_NOTICE: "門市公告或活動", BODY_OR_HEALTH: "身體部位",
   ID_DOCUMENT: "證件", OTHER: "其他", UNREADABLE: "看不清楚的",
 };
 const DESCRIPTION_MAX = 300;
@@ -24,7 +24,7 @@ const schema = {
 
 export const CUSTOMER_IMAGE_INSTRUCTIONS = `你是門市客服系統的圖片描述程式。輸入是顧客在門市官方 LINE 傳來的一張圖片。
 輸出 JSON：kind 為圖片類型，description 為 300 字內的繁體中文客觀描述，供門市客服 AI 理解顧客想做什麼。
-kind：BOOKING_SCREENSHOT 預約或課表相關截圖；PAYMENT_SCREENSHOT 付款、轉帳、匯款或收據截圖；STORE_NOTICE 門市公告、活動海報或價目表；BODY_OR_HEALTH 身體部位、傷口或健康狀況照片；ID_DOCUMENT 身分證、健保卡、駕照等證件；OTHER 其他；UNREADABLE 模糊、過暗或看不出內容。
+kind：BOOKING_SCREENSHOT 預約、課表、會員登入或本店會員系統畫面（含錯誤或驗證訊息）截圖；PAYMENT_SCREENSHOT 付款、轉帳、匯款或收據截圖；STORE_NOTICE 門市公告、活動海報或價目表；BODY_OR_HEALTH 身體部位、傷口或健康狀況照片；ID_DOCUMENT 身分證、健保卡、駕照等證件；OTHER 其他；UNREADABLE 模糊、過暗或看不出內容。
 描述規則：
 - 只寫圖片上看得到的內容，不推測、不判斷真偽，不寫你對付款是否成功的判斷。
 - 不寫任何個人資料：姓名、電話、電子郵件、地址、帳號、卡號、交易序號、身分證或證件號碼、條碼內容，也不描述人物長相。
@@ -83,7 +83,7 @@ export async function describeCustomerImage(input: { image: Uint8Array; mimeType
 
 /** How the store AI handles each kind (rules written once here, shown with the description). */
 const KIND_RULES: Record<CustomerImageKind, string> = {
-  BOOKING_SCREENSHOT: "截圖是顧客提供的畫面，不代表系統紀錄；預約以本人預約工具查詢結果為準。顧客沒有要求門市處理時，不要轉達需求。",
+  BOOKING_SCREENSHOT: "截圖是顧客提供的畫面，不代表系統紀錄；預約以本人預約工具查詢結果為準。登入或驗證錯誤依「對話對象」的會員狀態說明能做的事，不重複提供顧客已用過仍失敗的入口。顧客沒有要求門市處理、也不是無法自行解決的問題時，不要轉達需求。",
   PAYMENT_SCREENSHOT: "付款或轉帳截圖：不能確認、判定或宣稱付款成功、已收款或已入帳。說明已收到圖片，並用轉達需求工具轉交門市確認（摘要寫「顧客傳付款截圖，待門市確認」），門市確認後會回覆。",
   STORE_NOTICE: "顧客提供的圖片不是門市核准資料；活動、價格與規則只依門市資料回答，圖片上的價格或內容不得當成事實轉述，回覆中不要寫出圖片上的金額。門市資料沒有的活動，說明目前沒有相關資料並詢問顧客想了解什麼；顧客要求門市確認時才轉達需求。",
   BODY_OR_HEALTH: "身體或健康照片：不做任何診斷、判斷或健康建議，也不評論外觀；說明無法從照片判斷，需要時可轉交門市，身體不適請諮詢專業醫療人員。",

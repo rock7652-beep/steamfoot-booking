@@ -78,9 +78,10 @@ const OPEN_SUPPORT = ["NEW", "CONTACTING", "QUOTED"] as const;
 
 /**
  * Whether this customer is still with a human after a Digital Butler support
- * request. Only reliable signals count: the support case status and staff
- * actions in the back office, plus customer messages (staff replies typed in
- * the LINE Official Account Manager are invisible to the system).
+ * request, or while staff have one of their needs 處理中 in the reminder center.
+ * Only reliable signals count: those statuses and staff actions in the back
+ * office, plus customer messages (staff replies typed in the LINE Official
+ * Account Manager are invisible to the system).
  *  - MANUAL: held until staff close the case (WON / LOST / PAUSED).
  *  - AUTO: a case nobody has picked up (NEW) never times out; once staff have
  *    picked it up, the AI resumes after `idleMinutes` without customer
@@ -90,6 +91,16 @@ export async function humanSupportHold(
   storeId: string, lineUserId: string, handoff: AiButlerHumanHandoff, lastCustomerAt: number | null,
   database = prisma, now = Date.now(),
 ): Promise<boolean> {
+  const idle = (last: number) => handoff.resume === "MANUAL" || now - Math.max(last, lastCustomerAt ?? 0) < handoff.idleMinutes * 60_000;
+  // A customer need staff marked 處理中 in the reminder center: a person is following up with this customer
+  // (their replies in the LINE Official Account Manager are invisible), so the AI steps back the same way.
+  let scopeKey: string | null = null;
+  try { scopeKey = storeAiScopeKey(storeId, lineUserId); } catch { /* no store secret: no AI conversation either */ }
+  const working = scopeKey ? await database.storeCustomerRequest.findFirst({
+    where: { storeId, requesterKey: scopeKey, status: "IN_PROGRESS" },
+    orderBy: { updatedAt: "desc" }, select: { statusChangedAt: true, updatedAt: true },
+  }) : null;
+  if (working && idle((working.statusChangedAt ?? working.updatedAt).getTime())) return true;
   // Support cases are worked in the Digital Butler back office. Without that entitlement (or
   // after it lapses) staff cannot pick a case up, so an existing case never keeps the AI paused.
   if (!(await hasStoreFeature(storeId, FEATURES.DIGITAL_BUTLER))) return false;
@@ -103,9 +114,8 @@ export async function humanSupportHold(
     select: { status: true, updatedAt: true, lastContactedAt: true },
   });
   if (!lead) return false;
-  if (handoff.resume === "MANUAL" || lead.status === "NEW") return true;
-  const lastActivity = Math.max(lead.updatedAt.getTime(), lead.lastContactedAt?.getTime() ?? 0, lastCustomerAt ?? 0);
-  return now - lastActivity < handoff.idleMinutes * 60_000;
+  if (lead.status === "NEW") return true;
+  return idle(Math.max(lead.updatedAt.getTime(), lead.lastContactedAt?.getTime() ?? 0));
 }
 
 /**
@@ -309,8 +319,8 @@ export async function handleStoreAiLineText(input: {
       customerLimit: { key: scopeKey, ...aiOperatingPolicy(env).customerHourly },
       ...(prepare ? { prepare, imageLimit: imageDaily } : {}),
       unverifiedNote: aiModule === "course"
-        ? "尚未連結本店會員的 LINE 顧客：可一般諮詢課程、課表與方案；既有會員可由會員專區驗證 LINE 並連結本店會員後查詢自己的課程預約與剩餘堂數（見「官方預約與會員入口」）；需要真人時可轉交門市。"
-        : "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。",
+        ? "尚未連結本店會員的 LINE 顧客：可一般諮詢課程、課表與方案；既有會員可由會員專區驗證 LINE 並連結本店會員後查詢自己的課程預約與剩餘堂數（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。"
+        : "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。",
       ...(customer ? { customer: {
         customer: { customerId: customer.id, userId: customer.userId, name: customer.name },
         session: state.session, storeSlug: store.slug, notify: input.notify,
