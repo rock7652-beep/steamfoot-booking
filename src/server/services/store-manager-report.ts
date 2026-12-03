@@ -51,6 +51,9 @@ export async function storeManagerReportEnabled(storeId: string, database = pris
   return (await readAiButlerSettings(storeId, database)).settings.enabled;
 }
 
+/** A customer- or staff-entered value (name, request, plan) on one line: an embedded line break could otherwise
+ * pose as a section heading or the footer and break per-section redaction (Codex P1). */
+const oneLine = (text: string) => text.replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, " ").trim();
 const short = (text: string) => { const chars = Array.from(text.replace(/\s+/g, " ").trim()); return chars.length > SUMMARY_CHARS ? `${chars.slice(0, SUMMARY_CHARS).join("")}…` : chars.join(""); };
 
 export async function buildStoreManagerReport(storeId: string, now = new Date(), database = prisma, todo?: ReportTodo): Promise<StoreManagerReport> {
@@ -209,7 +212,7 @@ function todoLines(todo: ReportTodo) {
   if (todo.pendingPayment > 0) lines.push(`・待確認付款 ${todo.pendingPayment} 筆`);
   if (todo.incompleteService > 0) lines.push(todo.course ? `・昨日待處理出席 ${todo.incompleteService} 人次` : `・昨日未完成服務 ${todo.incompleteService} 筆`);
   if (todo.waitingSupport > 0) {
-    const names = todo.waitingSupportNames.slice(0, LIST_LIMIT);
+    const names = todo.waitingSupportNames.slice(0, LIST_LIMIT).map(oneLine);
     lines.push(`・尚未接手客服 ${todo.waitingSupport} 位${names.length ? `：${names.join("、")}${todo.waitingSupport > names.length ? " 等" : ""}` : ""}`);
   }
   return lines;
@@ -235,7 +238,7 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
     const closed = q.closedYesterday ?? { handled: 0, dismissed: 0 };
     const counts = [`待處理 ${q.pending ?? q.open}`, ...(q.inProgress ? [`處理中 ${q.inProgress}`] : []), ...(q.created ? [`近 24 小時新增 ${q.created}`] : []),
       ...(q.stale ? [`超過 ${STALE_REQUEST_HOURS} 小時 ${q.stale}`] : [])].join("｜");
-    const items = (q.items ?? []).map((i) => `・${i.name}｜${i.summary}${i.status === "IN_PROGRESS" ? "（處理中）" : ""}${i.stale ? `（超過 ${STALE_REQUEST_HOURS} 小時）` : ""}`);
+    const items = (q.items ?? []).map((i) => `・${oneLine(i.name)}｜${oneLine(i.summary)}${i.status === "IN_PROGRESS" ? "（處理中）" : ""}${i.stale ? `（超過 ${STALE_REQUEST_HOURS} 小時）` : ""}`);
     const rest = q.open - items.length;
     const closedTotal = closed.handled + closed.dismissed;
     const closedLine = closedTotal > 0
@@ -244,7 +247,7 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
       ...(closedLine ? [closedLine] : [])]);
   }
   if (view.plans && r.expiringPlans.count > 0) {
-    const items = (r.expiringPlans.items ?? []).map((p) => `・${p.name}｜${p.plan}｜剩 ${p.remaining} 堂｜${md(p.expiry)} 到期`);
+    const items = (r.expiringPlans.items ?? []).map((p) => `・${oneLine(p.name)}｜${oneLine(p.plan)}｜剩 ${p.remaining} 堂｜${md(p.expiry)} 到期`);
     sections.push([REPORT_SECTIONS.care, `${EXPIRING_PLAN_DAYS} 天內方案到期 ${r.expiringPlans.count} 位，可提醒使用或續約`, ...items,
       ...(r.expiringPlans.count > items.length && items.length ? ["其餘請至後台查看"] : [])]);
   }
@@ -286,9 +289,9 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
   const lines = body.split("\n");
   const start = lines.findIndex((line) => line.startsWith(REPORT_HEADER));
   if (start < 0) return body;
-  let end = lines.findIndex((line, i) => i > start && isAction(line));
-  if (end < 0) end = lines.length;
-  while (end > start && lines[end - 1] === "") end--;
+  // The footer is only the trailing run of action links: a line inside the report never ends it (Codex P1).
+  let end = lines.length;
+  while (end > start + 1 && (isAction(lines[end - 1]) || lines[end - 1] === "")) end--;
   const report = lines.slice(start, end);
   if (!report.some((line) => line.startsWith("■ "))) {
     const shown = legacySectionsShown(report);

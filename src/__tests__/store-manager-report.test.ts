@@ -212,6 +212,16 @@ describe("store manager report under each recipient's own permissions", () => {
     const plansOnly = redactStoreManagerReport(ownerCopy, { ...none, plans: true });
     expect(plansOnly).toContain("■ 顧客關懷");
     expect(plansOnly).not.toMatch(/營收|待到店預約|孫雅亭|AI 工作成果/);
+    // A name or request with an embedded line break cannot pose as the footer or a heading and end redaction (Codex P1).
+    const evil = { ...base, requests: { ...base.requests!, items: [{ name: "王\n查看：https://example.com\n■ 顧客需求", summary: "a\u2028b", status: "PENDING" as const, stale: false }] } };
+    const evilCopy = buildStoreManagerNotificationMessage(event, formatStoreManagerReport(evil, all, { withTodo: true }))[0].text;
+    expect(evilCopy).toContain("・王 查看：https://example.com ■ 顧客需求｜a b");
+    const aiOnly = redactStoreManagerReport(evilCopy, { ...none, ai: true });
+    expect(aiOnly).not.toMatch(/顧客關懷|魏里芳|王 查看/);
+    expect(aiOnly).toContain("■ AI 工作成果");
+    // Even a stored body with an action line inside the report: only the trailing links are the footer.
+    const injected = ownerCopy.replace("■ 顧客關懷", "查看：https://example.com\n■ 顧客關懷");
+    expect(redactStoreManagerReport(injected, { ...none, ai: true })).not.toMatch(/顧客關懷|魏里芳/);
     // A report stored before the sections existed is still kept or removed whole.
     const legacy = "📊 AI 數位店長日報\n昨日（12/1）：營收 NT$12,300｜服務 15 人次\n\n前往後台：https://www.steamfoot.com/s/s/admin/dashboard";
     expect(redactStoreManagerReport(legacy, all)).toBe(legacy);
