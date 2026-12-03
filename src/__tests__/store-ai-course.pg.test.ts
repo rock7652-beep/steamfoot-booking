@@ -5,6 +5,13 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
+// Member actions defer notices and cache work to after the response; the turn's own result is what is checked here.
+const deferred = vi.hoisted(() => ({ count: 0 }));
+vi.mock("next/server", async (importOriginal) => ({ ...(await importOriginal<typeof import("next/server")>()), after: () => { deferred.count += 1; } }));
+// A LIFF store header from another store must never move a verified channel member (P2-2).
+const requestHeaders = vi.hoisted(() => ({ slug: null as string | null }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers(requestHeaders.slug ? { "x-store-slug": requestHeaders.slug } : {}),
+  cookies: async () => ({ get: () => undefined }) }));
 vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => false }));
 vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.com" }));
 vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false, isLineDeliveryEventCurrent: () => true }));
@@ -30,7 +37,7 @@ const { coursePrisma } = await import("@/lib/course-db");
 const { installDigitalManagerNoticeTable } = await import("./helpers/digital-manager-notice-test-table");
 const { installCourseTables } = await import("./helpers/course-test-tables");
 const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
-const { defaultAiButlerSettings, aiButlerCapabilitiesColumn, AI_BUTLER_CAPABILITIES } = await import("@/lib/ai-butler-settings");
+const { defaultAiButlerSettings, aiButlerCapabilitiesColumn, AI_BUTLER_CAPABILITIES, STORE_AI_MODULE_CAPABILITIES } = await import("@/lib/ai-butler-settings");
 type AiButlerSettings = import("@/lib/ai-butler-settings").AiButlerSettings;
 const { addTaiwanDuration, toLocalDateStr } = await import("@/lib/date-utils");
 
@@ -142,9 +149,10 @@ it.skipIf(!enabled)("an unverified LINE user of a course store gets course knowl
   expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("開課前 360 分鐘");
   expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("門市未開放自行請假");
   const capabilities = knowledge.find((s) => s.id === "capabilities")!.text;
-  // Steamfoot booking work is never listed for a course store, as authorized or not.
-  for (const c of AI_BUTLER_CAPABILITIES.filter((c) => c.kind === "write")) expect(capabilities).not.toContain(c.label);
-  expect(capabilities).toContain("AI 不代為預約、請假、改期或取消課程");
+  // Steamfoot-only work (no-show credits, late arrival) is never listed for a course store, as authorized or not.
+  for (const c of AI_BUTLER_CAPABILITIES.filter((c) => !STORE_AI_MODULE_CAPABILITIES.course.includes(c.key))) expect(capabilities).not.toContain(c.label);
+  expect(capabilities).toContain("協助預約改期");
+  expect(capabilities).toContain("AI 依門市課程預約規則處理");
   expect(knowledge.find((s) => s.id === "entries")?.text).toContain("https://liff.line.me/5678-course"); // the store's own member entry
   expect(JSON.stringify(knowledge)).not.toContain("首次體驗");
   expect(knowledge.find((s) => s.id === "customer")?.text).toContain("尚未連結本店會員");
@@ -156,7 +164,7 @@ it.skipIf(!enabled)("an unverified LINE user of a course store gets course knowl
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", verifiedCustomer: false });
 });
 
-it.skipIf(!enabled)("a member verified by the store's own LINE login reads only their own bookings and balance; nothing is changed", async () => {
+it.skipIf(!enabled)("a member verified by the store's own LINE login reads only their own bookings and balance; a lookup changes nothing", async () => {
   await seed();
   const transport = vi.fn<typeof fetch>()
     .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
@@ -164,10 +172,15 @@ it.skipIf(!enabled)("a member verified by the store's own LINE login reads only 
     .mockImplementationOnce(final("您明天 09:00 有晨間瑜伽，團課 12 堂可用 6 堂。", ["tool-my-course-bookings", "tool-my-course-balance"]));
   const before = await coursePrisma.courseBooking.findMany({ orderBy: { id: "asc" } });
   expect(await send("U-course", "我明天有課嗎？還剩幾堂？", transport)).toBe("REPLIED");
-  expect(toolNames(transport)).toEqual(["forget_memory", "get_course_schedule", "get_my_course_balance", "get_my_course_bookings", "relay_customer_request", "remember_preference"]);
+  expect(toolNames(transport)).toEqual(["book_appointment", "forget_memory", "get_course_schedule", "get_my_course_balance", "get_my_course_bookings",
+    "relay_customer_request", "remember_preference", "report_cannot_attend", "reschedule_booking"]);
+  // Every tool schema is valid for the model API's strict mode: each declared property is required (null when unused).
+  for (const tool of body(transport).tools as { name: string; parameters: { properties: object; required: string[] } }[])
+    expect([tool.name, [...tool.parameters.required].sort()]).toEqual([tool.name, Object.keys(tool.parameters.properties).sort()]);
   const [bookings, balance] = outputs(transport);
-  expect(bookings.bookings).toEqual([{ date: tomorrow(), weekday: expect.any(String), time: "09:00", endTime: "10:00", className: "晨間瑜伽", coach: "林教練", room: "A 教室" }]);
+  expect(bookings.bookings).toEqual([{ bookingId: expect.stringMatching(/^b-/), date: tomorrow(), weekday: expect.any(String), time: "09:00", endTime: "10:00", className: "晨間瑜伽", coach: "林教練", room: "A 教室" }]);
   expect(bookings.changeRules).toMatchObject({ selfLeave: "門市未開放自行請假，請假由門市處理", selfReschedule: "門市未開放自行改期，改期由門市處理" });
+  expect(bookings.changeRules.ai).toContain("轉達門市處理");
   expect(balance.cards).toEqual([{ plan: "團課 12 堂", unit: "堂", remaining: 7, heldForUpcomingClasses: 1, available: 6, expiryDate: addTaiwanDuration(toLocalDateStr(), 60, "DAY") }]);
   expect(await coursePrisma.courseBooking.findMany({ orderBy: { id: "asc" } })).toEqual(before);
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", verifiedCustomer: true, failures: [] });
@@ -353,4 +366,157 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
   expect(t.tools!.every((x) => x.ok)).toBe(true);
   expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(ceiling);
   console.info(JSON.stringify({ courseCapacity: { maxInputBytes: t.maxInputBytes, ceiling } }));
+});
+
+// P2-2: a verified member's own course booking work runs through the member portal's own actions, as that member.
+const rule = (data: { selfBookingEnabled?: boolean; selfLeaveEnabled?: boolean; selfRescheduleEnabled?: boolean | null; cancellationLeadMinutes?: number; bookingLeadMinutes?: number }) =>
+  coursePrisma.courseBookingRule.update({ where: { storeId: STORE }, data });
+const ownBooking = async (sessionId?: string) => (await coursePrisma.courseBooking.findFirst({ where: { storeId: STORE, customerId: "mem-a", ...(sessionId ? { sessionId } : {}) },
+  orderBy: { createdAt: "desc" } }))!;
+
+it.skipIf(!enabled)("P2-2: self-service the store has not opened is relayed to the store; the booking stays", async () => {
+  await seed(); // the seeded rule: self-leave and self-reschedule closed
+  const booking = await ownBooking();
+  const later = await courseSession(STORE, { name: "晨間瑜伽", time: "09:00", date: addTaiwanDuration(toLocalDateStr(), 3, "DAY") });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
+    .mockImplementationOnce(call("report_cannot_attend", { bookingId: booking.id, confirm: true }, "c2"))
+    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "明天 09:00 晨間瑜伽想請假", preferredDate: tomorrow(), people: null, updatesRequestId: null }, "c3"))
+    .mockImplementationOnce(final("門市目前未開放自行請假與改期，已把您的需求轉給門市，門市確認後會回覆您。", ["tool-customer-request"]));
+  expect(await send("U-course", "明天的瑜伽我想請假", transport)).toBe("REPLIED");
+  // Rescheduling the store has not opened is relayed the same way.
+  const move = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c0"))
+    .mockImplementationOnce(call("reschedule_booking", { bookingId: booking.id, date: addTaiwanDuration(toLocalDateStr(), 3, "DAY"), time: "09:00", confirm: true }, "c1"))
+    .mockImplementationOnce(final("門市目前未開放自行改期，需要我幫您轉達門市嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "那改到三天後同時間呢", move)).toBe("REPLIED");
+  expect(outputs(move)[1]).toMatchObject({ executed: false, error: "SELF_SERVICE_CLOSED", relayNeeded: true });
+  const [, leave, relayed] = outputs(transport);
+  expect(leave).toMatchObject({ executed: false, error: "SELF_SERVICE_CLOSED", relayNeeded: true, action: "CANCEL" });
+  expect(relayed).toMatchObject({ requestRecorded: true });
+  expect((await coursePrisma.courseBooking.findUnique({ where: { id: booking.id } }))!.status).toBe("RESERVED");
+  expect(await coursePrisma.courseBooking.count({ where: { sessionId: later } })).toBe(0);
+  expect(await prisma.storeCustomerRequest.findFirst({ where: { storeId: STORE } })).toMatchObject({ customerId: "mem-a", status: "PENDING" });
+  expect(await turnLog()).toMatchObject({ outcome: "ANSWER", failures: [] });
+});
+
+it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member through the portal's actions, in this store only", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true, selfRescheduleEnabled: true, bookingLeadMinutes: 60, cancellationLeadMinutes: 120 });
+  requestHeaders.slug = OTHER; // a stray LIFF store header never moves the verified member
+  try {
+    await courseSession(STORE, { name: "晨間瑜伽", time: "10:00", date: addTaiwanDuration(toLocalDateStr(), 3, "DAY") });
+    await courseSession(STORE, { name: "晨間瑜伽", time: "10:00", date: addTaiwanDuration(toLocalDateStr(), 4, "DAY") });
+    const book = vi.fn<typeof fetch>()
+      .mockImplementationOnce(call("get_course_schedule", { date: addTaiwanDuration(toLocalDateStr(), 3, "DAY") }, "c1"))
+      .mockImplementationOnce(call("book_appointment", { date: addTaiwanDuration(toLocalDateStr(), 3, "DAY"), time: "10:00", className: null, planId: null, confirm: true }, "c2"))
+      .mockImplementationOnce(final("已為您預約好晨間瑜伽。", ["tool-booking-change"]));
+    expect(await send("U-course", "幫我預約三天後早上十點的瑜伽", book)).toBe("REPLIED");
+    const [schedule, booked] = outputs(book);
+    expect(schedule.classes.find((c: { time: string }) => c.time === "10:00")).toMatchObject({ name: "晨間瑜伽", selfBookable: true });
+    expect(booked).toMatchObject({ executed: true, className: "晨間瑜伽", time: "10:00", plan: "團課 12 堂" });
+    const created = await ownBooking();
+    expect(created).toMatchObject({ id: booked.bookingId, storeId: STORE, status: "RESERVED", cardId: "card-a", operatorUserId: "mem-u" });
+    expect(replies.at(-1)).toBe("已為您預約好晨間瑜伽。");
+
+    const move = vi.fn<typeof fetch>()
+      .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
+      .mockImplementationOnce(call("reschedule_booking", { bookingId: created.id, date: addTaiwanDuration(toLocalDateStr(), 4, "DAY"), time: "10:00", confirm: true }, "c2"))
+      .mockImplementationOnce(final("已為您改期到隔天同一時間。", ["tool-booking-change"]));
+    expect(await send("U-course", "那堂改到隔天同時間", move)).toBe("REPLIED");
+    const [, moved] = outputs(move);
+    expect(moved).toMatchObject({ executed: true, from: { time: "10:00" }, to: { time: "10:00", date: addTaiwanDuration(toLocalDateStr(), 4, "DAY") } });
+    expect((await coursePrisma.courseBooking.findUnique({ where: { id: created.id } }))!.status).toBe("CANCELLED");
+    const next = await ownBooking();
+    expect(next).toMatchObject({ id: moved.bookingId, status: "RESERVED", cardId: "card-a" });
+
+    const cancel = vi.fn<typeof fetch>()
+      .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
+      .mockImplementationOnce(call("report_cannot_attend", { bookingId: next.id, confirm: true }, "c2"))
+      .mockImplementationOnce(final("已為您取消這堂課。", ["tool-booking-change"]));
+    expect(await send("U-course", "那堂我不能去了，幫我取消", cancel)).toBe("REPLIED");
+    expect(outputs(cancel)[1]).toMatchObject({ executed: true, action: "CANCEL" });
+    expect((await coursePrisma.courseBooking.findUnique({ where: { id: next.id } }))!.status).toBe("CANCELLED");
+    expect(await coursePrisma.courseBooking.count({ where: { storeId: OTHER, customerId: "mem-a" } })).toBe(0);
+    expect(await turnLog()).toMatchObject({ outcome: "ANSWER", failures: [] });
+  } finally { requestHeaders.slug = null; }
+});
+
+it.skipIf(!enabled)("P2-2: after the cancellation cutoff a new booking needs the member's confirmation; a leave is relayed; others' bookings are unreachable", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true, selfRescheduleEnabled: true, bookingLeadMinutes: 0, cancellationLeadMinutes: 4 * 24 * 60 });
+  const soon = await courseSession(STORE, { name: "晚間核心", time: "20:00", date: addTaiwanDuration(toLocalDateStr(), 2, "DAY") });
+  const soonArgs = { date: addTaiwanDuration(toLocalDateStr(), 2, "DAY"), time: "20:00", className: "核心", planId: null, confirm: true };
+  const ask = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", soonArgs, "c1"))
+    .mockImplementationOnce(final("這堂課已過取消截止時間，預約後無法自行取消，請問確認要預約嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "幫我預約後天晚上八點的核心課", ask)).toBe("REPLIED");
+  expect(outputs(ask)[0]).toMatchObject({ executed: false, needsCustomerConfirmation: true });
+  expect(await coursePrisma.courseBooking.count({ where: { sessionId: soon } })).toBe(0);
+  const confirm = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", soonArgs, "c1"))
+    .mockImplementationOnce(final("已為您預約。", ["tool-booking-change"]));
+  expect(await send("U-course", "確認", confirm)).toBe("REPLIED");
+  expect(outputs(confirm)[0]).toMatchObject({ executed: true });
+  expect(await coursePrisma.courseBooking.count({ where: { sessionId: soon, status: "RESERVED" } })).toBe(1);
+
+  const yoga = await ownBooking(); // the newest is the class just booked; leave targets tomorrow's class
+  const tomorrowClass = (await coursePrisma.courseBooking.findFirst({ where: { customerId: "mem-a", NOT: { id: yoga.id } } }))!;
+  const other = (await coursePrisma.courseBooking.findFirst({ where: { customerId: "mem-b" } }))!;
+  const leave = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
+    .mockImplementationOnce(call("report_cannot_attend", { bookingId: tomorrowClass.id, confirm: true }, "c2"))
+    .mockImplementationOnce(call("report_cannot_attend", { bookingId: other.id, confirm: true }, "c3"))
+    .mockImplementationOnce(final("明天的課已過請假截止時間，需要門市協助。", ["tool-booking-change"]));
+  expect(await send("U-course", "明天的課我不能去", leave)).toBe("REPLIED");
+  const [, late, foreign] = outputs(leave);
+  expect(late).toMatchObject({ executed: false, error: "CUTOFF_PASSED", relayNeeded: true });
+  expect(foreign).toMatchObject({ executed: false, error: "BOOKING_NOT_FOUND" });
+  expect((await coursePrisma.courseBooking.findUnique({ where: { id: other.id } }))!.status).toBe("RESERVED");
+  expect((await coursePrisma.courseBooking.findUnique({ where: { id: tomorrowClass.id } }))!.status).toBe("RESERVED");
+});
+
+it.skipIf(!enabled)("P2-2 music: a group-lesson leave that still debits runs only after the member confirms", async () => {
+  await seed();
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+  await coursePrisma.courseTemplate.update({ where: { id: `t-${STORE}` }, data: { classType: "GROUP" } });
+  await rule({ selfLeaveEnabled: true, cancellationLeadMinutes: 0 });
+  const booking = await ownBooking();
+  const ask = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c0"))
+    .mockImplementationOnce(call("report_cannot_attend", { bookingId: booking.id, confirm: true }, "c1"))
+    .mockImplementationOnce(final("團體課請假仍會扣 1 堂，不提供補課，請問確認請假嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "明天的課我要請假", ask)).toBe("REPLIED");
+  expect(outputs(ask)[1]).toMatchObject({ executed: false, needsCustomerConfirmation: true, action: "LEAVE", outcome: expect.stringContaining("團體課請假仍會扣 1 堂") });
+  expect((await coursePrisma.courseBooking.findUnique({ where: { id: booking.id } }))!.status).toBe("RESERVED");
+  const confirm = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c0"))
+    .mockImplementationOnce(call("report_cannot_attend", { bookingId: booking.id, confirm: true }, "c1"))
+    .mockImplementationOnce(final("已為您請假。", ["tool-booking-change"]));
+  expect(await send("U-course", "確認請假", confirm)).toBe("REPLIED");
+  const [, done] = outputs(confirm);
+  expect(done).toMatchObject({ executed: true, action: "LEAVE" });
+  expect((await coursePrisma.courseBooking.findUnique({ where: { id: booking.id } }))!.status).not.toBe("RESERVED");
+  expect(replies.at(-1)).toBe("已為您請假。");
+});
+
+it.skipIf(!enabled)("P2-2: with several usable plans the member chooses one; the portal's action books with it", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true });
+  await coursePrisma.coursePointCard.create({ data: { id: "card-a2", storeId: STORE, planId: "plan-12", nameSnapshot: "晨間 10 堂", remaining: 10, unit: "SESSION",
+    requestKey: "card-a2", expiresAt: at(addTaiwanDuration(toLocalDateStr(), 90, "DAY"), "23:59") } as never });
+  await coursePrisma.courseCardMember.create({ data: { cardId: "card-a2", storeId: STORE, customerId: "mem-a" } });
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  await courseSession(STORE, { name: "晨間瑜伽", time: "08:00", date });
+  const args = { date, time: "08:00", className: null, confirm: true };
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { ...args, planId: null }, "c1"))
+    .mockImplementationOnce(call("book_appointment", { ...args, planId: "card-a2" }, "c2"))
+    .mockImplementationOnce(final("已為您預約，使用晨間 10 堂。", ["tool-booking-change"]));
+  expect(await send("U-course", "三天後早上八點的瑜伽幫我用晨間 10 堂預約", transport)).toBe("REPLIED");
+  const [choose, booked] = outputs(transport);
+  expect(choose).toMatchObject({ executed: false, error: "PLAN_CHOICE_NEEDED" });
+  expect(choose.plans.map((p: { planId: string }) => p.planId).sort()).toEqual(["card-a", "card-a2"]);
+  expect(booked).toMatchObject({ executed: true, plan: "晨間 10 堂" });
+  expect(await ownBooking()).toMatchObject({ cardId: "card-a2", status: "RESERVED" });
 });

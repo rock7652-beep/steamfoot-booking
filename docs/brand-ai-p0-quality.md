@@ -1621,3 +1621,25 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - S7 分支第 2 輪模型先詢問是否轉達（未誤稱完成），第 1 輪與 main 直接轉達；屬模型選擇差異，工具說明與資料未變。
 - 無 migration、無正式資料寫入；正式合併與部署另行授權。
 
+
+## 2026-12-03：P2-2 課程（運動／音樂）店務能力接入共用 AI 店務操作 Framework（分支 `claude/ai-p2-2-course-store-actions`，基於 P2-1）
+
+依使用者確認的 P2-2：運動、音樂模組接入既有預約、請假、取消及改期服務。AI 與會員自助共用同一組業務服務與營運規則，店長不需重複設定，不新增設定、頁面或資料表，未改正式資料，未開通銀百合。#1675 仍開啟：`store-ai-trial.ts` 只改 1 行（與 #1675 區塊不相鄰）、`store-ai-dialogue.ts` 只改完成宣稱字詞（#1675 只改第 306 行附近說明）、`ai-butler-workspace.tsx` 只改 1 行條件。
+
+**共用而非複製**
+- AI 以已驗證通路會員身分（`runAsVerifiedChannelCustomer`，與蒸足 P2-1 相同）直接呼叫會員專區的既有 action：預約 `createMemberCourseBooking`、改期 `rescheduleMemberCourseBooking`、請假／取消 `updateCourseBookingStatus(member)`。自助開關、預約／取消截止、開放期間、方案適用、名額、音樂請假扣堂、稽核、門市通知與候補遞補全部沿用 action 與 `settleCourseBooking`，AI 不另判定。
+- `resolveMemberRequestStoreId` 在已驗證通路範圍內只用接收訊息的門市（任何 LIFF 店別 header 都不能移動會員）。
+- 智能確認沿用 P2-1 `storeAiConfirmation`；共用細節新增可選 `target`（模組自己的操作對象，例如課程時段＋方案），美業接入可直接沿用。可免費撤銷（自行請假開放且未過門市取消截止，且不扣堂）時明確需求直接執行；否則預覽後下一則確認才執行（例：截止後新增、音樂團體課請假仍扣堂）。
+- 門市未開放的自助（`SELF_SERVICE_CLOSED`）或已過截止（`CUTOFF_PASSED`）回傳 `relayNeeded`，由既有 `relay_customer_request` 轉達門市，原預約不變。
+- 工具名稱沿用共用名稱（`book_appointment`／`reschedule_booking`／`report_cannot_attend`），完成事實、完成宣稱驗證與 AI 數位店長工作統計直接套用；新增「請假」宣稱需有本輪請假成功結果（扣堂宣稱只在結果寫明仍會扣時成立），工作統計新增「請假」。
+- 課程以日期＋時間（同時段多堂再帶課名）指定，不把每堂課的 id 放進課表結果；有多個可用方案時才回傳方案選項。
+- 權限：`STORE_AI_MODULE_CAPABILITIES.course` 加入新增／改期／取消（沿用既有預設開啟）；「臨時無法前來」政策僅蒸足顯示（課程依課程預約規則）。
+
+**順帶修正（P1 既有）**
+- `get_my_course_bookings` 參數為選填，模型 API strict schema 會整個請求 400，已驗證課程會員每則訊息都失敗。改為必填可為 null，並加回歸斷言（每個工具宣告的參數都列為必填）。正式唯讀查詢：課程門市目前尚無 LINE AI 對話紀錄，無實際影響；須隨本 PR 上線後才開放課程門市。
+
+**驗證**
+- tsc、變更檔 eslint 無錯誤。
+- `store-ai-course.pg` 14/14（新增 5：未開放自助→轉達、健身預約／改期／取消且不受他店 header 影響、截止後需確認／逾期請假轉達／他人預約不可操作、音樂團體課請假確認後才執行、多方案選擇）；門市 AI／顧客需求 PostgreSQL 117/117；`connection_limit=1` 117/117；容量：最壞情況仍保留 12,000 bytes 餘裕。
+- 隔離真實模型（本機 PostgreSQL、`gpt-6-luna` 經 proxy、未發 LINE、未改正式資料）7 情境 × 2 輪結果一致：健身未開放請假（同銀百合設定）轉達門市、預約、改期、取消、逾截止轉達門市、音樂團體課請假（先說明扣 1 堂不補課，確認後才請假，扣 1 堂）、音樂個別課請假（直接處理、不扣堂）。
+- 無 migration、無正式資料寫入；正式合併與部署另行授權。

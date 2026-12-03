@@ -9,7 +9,8 @@
 export const STORE_AI_CONFIRM_TTL_MS = 30 * 60_000;
 
 /** The exact details shown in a preview; any change needs a new confirmation. */
-export type StoreAiOperationDetails = { bookingId?: string; date: string; time: string; people: number; /** headcount when previewed */ from?: number };
+export type StoreAiOperationDetails = { bookingId?: string; date: string; time: string; people: number; /** headcount when previewed */ from?: number;
+  /** A module's own target of the work (e.g. a course class and plan), when date and time alone do not name it. */ target?: string };
 export type StoreAiPendingOperation = StoreAiOperationDetails & { kind: string; turn: number; at: number };
 
 /**
@@ -37,7 +38,7 @@ export function storeAiConfirmation(session: StoreAiSession, slot: StoreAiConfir
   const same = (kind: string, d: StoreAiOperationDetails) => {
     const p = session[slot];
     return !!p && p.kind === kind && p.bookingId === d.bookingId && p.date === d.date && p.time === d.time
-      && p.people === d.people && p.from === d.from && now() - p.at <= STORE_AI_CONFIRM_TTL_MS;
+      && p.people === d.people && p.from === d.from && p.target === d.target && now() - p.at <= STORE_AI_CONFIRM_TTL_MS;
   };
   return {
     /** The same details were previewed and are still valid (this or an earlier message). */

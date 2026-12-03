@@ -151,6 +151,8 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
 // unexpected error code) is treated as uncertain, so earlier lookups are not stated as current (Codex P2).
 const WRITERS = new Set(["book_appointment", "reschedule_booking", "change_booking_people", "move_some_people", "report_cannot_attend"]);
 const NO_CHANGE_ERRORS = new Set(["ALREADY_BOOKED", "ALREADY_PROCESSED", "BOOKING_NOT_ACTIVE", "BOOKING_NOT_FOUND", "INSUFFICIENT_ENTITLEMENT",
+  // Course module (P2-2): the member action refused (its transaction rolled back), or the store's rules relay it.
+  "BOOKING_REFUSED", "CUTOFF_PASSED", "PLAN_CHOICE_NEEDED", "SELF_SERVICE_CLOSED", "SESSION_NOT_FOUND",
   "INVALID_INPUT", "MEMBER_LOGIN_REQUIRED", "MOVE_ALL", "NO_CHANGE", "PARTIAL_USE_CHANGE_PEOPLE", "PEOPLE_EXCEEDS_BOOKING",
   "SLOT_NOT_AVAILABLE", "STORE_NOT_ACCEPTING"]);
 /** Booking-flow refusals that may have committed (the booking tool replays them with the same request key). */
@@ -192,7 +194,7 @@ export function storeAiToolFact(toolName: string) {
 export const STORE_AI_WORK_LABELS = {
   booking_created: "建立預約", booking_rescheduled: "改期", booking_moved: "部分人數改時段", people_changed: "調整人數",
   booking_cancelled: "取消預約", no_show_recorded: "記為未到", request_relayed: "轉達顧客需求", human_handoff: "轉接真人",
-  manager_notified: "通知店長",
+  manager_notified: "通知店長", leave_recorded: "請假",
 } as const;
 export type StoreAiWork = keyof typeof STORE_AI_WORK_LABELS;
 export function completedStoreWork(calls: { name: string; text: string }[]): Partial<Record<StoreAiWork, number>> {
@@ -204,7 +206,7 @@ export function completedStoreWork(calls: { name: string; text: string }[]): Par
     if (r.executed === true) {
       const work: StoreAiWork | null = call.name === "book_appointment" ? "booking_created" : call.name === "reschedule_booking" ? "booking_rescheduled"
         : call.name === "move_some_people" ? (r.alreadyDone === true ? null : "booking_moved") : call.name === "change_booking_people" ? "people_changed"
-        : call.name === "report_cannot_attend" ? (r.action === "CANCEL" ? "booking_cancelled" : "no_show_recorded") : null;
+        : call.name === "report_cannot_attend" ? (r.action === "CANCEL" ? "booking_cancelled" : r.action === "LEAVE" ? "leave_recorded" : "no_show_recorded") : null;
       if (work) add(work);
     } else if (call.name === "relay_customer_request") {
       // A new need only: a supplement to, or a repeat of, a recorded need is not another request.
