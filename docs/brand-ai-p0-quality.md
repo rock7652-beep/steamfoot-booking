@@ -1399,3 +1399,10 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - 移除：`confirmStoreLineNotificationRecipientStaff`、`resolveRecipientIdentity`（含 LINE 登入比對）。`staffId` 其他讀取者僅日報發送與通知清單，已確認無其他共用流程使用舊語意。
 - 正式唯讀現況（上線前）：日報開啟 0 筆、`staffId` 非空 0 筆，因此無既有資料需轉換。
 
+
+## 2026-12-03：AI 數位店長日報｜開啟時交易逾時修正（分支 `claude/manager-report-tx-fix`）
+
+- 正式錯誤（使用者提供 Vercel 日誌）：台灣時間 12/3 07:37:14，`POST /api/settings/manager-notification` 開啟日報時，`storeLineNotificationRecipient.update()` 報 `Transaction already closed`（上限 5000ms，實際 5132ms）。
+- 原因：開啟日報時，持有列鎖的互動式交易內還執行了兩個動態模組載入、`storeManagerReportEnabled`（產業、功能、AI 設定多次查詢）與開啟者身分查詢；這些都在交易外的連線上執行，冷啟動時讓交易超過 5 秒。
+- 修正：這些與該列無關的檢查移到交易前並平行執行；交易內只剩鎖定、讀取（只選需要欄位）、更新。檢查未通過時不開交易。產業模組查詢由兩次減為一次。未提高 timeout。
+- 隔離實測（冷啟動 dev server）：開啟日報整體 61ms，交易 15.6ms；其他驗收結果不變。

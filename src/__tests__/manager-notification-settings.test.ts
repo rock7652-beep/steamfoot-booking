@@ -29,7 +29,7 @@ describe("manager notification preference writes", () => {
     expect(await setManagerNotificationPreference("recipient-a", "trial", false)).toMatchObject({ success: true });
     expect(h.permission).toHaveBeenCalledWith("business_hours.manage");
     expect(h.lock.mock.calls[0].slice(1)).toEqual(["recipient-a", "store-a"]);
-    expect(h.find).toHaveBeenCalledWith({ where: { id: "recipient-a", storeId: "store-a" } });
+    expect(h.find).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "recipient-a", storeId: "store-a" } }));
     expect(h.update).toHaveBeenCalledWith({ where: { id: "recipient-a" }, data: { preferences: expect.objectContaining({ trial: false, lead: false, payment: false, sameDay: true }) } });
   });
   it("course writes require the fixed active manager scope and store feature", async () => {

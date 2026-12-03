@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const m = vi.hoisted(() => ({ staffView: vi.fn(), permission: vi.fn(), store: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn(), enabled: vi.fn(),
+const m = vi.hoisted(() => ({ order: [] as string[], staffView: vi.fn(), permission: vi.fn(), store: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn(), enabled: vi.fn(),
   tx: { queryRaw: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn() } }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: m.permission }));
 vi.mock("@/lib/store", () => ({ getActiveStoreForRead: m.store }));
@@ -11,8 +11,8 @@ vi.mock("@/server/services/store-manager-report", () => ({ storeManagerReportEna
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {
   storeLineNotificationRecipient: { findFirst: m.find, updateMany: m.update }, staff: { findFirst: m.staff }, user: { findFirst: m.user },
-  $transaction: async (fn: (tx: unknown) => unknown) => fn({ $queryRaw: m.tx.queryRaw,
-    storeLineNotificationRecipient: { findFirst: m.tx.find, update: m.tx.update }, staff: { findFirst: m.tx.staff }, user: { findFirst: m.tx.user }, account: { findFirst: async () => null } }),
+  $transaction: async (fn: (tx: unknown) => unknown) => { m.order.push("transaction"); return fn({ $queryRaw: m.tx.queryRaw,
+    storeLineNotificationRecipient: { findFirst: m.tx.find, update: m.tx.update }, staff: { findFirst: m.tx.staff }, user: { findFirst: m.tx.user }, account: { findFirst: async () => null } }); },
 } }));
 import { setManagerNotificationPreference } from "@/server/actions/store-line-notification-recipients";
 import { managerNotificationOptions, managerPreferences } from "@/lib/manager-notification-preferences";
@@ -21,6 +21,7 @@ import { managerNotificationOptions, managerPreferences } from "@/lib/manager-no
 // person who turns it on (no separate confirmation).
 beforeEach(() => {
   vi.resetAllMocks();
+  m.order.length = 0;
   m.permission.mockResolvedValue({ id: "u1", staffId: "st1", role: "OWNER" });
   m.store.mockResolvedValue("a");
   m.staff.mockResolvedValue({ id: "st1" });
@@ -90,5 +91,18 @@ describe("AI store manager report preference", () => {
     m.tx.update.mockClear();
     expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(false);
     expect(m.tx.update).not.toHaveBeenCalled();
+  });
+
+  it("store and actor checks run before the transaction, which only locks, reads and writes the row", async () => {
+    m.enabled.mockImplementation(async () => { m.order.push("report_enabled"); return true; });
+    m.staff.mockImplementation(async () => { m.order.push("actor"); return { id: "st1" }; });
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(true);
+    expect(m.order.indexOf("transaction")).toBeGreaterThan(Math.max(m.order.indexOf("report_enabled"), m.order.indexOf("actor")));
+    // A refused check never opens the transaction (no row lock taken).
+    m.order.length = 0;
+    m.enabled.mockResolvedValue(false);
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(false);
+    expect(m.order).not.toContain("transaction");
+    expect(m.tx.queryRaw).toHaveBeenCalledTimes(1);
   });
 });
