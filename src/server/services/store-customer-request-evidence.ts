@@ -37,12 +37,19 @@ export function requestNeedStatedAt(request: { createdAt: Date; history?: unknow
   return new Date(at);
 }
 
+/** An expiry change proves an extension only when it moved the expiry later; a shortening is the opposite (Codex P2). */
+function fulfils(fact: StoreActionFact) {
+  if (fact.kind !== "PLAN_EXPIRY_CHANGED") return true;
+  return !!fact.expiry && DAY.test(fact.expiry.from) && DAY.test(fact.expiry.to) && fact.expiry.to > fact.expiry.from;
+}
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
 /** The first executed action after the current need was stated that matches it, or null. */
 export function matchClosureEvidence(request: { summary: string; createdAt: Date; history?: unknown }, facts: StoreActionFact[]): StoreActionFact | null {
   const kinds = requestActionKinds(request.summary);
   if (!kinds.length) return null;
   const since = requestNeedStatedAt(request).getTime();
-  const matching = facts.filter((f) => kinds.includes(f.kind) && f.at.getTime() > since);
+  const matching = facts.filter((f) => kinds.includes(f.kind) && f.at.getTime() > since && fulfils(f));
   return matching.sort((a, b) => a.at.getTime() - b.at.getTime())[0] ?? null;
 }
 

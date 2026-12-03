@@ -33,7 +33,8 @@ describe("customer request closing outcome", () => {
 
 describe("建議結案 evidence", () => {
   const created = new Date("2026-12-02T00:25:00+08:00");
-  const fact = (kind: StoreActionFact["kind"], at: string, text = "x"): StoreActionFact => ({ kind, at: new Date(at), text });
+  const fact = (kind: StoreActionFact["kind"], at: string, text = "x"): StoreActionFact =>
+    ({ kind, at: new Date(at), text, ...(kind === "PLAN_EXPIRY_CHANGED" ? { expiry: { from: "2026-12-31", to: "2027-01-31" } } : {}) });
   it("only a stated need the system records can be matched", () => {
     expect(requestActionKinds("課卡延期")).toEqual(["PLAN_EXPIRY_CHANGED"]);
     expect(requestActionKinds("想延長使用期限")).toEqual(["PLAN_EXPIRY_CHANGED"]);
@@ -59,6 +60,10 @@ describe("建議結案 evidence", () => {
     expect(matchClosureEvidence(revised, [extended, later])).toBe(later);
     // A status change (start, close, restore) is not a new need.
     expect(matchClosureEvidence({ ...revised, history: [{ at: "2026-12-02T16:00:00+08:00", kind: "status", from: "PENDING", to: "IN_PROGRESS", by: "店長" }] }, [extended])).toBe(extended);
+    // An expiry change proves an extension only when the date moved later (Codex P2).
+    const shortened: StoreActionFact = { ...extended, expiry: { from: "2027-01-31", to: "2026-12-31" } };
+    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [shortened])).toBeNull();
+    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [{ ...extended, expiry: undefined }])).toBeNull();
     expect(closureEvidenceText(extended)).toBe("系統紀錄 2026-12-02 15:00 已執行：方案「3堂」使用期限由 2026-12-31 調整為 2027-01-31。如確認已滿足需求，可標為已處理。");
   });
 });
