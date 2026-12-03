@@ -37,7 +37,9 @@ describe("建議結案 evidence", () => {
   it("only a stated need the system records can be matched", () => {
     expect(requestActionKinds("課卡延期")).toEqual(["PLAN_EXPIRY_CHANGED"]);
     expect(requestActionKinds("想延長使用期限")).toEqual(["PLAN_EXPIRY_CHANGED"]);
-    expect(requestActionKinds("明天的預約想改期到週五")).toEqual(["BOOKING_CREATED_BY_STORE"]);
+    expect(requestActionKinds("取消明天的預約")).toEqual(["BOOKING_CANCELLED_BY_STORE"]);
+    // A reschedule has no audit with its old and new date: a later booking creation is not proof (Codex P2).
+    expect(requestActionKinds("明天的預約想改期到週五")).toEqual([]);
     // A payment claim, an event sign-up or a screenshot has no executed action that could prove it.
     expect(requestActionKinds("已轉帳 5,591，請確認")).toEqual([]);
     expect(requestActionKinds("傳了付款截圖")).toEqual([]);

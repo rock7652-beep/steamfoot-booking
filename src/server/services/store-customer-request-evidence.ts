@@ -5,15 +5,15 @@ import { recentStoreActionsForCustomer, type StoreActionFact, type StoreActionKi
 
 /**
  * AI 工作閉環: when the store has already executed what an open customer request asked for, the reminder item
- * suggests closing it. Deterministic and read-only: the request must state an action this system records (延期,
- * 改期, 取消), the same verified member must have that executed action in the operation audit after the request was
- * created, and staff still close it themselves. Same customer or nearby time alone is never evidence; a claim the
+ * suggests closing it. Deterministic and read-only: the request must state an action this system records with its
+ * own evidence (延期 with the old and new expiry, 取消), the same verified member must have that executed action in the operation audit after the request was
+ * created, and staff still close it themselves. A reschedule is not matched: its audit (UPDATE) records no
+ * before/after date, and a later booking creation is not proof that the requested one was moved (Codex P2). Same customer or nearby time alone is never evidence; a claim the
  * system cannot see (e.g. 「已轉帳」) has no executed action and never gets a hint, and nothing is closed
  * automatically. "Executed" is not "closed" and neither is "customer notified".
  */
 const INTENTS: Array<{ pattern: RegExp; kinds: StoreActionKind[] }> = [
   { pattern: /延期|延長|展延|延後.*(期限|到期|效期)|(期限|到期|效期).*(延|調整|延後)/, kinds: ["PLAN_EXPIRY_CHANGED"] },
-  { pattern: /改期|改約|改時間|換時間|更改預約|調整預約|預約.*(改到|改成|換到)/, kinds: ["BOOKING_CREATED_BY_STORE"] },
   { pattern: /取消(預約|課程|這次|明天|今天)|不能去|無法前往/, kinds: ["BOOKING_CANCELLED_BY_STORE"] },
 ];
 

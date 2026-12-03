@@ -59,7 +59,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const y = dayRange(yesterday);
   const staleBefore = new Date(now.getTime() - STALE_REQUEST_HOURS * 3_600_000);
   const expiringTo = parseTaiwanDateToDbDate(addTaiwanDuration(today, EXPIRING_PLAN_DAYS, "DAY"));
-  const [revenue, visits, todayAgg, slots, closed, openRows, closedRows, [expiring], expiringRows, [ai], completedRows] = await Promise.all([
+  const [revenue, visits, todayAgg, slots, closed, openRequests, closedRows, [expiring], expiringRows, [ai], completedRows] = await Promise.all([
     // Same definition as the dashboard's revenue card (net of refunds, successful transactions).
     database.transaction.aggregate({ where: { storeId, createdAt: { gte: y.start, lte: y.end }, transactionType: { in: [...REVENUE_NET_TYPES] },
       status: REVENUE_VALID_STATUS }, _sum: { amount: true } }),
@@ -74,9 +74,15 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     // 今日公休 only from a confirmed rule for today (a special closed day or the weekly day off). Missing business
     // hours, a training day or an unreadable rule are never shown as 公休.
     loadDayBusinessHoursContext(storeId, today).then((ctx) => ctx.rule.status === "closed" && ctx.rule.source !== "none").catch(() => false),
-    // Every open request is counted (each store keeps at most a few per customer); the report lists the first few.
-    database.storeCustomerRequest.findMany({ where: { storeId, status: { in: ["PENDING", "IN_PROGRESS"] } },
-      select: { displayName: true, summary: true, status: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 500 }),
+    // Every open request is counted in the database (Codex P2); only the listed few are read: within each status the
+    // oldest come first, which also puts overdue ones first.
+    Promise.all([
+      database.storeCustomerRequest.count({ where: { storeId, status: "PENDING" } }),
+      database.storeCustomerRequest.count({ where: { storeId, status: "IN_PROGRESS" } }),
+      database.storeCustomerRequest.count({ where: { storeId, status: { in: ["PENDING", "IN_PROGRESS"] }, createdAt: { lt: staleBefore } } }),
+      ...(["PENDING", "IN_PROGRESS"] as const).map((status) => database.storeCustomerRequest.findMany({ where: { storeId, status },
+        select: { displayName: true, summary: true, status: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: LIST_LIMIT })),
+    ]),
     database.storeCustomerRequest.findMany({ where: { storeId, status: "DONE", statusChangedAt: { gte: y.start, lte: y.end } }, select: { history: true }, take: 500 }),
     // Totals are aggregated in the database over every matching row, never from a capped sample (Codex P2).
     database.$queryRaw<{ members: bigint | number; earliest: Date | null }[]>`
@@ -103,19 +109,19 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const completed: Partial<Record<StoreAiWork, number>> = {};
   for (const row of completedRows)
     if (row.work in STORE_AI_WORK_LABELS && Number(row.total) > 0) completed[row.work as StoreAiWork] = Number(row.total);
+  const [pending, inProgress, stale, pendingRows, inProgressRows] = openRequests as [number, number, number,
+    { displayName: string | null; summary: string; status: string; createdAt: Date }[], { displayName: string | null; summary: string; status: string; createdAt: Date }[]];
   const isStale = (r: { createdAt: Date }) => r.createdAt.getTime() < staleBefore.getTime();
   // Priority: overdue first, then 待處理 before 處理中, oldest first within each.
   const rank = (r: { status: string; createdAt: Date }) => (isStale(r) ? 0 : 2) + (r.status === "PENDING" ? 0 : 1);
-  const prioritized = [...openRows].sort((a, b) => rank(a) - rank(b) || a.createdAt.getTime() - b.createdAt.getTime());
+  const prioritized = [...pendingRows, ...inProgressRows].sort((a, b) => rank(a) - rank(b) || a.createdAt.getTime() - b.createdAt.getTime());
   const dismissed = closedRows.filter((r) => customerRequestOutcome(r.history) === "DISMISSED").length;
   const report: StoreManagerReport = {
     yesterday: { date: yesterday, revenue: Number(revenue._sum.amount ?? 0), visits: visits._sum.people ?? 0 },
     today: { date: today, bookings: todayAgg._count.id, people: todayAgg._sum.people ?? 0, openSlots: slots ? slots.length : null,
       nextOpenSlots: (slots ?? []).slice(0, 3).map((s) => s.startTime), closed },
     requests: {
-      open: openRows.length, stale: openRows.filter(isStale).length,
-      pending: openRows.filter((r) => r.status === "PENDING").length, inProgress: openRows.filter((r) => r.status === "IN_PROGRESS").length,
-      created: openRows.filter((r) => !isStale(r)).length,
+      open: pending + inProgress, stale, pending, inProgress, created: pending + inProgress - stale,
       closedYesterday: { handled: closedRows.length - dismissed, dismissed },
       items: prioritized.slice(0, LIST_LIMIT).map((r) => ({ name: r.displayName ?? "LINE 顧客", summary: short(r.summary),
         status: r.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING", stale: isStale(r) })),
