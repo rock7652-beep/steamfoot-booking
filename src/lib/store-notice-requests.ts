@@ -6,14 +6,14 @@ export function isStaleRequest(n:Pick<StoreNoticeItem,"requestCreatedAt"|"create
  return Number.isFinite(at)&&now-at>=STALE_REQUEST_HOURS*3_600_000;
 }
 /**
- * Order of the pinned 顧客需求 section (most urgent first): waiting over 24 hours, then 待處理 before 處理中, then the
- * longest waiting first. Same order on the server and after a status change or 復原 in the panel.
+ * Order of the pinned 顧客需求 section: 待處理 before 處理中, the most recent first within each (2026-12-03 user
+ * decision; replaces "longest waiting first"). Waiting over 24 hours stays marked on each row. Same order on the
+ * server and after a status change or 復原 in the panel.
  */
-export function sortOpenRequests<T extends Pick<StoreNoticeItem,"id"|"requestStatus"|"requestCreatedAt"|"createdAt">>(list:T[],now=Date.now()):T[]{
+export function sortOpenRequests<T extends Pick<StoreNoticeItem,"id"|"requestStatus"|"requestCreatedAt"|"createdAt">>(list:T[]):T[]{
  const at=(n:T)=>{const t=Date.parse(n.requestCreatedAt??n.createdAt);return Number.isFinite(t)?t:0;};
- return [...list].sort((a,b)=>Number(isStaleRequest(b,now))-Number(isStaleRequest(a,now))
-  ||Number(a.requestStatus==="IN_PROGRESS")-Number(b.requestStatus==="IN_PROGRESS")
-  ||at(a)-at(b)||(a.id<b.id?-1:a.id>b.id?1:0));
+ return [...list].sort((a,b)=>Number(a.requestStatus==="IN_PROGRESS")-Number(b.requestStatus==="IN_PROGRESS")
+  ||at(b)-at(a)||(a.id<b.id?1:a.id>b.id?-1:0));
 }
 /** The pinned list's name and need, split for display: the name in bold, the need in normal weight. */
 export function splitNoticeName(text:string):{name:string;detail:string}{
