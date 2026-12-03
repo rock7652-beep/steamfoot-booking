@@ -367,6 +367,7 @@ it.skipIf(!enabled)("closing: 已處理 or 無需處理 without a reason, 復原
   expect((await reminderItem(sun.requestId)).item?.requestEvidence).toBeNull();
   await prisma.auditLog.create({ data: { actorUserId: "owner-u", storeId: STORE, action: "EDIT_EXPIRY", targetType: "CustomerPlanWallet", targetId: "w-sun",
     actorRoleSnapshot: "OWNER", beforeJson: { expiryDate: "2026-12-31" }, afterJson: { expiryDate: "2027-01-31" }, createdAt: new Date(Date.now() + 1_000) } });
+  await prisma.customerPlanWallet.update({ where: { id: "w-sun" }, data: { expiryDate: new Date("2027-01-31") } });
   // A viewer without plan read access sees the request, but not the plan and its expiry dates (Codex P1).
   denied.add("wallet.read");
   try {

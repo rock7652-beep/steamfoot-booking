@@ -35,7 +35,7 @@ describe("建議結案 evidence", () => {
   const created = new Date("2026-12-02T00:25:00+08:00");
   const ONE = ["3堂"]; // the member holds one plan
   const fact = (kind: StoreActionFact["kind"], at: string, text = "x"): StoreActionFact =>
-    ({ kind, at: new Date(at), text, ...(kind === "PLAN_EXPIRY_CHANGED" ? { expiry: { from: "2026-12-31", to: "2027-01-31", plan: "3堂" } } : {}) });
+    ({ kind, at: new Date(at), text, ...(kind === "PLAN_EXPIRY_CHANGED" ? { expiry: { from: "2026-12-31", to: "2027-01-31", plan: "3堂", now: "2027-01-31" } } : {}) });
   it("only a stated need the system records can be matched", () => {
     expect(requestActionKinds("課卡延期")).toEqual(["PLAN_EXPIRY_CHANGED"]);
     expect(requestActionKinds("想延長使用期限")).toEqual(["PLAN_EXPIRY_CHANGED"]);
@@ -73,11 +73,13 @@ describe("建議結案 evidence", () => {
     // The store restored the booking after cancelling it: the cancellation no longer proves anything (Codex P2).
     expect(matchClosureEvidence(cancel, [cancelled("2026-12-10", "PENDING")])).toBeNull();
     // An expiry change proves an extension only when the date moved later (Codex P2).
-    const shortened: StoreActionFact = { ...extended, expiry: { from: "2027-01-31", to: "2026-12-31", plan: "3堂" } };
+    const shortened: StoreActionFact = { ...extended, expiry: { from: "2027-01-31", to: "2026-12-31", plan: "3堂", now: "2026-12-31" } };
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [shortened], ONE)).toBeNull();
     expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [{ ...extended, expiry: undefined }], ONE)).toBeNull();
+    // Extended, then put back to the original expiry: no longer evidence (Codex P2).
+    expect(matchClosureEvidence({ summary: "課卡延期", createdAt: created }, [{ ...extended, expiry: { ...extended.expiry!, now: "2026-12-31" } }], ONE)).toBeNull();
     // Extending another of the member's plans is not evidence for this one (Codex P2).
-    const tenExtended: StoreActionFact = { ...extended, expiry: { from: "2026-12-31", to: "2027-01-31", plan: "10堂" } };
+    const tenExtended: StoreActionFact = { ...extended, expiry: { from: "2026-12-31", to: "2027-01-31", plan: "10堂", now: "2027-01-31" } };
     expect(matchClosureEvidence({ summary: "3堂課卡延期", createdAt: created }, [tenExtended], ["3堂", "10堂"])).toBeNull();
     expect(matchClosureEvidence({ summary: "3堂課卡延期", createdAt: created }, [tenExtended, extended], ["3堂", "10堂"])).toBe(extended);
     // Several plans and none named, or two plans of the same name: the plan cannot be verified, so no hint.

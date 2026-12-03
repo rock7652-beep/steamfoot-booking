@@ -15,7 +15,7 @@ import { STORE_ACTIONS_SOURCE_ID } from "./store-ai-dialogue";
  */
 /** `expiry` (YYYY-MM-DD, before and after, with the plan name) is kept for an expiry change, so its direction and plan can be checked; `bookingDate`
  * is the booking date its own audit recorded, so a booking action can be matched to the booking a request named. */
-export type StoreActionFact = { at: Date; kind: StoreActionKind; text: string; expiry?: { from: string; to: string; plan: string }; bookingDate?: string;
+export type StoreActionFact = { at: Date; kind: StoreActionKind; text: string; expiry?: { from: string; to: string; plan: string; /** the plan's expiry now (it may have been reverted since) */ now?: string | null }; bookingDate?: string;
   /** The booking's status now (a cancellation may have been reverted since). */ bookingStatusNow?: string };
 export type StoreActionKind = "PLAN_EXPIRY_CHANGED" | "PLAN_CLOSED" | "BOOKING_CREATED_BY_STORE" | "BOOKING_CANCELLED_BY_STORE" | "BOOKING_NO_SHOW";
 
@@ -41,12 +41,13 @@ export async function recentStoreActionsForCustomer(input: {
   const now = input.now ?? new Date();
   const since = new Date(now.getTime() - STORE_ACTION_WINDOW_DAYS * 24 * 3_600_000);
   const [wallets, bookings] = await Promise.all([
-    database.customerPlanWallet.findMany({ where: { storeId, customerId }, select: { id: true, plan: { select: { name: true } } }, take: 50 }),
+    database.customerPlanWallet.findMany({ where: { storeId, customerId }, select: { id: true, expiryDate: true, plan: { select: { name: true } } }, take: 50 }),
     database.booking.findMany({ where: { storeId, customerId, bookingDate: { gte: new Date(since.getTime() - STORE_ACTION_WINDOW_DAYS * 24 * 3_600_000) } },
       select: { id: true, bookingStatus: true }, orderBy: { bookingDate: "desc" }, take: 200 }),
   ]);
   if (!wallets.length && !bookings.length) return [];
   const planName = new Map(wallets.map((w) => [w.id, w.plan?.name ?? "方案"]));
+  const expiryNow = new Map(wallets.map((w) => [w.id, w.expiryDate ? w.expiryDate.toISOString().slice(0, 10) : null]));
   const booking = new Map(bookings.map((b) => [b.id, b.bookingStatus as string]));
   // Target ids are this store's own plans and bookings of this member; older audit rows may lack storeId.
   const rows = await database.auditLog.findMany({
@@ -74,7 +75,7 @@ export async function recentStoreActionsForCustomer(input: {
         continue;
       }
       const { from, to } = planExpiry(row.action, obj(row.beforeJson), obj(row.afterJson));
-      if (from && to && from !== to) facts.push({ at: row.createdAt, kind: "PLAN_EXPIRY_CHANGED", text: `方案「${plan}」使用期限由 ${from} 調整為 ${to}`, expiry: { from, to, plan } });
+      if (from && to && from !== to) facts.push({ at: row.createdAt, kind: "PLAN_EXPIRY_CHANGED", text: `方案「${plan}」使用期限由 ${from} 調整為 ${to}`, expiry: { from, to, plan, now: expiryNow.get(row.targetId ?? "") ?? null } });
     } else {
       const kind = BOOKING_ACTIONS[row.action];
       if (!booking.has(row.targetId ?? "") || !kind) continue;

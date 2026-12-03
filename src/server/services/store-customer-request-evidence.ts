@@ -61,7 +61,9 @@ export function requestedPlan(summary: string, memberPlans: string[]): string | 
  */
 function fulfils(fact: StoreActionFact, preferredDate: string | null | undefined, plan: string | null) {
   if (fact.kind === "PLAN_EXPIRY_CHANGED") return !!fact.expiry && !!plan && fact.expiry.plan === plan
-    && DAY.test(fact.expiry.from) && DAY.test(fact.expiry.to) && fact.expiry.to > fact.expiry.from;
+    && DAY.test(fact.expiry.from) && DAY.test(fact.expiry.to) && fact.expiry.to > fact.expiry.from
+    // Still extended now: an extension the store has since reverted proves nothing (Codex P2).
+    && !!fact.expiry.now && DAY.test(fact.expiry.now) && fact.expiry.now > fact.expiry.from;
   // A cancellation the store has since reverted (the booking is no longer cancelled) proves nothing (Codex P2).
   if (fact.kind === "BOOKING_CANCELLED_BY_STORE") return !!preferredDate && DAY.test(preferredDate) && fact.bookingDate === preferredDate
     && fact.bookingStatusNow === "CANCELLED";
