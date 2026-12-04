@@ -125,16 +125,17 @@ export function storeAiCourseBookingTools(input: {
         if (!cards.length) return { text: JSON.stringify({ executed: false, error: "INSUFFICIENT_ENTITLEMENT", ...facts, reason: "沒有可使用的有效方案，需先購買方案或聯繫門市" }) };
         if (!card) return { text: JSON.stringify({ executed: false, error: "PLAN_CHOICE_NEEDED", ...facts, reason: "請顧客選擇要使用的方案",
           plans: cards.slice(0, 6).map((c) => ({ planId: c.id, plan: c.name, available: c.available, unit: c.unit === "SESSION" ? "堂" : "點" })) }) };
-        const details = { date: facts.date, time: facts.time, people: 1, target: `${sessionId}:${card.id}` };
         // Same cost the reservation stores (music: a lesson card is 1 lesson, points follow the class price; Codex).
         const debit = await leaveDebit(target.template.classType, card.unit, card.unit === "SESSION" ? 1 : target.pointCost);
         const free = !debit && undoable(rule, target.startsAt);
+        // The preview carries the same consequence as the confirmation, so a later confirm covers it (Codex).
+        const consequence = free ? null : debit ? `預約後若請假：${debit.replace(/。$/, "")}`
+          : courseSelfLeaveEnabled(rule) ? `已過${cutoffText(rule)}的取消截止時間，預約後無法自行取消` : "門市未開放自行請假，預約後需由門市取消";
+        // The consequence is part of what was confirmed: if it changes (e.g. the cancel cutoff passes), preview again (Codex).
+        const details = { date: facts.date, time: facts.time, people: 1, target: `${sessionId}:${card.id}:${consequence ?? "free"}` };
         if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || free)) {
           create.remember("CREATE", details);
           const preview = { ...facts, plan: card.name, ...(debit ? { leaveRule: debit } : {}) };
-          // The preview carries the same consequence as the confirmation, so a later confirm covers it (Codex).
-          const consequence = free ? null : debit ? `預約後若請假：${debit.replace(/。$/, "")}`
-            : courseSelfLeaveEnabled(rule) ? `已過${cutoffText(rule)}的取消截止時間，預約後無法自行取消` : "門市未開放自行請假，預約後需由門市取消";
           return confirm === true && consequence ? askToConfirm(preview, consequence)
             : { text: JSON.stringify({ executed: false, preview: true, ...preview, ...(consequence ? { consequence } : {}) }) };
         }
@@ -177,14 +178,15 @@ export function storeAiCourseBookingTools(input: {
         if (!courseSelfRescheduleEnabled(rule)) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行改期", facts);
         if (!beforeCutoff(rule, booking.startsAt))
           return relay("CUTOFF_PASSED", `原課程已過${cutoffText(rule)}的異動截止時間`, facts);
-        const details = { bookingId, ...facts.to, people: 1, target: sessionId };
         // Moving again later is free while the new class is still before the cutoff (and self-leave is open).
         const debit = await leaveDebit(target.template.classType, booking.unit, booking.cost);
-        if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || (!debit && undoable(rule, target.startsAt)))) {
+        const free = !debit && undoable(rule, target.startsAt);
+        const consequence = free ? null : debit ? `改期後若請假：${debit.replace(/。$/, "")}`
+          : courseSelfLeaveEnabled(rule) ? `新時段已過${cutoffText(rule)}的取消截止時間，改期後無法自行取消或再改` : "門市未開放自行請假，改期後需由門市取消";
+        const details = { bookingId, ...facts.to, people: 1, target: `${sessionId}:${consequence ?? "free"}` };
+        if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || free)) {
           move.remember("RESCHEDULE", details);
           const preview = { ...facts, ...(debit ? { leaveRule: debit } : {}) };
-          const consequence = !debit && undoable(rule, target.startsAt) ? null : debit ? `改期後若請假：${debit.replace(/。$/, "")}`
-            : courseSelfLeaveEnabled(rule) ? `新時段已過${cutoffText(rule)}的取消截止時間，改期後無法自行取消或再改` : "門市未開放自行請假，改期後需由門市取消";
           return confirm === true && consequence ? askToConfirm(preview, consequence)
             : { text: JSON.stringify({ executed: false, preview: true, ...preview, ...(consequence ? { consequence } : {}) }) };
         }

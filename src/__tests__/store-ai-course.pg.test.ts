@@ -628,3 +628,33 @@ it.skipIf(!enabled)("P2-2: classes at one time are resolved by name in the query
   expect(ambiguous.classes).toContain("Z 目標課進階");
   expect(JSON.stringify(outputs(transport))).not.toContain("教練內部訓練");
 });
+
+// Codex #1678: a preview made while the booking was freely reversible does not cover a confirmation after the
+// cancellation consequence changed (e.g. the cutoff passed within the confirmation TTL); the member sees it first.
+it.skipIf(!enabled)("P2-2: a confirmation after the consequence changed needs a fresh preview", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true, selfRescheduleEnabled: true, bookingLeadMinutes: 0, cancellationLeadMinutes: 120 });
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  const sessionId = await courseSession(STORE, { name: "晨間瑜伽", time: "11:00", date });
+  const args = { date, time: "11:00", className: "晨間瑜伽", planId: "card-a" };
+  const preview = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { ...args, confirm: false }, "c1"))
+    .mockImplementationOnce(final("可以預約，要幫您預約嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "三天後十一點的瑜伽可以約嗎", preview)).toBe("REPLIED");
+  expect(outputs(preview)[0]).toMatchObject({ executed: false, preview: true });
+  expect(outputs(preview)[0].consequence).toBeUndefined();
+  // Before the member confirms, the class is now past the cancellation cutoff.
+  await rule({ cancellationLeadMinutes: 4 * 24 * 60 });
+  const confirm = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { ...args, confirm: true }, "c1"))
+    .mockImplementationOnce(final("提醒您，預約後無法自行取消，確定要預約嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "好，幫我預約", confirm)).toBe("REPLIED");
+  expect(outputs(confirm)[0]).toMatchObject({ executed: false, needsCustomerConfirmation: true });
+  expect(await coursePrisma.courseBooking.count({ where: { sessionId } })).toBe(0);
+  const again = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { ...args, confirm: true }, "c1"))
+    .mockImplementationOnce(final("已為您預約好晨間瑜伽。", ["tool-booking-change"]));
+  expect(await send("U-course", "確定，預約", again)).toBe("REPLIED");
+  expect(outputs(again)[0]).toMatchObject({ executed: true });
+  expect(await coursePrisma.courseBooking.count({ where: { sessionId, status: "RESERVED" } })).toBe(1);
+});
