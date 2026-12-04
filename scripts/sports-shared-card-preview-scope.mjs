@@ -20,9 +20,11 @@ export const STEAM_CUSTOMER_BOOKING_CUTOFF_PREVIEW_BRANCH = "fix/steam-customer-
 export const SHARED_TRIAL_FEE_PREVIEW_BRANCH = "fix/course-trial-basis-fitness-20261130";
 export const RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH = "fix/trial-fee-recalculate-open-months";
 export const MUSIC_TRIAL_FEE_PREVIEW_BRANCH = "feat/music-trial-fee-basis-20261130";
+export const TRIAL_TEACHER_PREVIEW_BRANCH = "fix/existing-trial-teacher-qualification";
 const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
   // LINE store-Provider login acceptance (2026-12-04): reuses the isolated Preview packaging.
   "claude/steamfoot-line-binding-ai-fix-7npsxm",
+  TRIAL_TEACHER_PREVIEW_BRANCH,
   "fix/financial-history-recalculation-20261203",
   "fix/course-expiry-preview-units-20261202",
   SHARED_TRIAL_FEE_PREVIEW_BRANCH,

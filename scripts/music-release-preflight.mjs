@@ -1,6 +1,11 @@
 import {assertCourseFinancialPreview} from './course-preview-scope.mjs';
 assertCourseFinancialPreview(process.env);
 import {isIsolatedCourseConnection} from './course-preview-scope.mjs';
+import {assertSportsSharedCardPreviewEnvironment,TRIAL_TEACHER_PREVIEW_BRANCH} from './sports-shared-card-preview-scope.mjs';
+if ([process.env.VERCEL_GIT_COMMIT_REF,process.env.WORKERS_CI_BRANCH,process.env.CF_PAGES_BRANCH].includes(TRIAL_TEACHER_PREVIEW_BRANCH)) {
+  assertSportsSharedCardPreviewEnvironment(process.env);
+  console.info('[trial-teacher-preview] isolated_database=true');
+}
 
 // Bound this review branch to the existing isolated Vercel database.
 import {SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH,RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH} from './sports-shared-card-preview-scope.mjs';
