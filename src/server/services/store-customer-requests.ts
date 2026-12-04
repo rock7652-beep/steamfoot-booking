@@ -161,7 +161,7 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
         if (!locked || locked.status === "DONE") { open = open.filter((r) => r.id !== target!.id); target = undefined; }
       }
       if (target) {
-        const before = await tx.storeCustomerRequest.findUniqueOrThrow({ where: { id: target.id }, select: { summary: true, preferredDate: true, people: true, revision: true, history: true, category: true } });
+        const before = await tx.storeCustomerRequest.findUniqueOrThrow({ where: { id: target.id }, select: { summary: true, preferredDate: true, people: true, revision: true, history: true, category: true, customerId: true } });
         if (before.summary === summary && before.preferredDate === preferredDate && before.people === people && before.category === category) {
           return { id: target.id, updated: false, alreadyRecorded: true, revision: before.revision };
         }
@@ -169,7 +169,9 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
         const history = appendCustomerRequestHistory(before.history,
           { at: new Date().toISOString(), kind: "update", summary: before.summary, preferredDate: before.preferredDate, people: before.people });
         const row = await tx.storeCustomerRequest.update({ where: { id: target.id },
-          data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 } }, select: { revision: true } });
+          // A requester who became a verified member since (same LINE, now linked) is attached to the same need.
+          data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 },
+            ...(!before.customerId && input.member ? { customerId: input.member.customerId } : {}) }, select: { revision: true } });
         // The same reminder item comes back to the top as unread; the request keeps its status (待處理 or 處理中).
         await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "publishedAt"=now(),"readAt"=NULL,"readById"=NULL,"readByName"=NULL,revision=revision+1,"updatedAt"=now()
           WHERE "storeId"=${storeId} AND "eventKey"=${customerRequestEventKey(target.id)} AND "handledAt" IS NULL`;

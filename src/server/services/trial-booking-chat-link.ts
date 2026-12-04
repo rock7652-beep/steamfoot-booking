@@ -33,6 +33,9 @@ export async function createTrialBookingChatLink(input: {
   /** Internal only: issued by the ID-token verification route, never a webhook. */
   verifiedLogin?: TrialLoginProof;
   notificationVerified?: boolean;
+  /** Internal only: the store Messaging id proven by a one-time chat entry the
+   * same visitor opened before this LINE Login (different-Provider stores). */
+  notificationLineUserId?: string;
   now?: Date;
 }): Promise<{ url: string; expiresAt: Date }> {
   const store = await prisma.store.findUnique({
@@ -55,8 +58,12 @@ export async function createTrialBookingChatLink(input: {
   if (input.verifiedLogin && (input.channel !== "LINE" || store.industryModule !== "STEAMFOOT" ||
       !/^\d+$/.test(input.verifiedLogin.channelId) || !/^U[0-9a-f]{32}$/.test(input.verifiedLogin.lineUserId) ||
       input.chatIdentity !== input.verifiedLogin.lineUserId)) throw new Error("TRIAL_LOGIN_PROOF_INVALID");
+  if (input.notificationLineUserId !== undefined && (!input.verifiedLogin || !/^U[0-9a-f]{32}$/.test(input.notificationLineUserId))) {
+    throw new Error("TRIAL_LOGIN_PROOF_INVALID");
+  }
   const identity = input.verifiedLogin ? LOGIN_PROOF_PREFIX + JSON.stringify({
     ...input.verifiedLogin, notificationVerified: input.notificationVerified === true,
+    ...(input.notificationLineUserId ? { notificationLineUserId: input.notificationLineUserId } : {}),
   }) : input.chatIdentity;
   const encrypted = encryptDigitalButlerValue(identity);
   const link = await prisma.trialBookingLink.create({
@@ -85,6 +92,8 @@ export type TrialBookingChatLinkContext = {
   chatIdentity: string;
   verifiedLogin?: TrialLoginProof;
   notificationVerified?: boolean;
+  /** Store Messaging id proven by the chat entry this Login visit came from. */
+  notificationLineUserId?: string;
 };
 
 /** Resolves without consuming; booking creation consumes it atomically. */
@@ -126,6 +135,7 @@ export async function resolveTrialBookingChatLink(
     });
     let proof: TrialLoginProof | undefined;
     let notificationVerified: boolean | undefined;
+    let notificationLineUserId: string | undefined;
     if (identity.startsWith(LOGIN_PROOF_PREFIX)) {
       if (parts.length !== 3) return null;
       const payload = JSON.parse(identity.slice(LOGIN_PROOF_PREFIX.length));
@@ -133,6 +143,10 @@ export async function resolveTrialBookingChatLink(
           typeof payload.lineUserId !== "string" || !/^U[0-9a-f]{32}$/.test(payload.lineUserId) || typeof payload.notificationVerified !== "boolean") return null;
       proof = { channelId: payload.channelId, lineUserId: payload.lineUserId };
       notificationVerified = payload.notificationVerified;
+      if (payload.notificationLineUserId !== undefined) {
+        if (typeof payload.notificationLineUserId !== "string" || !/^U[0-9a-f]{32}$/.test(payload.notificationLineUserId)) return null;
+        notificationLineUserId = payload.notificationLineUserId;
+      }
     }
     if (parts.length === 3 && !proof) return null;
     if (proof) {
@@ -144,7 +158,7 @@ export async function resolveTrialBookingChatLink(
       storeId: link.storeId,
       channel: link.channel,
       chatIdentity: proof?.lineUserId ?? identity,
-      ...(proof ? { verifiedLogin: proof, notificationVerified } : {}),
+      ...(proof ? { verifiedLogin: proof, notificationVerified, ...(notificationLineUserId ? { notificationLineUserId } : {}) } : {}),
     };
   } catch {
     return null;
@@ -152,3 +166,20 @@ export async function resolveTrialBookingChatLink(
 }
 
 export { LINK_TTL_MS };
+
+/**
+ * Consumes a plain chat entry (issued only into this store's one-to-one chat)
+ * and returns the Messaging id it was issued to. Used once, when the same
+ * visitor continues into LINE Login, so the two ids can be joined without
+ * assuming that different LINE Provider ids belong to one person.
+ */
+export async function claimChatEntryNotificationIdentity(token: string, storeId: string, now = new Date()): Promise<string | null> {
+  const context = await resolveTrialBookingChatLink(token, now);
+  if (!context || context.storeId !== storeId || context.channel !== "LINE" || context.verifiedLogin ||
+      !/^U[0-9a-f]{32}$/.test(context.chatIdentity)) return null;
+  const consumed = await prisma.trialBookingLink.updateMany({
+    where: { id: context.linkId, storeId, consumedAt: null, expiresAt: { gt: now }, bookingId: null },
+    data: { consumedAt: now },
+  });
+  return consumed.count === 1 ? context.chatIdentity : null;
+}

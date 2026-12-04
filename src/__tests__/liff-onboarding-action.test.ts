@@ -21,6 +21,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 // ── mocks (必須在 import action 之前) ──
 const mockRecovery = vi.fn();
 vi.mock("@/server/services/liff-login-recovery", () => ({ requestLiffLoginRecovery: (...args: unknown[]) => mockRecovery(...args) }));
+const mockRemind = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/server/services/liff-login-review-reminder", () => ({ remindStoreOfLoginReview: mockRemind }));
 const mockFirstActivation = vi.fn();
 const mockNotificationActivation = vi.hoisted(() => vi.fn(async () => "not_applicable"));
 vi.mock("@/server/services/verified-notification-first-login", () => ({ activateVerifiedNotificationMember: mockNotificationActivation }));
@@ -118,6 +120,7 @@ describe("submitOnboarding action (PR-C2)", () => {
     vi.mocked(storePhoneNeedsConfirmation).mockResolvedValueOnce(true);
     mockRecovery.mockResolvedValueOnce({ status: "pending", verificationCode: "ABC123" });
     await expect(submitOnboarding(VALID_INPUT)).resolves.toEqual({ status: "login_review_pending", verificationCode: "ABC123", referenceId: expect.any(String) });
+    expect(mockRemind).toHaveBeenCalledWith(STORE.id, STORE.slug, VALID_INPUT.phone);
     expect(mockRecovery).toHaveBeenCalledWith({ storeId: STORE.id, channelId: CHANNEL, lineUserId: LINE_USER_ID, phone: VALID_INPUT.phone });
     expect(mockBindLine).not.toHaveBeenCalled();
   });

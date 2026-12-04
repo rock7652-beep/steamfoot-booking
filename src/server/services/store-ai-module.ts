@@ -1,4 +1,5 @@
 import "server-only";
+import { isTrustedLineRecipient } from "./line-link-trust";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { storeAiModuleOf, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { prisma } from "@/lib/db";
@@ -19,9 +20,16 @@ export async function readStoreAiModule(storeId: string): Promise<StoreAiModule 
  */
 export async function resolveStoreAiLineMember(storeId: string, module: StoreAiModule, lineUserId: string, database = prisma)
   : Promise<{ id: string; userId: string | null; name: string } | null> {
-  if (module === "steamfoot") return database.customer.findFirst({
-    where: { storeId, lineUserId, lineLinkStatus: "LINKED" }, select: { id: true, userId: true, name: true },
-  });
+  if (module === "steamfoot") {
+    const recipient = await database.customer.findFirst({
+      where: { storeId, lineUserId, lineLinkStatus: "LINKED", mergedIntoCustomerId: null },
+      select: { id: true, userId: true, name: true, lineUserId: true, lineLinkSource: true },
+    });
+    // Only a recipient proven to be this person identifies the customer; a
+    // phone-only or unrecorded binding gets no personal data or member tools.
+    return recipient && await isTrustedLineRecipient(database, recipient)
+      ? { id: recipient.id, userId: recipient.userId, name: recipient.name } : null;
+  }
   const config = getConfiguredStoreLine(storeId);
   // Without the store's own configured OA, the LINE user id cannot be matched to a login identity safely.
   if (!config) return null;

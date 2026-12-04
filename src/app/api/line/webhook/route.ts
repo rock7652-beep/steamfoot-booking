@@ -1,3 +1,4 @@
+import { resolveBookingLineEntry } from "@/server/services/booking-line-entry";
 import { bindStoreLineNotificationRecipient } from "@/server/services/store-line-notification-binding";
 import { handleMemberConnectionWebhook } from "@/server/services/store-member-connection-webhook";
 import { handleConfiguredCourseLineWebhook } from "@/server/services/configured-course-line-webhook";
@@ -399,6 +400,15 @@ async function handleTextMessage(
       const link = await createTrialBookingChatLink({ storeId, channel: "LINE", chatIdentity: lineUserId });
       const pilotUrl = new URL(link.url);
       pilotUrl.searchParams.set("lineTrial", "1");
+      // Prefer the LINE Login entry carrying this one-time chat entry, so the
+      // booking links the member login and this chat's notifications at once.
+      const liffEntry = resolveBookingLineEntry("zhubei");
+      const chatEntry = pilotUrl.searchParams.get("entry");
+      if (liffEntry && !liffEntry.configured && chatEntry) {
+        const liffUrl = new URL(liffEntry.url);
+        liffUrl.searchParams.set("chat", chatEntry);
+        pilotUrl.href = liffUrl.toString();
+      }
       await replyMessage(storeId, replyToken, [{ type: "flex", altText: "開啟您的專屬體驗預約", contents: {
         type: "bubble",
         body: { type: "box", layout: "vertical", contents: [{ type: "text", wrap: true, text: "請先加入本店好友，再開啟專屬表單。電話只需在表單填一次，預約時同步連結通知；連結限本人使用，30 分鐘內有效。" }] },
@@ -792,6 +802,9 @@ async function handlePhoneBindingRequest(
           lineUserId,
           lineLinkStatus: "LINKED",
           lineLinkedAt: new Date(),
+          // Notification recipient only: a phone number proves no identity.
+          // Re-sending from the same LINE keeps the existing (maybe trusted) source.
+          ...(customer.lineUserId !== lineUserId ? { lineLinkSource: "PHONE" as const } : {}),
         },
       }));
 

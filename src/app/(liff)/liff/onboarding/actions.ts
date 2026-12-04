@@ -4,6 +4,7 @@ import { activateUnlinkedStoreMember } from "@/server/services/precreated-first-
 import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
 import { requestLiffLoginRecovery } from "@/server/services/liff-login-recovery";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
+import { remindStoreOfLoginReview } from "@/server/services/liff-login-review-reminder";
 
 /**
  * LIFF onboarding server action (PR-C2)
@@ -164,7 +165,10 @@ export async function submitOnboarding(
     const result = await requestLiffLoginRecovery({ storeId: store.id, channelId: verified.channelId, lineUserId: verified.lineUserId, phone });
     if (result.status === "unavailable") return { status: "service_unavailable" };
     const referenceId = recordReview("store_membership_unconfirmed", "first_login_confirmation");
-    return result.status === "pending" ? { status: "login_review_pending", referenceId, verificationCode: result.verificationCode } : { status: "identity_review_required", referenceId };
+    if (result.status !== "pending") return { status: "identity_review_required", referenceId };
+    // Staff must check the person in store; make the pending confirmation visible where they already work.
+    await remindStoreOfLoginReview(store.id, store.slug, phone);
+    return { status: "login_review_pending", referenceId, verificationCode: result.verificationCode };
   };
 
   // Recheck verified ownership even if this page was opened directly or left open.

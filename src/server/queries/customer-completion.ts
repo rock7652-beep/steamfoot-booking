@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import { centralLineAccountWhere } from "@/server/services/store-provider-login-link";
 import {
   REQUIRED_CUSTOMER_FIELDS,
   missingRequiredFields,
@@ -100,7 +101,7 @@ const CUSTOMER_SELECT = {
 
 async function getLineProviderAccountId(userId: string): Promise<string | null> {
   const lineAcct = await prisma.account.findFirst({
-    where: { userId, provider: "line" },
+    where: centralLineAccountWhere(userId),
     select: { providerAccountId: true },
   });
   return lineAcct?.providerAccountId ?? null;

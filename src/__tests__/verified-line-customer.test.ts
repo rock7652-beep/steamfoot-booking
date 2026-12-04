@@ -55,11 +55,15 @@ describe("verified LINE customer resolution", () => {
     db.user.findUnique.mockResolvedValue({ id: "u", role: "CUSTOMER", status: "INACTIVE" });
     expect(await resolveVerifiedLineCustomer("s", "line")).toBeNull();
   });
-  it("preserves a unique verified legacy identity", async () => {
+  it("preserves a unique legacy identity only when its binding source is trusted", async () => {
     db.customerIdentityLink.findUnique.mockResolvedValue(null);
     db.account.findUnique.mockResolvedValue(null);
-    db.customer.findMany.mockResolvedValue([customer]);
+    db.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource: "CODE" }]);
     expect(await resolveVerifiedLineCustomer("s", "legacy")).toMatchObject({ id: "c" });
+    for (const lineLinkSource of ["PHONE", null]) {
+      db.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource }]);
+      expect(await resolveVerifiedLineCustomer("s", "legacy")).toBeNull();
+    }
   });
   it("rejects ambiguous legacy matches", async () => {
     db.customerIdentityLink.findUnique.mockResolvedValue(null);

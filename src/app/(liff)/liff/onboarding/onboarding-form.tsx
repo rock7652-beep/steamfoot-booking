@@ -124,7 +124,9 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
           // best-effort，失敗就空著讓使用者輸入
         }
         if (cancelled) return;
-        setNameValue(defaultName);
+        // The LINE display name is often a nickname; store records use the real
+        // name, so the field starts empty and asks for it.
+        setNameValue("");
         setState({ kind: "ready", idToken, defaultName, pictureUrl });
       } catch (err) {
         if (cancelled) return;
@@ -264,7 +266,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
       )}
       {state.kind === "login_review_pending" && (
         <InfoBlock tone="yellow"
-          body={coursePhoneBinding ? `已送出電話綁定申請。請向店家出示確認碼 ${state.verificationCode}，確認後重新進入本店，即可查看同電話學員的課程。` : `已送出會員登入確認申請。請向店家出示確認碼 ${state.verificationCode}，核對本人後，重新整理並再次輸入會員資料完成登入。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`}
+          body={coursePhoneBinding ? `已送出電話綁定申請。請向店家出示確認碼 ${state.verificationCode}，確認後重新進入本店，即可查看同電話學員的課程。` : `已送出會員登入確認申請。請向店家出示確認碼 ${state.verificationCode}，門市核對本人並確認後，重新開啟會員專區即可直接登入，不需再填資料。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`}
           showRetry showContactStore contactUrl={contactUrl} />
       )}
 

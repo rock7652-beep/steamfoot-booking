@@ -45,7 +45,7 @@ async function seed(opts: { grant?: boolean; enabled?: boolean; hours?: object }
   await prisma.user.create({ data: { id: "owner-u", email: "owner@example.invalid", name: "店長", role: "OWNER" } });
   await prisma.staff.create({ data: { id: "staff-1", userId: "owner-u", storeId: STORE, displayName: "店長", isOwner: true } });
   await prisma.user.create({ data: { id: "cust-u", email: "cust@example.invalid", name: "王小明", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "cust-a", storeId: STORE, name: "王小明", phone: "0900000001", userId: "cust-u", lineUserId: "U-linked", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "cust-a", storeId: STORE, name: "王小明", phone: "0900000001", userId: "cust-u", lineUserId: "U-linked", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.servicePlan.create({ data: { id: "plan-10", storeId: STORE, name: "10堂", category: "PACKAGE", price: 5990, sessionCount: 10 } });
   await prisma.customerPlanWallet.create({ data: { id: "wallet-a", customerId: "cust-a", storeId: STORE, planId: "plan-10",
     purchasedPrice: 5990, totalSessions: 10, remainingSessions: 5, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
@@ -112,6 +112,19 @@ it.skipIf(!enabled)("answers an unlinked LINE user with general help only (no pe
   expect(JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text).toContain("尚未連結本店會員");
   expect(replies).toEqual([{ storeId: STORE, text: "您好，歡迎詢問營業時間與方案。" }]);
   expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ channel: "LINE", outcome: "ANSWER", diagnostics: expect.objectContaining({ delivered: true, verifiedCustomer: false }) });
+});
+
+it.skipIf(!enabled)("a LINE bound only by sending a phone number gets no personal data or member tools", async () => {
+  await seed();
+  // Anyone who knows the number could have sent it: the binding is a notification recipient only.
+  await prisma.customer.update({ where: { id: "cust-a" }, data: { lineLinkSource: "PHONE" } });
+  const transport = vi.fn<typeof fetch>(async () => message("請先開啟會員專區確認身分。"));
+  expect(await send("U-linked", "我還剩幾堂", transport)).toBe("REPLIED");
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect((body.tools ?? []).map((t: { name: string }) => t.name)).toEqual(["get_available_slots", "relay_customer_request"]);
+  const knowledge = JSON.stringify(JSON.parse(body.input[0].content).approvedKnowledge);
+  expect(knowledge).toContain("尚未連結本店會員"); expect(knowledge).not.toContain("王小明");
+  expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: false }) });
 });
 
 it.skipIf(!enabled)("a linked member: preview in one message, confirm in the next, store work done once, no extra push", async () => {
@@ -1457,6 +1470,57 @@ it.skipIf(!enabled)("D: claims need their own result; memory stays in its store 
   // A member's memory goes with the member.
   await prisma.customer.delete({ where: { id: "cust-other" } });
   expect(await memoryRows()).toEqual([]);
+});
+
+it.skipIf(!enabled)("a member known only by the store's LINE notification: real lookups, no booking tools that would only refuse, and the identity fact stated once", async () => {
+  await seed();
+  const row = await prisma.storeAiButlerSetting.findUniqueOrThrow({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row.capabilities as object), create_booking: true, reschedule_booking: true } } });
+  await prisma.customer.update({ where: { id: "cust-a" }, data: { userId: null } });
+  const transport = vi.fn<typeof fetch>(async () => message("已幫您記下 12/4 15:00，門市確認後回覆您。"));
+  expect(await send("U-linked", "我要預約 12/4 下午三點", transport)).toBe("REPLIED");
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  const names = (body.tools ?? []).map((t: { name: string }) => t.name);
+  expect(names).toEqual(expect.arrayContaining(["get_my_bookings", "relay_customer_request"]));
+  for (const name of ["book_appointment", "reschedule_booking", "change_booking_people", "move_some_people"]) expect(names).not.toContain(name);
+  const who = JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text as string;
+  expect(who).toContain("尚未完成會員登入連結"); expect(who).toContain("由門市核對後確認"); expect(who).toContain("王小明");
+  expect(await prisma.storeAiTrialLog.findFirst({ orderBy: { createdAt: "desc" } })).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: true }) });
+});
+
+it.skipIf(!enabled)("a member with a login account keeps every booking tool (no regression)", async () => {
+  await seed();
+  const row = await prisma.storeAiButlerSetting.findUniqueOrThrow({ where: { storeId: STORE } });
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: { ...(row.capabilities as object), create_booking: true } } });
+  const transport = vi.fn<typeof fetch>(async () => message("好的"));
+  expect(await send("U-linked", "我要預約", transport)).toBe("REPLIED");
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect((body.tools ?? []).map((t: { name: string }) => t.name)).toContain("book_appointment");
+  expect(JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text).toBe("已驗證的本店會員：王小明。");
+});
+
+it.skipIf(!enabled)("staff marking the customer's need 處理中 steps the AI back for that customer only, then it resumes after the idle time", async () => {
+  await seed();
+  await setHandoff("AUTO", 5);
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await prisma.storeCustomerRequest.create({ data: { id: "req-1", storeId: STORE, requesterKey: storeAiScopeKey(STORE, "U-linked"),
+    category: "OTHER", summary: "想預約 12/4 15:00", needKey: "k1", status: "IN_PROGRESS", statusChangedAt: new Date() } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-linked", "請問好了嗎", transport)).toBe("HUMAN_HANDOFF");
+  expect(await send("U-stranger", "請問一下", transport)).toBe("REPLIED"); // other customers unaffected
+  expect(transport).toHaveBeenCalledOnce();
+  // Idle beyond the store's time (no staff change, no customer message): the AI serves again.
+  await prisma.storeCustomerRequest.update({ where: { id: "req-1" }, data: { statusChangedAt: new Date(Date.now() - 10 * 60_000) } });
+  await prisma.storeAiConversation.updateMany({ data: { state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: Date.now() - 6 * 60_000 } } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
+  // 待處理 (not picked up) never pauses the AI; manual resume holds until 已完成.
+  await prisma.storeCustomerRequest.update({ where: { id: "req-1" }, data: { status: "PENDING" } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
+  await setHandoff("MANUAL");
+  await prisma.storeCustomerRequest.update({ where: { id: "req-1" }, data: { status: "IN_PROGRESS" } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF");
+  await prisma.storeCustomerRequest.update({ where: { id: "req-1" }, data: { status: "DONE" } });
+  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
 });
 
 // E: the 09:00 job end to end with a mocked LINE API: one notification per recipient, never sent twice, a failed send

@@ -7,7 +7,7 @@ import {
 import { resolveBookingLineEntry } from "@/server/services/booking-line-entry";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
-import { createTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
+import { claimChatEntryNotificationIdentity, createTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
 import { requireSportsPublicTrialStore } from "@/server/services/sports-public-trial-store";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +15,8 @@ export const dynamic = "force-dynamic";
 const BodySchema = z.object({
   idToken: z.string().min(1).max(8192),
   storeSlug: z.string().regex(/^[a-z0-9-]{1,100}$/),
+  /** Optional one-time chat entry the visitor opened this LIFF from. */
+  chatEntry: z.string().min(1).max(200).optional(),
 });
 
 type ResponseBody =
@@ -90,6 +92,11 @@ export async function POST(request: Request): Promise<Response> {
   }
 
   try {
+    // Different-Provider stores: the chat entry proves the store Messaging id
+    // of whoever opened it; this Login proves the same visitor's Login id.
+    const notificationLineUserId = !config.configured && parsed.data.chatEntry && recipientProbe.status !== "COMPATIBLE"
+      ? await claimChatEntryNotificationIdentity(parsed.data.chatEntry, store.id) ?? undefined
+      : undefined;
     const link = await createTrialBookingChatLink({
       storeId: store.id,
       channel: "LINE",
@@ -97,6 +104,7 @@ export async function POST(request: Request): Promise<Response> {
       ...(!config.configured ? {
         verifiedLogin: { channelId: verified.channelId, lineUserId: verified.lineUserId },
         notificationVerified: recipientProbe.status === "COMPATIBLE",
+        ...(notificationLineUserId ? { notificationLineUserId } : {}),
       } : {}),
     });
     const entry = new URL(link.url).searchParams.get("entry");
@@ -106,6 +114,8 @@ export async function POST(request: Request): Promise<Response> {
     console.error("[liff/public-trial-entry] link creation failed", {
       storeId: store.id,
       errorName: error instanceof Error ? error.name : "Unknown",
+      // Internal codes only (e.g. DIGITAL_BUTLER_ENCRYPTION_UNAVAILABLE); never identities.
+      errorCode: error instanceof Error && /^[A-Z][A-Z0-9_]{2,63}$/.test(error.message) ? error.message : undefined,
     });
     return json({ status: "error", code: "LINK_CREATE_FAILED" }, 500);
   }

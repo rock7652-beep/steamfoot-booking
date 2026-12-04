@@ -10,7 +10,8 @@ const transaction = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: transaction } }));
 import { activateUnlinkedStoreMember } from "@/server/services/precreated-first-line-login";
 const input = { storeId: "store-a", lineUserId: "U-verified", name: "呂育芬", phone: "0972153183" };
-const customer = { id: "customer-a", name: "呂育芬", userId: null, lineUserId: null, mergedIntoCustomerId: null, identityLinks: [] };
+// The record already receives notifications on this exact LINE through a trusted source.
+const customer = { id: "customer-a", name: "呂育芬", userId: null, lineUserId: "U-verified", lineLinkSource: "TRIAL", mergedIntoCustomerId: null, identityLinks: [] };
 describe("precreated member first LINE login", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -27,7 +28,7 @@ describe("precreated member first LINE login", () => {
     expect(await activateUnlinkedStoreMember(input)).toBe("activated");
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });
     expect(tx.customer.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { storeId: "store-a", phone: input.phone }, take: 2 }));
-    expect(tx.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: customer.id, name: customer.name, phone: input.phone, userId: null, lineUserId: null, identityLinks: { none: {} } }) }));
+    expect(tx.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: customer.id, name: customer.name, phone: input.phone, userId: null, lineUserId: input.lineUserId, identityLinks: { none: {} } }) }));
     expect(tx.account.create).toHaveBeenCalledWith({ data: { userId: "user-a", provider: "line", providerAccountId: input.lineUserId, type: "oauth" } });
     expect(tx.customerIdentityLink.create).toHaveBeenCalledWith({ data: { userId: "user-a", storeId: "store-a", customerId: customer.id, provider: "line", providerAccountId: input.lineUserId, lineUserId: input.lineUserId } });
     expect(tx.auditLog.create).toHaveBeenCalledOnce();
@@ -49,6 +50,15 @@ describe("precreated member first LINE login", () => {
     lookup.mockResolvedValue({ id: "other-owner" });
     expect(await activateUnlinkedStoreMember(input)).toBe("review");
     expect(tx.user.create).not.toHaveBeenCalled();
+  });
+  it.each([
+    ["name and phone only (no LINE evidence)", { lineUserId: null, lineLinkSource: null }],
+    ["a phone-only binding of this LINE", { lineLinkSource: "PHONE" }],
+    ["a binding of unknown source", { lineLinkSource: null }],
+  ])("never activates on %s", async (_label, patch) => {
+    tx.customer.findMany.mockResolvedValue([{ ...customer, ...patch }]);
+    expect(await activateUnlinkedStoreMember(input)).toBe("review");
+    expect(tx.user.create).not.toHaveBeenCalled(); expect(tx.account.create).not.toHaveBeenCalled();
   });
   it("normalizes phone and trims the entered name before matching", async () => {
     expect(await activateUnlinkedStoreMember({ ...input, name: " 呂育芬 ", phone: "0972-153-183" })).toBe("activated");

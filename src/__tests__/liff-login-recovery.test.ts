@@ -3,15 +3,16 @@ const m = vi.hoisted(() => ({ transaction: vi.fn(), access: vi.fn(), context: vi
   store: { findUnique: vi.fn() }, customer: { findMany: vi.fn(), update: vi.fn() },
   user: { findUnique: vi.fn(), create: vi.fn() }, account: { findUnique: vi.fn(), findMany: vi.fn() },
   link: { findFirst: vi.fn(), findMany: vi.fn() },
-  request: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn() },
+  request: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn() }, completeFirst: vi.fn(),
   grant: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() }, audit: vi.fn() }));
 const tx = { $queryRaw: vi.fn(), customer: m.customer, user: m.user, account: m.account,
   customerIdentityLink: m.link, storeMemberConnection: m.request, lineRebindRequest: m.grant, auditLog: { create: m.audit } };
-vi.mock("@/lib/db", () => ({ prisma: { $transaction: m.transaction, store: m.store } }));
+vi.mock("@/lib/db", () => ({ prisma: { $transaction: m.transaction, store: m.store, storeMemberConnection: m.request, lineRebindRequest: m.grant } }));
+vi.mock("@/server/services/store-member-connection", () => ({ completeAuthorizedFirstStoreLogin: m.completeFirst }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: m.module }));
 vi.mock("@/server/services/inventory", () => ({ inventoryTransactionAccess: m.access }));
 vi.mock("@/server/services/store-liff-context", () => ({ resolveStoreLiffContext: m.context, assertStoreLiffContext: m.assertContext }));
-import { requestLiffLoginRecovery, approveLiffLoginRecovery } from "@/server/services/liff-login-recovery";
+import { requestLiffLoginRecovery, approveLiffLoginRecovery, completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
 import { sha256 } from "@/server/services/line-rebind";
 import type { InventoryContext } from "@/server/services/inventory";
 const input = { storeId: "s", channelId: "123", lineUserId: "U-verified", phone: "0912345678" };
@@ -150,5 +151,33 @@ describe("staff approval of verified login recovery", () => {
     m.request.findFirst.mockResolvedValue({ ...pending(), status: "APPROVED" });
     await expect(approveLiffLoginRecovery(ctx, "r", "c", "ABC123")).rejects.toThrow(/已確認/);
     expect(m.grant.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("staff-approved Login request completes on next open", () => {
+  const approved = { status: "APPROVED", phone: input.phone, channelKey: "login:123", customerId: "c" };
+  it("uses the approved request's stored phone for the exact verified subject", async () => {
+    m.request.findUnique.mockResolvedValue(approved);
+    m.grant.findFirst.mockResolvedValue({ id: "pinned" });
+    m.completeFirst.mockResolvedValue(true);
+    expect(await completeApprovedLiffLoginRecovery("s", input.lineUserId, "123")).toBe(true);
+    expect(m.request.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { storeId_lineUserId: { storeId: "s", lineUserId: "login:" + fingerprint } } }));
+    // Only an unused grant pinned to exactly this subject counts.
+    expect(m.grant.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({
+      storeId: "s", customerId: "c", status: "PENDING_CAPTURE", consumedAt: null, untilUsed: true, reason: { endsWith: ":verified:" + fingerprint } }) }));
+    expect(m.completeFirst).toHaveBeenCalledWith({ storeId: "s", phone: input.phone, candidateLineUserId: input.lineUserId });
+  });
+  it.each([null, { ...approved, status: "PENDING" }, { ...approved, channelKey: "dest" }, { ...approved, customerId: null }])("does nothing without a staff-approved Login request", async row => {
+    m.request.findUnique.mockResolvedValue(row);
+    m.grant.findFirst.mockResolvedValue({ id: "pinned" });
+    expect(await completeApprovedLiffLoginRecovery("s", input.lineUserId, "123")).toBe(false); expect(m.completeFirst).not.toHaveBeenCalled();
+  });
+  it("ignores an approval from another Login channel", async () => {
+    m.request.findUnique.mockResolvedValue(approved); m.grant.findFirst.mockResolvedValue({ id: "pinned" });
+    expect(await completeApprovedLiffLoginRecovery("s", input.lineUserId, "999")).toBe(false); expect(m.completeFirst).not.toHaveBeenCalled();
+  });
+  it("an old approval whose pinned grant was used (or replaced by an unpinned one) never completes", async () => {
+    m.request.findUnique.mockResolvedValue(approved); m.grant.findFirst.mockResolvedValue(null);
+    expect(await completeApprovedLiffLoginRecovery("s", input.lineUserId, "123")).toBe(false); expect(m.completeFirst).not.toHaveBeenCalled();
   });
 });

@@ -74,7 +74,7 @@ describe("store-signed webhook claim", () => {
     expect(await claimTrialNotificationSetup("store", "U-new-OA-subject", token, now)).toBe("linked");
     expect(m.update).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ userId: "owner", lineBindingCode: code, identityLinks: { some: { provider: "line", userId: "owner" } } }),
-      data: { lineUserId: "U-new-OA-subject", lineLinkStatus: "LINKED", lineLinkedAt: now, lineBindingCode: null, lineBindingCodeCreatedAt: null },
+      data: { lineUserId: "U-new-OA-subject", lineLinkStatus: "LINKED", lineLinkedAt: now, lineLinkSource: "TRIAL", lineBindingCode: null, lineBindingCodeCreatedAt: null },
     }));
   });
   it.each(["owner_changed", "inactive", "multiple_links"])("rejects a verified booking capability when %s", async problem => {
@@ -91,7 +91,7 @@ describe("store-signed webhook claim", () => {
       lineBindingCodeCreatedAt: { gt: new Date("2026-09-18T03:00:00Z"), lte: now } }) }));
     expect(m.update).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ storeId: "store", lineUserId: null, userId: null, lineBindingCode: expect.stringMatching(/^trial:/) }),
-      data: { lineUserId: "Unew", lineLinkStatus: "LINKED", lineLinkedAt: now, lineBindingCode: null, lineBindingCodeCreatedAt: null },
+      data: { lineUserId: "Unew", lineLinkStatus: "LINKED", lineLinkedAt: now, lineLinkSource: "TRIAL", lineBindingCode: null, lineBindingCodeCreatedAt: null },
     }));
     expect(m.bookingUpdate).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ storeId: "store", customerId: "customer", bookingType: "FIRST_TRIAL", trialBookingChannel: null }), data: { trialBookingChannel: "LINE" } }));
   });

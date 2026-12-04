@@ -68,7 +68,7 @@ async function seed() {
   await prisma.user.create({ data: { id: "owner-u", email: "owner@example.invalid", name: "店長", role: "OWNER" } });
   await prisma.staff.create({ data: { id: "staff-1", userId: "owner-u", storeId: STORE, displayName: "店長", isOwner: true } });
   await prisma.user.create({ data: { id: "cust-u", email: "cust@example.invalid", name: "王小明", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "cust-a", storeId: STORE, name: "王小明", phone: "0900000001", userId: "cust-u", lineUserId: "U-member", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "cust-a", storeId: STORE, name: "王小明", phone: "0900000001", userId: "cust-u", lineUserId: "U-member", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
 }
 
 
@@ -467,4 +467,18 @@ it.skipIf(!enabled)("門市提醒減法: open requests stay pinned above many ge
   expect(await prisma.transaction.count({ where: { storeId: STORE } })).toBe(0);
   expect(pushed.filter((p) => p.type !== "CUSTOMER_REQUEST")).toEqual([]);
   expect(asked).toHaveLength(3);
+});
+
+it.skipIf(!enabled)("a requester who becomes a verified member keeps the same need, now attached to their customer record", async () => {
+  await seed();
+  const base = { storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-guest"), lineUserId: "U-guest", notify: notify as never };
+  const first = await relayCustomerRequest({ ...base, category: "OTHER", summary: "會員無法登入，想預約 12/4 15:00", preferredDate: "2026-12-04" });
+  if (!first.requestRecorded) throw Error("not recorded");
+  expect(await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } })).toMatchObject({ customerId: null });
+  const customer = await prisma.customer.findFirstOrThrow({ where: { storeId: STORE } });
+  const updated = await relayCustomerRequest({ ...base, member: { customerId: customer.id, userId: null, name: customer.name },
+    category: "OTHER", summary: "已綁定 LINE 通知，仍想預約 12/4 15:00", preferredDate: "2026-12-04", updatesRequestId: first.requestId });
+  expect(updated).toMatchObject({ requestRecorded: true, updated: true });
+  expect(await prisma.storeCustomerRequest.count()).toBe(1);
+  expect(await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } })).toMatchObject({ customerId: customer.id, revision: 1 });
 });

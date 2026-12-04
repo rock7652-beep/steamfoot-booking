@@ -138,3 +138,23 @@ export async function approveLiffLoginRecovery(
       afterJson: { customerId, confirmationRequestId: request.id, untilUsed: true, messagingIdentityPreserved: true } } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
 }
+
+/** Exact verified Login subject whose request staff already approved completes
+ * on the next open, without asking the member to fill the form again. The
+ * phone comes from the approved request, never from the browser, and the
+ * one-time grant stays pinned to this subject's fingerprint. */
+export async function completeApprovedLiffLoginRecovery(storeId: string, lineUserId: string, channelId: string): Promise<boolean> {
+  const fingerprint = sha256(JSON.stringify([storeId, "line", lineUserId]));
+  const request = await prisma.storeMemberConnection.findUnique({ where: { storeId_lineUserId: { storeId, lineUserId: PREFIX + fingerprint } },
+    select: { status: true, phone: true, channelKey: true, customerId: true } });
+  // Same Login channel the request came from, approved by staff, and a still
+  // unused grant pinned to exactly this subject. An old approval whose grant
+  // was used, or an unpinned grant issued for someone else, never completes.
+  if (!request || request.status !== "APPROVED" || !isLoginRecovery(request) ||
+      request.channelKey !== PREFIX + channelId || !request.customerId) return false;
+  const pinned = await prisma.lineRebindRequest.findFirst({ where: { storeId, customerId: request.customerId,
+    status: "PENDING_CAPTURE", consumedAt: null, untilUsed: true, reason: { endsWith: ":verified:" + fingerprint } }, select: { id: true } });
+  if (!pinned) return false;
+  const { completeAuthorizedFirstStoreLogin } = await import("./store-member-connection");
+  return completeAuthorizedFirstStoreLogin({ storeId, phone: request.phone, candidateLineUserId: lineUserId });
+}

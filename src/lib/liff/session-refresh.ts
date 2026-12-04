@@ -49,6 +49,11 @@ export async function refreshLiffSession(
     if (body.status === "session_created" && !exchange && "customerId" in body && typeof body.customerId === "string") {
       verifiedMember = { storeSlug: input.storeSlug, customerId: body.customerId, idToken: input.idToken };
     }
+    if (body.status === "need_onboarding" && !exchange && "providerBridgeUrl" in body &&
+        followProviderBridge(body.providerBridgeUrl)) {
+      // The page is leaving for the store's central LIFF; keep the loading state.
+      return await new Promise<never>(() => undefined);
+    }
     if (body.status === "session_created" || body.status === "need_onboarding") {
       return { status: body.status, displayName:
         "displayName" in body && typeof body.displayName === "string" ? body.displayName : null };
@@ -65,4 +70,25 @@ export async function refreshLiffSession(
   } catch {
     return { status: "service_unavailable" };
   }
+}
+
+/**
+ * Store-Provider login, first open of an existing member: hop once through the
+ * store's existing central LIFF (same LINE app), which proves the member's
+ * central LINE login and returns here. Only a LIFF URL at its bridge path, and
+ * never twice in a row.
+ */
+function followProviderBridge(url: unknown): boolean {
+  if (typeof window === "undefined" || typeof url !== "string" ||
+      !/^https:\/\/liff\.line\.me\/\d+-[A-Za-z0-9]+\/provider-join$/.test(url)) return false;
+  const query = new URLSearchParams(window.location.search);
+  // Returned from the bridge (also before LINE's secondary redirect applies liff.state).
+  if (query.has("providerBridge") || (query.get("liff.state") ?? "").includes("providerBridge")) return false;
+  // Also guarded here in case the in-app browser drops the server's try cookie.
+  try {
+    if (window.sessionStorage.getItem("sf-provider-bridge")) return false;
+    window.sessionStorage.setItem("sf-provider-bridge", "1");
+  } catch { /* storage unavailable: the server-side try cookie still applies */ }
+  window.location.replace(url);
+  return true;
 }

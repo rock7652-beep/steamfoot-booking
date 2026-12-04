@@ -450,8 +450,10 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(digitalButlerHandleTextMock).not.toHaveBeenCalled();
     expect(replyMessageMock).toHaveBeenCalledTimes(1);
     const reply = JSON.stringify(replyMessageMock.mock.calls);
-    expect(reply).toContain(success ? "https://example.com/book?entry=opaque" : "暫時無法建立專屬預約連結");
-    if (success) expect(reply).toContain("lineTrial=1");
+    // The chat entry continues into LINE Login so the booking joins both identities.
+    expect(reply).toContain(success ? "https://liff.line.me/2010761154-i4DO3oFO?chat=opaque" : "暫時無法建立專屬預約連結");
+    // The LINE Login bridge adds the pilot flag after login (public-trial-liff-bridge).
+    if (success) expect(reply).not.toContain("example.com/book");
   });
 
   it("hands a free-form message from an active guidance flow to the store AI with the pending question", async () => {
@@ -717,6 +719,38 @@ describe("LINE webhook store-aware signature and reply", () => {
       "reply-token-phone",
       [{ type: "text", text: "LINE 通知設定完成！請保持本店官方帳號為好友且未封鎖，以接收預約提醒與方案通知。" }],
     );
+  });
+
+  it("phone binding is recorded as phone-only and its reply carries no member link", async () => {
+    mockPrisma.customer.findMany.mockResolvedValueOnce([{ id: "customer-hsinchu", userId: "member-user", lineUserId: null }]);
+    mockPrisma.customer.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const { POST } = await import("@/app/api/line/webhook/route");
+    const res = await POST(postReq({
+      destination: "D_hsinchu",
+      events: [{ type: "message", replyToken: "reply-token-phone", source: { type: "user", userId: "U-hsinchu-store" },
+        message: { type: "text", id: "message-member-phone", text: "0912345678" }, timestamp: 1_721_234_567_890 }],
+    }));
+
+    expect(res.status).toBe(200);
+    expect(mockPrisma.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ lineUserId: "U-hsinchu-store", lineLinkStatus: "LINKED", lineLinkSource: "PHONE" }) }));
+    const text = (replyMessageMock.mock.calls.at(-1)![2] as Array<{ text: string }>)[0].text;
+    expect(text).toContain("LINE 通知設定完成！");
+    expect(text).not.toContain("liff.line.me");
+  });
+
+  it("re-sending the phone from the same LINE never downgrades an existing trusted source", async () => {
+    mockPrisma.customer.findMany.mockResolvedValueOnce([{ id: "customer-hsinchu", userId: null, lineUserId: "U-hsinchu-store" }]);
+    mockPrisma.customer.updateMany.mockResolvedValueOnce({ count: 1 });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({
+      destination: "D_hsinchu",
+      events: [{ type: "message", replyToken: "reply-token-phone", source: { type: "user", userId: "U-hsinchu-store" },
+        message: { type: "text", id: "message-resend-phone", text: "0912345678" }, timestamp: 1_721_234_567_890 }],
+    }));
+    expect(mockPrisma.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.not.objectContaining({ lineLinkSource: expect.anything() }) }));
   });
 
   it("rejects invalid per-store signatures before handling events", async () => {
