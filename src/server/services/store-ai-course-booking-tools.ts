@@ -123,7 +123,8 @@ export function storeAiCourseBookingTools(input: {
         if (!card) return { text: JSON.stringify({ executed: false, error: "PLAN_CHOICE_NEEDED", ...facts, reason: "請顧客選擇要使用的方案",
           plans: cards.slice(0, 6).map((c) => ({ planId: c.id, plan: c.name, available: c.available, unit: c.unit === "SESSION" ? "堂" : "點" })) }) };
         const details = { date: facts.date, time: facts.time, people: 1, target: `${sessionId}:${card.id}` };
-        const debit = await leaveDebit(target.template.classType, card.unit, target.pointCost);
+        // Same cost the reservation stores (music: a lesson card is 1 lesson, points follow the class price; Codex).
+        const debit = await leaveDebit(target.template.classType, card.unit, card.unit === "SESSION" ? 1 : target.pointCost);
         const free = !debit && undoable(rule, target.startsAt);
         if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || free)) {
           create.remember("CREATE", details);

@@ -549,7 +549,9 @@ it.skipIf(!enabled)("P2-2 music: booking a group lesson needs confirmation; a ma
     requestKey: "music-leave-card:b-1", expiresAt: at(addTaiwanDuration(toLocalDateStr(), 90, "DAY"), "23:59") } as never });
   await coursePrisma.courseCardMember.create({ data: { cardId: "music-leave-card:b-1", storeId: STORE, customerId: "mem-a" } });
   const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
-  await courseSession(STORE, { name: "團體樂理", time: "08:00", date });
+  const lesson = await courseSession(STORE, { name: "團體樂理", time: "08:00", date });
+  // Codex: a lesson card is debited 1 lesson even when the class is priced at 3 points.
+  await coursePrisma.courseSession.update({ where: { id: lesson }, data: { pointCost: 3 } });
   const args = { date, time: "08:00", className: null, planId: "music-leave-card:b-1", confirm: true };
   const ask = vi.fn<typeof fetch>()
     .mockImplementationOnce(call("book_appointment", args, "c1"))
@@ -561,7 +563,7 @@ it.skipIf(!enabled)("P2-2 music: booking a group lesson needs confirmation; a ma
     .mockImplementationOnce(final("已為您預約。", ["tool-booking-change"]));
   expect(await send("U-course", "確認", confirm)).toBe("REPLIED");
   expect(outputs(confirm)[0]).toMatchObject({ executed: true });
-  expect(await ownBooking()).toMatchObject({ cardId: "music-leave-card:b-1", status: "RESERVED" });
+  expect(await ownBooking()).toMatchObject({ cardId: "music-leave-card:b-1", status: "RESERVED", pointCost: 1 });
 });
 
 // Codex #1678: class choices follow the member portal's visibility, and a class is found among many at one time.
