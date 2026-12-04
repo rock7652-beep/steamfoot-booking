@@ -1071,6 +1071,27 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   await prisma.booking.update({ where: { id: "b-soon-1" }, data: { customerPlanWalletId: "wallet-soon" } });
   await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 30, "DAY")) } });
   expect((await buildStoreManagerReport(STORE, now)).expiringPlans).toEqual({ count: 0, items: [] });
+  // A booking for 3 people drawing on two wallets (1 session from wallet-soon, 2 from wallet-a): each wallet counts only
+  // its own RESERVED sessions, not the booking's people against its primary wallet (Codex P2).
+  await prisma.booking.update({ where: { id: "b-soon-1" }, data: { bookingStatus: "CANCELLED" } });
+  await booking("b-split", today, "CONFIRMED", 3);
+  await prisma.booking.update({ where: { id: "b-split" }, data: { customerPlanWalletId: "wallet-soon" } });
+  await prisma.walletSession.createMany({ data: [
+    { walletId: "wallet-soon", sessionNo: 1, status: "RESERVED", bookingId: "b-split" },
+    { walletId: "wallet-a", sessionNo: 1, status: "RESERVED", bookingId: "b-split" },
+    { walletId: "wallet-a", sessionNo: 2, status: "RESERVED", bookingId: "b-split" }] });
+  expect((await buildStoreManagerReport(STORE, now)).expiringPlans).toEqual({ count: 1,
+    items: [expect.objectContaining({ remaining: 2, booked: 1, expiry: addTaiwanDuration(today, 2, "DAY") })] });
+  // The secondary wallet's reserved sessions count against it: fully reserved, it needs no follow-up.
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-soon" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 30, "DAY")) } });
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { remainingSessions: 2, expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 3, "DAY")) } });
+  expect((await buildStoreManagerReport(STORE, now)).expiringPlans).toEqual({ count: 0, items: [] });
+  // Back to the state the checks below were written for.
+  await prisma.walletSession.deleteMany({ where: { bookingId: "b-split" } });
+  await prisma.booking.delete({ where: { id: "b-split" } });
+  await prisma.booking.update({ where: { id: "b-soon-1" }, data: { bookingStatus: "PENDING" } });
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-soon" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 2, "DAY")) } });
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { remainingSessions: 5, expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 30, "DAY")) } });
 
   // 今日公休 only from a confirmed closed day; a request closed yesterday is counted by its outcome.
   expect(report.today.closed).toBe(false);

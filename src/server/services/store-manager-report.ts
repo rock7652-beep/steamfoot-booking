@@ -164,14 +164,23 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       WHERE r."storeId" = ${storeId} AND r.status = 'DONE' AND r."statusChangedAt" >= ${y.start} AND r."statusChangedAt" <= ${y.end}`.then((rows) => rows[0])),
     // One line per member (their earliest-expiring plan that still has sessions not yet booked), with the member total
     // over every matching row (Codex P2). Sessions already covered by upcoming bookings need no follow-up.
+    // Booked sessions are the wallet's own RESERVED sessions on upcoming bookings: a booking for several people can draw
+    // on several wallets, so its primary wallet is not where all of them came from (Codex P2). A booking with no session
+    // rows (made before per-session records) still counts its people against its wallet.
     safe("expiring-plans", () => database.$queryRaw<{ name: string; plan: string | null; total: number; remaining: number; booked: number; expiry: Date; members: bigint | number }[]>`
       SELECT x.name, x.plan, x.total, x.remaining, x.booked, x.expiry, COUNT(*) OVER () AS members FROM (
         SELECT DISTINCT ON (w."customerId") c.name, p.name AS plan, w."totalSessions" AS total, w."remainingSessions" AS remaining,
           w."expiryDate" AS expiry, b.booked
         FROM public."CustomerPlanWallet" w JOIN public."Customer" c ON c.id = w."customerId" LEFT JOIN public."ServicePlan" p ON p.id = w."planId"
-        CROSS JOIN LATERAL (SELECT COALESCE(SUM(k.people), 0)::int AS booked FROM public."Booking" k
-          WHERE k."customerPlanWalletId" = w.id AND k."storeId" = w."storeId" AND k."bookingDate" >= ${todayDb}
-            AND k."bookingStatus" IN ('PENDING', 'CONFIRMED') AND k."isMakeup" = false) b
+        CROSS JOIN LATERAL (SELECT (
+            (SELECT COUNT(*) FROM public."WalletSession" ws JOIN public."Booking" k ON k.id = ws."bookingId"
+              WHERE ws."walletId" = w.id AND ws.status = 'RESERVED' AND k."storeId" = w."storeId" AND k."bookingDate" >= ${todayDb}
+                AND k."bookingStatus" IN ('PENDING', 'CONFIRMED') AND k."isMakeup" = false)
+            + (SELECT COALESCE(SUM(k.people), 0) FROM public."Booking" k
+              WHERE k."customerPlanWalletId" = w.id AND k."storeId" = w."storeId" AND k."bookingDate" >= ${todayDb}
+                AND k."bookingStatus" IN ('PENDING', 'CONFIRMED') AND k."isMakeup" = false
+                AND NOT EXISTS (SELECT 1 FROM public."WalletSession" l WHERE l."bookingId" = k.id))
+          )::int AS booked) b
         WHERE w."storeId" = ${storeId} AND w.status = 'ACTIVE' AND w."remainingSessions" > b.booked
           AND w."expiryDate" >= ${todayDb} AND w."expiryDate" <= ${expiringTo}
         ORDER BY w."customerId", w."expiryDate", w."remainingSessions") x
@@ -329,6 +338,8 @@ const UNRESOLVED_NEEDS: Record<UnresolvedNeed, [string, string]> = {
 /** A customer's own words about their body or health stay in the back office: LINE shows only that such a request exists. */
 const HEALTH_TERMS = /不適|不舒服|疼|痛|病|症|醫|藥|懷孕|孕|手術|受傷|傷口|過敏|血壓|血糖|糖尿|發炎|腫|癌|心臟|生理期|月經|處方|診|復健|開刀|骨折|扭傷/;
 const HEALTH_SUMMARY = "身體狀況相關需求（內容請至後台查看）";
+/** The step of a request merged with a payment, for a viewer who may not see payments. */
+const PAYMENT_STEP_REDACTED = `${NEXT_STEP}確認收款狀況後回覆顧客`;
 /** A request that is about a payment the customer made or owes (轉帳、匯款、付款、入帳、繳費、收款). */
 const PAYMENT_REQUEST = /轉帳|匯款|付款|入帳|繳費|收款|款項/;
 function olderThanStale(iso: string | null | undefined, generatedAt: string | undefined) {
@@ -598,7 +609,9 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
       let visible = false;
       for (const line of body) {
         if (line.startsWith("・")) { visible = todoItemVisible(line, viewer); if (visible) out.push(line); }
-        else if (line.startsWith(NEXT_STEP)) { if (visible) out.push(line); }
+        // A request merged with its payment carries the amount in its step: without transaction.read the step stays,
+        // without the amount (Codex P1).
+        else if (line.startsWith(NEXT_STEP)) { if (visible) out.push(!viewer.payments && /NT\$/.test(line) ? PAYMENT_STEP_REDACTED : line); }
         else if (line.startsWith("顧客需求")) { if (viewer.bookings) out.push(line); }
         else if (line.startsWith("其餘 ")) { if (out.some((l) => l.startsWith("・"))) out.push(line); }
         else if (line === NO_TODO && viewer.bookings) out.push(line);

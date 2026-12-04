@@ -395,6 +395,21 @@ describe("each recipient's own permissions", () => {
       .toEqual({ revenue: false, bookings: false, plans: false, ai: true, payments: true });
   });
 
+  it("a payment amount merged into a request's next step reaches only those with transaction.read (Codex P1)", () => {
+    // base: Ada Lin's transfer report is merged with her pending NT$5,591 payment.
+    const owner = formatStoreManagerReport(base, all, { withTodo: true }).join("\n");
+    expect(owner).toContain("→ 核對 NT$5,591 入帳並確認收款，再回覆顧客");
+    const noTx: ReportView = { ...all, payments: false };
+    // LINE: a recipient without transaction.read is never given the merge.
+    const line = formatStoreManagerReport(base, noTx, { withTodo: true }).join("\n");
+    expect(line).not.toContain("核對 NT$5,591");
+    expect(line).toContain("・待確認付款 1 筆");
+    // Notification log: the owner's stored report keeps the request and its step, without the amount.
+    const stored = redactStoreManagerReport(owner, noTx);
+    expect(stored).toContain("・Ada Lin｜回報已轉帳 NT$5,591，請門市確認款項（超過 24 小時）\n→ 確認收款狀況後回覆顧客");
+    expect(stored.split("\n").filter((l) => l.startsWith("→ ")).join("\n")).not.toMatch(/NT\$/);
+    expect(redactStoreManagerReport(owner, all)).toContain("→ 核對 NT$5,591 入帳並確認收款，再回覆顧客");
+  });
   it("a stored report shows to another viewer only within the viewer's own permissions (Codex P1)", () => {
     const event = { type: "STORE_MANAGER_REPORT" as const, eventKey: "k", storeId: "s", storeSlug: "s", report: base };
     const withSupport: StoreManagerReport = { ...base, todo: { ...base.todo!, waitingSupport: 1, waitingSupportNames: ["王小明"], support: [{ name: "王小明", since: null }],
