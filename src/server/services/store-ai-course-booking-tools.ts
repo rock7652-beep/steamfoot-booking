@@ -8,6 +8,7 @@ import { courseSelfBookingEnabled, courseSelfLeaveEnabled, courseSelfRescheduleE
 import { courseLeaveDebitMessage } from "@/lib/course-leave-message";
 import { runAsVerifiedChannelCustomer } from "@/lib/verified-channel-customer";
 import { getCourseActiveCards } from "@/server/queries/course-balance-summary";
+import { courseMemberOpenSessionWhere, readSportsSessionRules } from "@/server/queries/course-member-reads";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
 import { storeAiConfirmation, type StoreAiSession } from "./store-ai-operation";
@@ -57,10 +58,18 @@ export function storeAiCourseBookingTools(input: {
       select: { selfBookingEnabled: true, selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: true } });
     return rule && { ...rule, selfRescheduleEnabled: rule.selfRescheduleEnabled ?? undefined };
   };
-  /** The store's open classes starting at this time (the actions decide who may book them). */
-  const classesAt = (startsAt: Date) => course.courseSession.findMany({ where: { storeId, startsAt, cancelledAt: null, bookingAudience: "OPEN" },
-    select: { id: true, templateId: true, nameSnapshot: true, startsAt: true, pointCost: true, template: { select: { classType: true } } },
-    orderBy: { id: "asc" }, take: 5 });
+  /**
+   * The classes starting at this time that a member can see (the member portal's own visibility: public active
+   * course, open, not a sports-assigned class), narrowed by the requested name or course in the query itself (Codex).
+   */
+  const classesAt = async (startsAt: Date, only: { name?: string; templateId?: string } = {}) => {
+    const assigned = (await readSportsSessionRules(storeId)).filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
+    return course.courseSession.findMany({
+      where: { ...courseMemberOpenSessionWhere(storeId, { start: startsAt, end: startsAt }, assigned),
+        ...(only.name ? { nameSnapshot: { contains: only.name } } : {}), ...(only.templateId ? { templateId: only.templateId } : {}) },
+      select: { id: true, templateId: true, nameSnapshot: true, startsAt: true, pointCost: true, template: { select: { classType: true } } },
+      orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }], take: 10 });
+  };
   /**
    * What a later leave from this class would cost the member (the portal's own leave wording), or null when free.
    * A music group lesson's leave still debits, so booking or moving into one is not freely reversible (Codex P1).
@@ -96,8 +105,8 @@ export function storeAiCourseBookingTools(input: {
         if (!startsAt || (className !== null && className !== undefined && typeof className !== "string")
           || (planId !== null && planId !== undefined && (typeof planId !== "string" || !ID.test(planId))))
           return { text: JSON.stringify({ executed: false, error: "INVALID_INPUT" }) };
-        const [rule, found] = await Promise.all([readRule(), classesAt(startsAt)]);
-        const named = typeof className === "string" && className.trim() ? found.filter((c) => c.nameSnapshot.includes(className.trim())) : found;
+        const name = typeof className === "string" && className.trim() ? className.trim().slice(0, 100) : undefined;
+        const [rule, named] = await Promise.all([readRule(), classesAt(startsAt, { name })]);
         if (named.length !== 1) return { text: JSON.stringify(named.length ? { executed: false, error: "CLASS_CHOICE_NEEDED", classes: named.map((c) => c.nameSnapshot) }
           : { executed: false, error: "SESSION_NOT_FOUND", reason: "這個時間沒有這堂課，請先查詢課表" }) };
         const target = named[0], sessionId = target.id;
@@ -150,7 +159,7 @@ export function storeAiCourseBookingTools(input: {
         const [rule, booking] = await Promise.all([readRule(), ownBooking(bookingId)]);
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         // The member portal moves a booking within the same course only (the action checks it again).
-        const target = (await classesAt(startsAt)).find((c) => c.templateId === booking.templateId);
+        const [target] = await classesAt(startsAt, { templateId: booking.templateId });
         if (!target) return { text: JSON.stringify({ executed: false, error: "SESSION_NOT_FOUND", reason: "新的時間沒有同一課程，請先查詢課表" }) };
         const sessionId = target.id;
         const facts = { bookingId, className: booking.className, from: when(booking.startsAt), to: when(target.startsAt) };

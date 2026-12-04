@@ -546,3 +546,23 @@ it.skipIf(!enabled)("P2-2 music: booking a group lesson needs confirmation; a ma
   expect(outputs(confirm)[0]).toMatchObject({ executed: true });
   expect(await ownBooking()).toMatchObject({ cardId: "music-leave-card:b-1", status: "RESERVED" });
 });
+
+// Codex #1678: class choices follow the member portal's visibility, and a class is found among many at one time.
+it.skipIf(!enabled)("P2-2: classes at one time are resolved by name in the query; private or inactive classes are never named", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true });
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  for (let i = 1; i <= 7; i++) await courseSession(STORE, { name: `A${i} 團課`, time: "07:00", date });
+  await courseSession(STORE, { name: "Z 目標課", time: "07:00", date });
+  await courseSession(STORE, { name: "教練內部訓練", time: "07:00", date, visibility: "PRIVATE" });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { date, time: "07:00", className: "Z 目標課", planId: null, confirm: true }, "c1"))
+    .mockImplementationOnce(call("book_appointment", { date, time: "07:00", className: null, planId: null, confirm: true }, "c2"))
+    .mockImplementationOnce(final("已為您預約 Z 目標課。", ["tool-booking-change"]));
+  expect(await send("U-course", "三天後早上七點的 Z 目標課幫我預約", transport)).toBe("REPLIED");
+  const [booked, ambiguous] = outputs(transport);
+  expect(booked).toMatchObject({ executed: true, className: "Z 目標課" });
+  expect(ambiguous).toMatchObject({ executed: false, error: "CLASS_CHOICE_NEEDED" });
+  expect(ambiguous.classes).not.toContain("教練內部訓練");
+  expect(JSON.stringify(outputs(transport))).not.toContain("教練內部訓練");
+});
