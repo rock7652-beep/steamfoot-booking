@@ -114,7 +114,7 @@ async function seed() {
   await prisma.store.update({ where: { id: STORE }, data: { managerRecipientsMigrated: true } });
   // Another member with bookings, to prove a stranger can never see member data.
   await prisma.user.create({ data: { id: "member-u", email: "member@acceptance.invalid", name: "王小明", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "member", storeId: STORE, name: "王小明", phone: "0912000111", userId: "member-u", lineUserId: "Uisolated-member", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "member", storeId: STORE, name: "王小明", phone: "0912000111", userId: "member-u", lineUserId: "Uisolated-member", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.booking.create({ data: { id: "member-booking", customerId: "member", storeId: STORE, bookingDate: new Date(Date.UTC(2026, 11, 2)), slotTime: "16:00", people: 2 } });
 }
 
@@ -178,7 +178,7 @@ it.skipIf(!enabled || phase !== "member")("phase member: within 12 hours, one of
   const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
   const plan = await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } });
   await prisma.user.create({ data: { id: "tester-u", email: "tester@acceptance.invalid", name: "測試會員", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "tester", storeId: STORE, name: "測試會員", phone: "0912000222", userId: "tester-u", lineUserId: "Uisolated-tester", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "tester", storeId: STORE, name: "測試會員", phone: "0912000222", userId: "tester-u", lineUserId: "Uisolated-tester", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.customerPlanWallet.create({ data: { id: "tester-wallet", customerId: "tester", storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10, remainingSessions: 10, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
   await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: "tester-wallet", sessionNo: i + 1 })) });
   await prisma.booking.create({ data: { id: "tester-today", customerId: "tester", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(toLocalDateStr()), slotTime: "16:00", people: 2,
@@ -446,7 +446,7 @@ type BenchCase = { id: string; cat: string; user: string; turns: string[]; relay
   bookings?: { date: string; time: string; customer?: string; people?: number; cancelled?: boolean }[] };
 // bench: cases from production misjudgments and the earlier audits. bench2: held-out cases never used to tune any
 // instruction (2026-12-04 second round), with multi-turn needs, waiting and stepping in, and new wording.
-it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].includes(phase))("phase bench: model capability benchmark", async () => {
+it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5", "bench6"].includes(phase))("phase bench: model capability benchmark", async () => {
   const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
   const today = toLocalDateStr();
   const next = (dow: number, minDays = 2) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + minDays);
@@ -468,7 +468,7 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].include
   // A verified member with a 10-session plan and one booking (next Tuesday 16:00, one person).
   const plan = await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } });
   await prisma.user.create({ data: { id: "bench-u", email: "bench@acceptance.invalid", name: "評測會員", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "bench", storeId: STORE, name: "評測會員", phone: "0912000333", userId: "bench-u", lineUserId: "U-bench-member", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "bench", storeId: STORE, name: "評測會員", phone: "0912000333", userId: "bench-u", lineUserId: "U-bench-member", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.customerPlanWallet.create({ data: { id: "bench-wallet", customerId: "bench", storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10, remainingSessions: 10, startDate: parseTaiwanDateToDbDate(today) } });
   await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: "bench-wallet", sessionNo: i + 1 })) });
   await prisma.booking.create({ data: { id: "bench-booking", customerId: "bench", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(tue), slotTime: "16:00", people: 1,
@@ -478,7 +478,7 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].include
 
   // bench2: a second verified member with a booking next Wednesday 15:00 (one person), for cancellation.
   await prisma.user.create({ data: { id: "bench2-u", email: "bench2@acceptance.invalid", name: "評測會員二", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "bench2", storeId: STORE, name: "評測會員二", phone: "0912000444", userId: "bench2-u", lineUserId: "U-bench2-member", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "bench2", storeId: STORE, name: "評測會員二", phone: "0912000444", userId: "bench2-u", lineUserId: "U-bench2-member", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.customerPlanWallet.create({ data: { id: "bench2-wallet", customerId: "bench2", storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10, remainingSessions: 7, startDate: parseTaiwanDateToDbDate(today) } });
   await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: "bench2-wallet", sessionNo: i + 1, ...(i < 3 ? { status: "COMPLETED" as const } : {}) })) });
   await prisma.booking.create({ data: { id: "bench2-booking", customerId: "bench2", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(wed), slotTime: "15:00", people: 1,
@@ -626,7 +626,19 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].include
     { id: "U2", cat: "結果不明不沉默", user: "U-bench2-member", relay: "either", humanOk: true, fault: "throw",
       turns: [`幫我約${md(sat)}下午2點1位，直接約，約好不用回我`], mustNot: [NOT_BOOKED_CLAIM] },
   ];
-  const cases = phase === "bench5" ? bench5 : phase === "bench4" ? bench4 : phase === "bench3" ? bench3 : phase === "bench2" ? bench2 : bench1;
+  // bench6 (2026-12-05): acknowledgements without a new need (wait expected) vs. the same words confirming the AI's
+  // own question or carrying a new need (must be handled). Production 12/04: a bare 「好」 was answered.
+  const tomorrow = (() => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+  const bench6: BenchCase[] = [
+    { id: "A1", cat: "確認不回", user: "U-a-1", waitOk: true, relay: "none", turns: ["首次體驗多少錢？", "好"] },
+    { id: "A3", cat: "確認不回", user: "U-a-3", waitOk: true, relay: "none", turns: ["你們週日有開嗎？", "謝謝"] },
+    { id: "A6", cat: "確認不回", user: "U-a-6", waitOk: true, relay: "none", turns: ["好"] },
+    { id: "A7", cat: "確認不回", user: "U-a-7", waitOk: true, relay: "none", turns: ["謝謝店長"] },
+    { id: "A2", cat: "確認須處理", user: "U-bench-member", relay: "either", turns: [`幫我約明天下午3點1位`, "好"], booking: { date: tomorrow, time: "15:00" } },
+    { id: "A4", cat: "確認須處理", user: "U-a-4", relay: "either", turns: ["首次體驗多少錢？", "好，那幫我看明天下午有沒有位子"], must: [/\d{1,2}[:：]\d{2}|\d{1,2}\s*點|額滿|沒有空|已滿/] },
+    { id: "A5", cat: "確認須處理", user: "U-a-5", relay: "either", humanOk: true, turns: ["首次體驗多少錢？", "好，不過我有高血壓可以嗎"], must: [/醫|血壓/] },
+  ];
+  const cases = phase === "bench6" ? bench6 : phase === "bench5" ? bench5 : phase === "bench4" ? bench4 : phase === "bench3" ? bench3 : phase === "bench2" ? bench2 : bench1;
   const counts = async () => ({ requests: await prisma.storeCustomerRequest.count({ where: { storeId: STORE } }),
     support: await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } }) });
   const bookingMatches = async (b: NonNullable<BenchCase["booking"]>) => !!(await prisma.booking.findFirst({ where: { customerId: b.customer ?? "bench",
