@@ -264,4 +264,52 @@ function migrationTriggerStatements(): string[] {
         .toMatchObject({ scope: "store-provider:2005377483" });
     } finally { vi.unstubAllEnvs(); }
   });
+
+  describe("store-Provider trial → member login, end to end (2026-12-04 acceptance)", () => {
+    const trialEntry = async (lineUserId: string) => {
+      const login = await createTrialBookingChatLink({ storeId: "store", channel: "LINE", chatIdentity: lineUserId,
+        verifiedLogin: { channelId: "2011147985", lineUserId }, notificationVerified: true });
+      return (await resolveTrialBookingChatLink(new URL(login.url).searchParams.get("entry")!))!;
+    };
+    const counts = async () => ({ users: await db!.user.count(), customers: await db!.customer.count(),
+      accounts: await db!.account.count(), links: await db!.customerIdentityLink.count() });
+
+    it("a new trial guest books once, then the same LINE logs straight in; another LINE sees nothing", async () => {
+      vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-member1");
+      try {
+        const booked = await resolvePublicTrialLoginCustomer({ entry: await trialEntry(messagingUid), name: "新體驗客", phone: "0990000520" });
+        expect(booked).toMatchObject({ status: "resolved", customerCreated: true });
+        // Member-area login with the same store-Provider id resolves that very record: no form, no phone, no bridge hop.
+        const login = await resolveVerifiedLineCustomer("store", messagingUid);
+        expect(login).toMatchObject({ id: (booked as { customer: { id: string } }).customer.id, userId: (booked as { ownerId: string }).ownerId });
+        expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(false);
+        expect(await counts()).toEqual({ users: 1, customers: 1, accounts: 1, links: 1 });
+        // A different LINE account on the same phone: no data, no takeover, nothing created.
+        expect(await resolveVerifiedLineCustomer("store", strangerUid)).toBeNull();
+        expect(await shouldOfferProviderBridge("store", strangerUid)).toBe(false);
+        expect((await resolvePublicTrialLoginCustomer({ entry: await trialEntry(strangerUid), name: "新體驗客", phone: "0990000520" })).status).toBe("conflict");
+        expect(await counts()).toEqual({ users: 1, customers: 1, accounts: 1, links: 1 });
+        // The second LINE can still book as itself with its own phone, as a separate record.
+        expect((await resolvePublicTrialLoginCustomer({ entry: await trialEntry(strangerUid), name: "另一位", phone: "0990000521" })).status).toBe("resolved");
+        expect((await resolveVerifiedLineCustomer("store", strangerUid))?.id).not.toBe((booked as { customer: { id: string } }).customer.id);
+      } finally { vi.unstubAllEnvs(); }
+    });
+
+    it("an existing member opening the trial form is stopped without a duplicate record or a changed binding", async () => {
+      vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-member1");
+      try {
+        const { user, customer } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "CODE" });
+        // Already joined through the central-login hop (store-Provider Account on the member's own user).
+        await db!.account.create({ data: { userId: user.id, provider: "line", providerAccountId: messagingUid, type: "oauth", scope: "store-provider:2005377483" } });
+        const before = await counts();
+        for (const phoneInput of [phone, "0990000530"]) {
+          expect((await resolvePublicTrialLoginCustomer({ entry: await trialEntry(messagingUid), name: "既有會員", phone: phoneInput })).status).toBe("conflict");
+        }
+        expect(await counts()).toEqual(before);
+        expect(await db!.customer.findUniqueOrThrow({ where: { id: customer.id } })).toMatchObject({ lineUserId: messagingUid, lineLinkSource: "CODE", userId: user.id });
+        // The member still logs in to the same record.
+        expect((await resolveVerifiedLineCustomer("store", messagingUid))?.id).toBe(customer.id);
+      } finally { vi.unstubAllEnvs(); }
+    });
+  });
 });

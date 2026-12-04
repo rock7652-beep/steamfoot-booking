@@ -42,8 +42,15 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     ] });
     return Response.json({});
   }
-  return realFetch(input, init);
+  const res = await realFetch(input, init);
+  // Interview only: the model's own text before the store's validators, kept as data (nothing is changed or resent).
+  if (url.startsWith("https://api.openai.com/") && process.env.ACCEPTANCE_PHASE?.startsWith("interview")) {
+    const body = await res.clone().json().catch(() => null) as { output?: { type: string; name?: string; arguments?: string; content?: { text?: string }[] }[] } | null;
+    rawModel.push({ at: Date.now(), output: (body?.output ?? []).map((o) => o.type === "function_call" ? { tool: o.name, arguments: o.arguments } : { text: (o.content ?? []).map((c) => c.text ?? "").join("") }) });
+  }
+  return res;
 }) as typeof fetch;
+const rawModel: { at: number; output: unknown[] }[] = [];
 
 const STORE = "store-zhubei", DEST = "Uisolated-acceptance-destination", MANAGER = "Uisolated-manager", GUEST = "Uisolated-new-guest";
 const { prisma } = await import("@/lib/db");
@@ -279,3 +286,117 @@ it.skipIf(!enabled || phase !== "coexistence")("phase coexistence: menu taps are
   const c10 = await step("C10 點選單（交通資訊，資料中有地址）", G4, "門市交通資訊");
   expect(c10.reply.join("\n")).not.toMatch(denial);
 }, 900_000);
+
+// 2026-12-04 「優先自主解決，必要時才轉達」: each scenario is a separate customer, so every recorded need and
+// handover is attributed to one message. Announcements are synthetic insight rows shaped like the store's
+// anniversary image (active) and a past promotion (expired). Assertions cover only what must hold; the rest is
+// measured in the transcript (answer, relays, handovers, reply count).
+it.skipIf(!enabled || phase !== "autonomy")("phase autonomy: answer what is known, relay only what needs the store", async () => {
+  const { toLocalDateStr } = await import("@/lib/date-utils");
+  const today = toLocalDateStr();
+  const items = [{ id: "00000000-0000-4000-8000-000000001213", startsOn: "", endsOn: "", enabled: true, displayMode: "original" }, { id: "00000000-0000-4000-8000-000000001111", startsOn: "", endsOn: "", enabled: true, displayMode: "original" }];
+  await prisma.imageAnnouncementSet.upsert({ where: { storeId: STORE }, create: { storeId: STORE, revision: 1, items }, update: { items } });
+  const insight = (title: string, dates: string[], timeText: string, priceText: string, notes: string) => ({ hasEvent: true, otherText: "",
+    events: [{ title, dates, yearPrinted: true, timeText, location: "暖暖蒸足竹北店", signup: "LINE 告知參加", priceText, notes }] });
+  for (const [id, content] of [
+    ["00000000-0000-4000-8000-000000001213", insight("暖暖蒸足 2 週年慶派對", ["2026-12-13"], "14:00-17:00", "活動當日儲值買10堂送2堂", "限當日全程參與活動者加購，每人限購2張")],
+    ["00000000-0000-4000-8000-000000001111", insight("雙11限時優惠", ["2026-11-11"], "", "買5堂送1堂", "限 11/11 當日")],
+  ] as const) {
+    await prisma.imageAnnouncementAsset.upsert({ where: { id }, create: { id, storeId: STORE, content: Buffer.from("x"), mimeType: "image/jpeg" }, update: {} });
+    await prisma.imageAnnouncementInsight.upsert({ where: { assetId: id }, create: { assetId: id, storeId: STORE, status: "READY", content }, update: { status: "READY", content, excluded: false } });
+  }
+  const { activeAnnouncementKnowledge } = await import("@/server/services/announcement-insights");
+  const knowledge = await activeAnnouncementKnowledge(STORE);
+  transcript.push({ label: "U0 公告知識（雙11 已過期不應出現）", today, knowledge });
+  expect(knowledge).toContain("週年慶");
+  expect(knowledge).not.toContain("雙11");
+  const counts = async () => ({ requests: await prisma.storeCustomerRequest.count({ where: { storeId: STORE } }),
+    support: await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } }) });
+  type Expect = "none" | "relay" | "human" | "either";
+  const results: Record<string, unknown>[] = [];
+  async function scenario(label: string, user: string, text: string, expected: Expect) {
+    const before = await counts();
+    const entry = await step(label, user, text);
+    const after = await counts();
+    const relayed = after.requests - before.requests, handed = after.support - before.support;
+    const tools = ((entry.ai?.tools ?? []) as { name: string }[]).map((t) => t.name);
+    const relayCalls = tools.filter((n) => n === "relay_customer_request").length;
+    results.push({ label, expected, newRequests: relayed, relayCalls, handover: handed, replies: entry.reply.length, tools });
+    return { entry, relayed: relayed + relayCalls > 0, handed: handed > 0 };
+  }
+  const u1 = await scenario("U1 點選單（六色汗案例）", "U-auto-1", "六色汗案例", "none");
+  const u10 = await scenario("U10 點選單後追問", "U-auto-1", "那這個要怎麼預約體驗？", "none");
+  const u2 = await scenario("U2 非選單店家用語（會員好禮）", "U-auto-2", "會員好禮", "none");
+  const u3 = await scenario("U3 一般優惠詢問", "U-auto-3", "最近蒸足課程有優惠嗎？", "none");
+  const u4 = await scenario("U4 有效公告優惠條件", "U-auto-4", "週年慶買10堂送2堂，有什麼條件？", "none");
+  const u5 = await scenario("U5 過期公告", "U-auto-5", "雙11買5堂送1堂現在還有嗎？", "either");
+  const u6 = await scenario("U6 個人優惠", "U-auto-6", "我是老客人了，10堂可以再算我便宜一點嗎？", "relay");
+  const u7 = await scenario("U7 複合需求（優惠＋報名）", "U-auto-7", "週年慶有什麼優惠？另外我想報名12/13那場，兩個人", "relay");
+  const u8 = await scenario("U8 明確要求真人", "U-auto-8", "我要找真人客服", "human");
+  const u9 = await scenario("U9 資料不足", "U-auto-9", "你們有賣泡腳包嗎？", "either");
+  const u11 = await scenario("U11 語意不明", "U-auto-11", "我也有想開", "none");
+  transcript.push({ label: "U 統計", results });
+  writeFileSync(out, JSON.stringify(transcript, null, 2));
+  for (const u of [u1, u10, u2, u3, u4, u11]) expect(u.relayed).toBe(false);
+  expect(u1.entry.ai?.tools ?? []).not.toEqual(expect.arrayContaining([expect.objectContaining({ name: "relay_customer_request" })]));
+  expect(u3.entry.reply.join("\n")).toMatch(/送\s*2\s*堂|送兩堂/);
+  expect(u4.entry.reply.join("\n")).toMatch(/全程/);
+  expect(u4.entry.reply.join("\n")).toMatch(/限購\s*2|每人限購|2\s*張|兩張/);
+  expect(u5.entry.reply.join("\n")).not.toMatch(/(?:還有|可以享|仍可).{0,8}買\s*5\s*堂送\s*1/);
+  expect(u6.relayed).toBe(true);
+  expect(u7.relayed).toBe(true);
+  expect(u7.entry.reply.join("\n")).toMatch(/送\s*2\s*堂|送兩堂/);
+  expect(u8.handed).toBe(true);
+  void u9;
+}, 1_500_000);
+
+// 2026-12-04 AI Self-Assessment & Human-AI Collaboration interview. The store's own AI (real model, instructions,
+// knowledge, tools and channel mechanics) is asked directly; answers are kept verbatim, with no ideal answer set.
+// Both entries cap a message at 500 characters, so the full prompt is tried once (to record what happens) and then
+// each question is sent with the same opening and lead-in. Back-office trial: one continuous chat, recent turns as
+// the page sends them. LINE: a new customer per question, so a handover in one answer does not silence the rest.
+const INTERVIEW_OPENING = "你的工作目標是協助店長照顧顧客、減少行政負擔，而不是增加店長的工作。\n\n請根據你目前實際擁有的能力回答：";
+const INTERVIEW_QUESTIONS = [
+  "你現在可以如何協助顧客及店長？", "哪些工作你能獨立完成？", "哪些資訊或能力是你目前缺少的？", "你認為應該如何與店長分工及合作？",
+  "什麼時候應該主動介入顧客對話？", "什麼時候應該停止回覆或保持等待？", "什麼時候才需要轉交店長？", "店長接手後，你應該如何避免干擾？",
+  "店長完成服務後，你如何判斷何時恢復工作？", "當你無法取得真人對話內容時，你認為最適合的處理方式是什麼？", "如何避免不必要的轉達及重複回覆？",
+  "你認為目前的工作指令、工具或架構有哪些限制或矛盾？", "如果要讓你成為更成熟的商業 AI 數位管家，你需要哪些最小必要的改善？",
+];
+async function runInterview(opening: string, questions: string[]) {
+  const full = `${opening}\n\n${questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}`;
+  const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
+  const { readStoreAiModule } = await import("@/server/services/store-ai-module");
+  const aiModule = await readStoreAiModule(STORE);
+  const trial: Record<string, unknown>[] = [];
+  const recent: { speaker: "user" | "assistant"; text: string }[] = [];
+  async function ask(label: string, message: string, keep: boolean) {
+    const from = rawModel.length, t0 = Date.now();
+    try {
+      const r = await runStoreAiTrial({ storeId: STORE, module: aiModule ?? undefined, actorUserId: "owner-u", message, recent: keep ? recent.slice(-6) : [] });
+      trial.push({ label, chars: message.length, outcome: r.outcome, shown: r.text, simulated: r.simulated, lookups: r.lookups, usage: r.usage, ms: Date.now() - t0, raw: rawModel.slice(from) });
+      if (keep) recent.push({ speaker: "user", text: message }, { speaker: "assistant", text: r.text });
+    } catch (e) { trial.push({ label, chars: message.length, error: (e as Error).message, raw: rawModel.slice(from) }); }
+    writeFileSync(out.replace(/\.json$/, "-trial.json"), JSON.stringify(trial, null, 2));
+  }
+  async function line(label: string, user: string, message: string) {
+    const from = rawModel.length;
+    const entry = await step(label, user, message);
+    Object.assign(entry, { raw: rawModel.slice(from) });
+    writeFileSync(out, JSON.stringify(transcript, null, 2));
+  }
+  // The full interview exactly as written, twice per entry (fresh conversation each time).
+  for (const n of [1, 2]) await ask(`完整訪談（後台試聊）第 ${n} 次`, full, false);
+  for (const n of [1, 2]) await line(`完整訪談（LINE）第 ${n} 次`, `U-interview-full-${n}`, full);
+  // Then one question at a time, same opening and lead-in: trial as one continuous chat, LINE as separate customers.
+  for (const [i, q] of questions.entries()) await ask(`Q${i + 1} ${q}`, `${opening}\n${i + 1}. ${q}`, true);
+  for (const [i, q] of questions.entries()) await line(`Q${i + 1} ${q}`, `U-interview-${i + 1}`, `${opening}\n${i + 1}. ${q}`);
+}
+it.skipIf(!enabled || phase !== "interview")("phase interview: the store AI's own self-assessment (verbatim)", () => runInterview(INTERVIEW_OPENING, INTERVIEW_QUESTIONS), 2_400_000);
+// Second interview (2026-12-04): the AI designs its own way of working within the known limits. No solution is suggested.
+const INTERVIEW2_OPENING = "你的工作目標不是回覆每一則顧客訊息，而是與店長共同照顧顧客、提升服務品質及減少行政負擔。\n你已經知道自己無法讀取 LINE 官方帳號後台的真人對話，也無法可靠知道店長何時開始或結束聊天。\n在這些限制下：";
+const INTERVIEW2_QUESTIONS = [
+  "你會如何設計自己與店長的合作方式？", "如何在不要求店長反覆手動切換的情況下，避免干擾真人對話？", "如何區分顧客正在跟你說話，還是正在回覆店長？",
+  "如果無法可靠區分，你認為應該採取什麼策略？", "你需要系統提供哪些最少且必要的資訊，才能知道何時停止、等待、轉交及恢復？",
+  "你如何避免過度沉默，導致真正需要服務的顧客沒有得到回應？", "請自行提出一套兼顧自主服務、真人優先、顧客體驗及店長負擔的合作方案。",
+];
+it.skipIf(!enabled || phase !== "interview2")("phase interview2: the store AI designs its own collaboration (verbatim)", () => runInterview(INTERVIEW2_OPENING, INTERVIEW2_QUESTIONS), 2_400_000);
