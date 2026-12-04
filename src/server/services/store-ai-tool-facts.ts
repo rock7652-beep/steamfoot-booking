@@ -152,7 +152,7 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
 const WRITERS = new Set(["book_appointment", "reschedule_booking", "change_booking_people", "move_some_people", "report_cannot_attend"]);
 const NO_CHANGE_ERRORS = new Set(["ALREADY_BOOKED", "ALREADY_PROCESSED", "BOOKING_NOT_ACTIVE", "BOOKING_NOT_FOUND", "INSUFFICIENT_ENTITLEMENT",
   // Course module (P2-2): the member action refused (its transaction rolled back), or the store's rules relay it.
-  "BOOKING_REFUSED", "CUTOFF_PASSED", "PLAN_CHOICE_NEEDED", "SELF_SERVICE_CLOSED", "SESSION_NOT_FOUND",
+  "BOOKING_REFUSED", "CLASS_CHOICE_NEEDED", "CUTOFF_PASSED", "PLAN_CHOICE_NEEDED", "SELF_SERVICE_CLOSED", "SESSION_NOT_FOUND",
   "INVALID_INPUT", "MEMBER_LOGIN_REQUIRED", "MOVE_ALL", "NO_CHANGE", "PARTIAL_USE_CHANGE_PEOPLE", "PEOPLE_EXCEEDS_BOOKING",
   "SLOT_NOT_AVAILABLE", "STORE_NOT_ACCEPTING"]);
 /** Booking-flow refusals that may have committed (the booking tool replays them with the same request key). */

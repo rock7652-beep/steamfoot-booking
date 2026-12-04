@@ -442,6 +442,23 @@ it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member
   } finally { requestHeaders.slug = null; }
 });
 
+// Codex #1678: two classes of the same course at the new time (other coach or room) are never chosen for the member.
+it.skipIf(!enabled)("P2-2: a reschedule with several same-course classes at the new time is relayed, not guessed", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: 120 });
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  await courseSession(STORE, { name: "晨間瑜伽", time: "09:00", date });
+  await courseSession(STORE, { name: "晨間瑜伽", time: "09:00", date });
+  const booking = await ownBooking();
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
+    .mockImplementationOnce(call("reschedule_booking", { bookingId: booking.id, date, time: "09:00", confirm: true }, "c2"))
+    .mockImplementationOnce(final("這個時間有兩堂同樣的課，需要門市協助安排。", ["tool-booking-change"]));
+  expect(await send("U-course", "明天的課改到三天後早上九點", transport)).toBe("REPLIED");
+  expect(outputs(transport)[1]).toMatchObject({ executed: false, error: "CLASS_CHOICE_NEEDED", relayNeeded: true });
+  expect(await coursePrisma.courseBooking.findUnique({ where: { id: booking.id } })).toMatchObject({ status: "RESERVED", sessionId: booking.sessionId });
+});
+
 it.skipIf(!enabled)("P2-2: after the cancellation cutoff a new booking needs the member's confirmation; a leave is relayed; others' bookings are unreachable", async () => {
   await seed();
   await rule({ selfLeaveEnabled: true, selfRescheduleEnabled: true, bookingLeadMinutes: 0, cancellationLeadMinutes: 4 * 24 * 60 });

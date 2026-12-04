@@ -162,9 +162,12 @@ export function storeAiCourseBookingTools(input: {
         const [rule, booking] = await Promise.all([readRule(), ownBooking(bookingId)]);
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         // The member portal moves a booking within the same course only (the action checks it again).
-        const [target] = await classesAt(startsAt, { templateId: booking.templateId });
-        if (!target) return { text: JSON.stringify({ executed: false, error: "SESSION_NOT_FOUND", reason: "新的時間沒有同一課程，請先查詢課表" }) };
-        const sessionId = target.id;
+        const targets = await classesAt(startsAt, { templateId: booking.templateId });
+        if (!targets.length) return { text: JSON.stringify({ executed: false, error: "SESSION_NOT_FOUND", reason: "新的時間沒有同一課程，請先查詢課表" }) };
+        // Several classes of this course at one time (other coach or room): never pick one for the member (Codex).
+        if (targets.length > 1) return relay("CLASS_CHOICE_NEEDED", "新的時間有多堂同一課程，需由門市協助安排",
+          { bookingId, className: booking.className, from: when(booking.startsAt), to: when(startsAt) });
+        const [target] = targets, sessionId = target.id;
         const facts = { bookingId, className: booking.className, from: when(booking.startsAt), to: when(target.startsAt) };
         if (!courseSelfRescheduleEnabled(rule)) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行改期", facts);
         if (!beforeCutoff(rule, booking.startsAt))
