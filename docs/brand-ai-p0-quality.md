@@ -1942,3 +1942,10 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 
 **結論**：在 Sol low 同條件下，四項修正讓顧客實際收到的正確回覆由 95.0% 提升到 98.6%，系統誤攔截減少 81%，每輪成本下降 23%；模型判斷與送達一致，沒有因驗證而改掉 Sol 的正確決定。安全驗證全部保留，故障情境下仍正確告知。
 
+
+## 2026-12-05：對話主導權最小方案（分支 `claude/ai-conversation-ownership-plan`，自 main `102e3f7`）
+
+- 已完成：真人接手案件為唯一主導權紀錄（移除需求處理中暫停）；三種既有店長通知加「我來回覆／交還 AI」；共用核心寫入前與送出前再確認（`HELD`、`takenOverAfterWork`）；確認類主動等待；推理等級遙測。設計與證據見 [ai-self-assessment-20261204.md §9.5–9.8](ai-self-assessment-20261204.md)、[ai-core-framework.md §11](ai-core-framework.md)。
+- 驗證：單元 18,275 通過；store-ai 相關真實 PostgreSQL 8 檔 155 通過（含 7 則新增主導權測試）；tsc、lint 通過；Sol low 真實模型 79/81（差異為預期等待）。品牌 AI pg 測試需 Docker，交由 CI。
+- 未完成／需決策：店長未收到通知直接聊天的補強入口；六色汗選單重複回覆的處理方式；正式 LINE 真機驗收按鈕。LINE Marketplace Chat control 不提供人工聊天訊號，不列入依賴。
+- 授權：未合併、未部署；P3-1 維持暫停。
