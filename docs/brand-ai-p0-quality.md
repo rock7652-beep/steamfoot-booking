@@ -1662,7 +1662,7 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - 端到端自動測試（真實 PostgreSQL，只模擬 LINE token 驗證）：新體驗客預約→同一 LINE 直接登入、不轉中央；其他 LINE 帳號看不到資料、同電話不得接管、可用自己電話另建；既有會員進入體驗表單（本人或他人電話）一律衝突、不建重複資料、不改綁定、仍可登入原會員。全測試 1,916 檔／18,256 項、AI PG 116 項通過；已合入最新 main。
   - 未真機：Android（全部）、新體驗客完整預約→登入、不同帳號隔離、解除與重新綁定、聊天傳電話綁定（Preview 無法收 webhook）、P1 AI 項目。
 - **12/04 正式分階段發布（使用者授權）**：
-  - 前置核對（正式唯讀）：`_prisma_migrations` 無未完成；目標 migration、`LineLinkSource`、欄位、函式皆不存在；Supabase 每日備份與 WAL 封存（`archive_mode=on`）啟用；Customer 885 筆。相容性：只新增可為空欄位、enum 與 BEFORE UPDATE 觸發器（不拋錯、只在換 LINE 未給來源時清為未知），舊程式不讀寫此欄，部署前後皆可運作。
+  - 前置核對（正式唯讀）：`_prisma_migrations` 無未完成；目標 migration、`LineLinkSource`、欄位、函式皆不存在；WAL 封存啟用（`archive_mode=on`，Supabase 託管備份；備份頁本工作階段無法直接讀取，未另行確認保留天數）；Customer 885 筆。相容性：只新增可為空欄位、enum 與 BEFORE UPDATE 觸發器（不拋錯、只在換 LINE 未給來源時清為未知），舊程式不讀寫此欄，部署前後皆可運作。
   - 回滾方案（僅在新程式未部署或已回退時）：一個交易內 `DROP TRIGGER customer_line_link_source_guard ON "Customer"`、`DROP FUNCTION customer_line_link_source_guard()`、`ALTER TABLE "Customer" DROP COLUMN "lineLinkSource"`、`DROP TYPE "LineLinkSource"`、刪除該筆 `_prisma_migrations`。新程式上線後須先回退程式再執行。
   - 正式 migration `20261204090000_customer_line_link_source` 已套用：沿用既有方式，DDL 與 `_prisma_migrations` 登記同一交易（checksum `af652319…bce6`，lock_timeout 5s、statement_timeout 120s）。唯讀驗證 PASS：紀錄 1 筆完成、無未完成（共 174 筆）；enum 六值；欄位可為空、無預設；觸發器啟用；Customer 仍 885 筆、通知綁定 489 筆、來源全為未知（0 筆非空），既有資料未改。
   - 合併前 CI：`store-ai-work-postgres` 1 筆失敗（main 新增測試的會員 fixture 沒有來源，依本 PR 規則未知來源不視為會員身分）→ fixture 補 `CODE`，本機同組 8 檔 147 項通過。
