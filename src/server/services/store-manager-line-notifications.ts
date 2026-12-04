@@ -325,9 +325,12 @@ export function buildStoreManagerNotificationMessage(
     case "STORE_MANAGER_REPORT": {
       // Nothing visible to this recipient: nothing is sent. 查看待辦 opens the existing reminder center (customer requests).
       if (!reportLines.length) return [];
-      const support = reportLines.some((line) => line.startsWith("・尚未接手客服"));
-      return [{ type: "text", text: [...reportLines, "", `查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`,
-        ...(support ? [`前往接手客服：${waitingHumanSupportUrl(event.storeSlug)}`] : [])].join("\n") }];
+      // One 查看待辦 button, only when 優先待辦 lists something (the reminder center holds requests, payments and 真人客服).
+      const todoAt = reportLines.findIndex((line) => line.startsWith("■ 優先待辦"));
+      const todoEnd = todoAt < 0 ? -1 : reportLines.findIndex((line, i) => i > todoAt && line.startsWith("■ "));
+      const hasTodo = todoAt >= 0 && reportLines.slice(todoAt + 1, todoEnd < 0 ? undefined : todoEnd)
+        .some((line) => line.startsWith("・") || line.startsWith("其餘 ") || line.startsWith("顧客需求暫時無法取得"));
+      return [{ type: "text", text: [...reportLines, ...(hasTodo ? ["", `查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`] : [])].join("\n") }];
     }
   }
 }

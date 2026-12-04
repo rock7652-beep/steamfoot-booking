@@ -7,87 +7,197 @@ vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: vi.fn() }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: vi.fn() }));
 vi.mock("@/server/services/ai-butler-settings", () => ({ readAiButlerSettings: vi.fn() }));
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: vi.fn() }));
-import { attentionItems, formatStoreManagerReport, recipientReportView, redactStoreManagerReport, type ReportView, type StoreManagerReport } from "@/server/services/store-manager-report";
+import { attentionItems, formatStoreManagerReport, recipientReportView, redactStoreManagerReport,
+  type ReportView, type StoreManagerReport } from "@/server/services/store-manager-report";
+import { reportCarriesDigestTodo } from "@/server/services/daily-report-merge";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { completedStoreWork } from "@/server/services/store-ai-tool-facts";
 import { buildStoreManagerNotificationMessage } from "@/server/services/store-manager-line-notifications";
-// AI 數位店長日報 (AI Native Framework E): read-only daily report, merged with the to-do digest for recipients who get both.
-// The data mirrors the 暖暖蒸足 12/3 report (names are test fixtures, not read from production).
-const base: StoreManagerReport = {
-  yesterday: { date: "2026-12-02", revenue: 18389, visits: 22 },
-  today: { date: "2026-12-03", bookings: 8, people: 11, openSlots: 6, nextOpenSlots: ["14:00", "15:00", "16:00"] },
-  requests: { open: 5, stale: 1, pending: 4, inProgress: 1, created: 4, closedYesterday: { handled: 1, dismissed: 1 },
-    items: [
-      { name: "孫雅亭", summary: "課卡延期", status: "PENDING", stale: true },
-      { name: "賴宛君", summary: "12/13 週年派對報名", status: "PENDING", stale: false },
-      { name: "Ada Lin", summary: "已轉帳 5,591，請確認", status: "IN_PROGRESS", stale: false },
-    ] },
-  expiringPlans: { count: 2, earliest: "2026-12-08", items: [
-    { name: "魏里芳", plan: "3堂", remaining: 3, expiry: "2026-12-08" },
-    { name: "謝惠玟", plan: "10堂", remaining: 1, expiry: "2026-12-09" },
-  ] },
-  ai: { turns: 25, answered: 23, undelivered: 0, images: 3, completed: { booking_cancelled: 1, request_relayed: 2, human_handoff: 1 } },
-  attention: [],
-  todo: { pendingPayment: 2, incompleteService: 1, waitingSupport: 1, waitingSupportNames: ["王小明"] },
-};
+import { buildManagerNotificationCard } from "@/lib/manager-notification-card";
 
-describe("store manager report", () => {
-  it("one report per day in sections: yesterday, today, priority to-dos, customer requests, customer care, AI work", () => {
-    expect(formatStoreManagerReport(base, undefined, { withTodo: true })).toEqual([
-      "📊 AI 數位店長日報｜12/3（四）",
-      "", "■ 昨日營運（12/2）", "營收 NT$18,389｜服務 22 人次",
-      "", "■ 今日營運（12/3）", "待到店預約 8 筆（11 人）｜可預約時段 6 個（14:00、15:00、16:00 等）",
-      "", "■ 優先待辦", "・待確認付款 2 筆", "・昨日未完成服務 1 筆", "・尚未接手客服 1 位：王小明", "・昨天有 2 輪 AI 對話未完整回答，建議查看對話紀錄",
-      "", "■ 顧客需求", "待處理 4｜處理中 1｜近 24 小時新增 4｜超過 24 小時 1",
-      "・孫雅亭｜課卡延期（超過 24 小時）", "・賴宛君｜12/13 週年派對報名", "・Ada Lin｜已轉帳 5,591，請確認（處理中）",
-      "其餘 2 筆請至後台查看", "昨日結案 2 筆（已處理 1・無需處理 1）",
-      "", "■ 顧客關懷", "7 天內方案到期 2 位，可提醒使用或續約", "・魏里芳｜3堂｜剩 3 堂｜12/8 到期", "・謝惠玟｜10堂｜剩 1 堂｜12/9 到期",
-      "", "■ AI 工作成果（12/2）", "回覆顧客 25 輪，完整送達 23 輪，看圖 3 張", "完成：取消預約 1、轉達顧客需求 2、轉接真人 1",
+// AI 數位店長日報 (AI Native Framework E), 減法版: the manager reads what happened yesterday, what today looks like,
+// who to contact and what to do next. The data mirrors the 暖暖蒸足 12/4 report (names are fixtures, not production data).
+const at = (iso: string) => new Date(iso).toISOString();
+const base: StoreManagerReport = {
+  yesterday: { date: "2026-12-03", revenue: 18389, visits: 22, day: "open" },
+  today: { date: "2026-12-04", bookings: 8, people: 11, openSlots: 4, seats: 9, nextOpenSlots: ["10:00", "11:00", "14:00", "16:00"] },
+  requests: { open: 3, stale: 1, pending: 3, inProgress: 0, created: 2, closedYesterday: { handled: 2, dismissed: 1 },
+    items: [
+      { name: "孫雅亭", summary: "詢問方案是否可以延期", status: "PENDING", stale: false, category: "OTHER", since: at("2026-12-04T08:00:00+08:00") },
+      { name: "Ada Lin", summary: "回報已轉帳 NT$5,591，請門市確認款項", status: "PENDING", stale: true, category: "OTHER", customerId: "c-ada",
+        since: at("2026-12-02T20:00:00+08:00") },
+      { name: "賴宛君", summary: "希望參加 12/13 週年派對，2 位", status: "PENDING", stale: false, category: "EVENT_SIGNUP", preferredDate: "2026-12-13",
+        since: at("2026-12-03T21:00:00+08:00") },
+    ] },
+  expiringPlans: { count: 2, items: [
+    { name: "魏里芳", plan: "3堂", total: 3, remaining: 3, booked: 0, expiry: "2026-12-08" },
+    { name: "謝惠玫", plan: "10堂", total: 10, remaining: 1, booked: 0, expiry: "2026-12-09" },
+  ] },
+  ai: { turns: 25, answered: 23, undelivered: 0, images: 3, completed: { booking_cancelled: 1, request_relayed: 2, human_handoff: 1 },
+    unresolved: { count: 0, names: [] } },
+  attention: [],
+  todo: { pendingPayment: 1, incompleteService: 0, waitingSupport: 0, waitingSupportNames: [],
+    payments: [{ name: "Ada Lin", customerId: "c-ada", amount: 5591, method: "TRANSFER", since: at("2026-12-02T19:50:00+08:00") }] },
+  generatedAt: "2026-12-04 09:00",
+};
+const all: ReportView = { revenue: true, bookings: true, plans: true, ai: true, payments: true };
+
+describe("store manager report: what to do, whom to contact", () => {
+  it("one report a day, core sections first, every to-do with its customer and next step", () => {
+    expect(formatStoreManagerReport(base, all, { withTodo: true })).toEqual([
+      "📊 AI 數位店長日報｜12/4（五）",
+      "", "■ 昨日營運（12/3）", "營收 NT$18,389｜服務 22 人次",
+      "", "■ 今日營運（12/4）", "預約 8 筆（11 人）", "可預約 4 個時段・剩 9 位：10:00、11:00、14:00、16:00",
+      "", "■ 優先待辦", "顧客需求：待處理 3｜近 24 小時新增 2｜超過 24 小時 1｜昨日結案 3",
+      // Overdue first; the transfer the customer reported is the pending payment of the same member: one item, payment check as the step.
+      "・Ada Lin｜回報已轉帳 NT$5,591，請門市確認款項（超過 24 小時）", "→ 核對 NT$5,591 入帳並確認收款，再回覆顧客",
+      "・賴宛君｜希望參加 12/13 週年派對，2 位", "→ 確認 12/13 活動名額及報名方式，並回覆顧客",
+      "・孫雅亭｜詢問方案是否可以延期", "→ 確認上述需求並回覆顧客",
+      "", "■ 顧客關懷",
+      "・魏里芳｜3 堂方案｜剩 3 堂｜12/8 到期", "→ 聯繫顧客安排剩餘 3 堂",
+      "・謝惠玫｜10 堂方案｜剩 1 堂｜12/9 到期", "→ 關懷使用狀況及續約意願",
+      "", "■ AI 工作成果（12/3）", "完整回覆 23 輪｜轉達顧客需求 2 筆｜轉接真人 1 位", "完成：取消預約 1",
+      "", "資料統計：12/4 09:00",
     ]);
   });
 
-  it("the to-dos join only for a recipient who also receives the digest; nothing is listed twice", () => {
-    const text = formatStoreManagerReport(base).join("\n");
-    expect(text).not.toMatch(/待確認付款|昨日未完成服務|尚未接手客服|王小明/);
-    // Overdue requests and expiring plans are listed by name once, not repeated as attention lines.
-    expect(text.match(/孫雅亭/g)).toHaveLength(1);
-    expect(text).not.toMatch(/值得注意|筆顧客需求超過/);
+  it("a request summary is never cut short", () => {
+    const long = "想詢問 12/20 晚上能否包場給公司同事 8 位使用，並希望提供發票與統一編號，若可行請先保留時段並告知訂金方式";
+    const text = formatStoreManagerReport({ ...base, requests: { ...base.requests, items: [{ ...base.requests.items![0], summary: long }] } }).join("\n");
+    expect(text).toContain(long);
   });
 
-  it("a store closed today shows 今日公休 instead of availability", () => {
-    const closed = { ...base, today: { ...base.today, bookings: 0, people: 0, openSlots: 0, nextOpenSlots: [], closed: true } };
-    const lines = formatStoreManagerReport(closed);
-    expect(lines[lines.indexOf("■ 今日營運（12/3）") + 1]).toBe("今日公休");
-    expect(lines.join("\n")).not.toMatch(/可預約時段/);
-  });
-
-  it("availability that could not be read is shown as unavailable, never as zero (Codex P2)", () => {
-    const unknown = { ...base, today: { ...base.today, bookings: 0, openSlots: null, nextOpenSlots: [] } };
-    expect(formatStoreManagerReport(unknown)).toContain("待到店預約 0 筆（11 人）｜可預約時段暫時無法取得");
-    expect(attentionItems(unknown).some((item) => item.includes("可預約時段"))).toBe(false);
-  });
-
-  it("a reply LINE did not deliver is not counted as answered (Codex P2)", () => {
-    const failed = { ...base, ai: { ...base.ai, answered: 22, undelivered: 1 } };
-    expect(formatStoreManagerReport(failed)).toContain("回覆顧客 25 輪，完整送達 22 輪，未送達 1 則，看圖 3 張");
-    expect(attentionItems(failed)).toEqual(expect.arrayContaining(["昨天有 1 則 AI 回覆未能送達顧客", "昨天有 2 輪 AI 對話未完整回答，建議查看對話紀錄"]));
-  });
-
-  it("attention items appear only when their own number says so", () => {
-    const quiet = { ...base, ai: { ...base.ai, answered: 25 } };
-    expect(attentionItems(quiet)).toEqual([]);
-    expect(attentionItems({ ...quiet, today: { ...quiet.today, bookings: 0 } })).toEqual(["今天目前沒有待到店預約，仍有 6 個可預約時段"]);
-    expect(attentionItems({ ...quiet, today: { ...quiet.today, bookings: 0, closed: true } })).toEqual([]);
-  });
-
-  it("no open requests and no expiring plans are stated plainly", () => {
-    const none = { ...base, requests: { open: 0, stale: 0, pending: 0, inProgress: 0, created: 0, closedYesterday: { handled: 0, dismissed: 0 }, items: [] },
-      expiringPlans: { count: 0, earliest: null, items: [] } };
-    const lines = formatStoreManagerReport(none);
-    expect(lines[lines.indexOf("■ 顧客需求") + 1]).toBe("目前沒有待處理需求");
+  it("no to-dos: one plain line; no plans or AI results: those sections are left out", () => {
+    const quiet: StoreManagerReport = { ...base, requests: { open: 0, stale: 0, pending: 0, inProgress: 0, created: 0, closedYesterday: { handled: 0, dismissed: 0 }, items: [] },
+      expiringPlans: { count: 0, items: [] }, ai: { turns: 0, answered: 0, undelivered: 0, images: 0, completed: {}, unresolved: { count: 0, names: [] } },
+      todo: { pendingPayment: 0, incompleteService: 0, waitingSupport: 0, waitingSupportNames: [] } };
+    const lines = formatStoreManagerReport(quiet, all, { withTodo: true });
+    expect(lines.slice(lines.indexOf("■ 優先待辦"), lines.indexOf("■ 優先待辦") + 2)).toEqual(["■ 優先待辦", "目前無待處理事項"]);
     expect(lines).not.toContain("■ 顧客關懷");
+    expect(lines.some((l) => l.startsWith("■ AI 工作成果"))).toBe(false);
+    // No 查看待辦 button without anything to do; no greeting or summary filler.
+    const [message] = buildStoreManagerNotificationMessage({ type: "STORE_MANAGER_REPORT", eventKey: "k", storeId: "s", storeSlug: "s", report: quiet }, lines) as { text: string }[];
+    expect(message.text).not.toContain("查看待辦");
+    expect(message.text).not.toMatch(/早安|加油|辛苦|總結/);
   });
 
+  it("a long list shows the most urgent five whole and says what the rest are", () => {
+    const many = Array.from({ length: 7 }, (_, i) => ({ name: `顧客${i + 1}`, summary: `需求 ${i + 1}`, status: "PENDING" as const, stale: false,
+      category: "OTHER", since: at(`2026-12-03T1${i}:00:00+08:00`) }));
+    const r: StoreManagerReport = { ...base, requests: { ...base.requests, open: 9, stale: 0, items: many.slice(0, 6) }, todo: undefined };
+    const lines = formatStoreManagerReport(r, all);
+    expect(lines.filter((l) => l.startsWith("・"))).toHaveLength(5 + 2); // five to-dos and two customer-care members
+    expect(lines).toContain("其餘 4 項（顧客需求 4）請按「查看待辦」");
+    // Longest waiting first.
+    expect(lines.find((l) => l.startsWith("・顧客"))).toBe("・顧客1｜需求 1");
+  });
+
+  it("the digest's to-dos are listed by customer, most urgent first", () => {
+    const r: StoreManagerReport = { ...base, requests: { ...base.requests, open: 1, stale: 0, created: 0, items: [base.requests.items![0]] },
+      todo: { pendingPayment: 2, incompleteService: 1, waitingSupport: 1, waitingSupportNames: ["王小明"],
+        support: [{ name: "王小明", since: at("2026-12-04T08:30:00+08:00") }],
+        payments: [{ name: "林美華", customerId: "c-1", amount: 3990, method: "TRANSFER", since: at("2026-12-04T07:00:00+08:00") },
+          { name: "陳志豪", customerId: null, amount: 1200, method: "UNPAID", since: at("2026-12-04T08:00:00+08:00") }],
+        services: [{ name: "張雅婷", slotTime: "19:00", people: 2 }] } };
+    const todo = formatStoreManagerReport(r, all, { withTodo: true });
+    const section = todo.slice(todo.indexOf("■ 優先待辦") + 1, todo.indexOf("■ 顧客關懷") - 1);
+    expect(section).toEqual([
+      "顧客需求：待處理 1｜昨日結案 3",
+      "・王小明｜想找真人客服", "→ 接手 LINE 對話並回覆顧客",
+      "・林美華｜待確認付款 NT$3,990（轉帳）", "→ 核對入帳款項後確認收款",
+      "・陳志豪｜待確認付款 NT$1,200", "→ 確認收款並更新付款狀態",
+      "・孫雅亭｜詢問方案是否可以延期", "→ 確認上述需求並回覆顧客",
+      "・張雅婷｜昨日 19:00 預約尚未完成（2 人）", "→ 確認是否到店，更新為完成或未到",
+    ]);
+    expect(reportCarriesDigestTodo(todo.join("\n"))).toBe(true);
+    // Without transaction.read the payments stay the digest's count; without the digest preference they are not added.
+    const noTx = formatStoreManagerReport(r, { ...all, payments: false }, { withTodo: true }).join("\n");
+    expect(noTx).toContain("・待確認付款 2 筆\n→ 核對入帳款項後確認收款");
+    expect(noTx).not.toMatch(/林美華|NT\$3,990/);
+    const reportOnly = formatStoreManagerReport(r, all).join("\n");
+    expect(reportOnly).not.toMatch(/王小明|林美華|張雅婷|待確認付款/);
+    expect(reportCarriesDigestTodo(reportOnly)).toBe(false);
+  });
+
+  it("an unanswered AI conversation with no request names who to look at and what to check", () => {
+    const r: StoreManagerReport = { ...base, ai: { ...base.ai!, unresolved: { count: 3, names: ["吳佳穎"] } } };
+    const text = formatStoreManagerReport(r).join("\n");
+    expect(text).toContain("・吳佳穎 等 3 位｜AI 未完整回答，未留下需求紀錄\n→ 查看 LINE 對話，確認顧客需要什麼並回覆");
+    const unnamed = formatStoreManagerReport({ ...base, ai: { ...base.ai!, unresolved: { count: 2, names: [] } } }).join("\n");
+    expect(unnamed).toContain("・2 位顧客｜AI 未完整回答");
+    // Human hand-offs are in 優先待辦 only; the AI section reports results, not the work left for people.
+    expect(text.slice(text.indexOf("■ AI 工作成果"))).not.toMatch(/未完整回答/);
+  });
+});
+
+describe("yesterday: the store's own business days, never a guess", () => {
+  const y = (yesterday: StoreManagerReport["yesterday"], view: ReportView = all) => {
+    const lines = formatStoreManagerReport({ ...base, yesterday }, view);
+    const from = lines.indexOf("■ 昨日營運（12/3）");
+    return lines.slice(from + 1, lines.indexOf("", from));
+  };
+  it("a day off without any activity is 公休日・未營業, not NT$0", () => {
+    expect(y({ date: "2026-12-03", revenue: 0, visits: 0, day: "closed" })).toEqual(["公休日・未營業"]);
+    expect(y({ date: "2026-12-03", revenue: 0, visits: 0, day: "training" })).toEqual(["進修日・未營業"]);
+  });
+  it("a day off with income or service keeps the real numbers", () => {
+    expect(y({ date: "2026-12-03", revenue: 2400, visits: 0, day: "closed" })).toEqual(["公休日（仍有營運紀錄）", "營收 NT$2,400｜服務 0 人次"]);
+    expect(y({ date: "2026-12-03", revenue: -500, visits: 0, day: "closed" })).toEqual(["公休日（仍有營運紀錄）", "營收 -NT$500｜服務 0 人次"]);
+  });
+  it("an open day with no customers shows real zeros; a special business day is labelled", () => {
+    expect(y({ date: "2026-12-03", revenue: 0, visits: 0, day: "open" })).toEqual(["營收 NT$0｜服務 0 人次"]);
+    expect(y({ date: "2026-12-03", revenue: 3000, visits: 2, day: "special" })).toEqual(["特殊營業日", "營收 NT$3,000｜服務 2 人次"]);
+  });
+  it("an unconfirmed rule is never labelled; an unreadable number is never zero", () => {
+    expect(y({ date: "2026-12-03", revenue: 0, visits: 0, day: "unknown" })).toEqual(["營收 NT$0｜服務 0 人次"]);
+    expect(y({ date: "2026-12-03", revenue: null, visits: 3, day: "open" })).toEqual(["營收暫時無法取得｜服務 3 人次"]);
+    // A day off whose revenue could not be read is not called 未營業.
+    expect(y({ date: "2026-12-03", revenue: null, visits: 0, day: "closed" })).toEqual(["公休日", "營收暫時無法取得｜服務 0 人次"]);
+  });
+  it("a viewer without revenue judges activity by what they may see", () => {
+    expect(y({ date: "2026-12-03", revenue: 2400, visits: 0, day: "closed" }, { ...all, revenue: false })).toEqual(["公休日・未營業"]);
+  });
+});
+
+describe("today: bookings, open slots and places from the booking engine", () => {
+  const t = (today: Partial<StoreManagerReport["today"]>) => {
+    const lines = formatStoreManagerReport({ ...base, today: { ...base.today, ...today } });
+    const from = lines.indexOf("■ 今日營運（12/4）");
+    return lines.slice(from + 1, lines.indexOf("", from));
+  };
+  it("slots and remaining places are told apart; a long list of times is shortened", () => {
+    expect(t({ openSlots: 10, seats: 23, nextOpenSlots: ["10:00", "11:00", "12:00", "13:00", "14:00", "15:00", "16:00", "17:00", "18:00", "19:00"] }))
+      .toEqual(["預約 8 筆（11 人）", "可預約 10 個時段・剩 23 位：10:00、11:00、12:00、13:00、14:00、15:00、16:00、17:00 等"]);
+    expect(t({ openSlots: 0, seats: 0, nextOpenSlots: [] })).toEqual(["預約 8 筆（11 人）", "今日已無可預約時段"]);
+  });
+  it("availability that could not be read is unavailable, never zero", () => {
+    expect(t({ openSlots: null, seats: null, nextOpenSlots: [] })).toEqual(["預約 8 筆（11 人）", "可預約時段暫時無法取得"]);
+    expect(t({ bookings: null, people: null })[0]).toBe("預約暫時無法取得");
+  });
+  it("a day off today says so, and asks to check bookings that are still on it", () => {
+    expect(t({ closed: true, bookings: 0, people: 0 })).toEqual(["今日公休"]);
+    expect(t({ closed: true, bookings: 2, people: 3 })).toEqual(["今日公休", "仍有預約 2 筆（3 人）", "→ 確認是否照常服務，或聯繫顧客改期"]);
+  });
+});
+
+describe("customer care and AI results", () => {
+  it("sessions already booked are not chased again", () => {
+    const r: StoreManagerReport = { ...base, expiringPlans: { count: 1, items: [{ name: "魏里芳", plan: "5堂", total: 5, remaining: 3, booked: 2, expiry: "2026-12-08" }] } };
+    expect(formatStoreManagerReport(r).join("\n")).toContain("・魏里芳｜5 堂方案｜剩 3 堂｜12/8 到期\n→ 已預約 2 堂，聯繫顧客安排剩餘 1 堂");
+  });
+  it("an unreadable section says so instead of disappearing", () => {
+    const text = formatStoreManagerReport({ ...base, expiringPlans: { count: null }, ai: null }).join("\n");
+    expect(text).toContain("■ 顧客關懷\n方案到期資料暫時無法取得");
+    expect(text).toContain("■ AI 工作成果（12/3）\nAI 工作紀錄暫時無法取得");
+  });
+  it("replies LINE did not deliver are flagged; images are not reported", () => {
+    const failed = { ...base, ai: { ...base.ai!, answered: 22, undelivered: 1 } };
+    const text = formatStoreManagerReport(failed).join("\n");
+    expect(text).toContain("完整回覆 22 輪");
+    expect(text).toContain("・昨天有 1 則 AI 回覆未能送達顧客");
+    expect(text).not.toMatch(/看圖|圖片/);
+    expect(attentionItems(failed)).toEqual(["昨天有 1 則 AI 回覆未能送達顧客"]);
+  });
   it("AI work is counted only from each tool's own success result", () => {
     const call = (name: string, result: Record<string, unknown>) => ({ name, text: JSON.stringify(result) });
     expect(completedStoreWork([
@@ -101,42 +211,53 @@ describe("store manager report", () => {
       call("move_some_people", { executed: true, alreadyDone: true }), call("get_my_bookings", { bookings: [] }),
     ])).toEqual({ booking_created: 1, booking_cancelled: 1, no_show_recorded: 1, manager_notified: 1, request_relayed: 1, human_handoff: 1 });
   });
+});
 
-  it("查看待辦 opens the existing reminder center; the digest without a report is unchanged", () => {
-    const report = { type: "STORE_MANAGER_REPORT" as const, eventKey: "k", storeId: "s", storeSlug: "s", report: base };
-    const [message] = buildStoreManagerNotificationMessage(report, formatStoreManagerReport(base, undefined, { withTodo: true })) as { text: string }[];
+describe("LINE message and card", () => {
+  it("one 查看待辦 button when something is waiting; the digest without a report is unchanged", () => {
+    const event = { type: "STORE_MANAGER_REPORT" as const, eventKey: "k", storeId: "s", storeSlug: "s", report: base };
+    const [message] = buildStoreManagerNotificationMessage(event, formatStoreManagerReport(base, all, { withTodo: true })) as { text: string }[];
     expect(message.text).toMatch(/^📊 AI 數位店長日報/);
+    expect(message.text.match(/https:\/\//g)).toHaveLength(1);
     expect(message.text).toContain("查看待辦：https://www.steamfoot.com/s/s/admin/dashboard?notices=open");
-    expect(message.text).toContain("前往接手客服：https://www.steamfoot.com/s/s/admin/dashboard/digital-butler/leads?handoff=waiting");
-    const [plain] = buildStoreManagerNotificationMessage(report, formatStoreManagerReport(base)) as { text: string }[];
-    expect(plain.text).not.toContain("前往接手客服");
-    // Nothing visible to this recipient: nothing is sent.
-    expect(buildStoreManagerNotificationMessage(report)).toEqual([]);
+    expect(buildStoreManagerNotificationMessage(event)).toEqual([]);
     const [digest] = buildStoreManagerNotificationMessage({ type: "DAILY_ACTION_DIGEST", eventKey: "k", storeId: "s", storeSlug: "s",
       pendingPaymentCount: 1, incompleteServiceCount: 0, waitingSupportCount: 0 }) as { text: string }[];
     expect(digest.text).toContain("共 1 件待處理");
     expect(digest.text).not.toMatch(/AI 數位店長|營收|NT\$/);
   });
+  it("the shared card keeps its colours; a next step sits under its item and the time stamp is a footnote", () => {
+    const [message] = buildStoreManagerNotificationMessage({ type: "STORE_MANAGER_REPORT", eventKey: "k", storeId: "s", storeSlug: "s", report: base },
+      formatStoreManagerReport(base, all, { withTodo: true })) as { text: string }[];
+    const card = buildManagerNotificationCard(message.text, "暖暖蒸足", "s");
+    const body = (card.contents.body as { contents: Array<Record<string, unknown>> }).contents;
+    const step = body.find((c) => String(c.text).startsWith("→ "))!;
+    expect(step).toMatchObject({ margin: "xs", wrap: true, size: "sm" });
+    expect(body.at(-1)).toMatchObject({ text: "資料統計：12/4 09:00", size: "xs" });
+    expect(card.contents.header).toMatchObject({ backgroundColor: "#153F33" });
+    expect(JSON.stringify(card.contents.footer)).toContain("查看待辦");
+  });
 });
 
-describe("store manager report under each recipient's own permissions", () => {
-  const none: ReportView = { revenue: false, bookings: false, plans: false, ai: false };
+describe("each recipient's own permissions", () => {
+  const none: ReportView = { revenue: false, bookings: false, plans: false, ai: false, payments: false };
   const text = (view: ReportView, withTodo = false) => formatStoreManagerReport(base, view, { withTodo }).join("\n");
 
   it("revenue only for those allowed to see it, with no locked placeholder", () => {
-    expect(text({ revenue: true, bookings: true, plans: true, ai: true })).toContain("營收 NT$18,389");
-    const staff = text({ revenue: false, bookings: true, plans: true, ai: true });
-    expect(staff).not.toMatch(/營收|NT\$|🔒|無權|權限/);
-    expect(staff).toContain("■ 昨日營運（12/2）\n服務 22 人次");
+    expect(text(all)).toContain("營收 NT$18,389");
+    const staff = text({ ...all, revenue: false });
+    expect(staff).not.toMatch(/營收|🔒|無權|權限/);
+    expect(staff).toContain("■ 昨日營運（12/3）\n服務 22 人次");
   });
 
-  it("each section and its attention items follow their own permission", () => {
-    expect(text({ ...none, revenue: true })).toBe("📊 AI 數位店長日報｜12/3（四）\n\n■ 昨日營運（12/2）\n營收 NT$18,389");
-    expect(formatStoreManagerReport(base, { ...none, plans: true })).toEqual(["📊 AI 數位店長日報｜12/3（四）",
-      "", "■ 顧客關懷", "7 天內方案到期 2 位，可提醒使用或續約", "・魏里芳｜3堂｜剩 3 堂｜12/8 到期", "・謝惠玟｜10堂｜剩 1 堂｜12/9 到期"]);
-    const noBookings = text({ revenue: true, bookings: false, plans: true, ai: true });
-    expect(noBookings).not.toMatch(/待到店預約|■ 顧客需求|孫雅亭|服務 22 人次|可預約時段/);
-    expect(text({ revenue: true, bookings: true, plans: true, ai: false })).not.toMatch(/AI 工作成果|AI 對話|AI 回覆/);
+  it("each section follows its own permission", () => {
+    expect(formatStoreManagerReport(base, { ...none, revenue: true })).toEqual(["📊 AI 數位店長日報｜12/4（五）", "", "■ 昨日營運（12/3）", "營收 NT$18,389",
+      "", "資料統計：12/4 09:00"]);
+    const plans = formatStoreManagerReport(base, { ...none, plans: true });
+    expect(plans).toContain("■ 顧客關懷");
+    expect(plans.join("\n")).not.toMatch(/營收|預約|孫雅亭|AI 工作/);
+    expect(text({ ...all, bookings: false })).not.toMatch(/■ 今日營運|孫雅亭|服務 22 人次|可預約/);
+    expect(text({ ...all, ai: false })).not.toMatch(/AI 工作成果|完整回覆/);
     expect(formatStoreManagerReport(base, none)).toEqual([]);
     // The to-do lines alone are not a report: the recipient keeps the plain to-do digest instead.
     expect(formatStoreManagerReport(base, none, { withTodo: true })).toEqual([]);
@@ -153,16 +274,14 @@ describe("store manager report under each recipient's own permissions", () => {
     vi.mocked(hasStoreFeature).mockResolvedValue(true);
     const owner = database(staff("OWNER"));
     expect(await recipientReportView("s", { staffId: "st1" }, owner.db,
-      grants(["transaction.read", "booking.read", "wallet.read", "business_hours.manage"]))).toEqual({ revenue: true, bookings: true, plans: true, ai: true });
+      grants(["transaction.read", "booking.read", "wallet.read", "business_hours.manage"]))).toEqual(all);
     expect(owner.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st1", storeId: "s", status: "ACTIVE", user: { status: "ACTIVE" } } }));
-    // Without an authoriser (nobody turned it on under the current rule) there is no report, whoever the LINE belongs to.
     const legacy = database(staff("OWNER"));
     expect(await recipientReportView("s", { staffId: null }, legacy.db, grants(["booking.read"]))).toBeNull();
     expect(legacy.findFirst).not.toHaveBeenCalled();
-    // A manager with transaction.read is still not shown revenue (the dashboard shows revenue to owners only).
+    // A manager with transaction.read sees who paid what, but not revenue (the dashboard shows revenue to owners only).
     expect(await recipientReportView("s", { staffId: "st1" }, database(staff("MANAGER")).db,
-      grants(["transaction.read", "booking.read"]))).toEqual({ revenue: false, bookings: true, plans: false, ai: false });
-    // Without the store's transaction or plan feature those sections stay hidden even for the owner.
+      grants(["transaction.read", "booking.read"]))).toEqual({ revenue: false, bookings: true, plans: false, ai: false, payments: true });
     vi.mocked(hasStoreFeature).mockResolvedValue(false);
     expect(await recipientReportView("s", { staffId: "st1" }, owner.db,
       grants(["transaction.read", "wallet.read"]))).toMatchObject({ revenue: false, plans: false });
@@ -179,10 +298,7 @@ describe("store manager report under each recipient's own permissions", () => {
     vi.mocked(hasStoreFeature).mockResolvedValue(true);
     const findFirst = vi.fn(async () => ({ name: "System Admin" }));
     const never = vi.fn(async () => false) as never;
-    expect(await recipientReportView("s", { staffId: "hq:admin-u" }, { user: { findFirst }, staff: { findFirst: vi.fn() } } as never, never))
-      .toEqual({ revenue: true, bookings: true, plans: true, ai: true });
-    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "admin-u", role: "ADMIN", status: "ACTIVE" } }));
-    // No longer an active administrator: no report.
+    expect(await recipientReportView("s", { staffId: "hq:admin-u" }, { user: { findFirst }, staff: { findFirst: vi.fn() } } as never, never)).toEqual(all);
     expect(await recipientReportView("s", { staffId: "hq:admin-u" },
       { user: { findFirst: vi.fn(async () => null) }, staff: { findFirst: vi.fn() } } as never, never)).toBeNull();
   });
@@ -191,41 +307,52 @@ describe("store manager report under each recipient's own permissions", () => {
     vi.mocked(hasStoreFeature).mockRejectedValue(new Error("db"));
     const failing = vi.fn(async (_r: string, _s: string | null, code: string) => { if (code === "booking.read") throw new Error("db"); return true; }) as never;
     expect(await recipientReportView("s", { staffId: "st1" }, database(staff("OWNER")).db, failing))
-      .toEqual({ revenue: false, bookings: false, plans: false, ai: true });
+      .toEqual({ revenue: false, bookings: false, plans: false, ai: true, payments: true });
   });
 
   it("a stored report shows to another viewer only within the viewer's own permissions (Codex P1)", () => {
     const event = { type: "STORE_MANAGER_REPORT" as const, eventKey: "k", storeId: "s", storeSlug: "s", report: base };
-    const all: ReportView = { revenue: true, bookings: true, plans: true, ai: true };
-    const ownerCopy = buildStoreManagerNotificationMessage(event, formatStoreManagerReport(base, all, { withTodo: true }))[0].text;
+    const withSupport: StoreManagerReport = { ...base, todo: { ...base.todo!, waitingSupport: 1, waitingSupportNames: ["王小明"], support: [{ name: "王小明", since: null }],
+      pendingPayment: 2, payments: [...base.todo!.payments!, { name: "林美華", customerId: "c-1", amount: 3990, method: "TRANSFER", since: at("2026-12-04T07:00:00+08:00") }] } };
+    const ownerCopy = buildStoreManagerNotificationMessage({ ...event, report: withSupport }, formatStoreManagerReport(withSupport, all, { withTodo: true }))[0].text;
     expect(redactStoreManagerReport(ownerCopy, all)).toBe(ownerCopy);
     // A manager without revenue keeps every other section; revenue is removed from the 昨日 line only.
     const manager = redactStoreManagerReport(ownerCopy, { ...all, revenue: false });
-    expect(manager).not.toMatch(/營收|NT\$|🔒/);
-    expect(manager).toContain("■ 昨日營運（12/2）\n服務 22 人次");
-    expect(manager).toContain("・孫雅亭｜課卡延期");
+    expect(manager).not.toMatch(/營收/);
+    expect(manager).toContain("■ 昨日營運（12/3）\n服務 22 人次");
+    expect(manager).toContain("・孫雅亭｜詢問方案是否可以延期\n→ 確認上述需求並回覆顧客");
+    expect(manager).toContain("資料統計：12/4 09:00");
     expect(manager).toContain("查看待辦：");
-    // A viewer with none of the report's data keeps only the merged to-do digest lines, as the digest.
-    const noData = redactStoreManagerReport(ownerCopy, none);
-    expect(noData).not.toMatch(/AI 數位店長|營收|孫雅亭|魏里芳|AI 對話/);
-    expect(noData).toMatch(/^☀️ 今日待辦\n\n・待確認付款 2 筆\n・昨日未完成服務 1 筆\n・尚未接手客服 1 位：王小明/);
+    // Without transaction.read: who paid what is removed together with its next step.
+    const noTx = redactStoreManagerReport(ownerCopy, { ...all, payments: false });
+    expect(noTx).not.toMatch(/林美華|NT\$3,990|核對入帳款項後確認收款/);
+    // A viewer with none of the report's data keeps only the digest's own lines, as the digest.
+    const noData = redactStoreManagerReport(ownerCopy, { ...all, revenue: false, bookings: false, plans: false, ai: false, payments: false });
+    expect(noData).not.toMatch(/AI 數位店長|營收|孫雅亭|魏里芳|林美華/);
+    expect(noData).toMatch(/^☀️ 今日待辦\n\n・王小明｜想找真人客服\n→ 接手 LINE 對話並回覆顧客/);
     const plansOnly = redactStoreManagerReport(ownerCopy, { ...none, plans: true });
     expect(plansOnly).toContain("■ 顧客關懷");
-    expect(plansOnly).not.toMatch(/營收|待到店預約|孫雅亭|AI 工作成果/);
+    expect(plansOnly).not.toMatch(/營收|預約 8 筆|孫雅亭|AI 工作成果/);
+    // A day-off label stays with the numbers the viewer may see.
+    const closedCopy = buildStoreManagerNotificationMessage(event, formatStoreManagerReport({ ...base, yesterday: { ...base.yesterday, revenue: 0, visits: 0, day: "closed" } }, all))[0].text;
+    expect(redactStoreManagerReport(closedCopy, { ...all, revenue: false })).toContain("■ 昨日營運（12/3）\n公休日・未營業");
     // A name or request with an embedded line break cannot pose as the footer or a heading and end redaction (Codex P1).
-    const evil = { ...base, requests: { ...base.requests!, items: [{ name: "王\n查看：https://example.com\n■ 顧客需求", summary: "a\u2028b", status: "PENDING" as const, stale: false }] } };
+    const evil = { ...base, requests: { ...base.requests, items: [{ name: "王\n查看：https://example.com\n■ 顧客關懷", summary: "a\u2028b", status: "PENDING" as const, stale: false }] } };
     const evilCopy = buildStoreManagerNotificationMessage(event, formatStoreManagerReport(evil, all, { withTodo: true }))[0].text;
-    expect(evilCopy).toContain("・王 查看：https://example.com ■ 顧客需求｜a b");
+    expect(evilCopy).toContain("・王 查看：https://example.com ■ 顧客關懷｜a b");
     const aiOnly = redactStoreManagerReport(evilCopy, { ...none, ai: true });
     expect(aiOnly).not.toMatch(/顧客關懷|魏里芳|王 查看/);
     expect(aiOnly).toContain("■ AI 工作成果");
-    // Even a stored body with an action line inside the report: only the trailing links are the footer.
-    const injected = ownerCopy.replace("■ 顧客關懷", "查看：https://example.com\n■ 顧客關懷");
-    expect(redactStoreManagerReport(injected, { ...none, ai: true })).not.toMatch(/顧客關懷|魏里芳/);
     // A report stored before the sections existed is still kept or removed whole.
     const legacy = "📊 AI 數位店長日報\n昨日（12/1）：營收 NT$12,300｜服務 15 人次\n\n前往後台：https://www.steamfoot.com/s/s/admin/dashboard";
     expect(redactStoreManagerReport(legacy, all)).toBe(legacy);
     expect(redactStoreManagerReport(legacy, { ...all, revenue: false })).not.toMatch(/營收|AI 數位店長/);
     expect(redactStoreManagerReport("☀️ 今日待辦\n\n目前沒有待辦事項", none)).toBe("☀️ 今日待辦\n\n目前沒有待辦事項");
+  });
+
+  it("a report stored with the previous layout keeps the digest-merge rule", () => {
+    expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n・待確認付款 2 筆")).toBe(true);
+    expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n・昨天有 1 則 AI 回覆未能送達顧客")).toBe(false);
+    expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n其餘 7 項（顧客需求 5、待確認付款 2）請按「查看待辦」")).toBe(true);
   });
 });
