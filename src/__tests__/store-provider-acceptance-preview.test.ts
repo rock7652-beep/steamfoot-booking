@@ -37,3 +37,13 @@ describe("store-Provider acceptance LIFF (isolated Preview only)", () => {
     expect(() => assertReviewedReleaseEnvironment({ ...env, VERCEL_PROJECT_ID: "prj_other" })).toThrow();
   });
 });
+
+describe("store-Provider acceptance Preview packaging", () => {
+  it("reuses the isolated Preview trace pruning, never on other refs or databases", async () => {
+    const { TEACHING_PREVIEW_BRANCHES, assertTeachingPreviewPackaging } = await import("../../scripts/teaching-preview-packaging.mjs");
+    expect(TEACHING_PREVIEW_BRANCHES).toContain(STORE_PROVIDER_ACCEPTANCE_BRANCH);
+    expect(() => assertTeachingPreviewPackaging(env, "/vercel/path0")).not.toThrow();
+    expect(() => assertTeachingPreviewPackaging({ ...env, DATABASE_URL: "postgresql://postgres.qijlnhtpbintanzpxkvf:x@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres" }, "/vercel/path0")).toThrow();
+    expect(() => assertTeachingPreviewPackaging({ ...env, VERCEL_ENV: "production" }, "/vercel/path0")).toThrow();
+  });
+});
