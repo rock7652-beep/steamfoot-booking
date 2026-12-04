@@ -268,12 +268,18 @@ function customerBudgets(statements: string) {
     for (const m of clause.matchAll(/(?<![\d:：/])(\d[\d,]*)(?![\d:：/]|\s*(?:位|人|個|名|堂|次|點|月|日|號|分|歲|天))/g)) found.add(digits(m[1]));
   return found;
 }
-const NUMERALS: Record<string, number> = { 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-/** Head counts the conversation states (「10個同事」「兩位」), for a total of an approved unit price. */
+const NUMERALS: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+/** A whole Chinese count up to 99 (「十二」「二十五」); anything else is not a count (Codex P2: 「十二位」 is not 2). */
+function chineseCount(value: string) {
+  const m = value.match(/^([一兩二三四五六七八九])?十([一二三四五六七八九])?$|^([一兩二三四五六七八九])$/);
+  if (!m) return NaN;
+  return m[3] ? NUMERALS[m[3]] : (m[1] ? NUMERALS[m[1]] : 1) * 10 + (m[2] ? NUMERALS[m[2]] : 0);
+}
+/** Head counts the customer states (「10個同事」「兩位」「十二位」), for a total of an approved unit price. */
 function headCounts(text: string) {
   const counts = new Set<number>();
-  for (const m of text.matchAll(/(\d{1,2}|[兩二三四五六七八九十])\s*(?:位|人|個|名)/g)) {
-    const n = NUMERALS[m[1]] ?? Number(m[1]);
+  for (const m of text.matchAll(/(?<![\d一兩二三四五六七八九十百千萬])(\d{1,2}|[一兩二三四五六七八九十]+)\s*(?:位|人|個|名)/g)) {
+    const n = /\d/.test(m[1]) ? Number(m[1]) : chineseCount(m[1]);
     if (n >= 2 && n <= 50) counts.add(n);
   }
   return counts;

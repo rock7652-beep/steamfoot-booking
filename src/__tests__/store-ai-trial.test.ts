@@ -488,6 +488,10 @@ describe("customer budget versus the store's own price (P6 real-model case, 2026
     expect(() => parseStoreDialogue(answer("預算 NT$300 就能體驗。"), sources, "體驗多少錢")).toThrow("UNAPPROVED_PRICE");
     // A head count makes only the store's unit price times that count: 3 位 never backs 4,990.
     expect(() => parseStoreDialogue(answer("3 位共 NT$4,990。"), sources, "我們 3 個人")).toThrow("UNAPPROVED_PRICE");
+    // A whole Chinese count: 十二位 is 12, never 2 (Codex P2).
+    expect(parseStoreDialogue(answer("十二位首次體驗共 NT$5,988。"), sources, "我們十二位想體驗")).not.toBeNull();
+    expect(() => parseStoreDialogue(answer("十二位首次體驗共 NT$998。"), sources, "我們十二位想體驗")).toThrow("UNAPPROVED_PRICE");
+    expect(parseStoreDialogue(answer("二十位共 NT$9,980。"), sources, "公司二十個人")).not.toBeNull();
     // A total is never a per-person price, and the reply cannot supply its own head count (Codex P2).
     expect(() => parseStoreDialogue(answer("兩位體驗每人 NT$998。"), sources, "我們兩位想體驗")).toThrow("UNAPPROVED_PRICE");
     expect(() => parseStoreDialogue(answer("兩位一起來共 NT$998。"), sources, "體驗多少錢")).toThrow("UNAPPROVED_PRICE");
