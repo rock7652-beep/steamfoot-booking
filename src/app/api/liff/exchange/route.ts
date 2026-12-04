@@ -200,6 +200,10 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
       const proofValue = readRequestCookie(req, names.proof);
       if (proofValue) cookiesOut.push(providerBridgeCookie.clearProof()); // single use
       const proof = readProviderBridgeProof(proofValue, store.id);
+      if (proof && !isFreshLineLogin(verified)) {
+        console.warn("[liff/exchange] store-Provider proof with a stale ID token", { storeSlug: store.slug,
+          tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt });
+      }
       if (proof && proof.providerSub === verified.lineUserId && isFreshLineLogin(verified)) {
         if (await linkStoreProviderLogin({ storeId: store.id, lineUserId: verified.lineUserId,
           channelId: verified.channelId, providerId: providerLogin.providerId, proofUserId: proof.userId }) === "linked") {

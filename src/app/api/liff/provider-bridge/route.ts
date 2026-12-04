@@ -41,7 +41,11 @@ export async function POST(req: Request): Promise<Response> {
     const centralChannelId = resolveCentralMemberLineLoginChannelId();
     const verified = await verifyLiffIdToken(body.idToken, centralChannelId);
     // A cached token from an earlier login (e.g. a shared browser) is not proof.
-    if (!isFreshLineLogin(verified)) return done;
+    if (!isFreshLineLogin(verified)) {
+      console.warn("[liff/provider-bridge] stale central ID token", { storeSlug: store.slug,
+        tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt });
+      return done;
+    }
     let customer = await resolveVerifiedLineCustomer(store.id, verified.lineUserId, { identityProvider: "line" });
     // A login request on the central channel that staff already approved completes
     // here as it would in the central member area (existing staff-review flow).

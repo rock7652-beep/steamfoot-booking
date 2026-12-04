@@ -40,9 +40,11 @@ export async function linkStoreProviderLogin(input: {
       tx.customerIdentityLink.findMany({ where: { OR: [{ providerAccountId: lineUserId }, { lineUserId }] }, select: { userId: true } }),
       tx.customer.findMany({ where: { lineUserId, mergedIntoCustomerId: null }, select: { id: true, userId: true } }),
       tx.customer.findFirst({ where: { id: membership.customerId, storeId: input.storeId, mergedIntoCustomerId: null },
-        select: { id: true, lineUserId: true } }),
+        select: { id: true, lineUserId: true, userId: true, identityLinks: { where: { userId }, select: { id: true } } } }),
     ]);
     if (user?.status !== "ACTIVE" || user.role !== "CUSTOMER" || !customer) return null;
+    // Still this user's record inside the lock (a staff merge or unlink may have happened).
+    if (customer.userId !== userId && customer.identityLinks.length === 0) return null;
     // The member's store record must already receive notifications at this LINE.
     // Not proof by itself (a phone can set it); it binds the central login to X.
     if (customer.lineUserId !== lineUserId) return null;

@@ -84,6 +84,11 @@ function followProviderBridge(url: unknown): boolean {
   const query = new URLSearchParams(window.location.search);
   // Returned from the bridge (also before LINE's secondary redirect applies liff.state).
   if (query.has("providerBridge") || (query.get("liff.state") ?? "").includes("providerBridge")) return false;
+  // Also guarded here in case the in-app browser drops the server's try cookie.
+  try {
+    if (window.sessionStorage.getItem("sf-provider-bridge")) return false;
+    window.sessionStorage.setItem("sf-provider-bridge", "1");
+  } catch { /* storage unavailable: the server-side try cookie still applies */ }
   window.location.replace(url);
   return true;
 }
