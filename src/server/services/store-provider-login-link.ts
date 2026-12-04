@@ -10,32 +10,22 @@ export function centralLineAccountWhere(userId: string) {
   return { userId, provider: "line", OR: [{ scope: null }, { NOT: { scope: { startsWith: STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX } } }] };
 }
 
-export type StoreProviderLoginSession = {
-  userId?: string | null;
-  role?: string | null;
-  customerReviewStoreId?: string;
-  liffLoginAt?: number;
-} | null | undefined;
-
 /**
  * A store moved its member login to a LINE Login channel in its own Provider
  * (see resolveStoreProviderLogin). An existing member signs in there with a
- * new, store-Provider LINE id. It is joined to their account only when this
- * browser already holds that member's own customer session minted by a LIFF
- * login (inside LINE that is the same LINE account, seen through another
- * Provider). Password, staff and review sessions never count.
+ * new, store-Provider LINE id. It is joined to their account only with a fresh
+ * proof that the same LINE app just completed that member's existing central
+ * LINE login (store-provider-bridge.ts). Staff accounts are never joined.
  *
  * Never from a phone number, a name or a notification recipient alone. Nothing
  * is joined when the LINE id already belongs to anyone else, and this path
  * never changes notification recipients or their recorded source.
  */
-export async function linkStoreProviderLoginFromSession(input: {
-  storeId: string; lineUserId: string; channelId: string; providerId: string; session: StoreProviderLoginSession;
+export async function linkStoreProviderLogin(input: {
+  storeId: string; lineUserId: string; channelId: string; providerId: string; proofUserId: string;
 }): Promise<"linked" | "not_applicable"> {
-  const session = input.session;
-  const userId = session?.userId;
-  if (!userId || session.role !== "CUSTOMER" || session.customerReviewStoreId || !session.liffLoginAt) return "not_applicable";
-  if (!/^U[0-9a-f]{32}$/.test(input.lineUserId) || !/^\d+$/.test(input.providerId)) return "not_applicable";
+  const userId = input.proofUserId;
+  if (!userId || !/^U[0-9a-f]{32}$/.test(input.lineUserId) || !/^\d+$/.test(input.providerId)) return "not_applicable";
   const membership = await resolveCentralMemberCustomerForStore(userId, input.storeId);
   if (!membership) return "not_applicable";
   const lineUserId = input.lineUserId;
@@ -57,7 +47,7 @@ export async function linkStoreProviderLoginFromSession(input: {
     await tx.account.create({ data: { userId, provider: "line", providerAccountId: lineUserId, type: "oauth",
       scope: STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX + input.providerId } });
     await tx.auditLog.create({ data: { actorUserId: userId, storeId: input.storeId, targetType: "Customer",
-      targetId: customer.id, action: "STORE_PROVIDER_LOGIN_LINKED_FROM_SESSION",
+      targetId: customer.id, action: "STORE_PROVIDER_LOGIN_LINKED",
       afterJson: { channelId: input.channelId, providerId: input.providerId, matchesRecipient: customer.lineUserId === lineUserId } } });
     return "linked";
   }, { isolationLevel: "Serializable" }).catch(() => null);

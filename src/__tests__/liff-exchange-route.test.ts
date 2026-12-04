@@ -32,10 +32,9 @@ const mockCanOnboardBeauty = vi.fn();
 vi.mock("@/server/services/beauty-line-onboarding", () => ({
   canOnboardVerifiedBeautyMember: (...args: unknown[]) => mockCanOnboardBeauty(...args),
 }));
-const mockAuth = vi.hoisted(() => vi.fn(async (): Promise<{ user: { id: string; role?: string; liffLoginAt?: number } } | null> => null));
 const mockProviderLink = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => "not_applicable"));
-vi.mock("@/lib/auth", () => ({ signIn: (...args: unknown[]) => mockSignIn(...args), auth: mockAuth }));
-vi.mock("@/server/services/store-provider-login-link", () => ({ linkStoreProviderLoginFromSession: mockProviderLink }));
+vi.mock("@/lib/auth", () => ({ signIn: (...args: unknown[]) => mockSignIn(...args) }));
+vi.mock("@/server/services/store-provider-login-link", () => ({ linkStoreProviderLogin: mockProviderLink }));
 vi.mock("@/server/services/verified-line-customer", () => ({
   resolveVerifiedLineCustomer: (...args: unknown[]) => mockResolveCustomer(...args),
 }));
@@ -125,28 +124,50 @@ describe("POST /api/liff/exchange", () => {
     expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, verifiedOk().lineUserId, verifiedOk().channelId);
     expect(body).toMatchObject({ status: "session_created" });
   });
-  it("store-Provider login: joins an existing member only from this browser's own signed-in session", async () => {
+  it("store-Provider login: first open is sent once through the central LIFF; a fresh proof then joins the member", async () => {
     vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-member1");
+    vi.stubEnv("AUTH_SECRET", "test-secret");
     try {
+      const { issueProviderBridgeProof } = await import("@/server/services/store-provider-bridge");
       mockModule.mockResolvedValue("steamfoot");
       mockVerify.mockResolvedValue({ ...verifiedOk(), channelId: "2011147985" });
       mockResolveStoreBySlug.mockResolvedValue(STORE);
-      mockAuth.mockResolvedValue({ user: { id: "member-user", role: "CUSTOMER", liffLoginAt: 1 } });
+      const req = (cookie?: string, site = "same-origin") => new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
+        headers: { "Content-Type": "application/json", "sec-fetch-site": site, ...(cookie ? { cookie } : {}) },
+        body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) });
+
+      // 1. No proof yet: onboarding plus the central bridge, once (attempt cookie).
+      mockResolveCustomer.mockResolvedValue(null);
+      let res = await POST(req());
+      expect(mockVerify).toHaveBeenCalledWith("tok", "2011147985");
+      expect(await res.json()).toMatchObject({ status: "need_onboarding", providerBridgeUrl: "https://liff.line.me/2010761154-duGBs1Ng/provider-join" });
+      expect(res.headers.get("set-cookie")).toContain("sf_provider_bridge_try=1");
+      expect(mockProviderLink).not.toHaveBeenCalled();
+      // Already tried: no second bridge (no loop).
+      expect(await (await POST(req("sf_provider_bridge_try=1"))).json()).not.toHaveProperty("providerBridgeUrl");
+
+      // 2. With the proof: joined to the proven member, proof cleared (single use).
+      const proof = issueProviderBridgeProof({ storeId: STORE.id, userId: "member-user" })!;
+      mockResolveCustomer.mockReset();
       mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "member-user", name: "會員" });
       mockProviderLink.mockResolvedValueOnce("linked");
-      const sameOrigin = new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
-        headers: { "Content-Type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) });
-      expect(await (await POST(sameOrigin)).json()).toMatchObject({ status: "session_created" });
-      expect(mockVerify).toHaveBeenCalledWith("tok", "2011147985");
+      res = await POST(req(`sf_provider_bridge=${proof}; sf_provider_bridge_try=1`));
+      expect(await res.json()).toMatchObject({ status: "session_created" });
       expect(mockProviderLink).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, channelId: "2011147985",
-        providerId: "2005377483", session: { userId: "member-user", role: "CUSTOMER", customerReviewStoreId: undefined, liffLoginAt: 1 } });
+        providerId: "2005377483", proofUserId: "member-user" });
+      expect(res.headers.get("set-cookie")).toMatch(/sf_provider_bridge=; .*Max-Age=0/);
 
-      // Without positive same-origin proof the session cookie is never used.
+      // 3. A proof for another store, a tampered proof, or no positive same-origin proof never joins.
       mockProviderLink.mockClear();
+      mockResolveCustomer.mockReset();
       mockResolveCustomer.mockResolvedValue(null);
-      expect(await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }))).json()).toMatchObject({ status: "need_onboarding" });
+      const otherStore = issueProviderBridgeProof({ storeId: "other-store", userId: "member-user" })!;
+      await POST(req(`sf_provider_bridge=${otherStore}`));
+      await POST(req(`sf_provider_bridge=${proof.slice(0, -2)}xx`));
+      await POST(new Request("http://localhost:3001/api/liff/exchange", { method: "POST",
+        headers: { "Content-Type": "application/json", cookie: `sf_provider_bridge=${proof}` }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) }));
       expect(mockProviderLink).not.toHaveBeenCalled();
-    } finally { vi.unstubAllEnvs(); mockAuth.mockResolvedValue(null); }
+    } finally { vi.unstubAllEnvs(); }
   });
   it("rejects cross-site and non-JSON requests before verifying or signing in (login CSRF)", async () => {
     mockVerify.mockClear(); mockSignIn.mockClear();
@@ -164,13 +185,18 @@ describe("POST /api/liff/exchange", () => {
     expect(mockVerify).not.toHaveBeenCalled();
     expect(mockSignIn).not.toHaveBeenCalled();
   });
-  it("central-channel logins never use the store-Provider session join", async () => {
+  it("central-channel logins never use the store-Provider join or bridge", async () => {
     mockProviderLink.mockClear();
     mockModule.mockResolvedValue("steamfoot");
     mockVerify.mockResolvedValue(verifiedOk());
     mockResolveStoreBySlug.mockResolvedValue(STORE);
     mockResolveCustomer.mockResolvedValue(null);
-    await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }));
+    vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-member1");
+    try {
+      const res = await POST(new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
+        headers: { "Content-Type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) }));
+      expect(await res.json()).not.toHaveProperty("providerBridgeUrl");
+    } finally { vi.unstubAllEnvs(); }
     expect(mockProviderLink).not.toHaveBeenCalled();
   });
   it("a chat link opened in the member area never changes a notification recipient (it can be forwarded)", async () => {

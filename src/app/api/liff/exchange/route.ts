@@ -23,9 +23,12 @@ import { resolveStoreBySlug } from "@/lib/store-resolver";
  */
 
 import { z } from "zod";
-import { auth, signIn } from "@/lib/auth";
+import { signIn } from "@/lib/auth";
 import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
-import { linkStoreProviderLoginFromSession } from "@/server/services/store-provider-login-link";
+import { linkStoreProviderLogin } from "@/server/services/store-provider-login-link";
+import { isCrossSiteRequest, isSameOriginRequest, readRequestCookie } from "@/lib/request-origin";
+import { PROVIDER_BRIDGE_ATTEMPT_COOKIE, PROVIDER_BRIDGE_PROOF_COOKIE, clearProviderBridgeProofCookie,
+  providerBridgeAttemptCookie, providerBridgeUrl, readProviderBridgeProof } from "@/server/services/store-provider-bridge";
 import { LineIdentityReviewError } from "@/server/services/line-identity-review";
 import { createLiffReviewDiagnostic } from "@/server/services/liff-review-diagnostic";
 import { canOnboardCentralLineAccountToCourse } from "@/server/services/course-line-onboarding";
@@ -60,6 +63,8 @@ type ResponseBody =
       storeSlug: string;
       lineUserId: string;
       displayName: string | null;
+      /** Store-Provider login: open the store's central LIFF once to prove the member. */
+      providerBridgeUrl?: string;
     }
   | {
       status: "error";
@@ -87,13 +92,15 @@ function json(body: ResponseBody, status: number): Response {
 export async function POST(req: Request): Promise<Response> {
   const timing = new OperationTiming("liff.exchange");
   try {
-    const response = await exchange(req, timing);
+    const cookiesOut: string[] = [];
+    const response = await exchange(req, timing, cookiesOut);
+    for (const cookie of cookiesOut) response.headers.append("Set-Cookie", cookie);
     response.headers.set("Server-Timing", timing.serverTiming());
     return response;
   } finally { timing.finish(); }
 }
 
-async function exchange(req: Request, timing: OperationTiming): Promise<Response> {
+async function exchange(req: Request, timing: OperationTiming, cookiesOut: string[]): Promise<Response> {
   // ── 0. Only the LIFF page itself may start a session (no cross-site login) ──
   if (isCrossSiteRequest(req) || !req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
     return json({ status: "error", code: "INVALID_ORIGIN", message: "invalid request" }, 403);
@@ -181,18 +188,25 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
 
   // ── 5. Customer lookup ──
   let customer;
+  let bridgeUrl: string | undefined;
+  const bridge = () => (bridgeUrl ? { providerBridgeUrl: bridgeUrl } : {});
   try {
     customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
-    // Store-Provider login (new LINE id for an existing member): join it once to
-    // the member account this same browser is already signed in to.
+    // Store-Provider login (new LINE id for an existing member): joined once to the
+    // member whose central LINE login this same LINE app proved minutes ago.
     const providerLogin = resolveStoreProviderLogin(store.slug);
     if (!customer && providerLogin && verified.channelId === providerLogin.channelId && isSameOriginRequest(req)) {
-      const session = await auth().catch(() => null);
-      if (await linkStoreProviderLoginFromSession({ storeId: store.id, lineUserId: verified.lineUserId,
-        channelId: verified.channelId, providerId: providerLogin.providerId,
-        session: session?.user ? { userId: session.user.id, role: session.user.role,
-          customerReviewStoreId: session.user.customerReviewStoreId, liffLoginAt: session.user.liffLoginAt } : null }) === "linked") {
-        customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
+      const proofValue = readRequestCookie(req, PROVIDER_BRIDGE_PROOF_COOKIE);
+      if (proofValue) cookiesOut.push(clearProviderBridgeProofCookie()); // single use
+      const proof = readProviderBridgeProof(proofValue, store.id);
+      if (proof) {
+        if (await linkStoreProviderLogin({ storeId: store.id, lineUserId: verified.lineUserId,
+          channelId: verified.channelId, providerId: providerLogin.providerId, proofUserId: proof.userId }) === "linked") {
+          customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
+        }
+      } else if (!readRequestCookie(req, PROVIDER_BRIDGE_ATTEMPT_COOKIE)) {
+        bridgeUrl = providerBridgeUrl(store.slug) ?? undefined;
+        if (bridgeUrl) cookiesOut.push(providerBridgeAttemptCookie());
       }
     }
     if (!customer && !context.config && context.identityProvider === "line" &&
@@ -217,20 +231,20 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
         // collect a staff-reviewed recovery request for the verified subject.
         try {
           const industry = await getStoreIndustryModule(store.id);
-          if (!context.config && industry === "steamfoot") return json({ status: "need_onboarding", storeSlug: store.slug,
+          if (!context.config && industry === "steamfoot") return json({ ...bridge(), status: "need_onboarding", storeSlug: store.slug,
             lineUserId: verified.lineUserId, displayName: verified.displayName ?? null }, 200);
           if (industry === "course" && await canOnboardCentralLineAccountToCourse({
             storeId: store.id, lineUserId: verified.lineUserId,
             identityProvider: context.identityProvider,
           })) {
-            return json({ status: "need_onboarding", storeSlug: store.slug,
+            return json({ ...bridge(), status: "need_onboarding", storeSlug: store.slug,
               lineUserId: verified.lineUserId,
               displayName: verified.displayName ?? null }, 200);
           }
           if (industry === "beauty" && context.config && await canOnboardVerifiedBeautyMember({
             storeId: store.id, lineUserId: verified.lineUserId,
             identityProvider: context.identityProvider,
-          })) return json({ status: "need_onboarding", storeSlug: store.slug,
+          })) return json({ ...bridge(), status: "need_onboarding", storeSlug: store.slug,
             lineUserId: verified.lineUserId, displayName: verified.displayName ?? null }, 200);
         } catch {
           // A lookup outage must not turn a real membership conflict into onboarding.
@@ -269,6 +283,7 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
     });
     return json(
       {
+        ...bridge(),
         status: "need_onboarding",
         storeSlug: store.slug,
         lineUserId: verified.lineUserId,
@@ -327,29 +342,4 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
     },
     200
   );
-}
-
-/** Browsers set Sec-Fetch-Site / Origin themselves; a cross-site page cannot forge them. */
-function requestOriginHost(req: Request): string | null {
-  try { const origin = req.headers.get("origin"); return origin ? new URL(origin).host : null; } catch { return "invalid"; }
-}
-
-/** A browser request from another site (login CSRF). Header-less clients carry no victim cookie. */
-function isCrossSiteRequest(req: Request): boolean {
-  const site = req.headers.get("sec-fetch-site");
-  if (site && site !== "same-origin" && site !== "none") return true;
-  const originHost = requestOriginHost(req);
-  return originHost !== null && !isOwnHost(req, originHost);
-}
-
-/** Positive proof the LIFF page itself sent this; required before a session is used as evidence. */
-function isSameOriginRequest(req: Request): boolean {
-  const site = req.headers.get("sec-fetch-site");
-  if (site) return site === "same-origin";
-  const originHost = requestOriginHost(req);
-  return originHost !== null && isOwnHost(req, originHost);
-}
-
-function isOwnHost(req: Request, host: string): boolean {
-  return [req.headers.get("host"), req.headers.get("x-forwarded-host")].some(own => own === host);
 }

@@ -1,3 +1,4 @@
+import { renderProviderBridge } from "./provider-join/render-provider-bridge";
 import { notFound } from "next/navigation";
 import { resolveCentralMemberLiffId, resolveStoreSlugForLiff } from "@/lib/store-resolver";
 import { liffMessages } from "@/lib/liff/messages";
@@ -32,6 +33,8 @@ export default async function LiffEntryPage({ searchParams }: {
   const intent = publicTrialPrimaryIntent((await searchParams)["liff.state"]);
   if (intent.kind === "invalid") notFound();
   if (intent.kind === "resume") return renderLiffResume(intent, true);
+  // LINE's primary redirect for the store's central LIFF at /provider-join.
+  if (intent.kind === "provider-bridge") return renderProviderBridge();
   if (intent.kind === "trial") {
     return PublicTrialLiffPage({ searchParams: Promise.resolve({ bookingStore: intent.bookingStore }) });
   }
