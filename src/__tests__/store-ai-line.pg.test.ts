@@ -71,7 +71,7 @@ async function liveSupportFlow(entitlement: { status?: "ENABLED"; expiresAt?: Da
 /** Shared LINE loading animation (never reaches LINE in tests). */
 const loading = vi.fn<(...args: unknown[]) => Promise<{ started: boolean }>>(async () => ({ started: true }));
 const send = (lineUserId: string, text: string, transport: typeof fetch, webhookEventId = `evt-${++event}`, sourceType = "user",
-  extra: { pendingQuestion?: string } = {}) =>
+  extra: { pendingQuestion?: string; lineFetch?: typeof fetch } = {}) =>
   handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never,
     loading: loading as never, ...extra });
 
@@ -426,7 +426,7 @@ const final = (answer: string, sourceIds: string[]) => sized([{ type: "message",
   text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }]);
 const turnLog = async () => {
   const log = await prisma.storeAiTrialLog.findFirst({ where: { channel: "LINE" }, orderBy: { createdAt: "desc" } });
-  return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[]; tools?: unknown[]; degraded?: string[] }) };
+  return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[]; tools?: unknown[]; degraded?: string[]; menuTap?: boolean }) };
 };
 
 it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) reaches the AI unchanged; the menu itself is never modified", async () => {
@@ -452,6 +452,50 @@ it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) rea
   expect(content).toContain("line-guidance");
   expect(content).toContain("LINE 自動回覆關鍵字「先了解、再預約」：送出「我想了解蒸足」");
   expect(await prisma.storeDigitalButlerFlow.findUnique({ where: { id: "flow-g" } })).toMatchObject({ enabled: true, status: "PUBLISHED" });
+  clearLineGuidanceCache();
+});
+
+// 2026-12-04 正式站（暖暖蒸足 11:24）：the text of the store's rich-menu text button was relayed to the store as a
+// customer request with a manager notice, after LINE's own auto-reply had answered it. A tap is the store's own
+// content: no request or notice, deterministically; the AI still answers (LINE cannot tell whether an auto-reply is
+// set for that button). The customer's own words afterwards keep every tool; a failed menu read keeps normal service.
+it.skipIf(!enabled)("a rich-menu text button's exact text is never relayed to the store; the customer's own words still are", async () => {
+  const { clearLineGuidanceCache } = await import("@/server/services/store-ai-line-guidance");
+  clearLineGuidanceCache();
+  await seed();
+  const menu = (button: string) => vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ richMenuId: "richmenu-abc" }))
+    .mockResolvedValueOnce(Response.json({ areas: [{ action: { type: "message", label: button, text: button } },
+      { action: { type: "uri", label: "線上預約", uri: "https://example.invalid/book" } }] }));
+  const offered = (t: ReturnType<typeof vi.fn>) => (JSON.parse(String(t.mock.calls[0][1]?.body)).tools ?? []).map((x: { name: string }) => x.name);
+  const requests = () => prisma.storeCustomerRequest.count({ where: { storeId: STORE } });
+  // The model even tries to relay the tap: the tool is not offered for it, so nothing is recorded or sent.
+  const tap = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客詢問「案例分享」", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(final("這是門市分享的案例，想進一步了解哪個部分呢？", ["line-guidance"]));
+  expect(await send("U-guest", "案例分享", tap, undefined, undefined, { lineFetch: menu("案例分享") })).toBe("REPLIED");
+  expect(offered(tap)).not.toContain("relay_customer_request");
+  expect(await requests()).toBe(0);
+  expect(notices.filter((n) => n.eventKey.startsWith("customer-request:"))).toEqual([]);
+  expect(replies.at(-1)!.text).toBe("這是門市分享的案例，想進一步了解哪個部分呢？");
+  expect(await turnLog()).toMatchObject({ outcome: "ANSWER", menuTap: true });
+  // The customer's own question afterwards (same cached menu) is a normal turn with the relay tool.
+  const own = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "想參加下週的案例分享會", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(final("已把您的需求轉給門市，門市確認後會再與您聯繫。", ["tool-customer-request"]));
+  expect(await send("U-guest", "我想參加下週的案例分享會", own)).toBe("REPLIED");
+  expect(offered(own)).toContain("relay_customer_request");
+  expect(await requests()).toBe(1);
+  expect((await turnLog()).menuTap).toBeUndefined();
+  // A changed menu applies by itself; a failed menu read keeps normal AI service.
+  clearLineGuidanceCache();
+  const changed = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，想了解什麼呢？", ["store"]));
+  expect(await send("U-guest2", "案例分享", changed, undefined, undefined, { lineFetch: menu("蒸足見證") })).toBe("REPLIED");
+  expect(offered(changed)).toContain("relay_customer_request");
+  clearLineGuidanceCache();
+  const down = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，想了解什麼呢？", ["store"]));
+  expect(await send("U-guest3", "案例分享", down, undefined, undefined, { lineFetch: vi.fn<typeof fetch>().mockRejectedValue(new Error("timeout")) })).toBe("REPLIED");
+  expect(offered(down)).toContain("relay_customer_request");
   clearLineGuidanceCache();
 });
 

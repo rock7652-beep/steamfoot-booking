@@ -22,7 +22,7 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
-import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources } from "./store-ai-line-guidance";
+import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
 import { actionsAfter, recentStoreActionsForCustomer, storeActionSources } from "./store-ai-store-actions";
 import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
@@ -192,6 +192,14 @@ export async function handleStoreAiLineText(input: {
   if (!store || !aiModule) return "NOT_SERVING";
   const customer = await resolveStoreAiLineMember(storeId, aiModule, lineUserId, database);
 
+  // The store's own LINE guidance (rich menu, Digital Butler keywords) stays as designed; the AI only learns what
+  // the buttons are, so it can understand a tap and point to the menu. Fail-closed: no guidance on any error.
+  const guidance = await loadLineGuidance(storeId, { database, lineFetch: input.lineFetch }).catch(() => []);
+  // A tap on the store's rich-menu text button is the store's own content, never a need to relay: no customer request
+  // or manager notice for it (deterministic). The AI still answers, since LINE cannot tell whether the store set an
+  // auto-reply for that button; the customer's own words afterwards are handled as usual.
+  const menuTap = Boolean(!input.image && tappedTextButton(guidance, text));
+
   // Any customer can ask for a person: the same support case, notification and AI pause as the flow's 「真人客服」.
   const channel = input.channel;
   const handoff = input.handoff ?? openHumanSupportFromStoreAi;
@@ -230,7 +238,7 @@ export async function handleStoreAiLineText(input: {
     ? await recentStoreActionsForCustomer({ storeId, customerId: customer.id, database }).catch(() => [])
     : [];
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
-  channelTools.push({
+  if (!menuTap) channelTools.push({
     name: "relay_customer_request",
     description: "記錄顧客需要門市處理、你無法用其他工具或核准資訊完成的需求：活動報名或參加意願、優惠詢問、特殊需求、退費或客訴（含表達不滿）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。寒暄、感謝、單純詢問資訊（含資料不一致，除非顧客要門市回覆他）不要用。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
     parameters: { type: "object", additionalProperties: false,
@@ -257,9 +265,6 @@ export async function handleStoreAiLineText(input: {
         : { ...out, note: out.error === "TOO_MANY_OPEN_REQUESTS" ? "這位顧客已有多筆需求待門市處理，請說明門市會先處理" : "暫時無法記錄，請建議顧客直接聯繫門市" }) };
     },
   });
-  // The store's own LINE guidance (rich menu, Digital Butler keywords) stays as designed; the AI only learns what
-  // the buttons are, so it can understand a tap and point to the menu. Fail-closed: no guidance on any error.
-  const guidance = await loadLineGuidance(storeId, { database, lineFetch: input.lineFetch }).catch(() => []);
   const contextSources = [
     ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
       text: describeCustomerRequestsWithActions(openRequests, doneRequests,
@@ -345,7 +350,7 @@ export async function handleStoreAiLineText(input: {
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-      delivered: sent.success, verifiedCustomer: Boolean(customer),
+      delivered: sent.success, verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
       loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },
   }).catch(() => undefined);
 
