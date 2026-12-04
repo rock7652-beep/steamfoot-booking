@@ -24,19 +24,33 @@ export function managerNotificationPresentation(body: string, storeSlug?: string
 
 /**
  * One body line. A line starting with ■ is a section heading (a longer report reads as sections on a phone), a line
- * starting with ・ is an item of the section above; any other line is plain text. Presentation only.
+ * starting with ・ is an item of the section above, a line starting with → is that item's next step; any other line is
+ * plain text. Presentation only.
  */
 function detailLine(text: string, index: number) {
   if (text.startsWith("■ ")) return { type: "text" as const, text: text.slice(2), color: colors.primary, weight: "bold" as const, size: "md" as const,
     wrap: true, ...(index > 0 ? { margin: "xl" as const } : {}) };
+  // "→ " is the next step of the item above: kept close to it and indented under it.
+  if (text.startsWith("→ ")) return { type: "text" as const, text, color: colors.primary, size: "sm" as const, weight: "bold" as const, wrap: true,
+    offsetStart: "4px", margin: "xs" as const };
+  // "資料統計：" is the report's footnote (when its numbers were read).
+  if (text.startsWith("資料統計：")) return { type: "text" as const, text, color: colors.label, size: "xs" as const, wrap: true, margin: "xl" as const };
   return { type: "text" as const, text, color: colors.text, size: "sm" as const, wrap: true, ...(text.startsWith("・") ? { offsetStart: "4px" } : {}) };
+}
+
+/** LINE counts text in UTF-16 code units (an emoji is two): altText over 400 rejects the whole push. */
+const ALT_TEXT_MAX = 400;
+export function lineTextWithin(text: string, max: number) {
+  let out = "";
+  for (const ch of text) { if (out.length + ch.length > max) break; out += ch; }
+  return out;
 }
 
 export function buildManagerNotificationCard(body: string, storeName: string, storeSlug?: string): LineFlexMessage {
   const { title, details, actions } = managerNotificationPresentation(body, storeSlug);
   return {
     type: "flex",
-    altText: Array.from(`${storeName}｜${title}｜${details.join("・")}`).slice(0, 400).join(""),
+    altText: lineTextWithin(`${storeName}｜${title}｜${details.join("・")}`, ALT_TEXT_MAX),
     contents: {
       type: "bubble", styles: LINE_CARD_STYLES,
       header: { type: "box", layout: "vertical", paddingAll: "16px", spacing: "sm",

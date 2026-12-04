@@ -40,11 +40,32 @@ export async function countYesterdayIncompleteServices(
   });
 }
 
+/** Payments a customer said they made (or still owes) that the store has not confirmed: the digest's 待確認付款. */
+export function pendingPaymentWhere(storeId: string): Prisma.TransactionWhereInput {
+  return { storeId, paymentStatus: "PENDING", paymentMethod: { in: ["TRANSFER", "UNPAID"] }, status: "SUCCESS" };
+}
+
+/** The listed to-dos behind the digest's counts, for the report's 優先待辦 (who, how much, since when). Oldest first. */
+async function todoDetails(storeId: string, now: Date): Promise<Pick<ReportTodo, "payments" | "services">> {
+  const [payments, services] = await Promise.all([
+    prisma.transaction.findMany({ where: pendingPaymentWhere(storeId), orderBy: { createdAt: "asc" }, take: 6,
+      select: { amount: true, paymentMethod: true, createdAt: true, customerId: true, customer: { select: { name: true } } } }),
+    prisma.booking.findMany({ where: yesterdayIncompleteBookingWhere(storeId, now), orderBy: [{ slotTime: "asc" }, { createdAt: "asc" }], take: 6,
+      select: { slotTime: true, people: true, customer: { select: { name: true } } } }),
+  ]);
+  return {
+    payments: payments.map((p) => ({ name: p.customer?.name ?? "未建檔顧客", customerId: p.customerId, amount: Number(p.amount), method: p.paymentMethod,
+      since: p.createdAt.toISOString() })),
+    services: services.map((b) => ({ name: b.customer?.name ?? "未建檔顧客", slotTime: b.slotTime, people: b.people })),
+  };
+}
+
 /**
  * AI 數位店長日報 for one store (stores whose store AI is live): one report, rendered per recipient, carrying the
  * day's to-dos for recipients who also receive the to-do digest (one notification instead of two).
  * Returns whether any part of it failed, so the cron result reports it (Codex P2), and the report's event key when
  * the store sends one; it never stops the to-do digest, which still reaches everyone the report did not carry it to.
+ * A failed send is retried once: the per-recipient log only resends the recipients that failed, with LINE's retry key.
  */
 async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date, todo: ReportTodo):
   Promise<{ failed: boolean; eventKey: string | null }> {
@@ -52,9 +73,16 @@ async function sendStoreManagerReport(storeId: string, storeSlug: string, today:
   try {
     const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
     if (!(await storeManagerReportEnabled(storeId))) return { failed: false, eventKey: null };
-    const report = await buildStoreManagerReport(storeId, now, undefined, todo);
+    // Who the to-dos are: a failed read keeps the digest's counts (the report then lists them by number).
+    const details = todo.course ? {} : await todoDetails(storeId, now).catch((error) => {
+      console.error("[DailyActionDigest] to-do details unavailable", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
+      return {};
+    });
+    const report = await buildStoreManagerReport(storeId, now, undefined, { ...todo, ...details });
+    const failed = (d: Awaited<ReturnType<typeof notifyStoreManagerOnLine>>) => d.status === "failed" || (d.status === "sent" && d.failedCount > 0);
     // The per-recipient log (store, recipient, eventKey) keeps a re-run from sending the same day's report twice.
-    const delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey, storeId, storeSlug, report });
+    let delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey, storeId, storeSlug, report });
+    if (failed(delivery)) delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey, storeId, storeSlug, report });
     return { failed: delivery.status === "failed" || (delivery.status === "sent" && delivery.failedCount > 0), eventKey };
   } catch (error) {
     console.error("[DailyActionDigest] store manager report failed", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
@@ -92,14 +120,7 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         ? await (await import("@/server/queries/course-manager-todos")).getCourseManagerTodoCounts(store.id, now)
         : null;
       const [pendingPaymentCount, incompleteServiceCount, waitingSupportCount, waitingSupportLeads] = await Promise.all([
-        courseTodos ? Promise.resolve(courseTodos.pendingPaymentCount) : prisma.transaction.count({
-          where: {
-            storeId: store.id,
-            paymentStatus: "PENDING",
-            paymentMethod: { in: ["TRANSFER", "UNPAID"] },
-            status: "SUCCESS",
-          },
-        }),
+        courseTodos ? Promise.resolve(courseTodos.pendingPaymentCount) : prisma.transaction.count({ where: pendingPaymentWhere(store.id) }),
         courseTodos ? Promise.resolve(courseTodos.incompleteServiceCount) : countYesterdayIncompleteServices(store.id, now),
         prisma.digitalButlerLead.count({
           where: {
@@ -125,7 +146,8 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
       const waitingSupportDetails = waitingSupportLeads.map((lead) => ({ name: lead.customerDisplayName ?? lead.customerReference ?? "未辨識顧客", provider: lead.conversation.provider, lastMessageAt: lead.lastMessageAt }));
       const merged = await sendStoreManagerReport(store.id, store.slug, todayTW, now, {
         pendingPayment: pendingPaymentCount, incompleteService: incompleteServiceCount, waitingSupport: waitingSupportCount,
-        waitingSupportNames: waitingSupportDetails.map((item) => item.name), course: store.industryModule === "COURSE" });
+        waitingSupportNames: waitingSupportDetails.map((item) => item.name), course: store.industryModule === "COURSE",
+        support: waitingSupportDetails.map((item) => ({ name: item.name, since: item.lastMessageAt ? item.lastMessageAt.toISOString() : null })) });
       if (merged.failed) result.failed += 1;
 
       if (pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0) {
