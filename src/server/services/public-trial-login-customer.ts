@@ -1,4 +1,5 @@
 import "server-only";
+import { STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX } from "./store-provider-login-link";
 import { prisma } from "@/lib/db";
 import { normalizePhone } from "@/lib/normalize";
 import { resolveCentralMemberLineLoginChannelId, resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
@@ -89,8 +90,12 @@ export async function resolvePublicTrialLoginCustomer(input: {
       if (!ownerId) {
         ownerId = (await tx.user.create({ data: { name: input.name.trim(), phone,
           role: "CUSTOMER", status: "ACTIVE" }, select: { id: true } })).id;
+        const storeProvider = resolveStoreProviderLogin(store.slug);
         await tx.account.create({ data: { userId: ownerId, provider: "line",
-          providerAccountId: proof.lineUserId, type: "oauth" } });
+          providerAccountId: proof.lineUserId, type: "oauth",
+          // Same marker as the session join: this id is not the member's central LINE id.
+          ...(storeProvider && proof.channelId === storeProvider.channelId
+            ? { scope: STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX + storeProvider.providerId } : {}) } });
       }
       const customer = candidate
         ? await tx.customer.update({ where: { id: candidate.id }, data: {

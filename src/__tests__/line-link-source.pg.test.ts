@@ -254,6 +254,8 @@ function migrationTriggerStatements(): string[] {
       const created = await db!.customer.findFirstOrThrow({ where: { phone: "0990000510" } });
       expect(created).toMatchObject({ lineUserId: messagingUid, lineLinkSource: "LOGIN" });
       expect(await isTrustedLineRecipient(db!, created)).toBe(true);
+      expect(await db!.account.findUniqueOrThrow({ where: { provider_providerAccountId: { provider: "line", providerAccountId: messagingUid } } }))
+        .toMatchObject({ scope: "store-provider:2005377483" });
     } finally { vi.unstubAllEnvs(); }
   });
 });
