@@ -147,7 +147,8 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   const denied = offered.filter((c) => !settings.capabilities[c.key]).map((c) => c.label);
   sources.push(source("capabilities", "AI 工作權限",
     `門市授權 AI 協助：${allowed.join("、") || "無"}。\n未授權，需交由門市人員：${denied.join("、") || "無"}。\n` +
-    (module === "course" ? "AI 不代為預約、請假、改期或取消課程：會員可在會員專區自行處理（依門市規則），其他情況轉達門市。\n" : "") +
+    // P2-2: a course member's own booking work follows the store's course booking rules (the same as the member portal).
+    (module === "course" ? "會員本人的課程預約、請假與改期，AI 依門市課程預約規則處理（同會員專區）；未開放或已過截止時間時轉達門市。\n" : "") +
     `一律由真人處理：${AI_BUTLER_ALWAYS_HUMAN.join("、")}。`));
 
   const version = createHash("sha256").update(JSON.stringify(sources)).digest("hex");

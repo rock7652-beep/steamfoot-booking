@@ -9,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/session";
 import { requireCustomerBookingEligibility } from "@/lib/customer-booking-eligibility";
 import { parseTaipeiDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { CUSTOMER_RESCHEDULE_LIMIT, PENDING_STATUSES } from "@/lib/booking-constants";
+import { CUSTOMER_RESCHEDULE_LIMIT, PENDING_STATUSES, STEAM_CUSTOMER_SELF_SERVICE_HOURS } from "@/lib/booking-constants";
 import { applySlotOverrides, loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { isDutySchedulingEnabled, resolveBookableUntilDate } from "@/lib/shop-config";
 import { isStoreBookable } from "@/lib/store-operating-status";
@@ -21,7 +21,6 @@ import {
 } from "@/server/services/booking-slot-lock";
 import { revalidateBookingMutation } from "@/lib/booking-route-mutation";
 
-const CUSTOMER_RESCHEDULE_CUTOFF_MS = 12 * 60 * 60 * 1000;
 const CUSTOMER_RESCHEDULABLE_TYPES = ["PACKAGE_SESSION", "SINGLE", "FIRST_TRIAL"] as const;
 
 type AuthorizedBooking = {
@@ -69,7 +68,7 @@ function isValidRescheduleDate(date: string): boolean {
 
 function outsideCutoff(date: string, slotTime: string, now: Date): boolean {
   const value = startsAt(date, slotTime);
-  return value !== null && value.getTime() - now.getTime() >= CUSTOMER_RESCHEDULE_CUTOFF_MS;
+  return value !== null && value.getTime() - now.getTime() >= STEAM_CUSTOMER_SELF_SERVICE_HOURS * 3_600_000;
 }
 
 async function loadAuthorizedBooking(bookingId: string): Promise<AuthorizedBooking | null> {

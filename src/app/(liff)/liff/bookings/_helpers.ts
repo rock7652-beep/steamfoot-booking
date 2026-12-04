@@ -7,6 +7,7 @@
  */
 
 import { liffMessages } from "@/lib/liff/messages";
+import { STEAM_CUSTOMER_SELF_SERVICE_HOURS } from "@/lib/booking-constants";
 import type { LiffBookingRow } from "@/server/actions/liff-my-bookings";
 
 /** "YYYY-MM-DD" → "M/D (週X)" 台灣語系。 */
@@ -31,7 +32,7 @@ export function formatBookingDate(yyyymmdd: string): string {
 export function canCancelBooking(b: LiffBookingRow): boolean {
   const d = new Date(`${b.bookingDate}T${b.slotTime}:00+08:00`);
   const hoursUntil = (d.getTime() - Date.now()) / (1000 * 60 * 60);
-  return hoursUntil >= 12;
+  return hoursUntil >= STEAM_CUSTOMER_SELF_SERVICE_HOURS;
 }
 
 // ──────────────────────────────────────────────────────────

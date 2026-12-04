@@ -229,7 +229,7 @@ export async function runStoreAiTrial(input: {
   const tools = [
     ...onDemand.tools,
     ...(course ? storeAiCourseTools(storeId, settings, { database }) : storeAiTools(storeId, settings)),
-    ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database })
+    ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
         session: verified.session, database, notify: verified.notify })) : []),
     ...(input.channelTools ?? []),

@@ -1649,3 +1649,76 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - 魏里芳等「中央頻道登入待確認」：門市在顧客詳情確認後，切換前後都可完成——切換後她開新會員專區時，自動轉址的中央 LIFF 步驟會依既有核准完成登入，再銜接新 LINE ID；未核准者不受影響、仍待門市確認。
   - 驗證：設定切換 6 項；exchange 路由（首次轉址一次、不循環、證明連結後清除、他店／竄改／非同源證明不連結、中央頻道不轉址）；中央驗證端點（只對本店有效會員留證明、已核准申請先完成、跨站／無來源／非 JSON／未切換店拒絕）；用戶端轉址（只接受 LIFF bridge URL、返回後不再轉）；PostgreSQL 端到端（不重複建會員、可重入、店員／停用／他人 LINE 拒絕、不改通知接收者、中央 LINE ID 讀取不受影響、體驗預約帳號標記）；完整單元 18,220 項通過。
   - 真機驗收清單（設定 `NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID=2011147985-FEmlGbUf` 的隔離 Preview／正式切換後）：① 74 位舊竹北登入會員直接進會員專區；② 只有中央 LINE 登入的會員首次開啟：出現 2011147985 授權畫面 → 自動經中央 LIFF 回到首頁並已登入，第二次開啟直接進入；③ 非會員：轉一次後顯示既有首次登入表單；④ 公開體驗 LIFF 預約照常；⑤ 傳手機號碼綁定、解除與重新綁定照常；⑥ 舊中央 LIFF 連結開啟仍可用。
+
+## 2026-12-03：全產業共用 Framework 盤查（唯讀，分支 `claude/ai-seed-store-trial-30days-a3f1no`）
+
+依使用者重新定義：P2＝全模組共用 AI 店務操作 Framework，P3＝全模組共用 AI 營運管理 Framework，P4＝美業業務能力接入及驗收。以正式上線的 #1673 為基準盤查蒸足、運動、音樂、美業；只讀程式，未改程式、正式資料或門市設定，未開通銀百合，P2／P3 未動工。
+
+- 盤查結果、重複邏輯、模組差異、最小必要調整與分階段方案：[ai-shared-operations-framework.md](ai-shared-operations-framework.md)。
+- 共用原則已納入 AI Native Development Skill 與使命文件「跨模組路線」。
+- 主要發現：蒸足 AI 工具重寫了取消時限、名額、歸屬等服務已有的檢查；轉店長有兩條路徑；三模組提醒中心重複同一段查詢與已讀邏輯；顧客需求稽核寫死蒸足模組、美業提醒中心未接；日報只開放蒸足；門市 AI 成本沒有 HQ 檢視。
+- 進行中相關 PR：#1675（AI 依會員狀態接續需求，改動 `store-ai-line.ts`、`store-customer-requests.ts`），P2／P3 動工前須先核對以免重疊。
+- 2026-12-03 使用者同意分階段方案並正式納入開發規範；P2-1 以最新 main 建立獨立支線動工，須完成蒸足回歸與隔離真實模型驗收，統一回報後再進入下一階段。HQ AI 費用優先整合既有介面。
+
+## 2026-12-03：P2-1 共用 AI 店務操作流程＋蒸足減法（分支 `claude/ai-p2-1-shared-store-actions`，自最新 main `20ea205`）
+
+依使用者確認的 [AI 全產業共用 Framework](ai-shared-operations-framework.md) P2-1：行為不變的減法，不新增設定、頁面或資料表，未改正式資料，未開通銀百合。動工前核對 #1675（改 `store-ai-line`／`store-ai-trial`／`store-ai-dialogue`／`store-customer-requests`）：本次未動這些檔案的程式，只在 `store-ai-line.pg.test.ts` 改一行斷言欄位名。
+
+**一條規則（蒸足顧客自助取消／改期 12 小時）**
+- `lib/booking-constants.ts` 新增 `STEAM_CUSTOMER_SELF_SERVICE_HOURS`、`steamCustomerSelfServiceOpen`、`steamHoursUntilBooking`，為唯一定義。
+- 改用同一規則的入口（原各自寫 12 小時）：後台／會員專區共用的 `cancelBooking`、會員改期 `customer-booking-reschedule`、體驗預約自助 `trial-booking-self-service`、會員專區取消頁與預約列表、LIFF 取消按鈕、AI 的 `decideBookingChange` 與 `freelyUndoable`。`STEAM_CUSTOMER_SELF_CANCEL_HOURS` 保留為同值別名。
+- 規則、截止邊界（恰好 12 小時可自行處理）與錯誤訊息不變。
+
+**共用操作流程（`store-ai-operation.ts`，不分模組）**
+- 智能確認狀態一份：`storeAiConfirmation(session, slot, now)`（`same`／`confirmedEarlier`／`remember`／`clear`，30 分鐘 TTL）。原本兩個 AI 工具檔各寫一份。
+- 保留兩個獨立欄位（`pending` 既有預約異動、`pendingBooking` 新增／改期／人數），複合需求可各保留一個確認。欄位統一為 `kind`；部署前已存的 `action` 舊欄位仍可確認一次。
+- `StoreAiSession` 型別移至共用模組（原檔重新匯出）。P2-2 課程直接沿用。
+- AI 本人有效預約查詢合併為 `ownedBooking(..., active)`，移除三份重複查詢。
+- 工具名稱、說明、參數與回傳內容不變，容量不變。
+
+**驗證**
+- tsc 無錯誤；eslint 無錯誤（2 個既有警告）。
+- 新增 `store-ai-operation.test.ts`（確認流程、兩欄位獨立、舊欄位相容、12 小時邊界）5/5。
+- 受影響單元測試 1,000/1,000（含 6 個 booking-constants mock 補上新匯出、契約測試改驗共用規則）。
+- 門市 AI／顧客需求 PostgreSQL 回歸 112/112；`connection_limit=1` 下 AI 店務三套件 87/87。
+- 隔離真實模型（本機 PostgreSQL、`gpt-6-luna` 經 proxy、未發 LINE、未改正式資料）：8 情境 × 分支 2 輪＋main 1 輪對照。新增、改期、取消、兩人中一人改時段、減少人數、12 小時內無法前來（扣堂發補課券，下一則確認後才執行）、12 小時內新增（下一則確認後才執行）、12 小時內取消轉店長，寫入結果與 main 一致。
+  - 分支第 1 輪 S4 失敗為驗收種子未保留堂數（服務正確拒絕），修正種子後第 2 輪成功。
+  - S1 新增偶有完成宣稱自動修復（OPERATION_CLAIM），main 同樣出現；分支第 1 輪一次降級為部分結果回覆，預約本身已正確建立。
+  - S7 分支第 2 輪模型先詢問是否轉達（未誤稱完成），第 1 輪與 main 直接轉達；屬模型選擇差異，工具說明與資料未變。
+- 無 migration、無正式資料寫入；正式合併與部署另行授權。
+
+
+## 2026-12-03：P2-2 課程（運動／音樂）店務能力接入共用 AI 店務操作 Framework（分支 `claude/ai-p2-2-course-store-actions`，基於 P2-1）
+
+依使用者確認的 P2-2：運動、音樂模組接入既有預約、請假、取消及改期服務。AI 與會員自助共用同一組業務服務與營運規則，店長不需重複設定，不新增設定、頁面或資料表，未改正式資料，未開通銀百合。#1675 仍開啟：`store-ai-trial.ts` 只改 1 行（與 #1675 區塊不相鄰）、`store-ai-dialogue.ts` 只改完成宣稱字詞（#1675 只改第 306 行附近說明）、`ai-butler-workspace.tsx` 只改 1 行條件。
+
+**共用而非複製**
+- AI 以已驗證通路會員身分（`runAsVerifiedChannelCustomer`，與蒸足 P2-1 相同）直接呼叫會員專區的既有 action：預約 `createMemberCourseBooking`、改期 `rescheduleMemberCourseBooking`、請假／取消 `updateCourseBookingStatus(member)`。自助開關、預約／取消截止、開放期間、方案適用、名額、音樂請假扣堂、稽核、門市通知與候補遞補全部沿用 action 與 `settleCourseBooking`，AI 不另判定。
+- `resolveMemberRequestStoreId` 在已驗證通路範圍內只用接收訊息的門市（任何 LIFF 店別 header 都不能移動會員）。
+- 智能確認沿用 P2-1 `storeAiConfirmation`；共用細節新增可選 `target`（模組自己的操作對象，例如課程時段＋方案），美業接入可直接沿用。可免費撤銷（自行請假開放且未過門市取消截止，且不扣堂）時明確需求直接執行；否則預覽後下一則確認才執行（例：截止後新增、音樂團體課請假仍扣堂）。
+- 門市未開放的自助（`SELF_SERVICE_CLOSED`）或已過截止（`CUTOFF_PASSED`）回傳 `relayNeeded`，由既有 `relay_customer_request` 轉達門市，原預約不變。
+- 工具名稱沿用共用名稱（`book_appointment`／`reschedule_booking`／`report_cannot_attend`），完成事實、完成宣稱驗證與 AI 數位店長工作統計直接套用；新增「請假」宣稱需有本輪請假成功結果（扣堂宣稱只在結果寫明仍會扣時成立），工作統計新增「請假」。
+- 課程以日期＋時間（同時段多堂再帶課名）指定，不把每堂課的 id 放進課表結果；有多個可用方案時才回傳方案選項。
+- 權限：`STORE_AI_MODULE_CAPABILITIES.course` 加入新增／改期／取消（沿用既有預設開啟）；「臨時無法前來」政策僅蒸足顯示（課程依課程預約規則）。
+
+**順帶修正（P1 既有）**
+- `get_my_course_bookings` 參數為選填，模型 API strict schema 會整個請求 400，已驗證課程會員每則訊息都失敗。改為必填可為 null，並加回歸斷言（每個工具宣告的參數都列為必填）。正式唯讀查詢：課程門市目前尚無 LINE AI 對話紀錄，無實際影響；須隨本 PR 上線後才開放課程門市。
+
+**驗證**
+- tsc、變更檔 eslint 無錯誤。
+- `store-ai-course.pg` 14/14（新增 5：未開放自助→轉達、健身預約／改期／取消且不受他店 header 影響、截止後需確認／逾期請假轉達／他人預約不可操作、音樂團體課請假確認後才執行、多方案選擇）；門市 AI／顧客需求 PostgreSQL 117/117；`connection_limit=1` 117/117；容量：最壞情況仍保留 12,000 bytes 餘裕。
+- 隔離真實模型（本機 PostgreSQL、`gpt-6-luna` 經 proxy、未發 LINE、未改正式資料）7 情境 × 2 輪結果一致：健身未開放請假（同銀百合設定）轉達門市、預約、改期、取消、逾截止轉達門市、音樂團體課請假（先說明扣 1 堂不補課，確認後才請假，扣 1 堂）、音樂個別課請假（直接處理、不扣堂）。
+- 無 migration、無正式資料寫入；正式合併與部署另行授權。
+- Codex（#1678）兩項已修正並加回歸：預約／改期到音樂團體課不算可免費撤銷（之後請假仍扣堂），需確認並揭露；方案選擇接受伺服器產生的補課卡 id（含冒號）。第二輪兩項亦已修正：同時段課程依課名／課程在查詢內篩選（不因同時段超過 5 堂而找不到），候選課程沿用會員專區可見性（不透露非公開或停用課程名稱）。`store-ai-course.pg` 16/16，AI PostgreSQL（`connection_limit=1`）119/119。同步 main 後第三輪：同時段課名完全相同者優先（「Z 目標課」不再與「Z 目標課進階」同列為需選擇）；改期目標時間有多堂同一課程（不同教練／教室）時不代選，轉達門市安排，原預約不變；音樂團體課請假揭露改用與預約服務相同的扣除數（堂數方案扣 1 堂，不用課程點數）；預約／改期的預覽（未確認）也帶出與確認相同的後果說明，之後確認即涵蓋；同時段多堂同名課程無法以課名分辨時，預約同樣轉達門市；預覽後若後果改變（例如確認前已過取消截止），確認身分包含後果，需重新預覽並揭露後才執行。均已加回歸，`store-ai-course.pg` 20/20，CI 同組 AI PostgreSQL（`connection_limit=1`）139/139。
+
+**課程 AI 設定頁隔離登入驗收（2026-12-04，版本 `7961913`）**
+- 環境：沿用既有 `SPORTS_LIVE_FLOW_QA` 本機範圍（loopback 專用 PostgreSQL `sports_live_flow_test`、`next dev`、無 `.env`、外部請求全部攔截）、既有 `course-mixed-enrollment-local-seed` 建立運動與音樂隔離店，再加上 `ai_butler` 開通與一般員工帳號。Playwright 實際登入、真實 server action 與 DB 核對。為模擬瀏覽器尺寸，非實體 iPad。
+- 入口：課程設定 →「通知與顧客經營」→ AI 數位管家「設定」，開啟共用設定面板（`panel=ai`），運動、音樂各 15 項檢查全部通過，無頁面錯誤：
+  - 預設工作權限摘要為「查詢 4 項・店務操作 3 項」；店務操作只顯示協助新增預約、協助預約改期、協助取消預約。未到與補課券、晚到、逾期取消政策都不顯示（只屬蒸足）。
+  - 關閉「協助預約改期」後，草稿在 1366×900、1024×768、768×1024 間切換都保留；三種尺寸都沒有整頁水平捲動，開關都在可視範圍內，列高 44px。
+  - 儲存後摘要變為「店務操作 2 項」，DB 為 `reschedule_booking=false`；直接連結重新載入後保持，改回後恢復 3 項。
+  - 主開關：開啟後顯示「已開啟・目前在服務時段」並寫入 DB，重新整理後保持，再關閉並恢復原狀。
+  - 一般員工（無 `business_hours.manage`）：設定頁沒有 AI 列，`panel=ai` 回 404，直接頁面導回首頁，不顯示任何設定內容。
+  - 開通狀態改為停用：面板只顯示「本店尚未開通 AI 數位管家…」，沒有任何控制項；測後恢復開通。
+- 本機限制：隔離 DB 不含官方 LINE 設定（顯示「未串接」）；`DigitalManagerNotice` 等與本次無關的表未建立。音樂店另需補建既有 migration 的 `CourseTeacherFinanceScope` 表（本機缺表，非產品問題）。正式 LINE 真機未驗。
+- 觀察（既有 P1 行為，不在本次範圍）：面板內同時有「關閉視窗」與頁內「返回設定」。

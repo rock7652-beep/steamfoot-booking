@@ -49,12 +49,14 @@ export type AiButlerCapability = (typeof AI_BUTLER_CAPABILITIES)[number]["key"];
 /**
  * Industry modules the store AI serves (one shared AI core; each module brings its own data and tools). A module
  * offers only the capabilities it has tools for: the rest are never offered, listed or shown for that module, and
- * the store's saved choices for them are kept unchanged. Cross-module P1 (2026-12-03): course stores get lookups.
+ * the store's saved choices for them are kept unchanged. Cross-module P1 (2026-12-03): course stores get lookups; P2-2 adds
+ * their members' own booking work (the course booking rules decide; no AI-only setting).
  */
 export type StoreAiModule = "steamfoot" | "course";
 export const STORE_AI_MODULE_CAPABILITIES: Record<StoreAiModule, readonly AiButlerCapability[]> = {
   steamfoot: AI_BUTLER_CAPABILITIES.map((c) => c.key),
-  course: ["services", "availability", "own_bookings", "own_entitlements"],
+  // P2-2 (2026-12-03): course members' own booking, reschedule and leave, through the member portal's actions.
+  course: ["services", "availability", "own_bookings", "own_entitlements", "create_booking", "reschedule_booking", "cancel_booking"],
 };
 /** The store AI module for an industry module id, or null when the store AI does not serve it yet. */
 export function storeAiModuleOf(industryModule: string | null | undefined): StoreAiModule | null {
