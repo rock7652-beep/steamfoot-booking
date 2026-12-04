@@ -527,11 +527,13 @@ describe("waiting is a decision, not a failure (HC1 real-model case, 2026-12-04)
   });
   it("is refused when this turn's tools already did something the customer must hear about", () => {
     for (const [title, result] of [["book_appointment", { executed: true }], ["relay_customer_request", { requestRecorded: true }],
-      ["report_late_arrival", { managerNotified: true }], ["request_human_support", { handedOver: true }], ["remember_preference", { saved: true }]] as const)
+      ["report_late_arrival", { managerNotified: true }], ["request_human_support", { handedOver: true }], ["remember_preference", { saved: true }],
+      // A booking that may have committed (post-commit lookup failed) is uncertain, not "nothing changed" (Codex P2).
+      ["book_appointment", { executed: false, error: "service_unavailable" }]] as const)
       expect(() => parseStoreDialogue(wait, [...sources, { id: "tool-x", title, url: "", text: JSON.stringify(result) }], "你先不用回我", true, true))
         .toThrow("WAIT_AFTER_ACTION");
     // A lookup, a refused operation or a knowledge read changes nothing: waiting is still allowed.
-    for (const [title, result] of [["get_my_bookings", { bookings: [] }], ["book_appointment", { executed: false, error: "SLOT_FULL" }]] as const)
+    for (const [title, result] of [["get_my_bookings", { bookings: [] }], ["book_appointment", { executed: false, error: "SLOT_NOT_AVAILABLE" }]] as const)
       expect(parseStoreDialogue(wait, [...sources, { id: "tool-x", title, url: "", text: JSON.stringify(result) }], "你先不用回我", true, true)).toEqual({ wait: true });
   });
   it("is described to the model on LINE only, with the cases where it must still answer", async () => {

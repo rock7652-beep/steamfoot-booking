@@ -313,8 +313,11 @@ export function parseStoreDialogue(
     if (!waitOffered) throw Error("INVALID_TEXT");
     // Sending nothing is right only when nothing happened this turn: a booking change, a recorded need, a manager
     // notice, a handover or a saved/deleted memory is told to the customer (each tool's own success result).
+    // A write that cannot establish nothing changed (「service_unavailable」 after a booking may have committed) is
+    // told too: the shared uncertain-write classification (Codex P2).
     if (sources.some((s) => (STORE_AI_TOOL_NAMES as readonly string[]).includes(s.title)
-      && /"(?:executed|requestRecorded|managerNotified|handedOver|saved|deleted)":true/.test(s.text)))
+      && (/"(?:executed|requestRecorded|managerNotified|handedOver|saved|deleted)":true/.test(s.text)
+        || storeAiToolFact(s.title)?.(s.text)?.uncertain === true)))
       throw Error("WAIT_AFTER_ACTION");
     return { wait: true };
   }
