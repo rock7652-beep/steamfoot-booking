@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { normalizePhone } from "@/lib/normalize";
-import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
+import { resolveCentralMemberLineLoginChannelId, resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
 import type { TrialBookingChatLinkContext } from "./trial-booking-chat-link";
 import { isTrustedLineLinkSource } from "./line-link-trust";
 
@@ -17,13 +17,16 @@ export async function resolvePublicTrialLoginCustomer(input: {
 }) {
   const proof = input.entry.verifiedLogin;
   const phone = normalizePhone(input.phone);
-  if (!proof || input.entry.channel !== "LINE" || proof.channelId !== resolveCentralMemberLineLoginChannelId() ||
+  if (!proof || input.entry.channel !== "LINE" || !/^\d+$/.test(proof.channelId) ||
       !/^U[0-9a-f]{32}$/.test(proof.lineUserId) || !/^09\d{8}$/.test(phone) || !input.name.trim()) return { status: "conflict" as const };
   try {
     return await prisma.$transaction(async tx => {
       await tx.$queryRaw`SELECT id FROM "Store" WHERE id=${input.entry.storeId} FOR UPDATE`;
       const store = await tx.store.findUnique({ where: { id: input.entry.storeId }, select: { industryModule: true, slug: true } });
       if (store?.industryModule !== "STEAMFOOT" || !["zhubei", "hsinchu", "taichung"].includes(store.slug)) return { status: "conflict" as const };
+      // The central Login channel, or this store's own-Provider Login channel once switched on.
+      if (proof.channelId !== resolveCentralMemberLineLoginChannelId() &&
+          proof.channelId !== resolveStoreProviderLogin(store.slug)?.channelId) return { status: "conflict" as const };
       const entry = await tx.trialBookingLink.findFirst({ where: { id: input.entry.linkId,
         storeId: input.entry.storeId, channel: "LINE", consumedAt: null, expiresAt: { gt: new Date() } }, select: { id: true } });
       if (!entry) return { status: "conflict" as const };

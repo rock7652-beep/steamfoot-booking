@@ -17,18 +17,18 @@ import {
 import type { SlotAvailability } from "@/types";
 import { createLatestRequestGate } from "@/lib/latest-request-gate";
 import type { TrialNotificationSetup } from "@/server/services/trial-notification-binding";
-import { ZHUBEI_PUBLIC_TRIAL_LIFF_URL, resolvePublicTrialLiffConfig } from "@/lib/liff/public-trial-config";
+import { zhubeiPublicTrialLiffUrl, resolvePublicTrialLiffConfig } from "@/lib/liff/public-trial-config";
 import { BookingLineEntry } from "@/components/booking-line-entry";
 
 function DirectTrialLiffEntry() {
   useEffect(() => {
     // Enter through LINE's canonical LIFF URL, not initLiff on the public
     // marketing URL (which is outside the registered LIFF endpoint).
-    window.location.replace(ZHUBEI_PUBLIC_TRIAL_LIFF_URL);
+    window.location.replace(zhubeiPublicTrialLiffUrl());
   }, []);
   return <section className="mt-6 rounded-2xl border border-primary-100 bg-white p-6 text-center">
     <h2 className="text-xl font-bold text-earth-900">正在開啟體驗預約</h2>
-    <a href={ZHUBEI_PUBLIC_TRIAL_LIFF_URL} className="mt-4 inline-flex min-h-11 items-center text-primary-700 underline">未自動開啟？點此繼續</a>
+    <a href={zhubeiPublicTrialLiffUrl()} className="mt-4 inline-flex min-h-11 items-center text-primary-700 underline">未自動開啟？點此繼續</a>
   </section>;
 }
 

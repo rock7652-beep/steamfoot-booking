@@ -1,3 +1,5 @@
+import { resolveStoreProviderLogin } from "./central-member-config";
+
 /**
  * Public LINE identifiers are scoped to the public-trial bridges created in
  * the shared member-login channel. Each store still verifies that the LINE
@@ -11,8 +13,10 @@ export const SHARED_PUBLIC_TRIAL_LINE_LOGIN_CHANNEL_ID = "2010761154";
 export const ZHUBEI_PUBLIC_TRIAL_LINE_LOGIN_CHANNEL_ID =
   SHARED_PUBLIC_TRIAL_LINE_LOGIN_CHANNEL_ID;
 export const ZHUBEI_PUBLIC_TRIAL_LIFF_ID = "2010761154-i4DO3oFO";
-export const ZHUBEI_PUBLIC_TRIAL_LIFF_URL =
-  `https://liff.line.me/${ZHUBEI_PUBLIC_TRIAL_LIFF_ID}`;
+/** Zhubei's trial entry: the store-Provider trial LIFF once that login is switched on. */
+export function zhubeiPublicTrialLiffUrl(): string {
+  return `https://liff.line.me/${resolvePublicTrialLiffConfig("zhubei")!.liffId}`;
+}
 
 const PUBLIC_TRIAL_LIFF_ID_BY_STORE = {
   zhubei: ZHUBEI_PUBLIC_TRIAL_LIFF_ID,
@@ -28,6 +32,8 @@ export function resolvePublicTrialLiffConfig(storeSlug: string): {
 } | null {
   if (!(storeSlug in PUBLIC_TRIAL_LIFF_ID_BY_STORE)) return null;
   const slug = storeSlug as PublicTrialStoreSlug;
+  const providerLogin = resolveStoreProviderLogin(slug);
+  if (providerLogin) return { liffId: providerLogin.trialLiffId, lineLoginChannelId: providerLogin.channelId };
   return {
     liffId: PUBLIC_TRIAL_LIFF_ID_BY_STORE[slug],
     lineLoginChannelId: SHARED_PUBLIC_TRIAL_LINE_LOGIN_CHANNEL_ID,

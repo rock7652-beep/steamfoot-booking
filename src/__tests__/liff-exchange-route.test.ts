@@ -32,7 +32,10 @@ const mockCanOnboardBeauty = vi.fn();
 vi.mock("@/server/services/beauty-line-onboarding", () => ({
   canOnboardVerifiedBeautyMember: (...args: unknown[]) => mockCanOnboardBeauty(...args),
 }));
-vi.mock("@/lib/auth", () => ({ signIn: (...args: unknown[]) => mockSignIn(...args) }));
+const mockAuth = vi.hoisted(() => vi.fn(async (): Promise<{ user: { id: string } } | null> => null));
+const mockProviderLink = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => "not_applicable"));
+vi.mock("@/lib/auth", () => ({ signIn: (...args: unknown[]) => mockSignIn(...args), auth: mockAuth }));
+vi.mock("@/server/services/store-provider-login-link", () => ({ linkStoreProviderLoginFromSession: mockProviderLink }));
 vi.mock("@/server/services/verified-line-customer", () => ({
   resolveVerifiedLineCustomer: (...args: unknown[]) => mockResolveCustomer(...args),
 }));
@@ -121,6 +124,38 @@ describe("POST /api/liff/exchange", () => {
     const body = await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }))).json();
     expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, verifiedOk().lineUserId, verifiedOk().channelId);
     expect(body).toMatchObject({ status: "session_created" });
+  });
+  it("store-Provider login: joins an existing member only from this browser's own signed-in session", async () => {
+    vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-member1");
+    try {
+      mockModule.mockResolvedValue("steamfoot");
+      mockVerify.mockResolvedValue({ ...verifiedOk(), channelId: "2011147985" });
+      mockResolveStoreBySlug.mockResolvedValue(STORE);
+      mockAuth.mockResolvedValue({ user: { id: "member-user" } });
+      mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "member-user", name: "會員" });
+      mockProviderLink.mockResolvedValueOnce("linked");
+      const sameOrigin = new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
+        headers: { "Content-Type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) });
+      expect(await (await POST(sameOrigin)).json()).toMatchObject({ status: "session_created" });
+      expect(mockVerify).toHaveBeenCalledWith("tok", "2011147985");
+      expect(mockProviderLink).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, channelId: "2011147985", sessionUserId: "member-user" });
+
+      // A cross-site request never uses the session cookie as proof.
+      mockProviderLink.mockClear();
+      mockResolveCustomer.mockResolvedValue(null);
+      const crossSite = new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
+        headers: { "Content-Type": "application/json", "sec-fetch-site": "cross-site" }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) });
+      expect(await (await POST(crossSite)).json()).toMatchObject({ status: "need_onboarding" });
+      expect(mockProviderLink).not.toHaveBeenCalled();
+    } finally { vi.unstubAllEnvs(); mockAuth.mockResolvedValue(null); }
+  });
+  it("central-channel logins never use the store-Provider session join", async () => {
+    mockModule.mockResolvedValue("steamfoot");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    mockResolveCustomer.mockResolvedValue(null);
+    await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }));
+    expect(mockProviderLink).not.toHaveBeenCalled();
   });
   it("a chat link opened in the member area never changes a notification recipient (it can be forwarded)", async () => {
     mockModule.mockResolvedValue("steamfoot");

@@ -23,7 +23,9 @@ import { resolveStoreBySlug } from "@/lib/store-resolver";
  */
 
 import { z } from "zod";
-import { signIn } from "@/lib/auth";
+import { auth, signIn } from "@/lib/auth";
+import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
+import { linkStoreProviderLoginFromSession } from "@/server/services/store-provider-login-link";
 import { LineIdentityReviewError } from "@/server/services/line-identity-review";
 import { createLiffReviewDiagnostic } from "@/server/services/liff-review-diagnostic";
 import { canOnboardCentralLineAccountToCourse } from "@/server/services/course-line-onboarding";
@@ -175,6 +177,15 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
   let customer;
   try {
     customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
+    // Store-Provider login (new LINE id for an existing member): join it once to
+    // the member account this same browser is already signed in to.
+    if (!customer && verified.channelId === resolveStoreProviderLogin(store.slug)?.channelId && isSameOriginRequest(req)) {
+      const session = await auth().catch(() => null);
+      if (await linkStoreProviderLoginFromSession({ storeId: store.id, lineUserId: verified.lineUserId,
+        channelId: verified.channelId, sessionUserId: session?.user?.id }) === "linked") {
+        customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
+      }
+    }
     if (!customer && !context.config && context.identityProvider === "line" &&
         await getStoreIndustryModule(store.id) === "steamfoot") {
       const activation = await activateVerifiedNotificationMember({ storeId: store.id, lineUserId: verified.lineUserId });
@@ -307,4 +318,13 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
     },
     200
   );
+}
+
+/** The session cookie is used as proof only for the LIFF page's own request. */
+function isSameOriginRequest(req: Request): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site) return site === "same-origin";
+  const origin = req.headers.get("origin");
+  const host = req.headers.get("host");
+  return Boolean(origin && host && origin === `https://${host}`);
 }
