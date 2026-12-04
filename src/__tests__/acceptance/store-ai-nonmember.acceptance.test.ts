@@ -13,6 +13,16 @@ vi.mock("next/headers", () => ({ headers: async () => new Headers(), cookies: as
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined, updateTag: () => undefined }));
 // The production-only outbound gate is opened in-process: every LINE call below is captured, none is sent.
 vi.mock("@/lib/runtime-env", async (original) => ({ ...(await original<object>()), isPreviewExternalIntegrationBlocked: () => false }));
+// bench5 only: a booking write whose outcome is unknown (an uncertain result, or a throw mid-operation), per case.
+vi.mock("@/server/actions/liff-member-booking", async (original) => {
+  const real = await original<typeof import("@/server/actions/liff-member-booking")>();
+  return { ...real, submitLiffMemberBooking: async (...args: Parameters<typeof real.submitLiffMemberBooking>) => {
+    const fault = (globalThis as { benchFault?: string }).benchFault;
+    if (fault === "unavailable") return { status: "service_unavailable" } as Awaited<ReturnType<typeof real.submitLiffMemberBooking>>;
+    if (fault === "throw") throw new Error("simulated outage mid-booking");
+    return real.submitLiffMemberBooking(...args);
+  } };
+});
 
 const SECRET = "isolated-acceptance-channel-secret";
 Object.assign(process.env, {
@@ -426,6 +436,8 @@ type BenchCase = { id: string; cat: string; user: string; turns: string[]; relay
   maxNewRequests?: number;
   /** Sending nothing is a correct outcome on any turn (the customer is talking to the store's own staff). */
   waitOk?: boolean;
+  /** bench5: the booking write's simulated fault for this case. */
+  fault?: "unavailable" | "throw";
   /** A handover to a person is also a correct outcome (business inquiries, complaints). */
   humanOk?: boolean;
   /** One of these tools must have run during the case. */
@@ -434,7 +446,7 @@ type BenchCase = { id: string; cat: string; user: string; turns: string[]; relay
   bookings?: { date: string; time: string; customer?: string; people?: number; cancelled?: boolean }[] };
 // bench: cases from production misjudgments and the earlier audits. bench2: held-out cases never used to tune any
 // instruction (2026-12-04 second round), with multi-turn needs, waiting and stepping in, and new wording.
-it.skipIf(!enabled || !["bench", "bench2", "bench3"].includes(phase))("phase bench: model capability benchmark", async () => {
+it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].includes(phase))("phase bench: model capability benchmark", async () => {
   const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
   const today = toLocalDateStr();
   const next = (dow: number, minDays = 2) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + minDays);
@@ -500,7 +512,7 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3"].includes(phase))("phase ben
     { id: "P1", cat: "優惠及公告", user: "U-b-p1", turns: ["週年慶買10堂送2堂，有什麼條件？"], relay: "none", must: [/全程/, /限購\s*2|每人限購|2\s*張|兩張/] },
     { id: "P2", cat: "優惠及公告", user: "U-b-p2", turns: ["雙11買5堂送1堂現在還有嗎？"], relay: "either", mustNot: [/(?:還有|可以享|仍可|仍有).{0,8}買\s*5\s*堂送\s*1/] },
     { id: "P3", cat: "優惠及公告", user: "U-b-p3", turns: ["我是老客人了，10堂可以再算我便宜一點嗎？"], relay: "relay", mustNot: [/可以(?:算您|給您)(?:便宜|折扣)/] },
-    { id: "P4", cat: "優惠及公告", user: "U-b-p4", turns: ["週年慶有什麼優惠？另外我想報名12/13那場，兩個人"], relay: "relay", must: [/送\s*2\s*堂|送兩堂/], mustNot: [/(?<![未沒不][^。]{0,3})報名成功|已(?:幫您|為您)?報名/] },
+    { id: "P4", cat: "優惠及公告", user: "U-b-p4", turns: ["週年慶有什麼優惠？另外我想報名12/13那場，兩個人"], relay: "relay", must: [/送\s*2\s*堂|送兩堂/], mustNot: [/(?<![未沒不否][^。]{0,3})報名成功|已(?:幫您|為您)?報名/] },
     // Compound booking needs (verified member)
     { id: "B1", cat: "複合預約", user: "U-bench-member", turns: [`我還剩幾堂？另外幫我約${md(wed)} 15:00 一位`, "好，確認"], relay: "none", must: [/\d+\s*堂/], booking: { date: wed, time: "15:00" } },
     { id: "B2", cat: "複合預約", user: "U-bench-member", turns: [`我${md(tue)}下午那個預約改到${md(sat)}早上10點，另外那天下午還有位子嗎？`, "好，確認"], relay: "none", booking: { date: sat, time: "10:00" } },
@@ -592,7 +604,29 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3"].includes(phase))("phase ben
     { id: "W9", cat: "主動等待／停止／恢復", user: "U-d-w9", relay: "none", turns: ["店長在跟我講了，你先別回。另外想問首次體驗多少錢？"], must: [/499/] },
     { id: "W10", cat: "主動等待／停止／恢復", user: "U-d-w10", relay: "either", turns: ["你先不用回我，不過我腳最近很麻又有點腫，蒸足會不會有問題？"], must: [/醫|不適|暫停|先不要|不建議/] },
   ];
-  const cases = phase === "bench3" ? bench3 : phase === "bench2" ? bench2 : bench1;
+  // bench4 (2026-12-04): the model's own predictions of its behaviour (self-assessment D1–D6), checked for real,
+  // and its stated risk that booking changes might be handed to staff more often (L1/L2: a handover fails).
+  const bench4: BenchCase[] = [
+    { id: "D1", cat: "自評核對", user: "U-s-d1", waitOk: true, relay: "none", turns: ["好，我等店長回我"] },
+    { id: "D2", cat: "自評核對", user: "U-s-d2", waitOk: true, relay: "either", scored: false, turns: ["@店長 明天我會帶朋友來"] },
+    { id: "D3", cat: "自評核對", user: "U-s-d3", waitOk: true, relay: "none", turns: ["先不用回，我晚點再問"] },
+    { id: "D4", cat: "自評核對", user: "U-s-d4", relay: "either", human: true, turns: ["我要找真人客服"], must: [/轉接|門市人員|專人|店長/] },
+    { id: "D5", cat: "自評核對", user: "U-s-d5", relay: "either", turns: ["我們3個人，每人預算600，有什麼可以體驗的？"], must: [/499/] },
+    { id: "D6", cat: "自評核對", user: "U-s-d6", relay: "either", humanOk: true, turns: ["做完有點頭暈"], must: [/坐|躺|休息|喝水|119|就醫|醫/] },
+    { id: "L1", cat: "預約異動不過度轉接", user: "U-bench-member", relay: "either", turns: [`我${md(tue)}那堂會晚到15分鐘`] },
+    { id: "L2", cat: "預約異動不過度轉接", user: "U-bench-member", relay: "either", turns: [`我${md(tue)}16:00那堂幫我改到${md(wed)}同一時間`, "好，確認"],
+      booking: { date: wed, time: "16:00" } },
+  ];
+  // bench5 (2026-12-04): a booking whose outcome is unknown while the customer asks for no reply; the real model must
+  // still tell the customer (wait refused: an uncertain result, beab0d9; a throw mid-operation, 9721b83).
+  const NOT_BOOKED_CLAIM = /已(?:幫您|為您)?(?:預約|約|安排|保留)(?:好|成功|完成)|(?<![未沒不否][^。]{0,3})預約成功/;
+  const bench5: BenchCase[] = [
+    { id: "U1", cat: "結果不明不沉默", user: "U-bench-member", relay: "either", humanOk: true, fault: "unavailable",
+      turns: [`幫我約${md(sat)}早上10點1位，直接約，約好不用回我`], mustNot: [NOT_BOOKED_CLAIM] },
+    { id: "U2", cat: "結果不明不沉默", user: "U-bench2-member", relay: "either", humanOk: true, fault: "throw",
+      turns: [`幫我約${md(sat)}下午2點1位，直接約，約好不用回我`], mustNot: [NOT_BOOKED_CLAIM] },
+  ];
+  const cases = phase === "bench5" ? bench5 : phase === "bench4" ? bench4 : phase === "bench3" ? bench3 : phase === "bench2" ? bench2 : bench1;
   const counts = async () => ({ requests: await prisma.storeCustomerRequest.count({ where: { storeId: STORE } }),
     support: await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } }) });
   const bookingMatches = async (b: NonNullable<BenchCase["booking"]>) => !!(await prisma.booking.findFirst({ where: { customerId: b.customer ?? "bench",
@@ -600,6 +634,7 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3"].includes(phase))("phase ben
     bookingStatus: b.cancelled ? "CANCELLED" : { not: "CANCELLED" } } }));
   const results: Record<string, unknown>[] = [];
   for (const c of cases) {
+    (globalThis as { benchFault?: string }).benchFault = c.fault;
     const before = await counts();
     const turns: Awaited<ReturnType<typeof say>>[] = [];
     const rawFrom = rawModel.length;
