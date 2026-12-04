@@ -1,0 +1,114 @@
+{
+  "bytes": 1416,
+  "altTextUtf16": 161,
+  "card": {
+    "type": "flex",
+    "altText": "暖暖蒸足 竹北店｜📊 AI 數位店長日報｜12/4（五）｜■ 昨日營運（12/3）・營收 NT$12,300｜服務 9 人次・■ 今日營運（12/4）・預約 7 筆（8 人）・可預約 4 個時段・剩 10 位：10:00、13:00、15:00、18:00・■ 優先待辦・目前無待處理事項・資料統計：12/4 09:00",
+    "contents": {
+      "type": "bubble",
+      "styles": {
+        "body": {
+          "backgroundColor": "#FFFFFF",
+          "separator": true,
+          "separatorColor": "#C4A45C"
+        },
+        "footer": {
+          "backgroundColor": "#FAF8F2"
+        }
+      },
+      "header": {
+        "type": "box",
+        "layout": "vertical",
+        "paddingAll": "16px",
+        "spacing": "sm",
+        "backgroundColor": "#153F33",
+        "contents": [
+          {
+            "type": "text",
+            "text": "📊 AI 數位店長日報｜12/4（五）",
+            "color": "#FFFFFF",
+            "weight": "bold",
+            "size": "lg",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "暖暖蒸足 竹北店",
+            "color": "#E7EDE8",
+            "size": "sm",
+            "wrap": true
+          }
+        ]
+      },
+      "body": {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "昨日營運（12/3）",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "營收 NT$12,300｜服務 9 人次",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "今日營運（12/4）",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "預約 7 筆（8 人）",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "可預約 4 個時段・剩 10 位：10:00、13:00、15:00、18:00",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "優先待辦",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "目前無待處理事項",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "資料統計：12/4 09:00",
+            "color": "#666666",
+            "size": "xs",
+            "wrap": true,
+            "margin": "xl"
+          }
+        ]
+      }
+    }
+  }
+}

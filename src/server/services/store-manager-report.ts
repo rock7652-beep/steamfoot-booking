@@ -1,46 +1,65 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { STALE_REQUEST_HOURS } from "@/lib/store-notice-requests";
-import { addTaiwanDuration, dayRange, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
+import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { REVENUE_NET_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
+import type { CustomerRequestCategory } from "@/lib/customer-request-categories";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { computeDaySlots } from "./day-slot-availability";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
+import { readCashbookRevenue } from "@/server/queries/cashbook-revenue";
 import { STORE_AI_WORK_LABELS, type StoreAiWork } from "./store-ai-tool-facts";
 import { checkPermission, type PermissionCode } from "@/lib/permissions";
 import type { UserRole } from "@prisma/client";
 
 /**
- * AI 數位店長 1.0 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily operations
- * report in the existing daily action digest. Every number comes from one query over existing records with the
- * same definitions as the back office (revenue as the dashboard's revenue card, visits as completed bookings), and
- * each attention item quotes its own number; nothing is estimated, written or decided for the manager.
+ * AI 數位店長日報 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily report. Every number
+ * and every next step comes from existing records and fixed rules (no model call: the report is sent the same when the
+ * AI service is down). Revenue uses the 營運報表 definition; open slots come from the customer booking engine; the
+ * store's own business-hours settings say whether a day was a day off. A value that could not be read is shown as
+ * unavailable, never as zero, and a day whose rule cannot be confirmed is never labelled.
  */
 export const EXPIRING_PLAN_DAYS = 7;
-/** A long list shows its priority items and its total; the rest is in the back office (查看待辦). */
-const LIST_LIMIT = 3;
-const SUMMARY_CHARS = 18;
+/** A short list is shown whole; a longer one shows this many and says what the rest are (查看待辦 has them all). */
+const LIST_FULL = 6;
+const LIST_SHOWN = 5;
+const SLOT_TIMES_SHOWN = 8;
 
-export type ReportRequestItem = { name: string; summary: string; status: "PENDING" | "IN_PROGRESS"; stale: boolean };
-export type ReportPlanItem = { name: string; plan: string; remaining: number; expiry: string };
-/** The daily to-do digest's own counts, merged into the report for recipients who also receive the digest. */
-export type ReportTodo = { pendingPayment: number; incompleteService: number; waitingSupport: number; waitingSupportNames: string[]; course?: boolean };
+export type DayKind = "open" | "closed" | "training" | "special" | "unknown";
+export type ReportRequestItem = { name: string; summary: string; status: "PENDING" | "IN_PROGRESS"; stale: boolean;
+  category?: CustomerRequestCategory | string; preferredDate?: string | null; customerId?: string | null; since?: string };
+/** A customer whose last AI turn was not answered: who, and what they were after (from the tools the turn used; the log
+ * keeps no message text). need is a fixed code, worded by unresolvedNeed. */
+export type ReportUnresolvedItem = { name: string | null; need: UnresolvedNeed; since?: string };
+export type UnresolvedNeed = "support" | "booking" | "change" | "plan" | "relay" | "info" | "image" | "unknown";
+export type ReportPlanItem = { name: string; plan: string; total?: number; remaining: number; booked?: number; expiry: string };
+/** The daily to-do digest's own counts (and, for the report, who they are), merged for recipients who also receive the digest. */
+export type ReportTodo = { pendingPayment: number; incompleteService: number; waitingSupport: number; waitingSupportNames: string[]; course?: boolean;
+  payments?: { name: string; customerId: string | null; amount: number; method: string; since: string }[];
+  services?: { name: string; slotTime: string; people: number }[];
+  support?: { name: string; since: string | null }[] };
 
 export type StoreManagerReport = {
-  yesterday: { date: string; revenue: number; visits: number };
-  /** openSlots is null when availability could not be read (never shown as zero); closed: the store's own 公休 rule. */
-  today: { date: string; bookings: number; people: number; openSlots: number | null; nextOpenSlots: string[]; closed?: boolean };
-  /** open = pending + inProgress; created: new in the last 24 hours; closedYesterday by outcome; items: priority order. */
-  requests: { open: number; stale: number; pending?: number; inProgress?: number; created?: number;
+  /** revenue / visits are null when they could not be read (never shown as zero); day: the store's own rule for that day. */
+  yesterday: { date: string; revenue: number | null; visits: number | null; day?: DayKind };
+  /** openSlots / seats are null when availability could not be read; closed: the store's own 公休 rule for today. */
+  today: { date: string; bookings: number | null; people: number | null; openSlots: number | null; seats?: number | null; nextOpenSlots: string[]; closed?: boolean };
+  /** open = pending + inProgress (null: unreadable); created: received in the last 24 hours; items: priority order. */
+  requests: { open: number | null; stale: number; pending?: number; inProgress?: number; created?: number;
     closedYesterday?: { handled: number; dismissed: number }; items?: ReportRequestItem[] };
-  expiringPlans: { count: number; earliest: string | null; items?: ReportPlanItem[] };
-  /** answered: validated answers the customer actually received; undelivered: replies LINE did not deliver. */
-  ai: { turns: number; answered: number; undelivered: number; images: number; completed: Partial<Record<StoreAiWork, number>> };
+  /** count: members whose plan expires within 7 days with sessions not yet booked (null: unreadable). */
+  expiringPlans: { count: number | null; earliest?: string | null; items?: ReportPlanItem[] };
+  /** answered: validated answers the customer actually received; unresolved: customers whose last AI turn was not answered
+   * and who left no open request (names only when the store already knows them). */
+  ai: { turns: number; answered: number; undelivered: number; images: number; completed: Partial<Record<StoreAiWork, number>>;
+    unresolved?: { count: number; names: string[]; items?: ReportUnresolvedItem[] } } | null;
   attention: string[];
   todo?: ReportTodo;
+  /** When the numbers were read (Taiwan time, YYYY-MM-DD HH:mm). */
+  generatedAt?: string;
 };
 
 /** Only stores whose store AI is live (the store manager is part of the AI product); others keep the digest as is. */
@@ -52,103 +71,175 @@ export async function storeManagerReportEnabled(storeId: string, database = pris
 
 /** A customer- or staff-entered value (name, request, plan) on one line: an embedded line break could otherwise
  * pose as a section heading or the footer and break per-section redaction (Codex P1). */
-const oneLine = (text: string) => text.replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, " ").trim();
-const short = (text: string) => { const chars = Array.from(text.replace(/\s+/g, " ").trim()); return chars.length > SUMMARY_CHARS ? `${chars.slice(0, SUMMARY_CHARS).join("")}…` : chars.join(""); };
+const oneLine = (text: string) => text.replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+const num = (value: bigint | number | null | undefined) => Number(value ?? 0);
+
+/**
+ * Whether the day was a store day off by the store's own settings. A dated special day (公休／進修／特殊營業) is a record
+ * of that date; the weekly rule only describes the day when it has not been changed since. Missing settings, a weekly
+ * rule edited afterwards or an unreadable rule are "unknown" and never labelled.
+ */
+async function storeDayKind(storeId: string, date: string, database: typeof prisma): Promise<DayKind> {
+  const ctx = await loadDayBusinessHoursContext(storeId, date, database);
+  const base = ctx.baseRule;
+  // Slot exceptions that open a closed day make it a special business day.
+  const opened = base.closed && !ctx.rule.closed;
+  if (base.source === "special") return base.status === "training" ? (opened ? "special" : "training") : base.status === "closed" ? (opened ? "special" : "closed") : "special";
+  if (base.source !== "weekly") return "unknown";
+  const row = await database.businessHours.findFirst({ where: { storeId, dayOfWeek: ctx.dateObj.getUTCDay() }, select: { updatedAt: true } });
+  if (!row || row.updatedAt.getTime() > dayRange(date).end.getTime()) return "unknown";
+  return base.status === "closed" ? (opened ? "special" : "closed") : "open";
+}
+
+/**
+ * Net revenue of one day with the 營運報表 definition (getSteamfootRevenueReport): valid transactions by their business
+ * date (refunds are negative) plus cashbook revenue (other income and retail, less generated sales reversals) by entry date.
+ */
+async function dayNetRevenue(storeId: string, date: string, database: typeof prisma) {
+  const range = dayRange(date), day = parseTaiwanDateToDbDate(date);
+  const [tx, cash] = await Promise.all([
+    database.transaction.aggregate({ where: { storeId, status: REVENUE_VALID_STATUS, transactionType: { in: [...REVENUE_NET_TYPES] },
+      transactionDate: { gte: range.start, lte: range.end } }, _sum: { amount: true } }),
+    readCashbookRevenue(database, { storeId, entryDate: { gte: day, lte: day } }),
+  ]);
+  return Number(tx._sum.amount ?? 0) + cash.retail + cash.otherIncome - cash.cashbookRefund;
+}
+
+/** What an unanswered customer was after, from the tools their last turn called (first match wins); codes only. */
+export function unresolvedNeedOf(tools: unknown, image: boolean | null): UnresolvedNeed {
+  const names = new Set(Array.isArray(tools) ? tools.map((t) => (t && typeof t === "object" ? String((t as { name?: unknown }).name ?? "") : "")) : []);
+  const any = (...n: string[]) => n.some((x) => names.has(x));
+  if (any("request_human_support")) return "support";
+  if (any("reschedule_booking", "cancel_booking", "request_booking_change", "get_my_bookings", "get_my_course_bookings")) return "change";
+  if (any("book_appointment", "get_available_slots", "get_course_schedule")) return "booking";
+  if (any("get_my_entitlements", "get_my_course_balance")) return "plan";
+  if (any("relay_customer_request")) return "relay";
+  if (any("get_store_knowledge")) return "info";
+  return image ? "image" : "unknown";
+}
 
 export async function buildStoreManagerReport(storeId: string, now = new Date(), database = prisma, todo?: ReportTodo): Promise<StoreManagerReport> {
   const today = toLocalDateStr(now);
   const yesterday = addTaiwanDuration(today, -1, "DAY");
   const y = dayRange(yesterday);
   const staleBefore = new Date(now.getTime() - STALE_REQUEST_HOURS * 3_600_000);
+  const todayDb = parseTaiwanDateToDbDate(today);
   const expiringTo = parseTaiwanDateToDbDate(addTaiwanDuration(today, EXPIRING_PLAN_DAYS, "DAY"));
-  const [revenue, visits, todayAgg, slots, closed, openRequests, [closedYesterday], [expiring], expiringRows, [ai], completedRows] = await Promise.all([
-    // Same definition as the dashboard's revenue card (net of refunds, successful transactions).
-    database.transaction.aggregate({ where: { storeId, createdAt: { gte: y.start, lte: y.end }, transactionType: { in: [...REVENUE_NET_TYPES] },
-      status: REVENUE_VALID_STATUS }, _sum: { amount: true } }),
-    database.booking.aggregate({ where: { storeId, bookingDate: parseTaiwanDateToDbDate(yesterday), bookingStatus: "COMPLETED" }, _sum: { people: true } }),
-    database.booking.aggregate({ where: { storeId, bookingDate: parseTaiwanDateToDbDate(today), bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
-      _count: { id: true }, _sum: { people: true } }),
-    // A failed availability read is reported as unavailable, not as zero open slots (Codex P2).
-    computeDaySlots(storeId, today, { customer: true, allowPast: false }).then((r) => r.slots.filter((s) => s.available > 0)).catch((error) => {
-      console.error("[StoreManagerReport] availability unavailable", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
-      return null;
-    }),
+  // Each part is read on its own: one failed read is shown as unavailable and never stops the rest of the report.
+  const safe = <T,>(part: string, run: () => Promise<T>): Promise<T | null> => run().catch((error) => {
+    console.error("[StoreManagerReport] read failed", { storeId, part, error: error instanceof Error ? error.message : "Unknown error" });
+    return null;
+  });
+  type RequestRow = { displayName: string | null; summary: string; status: string; createdAt: Date; category: string; preferredDate: string | null; customerId: string | null };
+  const [revenue, visits, day, todayAgg, slots, closed, openRequests, closedYesterday, expiring, ai, completedRows, unresolved] = await Promise.all([
+    safe("revenue", () => dayNetRevenue(storeId, yesterday, database)),
+    safe("visits", () => database.booking.aggregate({ where: { storeId, bookingDate: parseTaiwanDateToDbDate(yesterday), bookingStatus: "COMPLETED" }, _sum: { people: true } })
+      .then((r) => r._sum.people ?? 0)),
+    safe("yesterday-rule", () => storeDayKind(storeId, yesterday, database)),
+    safe("today-bookings", () => database.booking.aggregate({ where: { storeId, bookingDate: todayDb, bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
+      _count: { id: true }, _sum: { people: true } })),
+    // The customer booking engine itself: the same open slots and remaining places a customer sees right now.
+    safe("availability", () => computeDaySlots(storeId, today, { customer: true, allowPast: false }).then((r) => r.slots.filter((s) => s.available > 0))),
     // 今日公休 only from a confirmed rule for today (a special closed day or the weekly day off). Missing business
     // hours, a training day or an unreadable rule are never shown as 公休.
-    loadDayBusinessHoursContext(storeId, today).then((ctx) => ctx.rule.status === "closed" && ctx.rule.source !== "none").catch(() => false),
-    // Every open request is counted in the database (Codex P2); only the listed few are read: within each status the
-    // oldest come first, which also puts overdue ones first.
-    Promise.all([
+    loadDayBusinessHoursContext(storeId, today, database).then((ctx) => ctx.rule.status === "closed" && ctx.rule.source !== "none").catch(() => false),
+    // Every open request is counted in the database (Codex P2); only the listed few are read, oldest first per status.
+    safe("requests", () => Promise.all([
       database.storeCustomerRequest.count({ where: { storeId, status: "PENDING" } }),
       database.storeCustomerRequest.count({ where: { storeId, status: "IN_PROGRESS" } }),
       database.storeCustomerRequest.count({ where: { storeId, status: { in: ["PENDING", "IN_PROGRESS"] }, createdAt: { lt: staleBefore } } }),
       // 近 24 小時新增 counts every request received in the window, including ones already closed (Codex P2).
       database.storeCustomerRequest.count({ where: { storeId, createdAt: { gte: staleBefore } } }),
       ...(["PENDING", "IN_PROGRESS"] as const).map((status) => database.storeCustomerRequest.findMany({ where: { storeId, status },
-        select: { displayName: true, summary: true, status: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: LIST_LIMIT })),
-    ]),
+        select: { displayName: true, summary: true, status: true, createdAt: true, category: true, preferredDate: true, customerId: true },
+        orderBy: { createdAt: "asc" }, take: LIST_FULL })),
+    ]) as Promise<[number, number, number, number, RequestRow[], RequestRow[]]>),
     // Every request closed yesterday, split by the outcome of its latest closing (as customerRequestOutcome reads it:
     // no recorded outcome is 已處理), aggregated in the database over all rows (Codex P2).
-    database.$queryRaw<{ total: bigint | number; dismissed: bigint | number }[]>`
+    safe("closed-requests", () => database.$queryRaw<{ total: bigint | number; dismissed: bigint | number }[]>`
       SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE (
         SELECT e->>'outcome' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.history) = 'array' THEN r.history ELSE '[]'::jsonb END) WITH ORDINALITY AS h(e, i)
         WHERE e->>'kind' = 'status' AND e->>'to' = 'DONE' ORDER BY i DESC LIMIT 1) = 'DISMISSED') AS dismissed
       FROM public."StoreCustomerRequest" r
-      WHERE r."storeId" = ${storeId} AND r.status = 'DONE' AND r."statusChangedAt" >= ${y.start} AND r."statusChangedAt" <= ${y.end}`,
-    // Totals are aggregated in the database over every matching row, never from a capped sample (Codex P2).
-    database.$queryRaw<{ members: bigint | number; earliest: Date | null }[]>`
-      SELECT COUNT(DISTINCT "customerId") AS members, MIN("expiryDate") AS earliest FROM public."CustomerPlanWallet"
-      WHERE "storeId" = ${storeId} AND status = 'ACTIVE' AND "remainingSessions" > 0
-        AND "expiryDate" >= ${parseTaiwanDateToDbDate(today)} AND "expiryDate" <= ${expiringTo}`,
-    // One line per member (their earliest-expiring plan), so the listed names and the member total agree (Codex P2).
-    database.$queryRaw<{ name: string; plan: string | null; remaining: number; expiry: Date }[]>`
-      SELECT x.name, x.plan, x.remaining, x.expiry FROM (
-        SELECT DISTINCT ON (w."customerId") c.name, p.name AS plan, w."remainingSessions" AS remaining, w."expiryDate" AS expiry
+      WHERE r."storeId" = ${storeId} AND r.status = 'DONE' AND r."statusChangedAt" >= ${y.start} AND r."statusChangedAt" <= ${y.end}`.then((rows) => rows[0])),
+    // One line per member (their earliest-expiring plan that still has sessions not yet booked), with the member total
+    // over every matching row (Codex P2). Sessions already covered by upcoming bookings need no follow-up.
+    // Booked sessions are the wallet's own RESERVED sessions on upcoming bookings: a booking for several people can draw
+    // on several wallets, so its primary wallet is not where all of them came from (Codex P2). A booking with no session
+    // rows (made before per-session records) still counts its people against its wallet.
+    safe("expiring-plans", () => database.$queryRaw<{ name: string; plan: string | null; total: number; remaining: number; booked: number; expiry: Date; members: bigint | number }[]>`
+      SELECT x.name, x.plan, x.total, x.remaining, x.booked, x.expiry, COUNT(*) OVER () AS members FROM (
+        SELECT DISTINCT ON (w."customerId") c.name, p.name AS plan, w."totalSessions" AS total, w."remainingSessions" AS remaining,
+          w."expiryDate" AS expiry, b.booked
         FROM public."CustomerPlanWallet" w JOIN public."Customer" c ON c.id = w."customerId" LEFT JOIN public."ServicePlan" p ON p.id = w."planId"
-        WHERE w."storeId" = ${storeId} AND w.status = 'ACTIVE' AND w."remainingSessions" > 0
-          AND w."expiryDate" >= ${parseTaiwanDateToDbDate(today)} AND w."expiryDate" <= ${expiringTo}
+        CROSS JOIN LATERAL (SELECT (
+            (SELECT COUNT(*) FROM public."WalletSession" ws JOIN public."Booking" k ON k.id = ws."bookingId"
+              WHERE ws."walletId" = w.id AND ws.status = 'RESERVED' AND k."storeId" = w."storeId" AND k."bookingDate" >= ${todayDb}
+                AND k."bookingStatus" IN ('PENDING', 'CONFIRMED') AND k."isMakeup" = false)
+            + (SELECT COALESCE(SUM(k.people), 0) FROM public."Booking" k
+              WHERE k."customerPlanWalletId" = w.id AND k."storeId" = w."storeId" AND k."bookingDate" >= ${todayDb}
+                AND k."bookingStatus" IN ('PENDING', 'CONFIRMED') AND k."isMakeup" = false
+                AND NOT EXISTS (SELECT 1 FROM public."WalletSession" l WHERE l."bookingId" = k.id))
+          )::int AS booked) b
+        WHERE w."storeId" = ${storeId} AND w.status = 'ACTIVE' AND w."remainingSessions" > b.booked
+          AND w."expiryDate" >= ${todayDb} AND w."expiryDate" <= ${expiringTo}
         ORDER BY w."customerId", w."expiryDate", w."remainingSessions") x
-      ORDER BY x.expiry, x.remaining, x.name LIMIT ${LIST_LIMIT}`,
-    // A reply LINE did not deliver is not service the customer received (Codex P2); completed store work is counted
-    // separately, from the work itself.
-    database.$queryRaw<{ turns: bigint | number; answered: bigint | number; undelivered: bigint | number; images: bigint | number }[]>`
+      ORDER BY x.expiry, x.remaining, x.name LIMIT ${LIST_FULL}`),
+    // A reply LINE did not deliver is not service the customer received (Codex P2).
+    safe("ai", () => database.$queryRaw<{ turns: bigint | number; answered: bigint | number; undelivered: bigint | number; images: bigint | number }[]>`
       SELECT COUNT(*) AS turns,
         COUNT(*) FILTER (WHERE outcome = 'ANSWER' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false') AS answered,
         COUNT(*) FILTER (WHERE diagnostics->>'delivered' = 'false') AS undelivered,
         COUNT(*) FILTER (WHERE diagnostics->>'image' = 'true') AS images
-      FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${y.end}`,
-    database.$queryRaw<{ work: string; total: bigint | number }[]>`
+      FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${y.end}`.then((rows) => rows[0])),
+    // Completed store work is counted from the work itself (each tool's own success result).
+    safe("ai-work", () => database.$queryRaw<{ work: string; total: bigint | number }[]>`
       SELECT c.key AS work, SUM(CASE WHEN jsonb_typeof(c.value) = 'number' THEN (c.value)::numeric ELSE 0 END) AS total
       FROM public."StoreAiTrialLog" l, jsonb_each(CASE WHEN jsonb_typeof(l.diagnostics->'completed') = 'object' THEN l.diagnostics->'completed' ELSE '{}'::jsonb END) c
       WHERE l."storeId" = ${storeId} AND l.channel = 'LINE' AND l."createdAt" >= ${y.start} AND l."createdAt" <= ${y.end}
-      GROUP BY c.key`,
+      GROUP BY c.key`),
+    // Customers whose conversation since yesterday ended on a turn the AI could not answer, and who have no open request
+    // (an open request is already a to-do). The log keeps no message text, so the report can only say who to look at.
+    safe("ai-unresolved", () => database.$queryRaw<{ requester: string; name: string | null; tools: unknown; image: boolean | null; at: Date }[]>`
+      SELECT t.requester, t.tools, t.image, t.at, (SELECT r."displayName" FROM public."StoreCustomerRequest" r WHERE r."storeId" = ${storeId} AND r."requesterKey" = t.requester
+          AND r."displayName" IS NOT NULL ORDER BY r."createdAt" DESC LIMIT 1) AS name
+      FROM (SELECT DISTINCT ON (diagnostics->>'requester') diagnostics->>'requester' AS requester, outcome, diagnostics->'tools' AS tools,
+          diagnostics ? 'image' OR diagnostics ? 'imageKind' AS image, "createdAt" AS at
+        FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${now}
+          AND diagnostics ? 'requester' AND outcome <> 'PENDING'
+        ORDER BY diagnostics->>'requester', "createdAt" DESC) t
+      WHERE t.outcome <> 'ANSWER' AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
+        AND o."requesterKey" = t.requester AND o.status IN ('PENDING', 'IN_PROGRESS'))
+      ORDER BY t.at LIMIT 50`),
   ]);
   const completed: Partial<Record<StoreAiWork, number>> = {};
-  for (const row of completedRows)
-    if (row.work in STORE_AI_WORK_LABELS && Number(row.total) > 0) completed[row.work as StoreAiWork] = Number(row.total);
-  const [pending, inProgress, stale, created, pendingRows, inProgressRows] = openRequests as [number, number, number, number,
-    { displayName: string | null; summary: string; status: string; createdAt: Date }[], { displayName: string | null; summary: string; status: string; createdAt: Date }[]];
+  for (const row of completedRows ?? [])
+    if (row.work in STORE_AI_WORK_LABELS && num(row.total) > 0) completed[row.work as StoreAiWork] = num(row.total);
   const isStale = (r: { createdAt: Date }) => r.createdAt.getTime() < staleBefore.getTime();
-  // Priority: overdue first, then 待處理 before 處理中, oldest first within each.
-  const rank = (r: { status: string; createdAt: Date }) => (isStale(r) ? 0 : 2) + (r.status === "PENDING" ? 0 : 1);
-  const prioritized = [...pendingRows, ...inProgressRows].sort((a, b) => rank(a) - rank(b) || a.createdAt.getTime() - b.createdAt.getTime());
-  const dismissed = Number(closedYesterday?.dismissed ?? 0);
+  const [pending, inProgress, stale, created, pendingRows, inProgressRows] = openRequests ?? [0, 0, 0, 0, [], []];
+  const requestRows = [...pendingRows, ...inProgressRows];
+  const dismissed = num(closedYesterday?.dismissed);
+  const names = (unresolved ?? []).map((u) => u.name).filter((n): n is string => !!n);
   const report: StoreManagerReport = {
-    yesterday: { date: yesterday, revenue: Number(revenue._sum.amount ?? 0), visits: visits._sum.people ?? 0 },
-    today: { date: today, bookings: todayAgg._count.id, people: todayAgg._sum.people ?? 0, openSlots: slots ? slots.length : null,
-      nextOpenSlots: (slots ?? []).slice(0, 3).map((s) => s.startTime), closed },
+    yesterday: { date: yesterday, revenue, visits, day: day ?? "unknown" },
+    today: { date: today, bookings: todayAgg ? todayAgg._count.id : null, people: todayAgg ? todayAgg._sum.people ?? 0 : null,
+      openSlots: slots ? slots.length : null, seats: slots ? slots.reduce((n, s) => n + s.available, 0) : null,
+      nextOpenSlots: (slots ?? []).map((s) => s.startTime), closed },
     requests: {
-      open: pending + inProgress, stale, pending, inProgress, created,
-      closedYesterday: { handled: Number(closedYesterday?.total ?? 0) - dismissed, dismissed },
-      items: prioritized.slice(0, LIST_LIMIT).map((r) => ({ name: r.displayName ?? "LINE 顧客", summary: short(r.summary),
-        status: r.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING", stale: isStale(r) })),
+      open: openRequests ? pending + inProgress : null, stale, pending, inProgress, created,
+      closedYesterday: { handled: num(closedYesterday?.total) - dismissed, dismissed },
+      items: requestRows.map((r) => ({ name: r.displayName ?? "LINE 顧客", summary: r.summary, status: r.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING",
+        stale: isStale(r), category: r.category, preferredDate: r.preferredDate, customerId: r.customerId, since: r.createdAt.toISOString() })),
     },
-    expiringPlans: { count: Number(expiring?.members ?? 0), earliest: expiring?.earliest ? expiring.earliest.toISOString().slice(0, 10) : null,
-      items: expiringRows.map((w) => ({ name: w.name, plan: w.plan ?? "方案", remaining: Number(w.remaining),
+    expiringPlans: { count: expiring ? num(expiring[0]?.members) : null,
+      items: (expiring ?? []).map((w) => ({ name: w.name, plan: w.plan ?? "方案", total: num(w.total), remaining: num(w.remaining), booked: num(w.booked),
         expiry: w.expiry.toISOString().slice(0, 10) })) },
-    ai: { turns: Number(ai?.turns ?? 0), answered: Number(ai?.answered ?? 0), undelivered: Number(ai?.undelivered ?? 0), images: Number(ai?.images ?? 0), completed },
+    ai: ai && completedRows ? { turns: num(ai.turns), answered: num(ai.answered), undelivered: num(ai.undelivered), images: num(ai.images), completed,
+      unresolved: { count: unresolved?.length ?? 0, names: [...new Set(names)],
+        items: (unresolved ?? []).map((u) => ({ name: u.name, need: unresolvedNeedOf(u.tools, u.image), since: u.at.toISOString() })) } } : null,
     attention: [],
     ...(todo ? { todo } : {}),
+    generatedAt: formatTWDateTime(now),
   };
   report.attention = attentionItems(report);
   return report;
@@ -163,26 +254,19 @@ const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8,
  *   management feature (the card is masked for every other role);
  * - bookings, open slots and customer requests: booking.read (bookings, and the reminder center's customer requests);
  * - expiring plans: wallet.read with the plan management feature;
- * - the AI butler's results: business_hours.manage (the AI butler settings page).
+ * - the AI butler's results: business_hours.manage (the AI butler settings page);
+ * - who a pending payment is from and its amount: transaction.read (otherwise the digest's count only).
  */
-export type ReportView = { revenue: boolean; bookings: boolean; plans: boolean; ai: boolean };
-type ReportSection = keyof ReportView;
-type Attention = { section: ReportSection; text: string };
+export type ReportView = { revenue: boolean; bookings: boolean; plans: boolean; ai: boolean; payments?: boolean };
+type ReportSection = "revenue" | "bookings" | "plans" | "ai";
 
-/**
- * Facts worth the manager's attention that no section already lists, each with its own number (rules written once,
- * no invented conclusions). Overdue requests and expiring plans are shown by name in their own sections.
- */
+/** Facts worth the manager's attention that no section already lists, each with its own number. */
 export function attentionItems(r: StoreManagerReport, view: ReportView = FULL_VIEW): string[] {
-  const items: Attention[] = [];
-  if (!r.today.closed && r.today.bookings === 0 && r.today.openSlots !== null && r.today.openSlots > 0)
-    items.push({ section: "bookings", text: `今天目前沒有待到店預約，仍有 ${r.today.openSlots} 個可預約時段` });
-  if (r.ai.undelivered > 0) items.push({ section: "ai", text: `昨天有 ${r.ai.undelivered} 則 AI 回覆未能送達顧客` });
-  const unanswered = r.ai.turns - r.ai.answered - r.ai.undelivered;
-  if (unanswered > 0) items.push({ section: "ai", text: `昨天有 ${unanswered} 輪 AI 對話未完整回答，建議查看對話紀錄` });
-  return items.filter((item) => view[item.section]).map((item) => item.text).slice(0, 4);
+  const items: { section: ReportSection; text: string }[] = [];
+  if (r.ai && r.ai.undelivered > 0) items.push({ section: "ai", text: `昨天有 ${r.ai.undelivered} 則 AI 回覆未能送達顧客` });
+  return items.filter((item) => view[item.section]).map((item) => item.text);
 }
-const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: true };
+const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: true, payments: true };
 
 /**
  * AI 數位店長日報 follows the person who turned it on for this recipient (staffId = 開啟者). Their identity and current
@@ -205,10 +289,10 @@ export async function staffReportView(storeId: string, staff: { id: string | nul
     can("transaction.read"), can("booking.read"), can("wallet.read"), can("business_hours.manage"),
     hasStoreFeature(storeId, FEATURES.TRANSACTION_MANAGEMENT).catch(() => false), hasStoreFeature(storeId, FEATURES.PLAN_MANAGEMENT).catch(() => false),
   ]);
-  return { revenue: (role === "OWNER" || role === "ADMIN") && transactions && txFeature, bookings, plans: wallets && planFeature, ai: settings };
+  return { revenue: (role === "OWNER" || role === "ADMIN") && transactions && txFeature, bookings, plans: wallets && planFeature, ai: settings, payments: transactions };
 }
 
-const money = (n: number) => `NT$${Math.round(n).toLocaleString("en-US")}`;
+const money = (n: number) => `${n < 0 ? "-" : ""}NT$${Math.abs(Math.round(n)).toLocaleString("en-US")}`;
 const WEEKDAY = ["日", "一", "二", "三", "四", "五", "六"];
 const weekday = (date: string) => WEEKDAY[new Date(`${date}T00:00:00Z`).getUTCDay()];
 
@@ -217,61 +301,244 @@ export const REPORT_HEADER = "📊 AI 數位店長日報";
 export const REPORT_SECTIONS = {
   yesterday: "■ 昨日營運", today: "■ 今日營運", todo: "■ 優先待辦", requests: "■ 顧客需求", care: "■ 顧客關懷", ai: "■ AI 工作成果",
 } as const;
-const TODO_LINE = /^・(待確認付款|昨日未完成服務|昨日待處理出席|尚未接手客服)/;
+/** A line under an item that says what to do next (the shared LINE card indents it under the item). */
+export const NEXT_STEP = "→ ";
+export const REPORT_FOOTER = "資料統計：";
+const NO_TODO = "目前無待處理事項";
+const STALE = `（超過 ${STALE_REQUEST_HOURS} 小時）`;
 
-function todoLines(todo: ReportTodo) {
-  const lines: string[] = [];
-  if (todo.pendingPayment > 0) lines.push(`・待確認付款 ${todo.pendingPayment} 筆`);
-  if (todo.incompleteService > 0) lines.push(todo.course ? `・昨日待處理出席 ${todo.incompleteService} 人次` : `・昨日未完成服務 ${todo.incompleteService} 筆`);
-  if (todo.waitingSupport > 0) {
-    const names = todo.waitingSupportNames.slice(0, LIST_LIMIT).map(oneLine);
-    lines.push(`・尚未接手客服 ${todo.waitingSupport} 位${names.length ? `：${names.join("、")}${todo.waitingSupport > names.length ? " 等" : ""}` : ""}`);
+/** The next step for a customer request, from its category and what the customer said (fixed rules, nothing invented). */
+function requestNextStep(item: ReportRequestItem) {
+  const date = item.preferredDate && /^\d{4}-\d{2}-\d{2}$/.test(item.preferredDate) ? ` ${md(item.preferredDate)} ` : "";
+  switch (item.category) {
+    case "EVENT_SIGNUP": return `確認${date}活動名額及報名方式，並回覆顧客`;
+    case "PROMOTION": return "確認優惠內容及適用資格，並回覆顧客";
+    case "SPECIAL_REQUEST": return `確認${date}可否安排，並回覆顧客`;
+    case "REFUND_OR_COMPLAINT": return "了解狀況並回覆顧客；退費依門市規則處理";
+    // The summary above is what the customer asked: confirming it is the step, nothing more is assumed.
+    default: return "確認上述需求並回覆顧客";
   }
-  return lines;
+}
+
+/** One item of 優先待辦: who, what, how long it has waited, and the next step. label names its kind for 其餘. */
+type PriorityItem = { label: string; line: string; next: string; stale: boolean; urgency: number; since: number };
+
+const LATER = Number.MAX_SAFE_INTEGER;
+/** What an unanswered customer was after, and the step for it (fixed wording per need). */
+const UNRESOLVED_NEEDS: Record<UnresolvedNeed, [string, string]> = {
+  support: ["要求轉接真人", "接手 LINE 對話並回覆顧客"],
+  booking: ["詢問或預約時段", "查看 LINE 對話，確認想約的日期時段後協助安排"],
+  change: ["查詢或異動既有預約", "查看 LINE 對話，確認要改期或取消哪一筆並協助處理"],
+  plan: ["查詢方案或剩餘堂數", "查看 LINE 對話，確認顧客的方案問題並回覆"],
+  relay: ["有需求要轉達門市", "查看 LINE 對話，確認需求內容並回覆"],
+  info: ["詢問門市資訊", "查看 LINE 對話，補充回覆顧客的問題"],
+  image: ["傳送圖片", "查看 LINE 對話中的圖片，確認顧客需要什麼並回覆"],
+  unknown: ["需求未能辨識", "查看 LINE 對話，確認顧客需要什麼並回覆"],
+};
+/** A customer's own words about their body or health stay in the back office: LINE shows only that such a request exists. */
+const HEALTH_TERMS = /不適|不舒服|疼|痛|病|症|醫|藥|懷孕|孕|手術|受傷|傷口|過敏|血壓|血糖|糖尿|發炎|腫|癌|心臟|生理期|月經|處方|診|復健|開刀|骨折|扭傷/;
+const HEALTH_SUMMARY = "身體狀況相關需求（內容請至後台查看）";
+/** The step of a request merged with a payment, for a viewer who may not see payments. */
+const PAYMENT_STEP_REDACTED = `${NEXT_STEP}確認收款狀況後回覆顧客`;
+/** A request that is about a payment the customer made or owes (轉帳、匯款、付款、入帳、繳費、收款). */
+const PAYMENT_REQUEST = /轉帳|匯款|付款|入帳|繳費|收款|款項/;
+function olderThanStale(iso: string | null | undefined, generatedAt: string | undefined) {
+  if (!iso) return false;
+  const at = generatedAt ? Date.parse(`${generatedAt.replace(" ", "T")}:00+08:00`) : Date.now();
+  return Date.parse(iso) < at - STALE_REQUEST_HOURS * 3_600_000;
+}
+
+/**
+ * 優先待辦: the digest's to-dos (for a recipient who also receives the digest) and the customer requests and unanswered
+ * AI conversations (booking.read), merged into one list in order of urgency and waiting time. A customer request from a
+ * member with a pending payment is the same need: shown once, with the payment check as its next step.
+ * `unlisted` counts, per kind, the to-dos that exist but were not read item by item (the totals come from the database).
+ */
+function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolean): { items: PriorityItem[]; unlisted: Map<string, number> } {
+  const items: PriorityItem[] = [];
+  const unlisted = new Map<string, number>();
+  const more = (label: string, n: number) => { if (n > 0) unlisted.set(label, (unlisted.get(label) ?? 0) + n); };
+  const time = (iso: string | null | undefined) => (iso ? new Date(iso).getTime() : LATER);
+  const todo = withTodo ? r.todo : undefined;
+  type Payment = NonNullable<ReportTodo["payments"]>[number];
+  const payments = view.payments && todo?.payments && todo.pendingPayment > 0 ? todo.payments : null;
+  const merged = new Set<Payment>();
+  // The same event, not the same customer: a request is merged with a pending payment only when the request is about
+  // that payment (a general request that speaks of paying, from the member the payment belongs to). Each payment is
+  // merged at most once; any other request from that member stays its own item, and so does the payment.
+  const samePayment = (q: ReportRequestItem) => (q.category === "OTHER" || !q.category) && !!q.customerId && PAYMENT_REQUEST.test(q.summary)
+    ? (payments ?? []).find((p) => p.customerId === q.customerId && !merged.has(p)) : undefined;
+
+  if (view.bookings && r.requests.open !== null) {
+    const listed = r.requests.items ?? [];
+    for (const q of listed) {
+      const payment = samePayment(q);
+      if (payment) merged.add(payment);
+      const health = HEALTH_TERMS.test(q.summary);
+      items.push({ label: "顧客需求",
+        line: `・${oneLine(q.name)}｜${health ? HEALTH_SUMMARY : oneLine(q.summary)}${q.status === "IN_PROGRESS" ? "（處理中）" : ""}${q.stale ? STALE : ""}`,
+        next: payment ? `核對 ${money(payment.amount)} 入帳並確認收款，再回覆顧客` : health ? "至後台查看需求內容後回覆顧客" : requestNextStep(q),
+        stale: q.stale, urgency: q.category === "REFUND_OR_COMPLAINT" ? 1 : q.status === "IN_PROGRESS" ? 5 : 3, since: time(q.since) });
+    }
+    more("顧客需求", r.requests.open - listed.length);
+  }
+  if (todo && todo.waitingSupport > 0) {
+    const support = todo.support ?? todo.waitingSupportNames.map((name) => ({ name, since: null }));
+    for (const s of support) {
+      const stale = olderThanStale(s.since, r.generatedAt);
+      items.push({ label: "真人客服", line: `・${oneLine(s.name)}｜想找真人客服${stale ? STALE : ""}`, next: "接手 LINE 對話並回覆顧客",
+        stale, urgency: 0, since: time(s.since) });
+    }
+    more("真人客服", todo.waitingSupport - support.length);
+  }
+  if (todo && todo.pendingPayment > 0) {
+    if (payments) {
+      for (const p of payments) {
+        if (merged.has(p)) continue;
+        const stale = olderThanStale(p.since, r.generatedAt);
+        items.push({ label: "待確認付款", line: `・${oneLine(p.name)}｜待確認付款 ${money(p.amount)}${p.method === "TRANSFER" ? "（轉帳）" : ""}${stale ? STALE : ""}`,
+          next: p.method === "TRANSFER" ? "核對入帳款項後確認收款" : "確認收款並更新付款狀態", stale, urgency: 2, since: time(p.since) });
+      }
+      more("待確認付款", todo.pendingPayment - payments.length);
+    } else items.push({ label: "待確認付款", line: `・待確認付款 ${todo.pendingPayment} 筆`, next: "核對入帳款項後確認收款", stale: false, urgency: 2, since: LATER });
+  }
+  if (todo && todo.incompleteService > 0) {
+    const label = todo.course ? "待處理出席" : "未完成服務";
+    const next = todo.course ? "確認出席並更新紀錄" : "確認是否到店，更新為完成或未到";
+    const services = view.bookings && !todo.course ? todo.services ?? [] : [];
+    if (services.length) {
+      for (const s of services) items.push({ label, line: `・${oneLine(s.name)}｜昨日 ${s.slotTime} 預約尚未完成${s.people > 1 ? `（${s.people} 人）` : ""}`,
+        next, stale: false, urgency: 4, since: LATER - 1 });
+      more(label, todo.incompleteService - services.length);
+    } else items.push({ label, line: todo.course ? `・昨日待處理出席 ${todo.incompleteService} 人次` : `・昨日未完成服務 ${todo.incompleteService} 筆`,
+      next, stale: false, urgency: 4, since: LATER - 1 });
+  }
+  const unresolved = r.ai?.unresolved;
+  if (view.bookings && unresolved && unresolved.count > 0) {
+    // One item per customer: who, what they were after, and the step for it.
+    // A customer already listed as waiting for human support (the same handoff) is not listed twice.
+    const supportNames = new Set(todo && todo.waitingSupport > 0 ? (todo.support ?? []).map((x) => x.name).concat(todo.waitingSupportNames) : []);
+    const listed = (unresolved.items ?? []).filter((u) => !(u.need === "support" && u.name && supportNames.has(u.name)));
+    const handedOff = (unresolved.items ?? []).length - listed.length;
+    for (const u of listed.slice(0, LIST_FULL)) {
+      const [need, next] = UNRESOLVED_NEEDS[u.need] ?? UNRESOLVED_NEEDS.unknown;
+      items.push({ label: "AI 未完整回答", line: `・${u.name ? oneLine(u.name) : "未建檔 LINE 顧客"}｜${need}，AI 未完整回答`, next,
+        stale: false, urgency: 6, since: time(u.since) });
+    }
+    const shown = Math.min(listed.length, LIST_FULL);
+    if (!unresolved.items) {
+      // A report read before per-customer needs were kept: names only.
+      const names = unresolved.names.slice(0, 3).map(oneLine);
+      const who = names.length ? `${names.join("、")}${unresolved.count > names.length ? ` 等 ${unresolved.count} 位` : ""}` : `${unresolved.count} 位顧客`;
+      items.push({ label: "AI 未完整回答", line: `・${who}｜AI 未完整回答，未留下需求紀錄`, next: UNRESOLVED_NEEDS.unknown[1],
+        stale: false, urgency: 6, since: LATER });
+    } else more("AI 未完整回答", unresolved.count - handedOff - shown);
+  }
+  // Overdue first, then urgency (真人客服 → 退費／客訴 → 付款 → 待處理需求 → 昨日服務 → 處理中 → AI), longest waiting first.
+  items.sort((a, b) => Number(b.stale) - Number(a.stale) || a.urgency - b.urgency || a.since - b.since);
+  return { items, unlisted };
+}
+
+function yesterdayLines(r: StoreManagerReport, view: ReportView): string[] {
+  const { revenue, visits, day } = r.yesterday;
+  const parts = [view.revenue ? (revenue === null ? "營收暫時無法取得" : `營收 ${money(revenue)}`) : null,
+    view.bookings ? (visits === null ? "服務人次暫時無法取得" : `服務 ${visits} 人次`) : null].filter((p): p is string => !!p);
+  if (!parts.length) return [];
+  const numbers = parts.join("｜");
+  if (day === "closed" || day === "training") {
+    const label = day === "training" ? "進修日" : "公休日";
+    // Only what this viewer can see; a value that could not be read is never taken as "no activity".
+    const activity = (view.revenue && revenue !== null && revenue !== 0) || (view.bookings && visits !== null && visits > 0);
+    const unread = (view.revenue && revenue === null) || (view.bookings && visits === null);
+    if (activity) return [`${label}（仍有營運紀錄）`, numbers];
+    return unread ? [label, numbers] : [`${label}・未營業`];
+  }
+  return day === "special" ? ["特殊營業日", numbers] : [numbers];
+}
+
+function todayLines(r: StoreManagerReport): string[] {
+  const t = r.today;
+  const booked = t.bookings === null ? "預約暫時無法取得" : `預約 ${t.bookings} 筆（${t.people ?? 0} 人）`;
+  if (t.closed) {
+    if (t.bookings === null) return ["今日公休", booked];
+    return t.bookings ? ["今日公休", `仍有${booked}`, `${NEXT_STEP}確認是否照常服務，或聯繫顧客改期`] : ["今日公休"];
+  }
+  const times = t.nextOpenSlots.slice(0, SLOT_TIMES_SHOWN);
+  const slots = t.openSlots === null ? "可預約時段暫時無法取得"
+    : t.openSlots === 0 ? "今日已無可預約時段"
+    : `可預約 ${t.openSlots} 個時段${typeof t.seats === "number" ? `・剩 ${t.seats} 位` : ""}：${times.join("、")}${t.openSlots > times.length ? " 等" : ""}`;
+  return [booked, slots];
 }
 
 /**
  * The report as text lines for one recipient, one section per heading. A section the recipient may not see is left
  * out entirely, with no locked placeholder; with nothing visible there is no report at all. `withTodo` merges the
  * daily to-do digest (only for a recipient who also receives the digest: never wider than what they already get).
+ * Sections with nothing to say (顧客關懷, AI 工作成果) are left out; 優先待辦 always says whether anything is waiting.
  */
 export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView = FULL_VIEW, options: { withTodo?: boolean } = {}): string[] {
   const sections: string[][] = [];
-  const yesterday = [view.revenue ? `營收 ${money(r.yesterday.revenue)}` : null, view.bookings ? `服務 ${r.yesterday.visits} 人次` : null]
-    .filter(Boolean).join("｜");
-  if (yesterday) sections.push([`${REPORT_SECTIONS.yesterday}（${md(r.yesterday.date)}）`, yesterday]);
-  if (view.bookings) sections.push([`${REPORT_SECTIONS.today}（${md(r.today.date)}）`, r.today.closed ? "今日公休"
-    : `待到店預約 ${r.today.bookings} 筆（${r.today.people} 人）｜${r.today.openSlots === null ? "可預約時段暫時無法取得"
-      : `可預約時段 ${r.today.openSlots} 個${r.today.nextOpenSlots.length ? `（${r.today.nextOpenSlots.join("、")}${r.today.openSlots > r.today.nextOpenSlots.length ? " 等" : ""}）` : ""}`}`]);
-  const priority = [...(options.withTodo && r.todo ? todoLines(r.todo) : []), ...attentionItems(r, view).map((item) => `・${item}`)];
-  if (priority.length) sections.push([REPORT_SECTIONS.todo, ...priority]);
-  if (view.bookings) {
+  const yesterday = yesterdayLines(r, view);
+  if (yesterday.length) sections.push([`${REPORT_SECTIONS.yesterday}（${md(r.yesterday.date)}）`, ...yesterday]);
+  if (view.bookings) sections.push([`${REPORT_SECTIONS.today}（${md(r.today.date)}）`, ...todayLines(r)]);
+
+  const withTodo = options.withTodo === true;
+  const { items, unlisted } = priorityItems(r, view, withTodo);
+  const todo: string[] = [];
+  if (view.bookings && r.requests.open !== null) {
     const q = r.requests;
     const closed = q.closedYesterday ?? { handled: 0, dismissed: 0 };
-    const counts = [`待處理 ${q.pending ?? q.open}`, ...(q.inProgress ? [`處理中 ${q.inProgress}`] : []), ...(q.created ? [`近 24 小時新增 ${q.created}`] : []),
-      ...(q.stale ? [`超過 ${STALE_REQUEST_HOURS} 小時 ${q.stale}`] : [])].join("｜");
-    const items = (q.items ?? []).map((i) => `・${oneLine(i.name)}｜${oneLine(i.summary)}${i.status === "IN_PROGRESS" ? "（處理中）" : ""}${i.stale ? `（超過 ${STALE_REQUEST_HOURS} 小時）` : ""}`);
-    const rest = q.open - items.length;
     const closedTotal = closed.handled + closed.dismissed;
-    const closedLine = closedTotal > 0
-      ? `昨日結案 ${closedTotal} 筆（${[closed.handled ? `已處理 ${closed.handled}` : "", closed.dismissed ? `無需處理 ${closed.dismissed}` : ""].filter(Boolean).join("・")}）` : null;
-    sections.push([REPORT_SECTIONS.requests, q.open ? counts : "目前沒有待處理需求", ...items, ...(rest > 0 && items.length ? [`其餘 ${rest} 筆請至後台查看`] : []),
-      ...(closedLine ? [closedLine] : [])]);
+    const stats = [`待處理 ${q.open}${q.inProgress ? `（處理中 ${q.inProgress}）` : ""}`, ...(q.created ? [`近 24 小時新增 ${q.created}`] : []),
+      ...(q.stale ? [`超過 ${STALE_REQUEST_HOURS} 小時 ${q.stale}`] : []), ...(closedTotal ? [`昨日結案 ${closedTotal}`] : [])];
+    if (q.open || closedTotal || q.created) todo.push(`顧客需求：${stats.join("｜")}`);
   }
-  if (view.plans && r.expiringPlans.count > 0) {
-    const items = (r.expiringPlans.items ?? []).map((p) => `・${oneLine(p.name)}｜${oneLine(p.plan)}｜剩 ${p.remaining} 堂｜${md(p.expiry)} 到期`);
-    sections.push([REPORT_SECTIONS.care, `${EXPIRING_PLAN_DAYS} 天內方案到期 ${r.expiringPlans.count} 位，可提醒使用或續約`, ...items,
-      ...(r.expiringPlans.count > items.length && items.length ? ["其餘請至後台查看"] : [])]);
+  if (view.bookings && r.requests.open === null) todo.push("顧客需求暫時無法取得，請按「查看待辦」確認");
+  // A short list is shown whole; a long one shows the most urgent and says what the rest are.
+  const listed = items.length + [...unlisted.values()].reduce((n, v) => n + v, 0);
+  const shown = listed > LIST_FULL ? items.slice(0, LIST_SHOWN) : items;
+  for (const item of shown) todo.push(item.line, `${NEXT_STEP}${item.next}`);
+  const rest = new Map(unlisted);
+  for (const item of items.slice(shown.length)) rest.set(item.label, (rest.get(item.label) ?? 0) + 1);
+  const restTotal = [...rest.values()].reduce((n, v) => n + v, 0);
+  if (restTotal > 0) todo.push(`其餘 ${restTotal} 項（${[...rest].map(([label, n]) => `${label} ${n}`).join("、")}）請按「查看待辦」`);
+  if (!shown.length && restTotal === 0 && !(view.bookings && r.requests.open === null) && (view.bookings || withTodo)) todo.push(NO_TODO);
+  if (todo.length) sections.push([REPORT_SECTIONS.todo, ...todo]);
+
+  if (view.plans && r.expiringPlans.count === null) sections.push([REPORT_SECTIONS.care, "方案到期資料暫時無法取得"]);
+  else if (view.plans && r.expiringPlans.count) {
+    const plans = r.expiringPlans.items ?? [];
+    const list = r.expiringPlans.count > LIST_FULL ? plans.slice(0, LIST_SHOWN) : plans;
+    const lines = list.flatMap((p) => {
+      // remaining is every session not yet used (a booked session is reserved, not used): it is split into the sessions
+      // already booked and those not yet booked, so a booked session never reads as used or as still to arrange.
+      const booked = p.booked ?? 0, open = p.remaining - booked;
+      const sessions = booked ? `未使用 ${p.remaining} 堂（已預約 ${booked}・未安排 ${open}）` : `未使用 ${p.remaining} 堂・皆未安排`;
+      const next = !booked && p.remaining <= 1 ? "關懷使用狀況及續約意願" : `聯繫顧客安排未安排的 ${open} 堂`;
+      return [`・${oneLine(p.name)}｜${p.total ? `${p.total} 堂方案` : oneLine(p.plan)}｜${sessions}｜${md(p.expiry)} 到期`, `${NEXT_STEP}${next}`];
+    });
+    const more = r.expiringPlans.count - list.length;
+    sections.push([REPORT_SECTIONS.care, ...lines, ...(more > 0 ? [`其餘 ${more} 位 ${EXPIRING_PLAN_DAYS} 天內到期，請至後台查看`] : [])]);
   }
-  if (view.ai) {
-    const work = (Object.entries(r.ai.completed) as [StoreAiWork, number][]).filter(([, n]) => n > 0).map(([key, n]) => `${STORE_AI_WORK_LABELS[key]} ${n}`);
-    sections.push([`${REPORT_SECTIONS.ai}（${md(r.yesterday.date)}）`,
-      `回覆顧客 ${r.ai.turns} 輪，完整送達 ${r.ai.answered} 輪${r.ai.undelivered ? `，未送達 ${r.ai.undelivered} 則` : ""}${r.ai.images ? `，看圖 ${r.ai.images} 張` : ""}`,
-      ...(work.length ? [`完成：${work.join("、")}`] : [])]);
+
+  if (view.ai && !r.ai) sections.push([`${REPORT_SECTIONS.ai}（${md(r.yesterday.date)}）`, "AI 工作紀錄暫時無法取得"]);
+  else if (view.ai && r.ai) {
+    const c = r.ai.completed;
+    // 回覆（完整且送達）, 轉達（新需求、通知店長）, 轉接真人, and work done with an executed result are counted apart.
+    const relayed = (c.request_relayed ?? 0) + (c.manager_notified ?? 0);
+    const results = [...(r.ai.answered ? [`完整回覆 ${r.ai.answered} 輪`] : []), ...(relayed ? [`轉達顧客需求 ${relayed} 筆`] : []),
+      ...(c.human_handoff ? [`轉接真人 ${c.human_handoff} 位`] : [])];
+    const done = (Object.entries(c) as [StoreAiWork, number][])
+      .filter(([key, n]) => n > 0 && !["request_relayed", "manager_notified", "human_handoff"].includes(key))
+      .map(([key, n]) => `${STORE_AI_WORK_LABELS[key]} ${n}`);
+    const lines = [...(results.length ? [results.join("｜")] : []), ...(done.length ? [`完成：${done.join("、")}`] : []),
+      ...attentionItems(r, view).map((item) => `・${item}`)];
+    if (lines.length) sections.push([`${REPORT_SECTIONS.ai}（${md(r.yesterday.date)}）`, ...lines]);
   }
   // Nothing of the store's own data is visible: to-do lines alone are the digest's job, not a report.
   if (!sections.some((section) => section[0] !== REPORT_SECTIONS.todo)) return [];
-  return [`${REPORT_HEADER}｜${md(r.today.date)}（${weekday(r.today.date)}）`, ...sections.flatMap((section) => ["", ...section])];
+  return [`${REPORT_HEADER}｜${md(r.today.date)}（${weekday(r.today.date)}）`, ...sections.flatMap((section) => ["", ...section]),
+    ...(r.generatedAt ? ["", `${REPORT_FOOTER}${md(r.generatedAt.slice(0, 10))} ${r.generatedAt.slice(11, 16)}`] : [])];
 }
 
 /** Report data each section heading needs (used to redact a stored report for another viewer). */
@@ -291,6 +558,15 @@ function legacySectionsShown(lines: string[]): ReportView {
 }
 
 const isAction = (line: string) => /^(前往|查看)[^：]*：https:\/\//.test(line);
+
+/** Who may see one item line of 優先待辦 in a stored report (its next-step line goes with it). */
+function todoItemVisible(line: string, viewer: ReportView) {
+  if (/^・(待確認付款|昨日未完成服務|昨日待處理出席|尚未接手客服) /.test(line)) return true; // the digest's own count lines
+  if (/｜想找真人客服/.test(line)) return true; // the digest has always listed these names
+  if (/｜待確認付款 -?NT\$/.test(line)) return viewer.payments === true;
+  if (/^・昨天有 .*AI/.test(line)) return viewer.ai; // older reports
+  return viewer.bookings; // customer requests, yesterday's bookings, unanswered AI conversations
+}
 
 /**
  * A stored daily report shown to another back-office user (the notification log): each section stays only when the
@@ -313,26 +589,45 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
   }
   const kept: string[] = [];
   let section: string[] = [];
+  let stamp: string | null = null;
   const flush = () => {
     const heading = section[0];
     if (!heading) return;
     const body = section.slice(1);
     const need = SECTION_VIEW.find(([prefix]) => heading.startsWith(prefix))?.[1];
     if (heading.startsWith(REPORT_SECTIONS.yesterday)) {
-      const parts = (body[0] ?? "").split("｜").filter((part) => (part.startsWith("營收 ") ? viewer.revenue : viewer.bookings));
-      if (parts.length) kept.push("", heading, parts.join("｜"));
+      const out: string[] = [];
+      for (const line of body) {
+        if (!line.includes("｜") && !/^(營收|服務)/.test(line)) { out.push(line); continue; } // 公休日・未營業 and similar labels
+        const parts = line.split("｜").filter((part) => (part.startsWith("營收") ? viewer.revenue : viewer.bookings));
+        if (parts.length) out.push(parts.join("｜"));
+      }
+      // A day label alone says nothing to a viewer who may see neither number.
+      if (viewer.revenue || viewer.bookings) kept.push("", heading, ...out);
     } else if (heading.startsWith(REPORT_SECTIONS.todo)) {
-      const items = body.filter((line) => TODO_LINE.test(line) || (/AI/.test(line) ? viewer.ai : viewer.bookings));
-      if (items.length) kept.push("", heading, ...items);
+      const out: string[] = [];
+      let visible = false;
+      for (const line of body) {
+        if (line.startsWith("・")) { visible = todoItemVisible(line, viewer); if (visible) out.push(line); }
+        // A request merged with its payment carries the amount in its step: without transaction.read the step stays,
+        // without the amount (Codex P1).
+        else if (line.startsWith(NEXT_STEP)) { if (visible) out.push(!viewer.payments && /NT\$/.test(line) ? PAYMENT_STEP_REDACTED : line); }
+        else if (line.startsWith("顧客需求")) { if (viewer.bookings) out.push(line); }
+        else if (line.startsWith("其餘 ")) { if (out.some((l) => l.startsWith("・"))) out.push(line); }
+        else if (line === NO_TODO && viewer.bookings) out.push(line);
+      }
+      if (out.length) kept.push("", heading, ...out);
     } else if (need && viewer[need]) kept.push("", heading, ...body);
     section = [];
   };
   for (const line of report.slice(1)) {
-    if (line.startsWith("■ ")) { flush(); section = [line]; } else if (section.length && line !== "") section.push(line);
+    if (line.startsWith(REPORT_FOOTER)) { flush(); stamp = line; }
+    else if (line.startsWith("■ ")) { flush(); section = [line]; } else if (section.length && line !== "") section.push(line);
   }
   flush();
   const before = lines.slice(0, start), after = lines.slice(end);
-  if (kept.some((line) => line.startsWith("■ ") && !line.startsWith(REPORT_SECTIONS.todo))) return [...before, report[0], ...kept, ...after].join("\n");
+  if (kept.some((line) => line.startsWith("■ ") && !line.startsWith(REPORT_SECTIONS.todo)))
+    return [...before, report[0], ...kept, ...(stamp ? ["", stamp] : []), ...after].join("\n");
   // Only the merged to-do lines are left for this viewer: show them as the to-do digest they would have received.
   const todo = kept.filter((line) => line !== "" && !line.startsWith("■ "));
   return [...before, ...(todo.length ? ["☀️ 今日待辦", "", ...todo] : []), ...after].join("\n");
