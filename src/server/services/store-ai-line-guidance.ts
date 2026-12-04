@@ -11,7 +11,8 @@ import { requireDigitalButlerConversationActivation } from "@/lib/digital-butler
  * Read-only: the rich menu is read from the LINE Messaging API (GET only, never changed), cached briefly and
  * skipped on any failure. Keyword auto-replies set in LINE Official Account Manager are not readable by API.
  */
-export type LineGuidanceItem = { label: string; sends?: string; opens?: string; source: "rich-menu" | "digital-butler" };
+export type LineGuidanceItem = { label: string; sends?: string; opens?: string; source: "rich-menu" | "digital-butler";
+  /** A rich-menu button that sends its text as an ordinary message (LINE's "message" action). */ textButton?: true };
 
 const LINE_API = "https://api.line.me/v2/bot";
 const CACHE_MS = 10 * 60_000;
@@ -34,7 +35,7 @@ export async function readRichMenuGuidance(token: string, lineFetch: typeof fetc
   const items: LineGuidanceItem[] = [];
   for (const area of Array.isArray(areas) ? areas : []) {
     const a = area?.action ?? {};
-    if (a.type === "message" && clip(a.text, 200)) items.push({ label: clip(a.label, 40) || clip(a.text, 40), sends: clip(a.text, 200), source: "rich-menu" });
+    if (a.type === "message" && clip(a.text, 200)) items.push({ label: clip(a.label, 40) || clip(a.text, 40), sends: clip(a.text, 200), source: "rich-menu", textButton: true });
     else if (a.type === "uri" && /^https:\/\//.test(clip(a.uri, 500))) items.push({ label: clip(a.label, 40) || "連結", opens: clip(a.uri, 500), source: "rich-menu" });
     else if (a.type === "postback" && (clip(a.displayText, 200) || clip(a.label, 40)))
       items.push({ label: clip(a.label, 40) || clip(a.displayText, 40), ...(clip(a.displayText, 200) ? { sends: clip(a.displayText, 200) } : {}), source: "rich-menu" });
@@ -74,7 +75,15 @@ export async function loadLineGuidance(storeId: string, opts: { database?: typeo
 
 export function clearLineGuidanceCache() { cache.clear(); }
 
-const normalize = (text: string) => text.normalize("NFKC").replace(/\s+/g, "").replace(/[！!。．,.，？?～~]+$/g, "");
+/**
+ * The rich-menu text button whose text this message is, exactly (a tap sends the button's own text; no fuzzy match).
+ * Read from the store's current menu (cached 10 minutes, so a changed menu applies by itself); none on any read failure.
+ * LINE does not tell whether the store set a keyword auto-reply for it, so a match is a tap, not proof of a reply.
+ */
+export function tappedTextButton(items: LineGuidanceItem[], message: string) {
+  const text = message.trim();
+  return text ? items.find((i) => i.textButton && i.sends === text) : undefined;
+}
 
 /** Knowledge source for the AI, plus a note when this message is exactly a button's text (a likely tap). */
 export function lineGuidanceSources(items: LineGuidanceItem[], message: string) {
@@ -82,9 +91,9 @@ export function lineGuidanceSources(items: LineGuidanceItem[], message: string) 
   const lines = items.map((i) => `- ${i.source === "rich-menu" ? "圖文選單" : "LINE 自動回覆關鍵字"}「${i.label}」：` +
     (i.sends ? `送出「${i.sends}」` : `開啟 ${i.opens}`));
   const sources = [{ id: "line-guidance", title: "LINE 選單與快速回覆", text: `門市 LINE 原有的引導（維持原設計）：\n${lines.join("\n")}` }];
-  const tapped = items.find((i) => i.sends && normalize(i.sends) === normalize(message));
+  const tapped = tappedTextButton(items, message);
   if (tapped) sources.push({ id: "line-tap", title: "這則訊息來自選單", text:
-    `顧客這則訊息與${tapped.source === "rich-menu" ? "圖文選單" : "LINE 自動回覆"}「${tapped.label}」送出的文字相同，可能是點了選單；門市的自動回覆可能也已回覆，請接續補充，不重複、不矛盾。這是給你理解用的，不必對顧客說「你點了選單」，直接自然回應。` });
+    `顧客這則訊息與圖文選單「${tapped.label}」送出的文字相同，是點了選單；門市的自動回覆可能也已回覆，請接續補充，不重複、不矛盾。這是給你理解用的，不必對顧客說「你點了選單」，直接自然回應。` });
   return sources;
 }
 

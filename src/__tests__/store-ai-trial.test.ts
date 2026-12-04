@@ -32,6 +32,7 @@ it.each([
   ["請聯絡店長 0912-345-678。", "PRIVATE_DATA"],
   // 六色汗 case (2026-12-01): the AI's own data labels contradicted the store's LINE auto-reply.
   ["目前沒有「六色汗案例」的核准資料。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
+  ["我這裡沒有會員好禮的核准資訊。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
   ["approvedKnowledge 沒有這項資訊。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
   ["我可以用 get_available_slots 幫您查。", "INTERNAL_TERM_SHOWN_TO_CUSTOMER"],
   // Real-model run 2026-12-02: 「將」 and 「你」 forms of a relay or done claim without a tool (were not caught).
@@ -356,7 +357,14 @@ it("on the official LINE, the store's menu and auto-replies stay as designed and
   // General rules (no store, keyword or menu item is named): every store and module.
   expect(line).toContain("圖文選單、快速回覆與店家自動回覆是門市原有引導，維持不變");
   expect(line).toContain("不要否定或說沒有資料");
-  expect(line).toContain("這類訊息本身不記錄需求、不轉接真人");
+  expect(line).toContain("並問想了解或需要什麼");
+  // 優先自主解決，必要時才轉達 (shared by every module): answer what is known; a request for a person is never blocked.
+  for (const text of [line, trial]) {
+    expect(text).toContain("優先自主解決");
+    expect(text).toContain("顧客要求真人、客訴或需人員介入時不阻擋");
+    expect(text).toContain("不推算或承諾個人能否適用");
+    expect(text).not.toMatch(/優惠[^。]{0,20}轉給門市確認|無從核對時，不自行承諾/);
+  }
   expect(line).not.toContain("六色汗");
   expect(trial).not.toContain("圖文選單");
   // A plain reply about missing details passes, and so does a store URL containing an underscore.
