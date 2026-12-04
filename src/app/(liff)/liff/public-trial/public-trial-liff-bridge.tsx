@@ -6,6 +6,7 @@ import {
   getIDToken,
   initLiff,
   isInLineClient,
+  isLineAppUserAgent,
 } from "@/lib/liff/client";
 
 type BridgeState = "loading" | "expired" | "unavailable";
@@ -16,27 +17,39 @@ export function PublicTrialLiffBridge({
   storeName,
   contactUrl,
   bookingPath,
+  publicFormWithoutLine = false,
 }: {
   liffId: string;
   storeSlug: string;
   storeName: string;
   contactUrl: string;
   bookingPath?: string;
+  /** The store's public form books without LINE (steamfoot, beauty). */
+  publicFormWithoutLine?: boolean;
 }) {
   const [state, setState] = useState<BridgeState>("loading");
 
   useEffect(() => {
     let cancelled = false;
     void (async () => {
-      const openPublicBooking = () => {
+      const openPublicBooking = (source?: "line") => {
         const publicBooking = new URL(
           bookingPath ?? `/pricing/experience/${storeSlug}/book`,
           window.location.origin,
         );
-        publicBooking.searchParams.set("source", "line");
+        if (source) publicBooking.searchParams.set("source", source);
         publicBooking.hash = "booking-form";
         window.location.replace(publicBooking.toString());
       };
+
+      // Outside the LINE app (Messenger, Facebook, Instagram, Chrome, Safari)
+      // a form that books without LINE is opened directly instead of starting
+      // a LINE login. Inside LINE nothing changes; forms that require a LINE
+      // identity (fitness) keep their LINE entry.
+      if (publicFormWithoutLine && !isLineAppUserAgent()) {
+        openPublicBooking();
+        return;
+      }
 
       try {
         const sdk = await initLiff(liffId);
@@ -92,7 +105,7 @@ export function PublicTrialLiffBridge({
           body?.status === "error" &&
           body.code === "IDENTITY_SCOPE_MISMATCH"
         ) {
-          openPublicBooking();
+          openPublicBooking("line");
           return;
         }
 
@@ -109,7 +122,7 @@ export function PublicTrialLiffBridge({
     return () => {
       cancelled = true;
     };
-  }, [liffId, storeSlug, bookingPath]);
+  }, [liffId, publicFormWithoutLine, storeSlug, bookingPath]);
 
   return (
     <>
