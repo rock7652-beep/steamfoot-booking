@@ -570,7 +570,9 @@ export async function selectBrandAiAnswer(
                 // Never pass internal errors to the model; it can explain or retry with other arguments.
                 outputText = JSON.stringify(error instanceof Error && error.message === "TOOL_LIMIT_REACHED"
                   ? { error: "TOOL_LIMIT_REACHED", note: "本輪已無法再執行此類工具，請依已取得的結果回答" }
-                  : { error: "TOOL_FAILED" });
+                  // An operation that threw may still have completed: the reply says unconfirmed, never 「沒有完成」.
+                  : runningOperation ? { error: "TOOL_FAILED", outcomeUnknown: true, note: "執行中發生錯誤，無法確認是否已完成；請顧客先查看結果再決定是否重試" }
+                    : { error: "TOOL_FAILED" });
               }
               (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok });
               toolItems.push(
