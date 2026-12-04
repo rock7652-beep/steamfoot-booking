@@ -265,7 +265,7 @@ function CapabilitiesEditor({ offered, settings, pending, onSave, savedVersion }
       <p className="text-earth-500">工作能力將逐步開放；開放前不會執行，開放後依此授權，並由系統核對顧客身分、門市規則與即時狀態。</p>
       {group("read", "查詢")}
       {offered.some((c) => c.kind === "write") && group("write", "店務操作")}
-      {offered.some((c) => c.key === "cancel_booking") && <fieldset className="flex flex-col gap-1">
+      {offered.some((c) => c.key === "no_show_makeup") && <fieldset className="flex flex-col gap-1">
         <legend className="mb-1 font-medium text-earth-800">臨時無法前來（超過自行取消期限）</legend>
         {AI_BUTLER_LATE_CANCEL_POLICIES.map((p) => (
           <label key={p.key} className="flex min-h-11 items-center gap-2">

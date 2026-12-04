@@ -5,10 +5,13 @@ import { addTaiwanDuration, dayRange, formatTWDateTime, isAnalysisDate, parseTai
 import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
+import type { StoreAiSession } from "./store-ai-operation";
+import { storeAiCourseBookingTools, type OwnCourseBooking } from "./store-ai-course-booking-tools";
 import { courseMemberBookingAccess, courseMemberOpenSessionWhere, readSportsSessionRules } from "@/server/queries/course-member-reads";
 import { getCourseActiveCards } from "@/server/queries/course-balance-summary";
 import { getCourseCards } from "@/server/queries/course-members";
 import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
+import { courseSelfLeaveEnabled, courseSelfRescheduleEnabled } from "@/lib/course-self-booking";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 export const STORE_AI_COURSE_SCHEDULE_DAYS = 62;
@@ -108,20 +111,36 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
 }
 
 /** The verified member's own course bookings and balances (read-only). */
-export function storeAiCourseCustomerTools(input: { storeId: string; settings: Pick<AiButlerSettings, "capabilities">; customer: StoreAiCustomer } & CourseDeps): AiDialogueTool[] {
+export function storeAiCourseCustomerTools(input: { storeId: string; settings: Pick<AiButlerSettings, "capabilities">; customer: StoreAiCustomer;
+  /** The conversation state and store slug: given, the member's booking work is offered too (P2-2). */
+  session?: StoreAiSession; storeSlug?: string } & CourseDeps): AiDialogueTool[] {
   const { storeId, settings, customer, database = prisma, course = coursePrisma, now = Date.now } = input;
   const tools: AiDialogueTool[] = [];
+  const booking = input.session && input.storeSlug && customer.userId ? { session: input.session, storeSlug: input.storeSlug } : null;
+  const bookingWork = booking ? [settings.capabilities.cancel_booking && "請假", settings.capabilities.reschedule_booking && "改期"].filter((w): w is string => !!w) : [];
+  let musicRead: Promise<boolean> | undefined;
+  const music = () => (musicRead ??= isMusicStore(storeId, database));
+  /** The member portal's own visibility of the member's bookings: own and the ones they made for others. */
+  const memberBookingWhere = async () => {
+    const isMusic = await music();
+    const cards = (await getCourseCards(storeId, customer.customerId, { where: {}, entries: false })).filter((c) => !isMusic || c.unit === "SESSION");
+    return [courseMemberBookingAccess(storeId, customer.customerId, cards.map((c) => c.id)),
+      { OR: [{ customerId: customer.customerId }, { reserverCustomerId: customer.customerId }] }];
+  };
   if (settings.capabilities.own_bookings) {
     tools.push({
       name: "get_my_course_bookings",
-      description: "查詢本人排定、尚未上課的課程（說明時用「您有…的課」；含本人為家人或同行者代約的課，以 learner 標示），預設從現在起 60 天內；問特定日期以後的課時帶 fromDate。每次最多 10 筆，more 為 true 時帶 nextCursor 為 cursor 再查。本人想請假、改期或取消時也先查詢，再依回傳規則說明（AI 不直接變更預約）。",
+      description: "查詢本人尚未上課的課程（含替家人或同行者代約，以 learner 標示），預設 60 天內；問特定日期以後帶 fromDate。每次最多 10 筆，more 為 true 時以 nextCursor 為 cursor 再查。請假、改期或取消前先查詢。",
       parameters: { type: "object", additionalProperties: false,
-        properties: { fromDate: { type: "string", description: "從這天（台灣日期 YYYY-MM-DD）起查詢，選填" },
-          cursor: { type: "string", description: "上一次回傳的 nextCursor，用來查下一批，選填" } }, required: [] },
+        // Strict function schemas list every property as required; an unused one is null (the model API rejects
+        // optional properties, so the lookup failed for every verified member before P2-2).
+        properties: { fromDate: { type: ["string", "null"], description: "從這天（台灣日期 YYYY-MM-DD）起查詢；不需要時 null" },
+          cursor: { type: ["string", "null"], description: "上一次回傳的 nextCursor；第一批 null" } }, required: ["fromDate", "cursor"] },
       sourceId: "tool-my-course-bookings",
       kind: "query",
       run: async (args) => {
-        const { fromDate, cursor: rawCursor } = (args ?? {}) as { fromDate?: unknown; cursor?: unknown };
+        const { fromDate: rawFrom, cursor: rawCursorArg } = (args ?? {}) as { fromDate?: unknown; cursor?: unknown };
+        const fromDate = rawFrom ?? undefined, rawCursor = rawCursorArg ?? undefined;
         const today = toLocalDateStr(new Date(now()));
         if (fromDate !== undefined && (typeof fromDate !== "string" || !isAnalysisDate(fromDate) || fromDate > addTaiwanDuration(today, STORE_AI_COURSE_SCHEDULE_DAYS, "DAY")))
           return { text: JSON.stringify({ error: "DATE_OUT_OF_RANGE", allowed: `${today} 起 ${STORE_AI_COURSE_SCHEDULE_DAYS} 天內` }) };
@@ -129,8 +148,7 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
         // returned, even when more than ten bookings share one class time or day.
         const cursor = rawCursor === undefined ? null : parseBookingCursor(rawCursor);
         if (rawCursor !== undefined && !cursor) return { text: JSON.stringify({ error: "INVALID_CURSOR" }) };
-        const music = await isMusicStore(storeId, database);
-        const cards = (await getCourseCards(storeId, customer.customerId, { where: {}, entries: false })).filter((c) => !music || c.unit === "SESSION");
+        const access = await memberBookingWhere();
         const nowAt = new Date(now());
         const from = cursor ? new Date(Math.max(cursor.startsAt.getTime(), nowAt.getTime()))
           : typeof fromDate === "string" && fromDate > today ? dayRange(fromDate).start : nowAt;
@@ -138,14 +156,13 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
         const [found, rule] = await Promise.all([
           course.courseBooking.findMany({
             where: { storeId, status: "RESERVED",
-              AND: [courseMemberBookingAccess(storeId, customer.customerId, cards.map((c) => c.id)),
-                { OR: [{ customerId: customer.customerId }, { reserverCustomerId: customer.customerId }] },
+              AND: [...access,
                 ...(cursor ? [{ OR: [{ session: { startsAt: { gt: cursor.startsAt } } }, { session: { startsAt: cursor.startsAt }, id: { gt: cursor.id } }] }] : [])],
               session: { cancelledAt: null, startsAt: { gte: from, lte: new Date(Math.max(until.getTime(), from.getTime() + BOOKING_DAYS * 86_400_000)) } } },
             select: { id: true, customerId: true, customerName: true, session: { select: { nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, room: { select: { name: true } } } } },
             orderBy: [{ session: { startsAt: "asc" } }, { id: "asc" }], take: MAX_BOOKINGS + 1,
           }),
-          course.courseBookingRule.findUnique({ where: { storeId }, select: { selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: true } }),
+          course.courseBookingRule.findUnique({ where: { storeId }, select: { selfBookingEnabled: true, selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: true } }),
         ]);
         // Never present a truncated list as complete: say so and give the cursor to continue from.
         const more = found.length > MAX_BOOKINGS;
@@ -159,7 +176,7 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
           customer: customer.name,
           bookings: rows.map((b) => {
             const date = toLocalDateStr(b.session.startsAt);
-            return { date, weekday: weekday(date), time: hhmm(b.session.startsAt), endTime: hhmm(b.session.endsAt), className: b.session.nameSnapshot,
+            return { bookingId: b.id, date, weekday: weekday(date), time: hhmm(b.session.startsAt), endTime: hhmm(b.session.endsAt), className: b.session.nameSnapshot,
               coach: coaches.get(b.session.coachId) ?? null, room: b.session.room.name,
               // A booking this member made for another learner (shared card or family) names that learner; a companion
               // booking (no customer record) keeps the companion name stored on the booking.
@@ -168,9 +185,10 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
           }),
           ...(more ? { more: true, nextCursor: bookingCursor(rows[rows.length - 1]) } : {}),
           changeRules: {
-            selfLeave: rule?.selfLeaveEnabled ?? true ? `會員可於會員專區自行請假${lead ? `（開課前 ${lead} 分鐘以前）` : ""}` : "門市未開放自行請假，請假由門市處理",
-            selfReschedule: rule?.selfRescheduleEnabled ?? true ? "會員可於會員專區自行改期" : "門市未開放自行改期，改期由門市處理",
-            ai: "AI 不直接請假、改期或取消；未開放自行處理時可轉達門市",
+            selfLeave: courseSelfLeaveEnabled(rule) ? `會員可於會員專區自行請假${lead ? `（開課前 ${lead} 分鐘以前）` : ""}` : "門市未開放自行請假，請假由門市處理",
+            selfReschedule: courseSelfRescheduleEnabled(rule) ? `會員可於會員專區自行改期${lead ? `（原課程開課前 ${lead} 分鐘以前）` : ""}` : "門市未開放自行改期，改期由門市處理",
+            ai: bookingWork.length ? `AI 可依上述規則代為${bookingWork.join("、")}；未開放或已過截止時間時轉達門市處理`
+              : "AI 不直接請假、改期或取消；未開放自行處理時可轉達門市",
           },
         }) };
       },
@@ -195,6 +213,20 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
         }) }) };
       },
     });
+  }
+  if (booking) {
+    /** One of the member's own upcoming, still reserved bookings (same visibility as the lookup), or null. */
+    const ownBooking = async (bookingId: string): Promise<OwnCourseBooking | null> => {
+      const b = await course.courseBooking.findFirst({
+        where: { id: bookingId, storeId, status: "RESERVED", AND: await memberBookingWhere(),
+          session: { cancelledAt: null, startsAt: { gt: new Date(now()) } } },
+        select: { id: true, pointCost: true, cardId: true, card: { select: { unit: true } },
+          session: { select: { templateId: true, startsAt: true, nameSnapshot: true, template: { select: { classType: true } } } } },
+      });
+      return b ? { id: b.id, templateId: b.session.templateId, startsAt: b.session.startsAt, className: b.session.nameSnapshot, classType: b.session.template.classType,
+        unit: b.card?.unit ?? "TRIAL", cost: b.pointCost, hasCard: !!b.cardId } : null;
+    };
+    tools.push(...storeAiCourseBookingTools({ storeId, settings, customer, ...booking, music, ownBooking, database, course, now }));
   }
   return tools;
 }
