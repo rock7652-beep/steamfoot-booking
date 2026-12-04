@@ -110,7 +110,10 @@ export function storeAiCourseBookingTools(input: {
           return { text: JSON.stringify({ executed: false, error: "INVALID_INPUT" }) };
         const name = typeof className === "string" && className.trim() ? className.trim().slice(0, 100) : undefined;
         const [rule, named] = await Promise.all([readRule(), classesAt(startsAt, { name })]);
-        if (named.length !== 1) return { text: JSON.stringify(named.length ? { executed: false, error: "CLASS_CHOICE_NEEDED", classes: named.map((c) => c.nameSnapshot) }
+        // Same-named classes at one time (other coach or room) cannot be told apart by name: the store arranges it (Codex).
+        if (named.length > 1 && new Set(named.map((c) => c.nameSnapshot)).size === 1)
+          return relay("CLASS_CHOICE_NEEDED", "這個時間有多堂同名課程，需由門市協助安排", { className: named[0].nameSnapshot, ...when(startsAt) });
+        if (named.length !== 1) return { text: JSON.stringify(named.length ? { executed: false, error: "CLASS_CHOICE_NEEDED", classes: [...new Set(named.map((c) => c.nameSnapshot))] }
           : { executed: false, error: "SESSION_NOT_FOUND", reason: "這個時間沒有這堂課，請先查詢課表" }) };
         const target = named[0], sessionId = target.id;
         const facts = { className: target.nameSnapshot, ...when(target.startsAt) };

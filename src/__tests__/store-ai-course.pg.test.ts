@@ -442,6 +442,22 @@ it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member
   } finally { requestHeaders.slug = null; }
 });
 
+// Codex #1678: same-named classes at one time cannot be chosen by name; booking is relayed, not guessed.
+it.skipIf(!enabled)("P2-2: booking among same-named classes at one time is relayed to the store", async () => {
+  await seed();
+  await rule({ selfLeaveEnabled: true, cancellationLeadMinutes: 120 });
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  await courseSession(STORE, { name: "晨間瑜伽", time: "10:00", date });
+  await courseSession(STORE, { name: "晨間瑜伽", time: "10:00", date });
+  const before = await coursePrisma.courseBooking.count({ where: { storeId: STORE, customerId: "mem-a" } });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { date, time: "10:00", className: "晨間瑜伽", planId: null, confirm: true }, "c1"))
+    .mockImplementationOnce(final("這個時間有兩堂同名課程，需要門市協助安排。", ["tool-booking-change"]));
+  expect(await send("U-course", "三天後早上十點的晨間瑜伽幫我預約", transport)).toBe("REPLIED");
+  expect(outputs(transport)[0]).toMatchObject({ executed: false, error: "CLASS_CHOICE_NEEDED", relayNeeded: true });
+  expect(await coursePrisma.courseBooking.count({ where: { storeId: STORE, customerId: "mem-a" } })).toBe(before);
+});
+
 // Codex #1678: two classes of the same course at the new time (other coach or room) are never chosen for the member.
 it.skipIf(!enabled)("P2-2: a reschedule with several same-course classes at the new time is relayed, not guessed", async () => {
   await seed();
