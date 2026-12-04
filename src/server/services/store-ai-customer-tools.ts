@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/errors";
 import { addTaiwanDuration, dayRange, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { getBookingDateTime, NO_SHOW_MAKEUP_VALID_DAYS } from "@/lib/booking-constants";
+import { NO_SHOW_MAKEUP_VALID_DAYS, steamCustomerSelfServiceOpen, steamHoursUntilBooking } from "@/lib/booking-constants";
 import { AI_BUTLER_LATE_CANCEL_POLICIES, type AiButlerSettings } from "@/lib/ai-butler-settings";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { executeSteamCancel, executeSteamNoShow, STEAM_CUSTOMER_SELF_CANCEL_HOURS } from "./steam-booking-status";
@@ -12,26 +12,14 @@ import { revalidateBookingMutation, withBookingRouteMutation } from "@/lib/booki
 import { recordDigitalManagerNotice } from "./digital-manager-notices";
 import { recordOperationAudit } from "./operation-audit";
 import { CUSTOMER_RESCHEDULE_LIMIT } from "@/lib/booking-constants";
+import { storeAiConfirmation, type StoreAiSession } from "./store-ai-operation";
+
+export type { StoreAiSession } from "./store-ai-operation";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
-const CONFIRM_TTL_MS = 30 * 60_000;
 
 /** A customer whose identity the channel already verified (e.g. a LINE user linked to this store). */
 export type StoreAiCustomer = { customerId: string; userId: string | null; name: string };
-
-/**
- * Short-lived, server-held state for one customer conversation. The caller
- * persists it between messages; the model never sees or sets it directly.
- */
-export type StoreAiSession = {
-  turn: number;
-  /** The exact booking details shown in the preview; any change requires a new confirmation. */
-  pending?: { bookingId: string; action: BookingChangeAction; date: string; time: string; people: number; turn: number; at: number };
-  /** The previewed new booking or reschedule; confirmed only in a later message with identical details. */
-  pendingBooking?: { kind: "CREATE" | "RESCHEDULE" | "PEOPLE"; bookingId?: string; date: string; time: string; people: number; from?: number; turn: number; at: number };
-  /** A preference the AI proposed to remember (D); saved only when the member agrees in a later message. */
-  pendingMemory?: { key: string; value: string; turn: number; at: number };
-};
 
 type BookingChangeAction = "CANCEL" | "NO_SHOW_MAKEUP" | "NO_SHOW" | "NOTIFY_MANAGER";
 const ACTION_TEXT: Record<BookingChangeAction, string> = {
@@ -47,8 +35,9 @@ export function decideBookingChange(
   settings: Pick<AiButlerSettings, "capabilities" | "lateCancelPolicy">,
   now = Date.now(),
 ): { action: BookingChangeAction; hoursUntil: number; withinSelfCancel: boolean } {
-  const hoursUntil = (getBookingDateTime(booking.bookingDate, booking.slotTime).getTime() - now) / 3_600_000;
-  const withinSelfCancel = hoursUntil >= STEAM_CUSTOMER_SELF_CANCEL_HOURS;
+  // The one steamfoot self-service rule, shared with the member area, LIFF and the back office.
+  const hoursUntil = steamHoursUntilBooking(booking.bookingDate, booking.slotTime, now);
+  const withinSelfCancel = steamCustomerSelfServiceOpen(booking.bookingDate, booking.slotTime, now);
   if (withinSelfCancel) return { action: settings.capabilities.cancel_booking ? "CANCEL" : "NOTIFY_MANAGER", hoursUntil, withinSelfCancel };
   const allowed = settings.capabilities.no_show_makeup;
   const action = !allowed ? "NOTIFY_MANAGER"
@@ -57,10 +46,11 @@ export function decideBookingChange(
   return { action, hoursUntil, withinSelfCancel };
 }
 
-async function ownedBooking(storeId: string, customerId: string, bookingId: unknown, database: typeof prisma) {
+/** The verified customer's own booking in this store (`active`: still pending or confirmed). */
+export async function ownedBooking(storeId: string, customerId: string, bookingId: unknown, database: typeof prisma, active = false) {
   if (typeof bookingId !== "string" || bookingId.length > 64) return null;
   return database.booking.findFirst({
-    where: { id: bookingId, storeId, customerId },
+    where: { id: bookingId, storeId, customerId, ...(active ? { bookingStatus: { in: ["PENDING", "CONFIRMED"] } } : {}) },
     select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true, bookingStatus: true },
   });
 }
@@ -124,6 +114,7 @@ export function storeAiCustomerTools(input: {
   const { storeId, storeSlug, settings, customer, session, database = prisma, notify = notifyStoreManagerOnLine, now = Date.now } = input;
   const tools: AiDialogueTool[] = [];
   const caps = settings.capabilities;
+  const confirmation = storeAiConfirmation(session, "pending", now);
   // Booking changes need a booking id from the lookup: offered after it ran this turn (AI Core Framework §3).
   const afterBookingLookup = caps.own_bookings ? { requires: "get_my_bookings" } : {};
 
@@ -229,22 +220,18 @@ export function storeAiCustomerTools(input: {
         const facts = { bookingId: booking.id, date, time: booking.slotTime, action: decision.action, outcome: ACTION_TEXT[decision.action],
           makeupBooking: booking.isMakeup, ...(booking.isMakeup && decision.action === "NO_SHOW_MAKEUP" ? { note: "補課預約未到不會再發放補課券" } : {}) };
 
-        const pending = session.pending;
-        const confirmable = confirm === true && pending?.bookingId === booking.id && pending.action === decision.action
-          && pending.date === date && pending.time === booking.slotTime && pending.people === booking.people
-          && pending.turn < session.turn && now() - pending.at <= CONFIRM_TTL_MS;
+        const details = { bookingId: booking.id, date, time: booking.slotTime, people: booking.people };
+        const confirmable = confirm === true && confirmation.confirmedEarlier(decision.action, details);
         // Smart confirmation: a free cancellation or a notice to the manager runs directly when the
         // request is clear; deductions and makeup credits need the customer's confirmation first.
         const direct = confirm === true && (decision.action === "CANCEL" || decision.action === "NOTIFY_MANAGER");
         if (!confirmable && !direct) {
           // A re-preview of the same details keeps the earlier preview, so the customer's
           // confirmation in this message still counts (the model may preview again first).
-          const same = pending?.bookingId === booking.id && pending.action === decision.action && pending.date === date
-            && pending.time === booking.slotTime && pending.people === booking.people && now() - pending.at <= CONFIRM_TTL_MS;
-          if (!same) session.pending = { bookingId: booking.id, action: decision.action, date, time: booking.slotTime, people: booking.people, turn: session.turn, at: now() };
+          confirmation.remember(decision.action, details);
           return { text: JSON.stringify({ executed: false, needsCustomerConfirmation: true, ...facts }) };
         }
-        session.pending = undefined;
+        confirmation.clear();
 
         let action = decision.action;
         // Store work needs an audited actor: the verified customer's own login.

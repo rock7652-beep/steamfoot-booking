@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/errors";
-import { NO_SHOW_MAKEUP_VALID_DAYS, type NoShowChoice } from "@/lib/booking-constants";
+import { NO_SHOW_MAKEUP_VALID_DAYS, STEAM_CUSTOMER_SELF_SERVICE_HOURS, type NoShowChoice } from "@/lib/booking-constants";
 import { createFinancialTransaction } from "./financial-transaction";
 import { allocateSessionsFefo, completeSessions, partialReleaseSessions, releaseSessions } from "./wallet-session";
 import { CUSTOMER_RESCHEDULE_LIMIT, PENDING_STATUSES } from "@/lib/booking-constants";
@@ -11,8 +11,8 @@ import { acquireBookingSlotLocks, bookingSlotTimeVariants } from "./booking-slot
 import { steamStoreBookingTimeLeft } from "./steam-booking-cutoff";
 import { recordOperationAudit } from "./operation-audit";
 
-/** Steamfoot customers may cancel by themselves until this many hours before the booking. */
-export const STEAM_CUSTOMER_SELF_CANCEL_HOURS = 12;
+/** Steamfoot customers may cancel by themselves until this many hours before the booking (the one rule in booking-constants). */
+export const STEAM_CUSTOMER_SELF_CANCEL_HOURS = STEAM_CUSTOMER_SELF_SERVICE_HOURS;
 
 export type SteamBookingActor = {
   /** Audited actor: the staff user, or the verified customer the AI acted for. */

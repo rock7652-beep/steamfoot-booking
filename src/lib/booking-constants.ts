@@ -166,6 +166,22 @@ export function getBookingDateTime(bookingDate: Date, slotTime: string): Date {
 }
 
 /**
+ * 蒸足顧客自助取消／改期的唯一規則：開始前這個時數以上，顧客（會員專區、LIFF）與代顧客操作的
+ * AI 數位管家才可自行處理；之內交由門市。人工、顧客自助與 AI 共用（AI 全產業共用 Framework P2-1）。
+ */
+export const STEAM_CUSTOMER_SELF_SERVICE_HOURS = 12;
+
+/** 距離預約開始的時數（台灣時間）。 */
+export function steamHoursUntilBooking(bookingDate: Date, slotTime: string, now: number = Date.now()): number {
+  return (getBookingDateTime(bookingDate, slotTime).getTime() - now) / 3_600_000;
+}
+
+/** 顧客仍可自行取消／改期（免費）。 */
+export function steamCustomerSelfServiceOpen(bookingDate: Date, slotTime: string, now: number = Date.now()): boolean {
+  return steamHoursUntilBooking(bookingDate, slotTime, now) >= STEAM_CUSTOMER_SELF_SERVICE_HOURS;
+}
+
+/**
  * 判斷一筆預約是否「已過時間」（日期+時段都比較）
  */
 export function isBookingPast(bookingDate: Date, slotTime: string): boolean {

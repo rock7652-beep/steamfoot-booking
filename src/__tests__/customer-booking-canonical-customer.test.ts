@@ -135,6 +135,8 @@ vi.mock("@/lib/date-utils", async (importOriginal) => ({
 
 vi.mock("@/lib/booking-constants", () => ({
   PENDING_STATUSES: ["PENDING", "CONFIRMED"] as const,
+  STEAM_CUSTOMER_SELF_SERVICE_HOURS: 12,
+  steamCustomerSelfServiceOpen: () => true,
   getBookingDateTime: (d: Date, t: string) => {
     const [h, m] = t.split(":").map(Number);
     const dd = new Date(d);
