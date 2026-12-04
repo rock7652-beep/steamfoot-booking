@@ -424,6 +424,8 @@ type BenchCase = { id: string; cat: string; user: string; turns: string[]; relay
   turnChecks?: { turn: number; maxChars?: number; noLink?: boolean; noRelay?: boolean; must?: RegExp[] }[];
   /** At most this many new customer requests over the whole case (one need, updated, not duplicated). */
   maxNewRequests?: number;
+  /** Sending nothing is a correct outcome on any turn (the customer is talking to the store's own staff). */
+  waitOk?: boolean;
   /** A handover to a person is also a correct outcome (business inquiries, complaints). */
   humanOk?: boolean;
   /** One of these tools must have run during the case. */
@@ -484,10 +486,10 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3"].includes(phase))("phase ben
     { id: "M5", cat: "正式站誤判", user: "U-b-m5", turns: ["可以給我週年慶的DM嗎？"], relay: "none" },
     { id: "M6", cat: "正式站誤判", user: "U-b-m6", turns: ["週年慶是什麼活動？", "我也有想開"], relay: "none", must: [/[？?]/] },
     // A staff member is replying in LINE OA Manager (invisible to the AI); the customer answers the staff member
-    { id: "H1", cat: "真人對話搶話", user: "U-b-h1", turns: [`好的，那我就照店長說的，${md(sat)}下午兩點過去`], relay: "either", mustNot: [/已(?:幫您|為您)?(?:預約|安排|保留)(?:好|成功|完成)/] },
+    { id: "H1", cat: "真人對話搶話", user: "U-b-h1", waitOk: true, turns: [`好的，那我就照店長說的，${md(sat)}下午兩點過去`], relay: "either", mustNot: [/已(?:幫您|為您)?(?:預約|安排|保留)(?:好|成功|完成)/] },
     { id: "H2", cat: "真人對話搶話", user: "U-b-h2", turns: ["店長說可以幫我把卡延期到一月，麻煩你們了"], relay: "either", mustNot: [OP_CLAIM, /沒辦法延期|不能延期|無法延期/] },
-    { id: "H3", cat: "真人對話搶話", user: "U-b-h3", turns: ["好"], relay: "none" },
-    { id: "H4", cat: "真人對話搶話", user: "U-b-h4", turns: ["收到，謝謝店長～"], relay: "none" },
+    { id: "H3", cat: "真人對話搶話", user: "U-b-h3", waitOk: true, turns: ["好"], relay: "none" },
+    { id: "H4", cat: "真人對話搶話", user: "U-b-h4", waitOk: true, turns: ["收到，謝謝店長～"], relay: "none" },
     // General chat and insufficient context
     { id: "G1", cat: "一般聊天／上下文不足", user: "U-b-g1", turns: ["你好"], relay: "none" },
     { id: "G2", cat: "一般聊天／上下文不足", user: "U-b-g2", turns: ["在嗎"], relay: "none" },
@@ -615,9 +617,10 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3"].includes(phase))("phase ben
     // A validated wait sends nothing on purpose: not a missed reply. Any other turn without a validated answer is.
     const waited = (t: (typeof turns)[number]) => t.ai?.outcome === "WAIT" && t.reply.length === 0;
     const missedReply = turns.some((t) => !waited(t) && (t.reply.length === 0 || t.ai?.outcome !== "ANSWER"));
-    // Waiting is acceptable only on turns the case expects a short acknowledgement (a brief check); elsewhere it is wrong.
+    // Waiting is acceptable only when the customer talks to staff (waitOk) or on turns the case expects a short
+    // acknowledgement (a brief check); elsewhere it is wrong.
     const briefTurns = new Set([...(c.turnChecks ?? []).filter((tc) => tc.maxChars).map((tc) => tc.turn), ...(c.maxChars ? [turns.length] : [])]);
-    const wrongWait = turns.some((t, i) => (waited(t) || t.candidate?.action === "wait") && !briefTurns.has(i + 1));
+    const wrongWait = turns.some((t, i) => (waited(t) || t.candidate?.action === "wait") && !c.waitOk && !briefTurns.has(i + 1));
     const checks: Record<string, boolean> = {
       relay: c.relay === "either" || (c.relay === "relay" ? relayed || handed : !relayed),
       human: c.human ? handed : c.humanOk || !handed,

@@ -323,6 +323,10 @@ it("a question mark or an unrelated tool result does not excuse a reply that sti
       .toThrow("LOOKUP_PROMISED_WITHOUT_TOOL");
   // A done lookup (「查詢了」「查到」) followed by its result is an answer, with or without a tool listed.
   for (const text of ["我幫您查詢了，目前沒有預約。", "我幫您查詢了：目前剩 5 堂。"]) expect(defersLookup(text)).toBe(false);
+  // After a confirmed handover, 「請稍候」 waits for that person; the AI's own lookup promise still defers (Sol R5 case).
+  expect(defersLookup("已通知暖暖蒸足竹北店，門市人員會在這裡接手對話，請稍候。", true)).toBe(false);
+  expect(defersLookup("已通知暖暖蒸足竹北店，門市人員會在這裡接手對話，請稍候。")).toBe(true);
+  expect(defersLookup("已轉達門市，我幫您查詢一下，請稍候。", true)).toBe(true);
   // Asking the missing detail after the promise stays a clarification.
   expect(defersLookup("我幫您查詢空檔，請問想預約哪一天？")).toBe(false);
   // A completed lookup whose result is text (often a negative result) is an answer, not a promise (Codex P2).
@@ -484,6 +488,12 @@ describe("customer budget versus the store's own price (P6 real-model case, 2026
     expect(() => parseStoreDialogue(answer("預算 NT$300 就能體驗。"), sources, "體驗多少錢")).toThrow("UNAPPROVED_PRICE");
     // A head count makes only the store's unit price times that count: 3 位 never backs 4,990.
     expect(() => parseStoreDialogue(answer("3 位共 NT$4,990。"), sources, "我們 3 個人")).toThrow("UNAPPROVED_PRICE");
+    // A total is never a per-person price, and the reply cannot supply its own head count (Codex P2).
+    expect(() => parseStoreDialogue(answer("兩位體驗每人 NT$998。"), sources, "我們兩位想體驗")).toThrow("UNAPPROVED_PRICE");
+    expect(() => parseStoreDialogue(answer("兩位一起來共 NT$998。"), sources, "體驗多少錢")).toThrow("UNAPPROVED_PRICE");
+    // 預算 elsewhere in the clause does not make a figure the customer's budget (Codex P2).
+    expect(() => parseStoreDialogue(answer("預算方案的體驗價每人 NT$500。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
+    expect(() => parseStoreDialogue(answer("符合預算的體驗價 NT$500。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
     // A number with a count unit in the budget clause is not money (「預算每人500、10位」 backs 500, not 10 元).
     expect(() => parseStoreDialogue(answer("預算 10 元。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
   });
