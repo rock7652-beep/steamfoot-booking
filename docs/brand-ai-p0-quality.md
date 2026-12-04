@@ -1661,6 +1661,13 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - 測試資料（只在隔離庫）：既有測試顧客通知 LINE 改為測試者竹北 ID、來源 CODE；回滾為清空通知 LINE 並刪除該 store-provider 登入連結。User ID 不寫入 git／PR。
   - 端到端自動測試（真實 PostgreSQL，只模擬 LINE token 驗證）：新體驗客預約→同一 LINE 直接登入、不轉中央；其他 LINE 帳號看不到資料、同電話不得接管、可用自己電話另建；既有會員進入體驗表單（本人或他人電話）一律衝突、不建重複資料、不改綁定、仍可登入原會員。全測試 1,916 檔／18,256 項、AI PG 116 項通過；已合入最新 main。
   - 未真機：Android（全部）、新體驗客完整預約→登入、不同帳號隔離、解除與重新綁定、聊天傳電話綁定（Preview 無法收 webhook）、P1 AI 項目。
+- **12/04 正式分階段發布（使用者授權）**：
+  - 前置核對（正式唯讀）：`_prisma_migrations` 無未完成；目標 migration、`LineLinkSource`、欄位、函式皆不存在；Supabase 每日備份與 WAL 封存（`archive_mode=on`）啟用；Customer 885 筆。相容性：只新增可為空欄位、enum 與 BEFORE UPDATE 觸發器（不拋錯、只在換 LINE 未給來源時清為未知），舊程式不讀寫此欄，部署前後皆可運作。
+  - 回滾方案（僅在新程式未部署或已回退時）：一個交易內 `DROP TRIGGER customer_line_link_source_guard ON "Customer"`、`DROP FUNCTION customer_line_link_source_guard()`、`ALTER TABLE "Customer" DROP COLUMN "lineLinkSource"`、`DROP TYPE "LineLinkSource"`、刪除該筆 `_prisma_migrations`。新程式上線後須先回退程式再執行。
+  - 正式 migration `20261204090000_customer_line_link_source` 已套用：沿用既有方式，DDL 與 `_prisma_migrations` 登記同一交易（checksum `af652319…bce6`，lock_timeout 5s、statement_timeout 120s）。唯讀驗證 PASS：紀錄 1 筆完成、無未完成（共 174 筆）；enum 六值；欄位可為空、無預設；觸發器啟用；Customer 仍 885 筆、通知綁定 489 筆、來源全為未知（0 筆非空），既有資料未改。
+  - 合併前 CI：`store-ai-work-postgres` 1 筆失敗（main 新增測試的會員 fixture 沒有來源，依本 PR 規則未知來源不視為會員身分）→ fixture 補 `CODE`，本機同組 8 檔 147 項通過。
+  - 安全待辦（未解決，不得標示完成）：① 來源未知的舊通知綁定（竹北 101、台中 13、新竹 12）與傳手機號碼綁定仍可能收到或轉走私人通知；② 先前截圖曾含 Channel secret，需規劃輪替（先備妥新 secret 與部署切換順序，避免正式 LINE 中斷）。
+  - 圖文選單維持原狀，待正式真機驗收通過後再切換。
 ## 2026-12-04：AI 數位店長日報｜減法優化最終定案（分支 `claude/steamfoot-daily-report-optimization-ve4tn7`）
 
 使用者定案需求：店長看 LINE 日報 30 秒內知道昨天如何、今天預約與空檔、優先處理什麼、找誰、下一步。規格與規則記在 [AI Native 藍圖 §E「日報減法優化」](ai-native-next-phase-plan.md)，此處只記進度與證據。
