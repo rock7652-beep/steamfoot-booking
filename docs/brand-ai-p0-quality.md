@@ -1594,6 +1594,16 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - 店長自行開啟 AI。
 - 正式 LINE 真機驗收。
 
+## 2026-12-03：全產業共用 Framework 盤查（唯讀，分支 `claude/ai-seed-store-trial-30days-a3f1no`）
+
+依使用者重新定義：P2＝全模組共用 AI 店務操作 Framework，P3＝全模組共用 AI 營運管理 Framework，P4＝美業業務能力接入及驗收。以正式上線的 #1673 為基準盤查蒸足、運動、音樂、美業；只讀程式，未改程式、正式資料或門市設定，未開通銀百合，P2／P3 未動工。
+
+- 盤查結果、重複邏輯、模組差異、最小必要調整與分階段方案：[ai-shared-operations-framework.md](ai-shared-operations-framework.md)。
+- 共用原則已納入 AI Native Development Skill 與使命文件「跨模組路線」。
+- 主要發現：蒸足 AI 工具重寫了取消時限、名額、歸屬等服務已有的檢查；轉店長有兩條路徑；三模組提醒中心重複同一段查詢與已讀邏輯；顧客需求稽核寫死蒸足模組、美業提醒中心未接；日報只開放蒸足；門市 AI 成本沒有 HQ 檢視。
+- 進行中相關 PR：#1675（AI 依會員狀態接續需求，改動 `store-ai-line.ts`、`store-customer-requests.ts`），P2／P3 動工前須先核對以免重疊。
+- 2026-12-03 使用者同意分階段方案並正式納入開發規範；P2-1 以最新 main 建立獨立支線動工，須完成蒸足回歸與隔離真實模型驗收，統一回報後再進入下一階段。HQ AI 費用優先整合既有介面。
+
 ## 2026-12-03：P2-1 共用 AI 店務操作流程＋蒸足減法（分支 `claude/ai-p2-1-shared-store-actions`，自最新 main `20ea205`）
 
 依使用者確認的 [AI 全產業共用 Framework](ai-shared-operations-framework.md) P2-1：行為不變的減法，不新增設定、頁面或資料表，未改正式資料，未開通銀百合。動工前核對 #1675（改 `store-ai-line`／`store-ai-trial`／`store-ai-dialogue`／`store-customer-requests`）：本次未動這些檔案的程式，只在 `store-ai-line.pg.test.ts` 改一行斷言欄位名。
