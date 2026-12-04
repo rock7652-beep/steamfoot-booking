@@ -52,6 +52,8 @@ export async function initLiff(liffId: string | undefined | null): Promise<Liff>
   return initPromise;
 }
 
+export { isLineAppUserAgent } from "./line-app-user-agent";
+
 /** 是否在 LINE 內建瀏覽器中（未 init 完成時回 false）*/
 export function isInLineClient(): boolean {
   if (!isBrowser() || !cachedLiff) return false;

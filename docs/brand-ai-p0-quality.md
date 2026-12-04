@@ -1678,6 +1678,11 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - 剩餘真機驗收：Android（既有會員首次／再次登入、AI）；聊天傳手機號碼綁定、解除、重新綁定（且不得因此登入或查會員資料）；只靠手機綁定的 LINE 問 AI 不揭露會員資料。新體驗客「預約 → 直接登入」已有端到端自動測試及部署後新竹正式實例，可不另做真機。
   - 圖文選單切換條件：Android 既有會員登入 PASS ＋ 手機號碼綁定／解除／重新綁定 PASS 後，才將竹北圖文選單「會員專區」改為 `https://liff.line.me/2011147985-FEmIGbUf`（體驗預約維持 `tQ5wrAdH`），切換後再以一位會員點選單確認一次。切換前圖文選單維持原狀。
   - 圖文選單已切換（使用者執行）：竹北「會員專區」改為 `https://liff.line.me/2011147985-FEmIGbUf`；「健康評估」改為 `https://liff.line.me/2011147985-FEmIGbUf/health`（竹北健康頁已由同一設定改用新 LIFF，舊中央 `/health` 連結會與頁面 LIFF 不一致，須一併切換）。唯讀核對：`/s/zhubei/liff/health`、`/health/new` 200 且使用 `FEmIGbUf`；健康頁沿用會員中心同一登入交換、以中央會員解析器確認本人與本店，權限未變；竹北 `ai_health_summary` 已開通、驗收會員 6 筆健康紀錄；新竹／台中健康頁 LIFF 不變。健康評估真機 PASS，未改程式。
+- **12/05 公開體驗預約：LINE App 外不再強制 LINE 登入（使用者同意第 1、2 項最小修正，未合併）**
+  - 原因（唯讀盤查）：`/s/{店}/liff/public-trial` 是 LINE 專用入口，原設計在 LINE App 外即呼叫 LINE 登入；#1674 後竹北改用 `2011147985-tQ5wrAdH`，LINE App 外登入時 LINE 回 400（要求 LIFF SDK ≥ v2.31.1，現裝 2.29.0）。後台「公開預約連結」與竹北行銷頁按鈕都指向這個 LIFF，所以從 Messenger／Chrome 進入會卡住。免登入表單本身正常：`/pricing/experience/{zhubei|hsinchu|taichung}/book`、`/beauty-trial/{店}`。
+  - 修正（全門市、依模組，不做竹北特例）：① LINE 專用入口在 LINE App 外（依瀏覽器識別，不載入 LIFF）直接轉到該店既有免登入表單，適用蒸足與美業；運動（伺服器要求 LINE 身分）與音樂（會員流程）沒有免登入表單，維持原 LINE 入口。LINE App 內流程不變。② 竹北行銷頁兩個「預約首次體驗」改連 `/pricing/experience/zhubei/book#booking-form`。③ 蒸足與美業公開表單的「使用 LINE 驗證並預約」只在 LINE App 內顯示（一般瀏覽器點了只會回到同一表單），「加入本店官方 LINE」保留；會員註冊頁的 LINE 按鈕不變。不新增表單、不增加步驟、不動會員登入；LIFF SDK 升級另案。
+  - 測試：新增 `public-trial-outside-line.test.ts`（LINE／Messenger／Facebook／Instagram／Chrome／Safari 識別、四店 LINE 外直接開表單且不初始化 LIFF、LINE 內維持驗證與 entry、運動維持 LINE 入口、按鈕顯示規則、行銷頁連結）；全套 Vitest 1917 檔／18,296 項通過，tsc、ESLint 通過。
+  - IDO 板橋、新莊公開體驗頁「系統暫時無法使用」（另案唯讀）：兩店已於 2026-11-12 由 HQ 管理員封存（ARCHIVE 稽核各 1 筆），體驗頁依規則拒絕封存門市，但以一般錯誤頁呈現而非「本店尚未開放體驗預約」。非 #1674 造成；是否恢復營運或改善提示待決定。
 ## 2026-12-04：AI 數位店長日報｜減法優化最終定案（分支 `claude/steamfoot-daily-report-optimization-ve4tn7`）
 
 使用者定案需求：店長看 LINE 日報 30 秒內知道昨天如何、今天預約與空檔、優先處理什麼、找誰、下一步。規格與規則記在 [AI Native 藍圖 §E「日報減法優化」](ai-native-next-phase-plan.md)，此處只記進度與證據。
