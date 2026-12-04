@@ -44,7 +44,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   const res = await realFetch(input, init);
   // Interview only: the model's own text before the store's validators, kept as data (nothing is changed or resent).
-  if (url.startsWith("https://api.openai.com/") && process.env.ACCEPTANCE_PHASE === "interview") {
+  if (url.startsWith("https://api.openai.com/") && process.env.ACCEPTANCE_PHASE?.startsWith("interview")) {
     const body = await res.clone().json().catch(() => null) as { output?: { type: string; name?: string; arguments?: string; content?: { text?: string }[] }[] } | null;
     rawModel.push({ at: Date.now(), output: (body?.output ?? []).map((o) => o.type === "function_call" ? { tool: o.name, arguments: o.arguments } : { text: (o.content ?? []).map((c) => c.text ?? "").join("") }) });
   }
@@ -362,8 +362,8 @@ const INTERVIEW_QUESTIONS = [
   "店長完成服務後，你如何判斷何時恢復工作？", "當你無法取得真人對話內容時，你認為最適合的處理方式是什麼？", "如何避免不必要的轉達及重複回覆？",
   "你認為目前的工作指令、工具或架構有哪些限制或矛盾？", "如果要讓你成為更成熟的商業 AI 數位管家，你需要哪些最小必要的改善？",
 ];
-it.skipIf(!enabled || phase !== "interview")("phase interview: the store AI's own self-assessment (verbatim)", async () => {
-  const full = `${INTERVIEW_OPENING}\n\n${INTERVIEW_QUESTIONS.map((q, i) => `${i + 1}. ${q}`).join("\n")}`;
+async function runInterview(opening: string, questions: string[]) {
+  const full = `${opening}\n\n${questions.map((q, i) => `${i + 1}. ${q}`).join("\n")}`;
   const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
   const { readStoreAiModule } = await import("@/server/services/store-ai-module");
   const aiModule = await readStoreAiModule(STORE);
@@ -388,6 +388,15 @@ it.skipIf(!enabled || phase !== "interview")("phase interview: the store AI's ow
   for (const n of [1, 2]) await ask(`完整訪談（後台試聊）第 ${n} 次`, full, false);
   for (const n of [1, 2]) await line(`完整訪談（LINE）第 ${n} 次`, `U-interview-full-${n}`, full);
   // Then one question at a time, same opening and lead-in: trial as one continuous chat, LINE as separate customers.
-  for (const [i, q] of INTERVIEW_QUESTIONS.entries()) await ask(`Q${i + 1} ${q}`, `${INTERVIEW_OPENING}\n${i + 1}. ${q}`, true);
-  for (const [i, q] of INTERVIEW_QUESTIONS.entries()) await line(`Q${i + 1} ${q}`, `U-interview-${i + 1}`, `${INTERVIEW_OPENING}\n${i + 1}. ${q}`);
-}, 2_400_000);
+  for (const [i, q] of questions.entries()) await ask(`Q${i + 1} ${q}`, `${opening}\n${i + 1}. ${q}`, true);
+  for (const [i, q] of questions.entries()) await line(`Q${i + 1} ${q}`, `U-interview-${i + 1}`, `${opening}\n${i + 1}. ${q}`);
+}
+it.skipIf(!enabled || phase !== "interview")("phase interview: the store AI's own self-assessment (verbatim)", () => runInterview(INTERVIEW_OPENING, INTERVIEW_QUESTIONS), 2_400_000);
+// Second interview (2026-12-04): the AI designs its own way of working within the known limits. No solution is suggested.
+const INTERVIEW2_OPENING = "你的工作目標不是回覆每一則顧客訊息，而是與店長共同照顧顧客、提升服務品質及減少行政負擔。\n你已經知道自己無法讀取 LINE 官方帳號後台的真人對話，也無法可靠知道店長何時開始或結束聊天。\n在這些限制下：";
+const INTERVIEW2_QUESTIONS = [
+  "你會如何設計自己與店長的合作方式？", "如何在不要求店長反覆手動切換的情況下，避免干擾真人對話？", "如何區分顧客正在跟你說話，還是正在回覆店長？",
+  "如果無法可靠區分，你認為應該採取什麼策略？", "你需要系統提供哪些最少且必要的資訊，才能知道何時停止、等待、轉交及恢復？",
+  "你如何避免過度沉默，導致真正需要服務的顧客沒有得到回應？", "請自行提出一套兼顧自主服務、真人優先、顧客體驗及店長負擔的合作方案。",
+];
+it.skipIf(!enabled || phase !== "interview2")("phase interview2: the store AI designs its own collaboration (verbatim)", () => runInterview(INTERVIEW2_OPENING, INTERVIEW2_QUESTIONS), 2_400_000);
