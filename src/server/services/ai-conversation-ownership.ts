@@ -163,7 +163,7 @@ export async function handleOwnershipPostback(input: {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${input.storeId}:${senderIdHash}`}))`;
       const scope = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, conversation: { provider: "LINE" as const, senderIdHash } };
       const openCase = await tx.digitalButlerLead.findFirst({ where: { ...scope, status: { in: [...OPEN] } }, orderBy: { updatedAt: "desc" },
-        select: { id: true, status: true, conversationId: true, lastContactedAt: true } });
+        select: { id: true, status: true, conversationId: true, lastContactedAt: true, createdAt: true } });
       if (action === "take") {
         if (openCase) {
           await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: openCase.status === "NEW" ? "CONTACTING" : openCase.status, lastContactedAt: new Date() } });
@@ -179,8 +179,10 @@ export async function handleOwnershipPostback(input: {
         return created ? { outcome: "TAKEN" as const, conversationId: created.conversationId } : { outcome: "NO_SUPPORT_CHANNEL" as const };
       }
       if (!openCase) return { outcome: "ALREADY_AI" as const };
-      // An old 交還 AI tapped before someone (re)took the customer over: not applied.
-      if (openCase.lastContactedAt && openCase.lastContactedAt > tappedAt) return { outcome: "STALE" as const, conversationId: openCase.conversationId };
+      // An old 交還 AI tapped before this case was opened (e.g. the customer asked for a person again) or before someone
+      // (re)took the customer over: not applied (Codex P2).
+      if (openCase.createdAt > tappedAt || (openCase.lastContactedAt && openCase.lastContactedAt > tappedAt))
+        return { outcome: "STALE" as const, conversationId: openCase.conversationId };
       await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: "PAUSED" } });
       return { outcome: "RETURNED" as const, conversationId: openCase.conversationId };
     });

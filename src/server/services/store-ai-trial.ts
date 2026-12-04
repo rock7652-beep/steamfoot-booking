@@ -300,7 +300,8 @@ export async function runStoreAiTrial(input: {
     text: answer.outcome === "ANSWER" ? answer.text : answer.outcome === "WAIT" ? "" : fallbackText(answer.partial),
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
     lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
-    ...(Object.keys(completed).length ? { workDone: true } : {}),
+    // Any committed write this turn (not only what the daily report counts), so its result is never held back.
+    ...(captured.wrote || Object.keys(completed).length ? { workDone: true } : {}),
     usage: {
       model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
       estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0),

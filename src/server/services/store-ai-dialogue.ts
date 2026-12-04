@@ -414,6 +414,19 @@ recentConversation 依時間由舊到新排列，question 是顧客最新的一�
 }
 
 /**
+ * Whether a write tool's result may have changed something (a booking, a recorded or updated need, a handover, a saved
+ * memory…): independent of the daily-report counts. Only an explicit refusal or preview counts as nothing done; an
+ * unreadable or uncertain result counts as done (fail safe: a committed change is never treated as not done).
+ */
+function wroteSomething(text: string) {
+  let r: Record<string, unknown>;
+  try { r = JSON.parse(text) as Record<string, unknown>; } catch { return true; }
+  if (!r || typeof r !== "object") return true;
+  if (r.outcomeUnknown === true || r.uncertain === true || r.declined === true) return true;
+  return !(r.executed === false || r.requestRecorded === false || r.handedOver === false || r.saved === false || typeof r.error === "string");
+}
+
+/**
  * The store domain for the shared dialogue core. The simulated action is captured
  * per request because the shared answer type carries only text and sources.
  */
@@ -422,12 +435,17 @@ export function storeDialogueDomain(
   tools: AiDialogueTool[] = [],
   channel: "TRIAL" | "LINE" = "TRIAL",
 ) {
-  const captured: { simulatedAction: StoreAiSimulatedAction; results: string[]; calls: { name: string; text: string }[] } =
-    { simulatedAction: "none", results: [], calls: [] };
+  const captured: { simulatedAction: StoreAiSimulatedAction; results: string[]; calls: { name: string; text: string }[]; wrote: boolean } =
+    { simulatedAction: "none", results: [], calls: [], wrote: false };
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
   // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
   tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
-    run: async (args) => { const out = await tool.run(args); captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text }); return out; } }));
+    run: async (args) => {
+      const writes = !tool.referenceOnly && tool.kind !== "query";
+      // A write that failed midway may still have committed: counted as done (outcome unknown).
+      const out = await tool.run(args).catch((error) => { if (writes) captured.wrote = true; throw error; });
+      captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text });
+      if (writes && wroteSomething(out.text)) captured.wrote = true; return out; } }));
   const sources = settings.styleNote
     ? [...knowledge.sources, { id: "storePreference", title: "店家服務方式偏好", url: "", text: settings.styleNote }]
     : knowledge.sources;
