@@ -56,6 +56,14 @@ export function ownershipPostbackData(action: OwnershipAction, storeId: string, 
   return `${PREFIX}${action === "take" ? "t" : "r"}:${seal(JSON.stringify([storeId, customerLineUserId, Math.floor(now / 1000)]))}`;
 }
 
+/** The store a genuine button was issued for (null when it is not one), to route it on an account several stores share. */
+export function ownershipPostbackStoreId(data: string | undefined): string | null {
+  const match = data ? /^aiown:[tr]:([A-Za-z0-9_-]{40,400})$/.exec(data) : null;
+  const payload = match ? open(match[1]) : null;
+  try { const parsed = payload ? JSON.parse(payload) : null; return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : null; }
+  catch { return null; }
+}
+
 export function isOwnershipPostback(data: string | undefined) {
   return Boolean(data?.startsWith(PREFIX));
 }
@@ -142,8 +150,22 @@ export async function handleOwnershipPostback(input: {
   if (!recipient) return done("NOT_RECIPIENT");
   if (!(await hasStoreFeature(input.storeId, FEATURES.DIGITAL_BUTLER))) return done("NO_SUPPORT_CHANNEL");
 
+  // Ownership changes are ordered by when the manager tapped (LINE's event time, never later than now), not by when
+  // the server processed them: a delayed delivery keeps its place in the order (Codex P2). Button changes write that
+  // time as the case's updatedAt; back-office saves and a customer's new request write their own save time, so one
+  // ordering covers all of them.
+  const tappedAt = new Date(Math.min(input.timestamp, Date.now()));
+  const senderIdHash = hashDigitalButlerSensitiveValue(customer);
+  // Per-customer ordering marker (no customer id: a keyed hash), fixed-width tap time, then the event: a 交還 AI that
+  // found nothing open still records that the manager's latest choice was the AI (Codex P2).
+  const prefix = `ai-ownership:${senderIdHash.slice(0, 32)}:`;
+  const at = (date: Date) => String(date.getTime()).padStart(13, "0");
   // Applied once: the LINE event id (or the tap itself) is the claim; a redelivery or second tap finds it.
-  const eventKey = `ai-ownership:${input.webhookEventId ?? `${recipient.id}:${input.timestamp}:${match![1]}`}`.slice(0, 190);
+  const eventKey = `${prefix}${at(tappedAt)}:${match![1]}:${input.webhookEventId ?? recipient.id}`.slice(0, 190);
+  // A LINE redelivery carries the same event id (and tap time, so the same key); the id alone also catches it.
+  if (input.webhookEventId && await database.digitalButlerExecutionLog.findFirst({ where: { storeId: input.storeId,
+    webhookEventId: input.webhookEventId.slice(0, 200), eventType: { in: ["AI_OWNERSHIP_TAKE", "AI_OWNERSHIP_RETURN"] } }, select: { id: true } }))
+    return done("DUPLICATE");
   let claimId: string;
   try {
     claimId = (await database.digitalButlerExecutionLog.create({ data: { storeId: input.storeId, eventKey,
@@ -154,11 +176,7 @@ export async function handleOwnershipPostback(input: {
     return done("FAILED");
   }
 
-  // Ownership changes are ordered by when the manager tapped (LINE's event time, never later than now), not by when
-  // the server processed them: a delayed delivery keeps its place in the order (Codex P2).
-  const tappedAt = new Date(Math.min(input.timestamp, Date.now()));
   const later = (a: Date | null | undefined, b: Date) => (a && a > b ? a : b);
-  const senderIdHash = hashDigitalButlerSensitiveValue(customer);
   let result: { outcome: OwnershipOutcome; conversationId?: string };
   try {
     result = await database.$transaction(async (tx) => {
@@ -166,40 +184,44 @@ export async function handleOwnershipPostback(input: {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${input.storeId}:${senderIdHash}`}))`;
       const scope = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, conversation: { provider: "LINE" as const, senderIdHash } };
       const openCase = await tx.digitalButlerLead.findFirst({ where: { ...scope, status: { in: [...OPEN] } }, orderBy: { updatedAt: "desc" },
-        select: { id: true, status: true, conversationId: true, lastContactedAt: true, createdAt: true } });
-      if (action === "take") {
-        if (openCase) {
-          await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: openCase.status === "NEW" ? "CONTACTING" : openCase.status,
-            lastContactedAt: later(openCase.lastContactedAt, tappedAt) } });
-          return { outcome: openCase.status === "NEW" ? "TAKEN" as const : "ALREADY_TAKEN" as const, conversationId: openCase.conversationId };
+        select: { id: true, status: true, conversationId: true, lastContactedAt: true, updatedAt: true } });
+      const decide = async (): Promise<{ outcome: OwnershipOutcome; conversationId?: string }> => {
+        if (action === "take") {
+          if (openCase) {
+            await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: openCase.status === "NEW" ? "CONTACTING" : openCase.status,
+              lastContactedAt: later(openCase.lastContactedAt, tappedAt), updatedAt: later(openCase.updatedAt, tappedAt) } });
+            return { outcome: openCase.status === "NEW" ? "TAKEN" : "ALREADY_TAKEN", conversationId: openCase.conversationId };
+          }
+          // An old 我來回覆 tapped before the customer was handed back (a 交還 AI tap, even one that found nothing open,
+          // or a back-office 暫緩／已成交／已結案): not applied, no silent reopen.
+          const closedAfter = await tx.digitalButlerLead.findFirst({ where: { ...scope, status: { notIn: [...OPEN] }, updatedAt: { gt: tappedAt } }, select: { id: true } });
+          const returnedAfter = await tx.digitalButlerExecutionLog.findFirst({ where: { storeId: input.storeId, eventType: "AI_OWNERSHIP_RETURN",
+            outcome: { in: ["RETURNED", "ALREADY_AI"] }, eventKey: { startsWith: prefix, gt: `${prefix}${at(tappedAt)}:~` } }, select: { id: true } });
+          if (closedAfter || returnedAfter) return { outcome: "STALE" };
+          const store = input.channelAccountId ? null : await tx.store.findUnique({ where: { id: input.storeId }, select: { lineDestination: true } });
+          const created = await createHumanSupportCase(tx, { storeId: input.storeId, provider: "LINE",
+            channelAccountId: input.channelAccountId ?? store?.lineDestination ?? "", senderId: customer, senderIdHash,
+            // Dated at the tap, so the case's place in the order is the manager's action, not the processing time.
+            lead: { status: "CONTACTING", lastContactedAt: tappedAt, createdAt: tappedAt, updatedAt: tappedAt } });
+          return created ? { outcome: "TAKEN", conversationId: created.conversationId } : { outcome: "NO_SUPPORT_CHANNEL" };
         }
-        // An old 我來回覆 tapped before someone already handed the customer back: not applied (no silent reopen). A 交還 AI
-        // records its own tap time (lastContactedAt on the 暫緩 case); a back-office close (已成交／已結案) has only its save time.
-        const closedAfter = await tx.digitalButlerLead.findFirst({ where: { ...scope, OR: [
-          { status: "PAUSED", lastContactedAt: { gt: tappedAt } },
-          { status: { in: ["WON", "LOST"] }, updatedAt: { gt: tappedAt } },
-        ] }, select: { id: true } });
-        if (closedAfter) return { outcome: "STALE" as const };
-        const store = input.channelAccountId ? null : await tx.store.findUnique({ where: { id: input.storeId }, select: { lineDestination: true } });
-        const created = await createHumanSupportCase(tx, { storeId: input.storeId, provider: "LINE",
-          channelAccountId: input.channelAccountId ?? store?.lineDestination ?? "", senderId: customer, senderIdHash,
-          // Dated at the tap, so the case's place in the order is the manager's action, not the processing time.
-          lead: { status: "CONTACTING", lastContactedAt: tappedAt, createdAt: tappedAt } });
-        return created ? { outcome: "TAKEN" as const, conversationId: created.conversationId } : { outcome: "NO_SUPPORT_CHANNEL" as const };
-      }
-      if (!openCase) return { outcome: "ALREADY_AI" as const };
-      // An old 交還 AI tapped before this case was opened (e.g. the customer asked for a person again) or before someone
-      // (re)took the customer over: not applied (Codex P2).
-      if (later(openCase.lastContactedAt, openCase.createdAt) > tappedAt)
-        return { outcome: "STALE" as const, conversationId: openCase.conversationId };
-      await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: "PAUSED", lastContactedAt: later(openCase.lastContactedAt, tappedAt) } });
-      return { outcome: "RETURNED" as const, conversationId: openCase.conversationId };
+        if (!openCase) return { outcome: "ALREADY_AI" };
+        // An old 交還 AI tapped before the case's latest change (opened by the customer, taken over, or edited in the
+        // back office): not applied.
+        if (openCase.updatedAt > tappedAt) return { outcome: "STALE", conversationId: openCase.conversationId };
+        await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: "PAUSED", updatedAt: tappedAt } });
+        return { outcome: "RETURNED", conversationId: openCase.conversationId };
+      };
+      const decided = await decide();
+      // Recorded inside the same lock, so the next tap for this customer already sees this one in the order.
+      await tx.digitalButlerExecutionLog.update({ where: { id: claimId },
+        data: { outcome: decided.outcome, ...(decided.conversationId ? { conversationId: decided.conversationId } : {}) } });
+      return decided;
     });
   } catch {
     result = { outcome: "FAILED" };
+    await database.digitalButlerExecutionLog.update({ where: { id: claimId }, data: { outcome: "FAILED" } }).catch(() => undefined);
   }
-  await database.digitalButlerExecutionLog.update({ where: { id: claimId },
-    data: { outcome: result.outcome, ...(result.conversationId ? { conversationId: result.conversationId } : {}) } }).catch(() => undefined);
   console.info(JSON.stringify({ event: "store_ai_ownership", storeId: input.storeId, action, outcome: result.outcome }));
   const owned = result.outcome === "TAKEN" || result.outcome === "ALREADY_TAKEN";
   return done(result.outcome, owned ? { storeId: input.storeId, customer, actions: ["return"] }

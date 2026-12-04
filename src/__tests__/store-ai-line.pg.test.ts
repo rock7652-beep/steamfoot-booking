@@ -1676,6 +1676,25 @@ it.skipIf(!enabled)("ownership: taps keep the manager's order when their deliver
   expect(await openCases()).toHaveLength(1);
 });
 
+it.skipIf(!enabled)("ownership: a 交還 AI that found nothing open still outranks an older 我來回覆 delivered after it (Codex P2)", async () => {
+  await ownershipStore();
+  const t0 = Date.now() - 120_000;
+  expect((await tap("return", { at: t0 + 30_000 })).outcome).toBe("ALREADY_AI");
+  expect((await tap("take", { at: t0 })).outcome).toBe("STALE");
+  expect(await openCases()).toHaveLength(0);
+  expect((await tap("take", { at: t0 + 60_000 })).outcome).toBe("TAKEN");
+});
+
+it.skipIf(!enabled)("ownership: a back-office 暫緩 after the tap blocks a delayed 我來回覆 (Codex P2)", async () => {
+  await ownershipStore();
+  const t0 = Date.now() - 120_000;
+  expect((await tap("take", { at: t0 })).outcome).toBe("TAKEN");
+  // Staff set the case to 暫緩 in the back office (save time, no contact recorded).
+  await prisma.digitalButlerLead.updateMany({ where: { storeId: STORE }, data: { status: "PAUSED" } });
+  expect((await tap("take", { at: t0 + 30_000 })).outcome).toBe("STALE");
+  expect(await openCases()).toHaveLength(0);
+});
+
 it.skipIf(!enabled)("ownership: an old 交還 AI never closes a support case the customer opened after the tap (Codex P2)", async () => {
   await ownershipStore();
   const tappedAt = Date.now() - 60_000;
