@@ -64,11 +64,14 @@ export function storeAiCourseBookingTools(input: {
    */
   const classesAt = async (startsAt: Date, only: { name?: string; templateId?: string } = {}) => {
     const assigned = (await readSportsSessionRules(storeId)).filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
-    return course.courseSession.findMany({
+    const found = await course.courseSession.findMany({
       where: { ...courseMemberOpenSessionWhere(storeId, { start: startsAt, end: startsAt }, assigned),
         ...(only.name ? { nameSnapshot: { contains: only.name } } : {}), ...(only.templateId ? { templateId: only.templateId } : {}) },
       select: { id: true, templateId: true, nameSnapshot: true, startsAt: true, pointCost: true, template: { select: { classType: true } } },
       orderBy: [{ nameSnapshot: "asc" }, { id: "asc" }], take: 10 });
+    // An exact name wins over partial matches (「瑜伽」 must not also pick 「空中瑜伽」 at the same time; Codex).
+    const exact = only.name ? found.filter((c) => c.nameSnapshot === only.name) : [];
+    return exact.length ? exact : found;
   };
   /**
    * What a later leave from this class would cost the member (the portal's own leave wording), or null when free.

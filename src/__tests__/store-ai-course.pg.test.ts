@@ -554,6 +554,8 @@ it.skipIf(!enabled)("P2-2: classes at one time are resolved by name in the query
   const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
   for (let i = 1; i <= 7; i++) await courseSession(STORE, { name: `A${i} 團課`, time: "07:00", date });
   await courseSession(STORE, { name: "Z 目標課", time: "07:00", date });
+  // Codex: an exact name wins over a longer class that contains it.
+  await courseSession(STORE, { name: "Z 目標課進階", time: "07:00", date });
   await courseSession(STORE, { name: "教練內部訓練", time: "07:00", date, visibility: "PRIVATE" });
   const transport = vi.fn<typeof fetch>()
     .mockImplementationOnce(call("book_appointment", { date, time: "07:00", className: "Z 目標課", planId: null, confirm: true }, "c1"))
@@ -564,5 +566,6 @@ it.skipIf(!enabled)("P2-2: classes at one time are resolved by name in the query
   expect(booked).toMatchObject({ executed: true, className: "Z 目標課" });
   expect(ambiguous).toMatchObject({ executed: false, error: "CLASS_CHOICE_NEEDED" });
   expect(ambiguous.classes).not.toContain("教練內部訓練");
+  expect(ambiguous.classes).toContain("Z 目標課進階");
   expect(JSON.stringify(outputs(transport))).not.toContain("教練內部訓練");
 });
