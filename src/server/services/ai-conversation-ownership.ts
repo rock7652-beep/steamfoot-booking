@@ -154,7 +154,10 @@ export async function handleOwnershipPostback(input: {
     return done("FAILED");
   }
 
-  const tappedAt = new Date(input.timestamp);
+  // Ownership changes are ordered by when the manager tapped (LINE's event time, never later than now), not by when
+  // the server processed them: a delayed delivery keeps its place in the order (Codex P2).
+  const tappedAt = new Date(Math.min(input.timestamp, Date.now()));
+  const later = (a: Date | null | undefined, b: Date) => (a && a > b ? a : b);
   const senderIdHash = hashDigitalButlerSensitiveValue(customer);
   let result: { outcome: OwnershipOutcome; conversationId?: string };
   try {
@@ -166,24 +169,30 @@ export async function handleOwnershipPostback(input: {
         select: { id: true, status: true, conversationId: true, lastContactedAt: true, createdAt: true } });
       if (action === "take") {
         if (openCase) {
-          await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: openCase.status === "NEW" ? "CONTACTING" : openCase.status, lastContactedAt: new Date() } });
+          await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: openCase.status === "NEW" ? "CONTACTING" : openCase.status,
+            lastContactedAt: later(openCase.lastContactedAt, tappedAt) } });
           return { outcome: openCase.status === "NEW" ? "TAKEN" as const : "ALREADY_TAKEN" as const, conversationId: openCase.conversationId };
         }
-        // An old 我來回覆 tapped before someone already handed the customer back: not applied (no silent reopen).
-        const closedAfter = await tx.digitalButlerLead.findFirst({ where: { ...scope, status: { notIn: [...OPEN] }, updatedAt: { gt: tappedAt } }, select: { id: true } });
+        // An old 我來回覆 tapped before someone already handed the customer back: not applied (no silent reopen). A 交還 AI
+        // records its own tap time (lastContactedAt on the 暫緩 case); a back-office close (已成交／已結案) has only its save time.
+        const closedAfter = await tx.digitalButlerLead.findFirst({ where: { ...scope, OR: [
+          { status: "PAUSED", lastContactedAt: { gt: tappedAt } },
+          { status: { in: ["WON", "LOST"] }, updatedAt: { gt: tappedAt } },
+        ] }, select: { id: true } });
         if (closedAfter) return { outcome: "STALE" as const };
         const store = input.channelAccountId ? null : await tx.store.findUnique({ where: { id: input.storeId }, select: { lineDestination: true } });
         const created = await createHumanSupportCase(tx, { storeId: input.storeId, provider: "LINE",
           channelAccountId: input.channelAccountId ?? store?.lineDestination ?? "", senderId: customer, senderIdHash,
-          lead: { status: "CONTACTING", lastContactedAt: new Date() } });
+          // Dated at the tap, so the case's place in the order is the manager's action, not the processing time.
+          lead: { status: "CONTACTING", lastContactedAt: tappedAt, createdAt: tappedAt } });
         return created ? { outcome: "TAKEN" as const, conversationId: created.conversationId } : { outcome: "NO_SUPPORT_CHANNEL" as const };
       }
       if (!openCase) return { outcome: "ALREADY_AI" as const };
       // An old 交還 AI tapped before this case was opened (e.g. the customer asked for a person again) or before someone
       // (re)took the customer over: not applied (Codex P2).
-      if (openCase.createdAt > tappedAt || (openCase.lastContactedAt && openCase.lastContactedAt > tappedAt))
+      if (later(openCase.lastContactedAt, openCase.createdAt) > tappedAt)
         return { outcome: "STALE" as const, conversationId: openCase.conversationId };
-      await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: "PAUSED" } });
+      await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: "PAUSED", lastContactedAt: later(openCase.lastContactedAt, tappedAt) } });
       return { outcome: "RETURNED" as const, conversationId: openCase.conversationId };
     });
   } catch {

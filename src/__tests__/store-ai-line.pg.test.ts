@@ -1663,6 +1663,19 @@ it.skipIf(!enabled)("ownership: work completed before a takeover stays done, its
   expect(await send(CUSTOMER, "謝謝", vi.fn<typeof fetch>(async () => message("不客氣")))).toBe("HUMAN_HANDOFF");
 });
 
+it.skipIf(!enabled)("ownership: taps keep the manager's order when their delivery is delayed (Codex P2)", async () => {
+  await ownershipStore();
+  const t0 = Date.now() - 120_000;
+  // 我來回覆 at t0 and 交還 AI at t0+30s, both delivered late but in order: the customer is back with the AI.
+  expect((await tap("take", { at: t0 })).outcome).toBe("TAKEN");
+  expect((await tap("return", { at: t0 + 30_000 })).outcome).toBe("RETURNED");
+  expect(await openCases()).toHaveLength(0);
+  // A later 我來回覆 (t0+60s) delivered after the return was processed still applies; an older one (t0+10s) does not.
+  expect((await tap("take", { at: t0 + 10_000 })).outcome).toBe("STALE");
+  expect((await tap("take", { at: t0 + 60_000 })).outcome).toBe("TAKEN");
+  expect(await openCases()).toHaveLength(1);
+});
+
 it.skipIf(!enabled)("ownership: an old 交還 AI never closes a support case the customer opened after the tap (Codex P2)", async () => {
   await ownershipStore();
   const tappedAt = Date.now() - 60_000;
