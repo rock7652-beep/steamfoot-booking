@@ -58,6 +58,8 @@ declare module "next-auth" {
       storeId: string | null;
       storeSlug: string | null;
       customerReviewStoreId?: string;
+      /** Set only when this session was minted by a LIFF ID-token login. */
+      liffLoginAt?: number;
     };
   }
 }
@@ -73,6 +75,7 @@ interface AppJWT {
   customerId: string | null;
   storeId: string | null;
   storeSlug: string | null;
+  liffLoginAt?: number;
 }
 
 interface LineUserInfoProfile {
@@ -1497,6 +1500,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       const appToken = token as unknown as AppJWT;
 
       if (user) {
+        // Records how this session began: only a LIFF ID-token login sets it.
+        if (account?.provider === "liff-token") appToken.liffLoginAt = Math.floor(Date.now() / 1000);
+        else delete appToken.liffLoginAt;
         // A normal login must not inherit a prior review's restrictions.
         delete appToken.customerReviewDigest;
         delete appToken.customerReviewExpiresAt;
@@ -1759,6 +1765,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       session.user.storeSlug = appToken.storeSlug ?? null;
       if (appToken.customerReviewDigest) session.user.customerReviewStoreId = customerReviewTargetForUser(appToken.sub)?.storeId;
       else delete session.user.customerReviewStoreId;
+      if (appToken.liffLoginAt) session.user.liffLoginAt = appToken.liffLoginAt;
+      else delete session.user.liffLoginAt;
       return session;
     },
 

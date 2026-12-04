@@ -1,5 +1,6 @@
 "use server";
 
+import { centralLineAccountWhere } from "@/server/services/store-provider-login-link";
 import { prisma } from "@/lib/db";
 import { requireSession, requireStaffSession } from "@/lib/session";
 import { compareSync, hashSync } from "bcryptjs";
@@ -208,8 +209,9 @@ async function findRealCustomerForMerge(opts: {
 
 // 從 user 的 OAuth Account 取出 LINE user id（若有）— merge 優先順序 #2 需要
 async function getLineUserIdForUser(userId: string): Promise<string | null> {
+  // A store-Provider login joined later is not the member's central LINE id.
   const acct = await prisma.account.findFirst({
-    where: { userId, provider: "line" },
+    where: centralLineAccountWhere(userId),
     select: { providerAccountId: true },
   });
   return acct?.providerAccountId ?? null;

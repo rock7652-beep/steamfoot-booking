@@ -32,7 +32,7 @@ const mockCanOnboardBeauty = vi.fn();
 vi.mock("@/server/services/beauty-line-onboarding", () => ({
   canOnboardVerifiedBeautyMember: (...args: unknown[]) => mockCanOnboardBeauty(...args),
 }));
-const mockAuth = vi.hoisted(() => vi.fn(async (): Promise<{ user: { id: string } } | null> => null));
+const mockAuth = vi.hoisted(() => vi.fn(async (): Promise<{ user: { id: string; role?: string; liffLoginAt?: number } } | null> => null));
 const mockProviderLink = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => "not_applicable"));
 vi.mock("@/lib/auth", () => ({ signIn: (...args: unknown[]) => mockSignIn(...args), auth: mockAuth }));
 vi.mock("@/server/services/store-provider-login-link", () => ({ linkStoreProviderLoginFromSession: mockProviderLink }));
@@ -131,25 +131,41 @@ describe("POST /api/liff/exchange", () => {
       mockModule.mockResolvedValue("steamfoot");
       mockVerify.mockResolvedValue({ ...verifiedOk(), channelId: "2011147985" });
       mockResolveStoreBySlug.mockResolvedValue(STORE);
-      mockAuth.mockResolvedValue({ user: { id: "member-user" } });
+      mockAuth.mockResolvedValue({ user: { id: "member-user", role: "CUSTOMER", liffLoginAt: 1 } });
       mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "member-user", name: "會員" });
       mockProviderLink.mockResolvedValueOnce("linked");
       const sameOrigin = new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
         headers: { "Content-Type": "application/json", "sec-fetch-site": "same-origin" }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) });
       expect(await (await POST(sameOrigin)).json()).toMatchObject({ status: "session_created" });
       expect(mockVerify).toHaveBeenCalledWith("tok", "2011147985");
-      expect(mockProviderLink).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, channelId: "2011147985", sessionUserId: "member-user" });
+      expect(mockProviderLink).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, channelId: "2011147985",
+        providerId: "2005377483", session: { userId: "member-user", role: "CUSTOMER", customerReviewStoreId: undefined, liffLoginAt: 1 } });
 
-      // A cross-site request never uses the session cookie as proof.
+      // Without positive same-origin proof the session cookie is never used.
       mockProviderLink.mockClear();
       mockResolveCustomer.mockResolvedValue(null);
-      const crossSite = new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
-        headers: { "Content-Type": "application/json", "sec-fetch-site": "cross-site" }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) });
-      expect(await (await POST(crossSite)).json()).toMatchObject({ status: "need_onboarding" });
+      expect(await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }))).json()).toMatchObject({ status: "need_onboarding" });
       expect(mockProviderLink).not.toHaveBeenCalled();
     } finally { vi.unstubAllEnvs(); mockAuth.mockResolvedValue(null); }
   });
+  it("rejects cross-site and non-JSON requests before verifying or signing in (login CSRF)", async () => {
+    mockVerify.mockClear(); mockSignIn.mockClear();
+    const body = JSON.stringify({ idToken: "tok", storeSlug: "zhubei" });
+    const url = "https://www.steamfoot.com/api/liff/exchange";
+    for (const headers of <Record<string, string>[]>[
+      { "Content-Type": "application/json", "sec-fetch-site": "cross-site" },
+      { "Content-Type": "application/json", "sec-fetch-site": "same-site" },
+      { "Content-Type": "application/json", origin: "https://evil.example", host: "www.steamfoot.com" },
+      { "Content-Type": "text/plain", "sec-fetch-site": "same-origin" },
+    ]) {
+      const res = await POST(new Request(url, { method: "POST", headers, body }));
+      expect(res.status).toBe(403);
+    }
+    expect(mockVerify).not.toHaveBeenCalled();
+    expect(mockSignIn).not.toHaveBeenCalled();
+  });
   it("central-channel logins never use the store-Provider session join", async () => {
+    mockProviderLink.mockClear();
     mockModule.mockResolvedValue("steamfoot");
     mockVerify.mockResolvedValue(verifiedOk());
     mockResolveStoreBySlug.mockResolvedValue(STORE);

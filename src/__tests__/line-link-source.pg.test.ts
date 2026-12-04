@@ -7,8 +7,6 @@ import { resolveBookingConcurrencyTestDatabaseUrl } from "./helpers/booking-conc
 
 const state = vi.hoisted(() => ({ db: null as PrismaClient | null }));
 vi.mock("server-only", () => ({}));
-const probe = vi.hoisted(() => ({ status: "COMPATIBLE" as string }));
-vi.mock("@/lib/line", async () => ({ ...(await vi.importActual<object>("@/lib/line")), probeStoreLineRecipient: async () => ({ status: probe.status }) }));
 vi.mock("@/lib/db", () => ({ prisma: new Proxy({}, { get: (_target, key) => {
   if (!state.db) throw new Error("Explicit local test database required");
   const value = Reflect.get(state.db, key);
@@ -20,7 +18,7 @@ process.env.NEXTAUTH_URL ??= "https://synthetic.example.invalid";
 import { isTrustedLineRecipient } from "@/server/services/line-link-trust";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { resolvePublicTrialLineCustomer } from "@/server/services/public-trial-line-customer";
-import { linkStoreProviderLoginFromSession } from "@/server/services/store-provider-login-link";
+import { centralLineAccountWhere, linkStoreProviderLoginFromSession } from "@/server/services/store-provider-login-link";
 import { createTrialBookingChatLink, claimChatEntryNotificationIdentity, resolveTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
 import { resolvePublicTrialLoginCustomer } from "@/server/services/public-trial-login-customer";
 import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
@@ -183,47 +181,63 @@ function migrationTriggerStatements(): string[] {
     expect(await activateVerifiedNotificationMember({ storeId: "store", lineUserId: loginUid })).toBe("activated");
   });
 
-  it("store-Provider login: an existing member's signed-in session joins the new LINE id once, proving the recipient", async () => {
+  const liffSession = (userId: string | null, extra: Record<string, unknown> = {}) =>
+    ({ userId, role: "CUSTOMER", liffLoginAt: 1, ...extra });
+  const join = (lineUserId: string, session: ReturnType<typeof liffSession> | null) =>
+    linkStoreProviderLoginFromSession({ storeId: "store", lineUserId, channelId: "2011147985", providerId: "2005377483", session });
+
+  it("store-Provider login: an existing member's LIFF session joins the new LINE id once, without touching notifications", async () => {
     // Member signed up through the central channel (loginUid); the store chat recipient is the store-Provider id.
     const { user, customer } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
     expect(await isTrustedLineRecipient(db!, customer)).toBe(false);
-    expect(await linkStoreProviderLoginFromSession({ storeId: "store", lineUserId: messagingUid, channelId: "2011147985", sessionUserId: user.id })).toBe("linked");
+    expect(await join(messagingUid, liffSession(user.id))).toBe("linked");
     expect(await resolveVerifiedLineCustomer("store", messagingUid)).toMatchObject({ id: customer.id, userId: user.id });
     const after = await db!.customer.findUniqueOrThrow({ where: { id: customer.id } });
-    expect(after).toMatchObject({ lineUserId: messagingUid, lineLinkSource: "LOGIN", userId: user.id });
+    // The recipient and its recorded source are untouched; the member's own login now matches it.
+    expect(after).toMatchObject({ lineUserId: messagingUid, lineLinkSource: "PHONE", userId: user.id });
     expect(await isTrustedLineRecipient(db!, after)).toBe(true);
     expect(await db!.customer.count()).toBe(1); // no duplicate member
-    expect(await db!.account.count({ where: { userId: user.id } })).toBe(2);
+    expect(await db!.account.findUniqueOrThrow({ where: { provider_providerAccountId: { provider: "line", providerAccountId: messagingUid } } }))
+      .toMatchObject({ userId: user.id, scope: "store-provider:2005377483" });
+    // Code that needs the central LINE id (registration merge) still gets the central one.
+    expect((await db!.account.findMany({ where: centralLineAccountWhere(user.id) })).map(row => row.providerAccountId)).toEqual([loginUid]);
     // Idempotent.
-    expect(await linkStoreProviderLoginFromSession({ storeId: "store", lineUserId: messagingUid, channelId: "2011147985", sessionUserId: user.id })).toBe("linked");
+    expect(await join(messagingUid, liffSession(user.id))).toBe("linked");
     expect(await db!.account.count({ where: { userId: user.id } })).toBe(2);
   });
 
-  it("store-Provider login never joins without a session, for a non-member, or a LINE id belonging to someone else", async () => {
+  it("store-Provider login never joins from a password, staff or review session, or without one", async () => {
     const { user } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
-    expect(await linkStoreProviderLoginFromSession({ storeId: "store", lineUserId: messagingUid, channelId: "2011147985", sessionUserId: null })).toBe("not_applicable");
+    expect(await join(messagingUid, null)).toBe("not_applicable");
+    expect(await join(messagingUid, liffSession(null))).toBe("not_applicable");
+    expect(await join(messagingUid, liffSession(user.id, { liffLoginAt: undefined }))).toBe("not_applicable"); // password / web login
+    expect(await join(messagingUid, liffSession(user.id, { role: "OWNER" }))).toBe("not_applicable");
+    expect(await join(messagingUid, liffSession(user.id, { customerReviewStoreId: "store" }))).toBe("not_applicable");
+    // A staff account in the database is refused even if the session claims CUSTOMER.
+    await db!.user.update({ where: { id: user.id }, data: { role: "STAFF" } });
+    expect(await join(messagingUid, liffSession(user.id))).toBe("not_applicable");
+    expect(await db!.account.count({ where: { userId: user.id } })).toBe(1);
+  });
+
+  it("store-Provider login never joins for a non-member or a LINE id belonging to someone else", async () => {
+    const { user } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
     const outsider = await db!.user.create({ data: { name: "非會員", role: "CUSTOMER", status: "ACTIVE" } });
-    expect(await linkStoreProviderLoginFromSession({ storeId: "store", lineUserId: strangerUid, channelId: "2011147985", sessionUserId: outsider.id })).toBe("not_applicable");
+    expect(await join(strangerUid, liffSession(outsider.id))).toBe("not_applicable");
     // The LINE id is another customer's notification recipient: not this member's to take.
     await db!.customer.create({ data: { storeId: "store", name: "他人", phone: "0990000509", lineUserId: strangerUid, lineLinkStatus: "LINKED" } });
-    expect(await linkStoreProviderLoginFromSession({ storeId: "store", lineUserId: strangerUid, channelId: "2011147985", sessionUserId: user.id })).toBe("not_applicable");
+    expect(await join(strangerUid, liffSession(user.id))).toBe("not_applicable");
     // The LINE id is already another user's login.
     const other = await db!.user.create({ data: { name: "他人帳號", role: "CUSTOMER", status: "ACTIVE" } });
     const otherUid = "U" + "d".repeat(32);
     await db!.account.create({ data: { userId: other.id, provider: "line", providerAccountId: otherUid, type: "oauth" } });
-    expect(await linkStoreProviderLoginFromSession({ storeId: "store", lineUserId: otherUid, channelId: "2011147985", sessionUserId: user.id })).toBe("not_applicable");
+    expect(await join(otherUid, liffSession(user.id))).toBe("not_applicable");
     expect(await db!.account.count({ where: { userId: user.id } })).toBe(1);
   });
 
-  it("store-Provider login: a member without a recipient gets this chat only when the store can reach it", async () => {
+  it("store-Provider login never sets a notification recipient for a member without one", async () => {
     const { user, customer } = await member();
-    probe.status = "INCOMPATIBLE";
-    expect(await linkStoreProviderLoginFromSession({ storeId: "store", lineUserId: messagingUid, channelId: "2011147985", sessionUserId: user.id })).toBe("linked");
+    expect(await join(messagingUid, liffSession(user.id))).toBe("linked");
     expect((await db!.customer.findUniqueOrThrow({ where: { id: customer.id } })).lineUserId).toBeNull();
-    await db!.account.deleteMany({ where: { providerAccountId: messagingUid } });
-    probe.status = "COMPATIBLE";
-    expect(await linkStoreProviderLoginFromSession({ storeId: "store", lineUserId: messagingUid, channelId: "2011147985", sessionUserId: user.id })).toBe("linked");
-    expect(await db!.customer.findUniqueOrThrow({ where: { id: customer.id } })).toMatchObject({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "LOGIN" });
   });
 
   it("LINE trial on the store-Provider channel: accepted only when switched on; the Login id is the store chat id", async () => {

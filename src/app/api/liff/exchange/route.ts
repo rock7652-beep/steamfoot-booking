@@ -74,6 +74,7 @@ type ResponseBody =
         | "VERIFY_NETWORK"
         | "SESSION_MINT_FAILED"
         | "IDENTITY_REVIEW_REQUIRED"
+        | "INVALID_ORIGIN"
         | "INTERNAL";
       message: string;
       referenceId?: string;
@@ -93,6 +94,11 @@ export async function POST(req: Request): Promise<Response> {
 }
 
 async function exchange(req: Request, timing: OperationTiming): Promise<Response> {
+  // ── 0. Only the LIFF page itself may start a session (no cross-site login) ──
+  if (isCrossSiteRequest(req) || !req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    return json({ status: "error", code: "INVALID_ORIGIN", message: "invalid request" }, 403);
+  }
+
   // ── 1. Parse + validate body ──
   let parsed: z.infer<typeof BodySchema>;
   try {
@@ -179,10 +185,13 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
     customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
     // Store-Provider login (new LINE id for an existing member): join it once to
     // the member account this same browser is already signed in to.
-    if (!customer && verified.channelId === resolveStoreProviderLogin(store.slug)?.channelId && isSameOriginRequest(req)) {
+    const providerLogin = resolveStoreProviderLogin(store.slug);
+    if (!customer && providerLogin && verified.channelId === providerLogin.channelId && isSameOriginRequest(req)) {
       const session = await auth().catch(() => null);
       if (await linkStoreProviderLoginFromSession({ storeId: store.id, lineUserId: verified.lineUserId,
-        channelId: verified.channelId, sessionUserId: session?.user?.id }) === "linked") {
+        channelId: verified.channelId, providerId: providerLogin.providerId,
+        session: session?.user ? { userId: session.user.id, role: session.user.role,
+          customerReviewStoreId: session.user.customerReviewStoreId, liffLoginAt: session.user.liffLoginAt } : null }) === "linked") {
         customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
       }
     }
@@ -320,11 +329,27 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
   );
 }
 
-/** The session cookie is used as proof only for the LIFF page's own request. */
+/** Browsers set Sec-Fetch-Site / Origin themselves; a cross-site page cannot forge them. */
+function requestOriginHost(req: Request): string | null {
+  try { const origin = req.headers.get("origin"); return origin ? new URL(origin).host : null; } catch { return "invalid"; }
+}
+
+/** A browser request from another site (login CSRF). Header-less clients carry no victim cookie. */
+function isCrossSiteRequest(req: Request): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return true;
+  const originHost = requestOriginHost(req);
+  return originHost !== null && !isOwnHost(req, originHost);
+}
+
+/** Positive proof the LIFF page itself sent this; required before a session is used as evidence. */
 function isSameOriginRequest(req: Request): boolean {
   const site = req.headers.get("sec-fetch-site");
   if (site) return site === "same-origin";
-  const origin = req.headers.get("origin");
-  const host = req.headers.get("host");
-  return Boolean(origin && host && origin === `https://${host}`);
+  const originHost = requestOriginHost(req);
+  return originHost !== null && isOwnHost(req, originHost);
+}
+
+function isOwnHost(req: Request, host: string): boolean {
+  return [req.headers.get("host"), req.headers.get("x-forwarded-host")].some(own => own === host);
 }
