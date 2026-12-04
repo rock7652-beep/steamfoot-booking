@@ -128,6 +128,9 @@ const REPLIES: Record<OwnershipOutcome, string> = {
  * tapper is an active bound recipient of this store, the event is new (LINE redelivery or double tap applies once),
  * and no later ownership change happened after the tap. Every applied or refused tap is kept in the execution log.
  */
+/** A case changed (outside the lock) after the tap read it; the tap is rolled back as stale. */
+class OwnershipStale extends Error {}
+
 export async function handleOwnershipPostback(input: {
   storeId: string; senderLineUserId: string; data: string; timestamp: number; webhookEventId?: string; channelAccountId?: string;
 }, database = prisma): Promise<{ outcome: OwnershipOutcome; messages: LineMessage[] }> {
@@ -183,14 +186,24 @@ export async function handleOwnershipPostback(input: {
       // The same per-customer lock the AI's own handover takes, so a tap and a handover never open two cases.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${input.storeId}:${senderIdHash}`}))`;
       const scope = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, conversation: { provider: "LINE" as const, senderIdHash } };
-      const openCase = await tx.digitalButlerLead.findFirst({ where: { ...scope, status: { in: [...OPEN] } }, orderBy: { updatedAt: "desc" },
+      // Every open case for this customer: a customer can hold more than one (one per guidance conversation), and the
+      // AI stays held while any is open, so a change of hands covers them all (Codex P2).
+      const openCases = await tx.digitalButlerLead.findMany({ where: { ...scope, status: { in: [...OPEN] } }, orderBy: { updatedAt: "desc" },
         select: { id: true, status: true, conversationId: true, lastContactedAt: true, updatedAt: true } });
+      const openCase = openCases[0];
+      // The back office saves cases without this lock, so each write is conditional on the state read here: a save that
+      // lands in between makes the tap stale and rolls the whole tap back, never overwritten (Codex P2).
+      const applyIfUnchanged = async (lead: (typeof openCases)[number], data: Prisma.DigitalButlerLeadUpdateManyMutationInput) => {
+        const { count } = await tx.digitalButlerLead.updateMany({ where: { id: lead.id, status: lead.status, updatedAt: lead.updatedAt }, data });
+        if (count !== 1) throw new OwnershipStale();
+      };
       const decide = async (): Promise<{ outcome: OwnershipOutcome; conversationId?: string }> => {
         if (action === "take") {
           if (openCase) {
-            await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: openCase.status === "NEW" ? "CONTACTING" : openCase.status,
-              lastContactedAt: later(openCase.lastContactedAt, tappedAt), updatedAt: later(openCase.updatedAt, tappedAt) } });
-            return { outcome: openCase.status === "NEW" ? "TAKEN" : "ALREADY_TAKEN", conversationId: openCase.conversationId };
+            for (const lead of openCases)
+              await applyIfUnchanged(lead, { status: lead.status === "NEW" ? "CONTACTING" : lead.status,
+                lastContactedAt: later(lead.lastContactedAt, tappedAt), updatedAt: later(lead.updatedAt, tappedAt) });
+            return { outcome: openCases.some((lead) => lead.status === "NEW") ? "TAKEN" : "ALREADY_TAKEN", conversationId: openCase.conversationId };
           }
           // An old 我來回覆 tapped before the customer was handed back (a 交還 AI tap, even one that found nothing open,
           // or a back-office 暫緩／已成交／已結案): not applied, no silent reopen.
@@ -208,8 +221,8 @@ export async function handleOwnershipPostback(input: {
         if (!openCase) return { outcome: "ALREADY_AI" };
         // An old 交還 AI tapped before the case's latest change (opened by the customer, taken over, or edited in the
         // back office): not applied.
-        if (openCase.updatedAt > tappedAt) return { outcome: "STALE", conversationId: openCase.conversationId };
-        await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: "PAUSED", updatedAt: tappedAt } });
+        if (openCases.some((lead) => lead.updatedAt > tappedAt)) return { outcome: "STALE", conversationId: openCase.conversationId };
+        for (const lead of openCases) await applyIfUnchanged(lead, { status: "PAUSED", updatedAt: tappedAt });
         return { outcome: "RETURNED", conversationId: openCase.conversationId };
       };
       const decided = await decide();
@@ -218,9 +231,9 @@ export async function handleOwnershipPostback(input: {
         data: { outcome: decided.outcome, ...(decided.conversationId ? { conversationId: decided.conversationId } : {}) } });
       return decided;
     });
-  } catch {
-    result = { outcome: "FAILED" };
-    await database.digitalButlerExecutionLog.update({ where: { id: claimId }, data: { outcome: "FAILED" } }).catch(() => undefined);
+  } catch (error) {
+    result = { outcome: error instanceof OwnershipStale ? "STALE" : "FAILED" };
+    await database.digitalButlerExecutionLog.update({ where: { id: claimId }, data: { outcome: result.outcome } }).catch(() => undefined);
   }
   console.info(JSON.stringify({ event: "store_ai_ownership", storeId: input.storeId, action, outcome: result.outcome }));
   const owned = result.outcome === "TAKEN" || result.outcome === "ALREADY_TAKEN";

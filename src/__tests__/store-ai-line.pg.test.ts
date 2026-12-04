@@ -1706,6 +1706,52 @@ it.skipIf(!enabled)("ownership: an old 交還 AI never closes a support case the
   expect(await openCases()).toEqual([expect.objectContaining({ status: "NEW" })]);
 });
 
+it.skipIf(!enabled)("ownership: a customer with two open support cases is handed back (and taken over) as a whole (Codex P2)", async () => {
+  await ownershipStore();
+  const { createHumanSupportCase } = await import("@/server/services/human-support-handoff");
+  const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
+  const t0 = Date.now() - 120_000;
+  // Two guidance conversations each opened a support case for the same customer.
+  for (const offset of [0, 1_000])
+    await prisma.$transaction((tx) => createHumanSupportCase(tx, { storeId: STORE, provider: "LINE", channelAccountId: "dest", senderId: CUSTOMER,
+      senderIdHash: hashDigitalButlerSensitiveValue(CUSTOMER), lead: { status: "NEW", createdAt: new Date(t0 + offset), updatedAt: new Date(t0 + offset) } }));
+  expect(await openCases()).toHaveLength(2);
+  expect((await tap("take", { at: t0 + 10_000 })).outcome).toBe("TAKEN");
+  expect((await openCases()).map((lead) => lead.status)).toEqual(["CONTACTING", "CONTACTING"]);
+  expect((await tap("return", { at: t0 + 20_000 })).outcome).toBe("RETURNED");
+  // Nothing open is left to keep the AI quiet.
+  expect(await openCases()).toHaveLength(0);
+});
+
+it.skipIf(!enabled)("ownership: a back-office save landing between the tap's read and its write is never overwritten (Codex P2)", async () => {
+  await ownershipStore();
+  const t0 = Date.now() - 120_000;
+  expect((await tap("take", { at: t0 })).outcome).toBe("TAKEN");
+  const { handleOwnershipPostback, ownershipPostbackData } = await import("@/server/services/ai-conversation-ownership");
+  // The back office does not take the tap's lock: simulate its save committing right after the tap read the cases.
+  const racing = new Proxy(prisma, { get(target, key, receiver) {
+    if (key !== "$transaction") return Reflect.get(target, key, receiver);
+    return (run: (tx: unknown) => Promise<unknown>) => target.$transaction((tx) => run(new Proxy(tx, { get(txTarget, txKey) {
+      if (txKey !== "digitalButlerLead") return Reflect.get(txTarget, txKey);
+      return new Proxy(txTarget.digitalButlerLead, { get(leads, method) {
+        if (method !== "findMany") return Reflect.get(leads, method);
+        return async (args: never) => {
+          const found = await leads.findMany(args);
+          await prisma.digitalButlerLead.updateMany({ where: { storeId: STORE }, data: { status: "WON" } });
+          return found;
+        };
+      } });
+    } })));
+  } });
+  const result = await handleOwnershipPostback({ storeId: STORE, senderLineUserId: MANAGER, data: ownershipPostbackData("return", STORE, CUSTOMER),
+    timestamp: t0 + 30_000, webhookEventId: `pb-${++event}`, channelAccountId: "dest" }, racing as never);
+  expect(result.outcome).toBe("STALE");
+  // The back office's 已成交 stands; the tap's log says it was not applied.
+  expect(await prisma.digitalButlerLead.findMany({ where: { storeId: STORE }, select: { status: true } })).toEqual([{ status: "WON" }]);
+  expect(await prisma.digitalButlerExecutionLog.findFirst({ where: { storeId: STORE, eventType: "AI_OWNERSHIP_RETURN" }, select: { outcome: true } }))
+    .toEqual({ outcome: "STALE" });
+});
+
 it.skipIf(!enabled)("ownership: a committed write the daily report does not count (a supplement) still reaches the customer (Codex P2)", async () => {
   await ownershipStore();
   const relay = (summary: string, updatesRequestId: string | null) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
