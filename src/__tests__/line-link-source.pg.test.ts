@@ -18,7 +18,7 @@ process.env.NEXTAUTH_URL ??= "https://synthetic.example.invalid";
 import { isTrustedLineRecipient } from "@/server/services/line-link-trust";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { resolvePublicTrialLineCustomer } from "@/server/services/public-trial-line-customer";
-import { centralLineAccountWhere, linkStoreProviderLogin } from "@/server/services/store-provider-login-link";
+import { centralLineAccountWhere, linkStoreProviderLogin, shouldOfferProviderBridge } from "@/server/services/store-provider-login-link";
 import { createTrialBookingChatLink, claimChatEntryNotificationIdentity, resolveTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
 import { resolvePublicTrialLoginCustomer } from "@/server/services/public-trial-login-customer";
 import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
@@ -229,10 +229,21 @@ function migrationTriggerStatements(): string[] {
     expect(await db!.account.count({ where: { userId: user.id } })).toBe(1);
   });
 
-  it("store-Provider login never sets a notification recipient for a member without one", async () => {
+  it("store-Provider login needs the member's store record to receive at that LINE id; never sets a recipient", async () => {
     const { user, customer } = await member();
-    expect(await join(messagingUid, user.id)).toBe("linked");
+    expect(await join(messagingUid, user.id)).toBe("not_applicable");
     expect((await db!.customer.findUniqueOrThrow({ where: { id: customer.id } })).lineUserId).toBeNull();
+    expect(await db!.account.count({ where: { userId: user.id } })).toBe(1);
+  });
+
+  it("the central-login hop is offered only for an existing member's unlinked chat LINE", async () => {
+    expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(false); // nobody receives there
+    await db!.customer.create({ data: { storeId: "store", name: "非會員", phone: "0990000511", lineUserId: strangerUid, lineLinkStatus: "LINKED" } });
+    expect(await shouldOfferProviderBridge("store", strangerUid)).toBe(false); // a non-member record
+    const { user } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
+    expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(true);
+    expect(await join(messagingUid, user.id)).toBe("linked");
+    expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(false); // already joined
   });
 
   it("LINE trial on the store-Provider channel: accepted only when switched on; the Login id is the store chat id", async () => {

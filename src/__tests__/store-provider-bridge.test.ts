@@ -4,75 +4,99 @@ vi.mock("server-only", () => ({}));
 const mockVerify = vi.hoisted(() => vi.fn());
 const mockStore = vi.hoisted(() => vi.fn());
 const mockCustomer = vi.hoisted(() => vi.fn());
+const mockReceives = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
+const mockRecovery = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => false));
 vi.mock("@/lib/liff/verify-id-token", () => ({ verifyLiffIdToken: mockVerify }));
 vi.mock("@/lib/store-resolver", () => ({ resolveStoreBySlug: mockStore }));
 vi.mock("@/server/services/verified-line-customer", () => ({ resolveVerifiedLineCustomer: mockCustomer }));
-const mockRecovery = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => false));
 vi.mock("@/server/services/liff-login-recovery", () => ({ completeApprovedLiffLoginRecovery: mockRecovery }));
+vi.mock("@/server/services/store-provider-login-link", () => ({ customerReceivesAt: mockReceives }));
 
-import { issueProviderBridgeProof, readProviderBridgeProof } from "@/server/services/store-provider-bridge";
+import { isFreshLineLogin, issueProviderBridgePending, issueProviderBridgeProof, readProviderBridgePending,
+  readProviderBridgeProof } from "@/server/services/store-provider-bridge";
 import { POST } from "@/app/api/liff/provider-bridge/route";
 import { publicTrialPrimaryIntent } from "@/lib/liff/public-trial-intent";
 
 const STORE = { id: "store-zhubei", slug: "zhubei" };
+const X = "U" + "a".repeat(32);
+const CENTRAL = "U" + "c".repeat(32);
+const nowSec = () => Math.floor(Date.now() / 1000);
+const sameOrigin = { "Content-Type": "application/json", "sec-fetch-site": "same-origin" };
+const withPending = (providerSub = X, storeId = STORE.id) =>
+  ({ ...sameOrigin, cookie: `sf_pbridge_pending=${issueProviderBridgePending({ storeId, providerSub })}` });
 const post = (headers: Record<string, string>, body: unknown = { idToken: "central-tok", storeSlug: "zhubei" }) =>
   POST(new Request("https://www.steamfoot.com/api/liff/provider-bridge", { method: "POST", headers, body: JSON.stringify(body) }));
-const sameOrigin = { "Content-Type": "application/json", "sec-fetch-site": "same-origin" };
+const proofFrom = (res: Response) => {
+  const cookie = (res.headers.get("set-cookie") ?? "").split(", ").find(c => c.startsWith("sf_pbridge_proof=") && !c.includes("Max-Age=0"));
+  return cookie ? readProviderBridgeProof(cookie.split(";")[0].slice("sf_pbridge_proof=".length), STORE.id) : null;
+};
 
 beforeEach(() => {
   vi.stubEnv("AUTH_SECRET", "test-secret");
   vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-FEmlGbUf");
-  mockVerify.mockReset(); mockStore.mockReset(); mockCustomer.mockReset();
+  for (const m of [mockVerify, mockStore, mockCustomer, mockRecovery]) m.mockReset();
+  mockReceives.mockReset(); mockReceives.mockResolvedValue(true);
+  mockRecovery.mockResolvedValue(false);
   mockStore.mockResolvedValue(STORE);
-  mockVerify.mockResolvedValue({ lineUserId: "U" + "c".repeat(32), channelId: "2010761154" });
+  mockVerify.mockResolvedValue({ lineUserId: CENTRAL, channelId: "2010761154", issuedAt: nowSec() });
+  mockCustomer.mockResolvedValue({ id: "c", userId: "member", user: { status: "ACTIVE" } });
 });
 afterEach(() => vi.unstubAllEnvs());
 
-describe("store-Provider bridge proof", () => {
-  it("is bound to the store, expires after 10 minutes and cannot be altered", () => {
+describe("bridge cookies", () => {
+  it("are store-bound, kind-bound, expire after 10 minutes and cannot be altered", () => {
     const now = Date.UTC(2026, 11, 4, 3, 0, 0);
-    const proof = issueProviderBridgeProof({ storeId: STORE.id, userId: "member", now })!;
-    expect(readProviderBridgeProof(proof, STORE.id, now)).toEqual({ userId: "member" });
+    const proof = issueProviderBridgeProof({ storeId: STORE.id, providerSub: X, userId: "member", now })!;
+    expect(readProviderBridgeProof(proof, STORE.id, now)).toEqual({ providerSub: X, userId: "member" });
     expect(readProviderBridgeProof(proof, "other-store", now)).toBeNull();
     expect(readProviderBridgeProof(proof, STORE.id, now + 11 * 60_000)).toBeNull();
-    const [body, mac] = proof.split(".");
+    expect(readProviderBridgePending(proof, STORE.id, now)).toBeNull(); // a proof is not a pending hop
+    const [body, tag] = proof.split(".");
     const forged = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(body, "base64url").toString()), u: "attacker" })).toString("base64url");
-    expect(readProviderBridgeProof(`${forged}.${mac}`, STORE.id, now)).toBeNull();
-    vi.stubEnv("AUTH_SECRET", "another-secret");
-    vi.stubEnv("NEXTAUTH_SECRET", "");
-    expect(readProviderBridgeProof(proof, STORE.id, now)).toBeNull();
+    expect(readProviderBridgeProof(`${forged}.${tag}`, STORE.id, now)).toBeNull();
+  });
+  it("only a just-issued ID token counts as a login (cached tokens do not)", () => {
+    const now = Date.now(); const s = Math.floor(now / 1000);
+    expect(isFreshLineLogin({ issuedAt: s - 30 }, now)).toBe(true);
+    expect(isFreshLineLogin({ issuedAt: s - 30 * 60 }, now)).toBe(false);
+    expect(isFreshLineLogin({ issuedAt: 0 }, now)).toBe(false);
+    expect(isFreshLineLogin({ issuedAt: s + 3600 }, now)).toBe(false);
   });
 });
 
 describe("POST /api/liff/provider-bridge", () => {
-  it("verifies the central LINE login and leaves an HttpOnly proof only for an existing active member", async () => {
-    mockCustomer.mockResolvedValue({ id: "c", userId: "member", user: { status: "ACTIVE" } });
-    const res = await post(sameOrigin);
-    expect(await res.json()).toEqual({ status: "done" });
+  it("proves a fresh central login of the member whose store record already receives at this LINE id", async () => {
+    const res = await post(withPending());
     expect(mockVerify).toHaveBeenCalledWith("central-tok", "2010761154");
-    expect(mockCustomer).toHaveBeenCalledWith(STORE.id, "U" + "c".repeat(32), { identityProvider: "line" });
-    const cookie = res.headers.get("set-cookie")!;
-    expect(cookie).toMatch(/^sf_provider_bridge=[^;]+; Path=\/api\/liff; Max-Age=600; HttpOnly; SameSite=Lax/);
-    expect(readProviderBridgeProof(decodeURIComponent(cookie.split(";")[0].split("=")[1]), STORE.id)).toEqual({ userId: "member" });
+    expect(mockCustomer).toHaveBeenCalledWith(STORE.id, CENTRAL, { identityProvider: "line" });
+    expect(mockReceives).toHaveBeenCalledWith("c", X);
+    expect(proofFrom(res)).toEqual({ providerSub: X, userId: "member" });
+    expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_proof=[^;]+; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax/);
+    expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_pending=; Path=\/; Max-Age=0/);
   });
 
   it("completes a staff-approved central login request first, then proves that member", async () => {
+    mockCustomer.mockReset();
     mockCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "recovered", user: { status: "ACTIVE" } });
     mockRecovery.mockResolvedValueOnce(true);
-    const res = await post(sameOrigin);
-    expect(mockRecovery).toHaveBeenCalledWith(STORE.id, "U" + "c".repeat(32), "2010761154");
-    expect(readProviderBridgeProof(res.headers.get("set-cookie")!.split(";")[0].split("=")[1], STORE.id)).toEqual({ userId: "recovered" });
+    const res = await post(withPending());
+    expect(mockRecovery).toHaveBeenCalledWith(STORE.id, CENTRAL, "2010761154");
+    expect(proofFrom(res)).toEqual({ providerSub: X, userId: "recovered" });
   });
 
-  it("leaves nothing for a non-member, an inactive account or a failed verification", async () => {
+  it("leaves no proof without a pending hop, for a cached token, a non-member, an inactive account, another recipient or a failed verification", async () => {
+    expect(proofFrom(await post(sameOrigin))).toBeNull();
+    expect(proofFrom(await post(withPending(X, "other-store")))).toBeNull();
+    mockVerify.mockResolvedValueOnce({ lineUserId: CENTRAL, channelId: "2010761154", issuedAt: nowSec() - 30 * 60 });
+    expect(proofFrom(await post(withPending()))).toBeNull();
     mockCustomer.mockResolvedValueOnce(null);
-    expect((await post(sameOrigin)).headers.get("set-cookie")).toBeNull();
+    expect(proofFrom(await post(withPending()))).toBeNull();
     mockCustomer.mockResolvedValueOnce({ id: "c", userId: "member", user: { status: "SUSPENDED" } });
-    expect((await post(sameOrigin)).headers.get("set-cookie")).toBeNull();
-    mockCustomer.mockResolvedValueOnce({ id: "c", userId: null, user: null });
-    expect((await post(sameOrigin)).headers.get("set-cookie")).toBeNull();
+    expect(proofFrom(await post(withPending()))).toBeNull();
+    mockReceives.mockResolvedValueOnce(false);
+    expect(proofFrom(await post(withPending()))).toBeNull();
     mockVerify.mockRejectedValueOnce(new Error("aud mismatch"));
-    expect((await post(sameOrigin)).headers.get("set-cookie")).toBeNull();
+    expect(proofFrom(await post(withPending()))).toBeNull();
   });
 
   it("refuses cross-site, header-less and non-JSON requests, and stores that are not switched on", async () => {

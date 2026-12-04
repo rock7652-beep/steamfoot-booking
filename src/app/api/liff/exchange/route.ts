@@ -25,10 +25,10 @@ import { resolveStoreBySlug } from "@/lib/store-resolver";
 import { z } from "zod";
 import { signIn } from "@/lib/auth";
 import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
-import { linkStoreProviderLogin } from "@/server/services/store-provider-login-link";
+import { linkStoreProviderLogin, shouldOfferProviderBridge } from "@/server/services/store-provider-login-link";
 import { isCrossSiteRequest, isSameOriginRequest, readRequestCookie } from "@/lib/request-origin";
-import { PROVIDER_BRIDGE_ATTEMPT_COOKIE, PROVIDER_BRIDGE_PROOF_COOKIE, clearProviderBridgeProofCookie,
-  providerBridgeAttemptCookie, providerBridgeUrl, readProviderBridgeProof } from "@/server/services/store-provider-bridge";
+import { isFreshLineLogin, issueProviderBridgePending, providerBridgeCookie, providerBridgeCookieNames,
+  providerBridgeUrl, readProviderBridgeProof } from "@/server/services/store-provider-bridge";
 import { LineIdentityReviewError } from "@/server/services/line-identity-review";
 import { createLiffReviewDiagnostic } from "@/server/services/liff-review-diagnostic";
 import { canOnboardCentralLineAccountToCourse } from "@/server/services/course-line-onboarding";
@@ -193,20 +193,23 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
   try {
     customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
     // Store-Provider login (new LINE id for an existing member): joined once to the
-    // member whose central LINE login this same LINE app proved minutes ago.
+    // member whose central LINE login this same LINE app freshly proved for this id.
     const providerLogin = resolveStoreProviderLogin(store.slug);
     if (!customer && providerLogin && verified.channelId === providerLogin.channelId && isSameOriginRequest(req)) {
-      const proofValue = readRequestCookie(req, PROVIDER_BRIDGE_PROOF_COOKIE);
-      if (proofValue) cookiesOut.push(clearProviderBridgeProofCookie()); // single use
+      const names = providerBridgeCookieNames();
+      const proofValue = readRequestCookie(req, names.proof);
+      if (proofValue) cookiesOut.push(providerBridgeCookie.clearProof()); // single use
       const proof = readProviderBridgeProof(proofValue, store.id);
-      if (proof) {
+      if (proof && proof.providerSub === verified.lineUserId && isFreshLineLogin(verified)) {
         if (await linkStoreProviderLogin({ storeId: store.id, lineUserId: verified.lineUserId,
           channelId: verified.channelId, providerId: providerLogin.providerId, proofUserId: proof.userId }) === "linked") {
           customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
         }
-      } else if (!readRequestCookie(req, PROVIDER_BRIDGE_ATTEMPT_COOKIE)) {
-        bridgeUrl = providerBridgeUrl(store.slug) ?? undefined;
-        if (bridgeUrl) cookiesOut.push(providerBridgeAttemptCookie());
+      } else if (!proof && isFreshLineLogin(verified) && !readRequestCookie(req, names.attempt) &&
+          await shouldOfferProviderBridge(store.id, verified.lineUserId)) {
+        const pending = issueProviderBridgePending({ storeId: store.id, providerSub: verified.lineUserId });
+        bridgeUrl = pending ? providerBridgeUrl(store.slug) ?? undefined : undefined;
+        if (bridgeUrl && pending) cookiesOut.push(providerBridgeCookie.pending(pending), providerBridgeCookie.attempt());
       }
     }
     if (!customer && !context.config && context.identityProvider === "line" &&

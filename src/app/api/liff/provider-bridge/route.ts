@@ -12,9 +12,12 @@ import { resolveCentralMemberLineLoginChannelId, resolveStoreProviderLogin } fro
 import { verifyLiffIdToken } from "@/lib/liff/verify-id-token";
 import { isSameOriginRequest } from "@/lib/request-origin";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
-import { issueProviderBridgeProof, providerBridgeProofCookie } from "@/server/services/store-provider-bridge";
+import { isFreshLineLogin, issueProviderBridgeProof, providerBridgeCookie, providerBridgeCookieNames,
+  readProviderBridgePending } from "@/server/services/store-provider-bridge";
+import { readRequestCookie } from "@/lib/request-origin";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
+import { customerReceivesAt } from "@/server/services/store-provider-login-link";
 
 export const dynamic = "force-dynamic";
 
@@ -31,17 +34,24 @@ export async function POST(req: Request): Promise<Response> {
   try {
     const store = await resolveStoreBySlug(body.storeSlug);
     if (!store) return done;
+    // Only continues a hop the store-Provider exchange just started for one LINE id.
+    const pending = readProviderBridgePending(readRequestCookie(req, providerBridgeCookieNames().pending), store.id);
+    if (!pending) return done;
+    done.headers.append("Set-Cookie", providerBridgeCookie.clearPending());
     const centralChannelId = resolveCentralMemberLineLoginChannelId();
     const verified = await verifyLiffIdToken(body.idToken, centralChannelId);
+    // A cached token from an earlier login (e.g. a shared browser) is not proof.
+    if (!isFreshLineLogin(verified)) return done;
     let customer = await resolveVerifiedLineCustomer(store.id, verified.lineUserId, { identityProvider: "line" });
     // A login request on the central channel that staff already approved completes
     // here as it would in the central member area (existing staff-review flow).
     if (!customer && await completeApprovedLiffLoginRecovery(store.id, verified.lineUserId, centralChannelId)) {
       customer = await resolveVerifiedLineCustomer(store.id, verified.lineUserId, { identityProvider: "line" });
     }
-    if (!customer?.userId || customer.user?.status !== "ACTIVE") return done;
-    const proof = issueProviderBridgeProof({ storeId: store.id, userId: customer.userId });
-    if (proof) done.headers.append("Set-Cookie", providerBridgeProofCookie(proof));
+    // The proven member's own store record must already receive notifications at that LINE id.
+    if (!customer?.userId || customer.user?.status !== "ACTIVE" || !(await customerReceivesAt(customer.id, pending.providerSub))) return done;
+    const proof = issueProviderBridgeProof({ storeId: store.id, providerSub: pending.providerSub, userId: customer.userId });
+    if (proof) done.headers.append("Set-Cookie", providerBridgeCookie.proof(proof));
   } catch {
     // Any failure leaves no proof; the member continues with the existing first-login flow.
   }

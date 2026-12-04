@@ -33,8 +33,9 @@ vi.mock("@/server/services/beauty-line-onboarding", () => ({
   canOnboardVerifiedBeautyMember: (...args: unknown[]) => mockCanOnboardBeauty(...args),
 }));
 const mockProviderLink = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => "not_applicable"));
+const mockOfferBridge = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
 vi.mock("@/lib/auth", () => ({ signIn: (...args: unknown[]) => mockSignIn(...args) }));
-vi.mock("@/server/services/store-provider-login-link", () => ({ linkStoreProviderLogin: mockProviderLink }));
+vi.mock("@/server/services/store-provider-login-link", () => ({ linkStoreProviderLogin: mockProviderLink, shouldOfferProviderBridge: mockOfferBridge }));
 vi.mock("@/server/services/verified-line-customer", () => ({
   resolveVerifiedLineCustomer: (...args: unknown[]) => mockResolveCustomer(...args),
 }));
@@ -124,48 +125,62 @@ describe("POST /api/liff/exchange", () => {
     expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, verifiedOk().lineUserId, verifiedOk().channelId);
     expect(body).toMatchObject({ status: "session_created" });
   });
-  it("store-Provider login: first open is sent once through the central LIFF; a fresh proof then joins the member", async () => {
+  it("store-Provider login: an existing member's LINE hops once to the central LIFF; a bound fresh proof then joins", async () => {
     vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-member1");
     vi.stubEnv("AUTH_SECRET", "test-secret");
     try {
-      const { issueProviderBridgeProof } = await import("@/server/services/store-provider-bridge");
+      const { issueProviderBridgeProof, readProviderBridgePending } = await import("@/server/services/store-provider-bridge");
+      const fresh = () => ({ ...verifiedOk(), channelId: "2011147985", issuedAt: Math.floor(Date.now() / 1000) });
       mockModule.mockResolvedValue("steamfoot");
-      mockVerify.mockResolvedValue({ ...verifiedOk(), channelId: "2011147985" });
+      mockVerify.mockResolvedValue(fresh());
       mockResolveStoreBySlug.mockResolvedValue(STORE);
-      const req = (cookie?: string, site = "same-origin") => new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
-        headers: { "Content-Type": "application/json", "sec-fetch-site": site, ...(cookie ? { cookie } : {}) },
+      const req = (cookie?: string) => new Request("https://www.steamfoot.com/api/liff/exchange", { method: "POST",
+        headers: { "Content-Type": "application/json", "sec-fetch-site": "same-origin", ...(cookie ? { cookie } : {}) },
         body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) });
 
-      // 1. No proof yet: onboarding plus the central bridge, once (attempt cookie).
+      // 1. Existing member's chat LINE, no proof: onboarding plus the bridge, with a pending hop for this id.
       mockResolveCustomer.mockResolvedValue(null);
       let res = await POST(req());
       expect(mockVerify).toHaveBeenCalledWith("tok", "2011147985");
+      expect(mockOfferBridge).toHaveBeenCalledWith(STORE.id, LINE_USER_ID);
       expect(await res.json()).toMatchObject({ status: "need_onboarding", providerBridgeUrl: "https://liff.line.me/2010761154-duGBs1Ng/provider-join" });
-      expect(res.headers.get("set-cookie")).toContain("sf_provider_bridge_try=1");
+      const setCookie = res.headers.get("set-cookie")!;
+      expect(setCookie).toContain("sf_pbridge_try=1");
+      const pending = /sf_pbridge_pending=([^;]+)/.exec(setCookie)![1];
+      expect(readProviderBridgePending(pending, STORE.id)).toEqual({ providerSub: LINE_USER_ID });
       expect(mockProviderLink).not.toHaveBeenCalled();
-      // Already tried: no second bridge (no loop).
-      expect(await (await POST(req("sf_provider_bridge_try=1"))).json()).not.toHaveProperty("providerBridgeUrl");
+      // Already tried (24h): no second hop. Not a member's LINE: never a hop.
+      expect(await (await POST(req("sf_pbridge_try=1"))).json()).not.toHaveProperty("providerBridgeUrl");
+      mockOfferBridge.mockResolvedValueOnce(false);
+      expect(await (await POST(req())).json()).not.toHaveProperty("providerBridgeUrl");
+      // A cached (not fresh) token never starts a hop.
+      mockVerify.mockResolvedValueOnce({ ...fresh(), issuedAt: 1 });
+      expect(await (await POST(req())).json()).not.toHaveProperty("providerBridgeUrl");
 
-      // 2. With the proof: joined to the proven member, proof cleared (single use).
-      const proof = issueProviderBridgeProof({ storeId: STORE.id, userId: "member-user" })!;
+      // 2. Proof for this LINE id: joined, proof cleared (single use).
+      const proof = issueProviderBridgeProof({ storeId: STORE.id, providerSub: LINE_USER_ID, userId: "member-user" })!;
       mockResolveCustomer.mockReset();
       mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "member-user", name: "會員" });
       mockProviderLink.mockResolvedValueOnce("linked");
-      res = await POST(req(`sf_provider_bridge=${proof}; sf_provider_bridge_try=1`));
+      res = await POST(req(`sf_pbridge_proof=${proof}; sf_pbridge_try=1`));
       expect(await res.json()).toMatchObject({ status: "session_created" });
       expect(mockProviderLink).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, channelId: "2011147985",
         providerId: "2005377483", proofUserId: "member-user" });
-      expect(res.headers.get("set-cookie")).toMatch(/sf_provider_bridge=; .*Max-Age=0/);
+      expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_proof=; Path=\/; Max-Age=0/);
 
-      // 3. A proof for another store, a tampered proof, or no positive same-origin proof never joins.
+      // 3. A proof for another LINE id or store, a tampered proof, a cached token, or no same-origin proof never joins.
       mockProviderLink.mockClear();
       mockResolveCustomer.mockReset();
       mockResolveCustomer.mockResolvedValue(null);
-      const otherStore = issueProviderBridgeProof({ storeId: "other-store", userId: "member-user" })!;
-      await POST(req(`sf_provider_bridge=${otherStore}`));
-      await POST(req(`sf_provider_bridge=${proof.slice(0, -2)}xx`));
+      const otherSub = issueProviderBridgeProof({ storeId: STORE.id, providerSub: "U" + "f".repeat(32), userId: "member-user" })!;
+      const otherStore = issueProviderBridgeProof({ storeId: "other-store", providerSub: LINE_USER_ID, userId: "member-user" })!;
+      await POST(req(`sf_pbridge_proof=${otherSub}`));
+      await POST(req(`sf_pbridge_proof=${otherStore}`));
+      await POST(req(`sf_pbridge_proof=${proof.slice(0, -2)}xx`));
+      mockVerify.mockResolvedValueOnce({ ...fresh(), issuedAt: 1 });
+      await POST(req(`sf_pbridge_proof=${proof}`));
       await POST(new Request("http://localhost:3001/api/liff/exchange", { method: "POST",
-        headers: { "Content-Type": "application/json", cookie: `sf_provider_bridge=${proof}` }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) }));
+        headers: { "Content-Type": "application/json", cookie: `sf_pbridge_proof=${proof}` }, body: JSON.stringify({ idToken: "tok", storeSlug: "zhubei" }) }));
       expect(mockProviderLink).not.toHaveBeenCalled();
     } finally { vi.unstubAllEnvs(); }
   });

@@ -19,8 +19,11 @@ export function ProviderBridge({ storeSlug, centralLiffId, memberLiffId }: {
     (async () => {
       try {
         const liff = await initLiff(centralLiffId);
-        if (!liff.isLoggedIn()) { liff.login(); return; }
-        const idToken = getIDToken();
+        // Only inside the LINE app, where each launch carries a fresh login of the
+        // app's own LINE account. Outside it, return and keep the existing flow.
+        const inClient = liff.isInClient();
+        if (inClient && !liff.isLoggedIn()) { liff.login(); return; }
+        const idToken = inClient ? getIDToken() : null;
         if (idToken) {
           await fetch("/api/liff/provider-bridge", { method: "POST", credentials: "same-origin", cache: "no-store",
             headers: { "Content-Type": "application/json" }, body: JSON.stringify({ idToken, storeSlug }) });

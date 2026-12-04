@@ -17,6 +17,9 @@ export function centralLineAccountWhere(userId: string) {
  * proof that the same LINE app just completed that member's existing central
  * LINE login (store-provider-bridge.ts). Staff accounts are never joined.
  *
+ * The member's store record must already receive notifications at this LINE id
+ * (an extra binding, never proof on its own).
+ *
  * Never from a phone number, a name or a notification recipient alone. Nothing
  * is joined when the LINE id already belongs to anyone else, and this path
  * never changes notification recipients or their recorded source.
@@ -40,6 +43,9 @@ export async function linkStoreProviderLogin(input: {
         select: { id: true, lineUserId: true } }),
     ]);
     if (user?.status !== "ACTIVE" || user.role !== "CUSTOMER" || !customer) return null;
+    // The member's store record must already receive notifications at this LINE.
+    // Not proof by itself (a phone can set it); it binds the central login to X.
+    if (customer.lineUserId !== lineUserId) return null;
     if (account) return account.userId === userId ? "linked" : null;
     if (links.some(link => link.userId !== userId)) return null;
     // This LINE already receives another customer's notifications: not this member's to take.
@@ -52,4 +58,24 @@ export async function linkStoreProviderLogin(input: {
     return "linked";
   }, { isolationLevel: "Serializable" }).catch(() => null);
   return result ?? "not_applicable";
+}
+
+/**
+ * Whether to offer the one-time central-login hop: only when this unknown LINE
+ * already receives an existing customer member's notifications at this store.
+ * New customers and other LINE users are never sent through the central LIFF.
+ */
+export async function shouldOfferProviderBridge(storeId: string, lineUserId: string): Promise<boolean> {
+  if (!/^U[0-9a-f]{32}$/.test(lineUserId)) return false;
+  const [account, member] = await Promise.all([
+    prisma.account.findUnique({ where: { provider_providerAccountId: { provider: "line", providerAccountId: lineUserId } }, select: { id: true } }),
+    prisma.customer.findFirst({ where: { storeId, lineUserId, mergedIntoCustomerId: null,
+      OR: [{ userId: { not: null } }, { identityLinks: { some: {} } }] }, select: { id: true } }),
+  ]);
+  return !account && Boolean(member);
+}
+
+/** The member's store record receives notifications at exactly this LINE id. */
+export async function customerReceivesAt(customerId: string, lineUserId: string): Promise<boolean> {
+  return Boolean(await prisma.customer.findFirst({ where: { id: customerId, lineUserId, mergedIntoCustomerId: null }, select: { id: true } }));
 }
