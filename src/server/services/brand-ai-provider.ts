@@ -27,7 +27,8 @@ export type BrandAiAnswer = {
   profile?: BrandProfile;
   knowledgeVersion?: string;
   knowledgeIds?: string[];
-  outcome: "ANSWER" | "HANDOFF" | "ERROR";
+  /** WAIT: the model chose not to send anything this turn (a validated wait, e.g. the customer asked not to be answered). */
+  outcome: "ANSWER" | "HANDOFF" | "WAIT" | "ERROR";
   faqId: string | null;
   text: string;
   inputTokens: number | null;
@@ -94,8 +95,9 @@ export type AiDialogueDomain = {
   knowledge: (query: string) => { version: string; sources: BrandKnowledge[] };
   instructions: string;
   format: (sources: BrandKnowledge[]) => object;
+  /** null: hand off; { wait: true }: a validated decision to send nothing this turn (only domains that offer it). */
   parse: (output: unknown, sources: BrandKnowledge[], profile: BrandProfile, customerStatements: string) =>
-    { text: string; profile: BrandProfile; sourceIds: string[] } | null;
+    { text: string; profile: BrandProfile; sourceIds: string[] } | { wait: true } | null;
   fallback?: (question: string, sources: BrandKnowledge[], profile: BrandProfile) => { text: string; sourceIds: string[] } | null;
   /** Optional read tools the model may choose; each result becomes a citable source. */
   tools?: AiDialogueTool[];
@@ -322,6 +324,8 @@ export async function selectBrandAiAnswer(
   // Partial result (B): fact lines from successful tool runs. A successful operation makes earlier query facts
   // stale (the same rule as the reuse cache), so they are dropped.
   let facts: { tool: string; kind: "query" | "operation"; text: string; subject?: string; done?: boolean }[] = [];
+  // An operation that threw after it started may have committed: the customer must hear about it, so no wait (Codex P2).
+  let operationUncertain = false;
   // A call over its budget is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
   let mustAnswer = false;
   const referenceLeft = () => offered.some((t) => t.referenceOnly && (referenceCalls.get(t.name) ?? 0) < (t.maxCallsPerTurn ?? 1));
@@ -559,6 +563,7 @@ export async function selectBrandAiAnswer(
               } catch (error) {
                 // Outcome unknown: lookups made before it may now be false, so they are no longer stated or reused.
                 if (runningOperation) {
+                  operationUncertain = true;
                   facts = facts.filter((f) => f.kind !== "query");
                   for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
                 }
@@ -623,6 +628,12 @@ export async function selectBrandAiAnswer(
             .filter((turn) => turn.speaker === "user").map((turn) => turn.text)].join("\n");
           const answer = domain.parse(output, [...knowledge.sources, ...toolSources], profile, customerStatements);
           if (!answer) return { ...result, outcome: "HANDOFF" };
+          // Waiting is a normal result, not a failure: no fallback, partial result or repair follows.
+          if ("wait" in answer) {
+            if (operationUncertain) throw new Error("WAIT_AFTER_ACTION");
+            diagnostics.route = "wait";
+            return { ...result, outcome: "WAIT", text: "" };
+          }
           diagnostics.route = attempt === 1 ? "generated" : "repaired";
           return {
             ...result,

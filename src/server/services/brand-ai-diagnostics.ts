@@ -28,7 +28,7 @@ export type BrandAiDiagnostics = {
     outputTokens: number | null;
   }[];
   attempts: number;
-  route: "generated" | "repaired" | "knowledge_fallback" | "partial_result" | "uncertain";
+  route: "generated" | "repaired" | "knowledge_fallback" | "partial_result" | "uncertain" | "wait";
   failures: BrandAiDiagnostic[];
   /** Every paid model request in this turn, including tool follow-ups. */
   requests?: number;
@@ -59,6 +59,7 @@ const validationCodes = new Set([
   "UNAVAILABLE_SERVICE_PROMISE",
   "PRIVATE_DATA",
   "LOOKUP_PROMISED_WITHOUT_TOOL",
+  "WAIT_AFTER_ACTION",
   "INTERNAL_TERM_SHOWN_TO_CUSTOMER",
 ]);
 export function brandAiValidationCode(error: unknown) {
