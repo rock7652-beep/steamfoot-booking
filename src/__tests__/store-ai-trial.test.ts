@@ -464,3 +464,64 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("三種狀態不同");
   });
 });
+
+describe("customer budget versus the store's own price (P6 real-model case, 2026-12-04)", () => {
+  const ask = "我想幫公司10個同事安排體驗，下週找一天下午，預算每人500以內，可以怎麼安排？";
+  it("the customer's budget, referred to as their budget, is not a store price", () => {
+    expect(parseStoreDialogue(answer("首次體驗每人 NT$499，符合每人 NT$500 以內的預算。"), sources, ask)).not.toBeNull();
+    expect(parseStoreDialogue(answer("體驗 NT$499，在您每人 500 元的預算內。"), sources, ask)).not.toBeNull();
+  });
+  it("a total is the store's unit price times a head count the conversation states", () => {
+    expect(parseStoreDialogue(answer("10 位都是首次體驗的話，每人 NT$499，共 NT$4,990。"), sources, ask)).not.toBeNull();
+    expect(parseStoreDialogue(answer("兩位首次體驗共 NT$998。"), sources, "我和媽媽兩個人都想去")).not.toBeNull();
+  });
+  it("the AI's own quote still needs the store's data", () => {
+    // The budget figure stated as a price, a figure the customer never gave, or a discount the AI made up.
+    expect(() => parseStoreDialogue(answer("體驗價是 NT$500。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
+    expect(() => parseStoreDialogue(answer("團體價每人 NT$450，在您的預算內。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
+    expect(() => parseStoreDialogue(answer("10 位團體優惠共 NT$4,500。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
+    // A budget word does not turn a figure the customer did not give as a budget into theirs.
+    expect(() => parseStoreDialogue(answer("預算 NT$300 就能體驗。"), sources, "體驗多少錢")).toThrow("UNAPPROVED_PRICE");
+    // A head count makes only the store's unit price times that count: 3 位 never backs 4,990.
+    expect(() => parseStoreDialogue(answer("3 位共 NT$4,990。"), sources, "我們 3 個人")).toThrow("UNAPPROVED_PRICE");
+    // A number with a count unit in the budget clause is not money (「預算每人500、10位」 backs 500, not 10 元).
+    expect(() => parseStoreDialogue(answer("預算 10 元。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
+  });
+});
+
+it("advice for the customer to tell someone is not the AI promising a later answer (L1 real-model case, 2026-12-04)", async () => {
+  const { defersLookup } = await import("@/server/services/store-ai-dialogue");
+  // The customer is the one who tells: staff on site, or the AI itself.
+  for (const text of ["體驗時如果覺得太熱或不舒服，也請馬上告訴服務人員 😊", "如果您比較怕熱，開始前先跟服務人員說；過程中覺得太熱，也請馬上告訴他們。",
+    "等您跟先生確認好再告訴我就好。", "您確認好日期再通知門市即可。"])
+    expect(defersLookup(text)).toBe(false);
+  // The AI or the store owes the customer an answer: still a deferral.
+  for (const text of ["好的，我查好再告訴你喔", "我幫您確認一下，稍後回覆您。", "好的，我晚點再通知門市。", "門市稍後會通知您。", "確認好再回覆。"])
+    expect(defersLookup(text)).toBe(true);
+});
+
+describe("waiting is a decision, not a failure (HC1 real-model case, 2026-12-04)", () => {
+  const wait = { action: "wait", answer: "", sourceIds: [], simulatedAction: "none" };
+  it("is accepted only where it is offered (LINE)", () => {
+    expect(parseStoreDialogue(wait, sources, "你先不用回我", true, true)).toEqual({ wait: true });
+    expect(() => parseStoreDialogue(wait, sources, "你先不用回我", true, false)).toThrow("INVALID_TEXT");
+  });
+  it("is refused when this turn's tools already did something the customer must hear about", () => {
+    for (const [title, result] of [["book_appointment", { executed: true }], ["relay_customer_request", { requestRecorded: true }],
+      ["report_late_arrival", { managerNotified: true }], ["request_human_support", { handedOver: true }], ["remember_preference", { saved: true }]] as const)
+      expect(() => parseStoreDialogue(wait, [...sources, { id: "tool-x", title, url: "", text: JSON.stringify(result) }], "你先不用回我", true, true))
+        .toThrow("WAIT_AFTER_ACTION");
+    // A lookup, a refused operation or a knowledge read changes nothing: waiting is still allowed.
+    for (const [title, result] of [["get_my_bookings", { bookings: [] }], ["book_appointment", { executed: false, error: "SLOT_FULL" }]] as const)
+      expect(parseStoreDialogue(wait, [...sources, { id: "tool-x", title, url: "", text: JSON.stringify(result) }], "你先不用回我", true, true)).toEqual({ wait: true });
+  });
+  it("is described to the model on LINE only, with the cases where it must still answer", async () => {
+    const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+    const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
+    expect(line).toContain("action 用 wait");
+    expect(line).toContain("訊息含任何問題、需求、身體不適或安全疑慮時照常回答或轉接");
+    // The handover rule lives in the handover tool and the claim validators, not repeated here (subtraction).
+    expect(line).not.toContain("不必轉接真人");
+    expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("wait");
+  });
+});

@@ -250,7 +250,8 @@ export async function handleBrandAiText(
       [{ type: "text", text: answer.text }],
       { format: "native-text", ...(memory ? { timeoutMs: 8000 } : {}) },
     );
-    const outcome = reply.success ? answer.outcome : "ERROR";
+    // The brand domain never offers a wait (only the store LINE domain does), so WAIT cannot reach this log.
+    const outcome = reply.success && answer.outcome !== "WAIT" ? answer.outcome : "ERROR";
     if (!reply.success && diagnostic)
       diagnostic.failures.push({
         attempt: diagnostic.attempts,

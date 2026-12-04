@@ -128,7 +128,7 @@ export async function storeAiLineWillAnswer(input: { storeId: string; lineUserId
   return !(await humanSupportHold(input.storeId, input.lineUserId, settings.humanHandoff, state?.lastCustomerAt ?? null, database));
 }
 
-export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" | "LIMITED" | "REPLIED" | "REPLY_FAILED" | "ERROR";
+export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" | "LIMITED" | "REPLIED" | "WAITED" | "REPLY_FAILED" | "ERROR";
 
 /**
  * Store official LINE text that no existing feature handled. Returns NOT_SERVING
@@ -345,12 +345,14 @@ export async function handleStoreAiLineText(input: {
   // The animation request must reach LINE before the reply (otherwise it would show after the answer). It has
   // normally finished long before the model; its own short timeout bounds the wait.
   const loadingResult = loading.pending ? await loading.pending : null;
+  // The AI may decide to send nothing (a validated wait): no reply, no fallback sentence; the turn is not a failure.
+  const waited = result.outcome === "WAIT";
   // AI conversation is LINE native text, like the brand AI; never the system Flex card.
-  const sent = await reply(storeId, replyToken, [{ type: "text", text: lineText(result.text) }], { format: "native-text" });
+  const sent = waited ? { success: true } : await reply(storeId, replyToken, [{ type: "text", text: lineText(result.text) }], { format: "native-text" });
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-      delivered: sent.success, verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
+      ...(waited ? {} : { delivered: sent.success }), verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
       loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },
   }).catch(() => undefined);
 
@@ -359,8 +361,9 @@ export async function handleStoreAiLineText(input: {
       // An image is remembered only as 「顧客傳了一張〇〇圖片」, never its content.
       // The reply to an image may repeat its details, so it is kept only as what kind of image was answered (Codex P2).
       // Anything the store must follow up is in the customer request the AI recorded, not in this history.
+      // After a wait only the customer's message is kept, so the next turn knows what was said and that nothing was sent.
       recent: [...state.recent, { speaker: "user" as const, text: (image ? customerImageTurnText(imageKind) : text).slice(0, TURN_CHARS) },
-        { speaker: "assistant" as const, text: (image ? customerImageReplyTurnText(imageKind) : result.text).slice(0, TURN_CHARS) }].slice(-MAX_TURNS),
+        ...(waited ? [] : [{ speaker: "assistant" as const, text: (image ? customerImageReplyTurnText(imageKind) : result.text).slice(0, TURN_CHARS) }])].slice(-MAX_TURNS),
       session: state.session,
       turns: state.turns + 1,
     };
@@ -379,7 +382,7 @@ export async function handleStoreAiLineText(input: {
       });
     }
   }
-  return sent.success ? "REPLIED" : "REPLY_FAILED";
+  return waited ? "WAITED" : sent.success ? "REPLIED" : "REPLY_FAILED";
 }
 
 export async function purgeExpiredStoreAiConversations(database = prisma) {

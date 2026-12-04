@@ -27,7 +27,8 @@ export type BrandAiAnswer = {
   profile?: BrandProfile;
   knowledgeVersion?: string;
   knowledgeIds?: string[];
-  outcome: "ANSWER" | "HANDOFF" | "ERROR";
+  /** WAIT: the model chose not to send anything this turn (a validated wait, e.g. the customer asked not to be answered). */
+  outcome: "ANSWER" | "HANDOFF" | "WAIT" | "ERROR";
   faqId: string | null;
   text: string;
   inputTokens: number | null;
@@ -94,8 +95,9 @@ export type AiDialogueDomain = {
   knowledge: (query: string) => { version: string; sources: BrandKnowledge[] };
   instructions: string;
   format: (sources: BrandKnowledge[]) => object;
+  /** null: hand off; { wait: true }: a validated decision to send nothing this turn (only domains that offer it). */
   parse: (output: unknown, sources: BrandKnowledge[], profile: BrandProfile, customerStatements: string) =>
-    { text: string; profile: BrandProfile; sourceIds: string[] } | null;
+    { text: string; profile: BrandProfile; sourceIds: string[] } | { wait: true } | null;
   fallback?: (question: string, sources: BrandKnowledge[], profile: BrandProfile) => { text: string; sourceIds: string[] } | null;
   /** Optional read tools the model may choose; each result becomes a citable source. */
   tools?: AiDialogueTool[];
@@ -623,6 +625,11 @@ export async function selectBrandAiAnswer(
             .filter((turn) => turn.speaker === "user").map((turn) => turn.text)].join("\n");
           const answer = domain.parse(output, [...knowledge.sources, ...toolSources], profile, customerStatements);
           if (!answer) return { ...result, outcome: "HANDOFF" };
+          // Waiting is a normal result, not a failure: no fallback, partial result or repair follows.
+          if ("wait" in answer) {
+            diagnostics.route = "wait";
+            return { ...result, outcome: "WAIT", text: "" };
+          }
           diagnostics.route = attempt === 1 ? "generated" : "repaired";
           return {
             ...result,
