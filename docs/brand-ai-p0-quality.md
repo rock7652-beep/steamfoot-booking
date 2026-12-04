@@ -1604,3 +1604,30 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - 進行中相關 PR：#1675（AI 依會員狀態接續需求，改動 `store-ai-line.ts`、`store-customer-requests.ts`），P2／P3 動工前須先核對以免重疊。
 - 2026-12-03 使用者同意分階段方案並正式納入開發規範；P2-1 以最新 main 建立獨立支線動工，須完成蒸足回歸與隔離真實模型驗收，統一回報後再進入下一階段。HQ AI 費用優先整合既有介面。
 
+## 2026-12-03：P2-1 共用 AI 店務操作流程＋蒸足減法（分支 `claude/ai-p2-1-shared-store-actions`，自最新 main `20ea205`）
+
+依使用者確認的 [AI 全產業共用 Framework](ai-shared-operations-framework.md) P2-1：行為不變的減法，不新增設定、頁面或資料表，未改正式資料，未開通銀百合。動工前核對 #1675（改 `store-ai-line`／`store-ai-trial`／`store-ai-dialogue`／`store-customer-requests`）：本次未動這些檔案的程式，只在 `store-ai-line.pg.test.ts` 改一行斷言欄位名。
+
+**一條規則（蒸足顧客自助取消／改期 12 小時）**
+- `lib/booking-constants.ts` 新增 `STEAM_CUSTOMER_SELF_SERVICE_HOURS`、`steamCustomerSelfServiceOpen`、`steamHoursUntilBooking`，為唯一定義。
+- 改用同一規則的入口（原各自寫 12 小時）：後台／會員專區共用的 `cancelBooking`、會員改期 `customer-booking-reschedule`、體驗預約自助 `trial-booking-self-service`、會員專區取消頁與預約列表、LIFF 取消按鈕、AI 的 `decideBookingChange` 與 `freelyUndoable`。`STEAM_CUSTOMER_SELF_CANCEL_HOURS` 保留為同值別名。
+- 規則、截止邊界（恰好 12 小時可自行處理）與錯誤訊息不變。
+
+**共用操作流程（`store-ai-operation.ts`，不分模組）**
+- 智能確認狀態一份：`storeAiConfirmation(session, slot, now)`（`same`／`confirmedEarlier`／`remember`／`clear`，30 分鐘 TTL）。原本兩個 AI 工具檔各寫一份。
+- 保留兩個獨立欄位（`pending` 既有預約異動、`pendingBooking` 新增／改期／人數），複合需求可各保留一個確認。欄位統一為 `kind`；部署前已存的 `action` 舊欄位仍可確認一次。
+- `StoreAiSession` 型別移至共用模組（原檔重新匯出）。P2-2 課程直接沿用。
+- AI 本人有效預約查詢合併為 `ownedBooking(..., active)`，移除三份重複查詢。
+- 工具名稱、說明、參數與回傳內容不變，容量不變。
+
+**驗證**
+- tsc 無錯誤；eslint 無錯誤（2 個既有警告）。
+- 新增 `store-ai-operation.test.ts`（確認流程、兩欄位獨立、舊欄位相容、12 小時邊界）5/5。
+- 受影響單元測試 1,000/1,000（含 6 個 booking-constants mock 補上新匯出、契約測試改驗共用規則）。
+- 門市 AI／顧客需求 PostgreSQL 回歸 112/112；`connection_limit=1` 下 AI 店務三套件 87/87。
+- 隔離真實模型（本機 PostgreSQL、`gpt-6-luna` 經 proxy、未發 LINE、未改正式資料）：8 情境 × 分支 2 輪＋main 1 輪對照。新增、改期、取消、兩人中一人改時段、減少人數、12 小時內無法前來（扣堂發補課券，下一則確認後才執行）、12 小時內新增（下一則確認後才執行）、12 小時內取消轉店長，寫入結果與 main 一致。
+  - 分支第 1 輪 S4 失敗為驗收種子未保留堂數（服務正確拒絕），修正種子後第 2 輪成功。
+  - S1 新增偶有完成宣稱自動修復（OPERATION_CLAIM），main 同樣出現；分支第 1 輪一次降級為部分結果回覆，預約本身已正確建立。
+  - S7 分支第 2 輪模型先詢問是否轉達（未誤稱完成），第 1 輪與 main 直接轉達；屬模型選擇差異，工具說明與資料未變。
+- 無 migration、無正式資料寫入；正式合併與部署另行授權。
+

@@ -75,6 +75,8 @@ vi.mock("@/lib/date-utils", () => ({
 }));
 vi.mock("@/lib/booking-constants", () => ({
   PENDING_STATUSES: ["PENDING", "CONFIRMED"] as const,
+  STEAM_CUSTOMER_SELF_SERVICE_HOURS: 12,
+  steamCustomerSelfServiceOpen: () => true,
   ACTIVE_BOOKING_STATUSES: ["PENDING", "CONFIRMED"] as const,
   getBookingDateTime: (d: Date) => d,
   NO_SHOW_MAKEUP_VALID_DAYS: 7,

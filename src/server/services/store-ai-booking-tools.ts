@@ -2,20 +2,20 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { addTaiwanDuration, dayRange, isAnalysisDate, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { getBookingDateTime } from "@/lib/booking-constants";
+import { steamCustomerSelfServiceOpen } from "@/lib/booking-constants";
 import { AppError } from "@/lib/errors";
 import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import { runAsVerifiedChannelCustomer } from "@/lib/verified-channel-customer";
 import { revalidateBookingMutation, withBookingRouteMutation } from "@/lib/booking-route-mutation";
 import type { AiDialogueTool } from "./brand-ai-provider";
-import type { StoreAiCustomer, StoreAiSession } from "./store-ai-customer-tools";
+import type { StoreAiCustomer } from "./store-ai-customer-tools";
+import { storeAiConfirmation, type StoreAiSession } from "./store-ai-operation";
 import { computeDaySlots } from "./day-slot-availability";
 import { STORE_AI_AVAILABILITY_DAYS } from "./store-ai-tools";
 import { executeSteamPeopleChange, executeSteamSplitMove, STEAM_CUSTOMER_SELF_CANCEL_HOURS } from "./steam-booking-status";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
-import { askStoreManager, closeStoreManagerRequests } from "./store-ai-customer-tools";
+import { askStoreManager, closeStoreManagerRequests, ownedBooking } from "./store-ai-customer-tools";
 
-const CONFIRM_TTL_MS = 30 * 60_000;
 const MAX_PEOPLE = 4;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
@@ -46,10 +46,6 @@ const RESCHEDULE_REASONS: Record<string, string> = {
 
 /** Outcomes where the booking may already exist; everything else is final. */
 const UNCERTAIN_CREATE = new Set(["service_unavailable", "makeup_unavailable"]);
-
-/** Hours until a booking starts (Taiwan time). */
-const hoursUntil = (date: string | Date, time: string, now: number) =>
-  (getBookingDateTime(typeof date === "string" ? parseTaiwanDateToDbDate(date) : date, time).getTime() - now) / 3_600_000;
 
 const requestKey = (...parts: (string | number)[]) =>
   `ai-${createHash("sha256").update(parts.join("\0")).digest("hex").slice(0, 40)}`;
@@ -95,25 +91,15 @@ export function storeAiBookingTools(input: {
   const caps = settings.capabilities;
   // Booking changes need a booking id from the lookup: offered after it ran this turn (AI Core Framework §3).
   const afterBookingLookup = caps.own_bookings ? { requires: "get_my_bookings" } : {};
-  type Kind = "CREATE" | "RESCHEDULE" | "PEOPLE";
-  /** `from`: the booking's headcount when previewed; a different headcount needs a fresh confirmation. */
-  type Details = { bookingId?: string; date: string; time: string; people: number; from?: number };
+  // Shared smart-confirmation flow; `from` (the headcount when previewed) is part of the confirmed details.
+  const { confirmedEarlier, remember, clear } = storeAiConfirmation(session, "pendingBooking", now);
   // LINE runs in a Route Handler: use the existing route-compatible cache invalidation.
   const asCustomer = <T>(work: () => Promise<T>) => runAsVerifiedChannelCustomer(
     { userId: customer.userId!, customerId: customer.customerId, name: customer.name, storeId, storeSlug },
     () => withBookingRouteMutation(work));
-  const same = (kind: Kind, d: Details) => {
-    const p = session.pendingBooking;
-    return !!p && p.kind === kind && p.bookingId === d.bookingId && p.date === d.date && p.time === d.time
-      && p.people === d.people && p.from === d.from && now() - p.at <= CONFIRM_TTL_MS;
-  };
-  /** Confirmed in a later message than the preview of the very same details. */
-  const confirmedEarlier = (kind: Kind, d: Details) => same(kind, d) && session.pendingBooking!.turn < session.turn;
-  // A re-preview of identical details keeps the earlier one, so a confirmation in this
-  // message still counts even when the model checks again before executing.
-  const remember = (kind: Kind, d: Details) => { if (!same(kind, d)) session.pendingBooking = { kind, ...d, turn: session.turn, at: now() }; };
-  /** Free to undo afterwards: the customer can still cancel without charge. */
-  const freelyUndoable = (date: string | Date, time: string) => hoursUntil(date, time, now()) >= STEAM_CUSTOMER_SELF_CANCEL_HOURS;
+  /** Free to undo afterwards: the customer can still cancel without charge (the one steamfoot self-service rule). */
+  const freelyUndoable = (date: string | Date, time: string) =>
+    steamCustomerSelfServiceOpen(typeof date === "string" ? parseTaiwanDateToDbDate(date) : date, time, now());
   const askToConfirm = (facts: Record<string, unknown>) => ({ text: JSON.stringify({ executed: false, needsCustomerConfirmation: true, ...facts,
     reason: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內的異動之後無法免費取消，請顧客確認後再執行` }) });
   const loginRequired = () => ({ text: JSON.stringify({ executed: false, error: "MEMBER_LOGIN_REQUIRED",
@@ -172,15 +158,14 @@ export function storeAiBookingTools(input: {
             reason: "顧客在這個時段已有預約；要增加同行者請調整人數" }) };
         }
         // The confirmation's key: a retry after an uncertain outcome replays it instead of booking again.
-        remember("CREATE", details);
-        const pending = session.pendingBooking!;
+        const pending = remember("CREATE", details);
         // Loaded on use: the customer actions pull in the session/auth stack.
         const { submitLiffMemberBooking } = await import("@/server/actions/liff-member-booking");
         const result = await asCustomer(() => submitLiffMemberBooking({
           bookingDate: date, slotTime: time, people,
           requestKey: requestKey("store-ai-create", storeId, customer.customerId, date, time, people, pending.at),
         }));
-        if (!UNCERTAIN_CREATE.has(result.status)) session.pendingBooking = undefined;
+        if (!UNCERTAIN_CREATE.has(result.status)) clear();
         if (result.status !== "ok")
           return { text: JSON.stringify({ executed: false, error: result.status, reason: CREATE_REASONS[result.status] ?? CREATE_REASONS.service_unavailable,
             ...(/^slot_/.test(result.status) ? { otherSlots: await otherSlots() } : {}) }) };
@@ -211,10 +196,7 @@ export function storeAiBookingTools(input: {
         if (typeof bookingId !== "string" || bookingId.length > 64 || !validDate(date) || typeof time !== "string" || !TIME.test(time))
           return { text: JSON.stringify({ executed: false, error: "INVALID_INPUT" }) };
         if (!customer.userId) return loginRequired();
-        const booking = await database.booking.findFirst({
-          where: { id: bookingId, storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
-          select: { id: true, bookingDate: true, slotTime: true, people: true },
-        });
+        const booking = await ownedBooking(storeId, customer.customerId, bookingId, database, true);
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const from = { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime };
         const details = { bookingId: booking.id, date, time, people: booking.people };
@@ -225,7 +207,7 @@ export function storeAiBookingTools(input: {
 
         // Already moved by an earlier attempt of this same confirmation (e.g. it failed after committing).
         if (confirm === true && earlier && from.date === date && from.time === time) {
-          session.pendingBooking = undefined;
+          clear();
           return { text: JSON.stringify({ executed: true, bookingId: booking.id, to: { date, time }, people: booking.people }) };
         }
         if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", to: { date, time } }) };
@@ -251,7 +233,7 @@ export function storeAiBookingTools(input: {
 
         remember("RESCHEDULE", details);
         const result = await asCustomer(() => rescheduleCustomerBooking(booking.id, date, time));
-        session.pendingBooking = undefined;
+        clear();
         if (result !== "rescheduled")
           return { text: JSON.stringify({ executed: false, error: result, reason: RESCHEDULE_REASONS[result], otherSlots: (await allowedSlots()).slice(0, 12) }) };
         await closeStoreManagerRequests(storeId, booking.id, database);
@@ -281,10 +263,7 @@ export function storeAiBookingTools(input: {
         if (typeof bookingId !== "string" || bookingId.length > 64 || typeof people !== "number" || !Number.isInteger(people) || people < 1 || people > MAX_PEOPLE)
           return { text: JSON.stringify({ executed: false, error: "INVALID_INPUT", allowed: `1～${MAX_PEOPLE} 人` }) };
         if (!customer.userId) return loginRequired();
-        const booking = await database.booking.findFirst({
-          where: { id: bookingId, storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
-          select: { id: true, bookingDate: true, slotTime: true, people: true },
-        });
+        const booking = await ownedBooking(storeId, customer.customerId, bookingId, database, true);
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const date = booking.bookingDate.toISOString().slice(0, 10);
         if (people === booking.people) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", people }) };
@@ -323,7 +302,7 @@ export function storeAiBookingTools(input: {
           return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change }) };
         }
 
-        session.pendingBooking = undefined;
+        clear();
         let changed;
         try {
           changed = await executeSteamPeopleChange(booking.id, people, booking, {
@@ -367,10 +346,7 @@ export function storeAiBookingTools(input: {
           || typeof people !== "number" || !Number.isInteger(people) || people < 1)
           return { text: JSON.stringify({ executed: false, error: "INVALID_INPUT" }) };
         if (!customer.userId) return loginRequired();
-        const booking = await database.booking.findFirst({
-          where: { id: bookingId, storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
-          select: { id: true, bookingDate: true, slotTime: true, people: true },
-        });
+        const booking = await ownedBooking(storeId, customer.customerId, bookingId, database, true);
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const from = { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime };
         if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE" }) };
@@ -415,7 +391,7 @@ export function storeAiBookingTools(input: {
           return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change }) };
         }
 
-        session.pendingBooking = undefined;
+        clear();
         let moved;
         try {
           moved = await executeSteamSplitMove(booking.id, { people, date, slotTime: time }, booking, {

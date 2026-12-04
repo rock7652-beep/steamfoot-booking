@@ -20,7 +20,7 @@ import { assertStoreSubscriptionWritable, BOOKING_EXPIRED_MESSAGE } from "@/lib/
 import { AppError, handleActionError } from "@/lib/errors";
 import { createBookingSchema, updateBookingSchema, completeBookingSchema } from "@/lib/validators/booking";
 import { getNowTaipeiHHmm, toLocalDateStr, dayRange } from "@/lib/date-utils";
-import { getBookingDateTime, PENDING_STATUSES, NO_SHOW_MAKEUP_VALID_DAYS, type NoShowChoice } from "@/lib/booking-constants";
+import { steamCustomerSelfServiceOpen, PENDING_STATUSES, NO_SHOW_MAKEUP_VALID_DAYS, type NoShowChoice } from "@/lib/booking-constants";
 import { revalidateBookingMutation } from "@/lib/booking-route-mutation";
 import { sortWalletsByFEFO } from "@/lib/wallet-sort";
 import { applySlotOverrides, loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
@@ -51,7 +51,7 @@ import { isWalletUsableForServiceDate } from "@/lib/wallet-booking-integrity";
 import { snapshotRevenueStaffForBooking } from "./booking-helpers";
 import type { z } from "zod";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
-import { executeSteamCancel, executeSteamNoShow, STEAM_CUSTOMER_SELF_CANCEL_HOURS } from "@/server/services/steam-booking-status";
+import { executeSteamCancel, executeSteamNoShow } from "@/server/services/steam-booking-status";
 import { recordOperationAudit } from "@/server/services/operation-audit";
 
 async function assertStaffBookingWritable(
@@ -1105,13 +1105,7 @@ export async function cancelBooking(
       if (!canonicalId || booking.customerId !== canonicalId)
         throw new AppError("FORBIDDEN", "只能取消自己的預約");
 
-      const bookingDateTime = getBookingDateTime(
-        booking.bookingDate,
-        booking.slotTime
-      );
-      const hoursUntilBooking =
-        (bookingDateTime.getTime() - Date.now()) / (1000 * 60 * 60);
-      if (hoursUntilBooking < STEAM_CUSTOMER_SELF_CANCEL_HOURS) {
+      if (!steamCustomerSelfServiceOpen(booking.bookingDate, booking.slotTime)) {
         throw new AppError(
           "BUSINESS_RULE",
           "開課前 12 小時內無法自行取消，請直接聯繫店家"

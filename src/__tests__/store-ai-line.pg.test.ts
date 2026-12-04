@@ -120,7 +120,7 @@ it.skipIf(!enabled)("a linked member: preview in one message, confirm in the nex
   expect(await send("U-linked", "我今天臨時不能去", toolTurn("report_cannot_attend", { bookingId: "bk-line", confirm: false }, "會記為未到扣堂並發 7 天補課券，確認嗎？"))).toBe("REPLIED");
   const state = await prisma.storeAiConversation.findFirst();
   expect(JSON.stringify(state)).not.toContain("U-linked"); // no LINE userId stored
-  expect(state!.state).toMatchObject({ session: { pending: { bookingId: "bk-line", action: "NO_SHOW_MAKEUP" } } });
+  expect(state!.state).toMatchObject({ session: { pending: { bookingId: "bk-line", kind: "NO_SHOW_MAKEUP" } } });
 
   expect(await send("U-linked", "確認", toolTurn("report_cannot_attend", { bookingId: "bk-line", confirm: true }, "已為您處理：扣堂並發放 7 天補課券。"))).toBe("REPLIED");
   expect(await prisma.booking.findUnique({ where: { id: "bk-line" } })).toMatchObject({ bookingStatus: "NO_SHOW", noShowMakeupGranted: true });
