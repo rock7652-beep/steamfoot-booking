@@ -1,6 +1,6 @@
 import {isLineDeliveryEventCurrent} from "@/lib/line-delivery-pause";
 import { prisma } from "@/lib/db";
-import { buildManagerNotificationCard } from "./manager-notification-card";
+import { buildManagerNotificationCard, type ManagerCardPostback } from "./manager-notification-card";
 import { type LineMessage, pushMessage } from "@/lib/line";
 import {
   managerPreferences,
@@ -113,6 +113,8 @@ export async function deliverManagerNotification(input: {
   eventKey: string;
   type: string;
   messages: { type: "text"; text: string }[];
+  /** Postback buttons on the card (same for every recipient; each tap is re-checked against the tapper). */
+  postbacks?: ManagerCardPostback[];
   sameDayTrial?: boolean;
   eventCreatedAt?:Date;
   assignedStaffId?: string | null;
@@ -191,7 +193,7 @@ export async function deliverManagerNotification(input: {
       if (!messages.length) continue;
       const rendered = {
         renderedMessages: [buildManagerNotificationCard(
-          messages.map(m => m.text).join("\n"), store?.name ?? store?.slug ?? "門市通知", store?.slug,
+          messages.map(m => m.text).join("\n"), store?.name ?? store?.slug ?? "門市通知", store?.slug, input.postbacks,
         )] as unknown as Prisma.InputJsonValue,
         renderedBody: messages.map((m) => m.text).join("\n"),
       };

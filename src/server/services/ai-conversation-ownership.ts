@@ -1,0 +1,196 @@
+import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
+import { hasStoreFeature } from "@/lib/feature-gate";
+import { FEATURES } from "@/lib/feature-flags";
+import type { LineMessage, LineTextMessage } from "@/lib/line";
+import { readAiButlerSettings } from "./ai-butler-settings";
+import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, createHumanSupportCase } from "./human-support-handoff";
+
+/**
+ * Conversation ownership from the manager's LINE notice (minimal human-AI cooperation, 2026-12-04).
+ *
+ * The open human support case (Digital Butler lead) stays the only record of who owns a customer's conversation
+ * (store-ai-line `humanSupportHold`). These buttons, on the manager notices the store already receives, only open or
+ * close that same case: 我來回覆 = a person owns it now (case 聯繫中), 交還 AI = the case is set aside (暫緩) and the
+ * AI answers the customer's next message. No new notification, setting or table.
+ *
+ * The button carries an encrypted, authenticated reference (store + customer LINE id + issue time): the manager's
+ * device never sees the customer's id, and a forged or altered button fails to decrypt. Only an active, bound
+ * notification recipient of the same store may use it; each event is applied once and in order.
+ */
+const PREFIX = "aiown:";
+/** Buttons on notices older than this are refused (the back office still works). */
+export const OWNERSHIP_BUTTON_TTL_MS = 3 * 24 * 60 * 60_000;
+const OPEN = ["NEW", "CONTACTING", "QUOTED"] as const;
+
+function key() {
+  // A key derived (HMAC under the Digital Butler secret) for this purpose only, so a button never decrypts as any
+  // other stored value; without that secret no button is issued or accepted.
+  return Buffer.from(hashDigitalButlerSensitiveValue("ai-ownership-button:v1"), "hex");
+}
+
+function seal(text: string) {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", key(), iv);
+  const body = Buffer.concat([cipher.update(text, "utf8"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString("base64url");
+}
+
+function open(token: string): string | null {
+  try {
+    const raw = Buffer.from(token, "base64url");
+    if (raw.length < 29) return null;
+    const decipher = createDecipheriv("aes-256-gcm", key(), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+  } catch {
+    return null;
+  }
+}
+
+export type OwnershipAction = "take" | "return";
+
+export function ownershipPostbackData(action: OwnershipAction, storeId: string, customerLineUserId: string, now = Date.now()) {
+  return `${PREFIX}${action === "take" ? "t" : "r"}:${seal(JSON.stringify([storeId, customerLineUserId, Math.floor(now / 1000)]))}`;
+}
+
+export function isOwnershipPostback(data: string | undefined) {
+  return Boolean(data?.startsWith(PREFIX));
+}
+
+function quickReply(storeId: string, customerLineUserId: string, actions: OwnershipAction[]): NonNullable<LineTextMessage["quickReply"]> {
+  return { items: actions.map((action) => ({ type: "action" as const, action: {
+    type: "postback" as const, label: action === "take" ? "我來回覆" : "交還 AI",
+    data: ownershipPostbackData(action, storeId, customerLineUserId),
+    displayText: action === "take" ? "我來回覆" : "交還 AI",
+  } })) };
+}
+
+/**
+ * The 我來回覆／交還 AI buttons for a manager notice about one LINE customer, only while the store AI can answer
+ * that customer (AI butler on, plus the support cases that hold it). Fail closed: no buttons on any error.
+ */
+export async function ownershipButtonsFor(storeId: string, customerLineUserId: string | null | undefined, database = prisma) {
+  if (!customerLineUserId) return undefined;
+  try {
+    if (!(await hasStoreFeature(storeId, FEATURES.AI_BUTLER)) || !(await hasStoreFeature(storeId, FEATURES.DIGITAL_BUTLER))) return undefined;
+    if (!(await readAiButlerSettings(storeId, database)).settings.enabled) return undefined;
+    return quickReply(storeId, customerLineUserId, ["take", "return"]).items.map(({ action }) => action as { label: string; data: string; displayText?: string });
+  } catch {
+    return undefined;
+  }
+}
+
+/** The customer's LINE id behind a support case (for its notices' buttons); null when it cannot be read. */
+export async function supportCaseCustomerLineUserId(storeId: string, leadId: string, database = prisma) {
+  try {
+    const lead = await database.digitalButlerLead.findFirst({ where: { id: leadId, storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
+      conversation: { provider: "LINE" } }, select: { conversation: { select: { senderIdCiphertext: true, senderIdIv: true, senderIdAuthTag: true, senderIdKeyVersion: true } } } });
+    const c = lead?.conversation;
+    if (!c?.senderIdCiphertext || !c.senderIdIv || !c.senderIdAuthTag || !c.senderIdKeyVersion) return null;
+    const { decryptDigitalButlerValue } = await import("@/lib/digital-butler-crypto");
+    return decryptDigitalButlerValue({ ciphertext: Buffer.from(c.senderIdCiphertext), iv: Buffer.from(c.senderIdIv),
+      authTag: Buffer.from(c.senderIdAuthTag), keyVersion: c.senderIdKeyVersion as "v1" });
+  } catch {
+    return null;
+  }
+}
+
+export type OwnershipOutcome = "TAKEN" | "ALREADY_TAKEN" | "RETURNED" | "ALREADY_AI" | "STALE" | "DUPLICATE"
+  | "EXPIRED" | "INVALID" | "NOT_RECIPIENT" | "NO_SUPPORT_CHANNEL" | "FAILED";
+
+const REPLIES: Record<OwnershipOutcome, string> = {
+  TAKEN: "已由門市接手這位顧客，AI 暫停回覆。請到 LINE 官方帳號聊天回覆顧客；處理完按「交還 AI」。",
+  ALREADY_TAKEN: "這位顧客已由門市接手，AI 維持暫停。處理完按「交還 AI」。",
+  RETURNED: "已交還 AI：這位顧客的下一則訊息由 AI 回覆。",
+  ALREADY_AI: "這位顧客目前由 AI 回覆，不需要交還。",
+  STALE: "這個按鈕之後已有人變更接手狀態，未套用。",
+  DUPLICATE: "這個操作已處理過。",
+  EXPIRED: "這則通知的按鈕已過期，請到後台「LINE 自動回覆名單」處理。",
+  INVALID: "無法確認這個按鈕，請到後台處理。",
+  NOT_RECIPIENT: "只有本店已綁定的通知接收人可以使用這個按鈕。",
+  NO_SUPPORT_CHANNEL: "本店尚未開放線上真人客服，無法暫停 AI 回覆；請到後台確認設定。",
+  FAILED: "暫時無法變更接手狀態，請稍後再試或到後台處理。",
+};
+
+/**
+ * A manager tapped 我來回覆 or 交還 AI. Checks, in order: the button is genuine and for this store, not expired, the
+ * tapper is an active bound recipient of this store, the event is new (LINE redelivery or double tap applies once),
+ * and no later ownership change happened after the tap. Every applied or refused tap is kept in the execution log.
+ */
+export async function handleOwnershipPostback(input: {
+  storeId: string; senderLineUserId: string; data: string; timestamp: number; webhookEventId?: string; channelAccountId?: string;
+}, database = prisma): Promise<{ outcome: OwnershipOutcome; messages: LineMessage[] }> {
+  const done = (outcome: OwnershipOutcome, buttons?: { storeId: string; customer: string; actions: OwnershipAction[] }): { outcome: OwnershipOutcome; messages: LineMessage[] } =>
+    ({ outcome, messages: [{ type: "text", text: REPLIES[outcome],
+      ...(buttons ? { quickReply: quickReply(buttons.storeId, buttons.customer, buttons.actions) } : {}) }] });
+  const match = /^aiown:([tr]):([A-Za-z0-9_-]{40,400})$/.exec(input.data);
+  const payload = match ? open(match[2]) : null;
+  let parsed: unknown = null;
+  try { parsed = payload ? JSON.parse(payload) : null; } catch { parsed = null; }
+  if (!Array.isArray(parsed) || parsed.length !== 3 || typeof parsed[0] !== "string" || typeof parsed[1] !== "string" || typeof parsed[2] !== "number")
+    return done("INVALID");
+  const [buttonStoreId, customer, issuedAtSec] = parsed as [string, string, number];
+  // Cross-store: a button is only valid on the official account of the store that issued it.
+  if (buttonStoreId !== input.storeId || !/^U[0-9a-f]{32}$/.test(customer) || !Number.isFinite(input.timestamp)) return done("INVALID");
+  if (input.timestamp - issuedAtSec * 1000 > OWNERSHIP_BUTTON_TTL_MS) return done("EXPIRED");
+  const action: OwnershipAction = match![1] === "t" ? "take" : "return";
+  const recipient = await database.storeLineNotificationRecipient.findFirst({
+    where: { storeId: input.storeId, lineUserId: input.senderLineUserId, isActive: true }, select: { id: true } });
+  if (!recipient) return done("NOT_RECIPIENT");
+  if (!(await hasStoreFeature(input.storeId, FEATURES.DIGITAL_BUTLER))) return done("NO_SUPPORT_CHANNEL");
+
+  // Applied once: the LINE event id (or the tap itself) is the claim; a redelivery or second tap finds it.
+  const eventKey = `ai-ownership:${input.webhookEventId ?? `${recipient.id}:${input.timestamp}:${match![1]}`}`.slice(0, 190);
+  let claimId: string;
+  try {
+    claimId = (await database.digitalButlerExecutionLog.create({ data: { storeId: input.storeId, eventKey,
+      eventType: action === "take" ? "AI_OWNERSHIP_TAKE" : "AI_OWNERSHIP_RETURN", outcome: "CLAIMED",
+      ...(input.webhookEventId ? { webhookEventId: input.webhookEventId.slice(0, 200) } : {}) }, select: { id: true } })).id;
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return done("DUPLICATE");
+    return done("FAILED");
+  }
+
+  const tappedAt = new Date(input.timestamp);
+  const senderIdHash = hashDigitalButlerSensitiveValue(customer);
+  let result: { outcome: OwnershipOutcome; conversationId?: string };
+  try {
+    result = await database.$transaction(async (tx) => {
+      // The same per-customer lock the AI's own handover takes, so a tap and a handover never open two cases.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${input.storeId}:${senderIdHash}`}))`;
+      const scope = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, conversation: { provider: "LINE" as const, senderIdHash } };
+      const openCase = await tx.digitalButlerLead.findFirst({ where: { ...scope, status: { in: [...OPEN] } }, orderBy: { updatedAt: "desc" },
+        select: { id: true, status: true, conversationId: true, lastContactedAt: true } });
+      if (action === "take") {
+        if (openCase) {
+          await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: openCase.status === "NEW" ? "CONTACTING" : openCase.status, lastContactedAt: new Date() } });
+          return { outcome: openCase.status === "NEW" ? "TAKEN" as const : "ALREADY_TAKEN" as const, conversationId: openCase.conversationId };
+        }
+        // An old 我來回覆 tapped before someone already handed the customer back: not applied (no silent reopen).
+        const closedAfter = await tx.digitalButlerLead.findFirst({ where: { ...scope, status: { notIn: [...OPEN] }, updatedAt: { gt: tappedAt } }, select: { id: true } });
+        if (closedAfter) return { outcome: "STALE" as const };
+        const store = input.channelAccountId ? null : await tx.store.findUnique({ where: { id: input.storeId }, select: { lineDestination: true } });
+        const created = await createHumanSupportCase(tx, { storeId: input.storeId, provider: "LINE",
+          channelAccountId: input.channelAccountId ?? store?.lineDestination ?? "", senderId: customer, senderIdHash,
+          lead: { status: "CONTACTING", lastContactedAt: new Date() } });
+        return created ? { outcome: "TAKEN" as const, conversationId: created.conversationId } : { outcome: "NO_SUPPORT_CHANNEL" as const };
+      }
+      if (!openCase) return { outcome: "ALREADY_AI" as const };
+      // An old 交還 AI tapped before someone (re)took the customer over: not applied.
+      if (openCase.lastContactedAt && openCase.lastContactedAt > tappedAt) return { outcome: "STALE" as const, conversationId: openCase.conversationId };
+      await tx.digitalButlerLead.update({ where: { id: openCase.id }, data: { status: "PAUSED" } });
+      return { outcome: "RETURNED" as const, conversationId: openCase.conversationId };
+    });
+  } catch {
+    result = { outcome: "FAILED" };
+  }
+  await database.digitalButlerExecutionLog.update({ where: { id: claimId },
+    data: { outcome: result.outcome, ...(result.conversationId ? { conversationId: result.conversationId } : {}) } }).catch(() => undefined);
+  console.info(JSON.stringify({ event: "store_ai_ownership", storeId: input.storeId, action, outcome: result.outcome }));
+  const owned = result.outcome === "TAKEN" || result.outcome === "ALREADY_TAKEN";
+  return done(result.outcome, owned ? { storeId: input.storeId, customer, actions: ["return"] }
+    : result.outcome === "RETURNED" ? { storeId: input.storeId, customer, actions: ["take"] } : undefined);
+}

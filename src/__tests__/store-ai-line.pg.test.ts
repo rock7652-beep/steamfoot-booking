@@ -1545,28 +1545,143 @@ it.skipIf(!enabled)("a member with a login account keeps every booking tool (no 
   expect(JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text).toBe("已驗證的本店會員：王小明。");
 });
 
-it.skipIf(!enabled)("staff marking the customer's need 處理中 steps the AI back for that customer only, then it resumes after the idle time", async () => {
+it.skipIf(!enabled)("a need staff marked 處理中 is store work, not a person talking: the AI keeps answering (ownership plan 2026-12-04)", async () => {
   await seed();
-  await setHandoff("AUTO", 5);
+  await setHandoff("MANUAL");
   const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
   await prisma.storeCustomerRequest.create({ data: { id: "req-1", storeId: STORE, requesterKey: storeAiScopeKey(STORE, "U-linked"),
     category: "OTHER", summary: "想預約 12/4 15:00", needKey: "k1", status: "IN_PROGRESS", statusChangedAt: new Date() } });
   const transport = vi.fn<typeof fetch>(async () => message("您好"));
-  expect(await send("U-linked", "請問好了嗎", transport)).toBe("HUMAN_HANDOFF");
-  expect(await send("U-stranger", "請問一下", transport)).toBe("REPLIED"); // other customers unaffected
+  expect(await send("U-linked", "請問好了嗎", transport)).toBe("REPLIED");
   expect(transport).toHaveBeenCalledOnce();
-  // Idle beyond the store's time (no staff change, no customer message): the AI serves again.
-  await prisma.storeCustomerRequest.update({ where: { id: "req-1" }, data: { statusChangedAt: new Date(Date.now() - 10 * 60_000) } });
-  await prisma.storeAiConversation.updateMany({ data: { state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: Date.now() - 6 * 60_000 } } });
-  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
-  // 待處理 (not picked up) never pauses the AI; manual resume holds until 已完成.
-  await prisma.storeCustomerRequest.update({ where: { id: "req-1" }, data: { status: "PENDING" } });
-  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
-  await setHandoff("MANUAL");
-  await prisma.storeCustomerRequest.update({ where: { id: "req-1" }, data: { status: "IN_PROGRESS" } });
-  expect(await send("U-linked", "請問一下", transport)).toBe("HUMAN_HANDOFF");
-  await prisma.storeCustomerRequest.update({ where: { id: "req-1" }, data: { status: "DONE" } });
-  expect(await send("U-linked", "請問一下", transport)).toBe("REPLIED");
+});
+
+// Conversation ownership (minimal human-AI cooperation, 2026-12-04): 我來回覆／交還 AI on the manager's existing notice.
+const CUSTOMER = `U${"a".repeat(32)}`;
+const MANAGER = `U${"b".repeat(32)}`;
+async function ownershipStore() {
+  await seed();
+  await liveSupportFlow();
+  await prisma.storeLineNotificationRecipient.create({ data: { id: "r-mgr", storeId: STORE, displayName: "店長", roleLabel: "店長",
+    lineUserId: MANAGER, isActive: true, preferences: { customerRequest: true } } as never });
+}
+const tap = async (action: "take" | "return", opts: { from?: string; at?: number; eventId?: string; data?: string; storeId?: string } = {}) => {
+  const { handleOwnershipPostback, ownershipPostbackData } = await import("@/server/services/ai-conversation-ownership");
+  return handleOwnershipPostback({ storeId: STORE, senderLineUserId: opts.from ?? MANAGER,
+    data: opts.data ?? ownershipPostbackData(action, opts.storeId ?? STORE, CUSTOMER), timestamp: opts.at ?? Date.now(),
+    webhookEventId: opts.eventId ?? `pb-${++event}`, channelAccountId: "dest" });
+};
+const openCases = () => prisma.digitalButlerLead.findMany({ where: { storeId: STORE, status: { in: ["NEW", "CONTACTING", "QUOTED"] } } });
+
+it.skipIf(!enabled)("ownership: only this store's bound recipient can take over or hand back; every tap is checked and logged once", async () => {
+  await ownershipStore();
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  // Forged, altered, other-store, expired and non-recipient taps change nothing.
+  expect((await tap("take", { data: "aiown:t:forged-token-forged-token-forged-token-forged" })).outcome).toBe("INVALID");
+  const { ownershipPostbackData, OWNERSHIP_BUTTON_TTL_MS } = await import("@/server/services/ai-conversation-ownership");
+  const good = ownershipPostbackData("take", STORE, CUSTOMER);
+  expect((await tap("take", { data: `${good.slice(0, -4)}AAAA` })).outcome).toBe("INVALID");
+  expect((await tap("take", { storeId: "other-store" })).outcome).toBe("INVALID");
+  expect((await tap("take", { at: Date.now() + OWNERSHIP_BUTTON_TTL_MS + 60_000 })).outcome).toBe("EXPIRED");
+  expect((await tap("take", { from: `U${"c".repeat(32)}` })).outcome).toBe("NOT_RECIPIENT");
+  await prisma.storeLineNotificationRecipient.update({ where: { id: "r-mgr" }, data: { isActive: false } });
+  expect((await tap("take")).outcome).toBe("NOT_RECIPIENT");
+  await prisma.storeLineNotificationRecipient.update({ where: { id: "r-mgr" }, data: { isActive: true } });
+  expect(await openCases()).toHaveLength(0);
+
+  // 我來回覆 opens the one support case as 聯繫中 (no new notification); the AI stops for this customer only.
+  const taken = await tap("take", { eventId: "pb-take" });
+  expect(taken.outcome).toBe("TAKEN");
+  expect(JSON.stringify(taken.messages)).toContain("交還 AI");
+  expect(JSON.stringify(taken.messages)).not.toContain(CUSTOMER); // the customer's LINE id is never shown
+  expect(await openCases()).toEqual([expect.objectContaining({ status: "CONTACTING", completionActionKey: "__human_support_handoff__" })]);
+  expect(notify).not.toHaveBeenCalled();
+  expect(await send(CUSTOMER, "請問還在嗎", transport)).toBe("HUMAN_HANDOFF");
+  expect(await send(`U${"d".repeat(32)}`, "你好", transport)).toBe("REPLIED");
+  expect(transport).toHaveBeenCalledOnce();
+  // LINE redelivery of the same event applies once; a second tap keeps the one case.
+  expect((await tap("take", { eventId: "pb-take" })).outcome).toBe("DUPLICATE");
+  expect((await tap("take")).outcome).toBe("ALREADY_TAKEN");
+  expect(await openCases()).toHaveLength(1);
+  // An old 交還 AI tapped before the latest takeover is not applied.
+  expect((await tap("return", { at: Date.now() - 60_000 })).outcome).toBe("STALE");
+  expect(await openCases()).toHaveLength(1);
+
+  // 交還 AI sets the case aside (暫緩); the customer's next message is answered by the AI.
+  const back = await tap("return");
+  expect(back.outcome).toBe("RETURNED");
+  expect(await openCases()).toHaveLength(0);
+  expect(await send(CUSTOMER, "請問還在嗎", transport)).toBe("REPLIED");
+  // An old 我來回覆 tapped before that hand-back does not silently reopen it.
+  expect((await tap("take", { at: Date.now() - 60_000 })).outcome).toBe("STALE");
+  expect((await tap("return")).outcome).toBe("ALREADY_AI");
+  expect(await openCases()).toHaveLength(0);
+  const logs = await prisma.digitalButlerExecutionLog.findMany({ where: { storeId: STORE, eventType: { startsWith: "AI_OWNERSHIP_" } }, orderBy: { createdAt: "asc" } });
+  expect(logs.map((l) => l.outcome)).toEqual(["TAKEN", "ALREADY_TAKEN", "STALE", "RETURNED", "STALE", "ALREADY_AI"]);
+  expect(JSON.stringify(logs)).not.toContain(CUSTOMER);
+});
+
+it.skipIf(!enabled)("ownership: without a live support desk 我來回覆 says so and the AI keeps serving", async () => {
+  await seed();
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "digital_butler", status: "ENABLED" } });
+  await prisma.storeLineNotificationRecipient.create({ data: { id: "r-mgr", storeId: STORE, displayName: "店長", roleLabel: "店長",
+    lineUserId: MANAGER, isActive: true } as never });
+  expect((await tap("take")).outcome).toBe("NO_SUPPORT_CHANNEL");
+  expect(await openCases()).toHaveLength(0);
+});
+
+it.skipIf(!enabled)("ownership: a takeover while the model is working stops its writes and its reply; nothing is claimed done", async () => {
+  await ownershipStore();
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(async () => {
+      await tap("take"); // the manager taps 我來回覆 while the model is thinking
+      return Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
+        name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] });
+    })
+    .mockResolvedValueOnce(message("已幫您轉達門市"));
+  expect(await send(CUSTOMER, "我想改時間", transport)).toBe("HUMAN_HANDOFF");
+  const outputs = scriptedToolOutputs(transport);
+  expect(outputs[0]).toMatchObject({ executed: false, error: "HUMAN_TOOK_OVER" });
+  expect(await prisma.storeCustomerRequest.count()).toBe(0);
+  expect(reply).not.toHaveBeenCalled();
+  expect(await prisma.storeAiTrialLog.findFirst({ orderBy: { createdAt: "desc" } })).toMatchObject({ outcome: "HELD",
+    diagnostics: expect.objectContaining({ heldBeforeSend: true, operationHeld: true, reasoning: expect.any(String) }) });
+});
+
+it.skipIf(!enabled)("ownership: work completed before a takeover stays done, its result is still sent and the log marks it", async () => {
+  await ownershipStore();
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
+      name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] }))
+    .mockImplementationOnce(async () => { await tap("take"); return message("已記錄並轉給門市確認", ["tool-customer-request"]); });
+  expect(await send(CUSTOMER, "我想改時間", transport)).toBe("REPLIED");
+  expect(await prisma.storeCustomerRequest.count()).toBe(1);
+  expect(replies.at(-1)!.text).toContain("已記錄");
+  expect(await prisma.storeAiTrialLog.findFirst({ orderBy: { createdAt: "desc" } })).toMatchObject({ outcome: "ANSWER",
+    diagnostics: expect.objectContaining({ takenOverAfterWork: true, delivered: true }) });
+  // From now on the person owns the conversation.
+  expect(await send(CUSTOMER, "謝謝", vi.fn<typeof fetch>(async () => message("不客氣")))).toBe("HUMAN_HANDOFF");
+});
+
+it.skipIf(!enabled)("ownership: the AI's own handover in this turn does not hold back its own reply", async () => {
+  await ownershipStore();
+  const transport = scriptedToolTurns([["request_human_support", {}]], message("已轉給門市，店長會盡快聯繫您。", ["tool-human-support"]));
+  expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: CUSTOMER, text: "請店長直接打給我", replyToken: "rt", webhookEventId: `evt-${++event}`,
+    sourceType: "user", env, transport, reply: reply as never, notify: notify as never,
+    channel: { channelAccountId: "dest", messageId: "m-own", occurredAt: new Date() } })).toBe("REPLIED");
+  expect(replies.at(-1)!.text).toContain("已轉給門市");
+  expect(await openCases()).toEqual([expect.objectContaining({ status: "NEW" })]);
+});
+
+it.skipIf(!enabled)("ownership: buttons ride only on notices of a store whose AI answers LINE", async () => {
+  await ownershipStore();
+  const { ownershipButtonsFor } = await import("@/server/services/ai-conversation-ownership");
+  const buttons = await ownershipButtonsFor(STORE, CUSTOMER);
+  expect(buttons?.map((b) => b.label)).toEqual(["我來回覆", "交還 AI"]);
+  expect(JSON.stringify(buttons)).not.toContain(CUSTOMER);
+  expect(await ownershipButtonsFor(STORE, null)).toBeUndefined();
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
+  expect(await ownershipButtonsFor(STORE, CUSTOMER)).toBeUndefined();
 });
 
 // E: the 09:00 job end to end with a mocked LINE API: one notification per recipient, never sent twice, a failed send

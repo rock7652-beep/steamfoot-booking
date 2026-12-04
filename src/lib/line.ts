@@ -485,7 +485,7 @@ export interface LineTextMessage {
   quickReply?: {
     items: Array<{
       type: "action";
-      action: { type: "message"; label: string; text: string };
+      action: { type: "message"; label: string; text: string } | { type: "postback"; label: string; data: string; displayText?: string };
     }>;
   };
 }

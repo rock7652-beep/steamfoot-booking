@@ -264,6 +264,15 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, destina
 
   switch (event.type) {
     case "postback": {
+      const { isOwnershipPostback } = await import("@/server/services/ai-conversation-ownership");
+      if (isOwnershipPostback(event.postback?.data)) {
+        // 我來回覆／交還 AI on a manager notice: the tapper is checked as an active recipient of this store.
+        const { handleOwnershipPostback } = await import("@/server/services/ai-conversation-ownership");
+        const { messages } = await handleOwnershipPostback({ storeId, senderLineUserId: lineUserId, data: event.postback?.data ?? "",
+          timestamp: event.timestamp ?? NaN, webhookEventId: event.webhookEventId, channelAccountId: destination });
+        if (event.replyToken) await replyMessage(storeId, event.replyToken, messages);
+        break;
+      }
       if (!event.postback?.data.startsWith("trial-care:")) break;
       const { handleTrialCarePostback } = await import("@/server/services/trial-care");
       const messages = await handleTrialCarePostback(storeId, lineUserId, event.postback?.data ?? "", event.timestamp ?? NaN);

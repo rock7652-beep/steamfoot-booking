@@ -203,6 +203,7 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
       ...(request.customerId ? { customerId: request.customerId } : {}),
       customerName: request.displayName ?? "LINE 顧客", categoryLabel: CUSTOMER_REQUEST_CATEGORIES[category], summary,
       ...(preferredDate ? { preferredDate } : {}), ...(people ? { people } : {}), updated: outcome.updated,
+      ...(input.lineUserId ? { customerLineUserId: input.lineUserId } : {}),
     }).catch(() => ({ status: "failed" as const }));
     return { requestRecorded: true, requestId: outcome.id, updated: outcome.updated, alreadyRecorded: false, managerNotified: sent.status === "sent" };
   } catch (error) {
