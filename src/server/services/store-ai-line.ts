@@ -222,7 +222,7 @@ export async function handleStoreAiLineText(input: {
           : { handedOver: false, reason: "暫時無法轉接，請提供門市電話" }) };
       }
       return { text: JSON.stringify(outcome === "OPENED" || outcome === "ALREADY_OPEN"
-        ? { handedOver: true, alreadyWaiting: outcome === "ALREADY_OPEN", note: "門市人員會接手這段對話" }
+        ? { handedOver: true, alreadyWaiting: outcome === "ALREADY_OPEN", note: "門市人員會接手這段對話；這則仍由你告知顧客已轉接" }
         : { handedOver: false, reason: outcome === "NO_SUPPORT_CHANNEL" ? "門市尚未開放線上真人客服，請提供門市電話或營業時間" : "暫時無法轉接，請提供門市電話" }) };
     },
   }] : [];
