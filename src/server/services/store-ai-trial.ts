@@ -75,7 +75,8 @@ export function storeAiTrialDailyLimit(env: BrandAiEnv) {
 export class StoreAiTrialError extends Error {}
 
 export type StoreAiTrialResult = {
-  outcome: "ANSWER" | "HANDOFF" | "ERROR";
+  /** WAIT (LINE only): the AI decided to send nothing this turn; text is empty and nothing is sent. */
+  outcome: "ANSWER" | "HANDOFF" | "WAIT" | "ERROR";
   text: string;
   simulated: { action: StoreAiSimulatedAction; label: string; allowed: boolean } | null;
   /** Read tools that actually ran for this reply (names only). */
@@ -281,7 +282,7 @@ export async function runStoreAiTrial(input: {
   });
   // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
   // text), so a fallback reply can be traced from the deployment logs without the database.
-  if (answer.outcome !== "ANSWER") console.warn(JSON.stringify({ event: "store_ai_turn_not_answered", storeId: input.storeId,
+  if (answer.outcome !== "ANSWER" && answer.outcome !== "WAIT") console.warn(JSON.stringify({ event: "store_ai_turn_not_answered", storeId: input.storeId,
     outcome: answer.outcome, route: diag?.route ?? null, codes: diag?.failures.map((f) => f.code) ?? [], requests: diag?.requests ?? diag?.attempts ?? 0,
     tools: diag?.tools?.map((t) => t.name) ?? [], maxInputBytes: diag?.maxInputBytes ?? null, latencyMs }));
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
@@ -289,7 +290,8 @@ export async function runStoreAiTrial(input: {
     logId,
     outcome: answer.outcome,
     // Without a validated answer, report what the tools actually did (never the brand AI's generic reply).
-    text: answer.outcome === "ANSWER" ? answer.text : fallbackText(answer.partial),
+    // A wait sends nothing: never a fallback sentence.
+    text: answer.outcome === "ANSWER" ? answer.text : answer.outcome === "WAIT" ? "" : fallbackText(answer.partial),
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
     lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
     usage: {

@@ -442,6 +442,50 @@ const turnLog = async () => {
   return { outcome: log!.outcome, ...(log!.diagnostics as { requests?: number; maxInputBytes?: number; failures?: unknown[]; tools?: unknown[]; degraded?: string[]; menuTap?: boolean }) };
 };
 
+// HC1 real-model case (2026-12-04): 「我剛剛已經在跟店長講了，你先不用回我」. Every model chose to stay silent and the
+// system forced a fallback-like 「好的，我先不打擾」. Waiting is now a normal, validated result.
+it.skipIf(!enabled)("a wait sends nothing, records nothing, notifies nobody and is not an unanswered turn; the next question is answered", async () => {
+  await seed();
+  const wait = sized([{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }]);
+  const quiet = vi.fn<typeof fetch>().mockImplementationOnce(wait);
+  expect(await send("U-linked", "我剛剛已經在跟店長講了，你先不用回我", quiet)).toBe("WAITED");
+  expect(quiet).toHaveBeenCalledTimes(1); // no repair, no fallback request
+  expect(reply).not.toHaveBeenCalled();
+  expect(notify).not.toHaveBeenCalled();
+  expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
+  expect(await prisma.booking.count({ where: { storeId: STORE } })).toBe(0);
+  const log = await turnLog();
+  expect(log).toMatchObject({ outcome: "WAIT", route: "wait", failures: [] });
+  expect(log).not.toHaveProperty("delivered");
+  // Only the customer's message is remembered: the next turn knows nothing was sent.
+  const state = (await prisma.storeAiConversation.findFirst())!.state as { recent: { speaker: string; text: string }[] };
+  expect(state.recent).toEqual([{ speaker: "user", text: "我剛剛已經在跟店長講了，你先不用回我" }]);
+  // The customer's next question is a normal turn, with the earlier message as context.
+  const next = vi.fn<typeof fetch>().mockImplementationOnce(final("週日公休，週一到週六都有營業喔。", ["store"]));
+  expect(await send("U-linked", "對了，你們週日有開嗎？", next)).toBe("REPLIED");
+  expect(replies.at(-1)!.text).toBe("週日公休，週一到週六都有營業喔。");
+  expect(String(JSON.parse(String(next.mock.calls[0][1]?.body)).input[0].content)).toContain("你先不用回我");
+  // The daily report does not list a customer whose last turn was a wait as unanswered.
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  await prisma.storeAiTrialLog.updateMany({ where: { storeId: STORE }, data: { createdAt: new Date(Date.now() - 60_000) } });
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, outcome: "ANSWER" } });
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.unresolved).toMatchObject({ count: 0 });
+});
+
+it.skipIf(!enabled)("a wait after this turn's tool did something is refused: the customer is told what happened", async () => {
+  await seed();
+  const wait = sized([{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }]);
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客想把生日禮換成精油", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(wait)
+    .mockImplementationOnce(final("已把您想把生日禮換成精油的需求轉給門市，門市確認後會再與您聯繫。", ["tool-customer-request"]));
+  expect(await send("U-guest", "生日禮可以換成精油嗎？不用急著回我", transport)).toBe("REPLIED");
+  expect(replies.at(-1)!.text).toContain("已把您想把生日禮換成精油的需求轉給門市");
+  expect(await turnLog()).toMatchObject({ outcome: "ANSWER", route: "repaired", failures: [expect.objectContaining({ code: "WAIT_AFTER_ACTION" })] });
+  expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(1);
+});
+
 it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) reaches the AI unchanged; the menu itself is never modified", async () => {
   const { clearLineGuidanceCache } = await import("@/server/services/store-ai-line-guidance");
   clearLineGuidanceCache();
@@ -1104,6 +1148,8 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   await log("LINE", "ERROR", noon(yesterday), { requester: "q-unanswered", tools: [{ name: "get_available_slots", ok: true }] });
   await log("LINE", "ERROR", new Date(noon(yesterday).getTime() - 3_600_000), { requester: "q-resolved" });
   await log("LINE", "ANSWER", noon(yesterday), { requester: "q-resolved" });
+  // A deliberate wait (the customer asked not to be answered) is a normal turn, not an unanswered one.
+  await log("LINE", "WAIT", noon(yesterday), { requester: "q-waited", route: "wait" });
   await prisma.storeCustomerRequest.create({ data: { storeId: STORE, requesterKey: "q-unanswered", displayName: "吳佳穎", category: "OTHER", summary: "舊需求",
     needKey: "old", status: "DONE", createdAt: new Date(now.getTime() - 9 * 86_400_000) } });
 
@@ -1120,7 +1166,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
       items: [expect.objectContaining({ name: "孫雅亭", summary: "測試", status: "PENDING", stale: true, category: "EVENT_SIGNUP", preferredDate: "2026-12-13" }),
         expect.objectContaining({ name: "LINE 顧客", summary: "測試", status: "IN_PROGRESS", stale: false })] },
     expiringPlans: { count: 1, items: [expect.objectContaining({ total: 10, remaining: 2, booked: 0, expiry: addTaiwanDuration(today, 2, "DAY") })] },
-    ai: { turns: 7, answered: 2, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 }, unresolved: { count: 1, names: ["吳佳穎"], items: [expect.objectContaining({ name: "吳佳穎", need: "booking" })] } },
+    ai: { turns: 8, answered: 2, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 }, unresolved: { count: 1, names: ["吳佳穎"], items: [expect.objectContaining({ name: "吳佳穎", need: "booking" })] } },
   });
   expect(report.expiringPlans.items).toHaveLength(1);
   // Sessions already covered by upcoming bookings need no follow-up: the member drops out of 顧客關懷.

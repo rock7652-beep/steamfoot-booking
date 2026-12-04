@@ -198,7 +198,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       FROM public."StoreAiTrialLog" l, jsonb_each(CASE WHEN jsonb_typeof(l.diagnostics->'completed') = 'object' THEN l.diagnostics->'completed' ELSE '{}'::jsonb END) c
       WHERE l."storeId" = ${storeId} AND l.channel = 'LINE' AND l."createdAt" >= ${y.start} AND l."createdAt" <= ${y.end}
       GROUP BY c.key`),
-    // Customers whose conversation since yesterday ended on a turn the AI could not answer, and who have no open request
+    // Customers whose conversation since yesterday ended on a turn the AI could not answer (a deliberate wait is not one), and who have no open request
     // (an open request is already a to-do). The log keeps no message text, so the report can only say who to look at.
     safe("ai-unresolved", () => database.$queryRaw<{ requester: string; name: string | null; tools: unknown; image: boolean | null; at: Date }[]>`
       SELECT t.requester, t.tools, t.image, t.at, (SELECT r."displayName" FROM public."StoreCustomerRequest" r WHERE r."storeId" = ${storeId} AND r."requesterKey" = t.requester
@@ -208,7 +208,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
         FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${now}
           AND diagnostics ? 'requester' AND outcome <> 'PENDING'
         ORDER BY diagnostics->>'requester', "createdAt" DESC) t
-      WHERE t.outcome <> 'ANSWER' AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
+      WHERE t.outcome NOT IN ('ANSWER', 'WAIT') AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
         AND o."requesterKey" = t.requester AND o.status IN ('PENDING', 'IN_PROGRESS'))
       ORDER BY t.at LIMIT 50`),
   ]);

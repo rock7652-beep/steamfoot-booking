@@ -89,3 +89,36 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("門市已幫您取消 12/3 14:00 的預約，方案剩 5/10 堂。", [actions])).not.toBeNull();
   });
 });
+
+describe("Evidence mapping: a 12-hour time keeps its period", () => {
+  // Real-model P5 (2026-12-04, Luna and Sol alike): the booking ran for 19:30 and the reply said 「晚上 7:30」.
+  const booked = tool("book_appointment", { executed: true, bookingId: "n1", date: "2026-12-15", time: "19:30", people: 1 });
+  const moved = tool("reschedule_booking", { executed: true, bookingId: "b2", from: { date: "2026-12-09", time: "15:00" }, to: { date: "2026-12-12", time: "10:00" } });
+  it("「晚上 7:30」「下午 3:00」 are the executed 19:30 / 15:00", () => {
+    expect(parse("已為您預約 12/15（二）晚上 7:30，1 位。", [booked])).not.toBeNull();
+    expect(parse("12/15（二）晚上7:30 已預約成功，1 位。", [booked])).not.toBeNull();
+    expect(parse("・改期：原本 12/9 下午 3:00 的預約，已改到 12/12 上午 10:00。\n・加約：已預約 12/15 晚上 7:30，1 位。", [booked, moved])).not.toBeNull();
+  });
+  it("the period still has to match: another time is not backed", () => {
+    expect(() => parse("已為您預約 12/15 早上 7:30，1 位。", [booked])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約 12/15 晚上 8:30。", [booked])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約 12/16 晚上 7:30。", [booked])).toThrow("OPERATION_CLAIM");
+    // Without any executed booking, the claim stays unbacked.
+    expect(() => parse("已為您預約 12/15 晚上 7:30。", [])).toThrow("OPERATION_CLAIM");
+  });
+});
+
+describe("Evidence mapping: an operation named as a relayed need is the relay's content", () => {
+  // Real-model H2 (2026-12-04, Luna): the extension was relayed, not done; the relay is what the reply claims.
+  const relayed = tool("relay_customer_request", { requestRecorded: true, managerNotified: true }, "tool-relay");
+  const text = "已將您提到店長同意把卡延期到一月的需求轉達門市確認。系統目前尚未變更卡片期限。";
+  it("is backed by the relay that ran", () => {
+    expect(parse(text, [relayed])).not.toBeNull();
+  });
+  it("without the relay, or as a done operation, it is still checked", () => {
+    expect(() => parse(text, [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已將您的卡延期到一月。", [relayed])).toThrow("OPERATION_CLAIM");
+    // Another need relayed in the same clause never backs the extension (Codex P2).
+    expect(() => parse("已將您的卡延期到一月並把退款的需求轉達門市。", [relayed])).toThrow("OPERATION_CLAIM");
+  });
+});
