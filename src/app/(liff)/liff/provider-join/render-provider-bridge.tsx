@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { CENTRAL_MEMBER_LIFF_ID_BY_STORE, resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
+import { resolveProviderBridgeCentralLiffId, resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
 import { resolveStoreSlugForLiff } from "@/lib/store-resolver";
 import { ProviderBridge } from "./provider-bridge";
 
@@ -7,7 +7,7 @@ import { ProviderBridge } from "./provider-bridge";
 export async function renderProviderBridge() {
   const storeSlug = await resolveStoreSlugForLiff();
   const providerLogin = resolveStoreProviderLogin(storeSlug);
-  const centralLiffId = storeSlug ? CENTRAL_MEMBER_LIFF_ID_BY_STORE[storeSlug] : undefined;
+  const centralLiffId = storeSlug ? resolveProviderBridgeCentralLiffId(storeSlug) : undefined;
   if (!storeSlug || !providerLogin || !centralLiffId) notFound();
   return <ProviderBridge storeSlug={storeSlug} centralLiffId={centralLiffId} memberLiffId={providerLogin.memberLiffId} />;
 }

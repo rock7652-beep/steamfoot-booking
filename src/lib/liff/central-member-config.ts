@@ -33,10 +33,56 @@ export function resolveCentralMemberLiffIdForStore(
  */
 const ZHUBEI_PROVIDER_LOGIN = { providerId: "2005377483", channelId: "2011147985", trialLiffId: "2011147985-tQ5wrAdH" } as const;
 
+/**
+ * Isolated LINE acceptance of the store-Provider login (2026-12-04, user authorized).
+ * Nonsecret LIFF ids whose endpoints point at this exact branch's Vercel Preview, never
+ * at production. Read only on the server of that Preview, with both database
+ * connections on the isolated steamfoot-preview project (build also asserts it in
+ * scripts/consultation-preview-scope.mjs). Production never reads these values.
+ * Empty until the acceptance apps exist in LINE Developers Console.
+ */
+export const STORE_PROVIDER_ACCEPTANCE_BRANCH = "claude/steamfoot-line-binding-ai-fix-7npsxm";
+export const STORE_PROVIDER_ACCEPTANCE_LIFF = { member: "", trial: "", central: "" } as const;
+const ISOLATED_PREVIEW_PROJECT = "ttworfzgwejdeolegkxl";
+
+export function resolveStoreProviderAcceptanceLiff(
+  env: Readonly<Record<string, string | undefined>> = process.env,
+  ids: { member: string; trial: string; central: string } = STORE_PROVIDER_ACCEPTANCE_LIFF,
+): { member: string; trial: string; central: string } | null {
+  if (typeof window !== "undefined" || env.VERCEL !== "1" || env.VERCEL_ENV !== "preview" ||
+      env.VERCEL_GIT_COMMIT_REF !== STORE_PROVIDER_ACCEPTANCE_BRANCH ||
+      env.VERCEL_GIT_REPO_OWNER !== "rock7652-beep" || env.VERCEL_GIT_REPO_SLUG !== "steamfoot-booking") return null;
+  const isolated = (value: string | undefined) => {
+    if (!value) return false;
+    try {
+      const url = new URL(value);
+      return url.username === `postgres.${ISOLATED_PREVIEW_PROJECT}` || url.hostname === `db.${ISOLATED_PREVIEW_PROJECT}.supabase.co`;
+    } catch { return false; }
+  };
+  if (!isolated(env.DATABASE_URL) || !isolated(env.DIRECT_URL)) return null;
+  if (!/^2011147985-[A-Za-z0-9]+$/.test(ids.member) || !/^2011147985-[A-Za-z0-9]+$/.test(ids.trial) ||
+      !/^2010761154-[A-Za-z0-9]+$/.test(ids.central)) return null;
+  // Never one of the production apps.
+  if ([ids.member, ids.trial, ids.central].some(id => id === "2011147985-FEmlGbUf" || id === ZHUBEI_PROVIDER_LOGIN.trialLiffId ||
+      Object.values(CENTRAL_MEMBER_LIFF_ID_BY_STORE).includes(id)) || ids.member === ids.trial) return null;
+  return { member: ids.member, trial: ids.trial, central: ids.central };
+}
+
+/** The central member LIFF that opens /provider-join for this store. */
+export function resolveProviderBridgeCentralLiffId(storeSlug: string): string | null {
+  if (storeSlug === "zhubei") {
+    const acceptance = resolveStoreProviderAcceptanceLiff();
+    if (acceptance) return acceptance.central;
+  }
+  return CENTRAL_MEMBER_LIFF_ID_BY_STORE[storeSlug] ?? null;
+}
+
 export function resolveStoreProviderLogin(storeSlug: string | null | undefined): {
   providerId: string; channelId: string; trialLiffId: string; memberLiffId: string;
 } | null {
   if (storeSlug !== "zhubei") return null;
+  const acceptance = resolveStoreProviderAcceptanceLiff();
+  if (acceptance) return { ...ZHUBEI_PROVIDER_LOGIN, trialLiffId: acceptance.trial, memberLiffId: acceptance.member };
   // Literal reference: Next.js inlines public values for client components.
   const memberLiffId = process.env.NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID?.trim();
   if (!memberLiffId || memberLiffId === ZHUBEI_PROVIDER_LOGIN.trialLiffId ||

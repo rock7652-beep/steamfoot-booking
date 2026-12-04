@@ -1,5 +1,8 @@
-// LINE identity-source review: migration is rehearsed on loopback only until production approval.
-if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].some(ref => typeof ref === "string" && ref.startsWith("claude/steamfoot-line-binding-ai-fix-7npsxm"))) {
+// LINE identity-source review: only the exact integration branch may build, as an isolated
+// Vercel Preview (checked by assertReviewedReleaseEnvironment, migrations skipped). Its schema
+// was applied to steamfoot-preview separately (2026-12-04, user authorized). Other refs stop.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].some(ref => typeof ref === "string" && ref.startsWith("claude/steamfoot-line-binding-ai-fix-7npsxm")) &&
+    !(process.env.VERCEL === "1" && process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "claude/steamfoot-line-binding-ai-fix-7npsxm")) {
   throw Error("LINE identity-source review cannot deploy or access hosted databases");
 }
 // P0 review remains local/CI until its exact migration and release are approved.

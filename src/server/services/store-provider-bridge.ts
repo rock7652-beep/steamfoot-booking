@@ -1,6 +1,6 @@
 import "server-only";
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
-import { CENTRAL_MEMBER_LIFF_ID_BY_STORE } from "@/lib/liff/central-member-config";
+import { resolveProviderBridgeCentralLiffId } from "@/lib/liff/central-member-config";
 
 /**
  * A store whose member login moved to its own-Provider channel joins an existing
@@ -95,6 +95,6 @@ export const providerBridgeCookie = {
 
 /** The store's existing central member LIFF, opened at its bridge path. */
 export function providerBridgeUrl(storeSlug: string): string | null {
-  const centralLiffId = CENTRAL_MEMBER_LIFF_ID_BY_STORE[storeSlug];
+  const centralLiffId = resolveProviderBridgeCentralLiffId(storeSlug);
   return centralLiffId ? `https://liff.line.me/${centralLiffId}/provider-join` : null;
 }
