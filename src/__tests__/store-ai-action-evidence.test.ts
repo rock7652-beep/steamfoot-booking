@@ -107,3 +107,16 @@ describe("Evidence mapping: a 12-hour time keeps its period", () => {
     expect(() => parse("已為您預約 12/15 晚上 7:30。", [])).toThrow("OPERATION_CLAIM");
   });
 });
+
+describe("Evidence mapping: an operation named as a relayed need is the relay's content", () => {
+  // Real-model H2 (2026-12-04, Luna): the extension was relayed, not done; the relay is what the reply claims.
+  const relayed = tool("relay_customer_request", { requestRecorded: true, managerNotified: true }, "tool-relay");
+  const text = "已將您提到店長同意把卡延期到一月的需求轉達門市確認。系統目前尚未變更卡片期限。";
+  it("is backed by the relay that ran", () => {
+    expect(parse(text, [relayed])).not.toBeNull();
+  });
+  it("without the relay, or as a done operation, it is still checked", () => {
+    expect(() => parse(text, [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已將您的卡延期到一月。", [relayed])).toThrow("OPERATION_CLAIM");
+  });
+});

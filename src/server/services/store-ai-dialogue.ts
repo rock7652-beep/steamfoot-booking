@@ -156,7 +156,10 @@ const DONE_CLAIM = new RegExp([
   String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
   // 「已將您的預約取消了」「已把預約改期到…」: the action ends the clause (「已把您的取消需求轉給門市」 is a relay, not done).
   // The gap never spans a relay verb: 「已將您的需求轉給門市安排」 is a relay, checked by RELAY_CLAIM (Codex P2).
-  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)(?:(?!轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄|轉請|請)[^。！？\n]){0,20}?(?:預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`,
+  String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)(?:(?!轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄|轉請|請)[^。！？\n]){0,20}?(?:預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`
+    // 「已將…延期到一月的需求轉達門市」: the operation is the content of a relay, which RELAY_CLAIM checks (H2 real-model case).
+    // 「已將預約取消並通知門市」 stays a done claim: only an operation named as a need (「…的需求／申請」) is relayed.
+    + String.raw`(?![^。！？!?\n，,；;]*?的(?:需求|申請|請求|要求|意願)[^。！？!?\n，,；;]{0,4}?(?:轉接|轉給|轉交|通知|聯繫|轉達|告知|轉請))`,
 ].join("|"));
 // Claims that the customer was handed to a person or the store was told.
 // Also 「已幫您把(需求/意願…)轉給門市」 (up to 20 characters between 把 and the verb) and 「已轉請／已請門市確認」.
@@ -256,6 +259,8 @@ const CLAUSE = /(?<=[。！？!?\n，,；;])/;
 /** A figure attributed to the customer's budget: 「預算每人 500」「500 以內的預算」, not 「預算方案的體驗價 NT$500」. */
 const BUDGET_BEFORE = /預算(?!方案|價)[^預價費案]{0,6}$/;
 const BUDGET_AFTER = /^\s*(?:元|塊)?\s*(?:以內|左右|上下)?\s*的?預算/;
+/** The customer's limit restated as a limit (「每人 500 元以內」), not as a store price (no 價／費 before it). */
+const LIMIT_AFTER = /^\s*(?:元|塊)?\s*(?:以內|以下|之內)/;
 /** A per-person price: a total (unit × head count) is never presented as one. */
 const PER_PERSON = /每人|每位|每個人|一人|一位|單人|\/\s*(?:人|位)/;
 /**
@@ -351,7 +356,8 @@ export function parseStoreDialogue(
     if (customerAmounts.has(amount) && /不是|並非|沒有|不提供/.test(sentence)) continue;
     // The customer's budget, attributed to their budget, is theirs, not a price the store quotes (P6 real-model case).
     // 預算 elsewhere in the clause (「預算方案的體驗價 NT$500」) is not that attribution (Codex P2).
-    if (budgets.has(amount) && (BUDGET_BEFORE.test(before) || BUDGET_AFTER.test(after))) continue;
+    if (budgets.has(amount) && (BUDGET_BEFORE.test(before) || BUDGET_AFTER.test(after)
+      || (LIMIT_AFTER.test(after) && !/[價費]/.test(before)))) continue;
     throw Error("UNAPPROVED_PRICE");
   }
   const approvedContacts = contacts(corpus);

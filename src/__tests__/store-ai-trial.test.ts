@@ -495,6 +495,9 @@ describe("customer budget versus the store's own price (P6 real-model case, 2026
     // A total is never a per-person price, and the reply cannot supply its own head count (Codex P2).
     expect(() => parseStoreDialogue(answer("兩位體驗每人 NT$998。"), sources, "我們兩位想體驗")).toThrow("UNAPPROVED_PRICE");
     expect(() => parseStoreDialogue(answer("兩位一起來共 NT$998。"), sources, "體驗多少錢")).toThrow("UNAPPROVED_PRICE");
+    // The customer's limit restated as a limit is theirs (Luna／Sol P6 real-model case); as a price it is not.
+    expect(parseStoreDialogue(answer("已將「10 位同事、下週下午、每人 500 元以內」轉達門市確認。"), sources, ask)).not.toBeNull();
+    expect(() => parseStoreDialogue(answer("體驗價每人 NT$500 以內。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
     // 預算 elsewhere in the clause does not make a figure the customer's budget (Codex P2).
     expect(() => parseStoreDialogue(answer("預算方案的體驗價每人 NT$500。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
     expect(() => parseStoreDialogue(answer("符合預算的體驗價 NT$500。"), sources, ask)).toThrow("UNAPPROVED_PRICE");
