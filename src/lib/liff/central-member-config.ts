@@ -39,10 +39,10 @@ const ZHUBEI_PROVIDER_LOGIN = { providerId: "2005377483", channelId: "2011147985
  * at production. Read only on the server of that Preview, with both database
  * connections on the isolated steamfoot-preview project (build also asserts it in
  * scripts/consultation-preview-scope.mjs). Production never reads these values.
- * Empty until the acceptance apps exist in LINE Developers Console.
+ * Created in LINE Developers Console by the user (2026-12-04), endpoints on the branch alias.
  */
 export const STORE_PROVIDER_ACCEPTANCE_BRANCH = "claude/steamfoot-line-binding-ai-fix-7npsxm";
-export const STORE_PROVIDER_ACCEPTANCE_LIFF = { member: "", trial: "", central: "" } as const;
+export const STORE_PROVIDER_ACCEPTANCE_LIFF = { member: "2011147985-edt9qvos", trial: "2011147985-mCQP5hOn", central: "2010761154-W8i4bNBH" } as const;
 const ISOLATED_PREVIEW_PROJECT = "ttworfzgwejdeolegkxl";
 
 export function resolveStoreProviderAcceptanceLiff(

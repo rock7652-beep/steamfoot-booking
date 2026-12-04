@@ -47,3 +47,12 @@ describe("store-Provider acceptance Preview packaging", () => {
     expect(() => assertTeachingPreviewPackaging({ ...env, VERCEL_ENV: "production" }, "/vercel/path0")).toThrow();
   });
 });
+
+describe("configured acceptance apps", () => {
+  it("are valid acceptance ids and active only on the isolated Preview", async () => {
+    const { STORE_PROVIDER_ACCEPTANCE_LIFF } = await import("@/lib/liff/central-member-config");
+    expect(resolveStoreProviderAcceptanceLiff(env, STORE_PROVIDER_ACCEPTANCE_LIFF)).toEqual(STORE_PROVIDER_ACCEPTANCE_LIFF);
+    expect(resolveStoreProviderAcceptanceLiff({ ...env, VERCEL_ENV: "production" }, STORE_PROVIDER_ACCEPTANCE_LIFF)).toBeNull();
+    expect(resolveStoreProviderAcceptanceLiff({}, STORE_PROVIDER_ACCEPTANCE_LIFF)).toBeNull();
+  });
+});
