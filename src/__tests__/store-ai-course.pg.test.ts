@@ -493,6 +493,30 @@ it.skipIf(!enabled)("P2-2: after the cancellation cutoff a new booking needs the
   expect((await coursePrisma.courseBooking.findUnique({ where: { id: tomorrowClass.id } }))!.status).toBe("RESERVED");
 });
 
+// Codex #1678: a preview (confirm false) carries the same consequence a later confirmation covers.
+it.skipIf(!enabled)("P2-2 music: a reschedule preview into a group lesson discloses that a later leave still debits", async () => {
+  await seed();
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+  await coursePrisma.courseTemplate.update({ where: { id: `t-${STORE}` }, data: { classType: "GROUP" } });
+  await rule({ selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: 0 });
+  const date = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  await courseSession(STORE, { name: "團體樂理", time: "09:00", date });
+  const booking = await ownBooking();
+  const args = { bookingId: booking.id, date, time: "09:00" };
+  const preview = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c0"))
+    .mockImplementationOnce(call("reschedule_booking", { ...args, confirm: false }, "c1"))
+    .mockImplementationOnce(final("改到三天後同時間；團體課改期後若請假仍會扣 1 堂，請問確認嗎？", ["tool-booking-change"]));
+  expect(await send("U-course", "明天的課改到三天後同時間", preview)).toBe("REPLIED");
+  expect(outputs(preview)[1]).toMatchObject({ executed: false, preview: true, consequence: expect.stringContaining("仍會扣 1 堂") });
+  const confirm = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_course_bookings", {}, "c0"))
+    .mockImplementationOnce(call("reschedule_booking", { ...args, confirm: true }, "c1"))
+    .mockImplementationOnce(final("已為您改期。", ["tool-booking-change"]));
+  expect(await send("U-course", "確認", confirm)).toBe("REPLIED");
+  expect(outputs(confirm)[1]).toMatchObject({ executed: true });
+});
+
 it.skipIf(!enabled)("P2-2 music: a group-lesson leave that still debits runs only after the member confirms", async () => {
   await seed();
   await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });

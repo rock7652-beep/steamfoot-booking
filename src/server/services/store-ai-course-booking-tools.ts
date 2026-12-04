@@ -129,10 +129,11 @@ export function storeAiCourseBookingTools(input: {
         if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || free)) {
           create.remember("CREATE", details);
           const preview = { ...facts, plan: card.name, ...(debit ? { leaveRule: debit } : {}) };
-          return confirm === true
-            ? askToConfirm(preview, debit ? `預約後若請假：${debit.replace(/。$/, "")}`
-              : courseSelfLeaveEnabled(rule) ? `已過${cutoffText(rule)}的取消截止時間，預約後無法自行取消` : "門市未開放自行請假，預約後需由門市取消")
-            : { text: JSON.stringify({ executed: false, preview: true, ...preview }) };
+          // The preview carries the same consequence as the confirmation, so a later confirm covers it (Codex).
+          const consequence = free ? null : debit ? `預約後若請假：${debit.replace(/。$/, "")}`
+            : courseSelfLeaveEnabled(rule) ? `已過${cutoffText(rule)}的取消截止時間，預約後無法自行取消` : "門市未開放自行請假，預約後需由門市取消";
+          return confirm === true && consequence ? askToConfirm(preview, consequence)
+            : { text: JSON.stringify({ executed: false, preview: true, ...preview, ...(consequence ? { consequence } : {}) }) };
         }
         const pending = create.remember("CREATE", details);
         const { createMemberCourseBooking } = await import("@/server/actions/course-members");
@@ -178,9 +179,11 @@ export function storeAiCourseBookingTools(input: {
         const debit = await leaveDebit(target.template.classType, booking.unit, booking.cost);
         if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || (!debit && undoable(rule, target.startsAt)))) {
           move.remember("RESCHEDULE", details);
-          return confirm === true ? askToConfirm({ ...facts, ...(debit ? { leaveRule: debit } : {}) }, debit ? `改期後若請假：${debit.replace(/。$/, "")}`
-            : `新時段已過${cutoffText(rule)}的取消截止時間，改期後無法自行取消或再改`)
-            : { text: JSON.stringify({ executed: false, preview: true, ...facts }) };
+          const preview = { ...facts, ...(debit ? { leaveRule: debit } : {}) };
+          const consequence = !debit && undoable(rule, target.startsAt) ? null : debit ? `改期後若請假：${debit.replace(/。$/, "")}`
+            : courseSelfLeaveEnabled(rule) ? `新時段已過${cutoffText(rule)}的取消截止時間，改期後無法自行取消或再改` : "門市未開放自行請假，改期後需由門市取消";
+          return confirm === true && consequence ? askToConfirm(preview, consequence)
+            : { text: JSON.stringify({ executed: false, preview: true, ...preview, ...(consequence ? { consequence } : {}) }) };
         }
         const { rescheduleMemberCourseBooking } = await import("@/server/actions/course-booking-notification");
         const result = await asMember(() => rescheduleMemberCourseBooking({ bookingId, sessionId }));
