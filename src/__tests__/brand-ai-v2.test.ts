@@ -519,6 +519,21 @@ describe("AI Native Framework B: partial result when the turn ends without a val
     expect(answer.partial).toBeUndefined();
   });
 
+  it("a wait after an operation that threw is refused: its outcome is unknown (Codex P2)", async () => {
+    const failing = tool("cancel", { run: async () => { ran.push("cancel"); throw new Error("committed, then failed"); } });
+    const waitJson = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+      output: [{ type: "message", content: [{ type: "output_text", text: "{}" }] }] });
+    const waiting = { ...BRAND_DIALOGUE_DOMAIN, tools: [failing], parse: () => ({ wait: true as const }) };
+    const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["cancel", {}])).mockResolvedValueOnce(waitJson()).mockResolvedValueOnce(waitJson());
+    const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, waiting);
+    expect(answer.outcome).not.toBe("WAIT");
+    expect(answer.diagnostics?.failures.map((f) => f.code)).toContain("WAIT_AFTER_ACTION");
+    // Without a failed operation, the same wait is a normal result.
+    const quiet = vi.fn<typeof fetch>().mockResolvedValueOnce(waitJson());
+    expect((await selectBrandAiAnswer("你好", env, quiet, async () => true, emptyBrandProfile, undefined,
+      { ...waiting, tools: [] })).outcome).toBe("WAIT");
+  });
+
   it("a summary that throws is skipped, and a validated answer never carries partial facts", async () => {
     const broken = tool("broken", { kind: "query", summarize: () => { throw new Error("bad"); } });
     const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [broken, slots] };
