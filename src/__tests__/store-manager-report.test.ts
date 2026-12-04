@@ -7,13 +7,13 @@ vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: vi.fn() }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: vi.fn() }));
 vi.mock("@/server/services/ai-butler-settings", () => ({ readAiButlerSettings: vi.fn() }));
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: vi.fn() }));
-import { attentionItems, formatStoreManagerReport, recipientReportView, redactStoreManagerReport,
+import { attentionItems, formatStoreManagerReport, unresolvedNeedOf, recipientReportView, redactStoreManagerReport,
   type ReportView, type StoreManagerReport } from "@/server/services/store-manager-report";
 import { reportCarriesDigestTodo } from "@/server/services/daily-report-merge";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { completedStoreWork } from "@/server/services/store-ai-tool-facts";
 import { buildStoreManagerNotificationMessage } from "@/server/services/store-manager-line-notifications";
-import { buildManagerNotificationCard } from "@/lib/manager-notification-card";
+import { buildManagerNotificationCard, lineTextWithin } from "@/lib/manager-notification-card";
 
 // AI 數位店長日報 (AI Native Framework E), 減法版: the manager reads what happened yesterday, what today looks like,
 // who to contact and what to do next. The data mirrors the 暖暖蒸足 12/4 report (names are fixtures, not production data).
@@ -54,13 +54,20 @@ describe("store manager report: what to do, whom to contact", () => {
       "・賴宛君｜希望參加 12/13 週年派對，2 位", "→ 確認 12/13 活動名額及報名方式，並回覆顧客",
       "・孫雅亭｜詢問方案是否可以延期", "→ 確認上述需求並回覆顧客",
       "", "■ 顧客關懷",
-      "・魏里芳｜3 堂方案｜剩 3 堂｜12/8 到期", "→ 聯繫顧客安排剩餘 3 堂",
-      "・謝惠玫｜10 堂方案｜剩 1 堂｜12/9 到期", "→ 關懷使用狀況及續約意願",
+      "・魏里芳｜3 堂方案｜未使用 3 堂・皆未安排｜12/8 到期", "→ 聯繫顧客安排未安排的 3 堂",
+      "・謝惠玫｜10 堂方案｜未使用 1 堂・皆未安排｜12/9 到期", "→ 關懷使用狀況及續約意願",
       "", "■ AI 工作成果（12/3）", "完整回覆 23 輪｜轉達顧客需求 2 筆｜轉接真人 1 位", "完成：取消預約 1",
       "", "資料統計：12/4 09:00",
     ]);
   });
 
+  it("a request about the customer's body or health is listed without its words", () => {
+    const r: StoreManagerReport = { ...base, requests: { ...base.requests, open: 1, items: [{ name: "陳靜怡", summary: "上次療程後腳踝疼痛，希望改用較低溫度",
+      status: "IN_PROGRESS", stale: false, category: "OTHER", since: at("2026-12-03T10:00:00+08:00") }] } };
+    const text = formatStoreManagerReport(r).join("\n");
+    expect(text).toContain("・陳靜怡｜身體狀況相關需求（內容請至後台查看）（處理中）\n→ 至後台查看需求內容後回覆顧客");
+    expect(text).not.toMatch(/腳踝|疼痛/);
+  });
   it("a request summary is never cut short", () => {
     const long = "想詢問 12/20 晚上能否包場給公司同事 8 位使用，並希望提供發票與統一編號，若可行請先保留時段並告知訂金方式";
     const text = formatStoreManagerReport({ ...base, requests: { ...base.requests, items: [{ ...base.requests.items![0], summary: long }] } }).join("\n");
@@ -92,6 +99,26 @@ describe("store manager report: what to do, whom to contact", () => {
     expect(lines.find((l) => l.startsWith("・顧客"))).toBe("・顧客1｜需求 1");
   });
 
+  it("to-dos are merged only when they are the same need, never because they share a customer", () => {
+    const pay = { name: "Ada Lin", customerId: "c-ada", amount: 5591, method: "TRANSFER", since: at("2026-12-02T19:50:00+08:00") };
+    const req = (summary: string, category = "OTHER") => ({ name: "Ada Lin", summary, status: "PENDING" as const, stale: false, category,
+      customerId: "c-ada", since: at("2026-12-04T08:00:00+08:00") });
+    const r: StoreManagerReport = { ...base,
+      requests: { ...base.requests, open: 3, stale: 0, items: [req("回報已轉帳 NT$5,591，請門市確認款項"), req("希望參加 12/13 週年派對", "EVENT_SIGNUP"), req("詢問方案是否可以延期")] },
+      todo: { ...base.todo!, pendingPayment: 1, payments: [pay] } };
+    const section = formatStoreManagerReport(r, all, { withTodo: true }).join("\n");
+    // The transfer report and its payment are one event: listed once, with the payment check as its step.
+    expect(section).toContain("・Ada Lin｜回報已轉帳 NT$5,591，請門市確認款項\n→ 核對 NT$5,591 入帳並確認收款，再回覆顧客");
+    expect(section).not.toContain("・Ada Lin｜待確認付款");
+    // The same customer's other needs stay their own items, with their own steps.
+    expect(section).toContain("・Ada Lin｜希望參加 12/13 週年派對\n→ 確認活動名額及報名方式，並回覆顧客");
+    expect(section).toContain("・Ada Lin｜詢問方案是否可以延期\n→ 確認上述需求並回覆顧客");
+    // A request that is not about the payment never hides it.
+    const other = formatStoreManagerReport({ ...r, requests: { ...r.requests, open: 1, items: [req("詢問方案是否可以延期")] } }, all, { withTodo: true }).join("\n");
+    expect(other).toContain("・Ada Lin｜詢問方案是否可以延期\n→ 確認上述需求並回覆顧客");
+    expect(other).toContain("・Ada Lin｜待確認付款 NT$5,591（轉帳）（超過 24 小時）\n→ 核對入帳款項後確認收款");
+  });
+
   it("the digest's to-dos are listed by customer, most urgent first", () => {
     const r: StoreManagerReport = { ...base, requests: { ...base.requests, open: 1, stale: 0, created: 0, items: [base.requests.items![0]] },
       todo: { pendingPayment: 2, incompleteService: 1, waitingSupport: 1, waitingSupportNames: ["王小明"],
@@ -119,7 +146,34 @@ describe("store manager report: what to do, whom to contact", () => {
     expect(reportCarriesDigestTodo(reportOnly)).toBe(false);
   });
 
-  it("an unanswered AI conversation with no request names who to look at and what to check", () => {
+  it("each unanswered AI conversation is its own to-do: who, what they were after, and the next step", () => {
+    const r: StoreManagerReport = { ...base, ai: { ...base.ai!, unresolved: { count: 3, names: ["吳佳穎", "林小美"], items: [
+      { name: "吳佳穎", need: "booking", since: at("2026-12-03T20:00:00+08:00") },
+      { name: "林小美", need: "plan", since: at("2026-12-03T21:00:00+08:00") },
+      { name: null, need: "unknown", since: at("2026-12-03T22:00:00+08:00") }] } } };
+    const text = formatStoreManagerReport(r).join("\n");
+    expect(text).toContain("・吳佳穎｜詢問或預約時段，AI 未完整回答\n→ 查看 LINE 對話，確認想約的日期時段後協助安排");
+    expect(text).toContain("・林小美｜查詢方案或剩餘堂數，AI 未完整回答\n→ 查看 LINE 對話，確認顧客的方案問題並回覆");
+    expect(text).toContain("・未建檔 LINE 顧客｜需求未能辨識，AI 未完整回答\n→ 查看 LINE 對話，確認顧客需要什麼並回覆");
+    expect(text.slice(text.indexOf("■ AI 工作成果"))).not.toMatch(/未完整回答/);
+  });
+  it("what an unanswered customer was after comes from the tools their last turn used", () => {
+    expect(unresolvedNeedOf([{ name: "get_available_slots", ok: true }], null)).toBe("booking");
+    expect(unresolvedNeedOf([{ name: "get_my_bookings", ok: true }, { name: "get_available_slots", ok: true }], null)).toBe("change");
+    expect(unresolvedNeedOf([{ name: "get_my_entitlements", ok: false }], null)).toBe("plan");
+    expect(unresolvedNeedOf([{ name: "request_human_support", ok: false }], null)).toBe("support");
+    expect(unresolvedNeedOf(null, true)).toBe("image");
+    expect(unresolvedNeedOf("x", false)).toBe("unknown");
+  });
+  it("a customer already waiting for human support is not listed again as an unanswered conversation", () => {
+    const r: StoreManagerReport = { ...base, ai: { ...base.ai!, unresolved: { count: 1, names: ["吳佳穎"], items: [{ name: "吳佳穎", need: "support" }] } },
+      todo: { ...base.todo!, waitingSupport: 1, waitingSupportNames: ["吳佳穎"], support: [{ name: "吳佳穎", since: null }] } };
+    const text = formatStoreManagerReport(r, all, { withTodo: true }).join("\n");
+    expect(text.match(/吳佳穎/g)).toHaveLength(1);
+    expect(text).toContain("・吳佳穎｜想找真人客服");
+  });
+
+  it("a report stored before needs were kept still names who to look at", () => {
     const r: StoreManagerReport = { ...base, ai: { ...base.ai!, unresolved: { count: 3, names: ["吳佳穎"] } } };
     const text = formatStoreManagerReport(r).join("\n");
     expect(text).toContain("・吳佳穎 等 3 位｜AI 未完整回答，未留下需求紀錄\n→ 查看 LINE 對話，確認顧客需要什麼並回覆");
@@ -183,7 +237,15 @@ describe("today: bookings, open slots and places from the booking engine", () =>
 describe("customer care and AI results", () => {
   it("sessions already booked are not chased again", () => {
     const r: StoreManagerReport = { ...base, expiringPlans: { count: 1, items: [{ name: "魏里芳", plan: "5堂", total: 5, remaining: 3, booked: 2, expiry: "2026-12-08" }] } };
-    expect(formatStoreManagerReport(r).join("\n")).toContain("・魏里芳｜5 堂方案｜剩 3 堂｜12/8 到期\n→ 已預約 2 堂，聯繫顧客安排剩餘 1 堂");
+    expect(formatStoreManagerReport(r).join("\n")).toContain("・魏里芳｜5 堂方案｜未使用 3 堂（已預約 2・未安排 1）｜12/8 到期\n→ 聯繫顧客安排未安排的 1 堂");
+  });
+  it("a booked session is neither used nor still to arrange: unused, booked and not yet booked are told apart", () => {
+    const r: StoreManagerReport = { ...base, expiringPlans: { count: 1, items: [{ name: "謝惠玫", plan: "10堂", total: 10, remaining: 1, booked: 0, expiry: "2026-12-09" },
+      { name: "孫雅亭", plan: "10堂", total: 10, remaining: 2, booked: 1, expiry: "2026-12-10" }] } };
+    const text = formatStoreManagerReport(r).join("\n");
+    expect(text).toContain("・謝惠玫｜10 堂方案｜未使用 1 堂・皆未安排｜12/9 到期\n→ 關懷使用狀況及續約意願");
+    expect(text).toContain("・孫雅亭｜10 堂方案｜未使用 2 堂（已預約 1・未安排 1）｜12/10 到期\n→ 聯繫顧客安排未安排的 1 堂");
+    expect(text).not.toMatch(/已使用|剩餘/);
   });
   it("an unreadable section says so instead of disappearing", () => {
     const text = formatStoreManagerReport({ ...base, expiringPlans: { count: null }, ai: null }).join("\n");
@@ -236,6 +298,29 @@ describe("LINE message and card", () => {
     expect(body.at(-1)).toMatchObject({ text: "資料統計：12/4 09:00", size: "xs" });
     expect(card.contents.header).toMatchObject({ backgroundColor: "#153F33" });
     expect(JSON.stringify(card.contents.footer)).toContain("查看待辦");
+  });
+  it("the largest report stays within LINE's Flex limits (bubble 30 KB, altText 400 UTF-16 units, URI 1000)", () => {
+    // Every list at its cap, every free text at its stored maximum (request summaries 200), names with emoji.
+    const long = "長".repeat(199) + "😀";
+    const full: StoreManagerReport = { ...base,
+      requests: { ...base.requests, open: 40, stale: 20, pending: 40, created: 10,
+        items: Array.from({ length: 12 }, (_, i) => ({ name: `顧客😀${i}`.padEnd(30, "名"), summary: long, status: "PENDING" as const, stale: i % 2 === 0, category: "OTHER",
+          customerId: `c-${i}`, since: at("2026-12-01T08:00:00+08:00") })) },
+      expiringPlans: { count: 30, items: Array.from({ length: 6 }, (_, i) => ({ name: `會員${i}`.padEnd(30, "名"), plan: "方".repeat(40), total: 99, remaining: 50, booked: 9, expiry: "2026-12-09" })) },
+      ai: { ...base.ai!, unresolved: { count: 50, names: [], items: Array.from({ length: 50 }, (_, i) => ({ name: `L${i}`.padEnd(30, "名"), need: "booking" as const })) } },
+      todo: { pendingPayment: 30, incompleteService: 30, waitingSupport: 5, waitingSupportNames: [], support: Array.from({ length: 5 }, (_, i) => ({ name: `S${i}`.padEnd(40, "名"), since: null })),
+        payments: Array.from({ length: 6 }, (_, i) => ({ name: `P${i}`.padEnd(30, "名"), customerId: null, amount: 999999, method: "TRANSFER", since: at("2026-12-01T08:00:00+08:00") })),
+        services: Array.from({ length: 6 }, (_, i) => ({ name: `B${i}`.padEnd(30, "名"), slotTime: "19:00", people: 9 })) } };
+    const [message] = buildStoreManagerNotificationMessage({ type: "STORE_MANAGER_REPORT", eventKey: "k", storeId: "s", storeSlug: "a".repeat(100), report: full },
+      formatStoreManagerReport(full, all, { withTodo: true })) as { text: string }[];
+    const card = buildManagerNotificationCard(message.text, "店".repeat(60), "a".repeat(100));
+    expect(new TextEncoder().encode(JSON.stringify(card.contents)).length).toBeLessThan(30 * 1024);
+    expect(card.altText.length).toBeLessThanOrEqual(400); // String length is UTF-16 code units, as LINE counts.
+    expect(lineTextWithin("😀".repeat(300), 400)).toBe("😀".repeat(200)); // never splits an emoji
+    const buttons = (card.contents.footer as { contents: Array<{ action: { label: string; uri: string } }> }).contents;
+    expect(buttons.map((b) => b.action.label)).toEqual(["查看待辦"]);
+    expect(buttons[0].action.uri.length).toBeLessThanOrEqual(1000);
+    expect(buttons[0].action.uri).toMatch(/^https:\/\/[^/]+\/s\/a{100}\/admin\/dashboard\?notices=open$/);
   });
 });
 

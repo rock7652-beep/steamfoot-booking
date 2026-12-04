@@ -38,11 +38,19 @@ function detailLine(text: string, index: number) {
   return { type: "text" as const, text, color: colors.text, size: "sm" as const, wrap: true, ...(text.startsWith("・") ? { offsetStart: "4px" } : {}) };
 }
 
+/** LINE counts text in UTF-16 code units (an emoji is two): altText over 400 rejects the whole push. */
+const ALT_TEXT_MAX = 400;
+export function lineTextWithin(text: string, max: number) {
+  let out = "";
+  for (const ch of text) { if (out.length + ch.length > max) break; out += ch; }
+  return out;
+}
+
 export function buildManagerNotificationCard(body: string, storeName: string, storeSlug?: string): LineFlexMessage {
   const { title, details, actions } = managerNotificationPresentation(body, storeSlug);
   return {
     type: "flex",
-    altText: Array.from(`${storeName}｜${title}｜${details.join("・")}`).slice(0, 400).join(""),
+    altText: lineTextWithin(`${storeName}｜${title}｜${details.join("・")}`, ALT_TEXT_MAX),
     contents: {
       type: "bubble", styles: LINE_CARD_STYLES,
       header: { type: "box", layout: "vertical", paddingAll: "16px", spacing: "sm",

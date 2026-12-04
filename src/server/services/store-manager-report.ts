@@ -31,6 +31,10 @@ const SLOT_TIMES_SHOWN = 8;
 export type DayKind = "open" | "closed" | "training" | "special" | "unknown";
 export type ReportRequestItem = { name: string; summary: string; status: "PENDING" | "IN_PROGRESS"; stale: boolean;
   category?: CustomerRequestCategory | string; preferredDate?: string | null; customerId?: string | null; since?: string };
+/** A customer whose last AI turn was not answered: who, and what they were after (from the tools the turn used; the log
+ * keeps no message text). need is a fixed code, worded by unresolvedNeed. */
+export type ReportUnresolvedItem = { name: string | null; need: UnresolvedNeed; since?: string };
+export type UnresolvedNeed = "support" | "booking" | "change" | "plan" | "relay" | "info" | "image" | "unknown";
 export type ReportPlanItem = { name: string; plan: string; total?: number; remaining: number; booked?: number; expiry: string };
 /** The daily to-do digest's own counts (and, for the report, who they are), merged for recipients who also receive the digest. */
 export type ReportTodo = { pendingPayment: number; incompleteService: number; waitingSupport: number; waitingSupportNames: string[]; course?: boolean;
@@ -51,7 +55,7 @@ export type StoreManagerReport = {
   /** answered: validated answers the customer actually received; unresolved: customers whose last AI turn was not answered
    * and who left no open request (names only when the store already knows them). */
   ai: { turns: number; answered: number; undelivered: number; images: number; completed: Partial<Record<StoreAiWork, number>>;
-    unresolved?: { count: number; names: string[] } } | null;
+    unresolved?: { count: number; names: string[]; items?: ReportUnresolvedItem[] } } | null;
   attention: string[];
   todo?: ReportTodo;
   /** When the numbers were read (Taiwan time, YYYY-MM-DD HH:mm). */
@@ -99,6 +103,19 @@ async function dayNetRevenue(storeId: string, date: string, database: typeof pri
     readCashbookRevenue(database, { storeId, entryDate: { gte: day, lte: day } }),
   ]);
   return Number(tx._sum.amount ?? 0) + cash.retail + cash.otherIncome - cash.cashbookRefund;
+}
+
+/** What an unanswered customer was after, from the tools their last turn called (first match wins); codes only. */
+export function unresolvedNeedOf(tools: unknown, image: boolean | null): UnresolvedNeed {
+  const names = new Set(Array.isArray(tools) ? tools.map((t) => (t && typeof t === "object" ? String((t as { name?: unknown }).name ?? "") : "")) : []);
+  const any = (...n: string[]) => n.some((x) => names.has(x));
+  if (any("request_human_support")) return "support";
+  if (any("reschedule_booking", "cancel_booking", "request_booking_change", "get_my_bookings", "get_my_course_bookings")) return "change";
+  if (any("book_appointment", "get_available_slots", "get_course_schedule")) return "booking";
+  if (any("get_my_entitlements", "get_my_course_balance")) return "plan";
+  if (any("relay_customer_request")) return "relay";
+  if (any("get_store_knowledge")) return "info";
+  return image ? "image" : "unknown";
 }
 
 export async function buildStoreManagerReport(storeId: string, now = new Date(), database = prisma, todo?: ReportTodo): Promise<StoreManagerReport> {
@@ -174,16 +191,17 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       GROUP BY c.key`),
     // Customers whose conversation since yesterday ended on a turn the AI could not answer, and who have no open request
     // (an open request is already a to-do). The log keeps no message text, so the report can only say who to look at.
-    safe("ai-unresolved", () => database.$queryRaw<{ requester: string; name: string | null }[]>`
-      SELECT t.requester, (SELECT r."displayName" FROM public."StoreCustomerRequest" r WHERE r."storeId" = ${storeId} AND r."requesterKey" = t.requester
+    safe("ai-unresolved", () => database.$queryRaw<{ requester: string; name: string | null; tools: unknown; image: boolean | null; at: Date }[]>`
+      SELECT t.requester, t.tools, t.image, t.at, (SELECT r."displayName" FROM public."StoreCustomerRequest" r WHERE r."storeId" = ${storeId} AND r."requesterKey" = t.requester
           AND r."displayName" IS NOT NULL ORDER BY r."createdAt" DESC LIMIT 1) AS name
-      FROM (SELECT DISTINCT ON (diagnostics->>'requester') diagnostics->>'requester' AS requester, outcome
+      FROM (SELECT DISTINCT ON (diagnostics->>'requester') diagnostics->>'requester' AS requester, outcome, diagnostics->'tools' AS tools,
+          diagnostics ? 'image' OR diagnostics ? 'imageKind' AS image, "createdAt" AS at
         FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${now}
           AND diagnostics ? 'requester' AND outcome <> 'PENDING'
         ORDER BY diagnostics->>'requester', "createdAt" DESC) t
       WHERE t.outcome <> 'ANSWER' AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
         AND o."requesterKey" = t.requester AND o.status IN ('PENDING', 'IN_PROGRESS'))
-      ORDER BY t.requester LIMIT 50`),
+      ORDER BY t.at LIMIT 50`),
   ]);
   const completed: Partial<Record<StoreAiWork, number>> = {};
   for (const row of completedRows ?? [])
@@ -208,7 +226,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       items: (expiring ?? []).map((w) => ({ name: w.name, plan: w.plan ?? "方案", total: num(w.total), remaining: num(w.remaining), booked: num(w.booked),
         expiry: w.expiry.toISOString().slice(0, 10) })) },
     ai: ai && completedRows ? { turns: num(ai.turns), answered: num(ai.answered), undelivered: num(ai.undelivered), images: num(ai.images), completed,
-      unresolved: { count: unresolved?.length ?? 0, names: [...new Set(names)] } } : null,
+      unresolved: { count: unresolved?.length ?? 0, names: [...new Set(names)],
+        items: (unresolved ?? []).map((u) => ({ name: u.name, need: unresolvedNeedOf(u.tools, u.image), since: u.at.toISOString() })) } } : null,
     attention: [],
     ...(todo ? { todo } : {}),
     generatedAt: formatTWDateTime(now),
@@ -296,6 +315,22 @@ function requestNextStep(item: ReportRequestItem) {
 type PriorityItem = { label: string; line: string; next: string; stale: boolean; urgency: number; since: number };
 
 const LATER = Number.MAX_SAFE_INTEGER;
+/** What an unanswered customer was after, and the step for it (fixed wording per need). */
+const UNRESOLVED_NEEDS: Record<UnresolvedNeed, [string, string]> = {
+  support: ["要求轉接真人", "接手 LINE 對話並回覆顧客"],
+  booking: ["詢問或預約時段", "查看 LINE 對話，確認想約的日期時段後協助安排"],
+  change: ["查詢或異動既有預約", "查看 LINE 對話，確認要改期或取消哪一筆並協助處理"],
+  plan: ["查詢方案或剩餘堂數", "查看 LINE 對話，確認顧客的方案問題並回覆"],
+  relay: ["有需求要轉達門市", "查看 LINE 對話，確認需求內容並回覆"],
+  info: ["詢問門市資訊", "查看 LINE 對話，補充回覆顧客的問題"],
+  image: ["傳送圖片", "查看 LINE 對話中的圖片，確認顧客需要什麼並回覆"],
+  unknown: ["需求未能辨識", "查看 LINE 對話，確認顧客需要什麼並回覆"],
+};
+/** A customer's own words about their body or health stay in the back office: LINE shows only that such a request exists. */
+const HEALTH_TERMS = /不適|不舒服|疼|痛|病|症|醫|藥|懷孕|孕|手術|受傷|傷口|過敏|血壓|血糖|糖尿|發炎|腫|癌|心臟|生理期|月經|處方|診|復健|開刀|骨折|扭傷/;
+const HEALTH_SUMMARY = "身體狀況相關需求（內容請至後台查看）";
+/** A request that is about a payment the customer made or owes (轉帳、匯款、付款、入帳、繳費、收款). */
+const PAYMENT_REQUEST = /轉帳|匯款|付款|入帳|繳費|收款|款項/;
 function olderThanStale(iso: string | null | undefined, generatedAt: string | undefined) {
   if (!iso) return false;
   const at = generatedAt ? Date.parse(`${generatedAt.replace(" ", "T")}:00+08:00`) : Date.now();
@@ -316,18 +351,22 @@ function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolea
   const todo = withTodo ? r.todo : undefined;
   type Payment = NonNullable<ReportTodo["payments"]>[number];
   const payments = view.payments && todo?.payments && todo.pendingPayment > 0 ? todo.payments : null;
-  const byCustomer = new Map<string, Payment>();
-  for (const p of payments ?? []) if (p.customerId && !byCustomer.has(p.customerId)) byCustomer.set(p.customerId, p);
   const merged = new Set<Payment>();
+  // The same event, not the same customer: a request is merged with a pending payment only when the request is about
+  // that payment (a general request that speaks of paying, from the member the payment belongs to). Each payment is
+  // merged at most once; any other request from that member stays its own item, and so does the payment.
+  const samePayment = (q: ReportRequestItem) => (q.category === "OTHER" || !q.category) && !!q.customerId && PAYMENT_REQUEST.test(q.summary)
+    ? (payments ?? []).find((p) => p.customerId === q.customerId && !merged.has(p)) : undefined;
 
   if (view.bookings && r.requests.open !== null) {
     const listed = r.requests.items ?? [];
     for (const q of listed) {
-      const payment = q.customerId ? byCustomer.get(q.customerId) : undefined;
+      const payment = samePayment(q);
       if (payment) merged.add(payment);
+      const health = HEALTH_TERMS.test(q.summary);
       items.push({ label: "顧客需求",
-        line: `・${oneLine(q.name)}｜${oneLine(q.summary)}${q.status === "IN_PROGRESS" ? "（處理中）" : ""}${q.stale ? STALE : ""}`,
-        next: payment ? `核對 ${money(payment.amount)} 入帳並確認收款，再回覆顧客` : requestNextStep(q),
+        line: `・${oneLine(q.name)}｜${health ? HEALTH_SUMMARY : oneLine(q.summary)}${q.status === "IN_PROGRESS" ? "（處理中）" : ""}${q.stale ? STALE : ""}`,
+        next: payment ? `核對 ${money(payment.amount)} 入帳並確認收款，再回覆顧客` : health ? "至後台查看需求內容後回覆顧客" : requestNextStep(q),
         stale: q.stale, urgency: q.category === "REFUND_OR_COMPLAINT" ? 1 : q.status === "IN_PROGRESS" ? 5 : 3, since: time(q.since) });
     }
     more("顧客需求", r.requests.open - listed.length);
@@ -365,10 +404,24 @@ function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolea
   }
   const unresolved = r.ai?.unresolved;
   if (view.bookings && unresolved && unresolved.count > 0) {
-    const shown = unresolved.names.slice(0, 3).map(oneLine);
-    const who = shown.length ? `${shown.join("、")}${unresolved.count > shown.length ? ` 等 ${unresolved.count} 位` : ""}` : `${unresolved.count} 位顧客`;
-    items.push({ label: "AI 未完整回答", line: `・${who}｜AI 未完整回答，未留下需求紀錄`, next: "查看 LINE 對話，確認顧客需要什麼並回覆",
-      stale: false, urgency: 6, since: LATER });
+    // One item per customer: who, what they were after, and the step for it.
+    // A customer already listed as waiting for human support (the same handoff) is not listed twice.
+    const supportNames = new Set(todo && todo.waitingSupport > 0 ? (todo.support ?? []).map((x) => x.name).concat(todo.waitingSupportNames) : []);
+    const listed = (unresolved.items ?? []).filter((u) => !(u.need === "support" && u.name && supportNames.has(u.name)));
+    const handedOff = (unresolved.items ?? []).length - listed.length;
+    for (const u of listed.slice(0, LIST_FULL)) {
+      const [need, next] = UNRESOLVED_NEEDS[u.need] ?? UNRESOLVED_NEEDS.unknown;
+      items.push({ label: "AI 未完整回答", line: `・${u.name ? oneLine(u.name) : "未建檔 LINE 顧客"}｜${need}，AI 未完整回答`, next,
+        stale: false, urgency: 6, since: time(u.since) });
+    }
+    const shown = Math.min(listed.length, LIST_FULL);
+    if (!unresolved.items) {
+      // A report read before per-customer needs were kept: names only.
+      const names = unresolved.names.slice(0, 3).map(oneLine);
+      const who = names.length ? `${names.join("、")}${unresolved.count > names.length ? ` 等 ${unresolved.count} 位` : ""}` : `${unresolved.count} 位顧客`;
+      items.push({ label: "AI 未完整回答", line: `・${who}｜AI 未完整回答，未留下需求紀錄`, next: UNRESOLVED_NEEDS.unknown[1],
+        stale: false, urgency: 6, since: LATER });
+    } else more("AI 未完整回答", unresolved.count - handedOff - shown);
   }
   // Overdue first, then urgency (真人客服 → 退費／客訴 → 付款 → 待處理需求 → 昨日服務 → 處理中 → AI), longest waiting first.
   items.sort((a, b) => Number(b.stale) - Number(a.stale) || a.urgency - b.urgency || a.since - b.since);
@@ -446,9 +499,12 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
     const plans = r.expiringPlans.items ?? [];
     const list = r.expiringPlans.count > LIST_FULL ? plans.slice(0, LIST_SHOWN) : plans;
     const lines = list.flatMap((p) => {
+      // remaining is every session not yet used (a booked session is reserved, not used): it is split into the sessions
+      // already booked and those not yet booked, so a booked session never reads as used or as still to arrange.
       const booked = p.booked ?? 0, open = p.remaining - booked;
-      const next = booked ? `已預約 ${booked} 堂，聯繫顧客安排剩餘 ${open} 堂` : p.remaining <= 1 ? "關懷使用狀況及續約意願" : `聯繫顧客安排剩餘 ${p.remaining} 堂`;
-      return [`・${oneLine(p.name)}｜${p.total ? `${p.total} 堂方案` : oneLine(p.plan)}｜剩 ${p.remaining} 堂｜${md(p.expiry)} 到期`, `${NEXT_STEP}${next}`];
+      const sessions = booked ? `未使用 ${p.remaining} 堂（已預約 ${booked}・未安排 ${open}）` : `未使用 ${p.remaining} 堂・皆未安排`;
+      const next = !booked && p.remaining <= 1 ? "關懷使用狀況及續約意願" : `聯繫顧客安排未安排的 ${open} 堂`;
+      return [`・${oneLine(p.name)}｜${p.total ? `${p.total} 堂方案` : oneLine(p.plan)}｜${sessions}｜${md(p.expiry)} 到期`, `${NEXT_STEP}${next}`];
     });
     const more = r.expiringPlans.count - list.length;
     sections.push([REPORT_SECTIONS.care, ...lines, ...(more > 0 ? [`其餘 ${more} 位 ${EXPIRING_PLAN_DAYS} 天內到期，請至後台查看`] : [])]);

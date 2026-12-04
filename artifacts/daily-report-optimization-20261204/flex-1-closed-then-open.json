@@ -1,0 +1,165 @@
+{
+  "bytes": 2229,
+  "altTextUtf16": 247,
+  "card": {
+    "type": "flex",
+    "altText": "暖暖蒸足 竹北店｜📊 AI 數位店長日報｜12/4（五）｜■ 昨日營運（12/3）・公休日・未營業・■ 今日營運（12/4）・預約 6 筆（7 人）・可預約 5 個時段・剩 11 位：10:00、11:00、14:00、15:00、17:00・■ 優先待辦・顧客需求：待處理 1｜近 24 小時新增 1・・孫雅亭｜公休日留言，想約週六上午 2 位・→ 確認 12/5 可否安排，並回覆顧客・■ AI 工作成果（12/3）・完整回覆 4 輪｜轉達顧客需求 1 筆・資料統計：12/4 09:00",
+    "contents": {
+      "type": "bubble",
+      "styles": {
+        "body": {
+          "backgroundColor": "#FFFFFF",
+          "separator": true,
+          "separatorColor": "#C4A45C"
+        },
+        "footer": {
+          "backgroundColor": "#FAF8F2"
+        }
+      },
+      "header": {
+        "type": "box",
+        "layout": "vertical",
+        "paddingAll": "16px",
+        "spacing": "sm",
+        "backgroundColor": "#153F33",
+        "contents": [
+          {
+            "type": "text",
+            "text": "📊 AI 數位店長日報｜12/4（五）",
+            "color": "#FFFFFF",
+            "weight": "bold",
+            "size": "lg",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "暖暖蒸足 竹北店",
+            "color": "#E7EDE8",
+            "size": "sm",
+            "wrap": true
+          }
+        ]
+      },
+      "body": {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "昨日營運（12/3）",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "公休日・未營業",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "今日營運（12/4）",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "預約 6 筆（7 人）",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "可預約 5 個時段・剩 11 位：10:00、11:00、14:00、15:00、17:00",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "優先待辦",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "顧客需求：待處理 1｜近 24 小時新增 1",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "・孫雅亭｜公休日留言，想約週六上午 2 位",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 確認 12/5 可否安排，並回覆顧客",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "AI 工作成果（12/3）",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "完整回覆 4 輪｜轉達顧客需求 1 筆",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "資料統計：12/4 09:00",
+            "color": "#666666",
+            "size": "xs",
+            "wrap": true,
+            "margin": "xl"
+          }
+        ]
+      },
+      "footer": {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "sm",
+        "contents": [
+          {
+            "type": "button",
+            "style": "primary",
+            "color": "#153F33",
+            "action": {
+              "type": "uri",
+              "label": "查看待辦",
+              "uri": "https://www.steamfoot.com/s/nuannuan/admin/dashboard?notices=open"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

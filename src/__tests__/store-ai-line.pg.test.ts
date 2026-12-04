@@ -1044,7 +1044,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   await log("LINE", "ANSWER", noon(today), { completed: { booking_created: 1 } }); // today, not yesterday
   // Conversations that ended unanswered: one customer with an open request is already a to-do; one later answered is resolved.
   await log("LINE", "HANDOFF", noon(yesterday), { requester: "r" });
-  await log("LINE", "ERROR", noon(yesterday), { requester: "q-unanswered" });
+  await log("LINE", "ERROR", noon(yesterday), { requester: "q-unanswered", tools: [{ name: "get_available_slots", ok: true }] });
   await log("LINE", "ERROR", new Date(noon(yesterday).getTime() - 3_600_000), { requester: "q-resolved" });
   await log("LINE", "ANSWER", noon(yesterday), { requester: "q-resolved" });
   await prisma.storeCustomerRequest.create({ data: { storeId: STORE, requesterKey: "q-unanswered", displayName: "吳佳穎", category: "OTHER", summary: "舊需求",
@@ -1063,7 +1063,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
       items: [expect.objectContaining({ name: "孫雅亭", summary: "測試", status: "PENDING", stale: true, category: "EVENT_SIGNUP", preferredDate: "2026-12-13" }),
         expect.objectContaining({ name: "LINE 顧客", summary: "測試", status: "IN_PROGRESS", stale: false })] },
     expiringPlans: { count: 1, items: [expect.objectContaining({ total: 10, remaining: 2, booked: 0, expiry: addTaiwanDuration(today, 2, "DAY") })] },
-    ai: { turns: 7, answered: 2, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 }, unresolved: { count: 1, names: ["吳佳穎"] } },
+    ai: { turns: 7, answered: 2, undelivered: 1, images: 1, completed: { booking_cancelled: 2, request_relayed: 1 }, unresolved: { count: 1, names: ["吳佳穎"], items: [expect.objectContaining({ name: "吳佳穎", need: "booking" })] } },
   });
   expect(report.expiringPlans.items).toHaveLength(1);
   // Sessions already covered by upcoming bookings need no follow-up: the member drops out of 顧客關懷.
