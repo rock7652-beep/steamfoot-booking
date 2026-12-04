@@ -118,5 +118,7 @@ describe("Evidence mapping: an operation named as a relayed need is the relay's 
   it("without the relay, or as a done operation, it is still checked", () => {
     expect(() => parse(text, [])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已將您的卡延期到一月。", [relayed])).toThrow("OPERATION_CLAIM");
+    // Another need relayed in the same clause never backs the extension (Codex P2).
+    expect(() => parse("已將您的卡延期到一月並把退款的需求轉達門市。", [relayed])).toThrow("OPERATION_CLAIM");
   });
 });

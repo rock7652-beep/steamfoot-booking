@@ -513,7 +513,9 @@ it("advice for the customer to tell someone is not the AI promising a later answ
     "等您跟先生確認好再告訴我就好。", "您確認好日期再通知門市即可。"])
     expect(defersLookup(text)).toBe(false);
   // The AI or the store owes the customer an answer: still a deferral.
-  for (const text of ["好的，我查好再告訴你喔", "我幫您確認一下，稍後回覆您。", "好的，我晚點再通知門市。", "門市稍後會通知您。", "確認好再回覆。"])
+  for (const text of ["好的，我查好再告訴你喔", "我幫您確認一下，稍後回覆您。", "好的，我晚點再通知門市。", "門市稍後會通知您。", "確認好再回覆。",
+    // An omitted subject is the AI's own promise (Codex P2).
+    "好的，晚點通知門市。", "好的，稍後通知店長。"])
     expect(defersLookup(text)).toBe(true);
 });
 

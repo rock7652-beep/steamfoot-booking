@@ -159,7 +159,8 @@ const DONE_CLAIM = new RegExp([
   String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:把|將)(?:(?!轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄|轉請|請)[^。！？\n]){0,20}?(?:預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排)(?:了|完成|成功)?(?=[。，！!、到至為\s]|$)`
     // 「已將…延期到一月的需求轉達門市」: the operation is the content of a relay, which RELAY_CLAIM checks (H2 real-model case).
     // 「已將預約取消並通知門市」 stays a done claim: only an operation named as a need (「…的需求／申請」) is relayed.
-    + String.raw`(?![^。！？!?\n，,；;]*?的(?:需求|申請|請求|要求|意願)[^。！？!?\n，,；;]{0,4}?(?:轉接|轉給|轉交|通知|聯繫|轉達|告知|轉請))`,
+    // The need must be this operation's own (Codex P2): 「已將卡延期並把退款的需求轉達」 still claims the extension.
+    + String.raw`(?![^。！？!?\n，,；;並及和與再也、]*?的(?:需求|申請|請求|要求|意願)[^。！？!?\n，,；;]{0,4}?(?:轉接|轉給|轉交|通知|聯繫|轉達|告知|轉請))`,
 ].join("|"));
 // Claims that the customer was handed to a person or the store was told.
 // Also 「已幫您把(需求/意願…)轉給門市」 (up to 20 characters between 把 and the verb) and 「已轉請／已請門市確認」.
@@ -225,8 +226,13 @@ function promisesCustomerAnswer(text: string, match: RegExpMatchArray) {
   if (!new RegExp(`^(?:${LATER_REPLY})$`).test(match[0])) return true;
   const end = (match.index ?? 0) + match[0].length;
   if (/[您你]$/.test(match[0]) || /^(?:給[您你]|[\s，,。.！!？?～~喔哦唷呦啊呢]|$)/.test(text.slice(end))) return true;
+  // Telling the AI (「再告訴我」) is the customer's own step.
+  if (/^我/.test(text.slice(end))) return false;
   const clauseStart = Math.max(...[..."。！？!?\n，,；;"].map((c) => text.lastIndexOf(c, (match.index ?? 0) - 1)));
-  return /我/.test(text.slice(clauseStart + 1, match.index ?? 0));
+  const before = text.slice(clauseStart + 1, match.index ?? 0);
+  // Advice needs evidence the customer is the one told to act (「請」「您確認好再…」); an omitted subject is the AI's
+  // own promise (「好的，晚點通知門市。」, Codex P2), and so is 「我晚點通知門市」.
+  return /我/.test(before) || !/請|麻煩|記得|建議|[您你](?!的)/.test(before);
 }
 // After a confirmed relay or handover, 「請稍候」 is waiting for that person (Sol R5 real-model case); the AI's own
 // 「我幫您查詢」 is still a promise.
