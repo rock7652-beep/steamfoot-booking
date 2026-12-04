@@ -1651,6 +1651,12 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - 驗證：設定切換 6 項；exchange 路由（只對會員接收者轉一次、24 小時不重轉、快取 token 不轉、證明名稱與 X 相符才連結、他店／他 ID／竄改／快取 token／非同源不連結、用後清除）；中央驗證端點（須有待完成記錄、剛登入、會員有效且接收者相符、已核准申請先完成、跨站／無來源／非 JSON／未切換店拒絕）；用戶端轉址（只接受 LIFF bridge URL、返回後不再轉）；PostgreSQL 端到端 15 項、門市 AI 113 項、店員核准登入 2 項；完整單元 18,228 項通過（已整合 main 與 #1675）。
   - 真機驗收清單（設定 `NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID=2011147985-FEmlGbUf` 的隔離 Preview／正式切換後）：① 74 位舊竹北登入會員直接進會員專區；② 只有中央 LINE 登入的會員首次開啟：出現 2011147985 授權畫面 → 自動經中央 LIFF 回到首頁並已登入，第二次開啟直接進入；③ 非會員／新顧客：不轉址，直接顯示既有首次登入表單；④ 公開體驗 LIFF 預約照常；⑤ 傳手機號碼綁定、解除與重新綁定照常；⑥ 舊中央 LIFF 連結開啟仍可用；⑦ 兩個 LIFF Endpoint 同為 `www.steamfoot.com`，LINE App 內兩個 LIFF 共用 Cookie；⑧ 每次開啟 LINE App 內 LIFF 時 ID token 為新簽發（記錄的 token 年齡在 3 分鐘內），iOS 與 Android 各一台。
 
+- **12/04 隔離 Preview（使用者授權，僅 steamfoot-preview）**：
+  - Migration：缺少的 17 筆依原順序整合為一次部署（一個交易，失敗即整體回復；已存在物件只補紀錄），`_prisma_migrations` 17 筆完整紀錄、無未完成項；表欄比對與 Prisma schema 一致（僅多出舊欄位，不影響）。正式庫未動。
+  - 建置：只允許本分支、Vercel Preview、兩條連線皆隔離庫；建置不跑 migration。首次部署因 Proxy 函式 258.53 MB 超過 250 MB 失敗，沿用既有隔離 Preview 打包瘦身（移除未用 Prisma 引擎與審查截圖，本機量測約 204 MB）後 READY：固定網址 `https://steamfoot-booking-git-claude-ste-451c9e-rock7652-2111s-projects.vercel.app`（部署 `steamfoot-booking-7n9yjwm5a`，提交 `4666ae9`）。
+  - 驗收 LIFF：程式只在本分支 Preview、隔離庫時讀取三個驗收 LIFF（竹北會員、竹北體驗於 2011147985；中央銜接於 2010761154），拒絕正式 LIFF ID；正式站不讀取。待 Console 建立後填入。正式 LIFF Endpoint 未改。
+  - 限制：Preview 受 Vercel 存取保護，真機需使用者決定的暫時存取方式；OA webhook 指向正式站，聊天傳電話綁定無法在 Preview 真機驗收（以自動測試涵蓋）。
+
 ## 2026-12-03：全產業共用 Framework 盤查（唯讀，分支 `claude/ai-seed-store-trial-30days-a3f1no`）
 
 依使用者重新定義：P2＝全模組共用 AI 店務操作 Framework，P3＝全模組共用 AI 營運管理 Framework，P4＝美業業務能力接入及驗收。以正式上線的 #1673 為基準盤查蒸足、運動、音樂、美業；只讀程式，未改程式、正式資料或門市設定，未開通銀百合，P2／P3 未動工。
