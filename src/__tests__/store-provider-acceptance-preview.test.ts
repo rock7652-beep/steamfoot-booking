@@ -56,3 +56,24 @@ describe("configured acceptance apps", () => {
     expect(resolveStoreProviderAcceptanceLiff({}, STORE_PROVIDER_ACCEPTANCE_LIFF)).toBeNull();
   });
 });
+
+describe("trial entry encryption on the isolated acceptance Preview", () => {
+  it("derives a test key only there; elsewhere a missing key still fails closed", async () => {
+    const { encryptDigitalButlerValue, decryptDigitalButlerValue } = await import("@/lib/digital-butler-crypto");
+    const saved = { ...process.env };
+    try {
+      delete process.env.DIGITAL_BUTLER_ENCRYPTION_KEY;
+      Object.assign(process.env, env, { AUTH_SECRET: "preview-auth-secret-for-tests-0001" });
+      const encrypted = encryptDigitalButlerValue("hello");
+      expect(decryptDigitalButlerValue(encrypted)).toBe("hello");
+      process.env.VERCEL_ENV = "production";
+      expect(() => encryptDigitalButlerValue("hello")).toThrow("DIGITAL_BUTLER_ENCRYPTION_UNAVAILABLE");
+      process.env.VERCEL_ENV = "preview";
+      process.env.DATABASE_URL = "postgresql://postgres.qijlnhtpbintanzpxkvf:x@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres";
+      expect(() => encryptDigitalButlerValue("hello")).toThrow("DIGITAL_BUTLER_ENCRYPTION_UNAVAILABLE");
+    } finally {
+      for (const key of Object.keys(process.env)) if (!(key in saved)) delete process.env[key];
+      Object.assign(process.env, saved);
+    }
+  });
+});

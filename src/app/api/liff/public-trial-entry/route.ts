@@ -114,6 +114,8 @@ export async function POST(request: Request): Promise<Response> {
     console.error("[liff/public-trial-entry] link creation failed", {
       storeId: store.id,
       errorName: error instanceof Error ? error.name : "Unknown",
+      // Internal codes only (e.g. DIGITAL_BUTLER_ENCRYPTION_UNAVAILABLE); never identities.
+      errorCode: error instanceof Error && /^[A-Z][A-Z0-9_]{2,63}$/.test(error.message) ? error.message : undefined,
     });
     return json({ status: "error", code: "LINK_CREATE_FAILED" }, 500);
   }
