@@ -27,7 +27,6 @@ import { signIn } from "@/lib/auth";
 import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
 import { linkStoreProviderLogin, shouldOfferProviderBridge, storeProviderAccountScope } from "@/server/services/store-provider-login-link";
 import { isCrossSiteRequest, isSameOriginRequest, readRequestCookie } from "@/lib/request-origin";
-import { traceStoreProviderAcceptance, traceSubject } from "@/server/services/store-provider-acceptance-trace";
 import { isFreshLineLogin, issueProviderBridgePending, providerBridgeCookie, providerBridgeCookieNames,
   providerBridgeUrl, readProviderBridgeProof } from "@/server/services/store-provider-bridge";
 import { LineIdentityReviewError } from "@/server/services/line-identity-review";
@@ -196,13 +195,6 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
     // Store-Provider login (new LINE id for an existing member): joined once to the
     // member whose central LINE login this same LINE app freshly proved for this id.
     const providerLogin = resolveStoreProviderLogin(store.slug);
-    // TEMPORARY acceptance diagnostics (isolated Preview only; see store-provider-acceptance-trace.ts).
-    const trace: Record<string, string | number | boolean | null> = { store: store.slug, sub: traceSubject(verified.lineUserId),
-      memberResolved: !!customer, providerLogin: !!providerLogin, storeChannel: !!providerLogin && verified.channelId === providerLogin.channelId,
-      sameOrigin: isSameOriginRequest(req), tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt,
-      fresh: isFreshLineLogin(verified), uaLine: /\bLine\/\d/i.test(req.headers.get("user-agent") ?? ""),
-      waitCookie: !!readRequestCookie(req, providerBridgeCookieNames().attempt), legacyTryCookie: !!readRequestCookie(req, "__Host-sf_pbridge_try") || !!readRequestCookie(req, "sf_pbridge_try"),
-      proofCookie: !!readRequestCookie(req, providerBridgeCookieNames().proof), pendingCookie: !!readRequestCookie(req, providerBridgeCookieNames().pending) };
     if (!customer && providerLogin && verified.channelId === providerLogin.channelId && isSameOriginRequest(req)) {
       const names = providerBridgeCookieNames();
       const proofValue = readRequestCookie(req, names.proof);
@@ -215,25 +207,18 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
         console.warn("[liff/exchange] store-Provider proof with a stale ID token", { storeSlug: store.slug,
           tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt, issuedBeforeProofSeconds: proof.issuedAt - verified.issuedAt });
       }
-      Object.assign(trace, { proofValid: !!proof, freshForProof, proofSubMatches: !!proof && proof.providerSub === verified.lineUserId,
-        issuedBeforeProofSeconds: proof ? proof.issuedAt - verified.issuedAt : null });
       if (proof && proof.providerSub === verified.lineUserId && freshForProof) {
-        const linked = await linkStoreProviderLogin({ storeId: store.id, lineUserId: verified.lineUserId,
-          channelId: verified.channelId, providerId: providerLogin.providerId, proofUserId: proof.userId });
-        trace.link = linked;
-        if (linked === "linked") {
+        if (await linkStoreProviderLogin({ storeId: store.id, lineUserId: verified.lineUserId,
+          channelId: verified.channelId, providerId: providerLogin.providerId, proofUserId: proof.userId }) === "linked") {
           customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
         }
       } else if (!proof && isFreshLineLogin(verified) && !readRequestCookie(req, names.attempt) &&
-          (trace.unclaimed = await shouldOfferProviderBridge(store.id, verified.lineUserId))) {
+          await shouldOfferProviderBridge(store.id, verified.lineUserId)) {
         const pending = issueProviderBridgePending({ storeId: store.id, providerSub: verified.lineUserId });
         bridgeUrl = pending ? providerBridgeUrl(store.slug) ?? undefined : undefined;
         if (bridgeUrl && pending) cookiesOut.push(providerBridgeCookie.pending(pending), providerBridgeCookie.attempt());
       }
-      trace.offered = !!bridgeUrl;
-      if (!bridgeUrl && trace.unclaimed === undefined && !proof) trace.unclaimed = await shouldOfferProviderBridge(store.id, verified.lineUserId).catch(() => null);
     }
-    if (providerLogin) await traceStoreProviderAcceptance("exchange", { ...trace, memberAfter: !!customer });
     if (!customer && !context.config && context.identityProvider === "line" &&
         await getStoreIndustryModule(store.id) === "steamfoot") {
       const activation = await activateVerifiedNotificationMember({ storeId: store.id, lineUserId: verified.lineUserId,
