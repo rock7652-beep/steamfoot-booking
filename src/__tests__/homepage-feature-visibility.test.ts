@@ -44,6 +44,7 @@ vi.mock("@/server/queries/course-home", () => ({
   getCourseCareCounts: m.courseCare, getCourseHomeTodos: m.courseTodos, COURSE_CARE_LABELS: { birthday: "本月生日" },
 }));
 vi.mock("@/server/queries/course-unassigned-plans", () => ({ getCourseUnassignedPlanCount: m.plans }));
+vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`REDIRECT:${to}`); } }));
 vi.mock("@/components/hq-brand-overview", () => ({ BrandOverviewContent: () => null }));
 vi.mock("@/components/reconciliation-banner", () => ({ ReconciliationBanner: () => createElement("a", { href: "/dashboard/reconciliation" }, "對帳異常") }));
 vi.mock("@/components/upgrade-result-banner", () => ({ UpgradeResultBanner: () => null }));
@@ -192,5 +193,10 @@ describe("course homepage entitlement boundaries", () => {
     expect(m.courseTodos).toHaveBeenCalledWith("selected-store", { payments: false, attendance: true, followUp: false, staffScope: null }, expect.any(Date), 0, 3);
     expect(m.courseAccess).toHaveBeenCalledWith(m.user, "selected-store");
     expect(m.user.role).toBe("ADMIN");
+  });
+  it("keeps the LINE report's 查看待辦 panel parameter through the 美業 home redirect", async () => {
+    m.module = "beauty";
+    await expect(DashboardHomePage({ searchParams: Promise.resolve({ notices: "open" }) })).rejects.toThrow("REDIRECT:/dashboard/beauty?notices=open");
+    await expect(DashboardHomePage({ searchParams: Promise.resolve({ tab: "x" }) })).rejects.toThrow(/^REDIRECT:\/dashboard\/beauty$/);
   });
 });

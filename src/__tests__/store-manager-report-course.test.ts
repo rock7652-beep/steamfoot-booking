@@ -11,6 +11,7 @@ vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: m.s
 const serving = vi.hoisted(() => ({ beauty: true }));
 vi.mock("@/server/services/store-ai-module", () => ({ storeAiModuleServing: async () => serving.beauty }));
 vi.mock("@/server/queries/course-home", () => ({ getCourseHomeToday: m.today, getCourseReceiptTotals: m.receipts, getCourseCareCounts: m.care }));
+import { FEATURES } from "@/lib/feature-flags";
 import { buildStoreManagerReport, formatStoreManagerReport, redactStoreManagerReport, staffReportView, storeManagerReportEnabled,
   type StoreManagerReport } from "@/server/services/store-manager-report";
 import { courseReportMetrics } from "@/server/services/course-manager-report-metrics";
@@ -135,6 +136,20 @@ describe("who gets a course report", () => {
     expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
     m.presentation.mockResolvedValue("ENABLED");
     expect((await staffReportView("s", { id: "o", role: "OWNER" }, async (_r, _s, code) => code !== "customer.read")).plans).toBe(false);
+  });
+
+  it("美業 plan data also needs the 美業 dashboard's plan access: wallet.read with 方案管理 (P4-3)", async () => {
+    m.module.mockResolvedValue("beauty");
+    m.presentation.mockResolvedValue("ENABLED");
+    m.feature.mockResolvedValue(true);
+    const all = async () => true;
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(true);
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, async (_r, _s, code) => code !== "wallet.read")).plans).toBe(false);
+    m.feature.mockImplementation(async (_s: string, key: string) => key !== FEATURES.PLAN_MANAGEMENT);
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
+    m.feature.mockResolvedValue(true);
+    m.presentation.mockResolvedValue("DISABLED");
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
   });
 });
 
