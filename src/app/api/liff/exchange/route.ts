@@ -25,9 +25,9 @@ import { resolveStoreBySlug } from "@/lib/store-resolver";
 import { z } from "zod";
 import { signIn } from "@/lib/auth";
 import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
-import { linkStoreProviderLogin, shouldOfferProviderBridge } from "@/server/services/store-provider-login-link";
+import { linkStoreProviderLogin, shouldOfferProviderBridge, storeProviderAccountScope } from "@/server/services/store-provider-login-link";
 import { isCrossSiteRequest, isSameOriginRequest, readRequestCookie } from "@/lib/request-origin";
-import { isFreshLineLogin, issueProviderBridgePending, providerBridgeCookie, providerBridgeCookieNames,
+import { isFreshLineLogin, isLoginAfterStep, issueProviderBridgePending, providerBridgeCookie, providerBridgeCookieNames,
   providerBridgeUrl, readProviderBridgeProof } from "@/server/services/store-provider-bridge";
 import { LineIdentityReviewError } from "@/server/services/line-identity-review";
 import { createLiffReviewDiagnostic } from "@/server/services/liff-review-diagnostic";
@@ -200,11 +200,13 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
       const proofValue = readRequestCookie(req, names.proof);
       if (proofValue) cookiesOut.push(providerBridgeCookie.clearProof()); // single use
       const proof = readProviderBridgeProof(proofValue, store.id);
-      if (proof && !isFreshLineLogin(verified)) {
+      // This step's own new login: a token issued before the proof (e.g. step 1's) is not evidence.
+      const freshForProof = !!proof && isFreshLineLogin(verified) && isLoginAfterStep(verified, proof.issuedAt);
+      if (proof && !freshForProof) {
         console.warn("[liff/exchange] store-Provider proof with a stale ID token", { storeSlug: store.slug,
-          tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt });
+          tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt, issuedBeforeProofSeconds: proof.issuedAt - verified.issuedAt });
       }
-      if (proof && proof.providerSub === verified.lineUserId && isFreshLineLogin(verified)) {
+      if (proof && proof.providerSub === verified.lineUserId && freshForProof) {
         if (await linkStoreProviderLogin({ storeId: store.id, lineUserId: verified.lineUserId,
           channelId: verified.channelId, providerId: providerLogin.providerId, proofUserId: proof.userId }) === "linked") {
           customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
@@ -218,14 +220,16 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
     }
     if (!customer && !context.config && context.identityProvider === "line" &&
         await getStoreIndustryModule(store.id) === "steamfoot") {
-      const activation = await activateVerifiedNotificationMember({ storeId: store.id, lineUserId: verified.lineUserId });
+      const activation = await activateVerifiedNotificationMember({ storeId: store.id, lineUserId: verified.lineUserId,
+        accountScope: storeProviderAccountScope(store.slug, verified.channelId) });
       if (activation === "unavailable") throw new Error("FIRST_LOGIN_ACTIVATION_UNAVAILABLE");
       if (activation === "activated") {
         // Re-resolve the committed ownership before Credentials verifies the
         // token again. Activation alone never counts as a created session.
         customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
         if (!customer) throw new Error("FIRST_LOGIN_OWNERSHIP_UNAVAILABLE");
-      } else if (await completeApprovedLiffLoginRecovery(store.id, verified.lineUserId, verified.channelId)) {
+      } else if (await completeApprovedLiffLoginRecovery(store.id, verified.lineUserId, verified.channelId,
+          storeProviderAccountScope(store.slug, verified.channelId))) {
         // An approved request for this exact Login subject completes without
         // asking the member to fill the form again.
         customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));

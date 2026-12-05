@@ -11,7 +11,7 @@ import { sha256 } from "./line-rebind";
 import { LIFF_LOGIN_FIRST_CAPTURE_REASON, isUntilUsedVerifiedLoginGrant, tryExecuteAuthorizedLiffLoginFirstCapture, tryExecuteAuthorizedLiffLoginRebind } from "./liff-login-rebind";
 
 /** Phone selects a row; only a prior staff authorization may activate it. */
-export async function completeAuthorizedFirstStoreLogin(input: { storeId: string; phone: string; candidateLineUserId: string }) {
+export async function completeAuthorizedFirstStoreLogin(input: { storeId: string; phone: string; candidateLineUserId: string; accountScope?: string | null }) {
   const rows = await prisma.customer.findMany({ where: { storeId: input.storeId, phone: normalizePhone(input.phone), mergedIntoCustomerId: null }, select: { id: true }, take: 2 });
   if (rows.length !== 1) return false;
   // Existing members must use their approved migration, not first capture.
