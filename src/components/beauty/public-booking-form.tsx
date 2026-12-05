@@ -205,7 +205,7 @@ export function BeautyPublicBookingForm({ catalog, slug, entry, publicInfo, read
       : <button type="button" disabled={pending} onClick={() => { if (lock.current) return; requestKey.current = crypto.randomUUID(); setPeople([blank(sequence.current++)]);setGoods([]); setTime(""); setSlots([]); setQueried(false); setSeparateContact(false); setContactName(""); setContactPhone(""); setStage("service"); setErrors({}); setError(""); }}>再預約一筆</button>}
   </section>;
   return <form id="booking-form" noValidate className={styles.form} onSubmit={event => { event.preventDefault(); if (stage === "contact") void submit(); }}>
-    {stage === "service" && <BookingLineEntry href={publicInfo?.lineEntryHref} verified={publicInfo?.lineIdentityVerified} friendHref={contactUrl ?? undefined}/>}
+    {stage === "service" && <BookingLineEntry href={publicInfo?.lineEntryHref} verified={publicInfo?.lineIdentityVerified} friendHref={contactUrl ?? undefined} lineAppOnly/>}
     <ol className={styles.steps} aria-label="預約步驟"><li aria-current={stage === "service" ? "step" : undefined}>1 服務資料</li><li aria-current={stage === "schedule" ? "step" : undefined}>2 日期時段</li><li aria-current={stage === "contact" ? "step" : undefined}>3 確認預約</li></ol>
     <fieldset disabled={pending || uncertain}>
       {stage === "service" ? <>

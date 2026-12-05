@@ -528,6 +528,10 @@ describe("AI Native Framework B: partial result when the turn ends without a val
     const answer = await selectBrandAiAnswer("你好", env, fake, async () => true, emptyBrandProfile, undefined, waiting);
     expect(answer.outcome).not.toBe("WAIT");
     expect(answer.diagnostics?.failures.map((f) => f.code)).toContain("WAIT_AFTER_ACTION");
+    // The model is told the outcome is unknown (it may have completed), not just that the tool failed.
+    const output = JSON.parse(String(fake.mock.calls[1][1]?.body)).input
+      .find((i: { type: string }) => i.type === "function_call_output").output;
+    expect(JSON.parse(output)).toMatchObject({ error: "TOOL_FAILED", outcomeUnknown: true });
     // Without a failed operation, the same wait is a normal result.
     const quiet = vi.fn<typeof fetch>().mockResolvedValueOnce(waitJson());
     expect((await selectBrandAiAnswer("你好", env, quiet, async () => true, emptyBrandProfile, undefined,
