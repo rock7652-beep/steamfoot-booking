@@ -198,6 +198,35 @@ it.skipIf(!enabled)("a technician who does not offer the service, or an unknown 
   expect(unknown).toEqual({ error: "SERVICE_NOT_FOUND", services: expect.arrayContaining(["深層保濕臉部", "肩頸舒壓"]) });
 });
 
+it.skipIf(!enabled)("a service without a single-session price is not quoted, and its times are checked with the member's usable plan", async () => {
+  await seed();
+  // Charge rules: the face service waits for its single-session charge; only plans can book it (as in the member portal).
+  await beautyPrisma.beautyService.update({ where: { id: `svc-face-${STORE}` }, data: { singlePriceConfigured: false } });
+  const guest = vi.fn<typeof fetch>().mockImplementationOnce(final("臉部保養單次價格請洽門市。", ["beauty-services"]));
+  expect(await send("U-guest", "臉部保濕多少錢？", guest)).toBe("REPLIED");
+  const knowledge = aiRequestData(body(guest)).approvedKnowledge as { id: string; text: string }[];
+  const services = knowledge.find((s) => s.id === "beauty-services")!.text;
+  expect(services).toContain("深層保濕臉部（臉部）：60 分鐘，單次價格尚未公布（可使用適用方案預約，價格請洽門市）；首次體驗 NT$990");
+  expect(services).not.toContain("NT$1,800");
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "深層保濕臉部", technicianName: "Amy" }, "c1"))
+    .mockImplementationOnce(final("明天 10:00 可以。", ["tool-beauty-times"]));
+  expect(await send("U-beauty", "明天 Amy 有空嗎", transport)).toBe("REPLIED");
+  const portal = await beautySlotsForActor("member", { requestKey: crypto.randomUUID(), policyRevision: 0, date: tomorrow(), time: "00:00",
+    people: [{ serviceId: `svc-face-${STORE}`, serviceRevision: 0, specifiedTechnicianId: `tech-amy-${STORE}`, cardId: "card-a", isTrial: false, addOnIds: [], notes: "" }] },
+    { storeId: STORE, userId: "mem-u", customerId: "mem-a" });
+  const [times] = outputs(transport);
+  expect(portal.slots).toContain("10:00");
+  expect(times).toMatchObject({ service: "深層保濕臉部", availableTimes: portal.slots });
+  // Without a usable plan the AI says so instead of reporting a full day.
+  await beautyPrisma.beautyCard.update({ where: { id: "card-a" }, data: { remaining: 1 } });
+  const none = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "深層保濕臉部", technicianName: null }, "c1"))
+    .mockImplementationOnce(final("需要方案，請洽門市。", ["tool-beauty-times"]));
+  expect(await send("U-beauty", "明天還能做臉嗎", none)).toBe("REPLIED");
+  expect(outputs(none)).toEqual([{ date: tomorrow(), service: "深層保濕臉部", availableTimes: [], note: expect.stringContaining("沒有可用方案") }]);
+});
+
 it.skipIf(!enabled)("another provider's LINE id, a mismatched membership or a closed member portal gets no member data", async () => {
   await seed();
   await prisma.customerIdentityLink.updateMany({ where: { customerId: "mem-a" }, data: { provider: "line" } });

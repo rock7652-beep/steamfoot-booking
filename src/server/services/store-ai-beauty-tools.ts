@@ -5,7 +5,7 @@ import { beautyPrisma } from "@/lib/beauty-db";
 import { AppError } from "@/lib/errors";
 import { FEATURES } from "@/lib/feature-flags";
 import { requireStoreFeature } from "@/lib/feature-gate";
-import { addTaiwanDuration, formatTWDateTime, isAnalysisDate, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
+import { addTaiwanDuration, formatTWDateTime, isAnalysisDate, parseTaipeiDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import type { AiDialogueTool } from "./brand-ai-provider";
@@ -54,7 +54,7 @@ export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiBut
   const { beauty = beautyPrisma } = deps;
   const [services, techs, policy] = await Promise.all([
     settings.capabilities.services ? beauty.beautyService.findMany({ where: { storeId, active: true }, orderBy: [{ category: "asc" }, { name: "asc" }], take: 40,
-      select: { id: true, name: true, category: true, duration: true, price: true, trialPrice: true } }) : [],
+      select: { id: true, name: true, category: true, duration: true, price: true, trialPrice: true, singlePriceConfigured: true } }) : [],
     settings.capabilities.services ? beauty.beautyTechnician.findMany({ where: { storeId, active: true }, orderBy: [{ sort: "asc" }, { id: "asc" }], take: 30,
       select: { name: true, serviceIds: true } }) : [],
     beautySettings(beauty as unknown as Prisma.TransactionClient, storeId),
@@ -62,7 +62,8 @@ export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiBut
   const sources: BrandKnowledge[] = [];
   if (services.length) {
     sources.push(source("beauty-services", "服務項目與價格", services.map((s) =>
-      `${s.name}${s.category ? `（${s.category}）` : ""}：${s.duration} 分鐘，${ntd(s.price)}${s.trialPrice !== null ? `；首次體驗 ${ntd(s.trialPrice)}` : ""}`).join("\n")));
+      // A service still waiting for its single-session charge (charge rules) has no price to quote yet; only plans can book it.
+      `${s.name}${s.category ? `（${s.category}）` : ""}：${s.duration} 分鐘，${s.singlePriceConfigured === false ? "單次價格尚未公布（可使用適用方案預約，價格請洽門市）" : ntd(s.price)}${s.trialPrice !== null ? `；首次體驗 ${ntd(s.trialPrice)}` : ""}`).join("\n")));
     const names = new Map(services.map((s) => [s.id, s.name]));
     const lines = techs.map((t) => `${t.name}：${t.serviceIds.map((id) => names.get(id)).filter(Boolean).join("、") || "（目前沒有開放的服務）"}`);
     if (lines.length) sources.push(source("beauty-technicians", "技師與可服務項目", lines.join("\n")));
@@ -74,6 +75,19 @@ export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiBut
 /** Whether any active service has a first-trial price (the public trial booking page offers only those). */
 export async function beautyTrialOffered(storeId: string, beauty = beautyPrisma) {
   return !!(await beauty.beautyService.findFirst({ where: { storeId, active: true, trialPrice: { not: null } }, select: { id: true } }));
+}
+
+/**
+ * The member's plans usable for a service at a time: the member portal's own rule (applicableCards): not closed, covers the
+ * service, still valid then, sessions left after those held by other reserved bookings. Every matching card is checked;
+ * the earliest-expiring comes first.
+ */
+export async function beautyUsableCards(beauty: typeof beautyPrisma, storeId: string, customerId: string, serviceId: string, at: Date) {
+  const cards = await beauty.beautyCard.findMany({ where: { storeId, memberIds: { has: customerId }, closedAt: null, serviceIds: { has: serviceId },
+    expiresAt: { gt: at } }, orderBy: [{ expiresAt: "asc" }, { id: "asc" }], select: { id: true, name: true, remaining: true, expiresAt: true } });
+  const held = cards.length ? new Map((await beauty.beautyAppointment.groupBy({ by: ["cardId"],
+    where: { storeId, cardId: { in: cards.map((c) => c.id) }, status: "RESERVED" }, _count: { id: true } })).map((h) => [h.cardId, h._count.id])) : new Map<string | null, number>();
+  return cards.map((c) => ({ ...c, available: c.remaining - (held.get(c.id) ?? 0) })).filter((c) => c.available > 0);
 }
 
 /** The checks the 美業 member portal makes before any member read (module open, store active, member portal on). */
@@ -107,7 +121,7 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
           return { text: JSON.stringify({ error: "DATE_OUT_OF_RANGE", allowed: `${today} 起 ${STORE_AI_BEAUTY_SLOT_DAYS} 天內` }) };
         if (!(await memberPortalOpen(storeId))) return unavailable();
         const [services, techs, policy] = await Promise.all([
-          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true } }),
+          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, singlePriceConfigured: true } }),
           beauty.beautyTechnician.findMany({ where: { storeId, active: true }, select: { id: true, name: true, serviceIds: true } }),
           beautySettings(beauty as unknown as Prisma.TransactionClient, storeId),
         ]);
@@ -118,11 +132,19 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
         if (tech && !tech.serviceIds.includes(service.id))
           return { text: JSON.stringify({ error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE", technicians: techs.filter((t) => t.serviceIds.includes(service.id)).map((t) => t.name) }) };
         if (!policy.selfBooking) return { text: JSON.stringify({ date, availableTimes: [], note: "門市未開放會員自行預約，時段由門市安排" }) };
+        // Without a single-session price (charge rules) only a plan can book the service, as in the member portal, which
+        // checks with the member's applicable plan: use the earliest-expiring plan usable that day, or say none is.
+        let cardId: string | null = null;
+        if (service.singlePriceConfigured === false) {
+          const [card] = await beautyUsableCards(beauty, storeId, customer.customerId, service.id, parseTaipeiDateTime(date, "00:00")!);
+          if (!card) return { text: JSON.stringify({ date, service: service.name, availableTimes: [], note: "此服務目前只能使用適用方案預約，本人沒有可用方案；請轉達門市" }) };
+          cardId = card.id;
+        }
         const actor: BeautyActor = { storeId, userId: customer.userId, customerId: customer.customerId };
         try {
           // Member mode: the member portal's own slot calculation. The request key only names this read; nothing is created.
           const { slots } = await beautySlotsForActor("member", { requestKey: randomUUID(), policyRevision: policy.revision, date, time: "00:00",
-            people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId: tech?.id ?? null, cardId: null, isTrial: false, addOnIds: [], notes: "" }] }, actor);
+            people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId: tech?.id ?? null, cardId, isTrial: false, addOnIds: [], notes: "" }] }, actor);
           return { text: JSON.stringify({ date, weekday: weekday(date), service: service.name, technician: tech?.name ?? "不指定", availableTimes: slots,
             ...(slots.length ? {} : { note: "當日沒有可預約時間（可能公休、已滿、已過提前預約時間或超出可預約天數）" }) }) };
         } catch (error) {
