@@ -1,5 +1,6 @@
 import "server-only";
 import { beautyPrisma } from "@/lib/beauty-db";
+import { dayRange } from "@/lib/date-utils";
 import { BEAUTY_EXPIRING_PLAN_DAYS } from "@/lib/beauty/care";
 import { beautyDayCounts } from "@/server/beauty/home";
 import { getBeautyRevenueReport } from "@/server/queries/beauty-revenue-report";
@@ -14,11 +15,18 @@ import type { ReportModuleMetrics, ReportRead } from "./store-manager-report";
 export async function beautyReportMetrics(storeId: string, dates: { today: string; yesterday: string; now: Date }, safe: ReportRead,
   beauty = beautyPrisma): Promise<ReportModuleMetrics> {
   const until = new Date(dates.now.getTime() + BEAUTY_EXPIRING_PLAN_DAYS * 86_400_000);
-  const [revenue, past, today, expiring] = await Promise.all([
+  const { start, end } = dayRange(dates.today);
+  const [revenue, past, today, people, expiring] = await Promise.all([
     safe("revenue", () => getBeautyRevenueReport(storeId, { startDate: dates.yesterday, endDate: dates.yesterday, storeFilter: { storeId } },
       { customers: false, includeFirstPurchase: false }).then((r) => r.kpi.netRevenue)),
     safe("visits", () => beautyDayCounts(storeId, dates.yesterday, dates.now)),
     safe("today-bookings", () => beautyDayCounts(storeId, dates.today, dates.now)),
+    // One person may book several services (one appointment each): people are counted once per member, or per named
+    // person within a booking party for guests without a member record.
+    safe("today-people", () => beauty.$queryRaw<{ people: bigint | number }[]>`
+      SELECT COUNT(DISTINCT COALESCE("customerId", "groupId" || ':' || "personName")) AS people FROM "BeautyAppointment"
+      WHERE "storeId" = ${storeId} AND status <> 'CANCELLED' AND "startsAt" BETWEEN ${start} AND ${end}`
+      .then((rows) => Number(rows[0]?.people ?? 0))),
     safe("expiring-plans", () => beauty.$queryRaw<{ members: bigint | number }[]>`
       SELECT COUNT(DISTINCT m) AS members FROM "BeautyCard" c CROSS JOIN LATERAL unnest(c."memberIds") AS m
       WHERE c."storeId" = ${storeId} AND c."closedAt" IS NULL AND c.remaining > 0 AND c."expiresAt" > ${dates.now} AND c."expiresAt" <= ${until}`
@@ -28,8 +36,7 @@ export async function beautyReportMetrics(storeId: string, dates: { today: strin
     revenue,
     visits: past ? past.attended : null,
     day: "unknown",
-    // One appointment is one person's service.
-    today: { bookings: today ? today.bookings : null, people: today ? today.bookings : null, nextOpenSlots: [], closed: false },
+    today: { bookings: today ? today.bookings : null, people, nextOpenSlots: [], closed: false },
     expiringPlans: { count: expiring, items: [], days: BEAUTY_EXPIRING_PLAN_DAYS },
   };
 }

@@ -461,6 +461,8 @@ it.skipIf(!enabled)("P4-3: the 美業 report reads net revenue, services, today'
   await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: today, time: "23:00" });
   await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: today, time: "23:00", technicianId: `tech-ben-${STORE}` });
   await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: today, time: "22:00", status: "CANCELLED" });
+  // A second service for the same member is one more appointment, not one more person.
+  await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: today, time: "22:00", technicianId: `tech-ben-${STORE}` });
   // Expiring within 14 days with sessions left: card-b (mem-b) and a shared card (mem-a + mem-b): 2 members. Closed or used-up cards are not.
   await beautyPrisma.beautyCard.update({ where: { id: "card-b" }, data: { expiresAt: at(D(5), "23:59") } });
   const card = (id: string, memberIds: string[], data: Record<string, unknown> = {}) => beautyPrisma.beautyCard.create({ data: { id, storeId: STORE, customerId: memberIds[0], memberIds,
@@ -471,9 +473,9 @@ it.skipIf(!enabled)("P4-3: the 美業 report reads net revenue, services, today'
   await card("later", ["mem-x-c"], { expiresAt: at(D(20), "23:59") });
   const { buildStoreManagerReport, formatStoreManagerReport, storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
   const report = await buildStoreManagerReport(STORE, new Date());
-  expect(report).toMatchObject({ module: "beauty", yesterday: { revenue: 2000, visits: 1 }, today: { bookings: 2, people: 2 }, expiringPlans: { count: 2, days: 14 } });
+  expect(report).toMatchObject({ module: "beauty", yesterday: { revenue: 2000, visits: 1 }, today: { bookings: 3, people: 2 }, expiringPlans: { count: 2, days: 14 } });
   const lines = formatStoreManagerReport(report, { revenue: true, bookings: true, plans: true, ai: true, payments: true });
-  expect(lines).toEqual(expect.arrayContaining(["營收 NT$2,000｜服務 1 人次", "預約 2 筆（2 人）", "・2 位會員方案 14 天內到期"]));
+  expect(lines).toEqual(expect.arrayContaining(["營收 NT$2,000｜服務 1 人次", "預約 3 筆（2 人）", "・2 位會員方案 14 天內到期"]));
   expect(lines.join("\n")).not.toMatch(/暫時無法取得|課堂|出席|公休/);
   // Only where the store AI is live (HQ entitlement and the store's switch), as for every module.
   expect(await storeManagerReportEnabled(STORE)).toBe(true);
