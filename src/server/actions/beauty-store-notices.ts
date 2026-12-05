@@ -119,6 +119,10 @@ export async function setBeautyCustomerRequestStatus(input:unknown):Promise<Stor
  if(!d.id.startsWith('digital:'))throw new AppError('NOT_FOUND','找不到顧客需求');
  const a=await beautyManager('booking.update',true);if(a.storeId!==d.storeId)throw new AppError('FORBIDDEN','門市已切換');
  if(!a.userId)throw new AppError('FORBIDDEN','請重新登入');
- return await changeCustomerRequestStatus(a.storeId,d,{id:a.userId,name:a.name??null});
+ const user=await getCurrentUser();if(!user)throw new AppError('FORBIDDEN','請重新登入');
+ // Staff without customer access may still handle a request, but its history is customer data: returned only to customer readers.
+ const [customer,customerFeature]=await Promise.all([checkPermission(user.role,user.staffId,'customer.read'),hasStoreFeature(a.storeId,FEATURES.CUSTOMER_MANAGEMENT)]);
+ const r=await changeCustomerRequestStatus(a.storeId,d,{id:a.userId,name:a.name??null});
+ return customer&&customerFeature?r:{...r,data:{...r.data,requestHistory:undefined}};
  }catch(e){return failure(e);}
 }

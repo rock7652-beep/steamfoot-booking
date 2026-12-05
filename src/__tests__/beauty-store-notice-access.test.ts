@@ -10,9 +10,9 @@ vi.mock('@/lib/db',()=>({prisma:{$queryRaw:vi.fn(async()=>[]),$transaction:vi.fn
 vi.mock('@/server/services/store-operation-module',()=>({storeOperationModule:vi.fn(async()=>'SHARED')}));
 vi.mock('@/server/services/store-customer-request-notices',()=>({readCustomerRequestNoticeState:async()=>({open:[],done:[],count:0,latestAt:null})}));vi.mock('@/lib/permissions',()=>({checkPermission:m.permission}));vi.mock('@/lib/feature-gate',()=>({hasStoreFeature:vi.fn(async()=>true)}));vi.mock('@/lib/store-view-context-server',()=>({resolveStoreViewContextFromCookie:m.view}));vi.mock('@/lib/store-read-only',()=>({isReadOnlyStoreTarget:m.readonly}));
 const requests=vi.hoisted(()=>({pinned:[] as unknown[]}));
-vi.mock('@/server/services/store-notice-center',async(original)=>({...await original<typeof import('@/server/services/store-notice-center')>(),readCustomerRequestNotices:async()=>({pinned:requests.pinned,history:[]})}));
+vi.mock('@/server/services/store-notice-center',async(original)=>({...await original<typeof import('@/server/services/store-notice-center')>(),readCustomerRequestNotices:async()=>({pinned:requests.pinned,history:[]}),changeCustomerRequestStatus:async(storeId:string,d:{id:string})=>({success:true,storeId,data:{id:d.id,requestStatus:'IN_PROGRESS',requestRevision:1,requestHistory:[{at:'x',text:'改為 12/06・2 位'}]}})}));
 vi.mock('@/server/services/store-customer-request-items',()=>({describeCustomerRequests:async(_s:string,_v:unknown,rows:Array<Record<string,unknown>>)=>{for(const r of rows)if(r.kind==='REQUEST')Object.assign(r,{customerName:'王小姐｜預約：想改週六',targetId:'customer-1',requestStatus:'OPEN',requestRevision:0,requestHistory:[{at:'x',text:'LINE 原文'}]});}}));
-import {markAllBeautyStoreNotices,loadBeautyStoreNotices,markBeautyStoreNotice,loadBeautyStoreNoticeTarget} from '@/server/actions/beauty-store-notices';
+import {setBeautyCustomerRequestStatus,markAllBeautyStoreNotices,loadBeautyStoreNotices,markBeautyStoreNotice,loadBeautyStoreNoticeTarget} from '@/server/actions/beauty-store-notices';
 const now=new Date('2099-01-01T02:00Z'),row={id:'notice',kind:'MOVE',customerName:'姓名',courseName:'做臉',coachName:'技師',previousCoachName:'前技師',startsAt:now,previousStartsAt:null,affectedCount:1,details:{private:'hidden'},handledAt:null,handledByName:'人員',revision:2,createdAt:now,updatedAt:now};
 beforeEach(()=>{vi.resetAllMocks();m.manager.mockResolvedValue({storeId:'store',userId:'owner'});m.user.mockResolvedValue({id:'owner',role:'OWNER',staffId:'staff'});m.permission.mockResolvedValue(true);m.view.mockResolvedValue(null);m.readonly.mockReturnValue(false);m.setting.mockResolvedValue({backendNoticesEnabled:true});m.raw.mockImplementation(async(strings:TemplateStringsArray)=>strings.join('').includes('COUNT')?[{count:1}]:[row]);m.transaction.mockImplementation((_a,work)=>work({beautySetting:{findUnique:m.setting},$queryRaw:m.raw}));});
 it('checks current store before reads or writes and ignores the legacy disabled setting',async()=>{expect(await loadBeautyStoreNotices({storeId:'other',handled:false})).toMatchObject({success:false});expect(await markBeautyStoreNotice({storeId:'other',id:'notice',handled:true,revision:2})).toMatchObject({success:false});expect(m.raw).not.toHaveBeenCalled();m.setting.mockResolvedValue({backendNoticesEnabled:false});expect(await loadBeautyStoreNotices({storeId:'store',handled:false})).toMatchObject({success:true,enabled:true,count:1});});
@@ -72,4 +72,14 @@ it('shows a customer request to staff without customer access only as a pending 
   const shown=await loadBeautyStoreNotices({storeId:'store',handled:false});if(!shown.success)throw Error(shown.error);
   expect(shown.requests).toEqual([expect.objectContaining({customerName:'王小姐｜預約：想改週六',targetId:'customer-1',canViewCourse:true})]);
  }finally{requests.pinned=[];}
+});
+
+it('returns a status change without request history to staff without customer access',async()=>{
+ m.manager.mockResolvedValue({storeId:'store',userId:'owner',name:'店員'});
+ m.permission.mockImplementation(async(_r:string,_s:string,p:string)=>p!=='customer.read');
+ const hidden=await setBeautyCustomerRequestStatus({storeId:'store',id:'digital:req',status:'IN_PROGRESS',revision:0});
+ expect(hidden).toMatchObject({success:true,data:{id:'digital:req',requestStatus:'IN_PROGRESS',requestRevision:1}});
+ expect(JSON.stringify(hidden)).not.toContain('12/06');
+ m.permission.mockResolvedValue(true);
+ expect(await setBeautyCustomerRequestStatus({storeId:'store',id:'digital:req',status:'IN_PROGRESS',revision:0})).toMatchObject({success:true,data:{requestHistory:[{text:'改為 12/06・2 位'}]}});
 });
