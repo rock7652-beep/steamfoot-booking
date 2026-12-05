@@ -749,6 +749,9 @@ it.skipIf(!enabled || phase !== "cache")("phase cache: cold start, reuse across 
     { label: "C5-price", user: "Uisolated-member", text: "10堂方案多少錢？", must: /5,?990/ },
   ];
   const results: Record<string, unknown>[] = [];
+  // A cold start is measured as a store no earlier run has cached: this run's own address line (isolated data).
+  await prisma.shopConfig.upsert({ where: { storeId: STORE }, update: { address: `新竹縣竹北市測試路 ${Date.now() % 100000} 號` },
+    create: { storeId: STORE, address: `新竹縣竹北市測試路 ${Date.now() % 100000} 號` } });
   const run = async (t: (typeof turns)[number]) => {
     const e = await say(t.label, t.user, t.text);
     const reply = e.reply.join("\n");
