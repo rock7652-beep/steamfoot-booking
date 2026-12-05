@@ -136,6 +136,12 @@ it.skipIf(!enabled)("an unverified LINE user of a 美業 store gets the store's 
   expect(toolNames(transport)).toEqual(["relay_customer_request"]);
   const knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; title: string; text: string }[];
   expect(knowledge.find((s) => s.id === "beauty-services")?.text).toBe("深層保濕臉部（臉部）：60 分鐘，NT$1,800；首次體驗 NT$990\n肩頸舒壓（身體）：60 分鐘，NT$1,500");
+  // A trial session with its own length says so (the public booking form's duration).
+  await beautyPrisma.beautyService.update({ where: { id: `svc-face-${STORE}` }, data: { trialDuration: 45 } });
+  const trial = vi.fn<typeof fetch>().mockImplementationOnce(final("首次體驗 45 分鐘。", ["beauty-services"]));
+  expect(await send("U-guest", "首次體驗做多久？", trial)).toBe("REPLIED");
+  expect(((aiRequestData(body(trial)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "beauty-services")?.text))
+    .toContain("深層保濕臉部（臉部）：60 分鐘，NT$1,800；首次體驗 45 分鐘 NT$990");
   expect(knowledge.find((s) => s.id === "beauty-technicians")?.text).toBe("Amy：深層保濕臉部\nBen：肩頸舒壓");
   const rules = knowledge.find((s) => s.id === "booking-rules")!.text;
   expect(rules).toContain("可預約未來 30 天內");

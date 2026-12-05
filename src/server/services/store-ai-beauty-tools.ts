@@ -14,6 +14,7 @@ import { requireBeauty, type BeautyActor } from "@/server/beauty/access";
 import { settings as beautySettings } from "@/server/beauty/booking";
 import { beautySlotsForActor } from "@/server/beauty/availability";
 import { addOnTotals, resolveAddOns } from "@/lib/beauty/add-ons";
+import { serviceDuration } from "@/lib/beauty/service-duration";
 import { isBeautyServiceAddOnsEnabled } from "./add-on-access";
 import type { Prisma } from "../../../generated/beauty-client";
 
@@ -31,6 +32,11 @@ const tx = () => beautyPrisma as unknown as Prisma.TransactionClient;
 const ntd = (n: number) => "NT$" + n.toLocaleString("en-US");
 const weekday = (date: string) => `週${WEEKDAYS[parseTaiwanDateToDbDate(date).getUTCDay()]}`;
 const hhmm = (date: Date) => formatTWDateTime(date).slice(11);
+/** The first-trial session's own length when it differs (the public booking form's serviceDuration(service, true)). */
+const trialMinutes = (s: { duration: number; trialDuration: number | null }) => {
+  const minutes = serviceDuration(s, true);
+  return minutes !== s.duration ? `${minutes} 分鐘 ` : "";
+};
 const source = (id: string, title: string, text: string): BrandKnowledge => ({ id, title, url: "", text });
 
 type BeautyDeps = { database?: typeof prisma; beauty?: typeof beautyPrisma; now?: () => number };
@@ -56,7 +62,7 @@ export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiBut
   const { beauty = beautyPrisma } = deps;
   const [services, techs, policy] = await Promise.all([
     settings.capabilities.services ? beauty.beautyService.findMany({ where: { storeId, active: true }, orderBy: [{ category: "asc" }, { name: "asc" }], take: 40,
-      select: { id: true, name: true, category: true, duration: true, price: true, trialPrice: true, singlePriceConfigured: true } }) : [],
+      select: { id: true, name: true, category: true, duration: true, trialDuration: true, price: true, trialPrice: true, singlePriceConfigured: true } }) : [],
     settings.capabilities.services ? beauty.beautyTechnician.findMany({ where: { storeId, active: true }, orderBy: [{ sort: "asc" }, { id: "asc" }], take: 30,
       select: { name: true, serviceIds: true } }) : [],
     beautySettings(beauty as unknown as Prisma.TransactionClient, storeId),
@@ -65,7 +71,7 @@ export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiBut
   if (services.length) {
     sources.push(source("beauty-services", "服務項目與價格", services.map((s) =>
       // A service still waiting for its single-session charge (charge rules) has no price to quote yet; only plans can book it.
-      `${s.name}${s.category ? `（${s.category}）` : ""}：${s.duration} 分鐘，${s.singlePriceConfigured === false ? "單次價格尚未公布（可使用適用方案預約，價格請洽門市）" : ntd(s.price)}${s.trialPrice !== null ? `；首次體驗 ${ntd(s.trialPrice)}` : ""}`).join("\n")));
+      `${s.name}${s.category ? `（${s.category}）` : ""}：${s.duration} 分鐘，${s.singlePriceConfigured === false ? "單次價格尚未公布（可使用適用方案預約，價格請洽門市）" : ntd(s.price)}${s.trialPrice !== null ? `；首次體驗 ${trialMinutes(s)}${ntd(s.trialPrice)}` : ""}`).join("\n")));
     const names = new Map(services.map((s) => [s.id, s.name]));
     const lines = techs.map((t) => `${t.name}：${t.serviceIds.map((id) => names.get(id)).filter(Boolean).join("、") || "（目前沒有開放的服務）"}`);
     if (lines.length) sources.push(source("beauty-technicians", "技師與可服務項目", lines.join("\n")));
