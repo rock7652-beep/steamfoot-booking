@@ -15,6 +15,7 @@ import {
   emptyBrandProfile,
   type BrandProfile,
 } from "@/server/services/brand-ai-dialogue";
+import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 const mocks = vi.hoisted(() => ({ reply: vi.fn(), paused: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -143,8 +144,8 @@ it.skipIf(!enabled)(
         })
       ).profile,
     ).toMatchObject({ plan: "BASIC" });
-    const second = JSON.parse(
-      JSON.parse(String(fake.mock.calls[1][1]?.body)).input[0].content,
+    const second = aiRequestData(
+      JSON.parse(String(fake.mock.calls[1][1]?.body)),
     );
     expect(second.profile).toMatchObject({
       industry: "beauty",
@@ -158,8 +159,8 @@ it.skipIf(!enabled)(
       transport: fake,
       database: a,
     });
-    const third = JSON.parse(
-      JSON.parse(String(fake.mock.calls[2][1]?.body)).input[0].content,
+    const third = aiRequestData(
+      JSON.parse(String(fake.mock.calls[2][1]?.body)),
     );
     expect(third.profile).toEqual(emptyBrandProfile);
     // The second turn sees the first exchange as bounded session context.
@@ -468,8 +469,8 @@ it.skipIf(!enabled)(
       vi.fn(),
       { env: env(user), transport: fake, database: a },
     );
-    const third = JSON.parse(
-      JSON.parse(String(fake.mock.calls[2][1]?.body)).input[0].content,
+    const third = aiRequestData(
+      JSON.parse(String(fake.mock.calls[2][1]?.body)),
     );
     expect(third.profile).toMatchObject({
       industry: "beauty",
@@ -561,8 +562,8 @@ it.skipIf(!enabled)(
     for (const [index, turn] of beautyStudioQualityConversation.entries()) {
       const fake = vi.fn<typeof fetch>(async (_url, init) => {
         const body = JSON.parse(String(init?.body));
-        const payload = JSON.parse(body.input[0].content);
-        expect(body.instructions).toContain("自主決定");
+        const payload = aiRequestData(body);
+        expect(aiRequestInstructions(body)).toContain("自主決定");
         expect(payload.question).toBe(turn.question);
         if (index)
           expect(payload.profile).toMatchObject({

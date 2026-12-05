@@ -1,10 +1,11 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { todayRange } from "@/lib/date-utils";
 import { completedStoreWork } from "./store-ai-tool-facts";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
-import { estimateBrandAiMicros } from "./brand-ai-pricing";
+import { estimateBrandAiMicros, type CacheUsage } from "./brand-ai-pricing";
 import { aiOperatingPolicy } from "./ai-operating-policy";
 import { DEFAULT_AI_MODEL, aiModelProfile, worstCaseTurnMicros } from "./ai-model-profiles";
 
@@ -13,6 +14,21 @@ const IN_FLIGHT_RESERVE_MS = 2 * 60_000;
 /** Reserve for an unpriced model: the default model's worst case. */
 const FALLBACK_TURN_RESERVE_MICROS = 11_200;
 const HOUR_MS = 60 * 60_000;
+/**
+ * Lifetime of the cached stable prefix (rules, tools and the store's knowledge, the same for every customer of the
+ * store). A 12-hour write costs 2.5× input against 1.25× for 30 minutes: it pays off only when the store's turns
+ * come often enough to reuse it. Measured 2026-12-05 (gpt-6.2-sol): at 1–3 turns a day 12 hours cost 20–90% more
+ * than 30 minutes; from about 5 turns a day it saves more. The choice follows the store's own last 24 hours.
+ */
+export const STORE_AI_LONG_CACHE_MIN_TURNS = 5;
+export const storeAiStableCacheTtl = (turnsLast24h: number): "30m" | "12h" => (turnsLast24h >= STORE_AI_LONG_CACHE_MIN_TURNS ? "12h" : "30m");
+/** Opaque per-store prompt-cache key: separate cache accounting per store, no store id sent to the provider. */
+export const storeAiPromptCacheKey = (storeId: string) => `sa-${createHash("sha256").update(`store-ai-cache:${storeId}`).digest("hex").slice(0, 32)}`;
+/** Cache breakdown kept in diagnostics (numbers only), read back for cost estimates. */
+export function storeAiCacheUsage(diagnostics: unknown): CacheUsage | null {
+  const c = (diagnostics as { cache?: Partial<CacheUsage> } | null)?.cache;
+  return c && typeof c === "object" ? { cached: Number(c.cached) || 0, write30m: Number(c.write30m) || 0, write12h: Number(c.write12h) || 0 } : null;
+}
 
 /** Per-customer protection (HQ operating policy): model turns and input tokens in a rolling hour. */
 export type CustomerHourlyLimit = { key: string; turns: number; inputTokens: number };
@@ -91,9 +107,9 @@ async function todayUsage(storeId: string, database: typeof prisma) {
   const today = todayRange();
   const rows = await database.storeAiTrialLog.findMany({
     where: { storeId, channel: "TRIAL", createdAt: { gte: today.start, lte: today.end } },
-    select: { model: true, inputTokens: true, outputTokens: true },
+    select: { model: true, inputTokens: true, outputTokens: true, diagnostics: true },
   });
-  const micros = rows.reduce((sum, r) => sum + ((r.model && estimateBrandAiMicros(r.model, r.inputTokens ?? 0, r.outputTokens ?? 0)) || 0), 0);
+  const micros = rows.reduce((sum, r) => sum + ((r.model && estimateBrandAiMicros(r.model, r.inputTokens ?? 0, r.outputTokens ?? 0, storeAiCacheUsage(r.diagnostics))) || 0), 0);
   return { turns: rows.length, estimatedMicros: micros };
 }
 
@@ -156,7 +172,7 @@ export async function runStoreAiTrial(input: {
   const channel = input.channel ?? "TRIAL";
   const limit = input.dailyLimit ?? storeAiTrialDailyLimit(env);
   const today = todayRange();
-  const logId = await database.$transaction(async (tx) => {
+  const { logId, recentTurns } = await database.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-${channel}:` + storeId}))`;
     const used = await tx.storeAiTrialLog.count({ where: { storeId, channel, createdAt: { gte: today.start, lte: today.end } } });
     if (used >= limit) throw new StoreAiTrialError(channel === "TRIAL" ? `今日試聊已達 ${limit} 次上限，明天再試` : "DAILY_LIMIT");
@@ -171,9 +187,12 @@ export async function runStoreAiTrial(input: {
     const cutoff = new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS));
     // A finished turn that called the model but whose total usage is unknown (a later request failed, so the shared
     // core reports null rather than a partial count) is charged at the worst case, never as free (Codex P2).
+    // Cached reads and cache writes (diagnostics.cache) are priced as billed: a cache write costs more than ordinary input.
     const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null;
-      turns: bigint | number; unknown: bigint | number }[]>`
+      turns: bigint | number; unknown: bigint | number; cached: bigint | number | null; write30m: bigint | number | null; write12h: bigint | number | null }[]>`
       SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns,
+        SUM((diagnostics->'cache'->>'cached')::bigint) AS cached, SUM((diagnostics->'cache'->>'write30m')::bigint) AS write30m,
+        SUM((diagnostics->'cache'->>'write12h')::bigint) AS write12h,
         COUNT(*) FILTER (WHERE outcome <> 'PENDING' AND attempts > 0 AND ("inputTokens" IS NULL OR "outputTokens" IS NULL)) AS unknown
       FROM public."StoreAiTrialLog"
       WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
@@ -184,7 +203,8 @@ export async function runStoreAiTrial(input: {
     // cheaper model must not lower costs already incurred).
     const worstTurn = worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS;
     const finished = usage.filter((row) => !row.pending)
-      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0))) || 0)
+      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0),
+        { cached: Number(row.cached ?? 0), write30m: Number(row.write30m ?? 0), write12h: Number(row.write12h ?? 0) })) || 0)
         + Number(row.unknown ?? 0) * ((row.model && worstCaseTurnMicros(row.model, env)) || worstTurn), 0);
     const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
     const spent = finished + inFlight * worstTurn;
@@ -208,11 +228,14 @@ export async function runStoreAiTrial(input: {
       if (Number(images?.customer ?? 0) >= input.imageLimit.customer) throw new StoreAiTrialError(`${IMAGE_LIMIT_ERROR}:customer`);
     }
     const marks = { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}), ...(input.imageLimit ? { image: true } : {}) };
-    return (await tx.storeAiTrialLog.create({
+    // The store's turns in the last 24 hours (all channels) choose the cache lifetime of this turn's stable prefix.
+    const recentTurns = await tx.storeAiTrialLog.count({ where: { storeId, createdAt: { gte: new Date(Date.now() - 24 * HOUR_MS) } } });
+    const id = (await tx.storeAiTrialLog.create({
       data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}),
         ...(Object.keys(marks).length ? { diagnostics: marks } : {}) },
       select: { id: true },
     })).id;
+    return { logId: id, recentTurns };
   });
 
   const started = Date.now();
@@ -251,14 +274,17 @@ export async function runStoreAiTrial(input: {
     ...(verified && memories ? storeAiMemoryTools({ storeId, customer: verified.customer, session: verified.session, database,
       previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "" }) : []),
   ];
-  const sources = [...knowledge.sources, { id: "customer", title: "對話對象", url: "",
+  // The current time and everything about this customer are turn-specific: sent after the store's stable knowledge.
+  const sources = [...knowledge.sources.map((s) => (s.id === "now" ? { ...s, turnSpecific: true as const } : s)),
+    { id: "customer", title: "對話對象", url: "", turnSpecific: true as const,
     text: verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`)
       : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
     // Shown only when there is something remembered (an empty memory costs nothing in the request).
-    ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "" }] : []),
-    ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "" }))];
+    ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "", turnSpecific: true as const }] : []),
+    ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
+  domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
   const answer = await selectBrandAiAnswer(
     prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
@@ -271,6 +297,9 @@ export async function runStoreAiTrial(input: {
   const completed = completedStoreWork(captured.calls);
   const sum = (a: number | null, b: number | null | undefined) => (prepared ? (a === null || b === null || b === undefined ? null : a + b) : a);
   const inputTokens = sum(answer.inputTokens, prepared?.inputTokens), outputTokens = sum(answer.outputTokens, prepared?.outputTokens);
+  // The image read reports no cache breakdown: its input is counted as written to the 30-minute cache (never lower).
+  const cache = diag?.cache || prepared?.inputTokens ? { cached: diag?.cache?.cached ?? 0, write12h: diag?.cache?.write12h ?? 0,
+    write30m: (diag?.cache?.write30m ?? 0) + (prepared?.inputTokens ?? 0) } : null;
   await database.storeAiTrialLog.update({
     where: { id: logId },
     data: {
@@ -283,7 +312,8 @@ export async function runStoreAiTrial(input: {
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}),
-        ...(diag.reasoning ? { reasoning: diag.reasoning } : {}), ...(diag.operationHeld ? { operationHeld: true } : {}) } : undefined,
+        ...(diag.reasoning ? { reasoning: diag.reasoning } : {}), ...(diag.operationHeld ? { operationHeld: true } : {}),
+        ...(cache ? { cache } : {}) } : undefined,
     },
   });
   // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
@@ -304,7 +334,7 @@ export async function runStoreAiTrial(input: {
     ...(captured.wrote || Object.keys(completed).length ? { workDone: true } : {}),
     usage: {
       model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
-      estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0),
+      estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0, cache),
     },
     today: { ...(await todayUsage(storeId, database)), limit },
   };

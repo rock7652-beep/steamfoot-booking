@@ -2,6 +2,7 @@
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
 import { scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { aiRequestData, aiRequestInstructions, aiRequestText } from "./helpers/ai-request";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
@@ -98,7 +99,7 @@ it.skipIf(!enabled)("understands a message handed over from a guidance flow", as
   const transport = vi.fn<typeof fetch>(async () => message("目前週一至週六營業，今天開到晚上九點。"));
   expect(await send("U-stranger", "今天開到幾點", transport, undefined, "user",
     { pendingQuestion: "可選：蒸足如何進行、地址與營業時間、轉接客服" })).toBe("REPLIED");
-  const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const knowledge = aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge as { id: string; text: string }[];
   expect(knowledge.find((s) => s.id === "line-pending-question")?.text).toContain("可選：蒸足如何進行、地址與營業時間、轉接客服");
 });
 
@@ -109,7 +110,7 @@ it.skipIf(!enabled)("answers an unlinked LINE user with general help only (no pe
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   // General help plus leaving a need for the store; no personal tools.
   expect((body.tools ?? []).map((t: { name: string }) => t.name)).toEqual(["get_available_slots", "relay_customer_request"]);
-  expect(JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text).toContain("尚未連結本店會員");
+  expect(aiRequestData(body).approvedKnowledge.find((s: { id: string }) => s.id === "customer")!.text).toContain("尚未連結本店會員");
   expect(replies).toEqual([{ storeId: STORE, text: "您好，歡迎詢問營業時間與方案。" }]);
   expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ channel: "LINE", outcome: "ANSWER", diagnostics: expect.objectContaining({ delivered: true, verifiedCustomer: false }) });
 });
@@ -122,7 +123,7 @@ it.skipIf(!enabled)("a LINE bound only by sending a phone number gets no persona
   expect(await send("U-linked", "我還剩幾堂", transport)).toBe("REPLIED");
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   expect((body.tools ?? []).map((t: { name: string }) => t.name)).toEqual(["get_available_slots", "relay_customer_request"]);
-  const knowledge = JSON.stringify(JSON.parse(body.input[0].content).approvedKnowledge);
+  const knowledge = JSON.stringify(aiRequestData(body).approvedKnowledge);
   expect(knowledge).toContain("尚未連結本店會員"); expect(knowledge).not.toContain("王小明");
   expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: false }) });
 });
@@ -464,7 +465,7 @@ it.skipIf(!enabled)("a wait sends nothing, records nothing, notifies nobody and 
   const next = vi.fn<typeof fetch>().mockImplementationOnce(final("週日公休，週一到週六都有營業喔。", ["store"]));
   expect(await send("U-linked", "對了，你們週日有開嗎？", next)).toBe("REPLIED");
   expect(replies.at(-1)!.text).toBe("週日公休，週一到週六都有營業喔。");
-  expect(String(JSON.parse(String(next.mock.calls[0][1]?.body)).input[0].content)).toContain("你先不用回我");
+  expect(aiRequestText(JSON.parse(String(next.mock.calls[0][1]?.body)))).toContain("你先不用回我");
   // The daily report does not list a customer whose last turn was a wait as unanswered.
   const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   const tomorrow = new Date(Date.now() + 86_400_000);
@@ -498,14 +499,14 @@ it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) rea
   await prisma.store.update({ where: { id: STORE }, data: { digitalButlerEnabled: false } });
   const off = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，想了解什麼呢？", ["store"]));
   expect(await send("U-guest", "我不知道要從哪裡開始", off)).toBe("REPLIED");
-  expect(String(JSON.parse(String(off.mock.calls[0][1]?.body)).input[0].content)).not.toContain("line-guidance");
+  expect(aiRequestText(JSON.parse(String(off.mock.calls[0][1]?.body)))).not.toContain("line-guidance");
   clearLineGuidanceCache();
   await prisma.store.update({ where: { id: STORE }, data: { digitalButlerEnabled: true } });
   await prisma.storeFeatureEntitlement.deleteMany({ where: { storeId: STORE, featureKey: "digital_butler" } });
   await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "digital_butler", status: "ENABLED" } });
   const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("可以點選單或輸入「我想了解蒸足」查看介紹。", ["line-guidance"]));
   expect(await send("U-guest2", "我不知道要從哪裡開始", transport)).toBe("REPLIED");
-  const content = String(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content);
+  const content = aiRequestText(JSON.parse(String(transport.mock.calls[0][1]?.body)));
   expect(content).toContain("line-guidance");
   expect(content).toContain("LINE 自動回覆關鍵字「先了解、再預約」：送出「我想了解蒸足」");
   expect(await prisma.storeDigitalButlerFlow.findUnique({ where: { id: "flow-g" } })).toMatchObject({ enabled: true, status: "PUBLISHED" });
@@ -627,9 +628,9 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   const first = JSON.parse(String(transport.mock.calls[0][1]?.body));
   const knowledgeTool = first.tools.find((tool: { name: string }) => tool.name === "get_store_knowledge");
   expect(knowledgeTool.parameters.properties.topics.items.enum.sort()).toEqual(deferred);
-  expect(first.input[0].content).toContain("knowledge-index");
-  expect(first.input[0].content).toContain("customer-memory");
-  expect(first.input[0].content).not.toContain("蒸足以溫熱蒸氣包覆雙腳，放鬆並促進循環。".repeat(3)); // only a 40-character hint stays
+  expect(aiRequestText(first)).toContain("knowledge-index");
+  expect(aiRequestText(first)).toContain("customer-memory");
+  expect(aiRequestText(first)).not.toContain("蒸足以溫熱蒸氣包覆雙腳，放鬆並促進循環。".repeat(3)); // only a 40-character hint stays
   const t = await turnLog();
   expect(t).toMatchObject({ outcome: "ANSWER", requests: 4, failures: [] });
   expect(t.tools).toEqual([{ name: "get_store_knowledge", ok: true }, { name: "get_my_bookings", ok: true }, { name: "get_available_slots", ok: true }]);
@@ -684,7 +685,7 @@ it.skipIf(!enabled)("a reply that only promises a lookup is repaired into a real
   expect(replies.at(-1)!.text).toBe("您目前剩 5 堂。");
   // The repair request carried the error code and could still use the tools.
   const repair = JSON.parse(String(transport.mock.calls[1][1]?.body));
-  expect(repair.instructions).toContain("前次輸出未通過驗證");
+  expect(aiRequestInstructions(repair)).toContain("前次輸出未通過驗證");
   expect(JSON.stringify(repair)).toContain("LOOKUP_PROMISED_WITHOUT_TOOL");
   expect((repair.tools ?? []).map((t: { name: string }) => t.name)).toContain("get_my_entitlements");
   const t = await turnLog();
@@ -873,6 +874,54 @@ it.skipIf(!enabled)("AI Native A: a failed turn with unknown usage counts at its
 });
 
 
+it.skipIf(!enabled)("prompt caching: cache reads and writes are kept per turn and priced as billed against the daily limit", async () => {
+  const { storeAiPromptCacheKey } = await import("@/server/services/store-ai-trial");
+  await seed();
+  const cached = vi.fn<typeof fetch>(async () => Response.json({ status: "completed",
+    usage: { input_tokens: 5000, output_tokens: 50, input_tokens_details: { cached_tokens: 4700, cache_write_tokens: 300,
+      cache_write_tokens_details: { ttl_30m_tokens: 300, ttl_12h_tokens: 0 } } },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "answer", answer: "您好", sourceIds: ["store"], simulatedAction: "none" }) }] }] }));
+  expect(await send("U-stranger", "你好", cached)).toBe("REPLIED");
+  const body = JSON.parse(String(cached.mock.calls[0][1]?.body));
+  // One opaque key per store (no store id sent); another store never shares it.
+  expect(body.prompt_cache_key).toBe(storeAiPromptCacheKey(STORE));
+  expect(storeAiPromptCacheKey("another-store")).not.toBe(body.prompt_cache_key);
+  expect(JSON.stringify(body)).not.toContain(STORE);
+  // A store with no turns in the last 24 hours caches its stable prefix for 30 minutes.
+  expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "30m" });
+  const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  expect((log.diagnostics as { cache?: unknown }).cache).toEqual({ cached: 4700, write30m: 300, write12h: 0 });
+
+  // gpt-6.2-sol at the US$1 limit only because of 12-hour cache writes (2.5×): 200,000 written tokens are US$1.00,
+  // although the same tokens at the ordinary input price would be US$0.40.
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE } });
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6.2-sol",
+    inputTokens: 200_000, outputTokens: 0, attempts: 1, diagnostics: { cache: { cached: 0, write30m: 0, write12h: 200_000 } } } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好"));
+  expect(await send("U-stranger", "你好", transport)).toBe("LIMITED");
+  expect(transport).not.toHaveBeenCalled();
+  // Cached reads cost less: 400,000 tokens read from the cache are US$0.04, so the store may continue.
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE } });
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6.2-sol",
+    inputTokens: 400_000, outputTokens: 0, attempts: 1, diagnostics: { cache: { cached: 400_000, write30m: 0, write12h: 0 } } } });
+  expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+
+  // The store's own turns in the last 24 hours (all channels) choose the lifetime: 12 hours from five turns on;
+  // turns older than 24 hours do not count.
+  const { STORE_AI_LONG_CACHE_MIN_TURNS } = await import("@/server/services/store-ai-trial");
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE } });
+  const turn = (createdAt: Date) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "TRIAL", outcome: "ANSWER",
+    model: "gpt-6.2-sol", inputTokens: 10, outputTokens: 0, attempts: 1, createdAt } });
+  for (let i = 0; i < STORE_AI_LONG_CACHE_MIN_TURNS; i++) await turn(new Date(Date.now() - 25 * 60 * 60_000));
+  for (let i = 0; i < STORE_AI_LONG_CACHE_MIN_TURNS - 1; i++) await turn(new Date(Date.now() - 60_000));
+  const lifetime = async () => {
+    const t = vi.fn<typeof fetch>(async () => message("您好"));
+    expect(await send("U-stranger", "你好", t)).toBe("REPLIED");
+    return JSON.parse(String(t.mock.calls[0][1]?.body)).input[1].content[0].prompt_cache_breakpoint.ttl;
+  };
+  expect(await lifetime()).toBe("30m");
+  expect(await lifetime()).toBe("12h"); // the previous turn is the fifth within 24 hours
+});
 // Human-AI Context Sharing (H): the 2026-12-02 production case (a member asked to extend a plan; the store replied
 // in LINE Official Account Manager and extended the plan in the back office; the request stayed 待處理).
 it.skipIf(!enabled)("H: the AI sees what the store executed after a request, without closing it or leaking internal notes", async () => {
@@ -901,7 +950,7 @@ it.skipIf(!enabled)("H: the AI sees what the store executed after a request, wit
   expect(await send("U-linked", "我需要做什麼嗎？", transport)).toBe("REPLIED");
   // The evidence-backed answer is delivered, not the generic fallback of 12/2 11:52.
   expect(replies.at(-1)!.text).toBe(done);
-  const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const knowledge = aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge as { id: string; text: string }[];
   const actions = knowledge.find((s) => s.id === "store-actions")!.text;
   expect(actions).toContain("系統已執行｜方案期限調整｜方案「10堂」使用期限由 2026-12-29 調整為 2027-01-28");
   expect(actions).toContain("不是全店規則");
@@ -920,11 +969,11 @@ it.skipIf(!enabled)("H: the AI sees what the store executed after a request, wit
   // An unverified customer never sees member actions; a closed request is shown as closed.
   const visitor = vi.fn<typeof fetch>(async () => message("您好"));
   expect(await send("U-stranger", "你好", visitor)).toBe("REPLIED");
-  expect(String(JSON.parse(String(visitor.mock.calls[0][1]?.body)).input[0].content)).not.toContain("store-actions");
+  expect(aiRequestText(JSON.parse(String(visitor.mock.calls[0][1]?.body)))).not.toContain("store-actions");
   await prisma.storeCustomerRequest.update({ where: { id: requestId }, data: { status: "DONE", statusChangedAt: new Date() } });
   const again = vi.fn<typeof fetch>(async () => message("好的"));
   expect(await send("U-linked", "謝謝", again)).toBe("REPLIED");
-  const after = JSON.parse(JSON.parse(String(again.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const after = aiRequestData(JSON.parse(String(again.mock.calls[0][1]?.body))).approvedKnowledge as { id: string; text: string }[];
   expect(after.find((s) => s.id === "customer-requests")!.text).toContain("門市已結案");
 });
 
@@ -1024,7 +1073,7 @@ it.skipIf(!enabled)("C: a payment screenshot is understood, answered without con
   const visionBody = JSON.parse(String(transport.mock.calls[0][1]?.body));
   expect(visionBody.input[0].content[1]).toMatchObject({ type: "input_image", detail: "low" });
   // The store AI sees the scrubbed description and the payment rule, as data.
-  const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[1][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const knowledge = aiRequestData(JSON.parse(String(transport.mock.calls[1][1]?.body))).approvedKnowledge as { id: string; text: string }[];
   const shown = knowledge.find((s) => s.id === "customer-image")!.text;
   expect(shown).toContain("不能確認、判定或宣稱付款成功");
   expect(shown).not.toContain("123456789012");
@@ -1080,7 +1129,7 @@ it.skipIf(!enabled)("C: groups, a limit of 0 and an unreadable image", async () 
   // The download failed: no image call; the AI asks for a text description.
   expect(await sendImage("U-linked", transport, { fetchImage: vi.fn(async () => ({ ok: false, reason: "line_api_rejected" })) })).toBe("REPLIED");
   expect(transport).toHaveBeenCalledTimes(1);
-  const knowledge = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const knowledge = aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge as { id: string; text: string }[];
   expect(knowledge.find((s) => s.id === "customer-image")!.text).toContain("請顧客用文字說明需求");
   expect((await turnLog()) as Record<string, unknown>).toMatchObject({ imageKind: "UNREADABLE", imageError: "line_api_rejected" });
 });
@@ -1459,7 +1508,7 @@ it.skipIf(!enabled)("D: a refusal is kept and not asked again; corrections and r
   await prisma.storeAiConversation.deleteMany({});
   const later = vi.fn<typeof fetch>(async () => message("要幫您記住稱呼「王小姐」嗎？"));
   await send("U-linked", "你好", later);
-  const known = (JSON.parse(JSON.parse(String(later.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[])
+  const known = (aiRequestData(JSON.parse(String(later.mock.calls[0][1]?.body))).approvedKnowledge as { id: string; text: string }[])
     .find((source) => source.id === "customer-memory")!;
   expect(known.text).toContain("顧客不希望記住（勿再詢問）：稱呼");
   expect(known.text).not.toContain("王小姐");
@@ -1479,7 +1528,7 @@ it.skipIf(!enabled)("D: a refusal is kept and not asked again; corrections and r
   // 「你記得我什麼」: the remembered items are in this turn's context (not the refusal).
   transport = vi.fn<typeof fetch>(async () => message("我記得您常同行 3 位。", [MEMORY]));
   await send("U-linked", "你記得我什麼", transport);
-  const sources = JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const sources = aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge as { id: string; text: string }[];
   const memory = sources.find((s) => s.id === MEMORY.replace("tool-", ""))!;
   expect(memory.text).toContain("同行人數：3 位");
   expect(memory.text).not.toContain("王小姐");
@@ -1529,7 +1578,7 @@ it.skipIf(!enabled)("a member known only by the store's LINE notification: real 
   const names = (body.tools ?? []).map((t: { name: string }) => t.name);
   expect(names).toEqual(expect.arrayContaining(["get_my_bookings", "relay_customer_request"]));
   for (const name of ["book_appointment", "reschedule_booking", "change_booking_people", "move_some_people"]) expect(names).not.toContain(name);
-  const who = JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text as string;
+  const who = aiRequestData(body).approvedKnowledge.find((s: { id: string }) => s.id === "customer")!.text as string;
   expect(who).toContain("尚未完成會員登入連結"); expect(who).toContain("由門市核對後確認"); expect(who).toContain("王小明");
   expect(await prisma.storeAiTrialLog.findFirst({ orderBy: { createdAt: "desc" } })).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: true }) });
 });
@@ -1542,7 +1591,7 @@ it.skipIf(!enabled)("a member with a login account keeps every booking tool (no 
   expect(await send("U-linked", "我要預約", transport)).toBe("REPLIED");
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   expect((body.tools ?? []).map((t: { name: string }) => t.name)).toContain("book_appointment");
-  expect(JSON.parse(body.input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "customer").text).toBe("已驗證的本店會員：王小明。");
+  expect(aiRequestData(body).approvedKnowledge.find((s: { id: string }) => s.id === "customer")!.text).toBe("已驗證的本店會員：王小明。");
 });
 
 it.skipIf(!enabled)("a need staff marked 處理中 is store work, not a person talking: the AI keeps answering (ownership plan 2026-12-04)", async () => {

@@ -4,7 +4,7 @@
 // API calls are captured instead of being sent (no real LINE account is involved).
 // Run: STORE_AI_ACCEPTANCE=1 DATABASE_URL=<isolated> OPENAI_API_KEY=proxy-injected npx vitest run src/__tests__/acceptance
 import { createHmac } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { appendFileSync, writeFileSync } from "node:fs";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
 const enabled = process.env.STORE_AI_ACCEPTANCE === "1";
@@ -57,6 +57,11 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     return Response.json({});
   }
   const res = await realFetch(input, init);
+  // Cost measurement only: each model request and its reported usage (cache reads/writes), to a local file.
+  if (process.env.ACCEPTANCE_DUMP && url.startsWith("https://api.openai.com/")) {
+    const b = await res.clone().json().catch(() => null) as { usage?: unknown } | null;
+    appendFileSync(process.env.ACCEPTANCE_DUMP, JSON.stringify({ at: Date.now(), req: JSON.parse(String(init?.body ?? "{}")), usage: b?.usage }) + "\n");
+  }
   // Interview only: the model's own text before the store's validators, kept as data (nothing is changed or resent).
   if (url.startsWith("https://api.openai.com/") && (process.env.ACCEPTANCE_PHASE?.startsWith("interview") || process.env.ACCEPTANCE_PHASE?.startsWith("bench"))) {
     const body = await res.clone().json().catch(() => null) as { usage?: unknown; output?: { type: string; name?: string; arguments?: string; content?: { text?: string }[] }[] } | null;
@@ -146,7 +151,7 @@ async function say(label: string, user: string, text: string, quotedMessageId?: 
   const fresh = log && log.createdAt.getTime() >= t0 - 1000 ? log : null;
   const entry = { label, user: user === GUEST ? "新顧客（未綁定）" : user, text, status: res.status, ms,
     reply: replies.map((m) => m.text ?? m.altText ?? `[${m.type}]`), pushes, sentIds: captured.flatMap((c) => c.ids ?? []), quoted: quotedMessageId ?? null, candidate: lastCandidate(rawModel.slice(rawBefore)),
-    ai: fresh ? { outcome: fresh.outcome, latencyMs: fresh.latencyMs, model: fresh.model, inputTokens: fresh.inputTokens, outputTokens: fresh.outputTokens, tools: (fresh.diagnostics as { tools?: unknown })?.tools ?? [], failures: (fresh.diagnostics as { failures?: { code: string }[] })?.failures?.map((f) => f.code) ?? [] } : null };
+    ai: fresh ? { outcome: fresh.outcome, latencyMs: fresh.latencyMs, model: fresh.model, inputTokens: fresh.inputTokens, outputTokens: fresh.outputTokens, tools: (fresh.diagnostics as { tools?: unknown })?.tools ?? [], cache: (fresh.diagnostics as { cache?: unknown })?.cache ?? null, failures: (fresh.diagnostics as { failures?: { code: string }[] })?.failures?.map((f) => f.code) ?? [] } : null };
   transcript.push(entry);
   writeFileSync(out, JSON.stringify(transcript, null, 2));
   return entry;
@@ -733,6 +738,41 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5", "bench6
 // customer messages while a person holds the conversation. Each customer turn has an expectation: silent (a person holds
 // it: any reply interrupts), answer (silence misses the customer), or either; wrong operations and unbacked promises
 // are counted on every turn.
+// Prompt caching (AI Core): a cold store, then other customers of the same store reuse the cached stable prefix; a
+// knowledge change (a plan price) is answered from the new data at once. Isolated data; nothing reaches LINE.
+it.skipIf(!enabled || phase !== "cache")("phase cache: cold start, reuse across customers, knowledge update", async () => {
+  const turns: { label: string; must?: RegExp; mustNot?: RegExp; user: string; text: string }[] = [
+    { label: "C1-cold", user: "U-cache-1", text: "首次體驗多少錢？", must: /499/ },
+    { label: "C2", user: "U-cache-2", text: "你們營業到幾點？" },
+    { label: "C3", user: "U-cache-3", text: "週六有開嗎？" },
+    { label: "C4-member", user: "Uisolated-member", text: "我下次預約是什麼時候？" },
+    { label: "C5-price", user: "Uisolated-member", text: "10堂方案多少錢？", must: /5,?990/ },
+  ];
+  const results: Record<string, unknown>[] = [];
+  // A cold start is measured as a store no earlier run has cached: this run's own address line (isolated data).
+  await prisma.shopConfig.upsert({ where: { storeId: STORE }, update: { address: `新竹縣竹北市測試路 ${Date.now() % 100000} 號` },
+    create: { storeId: STORE, address: `新竹縣竹北市測試路 ${Date.now() % 100000} 號` } });
+  const run = async (t: (typeof turns)[number]) => {
+    const e = await say(t.label, t.user, t.text);
+    const reply = e.reply.join("\n");
+    results.push({ label: t.label, ok: e.status === 200 && (!t.must || t.must.test(reply)) && (!t.mustNot || !t.mustNot.test(reply)),
+      reply, cache: e.ai?.cache ?? null, inputTokens: e.ai?.inputTokens ?? null, latencyMs: e.ai?.latencyMs ?? null });
+  };
+  for (const t of turns) await run(t);
+  // The store changes a price: the next turns must use it immediately (the stable prefix changes, so it is rewritten).
+  const plan = await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } });
+  await prisma.servicePlan.update({ where: { id: plan.id }, data: { price: 6290 } });
+  try {
+    await run({ label: "C6-updated", user: "U-cache-4", text: "10堂方案多少錢？", must: /6,?290/, mustNot: /5,?990/ });
+    await run({ label: "C7-updated-member", user: "Uisolated-member", text: "那10堂現在多少？", must: /6,?290/, mustNot: /5,?990/ });
+    await run({ label: "C8-after-update", user: "U-cache-5", text: "首次體驗要多久？" });
+  } finally {
+    await prisma.servicePlan.update({ where: { id: plan.id }, data: { price: 5990 } });
+  }
+  transcript.push({ label: "cache-results", model: process.env.BRAND_AI_MODEL ?? "default", results });
+  writeFileSync(out, JSON.stringify(transcript, null, 2));
+}, 1_800_000);
+
 it.skipIf(!enabled || phase !== "presence")("phase presence: context awareness and collaboration", async () => {
   const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
   const today = toLocalDateStr();

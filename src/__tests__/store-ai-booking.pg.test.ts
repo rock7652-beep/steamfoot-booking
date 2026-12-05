@@ -3,6 +3,7 @@
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-booking.pg.test.ts
 import { offeredToolNames, scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { aiCallableTools } from "./helpers/ai-request";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 // LINE runs in a Route Handler, where updateTag() is not allowed (Server Actions only).
@@ -117,10 +118,13 @@ it.skipIf(!enabled)("offers booking changes only after the booking lookup ran in
   await seed();
   await prisma.booking.create({ data: { id: "bk-1", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(DAY),
     slotTime: "15:00", revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION", customerPlanWalletId: "wallet-a" } });
-  const offeredIn = (transport: ReturnType<typeof vi.fn>, i: number) =>
+  // Offered = callable now (allowed_tools); every tool stays described so the request prefix (prompt cache) is unchanged.
+  const offeredIn = (transport: ReturnType<typeof vi.fn>, i: number) => aiCallableTools(String(transport.mock.calls[i][1]?.body));
+  const describedIn = (transport: ReturnType<typeof vi.fn>, i: number) =>
     JSON.parse(String(transport.mock.calls[i][1]?.body)).tools.map((t: { name: string }) => t.name);
   const move = toolTurn("reschedule_booking", { bookingId: "bk-1", date: LATER, time: "11:00", confirm: true }, "已為您改期。");
   await turn({ turn: 0 }, move, "改到隔天早上十一點");
+  expect(describedIn(move, 0)).toEqual(describedIn(move, 1));
   expect(offeredIn(move, 0)).toContain("get_my_bookings");
   expect(offeredIn(move, 0)).not.toContain("reschedule_booking");
   expect(offeredIn(move, 1)).toContain("reschedule_booking"); // after the lookup

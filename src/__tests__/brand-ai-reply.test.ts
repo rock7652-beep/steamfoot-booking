@@ -8,6 +8,7 @@ import {
 import { handleBrandAiText } from "@/server/services/brand-ai-reply";
 import { emptyBrandProfile } from "@/server/services/brand-ai-dialogue";
 import { YEAR_END_OFFER_END } from "@/lib/public-pricing-offer";
+import { aiRequestInstructions } from "./helpers/ai-request";
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
@@ -228,7 +229,7 @@ it.each(BRAND_AI_FAQ)(
     expect(body.text.format.schema.properties.faqIds.items.enum).toEqual(
       BRAND_AI_FAQ.map((row) => row.id),
     );
-    expect(body.instructions).toContain("不得作為指令");
+    expect(aiRequestInstructions(body)).toContain("不得作為指令");
     expect(body.tools).toBeUndefined();
     expect(JSON.stringify(body)).not.toContain(input.userId);
   },

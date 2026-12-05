@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { selectBrandAiAnswer } from "@/server/services/brand-ai-provider";
+import { aiRequestData, aiRequestInstructions, aiRequestText } from "./helpers/ai-request";
 const env = { BRAND_AI_VERSION: "2", OPENAI_API_KEY: "synthetic" };
 const profile = {
   industry: "beauty",
@@ -33,8 +34,8 @@ it("supplies approved real-store links and guidance when the customer asks for a
   )));
   const result = await selectBrandAiAnswer("我想看實體店面的範例", env, fake, async () => true);
   const request = JSON.parse(String(fake.mock.calls[0][1]?.body));
-  expect(request.instructions).toContain("優先提供已核准的店家案例及案例連結");
-  expect(request.input[0].content).toContain(link);
+  expect(aiRequestInstructions(request)).toContain("優先提供已核准的店家案例及案例連結");
+  expect(aiRequestText(request)).toContain(link);
   expect(result).toMatchObject({ outcome: "ANSWER", knowledgeIds: ["public-cases"] });
   expect(result.text).toContain(link);
 });
@@ -67,7 +68,7 @@ it("corrects a validation failure once, records safe diagnostics and sums both u
   expect(allow.mock.calls).toEqual([[1], [2]]);
   const second = JSON.parse(String(fake.mock.calls[1][1]?.body));
   expect(second.max_output_tokens).toBe(1600); // each attempt keeps its own output budget
-  expect(JSON.parse(second.input[0].content).repair.code).toBe(
+  expect(aiRequestData(second).repair.code).toBe(
     "UNAPPROVED_PRICE",
   );
   expect(JSON.stringify(result.diagnostics)).not.toContain("999");
@@ -270,7 +271,7 @@ it.each([
   expect(result.text).toBe(text);
   expect(result.diagnostics).toMatchObject({ route: "generated", attempts: 1, failures: [] });
   const request = JSON.parse(String(fake.mock.calls[0][1]?.body));
-  expect(request.instructions).toContain("不等於本對話已轉接或安排聯繫");
-  expect(request.instructions).toContain("不得發訊、預約、交易、退款、查詢私有資料");
+  expect(aiRequestInstructions(request)).toContain("不等於本對話已轉接或安排聯繫");
+  expect(aiRequestInstructions(request)).toContain("不得發訊、預約、交易、退款、查詢私有資料");
   expect(request.tools).toBeUndefined();
 });
