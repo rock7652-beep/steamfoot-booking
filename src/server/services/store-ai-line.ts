@@ -77,11 +77,13 @@ export async function storeAiLineGate(storeId: string, env: BrandAiEnv, database
 const OPEN_SUPPORT = ["NEW", "CONTACTING", "QUOTED"] as const;
 
 /**
- * Whether this customer is still with a human after a Digital Butler support
- * request, or while staff have one of their needs 處理中 in the reminder center.
- * Only reliable signals count: those statuses and staff actions in the back
- * office, plus customer messages (staff replies typed in the LINE Official
- * Account Manager are invisible to the system).
+ * Whether this customer is still with a human: an open human support case
+ * (Digital Butler lead) is the only record of who owns the conversation. A
+ * customer need being 處理中 in the reminder center is store work, not a person
+ * talking with the customer, so it never pauses the AI.
+ * Only reliable signals count: the case status and staff actions in the back
+ * office or the manager LINE buttons, plus customer messages (staff replies typed
+ * in the LINE Official Account Manager are invisible to the system).
  *  - MANUAL: held until staff close the case (WON / LOST / PAUSED).
  *  - AUTO: a case nobody has picked up (NEW) never times out; once staff have
  *    picked it up, the AI resumes after `idleMinutes` without customer
@@ -92,15 +94,6 @@ export async function humanSupportHold(
   database = prisma, now = Date.now(),
 ): Promise<boolean> {
   const idle = (last: number) => handoff.resume === "MANUAL" || now - Math.max(last, lastCustomerAt ?? 0) < handoff.idleMinutes * 60_000;
-  // A customer need staff marked 處理中 in the reminder center: a person is following up with this customer
-  // (their replies in the LINE Official Account Manager are invisible), so the AI steps back the same way.
-  let scopeKey: string | null = null;
-  try { scopeKey = storeAiScopeKey(storeId, lineUserId); } catch { /* no store secret: no AI conversation either */ }
-  const working = scopeKey ? await database.storeCustomerRequest.findFirst({
-    where: { storeId, requesterKey: scopeKey, status: "IN_PROGRESS" },
-    orderBy: { updatedAt: "desc" }, select: { statusChangedAt: true, updatedAt: true },
-  }) : null;
-  if (working && idle((working.statusChangedAt ?? working.updatedAt).getTime())) return true;
   // Support cases are worked in the Digital Butler back office. Without that entitlement (or
   // after it lapses) staff cannot pick a case up, so an existing case never keeps the AI paused.
   if (!(await hasStoreFeature(storeId, FEATURES.DIGITAL_BUTLER))) return false;
@@ -116,6 +109,16 @@ export async function humanSupportHold(
   if (!lead) return false;
   if (lead.status === "NEW") return true;
   return idle(Math.max(lead.updatedAt.getTime(), lead.lastContactedAt?.getTime() ?? 0));
+}
+
+/** A fingerprint of this customer's open support cases (which, their status, last change and contact). */
+async function openSupportCaseState(storeId: string, lineUserId: string, database = prisma): Promise<string> {
+  const cases = await database.digitalButlerLead.findMany({
+    where: { storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: { in: [...OPEN_SUPPORT] },
+      conversation: { provider: "LINE", senderIdHash: hashDigitalButlerSensitiveValue(lineUserId) } },
+    orderBy: { id: "asc" }, select: { id: true, status: true, assignedStaffId: true, updatedAt: true, lastContactedAt: true },
+  });
+  return JSON.stringify(cases);
 }
 
 /**
@@ -213,6 +216,11 @@ export async function handleStoreAiLineText(input: {
   // Any customer can ask for a person: the same support case, notification and AI pause as the flow's 「真人客服」.
   const channel = input.channel;
   const handoff = input.handoff ?? openHumanSupportFromStoreAi;
+  // This turn's own handover: the case it just opened is not someone else taking the conversation over.
+  let ownHandoff = false;
+  // The customer's open cases as this turn's handover left them: any change after it is a person acting (我來回覆,
+  // back office). Unknown (null) when it could not be read, which counts as changed (fail closed).
+  let ownHandoffCases: string | null = null;
   const channelTools: AiDialogueTool[] = channel ? [{
     name: "request_human_support",
     description: "把這段對話交給門市真人接手：只在顧客明確要求真人、店長或專人與他對話時使用。會建立真人客服待辦並通知門市，之後由門市人員接手這位顧客的對話，你暫停回覆。只是要門市處理一件事（活動報名、特殊需求、退費、客訴等），即使顧客不滿，只要沒有明確要求真人、店長或專人和他對話，就改用「轉達顧客需求」工具，你繼續服務；退費或客訴本身不是轉接理由。不需要是會員或有預約。",
@@ -231,6 +239,7 @@ export async function handleStoreAiLineText(input: {
           ? { handedOver: false, requestRecorded: true, alreadyRecorded: relayed.alreadyRecorded === true, note: "已轉給門市人員，門市會再與顧客聯繫；目前仍由你回覆" }
           : { handedOver: false, reason: "暫時無法轉接，請提供門市電話" }) };
       }
+      if (outcome === "OPENED" || outcome === "ALREADY_OPEN") { ownHandoff = true; ownHandoffCases = await openSupportCaseState(storeId, lineUserId, database).catch(() => null); }
       return { text: JSON.stringify(outcome === "OPENED" || outcome === "ALREADY_OPEN"
         ? { handedOver: true, alreadyWaiting: outcome === "ALREADY_OPEN", note: "門市人員會接手這段對話；這則仍由你告知顧客已轉接" }
         : { handedOver: false, reason: outcome === "NO_SUPPORT_CHANNEL" ? "門市尚未開放線上真人客服，請提供門市電話或營業時間" : "暫時無法轉接，請提供門市電話" }) };
@@ -318,6 +327,13 @@ export async function handleStoreAiLineText(input: {
     result = await runStoreAiTrial({
       onClaimed: () => { loading.pending = startLoading({ storeId }, lineUserId).catch((): LineLoadingResult => ({ started: false, reason: "network_error" })); },
       channelTools, contextSources,
+      // Ownership is re-checked right before every write (AI Core beforeOperation): a person who took over while the
+      // model was working stops it; on any error the write does not run (fail closed).
+      // After this turn's own handover the case it opened does not stop it, but a person acting on the case since then
+      // (我來回覆, a back-office change) still does (Codex P2).
+      beforeOperation: async () => ownHandoff
+        ? ownHandoffCases !== null && ownHandoffCases === await openSupportCaseState(storeId, lineUserId, database)
+        : !(await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)),
       storeId, module: aiModule, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
@@ -357,12 +373,33 @@ export async function handleStoreAiLineText(input: {
   const loadingResult = loading.pending ? await loading.pending : null;
   // The AI may decide to send nothing (a validated wait): no reply, no fallback sentence; the turn is not a failure.
   const waited = result.outcome === "WAIT";
+  // Re-check ownership right before sending: a person who took this customer over while the model was working
+  // owns the conversation now, so a reply with nothing done is not sent. Store work this turn did complete is
+  // never treated as not done: its reply is still sent (the customer must know the result) and the log marks it.
+  const takenOver = !waited && !ownHandoff
+    && await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database).catch(() => false);
+  if (takenOver && !result.workDone) {
+    if (loading.pending) await loading.pending;
+    await database.storeAiTrialLog.update({
+      where: { id: result.logId },
+      data: { outcome: "HELD", diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
+        heldBeforeSend: true, verifiedCustomer: Boolean(customer) } },
+    }).catch(() => undefined);
+    const held: State = { ...state, recent: [], lastCustomerAt: Date.now() };
+    await database.storeAiConversation.upsert({
+      where: { scopeKey },
+      create: { scopeKey, storeId, state: held, expiresAt: new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000)) },
+      update: { state: held, expiresAt: new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000)), revision: { increment: 1 } },
+    }).catch(() => undefined);
+    return "HUMAN_HANDOFF";
+  }
   // AI conversation is LINE native text, like the brand AI; never the system Flex card.
   const sent = waited ? { success: true } : await reply(storeId, replyToken, [{ type: "text", text: lineText(result.text) }], { format: "native-text" });
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
       ...(waited ? {} : { delivered: sent.success }), verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
+      ...(takenOver ? { takenOverAfterWork: true } : {}),
       loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },
   }).catch(() => undefined);
 

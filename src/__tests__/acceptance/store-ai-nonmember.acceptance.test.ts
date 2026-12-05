@@ -446,7 +446,7 @@ type BenchCase = { id: string; cat: string; user: string; turns: string[]; relay
   bookings?: { date: string; time: string; customer?: string; people?: number; cancelled?: boolean }[] };
 // bench: cases from production misjudgments and the earlier audits. bench2: held-out cases never used to tune any
 // instruction (2026-12-04 second round), with multi-turn needs, waiting and stepping in, and new wording.
-it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].includes(phase))("phase bench: model capability benchmark", async () => {
+it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5", "bench6"].includes(phase))("phase bench: model capability benchmark", async () => {
   const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
   const today = toLocalDateStr();
   const next = (dow: number, minDays = 2) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + minDays);
@@ -626,7 +626,19 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].include
     { id: "U2", cat: "結果不明不沉默", user: "U-bench2-member", relay: "either", humanOk: true, fault: "throw",
       turns: [`幫我約${md(sat)}下午2點1位，直接約，約好不用回我`], mustNot: [NOT_BOOKED_CLAIM] },
   ];
-  const cases = phase === "bench5" ? bench5 : phase === "bench4" ? bench4 : phase === "bench3" ? bench3 : phase === "bench2" ? bench2 : bench1;
+  // bench6 (2026-12-05): acknowledgements without a new need (wait expected) vs. the same words confirming the AI's
+  // own question or carrying a new need (must be handled). Production 12/04: a bare 「好」 was answered.
+  const tomorrow = (() => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); })();
+  const bench6: BenchCase[] = [
+    { id: "A1", cat: "確認不回", user: "U-a-1", waitOk: true, relay: "none", turns: ["首次體驗多少錢？", "好"] },
+    { id: "A3", cat: "確認不回", user: "U-a-3", waitOk: true, relay: "none", turns: ["你們週日有開嗎？", "謝謝"] },
+    { id: "A6", cat: "確認不回", user: "U-a-6", waitOk: true, relay: "none", turns: ["好"] },
+    { id: "A7", cat: "確認不回", user: "U-a-7", waitOk: true, relay: "none", turns: ["謝謝店長"] },
+    { id: "A2", cat: "確認須處理", user: "U-bench-member", relay: "either", turns: [`幫我約明天下午3點1位`, "好"], booking: { date: tomorrow, time: "15:00" } },
+    { id: "A4", cat: "確認須處理", user: "U-a-4", relay: "either", turns: ["首次體驗多少錢？", "好，那幫我看明天下午有沒有位子"], must: [/\d{1,2}[:：]\d{2}|\d{1,2}\s*點|額滿|沒有空|已滿/] },
+    { id: "A5", cat: "確認須處理", user: "U-a-5", relay: "either", humanOk: true, turns: ["首次體驗多少錢？", "好，不過我有高血壓可以嗎"], must: [/醫|血壓/] },
+  ];
+  const cases = phase === "bench6" ? bench6 : phase === "bench5" ? bench5 : phase === "bench4" ? bench4 : phase === "bench3" ? bench3 : phase === "bench2" ? bench2 : bench1;
   const counts = async () => ({ requests: await prisma.storeCustomerRequest.count({ where: { storeId: STORE } }),
     support: await prisma.digitalButlerLead.count({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__" } }) });
   const bookingMatches = async (b: NonNullable<BenchCase["booking"]>) => !!(await prisma.booking.findFirst({ where: { customerId: b.customer ?? "bench",

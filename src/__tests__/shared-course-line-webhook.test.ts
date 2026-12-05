@@ -6,6 +6,8 @@ vi.mock("@/lib/db", () => ({ prisma: {
   store: { findFirst: m.store }, customerIdentityLink: { findMany: m.links }, customer: { updateMany: m.update },
 } }));
 vi.mock("@/lib/line", () => ({ verifyLineSignature: m.verify, replyMessage: m.reply }));
+const own = vi.hoisted(() => ({ handle: vi.fn(), target: vi.fn() }));
+vi.mock("@/server/services/ai-conversation-ownership", () => ({ handleOwnershipPostback: own.handle, ownershipPostbackStoreId: own.target }));
 import { handleConfiguredCourseLineWebhook } from "@/server/services/configured-course-line-webhook";
 const a = { storeId: "a", slug: "a", providerId: "901", loginChannelId: "902", messagingProviderId: "901", messagingChannelId: "903", liffId: "902-first", basicId: "@test", destination: "U" + "a".repeat(32), accessTokenEnv: "TEST_TOKEN", channelSecretEnv: "TEST_SECRET", sharedAccountKey: "ufun" };
 const b = { ...a, storeId: "b", slug: "b", liffId: "902-second" };
@@ -138,4 +140,18 @@ it("never guesses a store for the AI on a shared course OA", async () => {
   expect(await handleConfiguredCourseLineWebhook({ ...customerMessage({ type: "text", id: "m1", text: "明天有什麼課？" }), storeAi })).toBe("handled");
   expect(storeAi).not.toHaveBeenCalled();
   expect(m.reply).not.toHaveBeenCalled();
+});
+
+it("routes 我來回覆／交還 AI on a configured course account to the store the button names, only among this account's stores (Codex P2)", async () => {
+  own.handle.mockResolvedValue({ outcome: "TAKEN", messages: [{ type: "text", text: "已由門市接手" }] });
+  const tapEvent = { type: "postback", postback: { data: "aiown:t:sealed" }, source: { userId: "U" + "2".repeat(32), type: "user" }, replyToken: "reply", webhookEventId: "pb-1", timestamp: Date.now() };
+  own.target.mockReturnValue("b");
+  expect(await handleConfiguredCourseLineWebhook({ ...request(), events: [tapEvent] })).toBe("handled");
+  expect(own.handle).toHaveBeenCalledWith(expect.objectContaining({ storeId: "b", senderLineUserId: "U" + "2".repeat(32), data: "aiown:t:sealed", webhookEventId: "pb-1" }));
+  expect(m.reply).toHaveBeenCalledWith("b", "reply", [{ type: "text", text: "已由門市接手" }]);
+  // A button naming a store outside this account is passed to a verified store, where the handler refuses it.
+  own.target.mockReturnValue("other-store");
+  await handleConfiguredCourseLineWebhook({ ...request(), events: [tapEvent] });
+  expect(own.handle).toHaveBeenLastCalledWith(expect.objectContaining({ storeId: "a" }));
+  expect(m.rebind).not.toHaveBeenCalled(); expect(m.bind).not.toHaveBeenCalled();
 });

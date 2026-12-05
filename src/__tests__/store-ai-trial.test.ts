@@ -540,7 +540,9 @@ describe("waiting is a decision, not a failure (HC1 real-model case, 2026-12-04)
     const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
     const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
     expect(line).toContain("action 用 wait");
-    expect(line).toContain("訊息含任何問題、需求、身體不適或安全疑慮時照常回答或轉接");
+    // Pure acknowledgements wait too (bench6: 12/12 vs 3/12); anything with a need is still served.
+    expect(line).toContain("只是確認、道謝");
+    expect(line).toContain("含問題、需求、身體不適或安全疑慮時照常處理");
     // The handover rule lives in the handover tool and the claim validators, not repeated here (subtraction).
     expect(line).not.toContain("不必轉接真人");
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("wait");

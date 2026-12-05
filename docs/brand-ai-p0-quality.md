@@ -1977,3 +1977,10 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 
 測試：`store-ai-booking.pg` 18/18（預約已寫入但回查失敗時，說明為「無法確認」而非「無法建立」）、`store-ai-line.pg` 62/62、`store-ai-course.pg` 20/20、`store-ai-work.pg` 16/16；store-ai／brand-ai 單元測試 470 項通過（新增拋錯時 `outcomeUnknown`）；Typecheck、ESLint 通過。
 
+## 2026-12-05：對話主導權最小方案（分支 `claude/ai-conversation-ownership-plan`，自 main `102e3f7`）
+
+- 已完成：真人接手案件為唯一主導權紀錄（移除需求處理中暫停）；三種既有店長通知加「我來回覆／交還 AI」；共用核心寫入前與送出前再確認（`HELD`、`takenOverAfterWork`）；確認類主動等待；推理等級遙測。設計與證據見 [ai-self-assessment-20261204.md §9.5–9.8](ai-self-assessment-20261204.md)、[ai-core-framework.md §11](ai-core-framework.md)。
+- 驗證：單元 18,275 通過；store-ai 相關真實 PostgreSQL 8 檔 155 通過（含 7 則新增主導權測試）；tsc、lint 通過；Sol low 真實模型 79/81（差異為預期等待）。品牌 AI pg 測試需 Docker，交由 CI。
+- Codex 5 輪審查共 8 項 P2 均已修正並補測試，第 5 輪（`549ec0c`）無意見：舊按鈕依店長點按時間排序（延遲送達不越位、交還 AI 也留排序紀錄）、後台暫緩／結案優先、補充紀錄等寫入算已完成、課程店 LINE 帳號可用按鈕、同一顧客多個未結案件一併接手／交還、與後台同時存檔時條件寫入不覆蓋（整筆回滾記為過時）。
+- 未完成／需決策：店長未收到通知直接聊天的補強入口；六色汗選單重複回覆的處理方式；正式 LINE 真機驗收按鈕。LINE Marketplace Chat control 不提供人工聊天訊號，不列入依賴。
+- 授權：未合併、未部署；P3-1 維持暫停。

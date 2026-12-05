@@ -273,6 +273,38 @@ export async function runHumanSupportFinalReminders(now = new Date()): Promise<H
   return result;
 }
 
+/**
+ * Opens the one human support case for a customer (the same records the flow's 「真人客服」 leaves): a cancelled
+ * conversation on the store's live flow plus its support lead. Call inside a transaction holding the per-customer
+ * lock `store-ai-human-support:${storeId}:${senderIdHash}` after checking no case is open. Null: no live flow.
+ */
+export async function createHumanSupportCase(tx: Prisma.TransactionClient, input: {
+  storeId: string; provider: Prisma.DigitalButlerConversationUncheckedCreateInput["provider"]; channelAccountId: string; senderId: string; senderIdHash: string;
+  lead?: Omit<Prisma.DigitalButlerLeadUncheckedCreateInput, "storeId" | "flowId" | "conversationId" | "completionActionKey" | "submittedAnswers">;
+}): Promise<{ conversationId: string; leadId: string } | null> {
+  const flow = await tx.storeDigitalButlerFlow.findFirst({
+    where: { storeId: input.storeId, enabled: true, status: "PUBLISHED", currentPublishedVersionId: { not: null } },
+    orderBy: { updatedAt: "desc" }, select: { id: true, currentPublishedVersionId: true },
+  });
+  if (!flow?.currentPublishedVersionId) return null;
+  // The state the flow leaves when a customer chooses a person: a cancelled conversation.
+  const sender = encryptDigitalButlerValue(input.senderId);
+  const now = new Date();
+  const conversation = await tx.digitalButlerConversation.create({ data: {
+    storeId: input.storeId, flowId: flow.id, flowVersionId: flow.currentPublishedVersionId, provider: input.provider,
+    channelAccountId: input.channelAccountId, senderIdHash: input.senderIdHash,
+    senderIdCiphertext: Uint8Array.from(sender.ciphertext), senderIdIv: Uint8Array.from(sender.iv),
+    senderIdAuthTag: Uint8Array.from(sender.authTag), senderIdKeyVersion: sender.keyVersion,
+    status: "CANCELLED", cancelledAt: now, expiresAt: now, currentStepKey: null,
+  }, select: { id: true } });
+  const lead = await tx.digitalButlerLead.create({ data: {
+    customerReference: `客服-${input.senderIdHash.slice(0, 8)}`, ...input.lead,
+    storeId: input.storeId, flowId: flow.id, conversationId: conversation.id, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
+    submittedAnswers: { requestType: "HUMAN_SUPPORT", provider: input.provider },
+  }, select: { id: true } });
+  return { conversationId: conversation.id, leadId: lead.id };
+}
+
 export type StoreAiHumanSupportOutcome = "OPENED" | "ALREADY_OPEN" | "NO_SUPPORT_CHANNEL" | "FAILED";
 
 /**
@@ -310,27 +342,9 @@ export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTex
         await tx.digitalButlerLead.update({ where: { id: existing.id }, data: message() });
         return null;
       }
-      const flow = await tx.storeDigitalButlerFlow.findFirst({
-        where: { storeId: input.storeId, enabled: true, status: "PUBLISHED", currentPublishedVersionId: { not: null } },
-        orderBy: { updatedAt: "desc" }, select: { id: true, currentPublishedVersionId: true },
-      });
-      if (!flow?.currentPublishedVersionId) return "NO_SUPPORT_CHANNEL" as const;
-      // The state the flow leaves when a customer chooses a person: a cancelled conversation.
-      const sender = encryptDigitalButlerValue(input.senderId);
-      const now = new Date();
-      const conversation = await tx.digitalButlerConversation.create({ data: {
-        storeId: input.storeId, flowId: flow.id, flowVersionId: flow.currentPublishedVersionId, provider: input.provider,
-        channelAccountId: input.channelAccountId, senderIdHash,
-        senderIdCiphertext: Uint8Array.from(sender.ciphertext), senderIdIv: Uint8Array.from(sender.iv),
-        senderIdAuthTag: Uint8Array.from(sender.authTag), senderIdKeyVersion: sender.keyVersion,
-        status: "CANCELLED", cancelledAt: now, expiresAt: now, currentStepKey: null,
-      }, select: { id: true } });
-      await tx.digitalButlerLead.create({ data: {
-        storeId: input.storeId, flowId: flow.id, conversationId: conversation.id, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
-        submittedAnswers: { requestType: "HUMAN_SUPPORT", provider: input.provider },
-        customerReference: `客服-${senderIdHash.slice(0, 8)}`, ...message(),
-      } });
-      return conversation.id;
+      const created = await createHumanSupportCase(tx, { storeId: input.storeId, provider: input.provider,
+        channelAccountId: input.channelAccountId, senderId: input.senderId, senderIdHash, lead: message() });
+      return created ? created.conversationId : "NO_SUPPORT_CHANNEL" as const;
     });
     if (opened === null) return "ALREADY_OPEN";
     if (opened === "NO_SUPPORT_CHANNEL") return "NO_SUPPORT_CHANNEL";
