@@ -303,6 +303,7 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, destina
           },
           destination,
           event.source?.type,
+          event.message.quotedMessageId,
         );
       } else if (event.message?.type === "image" && event.message.id) {
         await handleImageMessage(lineUserId, storeId, event, destination);
@@ -396,6 +397,8 @@ async function handleTextMessage(
   eventIdentity?: Parameters<typeof lineWebhookEventKey>[0],
   verifiedDestination?: string,
   sourceType?: string,
+  /** The message the customer quoted (LINE quote reply), if any. */
+  quotedMessageId?: string,
 ) {
   console.log("[LINE] Text message received", { userId: maskLineUserId(lineUserId), storeId, textLength: text.length });
 
@@ -563,7 +566,8 @@ async function handleTextMessage(
         const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
         const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId: eventIdentity.webhookEventId, sourceType,
           pendingQuestion: result?.outcome === "DEFERRED_TO_AI" ? result.pendingQuestion : undefined,
-          channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()) } });
+          channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()),
+            ...(quotedMessageId ? { quotedMessageId } : {}) } });
         if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
         // The flow handed this message over but the AI did not answer (error, a race with a gate; a limit replies itself):
         // the flow's own reply is sent instead, so the customer is never left without a response.
@@ -1068,5 +1072,5 @@ interface LineWebhookEvent {
   webhookEventId?: string;
   timestamp?: number;
   deliveryContext?: { isRedelivery?: boolean };
-  message?: { type: string; id?: string; text?: string; contentProvider?: { type?: string } };
+  message?: { type: string; id?: string; text?: string; quotedMessageId?: string; contentProvider?: { type?: string } };
 }

@@ -24,6 +24,8 @@ import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
 import { actionsAfter, recentStoreActionsForCustomer, storeActionSources } from "./store-ai-store-actions";
+import { addHeld, conversationContextSources, HELD_RETENTION_MS, keepHeld, minutesSinceSupportEnded, quotedMessageSource,
+  type HeldMessage } from "./store-ai-conversation-context";
 import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
@@ -47,7 +49,8 @@ export function storeAiLineDailyLimit(env: BrandAiEnv) {
   return value && /^[1-9]\d{0,4}$/.test(value) ? Number(value) : 300;
 }
 
-type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number };
+/** held: this customer's messages while a person held the conversation (the AI did not answer them). */
+type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number; held?: HeldMessage[] };
 
 /** Per store and LINE user, keyed with that store's own channel secret; the userId is never stored. */
 export function storeAiScopeKey(storeId: string, lineUserId: string) {
@@ -154,7 +157,7 @@ export async function handleStoreAiLineText(input: {
   /** LINE event source type; only one-to-one chats ("user") are served. */
   sourceType?: string;
   /** The LINE event identity, so the AI can hand this customer to a person through the existing support case. */
-  channel?: { channelAccountId: string; messageId: string; occurredAt: Date };
+  channel?: { channelAccountId: string; messageId: string; occurredAt: Date; quotedMessageId?: string };
   handoff?: typeof openHumanSupportFromStoreAi;
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
@@ -188,15 +191,19 @@ export async function handleStoreAiLineText(input: {
   const live = row && row.expiresAt > new Date() ? row : null;
   const state: State = (live?.state as State | undefined) ?? { recent: [], session: { turn: 0 }, turns: 0 };
 
-  // A customer with a human stays with the human; their new message restarts the idle timer.
-  if (await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)) {
-    const held: State = { ...state, recent: [], lastCustomerAt: Date.now() };
-    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000));
+  // A customer with a human stays with the human; their new message restarts the idle timer and is kept (unanswered),
+  // so the AI knows what was said once the conversation is back. No task or notice is added per message.
+  const keepWithHuman = async () => {
+    const held: State = { ...state, recent: [], lastCustomerAt: Date.now(), held: addHeld(state.held, input.image ? "（傳來一張圖片）" : text) };
+    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000, HELD_RETENTION_MS));
     await database.storeAiConversation.upsert({
       where: { scopeKey },
       create: { scopeKey, storeId, state: held, expiresAt },
       update: { state: held, expiresAt, revision: { increment: 1 } },
     }).catch(() => undefined);
+  };
+  if (await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)) {
+    await keepWithHuman();
     return "HUMAN_HANDOFF";
   }
 
@@ -256,6 +263,15 @@ export async function handleStoreAiLineText(input: {
   const storeActions = customer
     ? await recentStoreActionsForCustomer({ storeId, customerId: customer.id, database }).catch(() => [])
     : [];
+  // Context awareness (AI Core): reliable facts (a quote of the AI's own reply, a support case staff just ended) apart from
+  // clues (a quote of another message, messages kept while a person held the conversation, back-office actions).
+  // Each read fails closed: on any error that item is simply not told.
+  const heldMessages = keepHeld(state.held);
+  const contextSources = conversationContextSources({
+    quoted: channel?.quotedMessageId ? await quotedMessageSource(storeId, channel.quotedMessageId, database).catch(() => null) : null,
+    supportEndedMinutesAgo: await minutesSinceSupportEnded(storeId, lineUserId, database).catch(() => null),
+    held: heldMessages, storeActions: storeActions.length > 0,
+  });
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
     name: "relay_customer_request",
@@ -284,14 +300,14 @@ export async function handleStoreAiLineText(input: {
         : { ...out, note: out.error === "TOO_MANY_OPEN_REQUESTS" ? "這位顧客已有多筆需求待門市處理，請說明門市會先處理" : "暫時無法記錄，請建議顧客直接聯繫門市" }) };
     },
   });
-  const contextSources = [
+  contextSources.push(...[
     ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
       text: describeCustomerRequestsWithActions(openRequests, doneRequests,
         (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text)) }] : []),
     ...storeActionSources(storeActions),
     ...lineGuidanceSources(guidance, text),
     ...pendingQuestionSources(input.pendingQuestion),
-  ];
+  ]);
 
   // LINE's native loading animation starts only once the AI has claimed this event (not a duplicate, within
   // limits), before knowledge, tools and the model; it never delays or blocks the answer (AI Core interaction rule).
@@ -385,12 +401,7 @@ export async function handleStoreAiLineText(input: {
       data: { outcome: "HELD", diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
         heldBeforeSend: true, verifiedCustomer: Boolean(customer) } },
     }).catch(() => undefined);
-    const held: State = { ...state, recent: [], lastCustomerAt: Date.now() };
-    await database.storeAiConversation.upsert({
-      where: { scopeKey },
-      create: { scopeKey, storeId, state: held, expiresAt: new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000)) },
-      update: { state: held, expiresAt: new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000)), revision: { increment: 1 } },
-    }).catch(() => undefined);
+    await keepWithHuman();
     return "HUMAN_HANDOFF";
   }
   // AI conversation is LINE native text, like the brand AI; never the system Flex card.
@@ -398,7 +409,9 @@ export async function handleStoreAiLineText(input: {
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-      ...(waited ? {} : { delivered: sent.success }), verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
+      ...(waited ? {} : { delivered: sent.success }),
+      // LINE's ids of the delivered AI reply (no content), so the customer's later quote of it is recognised.
+      ...("sentMessageIds" in sent && sent.sentMessageIds?.length ? { sentMessageIds: sent.sentMessageIds } : {}), verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
       ...(takenOver ? { takenOverAfterWork: true } : {}),
       loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },
   }).catch(() => undefined);
@@ -413,8 +426,11 @@ export async function handleStoreAiLineText(input: {
         ...(waited ? [] : [{ speaker: "assistant" as const, text: (image ? customerImageReplyTurnText(imageKind) : result.text).slice(0, TURN_CHARS) }])].slice(-MAX_TURNS),
       session: state.session,
       turns: state.turns + 1,
+      // Messages kept while a person held the conversation stay known until the AI has replied after the return; the row
+      // lives as long as the newest one (each message is still dropped after its own 12 hours, Codex P2).
+      ...(waited && heldMessages.length ? { held: heldMessages } : {}),
     };
-    const expiresAt = new Date(Date.now() + STATE_TTL_MS);
+    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
     if (!live) {
       await database.storeAiConversation.upsert({
         where: { scopeKey },
