@@ -1790,6 +1790,32 @@ it.skipIf(!enabled)("ownership: the AI's own handover in this turn does not hold
   expect(await openCases()).toEqual([expect.objectContaining({ status: "NEW" })]);
 });
 
+it.skipIf(!enabled)("ownership: after its own handover the AI still stops writing once a manager takes over (Codex P2)", async () => {
+  await ownershipStore();
+  const relay = (summary: string) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
+    name: "relay_customer_request", call_id: `c-${summary}`, arguments: JSON.stringify({ category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId: null }) }] });
+  const handover = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
+    name: "request_human_support", call_id: "c-h", arguments: "{}" }] });
+  const run = (transport: ReturnType<typeof vi.fn<typeof fetch>>, messageId: string) => handleStoreAiLineText({ storeId: STORE, lineUserId: CUSTOMER,
+    text: "請店長聯繫我，也幫我轉達想改時間", replyToken: "rt", webhookEventId: `evt-${++event}`, sourceType: "user", env, transport,
+    reply: reply as never, notify: notify as never, channel: { channelAccountId: "dest", messageId, occurredAt: new Date() } });
+  // Nobody acts on the case: the write after its own handover runs.
+  const free = vi.fn<typeof fetch>().mockResolvedValueOnce(handover()).mockResolvedValueOnce(relay("想改時間"))
+    .mockResolvedValueOnce(message("已轉給門市，也已轉達改時間。", ["tool-human-support"]));
+  expect(await run(free, "m-free")).toBe("REPLIED");
+  expect(await prisma.storeCustomerRequest.count()).toBe(1);
+  // The manager taps 我來回覆 after the handover, while the model is still working: the next write does not run,
+  // and the handover confirmation still reaches the customer.
+  await prisma.digitalButlerLead.updateMany({ where: { storeId: STORE }, data: { status: "PAUSED" } });
+  const taken = vi.fn<typeof fetch>().mockResolvedValueOnce(handover())
+    .mockImplementationOnce(async () => { await tap("take"); return relay("想改到週六"); })
+    .mockResolvedValueOnce(message("已轉給門市，店長會盡快聯繫您。", ["tool-human-support"]));
+  expect(await run(taken, "m-taken")).toBe("REPLIED");
+  expect(scriptedToolOutputs(taken)[1]).toMatchObject({ executed: false, error: "HUMAN_TOOK_OVER" });
+  expect(await prisma.storeCustomerRequest.count()).toBe(1);
+  expect(replies.at(-1)!.text).toContain("已轉給門市");
+});
+
 it.skipIf(!enabled)("ownership: buttons ride only on notices of a store whose AI answers LINE", async () => {
   await ownershipStore();
   const { ownershipButtonsFor } = await import("@/server/services/ai-conversation-ownership");

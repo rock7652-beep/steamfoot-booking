@@ -111,6 +111,16 @@ export async function humanSupportHold(
   return idle(Math.max(lead.updatedAt.getTime(), lead.lastContactedAt?.getTime() ?? 0));
 }
 
+/** A fingerprint of this customer's open support cases (which, their status, last change and contact). */
+async function openSupportCaseState(storeId: string, lineUserId: string, database = prisma): Promise<string> {
+  const cases = await database.digitalButlerLead.findMany({
+    where: { storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: { in: [...OPEN_SUPPORT] },
+      conversation: { provider: "LINE", senderIdHash: hashDigitalButlerSensitiveValue(lineUserId) } },
+    orderBy: { id: "asc" }, select: { id: true, status: true, assignedStaffId: true, updatedAt: true, lastContactedAt: true },
+  });
+  return JSON.stringify(cases);
+}
+
 /**
  * Whether the store AI would actually take this message now (the same checks handleStoreAiLineText applies before
  * calling the model): one-to-one chat, message size, every store gate, the customer's turn limit and no human
@@ -208,6 +218,9 @@ export async function handleStoreAiLineText(input: {
   const handoff = input.handoff ?? openHumanSupportFromStoreAi;
   // This turn's own handover: the case it just opened is not someone else taking the conversation over.
   let ownHandoff = false;
+  // The customer's open cases as this turn's handover left them: any change after it is a person acting (我來回覆,
+  // back office). Unknown (null) when it could not be read, which counts as changed (fail closed).
+  let ownHandoffCases: string | null = null;
   const channelTools: AiDialogueTool[] = channel ? [{
     name: "request_human_support",
     description: "把這段對話交給門市真人接手：只在顧客明確要求真人、店長或專人與他對話時使用。會建立真人客服待辦並通知門市，之後由門市人員接手這位顧客的對話，你暫停回覆。只是要門市處理一件事（活動報名、特殊需求、退費、客訴等），即使顧客不滿，只要沒有明確要求真人、店長或專人和他對話，就改用「轉達顧客需求」工具，你繼續服務；退費或客訴本身不是轉接理由。不需要是會員或有預約。",
@@ -226,7 +239,7 @@ export async function handleStoreAiLineText(input: {
           ? { handedOver: false, requestRecorded: true, alreadyRecorded: relayed.alreadyRecorded === true, note: "已轉給門市人員，門市會再與顧客聯繫；目前仍由你回覆" }
           : { handedOver: false, reason: "暫時無法轉接，請提供門市電話" }) };
       }
-      if (outcome === "OPENED" || outcome === "ALREADY_OPEN") ownHandoff = true;
+      if (outcome === "OPENED" || outcome === "ALREADY_OPEN") { ownHandoff = true; ownHandoffCases = await openSupportCaseState(storeId, lineUserId, database).catch(() => null); }
       return { text: JSON.stringify(outcome === "OPENED" || outcome === "ALREADY_OPEN"
         ? { handedOver: true, alreadyWaiting: outcome === "ALREADY_OPEN", note: "門市人員會接手這段對話；這則仍由你告知顧客已轉接" }
         : { handedOver: false, reason: outcome === "NO_SUPPORT_CHANNEL" ? "門市尚未開放線上真人客服，請提供門市電話或營業時間" : "暫時無法轉接，請提供門市電話" }) };
@@ -316,8 +329,11 @@ export async function handleStoreAiLineText(input: {
       channelTools, contextSources,
       // Ownership is re-checked right before every write (AI Core beforeOperation): a person who took over while the
       // model was working stops it; on any error the write does not run (fail closed).
+      // After this turn's own handover the case it opened does not stop it, but a person acting on the case since then
+      // (我來回覆, a back-office change) still does (Codex P2).
       beforeOperation: async () => ownHandoff
-        || !(await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)),
+        ? ownHandoffCases !== null && ownHandoffCases === await openSupportCaseState(storeId, lineUserId, database)
+        : !(await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)),
       storeId, module: aiModule, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
