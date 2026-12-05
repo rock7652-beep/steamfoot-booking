@@ -103,7 +103,7 @@ describe("POST /api/liff/provider-bridge", () => {
 
   // 2026-12-05: a member whose hop failed once is not held out for a day (that would send them to store review).
   it("stops re-hopping for a day only when the fresh central login shows no member", async () => {
-    const tries = (res: Response) => (res.headers.get("set-cookie") ?? "").split(", ").filter(c => c.startsWith("sf_pbridge_try="));
+    const tries = (res: Response) => (res.headers.get("set-cookie") ?? "").split(", ").filter(c => c.startsWith("sf_pbridge_wait="));
     mockCustomer.mockResolvedValueOnce(null);
     expect(tries(await post(withPending()))).toEqual([expect.stringContaining("Max-Age=86400")]);
     mockVerify.mockResolvedValueOnce({ lineUserId: CENTRAL, channelId: "2010761154", issuedAt: nowSec() - 30 * 60 });

@@ -146,14 +146,16 @@ describe("POST /api/liff/exchange", () => {
       expect(mockOfferBridge).toHaveBeenCalledWith(STORE.id, LINE_USER_ID);
       expect(await res.json()).toMatchObject({ status: "need_onboarding", providerBridgeUrl: "https://liff.line.me/2010761154-duGBs1Ng/provider-join" });
       const setCookie = res.headers.get("set-cookie")!;
-      expect(setCookie).toMatch(/sf_pbridge_try=1; Path=\/; Max-Age=600;/); // one hop at a time, retried later
+      expect(setCookie).toMatch(/sf_pbridge_wait=1; Path=\/; Max-Age=600;/); // one hop at a time, retried later
       const pending = /sf_pbridge_pending=([^;]+)/.exec(setCookie)![1];
       expect(readProviderBridgePending(pending, STORE.id)).toMatchObject({ providerSub: LINE_USER_ID });
       expect(mockProviderLink).not.toHaveBeenCalled();
       // The store-Provider Login id is marked as such wherever it may be added to a member.
       expect(mockNotificationActivation).toHaveBeenCalledWith(expect.objectContaining({ accountScope: "store-provider:2005377483" }));
-      // Already tried (24h): no second hop. Not a member's LINE: never a hop.
-      expect(await (await POST(req("sf_pbridge_try=1"))).json()).not.toHaveProperty("providerBridgeUrl");
+      // Already tried: no second hop. Not a member's LINE: never a hop.
+      expect(await (await POST(req("sf_pbridge_wait=1"))).json()).not.toHaveProperty("providerBridgeUrl");
+      // Regression 2026-12-05 (iPhone acceptance): the old 24h marker left by earlier code no longer blocks the hop.
+      expect(await (await POST(req("sf_pbridge_try=1"))).json()).toHaveProperty("providerBridgeUrl");
       mockOfferBridge.mockResolvedValueOnce(false);
       expect(await (await POST(req())).json()).not.toHaveProperty("providerBridgeUrl");
       // A cached (not fresh) token never starts a hop.
@@ -165,7 +167,7 @@ describe("POST /api/liff/exchange", () => {
       mockResolveCustomer.mockReset();
       mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "member-user", name: "會員" });
       mockProviderLink.mockResolvedValueOnce("linked");
-      res = await POST(req(`sf_pbridge_proof=${proof}; sf_pbridge_try=1`));
+      res = await POST(req(`sf_pbridge_proof=${proof}; sf_pbridge_wait=1`));
       expect(await res.json()).toMatchObject({ status: "session_created" });
       expect(mockProviderLink).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, channelId: "2011147985",
         providerId: "2005377483", proofUserId: "member-user" });
