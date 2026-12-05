@@ -64,8 +64,8 @@ export type ManagerPreferences = Record<ManagerPreferenceKey, boolean>;
 /** storeAi: 美業 stores with the store AI (P4-1) also get human-support and customer-request notices, which only the
  * store AI creates there. */
 export function managerNotificationOptions(course = false, beauty = false, managerReport = false, storeAi = false) {
-  return MANAGER_NOTIFICATION_OPTIONS.filter(option => option.key !== "managerReport" || (managerReport && !beauty))
-    .filter(option => !beauty || ["sameDay", "trial", "payment", "incomplete", "digest", ...(storeAi ? ["support"] : [])].includes(option.key)).filter(option => !course || (option.key !== "trial" && option.key !== "vip")).map(option => {
+  return MANAGER_NOTIFICATION_OPTIONS.filter(option => option.key !== "managerReport" || managerReport)
+    .filter(option => !beauty || ["sameDay", "trial", "payment", "incomplete", "digest", ...(storeAi ? ["support"] : []), ...(managerReport ? ["managerReport"] : [])].includes(option.key)).filter(option => !course || (option.key !== "trial" && option.key !== "vip")).map(option => {
     if (beauty && option.key === "incomplete") return { ...option, description: "實際服務結束一小時後仍未完成才提醒，不會自動扣次或完成服務。" };
     if (beauty && option.key === "digest") return { ...option, description: "每天上午 9 點，有待核帳方案或昨日未完成服務才通知。" };
     if (!course) return option;

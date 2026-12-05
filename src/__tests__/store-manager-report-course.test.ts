@@ -8,7 +8,10 @@ vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: m.feature, getStoreFeatu
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: m.module }));
 vi.mock("@/server/services/ai-butler-settings", () => ({ readAiButlerSettings: m.settings }));
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: m.slots }));
+const serving = vi.hoisted(() => ({ beauty: true }));
+vi.mock("@/server/services/store-ai-module", () => ({ storeAiModuleServing: async () => serving.beauty }));
 vi.mock("@/server/queries/course-home", () => ({ getCourseHomeToday: m.today, getCourseReceiptTotals: m.receipts, getCourseCareCounts: m.care }));
+import { FEATURES } from "@/lib/feature-flags";
 import { buildStoreManagerReport, formatStoreManagerReport, redactStoreManagerReport, staffReportView, storeManagerReportEnabled,
   type StoreManagerReport } from "@/server/services/store-manager-report";
 import { courseReportMetrics } from "@/server/services/course-manager-report-metrics";
@@ -104,7 +107,7 @@ describe("course metrics come from the course home services", () => {
 });
 
 describe("who gets a course report", () => {
-  it("course stores need store AI and the LINE reminder feature; 美業 has none (P4)", async () => {
+  it("course and 美業 stores need store AI and the LINE reminder feature; 美業 also its module open (P4-3)", async () => {
     m.module.mockResolvedValue("course");
     expect(await storeManagerReportEnabled("s")).toBe(true);
     m.feature.mockImplementation(async (_s: string, f: string) => f !== "line_reminder");
@@ -114,6 +117,13 @@ describe("who gets a course report", () => {
     expect(await storeManagerReportEnabled("s")).toBe(false);
     m.module.mockResolvedValue("beauty");
     m.settings.mockResolvedValue({ settings: { enabled: true } });
+    expect(await storeManagerReportEnabled("s")).toBe(true);
+    m.feature.mockImplementation(async (_s: string, f: string) => f !== "line_reminder");
+    expect(await storeManagerReportEnabled("s")).toBe(false);
+    m.feature.mockResolvedValue(true);
+    serving.beauty = false;
+    try { expect(await storeManagerReportEnabled("s")).toBe(false); } finally { serving.beauty = true; }
+    m.module.mockResolvedValue("spa");
     expect(await storeManagerReportEnabled("s")).toBe(false);
   });
 
@@ -126,5 +136,42 @@ describe("who gets a course report", () => {
     expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
     m.presentation.mockResolvedValue("ENABLED");
     expect((await staffReportView("s", { id: "o", role: "OWNER" }, async (_r, _s, code) => code !== "customer.read")).plans).toBe(false);
+  });
+
+  it("美業 plan data also needs the 美業 dashboard's plan access: wallet.read with 方案管理 and 顧客管理 (P4-3)", async () => {
+    m.module.mockResolvedValue("beauty");
+    m.presentation.mockResolvedValue("ENABLED");
+    m.feature.mockResolvedValue(true);
+    const all = async () => true;
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(true);
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, async (_r, _s, code) => code !== "wallet.read")).plans).toBe(false);
+    m.feature.mockImplementation(async (_s: string, key: string) => key !== FEATURES.PLAN_MANAGEMENT);
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
+    // 顧客管理 hidden or locked while 顧客經營 and 方案管理 stay on: the dashboard shows no plans, so neither does the report.
+    m.feature.mockImplementation(async (_s: string, key: string) => key !== FEATURES.CUSTOMER_MANAGEMENT);
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
+    m.feature.mockResolvedValue(true);
+    m.presentation.mockResolvedValue("DISABLED");
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
+  });
+});
+
+// P4-3: a 美業 store's report: the shared layout in 服務 wording, its 顧客關懷 count and visibility.
+describe("美業 store report", () => {
+  const beauty: StoreManagerReport = { ...course, module: "beauty", yesterday: { date: "2026-12-04", revenue: 8600, visits: 5, day: "unknown" },
+    today: { date: "2026-12-05", bookings: 6, people: 6, nextOpenSlots: [], closed: false }, expiringPlans: { count: 2, items: [], days: 14 } };
+  it("says 服務 and 預約 (no class or open-slot line), and points expiring plans to booking a service", () => {
+    const lines = formatStoreManagerReport(beauty, ALL);
+    expect(lines).toEqual(expect.arrayContaining(["營收 NT$8,600｜服務 5 人次", "預約 6 筆（6 人）", "・2 位會員方案 14 天內到期",
+      "→ 至顧客關懷查看名單，聯繫會員安排服務或續購"]));
+    expect(lines.join("\n")).not.toMatch(/課堂|出席|上課|可預約 \d+ 個時段|公休/);
+  });
+  it("plan data follows the 美業 care card's visibility, like a course store", async () => {
+    m.module.mockResolvedValue("beauty");
+    m.presentation.mockResolvedValue("ENABLED");
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, async () => true)).plans).toBe(true);
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, async (_r, _s, code) => code !== "customer.read")).plans).toBe(false);
+    m.presentation.mockResolvedValue("DISABLED");
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, async () => true)).plans).toBe(false);
   });
 });

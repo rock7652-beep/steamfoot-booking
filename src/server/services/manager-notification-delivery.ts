@@ -132,7 +132,7 @@ export async function deliverManagerNotification(input: {
     const scope = await prisma.store.findUnique({where:{id:input.storeId},select:{industryModule:true}});
     const beauty = scope?.industryModule === "BEAUTY";
     // 美業 human-support and customer-request notices come only from the store AI (P4-1), so they are deliverable there.
-    if (beauty && !managerNotificationOptions(false,true,false,true).some(option=>option.key===key)) return {status:"skipped",reason:"delivery_disabled"};
+    if (beauty && !managerNotificationOptions(false,true,true,true).some(option=>option.key===key)) return {status:"skipped",reason:"delivery_disabled"};
     const allowed = async () => {
       if (beauty) {
         const { beautyManagerDeliveryAllowed } = await import("@/server/beauty/manager-notifications");
