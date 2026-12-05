@@ -169,6 +169,9 @@ it.skipIf(!enabled)("keeps the confirmation key after an uncertain failure, so t
   spy.mockRestore();
   expect(toolResult(first)).toMatchObject({ executed: false, error: "service_unavailable" });
   expect(await prisma.booking.count()).toBe(1);
+  // The booking did commit: the reason given to the model says unconfirmed, never 「無法建立」 (bench5 real-model case).
+  expect(toolResult(first).reason).toMatch(/無法確認這筆預約是否已建立/);
+  expect(toolResult(first).reason).not.toMatch(/無法建立預約|尚未/);
 
   const retry = toolTurn("book_appointment", { date: DAY, time: "15:00", people: 1, confirm: true }, "已為您預約。");
   await turn(session, retry, "好");

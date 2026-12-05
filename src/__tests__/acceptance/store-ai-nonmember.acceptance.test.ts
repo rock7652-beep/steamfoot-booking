@@ -114,7 +114,7 @@ async function seed() {
   await prisma.store.update({ where: { id: STORE }, data: { managerRecipientsMigrated: true } });
   // Another member with bookings, to prove a stranger can never see member data.
   await prisma.user.create({ data: { id: "member-u", email: "member@acceptance.invalid", name: "王小明", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "member", storeId: STORE, name: "王小明", phone: "0912000111", userId: "member-u", lineUserId: "Uisolated-member", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "member", storeId: STORE, name: "王小明", phone: "0912000111", userId: "member-u", lineUserId: "Uisolated-member", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.booking.create({ data: { id: "member-booking", customerId: "member", storeId: STORE, bookingDate: new Date(Date.UTC(2026, 11, 2)), slotTime: "16:00", people: 2 } });
 }
 
@@ -178,7 +178,7 @@ it.skipIf(!enabled || phase !== "member")("phase member: within 12 hours, one of
   const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
   const plan = await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } });
   await prisma.user.create({ data: { id: "tester-u", email: "tester@acceptance.invalid", name: "測試會員", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "tester", storeId: STORE, name: "測試會員", phone: "0912000222", userId: "tester-u", lineUserId: "Uisolated-tester", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "tester", storeId: STORE, name: "測試會員", phone: "0912000222", userId: "tester-u", lineUserId: "Uisolated-tester", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.customerPlanWallet.create({ data: { id: "tester-wallet", customerId: "tester", storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10, remainingSessions: 10, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
   await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: "tester-wallet", sessionNo: i + 1 })) });
   await prisma.booking.create({ data: { id: "tester-today", customerId: "tester", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(toLocalDateStr()), slotTime: "16:00", people: 2,
@@ -468,7 +468,7 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].include
   // A verified member with a 10-session plan and one booking (next Tuesday 16:00, one person).
   const plan = await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } });
   await prisma.user.create({ data: { id: "bench-u", email: "bench@acceptance.invalid", name: "評測會員", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "bench", storeId: STORE, name: "評測會員", phone: "0912000333", userId: "bench-u", lineUserId: "U-bench-member", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "bench", storeId: STORE, name: "評測會員", phone: "0912000333", userId: "bench-u", lineUserId: "U-bench-member", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.customerPlanWallet.create({ data: { id: "bench-wallet", customerId: "bench", storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10, remainingSessions: 10, startDate: parseTaiwanDateToDbDate(today) } });
   await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: "bench-wallet", sessionNo: i + 1 })) });
   await prisma.booking.create({ data: { id: "bench-booking", customerId: "bench", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(tue), slotTime: "16:00", people: 1,
@@ -478,7 +478,7 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5"].include
 
   // bench2: a second verified member with a booking next Wednesday 15:00 (one person), for cancellation.
   await prisma.user.create({ data: { id: "bench2-u", email: "bench2@acceptance.invalid", name: "評測會員二", role: "CUSTOMER" } });
-  await prisma.customer.create({ data: { id: "bench2", storeId: STORE, name: "評測會員二", phone: "0912000444", userId: "bench2-u", lineUserId: "U-bench2-member", lineLinkStatus: "LINKED" } });
+  await prisma.customer.create({ data: { id: "bench2", storeId: STORE, name: "評測會員二", phone: "0912000444", userId: "bench2-u", lineUserId: "U-bench2-member", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
   await prisma.customerPlanWallet.create({ data: { id: "bench2-wallet", customerId: "bench2", storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10, remainingSessions: 7, startDate: parseTaiwanDateToDbDate(today) } });
   await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: "bench2-wallet", sessionNo: i + 1, ...(i < 3 ? { status: "COMPLETED" as const } : {}) })) });
   await prisma.booking.create({ data: { id: "bench2-booking", customerId: "bench2", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(wed), slotTime: "15:00", people: 1,
