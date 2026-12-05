@@ -66,8 +66,13 @@ const hhmm = (at: number) => new Date(at).toLocaleTimeString("zh-TW", { timeZone
 
 /** The context source for this turn, or nothing when there is no fact or clue to tell. */
 export function conversationContextSources(input: { quoted: "AI" | "OTHER" | null; supportEndedMinutesAgo: number | null;
-  held: HeldMessage[]; storeActions: boolean }) {
+  held: HeldMessage[]; storeActions: boolean; unanswered?: HeldMessage[] }) {
   const facts: string[] = [], clues: string[] = [], use: string[] = [];
+  if (input.unanswered?.length) {
+    facts.push(`顧客在這則之前傳的訊息，你沒有回覆：${input.unanswered.map((m) => `${hhmm(m.at)}「${m.text}」`).join("、")}。`);
+    clues.push("這段期間門市人員可能已在官方帳號後台回覆顧客；你看不到，也無法確認門市人員是否在線。");
+    use.push("這則像在延續你看不到的對話（回應你沒說過的話或提問、對某件事的反應、閒聊）時，顧客可能正在與門市人員對話，可 wait，不要插話；明確的新問題或需求、催問（例如「有人在嗎」「怎麼沒回」）、你沒回覆的那則仍需處理的需求，以及身體不適或安全疑慮，照常回應，不要因推測門市在處理而略過。");
+  }
   if (input.quoted === "AI") facts.push("顧客這則訊息引用了你先前在 LINE 發送的回覆。");
   if (input.quoted === "OTHER") {
     facts.push("顧客這則訊息引用的不是你發送的訊息。");
