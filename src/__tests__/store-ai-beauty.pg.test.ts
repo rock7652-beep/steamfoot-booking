@@ -502,3 +502,26 @@ it.skipIf(!enabled)("P4-2: a required 加購 is asked for, then booked with the 
   expect(row).toMatchObject({ customerId: "mem-a", status: "RESERVED", cardId: null, startsAt: at(D(3), "10:00") });
   expect(row.addOnItems).toEqual([expect.objectContaining({ id: "o-lav", name: "薰衣草精油", price: 200 })]);
 });
+
+it.skipIf(!enabled)("P4-2: a first trial is booked at its trial price without a plan, through the booking service's own trial rules", async () => {
+  await seed();
+  await policy({ cancelLeadMinutes: 60 });
+  const args = { date: D(3), time: "10:00", serviceName: "深層保濕臉部", technicianName: null, planId: null, addOnNames: null, firstTrial: true, confirm: true };
+  const t = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { ...args, serviceName: "肩頸舒壓" }, "c1"))
+    .mockImplementationOnce(call("book_appointment", args, "c2"))
+    .mockImplementationOnce(final("已預約首次體驗。", ["tool-booking-change"]));
+  expect(await send("U-beauty", "三天後十點想做臉部首次體驗", t)).toBe("REPLIED");
+  const [none, booked] = outputs(t);
+  expect(none).toEqual({ executed: false, error: "TRIAL_NOT_OFFERED", service: "肩頸舒壓" });
+  // The member holds a face plan, but a trial never uses one and is not asked to choose.
+  expect(booked).toMatchObject({ executed: true, service: "深層保濕臉部", firstTrial: true, price: "NT$990", payment: "首次體驗價，於門市付款" });
+  const row = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: booked.bookingId } });
+  expect(row).toMatchObject({ customerId: "mem-a", status: "RESERVED", cardId: null, isTrial: true, price: 990 });
+  // A second trial of the same service is refused by the booking service's eligibility check; nothing more is created.
+  const again = vi.fn<typeof fetch>().mockImplementationOnce(call("book_appointment", { ...args, time: "16:00" }, "c1"))
+    .mockImplementationOnce(final("首次體驗已預約過。", ["tool-booking-change"]));
+  expect(await send("U-beauty", "三天後四點也想體驗", again)).toBe("REPLIED");
+  expect(outputs(again)[0]).toMatchObject({ executed: false });
+  expect(await beautyPrisma.beautyAppointment.count({ where: { storeId: STORE, isTrial: true } })).toBe(1);
+});
