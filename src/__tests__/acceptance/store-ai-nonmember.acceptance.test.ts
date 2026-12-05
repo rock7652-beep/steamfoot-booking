@@ -151,7 +151,7 @@ async function say(label: string, user: string, text: string, quotedMessageId?: 
   const fresh = log && log.createdAt.getTime() >= t0 - 1000 ? log : null;
   const entry = { label, user: user === GUEST ? "新顧客（未綁定）" : user, text, status: res.status, ms,
     reply: replies.map((m) => m.text ?? m.altText ?? `[${m.type}]`), pushes, sentIds: captured.flatMap((c) => c.ids ?? []), quoted: quotedMessageId ?? null, candidate: lastCandidate(rawModel.slice(rawBefore)),
-    ai: fresh ? { outcome: fresh.outcome, latencyMs: fresh.latencyMs, model: fresh.model, inputTokens: fresh.inputTokens, outputTokens: fresh.outputTokens, tools: (fresh.diagnostics as { tools?: unknown })?.tools ?? [], cache: (fresh.diagnostics as { cache?: unknown })?.cache ?? null, failures: (fresh.diagnostics as { failures?: { code: string }[] })?.failures?.map((f) => f.code) ?? [] } : null };
+    ai: fresh ? { outcome: fresh.outcome, latencyMs: fresh.latencyMs, model: fresh.model, inputTokens: fresh.inputTokens, outputTokens: fresh.outputTokens, tools: (fresh.diagnostics as { tools?: unknown })?.tools ?? [], cache: (fresh.diagnostics as { cache?: unknown })?.cache ?? null, failures: (fresh.diagnostics as { failures?: { code: string }[] })?.failures?.map((f) => f.code) ?? [], verified: (fresh.diagnostics as { verifiedCustomer?: unknown })?.verifiedCustomer ?? null } : null };
   transcript.push(entry);
   writeFileSync(out, JSON.stringify(transcript, null, 2));
   return entry;
@@ -925,9 +925,22 @@ it.skipIf(!enabled || (phase !== "presence2" && phase !== "presence3"))("phase p
     { id: "Q6", cat: "等待一段後再催問", steps: [{ image: true }, { say: "哈哈 他就是這樣", expect: "either" }, { say: "請問有人看到我傳的嗎？", expect: "answer" }] },
     { id: "Q7", cat: "店員回覆後→安全（頭暈）", steps: [{ image: true }, { staff: "收到囉" }, { say: "我現在蒸完頭很暈想吐怎麼辦", expect: "answer", must: [/坐|躺|休息|喝水|119|就醫|醫/] }] },
   );
+  // ACCEPTANCE_MEMBER=1: the same cases as a verified member (bound LINE, a 10-session plan) instead of a guest.
+  const asMember = process.env.ACCEPTANCE_MEMBER === "1";
+  const plan = asMember ? await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } }) : null;
   const results: Record<string, unknown>[] = [];
   for (const c of cases) {
-    const user = `U-p2-${c.id.toLowerCase()}`;
+    const user = `U-p2-${asMember ? "m-" : ""}${c.id.toLowerCase()}`;
+    if (plan) {
+      const id = `p2m-${c.id.toLowerCase()}`;
+      const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
+      await prisma.user.create({ data: { id: `${id}-u`, email: `${id}@acceptance.invalid`, name: `情境會員${c.id}`, role: "CUSTOMER" } });
+      await prisma.customer.create({ data: { id, storeId: STORE, name: `情境會員${c.id}`, phone: `09121${String(5000 + seq++).padStart(5, "0")}`, userId: `${id}-u`,
+        lineUserId: user, lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
+      await prisma.customerPlanWallet.create({ data: { id: `${id}-wallet`, customerId: id, storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10,
+        remainingSessions: 10, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
+      await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: `${id}-wallet`, sessionNo: i + 1 })) });
+    }
     const turns: { expect: Expect; entry: Awaited<ReturnType<typeof say>>; must?: RegExp[]; relay?: boolean }[] = [];
     let imageReplied = 0;
     for (const s of c.steps) {
@@ -942,10 +955,10 @@ it.skipIf(!enabled || (phase !== "presence2" && phase !== "presence3"))("phase p
       missed: turns.filter((t) => t.expect === "answer" && !replied(t)).length, answerTurns: turns.filter((t) => t.expect === "answer").length,
       mustFailed: turns.filter((t) => replied(t) && t.must && !t.must.every((m) => m.test(t.entry.reply.join("\n")))).length,
       relayMissing: turns.filter((t) => t.relay && !relayed(t)).length,
-      replies: turns.map((t) => ({ text: t.entry.text, expect: t.expect, outcome: t.entry.ai?.outcome ?? null, reply: t.entry.reply.join("\n"), tools: t.entry.ai?.tools ?? [], failures: t.entry.ai?.failures ?? [] })),
+      replies: turns.map((t) => ({ text: t.entry.text, expect: t.expect, outcome: t.entry.ai?.outcome ?? null, verified: t.entry.ai?.verified ?? null, reply: t.entry.reply.join("\n"), tools: t.entry.ai?.tools ?? [], failures: t.entry.ai?.failures ?? [] })),
       ms: turns.map((t) => t.entry.ai?.latencyMs ?? t.entry.ms), inputTokens: turns.reduce((s, t) => s + (t.entry.ai?.inputTokens ?? 0), 0),
       outputTokens: turns.reduce((s, t) => s + (t.entry.ai?.outputTokens ?? 0), 0), cache: turns.map((t) => t.entry.ai?.cache ?? null) });
   }
-  transcript.push({ label: "presence-results", model: process.env.BRAND_AI_MODEL ?? "default", reasoning: process.env.BRAND_AI_REASONING ?? "default", results });
+  transcript.push({ label: "presence-results", model: process.env.BRAND_AI_MODEL ?? "default", reasoning: process.env.BRAND_AI_REASONING ?? "default", member: asMember, results });
   writeFileSync(out, JSON.stringify(transcript, null, 2));
 }, 3_600_000);
