@@ -7,7 +7,8 @@ import { settings as beautySettings } from "@/server/beauty/booking";
 import type { Prisma } from "../../../generated/beauty-client";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
-import { beautyUsableCards } from "./store-ai-beauty-tools";
+import { isBeautyServiceAddOnsEnabled } from "./add-on-access";
+import { BEAUTY_ADD_ON_PARAM, beautyAddOnChoice, beautyUsableCards } from "./store-ai-beauty-tools";
 import { storeAiConfirmation, storeAiRequestUuid, type StoreAiSession } from "./store-ai-operation";
 
 /**
@@ -79,18 +80,18 @@ export function storeAiBeautyBookingTools(input: {
       description: "幫本人預約一項美業服務（先用 get_beauty_available_times 確認時間）。technicianName 不指定為 null；planId 先帶 null，有多個方案可用時會回傳選項。",
       parameters: { type: "object", additionalProperties: false,
         properties: { ...dateTime, serviceName: { type: "string", description: "服務項目名稱" }, technicianName: { type: ["string", "null"] },
-          planId: { type: ["string", "null"] }, confirm: confirmParam },
-        required: ["date", "time", "serviceName", "technicianName", "planId", "confirm"] },
+          planId: { type: ["string", "null"] }, addOnNames: BEAUTY_ADD_ON_PARAM, confirm: confirmParam },
+        required: ["date", "time", "serviceName", "technicianName", "planId", "addOnNames", "confirm"] },
       sourceId: "tool-booking-change",
       run: async (args) => {
-        const { date, time, serviceName, technicianName, planId, confirm } = (args ?? {}) as Record<string, unknown>;
+        const { date, time, serviceName, technicianName, planId, addOnNames, confirm } = (args ?? {}) as Record<string, unknown>;
         const startsAt = startOf(date, time);
         if (!startsAt || typeof serviceName !== "string" || (technicianName !== null && technicianName !== undefined && typeof technicianName !== "string")
           || (planId !== null && planId !== undefined && (typeof planId !== "string" || !ID.test(planId))))
           return json({ executed: false, error: "INVALID_INPUT", reason: "需要台灣日期、整點或半點的時間與服務名稱" });
         if (!(await portalOpen())) return unavailable();
         const [services, techs, policy] = await Promise.all([
-          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, price: true, singlePriceConfigured: true } }),
+          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, price: true, singlePriceConfigured: true, addOnGroups: true } }),
           beauty.beautyTechnician.findMany({ where: { storeId, active: true }, select: { id: true, name: true, serviceIds: true } }),
           policyOf(),
         ]);
@@ -102,6 +103,9 @@ export function storeAiBeautyBookingTools(input: {
           return json({ executed: false, error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE", technicians: techs.filter((t) => t.serviceIds.includes(service.id)).map((t) => t.name) });
         const facts = { ...when(startsAt), service: service.name, technician: tech?.name ?? "不指定" };
         if (!policy.selfBooking) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行預約", facts);
+        const addOns = beautyAddOnChoice(await isBeautyServiceAddOnsEnabled(storeId) ? service.addOnGroups : [], addOnNames);
+        if (!addOns.ok) return json({ executed: false, ...facts, ...addOns.result });
+        const extra = addOns.names.length ? { addOns: addOns.names, ...(addOns.price ? { addOnPrice: ntd(addOns.price) } : {}) } : {};
         // Plans the member could use for this service at that time (the member portal's own rule, every matching plan
         // checked: not closed, covers the service, valid then, sessions left after those held). One is used; several, the member picks.
         const usable = await beautyUsableCards(beauty, storeId, customer.customerId, service.id, startsAt);
@@ -112,12 +116,13 @@ export function storeAiBeautyBookingTools(input: {
         // A service without a single-session price (charge rules) can only be booked with a plan, as in the member portal.
         if (!card && service.singlePriceConfigured === false)
           return relay("PLAN_REQUIRED", "此服務目前只能使用適用方案預約，本人沒有可用方案", facts);
-        const payment = card ? { plan: card.name } : { price: ntd(service.price), payment: "未使用方案，依服務價格於門市付款" };
+        const payment = card ? { plan: card.name, ...(addOns.price ? { payment: "加購費用於門市付款" } : {}) }
+          : { price: ntd(service.price + addOns.price), payment: "未使用方案，依服務價格於門市付款" };
         const consequence = consequenceOf(policy, startsAt, "預約");
-        const details = { date: facts.date, time: facts.time, people: 1, target: `${service.id}:${service.revision}:${tech?.id ?? "any"}:${card?.id ?? "pay"}:${consequence ?? "free"}` };
+        const details = { date: facts.date, time: facts.time, people: 1, target: `${service.id}:${service.revision}:${tech?.id ?? "any"}:${card?.id ?? "pay"}:${addOns.ids.join("+")}:${consequence ?? "free"}` };
         if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || !consequence)) {
           create.remember("CREATE", details);
-          const preview = { ...facts, ...payment };
+          const preview = { ...facts, ...extra, ...payment };
           return confirm === true && consequence ? askToConfirm(preview, consequence)
             : json({ executed: false, preview: true, ...preview, ...(consequence ? { consequence } : {}) });
         }
@@ -127,11 +132,11 @@ export function storeAiBeautyBookingTools(input: {
           requestKey: storeAiRequestUuid("store-ai-beauty-create", storeId, customer.customerId, facts.date, facts.time, details.target, pending.at),
           policyRevision: policy.revision, date: facts.date, time: facts.time,
           people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId: tech?.id ?? null, cardId: card?.id ?? null,
-            isTrial: false, addOnIds: [], notes: "" }] }));
+            isTrial: false, addOnIds: addOns.ids, notes: "" }] }));
         create.clear();
         if (!result.success) return refused(result.error, facts);
         const ids = (result.data as { ids?: string[] } | undefined)?.ids;
-        return json({ executed: true, bookingId: ids?.[0], ...facts, ...payment });
+        return json({ executed: true, bookingId: ids?.[0], ...facts, ...extra, ...payment });
       },
     });
   }

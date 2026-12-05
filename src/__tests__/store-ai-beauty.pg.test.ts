@@ -453,3 +453,23 @@ it.skipIf(!enabled)("P4-2: reschedule times leave the moved booking out, every u
   expect(outputs(unpriced)[0]).toMatchObject({ executed: false, error: "PLAN_REQUIRED", relayNeeded: true });
   expect(await beautyPrisma.beautyAppointment.count({ where: { storeId: STORE, startsAt: at(D(5), "11:00") } })).toBe(0);
 });
+
+it.skipIf(!enabled)("P4-2: a required 加購 is asked for, then booked with the member portal's own action and price", async () => {
+  await seed();
+  await policy({ cancelLeadMinutes: 60 });
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: FEATURES.BEAUTY_SERVICE_ADD_ONS, status: "ENABLED" } });
+  await beautyPrisma.beautyService.update({ where: { id: `svc-back-${STORE}` }, data: { addOnGroups: [
+    { id: "g-oil", title: "精油", required: true, multiple: false, options: [{ id: "o-lav", name: "薰衣草精油", price: 200, duration: 0, active: true }] }] } });
+  const args = { date: D(3), time: "10:00", serviceName: "肩頸舒壓", technicianName: null, planId: null, confirm: true };
+  const t = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { ...args, addOnNames: null }, "c1"))
+    .mockImplementationOnce(call("book_appointment", { ...args, addOnNames: ["薰衣草精油"] }, "c2"))
+    .mockImplementationOnce(final("已預約肩頸舒壓加薰衣草精油。", ["tool-booking-change"]));
+  expect(await send("U-beauty", "三天後十點肩頸舒壓，精油用薰衣草", t)).toBe("REPLIED");
+  const [ask, booked] = outputs(t);
+  expect(ask).toMatchObject({ executed: false, error: "ADD_ON_CHOICE_NEEDED", addOnChoices: [{ group: "精油", required: true, options: [{ name: "薰衣草精油", price: "NT$200" }] }] });
+  expect(booked).toMatchObject({ executed: true, service: "肩頸舒壓", addOns: ["薰衣草精油"], addOnPrice: "NT$200", price: "NT$1,700" });
+  const row = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: booked.bookingId } });
+  expect(row).toMatchObject({ customerId: "mem-a", status: "RESERVED", cardId: null, startsAt: at(D(3), "10:00") });
+  expect(row.addOnItems).toEqual([expect.objectContaining({ id: "o-lav", name: "薰衣草精油", price: 200 })]);
+});
