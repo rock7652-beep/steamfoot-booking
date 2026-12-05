@@ -300,9 +300,12 @@ it("keeps simulation wording to the trial; the official LINE is real service", a
   // AI Core phase B: the official LINE neither asks for nor mentions the trial's simulated action.
   expect(line).not.toContain("simulatedAction");
   expect(trial).toContain("simulatedAction 標示 human");
-  // One completion rule per channel, never repeated.
-  for (const text of [trial, line]) expect(text.match(/才能說已完成/g)).toHaveLength(1);
-  expect(line).toContain("或「門市近期為這位會員處理的事項」）才能說已完成");
+  // The completion rules stay word for word (merging them made the model claim a store-approved change as done:
+  // isolated real-model run 2026-12-05, H2 3/3 OPERATION_CLAIM).
+  for (const text of [trial, line]) expect(text).toContain("沒有工具實際執行成功，不得宣稱已完成操作。");
+  // The staff-only matters stay a rule on the official LINE too; only the trial's label is dropped there.
+  expect(line).toContain("- 退款、金額調整、例外發券、修改權益與客訴，說明由門市人員處理。");
+  expect(line).toContain("只有系統已執行的事實才能說已完成；需求未結案不要說已結案");
   // Details already given in the conversation are reused, in both modes.
   for (const text of [trial, line]) expect(text).toContain("直接使用，只詢問缺少的必要資料");
 });
