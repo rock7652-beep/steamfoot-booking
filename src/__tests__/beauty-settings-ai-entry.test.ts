@@ -17,7 +17,7 @@ vi.mock("@/server/actions/course-teacher-changes", () => ({ loadCourseTeacherCha
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("@/app/(dashboard)/dashboard/courses/course-waitlist-settings", () => ({ CourseWaitlistSettings: () => null }));
 import { BeautySettingsWorkspace } from "@/components/beauty/settings-workspace";
-import { FeaturePresentationProvider, type FeaturePresentationMap } from "@/components/feature-presentation";
+import { FeaturePresentationProvider } from "@/components/feature-presentation";
 import { FEATURES } from "@/lib/feature-flags";
 
 let root: Root, host: HTMLDivElement;
@@ -28,7 +28,7 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); })
 const data = { storeId: "a", access: { settingsAccess: true, customerAccess: true },
   policy: { trialFeeBasis: "TRIAL_PRICE", leadMinutes: 60, cancelLeadMinutes: 1440, selfBooking: true, revision: "r", selfCancel: true, selfReschedule: false,
     backendNoticesEnabled: true, bookableUntilDate: null, bookableDays: 30 } } as unknown as ComponentProps<typeof BeautySettingsWorkspace>["data"];
-async function render(state: FeaturePresentationMap[string], props: Partial<ComponentProps<typeof BeautySettingsWorkspace>>) {
+async function render(state: "HIDDEN" | "LOCKED" | "ENABLED", props: Partial<ComponentProps<typeof BeautySettingsWorkspace>>) {
   await act(async () => root.render(createElement(FeaturePresentationProvider, { states: { [FEATURES.AI_BUTLER]: state },
     children: createElement(BeautySettingsWorkspace, { data, publicTrialHref: null, initial: { section: "store", name: "A 店", address: "", shopPhone: "", mapUrl: "", lineOfficialId: "", lineOfficialUrl: "" },
       canEdit: true, canPayment: true, labels: null, subscription: null, ...props }) })));
