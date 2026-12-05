@@ -77,6 +77,15 @@ export function resolveProviderBridgeCentralLiffId(storeSlug: string): string | 
   return CENTRAL_MEMBER_LIFF_ID_BY_STORE[storeSlug] ?? null;
 }
 
+/**
+ * The LINE Provider of a store's own Official Account when it is not the central Login Provider (fixed by the
+ * store's LINE setup, independent of whether its member login has been switched). An id this OA sees is that
+ * Provider's id, never the member's central LINE id. Add a store here when its OA moves to its own Provider.
+ */
+export function storeOwnLineProviderId(storeSlug: string | null | undefined): string | null {
+  return storeSlug === "zhubei" ? ZHUBEI_PROVIDER_LOGIN.providerId : null;
+}
+
 export function resolveStoreProviderLogin(storeSlug: string | null | undefined): {
   providerId: string; channelId: string; trialLiffId: string; memberLiffId: string;
 } | null {

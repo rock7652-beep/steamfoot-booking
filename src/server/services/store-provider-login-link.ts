@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
-import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
+import { resolveStoreProviderLogin, storeOwnLineProviderId } from "@/lib/liff/central-member-config";
 import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
 import { closeLoginReviewReminder, loginRequestKey } from "./liff-login-review-reminder";
 
@@ -20,6 +20,12 @@ export function centralLineAccountWhere(userId: string) {
 export function storeProviderAccountScope(storeSlug: string | null | undefined, channelId: string): string | null {
   const login = resolveStoreProviderLogin(storeSlug);
   return login && login.channelId === channelId ? STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX + login.providerId : null;
+}
+
+/** The Account marker for a LINE id taken from this store's own Official Account (e.g. a staff phone rebind). */
+export function storeOwnLineAccountScope(storeSlug: string | null | undefined): string | null {
+  const providerId = storeOwnLineProviderId(storeSlug);
+  return providerId ? STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX + providerId : null;
 }
 
 /**

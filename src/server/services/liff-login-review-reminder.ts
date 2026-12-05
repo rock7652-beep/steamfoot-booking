@@ -5,7 +5,7 @@ import { normalizePhone } from "@/lib/normalize";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { sha256 } from "./line-rebind";
 
-const LOGIN_REVIEW_SUMMARY = "會員專區登入待核對：請當面核對本人與顧客手機上的確認碼，在顧客詳情「會員登入待確認」按確認。";
+const LOGIN_REVIEW_SUMMARY = "請當面核對本人與顧客手機上的確認碼，在顧客詳情「會員登入待確認」按確認。";
 
 /** One reminder item per store customer (repeated or competing submissions share it). */
 export function loginReviewRequesterKey(storeId: string, customerId: string) {
@@ -30,7 +30,7 @@ export async function remindStoreOfLoginReview(storeId: string, storeSlug: strin
     // as the member's own action.
     await relayCustomerRequest({ storeId, storeSlug, requesterKey: loginReviewRequesterKey(storeId, rows[0].id),
       member: { customerId: rows[0].id, userId: null, name: rows[0].name },
-      category: "OTHER", summary: LOGIN_REVIEW_SUMMARY,
+      category: "OTHER", memberLoginReview: true, summary: LOGIN_REVIEW_SUMMARY,
       preferredDate: null, people: null, updatesRequestId: null });
   } catch {
     console.error(JSON.stringify({ event: "liff_login_review_reminder_failed", storeId }));
