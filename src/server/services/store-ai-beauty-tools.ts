@@ -15,6 +15,8 @@ import { storeAiBeautyBookingTools } from "./store-ai-beauty-booking-tools";
 import { requireBeauty, type BeautyActor } from "@/server/beauty/access";
 import { settings as beautySettings } from "@/server/beauty/booking";
 import { beautySlotsForActor } from "@/server/beauty/availability";
+import { addOnTotals, resolveAddOns } from "@/lib/beauty/add-ons";
+import { isBeautyServiceAddOnsEnabled } from "./add-on-access";
 import type { Prisma } from "../../../generated/beauty-client";
 
 /**
@@ -92,6 +94,40 @@ export async function beautyUsableCards(beauty: typeof beautyPrisma, storeId: st
   return cards.map((c) => ({ ...c, available: c.remaining - (held.get(c.id) ?? 0) })).filter((c) => c.available > 0);
 }
 
+/** Parameter for the service's 加購 choices (names, as listed when a choice is needed). */
+export const BEAUTY_ADD_ON_PARAM = { type: ["array", "null"], items: { type: "string" }, description: "服務的加購／必選項目名稱；沒有或不需要時為 null（需要時工具會列出選項）" };
+
+/**
+ * The member's 加購 choices for a service, by name, checked by the same catalog rule the booking service uses
+ * (resolveAddOns: active options, required groups chosen, single-choice groups once). Pass no groups when the store's
+ * 加購 feature is off: the booking service then ignores the catalog groups too. A required group not chosen yet,
+ * or an unknown name, returns the choices to ask about instead of a booking or availability result.
+ */
+export function beautyAddOnChoice(groups: unknown, names: unknown):
+  | { ok: true; ids: string[]; names: string[]; price: number }
+  | { ok: false; result: Record<string, unknown> } {
+  const catalog = (Array.isArray(groups) ? groups : []) as { kind?: string; title?: string; required?: boolean; multiple?: boolean;
+    options?: { id: string; name: string; price: number; duration: number; active?: boolean }[] }[];
+  const personal = catalog.filter((g) => g.kind !== "SHARED_GOODS");
+  const choices = () => personal.map((g) => ({ group: g.title, required: !!g.required, pickOne: g.multiple === false,
+    options: (g.options ?? []).filter((o) => o.active !== false).map((o) => ({ name: o.name, price: ntd(o.price), extraMinutes: o.duration })) }))
+    .filter((g) => g.options.length);
+  const wanted = Array.isArray(names) ? names.filter((n): n is string => typeof n === "string").map((n) => n.trim()).filter(Boolean) : [];
+  const ids: string[] = [];
+  for (const name of wanted) {
+    const id = personal.flatMap((g) => g.options ?? []).find((o) => o.active !== false && o.name === name)?.id;
+    if (!id) return { ok: false, result: { error: "ADD_ON_NOT_FOUND", addOn: name, addOnChoices: choices(), next: "請顧客從 addOnChoices 中選擇" } };
+    if (!ids.includes(id)) ids.push(id);
+  }
+  try {
+    const picked = resolveAddOns(personal, ids);
+    return { ok: true, ids, names: picked.map((a) => a.name), price: addOnTotals(picked).price };
+  } catch (error) {
+    return { ok: false, result: { error: "ADD_ON_CHOICE_NEEDED", reason: error instanceof Error ? error.message : "請選擇加購項目", addOnChoices: choices(),
+      next: "請直接詢問顧客要選哪一項，選定後帶入 addOnNames 再查一次；不需轉達門市" } };
+  }
+}
+
 /** The checks the 美業 member portal makes before any member read (module open, store active, member portal on). */
 async function memberPortalOpen(storeId: string) {
   try {
@@ -119,17 +155,18 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
       parameters: { type: "object", additionalProperties: false, properties: {
         date: { type: "string", description: "台灣日期 YYYY-MM-DD" },
         serviceName: { type: "string", description: "服務項目名稱（依「服務項目與價格」）" },
-        technicianName: { type: ["string", "null"], description: "指定技師名稱；不指定為 null" } }, required: ["date", "serviceName", "technicianName"] },
+        technicianName: { type: ["string", "null"], description: "指定技師名稱；不指定為 null" }, addOnNames: BEAUTY_ADD_ON_PARAM },
+        required: ["date", "serviceName", "technicianName", "addOnNames"] },
       sourceId: "tool-beauty-times",
       kind: "query",
       run: async (args) => {
-        const { date, serviceName, technicianName } = (args ?? {}) as { date?: unknown; serviceName?: unknown; technicianName?: unknown };
+        const { date, serviceName, technicianName, addOnNames } = (args ?? {}) as { date?: unknown; serviceName?: unknown; technicianName?: unknown; addOnNames?: unknown };
         const today = toLocalDateStr(new Date(now()));
         if (typeof date !== "string" || !isAnalysisDate(date) || date < today || date > addTaiwanDuration(today, STORE_AI_BEAUTY_SLOT_DAYS, "DAY"))
           return { text: JSON.stringify({ error: "DATE_OUT_OF_RANGE", allowed: `${today} 起 ${STORE_AI_BEAUTY_SLOT_DAYS} 天內` }) };
         if (!(await memberPortalOpen(storeId))) return unavailable();
         const [services, techs, policy] = await Promise.all([
-          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, singlePriceConfigured: true } }),
+          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, singlePriceConfigured: true, addOnGroups: true } }),
           beauty.beautyTechnician.findMany({ where: { storeId, active: true }, select: { id: true, name: true, serviceIds: true } }),
           beautySettings(beauty as unknown as Prisma.TransactionClient, storeId),
         ]);
@@ -140,6 +177,9 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
         if (tech && !tech.serviceIds.includes(service.id))
           return { text: JSON.stringify({ error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE", technicians: techs.filter((t) => t.serviceIds.includes(service.id)).map((t) => t.name) }) };
         if (!policy.selfBooking) return { text: JSON.stringify({ date, availableTimes: [], note: "門市未開放會員自行預約，時段由門市安排" }) };
+        // A required 加購 choice changes the service time: ask for it first rather than report a day without times.
+        const addOns = beautyAddOnChoice(await isBeautyServiceAddOnsEnabled(storeId) ? service.addOnGroups : [], addOnNames);
+        if (!addOns.ok) return { text: JSON.stringify({ date, service: service.name, ...addOns.result }) };
         // Without a single-session price (charge rules) only a plan can book the service, as in the member portal, which
         // checks with the member's applicable plan: use the earliest-expiring plan usable that day, or say none is.
         let cardId: string | null = null;
@@ -152,8 +192,9 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
         try {
           // Member mode: the member portal's own slot calculation. The request key only names this read; nothing is created.
           const { slots } = await beautySlotsForActor("member", { requestKey: randomUUID(), policyRevision: policy.revision, date, time: "00:00",
-            people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId: tech?.id ?? null, cardId, isTrial: false, addOnIds: [], notes: "" }] }, actor);
-          return { text: JSON.stringify({ date, weekday: weekday(date), service: service.name, technician: tech?.name ?? "不指定", availableTimes: slots,
+            people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId: tech?.id ?? null, cardId, isTrial: false, addOnIds: addOns.ids, notes: "" }] }, actor);
+          return { text: JSON.stringify({ date, weekday: weekday(date), service: service.name, technician: tech?.name ?? "不指定",
+            ...(addOns.names.length ? { addOns: addOns.names } : {}), availableTimes: slots,
             ...(slots.length ? {} : { note: "當日沒有可預約時間（可能公休、已滿、已過提前預約時間或超出可預約天數）" }) }) };
         } catch (error) {
           if (error instanceof AppError) return { text: JSON.stringify({ error: "NOT_AVAILABLE", reason: error.message }) };

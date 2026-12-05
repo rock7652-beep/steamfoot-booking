@@ -2,6 +2,7 @@
 // disposable full-schema PostgreSQL with the course (rooms) and 美業 tables. Real 美業 services: catalog, member slots,
 // bookings and plans; the model is scripted.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-beauty.pg.test.ts
+import { FEATURES } from "@/lib/feature-flags";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiRequestData } from "./helpers/ai-request";
 
@@ -236,6 +237,39 @@ it.skipIf(!enabled)("a service without a single-session price is not quoted, and
   expect(outputs(none)).toEqual([{ date: tomorrow(), service: "深層保濕臉部", availableTimes: [], note: expect.stringContaining("沒有可用方案") }]);
 });
 
+it.skipIf(!enabled)("a required 加購 choice is asked for before times are given, and the chosen option is checked like the member portal", async () => {
+  await seed();
+  await beautyPrisma.beautyService.update({ where: { id: `svc-face-${STORE}` }, data: { addOnGroups: [
+    { id: "g-mask", title: "面膜", required: true, multiple: false, options: [{ id: "o-gold", name: "金箔面膜", price: 300, duration: 30, active: true },
+      { id: "o-old", name: "停用面膜", price: 100, duration: 0, active: false }] }] } });
+  // 加購 off: the booking service ignores the groups, and so does the AI (times as usual, no choice asked).
+  const off = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "深層保濕臉部", technicianName: "Amy", addOnNames: null }, "c1"))
+    .mockImplementationOnce(final("明天 10:00 可以。", ["tool-beauty-times"]));
+  expect(await send("U-beauty", "明天 Amy 有空做臉嗎", off)).toBe("REPLIED");
+  expect(outputs(off)[0]).toMatchObject({ service: "深層保濕臉部", availableTimes: expect.arrayContaining(["10:00"]) });
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: FEATURES.BEAUTY_SERVICE_ADD_ONS, status: "ENABLED" } });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "深層保濕臉部", technicianName: "Amy", addOnNames: null }, "c1"))
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "深層保濕臉部", technicianName: "Amy", addOnNames: ["停用面膜"] }, "c2"))
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "深層保濕臉部", technicianName: "Amy", addOnNames: ["金箔面膜"] }, "c3"))
+    .mockImplementationOnce(final("要加金箔面膜嗎？", ["tool-beauty-times"]));
+  expect(await send("U-beauty", "明天 Amy 有空做臉嗎", transport)).toBe("REPLIED");
+  const [missing, retired, chosen] = outputs(transport);
+  const choices = [{ group: "面膜", required: true, pickOne: true, options: [{ name: "金箔面膜", price: "NT$300", extraMinutes: 30 }] }];
+  expect(missing).toEqual({ date: tomorrow(), service: "深層保濕臉部", error: "ADD_ON_CHOICE_NEEDED", reason: "請選擇「面膜」", addOnChoices: choices,
+    next: expect.stringContaining("不需轉達門市") });
+  expect(retired).toEqual({ date: tomorrow(), service: "深層保濕臉部", error: "ADD_ON_NOT_FOUND", addOn: "停用面膜", addOnChoices: choices, next: expect.any(String) });
+  // With the choice: the member portal's own calculation for the 90-minute service (Amy busy 11:00–12:00 and 14:00–16:00).
+  const portal = await beautySlotsForActor("member", { requestKey: crypto.randomUUID(), policyRevision: 0, date: tomorrow(), time: "00:00",
+    people: [{ serviceId: `svc-face-${STORE}`, serviceRevision: 0, specifiedTechnicianId: `tech-amy-${STORE}`, cardId: null, isTrial: false, addOnIds: ["o-gold"], notes: "" }] },
+    { storeId: STORE, userId: "mem-u", customerId: "mem-a" });
+  expect(chosen).toMatchObject({ service: "深層保濕臉部", addOns: ["金箔面膜"], availableTimes: portal.slots });
+  // 90 minutes: 12:00 fits between the 11:00 and 14:00 bookings; 13:00 would run into 14:00.
+  expect(portal.slots).toContain("12:00");
+  expect(portal.slots).not.toContain("13:00");
+});
+
 it.skipIf(!enabled)("another provider's LINE id, a mismatched membership or a closed member portal gets no member data", async () => {
   await seed();
   await prisma.customerIdentityLink.updateMany({ where: { customerId: "mem-a" }, data: { provider: "line" } });
@@ -253,7 +287,7 @@ it.skipIf(!enabled)("another provider's LINE id, a mismatched membership or a cl
   const closed = vi.fn<typeof fetch>().mockImplementationOnce(call("get_my_beauty_plans", {}, "c1")).mockImplementationOnce(final("請洽門市。", ["store"]));
   expect(await send("U-beauty", "我還剩幾次", closed)).toBe("REPLIED");
   expect(outputs(closed)).toEqual([{ error: "MEMBER_PORTAL_UNAVAILABLE", note: expect.any(String) }]);
-});
+}, 30_000); // three full reseeds
 
 it.skipIf(!enabled)("the AI does not serve a 美業 store while the 美業 module is closed or the store has not turned it on", async () => {
   await seed();
@@ -459,4 +493,24 @@ it.skipIf(!enabled)("P4-2: reschedule times leave the moved booking out, every u
   expect(await send("U-beauty", "五天後十一點做臉", unpriced)).toBe("REPLIED");
   expect(outputs(unpriced)[0]).toMatchObject({ executed: false, error: "PLAN_REQUIRED", relayNeeded: true });
   expect(await beautyPrisma.beautyAppointment.count({ where: { storeId: STORE, startsAt: at(D(5), "11:00") } })).toBe(0);
+});
+
+it.skipIf(!enabled)("P4-2: a required 加購 is asked for, then booked with the member portal's own action and price", async () => {
+  await seed();
+  await policy({ cancelLeadMinutes: 60 });
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: FEATURES.BEAUTY_SERVICE_ADD_ONS, status: "ENABLED" } });
+  await beautyPrisma.beautyService.update({ where: { id: `svc-back-${STORE}` }, data: { addOnGroups: [
+    { id: "g-oil", title: "精油", required: true, multiple: false, options: [{ id: "o-lav", name: "薰衣草精油", price: 200, duration: 0, active: true }] }] } });
+  const args = { date: D(3), time: "10:00", serviceName: "肩頸舒壓", technicianName: null, planId: null, confirm: true };
+  const t = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { ...args, addOnNames: null }, "c1"))
+    .mockImplementationOnce(call("book_appointment", { ...args, addOnNames: ["薰衣草精油"] }, "c2"))
+    .mockImplementationOnce(final("已預約肩頸舒壓加薰衣草精油。", ["tool-booking-change"]));
+  expect(await send("U-beauty", "三天後十點肩頸舒壓，精油用薰衣草", t)).toBe("REPLIED");
+  const [ask, booked] = outputs(t);
+  expect(ask).toMatchObject({ executed: false, error: "ADD_ON_CHOICE_NEEDED", addOnChoices: [{ group: "精油", required: true, options: [{ name: "薰衣草精油", price: "NT$200" }] }] });
+  expect(booked).toMatchObject({ executed: true, service: "肩頸舒壓", addOns: ["薰衣草精油"], addOnPrice: "NT$200", price: "NT$1,700" });
+  const row = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: booked.bookingId } });
+  expect(row).toMatchObject({ customerId: "mem-a", status: "RESERVED", cardId: null, startsAt: at(D(3), "10:00") });
+  expect(row.addOnItems).toEqual([expect.objectContaining({ id: "o-lav", name: "薰衣草精油", price: 200 })]);
 });
