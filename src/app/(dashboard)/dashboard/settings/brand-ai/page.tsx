@@ -9,7 +9,7 @@ import {
   brandAiServiceState,
   readBrandAiHqSwitch,
 } from "@/server/services/brand-ai-control";
-import { BRAND_AI_USAGE_MAX_RANGE_DAYS, getBrandAiLiveStatus, getBrandAiUnsent, getBrandAiUsage, getStoreAiTrialUsage } from "@/server/queries/brand-ai-usage";
+import { BRAND_AI_USAGE_MAX_RANGE_DAYS, getBrandAiLiveStatus, getBrandAiUnsent, getBrandAiUsage, getStoreAiDailyBudget, getStoreAiTrialUsage } from "@/server/queries/brand-ai-usage";
 import { readBrandAiSwitchAudits } from "@/server/queries/brand-ai-switch-audits";
 import { BrandAiOverview } from "./brand-ai-overview";
 
@@ -23,7 +23,7 @@ export default async function BrandAiSettingsPage({ searchParams }: { searchPara
   const range = resolveAnalysisRange({ ...params, preset: params.preset ?? (params.startDate ? undefined : "today") });
   const tooLong = addTaiwanDuration(range.startDate, BRAND_AI_USAGE_MAX_RANGE_DAYS, "DAY") <= range.endDate;
   const deployment = brandAiDeploymentStatus();
-  const [hqSwitch, live, usage, unsent, control, audits, storeTrials] = await Promise.all([
+  const [hqSwitch, live, usage, unsent, control, audits, storeTrials, storeBudget] = await Promise.all([
     readBrandAiHqSwitch(),
     getBrandAiLiveStatus(),
     tooLong ? null : getBrandAiUsage(range.startDate, range.endDate),
@@ -31,6 +31,8 @@ export default async function BrandAiSettingsPage({ searchParams }: { searchPara
     prisma.brandAiControl.findUnique({ where: { id: "brand" } }).catch(() => null),
     readBrandAiSwitchAudits().catch(() => []),
     tooLong ? [] : getStoreAiTrialUsage(range.startDate, range.endDate).catch(() => []),
+    // Today's spend against the per-store cap does not depend on the chosen range; unreadable is shown as such.
+    getStoreAiDailyBudget().catch(() => null),
   ]);
   return (
     <BrandAiOverview
@@ -44,6 +46,7 @@ export default async function BrandAiSettingsPage({ searchParams }: { searchPara
       controlUpdatedAt={control?.updatedAt ?? null}
       audits={audits}
       storeTrials={storeTrials}
+      storeBudget={storeBudget}
     />
   );
 }

@@ -60,9 +60,9 @@ export type ManagerPreferenceKey =
   (typeof MANAGER_NOTIFICATION_OPTIONS)[number]["key"];
 export type ManagerPreferences = Record<ManagerPreferenceKey, boolean>;
 /** Only expose events whose course data adapters are connected. */
-/** managerReport: the store's AI 數位店長日報 is available (steamfoot store whose store AI is live); hidden otherwise. */
+/** managerReport: the store's AI 數位店長日報 is available (蒸足 or 課程 store whose store AI is live); hidden otherwise. */
 export function managerNotificationOptions(course = false, beauty = false, managerReport = false) {
-  return MANAGER_NOTIFICATION_OPTIONS.filter(option => option.key !== "managerReport" || (managerReport && !course && !beauty))
+  return MANAGER_NOTIFICATION_OPTIONS.filter(option => option.key !== "managerReport" || (managerReport && !beauty))
     .filter(option => !beauty || ["sameDay", "trial", "payment", "incomplete", "digest"].includes(option.key)).filter(option => !course || (option.key !== "trial" && option.key !== "vip")).map(option => {
     if (beauty && option.key === "incomplete") return { ...option, description: "實際服務結束一小時後仍未完成才提醒，不會自動扣次或完成服務。" };
     if (beauty && option.key === "digest") return { ...option, description: "每天上午 9 點，有待核帳方案或昨日未完成服務才通知。" };

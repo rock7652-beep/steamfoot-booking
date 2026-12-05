@@ -6,6 +6,7 @@ import {hasStoreFeature} from '@/lib/feature-gate';
 import {FEATURES} from '@/lib/feature-flags';
 import {addTaiwanDuration,dayRange,parseTaipeiDateTime,toLocalDateStr} from '@/lib/date-utils';
 import {recordDigitalManagerNotice} from '@/server/services/digital-manager-notices';
+import {dailyDigestEventKey,dailyTodoCounts,dailyTodoTotal} from '@/server/services/daily-todo';
 import type {Prisma} from '../../../generated/beauty-client';
 
 /** Insert a bounded batch of previously unseen reminders, so old rows cannot starve later ones. */
@@ -37,8 +38,8 @@ export async function runBeautyDigitalManagerReminders(now=new Date()) {
    let written=Number(await recordBeautyIncompleteNotices(tx,store.id,earliest,due));
    const nine=parseTaipeiDateTime(today,'09:00')!;
    if(now>=nine&&now.getTime()-nine.getTime()<15*60_000&&nine>=activeAt){
-    const [pending,incomplete]=await Promise.all([tx.beautyPurchase.count({where:{storeId:store.id,status:'PENDING'}}),tx.beautyAppointment.count({where:{storeId:store.id,status:'RESERVED',endsAt:{gte:yesterday.start,lte:yesterday.end}}})]);
-    if(pending+incomplete>0)written+=Number(await recordDigitalManagerNotice(tx,{storeId:store.id,eventKey:`beauty-digest:${store.id}:${today}`,eventType:'DAILY_ACTION_DIGEST',targetId:store.id}));
+    const counts=await dailyTodoCounts('beauty',store.id,now,tx);
+    if(dailyTodoTotal(counts)>0)written+=Number(await recordDigitalManagerNotice(tx,{storeId:store.id,eventKey:dailyDigestEventKey('beauty',store.id,today),eventType:'DAILY_ACTION_DIGEST',targetId:store.id}));
    }
    return written;
   });

@@ -29,8 +29,8 @@ export function CourseReminderView({ data }: { data: CourseReminderData }) {
   function renderContent() {
       if(data.content.kind==="local")return localReminder;
       if (data.content.kind === "manager") {
-        const { recipients } = data.content;
-        return <>{localReminder}<LineNotificationRecipientsCard storeId={storeId} recipients={recipients} readOnly={data.readOnly} bindingUnavailable={previewBlocked ? "隔離測試站不提供 LINE 綁定，請到正式站完成設定。" : lineHealth?.status==="NOT_CONFIGURED" ? "本店尚未完成 LINE 官方帳號設定。請先聯絡總部管理者完成串接，再回來綁定通知人員。" : undefined} course /></>;
+        const { recipients, managerReport } = data.content;
+        return <>{localReminder}<LineNotificationRecipientsCard storeId={storeId} recipients={recipients} readOnly={data.readOnly} bindingUnavailable={previewBlocked ? "隔離測試站不提供 LINE 綁定，請到正式站完成設定。" : lineHealth?.status==="NOT_CONFIGURED" ? "本店尚未完成 LINE 官方帳號設定。請先聯絡總部管理者完成串接，再回來綁定通知人員。" : undefined} course managerReport={managerReport} /></>;
       }
       if (data.content.kind === "logs") {
         const logs = data.content.logs;

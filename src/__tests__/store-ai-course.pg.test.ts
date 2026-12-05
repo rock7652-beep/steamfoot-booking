@@ -661,3 +661,26 @@ it.skipIf(!enabled)("P2-2: a confirmation after the consequence changed needs a 
   expect(outputs(again)[0]).toMatchObject({ executed: true });
   expect(await coursePrisma.courseBooking.count({ where: { sessionId, status: "RESERVED" } })).toBe(1);
 });
+
+// P3-2: the course store's AI 數位店長日報 reads its numbers from the course home's own SQL on the real schema.
+it.skipIf(!enabled)("the course report counts yesterday's attendance, today's classes and expiring cards from course data", async () => {
+  await seed();
+  const today = toLocalDateStr(), yesterday = addTaiwanDuration(today, -1, "DAY");
+  const past = await courseSession(STORE, { name: "昨日瑜伽", time: "10:00", date: yesterday });
+  await book(past, "mem-a", "card-a");
+  await book(past, "mem-b", "card-b");
+  await coursePrisma.courseBooking.updateMany({ where: { sessionId: past, customerId: "mem-a" }, data: { status: "ATTENDED" } as never });
+  const now1 = await courseSession(STORE, { name: "今日伸展", time: "20:00", date: today });
+  await book(now1, "mem-a", "card-a");
+  await courseSession(STORE, { name: "今日停課", time: "21:00", date: today, cancelled: true });
+  await courseSession(OTHER, { name: "別店今日課", time: "20:00", date: today });
+  // card-b (remaining 12) expires within 14 days; card-a (60 days) does not.
+  await coursePrisma.coursePointCard.update({ where: { id: "card-b" }, data: { expiresAt: at(addTaiwanDuration(today, 5, "DAY"), "23:59") } });
+  const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const report = await buildStoreManagerReport(STORE, new Date());
+  expect(report).toMatchObject({ module: "course", yesterday: { revenue: 0, visits: 1 }, today: { sessions: 1, bookings: 1 },
+    expiringPlans: { count: 1, days: 14 } });
+  const lines = formatStoreManagerReport(report, { revenue: true, bookings: true, plans: true, ai: true, payments: true });
+  expect(lines).toEqual(expect.arrayContaining(["營收 NT$0｜出席 1 人次", "課堂 1 堂・預約 1 人", "・1 位會員方案 14 天內到期"]));
+  expect(lines.join("\n")).not.toMatch(/暫時無法取得|空檔|公休/);
+});

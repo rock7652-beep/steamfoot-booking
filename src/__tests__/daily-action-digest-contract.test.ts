@@ -19,9 +19,12 @@ describe("daily action digest source contract", () => {
     expect(service).toContain("pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0");
     expect(service).toContain('type: "DAILY_ACTION_DIGEST"');
     expect(notification).toContain("☀️ 今日待辦");
-    expect(notification).toContain("待確認付款");
-    expect(notification).toContain("昨日未完成服務");
-    expect(notification).toContain("尚未接手客服");
+    // P3-2: the count lines are shared by every module (美業 included).
+    const todo = source("src/server/services/daily-todo.ts");
+    expect(notification).toContain("dailyTodoLines(");
+    expect(todo).toContain("待確認付款");
+    expect(todo).toContain("昨日未完成服務");
+    expect(todo).toContain("尚未接手客服");
     expect(service).toContain('nulls: "last"');
     expect(service).toContain('{ createdAt: "desc" }');
   });

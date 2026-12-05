@@ -38,7 +38,9 @@ describe("AI store manager report preference", () => {
     expect(managerPreferences({}).digest).toBe(true);
     expect(managerNotificationOptions().some((o) => o.key === "managerReport")).toBe(false);
     expect(managerNotificationOptions(false, false, true).some((o) => o.key === "managerReport")).toBe(true);
-    expect(managerNotificationOptions(true, false, true).some((o) => o.key === "managerReport")).toBe(false);
+    // P3-2: course stores whose store AI is live get the same report; 美業 has no store AI yet (P4).
+    expect(managerNotificationOptions(true, false, true).some((o) => o.key === "managerReport")).toBe(true);
+    expect(managerNotificationOptions(true, false, false).some((o) => o.key === "managerReport")).toBe(false);
     expect(managerNotificationOptions(false, true, true).some((o) => o.key === "managerReport")).toBe(false);
   });
 
