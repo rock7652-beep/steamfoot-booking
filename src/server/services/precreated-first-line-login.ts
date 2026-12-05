@@ -10,7 +10,7 @@ import { isTrustedLineLinkSource } from "./line-link-trust";
  * exactly the subject verified by the caller; different subjects need review.
  */
 export async function activateUnlinkedStoreMember(input: {
-  storeId: string; lineUserId: string; name: string; phone: string;
+  storeId: string; lineUserId: string; name: string; phone: string; accountScope?: string | null;
 }): Promise<"activated" | "review" | "unavailable"> {
   if (!/^09\d{8}$/.test(normalizePhone(input.phone)) || !input.name.trim()) return "review";
   try {
@@ -39,6 +39,8 @@ export async function activateUnlinkedStoreMember(input: {
 export async function activateUnlinkedStoreMemberInTransaction(tx: Prisma.TransactionClient, input: {
   storeId: string; lineUserId: string; name: string; phone: string;
   course?: true; identityProvider?: string;
+  /** Marker for an id verified on the store's own-Provider Login channel. */
+  accountScope?: string | null;
 }): Promise<"activated" | "review"> {
   const phone = normalizePhone(input.phone), name = input.name.trim();
   const provider = input.identityProvider ?? "line";
@@ -72,7 +74,8 @@ export async function activateUnlinkedStoreMemberInTransaction(tx: Prisma.Transa
       lineLinkStatus: "LINKED", lineLinkedAt: new Date(), ...(provider === "line" ? { lineLinkSource: "LOGIN" as const } : {}) },
   });
   if (claimed.count !== 1) throw new Error("FIRST_LOGIN_RECORD_CHANGED");
-  await tx.account.create({ data: { userId: user.id, provider, providerAccountId: input.lineUserId, type: "oauth" } });
+  await tx.account.create({ data: { userId: user.id, provider, providerAccountId: input.lineUserId, type: "oauth",
+    ...(input.accountScope ? { scope: input.accountScope } : {}) } });
   await tx.customerIdentityLink.create({ data: { userId: user.id, storeId: input.storeId,
     customerId: customer.id, provider, providerAccountId: input.lineUserId, lineUserId: input.lineUserId } });
   await tx.auditLog.create({ data: { actorUserId: user.id, ...(input.course ? { storeId: input.storeId, module: "COURSE" } : {}), targetType: "Customer", targetId: customer.id,

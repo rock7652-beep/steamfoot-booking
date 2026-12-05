@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { normalizePhone } from "@/lib/normalize";
 import { decryptLineRebindCandidateUserId, sha256 } from "@/server/services/line-rebind";
 import { runLineRebindDryRun } from "@/server/services/line-rebind-dry-run";
+import { storeOwnLineAccountScope } from "@/server/services/store-provider-login-link";
 
 export type LineRebindExecutionCode =
   | "LINE_REBIND_REQUEST_NOT_FOUND"
@@ -117,6 +118,9 @@ export async function executeLineRebind(input: {
       }
 
       const existingCandidateAccount = candidateAccounts[0] ?? null;
+      // The candidate is the sender seen by this store's OA: in a store-owned Provider it is never a central id.
+      const store = await tx.store.findUnique({ where: { id: request.storeId }, select: { slug: true } });
+      const candidateScope = storeOwnLineAccountScope(store?.slug);
       const oldAccount = await tx.account.findFirst({ where: { userId: targetUserId, provider: "line", providerAccountId: oldUserId }, select: { id: true } });
 
       // Account is global, while this operation is store-scoped. Replacing its
@@ -153,11 +157,12 @@ export async function executeLineRebind(input: {
       } else if (oldAccount) {
         const updated = await tx.account.updateMany({
           where: { id: oldAccount.id, userId: targetUserId, provider: "line", providerAccountId: oldUserId },
-          data: { providerAccountId: candidateUserId, refresh_token: null, access_token: null, expires_at: null, token_type: null, scope: null, id_token: null, session_state: null },
+          data: { providerAccountId: candidateUserId, refresh_token: null, access_token: null, expires_at: null, token_type: null, scope: candidateScope, id_token: null, session_state: null },
         });
         if (updated.count !== 1) throw new RebindRejected("LINE_REBIND_REQUEST_STATE_CHANGED");
       } else {
-        await tx.account.create({ data: { userId: targetUserId, type: "oauth", provider: "line", providerAccountId: candidateUserId } });
+        await tx.account.create({ data: { userId: targetUserId, type: "oauth", provider: "line", providerAccountId: candidateUserId,
+          ...(candidateScope ? { scope: candidateScope } : {}) } });
       }
 
       const consumed = await tx.lineRebindRequest.updateMany({

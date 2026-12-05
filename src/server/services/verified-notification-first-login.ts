@@ -11,6 +11,8 @@ import { isTrustedLineLinkSource } from "./line-link-trust";
  */
 export async function activateVerifiedNotificationMember(input: {
   storeId: string; lineUserId: string;
+  /** Marker for an id verified on the store's own-Provider Login channel. */
+  accountScope?: string | null;
 }): Promise<"activated" | "not_applicable" | "review" | "unavailable"> {
   try {
     return await prisma.$transaction(async tx => {
@@ -56,7 +58,7 @@ export async function activateVerifiedNotificationMember(input: {
       });
       if (claimed.count !== 1) throw new Error("VERIFIED_NOTIFICATION_RECORD_CHANGED");
       await tx.account.create({ data: { userId: user.id, provider: "line",
-        providerAccountId: input.lineUserId, type: "oauth" } });
+        providerAccountId: input.lineUserId, type: "oauth", ...(input.accountScope ? { scope: input.accountScope } : {}) } });
       await tx.customerIdentityLink.create({ data: { userId: user.id, storeId: input.storeId,
         customerId: customer.id, provider: "line", providerAccountId: input.lineUserId, lineUserId: input.lineUserId } });
       await tx.auditLog.create({ data: { actorUserId: user.id, storeId: input.storeId,

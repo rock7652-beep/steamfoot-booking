@@ -5,6 +5,8 @@ import { activateVerifiedNotificationMember } from "@/server/services/verified-n
 import { requestLiffLoginRecovery } from "@/server/services/liff-login-recovery";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
 import { remindStoreOfLoginReview } from "@/server/services/liff-login-review-reminder";
+import { storeProviderAccountScope } from "@/server/services/store-provider-login-link";
+import { prisma } from "@/lib/db";
 
 /**
  * LIFF onboarding server action (PR-C2)
@@ -177,12 +179,13 @@ export async function submitOnboarding(
     if (member) return { status: "ok" };
     // An already-open form must use the same exact LINE proof as exchange,
     // without depending on a second spelling of the customer's name.
-    const notificationActivation = await activateVerifiedNotificationMember({ storeId: store.id, lineUserId: verified.lineUserId });
+    const accountScope = storeProviderAccountScope(store.slug, verified.channelId);
+    const notificationActivation = await activateVerifiedNotificationMember({ storeId: store.id, lineUserId: verified.lineUserId, accountScope });
     if (notificationActivation === "activated") return { status: "ok" };
     if (notificationActivation === "unavailable") return { status: "service_unavailable" };
     if (await storePhoneNeedsConfirmation(store.id, phone)) {
-      if (await completeAuthorizedFirstStoreLogin({ storeId: store.id, phone, candidateLineUserId: verified.lineUserId })) return { status: "ok" };
-      const activation = await activateUnlinkedStoreMember({ storeId: store.id, lineUserId: verified.lineUserId, name, phone });
+      if (await completeAuthorizedFirstStoreLogin({ storeId: store.id, phone, candidateLineUserId: verified.lineUserId, accountScope })) return { status: "ok" };
+      const activation = await activateUnlinkedStoreMember({ storeId: store.id, lineUserId: verified.lineUserId, name, phone, accountScope });
       if (activation === "activated") return { status: "ok" };
       if (activation === "unavailable") return { status: "service_unavailable" };
       return requestReview();
@@ -192,7 +195,7 @@ export async function submitOnboarding(
       // A verified central Account can still lack its store link. Let an
       // exact staff-reviewed grant complete before re-queuing the request.
       try {
-        if (await completeAuthorizedFirstStoreLogin({ storeId: store.id, phone, candidateLineUserId: verified.lineUserId })) return { status: "ok" };
+        if (await completeAuthorizedFirstStoreLogin({ storeId: store.id, phone, candidateLineUserId: verified.lineUserId, accountScope: storeProviderAccountScope(store.slug, verified.channelId) })) return { status: "ok" };
         return requestReview();
       } catch { return { status: "service_unavailable" }; }
     }
@@ -247,6 +250,11 @@ export async function submitOnboarding(
     // A successful bind without its store link cannot complete login. Let the
     // same verified member retry the idempotent sync instead of reporting ok.
     if (identitySync.status !== "upserted") return { status: "service_unavailable" };
+    // An id verified on the store's own-Provider channel is never the member's central LINE id.
+    const accountScope = storeProviderAccountScope(store.slug, verified.channelId);
+    if (accountScope) await prisma.account.updateMany({ where: { userId: helperResult.userId, provider: "line",
+      providerAccountId: verified.lineUserId, scope: null }, data: { scope: accountScope } })
+      .catch(() => console.error(JSON.stringify({ event: "store_provider_scope_mark_failed", storeId: store.id })));
   }
 
   // ── 7. Map to 顧客面 status ───────────────────────────

@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, vi } from "vitest";
 
 const h = vi.hoisted(() => ({
-  transaction: vi.fn(), queryRaw: vi.fn(), requestFind: vi.fn(), customers: vi.fn(), links: vi.fn(), accounts: vi.fn(), accountFind: vi.fn(),
+  storeFind: vi.fn(), transaction: vi.fn(), queryRaw: vi.fn(), requestFind: vi.fn(), customers: vi.fn(), links: vi.fn(), accounts: vi.fn(), accountFind: vi.fn(),
   customerUpdate: vi.fn(), linkUpdate: vi.fn(), accountUpdate: vi.fn(), accountCreate: vi.fn(), accountDelete: vi.fn(), requestUpdate: vi.fn(), candidateDelete: vi.fn(), auditCreate: vi.fn(),
   dryRun: vi.fn(), config: vi.fn(), decrypt: vi.fn(), sha: vi.fn(),
 }));
@@ -39,6 +39,7 @@ function tx() {
     account: { findMany: h.accounts, findFirst: h.accountFind, updateMany: h.accountUpdate, create: h.accountCreate, deleteMany: h.accountDelete },
     lineRebindCandidate: { deleteMany: h.candidateDelete },
     auditLog: { create: h.auditCreate },
+    store: { findUnique: h.storeFind },
   };
 }
 
@@ -64,6 +65,25 @@ describe("LINE rebind execution", () => {
     h.config.mockReturnValue({ expectedBasicId: "@verified" });
     h.decrypt.mockReturnValue(candidateUserId);
     h.sha.mockImplementation(hash);
+    h.storeFind.mockResolvedValue({ slug: "hsinchu" });
+  });
+
+  // 2026-12-05: a store OA in its own LINE Provider sees that Provider's id, never the central one.
+  it("marks the captured id with the store Provider when the store's OA has its own Provider; central stores unchanged", async () => {
+    await executeLineRebind({ requestId: "request-1", actorUserId: "owner-1", actorRole: "OWNER" });
+    expect(h.accountUpdate.mock.calls[0][0].data.scope).toBeNull();
+    vi.clearAllMocks();
+    h.transaction.mockImplementation(async (callback: (client: unknown) => unknown) => callback(tx()));
+    for (const [m, v] of [[h.queryRaw, [{ id: "locked" }]], [h.requestFind, request()], [h.customers, []], [h.links, []], [h.accounts, []],
+      [h.customerUpdate, { count: 1 }], [h.linkUpdate, { count: 1 }], [h.accountCreate, { id: "a" }], [h.requestUpdate, { count: 1 }],
+      [h.candidateDelete, { count: 1 }], [h.auditCreate, { id: "x" }], [h.storeFind, { slug: "zhubei" }]] as const) m.mockResolvedValue(v);
+    h.accountFind.mockResolvedValue(null);
+    h.dryRun.mockResolvedValue({ overall: "READY_FOR_REBIND", checks: {} });
+    h.config.mockReturnValue({ expectedBasicId: "@verified" });
+    h.decrypt.mockReturnValue(candidateUserId);
+    h.sha.mockImplementation(hash);
+    await expect(executeLineRebind({ requestId: "request-1", actorUserId: "owner-1", actorRole: "OWNER" })).resolves.toMatchObject({ status: "executed" });
+    expect(h.accountCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ providerAccountId: candidateUserId, scope: "store-provider:2005377483" }) });
   });
 
   it("atomically updates only the target binding, consumes the request, deletes the secret, and audits hashes", async () => {

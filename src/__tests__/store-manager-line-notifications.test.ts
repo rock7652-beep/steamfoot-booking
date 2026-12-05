@@ -269,4 +269,13 @@ describe("AI butler manager notice", () => {
     expect(member.text.split("\n")).toEqual(["顧客需求更新｜特殊需求", "", "顧客：王小明", "需求：想指定女性技師",
       "AI 已記錄需求，未承諾任何結果", "下一步：請與顧客聯繫確認", "", "查看顧客：https://www.steamfoot.com/s/zhubei/admin/dashboard/customers/c1"]);
   });
+
+  it("a member's login confirmation is its own notice, never an AI-recorded customer need", async () => {
+    const { buildStoreManagerNotificationMessage } = await import("@/server/services/store-manager-line-notifications");
+    const [login] = buildStoreManagerNotificationMessage({ type: "CUSTOMER_REQUEST", eventKey: "customer-request:r3", storeId: "s", storeSlug: "zhubei",
+      requestId: "r3", customerId: "c1", customerName: "王小明", categoryLabel: "會員登入待核對", summary: "請當面核對本人", updated: false, memberLoginReview: true });
+    expect(login.text.split("\n")).toEqual(["會員登入待核對", "", "會員：王小明", "系統無法自動確認此 LINE 為本人，需門市當面核對",
+      "下一步：請當面核對本人", "", "查看顧客：https://www.steamfoot.com/s/zhubei/admin/dashboard/customers/c1"]);
+    expect(login.text).not.toMatch(/顧客需求|AI 已記錄/);
+  });
 });

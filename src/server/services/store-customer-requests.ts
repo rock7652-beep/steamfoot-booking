@@ -13,6 +13,7 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
  * module's booking rules. The reminder-center item is the existing DigitalManagerNotice.
  */
 import { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_OUTCOMES, CUSTOMER_REQUEST_STATUSES, customerRequestOutcome, customerRequestStatusLabel,
+  MEMBER_LOGIN_REVIEW_CATEGORY, customerRequestCategoryLabel,
   type CustomerRequestCategory, type CustomerRequestOutcome, type CustomerRequestStatus } from "@/lib/customer-request-categories";
 export { CUSTOMER_REQUEST_CATEGORIES, CUSTOMER_REQUEST_OUTCOMES, CUSTOMER_REQUEST_STATUSES, type CustomerRequestCategory, type CustomerRequestOutcome, type CustomerRequestStatus };
 
@@ -112,6 +113,8 @@ export type RelayCustomerRequestInput = {
   category: CustomerRequestCategory; summary: string; preferredDate?: string | null; people?: number | null;
   /** Set by the AI when the customer adds to or changes a need the store already has. */
   updatesRequestId?: string | null;
+  /** System only (never the AI tool): a member's login confirmation, kept apart from customer needs. */
+  memberLoginReview?: true;
   database?: typeof prisma; notify?: typeof notifyStoreManagerOnLine;
   profile?: typeof getUserProfile;
 };
@@ -138,10 +141,10 @@ async function displayNameFor(input: RelayCustomerRequestInput) {
 export async function relayCustomerRequest(input: RelayCustomerRequestInput): Promise<RelayCustomerRequestResult> {
   const { storeId, requesterKey, database = prisma, notify = notifyStoreManagerOnLine } = input;
   const summary = input.summary.normalize("NFC").replace(/\s+/g, " ").trim().slice(0, 200);
-  const category = input.category;
+  const category: string = input.memberLoginReview ? MEMBER_LOGIN_REVIEW_CATEGORY : input.category;
   const preferredDate = input.preferredDate && DATE.test(input.preferredDate) && !Number.isNaN(Date.parse(input.preferredDate)) ? input.preferredDate : null;
   const people = Number.isInteger(input.people) && input.people! >= 1 && input.people! <= 50 ? input.people! : null;
-  if (!summary || !(category in CUSTOMER_REQUEST_CATEGORIES) || !/^[a-f0-9]{64}$/.test(requesterKey)) {
+  if (!summary || !(input.memberLoginReview || category in CUSTOMER_REQUEST_CATEGORIES) || !/^[a-f0-9]{64}$/.test(requesterKey)) {
     return { requestRecorded: false, error: "INVALID_REQUEST" };
   }
   const needKey = customerRequestNeedKey(category, summary, preferredDate);
@@ -194,14 +197,15 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
     if (input.member?.userId) {
       await recordOperationAudit({ actorUserId: input.member.userId, storeId, module: "STEAM", targetType: "StoreCustomerRequest",
         targetId: outcome.id, action: "AUTO_AI_CUSTOMER_REQUEST",
-        summary: `${CUSTOMER_REQUEST_CATEGORIES[category]}：${summary}`.slice(0, 200), after: { updated: outcome.updated } }, database).catch(() => undefined);
+        summary: `${customerRequestCategoryLabel(category)}：${summary}`.slice(0, 200), after: { updated: outcome.updated } }, database).catch(() => undefined);
     }
     const request = await database.storeCustomerRequest.findUniqueOrThrow({ where: { id: outcome.id }, select: { displayName: true, customerId: true } });
     const sent = await notify({
       type: "CUSTOMER_REQUEST", storeId, storeSlug: input.storeSlug, requestId: outcome.id,
       eventKey: outcome.updated ? `${customerRequestEventKey(outcome.id)}:r${outcome.revision}` : customerRequestEventKey(outcome.id),
       ...(request.customerId ? { customerId: request.customerId } : {}),
-      customerName: request.displayName ?? "LINE 顧客", categoryLabel: CUSTOMER_REQUEST_CATEGORIES[category], summary,
+      customerName: request.displayName ?? "LINE 顧客", categoryLabel: customerRequestCategoryLabel(category), summary,
+      ...(input.memberLoginReview ? { memberLoginReview: true } : {}),
       ...(preferredDate ? { preferredDate } : {}), ...(people ? { people } : {}), updated: outcome.updated,
       ...(input.lineUserId ? { customerLineUserId: input.lineUserId } : {}),
     }).catch(() => ({ status: "failed" as const }));

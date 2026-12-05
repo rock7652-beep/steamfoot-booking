@@ -1,7 +1,7 @@
 import "server-only";
 import {prisma} from "@/lib/db";
 import type {StoreNoticeItem} from "@/lib/store-notices";
-import {CUSTOMER_REQUEST_CATEGORIES,CUSTOMER_REQUEST_OUTCOMES,CUSTOMER_REQUEST_STATUSES,customerRequestOutcome,customerRequestRestoreStatus,type CustomerRequestStatus} from "@/lib/customer-request-categories";
+import {customerRequestCategoryLabel,CUSTOMER_REQUEST_OUTCOMES,CUSTOMER_REQUEST_STATUSES,customerRequestOutcome,customerRequestRestoreStatus,type CustomerRequestStatus} from "@/lib/customer-request-categories";
 
 /** Customer request reminder items (顧客需求置頂), shared by every module's reminder center. Moved unchanged from the
  * steamfoot reminder center; the store's own data decides what is shown. */
@@ -38,7 +38,7 @@ export async function describeCustomerRequests(storeId:string,viewer:{plans:bool
  for(const n of list){
   const r=byId.get(n.customerName.slice(8));
   if(!r){n.customerName='顧客需求（已移除）';n.targetId=null;continue;}
-  const label=(CUSTOMER_REQUEST_CATEGORIES as Record<string,string>)[r.category]??'顧客需求';
+  const label=customerRequestCategoryLabel(r.category);
   const when=[r.preferredDate?`${r.preferredDate.slice(5,7)}/${r.preferredDate.slice(8,10)}`:'',r.people?`${r.people} 位`:''].filter(Boolean).join('・');
   // Never truncated (name ≤60, summary ≤200, date/people short): the item is the full record for non-members.
   n.customerName=`${r.displayName??'LINE 顧客'}${r.customerId?'':'（未綁定會員）'}｜${label}：${r.summary}${when?`（${when}）`:''}`;

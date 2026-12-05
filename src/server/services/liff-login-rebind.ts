@@ -192,6 +192,8 @@ export async function tryExecuteAuthorizedLiffLoginRebind(input: {
   customerId: string;
   phone: string;
   candidateLineUserId: string;
+  /** Marker for a candidate verified on the store's own-Provider channel (never a central id). */
+  accountScope?: string | null;
 }): Promise<AuthorizedLiffLoginRebindResult> {
   const phone = normalizePhone(input.phone);
   if (!/^09\d{8}$/.test(phone) || !input.candidateLineUserId) {
@@ -384,6 +386,7 @@ export async function tryExecuteAuthorizedLiffLoginRebind(input: {
           await tx.account.create({ data: {
             userId: ownerUserId, type: "oauth", provider: "line",
             providerAccountId: input.candidateLineUserId,
+            ...(input.accountScope ? { scope: input.accountScope } : {}),
           } });
         }
       } else if (candidateAccounts.length === 1) {
@@ -413,6 +416,7 @@ export async function tryExecuteAuthorizedLiffLoginRebind(input: {
             scope: null,
             id_token: null,
             session_state: null,
+            ...(input.accountScope ? { scope: input.accountScope } : {}),
           },
         });
         if (accountUpdated.count !== 1) throw new RebindRejected("ACCOUNT_COMPARE_AND_SET_FAILED");
@@ -480,6 +484,8 @@ export async function tryExecuteAuthorizedLiffLoginFirstCapture(input: {
   customerId: string;
   phone: string;
   candidateLineUserId: string;
+  /** Marker for a candidate verified on the store's own-Provider channel (never a central id). */
+  accountScope?: string | null;
 }): Promise<AuthorizedLiffLoginRebindResult> {
   const phone = normalizePhone(input.phone);
   if (!/^09\d{8}$/.test(phone) || !input.candidateLineUserId) return { status: "rejected", code: "INVALID_INPUT" };
@@ -526,7 +532,8 @@ export async function tryExecuteAuthorizedLiffLoginFirstCapture(input: {
       if (storePhoneCount !== 1 || existingLinks.length !== 0 || userAccounts.length !== 0 || candidateLinks.length !== 0 || candidateAccounts.length !== 0) {
         throw new RebindRejected("LOGIN_IDENTITY_CONFLICT");
       }
-      await tx.account.create({ data: { userId: ownerUserId, type: "oauth", provider: "line", providerAccountId: input.candidateLineUserId } });
+      await tx.account.create({ data: { userId: ownerUserId, type: "oauth", provider: "line", providerAccountId: input.candidateLineUserId,
+        ...(input.accountScope ? { scope: input.accountScope } : {}) } });
       await tx.customerIdentityLink.create({ data: { userId: ownerUserId, storeId: customer.storeId, customerId: customer.id, provider: "line", providerAccountId: input.candidateLineUserId, lineUserId: input.candidateLineUserId } });
       const consumed = await tx.lineRebindRequest.updateMany({
         where: { id: request.id, status: "PENDING_CAPTURE", consumedAt: null, OR: [{ expiresAt: { gt: now } }, { untilUsed: true, reason: pinnedReason }] },
