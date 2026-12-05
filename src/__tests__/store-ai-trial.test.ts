@@ -6,6 +6,7 @@ const slots = vi.hoisted(() => vi.fn());
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: slots }));
 import { parseStoreDialogue } from "@/server/services/store-ai-dialogue";
 import { runStoreAiTrial, StoreAiTrialError } from "@/server/services/store-ai-trial";
+import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 const sources = [
   { id: "plans", title: "服務方案與價格", url: "", text: "體驗（體驗）：NT$499，1 次，購買後 30 天內使用\n10 次套餐（套餐）：NT$4,200，10 次" },
@@ -136,17 +137,26 @@ it("answers from this store's knowledge with recent context and records usage on
   const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "體驗多少？", database: db, env, transport,
     recent: [{ speaker: "user", text: "我第一次來" }, { speaker: "assistant", text: "歡迎！" }] });
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
-  const content = JSON.parse(body.input[0].content);
+  const content = aiRequestData(body);
+  // Stable first (the store's knowledge, the same for every customer), this turn's facts last (prompt caching).
   expect(content.approvedKnowledge.map((s: { id: string }) => s.id)).toEqual(
-    ["now", "store", "hours", "plans", "booking-rules", "note-transport", "capabilities", "customer", "storePreference"]);
-  expect(content.approvedKnowledge[0].text).toMatch(/現在是台灣時間（Asia\/Taipei，UTC\+8）\d{4}-\d{2}-\d{2}（週.）/);
+    ["store", "hours", "plans", "booking-rules", "note-transport", "capabilities", "storePreference", "now", "customer"]);
+  expect(body.instructions).toBeUndefined(); // top-level instructions are never cached from GPT-6.2: the rules are input[0]
+  expect(body.input.map((m: { role: string }) => m.role)).toEqual(["developer", "user", "user"]);
+  const stable = JSON.parse(body.input[1].content[0].text).approvedKnowledge.map((s: { id: string }) => s.id);
+  expect(stable).not.toContain("now");
+  expect(stable).not.toContain("customer");
+  expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "12h" });
+  expect(body.prompt_cache_key).toMatch(/^sa-[0-9a-f]{32}$/);
+  expect(body.prompt_cache_key).not.toContain("s1");
+  expect(content.approvedKnowledge.find((s: { id: string }) => s.id === "now")!.text).toMatch(/現在是台灣時間（Asia\/Taipei，UTC\+8）\d{4}-\d{2}-\d{2}（週.）/);
   expect(JSON.stringify(content)).not.toContain("plan-BASIC"); // no brand knowledge
   expect(content.recentConversation).toHaveLength(2);
   // Chronological input: earlier turns oldest first, the customer's latest message last.
   expect(Object.keys(content).slice(-2)).toEqual(["recentConversation", "question"]);
   expect(content.recentConversation.map((t: { text: string }) => t.text)).toEqual(["我第一次來", "歡迎！"]);
-  expect(body.instructions).toContain("暖暖蒸足");
-  expect(body.instructions).toContain("小暖");
+  expect(aiRequestInstructions(body)).toContain("暖暖蒸足");
+  expect(aiRequestInstructions(body)).toContain("小暖");
   expect(result).toMatchObject({ outcome: "ANSWER", simulated: null, usage: { inputTokens: 3000, outputTokens: 150, estimatedMicros: 375 } });
   expect(result.today).toEqual({ turns: 1, limit: 50, estimatedMicros: 375 });
   expect(logs[0]).toMatchObject({ storeId: "s1", actorUserId: "u1", outcome: "ANSWER", attempts: 1, inputTokens: 3000 });
@@ -204,7 +214,7 @@ it("describes the booking window with the same rule as the customer booking flow
   const rules = async (opts: Parameters<typeof fakeDb>[0]) => {
     const transport = reply(answer("好"));
     await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "可以預約多久以後？", recent: [], database: fakeDb(opts).db, env, transport });
-    return JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules").text;
+    return aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules")!.text;
   };
   expect(await rules({})).toContain("未來 14 天（336 小時）");
   expect(await rules({ bookableUntilDate: new Date("2026-12-20T00:00:00Z") })).toContain("可自行預約到 2026-12-20（含當日）");
@@ -269,9 +279,12 @@ it("replays reasoning items with tool outputs and requests encrypted reasoning f
   const first = JSON.parse(String(transport.mock.calls[0][1]?.body));
   expect(first.include).toEqual(["reasoning.encrypted_content"]);
   const second = JSON.parse(String(transport.mock.calls[1][1]?.body));
-  const types = second.input.slice(1).map((item: { type: string }) => item.type);
+  const types = second.input.filter((item: { type?: string }) => item.type).map((item: { type: string }) => item.type);
   expect(types).toEqual(["reasoning", "function_call", "function_call_output"]);
-  expect(second.input[1]).toEqual(reasoningItem);
+  expect(second.input.find((item: { type?: string }) => item.type === "reasoning")).toEqual(reasoningItem);
+  // gpt-5.4-mini rejects prompt-cache options (400): none are sent to it.
+  expect(first.prompt_cache_key).toBeUndefined();
+  expect(JSON.stringify(first.input)).not.toContain("prompt_cache_breakpoint");
 });
 
 it("keeps simulation wording to the trial; the official LINE is real service", async () => {

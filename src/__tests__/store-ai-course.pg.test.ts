@@ -2,6 +2,7 @@
 // disposable full-schema PostgreSQL with the course tables (P1 cross-module, read-only).
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-course.pg.test.ts
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { aiRequestData } from "./helpers/ai-request";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
@@ -144,7 +145,7 @@ it.skipIf(!enabled)("an unverified LINE user of a course store gets course knowl
     .mockImplementationOnce(final("明天 09:00 有晨間瑜伽、19:00 有肌力循環（額滿）。", ["tool-course-schedule"]));
   expect(await send("U-guest", "明天有什麼課？", transport)).toBe("REPLIED");
   expect(toolNames(transport)).toEqual(["get_course_schedule", "relay_customer_request"]);
-  const knowledge = JSON.parse(body(transport).input[0].content).approvedKnowledge as { id: string; title: string; text: string }[];
+  const knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; title: string; text: string }[];
   expect(knowledge.find((s) => s.id === "plans")?.text).toBe("團課 12 堂：NT$4,800，12 堂，購買後 90 天內使用"); // the internal plan is never offered
   expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("開課前 360 分鐘");
   expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("門市未開放自行請假");
@@ -226,7 +227,7 @@ it.skipIf(!enabled)("schedule follows the member booking window; a long booking 
     .mockImplementationOnce(call("get_my_course_bookings", {}, "c2"))
     .mockImplementationOnce(final("月底的課還沒開放預約；您還有更多課程。", ["tool-course-schedule"]));
   expect(await send("U-course", "下個月底有課嗎？我排了哪些課？", transport)).toBe("REPLIED");
-  const knowledge = JSON.parse(body(transport).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
   expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("會員可自行預約未來 14 天內的課程");
   const [schedule, page1] = outputs(transport);
   // Default 14-day window: the class 30 days away has seats but is not yet open, as the member portal shows.
@@ -309,7 +310,7 @@ it.skipIf(!enabled)("music: plan validity and an unactivated card count from the
     .mockImplementationOnce(call("get_my_course_balance", {}, "c1"))
     .mockImplementationOnce(final("鋼琴 10 堂可用 10 堂，首堂上課起算 120 天。", ["tool-my-course-balance"]));
   expect(await send("U-course", "我的鋼琴課期限到什麼時候？", transport)).toBe("REPLIED");
-  const knowledge = JSON.parse(body(transport).input[0].content).approvedKnowledge as { id: string; text: string }[];
+  const knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
   expect(knowledge.find((s) => s.id === "plans")?.text).toBe("團課 12 堂：NT$4,800，12 堂，首堂上課起算 90 天內使用");
   const [balance] = outputs(transport);
   const piano = balance.cards.find((c: { plan: string }) => c.plan === "鋼琴 10 堂");
@@ -364,7 +365,9 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
   const t = await turnLog();
   expect(t).toMatchObject({ outcome: "ANSWER", requests: 5, failures: [] });
   expect(t.tools!.every((x) => x.ok)).toBe(true);
-  expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(ceiling);
+  // Headroom under the per-request ceiling. The stable-first layout (AI Core prompt caching) sends the store's knowledge
+  // as its own message, about 40 bytes of extra JSON structure; the request content is otherwise unchanged.
+  expect(t.maxInputBytes! + 11_900).toBeLessThanOrEqual(ceiling);
   console.info(JSON.stringify({ courseCapacity: { maxInputBytes: t.maxInputBytes, ceiling } }));
 });
 

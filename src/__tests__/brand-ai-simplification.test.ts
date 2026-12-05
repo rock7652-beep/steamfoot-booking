@@ -3,6 +3,7 @@ import { selectBrandAiAnswer } from "@/server/services/brand-ai-provider";
 import { brandKnowledge } from "@/server/services/brand-ai-knowledge";
 import { emptyBrandProfile, parseBrandDialogue } from "@/server/services/brand-ai-dialogue";
 import cases from "../../scripts/qa/brand-ai-quality/comparison-cases.json";
+import { aiRequestData } from "./helpers/ai-request";
 
 const profile = { industry: null, staffCount: null, storeCount: null, mode: null, needs: [], plan: null };
 const parse = (text: string, question = "", ids = ["plan-BASIC"]) =>
@@ -54,7 +55,7 @@ it("injects ephemeral synthetic turns and captures raw candidates separately fro
   expect(result.text).not.toContain("999");
   expect(JSON.stringify(result)).not.toContain(raw.answer);
   const body = JSON.parse(String(fake.mock.calls[0][1]?.body));
-  expect(JSON.parse(body.input[0].content).recentConversation).toEqual(recentConversation);
+  expect(aiRequestData(body).recentConversation).toEqual(recentConversation);
   expect(body.store).toBe(false);
   expect(result.diagnostics?.attempts).toBe(2);
 });
@@ -130,7 +131,7 @@ it("provides the existing term diagnostic to the one correction without prescrib
         sourceIds:["plan-BASIC"],profile})}]}]}));
     const result = await selectBrandAiAnswer("年繳價格？", {BRAND_AI_VERSION:"2",OPENAI_API_KEY:"synthetic"}, fake, async () => true);
     expect(result.diagnostics?.route).toBe("repaired");
-    const payload = JSON.parse(JSON.parse(String(fake.mock.calls[1][1]?.body)).input[0].content);
+    const payload = aiRequestData(JSON.parse(String(fake.mock.calls[1][1]?.body)));
     expect(payload.repair).toMatchObject({code:"UNAPPROVED_TERMS",termKind:"date"});
     expect(fake).toHaveBeenCalledTimes(2);
   } finally { clock.mockRestore(); }

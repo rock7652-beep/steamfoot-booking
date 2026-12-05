@@ -1,4 +1,5 @@
 import { vi } from "vitest";
+import { aiCallableTools } from "./ai-request";
 
 /** Booking-change tools are offered only after the booking lookup ran in the same turn (AI Core Framework §3). */
 export const AFTER_BOOKING_LOOKUP = new Set(["report_cannot_attend", "request_booking_change", "reschedule_booking", "change_booking_people", "move_some_people"]);
@@ -29,6 +30,7 @@ export function scriptedToolOutputs(transport: ReturnType<typeof vi.fn>) {
 }
 
 /** Every tool name offered in any request of the turn. */
+/** Tools the model could call in any request of the turn (allowed_tools when restricted; see ai-request.ts). */
 export function offeredToolNames(transport: ReturnType<typeof vi.fn>) {
-  return [...new Set(transport.mock.calls.flatMap((c) => (JSON.parse(String(c[1]?.body)).tools ?? []).map((t: { name: string }) => t.name)))];
+  return [...new Set(transport.mock.calls.flatMap((c) => aiCallableTools(String(c[1]?.body))))];
 }

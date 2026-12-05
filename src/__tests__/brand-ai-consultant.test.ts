@@ -3,6 +3,7 @@ import { selectBrandAiAnswer } from "@/server/services/brand-ai-provider";
 import { emptyBrandProfile } from "@/server/services/brand-ai-dialogue";
 import { multiStoreEstimates } from "@/server/services/brand-ai-knowledge";
 import { appendBrandTurns } from "@/server/services/brand-ai-memory";
+import { aiRequestData } from "./helpers/ai-request";
 
 const env = { BRAND_AI_VERSION: "2", OPENAI_API_KEY: "synthetic" };
 const profile = { industry: "beauty", staffCount: 2, storeCount: 2, mode: "appointment", needs: ["booking"], plan: "BASIC" };
@@ -57,7 +58,7 @@ it("passes recent turns to the model as data in production (AI enabled)", async 
   await selectBrandAiAnswer("那試用要測什麼", { ...env, BRAND_AI_ENABLED: "1" }, fake, async () => true,
     emptyBrandProfile, { recentConversation: [{ speaker: "user", text: "我開美容工作室，兩個人" }] });
   const body = JSON.parse(String(fake.mock.calls[0][1]?.body));
-  expect(JSON.parse(body.input[0].content).recentConversation).toEqual([{ speaker: "user", text: "我開美容工作室，兩個人" }]);
+  expect(aiRequestData(body).recentConversation).toEqual([{ speaker: "user", text: "我開美容工作室，兩個人" }]);
 });
 
 it("keeps evaluation-only overrides out of production", async () => {

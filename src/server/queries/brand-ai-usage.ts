@@ -35,6 +35,9 @@ export type BrandAiUsage = {
 export { BRAND_AI_USAGE_MAX_RANGE_DAYS } from "./brand-ai-limits";
 
 const n = (value: bigint | number | null | undefined) => Number(value ?? 0);
+/** Summed cache breakdown of a usage row (diagnostics.cache); rows without any keep the ordinary input price. */
+const cacheOf = (row: { cached: bigint | null; write30m: bigint | null; write12h: bigint | null }) =>
+  ({ cached: n(row.cached), write30m: n(row.write30m), write12h: n(row.write12h) });
 
 export async function getBrandAiUsage(startDate: string, endDate: string, database = prisma): Promise<BrandAiUsage> {
   const start = dayRange(startDate).start;
@@ -63,20 +66,25 @@ export async function getBrandAiUsage(startDate: string, endDate: string, databa
            percentile_cont(0.9) WITHIN GROUP (ORDER BY "latencyMs") FILTER (WHERE outcome = 'ANSWER') AS p90_ms
     FROM "BrandAiReplyLog"
     WHERE ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz`;
-  const models = await database.$queryRaw<{ model: string | null; events: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
+  // Cache reads and writes (diagnostics.cache) are priced as billed; rows without them at the ordinary input price.
+  const models = await database.$queryRaw<{ model: string | null; events: bigint; input_tokens: bigint | null; output_tokens: bigint | null; cached: bigint | null; write30m: bigint | null; write12h: bigint | null }[]>`
     SELECT diagnostics->>'model' AS model, count(*) AS events,
-           sum("inputTokens") AS input_tokens, sum("outputTokens") AS output_tokens
+           sum("inputTokens") AS input_tokens, sum("outputTokens") AS output_tokens,
+           sum((diagnostics->'cache'->>'cached')::bigint) AS cached, sum((diagnostics->'cache'->>'write30m')::bigint) AS write30m,
+           sum((diagnostics->'cache'->>'write12h')::bigint) AS write12h
     FROM "BrandAiReplyLog"
     WHERE ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz AND "modelStartedAt" IS NOT NULL
     GROUP BY 1 ORDER BY 2 DESC`;
   // Outcomes/tokens belong to the event's day; calls belong to each call's own
   // start day (same rule as the headline counters and the daily service limit).
-  const days = await database.$queryRaw<{ date: string; model: string | null; answered: bigint; failed: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
+  const days = await database.$queryRaw<{ date: string; model: string | null; answered: bigint; failed: bigint; input_tokens: bigint | null; output_tokens: bigint | null; cached: bigint | null; write30m: bigint | null; write12h: bigint | null }[]>`
     SELECT to_char((("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Taipei')::date, 'YYYY-MM-DD') AS date,
            diagnostics->>'model' AS model,
            count(*) FILTER (WHERE outcome = 'ANSWER') AS answered,
            count(*) FILTER (WHERE outcome <> 'ANSWER') AS failed,
-           sum("inputTokens") AS input_tokens, sum("outputTokens") AS output_tokens
+           sum("inputTokens") AS input_tokens, sum("outputTokens") AS output_tokens,
+           sum((diagnostics->'cache'->>'cached')::bigint) AS cached, sum((diagnostics->'cache'->>'write30m')::bigint) AS write30m,
+           sum((diagnostics->'cache'->>'write12h')::bigint) AS write12h
     FROM "BrandAiReplyLog"
     WHERE ("createdAt" AT TIME ZONE 'UTC') >= ${start}::timestamptz AND ("createdAt" AT TIME ZONE 'UTC') <= ${end}::timestamptz
     GROUP BY 1, 2`;
@@ -93,7 +101,7 @@ export async function getBrandAiUsage(startDate: string, endDate: string, databa
     const model = row.model ?? "未記錄";
     const inputTokens = n(row.input_tokens), outputTokens = n(row.output_tokens);
     return { model, events: n(row.events), inputTokens, outputTokens,
-      estimatedMicros: row.model ? estimateBrandAiMicros(row.model, inputTokens, outputTokens) : null };
+      estimatedMicros: row.model ? estimateBrandAiMicros(row.model, inputTokens, outputTokens, cacheOf(row)) : null };
   });
   const dayMap = new Map<string, BrandAiUsage["byDay"][number]>();
   const dayOf = (date: string) => {
@@ -105,7 +113,7 @@ export async function getBrandAiUsage(startDate: string, endDate: string, databa
   for (const row of days) {
     const day = dayOf(row.date);
     day.answered += n(row.answered); day.failed += n(row.failed);
-    const micros = row.model ? estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens)) : null;
+    const micros = row.model ? estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens), cacheOf(row)) : null;
     if (micros === null) day.unpricedEvents += n(row.answered) + n(row.failed);
     day.estimatedMicros += micros ?? 0;
   }
@@ -180,11 +188,14 @@ export type BrandAiUnsent = Awaited<ReturnType<typeof getBrandAiUnsent>>;
 export async function getStoreAiTrialUsage(startDate: string, endDate: string, database = prisma) {
   const start = dayRange(startDate).start;
   const end = dayRange(endDate).end;
-  const rows = await database.$queryRaw<{ store: string; channel: string; model: string | null; turns: bigint; calls: bigint; input_tokens: bigint | null; output_tokens: bigint | null }[]>`
+  const rows = await database.$queryRaw<{ store: string; channel: string; model: string | null; turns: bigint; calls: bigint; input_tokens: bigint | null; output_tokens: bigint | null;
+    cached: bigint | null; write30m: bigint | null; write12h: bigint | null }[]>`
     SELECT s.name AS store, l.channel, l.model, count(*) AS turns,
            -- Paid requests include tool follow-ups; older rows only have attempts.
            sum(COALESCE((l.diagnostics->>'requests')::int, l.attempts)) AS calls,
-           sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens
+           sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens,
+           sum((l.diagnostics->'cache'->>'cached')::bigint) AS cached, sum((l.diagnostics->'cache'->>'write30m')::bigint) AS write30m,
+           sum((l.diagnostics->'cache'->>'write12h')::bigint) AS write12h
     FROM "StoreAiTrialLog" l JOIN "Store" s ON s.id = l."storeId"
     WHERE l."createdAt" >= ${start}::timestamptz AND l."createdAt" <= ${end}::timestamptz
     GROUP BY 1, 2, 3`;
@@ -194,7 +205,7 @@ export async function getStoreAiTrialUsage(startDate: string, endDate: string, d
     const item = byStore.get(key) ?? { store: row.store, channel: row.channel, turns: 0, calls: 0, inputTokens: 0, outputTokens: 0, estimatedMicros: 0 };
     item.turns += n(row.turns); item.calls += n(row.calls);
     item.inputTokens += n(row.input_tokens); item.outputTokens += n(row.output_tokens);
-    item.estimatedMicros += (row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens))) || 0;
+    item.estimatedMicros += (row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens), cacheOf(row))) || 0;
     byStore.set(key, item);
   }
   return [...byStore.values()].sort((a, b) => b.estimatedMicros - a.estimatedMicros);

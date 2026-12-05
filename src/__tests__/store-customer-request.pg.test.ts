@@ -3,6 +3,7 @@
 // Includes the 暖暖蒸足 二週年慶 case (2026-12-01): 「12/13參加」 replied to a LINE broadcast must not be
 // refused as a closed-day booking; it is recorded for the store as a sign-up intention.
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { aiRequestData } from "./helpers/ai-request";
 
 const denied = vi.hoisted(() => new Set<string>());
 
@@ -140,8 +141,8 @@ it.skipIf(!enabled)("a supplement updates the original need (history kept, same 
   const t = relayTurn({ category: "EVENT_SIGNUP", summary: "12/13 週年慶想參加，改為 2 位", preferredDate: "2026-12-13", people: 2, updatesRequestId: first.requestId },
     "已幫您更新為 2 位，門市確認後會再與您聯繫。");
   expect(await send("U-guest", "我朋友也要去，改成兩位", t)).toBe("REPLIED");
-  const knowledge = JSON.parse(JSON.parse(String(t.mock.calls[0][1]?.body)).input[0].content).approvedKnowledge;
-  expect(knowledge.find((s: { id: string }) => s.id === "customer-requests").text).toContain(`requestId ${first.requestId}`);
+  const knowledge = aiRequestData(JSON.parse(String(t.mock.calls[0][1]?.body))).approvedKnowledge;
+  expect(knowledge.find((s: { id: string }) => s.id === "customer-requests")!.text).toContain(`requestId ${first.requestId}`);
   const row = await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } });
   expect(row).toMatchObject({ people: 2, revision: 1, summary: "12/13 週年慶想參加，改為 2 位" });
   expect(row.history).toEqual([expect.objectContaining({ people: 1, summary: "12/13 週年慶想參加" })]);

@@ -31,7 +31,7 @@ function runCollection(mode: "content" | "privacy" | "environment" | "request-ca
       globalThis.fetch = async (url, init) => {
         if (String(url) !== 'https://api.openai.com/v1/responses') throw Error('NETWORK_FORBIDDEN');
         if (process.env.FAKE_QUALITY_MODE === 'environment') return Response.json({}, {status:500});
-        const data = JSON.parse(JSON.parse(init.body).input[0].content);
+        const data = Object.assign({}, ...JSON.parse(init.body).input.filter((m) => m.role === 'user').map((m) => { try { return JSON.parse(typeof m.content === 'string' ? m.content : m.content.map((c) => c.text).join('')); } catch { return {}; } }));
         if (process.env.FAKE_QUALITY_MODE === 'repeated-format' ||
           (process.env.FAKE_QUALITY_MODE === 'single-format' && data.question === '我想看實體店面的範例'))
           return Response.json({status:'incomplete'});
@@ -220,7 +220,7 @@ it("runs all14 comparison cells through the same real evaluator with fake transp
     const shim = resolve(dir, "fake-only.cjs");
     writeFileSync(shim, `globalThis.fetch = async (url, init) => {
       if (String(url) !== 'https://api.openai.com/v1/responses') throw Error('NETWORK_FORBIDDEN');
-      const data=JSON.parse(JSON.parse(init.body).input[0].content);
+      const data=Object.assign({}, ...JSON.parse(init.body).input.filter((m) => m.role === 'user').map((m) => { try { return JSON.parse(typeof m.content === 'string' ? m.content : m.content.map((c) => c.text).join('')); } catch { return {}; } }));
       const answer=data.recentConversation ? '我了解您先前提到的需求。' : '可以再說明您的需求嗎？';
       return Response.json({status:'completed',usage:{input_tokens:2000,output_tokens:80},
         output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({action:'answer',answer,

@@ -14,6 +14,7 @@ import {
 import { brandKnowledge } from "@/server/services/brand-ai-knowledge";
 import { PUBLIC_STORE_CASES } from "@/lib/public-store-cases";
 import { beautyStudioQualityConversation } from "./fixtures-brand-ai-customer-service";
+import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 it("shares communication rules without a brand catalog or customer context", () => {
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("自主決定");
@@ -72,7 +73,7 @@ it.each(beautyStudioQualityConversation)(
     expect(result.outcome).toBe("ANSWER");
     expect(result.text).toBe(turn.answer);
     const body = JSON.parse(String(fake.mock.calls[0][1]?.body));
-    expect(body.instructions).toContain(AI_CUSTOMER_SERVICE_INSTRUCTIONS);
+    expect(aiRequestInstructions(body)).toContain(AI_CUSTOMER_SERVICE_INSTRUCTIONS);
     expect(body.store).toBe(false);
     expect(body.tools).toBeUndefined();
   },
@@ -137,10 +138,10 @@ it("preserves a useful follow-up and the next direct answer with confirmed conte
   expect(second.text).toBe(responses[1].answer);
   expect(second.text).not.toMatch(/[？?]/);
   const body = JSON.parse(String(fake.mock.calls[1][1]?.body));
-  const input = JSON.parse(body.input[0].content);
+  const input = aiRequestData(body);
   expect(input.profile).toMatchObject(confirmed);
-  expect(body.instructions).toContain("前文");
-  expect(body.instructions).toContain("真實店家案例");
+  expect(aiRequestInstructions(body)).toContain("前文");
+  expect(aiRequestInstructions(body)).toContain("真實店家案例");
   expect(fake).toHaveBeenCalledTimes(2);
 });
 

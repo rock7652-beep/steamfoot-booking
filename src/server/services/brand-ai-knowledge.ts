@@ -30,6 +30,11 @@ export type BrandKnowledge = {
   text: string;
   urls?: string[];
   kind?: "customer-case" | "demonstration" | "guide";
+  /**
+   * Specific to this turn or customer (current time, the customer's identity, memory, conversation context). Sent
+   * after the stable knowledge, so the stable part stays a reusable prompt-cache prefix (AI Core prompt caching).
+   */
+  turnSpecific?: true;
 };
 const origin = "https://www.steamfoot.com";
 const source = (

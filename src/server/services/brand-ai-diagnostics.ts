@@ -26,7 +26,12 @@ export type BrandAiDiagnostics = {
     attempt: number;
     inputTokens: number | null;
     outputTokens: number | null;
+    /** Input tokens read from / written to the prompt cache (as reported by the API). */
+    cachedTokens?: number;
+    cacheWriteTokens?: number;
   }[];
+  /** Turn totals of cached reads and cache writes by lifetime, for cost estimates and the daily cost limit. */
+  cache?: import("./brand-ai-pricing").CacheUsage;
   attempts: number;
   route: "generated" | "repaired" | "knowledge_fallback" | "partial_result" | "uncertain" | "wait";
   failures: BrandAiDiagnostic[];

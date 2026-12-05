@@ -9,6 +9,7 @@ import {
   worstCaseMicrosPerCall,
 } from "../../scripts/qa/brand-ai-quality/release-run";
 import { sealReview, openReview } from "../../scripts/qa/brand-ai-quality/review-envelope";
+import { aiRequestData } from "./helpers/ai-request";
 
 const cases = JSON.parse(
   readFileSync(resolve(__dirname, "../../scripts/qa/brand-ai-quality/cases.json"), "utf8"),
@@ -28,7 +29,7 @@ function fake(behaviour: (question: string, call: number) => Response) {
   return (async (url: string | URL | Request, init?: RequestInit) => {
     if (String(url) !== "https://api.openai.com/v1/responses") throw Error("NETWORK_FORBIDDEN");
     call += 1;
-    const question = JSON.parse(JSON.parse(String(init!.body)).input[0].content).question;
+    const question = aiRequestData(JSON.parse(String(init!.body))).question;
     return behaviour(question, call);
   }) as typeof fetch;
 }

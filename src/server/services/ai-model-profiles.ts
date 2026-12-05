@@ -1,4 +1,4 @@
-import { BRAND_AI_PRICES } from "./brand-ai-pricing";
+import { BRAND_AI_PRICES, CACHE_WRITE_RATE } from "./brand-ai-pricing";
 import { BRAND_AI_MAX_OUTPUT_TOKENS } from "./brand-ai-dialogue";
 
 /**
@@ -16,6 +16,11 @@ export type AiModelProfile = {
   bytesPerToken: number;
   /** Native context window (tokens); null until confirmed from the provider's model page. */
   contextTokens: number | null;
+  /**
+   * Accepts prompt_cache_options and prompt_cache_breakpoint (GPT-5.6 and later; gpt-5.4-mini answers 400,
+   * checked 2026-12-05). Without it, requests carry no cache options and only the provider's automatic caching applies.
+   */
+  promptCacheOptions: boolean;
 };
 
 // Measured 2026-12-01 on production store AI turns: ~3.9–4.0 bytes per reported input token (Chinese text +
@@ -29,9 +34,9 @@ const shared = { requestInputTokens: 21_400, turnInputTokens: 96_000, bytesPerTo
 
 export const DEFAULT_AI_MODEL = "gpt-6-luna";
 export const AI_MODEL_PROFILES: Record<string, AiModelProfile> = {
-  "gpt-6-luna": { id: "gpt-6-luna", ...shared },
-  "gpt-5.4-mini": { id: "gpt-5.4-mini", ...shared },
-  "gpt-6.2-sol": { id: "gpt-6.2-sol", ...shared },
+  "gpt-6-luna": { id: "gpt-6-luna", ...shared, promptCacheOptions: true },
+  "gpt-5.4-mini": { id: "gpt-5.4-mini", ...shared, promptCacheOptions: false },
+  "gpt-6.2-sol": { id: "gpt-6.2-sol", ...shared, promptCacheOptions: true },
 };
 
 /** Requests larger than this are anomalies (corrupt data), whatever the model. */
@@ -64,11 +69,17 @@ export function brandAiReasoning(env: { BRAND_AI_REASONING?: string }, model: st
 /**
  * Most one dialogue turn can cost (micro-US$ at list price): the full turn input budget plus two attempts of
  * output at the cap that applies to this model's reasoning setting. Null for an unpriced model.
+ * Prompt-cache writes cost more than ordinary input: all turn input may be written for 30 minutes (1.25×), and the
+ * stable prefix (at most one request's input, written once per turn) for 12 hours (2.5×), so the worst case
+ * includes both and is never below the real bill.
  * Daily ceiling = this × the channel's daily turn limit.
  */
 export function worstCaseTurnMicros(model: string, env: { BRAND_AI_REASONING?: string } = {}) {
   const price = BRAND_AI_PRICES[model];
   if (!price) return null;
+  const profile = aiModelProfile(model);
   const output = brandAiReasoning(env, model) === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
-  return Math.ceil(aiModelProfile(model).turnInputTokens * price.input + 2 * output * price.output);
+  const input = profile.turnInputTokens * CACHE_WRITE_RATE.ttl30m * price.input
+    + (profile.promptCacheOptions ? profile.requestInputTokens * (CACHE_WRITE_RATE.ttl12h - CACHE_WRITE_RATE.ttl30m) * price.input : 0);
+  return Math.ceil(input + 2 * output * price.output);
 }
