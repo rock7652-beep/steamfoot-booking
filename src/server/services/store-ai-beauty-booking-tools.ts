@@ -8,7 +8,7 @@ import type { Prisma } from "../../../generated/beauty-client";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
 import { isBeautyServiceAddOnsEnabled } from "./add-on-access";
-import { BEAUTY_ADD_ON_PARAM, BEAUTY_FIRST_TRIAL_PARAM, beautyAddOnChoice, beautyUsableCards } from "./store-ai-beauty-tools";
+import { BEAUTY_ADD_ON_PARAM, BEAUTY_FIRST_TRIAL_PARAM, beautyAddOnChoice, beautyTechnicianFor, beautyUsableCards } from "./store-ai-beauty-tools";
 import { storeAiConfirmation, storeAiRequestUuid, type StoreAiSession } from "./store-ai-operation";
 
 /**
@@ -99,10 +99,9 @@ export function storeAiBeautyBookingTools(input: {
         const service = services.find((s) => s.name === serviceName.trim());
         if (!service) return json({ executed: false, error: "SERVICE_NOT_FOUND", services: services.map((s) => s.name).slice(0, 40) });
         if (trial && service.trialPrice === null) return json({ executed: false, error: "TRIAL_NOT_OFFERED", service: service.name });
-        const tech = typeof technicianName === "string" && technicianName.trim() ? techs.find((t) => t.name === technicianName.trim()) : null;
-        if (tech === undefined) return json({ executed: false, error: "TECHNICIAN_NOT_FOUND", technicians: techs.map((t) => t.name).slice(0, 30) });
-        if (tech && !tech.serviceIds.includes(service.id))
-          return json({ executed: false, error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE", technicians: techs.filter((t) => t.serviceIds.includes(service.id)).map((t) => t.name) });
+        const picked = beautyTechnicianFor(techs, technicianName, service.id);
+        if (!picked.ok) return json({ executed: false, ...picked.result });
+        const tech = picked.tech;
         const facts = { ...when(startsAt), service: service.name, ...(trial ? { firstTrial: true } : {}), technician: tech?.name ?? "不指定" };
         if (!policy.selfBooking) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行預約", facts);
         const addOns = beautyAddOnChoice(await isBeautyServiceAddOnsEnabled(storeId) ? service.addOnGroups : [], addOnNames);
