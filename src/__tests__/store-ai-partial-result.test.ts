@@ -156,6 +156,16 @@ describe("美業 lookup facts (partial result)", () => {
     expect(fact("get_my_beauty_plans", { error: "MEMBER_PORTAL_UNAVAILABLE" })).toBeNull();
   });
 
+  it("states 美業 reschedule times, and a refusal before booking marks nothing uncertain (P4-2)", () => {
+    expect(fact("get_beauty_reschedule_times", { bookingId: "b1", service: "臉部保養", from: { date: "2026-12-05", weekday: "六", time: "10:00" }, date: "2026-12-06", availableTimes: ["11:00", "14:00"] }))
+      .toBe("12/5（週六） 10:00 臉部保養 的預約在 12/6（週日）可改到：11:00、14:00");
+    expect(fact("get_beauty_reschedule_times", { error: "BOOKING_NOT_FOUND" })).toBeNull();
+    for (const error of ["PLAN_REQUIRED", "TRIAL_NOT_OFFERED", "TECHNICIAN_AMBIGUOUS", "ADD_ON_CHOICE_NEEDED", "MEMBER_PORTAL_UNAVAILABLE"])
+      expect(storeAiToolFact("book_appointment")!(JSON.stringify({ executed: false, error, date: "2026-12-05", time: "10:00" }))?.uncertain).toBeUndefined();
+    expect(fact("book_appointment", { executed: true, bookingId: "b9", date: "2026-12-05", time: "10:00", service: "臉部保養", firstTrial: true }))
+      .toBe("已為您預約 12/5（週六） 10:00");
+  });
+
   it("a successful lookup is kept when the final answer fails", () => {
     const facts = [fact("get_my_beauty_plans", { plans: [{ plan: "臉部 10 次", remaining: 6, heldForUpcomingBookings: 0, available: 6, expiryDate: "2027-03-01" }] })!];
     expect(storeFallbackReply([], true, facts)).toContain("・您的方案：「臉部 10 次」可用 6 次，使用期限至 2027/03/01");
