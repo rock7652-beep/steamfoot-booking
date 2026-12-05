@@ -501,3 +501,20 @@ it.skipIf(!enabled)("a login confirmation is its own item: own label and notice,
   const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   expect((await buildStoreManagerReport(STORE, new Date(), prisma)).requests).toMatchObject({ open: 0, created: 0, items: [] });
 });
+
+// Codex #1687 P2: an open login confirmation recorded before it had its own category is reused, not repeated.
+it.skipIf(!enabled)("an open login confirmation from before its own category is not recorded or notified again", async () => {
+  await seed();
+  const customer = await prisma.customer.findFirstOrThrow({ where: { storeId: STORE } });
+  const loginKey = storeAiScopeKey(STORE, "login-review-legacy");
+  const legacy = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: loginKey, notify: notify as never,
+    member: { customerId: customer.id, userId: null, name: customer.name }, category: "OTHER",
+    summary: "會員專區登入待核對：請當面核對本人與顧客手機上的確認碼，在顧客詳情「會員登入待確認」按確認。" });
+  if (!legacy.requestRecorded) throw Error("not recorded");
+  const sent = pushed.length;
+  const again = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: loginKey, notify: notify as never,
+    member: { customerId: customer.id, userId: null, name: customer.name }, category: "OTHER", memberLoginReview: true, summary: "請當面核對本人與確認碼" });
+  expect(again).toMatchObject({ requestRecorded: true, requestId: legacy.requestId, alreadyRecorded: true, managerNotified: false });
+  expect(await prisma.storeCustomerRequest.count({ where: { requesterKey: loginKey } })).toBe(1);
+  expect(pushed.length).toBe(sent);
+});

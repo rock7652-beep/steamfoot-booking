@@ -180,7 +180,10 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
           WHERE "storeId"=${storeId} AND "eventKey"=${customerRequestEventKey(target.id)} AND "handledAt" IS NULL`;
         return { id: target.id, updated: true, alreadyRecorded: false, revision: row.revision };
       }
-      const same = open.find((r) => customerRequestNeedKey(r.category, r.summary, r.preferredDate) === needKey);
+      // A login confirmation has its own per-customer requester key: any open item there is the same
+      // confirmation (also one recorded before it had its own category), so it is never recorded or notified twice.
+      const same = input.memberLoginReview ? open[0]
+        : open.find((r) => customerRequestNeedKey(r.category, r.summary, r.preferredDate) === needKey);
       if (same) return { id: same.id, updated: false, alreadyRecorded: true, revision: 0 };
       if (open.length >= MAX_OPEN_PER_REQUESTER) return null;
       const id = randomUUID();
