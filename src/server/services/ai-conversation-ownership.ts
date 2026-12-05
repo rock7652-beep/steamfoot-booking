@@ -189,7 +189,7 @@ export async function handleOwnershipPostback(input: {
       // Every open case for this customer: a customer can hold more than one (one per guidance conversation), and the
       // AI stays held while any is open, so a change of hands covers them all (Codex P2).
       const openCases = await tx.digitalButlerLead.findMany({ where: { ...scope, status: { in: [...OPEN] } }, orderBy: { updatedAt: "desc" },
-        select: { id: true, status: true, conversationId: true, lastContactedAt: true, updatedAt: true } });
+        select: { id: true, status: true, conversationId: true, lastContactedAt: true, updatedAt: true, createdAt: true } });
       const openCase = openCases[0];
       // The back office saves cases without this lock, so each write is conditional on the state read here: a save that
       // lands in between makes the tap stale and rolls the whole tap back, never overwritten (Codex P2).
@@ -200,6 +200,9 @@ export async function handleOwnershipPostback(input: {
       const decide = async (): Promise<{ outcome: OwnershipOutcome; conversationId?: string }> => {
         if (action === "take") {
           if (openCase) {
+            // An old 我來回覆 never claims a request the customer opened after the tap: that request keeps its own
+            // notice, reminder and buttons (Codex P2). A customer re-asking on an older case only refreshes it.
+            if (openCases.some((lead) => lead.createdAt > tappedAt)) return { outcome: "STALE", conversationId: openCase.conversationId };
             for (const lead of openCases)
               await applyIfUnchanged(lead, { status: lead.status === "NEW" ? "CONTACTING" : lead.status,
                 lastContactedAt: later(lead.lastContactedAt, tappedAt), updatedAt: later(lead.updatedAt, tappedAt) });

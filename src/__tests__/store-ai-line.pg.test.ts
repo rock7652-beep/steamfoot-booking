@@ -1752,6 +1752,18 @@ it.skipIf(!enabled)("ownership: a back-office save landing between the tap's rea
     .toEqual({ outcome: "STALE" });
 });
 
+it.skipIf(!enabled)("ownership: an old 我來回覆 never claims a request the customer opened after the tap (Codex P2)", async () => {
+  await ownershipStore();
+  const tappedAt = Date.now() - 60_000;
+  expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: CUSTOMER, text: "請店長直接打給我", replyToken: "rt", webhookEventId: `evt-${++event}`,
+    sourceType: "user", env, transport: scriptedToolTurns([["request_human_support", {}]], message("已轉給門市，店長會盡快聯繫您。", ["tool-human-support"])),
+    reply: reply as never, notify: notify as never, channel: { channelAccountId: "dest", messageId: "m-new", occurredAt: new Date() } })).toBe("REPLIED");
+  expect((await tap("take", { at: tappedAt })).outcome).toBe("STALE");
+  // The new request stays waiting (its reminder and AUTO hold unchanged); a tap from its own notice takes it.
+  expect(await openCases()).toEqual([expect.objectContaining({ status: "NEW" })]);
+  expect((await tap("take")).outcome).toBe("TAKEN");
+});
+
 it.skipIf(!enabled)("ownership: a committed write the daily report does not count (a supplement) still reaches the customer (Codex P2)", async () => {
   await ownershipStore();
   const relay = (summary: string, updatesRequestId: string | null) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
