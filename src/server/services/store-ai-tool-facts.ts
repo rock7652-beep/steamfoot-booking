@@ -110,6 +110,15 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
     const shown = times.slice(0, 8);
     return `${day(r.date)}${what}目前可預約：${shown.join("、")}${times.length > shown.length ? ` 等 ${times.length} 個時間` : ""}`;
   },
+  // P4-2: times a booking can move to (same service and technician).
+  get_beauty_reschedule_times: (r) => {
+    if (r.error || !isDate(r.date) || !Array.isArray(r.availableTimes)) return null;
+    const from = obj(r.from), times = r.availableTimes.filter(isTime);
+    const what = `${at(from?.date, from?.time) ?? "這筆"}${typeof r.service === "string" ? ` ${r.service.slice(0, 20)}` : ""} 的預約`;
+    if (!times.length) return `${what}在 ${day(r.date)}目前沒有可改的時間`;
+    const shown = times.slice(0, 8);
+    return `${what}在 ${day(r.date)}可改到：${shown.join("、")}${times.length > shown.length ? ` 等 ${times.length} 個時間` : ""}`;
+  },
   get_my_beauty_bookings: (r) => {
     if (!Array.isArray(r.bookings)) return null;
     const rows = r.bookings.map(obj).filter((b): b is Result => !!b && isDate(b.date) && isTime(b.time));
@@ -184,7 +193,10 @@ const NO_CHANGE_ERRORS = new Set(["ALREADY_BOOKED", "ALREADY_PROCESSED", "BOOKIN
   // Course module (P2-2): the member action refused (its transaction rolled back), or the store's rules relay it.
   "BOOKING_REFUSED", "CLASS_CHOICE_NEEDED", "CUTOFF_PASSED", "PLAN_CHOICE_NEEDED", "SELF_SERVICE_CLOSED", "SESSION_NOT_FOUND",
   "INVALID_INPUT", "MEMBER_LOGIN_REQUIRED", "MOVE_ALL", "NO_CHANGE", "PARTIAL_USE_CHANGE_PEOPLE", "PEOPLE_EXCEEDS_BOOKING",
-  "SLOT_NOT_AVAILABLE", "STORE_NOT_ACCEPTING"]);
+  "SLOT_NOT_AVAILABLE", "STORE_NOT_ACCEPTING",
+  // 美業 module (P4-2): refused before the booking service is called.
+  "ADD_ON_CHOICE_NEEDED", "ADD_ON_NOT_FOUND", "MEMBER_PORTAL_UNAVAILABLE", "PLAN_NOT_USABLE", "PLAN_REQUIRED", "SERVICE_NOT_FOUND",
+  "TECHNICIAN_AMBIGUOUS", "TECHNICIAN_DOES_NOT_OFFER_SERVICE", "TECHNICIAN_NOT_FOUND", "TRIAL_NOT_OFFERED"]);
 /** Booking-flow refusals that may have committed (the booking tool replays them with the same request key). */
 const UNCERTAIN_STATUSES = new Set(["service_unavailable", "makeup_unavailable"]);
 function changedNothing(r: Result) {

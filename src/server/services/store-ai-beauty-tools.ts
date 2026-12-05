@@ -10,6 +10,8 @@ import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
+import type { StoreAiSession } from "./store-ai-operation";
+import { storeAiBeautyBookingTools } from "./store-ai-beauty-booking-tools";
 import { requireBeauty, type BeautyActor } from "@/server/beauty/access";
 import { settings as beautySettings } from "@/server/beauty/booking";
 import { beautySlotsForActor } from "@/server/beauty/availability";
@@ -22,7 +24,7 @@ import type { Prisma } from "../../../generated/beauty-client";
  * 美業 store AI (P4-1, read-only). One shared AI core: this file only adapts the 美業 module's own services. Every read
  * is bound to the server-resolved storeId (and the verified member's customerId); model arguments never choose the store
  * or the customer. The 美業 database role is not limited to one store, so every query filters by storeId here.
- * Nothing is booked, cancelled or changed here (booking work is P4-2).
+ * Booking work (P4-2) is in store-ai-beauty-booking-tools, through the member portal's own actions.
  */
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 export const STORE_AI_BEAUTY_SLOT_DAYS = 62;
@@ -170,9 +172,15 @@ async function memberPortalOpen(storeId: string) {
 const unavailable = () => ({ text: JSON.stringify({ error: "MEMBER_PORTAL_UNAVAILABLE", note: "門市目前未開放會員線上查詢，請轉達門市" }) });
 
 /** A verified member's own lookups: available times, upcoming bookings and plans (same reads as the member portal). */
-export function storeAiBeautyCustomerTools(input: { storeId: string; settings: Pick<AiButlerSettings, "capabilities">; customer: StoreAiCustomer } & BeautyDeps): AiDialogueTool[] {
+export function storeAiBeautyCustomerTools(input: { storeId: string; settings: Pick<AiButlerSettings, "capabilities">; customer: StoreAiCustomer;
+  /** The conversation state and store slug: given, the member's own booking work is offered too (P4-2). */
+  session?: StoreAiSession; storeSlug?: string } & BeautyDeps): AiDialogueTool[] {
   const { storeId, settings, customer, beauty = beautyPrisma, now = Date.now } = input;
   const tools: AiDialogueTool[] = [];
+  const booking = input.session && input.storeSlug && customer.userId ? storeAiBeautyBookingTools({ storeId, storeSlug: input.storeSlug, settings, customer,
+    session: input.session, beauty, now, portalOpen: () => memberPortalOpen(storeId) }) : [];
+  const offered = new Set(booking.map((t) => t.name));
+  const aiWork = [offered.has("book_appointment") && "預約", offered.has("reschedule_booking") && "改期", offered.has("report_cannot_attend") && "取消"].filter(Boolean);
   if (settings.capabilities.availability && customer.userId) {
     tools.push({
       name: "get_beauty_available_times",
@@ -260,7 +268,8 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
           }),
           ...(rows.length > MAX_BOOKINGS ? { more: true, note: "還有更多預約，請到會員專區查看全部" } : {}),
           changeRules: beautyPolicyText(policy),
-          ai: "AI 目前不直接取消或改期；開放自行處理時可請顧客到會員專區操作，否則轉達門市",
+          ai: aiWork.length ? `本人的${aiWork.join("、")}可由 AI 依門市規則處理；未開放或已過期限時轉達門市`
+            : "AI 不直接取消或改期；開放自行處理時可請顧客到會員專區操作，否則轉達門市",
         }) };
       },
     });
@@ -295,5 +304,5 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
       },
     });
   }
-  return tools;
+  return [...tools, ...booking];
 }
