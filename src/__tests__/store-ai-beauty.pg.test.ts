@@ -256,8 +256,9 @@ it.skipIf(!enabled)("a required 加購 choice is asked for before times are give
   expect(await send("U-beauty", "明天 Amy 有空做臉嗎", transport)).toBe("REPLIED");
   const [missing, retired, chosen] = outputs(transport);
   const choices = [{ group: "面膜", required: true, pickOne: true, options: [{ name: "金箔面膜", price: "NT$300", extraMinutes: 30 }] }];
-  expect(missing).toEqual({ date: tomorrow(), service: "深層保濕臉部", error: "ADD_ON_CHOICE_NEEDED", reason: "請選擇「面膜」", addOnChoices: choices });
-  expect(retired).toEqual({ date: tomorrow(), service: "深層保濕臉部", error: "ADD_ON_NOT_FOUND", addOn: "停用面膜", addOnChoices: choices });
+  expect(missing).toEqual({ date: tomorrow(), service: "深層保濕臉部", error: "ADD_ON_CHOICE_NEEDED", reason: "請選擇「面膜」", addOnChoices: choices,
+    next: expect.stringContaining("不需轉達門市") });
+  expect(retired).toEqual({ date: tomorrow(), service: "深層保濕臉部", error: "ADD_ON_NOT_FOUND", addOn: "停用面膜", addOnChoices: choices, next: expect.any(String) });
   // With the choice: the member portal's own calculation for the 90-minute service (Amy busy 11:00–12:00 and 14:00–16:00).
   const portal = await beautySlotsForActor("member", { requestKey: crypto.randomUUID(), policyRevision: 0, date: tomorrow(), time: "00:00",
     people: [{ serviceId: `svc-face-${STORE}`, serviceRevision: 0, specifiedTechnicianId: `tech-amy-${STORE}`, cardId: null, isTrial: false, addOnIds: ["o-gold"], notes: "" }] },
