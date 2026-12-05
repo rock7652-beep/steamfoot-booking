@@ -15,7 +15,7 @@ import {
   emptyBrandProfile,
   type BrandProfile,
 } from "@/server/services/brand-ai-dialogue";
-import { aiRequestData, aiRequestInstructions, aiRequestText } from "./helpers/ai-request";
+import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 const mocks = vi.hoisted(() => ({ reply: vi.fn(), paused: vi.fn() }));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -144,8 +144,8 @@ it.skipIf(!enabled)(
         })
       ).profile,
     ).toMatchObject({ plan: "BASIC" });
-    const second = JSON.parse(
-      aiRequestText(JSON.parse(String(fake.mock.calls[1][1]?.body))),
+    const second = aiRequestData(
+      JSON.parse(String(fake.mock.calls[1][1]?.body)),
     );
     expect(second.profile).toMatchObject({
       industry: "beauty",
@@ -159,8 +159,8 @@ it.skipIf(!enabled)(
       transport: fake,
       database: a,
     });
-    const third = JSON.parse(
-      aiRequestText(JSON.parse(String(fake.mock.calls[2][1]?.body))),
+    const third = aiRequestData(
+      JSON.parse(String(fake.mock.calls[2][1]?.body)),
     );
     expect(third.profile).toEqual(emptyBrandProfile);
     // The second turn sees the first exchange as bounded session context.
@@ -469,8 +469,8 @@ it.skipIf(!enabled)(
       vi.fn(),
       { env: env(user), transport: fake, database: a },
     );
-    const third = JSON.parse(
-      aiRequestText(JSON.parse(String(fake.mock.calls[2][1]?.body))),
+    const third = aiRequestData(
+      JSON.parse(String(fake.mock.calls[2][1]?.body)),
     );
     expect(third.profile).toMatchObject({
       industry: "beauty",
