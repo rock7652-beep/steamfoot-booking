@@ -24,6 +24,7 @@ description: 蒸管家 PR 或變更準備交付、驗收或發布時，核對版
 - 固定待交付 commit 與 PR head，列出必要的格式、lint、型別、單元／整合及業務回歸檢查；文件／Skill 變更按影響面驗格式、引用與行為，不把程式測試無條件套用到文件。
 - 用最終版本執行適用檢查，記錄命令、環境與結果；修改或解衝突後重驗受影響部分。局部通過不代表全量通過。
 - UI 依 [steamfoot-ui-review](../steamfoot-ui-review/SKILL.md) 與 [操作情境](../../../docs/operation-experience-scenarios.md) 的證據要求；migration 另核對指定版本、checksum、前後資料及獨立授權。既有安全風險不能因本次對帳成功而標為已修復。
+- 正式部署依 [AGENTS 的正式發布流程](../../../AGENTS.md#正式發布流程2026-12-05-使用者確認)：main 自動部署刻意關閉，合併後回報 main SHA，由授權者手動建立 Production 部署並 Promote；合併後無部署不是異常。
 - 如已獲發布授權並實際發布，才核對遠端 commit、部署 ID／URL／來源 SHA、狀態與適用 smoke test；未發布則明確保持「未發布」，不能用測試成功替代版本上線證據。
 
 ## 交付
