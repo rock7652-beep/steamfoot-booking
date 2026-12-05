@@ -267,6 +267,28 @@ it.skipIf(!enabled)("a required 加購 choice is asked for before times are give
   expect(portal.slots).not.toContain("13:00");
 });
 
+it.skipIf(!enabled)("a first-trial request reads the member portal's trial times (trial length, trial rules); a service without a trial says so", async () => {
+  await seed();
+  await beautyPrisma.beautyService.update({ where: { id: `svc-face-${STORE}` }, data: { trialDuration: 120 } });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "深層保濕臉部", technicianName: "Amy", addOnNames: null, firstTrial: true }, "c1"))
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "肩頸舒壓", technicianName: null, addOnNames: null, firstTrial: true }, "c2"))
+    .mockImplementationOnce(final("明天可以體驗。", ["tool-beauty-times"]));
+  expect(await send("U-beauty", "明天想預約首次體驗", transport)).toBe("REPLIED");
+  const [trial, none] = outputs(transport);
+  const portal = await beautySlotsForActor("member", { requestKey: crypto.randomUUID(), policyRevision: 0, date: tomorrow(), time: "00:00",
+    people: [{ serviceId: `svc-face-${STORE}`, serviceRevision: 0, specifiedTechnicianId: `tech-amy-${STORE}`, cardId: null, isTrial: true, addOnIds: [], notes: "" }] },
+    { storeId: STORE, userId: "mem-u", customerId: "mem-a" });
+  expect(trial).toMatchObject({ service: "深層保濕臉部", firstTrial: true, availableTimes: portal.slots });
+  const regular = await beautySlotsForActor("member", { requestKey: crypto.randomUUID(), policyRevision: 0, date: tomorrow(), time: "00:00",
+    people: [{ serviceId: `svc-face-${STORE}`, serviceRevision: 0, specifiedTechnicianId: `tech-amy-${STORE}`, cardId: null, isTrial: false, addOnIds: [], notes: "" }] },
+    { storeId: STORE, userId: "mem-u", customerId: "mem-a" });
+  // The 120-minute trial no longer fits 10:00 before Amy's 11:00 booking; the 60-minute regular session does.
+  expect(regular.slots).toContain("10:00");
+  expect(portal.slots).not.toContain("10:00");
+  expect(none).toEqual({ error: "TRIAL_NOT_OFFERED", service: "肩頸舒壓" });
+});
+
 it.skipIf(!enabled)("another provider's LINE id, a mismatched membership or a closed member portal gets no member data", async () => {
   await seed();
   await prisma.customerIdentityLink.updateMany({ where: { customerId: "mem-a" }, data: { provider: "line" } });

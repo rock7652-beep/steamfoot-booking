@@ -80,6 +80,9 @@ export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiBut
   return sources;
 }
 
+/** Whether the member asks for a first-trial session: the member portal's trial choice, checked by the booking service's trial rules. */
+export const BEAUTY_FIRST_TRIAL_PARAM = { type: "boolean", description: "顧客要預約首次體驗（以體驗價與體驗時長）為 true；一般預約為 false" } as const;
+
 /** Whether any active service has a first-trial price (the public trial booking page offers only those). */
 export async function beautyTrialOffered(storeId: string, beauty = beautyPrisma) {
   return !!(await beauty.beautyService.findFirst({ where: { storeId, active: true, trialPrice: { not: null } }, select: { id: true } }));
@@ -149,27 +152,30 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
   if (settings.capabilities.availability && customer.userId) {
     tools.push({
       name: "get_beauty_available_times",
-      description: "查詢本人某一天（台灣日期）某項服務可預約的開始時間（同會員專區：已計入技師班表與可服務項目、空間容量、營業時間、提前預約與可預約天數，以及本人其他預約）。可指定技師；不指定時 technicianId 為 null。",
+      description: "查詢本人某一天（台灣日期）某項服務可預約的開始時間（同會員專區：已計入技師班表與可服務項目、空間容量、營業時間、提前預約與可預約天數，以及本人其他預約）。可指定技師；不指定時 technicianId 為 null。顧客要預約首次體驗時 firstTrial 為 true（依體驗時長與體驗資格查詢）。",
       parameters: { type: "object", additionalProperties: false, properties: {
         date: { type: "string", description: "台灣日期 YYYY-MM-DD" },
         serviceName: { type: "string", description: "服務項目名稱（依「服務項目與價格」）" },
-        technicianName: { type: ["string", "null"], description: "指定技師名稱；不指定為 null" }, addOnNames: BEAUTY_ADD_ON_PARAM },
-        required: ["date", "serviceName", "technicianName", "addOnNames"] },
+        technicianName: { type: ["string", "null"], description: "指定技師名稱；不指定為 null" }, addOnNames: BEAUTY_ADD_ON_PARAM,
+        firstTrial: BEAUTY_FIRST_TRIAL_PARAM },
+        required: ["date", "serviceName", "technicianName", "addOnNames", "firstTrial"] },
       sourceId: "tool-beauty-times",
       kind: "query",
       run: async (args) => {
-        const { date, serviceName, technicianName, addOnNames } = (args ?? {}) as { date?: unknown; serviceName?: unknown; technicianName?: unknown; addOnNames?: unknown };
+        const { date, serviceName, technicianName, addOnNames, firstTrial } = (args ?? {}) as { date?: unknown; serviceName?: unknown; technicianName?: unknown; addOnNames?: unknown; firstTrial?: unknown };
+        const trial = firstTrial === true;
         const today = toLocalDateStr(new Date(now()));
         if (typeof date !== "string" || !isAnalysisDate(date) || date < today || date > addTaiwanDuration(today, STORE_AI_BEAUTY_SLOT_DAYS, "DAY"))
           return { text: JSON.stringify({ error: "DATE_OUT_OF_RANGE", allowed: `${today} 起 ${STORE_AI_BEAUTY_SLOT_DAYS} 天內` }) };
         if (!(await memberPortalOpen(storeId))) return unavailable();
         const [services, techs, policy] = await Promise.all([
-          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, singlePriceConfigured: true, addOnGroups: true } }),
+          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, singlePriceConfigured: true, addOnGroups: true, trialPrice: true } }),
           beauty.beautyTechnician.findMany({ where: { storeId, active: true }, select: { id: true, name: true, serviceIds: true } }),
           beautySettings(beauty as unknown as Prisma.TransactionClient, storeId),
         ]);
         const service = services.find((s) => s.name === String(serviceName ?? "").trim());
         if (!service) return { text: JSON.stringify({ error: "SERVICE_NOT_FOUND", services: services.map((s) => s.name).slice(0, 40) }) };
+        if (trial && service.trialPrice === null) return { text: JSON.stringify({ error: "TRIAL_NOT_OFFERED", service: service.name }) };
         const tech = technicianName ? techs.find((t) => t.name === String(technicianName).trim()) : null;
         if (technicianName && !tech) return { text: JSON.stringify({ error: "TECHNICIAN_NOT_FOUND", technicians: techs.map((t) => t.name).slice(0, 30) }) };
         if (tech && !tech.serviceIds.includes(service.id))
@@ -181,7 +187,8 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
         // Without a single-session price (charge rules) only a plan can book the service, as in the member portal, which
         // checks with the member's applicable plan: use the earliest-expiring plan usable that day, or say none is.
         let cardId: string | null = null;
-        if (service.singlePriceConfigured === false) {
+        // A first trial is paid at its trial price and never uses a plan (the booking service rejects one).
+        if (!trial && service.singlePriceConfigured === false) {
           const [card] = await beautyUsableCards(beauty, storeId, customer.customerId, service.id, parseTaipeiDateTime(date, "00:00")!);
           if (!card) return { text: JSON.stringify({ date, service: service.name, availableTimes: [], note: "此服務目前只能使用適用方案預約，本人沒有可用方案；請轉達門市" }) };
           cardId = card.id;
@@ -190,8 +197,8 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
         try {
           // Member mode: the member portal's own slot calculation. The request key only names this read; nothing is created.
           const { slots } = await beautySlotsForActor("member", { requestKey: randomUUID(), policyRevision: policy.revision, date, time: "00:00",
-            people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId: tech?.id ?? null, cardId, isTrial: false, addOnIds: addOns.ids, notes: "" }] }, actor);
-          return { text: JSON.stringify({ date, weekday: weekday(date), service: service.name, technician: tech?.name ?? "不指定",
+            people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId: tech?.id ?? null, cardId, isTrial: trial, addOnIds: addOns.ids, notes: "" }] }, actor);
+          return { text: JSON.stringify({ date, weekday: weekday(date), service: service.name, ...(trial ? { firstTrial: true } : {}), technician: tech?.name ?? "不指定",
             ...(addOns.names.length ? { addOns: addOns.names } : {}), availableTimes: slots,
             ...(slots.length ? {} : { note: "當日沒有可預約時間（可能公休、已滿、已過提前預約時間或超出可預約天數）" }) }) };
         } catch (error) {
