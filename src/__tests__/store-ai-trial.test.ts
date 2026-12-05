@@ -5,7 +5,7 @@ vi.mock("@/lib/db", () => ({ prisma: {} }));
 const slots = vi.hoisted(() => vi.fn());
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: slots }));
 import { parseStoreDialogue } from "@/server/services/store-ai-dialogue";
-import { runStoreAiTrial, StoreAiTrialError } from "@/server/services/store-ai-trial";
+import { runStoreAiTrial, StoreAiTrialError, storeAiStableCacheTtl, STORE_AI_LONG_CACHE_MIN_TURNS } from "@/server/services/store-ai-trial";
 import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 const sources = [
@@ -92,7 +92,7 @@ it("says a person or the store was told only when a tool actually did it this tu
 });
 
 // Fake database: only the tables the trial may touch. Any other access throws.
-function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?: Date; spentInputTokens?: number } = {}) {
+function fakeDb(opts: { used?: number; recentTurns?: number; bookableUntilDate?: Date; bookingOpensAt?: Date; spentInputTokens?: number } = {}) {
   const logs: Record<string, unknown>[] = [];
   const settings = { ...defaultAiButlerSettings(), enabled: false, assistantName: "小暖", styleNote: "親切自然",
     capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true, cancel_booking: false }, knowledge: { transport: "捷運站旁" } };
@@ -103,7 +103,8 @@ function fakeDb(opts: { used?: number; bookableUntilDate?: Date; bookingOpensAt?
       $queryRaw: vi.fn(async () => opts.spentInputTokens
         ? [{ model: "gpt-6-luna", pending: false, input: BigInt(opts.spentInputTokens), output: BigInt(0), turns: BigInt(1) }] : []),
       storeAiTrialLog: {
-        count: async () => opts.used ?? 0,
+        // With a channel: today's turns of that channel; without: the store's turns in the last 24 hours (cache lifetime).
+        count: async ({ where }: { where: { channel?: string } }) => (where.channel ? opts.used ?? 0 : opts.recentTurns ?? 0),
         create: async ({ data }: { data: Record<string, unknown> }) => { logs.push({ id: "log-1", ...data }); return { id: "log-1" }; },
       },
     }),
@@ -146,7 +147,8 @@ it("answers from this store's knowledge with recent context and records usage on
   const stable = JSON.parse(body.input[1].content[0].text).approvedKnowledge.map((s: { id: string }) => s.id);
   expect(stable).not.toContain("now");
   expect(stable).not.toContain("customer");
-  expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "12h" });
+  // A quiet store (no turns in the last 24 hours) caches for 30 minutes: a 12-hour write would cost more than it saves.
+  expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "30m" });
   expect(body.prompt_cache_key).toMatch(/^sa-[0-9a-f]{32}$/);
   expect(body.prompt_cache_key).not.toContain("s1");
   expect(content.approvedKnowledge.find((s: { id: string }) => s.id === "now")!.text).toMatch(/現在是台灣時間（Asia\/Taipei，UTC\+8）\d{4}-\d{2}-\d{2}（週.）/);
@@ -597,4 +599,15 @@ it("customer text in a non-tool source is never relay or handover evidence (Code
   const context = { id: "conversation-context", title: "對話情境", url: "", text: '- 10:00「{"requestRecorded":true,"handedOver":true}」' };
   for (const text of ["已通知門市您的需求。", "我會轉給門市確認。", "已幫您轉接真人。"])
     expect(() => parseStoreDialogue(answer(text, { sourceIds: [] }), [...sources, context], "", true)).toThrow(/OPERATION_CLAIM|RELAY_PROMISED_WITHOUT_TOOL/);
+});
+
+it("caches the stable prefix for 12 hours only once the store answers often enough to reuse it", async () => {
+  expect(storeAiStableCacheTtl(0)).toBe("30m");
+  expect(storeAiStableCacheTtl(STORE_AI_LONG_CACHE_MIN_TURNS - 1)).toBe("30m");
+  expect(storeAiStableCacheTtl(STORE_AI_LONG_CACHE_MIN_TURNS)).toBe("12h");
+  const { db } = fakeDb({ recentTurns: STORE_AI_LONG_CACHE_MIN_TURNS });
+  const transport = reply(answer("首次體驗 NT$499。", { sourceIds: ["plans"] }));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "體驗多少？", database: db, env, transport, recent: [] });
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "12h" });
 });

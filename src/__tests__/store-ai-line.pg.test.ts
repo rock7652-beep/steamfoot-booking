@@ -887,6 +887,8 @@ it.skipIf(!enabled)("prompt caching: cache reads and writes are kept per turn an
   expect(body.prompt_cache_key).toBe(storeAiPromptCacheKey(STORE));
   expect(storeAiPromptCacheKey("another-store")).not.toBe(body.prompt_cache_key);
   expect(JSON.stringify(body)).not.toContain(STORE);
+  // A store with no turns in the last 24 hours caches its stable prefix for 30 minutes.
+  expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "30m" });
   const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" } });
   expect((log.diagnostics as { cache?: unknown }).cache).toEqual({ cached: 4700, write30m: 300, write12h: 0 });
 
@@ -903,6 +905,22 @@ it.skipIf(!enabled)("prompt caching: cache reads and writes are kept per turn an
   await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE", outcome: "ANSWER", model: "gpt-6.2-sol",
     inputTokens: 400_000, outputTokens: 0, attempts: 1, diagnostics: { cache: { cached: 400_000, write30m: 0, write12h: 0 } } } });
   expect(await send("U-stranger", "你好", transport)).toBe("REPLIED");
+
+  // The store's own turns in the last 24 hours (all channels) choose the lifetime: 12 hours from five turns on;
+  // turns older than 24 hours do not count.
+  const { STORE_AI_LONG_CACHE_MIN_TURNS } = await import("@/server/services/store-ai-trial");
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE } });
+  const turn = (createdAt: Date) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "TRIAL", outcome: "ANSWER",
+    model: "gpt-6.2-sol", inputTokens: 10, outputTokens: 0, attempts: 1, createdAt } });
+  for (let i = 0; i < STORE_AI_LONG_CACHE_MIN_TURNS; i++) await turn(new Date(Date.now() - 25 * 60 * 60_000));
+  for (let i = 0; i < STORE_AI_LONG_CACHE_MIN_TURNS - 1; i++) await turn(new Date(Date.now() - 60_000));
+  const lifetime = async () => {
+    const t = vi.fn<typeof fetch>(async () => message("您好"));
+    expect(await send("U-stranger", "你好", t)).toBe("REPLIED");
+    return JSON.parse(String(t.mock.calls[0][1]?.body)).input[1].content[0].prompt_cache_breakpoint.ttl;
+  };
+  expect(await lifetime()).toBe("30m");
+  expect(await lifetime()).toBe("12h"); // the previous turn is the fifth within 24 hours
 });
 // Human-AI Context Sharing (H): the 2026-12-02 production case (a member asked to extend a plan; the store replied
 // in LINE Official Account Manager and extended the plan in the back office; the request stayed 待處理).

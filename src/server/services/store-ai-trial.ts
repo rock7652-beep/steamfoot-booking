@@ -16,10 +16,12 @@ const FALLBACK_TURN_RESERVE_MICROS = 11_200;
 const HOUR_MS = 60 * 60_000;
 /**
  * Lifetime of the cached stable prefix (rules, tools and the store's knowledge, the same for every customer of the
- * store): a store answers a few turns a day, often more than 30 minutes apart, so the 12-hour write (2.5×) is reused
- * where 30-minute writes (1.25× each) would expire (AI Core prompt caching, measured 2026-12-05).
+ * store). A 12-hour write costs 2.5× input against 1.25× for 30 minutes: it pays off only when the store's turns
+ * come often enough to reuse it. Measured 2026-12-05 (gpt-6.2-sol): at 1–3 turns a day 12 hours cost 20–90% more
+ * than 30 minutes; from about 5 turns a day it saves more. The choice follows the store's own last 24 hours.
  */
-export const STORE_AI_STABLE_CACHE_TTL: "30m" | "12h" = "12h";
+export const STORE_AI_LONG_CACHE_MIN_TURNS = 5;
+export const storeAiStableCacheTtl = (turnsLast24h: number): "30m" | "12h" => (turnsLast24h >= STORE_AI_LONG_CACHE_MIN_TURNS ? "12h" : "30m");
 /** Opaque per-store prompt-cache key: separate cache accounting per store, no store id sent to the provider. */
 export const storeAiPromptCacheKey = (storeId: string) => `sa-${createHash("sha256").update(`store-ai-cache:${storeId}`).digest("hex").slice(0, 32)}`;
 /** Cache breakdown kept in diagnostics (numbers only), read back for cost estimates. */
@@ -170,7 +172,7 @@ export async function runStoreAiTrial(input: {
   const channel = input.channel ?? "TRIAL";
   const limit = input.dailyLimit ?? storeAiTrialDailyLimit(env);
   const today = todayRange();
-  const logId = await database.$transaction(async (tx) => {
+  const { logId, recentTurns } = await database.$transaction(async (tx) => {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-${channel}:` + storeId}))`;
     const used = await tx.storeAiTrialLog.count({ where: { storeId, channel, createdAt: { gte: today.start, lte: today.end } } });
     if (used >= limit) throw new StoreAiTrialError(channel === "TRIAL" ? `今日試聊已達 ${limit} 次上限，明天再試` : "DAILY_LIMIT");
@@ -226,11 +228,14 @@ export async function runStoreAiTrial(input: {
       if (Number(images?.customer ?? 0) >= input.imageLimit.customer) throw new StoreAiTrialError(`${IMAGE_LIMIT_ERROR}:customer`);
     }
     const marks = { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}), ...(input.imageLimit ? { image: true } : {}) };
-    return (await tx.storeAiTrialLog.create({
+    // The store's turns in the last 24 hours (all channels) choose the cache lifetime of this turn's stable prefix.
+    const recentTurns = await tx.storeAiTrialLog.count({ where: { storeId, createdAt: { gte: new Date(Date.now() - 24 * HOUR_MS) } } });
+    const id = (await tx.storeAiTrialLog.create({
       data: { storeId, actorUserId, channel, ...(input.webhookEventId ? { webhookEventId: input.webhookEventId } : {}),
         ...(Object.keys(marks).length ? { diagnostics: marks } : {}) },
       select: { id: true },
     })).id;
+    return { logId: id, recentTurns };
   });
 
   const started = Date.now();
@@ -279,7 +284,7 @@ export async function runStoreAiTrial(input: {
     ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
-  domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: STORE_AI_STABLE_CACHE_TTL };
+  domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
   const answer = await selectBrandAiAnswer(
     prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
