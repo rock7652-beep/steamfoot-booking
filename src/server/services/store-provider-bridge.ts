@@ -24,7 +24,9 @@ const cookieName = (name: string) => (secure() ? "__Host-" : "") + name;
 export const providerBridgeCookieNames = () => ({
   pending: cookieName("sf_pbridge_pending"),
   proof: cookieName("sf_pbridge_proof"),
-  attempt: cookieName("sf_pbridge_try"),
+  // Renamed 2026-12-05: the old sf_pbridge_try was set for 24h on every hop, so a member whose
+  // hop had failed (or who tested before) was held out and sent to store review. Old markers are ignored.
+  attempt: cookieName("sf_pbridge_wait"),
 });
 
 function secret(): string | null {
