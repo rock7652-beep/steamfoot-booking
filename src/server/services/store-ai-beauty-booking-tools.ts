@@ -7,6 +7,7 @@ import { settings as beautySettings } from "@/server/beauty/booking";
 import type { Prisma } from "../../../generated/beauty-client";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
+import { beautyUsableCards } from "./store-ai-beauty-tools";
 import { storeAiConfirmation, storeAiRequestUuid, type StoreAiSession } from "./store-ai-operation";
 
 /**
@@ -32,7 +33,7 @@ const tx = (beauty: typeof beautyPrisma) => beauty as unknown as Prisma.Transact
 
 type Deps = { beauty?: typeof beautyPrisma; now?: () => number;
   /** The member portal's actions (tests inject them). */
-  actions?: () => Promise<Pick<typeof import("@/server/actions/beauty"), "bookBeautyParty" | "moveBeautyAppointment" | "changeBeautyStatus">> };
+  actions?: () => Promise<Pick<typeof import("@/server/actions/beauty"), "bookBeautyParty" | "moveBeautyAppointment" | "changeBeautyStatus" | "readBeautyMoveSlots">> };
 
 export function storeAiBeautyBookingTools(input: {
   storeId: string; storeSlug: string; settings: Pick<AiButlerSettings, "capabilities">; customer: StoreAiCustomer; session: StoreAiSession;
@@ -89,7 +90,7 @@ export function storeAiBeautyBookingTools(input: {
           return json({ executed: false, error: "INVALID_INPUT", reason: "需要台灣日期、整點或半點的時間與服務名稱" });
         if (!(await portalOpen())) return unavailable();
         const [services, techs, policy] = await Promise.all([
-          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, price: true } }),
+          beauty.beautyService.findMany({ where: { storeId, active: true }, select: { id: true, name: true, revision: true, price: true, singlePriceConfigured: true } }),
           beauty.beautyTechnician.findMany({ where: { storeId, active: true }, select: { id: true, name: true, serviceIds: true } }),
           policyOf(),
         ]);
@@ -101,18 +102,16 @@ export function storeAiBeautyBookingTools(input: {
           return json({ executed: false, error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE", technicians: techs.filter((t) => t.serviceIds.includes(service.id)).map((t) => t.name) });
         const facts = { ...when(startsAt), service: service.name, technician: tech?.name ?? "不指定" };
         if (!policy.selfBooking) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行預約", facts);
-        // Plans the member could use for this service at that time (the member portal's own rule: not closed, covers the
-        // service, valid then, sessions left after the ones held for other bookings). One is used; several, the member picks.
-        const cards = await beauty.beautyCard.findMany({ where: { storeId, memberIds: { has: customer.customerId }, closedAt: null,
-          serviceIds: { has: service.id }, expiresAt: { gt: startsAt } }, orderBy: [{ expiresAt: "asc" }, { id: "asc" }], take: 10,
-          select: { id: true, name: true, remaining: true, expiresAt: true } });
-        const held = cards.length ? new Map((await beauty.beautyAppointment.groupBy({ by: ["cardId"],
-          where: { storeId, cardId: { in: cards.map((c) => c.id) }, status: "RESERVED" }, _count: { id: true } })).map((h) => [h.cardId, h._count.id])) : new Map();
-        const usable = cards.filter((c) => c.remaining > (held.get(c.id) ?? 0));
+        // Plans the member could use for this service at that time (the member portal's own rule, every matching plan
+        // checked: not closed, covers the service, valid then, sessions left after those held). One is used; several, the member picks.
+        const usable = await beautyUsableCards(beauty, storeId, customer.customerId, service.id, startsAt);
         const card = typeof planId === "string" ? usable.find((c) => c.id === planId) : usable.length === 1 ? usable[0] : undefined;
         if (typeof planId === "string" && !card) return json({ executed: false, error: "PLAN_NOT_USABLE", ...facts, reason: "這個方案不適用此服務或已無可用次數" });
         if (!card && usable.length > 1) return json({ executed: false, error: "PLAN_CHOICE_NEEDED", ...facts, reason: "請顧客選擇要使用的方案",
-          plans: usable.slice(0, 6).map((c) => ({ planId: c.id, plan: c.name, available: c.remaining - (held.get(c.id) ?? 0), expiryDate: toLocalDateStr(c.expiresAt) })) });
+          plans: usable.slice(0, 6).map((c) => ({ planId: c.id, plan: c.name, available: c.available, expiryDate: toLocalDateStr(c.expiresAt) })) });
+        // A service without a single-session price (charge rules) can only be booked with a plan, as in the member portal.
+        if (!card && service.singlePriceConfigured === false)
+          return relay("PLAN_REQUIRED", "此服務目前只能使用適用方案預約，本人沒有可用方案", facts);
         const payment = card ? { plan: card.name } : { price: ntd(service.price), payment: "未使用方案，依服務價格於門市付款" };
         const consequence = consequenceOf(policy, startsAt, "預約");
         const details = { date: facts.date, time: facts.time, people: 1, target: `${service.id}:${service.revision}:${tech?.id ?? "any"}:${card?.id ?? "pay"}:${consequence ?? "free"}` };
@@ -138,11 +137,35 @@ export function storeAiBeautyBookingTools(input: {
   }
 
   if (caps.reschedule_booking) {
+    // Times for moving an existing booking: the member portal's own move-slot reader, which leaves the booking being moved
+    // out of the occupied time (a new-booking lookup would count it and hide valid overlapping times).
+    tools.push({
+      name: "get_beauty_reschedule_times",
+      ...afterLookup,
+      description: "查詢本人某筆美業預約在某一天（台灣日期）可改到的開始時間（同會員專區改期：同服務與技師，已排除原預約本身）。",
+      parameters: { type: "object", additionalProperties: false, properties: { bookingId: { type: "string" }, date: dateTime.date }, required: ["bookingId", "date"] },
+      sourceId: "tool-beauty-times",
+      kind: "query",
+      run: async (args) => {
+        const { bookingId, date } = (args ?? {}) as Record<string, unknown>;
+        if (typeof bookingId !== "string" || !ID.test(bookingId) || typeof date !== "string" || !isAnalysisDate(date)) return json({ error: "INVALID_INPUT" });
+        if (!(await portalOpen())) return unavailable();
+        const [booking, policy] = await Promise.all([ownBooking(bookingId), policyOf()]);
+        if (!booking) return json({ error: "BOOKING_NOT_FOUND" });
+        const facts = { bookingId, service: booking.serviceName, from: when(booking.startsAt), date };
+        if (!policy.selfReschedule) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行改期", facts);
+        const { readBeautyMoveSlots } = await actions();
+        const result = await asMember(() => readBeautyMoveSlots("member", { id: bookingId, date }));
+        if (!result.success) return json({ error: "NOT_AVAILABLE", ...facts, reason: typeof result.error === "string" ? result.error.slice(0, 120) : "無法查詢" });
+        const slots = (result.data as { slots?: string[] } | undefined)?.slots ?? [];
+        return json({ ...facts, availableTimes: slots, ...(slots.length ? {} : { note: "當日沒有可改的時間" }) });
+      },
+    });
     const move = storeAiConfirmation(session, "pendingBooking", now);
     tools.push({
       name: "reschedule_booking",
       ...afterLookup,
-      description: "把本人一筆美業預約改到另一時間（同一服務與指定技師；先用 get_beauty_available_times 確認新時間）。換技師或位置請轉達門市。",
+      description: "把本人一筆美業預約改到另一時間（同一服務與指定技師；先用 get_beauty_reschedule_times 確認新時間）。換技師或位置請轉達門市。",
       parameters: { type: "object", additionalProperties: false, properties: { bookingId: { type: "string" }, ...dateTime, confirm: confirmParam },
         required: ["bookingId", "date", "time", "confirm"] },
       sourceId: "tool-booking-change",
