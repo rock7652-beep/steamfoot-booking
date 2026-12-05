@@ -344,11 +344,13 @@ export async function staffReportView(storeId: string, staff: { id: string | nul
   // 課程與美業的方案快到期 come from their 顧客關懷 card, so they follow its visibility (not 蒸足 wallets).
   const reportModule = await storeReportModule(storeId).catch(() => null);
   const care = reportModule === "course" || reportModule === "beauty";
-  // 美業 plan figures also need the 美業 back office's own plan access (wallet.read with 方案管理), as the dashboard does.
+  // 美業 plan figures also need the 美業 back office's own plan access (wallet.read with 方案管理 and 顧客管理), as the dashboard does.
   const beauty = reportModule === "beauty";
   const [transactions, bookings, wallets, settings, txFeature, planFeature] = await Promise.all([
     can("transaction.read"), can("booking.read"),
-    care ? Promise.all([carePlansVisible(storeId, staff, can), beauty ? can("wallet.read") : true]).then(([c, w]) => c && w) : can("wallet.read"),
+    care ? Promise.all([carePlansVisible(storeId, staff, can), beauty ? can("wallet.read") : true,
+      // The 美業 dashboard loads neither customers nor cards without 顧客管理, so its 關懷 shows no expiring plans then.
+      beauty ? hasStoreFeature(storeId, FEATURES.CUSTOMER_MANAGEMENT).catch(() => false) : true]).then(([c, w, m]) => c && w && m) : can("wallet.read"),
     can("business_hours.manage"),
     hasStoreFeature(storeId, FEATURES.TRANSACTION_MANAGEMENT).catch(() => false),
     care && !beauty ? Promise.resolve(true) : hasStoreFeature(storeId, FEATURES.PLAN_MANAGEMENT).catch(() => false),

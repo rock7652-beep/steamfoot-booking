@@ -138,7 +138,7 @@ describe("who gets a course report", () => {
     expect((await staffReportView("s", { id: "o", role: "OWNER" }, async (_r, _s, code) => code !== "customer.read")).plans).toBe(false);
   });
 
-  it("美業 plan data also needs the 美業 dashboard's plan access: wallet.read with 方案管理 (P4-3)", async () => {
+  it("美業 plan data also needs the 美業 dashboard's plan access: wallet.read with 方案管理 and 顧客管理 (P4-3)", async () => {
     m.module.mockResolvedValue("beauty");
     m.presentation.mockResolvedValue("ENABLED");
     m.feature.mockResolvedValue(true);
@@ -146,6 +146,9 @@ describe("who gets a course report", () => {
     expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(true);
     expect((await staffReportView("s", { id: "o", role: "OWNER" }, async (_r, _s, code) => code !== "wallet.read")).plans).toBe(false);
     m.feature.mockImplementation(async (_s: string, key: string) => key !== FEATURES.PLAN_MANAGEMENT);
+    expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
+    // 顧客管理 hidden or locked while 顧客經營 and 方案管理 stay on: the dashboard shows no plans, so neither does the report.
+    m.feature.mockImplementation(async (_s: string, key: string) => key !== FEATURES.CUSTOMER_MANAGEMENT);
     expect((await staffReportView("s", { id: "o", role: "OWNER" }, all)).plans).toBe(false);
     m.feature.mockResolvedValue(true);
     m.presentation.mockResolvedValue("DISABLED");
