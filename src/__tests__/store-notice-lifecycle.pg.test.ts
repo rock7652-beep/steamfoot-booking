@@ -10,6 +10,7 @@ vi.mock('@/lib/permissions',()=>({requirePermission:vi.fn(async()=>({id:'u',name
 vi.mock('@/lib/store',()=>({getActiveStoreForRead:vi.fn(async()=>'s'),resolveWriteStoreId:vi.fn(async()=>'s')}));
 vi.mock('@/lib/industry-module-server',()=>({getStoreIndustryModule:vi.fn(async()=>'steamfoot')}));
 vi.mock('@/server/services/operation-audit',()=>({recordOperationAudit:vi.fn()}));
+vi.mock('@/server/services/store-operation-module',()=>({storeOperationModule:vi.fn(async()=>'SHARED')}));
 vi.mock('@/server/services/operation-audit-outbox',()=>({enqueueOperationAudit:vi.fn()}));
 vi.mock('@/server/services/course-access',()=>({courseManagerRead:vi.fn(async()=>({storeId:'s',user:{id:'u',role:'OWNER'},isChildStoreView:false})),courseManager:vi.fn(async()=>({storeId:'s',user:{id:'u',name:'店長'}})),courseTransaction:m.transaction}));
 vi.mock('@/server/beauty/access',()=>({beautyManager:vi.fn(async()=>({storeId:'s',userId:'u',name:'店長'})),beautyTransaction:m.transaction,audit:vi.fn()}));
