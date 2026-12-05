@@ -284,8 +284,11 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
       run: async () => {
         if (!(await memberPortalOpen(storeId))) return unavailable();
         const at = new Date(now());
-        const cards = await beauty.beautyCard.findMany({ where: { storeId, memberIds: { has: customer.customerId }, closedAt: null, expiresAt: { gt: at } },
-          orderBy: [{ expiresAt: "asc" }, { id: "asc" }], take: MAX_PLANS, select: { id: true, name: true, remaining: true, expiresAt: true, serviceIds: true } });
+        // Used-up cards stay open (completing a service lowers remaining only), so they are left out here; one row past the
+        // limit tells the AI that more plans exist rather than presenting a cut list as complete.
+        const found = await beauty.beautyCard.findMany({ where: { storeId, memberIds: { has: customer.customerId }, closedAt: null, expiresAt: { gt: at }, remaining: { gt: 0 } },
+          orderBy: [{ expiresAt: "asc" }, { id: "asc" }], take: MAX_PLANS + 1, select: { id: true, name: true, remaining: true, expiresAt: true, serviceIds: true } });
+        const cards = found.slice(0, MAX_PLANS), more = found.length > MAX_PLANS;
         const [held, services] = cards.length ? await Promise.all([
           beauty.beautyAppointment.groupBy({ by: ["cardId"], where: { storeId, cardId: { in: cards.map((c) => c.id) }, status: "RESERVED" }, _count: { id: true } }),
           beauty.beautyService.findMany({ where: { storeId, id: { in: [...new Set(cards.flatMap((c) => c.serviceIds))] } }, select: { id: true, name: true } }),
@@ -296,7 +299,8 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
           const reserved = heldBy.get(c.id) ?? 0;
           return { plan: c.name, remaining: c.remaining, heldForUpcomingBookings: reserved, available: Math.max(0, c.remaining - reserved),
             expiryDate: toLocalDateStr(c.expiresAt), services: c.serviceIds.map((id) => names.get(id)).filter(Boolean) };
-        }), ...(cards.length ? {} : { note: "目前沒有有效方案" }) }) };
+        }), ...(more ? { morePlans: true, note: `只列出最早到期的 ${MAX_PLANS} 個方案；其餘方案請本人到會員專區查看，或詢問特定服務可用的方案` } : {}),
+          ...(cards.length ? {} : { note: "目前沒有有效方案" }) }) };
       },
     });
   }
