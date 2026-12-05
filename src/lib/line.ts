@@ -36,7 +36,8 @@ export type LineBotInfoResult =
   | { ok: false; code: "TOKEN_NOT_CONFIGURED" | "TOKEN_UNAUTHORIZED" | "UPSTREAM_ERROR" | "TIMEOUT" | "INVALID_RESPONSE" };
 
 export type LineReplyResult =
-  | { success: true }
+  /** sentMessageIds: LINE's ids of the messages it delivered (AI conversation replies only), so a later quote can be traced. */
+  | { success: true; sentMessageIds?: string[] }
   | {
       success: false;
       error: string;
@@ -390,6 +391,13 @@ async function replyMessageWithAccessToken(
       };
     }
 
+    // AI conversation replies keep LINE's sent message ids (not their content), so a customer's quote of an AI reply is
+    // recognised. Reading them never turns a delivered reply into a failure.
+    if (options?.format === "native-text") {
+      const body = await Promise.resolve().then(() => res.json()).catch(() => null) as { sentMessages?: { id?: unknown }[] } | null;
+      const ids = (body?.sentMessages ?? []).map((m) => m?.id).filter((id): id is string => typeof id === "string" && /^\d{1,40}$/.test(id));
+      return ids.length ? { success: true, sentMessageIds: ids } : { success: true };
+    }
     return { success: true };
   } catch {
     return {

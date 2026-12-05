@@ -14,7 +14,7 @@ export async function handleConfiguredCourseLineWebhook(input: {
   destination?: string;
   body: string;
   signature: string | null;
-  events: Array<Parameters<typeof handleConfiguredCourseLineFollow>[1] & { postback?: { data?: string }; message?: { type?: string; text?: string; id?: string; contentProvider?: { type?: string } };
+  events: Array<Parameters<typeof handleConfiguredCourseLineFollow>[1] & { postback?: { data?: string }; message?: { type?: string; text?: string; id?: string; quotedMessageId?: string; contentProvider?: { type?: string } };
     replyToken?: string; webhookEventId?: string; source?: { userId?: string; type?: string } }>;
   /** The store AI (tests inject it). */
   storeAi?: typeof import("./store-ai-line").handleStoreAiLineText;
@@ -96,7 +96,8 @@ async function answerWithStoreAi(storeId: string, destination: string, event: Pa
     const handle = storeAi ?? (await import("./store-ai-line")).handleStoreAiLineText;
     const outcome = await handle({ storeId, lineUserId, text, replyToken: event.replyToken, webhookEventId: event.webhookEventId, sourceType: event.source.type,
       ...(image ? { image: { messageId: message.id } } : {}),
-      channel: { channelAccountId: destination, messageId: message.id, occurredAt: new Date(event.timestamp ?? Date.now()) } });
+      channel: { channelAccountId: destination, messageId: message.id, occurredAt: new Date(event.timestamp ?? Date.now()),
+        ...(message.quotedMessageId ? { quotedMessageId: message.quotedMessageId } : {}) } });
     if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: image ? "store_ai_line_image" : "store_ai_line", storeId, outcome }));
   } catch {
     console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));
