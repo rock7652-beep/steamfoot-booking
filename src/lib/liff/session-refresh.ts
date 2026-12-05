@@ -78,17 +78,26 @@ export async function refreshLiffSession(
  * central LINE login and returns here. Only a LIFF URL at its bridge path, and
  * never twice in a row.
  */
+/** TEMPORARY acceptance diagnostics: the server records it only on the isolated acceptance Preview. */
+function notFollowed(reason: string): false {
+  try {
+    void fetch("/api/liff/provider-bridge/trace", { method: "POST", credentials: "same-origin", keepalive: true,
+      headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) }).catch(() => undefined);
+  } catch { /* ignore */ }
+  return false;
+}
+
 function followProviderBridge(url: unknown): boolean {
   if (typeof window === "undefined" || typeof url !== "string" ||
       !/^https:\/\/liff\.line\.me\/\d+-[A-Za-z0-9]+\/provider-join$/.test(url)) return false;
   // Only inside the LINE app, where the central step can prove the login; elsewhere it would hop on every open.
-  if (!/\bLine\//i.test(window.navigator.userAgent)) return false;
+  if (!/\bLine\//i.test(window.navigator.userAgent)) return notFollowed("not_line_app");
   const query = new URLSearchParams(window.location.search);
   // Returned from the bridge (also before LINE's secondary redirect applies liff.state).
-  if (query.has("providerBridge") || (query.get("liff.state") ?? "").includes("providerBridge")) return false;
+  if (query.has("providerBridge") || (query.get("liff.state") ?? "").includes("providerBridge")) return notFollowed("returned");
   // Also guarded here in case the in-app browser drops the server's try cookie.
   try {
-    if (window.sessionStorage.getItem("sf-provider-bridge")) return false;
+    if (window.sessionStorage.getItem("sf-provider-bridge")) return notFollowed("session_guard");
     window.sessionStorage.setItem("sf-provider-bridge", "1");
   } catch { /* storage unavailable: the server-side try cookie still applies */ }
   window.location.replace(url);
