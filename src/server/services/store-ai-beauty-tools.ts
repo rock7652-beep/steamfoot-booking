@@ -114,14 +114,15 @@ export function beautyAddOnChoice(groups: unknown, names: unknown):
   const ids: string[] = [];
   for (const name of wanted) {
     const id = personal.flatMap((g) => g.options ?? []).find((o) => o.active !== false && o.name === name)?.id;
-    if (!id) return { ok: false, result: { error: "ADD_ON_NOT_FOUND", addOn: name, addOnChoices: choices() } };
+    if (!id) return { ok: false, result: { error: "ADD_ON_NOT_FOUND", addOn: name, addOnChoices: choices(), next: "請顧客從 addOnChoices 中選擇" } };
     if (!ids.includes(id)) ids.push(id);
   }
   try {
     const picked = resolveAddOns(personal, ids);
     return { ok: true, ids, names: picked.map((a) => a.name), price: addOnTotals(picked).price };
   } catch (error) {
-    return { ok: false, result: { error: "ADD_ON_CHOICE_NEEDED", reason: error instanceof Error ? error.message : "請選擇加購項目", addOnChoices: choices() } };
+    return { ok: false, result: { error: "ADD_ON_CHOICE_NEEDED", reason: error instanceof Error ? error.message : "請選擇加購項目", addOnChoices: choices(),
+      next: "請直接詢問顧客要選哪一項，選定後帶入 addOnNames 再查一次；不需轉達門市" } };
   }
 }
 
