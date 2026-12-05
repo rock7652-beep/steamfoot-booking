@@ -102,7 +102,10 @@ function cookie(name: string, value: string, maxAge: number): string {
 export const providerBridgeCookie = {
   pending: (value: string) => cookie(providerBridgeCookieNames().pending, value, PROOF_SECONDS),
   proof: (value: string) => cookie(providerBridgeCookieNames().proof, value, PROOF_SECONDS),
-  attempt: () => cookie(providerBridgeCookieNames().attempt, "1", TRY_SECONDS),
+  /** One hop at a time: a failed hop (network, stale token) is retried on a later open, never sent to review for 24h. */
+  attempt: () => cookie(providerBridgeCookieNames().attempt, "1", PROOF_SECONDS),
+  /** The fresh central login showed no member: no more hops for a day (non-members are not redirected each time). */
+  notMember: () => cookie(providerBridgeCookieNames().attempt, "1", TRY_SECONDS),
   clearPending: () => cookie(providerBridgeCookieNames().pending, "", 0),
   clearProof: () => cookie(providerBridgeCookieNames().proof, "", 0),
 };

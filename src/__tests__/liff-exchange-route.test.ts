@@ -146,7 +146,7 @@ describe("POST /api/liff/exchange", () => {
       expect(mockOfferBridge).toHaveBeenCalledWith(STORE.id, LINE_USER_ID);
       expect(await res.json()).toMatchObject({ status: "need_onboarding", providerBridgeUrl: "https://liff.line.me/2010761154-duGBs1Ng/provider-join" });
       const setCookie = res.headers.get("set-cookie")!;
-      expect(setCookie).toContain("sf_pbridge_try=1");
+      expect(setCookie).toMatch(/sf_pbridge_try=1; Path=\/; Max-Age=600;/); // one hop at a time, retried later
       const pending = /sf_pbridge_pending=([^;]+)/.exec(setCookie)![1];
       expect(readProviderBridgePending(pending, STORE.id)).toMatchObject({ providerSub: LINE_USER_ID });
       expect(mockProviderLink).not.toHaveBeenCalled();

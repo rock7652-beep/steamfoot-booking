@@ -101,6 +101,18 @@ describe("POST /api/liff/provider-bridge", () => {
     expect(proofFrom(await post(withPending()))).toBeNull();
   });
 
+  // 2026-12-05: a member whose hop failed once is not held out for a day (that would send them to store review).
+  it("stops re-hopping for a day only when the fresh central login shows no member", async () => {
+    const tries = (res: Response) => (res.headers.get("set-cookie") ?? "").split(", ").filter(c => c.startsWith("sf_pbridge_try="));
+    mockCustomer.mockResolvedValueOnce(null);
+    expect(tries(await post(withPending()))).toEqual([expect.stringContaining("Max-Age=86400")]);
+    mockVerify.mockResolvedValueOnce({ lineUserId: CENTRAL, channelId: "2010761154", issuedAt: nowSec() - 30 * 60 });
+    expect(tries(await post(withPending()))).toEqual([]);
+    mockVerify.mockRejectedValueOnce(new Error("network"));
+    expect(tries(await post(withPending()))).toEqual([]);
+    expect(tries(await post(withPending()))).toEqual([]); // a member: proof, no block
+  });
+
   it("refuses cross-site, header-less and non-JSON requests, and stores that are not switched on", async () => {
     for (const headers of <Record<string, string>[]>[
       { "Content-Type": "application/json", "sec-fetch-site": "cross-site" },
