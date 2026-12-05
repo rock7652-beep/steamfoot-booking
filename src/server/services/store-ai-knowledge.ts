@@ -155,8 +155,8 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     `門市授權 AI 協助：${allowed.join("、") || "無"}。\n未授權，需交由門市人員：${denied.join("、") || "無"}。\n` +
     // P2-2: a course member's own booking work follows the store's course booking rules (the same as the member portal).
     (module === "course" ? "會員本人的課程預約、請假與改期，AI 依門市課程預約規則處理（同會員專區）；未開放或已過截止時間時轉達門市。\n" : "") +
-    // P4-1: 美業 lookups only; booking changes stay with the member portal or the store.
-    (module === "beauty" ? "美業預約、改期與取消：AI 目前只查詢，不直接處理；門市開放自行處理時請顧客到會員專區操作，否則轉達門市。\n" : "") +
+    // P4-2: a 美業 member's own booking work follows the store's 美業 booking settings (the same as the member portal).
+    (module === "beauty" ? "會員本人的美業預約、改期與取消，AI 依門市美業預約設定處理（同會員專區）；換技師或位置、未開放或已過期限時轉達門市。\n" : "") +
     `一律由真人處理：${AI_BUTLER_ALWAYS_HUMAN.join("、")}。`));
 
   const version = createHash("sha256").update(JSON.stringify(sources)).digest("hex");

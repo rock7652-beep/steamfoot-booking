@@ -57,8 +57,8 @@ export const STORE_AI_MODULE_CAPABILITIES: Record<StoreAiModule, readonly AiButl
   steamfoot: AI_BUTLER_CAPABILITIES.map((c) => c.key),
   // P2-2 (2026-12-03): course members' own booking, reschedule and leave, through the member portal's actions.
   course: ["services", "availability", "own_bookings", "own_entitlements", "create_booking", "reschedule_booking", "cancel_booking"],
-  // P4-1 (2026-12-05): 美業 lookups only (services, member slots, own bookings and plans); booking work is P4-2.
-  beauty: ["services", "availability", "own_bookings", "own_entitlements"],
+  // P4-1/P4-2 (2026-12-05): 美業 lookups and the member's own booking, reschedule and cancel, through the member portal's actions.
+  beauty: ["services", "availability", "own_bookings", "own_entitlements", "create_booking", "reschedule_booking", "cancel_booking"],
 };
 /** The store AI module for an industry module id, or null when the store AI does not serve it yet. */
 export function storeAiModuleOf(industryModule: string | null | undefined): StoreAiModule | null {

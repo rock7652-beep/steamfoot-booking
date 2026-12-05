@@ -1,5 +1,4 @@
 import "server-only";
-import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { coursePrisma } from "@/lib/course-db";
 import { formatTWDateTime, isAnalysisDate, parseTaipeiDateTime, toLocalDateStr } from "@/lib/date-utils";
@@ -11,7 +10,7 @@ import { getCourseActiveCards } from "@/server/queries/course-balance-summary";
 import { courseMemberOpenSessionWhere, readSportsSessionRules } from "@/server/queries/course-member-reads";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
-import { storeAiConfirmation, type StoreAiSession } from "./store-ai-operation";
+import { storeAiConfirmation, storeAiRequestUuid, type StoreAiSession } from "./store-ai-operation";
 
 // Server-issued ids (e.g. music makeup cards 「music-leave-card:…」); bounded like the member actions' own validation.
 const ID = /^[^\s]{1,100}$/;
@@ -21,11 +20,7 @@ const startOf = (date: unknown, time: unknown) => (typeof date === "string" && i
 type Rule = { selfBookingEnabled: boolean; selfLeaveEnabled: boolean; selfRescheduleEnabled?: boolean; cancellationLeadMinutes: number } | null;
 type CourseBookingDeps = { database?: typeof prisma; course?: typeof coursePrisma; now?: () => number };
 
-/** A stable UUID for one confirmed operation (the member booking action's idempotency key). */
-function requestUuid(...parts: (string | number)[]) {
-  const h = createHash("sha256").update(parts.join("\0")).digest("hex");
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${"89ab"[parseInt(h[16], 16) % 4]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
+const requestUuid = storeAiRequestUuid;
 const when = (startsAt: Date) => ({ date: toLocalDateStr(startsAt), time: formatTWDateTime(startsAt).slice(11) });
 
 /**
