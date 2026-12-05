@@ -46,8 +46,14 @@ export function lineTextWithin(text: string, max: number) {
   return out;
 }
 
-export function buildManagerNotificationCard(body: string, storeName: string, storeSlug?: string): LineFlexMessage {
-  const { title, details, actions } = managerNotificationPresentation(body, storeSlug);
+export type ManagerCardPostback = { label: string; data: string; displayText?: string };
+export function buildManagerNotificationCard(body: string, storeName: string, storeSlug?: string,
+  /** Server-issued postback buttons (e.g. 我來回覆／交還 AI), after the link buttons. */
+  postbacks: ManagerCardPostback[] = []): LineFlexMessage {
+  const presented = managerNotificationPresentation(body, storeSlug);
+  const { title, details } = presented;
+  const actions: Record<string, unknown>[] = [...presented.actions, ...postbacks.map((p) => ({ type: "button", style: "secondary", height: "sm",
+    action: { type: "postback", label: Array.from(p.label).slice(0, 20).join(""), data: p.data, ...(p.displayText ? { displayText: p.displayText } : {}) } }))];
   return {
     type: "flex",
     altText: lineTextWithin(`${storeName}｜${title}｜${details.join("・")}`, ALT_TEXT_MAX),

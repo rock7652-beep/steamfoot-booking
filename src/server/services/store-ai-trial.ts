@@ -81,6 +81,8 @@ export type StoreAiTrialResult = {
   simulated: { action: StoreAiSimulatedAction; label: string; allowed: boolean } | null;
   /** Read tools that actually ran for this reply (names only). */
   lookups: string[];
+  /** Store work this turn actually completed (from the tools' own success results); kept even if the reply is held. */
+  workDone?: boolean;
   usage: { model: string; attempts: number; inputTokens: number | null; outputTokens: number | null; estimatedMicros: number | null; latencyMs: number };
   today: { turns: number; limit: number; estimatedMicros: number };
 };
@@ -117,6 +119,8 @@ export async function runStoreAiTrial(input: {
   unverifiedNote?: string;
   /** Channel tools for any customer of this channel (e.g. handing over to a person on LINE). */
   channelTools?: AiDialogueTool[];
+  /** Re-checked right before each write tool runs (AI Core beforeOperation); false = a person owns the conversation now. */
+  beforeOperation?: () => Promise<boolean>;
   /** Server-built context for this customer (e.g. their needs the store has not handled yet). */
   contextSources?: { id: string; title: string; text: string }[];
   /** Called once this turn is claimed (not a duplicate, within limits), before knowledge, tools and the model. */
@@ -254,6 +258,7 @@ export async function runStoreAiTrial(input: {
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "" }] : []),
     ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "" }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
+  if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   const answer = await selectBrandAiAnswer(
     prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
@@ -277,7 +282,8 @@ export async function runStoreAiTrial(input: {
         ...(Object.keys(completed).length ? { completed } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
-        ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}) } : undefined,
+        ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}),
+        ...(diag.reasoning ? { reasoning: diag.reasoning } : {}), ...(diag.operationHeld ? { operationHeld: true } : {}) } : undefined,
     },
   });
   // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
@@ -294,6 +300,8 @@ export async function runStoreAiTrial(input: {
     text: answer.outcome === "ANSWER" ? answer.text : answer.outcome === "WAIT" ? "" : fallbackText(answer.partial),
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
     lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
+    // Any committed write this turn (not only what the daily report counts), so its result is never held back.
+    ...(captured.wrote || Object.keys(completed).length ? { workDone: true } : {}),
     usage: {
       model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
       estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0),

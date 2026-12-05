@@ -1,1 +1,1 @@
-export { buildManagerNotificationCard } from "@/lib/manager-notification-card";
+export { buildManagerNotificationCard, type ManagerCardPostback } from "@/lib/manager-notification-card";

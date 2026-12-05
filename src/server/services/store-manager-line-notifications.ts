@@ -103,6 +103,8 @@ type StoreManagerNotificationEvent =
       people?: number;
       /** A supplement or change to a request the store already has. */
       updated: boolean;
+      /** The customer's LINE id (server-only): adds 我來回覆／交還 AI, sealed in the buttons, never shown or stored raw. */
+      customerLineUserId?: string;
     }
   | {
       type: "DAILY_ACTION_DIGEST";
@@ -335,6 +337,17 @@ export function buildStoreManagerNotificationMessage(
   }
 }
 
+async function ownershipPostbacks(event: StoreManagerNotificationEvent) {
+  if (event.type !== "HUMAN_SUPPORT_REQUESTED" && event.type !== "HUMAN_SUPPORT_FINAL_REMINDER" && event.type !== "CUSTOMER_REQUEST") return undefined;
+  try {
+    const { ownershipButtonsFor, supportCaseCustomerLineUserId } = await import("./ai-conversation-ownership");
+    const customer = event.type === "CUSTOMER_REQUEST" ? event.customerLineUserId : await supportCaseCustomerLineUserId(event.storeId, event.leadId);
+    return await ownershipButtonsFor(event.storeId, customer);
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Best-effort notification boundary.
  * Business data must already be committed before this function is called.
@@ -351,6 +364,9 @@ export async function notifyStoreManagerOnLine(
     eventCreatedAt:event.eventCreatedAt,
     sameDayTrial: event.type === "PUBLIC_TRIAL_BOOKING_CREATED" && event.bookingDate === toLocalDateStr(),
     messages: buildStoreManagerNotificationMessage(event),
+    // 我來回覆／交還 AI on notices about one LINE customer (no new notice): the buttons open or close that customer's
+    // human support case, the only record of who owns the conversation (ai-conversation-ownership.ts).
+    postbacks: await ownershipPostbacks(event),
     ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId: string; preferences: { digest?: boolean } }) => {
       const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
       // A recipient without a confirmed back-office account, or whose permissions cannot be read, gets nothing.

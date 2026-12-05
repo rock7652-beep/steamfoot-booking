@@ -24,6 +24,8 @@ import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
 import { actionsAfter, recentStoreActionsForCustomer, storeActionSources } from "./store-ai-store-actions";
+import { addHeld, conversationContextSources, HELD_RETENTION_MS, keepHeld, minutesSinceSupportEnded, quotedMessageSource,
+  type HeldMessage } from "./store-ai-conversation-context";
 import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
@@ -47,7 +49,8 @@ export function storeAiLineDailyLimit(env: BrandAiEnv) {
   return value && /^[1-9]\d{0,4}$/.test(value) ? Number(value) : 300;
 }
 
-type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number };
+/** held: this customer's messages while a person held the conversation (the AI did not answer them). */
+type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number; held?: HeldMessage[] };
 
 /** Per store and LINE user, keyed with that store's own channel secret; the userId is never stored. */
 export function storeAiScopeKey(storeId: string, lineUserId: string) {
@@ -77,11 +80,13 @@ export async function storeAiLineGate(storeId: string, env: BrandAiEnv, database
 const OPEN_SUPPORT = ["NEW", "CONTACTING", "QUOTED"] as const;
 
 /**
- * Whether this customer is still with a human after a Digital Butler support
- * request, or while staff have one of their needs 處理中 in the reminder center.
- * Only reliable signals count: those statuses and staff actions in the back
- * office, plus customer messages (staff replies typed in the LINE Official
- * Account Manager are invisible to the system).
+ * Whether this customer is still with a human: an open human support case
+ * (Digital Butler lead) is the only record of who owns the conversation. A
+ * customer need being 處理中 in the reminder center is store work, not a person
+ * talking with the customer, so it never pauses the AI.
+ * Only reliable signals count: the case status and staff actions in the back
+ * office or the manager LINE buttons, plus customer messages (staff replies typed
+ * in the LINE Official Account Manager are invisible to the system).
  *  - MANUAL: held until staff close the case (WON / LOST / PAUSED).
  *  - AUTO: a case nobody has picked up (NEW) never times out; once staff have
  *    picked it up, the AI resumes after `idleMinutes` without customer
@@ -92,15 +97,6 @@ export async function humanSupportHold(
   database = prisma, now = Date.now(),
 ): Promise<boolean> {
   const idle = (last: number) => handoff.resume === "MANUAL" || now - Math.max(last, lastCustomerAt ?? 0) < handoff.idleMinutes * 60_000;
-  // A customer need staff marked 處理中 in the reminder center: a person is following up with this customer
-  // (their replies in the LINE Official Account Manager are invisible), so the AI steps back the same way.
-  let scopeKey: string | null = null;
-  try { scopeKey = storeAiScopeKey(storeId, lineUserId); } catch { /* no store secret: no AI conversation either */ }
-  const working = scopeKey ? await database.storeCustomerRequest.findFirst({
-    where: { storeId, requesterKey: scopeKey, status: "IN_PROGRESS" },
-    orderBy: { updatedAt: "desc" }, select: { statusChangedAt: true, updatedAt: true },
-  }) : null;
-  if (working && idle((working.statusChangedAt ?? working.updatedAt).getTime())) return true;
   // Support cases are worked in the Digital Butler back office. Without that entitlement (or
   // after it lapses) staff cannot pick a case up, so an existing case never keeps the AI paused.
   if (!(await hasStoreFeature(storeId, FEATURES.DIGITAL_BUTLER))) return false;
@@ -116,6 +112,16 @@ export async function humanSupportHold(
   if (!lead) return false;
   if (lead.status === "NEW") return true;
   return idle(Math.max(lead.updatedAt.getTime(), lead.lastContactedAt?.getTime() ?? 0));
+}
+
+/** A fingerprint of this customer's open support cases (which, their status, last change and contact). */
+async function openSupportCaseState(storeId: string, lineUserId: string, database = prisma): Promise<string> {
+  const cases = await database.digitalButlerLead.findMany({
+    where: { storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: { in: [...OPEN_SUPPORT] },
+      conversation: { provider: "LINE", senderIdHash: hashDigitalButlerSensitiveValue(lineUserId) } },
+    orderBy: { id: "asc" }, select: { id: true, status: true, assignedStaffId: true, updatedAt: true, lastContactedAt: true },
+  });
+  return JSON.stringify(cases);
 }
 
 /**
@@ -151,7 +157,7 @@ export async function handleStoreAiLineText(input: {
   /** LINE event source type; only one-to-one chats ("user") are served. */
   sourceType?: string;
   /** The LINE event identity, so the AI can hand this customer to a person through the existing support case. */
-  channel?: { channelAccountId: string; messageId: string; occurredAt: Date };
+  channel?: { channelAccountId: string; messageId: string; occurredAt: Date; quotedMessageId?: string };
   handoff?: typeof openHumanSupportFromStoreAi;
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   reply?: typeof replyMessage; notify?: typeof notifyStoreManagerOnLine;
@@ -185,15 +191,19 @@ export async function handleStoreAiLineText(input: {
   const live = row && row.expiresAt > new Date() ? row : null;
   const state: State = (live?.state as State | undefined) ?? { recent: [], session: { turn: 0 }, turns: 0 };
 
-  // A customer with a human stays with the human; their new message restarts the idle timer.
-  if (await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)) {
-    const held: State = { ...state, recent: [], lastCustomerAt: Date.now() };
-    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000));
+  // A customer with a human stays with the human; their new message restarts the idle timer and is kept (unanswered),
+  // so the AI knows what was said once the conversation is back. No task or notice is added per message.
+  const keepWithHuman = async () => {
+    const held: State = { ...state, recent: [], lastCustomerAt: Date.now(), held: addHeld(state.held, input.image ? "（傳來一張圖片）" : text) };
+    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000, HELD_RETENTION_MS));
     await database.storeAiConversation.upsert({
       where: { scopeKey },
       create: { scopeKey, storeId, state: held, expiresAt },
       update: { state: held, expiresAt, revision: { increment: 1 } },
     }).catch(() => undefined);
+  };
+  if (await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)) {
+    await keepWithHuman();
     return "HUMAN_HANDOFF";
   }
 
@@ -213,6 +223,11 @@ export async function handleStoreAiLineText(input: {
   // Any customer can ask for a person: the same support case, notification and AI pause as the flow's 「真人客服」.
   const channel = input.channel;
   const handoff = input.handoff ?? openHumanSupportFromStoreAi;
+  // This turn's own handover: the case it just opened is not someone else taking the conversation over.
+  let ownHandoff = false;
+  // The customer's open cases as this turn's handover left them: any change after it is a person acting (我來回覆,
+  // back office). Unknown (null) when it could not be read, which counts as changed (fail closed).
+  let ownHandoffCases: string | null = null;
   const channelTools: AiDialogueTool[] = channel ? [{
     name: "request_human_support",
     description: "把這段對話交給門市真人接手：只在顧客明確要求真人、店長或專人與他對話時使用。會建立真人客服待辦並通知門市，之後由門市人員接手這位顧客的對話，你暫停回覆。只是要門市處理一件事（活動報名、特殊需求、退費、客訴等），即使顧客不滿，只要沒有明確要求真人、店長或專人和他對話，就改用「轉達顧客需求」工具，你繼續服務；退費或客訴本身不是轉接理由。不需要是會員或有預約。",
@@ -231,6 +246,7 @@ export async function handleStoreAiLineText(input: {
           ? { handedOver: false, requestRecorded: true, alreadyRecorded: relayed.alreadyRecorded === true, note: "已轉給門市人員，門市會再與顧客聯繫；目前仍由你回覆" }
           : { handedOver: false, reason: "暫時無法轉接，請提供門市電話" }) };
       }
+      if (outcome === "OPENED" || outcome === "ALREADY_OPEN") { ownHandoff = true; ownHandoffCases = await openSupportCaseState(storeId, lineUserId, database).catch(() => null); }
       return { text: JSON.stringify(outcome === "OPENED" || outcome === "ALREADY_OPEN"
         ? { handedOver: true, alreadyWaiting: outcome === "ALREADY_OPEN", note: "門市人員會接手這段對話；這則仍由你告知顧客已轉接" }
         : { handedOver: false, reason: outcome === "NO_SUPPORT_CHANNEL" ? "門市尚未開放線上真人客服，請提供門市電話或營業時間" : "暫時無法轉接，請提供門市電話" }) };
@@ -247,6 +263,15 @@ export async function handleStoreAiLineText(input: {
   const storeActions = customer
     ? await recentStoreActionsForCustomer({ storeId, customerId: customer.id, database }).catch(() => [])
     : [];
+  // Context awareness (AI Core): reliable facts (a quote of the AI's own reply, a support case staff just ended) apart from
+  // clues (a quote of another message, messages kept while a person held the conversation, back-office actions).
+  // Each read fails closed: on any error that item is simply not told.
+  const heldMessages = keepHeld(state.held);
+  const contextSources = conversationContextSources({
+    quoted: channel?.quotedMessageId ? await quotedMessageSource(storeId, channel.quotedMessageId, database).catch(() => null) : null,
+    supportEndedMinutesAgo: await minutesSinceSupportEnded(storeId, lineUserId, database).catch(() => null),
+    held: heldMessages, storeActions: storeActions.length > 0,
+  });
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
     name: "relay_customer_request",
@@ -275,14 +300,14 @@ export async function handleStoreAiLineText(input: {
         : { ...out, note: out.error === "TOO_MANY_OPEN_REQUESTS" ? "這位顧客已有多筆需求待門市處理，請說明門市會先處理" : "暫時無法記錄，請建議顧客直接聯繫門市" }) };
     },
   });
-  const contextSources = [
+  contextSources.push(...[
     ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
       text: describeCustomerRequestsWithActions(openRequests, doneRequests,
         (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text)) }] : []),
     ...storeActionSources(storeActions),
     ...lineGuidanceSources(guidance, text),
     ...pendingQuestionSources(input.pendingQuestion),
-  ];
+  ]);
 
   // LINE's native loading animation starts only once the AI has claimed this event (not a duplicate, within
   // limits), before knowledge, tools and the model; it never delays or blocks the answer (AI Core interaction rule).
@@ -318,6 +343,13 @@ export async function handleStoreAiLineText(input: {
     result = await runStoreAiTrial({
       onClaimed: () => { loading.pending = startLoading({ storeId }, lineUserId).catch((): LineLoadingResult => ({ started: false, reason: "network_error" })); },
       channelTools, contextSources,
+      // Ownership is re-checked right before every write (AI Core beforeOperation): a person who took over while the
+      // model was working stops it; on any error the write does not run (fail closed).
+      // After this turn's own handover the case it opened does not stop it, but a person acting on the case since then
+      // (我來回覆, a back-office change) still does (Codex P2).
+      beforeOperation: async () => ownHandoff
+        ? ownHandoffCases !== null && ownHandoffCases === await openSupportCaseState(storeId, lineUserId, database)
+        : !(await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)),
       storeId, module: aiModule, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
@@ -357,12 +389,30 @@ export async function handleStoreAiLineText(input: {
   const loadingResult = loading.pending ? await loading.pending : null;
   // The AI may decide to send nothing (a validated wait): no reply, no fallback sentence; the turn is not a failure.
   const waited = result.outcome === "WAIT";
+  // Re-check ownership right before sending: a person who took this customer over while the model was working
+  // owns the conversation now, so a reply with nothing done is not sent. Store work this turn did complete is
+  // never treated as not done: its reply is still sent (the customer must know the result) and the log marks it.
+  const takenOver = !waited && !ownHandoff
+    && await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database).catch(() => false);
+  if (takenOver && !result.workDone) {
+    if (loading.pending) await loading.pending;
+    await database.storeAiTrialLog.update({
+      where: { id: result.logId },
+      data: { outcome: "HELD", diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
+        heldBeforeSend: true, verifiedCustomer: Boolean(customer) } },
+    }).catch(() => undefined);
+    await keepWithHuman();
+    return "HUMAN_HANDOFF";
+  }
   // AI conversation is LINE native text, like the brand AI; never the system Flex card.
   const sent = waited ? { success: true } : await reply(storeId, replyToken, [{ type: "text", text: lineText(result.text) }], { format: "native-text" });
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-      ...(waited ? {} : { delivered: sent.success }), verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
+      ...(waited ? {} : { delivered: sent.success }),
+      // LINE's ids of the delivered AI reply (no content), so the customer's later quote of it is recognised.
+      ...("sentMessageIds" in sent && sent.sentMessageIds?.length ? { sentMessageIds: sent.sentMessageIds } : {}), verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
+      ...(takenOver ? { takenOverAfterWork: true } : {}),
       loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },
   }).catch(() => undefined);
 
@@ -376,8 +426,11 @@ export async function handleStoreAiLineText(input: {
         ...(waited ? [] : [{ speaker: "assistant" as const, text: (image ? customerImageReplyTurnText(imageKind) : result.text).slice(0, TURN_CHARS) }])].slice(-MAX_TURNS),
       session: state.session,
       turns: state.turns + 1,
+      // Messages kept while a person held the conversation stay known until the AI has replied after the return; the row
+      // lives as long as the newest one (each message is still dropped after its own 12 hours, Codex P2).
+      ...(waited && heldMessages.length ? { held: heldMessages } : {}),
     };
-    const expiresAt = new Date(Date.now() + STATE_TTL_MS);
+    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
     if (!live) {
       await database.storeAiConversation.upsert({
         where: { scopeKey },

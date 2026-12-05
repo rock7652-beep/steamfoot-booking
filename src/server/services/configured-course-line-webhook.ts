@@ -14,7 +14,7 @@ export async function handleConfiguredCourseLineWebhook(input: {
   destination?: string;
   body: string;
   signature: string | null;
-  events: Array<Parameters<typeof handleConfiguredCourseLineFollow>[1] & { message?: { type?: string; text?: string; id?: string; contentProvider?: { type?: string } };
+  events: Array<Parameters<typeof handleConfiguredCourseLineFollow>[1] & { postback?: { data?: string }; message?: { type?: string; text?: string; id?: string; quotedMessageId?: string; contentProvider?: { type?: string } };
     replyToken?: string; webhookEventId?: string; source?: { userId?: string; type?: string } }>;
   /** The store AI (tests inject it). */
   storeAi?: typeof import("./store-ai-line").handleStoreAiLineText;
@@ -41,6 +41,19 @@ export async function handleConfiguredCourseLineWebhook(input: {
       continue;
     }
     if (await handleMemberConnectionWebhook({ destination: input.destination!, storeIds: configs.map(c => c.storeId), event })) continue;
+    // 我來回覆／交還 AI on a manager notice: handled only for a store verified for this account (the button names it; the
+    // handler re-checks the tapper is that store's active recipient). Never falls through to the AI or binding.
+    if (event.type === "postback" && event.postback?.data?.startsWith("aiown:")) {
+      const { handleOwnershipPostback, ownershipPostbackStoreId } = await import("./ai-conversation-ownership");
+      const target = ownershipPostbackStoreId(event.postback.data);
+      const storeId = configs.some((c) => c.storeId === target) ? target! : configs[0].storeId;
+      if (event.source?.userId) {
+        const { messages } = await handleOwnershipPostback({ storeId, senderLineUserId: event.source.userId, data: event.postback.data,
+          timestamp: event.timestamp ?? NaN, webhookEventId: event.webhookEventId, channelAccountId: input.destination });
+        if (event.replyToken) await replyMessage(storeId, event.replyToken, messages);
+      }
+      continue;
+    }
     const phone = normalizePhone(event.message?.text ?? "");
     if (event.type === "message" && event.message?.type === "text" && /^09\d{8}$/.test(phone) && event.source?.userId) {
       const rebind = await completePhoneLineRebind({ storeIds: configs.map(c => c.storeId), destination: input.destination!, lineUserId: event.source.userId, phone, timestamp: event.timestamp ?? 0 });
@@ -83,7 +96,8 @@ async function answerWithStoreAi(storeId: string, destination: string, event: Pa
     const handle = storeAi ?? (await import("./store-ai-line")).handleStoreAiLineText;
     const outcome = await handle({ storeId, lineUserId, text, replyToken: event.replyToken, webhookEventId: event.webhookEventId, sourceType: event.source.type,
       ...(image ? { image: { messageId: message.id } } : {}),
-      channel: { channelAccountId: destination, messageId: message.id, occurredAt: new Date(event.timestamp ?? Date.now()) } });
+      channel: { channelAccountId: destination, messageId: message.id, occurredAt: new Date(event.timestamp ?? Date.now()),
+        ...(message.quotedMessageId ? { quotedMessageId: message.quotedMessageId } : {}) } });
     if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: image ? "store_ai_line_image" : "store_ai_line", storeId, outcome }));
   } catch {
     console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));

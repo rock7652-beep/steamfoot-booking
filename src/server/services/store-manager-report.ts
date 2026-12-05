@@ -208,7 +208,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
         FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${now}
           AND diagnostics ? 'requester' AND outcome <> 'PENDING'
         ORDER BY diagnostics->>'requester', "createdAt" DESC) t
-      WHERE t.outcome NOT IN ('ANSWER', 'WAIT') AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
+      WHERE t.outcome NOT IN ('ANSWER', 'WAIT', 'HELD') AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
         AND o."requesterKey" = t.requester AND o.status IN ('PENDING', 'IN_PROGRESS'))
       ORDER BY t.at LIMIT 50`),
   ]);

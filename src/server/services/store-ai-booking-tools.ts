@@ -19,6 +19,11 @@ import { askStoreManager, closeStoreManagerRequests, ownedBooking } from "./stor
 const MAX_PEOPLE = 4;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 
+/**
+ * The outcomes in UNCERTAIN_CREATE may already have committed: say it is unconfirmed, never 「尚未成立」, and point to
+ * the member page before booking again (a retry here replays the same request key; a new booking there does not).
+ */
+const UNCONFIRMED_CREATE = "系統回應異常，無法確認這筆預約是否已建立；請顧客先到會員專區查看預約紀錄，沒有這筆再重新預約，或聯繫門市";
 /** Customer-facing reasons; the model words the reply, the store's rules decided the outcome. */
 const CREATE_REASONS: Record<string, string> = {
   no_customer: "找不到本店會員資料，請顧客聯繫門市",
@@ -32,10 +37,10 @@ const CREATE_REASONS: Record<string, string> = {
   slot_unavailable: "該時段目前不開放預約（公休、關閉或不在可預約範圍）",
   slot_closed: "該時段已過預約截止時間",
   booking_limit_reached: "已達門市預約數上限",
-  makeup_unavailable: "補課券狀態剛有變動，請稍後再試",
+  makeup_unavailable: UNCONFIRMED_CREATE,
   store_subscription_expired: "門市目前暫停線上新增預約，請聯繫門市",
   idempotency_key_reused: "這次確認已處理過，請重新查詢預約",
-  service_unavailable: "系統暫時無法建立預約，請稍後再試或聯繫門市",
+  service_unavailable: UNCONFIRMED_CREATE,
   invalid_input: "日期、時間或人數格式不正確",
 };
 const RESCHEDULE_REASONS: Record<string, string> = {

@@ -41,7 +41,10 @@ export type BrandAiDiagnostics = {
   /** Tool names and success only; never arguments or results. */
   tools?: { name: string; ok: boolean; reused?: true }[];
   /** Tools whose facts made up a partial-result reply (route partial_result); names only. */
-  partialTools?: string[];
+  partialTools?: string[];  /** Reasoning effort actually sent to the model this turn (quality/cost telemetry). */
+  reasoning?: string;
+  /** An operation tool was skipped because the conversation was taken over mid-turn (AI Core beforeOperation). */
+  operationHeld?: true;
 };
 const validationCodes = new Set([
   "INVALID_HANDOFF",
@@ -59,6 +62,7 @@ const validationCodes = new Set([
   "UNAVAILABLE_SERVICE_PROMISE",
   "PRIVATE_DATA",
   "LOOKUP_PROMISED_WITHOUT_TOOL",
+  "RELAY_PROMISED_WITHOUT_TOOL",
   "WAIT_AFTER_ACTION",
   "INTERNAL_TERM_SHOWN_TO_CUSTOMER",
 ]);
