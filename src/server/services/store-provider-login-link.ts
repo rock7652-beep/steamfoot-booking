@@ -53,23 +53,27 @@ export async function linkStoreProviderLogin(input: {
   const lineUserId = input.lineUserId;
 
   const attempt = () => prisma.$transaction(async tx => {
-    const [user, account, links, recipients, customer] = await Promise.all([
+    const scope = STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX + input.providerId;
+    const [user, account, links, recipients, customer, joined] = await Promise.all([
       tx.user.findUnique({ where: { id: userId }, select: { status: true, role: true } }),
       tx.account.findUnique({ where: { provider_providerAccountId: { provider: "line", providerAccountId: lineUserId } }, select: { userId: true } }),
       tx.customerIdentityLink.findMany({ where: { OR: [{ providerAccountId: lineUserId }, { lineUserId }] }, select: { userId: true } }),
       tx.customer.findMany({ where: { lineUserId, mergedIntoCustomerId: null }, select: { id: true, userId: true } }),
       tx.customer.findFirst({ where: { id: membership.customerId, storeId: input.storeId, mergedIntoCustomerId: null },
         select: { id: true, lineUserId: true, userId: true, identityLinks: { where: { userId }, select: { id: true } } } }),
+      tx.account.findFirst({ where: { userId, provider: "line", scope, NOT: { providerAccountId: lineUserId } }, select: { id: true } }),
     ]);
     if (user?.status !== "ACTIVE" || user.role !== "CUSTOMER" || !customer) return null;
     // Still this user's record inside the lock (a staff merge or unlink may have happened).
     if (customer.userId !== userId && customer.identityLinks.length === 0) return null;
     if (account) return account.userId === userId ? "linked" : null;
+    // One LINE account has exactly one id per Provider: a member already joined here with another id is
+    // a different LINE account (or a planted one), so it goes to the store instead of a silent second login.
+    if (joined) return null;
     if (links.some(link => link.userId !== userId)) return null;
     // This LINE already receives another customer's notifications: not this member's to take.
     if (recipients.some(row => row.id !== customer.id && row.userId !== userId)) return null;
-    await tx.account.create({ data: { userId, provider: "line", providerAccountId: lineUserId, type: "oauth",
-      scope: STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX + input.providerId } });
+    await tx.account.create({ data: { userId, provider: "line", providerAccountId: lineUserId, type: "oauth", scope } });
     await tx.auditLog.create({ data: { actorUserId: userId, storeId: input.storeId, targetType: "Customer",
       targetId: customer.id, action: "STORE_PROVIDER_LOGIN_LINKED",
       afterJson: { channelId: input.channelId, providerId: input.providerId, matchesRecipient: customer.lineUserId === lineUserId } } });
