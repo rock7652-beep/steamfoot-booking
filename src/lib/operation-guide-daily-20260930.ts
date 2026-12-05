@@ -20,13 +20,13 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
     summary: "HQ 管理員返回總部後，從「操作與登入紀錄」追查單筆資料；切店僅依本店獨立授權查看有限業務紀錄，見 I20。",
     answer: "本題完整稽核與登入互查限 HQ ADMIN 且需 audit.read，只供追查；它們不提供還原，也不代表交易、付款或通知已完成。",
     path: "返回 HQ 總部 → 操作與登入紀錄 → 操作紀錄 → 篩選目標紀錄",
-    keywords: "操作紀錄 誰修改 最後操作 操作人 修改時間 修改前 修改後 稽核 歷史 紀錄中心 HQ 集中查詢 操作與登入紀錄 自動更新 60秒 未記錄",
+    keywords: "操作紀錄 誰修改 最後操作 操作人 修改時間 修改前 修改後 稽核 歷史 紀錄中心 HQ 集中查詢 操作與登入紀錄 自動更新 60秒 未記錄 一筆一列 目前姓名 原單 商品收退款",
     steps: ["由具 audit.read 的 HQ 管理員先點「返回 HQ 總部」，再開啟「操作與登入紀錄」；不要為查完整稽核而切入門市。", "依日期、操作人、模組及關鍵字找出目標紀錄，在清單核對門市、時間、操作人及操作內容；已保存的前後差異直接併在操作內容。", "需要查當次登入可點操作人姓名，跨筆篩選依 I12 操作；若要修正，先關閉紀錄，再切到正確門市的原功能走正式更正流程。"],
     important: "操作紀錄是唯讀稽核資料，不能代替退款、取消、扣堂更正或實際通知。門市不取得 HQ 完整紀錄；獨立開通的 OWNER 本店業務紀錄見 I20；功能上線前的舊歷史不會補填操作人。",
     success: "HQ 能辨識正確門市的最近操作人、時間及變更內容；需更正的資料仍由原功能處理。",
-    details: ["單筆入口目前顯示最近 20 筆；HQ 集中中心「操作與登入紀錄」每頁 50 筆，並有受閱讀狀態保護的 60 秒自動更新，詳見 I12。沒有紀錄不表示資料從未存在，可能是功能上線前的歷史。", "HQ 完整稽核限 HQ ADMIN 與 audit.read；切店不保留此權限，只能依本店獨立授權查看有限業務紀錄，返回總部後才恢復完整稽核。電話等敏感內容會遮蔽。", "內容用白話動作及異動欄位辨識資料；清單直接呈現操作內容與必要的修改前後值，不另展開說明。未保存可辨識明細不表示沒有操作，也不能還原缺少的歷史。目前資料補充的對象名稱僅供辨識，不代表當時快照。", "店長與教練若標記為同一人，紀錄仍保留實際登入身分及當下姓名快照；系統自動操作會標示觸發人。"],
+    details: ["單筆入口目前顯示最近 20 筆；HQ 集中中心「操作與登入紀錄」每頁 50 筆，並有受閱讀狀態保護的 60 秒自動更新，詳見 I12。沒有紀錄不表示資料從未存在，可能是功能上線前的歷史。", "HQ 完整稽核限 HQ ADMIN 與 audit.read；切店不保留此權限，只能依本店獨立授權查看有限業務紀錄，返回總部後才恢復完整稽核。電話等敏感內容會遮蔽。", "內容用白話動作及異動欄位辨識資料；清單直接呈現操作內容與必要的修改前後值，不另展開說明。未保存可辨識明細不表示沒有操作，也不能還原缺少的歷史。目前資料補充的對象名稱僅供辨識，不代表當時快照。舊商品收退款若能核對同店原收款憑證與收支單，會補顯原單品項；姓名標示「目前姓名」，不回寫歷史，也不以現在購物車推測當時內容。", "店長與教練若標記為同一人，紀錄仍保留實際登入身分及當下姓名快照；系統自動操作會標示觸發人。"],
     modules: ["steamfoot", "spa", "course"], permission: "audit.read", feature: null, kind: "howto", verification: "source-reviewed",
-    sources: ["src/components/operation-history-button.tsx", "src/components/operation-audit-access.tsx", "src/components/audit-changes.tsx", "src/lib/permissions.ts", "src/lib/audit-presentation.ts", "src/server/actions/operation-audit.ts", "src/server/services/operation-audit.ts", "src/app/(dashboard)/dashboard/operation-audits/page.tsx", "src/app/(dashboard)/dashboard/bookings/booking-detail-drawer.tsx", "src/app/(dashboard)/dashboard/courses/roster.tsx", "src/app/(dashboard)/dashboard/cashbook/page.tsx"],
+    sources: ["src/server/services/add-on-audit-reader.ts", "src/app/(dashboard)/dashboard/operation-audits/operation-audit-row.tsx", "src/components/operation-history-button.tsx", "src/components/operation-audit-access.tsx", "src/components/audit-changes.tsx", "src/lib/permissions.ts", "src/lib/audit-presentation.ts", "src/server/actions/operation-audit.ts", "src/server/services/operation-audit.ts", "src/app/(dashboard)/dashboard/operation-audits/page.tsx", "src/app/(dashboard)/dashboard/bookings/booking-detail-drawer.tsx", "src/app/(dashboard)/dashboard/courses/roster.tsx", "src/app/(dashboard)/dashboard/cashbook/page.tsx"],
   },
   {
     id: "C153", category: "plans", title: "音樂課程名稱與收費方案為什麼分開？怎麼建立？",
@@ -37,23 +37,62 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
     steps: ["在課程管理新增科目名稱、分類與介紹，確認狀態為上架。", "從該課程列點「收費方案」，新增個別、自組或團體方案，填每堂學費、老師拆帳比、每期堂數、排課方式與每期有效天數。", "儲存後分別核對課程及方案狀態，再到教師管理設定可教授的實際方案。"],
     important: "課程名稱與收費規則是不同層級。下架只阻止後續選用，不會刪除既有購買、排課、點名或薪資快照。",
     success: "課程下能看到正確方案，排課及繳費選單依狀態與保存順序顯示，舊資料未被改寫。",
-    details: ["方案的每期堂數可設 1～1000；固定時段預設每期 35 天、約課預設 70 天，可依實際商品調整。", "新方案需另確認教師可教授資格；建立科目不會自動讓所有老師可排。", "課程或方案有未結束課次時，下架前會顯示影響數量；既有課次與歷史保留。"],
+    details: [
+  "方案的每期堂數可設 1～1000；固定時段預設每期 35 天、約課預設 70 天，可依實際商品調整。",
+  "新方案需另確認教師可教授資格；建立科目不會自動讓所有老師可排。",
+  "課程或方案有未結束課次時，下架前會顯示影響數量；既有課次與歷史保留。",
+  "收費清單依教學項目分組，未知對應列「待核對科目」；分組與篩選只影響顯示。獨立音樂期數報價維持原單科目規則，不因原生多科目通用卡功能而改成跨科期課。"
+],
     modules: ["course"], permission: "plans.edit", additionalPermissions: ["booking.create"], feature: null, kind: "howto", verification: "source-reviewed",
-    sources: ["src/app/(dashboard)/dashboard/courses/music-subject-catalog.tsx", "src/app/(dashboard)/dashboard/courses/course-profile-forms.tsx", "src/server/actions/music-subject.ts", "src/server/actions/course-members.ts"],
+    sources: [
+  "src/app/(dashboard)/dashboard/courses/music-subject-catalog.tsx",
+  "src/app/(dashboard)/dashboard/courses/course-profile-forms.tsx",
+  "src/server/actions/music-subject.ts",
+  "src/server/actions/course-members.ts",
+  "src/lib/course-fee-group.ts"
+],
   },
   {
-    id: "C154", category: "money", title: "音樂方案多期、贈課或中途插班，繳費時怎麼核對？",
-    summary: "方案只保存單期規則；購買時再選期數、贈課、折扣或插班，系統即時計算期別、總堂數、價格與效期。",
-    answer: "贈課會併入購買期別但不自動延長效期；插班只購買本期剩餘堂數，不能再疊加多期。",
-    path: "顧客管理／音樂課名單 → 購買方案／購課／續購；顧客詳情 → 購買與上課 → 補登收款",
-    keywords: "音樂繳費 買幾期 贈課 買三送一 累計期別 購買批次 5加4加4 插班 剩餘堂數 折扣 有效天數 即時試算 補登收款 本期收款 整筆購買收款",
-    steps: ["選正確學員與適用方案；完整方案／續報輸入購買期數，插班則選系統列出的第一堂與本期剩餘堂數。", "有授權時輸入贈課或折扣；核對各期堂數、總堂數、總價、實收及從首次使用起算的有效天數。", "確認款項已實際收到後送出一次，再查購買紀錄、持有方案及名單的本期／下期資訊。"],
-    important: "試算不等於收款。送出結果不明時先查原購買，不要重建第二筆；既有訂單永遠使用購買當時的期別、價格與效期快照。",
-    success: "只新增一筆購買與付款，期別總和等於總堂數，贈課、折扣、插班與效期均符合畫面確認內容。",
-    details: ["例如每期 4 堂、購買 3 期、贈 1 堂會顯示 5＋4＋4，共 13 堂；贈課不另成第四期。後續購買會接續累計期數，並標出所屬購買批次。", "收款明細會分開顯示所選本期應收／已收／未收與整筆購買合計；補登收款只處理最前面的未繳期，不能跳過前期。", "插班只接受系統列出的同課程本期場次與剩餘堂數；學員撞堂、滿班、方案狀態或資格不符仍會阻擋。", "購買完成不等於下期課表已排；排課、付款、單期收款與整筆方案堂數需分開核對。"],
-    modules: ["course"], permission: "wallet.create", additionalPermissions: ["transaction.create", "customer.read"], feature: null, kind: "howto", verification: "source-reviewed",
-    sources: ["src/components/admin/music-assignment-payment.tsx", "src/components/admin/course-assignment-payment.tsx", "src/lib/music-course-products.ts", "src/server/services/course-assignment-checkout.ts"],
-  },
+  "id": "C154",
+  "category": "money",
+  "title": "音樂方案多期、贈課或中途插班，繳費時怎麼核對？",
+  "summary": "方案只保存單期規則；購買時再選期數、贈課、折扣或插班，系統即時計算期別、總堂數、價格與效期。",
+  "answer": "贈課會併入購買期別但不自動延長效期；插班只購買本期剩餘堂數，不能再疊加多期。",
+  "path": "顧客管理／音樂課名單 → 購買方案／購課／續購；顧客詳情 → 購買與上課 → 補登收款",
+  "keywords": "音樂繳費 買幾期 贈課 買三送一 累計期別 購買批次 5加4加4 插班 剩餘堂數 折扣 有效天數 即時試算 補登收款 本期收款 整筆購買收款 購買中斷 重新核對 原請求 安全取消 不重複收款 獨立繳費 作廢交易 關帳後 原因選填 原付款紀錄",
+  "steps": [
+    "選正確學員與適用方案；完整方案／續報輸入購買期數，插班則選系統列出的第一堂與本期剩餘堂數。",
+    "有授權時輸入贈課或折扣；核對各期堂數、總堂數、總價、實收及從首次使用起算的有效天數。",
+    "確認款項已實際收到後送出一次，再查購買紀錄、持有方案及名單的本期／下期資訊。"
+  ],
+  "important": "試算不等於收款。送出結果不明時先查原購買，不要重建第二筆；既有訂單永遠使用購買當時的期別、價格與效期快照。",
+  "success": "只新增一筆購買與付款，期別總和等於總堂數，贈課、折扣、插班與效期均符合畫面確認內容。",
+  "details": [
+    "購買、收款或核帳遇連線中斷，先處理原請求接續視窗；查無紀錄不代表失敗，不換付款方式或重建購買。狀態未明先「重新核對」，已完成先確認原結果；安全取消只取消尚未成立的原請求，不是退款。詳見 FIN02。",
+    "例如每期 4 堂、購買 3 期、贈 1 堂會顯示 5＋4＋4，共 13 堂；贈課不另成第四期。後續購買會接續累計期數，並標出所屬購買批次。",
+    "收款明細會分開顯示所選本期應收／已收／未收與整筆購買合計；補登收款只處理最前面的未繳期，不能跳過前期。",
+    "插班只接受系統列出的同課程本期場次與剩餘堂數；學員撞堂、滿班、方案狀態或資格不符仍會阻擋。",
+    "購買完成不等於下期課表已排；排課、付款、單期收款與整筆方案堂數需分開核對。",
+    "音樂獨立繳費若屬誤建購買，可從營運或顧客的原交易作廢，原因選填；逐筆收款、連動現金帳與累計實收一致，且通過原使用／預約／退款檢查才可處理，原日期已關帳仍可沖銷。原付款明細保留，不執行實際退款，詳見 E06。"
+  ],
+  "modules": [
+    "course"
+  ],
+  "permission": "wallet.create",
+  "additionalPermissions": [
+    "transaction.create",
+    "customer.read"
+  ],
+  "feature": null,
+  "kind": "howto",
+  "verification": "source-reviewed",
+  "sources": [
+    "src/components/admin/music-assignment-payment.tsx",
+    "src/components/admin/course-assignment-payment.tsx",
+    "src/lib/music-course-products.ts",
+    "src/server/services/course-assignment-checkout.ts"
+  ]
+},
   {
     id: "C155", category: "settings", title: "音樂課程、方案、教室與老師的顯示順序怎麼調整？",
     summary: "清除搜尋與篩選後，可拖曳排序；手機也可點排序把手選上移／下移，成功後會保存門市共用順序。",
@@ -81,16 +120,47 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/staff-page.tsx", "src/app/(dashboard)/dashboard/courses/staff-workspace.tsx", "src/server/actions/course-staff.ts"],
   },
   {
-    id: "C157", category: "money", title: "音樂老師拆帳與可查看的教師範圍怎麼設定？",
-    summary: "拆帳可依老師預設、科目與個別方案逐層覆蓋；後台人員另設定全店或指定教師的財務範圍及讀寫權限。",
-    answer: "新排課依方案例外、科目例外、老師預設、方案比例的順序取值並保存快照；舊課次不回算。",
-    path: "人員管理 → 教師 → 授課設定；後台人員 → 後台帳號／權限 → 教師財務範圍",
-    keywords: "音樂老師 統一人員工作區 授課設定 一般拆帳 彈性拆帳 指定課程 固定鐘點 老師預設 方案例外 恢復預設 教師財務範圍 指定教師 月結權限",
-    steps: ["在人員管理的教師分頁選老師，切到「授課設定」先勾可教授課程，再核對一般拆帳或這位教師的彈性拆帳；有差異時才為指定課程設定例外或固定鐘點。", "儲存後以隔離資料建立或查看一堂測試課，核對課次的老師、規則來源與試算金額；舊課次維持原快照。", "在後台人員的「後台帳號／權限」選全店或指定教師範圍，再分別開放拆帳查看／管理及月結查看／確認／付款權限。"],
-    important: "可教授資格與拆帳權限分開；能看指定教師不代表能確認全店月結。付款登錄只是帳務紀錄，不會自動匯款。",
-    success: "新課次採用預期拆帳快照，後台人員只看到授權教師及允許的財務操作。",
-    details: ["一般拆帳來自課程／班型設定，教師彈性拆帳只套用該教師；指定課程例外優先，沒有例外才回到教師或一般規則。系統產生的課程代碼尾碼不再顯示在名稱中，同名課程仍須逐筆核對。", "代課使用實際代課老師規則；老師請假／曠課為零，免費老師補課排除，學員曠課或團體班放棄請假仍依規則計算。", "授課費可分次登錄，每次不得超過未付餘額；現金付款仍需現金抽屜，錯誤付款用更正保留反向紀錄。", "店主保留全店範圍。被授權人員不能把自己沒有的教師範圍或權限再授予別人；修改權限後既有快取會失效。"],
-    modules: ["course"], permission: "teacher.compensation.manage", additionalPermissions: ["staff.manage"], feature: null, kind: "howto", verification: "source-reviewed",
-    sources: ["src/components/admin/music-teacher-fee-editor.tsx", "src/app/(dashboard)/dashboard/courses/staff-workspace.tsx", "src/server/actions/course-staff.ts", "src/server/services/course-teacher-fee.ts", "src/server/services/music-finance-access.ts"],
-  },
+  "id": "C157",
+  "category": "money",
+  "title": "音樂老師拆帳與可查看的教師範圍怎麼設定？",
+  "summary": "拆帳可依老師預設、科目與個別方案逐層覆蓋；後台人員另設定全店或指定教師的財務範圍及讀寫權限。",
+  "answer": "新排課依方案例外、科目例外、老師預設、方案比例的順序取值並保存快照；舊課次不回算。",
+  "path": "人員管理 → 教師 → 授課設定；後台人員 → 後台帳號／權限 → 教師財務範圍",
+  "keywords": "音樂老師 統一人員工作區 授課設定 一般拆帳 彈性拆帳 指定課程 固定鐘點 老師預設 方案例外 恢復預設 教師財務範圍 指定教師 月結權限 同堂體驗 固定鐘點 待核對 今天起 更正過去資料 升遷 調薪 歷史拆帳",
+  "steps": [
+    "在人員管理的教師分頁選老師，切到「授課設定」先勾可教授課程，再核對一般拆帳或這位教師的彈性拆帳；有差異時才為指定課程設定例外或固定鐘點。",
+    "儲存後以隔離資料建立或查看一堂測試課，核對課次的老師、規則來源與試算金額；舊課次維持原快照。",
+    "在後台人員的「後台帳號／權限」選全店或指定教師範圍，再分別開放拆帳查看／管理及月結查看／確認／付款權限。"
+  ],
+  "important": "可教授資格與拆帳權限分開；能看指定教師不代表能確認全店月結。付款登錄只是帳務紀錄，不會自動匯款。",
+  "success": "新課次採用預期拆帳快照，後台人員只看到授權教師及允許的財務操作。",
+  "details": [
+    "一般拆帳來自課程／班型設定，教師彈性拆帳只套用該教師；指定課程例外優先，沒有例外才回到教師或一般規則。系統產生的課程代碼尾碼不再顯示在名稱中，同名課程仍須逐筆核對。",
+    "代課使用實際代課老師規則；老師請假／曠課為零，免費老師補課排除，學員曠課或團體班放棄請假仍依規則計算。",
+    "授課費可分次登錄，每次不得超過未付餘額；現金付款仍需現金抽屜，錯誤付款用更正保留反向紀錄。",
+    "店主保留全店範圍。被授權人員不能把自己沒有的教師範圍或權限再授予別人；修改權限後既有快取會失效。",
+    "同堂含方案與體驗時，固定鐘點／固定授課費依保存快照核對同場規則，只計一次，不因拆成多位學員而重複相加。不同固定規則或待點名顯示待核對；純比例仍依各學員基準核對。體驗拆帳基準見 TRIAL-FEE01，不修改舊快照來消除待核對。",
+    "一般費率、教學項目預設及體驗拆帳調整，依台灣上課日期只套用今天起適用課次；過去課次與原月結保留，個別人員／方案約定優先。輸入錯誤須從授課人員「⋯ → 更正過去資料」指定範圍並先查看影響，見HIST01；升遷或調薪不要用歷史更正。商品漲價不改已售方案或原收款，既有預約及自訂報價保留。"
+  ],
+  "modules": [
+    "course"
+  ],
+  "permission": "teacher.compensation.manage",
+  "additionalPermissions": [
+    "staff.manage"
+  ],
+  "feature": null,
+  "kind": "howto",
+  "verification": "source-reviewed",
+  "sources": [
+    "src/components/admin/music-teacher-fee-editor.tsx",
+    "src/app/(dashboard)/dashboard/courses/staff-workspace.tsx",
+    "src/server/actions/course-staff.ts",
+    "src/server/services/course-teacher-fee.ts",
+    "src/server/services/music-finance-access.ts",
+    "src/server/services/course-captured-teacher-fee.ts",
+    "src/server/services/course-financial-recalculation.ts",
+    "src/server/actions/course-fee-history-correction.ts"
+  ]
+},
 ];
