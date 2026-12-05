@@ -11,12 +11,12 @@ beforeEach(() => {
   m.findMany.mockResolvedValue([{ id: "c", name: "會員", userId: "member-user" }]);
 });
 describe("pending login confirmation reaches the store's reminder center", () => {
-  it("records one customer need for the store's own customer; grants nothing", async () => {
+  it("records one login-review item (not a customer need) for the store's own customer; grants nothing", async () => {
     await remindStoreOfLoginReview("s", "slug", "0912-345-678");
     expect(m.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { storeId: "s", phone: "0912345678", mergedIntoCustomerId: null } }));
-    expect(m.relay).toHaveBeenCalledWith(expect.objectContaining({ storeId: "s", storeSlug: "slug", category: "OTHER",
+    expect(m.relay).toHaveBeenCalledWith(expect.objectContaining({ storeId: "s", storeSlug: "slug", memberLoginReview: true,
       member: { customerId: "c", userId: null, name: "會員" }, requesterKey: expect.stringMatching(/^[a-f0-9]{64}$/),
-      summary: expect.stringContaining("會員專區登入待核對") }));
+      summary: expect.stringContaining("當面核對") }));
     // The claimant is unverified: never recorded as the member's own action.
     expect(JSON.stringify(m.relay.mock.calls)).not.toContain("member-user");
   });

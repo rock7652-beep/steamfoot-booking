@@ -63,7 +63,7 @@ export function resolveStoreProviderAcceptanceLiff(
   if (!/^2011147985-[A-Za-z0-9]+$/.test(ids.member) || !/^2011147985-[A-Za-z0-9]+$/.test(ids.trial) ||
       !/^2010761154-[A-Za-z0-9]+$/.test(ids.central)) return null;
   // Never one of the production apps.
-  if ([ids.member, ids.trial, ids.central].some(id => id === "2011147985-FEmlGbUf" || id === ZHUBEI_PROVIDER_LOGIN.trialLiffId ||
+  if ([ids.member, ids.trial, ids.central].some(id => id === "2011147985-FEmIGbUf" || id === ZHUBEI_PROVIDER_LOGIN.trialLiffId ||
       Object.values(CENTRAL_MEMBER_LIFF_ID_BY_STORE).includes(id)) || ids.member === ids.trial) return null;
   return { member: ids.member, trial: ids.trial, central: ids.central };
 }
@@ -75,6 +75,15 @@ export function resolveProviderBridgeCentralLiffId(storeSlug: string): string | 
     if (acceptance) return acceptance.central;
   }
   return CENTRAL_MEMBER_LIFF_ID_BY_STORE[storeSlug] ?? null;
+}
+
+/**
+ * The LINE Provider of a store's own Official Account when it is not the central Login Provider (fixed by the
+ * store's LINE setup, independent of whether its member login has been switched). An id this OA sees is that
+ * Provider's id, never the member's central LINE id. Add a store here when its OA moves to its own Provider.
+ */
+export function storeOwnLineProviderId(storeSlug: string | null | undefined): string | null {
+  return storeSlug === "zhubei" ? ZHUBEI_PROVIDER_LOGIN.providerId : null;
 }
 
 export function resolveStoreProviderLogin(storeSlug: string | null | undefined): {

@@ -24,6 +24,8 @@ import { resolvePublicTrialLoginCustomer } from "@/server/services/public-trial-
 import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
 import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
 import { activateUnlinkedStoreMember } from "@/server/services/precreated-first-line-login";
+import { loginRequestKey, loginReviewRequesterKey } from "@/server/services/liff-login-review-reminder";
+import { installDigitalManagerNoticeTable } from "./helpers/digital-manager-notice-test-table";
 
 const url = resolveBookingConcurrencyTestDatabaseUrl(process.env);
 const schema = `line_link_source_${randomUUID().replaceAll("-", "")}`;
@@ -31,7 +33,7 @@ const scoped = url ? new URL(url) : null;
 scoped?.searchParams.set("schema", schema);
 const db = scoped ? new PrismaClient({ datasourceUrl: scoped.toString() }) : null;
 const tables = ["Store", "User", "Account", "Customer", "CustomerIdentityLink", "AuditLog", "TrialBookingLink",
-  "CentralMemberLinkReviewRequest", "LineRebindRequest"];
+  "CentralMemberLinkReviewRequest", "LineRebindRequest", "StoreCustomerRequest", "StoreMemberConnection"];
 const messagingUid = "U" + "a".repeat(32); // store OA (Messaging) id
 const loginUid = "U" + "b".repeat(32); // central LINE Login id (different Provider)
 const strangerUid = "U" + "c".repeat(32);
@@ -57,6 +59,7 @@ function migrationTriggerStatements(): string[] {
       if (sql.startsWith("CREATE TYPE") || (table && tables.includes(table) && (!referenced || tables.includes(referenced)))) await db!.$executeRawUnsafe(sql);
     }
     for (const statement of migrationTriggerStatements()) await db!.$executeRawUnsafe(`SET search_path TO "${schema}"; ${statement}`.replace(/^SET search_path TO "[^"]+"; /, ""));
+    await installDigitalManagerNoticeTable(db!);
   }, 60000);
   beforeEach(async () => {
     await db!.$executeRawUnsafe(`TRUNCATE ${tables.map(t => `"${t}"`).join(",")} CASCADE`);
@@ -229,21 +232,79 @@ function migrationTriggerStatements(): string[] {
     expect(await db!.account.count({ where: { userId: user.id } })).toBe(1);
   });
 
-  it("store-Provider login needs the member's store record to receive at that LINE id; never sets a recipient", async () => {
-    const { user, customer } = await member();
-    expect(await join(messagingUid, user.id)).toBe("not_applicable");
-    expect((await db!.customer.findUniqueOrThrow({ where: { id: customer.id } })).lineUserId).toBeNull();
-    expect(await db!.account.count({ where: { userId: user.id } })).toBe(1);
+  // Security review 2026-12-05 (M1): one LINE account has one id per Provider, so a second id is never joined silently.
+  it("a member already joined in this Provider never gets a second LINE id automatically (goes to the store instead)", async () => {
+    const { user } = await member({});
+    expect(await join(messagingUid, user.id)).toBe("linked");
+    expect(await join(strangerUid, user.id)).toBe("not_applicable");
+    expect(await db!.account.count({ where: { userId: user.id, scope: "store-provider:2005377483" } })).toBe(1);
+    expect(await join(messagingUid, user.id)).toBe("linked"); // the joined id itself keeps working
   });
 
-  it("the central-login hop is offered only for an existing member's unlinked chat LINE", async () => {
-    expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(false); // nobody receives there
-    await db!.customer.create({ data: { storeId: "store", name: "非會員", phone: "0990000511", lineUserId: strangerUid, lineLinkStatus: "LINKED" } });
-    expect(await shouldOfferProviderBridge("store", strangerUid)).toBe(false); // a non-member record
-    const { user } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
+  // Regression 2026-12-05: older store records hold the member's central Login id as the
+  // notification recipient (reported unreachable by the store channel), or no recipient at all.
+  // The hop never appeared for them and every first open became a store review.
+  it.each([
+    ["the member's central Login id (legacy data)", { lineUserId: loginUid, lineLinkStatus: "LINKED" as const }],
+    ["no recipient", {}],
+  ])("store-Provider login joins a member whose store record holds %s; never sets or changes a recipient", async (_label, data) => {
+    const { user, customer } = await member(data);
+    const before = await db!.customer.findUniqueOrThrow({ where: { id: customer.id } });
     expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(true);
     expect(await join(messagingUid, user.id)).toBe("linked");
+    expect(await resolveVerifiedLineCustomer("store", messagingUid)).toMatchObject({ id: customer.id, userId: user.id });
+    const after = await db!.customer.findUniqueOrThrow({ where: { id: customer.id } });
+    expect({ lineUserId: after.lineUserId, lineLinkSource: after.lineLinkSource, lineLinkStatus: after.lineLinkStatus })
+      .toEqual({ lineUserId: before.lineUserId, lineLinkSource: before.lineLinkSource, lineLinkStatus: before.lineLinkStatus });
+    expect(await db!.account.findUniqueOrThrow({ where: { provider_providerAccountId: { provider: "line", providerAccountId: messagingUid } } }))
+      .toMatchObject({ userId: user.id, scope: "store-provider:2005377483" });
+    // The central login and its store link are untouched; the central id stays the central one.
+    expect(await resolveVerifiedLineCustomer("store", loginUid)).toMatchObject({ id: customer.id, userId: user.id });
+    expect((await db!.account.findMany({ where: centralLineAccountWhere(user.id) })).map(row => row.providerAccountId)).toEqual([loginUid]);
+    expect(await db!.customer.count()).toBe(1);
+    expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(false); // joined: never hops again
+  });
+
+  it("a completed store-Provider login closes the member's pending login-review reminder (and only that one)", async () => {
+    const { user, customer } = await member({ lineUserId: loginUid, lineLinkStatus: "LINKED" });
+    const other = await db!.customer.create({ data: { storeId: "store", name: "他人", phone: "0990000599" } });
+    const request = (customerId: string) => db!.storeCustomerRequest.create({ data: { storeId: "store",
+      requesterKey: loginReviewRequesterKey("store", customerId), customerId, category: "OTHER",
+      summary: "會員專區登入待核對", needKey: "k".repeat(64) } });
+    const mine = await request(customer.id); const theirs = await request(other.id);
+    const ai = await db!.storeCustomerRequest.create({ data: { storeId: "store", requesterKey: "a".repeat(64), customerId: customer.id,
+      category: "OTHER", summary: "其他需求", needKey: "n".repeat(64) } });
+    expect(await join(messagingUid, user.id)).toBe("linked");
+    const closed = await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: mine.id } });
+    expect(closed).toMatchObject({ status: "DONE", statusByName: "系統（會員已完成 LINE 登入）", revision: 1 });
+    expect(closed.history).toEqual([expect.objectContaining({ kind: "status", from: "PENDING", to: "DONE", outcome: "HANDLED" })]);
+    expect((await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: theirs.id } })).status).toBe("PENDING");
+    expect((await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: ai.id } })).status).toBe("PENDING");
+  });
+
+  it("a completed join keeps the reminder open while another LINE account's claim on the member is pending", async () => {
+    const { user, customer } = await member({ lineUserId: loginUid, lineLinkStatus: "LINKED" });
+    const reminder = await db!.storeCustomerRequest.create({ data: { storeId: "store", requesterKey: loginReviewRequesterKey("store", customer.id),
+      customerId: customer.id, category: "OTHER", summary: "會員專區登入待核對", needKey: "k".repeat(64) } });
+    const claim = (lineUserId: string) => db!.storeMemberConnection.create({ data: { storeId: "store", customerId: customer.id, phone,
+      identityProvider: "line", channelKey: "login:2011147985", lineUserId: loginRequestKey("store", lineUserId), verificationCode: "ABC123",
+      status: "PENDING", expiresAt: new Date(Date.now() + 3_600_000) } });
+    await claim(messagingUid); // the member's own earlier request
+    await claim(strangerUid); // someone else claiming the same member
+    expect(await join(messagingUid, user.id)).toBe("linked");
+    expect((await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: reminder.id } })).status).toBe("PENDING");
+  });
+
+  it("the central-login hop is offered for any unclaimed LINE id, never for one already in use", async () => {
+    // Who the member is is decided by the central login on the hop, not by store data.
+    expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(true);
+    await db!.customer.create({ data: { storeId: "store", name: "非會員", phone: "0990000511", lineUserId: strangerUid, lineLinkStatus: "LINKED" } });
+    expect(await shouldOfferProviderBridge("store", strangerUid)).toBe(true); // a hop finds no member and changes nothing
+    const { user } = await member({ lineUserId: messagingUid, lineLinkStatus: "LINKED", lineLinkSource: "PHONE" });
+    expect(await shouldOfferProviderBridge("store", loginUid)).toBe(false); // already a login
+    expect(await join(messagingUid, user.id)).toBe("linked");
     expect(await shouldOfferProviderBridge("store", messagingUid)).toBe(false); // already joined
+    expect(await shouldOfferProviderBridge("store", "not-a-line-id")).toBe(false);
   });
 
   it("LINE trial on the store-Provider channel: accepted only when switched on; the Login id is the store chat id", async () => {
@@ -286,7 +347,8 @@ function migrationTriggerStatements(): string[] {
         expect(await counts()).toEqual({ users: 1, customers: 1, accounts: 1, links: 1 });
         // A different LINE account on the same phone: no data, no takeover, nothing created.
         expect(await resolveVerifiedLineCustomer("store", strangerUid)).toBeNull();
-        expect(await shouldOfferProviderBridge("store", strangerUid)).toBe(false);
+        // An unclaimed LINE may hop once; the hop finds no member for it and joins nothing.
+        expect(await shouldOfferProviderBridge("store", strangerUid)).toBe(true);
         expect((await resolvePublicTrialLoginCustomer({ entry: await trialEntry(strangerUid), name: "新體驗客", phone: "0990000520" })).status).toBe("conflict");
         expect(await counts()).toEqual({ users: 1, customers: 1, accounts: 1, links: 1 });
         // The second LINE can still book as itself with its own phone, as a separate record.

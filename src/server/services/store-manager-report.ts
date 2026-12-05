@@ -6,7 +6,7 @@ import { REVENUE_NET_TYPES, REVENUE_VALID_STATUS } from "@/lib/booking-constants
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
-import type { CustomerRequestCategory } from "@/lib/customer-request-categories";
+import { MEMBER_LOGIN_REVIEW_CATEGORY, type CustomerRequestCategory } from "@/lib/customer-request-categories";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { computeDaySlots } from "./day-slot-availability";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
@@ -145,12 +145,13 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     loadDayBusinessHoursContext(storeId, today, database).then((ctx) => ctx.rule.status === "closed" && ctx.rule.source !== "none").catch(() => false),
     // Every open request is counted in the database (Codex P2); only the listed few are read, oldest first per status.
     safe("requests", () => Promise.all([
-      database.storeCustomerRequest.count({ where: { storeId, status: "PENDING" } }),
-      database.storeCustomerRequest.count({ where: { storeId, status: "IN_PROGRESS" } }),
-      database.storeCustomerRequest.count({ where: { storeId, status: { in: ["PENDING", "IN_PROGRESS"] }, createdAt: { lt: staleBefore } } }),
+      // A member's login confirmation is not a customer need: never counted or listed as 顧客需求.
+      database.storeCustomerRequest.count({ where: { storeId, status: "PENDING", category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } } }),
+      database.storeCustomerRequest.count({ where: { storeId, status: "IN_PROGRESS", category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } } }),
+      database.storeCustomerRequest.count({ where: { storeId, status: { in: ["PENDING", "IN_PROGRESS"] }, createdAt: { lt: staleBefore }, category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } } }),
       // 近 24 小時新增 counts every request received in the window, including ones already closed (Codex P2).
-      database.storeCustomerRequest.count({ where: { storeId, createdAt: { gte: staleBefore } } }),
-      ...(["PENDING", "IN_PROGRESS"] as const).map((status) => database.storeCustomerRequest.findMany({ where: { storeId, status },
+      database.storeCustomerRequest.count({ where: { storeId, createdAt: { gte: staleBefore }, category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } } }),
+      ...(["PENDING", "IN_PROGRESS"] as const).map((status) => database.storeCustomerRequest.findMany({ where: { storeId, status, category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } },
         select: { displayName: true, summary: true, status: true, createdAt: true, category: true, preferredDate: true, customerId: true },
         orderBy: { createdAt: "asc" }, take: LIST_FULL })),
     ]) as Promise<[number, number, number, number, RequestRow[], RequestRow[]]>),
@@ -161,7 +162,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
         SELECT e->>'outcome' FROM jsonb_array_elements(CASE WHEN jsonb_typeof(r.history) = 'array' THEN r.history ELSE '[]'::jsonb END) WITH ORDINALITY AS h(e, i)
         WHERE e->>'kind' = 'status' AND e->>'to' = 'DONE' ORDER BY i DESC LIMIT 1) = 'DISMISSED') AS dismissed
       FROM public."StoreCustomerRequest" r
-      WHERE r."storeId" = ${storeId} AND r.status = 'DONE' AND r."statusChangedAt" >= ${y.start} AND r."statusChangedAt" <= ${y.end}`.then((rows) => rows[0])),
+      WHERE r."storeId" = ${storeId} AND r.status = 'DONE' AND r.category <> ${MEMBER_LOGIN_REVIEW_CATEGORY} AND r."statusChangedAt" >= ${y.start} AND r."statusChangedAt" <= ${y.end}`.then((rows) => rows[0])),
     // One line per member (their earliest-expiring plan that still has sessions not yet booked), with the member total
     // over every matching row (Codex P2). Sessions already covered by upcoming bookings need no follow-up.
     // Booked sessions are the wallet's own RESERVED sessions on upcoming bookings: a booking for several people can draw
