@@ -53,7 +53,10 @@ export async function POST(req: Request): Promise<Response> {
     }
     // The fresh central login proves the member; the store's notification recipient is
     // not required to match (older records hold the central id there, or nothing).
-    if (!customer?.userId || customer.user?.status !== "ACTIVE") return done;
+    if (!customer?.userId || customer.user?.status !== "ACTIVE") {
+      done.headers.append("Set-Cookie", providerBridgeCookie.notMember());
+      return done;
+    }
     const proof = issueProviderBridgeProof({ storeId: store.id, providerSub: pending.providerSub, userId: customer.userId });
     if (proof) done.headers.append("Set-Cookie", providerBridgeCookie.proof(proof));
   } catch {
