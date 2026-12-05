@@ -28,7 +28,7 @@ import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
 import { linkStoreProviderLogin, shouldOfferProviderBridge, storeProviderAccountScope } from "@/server/services/store-provider-login-link";
 import { isCrossSiteRequest, isSameOriginRequest, readRequestCookie } from "@/lib/request-origin";
 import { traceStoreProviderAcceptance, traceSubject } from "@/server/services/store-provider-acceptance-trace";
-import { isFreshLineLogin, isLoginAfterStep, issueProviderBridgePending, providerBridgeCookie, providerBridgeCookieNames,
+import { isFreshLineLogin, issueProviderBridgePending, providerBridgeCookie, providerBridgeCookieNames,
   providerBridgeUrl, readProviderBridgeProof } from "@/server/services/store-provider-bridge";
 import { LineIdentityReviewError } from "@/server/services/line-identity-review";
 import { createLiffReviewDiagnostic } from "@/server/services/liff-review-diagnostic";
@@ -208,8 +208,9 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
       const proofValue = readRequestCookie(req, names.proof);
       if (proofValue) cookiesOut.push(providerBridgeCookie.clearProof()); // single use
       const proof = readProviderBridgeProof(proofValue, store.id);
-      // This step's own new login: a token issued before the proof (e.g. step 1's) is not evidence.
-      const freshForProof = !!proof && isFreshLineLogin(verified) && isLoginAfterStep(verified, proof.issuedAt);
+      // A fresh store login of the same LINE id. It is normally the token issued when this visit opened
+      // (before the proof): LINE on iPhone reuses it on the return (isolated acceptance trace 2026-12-05).
+      const freshForProof = !!proof && isFreshLineLogin(verified);
       if (proof && !freshForProof) {
         console.warn("[liff/exchange] store-Provider proof with a stale ID token", { storeSlug: store.slug,
           tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt, issuedBeforeProofSeconds: proof.issuedAt - verified.issuedAt });

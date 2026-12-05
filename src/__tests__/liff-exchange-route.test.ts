@@ -173,12 +173,15 @@ describe("POST /api/liff/exchange", () => {
         providerId: "2005377483", proofUserId: "member-user" });
       expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_proof=; Path=\/; Max-Age=0/);
 
-      // 2b. The token of an earlier step (issued before the proof) never completes the join.
+      // 2b. Regression 2026-12-05 (iPhone acceptance trace): on the return LINE reuses the token issued when the
+      // visit opened (before the proof). Still fresh and the same LINE id: the join completes.
       mockProviderLink.mockClear();
-      mockResolveCustomer.mockReset(); mockResolveCustomer.mockResolvedValue(null);
-      const laterProof = issueProviderBridgeProof({ storeId: STORE.id, providerSub: LINE_USER_ID, userId: "member-user", now: Date.now() + 5000 })!;
-      await POST(req(`sf_pbridge_proof=${laterProof}`));
-      expect(mockProviderLink).not.toHaveBeenCalled();
+      mockResolveCustomer.mockReset();
+      mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "member-user", name: "會員" });
+      mockProviderLink.mockResolvedValueOnce("linked");
+      const laterProof = issueProviderBridgeProof({ storeId: STORE.id, providerSub: LINE_USER_ID, userId: "member-user", now: Date.now() + 23_000 })!;
+      expect(await (await POST(req(`sf_pbridge_proof=${laterProof}`))).json()).toMatchObject({ status: "session_created" });
+      expect(mockProviderLink).toHaveBeenCalledTimes(1);
 
       // 3. A proof for another LINE id or store, a tampered proof, a cached token, or no same-origin proof never joins.
       mockProviderLink.mockClear();
