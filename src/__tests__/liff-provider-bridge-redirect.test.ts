@@ -2,10 +2,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { refreshLiffSession } from "@/lib/liff/session-refresh";
 
 const BRIDGE = "https://liff.line.me/2010761154-duGBs1Ng/provider-join";
-function setup(search: string, body: unknown, store?: Map<string, string>) {
+const LINE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari Line/15.0.0";
+function setup(search: string, body: unknown, store?: Map<string, string>, userAgent = LINE_UA) {
   const replace = vi.fn();
   const sessionStorage = store && { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => void store.set(k, v) };
-  vi.stubGlobal("window", { location: { search, replace }, ...(sessionStorage ? { sessionStorage } : {}) });
+  vi.stubGlobal("window", { location: { search, replace }, navigator: { userAgent }, ...(sessionStorage ? { sessionStorage } : {}) });
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => body })));
   return replace;
 }
@@ -39,5 +40,12 @@ describe("store-Provider bridge redirect", () => {
       expect(await refreshLiffSession({ idToken: "t", storeSlug: "zhubei" })).toEqual({ status: "need_onboarding", displayName: null });
       expect(replace).not.toHaveBeenCalled();
     }
+  });
+
+  it("only inside the LINE app (an external browser cannot prove the central login and would hop every time)", async () => {
+    const replace = setup("", { status: "need_onboarding", displayName: null, providerBridgeUrl: BRIDGE }, undefined,
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1");
+    expect(await refreshLiffSession({ idToken: "t", storeSlug: "zhubei" })).toEqual({ status: "need_onboarding", displayName: null });
+    expect(replace).not.toHaveBeenCalled();
   });
 });

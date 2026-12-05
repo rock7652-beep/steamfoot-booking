@@ -232,6 +232,15 @@ function migrationTriggerStatements(): string[] {
     expect(await db!.account.count({ where: { userId: user.id } })).toBe(1);
   });
 
+  // Security review 2026-12-05 (M1): one LINE account has one id per Provider, so a second id is never joined silently.
+  it("a member already joined in this Provider never gets a second LINE id automatically (goes to the store instead)", async () => {
+    const { user } = await member({});
+    expect(await join(messagingUid, user.id)).toBe("linked");
+    expect(await join(strangerUid, user.id)).toBe("not_applicable");
+    expect(await db!.account.count({ where: { userId: user.id, scope: "store-provider:2005377483" } })).toBe(1);
+    expect(await join(messagingUid, user.id)).toBe("linked"); // the joined id itself keeps working
+  });
+
   // Regression 2026-12-05: older store records hold the member's central Login id as the
   // notification recipient (reported unreachable by the store channel), or no recipient at all.
   // The hop never appeared for them and every first open became a store review.

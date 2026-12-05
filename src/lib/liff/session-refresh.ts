@@ -81,6 +81,8 @@ export async function refreshLiffSession(
 function followProviderBridge(url: unknown): boolean {
   if (typeof window === "undefined" || typeof url !== "string" ||
       !/^https:\/\/liff\.line\.me\/\d+-[A-Za-z0-9]+\/provider-join$/.test(url)) return false;
+  // Only inside the LINE app, where the central step can prove the login; elsewhere it would hop on every open.
+  if (!/\bLine\//i.test(window.navigator.userAgent)) return false;
   const query = new URLSearchParams(window.location.search);
   // Returned from the bridge (also before LINE's secondary redirect applies liff.state).
   if (query.has("providerBridge") || (query.get("liff.state") ?? "").includes("providerBridge")) return false;
