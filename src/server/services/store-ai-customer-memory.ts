@@ -11,10 +11,12 @@ import { scrubImageDescription } from "./store-ai-customer-image";
  * removed after 180 days unused, when the member unlinks LINE, or with the member. Bookings, entitlements and any
  * live fact are always looked up, never remembered.
  */
-export const STORE_AI_MEMORY_KEYS = ["preferred_time", "party_size", "preferred_name", "communication"] as const;
+// Usual time and party size are read from the store's own booking records instead (M2, 2026-12-06:
+// store-ai-customer-habits.ts); only what the records cannot tell is kept here, with the member's consent.
+export const STORE_AI_MEMORY_KEYS = ["preferred_name", "communication"] as const;
 export type StoreAiMemoryKey = (typeof STORE_AI_MEMORY_KEYS)[number];
 export const STORE_AI_MEMORY_LABELS: Record<StoreAiMemoryKey, string> = {
-  preferred_time: "常約時段", party_size: "同行人數", preferred_name: "稱呼", communication: "溝通方式",
+  preferred_name: "稱呼", communication: "溝通方式",
 };
 export const STORE_AI_MEMORY_RETENTION_DAYS = 180;
 export const STORE_AI_MEMORY_SOURCE_ID = "customer-memory";
@@ -23,7 +25,7 @@ export const STORE_AI_MEMORY_TOOL_SOURCE_ID = "tool-customer-memory";
 const CONTEXT_ITEMS = 5;
 // Within the approved 5 items / 500 bytes; 400 keeps the 12,000 bytes the worst-case turn leaves for tool results.
 const CONTEXT_BYTES = 400;
-// 20 characters keeps every key (4) within the 400 bytes a turn carries, so nothing remembered is left out (Codex P2).
+// 20 characters keeps every key within the 400 bytes a turn carries, so nothing remembered is left out (Codex P2).
 const VALUE_MAX = 20;
 const CONSENT_TTL_MS = 30 * 60_000;
 const DAY_MS = 86_400_000;
@@ -122,14 +124,14 @@ export function storeAiMemoryTools(input: { storeId: string; customer: StoreAiCu
   const shownInPreviousReply = (value: string) => sentences.some((sentence) => proposes(sentence) && compact(sentence).includes(compact(value)));
   const customerId = customer.customerId;
   const keyParam = { type: "string", enum: [...STORE_AI_MEMORY_KEYS],
-    description: "常約時段／同行人數／稱呼／溝通方式" };
+    description: "稱呼／溝通方式（常約時段與人數由預約紀錄得知，不需記住）" };
   return [{
     name: "remember_preference",
     description: "記住會員的一項穩定偏好（不記健康、付款、證件、他人資料）。提議時先以 customerAgreed=false 呼叫再詢問；顧客下一則同意才以相同內容 customerAgreed=true 呼叫，"
       + "拒絕時 declined=true。更正已記住的項目直接以新內容 customerAgreed=true 呼叫。",
     parameters: { type: "object", additionalProperties: false, required: ["key", "value", "customerAgreed", "declined"], properties: {
       key: keyParam,
-      value: { type: "string", description: `${VALUE_MAX} 字內，如「平日晚上 7 點後」` },
+      value: { type: "string", description: `${VALUE_MAX} 字內，如「叫我小美」「訊息簡短就好」` },
       customerAgreed: { type: "boolean" },
       declined: { type: "boolean" },
     } },

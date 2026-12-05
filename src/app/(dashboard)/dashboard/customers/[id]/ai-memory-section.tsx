@@ -23,7 +23,7 @@ export function AiMemorySection({ customerId, items, canDelete }: { customerId: 
   return (
     <div className="@container">
       {items.length === 0 ? (
-        <p className="text-sm text-earth-500">目前沒有。顧客在 LINE 同意後，AI 才會記住常約時段、同行人數、稱呼或溝通方式。</p>
+        <p className="text-sm text-earth-500">目前沒有。顧客在 LINE 同意後，AI 才會記住稱呼或溝通方式；常約時段與人數由預約紀錄得知，不另外記住。</p>
       ) : (
         <ul className="divide-y divide-earth-100">
           {items.map((item) => (
