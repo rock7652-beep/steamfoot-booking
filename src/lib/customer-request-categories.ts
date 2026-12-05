@@ -8,6 +8,17 @@ export const CUSTOMER_REQUEST_CATEGORIES = {
 } as const;
 export type CustomerRequestCategory = keyof typeof CUSTOMER_REQUEST_CATEGORIES;
 
+/**
+ * A member's login confirmation the system (not the AI) puts in the same reminder center. It is not a customer need:
+ * never offered to the AI, never counted as 顧客需求, and its notice never says the AI recorded anything.
+ */
+export const MEMBER_LOGIN_REVIEW_CATEGORY = "MEMBER_LOGIN_REVIEW";
+export const MEMBER_LOGIN_REVIEW_LABEL = "會員登入待核對";
+export function customerRequestCategoryLabel(category: string) {
+  return category === MEMBER_LOGIN_REVIEW_CATEGORY ? MEMBER_LOGIN_REVIEW_LABEL
+    : (CUSTOMER_REQUEST_CATEGORIES as Record<string, string>)[category] ?? "顧客需求";
+}
+
 /** Request lifecycle shown in the reminder center. Reading the reminder never completes a request. */
 export const CUSTOMER_REQUEST_STATUSES = { PENDING: "待處理", IN_PROGRESS: "處理中", DONE: "已結案" } as const;
 export type CustomerRequestStatus = keyof typeof CUSTOMER_REQUEST_STATUSES;

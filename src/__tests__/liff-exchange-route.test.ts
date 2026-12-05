@@ -35,7 +35,8 @@ vi.mock("@/server/services/beauty-line-onboarding", () => ({
 const mockProviderLink = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => "not_applicable"));
 const mockOfferBridge = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
 vi.mock("@/lib/auth", () => ({ signIn: (...args: unknown[]) => mockSignIn(...args) }));
-vi.mock("@/server/services/store-provider-login-link", () => ({ linkStoreProviderLogin: mockProviderLink, shouldOfferProviderBridge: mockOfferBridge }));
+vi.mock("@/server/services/store-provider-login-link", () => ({ linkStoreProviderLogin: mockProviderLink, shouldOfferProviderBridge: mockOfferBridge,
+  storeProviderAccountScope: (slug: string, channelId: string) => (slug === "zhubei" && channelId === "2011147985" ? "store-provider:2005377483" : null) }));
 vi.mock("@/server/services/verified-line-customer", () => ({
   resolveVerifiedLineCustomer: (...args: unknown[]) => mockResolveCustomer(...args),
 }));
@@ -93,7 +94,7 @@ describe("POST /api/liff/exchange", () => {
     mockNotificationActivation.mockResolvedValueOnce("activated");
     const response = await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }));
     expect(await response.json()).toMatchObject({ status: "session_created", customerId: "original-trial" });
-    expect(mockNotificationActivation).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID });
+    expect(mockNotificationActivation).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, accountScope: null });
     expect(mockSignIn).toHaveBeenCalledWith("liff-token", { idToken: "tok", storeSlug: "zhubei", redirect: false });
   });
   it.each(["unavailable", "activated"])("does not mint a session when first-login persistence cannot be confirmed: %s", async activation => {
@@ -122,7 +123,7 @@ describe("POST /api/liff/exchange", () => {
     mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "u", name: "會員" });
     mockCompleteApproved.mockResolvedValueOnce(true);
     const body = await (await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }))).json();
-    expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, verifiedOk().lineUserId, verifiedOk().channelId);
+    expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, verifiedOk().lineUserId, verifiedOk().channelId, null);
     expect(body).toMatchObject({ status: "session_created" });
   });
   it("store-Provider login: an existing member's LINE hops once to the central LIFF; a bound fresh proof then joins", async () => {
@@ -145,12 +146,16 @@ describe("POST /api/liff/exchange", () => {
       expect(mockOfferBridge).toHaveBeenCalledWith(STORE.id, LINE_USER_ID);
       expect(await res.json()).toMatchObject({ status: "need_onboarding", providerBridgeUrl: "https://liff.line.me/2010761154-duGBs1Ng/provider-join" });
       const setCookie = res.headers.get("set-cookie")!;
-      expect(setCookie).toContain("sf_pbridge_try=1");
+      expect(setCookie).toMatch(/sf_pbridge_wait=1; Path=\/; Max-Age=600;/); // one hop at a time, retried later
       const pending = /sf_pbridge_pending=([^;]+)/.exec(setCookie)![1];
-      expect(readProviderBridgePending(pending, STORE.id)).toEqual({ providerSub: LINE_USER_ID });
+      expect(readProviderBridgePending(pending, STORE.id)).toMatchObject({ providerSub: LINE_USER_ID });
       expect(mockProviderLink).not.toHaveBeenCalled();
-      // Already tried (24h): no second hop. Not a member's LINE: never a hop.
-      expect(await (await POST(req("sf_pbridge_try=1"))).json()).not.toHaveProperty("providerBridgeUrl");
+      // The store-Provider Login id is marked as such wherever it may be added to a member.
+      expect(mockNotificationActivation).toHaveBeenCalledWith(expect.objectContaining({ accountScope: "store-provider:2005377483" }));
+      // Already tried: no second hop. Not a member's LINE: never a hop.
+      expect(await (await POST(req("sf_pbridge_wait=1"))).json()).not.toHaveProperty("providerBridgeUrl");
+      // Regression 2026-12-05 (iPhone acceptance): the old 24h marker left by earlier code no longer blocks the hop.
+      expect(await (await POST(req("sf_pbridge_try=1"))).json()).toHaveProperty("providerBridgeUrl");
       mockOfferBridge.mockResolvedValueOnce(false);
       expect(await (await POST(req())).json()).not.toHaveProperty("providerBridgeUrl");
       // A cached (not fresh) token never starts a hop.
@@ -162,11 +167,21 @@ describe("POST /api/liff/exchange", () => {
       mockResolveCustomer.mockReset();
       mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "member-user", name: "會員" });
       mockProviderLink.mockResolvedValueOnce("linked");
-      res = await POST(req(`sf_pbridge_proof=${proof}; sf_pbridge_try=1`));
+      res = await POST(req(`sf_pbridge_proof=${proof}; sf_pbridge_wait=1`));
       expect(await res.json()).toMatchObject({ status: "session_created" });
       expect(mockProviderLink).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, channelId: "2011147985",
         providerId: "2005377483", proofUserId: "member-user" });
       expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_proof=; Path=\/; Max-Age=0/);
+
+      // 2b. Regression 2026-12-05 (iPhone acceptance trace): on the return LINE reuses the token issued when the
+      // visit opened (before the proof). Still fresh and the same LINE id: the join completes.
+      mockProviderLink.mockClear();
+      mockResolveCustomer.mockReset();
+      mockResolveCustomer.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: "c", userId: "member-user", name: "會員" });
+      mockProviderLink.mockResolvedValueOnce("linked");
+      const laterProof = issueProviderBridgeProof({ storeId: STORE.id, providerSub: LINE_USER_ID, userId: "member-user", now: Date.now() + 23_000 })!;
+      expect(await (await POST(req(`sf_pbridge_proof=${laterProof}`))).json()).toMatchObject({ status: "session_created" });
+      expect(mockProviderLink).toHaveBeenCalledTimes(1);
 
       // 3. A proof for another LINE id or store, a tampered proof, a cached token, or no same-origin proof never joins.
       mockProviderLink.mockClear();

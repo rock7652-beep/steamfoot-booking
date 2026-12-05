@@ -22,7 +22,7 @@ describe("store-Provider acceptance LIFF (isolated Preview only)", () => {
   });
 
   it("never accepts production apps, wrong channels or missing ids", () => {
-    expect(resolveStoreProviderAcceptanceLiff(env, { ...ids, member: "2011147985-FEmlGbUf" })).toBeNull();
+    expect(resolveStoreProviderAcceptanceLiff(env, { ...ids, member: "2011147985-FEmIGbUf" })).toBeNull();
     expect(resolveStoreProviderAcceptanceLiff(env, { ...ids, trial: "2011147985-tQ5wrAdH" })).toBeNull();
     expect(resolveStoreProviderAcceptanceLiff(env, { ...ids, central: "2010761154-duGBs1Ng" })).toBeNull();
     expect(resolveStoreProviderAcceptanceLiff(env, { ...ids, central: "2011147985-AccCen01" })).toBeNull();

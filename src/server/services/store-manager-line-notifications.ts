@@ -105,6 +105,8 @@ type StoreManagerNotificationEvent =
       updated: boolean;
       /** The customer's LINE id (server-only): adds 我來回覆／交還 AI, sealed in the buttons, never shown or stored raw. */
       customerLineUserId?: string;
+      /** A member's login confirmation put in the reminder center by the system: not an AI-recorded customer need. */
+      memberLoginReview?: boolean;
     }
   | {
       type: "DAILY_ACTION_DIGEST";
@@ -197,6 +199,18 @@ export function buildStoreManagerNotificationMessage(
       }];
 
     case "CUSTOMER_REQUEST": {
+      if (event.memberLoginReview) return [{
+        type: "text",
+        text: [
+          "會員登入待核對",
+          "",
+          `會員：${event.customerName}`,
+          "系統無法自動確認此 LINE 為本人，需門市當面核對",
+          `下一步：${event.summary}`,
+          "",
+          ...(event.customerId ? [`查看顧客：${managerUrl(event.storeSlug, `/customers/${encodeURIComponent(event.customerId)}`)}`] : []),
+        ].join("\n"),
+      }];
       // Who, what they want, what the AI did (recorded only, nothing promised), what to do next.
       const when = [event.preferredDate ? `希望日期：${bookingDayLabel(event.preferredDate)}` : "", event.people ? `${event.people} 位` : ""].filter(Boolean).join("・");
       return [{

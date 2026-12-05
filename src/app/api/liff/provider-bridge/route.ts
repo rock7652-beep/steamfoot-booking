@@ -12,12 +12,11 @@ import { resolveCentralMemberLineLoginChannelId, resolveStoreProviderLogin } fro
 import { verifyLiffIdToken } from "@/lib/liff/verify-id-token";
 import { isSameOriginRequest } from "@/lib/request-origin";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
-import { isFreshLineLogin, issueProviderBridgeProof, providerBridgeCookie, providerBridgeCookieNames,
+import { isFreshLineLogin, isLoginAfterStep, issueProviderBridgeProof, providerBridgeCookie, providerBridgeCookieNames,
   readProviderBridgePending } from "@/server/services/store-provider-bridge";
 import { readRequestCookie } from "@/lib/request-origin";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
-import { customerReceivesAt } from "@/server/services/store-provider-login-link";
 
 export const dynamic = "force-dynamic";
 
@@ -41,9 +40,9 @@ export async function POST(req: Request): Promise<Response> {
     const centralChannelId = resolveCentralMemberLineLoginChannelId();
     const verified = await verifyLiffIdToken(body.idToken, centralChannelId);
     // A cached token from an earlier login (e.g. a shared browser) is not proof.
-    if (!isFreshLineLogin(verified)) {
+    if (!isFreshLineLogin(verified) || !isLoginAfterStep(verified, pending.issuedAt)) {
       console.warn("[liff/provider-bridge] stale central ID token", { storeSlug: store.slug,
-        tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt });
+        tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt, issuedBeforeHopSeconds: pending.issuedAt - verified.issuedAt });
       return done;
     }
     let customer = await resolveVerifiedLineCustomer(store.id, verified.lineUserId, { identityProvider: "line" });
@@ -52,8 +51,12 @@ export async function POST(req: Request): Promise<Response> {
     if (!customer && await completeApprovedLiffLoginRecovery(store.id, verified.lineUserId, centralChannelId)) {
       customer = await resolveVerifiedLineCustomer(store.id, verified.lineUserId, { identityProvider: "line" });
     }
-    // The proven member's own store record must already receive notifications at that LINE id.
-    if (!customer?.userId || customer.user?.status !== "ACTIVE" || !(await customerReceivesAt(customer.id, pending.providerSub))) return done;
+    // The fresh central login proves the member; the store's notification recipient is
+    // not required to match (older records hold the central id there, or nothing).
+    if (!customer?.userId || customer.user?.status !== "ACTIVE") {
+      done.headers.append("Set-Cookie", providerBridgeCookie.notMember());
+      return done;
+    }
     const proof = issueProviderBridgeProof({ storeId: store.id, providerSub: pending.providerSub, userId: customer.userId });
     if (proof) done.headers.append("Set-Cookie", providerBridgeCookie.proof(proof));
   } catch {

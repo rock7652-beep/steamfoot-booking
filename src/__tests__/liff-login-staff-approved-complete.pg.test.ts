@@ -20,13 +20,17 @@ vi.mock("@/server/services/store-liff-context", () => ({
 }));
 import { requestLiffLoginRecovery, approveLiffLoginRecovery, completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
 import type { InventoryContext } from "@/server/services/inventory";
+import { loginReviewRequesterKey } from "@/server/services/liff-login-review-reminder";
+import { centralLineAccountWhere } from "@/server/services/store-provider-login-link";
+import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
+import { installDigitalManagerNoticeTable } from "./helpers/digital-manager-notice-test-table";
 
 const url = resolveBookingConcurrencyTestDatabaseUrl(process.env);
 const schema = `login_staff_complete_${randomUUID().replaceAll("-", "")}`;
 const scoped = url ? new URL(url) : null;
 scoped?.searchParams.set("schema", schema);
 const db = scoped ? new PrismaClient({ datasourceUrl: scoped.toString() }) : null;
-const tables = ["Store", "User", "Account", "Customer", "CustomerIdentityLink", "AuditLog", "StoreMemberConnection", "LineRebindRequest", "LineRebindCandidate"];
+const tables = ["Store", "User", "Account", "Customer", "CustomerIdentityLink", "AuditLog", "StoreMemberConnection", "LineRebindRequest", "LineRebindCandidate", "StoreCustomerRequest", "CentralMemberLinkReviewRequest"];
 const messagingUid = "U" + "a".repeat(32); // issued by the store OA's Provider
 const loginUid = "U" + "b".repeat(32); // issued by the central Login Provider
 const otherUid = "U" + "c".repeat(32);
@@ -43,6 +47,7 @@ const phone = "0990000401";
       const referenced = sql.match(/REFERENCES "([^"]+)"/)?.[1];
       if (sql.startsWith("CREATE TYPE") || (table && tables.includes(table) && (!referenced || tables.includes(referenced)))) await db!.$executeRawUnsafe(sql);
     }
+    await installDigitalManagerNoticeTable(db!);
   }, 60000);
   beforeEach(async () => {
     await db!.$executeRawUnsafe(`TRUNCATE ${tables.map(t => `"${t}"`).join(",")} CASCADE`);
@@ -83,5 +88,32 @@ const phone = "0990000401";
     expect(await completeApprovedLiffLoginRecovery("store", messagingUid, "123")).toBe(false);
     expect(await db!.customerIdentityLink.count()).toBe(0);
     expect(await db!.user.count({ where: { role: "CUSTOMER" } })).toBe(0);
+  });
+
+  // Regression 2026-12-05 (Zhubei store-Provider login): an existing member whose store record
+  // holds the central Login id as recipient asks on the store-Provider channel; staff confirm.
+  it("staff confirmation closes the login-review reminder; the store-Provider Login id is marked, the central one stays central", async () => {
+    await db!.customer.update({ where: { id: "member" }, data: { lineUserId: loginUid } });
+    const user = await db!.user.create({ data: { name: "既有會員", phone, role: "CUSTOMER", status: "ACTIVE" } });
+    await db!.account.create({ data: { userId: user.id, provider: "line", providerAccountId: loginUid, type: "oauth" } });
+    await db!.customer.update({ where: { id: "member" }, data: { userId: user.id } });
+    await db!.customerIdentityLink.create({ data: { userId: user.id, storeId: "store", customerId: "member", provider: "line", providerAccountId: loginUid, lineUserId: loginUid } });
+    const reminder = await db!.storeCustomerRequest.create({ data: { storeId: "store", requesterKey: loginReviewRequesterKey("store", "member"),
+      customerId: "member", category: "OTHER", summary: "會員專區登入待核對", needKey: "k".repeat(64) } });
+
+    const pending = await requestLiffLoginRecovery({ storeId: "store", channelId: "123", lineUserId: messagingUid, phone });
+    const request = await db!.storeMemberConnection.findFirstOrThrow();
+    await approveLiffLoginRecovery(staff, request.id, "member", (pending as { verificationCode: string }).verificationCode);
+    expect(await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: reminder.id } }))
+      .toMatchObject({ status: "DONE", statusByName: "店長", statusById: "staff-user" });
+
+    expect(await completeApprovedLiffLoginRecovery("store", messagingUid, "123", "store-provider:2005377483")).toBe(true);
+    expect(await db!.account.findUniqueOrThrow({ where: { provider_providerAccountId: { provider: "line", providerAccountId: messagingUid } } }))
+      .toMatchObject({ userId: user.id, scope: "store-provider:2005377483" });
+    expect((await db!.account.findMany({ where: centralLineAccountWhere(user.id) })).map(row => row.providerAccountId)).toEqual([loginUid]);
+    expect(await resolveVerifiedLineCustomer("store", messagingUid)).toMatchObject({ id: "member", userId: user.id });
+    expect(await resolveVerifiedLineCustomer("store", loginUid)).toMatchObject({ id: "member", userId: user.id });
+    expect((await db!.customer.findUniqueOrThrow({ where: { id: "member" } })).lineUserId).toBe(loginUid); // recipient untouched
+    expect(await db!.customer.count()).toBe(1);
   });
 });

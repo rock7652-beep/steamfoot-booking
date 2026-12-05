@@ -482,3 +482,21 @@ it.skipIf(!enabled)("a requester who becomes a verified member keeps the same ne
   expect(await prisma.storeCustomerRequest.count()).toBe(1);
   expect(await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } })).toMatchObject({ customerId: customer.id, revision: 1 });
 });
+
+// 2026-12-05: a member's login confirmation shares the reminder center but is never an AI customer need.
+it.skipIf(!enabled)("a login confirmation is its own item: own label and notice, not counted as 顧客需求, invisible to the AI", async () => {
+  await seed();
+  const customer = await prisma.customer.findFirstOrThrow({ where: { storeId: STORE } });
+  const loginKey = storeAiScopeKey(STORE, "login-review-customer");
+  const login = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: loginKey, notify: notify as never,
+    member: { customerId: customer.id, userId: null, name: customer.name }, category: "OTHER", memberLoginReview: true, summary: "請當面核對本人與確認碼" });
+  if (!login.requestRecorded) throw Error("not recorded");
+  expect(await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: login.requestId } })).toMatchObject({ category: "MEMBER_LOGIN_REVIEW" });
+  expect(pushed.at(-1)).toMatchObject({ type: "CUSTOMER_REQUEST", memberLoginReview: true, categoryLabel: "會員登入待核對" });
+  // The AI's view of a customer's needs is keyed by their LINE requester and never includes it.
+  expect(await listOpenCustomerRequests(STORE, storeAiScopeKey(STORE, "U-guest"))).toEqual([]);
+  const { item } = await reminderItem(login.requestId);
+  expect(item?.customerName).toContain("｜會員登入待核對：請當面核對本人與確認碼");
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  expect((await buildStoreManagerReport(STORE, new Date(), prisma)).requests).toMatchObject({ open: 0, created: 0, items: [] });
+});
