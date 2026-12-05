@@ -9,7 +9,7 @@ vi.mock("@/server/beauty/booking", () => ({ settings: vi.fn() }));
 vi.mock("@/server/beauty/availability", () => ({ beautySlotsForActor: vi.fn() }));
 vi.mock("@/server/services/add-on-access", () => ({ isBeautyServiceAddOnsEnabled: vi.fn() }));
 
-import { beautyAddOnChoice } from "@/server/services/store-ai-beauty-tools";
+import { beautyAddOnChoice, beautyTechnicianFor } from "@/server/services/store-ai-beauty-tools";
 
 // Two required single-choice groups that both offer「基本」: option ids are unique, names only within a group.
 const groups = [
@@ -32,5 +32,18 @@ describe("美業 AI 加購選擇 (P4-1)", () => {
   it("a bare name given once leaves the other required group to be asked about; an unknown group is not found", () => {
     expect(beautyAddOnChoice(groups, ["基本"])).toMatchObject({ ok: false, result: { error: "ADD_ON_CHOICE_NEEDED" } });
     expect(beautyAddOnChoice(groups, ["身體：基本"])).toMatchObject({ ok: false, result: { error: "ADD_ON_NOT_FOUND", addOn: "身體：基本" } });
+  });
+});
+
+describe("美業 AI 技師指定 (P4-1)", () => {
+  const techs = [{ id: "t1", name: "Amy", serviceIds: ["face"] }, { id: "t2", name: "Amy", serviceIds: ["face", "back"] }, { id: "t3", name: "Ben", serviceIds: ["back"] }];
+  it("no name is no technician; among namesakes only those offering the service count", () => {
+    expect(beautyTechnicianFor(techs, null, "face")).toEqual({ ok: true, tech: null });
+    expect(beautyTechnicianFor(techs, "Amy", "back")).toMatchObject({ ok: true, tech: { id: "t2" } });
+  });
+  it("several namesakes offering it are not guessed; unknown and non-offering names say so", () => {
+    expect(beautyTechnicianFor(techs, "Amy", "face")).toMatchObject({ ok: false, result: { error: "TECHNICIAN_AMBIGUOUS" } });
+    expect(beautyTechnicianFor(techs, "Cat", "face")).toMatchObject({ ok: false, result: { error: "TECHNICIAN_NOT_FOUND", technicians: ["Amy", "Ben"] } });
+    expect(beautyTechnicianFor(techs, "Ben", "face")).toMatchObject({ ok: false, result: { error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE", technicians: ["Amy"] } });
   });
 });
