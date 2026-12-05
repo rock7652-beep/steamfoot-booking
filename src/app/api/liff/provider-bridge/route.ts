@@ -17,7 +17,6 @@ import { isFreshLineLogin, issueProviderBridgeProof, providerBridgeCookie, provi
 import { readRequestCookie } from "@/lib/request-origin";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
-import { customerReceivesAt } from "@/server/services/store-provider-login-link";
 
 export const dynamic = "force-dynamic";
 
@@ -52,8 +51,9 @@ export async function POST(req: Request): Promise<Response> {
     if (!customer && await completeApprovedLiffLoginRecovery(store.id, verified.lineUserId, centralChannelId)) {
       customer = await resolveVerifiedLineCustomer(store.id, verified.lineUserId, { identityProvider: "line" });
     }
-    // The proven member's own store record must already receive notifications at that LINE id.
-    if (!customer?.userId || customer.user?.status !== "ACTIVE" || !(await customerReceivesAt(customer.id, pending.providerSub))) return done;
+    // The fresh central login proves the member; the store's notification recipient is
+    // not required to match (older records hold the central id there, or nothing).
+    if (!customer?.userId || customer.user?.status !== "ACTIVE") return done;
     const proof = issueProviderBridgeProof({ storeId: store.id, providerSub: pending.providerSub, userId: customer.userId });
     if (proof) done.headers.append("Set-Cookie", providerBridgeCookie.proof(proof));
   } catch {

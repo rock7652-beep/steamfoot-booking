@@ -1,6 +1,8 @@
 import "server-only";
 import { prisma } from "@/lib/db";
+import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
 import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
+import { closeLoginReviewReminder } from "./liff-login-review-reminder";
 
 /** Marks Accounts joined here, so code that needs the member's central LINE id skips them. */
 export const STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX = "store-provider:";
@@ -11,18 +13,29 @@ export function centralLineAccountWhere(userId: string) {
 }
 
 /**
+ * The Account marker for a LINE id verified on this store's own-Provider Login
+ * channel (null for the central channel), so every path that adds such an id
+ * to a member marks it the same way.
+ */
+export function storeProviderAccountScope(storeSlug: string | null | undefined, channelId: string): string | null {
+  const login = resolveStoreProviderLogin(storeSlug);
+  return login && login.channelId === channelId ? STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX + login.providerId : null;
+}
+
+/**
  * A store moved its member login to a LINE Login channel in its own Provider
  * (see resolveStoreProviderLogin). An existing member signs in there with a
  * new, store-Provider LINE id. It is joined to their account only with a fresh
  * proof that the same LINE app just completed that member's existing central
  * LINE login (store-provider-bridge.ts). Staff accounts are never joined.
  *
- * The member's store record must already receive notifications at this LINE id
- * (an extra binding, never proof on its own).
- *
- * Never from a phone number, a name or a notification recipient alone. Nothing
- * is joined when the LINE id already belongs to anyone else, and this path
- * never changes notification recipients or their recorded source.
+ * The proof is the two LINE-signed logins themselves, not the store data: the
+ * store's notification recipient is not required to equal this id, because
+ * older records hold the member's central Login id there (or none) and would
+ * otherwise never join. Never from a phone number, a name or a notification
+ * recipient. Nothing is joined when the LINE id already belongs to anyone else
+ * (another Account, identity link, or another person's notification recipient),
+ * and this path never changes notification recipients or their recorded source.
  */
 export async function linkStoreProviderLogin(input: {
   storeId: string; lineUserId: string; channelId: string; providerId: string; proofUserId: string;
@@ -45,9 +58,6 @@ export async function linkStoreProviderLogin(input: {
     if (user?.status !== "ACTIVE" || user.role !== "CUSTOMER" || !customer) return null;
     // Still this user's record inside the lock (a staff merge or unlink may have happened).
     if (customer.userId !== userId && customer.identityLinks.length === 0) return null;
-    // The member's store record must already receive notifications at this LINE.
-    // Not proof by itself (a phone can set it); it binds the central login to X.
-    if (customer.lineUserId !== lineUserId) return null;
     if (account) return account.userId === userId ? "linked" : null;
     if (links.some(link => link.userId !== userId)) return null;
     // This LINE already receives another customer's notifications: not this member's to take.
@@ -57,27 +67,29 @@ export async function linkStoreProviderLogin(input: {
     await tx.auditLog.create({ data: { actorUserId: userId, storeId: input.storeId, targetType: "Customer",
       targetId: customer.id, action: "STORE_PROVIDER_LOGIN_LINKED",
       afterJson: { channelId: input.channelId, providerId: input.providerId, matchesRecipient: customer.lineUserId === lineUserId } } });
-    return "linked";
+    return customer.id;
   }, { isolationLevel: "Serializable" }).catch(() => null);
-  return result ?? "not_applicable";
+  if (!result) return "not_applicable";
+  if (result !== "linked") {
+    // A login confirmation the member had already asked the store for is settled by this
+    // login. Best effort: a reminder update never turns a completed login into a failure.
+    await prisma.$transaction(tx => closeLoginReviewReminder(tx, { storeId: input.storeId, customerId: result,
+      by: "系統（會員已完成 LINE 登入）" })).catch(() => console.error(JSON.stringify({ event: "login_review_reminder_close_failed", storeId: input.storeId })));
+  }
+  return "linked";
 }
 
 /**
- * Whether to offer the one-time central-login hop: only when this unknown LINE
- * already receives an existing customer member's notifications at this store.
- * New customers and other LINE users are never sent through the central LIFF.
+ * Whether to offer the one-time central-login hop: an unclaimed LINE id (no
+ * Account and no identity link anywhere). Who the member is is decided only by
+ * the central login on the hop, never by store data here; a visitor who is not
+ * a member comes straight back to the existing first-login flow, once a day.
  */
-export async function shouldOfferProviderBridge(storeId: string, lineUserId: string): Promise<boolean> {
+export async function shouldOfferProviderBridge(_storeId: string, lineUserId: string): Promise<boolean> {
   if (!/^U[0-9a-f]{32}$/.test(lineUserId)) return false;
-  const [account, member] = await Promise.all([
+  const [account, link] = await Promise.all([
     prisma.account.findUnique({ where: { provider_providerAccountId: { provider: "line", providerAccountId: lineUserId } }, select: { id: true } }),
-    prisma.customer.findFirst({ where: { storeId, lineUserId, mergedIntoCustomerId: null,
-      OR: [{ userId: { not: null } }, { identityLinks: { some: {} } }] }, select: { id: true } }),
+    prisma.customerIdentityLink.findFirst({ where: { provider: "line", OR: [{ providerAccountId: lineUserId }, { lineUserId }] }, select: { id: true } }),
   ]);
-  return !account && Boolean(member);
-}
-
-/** The member's store record receives notifications at exactly this LINE id. */
-export async function customerReceivesAt(customerId: string, lineUserId: string): Promise<boolean> {
-  return Boolean(await prisma.customer.findFirst({ where: { id: customerId, lineUserId, mergedIntoCustomerId: null }, select: { id: true } }));
+  return !account && !link;
 }

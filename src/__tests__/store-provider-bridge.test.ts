@@ -4,13 +4,11 @@ vi.mock("server-only", () => ({}));
 const mockVerify = vi.hoisted(() => vi.fn());
 const mockStore = vi.hoisted(() => vi.fn());
 const mockCustomer = vi.hoisted(() => vi.fn());
-const mockReceives = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
 const mockRecovery = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => false));
 vi.mock("@/lib/liff/verify-id-token", () => ({ verifyLiffIdToken: mockVerify }));
 vi.mock("@/lib/store-resolver", () => ({ resolveStoreBySlug: mockStore }));
 vi.mock("@/server/services/verified-line-customer", () => ({ resolveVerifiedLineCustomer: mockCustomer }));
 vi.mock("@/server/services/liff-login-recovery", () => ({ completeApprovedLiffLoginRecovery: mockRecovery }));
-vi.mock("@/server/services/store-provider-login-link", () => ({ customerReceivesAt: mockReceives }));
 
 import { isFreshLineLogin, issueProviderBridgePending, issueProviderBridgeProof, readProviderBridgePending,
   readProviderBridgeProof } from "@/server/services/store-provider-bridge";
@@ -35,7 +33,6 @@ beforeEach(() => {
   vi.stubEnv("AUTH_SECRET", "test-secret");
   vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-FEmlGbUf");
   for (const m of [mockVerify, mockStore, mockCustomer, mockRecovery]) m.mockReset();
-  mockReceives.mockReset(); mockReceives.mockResolvedValue(true);
   mockRecovery.mockResolvedValue(false);
   mockStore.mockResolvedValue(STORE);
   mockVerify.mockResolvedValue({ lineUserId: CENTRAL, channelId: "2010761154", issuedAt: nowSec() });
@@ -65,11 +62,12 @@ describe("bridge cookies", () => {
 });
 
 describe("POST /api/liff/provider-bridge", () => {
-  it("proves a fresh central login of the member whose store record already receives at this LINE id", async () => {
+  it("proves a fresh central login of the member, whatever the store's notification recipient holds", async () => {
+    // Regression 12/05: older store records hold the member's central Login id as the
+    // notification recipient (or nothing), so the recipient is not part of the proof.
     const res = await post(withPending());
     expect(mockVerify).toHaveBeenCalledWith("central-tok", "2010761154");
     expect(mockCustomer).toHaveBeenCalledWith(STORE.id, CENTRAL, { identityProvider: "line" });
-    expect(mockReceives).toHaveBeenCalledWith("c", X);
     expect(proofFrom(res)).toEqual({ providerSub: X, userId: "member" });
     expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_proof=[^;]+; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax/);
     expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_pending=; Path=\/; Max-Age=0/);
@@ -84,7 +82,7 @@ describe("POST /api/liff/provider-bridge", () => {
     expect(proofFrom(res)).toEqual({ providerSub: X, userId: "recovered" });
   });
 
-  it("leaves no proof without a pending hop, for a cached token, a non-member, an inactive account, another recipient or a failed verification", async () => {
+  it("leaves no proof without a pending hop, for a cached token, a non-member, an inactive account or a failed verification", async () => {
     expect(proofFrom(await post(sameOrigin))).toBeNull();
     expect(proofFrom(await post(withPending(X, "other-store")))).toBeNull();
     mockVerify.mockResolvedValueOnce({ lineUserId: CENTRAL, channelId: "2010761154", issuedAt: nowSec() - 30 * 60 });
@@ -93,7 +91,7 @@ describe("POST /api/liff/provider-bridge", () => {
     expect(proofFrom(await post(withPending()))).toBeNull();
     mockCustomer.mockResolvedValueOnce({ id: "c", userId: "member", user: { status: "SUSPENDED" } });
     expect(proofFrom(await post(withPending()))).toBeNull();
-    mockReceives.mockResolvedValueOnce(false);
+    mockCustomer.mockResolvedValueOnce({ id: "c", userId: null, user: null });
     expect(proofFrom(await post(withPending()))).toBeNull();
     mockVerify.mockRejectedValueOnce(new Error("aud mismatch"));
     expect(proofFrom(await post(withPending()))).toBeNull();
