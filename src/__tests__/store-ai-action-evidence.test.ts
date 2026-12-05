@@ -129,6 +129,9 @@ describe("Evidence: a disclaimer is not a claim (M2)", () => {
     expect(parse("這不是說已為您預約，請先確認日期。", [])).not.toBeNull();
     expect(() => parse("已為您安排 12/13 14:30 的預約。", [])).toThrow("OPERATION_CLAIM");
     expect(() => parse("過去紀錄只是參考，已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("不是候補而是已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("不代表失敗，但已為您安排 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("這不是候補，是已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
   });
 });
 

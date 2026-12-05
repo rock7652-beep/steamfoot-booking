@@ -154,7 +154,8 @@ const URL = /https?:\/\/[^\s)）」』]+/g;
 const PHONE = /(?<![\d+])(?:\+?886[-\s]?|0)\d(?:[-\s]?\d){7,9}(?!\d)/g;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 // Claims that a store operation already happened (the trial never executes any).
-const DONE_DISCLAIMER = /(?:不代表|不等於|並不代表|並非|不是|未必)[^。！？!?，,；;]{0,10}$/;
+// Only a negation of this very claim: a contrast after it (「不是候補而是已為您預約」) makes the claim affirmative (Codex P2).
+const DONE_DISCLAIMER = /(?:不代表|不等於|並不代表|並非|不是|未必)(?:(?![而但卻反是])[^。！？!?，,；;]){0,10}$/;
 const DONE_CLAIM = new RegExp([
   // 「已為您預約」「已經幫你取消」
   String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
