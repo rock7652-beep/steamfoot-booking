@@ -296,7 +296,16 @@ it("keeps simulation wording to the trial; the official LINE is real service", a
   const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE");
   expect(trial).toContain("正式服務時會先核對身分");
   expect(line).not.toContain("正式服務時會先核對身分");
-  expect(line).toContain("正式服務，不是試聊或模擬");
+  expect(line).toContain("門市官方 LINE 正式服務，工具會實際查詢與處理");
+  // AI Core phase B: the official LINE neither asks for nor mentions the trial's simulated action.
+  expect(line).not.toContain("simulatedAction");
+  expect(trial).toContain("simulatedAction 標示 human");
+  // The completion rules stay word for word (merging them made the model claim a store-approved change as done:
+  // isolated real-model run 2026-12-05, H2 3/3 OPERATION_CLAIM).
+  for (const text of [trial, line]) expect(text).toContain("沒有工具實際執行成功，不得宣稱已完成操作。");
+  // The staff-only matters stay a rule on the official LINE too; only the trial's label is dropped there.
+  expect(line).toContain("- 退款、金額調整、例外發券、修改權益與客訴，說明由門市人員處理。");
+  expect(line).toContain("只有系統已執行的事實才能說已完成；需求未結案不要說已結案");
   // Details already given in the conversation are reused, in both modes.
   for (const text of [trial, line]) expect(text).toContain("直接使用，只詢問缺少的必要資料");
 });
@@ -610,4 +619,27 @@ it("caches the stable prefix for 12 hours only once the store answers often enou
   await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "體驗多少？", database: db, env, transport, recent: [] });
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "12h" });
+});
+
+it("AI Core phase B: the LINE answer schema has no simulated action; an answer without it parses as none", async () => {
+  const { storeDialogueDomain } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const k = { version: "v", sources, storeName: "暖暖蒸足" };
+  const schemaOf = (channel: "LINE" | "TRIAL") =>
+    (storeDialogueDomain(k, settings, "暖暖蒸足", [], channel).domain.format(sources) as { schema: { properties: object; required: string[] } }).schema;
+  expect(Object.keys(schemaOf("LINE").properties)).not.toContain("simulatedAction");
+  expect(schemaOf("LINE").required).not.toContain("simulatedAction");
+  expect(schemaOf("TRIAL").required).toContain("simulatedAction");
+  const parsed = parseStoreDialogue({ action: "answer", answer: "首次體驗 NT$499。", sourceIds: ["plans"] }, sources, "");
+  expect(parsed).toMatchObject({ simulatedAction: "none" });
+});
+
+it("AI Core phase B: brand-only rules live in the brand AI, not the shared core", async () => {
+  const { AI_CUSTOMER_SERVICE_INSTRUCTIONS } = await import("@/server/services/ai-customer-service-framework");
+  const { BRAND_AI_DIALOGUE_INSTRUCTIONS } = await import("@/server/services/brand-ai-dialogue");
+  const store = (await import("@/server/services/store-ai-dialogue")).storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toContain("官網申請");
+  expect(BRAND_AI_DIALOGUE_INSTRUCTIONS).toContain("官網申請後的服務流程不等於本對話已轉接或安排聯繫");
+  expect(store).not.toContain("官網申請");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("資料不足時誠實說明");
 });
