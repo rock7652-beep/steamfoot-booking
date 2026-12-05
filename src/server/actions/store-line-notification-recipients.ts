@@ -227,7 +227,7 @@ export async function setManagerNotificationPreference(id: string, key: string, 
     const { storeId, user } = await requireStoreActor(expectedStoreId);
     z.object({ id: z.string().min(1), key: z.enum(MANAGER_NOTIFICATION_OPTIONS.map(o => o.key) as [string, ...string[]]), enabled: z.boolean() }).parse({ id, key, enabled });
     const industry = enabled ? await getStoreIndustryModule(storeId) : null;
-    if (industry === "course" && !managerNotificationOptions(true).some(option => option.key === key)) {
+    if (industry === "course" && !managerNotificationOptions(true, false, true).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入課程流程");
     }
     if (industry === "beauty" && !managerNotificationOptions(false,true).some(option => option.key === key)) {

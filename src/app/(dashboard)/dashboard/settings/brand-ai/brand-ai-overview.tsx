@@ -191,7 +191,7 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
                   </thead>
                   <tbody>
                     {storeTrials.length ? storeTrials.map((row) => (
-                      <tr key={`${row.store}-${row.channel}`} className="border-b border-earth-100 last:border-0">
+                      <tr key={`${row.storeId}-${row.channel}`} className="border-b border-earth-100 last:border-0">
                         <td className="whitespace-nowrap py-1.5">{row.store}</td>
                         <td className="whitespace-nowrap py-1.5">{row.channel === "LINE" ? "官方 LINE" : "門市試聊"}</td>
                         <td className="py-1.5 break-words">{row.models.join("、")}</td>
@@ -211,7 +211,7 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
                 <p className="font-medium text-earth-900">今日門市 AI 費用{storeBudget ? `（每店每日上限 ${usd(storeBudget.limitMicros)}）` : ""}</p>
                 {!storeBudget ? <p className="text-earth-500">今日費用暫時無法取得。</p>
                   : storeBudget.stores.length ? <ul className="mt-1 space-y-0.5">{storeBudget.stores.map((row) => (
-                    <li key={row.store} className="flex flex-wrap justify-between gap-x-3"><span className="min-w-0 break-words">{row.store}</span>
+                    <li key={row.storeId} className="flex flex-wrap justify-between gap-x-3"><span className="min-w-0 break-words">{row.store}</span>
                       <span className={`tabular-nums ${row.micros >= storeBudget.limitMicros * 0.8 ? "font-medium text-red-700" : ""}`}>{usd(row.micros)}（{pct(row.micros, storeBudget.limitMicros)}）</span></li>
                   ))}</ul>
                   : <p className="text-earth-500">今日尚無門市 AI 費用。</p>}

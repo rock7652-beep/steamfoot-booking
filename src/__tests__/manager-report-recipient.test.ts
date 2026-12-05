@@ -4,7 +4,10 @@ const m = vi.hoisted(() => ({ order: [] as string[], staffView: vi.fn(), permiss
   tx: { queryRaw: vi.fn(), find: vi.fn(), update: vi.fn(), staff: vi.fn(), user: vi.fn() } }));
 vi.mock("@/lib/permissions", () => ({ requirePermission: m.permission }));
 vi.mock("@/lib/store", () => ({ getActiveStoreForRead: m.store }));
-vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: async () => "steamfoot" }));
+const industry = vi.hoisted(() => ({ module: "steamfoot" }));
+vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: async () => industry.module }));
+vi.mock("@/server/services/course-access", () => ({ courseManager: async () => ({ storeId: "a" }) }));
+vi.mock("@/lib/feature-gate", () => ({ requireStoreFeature: async () => undefined }));
 vi.mock("@/lib/line-config", () => ({ getLineConfigForStore: () => ({ expectedBasicId: "@own-store" }) }));
 vi.mock("@/server/services/manager-notification-delivery", () => ({ migrateManagerRecipients: vi.fn() }));
 vi.mock("@/server/services/store-manager-report", () => ({ storeManagerReportEnabled: m.enabled, staffReportView: m.staffView }));
@@ -22,6 +25,7 @@ import { managerNotificationOptions, managerPreferences } from "@/lib/manager-no
 beforeEach(() => {
   vi.resetAllMocks();
   m.order.length = 0;
+  industry.module = "steamfoot";
   m.permission.mockResolvedValue({ id: "u1", staffId: "st1", role: "OWNER" });
   m.store.mockResolvedValue("a");
   m.staff.mockResolvedValue({ id: "st1" });
@@ -42,6 +46,17 @@ describe("AI store manager report preference", () => {
     expect(managerNotificationOptions(true, false, true).some((o) => o.key === "managerReport")).toBe(true);
     expect(managerNotificationOptions(true, false, false).some((o) => o.key === "managerReport")).toBe(false);
     expect(managerNotificationOptions(false, true, true).some((o) => o.key === "managerReport")).toBe(false);
+  });
+
+  it("a course store can turn it on once its store AI is live (P3-2), and is refused while it is not", async () => {
+    industry.module = "course";
+    m.staff.mockImplementation(async ({ select }: { select: Record<string, unknown> }) => select.displayName ? { id: "st1", displayName: "店主", user: { role: "OWNER" } } : { id: "st1" });
+    expect((await setManagerNotificationPreference("r", "managerReport", true, "a")).success).toBe(true);
+    expect(m.tx.update).toHaveBeenCalledWith({ where: { id: "r" }, data: { preferences: expect.objectContaining({ managerReport: true }), staffId: "st1" } });
+    m.tx.update.mockClear();
+    m.enabled.mockResolvedValue(false);
+    expect(await setManagerNotificationPreference("r", "managerReport", true, "a")).toMatchObject({ success: false });
+    expect(m.tx.update).not.toHaveBeenCalled();
   });
 
   it("turning it on records the person who did so; turning it off clears them", async () => {
