@@ -143,6 +143,24 @@ export function beautyAddOnChoice(groups: unknown, names: unknown):
   }
 }
 
+/**
+ * The technician a member names for a service. Names need not be unique: among namesakes only those offering the
+ * service count, and when several still match the AI asks to book without one (or relays) rather than pick one.
+ */
+export function beautyTechnicianFor<T extends { id: string; name: string; serviceIds: string[] }>(techs: T[], name: unknown, serviceId: string):
+  | { ok: true; tech: T | null } | { ok: false; result: Record<string, unknown> } {
+  const wanted = typeof name === "string" ? name.trim() : "";
+  if (!wanted) return { ok: true, tech: null };
+  const named = techs.filter((t) => t.name.trim() === wanted);
+  if (!named.length) return { ok: false, result: { error: "TECHNICIAN_NOT_FOUND", technicians: [...new Set(techs.map((t) => t.name))].slice(0, 30) } };
+  const offering = named.filter((t) => t.serviceIds.includes(serviceId));
+  if (!offering.length) return { ok: false, result: { error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE",
+    technicians: [...new Set(techs.filter((t) => t.serviceIds.includes(serviceId)).map((t) => t.name))] } };
+  if (offering.length > 1) return { ok: false, result: { error: "TECHNICIAN_AMBIGUOUS", technician: wanted,
+    reason: "有多位同名技師提供此服務", next: "請告知顧客可改為不指定技師；顧客堅持指定時轉達門市安排" } };
+  return { ok: true, tech: offering[0] };
+}
+
 /** The checks the 美業 member portal makes before any member read (module open, store active, member portal on). */
 async function memberPortalOpen(storeId: string) {
   try {
@@ -190,10 +208,9 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
         const service = services.find((s) => s.name === String(serviceName ?? "").trim());
         if (!service) return { text: JSON.stringify({ error: "SERVICE_NOT_FOUND", services: services.map((s) => s.name).slice(0, 40) }) };
         if (trial && service.trialPrice === null) return { text: JSON.stringify({ error: "TRIAL_NOT_OFFERED", service: service.name }) };
-        const tech = technicianName ? techs.find((t) => t.name === String(technicianName).trim()) : null;
-        if (technicianName && !tech) return { text: JSON.stringify({ error: "TECHNICIAN_NOT_FOUND", technicians: techs.map((t) => t.name).slice(0, 30) }) };
-        if (tech && !tech.serviceIds.includes(service.id))
-          return { text: JSON.stringify({ error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE", technicians: techs.filter((t) => t.serviceIds.includes(service.id)).map((t) => t.name) }) };
+        const picked = beautyTechnicianFor(techs, technicianName, service.id);
+        if (!picked.ok) return { text: JSON.stringify(picked.result) };
+        const tech = picked.tech;
         if (!policy.selfBooking) return { text: JSON.stringify({ date, availableTimes: [], note: "門市未開放會員自行預約，時段由門市安排" }) };
         // A required 加購 choice changes the service time: ask for it first rather than report a day without times.
         const addOns = beautyAddOnChoice(await isBeautyServiceAddOnsEnabled(storeId) ? service.addOnGroups : [], addOnNames);
