@@ -106,21 +106,41 @@ export async function storeAiCustomerHabits(storeId: string, module: StoreAiHabi
   }
 }
 
-/** A clock time the customer said in words or digits (14:30, 2點, 兩點半, 十點), not just a part of the day. */
-const SAID_TIME = /\d{1,2}\s*[:：]\s*\d{2}|\d{1,2}\s*[點点時]|[零〇一二兩两三四五六七八九十]{1,3}\s*[點点]/;
-/** Whether a reply offered this exact time ("11:00", "11 點", "上午 11 點"; afternoon hours also as 1–12). */
-function offeredTime(reply: string, time: string) {
-  const [h, m] = time.split(":").map(Number);
-  if (!Number.isInteger(h) || !Number.isInteger(m)) return false;
-  if (reply.includes(time) || reply.includes(time.replace(/^0/, ""))) return true;
-  const half = m === 30 ? "(?:半|\\s*:\\s*30|30\\s*分)" : m === 0 ? "" : `\\s*${m}\\s*分`;
-  return [h, h % 12 || 12].some((hour) => new RegExp(`(?<!\\d)${hour}\\s*[點点時]${half}`).test(reply));
+const CN: Record<string, number> = { 零: 0, 〇: 0, 一: 1, 二: 2, 兩: 2, 两: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
+/** 「11」「十一」「兩」「三十」「四十五」 as a number (0–59), or NaN. */
+function numberOf(word: string) {
+  if (/^\d+$/.test(word)) return Number(word);
+  const [tens, ones] = word.split("十");
+  if (ones === undefined) return word.length === 1 && word in CN ? CN[word] : NaN;
+  return (tens ? CN[tens] ?? NaN : 1) * 10 + (ones ? CN[ones] ?? NaN : 0);
+}
+const NUM = "\\d{1,2}|[零〇一二兩两三四五六七八九十]{1,3}";
+const PERIOD = "(凌晨|上午|早上|中午|下午|晚上|傍晚)?\\s*";
+const CLOCK = new RegExp(`${PERIOD}(?:(\\d{1,2})\\s*[:：]\\s*(\\d{2})|(${NUM})\\s*[點点時](?:\\s*(半)|\\s*(${NUM})\\s*分)?)`, "g");
+/**
+ * Every 24-hour HH:MM a text names, with its full meaning: period (下午 3 點 = 15:00, 上午 11 點 = 11:00), minutes
+ * (11 點半 = 11:30) and Chinese numerals (三點 = 03:00 or 15:00). A time without a period is either half of the day.
+ */
+export function storeAiClockTimes(text: string) {
+  const times = new Set<string>();
+  for (const m of text.matchAll(CLOCK)) {
+    const hour = numberOf(m[2] ?? m[4]);
+    const minute = m[3] !== undefined ? Number(m[3]) : m[5] ? 30 : m[6] ? numberOf(m[6]) : 0;
+    if (!(hour >= 0 && hour <= 24) || !(minute >= 0 && minute <= 59)) continue;
+    const period = m[1];
+    const hours = period && /下午|晚上|傍晚/.test(period) ? [hour < 12 ? hour + 12 : hour]
+      : period === "中午" ? [hour < 6 ? hour + 12 : hour]
+        : period ? [hour === 12 ? 0 : hour]
+          : hour >= 1 && hour < 12 ? [hour, hour + 12] : [hour];
+    for (const h of hours) if (h < 24) times.add(`${String(h).padStart(2, "0")}:${String(minute).padStart(2, "0")}`);
+  }
+  return times;
 }
 
 /**
  * M2: a member's habit is never the instruction for a booking (2026-12-06 user decision). When this turn's context
- * holds the member's habits, a confirmed new booking runs only if the customer said a time in this conversation or
- * the AI's previous reply offered this exact time (so the member's 「好」 confirms it). Otherwise it is only previewed
+ * holds the member's habits, a confirmed new booking runs only if the customer named this time in this conversation or
+ * the AI's previous reply offered it (so the member's 「好」 confirms it). Otherwise it is only previewed
  * and the AI asks the member first. Every module's book_appointment takes confirm=false as a preview that writes nothing.
  */
 export function storeAiHabitBookingGuard<T extends { name: string; run: (args: unknown) => Promise<{ text: string }> }>(tool: T,
@@ -128,8 +148,11 @@ export function storeAiHabitBookingGuard<T extends { name: string; run: (args: u
   if (tool.name !== "book_appointment") return tool;
   return { ...tool, run: async (args: unknown) => {
     const input = (args ?? {}) as Record<string, unknown>;
-    const said = conversation.customerTexts.some((text) => SAID_TIME.test(text));
-    if (input.confirm !== true || said || (typeof input.time === "string" && offeredTime(conversation.previousReply, input.time))) return tool.run(args);
+    // The member named this very time in the conversation, or agreed to the AI's reply that offered it (Codex P1/P2):
+    // another time the member mentioned (「我昨天 11 點去過」) never authorises a habitual one.
+    const time = typeof input.time === "string" ? input.time : "";
+    const named = [...conversation.customerTexts, conversation.previousReply].some((text) => storeAiClockTimes(text).has(time));
+    if (input.confirm !== true || named) return tool.run(args);
     const preview = await tool.run({ ...input, confirm: false });
     try {
       const facts = JSON.parse(preview.text) as Record<string, unknown>;

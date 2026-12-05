@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
-const { storeAiHabitText, storeAiCustomerHabits, storeAiHabitBookingGuard } = await import("@/server/services/store-ai-customer-habits");
+const { storeAiHabitText, storeAiCustomerHabits, storeAiHabitBookingGuard, storeAiClockTimes } = await import("@/server/services/store-ai-customer-habits");
 
 describe("M2 habits from the store's own booking records", () => {
   it("summarises repeated slots and party sizes as counted facts, newest visit first", () => {
@@ -64,7 +64,7 @@ describe("M2 habit booking guard: a habit is never the instruction for a booking
   });
 
   it("books when the member said a time, or agreed to the time the AI just offered", async () => {
-    for (const [customerTexts, previousReply] of [[["下週日 11:00 幫我約"], ""], [["週日十一點老樣子"], ""], [["明天兩點半"], ""], [["好"], "12/13（日）11:00 可以預約，要幫您訂嗎？"],
+    for (const [customerTexts, previousReply] of [[["下週日 11:00 幫我約"], ""], [["週日十一點老樣子"], ""], [["上午十一點"], ""], [["好"], "12/13（日）11:00 可以預約，要幫您訂嗎？"],
       [["好"], "週日上午 11 點還有空位，要約嗎？"]] as [string[], string][]) {
       const t = tool();
       expect(JSON.parse((await storeAiHabitBookingGuard(t, { customerTexts, previousReply }).run(args)).text)).toEqual(booked);
@@ -83,3 +83,34 @@ describe("M2 habit booking guard: a habit is never the instruction for a booking
     expect(storeAiHabitBookingGuard(other, { customerTexts: [], previousReply: "" })).toBe(other);
   });
 });
+
+describe("M2 habit booking guard: the authorising time is this booking's own (Codex P1/P2)", () => {
+  const run = vi.fn(async (args: unknown) => ({ text: JSON.stringify({ executed: (args as { confirm: boolean }).confirm }) }));
+  const guarded = (customerTexts: string[], previousReply = "") =>
+    storeAiHabitBookingGuard({ name: "book_appointment", run }, { customerTexts, previousReply });
+  const executes = async (time: string, customerTexts: string[], previousReply = "") =>
+    JSON.parse((await guarded(customerTexts, previousReply).run({ date: "2026-12-13", time, confirm: true })).text).executed as boolean;
+
+  it("reads each clock time with its period, minutes and Chinese numerals", () => {
+    expect([...storeAiClockTimes("明天下午三點有空")]).toEqual(["15:00"]);
+    expect([...storeAiClockTimes("上午 11 點半可以嗎？")]).toEqual(["11:30"]);
+    expect([...storeAiClockTimes("上午 11 點可以嗎？")]).toEqual(["11:00"]);
+    expect([...storeAiClockTimes("晚上七點十五分")]).toEqual(["19:15"]);
+    expect([...storeAiClockTimes("12/13（日）14:30")]).toEqual(["14:30"]);
+    expect([...storeAiClockTimes("兩點")].sort()).toEqual(["02:00", "14:00"]);
+    expect([...storeAiClockTimes("中午十二點、中午一點")]).toEqual(["12:00", "13:00"]);
+  });
+
+  it("another time the member mentioned does not authorise a habitual booking", async () => {
+    expect(await executes("19:00", ["我昨天 11 點去過", "幫我約老時間"])).toBe(false);
+    expect(await executes("11:00", ["我昨天 11 點去過", "幫我約老時間"])).toBe(true);
+  });
+
+  it("an offered time authorises only that complete time", async () => {
+    expect(await executes("15:00", ["好"], "明天下午三點有空，要幫您預約嗎？")).toBe(true);
+    expect(await executes("11:00", ["好"], "上午 11 點半可以嗎？")).toBe(false);
+    expect(await executes("23:00", ["好"], "上午 11 點可以嗎？")).toBe(false);
+    expect(await executes("11:00", ["好"], "上午 11 點可以嗎？")).toBe(true);
+  });
+});
+
