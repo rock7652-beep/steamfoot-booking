@@ -25,7 +25,7 @@ export default async function AiButlerSettingsPage() {
   if (presentation === "HIDDEN") notFound();
 
   const back = (
-    <Link href={aiModule === "course" ? "/dashboard/courses?view=settings" : "/dashboard/settings?section=ai"} className="inline-flex min-h-11 items-center rounded-lg border border-earth-200 px-3 text-sm font-medium text-earth-600">
+    <Link href={aiModule === "course" ? "/dashboard/courses?view=settings" : aiModule === "beauty" ? "/dashboard/beauty?tab=設定" : "/dashboard/settings?section=ai"} className="inline-flex min-h-11 items-center rounded-lg border border-earth-200 px-3 text-sm font-medium text-earth-600">
       ← 返回設定
     </Link>
   );

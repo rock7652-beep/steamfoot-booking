@@ -136,6 +136,32 @@ describe("store AI tool facts (partial result)", () => {
   });
 });
 
+// P4-1: 美業 lookups also leave what they established when the final answer fails (Codex #1694).
+describe("美業 lookup facts (partial result)", () => {
+  it("states available times, bookings and plans from their structured fields", () => {
+    expect(fact("get_beauty_available_times", { date: "2026-12-05", weekday: "六", service: "臉部保養", technician: "不指定", availableTimes: ["10:00", "13:30"] }))
+      .toBe("12/5（週六）臉部保養目前可預約：10:00、13:30");
+    expect(fact("get_beauty_available_times", { date: "2026-12-05", service: "臉部保養", firstTrial: true, technician: "小美", availableTimes: [], note: "當日沒有可預約時間" }))
+      .toBe("12/5（週六）臉部保養（首次體驗），小美目前沒有可預約的時間");
+    expect(fact("get_beauty_available_times", { error: "SERVICE_NOT_FOUND", services: ["臉部保養"] })).toBeNull();
+    // An add-on choice still needed is not a list of times.
+    expect(fact("get_beauty_available_times", { date: "2026-12-05", service: "臉部保養", error: "ADD_ON_CHOICE_NEEDED" })).toBeNull();
+    expect(fact("get_my_beauty_bookings", { bookings: [] })).toBe("您目前沒有尚未開始的預約");
+    expect(fact("get_my_beauty_bookings", { bookings: [{ bookingId: "b1", date: "2026-12-05", time: "10:00", service: "臉部保養" },
+      { bookingId: "b2", date: "2026-12-05", time: "10:00", service: "肩頸舒壓", person: "小華" }], more: true }))
+      .toBe("您的預約：12/5（週六） 10:00 臉部保養、12/5（週六） 10:00 肩頸舒壓（小華）；之後還有其他預約");
+    expect(fact("get_my_beauty_plans", { plans: [], note: "目前沒有有效方案" })).toBe("您目前沒有有效的方案");
+    expect(fact("get_my_beauty_plans", { plans: [{ plan: "臉部 10 次", remaining: 6, heldForUpcomingBookings: 1, available: 5, expiryDate: "2027-03-01" }], morePlans: true }))
+      .toBe("您的方案：「臉部 10 次」可用 5 次（另有 1 次保留給接下來的預約），使用期限至 2027/03/01；另有其他方案");
+    expect(fact("get_my_beauty_plans", { error: "MEMBER_PORTAL_UNAVAILABLE" })).toBeNull();
+  });
+
+  it("a successful lookup is kept when the final answer fails", () => {
+    const facts = [fact("get_my_beauty_plans", { plans: [{ plan: "臉部 10 次", remaining: 6, heldForUpcomingBookings: 0, available: 6, expiryDate: "2027-03-01" }] })!];
+    expect(storeFallbackReply([], true, facts)).toContain("・您的方案：「臉部 10 次」可用 6 次，使用期限至 2027/03/01");
+  });
+});
+
 describe("store reply with a partial result", () => {
   it("lists the facts, then says honestly that the rest was not completed", () => {
     const text = storeFallbackReply([], true, ["您的方案：「22堂課卡」剩 20 堂"]);

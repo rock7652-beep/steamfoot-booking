@@ -100,6 +100,36 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
       + (fullDate(c.expiryDate) ? `，使用期限至 ${fullDate(c.expiryDate)}` : c.expiryDate === "無期限" ? "，無使用期限"
         : typeof c.expiryDate === "string" && /^首堂上課起算 \d{1,4} 天$/.test(c.expiryDate) ? `，使用期限${c.expiryDate}` : "")).join("；")}`;
   },
+  // 美業 module (P4-1, read-only).
+  get_beauty_available_times: (r) => {
+    if (r.error || !isDate(r.date) || typeof r.service !== "string" || !Array.isArray(r.availableTimes)) return null;
+    const times = r.availableTimes.filter(isTime);
+    const what = `${String(r.service).slice(0, 20)}${r.firstTrial === true ? "（首次體驗）" : ""}`
+      + (typeof r.technician === "string" && r.technician !== "不指定" ? `，${r.technician.slice(0, 10)}` : "");
+    if (!times.length) return `${day(r.date)}${what}目前沒有可預約的時間`;
+    const shown = times.slice(0, 8);
+    return `${day(r.date)}${what}目前可預約：${shown.join("、")}${times.length > shown.length ? ` 等 ${times.length} 個時間` : ""}`;
+  },
+  get_my_beauty_bookings: (r) => {
+    if (!Array.isArray(r.bookings)) return null;
+    const rows = r.bookings.map(obj).filter((b): b is Result => !!b && isDate(b.date) && isTime(b.time));
+    if (!rows.length) return "您目前沒有尚未開始的預約";
+    const shown = rows.slice(0, 5).map((b) => `${at(b.date, b.time)}${typeof b.service === "string" ? ` ${b.service.slice(0, 20)}` : ""}`
+      + (typeof b.person === "string" ? `（${b.person.slice(0, 10)}）` : ""));
+    // A truncated lookup is never presented as every booking.
+    const tail = r.more === true ? "；之後還有其他預約" : rows.length > shown.length ? ` 等 ${rows.length} 筆` : "";
+    return `您的預約：${shown.join("、")}${tail}`;
+  },
+  get_my_beauty_plans: (r) => {
+    if (!Array.isArray(r.plans)) return null;
+    const plans = r.plans.map(obj).filter((p): p is Result => !!p && typeof p.plan === "string" && count(p.available) !== null);
+    if (!plans.length) return "您目前沒有有效的方案";
+    const shown = plans.slice(0, 4).map((p) => `「${String(p.plan).slice(0, 20)}」可用 ${p.available} 次`
+      + (count(p.heldForUpcomingBookings) ? `（另有 ${p.heldForUpcomingBookings} 次保留給接下來的預約）` : "")
+      + (fullDate(p.expiryDate) ? `，使用期限至 ${fullDate(p.expiryDate)}` : ""));
+    const tail = r.morePlans === true || plans.length > shown.length ? "；另有其他方案" : "";
+    return `您的方案：${shown.join("；")}${tail}`;
+  },
   report_cannot_attend: (r) => {
     const when = at(r.date, r.time);
     // A makeup booking marked no-show never issues another makeup credit: the generic policy text would say it

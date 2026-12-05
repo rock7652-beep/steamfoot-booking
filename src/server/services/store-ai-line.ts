@@ -8,7 +8,7 @@ import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
-import { readStoreAiModule, resolveStoreAiLineMember } from "./store-ai-module";
+import { readStoreAiModule, resolveStoreAiLineMember, storeAiModuleServing } from "./store-ai-module";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
@@ -64,7 +64,8 @@ export async function storeAiLineGate(storeId: string, env: BrandAiEnv, database
   if (env.BRAND_AI_ENABLED !== "1" || !env.OPENAI_API_KEY?.trim()) return null;
   if (isSystemLineDeliveryPaused() || isPreviewExternalIntegrationBlocked()) return null;
   if (!(await hasStoreFeature(storeId, FEATURES.AI_BUTLER))) return null;
-  if (!(await readStoreAiModule(storeId))) return null;
+  const aiModuleOfStore = await readStoreAiModule(storeId);
+  if (!aiModuleOfStore || !(await storeAiModuleServing(storeId, aiModuleOfStore))) return null;
   const { settings } = await readAiButlerSettings(storeId, database);
   if (!settings.enabled) return null;
   const today = toLocalDateStr();
@@ -236,9 +237,9 @@ export async function handleStoreAiLineText(input: {
     run: async () => {
       const outcome = await handoff({ storeId, provider: "LINE", channelAccountId: channel.channelAccountId, senderId: lineUserId,
         messageId: channel.messageId, occurredAt: channel.occurredAt, text, webhookEventId });
-      // A course store without the online support desk: the request still reaches a person, as a customer need in the
-      // course reminder center plus the manager's LINE notice (the AI keeps serving meanwhile).
-      if (outcome === "NO_SUPPORT_CHANNEL" && aiModule === "course") {
+      // A course or 美業 store without the online support desk: the request still reaches a person, as a customer need in the
+      // module's reminder center plus the manager's LINE notice (the AI keeps serving meanwhile).
+      if (outcome === "NO_SUPPORT_CHANNEL" && aiModule !== "steamfoot") {
         const relayed = await relayCustomerRequest({ storeId, storeSlug: store.slug, lineUserId, ...requester, category: "OTHER",
           summary: `顧客希望由門市人員聯繫：${(input.image ? "（傳來一張圖片）" : text).slice(0, 150)}`, preferredDate: null, people: null,
           updatesRequestId: null, database, notify: input.notify }).catch(() => null);
@@ -355,7 +356,9 @@ export async function handleStoreAiLineText(input: {
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
       customerLimit: { key: scopeKey, ...aiOperatingPolicy(env).customerHourly },
       ...(prepare ? { prepare, imageLimit: imageDaily } : {}),
-      unverifiedNote: aiModule === "course"
+      unverifiedNote: aiModule === "beauty"
+        ? "尚未連結本店會員的 LINE 顧客：可一般諮詢服務項目、價格、技師與預約規則；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢可預約時間、自己的預約與方案（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。"
+        : aiModule === "course"
         ? "尚未連結本店會員的 LINE 顧客：可一般諮詢課程、課表與方案；既有會員可由會員專區驗證 LINE 並連結本店會員後查詢自己的課程預約與剩餘堂數（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。"
         : "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。",
       ...(customer ? { customer: {

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/db";
 import { getConfiguredStoreLine, readStoreLineConfigs, storeLineIdentityProvider } from "@/lib/store-line-config";
 import { getLineConfigForStore } from "@/lib/line-config";
 import { resolveVerifiedLineCustomer } from "./verified-line-customer";
+import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
 
 /** The store AI module this store is served by, or null when the store AI does not serve its industry yet. */
 export async function readStoreAiModule(storeId: string): Promise<StoreAiModule | null> {
@@ -35,11 +36,29 @@ export async function resolveStoreAiLineMember(storeId: string, module: StoreAiM
   if (!config) return null;
   const member = await resolveVerifiedLineCustomer(storeId, lineUserId, { identityProvider: storeLineIdentityProvider(config) }).catch(() => null);
   if (!member) return null;
+  // 美業 (P4-1): the member the 美業 member portal itself would act as (beautyMember): an active login account whose
+  // central membership in this store is this same customer. Any mismatch is general help only.
+  if (module === "beauty") {
+    if (!member.userId) return null;
+    const [active, linked] = await Promise.all([
+      database.user.findFirst({ where: { id: member.userId, status: "ACTIVE" }, select: { id: true } }),
+      resolveCentralMemberCustomerForStore(member.userId, storeId).catch(() => null),
+    ]);
+    return active && linked?.customerId === member.id ? { id: member.id, userId: member.userId, name: member.name } : null;
+  }
   const link = await database.staffMemberLink.findUnique({
     where: { uq_staff_member_link_user_store: { userId: member.userId, storeId } }, select: { courseMemberEnabled: true },
   });
   if (link?.courseMemberEnabled === false) return null;
   return { id: member.id, userId: member.userId, name: member.name };
+}
+
+/** Whether the module's own service is open for this store right now (美業: module, store status and basic booking,
+ * as every 美業 page checks). The other modules have no extra gate here. */
+export async function storeAiModuleServing(storeId: string, module: StoreAiModule): Promise<boolean> {
+  if (module !== "beauty") return true;
+  const { requireBeauty } = await import("@/server/beauty/access");
+  return requireBeauty(storeId).then(() => true, () => false);
 }
 
 /**

@@ -259,17 +259,19 @@ export async function runStoreAiTrial(input: {
   }) : null;
   if (verified && memories?.length) await touchStoreAiMemories(storeId, verified.customer.customerId, database).catch(() => undefined);
   const declinedKeys = verified && memories ? await listStoreAiDeclinedKeys(storeId, verified.customer.customerId, database).catch(() => []) : [];
-  const course = aiModule === "course";
+  const course = aiModule === "course", beauty = aiModule === "beauty";
   const tools = [
     ...onDemand.tools,
-    ...(course ? storeAiCourseTools(storeId, settings, { database }) : storeAiTools(storeId, settings)),
+    // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
+    ...(course ? storeAiCourseTools(storeId, settings, { database }) : beauty ? [] : storeAiTools(storeId, settings)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
+      : beauty ? (await import("./store-ai-beauty-tools")).storeAiBeautyCustomerTools({ storeId, settings, customer: verified.customer, database })
       : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
         session: verified.session, database, notify: verified.notify })) : []),
     ...(input.channelTools ?? []),
     // Booking changes run as the member's own login account. A member known only by the store's LINE
     // notification (no login account yet) is not offered tools that would only refuse (see 對話對象).
-    ...(verified && !course && verified.customer.userId ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+    ...(verified && aiModule === "steamfoot" && verified.customer.userId ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
     ...(verified && memories ? storeAiMemoryTools({ storeId, customer: verified.customer, session: verified.session, database,
       previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "" }) : []),

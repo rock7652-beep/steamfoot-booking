@@ -85,6 +85,47 @@
 | P2-2 | 課程轉接器：預約、請假／取消、改期（依 `CourseBookingRule`；關閉的動作轉店長） | 運動、音樂規則各一組 PG 測試；隔離真實模型驗收 |
 | P3-1 | 顧客需求與提醒中心共用化（三模組）— 2026-12-05 已上線（#1692，正式 `2473c0d`） | 三模組提醒中心回歸；桌機／iPad |
 | P3-2 | 日報、待辦摘要、HQ 門市 AI 成本 — 2026-12-05 開發完成待審查（`claude/ai-p3-2-shared-manager-report`） | 依模組資料的日報 fixture；HQ 三態 |
-| P4 | 美業接入 P2／P3 | 美業 PG 測試、隔離真實模型驗收 |
+| P4 | 美業接入 P2／P3（P4-1 唯讀、P4-2 自主行動、P4-3 數位店長；盤查見第六節） | 美業 PG 測試、隔離真實模型驗收 |
 
 每步獨立乾淨支線、獨立 PR，交易變更附真實 PostgreSQL `connection_limit=1` 回歸。銀百合（運動規則，請假／改期關閉）在 P2-2 完成後即可在隔離環境驗收；正式開通仍待店長啟用與使用者指示，30 天試用依使用者建議在 P1＋P2＋P3 完成後開始。
+
+## 六、P4 美業盤查（2026-12-05，基準 main `8c5869a`）
+
+美業與其他模組共用同一套 AI Core、知識來源、確認流程、顧客需求、真人協作、情境感知、等待、日報與 HQ 成本；只新增美業轉接器，資料庫與業務規則留在美業模組。
+
+### 可重用（不重建）
+
+| 需求 | 既有能力 |
+|---|---|
+| 服務、價格、時長、技師與可做項目 | `publicBeautyCatalog` 同款資料（`BeautyService`、`BeautyTechnician.serviceIds`）與 `settings()` 預約政策 |
+| 會員可預約時段 | `beautySlotsForActor("member")`：會員前台同一份計算（技師班表、可做項目、資源容量、營業時間、提前／可預約天數、顧客重疊） |
+| 方案剩餘與效期 | 會員前台方案快照同款查詢（`BeautyCard.memberIds`、保留中預約） |
+| 既有預約 | `beautyPortalForActor` 同款條件（本人或同行主約人） |
+| 預約、改期、取消（P4-2） | `reserveParty`、`transition`、改期核心；一律在 `beautyTransaction`（門市鎖）＋`command`（冪等）內 |
+| LINE 身分 | 店家自有 OA 的登入 Provider：`resolveVerifiedLineCustomer`（與美業 LIFF 會員開通相同），再以 `resolveCentralMemberCustomerForStore` 確認同一位會員 |
+| 日報與待辦（P4-3） | P3-2 `ReportModuleMetrics`、`daily-todo.ts`（美業計數已共用）、`getBeautyRevenueReport`（含作廢處理） |
+| 顧客需求、提醒中心 | P3-1 已接入美業 |
+| HQ 用量與成本 | P3-2 依門市 ID 彙總，自動涵蓋美業 |
+
+### 真正缺少
+
+1. AI 模組識別：`storeAiModuleOf` 對美業回傳 null，因此 LINE 閘門、試聊、設定頁全部不服務美業。
+2. 美業 AI 工具：唯讀（P4-1）與預約異動（P4-2）轉接器。
+3. 會員動作的身分來源：美業會員動作取自 `beautyMember()`（cookie 門市＋登入 session），AI 無法直接呼叫；須以已驗證 LINE 會員建立同等 `BeautyActor`，並先做同樣的門市、功能與帳號檢查。
+4. 改期核心未匯出（P4-2 需抽出共用，不改規則）。
+5. 方案到期名單無現成查詢（P4-3 依 `BeautyCard` 新增計數）。
+6. 美業設定中心沒有 AI 數位管家入口（沿用課程共用設定面板 `ai`）。
+
+### 權限與資料風險
+
+- 美業資料庫角色只限美業門市，**不是單店 RLS**；隔離靠應用層 storeId。AI 工具一律綁定伺服器解析的 storeId 與 customerId，模型參數不能選門市或顧客。
+- 美業會員動作原本要求：模組開放、門市 ACTIVE／TRIAL、基本預約功能、會員專區功能、帳號 ACTIVE、本店會員連結；AI 建立身分時逐項比照，任何一項不成立就只提供一般諮詢。
+- 共用 OA 不回覆（沿用既有只服務單店 OA 的規則）。
+- 公開體驗時段需電話核對體驗資格，AI 不替未驗證顧客查詢時段；改提供官方入口。
+- 開啟美業模組不會讓任何門市自動啟用 AI：仍需 HQ 開通 `ai_butler` 並由店家開啟。正式唯讀：目前唯一美業門市（舒生活）未開通 AI、未建立 AI 設定。
+- `getBeautyHomeReceipts` 未排除作廢，日報營收改用 `getBeautyRevenueReport`。
+
+### 進度
+
+- P4-1 唯讀：已實作（`claude/ai-p4-1-beauty-readonly`），驗收紀錄見 `docs/brand-ai-p0-quality.md`。
+- P4-2 自主行動、P4-3 數位店長：未動工。
