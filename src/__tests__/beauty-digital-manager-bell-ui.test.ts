@@ -4,7 +4,7 @@ import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 const m=vi.hoisted(()=>({push:vi.fn(),mark:vi.fn(),target:vi.fn()}));
 vi.mock('next/navigation',()=>({usePathname:()=>'/s/beauty/admin/dashboard/beauty',useRouter:()=>({push:m.push}),useSearchParams:()=>new URLSearchParams()}));
-vi.mock('@/server/actions/beauty-store-notices',()=>({markAllBeautyStoreNotices:vi.fn(),markBeautyStoreNotice:m.mark,loadBeautyStoreNoticeTarget:m.target}));
+vi.mock('@/server/actions/beauty-store-notices',()=>({markAllBeautyStoreNotices:vi.fn(),markBeautyStoreNotice:m.mark,loadBeautyStoreNoticeTarget:m.target,setBeautyCustomerRequestStatus:vi.fn()}));
 import {BeautyStoreNoticeBell} from '@/components/admin/beauty-store-notice-bell';
 it('opens the scoped pending payment list from a compact notice',async()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});

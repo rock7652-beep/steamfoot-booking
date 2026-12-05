@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { getUserProfile } from "@/lib/line";
 import { recordDigitalManagerNotice } from "./digital-manager-notices";
 import { recordOperationAudit } from "./operation-audit";
+import { storeOperationModule } from "./store-operation-module";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 
 /**
@@ -198,9 +199,10 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
     if (outcome.alreadyRecorded) return { requestRecorded: true, requestId: outcome.id, updated: false, alreadyRecorded: true, managerNotified: false };
 
     if (input.member?.userId) {
-      await recordOperationAudit({ actorUserId: input.member.userId, storeId, module: "STEAM", targetType: "StoreCustomerRequest",
+      const actorUserId = input.member.userId;
+      await storeOperationModule(storeId, database).then((auditModule) => recordOperationAudit({ actorUserId, storeId, module: auditModule, targetType: "StoreCustomerRequest",
         targetId: outcome.id, action: "AUTO_AI_CUSTOMER_REQUEST",
-        summary: `${customerRequestCategoryLabel(category)}：${summary}`.slice(0, 200), after: { updated: outcome.updated } }, database).catch(() => undefined);
+        summary: `${customerRequestCategoryLabel(category)}：${summary}`.slice(0, 200), after: { updated: outcome.updated } }, database)).catch(() => undefined);
     }
     const request = await database.storeCustomerRequest.findUniqueOrThrow({ where: { id: outcome.id }, select: { displayName: true, customerId: true } });
     const sent = await notify({
@@ -244,6 +246,8 @@ export async function setCustomerRequestStatus(input: {
   if (!(status in CUSTOMER_REQUEST_STATUSES)) return { ok: false, error: "NOT_FOUND" };
   const outcome: CustomerRequestOutcome | undefined = status === "DONE" ? (input.outcome === "DISMISSED" ? "DISMISSED" : "HANDLED") : undefined;
   const by = (actor.name ?? "門市人員").slice(0, 60);
+  // The store's actual module for the operation record, read before the transaction takes the connection.
+  const auditModule = await storeOperationModule(storeId, database);
   return database.$transaction(async (tx) => {
     const [found] = await tx.$queryRaw<Array<{ id: string; status: CustomerRequestStatus; revision: number; history: unknown; summary: string; category: string }>>`
       SELECT r.id, r.status, r.revision, r.history, r.summary, r.category FROM public."DigitalManagerNotice" n
@@ -261,7 +265,7 @@ export async function setCustomerRequestStatus(input: {
       await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "readAt"=${now},"readById"=${actor.id},"readByName"=${by},revision=revision+1,"updatedAt"=now()
         WHERE "storeId"=${storeId} AND id=${noticeId} AND "readAt" IS NULL`;
     }
-    await recordOperationAudit({ actorUserId: actor.id, actorNameSnapshot: actor.name, storeId, module: "STEAM", targetType: "StoreCustomerRequest",
+    await recordOperationAudit({ actorUserId: actor.id, actorNameSnapshot: actor.name, storeId, module: auditModule, targetType: "StoreCustomerRequest",
       targetId: found.id, action: "SET_CUSTOMER_REQUEST_STATUS",
       summary: `顧客需求${customerRequestStatusLabel(found.status, found.history)}→${outcome ? CUSTOMER_REQUEST_OUTCOMES[outcome] : CUSTOMER_REQUEST_STATUSES[status]}：${found.summary}`.slice(0, 200),
       before: { status: found.status }, after: { status, ...(outcome ? { outcome } : {}) } }, tx);
