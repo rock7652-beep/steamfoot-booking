@@ -37,12 +37,25 @@ export async function remindStoreOfLoginReview(storeId: string, storeSlug: strin
   }
 }
 
+/** The StoreMemberConnection key of a login request from this verified LINE subject. */
+export function loginRequestKey(storeId: string, lineUserId: string) {
+  return "login:" + sha256(JSON.stringify([storeId, "line", lineUserId]));
+}
+
 /**
  * The login confirmation for this customer is settled (staff confirmed it, or the member's login completed):
  * its reminder item is closed as 已處理 in the same transaction, so the store is not left with a pending item
  * for something already done. Only the login-review item of this customer is touched.
  */
-export async function closeLoginReviewReminder(tx: Prisma.TransactionClient, input: { storeId: string; customerId: string; by: string; byUserId?: string | null }) {
+export async function closeLoginReviewReminder(tx: Prisma.TransactionClient, input: {
+  storeId: string; customerId: string; by: string; byUserId?: string | null;
+  /** The login request (StoreMemberConnection.lineUserId) this settles. */
+  settledRequestKey: string;
+}) {
+  // Another LINE account's claim on the same customer is still open: keep the item so staff still check it.
+  const competing = await tx.storeMemberConnection.count({ where: { storeId: input.storeId, customerId: input.customerId,
+    status: "PENDING", expiresAt: { gt: new Date() }, lineUserId: { startsWith: "login:", not: input.settledRequestKey } } });
+  if (competing) return 0;
   const requesterKey = loginReviewRequesterKey(input.storeId, input.customerId);
   const open = await tx.storeCustomerRequest.findMany({
     where: { storeId: input.storeId, requesterKey, status: { in: ["PENDING", "IN_PROGRESS"] } },

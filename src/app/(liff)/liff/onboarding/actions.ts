@@ -253,7 +253,8 @@ export async function submitOnboarding(
     // An id verified on the store's own-Provider channel is never the member's central LINE id.
     const accountScope = storeProviderAccountScope(store.slug, verified.channelId);
     if (accountScope) await prisma.account.updateMany({ where: { userId: helperResult.userId, provider: "line",
-      providerAccountId: verified.lineUserId, scope: null }, data: { scope: accountScope } });
+      providerAccountId: verified.lineUserId, scope: null }, data: { scope: accountScope } })
+      .catch(() => console.error(JSON.stringify({ event: "store_provider_scope_mark_failed", storeId: store.id })));
   }
 
   // ── 7. Map to 顧客面 status ───────────────────────────

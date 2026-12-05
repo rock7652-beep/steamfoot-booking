@@ -44,7 +44,7 @@ describe("bridge cookies", () => {
   it("are store-bound, kind-bound, expire after 10 minutes and cannot be altered", () => {
     const now = Date.UTC(2026, 11, 4, 3, 0, 0);
     const proof = issueProviderBridgeProof({ storeId: STORE.id, providerSub: X, userId: "member", now })!;
-    expect(readProviderBridgeProof(proof, STORE.id, now)).toEqual({ providerSub: X, userId: "member" });
+    expect(readProviderBridgeProof(proof, STORE.id, now)).toEqual({ providerSub: X, userId: "member", issuedAt: Math.floor(now / 1000) });
     expect(readProviderBridgeProof(proof, "other-store", now)).toBeNull();
     expect(readProviderBridgeProof(proof, STORE.id, now + 11 * 60_000)).toBeNull();
     expect(readProviderBridgePending(proof, STORE.id, now)).toBeNull(); // a proof is not a pending hop
@@ -68,7 +68,7 @@ describe("POST /api/liff/provider-bridge", () => {
     const res = await post(withPending());
     expect(mockVerify).toHaveBeenCalledWith("central-tok", "2010761154");
     expect(mockCustomer).toHaveBeenCalledWith(STORE.id, CENTRAL, { identityProvider: "line" });
-    expect(proofFrom(res)).toEqual({ providerSub: X, userId: "member" });
+    expect(proofFrom(res)).toMatchObject({ providerSub: X, userId: "member" });
     expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_proof=[^;]+; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax/);
     expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_pending=; Path=\/; Max-Age=0/);
   });
@@ -79,7 +79,7 @@ describe("POST /api/liff/provider-bridge", () => {
     mockRecovery.mockResolvedValueOnce(true);
     const res = await post(withPending());
     expect(mockRecovery).toHaveBeenCalledWith(STORE.id, CENTRAL, "2010761154");
-    expect(proofFrom(res)).toEqual({ providerSub: X, userId: "recovered" });
+    expect(proofFrom(res)).toMatchObject({ providerSub: X, userId: "recovered" });
   });
 
   it("leaves no proof without a pending hop, for a cached token, a non-member, an inactive account or a failed verification", async () => {
@@ -93,6 +93,10 @@ describe("POST /api/liff/provider-bridge", () => {
     expect(proofFrom(await post(withPending()))).toBeNull();
     mockCustomer.mockResolvedValueOnce({ id: "c", userId: null, user: null });
     expect(proofFrom(await post(withPending()))).toBeNull();
+    // A central login issued before this hop started (captured earlier) is not evidence for it.
+    const earlier = (seconds: number) => ({ ...withPending(), cookie: `sf_pbridge_pending=${issueProviderBridgePending({ storeId: STORE.id, providerSub: X, now: Date.now() + seconds * 1000 })}` });
+    expect(proofFrom(await post(earlier(5)))).toBeNull();
+    expect(proofFrom(await post(earlier(-5)))).not.toBeNull();
     mockVerify.mockRejectedValueOnce(new Error("aud mismatch"));
     expect(proofFrom(await post(withPending()))).toBeNull();
   });

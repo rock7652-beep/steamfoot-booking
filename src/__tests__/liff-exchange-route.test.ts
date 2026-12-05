@@ -148,7 +148,7 @@ describe("POST /api/liff/exchange", () => {
       const setCookie = res.headers.get("set-cookie")!;
       expect(setCookie).toContain("sf_pbridge_try=1");
       const pending = /sf_pbridge_pending=([^;]+)/.exec(setCookie)![1];
-      expect(readProviderBridgePending(pending, STORE.id)).toEqual({ providerSub: LINE_USER_ID });
+      expect(readProviderBridgePending(pending, STORE.id)).toMatchObject({ providerSub: LINE_USER_ID });
       expect(mockProviderLink).not.toHaveBeenCalled();
       // The store-Provider Login id is marked as such wherever it may be added to a member.
       expect(mockNotificationActivation).toHaveBeenCalledWith(expect.objectContaining({ accountScope: "store-provider:2005377483" }));
@@ -170,6 +170,13 @@ describe("POST /api/liff/exchange", () => {
       expect(mockProviderLink).toHaveBeenCalledWith({ storeId: STORE.id, lineUserId: LINE_USER_ID, channelId: "2011147985",
         providerId: "2005377483", proofUserId: "member-user" });
       expect(res.headers.get("set-cookie")).toMatch(/sf_pbridge_proof=; Path=\/; Max-Age=0/);
+
+      // 2b. The token of an earlier step (issued before the proof) never completes the join.
+      mockProviderLink.mockClear();
+      mockResolveCustomer.mockReset(); mockResolveCustomer.mockResolvedValue(null);
+      const laterProof = issueProviderBridgeProof({ storeId: STORE.id, providerSub: LINE_USER_ID, userId: "member-user", now: Date.now() + 5000 })!;
+      await POST(req(`sf_pbridge_proof=${laterProof}`));
+      expect(mockProviderLink).not.toHaveBeenCalled();
 
       // 3. A proof for another LINE id or store, a tampered proof, a cached token, or no same-origin proof never joins.
       mockProviderLink.mockClear();

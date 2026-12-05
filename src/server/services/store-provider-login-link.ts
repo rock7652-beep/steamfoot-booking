@@ -2,7 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
 import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
-import { closeLoginReviewReminder } from "./liff-login-review-reminder";
+import { closeLoginReviewReminder, loginRequestKey } from "./liff-login-review-reminder";
 
 /** Marks Accounts joined here, so code that needs the member's central LINE id skips them. */
 export const STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX = "store-provider:";
@@ -46,7 +46,7 @@ export async function linkStoreProviderLogin(input: {
   if (!membership) return "not_applicable";
   const lineUserId = input.lineUserId;
 
-  const result = await prisma.$transaction(async tx => {
+  const attempt = () => prisma.$transaction(async tx => {
     const [user, account, links, recipients, customer] = await Promise.all([
       tx.user.findUnique({ where: { id: userId }, select: { status: true, role: true } }),
       tx.account.findUnique({ where: { provider_providerAccountId: { provider: "line", providerAccountId: lineUserId } }, select: { userId: true } }),
@@ -68,13 +68,16 @@ export async function linkStoreProviderLogin(input: {
       targetId: customer.id, action: "STORE_PROVIDER_LOGIN_LINKED",
       afterJson: { channelId: input.channelId, providerId: input.providerId, matchesRecipient: customer.lineUserId === lineUserId } } });
     return customer.id;
-  }, { isolationLevel: "Serializable" }).catch(() => null);
+  }, { isolationLevel: "Serializable" });
+  // A concurrent write (serialization conflict) is retried once; the proof is already used,
+  // so giving up here would send a real member to store review.
+  const result = await attempt().catch(error => (error as { code?: string })?.code === "P2034" ? attempt() : null).catch(() => null);
   if (!result) return "not_applicable";
   if (result !== "linked") {
     // A login confirmation the member had already asked the store for is settled by this
     // login. Best effort: a reminder update never turns a completed login into a failure.
     await prisma.$transaction(tx => closeLoginReviewReminder(tx, { storeId: input.storeId, customerId: result,
-      by: "系統（會員已完成 LINE 登入）" })).catch(() => console.error(JSON.stringify({ event: "login_review_reminder_close_failed", storeId: input.storeId })));
+      by: "系統（會員已完成 LINE 登入）", settledRequestKey: loginRequestKey(input.storeId, lineUserId) })).catch(() => console.error(JSON.stringify({ event: "login_review_reminder_close_failed", storeId: input.storeId })));
   }
   return "linked";
 }

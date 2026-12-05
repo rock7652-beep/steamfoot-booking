@@ -12,7 +12,7 @@ import { resolveCentralMemberLineLoginChannelId, resolveStoreProviderLogin } fro
 import { verifyLiffIdToken } from "@/lib/liff/verify-id-token";
 import { isSameOriginRequest } from "@/lib/request-origin";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
-import { isFreshLineLogin, issueProviderBridgeProof, providerBridgeCookie, providerBridgeCookieNames,
+import { isFreshLineLogin, isLoginAfterStep, issueProviderBridgeProof, providerBridgeCookie, providerBridgeCookieNames,
   readProviderBridgePending } from "@/server/services/store-provider-bridge";
 import { readRequestCookie } from "@/lib/request-origin";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
@@ -40,9 +40,9 @@ export async function POST(req: Request): Promise<Response> {
     const centralChannelId = resolveCentralMemberLineLoginChannelId();
     const verified = await verifyLiffIdToken(body.idToken, centralChannelId);
     // A cached token from an earlier login (e.g. a shared browser) is not proof.
-    if (!isFreshLineLogin(verified)) {
+    if (!isFreshLineLogin(verified) || !isLoginAfterStep(verified, pending.issuedAt)) {
       console.warn("[liff/provider-bridge] stale central ID token", { storeSlug: store.slug,
-        tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt });
+        tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt, issuedBeforeHopSeconds: pending.issuedAt - verified.issuedAt });
       return done;
     }
     let customer = await resolveVerifiedLineCustomer(store.id, verified.lineUserId, { identityProvider: "line" });

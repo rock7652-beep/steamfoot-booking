@@ -3,7 +3,7 @@ const m = vi.hoisted(() => ({ transaction: vi.fn(), access: vi.fn(), context: vi
   store: { findUnique: vi.fn() }, customer: { findMany: vi.fn(), update: vi.fn() },
   user: { findUnique: vi.fn(), create: vi.fn() }, account: { findUnique: vi.fn(), findMany: vi.fn() },
   link: { findFirst: vi.fn(), findMany: vi.fn() },
-  request: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn() }, completeFirst: vi.fn(),
+  request: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn(), count: vi.fn() }, completeFirst: vi.fn(),
   grant: { findFirst: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn() }, audit: vi.fn(),
   reminder: { findMany: vi.fn(), update: vi.fn() }, executeRaw: vi.fn() }));
 const tx = { $queryRaw: vi.fn(), customer: m.customer, user: m.user, account: m.account,
@@ -37,7 +37,7 @@ beforeEach(() => {
   m.user.create.mockResolvedValue({ id: "new-user" });
   m.request.findUnique.mockResolvedValue(null); m.request.findFirst.mockResolvedValue(pending());
   m.grant.findFirst.mockResolvedValue(null); m.grant.create.mockResolvedValue({ id: "grant" });
-  m.reminder.findMany.mockResolvedValue([]);
+  m.reminder.findMany.mockResolvedValue([]); m.request.count.mockResolvedValue(0);
 });
 describe("verified login recovery request", () => {
   it("only queues a fingerprint and code; preserves account, membership and notification", async () => {
@@ -169,6 +169,14 @@ describe("login-review reminder follows the staff confirmation (regression 12/05
       data: expect.objectContaining({ status: "DONE", statusByName: "店長", statusById: "staff",
         history: [expect.objectContaining({ kind: "status", from: "PENDING", to: "DONE", outcome: "HANDLED", by: "店長" })] }) }));
     expect(m.executeRaw).toHaveBeenCalledTimes(1);
+  });
+  it("keeps the item open while another LINE account's claim on the same customer is still pending", async () => {
+    m.reminder.findMany.mockResolvedValue([{ id: "req-1", status: "PENDING", history: [] }]);
+    m.request.count.mockResolvedValue(1);
+    await approveLiffLoginRecovery(ctx, "r", "c", "ABC123");
+    expect(m.request.count).toHaveBeenCalledWith({ where: expect.objectContaining({ storeId: "s", customerId: "c", status: "PENDING",
+      lineUserId: { startsWith: "login:", not: "login:" + fingerprint } }) });
+    expect(m.reminder.update).not.toHaveBeenCalled();
   });
   it("does nothing to the reminders when the confirmation is refused", async () => {
     m.request.findFirst.mockResolvedValue({ ...pending(), status: "APPROVED" });

@@ -24,7 +24,7 @@ import { resolvePublicTrialLoginCustomer } from "@/server/services/public-trial-
 import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
 import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
 import { activateUnlinkedStoreMember } from "@/server/services/precreated-first-line-login";
-import { loginReviewRequesterKey } from "@/server/services/liff-login-review-reminder";
+import { loginRequestKey, loginReviewRequesterKey } from "@/server/services/liff-login-review-reminder";
 import { installDigitalManagerNoticeTable } from "./helpers/digital-manager-notice-test-table";
 
 const url = resolveBookingConcurrencyTestDatabaseUrl(process.env);
@@ -33,7 +33,7 @@ const scoped = url ? new URL(url) : null;
 scoped?.searchParams.set("schema", schema);
 const db = scoped ? new PrismaClient({ datasourceUrl: scoped.toString() }) : null;
 const tables = ["Store", "User", "Account", "Customer", "CustomerIdentityLink", "AuditLog", "TrialBookingLink",
-  "CentralMemberLinkReviewRequest", "LineRebindRequest", "StoreCustomerRequest"];
+  "CentralMemberLinkReviewRequest", "LineRebindRequest", "StoreCustomerRequest", "StoreMemberConnection"];
 const messagingUid = "U" + "a".repeat(32); // store OA (Messaging) id
 const loginUid = "U" + "b".repeat(32); // central LINE Login id (different Provider)
 const strangerUid = "U" + "c".repeat(32);
@@ -271,6 +271,19 @@ function migrationTriggerStatements(): string[] {
     expect(closed.history).toEqual([expect.objectContaining({ kind: "status", from: "PENDING", to: "DONE", outcome: "HANDLED" })]);
     expect((await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: theirs.id } })).status).toBe("PENDING");
     expect((await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: ai.id } })).status).toBe("PENDING");
+  });
+
+  it("a completed join keeps the reminder open while another LINE account's claim on the member is pending", async () => {
+    const { user, customer } = await member({ lineUserId: loginUid, lineLinkStatus: "LINKED" });
+    const reminder = await db!.storeCustomerRequest.create({ data: { storeId: "store", requesterKey: loginReviewRequesterKey("store", customer.id),
+      customerId: customer.id, category: "OTHER", summary: "會員專區登入待核對", needKey: "k".repeat(64) } });
+    const claim = (lineUserId: string) => db!.storeMemberConnection.create({ data: { storeId: "store", customerId: customer.id, phone,
+      identityProvider: "line", channelKey: "login:2011147985", lineUserId: loginRequestKey("store", lineUserId), verificationCode: "ABC123",
+      status: "PENDING", expiresAt: new Date(Date.now() + 3_600_000) } });
+    await claim(messagingUid); // the member's own earlier request
+    await claim(strangerUid); // someone else claiming the same member
+    expect(await join(messagingUid, user.id)).toBe("linked");
+    expect((await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: reminder.id } })).status).toBe("PENDING");
   });
 
   it("the central-login hop is offered for any unclaimed LINE id, never for one already in use", async () => {

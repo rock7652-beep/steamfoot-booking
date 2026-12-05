@@ -136,7 +136,8 @@ export async function approveLiffLoginRecovery(
     await tx.storeMemberConnection.update({ where: { id: request.id }, data: { status: "APPROVED", centralUserId: userId, confirmedAt: now, confirmedByUserId: ctx.user.id } });
     // The store's 「會員專區登入待核對」 item is done once staff confirm.
     const staff = await tx.user.findUnique({ where: { id: ctx.user.id }, select: { name: true } });
-    await closeLoginReviewReminder(tx, { storeId: ctx.storeId, customerId, by: staff?.name || "門市人員", byUserId: ctx.user.id });
+    await closeLoginReviewReminder(tx, { storeId: ctx.storeId, customerId, by: staff?.name || "門市人員", byUserId: ctx.user.id,
+      settledRequestKey: request.lineUserId });
     await tx.auditLog.create({ data: { actorUserId: ctx.user.id, storeId: ctx.storeId,
       targetType: "LineRebindRequest", targetId: grant.id, action: "AUTHORIZE_VERIFIED_LIFF_LOGIN_RECOVERY",
       afterJson: { customerId, confirmationRequestId: request.id, untilUsed: true, messagingIdentityPreserved: true } } });

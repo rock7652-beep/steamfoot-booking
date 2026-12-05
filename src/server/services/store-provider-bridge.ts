@@ -5,13 +5,13 @@ import { resolveProviderBridgeCentralLiffId } from "@/lib/liff/central-member-co
 /**
  * A store whose member login moved to its own-Provider channel joins an existing
  * member's new LINE id using the existing central LINE login as proof. On first
- * open (only for a LINE that is already an existing member's store chat
- * recipient) the new LIFF hops once through the store's central LIFF in the same
- * LINE app. Both halves are bound together and must be fresh logins:
- *   1. exchange (new LINE id X, fresh ID token) → signed "pending" cookie {store, X}
- *   2. provider-bridge (fresh central ID token of member U, whose store record
- *      already receives notifications at X) → signed "proof" cookie {store, X, U}
- *   3. exchange (X again, fresh) → joins X to U only when the proof names X.
+ * open of an unclaimed LINE id the new LIFF hops once through the store's central
+ * LIFF in the same LINE app. The proof is the two LINE-signed logins, each issued
+ * after the previous step (a token captured earlier, or reused across steps, never counts):
+ *   1. exchange (new LINE id X, fresh ID token) → signed "pending" cookie {store, X, t1}
+ *   2. provider-bridge (central ID token of member U issued at or after t1)
+ *      → signed "proof" cookie {store, X, U, t2}
+ *   3. exchange (X again, ID token issued at or after t2) → joins X to U only when the proof names X.
  * Cookies are HttpOnly, host-only, short-lived and cleared when used.
  */
 const PROOF_SECONDS = 10 * 60;
@@ -57,22 +57,36 @@ function open(kind: string, value: string | null, storeId: string, now: number):
   } catch { return null; }
 }
 
+const issuedAt = (data: Record<string, unknown> | null) => (typeof data?.e === "number" ? data.e - PROOF_SECONDS : 0);
+
 export function issueProviderBridgePending(input: { storeId: string; providerSub: string; now?: number }) {
   return seal("pending", { s: input.storeId, p: input.providerSub }, input.now ?? Date.now());
 }
 
-export function readProviderBridgePending(value: string | null, storeId: string, now = Date.now()): { providerSub: string } | null {
+export function readProviderBridgePending(value: string | null, storeId: string, now = Date.now()): { providerSub: string; issuedAt: number } | null {
   const data = open("pending", value, storeId, now);
-  return typeof data?.p === "string" ? { providerSub: data.p } : null;
+  return typeof data?.p === "string" ? { providerSub: data.p, issuedAt: issuedAt(data) } : null;
 }
 
 export function issueProviderBridgeProof(input: { storeId: string; providerSub: string; userId: string; now?: number }) {
   return seal("proof", { s: input.storeId, p: input.providerSub, u: input.userId }, input.now ?? Date.now());
 }
 
-export function readProviderBridgeProof(value: string | null, storeId: string, now = Date.now()): { providerSub: string; userId: string } | null {
+export function readProviderBridgeProof(value: string | null, storeId: string, now = Date.now()): { providerSub: string; userId: string; issuedAt: number } | null {
   const data = open("proof", value, storeId, now);
-  return typeof data?.p === "string" && typeof data.u === "string" ? { providerSub: data.p, userId: data.u } : null;
+  return typeof data?.p === "string" && typeof data.u === "string" ? { providerSub: data.p, userId: data.u, issuedAt: issuedAt(data) } : null;
+}
+
+/** Clock tolerance between LINE's token time and this server (seconds). */
+const STEP_ORDER_TOLERANCE_SECONDS = 1;
+
+/**
+ * The ID token was issued by LINE at or after the previous step of this hop: a
+ * login captured before the hop started (or the token of an earlier step) is not
+ * evidence for this step, so each step needs its own new login.
+ */
+export function isLoginAfterStep(verified: { issuedAt: number }, stepIssuedAt: number): boolean {
+  return stepIssuedAt > 0 && verified.issuedAt >= stepIssuedAt - STEP_ORDER_TOLERANCE_SECONDS;
 }
 
 /** A just-issued ID token: a cached token from an earlier login does not count. */
