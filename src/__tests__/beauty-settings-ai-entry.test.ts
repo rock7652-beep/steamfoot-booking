@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // P4-1: the 美業 settings list reuses the shared AI 數位管家 row (HQ three-state, permission) and opens it in its own panel.
-import { act, createElement, type ComponentProps } from "react";
+import { act, createElement, type ComponentProps, type ComponentType } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }), usePathname: () => window.location.pathname, useSearchParams: () => new URLSearchParams(window.location.search) }));
@@ -28,10 +28,12 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove(); })
 const data = { storeId: "a", access: { settingsAccess: true, customerAccess: true },
   policy: { trialFeeBasis: "TRIAL_PRICE", leadMinutes: 60, cancelLeadMinutes: 1440, selfBooking: true, revision: "r", selfCancel: true, selfReschedule: false,
     backendNoticesEnabled: true, bookableUntilDate: null, bookableDays: 30 } } as unknown as ComponentProps<typeof BeautySettingsWorkspace>["data"];
+// children go in as createElement's third argument (react/no-children-prop).
+const Provider = FeaturePresentationProvider as unknown as ComponentType<Omit<ComponentProps<typeof FeaturePresentationProvider>, "children">>;
 async function render(state: "HIDDEN" | "LOCKED" | "ENABLED", props: Partial<ComponentProps<typeof BeautySettingsWorkspace>>) {
-  await act(async () => root.render(createElement(FeaturePresentationProvider, { states: { [FEATURES.AI_BUTLER]: state },
-    children: createElement(BeautySettingsWorkspace, { data, publicTrialHref: null, initial: { section: "store", name: "A 店", address: "", shopPhone: "", mapUrl: "", lineOfficialId: "", lineOfficialUrl: "" },
-      canEdit: true, canPayment: true, labels: null, subscription: null, ...props }) })));
+  await act(async () => root.render(createElement(Provider, { states: { [FEATURES.AI_BUTLER]: state } },
+    createElement(BeautySettingsWorkspace, { data, publicTrialHref: null, initial: { section: "store", name: "A 店", address: "", shopPhone: "", mapUrl: "", lineOfficialId: "", lineOfficialUrl: "" },
+      canEdit: true, canPayment: true, labels: null, subscription: null, ...props }))));
   return host.querySelector('a[aria-label="開啟AI 數位管家"]');
 }
 
