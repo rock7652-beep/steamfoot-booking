@@ -2001,3 +2001,49 @@ it.skipIf(!enabled)("after a wait, kept messages live until the newest one's own
   expect(row.expiresAt.getTime()).toBeGreaterThan(Date.now() + 10 * 3_600_000);
   expect((row.state as { held?: { text: string }[] }).held?.map((m) => m.text)).toEqual(["早上的訊息", "剛才的訊息"]);
 });
+
+it.skipIf(!enabled)("presence: an unread image and a waited message are told as unanswered (a fact, with a clue), cleared after a reply", async () => {
+  await seed();
+  const knowledgeOf = (t: { mock: { calls: unknown[][] } }, i: number) =>
+    aiRequestData(JSON.parse(String((t.mock.calls[i][1] as RequestInit | undefined)?.body))).approvedKnowledge as { id: string; text: string }[];
+  // Image reading off: no model call, no reply, but the AI remembers it did not answer.
+  const none = vi.fn<typeof fetch>(async () => message("不應呼叫"));
+  const repliesBefore = replies.length;
+  expect(await sendImage("U-linked", none, { env: { STORE_AI_IMAGE_CUSTOMER_DAILY: "0" } })).toBe("NOT_SERVING");
+  expect(none).not.toHaveBeenCalled();
+  expect(replies).toHaveLength(repliesBefore);
+  const wait = Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }] });
+  const first = vi.fn<typeof fetch>(async () => wait);
+  expect(await send("U-linked", "欸 我老公填的呀", first)).toBe("WAITED");
+  const ctx1 = knowledgeOf(first, 0).find((s) => s.id === "conversation-context")!.text;
+  expect(ctx1).toMatch(/你沒有回覆：\d{2}:\d{2}「（傳來一張圖片，你沒有讀取）」/);
+  expect(ctx1).toContain("不能據此認定門市人員正在與顧客對話");
+  const second = vi.fn<typeof fetch>(async () => message("首次體驗 NT$499。"));
+  expect(await send("U-linked", "首次體驗多少錢？", second)).toBe("REPLIED");
+  const ctx2 = knowledgeOf(second, 0).find((s) => s.id === "conversation-context")!.text;
+  expect(ctx2).toContain("（傳來一張圖片，你沒有讀取）");
+  expect(ctx2).toContain("「欸 我老公填的呀」");
+  // After a reply nothing is unanswered: no context source at all.
+  const third = vi.fn<typeof fetch>(async () => message("週日公休。"));
+  expect(await send("U-linked", "週日有開嗎", third)).toBe("REPLIED");
+  expect(knowledgeOf(third, 0).some((s) => s.id === "conversation-context")).toBe(false);
+  // AI switched off: an image is not remembered (nothing about a customer is kept when the AI does not serve).
+  await prisma.storeAiButlerSetting.updateMany({ where: { storeId: STORE }, data: { enabled: false } });
+  expect(await sendImage("U-other", none, { env: { STORE_AI_IMAGE_CUSTOMER_DAILY: "0" } })).toBe("NOT_SERVING");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  expect(await prisma.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(STORE, "U-other") } })).toBeNull();
+});
+
+it.skipIf(!enabled)("presence: with image reading off, an image while a person holds the conversation stays held (not unanswered)", async () => {
+  await seed();
+  await supportCase("CONTACTING");
+  const none = vi.fn<typeof fetch>(async () => message("不應呼叫"));
+  expect(await sendImage("U-linked", none, { env: { STORE_AI_IMAGE_CUSTOMER_DAILY: "0" } })).toBe("HUMAN_HANDOFF");
+  expect(none).not.toHaveBeenCalled();
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const row = await prisma.storeAiConversation.findUniqueOrThrow({ where: { scopeKey: storeAiScopeKey(STORE, "U-linked") } });
+  const state = row.state as { held?: { text: string }[]; unanswered?: unknown[] };
+  expect(state.held?.map((m) => m.text)).toEqual(["（傳來一張圖片）"]);
+  expect(state.unanswered).toBeUndefined();
+});
