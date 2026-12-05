@@ -102,7 +102,8 @@ export async function beautyUsableCards(beauty: typeof beautyPrisma, storeId: st
 }
 
 /** Parameter for the service's 加購 choices (names, as listed when a choice is needed). */
-export const BEAUTY_ADD_ON_PARAM = { type: ["array", "null"], items: { type: "string" }, description: "服務的加購／必選項目名稱；沒有或不需要時為 null（需要時工具會列出選項）" };
+export const BEAUTY_ADD_ON_PARAM = { type: ["array", "null"], items: { type: "string" },
+  description: "服務的加購／必選項目名稱（不同群組有同名選項時寫「群組：選項」）；沒有或不需要時為 null（需要時工具會列出選項）" };
 
 /**
  * The member's 加購 choices for a service, by name, checked by the same catalog rule the booking service uses
@@ -121,8 +122,13 @@ export function beautyAddOnChoice(groups: unknown, names: unknown):
     .filter((g) => g.options.length);
   const wanted = Array.isArray(names) ? names.filter((n): n is string => typeof n === "string").map((n) => n.trim()).filter(Boolean) : [];
   const ids: string[] = [];
+  // Option names are unique only within a group: "群組：選項" names one group's option; a bare name repeated picks it
+  // in the next group offering it (two required groups may both offer「基本」).
+  const options = personal.flatMap((g) => (g.options ?? []).filter((o) => o.active !== false).map((o) => ({ ...o, group: g.title?.trim() ?? "" })));
   for (const name of wanted) {
-    const id = personal.flatMap((g) => g.options ?? []).find((o) => o.active !== false && o.name === name)?.id;
+    const [group, option] = name.includes("：") ? name.split("：", 2).map((x) => x.trim()) : ["", name];
+    const id = (group && options.some((o) => o.name === name) ? options.filter((o) => o.name === name)
+      : options.filter((o) => o.name === option && (!group || o.group === group))).find((o) => !ids.includes(o.id))?.id;
     if (!id) return { ok: false, result: { error: "ADD_ON_NOT_FOUND", addOn: name, addOnChoices: choices(), next: "請顧客從 addOnChoices 中選擇" } };
     if (!ids.includes(id)) ids.push(id);
   }
