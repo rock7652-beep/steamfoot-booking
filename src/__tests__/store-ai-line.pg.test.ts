@@ -1938,3 +1938,17 @@ it.skipIf(!enabled)("a quote of the AI's own delivered reply is a fact; a quote 
   // Another store's AI reply with the same id is not this store's.
   expect(await (await import("@/server/services/store-ai-conversation-context")).quotedMessageSource("other-store", "5551234567")).toBe("OTHER");
 });
+
+it.skipIf(!enabled)("after a wait, kept messages live until the newest one's own 12 hours (Codex P2)", async () => {
+  await seed();
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const key = storeAiScopeKey(STORE, "U-linked");
+  await prisma.storeAiConversation.create({ data: { scopeKey: key, storeId: STORE, expiresAt: new Date(Date.now() + 3_600_000),
+    state: { recent: [], session: { turn: 0 }, turns: 0, held: [{ text: "早上的訊息", at: Date.now() - 7 * 3_600_000 }, { text: "剛才的訊息", at: Date.now() - 3_600_000 }] } } });
+  const wait = Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }] });
+  expect(await send("U-linked", "好", vi.fn<typeof fetch>(async () => wait))).toBe("WAITED");
+  const row = await prisma.storeAiConversation.findUniqueOrThrow({ where: { scopeKey: key } });
+  expect(row.expiresAt.getTime()).toBeGreaterThan(Date.now() + 10 * 3_600_000);
+  expect((row.state as { held?: { text: string }[] }).held?.map((m) => m.text)).toEqual(["早上的訊息", "剛才的訊息"]);
+});

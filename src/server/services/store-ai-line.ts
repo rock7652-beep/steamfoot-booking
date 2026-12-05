@@ -426,10 +426,11 @@ export async function handleStoreAiLineText(input: {
         ...(waited ? [] : [{ speaker: "assistant" as const, text: (image ? customerImageReplyTurnText(imageKind) : result.text).slice(0, TURN_CHARS) }])].slice(-MAX_TURNS),
       session: state.session,
       turns: state.turns + 1,
-      // Messages kept while a person held the conversation stay known until the AI has replied after the return.
+      // Messages kept while a person held the conversation stay known until the AI has replied after the return; the row
+      // lives as long as the newest one (each message is still dropped after its own 12 hours, Codex P2).
       ...(waited && heldMessages.length ? { held: heldMessages } : {}),
     };
-    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[0].at + HELD_RETENTION_MS - Date.now() : 0));
+    const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
     if (!live) {
       await database.storeAiConversation.upsert({
         where: { scopeKey },
