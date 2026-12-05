@@ -52,15 +52,17 @@ export type AiButlerCapability = (typeof AI_BUTLER_CAPABILITIES)[number]["key"];
  * the store's saved choices for them are kept unchanged. Cross-module P1 (2026-12-03): course stores get lookups; P2-2 adds
  * their members' own booking work (the course booking rules decide; no AI-only setting).
  */
-export type StoreAiModule = "steamfoot" | "course";
+export type StoreAiModule = "steamfoot" | "course" | "beauty";
 export const STORE_AI_MODULE_CAPABILITIES: Record<StoreAiModule, readonly AiButlerCapability[]> = {
   steamfoot: AI_BUTLER_CAPABILITIES.map((c) => c.key),
   // P2-2 (2026-12-03): course members' own booking, reschedule and leave, through the member portal's actions.
   course: ["services", "availability", "own_bookings", "own_entitlements", "create_booking", "reschedule_booking", "cancel_booking"],
+  // P4-1 (2026-12-05): 美業 lookups only (services, member slots, own bookings and plans); booking work is P4-2.
+  beauty: ["services", "availability", "own_bookings", "own_entitlements"],
 };
 /** The store AI module for an industry module id, or null when the store AI does not serve it yet. */
 export function storeAiModuleOf(industryModule: string | null | undefined): StoreAiModule | null {
-  return industryModule === "steamfoot" || industryModule === "course" ? industryModule : null;
+  return industryModule === "steamfoot" || industryModule === "course" || industryModule === "beauty" ? industryModule : null;
 }
 /** The settings this module can act on: unsupported capabilities are off for this turn (never saved). */
 export function storeAiModuleSettings(settings: AiButlerSettings, module: StoreAiModule): AiButlerSettings {

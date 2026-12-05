@@ -9,6 +9,7 @@ import { parseBusinessPeriods } from "@/lib/business-periods";
 import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
 import { courseBookingWindowText } from "./store-ai-course-tools";
+import { resolveBookingLineEntry } from "./booking-line-entry";
 import {
   AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, STORE_AI_MODULE_CAPABILITIES, type AiButlerSettings, type StoreAiModule,
 } from "@/lib/ai-butler-settings";
@@ -91,6 +92,8 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   }
 
   if (module === "course") sources.push(...await courseKnowledge(storeId, settings, database, course, shop));
+  // 美業 (P4-1): its own catalog, technicians and booking policy, from the 美業 module's settings.
+  else if (module === "beauty") sources.push(...await (await import("./store-ai-beauty-tools")).beautyStoreKnowledge(storeId, settings));
   else if (shop) {
     // Same window rule as the customer booking flow (bookableUntilDate / bookingOpensAt / rolling days).
     const now = new Date();
@@ -116,11 +119,14 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   // This store's own official entries (never another store's): first-trial booking for
   // non-members, and the member entry that verifies LINE and links the member to this store.
   const trialLiff = store?.slug && module === "steamfoot" ? resolvePublicTrialLiffConfig(store.slug)?.liffId : null;
-  // A course store's member entry is its own configured LINE (never another store's or the central steamfoot entry).
-  const memberLiff = module === "course" ? (store?.slug ? getConfiguredStoreLine(store.slug)?.liffId ?? null : null) : resolveCentralMemberLiffIdForStore(store?.slug);
+  // 美業 first-trial booking: the store's own configured booking entry (the same link its settings show).
+  const beautyTrial = store?.slug && module === "beauty" && await (await import("./store-ai-beauty-tools")).beautyTrialOffered(storeId) ? resolveBookingLineEntry(store.slug) : null;
+  // A course or 美業 store's member entry is its own configured LINE (never another store's or the central steamfoot entry).
+  const memberLiff = module !== "steamfoot" ? (store?.slug ? getConfiguredStoreLine(store.slug)?.liffId ?? null : null) : resolveCentralMemberLiffIdForStore(store?.slug);
   const entries = [
     trialLiff && shop?.trialEnabled ? `首次體驗預約（新顧客，不需先成為會員）：https://liff.line.me/${trialLiff}` : null,
-    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可${module === "course" ? "預約課程、請假、查詢堂數" : "直接預約、查詢方案"}）：https://liff.line.me/${memberLiff}` : null,
+    beautyTrial?.configured ? `首次體驗預約（新顧客，不需先成為會員）：${beautyTrial.url}` : null,
+    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可${module === "course" ? "預約課程、請假、查詢堂數" : module === "beauty" ? "預約服務、查詢預約與方案" : "直接預約、查詢方案"}）：https://liff.line.me/${memberLiff}` : null,
   ].filter(Boolean);
   if (entries.length) sources.push(source("entries", "官方預約與會員入口", entries.join("\n")));
 
@@ -149,6 +155,8 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     `門市授權 AI 協助：${allowed.join("、") || "無"}。\n未授權，需交由門市人員：${denied.join("、") || "無"}。\n` +
     // P2-2: a course member's own booking work follows the store's course booking rules (the same as the member portal).
     (module === "course" ? "會員本人的課程預約、請假與改期，AI 依門市課程預約規則處理（同會員專區）；未開放或已過截止時間時轉達門市。\n" : "") +
+    // P4-1: 美業 lookups only; booking changes stay with the member portal or the store.
+    (module === "beauty" ? "美業預約、改期與取消：AI 目前只查詢，不直接處理；門市開放自行處理時請顧客到會員專區操作，否則轉達門市。\n" : "") +
     `一律由真人處理：${AI_BUTLER_ALWAYS_HUMAN.join("、")}。`));
 
   const version = createHash("sha256").update(JSON.stringify(sources)).digest("hex");

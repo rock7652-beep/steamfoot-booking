@@ -42,10 +42,17 @@ describe("AI store manager report preference", () => {
     expect(managerPreferences({}).digest).toBe(true);
     expect(managerNotificationOptions().some((o) => o.key === "managerReport")).toBe(false);
     expect(managerNotificationOptions(false, false, true).some((o) => o.key === "managerReport")).toBe(true);
-    // P3-2: course stores whose store AI is live get the same report; 美業 has no store AI yet (P4).
+    // P3-2: course stores whose store AI is live get the same report; 美業's report arrives with P4-3.
     expect(managerNotificationOptions(true, false, true).some((o) => o.key === "managerReport")).toBe(true);
     expect(managerNotificationOptions(true, false, false).some((o) => o.key === "managerReport")).toBe(false);
     expect(managerNotificationOptions(false, true, true).some((o) => o.key === "managerReport")).toBe(false);
+  });
+
+  it("美業 offers the AI's 客人需求 notice only where its store AI is entitled (P4-1)", () => {
+    const keys = (storeAi: boolean) => managerNotificationOptions(false, true, false, storeAi).map((o) => o.key);
+    expect(keys(false)).not.toContain("support");
+    expect(keys(true)).toContain("support");
+    expect(keys(true).filter((k) => k !== "support")).toEqual(keys(false));
   });
 
   it("a course store can turn it on once its store AI is live (P3-2), and is refused while it is not", async () => {
