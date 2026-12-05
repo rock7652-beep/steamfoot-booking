@@ -122,3 +122,13 @@ describe("Evidence mapping: an operation named as a relayed need is the relay's 
     expect(() => parse("已將您的卡延期到一月並把退款的需求轉達門市。", [relayed])).toThrow("OPERATION_CLAIM");
   });
 });
+
+describe("Evidence: a disclaimer is not a claim (M2)", () => {
+  it("「不代表這次已安排預約」 passes without a booking result; a real claim still needs one", () => {
+    expect(parse("依過去紀錄，你最常約週日 14:30、2 位。這是過去紀錄，不代表這次已安排預約。", [])).not.toBeNull();
+    expect(parse("這不是說已為您預約，請先確認日期。", [])).not.toBeNull();
+    expect(() => parse("已為您安排 12/13 14:30 的預約。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("過去紀錄只是參考，已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+  });
+});
+
