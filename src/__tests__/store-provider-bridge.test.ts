@@ -31,7 +31,7 @@ const proofFrom = (res: Response) => {
 
 beforeEach(() => {
   vi.stubEnv("AUTH_SECRET", "test-secret");
-  vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-FEmlGbUf");
+  vi.stubEnv("NEXT_PUBLIC_ZHUBEI_MEMBER_LIFF_ID", "2011147985-FEmIGbUf");
   for (const m of [mockVerify, mockStore, mockCustomer, mockRecovery]) m.mockReset();
   mockRecovery.mockResolvedValue(false);
   mockStore.mockResolvedValue(STORE);

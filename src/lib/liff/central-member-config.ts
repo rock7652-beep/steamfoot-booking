@@ -63,7 +63,7 @@ export function resolveStoreProviderAcceptanceLiff(
   if (!/^2011147985-[A-Za-z0-9]+$/.test(ids.member) || !/^2011147985-[A-Za-z0-9]+$/.test(ids.trial) ||
       !/^2010761154-[A-Za-z0-9]+$/.test(ids.central)) return null;
   // Never one of the production apps.
-  if ([ids.member, ids.trial, ids.central].some(id => id === "2011147985-FEmlGbUf" || id === ZHUBEI_PROVIDER_LOGIN.trialLiffId ||
+  if ([ids.member, ids.trial, ids.central].some(id => id === "2011147985-FEmIGbUf" || id === ZHUBEI_PROVIDER_LOGIN.trialLiffId ||
       Object.values(CENTRAL_MEMBER_LIFF_ID_BY_STORE).includes(id)) || ids.member === ids.trial) return null;
   return { member: ids.member, trial: ids.trial, central: ids.central };
 }
