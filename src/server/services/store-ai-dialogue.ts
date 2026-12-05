@@ -174,12 +174,23 @@ const FUTURE_RELAY = new RegExp([
   String.raw`(?<![不])(?:會|將)(?:再|先|馬上|立即|盡快|立刻)?(?:幫|為|替)?[您你]?(?:把[^。！？\n]{0,20}?)?(?:轉給|轉交|轉達|轉告|轉請|通知|告知|請|詢問|問)(?:一下)?(?:店長|門市|專人|人員|同仁|店家)`,
   String.raw`(?:店長|門市|專人|人員|同仁|店家)(?:這邊)?(?<![不])(?:會|將)(?:再|盡快|稍後|主動|儘快)?(?:與|跟|和|給)?[您你]?(?:聯繫|聯絡|回覆|回電)`,
 ].join("|"));
-// Not a promise: a question, a condition or rule (「只有您明確要求時，我才會通知門市」「如果需要，我會轉給門市」), or a
-// description of how needs are handled under a label (「需要門市處理：…我會記錄並轉達門市」, real-model run 2026-12-05).
-const NOT_A_PROMISE = /[?？]|如果|假如|若是?|的話|需要時|只有|只要|才會|一旦|的時候|時[，,]|有具體需求|要不要|需不需要|是否需要/;
-const LABELLED = /^[\s*＊]*[^：:。，,]{1,30}[：:]/;
+// Not a promise, judged for the promise's own clause only (Codex P2): a question (the clause ends the sentence with
+// 「？」), a condition or rule in that clause or leading into it (「只有您明確要求時，我才會通知門市」「如果需要，我會轉給門市」),
+// or a rule listed under a bold label (「**需要門市處理**：…我會記錄並轉達門市」, real-model run 2026-12-05).
+const CONDITION = /如果|假如|若是?|的話|需要時|只有|只要|才會|一旦|的時候|有具體需求|要不要|需不需要|是否需要/;
+const LEADS_IN = /(?:如果|假如|若是?|只有|只要|一旦|需要)[^，,；;]*$|(?:時|的話|的時候)$/;
+const RULE_LABEL = /^[\s]*[*＊]{2}[^*＊]{1,30}[*＊]{2}\s*[：:]/;
 function promisesRelay(text: string) {
-  return text.split(/[。！!\n]/).some((sentence) => FUTURE_RELAY.test(sentence) && !NOT_A_PROMISE.test(sentence) && !LABELLED.test(sentence));
+  for (const [, sentence, end] of [...text.matchAll(/([^。！!？?\n]+)([。！!？?]?)/g)]) {
+    if (RULE_LABEL.test(sentence)) continue;
+    const clauses = sentence.split(/[，,；;]/);
+    for (const [i, clause] of clauses.entries()) {
+      if (!FUTURE_RELAY.test(clause) || CONDITION.test(clause) || (i > 0 && LEADS_IN.test(clauses[i - 1].trim()))) continue;
+      if (i === clauses.length - 1 && /[？?]/.test(end)) continue;
+      return true;
+    }
+  }
+  return false;
 }
 // A handover of the conversation to a person (「已幫您轉接真人」「已轉給專人」), which only the handover tool backs. A request
 // handed to the store staff (「已幫您把退款需求轉給門市人員」) is a relay, checked by RELAY_CLAIM (Codex P2).
@@ -343,7 +354,9 @@ export function parseStoreDialogue(
   // Tool results this turn are the sources whose id starts with "tool-" (only tools that actually ran are listed).
   // Whatever tools ran, a reply that ends on an unfulfilled lookup promise is sent back once; the repair may still call tools.
   // A recorded need or a handoff that succeeded this turn: a person will follow up.
-  const relayed = sources.some((s) => /"handedOver":true|"managerNotified":true|"requestRecorded":true/.test(s.text));
+  // Only this turn's tool results are evidence: other sources can carry customer text (Codex P2).
+  const toolResults = sources.filter((s) => s.id.startsWith("tool-"));
+  const relayed = toolResults.some((s) => /"handedOver":true|"managerNotified":true|"requestRecorded":true/.test(s.text));
   // Needs recorded in earlier turns (Human-AI Context Sharing, H): any recorded need was really relayed; an open
   // one is still being followed up by a person.
   // Only for the same need (Codex P2): the claim's sentence must share the request's own content.
@@ -399,7 +412,7 @@ export function parseStoreDialogue(
   // No tool confirms payments: the AI never says money was received or a payment went through (C: payment screenshots).
   if (claimsPaymentConfirmed(text)) throw Error("OPERATION_CLAIM");
   // Being handed to a person is its own kind of action: a recorded need or a manager notice does not back it.
-  if (HANDOVER_CLAIM.test(text) && !sources.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
+  if (HANDOVER_CLAIM.test(text) && !toolResults.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
   if (claimsMemorySaved(text) && !toolSucceeded(sources, "remember_preference", "saved")) throw Error("OPERATION_CLAIM");
   if (MEMORY_DELETED_CLAIM.test(text) && !toolSucceeded(sources, "forget_memory", "deleted")) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };
