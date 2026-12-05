@@ -1,6 +1,6 @@
 import "server-only";
 import { prisma } from "@/lib/db";
-import { dayRange, todayRange } from "@/lib/date-utils";
+import { dayRange, todayRange, toLocalDateStr } from "@/lib/date-utils";
 import { estimateBrandAiMicros } from "@/server/services/brand-ai-pricing";
 import { brandAiUnsentReason, type BrandAiUnsentReason } from "./brand-ai-failure-reasons";
 
@@ -184,13 +184,16 @@ export async function getBrandAiUnsent(startDate: string, endDate: string, datab
 }
 export type BrandAiUnsent = Awaited<ReturnType<typeof getBrandAiUnsent>>;
 
-/** Store AI trial usage per store (HQ only). Separate from the brand LINE log. */
+/**
+ * Store AI usage per store and channel (HQ only), separate from the brand LINE log: the model and reasoning level each
+ * turn used, cache reads and writes, and the list-price estimate (cache reads and writes priced as billed).
+ */
 export async function getStoreAiTrialUsage(startDate: string, endDate: string, database = prisma) {
   const start = dayRange(startDate).start;
   const end = dayRange(endDate).end;
-  const rows = await database.$queryRaw<{ store: string; channel: string; model: string | null; turns: bigint; calls: bigint; input_tokens: bigint | null; output_tokens: bigint | null;
-    cached: bigint | null; write30m: bigint | null; write12h: bigint | null }[]>`
-    SELECT s.name AS store, l.channel, l.model, count(*) AS turns,
+  const rows = await database.$queryRaw<{ store_id: string; store: string; channel: string; model: string | null; reasoning: string | null; turns: bigint; calls: bigint;
+    input_tokens: bigint | null; output_tokens: bigint | null; cached: bigint | null; write30m: bigint | null; write12h: bigint | null }[]>`
+    SELECT s.id AS store_id, s.name AS store, l.channel, l.model, l.diagnostics->>'reasoning' AS reasoning, count(*) AS turns,
            -- Paid requests include tool follow-ups; older rows only have attempts.
            sum(COALESCE((l.diagnostics->>'requests')::int, l.attempts)) AS calls,
            sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens,
@@ -198,16 +201,51 @@ export async function getStoreAiTrialUsage(startDate: string, endDate: string, d
            sum((l.diagnostics->'cache'->>'write12h')::bigint) AS write12h
     FROM "StoreAiTrialLog" l JOIN "Store" s ON s.id = l."storeId"
     WHERE l."createdAt" >= ${start}::timestamptz AND l."createdAt" <= ${end}::timestamptz
-    GROUP BY 1, 2, 3`;
-  const byStore = new Map<string, { store: string; channel: string; turns: number; calls: number; inputTokens: number; outputTokens: number; estimatedMicros: number }>();
+    GROUP BY 1, 2, 3, 4, 5`;
+  // Keyed by store id: store names are not unique; the name is only the label.
+  type Item = { storeId: string; store: string; channel: string; models: string[]; turns: number; calls: number; inputTokens: number; outputTokens: number;
+    cachedTokens: number; cacheWriteTokens: number; estimatedMicros: number };
+  const byStore = new Map<string, Item>();
   for (const row of rows) {
-    const key = `${row.store}\0${row.channel}`;
-    const item = byStore.get(key) ?? { store: row.store, channel: row.channel, turns: 0, calls: 0, inputTokens: 0, outputTokens: 0, estimatedMicros: 0 };
+    const key = `${row.store_id}\0${row.channel}`;
+    const item = byStore.get(key) ?? { storeId: row.store_id, store: row.store, channel: row.channel, models: [], turns: 0, calls: 0, inputTokens: 0, outputTokens: 0,
+      cachedTokens: 0, cacheWriteTokens: 0, estimatedMicros: 0 };
+    const model = `${row.model ?? "未記錄"}${row.reasoning ? `（${row.reasoning}）` : ""}`;
+    if (!item.models.includes(model)) item.models.push(model);
     item.turns += n(row.turns); item.calls += n(row.calls);
     item.inputTokens += n(row.input_tokens); item.outputTokens += n(row.output_tokens);
+    item.cachedTokens += n(row.cached); item.cacheWriteTokens += n(row.write30m) + n(row.write12h);
     item.estimatedMicros += (row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens), cacheOf(row))) || 0;
     byStore.set(key, item);
   }
   return [...byStore.values()].sort((a, b) => b.estimatedMicros - a.estimatedMicros);
 }
+
+/**
+ * Each store's store AI spend today (Taiwan day, every channel) against the per-store daily cap the store AI enforces
+ * (aiOperatingPolicy().storeDailyCostMicros): finished turns at list price, cache included. The cap itself also reserves
+ * turns still in flight at the worst case, so a store can stop a little before this number reaches the cap.
+ */
+export async function getStoreAiDailyBudget(database = prisma, now = new Date()) {
+  const today = dayRange(toLocalDateStr(now));
+  const rows = await database.$queryRaw<{ store_id: string; store: string; model: string | null; input_tokens: bigint | null; output_tokens: bigint | null;
+    cached: bigint | null; write30m: bigint | null; write12h: bigint | null }[]>`
+    SELECT s.id AS store_id, s.name AS store, l.model, sum(l."inputTokens") AS input_tokens, sum(l."outputTokens") AS output_tokens,
+           sum((l.diagnostics->'cache'->>'cached')::bigint) AS cached, sum((l.diagnostics->'cache'->>'write30m')::bigint) AS write30m,
+           sum((l.diagnostics->'cache'->>'write12h')::bigint) AS write12h
+    FROM "StoreAiTrialLog" l JOIN "Store" s ON s.id = l."storeId"
+    WHERE l."createdAt" >= ${today.start}::timestamptz AND l."createdAt" <= ${today.end}::timestamptz AND l.outcome <> 'PENDING'
+    GROUP BY 1, 2, 3`;
+  // Per store id, as the cap is enforced (store names are not unique).
+  const spent = new Map<string, { storeId: string; store: string; micros: number }>();
+  for (const row of rows) {
+    const item = spent.get(row.store_id) ?? { storeId: row.store_id, store: row.store, micros: 0 };
+    item.micros += (row.model && estimateBrandAiMicros(row.model, n(row.input_tokens), n(row.output_tokens), cacheOf(row))) || 0;
+    spent.set(row.store_id, item);
+  }
+  const { aiOperatingPolicy } = await import("@/server/services/ai-operating-policy");
+  return { limitMicros: aiOperatingPolicy().storeDailyCostMicros,
+    stores: [...spent.values()].sort((a, b) => b.micros - a.micros) };
+}
+export type StoreAiDailyBudget = Awaited<ReturnType<typeof getStoreAiDailyBudget>>;
 export type StoreAiTrialUsage = Awaited<ReturnType<typeof getStoreAiTrialUsage>>;

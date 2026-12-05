@@ -3,7 +3,7 @@ import { PageShell, KpiStrip } from "@/components/desktop";
 import { ReminderSettingRow, ReminderSettingsList } from "@/components/admin/reminder-settings-list";
 import { formatTWDateTime } from "@/lib/date-utils";
 import type { BrandAiDeploymentStatus, BrandAiServiceState } from "@/server/services/brand-ai-control";
-import type { BrandAiUnsent, BrandAiUsage, StoreAiTrialUsage } from "@/server/queries/brand-ai-usage";
+import type { BrandAiUnsent, BrandAiUsage, StoreAiDailyBudget, StoreAiTrialUsage } from "@/server/queries/brand-ai-usage";
 import { BRAND_AI_UNSENT_REASON_LABEL } from "@/server/queries/brand-ai-failure-reasons";
 import { BRAND_AI_USAGE_MAX_RANGE_DAYS } from "@/server/queries/brand-ai-limits";
 import { BrandAiSwitch } from "./brand-ai-switch";
@@ -32,10 +32,12 @@ export type BrandAiOverviewProps = {
   controlUpdatedAt: Date | null;
   audits: BrandAiAuditEntry[];
   storeTrials: StoreAiTrialUsage;
+  /** Today's store AI spend against the per-store daily cap; null when it could not be read. */
+  storeBudget?: StoreAiDailyBudget | null;
 };
 
 /** Presentation only; data, permissions and the HQ switch are resolved by the page. */
-export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, unsent, range, controlUpdatedAt, audits, storeTrials }: BrandAiOverviewProps) {
+export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, unsent, range, controlUpdatedAt, audits, storeTrials, storeBudget }: BrandAiOverviewProps) {
   const custom = range.preset === "custom";
 
   return (
@@ -173,33 +175,46 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
                 </div>
               ) : null}
               <div className="min-w-0 overflow-x-auto">
-                <table className="w-full min-w-[480px]">
+                <table className="w-full min-w-[760px] [&_td:not(:last-child)]:pr-3 [&_th:not(:last-child)]:pr-3">
                   <caption className="py-1 text-left font-medium text-earth-900">門市 AI 用量</caption>
                   <thead>
-                    <tr className="border-b border-earth-200 text-left text-earth-500">
+                    <tr className="whitespace-nowrap border-b border-earth-200 text-left text-earth-500">
                       <th className="py-1.5 font-normal">門市</th>
                       <th className="py-1.5 font-normal">通路</th>
+                      <th className="py-1.5 font-normal">模型（推理）</th>
                       <th className="py-1.5 text-right font-normal">對話次數</th>
                       <th className="py-1.5 text-right font-normal">模型呼叫</th>
                       <th className="py-1.5 text-right font-normal">Input／Output</th>
+                      <th className="py-1.5 text-right font-normal">快取讀取／寫入</th>
                       <th className="py-1.5 text-right font-normal">預估費用</th>
                     </tr>
                   </thead>
                   <tbody>
                     {storeTrials.length ? storeTrials.map((row) => (
-                      <tr key={`${row.store}-${row.channel}`} className="border-b border-earth-100 last:border-0">
-                        <td className="py-1.5">{row.store}</td>
-                        <td className="py-1.5">{row.channel === "LINE" ? "官方 LINE" : "門市試聊"}</td>
+                      <tr key={`${row.storeId}-${row.channel}`} className="border-b border-earth-100 last:border-0">
+                        <td className="whitespace-nowrap py-1.5">{row.store}</td>
+                        <td className="whitespace-nowrap py-1.5">{row.channel === "LINE" ? "官方 LINE" : "門市試聊"}</td>
+                        <td className="py-1.5 break-words">{row.models.join("、")}</td>
                         <td className="py-1.5 text-right tabular-nums">{int(row.turns)}</td>
                         <td className="py-1.5 text-right tabular-nums">{int(row.calls)}</td>
                         <td className="py-1.5 text-right tabular-nums">{int(row.inputTokens)}／{int(row.outputTokens)}</td>
+                        <td className="py-1.5 text-right tabular-nums">{int(row.cachedTokens)}／{int(row.cacheWriteTokens)}<span className="block text-xs text-earth-500">讀取 {pct(row.cachedTokens, row.inputTokens)}</span></td>
                         <td className="py-1.5 text-right tabular-nums">{usd(row.estimatedMicros)}</td>
                       </tr>
                     )) : (
-                      <tr><td colSpan={6} className="py-1.5 text-earth-500">此期間沒有門市 AI 對話。</td></tr>
+                      <tr><td colSpan={8} className="py-1.5 text-earth-500">此期間沒有門市 AI 對話。</td></tr>
                     )}
                   </tbody>
                 </table>
+              </div>
+              <div aria-label="門市 AI 每日費用上限" className="min-w-0 rounded-lg border border-earth-100 px-3 py-2">
+                <p className="font-medium text-earth-900">今日門市 AI 費用{storeBudget ? `（每店每日上限 ${usd(storeBudget.limitMicros)}）` : ""}</p>
+                {!storeBudget ? <p className="text-earth-500">今日費用暫時無法取得。</p>
+                  : storeBudget.stores.length ? <ul className="mt-1 space-y-0.5">{storeBudget.stores.map((row) => (
+                    <li key={row.storeId} className="flex flex-wrap justify-between gap-x-3"><span className="min-w-0 break-words">{row.store}</span>
+                      <span className={`tabular-nums ${row.micros >= storeBudget.limitMicros * 0.8 ? "font-medium text-red-700" : ""}`}>{usd(row.micros)}（{pct(row.micros, storeBudget.limitMicros)}）</span></li>
+                  ))}</ul>
+                  : <p className="text-earth-500">今日尚無門市 AI 費用。</p>}
               </div>
               <div className="text-earth-500">
                 <p className="font-medium text-earth-700">統計定義</p>
@@ -208,6 +223,7 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
                   <li>回覆速度：成功回覆的中位數。預估費用依 OpenAI 官網牌價與實際 Token 計算，不是帳單。{usage.unpricedEvents ? `另有 ${int(usage.unpricedEvents)} 則未記錄模型，未計入。` : ""}</li>
                   <li>系統不保存顧客識別，不統計服務人數；也沒有「問題是否解決」的資料，暫不呈現解決率。</li>
                   <li>門市 AI（試聊與門市官方 LINE）用量另列，與品牌官方 LINE 分開計算，不占品牌每日上限。</li>
+                  <li>門市 AI 費用含快取讀取與寫入，依牌價估算，不是 OpenAI 帳單；每日上限每店各自計算（台灣日、所有通路），達 80% 以紅字標示，進行中的回合另以最高用量預留，故可能在略低於上限時暫停。</li>
                 </ul>
               </div>
             </div>

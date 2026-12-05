@@ -6,6 +6,7 @@ import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY } from "@/server/services/human-sup
 import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-notifications";
 import {recordDigitalManagerNotice} from "@/server/services/digital-manager-notices";
 import type { ReportTodo } from "@/server/services/store-manager-report";
+import { dailyDigestEventKey, dailyTodoCounts } from "@/server/services/daily-todo";
 
 export interface DailyActionDigestResult {
   storesScanned: number;
@@ -112,16 +113,13 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
   };
 
   for (const store of stores) {
-    const eventKey = `daily-action-digest:${store.id}:${todayTW}`;
+    const todoModule = store.industryModule === "COURSE" ? "course" as const : "steamfoot" as const;
+    const eventKey = dailyDigestEventKey(todoModule, store.id, todayTW);
     let claimId: string | null = null;
 
     try {
-      const courseTodos = store.industryModule === "COURSE"
-        ? await (await import("@/server/queries/course-manager-todos")).getCourseManagerTodoCounts(store.id, now)
-        : null;
-      const [pendingPaymentCount, incompleteServiceCount, waitingSupportCount, waitingSupportLeads] = await Promise.all([
-        courseTodos ? Promise.resolve(courseTodos.pendingPaymentCount) : prisma.transaction.count({ where: pendingPaymentWhere(store.id) }),
-        courseTodos ? Promise.resolve(courseTodos.incompleteServiceCount) : countYesterdayIncompleteServices(store.id, now),
+      const [counts, waitingSupportCount, waitingSupportLeads] = await Promise.all([
+        dailyTodoCounts(todoModule, store.id, now),
         prisma.digitalButlerLead.count({
           where: {
             storeId: store.id,
@@ -141,6 +139,7 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         }),
       ]);
 
+      const { pendingPayment: pendingPaymentCount, incompleteService: incompleteServiceCount } = counts;
       // AI 數位店長日報: its own notification and preference (default off), sent every day to recipients who turned it
       // on, independent of whether there are to-dos. A failure here never blocks the to-do digest.
       const waitingSupportDetails = waitingSupportLeads.map((lead) => ({ name: lead.customerDisplayName ?? lead.customerReference ?? "未辨識顧客", provider: lead.conversation.provider, lastMessageAt: lead.lastMessageAt }));

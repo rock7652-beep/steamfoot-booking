@@ -109,7 +109,12 @@ export async function readCourseReminderPanel(params: ReminderParams, expectedSt
  const lineHealthRequest = previewBlocked || !lineEnabled ? Promise.resolve(null) : timing.measure("line-health", () => getCurrentLineOfficialAccountStatus());
  async function readContent() {
  if(!lineEnabled)return {kind:"local" as const};
- if (active === "manager") return { kind: "manager" as const, recipients: await timing.measure("manager-data", listStoreLineNotificationRecipients) };
+ if (active === "manager") {
+   const [recipients, managerReport] = await Promise.all([timing.measure("manager-data", listStoreLineNotificationRecipients),
+     // AI 數位店長日報: offered where the store's AI is live (same gate as 蒸足); hidden otherwise.
+     import("@/server/services/store-manager-report").then((m) => m.storeManagerReportEnabled(storeId)).catch(() => false)]);
+   return { kind: "manager" as const, recipients, managerReport };
+ }
  if (active === "logs") return { kind: "logs" as const, logs: await timing.measure("log-data", () => listNotificationCenterLogs(params)) };
  if (active === "coach") {
         const [templates,teachers,logs] = await timing.measure("coach-data", () => Promise.all([
