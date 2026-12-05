@@ -297,6 +297,26 @@ it.skipIf(!enabled)("a first-trial request reads the member portal's trial times
   expect(none).toEqual({ error: "TRIAL_NOT_OFFERED", service: "肩頸舒壓" });
 });
 
+it.skipIf(!enabled)("plans leave used-up cards out and say when more plans exist than are listed", async () => {
+  await seed();
+  const card = (id: string, remaining: number, days: number) => beautyPrisma.beautyCard.create({ data: { id, storeId: STORE, customerId: "mem-a", memberIds: ["mem-a"],
+    planId: "plan-face", name: id, sessions: 5, remaining, listPrice: 1, paid: 1, allowShared: false, serviceIds: [`svc-face-${STORE}`], expiresAt: at(addTaiwanDuration(toLocalDateStr(), days, "DAY"), "23:59") } as never });
+  // Twelve used-up cards expiring first would otherwise fill the list and hide the member's usable 臉部 10 次 card.
+  for (let i = 0; i < 12; i++) await card(`used-${i}`, 0, 2 + i);
+  const t1 = vi.fn<typeof fetch>().mockImplementationOnce(call("get_my_beauty_plans", {}, "c1")).mockImplementationOnce(final("臉部 10 次可用。", ["tool-my-beauty-plans"]));
+  expect(await send("U-beauty", "我的方案", t1)).toBe("REPLIED");
+  const [first] = outputs(t1);
+  expect(first.plans.map((p: { plan: string }) => p.plan)).toEqual(["臉部 10 次"]);
+  expect(first).not.toHaveProperty("morePlans");
+  // More usable plans than the list holds: the earliest-expiring are listed and the rest is flagged, never presented as complete.
+  for (let i = 0; i < 11; i++) await card(`live-${i}`, 1, 2 + i);
+  const t2 = vi.fn<typeof fetch>().mockImplementationOnce(call("get_my_beauty_plans", {}, "c1")).mockImplementationOnce(final("方案很多。", ["tool-my-beauty-plans"]));
+  expect(await send("U-beauty", "我的方案", t2)).toBe("REPLIED");
+  const [second] = outputs(t2);
+  expect(second.plans).toHaveLength(10);
+  expect(second).toMatchObject({ morePlans: true, note: expect.stringContaining("會員專區") });
+});
+
 it.skipIf(!enabled)("another provider's LINE id, a mismatched membership or a closed member portal gets no member data", async () => {
   await seed();
   await prisma.customerIdentityLink.updateMany({ where: { customerId: "mem-a" }, data: { provider: "line" } });
