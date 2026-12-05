@@ -168,8 +168,8 @@ it.skipIf(!enabled)("a member verified by the store's own LINE login reads only 
     .mockImplementationOnce(final("您明天 14:00 有臉部保養，臉部 10 次可用 5 次。", ["tool-my-beauty-bookings", "tool-my-beauty-plans"]));
   const before = await beautyPrisma.beautyAppointment.findMany({ orderBy: { id: "asc" } });
   expect(await send("U-beauty", "我明天的預約？方案還剩幾次？明天 Amy 還有空嗎？", transport)).toBe("REPLIED");
-  expect(toolNames(transport)).toEqual(["book_appointment", "forget_memory", "get_beauty_available_times", "get_my_beauty_bookings", "get_my_beauty_plans",
-    "relay_customer_request", "remember_preference", "report_cannot_attend", "reschedule_booking"]);
+  expect(toolNames(transport)).toEqual(["book_appointment", "forget_memory", "get_beauty_available_times", "get_beauty_reschedule_times", "get_my_beauty_bookings",
+    "get_my_beauty_plans", "relay_customer_request", "remember_preference", "report_cannot_attend", "reschedule_booking"]);
   for (const tool of body(transport).tools as { name: string; parameters: { properties: object; required: string[] } }[])
     expect([tool.name, [...tool.parameters.required].sort()]).toEqual([tool.name, Object.keys(tool.parameters.properties).sort()]);
   const [bookings, plans, times] = outputs(transport);
@@ -378,4 +378,45 @@ it.skipIf(!enabled)("P4-2: several usable plans are offered to the member, and a
   expect(await send("U-beauty", "同一時間再幫我預約一次", again)).toBe("REPLIED");
   expect(outputs(again)[0]).toMatchObject({ executed: false, error: "BOOKING_REFUSED", reason: expect.any(String) });
   expect(await beautyPrisma.beautyAppointment.count({ where: { storeId: STORE, startsAt: at(D(3), "11:00"), status: "RESERVED" } })).toBe(1);
+});
+
+it.skipIf(!enabled)("P4-2: reschedule times leave the moved booking out, every usable plan counts, and an unpriced service needs a plan", async () => {
+  await seed();
+  await policy({ selfReschedule: true, cancelLeadMinutes: 60 });
+  const own = (await mine())[0]; // tomorrow 14:00–15:00 with Amy
+  // Moving 14:00 to 13:30 overlaps the booking itself: the new-booking lookup hides it, the move lookup (the portal's) does not.
+  const look = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_my_beauty_bookings", {}, "c0"))
+    .mockImplementationOnce(call("get_beauty_reschedule_times", { bookingId: own.id, date: tomorrow() }, "c1"))
+    .mockImplementationOnce(call("get_beauty_available_times", { date: tomorrow(), serviceName: "深層保濕臉部", technicianName: "Amy" }, "c2"))
+    .mockImplementationOnce(final("可以提早到 13:30。", ["tool-beauty-times"]));
+  expect(await send("U-beauty", "明天那個能提早半小時嗎", look)).toBe("REPLIED");
+  const [, moveTimes, newTimes] = outputs(look);
+  expect(moveTimes).toMatchObject({ bookingId: own.id, date: tomorrow(), availableTimes: expect.arrayContaining(["13:30"]) });
+  expect(newTimes.availableTimes).not.toContain("13:30");
+  // Closed self-reschedule: the move lookup is relayed like the move itself.
+  await policy({ selfReschedule: false });
+  const closed = vi.fn<typeof fetch>().mockImplementationOnce(call("get_my_beauty_bookings", {}, "c0"))
+    .mockImplementationOnce(call("get_beauty_reschedule_times", { bookingId: own.id, date: tomorrow() }, "c1")).mockImplementationOnce(final("改期需由門市處理。", ["store"]));
+  expect(await send("U-beauty", "明天那個能改嗎", closed)).toBe("REPLIED");
+  expect(outputs(closed)[1]).toMatchObject({ error: "SELF_SERVICE_CLOSED", relayNeeded: true });
+
+  // Twelve earlier-expiring plans with no sessions left: the usable one after them is still found and used.
+  for (let i = 0; i < 12; i++) await beautyPrisma.beautyCard.create({ data: { id: `card-used-${i}`, storeId: STORE, customerId: "mem-a", memberIds: ["mem-a"], planId: "plan-face",
+    name: `用完方案 ${i}`, sessions: 1, remaining: 0, listPrice: 1000, paid: 1000, allowShared: false, serviceIds: [`svc-face-${STORE}`], expiresAt: at(D(20), "23:59") } as never });
+  const book = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { date: D(3), time: "11:00", serviceName: "深層保濕臉部", technicianName: "Amy", planId: "card-a", confirm: true }, "c1"))
+    .mockImplementationOnce(final("已預約。", ["tool-booking-change"]));
+  expect(await send("U-beauty", "三天後十一點找 Amy 做臉", book)).toBe("REPLIED");
+  expect(outputs(book)[0]).toMatchObject({ executed: true, plan: "臉部 10 次" });
+
+  // Charge rules: no single-session price and no usable plan left -> relayed, never booked as a NT$ price.
+  await beautyPrisma.beautyService.update({ where: { id: `svc-face-${STORE}` }, data: { singlePriceConfigured: false } });
+  await beautyPrisma.beautyCard.update({ where: { id: "card-a" }, data: { remaining: 2 } }); // two held by reserved bookings
+  const unpriced = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("book_appointment", { date: D(5), time: "11:00", serviceName: "深層保濕臉部", technicianName: null, planId: null, confirm: true }, "c1"))
+    .mockImplementationOnce(final("此服務需使用方案，已轉達門市。", ["store"]));
+  expect(await send("U-beauty", "五天後十一點做臉", unpriced)).toBe("REPLIED");
+  expect(outputs(unpriced)[0]).toMatchObject({ executed: false, error: "PLAN_REQUIRED", relayNeeded: true });
+  expect(await beautyPrisma.beautyAppointment.count({ where: { storeId: STORE, startsAt: at(D(5), "11:00") } })).toBe(0);
 });
