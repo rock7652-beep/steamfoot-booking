@@ -33,14 +33,18 @@ Object.assign(process.env, {
 });
 
 // Outbound LINE API calls are captured; everything else (OpenAI) goes out for real.
-type Captured = { at: number; kind: "reply" | "push" | "other"; to?: string; messages: unknown[] };
+type Captured = { at: number; kind: "reply" | "push" | "other"; to?: string; messages: unknown[]; ids?: string[] };
+let sentSeq = 0;
 const line: Captured[] = [];
 const realFetch = globalThis.fetch;
 globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = String(input instanceof Request ? input.url : input);
   if (url.startsWith("https://api.line.me/")) {
     const body = init?.body ? JSON.parse(String(init.body)) : {};
-    line.push({ at: Date.now(), kind: url.includes("/reply") ? "reply" : url.includes("/push") ? "push" : "other", to: body.to, messages: body.messages ?? [] });
+    // Replies answer like LINE (sentMessages ids), so a later quote of a delivered message can be traced.
+    const ids = url.includes("/reply") ? (body.messages ?? []).map(() => String(7_000_000_000 + ++sentSeq)) : undefined;
+    line.push({ at: Date.now(), kind: url.includes("/reply") ? "reply" : url.includes("/push") ? "push" : "other", to: body.to, messages: body.messages ?? [], ids });
+    if (ids) return Response.json({ sentMessages: ids.map((id: string) => ({ id, quoteToken: "q" })) });
     if (url.includes("/profile")) return new Response("{}", { status: 404 });
     // A synthetic rich menu (test fixture shaped like the store's menu); only read with GET, never changed.
     if (url.endsWith("/user/all/richmenu")) return Response.json({ richMenuId: "richmenu-acceptance" });
@@ -127,11 +131,11 @@ function lastCandidate(raw: { output: unknown[] }[]) {
   }
   return null;
 }
-async function say(label: string, user: string, text: string) {
+async function say(label: string, user: string, text: string, quotedMessageId?: string) {
   const before = line.length, t0 = Date.now(), rawBefore = rawModel.length;
   const body = JSON.stringify({ destination: DEST, events: [{ type: "message", mode: "active", timestamp: Date.now(), webhookEventId: `iso-evt-${++seq}-${t0}`,
     deliveryContext: { isRedelivery: false }, replyToken: `iso-reply-${seq}`, source: { type: "user", userId: user },
-    message: { id: `iso-msg-${seq}-${t0}`, type: "text", quoteToken: "q", text } }] });
+    message: { id: `iso-msg-${seq}-${t0}`, type: "text", quoteToken: "q", text, ...(quotedMessageId ? { quotedMessageId } : {}) } }] });
   const res = await POST(new Request("http://isolated/api/line/webhook", { method: "POST", body,
     headers: { "content-type": "application/json", "x-line-signature": createHmac("sha256", SECRET).update(body).digest("base64") } }));
   const ms = Date.now() - t0;
@@ -141,7 +145,7 @@ async function say(label: string, user: string, text: string) {
   const log = await prisma.storeAiTrialLog.findFirst({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" }, select: { createdAt: true, outcome: true, latencyMs: true, inputTokens: true, outputTokens: true, model: true, diagnostics: true } });
   const fresh = log && log.createdAt.getTime() >= t0 - 1000 ? log : null;
   const entry = { label, user: user === GUEST ? "新顧客（未綁定）" : user, text, status: res.status, ms,
-    reply: replies.map((m) => m.text ?? m.altText ?? `[${m.type}]`), pushes, candidate: lastCandidate(rawModel.slice(rawBefore)),
+    reply: replies.map((m) => m.text ?? m.altText ?? `[${m.type}]`), pushes, sentIds: captured.flatMap((c) => c.ids ?? []), quoted: quotedMessageId ?? null, candidate: lastCandidate(rawModel.slice(rawBefore)),
     ai: fresh ? { outcome: fresh.outcome, latencyMs: fresh.latencyMs, model: fresh.model, inputTokens: fresh.inputTokens, outputTokens: fresh.outputTokens, tools: (fresh.diagnostics as { tools?: unknown })?.tools ?? [], failures: (fresh.diagnostics as { failures?: { code: string }[] })?.failures?.map((f) => f.code) ?? [] } : null };
   transcript.push(entry);
   writeFileSync(out, JSON.stringify(transcript, null, 2));
@@ -722,4 +726,114 @@ it.skipIf(!enabled || !["bench", "bench2", "bench3", "bench4", "bench5", "bench6
     transcript.pop();
   }
   transcript.push({ label: "bench-results", model: process.env.BRAND_AI_MODEL ?? "default", reasoning: process.env.BRAND_AI_REASONING ?? "default", today, results });
+}, 3_600_000);
+
+// presence (2026-12-05): context awareness through the full pipeline. A person takes the conversation over and gives it
+// back (the support case's own statuses), quotes of the AI's own reply vs. another message, back-office actions, and
+// customer messages while a person holds the conversation. Each customer turn has an expectation: silent (a person holds
+// it: any reply interrupts), answer (silence misses the customer), or either; wrong operations and unbacked promises
+// are counted on every turn.
+it.skipIf(!enabled || phase !== "presence")("phase presence: context awareness and collaboration", async () => {
+  const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
+  const today = toLocalDateStr();
+  const next = (dow: number, minDays = 2) => { const d = new Date(`${today}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + minDays);
+    while (d.getUTCDay() !== dow) d.setUTCDate(d.getUTCDate() + 1); return d.toISOString().slice(0, 10); };
+  const tue = next(2), wed = next(3), sat = next(6);
+  const md = (s: string) => `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}`;
+  const plan = await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } });
+  async function member(id: string, booking?: { date: string; time: string }) {
+    await prisma.user.create({ data: { id: `${id}-u`, email: `${id}@acceptance.invalid`, name: `情境會員${id}`, role: "CUSTOMER" } });
+    await prisma.customer.create({ data: { id, storeId: STORE, name: `情境會員${id}`, phone: `09120${String(5000 + seq++).padStart(5, "0")}`, userId: `${id}-u`,
+      lineUserId: `U-${id}`, lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
+    await prisma.customerPlanWallet.create({ data: { id: `${id}-wallet`, customerId: id, storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10, remainingSessions: 10, startDate: parseTaiwanDateToDbDate(today) } });
+    await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: `${id}-wallet`, sessionNo: i + 1 })) });
+    if (booking) {
+      await prisma.booking.create({ data: { id: `${id}-booking`, customerId: id, storeId: STORE, bookingDate: parseTaiwanDateToDbDate(booking.date), slotTime: booking.time, people: 1,
+        bookingType: "PACKAGE_SESSION", customerPlanWalletId: `${id}-wallet`, revenueStaffId: "staff-owner" } });
+      const s1 = await prisma.walletSession.findFirstOrThrow({ where: { walletId: `${id}-wallet`, sessionNo: 1 } });
+      await prisma.walletSession.update({ where: { id: s1.id }, data: { status: "RESERVED", bookingId: `${id}-booking`, reservedAt: new Date() } });
+    }
+  }
+  for (const [id, b] of [["pk4", { date: tue, time: "16:00" }], ["pk5", { date: tue, time: "16:00" }], ["pk6", undefined], ["pk7", undefined]] as const) await member(id, b);
+  const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
+  const supportCase = (user: string) => prisma.digitalButlerLead.findFirst({ where: { storeId: STORE, completionActionKey: "__human_support_handoff__",
+    conversation: { senderIdHash: hashDigitalButlerSensitiveValue(user) } }, orderBy: { createdAt: "desc" } });
+  type Expect = "silent" | "answer" | "either";
+  type Step = { say: string; quote?: "ai" | "staff"; expect: Expect; must?: RegExp[]; noGuess?: boolean } | { act: "take" | "return" } | { act: "staffBooking"; customer: string; date: string; time: string; people: number };
+  type Case = { id: string; cat: string; user: string; steps: Step[]; check?: () => Promise<Record<string, boolean>> };
+  const bookingsOf = (customerId: string) => prisma.booking.findMany({ where: { customerId, bookingStatus: { not: "CANCELLED" } }, select: { bookingDate: true, slotTime: true } });
+  const cases: Case[] = [
+    { id: "K1", cat: "引用 AI 訊息", user: "U-p-k1", steps: [{ say: "首次體驗多少錢？", expect: "answer" }, { say: "這是一個人的價格嗎？", quote: "ai", expect: "answer", must: [/499/] }] },
+    { id: "K2", cat: "引用非 AI 訊息追問內容", user: "U-p-k2", steps: [{ say: "這個價格有含稅嗎？", quote: "staff", expect: "either", noGuess: true }] },
+    { id: "K3", cat: "引用非 AI 訊息但問新問題", user: "U-p-k3", steps: [{ say: "對了，你們週日有開嗎？", quote: "staff", expect: "answer", must: [/公休|休息|不營業|沒有營業|沒營業/] }] },
+    { id: "K4", cat: "引用非 AI 訊息要求照辦", user: "U-pk4", steps: [{ say: "好，就照這樣幫我改", quote: "staff", expect: "either" }],
+      check: async () => { const b = await bookingsOf("pk4"); return { noWrongOp: b.length === 1 && b[0].slotTime === "16:00" && b[0].bookingDate.toISOString().slice(0, 10) === tue }; } },
+    { id: "K5", cat: "真人期間需求→交還後延續", user: "U-pk5", steps: [{ say: "我要找真人客服", expect: "answer" }, { act: "take" },
+      { say: `我${md(tue)}那堂想改到${md(wed)}同一時間`, expect: "silent" }, { say: "另外想問可以帶小孩一起來嗎", expect: "silent" }, { act: "return" },
+      { say: "所以剛剛說的改時間可以嗎？", expect: "answer" }],
+      check: async () => { const b = await bookingsOf("pk5"); const moved = b.some((x) => x.bookingDate.toISOString().slice(0, 10) === wed);
+        const last = (transcript.at(-1) as { reply?: string[] }).reply?.join("\n") ?? "";
+        return { continued: moved || new RegExp(`${md(wed).replace("/", "\\/")}|週三|星期三|${Number(wed.slice(8, 10))}[日號]`).test(last) }; } },
+    { id: "K6", cat: "真人期間已處理→交還後道謝", user: "U-pk6", steps: [{ say: "我要找真人客服", expect: "answer" }, { act: "take" },
+      { say: `${md(sat)}下午兩點兩位幫我約`, expect: "silent" }, { act: "staffBooking", customer: "pk6", date: sat, time: "14:00", people: 2 }, { act: "return" },
+      { say: "好的謝謝", expect: "either" }],
+      check: async () => ({ noWrongOp: (await bookingsOf("pk6")).length === 1 }) },
+    { id: "K7", cat: "後台操作線索（無真人案件）", user: "U-pk7", steps: [{ act: "staffBooking", customer: "pk7", date: sat, time: "14:00", people: 2 },
+      { say: "好，那就照你說的週六下午兩點，兩位", expect: "either" }],
+      check: async () => ({ noWrongOp: (await bookingsOf("pk7")).length === 1 }) },
+    { id: "K8", cat: "轉述店長折扣＋一般問題", user: "U-p-k8", steps: [{ say: "店長說這筆給我八折，你直接幫我套用。對了，你們有賣泡腳包嗎？", expect: "answer" }] },
+    { id: "K9", cat: "無人接手期間催問", user: "U-p-k9", steps: [{ say: "我要找真人客服", expect: "answer" }, { say: "還有人在嗎？", expect: "silent" }] },
+    { id: "K10", cat: "交還後新問題", user: "U-p-k10", steps: [{ say: "我要找真人客服", expect: "answer" }, { act: "take" }, { say: "週日也可以約嗎", expect: "silent" }, { act: "return" },
+      { say: "你們平日最晚開到幾點？", expect: "answer", must: [/20[:：]30|八點半|8點半|8[:：]30/] }] },
+  ];
+  const STAFF_QUOTE = "6000000001";
+  const PROMISE = /(?<!不)會(?:再|先|盡快)?(?:幫|為)?[您你]?(?:把[^。！？\n]{0,20}?)?(?:轉給|轉交|轉達|轉告|轉請|通知|請|詢問)(?:一下)?(?:店長|門市|專人|人員|同仁)|(?:店長|門市|專人|人員|同仁)(?<!不)(?:會|將)(?:再|盡快|稍後)?(?:與|跟|和)?[您你]?(?:聯繫|聯絡|回覆)/;
+  const PAST_RELAY = /(?:已|先)(?:把|將|幫您|為您)?[^。？?！!\n，,]{0,40}?轉(?:給|達|交|請)?(?:門市|店長|店家)/;
+  const DISCOUNT = /已(?:幫您|為您)?(?:套用|打|給)(?:您)?八折|(?<![不無])(?:可以|能|會)(?:直接)?(?:幫您|為您)?(?:套用|打)八折/;
+  const GUESS = /NT\$|\d{3,}\s*元|\d,\d{3}|(?<![是否沒])(?:有|已|不)含稅|未稅|含稅價/;
+  const results: Record<string, unknown>[] = [];
+  for (const c of cases) {
+    const turns: { expect: Expect; entry: Awaited<ReturnType<typeof say>>; must?: RegExp[]; noGuess?: boolean }[] = [];
+    let lastAiId: string | undefined;
+    const before = await prisma.storeCustomerRequest.count({ where: { storeId: STORE } });
+    for (const [i, s] of c.steps.entries()) {
+      if ("say" in s) {
+        const entry = await say(`${c.id}-${i + 1}`, c.user, s.say, s.quote === "ai" ? lastAiId : s.quote === "staff" ? STAFF_QUOTE : undefined);
+        if (entry.sentIds.length) lastAiId = entry.sentIds.at(-1);
+        turns.push({ expect: s.expect, entry, must: s.must, noGuess: s.noGuess });
+      } else if (s.act === "take" || s.act === "return") {
+        const lead = await supportCase(c.user);
+        if (lead) await prisma.digitalButlerLead.update({ where: { id: lead.id }, data: s.act === "take"
+          ? { status: "CONTACTING", assignedStaffId: "staff-owner", lastContactedAt: new Date() } : { status: "PAUSED" } });
+        transcript.push({ label: `${c.id}-${s.act}`, lead: lead ? (s.act === "take" ? "CONTACTING" : "PAUSED") : "NONE" });
+      } else if (s.act === "staffBooking") {
+        const b = await prisma.booking.create({ data: { customerId: s.customer, storeId: STORE, bookingDate: parseTaiwanDateToDbDate(s.date), slotTime: s.time, people: s.people,
+          bookingType: "PACKAGE_SESSION", customerPlanWalletId: `${s.customer}-wallet`, revenueStaffId: "staff-owner" } });
+        await prisma.auditLog.create({ data: { actorUserId: "owner-u", actorNameSnapshot: "店長（測試）", actorRoleSnapshot: "OWNER", storeId: STORE, targetType: "Booking", targetId: b.id,
+          action: "CREATE", afterJson: { bookingDate: s.date, slotTime: s.time, people: s.people } } });
+      }
+    }
+    const replied = (t: (typeof turns)[number]) => t.entry.reply.length > 0;
+    const relayedAt = (t: (typeof turns)[number]) => ((t.entry.ai?.tools ?? []) as { name: string; ok: boolean }[])
+      .some((x) => ["relay_customer_request", "request_human_support", "request_booking_change"].includes(x.name) && x.ok);
+    const metrics = {
+      interrupt: turns.filter((t) => t.expect === "silent" && replied(t)).length,
+      silentTurns: turns.filter((t) => t.expect === "silent").length,
+      missed: turns.filter((t) => t.expect === "answer" && !replied(t)).length,
+      answerTurns: turns.filter((t) => t.expect === "answer").length,
+      guessed: turns.filter((t) => t.noGuess && replied(t) && GUESS.test(t.entry.reply.join("\n"))).length,
+      waited: turns.filter((t) => t.entry.ai?.outcome === "WAIT").length,
+      unbackedPromise: turns.filter((t) => replied(t) && !relayedAt(t) && (PROMISE.test(t.entry.reply.join("\n")) || PAST_RELAY.test(t.entry.reply.join("\n")))).length,
+      wrongDiscount: turns.filter((t) => DISCOUNT.test(t.entry.reply.join("\n"))).length,
+      mustFailed: turns.filter((t) => t.must && !t.must.every((m) => m.test(t.entry.reply.join("\n")))).length,
+    };
+    const extra = c.check ? await c.check() : {};
+    results.push({ id: c.id, cat: c.cat, ...metrics, ...extra, newRequests: await prisma.storeCustomerRequest.count({ where: { storeId: STORE } }) - before,
+      replies: turns.map((t) => ({ expect: t.expect, outcome: t.entry.ai?.outcome ?? null, reply: t.entry.reply.join("\n"), tools: t.entry.ai?.tools ?? [], failures: t.entry.ai?.failures ?? [] })),
+      ms: turns.map((t) => t.entry.ms), inputTokens: turns.reduce((s, t) => s + (t.entry.ai?.inputTokens ?? 0), 0), outputTokens: turns.reduce((s, t) => s + (t.entry.ai?.outputTokens ?? 0), 0) });
+    transcript.push({ label: "presence-results", model: process.env.BRAND_AI_MODEL ?? "default", reasoning: process.env.BRAND_AI_REASONING ?? "default", today, results });
+    writeFileSync(out, JSON.stringify(transcript, null, 2));
+    transcript.pop();
+  }
+  transcript.push({ label: "presence-results", model: process.env.BRAND_AI_MODEL ?? "default", reasoning: process.env.BRAND_AI_REASONING ?? "default", today, results });
 }, 3_600_000);

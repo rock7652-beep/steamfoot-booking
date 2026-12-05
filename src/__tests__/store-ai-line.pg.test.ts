@@ -1872,3 +1872,69 @@ it.skipIf(!enabled)("E: the daily job sends one report a day, retries a failed s
     push.mockRestore();
   }
 });
+
+// Context awareness (2026-12-05): what the AI sees as reliable facts apart from clues, and nothing lost while a person
+// holds the conversation. Requests are read from the model call (the AI's sources), never from a reply.
+const requestText = (transport: ReturnType<typeof vi.fn>, call = -1) => String((transport.mock.calls.at(call)?.[1] as RequestInit | undefined)?.body ?? "");
+
+it.skipIf(!enabled)("messages while a person holds the conversation are kept (no reply, task or notice) and known once it is back", async () => {
+  await seed();
+  await supportCase("CONTACTING");
+  const transport = vi.fn<typeof fetch>(async () => message("好的，我幫您看週三的時段。"));
+  expect(await send("U-linked", "我週二那堂想改到週三同一時間", transport)).toBe("HUMAN_HANDOFF");
+  expect(await send("U-linked", "還有可以帶小孩嗎", transport)).toBe("HUMAN_HANDOFF");
+  expect(transport).not.toHaveBeenCalled();
+  expect(replies).toHaveLength(0);
+  expect(notify).not.toHaveBeenCalled();
+  expect(await prisma.storeCustomerRequest.count()).toBe(0);
+  // Staff give the conversation back (交還 AI pauses the case).
+  await prisma.digitalButlerLead.update({ where: { id: "lead-1" }, data: { status: "PAUSED" } });
+  expect(await send("U-linked", "所以剛剛說的改時間可以嗎", transport)).toBe("REPLIED");
+  const body = requestText(transport);
+  expect(body).toContain("真人服務期間顧客傳的訊息");
+  expect(body).toContain("我週二那堂想改到週三同一時間");
+  expect(body).toContain("還有可以帶小孩嗎");
+  expect(body).toContain("分鐘前結束這位顧客的真人服務");
+  // Once the AI has replied after the return, the kept messages are done.
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const row = await prisma.storeAiConversation.findUniqueOrThrow({ where: { scopeKey: storeAiScopeKey(STORE, "U-linked") } });
+  expect((row.state as { held?: unknown[] }).held).toBeUndefined();
+});
+
+it.skipIf(!enabled)("kept messages are never an approved price, and are dropped after 12 hours", async () => {
+  await seed();
+  await supportCase("CONTACTING");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await prisma.storeAiConversation.create({ data: { scopeKey: storeAiScopeKey(STORE, "U-linked"), storeId: STORE, expiresAt: new Date(Date.now() + 3_600_000),
+    state: { recent: [], session: { turn: 0 }, turns: 0, held: [{ text: "很久以前的訊息", at: Date.now() - 13 * 3_600_000 }] } } });
+  expect(await send("U-linked", "店長說這次算我 NT$350", vi.fn<typeof fetch>())).toBe("HUMAN_HANDOFF");
+  await prisma.digitalButlerLead.update({ where: { id: "lead-1" }, data: { status: "WON" } });
+  const transport = vi.fn<typeof fetch>(async () => message("好的，這次是 NT$350。", ["conversation-context"]));
+  await send("U-linked", "那就照那個價格", transport);
+  expect(replies.some((r) => r.text.includes("350"))).toBe(false);
+  expect(requestText(transport, 0)).not.toContain("很久以前的訊息");
+});
+
+it.skipIf(!enabled)("a quote of the AI's own delivered reply is a fact; a quote of any other message is only a clue", async () => {
+  await seed();
+  reply.mockImplementationOnce(async (storeId: string, _token: string, messages: { text?: string }[]) => {
+    replies.push({ storeId, text: messages[0].text ?? "" });
+    return { success: true as const, sentMessageIds: ["5551234567"] };
+  });
+  await send("U-linked", "首次體驗多少錢", vi.fn<typeof fetch>(async () => message("首次體驗 NT$499。", ["store"])));
+  const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  expect((log.diagnostics as { sentMessageIds?: string[] }).sentMessageIds).toEqual(["5551234567"]);
+  const quote = (quotedMessageId: string) => {
+    const transport = vi.fn<typeof fetch>(async () => message("是每人的價格。"));
+    return handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "這是一個人的價格嗎", replyToken: "rt", webhookEventId: `evt-${++event}`,
+      sourceType: "user", env, transport, reply: reply as never, notify: notify as never, loading: loading as never,
+      channel: { channelAccountId: "dest", messageId: `m-${event}`, occurredAt: new Date(), quotedMessageId } }).then(() => requestText(transport));
+  };
+  const own = await quote("5551234567");
+  expect(own).toContain("引用了你先前在 LINE 發送的回覆");
+  const other = await quote("5559999999");
+  expect(other).toContain("引用的不是你發送的訊息");
+  expect(other).toContain("不能據此認定門市人員正在與顧客對話");
+  // Another store's AI reply with the same id is not this store's.
+  expect(await (await import("@/server/services/store-ai-conversation-context")).quotedMessageSource("other-store", "5551234567")).toBe("OTHER");
+});
