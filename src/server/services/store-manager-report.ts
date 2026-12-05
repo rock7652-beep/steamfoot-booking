@@ -43,7 +43,7 @@ export type ReportTodo = { pendingPayment: number; incompleteService: number; wa
   support?: { name: string; since: string | null }[] };
 
 /** The industry whose own business services filled the report's numbers (wording follows it: 服務／出席, 預約／課堂). */
-export type ReportModule = "steamfoot" | "course";
+export type ReportModule = "steamfoot" | "course" | "beauty";
 export type StoreManagerReport = {
   /** Absent: 蒸足 (reports stored before other modules joined). */
   module?: ReportModule;
@@ -69,10 +69,10 @@ export type StoreManagerReport = {
   generatedAt?: string;
 };
 
-/** The module whose business data a store's report reads; null: the module has no report (美業 store AI is P4). */
+/** The module whose business data a store's report reads; null: the module has no report. */
 export async function storeReportModule(storeId: string): Promise<ReportModule | null> {
   const industry = await getStoreIndustryModule(storeId);
-  return industry === "steamfoot" ? "steamfoot" : industry === "course" ? "course" : null;
+  return industry === "steamfoot" || industry === "course" || industry === "beauty" ? industry : null;
 }
 
 /** Only stores whose store AI is live (the store manager is part of the AI product); others keep the digest as is.
@@ -81,7 +81,9 @@ export async function storeManagerReportEnabled(storeId: string, database = pris
   const reportModule = await storeReportModule(storeId);
   if (!reportModule) return false;
   if (!(await hasStoreFeature(storeId, FEATURES.AI_BUTLER))) return false;
-  if (reportModule === "course" && !(await hasStoreFeature(storeId, FEATURES.LINE_REMINDER))) return false;
+  if (reportModule !== "steamfoot" && !(await hasStoreFeature(storeId, FEATURES.LINE_REMINDER))) return false;
+  // 美業 (P4-3): the store AI serves only while the 美業 module is open for the store (as its LINE and settings do).
+  if (reportModule === "beauty" && !(await import("./store-ai-module").then((m) => m.storeAiModuleServing(storeId, "beauty")))) return false;
   return (await readAiButlerSettings(storeId, database)).settings.enabled;
 }
 
@@ -135,9 +137,9 @@ export function unresolvedNeedOf(tools: unknown, image: boolean | null): Unresol
   const names = new Set(Array.isArray(tools) ? tools.map((t) => (t && typeof t === "object" ? String((t as { name?: unknown }).name ?? "") : "")) : []);
   const any = (...n: string[]) => n.some((x) => names.has(x));
   if (any("request_human_support")) return "support";
-  if (any("reschedule_booking", "cancel_booking", "request_booking_change", "get_my_bookings", "get_my_course_bookings")) return "change";
-  if (any("book_appointment", "get_available_slots", "get_course_schedule")) return "booking";
-  if (any("get_my_entitlements", "get_my_course_balance")) return "plan";
+  if (any("reschedule_booking", "cancel_booking", "request_booking_change", "get_my_bookings", "get_my_course_bookings", "get_my_beauty_bookings")) return "change";
+  if (any("book_appointment", "get_available_slots", "get_course_schedule", "get_beauty_available_times")) return "booking";
+  if (any("get_my_entitlements", "get_my_course_balance", "get_my_beauty_plans")) return "plan";
   if (any("relay_customer_request")) return "relay";
   if (any("get_store_knowledge")) return "info";
   return image ? "image" : "unknown";
@@ -219,6 +221,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const [metrics, openRequests, closedYesterday, ai, completedRows, unresolved] = await Promise.all([
     reportModule === "course"
       ? import("./course-manager-report-metrics").then((m) => m.courseReportMetrics(storeId, dates, safe))
+      : reportModule === "beauty"
+      ? import("./beauty-manager-report-metrics").then((m) => m.beautyReportMetrics(storeId, dates, safe))
       : steamfootReportMetrics(storeId, dates, safe, database),
     // Every open request is counted in the database (Codex P2); only the listed few are read, oldest first per status.
     safe("requests", () => Promise.all([
@@ -337,18 +341,20 @@ export async function staffReportView(storeId: string, staff: { id: string | nul
   check: typeof checkPermission = checkPermission): Promise<ReportView> {
   const role = staff.role;
   const can = async (code: PermissionCode) => { try { return await check(role, staff.id, code); } catch { return false; } };
-  const course = (await storeReportModule(storeId).catch(() => null)) === "course";
+  // 課程與美業的方案快到期 come from their 顧客關懷 card, so they follow its visibility (not 蒸足 wallets).
+  const reportModule = await storeReportModule(storeId).catch(() => null);
+  const care = reportModule === "course" || reportModule === "beauty";
   const [transactions, bookings, wallets, settings, txFeature, planFeature] = await Promise.all([
-    can("transaction.read"), can("booking.read"), course ? courseCarePlansVisible(storeId, staff, can) : can("wallet.read"), can("business_hours.manage"),
+    can("transaction.read"), can("booking.read"), care ? carePlansVisible(storeId, staff, can) : can("wallet.read"), can("business_hours.manage"),
     hasStoreFeature(storeId, FEATURES.TRANSACTION_MANAGEMENT).catch(() => false),
-    course ? Promise.resolve(true) : hasStoreFeature(storeId, FEATURES.PLAN_MANAGEMENT).catch(() => false),
+    care ? Promise.resolve(true) : hasStoreFeature(storeId, FEATURES.PLAN_MANAGEMENT).catch(() => false),
   ]);
   return { revenue: (role === "OWNER" || role === "ADMIN") && transactions && txFeature, bookings, plans: wallets && planFeature, ai: settings, payments: transactions };
 }
 
-/** A course store's 方案快到期 is the course home's 顧客關懷 count: customer.read with 顧客經營 enabled, for someone who
- * sees every customer (a staff member limited to assigned customers would otherwise learn the store-wide count). */
-async function courseCarePlansVisible(storeId: string, staff: { id: string | null; role: UserRole }, can: (code: PermissionCode) => Promise<boolean>) {
+/** A course or 美業 store's 方案快到期 is its 顧客關懷 count: customer.read with 顧客經營 enabled, for someone who sees
+ * every customer (a staff member limited to assigned customers would otherwise learn the store-wide count). */
+async function carePlansVisible(storeId: string, staff: { id: string | null; role: UserRole }, can: (code: PermissionCode) => Promise<boolean>) {
   const [customers, care] = await Promise.all([can("customer.read"),
     import("@/lib/feature-gate").then((m) => m.getStoreFeaturePresentation(storeId, FEATURES.CUSTOMER_CARE)).catch(() => "HIDDEN")]);
   if (!customers || care !== "ENABLED") return false;
@@ -580,7 +586,7 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
   else if (view.plans && r.expiringPlans.count && !r.expiringPlans.items?.length) {
     // A module without a per-member list (course): its count, and where the list is.
     sections.push([REPORT_SECTIONS.care, `・${r.expiringPlans.count} 位會員方案 ${r.expiringPlans.days ?? EXPIRING_PLAN_DAYS} 天內到期`,
-      `${NEXT_STEP}至顧客關懷查看名單，聯繫會員安排上課或續購`]);
+      `${NEXT_STEP}至顧客關懷查看名單，聯繫會員${r.module === "beauty" ? "安排服務" : "安排上課"}或續購`]);
   } else if (view.plans && r.expiringPlans.count) {
     const plans = r.expiringPlans.items ?? [];
     const list = r.expiringPlans.count > LIST_FULL ? plans.slice(0, LIST_SHOWN) : plans;

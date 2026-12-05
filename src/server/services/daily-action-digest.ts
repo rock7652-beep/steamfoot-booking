@@ -68,18 +68,19 @@ async function todoDetails(storeId: string, now: Date): Promise<Pick<ReportTodo,
  * the store sends one; it never stops the to-do digest, which still reaches everyone the report did not carry it to.
  * A failed send is retried once: the per-recipient log only resends the recipients that failed, with LINE's retry key.
  */
-async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date, todo: ReportTodo):
+export async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date, todo: ReportTodo,
+  /** 蒸足 lists who the to-dos are from its own records; other modules give the counts only. */ details = !todo.course):
   Promise<{ failed: boolean; eventKey: string | null }> {
   const eventKey = `store-manager-report:${storeId}:${today}`;
   try {
     const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
     if (!(await storeManagerReportEnabled(storeId))) return { failed: false, eventKey: null };
     // Who the to-dos are: a failed read keeps the digest's counts (the report then lists them by number).
-    const details = todo.course ? {} : await todoDetails(storeId, now).catch((error) => {
+    const listed = !details ? {} : await todoDetails(storeId, now).catch((error) => {
       console.error("[DailyActionDigest] to-do details unavailable", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
       return {};
     });
-    const report = await buildStoreManagerReport(storeId, now, undefined, { ...todo, ...details });
+    const report = await buildStoreManagerReport(storeId, now, undefined, { ...todo, ...listed });
     const failed = (d: Awaited<ReturnType<typeof notifyStoreManagerOnLine>>) => d.status === "failed" || (d.status === "sent" && d.failedCount > 0);
     // The per-recipient log (store, recipient, eventKey) keeps a re-run from sending the same day's report twice.
     let delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey, storeId, storeSlug, report });

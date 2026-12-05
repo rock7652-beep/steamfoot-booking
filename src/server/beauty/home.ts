@@ -30,6 +30,12 @@ export function beautyDailyHref(value: string) {
 export async function getBeautyHomeToday(storeId: string, date: string, now = new Date()) {
   const actor = await beautyManager("booking.read");
   if (actor.storeId !== storeId) throw new Error("無權讀取其他店家");
+  return beautyDayCounts(storeId, date, now);
+}
+
+/** One day's appointments as the 美業 home shows them (cancelled excluded). Trusted callers authorize the read
+ * (the home card above; AI 數位店長日報 by each recipient's own permissions). */
+export async function beautyDayCounts(storeId: string, date: string, now = new Date()) {
   const { start, end } = dayRange(date);
   const [row] = await beautyPrisma.$queryRaw<Array<{sessions:number;ended:number;bookings:number;attended:number;nextEnd:Date|null}>>`
     SELECT count(*)::int sessions,

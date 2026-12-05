@@ -91,8 +91,9 @@ async function seed(opts: { memberPortal?: boolean } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
   await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
-  for (const table of ["BeautyAppointment", "BeautyGroup", "BeautyCard", "BeautyPlan", "BeautyTechnician", "BeautyService", "BeautySetting", "CourseRoom"])
-    await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
+  // Every 美業 table (payments, commands and events written by earlier runs included) and the rooms.
+  const beautyTables = await prisma.$queryRaw<{ name: string }[]>`SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'Beauty%'`;
+  for (const table of [...beautyTables.map((t) => t.name), "CourseRoom"]) await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
   for (const id of [STORE, OTHER]) {
     await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "晶亮美學驗收店" : "其他美業店", industryModule: "BEAUTY", plan: "GROWTH" } });
     for (let day = 0; day < 7; day++) await prisma.businessHours.create({ data: { storeId: id, dayOfWeek: day, isOpen: true, openTime: "10:00", closeTime: "18:00", slotInterval: 30, defaultCapacity: 2 } });
@@ -349,4 +350,43 @@ it.skipIf(!enabled)("P4-2: several usable plans are offered to the member, and a
   expect(await send("U-beauty", "同一時間再幫我預約一次", again)).toBe("REPLIED");
   expect(outputs(again)[0]).toMatchObject({ executed: false, error: "BOOKING_REFUSED", reason: expect.any(String) });
   expect(await beautyPrisma.beautyAppointment.count({ where: { storeId: STORE, startsAt: at(D(3), "11:00"), status: "RESERVED" } })).toBe(1);
+});
+
+// ---------------------------------------------------------------- P4-3: AI 數位店長日報 from 美業 data
+it.skipIf(!enabled)("P4-3: the 美業 report reads net revenue, services, today's appointments and expiring plans from 美業 data, this store only", async () => {
+  await seed();
+  const today = toLocalDateStr(), yesterday = D(-1);
+  // Yesterday: one completed service, one cancelled; a sale and its partial refund, plus another store's sale.
+  const done = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: yesterday, time: "11:00", status: "COMPLETED", cardId: "card-a" });
+  await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: yesterday, time: "13:00", status: "CANCELLED" });
+  await appointment(OTHER, { customerId: "mem-x", person: "別店顧客", date: yesterday, time: "11:00", status: "COMPLETED" });
+  const sale = await beautyPrisma.beautyPayment.create({ data: { storeId: STORE, appointmentId: done, kind: "SALE", amount: 3000, method: "CASH", note: "", actorUserId: "mem-u",
+    createdAt: at(yesterday, "12:00") } });
+  await beautyPrisma.beautyPayment.create({ data: { storeId: STORE, appointmentId: done, originalPaymentId: sale.id, kind: "REFUND", amount: -1000, method: "CASH", note: "",
+    actorUserId: "mem-u", createdAt: at(yesterday, "15:00") } });
+  await beautyPrisma.beautyPayment.create({ data: { storeId: OTHER, kind: "SALE", amount: 9999, method: "CASH", note: "", actorUserId: "mem-u", createdAt: at(yesterday, "12:00") } });
+  await beautyPrisma.beautyPayment.create({ data: { storeId: STORE, kind: "SALE", amount: 777, method: "CASH", note: "", actorUserId: "mem-u", createdAt: at(today, "00:10") } });
+  // Today: two appointments, one cancelled (not counted).
+  await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: today, time: "23:00" });
+  await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: today, time: "23:00", technicianId: `tech-ben-${STORE}` });
+  await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: today, time: "22:00", status: "CANCELLED" });
+  // Expiring within 14 days with sessions left: card-b (mem-b) and a shared card (mem-a + mem-b): 2 members. Closed or used-up cards are not.
+  await beautyPrisma.beautyCard.update({ where: { id: "card-b" }, data: { expiresAt: at(D(5), "23:59") } });
+  const card = (id: string, memberIds: string[], data: Record<string, unknown> = {}) => beautyPrisma.beautyCard.create({ data: { id, storeId: STORE, customerId: memberIds[0], memberIds,
+    planId: "plan-face", name: id, sessions: 3, remaining: 2, listPrice: 1, paid: 1, allowShared: true, serviceIds: [], expiresAt: at(D(3), "23:59"), ...data } as never });
+  await card("shared", ["mem-a", "mem-b"]);
+  await card("closed", ["mem-x-a"], { closedAt: new Date() });
+  await card("used", ["mem-x-b"], { remaining: 0 });
+  await card("later", ["mem-x-c"], { expiresAt: at(D(20), "23:59") });
+  const { buildStoreManagerReport, formatStoreManagerReport, storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
+  const report = await buildStoreManagerReport(STORE, new Date());
+  expect(report).toMatchObject({ module: "beauty", yesterday: { revenue: 2000, visits: 1 }, today: { bookings: 2, people: 2 }, expiringPlans: { count: 2, days: 14 } });
+  const lines = formatStoreManagerReport(report, { revenue: true, bookings: true, plans: true, ai: true, payments: true });
+  expect(lines).toEqual(expect.arrayContaining(["營收 NT$2,000｜服務 1 人次", "預約 2 筆（2 人）", "・2 位會員方案 14 天內到期"]));
+  expect(lines.join("\n")).not.toMatch(/暫時無法取得|課堂|出席|公休/);
+  // Only where the store AI is live (HQ entitlement and the store's switch), as for every module.
+  expect(await storeManagerReportEnabled(STORE)).toBe(true);
+  expect(await storeManagerReportEnabled(OTHER)).toBe(false);
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
+  expect(await storeManagerReportEnabled(STORE)).toBe(false);
 });
