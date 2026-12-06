@@ -243,7 +243,8 @@ function sameProduct(summary: string, name: string) {
   const asked = compact(summary), sold = compact(name);
   if (!sold) return false;
   // Only where the request names it on its own (Codex P2): 「空中瑜伽10堂課卡」 is not 「瑜伽10堂課卡」.
-  for (let at = asked.indexOf(sold); at >= 0; at = asked.indexOf(sold, at + 1)) if (nameStart(asked, at)) return true;
+  // A qualifier after it is the product's too (Codex P2): 「瑜伽10堂早鳥方案」 is not a 「瑜伽10堂」 sale.
+  for (let at = asked.indexOf(sold); at >= 0; at = asked.indexOf(sold, at + 1)) if (nameStart(asked, at) && !qualifierAfter(asked, at + sold.length, sold)) return true;
   // 「買10堂」 is any 10堂 sale; 「臉部10次」 needs 臉部 too (「身體10次」 is another product).
   const counts = [...asked.matchAll(/\d+(?:堂|次|回|期|個月|週)/g)];
   return counts.length > 0 && counts.every((m) => {
@@ -252,10 +253,7 @@ function sameProduct(summary: string, name: string) {
     if (!sold.includes(m[0])) return false;
     // A qualifier after the count is the product's too (「10堂早鳥方案」 is not 「10堂一般方案」, Codex P2): what it names
     // beyond generic product words must be in the sale's name.
-    const after = (asked.slice(end + m[0].length).match(/^\p{Script=Han}+/u)?.[0] ?? "")
-      .replace(/(?:謝謝|感謝|麻煩|嗎|喔|哦|唷|呢|吧|啊|呀|囉|了)+$/u, "")
-      .replace(/課卡|課程|堂課|套票|票券|方案|會員|課|卡|的/g, "");
-    if (after && !sold.includes(after)) return false;
+    if (qualifierAfter(asked, end + m[0].length, sold)) return false;
     if (!qualifier) return true;
     // The qualifier's part the sale names, extended back as far as the sale's name goes, must start a name.
     const own = [...Array(qualifier.length - 1).keys()].map((i) => qualifier.length - i).find((n) => sold.includes(qualifier.slice(-n)));
@@ -264,6 +262,14 @@ function sameProduct(summary: string, name: string) {
     while (from > 0 && sold.includes(asked.slice(from - 1, end))) from--;
     return nameStart(asked, from);
   });
+}
+/** What the request names right after a product beyond generic words, when the sale's name lacks it (「早鳥」). */
+function qualifierAfter(asked: string, at: number, sold: string) {
+  const after = (asked.slice(at).match(/^\p{Script=Han}+/u)?.[0] ?? "")
+    .replace(/[和跟及與還以、一兩二三四五六七八九十各共每].*$/u, "")
+    .replace(/(?:謝謝|感謝|麻煩|嗎|喔|哦|唷|呢|吧|啊|呀|囉|了)+$/u, "")
+    .replace(/課卡|課程|堂課|套票|票券|方案|會員|費用|金額|款項|付款|繳費|購買|退款|課|卡|費|款|的/g, "");
+  return !!after && !sold.includes(after);
 }
 /** A name starts here: nothing before it, or what precedes is not part of another name (a verb, pronoun, count or punctuation). */
 function nameStart(text: string, at: number) {

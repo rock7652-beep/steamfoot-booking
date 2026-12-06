@@ -537,6 +537,8 @@ describe("Purchases and refunds: an overlapping shorter name is not the item (Co
         [{ kind, name: "瑜伽10堂一般方案", amount: 3000, at: after }], { purchases: true }).state).not.toBe("DONE");
       expect(requestProgress({ summary: `請${verb}瑜伽10堂早鳥方案 NT$3,000`, createdAt: at },
         [{ kind, name: "瑜伽10堂早鳥方案", amount: 3000, at: after }], { purchases: true }).state).toBe("DONE");
+      expect(requestProgress({ summary: `請${verb}瑜伽10堂早鳥方案 NT$3,000`, createdAt: at },
+        [{ kind, name: "瑜伽10堂", amount: 3000, at: after }], { purchases: true }).state).not.toBe("DONE");
       expect(requestProgress({ summary: `請${verb}瑜伽10堂方案 NT$3,000`, createdAt: at },
         [{ kind, name: "瑜伽10堂早鳥方案", amount: 3000, at: after }], { purchases: true }).state).toBe("DONE");
     }

@@ -182,6 +182,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
   // Longest first (Codex P2): a service inside a package name (「臉部護理」 in 「臉部護理10次課卡」) is never stripped before it.
   const known = [...new Set([...evidence.flatMap((e) => [...e.services, ...e.unbooked]), ...catalog])].sort((a, b) => b.length - a.length);
   const clauses = text.split(/(?<=[。！？!?\n，；;]|,(?!\d))/);
+  // Refund records consumed across the reply's claims (Codex P2): one refund never backs two claims naming a refund.
+  const refundPool = [...evidence];
   for (const [c, clause] of clauses.entries()) {
     const claims = [...clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))];
     for (const [i, match] of claims.entries()) {
@@ -262,7 +264,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
             });
             return Array.from({ length: count(part) }, () => part);
           });
-        const pool = [...evidence];
+        // A claim naming an amount or item is a specific refund and consumes its record; a bare 「已完成退款」 restates.
+        const pool = new RegExp(AMOUNT.source).test(whole) || namesInText(whole, known).length ? refundPool : [...evidence];
         // Every item as written (Codex P2): 「臉部護理10次課卡」 is a package, not the service 臉部護理, even when split per item.
         // A total stated for them all (「…，共三筆」, Codex P2) is exactly the refunds the claim names.
         const total = whole.match(/共\s*(\d+|[一兩二三四五六七八九十])\s*筆/);
