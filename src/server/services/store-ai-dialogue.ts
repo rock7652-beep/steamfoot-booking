@@ -154,8 +154,28 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
 }
 
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
-// A link ends at whitespace, a bracket, any non-ASCII character (「shop，頁面…」) or trailing sentence punctuation (M5 K3).
-const URL = /https?:\/\/[^\s)）」』\u0080-\uffff]*[^\s)）」』\u0080-\uffff.,;:!?]/g;
+// The whole link as written, Unicode included (a Unicode hostname is still a link that must be approved).
+const URL = /https?:\/\/[^\s)）」』]+/g;
+
+/**
+ * A link is approved when it appears in the corpus as written, or when it is an approved link followed directly by
+ * text that cannot change where it leads (M5 K3, Codex #1702):
+ * - only sentence punctuation (「…/shop。」), or
+ * - after a link that already has a path, any text that does not continue the URL (「…/shop，選好方案…」「…/shop。下一句」).
+ * 「。．｡」 right after a bare host would join the hostname (IDNA maps them to "."), so a host-only link takes only punctuation.
+ */
+export function storeAiLinkApproved(link: string, corpus: string): boolean {
+  if (corpus.includes(link)) return true;
+  for (const approved of corpus.match(URL) ?? []) {
+    if (!link.startsWith(approved) || link.length === approved.length) continue;
+    const tail = link.slice(approved.length);
+    if (/^[.,;:!?。，、；：！？]+$/.test(tail)) return true;
+    const hasPath = /^https?:\/\/[^/\s]+\/./.test(approved);
+    // After a path the host is fixed: any following text is fine unless it continues the URL (path, query, fragment).
+    if (hasPath && !/^[A-Za-z0-9/?#&=%_~+@-]/.test(tail)) return true;
+  }
+  return false;
+}
 // Digit boundaries: a date and time such as "2026-12-06 15:00" is not a phone number.
 const PHONE = /(?<![\d+])(?:\+?886[-\s]?|0)\d(?:[-\s]?\d){7,9}(?!\d)/g;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
@@ -384,7 +404,7 @@ export function parseStoreDialogue(
   // Messages kept while a person held the conversation are the customer's words too (conversation context).
   const corpus = sources.filter((s) => ![CUSTOMER_IMAGE_SOURCE_ID, STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID, STORE_AI_CONTEXT_SOURCE_ID].includes(s.id))
     .map((s) => s.text).join("\n");
-  for (const url of text.match(URL) ?? []) if (!corpus.includes(url)) throw Error("UNAPPROVED_URL");
+  for (const url of text.match(URL) ?? []) if (!storeAiLinkApproved(url, corpus)) throw Error("UNAPPROVED_URL");
   const approvedAmounts = amounts(corpus);
   const customerAmounts = amounts(customerStatements);
   const budgets = customerBudgets(customerStatements);

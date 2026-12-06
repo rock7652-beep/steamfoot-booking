@@ -155,9 +155,20 @@ describe("Evidence: an approved link followed directly by Chinese text (M5 K3)",
     expect(parse("請到購買頁https://www.example.test/s/a/liff/wallets/shop，選好方案後會顯示付款方式。", entries)).not.toBeNull();
     expect(parse("購買頁：https://www.example.test/s/a/liff/wallets/shop。", entries)).not.toBeNull();
     expect(parse("購買頁：https://www.example.test/s/a/liff/wallets/shop.", entries)).not.toBeNull();
+    expect(parse("購買頁：https://www.example.test/s/a/liff/wallets/shop。選好方案後會顯示付款方式。", entries)).not.toBeNull();
+    expect(() => parse("購買頁：https://www.example.test/s/a/liff/wallets/shop?x=1，", entries)).toThrow("UNAPPROVED_URL");
   });
   it("an unapproved or altered link is still refused", () => {
     expect(() => parse("購買頁：https://www.example.test/s/a/liff/wallets/shop/plan-10，", entries)).toThrow("UNAPPROVED_URL");
     expect(() => parse("購買頁：https://evil.example/s，", entries)).toThrow("UNAPPROVED_URL");
+  });
+  it("a Unicode hostname or a host extended through a full-width dot is refused (Codex #1702)", () => {
+    const map = [{ id: "store", title: "門市", url: "", text: "地圖：https://maps.app.goo.gl" }];
+    expect(() => parse("請看 https://例子.com 這裡", entries)).toThrow("UNAPPROVED_URL");
+    expect(() => parse("地圖：https://maps.app.goo.gl。attacker.test/abc", map)).toThrow("UNAPPROVED_URL");
+    expect(() => parse("地圖：https://maps.app.goo.gl．attacker.test", map)).toThrow("UNAPPROVED_URL");
+    expect(() => parse("地圖：https://maps.app.goo.gl導航", map)).toThrow("UNAPPROVED_URL");
+    // Sentence punctuation alone after a host-only link is fine.
+    expect(parse("地圖：https://maps.app.goo.gl。", map)).not.toBeNull();
   });
 });
