@@ -710,6 +710,10 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   // A companion added to the member's party completes it.
   const group = (await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: first } })).groupId;
   const party = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: first } });
+  // The member's own second service in the group is still one person (Codex P2).
+  const second = await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, createdAt: new Date() } as never });
+  expect(await progress(book)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00 1 位，需求為 2 位` });
+  await beautyPrisma.beautyAppointment.delete({ where: { id: second.id } });
   await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, customerId: null, personName: "同行朋友", createdAt: new Date() } as never });
   expect(await progress(book)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00 的預約（2 位）` });
   await beautyPrisma.beautyAppointment.update({ where: { id: toCancel }, data: { status: "CANCELLED" } });

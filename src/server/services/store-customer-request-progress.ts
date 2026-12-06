@@ -17,7 +17,8 @@ import { requestNeedStatedAt } from "./store-customer-request-evidence";
  */
 export type RequestProgressState = "DONE" | "PARTIAL" | "NONE" | "UNKNOWN";
 /** `evidence`: only what was executed (its targets back a reply's claim); the rest of `text` explains what is not. */
-export type RequestProgress = { state: RequestProgressState; text: string | null; intent?: RequestIntent; evidence?: string };
+export type RequestProgress = { state: RequestProgressState; text: string | null; intent?: RequestIntent; evidence?: string;
+  /** The operation the evidence shows when it is not the request's own (a reschedule half done is a new booking). */ evidenceIntent?: RequestIntent };
 export type RequestIntent = "BOOK" | "RESCHEDULE" | "CANCEL" | "PURCHASE" | "REFUND";
 export type RequestProgressModule = "steamfoot" | "course" | "beauty";
 
@@ -234,9 +235,10 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   if (intent === "BOOK") return { state: "DONE", text: done };
   // The original booking: only a date the request names can be checked; it must no longer be active.
   const old = requestOtherDates(request.summary, date, request.createdAt);
-  if (!old.length) return { state: "PARTIAL", text: `${done}；系統無法確認原預約是否已取消`, evidence: done };
+  // Half a move is a new booking, never 「已改期」 (Codex P2).
+  if (!old.length) return { state: "PARTIAL", text: `${done}；系統無法確認原預約是否已取消`, evidence: done, evidenceIntent: "BOOK" };
   const still = bookings.filter((b) => old.includes(b.date) && b.active && !after(b.createdAt, since));
-  return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => md(b.date)))].join("、")} 的預約仍有效`, evidence: done }
+  return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => md(b.date)))].join("、")} 的預約仍有效`, evidence: done, evidenceIntent: "BOOK" }
     : { state: "DONE", text: `${done}，原預約已不在` };
 }
 
@@ -263,7 +265,10 @@ export async function readMemberRecords(input: {
       input.purchases ? database.transaction.findMany({
         where: { storeId, customerId, createdAt: { gt: since }, status: "SUCCESS",
           transactionType: { in: ["TRIAL_PURCHASE", "SINGLE_PURCHASE", "PACKAGE_PURCHASE", "SUPPLEMENT", "REFUND"] } },
-        select: { transactionType: true, amount: true, createdAt: true, customerPlanWallet: { select: { plan: { select: { name: true } } } } },
+        select: { transactionType: true, amount: true, createdAt: true,
+          // A sale refunded since keeps its SUCCESS row (refundTransaction): its wallet is cancelled or carries the refund.
+          customerPlanWallet: { select: { status: true, plan: { select: { name: true } },
+            transactions: { where: { transactionType: "REFUND" }, select: { id: true }, take: 1 } } } },
         orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
       }) : [],
     ]);
@@ -272,6 +277,7 @@ export async function readMemberRecords(input: {
     for (const t of transactions) {
       const amount = Math.abs(Number(t.amount));
       if (t.transactionType === "REFUND") out.push({ kind: "REFUND", amount, at: t.createdAt });
+      else if (t.customerPlanWallet && (t.customerPlanWallet.status === "CANCELLED" || t.customerPlanWallet.transactions.length)) continue; // refunded (Codex P2)
       else out.push({ kind: "PURCHASE", name: t.customerPlanWallet?.plan?.name ?? (t.transactionType === "SUPPLEMENT" ? "補差額" : "單次消費"), amount, at: t.createdAt });
     }
     return out;
@@ -324,9 +330,13 @@ export async function readMemberRecords(input: {
     for (const s of services) out.push({ kind: "SERVICE", name: s.name });
   }
   // A party is everyone booked in the same group (the member and companions).
-  const groups = appointments.length ? await beautyPrisma.beautyAppointment.groupBy({ by: ["groupId"],
-    where: { storeId, groupId: { in: [...new Set(appointments.map((a) => a.groupId))] }, status: { in: ["RESERVED", "COMPLETED"] } }, _count: { _all: true } }) : [];
-  const party = new Map(groups.map((g) => [g.groupId, g._count._all]));
+  // Distinct people, not rows (Codex P2): one customer's several services in a group are one person.
+  const members = appointments.length ? await beautyPrisma.beautyAppointment.findMany({
+    where: { storeId, groupId: { in: [...new Set(appointments.map((a) => a.groupId))] }, status: { in: ["RESERVED", "COMPLETED"] } },
+    select: { groupId: true, customerId: true, personName: true }, take: 200 }) : [];
+  const people = new Map<string, Set<string>>();
+  for (const m of members) people.set(m.groupId, (people.get(m.groupId) ?? new Set()).add(m.customerId ? `c:${m.customerId}` : `n:${m.personName}`));
+  const party = new Map([...people].map(([g, set]) => [g, set.size]));
   const seenGroups = new Set<string>();
   for (const a of appointments) {
     const active = ["RESERVED", "COMPLETED"].includes(a.status);
@@ -408,7 +418,8 @@ export function progressActionLines(progress: Iterable<RequestProgress>) {
   for (const p of progress) {
     // Only the executed part (Codex P2): a partial result's unmet target never backs a claim.
     const executed = p.state === "DONE" ? p.text : p.state === "PARTIAL" ? p.evidence : null;
-    if (executed && p.intent) lines.push(`- 系統紀錄｜系統已執行｜${PROGRESS_LABELS[p.intent]}｜${executed.replace(/｜/g, " ")}`);
+    const intent = p.state === "PARTIAL" ? p.evidenceIntent ?? p.intent : p.intent;
+    if (executed && intent) lines.push(`- 系統紀錄｜系統已執行｜${PROGRESS_LABELS[intent]}｜${executed.replace(/｜/g, " ")}`);
   }
   return lines;
 }

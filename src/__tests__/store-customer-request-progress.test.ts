@@ -139,5 +139,9 @@ describe("M3 hints and evidence lines", () => {
     // Only the executed part of a partial result (Codex P2): the unmet 15:00 is never evidence.
     const partial = requestProgress({ summary: "想預約 12/04 15:00", preferredDate: "2026-12-04", createdAt: created }, [booking("2026-12-04", "14:00")], all);
     expect(progressActionLines([partial])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 的預約"]);
+    // Half a reschedule is a new booking, not a move (Codex P2).
+    const half = requestProgress({ summary: "把 12/10 的預約改到 12/12", preferredDate: "2026-12-12", createdAt: created },
+      [booking("2026-12-12", "16:00"), booking("2026-12-10", "10:00", { createdAt: later(-48), changedAt: later(-48) })], all);
+    expect(progressActionLines([half])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/12 16:00 的預約"]);
   });
 });
