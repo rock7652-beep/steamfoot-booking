@@ -166,6 +166,17 @@ describe("M3 request progress (four states)", () => {
     // A reschedule naming its booking in a clause of its own stays one operation.
     expect(requestIntents({ summary: "請把12/10 14:00的預約，改到12/12 16:00" })).toEqual(["RESCHEDULE"]);
     expect(requestIntents({ summary: "12/10的預約，請幫我改到12/12" })).toEqual(["RESCHEDULE"]);
+    // A booking beside a refund (Codex P2): the refunded service is not another booking.
+    const refundBook = { summary: "請退款晨間瑜伽 NT$3,000，並預約12/10 15:00肩頸按摩", preferredDate: "2026-12-10", createdAt: created };
+    const yogaBack: MemberRecord = { kind: "REFUND", amount: 3000, at: later(1), name: "晨間瑜伽" };
+    const massage = booking("2026-12-10", "15:00", { service: "肩頸按摩", createdAt: later(2) });
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    expect(requestProgress(refundBook, [...offered, yogaBack, massage], all).state).toBe("DONE");
+    expect(requestProgress(refundBook, [...offered, yogaBack], all).state).toBe("PARTIAL");
+    // Words before any operation is named belong to the first one: 「12/10 15:00，請幫我預約」 keeps its date and time.
+    const lead = { summary: "12/10 15:00，請幫我預約，並購買臉部10次課卡", preferredDate: "2026-12-10", createdAt: created };
+    expect(requestProgress(lead, [booking("2026-12-10", "10:00", { createdAt: later(2) }), { kind: "PURCHASE", name: "臉部10次課卡", amount: 6200, at: later(3) }], all).state).toBe("PARTIAL");
+    expect(requestProgress(lead, [booking("2026-12-10", "15:00", { createdAt: later(2) }), { kind: "PURCHASE", name: "臉部10次課卡", amount: 6200, at: later(3) }], all).state).toBe("DONE");
   });
   it("equal refunds asked twice need two refunds; a partial move is booking evidence only (Codex P2)", () => {
     const two = { summary: "請退款兩筆費用，第一筆 NT$1,500，第二筆 NT$1,500", createdAt: created };

@@ -102,11 +102,15 @@ const CLAUSE = /[，,；;。]|並且|並|另外|還有|以及|同時/;
  */
 function operationSummaries(summary: string, intents: RequestIntent[]): Map<RequestIntent, string> {
   const out = new Map<RequestIntent, string>();
-  let owner: RequestIntent | null = null;
+  let owner: RequestIntent | null = null, lead = "";
   for (const clause of norm(summary).split(CLAUSE)) {
     const named = INTENTS.find(([intent, pattern]) => intents.includes(intent) && pattern.test(clause));
     owner = named ? named[0] : owner;
-    if (owner) out.set(owner, `${out.get(owner) ?? ""}${out.has(owner) ? "，" : ""}${clause}`);
+    // Clauses before any operation is named (「12/10 15:00，請幫我預約」) belong to the first one.
+    if (!owner) { lead = `${lead}${lead ? "，" : ""}${clause}`; continue; }
+    const before = out.get(owner) ?? lead;
+    out.set(owner, before ? `${before}，${clause}` : clause);
+    lead = "";
   }
   return out;
 }
@@ -478,9 +482,10 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
     // A money operation of a compound request reads its own clauses (Codex P2): another operation's amount or
     // product is not its requirement.
     // A cancellation and another booking in one request (Codex P2): each reads its own clauses and its own date.
-    // So do a reschedule and another booking (Codex P2): the booking's date is not another origin of the move.
-    const both = (intents.includes("CANCEL") || intents.includes("RESCHEDULE")) && intents.includes("BOOK");
-    const own = scoped && (intent === "PURCHASE" || intent === "REFUND" || (both && (intent === "BOOK" || intent === "CANCEL" || intent === "RESCHEDULE"))) ? scoped.get(intent) : undefined;
+    // So do a reschedule and another booking (Codex P2): the booking's date is not another origin of the move. And a
+    // booking beside a refund or purchase (「請退款晨間瑜伽 NT$3,000，並預約12/10 15:00肩頸按摩」, Codex P2): the refunded
+    // service is not another booking.
+    const own = scoped?.get(intent);
     // A move's own date is its destination, the one named after 「改到」.
     const ownDate = !own ? undefined : intent === "BOOK" || intent === "CANCEL" ? requestDates(own, request.createdAt)[0]
       : intent === "RESCHEDULE" ? requestDates(norm(own).slice(Math.max(0, norm(own).search(MOVE_TO))), request.createdAt)[0] : undefined;
