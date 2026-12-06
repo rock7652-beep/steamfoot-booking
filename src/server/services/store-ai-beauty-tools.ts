@@ -86,6 +86,11 @@ export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiBut
   }
   if (plans.length) {
     const names = new Map(services.map((s) => [s.id, s.name]));
+    // Codex #1703: a plan may cover services past the capped catalog above; read those names too, so its applicability is
+    // never shown as a partial list (inactive services are not bookable, so they are not listed).
+    const missing = [...new Set(plans.flatMap((p) => p.serviceIds))].filter((id) => !names.has(id));
+    if (missing.length) for (const s of await beauty.beautyService.findMany({ where: { storeId, active: true, id: { in: missing } }, select: { id: true, name: true } }))
+      names.set(s.id, s.name);
     sources.push(source("beauty-plans", "可購買方案與價格", plans.map((p) => {
       const covered = p.serviceIds.map((id) => names.get(id)).filter(Boolean);
       return `${p.name}：${ntd(p.price)}，${p.sessions} 次${p.validDays > 0 ? `，購買後 ${p.validDays} 天內使用` : ""}${covered.length ? `，適用 ${covered.join("、")}` : ""}`;

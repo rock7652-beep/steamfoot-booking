@@ -663,6 +663,17 @@ it.skipIf(!enabled)("M5 K4: plans a customer may buy and the published agreement
   const all = JSON.stringify(knowledge);
   for (const hidden of ["停售方案", "別店方案", "李負責", "美美美容工作室", "0233330000", "個資只用於"]) expect(all).not.toContain(hidden);
 
+  // Codex #1703: with more services than the catalog lists, a plan still shows every bookable service it covers (an inactive one is not bookable).
+  await beautyPrisma.beautyService.createMany({ data: Array.from({ length: 41 }, (_, i) => ({ id: `svc-many-${i}`, storeId: STORE, name: `基礎${String(i).padStart(2, "0")}`,
+    category: "0基礎", duration: 30, price: 500, defaultRate: { mode: "PERCENT", value: 40, base: "PAID" } })) as never });
+  await beautyPrisma.beautyService.create({ data: { id: "svc-old", storeId: STORE, name: "停用服務", category: "臉部", duration: 30, price: 500, active: false,
+    defaultRate: { mode: "PERCENT", value: 40, base: "PAID" } } as never });
+  await beautyPrisma.beautyPlan.update({ where: { id: "plan-face" }, data: { serviceIds: [`svc-face-${STORE}`, `svc-back-${STORE}`, "svc-old"] } });
+  knowledge = await ask();
+  expect(knowledge.find((k) => k.id === "beauty-services")?.text).not.toContain("深層保濕臉部");
+  expect(knowledge.find((k) => k.id === "beauty-plans")?.text).toBe("臉部 10 次：NT$15,000，10 次，購買後 180 天內使用，適用 深層保濕臉部、肩頸舒壓");
+  await beautyPrisma.beautyService.deleteMany({ where: { id: { in: [...Array.from({ length: 41 }, (_, i) => `svc-many-${i}`), "svc-old"] } } });
+
   // A course (fitness) agreement is not a 美業 agreement: not offered here.
   await coursePrisma.courseAgreementVersion.update({ where: { id: "agv-b" }, data: { settingsSnapshot: { ...draft, profile: "FITNESS", business: "fitness", beauty: undefined,
     fitness: { activityDescription: "a", intensity: "b", specificRisks: "c", participationLimits: "d", emergencyProcedure: "e", refundRule: "f" } } } });
