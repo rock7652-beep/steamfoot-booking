@@ -196,13 +196,16 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       // The longest names only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
       const named = namesInText(clause.slice(from, to), known);
       // A refund claim's amount must be one the store refunded: a partial refund never backs the full one (Codex P2).
-      const backed = evidence.some((e) => e.verbs.includes(verb)
+      // A refund claim's count (「兩筆」) needs that many refund records (Codex P2): one refund never backs two.
+      const claimed = verb === "退款" ? clause.slice(from, to).match(/(\d+|[一兩二三四五六七八九十])\s*筆/) : null;
+      const need = claimed ? ({ 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[claimed[1]] ?? Number(claimed[1]) : 1;
+      const backed = evidence.filter((e) => e.verbs.includes(verb)
         && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t))
         && (verb !== "退款" || [...amounts].every((a) => e.amounts.has(a)))
         && (!e.people || [...people].every((n) => e.people!.has(n)))
         // A service not booked never backs a claim, and a service-specific record backs only its own service.
         && !named.some((n) => e.unbooked.has(n)) && (!e.services.size || named.every((n) => e.services.has(n)))
-        && (!e.move || moveKeepsOrder(clause.slice(from, to), e.move)));
+        && (!e.move || moveKeepsOrder(clause.slice(from, to), e.move))).length >= need;
       if (!backed) return false;
     }
   }

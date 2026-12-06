@@ -185,6 +185,16 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已將12/12 16:00的預約改期到12/10 14:00。", [move])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已將12/10 16:00的預約改期到12/12 14:00。", [move])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您改期到12/12 16:00。", [move])).not.toBeNull();
+    // A claimed number of refunds needs that many refund records (Codex P2).
+    const oneOfTwo = requestProgress({ summary: "請退款兩筆各 NT$1,500", createdAt: at }, [{ kind: "REFUND", amount: 1500, at: after }], { purchases: true });
+    expect(oneOfTwo.state).toBe("PARTIAL");
+    const halfRefund = { ...progress, text: progressActionLines([oneOfTwo]).join("\n") };
+    expect(() => parse("已為您退款兩筆各 NT$1,500。", [halfRefund])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款一筆 NT$1,500。", [halfRefund])).not.toBeNull();
+    const bothRefunds = requestProgress({ summary: "請退款兩筆各 NT$1,500", createdAt: at },
+      [{ kind: "REFUND", amount: 1500, at: after }, { kind: "REFUND", amount: 1500, at: after }], { purchases: true });
+    expect(bothRefunds.state).toBe("DONE");
+    expect(parse("已為您退款兩筆各 NT$1,500。", [{ ...progress, text: progressActionLines([bothRefunds]).join("\n") }])).not.toBeNull();
     // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
     const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },
       [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, service: "瑜伽", active: false, cancelled: true,
