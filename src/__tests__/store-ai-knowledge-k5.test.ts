@@ -22,6 +22,9 @@ describe("M5 K5 knowledge conflicts (save-time hint)", () => {
     // Codex #1706: a fee tied to the item is not its selling price.
     for (const policy of ["10堂退費手續費 100 元", "10堂轉讓 NT$200", "10堂逾期未到扣 NT$300", "單次清潔費 50 元", "10堂訂金 1000 元"])
       expect(knowledgeConflicts({ policy }, items)).toEqual([]);
+    // Codex #1706: a denied, former or corrected amount is not the price being asserted.
+    for (const faq of ["10堂不是 5,500 元", "10堂並非 NT$5,500", "10堂舊價 5500 元", "10堂已由 5500 元調整", "網路上寫 10堂 5500 元是誤植"])
+      expect(knowledgeConflicts({ faq }, items)).toEqual([]);
     expect(knowledgeConflicts({ faq: "10堂費用 NT$5,500" }, items)).toEqual([{ field: "常見問題", item: "10堂", written: 5500, prices: [5990] }]);
   });
   it("finds each contradiction once and only from the store's own items", () => {
