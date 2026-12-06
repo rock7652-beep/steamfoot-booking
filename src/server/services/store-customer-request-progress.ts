@@ -296,7 +296,8 @@ function sameProduct(summary: string, name: string) {
   return counts.length > 0 && counts.every((m) => {
     const end = m.index ?? 0;
     const qualifier = asked.slice(Math.max(0, end - 4), end).replace(/^.*(?:購買|買|購|續|加|要|想|的|退款|退費|退|，|,|、|NT\$[\d,]*|元)/, "");
-    if (!sold.includes(m[0])) return false;
+    // The whole count (Codex P2): 「2堂」 is not the 「12堂」 in 「瑜伽12堂課卡」.
+    if (!new RegExp(`(?<!\\d)${m[0]}`).test(sold)) return false;
     // A qualifier after the count is the product's too (「10堂早鳥方案」 is not 「10堂一般方案」, Codex P2): what it names
     // beyond generic product words must be in the sale's name.
     if (qualifierAfter(asked, end + m[0].length, sold)) return false;
@@ -450,11 +451,14 @@ function summaryPeople(text: string): number | null {
   // A total stated anywhere (「…，共三位」, Codex P2) is the party, never added to its own split.
   const total = norm(text).match(/(?:共|合計|總計|總共)\s*(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)(?!次)/);
   if (total) return COUNT_WORD[total[1]] ?? Number(total[1]);
-  const sizes = [...norm(text).matchAll(/(?:(?<![\d:：/\-])(\d{1,2})|(?<![一兩二三四五六七八九十])([一兩二三四五六七八九十]))\s*(?:位|人)(?!次)/g)]
-    .map((m) => m[1] ? Number(m[1]) : COUNT_WORD[m[2]]);
+  const found = [...norm(text).matchAll(/(?:(?<![\d:：/\-])(\d{1,2})|(?<![一兩二三四五六七八九十])([一兩二三四五六七八九十]))\s*(?:位|人)(?!次)/g)];
+  const sizes = found.map((m) => m[1] ? Number(m[1]) : COUNT_WORD[m[2]]);
   if (!sizes.length) return null;
   const rest = sizes.slice(1).reduce((n, k) => n + k, 0);
-  return sizes.length > 1 && sizes[0] === rest ? sizes[0] : sizes[0] + rest;
+  // The first is their total only when said apart from them (「三位，兩位…、一位…」), never as one of the groups
+  // (「兩位大人和兩位小孩」 is four, Codex P2).
+  const apart = /^\s*[，,：:（(]/.test(norm(text).slice((found[0].index ?? 0) + found[0][0].length));
+  return sizes.length > 1 && apart && sizes[0] === rest ? sizes[0] : sizes[0] + rest;
 }
 function perServiceText(list: Array<{ service?: string | null; people: number }>, slot: string) {
   const by = new Map<string, number>();

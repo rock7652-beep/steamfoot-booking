@@ -205,6 +205,11 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(face, [...catalog, sale("臉部護理")], all).state).toBe("DONE");
     expect(requestProgress({ ...face, summary: "請購買臉部護理" }, [...catalog, sale("臉部護理")], all).state).toBe("DONE");
     // A refund of a named product is its own refund (Codex P2): another card at the same price is not it.
+    // The whole session count (Codex P2): 「2堂」 is not 「12堂」.
+    const twoBack = { summary: "請退款2堂課卡 NT$3,000", createdAt: created };
+    expect(requestProgress(twoBack, [{ kind: "REFUND", amount: 3000, at: later(1), name: "瑜伽12堂課卡" }], all).state).toBe("PARTIAL");
+    expect(requestProgress(twoBack, [{ kind: "REFUND", amount: 3000, at: later(1), name: "瑜伽2堂課卡" }], all).state).toBe("DONE");
+    expect(requestProgress({ summary: "請購買2堂課卡 NT$3,000", createdAt: created }, [{ kind: "PURCHASE", name: "瑜伽12堂課卡", amount: 3000, at: later(1) }], all).state).not.toBe("DONE");
     const back = { summary: "請退費臉部10次課卡 NT$6,200", createdAt: created };
     const refundOf = (name: string | null): MemberRecord => ({ kind: "REFUND", amount: 6200, at: later(1), name });
     expect(requestProgress(back, [refundOf("身體10次課卡")], all)).toMatchObject({ state: "PARTIAL", text: "已記錄退款 「身體10次課卡」NT$6,200，無法確認為需求的項目，請核對" });
@@ -421,6 +426,11 @@ describe("M3 several services in one request", () => {
     expect(requestProgress(noTotal, [...offered, face(2), massage(1)], all).state).toBe("DONE");
     expect(requestProgress({ ...noTotal, summary: "請預約12/10兩位臉部護理和一位肩頸按摩" },
       [...offered, at0("14:00", 1, "臉部護理"), at0("14:00", 1, "肩頸按摩"), at0("16:00", 1, "臉部護理")], all).state).toBe("PARTIAL");
+    // Equal groups are not a total and its split (Codex P2): 「兩位大人和兩位小孩」 is four.
+    const family = { ...pair, summary: "請預約12/10 15:00兩位大人和兩位小孩", people: null };
+    expect(requestProgress(family, [booking("2026-12-10", "15:00", { people: 2 })], all).state).toBe("PARTIAL");
+    expect(requestProgress(family, [booking("2026-12-10", "15:00", { people: 4 })], all).state).toBe("DONE");
+    expect(requestProgress({ ...three, people: null }, [...offered, face(2), massage(1)], all).state).toBe("DONE");
     // No time asked (Codex P2): one slot must hold the whole allocation; 14:00 and 16:00 are never combined.
     const noTime = { ...three, summary: "請預約12/10三位，兩位臉部護理、一位肩頸按摩" };
     const at = (t: string, n: number, service: string) => booking("2026-12-10", t, { people: n, service });
