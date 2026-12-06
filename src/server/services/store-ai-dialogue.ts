@@ -152,7 +152,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
 }
 
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
-const URL = /https?:\/\/[^\s)）」』]+/g;
+// A link ends at whitespace, a bracket, any non-ASCII character (「shop，頁面…」) or trailing sentence punctuation (M5 K3).
+const URL = /https?:\/\/[^\s)）」』\u0080-\uffff]*[^\s)）」』\u0080-\uffff.,;:!?]/g;
 // Digit boundaries: a date and time such as "2026-12-06 15:00" is not a phone number.
 const PHONE = /(?<![\d+])(?:\+?886[-\s]?|0)\d(?:[-\s]?\d){7,9}(?!\d)/g;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;

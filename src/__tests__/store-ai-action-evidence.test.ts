@@ -145,3 +145,16 @@ describe("Evidence: a booking named as a kind is not a claim (M5 K1)", () => {
     expect(() => parse("已預約的話請準時，另外已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
   });
 });
+
+describe("Evidence: an approved link followed directly by Chinese text (M5 K3)", () => {
+  const entries = [{ id: "entries", title: "入口", url: "", text: "購買方案：https://www.example.test/s/a/liff/wallets/shop" }];
+  it("the link ends where the URL characters end", () => {
+    expect(parse("請到購買頁https://www.example.test/s/a/liff/wallets/shop，選好方案後會顯示付款方式。", entries)).not.toBeNull();
+    expect(parse("購買頁：https://www.example.test/s/a/liff/wallets/shop。", entries)).not.toBeNull();
+    expect(parse("購買頁：https://www.example.test/s/a/liff/wallets/shop.", entries)).not.toBeNull();
+  });
+  it("an unapproved or altered link is still refused", () => {
+    expect(() => parse("購買頁：https://www.example.test/s/a/liff/wallets/shop/plan-10，", entries)).toThrow("UNAPPROVED_URL");
+    expect(() => parse("購買頁：https://evil.example/s，", entries)).toThrow("UNAPPROVED_URL");
+  });
+});
