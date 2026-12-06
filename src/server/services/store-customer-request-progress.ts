@@ -216,7 +216,7 @@ function sameProduct(summary: string, name: string) {
 }
 /** The products a request names one by one (「臉部10次課卡和身體10次課卡」 → two); each part names a product. */
 function productParts(summary: string) {
-  return compact(summary).split(/還有|以及|和|跟|及|與|、|，|,|；|;|\//).filter((part) => namesProduct(part));
+  return compact(summary).split(/還有|以及|和|跟|及|與|、|，|,(?!\d{3})|；|;|\//).filter((part) => namesProduct(part));
 }
 // Words many classes or services share: they never identify one.
 const GENERIC = new Set(["課程", "體驗", "預約", "服務", "課堂", "時段", "一堂", "療程", "團課", "個人", "私人"]);
@@ -362,8 +362,10 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       // Several products asked under one intent (Codex P2): each needs its own sale, and any amounts named must be paid.
       const pool = [...bought], matched: typeof purchases = [];
       // Each part's own quantity (「2張臉部卡和1張肩頸卡」, Codex P2): that many sales of it.
+      // A product priced in its own clause is matched at its own price (Codex P2): swapped amounts are not it.
       const all = parts.every((part) => Array.from({ length: purchaseQuantity(part) }).every(() => {
-        const i = pool.findIndex((r) => sameProduct(part, r.name));
+        const own = requestAmounts(part), price = own.length === 1 ? own[0] : null;
+        const i = pool.findIndex((r) => sameProduct(part, r.name) && (price === null || r.amount === price));
         return i >= 0 && !!matched.push(...pool.splice(i, 1));
       }));
       const paid = matched.map((r) => r.amount);
@@ -415,7 +417,10 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // cancelled than asked, is not the whole request.
     const noShow = target.filter((b) => !b.active && !b.cancelled);
     const uncancelled = keys.filter((k) => !cancelled.some((b) => (b.service ?? "") === k) || noShow.some((b) => (b.service ?? "") === k));
-    const fewer = !!request.people && cancelled.reduce((n, b) => n + b.people, 0) < request.people;
+    // Each service's own head count when the request allocates them (「兩位臉部護理、一位肩頸按摩」, Codex P2).
+    const wanted = named.size > 1 ? servicePeople(request.summary, [...named]) : null;
+    const short = wanted ? [...named].filter((n) => cancelled.filter((b) => b.service === n).reduce((sum, b) => sum + b.people, 0) < (wanted.get(n) ?? 1)) : [];
+    const fewer = (!!request.people && cancelled.reduce((n, b) => n + b.people, 0) < request.people) || short.length > 0;
     const cancelEvidence = () => {
       const gone = new Map<string, number>();
       for (const b of cancelled) gone.set(b.service ?? "", (gone.get(b.service ?? "") ?? 0) + 1);
@@ -426,7 +431,8 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     };
     if (!active.length && cancelled.length && !uncancelled.length && !fewer) return { state: "DONE", text: `${label} 的預約已取消`, evidence: cancelEvidence() };
     if (cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，${active.length ? `仍有 ${active.length} 筆預約`
-      : uncancelled.length ? `${uncancelled.map((n) => n ? `「${n}」` : "其餘預約").join("")}系統尚無取消紀錄，請核對` : `需求為 ${request.people} 位，請核對`}`,
+      : uncancelled.length ? `${uncancelled.map((n) => n ? `「${n}」` : "其餘預約").join("")}系統尚無取消紀錄，請核對`
+        : short.length ? `「${short.join("」「")}」取消人數未達需求，請核對` : `需求為 ${request.people} 位，請核對`}`,
       evidence: cancelEvidence() };
     return active.length ? { state: "NONE", text: `${label} 的預約仍有效，系統尚無取消紀錄` } : { state: "UNKNOWN", text: null };
   }

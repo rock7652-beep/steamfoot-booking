@@ -212,6 +212,10 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(twoCards, [face, { ...face, at: later(7) }], all).state).toBe("PARTIAL");
     expect(requestProgress(twoCards, [face, body], all)).toMatchObject({ state: "DONE", text: "已記錄購買 「臉部10次課卡」NT$12,000、「身體10次課卡」NT$10,000" });
     expect(requestProgress({ summary: "購買臉部10次課卡 NT$12,000、身體10次課卡 NT$9,000", createdAt: created }, [face, body], all).state).toBe("PARTIAL");
+    // Each priced product at its own price (Codex P2): swapped amounts are not done.
+    const priced2 = { summary: "請購買臉部10次課卡 NT$6,200 和身體10次課卡 NT$3,000", createdAt: created };
+    expect(requestProgress(priced2, [{ ...face, amount: 3000 }, { ...body, amount: 6200 }], all).state).toBe("PARTIAL");
+    expect(requestProgress(priced2, [{ ...face, amount: 6200 }, { ...body, amount: 3000 }], all).state).toBe("DONE");
     // Several of one product (Codex P2): one card of two asked is not done; 「10次」 is the product, not a quantity.
     const twoOfOne = { summary: "請購買2張臉部10次課卡", createdAt: created };
     expect(requestProgress(twoOfOne, [face], all)).toMatchObject({ state: "PARTIAL", text: "已記錄購買 「臉部10次課卡」NT$12,000，需求為 2 份，請核對其餘數量" });
@@ -342,6 +346,11 @@ describe("M3 cancellation of several services", () => {
     expect(requestProgress({ ...two, people: null }, [...yoga, y({ active: false, cancelled: true, changedAt: later(2) }), y({ active: false, cancelled: false, changedAt: later(3) })], all).state).toBe("PARTIAL");
     expect(requestProgress(two, [...yoga, y({ active: false, cancelled: true, changedAt: later(2) })], all)).toMatchObject({ state: "PARTIAL", text: "12/10 15:00 已取消 1 筆，需求為 2 位，請核對" });
     expect(requestProgress(two, [...yoga, y({ active: false, cancelled: true, changedAt: later(2) }), y({ active: false, cancelled: true, changedAt: later(2) })], all).state).toBe("DONE");
+    // Each service's own head count (Codex P2): one facial and two massages cancelled is not two facials and one massage.
+    const three = { summary: "請取消12/10 15:00三位，兩位臉部護理、一位肩頸按摩預約", preferredDate: "2026-12-10", people: 3, createdAt: created };
+    const c = (service: string, people: number) => booking("2026-12-10", "15:00", { service, people, active: false, cancelled: true, createdAt: later(-48), changedAt: later(2) });
+    expect(requestProgress(three, [...offered, c("臉部護理", 1), c("肩頸按摩", 2)], all)).toMatchObject({ state: "PARTIAL", text: "12/10 15:00 已取消 2 筆，「臉部護理」取消人數未達需求，請核對" });
+    expect(requestProgress(three, [...offered, c("臉部護理", 2), c("肩頸按摩", 1)], all).state).toBe("DONE");
   });
 });
 
