@@ -34,7 +34,7 @@ const stories = {
     details: "可安排個別與團體課程，管理老師、教室、學員方案與課程容量。預約及取消期限依店家設定；出席、請假、未到與扣堂依課型規則處理。LINE 顧客入口需完成串接，進階功能依購買方案開通。",
   },
   music: {
-    name: "音樂教室", title: "學員、老師與每堂課，清楚接起來。", intro: "適合音樂教室、樂器教學與才藝課程。從固定課表、調課補課到續報與老師鐘點，接起櫃檯每天的工作。",
+    name: "音樂教室", title: "音樂教室管理系統", intro: "適合音樂教室、鋼琴與吉他等樂器教學、才藝課程。把固定課表、老師與教室安排、學員方案及上課紀錄放在一起，方便櫃檯處理請假補課、核對剩餘堂數與續報。",
     scenes: [
       { question: "這位學員，每週跟誰上課？", answer: "固定課表集中顯示學員、老師與教室，可查看日、週、月安排；個別課與團體課各自保留上課規則。", caption: "櫃檯｜固定課表", rows: [["週二 18:00", "範例學員 A・吉他"], ["授課老師", "範例老師 B"], ["上課教室", "教室 1"]] },
       { question: "臨時請假或調課，怕漏掉哪一堂？", answer: "保留請假與課程異動紀錄，依課型處理補課。調課可選這堂、連續幾週或之後的課程，讓櫃檯核對原課與新安排。", caption: "櫃檯｜核對課程異動", rows: [["原固定課", "週二 18:00"], ["這堂調整", "週四 19:00"], ["後續固定課", "維持原時段"]] },
@@ -65,6 +65,20 @@ export function BookingStory({ kind }: { kind: keyof typeof stories }) {
           <div><h3 className="text-lg font-semibold">顧客能否指定服務人員？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">可以。自助預約頁提供「指定技師」與「不指定」選項；指定時，可從能提供該服務的人員中選擇，再依可預約時段安排。</p></div>
           <div><h3 className="text-lg font-semibold">費用按人還是按店？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">基本版與專業版為單店方案，依功能選擇，不按服務人員逐位計費；所有方案的人員與後台帳號皆不限數量。主方案、加購、分店與外部服務費用，以正式方案頁及開通前確認內容為準。</p><Link href="/pricing" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4">查看正式方案與價格 →</Link></div>
           <div><h3 className="text-lg font-semibold">30 天試用從何時起算？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">{PUBLIC_TRIAL_COPY.activation}</p><div className="mt-1 flex flex-wrap gap-x-5"><Link href="/pricing#trial-details" className="inline-flex min-h-11 items-center underline underline-offset-4">查看試用條件 →</Link><Link href="/apply?intent=trial" className="inline-flex min-h-11 items-center underline underline-offset-4">申請 30 天免費試用 →</Link></div></div>
+        </div>
+      </section>}
+      {kind === "music" && <section aria-labelledby="music-school-title" className="mt-8 rounded-2xl border border-[#153B31]/15 bg-white/70 p-5 sm:p-7">
+        <p className="text-sm font-medium text-[#967039]">音樂教室情境示意・非真實客戶案例</p>
+        <h2 id="music-school-title" className="mt-3 text-xl font-semibold leading-snug sm:text-2xl">固定課、請假補課與續報，從同一份學員資料核對。</h2>
+        <p className="mt-3 text-base leading-7 text-[#4C6259]">假設教室有兩位老師，分別教授鋼琴與吉他。櫃檯每天先看固定課表，核對學員、老師與教室；有學員臨時請假，就從原課紀錄確認後續補課安排。準備續報時，再查看本期進度與下期繳費狀態。</p>
+        <p className="mt-3 text-base leading-7 text-[#4C6259]">LINE／LIFF 完成串接後，可從 LINE 開啟學員網頁入口。這與直接在 LINE 對話請 AI 代辦預約、請假或改課不同；本頁介紹的是既有課表與教室管理功能。</p>
+        <div className="mt-5 space-y-5">
+          <div><h3 className="text-lg font-semibold">每週固定課，需要一堂一堂重排嗎？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">可建立固定課表，安排學員、老師、教室與上課時間，再從日、週、月課表核對。需要調整時，先確認是只改本堂、連續幾週或之後的課程，保留原課與異動紀錄。</p></div>
+          <div><h3 className="text-lg font-semibold">學員請假後，怎麼追蹤補課？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">從學員的原課請假紀錄核對待補課與已安排的內容，再確認授課老師、教室及可用時間。是否扣堂、可補課條件與期限，需依實際課型和所用方案核對。</p></div>
+          <div><h3 className="text-lg font-semibold">怎麼知道學員還剩幾堂、何時到期？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">從學員的已購方案與上課紀錄核對剩餘堂數、期限及本期進度；不同方案分開核對，準備續報時再確認下期繳費狀態。</p></div>
+          <div><h3 className="text-lg font-semibold">續報需要重新建立學員資料嗎？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">續報可沿用原學員資料與既有紀錄，再核對下一期課程、堂數、期限與繳費狀態。若要核對老師授課明細與鐘點，需先確認月結管理已開通，計算依教室設定。</p></div>
+          <div><h3 className="text-lg font-semibold">系統費用按老師人數計算嗎？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">基本版與專業版為單店方案，依功能選擇；所有方案的人員與後台帳號皆不限數量。主方案、月結管理等加購條件及外部服務費用，以正式方案頁與開通前確認內容為準。</p><Link href="/pricing" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4">查看正式方案與價格 →</Link></div>
+          <div><h3 className="text-lg font-semibold">30 天試用從何時起算？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">{PUBLIC_TRIAL_COPY.activation}</p><div className="mt-1 flex flex-wrap gap-x-5"><Link href="/pricing#trial-details" className="inline-flex min-h-11 items-center underline underline-offset-4">查看試用條件 →</Link><Link href="/apply?intent=trial&utm_content=music" className="inline-flex min-h-11 items-center underline underline-offset-4">申請 30 天免費試用 →</Link></div></div>
         </div>
       </section>}
       <div className="mt-8 space-y-5">
