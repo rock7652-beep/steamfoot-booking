@@ -9,7 +9,7 @@ vi.mock("@/server/beauty/booking", () => ({ settings: vi.fn() }));
 vi.mock("@/server/beauty/availability", () => ({ beautySlotsForActor: vi.fn() }));
 vi.mock("@/server/services/add-on-access", () => ({ isBeautyServiceAddOnsEnabled: vi.fn() }));
 
-import { beautyAddOnChoice, beautyTechnicianFor } from "@/server/services/store-ai-beauty-tools";
+import { beautyAddOnChoice, beautyPolicyText, beautyTechnicianFor } from "@/server/services/store-ai-beauty-tools";
 
 // Two required single-choice groups that both offer「基本」: option ids are unique, names only within a group.
 const groups = [
@@ -45,5 +45,16 @@ describe("美業 AI 技師指定 (P4-1)", () => {
     expect(beautyTechnicianFor(techs, "Amy", "face")).toMatchObject({ ok: false, result: { error: "TECHNICIAN_AMBIGUOUS" } });
     expect(beautyTechnicianFor(techs, "Cat", "face")).toMatchObject({ ok: false, result: { error: "TECHNICIAN_NOT_FOUND", technicians: ["Amy", "Ben"] } });
     expect(beautyTechnicianFor(techs, "Ben", "face")).toMatchObject({ ok: false, result: { error: "TECHNICIAN_DOES_NOT_OFFER_SERVICE", technicians: ["Amy"] } });
+  });
+});
+
+describe("beautyPolicyText deduction rule (M5 K1)", () => {
+  const base = { selfBooking: true, selfCancel: true, selfReschedule: true, cancelLeadMinutes: 240, leadMinutes: 0, bookableDays: 30, bookableUntilDate: null };
+  it("states the booking page's deduction rule when the settings carry it", () => {
+    expect(beautyPolicyText({ ...base, cancelDeduct: false, noShowDeduct: false })).toContain("取消不扣次；未到不扣次。");
+    expect(beautyPolicyText({ ...base, cancelDeduct: false, noShowDeduct: true })).toContain("取消不扣次；未到扣 1 次。");
+  });
+  it("says nothing about deductions when the settings do not carry them", () => {
+    expect(beautyPolicyText(base)).not.toMatch(/扣/);
   });
 });

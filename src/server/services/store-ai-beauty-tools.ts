@@ -45,7 +45,7 @@ type BeautyDeps = { database?: typeof prisma; beauty?: typeof beautyPrisma; now?
 
 /** The store's 美業 booking policy, in the member portal's terms (same settings row the booking service enforces). */
 export function beautyPolicyText(policy: { selfBooking: boolean; selfCancel: boolean; selfReschedule: boolean; cancelLeadMinutes: number; leadMinutes: number;
-  bookableDays: number; bookableUntilDate: Date | string | null }) {
+  bookableDays: number; bookableUntilDate: Date | string | null; cancelDeduct?: boolean; noShowDeduct?: boolean }) {
   const until = policy.bookableUntilDate ? (typeof policy.bookableUntilDate === "string" ? policy.bookableUntilDate : policy.bookableUntilDate.toISOString()).slice(0, 10) : null;
   return [
     policy.selfBooking ? "會員可於會員專區自行預約。" : "門市未開放會員自行預約，預約由門市安排。",
@@ -53,6 +53,9 @@ export function beautyPolicyText(policy: { selfBooking: boolean; selfCancel: boo
     policy.leadMinutes ? `需在開始前 ${policy.leadMinutes} 分鐘完成預約。` : null,
     policy.selfCancel ? `會員可自行取消（開始前 ${policy.cancelLeadMinutes} 分鐘以前）。` : "門市未開放自行取消，取消由門市處理。",
     policy.selfReschedule ? `會員可自行改期（原預約開始前 ${policy.cancelLeadMinutes} 分鐘以前）。` : "門市未開放自行改期，改期由門市處理。",
+    // M5 K1: the deduction rule the 美業 booking page states (booking-form 預約規則), from the same settings.
+    typeof policy.cancelDeduct === "boolean" && typeof policy.noShowDeduct === "boolean"
+      ? `取消${policy.cancelDeduct ? "扣 1 次" : "不扣次"}；未到${policy.noShowDeduct ? "扣 1 次" : "不扣次"}。` : null,
   ].filter(Boolean).join("");
 }
 

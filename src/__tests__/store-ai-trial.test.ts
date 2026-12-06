@@ -223,6 +223,26 @@ it("describes the booking window with the same rule as the customer booking flow
   expect(await rules({ bookingOpensAt: new Date(Date.now() + 86_400_000) })).toContain("開放前無法自行預約");
 });
 
+it("tells every customer the steamfoot cancel, reschedule and late-cancel rules, worded as the AI acts (M5 K1)", async () => {
+  const transport = reply(answer("好"));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "預約後要取消要多久前說？", recent: [], database: fakeDb().db, env, transport });
+  const text = aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules")!.text;
+  expect(text).toContain("預約開始前 12 小時以上取消，不扣堂");
+  expect(text).toContain("預約開始前 12 小時以上，每筆預約可自行改期 1 次");
+  expect(text).toContain("已改過或開始前 12 小時內要改期，由門市協助");
+  expect(text).toContain("開始前 12 小時內才取消或無法前來：是否扣堂由門市決定");
+  // No stored late-arrival rule: none is stated.
+  expect(text).not.toContain("晚到");
+  const { steamfootChangeRules } = await import("@/server/services/store-ai-knowledge");
+  const caps = defaultAiButlerSettings().capabilities;
+  const late = (policy: "NOTIFY_MANAGER" | "DEDUCT_WITH_MAKEUP" | "DEDUCT_ONLY", noShow = true) =>
+    steamfootChangeRules({ capabilities: { ...caps, no_show_makeup: noShow }, lateCancelPolicy: policy })[2];
+  expect(late("DEDUCT_WITH_MAKEUP")).toContain("扣堂，並發放補課券（7 天內使用；補課預約不再發券）");
+  expect(late("DEDUCT_ONLY")).toContain("扣堂，不發放補課券");
+  // Without the store's 未到 permission the AI hands a late cancel to the store, so that is what it says.
+  expect(late("DEDUCT_WITH_MAKEUP", false)).toContain("是否扣堂由門市決定");
+});
+
 const toolCall = (name: string, args: Record<string, unknown>) => Response.json({
   status: "completed", usage: { input_tokens: 2500, output_tokens: 20 },
   output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "call-1" }],
