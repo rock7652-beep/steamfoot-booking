@@ -436,6 +436,11 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
     const more: MemberRecord[] = [...offered, { kind: "SERVICE", name: "肩頸按摩" }], m = { ...r, name: "肩頸按摩" };
     expect(requestProgress(both, [...more, r, m], all).state).not.toBe("DONE");
     expect(requestProgress(both, [...more, r, { ...r }, m], all).state).toBe("DONE");
+    // Each clause keeps its own amount (Codex P2): two NT$3,000 yoga refunds are not the NT$4,000 one.
+    const priced = { summary: "請退款一筆晨間瑜伽 NT$3,000，另外一筆晨間瑜伽 NT$4,000，以及一筆肩頸按摩 NT$4,000", createdAt: created };
+    const m4 = { ...m, amount: 4000 };
+    expect(requestProgress(priced, [...more, r, { ...r }, m4], all).state).not.toBe("DONE");
+    expect(requestProgress(priced, [...more, r, { ...r, amount: 4000 }, m4], all).state).toBe("DONE");
   });
   it("resolves an abbreviated purchase or refund item", () => {
     const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
