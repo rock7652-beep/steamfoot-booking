@@ -240,6 +240,16 @@ describe("M3 the class or service named", () => {
   });
 });
 
+describe("M3 several services in one request", () => {
+  it("each named service needs its own booking (Codex P2)", () => {
+    const pair = { summary: "請預約12/10 15:00兩位，一位臉部護理、一位肩頸按摩", preferredDate: "2026-12-10", people: 2, createdAt: created };
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    const p = requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { people: 2, service: "臉部護理" })], all);
+    expect(p).toMatchObject({ state: "PARTIAL", text: "已安排 「臉部護理」 12/10 15:00；需求另有「肩頸按摩」，系統尚無紀錄，請核對" });
+    expect(requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { service: "臉部護理" }), booking("2026-12-10", "15:00", { service: "肩頸按摩" })], all).state).toBe("DONE");
+  });
+});
+
 describe("M3 several dates in one request", () => {
   it("each date booked or cancelled is its own target (Codex P2)", () => {
     const two = { summary: "請預約12/10和12/12的15:00", preferredDate: "2026-12-10", createdAt: created };

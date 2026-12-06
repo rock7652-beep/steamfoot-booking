@@ -356,6 +356,10 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const have = counts.size === 1 ? `${slot} ${people} 位` : `${md(date)} ${[...counts].map(([t, n]) => `${t} ${n} 位`).join("、")}`;
     return { state: "PARTIAL", text: `已安排 ${have}，需求為 ${request.people} 位`, evidence: booked, evidenceIntent: "BOOK" };
   }
+  // Several services named (Codex P2): each needs its own booking; one service's party is never the other's.
+  const missing = named.size > 1 ? [...named].filter((n) => !atTime.some((b) => b.service === n)) : [];
+  if (missing.length) return { state: "PARTIAL", text: `已安排 ${[...new Set(atTime.map((b) => b.service).filter(Boolean))].map((n) => `「${n}」`).join("、")} ${slot}；需求另有${missing.map((n) => `「${n}」`).join("、")}，系統尚無紀錄，請核對`,
+    evidence: booked, evidenceIntent: "BOOK" };
   const done = `已安排 ${slot} 的預約${counts.size === 1 && people > 1 ? `（${people} 位）` : ""}`;
   if (intent === "BOOK") return { state: "DONE", text: done, evidence: booked };
   // The original booking: only a date the request names can be checked; it must no longer be active.
