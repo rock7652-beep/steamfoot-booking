@@ -351,8 +351,10 @@ function servicePeople(summary: string, names: string[]): Map<string, number> | 
     while (at >= 0 && spans.some(([a, b]) => b - a > n.length && a <= at && at + n.length <= b)) at = text.indexOf(n, at + 1);
     const m = at < 0 ? null : text.slice(Math.max(0, at - 4), at).match(/(\d{1,2}|[一兩二三四五六七八九十])(?:位|人)$/)
       ?? text.slice(at + n.length, at + n.length + 4).match(/^(\d{1,2}|[一兩二三四五六七八九十])(?:位|人)/);
-    if (!m) return null;
-    out.set(name, COUNT_WORD[m[1]] ?? Number(m[1]));
+    // A count said once for each (「臉部護理和肩頸按摩，各兩位」, Codex P2) is every unstated one's.
+    const each = m ? null : text.match(/各\s*(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)/);
+    if (!m && !each) return null;
+    out.set(name, m ? COUNT_WORD[m[1]] ?? Number(m[1]) : COUNT_WORD[each![1]] ?? Number(each![1]));
   }
   return out;
 }
@@ -458,9 +460,13 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const known = [...new Set(records.flatMap((r) => r.kind === "SERVICE" || r.kind === "PURCHASE" ? [r.name] : r.kind === "REFUND" && r.name ? [r.name]
       : r.kind === "BOOKING" && r.service ? [r.service] : []))].filter((n) => !!compact(n));
     const own = new Set(namesInText(asked, known.map(compact)));
-    const items = known.filter((n) => own.has(compact(n)));
-    const isItem = (name: string) => product ? sameProduct(request.summary, name) : !items.length || items.some((n) => compact(n) === compact(name));
-    const identified = product || items.length > 0;
+    const exact = known.filter((n) => own.has(compact(n)));
+    // An abbreviated item (「退款瑜伽」 for 晨間瑜伽, Codex P2) as the booking path resolves it; ambiguous: none confirmable.
+    const abbreviated = product || exact.length ? new Set<string>() : namedServices(request.summary, known);
+    const items = abbreviated ? [...exact, ...abbreviated] : [];
+    const isItem = (name: string) => product ? sameProduct(request.summary, name) : !abbreviated ? false
+      : !items.length || items.some((n) => compact(n) === compact(name));
+    const identified = product || items.length > 0 || !abbreviated;
     // Several things named (Codex P2): products by their product words, or store items named without one
     // (「臉部護理和肩頸按摩」); each target has its own name, its own price (in its own clause, or 「各」 one for all) and
     // its own quantity. null: one target.

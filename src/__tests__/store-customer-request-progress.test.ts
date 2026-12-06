@@ -409,6 +409,21 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
     expect(requestProgress(ask, [booking("2026-12-10", "15:00"), booking("2026-12-12", "15:00", { people: 2 })], all).state).toBe("PARTIAL");
     expect(requestProgress(ask, [booking("2026-12-10", "15:00", { people: 2 }), booking("2026-12-12", "15:00", { people: 2 })], all).state).toBe("DONE");
   });
+  it("expands a shared 「各」 head count to every service", () => {
+    const ask = { summary: "請預約12/10 15:00臉部護理和肩頸按摩，各兩位", preferredDate: "2026-12-10", people: null, createdAt: created };
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    const b = (service: string, people: number) => booking("2026-12-10", "15:00", { service, people });
+    expect(requestProgress(ask, [...offered, b("臉部護理", 2), b("肩頸按摩", 2)], all).state).toBe("DONE");
+    expect(requestProgress(ask, [...offered, b("臉部護理", 2), b("肩頸按摩", 1)], all).state).toBe("PARTIAL");
+  });
+  it("resolves an abbreviated purchase or refund item", () => {
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    for (const kind of ["PURCHASE", "REFUND"] as const) {
+      const summary = `請${kind === "PURCHASE" ? "購買" : "退款"}瑜伽 NT$3,000`;
+      expect(requestProgress({ summary, createdAt: created }, [...offered, { kind, name: "肩頸按摩", amount: 3000, at: later(2) }], all).state).not.toBe("DONE");
+      expect(requestProgress({ summary, createdAt: created }, [...offered, { kind, name: "晨間瑜伽", amount: 3000, at: later(2) }], all).state).toBe("DONE");
+    }
+  });
   it("resolves an abbreviated service beside an exact one", () => {
     const ask = { summary: "請預約12/10 15:00瑜伽和肩頸按摩", preferredDate: "2026-12-10", createdAt: created };
     const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
