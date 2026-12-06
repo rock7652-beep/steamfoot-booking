@@ -835,7 +835,7 @@ it.skipIf(!enabled)("M5 K4: rooms, rental quotes, waitlist and the published agr
   await coursePrisma.courseAgreementSetting.create({ data: { storeId: STORE } });
   const draft = { brand: "銀色", entity: "銀色運動有限公司", responsible: "王大明", city: "台北市", address: "信義路 1 號", contact: "0222220000",
     business: "fitness", profile: "FITNESS", duration: 60, leave: { mode: "hours", hours: 24 }, leaveChannel: "官方 LINE", makeup: "可於 30 天內補課一次",
-    groupRule: "", lateRule: "遲到 15 分鐘以上視同缺席", pauseRule: "", equipment: "", extra: "", privacyNotice: "個資只用於上課聯繫",
+    groupRule: "", lateRule: "遲到 15 分鐘以上視同缺席", pauseRule: `可暫停一次${"，需事先申請".repeat(40)}，但須另付手續費 NT$300`, equipment: "", extra: "", privacyNotice: "個資只用於上課聯繫",
     fitness: { activityDescription: "瑜伽", intensity: "中", specificRisks: "拉傷", participationLimits: "孕婦請先告知", emergencyProcedure: "停止並通報", refundRule: "未上課堂數依比例退費" } };
   await coursePrisma.courseAgreementVersion.create({ data: { id: "agv-1", storeId: STORE, version: 2, settingsSnapshot: draft, document: [], documentHash: "h",
     signingTokenHash: "t1", createdById: "owner-u" } });
@@ -851,6 +851,9 @@ it.skipIf(!enabled)("M5 K4: rooms, rental quotes, waitlist and the published agr
   expect(terms).toContain("補課方式：可於 30 天內補課一次");
   expect(terms).toContain("遲到：遲到 15 分鐘以上視同缺席");
   expect(terms).toContain("退費：未上課堂數依比例退費");
+  // Codex #1703: a term longer than the limit is withheld whole, never a prefix without its conditions or fees.
+  expect(terms).toContain("暫停課程：（條款較長，未列出全文；顧客問到時不依此回答，轉達門市確認）");
+  expect(terms).not.toContain("可暫停一次");
   // Only the terms: never the parties, contacts, privacy notice or another store's or inactive room.
   const all = JSON.stringify({ catalog, knowledge });
   for (const hidden of ["王大明", "銀色運動有限公司", "0222220000", "個資只用於", "NT$999", "NT$777"]) expect(all).not.toContain(hidden);

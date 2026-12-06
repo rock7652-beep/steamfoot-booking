@@ -4,9 +4,14 @@ import { courseAgreementDraftSchema, courseAgreementLeaveText } from "@/lib/cour
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 
 const MAX_FIELD = 200;
+/**
+ * A term is given whole or not at all: a prefix of a longer rule could drop its exceptions, conditions or fees and
+ * read as unconditional (Codex #1703). A longer term is named but withheld, so the model relays instead of answering.
+ */
+const LONG_TERM = "（條款較長，未列出全文；顧客問到時不依此回答，轉達門市確認）";
 const clip = (text: string | undefined) => {
   const t = (text ?? "").replace(/\s+/g, " ").trim();
-  return t.length > MAX_FIELD ? `${t.slice(0, MAX_FIELD)}…` : t;
+  return t.length > MAX_FIELD ? LONG_TERM : t;
 };
 
 /**
