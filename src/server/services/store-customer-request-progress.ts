@@ -316,6 +316,11 @@ const GENERIC = new Set(["課程", "體驗", "預約", "服務", "課堂", "時�
  * parts (「晨間瑜伽」 is not 「高階瑜伽」); null when a part is shared by several services and so names none (Codex P2).
  */
 function namedServices(summary: string, offered: string[]): Set<string> | null {
+  const named = abbreviations(summary, offered);
+  return named && new Set([...named.exact, ...named.parts.values()]);
+}
+/** The exact names a request names and each unambiguous part (「瑜伽」→「晨間瑜伽」) it abbreviates; null when a part is shared. */
+function abbreviations(summary: string, offered: string[]) {
   const asked = compact(summary);
   const whole = offered.filter((name) => { const n = compact(name); return !!n && asked.includes(n); });
   // The longest whole names: 「瑜伽」 inside 「晨間瑜伽」 is that one's.
@@ -334,9 +339,27 @@ function namedServices(summary: string, offered: string[]): Set<string> | null {
       if (!/\d/.test(part) && !GENERIC.has(part) && rest.includes(part)) byPart.set(part, (byPart.get(part) ?? new Set()).add(name));
     }
   }
-  const parts = [...byPart.values()].filter((names) => !exact.some((e) => names.has(e)));
-  if (parts.some((names) => names.size > 1)) return null;
-  return new Set([...exact, ...parts.flatMap((names) => [...names])]);
+  const parts = [...byPart].filter(([, names]) => !exact.some((e) => names.has(e)));
+  if (parts.some(([, names]) => names.size > 1)) return null;
+  return { exact, own: [...own], parts: new Map(parts.map(([part, names]) => [part, [...names][0]])) };
+}
+/** The request with each abbreviation written out (「退款瑜伽和肩頸按摩」→「退款晨間瑜伽和肩頸按摩」); null when ambiguous. */
+function expandAbbreviations(summary: string, offered: string[]): string | null {
+  const named = abbreviations(summary, offered);
+  if (!named) return null;
+  if (!named.parts.size) return summary;
+  const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const exact = named.own.sort((x, y) => y.length - x.length), parts = [...named.parts.keys()].sort((x, y) => y.length - x.length);
+  // Exact names stay as written; a part is written out once, never inside a name already whole.
+  const re = new RegExp(`(${[...exact, ...parts].map(esc).join("|")})`, "g");
+  const seen = new Set<string>();
+  return compact(summary).replace(re, (m) => {
+    if (exact.includes(m)) return m;
+    const name = named.parts.get(m)!;
+    if (seen.has(name)) return "";
+    seen.add(name);
+    return name;
+  });
 }
 const COUNT_WORD: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 /** How many of a product the text asks for (「2張」「兩份」); 1 when not stated. 「10次」「10堂」「12個月」 are the product, not a quantity. */
@@ -461,22 +484,21 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // What is bought or refunded, when the request names it (Codex P2): a product word (「10堂」「課卡」), or a store item
     // named without one (「購買臉部護理」); an equally priced other item is not it.
     const product = namesProduct(request.summary);
-    const asked = compact(request.summary);
     // Only names the request names on their own (Codex P2): 「空中瑜伽」 is not also 「瑜伽」.
     const known = [...new Set(records.flatMap((r) => r.kind === "SERVICE" || r.kind === "PURCHASE" ? [r.name] : r.kind === "REFUND" && r.name ? [r.name]
       : r.kind === "BOOKING" && r.service ? [r.service] : []))].filter((n) => !!compact(n));
-    const own = new Set(namesInText(asked, known.map(compact)));
-    const exact = known.filter((n) => own.has(compact(n)));
-    // An abbreviated item (「退款瑜伽」 for 晨間瑜伽, Codex P2) as the booking path resolves it; ambiguous: none confirmable.
-    const abbreviated = product || exact.length ? new Set<string>() : namedServices(request.summary, known);
-    const items = abbreviated ? [...exact, ...abbreviated] : [];
-    const isItem = (name: string) => product ? sameProduct(request.summary, name) : !abbreviated ? false
+    // An abbreviated item (「退款瑜伽」 for 晨間瑜伽, beside an exact one too, Codex P2) is written out as the booking path
+    // resolves it; ambiguous: none confirmable.
+    const expanded = product ? request.summary : expandAbbreviations(request.summary, known);
+    const own = new Set(namesInText(compact(expanded ?? ""), known.map(compact)));
+    const items = expanded === null ? [] : known.filter((n) => own.has(compact(n)));
+    const isItem = (name: string) => product ? sameProduct(request.summary, name) : expanded === null ? false
       : !items.length || items.some((n) => compact(n) === compact(name));
-    const identified = product || items.length > 0 || !abbreviated;
+    const identified = product || items.length > 0 || expanded === null;
     // Several things named (Codex P2): products by their product words, or store items named without one
     // (「臉部護理和肩頸按摩」); each target has its own name, its own price (in its own clause, or 「各」 one for all) and
     // its own quantity. null: one target.
-    const targets = itemTargets(request.summary, items, amounts, intent === "REFUND");
+    const targets = itemTargets(expanded ?? request.summary, items, amounts, intent === "REFUND");
     const cover = <T extends { name?: string | null; amount: number }>(records: T[]) => {
       const pool = [...records], matched: T[] = [];
       const fit = (t: NonNullable<typeof targets>[number], r: T) => !!r.name && t.match(r.name) && (t.price === null || r.amount === t.price);

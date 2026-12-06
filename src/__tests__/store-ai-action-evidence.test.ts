@@ -246,6 +246,9 @@ describe("Action-level Evidence Validation", () => {
     const oneFaceLines = { ...progress, text: progressActionLines([oneFace]).join("\n") };
     expect(() => parse("已為您退款一筆臉部護理 NT$3,000，另外已為您退款一筆臉部護理 NT$3,000。", [oneFaceLines])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款一筆臉部護理 NT$3,000。", [oneFaceLines])).not.toBeNull();
+    // An explicit count is specific too (Codex P2): 「兩筆」 then 「一筆」 is three refunds.
+    expect(() => parse("已為您退款兩筆，另外已為您退款一筆。", [twoRefunds])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款兩筆。", [twoRefunds])).not.toBeNull();
     // One shared 「各」 price for several items: each item its own refund (Codex P2).
     const shared = requestProgress({ summary: "請退款臉部護理和肩頸按摩各 NT$3,000", createdAt: at },
       [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },

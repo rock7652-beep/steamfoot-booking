@@ -265,7 +265,9 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
             return Array.from({ length: count(part) }, () => part);
           });
         // A claim naming an amount or item is a specific refund and consumes its record; a bare 「已完成退款」 restates.
-        const pool = new RegExp(AMOUNT.source).test(whole) || namesInText(whole, known).length ? refundPool : [...evidence];
+        // An explicit count (「兩筆」) is specific too (Codex P2).
+        const pool = new RegExp(AMOUNT.source).test(whole) || namesInText(whole, known).length || /(\d+|[一兩二三四五六七八九十])\s*筆/.test(whole)
+          ? refundPool : [...evidence];
         // Every item as written (Codex P2): 「臉部護理10次課卡」 is a package, not the service 臉部護理, even when split per item.
         // A total stated for them all (「…，共三筆」, Codex P2) is exactly the refunds the claim names.
         const total = whole.match(/共\s*(\d+|[一兩二三四五六七八九十])\s*筆/);

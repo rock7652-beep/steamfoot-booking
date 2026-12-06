@@ -423,6 +423,13 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
       expect(requestProgress({ summary, createdAt: created }, [...offered, { kind, name: "肩頸按摩", amount: 3000, at: later(2) }], all).state).not.toBe("DONE");
       expect(requestProgress({ summary, createdAt: created }, [...offered, { kind, name: "晨間瑜伽", amount: 3000, at: later(2) }], all).state).toBe("DONE");
     }
+    // Beside an exact item too (Codex P2): the yoga one is still needed.
+    for (const kind of ["PURCHASE", "REFUND"] as const) {
+      const summary = `請${kind === "PURCHASE" ? "購買" : "退款"}瑜伽和肩頸按摩，各 NT$3,000`;
+      const massage = { kind, name: "肩頸按摩", amount: 3000, at: later(2) } as const, yoga = { kind, name: "晨間瑜伽", amount: 3000, at: later(2) } as const;
+      expect(requestProgress({ summary, createdAt: created }, [...offered, massage], all).state).not.toBe("DONE");
+      expect(requestProgress({ summary, createdAt: created }, [...offered, massage, yoga], all).state).toBe("DONE");
+    }
   });
   it("resolves an abbreviated service beside an exact one", () => {
     const ask = { summary: "請預約12/10 15:00瑜伽和肩頸按摩", preferredDate: "2026-12-10", createdAt: created };
