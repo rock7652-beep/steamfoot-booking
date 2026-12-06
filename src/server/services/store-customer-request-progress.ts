@@ -401,6 +401,11 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
     if (!more.length) return { ...progressOf(intent, { ...req, people: req.people ?? summaryPeople(req.summary) }, records, options), intent };
     // Each date reads its own part of the request (Codex P2): 「12/10 臉部護理和12/12 肩頸按摩」 never asks both on both.
     const offered = offeredServices(records);
+    // A head count said once for all dates (「都是15:00兩位」, Codex P2) is each date's when no date states its own.
+    const dateTexts = [req.preferredDate!, ...more].map((d) => dateScoped(req.summary, d, req.createdAt));
+    const forAll = norm(req.summary).match(/(?:都|皆|每天|每次)[^，,。；;]*?(?:(?<![\d:：/\-])(\d{1,2})|(?<![一兩二三四五六七八九十])([一兩二三四五六七八九十]))\s*(?:位|人)(?!次)/);
+    const shared = req.people ?? (forAll ? (forAll[1] ? Number(forAll[1]) : COUNT_WORD[forAll[2]])
+      : dateTexts.some((t) => t && summaryPeople(t) !== null) ? null : summaryPeople(req.summary));
     const each = [req.preferredDate!, ...more].map((d) => {
       // Its own time too (Codex P2): 「12/10 14:00和12/12 16:00」 is 14:00 on the 10th only. A service named once for all
       // dates (「12/10 和 12/12 臉部護理」) stays each date's.
@@ -408,7 +413,7 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
       const summary = !own ? req.summary : namedServices(own, offered)?.size || !all?.size ? own : `${own} ${[...all].join("、")}`;
       // Its own party size too (Codex P2): 「12/10 一位和12/12 兩位」 is one on the 10th and two on the 12th; a size said
       // once for all dates stays each date's.
-      const people = (own ? summaryPeople(own) : null) ?? req.people;
+      const people = (own ? summaryPeople(own) : null) ?? shared;
       return { ...progressOf(intent, { ...req, summary, preferredDate: d, people }, records, options), intent };
     });
     if (each.every((p) => p.state === "DONE")) return { state: "DONE", text: each.map((p) => p.text).join("；"), intent, parts: each };

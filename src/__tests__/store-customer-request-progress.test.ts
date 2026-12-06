@@ -404,6 +404,11 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
     // The structured field still wins when present.
     expect(requestProgress({ ...ask, summary: "請預約12/10 15:00瑜伽", people: 2 }, [...offered, booking("2026-12-10", "15:00", { service: "瑜伽" })], all).state).toBe("PARTIAL");
   });
+  it("applies a head count said once for all dates to each date", () => {
+    const ask = { summary: "請預約12/10和12/12，都是15:00兩位", preferredDate: "2026-12-10", people: null, createdAt: created };
+    expect(requestProgress(ask, [booking("2026-12-10", "15:00"), booking("2026-12-12", "15:00", { people: 2 })], all).state).toBe("PARTIAL");
+    expect(requestProgress(ask, [booking("2026-12-10", "15:00", { people: 2 }), booking("2026-12-12", "15:00", { people: 2 })], all).state).toBe("DONE");
+  });
   it("resolves an abbreviated service beside an exact one", () => {
     const ask = { summary: "請預約12/10 15:00瑜伽和肩頸按摩", preferredDate: "2026-12-10", createdAt: created };
     const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
