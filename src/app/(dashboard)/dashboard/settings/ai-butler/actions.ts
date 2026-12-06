@@ -11,6 +11,7 @@ import { aiButlerCapabilitiesColumn, defaultAiButlerSettings, parseAiButlerSetti
 import { recordOperationAudit } from "@/server/services/operation-audit";
 import { readAiButlerSettings, type AiButlerSettingsSnapshot } from "@/server/services/ai-butler-settings";
 import type { ActionResult } from "@/types";
+import { aiButlerKnowledgeHints } from "@/server/services/ai-butler-knowledge-conflicts";
 
 const SECTIONS = ["enabled", "profile", "serviceHours", "capabilities", "knowledge", "humanHandoff"] as const;
 const input = z.object({ storeId: z.string().min(1), section: z.enum(SECTIONS), value: z.unknown() });
@@ -28,7 +29,7 @@ const VALIDATION_MESSAGE: Record<string, string> = {
  * page updates only this section (Framework §18). Requires the store's
  * `ai_butler` eligibility to be ENABLED and the store-settings permission.
  */
-export async function saveAiButlerSection(raw: unknown): Promise<ActionResult<AiButlerSettingsSnapshot>> {
+export async function saveAiButlerSection(raw: unknown): Promise<ActionResult<AiButlerSettingsSnapshot & { knowledgeHints?: string[] }>> {
   try {
     const user = await requireWritablePermission("business_hours.manage");
     const storeId = await resolveWriteStoreId(user);
@@ -73,7 +74,10 @@ export async function saveAiButlerSection(raw: unknown): Promise<ActionResult<Ai
         before: JSON.parse(JSON.stringify(current)), after: JSON.parse(JSON.stringify(next)),
       }, tx);
     });
-    return { success: true, data: await readAiButlerSettings(storeId) };
+    const saved = await readAiButlerSettings(storeId);
+    // M5 K5: a saved note that clearly contradicts a back-office price gets a short hint (saved as is; nothing blocked).
+    if (data.section === "knowledge") return { success: true, data: { ...saved, knowledgeHints: await aiButlerKnowledgeHints(storeId, saved.settings.knowledge) } };
+    return { success: true, data: saved };
   } catch (error) {
     return handleActionError(error);
   }

@@ -1,0 +1,50 @@
+[
+ {
+  "name": "desktop",
+  "w": 1366,
+  "h": 768,
+  "hints": [
+   "「特殊服務政策」寫 10堂方案 NT$5,500，後台為 NT$5,990；若是優惠請註明期間或條件，否則請更正其中一處。"
+  ],
+  "statusRight": 910,
+  "docScroll": false,
+  "fontSize": "14px",
+  "errors": []
+ },
+ {
+  "name": "ipad-landscape",
+  "w": 1180,
+  "h": 820,
+  "hints": [
+   "「特殊服務政策」寫 10堂方案 NT$5,500，後台為 NT$5,990；若是優惠請註明期間或條件，否則請更正其中一處。"
+  ],
+  "statusRight": 817,
+  "docScroll": false,
+  "fontSize": "14px",
+  "errors": []
+ },
+ {
+  "name": "ipad-portrait",
+  "w": 820,
+  "h": 1180,
+  "hints": [
+   "「特殊服務政策」寫 10堂方案 NT$5,500，後台為 NT$5,990；若是優惠請註明期間或條件，否則請更正其中一處。"
+  ],
+  "statusRight": 637,
+  "docScroll": false,
+  "fontSize": "14px",
+  "errors": []
+ },
+ {
+  "name": "narrow",
+  "w": 390,
+  "h": 844,
+  "hints": [
+   "「特殊服務政策」寫 10堂方案 NT$5,500，後台為 NT$5,990；若是優惠請註明期間或條件，否則請更正其中一處。"
+  ],
+  "statusRight": 345,
+  "docScroll": false,
+  "fontSize": "14px",
+  "errors": []
+ }
+]

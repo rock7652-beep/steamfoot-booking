@@ -31,6 +31,8 @@ export function AiButlerWorkspace({ storeId, module = "steamfoot", initial, duty
   const [snapshot, setSnapshot] = useState(initial);
   const [pending, setPending] = useState<Section | null>(null);
   const [errors, setErrors] = useState<Partial<Record<Section, string>>>({});
+  // M5 K5: short hints after saving 門市知識 when a note clearly contradicts a back-office price (saved as is).
+  const [knowledgeHints, setKnowledgeHints] = useState<string[]>([]);
   // Bumped only when that section itself saved: its draft syncs and the row collapses.
   const [saved, setSaved] = useState<Record<Section, number>>({ enabled: 0, profile: 0, serviceHours: 0, capabilities: 0, knowledge: 0, humanHandoff: 0 });
   const [, startTransition] = useTransition();
@@ -44,7 +46,11 @@ export function AiButlerWorkspace({ storeId, module = "steamfoot", initial, duty
       try {
         const result = await saveAiButlerSection({ storeId, section, value });
         if (!result.success) setErrors((e) => ({ ...e, [section]: result.error }));
-        else { setSnapshot(result.data); setSaved((v) => ({ ...v, [section]: v[section] + 1 })); onDone?.(); }
+        else {
+          const { knowledgeHints: hints, ...next } = result.data;
+          if (section === "knowledge") setKnowledgeHints(hints ?? []);
+          setSnapshot(next); setSaved((v) => ({ ...v, [section]: v[section] + 1 })); onDone?.();
+        }
       } catch {
         setErrors((e) => ({ ...e, [section]: "結果未確認，請重新整理後核對" }));
       } finally {
@@ -88,7 +94,8 @@ export function AiButlerWorkspace({ storeId, module = "steamfoot", initial, duty
             pending={pending === "capabilities"} error={errors.capabilities} resetToken={saved.capabilities}>
             <CapabilitiesEditor offered={offered} savedVersion={saved.capabilities} settings={s} pending={pending === "capabilities"} onSave={(value, done) => save("capabilities", value, done)} />
           </ReminderSettingRow>
-          <ReminderSettingRow title="門市知識" description={`沿用門市營運資料${knowledgeCount ? `・補充 ${knowledgeCount} 項` : ""}`} action="修改"
+          <ReminderSettingRow title="門市知識" description={<>{`沿用門市營運資料${knowledgeCount ? `・補充 ${knowledgeCount} 項` : ""}`}
+            {knowledgeHints.length ? <span role="status" className="mt-1 block break-words text-amber-800">{knowledgeHints.map((hint) => <span key={hint} className="block">{hint}</span>)}</span> : null}</>} action="修改"
             pending={pending === "knowledge"} error={errors.knowledge} resetToken={saved.knowledge}>
             <KnowledgeEditor savedVersion={saved.knowledge} settings={s} pending={pending === "knowledge"} onSave={(knowledge, done) => save("knowledge", { knowledge }, done)} />
           </ReminderSettingRow>

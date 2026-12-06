@@ -77,6 +77,7 @@ import { storeAiCustomerHabits, storeAiHabitBookingGuard } from "./store-ai-cust
 import { listStoreAiDeclinedKeys, listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
+import { storeAiGapOf } from "./store-ai-knowledge-gaps";
 
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
 const RECENT_LATEST_CHARS = 500;
@@ -322,7 +323,11 @@ export async function runStoreAiTrial(input: {
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}),
         ...(diag.reasoning ? { reasoning: diag.reasoning } : {}), ...(diag.operationHeld ? { operationHeld: true } : {}),
-        ...(cache ? { cache } : {}) } : undefined,
+        ...(cache ? { cache } : {}),
+        // M5 K5: the knowledge gap the model reported on its delivered answer (a short topic, never message text).
+        // The verified customer's name never reaches it (Codex #1706): such a topic is dropped.
+        ...(answer.outcome === "ANSWER" && captured.gap && storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name])
+          ? { gap: captured.gap } : {}) } : undefined,
     },
   });
   // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
