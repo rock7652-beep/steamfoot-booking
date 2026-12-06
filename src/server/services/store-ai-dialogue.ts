@@ -250,9 +250,14 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
             // The first standalone mention of each item: a shorter name inside a longer one is not its mention.
             const items = [...new Map(standaloneNames(part, known).sort((a, b) => a.from - b.from).reverse().map((a) => [a.n, { n: a.n, at: a.from }])).values()]
               .sort((a, b) => a.at - b.at);
+            // A count right after a name is that item's own (「臉部護理兩筆和肩頸按摩一筆」, Codex P2); else it precedes it.
+            const AFTER = /^\s*(\d+|[一兩二三四五六七八九十])\s*筆/;
+            const postfix = items.some(({ n, at }) => AFTER.test(part.slice(at + n.length)));
             if (items.length > 1) return items.flatMap(({ n, at }, k) => {
-              const own = part.slice(k ? items[k - 1].at + items[k - 1].n.length : 0, at + n.length);
-              return Array.from({ length: count(own) }, () => `${n} ${price}`);
+              const direct = postfix ? part.slice(at + n.length).match(AFTER) : null;
+              const qty = postfix ? (direct ? CN_COUNT[direct[1]] ?? Number(direct[1]) : sharedCount ?? 1)
+                : count(part.slice(k ? items[k - 1].at + items[k - 1].n.length : 0, at + n.length));
+              return Array.from({ length: qty }, () => `${n} ${price}`);
             });
             return Array.from({ length: count(part) }, () => part);
           });

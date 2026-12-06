@@ -270,6 +270,14 @@ describe("Action-level Evidence Validation", () => {
     // Each item's own count without amounts (Codex P2): two refunds never back three.
     expect(() => parse("已為您退款兩筆臉部護理和一筆肩頸按摩。", [otherRefunds])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款一筆臉部護理和一筆肩頸按摩。", [otherRefunds])).not.toBeNull();
+    // A count after each name is that item's own (Codex P2).
+    const oneTwo = requestProgress({ summary: "請退款臉部護理一筆和肩頸按摩兩筆", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }, { kind: "REFUND", amount: 1500, at: after, name: "臉部護理" },
+        { kind: "REFUND", amount: 2000, at: after, name: "肩頸按摩" }, { kind: "REFUND", amount: 2000, at: after, name: "肩頸按摩" }], { purchases: true });
+    const oneTwoRefunds = { ...progress, text: progressActionLines([oneTwo]).join("\n") };
+    expect(() => parse("已為您退款臉部護理兩筆和肩頸按摩一筆。", [oneTwoRefunds])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款臉部護理一筆和肩頸按摩兩筆。", [oneTwoRefunds])).not.toBeNull();
+    expect(parse("已為您退款一筆臉部護理和兩筆肩頸按摩。", [oneTwoRefunds])).not.toBeNull();
     // Overlapping names keep each item's own count (Codex P2): 「瑜伽」 is read at its own mention, not inside 「空中瑜伽」.
     const yoga = requestProgress({ summary: "請退款空中瑜伽和瑜伽", createdAt: at },
       [{ kind: "SERVICE", name: "空中瑜伽" }, { kind: "SERVICE", name: "瑜伽" },
