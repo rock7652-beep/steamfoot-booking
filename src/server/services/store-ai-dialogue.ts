@@ -73,7 +73,7 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
  * this turn's tool results (`executed:true` only) or the store's executed actions in the system records (H).
  * Another operation's success never backs it.
  */
-type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string> };
+type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>; amounts: Set<number> };
 /** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
 function targetsIn(text: string) {
   const dates = new Set<string>();
@@ -89,7 +89,10 @@ function targetsIn(text: string) {
   for (const m of text.matchAll(/(上午|早上|中午|下午|晚上|傍晚)?(\d{1,2})點(?:(\d{1,2})分|(半))?/g)) {
     times.add(`${hour(m[1], m[2])}:${m[3] ? m[3].padStart(2, "0") : m[4] ? "30" : "00"}`);
   }
-  return { dates, times };
+  // Amounts (a refund claim must name the refunded amount, Codex P2).
+  const amounts = new Set<number>();
+  for (const m of text.matchAll(/(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g)) amounts.add(Number((m[1] ?? m[2]).replace(/,/g, "")));
+  return { dates, times, amounts };
 }
 // The operations each executed tool result backs; a no-show is not a cancellation, and a makeup booking's no-show
 // issues no new makeup credit.
@@ -114,9 +117,9 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
     try { r = JSON.parse(source.text); } catch { continue; }
     if (!r || r.executed !== true) continue;
     const at = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : {});
-    const { dates, times } = targetsIn([r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time]
+    const targets = targetsIn([r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time]
       .filter((v) => typeof v === "string").join(" "));
-    evidence.push({ verbs: claims(r), dates, times });
+    evidence.push({ verbs: claims(r), ...targets });
   }
   // The store's executed actions (H), one line each: 「- time｜系統已執行｜label｜text」.
   const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
@@ -133,7 +136,7 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
  */
 function claimsBackedByEvidence(text: string, sources: { id: string; title?: string; text: string }[]) {
   const evidence = actionEvidence(sources);
-  for (const clause of text.split(/(?<=[。！？!?\n，,；;])/)) {
+  for (const clause of text.split(/(?<=[。！？!?\n，；;]|,(?!\d))/)) {
     const claims = [...clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))];
     for (const [i, match] of claims.entries()) {
       const verb = [...match[0].matchAll(CLAIM_VERB)].at(-1)?.[0];
@@ -149,9 +152,11 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       // takes what precedes it (「12/5 14:00 的預約已為您取消」).
       const from = i === 0 ? 0 : match.index ?? 0;
       const to = claims[i + 1]?.index ?? clause.length;
-      const { dates, times } = targetsIn(clause.slice(from, to));
+      const { dates, times, amounts } = targetsIn(clause.slice(from, to));
+      // A refund claim's amount must be one the store refunded: a partial refund never backs the full one (Codex P2).
       const backed = evidence.some((e) => e.verbs.includes(verb)
-        && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t)));
+        && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t))
+        && (verb !== "退款" || [...amounts].every((a) => e.amounts.has(a))));
       if (!backed) return false;
     }
   }

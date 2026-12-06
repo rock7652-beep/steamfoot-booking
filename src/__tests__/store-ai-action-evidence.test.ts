@@ -106,6 +106,13 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您安排 12/10 15:00 的預約。", [progress])).toThrow("OPERATION_CLAIM");
     const partial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 的預約" };
     expect(() => parse("已為您預約12/04 15:00。", [partial])).toThrow("OPERATION_CLAIM");
+    // A partial refund never backs a claim of the full amount (Codex P2).
+    const refunded = { ...progress, text: "- 系統紀錄｜系統已執行｜退款紀錄｜已記錄退款 NT$1,500" };
+    // The requested amount is in the context (the open request), so only the claim check can stop it.
+    const asked = { id: "customer-requests", title: "顧客的需求與處理狀態", url: "", text: "- requestId r1｜OTHER｜申請退費 NT$3,000｜尚未結案" };
+    expect(() => parse("已為您退款 NT$3,000。", [refunded, asked])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款 NT$1,500。", [refunded])).not.toBeNull();
+    expect(parse("門市已為您退款。", [refunded])).not.toBeNull();
   });
 });
 
