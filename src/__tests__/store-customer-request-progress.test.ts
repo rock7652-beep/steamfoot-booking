@@ -322,6 +322,13 @@ describe("M3 several services in one request", () => {
     const short = requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { service: "臉部護理" })], all);
     expect(progressActionLines([short])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位（未安排「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
     expect(requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { service: "臉部護理" }), booking("2026-12-10", "15:00", { service: "肩頸按摩" })], all).state).toBe("DONE");
+    // Both a short name and a longer one containing it, each named on its own (Codex P2): both are asked.
+    const yogas: MemberRecord[] = [{ kind: "SERVICE", name: "瑜伽" }, { kind: "SERVICE", name: "空中瑜伽" }];
+    const both = { summary: "請預約12/10 15:00一位瑜伽、一位空中瑜伽", preferredDate: "2026-12-10", people: 2, createdAt: created };
+    expect(requestProgress(both, [...yogas, booking("2026-12-10", "15:00", { people: 2, service: "空中瑜伽" })], all).state).toBe("PARTIAL");
+    expect(requestProgress(both, [...yogas, booking("2026-12-10", "15:00", { service: "空中瑜伽" }), booking("2026-12-10", "15:00", { service: "瑜伽" })], all).state).toBe("DONE");
+    // 「空中瑜伽」 alone is only that one.
+    expect(requestProgress({ ...both, summary: "請預約12/10 15:00空中瑜伽", people: 1 }, [...yogas, booking("2026-12-10", "15:00", { service: "空中瑜伽" })], all).state).toBe("DONE");
     // Each date its own service (Codex P2): 12/10 asks the facial only, 12/12 the massage only.
     const days = { summary: "請預約12/10 15:00臉部護理和12/12 15:00肩頸按摩", preferredDate: "2026-12-10", people: 1, createdAt: created };
     const onTenth = booking("2026-12-10", "15:00", { service: "臉部護理" }), onTwelfth = booking("2026-12-12", "15:00", { service: "肩頸按摩" });

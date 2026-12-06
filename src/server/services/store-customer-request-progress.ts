@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { dayRange, formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
 import { requestNeedStatedAt } from "./store-customer-request-evidence";
 import { musicNativeWorkflowEnabled } from "./music-native-workflow";
-import { SERVICE_CATALOG_LABEL } from "./store-ai-dialogue";
+import { namesInText, SERVICE_CATALOG_LABEL } from "./store-ai-dialogue";
 
 /**
  * M3 Closed-loop Intelligence: what the store has already done for an open customer request, read from each module's
@@ -260,7 +260,9 @@ function itemTargets(summary: string, items: string[], amounts: number[]) {
   const priced = (clause: string) => { const own = requestAmounts(clause); return own.length === 1 ? own[0] : each; };
   const parts = productParts(summary);
   if (parts.length > 1) return parts.map((part) => ({ match: (name: string) => sameProduct(part, name), price: priced(part), qty: purchaseQuantity(part) }));
-  const longest = items.filter((a) => !items.some((b) => b !== a && compact(b).includes(compact(a))));
+  // Names the request names on their own (「瑜伽和空中瑜伽」 is both; 「空中瑜伽」 alone is one).
+  const own = new Set(namesInText(compact(summary), items.map(compact)));
+  const longest = items.filter((a) => own.has(compact(a)));
   if (longest.length < 2) return null;
   const clauses = compact(summary).split(PART_SPLIT);
   return longest.map((item) => {
@@ -283,7 +285,8 @@ function namedServices(summary: string, offered: string[]): Set<string> | null {
   const asked = compact(summary);
   const whole = offered.filter((name) => { const n = compact(name); return !!n && asked.includes(n); });
   // The longest whole names: 「瑜伽」 inside 「晨間瑜伽」 is that one's.
-  if (whole.length) return new Set(whole.filter((a) => !whole.some((b) => b !== a && compact(b).includes(compact(a)))));
+  // The names named on their own (Codex P2): 「瑜伽」 inside 「空中瑜伽」 is that one's, but 「瑜伽和空中瑜伽」 names both.
+  if (whole.length) { const own = new Set(namesInText(asked, whole.map(compact))); return new Set(whole.filter((a) => own.has(compact(a)))); }
   const byPart = new Map<string, Set<string>>();
   for (const name of offered) {
     const n = compact(name);
@@ -443,7 +446,8 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       if (!asked.length && count > 1) return refunds.length >= count ? { state: "DONE", text: recorded, evidence: lines }
         : { state: "PARTIAL", text: `${recorded}，需求為 ${count} 筆，請核對其餘退款`, evidence: lines };
       const hit = amount === null ? refunds[0] : refunds.find((r) => r.amount === amount);
-      return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${identified && hit.name ? `「${hit.name}」` : ""}${money(hit.amount)}` }
+      // Its evidence names what was refunded (Codex P2), even when the request named only an amount.
+      return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${identified && hit.name ? `「${hit.name}」` : ""}${money(hit.amount)}`, evidence: each([hit]) }
         : { state: "PARTIAL", text: `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}，與需求的 ${money(amount!)} 不同`,
           evidence: lines };
     }

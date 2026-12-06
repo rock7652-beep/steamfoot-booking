@@ -148,6 +148,15 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[],
   return evidence;
 }
 /**
+ * The names the text names on their own (Codex P2): a name counts where it appears outside every longer name's
+ * occurrence, so 「空中瑜伽」 alone is not also 「瑜伽」, while 「瑜伽和空中瑜伽」 names both.
+ */
+export function namesInText(text: string, names: string[]): string[] {
+  const spans = names.flatMap((n) => n ? [...text.matchAll(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))]
+    .map((m) => ({ n, from: m.index ?? 0, to: (m.index ?? 0) + n.length })) : []);
+  return [...new Set(spans.filter((a) => !spans.some((b) => b.n.length > a.n.length && b.from <= a.from && a.to <= b.to)).map((a) => a.n))];
+}
+/**
  * Every completed operation the text claims has evidence of its own kind; when the claim's clause names a date or
  * time, the same evidence must concern it. A clause without a date or time is matched by kind only.
  */
@@ -175,8 +184,7 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       const to = claims[i + 1]?.index ?? clause.length;
       const { dates, times, amounts, people } = targetsIn(clause.slice(from, to));
       // The longest names only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
-      const found = known.filter((n) => clause.slice(from, to).includes(n));
-      const named = found.filter((n) => !found.some((m) => m !== n && m.includes(n)));
+      const named = namesInText(clause.slice(from, to), known);
       // A refund claim's amount must be one the store refunded: a partial refund never backs the full one (Codex P2).
       const backed = evidence.some((e) => e.verbs.includes(verb)
         && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t))

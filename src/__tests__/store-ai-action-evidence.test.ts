@@ -160,6 +160,18 @@ describe("Action-level Evidence Validation", () => {
     const oneParty = { ...progress, text: progressActionLines([party]).join("\n") };
     expect(() => parse("已為您取消12/10 15:00兩位瑜伽預約。", [oneParty])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您取消12/10 15:00一位瑜伽預約。", [oneParty])).not.toBeNull();
+    // An amount-only refund's evidence still names what was refunded (Codex P2): another item is not backed.
+    const plain = requestProgress({ summary: "請退款 NT$3,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }, { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }], { purchases: true });
+    expect(plain.state).toBe("DONE");
+    const facialRefund = { ...progress, text: progressActionLines([plain]).join("\n") };
+    expect(() => parse("已為您退款肩頸按摩 NT$3,000。", [facialRefund])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款臉部護理 NT$3,000。", [facialRefund])).not.toBeNull();
+    expect(parse("已為您退款 NT$3,000。", [facialRefund])).not.toBeNull();
+    // A short name said on its own beside a longer one is its own claim (Codex P2).
+    const aerialOnly = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「空中瑜伽」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「瑜伽」「空中瑜伽」" };
+    expect(() => parse("已為您預約12/10 15:00瑜伽和空中瑜伽。", [aerialOnly])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您預約12/10 15:00空中瑜伽。", [aerialOnly])).not.toBeNull();
   });
 });
 
