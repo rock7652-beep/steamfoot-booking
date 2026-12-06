@@ -19,6 +19,10 @@ describe("M5 K5 knowledge conflicts (save-time hint)", () => {
     expect(knowledgeConflicts({ faq: "10堂 NT$5,500、單次 NT$650" }, items)).toEqual([]); // two items in one sentence
     expect(knowledgeConflicts({ brand: "成立 10 年，服務超過 3000 位顧客" }, items)).toEqual([]); // no item, no currency
     expect(knowledgeConflicts({ faq: "停車費 NT$50" }, items)).toEqual([]); // not a back-office item
+    // Codex #1706: a fee tied to the item is not its selling price.
+    for (const policy of ["10堂退費手續費 100 元", "10堂轉讓 NT$200", "10堂逾期未到扣 NT$300", "單次清潔費 50 元", "10堂訂金 1000 元"])
+      expect(knowledgeConflicts({ policy }, items)).toEqual([]);
+    expect(knowledgeConflicts({ faq: "10堂費用 NT$5,500" }, items)).toEqual([{ field: "常見問題", item: "10堂", written: 5500, prices: [5990] }]);
   });
   it("finds each contradiction once and only from the store's own items", () => {
     const c = knowledgeConflicts({ faq: "單次 NT$650。單次 650 元", policy: "單次 $680" }, items);
