@@ -222,6 +222,8 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress({ summary: "購買2張臉部10次課卡和身體10次課卡", createdAt: created }, [face, body], all).state).toBe("PARTIAL");
     expect(requestProgress({ summary: "購買2張臉部10次課卡和身體10次課卡", createdAt: created }, [face, { ...face, at: later(7) }, body], all).state).toBe("DONE");
     expect(requestProgress({ summary: "購買臉部10次課卡", createdAt: created }, [face], all).state).toBe("DONE");
+    // A duration is the product (Codex P2): 「12個月方案」 is one plan, not twelve.
+    expect(requestProgress({ summary: "請購買12個月方案 NT$6,200", createdAt: created }, [{ kind: "PURCHASE", name: "12個月方案", amount: 6200, at: later(5) }], all).state).toBe("DONE");
     // Instalments of one purchase are one unit (Codex P2): two receipts of one card never fill two cards.
     const piano = { summary: "請購買2份鋼琴10堂課卡", createdAt: created };
     const receipt = (unit: string, amount: number, h: number) => ({ kind: "PURCHASE" as const, name: "鋼琴10堂課卡", amount, at: later(h), unit });
@@ -332,6 +334,14 @@ describe("M3 cancellation of several services", () => {
     expect(progressActionLines([mixed])[0]).toBe("- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）");
     const both = booking("2026-12-10", "15:00", { service: "肩頸按摩", active: false, cancelled: true, createdAt: later(-48), changedAt: later(3) });
     expect(requestProgress(ask, [...offered, gone, both], all).state).toBe("DONE");
+    // The same class for two (Codex P2): one cancelled and one no-show, or fewer cancelled than asked, is not done.
+    const yoga: MemberRecord[] = [{ kind: "SERVICE", name: "瑜伽" }];
+    const two = { summary: "請取消12/10 15:00兩位瑜伽預約", preferredDate: "2026-12-10", people: 2, createdAt: created };
+    const y = (o: Partial<Extract<MemberRecord, { kind: "BOOKING" }>>) => booking("2026-12-10", "15:00", { service: "瑜伽", createdAt: later(-48), ...o });
+    expect(requestProgress(two, [...yoga, y({ active: false, cancelled: true, changedAt: later(2) }), y({ active: false, cancelled: false, changedAt: later(3) })], all).state).toBe("PARTIAL");
+    expect(requestProgress({ ...two, people: null }, [...yoga, y({ active: false, cancelled: true, changedAt: later(2) }), y({ active: false, cancelled: false, changedAt: later(3) })], all).state).toBe("PARTIAL");
+    expect(requestProgress(two, [...yoga, y({ active: false, cancelled: true, changedAt: later(2) })], all)).toMatchObject({ state: "PARTIAL", text: "12/10 15:00 已取消 1 筆，需求為 2 位，請核對" });
+    expect(requestProgress(two, [...yoga, y({ active: false, cancelled: true, changedAt: later(2) }), y({ active: false, cancelled: true, changedAt: later(2) })], all).state).toBe("DONE");
   });
 });
 

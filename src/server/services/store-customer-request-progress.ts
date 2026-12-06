@@ -242,9 +242,9 @@ function namedServices(summary: string, offered: string[]): Set<string> | null {
   return new Set([...byPart.values()].flatMap((names) => [...names]));
 }
 const COUNT_WORD: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-/** How many of a product the text asks for (「2張」「兩份」); 1 when not stated. 「10次」「10堂」 are the product, not a quantity. */
+/** How many of a product the text asks for (「2張」「兩份」); 1 when not stated. 「10次」「10堂」「12個月」 are the product, not a quantity. */
 function purchaseQuantity(text: string) {
-  const m = norm(text).match(/(\d+|[一兩二三四五六七八九十])\s*(?:張|份|組|套|個|盒|瓶|件)/);
+  const m = norm(text).match(/(\d+|[一兩二三四五六七八九十])\s*(?:張|份|組|套|個(?!月|小時|鐘頭|禮拜|星期)|盒|瓶|件)/);
   return m ? COUNT_WORD[m[1]] ?? Number(m[1]) : 1;
 }
 /** The head count the request gives each named service (「兩位臉部護理、一位肩頸按摩」); null when not every one has its own. */
@@ -411,7 +411,11 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // Every class or service asked needs its own cancellation (Codex P2): one cancelled and another marked no-show is
     // not the whole request.
     const keys = named.size > 1 ? [...named] : [...new Set(target.map((b) => b.service ?? ""))];
-    const uncancelled = keys.filter((k) => !cancelled.some((b) => (b.service ?? "") === k));
+    // Within one class or service too (Codex P2): a booking there marked no-show beside a cancelled one, or fewer people
+    // cancelled than asked, is not the whole request.
+    const noShow = target.filter((b) => !b.active && !b.cancelled);
+    const uncancelled = keys.filter((k) => !cancelled.some((b) => (b.service ?? "") === k) || noShow.some((b) => (b.service ?? "") === k));
+    const fewer = !!request.people && cancelled.reduce((n, b) => n + b.people, 0) < request.people;
     const cancelEvidence = () => {
       const gone = new Map<string, number>();
       for (const b of cancelled) gone.set(b.service ?? "", (gone.get(b.service ?? "") ?? 0) + 1);
@@ -420,9 +424,10 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       const not = still.length ? `（未取消${still.map((n) => `「${n}」`).join("")}）` : "";
       return [...gone].map(([n, c]) => `${label}${n ? `「${n}」` : ""} 已取消 ${c} 筆${not}`);
     };
-    if (!active.length && cancelled.length && !uncancelled.length) return { state: "DONE", text: `${label} 的預約已取消`, evidence: cancelEvidence() };
+    if (!active.length && cancelled.length && !uncancelled.length && !fewer) return { state: "DONE", text: `${label} 的預約已取消`, evidence: cancelEvidence() };
     if (cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，${active.length ? `仍有 ${active.length} 筆預約`
-      : `${uncancelled.map((n) => `「${n}」`).join("")}系統尚無取消紀錄，請核對`}`, evidence: cancelEvidence() };
+      : uncancelled.length ? `${uncancelled.map((n) => n ? `「${n}」` : "其餘預約").join("")}系統尚無取消紀錄，請核對` : `需求為 ${request.people} 位，請核對`}`,
+      evidence: cancelEvidence() };
     return active.length ? { state: "NONE", text: `${label} 的預約仍有效，系統尚無取消紀錄` } : { state: "UNKNOWN", text: null };
   }
 
