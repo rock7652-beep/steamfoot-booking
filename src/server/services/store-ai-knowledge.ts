@@ -135,12 +135,12 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   // to them (the same links the store already sends), and only when the store takes transfers and sells plans.
   const sells = !!shop?.bankAccountNumber?.trim() && await storeSellsPlans(storeId, module, database, course);
   const purchase = sells && module === "steamfoot" && store?.slug && safeBaseUrl()
-    ? `購買方案（頁面上有方案價格；選好方案後會顯示付款方式與匯款帳號）：${safeBaseUrl()}/s/${encodeURIComponent(store.slug)}/liff/wallets/shop` : null;
+    ? `購買方案（頁面上有方案價格；選好方案後會顯示付款方式與匯款帳號，匯款帳號只在此頁提供）：${safeBaseUrl()}/s/${encodeURIComponent(store.slug)}/liff/wallets/shop` : null;
   const memberWork = module === "course" ? "預約課程、請假、查詢堂數" : module === "beauty" ? "預約服務、查詢預約與方案" : "直接預約、查詢方案";
   const entries = [
     trialLiff && shop?.trialEnabled ? `首次體驗預約（新顧客，不需先成為會員）：https://liff.line.me/${trialLiff}` : null,
     beautyTrial?.configured ? `首次體驗預約（新顧客，不需先成為會員）：${beautyTrial.url}` : null,
-    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可${memberWork}${sells && module !== "steamfoot" ? "、購買方案（選好方案後會顯示付款方式與匯款帳號）" : ""}）：https://liff.line.me/${memberLiff}` : null,
+    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可${memberWork}${sells && module !== "steamfoot" ? "、購買方案（選好方案後會顯示付款方式與匯款帳號，匯款帳號只在會員專區提供）" : ""}）：https://liff.line.me/${memberLiff}` : null,
     purchase,
   ].filter(Boolean);
   if (entries.length) sources.push(source("entries", "官方預約與會員入口", entries.join("\n")));

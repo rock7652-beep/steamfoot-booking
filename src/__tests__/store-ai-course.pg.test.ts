@@ -774,7 +774,7 @@ it.skipIf(!enabled)("M5 K3: the store's own map link and where to buy a plan, ne
   expect(await send("U-guest", "怎麼買課？怎麼付款？", transport)).toBe("REPLIED");
   let knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
   expect(knowledge.find((s) => s.id === "store")?.text).toContain("地圖：https://maps.app.goo.gl/course");
-  expect(knowledge.find((s) => s.id === "entries")?.text).toContain("購買方案（選好方案後會顯示付款方式與匯款帳號）");
+  expect(knowledge.find((s) => s.id === "entries")?.text).toContain("購買方案（選好方案後會顯示付款方式與匯款帳號，匯款帳號只在會員專區提供）");
   expect(JSON.stringify(knowledge)).not.toContain(account);
   // No plan a customer can buy: the member entry does not mention buying.
   await coursePrisma.coursePointPlan.updateMany({ where: { storeId: STORE }, data: { customerPurchasable: false } });
