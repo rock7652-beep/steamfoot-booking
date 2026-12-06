@@ -283,7 +283,8 @@ function itemTargets(summary: string, items: string[], amounts: number[], refund
   if (longest.length < 2) return null;
   const clauses = compact(summary).split(PART_SPLIT);
   return longest.map((item) => {
-    const own = clauses.find((c) => c.includes(compact(item))) ?? "";
+    // The clause naming it on its own (Codex P2): 「一份空中瑜伽」 is not where 瑜伽's quantity or price is said.
+    const own = clauses.find((c) => namesInText(c, longest.map(compact)).includes(compact(item))) ?? "";
     return { match: (name: string) => compact(name) === compact(item), price: priced(own), qty: quantity(own) };
   });
 }

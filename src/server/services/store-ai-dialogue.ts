@@ -218,7 +218,13 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
           return c ? ({ 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[c[1]] ?? Number(c[1]) : 1; };
         // Each amount's own part and its own count (「兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000」 is three refunds).
         const parts = (ends.length > 1 ? ends.map((end, k) => claim.slice(k ? ends[k - 1] : 0, k === ends.length - 1 ? claim.length : end)) : [claim])
-          .flatMap((part) => Array.from({ length: count(part) }, () => part));
+          .flatMap((part) => {
+            // Several items sharing one stated price (「臉部護理和肩頸按摩，各 NT$3,000」, Codex P2): each item its own refund.
+            const items = namesInText(part, known), price = [...part.matchAll(AMOUNT)].map((m) => m[0]).join(" ");
+            // The price may sit in the next clause (「…肩頸按摩，各 NT$3,000」): each item still needs its own refund.
+            if (items.length > 1) return count(part) > items.length ? [part] : items.map((n) => `${n} ${price}`);
+            return Array.from({ length: count(part) }, () => part);
+          });
         const pool = [...evidence];
         backed = parts.every((part) => { const k = pool.findIndex((e) => fits(e, part)); return k >= 0 && !!pool.splice(k, 1).length; });
       } else backed = evidence.some((e) => fits(e, claim));

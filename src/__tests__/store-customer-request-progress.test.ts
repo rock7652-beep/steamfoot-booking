@@ -496,3 +496,18 @@ describe("Refunds: each named target's own count in 筆 (Codex P2)", () => {
     expect(requestProgress(request, [refund("臉部10次課卡"), refund("臉部10次課卡"), refund("身體10次課卡")], { purchases: true }).state).toBe("DONE");
   });
 });
+
+describe("Overlapping item names: each one's own quantity (Codex P2)", () => {
+  it("「一份空中瑜伽…和兩份瑜伽…」 needs two 瑜伽", () => {
+    const at = new Date("2026-12-01T02:00:00Z"), after = new Date("2026-12-01T03:00:00Z");
+    const catalog = [{ kind: "SERVICE" as const, name: "瑜伽" }, { kind: "SERVICE" as const, name: "空中瑜伽" }];
+    const buy = (name: string) => ({ kind: "PURCHASE" as const, name, amount: 3000, at: after });
+    const request = { summary: "請購買一份空中瑜伽 NT$3,000 和兩份瑜伽 NT$3,000", createdAt: at };
+    expect(requestProgress(request, [...catalog, buy("空中瑜伽"), buy("瑜伽")], { purchases: true }).state).not.toBe("DONE");
+    expect(requestProgress(request, [...catalog, buy("空中瑜伽"), buy("瑜伽"), buy("瑜伽")], { purchases: true }).state).toBe("DONE");
+    const back = (name: string) => ({ kind: "REFUND" as const, name, amount: 3000, at: after });
+    const refund = { summary: "請退款一筆空中瑜伽 NT$3,000 和兩筆瑜伽 NT$3,000", createdAt: at };
+    expect(requestProgress(refund, [...catalog, back("空中瑜伽"), back("瑜伽")], { purchases: true }).state).not.toBe("DONE");
+    expect(requestProgress(refund, [...catalog, back("空中瑜伽"), back("瑜伽"), back("瑜伽")], { purchases: true }).state).toBe("DONE");
+  });
+});
