@@ -212,6 +212,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
           && !named.some((n) => e.unbooked.has(n))
           // A refund recorded without its item never backs a refund naming one (Codex P2).
           && ((verb !== "退款" && !e.services.size) || named.every((n) => e.services.has(n)))
+          // A package the store's list does not name (「身體10次課卡」, Codex P2) is still a named item: unrecognized, never backed.
+          && (verb !== "退款" || !PACKAGE.test(known.reduce((t, n) => n ? t.split(n).join(" ") : t, part)))
           && (!e.move || moveKeepsOrder(claim, e.move));
       };
       let backed: boolean;
@@ -266,6 +268,9 @@ function moveKeepsOrder(claim: string, move: { from: Slots; to: Slots }) {
   return within(claim.slice(0, at), move.from) && within(claim.slice(at + 1), move.to);
 }
 
+// A package or plan named in a refund claim (「身體10次課卡」「年度方案」「臉部療程」).
+// A payment card (「原信用卡」) is not one: only a session card, a plan, a course or a package.
+const PACKAGE = /\d+\s*(?:次|堂)[\p{Script=Han}]{0,4}?(?:卡|券)|(?:課|會員|儲值|點數|療程|護理|體驗|堂數|次數)卡|方案|療程|套票|票券|課程/u;
 const AMOUNT_ONE = /(?:NT\$|NTD|新台幣|\$)\s?\d|\d\s?元/;
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
 // The whole link as written, Unicode included (a Unicode hostname is still a link that must be approved).

@@ -386,7 +386,14 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
       // dates (「12/10 和 12/12 臉部護理」) stays each date's.
       const own = dateScoped(req.summary, d, req.createdAt), all = namedServices(req.summary, offered);
       const summary = !own ? req.summary : namedServices(own, offered)?.size || !all?.size ? own : `${own} ${[...all].join("、")}`;
-      return { ...progressOf(intent, { ...req, summary, preferredDate: d }, records, options), intent };
+      // Its own party size too (Codex P2): 「12/10 一位和12/12 兩位」 is one on the 10th and two on the 12th; a size said
+      // once for all dates stays each date's.
+      const sizes = own ? [...norm(own).matchAll(/(?:(?<![\d:：/\-])(\d{1,2})|(?<![一兩二三四五六七八九十])([一兩二三四五六七八九十]))\s*(?:位|人)(?!次)/g)]
+        .map((m) => m[1] ? Number(m[1]) : COUNT_WORD[m[2]]) : [];
+      // A total then its split (「三位，兩位臉部護理、一位肩頸按摩」) is the total; separate sizes add up.
+      const rest = sizes.slice(1).reduce((n, k) => n + k, 0);
+      const people = !sizes.length ? req.people : sizes.length > 1 && sizes[0] === rest ? sizes[0] : sizes[0] + rest;
+      return { ...progressOf(intent, { ...req, summary, preferredDate: d, people }, records, options), intent };
     });
     if (each.every((p) => p.state === "DONE")) return { state: "DONE", text: each.map((p) => p.text).join("；"), intent, parts: each };
     const some = each.filter((p) => (p.state === "DONE" || p.state === "PARTIAL") && p.text);

@@ -244,6 +244,16 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您退款一筆空中瑜伽和兩筆瑜伽。", [yogaRefunds])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您退款兩筆空中瑜伽和一筆瑜伽。", [yogaRefunds])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款一筆空中瑜伽和一筆瑜伽。", [yogaRefunds])).not.toBeNull();
+    // A package the store's list does not name is still a named item (Codex P2): never backed by another's refund.
+    const card = requestProgress({ summary: "請退款臉部10次課卡 NT$3,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
+        { kind: "REFUND", amount: 3000, at: after, name: "臉部10次課卡" }], { purchases: true });
+    expect(card.state).toBe("DONE");
+    const cardRefund = { ...progress, text: progressActionLines([card]).join("\n") };
+    expect(() => parse("已為您退款身體10次課卡 NT$3,000。", [cardRefund])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您退款年度方案 NT$3,000。", [cardRefund])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款臉部10次課卡 NT$3,000。", [cardRefund])).not.toBeNull();
+    expect(parse("已為您退款 NT$3,000，會退回原信用卡。", [cardRefund])).not.toBeNull();
     // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
     const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },
       [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, service: "瑜伽", active: false, cancelled: true,

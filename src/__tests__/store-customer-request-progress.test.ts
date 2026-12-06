@@ -346,6 +346,10 @@ describe("M3 several services in one request", () => {
     expect(requestProgress(days, [...offered, onTenth], all).state).toBe("PARTIAL");
     // Each date its own time without a service named (Codex P2), and a service named once is each date's.
     const times = { summary: "請預約12/10 14:00和12/12 16:00的預約", preferredDate: "2026-12-10", people: 1, createdAt: created };
+    // Each date's own party size (Codex P2): one on the 10th, two on the 12th.
+    const sizes = { summary: "請預約12/10 14:00一位和12/12 16:00兩位", preferredDate: "2026-12-10", people: 1, createdAt: created };
+    expect(requestProgress(sizes, [booking("2026-12-10", "14:00"), booking("2026-12-12", "16:00")], all).state).toBe("PARTIAL");
+    expect(requestProgress({ ...sizes, people: 2 }, [booking("2026-12-10", "14:00"), booking("2026-12-12", "16:00", { people: 2 })], all).state).toBe("DONE");
     expect(requestProgress(times, [booking("2026-12-10", "14:00"), booking("2026-12-12", "16:00")], all).state).toBe("DONE");
     expect(requestProgress(times, [booking("2026-12-10", "16:00"), booking("2026-12-12", "14:00")], all).state).not.toBe("DONE");
     const shared = { ...times, summary: "請預約12/10 14:00和12/12 16:00，都做臉部護理" };
