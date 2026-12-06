@@ -152,6 +152,14 @@ describe("Action-level Evidence Validation", () => {
     const pairs = { ...progress, text: progressActionLines([done]).join("\n") };
     expect(() => parse("已為您退款臉部10次課卡 NT$3,000。", [pairs])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款臉部10次課卡 NT$6,200。", [pairs])).not.toBeNull();
+    // A cancellation's evidence carries its head count (Codex P2): one person cancelled never backs two.
+    const party = requestProgress({ summary: "請取消12/10 15:00兩位瑜伽預約", preferredDate: "2026-12-10", people: 2, createdAt: at },
+      [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, service: "瑜伽", active: false, cancelled: true,
+        createdAt: new Date("2026-11-30T02:00:00Z"), changedAt: after }], { purchases: true });
+    expect(party.state).toBe("PARTIAL");
+    const oneParty = { ...progress, text: progressActionLines([party]).join("\n") };
+    expect(() => parse("已為您取消12/10 15:00兩位瑜伽預約。", [oneParty])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您取消12/10 15:00一位瑜伽預約。", [oneParty])).not.toBeNull();
   });
 });
 

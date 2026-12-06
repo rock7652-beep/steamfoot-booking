@@ -129,7 +129,7 @@ describe("M3 request progress (four states)", () => {
     const done = requestProgress({ ...cancelRefund, preferredDate: "2026-12-10" }, [cancelled, refund], all);
     expect(done.state).toBe("DONE");
     expect(progressActionLines([done])).toEqual([expect.stringMatching(/^- 系統紀錄｜系統已執行｜退款紀錄｜.*已記錄退款 NT\$1,500$/),
-      "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00 已取消 1 筆"]);
+      "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00 已取消 1 筆（1 位）"]);
     // A cancellation and another booking asked (Codex P2): each its own operation and its own date.
     const swap = { summary: "請取消12/10 15:00的預約，另外預約12/12 15:00", preferredDate: "2026-12-10", createdAt: created };
     expect(requestIntents(swap)).toEqual(["CANCEL", "BOOK"]);
@@ -374,17 +374,17 @@ describe("M3 cancellation of several services", () => {
     const kept = booking("2026-12-10", "15:00", { service: "肩頸按摩", createdAt: later(-48), changedAt: later(-48) });
     const p = requestProgress(ask, [...offered, gone, kept], all);
     expect(p.state).toBe("PARTIAL");
-    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
+    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（1 位）（未取消「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
     // Done for the one asked; another service still booked at that slot is marked (Codex P2).
     const facialOnly = { ...ask, summary: "請取消12/10 15:00的臉部護理預約" };
     const done = requestProgress(facialOnly, [...offered, gone, kept], all);
     expect(done.state).toBe("DONE");
-    expect(progressActionLines([done])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
+    expect(progressActionLines([done])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（1 位）（未取消「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
     // One cancelled and the other marked no-show (Codex P2): not the whole request.
     const noShow = booking("2026-12-10", "15:00", { service: "肩頸按摩", active: false, cancelled: false, createdAt: later(-48), changedAt: later(3) });
     const mixed = requestProgress(ask, [...offered, gone, noShow], all);
     expect(mixed).toMatchObject({ state: "PARTIAL", text: "12/10 15:00 已取消 1 筆，「肩頸按摩」系統尚無取消紀錄，請核對" });
-    expect(progressActionLines([mixed])[0]).toBe("- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）");
+    expect(progressActionLines([mixed])[0]).toBe("- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（1 位）（未取消「肩頸按摩」）");
     const both = booking("2026-12-10", "15:00", { service: "肩頸按摩", active: false, cancelled: true, createdAt: later(-48), changedAt: later(3) });
     expect(requestProgress(ask, [...offered, gone, both], all).state).toBe("DONE");
     // The same class for two (Codex P2): one cancelled and one no-show, or fewer cancelled than asked, is not done.

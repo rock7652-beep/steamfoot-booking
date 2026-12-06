@@ -105,7 +105,9 @@ function targetsIn(text: string) {
   for (const m of text.matchAll(/(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g)) amounts.add(Number((m[1] ?? m[2]).replace(/,/g, "")));
   // Head counts (「2位」「兩位」「3 人」): a booking for more people than were booked is not backed (Codex P2).
   const people = new Set<number>();
-  for (const m of text.matchAll(/(?<![\d:：/\-一兩二三四五六七八九十])(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)(?!次)/g)) people.add(CN_COUNT[m[1]] ?? Number(m[1]));
+  // A count right after a time is its own (「15:00兩位」, Codex P2): the time ends before it.
+  const spaced = text.replace(/(\d{1,2}[:：]\d{2})(?=[一兩二三四五六七八九十])/g, "$1 ");
+  for (const m of spaced.matchAll(/(?<![\d:：/\-一兩二三四五六七八九十])(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)(?!次)/g)) people.add(CN_COUNT[m[1]] ?? Number(m[1]));
   return { dates, times, amounts, people };
 }
 // The operations each executed tool result backs; a no-show is not a cancellation, and a makeup booking's no-show

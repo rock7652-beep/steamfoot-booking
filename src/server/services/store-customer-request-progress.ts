@@ -515,12 +515,16 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const short = wanted ? [...named].filter((n) => cancelled.filter((b) => b.service === n).reduce((sum, b) => sum + b.people, 0) < (wanted.get(n) ?? 1)) : [];
     const fewer = (!!request.people && cancelled.reduce((n, b) => n + b.people, 0) < request.people) || short.length > 0;
     const cancelEvidence = () => {
-      const gone = new Map<string, number>();
-      for (const b of cancelled) gone.set(b.service ?? "", (gone.get(b.service ?? "") ?? 0) + 1);
+      // Each record's cancelled head count too (Codex P2): 「已取消 1 筆（1 位）」 never backs a claim for two people.
+      const gone = new Map<string, number>(), heads = new Map<string, number>();
+      for (const b of cancelled) {
+        gone.set(b.service ?? "", (gone.get(b.service ?? "") ?? 0) + 1);
+        heads.set(b.service ?? "", (heads.get(b.service ?? "") ?? 0) + b.people);
+      }
       const still = [...new Set([...bookings.filter((b) => b.date === date && (!time || b.time === time) && b.active).map((b) => b.service), ...uncancelled]
         .filter((n): n is string => !!n && !gone.has(n)))];
       const not = still.length ? `（未取消${still.map((n) => `「${n}」`).join("")}）` : "";
-      return [...gone].map(([n, c]) => `${label}${n ? `「${n}」` : ""} 已取消 ${c} 筆${not}`);
+      return [...gone].map(([n, c]) => `${label}${n ? `「${n}」` : ""} 已取消 ${c} 筆（${heads.get(n)} 位）${not}`);
     };
     if (!active.length && cancelled.length && !uncancelled.length && !fewer) return { state: "DONE", text: `${label} 的預約已取消`, evidence: cancelEvidence() };
     if (cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，${active.length ? `仍有 ${active.length} 筆預約`
