@@ -20,9 +20,10 @@ export type RequestProgress = { state: RequestProgressState; text: string | null
 export type RequestIntent = "BOOK" | "RESCHEDULE" | "CANCEL" | "PURCHASE" | "REFUND";
 export type RequestProgressModule = "steamfoot" | "course" | "beauty";
 
-/** One of the member's own records, already in Taiwan time. `changedAt`: the last change known (null: not recorded). */
+/** One of the member's own records, already in Taiwan time. `changedAt`: the last change known (null: not recorded).
+ * `active`: still in effect; `cancelled`: cancelled itself (a no-show is neither, and never backs a cancellation). */
 export type MemberRecord =
-  | { kind: "BOOKING"; date: string; time: string; people: number; active: boolean; createdAt: Date; changedAt: Date | null }
+  | { kind: "BOOKING"; date: string; time: string; people: number; active: boolean; cancelled: boolean; createdAt: Date; changedAt: Date | null }
   | { kind: "PURCHASE"; name: string; amount: number; at: Date }
   | { kind: "REFUND"; amount: number; at: Date };
 
@@ -54,6 +55,10 @@ export function requestIntent(request: Pick<ProgressRequest, "category" | "summa
 
 /** A time the request names (15:00, 15點, 下午3點); null when none or ambiguous. */
 export function requestTime(summary: string): string | null {
+  const times = requestTimes(summary);
+  return times.size === 1 ? [...times][0] : null;
+}
+function requestTimes(summary: string) {
   const text = norm(summary);
   const times = new Set<string>();
   for (const m of text.matchAll(/(?<![\d/])(\d{1,2})[:：](\d{2})(?!\d)/g)) if (+m[1] < 24 && +m[2] < 60) times.add(`${m[1].padStart(2, "0")}:${m[2]}`);
@@ -63,7 +68,21 @@ export function requestTime(summary: string): string | null {
     if (!m[1] && h >= 1 && h <= 7) h += 12; // 「3點」 at a store means the afternoon
     if (h < 24) times.add(`${String(h).padStart(2, "0")}:${m[3] ? "30" : "00"}`);
   }
-  return times.size === 1 ? [...times][0] : null;
+  return times;
+}
+const MOVE_TO = /改到|改成|改約|換到|換成|挪到|調到|移到/;
+/**
+ * The time the need is about: the only time it names, or for a reschedule the one named after 「改到」 (the
+ * destination). `undefined`: several times and none identifiable (Codex P2): the time is never dropped then.
+ */
+function targetTime(intent: RequestIntent, summary: string): string | null | undefined {
+  const times = requestTimes(summary);
+  if (times.size <= 1) return times.size ? [...times][0] : null;
+  if (intent !== "RESCHEDULE") return undefined;
+  const text = norm(summary), at = text.search(MOVE_TO);
+  if (at < 0) return undefined;
+  const to = requestTimes(text.slice(at));
+  return to.size === 1 ? [...to][0] : undefined;
 }
 
 /** The amount the request names (NT$5,591 / 5591 元); null when none or several. */
@@ -88,6 +107,24 @@ export function requestOtherDates(summary: string, preferredDate: string | null 
   return [...out];
 }
 
+const compact = (text: string) => norm(text).replace(/\s+/g, "");
+const PRODUCT = /\d+(?:堂|次|回|期|個月|週)|方案|課卡|套票|療程|體驗|卡/;
+/** Whether the request names what is bought (amounts aside): 「10堂」「團課 12 堂」「臉部療程」. */
+function namesProduct(summary: string) {
+  return PRODUCT.test(compact(summary).replace(/(?:NT\$|NTD|\$)[\d,]+|[\d,]+(?:元|塊)/gi, ""));
+}
+/** The sale is the named product: its name is in the request, or it carries the count the request names (「10堂」). */
+function sameProduct(summary: string, name: string) {
+  const asked = compact(summary), sold = compact(name);
+  if (!sold) return false;
+  if (asked.includes(sold)) return true;
+  // 「買10堂」 is any 10堂 sale; 「臉部10次」 needs 臉部 too (「身體10次」 is another product).
+  const counts = [...asked.matchAll(/\d+(?:堂|次|回|期|個月|週)/g)];
+  return counts.length > 0 && counts.every((m) => {
+    const qualifier = asked.slice(Math.max(0, (m.index ?? 0) - 4), m.index).replace(/^.*(?:購買|買|購|續|加|要|想|的|，|,|、|NT\$[\d,]*|元)/, "");
+    return sold.includes(m[0]) && (!qualifier || sold.includes(qualifier.slice(-2)));
+  });
+}
 const md = (date: string) => `${date.slice(5, 7)}/${date.slice(8, 10)}`;
 const money = (n: number) => `NT$${n.toLocaleString("en-US")}`;
 const after = (at: Date | null, since: Date) => !!at && at.getTime() > since.getTime();
@@ -108,7 +145,7 @@ export function requestProgress(request: ProgressRequest, records: MemberRecord[
 function progressOf(intent: RequestIntent, request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean }): RequestProgress {
   const since = requestNeedStatedAt(request);
   const date = request.preferredDate && /^\d{4}-\d{2}-\d{2}$/.test(request.preferredDate) ? request.preferredDate : null;
-  const time = requestTime(request.summary);
+  const time = targetTime(intent, request.summary);
   const bookings = records.filter((r): r is Extract<MemberRecord, { kind: "BOOKING" }> => r.kind === "BOOKING");
 
   if (intent === "PURCHASE" || intent === "REFUND") {
@@ -123,9 +160,14 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     }
     const purchases = records.filter((r): r is Extract<MemberRecord, { kind: "PURCHASE" }> => r.kind === "PURCHASE" && after(r.at, since));
     if (!purchases.length) return { state: "NONE", text: "系統尚無購買或收款紀錄" };
-    const hit = amount === null ? purchases[0] : purchases.find((r) => r.amount === amount);
+    // The sale must be the one asked for (Codex P2): a named product must match, and with neither a product nor an
+    // amount the target cannot be identified, so a sale is only shown to be checked.
+    const product = namesProduct(request.summary);
+    const hit = amount === null && !product ? undefined
+      : purchases.find((r) => (amount === null || r.amount === amount) && (!product || sameProduct(request.summary, r.name)));
+    const sold = purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、");
     return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄購買「${hit.name}」${money(hit.amount)}` }
-      : { state: "PARTIAL", text: `已記錄購買 ${purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、")}，與需求的 ${money(amount!)} 不同，請核對` };
+      : { state: "PARTIAL", text: `已記錄購買 ${sold}，${amount === null && !product ? "" : "與需求不同，"}請核對是否為顧客要買的項目` };
   }
 
   if (!date) return { state: "UNKNOWN", text: null };
@@ -135,7 +177,9 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   if (intent === "CANCEL") {
     const target = time ? onDate.filter((b) => b.time === time) : onDate;
     if (!target.length) return { state: "UNKNOWN", text: null }; // no such booking of this member: cannot be checked
-    const cancelled = target.filter((b) => !b.active && (b.changedAt === null || after(b.changedAt, since)));
+    if (time === undefined) return { state: "UNKNOWN", text: null };
+    // Cancelled itself, after the need: a no-show is not a cancellation (Codex P1).
+    const cancelled = target.filter((b) => b.cancelled && (b.changedAt === null || after(b.changedAt, since)));
     const active = target.filter((b) => b.active);
     if (!active.length && cancelled.length) return { state: "DONE", text: `${label} 的預約已取消` };
     if (active.length && cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，仍有 ${active.length} 筆預約` };
@@ -143,6 +187,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   }
 
   // BOOK or RESCHEDULE: a booking on the requested date made (or moved there) after the need was stated.
+  if (time === undefined) return { state: "UNKNOWN", text: null };
   const made = onDate.filter((b) => b.active && (after(b.createdAt, since) || (intent === "RESCHEDULE" && after(b.changedAt, since))));
   if (!made.length) return { state: "NONE", text: `系統尚無 ${label} 的新預約` };
   const atTime = time ? made.filter((b) => b.time === time) : made;
@@ -188,7 +233,7 @@ export async function readMemberRecords(input: {
       }) : [],
     ]);
     for (const b of bookings) out.push({ kind: "BOOKING", date: b.bookingDate.toISOString().slice(0, 10), time: b.slotTime, people: b.people,
-      active: !["CANCELLED", "NO_SHOW"].includes(b.bookingStatus), createdAt: b.createdAt, changedAt: b.updatedAt });
+      active: !["CANCELLED", "NO_SHOW"].includes(b.bookingStatus), cancelled: b.bookingStatus === "CANCELLED", createdAt: b.createdAt, changedAt: b.updatedAt });
     for (const t of transactions) {
       const amount = Math.abs(Number(t.amount));
       if (t.transactionType === "REFUND") out.push({ kind: "REFUND", amount, at: t.createdAt });
@@ -215,7 +260,9 @@ export async function readMemberRecords(input: {
       }) : [],
     ]);
     for (const b of bookings) out.push({ kind: "BOOKING", date: toLocalDateStr(b.session.startsAt), time: time(b.session.startsAt), people: 1,
-      active: ["RESERVED", "CHECKED_IN", "ATTENDED"].includes(b.status) && !b.session.cancelledAt, createdAt: b.createdAt, changedAt: b.updatedAt });
+      active: ["RESERVED", "CHECKED_IN", "ATTENDED"].includes(b.status) && !b.session.cancelledAt,
+      // The booking cancelled, or its class cancelled by the store (the member does not attend; no-show is not that).
+      cancelled: b.status === "CANCELLED" || (!!b.session.cancelledAt && b.status !== "NO_SHOW"), createdAt: b.createdAt, changedAt: b.updatedAt });
     for (const p of purchases) out.push({ kind: "PURCHASE", name: p.name, amount: p.price, at: p.confirmedAt! });
     for (const r of refunds) out.push({ kind: "REFUND", amount: r.amount, at: r.createdAt });
     return out;
@@ -245,7 +292,7 @@ export async function readMemberRecords(input: {
     if (active) seenGroups.add(a.groupId);
     // An appointment records no change time: a cancellation counts by its state now (changedAt null).
     out.push({ kind: "BOOKING", date: toLocalDateStr(a.startsAt), time: time(a.startsAt), people: active ? party.get(a.groupId) ?? 1 : 1,
-      active, createdAt: a.createdAt, changedAt: null });
+      active, cancelled: a.status === "CANCELLED", createdAt: a.createdAt, changedAt: null });
   }
   if (input.purchases && cards.length) {
     const refunds = await beautyPrisma.beautyPayment.findMany({

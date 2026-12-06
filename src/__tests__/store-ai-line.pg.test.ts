@@ -2223,6 +2223,17 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   // Reverted (the booking was cancelled again): no longer evidence.
   await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CANCELLED" } });
   expect((await customerRequestProgress(STORE, "steamfoot", open, { plans: false })).get(requestId)?.state).toBe("NONE");
+  // A cancellation asked for: a no-show is not a cancellation (Codex P1); the store's cancellation is.
+  await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CONFIRMED" } });
+  const cancelAsk = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-new"),
+    member: { customerId: "cust-b", userId: null, name: "陳小華" }, category: "OTHER", summary: `取消 ${md} 15:00 的預約`, preferredDate: day, notify: notify as never });
+  const cancelId = cancelAsk.requestRecorded ? cancelAsk.requestId : "";
+  await new Promise((r) => setTimeout(r, 20));
+  const cancelState = async () => (await customerRequestProgress(STORE, "steamfoot", await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans: false })).get(cancelId)?.state;
+  await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "NO_SHOW" } });
+  expect(await cancelState()).toBeUndefined();
+  await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CANCELLED" } });
+  expect(await cancelState()).toBe("DONE");
 
   // A payment the customer says they made is not evidence; the store's recorded sale is (plan and money view only).
   const paid = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-new"),

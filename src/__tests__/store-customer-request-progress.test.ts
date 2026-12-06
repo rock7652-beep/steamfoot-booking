@@ -8,7 +8,7 @@ import { progressActionLines, progressHint, requestAmount, requestIntent, reques
 const created = new Date("2026-12-03T18:00:00+08:00");
 const later = (h: number) => new Date(created.getTime() + h * 3_600_000);
 const booking = (date: string, time: string, o: Partial<Extract<MemberRecord, { kind: "BOOKING" }>> = {}): MemberRecord =>
-  ({ kind: "BOOKING", date, time, people: 1, active: true, createdAt: later(1), changedAt: later(1), ...o });
+  ({ kind: "BOOKING", date, time, people: 1, active: true, cancelled: false, createdAt: later(1), changedAt: later(1), ...o });
 const all = { purchases: true };
 
 describe("M3 request intent and details", () => {
@@ -69,12 +69,22 @@ describe("M3 request progress (four states)", () => {
   });
   it("a cancellation needs the named booking cancelled; restored is not done", () => {
     const cancel = { summary: "取消 12/10 15:00 的預約", preferredDate: "2026-12-10", createdAt: created };
-    expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { active: false, createdAt: later(-48), changedAt: later(1) })], all)).toMatchObject({ state: "DONE" });
+    expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { active: false, cancelled: true, createdAt: later(-48), changedAt: later(1) })], all)).toMatchObject({ state: "DONE" });
     expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { createdAt: later(-48), changedAt: later(3) })], all).state).toBe("NONE");
-    expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { active: false, createdAt: later(-48), changedAt: later(1) }),
+    expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { active: false, cancelled: true, createdAt: later(-48), changedAt: later(1) }),
       booking("2026-12-10", "15:00", { createdAt: later(-48) })], all).state).toBe("PARTIAL");
     // No booking of this member on that date: nothing to check.
     expect(requestProgress(cancel, [booking("2026-12-11", "15:00", { active: false })], all).state).toBe("UNKNOWN");
+    // A no-show is not a cancellation (Codex P1): the entitlement may still be deducted.
+    expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { active: false, cancelled: false, createdAt: later(-48), changedAt: later(1) })], all).state).toBe("UNKNOWN");
+  });
+  it("several times: the reschedule's destination is the one after 「改到」; otherwise the time is never dropped (Codex P2)", () => {
+    const move = { summary: "把 12/10 14:00 的預約改到 12/12 16:00", preferredDate: "2026-12-12", createdAt: created };
+    expect(requestProgress(move, [booking("2026-12-12", "10:00")], all).state).toBe("PARTIAL");
+    expect(requestProgress(move, [booking("2026-12-12", "16:00")], all)).toMatchObject({ state: "DONE", text: "已安排 12/12 16:00 的預約，原預約已不在" });
+    const either = { summary: "想預約 12/12 14:00 或 16:00", preferredDate: "2026-12-12", createdAt: created };
+    expect(requestProgress(either, [booking("2026-12-12", "10:00")], all).state).toBe("UNKNOWN");
+    expect(requestProgress({ ...either, summary: "取消 12/12 14:00 和 16:00 的預約" }, [booking("2026-12-12", "14:00", { active: false, cancelled: true })], all).state).toBe("UNKNOWN");
   });
   it("a customer's own claim is never evidence; a purchase recorded after the need is", () => {
     const paid = { summary: "顧客表示已轉帳 NT$5,591，請門市確認", createdAt: created };
@@ -84,6 +94,13 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(paid, [{ kind: "PURCHASE", name: "10堂", amount: 5591, at: later(-1) }], all).state).toBe("NONE");
     // Without plan or money visibility: not checked at all.
     expect(requestProgress(paid, [{ kind: "PURCHASE", name: "10堂", amount: 5591, at: later(20) }], { purchases: false }).state).toBe("UNKNOWN");
+    // A named product must be the one sold (Codex P2); with neither product nor amount it is only to be checked.
+    const card = { summary: "想購買臉部 10 次", createdAt: created };
+    expect(requestProgress(card, [{ kind: "PURCHASE", name: "臉部 10 次", amount: 15000, at: later(5) }], all).state).toBe("DONE");
+    expect(requestProgress(card, [{ kind: "PURCHASE", name: "肩頸 5 次", amount: 15000, at: later(5) }], all).state).toBe("PARTIAL");
+    expect(requestProgress({ summary: "已轉帳 NT$15,000 購買臉部 10 次", createdAt: created }, [{ kind: "PURCHASE", name: "身體 10 次", amount: 15000, at: later(5) }], all).state).toBe("PARTIAL");
+    expect(requestProgress({ summary: "買10堂", createdAt: created }, [{ kind: "PURCHASE", name: "蒸足10堂方案", amount: 5990, at: later(5) }], all).state).toBe("DONE");
+    expect(requestProgress({ summary: "想購買，請門市聯絡", createdAt: created }, [{ kind: "PURCHASE", name: "10堂", amount: 5990, at: later(5) }], all)).toMatchObject({ state: "PARTIAL", text: "已記錄購買 「10堂」NT$5,990，請核對是否為顧客要買的項目" });
     expect(requestProgress({ summary: "申請退費 NT$3,000", createdAt: created }, [{ kind: "REFUND", amount: 3000, at: later(5) }], all).state).toBe("DONE");
   });
   it("the customer's later revision restarts the clock", () => {
