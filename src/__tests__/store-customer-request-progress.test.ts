@@ -157,6 +157,15 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(swap, [booking("2026-12-10", "15:00", { createdAt: later(-48), changedAt: later(-48) }), fresh], all).state).toBe("PARTIAL");
     // A cancellation that only mentions its booking stays one operation.
     expect(requestIntents({ summary: "請取消12/10 15:00的預約，預約編號 A12" })).toEqual(["CANCEL"]);
+    // A reschedule and another booking asked (Codex P2): the second date is not another origin.
+    const moveAndBook = { summary: "請把12/10 14:00的預約改到12/12 16:00，另外預約12/14 16:00", preferredDate: "2026-12-12", createdAt: created };
+    expect(requestIntents(moveAndBook)).toEqual(["RESCHEDULE", "BOOK"]);
+    const moved = booking("2026-12-12", "16:00", { createdAt: later(-48), changedAt: later(2), movedAt: later(2) });
+    expect(requestProgress(moveAndBook, [moved], all).state).toBe("PARTIAL");
+    expect(requestProgress(moveAndBook, [moved, booking("2026-12-14", "16:00", { createdAt: later(3) })], all).state).toBe("DONE");
+    // A reschedule naming its booking in a clause of its own stays one operation.
+    expect(requestIntents({ summary: "請把12/10 14:00的預約，改到12/12 16:00" })).toEqual(["RESCHEDULE"]);
+    expect(requestIntents({ summary: "12/10的預約，請幫我改到12/12" })).toEqual(["RESCHEDULE"]);
   });
   it("equal refunds asked twice need two refunds; a partial move is booking evidence only (Codex P2)", () => {
     const two = { summary: "請退款兩筆費用，第一筆 NT$1,500，第二筆 NT$1,500", createdAt: created };

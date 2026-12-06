@@ -80,12 +80,15 @@ export function requestIntents(request: Pick<ProgressRequest, "category" | "summ
   const found = INTENTS.filter(([intent, pattern]) => pattern.test(text)
     && !(notBooking && (intent === "BOOK" || intent === "RESCHEDULE" || intent === "CANCEL") && !asked(intent))).map(([intent]) => intent);
   // A booking asked in its own clause with its own date (「取消12/10的預約，另外預約12/12 15:00」, Codex P2) is another
-  // operation; a cancellation that merely mentions its booking is not.
-  const ownBooking = found.includes("CANCEL") && text.split(CLAUSE).some((c) => {
-    const book = INTENTS.find(([i]) => i === "BOOK")![1], cancel = INTENTS.find(([i]) => i === "CANCEL")![1];
-    return book.test(c) && !cancel.test(c) && /\d{1,2}\s*[/月]\s*\d{1,2}|\d{4}-\d{1,2}-\d{1,2}/.test(c);
-  });
-  return found.filter((i) => !(i === "BOOK" && (found.includes("RESCHEDULE") || (found.includes("CANCEL") && !ownBooking))) && !(i === "CANCEL" && found.includes("RESCHEDULE")));
+  // operation; a cancellation that merely mentions its booking is not. So is one beside a reschedule (「請把12/10的預約
+  // 改到12/12 16:00，另外預約12/14 16:00」, Codex P2), which must ask for it explicitly: 「12/10的預約，改到…」 names the
+  // booking being moved.
+  const pattern = (intent: RequestIntent) => INTENTS.find(([i]) => i === intent)![1];
+  const ownBooking = (explicit: boolean) => text.split(CLAUSE).some((c) => pattern("BOOK").test(c) && !pattern("CANCEL").test(c)
+    && !pattern("RESCHEDULE").test(c) && (!explicit || (EXPLICIT_BOOK.test(c) && !/的預約/.test(c)))
+    && /\d{1,2}\s*[/月]\s*\d{1,2}|\d{4}-\d{1,2}-\d{1,2}/.test(c));
+  const dropBook = found.includes("RESCHEDULE") ? !ownBooking(true) : found.includes("CANCEL") && !ownBooking(false);
+  return found.filter((i) => !(i === "BOOK" && dropBook) && !(i === "CANCEL" && found.includes("RESCHEDULE")));
 }
 const EXPLICIT_BOOK = /^\s*(?:預約|訂位)|(?:請|要|想|幫我|麻煩|需要|希望|再)\s*(?:幫忙)?\s*(?:預約|訂位|約)/;
 const EXPLICIT_CANCEL = /(?:請|要|想|幫我|麻煩|需要|希望)\s*(?:幫忙)?\s*取消/;
@@ -475,9 +478,12 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
     // A money operation of a compound request reads its own clauses (Codex P2): another operation's amount or
     // product is not its requirement.
     // A cancellation and another booking in one request (Codex P2): each reads its own clauses and its own date.
-    const both = intents.includes("CANCEL") && intents.includes("BOOK");
-    const own = scoped && (intent === "PURCHASE" || intent === "REFUND" || (both && (intent === "BOOK" || intent === "CANCEL"))) ? scoped.get(intent) : undefined;
-    const ownDate = own && (intent === "BOOK" || intent === "CANCEL") ? requestDates(own, request.createdAt)[0] : undefined;
+    // So do a reschedule and another booking (Codex P2): the booking's date is not another origin of the move.
+    const both = (intents.includes("CANCEL") || intents.includes("RESCHEDULE")) && intents.includes("BOOK");
+    const own = scoped && (intent === "PURCHASE" || intent === "REFUND" || (both && (intent === "BOOK" || intent === "CANCEL" || intent === "RESCHEDULE"))) ? scoped.get(intent) : undefined;
+    // A move's own date is its destination, the one named after 「改到」.
+    const ownDate = !own ? undefined : intent === "BOOK" || intent === "CANCEL" ? requestDates(own, request.createdAt)[0]
+      : intent === "RESCHEDULE" ? requestDates(norm(own).slice(Math.max(0, norm(own).search(MOVE_TO))), request.createdAt)[0] : undefined;
     const req: ProgressRequest = own ? { ...request, summary: own, ...(ownDate ? { preferredDate: ownDate } : {}) } : request;
     // The store may keep the member's own bookings from the AI (own_bookings off): then a booking need is not checked.
     if (options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND") return { state: "UNKNOWN", text: null };
