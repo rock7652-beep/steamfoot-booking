@@ -137,7 +137,9 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       if (DONE_DISCLAIMER.test(clause.slice(0, match.index))) continue;
       // A booking named as a kind, not done now (M5 K1 real-model case): 「已預約的話，需在開始前 12 小時取消」.
       // Only the bare 「已(經)預約的」: 「已為您預約的時段是…」 still claims the booking.
-      if (/^已(?:經)?預約$/.test(match[0]) && clause[(match.index ?? 0) + match[0].length] === "的") continue;
+      // Only a conditional or generic reference (「已預約的話」「已預約的顧客」), never a statement about this
+      // customer's booking (「您已預約的時段是…」), which still needs an executed result (Codex P2).
+      if (/^已(?:經)?預約$/.test(match[0]) && /^的(?:話|顧客|會員|客人|朋友)/.test(clause.slice((match.index ?? 0) + match[0].length))) continue;
       // Each claim's own targets (Codex P2): from its start to the next claim in the clause; the first claim also
       // takes what precedes it (「12/5 14:00 的預約已為您取消」).
       const from = i === 0 ? 0 : match.index ?? 0;
@@ -535,6 +537,7 @@ export function storeFallbackReply(results: string[], canHandOver: boolean, part
   // Only server-written fact lines (store-ai-tool-facts.ts), never a model draft.
   if (partial.length) {
     const rest = /"handedOver":true/.test(all) ? "其他問題門市人員接手後會協助您。"
+      : /"requestRecorded":true/.test(all) ? "其他部分門市確認後會再與您聯繫。"
       : canHandOver && !/"handedOver":false/.test(all) ? "其他部分這次沒能完整回覆，可以再問我一次；需要的話也可以跟我說「找真人」。"
       : "其他部分這次沒能完整回覆，可以再問我一次，或直接聯繫門市。";
     return ["這次先幫您確認到：", ...partial.map((fact) => `・${fact}`), rest].join("\n");

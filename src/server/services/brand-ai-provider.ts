@@ -346,6 +346,15 @@ export async function selectBrandAiAnswer(
   // Partial result (B): fact lines from successful tool runs. A successful operation makes earlier query facts
   // stale (the same rule as the reuse cache), so they are dropped.
   let facts: { tool: string; kind: "query" | "operation"; text: string; subject?: string; done?: boolean }[] = [];
+  /** Operations first (what changed), then the latest lookups; nothing when no fact was established. */
+  const partialResult = (): { partial?: string[] } => {
+    const ordered = [...facts.filter((f) => f.kind === "operation"), ...facts.filter((f) => f.kind === "query")]
+      .filter((f, i, all) => f.text && all.findIndex((g) => g.text === f.text) === i).slice(0, PARTIAL_RESULT_MAX_FACTS);
+    if (!ordered.length) return {};
+    diagnostics.route = "partial_result";
+    diagnostics.partialTools = [...new Set(ordered.map((f) => f.tool.slice(0, 40)))];
+    return { partial: ordered.map((f) => f.text) };
+  };
   // An operation that threw after it started may have committed: the customer must hear about it, so no wait (Codex P2).
   let operationUncertain = false;
   // A call over its budget is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
@@ -693,7 +702,9 @@ export async function selectBrandAiAnswer(
           const customerStatements = [question, ...(evaluation?.recentConversation ?? [])
             .filter((turn) => turn.speaker === "user").map((turn) => turn.text)].join("\n");
           const answer = domain.parse(output, [...knowledge.sources, ...toolSources], profile, customerStatements);
-          if (!answer) return { ...result, outcome: "HANDOFF" };
+          // A handoff after the tools established facts this turn (e.g. a lookup, then a relay) keeps those facts
+          // rather than a bare "relayed" line (M5 K2: the teacher found before relaying a trial request).
+          if (!answer) return { ...result, outcome: "HANDOFF", ...partialResult() };
           // Waiting is a normal result, not a failure: no fallback, partial result or repair follows.
           if ("wait" in answer) {
             if (operationUncertain) throw new Error("WAIT_AFTER_ACTION");
@@ -762,13 +773,7 @@ export async function selectBrandAiAnswer(
       }
       // Degrade instead of failing (AI Core Framework §5): facts the tools established this turn are not wasted.
       // Operations first (what changed), then the latest lookups; the outcome stays unanswered.
-      if (facts.length) {
-        const ordered = [...facts.filter((f) => f.kind === "operation"), ...facts.filter((f) => f.kind === "query")]
-          .filter((f, i, all) => all.findIndex((g) => g.text === f.text) === i).slice(0, PARTIAL_RESULT_MAX_FACTS);
-        diagnostics.route = "partial_result";
-        diagnostics.partialTools = [...new Set(ordered.map((f) => f.tool.slice(0, 40)))];
-        return { ...result, partial: ordered.map((f) => f.text) };
-      }
+      if (facts.length) return { ...result, ...partialResult() };
       const fallback = domain.fallback?.(
         question,
         knowledge.sources,

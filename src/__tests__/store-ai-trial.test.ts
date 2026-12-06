@@ -232,7 +232,8 @@ it("tells every customer the steamfoot cancel, reschedule and late-cancel rules,
   await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "預約後要取消要多久前說？", recent: [], database: fakeDb().db, env, transport });
   const text = aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules")!.text;
   expect(text).toContain("預約開始前 12 小時以上取消，不扣堂");
-  expect(text).toContain("每筆預約可自行改期 1 次");
+  expect(text).toContain("預約開始前 12 小時以上，每筆預約可自行改期 1 次");
+  expect(text).toContain("已改過或開始前 12 小時內要改期，由門市協助");
   expect(text).toContain("開始前 12 小時內才取消或無法前來：是否扣堂由門市決定");
   // No stored late-arrival rule: none is stated.
   expect(text).not.toContain("晚到");

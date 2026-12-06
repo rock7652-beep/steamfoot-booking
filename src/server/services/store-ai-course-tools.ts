@@ -176,14 +176,15 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
       classes: slots.slice(0, MAX_TRIAL_SLOTS).map((t) => { const at = new Date(t.startsAt), date = toLocalDateStr(at);
         // Prices as the customer sees them (NT$…): the reply validator only approves amounts written that way.
         return { name: t.name, date, weekday: weekday(date), time: hhmm(at), price: `NT$${t.price.toLocaleString("en-US")}`, seatsLeft: t.remaining }; }),
-      ...(entry?.configured ? { entry: entry.url } : { note: "本店未設定體驗預約入口，請轉達門市安排" }),
+      ...(entry?.configured ? { entry: entry.url } : { note: "本店未設定體驗線上預約入口；先回答體驗時間與價格，顧客確定要報名時才轉達門市" }),
     };
   }
   return {
     period: `${today} 起 ${STORE_AI_COURSE_CATALOG_DAYS} 天`,
     classes, ...(groups.size > MAX_CATALOG_CLASSES ? { moreClasses: groups.size - MAX_CATALOG_CLASSES } : {}),
     ...(subjectRows.length ? { subjects: subjectRows } : {}), ...(subjects.length > MAX_SUBJECTS ? { moreSubjects: true } : {}),
-    firstTrial: trial ?? { available: false, note: music ? "體驗安排請轉達門市" : "目前沒有開放線上預約的體驗課，體驗安排請轉達門市" },
+    firstTrial: trial ?? { available: false, note: music ? "沒有線上預約的體驗；先回答已知的課程、老師與方案資訊，顧客確定要安排體驗時才轉達門市"
+      : "目前沒有開放線上預約的體驗課；先回答已知的課程與方案資訊，顧客確定要安排體驗時才轉達門市" },
     ...(classes.length || subjectRows.length ? {} : { note: "近期沒有開放會員預約的課程" }),
   };
 }
@@ -194,7 +195,7 @@ export function storeAiCourseCatalogTool(storeId: string, settings: Pick<AiButle
   if (!settings.capabilities.availability) return [];
   return [{
     name: "get_course_catalog",
-    description: "顧客問「有哪些課／教什麼／誰教／體驗課」時查詢：近 28 天開放的課程總覽（課名、時長、每週時段、授課人員、教室）、教學科目與授課老師，以及首次體驗課的時間、價格與預約入口。特定日期的名額用 get_course_schedule。",
+    description: "顧客問有哪些課、誰教、體驗課、上課要帶什麼時查詢：近 28 天課程（時長、每週時段、授課人員、教室、說明與注意事項）、教學科目與老師、首次體驗的時間價格與預約入口。特定日期名額用 get_course_schedule。資料可能隨時修改，顧客再問或要確認時重新查詢。",
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     sourceId: "tool-course-catalog",
     kind: "query",

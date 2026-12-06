@@ -723,6 +723,7 @@ it.skipIf(!enabled)("M5 K2: the course catalog is read on demand from the store'
   await coursePrisma.coursePointPlan.create({ data: { id: "plan-single", storeId: STORE, name: "私人教練課", points: 1, price: 900, validDays: 90, unit: "SESSION",
     storeCost: 999, chargeSettings: { kind: "single", durationMinutes: 50, trialPrice: 300, trialDuration: 30, trialStoreCost: 120, providerScope: "QUALIFIED", providerIds: [] } } as never });
   await coursePrisma.courseTemplate.update({ where: { id: `t-${STORE}` }, data: { precautions: "請穿運動服" } });
+  await coursePrisma.musicSubject.deleteMany({});
   await coursePrisma.musicSubject.create({ data: { id: "subj-yoga", storeId: STORE, name: "瑜伽", category: "身心", description: "伸展與呼吸" } });
   await coursePrisma.musicSubject.create({ data: { id: "subj-off", storeId: STORE, name: "停開科目", isActive: false } });
   await coursePrisma.musicSubject.create({ data: { id: "subj-other", storeId: OTHER, name: "別店科目" } });

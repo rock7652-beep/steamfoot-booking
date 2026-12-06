@@ -143,6 +143,9 @@ describe("Evidence: a booking named as a kind is not a claim (M5 K1)", () => {
     expect(() => parse("已為您預約的時段是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已預約的話請準時，另外已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    // A statement about this customer's booking is still a claim, even followed by 「的」 (Codex P2).
+    expect(() => parse("您已預約的時段是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("這次已經預約的是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
   });
 });
 
