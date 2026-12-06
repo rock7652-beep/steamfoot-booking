@@ -2246,7 +2246,11 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   await prisma.store.create({ data: { id: "m3-other", slug: "m3-other", name: "別店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
   await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-a", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE", amount: 5990 } });
   expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)?.state).toBe("NONE");
-  await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-b", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE", amount: 5990, customerPlanWalletId: "wallet-a" } });
+  // An online application awaiting the store's payment confirmation is not yet a sale (Codex P2); confirmed, it is.
+  const applied = await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-b", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE", amount: 5990,
+    paymentMethod: "TRANSFER", paymentStatus: "PENDING", customerPlanWalletId: "wallet-a" } as never });
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)?.state).toBe("NONE");
+  await prisma.transaction.update({ where: { id: applied.id }, data: { paymentStatus: "CONFIRMED" } as never });
   expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
   // Refunded since (refundTransaction keeps the sale SUCCESS and cancels its wallet): no longer evidence (Codex P2).
   await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { status: "CANCELLED" } });

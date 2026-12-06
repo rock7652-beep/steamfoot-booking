@@ -282,7 +282,8 @@ export async function readMemberRecords(input: {
         select: { bookingDate: true, slotTime: true, people: true, bookingStatus: true, createdAt: true, updatedAt: true, customerRescheduledAt: true }, take: 50,
       }) : [],
       input.purchases ? database.transaction.findMany({
-        where: { storeId, customerId, createdAt: { gt: since }, status: "SUCCESS",
+        // Paid only: a transfer awaiting the store's confirmation (paymentStatus PENDING) is not yet a sale (Codex P2).
+        where: { storeId, customerId, createdAt: { gt: since }, status: "SUCCESS", paymentStatus: { in: ["SUCCESS", "CONFIRMED"] },
           transactionType: { in: ["TRIAL_PURCHASE", "SINGLE_PURCHASE", "PACKAGE_PURCHASE", "SUPPLEMENT", "REFUND"] } },
         select: { transactionType: true, amount: true, createdAt: true,
           // A sale refunded since keeps its SUCCESS row (refundTransaction): its wallet is cancelled or carries the refund.
