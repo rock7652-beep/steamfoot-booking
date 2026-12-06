@@ -10,6 +10,7 @@ import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate,
 import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
 import { courseBookingWindowText } from "./store-ai-course-tools";
 import { resolveBookingLineEntry } from "./booking-line-entry";
+import { deriveBaseUrl } from "@/lib/base-url";
 import { CUSTOMER_RESCHEDULE_LIMIT, NO_SHOW_MAKEUP_VALID_DAYS, STEAM_CUSTOMER_SELF_SERVICE_HOURS } from "@/lib/booking-constants";
 import {
   AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, STORE_AI_MODULE_CAPABILITIES, type AiButlerSettings, type StoreAiModule,
@@ -41,8 +42,9 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     database.store.findUnique({ where: { id: storeId }, select: { name: true, slug: true, industryModule: true } }),
     database.shopConfig.findUnique({
       where: { storeId },
-      select: { shopName: true, shopPhone: true, address: true, lineOfficialId: true, bookingWindowDays: true, bookableUntilDate: true, bookingOpensAt: true,
-        customerBookingLeadMinutes: true, trialEnabled: true, trialDefaultPrice: true },
+      // M5 K3: bankAccountNumber only tells whether the store takes transfers; its value never leaves this function.
+      select: { shopName: true, shopPhone: true, address: true, mapUrl: true, lineOfficialId: true, bookingWindowDays: true, bookableUntilDate: true, bookingOpensAt: true,
+        customerBookingLeadMinutes: true, trialEnabled: true, trialDefaultPrice: true, bankAccountNumber: true },
     }),
     database.businessHours.findMany({ where: { storeId }, orderBy: { dayOfWeek: "asc" } }),
     database.specialBusinessDay.findMany({
@@ -68,8 +70,10 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     `未來 14 天：${upcoming.map(dateLine).join("、")}。`,
   ].join("\n")));
 
-  const contact = [`門市名稱：${name}`, shop?.address && `地址：${shop.address}`, shop?.shopPhone && `電話：${shop.shopPhone}`,
-    shop?.lineOfficialId && `官方 LINE：${shop.lineOfficialId}`].filter(Boolean);
+  // M5 K3: the store's own map link as it set it (never another store's fallback), https only.
+  const mapUrl = shop?.mapUrl?.trim();
+  const contact = [`門市名稱：${name}`, shop?.address && `地址：${shop.address}`, mapUrl && /^https:\/\/\S+$/.test(mapUrl) && `地圖：${mapUrl}`,
+    shop?.shopPhone && `電話：${shop.shopPhone}`, shop?.lineOfficialId && `官方 LINE：${shop.lineOfficialId}`].filter(Boolean);
   sources.push(source("store", "門市資訊", contact.join("\n")));
 
   if (hours.length) {
@@ -127,10 +131,17 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   const beautyTrial = store?.slug && module === "beauty" && await (await import("./store-ai-beauty-tools")).beautyTrialOffered(storeId) ? resolveBookingLineEntry(store.slug) : null;
   // A course or 美業 store's member entry is its own configured LINE (never another store's or the central steamfoot entry).
   const memberLiff = module !== "steamfoot" ? (store?.slug ? getConfiguredStoreLine(store.slug)?.liffId ?? null : null) : resolveCentralMemberLiffIdForStore(store?.slug);
+  // M5 K3: buying a plan. The pages that sell plans show the store's transfer details themselves; the AI only points
+  // to them (the same links the store already sends), and only when the store takes transfers and sells plans.
+  const sells = !!shop?.bankAccountNumber?.trim() && await storeSellsPlans(storeId, module, database, course);
+  const purchase = sells && module === "steamfoot" && store?.slug && safeBaseUrl()
+    ? `購買方案（頁面上有方案價格；選好方案後會顯示付款方式與匯款帳號，匯款帳號只在此頁提供）：${safeBaseUrl()}/s/${encodeURIComponent(store.slug)}/liff/wallets/shop` : null;
+  const memberWork = module === "course" ? "預約課程、請假、查詢堂數" : module === "beauty" ? "預約服務、查詢預約與方案" : "直接預約、查詢方案";
   const entries = [
     trialLiff && shop?.trialEnabled ? `首次體驗預約（新顧客，不需先成為會員）：https://liff.line.me/${trialLiff}` : null,
     beautyTrial?.configured ? `首次體驗預約（新顧客，不需先成為會員）：${beautyTrial.url}` : null,
-    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可${module === "course" ? "預約課程、請假、查詢堂數" : module === "beauty" ? "預約服務、查詢預約與方案" : "直接預約、查詢方案"}）：https://liff.line.me/${memberLiff}` : null,
+    memberLiff ? `會員專區（驗證 LINE 身分並連結本店會員，之後可${memberWork}${sells && module !== "steamfoot" ? "、購買方案（選好方案後會顯示付款方式與匯款帳號，匯款帳號只在會員專區提供）" : ""}）：https://liff.line.me/${memberLiff}` : null,
+    purchase,
   ].filter(Boolean);
   if (entries.length) sources.push(source("entries", "官方預約與會員入口", entries.join("\n")));
 
@@ -183,6 +194,21 @@ export function steamfootChangeRules(settings: Pick<AiButlerSettings, "capabilit
     `預約開始前 ${hours} 小時以上，每筆預約可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者改時段）；已改過或開始前 ${hours} 小時內要改期，由門市協助。`,
     `開始前 ${hours} 小時內才取消或無法前來：${late}。`,
   ];
+}
+
+/** The site's own base URL, or null when it is not configured (the link is then left out rather than failing the reply). */
+function safeBaseUrl(): string | null {
+  try { return deriveBaseUrl(); } catch { return null; }
+}
+
+/** Whether customers can buy a plan in this module's own purchase page (the plans those pages list). */
+async function storeSellsPlans(storeId: string, module: StoreAiModule, database: typeof prisma, course: typeof coursePrisma) {
+  if (module === "course") return !!(await course.coursePointPlan.findFirst({ where: { storeId, isActive: true, customerPurchasable: true }, select: { id: true } }));
+  if (module === "beauty") {
+    const { beautyPrisma } = await import("@/lib/beauty-db");
+    return !!(await beautyPrisma.beautyPlan.findFirst({ where: { storeId, active: true, customerPurchasable: true }, select: { id: true } }));
+  }
+  return !!(await database.servicePlan.findFirst({ where: { storeId, isActive: true, publicVisible: true }, select: { id: true } }));
 }
 
 /** Course plans and booking rules, from the same course settings the member portal and back office use. */

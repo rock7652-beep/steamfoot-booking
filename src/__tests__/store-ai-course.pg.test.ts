@@ -811,3 +811,21 @@ it.skipIf(!enabled)("M5 K2: the course catalog is read on demand from the store'
   // Under the limit nothing is stated.
   expect(third.incomplete).toBeUndefined();
 }, 30_000);
+
+it.skipIf(!enabled)("M5 K3: the store's own map link and where to buy a plan, never its transfer account", async () => {
+  await seed();
+  const account = "00098765432101";
+  await prisma.shopConfig.create({ data: { storeId: STORE, mapUrl: "https://maps.app.goo.gl/course", bankAccountNumber: account } as never });
+  let transport = vi.fn<typeof fetch>().mockImplementationOnce(final("請到會員專區購買。", ["store"]));
+  expect(await send("U-guest", "怎麼買課？怎麼付款？", transport)).toBe("REPLIED");
+  let knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "store")?.text).toContain("地圖：https://maps.app.goo.gl/course");
+  expect(knowledge.find((s) => s.id === "entries")?.text).toContain("購買方案（選好方案後會顯示付款方式與匯款帳號，匯款帳號只在會員專區提供）");
+  expect(JSON.stringify(knowledge)).not.toContain(account);
+  // No plan a customer can buy: the member entry does not mention buying.
+  await coursePrisma.coursePointPlan.updateMany({ where: { storeId: STORE }, data: { customerPurchasable: false } });
+  transport = vi.fn<typeof fetch>().mockImplementationOnce(final("請洽門市。", ["store"]));
+  expect(await send("U-guest", "怎麼買課？", transport)).toBe("REPLIED");
+  knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "entries")?.text).not.toContain("購買方案");
+});
