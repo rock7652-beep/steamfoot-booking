@@ -195,6 +195,14 @@ describe("Action-level Evidence Validation", () => {
       [{ kind: "REFUND", amount: 1500, at: after }, { kind: "REFUND", amount: 1500, at: after }], { purchases: true });
     expect(bothRefunds.state).toBe("DONE");
     expect(parse("已為您退款兩筆各 NT$1,500。", [{ ...progress, text: progressActionLines([bothRefunds]).join("\n") }])).not.toBeNull();
+    // One refund matched by two requests is still one refund (Codex P2).
+    const plainOne = requestProgress({ summary: "請退款 NT$1,500", createdAt: at }, [{ kind: "REFUND", amount: 1500, at: after }], { purchases: true });
+    const overlap = { ...progress, text: progressActionLines([oneOfTwo, plainOne]).join("\n") };
+    expect(() => parse("已為您退款兩筆各 NT$1,500。", [overlap])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款 NT$1,500。", [overlap])).not.toBeNull();
+    // Several refunds in one sentence, each item with its own amount (Codex P2).
+    expect(parse("已為您退款臉部10次課卡 NT$6,200 和身體10次課卡 NT$3,000。", [pairs])).not.toBeNull();
+    expect(() => parse("已為您退款臉部10次課卡 NT$3,000 和身體10次課卡 NT$6,200。", [pairs])).toThrow("OPERATION_CLAIM");
     // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
     const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },
       [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, service: "瑜伽", active: false, cancelled: true,

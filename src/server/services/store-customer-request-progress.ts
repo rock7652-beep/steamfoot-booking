@@ -911,7 +911,16 @@ const PROGRESS_LABELS: Record<RequestIntent, string> = { BOOK: "建立預約", R
  * reply stating what the system recorded is backed by evidence. Nothing for NONE or UNKNOWN.
  */
 export function progressActionLines(progress: Iterable<RequestProgress>) {
-  const list = [...progress], lines = executedLines(list);
+  const list = [...progress];
+  // Several requests met by the same record list it once (Codex P2): an executed line counts as often as one request
+  // needs it, never once per request, so one refund never reads as two.
+  const most = new Map<string, number>();
+  for (const p of list) {
+    const own = new Map<string, number>();
+    for (const l of executedLines([p])) own.set(l, (own.get(l) ?? 0) + 1);
+    for (const [l, n] of own) most.set(l, Math.max(most.get(l) ?? 0, n));
+  }
+  const lines = [...most].flatMap(([l, n]) => Array.from({ length: n }, () => l));
   // The store's class and service names, once, as reference only (Codex P2): the reply check rejects a claim naming one
   // that no executed record names.
   const services = [...new Set(list.flatMap((p) => p.services ?? []))];
