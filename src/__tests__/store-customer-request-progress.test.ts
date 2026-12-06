@@ -367,9 +367,16 @@ describe("M3 several services in one request", () => {
     const three = { ...pair, summary: "請預約12/10 15:00三位，兩位臉部護理、一位肩頸按摩", people: 3 };
     const face = (n: number) => booking("2026-12-10", "15:00", { people: n, service: "臉部護理" });
     const massage = (n: number) => booking("2026-12-10", "15:00", { people: n, service: "肩頸按摩" });
+    const at0 = (t: string, n: number, service: string) => booking("2026-12-10", t, { people: n, service });
     expect(requestProgress(three, [...offered, face(1), massage(2)], all))
       .toMatchObject({ state: "PARTIAL", text: "已安排 12/10 15:00 「臉部護理」1 位、「肩頸按摩」2 位；「臉部護理」人數未達需求，請核對" });
     expect(requestProgress(three, [...offered, face(2), massage(1)], all).state).toBe("DONE");
+    // Per-service counts stated without a total people field (Codex P2): still enforced.
+    const noTotal = { ...pair, summary: "請預約12/10 15:00兩位臉部護理和一位肩頸按摩", people: null };
+    expect(requestProgress(noTotal, [...offered, face(1), massage(1)], all).state).toBe("PARTIAL");
+    expect(requestProgress(noTotal, [...offered, face(2), massage(1)], all).state).toBe("DONE");
+    expect(requestProgress({ ...noTotal, summary: "請預約12/10兩位臉部護理和一位肩頸按摩" },
+      [...offered, at0("14:00", 1, "臉部護理"), at0("14:00", 1, "肩頸按摩"), at0("16:00", 1, "臉部護理")], all).state).toBe("PARTIAL");
     // No time asked (Codex P2): one slot must hold the whole allocation; 14:00 and 16:00 are never combined.
     const noTime = { ...three, summary: "請預約12/10三位，兩位臉部護理、一位肩頸按摩" };
     const at = (t: string, n: number, service: string) => booking("2026-12-10", t, { people: n, service });

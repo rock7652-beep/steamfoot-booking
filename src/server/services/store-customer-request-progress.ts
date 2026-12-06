@@ -628,7 +628,8 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   // Several services without a time asked (Codex P2): one slot must hold the party and each service's own head count;
   // bookings at different times are never combined into one allocation.
   if (named.size > 1 && counts.size > 1) {
-    const wanted = request.people && request.people > 1 ? servicePeople(request.summary, [...named]) : null;
+    // Each service's own stated head count even without a total people field (Codex P2).
+    const wanted = servicePeople(request.summary, [...named]);
     const sum = (l: typeof atTime) => l.reduce((n, b) => n + b.people, 0);
     const fits = [...counts.keys()].some((t) => {
       const l = atTime.filter((b) => b.time === t);
@@ -640,8 +641,10 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   const missing = named.size > 1 ? [...named].filter((n) => !atTime.some((b) => b.service === n)) : [];
   // Each service's own head count when the request allocates them (「兩位臉部護理、一位肩頸按摩」, Codex P2); several services
   // with a party and no allocation per service cannot be confirmed.
-  if (named.size > 1 && !missing.length && request.people && request.people > 1) {
-    const wanted = servicePeople(request.summary, [...named]);
+  // Stated per-service counts are enforced even when the request has no total people field (Codex P2).
+  const allocated = named.size > 1 ? servicePeople(request.summary, [...named]) : null;
+  if (named.size > 1 && !missing.length && (allocated || (request.people && request.people > 1))) {
+    const wanted = allocated;
     const short = wanted ? [...named].filter((n) => atTime.filter((b) => b.service === n).reduce((sum, b) => sum + b.people, 0) < (wanted.get(n) ?? 1)) : [...named];
     if (short.length) return { state: "PARTIAL", text: `已安排 ${perServiceText(atTime, slot)}；${wanted ? `「${short.join("」「")}」人數未達需求` : "各項服務人數無法確認"}，請核對`,
       evidence: booked, evidenceIntent: "BOOK" };
