@@ -328,6 +328,17 @@ describe("M3 several services in one request", () => {
     expect(requestProgress(days, [...offered, onTenth, onTwelfth], all).state).toBe("DONE");
     expect(requestProgress(days, [...offered, onTenth, booking("2026-12-12", "15:00", { service: "臉部護理" })], all).state).toBe("PARTIAL");
     expect(requestProgress(days, [...offered, onTenth], all).state).toBe("PARTIAL");
+    // Each date its own time without a service named (Codex P2), and a service named once is each date's.
+    const times = { summary: "請預約12/10 14:00和12/12 16:00的預約", preferredDate: "2026-12-10", people: 1, createdAt: created };
+    expect(requestProgress(times, [booking("2026-12-10", "14:00"), booking("2026-12-12", "16:00")], all).state).toBe("DONE");
+    expect(requestProgress(times, [booking("2026-12-10", "16:00"), booking("2026-12-12", "14:00")], all).state).not.toBe("DONE");
+    const shared = { ...times, summary: "請預約12/10 14:00和12/12 16:00，都做臉部護理" };
+    expect(requestProgress(shared, [...offered, booking("2026-12-10", "14:00", { service: "臉部護理" }), booking("2026-12-12", "16:00", { service: "臉部護理" })], all).state).toBe("DONE");
+    expect(requestProgress(shared, [...offered, booking("2026-12-10", "14:00", { service: "肩頸按摩" }), booking("2026-12-12", "16:00", { service: "臉部護理" })], all).state).not.toBe("DONE");
+    // Cancelling each at its own time.
+    const cancels = { ...times, summary: "請取消12/10 14:00和12/12 16:00的預約" };
+    const gone = (d: string, t: string) => booking(d, t, { active: false, cancelled: true, changedAt: later(2) });
+    expect(requestProgress(cancels, [gone("2026-12-10", "14:00"), gone("2026-12-12", "16:00")], all).state).toBe("DONE");
     // One time for both dates is each date's (「都是15:00」).
     expect(requestProgress({ ...days, summary: "請預約12/10臉部護理和12/12肩頸按摩，都是15:00" }, [...offered, onTenth, onTwelfth], all).state).toBe("DONE");
     // Each service's own head count (Codex P2): one facial and two massages is not two facials and one massage.

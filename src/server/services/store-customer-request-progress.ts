@@ -355,8 +355,10 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
     // Each date reads its own part of the request (Codex P2): 「12/10 臉部護理和12/12 肩頸按摩」 never asks both on both.
     const offered = offeredServices(records);
     const each = [req.preferredDate!, ...more].map((d) => {
-      const own = dateScoped(req.summary, d, req.createdAt);
-      const summary = own && namedServices(own, offered)?.size ? own : req.summary;
+      // Its own time too (Codex P2): 「12/10 14:00和12/12 16:00」 is 14:00 on the 10th only. A service named once for all
+      // dates (「12/10 和 12/12 臉部護理」) stays each date's.
+      const own = dateScoped(req.summary, d, req.createdAt), all = namedServices(req.summary, offered);
+      const summary = !own ? req.summary : namedServices(own, offered)?.size || !all?.size ? own : `${own} ${[...all].join("、")}`;
       return { ...progressOf(intent, { ...req, summary, preferredDate: d }, records, options), intent };
     });
     if (each.every((p) => p.state === "DONE")) return { state: "DONE", text: each.map((p) => p.text).join("；"), intent, parts: each };
