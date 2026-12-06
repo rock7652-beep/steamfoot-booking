@@ -195,7 +195,7 @@ export function storeAiCourseCatalogTool(storeId: string, settings: Pick<AiButle
   if (!settings.capabilities.availability) return [];
   return [{
     name: "get_course_catalog",
-    description: "顧客問「有哪些課／教什麼／誰教／體驗課／上課要帶什麼、注意事項」時查詢：近 28 天開放的課程總覽（課名、時長、每週時段、授課人員、教室、店家填寫的課程說明與注意事項）、教學科目與授課老師，以及首次體驗課的時間、價格與預約入口。特定日期的名額用 get_course_schedule。店家可能隨時修改，顧客再次詢問或要求確認時重新查詢，不沿用先前對話中的內容。",
+    description: "顧客問有哪些課、誰教、體驗課、上課要帶什麼時查詢：近 28 天課程（時長、每週時段、授課人員、教室、說明與注意事項）、教學科目與老師、首次體驗的時間價格與預約入口。特定日期名額用 get_course_schedule。資料可能隨時修改，顧客再問或要確認時重新查詢。",
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     sourceId: "tool-course-catalog",
     kind: "query",
