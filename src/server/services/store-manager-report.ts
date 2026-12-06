@@ -252,11 +252,13 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     safe("ai", () => database.$queryRaw<{ turns: bigint | number; answered: bigint | number; undelivered: bigint | number; images: bigint | number;
       reasoning: bigint | number; tool_errors: bigint | number }[]>`
       SELECT COUNT(*) AS turns,
-        -- M5 K5: a reply the fact checks rejected every time (the customer got the safe fallback), and turns with a failed lookup.
+        -- M5 K5: a reply the fact checks rejected every time (the customer got the safe fallback), and turns with a failed lookup
+        -- (an operation skipped because a person took over is a safety hold, not a failure; Codex #1706).
         COUNT(*) FILTER (WHERE outcome NOT IN ('ANSWER', 'WAIT', 'HELD', 'PENDING') AND jsonb_typeof(diagnostics->'failures') = 'array'
           AND EXISTS (SELECT 1 FROM jsonb_array_elements(diagnostics->'failures') f WHERE f->>'stage' = 'validation')) AS reasoning,
         COUNT(*) FILTER (WHERE jsonb_typeof(diagnostics->'tools') = 'array'
-          AND EXISTS (SELECT 1 FROM jsonb_array_elements(diagnostics->'tools') t WHERE t->>'ok' = 'false')) AS tool_errors,
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(diagnostics->'tools') t WHERE t->>'ok' = 'false'
+            AND COALESCE(t->>'held', 'false') <> 'true')) AS tool_errors,
         COUNT(*) FILTER (WHERE outcome = 'ANSWER' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false') AS answered,
         COUNT(*) FILTER (WHERE diagnostics->>'delivered' = 'false') AS undelivered,
         COUNT(*) FILTER (WHERE diagnostics->>'image' = 'true') AS images

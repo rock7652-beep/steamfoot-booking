@@ -599,7 +599,8 @@ export async function selectBrandAiAnswer(
                 // Fail closed: an operation runs only when the domain still allows it at this moment.
                 if (isOperation && domain.beforeOperation && !(await domain.beforeOperation().catch(() => false))) {
                   outputText = JSON.stringify({ executed: false, error: "HUMAN_TOOK_OVER", note: "門市人員已接手這段對話，這項操作沒有執行；不要宣稱已完成" });
-                  (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok: false });
+                  // Not run on purpose (a person took over): `held` keeps it out of the report's tool-error count (Codex #1706).
+                  (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok: false, held: true });
                   toolItems.push(
                     { type: "function_call", call_id: call.call_id, name: call.name, arguments: call.arguments },
                     { type: "function_call_output", call_id: call.call_id, output: outputText },

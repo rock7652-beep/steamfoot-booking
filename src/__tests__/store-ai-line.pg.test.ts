@@ -2145,6 +2145,14 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
       diagnostics: { requester, gap: { kind: "knowledge", topic: "團購優惠" }, ...(delivered === false ? { delivered: false } : {}) } } });
   expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["gap", "topic"], equals: "團購優惠" } } });
+  // Codex #1706: operations skipped because a person took over are safety holds, not tool errors; real failures still count.
+  const toolTurn = (requester: string, tools: object[]) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "owner-u", channel: "LINE",
+    outcome: "HELD", createdAt: new Date(Date.now() - 60_000), diagnostics: { requester, operationHeld: true, tools } } });
+  for (const requester of ["u-h1", "u-h2"]) await toolTurn(requester, [{ name: "create_booking", ok: false, held: true }]);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.toolErrors).toBe(0);
+  for (const requester of ["u-e1", "u-e2"]) await toolTurn(requester, [{ name: "get_my_bookings", ok: false }, { name: "create_booking", ok: false, held: true }]);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.toolErrors).toBe(2);
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["requester"], string_starts_with: "u-" } } });
   // Nothing new since the report window: quiet.
   expect((await buildStoreManagerReport(STORE, new Date(Date.now() + 3 * 86_400_000))).ai?.knowledge).toBeUndefined();
 

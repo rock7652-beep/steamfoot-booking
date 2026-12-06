@@ -44,7 +44,7 @@ export type BrandAiDiagnostics = {
   /** Degradation steps taken instead of failing (AI Core Framework §5), e.g. TOOL_RESULTS_COMPACTED. */
   degraded?: string[];
   /** Tool names and success only; never arguments or results. */
-  tools?: { name: string; ok: boolean; reused?: true }[];
+  tools?: { name: string; ok: boolean; reused?: true; held?: true }[];
   /** Tools whose facts made up a partial-result reply (route partial_result); names only. */
   partialTools?: string[];  /** Reasoning effort actually sent to the model this turn (quality/cost telemetry). */
   reasoning?: string;
