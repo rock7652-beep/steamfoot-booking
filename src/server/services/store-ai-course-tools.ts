@@ -134,9 +134,11 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
   const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
   const [sessions, subjects] = await Promise.all([
     course.courseSession.findMany({ where: courseMemberOpenSessionWhere(storeId, range, assigned),
-      select: { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, room: { select: { name: true } },
-        template: { select: { description: true, precautions: true } } },
-      orderBy: { startsAt: "asc" }, take: 300 }),
+      select: { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, teacherAttendance: true, releasedAt: true,
+        room: { select: { name: true } }, template: { select: { description: true, precautions: true } } },
+      orderBy: { startsAt: "asc" }, take: 300 })
+      // The same stops the booking service rejects (teacher on leave or absent, slot released): not an upcoming class.
+      .then((rows) => rows.filter((s) => s.teacherAttendance !== "LEAVE" && s.teacherAttendance !== "NO_SHOW" && !s.releasedAt)),
     course.musicSubject.findMany({ where: { storeId, isActive: true }, orderBy: [{ category: "asc" }, { name: "asc" }], take: MAX_SUBJECTS + 1,
       select: { id: true, name: true, category: true, description: true, templates: { select: { id: true } } } }),
   ]);
@@ -170,7 +172,10 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
   let trial: Record<string, unknown> | null = null;
   if (!music && store?.slug) {
     const { readSportsPublicTrial } = await import("./sports-public-trial");
-    const slots = await readSportsPublicTrial(store.slug).then((r) => r.slots, () => []);
+    // A failed lookup is not "no trial": it is stated as unknown, never as an empty schedule.
+    const slots = await readSportsPublicTrial(store.slug).then((r) => r.slots, () => null);
+    if (!slots) trial = { lookupFailed: true, note: "這次沒能查到體驗場次，不能說沒有體驗課；顧客想報名時轉達門市確認" };
+    else {
     const entry = slots.length ? resolveBookingLineEntry(store.slug) : null;
     if (slots.length) trial = {
       classes: slots.slice(0, MAX_TRIAL_SLOTS).map((t) => { const at = new Date(t.startsAt), date = toLocalDateStr(at);
@@ -178,6 +183,7 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
         return { name: t.name, date, weekday: weekday(date), time: hhmm(at), price: `NT$${t.price.toLocaleString("en-US")}`, seatsLeft: t.remaining }; }),
       ...(entry?.configured ? { entry: entry.url } : { note: "本店未設定體驗線上預約入口；先回答體驗時間與價格，顧客確定要報名時才轉達門市" }),
     };
+    }
   }
   return {
     period: `${today} 起 ${STORE_AI_COURSE_CATALOG_DAYS} 天`,
