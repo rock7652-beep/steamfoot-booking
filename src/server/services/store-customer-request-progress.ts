@@ -233,6 +233,11 @@ function namedServices(summary: string, offered: string[]): Set<string> | null {
   return new Set([...byPart.values()].flatMap((names) => [...names]));
 }
 const COUNT_WORD: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+/** How many of a product the text asks for (「2張」「兩份」); 1 when not stated. 「10次」「10堂」 are the product, not a quantity. */
+function purchaseQuantity(text: string) {
+  const m = norm(text).match(/(\d+|[一兩二三四五六七八九十])\s*(?:張|份|組|套|個|盒|瓶|件)/);
+  return m ? COUNT_WORD[m[1]] ?? Number(m[1]) : 1;
+}
 /** The head count the request gives each named service (「兩位臉部護理、一位肩頸按摩」); null when not every one has its own. */
 function servicePeople(summary: string, names: string[]): Map<string, number> | null {
   const text = compact(summary), out = new Map<string, number>();
@@ -337,15 +342,28 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     if (parts.length > 1) {
       // Several products asked under one intent (Codex P2): each needs its own sale, and any amounts named must be paid.
       const pool = [...purchases], matched: typeof purchases = [];
-      const all = parts.every((part) => {
+      // Each part's own quantity (「2張臉部卡和1張肩頸卡」, Codex P2): that many sales of it.
+      const all = parts.every((part) => Array.from({ length: purchaseQuantity(part) }).every(() => {
         const i = pool.findIndex((r) => sameProduct(part, r.name));
         return i >= 0 && !!matched.push(...pool.splice(i, 1));
-      });
+      }));
       const paid = matched.map((r) => r.amount);
       const amountsOk = amounts.every((a) => { const i = paid.indexOf(a); return i >= 0 && !!paid.splice(i, 1).length; });
       return all && amountsOk
         ? { state: "DONE", text: `已記錄購買 ${matched.map((r) => `「${r.name}」${money(r.amount)}`).join("、")}` }
         : { state: "PARTIAL", text: `已記錄購買 ${sold}，需求共 ${parts.length} 項，請核對其餘項目`, evidence: `已記錄購買 ${sold}` };
+    }
+    // Several of one product (「2張臉部10次課卡」, Codex P2): that many sales of it, each at the amount named or together
+    // paying it; fewer is not done.
+    const qty = purchaseQuantity(request.summary);
+    if (qty > 1) {
+      const same = purchases.filter((r) => !product || sameProduct(request.summary, r.name));
+      const each = amount === null ? same : same.filter((r) => r.amount === amount);
+      const total = same.slice(0, qty);
+      const ok = (amount !== null || product) && amounts.length <= 1
+        && (each.length >= qty || (amount !== null && total.length === qty && total.reduce((n, r) => n + r.amount, 0) === amount));
+      return ok ? { state: "DONE", text: `已記錄購買 ${(each.length >= qty ? each : total).slice(0, qty).map((r) => `「${r.name}」${money(r.amount)}`).join("、")}` }
+        : { state: "PARTIAL", text: `已記錄購買 ${sold}，需求為 ${qty} 份，請核對其餘數量`, evidence: `已記錄購買 ${sold}` };
     }
     const hit = amounts.length > 1 || (amount === null && !product) ? undefined
       : purchases.find((r) => (amount === null || r.amount === amount) && (!product || sameProduct(request.summary, r.name)));
