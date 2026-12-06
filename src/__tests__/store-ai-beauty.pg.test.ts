@@ -750,6 +750,16 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(await progress(refund)).toMatchObject({ state: "NONE" });
   await beautyPrisma.beautyPayment.create({ data: { ...pay, appointmentId: first } as never });
   expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,800") });
+  // A single-service receipt (no card) is the member's purchase; another customer's, or a voided one, is not (Codex P2).
+  await prisma.storeCustomerRequest.update({ where: { id: refund }, data: { status: "DONE" } }); // the requester's open limit
+  const paid = await relay("已付款 NT$1,200");
+  const receipt = { storeId: STORE, kind: "SALE", amount: 1200, method: "CASH", note: "", actorUserId: "owner-u" };
+  await beautyPrisma.beautyPayment.create({ data: { ...receipt, appointmentId: other } as never });
+  expect(await progress(paid)).toMatchObject({ state: "NONE" });
+  const mine = await beautyPrisma.beautyPayment.create({ data: { ...receipt, appointmentId: first } as never });
+  expect(await progress(paid)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄購買「深層保濕臉部」NT$1,200") });
+  await beautyPrisma.beautyTransactionRevision.create({ data: { storeId: STORE, transactionId: mine.id, revision: 1, note: "", voidedAt: new Date(), actorUserId: "owner-u" } });
+  expect(await progress(paid)).toMatchObject({ state: "NONE" });
   await beautyPrisma.beautyAppointment.deleteMany({ where: { groupId: group, serviceName: "肩頸舒壓" } });
   // The AI sees each request's state on the member's next turn.
   const transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));

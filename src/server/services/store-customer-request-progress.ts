@@ -385,6 +385,23 @@ export async function readMemberRecords(input: {
     // A card sold after the need was stated, and not closed since (a closed sale no longer stands).
     for (const c of cards) if (c.createdAt > since && !c.closedAt) out.push({ kind: "PURCHASE", name: c.name, amount: c.paid, at: c.createdAt });
     for (const r of refunds) out.push({ kind: "REFUND", amount: Math.abs(r.amount), at: r.createdAt });
+    // Single-service receipts of the member's own appointments (no card, Codex P2): a voided or refunded receipt no
+    // longer stands.
+    const receipts = own.length ? await beautyPrisma.beautyPayment.findMany({
+      where: { storeId, kind: "SALE", cardId: null, appointmentId: { in: own }, amount: { gt: 0 }, createdAt: { gt: since } },
+      select: { id: true, amount: true, createdAt: true, appointmentId: true }, orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
+    }) : [];
+    if (receipts.length) {
+      const ids = receipts.map((r) => r.id);
+      const [voided, reversed, services] = await Promise.all([
+        beautyPrisma.beautyTransactionRevision.findMany({ where: { storeId, transactionId: { in: ids }, voidedAt: { not: null } }, select: { transactionId: true } }),
+        beautyPrisma.beautyPayment.findMany({ where: { storeId, kind: "REFUND", originalPaymentId: { in: ids } }, select: { originalPaymentId: true } }),
+        beautyPrisma.beautyAppointment.findMany({ where: { storeId, id: { in: receipts.map((r) => r.appointmentId!) } }, select: { id: true, serviceName: true } }),
+      ]);
+      const gone = new Set([...voided.map((v) => v.transactionId), ...reversed.map((r) => r.originalPaymentId)]);
+      const name = new Map(services.map((a) => [a.id, a.serviceName]));
+      for (const r of receipts) if (!gone.has(r.id)) out.push({ kind: "PURCHASE", name: name.get(r.appointmentId!) ?? "單次服務", amount: r.amount, at: r.createdAt });
+    }
   }
   return out;
 }
