@@ -82,8 +82,11 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
   // M5 K2: the catalog's class and subject names and the first-trial entry, never more than the tool established.
   get_course_catalog: (r) => {
     if (!Array.isArray(r.classes)) return null;
+    // A teaching subject is named with its teachers (who teaches what is often the question itself).
+    const teachers = (c: Result) => (Array.isArray(c.teachers) ? c.teachers.filter((t): t is string => typeof t === "string").slice(0, 3) : []);
     const names = [...r.classes, ...(Array.isArray(r.subjects) ? r.subjects : [])].map(obj)
-      .map((c) => (c && typeof c.name === "string" ? c.name.slice(0, 20) : null)).filter((n): n is string => !!n);
+      .map((c) => (c && typeof c.name === "string" ? c.name.slice(0, 20) + (teachers(c).length ? `（${teachers(c).map((t) => t.slice(0, 10)).join("、")}）` : "") : null))
+      .filter((n): n is string => !!n);
     const trial = obj(r.firstTrial);
     const entry = typeof trial?.entry === "string" && trial.entry.startsWith("https://") ? `；首次體驗可由此預約：${trial.entry}` : "";
     if (!names.length) return `近期沒有開放會員預約的課程${entry}`;

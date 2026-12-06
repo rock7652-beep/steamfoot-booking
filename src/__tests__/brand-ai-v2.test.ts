@@ -433,6 +433,19 @@ describe("AI Native Framework B: partial result when the turn ends without a val
     expect(answer.diagnostics?.partialTools).toEqual(["slots"]);
   });
 
+  it("a model handoff after a lookup keeps the facts it found; a bare handoff stays bare (M5 K2)", async () => {
+    const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots] };
+    const handoff = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "handoff", answer: "x", sourceIds: [], profile }) }] }] });
+    const looked = await selectBrandAiAnswer("你好", env, vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}])).mockResolvedValueOnce(handoff()),
+      async () => true, emptyBrandProfile, undefined, domain);
+    expect(looked).toMatchObject({ outcome: "HANDOFF", partial: ["12/5（週六）目前可預約：14:00"] });
+    expect(looked.diagnostics?.route).toBe("partial_result");
+    const bare = await selectBrandAiAnswer("你好", env, vi.fn<typeof fetch>().mockResolvedValueOnce(handoff()), async () => true, emptyBrandProfile, undefined, domain);
+    expect(bare.outcome).toBe("HANDOFF");
+    expect(bare.partial).toBeUndefined();
+  });
+
   it("budget exhaustion keeps the facts gathered before it", async () => {
     const domain = { ...BRAND_DIALOGUE_DOMAIN, tools: [slots] };
     const fake = vi.fn<typeof fetch>().mockResolvedValueOnce(calls(["slots", {}]))

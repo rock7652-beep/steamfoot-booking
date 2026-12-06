@@ -534,6 +534,7 @@ export function storeFallbackReply(results: string[], canHandOver: boolean, part
   // Only server-written fact lines (store-ai-tool-facts.ts), never a model draft.
   if (partial.length) {
     const rest = /"handedOver":true/.test(all) ? "其他問題門市人員接手後會協助您。"
+      : /"requestRecorded":true/.test(all) ? "其他部分門市確認後會再與您聯繫。"
       : canHandOver && !/"handedOver":false/.test(all) ? "其他部分這次沒能完整回覆，可以再問我一次；需要的話也可以跟我說「找真人」。"
       : "其他部分這次沒能完整回覆，可以再問我一次，或直接聯繫門市。";
     return ["這次先幫您確認到：", ...partial.map((fact) => `・${fact}`), rest].join("\n");
