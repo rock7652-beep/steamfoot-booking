@@ -198,7 +198,17 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       const from = i === 0 ? 0 : match.index ?? 0;
       const to = claims[i + 1]?.index ?? clause.length;
       const claim = clause.slice(from, to);
-      const { dates, times, people } = targetsIn(claim);
+      // The rest of the sentence after the clause's last claim, up to another claim (Codex P2): a count or price after a
+      // comma (「…肩頸按摩，各兩位。」「…，各 NT$3,000。」) still belongs to this claim.
+      let rest = "";
+      if (i === claims.length - 1) {
+        for (const next of clauses.slice(c + 1)) {
+          if (new RegExp(DONE_CLAIM.source).test(next)) break;
+          rest += next;
+          if (/[。！？!?\n]$/.test(next)) break;
+        }
+      }
+      const { dates, times } = targetsIn(claim), { people } = targetsIn(claim + rest);
       // Whether one evidence record backs this claim, or the part of it naming one refund.
       const fits = (e: ActionEvidence, part: string, ppl: Set<number> = people) => {
         // The longest names only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
@@ -222,14 +232,7 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
         // its own amount, and a count (「兩筆」) needs that many records; one record never backs two refunds.
         // A shared price after a comma (「…肩頸按摩，各 NT$3,000。」, Codex P2) belongs to this claim: the rest of the sentence,
         // up to another claim, is read with it.
-        let whole = claim;
-        if (!AMOUNT_ONE.test(claim) && i === claims.length - 1) {
-          for (const next of clauses.slice(c + 1)) {
-            if (new RegExp(DONE_CLAIM.source).test(next)) break;
-            whole += next;
-            if (/[。！？!?\n]$/.test(next)) break;
-          }
-        }
+        const whole = AMOUNT_ONE.test(claim) ? claim : claim + rest;
         const ends = [...whole.matchAll(AMOUNT)].map((m) => (m.index ?? 0) + m[0].length);
         const counted = (part: string, shared = false) => { const c = part.match(shared ? /各\s*(\d+|[一兩二三四五六七八九十])\s*筆/ : /(\d+|[一兩二三四五六七八九十])\s*筆/);
           return c ? CN_COUNT[c[1]] ?? Number(c[1]) : null; };
@@ -260,7 +263,7 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
         const items = [...new Map(standaloneNames(claim, known).sort((a, b) => b.from - a.from).map((a) => [a.n, { n: a.n, at: a.from }])).values()]
           .sort((a, b) => a.at - b.at);
         if (!backed && items.length > 1) {
-          const last = items[items.length - 1], tail = claim.slice(last.at + last.n.length);
+          const last = items[items.length - 1], tail = (claim + rest).slice(last.at + last.n.length);
           const shared = targetsIn(tail).people, eachShared = /各/.test(tail);
           const pool = [...evidence], chosen: ActionEvidence[] = [];
           backed = items.every(({ n, at }, k) => {

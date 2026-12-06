@@ -136,6 +136,11 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩共2位。", [twoSvc])).not.toBeNull();
     expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩各1位。", [twoSvc])).not.toBeNull();
     expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩共3位。", [twoSvc])).toThrow("OPERATION_CLAIM");
+    // A count after a comma still belongs to the claim (Codex P2).
+    expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩，各兩位。", [twoSvc])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩，共3位。", [twoSvc])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩，各1位。", [twoSvc])).not.toBeNull();
+    expect(() => parse("已為您預約12/10 15:00臉部護理，共2位。", [single])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您預約12/10 15:00兩位臉部護理和一位肩頸按摩。", [twoSvc])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您預約12/10 15:00臉部護理和空中瑜伽。", [twoSvc])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您預約12/10 16:00臉部護理和肩頸按摩。", [twoSvc])).toThrow("OPERATION_CLAIM");
