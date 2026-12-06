@@ -187,6 +187,10 @@ function sameProduct(summary: string, name: string) {
     return sold.includes(m[0]) && (!qualifier || sold.includes(qualifier.slice(-2)));
   });
 }
+/** The products a request names one by one (「臉部10次課卡和身體10次課卡」 → two); each part names a product. */
+function productParts(summary: string) {
+  return compact(summary).split(/還有|以及|和|跟|及|與|、|，|,|；|;|\//).filter((part) => namesProduct(part));
+}
 // Words many classes or services share: they never identify one.
 const GENERIC = new Set(["課程", "體驗", "預約", "服務", "課堂", "時段", "一堂", "療程", "團課", "個人", "私人"]);
 /**
@@ -266,9 +270,23 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // The sale must be the one asked for (Codex P2): a named product must match, and with neither a product nor an
     // amount the target cannot be identified, so a sale is only shown to be checked.
     const product = namesProduct(request.summary);
+    const sold = purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、");
+    const parts = productParts(request.summary);
+    if (parts.length > 1) {
+      // Several products asked under one intent (Codex P2): each needs its own sale, and any amounts named must be paid.
+      const pool = [...purchases], matched: typeof purchases = [];
+      const all = parts.every((part) => {
+        const i = pool.findIndex((r) => sameProduct(part, r.name));
+        return i >= 0 && !!matched.push(...pool.splice(i, 1));
+      });
+      const paid = matched.map((r) => r.amount);
+      const amountsOk = amounts.every((a) => { const i = paid.indexOf(a); return i >= 0 && !!paid.splice(i, 1).length; });
+      return all && amountsOk
+        ? { state: "DONE", text: `已記錄購買 ${matched.map((r) => `「${r.name}」${money(r.amount)}`).join("、")}` }
+        : { state: "PARTIAL", text: `已記錄購買 ${sold}，需求共 ${parts.length} 項，請核對其餘項目`, evidence: `已記錄購買 ${sold}` };
+    }
     const hit = amounts.length > 1 || (amount === null && !product) ? undefined
       : purchases.find((r) => (amount === null || r.amount === amount) && (!product || sameProduct(request.summary, r.name)));
-    const sold = purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、");
     return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄購買「${hit.name}」${money(hit.amount)}` }
       : { state: "PARTIAL", text: `已記錄購買 ${sold}，${amounts.length === 0 && !product ? "" : "與需求不同，"}請核對是否為顧客要買的項目`, evidence: `已記錄購買 ${sold}` };
   }

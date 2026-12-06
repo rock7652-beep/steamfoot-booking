@@ -190,6 +190,14 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(card, [{ kind: "PURCHASE", name: "肩頸 5 次", amount: 15000, at: later(5) }], all).state).toBe("PARTIAL");
     expect(requestProgress({ summary: "已轉帳 NT$15,000 購買臉部 10 次", createdAt: created }, [{ kind: "PURCHASE", name: "身體 10 次", amount: 15000, at: later(5) }], all).state).toBe("PARTIAL");
     expect(requestProgress({ summary: "買10堂", createdAt: created }, [{ kind: "PURCHASE", name: "蒸足10堂方案", amount: 5990, at: later(5) }], all).state).toBe("DONE");
+    // Several products asked under one intent (Codex P2): each needs its own sale.
+    const twoCards = { summary: "購買臉部10次課卡和身體10次課卡", createdAt: created };
+    const face = { kind: "PURCHASE" as const, name: "臉部10次課卡", amount: 12000, at: later(5) };
+    const body = { kind: "PURCHASE" as const, name: "身體10次課卡", amount: 10000, at: later(6) };
+    expect(requestProgress(twoCards, [face], all)).toMatchObject({ state: "PARTIAL", text: "已記錄購買 「臉部10次課卡」NT$12,000，需求共 2 項，請核對其餘項目" });
+    expect(requestProgress(twoCards, [face, { ...face, at: later(7) }], all).state).toBe("PARTIAL");
+    expect(requestProgress(twoCards, [face, body], all)).toMatchObject({ state: "DONE", text: "已記錄購買 「臉部10次課卡」NT$12,000、「身體10次課卡」NT$10,000" });
+    expect(requestProgress({ summary: "購買臉部10次課卡 NT$12,000、身體10次課卡 NT$9,000", createdAt: created }, [face, body], all).state).toBe("PARTIAL");
     expect(requestProgress({ summary: "想購買，請門市聯絡", createdAt: created }, [{ kind: "PURCHASE", name: "10堂", amount: 5990, at: later(5) }], all)).toMatchObject({ state: "PARTIAL", text: "已記錄購買 「10堂」NT$5,990，請核對是否為顧客要買的項目" });
     expect(requestProgress({ summary: "申請退費 NT$3,000", createdAt: created }, [{ kind: "REFUND", amount: 3000, at: later(5) }], all).state).toBe("DONE");
     // Several amounts asked: each needs its own refund (Codex P2).
