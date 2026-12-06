@@ -486,3 +486,13 @@ describe("Head counts per service: a shorter name inside a longer one is not its
     expect(requestProgress(request, [...catalog, slot("空中瑜伽", 2), slot("瑜伽", 1)], { purchases: true }).state).toBe("PARTIAL");
   });
 });
+
+describe("Refunds: each named target's own count in 筆 (Codex P2)", () => {
+  it("「兩筆臉部10次課卡和一筆身體10次課卡」 needs two facial refunds", () => {
+    const at = new Date("2026-12-01T02:00:00Z"), after = new Date("2026-12-01T03:00:00Z");
+    const request = { summary: "請退款兩筆臉部10次課卡和一筆身體10次課卡", createdAt: at };
+    const refund = (name: string) => ({ kind: "REFUND" as const, name, amount: 3000, at: after });
+    expect(requestProgress(request, [refund("臉部10次課卡"), refund("身體10次課卡")], { purchases: true }).state).toBe("PARTIAL");
+    expect(requestProgress(request, [refund("臉部10次課卡"), refund("臉部10次課卡"), refund("身體10次課卡")], { purchases: true }).state).toBe("DONE");
+  });
+});

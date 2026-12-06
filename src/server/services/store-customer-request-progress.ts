@@ -269,11 +269,14 @@ const PART_SPLIT = /還有|以及|和|跟|及|與|、|，|,(?!\d{3})|；|;|\//;
  * Products by their product words (「臉部10次課卡和身體10次課卡」), else store items named without one, the longest names
  * only (「空中瑜伽」 is not also 「瑜伽」). A 「各」 amount is each one's price.
  */
-function itemTargets(summary: string, items: string[], amounts: number[]) {
+function itemTargets(summary: string, items: string[], amounts: number[], refund = false) {
+  // A refund's own count is in 筆 (「兩筆臉部10次課卡和一筆身體10次課卡」, Codex P2).
+  const quantity = (text: string) => { const n = refund ? norm(text).match(/(\d+|[一兩二三四五六七八九十])\s*筆/) : null;
+    return n ? COUNT_WORD[n[1]] ?? Number(n[1]) : purchaseQuantity(text); };
   const each = /各/.test(summary) && amounts.length === 1 ? amounts[0] : null;
   const priced = (clause: string) => { const own = requestAmounts(clause); return own.length === 1 ? own[0] : each; };
   const parts = productParts(summary);
-  if (parts.length > 1) return parts.map((part) => ({ match: (name: string) => sameProduct(part, name), price: priced(part), qty: purchaseQuantity(part) }));
+  if (parts.length > 1) return parts.map((part) => ({ match: (name: string) => sameProduct(part, name), price: priced(part), qty: quantity(part) }));
   // Names the request names on their own (「瑜伽和空中瑜伽」 is both; 「空中瑜伽」 alone is one).
   const own = new Set(namesInText(compact(summary), items.map(compact)));
   const longest = items.filter((a) => own.has(compact(a)));
@@ -281,7 +284,7 @@ function itemTargets(summary: string, items: string[], amounts: number[]) {
   const clauses = compact(summary).split(PART_SPLIT);
   return longest.map((item) => {
     const own = clauses.find((c) => c.includes(compact(item))) ?? "";
-    return { match: (name: string) => compact(name) === compact(item), price: priced(own), qty: purchaseQuantity(own) };
+    return { match: (name: string) => compact(name) === compact(item), price: priced(own), qty: quantity(own) };
   });
 }
 /** The products a request names one by one (「臉部10次課卡和身體10次課卡」 → two); each part names a product. */
@@ -425,7 +428,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // Several things named (Codex P2): products by their product words, or store items named without one
     // (「臉部護理和肩頸按摩」); each target has its own name, its own price (in its own clause, or 「各」 one for all) and
     // its own quantity. null: one target.
-    const targets = itemTargets(request.summary, items, amounts);
+    const targets = itemTargets(request.summary, items, amounts, intent === "REFUND");
     const cover = <T extends { name?: string | null; amount: number }>(records: T[]) => {
       const pool = [...records], matched: T[] = [];
       const ok = !!targets && targets.every((t) => Array.from({ length: t.qty }).every(() => {

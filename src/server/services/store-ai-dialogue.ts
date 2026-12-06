@@ -80,7 +80,10 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
 /** `people`: the head count the evidence names (null: not stated, as in tool results, and then not compared). */
 type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>; amounts: Set<number>; people: Set<number> | null;
   /** The classes or services the evidence names (「臉部護理」), and those it states are not done (（未安排「肩頸按摩」）（未取消…）). */
-  services: Set<string>; unbooked: Set<string> };
+  services: Set<string>; unbooked: Set<string>;
+  /** A completed move's original and new slot, in order: a claim naming both must keep its direction and pairs. */
+  move?: { from: Slots; to: Slots } };
+type Slots = { dates: Set<string>; times: Set<string> };
 /** The quoted names in a store-action detail: those it concerns, and those after 未安排／未取消 (not done). */
 function servicesIn(detail: string) {
   const at = detail.search(/（未(?:安排|取消)/), quoted = (t: string) => new Set([...t.matchAll(/「([^」]+)」/g)].map((m) => m[1]));
@@ -145,7 +148,12 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[],
     const [, , label, detail] = line.split("｜");
     if (label === SERVICE_CATALOG_LABEL) { catalog.push(...servicesIn(detail ?? "").services); continue; }
     const verbs = label ? STORE_ACTION_CLAIMS[label] : undefined;
-    if (verbs?.length) { const t = targetsIn(detail ?? ""); evidence.push({ verbs, ...t, people: t.people.size ? t.people : null, ...servicesIn(detail ?? "") }); }
+    if (!verbs?.length) continue;
+    const t = targetsIn(detail ?? "");
+    // 「原 12/10 14:00 改到 12/12 16:00…」: the origin before 改到, the destination after it.
+    const [before, afterMove] = (detail ?? "").split("改到");
+    const move = label === RESCHEDULE_MOVE_LABEL && afterMove !== undefined ? { from: targetsIn(before), to: targetsIn(afterMove) } : undefined;
+    evidence.push({ verbs, ...t, people: t.people.size ? t.people : null, ...servicesIn(detail ?? ""), move });
   }
   return evidence;
 }
@@ -193,11 +201,23 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
         && (verb !== "退款" || [...amounts].every((a) => e.amounts.has(a)))
         && (!e.people || [...people].every((n) => e.people!.has(n)))
         // A service not booked never backs a claim, and a service-specific record backs only its own service.
-        && !named.some((n) => e.unbooked.has(n)) && (!e.services.size || named.every((n) => e.services.has(n))));
+        && !named.some((n) => e.unbooked.has(n)) && (!e.services.size || named.every((n) => e.services.has(n)))
+        && (!e.move || moveKeepsOrder(clause.slice(from, to), e.move)));
       if (!backed) return false;
     }
   }
   return true;
+}
+
+/**
+ * A move claim names its origin before 「到／至」 and its destination after (Codex P2): 「改期到12/10 14:00」 never stands for
+ * a move away from it, and a slot's date and time are never borrowed from the other side.
+ */
+function moveKeepsOrder(claim: string, move: { from: Slots; to: Slots }) {
+  const at = claim.search(/[到至]/);
+  if (at < 0) return true;
+  const within = (part: string, side: Slots) => { const t = targetsIn(part); return [...t.dates].every((d) => side.dates.has(d)) && [...t.times].every((x) => side.times.has(x)); };
+  return within(claim.slice(0, at), move.from) && within(claim.slice(at + 1), move.to);
 }
 
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;

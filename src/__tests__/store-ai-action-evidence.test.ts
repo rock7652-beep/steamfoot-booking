@@ -181,6 +181,10 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("已將12/10 14:00的預約改期到12/12 16:00。", [move])).not.toBeNull();
     expect(() => parse("已為您預約12/10 14:00。", [move])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已將12/10 15:00的預約改期到12/12 16:00。", [move])).toThrow("OPERATION_CLAIM");
+    // Its direction and slot pairs too (Codex P2): a reversed or recombined move is not backed.
+    expect(() => parse("已將12/12 16:00的預約改期到12/10 14:00。", [move])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已將12/10 16:00的預約改期到12/12 14:00。", [move])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您改期到12/12 16:00。", [move])).not.toBeNull();
     // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
     const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },
       [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, service: "瑜伽", active: false, cancelled: true,
