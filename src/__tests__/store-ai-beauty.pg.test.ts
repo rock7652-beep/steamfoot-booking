@@ -762,6 +762,12 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(await progress(refund)).toMatchObject({ state: "NONE" });
   await beautyPrisma.beautyPayment.create({ data: { ...pay, appointmentId: first } as never });
   expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,800") });
+  // A refund names what it refunds (Codex P2): the appointment's service, not another service at the same price.
+  const say = (id: string, summary: string) => prisma.storeCustomerRequest.update({ where: { id }, data: { summary } });
+  await say(refund, "申請退費肩頸舒壓 NT$1,800");
+  expect(await progress(refund)).toMatchObject({ state: "PARTIAL" });
+  await say(refund, "申請退費深層保濕臉部 NT$1,800");
+  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("「深層保濕臉部」NT$1,800") });
   // A single-service receipt (no card) is the member's purchase; another customer's, or a voided one, is not (Codex P2).
   await prisma.storeCustomerRequest.update({ where: { id: refund }, data: { status: "DONE" } }); // the requester's open limit
   const paid = await relay("已付款 NT$1,200");
@@ -770,6 +776,10 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(await progress(paid)).toMatchObject({ state: "NONE" });
   const mine = await beautyPrisma.beautyPayment.create({ data: { ...receipt, appointmentId: first } as never });
   expect(await progress(paid)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄購買「深層保濕臉部」NT$1,200") });
+  // A date-free purchase naming a service reads the store's catalog (Codex P2): another service's receipt is not it.
+  await say(paid, "已付款 NT$1,200 購買肩頸舒壓");
+  expect(await progress(paid)).toMatchObject({ state: "PARTIAL" });
+  await say(paid, "已付款 NT$1,200");
   await beautyPrisma.beautyTransactionRevision.create({ data: { storeId: STORE, transactionId: mine.id, revision: 1, note: "", voidedAt: new Date(), actorUserId: "owner-u" } });
   expect(await progress(paid)).toMatchObject({ state: "NONE" });
   // A move made in place is read from its MOVE audit, and only to where the appointment now is (Codex P2).

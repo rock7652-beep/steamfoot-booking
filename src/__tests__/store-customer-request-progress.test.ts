@@ -158,6 +158,13 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(face, [...catalog, sale("肩頸按摩")], all).state).toBe("PARTIAL");
     expect(requestProgress(face, [...catalog, sale("臉部護理")], all).state).toBe("DONE");
     expect(requestProgress({ ...face, summary: "請購買臉部護理" }, [...catalog, sale("臉部護理")], all).state).toBe("DONE");
+    // A refund of a named product is its own refund (Codex P2): another card at the same price is not it.
+    const back = { summary: "請退費臉部10次課卡 NT$6,200", createdAt: created };
+    const refundOf = (name: string | null): MemberRecord => ({ kind: "REFUND", amount: 6200, at: later(1), name });
+    expect(requestProgress(back, [refundOf("身體10次課卡")], all)).toMatchObject({ state: "PARTIAL", text: "已記錄退款 「身體10次課卡」NT$6,200，無法確認為需求的項目，請核對" });
+    expect(requestProgress(back, [refundOf(null)], all).state).toBe("PARTIAL");
+    expect(requestProgress(back, [refundOf("身體10次課卡"), refundOf("臉部10次課卡")], all).state).toBe("DONE");
+    expect(requestProgress({ ...back, summary: "請退款 NT$6,200" }, [refundOf(null)], all).state).toBe("DONE");
     // A move with fewer people (or another time) at the destination, the original still there: evidence is a booking.
     const move = { summary: "把 12/10 14:00 的預約改到 12/12 16:00，兩位", preferredDate: "2026-12-12", people: 2, createdAt: created };
     const old = booking("2026-12-10", "14:00", { people: 2, createdAt: later(-48), changedAt: later(-48) });

@@ -40,7 +40,8 @@ export type MemberRecord =
   | { kind: "SERVICE"; name: string }
   /** `unit`: the purchase a payment belongs to (instalments of one purchase share it); absent, the record is its own. */
   | { kind: "PURCHASE"; name: string; amount: number; at: Date; unit?: string }
-  | { kind: "REFUND"; amount: number; at: Date };
+  /** `name`: what was refunded (the purchase, card or service), when the store records it. */
+  | { kind: "REFUND"; amount: number; at: Date; name?: string | null };
 
 export type ProgressRequest = { category?: string | null; summary: string; preferredDate?: string | null; people?: number | null; createdAt: Date; history?: unknown };
 
@@ -331,10 +332,25 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     if (!options.purchases) return { state: "UNKNOWN", text: null };
     const amounts = requestAmounts(request.summary);
     const amount = amounts.length === 1 ? amounts[0] : null;
+    // What is bought or refunded, when the request names it (Codex P2): a product word (「10堂」「課卡」), or a store item
+    // named without one (「購買臉部護理」); an equally priced other item is not it.
+    const product = namesProduct(request.summary);
+    const asked = compact(request.summary);
+    const items = [...new Set(records.flatMap((r) => r.kind === "SERVICE" || r.kind === "PURCHASE" ? [r.name] : r.kind === "REFUND" && r.name ? [r.name]
+      : r.kind === "BOOKING" && r.service ? [r.service] : []))].filter((n) => !!compact(n) && asked.includes(compact(n)));
+    const isItem = (name: string) => product ? sameProduct(request.summary, name) : !items.length || items.some((n) => compact(n) === compact(name));
+    const identified = product || items.length > 0;
     if (intent === "REFUND") {
-      const refunds = records.filter((r): r is Extract<MemberRecord, { kind: "REFUND" }> => r.kind === "REFUND" && after(r.at, since));
-      if (!refunds.length) return { state: "NONE", text: "系統尚無退款紀錄" };
-      const recorded = `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}`;
+      const all = records.filter((r): r is Extract<MemberRecord, { kind: "REFUND" }> => r.kind === "REFUND" && after(r.at, since));
+      if (!all.length) return { state: "NONE", text: "系統尚無退款紀錄" };
+      // A named product or item is refunded only by its own refund (Codex P2): another one at the same price is not it,
+      // and a refund recorded without what it refunds cannot be confirmed as it.
+      const refunds = identified ? all.filter((r) => !!r.name && isItem(r.name)) : all;
+      if (!refunds.length) {
+        const other = `已記錄退款 ${all.map((r) => `${r.name ? `「${r.name}」` : ""}${money(r.amount)}`).join("、")}`;
+        return { state: "PARTIAL", text: `${other}，無法確認為需求的項目，請核對`, evidence: other };
+      }
+      const recorded = `已記錄退款 ${refunds.map((r) => `${identified && r.name ? `「${r.name}」` : ""}${money(r.amount)}`).join("、")}`;
       const asked = refundAmounts(request.summary);
       if (asked.length > 1) {
         // Several refunds asked (equal amounts too): done only when each has its own refund (Codex P2).
@@ -348,7 +364,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       if (!asked.length && count > 1) return refunds.length >= count ? { state: "DONE", text: recorded }
         : { state: "PARTIAL", text: `${recorded}，需求為 ${count} 筆，請核對其餘退款`, evidence: recorded };
       const hit = amount === null ? refunds[0] : refunds.find((r) => r.amount === amount);
-      return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${money(hit.amount)}` }
+      return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${identified && hit.name ? `「${hit.name}」` : ""}${money(hit.amount)}` }
         : { state: "PARTIAL", text: `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}，與需求的 ${money(amount!)} 不同`,
           evidence: `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}` };
     }
@@ -356,14 +372,6 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     if (!purchases.length) return { state: "NONE", text: "系統尚無購買或收款紀錄" };
     // The sale must be the one asked for (Codex P2): a named product must match, and with neither a product nor an
     // amount the target cannot be identified, so a sale is only shown to be checked.
-    const product = namesProduct(request.summary);
-    // A store item named without a product word (「購買臉部護理」, Codex P2) identifies the sale too: an equally priced
-    // other item is not it.
-    const asked = compact(request.summary);
-    const items = [...new Set([...records.flatMap((r) => r.kind === "SERVICE" ? [r.name] : r.kind === "BOOKING" && r.service ? [r.service] : []),
-      ...purchases.map((r) => r.name)])].filter((n) => !!compact(n) && asked.includes(compact(n)));
-    const isItem = (name: string) => product ? sameProduct(request.summary, name) : !items.length || items.some((n) => compact(n) === compact(name));
-    const identified = product || items.length > 0;
     const sold = purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、");
     const parts = productParts(request.summary);
     // A quantity counts purchases, not payments (Codex P2): instalments of one purchase are one unit, their total its price.
@@ -574,7 +582,7 @@ export async function readMemberRecords(input: {
       movedAt: b.customerRescheduledAt });
     for (const t of transactions) {
       const amount = Math.abs(Number(t.amount));
-      if (t.transactionType === "REFUND") out.push({ kind: "REFUND", amount, at: t.createdAt });
+      if (t.transactionType === "REFUND") out.push({ kind: "REFUND", amount, at: t.createdAt, name: t.customerPlanWallet?.plan?.name ?? null });
       else if (t.customerPlanWallet && (t.customerPlanWallet.status === "CANCELLED" || t.customerPlanWallet.transactions.length)) continue; // refunded (Codex P2)
       else out.push({ kind: "PURCHASE", name: t.customerPlanWallet?.plan?.name ?? (t.transactionType === "SUPPLEMENT" ? "補差額" : "單次消費"), amount,
         at: t.paidAt && t.paidAt > t.createdAt ? t.paidAt : t.createdAt });
@@ -598,7 +606,7 @@ export async function readMemberRecords(input: {
       }) : [],
       input.purchases ? coursePrisma.coursePurchaseRefund.findMany({
         where: { storeId, createdAt: { gt: since }, purchase: { customerId } },
-        select: { amount: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
+        select: { amount: true, createdAt: true, purchase: { select: { name: true } } }, orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
       }) : [],
     ]);
     // The classes held on those dates: whether the request names one of them.
@@ -626,7 +634,7 @@ export async function readMemberRecords(input: {
     const paidByReceipt = new Set(receipts.map((r) => r.purchaseId));
     for (const p of purchases) if (!paidByReceipt.has(p.id)) out.push({ kind: "PURCHASE", name: p.name, amount: p.price, at: p.confirmedAt!, unit: p.id });
     for (const r of receipts) out.push({ kind: "PURCHASE", name: r.name, amount: Number(r.amount), at: r.createdAt, unit: r.purchaseId });
-    for (const r of refunds) out.push({ kind: "REFUND", amount: r.amount, at: r.createdAt });
+    for (const r of refunds) out.push({ kind: "REFUND", amount: r.amount, at: r.createdAt, name: r.purchase?.name ?? null });
     return out;
   }
   const { beautyPrisma } = await import("@/lib/beauty-db");
@@ -643,7 +651,8 @@ export async function readMemberRecords(input: {
       select: { id: true, name: true, paid: true, createdAt: true, closedAt: true }, orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
     }) : [],
   ]);
-  if (ranges.length) {
+  // The catalog for purchases and refunds too (Codex P2): a date-free 「購買臉部護理」 names a service.
+  if (ranges.length || input.purchases) {
     const services = await beautyPrisma.beautyService.findMany({ where: { storeId }, select: { name: true }, take: 200 });
     for (const s of services) out.push({ kind: "SERVICE", name: s.name });
   }
@@ -691,20 +700,24 @@ export async function readMemberRecords(input: {
   if (input.purchases) {
     // Refunds of the member's cards and of their single services (an appointment refund carries no card, Codex P2).
     // The member's own appointments are resolved first, so other customers' refunds cannot fill the window (Codex P2).
-    const own = (await beautyPrisma.beautyAppointment.findMany({
+    const ownAppointments = (await beautyPrisma.beautyAppointment.findMany({
       where: { storeId, OR: [{ customerId }, { customerId: null, group: { customerId } }], startsAt: { gt: new Date(since.getTime() - 400 * 24 * 3_600_000) } },
-      select: { id: true }, orderBy: { startsAt: "desc" }, take: 500 })).map((a) => a.id);
+      select: { id: true, serviceName: true }, orderBy: { startsAt: "desc" }, take: 500 }));
+    const own = ownAppointments.map((a) => a.id);
     // Refunds of any of the member's cards, newest first (not only the cards sold since, Codex P2).
-    const ownCards = (await beautyPrisma.beautyCard.findMany({ where: { storeId, customerId }, select: { id: true }, orderBy: { createdAt: "desc" }, take: 500 }))
-      .map((c) => c.id);
+    const ownCardRows = await beautyPrisma.beautyCard.findMany({ where: { storeId, customerId }, select: { id: true, name: true }, orderBy: { createdAt: "desc" }, take: 500 });
+    const ownCards = ownCardRows.map((c) => c.id);
+    // What each refund refunds: its card, or its appointment's service.
+    const refunded = new Map<string, string>([...ownCardRows.map((c) => [`c:${c.id}`, c.name] as const), ...ownAppointments.map((a) => [`a:${a.id}`, a.serviceName] as const)]);
     const refunds = ownCards.length || own.length ? await beautyPrisma.beautyPayment.findMany({
       where: { storeId, kind: "REFUND", createdAt: { gt: since },
         OR: [...(ownCards.length ? [{ cardId: { in: ownCards } }] : []), ...(own.length ? [{ appointmentId: { in: own } }] : [])] },
-      select: { amount: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 50,
+      select: { amount: true, createdAt: true, cardId: true, appointmentId: true }, orderBy: { createdAt: "asc" }, take: 50,
     }) : [];
     // A card sold after the need was stated, and not closed since (a closed sale no longer stands).
     for (const c of cards) if (c.createdAt > since && !c.closedAt) out.push({ kind: "PURCHASE", name: c.name, amount: c.paid, at: c.createdAt });
-    for (const r of refunds) out.push({ kind: "REFUND", amount: Math.abs(r.amount), at: r.createdAt });
+    for (const r of refunds) out.push({ kind: "REFUND", amount: Math.abs(r.amount), at: r.createdAt,
+      name: (r.cardId ? refunded.get(`c:${r.cardId}`) : undefined) ?? (r.appointmentId ? refunded.get(`a:${r.appointmentId}`) : undefined) ?? null });
     // Single-service receipts of the member's own appointments (no card, Codex P2): a voided or refunded receipt no
     // longer stands.
     const receipts = own.length ? await beautyPrisma.beautyPayment.findMany({
