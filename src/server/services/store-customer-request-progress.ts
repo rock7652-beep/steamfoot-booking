@@ -352,7 +352,8 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     return edited ? { state: "UNKNOWN", text: null } : { state: "NONE", text: `系統尚無 ${label} 的新預約` };
   }
   // One line per time and class or service, with its own head count (Codex P2): a service's party never backs another's.
-  const perSlot = (list: typeof made, unbooked: string[] = []) => {
+  // Every booking evidence marks the named services it lacks (Codex P2), on each early return too.
+  const perSlot = (list: typeof made, unbooked: string[] = named.size > 1 ? [...named].filter((n) => !list.some((b) => b.service === n)) : []) => {
     const by = new Map<string, { time: string; service: string; people: number }>();
     for (const b of list) {
       const key = `${b.time}|${b.service ?? ""}`, cur = by.get(key) ?? { time: b.time, service: b.service ?? "", people: 0 };
