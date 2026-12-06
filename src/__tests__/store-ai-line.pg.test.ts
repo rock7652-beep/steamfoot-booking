@@ -2230,7 +2230,13 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   const cancelId = cancelAsk.requestRecorded ? cancelAsk.requestId : "";
   await new Promise((r) => setTimeout(r, 20));
   const cancelState = async () => (await customerRequestProgress(STORE, "steamfoot", await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans: false })).get(cancelId)?.state;
+  // Another booking that day cancelled is not this one (Codex P2): the 15:00 booking is still active.
+  await prisma.booking.create({ data: { id: "bk-late", customerId: "cust-b", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(day), slotTime: "18:00", people: 1,
+    revenueStaffId: "staff-1", bookingStatus: "CANCELLED" } });
+  expect(await cancelState()).toBe("NONE");
   await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "NO_SHOW" } });
+  expect(await cancelState()).toBeUndefined();
+  await prisma.booking.delete({ where: { id: "bk-late" } });
   expect(await cancelState()).toBeUndefined();
   await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CANCELLED" } });
   expect(await cancelState()).toBe("DONE");

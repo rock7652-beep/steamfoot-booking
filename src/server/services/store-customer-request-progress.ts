@@ -690,10 +690,14 @@ export async function customerRequestProgress(
     for (const r of list) {
       // A store action backs a single need; a request of several operations is read by each (Codex P2).
       // Several dates named (Codex P2): the legacy match checks the preferred date only, so the new checks decide.
-      const done = requestIntents(r).length > 1 || requestOtherDates(r.summary, r.preferredDate, r.createdAt).length ? undefined : legacy.get(r.id);
-      if (done) { result.set(r.id, { state: "DONE", text: done, intent: requestIntent(r) ?? undefined }); continue; }
+      // The target-aware check decides first (Codex P2): the legacy match reads the date only, so another booking that day
+      // cancelled or made never closes this one. Legacy evidence fills in only what the new checks cannot tell.
       const progress = requestProgress(r, records, { purchases: viewer.plans, bookings: viewer.bookings });
-      if (progress.state !== "UNKNOWN") result.set(r.id, progress);
+      if (progress.state !== "UNKNOWN") { result.set(r.id, progress); continue; }
+      // A time named is the target-aware check's alone: the legacy match cannot tell 15:00 from 18:00.
+      const done = requestIntents(r).length > 1 || requestOtherDates(r.summary, r.preferredDate, r.createdAt).length || requestTimes(r.summary).size
+        ? undefined : legacy.get(r.id);
+      if (done) result.set(r.id, { state: "DONE", text: done, intent: requestIntent(r) ?? undefined });
     }
   }));
   return result;
