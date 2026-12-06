@@ -203,6 +203,21 @@ describe("Action-level Evidence Validation", () => {
     // Several refunds in one sentence, each item with its own amount (Codex P2).
     expect(parse("已為您退款臉部10次課卡 NT$6,200 和身體10次課卡 NT$3,000。", [pairs])).not.toBeNull();
     expect(() => parse("已為您退款臉部10次課卡 NT$3,000 和身體10次課卡 NT$6,200。", [pairs])).toThrow("OPERATION_CLAIM");
+    // A refund recorded without its item never backs a refund naming one (Codex P2).
+    const nameless = requestProgress({ summary: "請退款臉部護理 NT$3,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after }], { purchases: true });
+    expect(nameless.state).toBe("PARTIAL");
+    const namelessRefund = { ...progress, text: progressActionLines([nameless]).join("\n") };
+    expect(() => parse("已為您退款臉部護理 NT$3,000。", [namelessRefund])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款 NT$3,000。", [namelessRefund])).not.toBeNull();
+    // Each amount's own count in a combined claim (Codex P2): two refunds never back three.
+    const two = requestProgress({ summary: "請退款臉部護理 NT$1,500 和肩頸按摩 NT$3,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
+        { kind: "REFUND", amount: 1500, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
+    expect(two.state).toBe("DONE");
+    const twoRefunds = { ...progress, text: progressActionLines([two]).join("\n") };
+    expect(() => parse("已為您退款兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000。", [twoRefunds])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款一筆臉部護理 NT$1,500 和一筆肩頸按摩 NT$3,000。", [twoRefunds])).not.toBeNull();
     // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
     const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },
       [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, service: "瑜伽", active: false, cancelled: true,

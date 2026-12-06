@@ -204,7 +204,9 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
           && (verb !== "退款" || [...targetsIn(part).amounts].every((a) => e.amounts.has(a)))
           && (!e.people || [...people].every((n) => e.people!.has(n)))
           // A service not booked never backs a claim, and a service-specific record backs only its own service.
-          && !named.some((n) => e.unbooked.has(n)) && (!e.services.size || named.every((n) => e.services.has(n)))
+          && !named.some((n) => e.unbooked.has(n))
+          // A refund recorded without its item never backs a refund naming one (Codex P2).
+          && ((verb !== "退款" && !e.services.size) || named.every((n) => e.services.has(n)))
           && (!e.move || moveKeepsOrder(claim, e.move));
       };
       let backed: boolean;
@@ -212,10 +214,11 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
         // Each refund the claim names is its own record (Codex P2): 「臉部…NT$6,200 和身體…NT$3,000」 pairs each item with
         // its own amount, and a count (「兩筆」) needs that many records; one record never backs two refunds.
         const ends = [...claim.matchAll(AMOUNT)].map((m) => (m.index ?? 0) + m[0].length);
-        const counted = claim.match(/(\d+|[一兩二三四五六七八九十])\s*筆/);
-        const need = counted ? ({ 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[counted[1]] ?? Number(counted[1]) : 1;
-        const parts = ends.length > 1 ? ends.map((end, k) => claim.slice(k ? ends[k - 1] : 0, k === ends.length - 1 ? claim.length : end))
-          : Array.from({ length: need }, () => claim);
+        const count = (part: string) => { const c = part.match(/(\d+|[一兩二三四五六七八九十])\s*筆/);
+          return c ? ({ 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[c[1]] ?? Number(c[1]) : 1; };
+        // Each amount's own part and its own count (「兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000」 is three refunds).
+        const parts = (ends.length > 1 ? ends.map((end, k) => claim.slice(k ? ends[k - 1] : 0, k === ends.length - 1 ? claim.length : end)) : [claim])
+          .flatMap((part) => Array.from({ length: count(part) }, () => part));
         const pool = [...evidence];
         backed = parts.every((part) => { const k = pool.findIndex((e) => fits(e, part)); return k >= 0 && !!pool.splice(k, 1).length; });
       } else backed = evidence.some((e) => fits(e, claim));
