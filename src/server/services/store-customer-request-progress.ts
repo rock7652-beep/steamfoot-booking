@@ -118,19 +118,26 @@ export function requestAmounts(summary: string): number[] {
 
 /** Dates the request names other than its preferred date (the original booking of a reschedule), as YYYY-MM-DD. */
 export function requestOtherDates(summary: string, preferredDate: string | null | undefined, createdAt: Date): string[] {
-  return requestDates(summary, preferredDate, createdAt).filter((d) => d !== (preferredDate ?? ""));
+  // The preferred date by its month and day: the request's own year for it may differ from the one inferred here.
+  return requestDates(summary, createdAt).filter((d) => !preferredDate || d.slice(5) !== preferredDate.slice(5));
 }
-/** Every date the request names, as YYYY-MM-DD (the year of the preferred date, else of the request). */
-function requestDates(summary: string, preferredDate: string | null | undefined, createdAt: Date): string[] {
-  const year = Number((preferredDate ?? toLocalDateStr(createdAt)).slice(0, 4));
+/**
+ * Every date the request names, as YYYY-MM-DD. A date without a year is the next one from when the request was made
+ * (a little earlier still counts), each on its own (Codex P2): in December, 「12/31 改到 1/2」 is this 12/31 and next
+ * year's 1/2, never the destination's year for both.
+ */
+function requestDates(summary: string, createdAt: Date): string[] {
+  const today = toLocalDateStr(createdAt), floor = toLocalDateStr(new Date(createdAt.getTime() - 60 * 24 * 3_600_000));
   const out = new Set<string>();
-  const add = (y: number, m: number, d: number) => {
+  const iso = (y: number, m: number, d: number) => `${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  const add = (y: number | null, m: number, d: number) => {
     if (m < 1 || m > 12 || d < 1 || d > 31) return;
-    out.add(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+    const year = Number(today.slice(0, 4));
+    out.add(y !== null ? iso(y, m, d) : iso(iso(year, m, d) < floor ? year + 1 : year, m, d));
   };
   const text = norm(summary);
   for (const m of text.matchAll(/(\d{4})-(\d{1,2})-(\d{1,2})/g)) add(+m[1], +m[2], +m[3]);
-  for (const m of text.replace(/\d{4}-\d{1,2}-\d{1,2}/g, " ").matchAll(/(?<![\d/])(\d{1,2})\s*[/月]\s*(\d{1,2})\s*[日號]?(?![\d/])/g)) add(year, +m[1], +m[2]);
+  for (const m of text.replace(/\d{4}-\d{1,2}-\d{1,2}/g, " ").matchAll(/(?<![\d/])(\d{1,2})\s*[/月]\s*(\d{1,2})\s*[日號]?(?![\d/])/g)) add(null, +m[1], +m[2]);
   return [...out];
 }
 
@@ -143,7 +150,7 @@ function sameDayOrigin(summary: string, date: string, createdAt: Date, target: s
   const text = norm(summary), at = text.search(MOVE_TO);
   if (at < 0) return null;
   const head = text.slice(0, at);
-  if (!requestDates(head, date, createdAt).includes(date)) return null;
+  if (!requestDates(head, createdAt).includes(date)) return null;
   const from = requestTimes(head);
   return from.size === 1 && !from.has(target) ? [...from][0] : null;
 }

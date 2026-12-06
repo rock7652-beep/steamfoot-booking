@@ -37,6 +37,9 @@ describe("M3 request intent and details", () => {
     expect(requestAmount("5591 元或 5990 元")).toBeNull();
     expect(requestOtherDates("把 12/10 的預約改到 12/12", "2026-12-12", created)).toEqual(["2026-12-10"]);
     expect(requestOtherDates("改到 2026-12-12", "2026-12-12", created)).toEqual([]);
+    // Each yearless date is the next one from the request (Codex P2): a December move into January.
+    expect(requestOtherDates("把12/31 14:00的預約改到1/2 16:00", "2027-01-02", created)).toEqual(["2026-12-31"]);
+    expect(requestOtherDates("把12/1的預約改到12/5", "2026-12-05", created)).toEqual(["2026-12-01"]); // a little earlier: this year
   });
 });
 
@@ -74,6 +77,11 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(move, [booking("2026-12-12", "10:00"), old], all)).toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；原 12/10 10:00 的預約仍有效" });
     expect(requestProgress({ ...move, summary: "改到 12/12" }, [booking("2026-12-12", "10:00")], all))
       .toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；系統無法確認原預約是否已取消" });
+    // Across the new year: the December original is still there (Codex P2).
+    const newYear = { summary: "把12/31 14:00的預約改到1/2 16:00", preferredDate: "2027-01-02", createdAt: created };
+    const dec = booking("2026-12-31", "14:00", { createdAt: later(-48), changedAt: later(-48) });
+    expect(requestProgress(newYear, [booking("2027-01-02", "16:00"), dec], all)).toMatchObject({ state: "PARTIAL", text: "已安排 01/02 16:00 的預約；原 12/31 14:00 的預約仍有效" });
+    expect(requestProgress(newYear, [booking("2027-01-02", "16:00"), { ...dec, active: false, cancelled: true } as MemberRecord], all).state).toBe("DONE");
     // Only the original slot named counts (Codex P2): another booking that day (another time or class) is not it.
     const yoga = { summary: "把 12/10 14:00 的瑜伽改到 12/12 16:00", preferredDate: "2026-12-12", createdAt: created };
     const service = (o: Partial<Extract<MemberRecord, { kind: "BOOKING" }>>) => booking("2026-12-10", "18:00", { createdAt: later(-48), changedAt: later(-48), ...o });
