@@ -11,16 +11,28 @@ export type StoreAiGap = { kind: StoreAiGapKind; topic: string };
 const TOPIC_MAX = 12;
 
 /**
- * The model's gap report ("knowledge:topic" or "permission:topic"), cleaned to a short topic. A topic with digits, an address-like symbol or no letters is
- * dropped (a name, phone, date or amount must never reach the log); anything else than knowledge/permission is none.
+ * Wording about a person rather than a general topic (Codex #1706): a form of address or pronoun, or a health or personal
+ * condition. Such a topic is not kept at all (a missed gap is better than personal data in the log).
  */
-export function storeAiGapOf(output: unknown): StoreAiGap | null {
+const PERSONAL = /先生|小姐|太太|女士|媽媽|爸爸|阿姨|老公|老婆|小孩|兒子|女兒|本人|我|你|妳|他|她|孕|病|症|癌|藥|手術|術後|過敏|受傷|傷口|疼|痛|血|糖尿|心臟|憂鬱|焦慮|失眠|障礙|身心|懷|產後|月經|生理|體重|皮膚炎|疤/u;
+
+/**
+ * The model's gap report ("knowledge:topic" or "permission:topic"), cleaned to a short topic. A topic with digits, an address-like symbol, no letters,
+ * personal wording, or a name the conversation knows (the verified customer's) is dropped: a name, phone, date, amount or personal condition must
+ * never reach the log. Anything else than knowledge/permission is none.
+ */
+export function storeAiGapOf(output: unknown, names: (string | null | undefined)[] = []): StoreAiGap | null {
   const gap = output && typeof output === "object" ? (output as { gap?: unknown }).gap : null;
   const match = typeof gap === "string" ? /^\s*(knowledge|permission)\s*[:：]([\s\S]*)$/.exec(gap) : null;
   if (!match) return null;
   const kind = match[1] as StoreAiGapKind;
   const raw = match[2].normalize("NFKC").trim();
-  if (!raw || /[\d@#$%＠＃＄]/u.test(raw)) return null;
+  if (!raw || /[\d@#$%＠＃＄]/u.test(raw) || PERSONAL.test(raw)) return null;
+  // The full name, and the given name of a three- or four-character Chinese name (王小明 → 小明).
+  for (const name of names) {
+    const n = name?.normalize("NFKC").replace(/\s+/g, "") ?? "";
+    if ((n.length >= 2 && raw.includes(n)) || (/^\p{Script=Han}{3,4}$/u.test(n) && raw.includes(n.slice(-2)))) return null;
+  }
   const clean = raw.replace(/[^\p{L}\s／/、]/gu, "").replace(/\s+/g, " ").trim().slice(0, TOPIC_MAX);
   return clean.length >= 2 ? { kind, topic: clean } : null;
 }

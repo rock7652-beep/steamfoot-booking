@@ -288,6 +288,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${dayRange(addTaiwanDuration(yesterday, -6, "DAY")).start}
         AND "createdAt" <= ${y.end} AND jsonb_typeof(diagnostics->'gap') = 'object'
         AND diagnostics->'gap'->>'kind' IN ('knowledge', 'permission') AND COALESCE(diagnostics->'gap'->>'topic', '') <> ''
+        -- Only answers the customer actually received (Codex #1706): an undelivered or held draft is not a customer meeting the gap.
+        AND outcome = 'ANSWER' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false'
       GROUP BY 1, 2, 3 ORDER BY MAX("createdAt") DESC LIMIT 500`),
   ]);
   const completed: Partial<Record<StoreAiWork, number>> = {};

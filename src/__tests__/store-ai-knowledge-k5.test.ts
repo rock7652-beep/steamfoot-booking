@@ -36,6 +36,14 @@ describe("M5 K5 knowledge gaps", () => {
     expect(storeAiGapOf({ answer: "hi" })).toBeNull();
     expect(storeAiGapOf({ gap: "knowledge:非常非常非常非常長的知識缺口主題文字" })!.topic).toHaveLength(12);
   });
+  it("never keeps a name or a personal condition (Codex #1706)", () => {
+    for (const gap of ["knowledge:王小明孕期按摩", "knowledge:陳小姐的課卡", "knowledge:我的過敏", "permission:她的預約", "knowledge:術後保養"])
+      expect(storeAiGapOf({ gap })).toBeNull();
+    // The verified customer's full or given name.
+    expect(storeAiGapOf({ gap: "knowledge:王小明課卡延期" }, ["王小明"])).toBeNull();
+    expect(storeAiGapOf({ gap: "knowledge:小明課卡延期" }, ["王小明"])).toBeNull();
+    expect(storeAiGapOf({ gap: "knowledge:課卡延期" }, ["王小明"])).toEqual({ kind: "knowledge", topic: "課卡延期" });
+  });
   const since = new Date("2026-12-05T16:00:00Z"), before = new Date("2026-12-03T05:00:00Z"), after = new Date("2026-12-06T02:00:00Z");
   const row = (requester: string, topic: string, at = after, kind = "knowledge"): GapRow => ({ requester, kind, topic, at });
   it("merges repeated and near-identical topics, counts customers, and needs a new occurrence", () => {

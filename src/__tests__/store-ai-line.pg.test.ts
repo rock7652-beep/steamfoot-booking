@@ -2139,6 +2139,12 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
     outcome: "ANSWER", createdAt: new Date(Date.now() - 4 * 86_400_000), diagnostics: { requester: `old-${i}`, gap: { kind: "knowledge", topic: "停車位置" } } })) });
   expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["gap", "topic"], equals: "停車位置" } } });
+  // Codex #1706: drafts the customer never received (delivery failed, or a person took over) are not customers meeting a gap.
+  for (const [requester, outcome, delivered] of [["u-d1", "ANSWER", false], ["u-d2", "HELD", undefined]] as const)
+    await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "owner-u", channel: "LINE", outcome, createdAt: new Date(Date.now() - 60_000),
+      diagnostics: { requester, gap: { kind: "knowledge", topic: "團購優惠" }, ...(delivered === false ? { delivered: false } : {}) } } });
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["gap", "topic"], equals: "團購優惠" } } });
   // Nothing new since the report window: quiet.
   expect((await buildStoreManagerReport(STORE, new Date(Date.now() + 3 * 86_400_000))).ai?.knowledge).toBeUndefined();
 
