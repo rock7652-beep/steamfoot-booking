@@ -251,10 +251,10 @@ describe("M3 several services in one request", () => {
     const offered: MemberRecord[] = [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }];
     const p = requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { people: 2, service: "臉部護理" })], all);
     expect(p).toMatchObject({ state: "PARTIAL", text: "已安排 「臉部護理」 12/10 15:00；需求另有「肩頸按摩」，系統尚無紀錄，請核對" });
-    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 2 位（未安排「肩頸按摩」）"]);
+    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 2 位（未安排「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
     // Too few people and a service missing (Codex P2): the early return still marks the missing service.
     const short = requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { service: "臉部護理" })], all);
-    expect(progressActionLines([short])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位（未安排「肩頸按摩」）"]);
+    expect(progressActionLines([short])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位（未安排「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
     expect(requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { service: "臉部護理" }), booking("2026-12-10", "15:00", { service: "肩頸按摩" })], all).state).toBe("DONE");
     // Each service's own head count (Codex P2): one facial and two massages is not two facials and one massage.
     const three = { ...pair, summary: "請預約12/10 15:00三位，兩位臉部護理、一位肩頸按摩", people: 3 };
@@ -263,6 +263,18 @@ describe("M3 several services in one request", () => {
     expect(requestProgress(three, [...offered, face(1), massage(2)], all))
       .toMatchObject({ state: "PARTIAL", text: "已安排 12/10 15:00 「臉部護理」1 位、「肩頸按摩」2 位；「臉部護理」人數未達需求，請核對" });
     expect(requestProgress(three, [...offered, face(2), massage(1)], all).state).toBe("DONE");
+    // No time asked (Codex P2): one slot must hold the whole allocation; 14:00 and 16:00 are never combined.
+    const noTime = { ...three, summary: "請預約12/10三位，兩位臉部護理、一位肩頸按摩" };
+    const at = (t: string, n: number, service: string) => booking("2026-12-10", t, { people: n, service });
+    expect(requestProgress(noTime, [...offered, at("14:00", 1, "臉部護理"), at("14:00", 2, "肩頸按摩"), at("16:00", 1, "臉部護理")], all))
+      .toMatchObject({ state: "PARTIAL" });
+    expect(requestProgress(noTime, [...offered, at("14:00", 2, "臉部護理"), at("14:00", 1, "肩頸按摩"), at("16:00", 1, "臉部護理")], all).state).toBe("DONE");
+    // A single service done: the store's other services travel as reference (Codex P2), after the executed line.
+    const facialAsk = { summary: "請預約12/10 15:00臉部護理", preferredDate: "2026-12-10", createdAt: created };
+    const single = requestProgress(facialAsk, [...offered, face(1)], all);
+    expect(single.state).toBe("DONE");
+    expect(progressActionLines([single])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位",
+      "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
     // A party over several services with no count for each: not confirmable.
     expect(requestProgress({ ...three, summary: "請預約12/10 15:00三位，臉部護理和肩頸按摩" }, [...offered, face(1), massage(2)], all))
       .toMatchObject({ state: "PARTIAL", text: "已安排 12/10 15:00 「臉部護理」1 位、「肩頸按摩」2 位；各項服務人數無法確認，請核對" });
@@ -277,12 +289,12 @@ describe("M3 cancellation of several services", () => {
     const kept = booking("2026-12-10", "15:00", { service: "肩頸按摩", createdAt: later(-48), changedAt: later(-48) });
     const p = requestProgress(ask, [...offered, gone, kept], all);
     expect(p.state).toBe("PARTIAL");
-    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）"]);
+    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
     // Done for the one asked; another service still booked at that slot is marked (Codex P2).
     const facialOnly = { ...ask, summary: "請取消12/10 15:00的臉部護理預約" };
     const done = requestProgress(facialOnly, [...offered, gone, kept], all);
     expect(done.state).toBe("DONE");
-    expect(progressActionLines([done])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）"]);
+    expect(progressActionLines([done])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
   });
 });
 

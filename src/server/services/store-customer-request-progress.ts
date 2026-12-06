@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { dayRange, formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
 import { requestNeedStatedAt } from "./store-customer-request-evidence";
 import { musicNativeWorkflowEnabled } from "./music-native-workflow";
+import { SERVICE_CATALOG_LABEL } from "./store-ai-dialogue";
 
 /**
  * M3 Closed-loop Intelligence: what the store has already done for an open customer request, read from each module's
@@ -22,7 +23,9 @@ export type RequestProgressState = "DONE" | "PARTIAL" | "NONE" | "UNKNOWN";
 export type RequestProgress = { state: RequestProgressState; text: string | null; intent?: RequestIntent;
   /** One entry per executed record (a booking per slot, with its own head count). */ evidence?: string | string[];
   /** The operation the evidence shows when it is not the request's own (a reschedule half done is a new booking). */ evidenceIntent?: RequestIntent;
-  /** A request of several operations (「退款並購買課卡」): each one's own progress. */ parts?: RequestProgress[] };
+  /** A request of several operations (「退款並購買課卡」): each one's own progress. */ parts?: RequestProgress[];
+  /** Every class or service the store offers that the check saw: a reply naming one the evidence does not is not backed. */
+  services?: string[] };
 export type RequestIntent = "BOOK" | "RESCHEDULE" | "CANCEL" | "PURCHASE" | "REFUND";
 export type RequestProgressModule = "steamfoot" | "course" | "beauty";
 
@@ -257,6 +260,14 @@ const after = (at: Date | null, since: Date) => !!at && at.getTime() > since.get
  * refund need is UNKNOWN.
  */
 export function requestProgress(request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean; bookings?: boolean }): RequestProgress {
+  // The store's classes and services travel with the result (Codex P2): a claim naming one the executed record does not
+  // name is rejected, whether the evidence mentions it or not.
+  const services = [...new Set(records.flatMap((r) => r.kind === "SERVICE" ? [r.name] : r.kind === "BOOKING" && r.service ? [r.service] : []))];
+  const result = progressWithoutCatalog(request, records, options);
+  return services.length ? { ...result, services } : result;
+}
+
+function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean; bookings?: boolean }): RequestProgress {
   const intents = requestIntents(request);
   if (!intents.length) return { state: "UNKNOWN", text: null };
   const scoped = intents.length > 1 ? operationSummaries(request.summary, intents) : null;
@@ -409,6 +420,17 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   if (request.people && people < request.people) {
     const have = counts.size === 1 ? `${slot} ${people} 位` : `${md(date)} ${[...counts].map(([t, n]) => `${t} ${n} 位`).join("、")}`;
     return { state: "PARTIAL", text: `已安排 ${have}，需求為 ${request.people} 位`, evidence: booked, evidenceIntent: "BOOK" };
+  }
+  // Several services without a time asked (Codex P2): one slot must hold the party and each service's own head count;
+  // bookings at different times are never combined into one allocation.
+  if (named.size > 1 && counts.size > 1) {
+    const wanted = request.people && request.people > 1 ? servicePeople(request.summary, [...named]) : null;
+    const sum = (l: typeof atTime) => l.reduce((n, b) => n + b.people, 0);
+    const fits = [...counts.keys()].some((t) => {
+      const l = atTime.filter((b) => b.time === t);
+      return (!request.people || sum(l) >= request.people) && [...named].every((n) => sum(l.filter((b) => b.service === n)) >= (wanted?.get(n) ?? 1));
+    });
+    if (!fits) return { state: "PARTIAL", text: `已安排 ${perServiceText(atTime, slot)}；沒有任一時段同時符合各項服務與人數，請核對`, evidence: booked, evidenceIntent: "BOOK" };
   }
   // Several services named (Codex P2): each needs its own booking; one service's party is never the other's.
   const missing = named.size > 1 ? [...named].filter((n) => !atTime.some((b) => b.service === n)) : [];
@@ -693,10 +715,19 @@ const PROGRESS_LABELS: Record<RequestIntent, string> = { BOOK: "建立預約", R
  * reply stating what the system recorded is backed by evidence. Nothing for NONE or UNKNOWN.
  */
 export function progressActionLines(progress: Iterable<RequestProgress>) {
+  const list = [...progress], lines = executedLines(list);
+  // The store's class and service names, once, as reference only (Codex P2): the reply check rejects a claim naming one
+  // that no executed record names.
+  const services = [...new Set(list.flatMap((p) => p.services ?? []))];
+  if (lines.length && services.length) lines.push(`- 參考（非執行紀錄）｜本店項目｜${SERVICE_CATALOG_LABEL}｜${services.map((n) => `「${n.replace(/[｜「」]/g, " ")}」`).join("")}`);
+  return lines;
+}
+
+function executedLines(progress: Iterable<RequestProgress>) {
   const lines: string[] = [];
   for (const p of progress) {
     // Each operation of a several-operation request by its own evidence.
-    if (p.parts) { lines.push(...progressActionLines(p.parts)); continue; }
+    if (p.parts) { lines.push(...executedLines(p.parts)); continue; }
     // Only the executed part (Codex P2): a partial result's unmet target never backs a claim.
     const executed = p.state === "DONE" ? p.evidence ?? p.text : p.state === "PARTIAL" ? p.evidence : null;
     const intent = p.state === "PARTIAL" ? p.evidenceIntent ?? p.intent : p.intent;

@@ -125,6 +125,14 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("已為您取消12/10 15:00臉部護理的預約。", [cancelOne])).not.toBeNull();
     const facialOne = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位（未安排「肩頸按摩」）" };
     expect(() => parse("已為您預約12/10 15:00肩頸按摩1位。", [facialOne])).toThrow("OPERATION_CLAIM");
+    // A single-service record with the store's list (Codex P2): a service the record does not name is never backed.
+    const single = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」「空中瑜伽」「瑜伽」" };
+    expect(() => parse("已為您預約12/10 15:00肩頸按摩1位。", [single])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您預約12/10 15:00臉部護理1位。", [single])).not.toBeNull();
+    // The longest name only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
+    const aerial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「空中瑜伽」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「空中瑜伽」「瑜伽」" };
+    expect(parse("已為您預約12/10 15:00空中瑜伽1位。", [aerial])).not.toBeNull();
+    expect(() => parse("已為您預約12/10 15:00瑜伽1位。", [aerial])).toThrow("OPERATION_CLAIM");
     const each = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」1 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「肩頸按摩」2 位" };
     expect(() => parse("已為您預約12/10 15:00臉部護理2位。", [each])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您預約12/10 15:00肩頸按摩2位。", [each])).not.toBeNull();

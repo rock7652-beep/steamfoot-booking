@@ -26,6 +26,8 @@ const answerSchema = z.object({
 
 /** Context source holding the store's executed actions for this member (Human-AI Context Sharing, H). */
 export const STORE_ACTIONS_SOURCE_ID = "store-actions";
+/** The label of the store-actions reference line naming the store's classes and services (not an executed operation). */
+export const SERVICE_CATALOG_LABEL = "服務項目";
 // Which claimed operations each recorded store action can back (Codex P1): a plan-expiry change never backs
 // 「已幫您取消」. The labels are the ones written by describeStoreActions.
 const STORE_ACTION_CLAIMS: Record<string, readonly string[]> = {
@@ -120,7 +122,7 @@ const TOOL_CLAIMS: Record<string, (r: Record<string, unknown>) => readonly strin
     : r.action === "NO_SHOW_MAKEUP" && r.makeupBooking !== true ? ["扣除", "扣堂", "登記", "發放", "發送", "處理完成"]
     : r.action === "NO_SHOW" || r.action === "NO_SHOW_MAKEUP" ? ["扣除", "扣堂", "登記", "處理完成"] : [],
 };
-function actionEvidence(sources: { id: string; title?: string; text: string }[]): ActionEvidence[] {
+function actionEvidence(sources: { id: string; title?: string; text: string }[], catalog: string[] = []): ActionEvidence[] {
   const evidence: ActionEvidence[] = [];
   for (const source of sources) {
     const claims = source.title ? TOOL_CLAIMS[source.title] : undefined;
@@ -137,6 +139,7 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
   const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
   for (const line of records.split("\n")) {
     const [, , label, detail] = line.split("｜");
+    if (label === SERVICE_CATALOG_LABEL) { catalog.push(...servicesIn(detail ?? "").services); continue; }
     const verbs = label ? STORE_ACTION_CLAIMS[label] : undefined;
     if (verbs?.length) { const t = targetsIn(detail ?? ""); evidence.push({ verbs, ...t, people: t.people.size ? t.people : null, ...servicesIn(detail ?? "") }); }
   }
@@ -147,9 +150,11 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
  * time, the same evidence must concern it. A clause without a date or time is matched by kind only.
  */
 function claimsBackedByEvidence(text: string, sources: { id: string; title?: string; text: string }[]) {
-  const evidence = actionEvidence(sources);
-  // Every class or service the evidence names, booked or not: a claim naming one is matched by it (Codex P2).
-  const known = [...new Set(evidence.flatMap((e) => [...e.services, ...e.unbooked]))];
+  const catalog: string[] = [];
+  const evidence = actionEvidence(sources, catalog);
+  // Every class or service the evidence or the store's list names, booked or not: a claim naming one is matched by it
+  // (Codex P2), so a service no executed record names is never backed.
+  const known = [...new Set([...evidence.flatMap((e) => [...e.services, ...e.unbooked]), ...catalog])];
   for (const clause of text.split(/(?<=[。！？!?\n，；;]|,(?!\d))/)) {
     const claims = [...clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))];
     for (const [i, match] of claims.entries()) {
@@ -167,7 +172,9 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       const from = i === 0 ? 0 : match.index ?? 0;
       const to = claims[i + 1]?.index ?? clause.length;
       const { dates, times, amounts, people } = targetsIn(clause.slice(from, to));
-      const named = known.filter((n) => clause.slice(from, to).includes(n));
+      // The longest names only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
+      const found = known.filter((n) => clause.slice(from, to).includes(n));
+      const named = found.filter((n) => !found.some((m) => m !== n && m.includes(n)));
       // A refund claim's amount must be one the store refunded: a partial refund never backs the full one (Codex P2).
       const backed = evidence.some((e) => e.verbs.includes(verb)
         && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t))
