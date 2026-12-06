@@ -139,7 +139,7 @@ const clip = (text: string, max: number) => { const t = text.replace(/\s+/g, " "
  * prices the public pages show; text the store filled (description, precautions) only when filled. Never fees,
  * costs, shares or contacts.
  */
-async function courseCatalog(storeId: string, database: typeof prisma, course: typeof coursePrisma, now: number) {
+async function courseCatalog(storeId: string, database: typeof prisma, course: typeof coursePrisma, now: number, quotePrices: boolean) {
   const today = toLocalDateStr(new Date(now));
   const range = { start: new Date(now), end: dayRange(addTaiwanDuration(today, STORE_AI_COURSE_CATALOG_DAYS, "DAY")).end };
   const [sportsRules, store, music] = await Promise.all([
@@ -185,7 +185,7 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
     courseQualifiedTemplateIds: { hasSome: qualifiedIds } }, select: { displayName: true, courseQualifiedTemplateIds: true }, take: 100 }) : [];
   // M5 K4: a subject's first-trial tuition, the same rows the teaching item's trial price reads (readTeachingTrialPrice);
   // only the customer's price, never the teacher's fee base. Different prices in one subject are not quoted.
-  const trialRows = music && shown.length ? await course.courseTemplate.findMany({ where: { storeId, musicSubjectId: { in: shown.map((s) => s.id) },
+  const trialRows = music && quotePrices && shown.length ? await course.courseTemplate.findMany({ where: { storeId, musicSubjectId: { in: shown.map((s) => s.id) },
     isActive: true, visibility: { not: "OFF" }, id: { not: { startsWith: "teaching" } }, musicTrialMode: { in: ["FREE", "PAID"] } },
     select: { musicSubjectId: true, musicTrialMode: true, musicPricePerLesson: true } }) : [];
   const trialOf = (subjectId: string) => {
@@ -238,7 +238,7 @@ export function storeAiCourseCatalogTool(storeId: string, settings: Pick<AiButle
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     sourceId: "tool-course-catalog",
     kind: "query",
-    run: async () => ({ text: JSON.stringify(await courseCatalog(storeId, database, course, now())) }),
+    run: async () => ({ text: JSON.stringify(await courseCatalog(storeId, database, course, now(), settings.capabilities.services)) }),
   }];
 }
 

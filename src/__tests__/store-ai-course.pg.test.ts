@@ -807,6 +807,10 @@ it.skipIf(!enabled)("M5 K3: the store's own map link and where to buy a plan, ne
   expect(knowledge.find((s) => s.id === "entries")?.text).not.toContain("購買方案");
 });
 
+/** The store turns off 「查詢服務項目與價格」 (every other capability stays on). */
+const servicesOff = () => prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: aiButlerCapabilitiesColumn({ ...defaultAiButlerSettings(),
+  capabilities: { ...Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, true])), services: false } as AiButlerSettings["capabilities"] }) } });
+
 it.skipIf(!enabled)("M5 K4: rooms, rental quotes, waitlist and the published agreement's terms, only when the store filled them", async () => {
   await seed();
   await coursePrisma.courseWaitlistSetting.deleteMany({});
@@ -851,6 +855,14 @@ it.skipIf(!enabled)("M5 K4: rooms, rental quotes, waitlist and the published agr
   const all = JSON.stringify({ catalog, knowledge });
   for (const hidden of ["王大明", "銀色運動有限公司", "0222220000", "個資只用於", "NT$999", "NT$777"]) expect(all).not.toContain(hidden);
 
+  // Codex #1703: with price queries off (「查詢服務項目與價格」), rental prices are not approved knowledge either.
+  await servicesOff();
+  ({ knowledge } = await send0("租教室一小時多少？", "k4p"));
+  expect(knowledge.find((k) => k.id === "room-rental")).toBeUndefined();
+  expect(JSON.stringify(knowledge)).not.toContain("NT$600");
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: aiButlerCapabilitiesColumn({ ...defaultAiButlerSettings(),
+    capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, true])) as AiButlerSettings["capabilities"] }) } });
+
   // The store turns rental and waitlist off and unpublishes nothing else: the next turn reads the new values.
   await coursePrisma.courseRoom.update({ where: { id: `r-${STORE}` }, data: { rentalEnabled: false } });
   await coursePrisma.courseWaitlistSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
@@ -878,4 +890,9 @@ it.skipIf(!enabled)("M5 K4: a music subject's first-trial tuition, never the tea
   const bySubject = Object.fromEntries(catalog.subjects.map((s: { name: string; trialLesson?: string }) => [s.name, s.trialLesson]));
   expect(bySubject).toEqual({ 鋼琴: "NT$600", 小提琴: undefined, 烏克麗麗: "免費" });
   expect(JSON.stringify(catalog)).not.toContain("4321");
+  // Codex #1703: price queries off, no trial tuition is quoted.
+  await servicesOff();
+  const off = vi.fn<typeof fetch>().mockImplementationOnce(call("get_course_catalog", {}, "m2")).mockImplementationOnce(final("好的。", ["tool-course-catalog"]));
+  expect(await send("U-guest", "鋼琴體驗多少錢？", off)).toBe("REPLIED");
+  expect(JSON.stringify(outputs(off)[0])).not.toContain("trialLesson");
 });

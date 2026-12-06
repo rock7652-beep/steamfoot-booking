@@ -244,7 +244,8 @@ async function courseKnowledge(storeId: string, settings: AiButlerSettings, data
     return `${p.name}：${ntd(p.price)}，${p.points} ${p.unit === "SESSION" ? "堂" : "點"}${charge.success ? `，每堂 ${charge.data.durationMinutes} 分鐘` : ""}` +
       `${p.validDays ? (music ? `，首堂上課起算 ${p.validDays} 天內使用` : `，購買後 ${p.validDays} 天內使用`) : ""}`;
   }).join("\n")));
-  const rental = await courseRoomRentalText(storeId, course);
+  // Prices follow the store's price-query capability, like the plans above (Codex #1703).
+  const rental = settings.capabilities.services ? await courseRoomRentalText(storeId, course) : null;
   if (rental) sources.push(source("room-rental", "教室租借（只報價，由門市安排）", rental));
   const selfBooking = rule?.selfBookingEnabled ?? true, selfLeave = rule?.selfLeaveEnabled ?? true, selfReschedule = rule?.selfRescheduleEnabled ?? true;
   sources.push(source("booking-rules", "課程預約規則", [
