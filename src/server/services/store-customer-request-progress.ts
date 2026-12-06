@@ -351,10 +351,15 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const edited = intent === "RESCHEDULE" && onDate.some((b) => b.active && after(b.changedAt, since) && (!time || b.time === time));
     return edited ? { state: "UNKNOWN", text: null } : { state: "NONE", text: `系統尚無 ${label} 的新預約` };
   }
-  const perSlot = (list: typeof made) => {
-    const by = new Map<string, number>();
-    for (const b of list) by.set(b.time, (by.get(b.time) ?? 0) + b.people);
-    return [...by].map(([t, n]) => `已安排 ${md(date)} ${t} ${n} 位`);
+  // One line per time and class or service, with its own head count (Codex P2): a service's party never backs another's.
+  const perSlot = (list: typeof made, unbooked: string[] = []) => {
+    const by = new Map<string, { time: string; service: string; people: number }>();
+    for (const b of list) {
+      const key = `${b.time}|${b.service ?? ""}`, cur = by.get(key) ?? { time: b.time, service: b.service ?? "", people: 0 };
+      by.set(key, { ...cur, people: cur.people + b.people });
+    }
+    const not = unbooked.length ? `（未安排${unbooked.map((n) => `「${n}」`).join("")}）` : "";
+    return [...by.values()].map((v) => `已安排 ${md(date)} ${v.time}${v.service ? `「${v.service}」` : ""} ${v.people} 位${not}`);
   };
   const atTime = time ? made.filter((b) => b.time === time) : made;
   if (!atTime.length) {
@@ -385,7 +390,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       evidence: booked, evidenceIntent: "BOOK" };
   }
   if (missing.length) return { state: "PARTIAL", text: `已安排 ${[...new Set(atTime.map((b) => b.service).filter(Boolean))].map((n) => `「${n}」`).join("、")} ${slot}；需求另有${missing.map((n) => `「${n}」`).join("、")}，系統尚無紀錄，請核對`,
-    evidence: booked, evidenceIntent: "BOOK" };
+    evidence: perSlot(atTime, missing), evidenceIntent: "BOOK" };
   const done = `已安排 ${slot} 的預約${counts.size === 1 && people > 1 ? `（${people} 位）` : ""}`;
   if (intent === "BOOK") return { state: "DONE", text: done, evidence: booked };
   // The original booking: only a date the request names can be checked; it must no longer be active.
@@ -479,6 +484,10 @@ export async function readMemberRecords(input: {
     const sessions = ranges.length ? await coursePrisma.courseSession.findMany({ where: { storeId, OR: ranges.map((r) => ({ startsAt: { gte: r.start, lte: r.end } })) },
       select: { nameSnapshot: true }, distinct: ["nameSnapshot"], take: 100 }) : [];
     for (const s of sessions) out.push({ kind: "SERVICE", name: s.nameSnapshot });
+    // The store's whole course catalog (Codex P2): a class with no session on that date is still a named class, never
+    // an unnamed request that any class fills.
+    const templates = await coursePrisma.courseTemplate.findMany({ where: { storeId }, select: { name: true }, take: 300 });
+    for (const t of templates) out.push({ kind: "SERVICE", name: t.name });
     for (const b of bookings) out.push({ kind: "BOOKING", date: toLocalDateStr(b.session.startsAt), time: time(b.session.startsAt), people: 1, service: b.session.nameSnapshot,
       active: ["RESERVED", "CHECKED_IN", "ATTENDED"].includes(b.status) && !b.session.cancelledAt,
       // The booking cancelled, or its class cancelled by the store (the member does not attend; no-show is not that).
@@ -627,7 +636,8 @@ export async function customerRequestProgress(
     }
     for (const r of list) {
       // A store action backs a single need; a request of several operations is read by each (Codex P2).
-      const done = requestIntents(r).length > 1 ? undefined : legacy.get(r.id);
+      // Several dates named (Codex P2): the legacy match checks the preferred date only, so the new checks decide.
+      const done = requestIntents(r).length > 1 || requestOtherDates(r.summary, r.preferredDate, r.createdAt).length ? undefined : legacy.get(r.id);
       if (done) { result.set(r.id, { state: "DONE", text: done, intent: requestIntent(r) ?? undefined }); continue; }
       const progress = requestProgress(r, records, { purchases: viewer.plans, bookings: viewer.bookings });
       if (progress.state !== "UNKNOWN") result.set(r.id, progress);

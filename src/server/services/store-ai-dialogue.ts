@@ -74,7 +74,14 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
  * Another operation's success never backs it.
  */
 /** `people`: the head count the evidence names (null: not stated, as in tool results, and then not compared). */
-type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>; amounts: Set<number>; people: Set<number> | null };
+type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>; amounts: Set<number>; people: Set<number> | null;
+  /** The classes or services the evidence names (「臉部護理」), and those it states are not booked (（未安排「肩頸按摩」）). */
+  services: Set<string>; unbooked: Set<string> };
+/** The quoted names in a store-action detail: booked, and those after 未安排 (not booked). */
+function servicesIn(detail: string) {
+  const at = detail.indexOf("（未安排"), quoted = (t: string) => new Set([...t.matchAll(/「([^」]+)」/g)].map((m) => m[1]));
+  return at < 0 ? { services: quoted(detail), unbooked: new Set<string>() } : { services: quoted(detail.slice(0, at)), unbooked: quoted(detail.slice(at)) };
+}
 const CN_COUNT: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 /** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
 function targetsIn(text: string) {
@@ -124,14 +131,14 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
     const at = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : {});
     const targets = targetsIn([r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time]
       .filter((v) => typeof v === "string").join(" "));
-    evidence.push({ verbs: claims(r), ...targets, people: null });
+    evidence.push({ verbs: claims(r), ...targets, people: null, services: new Set(), unbooked: new Set() });
   }
   // The store's executed actions (H), one line each: 「- time｜系統已執行｜label｜text」.
   const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
   for (const line of records.split("\n")) {
     const [, , label, detail] = line.split("｜");
     const verbs = label ? STORE_ACTION_CLAIMS[label] : undefined;
-    if (verbs?.length) { const t = targetsIn(detail ?? ""); evidence.push({ verbs, ...t, people: t.people.size ? t.people : null }); }
+    if (verbs?.length) { const t = targetsIn(detail ?? ""); evidence.push({ verbs, ...t, people: t.people.size ? t.people : null, ...servicesIn(detail ?? "") }); }
   }
   return evidence;
 }
@@ -141,6 +148,8 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
  */
 function claimsBackedByEvidence(text: string, sources: { id: string; title?: string; text: string }[]) {
   const evidence = actionEvidence(sources);
+  // Every class or service the evidence names, booked or not: a claim naming one is matched by it (Codex P2).
+  const known = [...new Set(evidence.flatMap((e) => [...e.services, ...e.unbooked]))];
   for (const clause of text.split(/(?<=[。！？!?\n，；;]|,(?!\d))/)) {
     const claims = [...clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))];
     for (const [i, match] of claims.entries()) {
@@ -158,11 +167,14 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       const from = i === 0 ? 0 : match.index ?? 0;
       const to = claims[i + 1]?.index ?? clause.length;
       const { dates, times, amounts, people } = targetsIn(clause.slice(from, to));
+      const named = known.filter((n) => clause.slice(from, to).includes(n));
       // A refund claim's amount must be one the store refunded: a partial refund never backs the full one (Codex P2).
       const backed = evidence.some((e) => e.verbs.includes(verb)
         && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t))
         && (verb !== "退款" || [...amounts].every((a) => e.amounts.has(a)))
-        && (!e.people || [...people].every((n) => e.people!.has(n))));
+        && (!e.people || [...people].every((n) => e.people!.has(n)))
+        // A service not booked never backs a claim, and a service-specific record backs only its own service.
+        && !named.some((n) => e.unbooked.has(n)) && (!e.services.size || named.every((n) => e.services.has(n))));
       if (!backed) return false;
     }
   }

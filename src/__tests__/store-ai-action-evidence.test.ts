@@ -116,6 +116,13 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您預約12/04 14:00 2位。", [split])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您預約12/04 14:00 1位。", [split])).not.toBeNull();
     expect(parse("已為您預約12/04 15:00。", [one])).not.toBeNull();
+    // Service identity (Codex P2): a facial booking never backs a massage claim, nor a service stated as not booked.
+    const facial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」2 位（未安排「肩頸按摩」）" };
+    expect(() => parse("已為您預約12/10 15:00肩頸按摩2位。", [facial])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您預約12/10 15:00臉部護理2位。", [facial])).not.toBeNull();
+    const each = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」1 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「肩頸按摩」2 位" };
+    expect(() => parse("已為您預約12/10 15:00臉部護理2位。", [each])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您預約12/10 15:00肩頸按摩2位。", [each])).not.toBeNull();
     // A partial refund never backs a claim of the full amount (Codex P2).
     const refunded = { ...progress, text: "- 系統紀錄｜系統已執行｜退款紀錄｜已記錄退款 NT$1,500" };
     // The requested amount is in the context (the open request), so only the claim check can stop it.

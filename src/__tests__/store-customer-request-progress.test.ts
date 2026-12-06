@@ -246,6 +246,7 @@ describe("M3 several services in one request", () => {
     const offered: MemberRecord[] = [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }];
     const p = requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { people: 2, service: "臉部護理" })], all);
     expect(p).toMatchObject({ state: "PARTIAL", text: "已安排 「臉部護理」 12/10 15:00；需求另有「肩頸按摩」，系統尚無紀錄，請核對" });
+    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 2 位（未安排「肩頸按摩」）"]);
     expect(requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { service: "臉部護理" }), booking("2026-12-10", "15:00", { service: "肩頸按摩" })], all).state).toBe("DONE");
     // Each service's own head count (Codex P2): one facial and two massages is not two facials and one massage.
     const three = { ...pair, summary: "請預約12/10 15:00三位，兩位臉部護理、一位肩頸按摩", people: 3 };
