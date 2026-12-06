@@ -201,7 +201,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       // The rest of the sentence after the clause's last claim, up to another claim (Codex P2): a count or price after a
       // comma (「…肩頸按摩，各兩位。」「…，各 NT$3,000。」) still belongs to this claim.
       let rest = "";
-      if (i === claims.length - 1) {
+      // Only within this sentence (Codex P2): a clause already ending it takes nothing from the next.
+      if (i === claims.length - 1 && !/[。！？!?\n]$/.test(clause)) {
         for (const next of clauses.slice(c + 1)) {
           if (new RegExp(DONE_CLAIM.source).test(next)) break;
           rest += next;

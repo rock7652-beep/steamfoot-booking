@@ -141,6 +141,8 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩，共3位。", [twoSvc])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩，各1位。", [twoSvc])).not.toBeNull();
     expect(() => parse("已為您預約12/10 15:00臉部護理，共2位。", [single])).toThrow("OPERATION_CLAIM");
+    // Never from the next sentence (Codex P2).
+    expect(parse("已為您預約12/10 15:00臉部護理1位。下次若有兩位同行，請再告訴我們。", [single])).not.toBeNull();
     expect(() => parse("已為您預約12/10 15:00兩位臉部護理和一位肩頸按摩。", [twoSvc])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您預約12/10 15:00臉部護理和空中瑜伽。", [twoSvc])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您預約12/10 16:00臉部護理和肩頸按摩。", [twoSvc])).toThrow("OPERATION_CLAIM");
