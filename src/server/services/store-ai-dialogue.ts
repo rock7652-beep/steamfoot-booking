@@ -135,6 +135,9 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       if (!verb) continue;
       // A disclaimer is not a claim (M2 real-model case): 「這是過去紀錄，不代表這次已安排預約」.
       if (DONE_DISCLAIMER.test(clause.slice(0, match.index))) continue;
+      // A booking named as a kind, not done now (M5 K1 real-model case): 「已預約的話，需在開始前 12 小時取消」.
+      // Only the bare 「已(經)預約的」: 「已為您預約的時段是…」 still claims the booking.
+      if (/^已(?:經)?預約$/.test(match[0]) && clause[(match.index ?? 0) + match[0].length] === "的") continue;
       // Each claim's own targets (Codex P2): from its start to the next claim in the clause; the first claim also
       // takes what precedes it (「12/5 14:00 的預約已為您取消」).
       const from = i === 0 ? 0 : match.index ?? 0;

@@ -154,6 +154,8 @@ it.skipIf(!enabled)("an unverified LINE user of a 美業 store gets the store's 
   expect(rules).toContain("可預約未來 30 天內");
   expect(rules).toContain("開始前 60 分鐘完成預約");
   expect(rules).toContain("會員可自行取消（開始前 1440 分鐘以前）");
+  // M5 K1: the deduction rule the 美業 booking page states (retired deductions stay off, as that page shows).
+  expect(rules).toContain("取消不扣次；未到不扣次。");
   expect(rules).toContain("門市未開放自行改期");
   const capabilities = knowledge.find((s) => s.id === "capabilities")!.text;
   for (const c of AI_BUTLER_CAPABILITIES.filter((c) => !STORE_AI_MODULE_CAPABILITIES.beauty.includes(c.key))) expect(capabilities).not.toContain(c.label);

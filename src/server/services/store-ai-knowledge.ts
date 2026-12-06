@@ -10,6 +10,7 @@ import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate,
 import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
 import { courseBookingWindowText } from "./store-ai-course-tools";
 import { resolveBookingLineEntry } from "./booking-line-entry";
+import { CUSTOMER_RESCHEDULE_LIMIT, NO_SHOW_MAKEUP_VALID_DAYS, STEAM_CUSTOMER_SELF_SERVICE_HOURS } from "@/lib/booking-constants";
 import {
   AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, STORE_AI_MODULE_CAPABILITIES, type AiButlerSettings, type StoreAiModule,
 } from "@/lib/ai-butler-settings";
@@ -94,15 +95,17 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   if (module === "course") sources.push(...await courseKnowledge(storeId, settings, database, course, shop));
   // 美業 (P4-1): its own catalog, technicians and booking policy, from the 美業 module's settings.
   else if (module === "beauty") sources.push(...await (await import("./store-ai-beauty-tools")).beautyStoreKnowledge(storeId, settings));
-  else if (shop) {
+  else {
     // Same window rule as the customer booking flow (bookableUntilDate / bookingOpensAt / rolling days).
     const now = new Date();
-    const window = resolveCustomerBookingWindow(shop, now);
+    const window = shop ? resolveCustomerBookingWindow(shop, now) : null;
     const rules = [
-      window.opensAt && now < window.opensAt ? `顧客自行預約將於 ${formatTWDateTime(window.opensAt)} 開放，開放前無法自行預約。` : null,
-      window.days === null ? `顧客可自行預約到 ${toLocalDateStr(window.closesAt)}（含當日）。` : `顧客可自行預約未來 ${window.days} 天（${window.days * 24} 小時）內的時段。`,
-      `顧客自行預約需在開始前 ${shop.customerBookingLeadMinutes} 分鐘完成。`,
-      shop.trialEnabled ? `首次體驗價 ${ntd(Number(shop.trialDefaultPrice))}。` : null].filter(Boolean);
+      window?.opensAt && now < window.opensAt ? `顧客自行預約將於 ${formatTWDateTime(window.opensAt)} 開放，開放前無法自行預約。` : null,
+      !window ? null : window.days === null ? `顧客可自行預約到 ${toLocalDateStr(window.closesAt)}（含當日）。` : `顧客可自行預約未來 ${window.days} 天（${window.days * 24} 小時）內的時段。`,
+      shop ? `顧客自行預約需在開始前 ${shop.customerBookingLeadMinutes} 分鐘完成。` : null,
+      shop?.trialEnabled ? `首次體驗價 ${ntd(Number(shop.trialDefaultPrice))}。` : null,
+      // M5 K1: the change rules come from the shared rule, not the store's settings row, so they hold without one.
+      ...steamfootChangeRules(settings)].filter(Boolean);
     sources.push(source("booking-rules", "預約規則", rules.join("\n")));
   }
 
@@ -161,6 +164,24 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
 
   const version = createHash("sha256").update(JSON.stringify(sources)).digest("hex");
   return { version, sources, storeName: name };
+}
+
+/**
+ * M5 K1: the steamfoot cancel, reschedule and late-cancel rules every customer may ask about (members and first-time
+ * customers alike), from the same rule the member area, LIFF and the AI's own booking work use. A late cancel is worded
+ * as the AI will actually handle it (decideBookingChange): without the store's 未到 permission the store decides. Late
+ * arrival has no stored rule, so none is stated (a stated 「請告知門市」 made the model relay plain questions).
+ */
+export function steamfootChangeRules(settings: Pick<AiButlerSettings, "capabilities" | "lateCancelPolicy">): string[] {
+  const hours = STEAM_CUSTOMER_SELF_SERVICE_HOURS;
+  const policy = settings.capabilities.no_show_makeup ? settings.lateCancelPolicy : "NOTIFY_MANAGER";
+  const late = policy === "DEDUCT_WITH_MAKEUP" ? `依門市規則扣堂，並發放補課券（${NO_SHOW_MAKEUP_VALID_DAYS} 天內使用；補課預約不再發券）`
+    : policy === "DEDUCT_ONLY" ? "依門市規則扣堂，不發放補課券" : "是否扣堂由門市決定";
+  return [
+    `預約開始前 ${hours} 小時以上取消，不扣堂。`,
+    `每筆預約可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者改時段），之後由門市協助。`,
+    `開始前 ${hours} 小時內才取消或無法前來：${late}。`,
+  ];
 }
 
 /** Course plans and booking rules, from the same course settings the member portal and back office use. */
