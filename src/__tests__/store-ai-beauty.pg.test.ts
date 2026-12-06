@@ -37,6 +37,7 @@ vi.mock("@/lib/store-line-config", async (importOriginal) => ({
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 process.env.BEAUTY_MODULE_ENABLED = "1";
+process.env.BEAUTY_AGREEMENTS_ENABLED = "1";
 const { prisma } = await import("@/lib/db");
 const { beautyPrisma } = await import("@/lib/beauty-db");
 const { coursePrisma } = await import("@/lib/course-db");

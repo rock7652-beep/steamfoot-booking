@@ -39,6 +39,7 @@ vi.mock("@/server/services/sports-public-trial", () => ({ readSportsPublicTrial:
 } }));
 
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
+process.env.COURSE_AGREEMENTS_FITNESS_ENABLED = "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const { prisma } = await import("@/lib/db");
 const { coursePrisma } = await import("@/lib/course-db");
@@ -854,6 +855,10 @@ it.skipIf(!enabled)("M5 K4: rooms, rental quotes, waitlist and the published agr
   // Codex #1703: a term longer than the limit is withheld whole, never a prefix without its conditions or fees.
   expect(terms).toContain("暫停課程：（條款較長，未列出全文；顧客問到時不依此回答，轉達門市確認）");
   expect(terms).not.toContain("可暫停一次");
+  // Codex #1703: the store becomes a music store, the published fitness agreement no longer applies.
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+  expect((await send0("可以退費嗎？", "k4m")).knowledge.find((k) => k.id === "agreement-terms")).toBeUndefined();
+  await prisma.storeFeatureEntitlement.deleteMany({ where: { storeId: STORE, featureKey: "business.music" } });
   // Only the terms: never the parties, contacts, privacy notice or another store's or inactive room.
   const all = JSON.stringify({ catalog, knowledge });
   for (const hidden of ["王大明", "銀色運動有限公司", "0222220000", "個資只用於", "NT$999", "NT$777"]) expect(all).not.toContain(hidden);

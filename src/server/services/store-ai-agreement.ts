@@ -2,6 +2,7 @@ import "server-only";
 import { coursePrisma } from "@/lib/course-db";
 import { courseAgreementDraftSchema, courseAgreementLeaveText } from "@/lib/course-agreement";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
+import { readBeautyAgreementProfile, readCourseAgreementProfile } from "./course-agreement-profile";
 
 const MAX_FIELD = 200;
 /**
@@ -18,7 +19,9 @@ const clip = (text: string | undefined) => {
  * M5 K4: the leave, make-up, pause and refund terms of the store's active (published) service agreement, read only
  * when one is published. Taken from the version's own settings snapshot (what customers sign), field by field: never
  * the parties, responsible person, contacts, privacy notice or signatures. The agreement's profile must match the
- * module (course: music or fitness; 美業: beauty), as the public agreement page requires.
+ * store's current agreement profile (music, fitness or beauty; an omitted snapshot profile is music), the same check
+ * the public agreement page makes (versionForToken): a store that changed between music and fitness keeps no
+ * inapplicable terms (Codex #1703).
  */
 export async function storeAgreementKnowledge(storeId: string, module: "course" | "beauty", course: typeof coursePrisma = coursePrisma):
   Promise<BrandKnowledge | null> {
@@ -26,8 +29,10 @@ export async function storeAgreementKnowledge(storeId: string, module: "course" 
     select: { activeVersion: { select: { version: true, settingsSnapshot: true } } } });
   const parsed = setting?.activeVersion ? courseAgreementDraftSchema.safeParse(setting.activeVersion.settingsSnapshot) : null;
   if (!parsed?.success) return null;
-  const d = parsed.data, beauty = d.profile === "BEAUTY";
+  const d = parsed.data, stored = d.profile ?? "MUSIC", beauty = stored === "BEAUTY";
   if (beauty !== (module === "beauty")) return null;
+  const current = beauty ? await readBeautyAgreementProfile(storeId) : await readCourseAgreementProfile(storeId);
+  if (current !== stored) return null;
   const leave = clip(beauty ? courseAgreementLeaveText(d.leave).replaceAll("課程開始", "預約服務開始").replaceAll("上課", "預約服務")
     : courseAgreementLeaveText(d.leave));
   const refund = clip(beauty ? d.beauty?.refundRule : d.profile === "FITNESS" ? d.fitness?.refundRule : "") ||
