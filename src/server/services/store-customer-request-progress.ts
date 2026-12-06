@@ -358,15 +358,15 @@ function expandAbbreviations(summary: string, offered: string[]): string | null 
   if (!named.parts.size) return summary;
   const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   const exact = named.own.sort((x, y) => y.length - x.length), parts = [...named.parts.keys()].sort((x, y) => y.length - x.length);
-  // Exact names stay as written; a part is written out once, never inside a name already whole.
+  // Exact names stay as written; a part is written out once per clause, never inside a name already whole. A clause
+  // naming it again is another mention (「一筆瑜伽 NT$3,000，另外一筆瑜伽 NT$4,000」, Codex P2) and is written out too.
   const re = new RegExp(`(${[...exact, ...parts].map(esc).join("|")})`, "g");
-  const seen = new Set<string>();
-  return compact(summary).replace(re, (m) => {
+  const text = compact(summary), last = new Map<string, number>();
+  return text.replace(re, (m, _g, at: number) => {
     if (exact.includes(m)) return m;
-    const name = named.parts.get(m)!;
-    if (seen.has(name)) return "";
-    seen.add(name);
-    return name;
+    const name = named.parts.get(m)!, prev = last.get(name);
+    last.set(name, at + m.length);
+    return prev !== undefined && !PART_SPLIT.test(text.slice(prev, at)) ? "" : name;
   });
 }
 const COUNT_WORD: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
