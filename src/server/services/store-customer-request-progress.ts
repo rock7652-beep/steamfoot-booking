@@ -361,6 +361,11 @@ function itemTargets(summary: string, items: string[], amounts: number[], refund
   const all = [...products, ...targets];
   return all.length > 1 ? all : null;
 }
+/** The request with abbreviated store items written out in its parts that name no product; product parts as they are. */
+function expandOutsideProducts(summary: string, offered: string[]) {
+  return norm(summary).split(new RegExp(`(${PART_SPLIT.source})`)).map((part, i) =>
+    i % 2 || namesProduct(part) ? part : expandAbbreviations(part, offered) ?? part).join("");
+}
 /** The products a request names one by one (「臉部10次課卡和身體10次課卡」 → two); each part names a product. */
 function productParts(summary: string) {
   return compact(summary).split(PART_SPLIT).filter((part) => namesProduct(part));
@@ -557,7 +562,8 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       : r.kind === "BOOKING" && r.service ? [r.service] : []))].filter((n) => !!compact(n));
     // An abbreviated item (「退款瑜伽」 for 晨間瑜伽, beside an exact one too, Codex P2) is written out as the booking path
     // resolves it; ambiguous: none confirmable.
-    const expanded = product ? request.summary : expandAbbreviations(request.summary, known);
+    // Beside a product, only the parts naming no product (「10堂課卡和按摩」, Codex P2): the service is still a target.
+    const expanded = product ? expandOutsideProducts(request.summary, known) : expandAbbreviations(request.summary, known);
     const own = new Set(namesInText(compact(expanded ?? ""), known.map(compact)));
     const items = expanded === null ? [] : known.filter((n) => own.has(compact(n)));
     const isItem = (name: string) => product ? sameProduct(request.summary, name) : expanded === null ? false

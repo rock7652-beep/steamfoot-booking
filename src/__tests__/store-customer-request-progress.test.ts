@@ -205,6 +205,16 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(face, [...catalog, sale("臉部護理")], all).state).toBe("DONE");
     expect(requestProgress({ ...face, summary: "請購買臉部護理" }, [...catalog, sale("臉部護理")], all).state).toBe("DONE");
     // A refund of a named product is its own refund (Codex P2): another card at the same price is not it.
+    // An abbreviated service beside a product (Codex P2): 「按摩」 is still 肩頸按摩's target.
+    const withMassage = { summary: "請退款10堂課卡和按摩，各 NT$3,000", createdAt: created };
+    const menu: MemberRecord[] = [{ kind: "SERVICE", name: "肩頸按摩" }];
+    const back3k = (name: string): MemberRecord => ({ kind: "REFUND", amount: 3000, at: later(1), name });
+    expect(requestProgress(withMassage, [...menu, back3k("瑜伽10堂課卡")], all).state).toBe("PARTIAL");
+    expect(requestProgress(withMassage, [...menu, back3k("瑜伽10堂課卡"), back3k("肩頸按摩")], all).state).toBe("DONE");
+    const buyMassage = { summary: "請購買10堂課卡和按摩，各 NT$3,000", createdAt: created };
+    const sold = (name: string): MemberRecord => ({ kind: "PURCHASE", name, amount: 3000, at: later(1) });
+    expect(requestProgress(buyMassage, [...menu, sold("瑜伽10堂課卡")], all).state).toBe("PARTIAL");
+    expect(requestProgress(buyMassage, [...menu, sold("瑜伽10堂課卡"), sold("肩頸按摩")], all).state).toBe("DONE");
     // The whole session count (Codex P2): 「2堂」 is not 「12堂」.
     const twoBack = { summary: "請退款2堂課卡 NT$3,000", createdAt: created };
     expect(requestProgress(twoBack, [{ kind: "REFUND", amount: 3000, at: later(1), name: "瑜伽12堂課卡" }], all).state).toBe("PARTIAL");
