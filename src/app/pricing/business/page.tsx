@@ -1,5 +1,5 @@
 import { marketingMetadata } from "@/lib/marketing-seo";
-import { PUBLIC_WORK_ORDER_DEPENDENCY } from "@/lib/public-marketing-copy";
+import { PUBLIC_TRIAL_COPY, PUBLIC_WORK_ORDER_DEPENDENCY } from "@/lib/public-marketing-copy";
 import { HomepageOffer } from "../pricing-offer";
 import { MarketingFaq } from "../marketing-faq";
 import { StoreTestimonial } from "@/components/store-testimonial";
@@ -16,8 +16,8 @@ import { ReferralCampaign } from "../referral-campaign";
 
 export const metadata: Metadata = {
   ...marketingMetadata("/"),
-  title: "蒸管家｜每一家店，都值得擁有一位數位管家",
-  description: "預約、堂數、收款與顧客追蹤，集中管理。了解蒸管家如何協助預約制門市與工作室的日常營運。",
+  title: "蒸管家｜LINE 預約與店務管理系統",
+  description: "適用蒸足、美業工作室、運動與音樂教室。蒸管家集中管理顧客預約、方案堂數與收款紀錄；查看四種預約方式、正式方案及 30 天試用說明。",
 };
 
 const LINE_URL = "https://lin.ee/SGy5UBz";
@@ -45,10 +45,11 @@ export default async function BusinessPage() {
           <div className="space-y-4">
           <div>
             <h1 id="hero-title" className="text-[clamp(1.8rem,3.5vw,3rem)] font-semibold leading-[1.3] tracking-tight">
-              <span className="block sm:inline">每一家店，</span>都值得擁有<span>一位<span className="text-[#967039]">數位管家</span>。</span>
+              <span className="block sm:inline">LINE 預約與</span><span className="text-[#967039]">店務管理系統</span>
             </h1>
-            <p className="mt-3 text-lg font-medium leading-7 text-[#153B31] sm:text-xl">預約變簡單，顧客不用換習慣。</p>
-              <p className="mt-2 max-w-2xl text-base leading-7 text-[#4C6259]">從熟悉的 LINE 開始，不用下載新 App，就能選擇服務與時間。</p>
+            <p className="mt-3 text-lg font-medium leading-7 text-[#153B31] sm:text-xl">每一家店，都值得擁有一位數位管家。</p>
+              <p className="mt-2 max-w-2xl text-base leading-7 text-[#4C6259]">依店裡的服務或課程安排，選擇適合的預約方式。把顧客、預約、方案堂數與收款紀錄放在一起，接續每天的店務。</p>
+              <p className="mt-2 max-w-2xl text-base leading-7 text-[#4C6259]">顧客可使用網頁自助入口；LINE／LIFF 完成串接後，可從 LINE 開啟預約頁，自行選擇並送出。這與直接在 LINE 對話請 AI 代辦預約或改約不同，可用操作依模組與門市設定。</p>
           </div>
 
           <div>
@@ -142,7 +143,8 @@ export default async function BusinessPage() {
                 <li><span aria-hidden="true" className="mr-2 text-[#967039]">→</span>專人協助設定</li>
                 <li><span aria-hidden="true" className="mr-2 text-[#967039]">→</span>開始體驗</li>
               </ol>
-              <p className="mt-2 text-sm leading-6 text-[#4C6259]">可正常使用才起算 30 天，申請不扣款。</p>
+              <p className="mt-2 text-base leading-7 text-[#4C6259]">{PUBLIC_TRIAL_COPY.activation}</p>
+              <Link href="/pricing#trial-details" className="mt-1 inline-flex min-h-11 items-center text-base underline underline-offset-4">查看試用條件 →</Link>
               <a href={LINE_URL} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex min-h-11 items-center text-base underline underline-offset-4">加 LINE 諮詢 ↗</a>
             </div>
             <HomepageOffer initialNow={initialNow} />

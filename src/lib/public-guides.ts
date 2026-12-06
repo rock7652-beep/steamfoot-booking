@@ -928,6 +928,7 @@ export const PUBLIC_GUIDES: readonly PublicGuide[] = [
 },
 {
   "id": "music-school-remote-management-role-permissions",
+  "featureUrl": "/pricing/features/music",
   "category": "operations",
   "title": "音樂教室老闆不在，事情就卡住？分工與權限怎麼安排",
   "seoTitle": "音樂教室老闆不在，事情就卡住？分工與權限怎麼安排｜蒸管家",
@@ -1105,6 +1106,7 @@ export const PUBLIC_GUIDES: readonly PublicGuide[] = [
 },
 {
   "id": "music-fitness-studio-student-loyalty",
+  "featureUrl": "/pricing/features#daily",
   "category": "customers",
   "title": "學生只認老師，老闆怎麼辦？用清楚的制度，照顧老師、學生與教室",
   "seoTitle": "學生只認老師，老闆怎麼辦？用清楚的制度，照顧老師、學生與教室",
