@@ -92,7 +92,12 @@ export function requestIntents(request: Pick<ProgressRequest, "category" | "summ
   // (「…改到12/12 16:00，另外請取消12/14的預約」, Codex P2); 「取消原本的」 is the move's own origin.
   const ownCancel = text.split(CLAUSE).some((c) => EXPLICIT_CANCEL.test(c) && !pattern("RESCHEDULE").test(c) && !/原/.test(c)
     && /\d{1,2}\s*[/月]\s*\d{1,2}|\d{4}-\d{1,2}-\d{1,2}/.test(c));
-  return found.filter((i) => !(i === "BOOK" && dropBook) && !(i === "CANCEL" && found.includes("RESCHEDULE") && !ownCancel));
+  // A refund describing the purchase it refunds (「退款已購買的瑜伽10堂課卡」, Codex P2) asks for no purchase: only a
+  // purchase asked as such (「並購買…」) is another operation.
+  const pastPurchase = found.includes("REFUND") && [...text.matchAll(new RegExp(pattern("PURCHASE").source, "g"))]
+    .every((m) => /(?:已|之前|先前|當初|上次|原本|原先|曾)\s*$/.test(text.slice(0, m.index)) || /^\s*的/.test(text.slice((m.index ?? 0) + m[0].length)));
+  return found.filter((i) => !(i === "BOOK" && dropBook) && !(i === "CANCEL" && found.includes("RESCHEDULE") && !ownCancel)
+    && !(i === "PURCHASE" && pastPurchase));
 }
 const EXPLICIT_BOOK = /^\s*(?:預約|訂位)|(?:請|要|想|幫我|麻煩|需要|希望|再)\s*(?:幫忙)?\s*(?:預約|訂位|約)/;
 const EXPLICIT_CANCEL = /(?:請|要|想|幫我|麻煩|需要|希望)\s*(?:幫忙)?\s*取消/;

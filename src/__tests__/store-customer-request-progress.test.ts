@@ -215,6 +215,12 @@ describe("M3 request progress (four states)", () => {
     const sold = (name: string): MemberRecord => ({ kind: "PURCHASE", name, amount: 3000, at: later(1) });
     expect(requestProgress(buyMassage, [...menu, sold("瑜伽10堂課卡")], all).state).toBe("PARTIAL");
     expect(requestProgress(buyMassage, [...menu, sold("瑜伽10堂課卡"), sold("肩頸按摩")], all).state).toBe("DONE");
+    // The purchase a refund describes is not another operation (Codex P2).
+    const pastBuy = { summary: "請退款已購買的瑜伽10堂課卡 NT$3,000", category: "REFUND_OR_COMPLAINT", createdAt: created };
+    expect(requestIntents(pastBuy)).toEqual(["REFUND"]);
+    expect(requestProgress(pastBuy, [back3k("瑜伽10堂課卡")], all).state).toBe("DONE");
+    expect(requestIntents({ summary: "請退款之前買的瑜伽10堂課卡" })).toEqual(["REFUND"]);
+    expect(requestIntents({ summary: "申請退款，並購買臉部10次課卡" })).toEqual(["REFUND", "PURCHASE"]);
     // A payment card is not the product (Codex P2).
     expect(requestProgress({ summary: "請退款 NT$3,000 到原信用卡", createdAt: created }, [back3k("瑜伽10堂課卡")], all).state).toBe("DONE");
     expect(requestProgress({ summary: "已用信用卡付款 NT$3,000", createdAt: created }, [sold("瑜伽10堂課卡")], all).state).toBe("DONE");
