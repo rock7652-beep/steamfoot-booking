@@ -54,4 +54,9 @@ describe("M5 K5 knowledge gaps", () => {
       .toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
     expect(knowledgeGapItems([row("a", "加盟條件"), row("b", "加盟條件")], since, sources)).toEqual([{ kind: "knowledge", topic: "加盟條件", customers: 2 }]);
   });
+  it("does not count the AI's own working rules as store information (Codex #1706)", () => {
+    const sources = [{ id: "capabilities", title: "AI 工作權限", url: "", text: "一律由真人處理：退款、客訴。" },
+      { id: "now", title: "現在時間", url: "", text: "今天是 2026-12-06（週日）退款" }];
+    expect(knowledgeGapItems([row("a", "退款"), row("b", "退款")], since, sources)).toEqual([{ kind: "knowledge", topic: "退款", customers: 2 }]);
+  });
 });

@@ -280,13 +280,15 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       WHERE t.outcome NOT IN ('ANSWER', 'WAIT', 'HELD') AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
         AND o."requesterKey" = t.requester AND o.status IN ('PENDING', 'IN_PROGRESS'))
       ORDER BY t.at LIMIT 50`),
-    // M5 K5: the gaps the AI reported on its delivered answers in the last 7 days (topic codes only).
+    // M5 K5: the gaps the AI reported on its delivered answers in the last 7 days (topic codes only). One row per customer
+    // and topic with its latest time, so repeated turns never crowd out the window; the most recent first when bounded
+    // (Codex #1706: an oldest-first limit could drop yesterday's occurrences, which the report needs).
     safe("ai-gaps", () => database.$queryRaw<GapRow[]>`
-      SELECT diagnostics->>'requester' AS requester, diagnostics->'gap'->>'kind' AS kind, diagnostics->'gap'->>'topic' AS topic, "createdAt" AS at
+      SELECT diagnostics->>'requester' AS requester, diagnostics->'gap'->>'kind' AS kind, diagnostics->'gap'->>'topic' AS topic, MAX("createdAt") AS at
       FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${dayRange(addTaiwanDuration(yesterday, -6, "DAY")).start}
         AND "createdAt" <= ${y.end} AND jsonb_typeof(diagnostics->'gap') = 'object'
         AND diagnostics->'gap'->>'kind' IN ('knowledge', 'permission') AND COALESCE(diagnostics->'gap'->>'topic', '') <> ''
-      ORDER BY "createdAt" LIMIT 500`),
+      GROUP BY 1, 2, 3 ORDER BY MAX("createdAt") DESC LIMIT 500`),
   ]);
   const completed: Partial<Record<StoreAiWork, number>> = {};
   for (const row of completedRows ?? [])

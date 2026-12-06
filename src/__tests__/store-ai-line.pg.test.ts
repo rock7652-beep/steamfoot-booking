@@ -2134,6 +2134,11 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
   // The store fills it in: the gap is now covered by its own data (nothing to fill; the AI did not use it).
   await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { knowledge: { policy: "課卡到期前可申請延期一次，最多 30 天。" } } });
   expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  // Codex #1706: hundreds of older gap turns earlier in the week never crowd out yesterday's occurrences.
+  await prisma.storeAiTrialLog.createMany({ data: Array.from({ length: 600 }, (_, i) => ({ storeId: STORE, actorUserId: "owner-u", channel: "LINE",
+    outcome: "ANSWER", createdAt: new Date(Date.now() - 4 * 86_400_000), diagnostics: { requester: `old-${i}`, gap: { kind: "knowledge", topic: "停車位置" } } })) });
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["gap", "topic"], equals: "停車位置" } } });
   // Nothing new since the report window: quiet.
   expect((await buildStoreManagerReport(STORE, new Date(Date.now() + 3 * 86_400_000))).ai?.knowledge).toBeUndefined();
 

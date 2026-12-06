@@ -41,12 +41,19 @@ function sameTopic(a: string, b: string) {
   return shared / Math.min(ga.size, gb.size) >= 0.67;
 }
 
+/**
+ * Sources that describe how the AI works, not store information that answers a customer (Codex #1706: 「AI 工作權限」
+ * names 退款 as always handled by a person, which must not read as the store having a refund policy).
+ */
+const NOT_STORE_INFO = new Set(["now", "capabilities"]);
+
 /** Where the store's existing data already covers a topic (at least two thirds of its two-character pieces in one source). */
 function coveredBy(topic: string, sources: BrandKnowledge[]) {
   const grams = bigrams(topic);
   if (!grams.size) return null;
   let best: { title: string; score: number } | null = null;
   for (const s of sources) {
+    if (NOT_STORE_INFO.has(s.id)) continue;
     const text = key(`${s.title}${s.text}`);
     const score = [...grams].filter((g) => text.includes(g)).length / grams.size;
     if (score >= 0.66 && (!best || score > best.score)) best = { title: s.title, score };
