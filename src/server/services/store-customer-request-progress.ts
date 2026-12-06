@@ -242,13 +242,26 @@ function namesProduct(summary: string) {
 function sameProduct(summary: string, name: string) {
   const asked = compact(summary), sold = compact(name);
   if (!sold) return false;
-  if (asked.includes(sold)) return true;
+  // Only where the request names it on its own (Codex P2): 「空中瑜伽10堂課卡」 is not 「瑜伽10堂課卡」.
+  for (let at = asked.indexOf(sold); at >= 0; at = asked.indexOf(sold, at + 1)) if (nameStart(asked, at)) return true;
   // 「買10堂」 is any 10堂 sale; 「臉部10次」 needs 臉部 too (「身體10次」 is another product).
   const counts = [...asked.matchAll(/\d+(?:堂|次|回|期|個月|週)/g)];
   return counts.length > 0 && counts.every((m) => {
-    const qualifier = asked.slice(Math.max(0, (m.index ?? 0) - 4), m.index).replace(/^.*(?:購買|買|購|續|加|要|想|的|，|,|、|NT\$[\d,]*|元)/, "");
-    return sold.includes(m[0]) && (!qualifier || sold.includes(qualifier.slice(-2)));
+    const end = m.index ?? 0;
+    const qualifier = asked.slice(Math.max(0, end - 4), end).replace(/^.*(?:購買|買|購|續|加|要|想|的|，|,|、|NT\$[\d,]*|元)/, "");
+    if (!sold.includes(m[0])) return false;
+    if (!qualifier) return true;
+    // The qualifier's part the sale names, extended back as far as the sale's name goes, must start a name.
+    const own = [...Array(qualifier.length - 1).keys()].map((i) => qualifier.length - i).find((n) => sold.includes(qualifier.slice(-n)));
+    if (!own) return false;
+    let from = end - own;
+    while (from > 0 && sold.includes(asked.slice(from - 1, end))) from--;
+    return nameStart(asked, from);
   });
+}
+/** A name starts here: nothing before it, or what precedes is not part of another name (a verb, pronoun, count or punctuation). */
+function nameStart(text: string, at: number) {
+  return at === 0 || /[^\p{Script=Han}A-Za-z]|[買購續加退請要想的和跟及與我幫您你再還另一兩二三四五六七八九十張份個組套筆款費辦是為把將]/u.test(text[at - 1]);
 }
 const PART_SPLIT = /還有|以及|和|跟|及|與|、|，|,(?!\d{3})|；|;|\//;
 /**

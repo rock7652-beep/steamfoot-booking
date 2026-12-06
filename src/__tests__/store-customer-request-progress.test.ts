@@ -459,4 +459,19 @@ describe("Purchases and refunds: an overlapping shorter name is not the item (Co
       [...catalog, { kind: "REFUND", name: "空中瑜伽", amount: 3000, at: after }], { purchases: true });
     expect(refundAerial.state).toBe("DONE");
   });
+  it("a 「瑜伽10堂課卡」 sale or refund never completes 「空中瑜伽10堂課卡」, by name or by count", () => {
+    for (const summary of ["請購買空中瑜伽10堂課卡 NT$3,000", "請購買空中瑜伽10堂 NT$3,000"]) {
+      expect(requestProgress({ summary, createdAt: at }, [{ kind: "PURCHASE", name: "瑜伽10堂課卡", amount: 3000, at: after }], { purchases: true }).state).not.toBe("DONE");
+      expect(requestProgress({ summary, createdAt: at }, [{ kind: "PURCHASE", name: "空中瑜伽10堂課卡", amount: 3000, at: after }], { purchases: true }).state).toBe("DONE");
+    }
+    expect(requestProgress({ summary: "請退款空中瑜伽10堂課卡 NT$3,000", createdAt: at },
+      [{ kind: "REFUND", name: "瑜伽10堂課卡", amount: 3000, at: after }], { purchases: true }).state).not.toBe("DONE");
+    expect(requestProgress({ summary: "請退款空中瑜伽10堂課卡 NT$3,000", createdAt: at },
+      [{ kind: "REFUND", name: "空中瑜伽10堂課卡", amount: 3000, at: after }], { purchases: true }).state).toBe("DONE");
+    // A name longer than the qualifier window and one after a pronoun still match.
+    expect(requestProgress({ summary: "請購買深層保濕臉部10次 NT$6,200", createdAt: at },
+      [{ kind: "PURCHASE", name: "深層保濕臉部10次卡", amount: 6200, at: after }], { purchases: true }).state).toBe("DONE");
+    expect(requestProgress({ summary: "幫我臉部10次 NT$6,200 購買", createdAt: at },
+      [{ kind: "PURCHASE", name: "臉部10次卡", amount: 6200, at: after }], { purchases: true }).state).toBe("DONE");
+  });
 });
