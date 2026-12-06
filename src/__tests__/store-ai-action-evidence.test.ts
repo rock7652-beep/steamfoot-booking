@@ -226,6 +226,15 @@ describe("Action-level Evidence Validation", () => {
     const sharedRefunds = { ...progress, text: progressActionLines([shared]).join("\n") };
     expect(parse("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [sharedRefunds])).not.toBeNull();
     expect(() => parse("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [facialRefund])).toThrow("OPERATION_CLAIM");
+    // The shared price after the comma is still checked (Codex P2): other amounts never back it.
+    const other = requestProgress({ summary: "請退款臉部護理 NT$1,500 和肩頸按摩 NT$2,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
+        { kind: "REFUND", amount: 1500, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 2000, at: after, name: "肩頸按摩" }], { purchases: true });
+    const otherRefunds = { ...progress, text: progressActionLines([other]).join("\n") };
+    expect(() => parse("已為您退款臉部護理和肩頸按摩，各 NT$1,500。", [otherRefunds])).toThrow("OPERATION_CLAIM");
+    // Each item's own count without amounts (Codex P2): two refunds never back three.
+    expect(() => parse("已為您退款兩筆臉部護理和一筆肩頸按摩。", [otherRefunds])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款一筆臉部護理和一筆肩頸按摩。", [otherRefunds])).not.toBeNull();
     // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
     const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },
       [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, service: "瑜伽", active: false, cancelled: true,
