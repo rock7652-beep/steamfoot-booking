@@ -129,7 +129,7 @@ describe("M3 request progress (four states)", () => {
     const done = requestProgress({ ...cancelRefund, preferredDate: "2026-12-10" }, [cancelled, refund], all);
     expect(done.state).toBe("DONE");
     expect(progressActionLines([done])).toEqual([expect.stringMatching(/^- 系統紀錄｜系統已執行｜退款紀錄｜.*已記錄退款 NT\$1,500$/),
-      "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00 的預約已取消"]);
+      "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00 已取消 1 筆"]);
   });
   it("equal refunds asked twice need two refunds; a partial move is booking evidence only (Codex P2)", () => {
     const two = { summary: "請退款兩筆費用，第一筆 NT$1,500，第二筆 NT$1,500", createdAt: created };
@@ -278,6 +278,11 @@ describe("M3 cancellation of several services", () => {
     const p = requestProgress(ask, [...offered, gone, kept], all);
     expect(p.state).toBe("PARTIAL");
     expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）"]);
+    // Done for the one asked; another service still booked at that slot is marked (Codex P2).
+    const facialOnly = { ...ask, summary: "請取消12/10 15:00的臉部護理預約" };
+    const done = requestProgress(facialOnly, [...offered, gone, kept], all);
+    expect(done.state).toBe("DONE");
+    expect(progressActionLines([done])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）"]);
   });
 });
 

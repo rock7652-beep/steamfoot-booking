@@ -357,16 +357,19 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // Cancelled itself, after the need: a no-show is not a cancellation (Codex P1).
     const cancelled = target.filter((b) => b.cancelled && (b.changedAt === null || after(b.changedAt, since)));
     const active = target.filter((b) => b.active);
-    if (!active.length && cancelled.length) return { state: "DONE", text: `${label} 的預約已取消` };
-    if (active.length && cancelled.length) {
-      // Each cancelled class or service by name, and those still booked marked (Codex P2): one cancelled never backs another.
+    // Each cancelled class or service by name, and every one still booked at that slot marked, the request's or not
+    // (Codex P2): one cancelled never backs another.
+    const cancelEvidence = () => {
       const gone = new Map<string, number>();
       for (const b of cancelled) gone.set(b.service ?? "", (gone.get(b.service ?? "") ?? 0) + 1);
-      const still = [...new Set(active.map((b) => b.service).filter((n): n is string => !!n))];
+      const still = [...new Set(bookings.filter((b) => b.date === date && (!time || b.time === time) && b.active)
+        .map((b) => b.service).filter((n): n is string => !!n && !gone.has(n)))];
       const not = still.length ? `（未取消${still.map((n) => `「${n}」`).join("")}）` : "";
-      return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，仍有 ${active.length} 筆預約`,
-        evidence: [...gone].map(([n, c]) => `${label}${n ? `「${n}」` : ""} 已取消 ${c} 筆${not}`) };
-    }
+      return [...gone].map(([n, c]) => `${label}${n ? `「${n}」` : ""} 已取消 ${c} 筆${not}`);
+    };
+    if (!active.length && cancelled.length) return { state: "DONE", text: `${label} 的預約已取消`, evidence: cancelEvidence() };
+    if (active.length && cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，仍有 ${active.length} 筆預約`,
+      evidence: cancelEvidence() };
     return active.length ? { state: "NONE", text: `${label} 的預約仍有效，系統尚無取消紀錄` } : { state: "UNKNOWN", text: null };
   }
 
