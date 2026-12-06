@@ -72,6 +72,17 @@ describe("request layout", () => {
     expect(b.input.at(-1).role).toBe("developer");
     expect(aiRequestInstructions(b)).toContain("前次輸出未通過驗證");
     expect(aiRequestData(b).repair.code).toBeTruthy();
+    expect(aiRequestInstructions(b)).not.toContain("回答不要寫「核准」");
+  });
+
+  it("a reply rejected for an internal term is told not to repeat it (M5 K5: 「核准資訊」 came back on the retry)", async () => {
+    const t = vi.fn<typeof fetch>().mockResolvedValueOnce(answer()).mockResolvedValueOnce(answer());
+    let first = true;
+    await selectBrandAiAnswer("多少錢", env(), t, async () => true, emptyBrandProfile, undefined, domain({
+      parse: () => { if (first) { first = false; throw Error("INTERNAL_TERM_SHOWN_TO_CUSTOMER"); } return { text: "好的", profile: emptyBrandProfile, sourceIds: [] }; },
+    }));
+    expect(aiRequestInstructions(body(t, 1))).toContain("回答不要寫「核准」、資料欄位或工具名稱");
+    expect(aiRequestInstructions(body(t, 0))).not.toContain("回答不要寫「核准」");
   });
 });
 
