@@ -38,7 +38,8 @@ export type MemberRecord =
   /** A class or service the store offers on the dates asked (course sessions, beauty services): tells whether the
    * request names one. */
   | { kind: "SERVICE"; name: string }
-  | { kind: "PURCHASE"; name: string; amount: number; at: Date }
+  /** `unit`: the purchase a payment belongs to (instalments of one purchase share it); absent, the record is its own. */
+  | { kind: "PURCHASE"; name: string; amount: number; at: Date; unit?: string }
   | { kind: "REFUND"; amount: number; at: Date };
 
 export type ProgressRequest = { category?: string | null; summary: string; preferredDate?: string | null; people?: number | null; createdAt: Date; history?: unknown };
@@ -339,9 +340,16 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const product = namesProduct(request.summary);
     const sold = purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、");
     const parts = productParts(request.summary);
+    // A quantity counts purchases, not payments (Codex P2): instalments of one purchase are one unit, their total its price.
+    const units = new Map<string, Extract<MemberRecord, { kind: "PURCHASE" }>>();
+    for (const [i, r] of purchases.entries()) {
+      const key = r.unit ?? `#${i}`, cur = units.get(key);
+      units.set(key, cur ? { ...cur, amount: cur.amount + r.amount } : r);
+    }
+    const bought = [...units.values()];
     if (parts.length > 1) {
       // Several products asked under one intent (Codex P2): each needs its own sale, and any amounts named must be paid.
-      const pool = [...purchases], matched: typeof purchases = [];
+      const pool = [...bought], matched: typeof purchases = [];
       // Each part's own quantity (「2張臉部卡和1張肩頸卡」, Codex P2): that many sales of it.
       const all = parts.every((part) => Array.from({ length: purchaseQuantity(part) }).every(() => {
         const i = pool.findIndex((r) => sameProduct(part, r.name));
@@ -357,7 +365,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // paying it; fewer is not done.
     const qty = purchaseQuantity(request.summary);
     if (qty > 1) {
-      const same = purchases.filter((r) => !product || sameProduct(request.summary, r.name));
+      const same = bought.filter((r) => !product || sameProduct(request.summary, r.name));
       const each = amount === null ? same : same.filter((r) => r.amount === amount);
       const total = same.slice(0, qty);
       const ok = (amount !== null || product) && amounts.length <= 1
@@ -388,17 +396,21 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const active = target.filter((b) => b.active);
     // Each cancelled class or service by name, and every one still booked at that slot marked, the request's or not
     // (Codex P2): one cancelled never backs another.
+    // Every class or service asked needs its own cancellation (Codex P2): one cancelled and another marked no-show is
+    // not the whole request.
+    const keys = named.size > 1 ? [...named] : [...new Set(target.map((b) => b.service ?? ""))];
+    const uncancelled = keys.filter((k) => !cancelled.some((b) => (b.service ?? "") === k));
     const cancelEvidence = () => {
       const gone = new Map<string, number>();
       for (const b of cancelled) gone.set(b.service ?? "", (gone.get(b.service ?? "") ?? 0) + 1);
-      const still = [...new Set(bookings.filter((b) => b.date === date && (!time || b.time === time) && b.active)
-        .map((b) => b.service).filter((n): n is string => !!n && !gone.has(n)))];
+      const still = [...new Set([...bookings.filter((b) => b.date === date && (!time || b.time === time) && b.active).map((b) => b.service), ...uncancelled]
+        .filter((n): n is string => !!n && !gone.has(n)))];
       const not = still.length ? `（未取消${still.map((n) => `「${n}」`).join("")}）` : "";
       return [...gone].map(([n, c]) => `${label}${n ? `「${n}」` : ""} 已取消 ${c} 筆${not}`);
     };
-    if (!active.length && cancelled.length) return { state: "DONE", text: `${label} 的預約已取消`, evidence: cancelEvidence() };
-    if (active.length && cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，仍有 ${active.length} 筆預約`,
-      evidence: cancelEvidence() };
+    if (!active.length && cancelled.length && !uncancelled.length) return { state: "DONE", text: `${label} 的預約已取消`, evidence: cancelEvidence() };
+    if (cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，${active.length ? `仍有 ${active.length} 筆預約`
+      : `${uncancelled.map((n) => `「${n}」`).join("")}系統尚無取消紀錄，請核對`}`, evidence: cancelEvidence() };
     return active.length ? { state: "NONE", text: `${label} 的預約仍有效，系統尚無取消紀錄` } : { state: "UNKNOWN", text: null };
   }
 
@@ -574,8 +586,8 @@ export async function readMemberRecords(input: {
       WHERE r."storeId" = ${storeId} AND p."customerId" = ${customerId} AND p.status = 'CONFIRMED' AND p."voidedAt" IS NULL AND r."createdAt" > ${since}
       ORDER BY r."createdAt" LIMIT ${PURCHASE_TAKE}` : [];
     const paidByReceipt = new Set(receipts.map((r) => r.purchaseId));
-    for (const p of purchases) if (!paidByReceipt.has(p.id)) out.push({ kind: "PURCHASE", name: p.name, amount: p.price, at: p.confirmedAt! });
-    for (const r of receipts) out.push({ kind: "PURCHASE", name: r.name, amount: Number(r.amount), at: r.createdAt });
+    for (const p of purchases) if (!paidByReceipt.has(p.id)) out.push({ kind: "PURCHASE", name: p.name, amount: p.price, at: p.confirmedAt!, unit: p.id });
+    for (const r of receipts) out.push({ kind: "PURCHASE", name: r.name, amount: Number(r.amount), at: r.createdAt, unit: r.purchaseId });
     for (const r of refunds) out.push({ kind: "REFUND", amount: r.amount, at: r.createdAt });
     return out;
   }
@@ -670,7 +682,7 @@ export async function readMemberRecords(input: {
       ]);
       const gone = new Set([...voided.map((v) => v.transactionId), ...reversed.map((r) => r.originalPaymentId)]);
       const name = new Map(services.map((a) => [a.id, a.serviceName]));
-      for (const r of receipts) if (!gone.has(r.id)) out.push({ kind: "PURCHASE", name: name.get(r.appointmentId!) ?? "單次服務", amount: r.amount, at: r.createdAt });
+      for (const r of receipts) if (!gone.has(r.id)) out.push({ kind: "PURCHASE", name: name.get(r.appointmentId!) ?? "單次服務", amount: r.amount, at: r.createdAt, unit: r.appointmentId ?? undefined });
     }
   }
   return out;

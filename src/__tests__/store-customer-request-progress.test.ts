@@ -213,6 +213,12 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress({ summary: "購買2張臉部10次課卡和身體10次課卡", createdAt: created }, [face, body], all).state).toBe("PARTIAL");
     expect(requestProgress({ summary: "購買2張臉部10次課卡和身體10次課卡", createdAt: created }, [face, { ...face, at: later(7) }, body], all).state).toBe("DONE");
     expect(requestProgress({ summary: "購買臉部10次課卡", createdAt: created }, [face], all).state).toBe("DONE");
+    // Instalments of one purchase are one unit (Codex P2): two receipts of one card never fill two cards.
+    const piano = { summary: "請購買2份鋼琴10堂課卡", createdAt: created };
+    const receipt = (unit: string, amount: number, h: number) => ({ kind: "PURCHASE" as const, name: "鋼琴10堂課卡", amount, at: later(h), unit });
+    expect(requestProgress(piano, [receipt("p1", 6000, 5), receipt("p1", 6000, 6)], all).state).toBe("PARTIAL");
+    expect(requestProgress(piano, [receipt("p1", 6000, 5), receipt("p1", 6000, 6), receipt("p2", 12000, 7)], all).state).toBe("DONE");
+    expect(requestProgress({ summary: "請購買2份鋼琴10堂課卡 NT$12,000", createdAt: created }, [receipt("p1", 6000, 5), receipt("p1", 6000, 6), receipt("p2", 12000, 7)], all).state).toBe("DONE");
     expect(requestProgress({ summary: "想購買，請門市聯絡", createdAt: created }, [{ kind: "PURCHASE", name: "10堂", amount: 5990, at: later(5) }], all)).toMatchObject({ state: "PARTIAL", text: "已記錄購買 「10堂」NT$5,990，請核對是否為顧客要買的項目" });
     expect(requestProgress({ summary: "申請退費 NT$3,000", createdAt: created }, [{ kind: "REFUND", amount: 3000, at: later(5) }], all).state).toBe("DONE");
     // Several amounts asked: each needs its own refund (Codex P2).
@@ -305,6 +311,13 @@ describe("M3 cancellation of several services", () => {
     const done = requestProgress(facialOnly, [...offered, gone, kept], all);
     expect(done.state).toBe("DONE");
     expect(progressActionLines([done])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
+    // One cancelled and the other marked no-show (Codex P2): not the whole request.
+    const noShow = booking("2026-12-10", "15:00", { service: "肩頸按摩", active: false, cancelled: false, createdAt: later(-48), changedAt: later(3) });
+    const mixed = requestProgress(ask, [...offered, gone, noShow], all);
+    expect(mixed).toMatchObject({ state: "PARTIAL", text: "12/10 15:00 已取消 1 筆，「肩頸按摩」系統尚無取消紀錄，請核對" });
+    expect(progressActionLines([mixed])[0]).toBe("- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）");
+    const both = booking("2026-12-10", "15:00", { service: "肩頸按摩", active: false, cancelled: true, createdAt: later(-48), changedAt: later(3) });
+    expect(requestProgress(ask, [...offered, gone, both], all).state).toBe("DONE");
   });
 });
 
