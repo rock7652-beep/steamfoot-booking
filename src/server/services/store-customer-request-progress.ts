@@ -296,13 +296,19 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const slots = `${md(date)} ${[...new Set(made.map((b) => b.time))].join("、")}`;
     return { state: "PARTIAL", text: `已安排 ${slots} 的預約，與需求的 ${time} 不同`, evidence: perSlot(made) };
   }
-  const people = atTime.reduce((n, b) => n + b.people, 0);
-  const slot = `${md(date)} ${[...new Set(atTime.map((b) => b.time))].join("、")}`;
+  // A party is counted within one slot (Codex P2): one person at 14:00 and one at 16:00 are not a party of two.
+  const counts = new Map<string, number>();
+  for (const b of atTime) counts.set(b.time, (counts.get(b.time) ?? 0) + b.people);
+  const people = Math.max(...counts.values());
+  const slot = `${md(date)} ${[...counts.keys()].join("、")}`;
   // The executed evidence names each slot with its own head count (Codex P2): bookings at several times are never
   // summed into one slot's party.
   const booked = perSlot(atTime);
-  if (request.people && people < request.people) return { state: "PARTIAL", text: `已安排 ${slot} ${people} 位，需求為 ${request.people} 位`, evidence: booked };
-  const done = `已安排 ${slot} 的預約${people > 1 ? `（${people} 位）` : ""}`;
+  if (request.people && people < request.people) {
+    const have = counts.size === 1 ? `${slot} ${people} 位` : `${md(date)} ${[...counts].map(([t, n]) => `${t} ${n} 位`).join("、")}`;
+    return { state: "PARTIAL", text: `已安排 ${have}，需求為 ${request.people} 位`, evidence: booked };
+  }
+  const done = `已安排 ${slot} 的預約${counts.size === 1 && people > 1 ? `（${people} 位）` : ""}`;
   if (intent === "BOOK") return { state: "DONE", text: done, evidence: booked };
   // The original booking: only a date the request names can be checked; it must no longer be active.
   const old = requestOtherDates(request.summary, date, request.createdAt);

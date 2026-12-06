@@ -127,6 +127,11 @@ describe("M3 request progress (four states)", () => {
       "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00 的預約已取消"]);
   });
   it("bookings at several times are evidence each with its own head count (Codex P2)", () => {
+    // No time named: a party is counted within one slot, never across them.
+    const anyTime = { summary: "想預約12/04，我和朋友兩位一起", preferredDate: "2026-12-04", people: 2, createdAt: created };
+    expect(requestProgress(anyTime, [booking("2026-12-04", "14:00"), booking("2026-12-04", "16:00")], all))
+      .toMatchObject({ state: "PARTIAL", text: "已安排 12/04 14:00 1 位、16:00 1 位，需求為 2 位" });
+    expect(requestProgress(anyTime, [booking("2026-12-04", "14:00", { people: 2 }), booking("2026-12-04", "16:00")], all).state).toBe("DONE");
     const party = { summary: "想預約 12/04 15:00 兩位", preferredDate: "2026-12-04", people: 2, createdAt: created };
     const p = requestProgress(party, [booking("2026-12-04", "14:00"), booking("2026-12-04", "16:00")], all);
     expect(p.state).toBe("PARTIAL");
