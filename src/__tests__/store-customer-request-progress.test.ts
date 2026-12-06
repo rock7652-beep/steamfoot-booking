@@ -463,6 +463,15 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
     const c10 = { kind: "REFUND", name: "瑜伽10堂課卡", amount: 3000, at: later(2) } as const, c20 = { ...c10, name: "瑜伽20堂課卡" };
     expect(requestProgress(cards, [c10], all).state).not.toBe("DONE");
     expect(requestProgress(cards, [c10, c20], all).state).toBe("DONE");
+    // A package by its session count beside a named service (Codex P2): both are needed.
+    const mixed2 = { summary: "請退款10堂課卡和肩頸按摩，各 NT$3,000", createdAt: created };
+    const massage: MemberRecord = { kind: "SERVICE", name: "肩頸按摩" };
+    expect(requestProgress(mixed2, [massage, c10], all).state).not.toBe("DONE");
+    expect(requestProgress(mixed2, [massage, c10, { ...c10, name: "肩頸按摩" }], all).state).toBe("DONE");
+    const buyMixed = { summary: "請購買10堂課卡和肩頸按摩，各 NT$3,000", createdAt: created };
+    const b10 = { kind: "PURCHASE", name: "瑜伽10堂課卡", amount: 3000, at: later(2) } as const;
+    expect(requestProgress(buyMixed, [massage, b10], all).state).not.toBe("DONE");
+    expect(requestProgress(buyMixed, [massage, b10, { ...b10, name: "肩頸按摩" }], all).state).toBe("DONE");
     // A purchase asked again in another clause (Codex P2): each needs its own sale.
     const buy = { summary: "請購買一份晨間瑜伽，另外一份晨間瑜伽", createdAt: created };
     const p = { kind: "PURCHASE", name: "晨間瑜伽", amount: 3000, at: later(2) } as const;
