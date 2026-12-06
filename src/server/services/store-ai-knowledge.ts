@@ -15,6 +15,7 @@ import {
   AI_BUTLER_ALWAYS_HUMAN, AI_BUTLER_CAPABILITIES, AI_BUTLER_KNOWLEDGE_FIELDS, STORE_AI_MODULE_CAPABILITIES, type AiButlerSettings, type StoreAiModule,
 } from "@/lib/ai-butler-settings";
 import { coursePrisma } from "@/lib/course-db";
+import { courseChargeSettings } from "@/lib/course-charge-settings";
 import { getConfiguredStoreLine } from "@/lib/store-line-config";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 
@@ -193,15 +194,25 @@ async function courseKnowledge(storeId: string, settings: AiButlerSettings, data
       // Plans a customer may buy only (internal or staff-assigned plans are never offered by the AI).
       where: { storeId, isActive: true, customerPurchasable: true, ...(music ? { unit: "SESSION" } : {}) },
       orderBy: [{ price: "asc" }, { name: "asc" }], take: 30,
-      select: { name: true, unit: true, points: true, price: true, validDays: true },
+      // chargeSettings: the duration and first-trial price customers are quoted (never its cost fields).
+      select: { name: true, unit: true, points: true, price: true, validDays: true, chargeSettings: true },
     }) : [],
     course.courseBookingRule.findUnique({ where: { storeId },
       select: { selfBookingEnabled: true, bookingLeadMinutes: true, selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: true } }),
   ]);
   const sources: BrandKnowledge[] = [];
-  if (plans.length) sources.push(source("plans", "課程方案與價格", plans.map((p) =>
+  if (plans.length) sources.push(source("plans", "課程方案與價格", plans.map((p) => {
+    // M5 K2: a single charge is one lesson at its price; a trial is offered only with a single charge's own trial price.
+    const charge = courseChargeSettings.safeParse(p.chargeSettings);
+    if (charge.success && charge.data.kind === "single") {
+      const c = charge.data;
+      return `${p.name}：單次 ${ntd(p.price)}，每次 ${c.durationMinutes} 分鐘` +
+        (c.trialPrice !== null ? `；可安排體驗 ${c.trialDuration ?? c.durationMinutes} 分鐘 ${ntd(c.trialPrice)}` : "");
+    }
     // Music plans start their validity at the first lesson (course-portal confirmCoursePurchase), others at purchase.
-    `${p.name}：${ntd(p.price)}，${p.points} ${p.unit === "SESSION" ? "堂" : "點"}${p.validDays ? (music ? `，首堂上課起算 ${p.validDays} 天內使用` : `，購買後 ${p.validDays} 天內使用`) : ""}`).join("\n")));
+    return `${p.name}：${ntd(p.price)}，${p.points} ${p.unit === "SESSION" ? "堂" : "點"}${charge.success ? `，每堂 ${charge.data.durationMinutes} 分鐘` : ""}` +
+      `${p.validDays ? (music ? `，首堂上課起算 ${p.validDays} 天內使用` : `，購買後 ${p.validDays} 天內使用`) : ""}`;
+  }).join("\n")));
   const selfBooking = rule?.selfBookingEnabled ?? true, selfLeave = rule?.selfLeaveEnabled ?? true, selfReschedule = rule?.selfRescheduleEnabled ?? true;
   sources.push(source("booking-rules", "課程預約規則", [
     selfBooking ? `會員可在會員專區自行預約課程${rule?.bookingLeadMinutes ? `，需在開課前 ${rule.bookingLeadMinutes} 分鐘以前完成` : ""}。` : "門市目前未開放會員自行預約，課程由門市安排。",

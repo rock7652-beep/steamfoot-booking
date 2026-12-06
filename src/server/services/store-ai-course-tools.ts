@@ -12,6 +12,7 @@ import { getCourseActiveCards } from "@/server/queries/course-balance-summary";
 import { getCourseCards } from "@/server/queries/course-members";
 import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
 import { courseSelfLeaveEnabled, courseSelfRescheduleEnabled } from "@/lib/course-self-booking";
+import { resolveBookingLineEntry } from "./booking-line-entry";
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 export const STORE_AI_COURSE_SCHEDULE_DAYS = 62;
@@ -107,6 +108,97 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
         ...(classes.length ? {} : { note: "當日沒有開放會員預約的課程" }),
       }) };
     },
+  }];
+}
+
+export const STORE_AI_COURSE_CATALOG_DAYS = 28;
+const MAX_CATALOG_CLASSES = 20, MAX_SUBJECTS = 30, MAX_TRIAL_SLOTS = 10;
+const clip = (text: string, max: number) => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max)}…` : t; };
+
+/**
+ * M5 K2: what the store teaches, read when a customer asks (not resident): the classes open to members in the next
+ * 28 days (the member portal's own visibility, grouped by class), the store's teaching subjects with the teachers
+ * qualified for them, and, for a sports store, the public first-trial classes with their prices and the store's own
+ * configured trial entry. Only customer-facing fields: display names, class and room names, times, durations and
+ * prices the public pages show; text the store filled (description, precautions) only when filled. Never fees,
+ * costs, shares or contacts.
+ */
+async function courseCatalog(storeId: string, database: typeof prisma, course: typeof coursePrisma, now: number) {
+  const today = toLocalDateStr(new Date(now));
+  const range = { start: new Date(now), end: dayRange(addTaiwanDuration(today, STORE_AI_COURSE_CATALOG_DAYS, "DAY")).end };
+  const [sportsRules, store, music] = await Promise.all([
+    readSportsSessionRules(storeId),
+    database.store.findUnique({ where: { id: storeId }, select: { slug: true } }),
+    isMusicStore(storeId, database),
+  ]);
+  const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
+  const [sessions, subjects] = await Promise.all([
+    course.courseSession.findMany({ where: courseMemberOpenSessionWhere(storeId, range, assigned),
+      select: { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, room: { select: { name: true } },
+        template: { select: { description: true, precautions: true } } },
+      orderBy: { startsAt: "asc" }, take: 300 }),
+    course.musicSubject.findMany({ where: { storeId, isActive: true }, orderBy: [{ category: "asc" }, { name: "asc" }], take: MAX_SUBJECTS + 1,
+      select: { id: true, name: true, category: true, description: true, templates: { select: { id: true } } } }),
+  ]);
+  const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
+  const groups = new Map<string, { name: string; minutes: number; times: Set<string>; coaches: Set<string>; rooms: Set<string>; count: number;
+    next: string; description: string; precautions: string }>();
+  for (const s of sessions) {
+    const date = toLocalDateStr(s.startsAt);
+    const g = groups.get(s.nameSnapshot) ?? { name: s.nameSnapshot, minutes: Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000), times: new Set(),
+      coaches: new Set(), rooms: new Set(), count: 0, next: `${date}（${weekday(date)}）${hhmm(s.startsAt)}`,
+      description: s.template.description, precautions: s.template.precautions };
+    g.times.add(`${weekday(date)} ${hhmm(s.startsAt)}`);
+    const coach = coaches.get(s.coachId); if (coach) g.coaches.add(coach);
+    g.rooms.add(s.room.name); g.count += 1;
+    groups.set(s.nameSnapshot, g);
+  }
+  const classes = [...groups.values()].slice(0, MAX_CATALOG_CLASSES).map((g) => ({ name: g.name, minutes: g.minutes,
+    weeklyTimes: [...g.times].slice(0, 12), coaches: [...g.coaches], rooms: [...g.rooms], classesInPeriod: g.count, next: g.next,
+    ...(g.description.trim() ? { description: clip(g.description, 300) } : {}), ...(g.precautions.trim() ? { precautions: clip(g.precautions, 300) } : {}) }));
+  // Teachers qualified for a subject: the same qualification ids the teaching rules use (musicTeachingQualifications).
+  const shown = subjects.slice(0, MAX_SUBJECTS);
+  const qualifiedIds = shown.flatMap((s) => [`teaching:${s.id}`, ...s.templates.map((t) => t.id)]);
+  const teachers = qualifiedIds.length ? await database.staff.findMany({ where: { storeId, status: "ACTIVE", courseCoachEnabled: true,
+    courseQualifiedTemplateIds: { hasSome: qualifiedIds } }, select: { displayName: true, courseQualifiedTemplateIds: true }, take: 100 }) : [];
+  const subjectRows = shown.map((s) => {
+    const ids = new Set([`teaching:${s.id}`, ...s.templates.map((t) => t.id)]);
+    return { name: s.name, ...(s.category ? { category: s.category } : {}), ...(s.description.trim() ? { description: clip(s.description, 300) } : {}),
+      teachers: teachers.filter((t) => t.courseQualifiedTemplateIds.some((id) => ids.has(id))).map((t) => t.displayName) };
+  });
+  // Sports first trial: the public trial page's own classes and prices, and the store's own configured entry only.
+  let trial: Record<string, unknown> | null = null;
+  if (!music && store?.slug) {
+    const { readSportsPublicTrial } = await import("./sports-public-trial");
+    const slots = await readSportsPublicTrial(store.slug).then((r) => r.slots, () => []);
+    const entry = slots.length ? resolveBookingLineEntry(store.slug) : null;
+    if (slots.length) trial = {
+      classes: slots.slice(0, MAX_TRIAL_SLOTS).map((t) => { const at = new Date(t.startsAt), date = toLocalDateStr(at);
+        // Prices as the customer sees them (NT$…): the reply validator only approves amounts written that way.
+        return { name: t.name, date, weekday: weekday(date), time: hhmm(at), price: `NT$${t.price.toLocaleString("en-US")}`, seatsLeft: t.remaining }; }),
+      ...(entry?.configured ? { entry: entry.url } : { note: "本店未設定體驗預約入口，請轉達門市安排" }),
+    };
+  }
+  return {
+    period: `${today} 起 ${STORE_AI_COURSE_CATALOG_DAYS} 天`,
+    classes, ...(groups.size > MAX_CATALOG_CLASSES ? { moreClasses: groups.size - MAX_CATALOG_CLASSES } : {}),
+    ...(subjectRows.length ? { subjects: subjectRows } : {}), ...(subjects.length > MAX_SUBJECTS ? { moreSubjects: true } : {}),
+    firstTrial: trial ?? { available: false, note: music ? "體驗安排請轉達門市" : "目前沒有開放線上預約的體驗課，體驗安排請轉達門市" },
+    ...(classes.length || subjectRows.length ? {} : { note: "近期沒有開放會員預約的課程" }),
+  };
+}
+
+/** M5 K2: the store's course catalog tool (read-only, on demand). Offered with the schedule lookup. */
+export function storeAiCourseCatalogTool(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, deps: CourseDeps = {}): AiDialogueTool[] {
+  const { database = prisma, course = coursePrisma, now = Date.now } = deps;
+  if (!settings.capabilities.availability) return [];
+  return [{
+    name: "get_course_catalog",
+    description: "顧客問「有哪些課／教什麼／誰教／體驗課」時查詢：近 28 天開放的課程總覽（課名、時長、每週時段、授課人員、教室）、教學科目與授課老師，以及首次體驗課的時間、價格與預約入口。特定日期的名額用 get_course_schedule。",
+    parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+    sourceId: "tool-course-catalog",
+    kind: "query",
+    run: async () => ({ text: JSON.stringify(await courseCatalog(storeId, database, course, now())) }),
   }];
 }
 

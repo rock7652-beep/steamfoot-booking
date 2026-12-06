@@ -141,7 +141,7 @@ export function unresolvedNeedOf(tools: unknown, image: boolean | null): Unresol
   if (any("book_appointment", "get_available_slots", "get_course_schedule", "get_beauty_available_times")) return "booking";
   if (any("get_my_entitlements", "get_my_course_balance", "get_my_beauty_plans")) return "plan";
   if (any("relay_customer_request")) return "relay";
-  if (any("get_store_knowledge")) return "info";
+  if (any("get_store_knowledge", "get_course_catalog")) return "info";
   return image ? "image" : "unknown";
 }
 

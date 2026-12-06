@@ -14,6 +14,12 @@ describe("store AI tool facts (partial result)", () => {
       .toBe("12/5（週六）的課程：09:00 晨間瑜伽（剩 3 位）、19:00 肌力循環（額滿）");
     expect(fact("get_course_schedule", { date: "2026-12-05", classes: [] })).toBe("12/5（週六）沒有開放會員預約的課程");
     expect(fact("get_course_schedule", { error: "DATE_OUT_OF_RANGE" })).toBeNull();
+    // M5 K2: the catalog states its class and subject names and only an https trial entry it returned.
+    expect(fact("get_course_catalog", { classes: [{ name: "晨間瑜伽" }], subjects: [{ name: "鋼琴" }], firstTrial: { entry: "https://liff.line.me/x/public-trial" } }))
+      .toBe("本店近期的課程：晨間瑜伽、鋼琴；首次體驗可由此預約：https://liff.line.me/x/public-trial");
+    expect(fact("get_course_catalog", { classes: [], firstTrial: { available: false } })).toBe("近期沒有開放會員預約的課程");
+    expect(fact("get_course_catalog", { classes: [], firstTrial: { entry: "javascript:alert(1)" } })).toBe("近期沒有開放會員預約的課程");
+    expect(fact("get_course_catalog", { error: "X" })).toBeNull();
     expect(fact("get_my_course_bookings", { bookings: [] })).toBe("您查詢期間內沒有排定的課程");
     expect(fact("get_my_course_bookings", { bookings: [{ date: "2026-12-05", time: "09:00", className: "晨間瑜伽" }, { date: "2026-12-06", time: "10:00", className: "伸展", learner: "小明" }] }))
       .toBe("您的課程：12/5（週六） 09:00 晨間瑜伽、12/6（週日） 10:00 伸展（小明）");

@@ -62,7 +62,7 @@ export const IMAGE_LIMIT_ERROR = "IMAGE_DAILY_LIMIT";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
-import { storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
+import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
@@ -267,7 +267,7 @@ export async function runStoreAiTrial(input: {
   const offered = [
     ...onDemand.tools,
     // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
-    ...(course ? storeAiCourseTools(storeId, settings, { database }) : beauty ? [] : storeAiTools(storeId, settings)),
+    ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : beauty ? (await import("./store-ai-beauty-tools")).storeAiBeautyCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,

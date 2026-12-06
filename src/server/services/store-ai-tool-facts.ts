@@ -79,6 +79,16 @@ const SUMMARIES: Record<string, (r: Result) => string | null> = {
     const notOpen = classes.some((c) => c.notOpenYet === true) ? "（尚未開放會員預約）" : "";
     return `${day(r.date)}的課程${notOpen}：${shown.join("、")}${classes.length > shown.length ? ` 等 ${classes.length} 堂` : ""}`;
   },
+  // M5 K2: the catalog's class and subject names and the first-trial entry, never more than the tool established.
+  get_course_catalog: (r) => {
+    if (!Array.isArray(r.classes)) return null;
+    const names = [...r.classes, ...(Array.isArray(r.subjects) ? r.subjects : [])].map(obj)
+      .map((c) => (c && typeof c.name === "string" ? c.name.slice(0, 20) : null)).filter((n): n is string => !!n);
+    const trial = obj(r.firstTrial);
+    const entry = typeof trial?.entry === "string" && trial.entry.startsWith("https://") ? `；首次體驗可由此預約：${trial.entry}` : "";
+    if (!names.length) return `近期沒有開放會員預約的課程${entry}`;
+    return `本店近期的課程：${names.slice(0, 8).join("、")}${names.length > 8 ? ` 等 ${names.length} 項` : ""}${entry}`;
+  },
   get_my_course_bookings: (r) => {
     if (!Array.isArray(r.bookings)) return null;
     const rows = r.bookings.map(obj).filter((b): b is Result => !!b && isDate(b.date) && isTime(b.time));
