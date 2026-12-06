@@ -28,13 +28,15 @@ const answerSchema = z.object({
 export const STORE_ACTIONS_SOURCE_ID = "store-actions";
 /** The label of the store-actions reference line naming the store's classes and services (not an executed operation). */
 export const SERVICE_CATALOG_LABEL = "服務項目";
+/** A completed reschedule's original and new slot (store-customer-request-progress): backs only 「改期」. */
+export const RESCHEDULE_MOVE_LABEL = "預約改期（原時段）";
 // Which claimed operations each recorded store action can back (Codex P1): a plan-expiry change never backs
 // 「已幫您取消」. The labels are the ones written by describeStoreActions.
 const STORE_ACTION_CLAIMS: Record<string, readonly string[]> = {
   "方案期限調整": ["延後", "延期", "處理完成"], "方案結束": ["處理完成"], "建立預約": ["預約", "安排", "處理完成"],
   "取消預約": ["取消", "處理完成"], "記為未到": [],
   // M3: records the store made for an open request (store-customer-request-progress).
-  "預約改期": ["改期", "安排", "預約", "處理完成"], "退款紀錄": ["退款", "處理完成"], "購買紀錄": [],
+  "預約改期": ["改期", "安排", "預約", "處理完成"], [RESCHEDULE_MOVE_LABEL]: ["改期"], "退款紀錄": ["退款", "處理完成"], "購買紀錄": [],
 };
 const CLAIM_VERB = /預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成/g;
 type RecordedRequest = { summary: string; open: boolean };

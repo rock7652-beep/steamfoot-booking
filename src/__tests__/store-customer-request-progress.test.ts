@@ -203,7 +203,7 @@ describe("M3 request progress (four states)", () => {
     // The executed evidence always names its head count (Codex P2): one person booked never backs two.
     expect(progressActionLines([requestProgress({ summary: "想預約 12/12 16:00 兩位", preferredDate: "2026-12-12", people: 2, createdAt: created },
       [booking("2026-12-12", "16:00")], all)])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/12 16:00 1 位"]);
-    expect(progressActionLines([requestProgress(move, [booking("2026-12-12", "16:00")], all)])).toEqual(["- 系統紀錄｜系統已執行｜預約改期｜已安排 12/12 16:00 1 位"]);
+    expect(progressActionLines([requestProgress(move, [booking("2026-12-12", "16:00")], all)])).toEqual(["- 系統紀錄｜系統已執行｜預約改期｜已安排 12/12 16:00 1 位", "- 系統紀錄｜系統已執行｜預約改期（原時段）｜原 12/10 14:00 改到 12/12 16:00 1 位"]);
     // A move within the same day: the original slot is that day's other time (Codex P2).
     const sameDay = { summary: "把12/10 14:00的預約改到12/10 16:00", preferredDate: "2026-12-10", createdAt: created };
     const old = booking("2026-12-10", "14:00", { createdAt: later(-48), changedAt: later(-48) });
@@ -439,5 +439,24 @@ describe("M3 hints and evidence lines", () => {
     const half = requestProgress({ summary: "把 12/10 的預約改到 12/12", preferredDate: "2026-12-12", createdAt: created },
       [booking("2026-12-12", "16:00"), booking("2026-12-10", "10:00", { createdAt: later(-48), changedAt: later(-48) })], all);
     expect(progressActionLines([half])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/12 16:00 1 位"]);
+  });
+});
+
+describe("Purchases and refunds: an overlapping shorter name is not the item (Codex P2)", () => {
+  const at = new Date("2026-12-01T02:00:00Z"), after = new Date("2026-12-01T03:00:00Z");
+  const catalog = [{ kind: "SERVICE" as const, name: "瑜伽" }, { kind: "SERVICE" as const, name: "空中瑜伽" }];
+  it("a 「瑜伽」 sale or refund never completes 「空中瑜伽」", () => {
+    const buyYoga = requestProgress({ summary: "請購買空中瑜伽 NT$3,000", createdAt: at },
+      [...catalog, { kind: "PURCHASE", name: "瑜伽", amount: 3000, at: after }], { purchases: true });
+    expect(buyYoga.state).not.toBe("DONE");
+    const buyAerial = requestProgress({ summary: "請購買空中瑜伽 NT$3,000", createdAt: at },
+      [...catalog, { kind: "PURCHASE", name: "空中瑜伽", amount: 3000, at: after }], { purchases: true });
+    expect(buyAerial.state).toBe("DONE");
+    const refundYoga = requestProgress({ summary: "請退款空中瑜伽 NT$3,000", createdAt: at },
+      [...catalog, { kind: "REFUND", name: "瑜伽", amount: 3000, at: after }], { purchases: true });
+    expect(refundYoga.state).toBe("PARTIAL");
+    const refundAerial = requestProgress({ summary: "請退款空中瑜伽 NT$3,000", createdAt: at },
+      [...catalog, { kind: "REFUND", name: "空中瑜伽", amount: 3000, at: after }], { purchases: true });
+    expect(refundAerial.state).toBe("DONE");
   });
 });

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { dayRange, formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
 import { requestNeedStatedAt } from "./store-customer-request-evidence";
 import { musicNativeWorkflowEnabled } from "./music-native-workflow";
-import { namesInText, SERVICE_CATALOG_LABEL } from "./store-ai-dialogue";
+import { namesInText, RESCHEDULE_MOVE_LABEL, SERVICE_CATALOG_LABEL } from "./store-ai-dialogue";
 
 /**
  * M3 Closed-loop Intelligence: what the store has already done for an open customer request, read from each module's
@@ -25,7 +25,8 @@ export type RequestProgress = { state: RequestProgressState; text: string | null
   /** The operation the evidence shows when it is not the request's own (a reschedule half done is a new booking). */ evidenceIntent?: RequestIntent;
   /** A request of several operations (「退款並購買課卡」): each one's own progress. */ parts?: RequestProgress[];
   /** Every class or service the store offers that the check saw: a reply naming one the evidence does not is not backed. */
-  services?: string[] };
+  services?: string[];
+  /** A completed reschedule's original and new slot together, one entry per new slot: backs only 「改期」. */ moves?: string[] };
 export type RequestIntent = "BOOK" | "RESCHEDULE" | "CANCEL" | "PURCHASE" | "REFUND";
 export type RequestProgressModule = "steamfoot" | "course" | "beauty";
 
@@ -396,8 +397,11 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // named without one (「購買臉部護理」); an equally priced other item is not it.
     const product = namesProduct(request.summary);
     const asked = compact(request.summary);
-    const items = [...new Set(records.flatMap((r) => r.kind === "SERVICE" || r.kind === "PURCHASE" ? [r.name] : r.kind === "REFUND" && r.name ? [r.name]
-      : r.kind === "BOOKING" && r.service ? [r.service] : []))].filter((n) => !!compact(n) && asked.includes(compact(n)));
+    // Only names the request names on their own (Codex P2): 「空中瑜伽」 is not also 「瑜伽」.
+    const known = [...new Set(records.flatMap((r) => r.kind === "SERVICE" || r.kind === "PURCHASE" ? [r.name] : r.kind === "REFUND" && r.name ? [r.name]
+      : r.kind === "BOOKING" && r.service ? [r.service] : []))].filter((n) => !!compact(n));
+    const own = new Set(namesInText(asked, known.map(compact)));
+    const items = known.filter((n) => own.has(compact(n)));
     const isItem = (name: string) => product ? sameProduct(request.summary, name) : !items.length || items.some((n) => compact(n) === compact(name));
     const identified = product || items.length > 0;
     // Several things named (Codex P2): products by their product words, or store items named without one
@@ -610,7 +614,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     if (!from) return unknown;
     const still = onDate.filter((b) => b.time === from && b.active && !after(b.createdAt, since));
     return still.length ? { state: "PARTIAL", text: `${done}；原 ${md(date)} ${from} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }
-      : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked };
+      : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked, moves: movedFrom(`${md(date)} ${from}`, booked) };
   }
   // The original booking is the one the request names (Codex P2): its time when named before 「改到」, and the class
   // or service asked for; another appointment that day is not it. Several possible and none named: not checkable.
@@ -620,7 +624,12 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     && (!from || b.time === from) && (!named.size || (!!b.service && named.has(b.service))));
   if (!from && new Set(still.map((b) => `${b.date}|${b.time}|${b.service ?? ""}`)).size > 1) return unknown;
   return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => `${md(b.date)} ${b.time}`))].join("、")} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }
-    : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked };
+    : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked, moves: movedFrom(`${old.map(md).join("、")}${from ? ` ${from}` : ""}`, booked) };
+}
+
+/** The verified original slot with each new one (Codex P2): a true 「已將12/10 14:00的預約改期到12/12 16:00」 is backed. */
+function movedFrom(origin: string, booked: string[]) {
+  return booked.map((l) => `原 ${origin} 改到 ${l.replace(/^已安排 /, "")}`);
 }
 
 const PURCHASE_TAKE = 20;
@@ -897,6 +906,8 @@ function executedLines(progress: Iterable<RequestProgress>) {
     if (!executed || !intent) continue;
     // One line per executed record (a booking per slot, Codex P2).
     for (const e of Array.isArray(executed) ? executed : [executed]) lines.push(`- 系統紀錄｜系統已執行｜${PROGRESS_LABELS[intent]}｜${e.replace(/｜/g, " ")}`);
+    // The move itself, original and new slot in one record: it backs only a reschedule claim, never a booking of the original.
+    if (p.state === "DONE") for (const m of p.moves ?? []) lines.push(`- 系統紀錄｜系統已執行｜${RESCHEDULE_MOVE_LABEL}｜${m.replace(/｜/g, " ")}`);
   }
   return lines;
 }

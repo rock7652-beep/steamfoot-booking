@@ -172,6 +172,15 @@ describe("Action-level Evidence Validation", () => {
     const aerialOnly = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「空中瑜伽」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「瑜伽」「空中瑜伽」" };
     expect(() => parse("已為您預約12/10 15:00瑜伽和空中瑜伽。", [aerialOnly])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您預約12/10 15:00空中瑜伽。", [aerialOnly])).not.toBeNull();
+    // A completed reschedule backs its own confirmation, original slot included (Codex P2), and never a booking of
+    // the original slot.
+    const moved = requestProgress({ summary: "把12/10 14:00的預約改到12/12 16:00", preferredDate: "2026-12-12", createdAt: at },
+      [{ kind: "BOOKING", date: "2026-12-12", time: "16:00", people: 1, active: true, cancelled: false, createdAt: after, changedAt: null }], { purchases: true });
+    expect(moved.state).toBe("DONE");
+    const move = { ...progress, text: progressActionLines([moved]).join("\n") };
+    expect(parse("已將12/10 14:00的預約改期到12/12 16:00。", [move])).not.toBeNull();
+    expect(() => parse("已為您預約12/10 14:00。", [move])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已將12/10 15:00的預約改期到12/12 16:00。", [move])).toThrow("OPERATION_CLAIM");
   });
 });
 
