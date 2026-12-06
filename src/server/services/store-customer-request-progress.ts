@@ -97,9 +97,14 @@ function targetTime(intent: RequestIntent, summary: string): string | null | und
 
 /** The amount the request names (NT$5,591 / 5591 元); null when none or several. */
 export function requestAmount(summary: string): number | null {
-  const amounts = new Set([...norm(summary).matchAll(/(?:NT\$|NTD|\$)\s*([\d,]+)|([\d,]+)\s*(?:元|塊)/gi)]
-    .map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0));
-  return amounts.size === 1 ? [...amounts][0] : null;
+  const amounts = requestAmounts(summary);
+  return amounts.length === 1 ? amounts[0] : null;
+}
+
+/** Every distinct amount the request names (several: not one target, never an open match, Codex P2). */
+export function requestAmounts(summary: string): number[] {
+  return [...new Set([...norm(summary).matchAll(/(?:NT\$|NTD|\$)\s*([\d,]+)|([\d,]+)\s*(?:元|塊)/gi)]
+    .map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0))];
 }
 
 /** Dates the request names other than its preferred date (the original booking of a reschedule), as YYYY-MM-DD. */
@@ -179,10 +184,19 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
 
   if (intent === "PURCHASE" || intent === "REFUND") {
     if (!options.purchases) return { state: "UNKNOWN", text: null };
-    const amount = requestAmount(request.summary);
+    const amounts = requestAmounts(request.summary);
+    const amount = amounts.length === 1 ? amounts[0] : null;
     if (intent === "REFUND") {
       const refunds = records.filter((r): r is Extract<MemberRecord, { kind: "REFUND" }> => r.kind === "REFUND" && after(r.at, since));
       if (!refunds.length) return { state: "NONE", text: "系統尚無退款紀錄" };
+      const recorded = `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}`;
+      if (amounts.length > 1) {
+        // Several amounts asked: done only when each has its own refund (Codex P2).
+        const pool = [...refunds];
+        const all = amounts.every((a) => { const i = pool.findIndex((r) => r.amount === a); return i >= 0 && !!pool.splice(i, 1).length; });
+        return all ? { state: "DONE", text: `${recorded}` }
+          : { state: "PARTIAL", text: `${recorded}，需求為 ${amounts.map(money).join("、")}，請核對其餘退款`, evidence: recorded };
+      }
       const hit = amount === null ? refunds[0] : refunds.find((r) => r.amount === amount);
       return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${money(hit.amount)}` }
         : { state: "PARTIAL", text: `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}，與需求的 ${money(amount!)} 不同`,
@@ -193,11 +207,11 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // The sale must be the one asked for (Codex P2): a named product must match, and with neither a product nor an
     // amount the target cannot be identified, so a sale is only shown to be checked.
     const product = namesProduct(request.summary);
-    const hit = amount === null && !product ? undefined
+    const hit = amounts.length > 1 || (amount === null && !product) ? undefined
       : purchases.find((r) => (amount === null || r.amount === amount) && (!product || sameProduct(request.summary, r.name)));
     const sold = purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、");
     return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄購買「${hit.name}」${money(hit.amount)}` }
-      : { state: "PARTIAL", text: `已記錄購買 ${sold}，${amount === null && !product ? "" : "與需求不同，"}請核對是否為顧客要買的項目`, evidence: `已記錄購買 ${sold}` };
+      : { state: "PARTIAL", text: `已記錄購買 ${sold}，${amounts.length === 0 && !product ? "" : "與需求不同，"}請核對是否為顧客要買的項目`, evidence: `已記錄購買 ${sold}` };
   }
 
   if (!date) return { state: "UNKNOWN", text: null };
@@ -335,15 +349,15 @@ export async function readMemberRecords(input: {
     const services = await beautyPrisma.beautyService.findMany({ where: { storeId }, select: { name: true }, take: 200 });
     for (const s of services) out.push({ kind: "SERVICE", name: s.name });
   }
-  // A party is everyone booked in the same group at the same start (the member and companions), counted as distinct
-  // people (Codex P2): one customer's sequential services in a group are one person, each at its own time and service.
+  // People are counted per group, start and service (Codex P2): a companion with another service is not in this
+  // service's count, and one customer's sequential services in a group are each kept at their own time and service.
   const members = appointments.length ? await beautyPrisma.beautyAppointment.findMany({
     where: { storeId, groupId: { in: [...new Set(appointments.map((a) => a.groupId))] }, status: { in: ["RESERVED", "COMPLETED"] } },
-    select: { groupId: true, startsAt: true, customerId: true, personName: true }, take: 200 }) : [];
+    select: { groupId: true, startsAt: true, customerId: true, personName: true, serviceName: true }, take: 200 }) : [];
   const slotKey = (groupId: string, startsAt: Date) => `${groupId}|${startsAt.getTime()}`;
   const people = new Map<string, Set<string>>();
   for (const m of members) {
-    const key = slotKey(m.groupId, m.startsAt);
+    const key = `${slotKey(m.groupId, m.startsAt)}|${m.serviceName}`;
     people.set(key, (people.get(key) ?? new Set()).add(m.customerId ? `c:${m.customerId}` : `n:${m.personName}`));
   }
   const seen = new Set<string>();
@@ -354,7 +368,7 @@ export async function readMemberRecords(input: {
     if (active && seen.has(key)) continue;
     if (active) seen.add(key);
     // An appointment records no change time: a cancellation counts by its state now (changedAt null).
-    out.push({ kind: "BOOKING", date: toLocalDateStr(a.startsAt), time: time(a.startsAt), people: active ? people.get(slotKey(a.groupId, a.startsAt))?.size ?? 1 : 1,
+    out.push({ kind: "BOOKING", date: toLocalDateStr(a.startsAt), time: time(a.startsAt), people: active ? people.get(key)?.size ?? 1 : 1,
       active, cancelled: a.status === "CANCELLED", createdAt: a.createdAt, changedAt: null, service: a.serviceName });
   }
   if (input.purchases) {

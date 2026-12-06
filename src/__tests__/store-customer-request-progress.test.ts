@@ -110,6 +110,14 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress({ summary: "買10堂", createdAt: created }, [{ kind: "PURCHASE", name: "蒸足10堂方案", amount: 5990, at: later(5) }], all).state).toBe("DONE");
     expect(requestProgress({ summary: "想購買，請門市聯絡", createdAt: created }, [{ kind: "PURCHASE", name: "10堂", amount: 5990, at: later(5) }], all)).toMatchObject({ state: "PARTIAL", text: "已記錄購買 「10堂」NT$5,990，請核對是否為顧客要買的項目" });
     expect(requestProgress({ summary: "申請退費 NT$3,000", createdAt: created }, [{ kind: "REFUND", amount: 3000, at: later(5) }], all).state).toBe("DONE");
+    // Several amounts asked: each needs its own refund (Codex P2).
+    const two = { summary: "請退款 NT$1,500 和 NT$3,000 兩筆費用", createdAt: created };
+    expect(requestProgress(two, [{ kind: "REFUND", amount: 1500, at: later(5) }], all))
+      .toMatchObject({ state: "PARTIAL", text: "已記錄退款 NT$1,500，需求為 NT$1,500、NT$3,000，請核對其餘退款" });
+    expect(requestProgress(two, [{ kind: "REFUND", amount: 1500, at: later(5) }, { kind: "REFUND", amount: 1500, at: later(6) }], all).state).toBe("PARTIAL");
+    expect(requestProgress(two, [{ kind: "REFUND", amount: 3000, at: later(5) }, { kind: "REFUND", amount: 1500, at: later(6) }], all).state).toBe("DONE");
+    expect(requestProgress({ summary: "購買 NT$1,500 或 NT$3,000 的方案", createdAt: created },
+      [{ kind: "PURCHASE", name: "十次方案", amount: 1500, at: later(5) }], all).state).toBe("PARTIAL");
   });
   it("the customer's later revision restarts the clock", () => {
     const revised = { ...book, history: [{ at: later(3).toISOString(), kind: "update", summary: "x", preferredDate: null, people: null }] };

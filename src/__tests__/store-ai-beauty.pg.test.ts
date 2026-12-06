@@ -700,6 +700,7 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
     await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans })).get(id);
   const book = await relay(`想預約 ${md} 14:00 做臉，兩位`, { preferredDate: day, people: 2 });
   const cancel = await relay(`取消 ${cmd} 10:00 的預約`, { preferredDate: cancelDay });
+  const facial = await relay(`想預約 ${md} 14:00 深層保濕臉部，兩位都做`, { preferredDate: day, people: 2 });
   const sale = await relay("已匯款 NT$15,000 購買臉部 10 次");
   expect(await progress(book)).toMatchObject({ state: "NONE" });
   expect(await progress(cancel)).toMatchObject({ state: "NONE", text: `${cmd} 10:00 的預約仍有效，系統尚無取消紀錄` });
@@ -714,8 +715,15 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   const second = await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, createdAt: new Date() } as never });
   expect(await progress(book)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00 1 位，需求為 2 位` });
   await beautyPrisma.beautyAppointment.delete({ where: { id: second.id } });
-  await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, customerId: null, personName: "同行朋友", createdAt: new Date() } as never });
+  const friend = await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, customerId: null, personName: "同行朋友", createdAt: new Date() } as never });
   expect(await progress(book)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00 的預約（2 位）` });
+  expect(await progress(facial)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00 的預約（2 位）` });
+  // The companion with another service is not counted for the named service (Codex P2).
+  await beautyPrisma.beautyAppointment.update({ where: { id: friend.id }, data: { serviceName: "肩頸舒壓" } });
+  expect(await progress(facial)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00 1 位，需求為 2 位` });
+  expect(await progress(book)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00 的預約（2 位）` });
+  await beautyPrisma.beautyAppointment.update({ where: { id: friend.id }, data: { serviceName: party.serviceName } });
+  await prisma.storeCustomerRequest.update({ where: { id: facial }, data: { status: "DONE" } }); // the requester's open limit
   await beautyPrisma.beautyAppointment.update({ where: { id: toCancel }, data: { status: "CANCELLED" } });
   expect(await progress(cancel)).toMatchObject({ state: "DONE", text: `${cmd} 10:00 的預約已取消` });
   // A card sold to another customer is not this member's; this member's sale is, until it is closed.
