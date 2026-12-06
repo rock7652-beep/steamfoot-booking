@@ -14,6 +14,13 @@ describe("store AI tool facts (partial result)", () => {
       .toBe("12/5（週六）的課程：09:00 晨間瑜伽（剩 3 位）、19:00 肌力循環（額滿）");
     expect(fact("get_course_schedule", { date: "2026-12-05", classes: [] })).toBe("12/5（週六）沒有開放會員預約的課程");
     expect(fact("get_course_schedule", { error: "DATE_OUT_OF_RANGE" })).toBeNull();
+    // M5 K2: the catalog states its class and subject names and only an https trial entry it returned.
+    expect(fact("get_course_catalog", { classes: [{ name: "晨間瑜伽" }], subjects: [{ name: "鋼琴" }], firstTrial: { entry: "https://liff.line.me/x/public-trial" } }))
+      .toBe("本店近期的課程：晨間瑜伽、鋼琴；首次體驗可由此預約：https://liff.line.me/x/public-trial");
+    expect(fact("get_course_catalog", { classes: [], subjects: [{ name: "鋼琴", teachers: ["林老師", 3, "王老師"] }] })).toBe("本店近期的課程：鋼琴（林老師、王老師）");
+    expect(fact("get_course_catalog", { classes: [], firstTrial: { available: false } })).toBe("近期沒有開放會員預約的課程");
+    expect(fact("get_course_catalog", { classes: [], firstTrial: { entry: "javascript:alert(1)" } })).toBe("近期沒有開放會員預約的課程");
+    expect(fact("get_course_catalog", { error: "X" })).toBeNull();
     expect(fact("get_my_course_bookings", { bookings: [] })).toBe("您查詢期間內沒有排定的課程");
     expect(fact("get_my_course_bookings", { bookings: [{ date: "2026-12-05", time: "09:00", className: "晨間瑜伽" }, { date: "2026-12-06", time: "10:00", className: "伸展", learner: "小明" }] }))
       .toBe("您的課程：12/5（週六） 09:00 晨間瑜伽、12/6（週日） 10:00 伸展（小明）");
@@ -184,6 +191,11 @@ describe("store reply with a partial result", () => {
       .toMatch(/門市人員接手後會協助您。$/);
     expect(storeFallbackReply([JSON.stringify({ handedOver: false })], true, ["您 60 天內沒有尚未完成的預約"])).not.toContain("找真人");
     expect(storeFallbackReply([], false, ["您 60 天內沒有尚未完成的預約"])).toContain("直接聯繫門市");
+  });
+
+  it("after a relay the rest is left to the store's follow-up (M5 K2)", () => {
+    expect(storeFallbackReply([JSON.stringify({ requestRecorded: true })], false, ["已把您的需求轉給門市，門市確認後會再與您聯繫（目前尚未確認結果）", "本店近期的課程：鋼琴（林老師）"]))
+      .toBe("這次先幫您確認到：\n・已把您的需求轉給門市，門市確認後會再與您聯繫（目前尚未確認結果）\n・本店近期的課程：鋼琴（林老師）\n其他部分門市確認後會再與您聯繫。");
   });
 
   it("without facts the earlier fallback is unchanged", () => {
