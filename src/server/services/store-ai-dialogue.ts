@@ -137,7 +137,9 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       if (DONE_DISCLAIMER.test(clause.slice(0, match.index))) continue;
       // A booking named as a kind, not done now (M5 K1 real-model case): 「已預約的話，需在開始前 12 小時取消」.
       // Only the bare 「已(經)預約的」: 「已為您預約的時段是…」 still claims the booking.
-      if (/^已(?:經)?預約$/.test(match[0]) && clause[(match.index ?? 0) + match[0].length] === "的") continue;
+      // Only a conditional or generic reference (「已預約的話」「已預約的顧客」), never a statement about this
+      // customer's booking (「您已預約的時段是…」), which still needs an executed result (Codex P2).
+      if (/^已(?:經)?預約$/.test(match[0]) && /^的(?:話|顧客|會員|客人|朋友)/.test(clause.slice((match.index ?? 0) + match[0].length))) continue;
       // Each claim's own targets (Codex P2): from its start to the next claim in the clause; the first claim also
       // takes what precedes it (「12/5 14:00 的預約已為您取消」).
       const from = i === 0 ? 0 : match.index ?? 0;
