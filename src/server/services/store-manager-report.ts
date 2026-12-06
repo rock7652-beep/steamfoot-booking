@@ -338,9 +338,12 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   return report;
 }
 
-function reportProgress(p: { state: string; text: string | null; intent?: string } | undefined): Pick<ReportRequestItem, "progress"> {
+type ProgressLike = { state: string; text: string | null; intent?: string; parts?: ProgressLike[] };
+/** Whether a progress text carries purchase or refund details: any of its parts may (Codex P1), not only the first intent. */
+const touchesMoney = (p: ProgressLike): boolean => p.intent === "PURCHASE" || p.intent === "REFUND" || !!p.parts?.some(touchesMoney);
+export function reportProgress(p: ProgressLike | undefined): Pick<ReportRequestItem, "progress"> {
   if (!p?.text || (p.state !== "DONE" && p.state !== "PARTIAL")) return {};
-  return { progress: { state: p.state, text: p.text, money: p.intent === "PURCHASE" || p.intent === "REFUND" } };
+  return { progress: { state: p.state, text: p.text, money: touchesMoney(p) } };
 }
 
 /** Fact-check fallbacks or failed lookups in one day worth a line (a single one is noise, already logged). */

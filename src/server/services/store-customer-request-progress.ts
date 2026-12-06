@@ -214,6 +214,24 @@ function namedServices(summary: string, offered: string[]): Set<string> | null {
   if ([...byPart.values()].some((names) => names.size > 1)) return null;
   return new Set([...byPart.values()].flatMap((names) => [...names]));
 }
+const COUNT_WORD: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
+/** The head count the request gives each named service (「兩位臉部護理、一位肩頸按摩」); null when not every one has its own. */
+function servicePeople(summary: string, names: string[]): Map<string, number> | null {
+  const text = compact(summary), out = new Map<string, number>();
+  for (const name of names) {
+    const n = compact(name), at = text.indexOf(n);
+    const m = at < 0 ? null : text.slice(Math.max(0, at - 4), at).match(/(\d{1,2}|[一兩二三四五六七八九十])(?:位|人)$/)
+      ?? text.slice(at + n.length, at + n.length + 4).match(/^(\d{1,2}|[一兩二三四五六七八九十])(?:位|人)/);
+    if (!m) return null;
+    out.set(name, COUNT_WORD[m[1]] ?? Number(m[1]));
+  }
+  return out;
+}
+function perServiceText(list: Array<{ service?: string | null; people: number }>, slot: string) {
+  const by = new Map<string, number>();
+  for (const b of list) by.set(b.service ?? "", (by.get(b.service ?? "") ?? 0) + b.people);
+  return `${slot} ${[...by].map(([n, c]) => `${n ? `「${n}」` : ""}${c} 位`).join("、")}`;
+}
 const md = (date: string) => `${date.slice(5, 7)}/${date.slice(8, 10)}`;
 const money = (n: number) => `NT$${n.toLocaleString("en-US")}`;
 const after = (at: Date | null, since: Date) => !!at && at.getTime() > since.getTime();
@@ -358,6 +376,14 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   }
   // Several services named (Codex P2): each needs its own booking; one service's party is never the other's.
   const missing = named.size > 1 ? [...named].filter((n) => !atTime.some((b) => b.service === n)) : [];
+  // Each service's own head count when the request allocates them (「兩位臉部護理、一位肩頸按摩」, Codex P2); several services
+  // with a party and no allocation per service cannot be confirmed.
+  if (named.size > 1 && !missing.length && request.people && request.people > 1) {
+    const wanted = servicePeople(request.summary, [...named]);
+    const short = wanted ? [...named].filter((n) => atTime.filter((b) => b.service === n).reduce((sum, b) => sum + b.people, 0) < (wanted.get(n) ?? 1)) : [...named];
+    if (short.length) return { state: "PARTIAL", text: `已安排 ${perServiceText(atTime, slot)}；${wanted ? `「${short.join("」「")}」人數未達需求` : "各項服務人數無法確認"}，請核對`,
+      evidence: booked, evidenceIntent: "BOOK" };
+  }
   if (missing.length) return { state: "PARTIAL", text: `已安排 ${[...new Set(atTime.map((b) => b.service).filter(Boolean))].map((n) => `「${n}」`).join("、")} ${slot}；需求另有${missing.map((n) => `「${n}」`).join("、")}，系統尚無紀錄，請核對`,
     evidence: booked, evidenceIntent: "BOOK" };
   const done = `已安排 ${slot} 的預約${counts.size === 1 && people > 1 ? `（${people} 位）` : ""}`;
