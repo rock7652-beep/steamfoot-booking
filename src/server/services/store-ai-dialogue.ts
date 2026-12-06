@@ -258,7 +258,10 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
           });
         const pool = [...evidence];
         // Every item as written (Codex P2): 「臉部護理10次課卡」 is a package, not the service 臉部護理, even when split per item.
-        backed = !PACKAGE.test(known.reduce((t, n) => n ? t.split(n).join(" ") : t, whole)) && parts.every((part) => { const k = pool.findIndex((e) => fits(e, part)); return k >= 0 && !!pool.splice(k, 1).length; });
+        // A total stated for them all (「…，共三筆」, Codex P2) is exactly the refunds the claim names.
+        const total = whole.match(/共\s*(\d+|[一兩二三四五六七八九十])\s*筆/);
+        backed = !PACKAGE.test(known.reduce((t, n) => n ? t.split(n).join(" ") : t, whole))
+          && (!total || (CN_COUNT[total[1]] ?? Number(total[1])) === parts.length) && parts.every((part) => { const k = pool.findIndex((e) => fits(e, part)); return k >= 0 && !!pool.splice(k, 1).length; });
       } else {
         backed = evidence.some((e) => fits(e, claim));
         // Several services in one confirmation (「已為您預約12/10 15:00臉部護理和肩頸按摩」, Codex P2): each its own record at
@@ -266,11 +269,18 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
         const items = [...new Map(standaloneNames(claim, known).sort((a, b) => b.from - a.from).map((a) => [a.n, { n: a.n, at: a.from }])).values()]
           .sort((a, b) => a.at - b.at);
         if (!backed && items.length > 1) {
-          const last = items[items.length - 1], tail = (claim + rest).slice(last.at + last.n.length);
+          const all = claim + rest;
+          // A count right after a name is that service's own (「臉部護理兩位和肩頸按摩一位」, Codex P2); else it precedes it.
+          const HEAD = /^\s*(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)(?!次)/;
+          const postfix = items.some(({ n, at }) => HEAD.test(all.slice(at + n.length)));
+          const last = items[items.length - 1], lastEnd = last.at + last.n.length;
+          const tail = postfix ? all.slice(lastEnd).replace(HEAD, "") : all.slice(lastEnd);
           const shared = targetsIn(tail).people, eachShared = /各/.test(tail);
           const pool = [...evidence], chosen: ActionEvidence[] = [];
           backed = items.every(({ n, at }, k) => {
-            const own = targetsIn(claim.slice(k ? items[k - 1].at + items[k - 1].n.length : 0, at + n.length)).people;
+            const direct = postfix ? all.slice(at + n.length).match(HEAD) : null;
+            const own = postfix ? new Set(direct ? [CN_COUNT[direct[1]] ?? Number(direct[1])] : [])
+              : targetsIn(claim.slice(k ? items[k - 1].at + items[k - 1].n.length : 0, at + n.length)).people;
             const k2 = pool.findIndex((e) => fits(e, n, own.size ? own : eachShared ? shared : new Set()));
             if (k2 < 0) return false;
             chosen.push(...pool.splice(k2, 1));

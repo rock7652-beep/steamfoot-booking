@@ -651,7 +651,8 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // A move within the same day: the original slot is that day's other time (Codex P2).
     const from = sameDayOrigin(request.summary, date, request.createdAt, time ?? null);
     if (!from) return unknown;
-    const still = onDate.filter((b) => b.time === from && b.active && !after(b.createdAt, since));
+    // Any active booking at the origin, whenever made (Codex P2): one made again there is not removed.
+    const still = onDate.filter((b) => b.time === from && b.active);
     return still.length ? { state: "PARTIAL", text: `${done}；原 ${md(date)} ${from} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }
       : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked, moves: movedFrom(`${md(date)} ${from}`, booked) };
   }
@@ -659,7 +660,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   // or service asked for; another appointment that day is not it. Several possible and none named: not checkable.
   const head = norm(request.summary).slice(0, Math.max(0, norm(request.summary).search(MOVE_TO)));
   const fromTimes = requestTimes(head), from = fromTimes.size === 1 ? [...fromTimes][0] : null;
-  const still = bookings.filter((b) => old.includes(b.date) && b.active && !after(b.createdAt, since)
+  const still = bookings.filter((b) => old.includes(b.date) && b.active
     && (!from || b.time === from) && (!named.size || (!!b.service && named.has(b.service))));
   if (!from && new Set(still.map((b) => `${b.date}|${b.time}|${b.service ?? ""}`)).size > 1) return unknown;
   return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => `${md(b.date)} ${b.time}`))].join("、")} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }

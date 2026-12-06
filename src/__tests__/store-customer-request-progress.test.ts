@@ -75,6 +75,8 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2) })], all).state).toBe("UNKNOWN");
     expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2), movedAt: later(-24) })], all).state).toBe("UNKNOWN");
     expect(requestProgress(move, [booking("2026-12-12", "10:00"), old], all)).toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；原 12/10 10:00 的預約仍有效" });
+    // An origin booking made again after the need is still there (Codex P2).
+    expect(requestProgress(move, [booking("2026-12-12", "10:00"), booking("2026-12-10", "10:00")], all).state).toBe("PARTIAL");
     expect(requestProgress({ ...move, summary: "改到 12/12" }, [booking("2026-12-12", "10:00")], all))
       .toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；系統無法確認原預約是否已取消" });
     // Across the new year: the December original is still there (Codex P2).

@@ -136,6 +136,12 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩共2位。", [twoSvc])).not.toBeNull();
     expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩各1位。", [twoSvc])).not.toBeNull();
     expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩共3位。", [twoSvc])).toThrow("OPERATION_CLAIM");
+    // A count after each name is that service's own (Codex P2).
+    const pairSvc = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 2 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「肩頸按摩」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」" };
+    expect(parse("已為您預約12/10 15:00臉部護理兩位和肩頸按摩一位。", [pairSvc])).not.toBeNull();
+    expect(parse("已為您預約12/10 15:00兩位臉部護理和一位肩頸按摩。", [pairSvc])).not.toBeNull();
+    expect(() => parse("已為您預約12/10 15:00臉部護理一位和肩頸按摩兩位。", [pairSvc])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約12/10 15:00臉部護理兩位和肩頸按摩一位，共四位。", [pairSvc])).toThrow("OPERATION_CLAIM");
     // A count after a comma still belongs to the claim (Codex P2).
     expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩，各兩位。", [twoSvc])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩，共3位。", [twoSvc])).toThrow("OPERATION_CLAIM");
@@ -244,6 +250,9 @@ describe("Action-level Evidence Validation", () => {
     // A count said once for each item (Codex P2): 「各兩筆」 is four refunds, never backed by two.
     expect(() => parse("已為您退款臉部護理和肩頸按摩，各兩筆 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款臉部護理和肩頸按摩，各一筆 NT$3,000。", [sharedRefunds])).not.toBeNull();
+    // A stated total is exactly the refunds named (Codex P2).
+    expect(() => parse("已為您退款臉部護理和肩頸按摩，共三筆 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款臉部護理和肩頸按摩，共兩筆，各 NT$3,000。", [sharedRefunds])).not.toBeNull();
     // Packages named per item are still packages (Codex P2).
     expect(() => parse("已為您退款臉部護理10次課卡和肩頸按摩10次課卡，各 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
     expect(shared.state).toBe("DONE");
