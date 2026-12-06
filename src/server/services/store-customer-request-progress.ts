@@ -160,7 +160,22 @@ function amountMentions(summary: string) {
 function refundAmounts(summary: string): number[] {
   const mentions = amountMentions(summary);
   const count = refundCount(summary);
-  return new Set(mentions).size === 1 && count > mentions.length ? Array(count).fill(mentions[0]) : mentions;
+  if (new Set(mentions).size === 1) return count > mentions.length ? Array(count).fill(mentions[0]) : mentions;
+  // Different amounts, each with its own count (「兩筆各 NT$1,500，以及一筆 NT$3,000」, Codex P2): each amount as many times
+  // as its clause asks; a count said just before its amount (「兩筆，各 NT$1,500」) is that amount's.
+  const out: number[] = [];
+  let pending: number | null = null;
+  for (const clause of norm(summary).split(/[，；;。]|,(?!\d{3})|以及|還有|另外|和|跟|及|與|、/)) {
+    const own = amountMentions(clause), n = clause.match(/(?<!第)(\d+|[一兩二三四五六七八九十])\s*筆/);
+    // A count after the amounts (「NT$1,500 和 NT$3,000 兩筆費用」) totals them; only one before its amount repeats it.
+    const before = !!n && (n.index ?? 0) < clause.search(/NT\$|NTD|\$|\d[\d,]*\s*(?:元|塊)/i);
+    const k: number | null = n && (before || !own.length) ? COUNT_WORD[n[1]] ?? Number(n[1]) : n ? null : pending;
+    if (!own.length) { pending = n ? k : pending; continue; }
+    pending = null;
+    if (own.length === 1 && k && k > 1) out.push(...Array(k).fill(own[0]));
+    else out.push(...own);
+  }
+  return out.length >= mentions.length ? out : mentions;
 }
 
 function refundCount(summary: string) {
