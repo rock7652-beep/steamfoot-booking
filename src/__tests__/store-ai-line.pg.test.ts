@@ -2104,3 +2104,53 @@ it.skipIf(!enabled)("M2: habits come from the member's own past visits in this s
   await send("U-stranger", "你好", stranger);
   expect(customerSource(stranger)).not.toContain("本店預約紀錄");
 });
+
+// M5 K5: the model reports what it could not answer (a short topic, never the message); the daily report merges the
+// same gap across customers, checks the store's own data first, and stays within this store. A business inquiry with
+// real intent is relayed with its own category. A saved note contradicting a back-office price gets a hint.
+it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, business inquiries relayed, price contradictions hinted", async () => {
+  await seed();
+  const gapAnswer = (answer: string, gap: string) => sized([{ type: "message", content: [{ type: "output_text",
+    text: JSON.stringify({ action: "answer", answer, sourceIds: ["store"], gap }) }] }]);
+  const turn = (who: string, gap: string) => send(who, "課卡用不完可以延期嗎？", vi.fn<typeof fetch>().mockImplementationOnce(gapAnswer("這部分我這裡沒有資料，建議洽門市確認。", gap)));
+  expect(await turn("U-linked", "knowledge:課卡延期")).toBe("REPLIED");
+  expect((await turnLog()) as object).toMatchObject({ gap: { kind: "knowledge", topic: "課卡延期" } });
+  // A topic that could carry personal data is not kept.
+  expect(await turn("U-p1", "knowledge:0912345678")).toBe("REPLIED");
+  expect(await turnLog()).not.toHaveProperty("gap");
+  expect(await turn("U-p2", "")).toBe("REPLIED");
+  expect(await turnLog()).not.toHaveProperty("gap");
+  expect(await turn("U-p3", "knowledge:延期")).toBe("REPLIED");
+  // Another store's gaps never count here.
+  await prisma.store.create({ data: { id: "k5-other", slug: "k5-other", name: "別店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
+  for (const requester of ["x1", "x2", "x3"]) await prisma.storeAiTrialLog.create({ data: { storeId: "k5-other", actorUserId: "owner-u", channel: "LINE",
+    outcome: "ANSWER", diagnostics: { requester, gap: { kind: "knowledge", topic: "加盟條件" } } } });
+
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  await prisma.storeAiTrialLog.updateMany({ data: { createdAt: new Date(Date.now() - 60_000) } });
+  const tomorrow = new Date(Date.now() + 86_400_000);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge).toEqual({ reasoning: 0, toolErrors: 0,
+    gaps: [{ kind: "knowledge", topic: "課卡延期", customers: 2 }] });
+  // The store fills it in: the gap is now covered by its own data (nothing to fill; the AI did not use it).
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { knowledge: { policy: "課卡到期前可申請延期一次，最多 30 天。" } } });
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  // Nothing new since the report window: quiet.
+  expect((await buildStoreManagerReport(STORE, new Date(Date.now() + 3 * 86_400_000))).ai?.knowledge).toBeUndefined();
+
+  // A business inquiry with real intent: relayed to the store's reminder center as an OTHER request marked 商機洽談
+  // (the table's category CHECK has no business kind; no migration).
+  const business = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "商機洽談：想加盟，目前沒有店面，想了解加盟流程", preferredDate: null, people: null, updatesRequestId: null }, "b1"))
+    .mockImplementationOnce(final("已將您的加盟洽詢轉給門市負責人，負責人會再與您聯繫；目前尚未確認結果。", ["tool-customer-request"]));
+  expect(await send("U-biz", "我想加盟，要怎麼開始？我目前還沒有店面", business)).toBe("REPLIED");
+  expect(await prisma.storeCustomerRequest.findFirst({ where: { storeId: STORE }, select: { category: true, summary: true } }))
+    .toEqual({ category: "OTHER", summary: "商機洽談：想加盟，目前沒有店面，想了解加盟流程" });
+  expect(JSON.stringify(business.mock.calls[0][1]?.body)).toContain("商機洽談");
+
+  // A saved note that clearly contradicts this store's price; another store's same-named plan is not this store's price.
+  await prisma.servicePlan.create({ data: { id: "plan-other", storeId: "k5-other", name: "10堂", category: "PACKAGE", price: 5500, sessionCount: 10 } });
+  const { aiButlerKnowledgeHints } = await import("@/server/services/ai-butler-knowledge-conflicts");
+  expect(await aiButlerKnowledgeHints(STORE, { faq: "10堂 NT$5,500" })).toEqual(["「常見問題」寫 10堂 NT$5,500，後台為 NT$5,990；若是優惠請註明期間或條件，否則請更正其中一處。"]);
+  expect(await aiButlerKnowledgeHints(STORE, { faq: "10堂 NT$5,990", policy: "週年慶 10堂 NT$5,500" })).toEqual([]);
+  expect(await aiButlerKnowledgeHints("k5-other", { faq: "10堂 NT$5,500" })).toEqual([]);
+});

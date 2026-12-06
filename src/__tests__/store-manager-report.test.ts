@@ -184,6 +184,36 @@ describe("store manager report: what to do, whom to contact", () => {
   });
 });
 
+describe("M5 K5 知識缺口 in the AI section", () => {
+  const k5: StoreManagerReport = { ...base, ai: { ...base.ai!, knowledge: { reasoning: 3, toolErrors: 2, gaps: [
+    { kind: "knowledge", topic: "課卡延期", customers: 3 }, { kind: "found", topic: "停車", customers: 2, source: "交通與停車" },
+    { kind: "permission", topic: "改期", customers: 2 }] } } };
+  it("each kind says what happened and the existing place to act", () => {
+    const text = formatStoreManagerReport(k5).join("\n");
+    expect(text).toContain("・知識不足｜「課卡延期」近 7 天 3 位顧客問到，AI 沒有資料");
+    expect(text).toContain("在 AI 數位管家設定的「門市知識」補充；已有設定頁的資料請改原設定頁");
+    expect(text).toContain("・後台已有｜「停車」近 7 天 2 位顧客問到，「交通與停車」已有相關資料，AI 未答完整");
+    expect(text).toContain("・權限限制｜「改期」近 7 天 2 位顧客想請 AI 協助，AI 工作權限未開放");
+    expect(text).toContain("・推理錯誤｜昨天 3 輪回覆未通過金額、連結或操作核對，已改送保守回覆");
+    expect(text).toContain("・工具異常｜昨天 2 輪查詢或處理暫時失敗");
+  });
+  it("a business inquiry (an OTHER request marked 商機洽談) goes to the person in charge", () => {
+    const r: StoreManagerReport = { ...base, requests: { ...base.requests, open: 1, stale: 0, items: [{ name: "林先生", summary: "商機洽談：想加盟，台中有 20 坪店面",
+      status: "PENDING", stale: false, category: "OTHER", customerId: "c-lin", since: at("2026-12-04T08:00:00+08:00") }] } };
+    expect(formatStoreManagerReport(r, all, { withTodo: true }).join("\n")).toContain("・林先生｜商機洽談：想加盟，台中有 20 坪店面\n→ 由負責人聯繫對方，了解合作需求");
+  });
+  it("nothing worth attention: no lines at all", () => {
+    expect(formatStoreManagerReport(base).join("\n")).not.toMatch(/知識不足|推理錯誤|工具異常|權限限制|後台已有/);
+  });
+  it("only a viewer of the AI settings sees them (stored report redacted the same way)", () => {
+    const noAi = { ...all, ai: false };
+    expect(formatStoreManagerReport(k5, noAi).join("\n")).not.toContain("知識不足");
+    const stored = formatStoreManagerReport(k5).join("\n");
+    expect(redactStoreManagerReport(stored, noAi)).not.toMatch(/知識不足|工具異常/);
+    expect(redactStoreManagerReport(stored, all)).toContain("知識不足");
+  });
+});
+
 describe("yesterday: the store's own business days, never a guess", () => {
   const y = (yesterday: StoreManagerReport["yesterday"], view: ReportView = all) => {
     const lines = formatStoreManagerReport({ ...base, yesterday }, view);

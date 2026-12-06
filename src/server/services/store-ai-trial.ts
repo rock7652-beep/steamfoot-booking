@@ -322,7 +322,9 @@ export async function runStoreAiTrial(input: {
         ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}),
         ...(diag.reasoning ? { reasoning: diag.reasoning } : {}), ...(diag.operationHeld ? { operationHeld: true } : {}),
-        ...(cache ? { cache } : {}) } : undefined,
+        ...(cache ? { cache } : {}),
+        // M5 K5: the knowledge gap the model reported on its delivered answer (a short topic, never message text).
+        ...(answer.outcome === "ANSWER" && captured.gap ? { gap: captured.gap } : {}) } : undefined,
     },
   });
   // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
