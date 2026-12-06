@@ -17,7 +17,7 @@ beforeEach(async () => {
     CREATE TABLE "LineRebindCandidate" ("requestId" text);
     CREATE TABLE history (kind text, "customerId" text, amount int);
     CREATE TABLE "StoreAiCustomerMemory" ("customerId" text, "storeId" text, key text);
-    INSERT INTO "StoreAiCustomerMemory" VALUES ('a','store-a','preferred_time'),('b','store-a','preferred_time'),('c','store-b','party_size');
+    INSERT INTO "StoreAiCustomerMemory" VALUES ('a','store-a','preferred_name'),('b','store-a','preferred_name'),('c','store-b','communication');
     INSERT INTO "Customer" VALUES ('a','store-a',NULL,'old-a','LINKED'), ('b','store-a',NULL,'old-b','BLOCKED'), ('c','store-b',NULL,'old-c','LINKED');
     INSERT INTO "CustomerIdentityLink" VALUES ('a','store-a','line'),('a','store-a','line-provider:123'),('a','store-a','line-messaging:123'),('a','store-a','google'),('b','store-a','line'),('c','store-b','line');
     INSERT INTO "StoreMemberConnection" VALUES ('a','store-a','channel','APPROVED'),('a','store-a','login:channel','PENDING'),('b','store-a','channel','APPROVED'),('c','store-b','channel','APPROVED');

@@ -8,7 +8,7 @@ import { storeAiToolFact } from "@/server/services/store-ai-tool-facts";
 
 // AI Native Framework D: long-term memory (docs/ai-native-next-phase-plan.md §D).
 const day = new Date("2026-12-02T00:00:00Z");
-const item = (key: "preferred_time" | "party_size" | "preferred_name" | "communication", value: string) =>
+const item = (key: "preferred_name" | "communication", value: string) =>
   ({ key, value, sourceTurnAt: day, lastUsedAt: day, expiresAt: day });
 
 describe("customer memory", () => {
@@ -20,15 +20,15 @@ describe("customer memory", () => {
   });
 
   it("a turn carries at most 5 items and 500 bytes, marked as data the member agreed to", () => {
-    const source = storeAiMemorySource([item("preferred_time", "平日晚上"), item("party_size", "2 位")]);
+    const source = storeAiMemorySource([item("preferred_name", "小美"), item("communication", "訊息簡短")]);
     expect(source.id).toBe(STORE_AI_MEMORY_SOURCE_ID);
-    expect(source.text).toContain("常約時段：平日晚上");
+    expect(source.text).toContain("稱呼：小美");
     expect(source.text).toContain("以查詢為準");
-    const long = storeAiMemorySource(["preferred_time", "party_size", "preferred_name", "communication"]
+    const long = storeAiMemorySource(["preferred_name", "communication"]
       .map((key) => item(key as never, "很".repeat(20))));
     const lines = long.text.split("\n").filter((line) => line.includes("：很"));
     expect(Buffer.byteLength(lines.join("\n"), "utf8")).toBeLessThanOrEqual(400);
-    expect(lines.length).toBe(4); // every key fits at its longest value (Codex P2)
+    expect(lines.length).toBe(2); // every key fits at its longest value (Codex P2)
     expect(storeAiMemorySource([]).text).toContain("（目前沒有）");
   });
 });
