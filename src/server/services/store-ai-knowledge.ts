@@ -8,7 +8,7 @@ import { prisma } from "@/lib/db";
 import { parseBusinessPeriods } from "@/lib/business-periods";
 import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
-import { courseBookingWindowText } from "./store-ai-course-tools";
+import { courseBookingWindowText, courseRoomRentalText } from "./store-ai-course-tools";
 import { resolveBookingLineEntry } from "./booking-line-entry";
 import { deriveBaseUrl } from "@/lib/base-url";
 import { CUSTOMER_RESCHEDULE_LIMIT, NO_SHOW_MAKEUP_VALID_DAYS, STEAM_CUSTOMER_SELF_SERVICE_HOURS } from "@/lib/booking-constants";
@@ -100,6 +100,11 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
   if (module === "course") sources.push(...await courseKnowledge(storeId, settings, database, course, shop));
   // 美業 (P4-1): its own catalog, technicians and booking policy, from the 美業 module's settings.
   else if (module === "beauty") sources.push(...await (await import("./store-ai-beauty-tools")).beautyStoreKnowledge(storeId, settings));
+  // M5 K4: the published service agreement's leave, make-up, pause and refund terms (only when one is published).
+  if (module !== "steamfoot") {
+    const terms = await (await import("./store-ai-agreement")).storeAgreementKnowledge(storeId, module, course);
+    if (terms) sources.push(terms);
+  }
   else {
     // Same window rule as the customer booking flow (bookableUntilDate / bookingOpensAt / rolling days).
     const now = new Date();
@@ -239,6 +244,8 @@ async function courseKnowledge(storeId: string, settings: AiButlerSettings, data
     return `${p.name}：${ntd(p.price)}，${p.points} ${p.unit === "SESSION" ? "堂" : "點"}${charge.success ? `，每堂 ${charge.data.durationMinutes} 分鐘` : ""}` +
       `${p.validDays ? (music ? `，首堂上課起算 ${p.validDays} 天內使用` : `，購買後 ${p.validDays} 天內使用`) : ""}`;
   }).join("\n")));
+  const rental = await courseRoomRentalText(storeId, course);
+  if (rental) sources.push(source("room-rental", "教室租借（只報價，由門市安排）", rental));
   const selfBooking = rule?.selfBookingEnabled ?? true, selfLeave = rule?.selfLeaveEnabled ?? true, selfReschedule = rule?.selfRescheduleEnabled ?? true;
   sources.push(source("booking-rules", "課程預約規則", [
     selfBooking ? `會員可在會員專區自行預約課程${rule?.bookingLeadMinutes ? `，需在開課前 ${rule.bookingLeadMinutes} 分鐘以前完成` : ""}。` : "門市目前未開放會員自行預約，課程由門市安排。",

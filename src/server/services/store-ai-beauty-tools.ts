@@ -65,12 +65,15 @@ export function beautyPolicyText(policy: { selfBooking: boolean; selfCancel: boo
  */
 export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, deps: BeautyDeps = {}): Promise<BrandKnowledge[]> {
   const { beauty = beautyPrisma } = deps;
-  const [services, techs, policy] = await Promise.all([
+  const [services, techs, policy, plans] = await Promise.all([
     settings.capabilities.services ? beauty.beautyService.findMany({ where: { storeId, active: true }, orderBy: [{ category: "asc" }, { name: "asc" }], take: 40,
       select: { id: true, name: true, category: true, duration: true, trialDuration: true, price: true, trialPrice: true, singlePriceConfigured: true } }) : [],
     settings.capabilities.services ? beauty.beautyTechnician.findMany({ where: { storeId, active: true }, orderBy: [{ sort: "asc" }, { id: "asc" }], take: 30,
       select: { name: true, serviceIds: true } }) : [],
     beautySettings(beauty as unknown as Prisma.TransactionClient, storeId),
+    // M5 K4: plans a customer may buy in the member portal (internal or staff-assigned plans are never offered).
+    settings.capabilities.services ? beauty.beautyPlan.findMany({ where: { storeId, active: true, customerPurchasable: true },
+      orderBy: [{ price: "asc" }, { name: "asc" }], take: 20, select: { name: true, sessions: true, price: true, validDays: true, serviceIds: true } }) : [],
   ]);
   const sources: BrandKnowledge[] = [];
   if (services.length) {
@@ -80,6 +83,13 @@ export async function beautyStoreKnowledge(storeId: string, settings: Pick<AiBut
     const names = new Map(services.map((s) => [s.id, s.name]));
     const lines = techs.map((t) => `${t.name}：${t.serviceIds.map((id) => names.get(id)).filter(Boolean).join("、") || "（目前沒有開放的服務）"}`);
     if (lines.length) sources.push(source("beauty-technicians", "技師與可服務項目", lines.join("\n")));
+  }
+  if (plans.length) {
+    const names = new Map(services.map((s) => [s.id, s.name]));
+    sources.push(source("beauty-plans", "可購買方案與價格", plans.map((p) => {
+      const covered = p.serviceIds.map((id) => names.get(id)).filter(Boolean);
+      return `${p.name}：${ntd(p.price)}，${p.sessions} 次${p.validDays > 0 ? `，購買後 ${p.validDays} 天內使用` : ""}${covered.length ? `，適用 ${covered.join("、")}` : ""}`;
+    }).join("\n")));
   }
   sources.push(source("booking-rules", "預約規則", beautyPolicyText(policy)));
   return sources;

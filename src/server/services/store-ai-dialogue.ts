@@ -525,10 +525,11 @@ export function storeDialogueDomain(
         type: "object",
         additionalProperties: false,
         properties: {
-          // On the official LINE a real handover tool exists: the model answers or actually calls it,
-          // never the schema's "handoff" (which would only produce a generic reply).
+          // On the official LINE a real handover or relay tool exists: the model answers or actually calls it,
+          // never the schema's "handoff" (which would only produce a generic reply and drop what it found and
+          // already told the customer, e.g. a refund term read before relaying; M5 K4).
           // On LINE the model may also decide to send nothing (wait), a normal result of the conversation.
-          action: { type: "string", enum: [...(tools.some((t) => t.name === "request_human_support") ? ["answer"] : ["answer", "handoff"]),
+          action: { type: "string", enum: [...(tools.some((t) => t.name === "request_human_support" || t.name === "relay_customer_request") ? ["answer"] : ["answer", "handoff"]),
             ...(channel === "LINE" ? ["wait"] : [])] },
           answer: { type: "string", maxLength: 1200 },
           sourceIds: { type: "array", maxItems: 8, items: { type: "string", enum: [...new Set(list.map((s) => s.id))] } },

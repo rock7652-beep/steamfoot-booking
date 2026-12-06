@@ -113,6 +113,22 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
 
 export const STORE_AI_COURSE_CATALOG_DAYS = 28;
 const MAX_CATALOG_CLASSES = 20, MAX_SUBJECTS = 30, MAX_TRIAL_SLOTS = 10;
+/**
+ * M5 K4: rooms the store opens for rental with their public hourly rate, resident when any (a few rows; read every
+ * turn, so a changed rate is current). Rental is arranged by the store only: quote, then relay.
+ */
+export async function courseRoomRentalText(storeId: string, course: typeof coursePrisma = coursePrisma) {
+  const rooms = await course.courseRoom.findMany({ where: { storeId, isActive: true, rentalEnabled: true, rentalHourlyRate: { gt: 0 } },
+    orderBy: { name: "asc" }, take: 10, select: { name: true, rentalHourlyRate: true, capacity: true, location: true, equipment: true } });
+  if (!rooms.length) return null;
+  return rooms.map((r) => `${r.name}：每小時 NT$${r.rentalHourlyRate.toLocaleString("en-US")}${r.capacity ? `，最多 ${r.capacity} 人` : ""}` +
+    `${r.location.trim() ? `，位置：${clip(r.location, 120)}` : ""}${r.equipment.trim() ? `，設備：${clip(r.equipment, 120)}` : ""}`).join("\n") +
+    "\n可租時段與預約由門市安排；顧客要租用時，問清日期、時段與人數後轉達門市，不代為預約。";
+}
+const roomFacts = (r: { location: string; equipment: string; details: string }) => ({
+  ...(r.location.trim() ? { location: clip(r.location, 120) } : {}), ...(r.equipment.trim() ? { equipment: clip(r.equipment, 120) } : {}),
+  ...(r.details.trim() ? { details: clip(r.details, 200) } : {}) });
+const waitlistStopText = (minutes: number) => minutes % 60 === 0 ? `${minutes / 60} 小時` : `${minutes} 分鐘`;
 const clip = (text: string, max: number) => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max)}…` : t; };
 
 /**
@@ -135,16 +151,19 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
   const [sessions, subjects] = await Promise.all([
     course.courseSession.findMany({ where: courseMemberOpenSessionWhere(storeId, range, assigned),
       select: { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, teacherAttendance: true, releasedAt: true,
-        room: { select: { name: true } }, template: { select: { description: true, precautions: true } } },
+        room: { select: { name: true, location: true, equipment: true, details: true } }, template: { select: { description: true, precautions: true } } },
       orderBy: { startsAt: "asc" }, take: 300 })
       // The same stops the booking service rejects (teacher on leave or absent, slot released): not an upcoming class.
       .then((rows) => rows.filter((s) => s.teacherAttendance !== "LEAVE" && s.teacherAttendance !== "NO_SHOW" && !s.releasedAt)),
     course.musicSubject.findMany({ where: { storeId, isActive: true }, orderBy: [{ category: "asc" }, { name: "asc" }], take: MAX_SUBJECTS + 1,
       select: { id: true, name: true, category: true, description: true, templates: { select: { id: true } } } }),
   ]);
+  // M5 K4 (only when filled): the store's waitlist setting.
+  const waitlist = await import("./course-waitlist").then((m) => m.getCourseWaitlistSettings(storeId, course)).catch(() => null);
   const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
   const groups = new Map<string, { name: string; minutes: number; times: Set<string>; coaches: Set<string>; rooms: Set<string>; count: number;
     next: string; description: string; precautions: string }>();
+  const roomInfo = new Map<string, Record<string, string>>();
   for (const s of sessions) {
     const date = toLocalDateStr(s.startsAt);
     const g = groups.get(s.nameSnapshot) ?? { name: s.nameSnapshot, minutes: Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000), times: new Set(),
@@ -153,6 +172,7 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
     g.times.add(`${weekday(date)} ${hhmm(s.startsAt)}`);
     const coach = coaches.get(s.coachId); if (coach) g.coaches.add(coach);
     g.rooms.add(s.room.name); g.count += 1;
+    if (s.room.location.trim() || s.room.equipment.trim() || s.room.details.trim()) roomInfo.set(s.room.name, roomFacts(s.room));
     groups.set(s.nameSnapshot, g);
   }
   const classes = [...groups.values()].slice(0, MAX_CATALOG_CLASSES).map((g) => ({ name: g.name, minutes: g.minutes,
@@ -163,10 +183,21 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
   const qualifiedIds = shown.flatMap((s) => [`teaching:${s.id}`, ...s.templates.map((t) => t.id)]);
   const teachers = qualifiedIds.length ? await database.staff.findMany({ where: { storeId, status: "ACTIVE", courseCoachEnabled: true,
     courseQualifiedTemplateIds: { hasSome: qualifiedIds } }, select: { displayName: true, courseQualifiedTemplateIds: true }, take: 100 }) : [];
+  // M5 K4: a subject's first-trial tuition, the same rows the teaching item's trial price reads (readTeachingTrialPrice);
+  // only the customer's price, never the teacher's fee base. Different prices in one subject are not quoted.
+  const trialRows = music && shown.length ? await course.courseTemplate.findMany({ where: { storeId, musicSubjectId: { in: shown.map((s) => s.id) },
+    isActive: true, visibility: { not: "OFF" }, id: { not: { startsWith: "teaching" } }, musicTrialMode: { in: ["FREE", "PAID"] } },
+    select: { musicSubjectId: true, musicTrialMode: true, musicPricePerLesson: true } }) : [];
+  const trialOf = (subjectId: string) => {
+    const prices = new Set(trialRows.filter((r) => r.musicSubjectId === subjectId)
+      .map((r) => r.musicTrialMode === "FREE" ? "免費" : r.musicPricePerLesson !== null ? `NT$${r.musicPricePerLesson.toLocaleString("en-US")}` : null));
+    const [price] = [...prices];
+    return prices.size === 1 && price ? { trialLesson: price } : {};
+  };
   const subjectRows = shown.map((s) => {
     const ids = new Set([`teaching:${s.id}`, ...s.templates.map((t) => t.id)]);
     return { name: s.name, ...(s.category ? { category: s.category } : {}), ...(s.description.trim() ? { description: clip(s.description, 300) } : {}),
-      teachers: teachers.filter((t) => t.courseQualifiedTemplateIds.some((id) => ids.has(id))).map((t) => t.displayName) };
+      ...trialOf(s.id), teachers: teachers.filter((t) => t.courseQualifiedTemplateIds.some((id) => ids.has(id))).map((t) => t.displayName) };
   });
   // Sports first trial: the public trial page's own classes and prices, and the store's own configured entry only.
   let trial: Record<string, unknown> | null = null;
@@ -192,6 +223,8 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
     firstTrial: trial ?? { available: false, note: music ? "沒有線上預約的體驗；先回答已知的課程、老師與方案資訊，顧客確定要安排體驗時才轉達門市"
       : "目前沒有開放線上預約的體驗課；先回答已知的課程與方案資訊，顧客確定要安排體驗時才轉達門市" },
     ...(classes.length || subjectRows.length ? {} : { note: "近期沒有開放會員預約的課程" }),
+    ...(roomInfo.size ? { roomDetails: Object.fromEntries(roomInfo) } : {}),
+    ...(waitlist?.enabled ? { waitlist: `額滿課程若開放候補，可在會員專區登記；有名額時依登記順序自動遞補成預約，開課前 ${waitlistStopText(waitlist.autoPromoteStopMinutes)}內不再自動遞補` } : {}),
   };
 }
 
@@ -201,7 +234,7 @@ export function storeAiCourseCatalogTool(storeId: string, settings: Pick<AiButle
   if (!settings.capabilities.availability) return [];
   return [{
     name: "get_course_catalog",
-    description: "顧客問有哪些課、誰教、體驗課、上課要帶什麼時查詢：近 28 天課程（時長、每週時段、授課人員、教室、說明與注意事項）、教學科目與老師、首次體驗的時間價格與預約入口。特定日期名額用 get_course_schedule。資料可能隨時修改，顧客再問或要確認時重新查詢。",
+    description: "顧客問有哪些課、誰教、體驗課、上課要帶什麼、教室、候補時查詢：近 28 天課程（時長、每週時段、授課人員、教室、說明與注意事項）、教學科目與老師、首次體驗的時間價格與預約入口。特定日期名額用 get_course_schedule。資料可能隨時修改，顧客再問或要確認時重新查詢。",
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     sourceId: "tool-course-catalog",
     kind: "query",

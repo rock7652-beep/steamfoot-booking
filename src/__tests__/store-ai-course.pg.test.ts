@@ -102,7 +102,8 @@ async function seed(opts: { memberEnabled?: boolean } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
   await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
-  for (const table of ["CourseBooking", "CourseCardMember", "CoursePointCard", "CoursePointPlan", "CourseSession", "CourseTemplate", "CourseRoom", "CourseBookingRule"])
+  for (const table of ["CourseBooking", "CourseCardMember", "CoursePointCard", "CoursePointPlan", "CourseSession", "CourseTemplate", "CourseRoom", "CourseBookingRule",
+    "CourseAgreementSetting", "CourseAgreementVersion", "CourseWaitlistSetting"])
     await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
   for (const id of [STORE, OTHER]) {
     await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "銀色課程驗收店" : "其他課程店", industryModule: "COURSE", plan: "GROWTH" } });
@@ -804,4 +805,77 @@ it.skipIf(!enabled)("M5 K3: the store's own map link and where to buy a plan, ne
   expect(await send("U-guest", "怎麼買課？", transport)).toBe("REPLIED");
   knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
   expect(knowledge.find((s) => s.id === "entries")?.text).not.toContain("購買方案");
+});
+
+it.skipIf(!enabled)("M5 K4: rooms, rental quotes, waitlist and the published agreement's terms, only when the store filled them", async () => {
+  await seed();
+  await coursePrisma.courseWaitlistSetting.deleteMany({});
+  await coursePrisma.$executeRawUnsafe(`TRUNCATE "CourseAgreementSetting", "CourseAgreementVersion" CASCADE`);
+  const send0 = async (text: string, id: string) => {
+    const transport = vi.fn<typeof fetch>().mockImplementationOnce(call("get_course_catalog", {}, id)).mockImplementationOnce(final("好的。", ["tool-course-catalog"]));
+    expect(await send("U-guest", text, transport)).toBe("REPLIED");
+    return { catalog: outputs(transport)[0], knowledge: aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[] };
+  };
+  // Nothing filled: no room details, rental, waitlist or agreement terms.
+  let { catalog, knowledge } = await send0("教室在哪？可以租教室嗎？", "k4a");
+  for (const key of ["roomDetails", "waitlist"]) expect(catalog[key]).toBeUndefined();
+  expect(knowledge.find((k) => k.id === "agreement-terms")).toBeUndefined();
+  expect(knowledge.find((k) => k.id === "room-rental")).toBeUndefined();
+
+  // The store fills them in.
+  await coursePrisma.courseRoom.update({ where: { id: `r-${STORE}` }, data: { location: "二樓右側", equipment: "瑜伽墊、音響", rentalEnabled: true, rentalHourlyRate: 600, capacity: 12 } });
+  await coursePrisma.courseRoom.create({ data: { id: "r-off", storeId: STORE, name: "停用教室", isActive: false, rentalEnabled: true, rentalHourlyRate: 999 } });
+  await coursePrisma.courseRoom.update({ where: { id: `r-${OTHER}` }, data: { rentalEnabled: true, rentalHourlyRate: 777 } });
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "course_waitlist", status: "ENABLED" } });
+  await coursePrisma.courseWaitlistSetting.create({ data: { storeId: STORE, enabled: true, autoPromoteStopMinutes: 120 } });
+  await coursePrisma.courseAgreementSetting.create({ data: { storeId: STORE } });
+  const draft = { brand: "銀色", entity: "銀色運動有限公司", responsible: "王大明", city: "台北市", address: "信義路 1 號", contact: "0222220000",
+    business: "fitness", profile: "FITNESS", duration: 60, leave: { mode: "hours", hours: 24 }, leaveChannel: "官方 LINE", makeup: "可於 30 天內補課一次",
+    groupRule: "", lateRule: "遲到 15 分鐘以上視同缺席", pauseRule: "", equipment: "", extra: "", privacyNotice: "個資只用於上課聯繫",
+    fitness: { activityDescription: "瑜伽", intensity: "中", specificRisks: "拉傷", participationLimits: "孕婦請先告知", emergencyProcedure: "停止並通報", refundRule: "未上課堂數依比例退費" } };
+  await coursePrisma.courseAgreementVersion.create({ data: { id: "agv-1", storeId: STORE, version: 2, settingsSnapshot: draft, document: [], documentHash: "h",
+    signingTokenHash: "t1", createdById: "owner-u" } });
+  await coursePrisma.courseAgreementSetting.update({ where: { storeId: STORE }, data: { activeVersionId: "agv-1" } });
+  ({ catalog, knowledge } = await send0("教室在哪？可以租教室嗎？額滿可以候補嗎？", "k4b"));
+  expect(catalog.roomDetails).toEqual({ "A 教室": { location: "二樓右側", equipment: "瑜伽墊、音響" } });
+  // Rental is resident (a few rows, read every turn): the quote, then relay.
+  expect(knowledge.find((k) => k.id === "room-rental")?.text).toBe("A 教室：每小時 NT$600，最多 12 人，位置：二樓右側，設備：瑜伽墊、音響\n" +
+    "可租時段與預約由門市安排；顧客要租用時，問清日期、時段與人數後轉達門市，不代為預約。");
+  expect(catalog.waitlist).toContain("開課前 2 小時內不再自動遞補");
+  const terms = knowledge.find((k) => k.id === "agreement-terms")!.text;
+  expect(terms).toContain("請假期限：請於課程開始前至少 24 小時通知本店。");
+  expect(terms).toContain("補課方式：可於 30 天內補課一次");
+  expect(terms).toContain("遲到：遲到 15 分鐘以上視同缺席");
+  expect(terms).toContain("退費：未上課堂數依比例退費");
+  // Only the terms: never the parties, contacts, privacy notice or another store's or inactive room.
+  const all = JSON.stringify({ catalog, knowledge });
+  for (const hidden of ["王大明", "銀色運動有限公司", "0222220000", "個資只用於", "NT$999", "NT$777"]) expect(all).not.toContain(hidden);
+
+  // The store turns rental and waitlist off and unpublishes nothing else: the next turn reads the new values.
+  await coursePrisma.courseRoom.update({ where: { id: `r-${STORE}` }, data: { rentalEnabled: false } });
+  await coursePrisma.courseWaitlistSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
+  ({ catalog, knowledge } = await send0("可以租教室嗎？", "k4c"));
+  expect(knowledge.find((k) => k.id === "room-rental")).toBeUndefined();
+  expect(catalog.waitlist).toBeUndefined();
+});
+
+it.skipIf(!enabled)("M5 K4: a music subject's first-trial tuition, never the teacher's fee base; differing prices are not quoted", async () => {
+  await seed();
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+  await coursePrisma.musicSubject.deleteMany({});
+  await coursePrisma.musicSubject.create({ data: { id: "subj-piano", storeId: STORE, name: "鋼琴" } });
+  await coursePrisma.musicSubject.create({ data: { id: "subj-violin", storeId: STORE, name: "小提琴" } });
+  await coursePrisma.musicSubject.create({ data: { id: "subj-free", storeId: STORE, name: "烏克麗麗" } });
+  const tpl = (id: string, subject: string, mode: string, price: number | null) => coursePrisma.courseTemplate.create({ data: { id, storeId: STORE, name: id,
+    durationMinutes: 30, pointCost: 1, capacity: 1, musicSubjectId: subject, musicTrialMode: mode, musicPricePerLesson: price, musicTeacherFeeBase: 4321 } as never });
+  await tpl("tp-piano", "subj-piano", "PAID", 600);
+  await tpl("tp-violin-a", "subj-violin", "PAID", 500);
+  await tpl("tp-violin-b", "subj-violin", "PAID", 700);
+  await tpl("tp-free", "subj-free", "FREE", 0);
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(call("get_course_catalog", {}, "m1")).mockImplementationOnce(final("好的。", ["tool-course-catalog"]));
+  expect(await send("U-guest", "鋼琴可以體驗嗎？多少錢？", transport)).toBe("REPLIED");
+  const [catalog] = outputs(transport);
+  const bySubject = Object.fromEntries(catalog.subjects.map((s: { name: string; trialLesson?: string }) => [s.name, s.trialLesson]));
+  expect(bySubject).toEqual({ 鋼琴: "NT$600", 小提琴: undefined, 烏克麗麗: "免費" });
+  expect(JSON.stringify(catalog)).not.toContain("4321");
 });
