@@ -468,6 +468,10 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
     const p = { kind: "PURCHASE", name: "晨間瑜伽", amount: 3000, at: later(2) } as const;
     expect(requestProgress(buy, [...offered, p], all).state).not.toBe("DONE");
     expect(requestProgress(buy, [...offered, p, { ...p }], all).state).toBe("DONE");
+    // Priced again without a count (Codex P2): still another refund at its own amount.
+    const bare = { ...priced, summary: "請退款晨間瑜伽 NT$3,000，另外晨間瑜伽 NT$4,000，以及肩頸按摩 NT$4,000" };
+    expect(requestProgress(bare, [...more, r, { ...r }, m4], all).state).not.toBe("DONE");
+    expect(requestProgress(bare, [...more, r, { ...r, amount: 4000 }, m4], all).state).toBe("DONE");
     // Abbreviated in each clause too (Codex P2): every mention is its own target.
     const short = { ...priced, summary: "請退款一筆瑜伽 NT$3,000，另外一筆瑜伽 NT$4,000，以及一筆肩頸按摩 NT$4,000" };
     expect(requestProgress(short, [...more, r, { ...r }, m4], all).state).not.toBe("DONE");

@@ -337,8 +337,9 @@ function itemTargets(summary: string, items: string[], amounts: number[], refund
     const owns = clauses.filter((c) => namesInText(c, longest.map(compact)).includes(compact(item))), own = owns[0] ?? "";
     // Each clause asking it again with its own count is another target with its own price (「一筆晨間瑜伽 NT$3,000，另外
     // 一筆晨間瑜伽 NT$4,000」, Codex P2); a later mention without a count is not another one.
-    const counted = owns.filter((c) => stated(c) !== null);
-    if (counted.length > 1) return counted.map((c) => ({ match, price: priced(c), qty: stated(c)! }));
+    // Its own price marks another one too (「晨間瑜伽 NT$3,000，另外晨間瑜伽 NT$4,000」, Codex P2).
+    const counted = owns.filter((c) => stated(c) !== null || requestAmounts(c).length === 1);
+    if (counted.length > 1) return counted.map((c) => ({ match, price: priced(c), qty: stated(c) ?? 1 }));
     return [{ match, price: priced(own), qty: quantity(own) }];
   });
   return targets.length > 1 ? targets : null;
