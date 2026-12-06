@@ -2047,6 +2047,7 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - **陳美蓁正式資料修復（12/05 15:10，使用者授權）**：單一交易、以 id＋原值為條件、每筆須恰好 1 列：竹北登入帳號 `cmx9s5ky00001l308chbw2gak` scope NULL → `store-provider:2005377483`；登入核對提醒 `1e2deca5-…` PENDING（rev 0、無歷程）→ DONE（rev 1、歷程一筆「系統」結案），並比照程式結案將其提醒通知標為已讀。回復：scope 改回 NULL；提醒改回 PENDING、rev 0、清空結案時間／處理者、移除該筆歷程；通知 readAt／readByName 改回 NULL、revision 減 1。核對：會員 ACTIVE、中央帳號與通知對象不變、竹北 ID 只屬於她、方案 4 筆不變（10 堂剩 2、10 堂剩 6、兩筆用完）、無開著的需求或登入申請。
 - **上線後核對**：部署後至 07:10 UTC 全站無新登入核對申請、無中央核對申請；正式竹北／新竹／台中會員 LIFF 與竹北體驗預約頁 200，exchange 對無效內容回 400。其他門市不受影響的依據：店家 Provider 銜接只在設定店家自有 LINE 的門市（目前僅竹北）啟用；其他門市與模組沿用原登入路徑，完整回歸通過。仍開著的舊分類登入核對只剩台中 1 筆（12:53，處理中），再送出不會重複。
 - **觀察**：Android 與非會員未做真機驗收；上線後以批次唯讀查詢觀察新登入核對申請、中央核對申請與銜接稽核，Vercel 記錄觀察 `[liff/exchange] store-Provider proof with a stale ID token`（回竹北 token 超過 3 分鐘）。
+- **台中 26 位免首次登入核對（12/06 使用者產品決策）**：台中有通知對象、綁定來源不明（NULL，12/04 前未記錄）且從未以 LINE 登入的 26 位顧客，經說明「只憑通知綁定即可登入」的風險後，使用者決定放寬。正式資料以單一交易、id 清單＋原值條件將 `lineLinkSource` NULL → `STAFF`（門市決定信任既有綁定），恰 26 筆；不改程式與通知對象。台中登入走中央 LINE Login，與台中官方帳號同一 Provider，故這些會員下次登入由既有程式直接辨識。其他門市及綁定來源為 PHONE／CHAT 者不在範圍。回復：同一 id 清單 `lineLinkSource='STAFF'` → NULL（id 清單保存於工作階段備份）。
 - Cloudflare Workers Builds：main 每個 commit 皆失敗（含已正式上線的 4a47151、fe2753d），屬既有豁免；正式網域走 Vercel，不影響上線。
 - 隔離 Preview 測試資料（steamfoot-preview，僅隔離庫）：驗收顧客通知 LINE 改為測試者中央 ID、來源未知，刪除其竹北店家 Provider 帳號（重現陳美蓁情境）；原值備份於工作階段暫存，驗收後回復。
 
