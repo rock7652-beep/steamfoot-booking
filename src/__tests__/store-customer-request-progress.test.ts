@@ -165,6 +165,18 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(back, [refundOf(null)], all).state).toBe("PARTIAL");
     expect(requestProgress(back, [refundOf("身體10次課卡"), refundOf("臉部10次課卡")], all).state).toBe("DONE");
     expect(requestProgress({ ...back, summary: "請退款 NT$6,200" }, [refundOf(null)], all).state).toBe("DONE");
+    // Several items named without product words (Codex P2): each needs its own sale, at the 「各」 price.
+    const pair = { summary: "請購買臉部護理和肩頸按摩，各 NT$3,000", createdAt: created };
+    expect(requestProgress(pair, [...catalog, sale("臉部護理")], all)).toMatchObject({ state: "PARTIAL", text: expect.stringContaining("需求共 2 項") });
+    expect(requestProgress(pair, [...catalog, sale("臉部護理"), sale("臉部護理")], all).state).toBe("PARTIAL");
+    expect(requestProgress(pair, [...catalog, sale("臉部護理"), { ...sale("肩頸按摩"), amount: 2000 } as MemberRecord], all).state).toBe("PARTIAL");
+    expect(requestProgress(pair, [...catalog, sale("臉部護理"), sale("肩頸按摩")], all).state).toBe("DONE");
+    // Each refunded item at its own amount (Codex P2): two refunds of the facial card never cover the body card.
+    const twoCards = { summary: "請退款臉部10次課卡 NT$6,200 和身體10次課卡 NT$3,000", createdAt: created };
+    const refundAt = (name: string, amount: number): MemberRecord => ({ kind: "REFUND", amount, at: later(1), name });
+    expect(requestProgress(twoCards, [refundAt("臉部10次課卡", 6200), refundAt("臉部10次課卡", 3000)], all).state).toBe("PARTIAL");
+    expect(requestProgress(twoCards, [refundAt("臉部10次課卡", 3000), refundAt("身體10次課卡", 6200)], all).state).toBe("PARTIAL");
+    expect(requestProgress(twoCards, [refundAt("臉部10次課卡", 6200), refundAt("身體10次課卡", 3000)], all).state).toBe("DONE");
     // A move with fewer people (or another time) at the destination, the original still there: evidence is a booking.
     const move = { summary: "把 12/10 14:00 的預約改到 12/12 16:00，兩位", preferredDate: "2026-12-12", people: 2, createdAt: created };
     const old = booking("2026-12-10", "14:00", { people: 2, createdAt: later(-48), changedAt: later(-48) });

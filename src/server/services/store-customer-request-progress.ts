@@ -219,9 +219,28 @@ function sameProduct(summary: string, name: string) {
     return sold.includes(m[0]) && (!qualifier || sold.includes(qualifier.slice(-2)));
   });
 }
+const PART_SPLIT = /還有|以及|和|跟|及|與|、|，|,(?!\d{3})|；|;|\//;
+/**
+ * The things a request names one by one, each with how it is matched, its own price and quantity; null for one target.
+ * Products by their product words (「臉部10次課卡和身體10次課卡」), else store items named without one, the longest names
+ * only (「空中瑜伽」 is not also 「瑜伽」). A 「各」 amount is each one's price.
+ */
+function itemTargets(summary: string, items: string[], amounts: number[]) {
+  const each = /各/.test(summary) && amounts.length === 1 ? amounts[0] : null;
+  const priced = (clause: string) => { const own = requestAmounts(clause); return own.length === 1 ? own[0] : each; };
+  const parts = productParts(summary);
+  if (parts.length > 1) return parts.map((part) => ({ match: (name: string) => sameProduct(part, name), price: priced(part), qty: purchaseQuantity(part) }));
+  const longest = items.filter((a) => !items.some((b) => b !== a && compact(b).includes(compact(a))));
+  if (longest.length < 2) return null;
+  const clauses = compact(summary).split(PART_SPLIT);
+  return longest.map((item) => {
+    const own = clauses.find((c) => c.includes(compact(item))) ?? "";
+    return { match: (name: string) => compact(name) === compact(item), price: priced(own), qty: purchaseQuantity(own) };
+  });
+}
 /** The products a request names one by one (「臉部10次課卡和身體10次課卡」 → two); each part names a product. */
 function productParts(summary: string) {
-  return compact(summary).split(/還有|以及|和|跟|及|與|、|，|,(?!\d{3})|；|;|\//).filter((part) => namesProduct(part));
+  return compact(summary).split(PART_SPLIT).filter((part) => namesProduct(part));
 }
 // Words many classes or services share: they never identify one.
 const GENERIC = new Set(["課程", "體驗", "預約", "服務", "課堂", "時段", "一堂", "療程", "團課", "個人", "私人"]);
@@ -340,6 +359,19 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       : r.kind === "BOOKING" && r.service ? [r.service] : []))].filter((n) => !!compact(n) && asked.includes(compact(n)));
     const isItem = (name: string) => product ? sameProduct(request.summary, name) : !items.length || items.some((n) => compact(n) === compact(name));
     const identified = product || items.length > 0;
+    // Several things named (Codex P2): products by their product words, or store items named without one
+    // (「臉部護理和肩頸按摩」); each target has its own name, its own price (in its own clause, or 「各」 one for all) and
+    // its own quantity. null: one target.
+    const targets = itemTargets(request.summary, items, amounts);
+    const cover = <T extends { name?: string | null; amount: number }>(records: T[]) => {
+      const pool = [...records], matched: T[] = [];
+      const ok = !!targets && targets.every((t) => Array.from({ length: t.qty }).every(() => {
+        const i = pool.findIndex((r) => !!r.name && t.match(r.name) && (t.price === null || r.amount === t.price));
+        return i >= 0 && !!matched.push(...pool.splice(i, 1));
+      }));
+      const paid = matched.map((r) => r.amount);
+      return { matched, ok: ok && amounts.every((a) => { const i = paid.indexOf(a); return i >= 0 && !!paid.splice(i, 1).length; }) };
+    };
     if (intent === "REFUND") {
       const all = records.filter((r): r is Extract<MemberRecord, { kind: "REFUND" }> => r.kind === "REFUND" && after(r.at, since));
       if (!all.length) return { state: "NONE", text: "系統尚無退款紀錄" };
@@ -351,6 +383,12 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
         return { state: "PARTIAL", text: `${other}，無法確認為需求的項目，請核對`, evidence: other };
       }
       const recorded = `已記錄退款 ${refunds.map((r) => `${identified && r.name ? `「${r.name}」` : ""}${money(r.amount)}`).join("、")}`;
+      if (targets) {
+        // Each item refunded at its own amount (Codex P2): two refunds of one card never stand for another card's.
+        const { ok } = cover(refunds);
+        return ok ? { state: "DONE", text: recorded }
+          : { state: "PARTIAL", text: `${recorded}，需求共 ${targets.length} 項，請核對其餘退款`, evidence: recorded };
+      }
       const asked = refundAmounts(request.summary);
       if (asked.length > 1) {
         // Several refunds asked (equal amounts too): done only when each has its own refund (Codex P2).
@@ -373,7 +411,6 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // The sale must be the one asked for (Codex P2): a named product must match, and with neither a product nor an
     // amount the target cannot be identified, so a sale is only shown to be checked.
     const sold = purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、");
-    const parts = productParts(request.summary);
     // A quantity counts purchases, not payments (Codex P2): instalments of one purchase are one unit, their total its price.
     const units = new Map<string, Extract<MemberRecord, { kind: "PURCHASE" }>>();
     for (const [i, r] of purchases.entries()) {
@@ -381,21 +418,13 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       units.set(key, cur ? { ...cur, amount: cur.amount + r.amount } : r);
     }
     const bought = [...units.values()];
-    if (parts.length > 1) {
-      // Several products asked under one intent (Codex P2): each needs its own sale, and any amounts named must be paid.
-      const pool = [...bought], matched: typeof purchases = [];
-      // Each part's own quantity (「2張臉部卡和1張肩頸卡」, Codex P2): that many sales of it.
-      // A product priced in its own clause is matched at its own price (Codex P2): swapped amounts are not it.
-      const all = parts.every((part) => Array.from({ length: purchaseQuantity(part) }).every(() => {
-        const own = requestAmounts(part), price = own.length === 1 ? own[0] : null;
-        const i = pool.findIndex((r) => sameProduct(part, r.name) && (price === null || r.amount === price));
-        return i >= 0 && !!matched.push(...pool.splice(i, 1));
-      }));
-      const paid = matched.map((r) => r.amount);
-      const amountsOk = amounts.every((a) => { const i = paid.indexOf(a); return i >= 0 && !!paid.splice(i, 1).length; });
-      return all && amountsOk
+    if (targets) {
+      // Several products or items asked under one intent (Codex P2): each needs its own sale, at its own price and
+      // quantity (「2張臉部卡和1張肩頸卡」), and any amounts named must be paid.
+      const { matched, ok } = cover(bought);
+      return ok
         ? { state: "DONE", text: `已記錄購買 ${matched.map((r) => `「${r.name}」${money(r.amount)}`).join("、")}` }
-        : { state: "PARTIAL", text: `已記錄購買 ${sold}，需求共 ${parts.length} 項，請核對其餘項目`, evidence: `已記錄購買 ${sold}` };
+        : { state: "PARTIAL", text: `已記錄購買 ${sold}，需求共 ${targets.length} 項，請核對其餘項目`, evidence: `已記錄購買 ${sold}` };
     }
     // Several of one product (「2張臉部10次課卡」, Codex P2): that many sales of it, each at the amount named or together
     // paying it; fewer is not done.
