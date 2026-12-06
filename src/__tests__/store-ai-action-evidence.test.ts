@@ -160,6 +160,9 @@ describe("Evidence: an approved link followed directly by Chinese text (M5 K3)",
   });
   it("an unapproved or altered link is still refused", () => {
     expect(() => parse("購買頁：https://www.example.test/s/a/liff/wallets/shop/plan-10，", entries)).toThrow("UNAPPROVED_URL");
+    // Suffixes that continue or rewrite the path (Codex #1702).
+    for (const tail of [".json", ";x", "\\..\\other", "選/../../x", "。選好?x=1", "!x", "-2", "_a", "~a", "選%2F..%2Fx"])
+      expect(() => parse(`購買頁：https://www.example.test/s/a/liff/wallets/shop${tail} 請點`, entries)).toThrow("UNAPPROVED_URL");
     expect(() => parse("購買頁：https://evil.example/s，", entries)).toThrow("UNAPPROVED_URL");
   });
   it("a Unicode hostname or a host extended through a full-width dot is refused (Codex #1702)", () => {

@@ -171,8 +171,10 @@ export function storeAiLinkApproved(link: string, corpus: string): boolean {
     const tail = link.slice(approved.length);
     if (/^[.,;:!?。，、；：！？]+$/.test(tail)) return true;
     const hasPath = /^https?:\/\/[^/\s]+\/./.test(approved);
-    // After a path the host is fixed: any following text is fine unless it continues the URL (path, query, fragment).
-    if (hasPath && !/^[A-Za-z0-9/?#&=%_~+@-]/.test(tail)) return true;
+    // After a path, only prose may follow: Chinese/Japanese text (optionally after full-width punctuation), never
+    // ASCII URL characters, and nothing that could add a segment, query or fragment (Codex #1702: `.json`, `\..\`).
+    if (hasPath && /^[。，、；：！？]?[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}]/u.test(tail)
+      && !/[/\\%?#@／＼？＃％]/.test(tail)) return true;
   }
   return false;
 }
