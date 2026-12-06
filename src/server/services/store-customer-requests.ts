@@ -130,7 +130,7 @@ function progressLine(p: { state: string; text: string | null } | undefined) {
   if (!p?.text) return "";
   if (p.state === "DONE") return `\n  系統處理紀錄：已完成——${p.text}（系統已執行，可依此回答顧客；不要再轉達同一件事；不代表門市已結案或已通知顧客）`;
   if (p.state === "PARTIAL") return `\n  系統處理紀錄：部分完成——${p.text}（已完成的部分可告知；其餘仍由門市處理，不要重複轉達）`;
-  if (p.state === "NONE") return `\n  系統處理紀錄：尚無對應紀錄（門市仍在處理；顧客詢問進度時說明已轉給門市處理中，不要重複轉達）`;
+  if (p.state === "NONE") return `\n  系統處理紀錄：尚無對應紀錄（需求已在門市待處理清單；顧客只問進度時回答門市仍在處理即可，不要再記錄或更新需求；有新的日期、人數或內容才更新）`;
   return "";
 }
 

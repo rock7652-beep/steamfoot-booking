@@ -88,6 +88,23 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("已為您取消 12/3 14:00 的預約（方案剩 5/10堂）。", [actions])).not.toBeNull();
     expect(parse("門市已幫您取消 12/3 14:00 的預約，方案剩 5/10 堂。", [actions])).not.toBeNull();
   });
+
+  it("「是否已…」 asks and claims nothing; a request's recorded progress backs its own claim (M3 real-model cases)", () => {
+    expect(parse("系統尚未記錄完成；我這裡還不能確認門市是否已替你安排。", [])).not.toBeNull();
+    expect(parse("需求仍是門市待處理；系統紀錄未顯示門市是否已通知您。", [])).not.toBeNull();
+    expect(parse("目前無法確認是否已經取消。", [])).not.toBeNull();
+    expect(parse("我這裡沒有看到已完成預約的紀錄。", [])).not.toBeNull();
+    expect(parse("系統裡還沒有對應的預約紀錄；因此目前還不能確認該時段已預約成功。", [])).not.toBeNull();
+    expect(parse("目前系統尚未顯示已完成預約；需求仍是門市待處理。", [])).not.toBeNull();
+    expect(() => parse("沒有問題，已完成預約 12/9 15:00。", [])).toThrow("OPERATION_CLAIM");
+    // The same words as a statement still need evidence.
+    expect(() => parse("門市已替你安排 12/9 15:00。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("門市已通知您。", [])).toThrow("OPERATION_CLAIM");
+    const progress = { id: STORE_ACTIONS_SOURCE_ID, title: "門市近期為這位會員處理的事項", url: "",
+      text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/09 15:00 的預約（2 位）" };
+    expect(parse("系統紀錄顯示，12/09 15:00 的兩位預約已安排完成；系統紀錄未顯示門市是否已通知您。", [progress])).not.toBeNull();
+    expect(() => parse("已為您安排 12/10 15:00 的預約。", [progress])).toThrow("OPERATION_CLAIM");
+  });
 });
 
 describe("Evidence mapping: a 12-hour time keeps its period", () => {

@@ -188,7 +188,9 @@ const PHONE = /(?<![\d+])(?:\+?886[-\s]?|0)\d(?:[-\s]?\d){7,9}(?!\d)/g;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 // Claims that a store operation already happened (the trial never executes any).
 // Only a negation of this very claim: a contrast after it (「不是候補而是已為您預約」) makes the claim affirmative (Codex P2).
-const DONE_DISCLAIMER = /(?:不代表|不等於|並不代表|並非|不是|未必)(?:(?![而但卻反是])[^。！？!?，,；;]){0,10}$/;
+// Also a record not seen or not confirmed (M3 real-model cases): 「沒有看到已完成預約的紀錄」「系統尚未顯示已完成預約」
+// 「還不能確認該時段已預約成功」.
+const DONE_DISCLAIMER = /(?:不代表|不等於|並不代表|並非|不是|未必|(?:沒有|尚未|未|沒)(?:看到|顯示|查到|找到|記錄)|(?:不能|無法|未能|沒辦法)確認)(?:(?![而但卻反是])[^。！？!?，,；;]){0,10}$/;
 const DONE_CLAIM = new RegExp([
   // 「已為您預約」「已經幫你取消」
   String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
@@ -442,10 +444,12 @@ export function parseStoreDialogue(
   // Action-level evidence: each "done" claim is backed by an executed result of the same kind and target, from this
   // turn's tools or the store's executed actions (H). Another operation's success never backs it, and a manager
   // notice is not store work ("已通知門市" is not a DONE_CLAIM and never backs one).
-  if (DONE_CLAIM.test(text) && !claimsBackedByEvidence(text, sources)) throw Error("OPERATION_CLAIM");
+  // 「是否已…」 asks, it claims nothing (M3 real-model case): 「無法確認門市是否已替你安排」「未顯示門市是否已通知您」.
+  const claimed = text.replace(/是否(?:已經|已)/g, "是否");
+  if (DONE_CLAIM.test(claimed) && !claimsBackedByEvidence(claimed, sources)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
-  if (!relayed && RELAY_CLAIM.test(text) && !refersToRecordedRequest(text, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
+  if (!relayed && RELAY_CLAIM.test(claimed) && !refersToRecordedRequest(claimed, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
   if (!relayed && promisesRelay(text) && !refersToRecordedRequest(text, FUTURE_RELAY, recorded)) throw Error("RELAY_PROMISED_WITHOUT_TOOL");
   // No tool confirms payments: the AI never says money was received or a payment went through (C: payment screenshots).
   if (claimsPaymentConfirmed(text)) throw Error("OPERATION_CLAIM");
