@@ -280,9 +280,11 @@ function sameDayOrigin(summary: string, date: string, createdAt: Date, target: s
 
 const compact = (text: string) => norm(text).replace(/\s+/g, "");
 const PRODUCT = /\d+(?:堂|次|回|期|個月|週)|方案|課卡|套票|療程|體驗|卡/;
+const PAYMENT_CARD = /信用卡|金融卡|簽帳卡|提款卡|debit卡|悠遊卡|一卡通|現金卡|刷卡/gi;
 /** Whether the request names what is bought (amounts aside): 「10堂」「團課 12 堂」「臉部療程」. */
 function namesProduct(summary: string) {
-  return PRODUCT.test(compact(summary).replace(/(?:NT\$|NTD|\$)[\d,]+|[\d,]+(?:元|塊)/gi, ""));
+  // A payment card is how it is paid, not what is bought (「退款到原信用卡」「信用卡付款」, Codex P2).
+  return PRODUCT.test(compact(summary).replace(/(?:NT\$|NTD|\$)[\d,]+|[\d,]+(?:元|塊)/gi, "").replace(PAYMENT_CARD, ""));
 }
 /** The sale is the named product: its name is in the request, or it carries the count the request names (「10堂」). */
 function sameProduct(summary: string, name: string) {

@@ -215,6 +215,10 @@ describe("M3 request progress (four states)", () => {
     const sold = (name: string): MemberRecord => ({ kind: "PURCHASE", name, amount: 3000, at: later(1) });
     expect(requestProgress(buyMassage, [...menu, sold("瑜伽10堂課卡")], all).state).toBe("PARTIAL");
     expect(requestProgress(buyMassage, [...menu, sold("瑜伽10堂課卡"), sold("肩頸按摩")], all).state).toBe("DONE");
+    // A payment card is not the product (Codex P2).
+    expect(requestProgress({ summary: "請退款 NT$3,000 到原信用卡", createdAt: created }, [back3k("瑜伽10堂課卡")], all).state).toBe("DONE");
+    expect(requestProgress({ summary: "已用信用卡付款 NT$3,000", createdAt: created }, [sold("瑜伽10堂課卡")], all).state).toBe("DONE");
+    expect(requestProgress({ summary: "請退款瑜伽10堂課卡 NT$3,000 到原信用卡", createdAt: created }, [back3k("身體10堂課卡")], all).state).toBe("PARTIAL");
     // The whole session count (Codex P2): 「2堂」 is not 「12堂」.
     const twoBack = { summary: "請退款2堂課卡 NT$3,000", createdAt: created };
     expect(requestProgress(twoBack, [{ kind: "REFUND", amount: 3000, at: later(1), name: "瑜伽12堂課卡" }], all).state).toBe("PARTIAL");
