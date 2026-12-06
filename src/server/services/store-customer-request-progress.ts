@@ -303,8 +303,11 @@ function itemTargets(summary: string, items: string[], amounts: number[], refund
   const clauses = compact(summary).split(PART_SPLIT);
   return longest.map((item) => {
     // The clause naming it on its own (Codex P2): 「一份空中瑜伽」 is not where 瑜伽's quantity or price is said.
-    const own = clauses.find((c) => namesInText(c, longest.map(compact)).includes(compact(item))) ?? "";
-    return { match: (name: string) => compact(name) === compact(item), price: priced(own), qty: quantity(own) };
+    const owns = clauses.filter((c) => namesInText(c, longest.map(compact)).includes(compact(item))), own = owns[0] ?? "";
+    // Each clause asking it again with its own count adds up (「一筆晨間瑜伽…，另外一筆晨間瑜伽」, Codex P2); a later mention
+    // without a count is not another one.
+    const counts = owns.map((c) => stated(c)).filter((n): n is number => n !== null);
+    return { match: (name: string) => compact(name) === compact(item), price: priced(own), qty: counts.length > 1 ? counts.reduce((n, k) => n + k, 0) : quantity(own) };
   });
 }
 /** The products a request names one by one (「臉部10次課卡和身體10次課卡」 → two); each part names a product. */
