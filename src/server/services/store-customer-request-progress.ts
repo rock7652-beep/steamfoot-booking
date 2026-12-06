@@ -70,8 +70,16 @@ export function requestIntents(request: Pick<ProgressRequest, "category" | "summ
   const notBooking = NOT_A_BOOKING.has(request.category ?? "");
   const found = INTENTS.filter(([intent, pattern]) => pattern.test(text)
     && !(notBooking && (intent === "BOOK" || intent === "RESCHEDULE" || intent === "CANCEL"))).map(([intent]) => intent);
-  return found.filter((i) => !(i === "BOOK" && (found.includes("CANCEL") || found.includes("RESCHEDULE"))) && !(i === "CANCEL" && found.includes("RESCHEDULE")));
+  // A booking asked in its own clause with its own date (「取消12/10的預約，另外預約12/12 15:00」, Codex P2) is another
+  // operation; a cancellation that merely mentions its booking is not.
+  const ownBooking = found.includes("CANCEL") && text.split(CLAUSE).some((c) => {
+    const book = INTENTS.find(([i]) => i === "BOOK")![1], cancel = INTENTS.find(([i]) => i === "CANCEL")![1];
+    return book.test(c) && !cancel.test(c) && /\d{1,2}\s*[/月]\s*\d{1,2}|\d{4}-\d{1,2}-\d{1,2}/.test(c);
+  });
+  return found.filter((i) => !(i === "BOOK" && (found.includes("RESCHEDULE") || (found.includes("CANCEL") && !ownBooking))) && !(i === "CANCEL" && found.includes("RESCHEDULE")));
 }
+/** Where one operation's words end and another's begin (「，並」「另外」…). */
+const CLAUSE = /[，,；;。]|並且|並|另外|還有|以及|同時/;
 
 /**
  * Each operation's own clauses of a compound request (「請退款 NT$1,500，並購買臉部10次課卡 NT$6,200」): a clause
@@ -80,7 +88,7 @@ export function requestIntents(request: Pick<ProgressRequest, "category" | "summ
 function operationSummaries(summary: string, intents: RequestIntent[]): Map<RequestIntent, string> {
   const out = new Map<RequestIntent, string>();
   let owner: RequestIntent | null = null;
-  for (const clause of norm(summary).split(/[，,；;。]|並且|並|另外|還有|以及|同時/)) {
+  for (const clause of norm(summary).split(CLAUSE)) {
     const named = INTENTS.find(([intent, pattern]) => intents.includes(intent) && pattern.test(clause));
     owner = named ? named[0] : owner;
     if (owner) out.set(owner, `${out.get(owner) ?? ""}${out.has(owner) ? "，" : ""}${clause}`);
@@ -280,8 +288,11 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
   const one = (intent: RequestIntent): RequestProgress => {
     // A money operation of a compound request reads its own clauses (Codex P2): another operation's amount or
     // product is not its requirement.
-    const own = scoped && (intent === "PURCHASE" || intent === "REFUND") ? scoped.get(intent) : undefined;
-    const req: ProgressRequest = own ? { ...request, summary: own } : request;
+    // A cancellation and another booking in one request (Codex P2): each reads its own clauses and its own date.
+    const both = intents.includes("CANCEL") && intents.includes("BOOK");
+    const own = scoped && (intent === "PURCHASE" || intent === "REFUND" || (both && (intent === "BOOK" || intent === "CANCEL"))) ? scoped.get(intent) : undefined;
+    const ownDate = own && (intent === "BOOK" || intent === "CANCEL") ? requestDates(own, request.createdAt)[0] : undefined;
+    const req: ProgressRequest = own ? { ...request, summary: own, ...(ownDate ? { preferredDate: ownDate } : {}) } : request;
     // The store may keep the member's own bookings from the AI (own_bookings off): then a booking need is not checked.
     if (options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND") return { state: "UNKNOWN", text: null };
     // Several dates booked or cancelled at once (Codex P2): each date is its own target (a move's other date is its origin).
@@ -373,8 +384,9 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       return ok ? { state: "DONE", text: `已記錄購買 ${(each.length >= qty ? each : total).slice(0, qty).map((r) => `「${r.name}」${money(r.amount)}`).join("、")}` }
         : { state: "PARTIAL", text: `已記錄購買 ${sold}，需求為 ${qty} 份，請核對其餘數量`, evidence: `已記錄購買 ${sold}` };
     }
-    const hit = amounts.length > 1 || (amount === null && !product) ? undefined
-      : purchases.find((r) => (amount === null || r.amount === amount) && (!product || sameProduct(request.summary, r.name)));
+    // One payment, or a purchase's instalments together (Codex P2): a package paid in parts is paid.
+    const fits = (r: (typeof purchases)[number]) => (amount === null || r.amount === amount) && (!product || sameProduct(request.summary, r.name));
+    const hit = amounts.length > 1 || (amount === null && !product) ? undefined : purchases.find(fits) ?? bought.find(fits);
     return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄購買「${hit.name}」${money(hit.amount)}` }
       : { state: "PARTIAL", text: `已記錄購買 ${sold}，${amounts.length === 0 && !product ? "" : "與需求不同，"}請核對是否為顧客要買的項目`, evidence: `已記錄購買 ${sold}` };
   }

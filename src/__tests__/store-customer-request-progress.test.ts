@@ -130,6 +130,15 @@ describe("M3 request progress (four states)", () => {
     expect(done.state).toBe("DONE");
     expect(progressActionLines([done])).toEqual([expect.stringMatching(/^- 系統紀錄｜系統已執行｜退款紀錄｜.*已記錄退款 NT\$1,500$/),
       "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00 已取消 1 筆"]);
+    // A cancellation and another booking asked (Codex P2): each its own operation and its own date.
+    const swap = { summary: "請取消12/10 15:00的預約，另外預約12/12 15:00", preferredDate: "2026-12-10", createdAt: created };
+    expect(requestIntents(swap)).toEqual(["CANCEL", "BOOK"]);
+    const fresh = booking("2026-12-12", "15:00", { createdAt: later(3) });
+    expect(requestProgress(swap, [cancelled, fresh], all).state).toBe("DONE");
+    expect(requestProgress(swap, [cancelled], all)).toMatchObject({ state: "PARTIAL", text: expect.stringMatching(/建立預約系統尚無紀錄/) });
+    expect(requestProgress(swap, [booking("2026-12-10", "15:00", { createdAt: later(-48), changedAt: later(-48) }), fresh], all).state).toBe("PARTIAL");
+    // A cancellation that only mentions its booking stays one operation.
+    expect(requestIntents({ summary: "請取消12/10 15:00的預約，預約編號 A12" })).toEqual(["CANCEL"]);
   });
   it("equal refunds asked twice need two refunds; a partial move is booking evidence only (Codex P2)", () => {
     const two = { summary: "請退款兩筆費用，第一筆 NT$1,500，第二筆 NT$1,500", createdAt: created };
@@ -217,6 +226,11 @@ describe("M3 request progress (four states)", () => {
     const piano = { summary: "請購買2份鋼琴10堂課卡", createdAt: created };
     const receipt = (unit: string, amount: number, h: number) => ({ kind: "PURCHASE" as const, name: "鋼琴10堂課卡", amount, at: later(h), unit });
     expect(requestProgress(piano, [receipt("p1", 6000, 5), receipt("p1", 6000, 6)], all).state).toBe("PARTIAL");
+    // One package paid in instalments is paid (Codex P2); a single receipt still matches a supplementary payment.
+    const one = { summary: "請購買鋼琴10堂課卡 NT$6,200", createdAt: created };
+    expect(requestProgress(one, [receipt("p1", 3000, 5), receipt("p1", 3200, 6)], all).state).toBe("DONE");
+    expect(requestProgress(one, [receipt("p1", 3000, 5)], all).state).toBe("PARTIAL");
+    expect(requestProgress({ summary: "鋼琴10堂課卡付款 NT$3,200", createdAt: created }, [receipt("p1", 3000, 5), receipt("p1", 3200, 6)], all).state).toBe("DONE");
     expect(requestProgress(piano, [receipt("p1", 6000, 5), receipt("p1", 6000, 6), receipt("p2", 12000, 7)], all).state).toBe("DONE");
     expect(requestProgress({ summary: "請購買2份鋼琴10堂課卡 NT$12,000", createdAt: created }, [receipt("p1", 6000, 5), receipt("p1", 6000, 6), receipt("p2", 12000, 7)], all).state).toBe("DONE");
     expect(requestProgress({ summary: "想購買，請門市聯絡", createdAt: created }, [{ kind: "PURCHASE", name: "10堂", amount: 5990, at: later(5) }], all)).toMatchObject({ state: "PARTIAL", text: "已記錄購買 「10堂」NT$5,990，請核對是否為顧客要買的項目" });
