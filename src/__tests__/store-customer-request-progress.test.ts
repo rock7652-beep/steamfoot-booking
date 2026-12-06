@@ -441,6 +441,11 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
     const m4 = { ...m, amount: 4000 };
     expect(requestProgress(priced, [...more, r, { ...r }, m4], all).state).not.toBe("DONE");
     expect(requestProgress(priced, [...more, r, { ...r, amount: 4000 }, m4], all).state).toBe("DONE");
+    // A purchase asked again in another clause (Codex P2): each needs its own sale.
+    const buy = { summary: "請購買一份晨間瑜伽，另外一份晨間瑜伽", createdAt: created };
+    const p = { kind: "PURCHASE", name: "晨間瑜伽", amount: 3000, at: later(2) } as const;
+    expect(requestProgress(buy, [...offered, p], all).state).not.toBe("DONE");
+    expect(requestProgress(buy, [...offered, p, { ...p }], all).state).toBe("DONE");
     // Abbreviated in each clause too (Codex P2): every mention is its own target.
     const short = { ...priced, summary: "請退款一筆瑜伽 NT$3,000，另外一筆瑜伽 NT$4,000，以及一筆肩頸按摩 NT$4,000" };
     expect(requestProgress(short, [...more, r, { ...r }, m4], all).state).not.toBe("DONE");

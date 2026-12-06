@@ -299,9 +299,11 @@ function itemTargets(summary: string, items: string[], amounts: number[], refund
   // Names the request names on their own (「瑜伽和空中瑜伽」 is both; 「空中瑜伽」 alone is one).
   const own = new Set(namesInText(compact(summary), items.map(compact)));
   const longest = items.filter((a) => own.has(compact(a)));
-  if (longest.length < 2) return null;
+  if (!longest.length) return null;
   const clauses = compact(summary).split(PART_SPLIT);
-  return longest.flatMap((item) => {
+  // One item asked again in another clause with its own count is several targets too (「一份晨間瑜伽，另外一份晨間瑜伽」,
+  // Codex P2).
+  const targets = longest.flatMap((item) => {
     const match = (name: string) => compact(name) === compact(item);
     // The clause naming it on its own (Codex P2): 「一份空中瑜伽」 is not where 瑜伽's quantity or price is said.
     const owns = clauses.filter((c) => namesInText(c, longest.map(compact)).includes(compact(item))), own = owns[0] ?? "";
@@ -311,6 +313,7 @@ function itemTargets(summary: string, items: string[], amounts: number[], refund
     if (counted.length > 1) return counted.map((c) => ({ match, price: priced(c), qty: stated(c)! }));
     return [{ match, price: priced(own), qty: quantity(own) }];
   });
+  return targets.length > 1 ? targets : null;
 }
 /** The products a request names one by one (「臉部10次課卡和身體10次課卡」 → two); each part names a product. */
 function productParts(summary: string) {
