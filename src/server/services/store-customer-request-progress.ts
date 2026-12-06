@@ -258,7 +258,7 @@ function sameProduct(summary: string, name: string) {
   const counts = [...asked.matchAll(/\d+(?:堂|次|回|期|個月|週)/g)];
   return counts.length > 0 && counts.every((m) => {
     const end = m.index ?? 0;
-    const qualifier = asked.slice(Math.max(0, end - 4), end).replace(/^.*(?:購買|買|購|續|加|要|想|的|，|,|、|NT\$[\d,]*|元)/, "");
+    const qualifier = asked.slice(Math.max(0, end - 4), end).replace(/^.*(?:購買|買|購|續|加|要|想|的|退款|退費|退|，|,|、|NT\$[\d,]*|元)/, "");
     if (!sold.includes(m[0])) return false;
     // A qualifier after the count is the product's too (「10堂早鳥方案」 is not 「10堂一般方案」, Codex P2): what it names
     // beyond generic product words must be in the sale's name.
@@ -543,7 +543,8 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       // and a refund recorded without what it refunds cannot be confirmed as it.
       // One evidence record per refund (Codex P2): an item and its own amount back a claim together, never another's.
       const each = (list: typeof all) => list.map((r) => `已記錄退款 ${r.name ? `「${r.name}」` : ""}${money(r.amount)}`);
-      const refunds = identified ? all.filter((r) => !!r.name && isItem(r.name)) : all;
+      // Several products named one by one (「10堂課卡和20堂課卡」, Codex P2): each refund is one target's, not all of them.
+      const refunds = identified ? all.filter((r) => !!r.name && (targets ? targets.some((t) => t.match(r.name!)) : isItem(r.name))) : all;
       if (!refunds.length) {
         const other = `已記錄退款 ${all.map((r) => `${r.name ? `「${r.name}」` : ""}${money(r.amount)}`).join("、")}`;
         return { state: "PARTIAL", text: `${other}，無法確認為需求的項目，請核對`, evidence: each(all) };
