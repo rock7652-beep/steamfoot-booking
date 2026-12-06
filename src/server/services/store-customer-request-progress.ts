@@ -329,32 +329,42 @@ export async function readMemberRecords(input: {
     const services = await beautyPrisma.beautyService.findMany({ where: { storeId }, select: { name: true }, take: 200 });
     for (const s of services) out.push({ kind: "SERVICE", name: s.name });
   }
-  // A party is everyone booked in the same group (the member and companions).
-  // Distinct people, not rows (Codex P2): one customer's several services in a group are one person.
+  // A party is everyone booked in the same group at the same start (the member and companions), counted as distinct
+  // people (Codex P2): one customer's sequential services in a group are one person, each at its own time and service.
   const members = appointments.length ? await beautyPrisma.beautyAppointment.findMany({
     where: { storeId, groupId: { in: [...new Set(appointments.map((a) => a.groupId))] }, status: { in: ["RESERVED", "COMPLETED"] } },
-    select: { groupId: true, customerId: true, personName: true }, take: 200 }) : [];
+    select: { groupId: true, startsAt: true, customerId: true, personName: true }, take: 200 }) : [];
+  const slotKey = (groupId: string, startsAt: Date) => `${groupId}|${startsAt.getTime()}`;
   const people = new Map<string, Set<string>>();
-  for (const m of members) people.set(m.groupId, (people.get(m.groupId) ?? new Set()).add(m.customerId ? `c:${m.customerId}` : `n:${m.personName}`));
-  const party = new Map([...people].map(([g, set]) => [g, set.size]));
-  const seenGroups = new Set<string>();
+  for (const m of members) {
+    const key = slotKey(m.groupId, m.startsAt);
+    people.set(key, (people.get(key) ?? new Set()).add(m.customerId ? `c:${m.customerId}` : `n:${m.personName}`));
+  }
+  const seen = new Set<string>();
   for (const a of appointments) {
     const active = ["RESERVED", "COMPLETED"].includes(a.status);
-    // One booking per group (its party size), so a party of two is not counted as four people.
-    if (active && seenGroups.has(a.groupId)) continue;
-    if (active) seenGroups.add(a.groupId);
+    // One record per group, start and service (its party size), so a party of two is not counted as four people.
+    const key = `${slotKey(a.groupId, a.startsAt)}|${a.serviceName}`;
+    if (active && seen.has(key)) continue;
+    if (active) seen.add(key);
     // An appointment records no change time: a cancellation counts by its state now (changedAt null).
-    out.push({ kind: "BOOKING", date: toLocalDateStr(a.startsAt), time: time(a.startsAt), people: active ? party.get(a.groupId) ?? 1 : 1,
+    out.push({ kind: "BOOKING", date: toLocalDateStr(a.startsAt), time: time(a.startsAt), people: active ? people.get(slotKey(a.groupId, a.startsAt))?.size ?? 1 : 1,
       active, cancelled: a.status === "CANCELLED", createdAt: a.createdAt, changedAt: null, service: a.serviceName });
   }
-  if (input.purchases && cards.length) {
+  if (input.purchases) {
+    // Refunds of the member's cards and of their single services (an appointment refund carries no card, Codex P2).
     const refunds = await beautyPrisma.beautyPayment.findMany({
-      where: { storeId, kind: "REFUND", cardId: { in: cards.map((c) => c.id) }, createdAt: { gt: since } },
-      select: { amount: true, createdAt: true }, take: PURCHASE_TAKE,
+      where: { storeId, kind: "REFUND", createdAt: { gt: since }, OR: [...(cards.length ? [{ cardId: { in: cards.map((c) => c.id) } }] : []), { appointmentId: { not: null } }] },
+      select: { amount: true, createdAt: true, cardId: true, appointmentId: true }, orderBy: { createdAt: "asc" }, take: 50,
     });
+    const cardIds = new Set(cards.map((c) => c.id));
+    const appointmentIds = [...new Set(refunds.flatMap((r) => r.appointmentId && !(r.cardId && cardIds.has(r.cardId)) ? [r.appointmentId] : []))];
+    const own = new Set(appointmentIds.length ? (await beautyPrisma.beautyAppointment.findMany({
+      where: { storeId, id: { in: appointmentIds }, OR: [{ customerId }, { customerId: null, group: { customerId } }] }, select: { id: true } })).map((a) => a.id) : []);
     // A card sold after the need was stated, and not closed since (a closed sale no longer stands).
     for (const c of cards) if (c.createdAt > since && !c.closedAt) out.push({ kind: "PURCHASE", name: c.name, amount: c.paid, at: c.createdAt });
-    for (const r of refunds) out.push({ kind: "REFUND", amount: Math.abs(r.amount), at: r.createdAt });
+    for (const r of refunds) if ((r.cardId && cardIds.has(r.cardId)) || (r.appointmentId && own.has(r.appointmentId)))
+      out.push({ kind: "REFUND", amount: Math.abs(r.amount), at: r.createdAt });
   }
   return out;
 }
