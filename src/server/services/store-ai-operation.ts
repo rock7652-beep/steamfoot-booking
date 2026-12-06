@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /**
  * Shared AI store-operation flow (AI 全產業共用 Framework P2): the smart-confirmation state every module's store work
  * uses. A module's tools describe the exact details of the work (booking, date, time, people); the business rules
@@ -6,6 +8,13 @@
  * Smart confirmation: clear and freely reversible work runs directly; work that cannot be undone for free runs only
  * when the customer confirms, in a later message, the very same details that were previewed (within the TTL).
  */
+/** A stable UUID for one confirmed operation (a member action's idempotency key): a retry of the same confirmation never
+ * does the work twice. */
+export function storeAiRequestUuid(...parts: (string | number)[]) {
+  const h = createHash("sha256").update(parts.join("\0")).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${"89ab"[parseInt(h[16], 16) % 4]}${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 export const STORE_AI_CONFIRM_TTL_MS = 30 * 60_000;
 
 /** The exact details shown in a preview; any change needs a new confirmation. */

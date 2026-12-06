@@ -122,3 +122,29 @@ describe("Evidence mapping: an operation named as a relayed need is the relay's 
     expect(() => parse("已將您的卡延期到一月並把退款的需求轉達門市。", [relayed])).toThrow("OPERATION_CLAIM");
   });
 });
+
+describe("Evidence: a disclaimer is not a claim (M2)", () => {
+  it("「不代表這次已安排預約」 passes without a booking result; a real claim still needs one", () => {
+    expect(parse("依過去紀錄，你最常約週日 14:30、2 位。這是過去紀錄，不代表這次已安排預約。", [])).not.toBeNull();
+    expect(parse("這不是說已為您預約，請先確認日期。", [])).not.toBeNull();
+    expect(() => parse("已為您安排 12/13 14:30 的預約。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("過去紀錄只是參考，已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("不是候補而是已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("不代表失敗，但已為您安排 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("這不是候補，是已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+  });
+});
+
+
+describe("Evidence: a booking named as a kind is not a claim (M5 K1)", () => {
+  it("「已預約的話」 passes without a booking result; a done booking still needs one", () => {
+    expect(parse("已預約的話，需在預約開始前至少 12 小時取消，才不會扣堂。", [])).not.toBeNull();
+    expect(parse("已經預約的顧客，開始前 12 小時以上取消不扣堂。", [])).not.toBeNull();
+    expect(() => parse("已為您預約的時段是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已預約的話請準時，另外已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    // A statement about this customer's booking is still a claim, even followed by 「的」 (Codex P2).
+    expect(() => parse("您已預約的時段是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("這次已經預約的是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+  });
+});

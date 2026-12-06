@@ -91,7 +91,7 @@ it("defaults the human handoff to manual resume and validates the idle minutes",
 
 it("a module offers only its own capabilities: unsupported ones are off for the turn, supported ones keep the store's choice", async () => {
   const { storeAiModuleOf, storeAiModuleSettings, STORE_AI_MODULE_CAPABILITIES, AI_BUTLER_CAPABILITIES } = await import("@/lib/ai-butler-settings");
-  expect([storeAiModuleOf("steamfoot"), storeAiModuleOf("course"), storeAiModuleOf("beauty"), storeAiModuleOf("spa"), storeAiModuleOf(null)]).toEqual(["steamfoot", "course", null, null, null]);
+  expect([storeAiModuleOf("steamfoot"), storeAiModuleOf("course"), storeAiModuleOf("beauty"), storeAiModuleOf("spa"), storeAiModuleOf(null)]).toEqual(["steamfoot", "course", "beauty", null, null]);
   const all = { ...defaultAiButlerSettings(), capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, true])) as ReturnType<typeof defaultAiButlerSettings>["capabilities"] };
   const course = storeAiModuleSettings(all, "course");
   expect(Object.entries(course.capabilities).filter(([, on]) => on).map(([k]) => k).sort()).toEqual([...STORE_AI_MODULE_CAPABILITIES.course].sort());

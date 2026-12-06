@@ -32,7 +32,7 @@ export default async function BeautyRemindersPage({searchParams}:{searchParams:P
   const user=await getCurrentUser();
   if(!user||!await checkPermission(user.role,user.staffId,"business_hours.manage"))notFound();
   const {storeId} = await beautyManager("business_hours.manage");
-  const [params,enabled] = await Promise.all([searchParams,hasStoreFeature(storeId,FEATURES.LINE_REMINDER)]);
+  const [params,enabled,storeAi,managerReport] = await Promise.all([searchParams,hasStoreFeature(storeId,FEATURES.LINE_REMINDER),hasStoreFeature(storeId,FEATURES.AI_BUTLER),import("@/server/services/store-manager-report").then(m=>m.storeManagerReportEnabled(storeId)).catch(()=>false)]);
   const view=await resolveStoreViewContextFromCookie(user);
   const readOnly=!!view?.isViewMode||isReadOnlyStoreTarget(user,storeId);
   const active = params.tab === "logs" ? "logs" : params.tab === "manager" ? "manager" : params.tab === "technician" ? "technician" : "customer";
@@ -44,7 +44,7 @@ export default async function BeautyRemindersPage({searchParams}:{searchParams:P
     // Do not call the legacy recipient read: it migrates rows as a side effect.
     const recipients = await prisma.storeLineNotificationRecipient.findMany({where:{storeId},orderBy:[{isActive:"desc"},{createdAt:"asc"}],select:{id:true,displayName:true,roleLabel:true,isActive:true,linkedAt:true,sameDayBookingEnabled:true,preferences:true}});
     const quotaEmail = !readOnly ? await getLineQuotaNotificationSetting() : null;
-    content = <div className="space-y-3">{quotaEmail && <details className="rounded-lg border border-earth-200 bg-white px-4"><summary className="min-h-11 cursor-pointer py-3 text-sm text-primary-700">進階：額度 Email 提醒</summary><LineQuotaEmailSetting key={`quota-email:${storeId}`} initial={quotaEmail} baseHref="/dashboard/beauty/reminders"/></details>}<LineNotificationRecipientsCard storeId={storeId} recipients={recipients} beauty readOnly={readOnly} bindingUnavailable={blocked?"LINE 維持關閉；可儲存通知偏好，目前不建立新綁定或發送。":undefined}/></div>;
+    content = <div className="space-y-3">{quotaEmail && <details className="rounded-lg border border-earth-200 bg-white px-4"><summary className="min-h-11 cursor-pointer py-3 text-sm text-primary-700">進階：額度 Email 提醒</summary><LineQuotaEmailSetting key={`quota-email:${storeId}`} initial={quotaEmail} baseHref="/dashboard/beauty/reminders"/></details>}<LineNotificationRecipientsCard storeId={storeId} recipients={recipients} beauty storeAi={storeAi} managerReport={managerReport} readOnly={readOnly} bindingUnavailable={blocked?"LINE 維持關閉；可儲存通知偏好，目前不建立新綁定或發送。":undefined}/></div>;
   } else if (enabled && active === "technician") {
     const [techDigest,techChange,technicians] = await Promise.all([
       technicianNoticeEnabled(storeId,"TECH_DIGEST"),technicianNoticeEnabled(storeId,"TECH_CHANGE"),

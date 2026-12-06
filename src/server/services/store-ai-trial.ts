@@ -73,6 +73,7 @@ import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from 
 export const STORE_AI_NOTIFICATION_ONLY_MEMBER = "已綁定本店 LINE 通知的會員，但尚未完成會員登入連結：可查詢本人預約與權益，不能代為預約或異動。"
   + "想預約或異動時，沿用對話中已確認的日期、時間與人數，用轉達顧客需求記錄或更新原需求，由門市確認；"
   + "完成登入連結的方法是開啟會員專區用 LINE 登入一次；系統無法自動確認本人時，由門市核對後確認，之後重新開啟即可登入，不需重新註冊。顧客說已試過仍無法登入時，不再重複提供連結。會員：";
+import { storeAiCustomerHabits, storeAiHabitBookingGuard } from "./store-ai-customer-habits";
 import { listStoreAiDeclinedKeys, listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
@@ -259,25 +260,33 @@ export async function runStoreAiTrial(input: {
   }) : null;
   if (verified && memories?.length) await touchStoreAiMemories(storeId, verified.customer.customerId, database).catch(() => undefined);
   const declinedKeys = verified && memories ? await listStoreAiDeclinedKeys(storeId, verified.customer.customerId, database).catch(() => []) : [];
-  const course = aiModule === "course";
-  const tools = [
+  // M2: the member's visit habits come from the store's own booking records (nothing stored, fails closed).
+  // Only where the store lets the AI read the member's own bookings (the same permission as 本人預約).
+  const habits = verified && settings.capabilities.own_bookings ? await storeAiCustomerHabits(storeId, aiModule, verified.customer.customerId, database) : null;
+  const course = aiModule === "course", beauty = aiModule === "beauty";
+  const offered = [
     ...onDemand.tools,
-    ...(course ? storeAiCourseTools(storeId, settings, { database }) : storeAiTools(storeId, settings)),
+    // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
+    ...(course ? storeAiCourseTools(storeId, settings, { database }) : beauty ? [] : storeAiTools(storeId, settings)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
+      : beauty ? (await import("./store-ai-beauty-tools")).storeAiBeautyCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
         session: verified.session, database, notify: verified.notify })) : []),
     ...(input.channelTools ?? []),
     // Booking changes run as the member's own login account. A member known only by the store's LINE
     // notification (no login account yet) is not offered tools that would only refuse (see 對話對象).
-    ...(verified && !course && verified.customer.userId ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
+    ...(verified && aiModule === "steamfoot" && verified.customer.userId ? storeAiBookingTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
       session: verified.session, database, notify: verified.notify }) : []),
     ...(verified && memories ? storeAiMemoryTools({ storeId, customer: verified.customer, session: verified.session, database,
       previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "" }) : []),
   ];
+  // With the member's habits in context, a booking time the member never said is confirmed with them first (M2).
+  const tools = habits ? offered.map((tool) => storeAiHabitBookingGuard(tool, { previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "",
+    customerTexts: [...recent.filter((turn) => turn.speaker === "user").map((turn) => turn.text), message] })) : offered;
   // The current time and everything about this customer are turn-specific: sent after the store's stable knowledge.
   const sources = [...knowledge.sources.map((s) => (s.id === "now" ? { ...s, turnSpecific: true as const } : s)),
     { id: "customer", title: "對話對象", url: "", turnSpecific: true as const,
-    text: verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`)
+    text: verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`) + (habits ? `\n${habits}` : "")
       : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
     // Shown only when there is something remembered (an empty memory costs nothing in the request).
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "", turnSpecific: true as const }] : []),

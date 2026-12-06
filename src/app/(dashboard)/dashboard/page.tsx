@@ -43,7 +43,7 @@ interface TodayBookingRow {
   staffColor: string | null;
 }
 
-export default async function DashboardHomePage() {
+export default async function DashboardHomePage(props?: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const user = await getCurrentUser();
   if (!user) return null;
 
@@ -51,7 +51,9 @@ export default async function DashboardHomePage() {
   if (user.role === "ADMIN" && !activeStoreId && await checkPermission(user.role, user.staffId, "report.read")) {
     return <BrandOverviewContent />;
   }
-  if (activeStoreId && await getStoreIndustryModule(activeStoreId) === "beauty") { const {redirect}=await import("next/navigation"); redirect("/dashboard/beauty"); }
+  if (activeStoreId && await getStoreIndustryModule(activeStoreId) === "beauty") { const {redirect}=await import("next/navigation"); // The LINE daily report's 「查看待辦」 (?notices=open) must still open the reminder panel on the 美業 home.
+    const notices = (await props?.searchParams)?.notices === "open";
+    redirect(notices ? "/dashboard/beauty?notices=open" : "/dashboard/beauty"); }
   if (activeStoreId && await getStoreIndustryModule(activeStoreId) === "course") {
     return <CourseHome user={user} storeId={activeStoreId} />;
   }

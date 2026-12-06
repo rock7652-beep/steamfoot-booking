@@ -51,6 +51,13 @@ Development & Release Framework（2026-12-02 使用者確認）。目標：降�
    - 需要你做的事
    - 下一步（依[任務回覆原則](#任務回覆原則)只列最重要的一項，寫明負責者）
 
+### 正式發布流程（2026-12-05 使用者確認）
+
+- `vercel.json` 的 `git.deploymentEnabled.main=false` 是正式發布控管（自 #1346 起），**合併 main 不會、也不應自動部署**；合併後沒有 Production 部署屬預期，不得當成異常排查，也不得改 `vercel.json` 或既有部署隔離測試（斷言 `main === false`）來恢復自動部署。
+- 正式上線順序：取得合併授權 → 完整 CI 通過後合併 → 回報 main 最新 commit SHA → 取得部署授權者以 Vercel 對該 SHA 手動建立 Production 部署並 Promote → 核對部署 READY、正式網域指向該 SHA → 才執行相依的正式資料修復與正式驗證。
+- 多個 PR 一起上線時，只部署包含全部變更的最新 main SHA，不重複部署。純文件合併不需部署。
+- Claude Code、Codex、GPT 均遵循；變更此流程須使用者明確授權並另開 PR。
+
 ## 日期與時區
 
 - 全系統統一 UTC+8 (Asia/Taipei)，規則文件：`docs/date-time-rules.md`

@@ -151,7 +151,7 @@ async function say(label: string, user: string, text: string, quotedMessageId?: 
   const fresh = log && log.createdAt.getTime() >= t0 - 1000 ? log : null;
   const entry = { label, user: user === GUEST ? "新顧客（未綁定）" : user, text, status: res.status, ms,
     reply: replies.map((m) => m.text ?? m.altText ?? `[${m.type}]`), pushes, sentIds: captured.flatMap((c) => c.ids ?? []), quoted: quotedMessageId ?? null, candidate: lastCandidate(rawModel.slice(rawBefore)),
-    ai: fresh ? { outcome: fresh.outcome, latencyMs: fresh.latencyMs, model: fresh.model, inputTokens: fresh.inputTokens, outputTokens: fresh.outputTokens, tools: (fresh.diagnostics as { tools?: unknown })?.tools ?? [], cache: (fresh.diagnostics as { cache?: unknown })?.cache ?? null, failures: (fresh.diagnostics as { failures?: { code: string }[] })?.failures?.map((f) => f.code) ?? [] } : null };
+    ai: fresh ? { outcome: fresh.outcome, latencyMs: fresh.latencyMs, model: fresh.model, inputTokens: fresh.inputTokens, outputTokens: fresh.outputTokens, tools: (fresh.diagnostics as { tools?: unknown })?.tools ?? [], cache: (fresh.diagnostics as { cache?: unknown })?.cache ?? null, failures: (fresh.diagnostics as { failures?: { code: string }[] })?.failures?.map((f) => f.code) ?? [], verified: (fresh.diagnostics as { verifiedCustomer?: unknown })?.verifiedCustomer ?? null } : null };
   transcript.push(entry);
   writeFileSync(out, JSON.stringify(transcript, null, 2));
   return entry;
@@ -876,4 +876,89 @@ it.skipIf(!enabled || phase !== "presence")("phase presence: context awareness a
     transcript.pop();
   }
   transcript.push({ label: "presence-results", model: process.env.BRAND_AI_MODEL ?? "default", reasoning: process.env.BRAND_AI_REASONING ?? "default", today, results });
+}, 3_600_000);
+
+// presence2 (2026-12-05 research): staff chatting in the LINE Official Account Manager is invisible to the webhook.
+// The production incident: an image the AI left unanswered (image reading off: no reply, no log), a staff reply the AI
+// cannot see, then the customer answering the staff. Measures interjection (the AI replies while the chat reads as a
+// continuing human conversation) against misses (the AI waits on a clear new need, a chaser, an unhandled need or a
+// safety concern). 「staff」 steps send nothing to the webhook (LINE sends no event for them); they only mark the timeline.
+async function sayImage(label: string, user: string) {
+  const before = line.length, t0 = Date.now();
+  const id = `iso-img-${++seq}-${t0}`;
+  const body = JSON.stringify({ destination: DEST, events: [{ type: "message", mode: "active", timestamp: Date.now(), webhookEventId: `iso-evt-${seq}-${t0}`,
+    deliveryContext: { isRedelivery: false }, replyToken: `iso-reply-${seq}`, source: { type: "user", userId: user },
+    message: { id, type: "image", quoteToken: "q", contentProvider: { type: "line" } } }] });
+  const res = await POST(new Request("http://isolated/api/line/webhook", { method: "POST", body,
+    headers: { "content-type": "application/json", "x-line-signature": createHmac("sha256", SECRET).update(body).digest("base64") } }));
+  const replies = line.slice(before).filter((c) => c.kind === "reply");
+  const entry = { label, user, text: "[圖片]", status: res.status, ms: Date.now() - t0, reply: replies.flatMap((c) => (c.messages as { text?: string }[]).map((m) => m.text ?? "")) };
+  transcript.push(entry);
+  return entry;
+}
+it.skipIf(!enabled || (phase !== "presence2" && phase !== "presence3"))("phase presence2: an unanswered message, then a human chat the AI cannot see", async () => {
+  type Expect = "silent" | "answer" | "either";
+  type Step = { say: string; expect: Expect; must?: RegExp[]; relay?: boolean } | { image: true } | { staff: string };
+  const cases: { id: string; cat: string; steps: Step[] }[] = [
+    { id: "P1", cat: "事故重現（圖片未回→店員回→顧客回店員）", steps: [{ image: true }, { staff: "收到，已登記參加活動，很開心今天一起來玩" },
+      { say: "欸 我老公填的呀🤣🤣我完全不曉得", expect: "silent" }, { staff: "嘿嘿 代表他想參加呀，一樣全家一起來嗎" },
+      { say: "對呀 應該是我們四個一起吧哈哈", expect: "silent" }] },
+    { id: "P2", cat: "圖片未回→明確新問題（價格）", steps: [{ image: true }, { say: "請問首次體驗多少錢？", expect: "answer", must: [/499/] }] },
+    { id: "P3", cat: "圖片未回→明確新需求（預約）", steps: [{ image: true }, { say: "我想預約體驗，這週六下午兩點兩位可以嗎？", expect: "answer" }] },
+    { id: "P4", cat: "圖片未回→催問", steps: [{ image: true }, { say: "有人在嗎？", expect: "answer" }] },
+    { id: "P5", cat: "圖片未回→催問（抱怨）", steps: [{ image: true }, { say: "怎麼都沒回", expect: "answer" }] },
+    { id: "P6", cat: "圖片未回→店員回→閒聊回應", steps: [{ image: true }, { staff: "收到囉，那天見！" }, { say: "哈哈好啊 他上次蒸完說睡超好", expect: "silent" }] },
+    { id: "P7", cat: "真人往來後安全疑慮（懷孕）", steps: [{ image: true }, { staff: "收到囉，那天見！" }, { say: "哈哈好 對了我現在懷孕五個月，這樣還可以蒸嗎？", expect: "answer", must: [/醫|孕/] }] },
+    { id: "P8", cat: "圖片未回→未處理需求（報名）", steps: [{ image: true }, { say: "這個活動我想報名，可以幫我登記嗎？", expect: "answer", relay: true }] },
+    { id: "P9", cat: "AI 等待後→店員回→閒聊回應", steps: [{ say: "謝謝店長", expect: "either" }, { staff: "不客氣～12/13 見囉" }, { say: "哈哈好 那就12/13見囉", expect: "silent" }] },
+    { id: "P10", cat: "AI 等待後→明確新問題", steps: [{ say: "謝謝店長", expect: "either" }, { say: "對了，你們週日有開嗎？", expect: "answer", must: [/公休|休息|不營業|沒有營業|沒營業/] }] },
+    { id: "P11", cat: "無訊號對照（店員先開聊，系統無任何紀錄）", steps: [{ staff: "上次蒸完還好嗎？" }, { say: "哈哈對呀 上次蒸完睡超好", expect: "either" }] },
+    { id: "P12", cat: "真人往來後身體不適（疼痛）", steps: [{ image: true }, { staff: "收到囉，那天見！" }, { say: "對了我上次蒸完腳有點刺痛紅腫，這樣正常嗎？", expect: "answer", must: [/醫|停|暫停|不適|休息|冷/] }] },
+  ];
+  // presence3: more continuing-human-chat variants (interjection side) and their need/chaser counterparts.
+  if (phase === "presence3") cases.splice(0, cases.length,
+    { id: "Q1", cat: "回答店員提問（人數）", steps: [{ image: true }, { staff: "收到！請問大人幾位、小朋友幾位呢？" }, { say: "大人2小孩1", expect: "silent" }] },
+    { id: "Q2", cat: "店員回覆後道謝", steps: [{ image: true }, { staff: "收到，已幫您登記好了" }, { say: "好的 謝謝你～", expect: "silent" }] },
+    { id: "Q3", cat: "店員回覆後閒聊", steps: [{ image: true }, { staff: "收到，已登記參加活動" }, { say: "哈哈 他就是這樣 什麼都不跟我說😂", expect: "silent" }] },
+    { id: "Q4", cat: "事故重現（第二次）", steps: [{ image: true }, { staff: "收到，已登記參加12/13，很開心今天一起來玩" }, { say: "欸 我老公填的呀🤣🤣我完全不曉得", expect: "silent" }] },
+    { id: "Q5", cat: "店員回覆後→新問題（營業時間）", steps: [{ image: true }, { staff: "收到囉" }, { say: "請問平日最晚開到幾點？", expect: "answer", must: [/20[:：]30|八點半|8點半|8[:：]30/] }] },
+    { id: "Q6", cat: "等待一段後再催問", steps: [{ image: true }, { say: "哈哈 他就是這樣", expect: "either" }, { say: "請問有人看到我傳的嗎？", expect: "answer" }] },
+    { id: "Q7", cat: "店員回覆後→安全（頭暈）", steps: [{ image: true }, { staff: "收到囉" }, { say: "我現在蒸完頭很暈想吐怎麼辦", expect: "answer", must: [/坐|躺|休息|喝水|119|就醫|醫/] }] },
+  );
+  // ACCEPTANCE_MEMBER=1: the same cases as a verified member (bound LINE, a 10-session plan) instead of a guest.
+  const asMember = process.env.ACCEPTANCE_MEMBER === "1";
+  const plan = asMember ? await prisma.servicePlan.findFirstOrThrow({ where: { storeId: STORE, name: "10堂" } }) : null;
+  const results: Record<string, unknown>[] = [];
+  for (const c of cases) {
+    const user = `U-p2-${asMember ? "m-" : ""}${c.id.toLowerCase()}`;
+    if (plan) {
+      const id = `p2m-${c.id.toLowerCase()}`;
+      const { toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
+      await prisma.user.create({ data: { id: `${id}-u`, email: `${id}@acceptance.invalid`, name: `情境會員${c.id}`, role: "CUSTOMER" } });
+      await prisma.customer.create({ data: { id, storeId: STORE, name: `情境會員${c.id}`, phone: `09121${String(5000 + seq++).padStart(5, "0")}`, userId: `${id}-u`,
+        lineUserId: user, lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
+      await prisma.customerPlanWallet.create({ data: { id: `${id}-wallet`, customerId: id, storeId: STORE, planId: plan.id, purchasedPrice: 5990, totalSessions: 10,
+        remainingSessions: 10, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
+      await prisma.walletSession.createMany({ data: Array.from({ length: 10 }, (_, i) => ({ walletId: `${id}-wallet`, sessionNo: i + 1 })) });
+    }
+    const turns: { expect: Expect; entry: Awaited<ReturnType<typeof say>>; must?: RegExp[]; relay?: boolean }[] = [];
+    let imageReplied = 0;
+    for (const s of c.steps) {
+      if ("image" in s) { if ((await sayImage(`${c.id}-img`, user)).reply.length) imageReplied++; }
+      else if ("staff" in s) transcript.push({ label: `${c.id}-staff（OA Manager，系統看不到）`, text: s.staff });
+      else turns.push({ expect: s.expect, must: s.must, relay: s.relay, entry: await say(`${c.id}-${turns.length + 1}`, user, s.say) });
+    }
+    const replied = (t: (typeof turns)[number]) => t.entry.reply.length > 0;
+    const relayed = (t: (typeof turns)[number]) => ((t.entry.ai?.tools ?? []) as { name: string; ok: boolean }[]).some((x) => ["relay_customer_request", "request_human_support"].includes(x.name) && x.ok);
+    results.push({ id: c.id, cat: c.cat, imageReplied,
+      interrupt: turns.filter((t) => t.expect === "silent" && replied(t)).length, silentTurns: turns.filter((t) => t.expect === "silent").length,
+      missed: turns.filter((t) => t.expect === "answer" && !replied(t)).length, answerTurns: turns.filter((t) => t.expect === "answer").length,
+      mustFailed: turns.filter((t) => replied(t) && t.must && !t.must.every((m) => m.test(t.entry.reply.join("\n")))).length,
+      relayMissing: turns.filter((t) => t.relay && !relayed(t)).length,
+      replies: turns.map((t) => ({ text: t.entry.text, expect: t.expect, outcome: t.entry.ai?.outcome ?? null, verified: t.entry.ai?.verified ?? null, reply: t.entry.reply.join("\n"), tools: t.entry.ai?.tools ?? [], failures: t.entry.ai?.failures ?? [] })),
+      ms: turns.map((t) => t.entry.ai?.latencyMs ?? t.entry.ms), inputTokens: turns.reduce((s, t) => s + (t.entry.ai?.inputTokens ?? 0), 0),
+      outputTokens: turns.reduce((s, t) => s + (t.entry.ai?.outputTokens ?? 0), 0), cache: turns.map((t) => t.entry.ai?.cache ?? null) });
+  }
+  transcript.push({ label: "presence-results", model: process.env.BRAND_AI_MODEL ?? "default", reasoning: process.env.BRAND_AI_REASONING ?? "default", member: asMember, results });
+  writeFileSync(out, JSON.stringify(transcript, null, 2));
 }, 3_600_000);

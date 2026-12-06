@@ -223,6 +223,26 @@ it("describes the booking window with the same rule as the customer booking flow
   expect(await rules({ bookingOpensAt: new Date(Date.now() + 86_400_000) })).toContain("開放前無法自行預約");
 });
 
+it("tells every customer the steamfoot cancel, reschedule and late-cancel rules, worded as the AI acts (M5 K1)", async () => {
+  const transport = reply(answer("好"));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "預約後要取消要多久前說？", recent: [], database: fakeDb().db, env, transport });
+  const text = aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules")!.text;
+  expect(text).toContain("預約開始前 12 小時以上取消，不扣堂");
+  expect(text).toContain("預約開始前 12 小時以上，每筆預約可自行改期 1 次");
+  expect(text).toContain("已改過或開始前 12 小時內要改期，由門市協助");
+  expect(text).toContain("開始前 12 小時內才取消或無法前來：是否扣堂由門市決定");
+  // No stored late-arrival rule: none is stated.
+  expect(text).not.toContain("晚到");
+  const { steamfootChangeRules } = await import("@/server/services/store-ai-knowledge");
+  const caps = defaultAiButlerSettings().capabilities;
+  const late = (policy: "NOTIFY_MANAGER" | "DEDUCT_WITH_MAKEUP" | "DEDUCT_ONLY", noShow = true) =>
+    steamfootChangeRules({ capabilities: { ...caps, no_show_makeup: noShow }, lateCancelPolicy: policy })[2];
+  expect(late("DEDUCT_WITH_MAKEUP")).toContain("扣堂，並發放補課券（7 天內使用；補課預約不再發券）");
+  expect(late("DEDUCT_ONLY")).toContain("扣堂，不發放補課券");
+  // Without the store's 未到 permission the AI hands a late cancel to the store, so that is what it says.
+  expect(late("DEDUCT_WITH_MAKEUP", false)).toContain("是否扣堂由門市決定");
+});
+
 const toolCall = (name: string, args: Record<string, unknown>) => Response.json({
   status: "completed", usage: { input_tokens: 2500, output_tokens: 20 },
   output: [{ type: "function_call", name, arguments: JSON.stringify(args), call_id: "call-1" }],
@@ -296,7 +316,16 @@ it("keeps simulation wording to the trial; the official LINE is real service", a
   const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE");
   expect(trial).toContain("正式服務時會先核對身分");
   expect(line).not.toContain("正式服務時會先核對身分");
-  expect(line).toContain("正式服務，不是試聊或模擬");
+  expect(line).toContain("門市官方 LINE 正式服務，工具會實際查詢與處理");
+  // AI Core phase B: the official LINE neither asks for nor mentions the trial's simulated action.
+  expect(line).not.toContain("simulatedAction");
+  expect(trial).toContain("simulatedAction 標示 human");
+  // The completion rules stay word for word (merging them made the model claim a store-approved change as done:
+  // isolated real-model run 2026-12-05, H2 3/3 OPERATION_CLAIM).
+  for (const text of [trial, line]) expect(text).toContain("沒有工具實際執行成功，不得宣稱已完成操作。");
+  // The staff-only matters stay a rule on the official LINE too; only the trial's label is dropped there.
+  expect(line).toContain("- 退款、金額調整、例外發券、修改權益與客訴，說明由門市人員處理。");
+  expect(line).toContain("只有系統已執行的事實才能說已完成；需求未結案不要說已結案");
   // Details already given in the conversation are reused, in both modes.
   for (const text of [trial, line]) expect(text).toContain("直接使用，只詢問缺少的必要資料");
 });
@@ -610,4 +639,27 @@ it("caches the stable prefix for 12 hours only once the store answers often enou
   await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "體驗多少？", database: db, env, transport, recent: [] });
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "12h" });
+});
+
+it("AI Core phase B: the LINE answer schema has no simulated action; an answer without it parses as none", async () => {
+  const { storeDialogueDomain } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const k = { version: "v", sources, storeName: "暖暖蒸足" };
+  const schemaOf = (channel: "LINE" | "TRIAL") =>
+    (storeDialogueDomain(k, settings, "暖暖蒸足", [], channel).domain.format(sources) as { schema: { properties: object; required: string[] } }).schema;
+  expect(Object.keys(schemaOf("LINE").properties)).not.toContain("simulatedAction");
+  expect(schemaOf("LINE").required).not.toContain("simulatedAction");
+  expect(schemaOf("TRIAL").required).toContain("simulatedAction");
+  const parsed = parseStoreDialogue({ action: "answer", answer: "首次體驗 NT$499。", sourceIds: ["plans"] }, sources, "");
+  expect(parsed).toMatchObject({ simulatedAction: "none" });
+});
+
+it("AI Core phase B: brand-only rules live in the brand AI, not the shared core", async () => {
+  const { AI_CUSTOMER_SERVICE_INSTRUCTIONS } = await import("@/server/services/ai-customer-service-framework");
+  const { BRAND_AI_DIALOGUE_INSTRUCTIONS } = await import("@/server/services/brand-ai-dialogue");
+  const store = (await import("@/server/services/store-ai-dialogue")).storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toContain("官網申請");
+  expect(BRAND_AI_DIALOGUE_INSTRUCTIONS).toContain("官網申請後的服務流程不等於本對話已轉接或安排聯繫");
+  expect(store).not.toContain("官網申請");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("資料不足時誠實說明");
 });

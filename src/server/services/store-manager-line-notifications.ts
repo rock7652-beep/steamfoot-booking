@@ -4,6 +4,7 @@ import { deliverManagerNotification } from "./manager-notification-delivery";
 import { addTaiwanDuration, toLocalDateStr } from "@/lib/date-utils";
 import { providerNotificationLabel } from "@/lib/digital-butler-provider";
 import type { StoreManagerReport } from "./store-manager-report";
+import { dailyTodoLines } from "./daily-todo";
 
 type StoreManagerNotificationEvent =
   | {
@@ -326,9 +327,8 @@ export function buildStoreManagerNotificationMessage(
       const total = event.pendingPaymentCount + event.incompleteServiceCount + waitingSupportCount;
       const lines = ["☀️ 今日待辦", ""];
       if (total === 0) lines.push("目前沒有待辦事項");
-      if (event.pendingPaymentCount > 0) lines.push(`💰 待確認付款：${event.pendingPaymentCount} 筆`);
-      if (event.incompleteServiceCount > 0) lines.push(event.course ? `🔔 昨日待處理出席：${event.incompleteServiceCount} 人次` : `🔔 昨日未完成服務：${event.incompleteServiceCount} 筆`);
-      if (waitingSupportCount > 0) lines.push(`🙋 尚未接手客服：${waitingSupportCount} 位`);
+      lines.push(...dailyTodoLines(event.course ? "course" : "steamfoot",
+        { pendingPayment: event.pendingPaymentCount, incompleteService: event.incompleteServiceCount, waitingSupport: waitingSupportCount }));
       for (const item of (event.waitingSupportDetails ?? []).slice(0, 5)) {
         lines.push(`・${item.name}｜${providerNotificationLabel(item.provider)}｜想找真人客服${item.lastMessageAt ? `｜${item.lastMessageAt.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}` : ""}`);
       }

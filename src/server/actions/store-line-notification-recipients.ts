@@ -227,10 +227,12 @@ export async function setManagerNotificationPreference(id: string, key: string, 
     const { storeId, user } = await requireStoreActor(expectedStoreId);
     z.object({ id: z.string().min(1), key: z.enum(MANAGER_NOTIFICATION_OPTIONS.map(o => o.key) as [string, ...string[]]), enabled: z.boolean() }).parse({ id, key, enabled });
     const industry = enabled ? await getStoreIndustryModule(storeId) : null;
-    if (industry === "course" && !managerNotificationOptions(true).some(option => option.key === key)) {
+    if (industry === "course" && !managerNotificationOptions(true, false, true).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入課程流程");
     }
-    if (industry === "beauty" && !managerNotificationOptions(false,true).some(option => option.key === key)) {
+    // 美業 offers human-support / customer-request notices only where the store has the store AI (their only source);
+    // AI 數位店長日報 is checked below with every other module's (storeManagerReportEnabled).
+    if (industry === "beauty" && !managerNotificationOptions(false, true, key === "managerReport", key === "support" && await (await import("@/lib/feature-gate")).hasStoreFeature(storeId, FEATURES.AI_BUTLER)).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入美業流程");
     }
     // AI 數位店長日報 is authorised by the person who turns it on: its content follows that person's identity and

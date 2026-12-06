@@ -346,7 +346,7 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
   for (let n = 0; n < 5; n++) await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-course"),
     member: { customerId: "mem-a", userId: "mem-u", name: "陳小美" }, category: "SPECIAL_REQUEST", summary: `需求${n}：${"希望門市協助安排靠窗位置與較安靜的時段".repeat(9)}`.slice(0, 200), notify: notify as never });
   const memoryAt = new Date();
-  await prisma.storeAiCustomerMemory.createMany({ data: ["preferred_time", "party_size", "preferred_name", "communication"].map((key) => ({
+  await prisma.storeAiCustomerMemory.createMany({ data: ["preferred_name", "communication"].map((key) => ({
     storeId: STORE, customerId: "mem-a", key, value: "平日晚上七點後與家人一起前來".repeat(5).slice(0, 20), sourceTurnAt: memoryAt, lastUsedAt: memoryAt,
     expiresAt: new Date(Date.now() + 86_400_000) })) });
   for (let n = 0; n < 3; n++) await send("U-course", `第${n}題：${"想了解團體課程的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
@@ -660,4 +660,55 @@ it.skipIf(!enabled)("P2-2: a confirmation after the consequence changed needs a 
   expect(await send("U-course", "確定，預約", again)).toBe("REPLIED");
   expect(outputs(again)[0]).toMatchObject({ executed: true });
   expect(await coursePrisma.courseBooking.count({ where: { sessionId, status: "RESERVED" } })).toBe(1);
+});
+
+// P3-2: the course store's AI 數位店長日報 reads its numbers from the course home's own SQL on the real schema.
+it.skipIf(!enabled)("the course report counts yesterday's attendance, today's classes and expiring cards from course data", async () => {
+  await seed();
+  const today = toLocalDateStr(), yesterday = addTaiwanDuration(today, -1, "DAY");
+  const past = await courseSession(STORE, { name: "昨日瑜伽", time: "10:00", date: yesterday });
+  await book(past, "mem-a", "card-a");
+  await book(past, "mem-b", "card-b");
+  await coursePrisma.courseBooking.updateMany({ where: { sessionId: past, customerId: "mem-a" }, data: { status: "ATTENDED" } as never });
+  const now1 = await courseSession(STORE, { name: "今日伸展", time: "20:00", date: today });
+  await book(now1, "mem-a", "card-a");
+  await courseSession(STORE, { name: "今日停課", time: "21:00", date: today, cancelled: true });
+  await courseSession(OTHER, { name: "別店今日課", time: "20:00", date: today });
+  // card-b (remaining 12) expires within 14 days; card-a (60 days) does not.
+  await coursePrisma.coursePointCard.update({ where: { id: "card-b" }, data: { expiresAt: at(addTaiwanDuration(today, 5, "DAY"), "23:59") } });
+  const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const report = await buildStoreManagerReport(STORE, new Date());
+  expect(report).toMatchObject({ module: "course", yesterday: { revenue: 0, visits: 1 }, today: { sessions: 1, bookings: 1 },
+    expiringPlans: { count: 1, days: 14 } });
+  const lines = formatStoreManagerReport(report, { revenue: true, bookings: true, plans: true, ai: true, payments: true });
+  expect(lines).toEqual(expect.arrayContaining(["營收 NT$0｜出席 1 人次", "課堂 1 堂・預約 1 人", "・1 位會員方案 14 天內到期"]));
+  expect(lines.join("\n")).not.toMatch(/暫時無法取得|空檔|公休/);
+});
+
+it.skipIf(!enabled)("M2: a verified member's past classes are read live as facts, this member and store only; a stranger gets none", async () => {
+  await seed();
+  const past = (days: number, time: string, name: string, opts: { storeId?: string; customerId?: string; status?: string; cancelled?: boolean } = {}) =>
+    courseSession(opts.storeId ?? STORE, { name, time, date: addTaiwanDuration(toLocalDateStr(), -days, "DAY"), cancelled: opts.cancelled }).then((sessionId) =>
+      coursePrisma.courseBooking.create({ data: { id: `b-${++seq}`, storeId: opts.storeId ?? STORE, sessionId, customerId: opts.customerId ?? "mem-a", cardId: null,
+        operatorUserId: "owner-u", operatorName: "店長", customerName: "學員", pointCost: 1, requestKey: `b-${seq}`, status: opts.status ?? "ATTENDED" } as never }));
+  for (const days of [7, 14, 21]) await past(days, "19:00", "肌力循環");
+  await past(10, "09:00", "晨間瑜伽", { status: "CHECKED_IN" });
+  // Not visits: a cancelled booking, a no-show, a stopped class, older than 180 days, another member, another store.
+  await past(28, "09:00", "晨間瑜伽", { status: "CANCELLED" });
+  await past(35, "09:00", "晨間瑜伽", { status: "NO_SHOW" });
+  await past(42, "09:00", "晨間瑜伽", { cancelled: true });
+  await past(200, "09:00", "晨間瑜伽");
+  await past(49, "09:00", "晨間瑜伽", { customerId: "mem-b" });
+  await prisma.customer.create({ data: { id: "mem-x", storeId: OTHER, name: "陳小美", phone: "0900000002" } });
+  await past(56, "09:00", "別店的課", { storeId: OTHER, customerId: "mem-x" });
+  let transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
+  expect(await send("U-course", "幫我約老時間", transport)).toBe("REPLIED");
+  const text = JSON.stringify(body(transport));
+  expect(text).toMatch(/本店預約紀錄（過去事實）：近 180 天到店 4 次，最近一次 \d\d\/\d\d（週.）19:00；常見時段：週. 19:00 ×3；課程：肌力循環 ×3。/);
+  expect(text).toContain("不能當成這次已指定的日期、時段、人數、項目或人員，也不能據此直接預約");
+  expect(text).not.toMatch(/別店的課|×4|×5/);
+  // A stranger on the store's LINE gets no member history.
+  transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
+  await send("U-stranger", "幫我約老時間", transport);
+  expect(JSON.stringify(body(transport))).not.toContain("本店預約紀錄");
 });

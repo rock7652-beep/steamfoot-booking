@@ -6,6 +6,7 @@ import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY } from "@/server/services/human-sup
 import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-notifications";
 import {recordDigitalManagerNotice} from "@/server/services/digital-manager-notices";
 import type { ReportTodo } from "@/server/services/store-manager-report";
+import { dailyDigestEventKey, dailyTodoCounts } from "@/server/services/daily-todo";
 
 export interface DailyActionDigestResult {
   storesScanned: number;
@@ -67,18 +68,19 @@ async function todoDetails(storeId: string, now: Date): Promise<Pick<ReportTodo,
  * the store sends one; it never stops the to-do digest, which still reaches everyone the report did not carry it to.
  * A failed send is retried once: the per-recipient log only resends the recipients that failed, with LINE's retry key.
  */
-async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date, todo: ReportTodo):
+export async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date, todo: ReportTodo,
+  /** 蒸足 lists who the to-dos are from its own records; other modules give the counts only. */ details = !todo.course):
   Promise<{ failed: boolean; eventKey: string | null }> {
   const eventKey = `store-manager-report:${storeId}:${today}`;
   try {
     const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
     if (!(await storeManagerReportEnabled(storeId))) return { failed: false, eventKey: null };
     // Who the to-dos are: a failed read keeps the digest's counts (the report then lists them by number).
-    const details = todo.course ? {} : await todoDetails(storeId, now).catch((error) => {
+    const listed = !details ? {} : await todoDetails(storeId, now).catch((error) => {
       console.error("[DailyActionDigest] to-do details unavailable", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
       return {};
     });
-    const report = await buildStoreManagerReport(storeId, now, undefined, { ...todo, ...details });
+    const report = await buildStoreManagerReport(storeId, now, undefined, { ...todo, ...listed });
     const failed = (d: Awaited<ReturnType<typeof notifyStoreManagerOnLine>>) => d.status === "failed" || (d.status === "sent" && d.failedCount > 0);
     // The per-recipient log (store, recipient, eventKey) keeps a re-run from sending the same day's report twice.
     let delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey, storeId, storeSlug, report });
@@ -112,16 +114,13 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
   };
 
   for (const store of stores) {
-    const eventKey = `daily-action-digest:${store.id}:${todayTW}`;
+    const todoModule = store.industryModule === "COURSE" ? "course" as const : "steamfoot" as const;
+    const eventKey = dailyDigestEventKey(todoModule, store.id, todayTW);
     let claimId: string | null = null;
 
     try {
-      const courseTodos = store.industryModule === "COURSE"
-        ? await (await import("@/server/queries/course-manager-todos")).getCourseManagerTodoCounts(store.id, now)
-        : null;
-      const [pendingPaymentCount, incompleteServiceCount, waitingSupportCount, waitingSupportLeads] = await Promise.all([
-        courseTodos ? Promise.resolve(courseTodos.pendingPaymentCount) : prisma.transaction.count({ where: pendingPaymentWhere(store.id) }),
-        courseTodos ? Promise.resolve(courseTodos.incompleteServiceCount) : countYesterdayIncompleteServices(store.id, now),
+      const [counts, waitingSupportCount, waitingSupportLeads] = await Promise.all([
+        dailyTodoCounts(todoModule, store.id, now),
         prisma.digitalButlerLead.count({
           where: {
             storeId: store.id,
@@ -141,6 +140,7 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         }),
       ]);
 
+      const { pendingPayment: pendingPaymentCount, incompleteService: incompleteServiceCount } = counts;
       // AI 數位店長日報: its own notification and preference (default off), sent every day to recipients who turned it
       // on, independent of whether there are to-dos. A failure here never blocks the to-do digest.
       const waitingSupportDetails = waitingSupportLeads.map((lead) => ({ name: lead.customerDisplayName ?? lead.customerReference ?? "未辨識顧客", provider: lead.conversation.provider, lastMessageAt: lead.lastMessageAt }));

@@ -8,7 +8,7 @@ import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
-import { readStoreAiModule, resolveStoreAiLineMember } from "./store-ai-module";
+import { readStoreAiModule, resolveStoreAiLineMember, storeAiModuleServing } from "./store-ai-module";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
@@ -49,8 +49,12 @@ export function storeAiLineDailyLimit(env: BrandAiEnv) {
   return value && /^[1-9]\d{0,4}$/.test(value) ? Number(value) : 300;
 }
 
-/** held: this customer's messages while a person held the conversation (the AI did not answer them). */
-type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number; held?: HeldMessage[] };
+/**
+ * held: this customer's messages while a person held the conversation (the AI did not answer them).
+ * unanswered: this customer's messages since the AI's last reply that the AI did not reply to (it waited, or an image it
+ * did not read); a system fact the context source tells the AI, never a reason on its own to stay silent.
+ */
+type State = { recent: TrialTurn[]; session: StoreAiSession; turns: number; lastCustomerAt?: number; held?: HeldMessage[]; unanswered?: HeldMessage[] };
 
 /** Per store and LINE user, keyed with that store's own channel secret; the userId is never stored. */
 export function storeAiScopeKey(storeId: string, lineUserId: string) {
@@ -64,7 +68,8 @@ export async function storeAiLineGate(storeId: string, env: BrandAiEnv, database
   if (env.BRAND_AI_ENABLED !== "1" || !env.OPENAI_API_KEY?.trim()) return null;
   if (isSystemLineDeliveryPaused() || isPreviewExternalIntegrationBlocked()) return null;
   if (!(await hasStoreFeature(storeId, FEATURES.AI_BUTLER))) return null;
-  if (!(await readStoreAiModule(storeId))) return null;
+  const aiModuleOfStore = await readStoreAiModule(storeId);
+  if (!aiModuleOfStore || !(await storeAiModuleServing(storeId, aiModuleOfStore))) return null;
   const { settings } = await readAiButlerSettings(storeId, database);
   if (!settings.enabled) return null;
   const today = toLocalDateStr();
@@ -178,8 +183,9 @@ export async function handleStoreAiLineText(input: {
   const imageDaily = aiOperatingPolicy(env).imageDaily;
   // This turn's image kind, known once the image is read (before the model answers).
   let imageKind: CustomerImageKind = "UNREADABLE";
-  // HQ can turn image reading off (a limit of 0): the image is left to the existing behaviour (no reply).
-  if (input.image && (imageDaily.customer === 0 || imageDaily.store === 0)) return "NOT_SERVING";
+  // HQ can turn image reading off (a limit of 0): the image is left to the existing behaviour (no reply); the AI only
+  // remembers that it did not answer it (below).
+  const imageOff = Boolean(input.image && (imageDaily.customer === 0 || imageDaily.store === 0));
   if (input.sourceType !== "user") return "NOT_SERVING";
   if (!text || text.length > 500 || !webhookEventId || webhookEventId.length > 200) return "NOT_SERVING";
   const settings = await storeAiLineGate(storeId, env, database);
@@ -205,6 +211,18 @@ export async function handleStoreAiLineText(input: {
   if (await humanSupportHold(storeId, lineUserId, settings.humanHandoff, state.lastCustomerAt ?? null, database)) {
     await keepWithHuman();
     return "HUMAN_HANDOFF";
+  }
+  if (imageOff) {
+    // Image reading off (checked after the human hold, which keeps the image as held): not read, not answered. Only the
+    // fact that the AI did not reply is kept (no content), so its next turn knows it.
+    const next: State = { ...state, unanswered: addHeld(state.unanswered, "（傳來一張圖片，你沒有讀取）") };
+    const expiresAt = new Date(Math.max(Date.now() + STATE_TTL_MS, live?.expiresAt.getTime() ?? 0));
+    await database.storeAiConversation.upsert({
+      where: { scopeKey },
+      create: { scopeKey, storeId, state: next, expiresAt },
+      update: { state: next, expiresAt, revision: { increment: 1 } },
+    }).catch(() => undefined);
+    return "NOT_SERVING";
   }
 
   const store = await database.store.findUnique({ where: { id: storeId }, select: { slug: true } });
@@ -236,9 +254,9 @@ export async function handleStoreAiLineText(input: {
     run: async () => {
       const outcome = await handoff({ storeId, provider: "LINE", channelAccountId: channel.channelAccountId, senderId: lineUserId,
         messageId: channel.messageId, occurredAt: channel.occurredAt, text, webhookEventId });
-      // A course store without the online support desk: the request still reaches a person, as a customer need in the
-      // course reminder center plus the manager's LINE notice (the AI keeps serving meanwhile).
-      if (outcome === "NO_SUPPORT_CHANNEL" && aiModule === "course") {
+      // A course or 美業 store without the online support desk: the request still reaches a person, as a customer need in the
+      // module's reminder center plus the manager's LINE notice (the AI keeps serving meanwhile).
+      if (outcome === "NO_SUPPORT_CHANNEL" && aiModule !== "steamfoot") {
         const relayed = await relayCustomerRequest({ storeId, storeSlug: store.slug, lineUserId, ...requester, category: "OTHER",
           summary: `顧客希望由門市人員聯繫：${(input.image ? "（傳來一張圖片）" : text).slice(0, 150)}`, preferredDate: null, people: null,
           updatesRequestId: null, database, notify: input.notify }).catch(() => null);
@@ -267,10 +285,11 @@ export async function handleStoreAiLineText(input: {
   // clues (a quote of another message, messages kept while a person held the conversation, back-office actions).
   // Each read fails closed: on any error that item is simply not told.
   const heldMessages = keepHeld(state.held);
+  const unanswered = keepHeld(state.unanswered);
   const contextSources = conversationContextSources({
     quoted: channel?.quotedMessageId ? await quotedMessageSource(storeId, channel.quotedMessageId, database).catch(() => null) : null,
     supportEndedMinutesAgo: await minutesSinceSupportEnded(storeId, lineUserId, database).catch(() => null),
-    held: heldMessages, storeActions: storeActions.length > 0,
+    held: heldMessages, storeActions: storeActions.length > 0, unanswered,
   });
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
@@ -355,7 +374,9 @@ export async function handleStoreAiLineText(input: {
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
       customerLimit: { key: scopeKey, ...aiOperatingPolicy(env).customerHourly },
       ...(prepare ? { prepare, imageLimit: imageDaily } : {}),
-      unverifiedNote: aiModule === "course"
+      unverifiedNote: aiModule === "beauty"
+        ? "尚未連結本店會員的 LINE 顧客：可一般諮詢服務項目、價格、技師與預約規則；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢可預約時間、自己的預約與方案（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。"
+        : aiModule === "course"
         ? "尚未連結本店會員的 LINE 顧客：可一般諮詢課程、課表與方案；既有會員可由會員專區驗證 LINE 並連結本店會員後查詢自己的課程預約與剩餘堂數（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。"
         : "尚未連結本店會員的 LINE 顧客：可一般諮詢；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢與處理預約（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。",
       ...(customer ? { customer: {
@@ -429,6 +450,8 @@ export async function handleStoreAiLineText(input: {
       // Messages kept while a person held the conversation stay known until the AI has replied after the return; the row
       // lives as long as the newest one (each message is still dropped after its own 12 hours, Codex P2).
       ...(waited && heldMessages.length ? { held: heldMessages } : {}),
+      // What the AI has not replied to since its last reply: kept after a wait, cleared once it replies.
+      ...(waited ? { unanswered: addHeld(unanswered, image ? customerImageTurnText(imageKind) : text) } : {}),
     };
     const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
     if (!live) {

@@ -141,7 +141,7 @@ export function storeAiCustomerTools(input: {
             selfCancelAllowed: decision.withinSelfCancel,
             // The customer's own reschedule allowance (a partial move counts as one).
             customerRescheduleAvailable: b.customerRescheduleCount < CUSTOMER_RESCHEDULE_LIMIT };
-        }), rescheduleRule: `每筆預約可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者改時段），之後由門市協助`, selfCancelRule: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時以上可取消且不扣堂` }) };
+        }), rescheduleRule: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時以上，每筆預約可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者改時段）；已改過或開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內要改期，由門市協助`, selfCancelRule: `開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時以上可取消且不扣堂` }) };
       },
     });
   }
