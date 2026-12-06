@@ -23,6 +23,15 @@ describe("M3 request intent and details", () => {
     expect(requestIntent({ summary: "課卡延期" })).toBeNull(); // a plan extension: the store-action evidence handles it
     expect(requestIntent({ summary: "詢問六色汗案例" })).toBeNull();
   });
+  it("keeps a cancellation a refund request explicitly asks for", () => {
+    const ask = { category: "REFUND_OR_COMPLAINT", summary: "請取消12/10 15:00的預約，並退款 NT$3,000", preferredDate: "2026-12-10", createdAt: created };
+    expect(requestIntents(ask)).toEqual(["REFUND", "CANCEL"]);
+    // A complaint mentioning its cancelled booking asks for the refund only.
+    expect(requestIntents({ category: "REFUND_OR_COMPLAINT", summary: "12/10的預約被取消了，請退款" })).toEqual(["REFUND"]);
+    const refund = { kind: "REFUND", amount: 3000, at: later(2) } as const;
+    expect(requestProgress(ask, [booking("2026-12-10", "15:00"), refund], all).state).not.toBe("DONE");
+    expect(requestProgress(ask, [booking("2026-12-10", "15:00", { active: false, cancelled: true, changedAt: later(2) }), refund], all).state).toBe("DONE");
+  });
   it("reads one time, one amount and the other dates; several are ambiguous", () => {
     expect(requestTime("想預約 12/4 15:00")).toBe("15:00");
     expect(requestTime("下午3點")).toBe("15:00");

@@ -70,8 +70,12 @@ export function requestIntents(request: Pick<ProgressRequest, "category" | "summ
   // 延期 of a plan (課卡延期) is handled by the store-action evidence; a booking is not a plan.
   if (/延期|延長|展延/.test(text) && !/預約|時段/.test(text)) return [];
   const notBooking = NOT_A_BOOKING.has(request.category ?? "");
+  // A refund or complaint mentions its booking (「預約被取消了，請退款」), but one that explicitly asks to cancel or move a
+  // booking too (「請取消12/10的預約，並退款」, Codex P2) asks for that operation as well.
+  const asked = (intent: RequestIntent) => request.category === "REFUND_OR_COMPLAINT"
+    && (intent === "CANCEL" ? EXPLICIT_CANCEL : intent === "RESCHEDULE" ? EXPLICIT_RESCHEDULE : null)?.test(text);
   const found = INTENTS.filter(([intent, pattern]) => pattern.test(text)
-    && !(notBooking && (intent === "BOOK" || intent === "RESCHEDULE" || intent === "CANCEL"))).map(([intent]) => intent);
+    && !(notBooking && (intent === "BOOK" || intent === "RESCHEDULE" || intent === "CANCEL") && !asked(intent))).map(([intent]) => intent);
   // A booking asked in its own clause with its own date (「取消12/10的預約，另外預約12/12 15:00」, Codex P2) is another
   // operation; a cancellation that merely mentions its booking is not.
   const ownBooking = found.includes("CANCEL") && text.split(CLAUSE).some((c) => {
@@ -80,6 +84,8 @@ export function requestIntents(request: Pick<ProgressRequest, "category" | "summ
   });
   return found.filter((i) => !(i === "BOOK" && (found.includes("RESCHEDULE") || (found.includes("CANCEL") && !ownBooking))) && !(i === "CANCEL" && found.includes("RESCHEDULE")));
 }
+const EXPLICIT_CANCEL = /(?:請|要|想|幫我|麻煩|需要|希望)\s*(?:幫忙)?\s*取消/;
+const EXPLICIT_RESCHEDULE = /(?:請|要|想|幫我|麻煩|需要|希望)\s*(?:幫忙)?\s*(?:改期|改到|改成|改約|換到|換成|挪到|更改|調整)/;
 /** Where one operation's words end and another's begin (「，並」「另外」…). */
 const CLAUSE = /[，,；;。]|並且|並|另外|還有|以及|同時/;
 
