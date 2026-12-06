@@ -257,7 +257,7 @@ it("gives the store's own map link and purchase page, never its transfer account
   const account = "00012345678901";
   const sold = await knowledgeOf({ mapUrl: " https://maps.app.goo.gl/abc ", bankAccountNumber: account, slug: "warm" });
   expect(all(sold)).toContain("地圖：https://maps.app.goo.gl/abc");
-  expect(all(sold)).toContain("購買方案（頁面上有方案價格與付款方式）：https://www.example.test/s/warm/liff/wallets/shop");
+  expect(all(sold)).toContain("購買方案（頁面上有方案價格；選好方案後會顯示付款方式與匯款帳號）：https://www.example.test/s/warm/liff/wallets/shop");
   expect(all(sold)).not.toContain(account);
   // No transfer account, no plan for sale, or no store link: no purchase entry. A non-https map link is not offered.
   expect(all(await knowledgeOf({ slug: "warm" }))).not.toContain("購買方案");
