@@ -254,10 +254,17 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
             // that price, as many as its own count (「兩筆臉部護理和一筆肩頸按摩」 is three).
             const price = [...part.matchAll(AMOUNT)].map((m) => m[0]).join(" ");
             // The first standalone mention of each item: a shorter name inside a longer one is not its mention.
-            const items = [...new Map(standaloneNames(part, known).sort((a, b) => a.from - b.from).reverse().map((a) => [a.n, { n: a.n, at: a.from }])).values()]
-              .sort((a, b) => a.at - b.at);
             // A count right after a name is that item's own (「臉部護理兩筆和肩頸按摩一筆」, Codex P2); else it precedes it.
             const AFTER = /^\s*(\d+|[一兩二三四五六七八九十])\s*筆/;
+            // An item named again with its own count is another refund (「一筆晨間瑜伽和一筆晨間瑜伽」, Codex P2); a mention
+            // again without one is the same refund.
+            const items = standaloneNames(part, known).sort((a, b) => a.from - b.from).map((a) => ({ n: a.n, at: a.from }))
+              .filter(({ n, at }, k, all) => {
+                const prev = all.slice(0, k).reverse().find((b) => b.n === n);
+                if (!prev) return true;
+                const gap = part.slice(all[k - 1].at + all[k - 1].n.length, at);
+                return /(\d+|[一兩二三四五六七八九十])\s*筆/.test(gap) || AFTER.test(part.slice(at + n.length));
+              });
             const postfix = items.some(({ n, at }) => AFTER.test(part.slice(at + n.length)));
             if (items.length > 1) return items.flatMap(({ n, at }, k) => {
               const direct = postfix ? part.slice(at + n.length).match(AFTER) : null;
