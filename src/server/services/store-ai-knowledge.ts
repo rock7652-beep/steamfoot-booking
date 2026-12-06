@@ -180,7 +180,7 @@ export function steamfootChangeRules(settings: Pick<AiButlerSettings, "capabilit
     : policy === "DEDUCT_ONLY" ? "依門市規則扣堂，不發放補課券" : "是否扣堂由門市決定";
   return [
     `預約開始前 ${hours} 小時以上取消，不扣堂。`,
-    `每筆預約可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者改時段），之後由門市協助。`,
+    `預約開始前 ${hours} 小時以上，每筆預約可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者改時段）；已改過或開始前 ${hours} 小時內要改期，由門市協助。`,
     `開始前 ${hours} 小時內才取消或無法前來：${late}。`,
   ];
 }
