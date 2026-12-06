@@ -255,6 +255,15 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("已為您退款臉部護理和肩頸按摩，共兩筆，各 NT$3,000。", [sharedRefunds])).not.toBeNull();
     // Packages named per item are still packages (Codex P2).
     expect(() => parse("已為您退款臉部護理10次課卡和肩頸按摩10次課卡，各 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
+    // Evidence order never strips a service out of a known package name (Codex P2).
+    const svcOnly = requestProgress({ summary: "請退款臉部護理 NT$1,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "REFUND", amount: 1000, at: after, name: "臉部護理" }], { purchases: true });
+    const cardOnly = requestProgress({ summary: "請退款臉部護理10次課卡 NT$3,000", createdAt: at },
+      [{ kind: "REFUND", amount: 3000, at: after, name: "臉部護理10次課卡" }], { purchases: true });
+    expect([svcOnly.state, cardOnly.state]).toEqual(["DONE", "DONE"]);
+    for (const order of [[svcOnly, cardOnly], [cardOnly, svcOnly]]) {
+      expect(parse("已為您退款臉部護理10次課卡 NT$3,000。", [{ ...progress, text: progressActionLines(order).join("\n") }])).not.toBeNull();
+    }
     expect(shared.state).toBe("DONE");
     const sharedTwo = requestProgress({ summary: "請退款臉部護理和肩頸按摩，各兩筆 NT$3,000", createdAt: at },
       [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },

@@ -250,6 +250,12 @@ function sameProduct(summary: string, name: string) {
     const end = m.index ?? 0;
     const qualifier = asked.slice(Math.max(0, end - 4), end).replace(/^.*(?:購買|買|購|續|加|要|想|的|，|,|、|NT\$[\d,]*|元)/, "");
     if (!sold.includes(m[0])) return false;
+    // A qualifier after the count is the product's too (「10堂早鳥方案」 is not 「10堂一般方案」, Codex P2): what it names
+    // beyond generic product words must be in the sale's name.
+    const after = (asked.slice(end + m[0].length).match(/^\p{Script=Han}+/u)?.[0] ?? "")
+      .replace(/(?:謝謝|感謝|麻煩|嗎|喔|哦|唷|呢|吧|啊|呀|囉|了)+$/u, "")
+      .replace(/課卡|課程|堂課|套票|票券|方案|會員|課|卡|的/g, "");
+    if (after && !sold.includes(after)) return false;
     if (!qualifier) return true;
     // The qualifier's part the sale names, extended back as far as the sale's name goes, must start a name.
     const own = [...Array(qualifier.length - 1).keys()].map((i) => qualifier.length - i).find((n) => sold.includes(qualifier.slice(-n)));

@@ -515,6 +515,16 @@ describe("Purchases and refunds: an overlapping shorter name is not the item (Co
       [{ kind: "REFUND", name: "瑜伽10堂課卡", amount: 3000, at: after }], { purchases: true }).state).not.toBe("DONE");
     expect(requestProgress({ summary: "請退款空中瑜伽10堂課卡 NT$3,000", createdAt: at },
       [{ kind: "REFUND", name: "空中瑜伽10堂課卡", amount: 3000, at: after }], { purchases: true }).state).toBe("DONE");
+    // A qualifier after the count is the product's too (Codex P2): 「早鳥方案」 is not 「一般方案」.
+    for (const kind of ["PURCHASE", "REFUND"] as const) {
+      const verb = kind === "PURCHASE" ? "購買" : "退款";
+      expect(requestProgress({ summary: `請${verb}瑜伽10堂早鳥方案 NT$3,000`, createdAt: at },
+        [{ kind, name: "瑜伽10堂一般方案", amount: 3000, at: after }], { purchases: true }).state).not.toBe("DONE");
+      expect(requestProgress({ summary: `請${verb}瑜伽10堂早鳥方案 NT$3,000`, createdAt: at },
+        [{ kind, name: "瑜伽10堂早鳥方案", amount: 3000, at: after }], { purchases: true }).state).toBe("DONE");
+      expect(requestProgress({ summary: `請${verb}瑜伽10堂方案 NT$3,000`, createdAt: at },
+        [{ kind, name: "瑜伽10堂早鳥方案", amount: 3000, at: after }], { purchases: true }).state).toBe("DONE");
+    }
     // A name longer than the qualifier window and one after a pronoun still match.
     expect(requestProgress({ summary: "請購買深層保濕臉部10次 NT$6,200", createdAt: at },
       [{ kind: "PURCHASE", name: "深層保濕臉部10次卡", amount: 6200, at: after }], { purchases: true }).state).toBe("DONE");

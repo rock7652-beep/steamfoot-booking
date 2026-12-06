@@ -179,7 +179,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
   const evidence = actionEvidence(sources, catalog);
   // Every class or service the evidence or the store's list names, booked or not: a claim naming one is matched by it
   // (Codex P2), so a service no executed record names is never backed.
-  const known = [...new Set([...evidence.flatMap((e) => [...e.services, ...e.unbooked]), ...catalog])];
+  // Longest first (Codex P2): a service inside a package name (「臉部護理」 in 「臉部護理10次課卡」) is never stripped before it.
+  const known = [...new Set([...evidence.flatMap((e) => [...e.services, ...e.unbooked]), ...catalog])].sort((a, b) => b.length - a.length);
   const clauses = text.split(/(?<=[。！？!?\n，；;]|,(?!\d))/);
   for (const [c, clause] of clauses.entries()) {
     const claims = [...clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))];
