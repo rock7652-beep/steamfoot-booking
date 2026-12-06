@@ -104,7 +104,7 @@ async function seed(opts: { memberEnabled?: boolean } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
   for (const table of ["CourseBooking", "CourseCardMember", "CoursePointCard", "CoursePointPlan", "CourseSession", "CourseTemplate", "CourseRoom", "CourseBookingRule",
-    "CourseAgreementSetting", "CourseAgreementVersion", "CourseWaitlistSetting"])
+    "CourseAgreementSetting", "CourseAgreementVersion", "CourseWaitlistSetting", "CoursePurchaseRefund", "CoursePurchase"])
     await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
   for (const id of [STORE, OTHER]) {
     await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "銀色課程驗收店" : "其他課程店", industryModule: "COURSE", plan: "GROWTH" } });
@@ -927,4 +927,54 @@ it.skipIf(!enabled)("M5 K4: a music subject's first-trial tuition, never the tea
   const off = vi.fn<typeof fetch>().mockImplementationOnce(call("get_course_catalog", {}, "m2")).mockImplementationOnce(final("好的。", ["tool-course-catalog"]));
   expect(await send("U-guest", "鋼琴體驗多少錢？", off)).toBe("REPLIED");
   expect(JSON.stringify(outputs(off)[0])).not.toContain("trialLesson");
+});
+
+// M3 Closed-loop Intelligence (fitness and music share the course module): the store's own bookings, confirmed
+// purchases and refunds show what is done for an open request; a pending or voided purchase, another member's booking
+// or another store is never evidence.
+it.skipIf(!enabled)("M3 course: open requests follow the course records (companion, purchase confirm and void, refund)", async () => {
+  await seed();
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { customerRequestProgress } = await import("@/server/services/store-customer-request-progress");
+  const day = addTaiwanDuration(toLocalDateStr(), 4, "DAY"), md = `${day.slice(5, 7)}/${day.slice(8, 10)}`;
+  const member = { customerId: "mem-a", userId: "mem-u", name: "陳小美" }, requesterKey = storeAiScopeKey(STORE, "U-course");
+  const relay = async (summary: string, extra: { preferredDate?: string; people?: number } = {}) => {
+    const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey, member, category: "OTHER", summary, notify: notify as never, ...extra });
+    return r.requestRecorded ? r.requestId : "";
+  };
+  const progress = async (id: string, plans = true) => (await customerRequestProgress(STORE, "course",
+    await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans })).get(id);
+  const booking = await relay(`想預約 ${md} 19:00 肌力循環，兩位（含朋友）`, { preferredDate: day, people: 2 });
+  const session = await courseSession(STORE, { name: "肌力循環", time: "19:00", date: day });
+  // Another member in the same class is not this member's booking.
+  await book(session, "mem-b", "card-b");
+  expect(await progress(booking)).toMatchObject({ state: "NONE" });
+  await book(session, "mem-a", "card-a");
+  expect(await progress(booking)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 19:00 1 位，需求為 2 位` });
+  // The friend booked by the member (a companion seat) completes it.
+  await coursePrisma.courseBooking.create({ data: { id: `b-${++seq}`, storeId: STORE, sessionId: session, customerId: null, reserverCustomerId: "mem-a", companionIndex: 1,
+    cardId: "card-a", operatorUserId: "owner-u", operatorName: "店長", customerName: "朋友", pointCost: 1, requestKey: `b-${seq}`, status: "RESERVED" } as never });
+  expect(await progress(booking)).toMatchObject({ state: "DONE", text: `已安排 ${md} 19:00 的預約（2 位）` });
+  // The AI's next turn reads it as done (no new relay of the same need).
+  const transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
+  expect(await send("U-course", "我請門市幫我約的課好了嗎？", transport)).toBe("REPLIED");
+  expect(JSON.stringify(body(transport))).toContain(`系統處理紀錄：已完成——已安排 ${md} 19:00 的預約（2 位）`);
+
+  // A transfer the member says they made: only the store's confirmation counts, and a voided sale no longer does.
+  const paid = await relay("已轉帳 NT$4,800 購買團課 12 堂，請門市確認");
+  const purchase = { storeId: STORE, customerId: "mem-a", planId: "plan-12", name: "團課 12 堂", unit: "SESSION", points: 12, price: 4800, validDays: 90, templateIds: [],
+    transferLastFive: "12345" };
+  await coursePrisma.coursePurchase.create({ data: { id: "cp-1", ...purchase, requestKey: "cp-1" } as never });
+  expect(await progress(paid)).toMatchObject({ state: "NONE" });
+  await coursePrisma.coursePurchase.update({ where: { id: "cp-1" }, data: { status: "CONFIRMED", confirmedAt: new Date() } });
+  expect(await progress(paid)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
+  expect(await progress(paid, false)).toBeUndefined(); // no plan or money view: not checked
+  await coursePrisma.coursePurchase.update({ where: { id: "cp-1" }, data: { status: "VOIDED", voidedAt: new Date() } });
+  expect(await progress(paid)).toMatchObject({ state: "NONE" });
+  // A refund the store recorded for this member.
+  const refund = await relay("申請退費 NT$1,200");
+  await coursePrisma.coursePurchase.create({ data: { id: "cp-2", ...purchase, status: "REFUNDED", confirmedAt: new Date(Date.now() - 86_400_000), requestKey: "cp-2" } as never });
+  await coursePrisma.coursePurchaseRefund.create({ data: { storeId: STORE, purchaseId: "cp-2", amount: 1200, points: 3, reason: "搬家", actorUserId: "owner-u", requestKey: "rf-1" } as never });
+  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,200") });
 });

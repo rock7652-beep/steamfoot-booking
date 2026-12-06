@@ -1,0 +1,107 @@
+import { describe, expect, it, vi } from "vitest";
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ prisma: {} }));
+import { progressActionLines, progressHint, requestAmount, requestIntent, requestOtherDates, requestProgress, requestTime,
+  type MemberRecord } from "@/server/services/store-customer-request-progress";
+
+// M3 Closed-loop Intelligence: the progress of an open request is read from the member's own records only.
+const created = new Date("2026-12-03T18:00:00+08:00");
+const later = (h: number) => new Date(created.getTime() + h * 3_600_000);
+const booking = (date: string, time: string, o: Partial<Extract<MemberRecord, { kind: "BOOKING" }>> = {}): MemberRecord =>
+  ({ kind: "BOOKING", date, time, people: 1, active: true, createdAt: later(1), changedAt: later(1), ...o });
+const all = { purchases: true };
+
+describe("M3 request intent and details", () => {
+  it("reads only needs the system can check, never an event or promotion as a booking", () => {
+    expect(requestIntent({ summary: "會員資料未處理導致無法預約；想預約 2026-12-04 15:00" })).toBe("BOOK");
+    expect(requestIntent({ summary: "想把 12/10 的預約改到 12/12" })).toBe("RESCHEDULE");
+    expect(requestIntent({ summary: "取消 12/10 的預約" })).toBe("CANCEL");
+    expect(requestIntent({ summary: "顧客表示已轉帳 NT$5,591，請門市確認" })).toBe("PURCHASE");
+    expect(requestIntent({ summary: "申請退費" })).toBe("REFUND");
+    expect(requestIntent({ category: "EVENT_SIGNUP", summary: "想報名參加 12/13 週年慶派對，預約兩位" })).toBeNull();
+    expect(requestIntent({ category: "PROMOTION", summary: "現在購買10堂可加送兩堂嗎" })).toBe("PURCHASE");
+    expect(requestIntent({ summary: "課卡延期" })).toBeNull(); // a plan extension: the store-action evidence handles it
+    expect(requestIntent({ summary: "詢問六色汗案例" })).toBeNull();
+  });
+  it("reads one time, one amount and the other dates; several are ambiguous", () => {
+    expect(requestTime("想預約 12/4 15:00")).toBe("15:00");
+    expect(requestTime("下午3點")).toBe("15:00");
+    expect(requestTime("3點半")).toBe("15:30");
+    expect(requestTime("14:00 或 16:00")).toBeNull();
+    expect(requestAmount("已轉帳 NT$5,591")).toBe(5591);
+    expect(requestAmount("5591 元或 5990 元")).toBeNull();
+    expect(requestOtherDates("把 12/10 的預約改到 12/12", "2026-12-12", created)).toEqual(["2026-12-10"]);
+    expect(requestOtherDates("改到 2026-12-12", "2026-12-12", created)).toEqual([]);
+  });
+});
+
+describe("M3 request progress (four states)", () => {
+  const book = { summary: "想預約 12/04 15:00", preferredDate: "2026-12-04", createdAt: created };
+  it("DONE only for this member's booking made after the need, still in effect", () => {
+    expect(requestProgress(book, [booking("2026-12-04", "15:00")], all)).toMatchObject({ state: "DONE", intent: "BOOK", text: "已安排 12/04 15:00 的預約" });
+    // Made before the need was stated: not evidence.
+    expect(requestProgress(book, [booking("2026-12-04", "15:00", { createdAt: later(-2) })], all).state).toBe("NONE");
+    // Cancelled since (undone): not evidence.
+    expect(requestProgress(book, [booking("2026-12-04", "15:00", { active: false })], all).state).toBe("NONE");
+    // Another date: not evidence.
+    expect(requestProgress(book, [booking("2026-12-05", "15:00")], all).state).toBe("NONE");
+    expect(requestProgress(book, [], all)).toMatchObject({ state: "NONE", text: "系統尚無 12/04 15:00 的新預約" });
+  });
+  it("PARTIAL when the time or party size differs", () => {
+    expect(requestProgress(book, [booking("2026-12-04", "14:00")], all)).toMatchObject({ state: "PARTIAL", text: "已安排 12/04 14:00 的預約，與需求的 15:00 不同" });
+    expect(requestProgress({ ...book, people: 2 }, [booking("2026-12-04", "15:00")], all)).toMatchObject({ state: "PARTIAL", text: "已安排 12/04 15:00 1 位，需求為 2 位" });
+    expect(requestProgress({ ...book, people: 2 }, [booking("2026-12-04", "15:00", { people: 2 })], all)).toMatchObject({ state: "DONE", text: "已安排 12/04 15:00 的預約（2 位）" });
+  });
+  it("UNKNOWN without a date, or for a need it cannot read", () => {
+    expect(requestProgress({ ...book, preferredDate: null }, [booking("2026-12-04", "15:00")], all).state).toBe("UNKNOWN");
+    expect(requestProgress({ summary: "詢問退費方式與規定", createdAt: created }, [], { purchases: false }).state).toBe("UNKNOWN");
+    expect(requestProgress({ summary: "活動報名", createdAt: created }, [], all).state).toBe("UNKNOWN");
+  });
+  it("a reschedule is DONE only when the original named date no longer has the booking", () => {
+    const move = { summary: "把 12/10 的預約改到 12/12", preferredDate: "2026-12-12", createdAt: created };
+    const old = booking("2026-12-10", "10:00", { createdAt: later(-48), changedAt: later(-48) });
+    // Moved in place: the booking now on 12/12, created earlier, changed after the need.
+    expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2) })], all))
+      .toMatchObject({ state: "DONE", text: "已安排 12/12 10:00 的預約，原預約已不在" });
+    expect(requestProgress(move, [booking("2026-12-12", "10:00"), old], all)).toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；原 12/10 的預約仍有效" });
+    expect(requestProgress({ ...move, summary: "改到 12/12" }, [booking("2026-12-12", "10:00")], all))
+      .toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；系統無法確認原預約是否已取消" });
+  });
+  it("a cancellation needs the named booking cancelled; restored is not done", () => {
+    const cancel = { summary: "取消 12/10 15:00 的預約", preferredDate: "2026-12-10", createdAt: created };
+    expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { active: false, createdAt: later(-48), changedAt: later(1) })], all)).toMatchObject({ state: "DONE" });
+    expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { createdAt: later(-48), changedAt: later(3) })], all).state).toBe("NONE");
+    expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { active: false, createdAt: later(-48), changedAt: later(1) }),
+      booking("2026-12-10", "15:00", { createdAt: later(-48) })], all).state).toBe("PARTIAL");
+    // No booking of this member on that date: nothing to check.
+    expect(requestProgress(cancel, [booking("2026-12-11", "15:00", { active: false })], all).state).toBe("UNKNOWN");
+  });
+  it("a customer's own claim is never evidence; a purchase recorded after the need is", () => {
+    const paid = { summary: "顧客表示已轉帳 NT$5,591，請門市確認", createdAt: created };
+    expect(requestProgress(paid, [], all)).toMatchObject({ state: "NONE", text: "系統尚無購買或收款紀錄" });
+    expect(requestProgress(paid, [{ kind: "PURCHASE", name: "10堂", amount: 5591, at: later(20) }], all)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
+    expect(requestProgress(paid, [{ kind: "PURCHASE", name: "10堂", amount: 5990, at: later(20) }], all).state).toBe("PARTIAL");
+    expect(requestProgress(paid, [{ kind: "PURCHASE", name: "10堂", amount: 5591, at: later(-1) }], all).state).toBe("NONE");
+    // Without plan or money visibility: not checked at all.
+    expect(requestProgress(paid, [{ kind: "PURCHASE", name: "10堂", amount: 5591, at: later(20) }], { purchases: false }).state).toBe("UNKNOWN");
+    expect(requestProgress({ summary: "申請退費 NT$3,000", createdAt: created }, [{ kind: "REFUND", amount: 3000, at: later(5) }], all).state).toBe("DONE");
+  });
+  it("the customer's later revision restarts the clock", () => {
+    const revised = { ...book, history: [{ at: later(3).toISOString(), kind: "update", summary: "x", preferredDate: null, people: null }] };
+    expect(requestProgress(revised, [booking("2026-12-04", "15:00")], all).state).toBe("NONE");
+    expect(requestProgress(revised, [booking("2026-12-04", "15:00", { createdAt: later(4) })], all).state).toBe("DONE");
+  });
+  it("own_bookings off: a booking need is not checked for the AI", () => {
+    expect(requestProgress(book, [booking("2026-12-04", "15:00")], { purchases: true, bookings: false }).state).toBe("UNKNOWN");
+  });
+});
+
+describe("M3 hints and evidence lines", () => {
+  it("shows DONE and PARTIAL only, and the store still closes it", () => {
+    expect(progressHint({ state: "DONE", text: "已安排 12/04 15:00 的預約" })).toBe("系統紀錄：已安排 12/04 15:00 的預約。如確認已滿足需求，可標為已處理。");
+    expect(progressHint({ state: "PARTIAL", text: "已安排 12/04 15:00 1 位，需求為 2 位" })).toBe("部分完成：已安排 12/04 15:00 1 位，需求為 2 位。其餘請確認後再結案。");
+    expect(progressHint({ state: "NONE", text: "系統尚無退款紀錄" })).toBeNull();
+    expect(progressActionLines([{ state: "DONE", text: "已安排 12/04 15:00 的預約", intent: "BOOK" }, { state: "NONE", text: "x", intent: "BOOK" }]))
+      .toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 15:00 的預約"]);
+  });
+});

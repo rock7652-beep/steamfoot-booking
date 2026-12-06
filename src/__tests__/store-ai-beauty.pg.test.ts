@@ -679,3 +679,55 @@ it.skipIf(!enabled)("M5 K4: plans a customer may buy and the published agreement
     fitness: { activityDescription: "a", intensity: "b", specificRisks: "c", participationLimits: "d", emergencyProcedure: "e", refundRule: "f" } } } });
   expect((await ask()).find((k) => k.id === "agreement-terms")).toBeUndefined();
 });
+
+// M3 Closed-loop Intelligence (美業): the store's own appointments, cards and refunds show what is done for an open
+// request; another customer's card, a closed sale or an appointment still in place is never evidence.
+it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, cancellation, card sale and close)", async () => {
+  await seed();
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { customerRequestProgress } = await import("@/server/services/store-customer-request-progress");
+  const day = addTaiwanDuration(toLocalDateStr(), 5, "DAY"), md = `${day.slice(5, 7)}/${day.slice(8, 10)}`;
+  const cancelDay = addTaiwanDuration(toLocalDateStr(), 6, "DAY"), cmd = `${cancelDay.slice(5, 7)}/${cancelDay.slice(8, 10)}`;
+  // Booked before the request: the one the customer asks to cancel.
+  const toCancel = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: cancelDay, time: "10:00" });
+  const member = { customerId: "mem-a", userId: "mem-u", name: "王小晴" }, requesterKey = storeAiScopeKey(STORE, "U-beauty");
+  const relay = async (summary: string, extra: { preferredDate?: string; people?: number } = {}) => {
+    const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey, member, category: "OTHER", summary, notify: notify as never, ...extra });
+    return r.requestRecorded ? r.requestId : "";
+  };
+  const progress = async (id: string, plans = true) => (await customerRequestProgress(STORE, "beauty",
+    await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans })).get(id);
+  const book = await relay(`想預約 ${md} 14:00 做臉，兩位`, { preferredDate: day, people: 2 });
+  const cancel = await relay(`取消 ${cmd} 10:00 的預約`, { preferredDate: cancelDay });
+  const sale = await relay("已匯款 NT$15,000 購買臉部 10 次");
+  expect(await progress(book)).toMatchObject({ state: "NONE" });
+  expect(await progress(cancel)).toMatchObject({ state: "NONE", text: `${cmd} 10:00 的預約仍有效，系統尚無取消紀錄` });
+  // Another customer at the same time is not this member's.
+  await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: day, time: "14:00" });
+  const first = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: day, time: "14:00" });
+  expect(await progress(book)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00 1 位，需求為 2 位` });
+  // A companion added to the member's party completes it.
+  const group = (await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: first } })).groupId;
+  const party = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: first } });
+  await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, customerId: null, personName: "同行朋友", createdAt: new Date() } as never });
+  expect(await progress(book)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00 的預約（2 位）` });
+  await beautyPrisma.beautyAppointment.update({ where: { id: toCancel }, data: { status: "CANCELLED" } });
+  expect(await progress(cancel)).toMatchObject({ state: "DONE", text: `${cmd} 10:00 的預約已取消` });
+  // A card sold to another customer is not this member's; this member's sale is, until it is closed.
+  const card = { storeId: STORE, memberIds: ["mem-a"], planId: "plan-face", name: "臉部 10 次", sessions: 10, remaining: 10, listPrice: 15000, paid: 15000,
+    allowShared: false, serviceIds: [], expiresAt: at(addTaiwanDuration(toLocalDateStr(), 180, "DAY"), "23:59") };
+  await beautyPrisma.beautyCard.create({ data: { ...card, id: "card-new-b", customerId: "mem-b", memberIds: ["mem-b"] } as never });
+  expect(await progress(sale)).toMatchObject({ state: "NONE" });
+  await beautyPrisma.beautyCard.create({ data: { ...card, id: "card-new", customerId: "mem-a" } as never });
+  expect(await progress(sale)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
+  expect(await progress(sale, false)).toBeUndefined();
+  await beautyPrisma.beautyCard.update({ where: { id: "card-new" }, data: { closedAt: new Date() } });
+  expect(await progress(sale)).toMatchObject({ state: "NONE" });
+  // The AI sees each request's state on the member's next turn.
+  const transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
+  expect(await send("U-beauty", "我請門市處理的事情好了嗎？", transport)).toBe("REPLIED");
+  const sent = JSON.stringify(body(transport));
+  expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 14:00 的預約（2 位）`);
+  expect(sent).toContain(`系統處理紀錄：已完成——${cmd} 10:00 的預約已取消`);
+});

@@ -1,0 +1,321 @@
+import "server-only";
+import { prisma } from "@/lib/db";
+import { dayRange, formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
+import { requestNeedStatedAt } from "./store-customer-request-evidence";
+
+/**
+ * M3 Closed-loop Intelligence: what the store has already done for an open customer request, read from each module's
+ * own authoritative records (bookings, purchases, refunds), never from what the customer said. Deterministic and
+ * read-only; it never closes a request or tells the customer anything. Shared by every module.
+ *
+ * Four states:
+ * - DONE: a record of this member, made after the need was stated and still in effect, fulfils it.
+ * - PARTIAL: some of it is done (fewer people, another time, a different amount, the new slot booked while the old
+ *   one is still there or cannot be checked).
+ * - NONE: the system understands the need but there is no such record yet.
+ * - UNKNOWN: the system cannot verify this kind of need, or it lacks what it needs (a date, a member).
+ */
+export type RequestProgressState = "DONE" | "PARTIAL" | "NONE" | "UNKNOWN";
+export type RequestProgress = { state: RequestProgressState; text: string | null; intent?: RequestIntent };
+export type RequestIntent = "BOOK" | "RESCHEDULE" | "CANCEL" | "PURCHASE" | "REFUND";
+export type RequestProgressModule = "steamfoot" | "course" | "beauty";
+
+/** One of the member's own records, already in Taiwan time. `changedAt`: the last change known (null: not recorded). */
+export type MemberRecord =
+  | { kind: "BOOKING"; date: string; time: string; people: number; active: boolean; createdAt: Date; changedAt: Date | null }
+  | { kind: "PURCHASE"; name: string; amount: number; at: Date }
+  | { kind: "REFUND"; amount: number; at: Date };
+
+export type ProgressRequest = { category?: string | null; summary: string; preferredDate?: string | null; people?: number | null; createdAt: Date; history?: unknown };
+
+const norm = (text: string) => text.normalize("NFKC");
+// Order matters: a cancellation or reschedule also mentions the booking; a purchase may mention a date.
+const INTENTS: Array<[RequestIntent, RegExp]> = [
+  ["REFUND", /退費|退款|退錢/],
+  ["CANCEL", /取消\s*(預約|課程|這次|明天|今天|當天|那天|那堂|原|\d)|(預約|課程|課).{0,6}取消|不能去|無法前往|請假/],
+  ["RESCHEDULE", /改期|改到|改成|改約|換到|換成|挪到|更改.{0,4}(時間|日期|時段)|調整.{0,4}(時間|日期|時段)/],
+  ["PURCHASE", /購買|購入|加購|續購|續約|續卡|開卡|買.{0,6}(堂|次|方案|課卡|卡)|轉帳|匯款|付款|入帳|繳費|已付/],
+  ["BOOK", /預約|訂位|約診|幫我約|想約|安排|報名.{0,6}(課|堂)|登記.{0,4}(時段|時間)/],
+];
+/** Needs that are not a booking even when they name a date: an event or promotion is not a visit (wrong evidence). */
+const NOT_A_BOOKING = new Set(["EVENT_SIGNUP", "PROMOTION", "REFUND_OR_COMPLAINT"]);
+
+export function requestIntent(request: Pick<ProgressRequest, "category" | "summary">): RequestIntent | null {
+  const text = norm(request.summary);
+  // 延期 of a plan (課卡延期) is handled by the store-action evidence; a booking is not a plan.
+  if (/延期|延長|展延/.test(text) && !/預約|時段/.test(text)) return null;
+  for (const [intent, pattern] of INTENTS) {
+    if (!pattern.test(text)) continue;
+    if ((intent === "BOOK" || intent === "RESCHEDULE" || intent === "CANCEL") && NOT_A_BOOKING.has(request.category ?? "")) return null;
+    return intent;
+  }
+  return null;
+}
+
+/** A time the request names (15:00, 15點, 下午3點); null when none or ambiguous. */
+export function requestTime(summary: string): string | null {
+  const text = norm(summary);
+  const times = new Set<string>();
+  for (const m of text.matchAll(/(?<![\d/])(\d{1,2})[:：](\d{2})(?!\d)/g)) if (+m[1] < 24 && +m[2] < 60) times.add(`${m[1].padStart(2, "0")}:${m[2]}`);
+  for (const m of text.matchAll(/(上午|早上|中午|下午|晚上)?\s*(\d{1,2})\s*點(半)?/g)) {
+    let h = +m[2];
+    if ((m[1] === "下午" || m[1] === "晚上") && h < 12) h += 12;
+    if (!m[1] && h >= 1 && h <= 7) h += 12; // 「3點」 at a store means the afternoon
+    if (h < 24) times.add(`${String(h).padStart(2, "0")}:${m[3] ? "30" : "00"}`);
+  }
+  return times.size === 1 ? [...times][0] : null;
+}
+
+/** The amount the request names (NT$5,591 / 5591 元); null when none or several. */
+export function requestAmount(summary: string): number | null {
+  const amounts = new Set([...norm(summary).matchAll(/(?:NT\$|NTD|\$)\s*([\d,]+)|([\d,]+)\s*(?:元|塊)/gi)]
+    .map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0));
+  return amounts.size === 1 ? [...amounts][0] : null;
+}
+
+/** Dates the request names other than its preferred date (the original booking of a reschedule), as YYYY-MM-DD. */
+export function requestOtherDates(summary: string, preferredDate: string | null | undefined, createdAt: Date): string[] {
+  const year = Number((preferredDate ?? toLocalDateStr(createdAt)).slice(0, 4));
+  const out = new Set<string>();
+  const add = (y: number, m: number, d: number) => {
+    if (m < 1 || m > 12 || d < 1 || d > 31) return;
+    out.add(`${y}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`);
+  };
+  const text = norm(summary);
+  for (const m of text.matchAll(/(\d{4})-(\d{1,2})-(\d{1,2})/g)) add(+m[1], +m[2], +m[3]);
+  for (const m of text.replace(/\d{4}-\d{1,2}-\d{1,2}/g, " ").matchAll(/(?<![\d/])(\d{1,2})\s*[/月]\s*(\d{1,2})\s*[日號]?(?![\d/])/g)) add(year, +m[1], +m[2]);
+  out.delete(preferredDate ?? "");
+  return [...out];
+}
+
+const md = (date: string) => `${date.slice(5, 7)}/${date.slice(8, 10)}`;
+const money = (n: number) => `NT$${n.toLocaleString("en-US")}`;
+const after = (at: Date | null, since: Date) => !!at && at.getTime() > since.getTime();
+
+/**
+ * The progress of one request from the member's records. Pure: the records must be this member's own in this store.
+ * `purchases`: whether purchase and refund records may be read (plan and money visibility); without it a purchase or
+ * refund need is UNKNOWN.
+ */
+export function requestProgress(request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean; bookings?: boolean }): RequestProgress {
+  const intent = requestIntent(request);
+  if (!intent) return { state: "UNKNOWN", text: null };
+  // The store may keep the member's own bookings from the AI (own_bookings off): then a booking need is not checked.
+  if (options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND") return { state: "UNKNOWN", text: null };
+  return { ...progressOf(intent, request, records, options), intent };
+}
+
+function progressOf(intent: RequestIntent, request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean }): RequestProgress {
+  const since = requestNeedStatedAt(request);
+  const date = request.preferredDate && /^\d{4}-\d{2}-\d{2}$/.test(request.preferredDate) ? request.preferredDate : null;
+  const time = requestTime(request.summary);
+  const bookings = records.filter((r): r is Extract<MemberRecord, { kind: "BOOKING" }> => r.kind === "BOOKING");
+
+  if (intent === "PURCHASE" || intent === "REFUND") {
+    if (!options.purchases) return { state: "UNKNOWN", text: null };
+    const amount = requestAmount(request.summary);
+    if (intent === "REFUND") {
+      const refunds = records.filter((r): r is Extract<MemberRecord, { kind: "REFUND" }> => r.kind === "REFUND" && after(r.at, since));
+      if (!refunds.length) return { state: "NONE", text: "系統尚無退款紀錄" };
+      const hit = amount === null ? refunds[0] : refunds.find((r) => r.amount === amount);
+      return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${money(hit.amount)}` }
+        : { state: "PARTIAL", text: `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}，與需求的 ${money(amount!)} 不同` };
+    }
+    const purchases = records.filter((r): r is Extract<MemberRecord, { kind: "PURCHASE" }> => r.kind === "PURCHASE" && after(r.at, since));
+    if (!purchases.length) return { state: "NONE", text: "系統尚無購買或收款紀錄" };
+    const hit = amount === null ? purchases[0] : purchases.find((r) => r.amount === amount);
+    return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄購買「${hit.name}」${money(hit.amount)}` }
+      : { state: "PARTIAL", text: `已記錄購買 ${purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、")}，與需求的 ${money(amount!)} 不同，請核對` };
+  }
+
+  if (!date) return { state: "UNKNOWN", text: null };
+  const onDate = bookings.filter((b) => b.date === date);
+  const label = `${md(date)}${time ? ` ${time}` : ""}`;
+
+  if (intent === "CANCEL") {
+    const target = time ? onDate.filter((b) => b.time === time) : onDate;
+    if (!target.length) return { state: "UNKNOWN", text: null }; // no such booking of this member: cannot be checked
+    const cancelled = target.filter((b) => !b.active && (b.changedAt === null || after(b.changedAt, since)));
+    const active = target.filter((b) => b.active);
+    if (!active.length && cancelled.length) return { state: "DONE", text: `${label} 的預約已取消` };
+    if (active.length && cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，仍有 ${active.length} 筆預約` };
+    return active.length ? { state: "NONE", text: `${label} 的預約仍有效，系統尚無取消紀錄` } : { state: "UNKNOWN", text: null };
+  }
+
+  // BOOK or RESCHEDULE: a booking on the requested date made (or moved there) after the need was stated.
+  const made = onDate.filter((b) => b.active && (after(b.createdAt, since) || (intent === "RESCHEDULE" && after(b.changedAt, since))));
+  if (!made.length) return { state: "NONE", text: `系統尚無 ${label} 的新預約` };
+  const atTime = time ? made.filter((b) => b.time === time) : made;
+  if (!atTime.length) return { state: "PARTIAL", text: `已安排 ${md(date)} ${[...new Set(made.map((b) => b.time))].join("、")} 的預約，與需求的 ${time} 不同` };
+  const people = atTime.reduce((n, b) => n + b.people, 0);
+  const slot = `${md(date)} ${[...new Set(atTime.map((b) => b.time))].join("、")}`;
+  if (request.people && people < request.people) return { state: "PARTIAL", text: `已安排 ${slot} ${people} 位，需求為 ${request.people} 位` };
+  const done = `已安排 ${slot} 的預約${people > 1 ? `（${people} 位）` : ""}`;
+  if (intent === "BOOK") return { state: "DONE", text: done };
+  // The original booking: only a date the request names can be checked; it must no longer be active.
+  const old = requestOtherDates(request.summary, date, request.createdAt);
+  if (!old.length) return { state: "PARTIAL", text: `${done}；系統無法確認原預約是否已取消` };
+  const still = bookings.filter((b) => old.includes(b.date) && b.active && !after(b.createdAt, since));
+  return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => md(b.date)))].join("、")} 的預約仍有效` }
+    : { state: "DONE", text: `${done}，原預約已不在` };
+}
+
+const PURCHASE_TAKE = 20;
+
+/**
+ * The member's records a set of requests can be checked against, from the module's own tables: bookings on the dates
+ * the requests name, purchases and refunds since the earliest request. Bounded; only this store and this member.
+ */
+export async function readMemberRecords(input: {
+  storeId: string; module: RequestProgressModule; customerId: string; dates: string[]; since: Date; purchases: boolean; database?: typeof prisma;
+}): Promise<MemberRecord[]> {
+  const { storeId, module, customerId, since, database = prisma } = input;
+  const dates = [...new Set(input.dates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))].slice(0, 10);
+  const time = (d: Date) => formatTWDateTime(d).slice(11, 16);
+  const out: MemberRecord[] = [];
+  if (module === "steamfoot") {
+    const [bookings, transactions] = await Promise.all([
+      dates.length ? database.booking.findMany({
+        // Booking dates are stored as UTC-midnight dates: the ISO date part is the Taiwan date (date-time rules exception).
+        where: { storeId, customerId, bookingDate: { in: dates.map((d) => new Date(`${d}T00:00:00.000Z`)) } },
+        select: { bookingDate: true, slotTime: true, people: true, bookingStatus: true, createdAt: true, updatedAt: true }, take: 50,
+      }) : [],
+      input.purchases ? database.transaction.findMany({
+        where: { storeId, customerId, createdAt: { gt: since }, status: "SUCCESS",
+          transactionType: { in: ["TRIAL_PURCHASE", "SINGLE_PURCHASE", "PACKAGE_PURCHASE", "SUPPLEMENT", "REFUND"] } },
+        select: { transactionType: true, amount: true, createdAt: true, customerPlanWallet: { select: { plan: { select: { name: true } } } } },
+        orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
+      }) : [],
+    ]);
+    for (const b of bookings) out.push({ kind: "BOOKING", date: b.bookingDate.toISOString().slice(0, 10), time: b.slotTime, people: b.people,
+      active: !["CANCELLED", "NO_SHOW"].includes(b.bookingStatus), createdAt: b.createdAt, changedAt: b.updatedAt });
+    for (const t of transactions) {
+      const amount = Math.abs(Number(t.amount));
+      if (t.transactionType === "REFUND") out.push({ kind: "REFUND", amount, at: t.createdAt });
+      else out.push({ kind: "PURCHASE", name: t.customerPlanWallet?.plan?.name ?? (t.transactionType === "SUPPLEMENT" ? "補差額" : "單次消費"), amount, at: t.createdAt });
+    }
+    return out;
+  }
+  if (module === "course") {
+    const { coursePrisma } = await import("@/lib/course-db");
+    const ranges = dates.map((d) => dayRange(d));
+    const [bookings, purchases, refunds] = await Promise.all([
+      ranges.length ? coursePrisma.courseBooking.findMany({
+        // The member's own booking or one they made for a companion.
+        where: { storeId, OR: [{ customerId }, { reserverCustomerId: customerId }], session: { OR: ranges.map((r) => ({ startsAt: { gte: r.start, lte: r.end } })) } },
+        select: { status: true, createdAt: true, updatedAt: true, session: { select: { startsAt: true, cancelledAt: true } } }, take: 50,
+      }) : [],
+      input.purchases ? coursePrisma.coursePurchase.findMany({
+        where: { storeId, customerId, status: "CONFIRMED", voidedAt: null, confirmedAt: { gt: since } },
+        select: { name: true, price: true, confirmedAt: true }, orderBy: { confirmedAt: "asc" }, take: PURCHASE_TAKE,
+      }) : [],
+      input.purchases ? coursePrisma.coursePurchaseRefund.findMany({
+        where: { storeId, createdAt: { gt: since }, purchase: { customerId } },
+        select: { amount: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
+      }) : [],
+    ]);
+    for (const b of bookings) out.push({ kind: "BOOKING", date: toLocalDateStr(b.session.startsAt), time: time(b.session.startsAt), people: 1,
+      active: ["RESERVED", "CHECKED_IN", "ATTENDED"].includes(b.status) && !b.session.cancelledAt, createdAt: b.createdAt, changedAt: b.updatedAt });
+    for (const p of purchases) out.push({ kind: "PURCHASE", name: p.name, amount: p.price, at: p.confirmedAt! });
+    for (const r of refunds) out.push({ kind: "REFUND", amount: r.amount, at: r.createdAt });
+    return out;
+  }
+  const { beautyPrisma } = await import("@/lib/beauty-db");
+  const ranges = dates.map((d) => dayRange(d));
+  const [appointments, cards] = await Promise.all([
+    ranges.length ? beautyPrisma.beautyAppointment.findMany({
+      // The member's own appointment, or a party the member booked (companions carry no customer of their own).
+      where: { storeId, AND: [{ OR: [{ customerId }, { customerId: null, group: { customerId } }] }, { OR: ranges.map((r) => ({ startsAt: { gte: r.start, lte: r.end } })) }] },
+      select: { startsAt: true, status: true, createdAt: true, groupId: true }, take: 50,
+    }) : [],
+    input.purchases ? beautyPrisma.beautyCard.findMany({
+      where: { storeId, customerId, createdAt: { gt: new Date(since.getTime() - 400 * 24 * 3_600_000) } },
+      select: { id: true, name: true, paid: true, createdAt: true, closedAt: true }, orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
+    }) : [],
+  ]);
+  // A party is everyone booked in the same group (the member and companions).
+  const groups = appointments.length ? await beautyPrisma.beautyAppointment.groupBy({ by: ["groupId"],
+    where: { storeId, groupId: { in: [...new Set(appointments.map((a) => a.groupId))] }, status: { in: ["RESERVED", "COMPLETED"] } }, _count: { _all: true } }) : [];
+  const party = new Map(groups.map((g) => [g.groupId, g._count._all]));
+  const seenGroups = new Set<string>();
+  for (const a of appointments) {
+    const active = ["RESERVED", "COMPLETED"].includes(a.status);
+    // One booking per group (its party size), so a party of two is not counted as four people.
+    if (active && seenGroups.has(a.groupId)) continue;
+    if (active) seenGroups.add(a.groupId);
+    // An appointment records no change time: a cancellation counts by its state now (changedAt null).
+    out.push({ kind: "BOOKING", date: toLocalDateStr(a.startsAt), time: time(a.startsAt), people: active ? party.get(a.groupId) ?? 1 : 1,
+      active, createdAt: a.createdAt, changedAt: null });
+  }
+  if (input.purchases && cards.length) {
+    const refunds = await beautyPrisma.beautyPayment.findMany({
+      where: { storeId, kind: "REFUND", cardId: { in: cards.map((c) => c.id) }, createdAt: { gt: since } },
+      select: { amount: true, createdAt: true }, take: PURCHASE_TAKE,
+    });
+    // A card sold after the need was stated, and not closed since (a closed sale no longer stands).
+    for (const c of cards) if (c.createdAt > since && !c.closedAt) out.push({ kind: "PURCHASE", name: c.name, amount: c.paid, at: c.createdAt });
+    for (const r of refunds) out.push({ kind: "REFUND", amount: Math.abs(r.amount), at: r.createdAt });
+  }
+  return out;
+}
+
+export type ProgressCandidate = ProgressRequest & { id: string; customerId: string | null; status: string; /** a row of another store is ignored */ storeId?: string };
+
+/**
+ * Progress of open requests, keyed by request id (only requests of a verified member that the system can check).
+ * Fail-closed: any read error for a member means no progress for that member's requests. The steamfoot store-action
+ * evidence (plan extension, cancellation from the operation audit) still counts as DONE.
+ */
+export async function customerRequestProgress(
+  storeId: string, module: RequestProgressModule, requests: ProgressCandidate[],
+  viewer: { plans: boolean; bookings?: boolean }, database: typeof prisma = prisma, now = new Date(),
+): Promise<Map<string, RequestProgress>> {
+  const result = new Map<string, RequestProgress>();
+  const open = requests.filter((r) => r.status !== "DONE" && r.customerId && (r.storeId === undefined || r.storeId === storeId));
+  if (!open.length) return result;
+  const byCustomer = new Map<string, ProgressCandidate[]>();
+  for (const r of open) byCustomer.set(r.customerId!, [...(byCustomer.get(r.customerId!) ?? []), r]);
+  const legacy = module === "steamfoot" && viewer.bookings !== false
+    ? await import("./store-customer-request-evidence").then((m) => m.customerRequestClosureEvidence(storeId, open, database, now, viewer)).catch(() => new Map<string, string>())
+    : new Map<string, string>();
+  await Promise.all([...byCustomer].map(async ([customerId, list]) => {
+    const checkable = list.filter((r) => requestIntent(r));
+    let records: MemberRecord[] = [];
+    if (checkable.length) {
+      const dates = checkable.flatMap((r) => [r.preferredDate ?? "", ...requestOtherDates(r.summary, r.preferredDate, r.createdAt)]);
+      const since = new Date(Math.min(...checkable.map((r) => requestNeedStatedAt(r).getTime())));
+      try {
+        records = await readMemberRecords({ storeId, module, customerId, dates, since, purchases: viewer.plans, database });
+      } catch { return; }
+    }
+    for (const r of list) {
+      const done = legacy.get(r.id);
+      if (done) { result.set(r.id, { state: "DONE", text: done, intent: requestIntent(r) ?? undefined }); continue; }
+      const progress = requestProgress(r, records, { purchases: viewer.plans, bookings: viewer.bookings });
+      if (progress.state !== "UNKNOWN") result.set(r.id, progress);
+    }
+  }));
+  return result;
+}
+
+/** The reminder-center hint: shown for DONE and PARTIAL only; the store still closes the request itself. */
+export function progressHint(progress: RequestProgress | undefined): string | null {
+  if (!progress?.text) return null;
+  if (progress.state === "DONE") return /可標為已處理/.test(progress.text) ? progress.text : `系統紀錄：${progress.text}。如確認已滿足需求，可標為已處理。`;
+  if (progress.state === "PARTIAL") return `部分完成：${progress.text}。其餘請確認後再結案。`;
+  return null;
+}
+
+/** Labels of the store-action lines the reply's claim check reads (store-ai-dialogue STORE_ACTION_CLAIMS). */
+const PROGRESS_LABELS: Record<RequestIntent, string> = { BOOK: "建立預約", RESCHEDULE: "預約改期", CANCEL: "取消預約", PURCHASE: "購買紀錄", REFUND: "退款紀錄" };
+
+/**
+ * The executed part of each request's progress, as store-action lines (「- 系統紀錄｜系統已執行｜label｜text」), so a
+ * reply stating what the system recorded is backed by evidence. Nothing for NONE or UNKNOWN.
+ */
+export function progressActionLines(progress: Iterable<RequestProgress>) {
+  const lines: string[] = [];
+  for (const p of progress) if ((p.state === "DONE" || p.state === "PARTIAL") && p.text && p.intent)
+    lines.push(`- 系統紀錄｜系統已執行｜${PROGRESS_LABELS[p.intent]}｜${p.text.replace(/｜/g, " ")}`);
+  return lines;
+}
