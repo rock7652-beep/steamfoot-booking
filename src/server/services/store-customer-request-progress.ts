@@ -308,17 +308,23 @@ function namedServices(summary: string, offered: string[]): Set<string> | null {
   const whole = offered.filter((name) => { const n = compact(name); return !!n && asked.includes(n); });
   // The longest whole names: 「瑜伽」 inside 「晨間瑜伽」 is that one's.
   // The names named on their own (Codex P2): 「瑜伽」 inside 「空中瑜伽」 is that one's, but 「瑜伽和空中瑜伽」 names both.
-  if (whole.length) { const own = new Set(namesInText(asked, whole.map(compact))); return new Set(whole.filter((a) => own.has(compact(a)))); }
+  const own = whole.length ? new Set(namesInText(asked, whole.map(compact))) : new Set<string>();
+  const exact = whole.filter((a) => own.has(compact(a)));
+  // A name the request abbreviates beside an exact one (「瑜伽和肩頸按摩」, Codex P2): parts are read in the text the exact
+  // names leave; a part of an exact name refers to it and adds nothing.
+  let rest = asked;
+  for (const n of [...own].sort((x, y) => y.length - x.length)) rest = rest.split(n).join("|");
   const byPart = new Map<string, Set<string>>();
   for (const name of offered) {
     const n = compact(name);
     for (let i = 0; i + 2 <= n.length; i++) {
       const part = n.slice(i, i + 2);
-      if (!/\d/.test(part) && !GENERIC.has(part) && asked.includes(part)) byPart.set(part, (byPart.get(part) ?? new Set()).add(name));
+      if (!/\d/.test(part) && !GENERIC.has(part) && rest.includes(part)) byPart.set(part, (byPart.get(part) ?? new Set()).add(name));
     }
   }
-  if ([...byPart.values()].some((names) => names.size > 1)) return null;
-  return new Set([...byPart.values()].flatMap((names) => [...names]));
+  const parts = [...byPart.values()].filter((names) => !exact.some((e) => names.has(e)));
+  if (parts.some((names) => names.size > 1)) return null;
+  return new Set([...exact, ...parts.flatMap((names) => [...names])]);
 }
 const COUNT_WORD: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 /** How many of a product the text asks for (「2張」「兩份」); 1 when not stated. 「10次」「10堂」「12個月」 are the product, not a quantity. */
@@ -343,6 +349,15 @@ function servicePeople(summary: string, names: string[]): Map<string, number> | 
     out.set(name, COUNT_WORD[m[1]] ?? Number(m[1]));
   }
   return out;
+}
+/** The party size a text states (「兩位」「3人」); a total then its split (「三位，兩位臉部護理、一位肩頸按摩」) is the total,
+ * separate sizes add up. Null when none is stated. */
+function summaryPeople(text: string): number | null {
+  const sizes = [...norm(text).matchAll(/(?:(?<![\d:：/\-])(\d{1,2})|(?<![一兩二三四五六七八九十])([一兩二三四五六七八九十]))\s*(?:位|人)(?!次)/g)]
+    .map((m) => m[1] ? Number(m[1]) : COUNT_WORD[m[2]]);
+  if (!sizes.length) return null;
+  const rest = sizes.slice(1).reduce((n, k) => n + k, 0);
+  return sizes.length > 1 && sizes[0] === rest ? sizes[0] : sizes[0] + rest;
 }
 function perServiceText(list: Array<{ service?: string | null; people: number }>, slot: string) {
   const by = new Map<string, number>();
@@ -382,7 +397,8 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
     if (options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND") return { state: "UNKNOWN", text: null };
     // Several dates booked or cancelled at once (Codex P2): each date is its own target (a move's other date is its origin).
     const more = (intent === "BOOK" || intent === "CANCEL") && req.preferredDate ? requestOtherDates(req.summary, req.preferredDate, req.createdAt) : [];
-    if (!more.length) return { ...progressOf(intent, req, records, options), intent };
+    // The head count the summary states when the structured field is absent (「瑜伽兩位」, Codex P2).
+    if (!more.length) return { ...progressOf(intent, { ...req, people: req.people ?? summaryPeople(req.summary) }, records, options), intent };
     // Each date reads its own part of the request (Codex P2): 「12/10 臉部護理和12/12 肩頸按摩」 never asks both on both.
     const offered = offeredServices(records);
     const each = [req.preferredDate!, ...more].map((d) => {
@@ -392,11 +408,7 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
       const summary = !own ? req.summary : namedServices(own, offered)?.size || !all?.size ? own : `${own} ${[...all].join("、")}`;
       // Its own party size too (Codex P2): 「12/10 一位和12/12 兩位」 is one on the 10th and two on the 12th; a size said
       // once for all dates stays each date's.
-      const sizes = own ? [...norm(own).matchAll(/(?:(?<![\d:：/\-])(\d{1,2})|(?<![一兩二三四五六七八九十])([一兩二三四五六七八九十]))\s*(?:位|人)(?!次)/g)]
-        .map((m) => m[1] ? Number(m[1]) : COUNT_WORD[m[2]]) : [];
-      // A total then its split (「三位，兩位臉部護理、一位肩頸按摩」) is the total; separate sizes add up.
-      const rest = sizes.slice(1).reduce((n, k) => n + k, 0);
-      const people = !sizes.length ? req.people : sizes.length > 1 && sizes[0] === rest ? sizes[0] : sizes[0] + rest;
+      const people = (own ? summaryPeople(own) : null) ?? req.people;
       return { ...progressOf(intent, { ...req, summary, preferredDate: d, people }, records, options), intent };
     });
     if (each.every((p) => p.state === "DONE")) return { state: "DONE", text: each.map((p) => p.text).join("；"), intent, parts: each };

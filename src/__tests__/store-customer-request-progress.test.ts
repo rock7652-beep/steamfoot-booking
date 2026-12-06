@@ -395,6 +395,26 @@ describe("M3 several services in one request", () => {
   });
 });
 
+describe("M3 head counts and abbreviated services (Codex P2)", () => {
+  it("checks a single service's stated head count without a people field", () => {
+    const ask = { summary: "請預約12/10 15:00瑜伽兩位", preferredDate: "2026-12-10", people: null, createdAt: created };
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "瑜伽" }];
+    expect(requestProgress(ask, [...offered, booking("2026-12-10", "15:00", { service: "瑜伽" })], all).state).toBe("PARTIAL");
+    expect(requestProgress(ask, [...offered, booking("2026-12-10", "15:00", { service: "瑜伽", people: 2 })], all).state).toBe("DONE");
+    // The structured field still wins when present.
+    expect(requestProgress({ ...ask, summary: "請預約12/10 15:00瑜伽", people: 2 }, [...offered, booking("2026-12-10", "15:00", { service: "瑜伽" })], all).state).toBe("PARTIAL");
+  });
+  it("resolves an abbreviated service beside an exact one", () => {
+    const ask = { summary: "請預約12/10 15:00瑜伽和肩頸按摩", preferredDate: "2026-12-10", createdAt: created };
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    expect(requestProgress(ask, [...offered, booking("2026-12-10", "15:00", { service: "肩頸按摩" })], all).state).toBe("PARTIAL");
+    expect(requestProgress(ask, [...offered, booking("2026-12-10", "15:00", { service: "肩頸按摩" }), booking("2026-12-10", "15:00", { service: "晨間瑜伽" })], all).state).toBe("DONE");
+    // A part of the exact name adds nothing (「按摩」 again is the same massage).
+    const again = { ...ask, summary: "請預約12/10 15:00肩頸按摩，按摩久一點" };
+    expect(requestProgress(again, [...offered, { kind: "SERVICE", name: "腳底按摩" }, booking("2026-12-10", "15:00", { service: "肩頸按摩" })], all).state).toBe("DONE");
+  });
+});
+
 describe("M3 cancellation of several services", () => {
   it("names each cancelled service and marks those still booked (Codex P2)", () => {
     const ask = { summary: "請取消12/10 15:00的臉部護理和肩頸按摩預約", preferredDate: "2026-12-10", createdAt: created };
