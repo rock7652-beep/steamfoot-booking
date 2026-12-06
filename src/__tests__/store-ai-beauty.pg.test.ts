@@ -587,3 +587,42 @@ it.skipIf(!enabled)("P4-2: a first trial is booked at its trial price without a 
   expect(outputs(again)[0]).toMatchObject({ executed: false });
   expect(await beautyPrisma.beautyAppointment.count({ where: { storeId: STORE, isTrial: true } })).toBe(1);
 });
+
+it.skipIf(!enabled)("M2: a verified member's past 美業 visits (service, technician they asked for, party) are read live, this member and store only", async () => {
+  await seed();
+  const ago = (days: number) => addTaiwanDuration(toLocalDateStr(), -days, "DAY");
+  for (const days of [7, 14, 21]) {
+    const id = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: ago(days), time: "11:00", status: "COMPLETED" });
+    const friend = await appointment(STORE, { customerId: null, groupCustomer: "mem-a", person: "同行朋友", date: ago(days), time: "11:00", status: "COMPLETED" });
+    const { groupId } = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id } });
+    await beautyPrisma.beautyAppointment.update({ where: { id: friend }, data: { groupId } });
+    await beautyPrisma.beautyAppointment.update({ where: { id }, data: { specifiedTechnicianId: `tech-amy-${STORE}` } as never });
+  }
+  // A technician the store assigned (not asked for) is not a habit; cancelled, other members' and other stores' visits are not visits.
+  await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: ago(28), time: "11:00", status: "COMPLETED", technicianId: `tech-ben-${STORE}` });
+  const cancelled = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: ago(35), time: "16:00", status: "CANCELLED" });
+  await beautyPrisma.beautyAppointment.update({ where: { id: cancelled }, data: { specifiedTechnicianId: `tech-ben-${STORE}` } as never });
+  await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: ago(42), time: "16:00", status: "COMPLETED" });
+  await appointment(OTHER, { customerId: "mem-x", person: "別店顧客", date: ago(49), time: "16:00", status: "COMPLETED" });
+  let transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
+  expect(await send("U-beauty", "跟上次一樣幫我約", transport)).toBe("REPLIED");
+  const text = JSON.stringify(body(transport));
+  expect(text).toMatch(/本店預約紀錄（過去事實）：近 180 天到店 4 次，最近一次 \d\d\/\d\d（週.）11:00；常見時段：週. 11:00 ×4；人數：2 位 ×3；項目：深層保濕臉部 ×4；指定技師：Amy ×3。/);
+  expect(text).not.toMatch(/Ben ×|16:00 ×/);
+  // The habit is not the instruction: a booking at the habitual time the member never said is only previewed.
+  const date = addTaiwanDuration(toLocalDateStr(), 7, "DAY");
+  const book = { date, time: "11:00", serviceName: "深層保濕臉部", technicianName: "Amy", planId: null, addOnNames: [], firstTrial: false, confirm: true };
+  const before = await beautyPrisma.beautyAppointment.count();
+  transport = vi.fn<typeof fetch>().mockImplementationOnce(call("book_appointment", book, "c1")).mockImplementationOnce(final("要幫您約 11:00 嗎？", ["tool-booking-change"]));
+  await send("U-beauty", "幫我約老時間", transport);
+  expect(outputs(transport)[0]).toMatchObject({ executed: false, needsCustomerConfirmation: true });
+  expect(await beautyPrisma.beautyAppointment.count()).toBe(before);
+  // The member agrees to the time the AI offered: booked.
+  transport = vi.fn<typeof fetch>().mockImplementationOnce(call("book_appointment", book, "c2")).mockImplementationOnce(final("已預約。", ["tool-booking-change"]));
+  await send("U-beauty", "好", transport);
+  expect(outputs(transport)[0]).toMatchObject({ executed: true });
+  expect(await beautyPrisma.beautyAppointment.count()).toBe(before + 1);
+  transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
+  await send("U-other", "跟上次一樣幫我約", transport);
+  expect(JSON.stringify(body(transport))).not.toContain("本店預約紀錄");
+});
