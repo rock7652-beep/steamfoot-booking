@@ -28,6 +28,13 @@ describe("M3 request intent and details", () => {
     expect(requestIntents(ask)).toEqual(["REFUND", "CANCEL"]);
     // A complaint mentioning its cancelled booking asks for the refund only.
     expect(requestIntents({ category: "REFUND_OR_COMPLAINT", summary: "12/10的預約被取消了，請退款" })).toEqual(["REFUND"]);
+    // A new booking asked beside the refund (Codex P2) is needed too.
+    const book = { category: "REFUND_OR_COMPLAINT", summary: "請退款 NT$3,000，並預約12/10 15:00", preferredDate: "2026-12-10", createdAt: created };
+    expect(requestIntents(book)).toEqual(["REFUND", "BOOK"]);
+    expect(requestIntents({ category: "REFUND_OR_COMPLAINT", summary: "12/10的預約體驗不好，請退款" })).toEqual(["REFUND"]);
+    const paid = { kind: "REFUND", amount: 3000, at: later(2) } as const;
+    expect(requestProgress(book, [paid], all).state).not.toBe("DONE");
+    expect(requestProgress(book, [paid, booking("2026-12-10", "15:00")], all).state).toBe("DONE");
     const refund = { kind: "REFUND", amount: 3000, at: later(2) } as const;
     expect(requestProgress(ask, [booking("2026-12-10", "15:00"), refund], all).state).not.toBe("DONE");
     expect(requestProgress(ask, [booking("2026-12-10", "15:00", { active: false, cancelled: true, changedAt: later(2) }), refund], all).state).toBe("DONE");
