@@ -106,6 +106,12 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您安排 12/10 15:00 的預約。", [progress])).toThrow("OPERATION_CLAIM");
     const partial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 的預約" };
     expect(() => parse("已為您預約12/04 15:00。", [partial])).toThrow("OPERATION_CLAIM");
+    // A booking for fewer people than asked never backs a claim for the whole party (Codex P2).
+    const one = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 15:00 1 位" };
+    expect(() => parse("已為您預約12/04 15:00 2位。", [one])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約12/04 15:00 兩位。", [one])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您預約12/04 15:00 1位。", [one])).not.toBeNull();
+    expect(parse("已為您預約12/04 15:00。", [one])).not.toBeNull();
     // A partial refund never backs a claim of the full amount (Codex P2).
     const refunded = { ...progress, text: "- 系統紀錄｜系統已執行｜退款紀錄｜已記錄退款 NT$1,500" };
     // The requested amount is in the context (the open request), so only the claim check can stop it.

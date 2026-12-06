@@ -17,7 +17,8 @@ import { musicNativeWorkflowEnabled } from "./music-native-workflow";
  * - UNKNOWN: the system cannot verify this kind of need, or it lacks what it needs (a date, a member).
  */
 export type RequestProgressState = "DONE" | "PARTIAL" | "NONE" | "UNKNOWN";
-/** `evidence`: only what was executed (its targets back a reply's claim); the rest of `text` explains what is not. */
+/** `evidence`: only what was executed (its targets back a reply's claim; a booking's always names its head count);
+ * the rest of `text` explains what is not. */
 export type RequestProgress = { state: RequestProgressState; text: string | null; intent?: RequestIntent; evidence?: string;
   /** The operation the evidence shows when it is not the request's own (a reschedule half done is a new booking). */ evidenceIntent?: RequestIntent };
 export type RequestIntent = "BOOK" | "RESCHEDULE" | "CANCEL" | "PURCHASE" | "REFUND";
@@ -262,29 +263,31 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   }
   const atTime = time ? made.filter((b) => b.time === time) : made;
   if (!atTime.length) {
-    const booked = `已安排 ${md(date)} ${[...new Set(made.map((b) => b.time))].join("、")} 的預約`;
-    return { state: "PARTIAL", text: `${booked}，與需求的 ${time} 不同`, evidence: booked };
+    const slots = `${md(date)} ${[...new Set(made.map((b) => b.time))].join("、")}`;
+    return { state: "PARTIAL", text: `已安排 ${slots} 的預約，與需求的 ${time} 不同`, evidence: `已安排 ${slots} ${made.reduce((n, b) => n + b.people, 0)} 位` };
   }
   const people = atTime.reduce((n, b) => n + b.people, 0);
   const slot = `${md(date)} ${[...new Set(atTime.map((b) => b.time))].join("、")}`;
   if (request.people && people < request.people) return { state: "PARTIAL", text: `已安排 ${slot} ${people} 位，需求為 ${request.people} 位`, evidence: `已安排 ${slot} ${people} 位` };
   const done = `已安排 ${slot} 的預約${people > 1 ? `（${people} 位）` : ""}`;
-  if (intent === "BOOK") return { state: "DONE", text: done };
+  // The executed evidence always carries the head count: a claim for more people than booked is never backed (Codex P2).
+  const booked = `已安排 ${slot} ${people} 位`;
+  if (intent === "BOOK") return { state: "DONE", text: done, evidence: booked };
   // The original booking: only a date the request names can be checked; it must no longer be active.
   const old = requestOtherDates(request.summary, date, request.createdAt);
   // Half a move is a new booking, never 「已改期」 (Codex P2).
-  const unknown: RequestProgress = { state: "PARTIAL", text: `${done}；系統無法確認原預約是否已取消`, evidence: done, evidenceIntent: "BOOK" };
+  const unknown: RequestProgress = { state: "PARTIAL", text: `${done}；系統無法確認原預約是否已取消`, evidence: booked, evidenceIntent: "BOOK" };
   if (!old.length) {
     // A move within the same day: the original slot is that day's other time (Codex P2).
     const from = sameDayOrigin(request.summary, date, request.createdAt, time ?? null);
     if (!from) return unknown;
     const still = onDate.filter((b) => b.time === from && b.active && !after(b.createdAt, since));
-    return still.length ? { state: "PARTIAL", text: `${done}；原 ${md(date)} ${from} 的預約仍有效`, evidence: done, evidenceIntent: "BOOK" }
-      : { state: "DONE", text: `${done}，原預約已不在` };
+    return still.length ? { state: "PARTIAL", text: `${done}；原 ${md(date)} ${from} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }
+      : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked };
   }
   const still = bookings.filter((b) => old.includes(b.date) && b.active && !after(b.createdAt, since));
-  return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => md(b.date)))].join("、")} 的預約仍有效`, evidence: done, evidenceIntent: "BOOK" }
-    : { state: "DONE", text: `${done}，原預約已不在` };
+  return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => md(b.date)))].join("、")} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }
+    : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked };
 }
 
 const PURCHASE_TAKE = 20;
@@ -526,7 +529,7 @@ export function progressActionLines(progress: Iterable<RequestProgress>) {
   const lines: string[] = [];
   for (const p of progress) {
     // Only the executed part (Codex P2): a partial result's unmet target never backs a claim.
-    const executed = p.state === "DONE" ? p.text : p.state === "PARTIAL" ? p.evidence : null;
+    const executed = p.state === "DONE" ? p.evidence ?? p.text : p.state === "PARTIAL" ? p.evidence : null;
     const intent = p.state === "PARTIAL" ? p.evidenceIntent ?? p.intent : p.intent;
     if (executed && intent) lines.push(`- 系統紀錄｜系統已執行｜${PROGRESS_LABELS[intent]}｜${executed.replace(/｜/g, " ")}`);
   }

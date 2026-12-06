@@ -2206,7 +2206,7 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   expect(await send("U-new", "那現在呢？", transport)).toBe("REPLIED");
   const sent = aiRequestText(JSON.parse(String(transport.mock.calls[0][1]?.body)));
   expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 15:00 的預約（2 位）`);
-  expect(sent).toContain(`系統紀錄｜系統已執行｜建立預約｜已安排 ${md} 15:00 的預約（2 位）`);
+  expect(sent).toContain(`系統紀錄｜系統已執行｜建立預約｜已安排 ${md} 15:00 2 位`);
   expect(replies.at(-1)?.text).toBe(`已為您安排 ${md} 15:00 的預約。`);
   // The reminder center suggests closing; the request stays open until staff close it.
   const open = await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } });

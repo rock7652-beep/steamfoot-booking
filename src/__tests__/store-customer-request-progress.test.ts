@@ -90,6 +90,10 @@ describe("M3 request progress (four states)", () => {
     const move = { summary: "把 12/10 14:00 的預約改到 12/12 16:00", preferredDate: "2026-12-12", createdAt: created };
     expect(requestProgress(move, [booking("2026-12-12", "10:00")], all).state).toBe("PARTIAL");
     expect(requestProgress(move, [booking("2026-12-12", "16:00")], all)).toMatchObject({ state: "DONE", text: "已安排 12/12 16:00 的預約，原預約已不在" });
+    // The executed evidence always names its head count (Codex P2): one person booked never backs two.
+    expect(progressActionLines([requestProgress({ summary: "想預約 12/12 16:00 兩位", preferredDate: "2026-12-12", people: 2, createdAt: created },
+      [booking("2026-12-12", "16:00")], all)])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/12 16:00 1 位"]);
+    expect(progressActionLines([requestProgress(move, [booking("2026-12-12", "16:00")], all)])).toEqual(["- 系統紀錄｜系統已執行｜預約改期｜已安排 12/12 16:00 1 位"]);
     // A move within the same day: the original slot is that day's other time (Codex P2).
     const sameDay = { summary: "把12/10 14:00的預約改到12/10 16:00", preferredDate: "2026-12-10", createdAt: created };
     const old = booking("2026-12-10", "14:00", { createdAt: later(-48), changedAt: later(-48) });
@@ -161,10 +165,10 @@ describe("M3 hints and evidence lines", () => {
       .toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 15:00 的預約"]);
     // Only the executed part of a partial result (Codex P2): the unmet 15:00 is never evidence.
     const partial = requestProgress({ summary: "想預約 12/04 15:00", preferredDate: "2026-12-04", createdAt: created }, [booking("2026-12-04", "14:00")], all);
-    expect(progressActionLines([partial])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 的預約"]);
+    expect(progressActionLines([partial])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 1 位"]);
     // Half a reschedule is a new booking, not a move (Codex P2).
     const half = requestProgress({ summary: "把 12/10 的預約改到 12/12", preferredDate: "2026-12-12", createdAt: created },
       [booking("2026-12-12", "16:00"), booking("2026-12-10", "10:00", { createdAt: later(-48), changedAt: later(-48) })], all);
-    expect(progressActionLines([half])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/12 16:00 的預約"]);
+    expect(progressActionLines([half])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/12 16:00 1 位"]);
   });
 });
