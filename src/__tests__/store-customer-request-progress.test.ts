@@ -71,8 +71,20 @@ describe("M3 request progress (four states)", () => {
     // Only edited since (a note): no move is shown, so it cannot be checked (Codex P2).
     expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2) })], all).state).toBe("UNKNOWN");
     expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2), movedAt: later(-24) })], all).state).toBe("UNKNOWN");
-    expect(requestProgress(move, [booking("2026-12-12", "10:00"), old], all)).toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；原 12/10 的預約仍有效" });
+    expect(requestProgress(move, [booking("2026-12-12", "10:00"), old], all)).toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；原 12/10 10:00 的預約仍有效" });
     expect(requestProgress({ ...move, summary: "改到 12/12" }, [booking("2026-12-12", "10:00")], all))
+      .toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；系統無法確認原預約是否已取消" });
+    // Only the original slot named counts (Codex P2): another booking that day (another time or class) is not it.
+    const yoga = { summary: "把 12/10 14:00 的瑜伽改到 12/12 16:00", preferredDate: "2026-12-12", createdAt: created };
+    const service = (o: Partial<Extract<MemberRecord, { kind: "BOOKING" }>>) => booking("2026-12-10", "18:00", { createdAt: later(-48), changedAt: later(-48), ...o });
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "瑜伽" }, { kind: "SERVICE", name: "皮拉提斯" }];
+    const moved = booking("2026-12-12", "16:00", { service: "瑜伽" });
+    expect(requestProgress(yoga, [...offered, moved, service({ service: "皮拉提斯" })], all)).toMatchObject({ state: "DONE" });
+    expect(requestProgress(yoga, [...offered, moved, service({ service: "瑜伽" })], all)).toMatchObject({ state: "DONE" }); // 18:00, not 14:00
+    expect(requestProgress(yoga, [...offered, moved, service({ service: "瑜伽", time: "14:00" })], all))
+      .toMatchObject({ state: "PARTIAL", text: "已安排 12/12 16:00 的預約；原 12/10 14:00 的預約仍有效" });
+    // No original time named and two bookings that day: the original cannot be identified.
+    expect(requestProgress(move, [booking("2026-12-12", "10:00"), old, { ...old, time: "18:00" } as MemberRecord], all))
       .toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；系統無法確認原預約是否已取消" });
   });
   it("a cancellation needs the named booking cancelled; restored is not done", () => {

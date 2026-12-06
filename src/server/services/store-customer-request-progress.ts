@@ -285,8 +285,14 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     return still.length ? { state: "PARTIAL", text: `${done}；原 ${md(date)} ${from} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }
       : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked };
   }
-  const still = bookings.filter((b) => old.includes(b.date) && b.active && !after(b.createdAt, since));
-  return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => md(b.date)))].join("、")} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }
+  // The original booking is the one the request names (Codex P2): its time when named before 「改到」, and the class
+  // or service asked for; another appointment that day is not it. Several possible and none named: not checkable.
+  const head = norm(request.summary).slice(0, Math.max(0, norm(request.summary).search(MOVE_TO)));
+  const fromTimes = requestTimes(head), from = fromTimes.size === 1 ? [...fromTimes][0] : null;
+  const still = bookings.filter((b) => old.includes(b.date) && b.active && !after(b.createdAt, since)
+    && (!from || b.time === from) && (!named.size || (!!b.service && named.has(b.service))));
+  if (!from && new Set(still.map((b) => `${b.date}|${b.time}|${b.service ?? ""}`)).size > 1) return unknown;
+  return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => `${md(b.date)} ${b.time}`))].join("、")} 的預約仍有效`, evidence: booked, evidenceIntent: "BOOK" }
     : { state: "DONE", text: `${done}，原預約已不在`, evidence: booked };
 }
 
@@ -386,8 +392,9 @@ export async function readMemberRecords(input: {
       where: { storeId, AND: [{ OR: [{ customerId }, { customerId: null, group: { customerId } }] }, { OR: ranges.map((r) => ({ startsAt: { gte: r.start, lte: r.end } })) }] },
       select: { id: true, startsAt: true, status: true, createdAt: true, groupId: true, serviceName: true }, take: 50,
     }) : [],
+    // Cards sold after the need (Codex P2): historical cards never fill the window.
     input.purchases ? beautyPrisma.beautyCard.findMany({
-      where: { storeId, customerId, createdAt: { gt: new Date(since.getTime() - 400 * 24 * 3_600_000) } },
+      where: { storeId, customerId, createdAt: { gt: since } },
       select: { id: true, name: true, paid: true, createdAt: true, closedAt: true }, orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
     }) : [],
   ]);
@@ -442,9 +449,12 @@ export async function readMemberRecords(input: {
     const own = (await beautyPrisma.beautyAppointment.findMany({
       where: { storeId, OR: [{ customerId }, { customerId: null, group: { customerId } }], startsAt: { gt: new Date(since.getTime() - 400 * 24 * 3_600_000) } },
       select: { id: true }, orderBy: { startsAt: "desc" }, take: 500 })).map((a) => a.id);
-    const refunds = cards.length || own.length ? await beautyPrisma.beautyPayment.findMany({
+    // Refunds of any of the member's cards, newest first (not only the cards sold since, Codex P2).
+    const ownCards = (await beautyPrisma.beautyCard.findMany({ where: { storeId, customerId }, select: { id: true }, orderBy: { createdAt: "desc" }, take: 500 }))
+      .map((c) => c.id);
+    const refunds = ownCards.length || own.length ? await beautyPrisma.beautyPayment.findMany({
       where: { storeId, kind: "REFUND", createdAt: { gt: since },
-        OR: [...(cards.length ? [{ cardId: { in: cards.map((c) => c.id) } }] : []), ...(own.length ? [{ appointmentId: { in: own } }] : [])] },
+        OR: [...(ownCards.length ? [{ cardId: { in: ownCards } }] : []), ...(own.length ? [{ appointmentId: { in: own } }] : [])] },
       select: { amount: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 50,
     }) : [];
     // A card sold after the need was stated, and not closed since (a closed sale no longer stands).

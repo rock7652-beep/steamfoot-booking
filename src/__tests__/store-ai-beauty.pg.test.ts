@@ -736,6 +736,13 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(await progress(sale, false)).toBeUndefined();
   await beautyPrisma.beautyCard.update({ where: { id: "card-new" }, data: { closedAt: new Date() } });
   expect(await progress(sale)).toMatchObject({ state: "NONE" });
+  // Many historical cards cannot crowd a card sold since the need out of the read (Codex P2).
+  await beautyPrisma.beautyCard.createMany({ data: Array.from({ length: 25 }, (_, i) => ({ ...card, id: `card-hist-${i}`, customerId: "mem-a",
+    createdAt: new Date(Date.now() - 30 * 86_400_000) })) as never });
+  expect(await progress(sale)).toMatchObject({ state: "NONE" });
+  await beautyPrisma.beautyCard.create({ data: { ...card, id: "card-new-2", customerId: "mem-a" } as never });
+  expect(await progress(sale)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
+  await beautyPrisma.beautyCard.update({ where: { id: "card-new-2" }, data: { closedAt: new Date() } });
   // A later service of the same visit (same group, its own time and service) is kept (Codex P2).
   const foot = await relay(`想預約 ${md} 15:00 肩頸舒壓`, { preferredDate: day });
   await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, serviceName: "肩頸舒壓",
@@ -747,6 +754,11 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   const pay = { storeId: STORE, kind: "REFUND", amount: -1800, method: "CASH", note: "", actorUserId: "owner-u" };
   // Many refunds of other customers first cannot crowd the member's out of the read (Codex P2).
   await beautyPrisma.beautyPayment.createMany({ data: Array.from({ length: 60 }, () => ({ ...pay, appointmentId: other })) as never });
+  expect(await progress(refund)).toMatchObject({ state: "NONE" });
+  // A refund of one of the member's older cards (sold before the need) is theirs (Codex P2).
+  const cardRefund = await beautyPrisma.beautyPayment.create({ data: { ...pay, cardId: "card-hist-3" } as never });
+  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,800") });
+  await beautyPrisma.beautyPayment.delete({ where: { id: cardRefund.id } });
   expect(await progress(refund)).toMatchObject({ state: "NONE" });
   await beautyPrisma.beautyPayment.create({ data: { ...pay, appointmentId: first } as never });
   expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,800") });
