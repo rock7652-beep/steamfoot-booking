@@ -2250,7 +2250,9 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   const applied = await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-b", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE", amount: 5990,
     paymentMethod: "TRANSFER", paymentStatus: "PENDING", customerPlanWalletId: "wallet-a" } as never });
   expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)?.state).toBe("NONE");
-  await prisma.transaction.update({ where: { id: applied.id }, data: { paymentStatus: "CONFIRMED" } as never });
+  // Applied before the need, confirmed after it: counts from the confirmation (Codex P2).
+  await prisma.transaction.update({ where: { id: applied.id }, data: { createdAt: new Date(Date.now() - 86_400_000) } as never });
+  await prisma.transaction.update({ where: { id: applied.id }, data: { paymentStatus: "CONFIRMED", paidAt: new Date() } as never });
   expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
   // Refunded since (refundTransaction keeps the sale SUCCESS and cancels its wallet): no longer evidence (Codex P2).
   await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { status: "CANCELLED" } });

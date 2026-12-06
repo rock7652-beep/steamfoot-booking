@@ -283,9 +283,10 @@ export async function readMemberRecords(input: {
       }) : [],
       input.purchases ? database.transaction.findMany({
         // Paid only: a transfer awaiting the store's confirmation (paymentStatus PENDING) is not yet a sale (Codex P2).
-        where: { storeId, customerId, createdAt: { gt: since }, status: "SUCCESS", paymentStatus: { in: ["SUCCESS", "CONFIRMED"] },
+        // A transfer applied for earlier and confirmed after the need counts from its confirmation (paidAt, Codex P2).
+        where: { storeId, customerId, OR: [{ createdAt: { gt: since } }, { paidAt: { gt: since } }], status: "SUCCESS", paymentStatus: { in: ["SUCCESS", "CONFIRMED"] },
           transactionType: { in: ["TRIAL_PURCHASE", "SINGLE_PURCHASE", "PACKAGE_PURCHASE", "SUPPLEMENT", "REFUND"] } },
-        select: { transactionType: true, amount: true, createdAt: true,
+        select: { transactionType: true, amount: true, createdAt: true, paidAt: true,
           // A sale refunded since keeps its SUCCESS row (refundTransaction): its wallet is cancelled or carries the refund.
           customerPlanWallet: { select: { status: true, plan: { select: { name: true } },
             transactions: { where: { transactionType: "REFUND" }, select: { id: true }, take: 1 } } } },
@@ -299,7 +300,8 @@ export async function readMemberRecords(input: {
       const amount = Math.abs(Number(t.amount));
       if (t.transactionType === "REFUND") out.push({ kind: "REFUND", amount, at: t.createdAt });
       else if (t.customerPlanWallet && (t.customerPlanWallet.status === "CANCELLED" || t.customerPlanWallet.transactions.length)) continue; // refunded (Codex P2)
-      else out.push({ kind: "PURCHASE", name: t.customerPlanWallet?.plan?.name ?? (t.transactionType === "SUPPLEMENT" ? "補差額" : "單次消費"), amount, at: t.createdAt });
+      else out.push({ kind: "PURCHASE", name: t.customerPlanWallet?.plan?.name ?? (t.transactionType === "SUPPLEMENT" ? "補差額" : "單次消費"), amount,
+        at: t.paidAt && t.paidAt > t.createdAt ? t.paidAt : t.createdAt });
     }
     return out;
   }
