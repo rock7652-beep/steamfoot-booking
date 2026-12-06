@@ -65,9 +65,12 @@ describe("M3 request progress (four states)", () => {
   it("a reschedule is DONE only when the original named date no longer has the booking", () => {
     const move = { summary: "把 12/10 的預約改到 12/12", preferredDate: "2026-12-12", createdAt: created };
     const old = booking("2026-12-10", "10:00", { createdAt: later(-48), changedAt: later(-48) });
-    // Moved in place: the booking now on 12/12, created earlier, changed after the need.
-    expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2) })], all))
+    // Moved in place: the booking now on 12/12, created earlier, its reschedule recorded after the need.
+    expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2), movedAt: later(2) })], all))
       .toMatchObject({ state: "DONE", text: "已安排 12/12 10:00 的預約，原預約已不在" });
+    // Only edited since (a note): no move is shown, so it cannot be checked (Codex P2).
+    expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2) })], all).state).toBe("UNKNOWN");
+    expect(requestProgress(move, [booking("2026-12-12", "10:00", { createdAt: later(-48), changedAt: later(2), movedAt: later(-24) })], all).state).toBe("UNKNOWN");
     expect(requestProgress(move, [booking("2026-12-12", "10:00"), old], all)).toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；原 12/10 的預約仍有效" });
     expect(requestProgress({ ...move, summary: "改到 12/12" }, [booking("2026-12-12", "10:00")], all))
       .toMatchObject({ state: "PARTIAL", text: "已安排 12/12 10:00 的預約；系統無法確認原預約是否已取消" });

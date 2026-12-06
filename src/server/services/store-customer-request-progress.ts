@@ -26,7 +26,8 @@ export type RequestProgressModule = "steamfoot" | "course" | "beauty";
  * `active`: still in effect; `cancelled`: cancelled itself (a no-show is neither, and never backs a cancellation). */
 export type MemberRecord =
   | { kind: "BOOKING"; date: string; time: string; people: number; active: boolean; cancelled: boolean; createdAt: Date; changedAt: Date | null;
-      /** The class or service booked (course, beauty); steamfoot has one service. */ service?: string | null }
+      /** The class or service booked (course, beauty); steamfoot has one service. */ service?: string | null;
+      /** When the booking itself was moved to this date (its reschedule record); not any later edit. */ movedAt?: Date | null }
   /** A class or service the store offers on the dates asked (course sessions, beauty services): tells whether the
    * request names one. */
   | { kind: "SERVICE"; name: string }
@@ -221,8 +222,12 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
 
   // BOOK or RESCHEDULE: a booking on the requested date made (or moved there) after the need was stated.
   if (time === undefined) return { state: "UNKNOWN", text: null };
-  const made = onDate.filter((b) => b.active && (after(b.createdAt, since) || (intent === "RESCHEDULE" && after(b.changedAt, since))));
-  if (!made.length) return { state: "NONE", text: `系統尚無 ${label} 的新預約` };
+  // A move counts only by its own record (movedAt): an older booking merely edited since (a note) is no move (Codex P2).
+  const made = onDate.filter((b) => b.active && (after(b.createdAt, since) || (intent === "RESCHEDULE" && after(b.movedAt ?? null, since))));
+  if (!made.length) {
+    const edited = intent === "RESCHEDULE" && onDate.some((b) => b.active && after(b.changedAt, since) && (!time || b.time === time));
+    return edited ? { state: "UNKNOWN", text: null } : { state: "NONE", text: `系統尚無 ${label} 的新預約` };
+  }
   const atTime = time ? made.filter((b) => b.time === time) : made;
   if (!atTime.length) {
     const booked = `已安排 ${md(date)} ${[...new Set(made.map((b) => b.time))].join("、")} 的預約`;
@@ -260,7 +265,7 @@ export async function readMemberRecords(input: {
       dates.length ? database.booking.findMany({
         // Booking dates are stored as UTC-midnight dates: the ISO date part is the Taiwan date (date-time rules exception).
         where: { storeId, customerId, bookingDate: { in: dates.map((d) => new Date(`${d}T00:00:00.000Z`)) } },
-        select: { bookingDate: true, slotTime: true, people: true, bookingStatus: true, createdAt: true, updatedAt: true }, take: 50,
+        select: { bookingDate: true, slotTime: true, people: true, bookingStatus: true, createdAt: true, updatedAt: true, customerRescheduledAt: true }, take: 50,
       }) : [],
       input.purchases ? database.transaction.findMany({
         where: { storeId, customerId, createdAt: { gt: since }, status: "SUCCESS",
@@ -273,7 +278,8 @@ export async function readMemberRecords(input: {
       }) : [],
     ]);
     for (const b of bookings) out.push({ kind: "BOOKING", date: b.bookingDate.toISOString().slice(0, 10), time: b.slotTime, people: b.people,
-      active: !["CANCELLED", "NO_SHOW"].includes(b.bookingStatus), cancelled: b.bookingStatus === "CANCELLED", createdAt: b.createdAt, changedAt: b.updatedAt });
+      active: !["CANCELLED", "NO_SHOW"].includes(b.bookingStatus), cancelled: b.bookingStatus === "CANCELLED", createdAt: b.createdAt, changedAt: b.updatedAt,
+      movedAt: b.customerRescheduledAt });
     for (const t of transactions) {
       const amount = Math.abs(Number(t.amount));
       if (t.transactionType === "REFUND") out.push({ kind: "REFUND", amount, at: t.createdAt });
@@ -353,18 +359,18 @@ export async function readMemberRecords(input: {
   }
   if (input.purchases) {
     // Refunds of the member's cards and of their single services (an appointment refund carries no card, Codex P2).
-    const refunds = await beautyPrisma.beautyPayment.findMany({
-      where: { storeId, kind: "REFUND", createdAt: { gt: since }, OR: [...(cards.length ? [{ cardId: { in: cards.map((c) => c.id) } }] : []), { appointmentId: { not: null } }] },
-      select: { amount: true, createdAt: true, cardId: true, appointmentId: true }, orderBy: { createdAt: "asc" }, take: 50,
-    });
-    const cardIds = new Set(cards.map((c) => c.id));
-    const appointmentIds = [...new Set(refunds.flatMap((r) => r.appointmentId && !(r.cardId && cardIds.has(r.cardId)) ? [r.appointmentId] : []))];
-    const own = new Set(appointmentIds.length ? (await beautyPrisma.beautyAppointment.findMany({
-      where: { storeId, id: { in: appointmentIds }, OR: [{ customerId }, { customerId: null, group: { customerId } }] }, select: { id: true } })).map((a) => a.id) : []);
+    // The member's own appointments are resolved first, so other customers' refunds cannot fill the window (Codex P2).
+    const own = (await beautyPrisma.beautyAppointment.findMany({
+      where: { storeId, OR: [{ customerId }, { customerId: null, group: { customerId } }], startsAt: { gt: new Date(since.getTime() - 400 * 24 * 3_600_000) } },
+      select: { id: true }, orderBy: { startsAt: "desc" }, take: 500 })).map((a) => a.id);
+    const refunds = cards.length || own.length ? await beautyPrisma.beautyPayment.findMany({
+      where: { storeId, kind: "REFUND", createdAt: { gt: since },
+        OR: [...(cards.length ? [{ cardId: { in: cards.map((c) => c.id) } }] : []), ...(own.length ? [{ appointmentId: { in: own } }] : [])] },
+      select: { amount: true, createdAt: true }, orderBy: { createdAt: "asc" }, take: 50,
+    }) : [];
     // A card sold after the need was stated, and not closed since (a closed sale no longer stands).
     for (const c of cards) if (c.createdAt > since && !c.closedAt) out.push({ kind: "PURCHASE", name: c.name, amount: c.paid, at: c.createdAt });
-    for (const r of refunds) if ((r.cardId && cardIds.has(r.cardId)) || (r.appointmentId && own.has(r.appointmentId)))
-      out.push({ kind: "REFUND", amount: Math.abs(r.amount), at: r.createdAt });
+    for (const r of refunds) out.push({ kind: "REFUND", amount: Math.abs(r.amount), at: r.createdAt });
   }
   return out;
 }

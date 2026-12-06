@@ -737,7 +737,8 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   const refund = await relay("申請退費 NT$1,800");
   const other = await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: day, time: "17:00" });
   const pay = { storeId: STORE, kind: "REFUND", amount: -1800, method: "CASH", note: "", actorUserId: "owner-u" };
-  await beautyPrisma.beautyPayment.create({ data: { ...pay, appointmentId: other } as never });
+  // Many refunds of other customers first cannot crowd the member's out of the read (Codex P2).
+  await beautyPrisma.beautyPayment.createMany({ data: Array.from({ length: 60 }, () => ({ ...pay, appointmentId: other })) as never });
   expect(await progress(refund)).toMatchObject({ state: "NONE" });
   await beautyPrisma.beautyPayment.create({ data: { ...pay, appointmentId: first } as never });
   expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,800") });
