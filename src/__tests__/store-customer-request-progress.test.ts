@@ -228,6 +228,31 @@ describe("M3 the class or service named", () => {
     // None named: any class on that date and time is the one asked.
     expect(requestProgress({ ...yoga, summary: "想預約 12/04 15:00" }, [...offered, booking("2026-12-04", "15:00", { service: "肌力循環" })], all).state).toBe("DONE");
   });
+
+  it("a whole name wins over a shared part, and a shared part alone names none (Codex P2)", () => {
+    const morning = { summary: "想預約12/10 15:00 晨間瑜伽", preferredDate: "2026-12-10", createdAt: created };
+    const yogas: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "高階瑜伽" }];
+    expect(requestProgress(morning, [...yogas, booking("2026-12-10", "15:00", { service: "高階瑜伽" })], all).state).toBe("NONE");
+    expect(requestProgress(morning, [...yogas, booking("2026-12-10", "15:00", { service: "晨間瑜伽" })], all).state).toBe("DONE");
+    // 「瑜伽」 is in both: which class was asked cannot be told, so never DONE.
+    const anyYoga = { ...morning, summary: "想預約12/10 15:00 瑜伽" };
+    expect(requestProgress(anyYoga, [...yogas, booking("2026-12-10", "15:00", { service: "高階瑜伽" })], all).state).toBe("UNKNOWN");
+  });
+});
+
+describe("M3 several dates in one request", () => {
+  it("each date booked or cancelled is its own target (Codex P2)", () => {
+    const two = { summary: "請預約12/10和12/12的15:00", preferredDate: "2026-12-10", createdAt: created };
+    expect(requestProgress(two, [booking("2026-12-10", "15:00")], all))
+      .toMatchObject({ state: "PARTIAL", text: expect.stringMatching(/需求另有 12\/12，系統尚無紀錄，請核對$/) });
+    expect(progressActionLines([requestProgress(two, [booking("2026-12-10", "15:00")], all)])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00 1 位"]);
+    expect(requestProgress(two, [booking("2026-12-10", "15:00"), booking("2026-12-12", "15:00")], all).state).toBe("DONE");
+    expect(requestProgress(two, [], all).state).not.toBe("DONE");
+    const cancel = { summary: "取消12/10和12/12的15:00", preferredDate: "2026-12-10", createdAt: created };
+    const gone = (d: string) => booking(d, "15:00", { active: false, cancelled: true, createdAt: later(-48), changedAt: later(2) });
+    expect(requestProgress(cancel, [gone("2026-12-10"), booking("2026-12-12", "15:00", { createdAt: later(-48), changedAt: later(-48) })], all).state).toBe("PARTIAL");
+    expect(requestProgress(cancel, [gone("2026-12-10"), gone("2026-12-12")], all).state).toBe("DONE");
+  });
 });
 
 describe("M3 hints and evidence lines", () => {

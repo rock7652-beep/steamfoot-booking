@@ -195,20 +195,24 @@ function productParts(summary: string) {
 const GENERIC = new Set(["課程", "體驗", "預約", "服務", "課堂", "時段", "一堂", "療程", "團課", "個人", "私人"]);
 /**
  * The classes or services the request names (Codex P2), among those offered: the whole name, or a two-character part
- * of it that is not generic (「瑜伽」 names 「晨間瑜伽」). Empty: none named, any is the one asked.
+ * of it that is not generic (「瑜伽」 names 「晨間瑜伽」). Empty: none named, any is the one asked. A whole name wins over
+ * parts (「晨間瑜伽」 is not 「高階瑜伽」); null when a part is shared by several services and so names none (Codex P2).
  */
-function namedServices(summary: string, offered: string[]) {
-  const asked = compact(summary), named = new Set<string>();
+function namedServices(summary: string, offered: string[]): Set<string> | null {
+  const asked = compact(summary);
+  const whole = offered.filter((name) => { const n = compact(name); return !!n && asked.includes(n); });
+  // The longest whole names: 「瑜伽」 inside 「晨間瑜伽」 is that one's.
+  if (whole.length) return new Set(whole.filter((a) => !whole.some((b) => b !== a && compact(b).includes(compact(a)))));
+  const byPart = new Map<string, Set<string>>();
   for (const name of offered) {
     const n = compact(name);
-    if (!n) continue;
-    if (asked.includes(n)) { named.add(name); continue; }
     for (let i = 0; i + 2 <= n.length; i++) {
       const part = n.slice(i, i + 2);
-      if (!/\d/.test(part) && !GENERIC.has(part) && asked.includes(part)) { named.add(name); break; }
+      if (!/\d/.test(part) && !GENERIC.has(part) && asked.includes(part)) byPart.set(part, (byPart.get(part) ?? new Set()).add(name));
     }
   }
-  return named;
+  if ([...byPart.values()].some((names) => names.size > 1)) return null;
+  return new Set([...byPart.values()].flatMap((names) => [...names]));
 }
 const md = (date: string) => `${date.slice(5, 7)}/${date.slice(8, 10)}`;
 const money = (n: number) => `NT$${n.toLocaleString("en-US")}`;
@@ -222,10 +226,19 @@ const after = (at: Date | null, since: Date) => !!at && at.getTime() > since.get
 export function requestProgress(request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean; bookings?: boolean }): RequestProgress {
   const intents = requestIntents(request);
   if (!intents.length) return { state: "UNKNOWN", text: null };
-  const one = (intent: RequestIntent): RequestProgress =>
+  const one = (intent: RequestIntent): RequestProgress => {
     // The store may keep the member's own bookings from the AI (own_bookings off): then a booking need is not checked.
-    options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND" ? { state: "UNKNOWN", text: null }
-      : { ...progressOf(intent, request, records, options), intent };
+    if (options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND") return { state: "UNKNOWN", text: null };
+    // Several dates booked or cancelled at once (Codex P2): each date is its own target (a move's other date is its origin).
+    const more = (intent === "BOOK" || intent === "CANCEL") && request.preferredDate ? requestOtherDates(request.summary, request.preferredDate, request.createdAt) : [];
+    if (!more.length) return { ...progressOf(intent, request, records, options), intent };
+    const each = [request.preferredDate!, ...more].map((d) => ({ ...progressOf(intent, { ...request, preferredDate: d }, records, options), intent }));
+    if (each.every((p) => p.state === "DONE")) return { state: "DONE", text: each.map((p) => p.text).join("；"), intent, parts: each };
+    const some = each.filter((p) => (p.state === "DONE" || p.state === "PARTIAL") && p.text);
+    if (some.length) return { state: "PARTIAL", text: `${some.map((p) => p.text).join("；")}；需求另有 ${[request.preferredDate!, ...more]
+      .filter((_, i) => !some.includes(each[i])).map(md).join("、")}，系統尚無紀錄，請核對`, intent, parts: each };
+    return { state: each.every((p) => p.state === "NONE") ? "NONE" : "UNKNOWN", text: each.every((p) => p.state === "NONE") ? each.map((p) => p.text).join("；") : null, intent };
+  };
   if (intents.length === 1) return one(intents[0]);
   // Several operations (Codex P2): done only when each is; one done is never the whole request.
   const parts = intents.map(one), intent = intents[0];
@@ -294,6 +307,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   if (!date) return { state: "UNKNOWN", text: null };
   const offered = [...new Set(records.flatMap((r) => r.kind === "SERVICE" ? [r.name] : r.kind === "BOOKING" && r.service ? [r.service] : []))];
   const named = namedServices(request.summary, offered);
+  if (!named) return { state: "UNKNOWN", text: null }; // the class or service asked cannot be told apart
   // A booking of another class or service than the one named is not this need's.
   const onDate = bookings.filter((b) => b.date === date && (!named.size || (!!b.service && named.has(b.service))));
   const label = `${md(date)}${time ? ` ${time}` : ""}`;
