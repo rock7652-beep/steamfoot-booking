@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { PUBLIC_WORK_ORDER_DEPENDENCY } from "@/lib/public-marketing-copy";
+import { PUBLIC_TRIAL_COPY, PUBLIC_WORK_ORDER_DEPENDENCY } from "@/lib/public-marketing-copy";
 import { DayStory } from "../business/day-story";
 import { MarketingNavigation } from "@/components/marketing-navigation";
 import { MarketingFooter } from "@/components/marketing-footer";
@@ -7,13 +7,13 @@ import { BOOKING_TYPES } from "../booking-types";
 
 const stories = {
   beauty: {
-    name: "美業模組", title: "顧客、服務與人員安排，一起掌握。", intro: "適合美容、美體、美甲、美睫、按摩與 SPA。集中查看顧客預約、服務項目與服務人員安排，讓櫃檯與現場接得起來。",
+    name: "美業模組", title: "美容工作室 LINE 預約系統", intro: "適合美容、美體、美甲、美睫、按摩與 SPA。顧客從 LINE 開啟自助預約入口，店內集中查看顧客預約、服務項目與服務人員安排；LINE／LIFF 入口需先完成串接。",
     scenes: [
       { question: "這位顧客，約了誰、要做什麼？", answer: "從預約核對顧客、服務項目、時間與服務人員，減少在聊天與紙本之間來回查找。", caption: "櫃檯｜顧客預約", rows: [["顧客", "範例顧客 A"], ["服務項目", "舒壓按摩"], ["服務人員", "範例服務人員 B"]] },
       { question: "今天有哪些服務要接待？", answer: "集中查看當日預約與人員安排，開啟明細核對本次服務及備註，方便現場接待與交接。", caption: "服務人員｜今日安排", rows: [["14:00", "舒壓按摩"], ["16:00", "臉部保養"], ["服務備註", "開啟預約明細查看"]] },
       { question: "顧客想加做服務，或帶份下午茶？", answer: "依門市開通的功能追加商品或服務，核對項目與金額。加購商品與加做項目為獨立功能，依方案內含或另外加購。", caption: "櫃檯｜追加消費示意", rows: [["加購商品", "下午茶、輔銷品"], ["加做項目", "追加服務與金額"], ["收費方式", "依方案確認開通"]] },
     ],
-    details: "服務項目、人員安排與顧客預約集中管理。加購商品：基本版、專業版另購，展店版內含；加做項目：各版本皆另購。兩項不占免費任選名額，亦不因選擇美業模組自動開通。",
+    details: "服務項目、人員安排與顧客預約集中管理。加購商品與加做項目需依門市選用方案確認開通，選擇美業模組不會自動開通這兩項功能；內含項目、加購條件與費用以正式方案頁為準。",
   },
   slots: {
     name: "時段預約", title: "每個時段，還能接幾位？", intro: "適合蒸足與固定場次體驗。把可預約時間、接待名額與當日名單放在一起。",
@@ -55,6 +55,18 @@ export function BookingStory({ kind }: { kind: keyof typeof stories }) {
       <p className="mt-8 text-sm font-medium text-[#74603C]">{story.name}</p>
       <h1 className="mt-3 text-balance text-3xl font-semibold leading-snug sm:text-4xl">{story.title}</h1>
       <p className="mt-4 max-w-2xl text-base leading-7 text-[#4C6259]">{story.intro}</p>
+      {kind === "beauty" && <section aria-labelledby="beauty-studio-title" className="mt-8 rounded-2xl border border-[#153B31]/15 bg-white/70 p-5 sm:p-7">
+        <p className="text-sm font-medium text-[#967039]">兩人工作室情境示意・非真實客戶案例</p>
+        <h2 id="beauty-studio-title" className="mt-3 text-xl font-semibold leading-snug sm:text-2xl">兩個人輪流接客，先看清楚誰有空。</h2>
+        <p className="mt-3 text-base leading-7 text-[#4C6259]">假設你和一位夥伴經營美容工作室，各自提供臉部保養與身體舒壓服務。接客前，先在班表核對兩人的服務時間與顧客預約；顧客則在自助預約頁選擇服務、人員及可約時間。</p>
+        <p className="mt-3 text-base leading-7 text-[#4C6259]">這裡的 LINE 預約，是從 LINE 開啟網頁入口，由顧客自行選擇並送出預約；並非直接在 LINE 對話請 AI 代辦預約或改約。</p>
+        <div className="mt-5 space-y-5">
+          <div><h3 className="text-lg font-semibold">兩個人怎麼排班和看預約？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">店內可為兩位服務人員設定可服務項目、每週服務時間與指定日期休假，再從班表集中核對時間、人員與顧客預約。兩人各用自己的後台帳號，能查看或操作的內容依角色權限。</p></div>
+          <div><h3 className="text-lg font-semibold">顧客能否指定服務人員？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">可以。自助預約頁提供「指定技師」與「不指定」選項；指定時，可從能提供該服務的人員中選擇，再依可預約時段安排。</p></div>
+          <div><h3 className="text-lg font-semibold">費用按人還是按店？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">基本版與專業版為單店方案，依功能選擇，不按服務人員逐位計費；所有方案的人員與後台帳號皆不限數量。主方案、加購、分店與外部服務費用，以正式方案頁及開通前確認內容為準。</p><Link href="/pricing" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4">查看正式方案與價格 →</Link></div>
+          <div><h3 className="text-lg font-semibold">30 天試用從何時起算？</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">{PUBLIC_TRIAL_COPY.activation}</p><div className="mt-1 flex flex-wrap gap-x-5"><Link href="/pricing#trial-details" className="inline-flex min-h-11 items-center underline underline-offset-4">查看試用條件 →</Link><Link href="/apply?intent=trial" className="inline-flex min-h-11 items-center underline underline-offset-4">申請 30 天免費試用 →</Link></div></div>
+        </div>
+      </section>}
       <div className="mt-8 space-y-5">
         {story.scenes.map((scene, i) => <section key={scene.question} aria-labelledby={`scene-${i}`} className="grid items-center gap-4 sm:gap-6 rounded-2xl border border-[#153B31]/15 bg-white/70 p-5 sm:p-7 md:grid-cols-2">
           <div><p className="text-sm font-medium text-[#967039]">0{i + 1}・店裡的日常</p><h2 id={`scene-${i}`} className="mt-3 text-xl font-semibold leading-snug sm:text-2xl">{scene.question}</h2><p className="mt-3 text-base leading-7 text-[#4C6259]">{scene.answer}</p></div>
@@ -65,7 +77,7 @@ export function BookingStory({ kind }: { kind: keyof typeof stories }) {
         <summary className="cursor-pointer py-2 font-semibold">想看操作畫面？展開店長的一天</summary>
         <div className="pt-5"><DayStory /></div>
       </details> : null}
-      <details className="mt-6 border-y border-[#153B31]/15 py-3"><summary className="cursor-pointer py-2 font-medium">還有哪些安排方式？</summary><p className="pb-2 pt-3 text-base leading-7 text-[#4C6259]">{story.details}</p></details>
+      <details className="mt-6 border-y border-[#153B31]/15 py-3"><summary className="cursor-pointer py-2 font-medium">還有哪些安排方式？</summary><p className="pb-2 pt-3 text-base leading-7 text-[#4C6259]">{story.details}</p>{kind === "beauty" && <Link href="/pricing#addons" className="inline-flex min-h-11 items-center underline underline-offset-4">查看方案與加購條件 →</Link>}</details>
       {kind === "music" && <section className="mt-6 border-t border-[#153B31]/15 pt-5"><h2 className="text-xl font-semibold">教學之外，也有樂器維修保養？</h2><p className="mt-2 text-base leading-7 text-[#4C6259]">鋼琴調音、管弦與吉他維修保養，可用工單管理需求、進度、工費、收款與取件。{PUBLIC_WORK_ORDER_DEPENDENCY}</p><Link href="/pricing/features#work-orders" className="mt-2 inline-flex min-h-11 items-center underline underline-offset-4">查看工單管理 →</Link></section>}
       <div className="py-7"><h2 className="text-xl font-semibold">日常店務，也一起照顧。</h2><p className="mt-2 text-base leading-7 text-[#4C6259]">顧客資料、預約紀錄、方案次數與基本收款，接起每天的工作。操作方式依所選模組提供。</p><Link href="/pricing/features#daily" className="mt-2 inline-flex min-h-11 items-center underline underline-offset-4">查看共用與進階功能 →</Link></div>
       <section className="rounded-2xl bg-[#123E32] p-6 text-white sm:p-8"><h2 className="text-2xl font-semibold">這和你的店很像嗎？</h2><p className="mt-3 leading-7 text-[#D4E0D8]">先聊聊現有的安排方式，再確認適合的體驗內容。</p><div className="mt-4 flex flex-wrap items-center gap-4"><Link href={`/apply?intent=trial&utm_source=website&utm_medium=organic&utm_campaign=trial-interest&utm_content=${kind}`} className="inline-flex min-h-12 items-center rounded-full bg-[#F5EFE3] px-6 py-3 font-semibold text-[#123E32]">申請體驗 →</Link><a href="https://lin.ee/SGy5UBz" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center underline underline-offset-4">先加 LINE 聊聊 ↗</a></div><Link href="/pricing" className="mt-4 inline-flex min-h-11 items-center text-sm underline underline-offset-4">查看方案與價格 →</Link></section>
