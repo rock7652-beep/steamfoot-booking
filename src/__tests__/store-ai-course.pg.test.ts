@@ -786,4 +786,28 @@ it.skipIf(!enabled)("M5 K2: the course catalog is read on demand from the store'
   expect(third.classes.map((c: { name: string }) => c.name)).toEqual(["晨間瑜伽", "肌力循環"]);
   expect(third.firstTrial).toMatchObject({ lookupFailed: true });
   expect(third.firstTrial.available).toBeUndefined();
-});
+
+  // Codex #1701 (2nd): more sessions than the catalog reads. It covers whole days up to the last one read and says so;
+  // a class offered only later is not listed and not presented as absent.
+  const { STORE_AI_CATALOG_MAX_SESSIONS } = await import("@/server/services/store-ai-course-tools");
+  const base = toLocalDateStr();
+  await coursePrisma.courseSession.createMany({ data: Array.from({ length: STORE_AI_CATALOG_MAX_SESSIONS + 5 }, (_, n) => {
+    const startsAt = at(addTaiwanDuration(base, 3 + Math.floor(n / 30), "DAY"), `${String(6 + Math.floor((n % 30) / 2)).padStart(2, "0")}:${n % 2 ? "30" : "00"}`);
+    return { id: `bulk-${n}`, storeId: STORE, templateId: `t-${STORE}`, roomId: `r-${STORE}`, coachId: "coach-1", nameSnapshot: "密集小班",
+      startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), pointCost: 1, capacity: 10, requestKey: `bulk-${n}`, requestIndex: 0, createdById: "owner-u", bookingAudience: "OPEN" };
+  }) });
+  await courseSession(STORE, { name: "月底才開的課", time: "20:00", date: addTaiwanDuration(base, 25, "DAY") });
+  transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_catalog", {}, "c4"))
+    .mockImplementationOnce(final("目前有密集小班等課程。", ["tool-course-catalog"]));
+  expect(await send("U-guest", "有哪些課？", transport)).toBe("REPLIED");
+  const [many] = outputs(transport);
+  const through = addTaiwanDuration(base, 3 + Math.floor((STORE_AI_CATALOG_MAX_SESSIONS - 3) / 30) - 1, "DAY");
+  expect(many.period).toBe(`${base} 至 ${through}`);
+  expect(many.incomplete).toContain(`只讀到 ${through}`);
+  expect(many.classes.map((c: { name: string }) => c.name)).not.toContain("月底才開的課");
+  // Whole days only: every listed 密集小班 day has all 30 sessions.
+  expect(many.classes.find((c: { name: string }) => c.name === "密集小班").classesInPeriod % 30).toBe(0);
+  // Under the limit nothing is stated.
+  expect(third.incomplete).toBeUndefined();
+}, 30_000);

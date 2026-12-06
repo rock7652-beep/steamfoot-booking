@@ -113,6 +113,8 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
 
 export const STORE_AI_COURSE_CATALOG_DAYS = 28;
 const MAX_CATALOG_CLASSES = 20, MAX_SUBJECTS = 30, MAX_TRIAL_SLOTS = 10;
+/** Sessions read for the catalog; a store with more in the period gets a shorter, stated period (Codex #1701). */
+export const STORE_AI_CATALOG_MAX_SESSIONS = 300;
 const clip = (text: string, max: number) => { const t = text.replace(/\s+/g, " ").trim(); return t.length > max ? `${t.slice(0, max)}…` : t; };
 
 /**
@@ -132,13 +134,22 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
     isMusicStore(storeId, database),
   ]);
   const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
-  const [sessions, subjects] = await Promise.all([
+  const [{ rows: sessions, through }, subjects] = await Promise.all([
     course.courseSession.findMany({ where: courseMemberOpenSessionWhere(storeId, range, assigned),
       select: { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, teacherAttendance: true, releasedAt: true,
         room: { select: { name: true } }, template: { select: { description: true, precautions: true } } },
-      orderBy: { startsAt: "asc" }, take: 300 })
+      orderBy: { startsAt: "asc" }, take: STORE_AI_CATALOG_MAX_SESSIONS + 1 }).then((rows) => {
+      // More sessions than read: the catalog covers whole days up to the last one read, and says so (a class
+      // offered only later is not read, so it must never be taken as not offered).
+      let through: string | null = null;
+      if (rows.length > STORE_AI_CATALOG_MAX_SESSIONS) {
+        rows = rows.slice(0, STORE_AI_CATALOG_MAX_SESSIONS);
+        const last = toLocalDateStr(rows[rows.length - 1].startsAt), whole = rows.filter((r) => toLocalDateStr(r.startsAt) < last);
+        if (whole.length) { rows = whole; through = addTaiwanDuration(last, -1, "DAY"); } else through = last;
+      }
       // The same stops the booking service rejects (teacher on leave or absent, slot released): not an upcoming class.
-      .then((rows) => rows.filter((s) => s.teacherAttendance !== "LEAVE" && s.teacherAttendance !== "NO_SHOW" && !s.releasedAt)),
+      return { through, rows: rows.filter((s) => s.teacherAttendance !== "LEAVE" && s.teacherAttendance !== "NO_SHOW" && !s.releasedAt) };
+    }),
     course.musicSubject.findMany({ where: { storeId, isActive: true }, orderBy: [{ category: "asc" }, { name: "asc" }], take: MAX_SUBJECTS + 1,
       select: { id: true, name: true, category: true, description: true, templates: { select: { id: true } } } }),
   ]);
@@ -186,7 +197,8 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
     }
   }
   return {
-    period: `${today} 起 ${STORE_AI_COURSE_CATALOG_DAYS} 天`,
+    period: through ? `${today} 至 ${through}` : `${today} 起 ${STORE_AI_COURSE_CATALOG_DAYS} 天`,
+    ...(through ? { incomplete: `課程較多，只讀到 ${through}；之後的課程沒有讀取，不能說沒有開課，請顧客到會員專區查看或轉達門市` } : {}),
     classes, ...(groups.size > MAX_CATALOG_CLASSES ? { moreClasses: groups.size - MAX_CATALOG_CLASSES } : {}),
     ...(subjectRows.length ? { subjects: subjectRows } : {}), ...(subjects.length > MAX_SUBJECTS ? { moreSubjects: true } : {}),
     firstTrial: trial ?? { available: false, note: music ? "沒有線上預約的體驗；先回答已知的課程、老師與方案資訊，顧客確定要安排體驗時才轉達門市"
