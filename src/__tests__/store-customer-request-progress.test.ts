@@ -253,6 +253,15 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(twoOfOne, [face, { ...face, at: later(7) }], all).state).toBe("DONE");
     expect(requestProgress({ summary: "購買兩張臉部10次課卡 NT$24,000", createdAt: created }, [face, { ...face, at: later(7) }], all).state).toBe("DONE");
     expect(requestProgress({ summary: "購買兩張臉部10次課卡 NT$24,000", createdAt: created }, [face], all).state).toBe("PARTIAL");
+    // A per-unit price (Codex P2): two cheaper sales adding up to it are not done.
+    const perCard = { summary: "請購買兩張臉部10次課卡，各 NT$3,000", createdAt: created };
+    expect(requestProgress(perCard, [{ ...face, amount: 1500 }, { ...face, amount: 1500, at: later(7) }], all).state).toBe("PARTIAL");
+    expect(requestProgress(perCard, [{ ...face, amount: 3000 }, { ...face, amount: 3000, at: later(7) }], all).state).toBe("DONE");
+    // Any refund count (Codex P2): 「六筆」 needs six refunds.
+    const six = { summary: "請退款六筆各 NT$1,500", createdAt: created };
+    const r1500 = (h: number): MemberRecord => ({ kind: "REFUND", amount: 1500, at: later(h) });
+    expect(requestProgress(six, [r1500(2)], all).state).toBe("PARTIAL");
+    expect(requestProgress(six, [2, 3, 4, 5, 6, 7].map(r1500), all).state).toBe("DONE");
     expect(requestProgress({ summary: "購買2張臉部10次課卡和身體10次課卡", createdAt: created }, [face, body], all).state).toBe("PARTIAL");
     expect(requestProgress({ summary: "購買2張臉部10次課卡和身體10次課卡", createdAt: created }, [face, { ...face, at: later(7) }, body], all).state).toBe("DONE");
     expect(requestProgress({ summary: "購買臉部10次課卡", createdAt: created }, [face], all).state).toBe("DONE");

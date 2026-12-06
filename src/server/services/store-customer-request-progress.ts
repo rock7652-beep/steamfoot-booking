@@ -147,7 +147,6 @@ function amountMentions(summary: string) {
   return [...norm(summary).matchAll(/(?:NT\$|NTD|\$)\s*([\d,]+)|([\d,]+)\s*(?:元|塊)/gi)]
     .map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
 }
-const COUNT: Record<string, number> = { 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5 };
 /**
  * The refunds a request asks for, one entry each (Codex P2): 「第一筆 NT$1,500，第二筆 NT$1,500」 is two of NT$1,500, and
  * 「兩筆各 NT$1,500」 too. A repeated mention of one amount counts as asked again (never fewer than named).
@@ -159,8 +158,9 @@ function refundAmounts(summary: string): number[] {
 }
 
 function refundCount(summary: string) {
-  const n = norm(summary).match(/([2-5]|[兩二三四五])\s*筆/);
-  return n ? COUNT[n[1]] ?? Number(n[1]) : 0;
+  // Any stated count (Codex P2: 「六筆」 is six); an ordinal (「第二筆」) names one refund, not a count.
+  const n = norm(summary).match(/(?<!第)(\d+|[一兩二三四五六七八九十])\s*筆/);
+  return n ? COUNT_WORD[n[1]] ?? Number(n[1]) : 0;
 }
 
 const offeredServices = (records: MemberRecord[]) =>
@@ -318,6 +318,7 @@ function namedServices(summary: string, offered: string[]): Set<string> | null {
 }
 const COUNT_WORD: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 /** How many of a product the text asks for (「2張」「兩份」); 1 when not stated. 「10次」「10堂」「12個月」 are the product, not a quantity. */
+const PER_UNIT = /(?:各|每\s*(?:張|份|組|套|個|盒|瓶|件|筆)?)\s*(?:NT\$|NTD|\$|新台幣|\d)/i;
 function purchaseQuantity(text: string) {
   const m = norm(text).match(/(\d+|[一兩二三四五六七八九十])\s*(?:張|份|組|套|個(?!月|小時|鐘頭|禮拜|星期)|盒|瓶|件)/);
   return m ? COUNT_WORD[m[1]] ?? Number(m[1]) : 1;
@@ -505,7 +506,9 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       const each = amount === null ? same : same.filter((r) => r.amount === amount);
       const total = same.slice(0, qty);
       const ok = (amount !== null || identified) && amounts.length <= 1
-        && (each.length >= qty || (amount !== null && total.length === qty && total.reduce((n, r) => n + r.amount, 0) === amount));
+        // A price stated per unit (「各／每張 NT$3,000」, Codex P2) is never met by cheaper sales adding up to it.
+        && (each.length >= qty || (amount !== null && !PER_UNIT.test(norm(request.summary))
+          && total.length === qty && total.reduce((n, r) => n + r.amount, 0) === amount));
       return ok ? { state: "DONE", text: `已記錄購買 ${(each.length >= qty ? each : total).slice(0, qty).map((r) => `「${r.name}」${money(r.amount)}`).join("、")}` }
         : { state: "PARTIAL", text: `已記錄購買 ${sold}，需求為 ${qty} 份，請核對其餘數量`, evidence: `已記錄購買 ${sold}` };
     }
