@@ -760,6 +760,26 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(await progress(paid)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄購買「深層保濕臉部」NT$1,200") });
   await beautyPrisma.beautyTransactionRevision.create({ data: { storeId: STORE, transactionId: mine.id, revision: 1, note: "", voidedAt: new Date(), actorUserId: "owner-u" } });
   expect(await progress(paid)).toMatchObject({ state: "NONE" });
+  // A move made in place is read from its MOVE audit, and only to where the appointment now is (Codex P2).
+  await prisma.storeCustomerRequest.update({ where: { id: paid }, data: { status: "DONE" } }); // the requester's open limit
+  const fromDay = addTaiwanDuration(toLocalDateStr(), 8, "DAY"), toDay = addTaiwanDuration(toLocalDateStr(), 9, "DAY");
+  const mdOf = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
+  const toMove = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: fromDay, time: "11:00" });
+  const move = await relay(`把 ${mdOf(fromDay)} 11:00 的預約改到 ${mdOf(toDay)} 15:00`, { preferredDate: toDay });
+  expect(await progress(move)).toMatchObject({ state: "NONE" });
+  const before = (await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: toMove } })).startsAt;
+  const shift = at(toDay, "15:00").getTime() - before.getTime();
+  const moved = await beautyPrisma.beautyAppointment.update({ where: { id: toMove }, data: { startsAt: at(toDay, "15:00"),
+    endsAt: new Date((await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: toMove } })).endsAt.getTime() + shift) } });
+  // Moved without its audit: no move is shown (an edit is not a move).
+  expect(await progress(move)).toMatchObject({ state: "NONE" });
+  const audit = { storeId: STORE, kind: "MOVE", status: "AUDIT", appointmentId: toMove, userId: "owner-u" };
+  // An audit to another time is not this move.
+  await beautyPrisma.beautyEvent.create({ data: { ...audit, body: JSON.stringify({ before, after: at(toDay, "16:00") }) } });
+  expect(await progress(move)).toMatchObject({ state: "NONE" });
+  await beautyPrisma.beautyEvent.create({ data: { ...audit, body: JSON.stringify({ before, after: moved.startsAt }) } });
+  expect(await progress(move)).toMatchObject({ state: "DONE", text: `已安排 ${mdOf(toDay)} 15:00 的預約，原預約已不在` });
+  await prisma.storeCustomerRequest.update({ where: { id: move }, data: { status: "DONE" } });
   await beautyPrisma.beautyAppointment.deleteMany({ where: { groupId: group, serviceName: "肩頸舒壓" } });
   // The AI sees each request's state on the member's next turn.
   const transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));

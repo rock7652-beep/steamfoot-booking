@@ -338,7 +338,7 @@ export async function readMemberRecords(input: {
     ranges.length ? beautyPrisma.beautyAppointment.findMany({
       // The member's own appointment, or a party the member booked (companions carry no customer of their own).
       where: { storeId, AND: [{ OR: [{ customerId }, { customerId: null, group: { customerId } }] }, { OR: ranges.map((r) => ({ startsAt: { gte: r.start, lte: r.end } })) }] },
-      select: { startsAt: true, status: true, createdAt: true, groupId: true, serviceName: true }, take: 50,
+      select: { id: true, startsAt: true, status: true, createdAt: true, groupId: true, serviceName: true }, take: 50,
     }) : [],
     input.purchases ? beautyPrisma.beautyCard.findMany({
       where: { storeId, customerId, createdAt: { gt: new Date(since.getTime() - 400 * 24 * 3_600_000) } },
@@ -360,6 +360,24 @@ export async function readMemberRecords(input: {
     const key = `${slotKey(m.groupId, m.startsAt)}|${m.serviceName}`;
     people.set(key, (people.get(key) ?? new Set()).add(m.customerId ? `c:${m.customerId}` : `n:${m.personName}`));
   }
+  // A move updates the appointment in place and leaves a MOVE audit (Codex P2): its time is the move's own record,
+  // counted only when the audit's destination is where the appointment is now.
+  const moves = appointments.length ? await beautyPrisma.beautyEvent.findMany({
+    where: { storeId, kind: "MOVE", status: "AUDIT", appointmentId: { in: appointments.map((a) => a.id) }, createdAt: { gt: since } },
+    select: { appointmentId: true, body: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 100 }) : [];
+  const movedAt = new Map<string, Date>();
+  for (const m of moves) {
+    const a = appointments.find((x) => x.id === m.appointmentId);
+    if (!a || movedAt.has(a.id)) continue;
+    let after: unknown;
+    try { after = (JSON.parse(m.body) as { after?: unknown }).after; } catch { continue; }
+    if (typeof after === "string" && new Date(after).getTime() === a.startsAt.getTime()) movedAt.set(a.id, m.createdAt);
+  }
+  const keyMoved = new Map<string, Date>();
+  for (const a of appointments) {
+    const at = movedAt.get(a.id), key = `${slotKey(a.groupId, a.startsAt)}|${a.serviceName}`;
+    if (at && (!keyMoved.get(key) || keyMoved.get(key)! < at)) keyMoved.set(key, at);
+  }
   const seen = new Set<string>();
   for (const a of appointments) {
     const active = ["RESERVED", "COMPLETED"].includes(a.status);
@@ -369,7 +387,8 @@ export async function readMemberRecords(input: {
     if (active) seen.add(key);
     // An appointment records no change time: a cancellation counts by its state now (changedAt null).
     out.push({ kind: "BOOKING", date: toLocalDateStr(a.startsAt), time: time(a.startsAt), people: active ? people.get(key)?.size ?? 1 : 1,
-      active, cancelled: a.status === "CANCELLED", createdAt: a.createdAt, changedAt: null, service: a.serviceName });
+      active, cancelled: a.status === "CANCELLED", createdAt: a.createdAt, changedAt: null, service: a.serviceName,
+      movedAt: active ? keyMoved.get(key) ?? null : movedAt.get(a.id) ?? null });
   }
   if (input.purchases) {
     // Refunds of the member's cards and of their single services (an appointment refund carries no card, Codex P2).
