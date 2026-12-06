@@ -166,6 +166,14 @@ describe("M3 request progress (four states)", () => {
     // A reschedule naming its booking in a clause of its own stays one operation.
     expect(requestIntents({ summary: "請把12/10 14:00的預約，改到12/12 16:00" })).toEqual(["RESCHEDULE"]);
     expect(requestIntents({ summary: "12/10的預約，請幫我改到12/12" })).toEqual(["RESCHEDULE"]);
+    // A reschedule and a separate cancellation (Codex P2): the cancelled date is not another origin.
+    const moveAndCancel = { summary: "請把12/10 14:00的預約改到12/12 16:00，另外請取消12/14的預約", preferredDate: "2026-12-12", createdAt: created };
+    expect(requestIntents(moveAndCancel)).toEqual(["CANCEL", "RESCHEDULE"]);
+    const dec14 = (o: Partial<Extract<MemberRecord, { kind: "BOOKING" }>>) => booking("2026-12-14", "18:00", { createdAt: later(-48), changedAt: later(-48), ...o });
+    expect(requestProgress(moveAndCancel, [moved, dec14({})], all).state).toBe("PARTIAL");
+    expect(requestProgress(moveAndCancel, [moved, dec14({ active: false, cancelled: true, changedAt: later(3) })], all).state).toBe("DONE");
+    // Cancelling the move's own origin stays one reschedule.
+    expect(requestIntents({ summary: "請改到12/12 16:00，並取消原本12/10的預約" })).toEqual(["RESCHEDULE"]);
     // A booking beside a refund (Codex P2): the refunded service is not another booking.
     const refundBook = { summary: "請退款晨間瑜伽 NT$3,000，並預約12/10 15:00肩頸按摩", preferredDate: "2026-12-10", createdAt: created };
     const yogaBack: MemberRecord = { kind: "REFUND", amount: 3000, at: later(1), name: "晨間瑜伽" };

@@ -88,7 +88,11 @@ export function requestIntents(request: Pick<ProgressRequest, "category" | "summ
     && !pattern("RESCHEDULE").test(c) && (!explicit || (EXPLICIT_BOOK.test(c) && !/的預約/.test(c)))
     && /\d{1,2}\s*[/月]\s*\d{1,2}|\d{4}-\d{1,2}-\d{1,2}/.test(c));
   const dropBook = found.includes("RESCHEDULE") ? !ownBooking(true) : found.includes("CANCEL") && !ownBooking(false);
-  return found.filter((i) => !(i === "BOOK" && dropBook) && !(i === "CANCEL" && found.includes("RESCHEDULE")));
+  // A cancellation beside a reschedule is another operation when asked explicitly in its own clause with its own date
+  // (「…改到12/12 16:00，另外請取消12/14的預約」, Codex P2); 「取消原本的」 is the move's own origin.
+  const ownCancel = text.split(CLAUSE).some((c) => EXPLICIT_CANCEL.test(c) && !pattern("RESCHEDULE").test(c) && !/原/.test(c)
+    && /\d{1,2}\s*[/月]\s*\d{1,2}|\d{4}-\d{1,2}-\d{1,2}/.test(c));
+  return found.filter((i) => !(i === "BOOK" && dropBook) && !(i === "CANCEL" && found.includes("RESCHEDULE") && !ownCancel));
 }
 const EXPLICIT_BOOK = /^\s*(?:預約|訂位)|(?:請|要|想|幫我|麻煩|需要|希望|再)\s*(?:幫忙)?\s*(?:預約|訂位|約)/;
 const EXPLICIT_CANCEL = /(?:請|要|想|幫我|麻煩|需要|希望)\s*(?:幫忙)?\s*取消/;
