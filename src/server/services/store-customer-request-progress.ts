@@ -69,6 +69,21 @@ export function requestIntents(request: Pick<ProgressRequest, "category" | "summ
   return found.filter((i) => !(i === "BOOK" && (found.includes("CANCEL") || found.includes("RESCHEDULE"))) && !(i === "CANCEL" && found.includes("RESCHEDULE")));
 }
 
+/**
+ * Each operation's own clauses of a compound request (「請退款 NT$1,500，並購買臉部10次課卡 NT$6,200」): a clause
+ * belongs to the operation it names, and a clause naming none to the one before it.
+ */
+function operationSummaries(summary: string, intents: RequestIntent[]): Map<RequestIntent, string> {
+  const out = new Map<RequestIntent, string>();
+  let owner: RequestIntent | null = null;
+  for (const clause of norm(summary).split(/[，,；;。]|並且|並|另外|還有|以及|同時/)) {
+    const named = INTENTS.find(([intent, pattern]) => intents.includes(intent) && pattern.test(clause));
+    owner = named ? named[0] : owner;
+    if (owner) out.set(owner, `${out.get(owner) ?? ""}${out.has(owner) ? "，" : ""}${clause}`);
+  }
+  return out;
+}
+
 /** A time the request names (15:00, 15點, 下午3點); null when none or ambiguous. */
 export function requestTime(summary: string): string | null {
   const times = requestTimes(summary);
@@ -244,16 +259,21 @@ const after = (at: Date | null, since: Date) => !!at && at.getTime() > since.get
 export function requestProgress(request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean; bookings?: boolean }): RequestProgress {
   const intents = requestIntents(request);
   if (!intents.length) return { state: "UNKNOWN", text: null };
+  const scoped = intents.length > 1 ? operationSummaries(request.summary, intents) : null;
   const one = (intent: RequestIntent): RequestProgress => {
+    // A money operation of a compound request reads its own clauses (Codex P2): another operation's amount or
+    // product is not its requirement.
+    const own = scoped && (intent === "PURCHASE" || intent === "REFUND") ? scoped.get(intent) : undefined;
+    const req: ProgressRequest = own ? { ...request, summary: own } : request;
     // The store may keep the member's own bookings from the AI (own_bookings off): then a booking need is not checked.
     if (options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND") return { state: "UNKNOWN", text: null };
     // Several dates booked or cancelled at once (Codex P2): each date is its own target (a move's other date is its origin).
-    const more = (intent === "BOOK" || intent === "CANCEL") && request.preferredDate ? requestOtherDates(request.summary, request.preferredDate, request.createdAt) : [];
-    if (!more.length) return { ...progressOf(intent, request, records, options), intent };
-    const each = [request.preferredDate!, ...more].map((d) => ({ ...progressOf(intent, { ...request, preferredDate: d }, records, options), intent }));
+    const more = (intent === "BOOK" || intent === "CANCEL") && req.preferredDate ? requestOtherDates(req.summary, req.preferredDate, req.createdAt) : [];
+    if (!more.length) return { ...progressOf(intent, req, records, options), intent };
+    const each = [req.preferredDate!, ...more].map((d) => ({ ...progressOf(intent, { ...req, preferredDate: d }, records, options), intent }));
     if (each.every((p) => p.state === "DONE")) return { state: "DONE", text: each.map((p) => p.text).join("；"), intent, parts: each };
     const some = each.filter((p) => (p.state === "DONE" || p.state === "PARTIAL") && p.text);
-    if (some.length) return { state: "PARTIAL", text: `${some.map((p) => p.text).join("；")}；需求另有 ${[request.preferredDate!, ...more]
+    if (some.length) return { state: "PARTIAL", text: `${some.map((p) => p.text).join("；")}；需求另有 ${[req.preferredDate!, ...more]
       .filter((_, i) => !some.includes(each[i])).map(md).join("、")}，系統尚無紀錄，請核對`, intent, parts: each };
     return { state: each.every((p) => p.state === "NONE") ? "NONE" : "UNKNOWN", text: each.every((p) => p.state === "NONE") ? each.map((p) => p.text).join("；") : null, intent };
   };
@@ -338,8 +358,15 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const cancelled = target.filter((b) => b.cancelled && (b.changedAt === null || after(b.changedAt, since)));
     const active = target.filter((b) => b.active);
     if (!active.length && cancelled.length) return { state: "DONE", text: `${label} 的預約已取消` };
-    if (active.length && cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，仍有 ${active.length} 筆預約`,
-      evidence: `${label} 已取消 ${cancelled.length} 筆` };
+    if (active.length && cancelled.length) {
+      // Each cancelled class or service by name, and those still booked marked (Codex P2): one cancelled never backs another.
+      const gone = new Map<string, number>();
+      for (const b of cancelled) gone.set(b.service ?? "", (gone.get(b.service ?? "") ?? 0) + 1);
+      const still = [...new Set(active.map((b) => b.service).filter((n): n is string => !!n))];
+      const not = still.length ? `（未取消${still.map((n) => `「${n}」`).join("")}）` : "";
+      return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，仍有 ${active.length} 筆預約`,
+        evidence: [...gone].map(([n, c]) => `${label}${n ? `「${n}」` : ""} 已取消 ${c} 筆${not}`) };
+    }
     return active.length ? { state: "NONE", text: `${label} 的預約仍有效，系統尚無取消紀錄` } : { state: "UNKNOWN", text: null };
   }
 

@@ -75,11 +75,11 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
  */
 /** `people`: the head count the evidence names (null: not stated, as in tool results, and then not compared). */
 type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>; amounts: Set<number>; people: Set<number> | null;
-  /** The classes or services the evidence names (「臉部護理」), and those it states are not booked (（未安排「肩頸按摩」）). */
+  /** The classes or services the evidence names (「臉部護理」), and those it states are not done (（未安排「肩頸按摩」）（未取消…）). */
   services: Set<string>; unbooked: Set<string> };
-/** The quoted names in a store-action detail: booked, and those after 未安排 (not booked). */
+/** The quoted names in a store-action detail: those it concerns, and those after 未安排／未取消 (not done). */
 function servicesIn(detail: string) {
-  const at = detail.indexOf("（未安排"), quoted = (t: string) => new Set([...t.matchAll(/「([^」]+)」/g)].map((m) => m[1]));
+  const at = detail.search(/（未(?:安排|取消)/), quoted = (t: string) => new Set([...t.matchAll(/「([^」]+)」/g)].map((m) => m[1]));
   return at < 0 ? { services: quoted(detail), unbooked: new Set<string>() } : { services: quoted(detail.slice(0, at)), unbooked: quoted(detail.slice(at)) };
 }
 const CN_COUNT: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };

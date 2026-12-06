@@ -116,8 +116,13 @@ describe("M3 request progress (four states)", () => {
     expect(p).toMatchObject({ state: "PARTIAL", text: expect.stringMatching(/已記錄退款 NT\$1,500；購買紀錄系統尚無紀錄，請核對$/) });
     expect(progressActionLines([p])).toEqual([expect.stringMatching(/^- 系統紀錄｜系統已執行｜退款紀錄｜.*已記錄退款 NT\$1,500$/)]);
     expect(requestProgress(both, [], all)).toMatchObject({ state: "NONE" });
-    // An amount cannot be told apart between the operations: the purchase is not matched to the refund's amount.
-    expect(requestProgress(both, [refund, { kind: "PURCHASE", name: "臉部10次", amount: 12000, at: later(3) }], all).state).toBe("PARTIAL");
+    // Each money operation reads its own clauses (Codex P2): the refund's amount is not the purchase's.
+    expect(requestProgress(both, [refund, { kind: "PURCHASE", name: "臉部10次", amount: 12000, at: later(3) }], all).state).toBe("DONE");
+    const priced = { summary: "請退款 NT$1,500，並購買臉部10次課卡 NT$6,200", createdAt: created };
+    const card: MemberRecord = { kind: "PURCHASE", name: "臉部10次課卡", amount: 6200, at: later(3) };
+    expect(requestProgress(priced, [refund, card], all).state).toBe("DONE");
+    expect(requestProgress(priced, [refund, { ...card, amount: 5000 }], all).state).toBe("PARTIAL");
+    expect(requestProgress(priced, [{ kind: "REFUND", amount: 6200, at: later(2) }, card], all).state).toBe("PARTIAL");
     const cancelRefund = { summary: "取消 12/10 15:00 的預約，並申請退費", createdAt: created };
     const cancelled = booking("2026-12-10", "15:00", { active: false, cancelled: true, createdAt: later(-48), changedAt: later(2) });
     expect(requestProgress({ ...cancelRefund, preferredDate: "2026-12-10" }, [cancelled], all)).toMatchObject({ state: "PARTIAL" });
@@ -261,6 +266,18 @@ describe("M3 several services in one request", () => {
     // A party over several services with no count for each: not confirmable.
     expect(requestProgress({ ...three, summary: "請預約12/10 15:00三位，臉部護理和肩頸按摩" }, [...offered, face(1), massage(2)], all))
       .toMatchObject({ state: "PARTIAL", text: "已安排 12/10 15:00 「臉部護理」1 位、「肩頸按摩」2 位；各項服務人數無法確認，請核對" });
+  });
+});
+
+describe("M3 cancellation of several services", () => {
+  it("names each cancelled service and marks those still booked (Codex P2)", () => {
+    const ask = { summary: "請取消12/10 15:00的臉部護理和肩頸按摩預約", preferredDate: "2026-12-10", createdAt: created };
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    const gone = booking("2026-12-10", "15:00", { service: "臉部護理", active: false, cancelled: true, createdAt: later(-48), changedAt: later(2) });
+    const kept = booking("2026-12-10", "15:00", { service: "肩頸按摩", createdAt: later(-48), changedAt: later(-48) });
+    const p = requestProgress(ask, [...offered, gone, kept], all);
+    expect(p.state).toBe("PARTIAL");
+    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）"]);
   });
 });
 

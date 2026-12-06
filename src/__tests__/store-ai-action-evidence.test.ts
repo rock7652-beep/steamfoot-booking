@@ -120,6 +120,9 @@ describe("Action-level Evidence Validation", () => {
     const facial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」2 位（未安排「肩頸按摩」）" };
     expect(() => parse("已為您預約12/10 15:00肩頸按摩2位。", [facial])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您預約12/10 15:00臉部護理2位。", [facial])).not.toBeNull();
+    const cancelOne = { ...progress, text: "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）" };
+    expect(() => parse("已為您取消12/10 15:00肩頸按摩的預約。", [cancelOne])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您取消12/10 15:00臉部護理的預約。", [cancelOne])).not.toBeNull();
     const facialOne = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位（未安排「肩頸按摩」）" };
     expect(() => parse("已為您預約12/10 15:00肩頸按摩1位。", [facialOne])).toThrow("OPERATION_CLAIM");
     const each = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」1 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「肩頸按摩」2 位" };
