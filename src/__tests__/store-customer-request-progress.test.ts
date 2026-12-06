@@ -147,6 +147,17 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(two, [r(1), r(2)], all).state).toBe("DONE");
     expect(requestProgress({ ...two, summary: "退款兩筆，各 NT$1,500" }, [r(1)], all).state).toBe("PARTIAL");
     expect(requestProgress({ ...two, summary: "申請退款 NT$1,500" }, [r(1)], all).state).toBe("DONE");
+    // A count without amounts (Codex P2): 「兩筆費用」 needs two refunds.
+    const count = { ...two, summary: "請退款兩筆費用" };
+    expect(requestProgress(count, [r(1)], all)).toMatchObject({ state: "PARTIAL", text: "已記錄退款 NT$1,500，需求為 2 筆，請核對其餘退款" });
+    expect(requestProgress(count, [r(1), r(2)], all).state).toBe("DONE");
+    // A store item named without a product word (Codex P2): an equally priced other item is not it.
+    const face = { summary: "請購買臉部護理 NT$3,000", createdAt: created };
+    const catalog: MemberRecord[] = [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    const sale = (name: string): MemberRecord => ({ kind: "PURCHASE", name, amount: 3000, at: later(1) });
+    expect(requestProgress(face, [...catalog, sale("肩頸按摩")], all).state).toBe("PARTIAL");
+    expect(requestProgress(face, [...catalog, sale("臉部護理")], all).state).toBe("DONE");
+    expect(requestProgress({ ...face, summary: "請購買臉部護理" }, [...catalog, sale("臉部護理")], all).state).toBe("DONE");
     // A move with fewer people (or another time) at the destination, the original still there: evidence is a booking.
     const move = { summary: "把 12/10 14:00 的預約改到 12/12 16:00，兩位", preferredDate: "2026-12-12", people: 2, createdAt: created };
     const old = booking("2026-12-10", "14:00", { people: 2, createdAt: later(-48), changedAt: later(-48) });

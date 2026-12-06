@@ -152,9 +152,13 @@ const COUNT: Record<string, number> = { 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5 }
  */
 function refundAmounts(summary: string): number[] {
   const mentions = amountMentions(summary);
-  const n = norm(summary).match(/([2-5]|[兩二三四五])\s*筆/);
-  const count = n ? COUNT[n[1]] ?? Number(n[1]) : 0;
+  const count = refundCount(summary);
   return new Set(mentions).size === 1 && count > mentions.length ? Array(count).fill(mentions[0]) : mentions;
+}
+
+function refundCount(summary: string) {
+  const n = norm(summary).match(/([2-5]|[兩二三四五])\s*筆/);
+  return n ? COUNT[n[1]] ?? Number(n[1]) : 0;
 }
 
 /** Dates the request names other than its preferred date (the original booking of a reschedule), as YYYY-MM-DD. */
@@ -339,6 +343,10 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
         return all ? { state: "DONE", text: `${recorded}` }
           : { state: "PARTIAL", text: `${recorded}，需求為 ${asked.map(money).join("、")}，請核對其餘退款`, evidence: recorded };
       }
+      // A count without amounts (「兩筆費用」, Codex P2): that many refunds, fewer is not done.
+      const count = refundCount(request.summary);
+      if (!asked.length && count > 1) return refunds.length >= count ? { state: "DONE", text: recorded }
+        : { state: "PARTIAL", text: `${recorded}，需求為 ${count} 筆，請核對其餘退款`, evidence: recorded };
       const hit = amount === null ? refunds[0] : refunds.find((r) => r.amount === amount);
       return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${money(hit.amount)}` }
         : { state: "PARTIAL", text: `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}，與需求的 ${money(amount!)} 不同`,
@@ -349,6 +357,13 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // The sale must be the one asked for (Codex P2): a named product must match, and with neither a product nor an
     // amount the target cannot be identified, so a sale is only shown to be checked.
     const product = namesProduct(request.summary);
+    // A store item named without a product word (「購買臉部護理」, Codex P2) identifies the sale too: an equally priced
+    // other item is not it.
+    const asked = compact(request.summary);
+    const items = [...new Set([...records.flatMap((r) => r.kind === "SERVICE" ? [r.name] : r.kind === "BOOKING" && r.service ? [r.service] : []),
+      ...purchases.map((r) => r.name)])].filter((n) => !!compact(n) && asked.includes(compact(n)));
+    const isItem = (name: string) => product ? sameProduct(request.summary, name) : !items.length || items.some((n) => compact(n) === compact(name));
+    const identified = product || items.length > 0;
     const sold = purchases.map((r) => `「${r.name}」${money(r.amount)}`).join("、");
     const parts = productParts(request.summary);
     // A quantity counts purchases, not payments (Codex P2): instalments of one purchase are one unit, their total its price.
@@ -378,19 +393,19 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     // paying it; fewer is not done.
     const qty = purchaseQuantity(request.summary);
     if (qty > 1) {
-      const same = bought.filter((r) => !product || sameProduct(request.summary, r.name));
+      const same = bought.filter((r) => isItem(r.name));
       const each = amount === null ? same : same.filter((r) => r.amount === amount);
       const total = same.slice(0, qty);
-      const ok = (amount !== null || product) && amounts.length <= 1
+      const ok = (amount !== null || identified) && amounts.length <= 1
         && (each.length >= qty || (amount !== null && total.length === qty && total.reduce((n, r) => n + r.amount, 0) === amount));
       return ok ? { state: "DONE", text: `已記錄購買 ${(each.length >= qty ? each : total).slice(0, qty).map((r) => `「${r.name}」${money(r.amount)}`).join("、")}` }
         : { state: "PARTIAL", text: `已記錄購買 ${sold}，需求為 ${qty} 份，請核對其餘數量`, evidence: `已記錄購買 ${sold}` };
     }
     // One payment, or a purchase's instalments together (Codex P2): a package paid in parts is paid.
-    const fits = (r: (typeof purchases)[number]) => (amount === null || r.amount === amount) && (!product || sameProduct(request.summary, r.name));
-    const hit = amounts.length > 1 || (amount === null && !product) ? undefined : purchases.find(fits) ?? bought.find(fits);
+    const fits = (r: (typeof purchases)[number]) => (amount === null || r.amount === amount) && isItem(r.name);
+    const hit = amounts.length > 1 || (amount === null && !identified) ? undefined : purchases.find(fits) ?? bought.find(fits);
     return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄購買「${hit.name}」${money(hit.amount)}` }
-      : { state: "PARTIAL", text: `已記錄購買 ${sold}，${amounts.length === 0 && !product ? "" : "與需求不同，"}請核對是否為顧客要買的項目`, evidence: `已記錄購買 ${sold}` };
+      : { state: "PARTIAL", text: `已記錄購買 ${sold}，${amounts.length === 0 && !identified ? "" : "與需求不同，"}請核對是否為顧客要買的項目`, evidence: `已記錄購買 ${sold}` };
   }
 
   if (!date) return { state: "UNKNOWN", text: null };
