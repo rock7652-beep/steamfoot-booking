@@ -165,11 +165,18 @@ function refundAmounts(summary: string): number[] {
   // as its clause asks; a count said just before its amount (「兩筆，各 NT$1,500」) is that amount's.
   const out: number[] = [];
   let pending: number | null = null;
-  for (const clause of norm(summary).split(/[，；;。]|,(?!\d{3})|以及|還有|另外|和|跟|及|與|、/)) {
-    const own = amountMentions(clause), n = clause.match(/(?<!第)(\d+|[一兩二三四五六七八九十])\s*筆/);
-    // A count after the amounts (「NT$1,500 和 NT$3,000 兩筆費用」) totals them; only one before its amount repeats it.
+  const COUNT = /(?<!第|共|合計|總計)(\d+|[一兩二三四五六七八九十])\s*筆/;
+  const clauses = norm(summary).split(/[，；;。]|,(?!\d{3})|以及|還有|另外|和|跟|及|與|、/);
+  const lastPriced = clauses.map((c) => amountMentions(c).length > 0).lastIndexOf(true);
+  // One count after the last amount, as many as the amounts (「NT$1,500 和 NT$3,000 兩筆費用」), totals them; otherwise a
+  // count after its amount is that amount's (「NT$1,500 兩筆，以及 NT$3,000 一筆」, Codex P2).
+  const counts = [...norm(summary).matchAll(new RegExp(COUNT.source, "g"))];
+  for (const [i, clause] of clauses.entries()) {
+    const own = amountMentions(clause), n = clause.match(COUNT);
+    const num = n ? COUNT_WORD[n[1]] ?? Number(n[1]) : null;
     const before = !!n && (n.index ?? 0) < clause.search(/NT\$|NTD|\$|\d[\d,]*\s*(?:元|塊)/i);
-    const k: number | null = n && (before || !own.length) ? COUNT_WORD[n[1]] ?? Number(n[1]) : n ? null : pending;
+    const total = !before && i === lastPriced && counts.length === 1 && num === mentions.length;
+    const k: number | null = n ? (total ? null : num) : pending;
     if (!own.length) { pending = n ? k : pending; continue; }
     pending = null;
     if (own.length === 1 && k && k > 1) out.push(...Array(k).fill(own[0]));

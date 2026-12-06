@@ -455,6 +455,9 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
     const f15 = { kind: "REFUND", amount: 1500, at: later(2) } as const, f30 = { ...f15, amount: 3000 };
     expect(requestProgress(mixed, [f15, f30], all).state).not.toBe("DONE");
     expect(requestProgress(mixed, [f15, { ...f15 }, f30], all).state).toBe("DONE");
+    const postfix = { ...mixed, summary: "請退款 NT$1,500 兩筆，以及 NT$3,000 一筆" };
+    expect(requestProgress(postfix, [f15, f30], all).state).not.toBe("DONE");
+    expect(requestProgress(postfix, [f15, { ...f15 }, f30], all).state).toBe("DONE");
     // Products named by their session counts (Codex P2): each refund is one product's.
     const cards = { summary: "請退款10堂課卡和20堂課卡，各 NT$3,000", createdAt: created };
     const c10 = { kind: "REFUND", name: "瑜伽10堂課卡", amount: 3000, at: later(2) } as const, c20 = { ...c10, name: "瑜伽20堂課卡" };

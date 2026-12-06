@@ -238,7 +238,10 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
         // up to another claim, is read with it.
         // The whole sentence's part, an amount already named or not (Codex P2): 「…NT$3,000，共兩筆。」 is two refunds.
         const whole = claim + rest;
-        const ends = [...whole.matchAll(AMOUNT)].map((m) => (m.index ?? 0) + m[0].length);
+        // A count right after an amount is that refund's own (「臉部護理 NT$1,500 兩筆和肩頸按摩 NT$3,000 一筆」, Codex P2): the
+        // part ends after it, never handing it to the next item.
+        const ends = [...whole.matchAll(AMOUNT)].map((m) => { const end = (m.index ?? 0) + m[0].length;
+          return end + (whole.slice(end).match(/^\s*(?:\d+|[一兩二三四五六七八九十])\s*筆/)?.[0].length ?? 0); });
         const counted = (part: string, shared = false) => { const c = part.match(shared ? /各\s*(\d+|[一兩二三四五六七八九十])\s*筆/ : /(\d+|[一兩二三四五六七八九十])\s*筆/);
           return c ? CN_COUNT[c[1]] ?? Number(c[1]) : null; };
         // A count said once for every item (「臉部護理和肩頸按摩，各兩筆」, Codex P2) is each item's unless it states its own.

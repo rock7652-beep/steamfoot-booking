@@ -240,6 +240,13 @@ describe("Action-level Evidence Validation", () => {
     const twoRefunds = { ...progress, text: progressActionLines([two]).join("\n") };
     expect(() => parse("已為您退款兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000。", [twoRefunds])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款一筆臉部護理 NT$1,500 和一筆肩頸按摩 NT$3,000。", [twoRefunds])).not.toBeNull();
+    // A count after its amount is that refund's own (Codex P2): two massage refunds never back a second facial one.
+    const three = requestProgress({ summary: "請退款臉部護理 NT$1,500 一筆和肩頸按摩 NT$3,000 兩筆", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }, { kind: "REFUND", amount: 1500, at: after, name: "臉部護理" },
+        { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
+    const threeRefunds = { ...progress, text: progressActionLines([three]).join("\n") };
+    expect(() => parse("已為您退款臉部護理 NT$1,500 兩筆和肩頸按摩 NT$3,000 一筆。", [threeRefunds])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款臉部護理 NT$1,500 一筆和肩頸按摩 NT$3,000 兩筆。", [threeRefunds])).not.toBeNull();
     // One refund never backs two claims in separate clauses (Codex P2).
     const oneFace = requestProgress({ summary: "請退款臉部護理 NT$3,000", createdAt: at },
       [{ kind: "SERVICE", name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }], { purchases: true });
