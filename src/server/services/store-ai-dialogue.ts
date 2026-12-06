@@ -162,9 +162,13 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[],
  * occurrence, so 「空中瑜伽」 alone is not also 「瑜伽」, while 「瑜伽和空中瑜伽」 names both.
  */
 export function namesInText(text: string, names: string[]): string[] {
+  return [...new Set(standaloneNames(text, names).map((a) => a.n))];
+}
+/** Each standalone occurrence with its position (Codex P2): 「瑜伽」 in 「空中瑜伽和兩筆瑜伽」 is at its own mention. */
+function standaloneNames(text: string, names: string[]) {
   const spans = names.flatMap((n) => n ? [...text.matchAll(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))]
     .map((m) => ({ n, from: m.index ?? 0, to: (m.index ?? 0) + n.length })) : []);
-  return [...new Set(spans.filter((a) => !spans.some((b) => b.n.length > a.n.length && b.from <= a.from && a.to <= b.to)).map((a) => a.n))];
+  return spans.filter((a) => !spans.some((b) => b.n.length > a.n.length && b.from <= a.from && a.to <= b.to));
 }
 /**
  * Every completed operation the text claims has evidence of its own kind; when the claim's clause names a date or
@@ -233,7 +237,9 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
             // Several items sharing one stated price (「臉部護理和肩頸按摩，各 NT$3,000」, Codex P2): each item its own refund at
             // that price, as many as its own count (「兩筆臉部護理和一筆肩頸按摩」 is three).
             const price = [...part.matchAll(AMOUNT)].map((m) => m[0]).join(" ");
-            const items = namesInText(part, known).map((n) => ({ n, at: part.indexOf(n) })).sort((a, b) => a.at - b.at);
+            // The first standalone mention of each item: a shorter name inside a longer one is not its mention.
+            const items = [...new Map(standaloneNames(part, known).sort((a, b) => a.from - b.from).reverse().map((a) => [a.n, { n: a.n, at: a.from }])).values()]
+              .sort((a, b) => a.at - b.at);
             if (items.length > 1) return items.flatMap(({ n, at }, k) => {
               const own = part.slice(k ? items[k - 1].at + items[k - 1].n.length : 0, at + n.length);
               return Array.from({ length: count(own) }, () => `${n} ${price}`);

@@ -235,6 +235,15 @@ describe("Action-level Evidence Validation", () => {
     // Each item's own count without amounts (Codex P2): two refunds never back three.
     expect(() => parse("已為您退款兩筆臉部護理和一筆肩頸按摩。", [otherRefunds])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款一筆臉部護理和一筆肩頸按摩。", [otherRefunds])).not.toBeNull();
+    // Overlapping names keep each item's own count (Codex P2): 「瑜伽」 is read at its own mention, not inside 「空中瑜伽」.
+    const yoga = requestProgress({ summary: "請退款空中瑜伽和瑜伽", createdAt: at },
+      [{ kind: "SERVICE", name: "空中瑜伽" }, { kind: "SERVICE", name: "瑜伽" },
+        { kind: "REFUND", amount: 1500, at: after, name: "空中瑜伽" }, { kind: "REFUND", amount: 1200, at: after, name: "瑜伽" }], { purchases: true });
+    expect(yoga.state).toBe("DONE");
+    const yogaRefunds = { ...progress, text: progressActionLines([yoga]).join("\n") };
+    expect(() => parse("已為您退款一筆空中瑜伽和兩筆瑜伽。", [yogaRefunds])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您退款兩筆空中瑜伽和一筆瑜伽。", [yogaRefunds])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款一筆空中瑜伽和一筆瑜伽。", [yogaRefunds])).not.toBeNull();
     // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
     const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },
       [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, service: "瑜伽", active: false, cancelled: true,
