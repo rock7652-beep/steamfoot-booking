@@ -260,6 +260,14 @@ describe("Action-level Evidence Validation", () => {
       [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
         { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
     expect(sharedTwo.state).toBe("PARTIAL");
+    // A stated total in the request too (Codex P2): two refunds never complete three.
+    const threeAll = requestProgress({ summary: "請退款臉部護理和肩頸按摩，共三筆各 NT$3,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
+        { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
+    expect(threeAll.state).toBe("PARTIAL");
+    expect(requestProgress({ summary: "請退款臉部護理和肩頸按摩，共三筆各 NT$3,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }, { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" },
+        { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true }).state).toBe("DONE");
     expect(() => parse("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [facialRefund])).toThrow("OPERATION_CLAIM");
     // The shared price after the comma is still checked (Codex P2): other amounts never back it.
     const other = requestProgress({ summary: "請退款臉部護理 NT$1,500 和肩頸按摩 NT$2,000", createdAt: at },

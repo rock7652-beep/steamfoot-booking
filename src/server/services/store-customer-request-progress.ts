@@ -444,10 +444,17 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const targets = itemTargets(request.summary, items, amounts, intent === "REFUND");
     const cover = <T extends { name?: string | null; amount: number }>(records: T[]) => {
       const pool = [...records], matched: T[] = [];
-      const ok = !!targets && targets.every((t) => Array.from({ length: t.qty }).every(() => {
-        const i = pool.findIndex((r) => !!r.name && t.match(r.name) && (t.price === null || r.amount === t.price));
+      const fit = (t: NonNullable<typeof targets>[number], r: T) => !!r.name && t.match(r.name) && (t.price === null || r.amount === t.price);
+      let ok = !!targets && targets.every((t) => Array.from({ length: t.qty }).every(() => {
+        const i = pool.findIndex((r) => fit(t, r));
         return i >= 0 && !!matched.push(...pool.splice(i, 1));
       }));
+      // A total stated for them all (「共三筆」「共三張」, Codex P2): that many distinct matching records, never fewer.
+      const total = norm(request.summary).match(intent === "REFUND" ? /共\s*(\d+|[一兩二三四五六七八九十])\s*筆/ : /共\s*(\d+|[一兩二三四五六七八九十])\s*(?:張|份|組|套|盒|瓶|件)/);
+      for (let n = total ? (COUNT_WORD[total[1]] ?? Number(total[1])) - matched.length : 0; ok && n > 0; n--) {
+        const i = pool.findIndex((r) => targets!.some((t) => fit(t, r)));
+        ok = i >= 0 && !!matched.push(...pool.splice(i, 1));
+      }
       const paid = matched.map((r) => r.amount);
       return { matched, ok: ok && amounts.every((a) => { const i = paid.indexOf(a); return i >= 0 && !!paid.splice(i, 1).length; }) };
     };
