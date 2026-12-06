@@ -271,8 +271,12 @@ const PART_SPLIT = /還有|以及|和|跟|及|與|、|，|,(?!\d{3})|；|;|\//;
  */
 function itemTargets(summary: string, items: string[], amounts: number[], refund = false) {
   // A refund's own count is in 筆 (「兩筆臉部10次課卡和一筆身體10次課卡」, Codex P2).
-  const quantity = (text: string) => { const n = refund ? norm(text).match(/(\d+|[一兩二三四五六七八九十])\s*筆/) : null;
-    return n ? COUNT_WORD[n[1]] ?? Number(n[1]) : purchaseQuantity(text); };
+  // A quantity said once for every item (「臉部護理和肩頸按摩，各兩筆」, Codex P2) is each one's unless it states its own.
+  const unit = refund ? "筆" : "張|份|組|套|個(?!月|小時|鐘頭|禮拜|星期)|盒|瓶|件";
+  const stated = (text: string, shared = false) => { const n = norm(text).match(new RegExp(`${shared ? "各\\s*" : ""}(\\d+|[一兩二三四五六七八九十])\\s*(?:${unit})`));
+    return n ? COUNT_WORD[n[1]] ?? Number(n[1]) : null; };
+  const sharedQty = stated(summary, true);
+  const quantity = (text: string) => stated(text) ?? sharedQty ?? 1;
   const each = /各/.test(summary) && amounts.length === 1 ? amounts[0] : null;
   const priced = (clause: string) => { const own = requestAmounts(clause); return own.length === 1 ? own[0] : each; };
   const parts = productParts(summary);

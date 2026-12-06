@@ -130,6 +130,15 @@ describe("Action-level Evidence Validation", () => {
     const single = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」「空中瑜伽」「瑜伽」" };
     expect(() => parse("已為您預約12/10 15:00肩頸按摩1位。", [single])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您預約12/10 15:00臉部護理1位。", [single])).not.toBeNull();
+    // Several services in one confirmation (Codex P2): each matched to its own record at the slot, with its own head count.
+    const twoSvc = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「肩頸按摩」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」「空中瑜伽」" };
+    expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩。", [twoSvc])).not.toBeNull();
+    expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩共2位。", [twoSvc])).not.toBeNull();
+    expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩各1位。", [twoSvc])).not.toBeNull();
+    expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩共3位。", [twoSvc])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約12/10 15:00兩位臉部護理和一位肩頸按摩。", [twoSvc])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約12/10 15:00臉部護理和空中瑜伽。", [twoSvc])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已為您預約12/10 16:00臉部護理和肩頸按摩。", [twoSvc])).toThrow("OPERATION_CLAIM");
     // The longest name only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
     const aerial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「空中瑜伽」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「空中瑜伽」「瑜伽」" };
     expect(parse("已為您預約12/10 15:00空中瑜伽1位。", [aerial])).not.toBeNull();
@@ -225,6 +234,14 @@ describe("Action-level Evidence Validation", () => {
     expect(shared.state).toBe("DONE");
     const sharedRefunds = { ...progress, text: progressActionLines([shared]).join("\n") };
     expect(parse("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [sharedRefunds])).not.toBeNull();
+    // A count said once for each item (Codex P2): 「各兩筆」 is four refunds, never backed by two.
+    expect(() => parse("已為您退款臉部護理和肩頸按摩，各兩筆 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款臉部護理和肩頸按摩，各一筆 NT$3,000。", [sharedRefunds])).not.toBeNull();
+    expect(shared.state).toBe("DONE");
+    const sharedTwo = requestProgress({ summary: "請退款臉部護理和肩頸按摩，各兩筆 NT$3,000", createdAt: at },
+      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
+        { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
+    expect(sharedTwo.state).toBe("PARTIAL");
     expect(() => parse("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [facialRefund])).toThrow("OPERATION_CLAIM");
     // The shared price after the comma is still checked (Codex P2): other amounts never back it.
     const other = requestProgress({ summary: "請退款臉部護理 NT$1,500 和肩頸按摩 NT$2,000", createdAt: at },

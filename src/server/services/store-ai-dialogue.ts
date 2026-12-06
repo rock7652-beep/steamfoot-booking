@@ -200,14 +200,14 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       const claim = clause.slice(from, to);
       const { dates, times, people } = targetsIn(claim);
       // Whether one evidence record backs this claim, or the part of it naming one refund.
-      const fits = (e: ActionEvidence, part: string) => {
+      const fits = (e: ActionEvidence, part: string, ppl: Set<number> = people) => {
         // The longest names only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
         const named = namesInText(part, known);
         return e.verbs.includes(verb)
           && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t))
           // A refund claim's amount must be one the store refunded: a partial refund never backs the full one (Codex P2).
           && (verb !== "退款" || [...targetsIn(part).amounts].every((a) => e.amounts.has(a)))
-          && (!e.people || [...people].every((n) => e.people!.has(n)))
+          && (!e.people || [...ppl].every((n) => e.people!.has(n)))
           // A service not booked never backs a claim, and a service-specific record backs only its own service.
           && !named.some((n) => e.unbooked.has(n))
           // A refund recorded without its item never backs a refund naming one (Codex P2).
@@ -231,8 +231,11 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
           }
         }
         const ends = [...whole.matchAll(AMOUNT)].map((m) => (m.index ?? 0) + m[0].length);
-        const count = (part: string) => { const c = part.match(/(\d+|[一兩二三四五六七八九十])\s*筆/);
-          return c ? ({ 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 } as Record<string, number>)[c[1]] ?? Number(c[1]) : 1; };
+        const counted = (part: string, shared = false) => { const c = part.match(shared ? /各\s*(\d+|[一兩二三四五六七八九十])\s*筆/ : /(\d+|[一兩二三四五六七八九十])\s*筆/);
+          return c ? CN_COUNT[c[1]] ?? Number(c[1]) : null; };
+        // A count said once for every item (「臉部護理和肩頸按摩，各兩筆」, Codex P2) is each item's unless it states its own.
+        const sharedCount = counted(whole, true);
+        const count = (part: string) => counted(part) ?? sharedCount ?? 1;
         // Each amount's own part and its own count (「兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000」 is three refunds).
         const parts = (ends.length > 1 ? ends.map((end, k) => whole.slice(k ? ends[k - 1] : 0, k === ends.length - 1 ? whole.length : end)) : [whole])
           .flatMap((part) => {
@@ -250,7 +253,25 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
           });
         const pool = [...evidence];
         backed = parts.every((part) => { const k = pool.findIndex((e) => fits(e, part)); return k >= 0 && !!pool.splice(k, 1).length; });
-      } else backed = evidence.some((e) => fits(e, claim));
+      } else {
+        backed = evidence.some((e) => fits(e, claim));
+        // Several services in one confirmation (「已為您預約12/10 15:00臉部護理和肩頸按摩」, Codex P2): each its own record at
+        // the claimed slot, with its own head count (or one said for each); a total after them is the records' sum.
+        const items = [...new Map(standaloneNames(claim, known).sort((a, b) => b.from - a.from).map((a) => [a.n, { n: a.n, at: a.from }])).values()]
+          .sort((a, b) => a.at - b.at);
+        if (!backed && items.length > 1) {
+          const last = items[items.length - 1], tail = claim.slice(last.at + last.n.length);
+          const shared = targetsIn(tail).people, eachShared = /各/.test(tail);
+          const pool = [...evidence], chosen: ActionEvidence[] = [];
+          backed = items.every(({ n, at }, k) => {
+            const own = targetsIn(claim.slice(k ? items[k - 1].at + items[k - 1].n.length : 0, at + n.length)).people;
+            const k2 = pool.findIndex((e) => fits(e, n, own.size ? own : eachShared ? shared : new Set()));
+            if (k2 < 0) return false;
+            chosen.push(...pool.splice(k2, 1));
+            return true;
+          }) && (eachShared || !shared.size || [...shared].every((t) => chosen.reduce((sum, e) => sum + (e.people ? Math.max(...e.people) : NaN), 0) === t));
+        }
+      }
       if (!backed) return false;
     }
   }
