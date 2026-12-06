@@ -416,6 +416,22 @@ describe("M3 head counts and abbreviated services (Codex P2)", () => {
     expect(requestProgress(ask, [...offered, b("臉部護理", 2), b("肩頸按摩", 2)], all).state).toBe("DONE");
     expect(requestProgress(ask, [...offered, b("臉部護理", 2), b("肩頸按摩", 1)], all).state).toBe("PARTIAL");
   });
+  it("reads a trailing total once and an abbreviation's own count", () => {
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    const b = (service: string, people: number) => booking("2026-12-10", "15:00", { service, people });
+    const total = { summary: "請預約12/10 15:00晨間瑜伽兩位和肩頸按摩一位，共三位", preferredDate: "2026-12-10", people: null, createdAt: created };
+    expect(requestProgress(total, [...offered, b("晨間瑜伽", 2), b("肩頸按摩", 1)], all).state).toBe("DONE");
+    const short = { ...total, summary: "請預約12/10 15:00兩位瑜伽和一位肩頸按摩" };
+    expect(requestProgress(short, [...offered, b("晨間瑜伽", 2), b("肩頸按摩", 1)], all).state).toBe("DONE");
+    expect(requestProgress(short, [...offered, b("晨間瑜伽", 1), b("肩頸按摩", 1)], all).state).toBe("PARTIAL");
+  });
+  it("adds up refunds of one item asked separately", () => {
+    const ask = { summary: "請退款一筆晨間瑜伽，另外一筆晨間瑜伽也要退款", createdAt: created };
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }];
+    const r = { kind: "REFUND", name: "晨間瑜伽", amount: 3000, at: later(2) } as const;
+    expect(requestProgress(ask, [...offered, r], all).state).toBe("PARTIAL");
+    expect(requestProgress(ask, [...offered, r, { ...r }], all).state).toBe("DONE");
+  });
   it("resolves an abbreviated purchase or refund item", () => {
     const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
     for (const kind of ["PURCHASE", "REFUND"] as const) {

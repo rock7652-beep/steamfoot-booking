@@ -158,9 +158,12 @@ function refundAmounts(summary: string): number[] {
 }
 
 function refundCount(summary: string) {
-  // Any stated count (Codex P2: 「六筆」 is six); an ordinal (「第二筆」) names one refund, not a count.
-  const n = norm(summary).match(/(?<!第)(\d+|[一兩二三四五六七八九十])\s*筆/);
-  return n ? COUNT_WORD[n[1]] ?? Number(n[1]) : 0;
+  // Any stated count (Codex P2: 「六筆」 is six); an ordinal (「第二筆」) names one refund, not a count. A total (「共三筆」)
+  // is the count; otherwise counts asked separately add up (「一筆晨間瑜伽，另外一筆晨間瑜伽」 is two, Codex P2).
+  const text = norm(summary), num = (m: RegExpMatchArray) => COUNT_WORD[m[1]] ?? Number(m[1]);
+  const total = text.match(/(?:共|合計|總計)\s*(\d+|[一兩二三四五六七八九十])\s*筆/);
+  if (total) return num(total);
+  return [...text.matchAll(/(?<!第|各)(\d+|[一兩二三四五六七八九十])\s*筆/g)].reduce((n, m) => n + num(m), 0);
 }
 
 const offeredServices = (records: MemberRecord[]) =>
@@ -370,7 +373,8 @@ function purchaseQuantity(text: string) {
 }
 /** The head count the request gives each named service (「兩位臉部護理、一位肩頸按摩」); null when not every one has its own. */
 function servicePeople(summary: string, names: string[]): Map<string, number> | null {
-  const text = compact(summary), out = new Map<string, number>();
+  // An abbreviation is read as the name it stands for (「兩位瑜伽」 for 晨間瑜伽, Codex P2).
+  const text = compact(expandAbbreviations(summary, names) ?? summary), out = new Map<string, number>();
   // Each name's own occurrence (Codex P2): 「瑜伽」 inside 「空中瑜伽」 is not where 瑜伽's count is said.
   const spans = names.flatMap((o) => { const c = compact(o), l: Array<[number, number]> = [];
     for (let i = c ? text.indexOf(c) : -1; i >= 0; i = text.indexOf(c, i + 1)) l.push([i, i + c.length]); return l; });
@@ -390,6 +394,9 @@ function servicePeople(summary: string, names: string[]): Map<string, number> | 
 /** The party size a text states (「兩位」「3人」); a total then its split (「三位，兩位臉部護理、一位肩頸按摩」) is the total,
  * separate sizes add up. Null when none is stated. */
 function summaryPeople(text: string): number | null {
+  // A total stated anywhere (「…，共三位」, Codex P2) is the party, never added to its own split.
+  const total = norm(text).match(/(?:共|合計|總計|總共)\s*(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)(?!次)/);
+  if (total) return COUNT_WORD[total[1]] ?? Number(total[1]);
   const sizes = [...norm(text).matchAll(/(?:(?<![\d:：/\-])(\d{1,2})|(?<![一兩二三四五六七八九十])([一兩二三四五六七八九十]))\s*(?:位|人)(?!次)/g)]
     .map((m) => m[1] ? Number(m[1]) : COUNT_WORD[m[2]]);
   if (!sizes.length) return null;
