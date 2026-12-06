@@ -19,8 +19,10 @@ import { musicNativeWorkflowEnabled } from "./music-native-workflow";
 export type RequestProgressState = "DONE" | "PARTIAL" | "NONE" | "UNKNOWN";
 /** `evidence`: only what was executed (its targets back a reply's claim; a booking's always names its head count);
  * the rest of `text` explains what is not. */
-export type RequestProgress = { state: RequestProgressState; text: string | null; intent?: RequestIntent; evidence?: string;
-  /** The operation the evidence shows when it is not the request's own (a reschedule half done is a new booking). */ evidenceIntent?: RequestIntent };
+export type RequestProgress = { state: RequestProgressState; text: string | null; intent?: RequestIntent;
+  /** One entry per executed record (a booking per slot, with its own head count). */ evidence?: string | string[];
+  /** The operation the evidence shows when it is not the request's own (a reschedule half done is a new booking). */ evidenceIntent?: RequestIntent;
+  /** A request of several operations (「退款並購買課卡」): each one's own progress. */ parts?: RequestProgress[] };
 export type RequestIntent = "BOOK" | "RESCHEDULE" | "CANCEL" | "PURCHASE" | "REFUND";
 export type RequestProgressModule = "steamfoot" | "course" | "beauty";
 
@@ -51,15 +53,20 @@ const INTENTS: Array<[RequestIntent, RegExp]> = [
 const NOT_A_BOOKING = new Set(["EVENT_SIGNUP", "PROMOTION", "REFUND_OR_COMPLAINT"]);
 
 export function requestIntent(request: Pick<ProgressRequest, "category" | "summary">): RequestIntent | null {
+  return requestIntents(request)[0] ?? null;
+}
+/**
+ * Every operation the request asks for, in INTENTS order (Codex P2: 「申請退款，並購買臉部10次課卡」 is two). A
+ * reschedule or cancellation also mentions the booking, which is not another operation.
+ */
+export function requestIntents(request: Pick<ProgressRequest, "category" | "summary">): RequestIntent[] {
   const text = norm(request.summary);
   // 延期 of a plan (課卡延期) is handled by the store-action evidence; a booking is not a plan.
-  if (/延期|延長|展延/.test(text) && !/預約|時段/.test(text)) return null;
-  for (const [intent, pattern] of INTENTS) {
-    if (!pattern.test(text)) continue;
-    if ((intent === "BOOK" || intent === "RESCHEDULE" || intent === "CANCEL") && NOT_A_BOOKING.has(request.category ?? "")) return null;
-    return intent;
-  }
-  return null;
+  if (/延期|延長|展延/.test(text) && !/預約|時段/.test(text)) return [];
+  const notBooking = NOT_A_BOOKING.has(request.category ?? "");
+  const found = INTENTS.filter(([intent, pattern]) => pattern.test(text)
+    && !(notBooking && (intent === "BOOK" || intent === "RESCHEDULE" || intent === "CANCEL"))).map(([intent]) => intent);
+  return found.filter((i) => !(i === "BOOK" && (found.includes("CANCEL") || found.includes("RESCHEDULE"))) && !(i === "CANCEL" && found.includes("RESCHEDULE")));
 }
 
 /** A time the request names (15:00, 15點, 下午3點); null when none or ambiguous. */
@@ -188,11 +195,22 @@ const after = (at: Date | null, since: Date) => !!at && at.getTime() > since.get
  * refund need is UNKNOWN.
  */
 export function requestProgress(request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean; bookings?: boolean }): RequestProgress {
-  const intent = requestIntent(request);
-  if (!intent) return { state: "UNKNOWN", text: null };
-  // The store may keep the member's own bookings from the AI (own_bookings off): then a booking need is not checked.
-  if (options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND") return { state: "UNKNOWN", text: null };
-  return { ...progressOf(intent, request, records, options), intent };
+  const intents = requestIntents(request);
+  if (!intents.length) return { state: "UNKNOWN", text: null };
+  const one = (intent: RequestIntent): RequestProgress =>
+    // The store may keep the member's own bookings from the AI (own_bookings off): then a booking need is not checked.
+    options.bookings === false && intent !== "PURCHASE" && intent !== "REFUND" ? { state: "UNKNOWN", text: null }
+      : { ...progressOf(intent, request, records, options), intent };
+  if (intents.length === 1) return one(intents[0]);
+  // Several operations (Codex P2): done only when each is; one done is never the whole request.
+  const parts = intents.map(one), intent = intents[0];
+  if (parts.every((p) => p.state === "DONE")) return { state: "DONE", text: parts.map((p) => p.text).join("；"), intent, parts };
+  const some = parts.filter((p) => (p.state === "DONE" || p.state === "PARTIAL") && p.text);
+  if (some.length) {
+    const rest = intents.filter((_, i) => !some.includes(parts[i])).map((i) => PROGRESS_LABELS[i]);
+    return { state: "PARTIAL", text: `${some.map((p) => p.text).join("；")}${rest.length ? `；${rest.join("、")}系統尚無紀錄，請核對` : ""}`, intent, parts };
+  }
+  return parts.every((p) => p.state === "NONE") ? { state: "NONE", text: parts.map((p) => p.text).join("；"), intent } : { state: "UNKNOWN", text: null };
 }
 
 function progressOf(intent: RequestIntent, request: ProgressRequest, records: MemberRecord[], options: { purchases: boolean }): RequestProgress {
@@ -261,17 +279,23 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const edited = intent === "RESCHEDULE" && onDate.some((b) => b.active && after(b.changedAt, since) && (!time || b.time === time));
     return edited ? { state: "UNKNOWN", text: null } : { state: "NONE", text: `系統尚無 ${label} 的新預約` };
   }
+  const perSlot = (list: typeof made) => {
+    const by = new Map<string, number>();
+    for (const b of list) by.set(b.time, (by.get(b.time) ?? 0) + b.people);
+    return [...by].map(([t, n]) => `已安排 ${md(date)} ${t} ${n} 位`);
+  };
   const atTime = time ? made.filter((b) => b.time === time) : made;
   if (!atTime.length) {
     const slots = `${md(date)} ${[...new Set(made.map((b) => b.time))].join("、")}`;
-    return { state: "PARTIAL", text: `已安排 ${slots} 的預約，與需求的 ${time} 不同`, evidence: `已安排 ${slots} ${made.reduce((n, b) => n + b.people, 0)} 位` };
+    return { state: "PARTIAL", text: `已安排 ${slots} 的預約，與需求的 ${time} 不同`, evidence: perSlot(made) };
   }
   const people = atTime.reduce((n, b) => n + b.people, 0);
   const slot = `${md(date)} ${[...new Set(atTime.map((b) => b.time))].join("、")}`;
-  if (request.people && people < request.people) return { state: "PARTIAL", text: `已安排 ${slot} ${people} 位，需求為 ${request.people} 位`, evidence: `已安排 ${slot} ${people} 位` };
+  // The executed evidence names each slot with its own head count (Codex P2): bookings at several times are never
+  // summed into one slot's party.
+  const booked = perSlot(atTime);
+  if (request.people && people < request.people) return { state: "PARTIAL", text: `已安排 ${slot} ${people} 位，需求為 ${request.people} 位`, evidence: booked };
   const done = `已安排 ${slot} 的預約${people > 1 ? `（${people} 位）` : ""}`;
-  // The executed evidence always carries the head count: a claim for more people than booked is never backed (Codex P2).
-  const booked = `已安排 ${slot} ${people} 位`;
   if (intent === "BOOK") return { state: "DONE", text: done, evidence: booked };
   // The original booking: only a date the request names can be checked; it must no longer be active.
   const old = requestOtherDates(request.summary, date, request.createdAt);
@@ -511,7 +535,8 @@ export async function customerRequestProgress(
       } catch { return; }
     }
     for (const r of list) {
-      const done = legacy.get(r.id);
+      // A store action backs a single need; a request of several operations is read by each (Codex P2).
+      const done = requestIntents(r).length > 1 ? undefined : legacy.get(r.id);
       if (done) { result.set(r.id, { state: "DONE", text: done, intent: requestIntent(r) ?? undefined }); continue; }
       const progress = requestProgress(r, records, { purchases: viewer.plans, bookings: viewer.bookings });
       if (progress.state !== "UNKNOWN") result.set(r.id, progress);
@@ -538,10 +563,14 @@ const PROGRESS_LABELS: Record<RequestIntent, string> = { BOOK: "建立預約", R
 export function progressActionLines(progress: Iterable<RequestProgress>) {
   const lines: string[] = [];
   for (const p of progress) {
+    // Each operation of a several-operation request by its own evidence.
+    if (p.parts) { lines.push(...progressActionLines(p.parts)); continue; }
     // Only the executed part (Codex P2): a partial result's unmet target never backs a claim.
     const executed = p.state === "DONE" ? p.evidence ?? p.text : p.state === "PARTIAL" ? p.evidence : null;
     const intent = p.state === "PARTIAL" ? p.evidenceIntent ?? p.intent : p.intent;
-    if (executed && intent) lines.push(`- 系統紀錄｜系統已執行｜${PROGRESS_LABELS[intent]}｜${executed.replace(/｜/g, " ")}`);
+    if (!executed || !intent) continue;
+    // One line per executed record (a booking per slot, Codex P2).
+    for (const e of Array.isArray(executed) ? executed : [executed]) lines.push(`- 系統紀錄｜系統已執行｜${PROGRESS_LABELS[intent]}｜${e.replace(/｜/g, " ")}`);
   }
   return lines;
 }

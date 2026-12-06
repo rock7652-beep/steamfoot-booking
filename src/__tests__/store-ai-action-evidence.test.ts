@@ -111,6 +111,10 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您預約12/04 15:00 2位。", [one])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您預約12/04 15:00 兩位。", [one])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您預約12/04 15:00 1位。", [one])).not.toBeNull();
+    // Two slots of one person each never back two people at either (Codex P2).
+    const split = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 1 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 16:00 1 位" };
+    expect(() => parse("已為您預約12/04 14:00 2位。", [split])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您預約12/04 14:00 1位。", [split])).not.toBeNull();
     expect(parse("已為您預約12/04 15:00。", [one])).not.toBeNull();
     // A partial refund never backs a claim of the full amount (Codex P2).
     const refunded = { ...progress, text: "- 系統紀錄｜系統已執行｜退款紀錄｜已記錄退款 NT$1,500" };

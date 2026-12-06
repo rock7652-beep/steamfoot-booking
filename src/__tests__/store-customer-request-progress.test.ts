@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
-import { progressActionLines, progressHint, requestAmount, requestIntent, requestOtherDates, requestProgress, requestTime,
+import { progressActionLines, progressHint, requestAmount, requestIntent, requestIntents, requestOtherDates, requestProgress, requestTime,
   type MemberRecord } from "@/server/services/store-customer-request-progress";
 
 // M3 Closed-loop Intelligence: the progress of an open request is read from the member's own records only.
@@ -97,6 +97,32 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(cancel, [booking("2026-12-11", "15:00", { active: false })], all).state).toBe("UNKNOWN");
     // A no-show is not a cancellation (Codex P1): the entitlement may still be deducted.
     expect(requestProgress(cancel, [booking("2026-12-10", "15:00", { active: false, cancelled: false, createdAt: later(-48), changedAt: later(1) })], all).state).toBe("UNKNOWN");
+  });
+  it("a request of several operations is done only when each is (Codex P2)", () => {
+    expect(requestIntents({ summary: "申請退款 NT$1,500，並購買臉部10次課卡" })).toEqual(["REFUND", "PURCHASE"]);
+    expect(requestIntents({ summary: "把 12/10 的預約改到 12/12" })).toEqual(["RESCHEDULE"]); // the booking it mentions is not another
+    expect(requestIntents({ summary: "取消 12/10 的預約" })).toEqual(["CANCEL"]);
+    const both = { summary: "申請退款 NT$1,500，並購買臉部10次課卡", createdAt: created };
+    const refund: MemberRecord = { kind: "REFUND", amount: 1500, at: later(2) };
+    const p = requestProgress(both, [refund], all);
+    expect(p).toMatchObject({ state: "PARTIAL", text: expect.stringMatching(/已記錄退款 NT\$1,500；購買紀錄系統尚無紀錄，請核對$/) });
+    expect(progressActionLines([p])).toEqual([expect.stringMatching(/^- 系統紀錄｜系統已執行｜退款紀錄｜.*已記錄退款 NT\$1,500$/)]);
+    expect(requestProgress(both, [], all)).toMatchObject({ state: "NONE" });
+    // An amount cannot be told apart between the operations: the purchase is not matched to the refund's amount.
+    expect(requestProgress(both, [refund, { kind: "PURCHASE", name: "臉部10次", amount: 12000, at: later(3) }], all).state).toBe("PARTIAL");
+    const cancelRefund = { summary: "取消 12/10 15:00 的預約，並申請退費", createdAt: created };
+    const cancelled = booking("2026-12-10", "15:00", { active: false, cancelled: true, createdAt: later(-48), changedAt: later(2) });
+    expect(requestProgress({ ...cancelRefund, preferredDate: "2026-12-10" }, [cancelled], all)).toMatchObject({ state: "PARTIAL" });
+    const done = requestProgress({ ...cancelRefund, preferredDate: "2026-12-10" }, [cancelled, refund], all);
+    expect(done.state).toBe("DONE");
+    expect(progressActionLines([done])).toEqual([expect.stringMatching(/^- 系統紀錄｜系統已執行｜退款紀錄｜.*已記錄退款 NT\$1,500$/),
+      "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00 的預約已取消"]);
+  });
+  it("bookings at several times are evidence each with its own head count (Codex P2)", () => {
+    const party = { summary: "想預約 12/04 15:00 兩位", preferredDate: "2026-12-04", people: 2, createdAt: created };
+    const p = requestProgress(party, [booking("2026-12-04", "14:00"), booking("2026-12-04", "16:00")], all);
+    expect(p.state).toBe("PARTIAL");
+    expect(progressActionLines([p])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 1 位", "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 16:00 1 位"]);
   });
   it("several times: the reschedule's destination is the one after 「改到」; otherwise the time is never dropped (Codex P2)", () => {
     const move = { summary: "把 12/10 14:00 的預約改到 12/12 16:00", preferredDate: "2026-12-12", createdAt: created };
