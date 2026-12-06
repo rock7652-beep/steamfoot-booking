@@ -244,6 +244,8 @@ describe("Action-level Evidence Validation", () => {
     // A count said once for each item (Codex P2): 「各兩筆」 is four refunds, never backed by two.
     expect(() => parse("已為您退款臉部護理和肩頸按摩，各兩筆 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款臉部護理和肩頸按摩，各一筆 NT$3,000。", [sharedRefunds])).not.toBeNull();
+    // Packages named per item are still packages (Codex P2).
+    expect(() => parse("已為您退款臉部護理10次課卡和肩頸按摩10次課卡，各 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
     expect(shared.state).toBe("DONE");
     const sharedTwo = requestProgress({ summary: "請退款臉部護理和肩頸按摩，各兩筆 NT$3,000", createdAt: at },
       [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
@@ -277,6 +279,8 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您退款身體10次課卡 NT$3,000。", [cardRefund])).toThrow("OPERATION_CLAIM");
     expect(() => parse("已為您退款年度方案 NT$3,000。", [cardRefund])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款臉部10次課卡 NT$3,000。", [cardRefund])).not.toBeNull();
+    // A count after a comma, the amount already named (Codex P2).
+    expect(() => parse("已為您退款臉部10次課卡 NT$3,000，共兩筆。", [cardRefund])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款 NT$3,000，會退回原信用卡。", [cardRefund])).not.toBeNull();
     // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
     const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },

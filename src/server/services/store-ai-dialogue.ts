@@ -233,7 +233,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
         // its own amount, and a count (「兩筆」) needs that many records; one record never backs two refunds.
         // A shared price after a comma (「…肩頸按摩，各 NT$3,000。」, Codex P2) belongs to this claim: the rest of the sentence,
         // up to another claim, is read with it.
-        const whole = AMOUNT_ONE.test(claim) ? claim : claim + rest;
+        // The whole sentence's part, an amount already named or not (Codex P2): 「…NT$3,000，共兩筆。」 is two refunds.
+        const whole = claim + rest;
         const ends = [...whole.matchAll(AMOUNT)].map((m) => (m.index ?? 0) + m[0].length);
         const counted = (part: string, shared = false) => { const c = part.match(shared ? /各\s*(\d+|[一兩二三四五六七八九十])\s*筆/ : /(\d+|[一兩二三四五六七八九十])\s*筆/);
           return c ? CN_COUNT[c[1]] ?? Number(c[1]) : null; };
@@ -256,7 +257,8 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
             return Array.from({ length: count(part) }, () => part);
           });
         const pool = [...evidence];
-        backed = parts.every((part) => { const k = pool.findIndex((e) => fits(e, part)); return k >= 0 && !!pool.splice(k, 1).length; });
+        // Every item as written (Codex P2): 「臉部護理10次課卡」 is a package, not the service 臉部護理, even when split per item.
+        backed = !PACKAGE.test(known.reduce((t, n) => n ? t.split(n).join(" ") : t, whole)) && parts.every((part) => { const k = pool.findIndex((e) => fits(e, part)); return k >= 0 && !!pool.splice(k, 1).length; });
       } else {
         backed = evidence.some((e) => fits(e, claim));
         // Several services in one confirmation (「已為您預約12/10 15:00臉部護理和肩頸按摩」, Codex P2): each its own record at
@@ -296,7 +298,6 @@ function moveKeepsOrder(claim: string, move: { from: Slots; to: Slots }) {
 // A package or plan named in a refund claim (「身體10次課卡」「年度方案」「臉部療程」).
 // A payment card (「原信用卡」) is not one: only a session card, a plan, a course or a package.
 const PACKAGE = /\d+\s*(?:次|堂)[\p{Script=Han}]{0,4}?(?:卡|券)|(?:課|會員|儲值|點數|療程|護理|體驗|堂數|次數)卡|方案|療程|套票|票券|課程/u;
-const AMOUNT_ONE = /(?:NT\$|NTD|新台幣|\$)\s?\d|\d\s?元/;
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
 // The whole link as written, Unicode included (a Unicode hostname is still a link that must be approved).
 const URL = /https?:\/\/[^\s)）」』]+/g;
