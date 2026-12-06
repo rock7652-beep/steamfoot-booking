@@ -126,6 +126,21 @@ describe("M3 request progress (four states)", () => {
     expect(progressActionLines([done])).toEqual([expect.stringMatching(/^- 系統紀錄｜系統已執行｜退款紀錄｜.*已記錄退款 NT\$1,500$/),
       "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00 的預約已取消"]);
   });
+  it("equal refunds asked twice need two refunds; a partial move is booking evidence only (Codex P2)", () => {
+    const two = { summary: "請退款兩筆費用，第一筆 NT$1,500，第二筆 NT$1,500", createdAt: created };
+    const r = (h: number): MemberRecord => ({ kind: "REFUND", amount: 1500, at: later(h) });
+    expect(requestProgress(two, [r(1)], all)).toMatchObject({ state: "PARTIAL", text: "已記錄退款 NT$1,500，需求為 NT$1,500、NT$1,500，請核對其餘退款" });
+    expect(requestProgress(two, [r(1), r(2)], all).state).toBe("DONE");
+    expect(requestProgress({ ...two, summary: "退款兩筆，各 NT$1,500" }, [r(1)], all).state).toBe("PARTIAL");
+    expect(requestProgress({ ...two, summary: "申請退款 NT$1,500" }, [r(1)], all).state).toBe("DONE");
+    // A move with fewer people (or another time) at the destination, the original still there: evidence is a booking.
+    const move = { summary: "把 12/10 14:00 的預約改到 12/12 16:00，兩位", preferredDate: "2026-12-12", people: 2, createdAt: created };
+    const old = booking("2026-12-10", "14:00", { people: 2, createdAt: later(-48), changedAt: later(-48) });
+    expect(progressActionLines([requestProgress(move, [booking("2026-12-12", "16:00"), old], all)]))
+      .toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/12 16:00 1 位"]);
+    expect(progressActionLines([requestProgress(move, [booking("2026-12-12", "18:00"), old], all)]))
+      .toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/12 18:00 1 位"]);
+  });
   it("bookings at several times are evidence each with its own head count (Codex P2)", () => {
     // No time named: a party is counted within one slot, never across them.
     const anyTime = { summary: "想預約12/04，我和朋友兩位一起", preferredDate: "2026-12-04", people: 2, createdAt: created };

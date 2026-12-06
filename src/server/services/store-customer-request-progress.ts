@@ -112,8 +112,22 @@ export function requestAmount(summary: string): number | null {
 
 /** Every distinct amount the request names (several: not one target, never an open match, Codex P2). */
 export function requestAmounts(summary: string): number[] {
-  return [...new Set([...norm(summary).matchAll(/(?:NT\$|NTD|\$)\s*([\d,]+)|([\d,]+)\s*(?:元|塊)/gi)]
-    .map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0))];
+  return [...new Set(amountMentions(summary))];
+}
+function amountMentions(summary: string) {
+  return [...norm(summary).matchAll(/(?:NT\$|NTD|\$)\s*([\d,]+)|([\d,]+)\s*(?:元|塊)/gi)]
+    .map((m) => Number((m[1] ?? m[2]).replace(/,/g, ""))).filter((n) => Number.isFinite(n) && n > 0);
+}
+const COUNT: Record<string, number> = { 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5 };
+/**
+ * The refunds a request asks for, one entry each (Codex P2): 「第一筆 NT$1,500，第二筆 NT$1,500」 is two of NT$1,500, and
+ * 「兩筆各 NT$1,500」 too. A repeated mention of one amount counts as asked again (never fewer than named).
+ */
+function refundAmounts(summary: string): number[] {
+  const mentions = amountMentions(summary);
+  const n = norm(summary).match(/([2-5]|[兩二三四五])\s*筆/);
+  const count = n ? COUNT[n[1]] ?? Number(n[1]) : 0;
+  return new Set(mentions).size === 1 && count > mentions.length ? Array(count).fill(mentions[0]) : mentions;
 }
 
 /** Dates the request names other than its preferred date (the original booking of a reschedule), as YYYY-MM-DD. */
@@ -234,12 +248,13 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       const refunds = records.filter((r): r is Extract<MemberRecord, { kind: "REFUND" }> => r.kind === "REFUND" && after(r.at, since));
       if (!refunds.length) return { state: "NONE", text: "系統尚無退款紀錄" };
       const recorded = `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}`;
-      if (amounts.length > 1) {
-        // Several amounts asked: done only when each has its own refund (Codex P2).
+      const asked = refundAmounts(request.summary);
+      if (asked.length > 1) {
+        // Several refunds asked (equal amounts too): done only when each has its own refund (Codex P2).
         const pool = [...refunds];
-        const all = amounts.every((a) => { const i = pool.findIndex((r) => r.amount === a); return i >= 0 && !!pool.splice(i, 1).length; });
+        const all = asked.every((a) => { const i = pool.findIndex((r) => r.amount === a); return i >= 0 && !!pool.splice(i, 1).length; });
         return all ? { state: "DONE", text: `${recorded}` }
-          : { state: "PARTIAL", text: `${recorded}，需求為 ${amounts.map(money).join("、")}，請核對其餘退款`, evidence: recorded };
+          : { state: "PARTIAL", text: `${recorded}，需求為 ${asked.map(money).join("、")}，請核對其餘退款`, evidence: recorded };
       }
       const hit = amount === null ? refunds[0] : refunds.find((r) => r.amount === amount);
       return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${money(hit.amount)}` }
@@ -294,7 +309,8 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   const atTime = time ? made.filter((b) => b.time === time) : made;
   if (!atTime.length) {
     const slots = `${md(date)} ${[...new Set(made.map((b) => b.time))].join("、")}`;
-    return { state: "PARTIAL", text: `已安排 ${slots} 的預約，與需求的 ${time} 不同`, evidence: perSlot(made) };
+    // Executed is a booking only (Codex P2): a reschedule's original is not checked on this path.
+    return { state: "PARTIAL", text: `已安排 ${slots} 的預約，與需求的 ${time} 不同`, evidence: perSlot(made), evidenceIntent: "BOOK" };
   }
   // A party is counted within one slot (Codex P2): one person at 14:00 and one at 16:00 are not a party of two.
   const counts = new Map<string, number>();
@@ -306,7 +322,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   const booked = perSlot(atTime);
   if (request.people && people < request.people) {
     const have = counts.size === 1 ? `${slot} ${people} 位` : `${md(date)} ${[...counts].map(([t, n]) => `${t} ${n} 位`).join("、")}`;
-    return { state: "PARTIAL", text: `已安排 ${have}，需求為 ${request.people} 位`, evidence: booked };
+    return { state: "PARTIAL", text: `已安排 ${have}，需求為 ${request.people} 位`, evidence: booked, evidenceIntent: "BOOK" };
   }
   const done = `已安排 ${slot} 的預約${counts.size === 1 && people > 1 ? `（${people} 位）` : ""}`;
   if (intent === "BOOK") return { state: "DONE", text: done, evidence: booked };
