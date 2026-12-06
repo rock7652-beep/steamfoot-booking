@@ -475,3 +475,14 @@ describe("Purchases and refunds: an overlapping shorter name is not the item (Co
       [{ kind: "PURCHASE", name: "臉部10次卡", amount: 6200, at: after }], { purchases: true }).state).toBe("DONE");
   });
 });
+
+describe("Head counts per service: a shorter name inside a longer one is not its own mention (Codex P2)", () => {
+  it("「一位空中瑜伽、兩位瑜伽」 is fulfilled by one aerial and two yoga", () => {
+    const at = new Date("2026-12-01T02:00:00Z"), after = new Date("2026-12-01T03:00:00Z");
+    const slot = (service: string, people: number) => ({ kind: "BOOKING" as const, date: "2026-12-10", time: "15:00", people, service, active: true, cancelled: false, createdAt: after, changedAt: null });
+    const request = { summary: "請預約12/10 15:00三位，一位空中瑜伽、兩位瑜伽", preferredDate: "2026-12-10", people: 3, createdAt: at };
+    const catalog = [{ kind: "SERVICE" as const, name: "瑜伽" }, { kind: "SERVICE" as const, name: "空中瑜伽" }];
+    expect(requestProgress(request, [...catalog, slot("空中瑜伽", 1), slot("瑜伽", 2)], { purchases: true }).state).toBe("DONE");
+    expect(requestProgress(request, [...catalog, slot("空中瑜伽", 2), slot("瑜伽", 1)], { purchases: true }).state).toBe("PARTIAL");
+  });
+});

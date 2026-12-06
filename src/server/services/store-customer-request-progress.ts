@@ -321,8 +321,13 @@ function purchaseQuantity(text: string) {
 /** The head count the request gives each named service (「兩位臉部護理、一位肩頸按摩」); null when not every one has its own. */
 function servicePeople(summary: string, names: string[]): Map<string, number> | null {
   const text = compact(summary), out = new Map<string, number>();
+  // Each name's own occurrence (Codex P2): 「瑜伽」 inside 「空中瑜伽」 is not where 瑜伽's count is said.
+  const spans = names.flatMap((o) => { const c = compact(o), l: Array<[number, number]> = [];
+    for (let i = c ? text.indexOf(c) : -1; i >= 0; i = text.indexOf(c, i + 1)) l.push([i, i + c.length]); return l; });
   for (const name of names) {
-    const n = compact(name), at = text.indexOf(n);
+    const n = compact(name);
+    let at = text.indexOf(n);
+    while (at >= 0 && spans.some(([a, b]) => b - a > n.length && a <= at && at + n.length <= b)) at = text.indexOf(n, at + 1);
     const m = at < 0 ? null : text.slice(Math.max(0, at - 4), at).match(/(\d{1,2}|[一兩二三四五六七八九十])(?:位|人)$/)
       ?? text.slice(at + n.length, at + n.length + 4).match(/^(\d{1,2}|[一兩二三四五六七八九十])(?:位|人)/);
     if (!m) return null;
@@ -537,15 +542,18 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
     const fewer = (!!request.people && cancelled.reduce((n, b) => n + b.people, 0) < request.people) || short.length > 0;
     const cancelEvidence = () => {
       // Each record's cancelled head count too (Codex P2): 「已取消 1 筆（1 位）」 never backs a claim for two people.
-      const gone = new Map<string, number>(), heads = new Map<string, number>();
+      // By each cancelled slot and service (Codex P2): its actual time backs a truthful 「已取消12/10 14:00…」 even when
+      // the request named no time.
+      const gone = new Map<string, { time: string; service: string; count: number; people: number }>();
       for (const b of cancelled) {
-        gone.set(b.service ?? "", (gone.get(b.service ?? "") ?? 0) + 1);
-        heads.set(b.service ?? "", (heads.get(b.service ?? "") ?? 0) + b.people);
+        const key = `${b.time}|${b.service ?? ""}`, cur = gone.get(key) ?? { time: b.time, service: b.service ?? "", count: 0, people: 0 };
+        gone.set(key, { ...cur, count: cur.count + 1, people: cur.people + b.people });
       }
+      const cancelledServices = new Set(cancelled.map((b) => b.service ?? ""));
       const still = [...new Set([...bookings.filter((b) => b.date === date && (!time || b.time === time) && b.active).map((b) => b.service), ...uncancelled]
-        .filter((n): n is string => !!n && !gone.has(n)))];
+        .filter((n): n is string => !!n && !cancelledServices.has(n)))];
       const not = still.length ? `（未取消${still.map((n) => `「${n}」`).join("")}）` : "";
-      return [...gone].map(([n, c]) => `${label}${n ? `「${n}」` : ""} 已取消 ${c} 筆（${heads.get(n)} 位）${not}`);
+      return [...gone.values()].map((g) => `${md(date)} ${g.time}${g.service ? `「${g.service}」` : ""} 已取消 ${g.count} 筆（${g.people} 位）${not}`);
     };
     if (!active.length && cancelled.length && !uncancelled.length && !fewer) return { state: "DONE", text: `${label} 的預約已取消`, evidence: cancelEvidence() };
     if (cancelled.length) return { state: "PARTIAL", text: `${label} 已取消 ${cancelled.length} 筆，${active.length ? `仍有 ${active.length} 筆預約`
