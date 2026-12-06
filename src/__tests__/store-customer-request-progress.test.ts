@@ -28,6 +28,11 @@ describe("M3 request intent and details", () => {
     expect(requestTime("下午3點")).toBe("15:00");
     expect(requestTime("3點半")).toBe("15:30");
     expect(requestTime("14:00 或 16:00")).toBeNull();
+    // The whole expression, period and minutes (Codex P2).
+    expect(requestTime("想預約12/04 下午3點30分")).toBe("15:30");
+    expect(requestTime("下午3:30")).toBe("15:30");
+    expect(requestTime("晚上7點")).toBe("19:00");
+    expect(requestTime("3點 12/10")).toBe("15:00");
     expect(requestAmount("已轉帳 NT$5,591")).toBe(5591);
     expect(requestAmount("5591 元或 5990 元")).toBeNull();
     expect(requestOtherDates("把 12/10 的預約改到 12/12", "2026-12-12", created)).toEqual(["2026-12-10"]);
@@ -113,6 +118,17 @@ describe("M3 request progress (four states)", () => {
   });
 });
 
+describe("M3 the class or service named", () => {
+  it("a booking of another class or service is not the one asked (Codex P2)", () => {
+    const yoga = { summary: "想預約 12/04 15:00 瑜伽", preferredDate: "2026-12-04", createdAt: created };
+    const offered: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肌力循環" }];
+    expect(requestProgress(yoga, [...offered, booking("2026-12-04", "15:00", { service: "肌力循環" })], all).state).toBe("NONE");
+    expect(requestProgress(yoga, [...offered, booking("2026-12-04", "15:00", { service: "晨間瑜伽" })], all).state).toBe("DONE");
+    // None named: any class on that date and time is the one asked.
+    expect(requestProgress({ ...yoga, summary: "想預約 12/04 15:00" }, [...offered, booking("2026-12-04", "15:00", { service: "肌力循環" })], all).state).toBe("DONE");
+  });
+});
+
 describe("M3 hints and evidence lines", () => {
   it("shows DONE and PARTIAL only, and the store still closes it", () => {
     expect(progressHint({ state: "DONE", text: "已安排 12/04 15:00 的預約" })).toBe("系統紀錄：已安排 12/04 15:00 的預約。如確認已滿足需求，可標為已處理。");
@@ -120,5 +136,8 @@ describe("M3 hints and evidence lines", () => {
     expect(progressHint({ state: "NONE", text: "系統尚無退款紀錄" })).toBeNull();
     expect(progressActionLines([{ state: "DONE", text: "已安排 12/04 15:00 的預約", intent: "BOOK" }, { state: "NONE", text: "x", intent: "BOOK" }]))
       .toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 15:00 的預約"]);
+    // Only the executed part of a partial result (Codex P2): the unmet 15:00 is never evidence.
+    const partial = requestProgress({ summary: "想預約 12/04 15:00", preferredDate: "2026-12-04", createdAt: created }, [booking("2026-12-04", "14:00")], all);
+    expect(progressActionLines([partial])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 的預約"]);
   });
 });

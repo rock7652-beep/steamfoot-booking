@@ -950,6 +950,9 @@ it.skipIf(!enabled)("M3 course: open requests follow the course records (compani
   // Another member in the same class is not this member's booking.
   await book(session, "mem-b", "card-b");
   expect(await progress(booking)).toMatchObject({ state: "NONE" });
+  // Another class at the same time is not the class asked for (Codex P2).
+  await book(await courseSession(STORE, { name: "晨間瑜伽", time: "19:00", date: day }), "mem-a", "card-a");
+  expect(await progress(booking)).toMatchObject({ state: "NONE" });
   await book(session, "mem-a", "card-a");
   expect(await progress(booking)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 19:00 1 位，需求為 2 位` });
   // The friend booked by the member (a companion seat) completes it.

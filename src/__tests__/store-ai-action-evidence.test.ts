@@ -104,6 +104,8 @@ describe("Action-level Evidence Validation", () => {
       text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/09 15:00 的預約（2 位）" };
     expect(parse("系統紀錄顯示，12/09 15:00 的兩位預約已安排完成；系統紀錄未顯示門市是否已通知您。", [progress])).not.toBeNull();
     expect(() => parse("已為您安排 12/10 15:00 的預約。", [progress])).toThrow("OPERATION_CLAIM");
+    const partial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 的預約" };
+    expect(() => parse("已為您預約12/04 15:00。", [partial])).toThrow("OPERATION_CLAIM");
   });
 });
 
