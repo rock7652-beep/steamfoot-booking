@@ -90,6 +90,18 @@ describe("M3 request progress (four states)", () => {
     const move = { summary: "把 12/10 14:00 的預約改到 12/12 16:00", preferredDate: "2026-12-12", createdAt: created };
     expect(requestProgress(move, [booking("2026-12-12", "10:00")], all).state).toBe("PARTIAL");
     expect(requestProgress(move, [booking("2026-12-12", "16:00")], all)).toMatchObject({ state: "DONE", text: "已安排 12/12 16:00 的預約，原預約已不在" });
+    // A move within the same day: the original slot is that day's other time (Codex P2).
+    const sameDay = { summary: "把12/10 14:00的預約改到12/10 16:00", preferredDate: "2026-12-10", createdAt: created };
+    const old = booking("2026-12-10", "14:00", { createdAt: later(-48), changedAt: later(-48) });
+    expect(requestProgress(sameDay, [booking("2026-12-10", "16:00", { createdAt: later(-48), movedAt: later(2) })], all))
+      .toMatchObject({ state: "DONE", text: "已安排 12/10 16:00 的預約，原預約已不在" });
+    expect(requestProgress({ ...sameDay, summary: "把12/10 14:00改到16:00" }, [booking("2026-12-10", "16:00")], all)).toMatchObject({ state: "DONE" });
+    expect(requestProgress(sameDay, [old, booking("2026-12-10", "16:00")], all))
+      .toMatchObject({ state: "PARTIAL", text: "已安排 12/10 16:00 的預約；原 12/10 14:00 的預約仍有效", evidenceIntent: "BOOK" });
+    expect(requestProgress(sameDay, [{ ...old, active: false, cancelled: true } as MemberRecord, booking("2026-12-10", "16:00")], all).state).toBe("DONE");
+    // The original date unnamed (only the destination, after 「改到」): the original cannot be checked.
+    expect(requestProgress({ ...sameDay, summary: "把明天14:00改到12/10 16:00" }, [booking("2026-12-10", "16:00")], all))
+      .toMatchObject({ state: "PARTIAL", text: "已安排 12/10 16:00 的預約；系統無法確認原預約是否已取消" });
     const either = { summary: "想預約 12/12 14:00 或 16:00", preferredDate: "2026-12-12", createdAt: created };
     expect(requestProgress(either, [booking("2026-12-12", "10:00")], all).state).toBe("UNKNOWN");
     expect(requestProgress({ ...either, summary: "取消 12/12 14:00 和 16:00 的預約" }, [booking("2026-12-12", "14:00", { active: false, cancelled: true })], all).state).toBe("UNKNOWN");

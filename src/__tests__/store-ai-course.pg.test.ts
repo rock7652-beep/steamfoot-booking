@@ -38,6 +38,10 @@ vi.mock("@/server/services/sports-public-trial", () => ({ readSportsPublicTrial:
   return { store: null, slots: sportsTrial.slots };
 } }));
 
+// The music instalment ledger is read only where the store's music workflow is on: off except in its own test.
+const musicWorkflow = vi.hoisted(() => ({ on: false }));
+vi.mock("@/server/services/music-native-workflow", () => ({ musicNativeWorkflowEnabled: (storeId: string) => musicWorkflow.on && storeId === "ai-course" }));
+
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
 process.env.COURSE_AGREEMENTS_FITNESS_ENABLED = "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -1003,4 +1007,43 @@ it.skipIf(!enabled)("M3 course: open requests follow the course records (compani
   const listed = (await listOpenCustomerRequests(STORE, requesterKey)).find((r) => r.id === move)!;
   expect(listed.history).toEqual([expect.objectContaining({ kind: "update", at: revisedAt })]);
   expect((await customerRequestProgress(STORE, "course", [{ ...listed, customerId: "mem-a" }], { plans: true })).get(move)).toMatchObject({ state: "NONE" });
+});
+
+// Music tuition paid in instalments (Codex P2): a later payment is its own receipt (the purchase keeps its first
+// confirmation); it counts from when the store recorded it, for this member only.
+it.skipIf(!enabled)("M3 music: a supplementary tuition receipt recorded after the need completes it", async () => {
+  await seed();
+  await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "CourseMusicReceipt"`);
+  await prisma.$executeRawUnsafe(`CREATE TABLE "CourseMusicReceipt" (id text PRIMARY KEY, "storeId" text NOT NULL, "purchaseId" text NOT NULL,
+    amount integer NOT NULL CHECK (amount > 0), "paidAt" timestamptz NOT NULL, "createdAt" timestamptz NOT NULL DEFAULT now())`);
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { customerRequestProgress } = await import("@/server/services/store-customer-request-progress");
+  const member = { customerId: "mem-a", userId: "mem-u", name: "陳小美" };
+  const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-music"), member, category: "OTHER",
+    summary: "已轉帳 NT$3,000 補繳第二期學費，請門市確認", notify: notify as never });
+  const id = r.requestRecorded ? r.requestId : "";
+  const progress = async () => (await customerRequestProgress(STORE, "course", await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans: true })).get(id);
+  const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000), soon = new Date(Date.now() + 1000);
+  const purchase = (pid: string, customerId: string) => coursePrisma.coursePurchase.create({ data: { id: pid, storeId: STORE, customerId, planId: "plan-m", name: "鋼琴 20 堂",
+    unit: "SESSION", points: 20, price: 3000, validDays: 365, templateIds: [], status: "CONFIRMED", confirmedAt: twoDaysAgo, requestKey: pid, transferLastFive: "12345" } as never });
+  const receipt = (rid: string, pid: string, amount: number, at: Date) =>
+    prisma.$executeRaw`INSERT INTO "CourseMusicReceipt" (id, "storeId", "purchaseId", amount, "paidAt", "createdAt") VALUES (${rid}, ${STORE}, ${pid}, ${amount}, ${at}, ${at})`;
+  await purchase("mp-a", "mem-a");
+  await purchase("mp-b", "mem-b");
+  await receipt("rc-a1", "mp-a", 3000, twoDaysAgo); // the first instalment, before the need
+  musicWorkflow.on = true;
+  try {
+    expect(await progress()).toMatchObject({ state: "NONE" });
+    await receipt("rc-b2", "mp-b", 3000, soon); // another member's payment
+    expect(await progress()).toMatchObject({ state: "NONE" });
+    await receipt("rc-a2", "mp-a", 3000, soon);
+    await coursePrisma.coursePurchase.update({ where: { id: "mp-a" }, data: { price: 6000 } });
+    expect(await progress()).toMatchObject({ state: "DONE", intent: "PURCHASE", text: expect.stringContaining("NT$3,000") });
+    await coursePrisma.coursePurchase.update({ where: { id: "mp-a" }, data: { status: "VOIDED", voidedAt: new Date() } });
+    expect(await progress()).toMatchObject({ state: "NONE" }); // a voided purchase no longer stands
+  } finally {
+    musicWorkflow.on = false;
+    await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "CourseMusicReceipt"`);
+  }
 });

@@ -2,6 +2,7 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { dayRange, formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
 import { requestNeedStatedAt } from "./store-customer-request-evidence";
+import { musicNativeWorkflowEnabled } from "./music-native-workflow";
 
 /**
  * M3 Closed-loop Intelligence: what the store has already done for an open customer request, read from each module's
@@ -109,6 +110,10 @@ export function requestAmounts(summary: string): number[] {
 
 /** Dates the request names other than its preferred date (the original booking of a reschedule), as YYYY-MM-DD. */
 export function requestOtherDates(summary: string, preferredDate: string | null | undefined, createdAt: Date): string[] {
+  return requestDates(summary, preferredDate, createdAt).filter((d) => d !== (preferredDate ?? ""));
+}
+/** Every date the request names, as YYYY-MM-DD (the year of the preferred date, else of the request). */
+function requestDates(summary: string, preferredDate: string | null | undefined, createdAt: Date): string[] {
   const year = Number((preferredDate ?? toLocalDateStr(createdAt)).slice(0, 4));
   const out = new Set<string>();
   const add = (y: number, m: number, d: number) => {
@@ -118,8 +123,21 @@ export function requestOtherDates(summary: string, preferredDate: string | null 
   const text = norm(summary);
   for (const m of text.matchAll(/(\d{4})-(\d{1,2})-(\d{1,2})/g)) add(+m[1], +m[2], +m[3]);
   for (const m of text.replace(/\d{4}-\d{1,2}-\d{1,2}/g, " ").matchAll(/(?<![\d/])(\d{1,2})\s*[/月]\s*(\d{1,2})\s*[日號]?(?![\d/])/g)) add(year, +m[1], +m[2]);
-  out.delete(preferredDate ?? "");
   return [...out];
+}
+
+/**
+ * The original time of a move within the same day (「把12/10 14:00改到16:00」, Codex P2): the request names only the
+ * destination date, before 「改到」, with one other time there. null when the original slot is not identifiable.
+ */
+function sameDayOrigin(summary: string, date: string, createdAt: Date, target: string | null): string | null {
+  if (!target) return null;
+  const text = norm(summary), at = text.search(MOVE_TO);
+  if (at < 0) return null;
+  const head = text.slice(0, at);
+  if (!requestDates(head, date, createdAt).includes(date)) return null;
+  const from = requestTimes(head);
+  return from.size === 1 && !from.has(target) ? [...from][0] : null;
 }
 
 const compact = (text: string) => norm(text).replace(/\s+/g, "");
@@ -255,7 +273,15 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   // The original booking: only a date the request names can be checked; it must no longer be active.
   const old = requestOtherDates(request.summary, date, request.createdAt);
   // Half a move is a new booking, never 「已改期」 (Codex P2).
-  if (!old.length) return { state: "PARTIAL", text: `${done}；系統無法確認原預約是否已取消`, evidence: done, evidenceIntent: "BOOK" };
+  const unknown: RequestProgress = { state: "PARTIAL", text: `${done}；系統無法確認原預約是否已取消`, evidence: done, evidenceIntent: "BOOK" };
+  if (!old.length) {
+    // A move within the same day: the original slot is that day's other time (Codex P2).
+    const from = sameDayOrigin(request.summary, date, request.createdAt, time ?? null);
+    if (!from) return unknown;
+    const still = onDate.filter((b) => b.time === from && b.active && !after(b.createdAt, since));
+    return still.length ? { state: "PARTIAL", text: `${done}；原 ${md(date)} ${from} 的預約仍有效`, evidence: done, evidenceIntent: "BOOK" }
+      : { state: "DONE", text: `${done}，原預約已不在` };
+  }
   const still = bookings.filter((b) => old.includes(b.date) && b.active && !after(b.createdAt, since));
   return still.length ? { state: "PARTIAL", text: `${done}；原 ${[...new Set(still.map((b) => md(b.date)))].join("、")} 的預約仍有效`, evidence: done, evidenceIntent: "BOOK" }
     : { state: "DONE", text: `${done}，原預約已不在` };
@@ -318,7 +344,7 @@ export async function readMemberRecords(input: {
       }) : [],
       input.purchases ? coursePrisma.coursePurchase.findMany({
         where: { storeId, customerId, status: "CONFIRMED", voidedAt: null, confirmedAt: { gt: since } },
-        select: { name: true, price: true, confirmedAt: true }, orderBy: { confirmedAt: "asc" }, take: PURCHASE_TAKE,
+        select: { id: true, name: true, price: true, confirmedAt: true }, orderBy: { confirmedAt: "asc" }, take: PURCHASE_TAKE,
       }) : [],
       input.purchases ? coursePrisma.coursePurchaseRefund.findMany({
         where: { storeId, createdAt: { gt: since }, purchase: { customerId } },
@@ -335,7 +361,17 @@ export async function readMemberRecords(input: {
       cancelled: b.status === "CANCELLED" || (!!b.session.cancelledAt && b.status !== "NO_SHOW"), createdAt: b.createdAt, changedAt: b.updatedAt,
       // Only a move to where the class now is (a later move elsewhere is not this one).
       movedAt: b.session.moves[0] && b.session.moves[0].toStartsAt.getTime() === b.session.startsAt.getTime() ? b.session.moves[0].createdAt : null });
-    for (const p of purchases) out.push({ kind: "PURCHASE", name: p.name, amount: p.price, at: p.confirmedAt! });
+    // Music tuition paid in instalments (Codex P2): each payment is its own receipt, recorded when the store received
+    // it; the purchase's price is their running total and its confirmation stays the first one's. A purchase with
+    // receipts is read by its receipts.
+    const receipts = input.purchases && musicNativeWorkflowEnabled(storeId) ? await coursePrisma.$queryRaw<Array<{ purchaseId: string; name: string; amount: number; createdAt: Date }>>`
+      SELECT r."purchaseId", p.name, r.amount, r."createdAt" FROM "CourseMusicReceipt" r
+      JOIN "CoursePurchase" p ON p.id = r."purchaseId" AND p."storeId" = r."storeId"
+      WHERE r."storeId" = ${storeId} AND p."customerId" = ${customerId} AND p.status = 'CONFIRMED' AND p."voidedAt" IS NULL AND r."createdAt" > ${since}
+      ORDER BY r."createdAt" LIMIT ${PURCHASE_TAKE}` : [];
+    const paidByReceipt = new Set(receipts.map((r) => r.purchaseId));
+    for (const p of purchases) if (!paidByReceipt.has(p.id)) out.push({ kind: "PURCHASE", name: p.name, amount: p.price, at: p.confirmedAt! });
+    for (const r of receipts) out.push({ kind: "PURCHASE", name: r.name, amount: Number(r.amount), at: r.createdAt });
     for (const r of refunds) out.push({ kind: "REFUND", amount: r.amount, at: r.createdAt });
     return out;
   }
