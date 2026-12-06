@@ -162,6 +162,36 @@ function refundCount(summary: string) {
   return n ? COUNT[n[1]] ?? Number(n[1]) : 0;
 }
 
+const offeredServices = (records: MemberRecord[]) =>
+  [...new Set(records.flatMap((r) => r.kind === "SERVICE" ? [r.name] : r.kind === "BOOKING" && r.service ? [r.service] : []))];
+/** Each date mention in the request with where it starts, as YYYY-MM-DD (the same reading as requestDates). */
+function dateMentions(summary: string, createdAt: Date): { date: string; at: number }[] {
+  const text = norm(summary), out: { date: string; at: number }[] = [];
+  for (const m of text.matchAll(/\d{4}-\d{1,2}-\d{1,2}/g)) {
+    const [d] = requestDates(m[0], createdAt);
+    if (d) out.push({ date: d, at: m.index ?? 0 });
+  }
+  const rest = text.replace(/\d{4}-\d{1,2}-\d{1,2}/g, (m) => " ".repeat(m.length));
+  for (const m of rest.matchAll(/(?<![\d/])(\d{1,2})\s*[/月]\s*(\d{1,2})\s*[日號]?(?![\d/])/g)) {
+    const [d] = requestDates(m[0], createdAt);
+    if (d) out.push({ date: d, at: m.index ?? 0 });
+  }
+  return out.sort((a, b) => a.at - b.at);
+}
+/**
+ * The part of the request about one of several dates (Codex P2): what precedes the first date, then from this date's
+ * mention to the next date's. A time only stated once for all (「…，都是15:00」) is kept. null: the date is not named
+ * once.
+ */
+function dateScoped(summary: string, date: string, createdAt: Date): string | null {
+  const mentions = dateMentions(summary, createdAt), mine = mentions.filter((m) => m.date === date);
+  if (mentions.length < 2 || mine.length !== 1) return null;
+  const text = norm(summary), i = mentions.indexOf(mine[0]);
+  const own = `${text.slice(0, mentions[0].at)}${text.slice(mine[0].at, mentions[i + 1]?.at ?? text.length)}`;
+  const shared = requestTime(summary);
+  return requestTimes(own).size || !shared ? own : `${own} ${shared}`;
+}
+
 /** Dates the request names other than its preferred date (the original booking of a reschedule), as YYYY-MM-DD. */
 export function requestOtherDates(summary: string, preferredDate: string | null | undefined, createdAt: Date): string[] {
   // The preferred date by its month and day: the request's own year for it may differ from the one inferred here.
@@ -322,7 +352,13 @@ function progressWithoutCatalog(request: ProgressRequest, records: MemberRecord[
     // Several dates booked or cancelled at once (Codex P2): each date is its own target (a move's other date is its origin).
     const more = (intent === "BOOK" || intent === "CANCEL") && req.preferredDate ? requestOtherDates(req.summary, req.preferredDate, req.createdAt) : [];
     if (!more.length) return { ...progressOf(intent, req, records, options), intent };
-    const each = [req.preferredDate!, ...more].map((d) => ({ ...progressOf(intent, { ...req, preferredDate: d }, records, options), intent }));
+    // Each date reads its own part of the request (Codex P2): 「12/10 臉部護理和12/12 肩頸按摩」 never asks both on both.
+    const offered = offeredServices(records);
+    const each = [req.preferredDate!, ...more].map((d) => {
+      const own = dateScoped(req.summary, d, req.createdAt);
+      const summary = own && namedServices(own, offered)?.size ? own : req.summary;
+      return { ...progressOf(intent, { ...req, summary, preferredDate: d }, records, options), intent };
+    });
     if (each.every((p) => p.state === "DONE")) return { state: "DONE", text: each.map((p) => p.text).join("；"), intent, parts: each };
     const some = each.filter((p) => (p.state === "DONE" || p.state === "PARTIAL") && p.text);
     if (some.length) return { state: "PARTIAL", text: `${some.map((p) => p.text).join("；")}；需求另有 ${[req.preferredDate!, ...more]
@@ -377,34 +413,37 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
       if (!all.length) return { state: "NONE", text: "系統尚無退款紀錄" };
       // A named product or item is refunded only by its own refund (Codex P2): another one at the same price is not it,
       // and a refund recorded without what it refunds cannot be confirmed as it.
+      // One evidence record per refund (Codex P2): an item and its own amount back a claim together, never another's.
+      const each = (list: typeof all) => list.map((r) => `已記錄退款 ${r.name ? `「${r.name}」` : ""}${money(r.amount)}`);
       const refunds = identified ? all.filter((r) => !!r.name && isItem(r.name)) : all;
       if (!refunds.length) {
         const other = `已記錄退款 ${all.map((r) => `${r.name ? `「${r.name}」` : ""}${money(r.amount)}`).join("、")}`;
-        return { state: "PARTIAL", text: `${other}，無法確認為需求的項目，請核對`, evidence: other };
+        return { state: "PARTIAL", text: `${other}，無法確認為需求的項目，請核對`, evidence: each(all) };
       }
       const recorded = `已記錄退款 ${refunds.map((r) => `${identified && r.name ? `「${r.name}」` : ""}${money(r.amount)}`).join("、")}`;
+      const lines = each(refunds);
       if (targets) {
         // Each item refunded at its own amount (Codex P2): two refunds of one card never stand for another card's.
         const { ok } = cover(refunds);
-        return ok ? { state: "DONE", text: recorded }
-          : { state: "PARTIAL", text: `${recorded}，需求共 ${targets.length} 項，請核對其餘退款`, evidence: recorded };
+        return ok ? { state: "DONE", text: recorded, evidence: lines }
+          : { state: "PARTIAL", text: `${recorded}，需求共 ${targets.length} 項，請核對其餘退款`, evidence: lines };
       }
       const asked = refundAmounts(request.summary);
       if (asked.length > 1) {
         // Several refunds asked (equal amounts too): done only when each has its own refund (Codex P2).
         const pool = [...refunds];
         const all = asked.every((a) => { const i = pool.findIndex((r) => r.amount === a); return i >= 0 && !!pool.splice(i, 1).length; });
-        return all ? { state: "DONE", text: `${recorded}` }
-          : { state: "PARTIAL", text: `${recorded}，需求為 ${asked.map(money).join("、")}，請核對其餘退款`, evidence: recorded };
+        return all ? { state: "DONE", text: `${recorded}`, evidence: lines }
+          : { state: "PARTIAL", text: `${recorded}，需求為 ${asked.map(money).join("、")}，請核對其餘退款`, evidence: lines };
       }
       // A count without amounts (「兩筆費用」, Codex P2): that many refunds, fewer is not done.
       const count = refundCount(request.summary);
-      if (!asked.length && count > 1) return refunds.length >= count ? { state: "DONE", text: recorded }
-        : { state: "PARTIAL", text: `${recorded}，需求為 ${count} 筆，請核對其餘退款`, evidence: recorded };
+      if (!asked.length && count > 1) return refunds.length >= count ? { state: "DONE", text: recorded, evidence: lines }
+        : { state: "PARTIAL", text: `${recorded}，需求為 ${count} 筆，請核對其餘退款`, evidence: lines };
       const hit = amount === null ? refunds[0] : refunds.find((r) => r.amount === amount);
       return hit ? { state: "DONE", text: `${formatTWDateTime(hit.at)} 已記錄退款 ${identified && hit.name ? `「${hit.name}」` : ""}${money(hit.amount)}` }
         : { state: "PARTIAL", text: `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}，與需求的 ${money(amount!)} 不同`,
-          evidence: `已記錄退款 ${refunds.map((r) => money(r.amount)).join("、")}` };
+          evidence: lines };
     }
     const purchases = records.filter((r): r is Extract<MemberRecord, { kind: "PURCHASE" }> => r.kind === "PURCHASE" && after(r.at, since));
     if (!purchases.length) return { state: "NONE", text: "系統尚無購買或收款紀錄" };
@@ -446,7 +485,7 @@ function progressOf(intent: RequestIntent, request: ProgressRequest, records: Me
   }
 
   if (!date) return { state: "UNKNOWN", text: null };
-  const offered = [...new Set(records.flatMap((r) => r.kind === "SERVICE" ? [r.name] : r.kind === "BOOKING" && r.service ? [r.service] : []))];
+  const offered = offeredServices(records);
   const named = namedServices(request.summary, offered);
   if (!named) return { state: "UNKNOWN", text: null }; // the class or service asked cannot be told apart
   // A booking of another class or service than the one named is not this need's.

@@ -322,6 +322,14 @@ describe("M3 several services in one request", () => {
     const short = requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { service: "臉部護理" })], all);
     expect(progressActionLines([short])).toEqual(["- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位（未安排「肩頸按摩」）", "- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」"]);
     expect(requestProgress(pair, [...offered, booking("2026-12-10", "15:00", { service: "臉部護理" }), booking("2026-12-10", "15:00", { service: "肩頸按摩" })], all).state).toBe("DONE");
+    // Each date its own service (Codex P2): 12/10 asks the facial only, 12/12 the massage only.
+    const days = { summary: "請預約12/10 15:00臉部護理和12/12 15:00肩頸按摩", preferredDate: "2026-12-10", people: 1, createdAt: created };
+    const onTenth = booking("2026-12-10", "15:00", { service: "臉部護理" }), onTwelfth = booking("2026-12-12", "15:00", { service: "肩頸按摩" });
+    expect(requestProgress(days, [...offered, onTenth, onTwelfth], all).state).toBe("DONE");
+    expect(requestProgress(days, [...offered, onTenth, booking("2026-12-12", "15:00", { service: "臉部護理" })], all).state).toBe("PARTIAL");
+    expect(requestProgress(days, [...offered, onTenth], all).state).toBe("PARTIAL");
+    // One time for both dates is each date's (「都是15:00」).
+    expect(requestProgress({ ...days, summary: "請預約12/10臉部護理和12/12肩頸按摩，都是15:00" }, [...offered, onTenth, onTwelfth], all).state).toBe("DONE");
     // Each service's own head count (Codex P2): one facial and two massages is not two facials and one massage.
     const three = { ...pair, summary: "請預約12/10 15:00三位，兩位臉部護理、一位肩頸按摩", people: 3 };
     const face = (n: number) => booking("2026-12-10", "15:00", { people: n, service: "臉部護理" });

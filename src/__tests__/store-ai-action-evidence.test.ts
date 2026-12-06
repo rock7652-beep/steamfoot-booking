@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 import { parseStoreDialogue, STORE_ACTIONS_SOURCE_ID } from "@/server/services/store-ai-dialogue";
+import { progressActionLines, requestProgress } from "@/server/services/store-customer-request-progress";
 
 // Action-level Evidence Validation (docs/ai-core-framework.md §8): every operation the reply claims as done needs
 // an executed result of the same kind for the same target. Another operation's success never backs it.
@@ -143,6 +144,14 @@ describe("Action-level Evidence Validation", () => {
     expect(() => parse("已為您退款 NT$3,000。", [refunded, asked])).toThrow("OPERATION_CLAIM");
     expect(parse("已為您退款 NT$1,500。", [refunded])).not.toBeNull();
     expect(parse("門市已為您退款。", [refunded])).not.toBeNull();
+    // Each refund is its own evidence record (Codex P2): one item's amount never backs another item's refund.
+    const at = new Date("2026-12-01T02:00:00Z"), after = new Date("2026-12-01T03:00:00Z");
+    const done = requestProgress({ summary: "請退款臉部10次課卡 NT$6,200 和身體10次課卡 NT$3,000", createdAt: at },
+      [{ kind: "REFUND", amount: 6200, at: after, name: "臉部10次課卡" }, { kind: "REFUND", amount: 3000, at: after, name: "身體10次課卡" }], { purchases: true });
+    expect(done.state).toBe("DONE");
+    const pairs = { ...progress, text: progressActionLines([done]).join("\n") };
+    expect(() => parse("已為您退款臉部10次課卡 NT$3,000。", [pairs])).toThrow("OPERATION_CLAIM");
+    expect(parse("已為您退款臉部10次課卡 NT$6,200。", [pairs])).not.toBeNull();
   });
 });
 
