@@ -1,3 +1,4 @@
+import { BOOKING_TYPES } from "@/lib/public-booking-types";
 import { marketingMetadata } from "@/lib/marketing-seo";
 import { PUBLIC_TRIAL_COPY, PUBLIC_SUBSCRIPTION_RETENTION } from "@/lib/public-marketing-copy";
 import { ALLIANCE_BRANCH_PRICING_COPY } from "@/lib/alliance-subscription";
@@ -11,8 +12,8 @@ import { PLAN_LIMITS } from "@/lib/feature-flags";
 
 export const metadata = {
   ...marketingMetadata("/pricing"),
-  title: "方案與價格 — 蒸管家",
-  description: "蒸管家｜店務管理系統，適用於預約制門市、工作室與服務品牌。新客 30 天免費體驗，單店功能完整開放，轉正式沿用原帳號與資料。查看方案月費、年繳總額與加贈月份。",
+  title: "蒸管家方案與價格｜單店、多店與 30 天試用",
+  description: "蒸管家｜店務管理系統，適用於預約制門市、工作室與服務品牌。比較單店與多店方案、功能與加購條件，查看月繳、年繳費用及 30 天試用說明。",
 };
 const TRIAL_URL = "/apply";
 const featureLinks: Record<string, string> = {
@@ -140,7 +141,8 @@ export default async function PricingPage() {
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div>
             <p className="text-sm font-semibold text-[#74603C]">新客 30 天免費體驗</p>
-            <h1 id="trial-title" className="mt-1 text-3xl font-semibold leading-snug sm:text-4xl">先免費用 30 天，再決定。</h1>
+            <h1 id="trial-title" className="mt-1 text-3xl font-semibold leading-snug sm:text-4xl">蒸管家方案與價格</h1>
+            <p className="mt-2 text-lg font-medium leading-7">先免費用 30 天，再決定。</p>
             <p className="mt-2 max-w-2xl text-base leading-7 text-[#4C6259]">單店功能完整開放。體驗期間的顧客、預約與方案資料，轉正式直接沿用，不用重新建檔。</p>
             <ul aria-label="免費體驗優勢" className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-base font-semibold">
               {["30 天完全免費", "單店功能完整開放", "轉正式資料沿用"].map(text => <li key={text} className="flex items-center gap-2"><span aria-hidden="true" className="text-[#805C1B]">✓</span>{text}</li>)}
@@ -154,6 +156,10 @@ export default async function PricingPage() {
             {Object.entries(PUBLIC_TRIAL_COPY).map(([key, text]) => <p key={key}>{text}</p>)}
           </div>
         </details>
+        <nav aria-label="依店型查看預約方式" className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-base">
+          <p className="w-full text-[#4C6259]">先確認你的預約方式，再比較需要的功能。</p>
+          {BOOKING_TYPES.map(item => <a key={item.id} href={`/pricing/features/${item.id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">{item.name} →</a>)}
+        </nav>
       </section>
       <h2 className="mb-3 text-2xl font-semibold">方案價格與優惠</h2>
       <PricingOffer initialNow={initialNow} trialUrl={TRIAL_URL} />
