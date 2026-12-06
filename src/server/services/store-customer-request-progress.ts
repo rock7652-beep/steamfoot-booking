@@ -309,7 +309,9 @@ export async function readMemberRecords(input: {
       ranges.length ? coursePrisma.courseBooking.findMany({
         // The member's own booking or one they made for a companion.
         where: { storeId, OR: [{ customerId }, { reserverCustomerId: customerId }], session: { OR: ranges.map((r) => ({ startsAt: { gte: r.start, lte: r.end } })) } },
-        select: { status: true, createdAt: true, updatedAt: true, session: { select: { startsAt: true, cancelledAt: true, nameSnapshot: true } } }, take: 50,
+        select: { status: true, createdAt: true, updatedAt: true, session: { select: { startsAt: true, cancelledAt: true, nameSnapshot: true,
+          // A session moved in place keeps its bookings; its move record is the move (Codex P2).
+          moves: { where: { createdAt: { gt: since } }, select: { toStartsAt: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 1 } } } }, take: 50,
       }) : [],
       input.purchases ? coursePrisma.coursePurchase.findMany({
         where: { storeId, customerId, status: "CONFIRMED", voidedAt: null, confirmedAt: { gt: since } },
@@ -327,7 +329,9 @@ export async function readMemberRecords(input: {
     for (const b of bookings) out.push({ kind: "BOOKING", date: toLocalDateStr(b.session.startsAt), time: time(b.session.startsAt), people: 1, service: b.session.nameSnapshot,
       active: ["RESERVED", "CHECKED_IN", "ATTENDED"].includes(b.status) && !b.session.cancelledAt,
       // The booking cancelled, or its class cancelled by the store (the member does not attend; no-show is not that).
-      cancelled: b.status === "CANCELLED" || (!!b.session.cancelledAt && b.status !== "NO_SHOW"), createdAt: b.createdAt, changedAt: b.updatedAt });
+      cancelled: b.status === "CANCELLED" || (!!b.session.cancelledAt && b.status !== "NO_SHOW"), createdAt: b.createdAt, changedAt: b.updatedAt,
+      // Only a move to where the class now is (a later move elsewhere is not this one).
+      movedAt: b.session.moves[0] && b.session.moves[0].toStartsAt.getTime() === b.session.startsAt.getTime() ? b.session.moves[0].createdAt : null });
     for (const p of purchases) out.push({ kind: "PURCHASE", name: p.name, amount: p.price, at: p.confirmedAt! });
     for (const r of refunds) out.push({ kind: "REFUND", amount: r.amount, at: r.createdAt });
     return out;

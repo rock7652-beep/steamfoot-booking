@@ -980,4 +980,27 @@ it.skipIf(!enabled)("M3 course: open requests follow the course records (compani
   await coursePrisma.coursePurchase.create({ data: { id: "cp-2", ...purchase, status: "REFUNDED", confirmedAt: new Date(Date.now() - 86_400_000), requestKey: "cp-2" } as never });
   await coursePrisma.coursePurchaseRefund.create({ data: { storeId: STORE, purchaseId: "cp-2", amount: 1200, points: 3, reason: "搬家", actorUserId: "owner-u", requestKey: "rf-1" } as never });
   expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,200") });
+  // A class moved in place keeps its bookings: its move record is the move, only to where the class now is (Codex P2).
+  const fromDay = addTaiwanDuration(toLocalDateStr(), 6, "DAY"), toDay = addTaiwanDuration(toLocalDateStr(), 7, "DAY");
+  const mdOf = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
+  const moving = await courseSession(STORE, { name: "晨間瑜伽", time: "10:00", date: fromDay });
+  await book(moving, "mem-a", "card-a");
+  const move = await relay(`把 ${mdOf(fromDay)} 10:00 的課改到 ${mdOf(toDay)} 18:00`, { preferredDate: toDay });
+  const from = await coursePrisma.courseSession.findUniqueOrThrow({ where: { id: moving } });
+  const to = new Date(`${toDay}T18:00:00+08:00`), toEnd = new Date(to.getTime() + from.endsAt.getTime() - from.startsAt.getTime());
+  await coursePrisma.courseSession.update({ where: { id: moving }, data: { startsAt: to, endsAt: toEnd } });
+  expect(await progress(move)).toMatchObject({ state: "NONE" }); // no move record: not shown as moved
+  const record = { storeId: STORE, sessionId: moving, scope: "SINGLE", fromStartsAt: from.startsAt, fromEndsAt: from.endsAt, fromRoomId: from.roomId,
+    fromCoachId: from.coachId, toEndsAt: toEnd, toRoomId: from.roomId, toCoachId: from.coachId, actorUserId: "owner-u" };
+  await coursePrisma.courseSessionMove.create({ data: { ...record, toStartsAt: new Date(to.getTime() + 3_600_000) } as never });
+  expect(await progress(move)).toMatchObject({ state: "NONE" }); // the latest move went elsewhere
+  await coursePrisma.courseSessionMove.create({ data: { ...record, toStartsAt: to, createdAt: new Date(Date.now() + 1000) } as never });
+  expect(await progress(move)).toMatchObject({ state: "DONE", text: `已安排 ${mdOf(toDay)} 18:00 的預約，原預約已不在` });
+  // The LINE list carries each request's history, so a revised need counts from its revision (Codex P2).
+  const { listOpenCustomerRequests } = await import("@/server/services/store-customer-requests");
+  const revisedAt = new Date(Date.now() + 60_000).toISOString();
+  await prisma.storeCustomerRequest.update({ where: { id: move }, data: { history: [{ kind: "update", at: revisedAt, summary: "改到 18:00" }] } as never });
+  const listed = (await listOpenCustomerRequests(STORE, requesterKey)).find((r) => r.id === move)!;
+  expect(listed.history).toEqual([expect.objectContaining({ kind: "update", at: revisedAt })]);
+  expect((await customerRequestProgress(STORE, "course", [{ ...listed, customerId: "mem-a" }], { plans: true })).get(move)).toMatchObject({ state: "NONE" });
 });

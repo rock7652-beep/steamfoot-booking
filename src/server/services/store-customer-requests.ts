@@ -49,6 +49,8 @@ export function customerRequestNeedKey(category: string, summary: string, prefer
 export type OpenCustomerRequest = {
   id: string; category: CustomerRequestCategory; summary: string; preferredDate: string | null; people: number | null;
   status: Exclude<CustomerRequestStatus, "DONE">; createdAt: Date;
+  /** Earlier versions of the need (M3: a revision restates it, so progress counts from then, Codex P2). */
+  history?: unknown;
 };
 
 /**
@@ -59,7 +61,7 @@ export async function listOpenCustomerRequests(
   storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<OpenCustomerRequest[]> {
   return database.$queryRaw<OpenCustomerRequest[]>`
-    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt"
+    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt", r.history
     FROM public."StoreCustomerRequest" r
     WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND r.status<>'DONE'
     ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
