@@ -32,8 +32,11 @@ vi.mock("@/lib/store-line-config", async (importOriginal) => ({
 }));
 
 // The public sports trial page's own reader (its staging rules live outside this disposable schema); M5 K2.
-const sportsTrial = vi.hoisted(() => ({ slots: [] as { id: string; name: string; startsAt: string; endsAt: string; price: number; remaining: number }[] }));
-vi.mock("@/server/services/sports-public-trial", () => ({ readSportsPublicTrial: async () => ({ store: null, slots: sportsTrial.slots }) }));
+const sportsTrial = vi.hoisted(() => ({ fail: false, slots: [] as { id: string; name: string; startsAt: string; endsAt: string; price: number; remaining: number }[] }));
+vi.mock("@/server/services/sports-public-trial", () => ({ readSportsPublicTrial: async () => {
+  if (sportsTrial.fail) throw new Error("trial lookup failed");
+  return { store: null, slots: sportsTrial.slots };
+} }));
 
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -765,4 +768,22 @@ it.skipIf(!enabled)("M5 K2: the course catalog is read on demand from the store'
   expect(updated.classes[0].precautions).toBe("請自備毛巾");
   expect(updated.firstTrial).toMatchObject({ available: false });
   expect(JSON.stringify(updated)).not.toContain("liff.line.me");
+
+  // Codex #1701: a class the booking service refuses (teacher on leave or absent, slot released) is not an upcoming class,
+  // and a failed trial lookup is stated as unknown, never as "no trial".
+  const leave = await courseSession(STORE, { name: "教師請假的課", time: "12:00" });
+  const released = await courseSession(STORE, { name: "已釋出的課", time: "17:00" });
+  await coursePrisma.courseSession.update({ where: { id: leave }, data: { teacherAttendance: "LEAVE" } as never });
+  await coursePrisma.courseSession.update({ where: { id: released }, data: { releasedAt: new Date() } });
+  sportsTrial.fail = true;
+  transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_catalog", {}, "c3"))
+    .mockImplementationOnce(final("目前有晨間瑜伽、肌力循環。", ["tool-course-catalog"]));
+  try {
+    expect(await send("U-guest", "有哪些課？有體驗嗎？", transport)).toBe("REPLIED");
+  } finally { sportsTrial.fail = false; }
+  const [third] = outputs(transport);
+  expect(third.classes.map((c: { name: string }) => c.name)).toEqual(["晨間瑜伽", "肌力循環"]);
+  expect(third.firstTrial).toMatchObject({ lookupFailed: true });
+  expect(third.firstTrial.available).toBeUndefined();
 });
