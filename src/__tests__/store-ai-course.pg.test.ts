@@ -845,7 +845,7 @@ it.skipIf(!enabled)("M5 K4: rooms, rental quotes, waitlist and the published agr
   // Rental is resident (a few rows, read every turn): the quote, then relay.
   expect(knowledge.find((k) => k.id === "room-rental")?.text).toBe("A 教室：每小時 NT$600，最多 12 人，位置：二樓右側，設備：瑜伽墊、音響\n" +
     "可租時段與預約由門市安排；顧客要租用時，問清日期、時段與人數後轉達門市，不代為預約。");
-  expect(catalog.waitlist).toContain("開課前 2 小時內不再自動遞補");
+  expect(catalog.waitlist).toContain("門市預設開課前 2 小時內不再自動遞補（個別課程可能另有設定");
   const terms = knowledge.find((k) => k.id === "agreement-terms")!.text;
   expect(terms).toContain("請假期限：請於課程開始前至少 24 小時通知本店。");
   expect(terms).toContain("補課方式：可於 30 天內補課一次");

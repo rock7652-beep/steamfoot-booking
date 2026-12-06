@@ -158,7 +158,8 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
     course.musicSubject.findMany({ where: { storeId, isActive: true }, orderBy: [{ category: "asc" }, { name: "asc" }], take: MAX_SUBJECTS + 1,
       select: { id: true, name: true, category: true, description: true, templates: { select: { id: true } } } }),
   ]);
-  // M5 K4 (only when filled): the store's waitlist setting.
+  // M5 K4 (only when filled): the store's waitlist setting. Its cutoff is the store default; a class may set its own
+  // (sessionWaitlistPolicy), so it is told as a default, never as every class's rule (Codex #1703).
   const waitlist = await import("./course-waitlist").then((m) => m.getCourseWaitlistSettings(storeId, course)).catch(() => null);
   const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
   const groups = new Map<string, { name: string; minutes: number; times: Set<string>; coaches: Set<string>; rooms: Set<string>; count: number;
@@ -224,7 +225,7 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
       : "目前沒有開放線上預約的體驗課；先回答已知的課程與方案資訊，顧客確定要安排體驗時才轉達門市" },
     ...(classes.length || subjectRows.length ? {} : { note: "近期沒有開放會員預約的課程" }),
     ...(roomInfo.size ? { roomDetails: Object.fromEntries(roomInfo) } : {}),
-    ...(waitlist?.enabled ? { waitlist: `額滿課程若開放候補，可在會員專區登記；有名額時依登記順序自動遞補成預約，開課前 ${waitlistStopText(waitlist.autoPromoteStopMinutes)}內不再自動遞補` } : {}),
+    ...(waitlist?.enabled ? { waitlist: `額滿課程若開放候補，可在會員專區登記；有名額時依登記順序自動遞補成預約，門市預設開課前 ${waitlistStopText(waitlist.autoPromoteStopMinutes)}內不再自動遞補（個別課程可能另有設定，以會員專區顯示為準）` } : {}),
   };
 }
 
