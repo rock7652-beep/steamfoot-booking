@@ -243,6 +243,17 @@ describe("AI Native M3 declared claims", () => {
     expect(say("已為您預約 12/12 16:00。", [op({ intent: "BOOK", date: "2026-12-12", time: "16:00" })], [booked])).not.toBeNull();
     expect(() => say("改期完成，新時段是12/12 16:00。", [op({ intent: "RESCHEDULE", date: "2026-12-12", time: "16:00", people: 1 })], [booked])).toThrow("OPERATION_CLAIM");
   });
+  it("a head-count change backs the direction it went, for the people it changed (Codex #1712 P2)", () => {
+    const more = tool("change_booking_people", { executed: true, bookingId: "b4", date: "2026-12-10", time: "14:00", from: 1, to: 2 });
+    const fewer = tool("change_booking_people", { executed: true, bookingId: "b4", date: "2026-12-10", time: "14:00", from: 2, to: 1 });
+    const add = op({ intent: "BOOK", date: "2026-12-10", time: "14:00", people: 1 });
+    const drop = op({ intent: "CANCEL", date: "2026-12-10", time: "14:00", people: 1 });
+    expect(say("已為您加訂 1 位。", [add], [more])).not.toBeNull();
+    expect(() => say("同行者的取消已完成。", [drop], [more])).toThrow("OPERATION_CLAIM");
+    expect(say("同行者的取消已完成。", [drop], [fewer])).not.toBeNull();
+    expect(() => say("已為您加訂 1 位。", [add], [fewer])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您預約 2 位。", [{ ...add, people: 2 }], [more])).toThrow("OPERATION_CLAIM");
+  });
   it("a move claim keeps its roles: origin and destination swapped has no record (Codex #1712 P2)", () => {
     const move = op({ intent: "RESCHEDULE", date: "2026-12-10", time: "15:00", fromDate: "2026-12-09", fromTime: "14:00" });
     const moved = progress([move], [{ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: true, cancelled: false,

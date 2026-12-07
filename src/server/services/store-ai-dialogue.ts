@@ -120,7 +120,9 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
     const at = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : {});
     const str = (...v: unknown[]) => v.filter((x) => typeof x === "string").join(" ");
     const { dates, times } = targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time));
-    const people = [r.people, r.moving].find((v) => Number.isInteger(v)) as number | undefined;
+    // A head-count change backs the people added or removed, never the slot's new total.
+    const changed = Number.isInteger(r.from) && Number.isInteger(r.to) ? Math.abs((r.to as number) - (r.from as number)) : undefined;
+    const people = [r.people, r.moving, changed].find((v) => Number.isInteger(v)) as number | undefined;
     const values = [r, at(r.to), at(r.from)].flatMap((o) => Object.values(o)).filter((v): v is string => typeof v === "string");
     evidence.push({ verbs: claims(r), intents: TOOL_INTENTS[source.title!]?.(r) ?? [], dates, times, facts: { to: targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time)),
       from: targetsIn(str(at(r.from).date, at(r.from).time)), people: people ?? null, values } });
@@ -140,7 +142,9 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
 // a booking change never a refund, and generic completion words back nothing.
 const TOOL_INTENTS: Record<string, (r: Record<string, unknown>) => readonly OperationIntent[]> = {
   book_appointment: () => ["BOOK"], reschedule_booking: () => ["RESCHEDULE"], move_some_people: () => ["RESCHEDULE"],
-  change_booking_people: () => ["BOOK", "CANCEL"],
+  // The direction of the change decides (Codex #1712 P2): more people is booking them, fewer is cancelling them.
+  change_booking_people: (r) => (typeof r.from === "number" && typeof r.to === "number"
+    ? r.to > r.from ? ["BOOK"] : r.to < r.from ? ["CANCEL"] : [] : []),
   report_cannot_attend: (r) => (r.action === "CANCEL" || r.action === "LEAVE" ? ["CANCEL"] : []),
 };
 const STORE_ACTION_INTENTS: Record<string, readonly OperationIntent[]> = { 建立預約: ["BOOK"], 取消預約: ["CANCEL"], 方案期限調整: ["EXTEND"] };
