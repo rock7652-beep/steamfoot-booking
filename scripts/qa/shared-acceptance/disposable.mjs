@@ -131,7 +131,7 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     // directories instead of a symlink escaping the checkout's bundler boundary.
     cpSync(join(root, 'generated'), join(appRoot, 'generated'), { recursive: true });
     if (await command(join(pgBin, 'initdb'), ['-D', data, '-U', 'postgres', '--auth=trust', '--no-locale', '--encoding=UTF8'])) throw Error('PG init failed');
-    if (await command(join(pgBin, 'pg_ctl'), ['-D', data, '-l', join(privateRoot, 'postgres.log'), '-o', '-h 127.0.0.1 -p 55438 -k ' + privateRoot + ' -c timezone=UTC', '-w', 'start'])) throw Error('PG start failed');
+    if (await command(join(pgBin, 'pg_ctl'), ['-D', data, '-l', join(privateRoot, 'postgres.log'), '-o', '-h 127.0.0.1 -p 55438 -k ' + privateRoot + ' -c timezone=UTC -c log_min_messages=panic -c log_min_error_statement=panic -c log_parameter_max_length_on_error=0', '-w', 'start'])) throw Error('PG start failed');
     pgStarted = true;
     const admin = new pg.Client({ connectionString: 'postgresql://postgres@127.0.0.1:55438/postgres' });
     await admin.connect(); try { await admin.query('CREATE DATABASE sports_live_flow_test'); } finally { await admin.end(); }
