@@ -136,6 +136,16 @@ describe("purchases and refunds", () => {
     const old = (time: string, cancelled: boolean): MemberRecord => ({ kind: "BOOKING", date: "2026-12-10", time, people: 1, active: !cancelled, cancelled, createdAt: later(-10), changedAt: later(1) });
     expect(check([op({ intent: "CANCEL", date: "2026-12-10", quantity: 2 })], [old("14:00", true), old("16:00", false)]).state).toBe("PARTIAL");
   });
+  it("identical operations each take their own records; one purchase is never split (Codex #1712 P2)", () => {
+    const one = (h: number): MemberRecord => ({ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: true, cancelled: false, createdAt: later(h), changedAt: later(h) });
+    const slot = op({ intent: "BOOK", date: "2026-12-10", time: "15:00" });
+    expect(check([slot, slot], [one(1), one(2)]).state).toBe("DONE");
+    const pay = (amount: number, h: number): MemberRecord => ({ kind: "PURCHASE", name: "鋼琴10堂課卡", amount, at: later(h), unit: "p1" });
+    const two = [op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6000 }), op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 3000 })];
+    const res = check(two, [pay(6000, 1), pay(3000, 2)]);
+    expect(res.state).not.toBe("DONE");
+    expect(res.executed?.length).toBe(1);
+  });
   it("instalments of one purchase are one unit; a first instalment is partial", () => {
     const card = [op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6200 })];
     const pay = (amount: number, h: number, unit?: string): MemberRecord => ({ kind: "PURCHASE", name: "鋼琴10堂課卡", amount, at: later(h), unit });

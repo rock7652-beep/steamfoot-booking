@@ -94,6 +94,15 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
   const after = (d: Date | null | undefined) => !!d && d.getTime() > since;
   const free = records.filter((r) => !used.has(r));
   const take = (rs: MemberRecord[]) => rs.forEach((r) => used.add(r));
+  // A receipt brings its whole purchase: one purchase is never split between operations (Codex #1712 P2).
+  const wholeUnits = <T extends MemberRecord>(rs: T[]) => {
+    const out = new Map<string, MemberRecord[]>();
+    rs.forEach((r, i) => {
+      const k = r.kind === "PURCHASE" && r.unit ? r.unit : `#${i}`;
+      if (!out.has(k)) out.set(k, r.kind === "PURCHASE" && r.unit ? free.filter((x) => x.kind === "PURCHASE" && x.unit === r.unit) : [r]);
+    });
+    return [...out.values()] as Extract<MemberRecord, { kind: "PURCHASE" | "REFUND" }>[][];
+  };
   if (op.intent === "PURCHASE" || op.intent === "REFUND") {
     // Something to check is needed: an item, an amount, or a count (「退款兩筆」); never any purchase at all.
     if (!options.purchases || (!op.item && op.amount == null && op.quantity == null)) return unknown;
@@ -113,11 +122,10 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
     // instalments, so they stay partial for the store to check (Codex #1712 P2).
     const payments = op.amount != null && got.length < need ? rows.filter((r) => r.amount === op.amount && !got.flat().includes(r)) : [];
     if (payments.length) {
-      take([...got.flat(), ...payments]);
-      // Each purchase is still one record, its payments added up (two receipts of one purchase are one purchase).
-      const byUnit = new Map<string, typeof rows>();
-      payments.forEach((r, i) => { const k = r.kind === "PURCHASE" && r.unit ? r.unit : `#${i}`; byUnit.set(k, [...(byUnit.get(k) ?? []), r]); });
-      const executed = [...got, ...byUnit.values()].map((u) => ({ intent: kind, date: null, time: null, fromDate: null, fromTime: null, people: null,
+      // Each purchase is still one record, all its payments added up (two receipts of one purchase are one purchase).
+      const byUnit = wholeUnits(payments);
+      take([...got.flat(), ...byUnit.flat()]);
+      const executed = [...got, ...byUnit].map((u) => ({ intent: kind, date: null, time: null, fromDate: null, fromTime: null, people: null,
         item: u[0].name ?? null, amount: u.reduce((n, r) => n + r.amount, 0) }) satisfies ExecutedRecord);
       const verb = kind === "PURCHASE" ? "已購買" : "已退款";
       return { state: "PARTIAL", executed, text: `${executed.map((e) => `${verb}${named(e.item)} ${nt(e.amount!)}`).join("、")}；需求 ${need} 筆、每筆 ${nt(op.amount!)}，請確認` };
@@ -139,11 +147,10 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
           text: `已購買${named(op.item)} ${nt(paid)}（分 ${related.length} 筆付款）` };
       }
       if (related.length) {
-        take(related);
         // One record per purchase: receipts sharing a purchase id are one purchase (Codex #1712 P2).
-        const byUnit = new Map<string, typeof related>();
-        related.forEach((r, i) => { const k = r.kind === "PURCHASE" && r.unit ? r.unit : `#${i}`; byUnit.set(k, [...(byUnit.get(k) ?? []), r]); });
-        const executed = [...byUnit.values()].map((u) => ({ intent: kind, date: null, time: null, fromDate: null, fromTime: null, people: null,
+        const byUnit = wholeUnits(related);
+        take(byUnit.flat());
+        const executed = byUnit.map((u) => ({ intent: kind, date: null, time: null, fromDate: null, fromTime: null, people: null,
           item: u[0].name ?? null, amount: u.reduce((n, r) => n + r.amount, 0) }) satisfies ExecutedRecord);
         const verb = kind === "PURCHASE" ? "已購買" : "已退款";
         return { state: "PARTIAL", executed, text: `${executed.map((e) => `${verb}${named(e.item)} ${nt(e.amount!)}`).join("、")}；與需求${named(op.item)}${op.amount != null ? ` ${nt(op.amount)}` : ""}不完全相符，請確認` };
@@ -196,7 +203,12 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
   // One slot is a date and time (a named item is already filtered): a party with different services is one party.
   for (const b of landed) slots.set(`${b.date} ${b.time}`, [...(slots.get(`${b.date} ${b.time}`) ?? []), b]);
   const sum = (bs: Booking[]) => bs.reduce((n, b) => n + b.people, 0);
-  const best = [...slots.values()].sort((a, b) => sum(b) - sum(a))[0];
+  // Only the bookings this operation needs (its count and head count): an identical operation keeps the rest (Codex #1712 P2).
+  const best: Booking[] = [];
+  for (const b of [...slots.values()].sort((a, b) => sum(b) - sum(a))[0]) {
+    if (best.length >= units && (op.people == null || sum(best) >= op.people)) break;
+    best.push(b);
+  }
   take(best);
   const enough = best.length >= units && (op.people == null || sum(best) >= op.people);
   const booked = `${new Set(best.map((b) => b.service ?? "")).size === 1 ? slotText(best[0]) : `${md(best[0].date)} ${best[0].time}`}（${sum(best)} 位）`;
