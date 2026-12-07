@@ -10,6 +10,16 @@ import {initializeSchema} from './schema.mjs';
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../..'),directory=join(root,'scripts/qa/shared-acceptance');
 const metadataEnv={PATH:process.env.PATH,HOME:'/nonexistent',XDG_CONFIG_HOME:'/nonexistent',GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null'};
 const git=(...args)=>execFileSync('git',args,{cwd:root,env:metadataEnv,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim();
+export function canRetainGroup(previous,group,files,{sourceSha,runnerCodeHash,baseSha}){
+  if(!previous||previous.version!==3||previous.sourceSha!==sourceSha||previous.runnerCodeHash!==runnerCodeHash||previous.baseSha!==baseSha||!previous.finishedAt||previous.cleanup!=='DESTROYED')return false;
+  if(!Array.isArray(previous.results)||previous.results.some(r=>!r||typeof r.id!=='string'||(r.group==='preflight'&&r.status!=='PASS')))return false;
+  if(fingerprint(summarize(previous.results))!==fingerprint(previous.summary))return false;
+  const preflight=group==='postgres'?['isolation.egress','isolation.private-postgresql','schema.native-migration-tables']:['isolation.egress'];
+  if(!preflight.every(id=>previous.results.some(r=>r.id===id&&r.group==='preflight'&&r.status==='PASS')))return false;
+  const priorFiles=previous.scope?.[group],rows=previous.results.filter(r=>r.group===group);
+  return files.length>0&&Array.isArray(priorFiles)&&priorFiles.length===files.length&&files.every(f=>priorFiles.includes(f))&&rows.length>0&&
+    rows.every(r=>r.required===true&&r.gate==='ci'&&r.status==='PASS')&&files.every(f=>rows.some(r=>r.id.startsWith(f+':')));
+}
 export async function startPostgres(work,pgBin){
   const data=join(work.path,'pg'),socket=work.env.QA_OWNED_PG_SOCKET;
   if(await work.command(join(pgBin,'initdb'),['-D',data,'-U','postgres','--auth=trust','--no-locale','--encoding=UTF8']))throw Error('POSTGRES_INIT_UNAVAILABLE');
@@ -25,17 +35,17 @@ export async function startPostgres(work,pgBin){
 }
 export async function disposable({source='HEAD',base='origin/main',out=join(root,'artifacts/shared-acceptance/disposable'),retry}={}){
   assertIsolatedEnvironment();
+  if(Number(process.versions.node.split('.')[0])<24)throw Error('NODE_24_OR_NEWER_REQUIRED');
   const sha=git('rev-parse','--verify',source+'^{commit}'),baseSha=git('merge-base',sha,base);
   const paths=git('diff','--name-only',baseSha,sha).split('\n').filter(Boolean);
   const available=git('ls-tree','-r','--name-only',sha).split('\n').filter(f=>/^src\/.*\.test\.[cm]?[jt]sx?$/.test(f));
   const scope=selectScope(paths,available);
   const helpers=['booking-concurrency-test-db.ts','booking-integration-test-db.ts','owned-test-socket.mjs'];
   const hash=fingerprint([...readdirSync(directory).filter(f=>/\.(mjs|cjs)$/.test(f)).sort().map(f=>[f,readFileSync(join(directory,f),'utf8')]),...helpers.map(f=>[f,readFileSync(join(root,'src/__tests__/helpers',f),'utf8')])]);
-  const previous=retry?JSON.parse(readFileSync(retry,'utf8')):null;
-  if(previous&&(previous.sourceSha!==sha||previous.runnerCodeHash!==hash))throw Error('Retry source or runner changed');
-  const wanted=group=>!previous||previous.results.some(r=>r.group===group&&r.status!=='PASS'&&r.required!==false);
+  let previous;try{previous=retry?JSON.parse(readFileSync(retry,'utf8')):null;}catch{previous=null;}
+  const wanted=group=>!canRetainGroup(previous,group,scope[group],{sourceSha:sha,runnerCodeHash:hash,baseSha});
   const report={version:3,sourceSha:sha,runnerSha:git('rev-parse','HEAD'),runnerCodeHash:hash,baseSha,scope,startedAt:new Date().toISOString(),results:[],cleanup:'PENDING',credentialsPersisted:false,managerConfigurationRequired:false};
-  if(previous)report.retainedEvidence={reportHash:fingerprint(previous),passesCountedAgain:false};
+  if(previous&&['unit','postgres'].some(group=>!wanted(group)))report.retainedEvidence={reportHash:fingerprint(previous),passesCountedAgain:false};
   mkdirSync(out,{recursive:true,mode:0o700});
   const add=(id,group,status,extra={})=>report.results.push({id,group,status,required:true,gate:'ci',...extra});
   const save=()=>{
@@ -51,6 +61,11 @@ export async function disposable({source='HEAD',base='origin/main',out=join(root
     const present=[];
     for(const file of files){if(existsSync(join(work.path,'app',file)))present.push(file);else add(file,group,'BLOCKED',{reason:'REQUIRED_NATIVE_TEST_MISSING'});}
     if(!present.length)return;
+    if(postgres){
+      const nativeUrl=new URL(work.env.DATABASE_URL);nativeUrl.pathname='/postgres';
+      // Existing standalone PG suites own schemas in the disposable admin DB.
+      for(const file of present)for(const [,key]of readFileSync(join(work.path,'app',file),'utf8').matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*_PG_URL)\b/g))work.env[key]=nativeUrl.toString();
+    }
     const raw=join(work.path,group+'.json');
     const code=await work.command(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run',...(postgres?['--config','vitest.pg.config.ts']:[]),...present,'--maxWorkers=2','--testTimeout=15000','--reporter=json','--outputFile='+raw]);
     let data;try{data=JSON.parse(readFileSync(raw,'utf8'));}catch{}finally{rmSync(raw,{force:true});}
@@ -101,5 +116,5 @@ if(process.argv[1]&&pathToFileURL(resolve(process.argv[1])).href===import.meta.u
     if(args.length%2||args.some((a,i)=>i%2===0&&!['--source','--base','--out','--retry'].includes(a)))throw Error('Invalid arguments');
     const report=await disposable({source:value('--source'),base:value('--base'),out:value('--out'),retry:value('--retry')});
     process.stdout.write(JSON.stringify({...report.summary,cleanup:report.cleanup})+'\n');process.exitCode=report.summary.automationComplete?0:1;
-  }catch{process.stderr.write('BLOCKED: invalid source or isolated prerequisite; no sensitive output.\n');process.exitCode=2;}
+  }catch(error){process.stderr.write(error.message==='NODE_24_OR_NEWER_REQUIRED'?'BLOCKED: NODE_24_OR_NEWER_REQUIRED\n':'BLOCKED: invalid source or isolated prerequisite; no sensitive output.\n');process.exitCode=2;}
 }

@@ -16,7 +16,7 @@ npm run qa:acceptance -- --source HEAD --base origin/main --retry /path/to/repor
 
 CI checkout並驗證GitHub實際的PR merge tree（dispatch則為該ref），報告記錄其精確SHA；這不會合併PR，也不把它冒稱Preview head。既有功能分支因此可使用main已合併的共用工具，不要求逐支補Framework設定。Hosted／原生頁面證據仍須核對各自精確來源，不能跨SHA折算。
 
-報告只有 `PASS / FAIL / BLOCKED / SKIPPED`；只有明示不適用或保留同版PASS的群組可 `SKIPPED(required=false, reason)`。來源與runner hash不同不能續用retry。報告的PASS數是assertion數，不是業務情境數；Framework合約不代表產品業務已驗。
+報告只有 `PASS / FAIL / BLOCKED / SKIPPED`；只有明示不適用或保留同版PASS的群組可 `SKIPPED(required=false, reason)`。retry僅沿用來源／base／runner hash相符、前置與清理成功、完整結束且每份必要suite確有PASS結果的群組；缺少／不完整／版本不符的證據一律重跑，不把零測試算通過。報告的PASS數是assertion數，不是業務情境數；Framework合約不代表產品業務已驗。
 
 `summary.automationComplete` 決定CLI exit code，只檢查已選可執行的CI項目；`summary.complete` 還要求所有必要release證據通過。UI／Settings、HQ三態、RWD、角色隔離、帳務、必要Hosted與真機規範維持。綠色CI不能抵銷必要BLOCKED，也不是合併／部署授權。
 
@@ -32,7 +32,7 @@ CI checkout並驗證GitHub實際的PR merge tree（dispatch則為該ref），報
 
 原生測試的冷隔離啟動預設15秒test budget，保留測試明示的timeout；整群仍限5分鐘，不改DB pool／交易timeout。
 
-Linux Node24／既有PG工具是執行前置條件；`QA_POSTGRES_BIN`可指定已安裝工具位置，不是資料庫憑證。CI先跑 `npm run qa:test` 及 `npm run qa:test:pg`，後者實際驗證私人PG、Prisma、raw schema與SIGKILL清理。
+Linux Node 24以上／既有PG工具是執行前置條件；低於24會在來源／DB操作前明確BLOCKED（NODE_24_OR_NEWER_REQUIRED）；`QA_POSTGRES_BIN`可指定已安裝工具位置，不是資料庫憑證。CI先跑 `npm run qa:test` 及 `npm run qa:test:pg`，後者實際驗證私人PG、Prisma、raw schema與SIGKILL清理。
 
 ## 必要 Hosted 與真機
 

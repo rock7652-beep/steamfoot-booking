@@ -1,7 +1,7 @@
 {
   "kind": "framework-gate-regression-not-product-acceptance",
   "baselineReview": "e0caa99b69fa9aad962f746a68bc0e39e0f86009",
-  "provenance": "Local synthetic source commits; branches unchanged. Unchanged passing scenarios retained; makeup rerun after fixture transport fix. CI also executes all scenarios on the final workflow source.",
+  "provenance": "Local synthetic source commits; branches unchanged. Unchanged passing scenarios retained; makeup rerun after fixture transport fix. Correction: run 47814046093 silently skipped scenarios because rg was unavailable. These are local historical results only; new CI evidence must be verified per scenario.",
   "scenarios": [
     {
       "scenario": "ordinary-ui",
