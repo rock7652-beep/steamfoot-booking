@@ -217,7 +217,7 @@ export function storeAiCustomerTools(input: {
           return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified, ...partial }) };
         }
         const decision = decideBookingChange(booking, settings, now());
-        const facts = { bookingId: booking.id, date, time: booking.slotTime, action: decision.action, outcome: ACTION_TEXT[decision.action],
+        const facts = { bookingId: booking.id, date, time: booking.slotTime, people: booking.people, action: decision.action, outcome: ACTION_TEXT[decision.action],
           makeupBooking: booking.isMakeup, ...(booking.isMakeup && decision.action === "NO_SHOW_MAKEUP" ? { note: "補課預約未到不會再發放補課券" } : {}) };
 
         const details = { bookingId: booking.id, date, time: booking.slotTime, people: booking.people };

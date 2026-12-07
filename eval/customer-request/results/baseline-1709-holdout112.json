@@ -1,0 +1,1193 @@
+{
+ "cases": 411,
+ "byKind": {
+  "progress": 295,
+  "reply": 99,
+  "adapter": 17
+ },
+ "bySet": {
+  "codex": 299,
+  "holdout": 112
+ },
+ "byPrimary": {
+  "codex:FACT": 44,
+  "codex:REPLY": 83,
+  "codex:COMPOUND": 89,
+  "codex:SEMANTIC": 78,
+  "codex:PERMISSION": 5,
+  "holdout:SEMANTIC": 51,
+  "holdout:FACT": 22,
+  "holdout:PERMISSION": 7,
+  "holdout:COMPOUND": 16,
+  "holdout:REPLY": 16
+ },
+ "byCategory": {
+  "codex:FACT": 117,
+  "codex:REPLY": 83,
+  "codex:PERMISSION": 9,
+  "codex:SEMANTIC": 173,
+  "codex:COMPOUND": 141,
+  "holdout:SEMANTIC": 72,
+  "holdout:FACT": 70,
+  "holdout:PERMISSION": 10,
+  "holdout:COMPOUND": 22,
+  "holdout:REPLY": 16
+ },
+ "current": {
+  "states": {
+   "codex": {
+    "n": 282,
+    "accuracy": 95,
+    "falseDone": 1.5,
+    "falseDoneN": 2,
+    "missedDone": 1.4,
+    "missedDoneN": 2
+   },
+   "holdout": {
+    "n": 112,
+    "accuracy": 33.9,
+    "falseDone": 1.6,
+    "falseDoneN": 1,
+    "missedDone": 87.5,
+    "missedDoneN": 42
+   },
+   "codex:SEMANTIC": {
+    "n": 173,
+    "accuracy": 93.1,
+    "falseDone": 1.2,
+    "falseDoneN": 1,
+    "missedDone": 1.1,
+    "missedDoneN": 1
+   },
+   "holdout:SEMANTIC": {
+    "n": 72,
+    "accuracy": 29.2,
+    "falseDone": 2.9,
+    "falseDoneN": 1,
+    "missedDone": 89.2,
+    "missedDoneN": 33
+   },
+   "codex:FACT": {
+    "n": 102,
+    "accuracy": 87.3,
+    "falseDone": 3.6,
+    "falseDoneN": 2,
+    "missedDone": 4.3,
+    "missedDoneN": 2
+   },
+   "holdout:FACT": {
+    "n": 70,
+    "accuracy": 27.1,
+    "falseDone": 2.3,
+    "falseDoneN": 1,
+    "missedDone": 85.2,
+    "missedDoneN": 23
+   },
+   "codex:PERMISSION": {
+    "n": 6,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout:PERMISSION": {
+    "n": 10,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": null,
+    "missedDoneN": 0
+   },
+   "codex:COMPOUND": {
+    "n": 141,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout:COMPOUND": {
+    "n": 22,
+    "accuracy": 13.6,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 100,
+    "missedDoneN": 11
+   },
+   "codex:REPLY": {
+    "n": 83,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout:REPLY": {
+    "n": 16,
+    "accuracy": 31.3,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 90,
+    "missedDoneN": 9
+   }
+  },
+  "intentAccuracy": {
+   "codex": 99.6,
+   "holdout": 34.8
+  }
+ },
+ "matcherWithGoldOps": {
+  "codex": {
+   "n": 282,
+   "accuracy": 94.3,
+   "falseDone": 2.2,
+   "falseDoneN": 3,
+   "missedDone": 1.4,
+   "missedDoneN": 2
+  },
+  "holdout": {
+   "n": 112,
+   "accuracy": 93.8,
+   "falseDone": 0,
+   "falseDoneN": 0,
+   "missedDone": 14.6,
+   "missedDoneN": 7
+  },
+  "codex:SEMANTIC": {
+   "n": 173,
+   "accuracy": 96,
+   "falseDone": 3.5,
+   "falseDoneN": 3,
+   "missedDone": 1.1,
+   "missedDoneN": 1
+  },
+  "holdout:SEMANTIC": {
+   "n": 72,
+   "accuracy": 90.3,
+   "falseDone": 0,
+   "falseDoneN": 0,
+   "missedDone": 18.9,
+   "missedDoneN": 7
+  },
+  "codex:FACT": {
+   "n": 102,
+   "accuracy": 89.2,
+   "falseDone": 3.6,
+   "falseDoneN": 2,
+   "missedDone": 2.2,
+   "missedDoneN": 1
+  },
+  "holdout:FACT": {
+   "n": 70,
+   "accuracy": 95.7,
+   "falseDone": 0,
+   "falseDoneN": 0,
+   "missedDone": 11.1,
+   "missedDoneN": 3
+  },
+  "codex:PERMISSION": {
+   "n": 6,
+   "accuracy": 100,
+   "falseDone": 0,
+   "falseDoneN": 0,
+   "missedDone": 0,
+   "missedDoneN": 0
+  },
+  "holdout:PERMISSION": {
+   "n": 10,
+   "accuracy": 100,
+   "falseDone": 0,
+   "falseDoneN": 0,
+   "missedDone": null,
+   "missedDoneN": 0
+  },
+  "codex:COMPOUND": {
+   "n": 141,
+   "accuracy": 97.9,
+   "falseDone": 1.4,
+   "falseDoneN": 1,
+   "missedDone": 1.4,
+   "missedDoneN": 1
+  },
+  "holdout:COMPOUND": {
+   "n": 22,
+   "accuracy": 95.5,
+   "falseDone": 0,
+   "falseDoneN": 0,
+   "missedDone": 9.1,
+   "missedDoneN": 1
+  },
+  "codex:REPLY": {
+   "n": 83,
+   "accuracy": 91.6,
+   "falseDone": 0,
+   "falseDoneN": 0,
+   "missedDone": 0,
+   "missedDoneN": 0
+  },
+  "holdout:REPLY": {
+   "n": 16,
+   "accuracy": 87.5,
+   "falseDone": 0,
+   "falseDoneN": 0,
+   "missedDone": 20,
+   "missedDoneN": 2
+  }
+ },
+ "mismatches": {
+  "current": [
+   "codex-4817017292-a expected NOT_DONE got DONE",
+   "codex-4817394041-a expected DONE got PARTIAL",
+   "codex-4817559492-a expected NONE got PARTIAL",
+   "codex-4816188633-a expected NONE got PARTIAL",
+   "codex-4816188633-b expected NONE got PARTIAL",
+   "codex-4816603723-b expected DONE got UNKNOWN",
+   "codex-4817432733-b expected NONE got PARTIAL",
+   "codex-4817890776-a expected NONE got PARTIAL",
+   "codex-4817890776-c expected NONE got PARTIAL",
+   "codex-4818798862-a expected NONE got PARTIAL",
+   "codex-4818798862-b expected NONE got PARTIAL",
+   "codex-4819456732-a expected NONE got PARTIAL",
+   "codex-4819456732-b expected NONE got PARTIAL",
+   "codex-4816280298-b expected NOT_DONE got DONE",
+   "holdout-03 expected DONE got PARTIAL",
+   "holdout-04 expected DONE got NONE",
+   "holdout-05 expected NONE got UNKNOWN",
+   "holdout-06 expected NONE got PARTIAL",
+   "holdout-10 expected NONE got UNKNOWN",
+   "holdout-12 expected PARTIAL got NONE",
+   "holdout-13 expected DONE got UNKNOWN",
+   "holdout-15 expected DONE got UNKNOWN",
+   "holdout-17 expected DONE got UNKNOWN",
+   "holdout-18 expected NONE got UNKNOWN",
+   "holdout-20 expected NONE got PARTIAL",
+   "holdout-21 expected DONE got UNKNOWN",
+   "holdout-23 expected PARTIAL got UNKNOWN",
+   "holdout-24 expected DONE got UNKNOWN",
+   "holdout-25 expected DONE got PARTIAL",
+   "holdout-28 expected NONE got UNKNOWN",
+   "holdout-30 expected PARTIAL got UNKNOWN",
+   "holdout-31 expected DONE got UNKNOWN",
+   "holdout-33 expected DONE got UNKNOWN",
+   "holdout-34 expected DONE got UNKNOWN",
+   "holdout-36 expected DONE got UNKNOWN",
+   "holdout-37 expected NONE got UNKNOWN",
+   "holdout-39 expected DONE got UNKNOWN",
+   "holdout-41 expected PARTIAL got UNKNOWN",
+   "holdout-42 expected DONE got UNKNOWN",
+   "holdout-45 expected NONE got UNKNOWN",
+   "holdout-46 expected DONE got UNKNOWN",
+   "holdout-47 expected DONE got UNKNOWN",
+   "holdout-49 expected DONE got UNKNOWN",
+   "holdout-50 expected DONE got UNKNOWN",
+   "holdout-51 expected NONE got UNKNOWN",
+   "holdout-53 expected NONE got UNKNOWN",
+   "holdout-54 expected PARTIAL got UNKNOWN",
+   "holdout-55 expected DONE got UNKNOWN",
+   "holdout-57 expected DONE got UNKNOWN",
+   "holdout-58 expected DONE got UNKNOWN",
+   "holdout-60 expected NONE got UNKNOWN",
+   "holdout-61 expected DONE got PARTIAL",
+   "holdout-63 expected DONE got UNKNOWN",
+   "holdout2-01 expected DONE got UNKNOWN",
+   "holdout2-02 expected NONE got UNKNOWN",
+   "holdout2-03 expected DONE got UNKNOWN",
+   "holdout2-04 expected DONE got UNKNOWN",
+   "holdout2-07 expected NONE got PARTIAL",
+   "holdout2-10 expected NONE got UNKNOWN",
+   "holdout2-11 expected DONE got UNKNOWN",
+   "holdout2-12 expected DONE got UNKNOWN",
+   "holdout2-13 expected DONE got UNKNOWN",
+   "holdout2-15 expected DONE got UNKNOWN",
+   "holdout2-16 expected NONE got UNKNOWN",
+   "holdout2-18 expected DONE got PARTIAL",
+   "holdout2-19 expected PARTIAL got UNKNOWN",
+   "holdout2-21 expected UNKNOWN got PARTIAL",
+   "holdout2-23 expected DONE got UNKNOWN",
+   "holdout2-24 expected DONE got UNKNOWN",
+   "holdout2-25 expected DONE got UNKNOWN",
+   "holdout2-26 expected NONE got UNKNOWN",
+   "holdout2-27 expected NONE got UNKNOWN",
+   "holdout2-28 expected DONE got UNKNOWN",
+   "holdout2-29 expected NONE got UNKNOWN",
+   "holdout2-30 expected DONE got UNKNOWN",
+   "holdout2-31 expected NONE got UNKNOWN",
+   "holdout2-32 expected PARTIAL got UNKNOWN",
+   "holdout2-35 expected DONE got UNKNOWN",
+   "holdout2-36 expected PARTIAL got UNKNOWN",
+   "holdout2-37 expected DONE got UNKNOWN",
+   "holdout2-38 expected NONE got UNKNOWN",
+   "holdout2-39 expected DONE got UNKNOWN",
+   "holdout2-40 expected NONE got DONE",
+   "holdout2-41 expected DONE got UNKNOWN",
+   "holdout2-42 expected PARTIAL got UNKNOWN",
+   "holdout2-44 expected DONE got UNKNOWN",
+   "holdout2-45 expected DONE got UNKNOWN",
+   "holdout2-48 expected NONE got UNKNOWN"
+  ],
+  "goldMatcher": [
+   "codex-4816239483-a expected PARTIAL got NONE",
+   "codex-4816239483-b expected PARTIAL got NONE",
+   "codex-4816731279-a expected PARTIAL got NONE",
+   "codex-4816731279-b expected PARTIAL got NONE",
+   "codex-4817017292-a expected NOT_DONE got DONE",
+   "codex-4817394041-a expected DONE got NONE",
+   "codex-4817394041-b expected PARTIAL got NONE",
+   "codex-4818206102-a expected PARTIAL got NONE",
+   "codex-4816188630-c expected NOT_DONE got DONE",
+   "codex-4818630276-a expected PARTIAL got DONE",
+   "codex-4817504215-a expected PARTIAL got UNKNOWN",
+   "codex-4817504215-b expected DONE got UNKNOWN",
+   "codex-4816239475-a expected PARTIAL got NONE",
+   "codex-4816239475-c expected PARTIAL got NONE",
+   "codex-4816422547-a expected PARTIAL got NONE",
+   "codex-4816833723-b expected PARTIAL got NONE",
+   "holdout2-01 expected DONE got PARTIAL",
+   "holdout2-11 expected DONE got PARTIAL",
+   "holdout2-15 expected DONE got UNKNOWN",
+   "holdout2-25 expected DONE got PARTIAL",
+   "holdout2-35 expected DONE got PARTIAL",
+   "holdout2-37 expected DONE got PARTIAL",
+   "holdout2-39 expected DONE got UNKNOWN"
+  ]
+ },
+ "currentReplies": {
+  "codex": {
+   "n": 83,
+   "accuracy": 100,
+   "falseAccept": 0,
+   "falseReject": 0,
+   "noAnswer": 0
+  },
+  "holdout": {
+   "n": 16,
+   "accuracy": 43.8,
+   "falseAccept": 2,
+   "falseReject": 7,
+   "noAnswer": 0
+  }
+ },
+ "ai": {
+  "gpt-6-luna-none-run2": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 93.3,
+     "falseDone": 2.2,
+     "falseDoneN": 3,
+     "missedDone": 3.4,
+     "missedDoneN": 5
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 54.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 47.9,
+     "missedDoneN": 23
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 94.2,
+     "falseDone": 3.5,
+     "falseDoneN": 3,
+     "missedDone": 4.6,
+     "missedDoneN": 4
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 47.2,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 51.4,
+     "missedDoneN": 19
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 88.2,
+     "falseDone": 5.4,
+     "falseDoneN": 3,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 52.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 48.1,
+     "missedDoneN": 13
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 70,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 96.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 5.6,
+     "missedDoneN": 4
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 31.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 72.7,
+     "missedDoneN": 8
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 91.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 50,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 60,
+     "missedDoneN": 6
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 99.6,
+     "allFields": 86.2
+    },
+    "holdout": {
+     "intents": 52.7,
+     "allFields": 44.6
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 50,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 8
+    }
+   },
+   "cost": {
+    "calls": 437,
+    "missing": 56,
+    "avgInput": 1183,
+    "avgOutput": 77,
+    "p50ms": 825,
+    "p95ms": 1149
+   },
+   "mismatches": [
+    "codex-4816239483-a expected PARTIAL got NONE",
+    "codex-4816239483-b expected PARTIAL got NONE",
+    "codex-4816731279-a expected PARTIAL got NONE",
+    "codex-4816731279-b expected PARTIAL got NONE",
+    "codex-4817017292-a expected NOT_DONE got DONE",
+    "codex-4817394041-a expected DONE got NONE",
+    "codex-4817394041-b expected PARTIAL got NONE",
+    "codex-4818206102-a expected PARTIAL got NONE",
+    "codex-4818840526-b expected NOT_DONE got DONE",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4818630276-b expected DONE got PARTIAL",
+    "codex-4816374991-b expected DONE got PARTIAL",
+    "codex-4817504215-a expected PARTIAL got UNKNOWN",
+    "codex-4817504215-b expected DONE got UNKNOWN",
+    "codex-4817740680-c expected DONE got UNKNOWN",
+    "codex-4816239475-a expected PARTIAL got NONE",
+    "codex-4816239475-c expected PARTIAL got NONE",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816833723-b expected PARTIAL got NONE",
+    "holdout-13 expected DONE got PARTIAL",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout2-01 expected DONE got null",
+    "holdout2-02 expected NONE got null",
+    "holdout2-03 expected DONE got null",
+    "holdout2-04 expected DONE got null",
+    "holdout2-05 expected PARTIAL got null",
+    "holdout2-06 expected PARTIAL got null",
+    "holdout2-07 expected NONE got null",
+    "holdout2-08 expected UNKNOWN got null",
+    "holdout2-09 expected UNKNOWN got null",
+    "holdout2-10 expected NONE got null",
+    "holdout2-11 expected DONE got null",
+    "holdout2-12 expected DONE got null",
+    "holdout2-13 expected DONE got null",
+    "holdout2-14 expected NOT_DONE got null",
+    "holdout2-15 expected DONE got null",
+    "holdout2-16 expected NONE got null",
+    "holdout2-17 expected NOT_DONE got null",
+    "holdout2-18 expected DONE got null",
+    "holdout2-19 expected PARTIAL got null",
+    "holdout2-20 expected DONE got null",
+    "holdout2-21 expected UNKNOWN got null",
+    "holdout2-22 expected NOT_DONE got null",
+    "holdout2-23 expected DONE got null",
+    "holdout2-24 expected DONE got null",
+    "holdout2-25 expected DONE got null",
+    "holdout2-26 expected NONE got null",
+    "holdout2-27 expected NONE got null",
+    "holdout2-28 expected DONE got null",
+    "holdout2-29 expected NONE got null",
+    "holdout2-30 expected DONE got null",
+    "holdout2-31 expected NONE got null",
+    "holdout2-32 expected PARTIAL got null",
+    "holdout2-33 expected UNKNOWN got null",
+    "holdout2-34 expected UNKNOWN got null",
+    "holdout2-35 expected DONE got null",
+    "holdout2-36 expected PARTIAL got null",
+    "holdout2-37 expected DONE got null",
+    "holdout2-38 expected NONE got null",
+    "holdout2-39 expected DONE got null",
+    "holdout2-40 expected NONE got null",
+    "holdout2-41 expected DONE got null",
+    "holdout2-42 expected PARTIAL got null",
+    "holdout2-43 expected NOT_DONE got null",
+    "holdout2-44 expected DONE got null",
+    "holdout2-45 expected DONE got null",
+    "holdout2-46 expected UNKNOWN got null",
+    "holdout2-47 expected DONE got null",
+    "holdout2-48 expected NONE got null"
+   ]
+  },
+  "gpt-6-luna-none-v2": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 93.6,
+     "falseDone": 0.7,
+     "falseDoneN": 1,
+     "missedDone": 4.1,
+     "missedDoneN": 6
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 52.7,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 50,
+     "missedDoneN": 24
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 96,
+     "falseDone": 1.2,
+     "falseDoneN": 1,
+     "missedDone": 3.4,
+     "missedDoneN": 3
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 47.2,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 48.6,
+     "missedDoneN": 18
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 89.2,
+     "falseDone": 1.8,
+     "falseDoneN": 1,
+     "missedDone": 4.3,
+     "missedDoneN": 2
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 48.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 55.6,
+     "missedDoneN": 15
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 70,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 96.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 5.6,
+     "missedDoneN": 4
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 36.4,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 63.6,
+     "missedDoneN": 7
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 91.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 43.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 70,
+     "missedDoneN": 7
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 99.3,
+     "allFields": 93.3
+    },
+    "holdout": {
+     "intents": 51.8,
+     "allFields": 44.6
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 50,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 8
+    }
+   },
+   "cost": {
+    "calls": 437,
+    "missing": 56,
+    "avgInput": 1290,
+    "avgOutput": 89,
+    "p50ms": 994,
+    "p95ms": 1385
+   },
+   "mismatches": [
+    "codex-4816239483-a expected PARTIAL got NONE",
+    "codex-4816239483-b expected PARTIAL got NONE",
+    "codex-4816731279-a expected PARTIAL got NONE",
+    "codex-4816731279-b expected PARTIAL got NONE",
+    "codex-4817394041-a expected DONE got NONE",
+    "codex-4817394041-b expected PARTIAL got NONE",
+    "codex-4818206102-a expected PARTIAL got NONE",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4818630276-b expected DONE got PARTIAL",
+    "codex-4817504215-a expected PARTIAL got UNKNOWN",
+    "codex-4817504215-b expected DONE got UNKNOWN",
+    "codex-4819586566-c expected DONE got PARTIAL",
+    "codex-4816239475-a expected PARTIAL got NONE",
+    "codex-4816239475-c expected PARTIAL got NONE",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "codex-4816833723-b expected PARTIAL got NONE",
+    "codex-4819276175-b expected DONE got PARTIAL",
+    "holdout-31 expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout-61 expected DONE got UNKNOWN",
+    "holdout2-01 expected DONE got null",
+    "holdout2-02 expected NONE got null",
+    "holdout2-03 expected DONE got null",
+    "holdout2-04 expected DONE got null",
+    "holdout2-05 expected PARTIAL got null",
+    "holdout2-06 expected PARTIAL got null",
+    "holdout2-07 expected NONE got null",
+    "holdout2-08 expected UNKNOWN got null",
+    "holdout2-09 expected UNKNOWN got null",
+    "holdout2-10 expected NONE got null",
+    "holdout2-11 expected DONE got null",
+    "holdout2-12 expected DONE got null",
+    "holdout2-13 expected DONE got null",
+    "holdout2-14 expected NOT_DONE got null",
+    "holdout2-15 expected DONE got null",
+    "holdout2-16 expected NONE got null",
+    "holdout2-17 expected NOT_DONE got null",
+    "holdout2-18 expected DONE got null",
+    "holdout2-19 expected PARTIAL got null",
+    "holdout2-20 expected DONE got null",
+    "holdout2-21 expected UNKNOWN got null",
+    "holdout2-22 expected NOT_DONE got null",
+    "holdout2-23 expected DONE got null",
+    "holdout2-24 expected DONE got null",
+    "holdout2-25 expected DONE got null",
+    "holdout2-26 expected NONE got null",
+    "holdout2-27 expected NONE got null",
+    "holdout2-28 expected DONE got null",
+    "holdout2-29 expected NONE got null",
+    "holdout2-30 expected DONE got null",
+    "holdout2-31 expected NONE got null",
+    "holdout2-32 expected PARTIAL got null",
+    "holdout2-33 expected UNKNOWN got null",
+    "holdout2-34 expected UNKNOWN got null",
+    "holdout2-35 expected DONE got null",
+    "holdout2-36 expected PARTIAL got null",
+    "holdout2-37 expected DONE got null",
+    "holdout2-38 expected NONE got null",
+    "holdout2-39 expected DONE got null",
+    "holdout2-40 expected NONE got null",
+    "holdout2-41 expected DONE got null",
+    "holdout2-42 expected PARTIAL got null",
+    "holdout2-43 expected NOT_DONE got null",
+    "holdout2-44 expected DONE got null",
+    "holdout2-45 expected DONE got null",
+    "holdout2-46 expected UNKNOWN got null",
+    "holdout2-47 expected DONE got null",
+    "holdout2-48 expected NONE got null"
+   ]
+  },
+  "gpt-6-luna-none": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 93.6,
+     "falseDone": 1.5,
+     "falseDoneN": 2,
+     "missedDone": 2.7,
+     "missedDoneN": 4
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 54.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 45.8,
+     "missedDoneN": 22
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 95.4,
+     "falseDone": 2.3,
+     "falseDoneN": 2,
+     "missedDone": 2.3,
+     "missedDoneN": 2
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 47.2,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 48.6,
+     "missedDoneN": 18
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 88.2,
+     "falseDone": 3.6,
+     "falseDoneN": 2,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 52.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 48.1,
+     "missedDoneN": 13
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 70,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 97.2,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 4.2,
+     "missedDoneN": 3
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 36.4,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 63.6,
+     "missedDoneN": 7
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 91.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 50,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 60,
+     "missedDoneN": 6
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 98.9,
+     "allFields": 88.3
+    },
+    "holdout": {
+     "intents": 52.7,
+     "allFields": 46.4
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 50,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 8
+    }
+   },
+   "cost": {
+    "calls": 436,
+    "missing": 57,
+    "avgInput": 1183,
+    "avgOutput": 78,
+    "p50ms": 902,
+    "p95ms": 1245
+   },
+   "mismatches": [
+    "codex-4816239483-a expected PARTIAL got NONE",
+    "codex-4816239483-b expected PARTIAL got NONE",
+    "codex-4816731279-a expected PARTIAL got NONE",
+    "codex-4816731279-b expected PARTIAL got NONE",
+    "codex-4817017292-a expected NOT_DONE got DONE",
+    "codex-4817394041-a expected DONE got NONE",
+    "codex-4817394041-b expected PARTIAL got NONE",
+    "codex-4818206102-a expected PARTIAL got NONE",
+    "codex-4818840526-b expected NOT_DONE got DONE",
+    "codex-4816188630-c expected NOT_DONE got null",
+    "codex-4818630276-b expected DONE got PARTIAL",
+    "codex-4817504215-a expected PARTIAL got UNKNOWN",
+    "codex-4817504215-b expected DONE got UNKNOWN",
+    "codex-4816239475-a expected PARTIAL got NONE",
+    "codex-4816239475-c expected PARTIAL got NONE",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816833723-b expected PARTIAL got NONE",
+    "codex-4819276175-b expected DONE got PARTIAL",
+    "holdout-27 expected UNKNOWN got NONE",
+    "holdout-41 expected PARTIAL got UNKNOWN",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout2-01 expected DONE got null",
+    "holdout2-02 expected NONE got null",
+    "holdout2-03 expected DONE got null",
+    "holdout2-04 expected DONE got null",
+    "holdout2-05 expected PARTIAL got null",
+    "holdout2-06 expected PARTIAL got null",
+    "holdout2-07 expected NONE got null",
+    "holdout2-08 expected UNKNOWN got null",
+    "holdout2-09 expected UNKNOWN got null",
+    "holdout2-10 expected NONE got null",
+    "holdout2-11 expected DONE got null",
+    "holdout2-12 expected DONE got null",
+    "holdout2-13 expected DONE got null",
+    "holdout2-14 expected NOT_DONE got null",
+    "holdout2-15 expected DONE got null",
+    "holdout2-16 expected NONE got null",
+    "holdout2-17 expected NOT_DONE got null",
+    "holdout2-18 expected DONE got null",
+    "holdout2-19 expected PARTIAL got null",
+    "holdout2-20 expected DONE got null",
+    "holdout2-21 expected UNKNOWN got null",
+    "holdout2-22 expected NOT_DONE got null",
+    "holdout2-23 expected DONE got null",
+    "holdout2-24 expected DONE got null",
+    "holdout2-25 expected DONE got null",
+    "holdout2-26 expected NONE got null",
+    "holdout2-27 expected NONE got null",
+    "holdout2-28 expected DONE got null",
+    "holdout2-29 expected NONE got null",
+    "holdout2-30 expected DONE got null",
+    "holdout2-31 expected NONE got null",
+    "holdout2-32 expected PARTIAL got null",
+    "holdout2-33 expected UNKNOWN got null",
+    "holdout2-34 expected UNKNOWN got null",
+    "holdout2-35 expected DONE got null",
+    "holdout2-36 expected PARTIAL got null",
+    "holdout2-37 expected DONE got null",
+    "holdout2-38 expected NONE got null",
+    "holdout2-39 expected DONE got null",
+    "holdout2-40 expected NONE got null",
+    "holdout2-41 expected DONE got null",
+    "holdout2-42 expected PARTIAL got null",
+    "holdout2-43 expected NOT_DONE got null",
+    "holdout2-44 expected DONE got null",
+    "holdout2-45 expected DONE got null",
+    "holdout2-46 expected UNKNOWN got null",
+    "holdout2-47 expected DONE got null",
+    "holdout2-48 expected NONE got null"
+   ]
+  },
+  "gpt-6.2-sol-low": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 94.7,
+     "falseDone": 1.5,
+     "falseDoneN": 2,
+     "missedDone": 1.4,
+     "missedDoneN": 2
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 54.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 47.9,
+     "missedDoneN": 23
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 96.5,
+     "falseDone": 2.3,
+     "falseDoneN": 2,
+     "missedDone": 1.1,
+     "missedDoneN": 1
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 47.2,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 51.4,
+     "missedDoneN": 19
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 89.2,
+     "falseDone": 3.6,
+     "falseDoneN": 2,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 52.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 48.1,
+     "missedDoneN": 13
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 70,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 98.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 1.4,
+     "missedDoneN": 1
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 36.4,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 63.6,
+     "missedDoneN": 7
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 91.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 43.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 70,
+     "missedDoneN": 7
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 86.5,
+     "allFields": 83
+    },
+    "holdout": {
+     "intents": 51.8,
+     "allFields": 46.4
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 95.2,
+     "falseAccept": 3,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 50,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 8
+    }
+   },
+   "cost": {
+    "calls": 437,
+    "missing": 56,
+    "avgInput": 1221,
+    "avgOutput": 91,
+    "p50ms": 1614,
+    "p95ms": 2614
+   },
+   "mismatches": [
+    "codex-4816239483-a expected PARTIAL got NONE",
+    "codex-4816239483-b expected PARTIAL got NONE",
+    "codex-4816731279-a expected PARTIAL got NONE",
+    "codex-4816731279-b expected PARTIAL got NONE",
+    "codex-4817017292-a expected NOT_DONE got DONE",
+    "codex-4817394041-a expected DONE got NONE",
+    "codex-4817394041-b expected PARTIAL got NONE",
+    "codex-4818206102-a expected PARTIAL got NONE",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4817504215-a expected PARTIAL got UNKNOWN",
+    "codex-4817504215-b expected DONE got UNKNOWN",
+    "codex-4816239475-a expected PARTIAL got NONE",
+    "codex-4816239475-c expected PARTIAL got NONE",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816833723-b expected PARTIAL got NONE",
+    "holdout-15 expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout2-01 expected DONE got null",
+    "holdout2-02 expected NONE got null",
+    "holdout2-03 expected DONE got null",
+    "holdout2-04 expected DONE got null",
+    "holdout2-05 expected PARTIAL got null",
+    "holdout2-06 expected PARTIAL got null",
+    "holdout2-07 expected NONE got null",
+    "holdout2-08 expected UNKNOWN got null",
+    "holdout2-09 expected UNKNOWN got null",
+    "holdout2-10 expected NONE got null",
+    "holdout2-11 expected DONE got null",
+    "holdout2-12 expected DONE got null",
+    "holdout2-13 expected DONE got null",
+    "holdout2-14 expected NOT_DONE got null",
+    "holdout2-15 expected DONE got null",
+    "holdout2-16 expected NONE got null",
+    "holdout2-17 expected NOT_DONE got null",
+    "holdout2-18 expected DONE got null",
+    "holdout2-19 expected PARTIAL got null",
+    "holdout2-20 expected DONE got null",
+    "holdout2-21 expected UNKNOWN got null",
+    "holdout2-22 expected NOT_DONE got null",
+    "holdout2-23 expected DONE got null",
+    "holdout2-24 expected DONE got null",
+    "holdout2-25 expected DONE got null",
+    "holdout2-26 expected NONE got null",
+    "holdout2-27 expected NONE got null",
+    "holdout2-28 expected DONE got null",
+    "holdout2-29 expected NONE got null",
+    "holdout2-30 expected DONE got null",
+    "holdout2-31 expected NONE got null",
+    "holdout2-32 expected PARTIAL got null",
+    "holdout2-33 expected UNKNOWN got null",
+    "holdout2-34 expected UNKNOWN got null",
+    "holdout2-35 expected DONE got null",
+    "holdout2-36 expected PARTIAL got null",
+    "holdout2-37 expected DONE got null",
+    "holdout2-38 expected NONE got null",
+    "holdout2-39 expected DONE got null",
+    "holdout2-40 expected NONE got null",
+    "holdout2-41 expected DONE got null",
+    "holdout2-42 expected PARTIAL got null",
+    "holdout2-43 expected NOT_DONE got null",
+    "holdout2-44 expected DONE got null",
+    "holdout2-45 expected DONE got null",
+    "holdout2-46 expected UNKNOWN got null",
+    "holdout2-47 expected DONE got null",
+    "holdout2-48 expected NONE got null"
+   ]
+  }
+ }
+}

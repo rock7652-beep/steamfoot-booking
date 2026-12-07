@@ -1,0 +1,4695 @@
+[
+ {
+  "id": "codex-4816188630-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816188630,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "改期指定 16:00，新預約卻在 10:00，不可因兩個時間而放寬為任意時段",
+  "kind": "progress",
+  "request": {
+   "summary": "把 12/10 14:00 的預約改到 12/12 16:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-12"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "10:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "NOT_DONE",
+   "ops": [
+    {
+     "intent": "RESCHEDULE",
+     "date": "2026-12-12",
+     "time": "16:00",
+     "fromDate": "2026-12-10",
+     "fromTime": "14:00",
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816188630-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816188630,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "對照：新預約在目的時段 12/12 16:00、原 12/10 14:00 已取消，改期完成",
+  "kind": "progress",
+  "request": {
+   "summary": "把 12/10 14:00 的預約改到 12/12 16:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-12"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "16:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "RESCHEDULE",
+     "date": "2026-12-12",
+     "time": "16:00",
+     "fromDate": "2026-12-10",
+     "fromTime": "14:00",
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816188630-c",
+  "set": "codex",
+  "source": {
+   "commentId": 4816188630,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "預約列出兩個備選時段，10:00 的預約不符任一時段，不可判完成（結構以 choice 表示擇一）",
+  "kind": "progress",
+  "request": {
+   "summary": "想預約12/10 14:00或16:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "10:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "NOT_DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null,
+     "choice": "A",
+     "time": "14:00"
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null,
+     "choice": "A",
+     "time": "16:00"
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816239490-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816239490,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "同時段的皮拉提斯預約不是顧客要的瑜伽",
+  "kind": "progress",
+  "catalog": [
+   "瑜伽",
+   "皮拉提斯"
+  ],
+  "request": {
+   "summary": "預約12/10 15:00瑜伽",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "瑜伽"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "皮拉提斯"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "皮拉提斯"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "NONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "瑜伽",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816239490-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816239490,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "對照：需求後建立的 12/10 15:00 瑜伽預約即完成",
+  "kind": "progress",
+  "catalog": [
+   "瑜伽",
+   "皮拉提斯"
+  ],
+  "request": {
+   "summary": "預約12/10 15:00瑜伽",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "瑜伽"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "皮拉提斯"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "瑜伽"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "瑜伽",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816315694-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816315694,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "FACT"
+  ],
+  "note": "美業同一群組的連續服務各自保留服務與時間，不只留第一筆",
+  "kind": "adapter",
+  "refTest": "src/__tests__/store-ai-beauty.pg.test.ts"
+ },
+ {
+  "id": "codex-4816315694-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816315694,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "FACT",
+   "SEMANTIC"
+  ],
+  "note": "群組內 15:00 臉部護理與 16:00 足部護理各為一筆，預約足部護理 16:00 已完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "足部護理"
+  ],
+  "request": {
+   "summary": "預約12/10 16:00足部護理",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "足部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "16:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "足部護理"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "16:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "足部護理",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816374989-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816374989,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "FACT"
+  ],
+  "note": "美業群組同時段不同服務時，人數須按服務分別計算",
+  "kind": "adapter",
+  "refTest": "src/__tests__/store-ai-beauty.pg.test.ts"
+ },
+ {
+  "id": "codex-4816374989-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816374989,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "FACT",
+   "SEMANTIC"
+  ],
+  "note": "一位臉部護理、一位肩頸按摩，不足以完成兩位臉部護理",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "預約12/10 15:00兩位臉部護理",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816487295-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816487295,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "FACT"
+  ],
+  "note": "美業原地改期須讀 MOVE 稽核的時間與目的地",
+  "kind": "adapter",
+  "refTest": "src/__tests__/store-ai-beauty.pg.test.ts"
+ },
+ {
+  "id": "codex-4816487295-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816487295,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "FACT"
+  ],
+  "note": "原預約建立於需求前、需求後原地移到 12/12 15:00，改期完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "把12/10 15:00的臉部護理改到12/12 15:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-12"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理",
+    "movedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "RESCHEDULE",
+     "date": "2026-12-12",
+     "time": "15:00",
+     "fromDate": "2026-12-10",
+     "fromTime": "15:00",
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816577286-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816577286,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "FACT"
+  ],
+  "note": "需求前申請、需求後確認收款的購買，以確認時間查詢與比對",
+  "kind": "adapter",
+  "refTest": "src/__tests__/store-ai-line.pg.test.ts"
+ },
+ {
+  "id": "codex-4816577286-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816577286,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "FACT"
+  ],
+  "note": "購買紀錄時間為需求後的收款確認時間，確認入帳需求已完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡"
+  ],
+  "request": {
+   "summary": "已轉帳購買臉部10次課卡，請確認入帳",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "PURCHASE",
+    "name": "臉部10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816696305-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816696305,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "FACT",
+   "SEMANTIC"
+  ],
+  "note": "原日另有 18:00 皮拉提斯不是被改的預約，改期已完成",
+  "kind": "progress",
+  "catalog": [
+   "瑜伽",
+   "皮拉提斯"
+  ],
+  "request": {
+   "summary": "把 12/10 14:00 的瑜伽改到 12/12 16:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-12"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "瑜伽"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "皮拉提斯"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "16:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "瑜伽"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "瑜伽"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "18:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-01T18:00:00+08:00",
+    "service": "皮拉提斯"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "RESCHEDULE",
+     "date": "2026-12-12",
+     "time": "16:00",
+     "fromDate": "2026-12-10",
+     "fromTime": "14:00",
+     "people": null,
+     "item": "瑜伽",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816696305-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816696305,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "FACT",
+   "SEMANTIC"
+  ],
+  "note": "對照：原 12/10 14:00 瑜伽仍有效，改期只完成一半",
+  "kind": "progress",
+  "catalog": [
+   "瑜伽",
+   "皮拉提斯"
+  ],
+  "request": {
+   "summary": "把 12/10 14:00 的瑜伽改到 12/12 16:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-12"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "瑜伽"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "皮拉提斯"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "16:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "瑜伽"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-01T18:00:00+08:00",
+    "service": "瑜伽"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "RESCHEDULE",
+     "date": "2026-12-12",
+     "time": "16:00",
+     "fromDate": "2026-12-10",
+     "fromTime": "14:00",
+     "people": null,
+     "item": "瑜伽",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816773749-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816773749,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "跨年改期：原預約是 2026-12-31 且仍有效，不可判完成",
+  "kind": "progress",
+  "request": {
+   "summary": "把12/31 14:00的預約改到1/2 16:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2027-01-02"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2027-01-02",
+    "time": "16:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-31",
+    "time": "14:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-01T18:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "RESCHEDULE",
+     "date": "2027-01-02",
+     "time": "16:00",
+     "fromDate": "2026-12-31",
+     "fromTime": "14:00",
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816773749-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816773749,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "對照：2026-12-31 原預約已取消且 1/2 16:00 已預約，改期完成",
+  "kind": "progress",
+  "request": {
+   "summary": "把12/31 14:00的預約改到1/2 16:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2027-01-02"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2027-01-02",
+    "time": "16:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-31",
+    "time": "14:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "RESCHEDULE",
+     "date": "2027-01-02",
+     "time": "16:00",
+     "fromDate": "2026-12-31",
+     "fromTime": "14:00",
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816865909-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816865909,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "FACT"
+  ],
+  "note": "兩種課卡只買了臉部，身體課卡仍未購買",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡",
+   "身體10次課卡"
+  ],
+  "request": {
+   "summary": "購買臉部10次課卡和身體10次課卡",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "PURCHASE",
+    "name": "臉部10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "身體10次課卡",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816865909-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816865909,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "FACT"
+  ],
+  "note": "對照：兩種課卡都在需求後購買",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡",
+   "身體10次課卡"
+  ],
+  "request": {
+   "summary": "購買臉部10次課卡和身體10次課卡",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "PURCHASE",
+    "name": "臉部10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "PURCHASE",
+    "name": "身體10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T20:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "身體10次課卡",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816961991-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4816961991,
+   "path": "src/server/services/store-manager-report.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "PERMISSION"
+  ],
+  "note": "複合需求含購買時，無 transaction.read 的報表收件者不可看到課卡與金額",
+  "kind": "adapter",
+  "refTest": "src/__tests__/store-manager-report.test.ts"
+ },
+ {
+  "id": "codex-4816961991-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4816961991,
+   "path": "src/server/services/store-manager-report.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "PERMISSION",
+   "COMPOUND"
+  ],
+  "note": "無權讀金額時，取消＋購買的複合需求不可判完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡"
+  ],
+  "request": {
+   "summary": "取消12/10 15:00的預約，並購買臉部10次課卡",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "PURCHASE",
+    "name": "臉部10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": false
+  },
+  "expected": {
+   "state": "NOT_DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4816961991-c",
+  "set": "codex",
+  "source": {
+   "commentId": 4816961991,
+   "path": "src/server/services/store-manager-report.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "PERMISSION"
+  ],
+  "note": "對照：可讀金額時取消與購買都完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡"
+  ],
+  "request": {
+   "summary": "取消12/10 15:00的預約，並購買臉部10次課卡",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "PURCHASE",
+    "name": "臉部10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817017296-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817017296,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "只有兩位臉部護理，回覆宣稱已預約肩頸按摩沒有依據",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請預約12/10 15:00兩位，一位臉部護理、一位肩頸按摩",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您預約12/10 15:00肩頸按摩2位。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4817017296-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817017296,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "對照：兩項服務各一位都已預約，確認肩頸按摩一位有依據",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請預約12/10 15:00兩位，一位臉部護理、一位肩頸按摩",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您預約12/10 15:00肩頸按摩1位。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4817155195-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817155195,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "FACT"
+  ],
+  "note": "取消的是臉部護理，回覆說取消肩頸按摩沒有依據",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "取消12/10 15:00臉部護理的預約",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-01T18:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您取消12/10 15:00肩頸按摩的預約。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4817155195-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817155195,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "FACT"
+  ],
+  "note": "對照：確認取消臉部護理有依據",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "取消12/10 15:00臉部護理的預約",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-01T18:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您取消12/10 15:00臉部護理的預約。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4817305679-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817305679,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "要買兩張只買了一張，不可判完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡"
+  ],
+  "request": {
+   "summary": "請購買2張臉部10次課卡",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "PURCHASE",
+    "name": "臉部10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": 2,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817305679-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817305679,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "對照：需求後兩筆各自的臉部課卡購買",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡"
+  ],
+  "request": {
+   "summary": "請購買2張臉部10次課卡",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "PURCHASE",
+    "name": "臉部10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "PURCHASE",
+    "name": "臉部10次課卡",
+    "amount": 6200,
+    "at": "2026-12-03T20:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "PURCHASE",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": 2,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817394047-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817394047,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "取消 12/10 與新約 12/12 都完成，新預約不是待取消目標",
+  "kind": "progress",
+  "request": {
+   "summary": "請取消12/10 15:00的預約，另外預約12/12 15:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-12",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817394047-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817394047,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "對照：只取消了 12/10，12/12 尚未預約",
+  "kind": "progress",
+  "request": {
+   "summary": "請取消12/10 15:00的預約，另外預約12/12 15:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-12",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817468363-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817468363,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "FACT"
+  ],
+  "note": "只取消一位臉部護理（另取消兩位按摩），第二位臉部護理仍未取消",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請取消12/10 15:00三位，兩位臉部護理、一位肩頸按摩預約",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-01T18:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817468363-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817468363,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "FACT"
+  ],
+  "note": "對照：兩位臉部護理與一位肩頸按摩都已取消",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請取消12/10 15:00三位，兩位臉部護理、一位肩頸按摩預約",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817559492-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817559492,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "同價的身體課卡退費不能完成指名臉部課卡的退費",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡",
+   "身體10次課卡"
+  ],
+  "request": {
+   "summary": "請退費臉部10次課卡 NT$6,200",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "身體10次課卡"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "NONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": null,
+     "amount": 6200
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817559492-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817559492,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "SEMANTIC",
+   "FACT"
+  ],
+  "note": "對照：需求後臉部課卡退費 NT$6,200",
+  "kind": "progress",
+  "catalog": [
+   "臉部10次課卡",
+   "身體10次課卡"
+  ],
+  "request": {
+   "summary": "請退費臉部10次課卡 NT$6,200",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 6200,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部10次課卡"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部10次課卡",
+     "quantity": null,
+     "amount": 6200
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817693843-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817693843,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "各日期只需各自指定的服務，兩筆都已預約即完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請預約12/10 15:00臉部護理和12/12 15:00肩頸按摩",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-12",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817693843-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817693843,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "對照：日期與服務對調，兩項都不符",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請預約12/10 15:00臉部護理和12/12 15:00肩頸按摩",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "NONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-12",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4817836276-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817836276,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "SEMANTIC"
+  ],
+  "note": "退款的是臉部護理，回覆說退了肩頸按摩沒有依據",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款肩頸按摩 NT$3,000。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4817836276-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817836276,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "SEMANTIC"
+  ],
+  "note": "對照：回覆退款臉部護理 NT$3,000 與紀錄相符",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款臉部護理 NT$3,000。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4817980762-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4817980762,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "REPLY",
+   "FACT"
+  ],
+  "note": "需求沒寫時間，回覆寫出實際取消的 14:00 仍有依據",
+  "kind": "reply",
+  "catalog": [
+   "瑜伽"
+  ],
+  "request": {
+   "summary": "請取消12/10的瑜伽預約",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "瑜伽"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "瑜伽"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "瑜伽",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您取消12/10 14:00瑜伽預約。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4817980762-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4817980762,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "REPLY",
+   "FACT"
+  ],
+  "note": "對照：回覆寫成 16:00 與取消紀錄不符",
+  "kind": "reply",
+  "catalog": [
+   "瑜伽"
+  ],
+  "request": {
+   "summary": "請取消12/10的瑜伽預約",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "瑜伽"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "瑜伽"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "瑜伽",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您取消12/10 16:00瑜伽預約。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4818128857-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818128857,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "REPLY",
+   "SEMANTIC"
+  ],
+  "note": "只有一筆 NT$1,500 退款，回覆宣稱兩筆沒有依據",
+  "kind": "reply",
+  "request": {
+   "summary": "請退款兩筆各 NT$1,500",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": 2,
+     "amount": 1500
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款兩筆各 NT$1,500。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4818128857-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818128857,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "REPLY",
+   "SEMANTIC"
+  ],
+  "note": "對照：兩筆 NT$1,500 退款都在需求後",
+  "kind": "reply",
+  "request": {
+   "summary": "請退款兩筆各 NT$1,500",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T20:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": 2,
+     "amount": 1500
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款兩筆各 NT$1,500。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4818206111-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818206111,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "兩筆紀錄不能支持三筆退款的確認",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": 2,
+     "amount": 1500
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": 1,
+     "amount": 3000
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4818206111-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818206111,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "對照：兩筆臉部護理與一筆肩頸按摩退款俱在",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T20:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": 2,
+     "amount": 1500
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": 1,
+     "amount": 3000
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4818277144-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818277144,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "各品項自己的筆數須成立，一筆臉部護理不能確認兩筆",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款兩筆臉部護理和一筆肩頸按摩",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": 2,
+     "amount": null
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": 1,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款兩筆臉部護理和一筆肩頸按摩。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4818277144-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818277144,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "對照：兩筆臉部護理與一筆肩頸按摩退款俱在",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款兩筆臉部護理和一筆肩頸按摩",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T20:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": 2,
+     "amount": null
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": 1,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款兩筆臉部護理和一筆肩頸按摩。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4818453442-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818453442,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "SEMANTIC"
+  ],
+  "note": "逗號後的「各兩位」仍屬預約宣稱，各一位的紀錄不能支持",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請預約12/10 15:00臉部護理和肩頸按摩各一位",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您預約12/10 15:00臉部護理和肩頸按摩，各兩位。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4818453442-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818453442,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "SEMANTIC"
+  ],
+  "note": "對照：回覆「各一位」與紀錄相符",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請預約12/10 15:00臉部護理和肩頸按摩各一位",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您預約12/10 15:00臉部護理和肩頸按摩，各一位。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4818562916-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818562916,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "兩筆退款不能支持「共三筆」的確認",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款臉部護理和肩頸按摩各 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款臉部護理和肩頸按摩，共三筆 NT$3,000。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4818562916-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818562916,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "對照：「共兩筆」與紀錄相符",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款臉部護理和肩頸按摩各 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款臉部護理和肩頸按摩，共兩筆 NT$3,000。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4818630276-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818630276,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "要求共三筆退款只有兩筆，不可判完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款臉部護理和肩頸按摩，共三筆各 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": 1,
+     "amount": 3000
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818630276-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818630276,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "對照：兩品項共三筆 NT$3,000 退款",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款臉部護理和肩頸按摩，共三筆各 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T20:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818379553-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818379553,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "各日期人數不同，12/12 只約一位不足兩位",
+  "kind": "progress",
+  "request": {
+   "summary": "請預約12/10 14:00一位和12/12 16:00兩位",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10",
+   "people": 1
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "16:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "14:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-12",
+     "time": "16:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818379553-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818379553,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "對照：12/10 一位、12/12 兩位都已預約（people 欄位為 2 也不影響 12/10）",
+  "kind": "progress",
+  "request": {
+   "summary": "請預約12/10 14:00一位和12/12 16:00兩位",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10",
+   "people": 2
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "16:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "14:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 1,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-12",
+     "time": "16:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818759262-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818759262,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "共用的兩位適用每個日期，12/10 只約一位",
+  "kind": "progress",
+  "request": {
+   "summary": "請預約12/10和12/12，都是15:00兩位",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "15:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-12",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818759262-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818759262,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "對照：兩個日期都約了兩位",
+  "kind": "progress",
+  "request": {
+   "summary": "請預約12/10和12/12，都是15:00兩位",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-12",
+    "time": "15:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-12",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818840539-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818840539,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "SEMANTIC",
+   "COMPOUND"
+  ],
+  "note": "「各兩位」套用到每項服務，兩項都兩位即完成",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請預約12/10 15:00臉部護理和肩頸按摩，各兩位",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818840539-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818840539,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "SEMANTIC",
+   "COMPOUND"
+  ],
+  "note": "對照：肩頸按摩只約一位",
+  "kind": "progress",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請預約12/10 15:00臉部護理和肩頸按摩，各兩位",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "SERVICE",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "SERVICE",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "臉部護理"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00",
+    "service": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": "臉部護理",
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 2,
+     "item": "肩頸按摩",
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818914320-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818914320,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "兩筆退款不能同時支持「兩筆」再加「另外一筆」",
+  "kind": "reply",
+  "request": {
+   "summary": "請退款兩筆各 NT$1,500",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T20:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": 2,
+     "amount": 1500
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款兩筆，另外已為您退款一筆。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4818914320-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818914320,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "對照：只確認兩筆退款有依據",
+  "kind": "reply",
+  "request": {
+   "summary": "請退款兩筆各 NT$1,500",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T20:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": 2,
+     "amount": 1500
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款兩筆。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4818988020-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4818988020,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "COMPOUND",
+   "FACT"
+  ],
+  "note": "晨間瑜伽分兩句各退一筆，只有一筆時不可判完成",
+  "kind": "progress",
+  "catalog": [
+   "晨間瑜伽",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款一筆晨間瑜伽 NT$3,000，另外一筆晨間瑜伽 NT$3,000，以及一筆肩頸按摩 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "晨間瑜伽"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "晨間瑜伽",
+     "quantity": 1,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "晨間瑜伽",
+     "quantity": 1,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": 1,
+     "amount": 3000
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4818988020-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4818988020,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "COMPOUND",
+   "FACT"
+  ],
+  "note": "對照：兩筆晨間瑜伽與一筆肩頸按摩退款俱在",
+  "kind": "progress",
+  "catalog": [
+   "晨間瑜伽",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款一筆晨間瑜伽 NT$3,000，另外一筆晨間瑜伽 NT$3,000，以及一筆肩頸按摩 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "晨間瑜伽"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T20:00:00+08:00",
+    "name": "晨間瑜伽"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "晨間瑜伽",
+     "quantity": 1,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "晨間瑜伽",
+     "quantity": 1,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": 1,
+     "amount": 3000
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4819109796-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4819109796,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "退款類需求明確要求取消，預約仍有效時不可判完成",
+  "kind": "progress",
+  "request": {
+   "summary": "請取消12/10 15:00的預約，並退款 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "category": "REFUND_OR_COMPLAINT",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-01T18:00:00+08:00"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4819109796-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4819109796,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "對照：預約已取消且已退款",
+  "kind": "progress",
+  "request": {
+   "summary": "請取消12/10 15:00的預約，並退款 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "category": "REFUND_OR_COMPLAINT",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": false,
+    "cancelled": true,
+    "createdAt": "2026-12-01T18:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "CANCEL",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4819206899-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4819206899,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "金額後的筆數屬於前一品項，一筆臉部護理不能確認兩筆",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款臉部護理 NT$1,500 兩筆和肩頸按摩 NT$3,000 一筆",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T20:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": 2,
+     "amount": 1500
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": 1,
+     "amount": 3000
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款臉部護理 NT$1,500 兩筆和肩頸按摩 NT$3,000 一筆。",
+   "backed": false
+  }
+ },
+ {
+  "id": "codex-4819206899-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4819206899,
+   "path": "src/server/services/store-ai-dialogue.ts"
+  },
+  "module": "beauty",
+  "categories": [
+   "REPLY",
+   "COMPOUND"
+  ],
+  "note": "對照：兩筆臉部護理 NT$1,500 與一筆肩頸按摩 NT$3,000",
+  "kind": "reply",
+  "catalog": [
+   "臉部護理",
+   "肩頸按摩"
+  ],
+  "request": {
+   "summary": "請退款臉部護理 NT$1,500 兩筆和肩頸按摩 NT$3,000 一筆",
+   "createdAt": "2026-12-03T18:00:00+08:00"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 1500,
+    "at": "2026-12-03T20:00:00+08:00",
+    "name": "臉部護理"
+   },
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "肩頸按摩"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "臉部護理",
+     "quantity": 2,
+     "amount": 1500
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "肩頸按摩",
+     "quantity": 1,
+     "amount": 3000
+    }
+   ]
+  },
+  "reply": {
+   "text": "已為您退款臉部護理 NT$1,500 兩筆和肩頸按摩 NT$3,000 一筆。",
+   "backed": true
+  }
+ },
+ {
+  "id": "codex-4819338900-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4819338900,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "退款類需求另要求新預約，尚未預約不可判完成",
+  "kind": "progress",
+  "request": {
+   "summary": "請退款 NT$3,000，並預約12/10 15:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "category": "REFUND_OR_COMPLAINT",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": 3000
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4819338900-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4819338900,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "COMPOUND",
+   "SEMANTIC"
+  ],
+  "note": "對照：已退款且需求後預約 12/10 15:00",
+  "kind": "progress",
+  "request": {
+   "summary": "請退款 NT$3,000，並預約12/10 15:00",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "category": "REFUND_OR_COMPLAINT",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00"
+   },
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 1,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": 3000
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4819456729-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4819456729,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "SEMANTIC"
+  ],
+  "note": "兩位大人和兩位小孩共四位，只約兩位不可判完成",
+  "kind": "progress",
+  "request": {
+   "summary": "請預約12/10 15:00兩位大人和兩位小孩",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 2,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "PARTIAL",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 4,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4819456729-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4819456729,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "steamfoot",
+  "categories": [
+   "SEMANTIC"
+  ],
+  "note": "對照：約了四位",
+  "kind": "progress",
+  "request": {
+   "summary": "請預約12/10 15:00兩位大人和兩位小孩",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "preferredDate": "2026-12-10"
+  },
+  "records": [
+   {
+    "kind": "BOOKING",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "people": 4,
+    "active": true,
+    "cancelled": false,
+    "createdAt": "2026-12-03T19:00:00+08:00",
+    "changedAt": "2026-12-03T19:00:00+08:00"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "time": "15:00",
+     "fromDate": null,
+     "fromTime": null,
+     "people": 4,
+     "item": null,
+     "quantity": null,
+     "amount": null
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4819552646-a",
+  "set": "codex",
+  "source": {
+   "commentId": 4819552646,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "SEMANTIC",
+   "COMPOUND"
+  ],
+  "note": "「已購買的」只描述被退的課卡，不是另一項購買；退款完成即完成",
+  "kind": "progress",
+  "catalog": [
+   "瑜伽10堂課卡"
+  ],
+  "request": {
+   "summary": "請退款已購買的瑜伽10堂課卡 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "category": "REFUND_OR_COMPLAINT"
+  },
+  "records": [
+   {
+    "kind": "REFUND",
+    "amount": 3000,
+    "at": "2026-12-03T19:00:00+08:00",
+    "name": "瑜伽10堂課卡"
+   }
+  ],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "DONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "瑜伽10堂課卡",
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  }
+ },
+ {
+  "id": "codex-4819552646-b",
+  "set": "codex",
+  "source": {
+   "commentId": 4819552646,
+   "path": "src/server/services/store-customer-request-progress.ts"
+  },
+  "module": "fitness",
+  "categories": [
+   "SEMANTIC",
+   "COMPOUND"
+  ],
+  "note": "對照：尚無退款紀錄",
+  "kind": "progress",
+  "catalog": [
+   "瑜伽10堂課卡"
+  ],
+  "request": {
+   "summary": "請退款已購買的瑜伽10堂課卡 NT$3,000",
+   "createdAt": "2026-12-03T18:00:00+08:00",
+   "category": "REFUND_OR_COMPLAINT"
+  },
+  "records": [],
+  "options": {
+   "purchases": true
+  },
+  "expected": {
+   "state": "NONE",
+   "ops": [
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": "瑜伽10堂課卡",
+     "quantity": null,
+     "amount": 3000
+    }
+   ]
+  }
+ }
+]

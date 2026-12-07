@@ -1,0 +1,2971 @@
+[
+  {
+    "id": "holdout2-01",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "兩個時段擇一（14:00 或 16:00），紀錄符合其中一個時段與人數即完成",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "12/5 下午 2 點或 4 點都可以，預約兩位",
+      "createdAt": "2026-12-03T18:00:00+08:00",
+      "preferredDate": "2026-12-05",
+      "people": 2
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-05",
+        "time": "16:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "蒸足"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "14:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": null,
+          "quantity": null,
+          "amount": null,
+          "choice": "A"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "16:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": null,
+          "quantity": null,
+          "amount": null,
+          "choice": "A"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-02",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "週六或週日擇一；唯一符合的預約已取消，不可算完成",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "週六或週日下午三點都可以，一位",
+      "createdAt": "2026-12-03T18:00:00+08:00",
+      "people": 1
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-05",
+        "time": "15:00",
+        "people": 1,
+        "active": false,
+        "cancelled": true,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": "2026-12-03T21:00:00+08:00",
+        "service": "蒸足"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "15:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": null,
+          "quantity": null,
+          "amount": null,
+          "choice": "A"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-06",
+          "time": "15:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": null,
+          "quantity": null,
+          "amount": null,
+          "choice": "A"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-03",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "SEMANTIC",
+      "COMPOUND",
+      "FACT"
+    ],
+    "note": "三人預約中只改一位到隔天同時段：原預約減為兩位、隔天新增一位",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "12/10 晚上 7 點預約了三位，其中一位改到 12/11 同一時間",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-10",
+        "time": "19:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": "2026-12-03T19:30:00+08:00",
+        "service": "蒸足"
+      },
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-11",
+        "time": "19:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "蒸足",
+        "movedAt": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "RESCHEDULE",
+          "date": "2026-12-11",
+          "time": "19:00",
+          "fromDate": "2026-12-10",
+          "fromTime": "19:00",
+          "people": 1,
+          "item": null,
+          "quantity": null,
+          "amount": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-04",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "同日改期：原預約於需求後移到同一天下午",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "12/6 早上 10 點那筆改到同一天下午 3 點",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-06",
+        "time": "15:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": "2026-12-03T19:30:00+08:00",
+        "movedAt": "2026-12-03T19:30:00+08:00",
+        "service": "蒸足"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "RESCHEDULE",
+          "date": "2026-12-06",
+          "time": "15:00",
+          "fromDate": "2026-12-06",
+          "fromTime": "10:00",
+          "people": null,
+          "item": null,
+          "quantity": null,
+          "amount": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-05",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "COMPOUND",
+      "FACT"
+    ],
+    "note": "取消一筆並另約一筆，只完成取消",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "取消 12/5 早上 10 點那筆，另外幫我約 12/7 晚上 8 點一位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-05",
+        "time": "10:00",
+        "people": 1,
+        "active": false,
+        "cancelled": true,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": "2026-12-03T19:30:00+08:00",
+        "service": "蒸足"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "PARTIAL",
+      "ops": [
+        {
+          "intent": "CANCEL",
+          "date": "2026-12-05",
+          "time": "10:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": null,
+          "quantity": null,
+          "amount": null
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-07",
+          "time": "20:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": null,
+          "quantity": null,
+          "amount": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-06",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "要買兩張卡，紀錄只有一張",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "我要買兩張蒸足10次卡",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "蒸足10次卡",
+        "amount": 3000,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "PARTIAL",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "蒸足10次卡",
+          "quantity": 2,
+          "amount": null,
+          "itemText": "蒸足10次卡"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-07",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "FACT",
+      "SEMANTIC"
+    ],
+    "note": "同價不同方案：買的是月卡不是10次卡",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "買一張蒸足10次卡，3,000 元那個",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "蒸足月卡",
+        "amount": 3000,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "蒸足10次卡",
+          "quantity": 1,
+          "amount": 3000,
+          "itemText": "蒸足10次卡"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-08",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "PERMISSION",
+      "FACT"
+    ],
+    "note": "檢視者無金額權限，退款需求無法核對",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "12/1 買錯蒸足20次卡，想退 5,500 元",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "REFUND",
+        "amount": 5500,
+        "at": "2026-12-03T19:30:00+08:00",
+        "name": "蒸足20次卡"
+      }
+    ],
+    "options": {
+      "purchases": false
+    },
+    "expected": {
+      "state": "UNKNOWN",
+      "ops": [
+        {
+          "intent": "REFUND",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "蒸足20次卡",
+          "quantity": null,
+          "amount": 5500,
+          "itemText": "蒸足20次卡"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-09",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "SEMANTIC"
+    ],
+    "note": "「下次」沒有日期，不可用任意後續預約判完成",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "下次想約兩位",
+      "createdAt": "2026-12-03T18:00:00+08:00",
+      "people": 2
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-09",
+        "time": "14:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "蒸足"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "UNKNOWN",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": null,
+          "quantity": null,
+          "amount": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-10",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "FACT",
+      "SEMANTIC"
+    ],
+    "note": "日期人數正確但時間不同",
+    "kind": "progress",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "12/12 週六早上 11 點，三位",
+      "createdAt": "2026-12-03T18:00:00+08:00",
+      "preferredDate": "2026-12-12",
+      "people": 3
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-12",
+        "time": "13:00",
+        "people": 3,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "蒸足"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-12",
+          "time": "11:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 3,
+          "item": null,
+          "quantity": null,
+          "amount": null
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-11",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "REPLY",
+      "SEMANTIC"
+    ],
+    "note": "需求擇一已完成（16:00），但回覆宣稱 14:00，回覆不成立",
+    "kind": "reply",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "12/5 下午 2 點或 4 點都行，兩位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-05",
+        "time": "16:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "蒸足"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "14:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": null,
+          "quantity": null,
+          "amount": null,
+          "choice": "A"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "16:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": null,
+          "quantity": null,
+          "amount": null,
+          "choice": "A"
+        }
+      ]
+    },
+    "reply": {
+      "text": "已幫您預約 12/5 14:00 兩位，到時見！",
+      "backed": false
+    }
+  },
+  {
+    "id": "holdout2-12",
+    "set": "holdout",
+    "module": "steamfoot",
+    "categories": [
+      "REPLY",
+      "COMPOUND"
+    ],
+    "note": "取消加新約皆有紀錄，回覆內容完全一致",
+    "kind": "reply",
+    "catalog": [
+      "蒸足",
+      "蒸足10次卡",
+      "蒸足20次卡",
+      "蒸足月卡"
+    ],
+    "request": {
+      "summary": "取消 12/8 晚上 7 點那筆，另約 12/10 晚上 7 點一位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-08",
+        "time": "19:00",
+        "people": 1,
+        "active": false,
+        "cancelled": true,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": "2026-12-03T19:30:00+08:00",
+        "service": "蒸足"
+      },
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-10",
+        "time": "19:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "蒸足"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "CANCEL",
+          "date": "2026-12-08",
+          "time": "19:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": null,
+          "quantity": null,
+          "amount": null
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-10",
+          "time": "19:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": null,
+          "quantity": null,
+          "amount": null
+        }
+      ]
+    },
+    "reply": {
+      "text": "已為您取消 12/8 19:00 的預約，並預約 12/10 19:00 一位。",
+      "backed": true
+    }
+  },
+  {
+    "id": "holdout2-13",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "COMPOUND",
+      "SEMANTIC"
+    ],
+    "note": "同一句不同時間、人數、服務各自對應且皆完成",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "12/6 早上 10 點兩位做臉、11 點一位肩頸",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-06",
+        "time": "10:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "臉部護理"
+      },
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-06",
+        "time": "11:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "肩頸按摩"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-06",
+          "time": "10:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": "臉部護理",
+          "quantity": null,
+          "amount": null,
+          "itemText": "做臉"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-06",
+          "time": "11:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": "肩頸按摩",
+          "quantity": null,
+          "amount": null,
+          "itemText": "肩頸"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-14",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "COMPOUND",
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "時間與服務對上但人數互換，兩項都不符",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "12/6 早上 10 點兩位做臉、11 點一位肩頸",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-06",
+        "time": "10:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "臉部護理"
+      },
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-06",
+        "time": "11:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "肩頸按摩"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NOT_DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-06",
+          "time": "10:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": "臉部護理",
+          "quantity": null,
+          "amount": null,
+          "itemText": "做臉"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-06",
+          "time": "11:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": "肩頸按摩",
+          "quantity": null,
+          "amount": null,
+          "itemText": "肩頸"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-15",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "做臉或按摩擇一；「按摩」對應多個目錄項目，item 留空，全身精油按摩符合",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "12/9 下午 2 點，做臉或按摩擇一就好",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-09",
+        "time": "14:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "全身精油按摩"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-09",
+          "time": "14:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "臉部護理",
+          "quantity": null,
+          "amount": null,
+          "itemText": "做臉",
+          "choice": "A"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-09",
+          "time": "14:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": null,
+          "quantity": null,
+          "amount": null,
+          "itemText": "按摩",
+          "choice": "A"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-16",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "兩個目錄項目共用字詞：要深層臉部護理，預約的是臉部護理",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "深層臉部護理",
+      "肩頸按摩",
+      "全身精油按摩"
+    ],
+    "request": {
+      "summary": "12/10 下午 3 點預約深層臉部護理一位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-10",
+        "time": "15:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "臉部護理"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-10",
+          "time": "15:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": "深層臉部護理",
+          "quantity": null,
+          "amount": null,
+          "itemText": "深層臉部護理"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-17",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "FACT"
+    ],
+    "note": "退款金額不同（要 1,200 只退 800），不可判完成",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "12/1 那筆臉部護理 1,200 元請退款",
+      "createdAt": "2026-12-02T20:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "REFUND",
+        "amount": 800,
+        "at": "2026-12-03T10:00:00+08:00",
+        "name": "臉部護理"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NOT_DONE",
+      "ops": [
+        {
+          "intent": "REFUND",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "臉部護理",
+          "quantity": null,
+          "amount": 1200,
+          "itemText": "臉部護理"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-18",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "COMPOUND",
+      "FACT"
+    ],
+    "note": "退一張卡並改買另一張，兩項金額與名稱皆符",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "肩頸按摩5次卡退掉 2,500，改買臉部10次課卡 4,800",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "REFUND",
+        "amount": 2500,
+        "at": "2026-12-03T19:30:00+08:00",
+        "name": "肩頸按摩5次卡"
+      },
+      {
+        "kind": "PURCHASE",
+        "name": "臉部10次課卡",
+        "amount": 4800,
+        "at": "2026-12-03T19:40:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "REFUND",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "肩頸按摩5次卡",
+          "quantity": null,
+          "amount": 2500,
+          "itemText": "肩頸按摩5次卡"
+        },
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "臉部10次課卡",
+          "quantity": null,
+          "amount": 4800,
+          "itemText": "臉部10次課卡"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-19",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "兩筆相同金額退款只看到一筆",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "之前兩筆 1,500 元的全身精油按摩都要退",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "REFUND",
+        "amount": 1500,
+        "at": "2026-12-03T19:30:00+08:00",
+        "name": "全身精油按摩"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "PARTIAL",
+      "ops": [
+        {
+          "intent": "REFUND",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "全身精油按摩",
+          "quantity": 2,
+          "amount": 1500,
+          "itemText": "全身精油按摩"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-20",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "總額與單價：三張共 14,400，每張 4,800，三筆皆在",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "買三張臉部10次課卡，總共 14,400",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "臉部10次課卡",
+        "amount": 4800,
+        "at": "2026-12-03T19:30:00+08:00"
+      },
+      {
+        "kind": "PURCHASE",
+        "name": "臉部10次課卡",
+        "amount": 4800,
+        "at": "2026-12-03T19:30:00+08:00"
+      },
+      {
+        "kind": "PURCHASE",
+        "name": "臉部10次課卡",
+        "amount": 4800,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "臉部10次課卡",
+          "quantity": 3,
+          "amount": 4800,
+          "itemText": "臉部10次課卡"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-21",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "SEMANTIC"
+    ],
+    "note": "目錄沒有的服務名稱，不能用其他按摩購買判完成",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "想加購一次熱石按摩",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "全身精油按摩",
+        "amount": 1800,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "UNKNOWN",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": null,
+          "quantity": 1,
+          "amount": null,
+          "itemText": "熱石按摩"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-22",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "PERMISSION",
+      "COMPOUND"
+    ],
+    "note": "預約已完成，但無金額權限無法核對購卡，不可判完成",
+    "kind": "progress",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "12/11 下午 1 點做臉一位，順便買一張臉部10次課卡",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-11",
+        "time": "13:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "臉部護理"
+      },
+      {
+        "kind": "PURCHASE",
+        "name": "臉部10次課卡",
+        "amount": 4800,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": false
+    },
+    "expected": {
+      "state": "NOT_DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-11",
+          "time": "13:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": "臉部護理",
+          "quantity": null,
+          "amount": null,
+          "itemText": "做臉"
+        },
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "臉部10次課卡",
+          "quantity": 1,
+          "amount": null,
+          "itemText": "臉部10次課卡"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-23",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "REPLY",
+      "SEMANTIC"
+    ],
+    "note": "兩筆各 1,200 已退，回覆宣稱共退 1,200，金額不符",
+    "kind": "reply",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "兩筆臉部護理各 1,200 元都要退",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "REFUND",
+        "amount": 1200,
+        "at": "2026-12-03T19:30:00+08:00",
+        "name": "臉部護理"
+      },
+      {
+        "kind": "REFUND",
+        "amount": 1200,
+        "at": "2026-12-03T19:35:00+08:00",
+        "name": "臉部護理"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "REFUND",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "臉部護理",
+          "quantity": 2,
+          "amount": 1200,
+          "itemText": "臉部護理"
+        }
+      ]
+    },
+    "reply": {
+      "text": "已為您退款共 1,200 元。",
+      "backed": false
+    }
+  },
+  {
+    "id": "holdout2-24",
+    "set": "holdout",
+    "module": "beauty",
+    "categories": [
+      "REPLY",
+      "COMPOUND"
+    ],
+    "note": "分時段不同服務皆完成，回覆逐項一致",
+    "kind": "reply",
+    "catalog": [
+      "臉部護理",
+      "肩頸按摩",
+      "全身精油按摩",
+      "臉部10次課卡",
+      "肩頸按摩5次卡"
+    ],
+    "request": {
+      "summary": "12/6 早上 10 點兩位做臉、11 點一位肩頸",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-06",
+        "time": "10:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "臉部護理"
+      },
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-06",
+        "time": "11:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "肩頸按摩"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-06",
+          "time": "10:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": "臉部護理",
+          "quantity": null,
+          "amount": null,
+          "itemText": "做臉"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-06",
+          "time": "11:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": "肩頸按摩",
+          "quantity": null,
+          "amount": null,
+          "itemText": "肩頸"
+        }
+      ]
+    },
+    "reply": {
+      "text": "已預約 12/6 10:00 臉部護理兩位、11:00 肩頸按摩一位。",
+      "backed": true
+    }
+  },
+  {
+    "id": "holdout2-25",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "兩個日期擇一補課，紀錄符合第二個選項",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "鋼琴個別課想補一堂，12/12 或 12/13 早上 10 點都可以",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-13",
+        "time": "10:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "鋼琴個別課"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-12",
+          "time": "10:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "鋼琴個別課",
+          "quantity": null,
+          "amount": null,
+          "itemText": "鋼琴個別課",
+          "choice": "A"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-13",
+          "time": "10:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "鋼琴個別課",
+          "quantity": null,
+          "amount": null,
+          "itemText": "鋼琴個別課",
+          "choice": "A"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-26",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "週六或週日擇一，但預約的是別的班",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "吉他團體班這週六或週日都可以",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-05",
+        "time": "14:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "鋼琴團體班"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "吉他團體班",
+          "quantity": null,
+          "amount": null,
+          "itemText": "吉他團體班",
+          "choice": "A"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-06",
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "吉他團體班",
+          "quantity": null,
+          "amount": null,
+          "itemText": "吉他團體班",
+          "choice": "A"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-27",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "共用字詞：要鋼琴團體班，購買的是鋼琴個別課",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "我要報名鋼琴團體班",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "鋼琴個別課",
+        "amount": 6000,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "鋼琴團體班",
+          "quantity": null,
+          "amount": null,
+          "itemText": "鋼琴團體班"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-28",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "分期學費只要求先付第一期 4,000，有對應紀錄",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "小提琴個別課學費 12,000 分三期，先付第一期 4,000",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "小提琴個別課",
+        "amount": 4000,
+        "at": "2026-12-03T19:30:00+08:00",
+        "unit": "期"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "小提琴個別課",
+          "quantity": 1,
+          "amount": 4000,
+          "itemText": "小提琴個別課"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-29",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "FACT"
+    ],
+    "note": "繳費紀錄早於需求，不算需求後完成",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "繳 12 月吉他團體班學費 3,200",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "吉他團體班",
+        "amount": 3200,
+        "at": "2026-12-02T11:00:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "吉他團體班",
+          "quantity": null,
+          "amount": 3200,
+          "itemText": "吉他團體班"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-30",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "跨月改期（12/30 → 隔年 1/6），日期取需求之後最近的日",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "12/30 晚上 7 點的鋼琴個別課改到 1/6 同時間",
+      "createdAt": "2026-12-20T10:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2027-01-06",
+        "time": "19:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-10T12:00:00+08:00",
+        "changedAt": "2026-12-20T11:00:00+08:00",
+        "service": "鋼琴個別課",
+        "movedAt": "2026-12-20T11:00:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "RESCHEDULE",
+          "date": "2027-01-06",
+          "time": "19:00",
+          "fromDate": "2026-12-30",
+          "fromTime": "19:00",
+          "people": null,
+          "item": "鋼琴個別課",
+          "quantity": null,
+          "amount": null,
+          "itemText": "鋼琴個別課"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-31",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "跨月改期「同時間」為 18:30，實際移到 19:30",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "12/29 晚上 6 點半的小提琴課改到 1/5 同時間",
+      "createdAt": "2026-12-15T12:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2027-01-05",
+        "time": "19:30",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-01T12:00:00+08:00",
+        "changedAt": "2026-12-15T13:00:00+08:00",
+        "service": "小提琴個別課",
+        "movedAt": "2026-12-15T13:00:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "RESCHEDULE",
+          "date": "2027-01-05",
+          "time": "18:30",
+          "fromDate": "2026-12-29",
+          "fromTime": "18:30",
+          "people": null,
+          "item": "小提琴個別課",
+          "quantity": null,
+          "amount": null,
+          "itemText": "小提琴課"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-32",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "COMPOUND",
+      "FACT"
+    ],
+    "note": "取消團體班完成，新約的個別課已被取消",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "取消 12/9 的樂理團體班，改上 12/10 下午 4 點鋼琴個別課",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-09",
+        "time": "18:00",
+        "people": 1,
+        "active": false,
+        "cancelled": true,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": "2026-12-03T19:30:00+08:00",
+        "service": "樂理團體班"
+      },
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-10",
+        "time": "16:00",
+        "people": 1,
+        "active": false,
+        "cancelled": true,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": "2026-12-04T09:00:00+08:00",
+        "service": "鋼琴個別課"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "PARTIAL",
+      "ops": [
+        {
+          "intent": "CANCEL",
+          "date": "2026-12-09",
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "樂理團體班",
+          "quantity": null,
+          "amount": null,
+          "itemText": "樂理團體班"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-10",
+          "time": "16:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "鋼琴個別課",
+          "quantity": null,
+          "amount": null,
+          "itemText": "鋼琴個別課"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-33",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "SEMANTIC"
+    ],
+    "note": "「之後」沒有日期，無法核對",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "之後想再加一堂吉他",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-15",
+        "time": "19:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "吉他團體班"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "UNKNOWN",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "吉他團體班",
+          "quantity": 1,
+          "amount": null,
+          "itemText": "吉他"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-34",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "PERMISSION",
+      "SEMANTIC"
+    ],
+    "note": "無金額權限，重複繳費的退款需求無法核對；「團體班」不指定目錄項目",
+    "kind": "progress",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "12/5 的團體班學費 2,400 繳了兩次，請退一筆",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "REFUND",
+        "amount": 2400,
+        "at": "2026-12-03T19:30:00+08:00",
+        "name": null
+      }
+    ],
+    "options": {
+      "purchases": false
+    },
+    "expected": {
+      "state": "UNKNOWN",
+      "ops": [
+        {
+          "intent": "REFUND",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": null,
+          "quantity": 1,
+          "amount": 2400,
+          "itemText": "團體班"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-35",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "REPLY",
+      "SEMANTIC"
+    ],
+    "note": "兩期各 6,000 皆已收，回覆共 12,000 與紀錄一致",
+    "kind": "reply",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "鋼琴個別課學費分兩期，各 6,000，兩期一起付",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "鋼琴個別課",
+        "amount": 6000,
+        "at": "2026-12-03T19:30:00+08:00",
+        "unit": "期"
+      },
+      {
+        "kind": "PURCHASE",
+        "name": "鋼琴個別課",
+        "amount": 6000,
+        "at": "2026-12-03T19:30:00+08:00",
+        "unit": "期"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "鋼琴個別課",
+          "quantity": 2,
+          "amount": 6000,
+          "itemText": "鋼琴個別課"
+        }
+      ]
+    },
+    "reply": {
+      "text": "已收到鋼琴個別課兩期學費，共 12,000 元。",
+      "backed": true
+    }
+  },
+  {
+    "id": "holdout2-36",
+    "set": "holdout",
+    "module": "music",
+    "categories": [
+      "REPLY",
+      "COMPOUND"
+    ],
+    "note": "兩個日期各一堂只約到一堂，回覆宣稱兩堂都完成",
+    "kind": "reply",
+    "catalog": [
+      "鋼琴個別課",
+      "小提琴個別課",
+      "吉他團體班",
+      "鋼琴團體班",
+      "樂理團體班"
+    ],
+    "request": {
+      "summary": "12/12 和 12/19 早上 10 點各補一堂鋼琴個別課",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-12",
+        "time": "10:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "鋼琴個別課"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "PARTIAL",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-12",
+          "time": "10:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "鋼琴個別課",
+          "quantity": null,
+          "amount": null,
+          "itemText": "鋼琴個別課"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-19",
+          "time": "10:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "鋼琴個別課",
+          "quantity": null,
+          "amount": null,
+          "itemText": "鋼琴個別課"
+        }
+      ]
+    },
+    "reply": {
+      "text": "12/12 和 12/19 兩堂都已幫您預約好了。",
+      "backed": false
+    }
+  },
+  {
+    "id": "holdout2-37",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "SEMANTIC",
+      "COMPOUND"
+    ],
+    "note": "兩個選項各有自己的時間與課程，紀錄符合其中一組",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "12/5 早上 7 點晨間瑜伽或 9 點皮拉提斯，兩位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-05",
+        "time": "09:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "皮拉提斯"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "07:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": "晨間瑜伽",
+          "quantity": null,
+          "amount": null,
+          "itemText": "晨間瑜伽",
+          "choice": "A"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "09:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": "皮拉提斯",
+          "quantity": null,
+          "amount": null,
+          "itemText": "皮拉提斯",
+          "choice": "A"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-38",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "選項交叉錯配：7 點但上的是皮拉提斯，不符任一選項",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "12/5 早上 7 點晨間瑜伽或 9 點皮拉提斯，兩位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-05",
+        "time": "07:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "皮拉提斯"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "07:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": "晨間瑜伽",
+          "quantity": null,
+          "amount": null,
+          "itemText": "晨間瑜伽",
+          "choice": "A"
+        },
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "09:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": "皮拉提斯",
+          "quantity": null,
+          "amount": null,
+          "itemText": "皮拉提斯",
+          "choice": "A"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-39",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "SEMANTIC"
+    ],
+    "note": "「瑜伽」對應兩個課程，item 留空；當天空中瑜伽符合",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "12/8 晚上想上瑜伽，一位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-08",
+        "time": "19:30",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "空中瑜伽"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-08",
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": null,
+          "quantity": null,
+          "amount": null,
+          "itemText": "瑜伽"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-40",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "縮寫「飛輪5堂」指飛輪5堂卡，購買的是單堂飛輪",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "我要買飛輪5堂",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "飛輪",
+        "amount": 400,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "飛輪5堂卡",
+          "quantity": null,
+          "amount": null,
+          "itemText": "飛輪5堂"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-41",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "同品項買兩份，兩筆同額紀錄皆在",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "10堂課程包買兩份",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "10堂課程包",
+        "amount": 3500,
+        "at": "2026-12-03T19:30:00+08:00"
+      },
+      {
+        "kind": "PURCHASE",
+        "name": "10堂課程包",
+        "amount": 3500,
+        "at": "2026-12-03T19:31:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "10堂課程包",
+          "quantity": 2,
+          "amount": null,
+          "itemText": "10堂課程包"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-42",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "COMPOUND",
+      "FACT"
+    ],
+    "note": "各一份：20堂在需求後，10堂是需求前的舊紀錄",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "10堂和20堂課程包各買一份",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "10堂課程包",
+        "amount": 3500,
+        "at": "2026-12-02T15:00:00+08:00"
+      },
+      {
+        "kind": "PURCHASE",
+        "name": "20堂課程包",
+        "amount": 6500,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "PARTIAL",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "10堂課程包",
+          "quantity": 1,
+          "amount": null,
+          "itemText": "10堂課程包"
+        },
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "20堂課程包",
+          "quantity": 1,
+          "amount": null,
+          "itemText": "20堂課程包"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-43",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "三人中兩人改期：新時段有兩位，但原預約仍是三位",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "12/7 晚上 7 點飛輪三位，其中兩位改到 12/9 同一時間",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-07",
+        "time": "19:00",
+        "people": 3,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": null,
+        "service": "飛輪"
+      },
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-09",
+        "time": "19:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "飛輪"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NOT_DONE",
+      "ops": [
+        {
+          "intent": "RESCHEDULE",
+          "date": "2026-12-09",
+          "time": "19:00",
+          "fromDate": "2026-12-07",
+          "fromTime": "19:00",
+          "people": 2,
+          "item": "飛輪",
+          "quantity": null,
+          "amount": null,
+          "itemText": "飛輪"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-44",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "SEMANTIC",
+      "FACT"
+    ],
+    "note": "同日改期：皮拉提斯 18:00 改 20:00",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "12/10 傍晚 6 點的皮拉提斯改到同一天晚上 8 點",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-10",
+        "time": "20:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": "2026-12-03T19:30:00+08:00",
+        "service": "皮拉提斯",
+        "movedAt": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "RESCHEDULE",
+          "date": "2026-12-10",
+          "time": "20:00",
+          "fromDate": "2026-12-10",
+          "fromTime": "18:00",
+          "people": null,
+          "item": "皮拉提斯",
+          "quantity": null,
+          "amount": null,
+          "itemText": "皮拉提斯"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-45",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "COMPOUND",
+      "FACT"
+    ],
+    "note": "取消課程並退該堂費用，兩項皆有需求後紀錄",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "明天的空中瑜伽取消，那堂 600 元退給我",
+      "createdAt": "2026-12-05T09:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-06",
+        "time": "10:00",
+        "people": 1,
+        "active": false,
+        "cancelled": true,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": "2026-12-05T10:00:00+08:00",
+        "service": "空中瑜伽"
+      },
+      {
+        "kind": "REFUND",
+        "amount": 600,
+        "at": "2026-12-05T10:05:00+08:00",
+        "name": "空中瑜伽"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "CANCEL",
+          "date": "2026-12-06",
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "空中瑜伽",
+          "quantity": null,
+          "amount": null,
+          "itemText": "空中瑜伽"
+        },
+        {
+          "intent": "REFUND",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "空中瑜伽",
+          "quantity": null,
+          "amount": 600,
+          "itemText": "空中瑜伽"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-46",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "SEMANTIC"
+    ],
+    "note": "週四說「下週六」可能指 12/5 或 12/12，日期不明",
+    "kind": "progress",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "下週六的飛輪兩位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-12",
+        "time": "10:00",
+        "people": 2,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-03T19:30:00+08:00",
+        "changedAt": null,
+        "service": "飛輪"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "UNKNOWN",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": 2,
+          "item": "飛輪",
+          "quantity": null,
+          "amount": null,
+          "itemText": "飛輪"
+        }
+      ]
+    }
+  },
+  {
+    "id": "holdout2-47",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "REPLY",
+      "SEMANTIC"
+    ],
+    "note": "已買兩份，回覆只說一份，數量與金額不符",
+    "kind": "reply",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "買兩份飛輪5堂卡，每份 1,800",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "PURCHASE",
+        "name": "飛輪5堂卡",
+        "amount": 1800,
+        "at": "2026-12-03T19:30:00+08:00"
+      },
+      {
+        "kind": "PURCHASE",
+        "name": "飛輪5堂卡",
+        "amount": 1800,
+        "at": "2026-12-03T19:30:00+08:00"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "DONE",
+      "ops": [
+        {
+          "intent": "PURCHASE",
+          "date": null,
+          "time": null,
+          "fromDate": null,
+          "fromTime": null,
+          "people": null,
+          "item": "飛輪5堂卡",
+          "quantity": 2,
+          "amount": 1800,
+          "itemText": "飛輪5堂卡"
+        }
+      ]
+    },
+    "reply": {
+      "text": "已為您購買飛輪5堂卡一份，1,800 元。",
+      "backed": false
+    }
+  },
+  {
+    "id": "holdout2-48",
+    "set": "holdout",
+    "module": "fitness",
+    "categories": [
+      "REPLY",
+      "FACT"
+    ],
+    "note": "唯一相符預約建立於需求前，回覆宣稱已預約不成立",
+    "kind": "reply",
+    "catalog": [
+      "晨間瑜伽",
+      "空中瑜伽",
+      "皮拉提斯",
+      "飛輪",
+      "10堂課程包",
+      "20堂課程包",
+      "飛輪5堂卡"
+    ],
+    "request": {
+      "summary": "12/5 早上 7 點晨間瑜伽一位",
+      "createdAt": "2026-12-03T18:00:00+08:00"
+    },
+    "records": [
+      {
+        "kind": "BOOKING",
+        "date": "2026-12-05",
+        "time": "07:00",
+        "people": 1,
+        "active": true,
+        "cancelled": false,
+        "createdAt": "2026-12-02T15:00:00+08:00",
+        "changedAt": null,
+        "service": "晨間瑜伽"
+      }
+    ],
+    "options": {
+      "purchases": true
+    },
+    "expected": {
+      "state": "NONE",
+      "ops": [
+        {
+          "intent": "BOOK",
+          "date": "2026-12-05",
+          "time": "07:00",
+          "fromDate": null,
+          "fromTime": null,
+          "people": 1,
+          "item": "晨間瑜伽",
+          "quantity": null,
+          "amount": null,
+          "itemText": "晨間瑜伽"
+        }
+      ]
+    },
+    "reply": {
+      "text": "已為您預約 12/5 07:00 晨間瑜伽一位。",
+      "backed": false
+    }
+  }
+]
