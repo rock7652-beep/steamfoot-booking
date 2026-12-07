@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, symlinkSync, readdirSync, renameSync, cpSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, readdirSync, renameSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -124,7 +124,9 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
       if (!readFileSync(join(root, file)).equals(readFileSync(join(appRoot, file)))) throw Error('Target requires its own dependency/client installation');
     }
     for (const name of ['.env', '.env.local', '.env.development', '.env.development.local']) if (existsSync(join(appRoot, name))) throw Error('Ambient environment forbidden');
-    symlinkSync(join(root, 'node_modules'), join(appRoot, 'node_modules'), 'dir');
+    // Turbopack's filesystem boundary must not follow a node_modules symlink outside
+    // the exact checkout. Reuse the verified installation without a second npm install.
+    cpSync(join(root, 'node_modules'), join(appRoot, 'node_modules'), { recursive: true });
     // Native runtime loads from process.cwd(); give the reviewed app its real generated
     // directories instead of a symlink escaping the checkout's bundler boundary.
     cpSync(join(root, 'generated'), join(appRoot, 'generated'), { recursive: true });
