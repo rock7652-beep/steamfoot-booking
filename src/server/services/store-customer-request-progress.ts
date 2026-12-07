@@ -297,7 +297,10 @@ function sameProduct(summary: string, name: string) {
   if (!sold) return false;
   // Only where the request names it on its own (Codex P2): 「空中瑜伽10堂課卡」 is not 「瑜伽10堂課卡」.
   // A qualifier after it is the product's too (Codex P2): 「瑜伽10堂早鳥方案」 is not a 「瑜伽10堂」 sale.
-  for (let at = asked.indexOf(sold); at >= 0; at = asked.indexOf(sold, at + 1)) if (nameStart(asked, at) && !qualifierAfter(asked, at + sold.length, sold)) return true;
+  // Never inside a larger count either (Codex P2): 「12堂課卡」 is not 「2堂課卡」.
+  for (let at = asked.indexOf(sold); at >= 0; at = asked.indexOf(sold, at + 1)) {
+    if (nameStart(asked, at) && !(/^\d/.test(sold) && /\d$/.test(asked.slice(0, at))) && !qualifierAfter(asked, at + sold.length, sold)) return true;
+  }
   // 「買10堂」 is any 10堂 sale; 「臉部10次」 needs 臉部 too (「身體10次」 is another product).
   const counts = [...asked.matchAll(/\d+(?:堂|次|回|期|個月|週)/g)];
   return counts.length > 0 && counts.every((m) => {

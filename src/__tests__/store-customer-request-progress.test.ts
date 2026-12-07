@@ -231,6 +231,11 @@ describe("M3 request progress (four states)", () => {
     const saleOf = (name: string, amount: number): MemberRecord => ({ kind: "PURCHASE", name, amount, at: later(1) });
     expect(requestProgress(mixedBuy, [...yogaMenu, saleOf("晨間瑜伽", 3000), saleOf("肩頸按摩", 4000)], all).state).toBe("PARTIAL");
     expect(requestProgress(mixedBuy, [...yogaMenu, saleOf("晨間瑜伽", 3000), saleOf("晨間瑜伽", 4000), saleOf("肩頸按摩", 4000)], all).state).toBe("DONE");
+    // A recorded name starting with its count is not inside a larger count (Codex P2).
+    const twelve = { summary: "請退款12堂課卡 NT$3,000", createdAt: created };
+    expect(requestProgress(twelve, [back3k("2堂課卡")], all).state).toBe("PARTIAL");
+    expect(requestProgress(twelve, [back3k("12堂課卡")], all).state).toBe("DONE");
+    expect(requestProgress({ summary: "請購買12堂課卡 NT$3,000", createdAt: created }, [sold("2堂課卡")], all).state).not.toBe("DONE");
     // A payment card is not the product (Codex P2).
     expect(requestProgress({ summary: "請退款 NT$3,000 到原信用卡", createdAt: created }, [back3k("瑜伽10堂課卡")], all).state).toBe("DONE");
     expect(requestProgress({ summary: "已用信用卡付款 NT$3,000", createdAt: created }, [sold("瑜伽10堂課卡")], all).state).toBe("DONE");
