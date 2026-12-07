@@ -21,6 +21,8 @@ This version has breaking changes — APIs, conventions, and file structure may 
 僅載入本次相關 Skill。即使執行器未自動列出 repo Skills，也可由以上路徑讀取；不能據此宣稱使用者桌面已同步或安裝。
 Skill 不增加 push、合併、部署、正式資料寫入或外發權限；既有通知停發不得自行恢復。涉及 Cloudflare 時按本次實際依賴核實必要性，不一律略過或一律阻擋；受阻只暫停依賴部分，且不得換路繞過權限拒絕。
 
+CI產物／受保護連線相關Git／GitHub CLI須經 `scripts/qa/shared-acceptance/safe-cli.mjs` 輸出邊界；失敗不直出原始stderr，避免短效下載簽名進入聊天或日誌。只查必要metadata，不因遮蔽工具而增加讀密鑰權限；403不換路重試。共享PR／Actions原始入口，不共享簽名下載URL。
+
 ## 蒸管家 AI 任務入口與授權
 
 AI 任務開始時，依序讀取 [AI Product Mission](docs/steamfoot-ai-product-mission.md)、[AI Native Development Skill](.agents/skills/steamfoot-ai-native-development/SKILL.md)、[UI／Settings Framework（含第 40 節 RWD）](docs/STEAMFOOT_UI_Settings_Framework.md)、[HQ 三態](docs/hq-feature-three-state.md)，以及使命文件所指的最新 AI 專案進度。核對已確認決策、受評版本與目前阻擋後再動手。交付或交接時將進展更新到同一份進度文件。

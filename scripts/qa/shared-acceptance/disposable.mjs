@@ -11,6 +11,7 @@ import { hashSync } from 'bcryptjs';
 import { selectScope, targetMakeupTests } from './scope.mjs';
 import { summarize, publicFailure, fingerprint } from './core.mjs';
 import { nativeLogin, verifySession, failureScreenshot } from './browser.mjs';
+import { prepareRemainingUI, verifyRemainingUI } from './native-ui-1713.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const guard = join(root, 'scripts/qa/shared-acceptance/loopback-only.cjs');
@@ -26,13 +27,16 @@ async function freePort(port) {
   await new Promise((ok, fail) => server.once('error', fail).listen(port, '127.0.0.1', ok));
   await new Promise(ok => server.close(ok));
 }
-export async function disposable({ source = 'HEAD', base = 'origin/main', out = join(root, 'artifacts/shared-acceptance/disposable'), retry } = {}) {
+export async function disposable({ source = 'HEAD', base = 'origin/main', out = join(root, 'artifacts/shared-acceptance/disposable'), retry, only } = {}) {
   // Never consume an external database URL or caller-supplied identity. This controller owns PG.
   if (['NODE_ENV', 'VERCEL_ENV', 'ENVIRONMENT'].some(k => process.env[k] === 'production') || process.env.VERCEL) throw Error('Production execution forbidden');
   const sha = git('rev-parse', '--verify', source + '^{commit}');
   const baseSha = git('merge-base', sha, base);
   const paths = git('diff', '--name-only', baseSha, sha).split('\n').filter(Boolean);
   const scope = selectScope(paths);
+  if (only && only !== 'native-ui') throw Error('Unknown existing case group');
+  const retained = only ? JSON.parse(readFileSync(join(root, 'steamfoot-acceptance-framework-mvp/simplified-1713.summary.json'), 'utf8')) : null;
+  if (retained && retained.sourceSha !== sha) throw Error('Prior acceptance source changed');
   const runnerCodeHash = fingerprint(readdirSync(dirname(guard)).filter(f => /\.(mjs|cjs|ts)$/.test(f)).sort().map(f => [f, readFileSync(join(dirname(guard), f), 'utf8')]));
   const previous = retry ? JSON.parse(readFileSync(retry, 'utf8')) : null;
   if (previous && (previous.sourceSha !== sha || previous.runnerCodeHash !== runnerCodeHash)) throw Error('Retry source or runner changed');
@@ -42,7 +46,8 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
   const reportPath = join(out, 'report.json');
   const report = { version: 2, sourceSha: sha, runnerSha: git('rev-parse', 'HEAD'), runnerCodeHash, baseSha, scope, runtime: { node: process.version, hostTimeZone: 'UTC', browserTimeZone: 'Asia/Taipei' }, startedAt: new Date().toISOString(), results: [], cleanup: 'PENDING', credentialsPersisted: false, managerConfigurationRequired: false };
   const retryIds = previous ? new Set(previous.results.filter(r => r.status !== 'PASS' && r.required !== false).map(r => r.group)) : null;
-  const wanted = group => retryNeeds(group, retryIds);
+  const wanted = group => (!only || ['identity', 'makeup-native-flow', 'native-ui'].includes(group)) && retryNeeds(group, retryIds);
+  if (retained) report.retainedEvidence = { sourceSha: retained.sourceSha, runnerSha: retained.runnerSha, counts: retained.summary.counts, countedAgain: false };
   if (retryIds) report.retry = { groups: [...retryIds], freshEnvironment: true, previousPassesCounted: false };
   const add = (id, group, status, extra = {}) => report.results.push({ id, group, status, required: true, ...extra });
   const save = () => {
@@ -144,10 +149,10 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     if (await command(process.execPath, ['-e', probe])) throw Error('Egress guard failed');
     add('isolation.node-egress-denied', 'preflight', 'PASS', { level: 'safety' });
     const adapterRaw = join(privateRoot, 'adapter.json');
-    const adapterCode = await command(process.execPath, ['--test', '--test-reporter=' + join(root, 'scripts/qa/shared-acceptance/count-reporter.mjs'), '--test-reporter-destination=' + adapterRaw, join(root, 'scripts/qa/shared-acceptance/database.pg.test.mjs')]);
+    const adapterCode = only ? null : await command(process.execPath, ['--test', '--test-reporter=' + join(root, 'scripts/qa/shared-acceptance/count-reporter.mjs'), '--test-reporter-destination=' + adapterRaw, join(root, 'scripts/qa/shared-acceptance/database.pg.test.mjs')]);
     let adapterCounts;
     try { adapterCounts = JSON.parse(readFileSync(adapterRaw, 'utf8')); } catch {}
-    add('adapter.postgresql', 'preflight', !adapterCode && adapterCounts?.passed > 0 && !adapterCounts.failed && !adapterCounts.skipped ? 'PASS' : 'FAIL', { level: 'framework-postgresql', assertions: adapterCounts?.passed ?? 0 });
+    add('adapter.postgresql', 'preflight', only ? 'SKIPPED' : !adapterCode && adapterCounts?.passed > 0 && !adapterCounts.failed && !adapterCounts.skipped ? 'PASS' : 'FAIL', { level: 'framework-postgresql', assertions: adapterCounts?.passed ?? 0, ...(only ? { required: false, reason: 'PRIOR_VALID_EVIDENCE_RETAINED' } : {}) });
     rmSync(adapterRaw, { force: true });
     if (await command(process.execPath, [join(root, 'node_modules/prisma/build/index.js'), 'db', 'push', '--skip-generate'])) throw Error('Disposable schema setup failed');
     await nativeSuite('unit', [...new Set([...scope.unit, ...(scope.makeup && existsSync(join(appRoot, targetMakeupTests[0])) ? targetMakeupTests : [])])]);
@@ -179,12 +184,13 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     const flow = existsSync(env.QA_NATIVE_FLOW_PATH) ? JSON.parse(readFileSync(env.QA_NATIVE_FLOW_PATH, 'utf8')) : null;
     const identities = [], passwords = {};
     const runId = 'qa-' + randomBytes(6).toString('hex');
+    let uiFixtures;
     try {
       for (const mod of scope.modules) {
         const sharedFlow = mod === 'music' && flow;
         const sid = sharedFlow ? flow.storeId : runId + '-' + mod;
         if (!sharedFlow) await db.store.create({ data: { id: sid, name: 'Synthetic QA', slug: sid, industryModule: mod === 'steam' ? 'STEAMFOOT' : mod === 'beauty' ? 'BEAUTY' : 'COURSE' } });
-        for (const role of ['OWNER', 'CUSTOMER']) {
+        for (const role of only ? ['OWNER', 'MANAGER', 'CUSTOMER'] : ['OWNER', 'CUSTOMER']) {
           const id = sharedFlow && role === 'OWNER' ? flow.ownerId : sid + '-' + role.toLowerCase(), phone = '09' + randomInt(10000000, 99999999);
           const password = randomBytes(24).toString('base64url'), email = id + '@example.invalid';
           const cid = sharedFlow ? flow.customerId : id + '-customer';
@@ -195,6 +201,10 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
             assert.equal(changed.count, 1);
           } else await db.user.create({ data: { id, name: 'Synthetic QA', email, phone, role, passwordHash: hashSync(password, 10) } });
           if (role === 'OWNER' && !sharedFlow) await db.staff.create({ data: { userId: id, storeId: sid, displayName: 'Synthetic Owner', isOwner: true } });
+          if (role === 'MANAGER') {
+            const staff=await db.staff.create({data:{userId:id,storeId:sid,displayName:'Synthetic Manager',isOwner:false}});
+            await db.staffPermission.createMany({data:['customer.read','wallet.read','booking.read'].map(permission=>({staffId:staff.id,permission,granted:true}))});
+          }
           if (role === 'CUSTOMER') {
             if (sharedFlow) assert.equal((await db.customer.updateMany({ where: { id: cid, storeId: sid, userId: null }, data: { userId: id, phone } })).count, 1);
             else await db.customer.create({ data: { id: cid, userId: id, storeId: sid, name: 'Synthetic Member', phone } });
@@ -209,13 +219,16 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
       await db.user.create({ data: { id, name: 'Synthetic HQ', email: id + '@example.invalid', role: 'ADMIN', passwordHash: hashSync(password, 10) } });
       identities.unshift({ key: 'hq', role: 'ADMIN', userId: id, storeId: null, customerId: null, login: { kind: 'email', path: '/hq/login', identifierEnv: 'QA_HQ_ID', passwordEnv: 'QA_HQ_PASSWORD' } });
       passwords.QA_HQ_ID = id + '@example.invalid'; passwords.QA_HQ_PASSWORD = password;
+      if (only) uiFixtures = await prepareRemainingUI({ db, identities, url, appRoot });
     } finally { await db.$disconnect(); }
-    const appEnv = { ...Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('QA_'))), NODE_ENV: 'development', SPORTS_LIVE_FLOW_QA: '1', AUTH_URL: 'http://localhost:3107', NEXTAUTH_URL: 'http://localhost:3107', AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(32).toString('hex'), BEAUTY_MODULE_ENABLED: '1', BEAUTY_NOTIFICATIONS_ENABLED: '0' };
+    const appEnv = { ...Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('QA_'))), NODE_ENV: 'development', SPORTS_LIVE_FLOW_QA: '1', AUTH_URL: 'http://localhost:3107', NEXTAUTH_URL: 'http://localhost:3107', AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(32).toString('hex'), BEAUTY_MODULE_ENABLED: '1', BEAUTY_DATABASE_MODE: 'legacy', BEAUTY_NOTIFICATIONS_ENABLED: '0' };
     // No passwords, providers' credentials, delivery workers or inherited platform bindings.
     report.phase = 'native-app-startup';
     app = spawn(process.execPath, [join(root, 'node_modules/next/dist/bin/next'), 'dev', '--hostname', 'localhost', '--port', '3107'], { cwd: appRoot, env: appEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); children.add(app);
     report.appDiagnostics = [];
+    const schemaModels=new Set(['prisma','course-prisma','beauty-prisma'].flatMap(directory=>[...readFileSync(join(appRoot,directory,'schema.prisma'),'utf8').matchAll(/^model ([A-Za-z0-9_]+)/gm)].map(match=>match[1])));
     const diagnose = chunk => {
+      for(const match of String(chunk).replaceAll('\\\"','\"').matchAll(/relation [\"'`](?:[a-z_]+\.)?([A-Za-z0-9_]+)[\"'`] does not exist/g)) if(schemaModels.has(match[1])&&!report.appDiagnostics.includes('MISSING_TABLE:'+match[1])) report.appDiagnostics.push('MISSING_TABLE:'+match[1]);
       for (const code of String(chunk).match(/P[0-9]{4}|42P01|42703|QA_EGRESS_DENIED|MODULE_NOT_FOUND|ERR_[A-Z_]+|EADDRINUSE|ENOTFOUND|EACCES|EPERM|Cannot find module|Cannot find package|Failed to load|SyntaxError|Invalid|Ready|Starting|Error|webpack/g) ?? []) if (!report.appDiagnostics.includes(code)) report.appDiagnostics.push(code);
       // Only source locations, never message text, SQL, identifiers or request URLs.
       for (const frame of String(chunk).match(/src\/[A-Za-z0-9/()_.-]+\.(?:tsx|ts):[0-9]+(?::[0-9]+)?/g) ?? []) if (!report.appDiagnostics.includes(frame) && report.appDiagnostics.length < 32) report.appDiagnostics.push(frame);
@@ -233,6 +246,7 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     const { chromium } = await import('playwright');
     const chromiumPath = process.env.QA_CHROMIUM_PATH || (existsSync(chromium.executablePath()) ? chromium.executablePath() : '/usr/bin/chromium');
     browser = await chromium.launch({ headless: true, env: cleanEnvironment(), executablePath: chromiumPath, args: ['--disable-dev-shm-usage'] });
+    const activeRoles = new Map();
     for (const identity of identities) {
       if (interrupted) throw Error('Interrupted');
       if (!wanted('identity') && !(wanted('native-ui') && identity.key === 'music-customer')) {
@@ -243,7 +257,8 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
         active = await nativeLogin(browser, { target: { origin: appEnv.AUTH_URL, profile: 'local' } }, identity, { ...passwords, QA_LOGIN_TIMEOUT_MS: '180000' });
         await verifySession(active.page, identity);
         add('identity.' + identity.key, 'identity', 'PASS', { level: 'native-login', method: identity.login.kind });
-        if (flow && scope.ui && wanted('native-ui') && identity.key === 'music-customer') {
+        if (only) activeRoles.set(identity.key, active);
+        if (!only && flow && scope.ui && wanted('native-ui') && identity.key === 'music-customer') {
           let uiPhase = 'readiness';
           let httpStatus;
           try {
@@ -270,11 +285,15 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
           }
         }
       } catch (error) { add('identity.' + identity.key, 'identity', publicFailure(error).status, { reason: publicFailure(error).reason }); }
-      finally { await active?.context.close(); save(); }
+      finally { if (!only) await active?.context.close(); save(); }
     }
     for (const key of Object.keys(passwords)) delete passwords[key];
+    if (only) {
+      await verifyRemainingUI({ identities, activeRoles, fixtures: uiFixtures, url, origin: appEnv.AUTH_URL, out, add, save });
+      await Promise.allSettled([...activeRoles.values()].map(active => active.context.close()));
+    }
     if (scope.ui && wanted('native-ui') && !flow) add('ui.native-music-plan', 'native-ui', 'BLOCKED', { reason: 'NATIVE_BUSINESS_FIXTURE_REQUIRED' });
-    if (scope.ui && existsSync(join(appRoot, 'scripts/qa/plan-grid-makeup-browser.mjs'))) {
+    if (!only && scope.ui && existsSync(join(appRoot, 'scripts/qa/plan-grid-makeup-browser.mjs'))) {
       const uiOut = join(privateRoot, 'rwd');
       const code = await command(process.execPath, ['scripts/qa/plan-grid-makeup-browser.mjs'], { env: { ...env, QA_OUTPUT: uiOut } });
       if (code) add('rwd.makeup-components', 'rwd', 'FAIL', { reason: 'COMPONENT_BROWSER_FAILED', level: 'synthetic-component-browser' });
@@ -285,13 +304,13 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
       }
     }
     // Necessary gaps remain visible; adapter and component tests do not stand in for these.
-    if (scope.ui) for (const id of ['ui.authenticated-business-pages', 'device.ipad-safari-liff']) add(id, 'release-evidence', 'BLOCKED', { reason: 'INDEPENDENT_EVIDENCE_REQUIRED' });
+    if (scope.ui) for (const id of only ? ['device.ipad-safari-liff'] : ['ui.authenticated-business-pages', 'device.ipad-safari-liff']) add(id, 'release-evidence', 'BLOCKED', { reason: 'INDEPENDENT_EVIDENCE_REQUIRED' });
     if (scope.featureStates) add('ui.settings-hq-three-states', 'release-evidence', 'BLOCKED', { reason: 'INDEPENDENT_EVIDENCE_REQUIRED' });
     if (scope.makeup) for (const id of ['phone-login-ui', 'host-timezone-consistency']) add(id, 'release-evidence', 'BLOCKED', { reason: 'INDEPENDENT_EVIDENCE_REQUIRED' });
     if (scope.hosted) add('hosted.deployment-runtime', 'hosted', 'BLOCKED', { reason: 'VERIFY_REQUIRED_PLATFORM_FACTS_ONLY_NO_ACCOUNT_SETUP' });
     else add('hosted', 'hosted', 'SKIPPED', { required: false, reason: 'NO_HOSTED_DEPENDENCY_IN_DECLARED_SCOPE' });
-  } catch {
-    add('execution.prerequisite', 'preflight', 'BLOCKED', { reason: 'ISOLATED_PREREQUISITE_OR_EXECUTION_UNAVAILABLE', phase: report.phase });
+  } catch (error) {
+    add('execution.prerequisite', 'preflight', 'BLOCKED', { reason: 'ISOLATED_PREREQUISITE_OR_EXECUTION_UNAVAILABLE', phase: report.phase, diagnostic: /^[A-Za-z]+Error$/.test(error.name) ? error.name : 'NATIVE_ERROR', ...(/^P[0-9]{4}$/.test(error.code) ? { code: error.code } : {}) });
   } finally {
     await browser?.close().catch(() => {});
     interrupt();
@@ -312,8 +331,8 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
   const args = process.argv.slice(2), value = flag => args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined;
   try {
-    if (args.some((arg, n) => n % 2 === 0 && !['--source', '--base', '--out', '--retry'].includes(arg)) || args.length % 2) throw Error('Invalid arguments');
-    const report = await disposable({ source: value('--source'), base: value('--base'), out: value('--out'), retry: value('--retry') });
+    if (args.some((arg, n) => n % 2 === 0 && !['--source', '--base', '--out', '--retry', '--only'].includes(arg)) || args.length % 2) throw Error('Invalid arguments');
+    const report = await disposable({ source: value('--source'), base: value('--base'), out: value('--out'), retry: value('--retry'), only: value('--only') });
     process.stdout.write(JSON.stringify({ sourceSha: report.sourceSha, scope: report.scope.risk, ...report.summary, cleanup: report.cleanup }) + '\n');
     process.exitCode = report.summary.automationComplete ? 0 : 1;
   } catch { process.stderr.write('BLOCKED: invalid scope or isolated prerequisites; no sensitive output.\n'); process.exitCode = 2; }
