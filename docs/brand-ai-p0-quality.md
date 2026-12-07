@@ -1,8 +1,10 @@
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
-## 2026-12-07：#1714 減法方案已核准，實作中
+## 2026-12-07：#1714 拋棄式預設完成首例驗證
 
-使用者核准以拋棄式隔離環境為唯一預設、Hosted 按需要補驗，取代下方早期要求環境維護者綁定固定帳號／GitHub Environment 的下一步。接續原 #1714，不另開 PR，與 #1713 保持獨立。新增自建 PG 啟停與清理、精確來源 checkout、自動選案／合成身分／原生登入／非零原生業務操作，保留四態及 UI／Settings、HQ 三態、RWD、Hosted與真機規範；舊獨立登入演練整併移除。結果尚在驗證，不能以先前 CI 或局部服務通過宣稱完整完成。負責者：Codex；下一步完成 #1713 精確版本的實際應用驗證並更新同 PR。
+使用者核准以拋棄式隔離環境為唯一預設、Hosted 按需要補驗，取代下方早期要求維護者綁定固定帳號／GitHub Environment 的下一步。接續原 #1714，與 #1713 保持獨立。已整併自建 PG、精確來源、自動選案、合成身分、原生登入、非零原生購買／補課／月結／教師付款及測後銷毀，清除舊獨立登入流程及九角色強制 gate，保留四態與全部既有 UI／發布規範。
+
+#1713 精確來源2389026首例：444 PASS／0 FAIL／5 BLOCKED／0 SKIPPED；另47項Framework合約、TypeScript、ESLint及whitespace通過。九身分原生登入、實際音樂會員頁六尺寸、3200元四堂與400元拆帳／實付均有實證；續跑9 PASS／0 FAIL／5 BLOCKED／13 SKIPPED，不重算前輪PASS。兩輪自建資料庫與身分均銷毀，沒有正式寫入、通知、合併或部署。[完整證據及五項缺口](../steamfoot-acceptance-framework-mvp/SIMPLIFIED_VALIDATION.md)。管理者不需設定Secrets、Environment或固定帳號。負責者：Codex；下一步核對原Draft PR #1714的遠端CI，保持未驗項目與發布授權邊界。
 
 
 ## 2026-12-07：Hosted QA 安全配置接續

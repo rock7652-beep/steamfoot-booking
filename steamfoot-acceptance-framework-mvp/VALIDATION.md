@@ -1,3 +1,5 @@
+> 現行預設已改為拋棄式隔離驗收，最新 #1713 首例444 PASS／5 BLOCKED與續跑結果見 [SIMPLIFIED_VALIDATION.md](SIMPLIFIED_VALIDATION.md)。下文保留早期驗證歷史，不再要求人工 Hosted Environment 作為日常前置。
+
 # MVP 驗證與交付紀錄
 
 ## 2026-12-07 Hosted 安全配置接續（最新）

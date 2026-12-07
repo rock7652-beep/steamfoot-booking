@@ -44,3 +44,5 @@ UI／Settings、HQ Hidden／Locked／Enabled、第 40 節 RWD 與操作情境規
 `npm run qa:hosted -- --only <case-prefix>` 保留為 optional 原生 Hosted adapter，僅在已有合法受保護 runtime 綁定時使用，沒有九角色／113 案強制前置。來源 validator、Preview 保護與正式環境拒絕維持；不得為測試放寬。
 
 原始 [PLAN.md](PLAN.md) 保留歷史提案；以上核准決策取代其強制 Hosted 配置方向。[VALIDATION.md](VALIDATION.md) 保留早期證據，不將歷史結果重新算入本次。最新實作與 #1713 應用結果另附去敏報告；發布仍須既有 CI、審查與明確授權。
+
+最新首例與成本驗證：[拋棄式預設／#1713 實測](SIMPLIFIED_VALIDATION.md)。
