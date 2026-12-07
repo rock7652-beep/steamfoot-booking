@@ -45,8 +45,12 @@ export function steamMakeupProgress(source: SteamProgressBooking, slotCount: num
   if (provenGroup && typeof displayIndex === 'number' && Number.isInteger(displayIndex) && displayIndex >= 0 && displayIndex < slotCount && !records.some(r => r.status === 'PARTIAL')) {
     const completed = records.filter(r => r.status === 'COMPLETED').length;
     const scheduled = records.filter(r => r.status === 'SCHEDULED').length;
+    const noShow = records.filter(r => r.status === 'NO_SHOW').length;
+    // A used credit remains consumed after a makeup NO_SHOW. Only the native
+    // unused flag proves an unarranged (including cancelled/released) right.
+    const unarranged = credits.filter(c => !c.isUsed).length;
     const state = displayIndex < completed ? 'COMPLETED' : displayIndex < completed + scheduled ? 'SCHEDULED' : undefined;
-    return { ...(state ? { state } : {}), records, ...(slotCount > 1 ? { group: { total: slotCount, scheduled, completed, unarranged: slotCount - completed - scheduled } } : {}) };
+    return { ...(state ? { state } : {}), records, ...(slotCount > 1 ? { group: { total: slotCount, scheduled, completed, noShow, unarranged } } : {}) };
   }
   const completeGroup = provenGroup && records.length === credits.length;
   const state = completeGroup && records.every(r => r.status === 'COMPLETED') ? 'COMPLETED'

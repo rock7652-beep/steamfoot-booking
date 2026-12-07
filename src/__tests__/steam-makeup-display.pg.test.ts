@@ -40,7 +40,7 @@ afterAll(async () => { await db?.$disconnect(); if (admin) { await admin.$execut
 it.skipIf(!connection)('single-connection readonly reader preserves original ledger, revenue, month and staff records across 4-person changes', async () => {
   const snapshot = async () => ({ wallets: await db.customerPlanWallet.findMany(), sessions: await db.walletSession.findMany({ orderBy: { id: 'asc' } }), transactions: await db.transaction.findMany({ orderBy: { id: 'asc' } }), monthly: await db.storeSettlement.findMany(), staff: await db.staffMonthlyAdjustment.findMany(), locks: await db.staffAdjustmentMonth.findMany() });
   const before = await snapshot();
-  const check = async (expected: (string | undefined)[]) => {
+  const check = async (expected: (string | undefined)[], noShow = 0) => {
     const result = await db.$transaction(async tx => {
       await tx.$executeRawUnsafe('SET TRANSACTION READ ONLY');
       const wallet = await tx.customerPlanWallet.findUniqueOrThrow({ where: { id: 'wallet' }, include: { sessions: { orderBy: { id: 'desc' }, include: { booking: { select: steamProgressBookingSelect } } } } });
@@ -49,6 +49,8 @@ it.skipIf(!connection)('single-connection readonly reader preserves original led
     expect(result.available).toBe(true); if (!result.available) throw Error('grid');
     expect(result.total).toBe(22); expect(result.completed).toHaveLength(4);
     expect(result.completed.sort((a, b) => a.id.localeCompare(b.id)).map(row => row.makeup?.state)).toEqual(expected);
+    const completed = expected.filter(x => x === 'COMPLETED').length, scheduled = expected.filter(x => x === 'SCHEDULED').length;
+    expect(result.completed.every(row => JSON.stringify(row.makeup?.group) === JSON.stringify({total:4,scheduled,completed,noShow,unarranged:4-completed-scheduled-noShow}))).toBe(true);
     expect(result.completed.every(row => row.date === '2026-07-07T00:00:00.000Z')).toBe(true);
     expect(await snapshot()).toEqual(before);
   };
@@ -74,5 +76,6 @@ it.skipIf(!connection)('single-connection readonly reader preserves original led
   await db.booking.updateMany({ where: { isMakeup: true, bookingStatus: { in: ['PENDING', 'CONFIRMED'] } }, data: { bookingStatus: 'COMPLETED' } });
   await check(['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED']);
   await db.booking.update({ where: { id: 'rebook' }, data: { bookingStatus: 'NO_SHOW' } });
-  await check(['COMPLETED', 'COMPLETED', 'COMPLETED', undefined]);
+  expect((await db.makeupCredit.findUniqueOrThrow({where:{id:'credit-1'}})).isUsed).toBe(true);
+  await check(['COMPLETED', 'COMPLETED', 'COMPLETED', undefined], 1);
 });

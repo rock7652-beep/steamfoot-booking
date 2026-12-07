@@ -32,6 +32,7 @@ describe('display-only per-cell counts from the same native original booking', (
     { outcomes: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED'], states: ['COMPLETED', 'COMPLETED', 'COMPLETED', 'COMPLETED'] },
     { outcomes: ['CANCELLED', 'SCHEDULED'], states: ['SCHEDULED', undefined] },
     { outcomes: ['NO_SHOW', 'COMPLETED'], states: ['COMPLETED', undefined] },
+    { outcomes: ['COMPLETED', 'SCHEDULED', 'NO_SHOW', 'UNARRANGED'], states: ['COMPLETED', 'SCHEDULED', undefined, undefined] },
   ] as { outcomes: DisplayOutcome[]; states: (string | undefined)[] }[])('$outcomes => $states, original date/count/balance unchanged', ({ outcomes, states }) => {
     const rows = project(outcomes);
     expect(rows.map(row => row.makeup?.state)).toEqual(states);
@@ -40,7 +41,18 @@ describe('display-only per-cell counts from the same native original booking', (
     if (outcomes.length > 1) expect(rows[0].makeup?.group).toEqual({ total: outcomes.length,
       completed: outcomes.filter(x => x === 'COMPLETED').length,
       scheduled: outcomes.filter(x => x === 'SCHEDULED').length,
-      unarranged: outcomes.filter(x => !['COMPLETED', 'SCHEDULED'].includes(x)).length });
+      noShow: outcomes.filter(x => x === 'NO_SHOW').length,
+      unarranged: outcomes.filter(x => ['UNARRANGED', 'CANCELLED'].includes(x)).length });
+  });
+
+  it('never calls a used credit unarranged, including a cancelled but not released or orphaned legacy credit', () => {
+    const { source } = steamDisplayFixture(['CANCELLED', 'UNARRANGED']);
+    source.generatedCredits[0].isUsed = true;
+    expect(steamMakeupProgress(source, 2, 0)?.group).toEqual({ total: 2, completed: 0, scheduled: 0, noShow: 0, unarranged: 1 });
+    source.generatedCredits[0].usedBooking = null; source.generatedCredits[0].bookingLink = null;
+    expect(steamMakeupProgress(source, 2, 0)?.group?.unarranged).toBe(1);
+    source.generatedCredits[0].isUsed = false;
+    expect(steamMakeupProgress(source, 2, 0)?.group?.unarranged).toBe(2);
   });
 
   it('stabilizes the same cell IDs across reordered session/coupon results and isolated sibling source groups', () => {

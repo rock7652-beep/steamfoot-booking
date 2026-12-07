@@ -83,7 +83,7 @@ it('wallet detail display shares the stable per-cell count allocation and preser
  const used=result.data.filter(row=>row.status==='COMPLETED').sort((a,b)=>a.id.localeCompare(b.id));
  expect(used.map(row=>row.makeup?.state)).toEqual(['COMPLETED','SCHEDULED',undefined]);
  expect(used.every(row=>JSON.stringify(row.makeup?.records)===JSON.stringify(used[0].makeup?.records))).toBe(true);
- expect(used[2].makeup?.group).toEqual({total:3,scheduled:1,completed:1,unarranged:1});
+ expect(used[2].makeup?.group).toEqual({total:3,scheduled:1,completed:1,noShow:0,unarranged:1});
  expect(result.data.filter(row=>row.status==='AVAILABLE').every(row=>row.makeup===undefined)).toBe(true);
 });
 it.each([true,false])('wallet details/void rows remain readable with booking.read=%s, with no unauthorized booking fields',async canRead=>{

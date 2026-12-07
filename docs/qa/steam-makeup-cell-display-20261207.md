@@ -8,7 +8,7 @@
 
 同原預約的原始 session ID 使用與日期格相同的固定排序，依序顯示 N 格已補課、M 格已排補，其餘未到。排序不依補課券、查詢回傳順序或補課日期。這是數量的顯示分配，**不是**任何補課券／同行者對應 WalletSession 的關聯，也不持久化新關係；每格明細保留相同且真實的整筆來源集合，並明示「同筆預約補課紀錄」及群組堂數摘要。不同原預約不互相分配。
 
-取消／再次未到不計有效排補或完成；未安排數只表示沒有當前有效排補／完成，不授予再次補課資格。原生取消若移除來源 link，不推測回填歷史連結。部分到店而無法證明各來源券完成數、券數異常、跨方案拆格、同店同人不符或新舊關聯衝突，均維持原保守判定與既有明細，不猜測。
+取消／再次未到不計有效排補或完成；M1 修正後，未安排只計原生 `isUsed=false` 的券，已使用且再次 NO_SHOW 的券另列「補課未到」，不因此釋放或授予再次補課資格。原生取消若移除來源 link，不推測回填歷史連結。部分到店而無法證明各來源券完成數、券數異常、跨方案拆格、同店同人不符或新舊關聯衝突，均維持原保守判定與既有明細，不猜測。
 
 ## 跨模組盤查與共用入口
 
@@ -43,3 +43,25 @@ PG 案例僅接受既有拋棄式 loopback `/postgres`，明確傳入 `STEAM_MAK
 情境 04 以既有帳務快照保存核對、05 以選取明細與更新後保留選取、06 以權限與門市隔離、07 以取消／再安排／更正後重投影、08 以 RWD、10 以原 unavailable／空格狀態回歸涵蓋；本次無交易提交、設定、搜尋或載入效能改動，01–03／09 的新流程矩陣不適用，未宣稱原生全角色端到端或效能提升。
 
 Claude Code 應依最終 PR SHA 檢查：顯示分配不建立券對格／人的事實關聯；同原預約的格序一致；不混用其他預約／方案的券；取消及更正同步、明細保留真實來源；沒有改任何帳務、資格、效期、認證或三態規則。本 PR 不包含 #1714 Framework。獨立審查尚待 Claude Code 執行，未宣稱完成；未授權合併或正式發布。
+
+
+## M1 複審後最小修正（2026-12-07）
+
+依 [Claude Code M1](https://github.com/rock7652-beep/steamfoot-booking/pull/1715#issuecomment-7482169182)，本輪只修摘要：已補課與已排補沿用權威紀錄計數；補課 NO_SHOW 另計 `group.noShow` 並顯示「補課未到 n 堂」；未安排只計 `MakeupCredit.isUsed=false`，不再以總數相減。已取消但尚未釋券或孤立的 used 券不會被冒稱未安排。原生取消確實釋券後則仍計未安排。格子仍為原「未到／已排補／已補課」，沒有改顏色、固定排序、來源關聯、資格或帳務規則，未處理 P3。
+
+本輪 **11 檔／270 項 PASS**、真實 PostgreSQL **2 檔／4 項 PASS**，PG 每次核對摘要四類數量，最後 rebook → NO_SHOW 明確驗 `isUsed=true`、已補3／補課未到1／未安排0；原始日期、22格、剩餘18堂及非零帳務快照不變。完整 TypeScript noEmit、變更檔 ESLint、diff check 通過。六種尺寸的實際共用 React／CSS 合成 Preview 各17案例×2容器通過，層級仍與原報告分開。
+
+### 使用者指定的本機原生替代驗收
+
+使用者明確指定不提供 Vault／固定帳號，沿用拋棄式身分與正常原生認證，hosted 缺憑證保持 BLOCKED，再交 Claude 判斷本機證據是否足夠。本輪沒有要求品牌管理者登入或新建 hosted 帳號。
+
+- 沿用 #1713 已有 `nativeLogin`／`verifySession`、loopback-only preload、既有 `SPORTS_LIVE_FLOW_QA` 開發邊界，僅調整本次 M1 的合成案例；不新增 auth provider、產品測試路由、JWT 簽發／session 合成或驗收 Framework，未合併 #1714。沒有回應攔截替代產品資料。
+- 專用 `127.0.0.1:55438/sports_live_flow_test` 拋棄式 PG，完整既有 schema、單連線，當次產生合成店長／會員與隨機密碼。店長走真正 email/password 登入表單；會員沿用正常 `customer-phone` CSRF／bcrypt／中央身分核對。兩者均核對實際 session user、role、store、customer。密碼與 session 不存入證據。
+- 實際產品頁為 `/dashboard/customers/customer` 與 `/s/qa1715-m1/my-plans`，不是元件 fixture。兩角色各在 **1366×900、1024×768** 驗五案：四類各1；取消且釋放（已補1／已排0／補課未到1／未安排2）；重新預約（1／1／1／1）；再次未到（1／0／2／1）；全部完成（4／0／0／0）。共20個原生頁面／viewport檢查與2個正常登入均通過。
+- 驗證原日期、22格、18堂剩餘、既有明細實際來源、狀態色、44px點擊高度與無整頁溢出；前後錢包、ledger、22,000元收款／扣堂交易、非零月結與400元員工月調整／鎖月快照一致。這是**原生登入＋實際讀取頁驗收**；取消／重約等狀態由本機 fixture 製備，不宣稱已重跑原生預約寫入交易、收款或教師付款流程。既有來源與帳務寫入程式未改。
+- 瀏覽器、Next app、PG已關閉；專用資料目錄與合成身分全部銷毀。最初兩次僅 fixture 製備出錯（抽取TS cast、欄位名），均不計通過，紀錄保留於工作區；最後完整run無 pageerror，沒有以放寬認證或網路隔離來通過。
+- Native run 為本次工作樹程式，`native.json` 記錄當時基準與各產品檔 SHA256；最終 PR 說明將核對提交 blob 與這些雜湊完全相同，避免把舊SHA或元件fixture當成新原生驗收。
+
+證據：[M1結果／雜湊](../../artifacts/steam-makeup-m1-20261207/results.json)／[原生細節](../../artifacts/steam-makeup-m1-20261207/native.json)／[店長桌機](../../artifacts/steam-makeup-m1-20261207/owner-desktop.png)／[店長iPad viewport](../../artifacts/steam-makeup-m1-20261207/owner-ipad.png)／[會員桌機](../../artifacts/steam-makeup-m1-20261207/member-desktop.png)／[會員iPad viewport](../../artifacts/steam-makeup-m1-20261207/member-ipad.png)／[PG](../../artifacts/steam-makeup-m1-20261207/postgres.log)。
+
+**尚未完成：**hosted Preview 正常登入為 BLOCKED（無合法憑證，依本輪明確決策不再排障）；實體 LINE／iPad Safari 未驗。本機原生證據是否滿足此次發布條件，交由 Claude Code 最後複核。最終 CI、隔離 Preview source SHA 與狀態統一更新於原 PR #1715；仍 Draft，沒有合併或正式部署授權。

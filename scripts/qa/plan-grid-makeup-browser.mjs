@@ -57,6 +57,7 @@ try{for(const [width,height] of [[1920,1080],[1366,900],[1024,768],[768,1024],[3
    ['COMPLETED','SCHEDULED','UNARRANGED'],['COMPLETED','SCHEDULED','SCHEDULED','UNARRANGED'],
    ['COMPLETED','COMPLETED','COMPLETED'],['CANCELLED','UNARRANGED'],
    ['SCHEDULED','UNARRANGED'],['COMPLETED','UNARRANGED'],['NO_SHOW','UNARRANGED'],
+   ['COMPLETED','SCHEDULED','NO_SHOW','UNARRANGED'],
  ];
  for(const outcomes of groupCases){
    await page.evaluate(value=>window.__qaSetGroup(value),outcomes);
@@ -78,14 +79,14 @@ try{for(const [width,height] of [[1920,1080],[1366,900],[1024,768],[768,1024],[3
        await button.click();
        if(outcomes.length>1){
          const detail=await section.getByRole('status').innerText();
-         assert.ok(detail.includes(`同筆預約共 ${outcomes.length} 堂 · 已排補 ${scheduled} 堂 · 已補課 ${completed} 堂 · 未安排 ${outcomes.length-completed-scheduled} 堂`));
+         assert.ok(detail.includes(`同筆預約共 ${outcomes.length} 堂 · 已排補 ${scheduled} 堂 · 已補課 ${completed} 堂 · 補課未到 ${outcomes.filter(s=>s==='NO_SHOW').length} 堂 · 未安排 ${outcomes.filter(s=>s==='UNARRANGED'||s==='CANCELLED').length} 堂`));
          if(completed+scheduled>0)assert.match(detail,/同筆預約補課紀錄：[\s\S]*補課 2026-07-14/);
        }
      }
      assert.doesNotMatch(await section.innerText(),/部分排補|部分已補/);
    }
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
-   if(outcomes.join(',')==='COMPLETED,SCHEDULED,UNARRANGED')await page.screenshot({path:path.join(out,`group-mixed-${width}.png`),fullPage:true});
+   if(outcomes.join(',')==='COMPLETED,SCHEDULED,NO_SHOW,UNARRANGED')await page.screenshot({path:path.join(out,`group-mixed-${width}.png`),fullPage:true});
  }
  assert.deepEqual(errors,[]);results.push({width,height,modules:4,groupCases:groupCases.length,groupSurfaces:2,slotsUnchanged:true,statesAndDetails:true,narrowContainer:280,errors});await page.close();
 }writeFileSync(path.join(out,'results.json'),JSON.stringify(results,null,2));console.log(JSON.stringify(results));}finally{await browser.close();}
