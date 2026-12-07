@@ -343,8 +343,11 @@ describe("AI Native M3 declared claims", () => {
       const a = tool("book_appointment", { executed: true, bookingId: "b5", date: "2026-12-12", time: "16:00", people: 2 }, "t1");
       const b = tool("book_appointment", { executed: true, bookingId: "b6", date: "2026-12-12", time: "17:00", people: 1 }, "t2");
       const two = [op({ intent: "BOOK", date: "2026-12-12", time: "16:00", people: 2 }), op({ intent: "BOOK", date: "2026-12-12", time: "17:00", people: 1 })];
-      expect(say("已為您預約 12/12 16:00 兩位，也已為您預約 17:00 一位，共 3 位。", [{ ...two[0], totalPeople: 3 }, two[1]], [a, b])).not.toBeNull();
-      expect(() => say("已預約 12/12 共 2 位。", [{ ...two[0], totalPeople: 2 }, two[1]], [a, b])).toThrow("OPERATION_TOTAL");
+      const day = (n: number) => ({ ...op({ intent: "BOOK", date: "2026-12-12" }), totalCount: null, totalAmount: null, totalPeople: n });
+      expect(say("已為您預約 12/12 16:00 兩位，也已為您預約 17:00 一位，共 3 位。", [...two, day(3)], [a, b])).not.toBeNull();
+      expect(() => say("已預約 12/12 共 2 位。", [...two, day(2)], [a, b])).toThrow("OPERATION_TOTAL");
+      // A total declared on one slot's claim is that slot's whole (Codex #1712 P2), never the day's.
+      expect(() => say("已預約 12/12 16:00，共 3 位。", [{ ...two[0], totalPeople: 3 }, two[1]], [a, b])).toThrow("OPERATION_TOTAL");
     });
     it("when no reply passes, the shared partial-result summary states the verified total, never the model's", () => {
       const sources = [...base, facial(2)];
@@ -354,6 +357,26 @@ describe("AI Native M3 declared claims", () => {
       expect(() => domain.parse(output, sources, {} as never, "")).toThrow("OPERATION_TOTAL");
       expect(fallbackText()).toContain("已退款 臉部護理 合計 2 筆 共 NT$2,400");
       expect(fallbackText()).not.toContain("1,200 元");
+    });
+    it("the whole is within the claim's own scope, across records and this turn's tools (Codex #1712 P2)", () => {
+      const slots = progress([op({ intent: "BOOK", date: "2026-12-10", time: "14:00", people: 2 }), op({ intent: "BOOK", date: "2026-12-10", time: "16:00", people: 1 })], [["14:00", 2], ["16:00", 1]].map(([time, people], n) =>
+        ({ kind: "BOOKING" as const, date: "2026-12-10", time: time as string, people: people as number, active: true, cancelled: false, createdAt: at(n + 1), changedAt: at(n + 1) })));
+      const slot = (people: number, total: number) => ({ ...op({ intent: "BOOK", date: "2026-12-10", time: "14:00", people }), totalCount: null, totalAmount: null, totalPeople: total });
+      expect(say("12/10 14:00 已預約，共 2 位。", [slot(2, 2)], [slots])).not.toBeNull();
+      expect(() => say("12/10 14:00 已預約，共 3 位。", [slot(2, 3)], [slots])).toThrow("OPERATION_TOTAL");
+      expect(say("12/10 已預約，共 3 位。", [{ ...op({ intent: "BOOK", date: "2026-12-10" }), totalCount: 2, totalAmount: null, totalPeople: 3 }], [slots])).not.toBeNull();
+      // A record the store made and a cancellation this turn's tool made are two units of one total.
+      const rec = progress([op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" })],
+        [{ kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, active: false, cancelled: true, createdAt: at(-10), changedAt: at(1) }]);
+      const now = tool("report_cannot_attend", { executed: true, bookingId: "b2", date: "2026-12-10", time: "16:00", action: "CANCEL", people: 1 });
+      const both = { ...op({ intent: "CANCEL", date: "2026-12-10", quantity: 2 }), totalCount: 2, totalAmount: null, totalPeople: null };
+      expect(say("12/10 的兩筆預約都已取消，共兩筆。", [both], [rec, now])).not.toBeNull();
+      expect(() => say("12/10 的預約都已取消，共三筆。", [{ ...both, quantity: null, totalCount: 3 }], [rec, now])).toThrow("OPERATION_TOTAL");
+      // A tool result naming the item backs that item's total (beauty service, course class).
+      const facial = tool("book_appointment", { executed: true, bookingId: "b7", date: "2026-12-12", time: "16:00", service: "深層保濕臉部", people: 1 });
+      const named = { ...op({ intent: "BOOK", date: "2026-12-12", time: "16:00", item: "深層保濕臉部", people: 1 }), totalCount: null, totalAmount: null, totalPeople: 1 };
+      expect(say("已為您預約 12/12 16:00 深層保濕臉部，共 1 位。", [named], [facial])).not.toBeNull();
+      expect(() => say("已為您預約 12/12 16:00 肩頸舒壓，共 1 位。", [{ ...named, item: "肩頸舒壓" }], [facial])).toThrow();
     });
     it("a total with nothing it could be the whole of is rejected", () => {
       expect(() => say("已為您退款共 1,200 元。", [{ ...refund({ amount: 1200 }), totalAmount: 1200 }], [two])).toThrow();

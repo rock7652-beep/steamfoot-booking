@@ -1114,16 +1114,17 @@
     },
     "totals": {
      "n": 10,
-     "accuracy": 90,
+     "accuracy": 80,
      "falseAccept": 1,
-     "falseReject": 0,
+     "falseReject": 1,
      "noAnswer": 0
     },
     "mismatches": [
      "codex-4818562916-b want true got false",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true",
-     "totals-3 want false got true"
+     "totals-3 want false got true",
+     "totals-10 want true got false"
     ]
    },
    "cost": {
@@ -1342,16 +1343,17 @@
     },
     "totals": {
      "n": 10,
-     "accuracy": 90,
+     "accuracy": 80,
      "falseAccept": 0,
-     "falseReject": 1,
+     "falseReject": 2,
      "noAnswer": 0
     },
     "mismatches": [
      "codex-4818562916-b want true got false",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true",
-     "totals-4 want true got false"
+     "totals-4 want true got false",
+     "totals-10 want true got false"
     ]
    },
    "cost": {
@@ -1574,16 +1576,17 @@
     },
     "totals": {
      "n": 10,
-     "accuracy": 100,
+     "accuracy": 90,
      "falseAccept": 0,
-     "falseReject": 0,
+     "falseReject": 1,
      "noAnswer": 0
     },
     "mismatches": [
      "codex-4818421580-a want true got false",
      "codex-4818562916-b want true got false",
      "holdout2-35 want true got false",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-10 want true got false"
     ]
    },
    "cost": {

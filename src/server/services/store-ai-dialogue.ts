@@ -214,35 +214,38 @@ function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string;
 }
 
 /**
- * A total the reply states (「共退 2,400」) must equal the whole it concerns (#1712): the system-computed total of one
- * request's executed records of that kind (and item, when the claim names one), or of this turn's executed tool
- * actions of that kind. A single record or action is a whole only where no listed total of two or more covers it, so
- * quoting one of two refunds as the total is never accepted. Only what the model declared is compared; no words.
+ * A total the reply states (「共退 2,400」) must equal the whole it concerns (#1712): every executed unit this
+ * customer's records and this turn's tools show of the claim's kind, within the scope the claim itself states (date,
+ * time, origin, item; a unit's own amount or head count is not scope). Quoting one of two refunds as the total, or a
+ * whole slot's head count for one slot, never matches. One total declared on several claims (「臉部護理和肩頸按摩共
+ * 6,000」) is the whole of all their scopes together. Only what the model declared is compared; no words are read.
+ * A request record and this turn's tool result are distinct units (progress is read before the turn's tools run).
  */
+type Unit = { intent: readonly OperationIntent[]; date?: string | null; time?: string | null; fromDate?: string | null; fromTime?: string | null;
+  item: (name: string) => boolean; at: (c: RequestOperation) => boolean; amount: number | null; people: number | null };
+const monthDay = (d: string) => `${Number(d.slice(5, 7))}-${Number(d.slice(8, 10))}`;
+const hourMinute = (t: string) => `${Number(t.slice(0, 2))}:${t.slice(3)}`;
+function executedUnits(sources: { id: string; title?: string; text: string }[]): Unit[] {
+  const records = executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "");
+  const fromRecords = records.map((r): Unit => ({ intent: [r.intent], item: (n) => sameItem(r.item, n), amount: r.amount, people: r.people,
+    at: (c) => (["date", "time", "fromDate", "fromTime"] as const).every((k) => c[k] == null || r[k] === c[k]) }));
+  const fromTools = actionEvidence(sources).flatMap((e): Unit[] => !e.facts ? [] : [{ intent: e.intents, amount: null, people: e.facts.people,
+    item: (n) => e.facts!.values.some((v) => sameItem(v, n)),
+    at: (c) => (!c.date || e.facts!.to.dates.has(monthDay(c.date))) && (!c.time || e.facts!.to.times.has(hourMinute(c.time)))
+      && (!c.fromDate || e.facts!.from.dates.has(monthDay(c.fromDate))) && (!c.fromTime || e.facts!.from.times.has(hourMinute(c.fromTime))) }]);
+  return [...fromRecords, ...fromTools];
+}
 function claimTotalsBacked(claims: RequestOperation[], totals: (ClaimTotal | null)[], sources: { id: string; title?: string; text: string }[]) {
-  const text = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
-  const listed = executedTotalsIn(text), records = executedRecordsIn(text);
-  const tools = actionEvidence(sources).filter((e) => e.facts);
-  type Whole = { count: number; amount: number | null; people: number | null };
+  const units = executedUnits(sources);
   const key = (t: ClaimTotal) => `${t.count}|${t.amount}|${t.people}`;
   return claims.every((c, i) => {
     const t = totals[i];
     if (!t) return true;
-    // One total the reply states for several items (「臉部護理和肩頸按摩共退 6,000」) is declared on each of their claims:
-    // it is the whole of that kind, never one item's.
-    const shared = claims.some((o, j) => j !== i && o.intent === c.intent && totals[j] && key(totals[j]!) === key(t) && !sameItem(o.item, c.item));
-    const item = shared ? null : c.item;
-    const covering = listed.filter((w) => w.intent === c.intent && (item ? sameItem(w.item, item) : w.whole));
-    const singles: Whole[] = covering.length ? [] : records
-      .filter((r) => r.intent === c.intent && (!item || sameItem(r.item, item)))
-      .map((r) => ({ count: 1, amount: r.amount, people: r.people }));
-    // This turn's tool actions of the claim's kind: their whole, or one action when it is the only one. Tool results
-    // carry no amount, so a total amount is backed by records only.
-    const acted = item ? [] : tools.filter((e) => e.intents.includes(c.intent));
-    const sum = (k: "people") => (acted.every((e) => e.facts![k] != null) ? acted.reduce((n, e) => n + e.facts![k]!, 0) : null);
-    const turn: Whole[] = acted.length ? [{ count: acted.length, amount: null, people: sum("people") }] : [];
-    return [...covering, ...singles, ...turn].some((w) => (t.count == null || w.count === t.count)
-      && (t.amount == null || w.amount === t.amount) && (t.people == null || w.people === t.people));
+    const group = claims.filter((o, j) => o.intent === c.intent && totals[j] && key(totals[j]!) === key(t));
+    const whole = units.filter((u) => u.intent.includes(c.intent) && group.some((o) => u.at(o) && (!o.item || u.item(o.item))));
+    const sum = (k: "amount" | "people") => (whole.length && whole.every((u) => u[k] != null) ? whole.reduce((n, u) => n + u[k]!, 0) : null);
+    return whole.length > 0 && (t.count == null || whole.length === t.count)
+      && (t.amount == null || sum("amount") === t.amount) && (t.people == null || sum("people") === t.people);
   });
 }
 
@@ -566,9 +569,10 @@ export function parseStoreDialogue(
   // 「是否已…」 asks, it claims nothing (M3 real-model case): 「無法確認門市是否已替你安排」「未顯示門市是否已通知您」.
   const claimed = text.replace(/是否(?:已經|已)/g, "是否");
   const declared = parseOperations(doneClaims) ?? [], stated = claimTotals(doneClaims);
-  // A claim that states only a total (「合計 2 筆、共 3 位」 declared beside its units) is no unit of its own: the total
-  // check below backs it (#1712 real-model case: it was taken as a third booking and the reply rejected).
-  const units = declared.filter((c, i) => !(stated[i] && [c.date, c.time, c.fromDate, c.fromTime, c.people, c.quantity, c.amount].every((v) => v == null)));
+  // A claim that states a total but no unit of its own (no head count, quantity or unit amount; 「合計 2 筆、共 3 位」
+  // declared beside its units) is backed by the total check alone, which needs executed units in its scope (#1712
+  // real-model case: it was taken as a third booking and the reply rejected).
+  const units = declared.filter((c, i) => !(stated[i] && [c.people, c.quantity, c.amount].every((v) => v == null)));
   // A misquoted total is its own error, so the fallback can state the verified totals instead.
   if (declared.length && !claimTotalsBacked(declared, stated, sources)) throw Error("OPERATION_TOTAL");
   if (DONE_CLAIM.test(claimed) && !claimsBackedByEvidence(claimed, sources)
