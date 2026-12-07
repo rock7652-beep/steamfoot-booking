@@ -46,3 +46,9 @@ UI／Settings、HQ Hidden／Locked／Enabled、第 40 節 RWD 與操作情境規
 原始 [PLAN.md](PLAN.md) 保留歷史提案；以上核准決策取代其強制 Hosted 配置方向。[VALIDATION.md](VALIDATION.md) 保留早期證據，不將歷史結果重新算入本次。最新實作與 #1713 應用結果另附去敏報告；發布仍須既有 CI、審查與明確授權。
 
 最新首例與成本驗證：[拋棄式預設／#1713 實測](SIMPLIFIED_VALIDATION.md)。
+
+### #1713 剩餘 UI 補驗與審查交接
+
+相同產品來源仍有效時，可用 `npm run qa:acceptance -- --source 2389026bda02cdfb69c7cabaa9636e774a79e2c2 --only native-ui --out /tmp/qa-1713-ui` 補驗業務 UI 群組。這是同一個拋棄式執行器的選案；仍自建 PG、合成原生身分及必要非零 fixture，結束後銷毀，不新增帳號管理或 Hosted 預設流程。原生 OWNER、MANAGER、CUSTOMER 分別記錄；隔離 MANAGER 只給所需的既有讀取權限，不能以 OWNER 登入替代店長證據。
+
+唯讀頁面基線不計原生交易成功；UI 帳務須另外透過原生操作與獨立預期值核對。新補驗結果與舊444項證據分開，不重算有效 PASS；未解決斷言／逾時及必要平台／真機證據維持四態。[兩支 PR 的 Claude 審查交接包](CLAUDE_REVIEW_HANDOFF.md) 明列可重現入口、證據層級與未驗範圍；準備包不代表 Claude 已執行審查。[CLI 輸出事件與遮蔽](CLI_OUTPUT_INCIDENT.md) 是同一交接的一部分。

@@ -1,5 +1,12 @@
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
+## 2026-12-07：#1713／#1714 補驗與獨立審查交接
+
+使用者指定先備妥兩支PR的Claude Code審查交接包；本環境沒有Claude CLI或已配置workflow，沒有冒稱已執行獨立審查。[交接包](../steamfoot-acceptance-framework-mvp/CLAUDE_REVIEW_HANDOFF.md)固定#1713來源2389026，Framework補驗程式3797431；僅進入原Draft #1714，不改#1713產品分支。新增同一拋棄式執行器的native-ui補驗選案、四模組MANAGER合成身分（與OWNER分開）、原生頁面／權限／HQ三態／RWD檢查；保留既有444項證據，不加總或拿fixture替代原生帳務。完整四態結果及未解決項目維護於兩支PR的本輪驗收留言；未全通，不可發布。
+
+[CLI短效簽名事件](../steamfoot-acceptance-framework-mvp/CLI_OUTPUT_INCIDENT.md)確認單一去敏QA產物的只讀授權已於台北16:52:32過期，已知暴露在聊天工具錯誤輸出；沒有下載存取稽核，不能聲稱無他人取用。新增safe-cli輸出邊界及永久操作規範，四項canary遮蔽測試、全51項Framework合約、變更ESLint通過。未變更正式資料／權限／功能開關，沒有合併或正式部署。負責者：Codex；下一步按兩支PR交接包保留未驗項目，交由Claude Code獨立審查；交接包完成不代表已受審。
+
+
 ## 2026-12-07：#1714 拋棄式預設完成首例驗證
 
 使用者核准以拋棄式隔離環境為唯一預設、Hosted 按需要補驗，取代下方早期要求維護者綁定固定帳號／GitHub Environment 的下一步。接續原 #1714，與 #1713 保持獨立。已整併自建 PG、精確來源、自動選案、合成身分、原生登入、非零原生購買／補課／月結／教師付款及測後銷毀，清除舊獨立登入流程及九角色強制 gate，保留四態與全部既有 UI／發布規範。
