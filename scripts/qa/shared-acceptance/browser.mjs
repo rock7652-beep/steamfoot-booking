@@ -1,10 +1,13 @@
+import {assertIsolatedEnvironment} from './owned-run.mjs';
 import { requireThat, localPath, viewports, Blocked } from './core.mjs';
 
 const contextOrigins = new WeakMap();
 
 export async function nativeLogin(browser, manifest, identity, env) {
   requireThat(identity && env[identity.login.identifierEnv] && env[identity.login.passwordEnv], 'Identity binding unavailable');
-  const origin = manifest.target.origin;
+  assertIsolatedEnvironment();
+  const origin = manifest.target.origin, target = new URL(origin);
+  requireThat(target.protocol === 'http:' && ['localhost','127.0.0.1','[::1]'].includes(target.hostname) && target.origin === origin, 'Native test login requires a canonical local origin');
   const context = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: viewports.desktop, serviceWorkers: 'block', acceptDownloads: false });
   contextOrigins.set(context, origin);
   // Restrict all browser traffic, including redirects, to the exact reviewed target.
@@ -85,7 +88,7 @@ function assertSessionUser(who, i) {
 }
 export async function failureScreenshot(page, route, path) {
   // Only capture a reviewed, synthetic-fixture component, never a login screen or HQ directory.
-  if (!page || !route?.evidenceSelector || new URL(page.url()).pathname.includes('login')) return false;
+  if (!page || contextOrigins.get(page.context()) !== new URL(page.url()).origin || !route?.evidenceSelector || new URL(page.url()).pathname.includes('login')) return false;
   if (new URL(page.url()).pathname !== new URL(route.path, page.url()).pathname) return false;
   const scope = page.locator(route.evidenceSelector);
   if (await scope.count() !== 1 || !await scope.isVisible()) return false;

@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -55,7 +55,7 @@ jobs:
             node --test scripts/qa/shared-acceptance/scenarios.test.mjs
           fi
       - name: One disposable native acceptance pipeline
-        run: npm run qa:acceptance -- --source "${{ github.event.pull_request.head.sha || github.sha }}" --base origin/main
+        run: npm run qa:acceptance -- --source "${{ github.sha }}" --base origin/main
       - uses: actions/upload-artifact@v4
         if: always()
         with:

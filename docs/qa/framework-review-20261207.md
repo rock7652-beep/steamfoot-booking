@@ -12,7 +12,23 @@
 
 ## 驗證
 
-本節在實測後補入三種情境、必要檢查缺失反例、合約／PG／格式檢查與程式碼增減量。不以保留的歷史PASS冒稱新版完整產品UI驗收。
+使用真實既有測試及本地臨時來源commit（只加註解，不改產品行為）觸發diff；不移動分支、不推送假樣例。[去敏報告與版本](framework-gate-scenarios-20261207.json)記錄每列來源與runner，PASS數是assertion數，這是Framework gate回歸，不是#1713原生UI已完成。
+
+| 情境 | PASS | FAIL | BLOCKED | SKIPPED | CI gate |
+|---|---:|---:|---:|---:|---|
+| 一般UI | 1 | 0 | 2 | 2 | 通過，未啟PG／Next／補課fixture |
+| 補課 | 627 | 0 | 2 | 0 | 通過，擴大四模組 |
+| 高風險帳務 | 327 | 0 | 2 | 0 | 通過，真實PG回歸 |
+| 故意缺少必要PG suite | 324 | 0 | 3 | 0 | 正確拒絕（exit 1） |
+| 故意加入失敗斷言 | 1 | 1 | 2 | 1 | 正確拒絕（exit 1） |
+
+各列必要release證據仍BLOCKED、complete=false，沒有折算成PASS；全部cleanup=DESTROYED。初次補課回歸發現audit helper轉交URL時漏ownership marker，已修正；冷HOME下PGlite constraint單元接近原5秒預設budget，採通用15秒冷啟動test budget，不改DB pool／交易timeout或測試自己的明示限制。其他有效情境保留原版本不重跑，CI會在最終來源統一重驗。
+
+另：25項Framework／Chromium／清理與遮蔽合約通過；2項真實私人PG／Prisma／raw schema／SIGKILL回歸通過；既有URL guard 32項通過。TypeScript、變更ESLint與whitespace通過。watchdog在回覆ready後才允許啟動PG；篡改紀錄／外部cwd程序不會被清理，graceful SIGTERM及owner SIGKILL均有實測。必要測試缺檔／pending與失敗斷言不會被寬鬆gate吞掉。
+
+相較Claude受審e0caa99，JS/TS源碼（含測試，不含文件／JSON／YAML）+501／-1683，淨減1182行。刪除10個舊runner／adapter／專用案例／測試檔及9個過時配置／文件；regression只留既有suite清單。歷史證據與事件文件移至docs/qa。一般UI不再複製node_modules或啟Next；已核對的安裝以連結重用。
+
+Actions改驗證其實際PR merge tree／dispatch ref並記錄精確SHA，未合併PR，也不冒稱是Hosted Preview head；舊功能分支可直接得到main已有的共用工具。新增raw migration初始化在原seed及Framework共用，沒有第二份DDL定義或新管理者設定。
 
 ## 剩餘界線
 

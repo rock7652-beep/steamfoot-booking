@@ -56,7 +56,17 @@ export async function createOwnedRun(pgBin){
   for(const name of ['home','tmp','socket','app'])mkdirSync(join(path,name),{mode:0o700});
   const record={uid,path,pid:process.pid,start:processStart(process.pid),pgBin:resolve(pgBin),children:[]};storeRecord(record);
   const env=cleanEnvironment(join(path,'home'));env.QA_OWNED_PG_SOCKET=join(path,'socket');
-  const watcher=spawn(process.execPath,[fileURLToPath(import.meta.url),'--watch',path],{env,stdio:['ignore','ignore','ignore','ipc']});watcher.unref();watcher.channel.unref();
+  let watcher;
+  try{
+    watcher=spawn(process.execPath,[fileURLToPath(import.meta.url),'--watch',path],{env,stdio:['ignore','ignore','ignore','ipc']});
+    await new Promise((ok,no)=>{
+      const timer=setTimeout(()=>no(Error('Watchdog unavailable')),5000);
+      watcher.once('error',()=>{clearTimeout(timer);no(Error('Watchdog unavailable'));});
+      watcher.once('exit',()=>{clearTimeout(timer);no(Error('Watchdog exited'));});
+      watcher.once('message',message=>{clearTimeout(timer);message==='ready'?ok():no(Error('Watchdog handshake failed'));});
+    });
+    watcher.unref();watcher.channel.unref();
+  }catch{watcher?.kill();await cleanupOwned(path);throw Error('Owned watchdog unavailable');}
   let interrupted=false;
   const interrupt=()=>{interrupted=true;for(const c of record.children)if(childOwned(record,c))try{process.kill(-c.pid,'SIGTERM');}catch{}};
   process.once('SIGTERM',interrupt);process.once('SIGINT',interrupt);
@@ -78,4 +88,5 @@ export async function createOwnedRun(pgBin){
 if(process.argv[2]==='--watch'&&pathToFileURL(resolve(process.argv[1])).href===import.meta.url){
   process.once('message',()=>process.exit(0));
   process.once('disconnect',async()=>{await cleanupOwned(process.argv[3]);process.exit(0);});
+  if(process.connected)process.send('ready',()=>{});else{await cleanupOwned(process.argv[3]);process.exit(0);}
 }

@@ -12,7 +12,9 @@ npm run qa:acceptance -- --source HEAD --base origin/main --retry /path/to/repor
 - 一般 UI：選取變更的既有測試與同名測試；沒有對應原生業務 fixture 時，UI／RWD及必要裝置證據列 `BLOCKED`，不憑空要求別項功能的 fixture，不啟動 Next 或帳務回歸。
 - 補課：依業務風險擴大四模組既有單元／PG測試，並發現目標來源內的補課／堂數調整測試。沒有PR編號、特定版本或注入功能測試的規則。
 - 帳務、權限、共用服務或schema：擴大跨模組既有回歸；必要可執行測試缺檔、未執行、skip或失敗，CI gate必須不通過。
-- 功能特有的原生業務操作、合成身分／資料、RWD與收據斷言，由原功能PR的既有測試／QA腳本維護。共用 `browser.mjs` 保留原生Email／手機表單／Auth.js provider登入、角色／店家核對與限定範圍的遮罩截圖；不承載業務矩陣或規則。
+- 功能特有的原生業務操作、合成身分／資料、RWD與收據斷言，由原功能PR的既有測試／QA腳本維護。共用 `browser.mjs` 保留本機隔離環境的原生Email／手機表單／Auth.js provider登入、角色／店家核對與限定範圍的遮罩截圖；不承載業務矩陣或規則。
+
+CI checkout並驗證GitHub實際的PR merge tree（dispatch則為該ref），報告記錄其精確SHA；這不會合併PR，也不把它冒稱Preview head。既有功能分支因此可使用main已合併的共用工具，不要求逐支補Framework設定。Hosted／原生頁面證據仍須核對各自精確來源，不能跨SHA折算。
 
 報告只有 `PASS / FAIL / BLOCKED / SKIPPED`；只有明示不適用或保留同版PASS的群組可 `SKIPPED(required=false, reason)`。來源與runner hash不同不能續用retry。報告的PASS數是assertion數，不是業務情境數；Framework合約不代表產品業務已驗。
 

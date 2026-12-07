@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 
-export const modules = ['steam', 'sports', 'music', 'beauty'];
 export const viewports = { desktop: { width: 1366, height: 900 }, ipadLandscape: { width: 1024, height: 768 }, ipadPortrait: { width: 768, height: 1024 }, mobile: { width: 390, height: 844 }, narrowMobile: { width: 360, height: 800 } };
 export class Blocked extends Error {}
 export const fingerprint = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -19,9 +18,6 @@ export function summarize(results) {
   const counts = Object.fromEntries(['PASS','FAIL','BLOCKED','SKIPPED'].map(s => [s,results.filter(r=>r.status===s).length]));
   const known=results.every(r=>['ci','release'].includes(r.gate)),ci=results.filter(r=>r.gate==='ci');
   return {counts,complete:results.length>0&&known&&results.every(acceptable),automationComplete:ci.length>0&&known&&ci.every(acceptable)};
-}
-export function publicFailure(error) {
-  return { status: 'BLOCKED', reason: error instanceof Blocked ? 'NATIVE_PREREQUISITE_UNAVAILABLE' : 'ISOLATED_EXECUTION_UNAVAILABLE' };
 }
 // Raw runner output never escapes. Required pending/todo and missing assertions fail closed.
 export function suiteResults(files, data, code, interrupted = false) {

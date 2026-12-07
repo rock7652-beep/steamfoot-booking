@@ -10,7 +10,7 @@ export function selectScope(paths, availableTests=[]) {
   const financial=code.some(p=>/finance|financial|settlement|payment|refund|cashbook|cash-drawer|teacher-fee|wallet|course-booking|checkout|purchase|charge|inventory|transaction|revenue/.test(p));
   const shared=makeup||financial||code.some(p=>/auth|permission|feature|entitlement|date-utils|proxy\.[jt]s|middleware\.[jt]s|^(prisma|course-prisma|beauty-prisma|supabase)\//.test(p));
   const unclassified=code.some(p=>/^src\/(lib|server)\//.test(p)&&!/(steam|sports|music|beauty|course)/.test(p));
-  const broad=shared||unclassified||code.some(p=>/^src\/(app\/api|__tests__\/helpers)\//.test(p))||code.some(p=>/course/.test(p)&&!ui);
+  const broad=shared||unclassified||code.some(p=>/^package(-lock)?\.json$|^next.config\.|^vercel\.json$/.test(p))||code.some(p=>/^src\/(app\/api|__tests__\/helpers)\//.test(p))||code.some(p=>/course/.test(p)&&!ui);
   const found=allModules.filter(m=>code.some(p=>p.includes(m)));
   const modules=code.length?(broad||!found.length?allModules:found):[];
   const selected=new Set(availableTests.filter(test=>code.includes(test)||code.some(file=>basename(test).replace(/\.test\.[cm]?[jt]sx?$/,'')===basename(file).replace(/\.[cm]?[jt]sx?$/,''))));

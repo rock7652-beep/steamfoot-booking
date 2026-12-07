@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {selectScope} from './scope.mjs';
 import {summarize} from './core.mjs';
-import {disposable,cleanEnvironment} from './disposable.mjs';
+import {disposable} from './disposable.mjs';
+import {cleanEnvironment} from './owned-run.mjs';
 const available=['src/__tests__/banner.test.tsx','src/__tests__/course-student-makeup.test.ts','src/__tests__/course-student-makeup.pg.test.ts'];
 for(const [name,path,pg]of [['ordinary UI','src/components/banner.tsx',false],['makeup','src/server/services/course-student-makeup.ts',true],['financial','src/server/services/financial-transaction.ts',true]])test(name+' selects existing tests without a feature fixture or version pin',()=>{
  const scope=selectScope([path],available);assert.equal(scope.needsDatabase,pg);
@@ -15,6 +16,7 @@ test('documentation/framework changes do not select unrelated business tests',()
  const scope=selectScope(['docs/qa/guide.md','scripts/qa/shared-acceptance/core.mjs'],available);assert.deepEqual(scope.unit,[]);assert.deepEqual(scope.postgres,[]);assert.deepEqual(scope.release,[]);
  assert.equal(selectScope(['src/server/services/unclassified.ts'],[]).uncoveredBusiness,false); // conservative cross-module catalog
  assert.equal(selectScope(['src/app/api/labels/route.ts'],[]).needsDatabase,true);assert.equal(selectScope(['src/app/api/labels/route.ts'],[]).ui,false);
+ assert.equal(selectScope(['package-lock.json'],[]).needsDatabase,true);
  assert.throws(()=>selectScope(['../outside']));
 });
 test('production rejected before source or database resolution',async()=>{

@@ -1,0 +1,258 @@
+{
+  "kind": "framework-gate-regression-not-product-acceptance",
+  "baselineReview": "e0caa99b69fa9aad962f746a68bc0e39e0f86009",
+  "provenance": "Local synthetic source commits; branches unchanged. Unchanged passing scenarios retained; makeup rerun after fixture transport fix. CI also executes all scenarios on the final workflow source.",
+  "scenarios": [
+    {
+      "scenario": "ordinary-ui",
+      "sourceSha": "ede4bcd79d1f6ee809c360bf6a7f81c4f7e7d17d",
+      "runnerSha": "ca071a60a5475ff2f750430bf7e27bc879243463",
+      "runnerCodeHash": "3692374baf25ba3e670f18f8c0df3121503d4c2a03405133585c4a8332dc9d4b",
+      "scope": {
+        "modules": [
+          "steam",
+          "sports",
+          "music",
+          "beauty"
+        ],
+        "risk": "targeted",
+        "unit": [],
+        "postgres": [],
+        "release": [
+          "ui.native-business-rwd",
+          "device.required-browser"
+        ]
+      },
+      "summary": {
+        "counts": {
+          "PASS": 1,
+          "FAIL": 0,
+          "BLOCKED": 2,
+          "SKIPPED": 2
+        },
+        "complete": false,
+        "automationComplete": true
+      },
+      "cleanup": "DESTROYED"
+    },
+    {
+      "scenario": "makeup",
+      "sourceSha": "01a632f17257684a108c6d871c13a95894356c94",
+      "runnerSha": "a36f6f59bd18876612e1aaa3cbc85a6fab06a78c",
+      "runnerCodeHash": "efe4e418dd9dcc40cf0b9a4af3659e85f59abb6e643e51b0ad3730a32c42935a",
+      "scope": {
+        "modules": [
+          "steam",
+          "sports",
+          "music",
+          "beauty"
+        ],
+        "risk": "cross-module",
+        "unit": [
+          "src/__tests__/beauty-access.test.ts",
+          "src/__tests__/beauty-allocation.test.ts",
+          "src/__tests__/beauty-charge-finance.test.ts",
+          "src/__tests__/beauty-customer-finance-read.test.ts",
+          "src/__tests__/course-attendance-correction.test.ts",
+          "src/__tests__/course-monthly-access.test.ts",
+          "src/__tests__/course-monthly-query.test.ts",
+          "src/__tests__/course-monthly-settlement.test.ts",
+          "src/__tests__/course-points-booking.test.ts",
+          "src/__tests__/course-student-makeup.test.ts",
+          "src/__tests__/course-teacher-fee.test.ts",
+          "src/__tests__/customer-booking-permission.test.ts",
+          "src/__tests__/liff-member-booking-makeup-receipt.test.ts",
+          "src/__tests__/music-native-makeup-page.test.ts",
+          "src/__tests__/music-opening-makeup-import-guards.test.ts",
+          "src/__tests__/music-opening-makeup-navigation.test.ts",
+          "src/__tests__/music-opening-makeup-payment-guards.test.ts",
+          "src/__tests__/music-opening-makeup-reader.test.ts",
+          "src/__tests__/music-opening-makeup-schema-local-pg.test.ts",
+          "src/__tests__/music-opening-makeup-service.test.ts",
+          "src/__tests__/music-opening-makeup-ui.test.ts",
+          "src/__tests__/music-opening-makeup.test.ts",
+          "src/__tests__/music-session-adjustment.test.ts",
+          "src/__tests__/music-student-makeup-schedule.test.ts",
+          "src/__tests__/music-student-makeups.test.ts",
+          "src/__tests__/no-show-makeup-credit.test.ts",
+          "src/__tests__/plan-session-adjustment-preview-guard.test.ts",
+          "src/__tests__/plan-session-adjustment-ui.test.ts",
+          "src/__tests__/plan-session-adjustment.test.ts",
+          "src/__tests__/session-adjustment-access.test.ts",
+          "src/__tests__/sports-assigned-makeup.test.ts",
+          "src/__tests__/sports-attendance-correction-action.test.ts",
+          "src/__tests__/sports-attendance-correction-makeup.test.ts",
+          "src/__tests__/staff-permissions-store-scope.test.ts",
+          "src/__tests__/staff-settlement-query.test.ts",
+          "src/__tests__/steam-session-adjustment-access.test.ts",
+          "src/__tests__/student-makeup-status-ui.test.ts",
+          "src/__tests__/wallet-session-correction.test.ts",
+          "src/__tests__/wallet-session-service.test.ts"
+        ],
+        "postgres": [
+          "src/__tests__/course-refund.pg.test.ts",
+          "src/__tests__/course-student-makeup.pg.test.ts",
+          "src/__tests__/finance.pg.integration.test.ts",
+          "src/__tests__/music-opening-makeup-transactions.pg.test.ts",
+          "src/__tests__/plan-session-adjustment.pg.test.ts",
+          "src/__tests__/steam-session-adjustment.pg.test.ts"
+        ],
+        "release": [
+          "business.native-transitions-and-accounting",
+          "permissions.native-roles-and-store-isolation"
+        ]
+      },
+      "summary": {
+        "counts": {
+          "PASS": 627,
+          "FAIL": 0,
+          "BLOCKED": 2,
+          "SKIPPED": 0
+        },
+        "complete": false,
+        "automationComplete": true
+      },
+      "cleanup": "DESTROYED"
+    },
+    {
+      "scenario": "financial",
+      "sourceSha": "b42b6e2b1e71b44608f4408e908d531831a5cb6f",
+      "runnerSha": "ca071a60a5475ff2f750430bf7e27bc879243463",
+      "runnerCodeHash": "3692374baf25ba3e670f18f8c0df3121503d4c2a03405133585c4a8332dc9d4b",
+      "scope": {
+        "modules": [
+          "steam",
+          "sports",
+          "music",
+          "beauty"
+        ],
+        "risk": "cross-module",
+        "unit": [
+          "src/__tests__/beauty-access.test.ts",
+          "src/__tests__/beauty-allocation.test.ts",
+          "src/__tests__/beauty-charge-finance.test.ts",
+          "src/__tests__/beauty-customer-finance-read.test.ts",
+          "src/__tests__/course-monthly-access.test.ts",
+          "src/__tests__/course-monthly-query.test.ts",
+          "src/__tests__/course-monthly-settlement.test.ts",
+          "src/__tests__/course-points-booking.test.ts",
+          "src/__tests__/course-teacher-fee.test.ts",
+          "src/__tests__/customer-booking-permission.test.ts",
+          "src/__tests__/plan-session-adjustment.test.ts",
+          "src/__tests__/staff-permissions-store-scope.test.ts",
+          "src/__tests__/staff-settlement-query.test.ts",
+          "src/__tests__/wallet-session-correction.test.ts",
+          "src/__tests__/wallet-session-service.test.ts"
+        ],
+        "postgres": [
+          "src/__tests__/course-refund.pg.test.ts",
+          "src/__tests__/finance.pg.integration.test.ts",
+          "src/__tests__/plan-session-adjustment.pg.test.ts",
+          "src/__tests__/steam-session-adjustment.pg.test.ts"
+        ],
+        "release": [
+          "finance.native-operation-and-independent-oracle",
+          "permissions.native-roles-and-store-isolation"
+        ]
+      },
+      "summary": {
+        "counts": {
+          "PASS": 327,
+          "FAIL": 0,
+          "BLOCKED": 2,
+          "SKIPPED": 0
+        },
+        "complete": false,
+        "automationComplete": true
+      },
+      "cleanup": "DESTROYED"
+    },
+    {
+      "scenario": "missing-required-suite",
+      "sourceSha": "c9d4a2f15afad1e663930e07b6943f014f7c9195",
+      "runnerSha": "ca071a60a5475ff2f750430bf7e27bc879243463",
+      "runnerCodeHash": "3692374baf25ba3e670f18f8c0df3121503d4c2a03405133585c4a8332dc9d4b",
+      "scope": {
+        "modules": [
+          "steam",
+          "sports",
+          "music",
+          "beauty"
+        ],
+        "risk": "cross-module",
+        "unit": [
+          "src/__tests__/beauty-access.test.ts",
+          "src/__tests__/beauty-allocation.test.ts",
+          "src/__tests__/beauty-charge-finance.test.ts",
+          "src/__tests__/beauty-customer-finance-read.test.ts",
+          "src/__tests__/course-monthly-access.test.ts",
+          "src/__tests__/course-monthly-query.test.ts",
+          "src/__tests__/course-monthly-settlement.test.ts",
+          "src/__tests__/course-points-booking.test.ts",
+          "src/__tests__/course-teacher-fee.test.ts",
+          "src/__tests__/customer-booking-permission.test.ts",
+          "src/__tests__/plan-session-adjustment.test.ts",
+          "src/__tests__/staff-permissions-store-scope.test.ts",
+          "src/__tests__/staff-settlement-query.test.ts",
+          "src/__tests__/wallet-session-correction.test.ts",
+          "src/__tests__/wallet-session-service.test.ts"
+        ],
+        "postgres": [
+          "src/__tests__/course-refund.pg.test.ts",
+          "src/__tests__/finance.pg.integration.test.ts",
+          "src/__tests__/plan-session-adjustment.pg.test.ts",
+          "src/__tests__/steam-session-adjustment.pg.test.ts"
+        ],
+        "release": [
+          "finance.native-operation-and-independent-oracle",
+          "permissions.native-roles-and-store-isolation"
+        ]
+      },
+      "summary": {
+        "counts": {
+          "PASS": 324,
+          "FAIL": 0,
+          "BLOCKED": 3,
+          "SKIPPED": 0
+        },
+        "complete": false,
+        "automationComplete": false
+      },
+      "cleanup": "DESTROYED"
+    },
+    {
+      "scenario": "failed-assertion",
+      "sourceSha": "1b535f3e34fb9474f276be1add05edb7ca73c90d",
+      "runnerSha": "ca071a60a5475ff2f750430bf7e27bc879243463",
+      "runnerCodeHash": "3692374baf25ba3e670f18f8c0df3121503d4c2a03405133585c4a8332dc9d4b",
+      "scope": {
+        "modules": [
+          "steam",
+          "sports",
+          "music",
+          "beauty"
+        ],
+        "risk": "targeted",
+        "unit": [
+          "src/__tests__/qa-gate-negative.test.ts"
+        ],
+        "postgres": [],
+        "release": [
+          "ui.native-business-rwd",
+          "device.required-browser"
+        ]
+      },
+      "summary": {
+        "counts": {
+          "PASS": 1,
+          "FAIL": 1,
+          "BLOCKED": 2,
+          "SKIPPED": 1
+        },
+        "complete": false,
+        "automationComplete": false
+      },
+      "cleanup": "DESTROYED"
+    }
+  ]
+}
