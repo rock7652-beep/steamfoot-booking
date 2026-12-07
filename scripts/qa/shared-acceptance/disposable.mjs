@@ -211,7 +211,7 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     const appEnv = { ...Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith('QA_'))), NODE_ENV: 'development', SPORTS_LIVE_FLOW_QA: '1', AUTH_URL: 'http://localhost:3107', NEXTAUTH_URL: 'http://localhost:3107', AUTH_TRUST_HOST: 'true', AUTH_SECRET: randomBytes(32).toString('hex'), BEAUTY_MODULE_ENABLED: '1', BEAUTY_NOTIFICATIONS_ENABLED: '0' };
     // No passwords, providers' credentials, delivery workers or inherited platform bindings.
     report.phase = 'native-app-startup';
-    app = spawn(process.execPath, [join(root, 'node_modules/next/dist/bin/next'), 'dev', '--webpack', '--hostname', 'localhost', '--port', '3107'], { cwd: appRoot, env: appEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); children.add(app);
+    app = spawn(process.execPath, [join(root, 'node_modules/next/dist/bin/next'), 'dev', '--hostname', 'localhost', '--port', '3107'], { cwd: appRoot, env: appEnv, stdio: ['ignore', 'pipe', 'pipe'], detached: true }); children.add(app);
     report.appDiagnostics = [];
     const diagnose = chunk => {
       for (const code of String(chunk).match(/P[0-9]{4}|42P01|42703|QA_EGRESS_DENIED|MODULE_NOT_FOUND|ERR_[A-Z_]+|EADDRINUSE|ENOTFOUND|EACCES|EPERM|Cannot find module|Cannot find package|Failed to load|SyntaxError|Invalid|Ready|Starting|Error|webpack/g) ?? []) if (!report.appDiagnostics.includes(code)) report.appDiagnostics.push(code);
