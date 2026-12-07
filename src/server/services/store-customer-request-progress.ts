@@ -60,10 +60,11 @@ export function requestProgress(request: ProgressRequest, records: MemberRecord[
   const since = requestNeedStatedAt(request).getTime();
   const used = new Set<MemberRecord>();
   // Alternatives (same choice label) form one need: each is tried on the same records, the best one stands for the
-  // group and only its records are taken (one alternative never uses up the record of another).
+  // group and only its records are taken (one alternative never uses up the record of another). An alternative that
+  // cannot be verified outranks one with no record: it may be the one the store did, so the group stays unconfirmed.
   const groups = new Map<string, RequestOperation[]>();
   ops.forEach((op, i) => { const k = op.choice ? `choice:${op.choice}` : `op:${i}`; groups.set(k, [...(groups.get(k) ?? []), op]); });
-  const rank: Record<RequestProgressState, number> = { DONE: 3, PARTIAL: 2, NONE: 1, UNKNOWN: 0 };
+  const rank: Record<RequestProgressState, number> = { DONE: 3, PARTIAL: 2, UNKNOWN: 1, NONE: 0 };
   const chosen = [...groups.values()].map((group) => {
     const tried = group.map((op) => { const own = new Set(used); return { op, own, ...operationProgress(op, records, options, since, own) }; });
     const best = tried.sort((a, b) => rank[b.state] - rank[a.state])[0];

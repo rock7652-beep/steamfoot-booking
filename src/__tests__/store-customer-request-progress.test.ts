@@ -53,6 +53,12 @@ describe("bookings", () => {
     expect(check(either, [booking("2026-12-05", "16:00")]).state).toBe("DONE");
     expect(check(either, [booking("2026-12-05", "18:00")]).state).toBe("PARTIAL");
     expect(check(either, []).state).toBe("NONE");
+    // 「做臉或按摩擇一」: 按摩 is not a listed item, so with no facial booked the need stays unconfirmed, never 「none」.
+    const faceOrMassage = [op({ intent: "BOOK", date: "2026-12-09", time: "14:00", item: "臉部護理", itemText: "做臉", choice: "A" }),
+      op({ intent: "BOOK", date: "2026-12-09", time: "14:00", itemText: "按摩", choice: "A" })];
+    const services: MemberRecord[] = [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "全身精油按摩" }];
+    expect(check(faceOrMassage, [...services, booking("2026-12-09", "14:00", { service: "全身精油按摩" })]).state).toBe("UNKNOWN");
+    expect(check(faceOrMassage, [...services, booking("2026-12-09", "14:00", { service: "臉部護理" })]).state).toBe("DONE");
   });
   it("a named item the AI could not place is unverifiable, never any item", () => {
     expect(check([op({ intent: "BOOK", date: "2026-12-10", time: "15:00", itemText: "空中瑜伽" })],

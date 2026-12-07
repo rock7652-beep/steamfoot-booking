@@ -380,7 +380,8 @@ export async function selectBrandAiAnswer(
       const content = JSON.stringify(
         knowledge
           ? {
-              profile,
+              // The brand lead profile; a store conversation never has one (an all-empty profile is not sent).
+              ...(domain === BRAND_DIALOGUE_DOMAIN || JSON.stringify(profile) !== JSON.stringify(emptyBrandProfile) ? { profile } : {}),
               ...(turnSources.length || !stableSources.length ? { approvedKnowledge: turnSources } : {}),
               ...(evaluation?.recentConversation ? { recentConversation: evaluation.recentConversation } : {}),
               ...(repair ? { repair } : {}),

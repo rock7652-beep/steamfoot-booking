@@ -30,7 +30,7 @@ const HISTORY_MAX = 20;
  * 「標為已讀」 only records that the notice was seen; it never completes a request.
  */
 export type CustomerRequestHistoryEntry =
-  | { at: string; kind?: "update"; summary: string; preferredDate: string | null; people: number | null; operations?: unknown }
+  | { at: string; kind?: "update"; summary: string; preferredDate: string | null; people: number | null }
   | { at: string; kind: "status"; from: CustomerRequestStatus; to: CustomerRequestStatus; by: string; outcome?: CustomerRequestOutcome };
 
 export function appendCustomerRequestHistory(history: unknown, entry: CustomerRequestHistoryEntry) {
@@ -208,10 +208,10 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
           && sameOps(before.operations)) {
           return { id: target.id, updated: false, alreadyRecorded: true, revision: before.revision };
         }
-        // The previous content is kept with the status changes (處理歷程); the status itself is untouched.
+        // The previous content is kept with the status changes (處理歷程); the status itself is untouched. The structured
+        // operations are not copied there: staff read the summary, and the row's operations are always the latest need.
         const history = appendCustomerRequestHistory(before.history,
-          { at: new Date().toISOString(), kind: "update", summary: before.summary, preferredDate: before.preferredDate, people: before.people,
-            ...(before.operations != null ? { operations: before.operations } : {}) });
+          { at: new Date().toISOString(), kind: "update", summary: before.summary, preferredDate: before.preferredDate, people: before.people });
         const row = await tx.storeCustomerRequest.update({ where: { id: target.id },
           // A requester who became a verified member since (same LINE, now linked) is attached to the same need.
           data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 }, operations: operations ?? Prisma.DbNull,

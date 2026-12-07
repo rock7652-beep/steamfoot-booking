@@ -309,9 +309,10 @@ export async function handleStoreAiLineText(input: {
     description: "記錄需要門市人員決定、超出你權限或無法確認的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。不要用於寒暄、感謝、看不出具體需求（先詢問）、可依資料回答的資訊（含公開方案與公告優惠；已回答的不為「還有其他嗎」「是否仍有效」或資料沒有的部分另外記錄，除非顧客要門市回覆）。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
-        category: { type: "string", enum: categories, description: "依序為活動報名／優惠詢問（個人或例外）／特殊需求／退費或客訴／其他" },
+        // The categories are named in the tool description; the codes say which is which.
+        category: { type: "string", enum: categories },
         summary: { type: "string", maxLength: 200, description: "給門市的一句話摘要，含顧客說的關鍵細節（活動名稱、日期、時間），不加入顧客沒說的內容" },
-        updatesRequestId: { type: ["string", "null"], description: "原需求的 requestId；新需求 null" },
+        updatesRequestId: { type: ["string", "null"] },
         // AI Native M3: the model states what was asked (the request's date and head count come from it); the system
         // checks it against records, never the summary.
         operations: requestOperationsParameter(),

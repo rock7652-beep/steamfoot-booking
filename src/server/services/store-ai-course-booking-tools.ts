@@ -45,7 +45,8 @@ export function storeAiCourseBookingTools(input: {
   if (!userId) return [];
   const tools: AiDialogueTool[] = [];
   const afterLookup = caps.own_bookings ? { requires: "get_my_course_bookings" } : {};
-  const confirmParam = { type: "boolean", description: "明確要求 true；只是詢問 false（預覽）" };
+  // What confirm means is stated once, in the dialogue instructions (confirm=true; a question previews with false).
+  const confirmParam = { type: "boolean" };
   const dateTime = { date: { type: "string", description: "YYYY-MM-DD" }, time: { type: "string", description: "HH:mm" } };
   const asMember = <T>(work: () => Promise<T>) => runAsVerifiedChannelCustomer({ userId, customerId: customer.customerId, name: customer.name, storeId, storeSlug }, work);
   const readRule = async (): Promise<Rule> => {
