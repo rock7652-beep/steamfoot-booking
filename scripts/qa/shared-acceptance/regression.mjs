@@ -24,7 +24,7 @@ export function vitestOutcome(data, expectedFiles) {
 }
 export async function regression(group = 'unit', env = process.env, out = 'artifacts/shared-acceptance/regression') {
   if (!suites[group]) throw Error('Unknown fixed suite group');
-  const safeEnv = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'].flatMap(k => env[k] ? [[k, env[k]]] : []));
+  const safeEnv = Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'TZ', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'].flatMap(k => env[k] ? [[k, env[k]]] : []));
   safeEnv.NODE_ENV = 'test';
   if (group === 'postgres') {
     const url = env.QA_FRAMEWORK_PG_URL;
@@ -44,7 +44,7 @@ export async function regression(group = 'unit', env = process.env, out = 'artif
   catch { outcome = { status: 'FAIL', reason: 'SUITE_DID_NOT_PRODUCE_VALID_REPORT' }; }
   finally { rmSync(raw, { force: true }); }
   if (code) outcome.status = 'FAIL';
-  const report = { level: group === 'unit' ? 'native-unit-regression' : 'native-postgresql-regression', sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), results: [{ id: group, required: true, ...outcome }], files: suites[group] };
+  const report = { level: group === 'unit' ? 'native-unit-regression' : 'native-postgresql-regression', sha: execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), runtime: { node: process.version, timeZone: safeEnv.TZ || Intl.DateTimeFormat().resolvedOptions().timeZone }, results: [{ id: group, required: true, ...outcome }], files: suites[group] };
   report.summary = summarize(report.results);
   writeFileSync(resolve(out, group + '.json'), JSON.stringify(report, null, 2) + '\n', { mode: 0o600 });
   return report;

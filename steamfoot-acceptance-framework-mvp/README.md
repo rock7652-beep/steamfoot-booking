@@ -59,6 +59,8 @@ manifest 只提供頁面定位與經審閱的原生預期值，不執行任意 s
 
 PG adapter／原生回歸沿用現有 `resolveBookingConcurrencyTestDatabaseUrl`，只接受明確 loopback、`_test` DB 及安全連線參數；正式 metadata 拒絕。CI 使用 service 自動分配的 host port，避免搶占其他測試的55438。實際應用登入的 local profile 仍沿用原有3107／55438精確限制，沒有放寬產品或 hosted gate。直接載入既有 TS helper 需要 Node24 的原生 type stripping。
 
+回歸wrapper保留明確的 `TZ` 輸入並記錄Node版本及timeZone；不替使用者偷偷切時區。現有財務測試初輪在台北主機有三項差異，在與CI相同的UTC Node／PG環境37項全過。原結果保留於驗證紀錄，不能據此宣稱跨主機時區差異已修復；正式業務日期仍由原有Asia/Taipei共用函式處理。
+
 ## 續跑與產物
 
 `--resume` 先重新驗環境、原生身分與目前收據，只有原 PASS 的 manifest／環境／SHA／fixture revision／runner內容／lockfile／Node版本／caseId／資料hash 全部一致才沿用；FAIL／BLOCKED 重新驗，來源或資料改變則過往 PASS 失效。目前只快取身分及靜態堂數／營收／月結收據案例；RWD、權限、三態、即時計酬、生命週期保守重驗，因為目前收據子集合不能證明它們所有狀態仍相同。MVP 所有案例為只讀，不存在交易失敗後盲目重送。未來接入寫入案例必須先查原 requestKey 的權威狀態，結果未知不得新建第二筆。

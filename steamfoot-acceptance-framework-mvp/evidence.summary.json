@@ -1,0 +1,154 @@
+{
+  "date": "2026-12-07",
+  "applicationBaseSha": "8828f80863634a244b631d89ae3c61cae3d88aab",
+  "implementationSha": "b2ee604e341ad904fd145fe3533ea270b8a187c1",
+  "frameworkContracts": {
+    "PASS": 35,
+    "FAIL": 0,
+    "SKIPPED": 0
+  },
+  "nativePgAdapters": {
+    "PASS": 6,
+    "FAIL": 0,
+    "SKIPPED": 0
+  },
+  "existingUnitRegression": {
+    "PASS": 287,
+    "FAIL": 0,
+    "SKIPPED": 0
+  },
+  "existingPgRegression": {
+    "PASS": 37,
+    "FAIL": 0,
+    "SKIPPED": 0,
+    "environment": "UTC Node and PostgreSQL, matching CI",
+    "earlierTaipeiHostResult": {
+      "PASS": 34,
+      "FAIL": 3,
+      "SKIPPED": 0
+    },
+    "limitation": "Three existing finance assertions differ with runtime timezone; original outcomes retained, no business code or assertions changed"
+  },
+  "nativeIdentityEvidence": [
+    {
+      "runnerSha": "c0b61a0f980d752ea3242276195706b769fe6d79",
+      "fixtureRevision": "identity-05c64ad457",
+      "sha256": "eef38b7fa4b78d04d44dc64e6c065caf7bf37104b426e75134d42ea1abe26905",
+      "summary": {
+        "counts": {
+          "PASS": 8,
+          "FAIL": 0,
+          "BLOCKED": 1,
+          "SKIPPED": 104
+        },
+        "complete": false,
+        "passed": 8
+      },
+      "identities": [
+        {
+          "id": "hq.identity",
+          "status": "PASS",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": null
+        },
+        {
+          "id": "steam.OWNER.identity",
+          "status": "PASS",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": null
+        },
+        {
+          "id": "steam.CUSTOMER.identity",
+          "status": "BLOCKED",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": "NATIVE_LOGIN_PHONE_STATUS"
+        },
+        {
+          "id": "sports.OWNER.identity",
+          "status": "PASS",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": null
+        },
+        {
+          "id": "sports.CUSTOMER.identity",
+          "status": "PASS",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": null
+        },
+        {
+          "id": "music.OWNER.identity",
+          "status": "PASS",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": null
+        },
+        {
+          "id": "music.CUSTOMER.identity",
+          "status": "PASS",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": null
+        },
+        {
+          "id": "beauty.OWNER.identity",
+          "status": "PASS",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": null
+        },
+        {
+          "id": "beauty.CUSTOMER.identity",
+          "status": "PASS",
+          "loginMethod": "email-or-two-step-phone",
+          "reason": null
+        }
+      ]
+    },
+    {
+      "runnerSha": "b2ee604e341ad904fd145fe3533ea270b8a187c1",
+      "fixtureRevision": "identity-50d6b34660",
+      "sha256": "3021bfcd92e25e3105bf38b1dd30e7716c3e324935ffd4e6240f1259ba8c7270",
+      "summary": {
+        "counts": {
+          "PASS": 1,
+          "FAIL": 0,
+          "BLOCKED": 0,
+          "SKIPPED": 112
+        },
+        "complete": false,
+        "passed": 1
+      },
+      "identities": [
+        {
+          "id": "steam.CUSTOMER.identity",
+          "status": "PASS",
+          "loginMethod": "phone-provider",
+          "reason": null
+        }
+      ]
+    }
+  ],
+  "unconfiguredMatrixGuard": {
+    "PASS": 0,
+    "FAIL": 0,
+    "BLOCKED": 113,
+    "SKIPPED": 0
+  },
+  "hostedBusinessAcceptance": {
+    "executed": false,
+    "status": "BLOCKED",
+    "reason": "Protected identity bindings, verified environment evidence and native case baselines unavailable"
+  },
+  "phoneFormUi": "BLOCKED; native phone-provider PASS does not prove phone-form UI",
+  "productionWrites": false,
+  "notificationsSent": false,
+  "deployed": false,
+  "ci": {
+    "sha": "b2ee604e341ad904fd145fe3533ea270b8a187c1",
+    "runId": 47766659902,
+    "url": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/47766659902",
+    "status": "success",
+    "frameworkPass": 41,
+    "existingUnitPass": 287,
+    "existingPgPass": 37,
+    "failed": 0,
+    "skipped": 0
+  }
+}
