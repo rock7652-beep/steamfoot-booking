@@ -145,6 +145,12 @@ describe("purchases and refunds", () => {
     expect(check([cancel, cancel], [gone(1), gone(2)]).state).toBe("DONE");
     // A no-show at the slot is not cancelled: the whole slot is not done.
     expect(check([op({ intent: "CANCEL", date: "2026-12-10", time: "15:00" })], [gone(1), gone(2, false)]).state).toBe("PARTIAL");
+    // A whole slot keeps all its cancellations as evidence (Codex #1712 P2).
+    const whole = check([op({ intent: "CANCEL", date: "2026-12-10", time: "15:00" })], [gone(1), gone(2)]);
+    expect(whole.state).toBe("DONE");
+    expect(whole.executed?.length).toBe(2);
+    // Several bookings with no time stated may be at different times.
+    expect(check([op({ intent: "BOOK", date: "2026-12-10", quantity: 2 })], [one(1), { ...one(2), time: "16:00" } as MemberRecord]).state).toBe("DONE");
     const pay = (amount: number, h: number): MemberRecord => ({ kind: "PURCHASE", name: "鋼琴10堂課卡", amount, at: later(h), unit: "p1" });
     const two = [op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6000 }), op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 3000 })];
     const res = check(two, [pay(6000, 1), pay(3000, 2)]);
@@ -187,6 +193,11 @@ describe("claims, hints and evidence lines", () => {
     expect(claimsBackedByRecords([op({ intent: "BOOK" })], records)).toBe(false);
     expect(claimsBackedByRecords([op({ intent: "REFUND", itemText: "臉部護理" })], records)).toBe(false);
     expect(claimsBackedByRecords([op({ intent: "OTHER" })], records)).toBe(false);
+  });
+  it("a claimed party is one slot: records at other times never add up to it (Codex #1712 P2)", () => {
+    const at = (time: string) => ({ intent: "BOOK" as const, date: "2026-12-10", time, fromDate: null, fromTime: null, people: 1, item: null, amount: null });
+    expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [at("14:00"), at("16:00")])).toBe(false);
+    expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [at("14:00"), at("14:00")])).toBe(true);
   });
   it("a head count is met by the slot's records together, and item words compare without spacing (live M3 cases)", () => {
     const rec = (people: number, item: string | null = "肌力循環") =>

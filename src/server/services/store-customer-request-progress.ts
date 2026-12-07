@@ -179,8 +179,10 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
     // A record without a change time (beauty) counts by its state now; otherwise the cancellation is after the need.
     // Only the cancellations this operation needs: an identical operation keeps the rest (Codex #1712 P2).
     const done: Booking[] = [];
+    // A whole slot (no count or head count stated) keeps all its cancellations (Codex #1712 P2).
+    const bounded = op.people != null || op.quantity != null;
     for (const b of targets.filter((b) => b.cancelled && (b.changedAt === null || after(b.changedAt)))) {
-      if (done.length >= units && (op.people == null || done.reduce((n, d) => n + d.people, 0) >= op.people)) break;
+      if (bounded && done.length >= units && (op.people == null || done.reduce((n, d) => n + d.people, 0) >= op.people)) break;
       done.push(b);
     }
     if (!done.length) return { state: "NONE", executed: [], text: `${md(op.date)}${op.time ? ` ${op.time}` : ""} 的預約尚未取消` };
@@ -211,7 +213,9 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
   const sum = (bs: Booking[]) => bs.reduce((n, b) => n + b.people, 0);
   // Only the bookings this operation needs (its count and head count): an identical operation keeps the rest (Codex #1712 P2).
   const best: Booking[] = [];
-  for (const b of [...slots.values()].sort((a, b) => sum(b) - sum(a))[0]) {
+  // One unit: one slot holds the party. Several units (「兩個時段」) may be at different times (Codex #1712 P2).
+  const ranked = [...slots.values()].sort((a, b) => sum(b) - sum(a));
+  for (const b of units > 1 ? ranked.flat() : ranked[0]) {
     if (best.length >= units && (op.people == null || sum(best) >= op.people)) break;
     best.push(b);
   }

@@ -150,9 +150,12 @@ export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): b
       && (!c.itemText || (e.item != null && same(e.item).includes(same(c.itemText))));
     for (let n = c.quantity ?? 1; n > 0; n--) {
       let people = 0;
+      let slot: ExecutedRecord | null = null;
       do {
-        const k = pool.findIndex(fits);
+        // A party is one slot: records at another date or time never add to its head count (Codex #1712 P2).
+        const k = pool.findIndex((e) => fits(e) && (!slot || (e.date === slot.date && e.time === slot.time)));
         if (k < 0) return false;
+        slot ??= pool[k];
         people += pool[k].people ?? 0;
         pool.splice(k, 1);
       } while (c.people != null && people < c.people);
