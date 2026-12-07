@@ -17,6 +17,9 @@ const guard = join(root, 'scripts/qa/shared-acceptance/loopback-only.cjs');
 export function cleanEnvironment(source = process.env) {
   return Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'LD_LIBRARY_PATH', 'SSL_CERT_FILE', 'NODE_EXTRA_CA_CERTS'].flatMap(k => source[k] ? [[k, source[k]]] : []));
 }
+export function retryNeeds(group, groups) {
+  return !groups || groups.has(group) || (group === 'makeup-native-flow' && groups.has('native-ui'));
+}
 function git(...args) { return execFileSync('git', args, { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); }
 async function freePort(port) {
   const server = createServer();
@@ -39,7 +42,8 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
   const reportPath = join(out, 'report.json');
   const report = { version: 2, sourceSha: sha, runnerSha: git('rev-parse', 'HEAD'), runnerCodeHash, baseSha, scope, runtime: { node: process.version, hostTimeZone: 'UTC', browserTimeZone: 'Asia/Taipei' }, startedAt: new Date().toISOString(), results: [], cleanup: 'PENDING', credentialsPersisted: false, managerConfigurationRequired: false };
   const retryIds = previous ? new Set(previous.results.filter(r => r.status !== 'PASS' && r.required !== false).map(r => r.group)) : null;
-  const wanted = group => !retryIds || retryIds.has(group);
+  const wanted = group => retryNeeds(group, retryIds);
+  if (retryIds) report.retry = { groups: [...retryIds], freshEnvironment: true, previousPassesCounted: false };
   const add = (id, group, status, extra = {}) => report.results.push({ id, group, status, required: true, ...extra });
   const save = () => {
     report.summary = summarize(report.results);
@@ -227,12 +231,15 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     browser = await chromium.launch({ headless: true, env: cleanEnvironment(), executablePath: chromiumPath, args: ['--disable-dev-shm-usage'] });
     for (const identity of identities) {
       if (interrupted) throw Error('Interrupted');
+      if (!wanted('identity') && !(wanted('native-ui') && identity.key === 'music-customer')) {
+        add('identity.' + identity.key, 'identity', 'SKIPPED', { required: false, reason: 'PRIOR_PASS_NOT_REQUESTED_NO_SESSION_REUSED' }); continue;
+      }
       let active;
       try {
         active = await nativeLogin(browser, { target: { origin: appEnv.AUTH_URL, profile: 'local' } }, identity, { ...passwords, QA_LOGIN_TIMEOUT_MS: '180000' });
         await verifySession(active.page, identity);
         add('identity.' + identity.key, 'identity', 'PASS', { level: 'native-login', method: identity.login.kind });
-        if (flow && scope.ui && identity.key === 'music-customer') {
+        if (flow && scope.ui && wanted('native-ui') && identity.key === 'music-customer') {
           let uiPhase = 'readiness';
           let httpStatus;
           try {
@@ -255,6 +262,7 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
       finally { await active?.context.close(); save(); }
     }
     for (const key of Object.keys(passwords)) delete passwords[key];
+    if (scope.ui && wanted('native-ui') && !flow) add('ui.native-music-plan', 'native-ui', 'BLOCKED', { reason: 'NATIVE_BUSINESS_FIXTURE_REQUIRED' });
     if (scope.ui && existsSync(join(appRoot, 'scripts/qa/plan-grid-makeup-browser.mjs'))) {
       const uiOut = join(privateRoot, 'rwd');
       const code = await command(process.execPath, ['scripts/qa/plan-grid-makeup-browser.mjs'], { env: { ...env, QA_OUTPUT: uiOut } });

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { selectScope } from './scope.mjs';
-import { cleanEnvironment, disposable } from './disposable.mjs';
+import { cleanEnvironment, disposable, retryNeeds } from './disposable.mjs';
 import { summarize } from './core.mjs';
 
 test('documentation avoids business work; shared makeup and finance conservatively cover four modules', () => {
@@ -22,6 +22,13 @@ test('production is rejected before source, process, fixture or database work', 
   process.env.NODE_ENV = 'production';
   try { await assert.rejects(disposable({ source: 'must-not-resolve' }), /Production execution forbidden/); }
   finally { if (previous === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = previous; }
+});
+test('a failed native page retry recreates native business state instead of losing the failed case', () => {
+  const groups = new Set(['native-ui', 'release-evidence']);
+  assert.equal(retryNeeds('makeup-native-flow', groups), true);
+  assert.equal(retryNeeds('native-ui', groups), true);
+  assert.equal(retryNeeds('unit', groups), false);
+  assert.equal(retryNeeds('identity', groups), false);
 });
 test('scoped completion never promotes missing or skipped required evidence to PASS', () => {
   assert.equal(summarize([{ status: 'PASS', required: true }, { status: 'SKIPPED', required: false, reason: 'OUTSIDE_DECLARED_SCOPE' }]).complete, true);
