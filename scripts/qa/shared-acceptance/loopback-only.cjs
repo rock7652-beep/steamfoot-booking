@@ -7,10 +7,13 @@ const tls = require('node:tls');
 const dgram = require('node:dgram');
 const allowed = host => ['localhost', '127.0.0.1', '::1', '[::1]'].includes(host);
 function deny() { const error = new Error('QA_EGRESS_DENIED'); error.code = 'QA_EGRESS_DENIED'; throw error; }
+const {isOwnedTestSocket}=require('../../../src/__tests__/helpers/owned-test-socket.mjs');
+const path=require('node:path');
+const privateSocket=value=>value===path.join(process.env.QA_OWNED_PG_SOCKET||'/forbidden','.s.PGSQL.5432')&&isOwnedTestSocket(path.dirname(value),process.env.QA_OWNED_PG_SOCKET);
 const connect = net.Socket.prototype.connect;
 net.Socket.prototype.connect = function (...args) {
   const normalized = Array.isArray(args[0]) ? args[0][0] : net._normalizeArgs(args)[0];
-  if (normalized.path || !allowed(normalized.host || 'localhost')) deny();
+  if (normalized.path ? !privateSocket(normalized.path) : !allowed(normalized.host || 'localhost')) deny();
   return connect.apply(this, args);
 };
 const secureConnect = tls.connect;

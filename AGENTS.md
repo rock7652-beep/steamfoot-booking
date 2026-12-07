@@ -21,7 +21,6 @@ This version has breaking changes — APIs, conventions, and file structure may 
 僅載入本次相關 Skill。即使執行器未自動列出 repo Skills，也可由以上路徑讀取；不能據此宣稱使用者桌面已同步或安裝。
 Skill 不增加 push、合併、部署、正式資料寫入或外發權限；既有通知停發不得自行恢復。涉及 Cloudflare 時按本次實際依賴核實必要性，不一律略過或一律阻擋；受阻只暫停依賴部分，且不得換路繞過權限拒絕。
 
-CI產物／受保護連線相關Git／GitHub CLI須經 `scripts/qa/shared-acceptance/safe-cli.mjs` 輸出邊界；失敗不直出原始stderr，避免短效下載簽名進入聊天或日誌。只查必要metadata，不因遮蔽工具而增加讀密鑰權限；403不換路重試。共享PR／Actions原始入口，不共享簽名下載URL。
 
 ## 蒸管家 AI 任務入口與授權
 
@@ -52,6 +51,9 @@ Development & Release Framework（2026-12-02 使用者確認）。目標：降�
    - 卡住的事項
    - 需要你做的事
    - 下一步（依[任務回覆原則](#任務回覆原則)只列最重要的一項，寫明負責者）
+
+相關功能 PR 依 [Automated QA Framework](steamfoot-acceptance-framework-mvp/README.md) 選案，預設拋棄式隔離環境；附同來源的四態報告與必要角色／帳務／UI／HQ／RWD、Hosted及真機未驗範圍。CI通過不代表release證據通過；不新增正式登入捷徑、測試交易／通知或管理者帳號設定。
+受保護Git／GitHub CLI輸出經 `scripts/qa/shared-acceptance/safe-cli.mjs` 遮蔽；403不換路重試，僅分享PR／Actions原始入口。
 
 ### 正式發布流程（2026-12-05 使用者確認）
 
@@ -119,8 +121,6 @@ Development & Release Framework（2026-12-02 使用者確認）。目標：降�
 
 ## 全站 RWD 預設要求
 
-- 相關功能 PR 必須依 [Automated QA Framework](steamfoot-acceptance-framework-mvp/README.md) 選擇受影響模組／真實角色／RWD／權限與帳務案例，附相同來源版本的四態報告及未驗範圍。沿用既有 Playwright／PostgreSQL／原生登入；不得加入產品登入捷徑、正式測試交易或通知。必要 FAIL／BLOCKED／SKIPPED 均不得當成 PASS。Framework 自身測試、原生服務回歸、隔離登入後業務驗收及真機證據分開記錄；測試 runner 不能取代既有 CI 或發布授權。
-- 日常驗收以執行器自建並銷毀的隔離 PG／合成身分為預設，自動依變更選案；共用或高風險功能擴大跨模組。Hosted 僅補驗必要平台事實，不強制所有例行 PR 跑113案，不要求管理者建立 GitHub Environment 或維護固定測試帳號。UI／Settings、HQ 三態、RWD 與必要真機規範維持。
 
 - 官網、HQ、所有模組後台、顧客／工作前台與 LINE LIFF 的新增或修改 UI，MUST 依 Framework 第 40 節納入 RWD；不需要使用者再次提出。
 - 共用元件按自身可用寬度排列，保留桌機密度、字級、觸控操作及編輯狀態；表格只在區塊內捲動。

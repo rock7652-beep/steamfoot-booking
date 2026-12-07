@@ -1,6 +1,8 @@
+> 歷史證據封存：不是現行設定或最新版本通過證明；現行流程見 [README](../../../steamfoot-acceptance-framework-mvp/README.md)。
+
 # 拋棄式預設與 #1713 首例驗證（2026-12-07）
 
-使用者核准的減法方案已接續原 Draft PR #1714 實作；沒有另開 PR，沒有將 #1713 程式合入 #1714，沒有合併或部署正式站。現行入口為 [README](README.md)，去敏結果為 [summary JSON](simplified-1713.summary.json)。
+使用者核准的減法方案已接續原 Draft PR #1714 實作；沒有另開 PR，沒有將 #1713 程式合入 #1714，沒有合併或部署正式站。現行入口為 [README](../../../steamfoot-acceptance-framework-mvp/README.md)，去敏結果為 [summary JSON](simplified-1713.summary.json)。
 
 ## 已實作與清理
 

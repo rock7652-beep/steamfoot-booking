@@ -29,17 +29,11 @@
 
 ## 測試／驗收
 
-請列出 CI、Preview、手動驗收結果與已知限制。
+依 [Automated QA Framework](../steamfoot-acceptance-framework-mvp/README.md) 列出來源SHA、依影響選案的CI四態報告，以及尚未完成的release證據；後者不可用綠色CI取代。預設自建並銷毀隔離環境，不要求固定帳號或GitHub Environment。
 
-相關功能 PR 依 [Automated QA Framework](../steamfoot-acceptance-framework-mvp/README.md) 補齊：
-
-預設執行拋棄式環境自動選案；不要求管理者建立 GitHub Environment 或維護固定帳號，不強制每次跑滿113案。高風險擴大跨模組，Hosted／真機依實際依賴補驗，既有 CI 與發布門檻維持。
-
-- 受評 SHA／隔離環境／fixture revision：
-- 受影響模組、HQ／店長／會員與 RWD 尺寸：
-- PASS／FAIL／BLOCKED／SKIPPED 數量、報告與失敗截圖：
-- 堂數／非零營收／月結／教師應付與拆帳／權限證據及未驗範圍：
-- 原生認證、隔離資料及通知封鎖證據；必要未驗項目不得折算通過。
+- 自動檢查結果／報告／安全失敗截圖：
+- 必要角色權限、非零原生帳務與獨立預期值（適用時）：
+- Preview／UI／HQ／RWD／Hosted／真機證據及未驗限制：
 
 ## 資料庫變更
 

@@ -1,3 +1,4 @@
+import {isOwnedTestSocket} from "./owned-test-socket.mjs";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1", "[::1]"]);
 
 /**
@@ -26,7 +27,7 @@ export function resolveBookingConcurrencyTestDatabaseUrl(
   }
   // Prisma accepts connection overrides in the query string. A loopback URL
   // must not be able to redirect a destructive disposable-schema test.
-  const allowedOptions = new Set(["schema", "connection_limit", "pool_timeout", "connect_timeout", "sslmode"]);
+  const allowedOptions = new Set(["schema", "connection_limit", "pool_timeout", "connect_timeout", "sslmode", "host"]);
   const seenOptions = new Set<string>();
   if (url.hash) throw new Error("Unsafe booking concurrency test database URL: fragment is forbidden");
   for (const [name, option] of url.searchParams) {
@@ -34,7 +35,8 @@ export function resolveBookingConcurrencyTestDatabaseUrl(
       throw new Error("Unsafe booking concurrency test database URL: connection override or duplicate option");
     }
     seenOptions.add(name);
-    const valid = name === "schema" ? /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(option)
+    const valid = name === "host" ? isOwnedTestSocket(option, env.QA_OWNED_PG_SOCKET)
+      : name === "schema" ? /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(option)
       : name === "sslmode" ? ["disable", "prefer", "require"].includes(option)
       : /^\d{1,5}$/.test(option);
     if (!valid) throw new Error("Unsafe booking concurrency test database URL: invalid connection option");

@@ -9,6 +9,7 @@ on:
       - 'prisma/**'
       - 'course-prisma/**'
       - 'beauty-prisma/**'
+      - 'supabase/**'
       - 'next.config.*'
       - 'vercel.json'
       - 'steamfoot-acceptance-framework-mvp/**'
@@ -24,8 +25,8 @@ jobs:
     timeout-minutes: 30
     env:
       # Schema generation only; the controller still creates and owns the server before use.
-      DATABASE_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
-      DIRECT_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
+      DATABASE_URL: postgresql://postgres@localhost/acceptance_test
+      DIRECT_URL: postgresql://postgres@localhost/acceptance_test
     steps:
       - uses: actions/checkout@v4
         with:
@@ -46,6 +47,13 @@ jobs:
       - name: Existing PostgreSQL tools (no service credentials or Environment)
         run: |
           test -x "$(pg_config --bindir)/initdb"
+      - name: Real private-socket schema and SIGKILL cleanup verification
+        run: npm run qa:test:pg
+      - name: Source-diff gate regressions when the framework changes
+        run: |
+          if git diff --name-only origin/main...HEAD -- scripts/qa/shared-acceptance .github/workflows/qa-framework.yml src/__tests__/helpers | rg -q .; then
+            node --test scripts/qa/shared-acceptance/scenarios.test.mjs
+          fi
       - name: One disposable native acceptance pipeline
         run: npm run qa:acceptance -- --source "${{ github.event.pull_request.head.sha || github.sha }}" --base origin/main
       - uses: actions/upload-artifact@v4
@@ -56,4 +64,6 @@ jobs:
             artifacts/shared-acceptance/disposable/report.json
             artifacts/shared-acceptance/disposable/report.md
             artifacts/shared-acceptance/disposable/*.png
+            artifacts/shared-acceptance/scenarios/**/report.json
+            artifacts/shared-acceptance/scenarios/**/report.md
           retention-days: 7
