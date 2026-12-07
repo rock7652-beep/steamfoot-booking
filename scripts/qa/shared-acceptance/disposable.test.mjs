@@ -44,7 +44,7 @@ test('retry retains only complete, matching, successfully executed group evidenc
  previous.results.push({id:'isolation.egress',group:'preflight',required:true,gate:'ci',status:'PASS'});previous.summary=summarize(previous.results);
  const retain=value=>canRetainGroup(value,'unit',files,identity);
  assert.equal(retain(previous),true);
- for(const value of [null,{}, {...previous,summary:null},{...previous,results:[]},{...previous,results:previous.results.slice(1)}, {...previous,finishedAt:null}, {...previous,cleanup:'BLOCKED'}, {...previous,scope:{unit:files.slice(1)}}])assert.equal(retain(value),false);
+ for(const value of [null,{}, {...previous,summary:null},{...previous,summary:undefined},{...previous,results:[]},{...previous,results:previous.results.slice(1)}, {...previous,finishedAt:null}, {...previous,cleanup:'BLOCKED'}, {...previous,scope:{unit:files.slice(1)}}])assert.equal(retain(value),false);
  for(const field of ['sourceSha','runnerCodeHash','baseSha','version'])assert.equal(retain({...previous,[field]:'changed'}),false);
  for(const status of ['BLOCKED','FAIL','SKIPPED'])assert.equal(retain({...previous,results:[...previous.results,{id:'preflight',group:'preflight',status}]}),false);
  for(const change of [{status:'BLOCKED'},{status:'FAIL'},{status:'SKIPPED',required:false},{required:false},{gate:'release'}])assert.equal(retain({...previous,results:[{...previous.results[0],...change},previous.results[1]]}),false);

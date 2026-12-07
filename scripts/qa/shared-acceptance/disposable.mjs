@@ -13,7 +13,7 @@ const git=(...args)=>execFileSync('git',args,{cwd:root,env:metadataEnv,encoding:
 export function canRetainGroup(previous,group,files,{sourceSha,runnerCodeHash,baseSha}){
   if(!previous||previous.version!==3||previous.sourceSha!==sourceSha||previous.runnerCodeHash!==runnerCodeHash||previous.baseSha!==baseSha||!previous.finishedAt||previous.cleanup!=='DESTROYED')return false;
   if(!Array.isArray(previous.results)||previous.results.some(r=>!r||typeof r.id!=='string'||(r.group==='preflight'&&r.status!=='PASS')))return false;
-  if(fingerprint(summarize(previous.results))!==fingerprint(previous.summary))return false;
+  if(!previous.summary||fingerprint(summarize(previous.results))!==fingerprint(previous.summary))return false;
   const preflight=group==='postgres'?['isolation.egress','isolation.private-postgresql','schema.native-migration-tables']:['isolation.egress'];
   if(!preflight.every(id=>previous.results.some(r=>r.id===id&&r.group==='preflight'&&r.status==='PASS')))return false;
   const priorFiles=previous.scope?.[group],rows=previous.results.filter(r=>r.group===group);
