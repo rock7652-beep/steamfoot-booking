@@ -50,5 +50,43 @@ try{for(const [width,height] of [[1920,1080],[1366,900],[1024,768],[768,1024],[3
  // Keyboard selection remains usable after the state changes.
  const button=page.locator('[data-narrow] button');await button.focus();await page.keyboard.press('Enter');
  assert.match(await page.locator('[data-narrow] [role="status"]').innerText(),/已補課/);
- assert.deepEqual(errors,[]);results.push({width,height,modules:4,slotsUnchanged:true,statesAndDetails:true,narrowContainer:280,errors});await page.close();
+ const groupCases=[
+   ['UNARRANGED'],['SCHEDULED'],['COMPLETED'],
+   ['UNARRANGED','UNARRANGED'],['UNARRANGED','SCHEDULED'],['UNARRANGED','COMPLETED'],
+   ['COMPLETED','SCHEDULED'],['SCHEDULED','SCHEDULED'],['COMPLETED','COMPLETED'],
+   ['COMPLETED','SCHEDULED','UNARRANGED'],['COMPLETED','SCHEDULED','SCHEDULED','UNARRANGED'],
+   ['COMPLETED','COMPLETED','COMPLETED'],['CANCELLED','UNARRANGED'],
+   ['SCHEDULED','UNARRANGED'],['COMPLETED','UNARRANGED'],['NO_SHOW','UNARRANGED'],
+   ['COMPLETED','SCHEDULED','NO_SHOW','UNARRANGED'],
+ ];
+ for(const outcomes of groupCases){
+   await page.evaluate(value=>window.__qaSetGroup(value),outcomes);
+   const completed=outcomes.filter(s=>s==='COMPLETED').length,scheduled=outcomes.filter(s=>s==='SCHEDULED').length;
+   await page.waitForFunction(({total,completed,scheduled})=>{
+     const section=document.querySelector('[data-group="steam"]');
+     return section.querySelectorAll('[data-usage-kind]').length===total&&section.querySelectorAll('[data-makeup-state="COMPLETED"]').length===completed&&section.querySelectorAll('[data-makeup-state="SCHEDULED"]').length===scheduled;
+   },{total:outcomes.length,completed,scheduled});
+   for(const family of ['steam','portal']){
+     const section=page.locator(`[data-group="${family}"]`),slots=section.locator('[data-usage-kind]');
+     assert.equal(await section.locator('[data-lesson-slot]').count(),22);
+     assert.equal(await section.locator('[data-completed="true"]').count(),outcomes.length);
+     for(let i=0;i<outcomes.length;i++){
+       const label=i<completed?'已補課':i<completed+scheduled?'已排補':'未到',button=slots.nth(i).locator('button');
+       assert.equal(await slots.nth(i).textContent(),'07/07'+label);
+       const color=i<completed?'green':'amber';
+       assert.equal(await button.evaluate((el,color)=>{const ref=document.createElement('span');ref.style.backgroundColor=`var(--color-${color}-50)`;document.body.append(ref);const expected=getComputedStyle(ref).backgroundColor;ref.remove();return getComputedStyle(el).backgroundColor===expected;},color),true);
+       assert.ok((await button.boundingBox()).height>=44);
+       await button.click();
+       if(outcomes.length>1){
+         const detail=await section.getByRole('status').innerText();
+         assert.ok(detail.includes(`同筆預約共 ${outcomes.length} 堂 · 已排補 ${scheduled} 堂 · 已補課 ${completed} 堂 · 補課未到 ${outcomes.filter(s=>s==='NO_SHOW').length} 堂 · 未安排 ${outcomes.filter(s=>s==='UNARRANGED'||s==='CANCELLED').length} 堂`));
+         if(completed+scheduled>0)assert.match(detail,/同筆預約補課紀錄：[\s\S]*補課 2026-07-14/);
+       }
+     }
+     assert.doesNotMatch(await section.innerText(),/部分排補|部分已補/);
+   }
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth+1),false);
+   if(outcomes.join(',')==='COMPLETED,SCHEDULED,NO_SHOW,UNARRANGED')await page.screenshot({path:path.join(out,`group-mixed-${width}.png`),fullPage:true});
+ }
+ assert.deepEqual(errors,[]);results.push({width,height,modules:4,groupCases:groupCases.length,groupSurfaces:2,slotsUnchanged:true,statesAndDetails:true,narrowContainer:280,errors});await page.close();
 }writeFileSync(path.join(out,'results.json'),JSON.stringify(results,null,2));console.log(JSON.stringify(results));}finally{await browser.close();}

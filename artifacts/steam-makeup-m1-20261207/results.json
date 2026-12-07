@@ -1,0 +1,80 @@
+{
+  "reviewedBase": "5df53a23e2334984cde92239f99173ab158dc0e2",
+  "reviewComment": "https://github.com/rock7652-beep/steamfoot-booking/pull/1715#issuecomment-7482169182",
+  "scope": "M1 summary only; no grid states/colors/order/links/financial rules changed; P3 deferred",
+  "productSHA256": {
+    "src/lib/steam-makeup-progress.ts": "e32e7e11ae5d12939f6328264e6e8131515b9d6cdcd719021d25758d0ae437e1",
+    "src/lib/plan-usage-progress.ts": "8ebaa8588c00f254c8ed76dc8f3db65cd04ff9987db541a20e26153b959143b8",
+    "src/components/admin/plan-makeup-detail.tsx": "90c1e16e7653cc253dd335d355f2c49b065f07950f86d95865c354797dfdf9b0",
+    "src/lib/wallet-plan-progress.ts": "e2010a2c494ce45d5307a76dd58b2acd56c904bd61523b4de45d8db3c0fd34eb",
+    "src/server/actions/customer-panel-records.ts": "38f6daf4415f554461188331087e28651c49c7ad1bf728c82b9b4eefa2345da7"
+  },
+  "validation": {
+    "regression": {
+      "files": 11,
+      "tests": 270,
+      "result": "PASS"
+    },
+    "postgres": {
+      "files": 2,
+      "tests": 4,
+      "connection_limit": 1,
+      "result": "PASS"
+    },
+    "typescript": "PASS",
+    "eslint": "PASS",
+    "diffCheck": "PASS"
+  },
+  "nativeUI": {
+    "result": "PASS",
+    "roles": [
+      "OWNER",
+      "CUSTOMER"
+    ],
+    "nativeLogins": 2,
+    "cases": [
+      "mixed",
+      "cancel-released",
+      "rebooked",
+      "again-no-show",
+      "all-completed"
+    ],
+    "viewports": [
+      [
+        1366,
+        900
+      ],
+      [
+        1024,
+        768
+      ]
+    ],
+    "checks": 20,
+    "responseMocking": false,
+    "sessionSynthesis": false,
+    "financialSnapshotUnchanged": true,
+    "data": "Disposable loopback only",
+    "appEnvironment": "Existing supported development QA scope; actual Next product routes/auth; not hosted or production build",
+    "fixtureTransitions": "Canonical DB state fixtures, not native cancel/rebooking write-operation proof",
+    "cleanup": "BROWSER_AND_APP_CLOSED; OWNED_PG_CLUSTER_STOPPED_AND_REMOVED; SYNTHETIC_IDENTITIES_DESTROYED"
+  },
+  "componentPreview": {
+    "result": "PASS",
+    "viewports": 6,
+    "casesPerViewport": 17,
+    "surfaces": 2
+  },
+  "hostedPreviewLogin": "BLOCKED_NO_LEGAL_EXISTING_CREDENTIALS; user explicitly accepted disposable native alternative pending Claude judgment",
+  "physicalLine": "NOT_TESTED",
+  "claudeM1FinalReview": "PENDING",
+  "productionWrites": false,
+  "mechanism": "Reuses existing #1713 normal nativeLogin/verifySession adapter and loopback-only preload; per-case fixture adaptation only",
+  "adapterSHA256": {
+    "scripts/qa/shared-acceptance/browser.mjs": "09656a6db98f8aa09aae1ad2a9691fb41a844eac7462fb6f29435a327997001f",
+    "loopback-only.cjs": "1662f40c00dd232f3ec098ff05c397d70be56bd31044ea71c2c75378a366b8a6"
+  },
+  "priorLocalFixtureAttempts": [
+    "TypeScript cast in extracted fixture needed stripping",
+    "Customer fixture stage field corrected to existing customerStage; no product edits"
+  ]
+}

@@ -82,10 +82,10 @@ export async function getCustomerPanelWalletSessions(customerId:string,walletId:
     const corrections=await prisma.auditLog.findMany({where:{storeId:customer.storeId,targetType:'WalletSession',targetId:{in:wallet.sessions.map(s=>s.id)},action:'WALLET_SESSION_CORRECTION'},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{targetId:true,afterJson:true}});
     return {success:true as const,data:wallet.sessions.map(session=>{
       const booking=canReadBookings?session.booking:null;
-      const sourceSlots=booking?wallet.sessions.filter(row=>row.status==='COMPLETED'&&row.booking?.id===booking.id).length:0;
+      const sourceSlots=booking?wallet.sessions.filter(row=>row.status==='COMPLETED'&&row.booking?.id===booking.id).map(row=>row.id).sort((a,b)=>a.localeCompare(b)):[];
       return {...session,
         booking:booking?{bookingDate:booking.bookingDate,slotTime:booking.slotTime,bookingStatus:booking.bookingStatus}:null,
-        makeup:booking?.storeId===customer.storeId&&booking.customerId===customer.id?steamMakeupProgress(booking,sourceSlots):undefined,
+        makeup:session.status==='COMPLETED'&&booking?.storeId===customer.storeId&&booking.customerId===customer.id?steamMakeupProgress(booking,sourceSlots.length,sourceSlots.indexOf(session.id)):undefined,
         corrections:corrections.filter(row=>row.targetId===session.id).flatMap(row=>{const data=row.afterJson as {record?:WalletSessionCorrectionRecord}|null;return data?.record?[data.record]:[];}),
       };
     })};

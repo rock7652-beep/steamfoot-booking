@@ -6,6 +6,7 @@ vi.mock("@/lib/store",()=>({getActiveStoreForRead:async()=>"store-a"}));
 vi.mock("@/lib/manager-visibility",()=>({getStoreFilter:()=>({storeId:"store-a"})}));
 vi.mock("@/lib/store-view-context-server",()=>({resolveStoreViewContextFromCookie:async()=>null,storeIdForViewContext:(id:string)=>id,userForViewContext:(user:unknown)=>user}));
 import {getCustomerPanelRecords,getCustomerPanelWalletSessions} from "@/server/actions/customer-panel-records";
+import {steamDisplayFixture} from './fixtures/steam-makeup-display';
 beforeEach(()=>{vi.clearAllMocks();m.permission.mockResolvedValue({role:"OWNER",staffId:"staff-a"});m.customer.mockResolvedValue({id:"customer-a",storeId:"store-a",user:null});});
 it("rejects the wrong store without reading booking or consumption data",async()=>{
  m.customer.mockResolvedValue(null);expect((await getCustomerPanelRecords("customer-b","consumption")).success).toBe(false);
@@ -72,6 +73,19 @@ const walletRows=()=>[
  {id:'used',sessionNo:1,status:'COMPLETED',reservedAt:null,completedAt:new Date('2026-07-07'),voidedAt:null,voidReason:null,booking:{id:'source',storeId:'store-a',customerId:'customer-a',bookingDate:new Date('2026-07-07'),slotTime:'10:00',bookingStatus:'NO_SHOW',isMakeup:false,people:1,attendedPeople:0,generatedCredits:[{id:'credit',storeId:'store-a',customerId:'customer-a',originalBookingId:'source',isUsed:true,bookingLink:null,usedBooking:{id:'makeup',storeId:'store-a',customerId:'customer-a',bookingDate:new Date('2026-07-14'),slotTime:'10:00',bookingStatus:'COMPLETED',isMakeup:true,people:1,attendedPeople:1}}]}},
  {id:'available',sessionNo:2,status:'AVAILABLE',reservedAt:null,completedAt:null,voidedAt:null,voidReason:null,booking:null},
 ];
+it('wallet detail display shares the stable per-cell count allocation and preserves genuine group sources',async()=>{
+ const {wallet}=steamDisplayFixture(['UNARRANGED','SCHEDULED','COMPLETED']);
+ m.customer.mockResolvedValue({id:wallet.customerId,storeId:wallet.storeId,user:null});
+ m.canReadBookings.mockResolvedValue(true);m.audit.mockResolvedValue([]);
+ m.wallet.mockResolvedValue({sessions:wallet.sessions.map((row,i)=>({...row,sessionNo:i+1,reservedAt:null,voidReason:null})).reverse()});
+ const result=await getCustomerPanelWalletSessions(wallet.customerId,'wallet');
+ expect(result.success).toBe(true);if(!result.success)return;
+ const used=result.data.filter(row=>row.status==='COMPLETED').sort((a,b)=>a.id.localeCompare(b.id));
+ expect(used.map(row=>row.makeup?.state)).toEqual(['COMPLETED','SCHEDULED',undefined]);
+ expect(used.every(row=>JSON.stringify(row.makeup?.records)===JSON.stringify(used[0].makeup?.records))).toBe(true);
+ expect(used[2].makeup?.group).toEqual({total:3,scheduled:1,completed:1,noShow:0,unarranged:1});
+ expect(result.data.filter(row=>row.status==='AVAILABLE').every(row=>row.makeup===undefined)).toBe(true);
+});
 it.each([true,false])('wallet details/void rows remain readable with booking.read=%s, with no unauthorized booking fields',async canRead=>{
  m.permission.mockResolvedValue({role:'MANAGER',staffId:'staff-a'});
  m.canReadBookings.mockResolvedValue(canRead);
