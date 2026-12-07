@@ -74,7 +74,9 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
  * this turn's tool results (`executed:true` only) or the store's executed actions in the system records (H).
  * Another operation's success never backs it.
  */
-type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string> };
+type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>;
+  /** A tool result's own fields (destination and origin kept apart), when it has them; store-action lines have none. */
+  facts?: { to: { dates: Set<string>; times: Set<string> }; from: { dates: Set<string>; times: Set<string> }; people: number | null; values: string[] } };
 /** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
 function targetsIn(text: string) {
   const dates = new Set<string>();
@@ -115,9 +117,12 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
     try { r = JSON.parse(source.text); } catch { continue; }
     if (!r || r.executed !== true) continue;
     const at = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : {});
-    const { dates, times } = targetsIn([r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time]
-      .filter((v) => typeof v === "string").join(" "));
-    evidence.push({ verbs: claims(r), dates, times });
+    const str = (...v: unknown[]) => v.filter((x) => typeof x === "string").join(" ");
+    const { dates, times } = targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time));
+    const people = [r.people, r.moving].find((v) => Number.isInteger(v)) as number | undefined;
+    const values = [r, at(r.to), at(r.from)].flatMap((o) => Object.values(o)).filter((v): v is string => typeof v === "string");
+    evidence.push({ verbs: claims(r), dates, times, facts: { to: targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time)),
+      from: targetsIn(str(at(r.from).date, at(r.from).time)), people: people ?? null, values } });
   }
   // The store's executed actions (H), one line each: 「- time｜系統已執行｜label｜text」.
   const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
@@ -156,12 +161,28 @@ function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string;
   const pool = [...records], evidence = actionEvidence(sources);
   const md = (d: string) => `${Number(d.slice(5, 7))}-${Number(d.slice(8, 10))}`;
   const hm = (t: string) => `${Number(t.slice(0, 2))}:${t.slice(3)}`;
+  // Fallback evidence meets every field the claim states, origin and destination apart, one unit per action
+  // (Codex #1712 P2). A store-action line carries only its kind, date and time: it backs nothing more specific.
+  const norm = (v: string) => v.normalize("NFKC").replace(/\s+/g, "");
+  const fits = (c: RequestOperation, e: ActionEvidence) => {
+    if (!e.verbs.some((v) => CLAIM_INTENTS[v]?.includes(c.intent))) return false;
+    const f = e.facts;
+    const to = f?.to ?? e;
+    if ((c.date && !to.dates.has(md(c.date))) || (c.time && !to.times.has(hm(c.time)))) return false;
+    if ((c.fromDate || c.fromTime || c.people != null || c.item || c.itemText || c.amount != null) && !f) return false;
+    if (!f) return true;
+    return (!c.fromDate || f.from.dates.has(md(c.fromDate))) && (!c.fromTime || f.from.times.has(hm(c.fromTime)))
+      && (c.people == null || f.people === c.people) && c.amount == null
+      && (!c.item || f.values.some((v) => norm(v) === norm(c.item!)))
+      && (!c.itemText || f.values.some((v) => norm(v).includes(norm(c.itemText!))));
+  };
   return claims.every((c) => {
     if (takeClaimRecords(c, pool)) return true;
-    const k = evidence.findIndex((e) => e.verbs.some((v) => CLAIM_INTENTS[v]?.includes(c.intent))
-      && (!c.date || e.dates.has(md(c.date))) && (!c.time || e.times.has(hm(c.time))));
-    if (k < 0) return false;
-    evidence.splice(k, 1);
+    for (let n = c.quantity ?? 1; n > 0; n--) {
+      const k = evidence.findIndex((e) => fits(c, e));
+      if (k < 0) return false;
+      evidence.splice(k, 1);
+    }
     return true;
   });
 }
