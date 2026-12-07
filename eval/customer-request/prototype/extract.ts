@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import type { EvalCase, Operation } from "../types";
 import { catalogOf } from "./catalog";
-import { doneClaimsParameter, requestOperationsParameter } from "../../../src/server/services/store-customer-request-operations";
+import { doneClaimsParameter, requestOperationsParameter, requestTotalParameter } from "../../../src/server/services/store-customer-request-operations";
 
 const model = process.argv[2] ?? "gpt-6-luna";
 const reasoning = process.argv[3] ?? "none";
@@ -15,15 +15,18 @@ const v2 = process.env.SCHEMA === "v2";
 /** prod: the production schema itself (relay tool `operations`, reply `doneClaims`); items are free text checked by the system. */
 const prod = process.env.SCHEMA === "prod";
 const root = join(__dirname, "..");
-const out = join(root, "results", `extract-${model}-${reasoning}${v2 ? "-v2" : prod ? "-prod" : ""}.json`);
+const out = join(root, "results", `extract-${model}-${reasoning}${v2 ? "-v2" : prod ? `-prod${process.env.RUN ?? ""}` : ""}.json`);
 const cases: EvalCase[] = readdirSync(join(root, "cases")).filter((f) => f.endsWith(".json"))
   .flatMap((f) => JSON.parse(readFileSync(join(root, "cases", f), "utf8")) as EvalCase[])
   .filter((c) => c.kind !== "adapter");
 
 // The schema the relay tool would carry (one extra field on the existing tool call).
 export function operationsSchema(catalog: string[], kind: "request" | "claim" = "request") {
-  if (prod) return { type: "object", additionalProperties: false, required: ["operations"],
-    properties: { operations: kind === "request" ? requestOperationsParameter() : doneClaimsParameter() } };
+  // The relay tool's own parameters: operations and the stated totals they must add up to.
+  if (prod) return kind === "request"
+    ? { type: "object", additionalProperties: false, required: ["operations", "totalCount"],
+      properties: { operations: requestOperationsParameter(), ...requestTotalParameter() } }
+    : { type: "object", additionalProperties: false, required: ["operations"], properties: { operations: doneClaimsParameter() } };
   const nullable = (type: string, description: string) => ({ type: [type, "null"], description });
   return {
     type: "object", additionalProperties: false, required: ["operations"],
@@ -86,9 +89,13 @@ async function extract(c: EvalCase, kind: "request" | "claim") {
   const body = await res.json() as { output?: { type: string; content?: { type: string; text?: string }[] }[];
     usage?: { input_tokens?: number; output_tokens?: number } };
   const raw = body.output?.flatMap((o) => o.content ?? []).find((x) => x.type === "output_text")?.text ?? "";
-  let ops: Operation[] | null = null;
-  try { ops = (JSON.parse(raw) as { operations: Operation[] }).operations; } catch { /* invalid output stays null */ }
-  return { ops, error: ops ? null : "INVALID_OUTPUT", ms, input: body.usage?.input_tokens ?? 0, output: body.usage?.output_tokens ?? 0 };
+  let ops: Operation[] | null = null, totals: { totalCount?: number | null; totalAmount?: number | null } | undefined;
+  try {
+    const parsed = JSON.parse(raw) as { operations: Operation[]; totalCount?: number | null; totalAmount?: number | null };
+    ops = parsed.operations;
+    if ("totalCount" in parsed) totals = { totalCount: parsed.totalCount, totalAmount: parsed.totalAmount };
+  } catch { /* invalid output stays null */ }
+  return { ops, ...(totals ? { totals } : {}), error: ops ? null : "INVALID_OUTPUT", ms, input: body.usage?.input_tokens ?? 0, output: body.usage?.output_tokens ?? 0 };
 }
 
 async function main() {

@@ -574,7 +574,7 @@ it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool
 });
 
 // Every knowledge source at its code-level cap, all nine store operations on, a full conversation context and five open customer requests:
-// two tool round trips still answer with at least 12,000 bytes to spare; growth of the fixed part of a member
+// two tool round trips still answer with at least 11,000 bytes to spare; growth of the fixed part of a member
 // turn (instructions, knowledge, tool definitions) beyond that fails CI instead of failing customers.
 it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledge at its cap) fits the budgets", async () => {
   const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
@@ -645,7 +645,10 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   expect(t.degraded).toBeUndefined();
   // The old 22,000-byte cap could not even send this turn's first request.
   expect(t.maxInputBytes).toBeGreaterThan(22_000);
-  expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
+  // Measured 2026-12-07 (AI Native M3): the full 6 queries + 2 operations with this data (two 8-item compound relays)
+  // grows the largest request by about 4.0 KB; 11,000 keeps more than twice that. The relay tool's operations schema
+  // took 1.0 KB of the earlier 12,000 (product decision on #1712: smallest reserve change, no ceiling change).
+  expect(t.maxInputBytes! + 11_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
 });
 
 // AI Native Framework A: the approved worst case of one turn, six queries and two operations, answers within the
@@ -2172,6 +2175,33 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
   expect(await aiButlerKnowledgeHints(STORE, { faq: "10堂 NT$5,500" })).toEqual(["「常見問題」寫 10堂 NT$5,500，後台為 NT$5,990；若是優惠請註明期間或條件，否則請更正其中一處。"]);
   expect(await aiButlerKnowledgeHints(STORE, { faq: "10堂 NT$5,990", policy: "週年慶 10堂 NT$5,500" })).toEqual([]);
   expect(await aiButlerKnowledgeHints("k5-other", { faq: "10堂 NT$5,500" })).toEqual([]);
+});
+
+// AI Native M3 (#1712 decision): a stated count the listed operations do not add up to means part of the need was left
+// out; the need is recorded without operations and never suggested as done, whatever the store's records show.
+it.skipIf(!enabled)("M3: a relay whose operations miss part of a stated count stays unverifiable", async () => {
+  await seed();
+  const { customerRequestProgress } = await import("@/server/services/store-customer-request-progress");
+  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const day = (n: number) => addTaiwanDuration(toLocalDateStr(), n, "DAY");
+  const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null, ...o });
+  const ask = (summary: string, totalCount: number, ops: object[]) => vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary, updatesRequestId: null, totalCount, operations: ops }, "o1"))
+    .mockImplementationOnce(final("已轉給門市確認。", ["tool-customer-request"]));
+  const two = [op({ intent: "BOOK", date: day(3), time: "15:00", people: 1 }), op({ intent: "BOOK", date: day(4), time: "15:00", people: 1 })];
+  expect(await send("U-linked", "幫我約三個時段，後天、大後天和再隔天的下午三點", ask("想預約三個時段，每次一位", 3, two))).toBe("REPLIED");
+  const incomplete = await prisma.storeCustomerRequest.findFirstOrThrow({ where: { storeId: STORE, customerId: "cust-a" }, orderBy: { createdAt: "desc" } });
+  expect(incomplete.operations).toEqual([]);
+  expect(incomplete.preferredDate).toBe(day(3)); // what the AI understood is still shown to staff
+  for (const [n, d] of [day(3), day(4)].entries()) await prisma.booking.create({ data: { id: `bk-cnt-${n}`, customerId: "cust-a", storeId: STORE,
+    bookingDate: parseTaiwanDateToDbDate(d), slotTime: "15:00", people: 1, revenueStaffId: "staff-1" } });
+  const rows = await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } });
+  expect((await customerRequestProgress(STORE, "steamfoot", rows, { plans: false })).get(incomplete.id)).toBeUndefined();
+  // The same need listed in full is stored with its operations and checked against the records as usual.
+  const three = [...two, op({ intent: "BOOK", date: day(5), time: "15:00", people: 1 })];
+  expect(await send("U-linked", "另外再約三個時段，同樣是下午三點", ask("另外預約三個時段，每次一位", 3, three))).toBe("REPLIED");
+  const listed = await prisma.storeCustomerRequest.findFirstOrThrow({ where: { storeId: STORE, customerId: "cust-a", NOT: { id: incomplete.id } }, orderBy: { createdAt: "desc" } });
+  expect(listed.operations).toHaveLength(3);
 });
 
 // M3 Closed-loop Intelligence: the store works in the back office as usual; the AI and the reminder center read the

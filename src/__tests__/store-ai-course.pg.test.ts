@@ -378,9 +378,11 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
   const t = await turnLog();
   expect(t).toMatchObject({ outcome: "ANSWER", requests: 5, failures: [] });
   expect(t.tools!.every((x) => x.ok)).toBe(true);
-  // Headroom under the per-request ceiling. The stable-first layout (AI Core prompt caching) sends the store's knowledge
-  // as its own message, about 40 bytes of extra JSON structure; the request content is otherwise unchanged.
-  expect(t.maxInputBytes! + 11_900).toBeLessThanOrEqual(ceiling);
+  // Headroom under the per-request ceiling for the rest of a turn's tool budget. Measured 2026-12-07 (AI Native M3):
+  // the full 6 queries + 2 operations with this data (two 8-item compound relays) grows the largest request by about
+  // 4.4 KB (music 4.7 KB); 10,500 keeps more than twice that. The relay tool's operations schema took 1.4 KB of the
+  // earlier 11,900 (product decision on #1712: smallest reserve change, no ceiling change).
+  expect(t.maxInputBytes! + 10_500).toBeLessThanOrEqual(ceiling);
   console.info(JSON.stringify({ courseCapacity: { maxInputBytes: t.maxInputBytes, ceiling } }));
 });
 

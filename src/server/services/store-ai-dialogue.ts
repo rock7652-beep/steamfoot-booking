@@ -7,7 +7,7 @@ import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
-import { claimsBackedByRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, OPERATION_INTENTS, parseOperations, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
+import { claimsBackedByRecords, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, OPERATION_INTENTS, parseOperations, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -175,11 +175,19 @@ const CN_COUNT: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 
 function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string; title?: string; text: string }[]) {
   const records = executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "");
   if (claimsBackedByRecords(claims, records)) return true;
-  const evidence = actionEvidence(sources);
+  // One pool for the whole reply (Codex #1712 P1): a record or an executed action backs one claim only, so two
+  // claimed refunds need two refunds whichever evidence backs each.
+  const pool = [...records], evidence = actionEvidence(sources);
   const md = (d: string) => `${Number(d.slice(5, 7))}-${Number(d.slice(8, 10))}`;
   const hm = (t: string) => `${Number(t.slice(0, 2))}:${t.slice(3)}`;
-  return claims.every((c) => claimsBackedByRecords([c], records) || evidence.some((e) =>
-    e.verbs.some((v) => CLAIM_INTENTS[v]?.includes(c.intent)) && (!c.date || e.dates.has(md(c.date))) && (!c.time || e.times.has(hm(c.time)))));
+  return claims.every((c) => {
+    if (takeClaimRecords(c, pool)) return true;
+    const k = evidence.findIndex((e) => e.verbs.some((v) => CLAIM_INTENTS[v]?.includes(c.intent))
+      && (!c.date || e.dates.has(md(c.date))) && (!c.time || e.times.has(hm(c.time))));
+    if (k < 0) return false;
+    evidence.splice(k, 1);
+    return true;
+  });
 }
 
 /**

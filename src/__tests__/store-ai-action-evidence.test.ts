@@ -234,6 +234,12 @@ describe("AI Native M3 declared claims", () => {
     expect(() => say("已為您退款臉部護理10次課卡 NT$3,000。", [{ ...facial, itemText: "臉部護理10次課卡" }], [refunds])).toThrow("OPERATION_CLAIM");
     expect(() => say("已為您退款臉部護理 NT$6,000。", [{ ...facial, amount: 6000 }], [refunds])).toThrow(); // also an unapproved price
   });
+  it("one executed record backs one claim, also when the words match no claim pattern (Codex #1712 P1)", () => {
+    const one = progress([op({ intent: "REFUND", amount: 1500 })], [{ kind: "REFUND", amount: 1500, at: at(1), name: null }]);
+    const claim = op({ intent: "REFUND", amount: 1500 });
+    expect(say("課卡的退款完成了，NT$1,500。", [claim], [one])).not.toBeNull();
+    expect(() => say("課卡的兩筆退款都完成了，每筆 NT$1,500。", [claim, claim], [one])).toThrow("OPERATION_CLAIM");
+  });
   it("a declared completion is checked whatever its wording (「已完成…購買」 matches no claim pattern)", () => {
     const old = progress([op({ intent: "PURCHASE", item: "臉部10次課卡" })], [{ kind: "PURCHASE", name: "臉部10次課卡", amount: 8800, at: at(-1000) }]);
     expect(() => say("已完成臉部10次課卡購買，可以開始預約囉！", [op({ intent: "PURCHASE", item: "臉部10次課卡", itemText: "臉部10次課卡" })], [old]))

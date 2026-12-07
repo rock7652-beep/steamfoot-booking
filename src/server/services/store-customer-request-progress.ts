@@ -116,7 +116,9 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
         && ((!!op.item && !r.name && r.amount === op.amount) || (kind === "PURCHASE" && !!op.item && r.name === op.item && op.amount != null && r.amount < op.amount)));
       // Instalments without a unit id: payments of the named item adding up to the amount are that one purchase.
       const paid = related.reduce((n, r) => n + r.amount, 0);
-      if (kind === "PURCHASE" && op.item && op.amount != null && need === 1 && related.length > 1 && related.every((r) => r.name === op.item) && paid === op.amount) {
+      // Payments of different purchases (distinct unit ids) are never one purchase (Codex #1712 P2).
+      const oneUnit = new Set(related.map((r) => (r.kind === "PURCHASE" ? r.unit ?? null : null))).size === 1;
+      if (kind === "PURCHASE" && op.item && op.amount != null && need === 1 && related.length > 1 && oneUnit && related.every((r) => r.name === op.item) && paid === op.amount) {
         take(related);
         return { state: "DONE", executed: [{ intent: kind, date: null, time: null, fromDate: null, fromTime: null, people: null, item: op.item, amount: paid }],
           text: `已購買${named(op.item)} ${nt(paid)}（分 ${related.length} 筆付款）` };
@@ -185,7 +187,13 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
   const moved = best.some((b) => after(b.movedAt));
   const origin = op.fromDate ? bookings.filter((b) => b.date === op.fromDate && (!op.fromTime || b.time === op.fromTime) && !after(b.createdAt)
     && (!op.item || !b.service || b.service === op.item)) : [];
-  const released = moved || (origin.length > 0 && origin.every((b) => !b.active || b.cancelled));
+  // The requested original must be released (Codex #1712 P2): while a booking is still active at the stated origin, a
+  // different booking moved into the new slot is not this move, unless the move is of part of a party (a head count
+  // stated) and the original booking itself was changed after the need (fewer people stay). With no booking left at
+  // the origin (moved in place, or no origin stated), the move into the new slot is the evidence.
+  const released = origin.length > 0
+    ? origin.every((b) => !b.active || b.cancelled) || (moved && op.people != null && origin.some((b) => after(b.changedAt)))
+    : moved;
   const from = op.fromDate ? { date: op.fromDate, time: op.fromTime } : undefined;
   if (released && enough) return { state: "DONE", executed: best.map((b) => record(b, "RESCHEDULE", from)),
     text: `已改到 ${booked}${from ? `，原 ${md(from.date)}${from.time ? ` ${from.time}` : ""} 已釋出` : ""}` };

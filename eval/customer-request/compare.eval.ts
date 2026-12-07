@@ -7,6 +7,7 @@ import { expect, it, vi } from "vitest";
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 import { parseStoreDialogue, STORE_ACTIONS_SOURCE_ID } from "@/server/services/store-ai-dialogue";
 import { progressActionLines, requestProgress, type MemberRecord } from "@/server/services/store-customer-request-progress";
+import { operationsAccountForTotal, parseOperations } from "@/server/services/store-customer-request-operations";
 import type { EvalCase, EvalRecord, Operation, State } from "./types";
 
 const root = __dirname;
@@ -14,7 +15,10 @@ const cases: EvalCase[] = readdirSync(join(root, "cases")).filter((f) => f.endsW
   .flatMap((f) => JSON.parse(readFileSync(join(root, "cases", f), "utf8")) as EvalCase[]);
 const runs = readdirSync(join(root, "results")).filter((f) => f.startsWith("extract-"))
   .map((f) => ({ name: f.replace(/^extract-|\.json$/g, ""), data: JSON.parse(readFileSync(join(root, "results", f), "utf8")) as
-    Record<string, { ops: Operation[] | null; ms: number; input: number; output: number }> }));
+    Record<string, { ops: Operation[] | null; totals?: { totalCount?: number | null; totalAmount?: number | null }; ms: number; input: number; output: number }> }));
+/** What the relay tool stores: operations that do not add up to the stated totals are not stored (production rule). */
+const stored = (x: { ops: Operation[] | null; totals?: object } | undefined) =>
+  !x?.ops ? undefined : x.totals && !operationsAccountForTotal(parseOperations(x.ops) ?? [], x.totals) ? [] : x.ops;
 
 const toRecord = (r: EvalRecord): MemberRecord => {
   const d = (s: string | null | undefined) => (s ? new Date(s) : s === null ? null : undefined);
@@ -88,8 +92,8 @@ it("scores the AI Native engine against the frozen #1709 engine", () => {
   const gold = rowsFor((c) => c.expected!.ops ?? []);
   report.engineWithGoldOps = { states: bySet(gold),
     mismatches: gold.filter((r) => !fits(r.expected, r.got!)).map((r) => `${r.id} expected ${r.expected} got ${r.got}`) };
-  report.ai = Object.fromEntries(runs.filter((run) => /-prod\d*$/.test(run.name)).map((run) => {
-    const rows = rowsFor((c) => run.data[`${c.id}:request`]?.ops ?? undefined);
+  report.ai = Object.fromEntries(runs.filter((run) => /-prod(\d*|c\d+)$/.test(run.name)).map((run) => {
+    const rows = rowsFor((c) => stored(run.data[`${c.id}:request`]));
     const sem = progress.map((c) => ({ set: c.set, ...semantic(c.expected!.ops ?? [], run.data[`${c.id}:request`]?.ops ?? null) }));
     const calls = Object.values(run.data);
     const ms = calls.map((x) => x.ms).sort((a, b) => a - b);

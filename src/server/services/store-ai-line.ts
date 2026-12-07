@@ -25,7 +25,7 @@ import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
 import { actionsAfter, recentStoreActionsForCustomer, storeActionSources } from "./store-ai-store-actions";
 import { customerRequestProgress, progressActionLines, type RequestProgress } from "./store-customer-request-progress";
-import { parseOperations, requestOperationsParameter } from "./store-customer-request-operations";
+import { operationsAccountForTotal, parseOperations, requestOperationsParameter, requestTotalParameter, type RequestTotal } from "./store-customer-request-operations";
 import { addHeld, conversationContextSources, HELD_RETENTION_MS, keepHeld, minutesSinceSupportEnded, quotedMessageSource,
   type HeldMessage } from "./store-ai-conversation-context";
 import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, linkCustomerRequestsToMember, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
@@ -316,19 +316,22 @@ export async function handleStoreAiLineText(input: {
         // AI Native M3: the model states what was asked (the request's date and head count come from it); the system
         // checks it against records, never the summary.
         operations: requestOperationsParameter(),
+        ...requestTotalParameter(),
       },
-      required: ["category", "summary", "updatesRequestId", "operations"] },
+      required: ["category", "summary", "updatesRequestId", "operations", "totalCount"] },
     sourceId: "tool-customer-request",
     run: async (args) => {
       // An unreadable or unrelated image is not a need for the store: nothing is recorded (C, deterministic).
       if (input.image && (imageKind === "OTHER" || imageKind === "UNREADABLE"))
         return { text: JSON.stringify({ requestRecorded: false, error: "IMAGE_NOT_A_REQUEST", note: "這張圖片不需要轉給門市；請先詢問顧客需要什麼協助" }) };
-      const a = (args ?? {}) as { category?: string; summary?: string; updatesRequestId?: string | null; operations?: unknown };
-      const ops = parseOperations(a.operations) ?? [];
+      const a = (args ?? {}) as { category?: string; summary?: string; updatesRequestId?: string | null; operations?: unknown } & RequestTotal;
+      // Operations that do not add up to the stated count are not stored: the need stays for the store to check.
+      const listed = parseOperations(a.operations) ?? [];
+      const ops = operationsAccountForTotal(listed, a) ? listed : [];
       const out = await relayCustomerRequest({ storeId, storeSlug: store.slug, lineUserId, ...requester,
         category: (categories.includes(a.category as CustomerRequestCategory) ? a.category : "OTHER") as CustomerRequestCategory,
-        summary: String(a.summary ?? ""), preferredDate: ops.find((o) => o.date)?.date ?? null, people: ops.find((o) => o.people)?.people ?? null,
-        updatesRequestId: a.updatesRequestId ?? null, operations: a.operations, database, notify: input.notify });
+        summary: String(a.summary ?? ""), preferredDate: listed.find((o) => o.date)?.date ?? null, people: listed.find((o) => o.people)?.people ?? null,
+        updatesRequestId: a.updatesRequestId ?? null, operations: ops, database, notify: input.notify });
       return { text: JSON.stringify(out.requestRecorded
         ? { ...out, note: out.alreadyRecorded ? "門市已有這筆需求，不重複建立" : "已記錄並轉給門市確認；尚未確認結果，不能承諾" }
         : { ...out, note: out.error === "TOO_MANY_OPEN_REQUESTS" ? "這位顧客已有多筆需求待門市處理，請說明門市會先處理" : "暫時無法記錄，請建議顧客直接聯繫門市" }) };

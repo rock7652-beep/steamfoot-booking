@@ -64,6 +64,36 @@ export function requestOperationsParameter() {
     description: "顧客要門市做的每一項操作，一項一筆（兩種服務、兩筆退款、兩個日期各一筆；擇一的選項用 choice）。各項的件數加起來要等於顧客說的總數；分不出多的是哪個品項時，多出的另列一筆、品項給 null。只填顧客明確說的；系統依此核對後台紀錄，不會自動結案。沒有可核對的操作給空陣列。" };
 }
 
+/**
+ * The total the customer stated for the whole need, beside `operations`: an item left out of the list cannot be
+ * caught by the list itself, so the model states the total once and the system compares. Only a count: a total amount
+ * field made the model move the amount off the item (eval 2026-12-07), which would weaken the record check.
+ */
+export function requestTotalParameter() {
+  return { totalCount: { type: ["integer", "null"], description: "顧客明說的總件數或筆數（「共三筆」填 3；人數不算）；沒說給 null" } };
+}
+export type RequestTotal = { totalCount?: unknown };
+
+/**
+ * Whether the operations add up to the count the customer stated (each operation counts its quantity; alternatives
+ * count once). A stated count they do not account for means part of the need was left out or misread: the need is
+ * then stored without operations and stays unverifiable, never shown as done. No count stated, nothing to compare.
+ */
+export function operationsAccountForTotal(ops: RequestOperation[], total: RequestTotal): boolean {
+  const count = int(total.totalCount, 1, 50);
+  if (count == null) return true;
+  const groups = new Map<string, RequestOperation[]>();
+  ops.forEach((o, i) => { const k = o.choice ? `c:${o.choice}` : `o:${i}`; groups.set(k, [...(groups.get(k) ?? []), o]); });
+  // One alternative stands for its group; alternatives that differ in quantity cannot be counted.
+  let sum = 0;
+  for (const g of groups.values()) {
+    const q = new Set(g.map((o) => o.quantity ?? 1));
+    if (q.size !== 1) return false;
+    sum += [...q][0];
+  }
+  return sum === count;
+}
+
 /** The reply's `doneClaims` (official LINE): what the reply states as already done, one entry per operation. */
 export function doneClaimsParameter() {
   return { type: "array", maxItems: MAX_OPERATIONS, items: operationSchema("claim"),
@@ -106,7 +136,13 @@ const same = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
  */
 export function claimsBackedByRecords(claims: RequestOperation[], evidence: ExecutedRecord[]): boolean {
   const pool = [...evidence];
-  return claims.every((c) => {
+  return claims.every((c) => takeClaimRecords(c, pool));
+}
+
+/** Backs one claim from the pool, removing the records it uses (a record backs one claim only); false if it cannot. */
+export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): boolean {
+  const before = [...pool];
+  const ok = ((): boolean => {
     if (c.intent === "OTHER") return false;
     const fits = (e: ExecutedRecord) => e.intent === c.intent
       && (["date", "time", "fromDate", "fromTime", "amount"] as const).every((k) => c[k] == null || e[k] === c[k])
@@ -123,7 +159,9 @@ export function claimsBackedByRecords(claims: RequestOperation[], evidence: Exec
       if (c.people != null && people !== c.people) return false;
     }
     return true;
-  });
+  })();
+  if (!ok) pool.splice(0, pool.length, ...before); // a claim that cannot be backed uses nothing
+  return ok;
 }
 
 /** Store-action lines carry executed records as JSON after the label (model-readable, checked without parsing words). */

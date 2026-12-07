@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 import { progressActionLines, progressHint, requestProgress, type MemberRecord } from "@/server/services/store-customer-request-progress";
-import { claimsBackedByRecords, executedRecordsIn, parseOperations, type RequestOperation } from "@/server/services/store-customer-request-operations";
+import { claimsBackedByRecords, executedRecordsIn, operationsAccountForTotal, parseOperations, type RequestOperation } from "@/server/services/store-customer-request-operations";
 import type { EvalCase, EvalRecord } from "../../eval/customer-request/types";
 
 // AI Native M3: the AI states what was asked as structured operations; the system checks them against the member's
@@ -18,6 +18,25 @@ const op = (o: Partial<RequestOperation> & Pick<RequestOperation, "intent">): Re
 const check = (operations: unknown, records: MemberRecord[], options: { purchases: boolean; bookings?: boolean } = { purchases: true }) =>
   requestProgress({ summary: "（摘要不被讀取）", createdAt: created, operations }, records, options);
 const refund = (amount: number, name: string | null = null, h = 1): MemberRecord => ({ kind: "REFUND", amount, at: later(h), name } as MemberRecord);
+
+describe("stated count: an operation left out keeps the need unverifiable (shared, any intent)", () => {
+  const face = op({ intent: "REFUND", item: "臉部護理", amount: 3000 }), neck = op({ intent: "REFUND", item: "肩頸按摩", amount: 3000 });
+  it("「共三筆」listed as two is incomplete; the third listed (item unknown) or a quantity accounts for it", () => {
+    expect(operationsAccountForTotal([face, neck], { totalCount: 3 })).toBe(false);
+    expect(operationsAccountForTotal([face, neck, op({ intent: "REFUND", amount: 3000 })], { totalCount: 3 })).toBe(true);
+    expect(operationsAccountForTotal([face, op({ intent: "REFUND", item: "肩頸按摩", amount: 3000, quantity: 2 })], { totalCount: 3 })).toBe(true);
+  });
+  it("the same check for bookings and purchases; alternatives count once; no count stated compares nothing", () => {
+    const either = [op({ intent: "BOOK", date: "2026-12-05", time: "14:00", choice: "A" }), op({ intent: "BOOK", date: "2026-12-05", time: "16:00", choice: "A" })];
+    expect(operationsAccountForTotal(either, { totalCount: 1 })).toBe(true);
+    expect(operationsAccountForTotal([op({ intent: "BOOK", date: "2026-12-05" })], { totalCount: 2 })).toBe(false);
+    expect(operationsAccountForTotal([op({ intent: "PURCHASE", item: "臉部10次", quantity: 3 })], { totalCount: 3 })).toBe(true);
+    expect(operationsAccountForTotal([op({ intent: "PURCHASE", item: "臉部10次" })], { totalCount: null })).toBe(true);
+  });
+  it("an incomplete need is stored without operations and is never shown as done", () => {
+    expect(check([], [refund(3000, "臉部護理"), refund(3000, "肩頸按摩")]).state).toBe("UNKNOWN");
+  });
+});
 
 describe("operations: shape only, nothing guessed", () => {
   it("invalid fields become null, an unknown intent is OTHER, a missing list is a legacy request", () => {
@@ -70,6 +89,12 @@ describe("bookings", () => {
     expect(check(move, [origin, booking("2026-12-12", "16:00")]).state).toBe("PARTIAL");
     expect(check(move, [{ ...origin, active: false, cancelled: true } as MemberRecord, booking("2026-12-12", "16:00")]).state).toBe("DONE");
     expect(check(move, [booking("2026-12-12", "16:00", { createdAt: later(-48), movedAt: later(1) })]).state).toBe("DONE");
+    // Another booking moved into the new slot is not this move while the requested original is still active (Codex #1712 P2).
+    expect(check(move, [origin, booking("2026-12-12", "16:00", { createdAt: later(-48), movedAt: later(1) })]).state).toBe("PARTIAL");
+    // Part of a party moved: the original stays with fewer people, changed after the need.
+    const oneOfThree = [op({ intent: "RESCHEDULE", date: "2026-12-12", time: "16:00", fromDate: "2026-12-10", fromTime: "14:00", people: 1 })];
+    expect(check(oneOfThree, [{ ...origin, people: 2, changedAt: later(1) } as MemberRecord, booking("2026-12-12", "16:00", { movedAt: later(1) })]).state).toBe("DONE");
+    expect(check(oneOfThree, [{ ...origin, people: 3, changedAt: later(-48) } as MemberRecord, booking("2026-12-12", "16:00", { movedAt: later(1) })]).state).toBe("PARTIAL");
   });
   it("a cancellation needs the earlier booking cancelled after the need; own_bookings off reads nothing", () => {
     const cancel = [op({ intent: "CANCEL", date: "2026-12-10", time: "15:00" })];
@@ -110,6 +135,9 @@ describe("purchases and refunds", () => {
     expect(check(card, [pay(3000, 1), pay(3200, 2)]).state).toBe("DONE");
     expect(check(card, [pay(3000, 1)]).state).toBe("PARTIAL");
     expect(check([op({ intent: "PURCHASE", item: "鋼琴10堂課卡", quantity: 2 })], [pay(3000, 1, "p1"), pay(3200, 2, "p1")]).state).toBe("PARTIAL");
+    // Payments of two different purchases are not one purchase of their sum (Codex #1712 P2); one purchase's are.
+    expect(check(card, [pay(3000, 1, "p1"), pay(3200, 2, "p2")]).state).not.toBe("DONE");
+    expect(check(card, [pay(3000, 1, "p1"), pay(3200, 2, "p1")]).state).toBe("DONE");
   });
 });
 
