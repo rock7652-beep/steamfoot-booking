@@ -1,10 +1,12 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { getUserProfile } from "@/lib/line";
 import { recordDigitalManagerNotice } from "./digital-manager-notices";
 import { recordOperationAudit } from "./operation-audit";
 import { storeOperationModule } from "./store-operation-module";
+import { parseOperations } from "./store-customer-request-operations";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 
 /**
@@ -28,7 +30,7 @@ const HISTORY_MAX = 20;
  * 「標為已讀」 only records that the notice was seen; it never completes a request.
  */
 export type CustomerRequestHistoryEntry =
-  | { at: string; kind?: "update"; summary: string; preferredDate: string | null; people: number | null }
+  | { at: string; kind?: "update"; summary: string; preferredDate: string | null; people: number | null; operations?: unknown }
   | { at: string; kind: "status"; from: CustomerRequestStatus; to: CustomerRequestStatus; by: string; outcome?: CustomerRequestOutcome };
 
 export function appendCustomerRequestHistory(history: unknown, entry: CustomerRequestHistoryEntry) {
@@ -51,6 +53,8 @@ export type OpenCustomerRequest = {
   status: Exclude<CustomerRequestStatus, "DONE">; createdAt: Date;
   /** Earlier versions of the need (M3: a revision restates it, so progress counts from then, Codex P2). */
   history?: unknown;
+  /** AI Native M3: the structured operations the relay tool recorded (null for older requests). */
+  operations?: unknown;
 };
 
 /**
@@ -61,7 +65,7 @@ export async function listOpenCustomerRequests(
   storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<OpenCustomerRequest[]> {
   return database.$queryRaw<OpenCustomerRequest[]>`
-    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt", r.history
+    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt", r.history, r.operations
     FROM public."StoreCustomerRequest" r
     WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND r.status<>'DONE'
     ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
@@ -142,6 +146,8 @@ export type RelayCustomerRequestInput = {
   lineUserId?: string;
   member?: { customerId: string; userId: string | null; name: string } | null;
   category: CustomerRequestCategory; summary: string; preferredDate?: string | null; people?: number | null;
+  /** AI Native M3: what was asked, as structured operations (validated here; never parsed from the summary). */
+  operations?: unknown;
   /** Set by the AI when the customer adds to or changes a need the store already has. */
   updatesRequestId?: string | null;
   /** System only (never the AI tool): a member's login confirmation, kept apart from customer needs. */
@@ -179,6 +185,8 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
     return { requestRecorded: false, error: "INVALID_REQUEST" };
   }
   const needKey = customerRequestNeedKey(category, summary, preferredDate);
+  const operations = parseOperations(input.operations);
+  const sameOps = (before: unknown) => JSON.stringify(parseOperations(before)) === JSON.stringify(operations);
   try {
     // Display name lookup is outside the transaction (a slow LINE call never holds the lock).
     const displayName = input.updatesRequestId ? null : await displayNameFor(input);
@@ -195,16 +203,18 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
         if (!locked || locked.status === "DONE") { open = open.filter((r) => r.id !== target!.id); target = undefined; }
       }
       if (target) {
-        const before = await tx.storeCustomerRequest.findUniqueOrThrow({ where: { id: target.id }, select: { summary: true, preferredDate: true, people: true, revision: true, history: true, category: true, customerId: true } });
-        if (before.summary === summary && before.preferredDate === preferredDate && before.people === people && before.category === category) {
+        const before = await tx.storeCustomerRequest.findUniqueOrThrow({ where: { id: target.id }, select: { summary: true, preferredDate: true, people: true, revision: true, history: true, category: true, customerId: true, operations: true } });
+        if (before.summary === summary && before.preferredDate === preferredDate && before.people === people && before.category === category
+          && sameOps(before.operations)) {
           return { id: target.id, updated: false, alreadyRecorded: true, revision: before.revision };
         }
         // The previous content is kept with the status changes (處理歷程); the status itself is untouched.
         const history = appendCustomerRequestHistory(before.history,
-          { at: new Date().toISOString(), kind: "update", summary: before.summary, preferredDate: before.preferredDate, people: before.people });
+          { at: new Date().toISOString(), kind: "update", summary: before.summary, preferredDate: before.preferredDate, people: before.people,
+            ...(before.operations != null ? { operations: before.operations } : {}) });
         const row = await tx.storeCustomerRequest.update({ where: { id: target.id },
           // A requester who became a verified member since (same LINE, now linked) is attached to the same need.
-          data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 },
+          data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 }, operations: operations ?? Prisma.DbNull,
             ...(!before.customerId && input.member ? { customerId: input.member.customerId } : {}) }, select: { revision: true } });
         // The same reminder item comes back to the top as unread; the request keeps its status (待處理 or 處理中).
         await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "publishedAt"=now(),"readAt"=NULL,"readById"=NULL,"readByName"=NULL,revision=revision+1,"updatedAt"=now()
@@ -220,7 +230,7 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
       const id = randomUUID();
       await tx.storeCustomerRequest.create({ data: {
         id, storeId, requesterKey, customerId: input.member?.customerId ?? null, displayName,
-        category, summary, preferredDate, people, needKey,
+        category, summary, preferredDate, people, needKey, ...(operations ? { operations } : {}),
       } });
       await recordDigitalManagerNotice(tx, { storeId, eventKey: customerRequestEventKey(id), eventType: "CUSTOMER_REQUEST", targetId: id });
       return { id, updated: false, alreadyRecorded: false, revision: 0 };

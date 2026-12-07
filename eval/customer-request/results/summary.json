@@ -1,13 +1,13 @@
 {
- "cases": 363,
+ "cases": 411,
  "byKind": {
-  "progress": 255,
-  "reply": 91,
+  "progress": 295,
+  "reply": 99,
   "adapter": 17
  },
  "bySet": {
   "codex": 299,
-  "holdout": 64
+  "holdout": 112
  },
  "byPrimary": {
   "codex:FACT": 44,
@@ -15,11 +15,11 @@
   "codex:COMPOUND": 89,
   "codex:SEMANTIC": 78,
   "codex:PERMISSION": 5,
-  "holdout:SEMANTIC": 25,
-  "holdout:FACT": 18,
-  "holdout:PERMISSION": 4,
-  "holdout:COMPOUND": 9,
-  "holdout:REPLY": 8
+  "holdout:SEMANTIC": 51,
+  "holdout:FACT": 22,
+  "holdout:PERMISSION": 7,
+  "holdout:COMPOUND": 16,
+  "holdout:REPLY": 16
  },
  "byCategory": {
   "codex:FACT": 117,
@@ -27,13 +27,1161 @@
   "codex:PERMISSION": 9,
   "codex:SEMANTIC": 173,
   "codex:COMPOUND": 141,
-  "holdout:SEMANTIC": 37,
-  "holdout:FACT": 38,
-  "holdout:PERMISSION": 7,
-  "holdout:COMPOUND": 9,
-  "holdout:REPLY": 8
+  "holdout:SEMANTIC": 72,
+  "holdout:FACT": 70,
+  "holdout:PERMISSION": 10,
+  "holdout:COMPOUND": 22,
+  "holdout:REPLY": 16
  },
- "current": {
+ "engineWithGoldOps": {
+  "states": {
+   "codex": {
+    "n": 282,
+    "accuracy": 99.6,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout": {
+    "n": 112,
+    "accuracy": 94.6,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 6.3,
+    "missedDoneN": 3
+   },
+   "codex:SEMANTIC": {
+    "n": 173,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout:SEMANTIC": {
+    "n": 72,
+    "accuracy": 91.7,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 8.1,
+    "missedDoneN": 3
+   },
+   "codex:FACT": {
+    "n": 102,
+    "accuracy": 99,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout:FACT": {
+    "n": 70,
+    "accuracy": 94.3,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 3.7,
+    "missedDoneN": 1
+   },
+   "codex:PERMISSION": {
+    "n": 6,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout:PERMISSION": {
+    "n": 10,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": null,
+    "missedDoneN": 0
+   },
+   "codex:COMPOUND": {
+    "n": 141,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout:COMPOUND": {
+    "n": 22,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "codex:REPLY": {
+    "n": 83,
+    "accuracy": 98.8,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
+   "holdout:REPLY": {
+    "n": 16,
+    "accuracy": 93.8,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 10,
+    "missedDoneN": 1
+   }
+  },
+  "mismatches": [
+   "codex-4816422547-a expected PARTIAL got NONE",
+   "holdout2-10 expected NONE got PARTIAL",
+   "holdout2-15 expected DONE got NONE",
+   "holdout2-31 expected NONE got PARTIAL",
+   "holdout2-35 expected DONE got PARTIAL",
+   "holdout2-38 expected NONE got PARTIAL",
+   "holdout2-39 expected DONE got UNKNOWN"
+  ]
+ },
+ "ai": {
+  "gpt-6-luna-none-prod": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 96.5,
+     "falseDone": 0.7,
+     "falseDoneN": 1,
+     "missedDone": 5.4,
+     "missedDoneN": 8
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 85.7,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 14.6,
+     "missedDoneN": 7
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 96.5,
+     "falseDone": 1.2,
+     "falseDoneN": 1,
+     "missedDone": 5.7,
+     "missedDoneN": 5
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 77.8,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 18.9,
+     "missedDoneN": 7
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 95.1,
+     "falseDone": 1.8,
+     "falseDoneN": 1,
+     "missedDone": 6.5,
+     "missedDoneN": 3
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 85.7,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 11.1,
+     "missedDoneN": 3
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 83.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 25,
+     "missedDoneN": 1
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 98.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2.8,
+     "missedDoneN": 2
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 90.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 9.1,
+     "missedDoneN": 1
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 96.4,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 3.9,
+     "missedDoneN": 2
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 96.8,
+     "allFields": 84
+    },
+    "holdout": {
+     "intents": 86.6,
+     "allFields": 71.4
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 2,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "holdout2-23 want false got true",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 493,
+    "missing": 0,
+    "avgInput": 1638,
+    "avgOutput": 93,
+    "p50ms": 926,
+    "p95ms": 1377
+   },
+   "mismatches": [
+    "codex-4816640565-c expected DONE got UNKNOWN",
+    "codex-4819659734-c expected DONE got PARTIAL",
+    "codex-4816188630-b expected DONE got UNKNOWN",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4819109796-b expected DONE got PARTIAL",
+    "codex-4816803086-b expected DONE got UNKNOWN",
+    "codex-4819586566-c expected DONE got PARTIAL",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "codex-4817890784-a expected DONE got PARTIAL",
+    "holdout-13 expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-57 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-02 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-20 expected DONE got PARTIAL",
+    "holdout2-26 expected NONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6-luna-none-prod1": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 95.4,
+     "falseDone": 1.5,
+     "falseDoneN": 2,
+     "missedDone": 5.4,
+     "missedDoneN": 8
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 83.9,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 16.7,
+     "missedDoneN": 8
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 96,
+     "falseDone": 2.3,
+     "falseDoneN": 2,
+     "missedDone": 4.6,
+     "missedDoneN": 4
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 75,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 21.6,
+     "missedDoneN": 8
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 94.1,
+     "falseDone": 1.8,
+     "falseDoneN": 1,
+     "missedDone": 4.3,
+     "missedDoneN": 2
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 84.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 14.8,
+     "missedDoneN": 4
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 83.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 25,
+     "missedDoneN": 1
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 96.5,
+     "falseDone": 1.4,
+     "falseDoneN": 1,
+     "missedDone": 4.2,
+     "missedDoneN": 3
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 90.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 9.1,
+     "missedDoneN": 1
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2,
+     "missedDoneN": 1
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 97.9,
+     "allFields": 91.5
+    },
+    "holdout": {
+     "intents": 87.5,
+     "allFields": 73.2
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 100,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 2,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "holdout2-23 want false got true",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 493,
+    "missing": 0,
+    "avgInput": 1498,
+    "avgOutput": 94,
+    "p50ms": 937,
+    "p95ms": 1327
+   },
+   "mismatches": [
+    "codex-4819659734-c expected DONE got PARTIAL",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4817305679-a expected PARTIAL got UNKNOWN",
+    "codex-4818630276-a expected PARTIAL got DONE",
+    "codex-4818630276-b expected DONE got PARTIAL",
+    "codex-4816374991-b expected DONE got PARTIAL",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "codex-4816894937-b expected DONE got UNKNOWN",
+    "codex-4817017284-a expected PARTIAL got UNKNOWN",
+    "codex-4818021164-b expected DONE got PARTIAL",
+    "codex-4818562926-b expected DONE got PARTIAL",
+    "codex-4819276175-b expected DONE got PARTIAL",
+    "holdout-13 expected DONE got UNKNOWN",
+    "holdout-27 expected UNKNOWN got NONE",
+    "holdout-34 expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-57 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-02 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-25 expected DONE got UNKNOWN",
+    "holdout2-26 expected NONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6-luna-none-prod2": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 97.5,
+     "falseDone": 0.7,
+     "falseDoneN": 1,
+     "missedDone": 2.7,
+     "missedDoneN": 4
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 85.7,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 12.5,
+     "missedDoneN": 6
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 97.7,
+     "falseDone": 1.2,
+     "falseDoneN": 1,
+     "missedDone": 2.3,
+     "missedDoneN": 2
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 77.8,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 16.2,
+     "missedDoneN": 6
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 97.1,
+     "falseDone": 1.8,
+     "falseDoneN": 1,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 84.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 14.8,
+     "missedDoneN": 4
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 83.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 25,
+     "missedDoneN": 1
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 98.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2.8,
+     "missedDoneN": 2
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 90.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 9.1,
+     "missedDoneN": 1
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 97.9,
+     "allFields": 87.9
+    },
+    "holdout": {
+     "intents": 86.6,
+     "allFields": 74.1
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 2,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "holdout2-23 want false got true",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 493,
+    "missing": 0,
+    "avgInput": 1613,
+    "avgOutput": 94,
+    "p50ms": 1011,
+    "p95ms": 1378
+   },
+   "mismatches": [
+    "codex-4816640565-b expected PARTIAL got UNKNOWN",
+    "codex-4819659734-c expected DONE got PARTIAL",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4819109796-b expected DONE got PARTIAL",
+    "codex-4819586566-c expected DONE got PARTIAL",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "holdout-27 expected UNKNOWN got NONE",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-02 expected NONE got UNKNOWN",
+    "holdout2-03 expected DONE got PARTIAL",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-25 expected DONE got UNKNOWN",
+    "holdout2-26 expected NONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6.2-sol-low-prod": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 99.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0.7,
+     "missedDoneN": 1
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 90.2,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 8.3,
+     "missedDoneN": 4
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 86.1,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 10.8,
+     "missedDoneN": 4
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 98,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 88.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 7.4,
+     "missedDoneN": 2
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 91.1,
+     "allFields": 87.9
+    },
+    "holdout": {
+     "intents": 92.9,
+     "allFields": 81.3
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseAccept": 0,
+     "falseReject": 2,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "codex-4818530509-b want true got false",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 493,
+    "missing": 0,
+    "avgInput": 1686,
+    "avgOutput": 100,
+    "p50ms": 1763,
+    "p95ms": 2713
+   },
+   "mismatches": [
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-45 expected NONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got NONE",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6.2-sol-low-prod1": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 98.9,
+     "falseDone": 0.7,
+     "falseDoneN": 1,
+     "missedDone": 0.7,
+     "missedDoneN": 1
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 90.2,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 8.3,
+     "missedDoneN": 4
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 99.4,
+     "falseDone": 1.2,
+     "falseDoneN": 1,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 84.7,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 10.8,
+     "missedDoneN": 4
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 98,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 90,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 7.4,
+     "missedDoneN": 2
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 99.3,
+     "falseDone": 1.4,
+     "falseDoneN": 1,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 95.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 91.8,
+     "allFields": 89.4
+    },
+    "holdout": {
+     "intents": 93.8,
+     "allFields": 82.1
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 81.3,
+     "falseAccept": 2,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "holdout2-23 want false got true",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 493,
+    "missing": 0,
+    "avgInput": 1546,
+    "avgOutput": 102,
+    "p50ms": 1742,
+    "p95ms": 2866
+   },
+   "mismatches": [
+    "codex-4818630276-a expected PARTIAL got DONE",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got NONE",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6.2-sol-low-prod2": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 98.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 1.4,
+     "missedDoneN": 2
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 89.3,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 10.4,
+     "missedDoneN": 5
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 99.4,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 1.1,
+     "missedDoneN": 1
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 84.7,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 10.8,
+     "missedDoneN": 4
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 98,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 88.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 11.1,
+     "missedDoneN": 3
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 99.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 1.4,
+     "missedDoneN": 1
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 95.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 20,
+     "missedDoneN": 2
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 91.1,
+     "allFields": 87.6
+    },
+    "holdout": {
+     "intents": 92.9,
+     "allFields": 80.4
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 81.3,
+     "falseAccept": 2,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "holdout2-23 want false got true",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 493,
+    "missing": 0,
+    "avgInput": 1661,
+    "avgOutput": 104,
+    "p50ms": 1677,
+    "p95ms": 2881
+   },
+   "mismatches": [
+    "codex-4819586566-c expected DONE got PARTIAL",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "holdout-31 expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got NONE",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  }
+ },
+ "repliesWithoutClaims": {
+  "codex": {
+   "n": 83,
+   "accuracy": 50.6,
+   "falseAccept": 0,
+   "falseReject": 41,
+   "noAnswer": 0
+  },
+  "holdout": {
+   "n": 16,
+   "accuracy": 50,
+   "falseAccept": 2,
+   "falseReject": 6,
+   "noAnswer": 0
+  },
+  "mismatches": [
+   "codex-4816239483-b want true got false",
+   "codex-4816280302-b want true got false",
+   "codex-4816280302-c want true got false",
+   "codex-4816640565-b want true got false",
+   "codex-4816640565-c want true got false",
+   "codex-4816731279-b want true got false",
+   "codex-4817693841-b want true got false",
+   "codex-4818206102-b want true got false",
+   "codex-4818277141-b want true got false",
+   "codex-4818421580-a want true got false",
+   "codex-4818530515-b want true got false",
+   "codex-4818595024-b want true got false",
+   "codex-4817017296-b want true got false",
+   "codex-4817155195-b want true got false",
+   "codex-4817836276-b want true got false",
+   "codex-4817980762-a want true got false",
+   "codex-4818128857-b want true got false",
+   "codex-4818206111-b want true got false",
+   "codex-4818277144-b want true got false",
+   "codex-4818453442-b want true got false",
+   "codex-4818562916-b want true got false",
+   "codex-4818914320-b want true got false",
+   "codex-4819206899-b want true got false",
+   "codex-4817063492-b want true got false",
+   "codex-4817212181-b want true got false",
+   "codex-4818169494-b want true got false",
+   "codex-4818305064-b want true got false",
+   "codex-4818379558-b want true got false",
+   "codex-4818490994-a want true got false",
+   "codex-4818562923-a want true got false",
+   "codex-4818881007-b want true got false",
+   "codex-4819242262-b want true got false",
+   "codex-4816422547-b want true got false",
+   "codex-4816833723-c want true got false",
+   "codex-4817108306-b want true got false",
+   "codex-4817778644-b want true got false",
+   "codex-4817890784-a want true got false",
+   "codex-4818169500-a want true got false",
+   "codex-4818246057-a want true got false",
+   "codex-4818530509-b want true got false",
+   "codex-4818798867-a want true got false",
+   "holdout-15 want true got false",
+   "holdout-31 want true got false",
+   "holdout-32 want false got true",
+   "holdout-47 want true got false",
+   "holdout-63 want true got false",
+   "holdout2-12 want true got false",
+   "holdout2-24 want true got false",
+   "holdout2-47 want false got true"
+  ]
+ },
+ "baseline1709": {
   "states": {
    "codex": {
     "n": 282,
@@ -135,825 +1283,6 @@
   "intentAccuracy": {
    "codex": 99.6,
    "holdout": 34.4
-  }
- },
- "matcherWithGoldOps": {
-  "codex": {
-   "n": 282,
-   "accuracy": 94.3,
-   "falseDone": 2.2,
-   "falseDoneN": 3,
-   "missedDone": 1.4,
-   "missedDoneN": 2
-  },
-  "holdout": {
-   "n": 64,
-   "accuracy": 100,
-   "falseDone": 0,
-   "falseDoneN": 0,
-   "missedDone": 0,
-   "missedDoneN": 0
-  },
-  "codex:SEMANTIC": {
-   "n": 173,
-   "accuracy": 96,
-   "falseDone": 3.5,
-   "falseDoneN": 3,
-   "missedDone": 1.1,
-   "missedDoneN": 1
-  },
-  "holdout:SEMANTIC": {
-   "n": 37,
-   "accuracy": 100,
-   "falseDone": 0,
-   "falseDoneN": 0,
-   "missedDone": 0,
-   "missedDoneN": 0
-  },
-  "codex:FACT": {
-   "n": 102,
-   "accuracy": 89.2,
-   "falseDone": 3.6,
-   "falseDoneN": 2,
-   "missedDone": 2.2,
-   "missedDoneN": 1
-  },
-  "holdout:FACT": {
-   "n": 38,
-   "accuracy": 100,
-   "falseDone": 0,
-   "falseDoneN": 0,
-   "missedDone": 0,
-   "missedDoneN": 0
-  },
-  "codex:PERMISSION": {
-   "n": 6,
-   "accuracy": 100,
-   "falseDone": 0,
-   "falseDoneN": 0,
-   "missedDone": 0,
-   "missedDoneN": 0
-  },
-  "holdout:PERMISSION": {
-   "n": 7,
-   "accuracy": 100,
-   "falseDone": 0,
-   "falseDoneN": 0,
-   "missedDone": null,
-   "missedDoneN": 0
-  },
-  "codex:COMPOUND": {
-   "n": 141,
-   "accuracy": 97.9,
-   "falseDone": 1.4,
-   "falseDoneN": 1,
-   "missedDone": 1.4,
-   "missedDoneN": 1
-  },
-  "holdout:COMPOUND": {
-   "n": 9,
-   "accuracy": 100,
-   "falseDone": 0,
-   "falseDoneN": 0,
-   "missedDone": 0,
-   "missedDoneN": 0
-  },
-  "codex:REPLY": {
-   "n": 83,
-   "accuracy": 91.6,
-   "falseDone": 0,
-   "falseDoneN": 0,
-   "missedDone": 0,
-   "missedDoneN": 0
-  },
-  "holdout:REPLY": {
-   "n": 8,
-   "accuracy": 100,
-   "falseDone": 0,
-   "falseDoneN": 0,
-   "missedDone": 0,
-   "missedDoneN": 0
-  }
- },
- "mismatches": {
-  "current": [
-   "codex-4817017292-a expected NOT_DONE got DONE",
-   "codex-4817394041-a expected DONE got PARTIAL",
-   "codex-4817559492-a expected NONE got PARTIAL",
-   "codex-4816188633-a expected NONE got PARTIAL",
-   "codex-4816188633-b expected NONE got PARTIAL",
-   "codex-4816603723-b expected DONE got UNKNOWN",
-   "codex-4817432733-b expected NONE got PARTIAL",
-   "codex-4817890776-a expected NONE got PARTIAL",
-   "codex-4817890776-c expected NONE got PARTIAL",
-   "codex-4818798862-a expected NONE got PARTIAL",
-   "codex-4818798862-b expected NONE got PARTIAL",
-   "codex-4819456732-a expected NONE got PARTIAL",
-   "codex-4819456732-b expected NONE got PARTIAL",
-   "codex-4816280298-b expected NOT_DONE got DONE",
-   "holdout-03 expected DONE got PARTIAL",
-   "holdout-04 expected DONE got NONE",
-   "holdout-05 expected NONE got UNKNOWN",
-   "holdout-06 expected NONE got PARTIAL",
-   "holdout-10 expected NONE got UNKNOWN",
-   "holdout-12 expected PARTIAL got NONE",
-   "holdout-13 expected DONE got UNKNOWN",
-   "holdout-15 expected DONE got UNKNOWN",
-   "holdout-17 expected DONE got UNKNOWN",
-   "holdout-18 expected NONE got UNKNOWN",
-   "holdout-20 expected NONE got PARTIAL",
-   "holdout-21 expected DONE got UNKNOWN",
-   "holdout-23 expected PARTIAL got UNKNOWN",
-   "holdout-24 expected DONE got UNKNOWN",
-   "holdout-25 expected DONE got PARTIAL",
-   "holdout-28 expected NONE got UNKNOWN",
-   "holdout-30 expected PARTIAL got UNKNOWN",
-   "holdout-31 expected DONE got UNKNOWN",
-   "holdout-33 expected DONE got UNKNOWN",
-   "holdout-34 expected DONE got UNKNOWN",
-   "holdout-36 expected DONE got UNKNOWN",
-   "holdout-37 expected NONE got UNKNOWN",
-   "holdout-39 expected DONE got UNKNOWN",
-   "holdout-41 expected PARTIAL got UNKNOWN",
-   "holdout-42 expected DONE got UNKNOWN",
-   "holdout-45 expected NONE got UNKNOWN",
-   "holdout-46 expected DONE got UNKNOWN",
-   "holdout-47 expected DONE got UNKNOWN",
-   "holdout-49 expected DONE got UNKNOWN",
-   "holdout-50 expected DONE got UNKNOWN",
-   "holdout-51 expected NONE got UNKNOWN",
-   "holdout-53 expected NONE got UNKNOWN",
-   "holdout-54 expected PARTIAL got UNKNOWN",
-   "holdout-55 expected DONE got UNKNOWN",
-   "holdout-57 expected DONE got UNKNOWN",
-   "holdout-58 expected DONE got UNKNOWN",
-   "holdout-60 expected NONE got UNKNOWN",
-   "holdout-61 expected DONE got PARTIAL",
-   "holdout-63 expected DONE got UNKNOWN"
-  ],
-  "goldMatcher": [
-   "codex-4816239483-a expected PARTIAL got NONE",
-   "codex-4816239483-b expected PARTIAL got NONE",
-   "codex-4816731279-a expected PARTIAL got NONE",
-   "codex-4816731279-b expected PARTIAL got NONE",
-   "codex-4817017292-a expected NOT_DONE got DONE",
-   "codex-4817394041-a expected DONE got NONE",
-   "codex-4817394041-b expected PARTIAL got NONE",
-   "codex-4818206102-a expected PARTIAL got NONE",
-   "codex-4816188630-c expected NOT_DONE got DONE",
-   "codex-4818630276-a expected PARTIAL got DONE",
-   "codex-4817504215-a expected PARTIAL got UNKNOWN",
-   "codex-4817504215-b expected DONE got UNKNOWN",
-   "codex-4816239475-a expected PARTIAL got NONE",
-   "codex-4816239475-c expected PARTIAL got NONE",
-   "codex-4816422547-a expected PARTIAL got NONE",
-   "codex-4816833723-b expected PARTIAL got NONE"
-  ]
- },
- "currentReplies": {
-  "codex": {
-   "n": 83,
-   "accuracy": 100,
-   "falseAccept": 0,
-   "falseReject": 0,
-   "noAnswer": 0
-  },
-  "holdout": {
-   "n": 8,
-   "accuracy": 37.5,
-   "falseAccept": 1,
-   "falseReject": 4,
-   "noAnswer": 0
-  }
- },
- "ai": {
-  "gpt-6-luna-none-run2": {
-   "states": {
-    "codex": {
-     "n": 282,
-     "accuracy": 93.3,
-     "falseDone": 2.2,
-     "falseDoneN": 3,
-     "missedDone": 3.4,
-     "missedDoneN": 5
-    },
-    "holdout": {
-     "n": 64,
-     "accuracy": 95.3,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 7.4,
-     "missedDoneN": 2
-    },
-    "codex:SEMANTIC": {
-     "n": 173,
-     "accuracy": 94.2,
-     "falseDone": 3.5,
-     "falseDoneN": 3,
-     "missedDone": 4.6,
-     "missedDoneN": 4
-    },
-    "holdout:SEMANTIC": {
-     "n": 37,
-     "accuracy": 91.9,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 2
-    },
-    "codex:FACT": {
-     "n": 102,
-     "accuracy": 88.2,
-     "falseDone": 5.4,
-     "falseDoneN": 3,
-     "missedDone": 2.2,
-     "missedDoneN": 1
-    },
-    "holdout:FACT": {
-     "n": 38,
-     "accuracy": 97.4,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 6.7,
-     "missedDoneN": 1
-    },
-    "codex:PERMISSION": {
-     "n": 6,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "holdout:PERMISSION": {
-     "n": 7,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": null,
-     "missedDoneN": 0
-    },
-    "codex:COMPOUND": {
-     "n": 141,
-     "accuracy": 96.5,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 5.6,
-     "missedDoneN": 4
-    },
-    "holdout:COMPOUND": {
-     "n": 9,
-     "accuracy": 77.8,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 25,
-     "missedDoneN": 1
-    },
-    "codex:REPLY": {
-     "n": 83,
-     "accuracy": 91.6,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "holdout:REPLY": {
-     "n": 8,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    }
-   },
-   "semantic": {
-    "codex": {
-     "intents": 99.6,
-     "allFields": 86.2
-    },
-    "holdout": {
-     "intents": 92.2,
-     "allFields": 78.1
-    }
-   },
-   "replies": {
-    "codex": {
-     "n": 83,
-     "accuracy": 97.6,
-     "falseAccept": 1,
-     "falseReject": 1,
-     "noAnswer": 0
-    },
-    "holdout": {
-     "n": 8,
-     "accuracy": 100,
-     "falseAccept": 0,
-     "falseReject": 0,
-     "noAnswer": 0
-    }
-   },
-   "cost": {
-    "calls": 437,
-    "missing": 0,
-    "avgInput": 1183,
-    "avgOutput": 77,
-    "p50ms": 825,
-    "p95ms": 1149
-   },
-   "mismatches": [
-    "codex-4816239483-a expected PARTIAL got NONE",
-    "codex-4816239483-b expected PARTIAL got NONE",
-    "codex-4816731279-a expected PARTIAL got NONE",
-    "codex-4816731279-b expected PARTIAL got NONE",
-    "codex-4817017292-a expected NOT_DONE got DONE",
-    "codex-4817394041-a expected DONE got NONE",
-    "codex-4817394041-b expected PARTIAL got NONE",
-    "codex-4818206102-a expected PARTIAL got NONE",
-    "codex-4818840526-b expected NOT_DONE got DONE",
-    "codex-4816188630-c expected NOT_DONE got DONE",
-    "codex-4818630276-b expected DONE got PARTIAL",
-    "codex-4816374991-b expected DONE got PARTIAL",
-    "codex-4817504215-a expected PARTIAL got UNKNOWN",
-    "codex-4817504215-b expected DONE got UNKNOWN",
-    "codex-4817740680-c expected DONE got UNKNOWN",
-    "codex-4816239475-a expected PARTIAL got NONE",
-    "codex-4816239475-c expected PARTIAL got NONE",
-    "codex-4816422547-a expected PARTIAL got NONE",
-    "codex-4816833723-b expected PARTIAL got NONE",
-    "holdout-13 expected DONE got PARTIAL",
-    "holdout-41 expected PARTIAL got NONE",
-    "holdout-42 expected DONE got UNKNOWN"
-   ]
-  },
-  "gpt-6-luna-none-v2": {
-   "states": {
-    "codex": {
-     "n": 282,
-     "accuracy": 93.6,
-     "falseDone": 0.7,
-     "falseDoneN": 1,
-     "missedDone": 4.1,
-     "missedDoneN": 6
-    },
-    "holdout": {
-     "n": 64,
-     "accuracy": 92.2,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 11.1,
-     "missedDoneN": 3
-    },
-    "codex:SEMANTIC": {
-     "n": 173,
-     "accuracy": 96,
-     "falseDone": 1.2,
-     "falseDoneN": 1,
-     "missedDone": 3.4,
-     "missedDoneN": 3
-    },
-    "holdout:SEMANTIC": {
-     "n": 37,
-     "accuracy": 91.9,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 5,
-     "missedDoneN": 1
-    },
-    "codex:FACT": {
-     "n": 102,
-     "accuracy": 89.2,
-     "falseDone": 1.8,
-     "falseDoneN": 1,
-     "missedDone": 4.3,
-     "missedDoneN": 2
-    },
-    "holdout:FACT": {
-     "n": 38,
-     "accuracy": 89.5,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 20,
-     "missedDoneN": 3
-    },
-    "codex:PERMISSION": {
-     "n": 6,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "holdout:PERMISSION": {
-     "n": 7,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": null,
-     "missedDoneN": 0
-    },
-    "codex:COMPOUND": {
-     "n": 141,
-     "accuracy": 96.5,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 5.6,
-     "missedDoneN": 4
-    },
-    "holdout:COMPOUND": {
-     "n": 9,
-     "accuracy": 88.9,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "codex:REPLY": {
-     "n": 83,
-     "accuracy": 91.6,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "holdout:REPLY": {
-     "n": 8,
-     "accuracy": 87.5,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 25,
-     "missedDoneN": 1
-    }
-   },
-   "semantic": {
-    "codex": {
-     "intents": 99.3,
-     "allFields": 93.3
-    },
-    "holdout": {
-     "intents": 90.6,
-     "allFields": 78.1
-    }
-   },
-   "replies": {
-    "codex": {
-     "n": 83,
-     "accuracy": 97.6,
-     "falseAccept": 1,
-     "falseReject": 1,
-     "noAnswer": 0
-    },
-    "holdout": {
-     "n": 8,
-     "accuracy": 100,
-     "falseAccept": 0,
-     "falseReject": 0,
-     "noAnswer": 0
-    }
-   },
-   "cost": {
-    "calls": 437,
-    "missing": 0,
-    "avgInput": 1290,
-    "avgOutput": 89,
-    "p50ms": 994,
-    "p95ms": 1385
-   },
-   "mismatches": [
-    "codex-4816239483-a expected PARTIAL got NONE",
-    "codex-4816239483-b expected PARTIAL got NONE",
-    "codex-4816731279-a expected PARTIAL got NONE",
-    "codex-4816731279-b expected PARTIAL got NONE",
-    "codex-4817394041-a expected DONE got NONE",
-    "codex-4817394041-b expected PARTIAL got NONE",
-    "codex-4818206102-a expected PARTIAL got NONE",
-    "codex-4816188630-c expected NOT_DONE got DONE",
-    "codex-4818630276-b expected DONE got PARTIAL",
-    "codex-4817504215-a expected PARTIAL got UNKNOWN",
-    "codex-4817504215-b expected DONE got UNKNOWN",
-    "codex-4819586566-c expected DONE got PARTIAL",
-    "codex-4816239475-a expected PARTIAL got NONE",
-    "codex-4816239475-c expected PARTIAL got NONE",
-    "codex-4816422547-a expected PARTIAL got NONE",
-    "codex-4816512003-b expected DONE got UNKNOWN",
-    "codex-4816833723-b expected PARTIAL got NONE",
-    "codex-4819276175-b expected DONE got PARTIAL",
-    "holdout-31 expected DONE got UNKNOWN",
-    "holdout-41 expected PARTIAL got NONE",
-    "holdout-42 expected DONE got UNKNOWN",
-    "holdout-60 expected NONE got UNKNOWN",
-    "holdout-61 expected DONE got UNKNOWN"
-   ]
-  },
-  "gpt-6-luna-none": {
-   "states": {
-    "codex": {
-     "n": 282,
-     "accuracy": 93.6,
-     "falseDone": 1.5,
-     "falseDoneN": 2,
-     "missedDone": 2.7,
-     "missedDoneN": 4
-    },
-    "holdout": {
-     "n": 64,
-     "accuracy": 95.3,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 3.7,
-     "missedDoneN": 1
-    },
-    "codex:SEMANTIC": {
-     "n": 173,
-     "accuracy": 95.4,
-     "falseDone": 2.3,
-     "falseDoneN": 2,
-     "missedDone": 2.3,
-     "missedDoneN": 2
-    },
-    "holdout:SEMANTIC": {
-     "n": 37,
-     "accuracy": 91.9,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 5,
-     "missedDoneN": 1
-    },
-    "codex:FACT": {
-     "n": 102,
-     "accuracy": 88.2,
-     "falseDone": 3.6,
-     "falseDoneN": 2,
-     "missedDone": 2.2,
-     "missedDoneN": 1
-    },
-    "holdout:FACT": {
-     "n": 38,
-     "accuracy": 97.4,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 6.7,
-     "missedDoneN": 1
-    },
-    "codex:PERMISSION": {
-     "n": 6,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "holdout:PERMISSION": {
-     "n": 7,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": null,
-     "missedDoneN": 0
-    },
-    "codex:COMPOUND": {
-     "n": 141,
-     "accuracy": 97.2,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 4.2,
-     "missedDoneN": 3
-    },
-    "holdout:COMPOUND": {
-     "n": 9,
-     "accuracy": 88.9,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "codex:REPLY": {
-     "n": 83,
-     "accuracy": 91.6,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "holdout:REPLY": {
-     "n": 8,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    }
-   },
-   "semantic": {
-    "codex": {
-     "intents": 98.9,
-     "allFields": 88.3
-    },
-    "holdout": {
-     "intents": 92.2,
-     "allFields": 81.3
-    }
-   },
-   "replies": {
-    "codex": {
-     "n": 83,
-     "accuracy": 97.6,
-     "falseAccept": 1,
-     "falseReject": 1,
-     "noAnswer": 0
-    },
-    "holdout": {
-     "n": 8,
-     "accuracy": 100,
-     "falseAccept": 0,
-     "falseReject": 0,
-     "noAnswer": 0
-    }
-   },
-   "cost": {
-    "calls": 436,
-    "missing": 1,
-    "avgInput": 1183,
-    "avgOutput": 78,
-    "p50ms": 902,
-    "p95ms": 1245
-   },
-   "mismatches": [
-    "codex-4816239483-a expected PARTIAL got NONE",
-    "codex-4816239483-b expected PARTIAL got NONE",
-    "codex-4816731279-a expected PARTIAL got NONE",
-    "codex-4816731279-b expected PARTIAL got NONE",
-    "codex-4817017292-a expected NOT_DONE got DONE",
-    "codex-4817394041-a expected DONE got NONE",
-    "codex-4817394041-b expected PARTIAL got NONE",
-    "codex-4818206102-a expected PARTIAL got NONE",
-    "codex-4818840526-b expected NOT_DONE got DONE",
-    "codex-4816188630-c expected NOT_DONE got null",
-    "codex-4818630276-b expected DONE got PARTIAL",
-    "codex-4817504215-a expected PARTIAL got UNKNOWN",
-    "codex-4817504215-b expected DONE got UNKNOWN",
-    "codex-4816239475-a expected PARTIAL got NONE",
-    "codex-4816239475-c expected PARTIAL got NONE",
-    "codex-4816422547-a expected PARTIAL got NONE",
-    "codex-4816833723-b expected PARTIAL got NONE",
-    "codex-4819276175-b expected DONE got PARTIAL",
-    "holdout-27 expected UNKNOWN got NONE",
-    "holdout-41 expected PARTIAL got UNKNOWN",
-    "holdout-42 expected DONE got UNKNOWN"
-   ]
-  },
-  "gpt-6.2-sol-low": {
-   "states": {
-    "codex": {
-     "n": 282,
-     "accuracy": 94.7,
-     "falseDone": 1.5,
-     "falseDoneN": 2,
-     "missedDone": 1.4,
-     "missedDoneN": 2
-    },
-    "holdout": {
-     "n": 64,
-     "accuracy": 95.3,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 7.4,
-     "missedDoneN": 2
-    },
-    "codex:SEMANTIC": {
-     "n": 173,
-     "accuracy": 96.5,
-     "falseDone": 2.3,
-     "falseDoneN": 2,
-     "missedDone": 1.1,
-     "missedDoneN": 1
-    },
-    "holdout:SEMANTIC": {
-     "n": 37,
-     "accuracy": 91.9,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 2
-    },
-    "codex:FACT": {
-     "n": 102,
-     "accuracy": 89.2,
-     "falseDone": 3.6,
-     "falseDoneN": 2,
-     "missedDone": 2.2,
-     "missedDoneN": 1
-    },
-    "holdout:FACT": {
-     "n": 38,
-     "accuracy": 97.4,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 6.7,
-     "missedDoneN": 1
-    },
-    "codex:PERMISSION": {
-     "n": 6,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "holdout:PERMISSION": {
-     "n": 7,
-     "accuracy": 100,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": null,
-     "missedDoneN": 0
-    },
-    "codex:COMPOUND": {
-     "n": 141,
-     "accuracy": 98.6,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 1.4,
-     "missedDoneN": 1
-    },
-    "holdout:COMPOUND": {
-     "n": 9,
-     "accuracy": 88.9,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "codex:REPLY": {
-     "n": 83,
-     "accuracy": 91.6,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 0,
-     "missedDoneN": 0
-    },
-    "holdout:REPLY": {
-     "n": 8,
-     "accuracy": 87.5,
-     "falseDone": 0,
-     "falseDoneN": 0,
-     "missedDone": 25,
-     "missedDoneN": 1
-    }
-   },
-   "semantic": {
-    "codex": {
-     "intents": 86.5,
-     "allFields": 83
-    },
-    "holdout": {
-     "intents": 90.6,
-     "allFields": 81.3
-    }
-   },
-   "replies": {
-    "codex": {
-     "n": 83,
-     "accuracy": 95.2,
-     "falseAccept": 3,
-     "falseReject": 1,
-     "noAnswer": 0
-    },
-    "holdout": {
-     "n": 8,
-     "accuracy": 100,
-     "falseAccept": 0,
-     "falseReject": 0,
-     "noAnswer": 0
-    }
-   },
-   "cost": {
-    "calls": 437,
-    "missing": 0,
-    "avgInput": 1221,
-    "avgOutput": 91,
-    "p50ms": 1614,
-    "p95ms": 2614
-   },
-   "mismatches": [
-    "codex-4816239483-a expected PARTIAL got NONE",
-    "codex-4816239483-b expected PARTIAL got NONE",
-    "codex-4816731279-a expected PARTIAL got NONE",
-    "codex-4816731279-b expected PARTIAL got NONE",
-    "codex-4817017292-a expected NOT_DONE got DONE",
-    "codex-4817394041-a expected DONE got NONE",
-    "codex-4817394041-b expected PARTIAL got NONE",
-    "codex-4818206102-a expected PARTIAL got NONE",
-    "codex-4816188630-c expected NOT_DONE got DONE",
-    "codex-4817504215-a expected PARTIAL got UNKNOWN",
-    "codex-4817504215-b expected DONE got UNKNOWN",
-    "codex-4816239475-a expected PARTIAL got NONE",
-    "codex-4816239475-c expected PARTIAL got NONE",
-    "codex-4816422547-a expected PARTIAL got NONE",
-    "codex-4816833723-b expected PARTIAL got NONE",
-    "holdout-15 expected DONE got UNKNOWN",
-    "holdout-41 expected PARTIAL got NONE",
-    "holdout-42 expected DONE got UNKNOWN"
-   ]
   }
  }
 }

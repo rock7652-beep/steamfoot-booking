@@ -3,8 +3,13 @@
 用途：同一組案例比較「目前規則引擎」與「AI 原生原型」。格式見 `types.ts`；結構檢查：
 `npx tsx eval/customer-request/validate.ts`。
 
+M3 實作後，這組案例是正式程式的回歸閘門（`src/__tests__/store-customer-request-progress.test.ts`：標準 operations 誤判完成必須為 0）。
+真實模型抽取用正式 schema：`NODE_USE_ENV_PROXY=1 SCHEMA=prod npx tsx eval/customer-request/prototype/extract.ts gpt-6.2-sol low`，
+再跑 `npx vitest run --config eval/customer-request/vitest.config.ts` 更新 `results/summary.json`。
+
 ## 題組
 
+- `cases/holdout-2.json`：第二組盲測 48 題（四產業各 12 題，作者未讀程式與審查紀錄），M3 實作時新增。
 - `cases/codex-*.json`：PR #1709 的 Codex 審查意見（141 則）轉成的案例。規則引擎已逐條修過，等於它的「訓練集」。
 - `cases/holdout-*.json`：未參與開發的新題組，作者沒有讀過程式與審查紀錄，用來檢查是否只對已知案例過度優化。
 

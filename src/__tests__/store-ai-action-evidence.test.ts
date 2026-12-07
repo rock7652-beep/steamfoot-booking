@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 import { parseStoreDialogue, STORE_ACTIONS_SOURCE_ID } from "@/server/services/store-ai-dialogue";
-import { progressActionLines, requestProgress } from "@/server/services/store-customer-request-progress";
+import { progressActionLines, requestProgress, type MemberRecord } from "@/server/services/store-customer-request-progress";
 
 // Action-level Evidence Validation (docs/ai-core-framework.md §8): every operation the reply claims as done needs
 // an executed result of the same kind for the same target. Another operation's success never backs it.
@@ -89,265 +89,6 @@ describe("Action-level Evidence Validation", () => {
     expect(parse("已為您取消 12/3 14:00 的預約（方案剩 5/10堂）。", [actions])).not.toBeNull();
     expect(parse("門市已幫您取消 12/3 14:00 的預約，方案剩 5/10 堂。", [actions])).not.toBeNull();
   });
-
-  it("「是否已…」 asks and claims nothing; a request's recorded progress backs its own claim (M3 real-model cases)", () => {
-    expect(parse("系統尚未記錄完成；我這裡還不能確認門市是否已替你安排。", [])).not.toBeNull();
-    expect(parse("需求仍是門市待處理；系統紀錄未顯示門市是否已通知您。", [])).not.toBeNull();
-    expect(parse("目前無法確認是否已經取消。", [])).not.toBeNull();
-    expect(parse("我這裡沒有看到已完成預約的紀錄。", [])).not.toBeNull();
-    expect(parse("系統裡還沒有對應的預約紀錄；因此目前還不能確認該時段已預約成功。", [])).not.toBeNull();
-    expect(parse("目前系統尚未顯示已完成預約；需求仍是門市待處理。", [])).not.toBeNull();
-    expect(() => parse("沒有問題，已完成預約 12/9 15:00。", [])).toThrow("OPERATION_CLAIM");
-    // The same words as a statement still need evidence.
-    expect(() => parse("門市已替你安排 12/9 15:00。", [])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("門市已通知您。", [])).toThrow("OPERATION_CLAIM");
-    const progress = { id: STORE_ACTIONS_SOURCE_ID, title: "門市近期為這位會員處理的事項", url: "",
-      text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/09 15:00 的預約（2 位）" };
-    expect(parse("系統紀錄顯示，12/09 15:00 的兩位預約已安排完成；系統紀錄未顯示門市是否已通知您。", [progress])).not.toBeNull();
-    expect(() => parse("已為您安排 12/10 15:00 的預約。", [progress])).toThrow("OPERATION_CLAIM");
-    const partial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 的預約" };
-    expect(() => parse("已為您預約12/04 15:00。", [partial])).toThrow("OPERATION_CLAIM");
-    // A booking for fewer people than asked never backs a claim for the whole party (Codex P2).
-    const one = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 15:00 1 位" };
-    expect(() => parse("已為您預約12/04 15:00 2位。", [one])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已為您預約12/04 15:00 兩位。", [one])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您預約12/04 15:00 1位。", [one])).not.toBeNull();
-    // Two slots of one person each never back two people at either (Codex P2).
-    const split = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 14:00 1 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/04 16:00 1 位" };
-    expect(() => parse("已為您預約12/04 14:00 2位。", [split])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您預約12/04 14:00 1位。", [split])).not.toBeNull();
-    expect(parse("已為您預約12/04 15:00。", [one])).not.toBeNull();
-    // Service identity (Codex P2): a facial booking never backs a massage claim, nor a service stated as not booked.
-    const facial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」2 位（未安排「肩頸按摩」）" };
-    expect(() => parse("已為您預約12/10 15:00肩頸按摩2位。", [facial])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您預約12/10 15:00臉部護理2位。", [facial])).not.toBeNull();
-    const cancelOne = { ...progress, text: "- 系統紀錄｜系統已執行｜取消預約｜12/10 15:00「臉部護理」 已取消 1 筆（未取消「肩頸按摩」）" };
-    expect(() => parse("已為您取消12/10 15:00肩頸按摩的預約。", [cancelOne])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您取消12/10 15:00臉部護理的預約。", [cancelOne])).not.toBeNull();
-    const facialOne = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位（未安排「肩頸按摩」）" };
-    expect(() => parse("已為您預約12/10 15:00肩頸按摩1位。", [facialOne])).toThrow("OPERATION_CLAIM");
-    // A single-service record with the store's list (Codex P2): a service the record does not name is never backed.
-    const single = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」「空中瑜伽」「瑜伽」" };
-    expect(() => parse("已為您預約12/10 15:00肩頸按摩1位。", [single])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您預約12/10 15:00臉部護理1位。", [single])).not.toBeNull();
-    // Several services in one confirmation (Codex P2): each matched to its own record at the slot, with its own head count.
-    const twoSvc = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 1 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「肩頸按摩」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」「空中瑜伽」" };
-    expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩。", [twoSvc])).not.toBeNull();
-    expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩共2位。", [twoSvc])).not.toBeNull();
-    expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩各1位。", [twoSvc])).not.toBeNull();
-    expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩共3位。", [twoSvc])).toThrow("OPERATION_CLAIM");
-    // A count after each name is that service's own (Codex P2).
-    const pairSvc = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」 2 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「肩頸按摩」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「臉部護理」「肩頸按摩」" };
-    expect(parse("已為您預約12/10 15:00臉部護理兩位和肩頸按摩一位。", [pairSvc])).not.toBeNull();
-    expect(parse("已為您預約12/10 15:00兩位臉部護理和一位肩頸按摩。", [pairSvc])).not.toBeNull();
-    expect(() => parse("已為您預約12/10 15:00臉部護理一位和肩頸按摩兩位。", [pairSvc])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已為您預約12/10 15:00臉部護理兩位和肩頸按摩一位，共四位。", [pairSvc])).toThrow("OPERATION_CLAIM");
-    // A count after a comma still belongs to the claim (Codex P2).
-    expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩，各兩位。", [twoSvc])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已為您預約12/10 15:00臉部護理和肩頸按摩，共3位。", [twoSvc])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您預約12/10 15:00臉部護理和肩頸按摩，各1位。", [twoSvc])).not.toBeNull();
-    expect(() => parse("已為您預約12/10 15:00臉部護理，共2位。", [single])).toThrow("OPERATION_CLAIM");
-    // Never from the next sentence (Codex P2).
-    expect(parse("已為您預約12/10 15:00臉部護理1位。下次若有兩位同行，請再告訴我們。", [single])).not.toBeNull();
-    expect(() => parse("已為您預約12/10 15:00兩位臉部護理和一位肩頸按摩。", [twoSvc])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已為您預約12/10 15:00臉部護理和空中瑜伽。", [twoSvc])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已為您預約12/10 16:00臉部護理和肩頸按摩。", [twoSvc])).toThrow("OPERATION_CLAIM");
-    // The longest name only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
-    const aerial = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「空中瑜伽」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「空中瑜伽」「瑜伽」" };
-    expect(parse("已為您預約12/10 15:00空中瑜伽1位。", [aerial])).not.toBeNull();
-    expect(() => parse("已為您預約12/10 15:00瑜伽1位。", [aerial])).toThrow("OPERATION_CLAIM");
-    const each = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「臉部護理」1 位\n- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「肩頸按摩」2 位" };
-    expect(() => parse("已為您預約12/10 15:00臉部護理2位。", [each])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您預約12/10 15:00肩頸按摩2位。", [each])).not.toBeNull();
-    // A partial refund never backs a claim of the full amount (Codex P2).
-    const refunded = { ...progress, text: "- 系統紀錄｜系統已執行｜退款紀錄｜已記錄退款 NT$1,500" };
-    // The requested amount is in the context (the open request), so only the claim check can stop it.
-    const asked = { id: "customer-requests", title: "顧客的需求與處理狀態", url: "", text: "- requestId r1｜OTHER｜申請退費 NT$3,000｜尚未結案" };
-    expect(() => parse("已為您退款 NT$3,000。", [refunded, asked])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款 NT$1,500。", [refunded])).not.toBeNull();
-    expect(parse("門市已為您退款。", [refunded])).not.toBeNull();
-    // Each refund is its own evidence record (Codex P2): one item's amount never backs another item's refund.
-    const at = new Date("2026-12-01T02:00:00Z"), after = new Date("2026-12-01T03:00:00Z");
-    const done = requestProgress({ summary: "請退款臉部10次課卡 NT$6,200 和身體10次課卡 NT$3,000", createdAt: at },
-      [{ kind: "REFUND", amount: 6200, at: after, name: "臉部10次課卡" }, { kind: "REFUND", amount: 3000, at: after, name: "身體10次課卡" }], { purchases: true });
-    expect(done.state).toBe("DONE");
-    const pairs = { ...progress, text: progressActionLines([done]).join("\n") };
-    expect(() => parse("已為您退款臉部10次課卡 NT$3,000。", [pairs])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款臉部10次課卡 NT$6,200。", [pairs])).not.toBeNull();
-    // A cancellation's evidence carries its head count (Codex P2): one person cancelled never backs two.
-    const party = requestProgress({ summary: "請取消12/10 15:00兩位瑜伽預約", preferredDate: "2026-12-10", people: 2, createdAt: at },
-      [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, service: "瑜伽", active: false, cancelled: true,
-        createdAt: new Date("2026-11-30T02:00:00Z"), changedAt: after }], { purchases: true });
-    expect(party.state).toBe("PARTIAL");
-    const oneParty = { ...progress, text: progressActionLines([party]).join("\n") };
-    expect(() => parse("已為您取消12/10 15:00兩位瑜伽預約。", [oneParty])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您取消12/10 15:00一位瑜伽預約。", [oneParty])).not.toBeNull();
-    // An amount-only refund's evidence still names what was refunded (Codex P2): another item is not backed.
-    const plain = requestProgress({ summary: "請退款 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }, { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }], { purchases: true });
-    expect(plain.state).toBe("DONE");
-    const facialRefund = { ...progress, text: progressActionLines([plain]).join("\n") };
-    expect(() => parse("已為您退款肩頸按摩 NT$3,000。", [facialRefund])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款臉部護理 NT$3,000。", [facialRefund])).not.toBeNull();
-    expect(parse("已為您退款 NT$3,000。", [facialRefund])).not.toBeNull();
-    // A short name said on its own beside a longer one is its own claim (Codex P2).
-    const aerialOnly = { ...progress, text: "- 系統紀錄｜系統已執行｜建立預約｜已安排 12/10 15:00「空中瑜伽」 1 位\n- 參考（非執行紀錄）｜本店項目｜服務項目｜「瑜伽」「空中瑜伽」" };
-    expect(() => parse("已為您預約12/10 15:00瑜伽和空中瑜伽。", [aerialOnly])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您預約12/10 15:00空中瑜伽。", [aerialOnly])).not.toBeNull();
-    // A completed reschedule backs its own confirmation, original slot included (Codex P2), and never a booking of
-    // the original slot.
-    const moved = requestProgress({ summary: "把12/10 14:00的預約改到12/12 16:00", preferredDate: "2026-12-12", createdAt: at },
-      [{ kind: "BOOKING", date: "2026-12-12", time: "16:00", people: 1, active: true, cancelled: false, createdAt: after, changedAt: null }], { purchases: true });
-    expect(moved.state).toBe("DONE");
-    const move = { ...progress, text: progressActionLines([moved]).join("\n") };
-    expect(parse("已將12/10 14:00的預約改期到12/12 16:00。", [move])).not.toBeNull();
-    expect(() => parse("已為您預約12/10 14:00。", [move])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已將12/10 15:00的預約改期到12/12 16:00。", [move])).toThrow("OPERATION_CLAIM");
-    // Its direction and slot pairs too (Codex P2): a reversed or recombined move is not backed.
-    expect(() => parse("已將12/12 16:00的預約改期到12/10 14:00。", [move])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已將12/10 16:00的預約改期到12/12 14:00。", [move])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您改期到12/12 16:00。", [move])).not.toBeNull();
-    // A claimed number of refunds needs that many refund records (Codex P2).
-    const oneOfTwo = requestProgress({ summary: "請退款兩筆各 NT$1,500", createdAt: at }, [{ kind: "REFUND", amount: 1500, at: after }], { purchases: true });
-    expect(oneOfTwo.state).toBe("PARTIAL");
-    const halfRefund = { ...progress, text: progressActionLines([oneOfTwo]).join("\n") };
-    expect(() => parse("已為您退款兩筆各 NT$1,500。", [halfRefund])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款一筆 NT$1,500。", [halfRefund])).not.toBeNull();
-    const bothRefunds = requestProgress({ summary: "請退款兩筆各 NT$1,500", createdAt: at },
-      [{ kind: "REFUND", amount: 1500, at: after }, { kind: "REFUND", amount: 1500, at: after }], { purchases: true });
-    expect(bothRefunds.state).toBe("DONE");
-    expect(parse("已為您退款兩筆各 NT$1,500。", [{ ...progress, text: progressActionLines([bothRefunds]).join("\n") }])).not.toBeNull();
-    // One refund matched by two requests is still one refund (Codex P2).
-    const plainOne = requestProgress({ summary: "請退款 NT$1,500", createdAt: at }, [{ kind: "REFUND", amount: 1500, at: after }], { purchases: true });
-    const overlap = { ...progress, text: progressActionLines([oneOfTwo, plainOne]).join("\n") };
-    expect(() => parse("已為您退款兩筆各 NT$1,500。", [overlap])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款 NT$1,500。", [overlap])).not.toBeNull();
-    // Several refunds in one sentence, each item with its own amount (Codex P2).
-    expect(parse("已為您退款臉部10次課卡 NT$6,200 和身體10次課卡 NT$3,000。", [pairs])).not.toBeNull();
-    expect(() => parse("已為您退款臉部10次課卡 NT$3,000 和身體10次課卡 NT$6,200。", [pairs])).toThrow("OPERATION_CLAIM");
-    // A refund recorded without its item never backs a refund naming one (Codex P2).
-    const nameless = requestProgress({ summary: "請退款臉部護理 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after }], { purchases: true });
-    expect(nameless.state).toBe("PARTIAL");
-    const namelessRefund = { ...progress, text: progressActionLines([nameless]).join("\n") };
-    expect(() => parse("已為您退款臉部護理 NT$3,000。", [namelessRefund])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款 NT$3,000。", [namelessRefund])).not.toBeNull();
-    // Each amount's own count in a combined claim (Codex P2): two refunds never back three.
-    const two = requestProgress({ summary: "請退款臉部護理 NT$1,500 和肩頸按摩 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
-        { kind: "REFUND", amount: 1500, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
-    expect(two.state).toBe("DONE");
-    const twoRefunds = { ...progress, text: progressActionLines([two]).join("\n") };
-    expect(() => parse("已為您退款兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000。", [twoRefunds])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款一筆臉部護理 NT$1,500 和一筆肩頸按摩 NT$3,000。", [twoRefunds])).not.toBeNull();
-    // One item named twice, each with its own count, is two refunds (Codex P2).
-    const yogaOne = requestProgress({ summary: "請退款晨間瑜伽 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "REFUND", amount: 3000, at: after, name: "晨間瑜伽" }], { purchases: true });
-    const oneYoga = { ...progress, text: progressActionLines([yogaOne]).join("\n") };
-    expect(() => parse("已為您退款一筆晨間瑜伽和一筆晨間瑜伽，各 NT$3,000。", [oneYoga])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款一筆晨間瑜伽 NT$3,000。", [oneYoga])).not.toBeNull();
-    // A count after its amount is that refund's own (Codex P2): two massage refunds never back a second facial one.
-    const three = requestProgress({ summary: "請退款臉部護理 NT$1,500 一筆和肩頸按摩 NT$3,000 兩筆", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }, { kind: "REFUND", amount: 1500, at: after, name: "臉部護理" },
-        { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
-    const threeRefunds = { ...progress, text: progressActionLines([three]).join("\n") };
-    expect(() => parse("已為您退款臉部護理 NT$1,500 兩筆和肩頸按摩 NT$3,000 一筆。", [threeRefunds])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款臉部護理 NT$1,500 一筆和肩頸按摩 NT$3,000 兩筆。", [threeRefunds])).not.toBeNull();
-    // One refund never backs two claims in separate clauses (Codex P2).
-    const oneFace = requestProgress({ summary: "請退款臉部護理 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }], { purchases: true });
-    const oneFaceLines = { ...progress, text: progressActionLines([oneFace]).join("\n") };
-    expect(() => parse("已為您退款一筆臉部護理 NT$3,000，另外已為您退款一筆臉部護理 NT$3,000。", [oneFaceLines])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款一筆臉部護理 NT$3,000。", [oneFaceLines])).not.toBeNull();
-    // An explicit count is specific too (Codex P2): 「兩筆」 then 「一筆」 is three refunds.
-    expect(() => parse("已為您退款兩筆，另外已為您退款一筆。", [twoRefunds])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款兩筆。", [twoRefunds])).not.toBeNull();
-    // One shared 「各」 price for several items: each item its own refund (Codex P2).
-    const shared = requestProgress({ summary: "請退款臉部護理和肩頸按摩各 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
-        { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
-    expect(shared.state).toBe("DONE");
-    const sharedRefunds = { ...progress, text: progressActionLines([shared]).join("\n") };
-    expect(parse("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [sharedRefunds])).not.toBeNull();
-    // A count said once for each item (Codex P2): 「各兩筆」 is four refunds, never backed by two.
-    expect(() => parse("已為您退款臉部護理和肩頸按摩，各兩筆 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款臉部護理和肩頸按摩，各一筆 NT$3,000。", [sharedRefunds])).not.toBeNull();
-    // A stated total is exactly the refunds named (Codex P2).
-    expect(() => parse("已為您退款臉部護理和肩頸按摩，共三筆 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款臉部護理和肩頸按摩，共兩筆，各 NT$3,000。", [sharedRefunds])).not.toBeNull();
-    // Packages named per item are still packages (Codex P2).
-    expect(() => parse("已為您退款臉部護理10次課卡和肩頸按摩10次課卡，各 NT$3,000。", [sharedRefunds])).toThrow("OPERATION_CLAIM");
-    // Evidence order never strips a service out of a known package name (Codex P2).
-    const svcOnly = requestProgress({ summary: "請退款臉部護理 NT$1,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "REFUND", amount: 1000, at: after, name: "臉部護理" }], { purchases: true });
-    const cardOnly = requestProgress({ summary: "請退款臉部護理10次課卡 NT$3,000", createdAt: at },
-      [{ kind: "REFUND", amount: 3000, at: after, name: "臉部護理10次課卡" }], { purchases: true });
-    expect([svcOnly.state, cardOnly.state]).toEqual(["DONE", "DONE"]);
-    for (const order of [[svcOnly, cardOnly], [cardOnly, svcOnly]]) {
-      expect(parse("已為您退款臉部護理10次課卡 NT$3,000。", [{ ...progress, text: progressActionLines(order).join("\n") }])).not.toBeNull();
-    }
-    expect(shared.state).toBe("DONE");
-    const sharedTwo = requestProgress({ summary: "請退款臉部護理和肩頸按摩，各兩筆 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
-        { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
-    expect(sharedTwo.state).toBe("PARTIAL");
-    // A stated total in the request too (Codex P2): two refunds never complete three.
-    const threeAll = requestProgress({ summary: "請退款臉部護理和肩頸按摩，共三筆各 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
-        { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true });
-    expect(threeAll.state).toBe("PARTIAL");
-    expect(requestProgress({ summary: "請退款臉部護理和肩頸按摩，共三筆各 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }, { kind: "REFUND", amount: 3000, at: after, name: "臉部護理" },
-        { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }, { kind: "REFUND", amount: 3000, at: after, name: "肩頸按摩" }], { purchases: true }).state).toBe("DONE");
-    expect(() => parse("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [facialRefund])).toThrow("OPERATION_CLAIM");
-    // The shared price after the comma is still checked (Codex P2): other amounts never back it.
-    const other = requestProgress({ summary: "請退款臉部護理 NT$1,500 和肩頸按摩 NT$2,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
-        { kind: "REFUND", amount: 1500, at: after, name: "臉部護理" }, { kind: "REFUND", amount: 2000, at: after, name: "肩頸按摩" }], { purchases: true });
-    const otherRefunds = { ...progress, text: progressActionLines([other]).join("\n") };
-    expect(() => parse("已為您退款臉部護理和肩頸按摩，各 NT$1,500。", [otherRefunds])).toThrow("OPERATION_CLAIM");
-    // Each item's own count without amounts (Codex P2): two refunds never back three.
-    expect(() => parse("已為您退款兩筆臉部護理和一筆肩頸按摩。", [otherRefunds])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款一筆臉部護理和一筆肩頸按摩。", [otherRefunds])).not.toBeNull();
-    // A count after each name is that item's own (Codex P2).
-    const oneTwo = requestProgress({ summary: "請退款臉部護理一筆和肩頸按摩兩筆", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" }, { kind: "REFUND", amount: 1500, at: after, name: "臉部護理" },
-        { kind: "REFUND", amount: 2000, at: after, name: "肩頸按摩" }, { kind: "REFUND", amount: 2000, at: after, name: "肩頸按摩" }], { purchases: true });
-    const oneTwoRefunds = { ...progress, text: progressActionLines([oneTwo]).join("\n") };
-    expect(() => parse("已為您退款臉部護理兩筆和肩頸按摩一筆。", [oneTwoRefunds])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款臉部護理一筆和肩頸按摩兩筆。", [oneTwoRefunds])).not.toBeNull();
-    expect(parse("已為您退款一筆臉部護理和兩筆肩頸按摩。", [oneTwoRefunds])).not.toBeNull();
-    // Overlapping names keep each item's own count (Codex P2): 「瑜伽」 is read at its own mention, not inside 「空中瑜伽」.
-    const yoga = requestProgress({ summary: "請退款空中瑜伽和瑜伽", createdAt: at },
-      [{ kind: "SERVICE", name: "空中瑜伽" }, { kind: "SERVICE", name: "瑜伽" },
-        { kind: "REFUND", amount: 1500, at: after, name: "空中瑜伽" }, { kind: "REFUND", amount: 1200, at: after, name: "瑜伽" }], { purchases: true });
-    expect(yoga.state).toBe("DONE");
-    const yogaRefunds = { ...progress, text: progressActionLines([yoga]).join("\n") };
-    expect(() => parse("已為您退款一筆空中瑜伽和兩筆瑜伽。", [yogaRefunds])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已為您退款兩筆空中瑜伽和一筆瑜伽。", [yogaRefunds])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款一筆空中瑜伽和一筆瑜伽。", [yogaRefunds])).not.toBeNull();
-    // A package the store's list does not name is still a named item (Codex P2): never backed by another's refund.
-    const card = requestProgress({ summary: "請退款臉部10次課卡 NT$3,000", createdAt: at },
-      [{ kind: "SERVICE", name: "臉部護理" }, { kind: "SERVICE", name: "肩頸按摩" },
-        { kind: "REFUND", amount: 3000, at: after, name: "臉部10次課卡" }], { purchases: true });
-    expect(card.state).toBe("DONE");
-    const cardRefund = { ...progress, text: progressActionLines([card]).join("\n") };
-    expect(() => parse("已為您退款身體10次課卡 NT$3,000。", [cardRefund])).toThrow("OPERATION_CLAIM");
-    expect(() => parse("已為您退款年度方案 NT$3,000。", [cardRefund])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款臉部10次課卡 NT$3,000。", [cardRefund])).not.toBeNull();
-    // A count after a comma, the amount already named (Codex P2).
-    expect(() => parse("已為您退款臉部10次課卡 NT$3,000，共兩筆。", [cardRefund])).toThrow("OPERATION_CLAIM");
-    expect(parse("已為您退款 NT$3,000，會退回原信用卡。", [cardRefund])).not.toBeNull();
-    // A cancellation asked without a time keeps the cancelled booking's own time (Codex P2).
-    const dayOnly = requestProgress({ summary: "請取消12/10的瑜伽預約", preferredDate: "2026-12-10", createdAt: at },
-      [{ kind: "SERVICE", name: "瑜伽" }, { kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, service: "瑜伽", active: false, cancelled: true,
-        createdAt: new Date("2026-11-30T02:00:00Z"), changedAt: after }], { purchases: true });
-    expect(dayOnly.state).toBe("DONE");
-    const dayCancel = { ...progress, text: progressActionLines([dayOnly]).join("\n") };
-    expect(parse("已為您取消12/10 14:00瑜伽預約。", [dayCancel])).not.toBeNull();
-    expect(parse("已為您取消12/10瑜伽預約。", [dayCancel])).not.toBeNull();
-    expect(() => parse("已為您取消12/10 15:00瑜伽預約。", [dayCancel])).toThrow("OPERATION_CLAIM");
-  });
 });
 
 describe("Evidence mapping: a 12-hour time keeps its period", () => {
@@ -433,5 +174,72 @@ describe("Evidence: an approved link followed directly by Chinese text (M5 K3)",
     expect(() => parse("地圖：https://maps.app.goo.gl導航", map)).toThrow("UNAPPROVED_URL");
     // Sentence punctuation alone after a host-only link is fine.
     expect(parse("地圖：https://maps.app.goo.gl。", map)).not.toBeNull();
+  });
+});
+
+// AI Native M3: a reply stating what the store's records show for a request declares each completed operation
+// (doneClaims); the system checks every declared claim against the executed records, never the reply's wording.
+describe("AI Native M3 declared claims", () => {
+  const created = new Date("2026-12-03T18:00:00+08:00");
+  const at = (h: number) => new Date(created.getTime() + h * 3_600_000);
+  const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null,
+    itemText: null, quantity: null, amount: null, choice: null, ...o });
+  const progress = (operations: unknown[], records: MemberRecord[]) => ({ id: STORE_ACTIONS_SOURCE_ID, title: "門市近期為這位會員處理的事項", url: "",
+    text: progressActionLines([requestProgress({ summary: "", createdAt: created, operations }, records, { purchases: true })]).join("\n") });
+  const say = (text: string, doneClaims: unknown[], sources: { id: string; title: string; url: string; text: string }[]) =>
+    parseStoreDialogue({ action: "answer", answer: text, sourceIds: [STORE_ACTIONS_SOURCE_ID], gap: "", doneClaims }, [...base, ...sources], "", true);
+  const two = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })],
+    [{ kind: "BOOKING", date: "2026-12-09", time: "15:00", people: 2, active: true, cancelled: false, createdAt: at(1), changedAt: at(1) }]);
+  const refunds = progress([op({ intent: "REFUND", item: "臉部護理", amount: 3000 }), op({ intent: "REFUND", item: "肩頸按摩", amount: 3000 })],
+    [{ kind: "REFUND", amount: 3000, at: at(1), name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: at(1), name: "肩頸按摩" }]);
+
+  it("「是否已…」 asks and claims nothing; an undeclared or unbacked claim is rejected (M3 real-model cases)", () => {
+    expect(say("我這裡還不能確認門市是否已替你安排。", [], [])).not.toBeNull();
+    expect(say("目前無法確認是否已經取消。", [], [])).not.toBeNull();
+    expect(() => say("門市已替你安排 12/9 15:00。", [], [])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您安排 12/9 15:00 兩位。", [], [two])).toThrow("OPERATION_CLAIM");
+  });
+  it("a declared claim is backed by its own record: kind, date, time, head count", () => {
+    const claim = op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 });
+    expect(say("已為您安排 12/9 15:00 兩位。", [claim], [two])).not.toBeNull();
+    expect(() => say("已為您安排 12/9 16:00 兩位。", [{ ...claim, time: "16:00" }], [two])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您安排 12/9 15:00 三位。", [{ ...claim, people: 3 }], [two])).toThrow("OPERATION_CLAIM");
+    // The words must agree with the declaration: a time or head count the claims do not state is rejected.
+    expect(() => say("已為您安排 12/9 16:00 兩位。", [claim], [two])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您安排 12/9 15:00 三位。", [claim], [two])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您取消 12/9 15:00 的預約。", [claim], [two])).toThrow("OPERATION_CLAIM");
+    // The requested count before the claim is not the claim (live M3 case), nor is a count after its clause.
+    const one = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })],
+      [{ kind: "BOOKING", date: "2026-12-09", time: "15:00", people: 1, active: true, cancelled: false, createdAt: at(1), changedAt: at(1) }]);
+    const half = { ...claim, people: 1 };
+    expect(say("你請門市預約的 12/9 15:00 共 2 位，目前系統顯示已預約 1 位，另一位仍待門市處理。", [half], [one])).not.toBeNull();
+    expect(() => say("12/9 15:00 已預約 2 位。", [half], [one])).toThrow("OPERATION_CLAIM");
+    // The requested time in another clause is not the claim (live M3 case); a wrong time in the claim's clause is.
+    const other = progress([op({ intent: "BOOK", date: "2026-12-09", time: "16:00" })],
+      [{ kind: "BOOKING", date: "2026-12-09", time: "15:00", people: 2, active: true, cancelled: false, createdAt: at(1), changedAt: at(1) }]);
+    expect(say("目前系統顯示，門市已預約同一天的 15:00（2 位），但你要的 16:00 還沒確認。", [claim], [other])).not.toBeNull();
+    expect(() => say("目前系統顯示，門市已為您預約 16:00 的時段。", [claim], [other])).toThrow("OPERATION_CLAIM");
+    expect(() => say("12/10 已為您預約好了。", [claim], [other])).toThrow("OPERATION_CLAIM");
+    // A member and a companion declared one by one are the slot's two together.
+    const pair = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })], [1, 2].map((n) =>
+      ({ kind: "BOOKING" as const, date: "2026-12-09", time: "15:00", people: 1, active: true, cancelled: false, createdAt: at(n), changedAt: at(n) })));
+    expect(say("已為您安排 12/9 15:00 兩位。", [claim], [pair])).not.toBeNull();
+    expect(say("已為您安排 12/9 15:00 兩位。", [half, half], [pair])).not.toBeNull();
+  });
+  it("items, amounts and counts: each claim needs its own record, and a longer name is another item", () => {
+    const facial = op({ intent: "REFUND", item: "臉部護理", itemText: "臉部護理", amount: 3000 });
+    const neck = op({ intent: "REFUND", item: "肩頸按摩", itemText: "肩頸按摩", amount: 3000 });
+    expect(say("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [facial, neck], [refunds])).not.toBeNull();
+    expect(() => say("已為您退款臉部護理 NT$3,000 兩筆。", [{ ...facial, quantity: 2 }], [refunds])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您退款臉部護理10次課卡 NT$3,000。", [{ ...facial, itemText: "臉部護理10次課卡" }], [refunds])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您退款臉部護理 NT$6,000。", [{ ...facial, amount: 6000 }], [refunds])).toThrow(); // also an unapproved price
+  });
+  it("a declared completion is checked whatever its wording (「已完成…購買」 matches no claim pattern)", () => {
+    const old = progress([op({ intent: "PURCHASE", item: "臉部10次課卡" })], [{ kind: "PURCHASE", name: "臉部10次課卡", amount: 8800, at: at(-1000) }]);
+    expect(() => say("已完成臉部10次課卡購買，可以開始預約囉！", [op({ intent: "PURCHASE", item: "臉部10次課卡", itemText: "臉部10次課卡" })], [old]))
+      .toThrow("OPERATION_CLAIM");
+    // This turn's tool result backs a declared claim of its kind and target.
+    expect(say("已為您取消 12/5 14:00 的預約。", [op({ intent: "CANCEL", date: "2026-12-05", time: "14:00" })], [cancelled])).not.toBeNull();
+    expect(() => say("已為您取消 12/5 14:00 的預約。", [op({ intent: "CANCEL", date: "2026-12-06", time: "14:00" })], [cancelled])).toThrow("OPERATION_CLAIM");
   });
 });

@@ -1,0 +1,149 @@
+/**
+ * AI Native request structure (M3, AI Native Architecture Review 2026-12-07): the model understands the customer's
+ * words and states WHAT was asked as structured operations; the system only validates the shape here and checks it
+ * against authoritative records elsewhere. No natural-language parsing lives in this module.
+ *
+ * Shared by the relay tool (what the customer asked), the stored request, the progress check and the reply check
+ * (what a reply states as already done). Nothing unclear is guessed: a field the customer did not state is null, and
+ * an operation that cannot be identified stays unverifiable.
+ */
+
+export const OPERATION_INTENTS = ["BOOK", "CANCEL", "RESCHEDULE", "PURCHASE", "REFUND", "EXTEND", "OTHER"] as const;
+export type OperationIntent = (typeof OPERATION_INTENTS)[number];
+export const MAX_OPERATIONS = 8;
+
+export type RequestOperation = {
+  intent: OperationIntent;
+  /** Target date YYYY-MM-DD (RESCHEDULE: the new date). */ date: string | null;
+  /** Target time HH:mm, 24-hour (RESCHEDULE: the new time). */ time: string | null;
+  /** RESCHEDULE: the original booking's date and time. */ fromDate: string | null; fromTime: string | null;
+  people: number | null;
+  /** The store's own name for the service, class or plan, exactly as the store lists it. */ item: string | null;
+  /** The customer's words for an item, whether or not it could be placed: named but not placed stays unverifiable. */
+  itemText: string | null;
+  /** Units (two refunds, two cards). */ quantity: number | null;
+  /** NT$ per unit. */ amount: number | null;
+  /** Operations sharing a label are alternatives (「14:00 或 16:00」): any one of them meets the need. */ choice: string | null;
+};
+
+/** What a record (or a tool result) shows was executed: the same fields, never words. */
+export type ExecutedRecord = Pick<RequestOperation, "intent" | "date" | "time" | "fromDate" | "fromTime" | "people" | "item" | "amount">;
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const HM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const FIELDS = ["intent", "date", "time", "fromDate", "fromTime", "people", "item", "itemText", "quantity", "amount", "choice"] as const;
+
+/**
+ * The JSON schema of one operation (strict structured output: every field present, null when not stated). The field
+ * descriptions are kept: without them the real models filled fewer fields (eval: Sol Low missed-DONE 2 → 7 on codex).
+ */
+export function operationSchema(purpose: "request" | "claim") {
+  const nullable = (type: string, description: string) => ({ type: [type, "null"], description });
+  return {
+    type: "object", additionalProperties: false, required: [...FIELDS],
+    properties: {
+      intent: { type: "string", enum: [...OPERATION_INTENTS],
+        description: "預約／取消／改期／購買或付款確認／退款／方案延期／其他（活動、優惠、客訴等系統無法核對的事；日期、人數照填）" },
+      date: nullable("string", "日期 YYYY-MM-DD（改期填新日期）；沒說或不確定給 null"),
+      time: nullable("string", "時間 HH:mm，24 小時制（改期填新時間）；沒說或不確定給 null"),
+      fromDate: nullable("string", "只用於改期：原本的日期"),
+      fromTime: nullable("string", "只用於改期：原本的時間"),
+      people: nullable("integer", "這一項的人數；沒說給 null"),
+      item: nullable("string", "門市資料中的完整名稱（服務、課程、方案），一字不差；無法確定是哪一個給 null"),
+      itemText: nullable("string", purpose === "request" ? "顧客提到品項時的原文；沒提到給 null" : "回覆提到品項時的原文；沒提到給 null"),
+      quantity: nullable("integer", "件數或筆數（兩筆退款、兩張卡）；沒說給 null"),
+      amount: nullable("integer", "每件金額（新台幣）；沒說給 null"),
+      choice: nullable("string", "顧客給了幾個選項、任一個即可時（例如 14:00 或 16:00），這些選項填同一個代號（如 A）；否則 null"),
+    },
+  };
+}
+
+/** The relay tool's `operations` parameter. */
+export function requestOperationsParameter() {
+  return { type: "array", maxItems: MAX_OPERATIONS, items: operationSchema("request"),
+    description: "顧客要門市做的每一項操作，一項一筆（兩種服務、兩筆退款、兩個日期各一筆；擇一的選項用 choice）。各項的件數加起來要等於顧客說的總數；分不出多的是哪個品項時，多出的另列一筆、品項給 null。只填顧客明確說的；系統依此核對後台紀錄，不會自動結案。沒有可核對的操作給空陣列。" };
+}
+
+/** The reply's `doneClaims` (official LINE): what the reply states as already done, one entry per operation. */
+export function doneClaimsParameter() {
+  return { type: "array", maxItems: MAX_OPERATIONS, items: operationSchema("claim"),
+    description: "回覆中宣稱「已完成」的每一項操作（已預約、已取消、已改期、已購買或確認付款、已退款、已延期），逐項填寫回覆中寫出的內容；沒有宣稱完成給空陣列。系統會逐項核對已執行紀錄。" };
+}
+
+const int = (v: unknown, min: number, max: number) => (Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? v as number : null);
+const text = (v: unknown, max: number) => (typeof v === "string" && v.normalize("NFC").trim() ? v.normalize("NFC").trim().slice(0, max) : null);
+
+/**
+ * Validates operations from the model or the database. Each field that fails its shape becomes null (never guessed);
+ * an unknown intent is OTHER. Null when the input is not a list at all (a request recorded before this structure).
+ */
+export function parseOperations(raw: unknown): RequestOperation[] | null {
+  if (!Array.isArray(raw)) return null;
+  return raw.slice(0, MAX_OPERATIONS).filter((o): o is Record<string, unknown> => !!o && typeof o === "object").map((o) => {
+    const day = (v: unknown) => (typeof v === "string" && DAY.test(v) && !Number.isNaN(Date.parse(v)) ? v : null);
+    const hm = (v: unknown) => (typeof v === "string" && HM.test(v) ? v : null);
+    const intent = (OPERATION_INTENTS as readonly unknown[]).includes(o.intent) ? o.intent as OperationIntent : "OTHER";
+    return { intent, date: day(o.date), time: hm(o.time), fromDate: intent === "RESCHEDULE" ? day(o.fromDate) : null,
+      fromTime: intent === "RESCHEDULE" ? hm(o.fromTime) : null, people: int(o.people, 1, 50), item: text(o.item, 60),
+      itemText: text(o.itemText, 60), quantity: int(o.quantity, 1, 20), amount: int(o.amount, 1, 10_000_000), choice: text(o.choice, 8) };
+  });
+}
+
+/** The dates a set of operations concerns (record reads are bounded to them). */
+export function operationDates(ops: RequestOperation[]) {
+  return [...new Set(ops.flatMap((o) => [o.date, o.fromDate]).filter((d): d is string => !!d))];
+}
+
+/** Names compared without spacing or width differences (「臉部 10 次」 is 「臉部10次」). */
+const same = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
+
+/**
+ * Whether every claimed operation has executed evidence of its own: the same intent, every field the claim states
+ * equal to the record's, and as many records as the claim's quantity. A record backs one claim only (two claims of
+ * one refund are not two refunds). The words a claim names must be the record's item or a shortening of it
+ * (「臉部護理10次課卡」 is not 「臉部護理」). A claimed head count is met by the slot's records together (a member and a
+ * companion are two records of one person each), never by more people than they hold.
+ */
+export function claimsBackedByRecords(claims: RequestOperation[], evidence: ExecutedRecord[]): boolean {
+  const pool = [...evidence];
+  return claims.every((c) => {
+    if (c.intent === "OTHER") return false;
+    const fits = (e: ExecutedRecord) => e.intent === c.intent
+      && (["date", "time", "fromDate", "fromTime", "amount"] as const).every((k) => c[k] == null || e[k] === c[k])
+      && (c.item == null || (e.item != null && same(e.item) === same(c.item)))
+      && (!c.itemText || (e.item != null && same(e.item).includes(same(c.itemText))));
+    for (let n = c.quantity ?? 1; n > 0; n--) {
+      let people = 0;
+      do {
+        const k = pool.findIndex(fits);
+        if (k < 0) return false;
+        people += pool[k].people ?? 0;
+        pool.splice(k, 1);
+      } while (c.people != null && people < c.people);
+      if (c.people != null && people !== c.people) return false;
+    }
+    return true;
+  });
+}
+
+/** Store-action lines carry executed records as JSON after the label (model-readable, checked without parsing words). */
+export const EXECUTED_RECORD_LABEL = "需求進度紀錄";
+const VERB: Record<OperationIntent, string> = { BOOK: "已預約", CANCEL: "已取消", RESCHEDULE: "已改期", PURCHASE: "已購買", REFUND: "已退款", EXTEND: "已延期", OTHER: "已處理" };
+/** The record as JSON (what the reply check reads) and as words (what the model and the price check read). */
+export function executedRecordLine(r: ExecutedRecord) {
+  const words = [VERB[r.intent], r.item, r.fromDate && `原 ${r.fromDate}${r.fromTime ? ` ${r.fromTime}` : ""}`, r.date, r.time,
+    r.people != null && `${r.people} 位`, r.amount != null && `NT$${r.amount.toLocaleString("en-US")}`].filter(Boolean).join(" ");
+  return `- 系統紀錄｜系統已執行｜${EXECUTED_RECORD_LABEL}｜${JSON.stringify(Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)))}｜${words}`;
+}
+export function executedRecordsIn(text: string): ExecutedRecord[] {
+  const out: ExecutedRecord[] = [];
+  for (const line of text.split("\n")) {
+    const [, , label, json] = line.split("｜");
+    if (label !== EXECUTED_RECORD_LABEL || !json) continue;
+    try {
+      const [op] = parseOperations([JSON.parse(json)]) ?? [];
+      if (op) out.push({ intent: op.intent, date: op.date, time: op.time, fromDate: op.fromDate, fromTime: op.fromTime, people: op.people, item: op.item, amount: op.amount });
+    } catch { /* a malformed line backs nothing */ }
+  }
+  return out;
+}

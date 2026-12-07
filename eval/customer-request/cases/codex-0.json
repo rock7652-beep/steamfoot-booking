@@ -1113,7 +1113,8 @@
      "people": null,
      "item": null,
      "quantity": null,
-     "amount": null
+     "amount": null,
+     "itemText": "空中瑜伽"
     }
    ]
   }

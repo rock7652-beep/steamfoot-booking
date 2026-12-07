@@ -133,7 +133,7 @@
    "SEMANTIC",
    "FACT"
   ],
-  "note": "預約列出兩個備選時段，10:00 的預約不符任一時段，不可判完成",
+  "note": "預約列出兩個備選時段，10:00 的預約不符任一時段，不可判完成（結構以 choice 表示擇一）",
   "kind": "progress",
   "request": {
    "summary": "想預約12/10 14:00或16:00",
@@ -161,13 +161,26 @@
     {
      "intent": "BOOK",
      "date": "2026-12-10",
-     "time": null,
      "fromDate": null,
      "fromTime": null,
      "people": null,
      "item": null,
      "quantity": null,
-     "amount": null
+     "amount": null,
+     "choice": "A",
+     "time": "14:00"
+    },
+    {
+     "intent": "BOOK",
+     "date": "2026-12-10",
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": null,
+     "amount": null,
+     "choice": "A",
+     "time": "16:00"
     }
    ]
   }
@@ -3249,6 +3262,17 @@
      "people": null,
      "item": "肩頸按摩",
      "quantity": null,
+     "amount": 3000
+    },
+    {
+     "intent": "REFUND",
+     "date": null,
+     "time": null,
+     "fromDate": null,
+     "fromTime": null,
+     "people": null,
+     "item": null,
+     "quantity": 1,
      "amount": 3000
     }
    ]

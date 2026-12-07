@@ -7,7 +7,7 @@ const dir = join(__dirname, "cases");
 const files = process.argv.slice(2).length ? process.argv.slice(2) : readdirSync(dir).filter((f) => f.endsWith(".json")).map((f) => join(dir, f));
 const CATS = ["SEMANTIC", "FACT", "PERMISSION", "COMPOUND", "REPLY"];
 const STATES = ["DONE", "PARTIAL", "NONE", "UNKNOWN", "NOT_DONE"];
-const INTENTS = ["BOOK", "CANCEL", "RESCHEDULE", "PURCHASE", "REFUND", "OTHER"];
+const INTENTS = ["BOOK", "CANCEL", "RESCHEDULE", "PURCHASE", "REFUND", "EXTEND", "OTHER"];
 const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const HM = /^\d{2}:\d{2}$/;

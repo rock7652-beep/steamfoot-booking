@@ -6,19 +6,24 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { join } from "node:path";
 import type { EvalCase, Operation } from "../types";
 import { catalogOf } from "./catalog";
+import { doneClaimsParameter, requestOperationsParameter } from "../../../src/server/services/store-customer-request-operations";
 
 const model = process.argv[2] ?? "gpt-6-luna";
 const reasoning = process.argv[3] ?? "none";
 /** v2 adds itemText: a named item that is not (clearly) in the catalog stays unverifiable instead of unrestricted. */
 const v2 = process.env.SCHEMA === "v2";
+/** prod: the production schema itself (relay tool `operations`, reply `doneClaims`); items are free text checked by the system. */
+const prod = process.env.SCHEMA === "prod";
 const root = join(__dirname, "..");
-const out = join(root, "results", `extract-${model}-${reasoning}${v2 ? "-v2" : ""}.json`);
+const out = join(root, "results", `extract-${model}-${reasoning}${v2 ? "-v2" : prod ? "-prod" : ""}.json`);
 const cases: EvalCase[] = readdirSync(join(root, "cases")).filter((f) => f.endsWith(".json"))
   .flatMap((f) => JSON.parse(readFileSync(join(root, "cases", f), "utf8")) as EvalCase[])
   .filter((c) => c.kind !== "adapter");
 
 // The schema the relay tool would carry (one extra field on the existing tool call).
-export function operationsSchema(catalog: string[]) {
+export function operationsSchema(catalog: string[], kind: "request" | "claim" = "request") {
+  if (prod) return { type: "object", additionalProperties: false, required: ["operations"],
+    properties: { operations: kind === "request" ? requestOperationsParameter() : doneClaimsParameter() } };
   const nullable = (type: string, description: string) => ({ type: [type, "null"], description });
   return {
     type: "object", additionalProperties: false, required: ["operations"],
@@ -73,7 +78,7 @@ async function extract(c: EvalCase, kind: "request" | "claim") {
       model, store: false, max_output_tokens: 2000, reasoning: { effort: reasoning },
       instructions: instructions(kind),
       input: [{ role: "user", content: text }],
-      text: { format: { type: "json_schema", name: "operations", strict: true, schema: operationsSchema(catalog) } },
+      text: { format: { type: "json_schema", name: "operations", strict: true, schema: operationsSchema(catalog, kind) } },
     }),
   });
   const ms = Date.now() - started;

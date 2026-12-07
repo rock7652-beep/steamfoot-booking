@@ -2383,3 +2383,11 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   誤判完成兩者皆低（v2 Codex 1 題、盲測 0）；每筆約 US$0.0002。
 - 未做：正式程式重構、Migration、真實店家資料驗證。
 - 下一步：使用者決定是否依建議進入實作（併入 `relay_customer_request` 的 `operations`、刪除文字解析）。
+- 2026-12-07 更新（使用者核准 M3 AI Native 減法架構）：已實作於同一支線（未合併、未部署、未套用 Migration）。
+  - 已完成：`relay_customer_request.operations`、LINE 回覆 `doneClaims`、系統依結構化欄位核對紀錄；刪除需求與回覆的文字解析（正式程式淨減 609 行）；
+    第二組盲測 48 題；評估閘門（標準 operations 誤判完成 0）；隔離 PG 真實模型全流程（Sol Low 44／44、誤判完成 0、回覆被擋 0）。
+    數字見 [`eval/customer-request/RESULTS.md`](../eval/customer-request/RESULTS.md#m3-ai-native-減法實作後2026-12-07正式-schema疊在-1709-3687a3f99-之上)。
+  - 教訓已寫入 [AI Core Framework](ai-core-framework.md#智能做加法操作做減法m3-ai-native-減法2026-12-07) 與 AGENTS.md。
+  - 目前阻擋：容量測試 2 項超出 1.3–1.9 KB（待決策：調整保留區，或刪減其他重複指令並重跑真實模型回歸）；Migration（新增可為空 JSONB 欄位）待授權。
+  - 下一步：GPT 獨立複核支線 `claude/ai-native-request-eval`。
+

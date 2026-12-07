@@ -223,7 +223,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     return null;
   });
   type RequestRow = { id: string; displayName: string | null; summary: string; status: string; createdAt: Date; category: string; preferredDate: string | null;
-    customerId: string | null; people: number | null; history: unknown };
+    customerId: string | null; people: number | null; history: unknown; operations: unknown };
   const dates = { today, yesterday, now };
   const [metrics, openRequests, closedYesterday, ai, completedRows, unresolved, gapRows] = await Promise.all([
     reportModule === "course"
@@ -240,7 +240,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       // 近 24 小時新增 counts every request received in the window, including ones already closed (Codex P2).
       database.storeCustomerRequest.count({ where: { storeId, createdAt: { gte: staleBefore }, category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } } }),
       ...(["PENDING", "IN_PROGRESS"] as const).map((status) => database.storeCustomerRequest.findMany({ where: { storeId, status, category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } },
-        select: { id: true, displayName: true, summary: true, status: true, createdAt: true, category: true, preferredDate: true, customerId: true, people: true, history: true },
+        select: { id: true, displayName: true, summary: true, status: true, createdAt: true, category: true, preferredDate: true, customerId: true, people: true, history: true, operations: true },
         orderBy: { createdAt: "asc" }, take: LIST_FULL })),
     ]) as Promise<[number, number, number, number, RequestRow[], RequestRow[]]>),
     // Every request closed yesterday, split by the outcome of its latest closing (as customerRequestOutcome reads it:

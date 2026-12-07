@@ -19,12 +19,13 @@ export type EvalRecord =
   | { kind: "BOOKING"; date: string; time: string; people: number; active: boolean; cancelled: boolean; createdAt: string;
       changedAt: string | null; service?: string | null; movedAt?: string | null }
   | { kind: "SERVICE"; name: string }
+  /** unit: id of the purchase a payment belongs to (instalments of one purchase share it); absent = its own purchase. */
   | { kind: "PURCHASE"; name: string; amount: number; at: string; unit?: string }
   | { kind: "REFUND"; amount: number; at: string; name?: string | null };
 
 /** One operation the customer asked for: what the AI-native design asks the model to fill in. null = not stated. */
 export type Operation = {
-  intent: "BOOK" | "CANCEL" | "RESCHEDULE" | "PURCHASE" | "REFUND" | "OTHER";
+  intent: "BOOK" | "CANCEL" | "RESCHEDULE" | "PURCHASE" | "REFUND" | "EXTEND" | "OTHER";
   /** Target date (RESCHEDULE: the new date). */ date: string | null;
   /** Target time HH:mm (RESCHEDULE: the new time). */ time: string | null;
   /** RESCHEDULE only: the original booking's date and time. */ fromDate: string | null; fromTime: string | null;
@@ -35,6 +36,7 @@ export type Operation = {
   itemText?: string | null;
   /** Number of units (e.g. two refunds of NT$1,500, two cards); null = not stated. */ quantity: number | null;
   /** Amount in NT$ per unit; null = not stated. */ amount: number | null;
+  /** Alternatives share a label (「14:00 或 16:00」); absent or null = not an alternative. */ choice?: string | null;
 };
 
 export type EvalCase = {

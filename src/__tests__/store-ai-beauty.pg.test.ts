@@ -692,40 +692,44 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   // Booked before the request: the one the customer asks to cancel.
   const toCancel = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: cancelDay, time: "10:00" });
   const member = { customerId: "mem-a", userId: "mem-u", name: "王小晴" }, requesterKey = storeAiScopeKey(STORE, "U-beauty");
-  const relay = async (summary: string, extra: { preferredDate?: string; people?: number } = {}) => {
-    const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey, member, category: "OTHER", summary, notify: notify as never, ...extra });
+  // AI Native M3: the AI records what was asked as operations; the system checks them against the beauty records.
+  const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null, ...o });
+  const relay = async (summary: string, operations: Record<string, unknown>[], extra: { preferredDate?: string; people?: number } = {}) => {
+    const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey, member, category: "OTHER", summary, notify: notify as never, ...extra,
+      operations: operations.map(op) });
     return r.requestRecorded ? r.requestId : "";
   };
   const progress = async (id: string, plans = true) => (await customerRequestProgress(STORE, "beauty",
     await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans })).get(id);
-  const book = await relay(`想預約 ${md} 14:00 做臉，兩位`, { preferredDate: day, people: 2 });
-  const cancel = await relay(`取消 ${cmd} 10:00 的預約`, { preferredDate: cancelDay });
-  const facial = await relay(`想預約 ${md} 14:00 深層保濕臉部，兩位都做`, { preferredDate: day, people: 2 });
-  const sale = await relay("已匯款 NT$15,000 購買臉部 10 次");
+  const book = await relay(`想預約 ${md} 14:00 兩位`, [{ intent: "BOOK", date: day, time: "14:00", people: 2 }], { preferredDate: day, people: 2 });
+  const cancel = await relay(`取消 ${cmd} 10:00 的預約`, [{ intent: "CANCEL", date: cancelDay, time: "10:00" }], { preferredDate: cancelDay });
+  const facial = await relay(`想預約 ${md} 14:00 深層保濕臉部，兩位都做`,
+    [{ intent: "BOOK", date: day, time: "14:00", people: 2, item: "深層保濕臉部", itemText: "深層保濕臉部" }], { preferredDate: day, people: 2 });
+  const sale = await relay("已匯款 NT$15,000 購買臉部 10 次", [{ intent: "PURCHASE", item: "臉部 10 次", itemText: "臉部 10 次", amount: 15000 }]);
   expect(await progress(book)).toMatchObject({ state: "NONE" });
-  expect(await progress(cancel)).toMatchObject({ state: "NONE", text: `${cmd} 10:00 的預約仍有效，系統尚無取消紀錄` });
+  expect(await progress(cancel)).toMatchObject({ state: "NONE", text: `${cmd} 10:00 的預約尚未取消` });
   // Another customer at the same time is not this member's.
   await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: day, time: "14:00" });
   const first = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: day, time: "14:00" });
-  expect(await progress(book)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00 1 位，需求為 2 位` });
+  expect(await progress(book)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00「深層保濕臉部」（1 位）；需求 2 位` });
   // A companion added to the member's party completes it.
   const group = (await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: first } })).groupId;
   const party = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: first } });
   // The member's own second service in the group is still one person (Codex P2).
   const second = await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, createdAt: new Date() } as never });
-  expect(await progress(book)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00 1 位，需求為 2 位` });
+  expect(await progress(book)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00「深層保濕臉部」（1 位）；需求 2 位` });
   await beautyPrisma.beautyAppointment.delete({ where: { id: second.id } });
   const friend = await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, customerId: null, personName: "同行朋友", createdAt: new Date() } as never });
-  expect(await progress(book)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00 的預約（2 位）` });
-  expect(await progress(facial)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00 的預約（2 位）` });
+  expect(await progress(book)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00「深層保濕臉部」（2 位）` });
+  expect(await progress(facial)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00「深層保濕臉部」（2 位）` });
   // The companion with another service is not counted for the named service (Codex P2).
   await beautyPrisma.beautyAppointment.update({ where: { id: friend.id }, data: { serviceName: "肩頸舒壓" } });
-  expect(await progress(facial)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00 1 位，需求為 2 位` });
-  expect(await progress(book)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00 的預約（2 位）` });
+  expect(await progress(facial)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 14:00「深層保濕臉部」（1 位）；需求 2 位` });
+  expect(await progress(book)).toMatchObject({ state: "DONE", text: `已安排 ${md} 14:00（2 位）` });
   await beautyPrisma.beautyAppointment.update({ where: { id: friend.id }, data: { serviceName: party.serviceName } });
   await prisma.storeCustomerRequest.update({ where: { id: facial }, data: { status: "DONE" } }); // the requester's open limit
   await beautyPrisma.beautyAppointment.update({ where: { id: toCancel }, data: { status: "CANCELLED" } });
-  expect(await progress(cancel)).toMatchObject({ state: "DONE", text: `${cmd} 10:00 的預約已取消` });
+  expect(await progress(cancel)).toMatchObject({ state: "DONE", text: `已取消 ${cmd} 10:00「深層保濕臉部」 的預約（1 位）` });
   // A card sold to another customer is not this member's; this member's sale is, until it is closed.
   const card = { storeId: STORE, memberIds: ["mem-a"], planId: "plan-face", name: "臉部 10 次", sessions: 10, remaining: 10, listPrice: 15000, paid: 15000,
     allowShared: false, serviceIds: [], expiresAt: at(addTaiwanDuration(toLocalDateStr(), 180, "DAY"), "23:59") };
@@ -744,12 +748,12 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(await progress(sale)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
   await beautyPrisma.beautyCard.update({ where: { id: "card-new-2" }, data: { closedAt: new Date() } });
   // A later service of the same visit (same group, its own time and service) is kept (Codex P2).
-  const foot = await relay(`想預約 ${md} 15:00 肩頸舒壓`, { preferredDate: day });
+  const foot = await relay(`想預約 ${md} 15:00 肩頸舒壓`, [{ intent: "BOOK", date: day, time: "15:00", item: "肩頸舒壓", itemText: "肩頸舒壓" }], { preferredDate: day });
   await beautyPrisma.beautyAppointment.create({ data: { ...party, id: `ap-${++seq}`, groupId: group, serviceName: "肩頸舒壓",
     startsAt: at(day, "15:00"), endsAt: at(day, "16:00"), occupiedEndsAt: at(day, "16:00"), createdAt: new Date() } as never });
-  expect(await progress(foot)).toMatchObject({ state: "DONE", text: `已安排 ${md} 15:00 的預約` });
+  expect(await progress(foot)).toMatchObject({ state: "DONE", text: `已安排 ${md} 15:00「肩頸舒壓」（1 位）` });
   // A single service refunded (no card): another customer's is not this member's; the member's is (Codex P2).
-  const refund = await relay("申請退費 NT$1,800");
+  const refund = await relay("申請退費 NT$1,800", [{ intent: "REFUND", amount: 1800 }]);
   const other = await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: day, time: "17:00" });
   const pay = { storeId: STORE, kind: "REFUND", amount: -1800, method: "CASH", note: "", actorUserId: "owner-u" };
   // Many refunds of other customers first cannot crowd the member's out of the read (Codex P2).
@@ -757,29 +761,32 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(await progress(refund)).toMatchObject({ state: "NONE" });
   // A refund of one of the member's older cards (sold before the need) is theirs (Codex P2).
   const cardRefund = await beautyPrisma.beautyPayment.create({ data: { ...pay, cardId: "card-hist-3" } as never });
-  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,800") });
+  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("NT$1,800") });
   await beautyPrisma.beautyPayment.delete({ where: { id: cardRefund.id } });
   expect(await progress(refund)).toMatchObject({ state: "NONE" });
   await beautyPrisma.beautyPayment.create({ data: { ...pay, appointmentId: first } as never });
-  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄退款 NT$1,800") });
+  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("NT$1,800") });
   // A refund names what it refunds (Codex P2): the appointment's service, not another service at the same price.
-  const say = (id: string, summary: string) => prisma.storeCustomerRequest.update({ where: { id }, data: { summary } });
-  await say(refund, "申請退費肩頸舒壓 NT$1,800");
-  expect(await progress(refund)).toMatchObject({ state: "PARTIAL" });
-  await say(refund, "申請退費深層保濕臉部 NT$1,800");
-  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("「深層保濕臉部」NT$1,800") });
+  // The need revised (the AI records the new operations): each revision is checked as stated.
+  const say = (id: string, summary: string, operations: Record<string, unknown>[]) =>
+    prisma.storeCustomerRequest.update({ where: { id }, data: { summary, operations: operations.map(op) as never } });
+  await say(refund, "申請退費肩頸舒壓 NT$1,800", [{ intent: "REFUND", item: "肩頸舒壓", itemText: "肩頸舒壓", amount: 1800 }]);
+  // Another service's refund is another transaction: not progress on this one.
+  expect(await progress(refund)).toMatchObject({ state: "NONE" });
+  await say(refund, "申請退費深層保濕臉部 NT$1,800", [{ intent: "REFUND", item: "深層保濕臉部", itemText: "深層保濕臉部", amount: 1800 }]);
+  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已退款「深層保濕臉部」 NT$1,800") });
   // A single-service receipt (no card) is the member's purchase; another customer's, or a voided one, is not (Codex P2).
   await prisma.storeCustomerRequest.update({ where: { id: refund }, data: { status: "DONE" } }); // the requester's open limit
-  const paid = await relay("已付款 NT$1,200");
+  const paid = await relay("已付款 NT$1,200", [{ intent: "PURCHASE", amount: 1200 }]);
   const receipt = { storeId: STORE, kind: "SALE", amount: 1200, method: "CASH", note: "", actorUserId: "owner-u" };
   await beautyPrisma.beautyPayment.create({ data: { ...receipt, appointmentId: other } as never });
   expect(await progress(paid)).toMatchObject({ state: "NONE" });
   const mine = await beautyPrisma.beautyPayment.create({ data: { ...receipt, appointmentId: first } as never });
-  expect(await progress(paid)).toMatchObject({ state: "DONE", text: expect.stringContaining("已記錄購買「深層保濕臉部」NT$1,200") });
+  expect(await progress(paid)).toMatchObject({ state: "DONE", text: expect.stringContaining("已購買「深層保濕臉部」 NT$1,200") });
   // A date-free purchase naming a service reads the store's catalog (Codex P2): another service's receipt is not it.
-  await say(paid, "已付款 NT$1,200 購買肩頸舒壓");
-  expect(await progress(paid)).toMatchObject({ state: "PARTIAL" });
-  await say(paid, "已付款 NT$1,200");
+  await say(paid, "已付款 NT$1,200 購買肩頸舒壓", [{ intent: "PURCHASE", item: "肩頸舒壓", itemText: "肩頸舒壓", amount: 1200 }]);
+  expect(await progress(paid)).toMatchObject({ state: "NONE" });
+  await say(paid, "已付款 NT$1,200", [{ intent: "PURCHASE", amount: 1200 }]);
   await beautyPrisma.beautyTransactionRevision.create({ data: { storeId: STORE, transactionId: mine.id, revision: 1, note: "", voidedAt: new Date(), actorUserId: "owner-u" } });
   expect(await progress(paid)).toMatchObject({ state: "NONE" });
   // A move made in place is read from its MOVE audit, and only to where the appointment now is (Codex P2).
@@ -787,7 +794,8 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   const fromDay = addTaiwanDuration(toLocalDateStr(), 8, "DAY"), toDay = addTaiwanDuration(toLocalDateStr(), 9, "DAY");
   const mdOf = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
   const toMove = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: fromDay, time: "11:00" });
-  const move = await relay(`把 ${mdOf(fromDay)} 11:00 的預約改到 ${mdOf(toDay)} 15:00`, { preferredDate: toDay });
+  const move = await relay(`把 ${mdOf(fromDay)} 11:00 的預約改到 ${mdOf(toDay)} 15:00`,
+    [{ intent: "RESCHEDULE", date: toDay, time: "15:00", fromDate: fromDay, fromTime: "11:00" }], { preferredDate: toDay });
   expect(await progress(move)).toMatchObject({ state: "NONE" });
   const before = (await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: toMove } })).startsAt;
   const shift = at(toDay, "15:00").getTime() - before.getTime();
@@ -800,13 +808,13 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   await beautyPrisma.beautyEvent.create({ data: { ...audit, body: JSON.stringify({ before, after: at(toDay, "16:00") }) } });
   expect(await progress(move)).toMatchObject({ state: "NONE" });
   await beautyPrisma.beautyEvent.create({ data: { ...audit, body: JSON.stringify({ before, after: moved.startsAt }) } });
-  expect(await progress(move)).toMatchObject({ state: "DONE", text: `已安排 ${mdOf(toDay)} 15:00 的預約，原預約已不在` });
+  expect(await progress(move)).toMatchObject({ state: "DONE", text: `已改到 ${mdOf(toDay)} 15:00「深層保濕臉部」（1 位），原 ${mdOf(fromDay)} 11:00 已釋出` });
   await prisma.storeCustomerRequest.update({ where: { id: move }, data: { status: "DONE" } });
   await beautyPrisma.beautyAppointment.deleteMany({ where: { groupId: group, serviceName: "肩頸舒壓" } });
   // The AI sees each request's state on the member's next turn.
   const transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
   expect(await send("U-beauty", "我請門市處理的事情好了嗎？", transport)).toBe("REPLIED");
   const sent = JSON.stringify(body(transport));
-  expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 14:00 的預約（2 位）`);
-  expect(sent).toContain(`系統處理紀錄：已完成——${cmd} 10:00 的預約已取消`);
+  expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 14:00「深層保濕臉部」（2 位）`);
+  expect(sent).toContain(`系統處理紀錄：已完成——已取消 ${cmd} 10:00「深層保濕臉部」 的預約（1 位）`);
 });
