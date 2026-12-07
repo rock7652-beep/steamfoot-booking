@@ -15,7 +15,7 @@ export function localPath(path, origin) {
 }
 
 // Runner-only controls. These never create an authentication provider or alter an app gate.
-export function preflight(manifest, env, evidence) {
+export function preflight(manifest, env, evidence, previewValidator = assertSportsSharedCardPreviewEnvironment) {
   requireThat(manifest.version === 1, 'Unsupported manifest version');
   const t = manifest.target;
   requireThat(t && /^[a-f0-9]{40}$/.test(t.sha) && t.fixtureRevision && t.deploymentId, 'Missing exact source/deployment/fixture revision');
@@ -30,7 +30,7 @@ export function preflight(manifest, env, evidence) {
     requireThat(t.origin === env.AUTH_URL, 'Local origin does not match existing scope');
   } else {
     requireThat(t.profile === 'hosted', 'Unknown isolation profile');
-    assertSportsSharedCardPreviewEnvironment(env);
+    previewValidator(env);
     requireThat(origin.protocol === 'https:' && origin.hostname.endsWith('.vercel.app') && evidence.branch === env.VERCEL_GIT_COMMIT_REF, 'Hosted origin/branch is not an approved isolated Preview');
     // A Vercel API record from the protected runner is required in addition to DB validation.
     const d = evidence.vercel;

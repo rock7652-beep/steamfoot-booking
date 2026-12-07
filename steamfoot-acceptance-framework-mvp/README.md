@@ -1,5 +1,7 @@
 # 蒸管家 Automated QA Framework MVP
 
+Hosted 安全配置接續入口：[一次性安全綁定、實際 metadata 盤查及 #1713 缺口](HOSTED_SETUP.md)。`npm run qa:hosted` 僅消費受保護 runtime 的 `QA_HOSTED_PROFILE`；`--matrix` 在同一批 contexts 先驗九身分再執行113案。未配置時保持 BLOCKED，不使用本機合成登入結果替代 Hosted 證據。
+
 原始完整提案保留於 [PLAN.md](PLAN.md)，規劃 commit `848cc3dc1` 先於實作提交。2026-12-07 使用者已核准獨立實作；[Draft PR #1714](https://github.com/rock7652-beep/steamfoot-booking/pull/1714) 從 main `8828f80863634a244b631d89ae3c61cae3d88aab` 分出，不含 #1713。此目錄的 README 是實作入口，原提案的歷史描述不當作已完成證據。
 
 只新增測試端整合，沒有產品管理頁面、認證 provider、測試 JWT、Cookie 匯入或正式資料寫入。Playwright 固定 `1.62.1`；沿用 `pg`、三個 Prisma schema、原生 Email 表單／會員手機密碼認證與既有業務測試。不改正式業務規則，也不建立第二套計費引擎。

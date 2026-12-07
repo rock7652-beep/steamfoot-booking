@@ -6,7 +6,8 @@ const contextOrigins = new WeakMap();
 export async function nativeLogin(browser, manifest, identity, env) {
   requireThat(identity && env[identity.login.identifierEnv] && env[identity.login.passwordEnv], 'Identity binding unavailable');
   const origin = manifest.target.origin;
-  const context = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: viewports.desktop, serviceWorkers: 'block', acceptDownloads: false });
+  const protectionHeaders = manifest.target.profile === 'hosted' && env.QA_VERCEL_PROTECTION_BYPASS ? { 'x-vercel-protection-bypass': env.QA_VERCEL_PROTECTION_BYPASS } : {};
+  const context = await browser.newContext({ locale: 'zh-TW', timezoneId: 'Asia/Taipei', viewport: viewports.desktop, serviceWorkers: 'block', acceptDownloads: false, extraHTTPHeaders: protectionHeaders });
   contextOrigins.set(context, origin);
   // Restrict all browser traffic, including redirects, to the exact reviewed target.
   await context.route('**/*', r => new URL(r.request().url()).origin === origin ? r.continue() : r.abort());

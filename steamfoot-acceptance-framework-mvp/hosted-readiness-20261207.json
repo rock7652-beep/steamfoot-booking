@@ -1,0 +1,182 @@
+{
+  "date": "2026-12-07",
+  "scope": "Hosted safe configuration inventory; not business acceptance",
+  "target": {
+    "pr": 1713,
+    "sha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+    "deploymentId": "dpl_CYRDQhH1PHULM1HFfvSrCGBFpihB",
+    "origin": "https://steamfoot-booking-8n6vf3kgm-rock7652-2111s-projects.vercel.app",
+    "readyState": "READY",
+    "branch": "codex/plan-grid-makeup-status"
+  },
+  "configuration": {
+    "counts": {
+      "PASS": 5,
+      "FAIL": 0,
+      "BLOCKED": 7,
+      "SKIPPED": 0
+    },
+    "checks": [
+      {
+        "id": "preview_source_sha",
+        "status": "PASS",
+        "scope": "Vercel READY/non-Production metadata and #1713 head"
+      },
+      {
+        "id": "isolated_project",
+        "status": "PASS",
+        "scope": "steamfoot-preview ACTIVE_HEALTHY; not a recheck of app connection values"
+      },
+      {
+        "id": "preview_db_binding_names",
+        "status": "PASS",
+        "scope": "DATABASE_URL and DIRECT_URL metadata only; values unread"
+      },
+      {
+        "id": "beauty_branch_binding_names",
+        "status": "PASS",
+        "scope": "three exact-branch setting names; runtime values unread"
+      },
+      {
+        "id": "nine_eligible_candidates",
+        "status": "BLOCKED",
+        "reason": "music member candidate SUSPENDED/no password; no valid known QA replacement verified"
+      },
+      {
+        "id": "github_secret_metadata",
+        "status": "BLOCKED",
+        "reason": "403 Resource not accessible by integration; existing secret presence unknown"
+      },
+      {
+        "id": "runner_profile_binding",
+        "status": "BLOCKED",
+        "reason": "Cloud bindings empty; no Vercel QA_* references; GitHub values not inspected"
+      },
+      {
+        "id": "reviewed_qa_environment",
+        "status": "BLOCKED",
+        "reason": "dedicated steamfoot-hosted-qa absent; existing Preview environments lack review/branch protection"
+      },
+      {
+        "id": "preview_access_binding",
+        "status": "BLOCKED",
+        "reason": "protected Preview; no approved access reference available to runner"
+      },
+      {
+        "id": "fresh_runtime_evidence",
+        "status": "BLOCKED",
+        "reason": "current notification/module/connection evidence unavailable; returned build events lack guard markers"
+      },
+      {
+        "id": "nonzero_finance_baseline",
+        "status": "BLOCKED",
+        "reason": "steam/music monthly candidates absent in checked scopes; sports paid-card fee rule UNSET"
+      },
+      {
+        "id": "pinned_native_guard",
+        "status": "PASS",
+        "scope": "unchanged exact 2389026 application validator; no live DB connection used"
+      }
+    ]
+  },
+  "bindingMetadata": {
+    "vercelPreview": [
+      {
+        "key": "BEAUTY_MODULE_ENABLED",
+        "type": "plain",
+        "target": [
+          "preview"
+        ],
+        "gitBranch": "codex/plan-grid-makeup-status"
+      },
+      {
+        "key": "BEAUTY_DATABASE_MODE",
+        "type": "plain",
+        "target": [
+          "preview"
+        ],
+        "gitBranch": "codex/plan-grid-makeup-status"
+      },
+      {
+        "key": "BEAUTY_NOTIFICATIONS_ENABLED",
+        "type": "plain",
+        "target": [
+          "preview"
+        ],
+        "gitBranch": "codex/plan-grid-makeup-status"
+      },
+      {
+        "key": "DIRECT_URL",
+        "type": "sensitive",
+        "target": [
+          "preview"
+        ],
+        "gitBranch": null
+      },
+      {
+        "key": "DATABASE_URL",
+        "type": "sensitive",
+        "target": [
+          "preview"
+        ],
+        "gitBranch": null
+      },
+      {
+        "key": "AUTH_SECRET",
+        "type": "encrypted",
+        "target": [
+          "development",
+          "preview",
+          "production"
+        ],
+        "gitBranch": null
+      },
+      {
+        "key": "NEXTAUTH_SECRET",
+        "type": "encrypted",
+        "target": [
+          "development",
+          "preview",
+          "production"
+        ],
+        "gitBranch": null
+      }
+    ],
+    "githubSecrets": "UNKNOWN_INTEGRATION_403",
+    "cloudManagedSecretCount": 0,
+    "valuesRead": false
+  },
+  "identityEligibility": {
+    "activePasswordConfiguredCandidates": 8,
+    "ineligibleMusicCandidate": 1,
+    "managedCredentialBindingsConfirmed": 0,
+    "loginAttempts": 0,
+    "passwordValuesRead": false,
+    "passwordHashValuesRead": false
+  },
+  "hostedMatrix": {
+    "PASS": 0,
+    "FAIL": 0,
+    "BLOCKED": 113,
+    "SKIPPED": 0,
+    "identitySubset": {
+      "BLOCKED": 9
+    },
+    "executedBusinessCases": 0,
+    "reason": "Prebinding safety stop; no trusted runtime profile/evidence"
+  },
+  "preservedLimitations": [
+    "phone-form PHONE_STATUS remains BLOCKED; provider success does not substitute",
+    "runtime timezone discrepancy remains separately recorded",
+    "physical iPad/Safari/LIFF unverified",
+    "no #1713 prior evidence was counted as new Hosted PASS"
+  ],
+  "mutations": {
+    "productionData": false,
+    "accountsReset": false,
+    "permissions": false,
+    "productionFlags": false,
+    "notifications": false,
+    "deployment": false
+  }
+}

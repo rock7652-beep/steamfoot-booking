@@ -1,5 +1,15 @@
 # MVP 驗證與交付紀錄
 
+## 2026-12-07 Hosted 安全配置接續（最新）
+
+只讀 metadata 盤查：設定前置條件5 PASS／0 FAIL／7 BLOCKED／0 SKIPPED，與業務驗收分開。#1713 新受評SHA `2389026`／既有Preview `dpl_CYRDQhH1PHULM1HFfvSrCGBFpihB` 相符；隔離專案健康，Preview DB及美業分支設定名稱存在，但未讀值或將名稱存在冒稱 runtime 已驗。GitHub secret metadata 清單403為integration限制，不能證明密鑰不存在；Cloud無綁定、Vercel無相關QA密鑰名稱。音樂候選停用且無密碼，既有非零月結／指定付費卡計酬baseline不足。
+
+Hosted pre-binding safety preflight：**PASS0／FAIL0／BLOCKED113／SKIPPED0**（九身分均BLOCKED，登入嘗試0、執行業務案例0）。沒有製造可用憑證、猜密碼、重設／啟用帳號、擷取密碼或hash值、匯入session、改正式權限／開關、通知或部署。來源guard銜接只以非機密合成connection string做無連線驗證，不是DB或登入PASS。
+
+新增受管profile記憶體入口、九身分先驗gate、精確受評版本原生guard委派及browser子程序憑證隔離；沒有改產品allowlist或新增認證provider。全套本機Framework核心／Chromium／Hosted安全合約42 PASS；原生三schema PG adapter6 PASS，0略過。這48項是Framework回歸，不加入Hosted113案。細節與安全操作入口見 [HOSTED_SETUP](HOSTED_SETUP.md)、[去敏metadata摘要](hosted-readiness-20261207.json)。下文保留上一階段驗證來源與結果，不當本輪Hosted證據。
+
+## 原 MVP 實作驗證（保留）
+
 2026-12-07，Asia/Taipei。獨立 Draft PR #1714，main 基準 `8828f80863634a244b631d89ae3c61cae3d88aab`。完整原 PLAN 先提交（`848cc3dc1`），支線關閉自動部署（`993320361`）。沒有修改 #1713 的程式、既有 Preview 或驗收資料。
 
 | 驗證層級 | 結果 | 實際意義 |

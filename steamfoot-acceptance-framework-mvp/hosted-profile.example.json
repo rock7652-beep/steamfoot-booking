@@ -1,0 +1,244 @@
+{
+  "manifest": {
+    "version": 1,
+    "target": {
+      "profile": "hosted",
+      "origin": "https://steamfoot-booking-8n6vf3kgm-rock7652-2111s-projects.vercel.app",
+      "sha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+      "deploymentId": "dpl_CYRDQhH1PHULM1HFfvSrCGBFpihB",
+      "fixtureRevision": "UNBOUND-REQUIRES-REVIEW"
+    },
+    "identities": [
+      {
+        "key": "hq",
+        "role": "ADMIN",
+        "synthetic": true,
+        "userId": "usr-admin-staging-local",
+        "storeId": null,
+        "customerId": null,
+        "login": {
+          "kind": "email",
+          "path": "/hq/login",
+          "identifierEnv": "QA_HQ_IDENTIFIER",
+          "passwordEnv": "QA_HQ_PASSWORD"
+        }
+      },
+      {
+        "key": "steam-owner",
+        "role": "OWNER",
+        "module": "steam",
+        "synthetic": true,
+        "userId": "qa1562-steamfoot-ab470257dde4",
+        "storeId": "staging-store",
+        "customerId": null,
+        "login": {
+          "kind": "email",
+          "path": "/hq/login?store=staging",
+          "identifierEnv": "QA_STEAM_OWNER_IDENTIFIER",
+          "passwordEnv": "QA_STEAM_OWNER_PASSWORD"
+        }
+      },
+      {
+        "key": "steam-member",
+        "role": "CUSTOMER",
+        "module": "steam",
+        "synthetic": true,
+        "userId": "cmq13ng7y0000sb9p3518js70",
+        "storeId": "staging-store",
+        "customerId": "staging-cust-001",
+        "login": {
+          "kind": "phone-provider",
+          "path": "/s/staging",
+          "identifierEnv": "QA_STEAM_MEMBER_IDENTIFIER",
+          "passwordEnv": "QA_STEAM_MEMBER_PASSWORD"
+        }
+      },
+      {
+        "key": "sports-owner",
+        "role": "OWNER",
+        "module": "sports",
+        "synthetic": true,
+        "userId": "qa1562-native-sports-adaa4f62d149",
+        "storeId": "sports-live-flow-store",
+        "customerId": null,
+        "login": {
+          "kind": "email",
+          "path": "/hq/login?store=sports-live-flow",
+          "identifierEnv": "QA_SPORTS_OWNER_IDENTIFIER",
+          "passwordEnv": "QA_SPORTS_OWNER_PASSWORD"
+        }
+      },
+      {
+        "key": "sports-member",
+        "role": "CUSTOMER",
+        "module": "sports",
+        "synthetic": true,
+        "userId": "sports-live-customer-user",
+        "storeId": "sports-live-flow-store",
+        "customerId": "sports-live-customer",
+        "login": {
+          "kind": "email",
+          "path": "/hq/login?store=sports-live-flow",
+          "identifierEnv": "QA_SPORTS_MEMBER_IDENTIFIER",
+          "passwordEnv": "QA_SPORTS_MEMBER_PASSWORD"
+        }
+      },
+      {
+        "key": "music-owner",
+        "role": "OWNER",
+        "module": "music",
+        "synthetic": true,
+        "userId": "qa1562-music-b067c6632465",
+        "storeId": "store-lubymusic",
+        "customerId": null,
+        "login": {
+          "kind": "email",
+          "path": "/hq/login?store=grid-music",
+          "identifierEnv": "QA_MUSIC_OWNER_IDENTIFIER",
+          "passwordEnv": "QA_MUSIC_OWNER_PASSWORD"
+        }
+      },
+      {
+        "key": "music-member",
+        "role": "CUSTOMER",
+        "module": "music",
+        "synthetic": true,
+        "userId": "",
+        "storeId": "store-lubymusic",
+        "customerId": "",
+        "login": {
+          "kind": "email",
+          "path": "/hq/login?store=grid-music",
+          "identifierEnv": "QA_MUSIC_MEMBER_IDENTIFIER",
+          "passwordEnv": "QA_MUSIC_MEMBER_PASSWORD"
+        }
+      },
+      {
+        "key": "beauty-owner",
+        "role": "OWNER",
+        "module": "beauty",
+        "synthetic": true,
+        "userId": "beauty-hosted-owner",
+        "storeId": "beauty-hosted-20261021",
+        "customerId": null,
+        "login": {
+          "kind": "email",
+          "path": "/hq/login?store=beauty-hosted-20261021",
+          "identifierEnv": "QA_BEAUTY_OWNER_IDENTIFIER",
+          "passwordEnv": "QA_BEAUTY_OWNER_PASSWORD"
+        }
+      },
+      {
+        "key": "beauty-member",
+        "role": "CUSTOMER",
+        "module": "beauty",
+        "synthetic": true,
+        "userId": "beauty-hosted-member",
+        "storeId": "beauty-hosted-20261021",
+        "customerId": "beauty-hosted-member-customer",
+        "login": {
+          "kind": "email",
+          "path": "/hq/login?store=beauty-hosted-20261021",
+          "identifierEnv": "QA_BEAUTY_MEMBER_IDENTIFIER",
+          "passwordEnv": "QA_BEAUTY_MEMBER_PASSWORD"
+        }
+      }
+    ],
+    "fixtures": {
+      "steam": {
+        "storeId": "staging-store",
+        "customerId": "staging-cust-001",
+        "cardId": "",
+        "month": "2026-11",
+        "sessionIds": [],
+        "expected": {}
+      },
+      "sports": {
+        "storeId": "sports-live-flow-store",
+        "customerId": "sports-live-customer",
+        "cardId": "cmvd3c2ve0001jq08lya1eru9",
+        "month": "2025-11",
+        "sessionIds": [],
+        "expected": {}
+      },
+      "music": {
+        "storeId": "store-lubymusic",
+        "customerId": "",
+        "cardId": "",
+        "month": "2026-11",
+        "sessionIds": [],
+        "expected": {}
+      },
+      "beauty": {
+        "storeId": "beauty-hosted-20261021",
+        "customerId": "beauty-hosted-member-customer",
+        "cardId": "",
+        "month": "2026-10",
+        "sessionIds": [],
+        "expected": {}
+      }
+    },
+    "routes": {},
+    "permissions": {},
+    "features": {},
+    "teacherReports": {},
+    "lifecycle": {}
+  },
+  "evidence": {
+    "profile": "hosted",
+    "origin": "https://steamfoot-booking-8n6vf3kgm-rock7652-2111s-projects.vercel.app",
+    "sha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+    "deploymentId": "dpl_CYRDQhH1PHULM1HFfvSrCGBFpihB",
+    "fixtureRevision": "UNBOUND-REQUIRES-REVIEW",
+    "branch": "codex/plan-grid-makeup-status",
+    "ready": true,
+    "notificationsBlocked": false,
+    "migrationsSkipped": false,
+    "expiresAt": "",
+    "modules": {
+      "steam": false,
+      "sports": false,
+      "music": false,
+      "beauty": false
+    },
+    "vercel": {
+      "id": "dpl_CYRDQhH1PHULM1HFfvSrCGBFpihB",
+      "url": "steamfoot-booking-8n6vf3kgm-rock7652-2111s-projects.vercel.app",
+      "target": null,
+      "readyState": "READY",
+      "gitSource": {
+        "sha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2"
+      },
+      "meta": {
+        "githubCommitRef": "codex/plan-grid-makeup-status"
+      }
+    }
+  },
+  "env": {
+    "VERCEL_ENV": "preview",
+    "VERCEL_GIT_COMMIT_REF": "codex/plan-grid-makeup-status",
+    "VERCEL_GIT_REPO_OWNER": "rock7652-beep",
+    "VERCEL_GIT_REPO_SLUG": "steamfoot-booking",
+    "DATABASE_URL": "",
+    "DIRECT_URL": "",
+    "QA_VERCEL_PROTECTION_BYPASS": "",
+    "QA_HQ_IDENTIFIER": "",
+    "QA_HQ_PASSWORD": "",
+    "QA_STEAM_OWNER_IDENTIFIER": "",
+    "QA_STEAM_OWNER_PASSWORD": "",
+    "QA_STEAM_MEMBER_IDENTIFIER": "",
+    "QA_STEAM_MEMBER_PASSWORD": "",
+    "QA_SPORTS_OWNER_IDENTIFIER": "",
+    "QA_SPORTS_OWNER_PASSWORD": "",
+    "QA_SPORTS_MEMBER_IDENTIFIER": "",
+    "QA_SPORTS_MEMBER_PASSWORD": "",
+    "QA_MUSIC_OWNER_IDENTIFIER": "",
+    "QA_MUSIC_OWNER_PASSWORD": "",
+    "QA_MUSIC_MEMBER_IDENTIFIER": "",
+    "QA_MUSIC_MEMBER_PASSWORD": "",
+    "QA_BEAUTY_OWNER_IDENTIFIER": "",
+    "QA_BEAUTY_OWNER_PASSWORD": "",
+    "QA_BEAUTY_MEMBER_IDENTIFIER": "",
+    "QA_BEAUTY_MEMBER_PASSWORD": ""
+  }
+}

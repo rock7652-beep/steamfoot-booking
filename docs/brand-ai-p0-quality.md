@@ -1,5 +1,9 @@
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
+## 2026-12-07：Hosted QA 安全配置接續
+
+接續#1714，以#1713最新2389026／既有READY Preview為受評目標；僅讀設定名稱與scope、合成身分有效性布林及限定QA非零資料是否存在。GitHub secret metadata回403，不解密或換憑證繞過；Cloud無受管綁定，音樂候選SUSPENDED且無密碼，完整帳務baseline與fresh runtime evidence仍缺。新增安全profile入口、九身分先驗gate、精確target-source原生validator委派、browser子程序不繼承credential/token；核心／Chromium／Hosted合約42 PASS及PG adapter6 PASS。Hosted113案維持0 PASS／0 FAIL／113 BLOCKED／0 SKIPPED，未嘗試登入，不以框架單元或舊角色證據代替。沒有正式資料、權限／開關、通知、合併或部署動作。[安全綁定入口與完整缺口](../steamfoot-acceptance-framework-mvp/HOSTED_SETUP.md)。負責者：Codex；下一步由環境維護者從合法Vault來源綁定受保護profile並提供有效音樂測試會員reference，之後接續Hosted。
+
 ## 2026-12-07：獨立 Automated QA Framework MVP
 
 使用者核准先提交原規劃再獨立實作；分支 `codex/acceptance-framework-mvp`、Draft PR #1714，沒有加入 #1713。沿用 Playwright／原生認證／PostgreSQL，新增測試端 registry、隔離前檢、四模組三角色／RWD、唯讀收據、續跑與四態去敏報告，並更新 AGENTS／PR template。未改產品頁面、登入 provider 或正式資料，支線自動部署關閉，未合併／部署／外發。實作入口與驗證、尚缺的 hosted 配置及原生財務測試差異見 [MVP 驗證紀錄](../steamfoot-acceptance-framework-mvp/VALIDATION.md)。Framework／PG adapter共41 PASS，既有單元287 PASS；同程式遠端CI及本機相同UTC環境PG服務37 PASS，原台北環境3項差異保留、不冒稱已修復跨時區一致性。九種身分類型分輪原生認證有實證（8項Email表單＋1項既有手機provider），不冒稱手機表單UI或113案已通過。本機服務已停止。負責者：Codex；下一步在環境維護者完成安全綁定後接續 hosted 矩陣，保留必要未通過項目。
