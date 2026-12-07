@@ -28,6 +28,8 @@ npm run qa:acceptance -- --source HEAD --base origin/main --retry /path/to/repor
 - 已核對lockfile／generated schema後連結既有套件／clients；預設不啟動Next，因此不需複製node_modules或改Turbopack。不同依賴／schema需自己的安裝，現有runner會明確BLOCKED，不偷偷重裝。
 - 不保存密碼、session、trace、HAR或原始業務日誌。原始Vitest JSON只在私人目錄解析後刪除，對外只有固定錯誤碼與去敏報告。
 
+原生測試的冷隔離啟動預設15秒test budget，保留測試明示的timeout；整群仍限5分鐘，不改DB pool／交易timeout。
+
 Linux Node24／既有PG工具是執行前置條件；`QA_POSTGRES_BIN`可指定已安裝工具位置，不是資料庫憑證。CI先跑 `npm run qa:test` 及 `npm run qa:test:pg`，後者實際驗證私人PG、Prisma、raw schema與SIGKILL清理。
 
 ## 必要 Hosted 與真機

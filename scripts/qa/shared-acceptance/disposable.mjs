@@ -53,7 +53,7 @@ export async function disposable({source='HEAD',base='origin/main',out=join(root
     for(const file of files){if(existsSync(join(work.path,'app',file)))present.push(file);else add(file,group,'BLOCKED',{reason:'REQUIRED_NATIVE_TEST_MISSING'});}
     if(!present.length)return;
     const raw=join(work.path,group+'.json');
-    const code=await work.command(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run',...(postgres?['--config','vitest.pg.config.ts']:[]),...present,'--maxWorkers=2','--reporter=json','--outputFile='+raw]);
+    const code=await work.command(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run',...(postgres?['--config','vitest.pg.config.ts']:[]),...present,'--maxWorkers=2','--testTimeout=15000','--reporter=json','--outputFile='+raw]);
     let data;try{data=JSON.parse(readFileSync(raw,'utf8'));}catch{}finally{rmSync(raw,{force:true});}
     report.results.push(...suiteResults(present,data,code,work.interrupted).map(r=>({...r,group,level:postgres?'native-postgresql':'native-unit'})));save();
   }

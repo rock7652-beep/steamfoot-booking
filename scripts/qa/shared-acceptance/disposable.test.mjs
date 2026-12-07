@@ -14,7 +14,7 @@ for(const [name,path,pg]of [['ordinary UI','src/components/banner.tsx',false],['
 test('documentation/framework changes do not select unrelated business tests',()=>{
  const scope=selectScope(['docs/qa/guide.md','scripts/qa/shared-acceptance/core.mjs'],available);assert.deepEqual(scope.unit,[]);assert.deepEqual(scope.postgres,[]);assert.deepEqual(scope.release,[]);
  assert.equal(selectScope(['src/server/services/unclassified.ts'],[]).uncoveredBusiness,false); // conservative cross-module catalog
- assert.equal(selectScope(['src/app/api/labels/route.ts'],[]).needsDatabase,true);
+ assert.equal(selectScope(['src/app/api/labels/route.ts'],[]).needsDatabase,true);assert.equal(selectScope(['src/app/api/labels/route.ts'],[]).ui,false);
  assert.throws(()=>selectScope(['../outside']));
 });
 test('production rejected before source or database resolution',async()=>{

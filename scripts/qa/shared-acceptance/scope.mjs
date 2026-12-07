@@ -5,7 +5,7 @@ const allModules=['steam','sports','music','beauty'];
 export function selectScope(paths, availableTests=[]) {
   if(!Array.isArray(paths)||paths.some(p=>typeof p!=='string'||p.startsWith('/')||p.split('/').includes('..')))throw Error('Invalid changed paths');
   const code=paths.filter(p=>/^(src\/|prisma\/|course-prisma\/|beauty-prisma\/|supabase\/|next.config\.|vercel.json|package(-lock)?\.json)/.test(p));
-  const ui=code.some(p=>/^src\/(app|components)\/|\.css$/.test(p));
+  const ui=code.some(p=>/^src\/components\/|^src\/app\/(?!api\/)|\.css$/.test(p));
   const makeup=code.some(p=>/makeup|wallet-session|plan-usage-(grid|progress)|course-card-progress|wallet-plan-progress|course-phone-plan-grids/.test(p));
   const financial=code.some(p=>/finance|financial|settlement|payment|refund|cashbook|cash-drawer|teacher-fee|wallet|course-booking|checkout|purchase|charge|inventory|transaction|revenue/.test(p));
   const shared=makeup||financial||code.some(p=>/auth|permission|feature|entitlement|date-utils|proxy\.[jt]s|middleware\.[jt]s|^(prisma|course-prisma|beauty-prisma|supabase)\//.test(p));
