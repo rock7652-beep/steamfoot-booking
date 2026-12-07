@@ -10,7 +10,7 @@ import pg from 'pg';
 import { hashSync } from 'bcryptjs';
 import { selectScope, targetMakeupTests } from './scope.mjs';
 import { summarize, publicFailure, fingerprint } from './core.mjs';
-import { nativeLogin, verifySession } from './browser.mjs';
+import { nativeLogin, verifySession, failureScreenshot } from './browser.mjs';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const guard = join(root, 'scripts/qa/shared-acceptance/loopback-only.cjs');
@@ -258,7 +258,14 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
               await verifySession(active.page, identity);
               add('ui.native-music-plan.' + width, 'native-ui', 'PASS', { level: 'native-authenticated-business-page', viewport: { width, height }, simulated: true });
             }
-          } catch { add('ui.native-music-plan', 'native-ui', uiPhase === 'assertions' ? 'FAIL' : 'BLOCKED', { reason: uiPhase === 'assertions' ? 'NATIVE_PAGE_ASSERTION_FAILED' : 'NATIVE_BUSINESS_PAGE_OR_GRID_UNAVAILABLE', httpStatus, phase: uiPhase }); }
+          } catch {
+            add('ui.native-music-plan', 'native-ui', uiPhase === 'assertions' ? 'FAIL' : 'BLOCKED', { reason: uiPhase === 'assertions' ? 'NATIVE_PAGE_ASSERTION_FAILED' : 'NATIVE_BUSINESS_PAGE_OR_GRID_UNAVAILABLE', httpStatus, phase: uiPhase });
+            const row = report.results.at(-1), name = 'native-music-plan.png';
+            try {
+              if (uiPhase === 'assertions' && await failureScreenshot(active.page, { evidenceSelector: '.cp-plan' }, join(out, name))) row.screenshot = name;
+              else row.screenshotUnavailable = true;
+            } catch { row.screenshotUnavailable = true; }
+          }
         }
       } catch (error) { add('identity.' + identity.key, 'identity', publicFailure(error).status, { reason: publicFailure(error).reason }); }
       finally { await active?.context.close(); save(); }

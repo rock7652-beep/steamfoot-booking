@@ -52,5 +52,8 @@ jobs:
         if: always()
         with:
           name: qa-framework-sanitized-regression
-          path: artifacts/shared-acceptance/disposable/report.json
+          path: |
+            artifacts/shared-acceptance/disposable/report.json
+            artifacts/shared-acceptance/disposable/report.md
+            artifacts/shared-acceptance/disposable/*.png
           retention-days: 7
