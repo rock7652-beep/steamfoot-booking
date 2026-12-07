@@ -12371,54 +12371,6 @@
   "input": 1821,
   "output": 127
  },
- "codex-4816280302-a:claim": {
-  "ops": [
-   {
-    "intent": "RESCHEDULE",
-    "date": "2026-12-12",
-    "time": "16:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": null,
-    "itemText": null,
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1878,
-  "input": 1846,
-  "output": 82
- },
- "codex-4816280302-c:claim": {
-  "ops": [
-   {
-    "intent": "RESCHEDULE",
-    "date": "2026-12-12",
-    "time": "16:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": null,
-    "itemText": null,
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1888,
-  "input": 1846,
-  "output": 82
- },
  "codex-4816239483-b:claim": {
   "ops": [
    {
@@ -12439,9 +12391,33 @@
    }
   ],
   "error": null,
-  "ms": 1898,
-  "input": 1845,
+  "ms": 1733,
+  "input": 2002,
   "output": 81
+ },
+ "codex-4816280302-a:claim": {
+  "ops": [
+   {
+    "intent": "RESCHEDULE",
+    "date": "2026-12-12",
+    "time": "16:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1739,
+  "input": 2003,
+  "output": 82
  },
  "codex-4816640565-a:claim": {
   "ops": [
@@ -12463,8 +12439,8 @@
    }
   ],
   "error": null,
-  "ms": 1897,
-  "input": 1848,
+  "ms": 1757,
+  "input": 2005,
   "output": 81
  },
  "codex-4816280302-b:claim": {
@@ -12487,9 +12463,33 @@
    }
   ],
   "error": null,
-  "ms": 1920,
-  "input": 1845,
+  "ms": 1779,
+  "input": 2002,
   "output": 81
+ },
+ "codex-4816280302-c:claim": {
+  "ops": [
+   {
+    "intent": "RESCHEDULE",
+    "date": "2026-12-12",
+    "time": "16:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1796,
+  "input": 2003,
+  "output": 82
  },
  "codex-4816239483-a:claim": {
   "ops": [
@@ -12511,56 +12511,8 @@
    }
   ],
   "error": null,
-  "ms": 1962,
-  "input": 1845,
-  "output": 81
- },
- "codex-4816640565-c:claim": {
-  "ops": [
-   {
-    "intent": "BOOK",
-    "date": "2026-12-04",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": 2,
-    "item": null,
-    "itemText": null,
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1551,
-  "input": 1848,
-  "output": 81
- },
- "codex-4816640565-b:claim": {
-  "ops": [
-   {
-    "intent": "BOOK",
-    "date": "2026-12-04",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": 1,
-    "item": null,
-    "itemText": null,
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1608,
-  "input": 1848,
+  "ms": 1894,
+  "input": 2002,
   "output": 81
  },
  "codex-4816731279-a:claim": {
@@ -12583,9 +12535,33 @@
    }
   ],
   "error": null,
-  "ms": 1652,
-  "input": 1848,
+  "ms": 1445,
+  "input": 2005,
   "output": 81
+ },
+ "codex-4817693841-b:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部10次課卡",
+    "itemText": "臉部10次課卡",
+    "quantity": null,
+    "amount": 6200,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1512,
+  "input": 2019,
+  "output": 88
  },
  "codex-4816731279-b:claim": {
   "ops": [
@@ -12607,8 +12583,32 @@
    }
   ],
   "error": null,
-  "ms": 1882,
-  "input": 1848,
+  "ms": 1541,
+  "input": 2005,
+  "output": 81
+ },
+ "codex-4816640565-c:claim": {
+  "ops": [
+   {
+    "intent": "BOOK",
+    "date": "2026-12-04",
+    "time": "15:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": 2,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1578,
+  "input": 2005,
   "output": 81
  },
  "codex-4817693841-a:claim": {
@@ -12631,23 +12631,23 @@
    }
   ],
   "error": null,
-  "ms": 2323,
-  "input": 1862,
-  "output": 128
+  "ms": 1633,
+  "input": 2019,
+  "output": 88
  },
- "codex-4817693841-b:claim": {
+ "codex-4816640565-b:claim": {
   "ops": [
    {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
+    "intent": "BOOK",
+    "date": "2026-12-04",
+    "time": "15:00",
     "fromDate": null,
     "fromTime": null,
-    "people": null,
-    "item": "臉部10次課卡",
-    "itemText": "臉部10次課卡",
+    "people": 1,
+    "item": null,
+    "itemText": null,
     "quantity": null,
-    "amount": 6200,
+    "amount": null,
     "choice": null,
     "totalCount": null,
     "totalAmount": null,
@@ -12655,9 +12655,9 @@
    }
   ],
   "error": null,
-  "ms": 2337,
-  "input": 1862,
-  "output": 128
+  "ms": 1642,
+  "input": 2005,
+  "output": 81
  },
  "codex-4818206102-b:claim": {
   "ops": [
@@ -12679,8 +12679,8 @@
    }
   ],
   "error": null,
-  "ms": 1523,
-  "input": 1856,
+  "ms": 1463,
+  "input": 2013,
   "output": 84
  },
  "codex-4818206102-a:claim": {
@@ -12703,89 +12703,9 @@
    }
   ],
   "error": null,
-  "ms": 1669,
-  "input": 1856,
+  "ms": 1546,
+  "input": 2013,
   "output": 84
- },
- "codex-4818277141-a:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": null,
-    "amount": 3000,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": null,
-    "amount": 3000,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2402,
-  "input": 1862,
-  "output": 154
- },
- "codex-4818421580-b:claim": {
-  "ops": [
-   {
-    "intent": "BOOK",
-    "date": "2026-12-10",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "BOOK",
-    "date": "2026-12-10",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2839,
-  "input": 1864,
-  "output": 164
  },
  "codex-4818277141-b:claim": {
   "ops": [
@@ -12823,9 +12743,49 @@
    }
   ],
   "error": null,
-  "ms": 3617,
-  "input": 1866,
-  "output": 230
+  "ms": 2240,
+  "input": 2023,
+  "output": 154
+ },
+ "codex-4818277141-a:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 2333,
+  "input": 2019,
+  "output": 154
  },
  "codex-4818421580-a:claim": {
   "ops": [
@@ -12863,8 +12823,48 @@
    }
   ],
   "error": null,
-  "ms": 3630,
-  "input": 1864,
+  "ms": 2580,
+  "input": 2021,
+  "output": 164
+ },
+ "codex-4818421580-b:claim": {
+  "ops": [
+   {
+    "intent": "BOOK",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "BOOK",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 3363,
+  "input": 2021,
   "output": 242
  },
  "codex-4817017296-a:claim": {
@@ -12887,8 +12887,8 @@
    }
   ],
   "error": null,
-  "ms": 1914,
-  "input": 1860,
+  "ms": 1940,
+  "input": 2017,
   "output": 87
  },
  "codex-4817017296-b:claim": {
@@ -12911,49 +12911,9 @@
    }
   ],
   "error": null,
-  "ms": 2000,
-  "input": 1860,
+  "ms": 2006,
+  "input": 2017,
   "output": 87
- },
- "codex-4818595024-b:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": 1,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": 2,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2416,
-  "input": 1860,
-  "output": 152
  },
  "codex-4818595024-a:claim": {
   "ops": [
@@ -12991,49 +12951,9 @@
    }
   ],
   "error": null,
-  "ms": 2717,
-  "input": 1860,
+  "ms": 2390,
+  "input": 2017,
   "output": 152
- },
- "codex-4818530515-b:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": null,
-    "amount": 3000,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": null,
-    "amount": 3000,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 3132,
-  "input": 1862,
-  "output": 230
  },
  "codex-4818530515-a:claim": {
   "ops": [
@@ -13071,22 +12991,78 @@
    }
   ],
   "error": null,
-  "ms": 3341,
-  "input": 1870,
-  "output": 238
+  "ms": 2453,
+  "input": 2027,
+  "output": 162
  },
- "codex-4817980762-a:claim": {
+ "codex-4818530515-b:claim": {
   "ops": [
    {
-    "intent": "CANCEL",
-    "date": "2026-12-10",
-    "time": "14:00",
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
     "fromDate": null,
     "fromTime": null,
     "people": null,
-    "item": "瑜伽",
-    "itemText": "瑜伽",
+    "item": "臉部護理",
+    "itemText": "臉部護理",
     "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 3131,
+  "input": 2019,
+  "output": 230
+ },
+ "codex-4818595024-b:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": 1,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": 2,
     "amount": null,
     "choice": null,
     "totalCount": null,
@@ -13095,9 +13071,9 @@
    }
   ],
   "error": null,
-  "ms": 1551,
-  "input": 1853,
-  "output": 88
+  "ms": 3268,
+  "input": 2017,
+  "output": 228
  },
  "codex-4817836276-a:claim": {
   "ops": [
@@ -13119,33 +13095,9 @@
    }
   ],
   "error": null,
-  "ms": 1586,
-  "input": 1855,
+  "ms": 1564,
+  "input": 2012,
   "output": 82
- },
- "codex-4817155195-a:claim": {
-  "ops": [
-   {
-    "intent": "CANCEL",
-    "date": "2026-12-10",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1660,
-  "input": 1860,
-  "output": 88
  },
  "codex-4817836276-b:claim": {
   "ops": [
@@ -13167,9 +13119,57 @@
    }
   ],
   "error": null,
-  "ms": 1672,
-  "input": 1856,
+  "ms": 1648,
+  "input": 2013,
   "output": 84
+ },
+ "codex-4817155195-a:claim": {
+  "ops": [
+   {
+    "intent": "CANCEL",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1650,
+  "input": 2017,
+  "output": 88
+ },
+ "codex-4817980762-a:claim": {
+  "ops": [
+   {
+    "intent": "CANCEL",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "瑜伽",
+    "itemText": "瑜伽",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1684,
+  "input": 2010,
+  "output": 88
  },
  "codex-4817155195-b:claim": {
   "ops": [
@@ -13191,8 +13191,8 @@
    }
   ],
   "error": null,
-  "ms": 1709,
-  "input": 1861,
+  "ms": 1783,
+  "input": 2018,
   "output": 90
  },
  "codex-4817980762-b:claim": {
@@ -13215,9 +13215,9 @@
    }
   ],
   "error": null,
-  "ms": 2143,
-  "input": 1853,
-  "output": 129
+  "ms": 1795,
+  "input": 2010,
+  "output": 88
  },
  "codex-4818128857-a:claim": {
   "ops": [
@@ -13239,8 +13239,8 @@
    }
   ],
   "error": null,
-  "ms": 1455,
-  "input": 1845,
+  "ms": 1479,
+  "input": 2002,
   "output": 76
  },
  "codex-4818128857-b:claim": {
@@ -13263,89 +13263,9 @@
    }
   ],
   "error": null,
-  "ms": 1499,
-  "input": 1845,
+  "ms": 1508,
+  "input": 2002,
   "output": 76
- },
- "codex-4818277144-a:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": 2,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": 1,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2408,
-  "input": 1860,
-  "output": 152
- },
- "codex-4818277144-b:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": 2,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": 1,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2410,
-  "input": 1860,
-  "output": 152
  },
  "codex-4818206111-a:claim": {
   "ops": [
@@ -13383,9 +13303,49 @@
    }
   ],
   "error": null,
-  "ms": 2592,
-  "input": 1871,
+  "ms": 2464,
+  "input": 2028,
   "output": 154
+ },
+ "codex-4818277144-b:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": 2,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": 1,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 2562,
+  "input": 2017,
+  "output": 152
  },
  "codex-4818206111-b:claim": {
   "ops": [
@@ -13423,9 +13383,49 @@
    }
   ],
   "error": null,
-  "ms": 3149,
-  "input": 1871,
+  "ms": 3175,
+  "input": 2028,
   "output": 232
+ },
+ "codex-4818277144-a:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": 2,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": 1,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 3271,
+  "input": 2017,
+  "output": 228
  },
  "codex-4818914320-b:claim": {
   "ops": [
@@ -13447,89 +13447,9 @@
    }
   ],
   "error": null,
-  "ms": 1496,
-  "input": 1839,
-  "output": 75
- },
- "codex-4818453442-b:claim": {
-  "ops": [
-   {
-    "intent": "BOOK",
-    "date": "2026-12-10",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": 1,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "BOOK",
-    "date": "2026-12-10",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": 1,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2339,
-  "input": 1867,
-  "output": 164
- },
- "codex-4818562916-a:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": 3,
-    "totalAmount": 3000,
-    "totalPeople": null
-   },
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": 3,
-    "totalAmount": 3000,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2340,
-  "input": 1864,
-  "output": 154
+  "ms": 2117,
+  "input": 1996,
+  "output": 113
  },
  "codex-4818914320-a:claim": {
   "ops": [
@@ -13567,9 +13487,49 @@
    }
   ],
   "error": null,
-  "ms": 2368,
-  "input": 1847,
+  "ms": 2378,
+  "input": 2004,
   "output": 138
+ },
+ "codex-4818453442-b:claim": {
+  "ops": [
+   {
+    "intent": "BOOK",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": 1,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "BOOK",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": 1,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 2381,
+  "input": 2024,
+  "output": 164
  },
  "codex-4818562916-b:claim": {
   "ops": [
@@ -13585,8 +13545,8 @@
     "quantity": null,
     "amount": null,
     "choice": null,
-    "totalCount": 2,
-    "totalAmount": 3000,
+    "totalCount": null,
+    "totalAmount": null,
     "totalPeople": null
    },
    {
@@ -13601,15 +13561,31 @@
     "quantity": null,
     "amount": null,
     "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
     "totalCount": 2,
     "totalAmount": 3000,
     "totalPeople": null
    }
   ],
   "error": null,
-  "ms": 2444,
-  "input": 1864,
-  "output": 154
+  "ms": 3131,
+  "input": 2021,
+  "output": 216
  },
  "codex-4818453442-a:claim": {
   "ops": [
@@ -13647,9 +13623,89 @@
    }
   ],
   "error": null,
-  "ms": 3405,
-  "input": 1867,
+  "ms": 3521,
+  "input": 2024,
   "output": 244
+ },
+ "codex-4818562916-a:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": 3,
+    "totalAmount": 3000,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 4338,
+  "input": 2021,
+  "output": 325
+ },
+ "codex-4817063492-b:claim": {
+  "ops": [
+   {
+    "intent": "BOOK",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": 1,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1667,
+  "input": 2028,
+  "output": 89
  },
  "codex-4817063492-a:claim": {
   "ops": [
@@ -13671,8 +13727,8 @@
    }
   ],
   "error": null,
-  "ms": 1759,
-  "input": 1860,
+  "ms": 1734,
+  "input": 2017,
   "output": 87
  },
  "codex-4817212181-a:claim": {
@@ -13695,33 +13751,9 @@
    }
   ],
   "error": null,
-  "ms": 1857,
-  "input": 1860,
+  "ms": 1843,
+  "input": 2017,
   "output": 87
- },
- "codex-4817063492-b:claim": {
-  "ops": [
-   {
-    "intent": "BOOK",
-    "date": "2026-12-10",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": 1,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1861,
-  "input": 1871,
-  "output": 89
  },
  "codex-4817212181-b:claim": {
   "ops": [
@@ -13743,9 +13775,9 @@
    }
   ],
   "error": null,
-  "ms": 1871,
-  "input": 1861,
-  "output": 89
+  "ms": 2180,
+  "input": 2018,
+  "output": 131
  },
  "codex-4819206899-a:claim": {
   "ops": [
@@ -13783,8 +13815,8 @@
    }
   ],
   "error": null,
-  "ms": 2436,
-  "input": 1871,
+  "ms": 2335,
+  "input": 2028,
   "output": 154
  },
  "codex-4819206899-b:claim": {
@@ -13823,33 +13855,9 @@
    }
   ],
   "error": null,
-  "ms": 2600,
-  "input": 1871,
-  "output": 154
- },
- "codex-4818169494-b:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": null,
-    "itemText": null,
-    "quantity": 2,
-    "amount": 1500,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1567,
-  "input": 1845,
-  "output": 76
+  "ms": 3239,
+  "input": 2028,
+  "output": 232
  },
  "codex-4818169494-a:claim": {
   "ops": [
@@ -13871,9 +13879,33 @@
    }
   ],
   "error": null,
-  "ms": 1571,
-  "input": 1845,
+  "ms": 1624,
+  "input": 2002,
   "output": 76
+ },
+ "codex-4818379558-a:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": "身體10次課卡",
+    "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1724,
+  "input": 2022,
+  "output": 81
  },
  "codex-4818379558-b:claim": {
   "ops": [
@@ -13895,9 +13927,33 @@
    }
   ],
   "error": null,
-  "ms": 1869,
-  "input": 1866,
+  "ms": 1777,
+  "input": 2023,
   "output": 88
+ },
+ "codex-4818169494-b:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": 2,
+    "amount": 1500,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1828,
+  "input": 2002,
+  "output": 76
  },
  "codex-4818305064-a:claim": {
   "ops": [
@@ -13935,33 +13991,9 @@
    }
   ],
   "error": null,
-  "ms": 2416,
-  "input": 1862,
+  "ms": 2442,
+  "input": 2019,
   "output": 154
- },
- "codex-4818379558-a:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": null,
-    "itemText": "身體10次課卡",
-    "quantity": null,
-    "amount": 3000,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2453,
-  "input": 1865,
-  "output": 120
  },
  "codex-4818305064-b:claim": {
   "ops": [
@@ -13999,33 +14031,9 @@
    }
   ],
   "error": null,
-  "ms": 3193,
-  "input": 1862,
+  "ms": 3560,
+  "input": 2019,
   "output": 230
- },
- "codex-4818490994-a:claim": {
-  "ops": [
-   {
-    "intent": "BOOK",
-    "date": "2026-12-10",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": 1,
-    "item": "瑜伽",
-    "itemText": "瑜伽",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1649,
-  "input": 1876,
-  "output": 87
  },
  "codex-4818490994-b:claim": {
   "ops": [
@@ -14047,11 +14055,11 @@
    }
   ],
   "error": null,
-  "ms": 1877,
-  "input": 1861,
+  "ms": 1539,
+  "input": 2018,
   "output": 87
  },
- "codex-4818881007-b:claim": {
+ "codex-4818881007-a:claim": {
   "ops": [
    {
     "intent": "REFUND",
@@ -14087,8 +14095,8 @@
    }
   ],
   "error": null,
-  "ms": 2306,
-  "input": 1876,
+  "ms": 2670,
+  "input": 2033,
   "output": 156
  },
  "codex-4818562923-b:claim": {
@@ -14127,8 +14135,8 @@
    }
   ],
   "error": null,
-  "ms": 2554,
-  "input": 1868,
+  "ms": 2708,
+  "input": 2025,
   "output": 164
  },
  "codex-4818562923-a:claim": {
@@ -14167,11 +14175,11 @@
    }
   ],
   "error": null,
-  "ms": 2585,
-  "input": 1868,
+  "ms": 2715,
+  "input": 2025,
   "output": 164
  },
- "codex-4818881007-a:claim": {
+ "codex-4818881007-b:claim": {
   "ops": [
    {
     "intent": "REFUND",
@@ -14207,23 +14215,23 @@
    }
   ],
   "error": null,
-  "ms": 3184,
-  "input": 1876,
+  "ms": 3442,
+  "input": 2033,
   "output": 234
  },
- "codex-4816422547-b:claim": {
+ "codex-4818490994-a:claim": {
   "ops": [
    {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
+    "intent": "BOOK",
+    "date": "2026-12-10",
+    "time": "15:00",
     "fromDate": null,
     "fromTime": null,
-    "people": null,
-    "item": null,
-    "itemText": null,
+    "people": 1,
+    "item": "瑜伽",
+    "itemText": "瑜伽",
     "quantity": null,
-    "amount": 3000,
+    "amount": null,
     "choice": null,
     "totalCount": null,
     "totalAmount": null,
@@ -14231,9 +14239,9 @@
    }
   ],
   "error": null,
-  "ms": 1509,
-  "input": 1842,
-  "output": 76
+  "ms": 3785,
+  "input": 2033,
+  "output": 87
  },
  "codex-4816833723-a:claim": {
   "ops": [
@@ -14255,8 +14263,8 @@
    }
   ],
   "error": null,
-  "ms": 1551,
-  "input": 1849,
+  "ms": 1482,
+  "input": 2006,
   "output": 82
  },
  "codex-4816833723-b:claim": {
@@ -14279,8 +14287,8 @@
    }
   ],
   "error": null,
-  "ms": 1681,
-  "input": 1846,
+  "ms": 1556,
+  "input": 2003,
   "output": 82
  },
  "codex-4816422547-a:claim": {
@@ -14303,9 +14311,33 @@
    }
   ],
   "error": null,
-  "ms": 2016,
-  "input": 1842,
-  "output": 114
+  "ms": 1548,
+  "input": 1999,
+  "output": 76
+ },
+ "codex-4816422547-b:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1641,
+  "input": 1999,
+  "output": 76
  },
  "codex-4819242262-a:claim": {
   "ops": [
@@ -14343,9 +14375,9 @@
    }
   ],
   "error": null,
-  "ms": 2675,
-  "input": 1870,
-  "output": 160
+  "ms": 3305,
+  "input": 2027,
+  "output": 238
  },
  "codex-4819242262-b:claim": {
   "ops": [
@@ -14383,21 +14415,21 @@
    }
   ],
   "error": null,
-  "ms": 3266,
-  "input": 1870,
+  "ms": 3471,
+  "input": 2027,
   "output": 238
  },
- "codex-4817890784-a:claim": {
+ "codex-4817108306-a:claim": {
   "ops": [
    {
-    "intent": "RESCHEDULE",
-    "date": "2026-12-12",
-    "time": "16:00",
-    "fromDate": "2026-12-10",
-    "fromTime": "14:00",
+    "intent": "CANCEL",
+    "date": "2026-12-10",
+    "time": "15:00",
+    "fromDate": null,
+    "fromTime": null,
     "people": null,
-    "item": null,
-    "itemText": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
     "quantity": null,
     "amount": null,
     "choice": null,
@@ -14407,9 +14439,9 @@
    }
   ],
   "error": null,
-  "ms": 1639,
-  "input": 1855,
-  "output": 89
+  "ms": 1560,
+  "input": 2017,
+  "output": 88
  },
  "codex-4816833723-c:claim": {
   "ops": [
@@ -14431,8 +14463,8 @@
    }
   ],
   "error": null,
-  "ms": 1658,
-  "input": 1855,
+  "ms": 1610,
+  "input": 2012,
   "output": 89
  },
  "codex-4817778644-a:claim": {
@@ -14455,8 +14487,8 @@
    }
   ],
   "error": null,
-  "ms": 1772,
-  "input": 1855,
+  "ms": 1757,
+  "input": 2012,
   "output": 88
  },
  "codex-4817108306-b:claim": {
@@ -14479,8 +14511,8 @@
    }
   ],
   "error": null,
-  "ms": 1774,
-  "input": 1861,
+  "ms": 1766,
+  "input": 2018,
   "output": 90
  },
  "codex-4817778644-b:claim": {
@@ -14503,42 +14535,18 @@
    }
   ],
   "error": null,
-  "ms": 1801,
-  "input": 1855,
+  "ms": 2017,
+  "input": 2012,
   "output": 88
  },
- "codex-4817108306-a:claim": {
-  "ops": [
-   {
-    "intent": "CANCEL",
-    "date": "2026-12-10",
-    "time": "15:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1879,
-  "input": 1860,
-  "output": 88
- },
- "codex-4818021164-a:claim": {
+ "codex-4817890784-a:claim": {
   "ops": [
    {
     "intent": "RESCHEDULE",
-    "date": "2026-12-10",
-    "time": "14:00",
-    "fromDate": "2026-12-12",
-    "fromTime": "16:00",
+    "date": "2026-12-12",
+    "time": "16:00",
+    "fromDate": "2026-12-10",
+    "fromTime": "14:00",
     "people": null,
     "item": null,
     "itemText": null,
@@ -14551,8 +14559,8 @@
    }
   ],
   "error": null,
-  "ms": 1647,
-  "input": 1855,
+  "ms": 2025,
+  "input": 2012,
   "output": 89
  },
  "codex-4818021164-b:claim": {
@@ -14575,39 +14583,23 @@
    }
   ],
   "error": null,
-  "ms": 2213,
-  "input": 1855,
-  "output": 130
+  "ms": 1611,
+  "input": 2012,
+  "output": 89
  },
- "codex-4818246057-a:claim": {
+ "codex-4818021164-a:claim": {
   "ops": [
    {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
+    "intent": "RESCHEDULE",
+    "date": "2026-12-10",
+    "time": "14:00",
+    "fromDate": "2026-12-12",
+    "fromTime": "16:00",
     "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
+    "item": null,
+    "itemText": null,
     "quantity": null,
-    "amount": 3000,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "肩頸按摩",
-    "itemText": "肩頸按摩",
-    "quantity": null,
-    "amount": 3000,
+    "amount": null,
     "choice": null,
     "totalCount": null,
     "totalAmount": null,
@@ -14615,49 +14607,9 @@
    }
   ],
   "error": null,
-  "ms": 2314,
-  "input": 1862,
-  "output": 154
- },
- "codex-4818169500-b:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部10次課卡",
-    "itemText": "臉部10次課卡",
-    "quantity": null,
-    "amount": 3000,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   },
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "身體10次課卡",
-    "itemText": "身體10次課卡",
-    "quantity": null,
-    "amount": 6200,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 2465,
-  "input": 1874,
-  "output": 162
+  "ms": 1734,
+  "input": 2012,
+  "output": 89
  },
  "codex-4818246057-b:claim": {
   "ops": [
@@ -14695,9 +14647,49 @@
    }
   ],
   "error": null,
-  "ms": 3186,
-  "input": 1862,
-  "output": 230
+  "ms": 2480,
+  "input": 2019,
+  "output": 154
+ },
+ "codex-4818246057-a:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "肩頸按摩",
+    "itemText": "肩頸按摩",
+    "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 2548,
+  "input": 2019,
+  "output": 154
  },
  "codex-4818169500-a:claim": {
   "ops": [
@@ -14735,11 +14727,11 @@
    }
   ],
   "error": null,
-  "ms": 3268,
-  "input": 1874,
-  "output": 238
+  "ms": 2576,
+  "input": 2031,
+  "output": 162
  },
- "codex-4818530509-a:claim": {
+ "codex-4818169500-b:claim": {
   "ops": [
    {
     "intent": "REFUND",
@@ -14748,20 +14740,36 @@
     "fromDate": null,
     "fromTime": null,
     "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": 2,
+    "item": "臉部10次課卡",
+    "itemText": "臉部10次課卡",
+    "quantity": null,
     "amount": 3000,
     "choice": null,
-    "totalCount": 2,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "身體10次課卡",
+    "itemText": "身體10次課卡",
+    "quantity": null,
+    "amount": 6200,
+    "choice": null,
+    "totalCount": null,
     "totalAmount": null,
     "totalPeople": null
    }
   ],
   "error": null,
-  "ms": 1567,
-  "input": 1859,
-  "output": 84
+  "ms": 2716,
+  "input": 2031,
+  "output": 162
  },
  "codex-4818530509-b:claim": {
   "ops": [
@@ -14774,7 +14782,7 @@
     "people": null,
     "item": "臉部護理",
     "itemText": "臉部護理",
-    "quantity": 2,
+    "quantity": null,
     "amount": 3000,
     "choice": null,
     "totalCount": 2,
@@ -14783,8 +14791,56 @@
    }
   ],
   "error": null,
-  "ms": 1620,
-  "input": 1859,
+  "ms": 1544,
+  "input": 2016,
+  "output": 84
+ },
+ "holdout-15:claim": {
+  "ops": [
+   {
+    "intent": "BOOK",
+    "date": "2026-12-05",
+    "time": "15:30",
+    "fromDate": null,
+    "fromTime": null,
+    "people": 2,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1565,
+  "input": 2014,
+  "output": 81
+ },
+ "codex-4818530509-a:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": null,
+    "amount": 3000,
+    "choice": null,
+    "totalCount": 2,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1667,
+  "input": 2016,
   "output": 84
  },
  "codex-4818798867-a:claim": {
@@ -14807,23 +14863,23 @@
    }
   ],
   "error": null,
-  "ms": 1679,
-  "input": 1865,
+  "ms": 1726,
+  "input": 2022,
   "output": 92
  },
- "holdout-15:claim": {
+ "codex-4818798867-b:claim": {
   "ops": [
    {
-    "intent": "BOOK",
-    "date": "2026-12-05",
-    "time": "15:30",
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
     "fromDate": null,
     "fromTime": null,
-    "people": 2,
-    "item": null,
-    "itemText": null,
+    "people": null,
+    "item": "臉部護理10次課卡",
+    "itemText": "臉部護理10次課卡",
     "quantity": null,
-    "amount": null,
+    "amount": 1000,
     "choice": null,
     "totalCount": null,
     "totalAmount": null,
@@ -14831,9 +14887,9 @@
    }
   ],
   "error": null,
-  "ms": 1821,
-  "input": 1857,
-  "output": 81
+  "ms": 2158,
+  "input": 2022,
+  "output": 92
  },
  "codex-4818421575-c:claim": {
   "ops": [
@@ -14871,57 +14927,9 @@
    }
   ],
   "error": null,
-  "ms": 2463,
-  "input": 1864,
+  "ms": 2439,
+  "input": 2021,
   "output": 154
- },
- "codex-4818798867-b:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理10次課卡",
-    "itemText": "臉部護理10次課卡",
-    "quantity": null,
-    "amount": 1000,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 3900,
-  "input": 1865,
-  "output": 92
- },
- "holdout-32:claim": {
-  "ops": [
-   {
-    "intent": "PURCHASE",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部10次課卡",
-    "itemText": "臉部10次課卡",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1607,
-  "input": 1881,
-  "output": 87
  },
  "holdout-16:claim": {
   "ops": [
@@ -14943,33 +14951,9 @@
    }
   ],
   "error": null,
-  "ms": 1615,
-  "input": 1848,
+  "ms": 1470,
+  "input": 2005,
   "output": 82
- },
- "holdout-31:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": null,
-    "amount": 1200,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1635,
-  "input": 1890,
-  "output": 84
  },
  "holdout-48:claim": {
   "ops": [
@@ -14991,9 +14975,33 @@
    }
   ],
   "error": null,
-  "ms": 1861,
-  "input": 1880,
+  "ms": 1522,
+  "input": 2037,
   "output": 76
+ },
+ "holdout-31:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": null,
+    "amount": 1200,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1535,
+  "input": 2047,
+  "output": 84
  },
  "holdout-47:claim": {
   "ops": [
@@ -15015,8 +15023,8 @@
    }
   ],
   "error": null,
-  "ms": 2004,
-  "input": 1888,
+  "ms": 1644,
+  "input": 2045,
   "output": 91
  },
  "holdout-63:claim": {
@@ -15039,9 +15047,33 @@
    }
   ],
   "error": null,
-  "ms": 2050,
-  "input": 1886,
+  "ms": 1653,
+  "input": 2043,
   "output": 88
+ },
+ "holdout-32:claim": {
+  "ops": [
+   {
+    "intent": "PURCHASE",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部10次課卡",
+    "itemText": "臉部10次課卡",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1656,
+  "input": 2038,
+  "output": 87
  },
  "holdout2-23:claim": {
   "ops": [
@@ -15063,33 +15095,9 @@
    }
   ],
   "error": null,
-  "ms": 1513,
-  "input": 1874,
+  "ms": 1545,
+  "input": 2031,
   "output": 76
- },
- "holdout-64:claim": {
-  "ops": [
-   {
-    "intent": "BOOK",
-    "date": "2026-12-04",
-    "time": "07:00",
-    "fromDate": null,
-    "fromTime": null,
-    "people": 2,
-    "item": "晨間瑜伽",
-    "itemText": "晨間瑜伽",
-    "quantity": null,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": null,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1655,
-  "input": 1886,
-  "output": 91
  },
  "holdout2-11:claim": {
   "ops": [
@@ -15111,9 +15119,33 @@
    }
   ],
   "error": null,
-  "ms": 1764,
-  "input": 1875,
+  "ms": 1582,
+  "input": 2032,
   "output": 81
+ },
+ "holdout-64:claim": {
+  "ops": [
+   {
+    "intent": "BOOK",
+    "date": "2026-12-04",
+    "time": "07:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": 2,
+    "item": "晨間瑜伽",
+    "itemText": "晨間瑜伽",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1613,
+  "input": 2043,
+  "output": 91
  },
  "holdout2-35:claim": {
   "ops": [
@@ -15135,8 +15167,8 @@
    }
   ],
   "error": null,
-  "ms": 2168,
-  "input": 1881,
+  "ms": 1680,
+  "input": 2038,
   "output": 86
  },
  "holdout2-12:claim": {
@@ -15175,9 +15207,9 @@
    }
   ],
   "error": null,
-  "ms": 3196,
-  "input": 1884,
-  "output": 226
+  "ms": 2428,
+  "input": 2041,
+  "output": 151
  },
  "holdout2-24:claim": {
   "ops": [
@@ -15215,33 +15247,9 @@
    }
   ],
   "error": null,
-  "ms": 3380,
-  "input": 1893,
-  "output": 244
- },
- "totals-1:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": 2,
-    "amount": null,
-    "choice": null,
-    "totalCount": null,
-    "totalAmount": 2400,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1548,
-  "input": 1859,
-  "output": 84
+  "ms": 2532,
+  "input": 2050,
+  "output": 164
  },
  "holdout2-47:claim": {
   "ops": [
@@ -15263,33 +15271,33 @@
    }
   ],
   "error": null,
-  "ms": 1636,
-  "input": 1888,
+  "ms": 1516,
+  "input": 2045,
   "output": 84
  },
- "holdout2-48:claim": {
+ "totals-1:claim": {
   "ops": [
    {
-    "intent": "BOOK",
-    "date": "2026-12-05",
-    "time": "07:00",
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
     "fromDate": null,
     "fromTime": null,
-    "people": 1,
-    "item": "晨間瑜伽",
-    "itemText": "晨間瑜伽",
-    "quantity": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": 2,
     "amount": null,
     "choice": null,
     "totalCount": null,
-    "totalAmount": null,
+    "totalAmount": 2400,
     "totalPeople": null
    }
   ],
   "error": null,
-  "ms": 1644,
-  "input": 1893,
-  "output": 91
+  "ms": 1650,
+  "input": 2016,
+  "output": 84
  },
  "totals-2:claim": {
   "ops": [
@@ -15311,9 +15319,33 @@
    }
   ],
   "error": null,
-  "ms": 1711,
-  "input": 1852,
+  "ms": 1757,
+  "input": 2009,
   "output": 76
+ },
+ "holdout2-48:claim": {
+  "ops": [
+   {
+    "intent": "BOOK",
+    "date": "2026-12-05",
+    "time": "07:00",
+    "fromDate": null,
+    "fromTime": null,
+    "people": 1,
+    "item": "晨間瑜伽",
+    "itemText": "晨間瑜伽",
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1776,
+  "input": 2050,
+  "output": 91
  },
  "holdout2-36:claim": {
   "ops": [
@@ -15329,7 +15361,7 @@
     "quantity": null,
     "amount": null,
     "choice": null,
-    "totalCount": 2,
+    "totalCount": null,
     "totalAmount": null,
     "totalPeople": null
    },
@@ -15345,15 +15377,31 @@
     "quantity": null,
     "amount": null,
     "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "BOOK",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
     "totalCount": 2,
     "totalAmount": null,
     "totalPeople": null
    }
   ],
   "error": null,
-  "ms": 2223,
-  "input": 1882,
-  "output": 146
+  "ms": 2990,
+  "input": 2039,
+  "output": 208
  },
  "totals-3:claim": {
   "ops": [
@@ -15370,7 +15418,7 @@
     "amount": null,
     "choice": null,
     "totalCount": null,
-    "totalAmount": 3000,
+    "totalAmount": null,
     "totalPeople": null
    },
    {
@@ -15386,14 +15434,54 @@
     "amount": null,
     "choice": null,
     "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
     "totalAmount": 3000,
     "totalPeople": null
    }
   ],
   "error": null,
-  "ms": 2529,
-  "input": 1866,
-  "output": 154
+  "ms": 4516,
+  "input": 2023,
+  "output": 324
+ },
+ "totals-5:claim": {
+  "ops": [
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": "臉部護理",
+    "itemText": "臉部護理",
+    "quantity": 1,
+    "amount": 1200,
+    "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   }
+  ],
+  "error": null,
+  "ms": 1469,
+  "input": 2024,
+  "output": 84
  },
  "totals-8:claim": {
   "ops": [
@@ -15403,7 +15491,7 @@
     "time": "15:00",
     "fromDate": null,
     "fromTime": null,
-    "people": 2,
+    "people": null,
     "item": null,
     "itemText": null,
     "quantity": null,
@@ -15415,33 +15503,9 @@
    }
   ],
   "error": null,
-  "ms": 1499,
-  "input": 1851,
+  "ms": 1497,
+  "input": 2008,
   "output": 81
- },
- "totals-6:claim": {
-  "ops": [
-   {
-    "intent": "REFUND",
-    "date": null,
-    "time": null,
-    "fromDate": null,
-    "fromTime": null,
-    "people": null,
-    "item": "臉部護理",
-    "itemText": "臉部護理",
-    "quantity": 2,
-    "amount": null,
-    "choice": null,
-    "totalCount": 2,
-    "totalAmount": 2400,
-    "totalPeople": null
-   }
-  ],
-  "error": null,
-  "ms": 1522,
-  "input": 1859,
-  "output": 84
  },
  "totals-7:claim": {
   "ops": [
@@ -15463,8 +15527,8 @@
    }
   ],
   "error": null,
-  "ms": 1661,
-  "input": 1850,
+  "ms": 1638,
+  "input": 2007,
   "output": 81
  },
  "totals-9:claim": {
@@ -15487,11 +15551,11 @@
    }
   ],
   "error": null,
-  "ms": 1698,
-  "input": 1842,
+  "ms": 1667,
+  "input": 1999,
   "output": 75
  },
- "totals-5:claim": {
+ "totals-6:claim": {
   "ops": [
    {
     "intent": "REFUND",
@@ -15502,18 +15566,18 @@
     "people": null,
     "item": "臉部護理",
     "itemText": "臉部護理",
-    "quantity": 1,
-    "amount": 1200,
+    "quantity": 2,
+    "amount": null,
     "choice": null,
     "totalCount": null,
-    "totalAmount": null,
+    "totalAmount": 2400,
     "totalPeople": null
    }
   ],
   "error": null,
-  "ms": 1736,
-  "input": 1867,
-  "output": 84
+  "ms": 2131,
+  "input": 2016,
+  "output": 125
  },
  "totals-4:claim": {
   "ops": [
@@ -15530,7 +15594,7 @@
     "amount": null,
     "choice": null,
     "totalCount": null,
-    "totalAmount": 6000,
+    "totalAmount": null,
     "totalPeople": null
    },
    {
@@ -15546,14 +15610,30 @@
     "amount": null,
     "choice": null,
     "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "REFUND",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
+    "totalCount": null,
     "totalAmount": 6000,
     "totalPeople": null
    }
   ],
   "error": null,
-  "ms": 3235,
-  "input": 1865,
-  "output": 230
+  "ms": 2946,
+  "input": 2022,
+  "output": 216
  },
  "totals-10:claim": {
   "ops": [
@@ -15569,7 +15649,7 @@
     "quantity": null,
     "amount": null,
     "choice": null,
-    "totalCount": 2,
+    "totalCount": null,
     "totalAmount": null,
     "totalPeople": null
    },
@@ -15585,14 +15665,30 @@
     "quantity": null,
     "amount": null,
     "choice": null,
+    "totalCount": null,
+    "totalAmount": null,
+    "totalPeople": null
+   },
+   {
+    "intent": "CANCEL",
+    "date": null,
+    "time": null,
+    "fromDate": null,
+    "fromTime": null,
+    "people": null,
+    "item": null,
+    "itemText": null,
+    "quantity": null,
+    "amount": null,
+    "choice": null,
     "totalCount": 2,
     "totalAmount": null,
     "totalPeople": null
    }
   ],
   "error": null,
-  "ms": 2241,
-  "input": 1852,
-  "output": 148
+  "ms": 3135,
+  "input": 2009,
+  "output": 211
  }
 }

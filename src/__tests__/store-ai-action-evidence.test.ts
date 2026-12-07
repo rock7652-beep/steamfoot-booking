@@ -323,10 +323,13 @@ describe("AI Native M3 declared claims", () => {
       expect(say("臉部護理和肩頸按摩都退了，共 NT$6,000。", [{ ...refund(), totalAmount: 6000, totalCount: 2 }], [refunds])).not.toBeNull();
       expect(say("臉部護理已退 NT$3,000。", [{ ...refund({ item: "臉部護理" }), totalAmount: 3000 }], [refunds])).not.toBeNull();
       expect(() => say("已退款共 NT$3,000。", [{ ...refund(), totalAmount: 3000 }], [refunds])).toThrow("OPERATION_TOTAL");
-      // One total the reply states for both items is declared on each item's claim: it is the request's whole.
-      const both = (n: number) => [{ ...refund({ item: "臉部護理" }), totalAmount: n }, { ...refund({ item: "肩頸按摩" }), totalAmount: n }];
-      expect(say("臉部護理和肩頸按摩都退了，合計 NT$6,000。", both(6000), [refunds])).not.toBeNull();
-      expect(() => say("臉部護理和肩頸按摩都退了，總共 NT$3,000。", both(3000), [refunds])).toThrow("OPERATION_TOTAL");
+      // A total over both items is its own claim; equal numbers on two item claims are each item's own (Codex #1712 P2).
+      const items = [refund({ item: "臉部護理", amount: 3000 }), refund({ item: "肩頸按摩", amount: 3000 })];
+      expect(say("臉部護理和肩頸按摩都退了，合計 NT$6,000。", [...items, { ...refund(), totalAmount: 6000 }], [refunds])).not.toBeNull();
+      expect(() => say("臉部護理和肩頸按摩都退了，總共 NT$3,000。", [...items, { ...refund(), totalAmount: 3000 }], [refunds])).toThrow("OPERATION_TOTAL");
+      const each = (n: number) => [{ ...items[0], totalAmount: n }, { ...items[1], totalAmount: n }];
+      expect(say("臉部護理退 NT$3,000、肩頸按摩退 NT$3,000，各一筆。", each(3000), [refunds])).not.toBeNull();
+      expect(() => say("臉部護理和肩頸按摩各退了，共 NT$6,000。", each(6000), [refunds])).toThrow("OPERATION_TOTAL");
     });
     it("head counts: a slot's records add up; this turn's bookings add up", () => {
       const pair = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 3 })], [1, 2].map((n) =>
@@ -377,6 +380,9 @@ describe("AI Native M3 declared claims", () => {
       const named = { ...op({ intent: "BOOK", date: "2026-12-12", time: "16:00", item: "深層保濕臉部", people: 1 }), totalCount: null, totalAmount: null, totalPeople: 1 };
       expect(say("已為您預約 12/12 16:00 深層保濕臉部，共 1 位。", [named], [facial])).not.toBeNull();
       expect(() => say("已為您預約 12/12 16:00 肩頸舒壓，共 1 位。", [{ ...named, item: "肩頸舒壓" }], [facial])).toThrow();
+      // A total-only claim keeps the item's words (Codex #1712 P2): another service's name has no unit.
+      expect(() => say("已為您預約 12/12 16:00 肩頸舒壓，共 1 位。", [{ ...named, item: null, itemText: "肩頸舒壓", people: null }], [facial])).toThrow("OPERATION_TOTAL");
+      expect(say("已為您預約 12/12 16:00 保濕臉部，共 1 位。", [{ ...named, item: null, itemText: "保濕臉部", people: null }], [facial])).not.toBeNull();
     });
     it("a total with nothing it could be the whole of is rejected", () => {
       expect(() => say("已為您退款共 1,200 元。", [{ ...refund({ amount: 1200 }), totalAmount: 1200 }], [two])).toThrow();

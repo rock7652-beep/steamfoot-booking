@@ -57,9 +57,9 @@ export function operationSchema(purpose: "request" | "claim") {
       // What the reply states as a whole (「共退 2,400」), apart from one unit's amount: the system compares it with the
       // whole of the executed records it concerns, so an understated total is never accepted (#1712 holdout2-23).
       ...(purpose === "claim" ? {
-        totalCount: nullable("integer", "回覆寫出的合計筆數（「共兩筆」）；沒寫給 null"),
-        totalAmount: nullable("integer", "回覆以「共／合計／總共」寫出的總金額，不是每筆金額（照系統合計）；沒寫給 null"),
-        totalPeople: nullable("integer", "回覆寫出的合計人數（「共 4 位」）；沒寫給 null"),
+        totalCount: nullable("integer", "這一項範圍內回覆寫出的合計筆數（「共兩筆」）；沒寫給 null"),
+        totalAmount: nullable("integer", "這一項範圍內回覆以「共／合計／總共」寫出的總金額，不是每筆金額（照系統合計）；沒寫給 null"),
+        totalPeople: nullable("integer", "這一項範圍內回覆寫出的合計人數（「共 4 位」）；沒寫給 null"),
       } : {}),
     },
   };
@@ -116,7 +116,7 @@ export function operationsAccountForTotal(ops: RequestOperation[], total: Reques
 /** The reply's `doneClaims` (official LINE): what the reply states as already done, one entry per operation. */
 export function doneClaimsParameter() {
   return { type: "array", maxItems: MAX_OPERATIONS, items: operationSchema("claim"),
-    description: "回覆中宣稱「已完成」的每一項操作（已預約、已取消、已改期、已購買或確認付款、已退款、已延期），逐項填寫回覆中寫出的內容；沒有宣稱完成給空陣列。系統會逐項核對已執行紀錄。" };
+    description: "回覆中宣稱「已完成」的每一項操作（已預約、已取消、已改期、已購買或確認付款、已退款、已延期），逐項填寫回覆中寫出的內容；沒有宣稱完成給空陣列。合計涵蓋多個品項或時段時，另列一筆只填 intent、共同的日期與合計。系統會逐項核對已執行紀錄。" };
 }
 
 const int = (v: unknown, min: number, max: number) => (Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? v as number : null);
