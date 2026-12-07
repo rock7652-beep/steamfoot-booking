@@ -247,7 +247,7 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
           let uiPhase = 'readiness';
           let httpStatus;
           try {
-            const response = await active.page.goto(appEnv.AUTH_URL + '/book?view=plans', { waitUntil: 'domcontentloaded' });
+            const response = await active.page.goto(appEnv.AUTH_URL + '/s/' + identity.storeId + '/book?view=plans', { waitUntil: 'domcontentloaded' });
             httpStatus = response?.status();
             assert.ok(response?.ok());
             await active.page.getByText('Synthetic Four', { exact: true }).first().waitFor({ timeout: 45000 });
