@@ -13,7 +13,7 @@ import {sportsNativePreview} from "@/lib/sports-native-preview";
 import { guardedSportsSharedCardPreviewClient } from "@/lib/sports-shared-card-preview";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 
-describe.each([MAKEUP_BRANCH,PRIMARY_BRANCH,DENSITY_BRANCH,MOBILE_BRANCH])("isolated customer preview %s",CUSTOMER_PRIMARY_PREVIEW_BRANCH=>{
+describe.each(["fix/steam-group-partial-makeup",MAKEUP_BRANCH,PRIMARY_BRANCH,DENSITY_BRANCH,MOBILE_BRANCH])("isolated customer preview %s",CUSTOMER_PRIMARY_PREVIEW_BRANCH=>{
 const direct = "postgresql://postgres:synthetic@db.ttworfzgwejdeolegkxl.supabase.co:5432/postgres";
 const pool = "postgresql://postgres.ttworfzgwejdeolegkxl:synthetic@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres";
 const valid = {
@@ -34,7 +34,7 @@ const invalidProvenance = [
 afterEach(() => vi.unstubAllEnvs());
 
 it("uses the existing isolated module Preview and permits the authorized Git auto-preview", () => {
-  expect([MAKEUP_BRANCH,PRIMARY_BRANCH,DENSITY_BRANCH,MOBILE_BRANCH]).toContain(CUSTOMER_PRIMARY_PREVIEW_BRANCH);
+  expect(["fix/steam-group-partial-makeup",MAKEUP_BRANCH,PRIMARY_BRANCH,DENSITY_BRANCH,MOBILE_BRANCH]).toContain(CUSTOMER_PRIMARY_PREVIEW_BRANCH);
   expect(assertReviewedReleaseEnvironment(valid)).toBe("module-roster-preview");
   const deployment = JSON.parse(readFileSync("vercel.json", "utf8")).git.deploymentEnabled;
   expect(deployment[CUSTOMER_PRIMARY_PREVIEW_BRANCH]).not.toBe(false);

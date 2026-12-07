@@ -31,7 +31,7 @@ export function assertMusicNativeReleaseEnvironment(env){
 export function musicNativeWorkflowEnabled(storeId,env=process.env){
  if(!storeId)return false;
  if(customerOverviewPreviewStore("music",storeId,env))return true;
- if(storeId==='store-lubymusic'&&[PLAN_GRID_MAKEUP_PREVIEW_BRANCH,CUSTOMER_PRIMARY_PREVIEW_BRANCH,STEAM_TRANSACTION_REPLACEMENT_PREVIEW_BRANCH,CUSTOMER_PROFILE_MOBILE_PREVIEW_BRANCH,CUSTOMER_PROFILE_DENSITY_PREVIEW_BRANCH,CUSTOMER_PROFILE_PREVIEW_BRANCH].includes(env.VERCEL_GIT_COMMIT_REF)){
+ if(storeId==='store-lubymusic'&&[PLAN_GRID_MAKEUP_PREVIEW_BRANCH,"fix/steam-group-partial-makeup",CUSTOMER_PRIMARY_PREVIEW_BRANCH,STEAM_TRANSACTION_REPLACEMENT_PREVIEW_BRANCH,CUSTOMER_PROFILE_MOBILE_PREVIEW_BRANCH,CUSTOMER_PROFILE_DENSITY_PREVIEW_BRANCH,CUSTOMER_PROFILE_PREVIEW_BRANCH].includes(env.VERCEL_GIT_COMMIT_REF)){
   try{assertSportsRedesignPreviewEnvironment(env);return true;}catch{return false;}
  }
  if(storeId==='store-lubymusic'&&env.SPORTS_LIVE_FLOW_QA==='1'){
@@ -51,7 +51,7 @@ export function musicNativeWorkflowEnabled(storeId,env=process.env){
 }
 /** Read/filter sealed preview data on either reviewed branch; never authorizes an importer. */
 export function assertMusicPreviewDataReviewEnvironment(env){
- if([PLAN_GRID_MAKEUP_PREVIEW_BRANCH,CUSTOMER_PRIMARY_PREVIEW_BRANCH,STEAM_TRANSACTION_REPLACEMENT_PREVIEW_BRANCH,CUSTOMER_PROFILE_MOBILE_PREVIEW_BRANCH,CUSTOMER_PROFILE_DENSITY_PREVIEW_BRANCH,CUSTOMER_PROFILE_PREVIEW_BRANCH].includes(env.VERCEL_GIT_COMMIT_REF)){
+ if([PLAN_GRID_MAKEUP_PREVIEW_BRANCH,"fix/steam-group-partial-makeup",CUSTOMER_PRIMARY_PREVIEW_BRANCH,STEAM_TRANSACTION_REPLACEMENT_PREVIEW_BRANCH,CUSTOMER_PROFILE_MOBILE_PREVIEW_BRANCH,CUSTOMER_PROFILE_DENSITY_PREVIEW_BRANCH,CUSTOMER_PROFILE_PREVIEW_BRANCH].includes(env.VERCEL_GIT_COMMIT_REF)){
   assertSportsRedesignPreviewEnvironment(env);
   return;
  }

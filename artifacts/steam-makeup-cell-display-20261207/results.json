@@ -1,0 +1,74 @@
+{
+  "base": "72138e7a8faeb65a5cc0b49ae1650e5d96847632",
+  "scope": "Synthetic read projection, actual React/CSS component preview and disposable single-connection PostgreSQL. Not hosted native-login or physical device evidence.",
+  "sourceSHA256": {
+    "src/lib/steam-makeup-progress.ts": "fd10f7f04e2ccbf43df4e16ff7cfc2d616cfd860650018245baef5939b264f83",
+    "src/lib/wallet-plan-progress.ts": "e2010a2c494ce45d5307a76dd58b2acd56c904bd61523b4de45d8db3c0fd34eb",
+    "src/lib/plan-usage-progress.ts": "697f8abe303679dac112533e5a436c5d4a4e770a19db97d7972722377e717411",
+    "src/server/actions/customer-panel-records.ts": "38f6daf4415f554461188331087e28651c49c7ad1bf728c82b9b4eefa2345da7",
+    "src/components/admin/plan-makeup-detail.tsx": "550c1902478a5885dad3f53381dba18c249041d996a900e88f56ad3eea6361da",
+    "scripts/qa/plan-grid-makeup-fixture.tsx": "c5de8be6b1a7c2b5b1f5c93aacd7dae886f16feeceff19e5d2fa209cd47043da",
+    "scripts/qa/plan-grid-makeup-browser.mjs": "bdf018a337519cf11748fda274cb8569996249dd0fa95f3ab54eb496c8e933b2"
+  },
+  "regression": {
+    "files": 11,
+    "tests": 268,
+    "passed": true
+  },
+  "postgres": {
+    "files": 2,
+    "tests": 4,
+    "passed": true,
+    "connectionLimit": 1,
+    "readonlyProjectionTransaction": true,
+    "nonzeroFinancialFixture": true,
+    "snapshotsUnchanged": true,
+    "limits": "Existing financial records are compared, not new native sale/payment/settlement transactions."
+  },
+  "browser": {
+    "viewports": [
+      [
+        1920,
+        1080
+      ],
+      [
+        1366,
+        900
+      ],
+      [
+        1024,
+        768
+      ],
+      [
+        768,
+        1024
+      ],
+      [
+        390,
+        844
+      ],
+      [
+        360,
+        740
+      ]
+    ],
+    "groupCasesPerViewport": 16,
+    "groupSurfaces": 2,
+    "passed": true,
+    "physicalDevices": false
+  },
+  "productionDataUsed": false,
+  "productionWrites": false,
+  "testNotificationsSent": false,
+  "claudeReview": "PENDING",
+  "validation": {
+    "typecheck": "PASS after regenerating existing Prisma clients, local Node heap 8192MB",
+    "eslint": "PASS changed TypeScript files",
+    "diffCheck": "PASS",
+    "workflowYAML": "PASS js-yaml parse",
+    "priorLocalAttempts": [
+      "Default-heap TypeScript OOM",
+      "Stale generated Prisma client operations type; regenerated without schema edits"
+    ]
+  }
+}
