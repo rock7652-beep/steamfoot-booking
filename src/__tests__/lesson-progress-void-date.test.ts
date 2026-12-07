@@ -3,6 +3,19 @@ import {act,createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
 import {LessonProgressGrid} from '@/components/admin/lesson-progress-grid';
+import {PlanUsageGrid} from '@/components/admin/plan-usage-grid';
+it('updates the selected original-date detail when makeup is completed, corrected or cancelled',async()=>{
+ Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const date='2026-07-07T02:00:00Z';
+ const render=async(state?:'COMPLETED'|'SCHEDULED',status:'COMPLETED'|'SCHEDULED'|'CANCELLED'='SCHEDULED')=>act(async()=>root.render(createElement(PlanUsageGrid,{noShowLabel:'未到',progress:{available:true,total:8,completed:[{id:'original',date,usageKind:'NO_SHOW',makeup:{state,records:[{id:'makeup',date:'2026-07-14T11:30:00Z',status}]}}],voided:[]}})));
+ try{
+  await render('SCHEDULED');expect(host.querySelector('button')?.textContent).toBe('07/07已排補');
+  await act(async()=>host.querySelector('button')!.click());expect(host.querySelector('[role="status"]')?.textContent).toContain('原預約 2026-07-07');
+  await render('COMPLETED','COMPLETED');expect(host.querySelector('button')?.className).toContain('bg-green-50');expect(host.querySelector('[role="status"]')?.textContent).toContain('已補課');
+  await render(undefined,'CANCELLED');expect(host.querySelector('button')?.textContent).toBe('07/07未到');expect(host.querySelector('[role="status"]')?.textContent).toContain('已取消');
+  expect(host.querySelectorAll('[data-lesson-slot]')).toHaveLength(8);
+ }finally{await act(async()=>root.unmount());host.remove();}
+});
 it('shows void dates as labeled gray slots without counting them as attended, and returns the slot to blank after correction',async()=>{
  Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});const host=document.createElement('div');document.body.append(host);const root=createRoot(host),select=vi.fn();
  const completed=[{id:'lesson',date:'2026-11-03T02:00:00Z'}],voided=[{id:'void',date:'2026-11-10T16:00:00Z'}];

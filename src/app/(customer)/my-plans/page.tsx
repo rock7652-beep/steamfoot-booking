@@ -1,3 +1,4 @@
+import { steamProgressBookingSelect } from '@/lib/steam-makeup-progress';
 import { getCurrentUser } from "@/lib/session";
 import { getStoreContext } from "@/lib/store-context";
 import { prisma } from "@/lib/db";
@@ -69,7 +70,7 @@ export default async function MyPlansPage() {
           sessions: {
             orderBy: { sessionNo: "asc" },
             include: {
-              booking: { select: { bookingDate: true, slotTime: true } },
+              booking: { select: steamProgressBookingSelect },
             },
           },
         },
@@ -294,7 +295,7 @@ function WalletCard({
         )}
       </div>
 
-      <PlanUsageGrid progress={walletPlanProgress(wallet)} unitLabel="堂" />
+      <PlanUsageGrid noShowLabel="未到" progress={walletPlanProgress(wallet)} unitLabel="堂" />
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-earth-700">
         <span>購買 {toLocalDateStr(wallet.createdAt)} · NT$ {Number(wallet.purchasedPrice).toLocaleString()} · 到期 {wallet.expiryDate ? new Date(wallet.expiryDate).toLocaleDateString("zh-TW") : "無期限"}</span>

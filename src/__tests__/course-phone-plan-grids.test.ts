@@ -1,14 +1,16 @@
+vi.mock('@/server/services/course-progress-deducted-leaves',()=>({readProgressDeductedLeaveIds:vi.fn(async()=>[])}));
+vi.mock('@/server/services/course-progress-makeups',()=>({readCourseProgressMakeups:(...args:unknown[])=>m.makeups(...args)}));
 import { beforeEach, expect, it, vi } from "vitest";
-const m = vi.hoisted(() => ({ cards: vi.fn(), adjustments: vi.fn() }));
-vi.mock("@/lib/course-db", () => ({ coursePrisma: { coursePointCard: { findMany: m.cards } } }));
+const m = vi.hoisted(() => ({ makeups:vi.fn(), cards: vi.fn(), adjustments: vi.fn() }));
+vi.mock("@/lib/course-db", () => ({ coursePrisma: { $transaction:async (work: (tx:unknown)=>unknown)=>work({coursePointCard:{findMany:m.cards}}) } }));
 vi.mock("@/server/services/course-session-adjustment-records", () => ({ courseSessionAdjustmentRecords: m.adjustments }));
 import { readCoursePhonePlanGrids } from "@/server/queries/course-phone-plan-grids";
-beforeEach(() => { vi.resetAllMocks(); m.cards.mockResolvedValue([{ id: "card", entries: [{ points: 8 }], bookings: [{ id: "attended", pointCost: 1, session: { startsAt: new Date("2026-11-03T03:00:00Z") } }] }]); m.adjustments.mockResolvedValue([]); });
+beforeEach(() => { vi.resetAllMocks();m.makeups.mockResolvedValue(new Map()); m.cards.mockResolvedValue([{ id: "card", entries: [{ points: 8 }], bookings: [{ id: "attended", pointCost: 1, session: { startsAt: new Date("2026-11-03T03:00:00Z") } }] }]); m.adjustments.mockResolvedValue([]); });
 it("derives eight immutable purchased cells, selects only this store's learner and excludes reservations", async () => {
   expect((await readCoursePhonePlanGrids("store", "child-a", ["card"])).get("card")).toMatchObject({ total: 8, dates: ["2026-11-03T03:00:00.000Z"] });
   const input = m.cards.mock.calls[0][0];
   expect(input.where).toMatchObject({ storeId: "store", id: { in: ["card"] }, members: { some: { storeId: "store", customerId: "child-a" } }, musicOpeningStateRequired: false });
-  expect(input.select.bookings.where).toMatchObject({ storeId: "store", customerId: "child-a", status: "ATTENDED", absenceKind: null, session: { cancelledAt: null } });
+  expect(input.select.bookings.where).toMatchObject({ storeId: "store", customerId: "child-a", OR: [{status:{in:["ATTENDED","NO_SHOW"]}},{status:"CANCELLED",absenceKind:"GROUP_LEAVE_FORFEITED"}], session: { cancelledAt: null } });
 });
 it("includes dated backfills but excludes reversals, voids and another learner's records", async () => {
   const base = { cardId: "card", customerId: "child-a", operation: "BACKFILL", occurredOn: "2026-11-02", quantity: 1, reversalOf: null };
@@ -45,4 +47,11 @@ it.each(['member','old-booking','old-backfill','old-void'])('does not present a 
 it('keeps authorized shared user names attached to their actual dates',async()=>{
  m.cards.mockResolvedValue([{id:'shared',members:[{customerId:'child-a'},{customerId:'child-b'}],entries:[{points:8}],bookings:[{id:'visit',customerId:'child-b',customerName:'孩子乙',pointCost:1,session:{startsAt:new Date('2026-11-03T02:00Z')}}]}]);
  const grid=(await readCoursePhonePlanGrids('store','child-a',['shared'],undefined,['child-a','child-b'])).get('shared');expect(grid?.completed).toEqual([{id:'visit:0',date:'2026-11-03T02:00:00.000Z',customerName:'孩子乙'}]);
+});
+it('member grids keep the original charged absence and share the native makeup projection',async()=>{
+ m.cards.mockResolvedValue([{id:'card',members:[{customerId:'child-a'}],entries:[{points:8}],bookings:[{id:'source',cardId:'card',customerId:'child-a',customerName:'孩子甲',pointCost:1,status:'NO_SHOW',absenceKind:null,session:{startsAt:new Date('2026-07-07T02:00Z')}}]}]);
+ m.makeups.mockResolvedValue(new Map([['source',{state:'COMPLETED',records:[]}]]));
+ const grid=(await readCoursePhonePlanGrids('store','child-a',['card'])).get('card');
+ expect(grid).toMatchObject({total:8,completed:[{date:'2026-07-07T02:00:00.000Z',usageKind:'NO_SHOW',makeup:{state:'COMPLETED'}}]});
+ expect(grid?.completed).toHaveLength(1);expect(m.makeups).toHaveBeenCalledOnce();
 });

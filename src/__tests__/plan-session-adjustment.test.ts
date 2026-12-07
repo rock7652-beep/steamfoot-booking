@@ -1,7 +1,9 @@
+vi.mock('@/server/services/course-progress-deducted-leaves',()=>({readProgressDeductedLeaveIds:vi.fn(async()=>[])}));
+vi.mock('@/server/services/course-progress-makeups',()=>({readCourseProgressMakeups:vi.fn(async()=>new Map())}));
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {sessionAdjustmentInput,activeSessionAdjustments,type SessionAdjustmentRecord} from '@/lib/plan-session-adjustment';
 const m=vi.hoisted(()=>({gridCards:vi.fn(),slots:vi.fn().mockResolvedValue([]),activation:vi.fn().mockResolvedValue({})}));
-vi.mock('@/lib/course-db',()=>({coursePrisma:{coursePointCard:{findMany:m.gridCards}}}));
+vi.mock('@/lib/course-db',()=>({coursePrisma:{$transaction:async(work:(tx:unknown)=>unknown)=>work({coursePointCard:{findMany:m.gridCards}})}}));
 vi.mock('@/server/services/music-session-adjustment',()=>({musicAdjustmentSlots:m.slots,syncMusicAdjustmentActivation:m.activation}));
 vi.mock('@/server/beauty/access',()=>({command:async(_tx:unknown,_a:unknown,_key:unknown,_intent:unknown,work:()=>unknown)=>work()}));
 import {BackfillReviewRequired} from '@/server/services/course-backfill-review';

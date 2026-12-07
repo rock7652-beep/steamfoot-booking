@@ -1,0 +1,69 @@
+# 方案日期格補課狀態：盤查與隔離驗收
+
+狀態：Draft 審查；未合併、未發布正式站，未操作正式資料、正式 migration 或通知。
+基準：main `8828f80863634a244b631d89ae3c61cae3d88aab`（2026-12-07 台灣時間核對）。
+
+## 範圍與既有成果
+
+- #1565 仍為未合併 Draft；本次五個指定主線檔案在 main 已有缺席／請假顯示，不重新引入整張 PR。
+- #1623 已合併：沿用蒸足原生補課券與原預約關聯，不修改 AI 店務或補課規則。
+- #1482 未合併：本次不搬入其未綁卡、資格、效期與再次請假寫入修正；只讀 main 已有的原生來源身分。
+- #1641 未合併：蒸足券／方案選擇的業務流程不在本次範圍。
+- 已讀取 UI／Settings Framework（含 RWD）、HQ 三態、操作情境，以及 task-handoff、ui-review、release-check Skills。沿用現有功能及資料權限閘，不新增設定、按鈕、頁面或補課能力。
+
+## 四模組來源與帳務邊界
+
+| 模組 | 已核對的權威來源 | 日期格處理 |
+| --- | --- | --- |
+| 蒸足 | WalletSession 已扣堂；Booking.generatedCredits → MakeupCredit.originalBookingId → BookingMakeupCredit.booking；保留 usedBooking 舊關聯相容 | 仍使用原 WalletSession ID 與原預約日期；原 NO_SHOW 才附補課狀態 |
+| 運動／舞蹈 | CourseBooking.makeupForBookingId；`no-show-makeup:<原預約ID>` 原生權益卡 | 原已扣堂事件不變；核對門市、學員、來源及權益卡，依補課預約目前狀態投影 |
+| 音樂 | makeupForBookingId；`music-leave-makeup:<原預約ID>`／`yjy-pilot-makeup:<原預約ID>` | 扣堂請假仍由原課最新結算帳本判斷；補課卡關閉不抹除原課扣用；既有來源方案不可呈現格子者仍沿用核對提示 |
+| 美業 | debit=true 的 BeautyAppointment；schema、預約／出席及進度讀取未見原生補課來源身分 | 維持未出席標示，不建立補課機制或推測補課 |
+
+上述 requestKey 是既有寫入端產生、含原預約 ID 的來源鍵；不使用日期、人名、備註或相似金額匹配。
+
+補課資料僅附加於原日期格的讀取結果，不新增扣堂、返還、GRANT、RESERVE、交易、收款或月結事件。沒有修改 schema、資格、門市、效期、營收或拆帳計算；原預約、出席與異動歷史保留。
+
+### 保守處理
+
+- 尚無補課、未使用已過期券、已取消、再次請假及未到，不顯示已補課。
+- 唯一有效 RESERVED／PENDING／CONFIRMED 補課顯示黃色「已排補」；ATTENDED／COMPLETED 顯示綠色「已補課」。使用實際出席狀態，不因日期已過、券已占用或餘額歸零判定完成。
+- 補課更正回預約或取消後，重新讀取即依目前狀態投影；不儲存第二份補課結果。原課更正返還仍由原扣堂選取規則清除使用格。
+- 已完成補課不因券之後過期而抹除。預約仍由既有有效期規則管理，本次不以時鐘自行取消預約。
+- 來源不符、跨門市／學員、legacy 與 join 關聯衝突、重複有效補課或讀取截斷，不推定已完成。
+- 蒸足多人券沒有 WalletSession 個別來源身分。只有同一原預約的全部券及扣堂格數能核對且全部完成，才把該組原格子標為完成；部分完成／分散錢包不按券順序猜個別格子，原標示保留，已關聯的補課日期及狀態可在明細查看。部分到店的補課不當作全員完成。
+- 取消後原生流程已刪除的券占位關聯不以日期還原；既有稽核歷史不刪除、不重建。
+
+## 入口與呈現
+
+- 蒸足：顧客抽屜、完整顧客頁、單堂明細讀取、會員 my-plans、LIFF 我的方案。
+- 運動／音樂：單卡詳情、批次預讀、會員課程方案、同電話授權／共用方案。
+- 美業：後台及會員沿用相同 PlanUsageGrid，無新增業務來源。
+- 共用 LessonProgressGrid 保留原日期；點格子後，在原本選取明細追加補課日期、時間及目前狀態。原未到／未出席／曠課／請假仍在明細保留。
+- 會員獨立讀取原先只選 ATTENDED，本次與後台共用已扣堂篩選與補課讀取。會員讀取的 Course Prisma 查詢全部使用同一 repeatable-read tx；沒有在 tx 內借用外部 Course client。
+- 使用者／門市可見性、HQ HIDDEN／LOCKED／ENABLED 及原共卡範圍保留；單堂明細讀取額外明確要求 booking.read。外傳資料僅含核對後的補課投影，不回傳原生補課券完整資料。
+
+## 已執行驗證
+
+- 聚焦回歸：24 檔 414 項通過（來源投影、單卡／批次／會員、權限、日期格、補登／註銷、美業、蒸足扣堂／補課、課程月結及計酬、隔離建置防護）。
+- 最後模組稱呼修正後，相關 UI 4 檔 28 項通過。
+- 真實 PostgreSQL 17.6：本機 loopback 拋棄式資料庫、獨立 schema、實際 Course Prisma client，`connection_limit=1`、`pool_timeout=2`；2 項通過。驗證預約、完成、取消、再次請假、重約、未到及原扣堂更正，讀取前後原卡餘額、帳本與購課筆數不變。只建立測試 schema；測後刪除，不套用正式 migration。
+- Chromium/Linux 實際共用 React 元件：1920×1080、1366×900、1024×768、768×1024、390×844、360×740，以及 280px 容器。四模組 × 六尺寸共 24 案通過；格數不變、黃／綠狀態正確、原日期保留、選取明細隨新資料更新、鍵盤可操作、觸控高度至少 44px、無整頁／窄容器水平溢出、page error=0。
+- 重現：`node scripts/qa/plan-grid-makeup-browser.mjs`。產物預設在 `/tmp/plan-grid-makeup-preview/`；提交的精簡證據見 `artifacts/plan-grid-makeup-20261207/`。
+- PostgreSQL 重現：設定指向拋棄式 loopback DB 的 `PLAN_GRID_MAKEUP_PG_URL`，執行 `npx vitest run src/__tests__/plan-grid-makeup-pool.pg.test.ts`。測試拒絕遠端主機，未設定時略過。
+
+## Preview 與交付邊界
+
+新分支 `codex/plan-grid-makeup-status` 沿用既有 module-roster Preview 防護：指定 repository／branch／Vercel Preview、固定隔離資料庫、通知封鎖、ci-migrate 直接略過。未變更 main 自動部署關閉設定、正式發布流程、既有店家功能設定或通知停發設定。
+
+已唯讀核對 GitHub 工作流程及 Vercel 專案／環境變數 metadata；沒有為本次建立額外專案、更換資料庫或新增分享權限。舊 Preview 不當作本版驗收；推送後如自動建置，只沿用該次結果，不手動重複建置。
+
+元件合成驗收及本機 DB 測試不是一般店長／會員登入後的完整驗收，也不是真實 iPad／手機或 iOS Safari 驗證。正式站尚未發布；登入後端到端、正式資料規模、跨實機同步仍須在已確認隔離的精確新版本上驗證，不以舊 PR 證據代替。
+
+### 全量檢查的實際限制
+
+全量 Vitest 嘗試遇到多個範圍外失敗後停止，保留 `/tmp/grid-full.log`，不列為全量通過。未修改 main 的獨立 worktree（相同 SHA 與依賴）已重現 customer-message-delivery-integration（8）、customer-message-outbox（11）、shared-trial-fee-basis（2）、course-personal-income（1）、plan-reminder-sql（2）、course-single-charge（1）的失敗。部分 SQL／動態 import 案例觸及現有 5 秒 timeout；這是本環境的對照結果，不宣稱各項正式功能故障。本次不擴大修改這些功能或測試逾時設定。
+
+廣泛測試啟動後、來源防禦案例完成前，執行中的轉譯快取另曾讀到舊 helper／新測試的組合；凍結最終來源後獨立重跑該來源檔與完整 24 檔聚焦回歸均通過，不將較早那輪稱為最終版本全量驗收。
+
+TypeScript（8 GiB heap；三個 Prisma clients 均按 main schema 產生）、所有變更程式 ESLint 及 diff whitespace 檢查通過。預設 4 GiB heap 的型別嘗試曾記憶體不足；未透過修改專案 tsconfig 或忽略錯誤放行。最後來源凍結的型別重驗及推送後 Preview 結果於交付時補記。

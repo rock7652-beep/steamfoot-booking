@@ -1,3 +1,4 @@
+import {readCourseProgressMakeups} from './course-progress-makeups';
 import {readProgressDeductedLeaveIds} from '@/server/services/course-progress-deducted-leaves';
 import 'server-only';
 import {prisma} from '@/lib/db';
@@ -29,6 +30,7 @@ export async function readCourseCardProgressBatch(input:unknown){
    // Nested take applies to each card, preserving the original 2001 overflow sentinel.
    const cards=await tx.coursePointCard.findMany({where:{id:{in:cardIds},storeId,AND:[musicCardWhere(storeId,d.dataScope)],OR:[{members:{some:{customerId:d.customerId,storeId}}},{bookings:{some:{customerId:d.customerId,storeId}}}]},select:{...progressCardSelect,bookings:{where:{storeId,...progressBookingWhere(deductedLeaveIds)},orderBy:[{session:{startsAt:'asc'}},{id:'asc'}],take:2001,select:progressBookingSelect}}});
    const ids=cards.map(c=>c.id);
+   const makeups=await readCourseProgressMakeups(tx,storeId,cards.flatMap(c=>c.bookings));
    const adjustments=await courseSessionAdjustmentRecords(tx,storeId,ids);
    const peopleIds=[...new Set([d.customerId,...cards.flatMap(c=>[...c.members.map(m=>m.customerId),...c.bookings.flatMap(b=>b.customerId?[b.customerId]:[])]),...adjustments.flatMap(r=>r.customerId?[r.customerId]:[])])];
    const people=await prisma.customer.findMany({where:{...visibility,id:{in:peopleIds}},select:{id:true,name:true}});
@@ -37,7 +39,7 @@ export async function readCourseCardProgressBatch(input:unknown){
    return Promise.all(cardIds.map(async cardId=>{
     const card=cards.find(c=>c.id===cardId);
     if(!card)return {cardId,result:{success:false as const,error:'找不到此學員的本店方案'}};
-    const result=await projectCourseCardProgress(card,d.customerId,async()=>({bookings:card.bookings,adjustments:adjustments.filter(r=>r.cardId===card.id)}),async wanted=>people.filter(p=>wanted.includes(p.id)),async wanted=>{
+    const result=await projectCourseCardProgress(card,d.customerId,async()=>({bookings:card.bookings,makeups,adjustments:adjustments.filter(r=>r.cardId===card.id)}),async wanted=>people.filter(p=>wanted.includes(p.id)),async wanted=>{
      const rows=purchases.filter(p=>p.cardId===cardId&&wanted.includes(p.customerId));
      return {canReadPrice,purchasePrice:rows.length?rows.reduce((sum,p)=>sum+(tuition.get(p.id)?.due??p.price),0):null,purchasedAt:rows[0]?.createdAt.toISOString()??null};
     });return {cardId,result};

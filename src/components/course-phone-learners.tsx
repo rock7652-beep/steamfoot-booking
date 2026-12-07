@@ -8,7 +8,7 @@ import { formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
 type Summary = Awaited<ReturnType<typeof loadCoursePhoneSummary>>;
 type Learner = Extract<Summary, { success: true }>["learners"][number];
 
-function Plan({ card }: { card: Learner["cards"][number] }) {
+function Plan({ card, music }: { music?:boolean; card: Learner["cards"][number] }) {
   const unit = card.unit === "SESSION" ? "堂" : "點";
   return <section className="cp-phone-plan" aria-label={card.name}>
     <div className="cp-phone-plan-heading"><h4>{card.name}{card.shared && <span className="cp-muted"> · 共用</span>}</h4><strong>剩餘 {card.remaining} {unit}</strong></div>
@@ -17,13 +17,13 @@ function Plan({ card }: { card: Learner["cards"][number] }) {
       {card.expiresAt?<span>{toLocalDateStr(new Date(card.expiresAt))} 到期</span>:card.activationDays?<span>首次上課起 {card.activationDays} 天</span>:null}
       {(card.closed||card.expired)&&<span>{card.closed?'已結束':'已到期'}</span>}
     </p>}
-    {card.grid && <CoursePlanDateGrid grid={card.grid} cardId={card.id}/>}
+    {card.grid && <CoursePlanDateGrid music={music} grid={card.grid} cardId={card.id}/>}
     {card.shared&&card.unit==="SESSION"&&!card.grid&&<p className="cp-muted">共用方案使用日期請洽門市核對</p>}
     {card.held>0&&<p className="cp-muted cp-phone-plan-held">已預約 {card.held} {unit} · 可再約 {card.available} {unit}</p>}
   </section>;
 }
 
-export function CoursePhoneLearners({ scope, revision = 0, disabled = false, children }: { scope: string; revision?: number; disabled?: boolean; children?: ReactNode }) {
+export function CoursePhoneLearners({ scope, revision = 0, disabled = false, children, music=false }: { music?:boolean; scope: string; revision?: number; disabled?: boolean; children?: ReactNode }) {
   const reader = usePanelReader("course-phone-summary", loadCoursePhoneSummary, scope, 0);
   const [state, setState] = useState<{ scope: string; revision: number; result: Summary } | null>(null);
   const [retry, setRetry] = useState(0);
@@ -48,15 +48,15 @@ export function CoursePhoneLearners({ scope, revision = 0, disabled = false, chi
       {result?.success && result.learners.filter(learner=>!learner.cards.length||learner.cards.some(card=>!sharedIds.has(card.id))).map(learner => <details key={learner.id} name={`phone-learners-${scope}`} className="cp-phone-learner">
         <summary><span><strong>{learner.name}</strong>{learner.upcoming[0]&&<span className="cp-phone-next">下次上課 {formatTWDateTime(new Date(learner.upcoming[0].startsAt))}</span>}</span><span className="cp-phone-expand" aria-hidden="true">⌄</span></summary>
         <div className="cp-phone-learner-body">
-          {learner.cards.filter(card => !sharedIds.has(card.id)&&!card.closed && !card.expired).map(card => <Plan key={card.id} card={card} />)}
+          {learner.cards.filter(card => !sharedIds.has(card.id)&&!card.closed && !card.expired).map(card => <Plan music={music} key={card.id} card={card} />)}
           {!learner.cards.some(card => !sharedIds.has(card.id)&&!card.closed && !card.expired) && <p className="cp-muted">尚無有效方案</p>}
-          {learner.cards.some(card => !sharedIds.has(card.id)&&(card.closed || card.expired)) && <details className="cp-phone-history"><summary>歷史方案</summary>{learner.cards.filter(card => !sharedIds.has(card.id)&&(card.closed || card.expired)).map(card => <Plan key={card.id} card={card} />)}</details>}
+          {learner.cards.some(card => !sharedIds.has(card.id)&&(card.closed || card.expired)) && <details className="cp-phone-history"><summary>歷史方案</summary>{learner.cards.filter(card => !sharedIds.has(card.id)&&(card.closed || card.expired)).map(card => <Plan music={music} key={card.id} card={card} />)}</details>}
 
         </div>
       </details>)}
       {result?.success&&result.sharedPlans?.map(plan=><details key={`shared:${plan.card.id}`} name={`phone-learners-${scope}`} className="cp-phone-learner" aria-label={`${plan.card.name} 共用方案`}>
         <summary><strong>{plan.learnerNames.join('、')}</strong><span className="cp-phone-expand" aria-hidden="true">⌄</span></summary>
-        <div className="cp-phone-learner-body"><Plan card={plan.card}/></div>
+        <div className="cp-phone-learner-body"><Plan music={music} card={plan.card}/></div>
       </details>)}
     </section>
     {result && !result.success && children}

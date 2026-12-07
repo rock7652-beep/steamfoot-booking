@@ -1,4 +1,5 @@
 "use server";
+import { steamMakeupProgress, steamProgressBookingSelect } from '@/lib/steam-makeup-progress';
 
 import {BookingType,TransactionType} from "@prisma/client";
 import {courseHistoryRange,courseHistoryItem} from "@/lib/course-history-range";
@@ -65,13 +66,14 @@ export async function getCustomerPanelWalletSessions(customerId:string,walletId:
   try {
     const user=await requirePermission("customer.read");
     await requirePermission("wallet.read");
+    await requirePermission("booking.read");
     const context=await resolveStoreViewContextFromCookie(user);
     const storeId=storeIdForViewContext(await getActiveStoreForRead(user),context);
     const customer=await prisma.customer.findFirst({where:{id:customerId,...getStoreFilter(userForViewContext(user,context),storeId),mergedIntoCustomerId:null},select:{id:true,storeId:true,user:{select:{status:true}}}});
     if(!customer || customer.user?.status === "SUSPENDED")throw new AppError("NOT_FOUND","顧客不存在");
-    const wallet=await prisma.customerPlanWallet.findFirst({where:{id:walletId,customerId:customer.id,storeId:customer.storeId},select:{sessions:{orderBy:{sessionNo:"asc"},select:{id:true,sessionNo:true,status:true,updatedAt:true,reservedAt:true,completedAt:true,voidedAt:true,voidReason:true,booking:{select:{bookingDate:true,bookingStatus:true,slotTime:true}},voidedByStaff:{select:{displayName:true}}}}}});
+    const wallet=await prisma.customerPlanWallet.findFirst({where:{id:walletId,customerId:customer.id,storeId:customer.storeId},select:{sessions:{orderBy:{sessionNo:"asc"},select:{id:true,sessionNo:true,status:true,updatedAt:true,reservedAt:true,completedAt:true,voidedAt:true,voidReason:true,booking:{select:steamProgressBookingSelect},voidedByStaff:{select:{displayName:true}}}}}});
     if(!wallet)throw new AppError("NOT_FOUND","方案不存在");
     const corrections=await prisma.auditLog.findMany({where:{storeId:customer.storeId,targetType:'WalletSession',targetId:{in:wallet.sessions.map(s=>s.id)},action:'WALLET_SESSION_CORRECTION'},orderBy:[{createdAt:'desc'},{id:'desc'}],select:{targetId:true,afterJson:true}});
-    return {success:true as const,data:wallet.sessions.map(session=>({...session,corrections:corrections.filter(row=>row.targetId===session.id).flatMap(row=>{const data=row.afterJson as {record?:WalletSessionCorrectionRecord}|null;return data?.record?[data.record]:[];})}))};
+    return {success:true as const,data:wallet.sessions.map(session=>({...session,booking:session.booking?{bookingDate:session.booking.bookingDate,slotTime:session.booking.slotTime,bookingStatus:session.booking.bookingStatus}:null,makeup:session.booking?.storeId===customer.storeId&&session.booking.customerId===customer.id?steamMakeupProgress(session.booking,wallet.sessions.filter(row=>row.status==='COMPLETED'&&row.booking?.id===session.booking!.id).length):undefined,corrections:corrections.filter(row=>row.targetId===session.id).flatMap(row=>{const data=row.afterJson as {record?:WalletSessionCorrectionRecord}|null;return data?.record?[data.record]:[];})}))};
   }catch(error){return handleActionError(error);}
 }
