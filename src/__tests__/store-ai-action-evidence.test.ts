@@ -252,5 +252,8 @@ describe("AI Native M3 declared claims", () => {
     // This turn's tool result backs a declared claim of its kind and target.
     expect(say("已為您取消 12/5 14:00 的預約。", [op({ intent: "CANCEL", date: "2026-12-05", time: "14:00" })], [cancelled])).not.toBeNull();
     expect(() => say("已為您取消 12/5 14:00 的預約。", [op({ intent: "CANCEL", date: "2026-12-06", time: "14:00" })], [cancelled])).toThrow("OPERATION_CLAIM");
+    // A booking action is never evidence of another kind of operation (Codex #1712 P1).
+    expect(() => say("課卡的兩筆退款都完成了。", [op({ intent: "REFUND", quantity: 2 })], [cancelled])).toThrow("OPERATION_CLAIM");
+    expect(() => say("課卡的退款完成了。", [op({ intent: "REFUND" })], [cancelled])).toThrow("OPERATION_CLAIM");
   });
 });

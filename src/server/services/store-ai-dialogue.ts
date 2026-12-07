@@ -7,7 +7,7 @@ import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
-import { claimsBackedByRecords, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, OPERATION_INTENTS, parseOperations, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
+import { claimsBackedByRecords, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, parseOperations, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -128,10 +128,11 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
   }
   return evidence;
 }
-// The claim words an executed tool or store action can back, by the operation a declared claim states.
+// The operations an executed tool or store action can back, by the claim words of its kind. Generic completion words
+// (「處理完成」) back no operation: a booking action is never evidence of a refund (Codex #1712 P1).
 const CLAIM_INTENTS: Record<string, readonly OperationIntent[]> = {
   預約: ["BOOK", "RESCHEDULE"], 安排: ["BOOK", "RESCHEDULE"], 取消: ["CANCEL"], 請假: ["CANCEL"], 改期: ["RESCHEDULE"],
-  延後: ["RESCHEDULE", "EXTEND"], 延期: ["RESCHEDULE", "EXTEND"], 退款: ["REFUND"], 處理完成: OPERATION_INTENTS,
+  延後: ["RESCHEDULE", "EXTEND"], 延期: ["RESCHEDULE", "EXTEND"], 退款: ["REFUND"],
 };
 /**
  * AI Native M3: a reply stating what the store's records show declares each completed operation as a structured claim

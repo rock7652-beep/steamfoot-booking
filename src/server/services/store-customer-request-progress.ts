@@ -107,10 +107,21 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
     const units = new Map<string, typeof rows>();
     rows.forEach((r, i) => { const k = r.kind === "PURCHASE" && r.unit ? r.unit : `#${i}`; units.set(k, [...(units.get(k) ?? []), r]); });
     const need = op.quantity ?? 1;
-    const whole = [...units.values()].filter((u) => op.amount == null || u.reduce((n, r) => n + r.amount, 0) === op.amount);
-    // The amount may also be each payment's own (「分兩期，各 6,000」): payments of that amount, one unit each, as before.
-    const each = op.amount == null || whole.length >= need ? [] : rows.filter((r) => r.amount === op.amount).map((r) => [r]);
-    const got = (each.length > whole.length ? each : whole).slice(0, need);
+    const got = [...units.values()].filter((u) => op.amount == null || u.reduce((n, r) => n + r.amount, 0) === op.amount).slice(0, need);
+    // Payments of the asked amount that are not a whole purchase of it (「分兩期，各 6,000」, or two receipts of one
+    // purchase) are shown as they are, never counted as purchases: the operation cannot tell two cards from two
+    // instalments, so they stay partial for the store to check (Codex #1712 P2).
+    const payments = op.amount != null && got.length < need ? rows.filter((r) => r.amount === op.amount && !got.flat().includes(r)) : [];
+    if (payments.length) {
+      take([...got.flat(), ...payments]);
+      // Each purchase is still one record, its payments added up (two receipts of one purchase are one purchase).
+      const byUnit = new Map<string, typeof rows>();
+      payments.forEach((r, i) => { const k = r.kind === "PURCHASE" && r.unit ? r.unit : `#${i}`; byUnit.set(k, [...(byUnit.get(k) ?? []), r]); });
+      const executed = [...got, ...byUnit.values()].map((u) => ({ intent: kind, date: null, time: null, fromDate: null, fromTime: null, people: null,
+        item: u[0].name ?? null, amount: u.reduce((n, r) => n + r.amount, 0) }) satisfies ExecutedRecord);
+      const verb = kind === "PURCHASE" ? "已購買" : "已退款";
+      return { state: "PARTIAL", executed, text: `${executed.map((e) => `${verb}${named(e.item)} ${nt(e.amount!)}`).join("、")}；需求 ${need} 筆、每筆 ${nt(op.amount!)}，請確認` };
+    }
     if (!got.length) {
       // Related records that do not meet the need (an unnamed record of the amount, a first instalment): shown as
       // partial progress for the store to check, never as done; their own fields are what a reply may state.

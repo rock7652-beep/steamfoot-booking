@@ -142,8 +142,11 @@ describe("purchases and refunds", () => {
     const two = [op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6200, quantity: 2 })];
     expect(check(two, [pay(3000, 1, "p1"), pay(3200, 2, "p1"), pay(3000, 3, "p2"), pay(3200, 4, "p2")]).state).toBe("DONE");
     expect(check(two, [pay(3000, 1, "p1"), pay(3200, 2, "p1"), pay(3000, 3, "p2")]).state).toBe("PARTIAL");
-    // Payments stated one by one (「分兩期，各 6,000」) are met by payments of that amount (blind holdout2-35).
-    expect(check([op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6000, quantity: 2 })], [pay(6000, 1, "p1"), pay(6000, 2, "p1")]).state).toBe("DONE");
+    // Two receipts of one purchase are not two cards, nor two instalments for sure: shown, partial (Codex #1712 P2).
+    const halves = check([op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6000, quantity: 2 })], [pay(6000, 1, "p1"), pay(6000, 2, "p1")]);
+    expect(halves.state).toBe("PARTIAL");
+    expect(halves.executed?.map((e) => e.amount)).toEqual([12000]);
+    expect(check([op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6000, quantity: 2 })], [pay(6000, 1, "p1"), pay(6000, 2, "p2")]).state).toBe("DONE");
   });
 });
 
