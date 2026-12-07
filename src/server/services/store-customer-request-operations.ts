@@ -116,7 +116,7 @@ export function operationsAccountForTotal(ops: RequestOperation[], total: Reques
 /** The reply's `doneClaims` (official LINE): what the reply states as already done, one entry per operation. */
 export function doneClaimsParameter() {
   return { type: "array", maxItems: MAX_OPERATIONS, items: operationSchema("claim"),
-    description: "回覆中宣稱「已完成」的每一項操作（已預約、已取消、已改期、已購買或確認付款、已退款、已延期），逐項填寫回覆中寫出的內容；沒有宣稱完成給空陣列。合計涵蓋多個品項或時段時，另列一筆只填 intent、共同的日期與合計，合計涵蓋的各項也要各列一筆。系統會逐項核對已執行紀錄。" };
+    description: "回覆中宣稱「已完成」的每一項操作（已預約、已取消、已改期、已購買或確認付款、已退款、已延期），逐項填寫回覆中寫出的內容；沒有宣稱完成給空陣列。合計涵蓋多個品項或時段時，另列一筆只填 intent、共同的日期與合計。系統會逐項核對已執行紀錄。" };
 }
 
 const int = (v: unknown, min: number, max: number) => (Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? v as number : null);
@@ -147,16 +147,44 @@ export function operationDates(ops: RequestOperation[]) {
 const same = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
 
 /**
- * Whether every claimed operation has executed evidence of its own: the same intent, every field the claim states
- * equal to the record's, and as many records as the claim's quantity. A record backs one claim only (two claims of
- * one refund are not two refunds). The words a claim names must be the record's item or a shortening of it
- * (「臉部護理10次課卡」 is not 「臉部護理」). A claimed head count is met by the slot's records together (a member and a
- * companion are two records of one person each), never by more people than they hold.
+ * One executed operation, whatever shows it (Unified Evidence, #1712): a request record, this turn's tool result or a
+ * store-action line. Dates and times are month-day and HH:MM keys (a reply often leaves the year out); a tool result
+ * offers every name it carries as an item, a store-action line none.
  */
-export function claimsBackedByRecords(claims: RequestOperation[], evidence: ExecutedRecord[]): boolean {
-  const pool = [...evidence];
-  return bySpecificity(claims).every((c) => takeClaimRecords(c, pool));
+type Targets = { dates: Set<string>; times: Set<string> };
+export type Evidence = { intent: readonly OperationIntent[]; to: Targets; from: Targets; people: number | null; amount: number | null; items: string[] };
+export const dayKey = (d: string) => `${Number(d.slice(5, 7))}-${Number(d.slice(8, 10))}`;
+export const timeKey = (t: string) => `${Number(t.slice(0, 2))}:${t.slice(3)}`;
+const targets = (date: string | null, time: string | null): Targets =>
+  ({ dates: new Set(date ? [dayKey(date)] : []), times: new Set(time ? [timeKey(time)] : []) });
+export const recordEvidence = (r: ExecutedRecord): Evidence => ({ intent: [r.intent], to: targets(r.date, r.time),
+  from: targets(r.fromDate, r.fromTime), people: r.people, amount: r.amount, items: r.item != null ? [r.item] : [] });
+
+/**
+ * The one scope test: the evidence is of the claim's kind and meets every field the claim states, origin and
+ * destination apart. A unit's own amount is compared only when the claim is a unit (a total's scope leaves it out);
+ * head counts are met by takeEvidence, never here. The words a claim names must be an item's own name or a shortening
+ * of it (「臉部護理10次課卡」 is not 「臉部護理」).
+ */
+export function inScope(c: RequestOperation, u: Evidence, unit = true) {
+  return c.intent !== "OTHER" && u.intent.includes(c.intent)
+    && (!c.date || u.to.dates.has(dayKey(c.date))) && (!c.time || u.to.times.has(timeKey(c.time)))
+    && (!c.fromDate || u.from.dates.has(dayKey(c.fromDate))) && (!c.fromTime || u.from.times.has(timeKey(c.fromTime)))
+    && (!c.item || u.items.some((v) => same(v) === same(c.item!)))
+    && (!c.itemText || u.items.some((v) => same(v).includes(same(c.itemText!))))
+    && (!unit || c.amount == null || u.amount === c.amount);
 }
+
+/**
+ * Whether every claimed operation has executed evidence of its own, as many units as the claim's quantity. A unit backs
+ * one claim only (two claims of one refund are not two refunds). A claimed head count is met by the slot's units
+ * together (a member and a companion are two records of one person each), never by more people than they hold.
+ */
+export function claimsBacked(claims: RequestOperation[], evidence: Evidence[]): boolean {
+  const pool = [...evidence];
+  return bySpecificity(claims).every((c) => takeEvidence(c, pool));
+}
+export const claimsBackedByRecords = (claims: RequestOperation[], records: ExecutedRecord[]) => claimsBacked(claims, records.map(recordEvidence));
 
 /**
  * Claims that state more fields first (Codex #1712 P2): a broad claim (a date) never takes the record a specific one
@@ -168,15 +196,12 @@ export function bySpecificity(claims: RequestOperation[]) {
   return [...claims].sort((a, b) => stated(b) - stated(a));
 }
 
-/** Backs one claim from the pool, removing the records it uses (a record backs one claim only); false if it cannot. */
-export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): boolean {
+/** Backs one claim from the pool, removing the units it uses (a unit backs one claim only); false if it cannot. */
+function takeEvidence(c: RequestOperation, pool: Evidence[]): boolean {
   const before = [...pool];
+  const fits = (u: Evidence) => inScope(c, u);
+  const slot = (u: Evidence) => `${[...u.to.dates]} ${[...u.to.times]}`;
   const ok = ((): boolean => {
-    if (c.intent === "OTHER") return false;
-    const fits = (e: ExecutedRecord) => e.intent === c.intent
-      && (["date", "time", "fromDate", "fromTime", "amount"] as const).every((k) => c[k] == null || e[k] === c[k])
-      && (c.item == null || (e.item != null && same(e.item) === same(c.item)))
-      && (!c.itemText || (e.item != null && same(e.item).includes(same(c.itemText))));
     for (let n = c.quantity ?? 1; n > 0; n--) {
       if (c.people == null) {
         const k = pool.findIndex(fits);
@@ -184,14 +209,12 @@ export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): b
         pool.splice(k, 1);
         continue;
       }
-      // A party is one slot: records at another date or time never add to its head count, and each slot is tried in
-      // turn, so the order of the records does not decide (Codex #1712 P2).
-      // Within a slot, any of its records that together hold exactly the head count (Codex #1712 P2: [3, 2] backs 2).
-      const slots = [...new Set(pool.filter(fits).map((e) => `${e.date} ${e.time}`))];
-      const party = slots.map((key) => exactParty(pool.filter((e) => fits(e) && (e.people ?? 0) > 0 && `${e.date} ${e.time}` === key), c.people!))
-        .find((u) => u != null);
+      // A party is one slot, each slot tried in turn; within it, any units that together hold exactly the head count
+      // (Codex #1712 P2: [3, 2] backs 2).
+      const party = [...new Set(pool.filter(fits).map(slot))]
+        .map((key) => exactParty(pool.filter((u) => fits(u) && (u.people ?? 0) > 0 && slot(u) === key), c.people!)).find((u) => u != null);
       if (!party) return false;
-      for (const e of party) pool.splice(pool.indexOf(e), 1);
+      for (const u of party) pool.splice(pool.indexOf(u), 1);
     }
     return true;
   })();
@@ -199,12 +222,28 @@ export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): b
   return ok;
 }
 
+/**
+ * A total the reply states (「共退 2,400」) equals the whole of its claim's own scope in the same evidence (#1712):
+ * quoting one of two refunds as the total, or a whole slot's head count for one slot, never matches. A sum some unit
+ * cannot give (no amount or head count) is no sum. Only what the model declared is compared; no words are read.
+ */
+export function totalsBacked(claims: RequestOperation[], totals: (ClaimTotal | null)[], evidence: Evidence[]) {
+  return claims.every((c, i) => {
+    const t = totals[i];
+    if (!t) return true;
+    const whole = evidence.filter((u) => inScope(c, u, false));
+    const sum = (k: "amount" | "people") => (whole.every((u) => u[k] != null) ? whole.reduce((n, u) => n + u[k]!, 0) : null);
+    return whole.length > 0 && (t.count == null || whole.length === t.count)
+      && (t.amount == null || sum("amount") === t.amount) && (t.people == null || sum("people") === t.people);
+  });
+}
+
 /** Records whose head counts add up to exactly `people` (first such set in record order), or null. */
-function exactParty(records: ExecutedRecord[], people: number): ExecutedRecord[] | null {
+function exactParty(records: Evidence[], people: number): Evidence[] | null {
   // Bounded (Codex #1712 P2): a state (record index, people left) that cannot be met is never searched again, so the
   // search is at most records × people steps.
   const dead = new Set<string>();
-  const pick = (i: number, left: number): ExecutedRecord[] | null => {
+  const pick = (i: number, left: number): Evidence[] | null => {
     if (left === 0) return [];
     if (i >= records.length || left < 0 || dead.has(`${i}:${left}`)) return null;
     const rest = pick(i + 1, left - (records[i].people ?? 0));

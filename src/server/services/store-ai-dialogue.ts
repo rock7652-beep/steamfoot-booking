@@ -7,7 +7,7 @@ import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
-import { bySpecificity, claimsBackedByRecords, claimTotals, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, parseOperations, sameItem, type ClaimTotal, type ExecutedRecord, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
+import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -75,9 +75,7 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
  * Another operation's success never backs it.
  */
 type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>;
-  /** The operations this executed action is, by its own kind (never by the words it may back). */ intents: readonly OperationIntent[];
-  /** A tool result's own fields (destination and origin kept apart), when it has them; store-action lines have none. */
-  facts?: { to: { dates: Set<string>; times: Set<string> }; from: { dates: Set<string>; times: Set<string> }; people: number | null; values: string[] } };
+  /** The executed operation in the shared evidence form (its kind by its own result, never by the words it may back). */ unit: Evidence };
 /** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
 function targetsIn(text: string) {
   const dates = new Set<string>();
@@ -124,15 +122,17 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
     const changed = Number.isInteger(r.from) && Number.isInteger(r.to) ? Math.abs((r.to as number) - (r.from as number)) : undefined;
     const people = [r.people, r.moving, changed].find((v) => Number.isInteger(v)) as number | undefined;
     const values = [r, at(r.to), at(r.from)].flatMap((o) => Object.values(o)).filter((v): v is string => typeof v === "string");
-    evidence.push({ verbs: claims(r), intents: TOOL_INTENTS[source.title!]?.(r) ?? [], dates, times, facts: { to: targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time)),
-      from: targetsIn(str(at(r.from).date, at(r.from).time)), people: people ?? null, values } });
+    evidence.push({ verbs: claims(r), dates, times, unit: { intent: TOOL_INTENTS[source.title!]?.(r) ?? [], amount: null, people: people ?? null,
+      to: targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time)), from: targetsIn(str(at(r.from).date, at(r.from).time)), items: values } });
   }
   // The store's executed actions (H), one line each: 「- time｜系統已執行｜label｜text」.
   const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
   for (const line of records.split("\n")) {
     const [, , label, detail] = line.split("｜");
     const verbs = label ? STORE_ACTION_CLAIMS[label] : undefined;
-    if (verbs?.length) evidence.push({ verbs, intents: STORE_ACTION_INTENTS[label] ?? [], ...targetsIn(detail ?? "") });
+    const at = targetsIn(detail ?? "");
+    // A store-action line carries only its kind, date and time: it backs nothing more specific.
+    if (verbs?.length) evidence.push({ verbs, ...at, unit: { intent: STORE_ACTION_INTENTS[label] ?? [], to: at, from: targetsIn(""), people: null, amount: null, items: [] } });
   }
   return evidence;
 }
@@ -149,110 +149,23 @@ const TOOL_INTENTS: Record<string, (r: Record<string, unknown>) => readonly Oper
 };
 const STORE_ACTION_INTENTS: Record<string, readonly OperationIntent[]> = { 建立預約: ["BOOK"], 取消預約: ["CANCEL"], 方案期限調整: ["EXTEND"] };
 /**
- * AI Native M3: a reply stating what the store's records show declares each completed operation as a structured claim
- * (doneClaims), and every claim must be backed by its own executed record (same intent, every stated field equal with
- * its role kept: a move's origin is fromDate/fromTime, its destination date/time; one record per unit). What the
- * reply means is the model's declaration; the system never re-reads the reply's words to interpret it (Codex #1712 P1).
+ * Unified Evidence (#1712): every executed operation this reply may state, once. Request records come first; a tool
+ * result or store-action line that is a record's own operation (same kind, the record's date and time) is merged into
+ * it, one to one, so one cancellation never backs two claims (Codex #1712 P2) and the record gains the names the tool
+ * result carries. Claims, head counts, amounts and totals are all checked against this one list.
  */
-function structuredClaimsBacked(claims: RequestOperation[], sources: { id: string; title?: string; text: string }[]) {
-  const records = executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "");
-  return claims.length > 0 && records.length > 0 && claimsBackedByRecords(claims, records);
-}
-/**
- * Every completion the reply declares (doneClaims) must be backed, whatever words the reply uses: by its own executed
- * request record, or by an executed tool or store action of its kind on the date and time it states.
- */
-function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string; title?: string; text: string }[]) {
-  const records = executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "");
-  if (claimsBackedByRecords(claims, records)) return true;
-  // One pool for the whole reply (Codex #1712 P1): a record or an executed action backs one claim only, so two
-  // claimed refunds need two refunds whichever evidence backs each.
-  const pool = [...records], evidence = actionEvidence(sources);
-  const md = (d: string) => `${Number(d.slice(5, 7))}-${Number(d.slice(8, 10))}`;
-  const hm = (t: string) => `${Number(t.slice(0, 2))}:${t.slice(3)}`;
-  // Fallback evidence meets every field the claim states, origin and destination apart, one unit per action
-  // (Codex #1712 P2). A store-action line carries only its kind, date and time: it backs nothing more specific.
-  const norm = (v: string) => v.normalize("NFKC").replace(/\s+/g, "");
-  const fits = (c: RequestOperation, e: ActionEvidence) => {
-    if (!e.intents.includes(c.intent)) return false;
-    const f = e.facts;
-    const to = f?.to ?? e;
-    if ((c.date && !to.dates.has(md(c.date))) || (c.time && !to.times.has(hm(c.time)))) return false;
-    if ((c.fromDate || c.fromTime || c.people != null || c.item || c.itemText || c.amount != null) && !f) return false;
-    if (!f) return true;
-    return (!c.fromDate || f.from.dates.has(md(c.fromDate))) && (!c.fromTime || f.from.times.has(hm(c.fromTime)))
-      && (c.people == null || f.people === c.people) && c.amount == null
-      && (!c.item || f.values.some((v) => norm(v) === norm(c.item!)))
-      && (!c.itemText || f.values.some((v) => norm(v).includes(norm(c.itemText!))));
-  };
-  // One operation can appear twice: as a request record and as its store-action line or tool result. Whichever backs a
-  // claim, its other copy (same kind, date and time) is used up with it, so one cancellation never backs two claims
-  // (Codex #1712 P2). Pairing is one to one; an unpaired copy only makes the check stricter.
-  const asClaim = (r: ExecutedRecord): RequestOperation => ({ intent: r.intent, date: r.date, time: r.time, fromDate: null,
-    fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null });
-  const twinOf = (e: ActionEvidence) => (r: ExecutedRecord) => fits(asClaim(r), e);
-  // Each unit of a claim from either source (Codex #1712 P2): a cancellation the store recorded and one this turn's
-  // tool made are two units of 「已取消兩筆」.
-  return bySpecificity(claims).every((c) => {
-    for (let n = c.quantity ?? 1; n > 0; n--) {
-      const before = [...pool];
-      if (takeClaimRecords({ ...c, quantity: 1 }, pool)) {
-        for (const r of before.filter((r) => !pool.includes(r))) {
-          const k = evidence.findIndex((e) => fits(asClaim(r), e));
-          if (k >= 0) evidence.splice(k, 1);
-        }
-        continue;
-      }
-      const k = evidence.findIndex((e) => fits({ ...c, quantity: 1 }, e));
-      if (k < 0) return false;
-      const j = pool.findIndex(twinOf(evidence[k]));
-      if (j >= 0) pool.splice(j, 1);
-      evidence.splice(k, 1);
-    }
-    return true;
-  });
-}
-
-/**
- * A total the reply states (「共退 2,400」) must equal the whole it concerns (#1712): every executed unit this
- * customer's records and this turn's tools show of the claim's kind, within the scope the claim itself states (date,
- * time, origin, item and the item's words; a unit's own amount or head count is not scope). Quoting one of two refunds
- * as the total, or a whole slot's head count for one slot, never matches. A total over several items or slots is its
- * own claim with the wider scope (the schema says so), never inferred from equal numbers. No words are read.
- * A request record and this turn's tool result are distinct units (progress is read before the turn's tools run).
- */
-type Unit = { intent: readonly OperationIntent[]; date?: string | null; time?: string | null; fromDate?: string | null; fromTime?: string | null;
-  item: (name: string) => boolean; text: (words: string) => boolean; at: (c: RequestOperation) => boolean; amount: number | null; people: number | null };
-const squash = (v: string) => v.normalize("NFKC").replace(/\s+/g, "");
-const monthDay = (d: string) => `${Number(d.slice(5, 7))}-${Number(d.slice(8, 10))}`;
-const hourMinute = (t: string) => `${Number(t.slice(0, 2))}:${t.slice(3)}`;
-function executedUnits(sources: { id: string; title?: string; text: string }[]): Unit[] {
-  const records = executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "");
-  const fromRecords = records.map((r): Unit => ({ intent: [r.intent], item: (n) => sameItem(r.item, n), amount: r.amount, people: r.people,
-    text: (w) => r.item != null && squash(r.item).includes(squash(w)),
-    at: (c) => (["date", "time", "fromDate", "fromTime"] as const).every((k) => c[k] == null || r[k] === c[k]) }));
-  const fromTools = actionEvidence(sources).flatMap((e): Unit[] => !e.facts ? [] : [{ intent: e.intents, amount: null, people: e.facts.people,
-    item: (n) => e.facts!.values.some((v) => sameItem(v, n)), text: (w) => e.facts!.values.some((v) => squash(v).includes(squash(w))),
-    at: (c) => (!c.date || e.facts!.to.dates.has(monthDay(c.date))) && (!c.time || e.facts!.to.times.has(hourMinute(c.time)))
-      && (!c.fromDate || e.facts!.from.dates.has(monthDay(c.fromDate))) && (!c.fromTime || e.facts!.from.times.has(hourMinute(c.fromTime))) }]);
-  return [...fromRecords, ...fromTools];
-}
-function claimTotalsBacked(claims: RequestOperation[], totals: (ClaimTotal | null)[], sources: { id: string; title?: string; text: string }[]) {
-  const units = executedUnits(sources);
-  const covers = (u: Unit, c: RequestOperation) => u.intent.includes(c.intent) && u.at(c) && (!c.item || u.item(c.item)) && (!c.itemText || u.text(c.itemText));
-  const totalOnly = (c: RequestOperation, i: number) => totals[i] != null && [c.people, c.quantity, c.amount].every((v) => v == null);
-  return claims.every((c, i) => {
-    const t = totals[i];
-    if (!t) return true;
-    // A total-only claim covers the units the reply itself declares beside it within its scope (「臉部護理與肩頸按摩合計
-    // 6,000」 among three refunds is those two), or its whole scope when none of them falls in it (Codex #1712 P2).
-    const scope = units.filter((u) => covers(u, c));
-    const declared = totalOnly(c, i) ? claims.filter((o, j) => j !== i && !totalOnly(o, j) && o.intent === c.intent && scope.some((u) => covers(u, o))) : [];
-    const whole = declared.length ? scope.filter((u) => declared.some((o) => covers(u, o))) : scope;
-    const sum = (k: "amount" | "people") => (whole.length && whole.every((u) => u[k] != null) ? whole.reduce((n, u) => n + u[k]!, 0) : null);
-    return whole.length > 0 && (t.count == null || whole.length === t.count)
-      && (t.amount == null || sum("amount") === t.amount) && (t.people == null || sum("people") === t.people);
-  });
+function verifiedEvidence(sources: { id: string; title?: string; text: string }[]): Evidence[] {
+  const records = executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "").map(recordEvidence);
+  const merged = new Set<Evidence>(), rest: Evidence[] = [];
+  for (const { unit } of actionEvidence(sources)) {
+    const r = records.find((r) => !merged.has(r) && r.intent.some((i) => unit.intent.includes(i))
+      && [...r.to.dates].every((d) => unit.to.dates.has(d)) && [...r.to.times].every((t) => unit.to.times.has(t)));
+    if (!r) { rest.push(unit); continue; }
+    merged.add(r);
+    r.items.push(...unit.items);
+    r.people ??= unit.people;
+  }
+  return [...records, ...rest];
 }
 
 /**
@@ -574,19 +487,21 @@ export function parseStoreDialogue(
   // notice is not store work ("已通知門市" is not a DONE_CLAIM and never backs one).
   // 「是否已…」 asks, it claims nothing (M3 real-model case): 「無法確認門市是否已替你安排」「未顯示門市是否已通知您」.
   const claimed = text.replace(/是否(?:已經|已)/g, "是否");
-  const declared = parseOperations(doneClaims) ?? [], stated = claimTotals(doneClaims);
+  const declared = parseOperations(doneClaims) ?? [], stated = claimTotals(doneClaims), evidence = verifiedEvidence(sources);
   // A claim that states a total but no unit of its own (no head count, quantity or unit amount; 「合計 2 筆、共 3 位」
   // declared beside its units) is backed by the total check alone, which needs executed units in its scope (#1712
   // real-model case: it was taken as a third booking and the reply rejected).
   const units = declared.filter((c, i) => !(stated[i] && [c.people, c.quantity, c.amount].every((v) => v == null)));
   // A misquoted total is its own error, so the fallback can state the verified totals instead.
-  if (declared.length && !claimTotalsBacked(declared, stated, sources)) throw Error("OPERATION_TOTAL");
+  if (!totalsBacked(declared, stated, evidence)) throw Error("OPERATION_TOTAL");
   if (DONE_CLAIM.test(claimed) && !claimsBackedByEvidence(claimed, sources)
     // AI Native M3: what the store's records show for a request is stated by the reply as structured claims, and
     // every claim is checked against the executed records (no reading of the reply's words beyond its claim kinds).
-    && !(units.length ? structuredClaimsBacked(units, sources) : declared.length > 0)) throw Error("OPERATION_CLAIM");
+    // A worded claim no pattern backs stands on the request records alone, as before tools were unified.
+    && !(units.length ? claimsBacked(units, executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "").map(recordEvidence))
+      : declared.length > 0)) throw Error("OPERATION_CLAIM");
   // A declared completion is checked even when the reply words it in a way no claim pattern reads (「已完成…購買」).
-  if (units.length && !declaredClaimsBacked(units, sources)) throw Error("OPERATION_CLAIM");
+  if (units.length && !claimsBacked(units, evidence)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
   if (!relayed && RELAY_CLAIM.test(claimed) && !refersToRecordedRequest(claimed, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");

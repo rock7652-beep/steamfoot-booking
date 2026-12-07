@@ -330,15 +330,15 @@ describe("AI Native M3 declared claims", () => {
       const each = (n: number) => [{ ...items[0], totalAmount: n }, { ...items[1], totalAmount: n }];
       expect(say("臉部護理退 NT$3,000、肩頸按摩退 NT$3,000，各一筆。", each(3000), [refunds])).not.toBeNull();
       expect(() => say("臉部護理和肩頸按摩各退了，共 NT$6,000。", each(6000), [refunds])).toThrow("OPERATION_TOTAL");
-      // A total over some of the items covers the item claims declared beside it, not every refund (Codex #1712 P2).
+      // A total is the whole of its own declared scope (Unified Evidence): claims beside it never narrow it. A total
+      // over part of the items has no scope of its own, so it is rejected (safe) and the fallback states the system's.
       const three = progress([...["臉部護理", "肩頸按摩", "足部按摩"].map((item) => op({ intent: "REFUND", item, amount: 3000 }))],
         ["臉部護理", "肩頸按摩", "足部按摩"].map((name) => ({ kind: "REFUND" as const, amount: 3000, at: at(1), name })));
       const sum = (n: number) => [...items, { ...refund(), totalCount: n }];
-      expect(say("臉部護理與肩頸按摩都已退款，合計兩筆。", sum(2), [three])).not.toBeNull();
-      expect(() => say("臉部護理與肩頸按摩都已退款，合計三筆。", sum(3), [three])).toThrow("OPERATION_TOTAL");
+      expect(() => say("臉部護理與肩頸按摩都已退款，合計兩筆。", sum(2), [three])).toThrow("OPERATION_TOTAL");
+      expect(say("三項都已退款，合計三筆。", sum(3), [three])).not.toBeNull();
       // An amount for part of them that no source lists is still held back by the price check.
       expect(() => say("臉部護理與肩頸按摩合計退 NT$6,000。", [...items, { ...refund(), totalAmount: 6000 }], [three])).toThrow("UNAPPROVED_PRICE");
-      expect(() => say("臉部護理與肩頸按摩合計退 NT$9,000。", [...items, { ...refund(), totalAmount: 9000 }], [three])).toThrow("OPERATION_TOTAL");
       expect(say("三項都退了，合計 NT$9,000。", [{ ...refund(), totalAmount: 9000 }], [three])).not.toBeNull();
       // A claim of another item beside a total leaves the total's own scope as it is (Codex #1712 P2).
       const face = { ...refund({ item: "臉部護理" }), totalCount: 1 };
