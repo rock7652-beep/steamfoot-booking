@@ -369,7 +369,7 @@ it.skipIf(!enabled)("P4-2: book, reschedule and cancel run as the member through
   const [times, booked] = outputs(book);
   expect(times.availableTimes).toContain("11:00");
   // Before the cutoff the member could cancel for free: a clear request runs directly, with the one usable plan.
-  expect(booked).toMatchObject({ executed: true, date: D(3), time: "11:00", service: "深層保濕臉部", technician: "Amy", plan: "臉部 10 次" });
+  expect(booked).toMatchObject({ executed: true, date: D(3), time: "11:00", service: "深層保濕臉部", technician: "Amy", people: 1, plan: "臉部 10 次" });
   const created = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: booked.bookingId } });
   expect(created).toMatchObject({ storeId: STORE, customerId: "mem-a", status: "RESERVED", cardId: "card-a", technicianId: `tech-amy-${STORE}`,
     specifiedTechnicianId: `tech-amy-${STORE}`, startsAt: at(D(3), "11:00") });
@@ -380,7 +380,7 @@ it.skipIf(!enabled)("P4-2: book, reschedule and cancel run as the member through
     .mockImplementationOnce(call("reschedule_booking", { bookingId: created.id, date: D(4), time: "13:30", confirm: true }, "c2"))
     .mockImplementationOnce(final("已改到隔天下午一點半。", ["tool-booking-change"]));
   expect(await send("U-beauty", "那個改到隔天下午一點半", move)).toBe("REPLIED");
-  expect(outputs(move)[1]).toMatchObject({ executed: true, from: { date: D(3), time: "11:00" }, to: { date: D(4), time: "13:30" } });
+  expect(outputs(move)[1]).toMatchObject({ executed: true, people: 1, from: { date: D(3), time: "11:00" }, to: { date: D(4), time: "13:30" } });
   const moved = await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: created.id } });
   expect(moved).toMatchObject({ status: "RESERVED", startsAt: at(D(4), "13:30"), technicianId: `tech-amy-${STORE}`, cardId: "card-a", revision: created.revision + 1 });
 
@@ -389,7 +389,7 @@ it.skipIf(!enabled)("P4-2: book, reschedule and cancel run as the member through
     .mockImplementationOnce(call("report_cannot_attend", { bookingId: created.id, confirm: true }, "c2"))
     .mockImplementationOnce(final("已為您取消。", ["tool-booking-change"]));
   expect(await send("U-beauty", "那天我不能去了，幫我取消", cancel)).toBe("REPLIED");
-  expect(outputs(cancel)[1]).toMatchObject({ executed: true, action: "CANCEL", outcome: "已取消，預約保留的方案次數退回" });
+  expect(outputs(cancel)[1]).toMatchObject({ executed: true, people: 1, action: "CANCEL", outcome: "已取消，預約保留的方案次數退回" });
   expect(await beautyPrisma.beautyAppointment.findUniqueOrThrow({ where: { id: created.id } })).toMatchObject({ status: "CANCELLED" });
   // The plan was never deducted, and nothing touched the other store.
   expect(await beautyPrisma.beautyCard.findUniqueOrThrow({ where: { id: "card-a" } })).toMatchObject({ remaining: 6 });

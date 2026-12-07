@@ -103,7 +103,7 @@ export function storeAiBeautyBookingTools(input: {
         const picked = beautyTechnicianFor(techs, technicianName, service.id);
         if (!picked.ok) return json({ executed: false, ...picked.result });
         const tech = picked.tech;
-        const facts = { ...when(startsAt), service: service.name, ...(trial ? { firstTrial: true } : {}), technician: tech?.name ?? "不指定" };
+        const facts = { ...when(startsAt), people: 1, service: service.name, ...(trial ? { firstTrial: true } : {}), technician: tech?.name ?? "不指定" };
         if (!policy.selfBooking) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行預約", facts);
         const addOns = beautyAddOnChoice(await isBeautyServiceAddOnsEnabled(storeId) ? service.addOnGroups : [], addOnNames);
         if (!addOns.ok) return json({ executed: false, ...facts, ...addOns.result });
@@ -161,7 +161,7 @@ export function storeAiBeautyBookingTools(input: {
         if (!(await portalOpen())) return unavailable();
         const [booking, policy] = await Promise.all([ownBooking(bookingId), policyOf()]);
         if (!booking) return json({ error: "BOOKING_NOT_FOUND" });
-        const facts = { bookingId, service: booking.serviceName, from: when(booking.startsAt), date };
+        const facts = { bookingId, service: booking.serviceName, from: when(booking.startsAt), date, people: 1 };
         if (!policy.selfReschedule) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行改期", facts);
         const { readBeautyMoveSlots } = await actions();
         const result = await asMember(() => readBeautyMoveSlots("member", { id: bookingId, date }));
@@ -185,7 +185,7 @@ export function storeAiBeautyBookingTools(input: {
         if (!(await portalOpen())) return unavailable();
         const [booking, policy] = await Promise.all([ownBooking(bookingId), policyOf()]);
         if (!booking) return json({ executed: false, error: "BOOKING_NOT_FOUND" });
-        const facts = { bookingId, service: booking.serviceName, from: when(booking.startsAt), to: when(startsAt) };
+        const facts = { bookingId, service: booking.serviceName, from: when(booking.startsAt), to: when(startsAt), people: 1 };
         if (!policy.selfReschedule) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行改期", facts);
         if (!beforeCutoff(policy, booking.startsAt)) return relay("CUTOFF_PASSED", `原預約已過${cutoffText(policy)}的改期期限`, facts);
         const consequence = consequenceOf(policy, startsAt, "改期");
@@ -222,7 +222,7 @@ export function storeAiBeautyBookingTools(input: {
         const [booking, policy] = await Promise.all([ownBooking(bookingId), policyOf()]);
         if (!booking) return json({ executed: false, error: "BOOKING_NOT_FOUND" });
         const outcome = booking.cardId ? "已取消，預約保留的方案次數退回" : "已取消";
-        const facts = { bookingId, service: booking.serviceName, ...when(booking.startsAt), action: "CANCEL" };
+        const facts = { bookingId, service: booking.serviceName, ...when(booking.startsAt), people: 1, action: "CANCEL" };
         if (!policy.selfCancel) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行取消", facts);
         if (!beforeCutoff(policy, booking.startsAt)) return relay("CUTOFF_PASSED", `已過${cutoffText(policy)}的取消期限`, facts);
         // Cancelling before the cutoff deducts nothing: a clear request runs directly (shared smart confirmation).

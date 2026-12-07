@@ -432,7 +432,7 @@ it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member
     expect(await send("U-course", "幫我預約三天後早上十點的瑜伽", book)).toBe("REPLIED");
     const [schedule, booked] = outputs(book);
     expect(schedule.classes.find((c: { time: string }) => c.time === "10:00")).toMatchObject({ name: "晨間瑜伽", selfBookable: true });
-    expect(booked).toMatchObject({ executed: true, className: "晨間瑜伽", time: "10:00", plan: "團課 12 堂" });
+    expect(booked).toMatchObject({ executed: true, className: "晨間瑜伽", time: "10:00", people: 1, plan: "團課 12 堂" });
     const created = await ownBooking();
     expect(created).toMatchObject({ id: booked.bookingId, storeId: STORE, status: "RESERVED", cardId: "card-a", operatorUserId: "mem-u" });
     expect(replies.at(-1)).toBe("已為您預約好晨間瑜伽。");
@@ -443,7 +443,7 @@ it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member
       .mockImplementationOnce(final("已為您改期到隔天同一時間。", ["tool-booking-change"]));
     expect(await send("U-course", "那堂改到隔天同時間", move)).toBe("REPLIED");
     const [, moved] = outputs(move);
-    expect(moved).toMatchObject({ executed: true, from: { time: "10:00" }, to: { time: "10:00", date: addTaiwanDuration(toLocalDateStr(), 4, "DAY") } });
+    expect(moved).toMatchObject({ executed: true, people: 1, from: { time: "10:00" }, to: { time: "10:00", date: addTaiwanDuration(toLocalDateStr(), 4, "DAY") } });
     expect((await coursePrisma.courseBooking.findUnique({ where: { id: created.id } }))!.status).toBe("CANCELLED");
     const next = await ownBooking();
     expect(next).toMatchObject({ id: moved.bookingId, status: "RESERVED", cardId: "card-a" });
@@ -453,7 +453,7 @@ it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member
       .mockImplementationOnce(call("report_cannot_attend", { bookingId: next.id, confirm: true }, "c2"))
       .mockImplementationOnce(final("已為您取消這堂課。", ["tool-booking-change"]));
     expect(await send("U-course", "那堂我不能去了，幫我取消", cancel)).toBe("REPLIED");
-    expect(outputs(cancel)[1]).toMatchObject({ executed: true, action: "CANCEL" });
+    expect(outputs(cancel)[1]).toMatchObject({ executed: true, people: 1, action: "CANCEL" });
     expect((await coursePrisma.courseBooking.findUnique({ where: { id: next.id } }))!.status).toBe("CANCELLED");
     expect(await coursePrisma.courseBooking.count({ where: { storeId: OTHER, customerId: "mem-a" } })).toBe(0);
     expect(await turnLog()).toMatchObject({ outcome: "ANSWER", failures: [] });
