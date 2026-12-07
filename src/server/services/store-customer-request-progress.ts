@@ -177,13 +177,19 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
   if (op.intent === "CANCEL") {
     const targets = bookings.filter((b) => slot(b, op.date, op.time) && !after(b.createdAt));
     // A record without a change time (beauty) counts by its state now; otherwise the cancellation is after the need.
-    const done = targets.filter((b) => b.cancelled && (b.changedAt === null || after(b.changedAt)));
+    // Only the cancellations this operation needs: an identical operation keeps the rest (Codex #1712 P2).
+    const done: Booking[] = [];
+    for (const b of targets.filter((b) => b.cancelled && (b.changedAt === null || after(b.changedAt)))) {
+      if (done.length >= units && (op.people == null || done.reduce((n, d) => n + d.people, 0) >= op.people)) break;
+      done.push(b);
+    }
     if (!done.length) return { state: "NONE", executed: [], text: `${md(op.date)}${op.time ? ` ${op.time}` : ""} 的預約尚未取消` };
     take(done);
     const executed = done.map((b) => record(b, "CANCEL"));
     const people = done.reduce((n, b) => n + b.people, 0);
     const said = `已取消 ${done.map(slotText).join("、")} 的預約（${people} 位）`;
-    const left = targets.filter((b) => b.active && !b.cancelled);
+    // Anything at the slot not cancelled is left, a no-show included (it is absent, not cancelled; Codex #1712 P2).
+    const left = targets.filter((b) => !b.cancelled);
     const full = done.length >= units && (op.people != null ? people >= op.people : !left.length);
     return full ? { state: "DONE", executed, text: said } : { state: "PARTIAL", executed, text: `${said}；${op.people != null ? `需求 ${op.people} 位` : "同一天仍有有效預約"}` };
   }

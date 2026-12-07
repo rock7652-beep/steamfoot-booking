@@ -140,6 +140,11 @@ describe("purchases and refunds", () => {
     const one = (h: number): MemberRecord => ({ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: true, cancelled: false, createdAt: later(h), changedAt: later(h) });
     const slot = op({ intent: "BOOK", date: "2026-12-10", time: "15:00" });
     expect(check([slot, slot], [one(1), one(2)]).state).toBe("DONE");
+    const gone = (h: number, cancelled = true): MemberRecord => ({ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: false, cancelled, createdAt: later(-10), changedAt: later(h) });
+    const cancel = op({ intent: "CANCEL", date: "2026-12-10", time: "15:00", people: 1 });
+    expect(check([cancel, cancel], [gone(1), gone(2)]).state).toBe("DONE");
+    // A no-show at the slot is not cancelled: the whole slot is not done.
+    expect(check([op({ intent: "CANCEL", date: "2026-12-10", time: "15:00" })], [gone(1), gone(2, false)]).state).toBe("PARTIAL");
     const pay = (amount: number, h: number): MemberRecord => ({ kind: "PURCHASE", name: "鋼琴10堂課卡", amount, at: later(h), unit: "p1" });
     const two = [op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6000 }), op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 3000 })];
     const res = check(two, [pay(6000, 1), pay(3000, 2)]);
