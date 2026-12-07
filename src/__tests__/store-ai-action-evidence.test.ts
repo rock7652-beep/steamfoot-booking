@@ -330,6 +330,16 @@ describe("AI Native M3 declared claims", () => {
       const each = (n: number) => [{ ...items[0], totalAmount: n }, { ...items[1], totalAmount: n }];
       expect(say("臉部護理退 NT$3,000、肩頸按摩退 NT$3,000，各一筆。", each(3000), [refunds])).not.toBeNull();
       expect(() => say("臉部護理和肩頸按摩各退了，共 NT$6,000。", each(6000), [refunds])).toThrow("OPERATION_TOTAL");
+      // A total over some of the items covers the item claims declared beside it, not every refund (Codex #1712 P2).
+      const three = progress([...["臉部護理", "肩頸按摩", "足部按摩"].map((item) => op({ intent: "REFUND", item, amount: 3000 }))],
+        ["臉部護理", "肩頸按摩", "足部按摩"].map((name) => ({ kind: "REFUND" as const, amount: 3000, at: at(1), name })));
+      const sum = (n: number) => [...items, { ...refund(), totalCount: n }];
+      expect(say("臉部護理與肩頸按摩都已退款，合計兩筆。", sum(2), [three])).not.toBeNull();
+      expect(() => say("臉部護理與肩頸按摩都已退款，合計三筆。", sum(3), [three])).toThrow("OPERATION_TOTAL");
+      // An amount for part of them that no source lists is still held back by the price check.
+      expect(() => say("臉部護理與肩頸按摩合計退 NT$6,000。", [...items, { ...refund(), totalAmount: 6000 }], [three])).toThrow("UNAPPROVED_PRICE");
+      expect(() => say("臉部護理與肩頸按摩合計退 NT$9,000。", [...items, { ...refund(), totalAmount: 9000 }], [three])).toThrow("OPERATION_TOTAL");
+      expect(say("三項都退了，合計 NT$9,000。", [{ ...refund(), totalAmount: 9000 }], [three])).not.toBeNull();
     });
     it("head counts: a slot's records add up; this turn's bookings add up", () => {
       const pair = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 3 })], [1, 2].map((n) =>

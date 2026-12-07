@@ -116,7 +116,7 @@ export function operationsAccountForTotal(ops: RequestOperation[], total: Reques
 /** The reply's `doneClaims` (official LINE): what the reply states as already done, one entry per operation. */
 export function doneClaimsParameter() {
   return { type: "array", maxItems: MAX_OPERATIONS, items: operationSchema("claim"),
-    description: "回覆中宣稱「已完成」的每一項操作（已預約、已取消、已改期、已購買或確認付款、已退款、已延期），逐項填寫回覆中寫出的內容；沒有宣稱完成給空陣列。合計涵蓋多個品項或時段時，另列一筆只填 intent、共同的日期與合計。系統會逐項核對已執行紀錄。" };
+    description: "回覆中宣稱「已完成」的每一項操作（已預約、已取消、已改期、已購買或確認付款、已退款、已延期），逐項填寫回覆中寫出的內容；沒有宣稱完成給空陣列。合計涵蓋多個品項或時段時，另列一筆只填 intent、共同的日期與合計，合計涵蓋的各項也要各列一筆。系統會逐項核對已執行紀錄。" };
 }
 
 const int = (v: unknown, min: number, max: number) => (Number.isInteger(v) && (v as number) >= min && (v as number) <= max ? v as number : null);
