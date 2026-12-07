@@ -2373,3 +2373,13 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - **容量**：原預算全部通過，沒有放寬。
 - **真實模型**：K5 題組大多符合預期；K1～K4 回歸沒有退步。詳見[計畫第 14 節](ai-intelligence-maturity-plan.md)。
 - **授權**：只讀正式資料。未改正式資料、門市設定、開關、權限或期限；未發送訊息。
+
+## 2026-12-07：AI Native Architecture Review（`claude/ai-native-request-eval`，疊在 #1709 `3687a3f99` 之上）
+
+- 使用者決策：採 AI Native 減法方向；暫停 #1709 逐條語意規則修補；#1709 保留為比較基準，不合併、不部署；新門市持續暫停導入。
+- 已完成：P1 權限修正單獨提交 #1709（`3687a3f99`，購買／退款金額證據改依 `transaction.read`）。
+- 已完成：共用評估集 363 題（Codex 141 則審查意見 → 299 題；盲測新題組 64 題），隔離原型與實測。結果見
+  [`eval/customer-request/RESULTS.md`](../eval/customer-request/RESULTS.md)：盲測狀態正確率規則引擎 39.1%、AI 原生 92–95%；
+  誤判完成兩者皆低（v2 Codex 1 題、盲測 0）；每筆約 US$0.0002。
+- 未做：正式程式重構、Migration、真實店家資料驗證。
+- 下一步：使用者決定是否依建議進入實作（併入 `relay_customer_request` 的 `operations`、刪除文字解析）。
