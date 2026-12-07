@@ -408,7 +408,9 @@ function abbreviations(summary: string, offered: string[]) {
       if (!/\d/.test(part) && !GENERIC.has(part) && rest.includes(part)) byPart.set(part, (byPart.get(part) ?? new Set()).add(name));
     }
   }
-  const parts = [...byPart].filter(([, names]) => !exact.some((e) => names.has(e)));
+  // A standalone part only that exact name has is another mention of it (「一筆晨間瑜伽…，另外一筆瑜伽…」, Codex P2) and is
+  // written out; one other names share too is left to the exact one.
+  const parts = [...byPart].filter(([, names]) => names.size === 1 || !exact.some((e) => names.has(e)));
   if (parts.some(([, names]) => names.size > 1)) return null;
   return { exact, own: [...own], parts: new Map(parts.map(([part, names]) => [part, [...names][0]])) };
 }

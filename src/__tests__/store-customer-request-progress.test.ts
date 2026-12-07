@@ -221,6 +221,16 @@ describe("M3 request progress (four states)", () => {
     expect(requestProgress(pastBuy, [back3k("瑜伽10堂課卡")], all).state).toBe("DONE");
     expect(requestIntents({ summary: "請退款之前買的瑜伽10堂課卡" })).toEqual(["REFUND"]);
     expect(requestIntents({ summary: "申請退款，並購買臉部10次課卡" })).toEqual(["REFUND", "PURCHASE"]);
+    // An exact name and its abbreviation each with its own count (Codex P2): two targets.
+    const yogaMenu: MemberRecord[] = [{ kind: "SERVICE", name: "晨間瑜伽" }, { kind: "SERVICE", name: "肩頸按摩" }];
+    const mixed = { summary: "請退款一筆晨間瑜伽 NT$3,000，另外一筆瑜伽 NT$4,000，以及一筆肩頸按摩 NT$4,000", createdAt: created };
+    const refundOf2 = (name: string, amount: number): MemberRecord => ({ kind: "REFUND", amount, at: later(1), name });
+    expect(requestProgress(mixed, [...yogaMenu, refundOf2("晨間瑜伽", 3000), refundOf2("肩頸按摩", 4000)], all).state).toBe("PARTIAL");
+    expect(requestProgress(mixed, [...yogaMenu, refundOf2("晨間瑜伽", 3000), refundOf2("晨間瑜伽", 4000), refundOf2("肩頸按摩", 4000)], all).state).toBe("DONE");
+    const mixedBuy = { ...mixed, summary: mixed.summary.replace("請退款", "請購買").replace(/一筆/g, "一份") };
+    const saleOf = (name: string, amount: number): MemberRecord => ({ kind: "PURCHASE", name, amount, at: later(1) });
+    expect(requestProgress(mixedBuy, [...yogaMenu, saleOf("晨間瑜伽", 3000), saleOf("肩頸按摩", 4000)], all).state).toBe("PARTIAL");
+    expect(requestProgress(mixedBuy, [...yogaMenu, saleOf("晨間瑜伽", 3000), saleOf("晨間瑜伽", 4000), saleOf("肩頸按摩", 4000)], all).state).toBe("DONE");
     // A payment card is not the product (Codex P2).
     expect(requestProgress({ summary: "請退款 NT$3,000 到原信用卡", createdAt: created }, [back3k("瑜伽10堂課卡")], all).state).toBe("DONE");
     expect(requestProgress({ summary: "已用信用卡付款 NT$3,000", createdAt: created }, [sold("瑜伽10堂課卡")], all).state).toBe("DONE");
