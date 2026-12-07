@@ -209,6 +209,11 @@ describe("claims, hints and evidence lines", () => {
     const two = { ...at("16:00"), people: 2 };
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [at("14:00"), two])).toBe(true);
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [two, at("14:00")])).toBe(true);
+    // Within a slot, the records that together hold the head count, whatever their order.
+    const three = { ...at("16:00"), people: 3 };
+    expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three, two])).toBe(true);
+    expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three, at("16:00"), at("16:00")])).toBe(true);
+    expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three])).toBe(false);
   });
   it("a head count is met by the slot's records together, and item words compare without spacing (live M3 cases)", () => {
     const rec = (people: number, item: string | null = "肌力循環") =>

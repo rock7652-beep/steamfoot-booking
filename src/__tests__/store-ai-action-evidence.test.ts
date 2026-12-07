@@ -223,6 +223,14 @@ describe("AI Native M3 declared claims", () => {
     expect(say("已為您安排 12/9 15:00 兩位。", [claim], [pair])).not.toBeNull();
     expect(say("已為您安排 12/9 15:00 兩位。", [half, half], [pair])).not.toBeNull();
   });
+  it("one operation listed twice (request record and store-action line) backs one claim (Codex #1712 P2)", () => {
+    const cancel = op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" });
+    const rec = progress([cancel], [{ kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, active: false, cancelled: true, createdAt: at(-10), changedAt: at(1) }]);
+    const both = { ...rec, text: `${rec.text}\n- 2026/12/04 10:00｜系統已執行｜取消預約｜門市取消了 2026-12-10 14:00 的預約` };
+    expect(say("已為您取消 12/10 14:00 的預約。", [cancel], [both])).not.toBeNull();
+    expect(() => say("已為您取消 12/10 14:00 的兩筆預約。", [cancel, cancel], [both])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您取消 12/10 14:00 的兩筆預約。", [{ ...cancel, quantity: 2 }], [both])).toThrow("OPERATION_CLAIM");
+  });
   it("a move claim keeps its roles: origin and destination swapped has no record (Codex #1712 P2)", () => {
     const move = op({ intent: "RESCHEDULE", date: "2026-12-10", time: "15:00", fromDate: "2026-12-09", fromTime: "14:00" });
     const moved = progress([move], [{ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: true, cancelled: false,

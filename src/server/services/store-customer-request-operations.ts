@@ -157,17 +157,10 @@ export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): b
       }
       // A party is one slot: records at another date or time never add to its head count, and each slot is tried in
       // turn, so the order of the records does not decide (Codex #1712 P2).
+      // Within a slot, any of its records that together hold exactly the head count (Codex #1712 P2: [3, 2] backs 2).
       const slots = [...new Set(pool.filter(fits).map((e) => `${e.date} ${e.time}`))];
-      const party = slots.map((key) => {
-        const used: ExecutedRecord[] = [];
-        let people = 0;
-        for (const e of pool) {
-          if (people >= c.people! || !fits(e) || `${e.date} ${e.time}` !== key) continue;
-          used.push(e);
-          people += e.people ?? 0;
-        }
-        return people === c.people ? used : null;
-      }).find((u) => u != null);
+      const party = slots.map((key) => exactParty(pool.filter((e) => fits(e) && (e.people ?? 0) > 0 && `${e.date} ${e.time}` === key), c.people!))
+        .find((u) => u != null);
       if (!party) return false;
       for (const e of party) pool.splice(pool.indexOf(e), 1);
     }
@@ -175,6 +168,17 @@ export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): b
   })();
   if (!ok) pool.splice(0, pool.length, ...before); // a claim that cannot be backed uses nothing
   return ok;
+}
+
+/** Records whose head counts add up to exactly `people` (first such set in record order), or null. */
+function exactParty(records: ExecutedRecord[], people: number): ExecutedRecord[] | null {
+  const pick = (i: number, left: number): ExecutedRecord[] | null => {
+    if (left === 0) return [];
+    if (i >= records.length || left < 0) return null;
+    const rest = pick(i + 1, left - (records[i].people ?? 0));
+    return rest ? [records[i], ...rest] : pick(i + 1, left);
+  };
+  return pick(0, people);
 }
 
 /** Store-action lines carry executed records as JSON after the label (model-readable, checked without parsing words). */

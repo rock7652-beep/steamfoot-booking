@@ -7,7 +7,7 @@ import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
-import { claimsBackedByRecords, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, parseOperations, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
+import { claimsBackedByRecords, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, parseOperations, type ExecutedRecord, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -176,11 +176,26 @@ function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string;
       && (!c.item || f.values.some((v) => norm(v) === norm(c.item!)))
       && (!c.itemText || f.values.some((v) => norm(v).includes(norm(c.itemText!))));
   };
+  // One operation can appear twice: as a request record and as its store-action line or tool result. Whichever backs a
+  // claim, its other copy (same kind, date and time) is used up with it, so one cancellation never backs two claims
+  // (Codex #1712 P2). Pairing is one to one; an unpaired copy only makes the check stricter.
+  const asClaim = (r: ExecutedRecord): RequestOperation => ({ intent: r.intent, date: r.date, time: r.time, fromDate: null,
+    fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null });
+  const twinOf = (e: ActionEvidence) => (r: ExecutedRecord) => fits(asClaim(r), e);
   return claims.every((c) => {
-    if (takeClaimRecords(c, pool)) return true;
+    const before = [...pool];
+    if (takeClaimRecords(c, pool)) {
+      for (const r of before.filter((r) => !pool.includes(r))) {
+        const k = evidence.findIndex((e) => fits(asClaim(r), e));
+        if (k >= 0) evidence.splice(k, 1);
+      }
+      return true;
+    }
     for (let n = c.quantity ?? 1; n > 0; n--) {
       const k = evidence.findIndex((e) => fits(c, e));
       if (k < 0) return false;
+      const j = pool.findIndex(twinOf(evidence[k]));
+      if (j >= 0) pool.splice(j, 1);
       evidence.splice(k, 1);
     }
     return true;
