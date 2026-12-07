@@ -4,12 +4,12 @@
 
 | 驗證層級 | 結果 | 實際意義 |
 |---|---|---|
-| Framework 核心與 Chromium 合約 | 34 PASS，0 FAIL／SKIPPED | 五尺寸、原生表單合約、錯誤角色、權限、三態、非零應付、實際 CSS 差異及去敏失敗圖；合約站不是產品驗收 |
+| Framework 核心與 Chromium 合約 | 35 PASS，0 FAIL／SKIPPED | 五尺寸、表單及原生 provider／CSRF 合約、錯誤角色、權限、三態、非零應付、實際 CSS 差異及去敏失敗圖；合約站不是產品驗收 |
 | PostgreSQL17.6、三份原生 Prisma DDL、pool=1／timeout=2 | 6 PASS，0 FAIL／SKIPPED | 四模組非零收據及凍結月結、跨店／SQL injection拒絕、membership、DB唯讀限制、並行一致快照 |
 | 既有15檔業務／權限單元 | 287 PASS，0 FAIL／SKIPPED | 沿用堂數、運動／音樂計酬月結、美業財務、店長拆帳與跨店權限 |
 | 既有4檔真實 PG 服務回歸 | 34 PASS、3 FAIL，0 SKIPPED | 見下方差異，不宣稱帳務全部通過 |
 | 無 evidence 的113案全矩陣 | 113 BLOCKED，0 PASS | 啟動前拒絕；CLI exit1；沒有 DB連線／登入／交易，未驗不當通過 |
-| 原生九身分演練 | 最終結果另補記 | 只用全新本機合成帳號、正常表單與後端session，不用正式會員或session檔；不是完整業務驗收 |
+| 原生身分演練 | 8 PASS；蒸足手機表單 PHONE_STATUS 為 BLOCKED | `c0b61a0f9`：HQ、四店長及運動／音樂／美業會員正常表單驗證；後續只驗蒸足既有手機 provider，不把另一認證方式冒稱表單修復 |
 | ESLint／diff／JSON | PASS | 測試端 MJS、文件及 workflow；沒有產品 TS／UI 修改，沒有無必要的正式 build／付費 Preview |
 
 命令與前置條件見 [README](README.md)。去敏執行產物在 gitignore 的 `artifacts/shared-acceptance`；沒有提交私人配置或 raw reports。Cloud Chromium、Node24；本機 PG binaries 僅於 `/tmp`，不新增專案 PostgreSQL dependency。
@@ -23,6 +23,8 @@
 3. 授權歷史補記應保留凍結close並呈現差異：預期false，實際true。
 
 本 PR 的 `src/`、兩份 Vitest config 與這些測試均和基準 main 相同。未改正式現金邏輯、移除失敗檔或降低斷言。初輪 public schema 尚未初始化的失敗，依既有 finance workflow 準備**拋棄式本機** schema 後已排除；上述三項仍 FAIL。這不是正式金額實測，沒有寫正式現金或月結。新增 workflow 如實保留此失敗 gate，保持 Draft。
+
+初輪遠端 framework workflow 在 service 初始化因 host55438已被占用而失敗，沒有執行測試，未算成測試 FAIL／PASS。CI 改為 service 自動分配 host port；PG regression／adapter 沿用既有 `_test` loopback validator，實際應用登入仍保留原3107／55438 gate，未搶停其他服務。遠端修正後結果另記，不沿用本機結果冒稱CI綠燈。
 
 ## 尚缺與阻擋
 

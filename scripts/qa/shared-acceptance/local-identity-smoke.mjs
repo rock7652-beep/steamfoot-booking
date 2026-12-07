@@ -36,8 +36,8 @@ try {
     await db.user.create({ data: { id: i.userId, name: 'Synthetic ' + i.key, email, phone, role: i.role, passwordHash: hashSync(password, 10) } });
     if (i.role === 'OWNER') await db.staff.create({ data: { userId: i.userId, storeId: i.storeId, displayName: 'Synthetic QA Owner', isOwner: true } });
     if (i.role === 'CUSTOMER') await db.customer.create({ data: { id: i.customerId, userId: i.userId, storeId: i.storeId, name: 'Synthetic QA Member', phone } });
-    i.login.path = i.login.kind === 'phone' ? `/s/${i.storeId}` : '/hq/login' + (i.storeId ? '?store=' + i.storeId : '');
-    env[i.login.identifierEnv] = i.login.kind === 'phone' ? phone : email;
+    i.login.path = i.login.kind.startsWith('phone') ? `/s/${i.storeId}` : '/hq/login' + (i.storeId ? '?store=' + i.storeId : '');
+    env[i.login.identifierEnv] = i.login.kind.startsWith('phone') ? phone : email;
     env[i.login.passwordEnv] = password;
   }
   // App receives no runner passwords. No LINE/payment credentials or workers are started.

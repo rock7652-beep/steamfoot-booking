@@ -5,13 +5,13 @@ import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import pg from 'pg';
-import { assertSportsLiveFlowQaEnvironment } from '../../sports-live-flow-qa-scope.mjs';
+import { resolveBookingConcurrencyTestDatabaseUrl } from '../../../src/__tests__/helpers/booking-concurrency-test-db.ts';
 import { receipt, snapshot, verifyIdentity } from './database.mjs';
 import { Blocked, fingerprint } from './core.mjs';
 
 test('native PostgreSQL: exact identity, module receipt scopes, consistent reads and write rejection', async t => {
   const url = process.env.QA_FRAMEWORK_PG_URL;
-  assertSportsLiveFlowQaEnvironment({ NODE_ENV: 'development', SPORTS_LIVE_FLOW_QA: '1', AUTH_URL: 'http://localhost:3107', NEXTAUTH_URL: 'http://localhost:3107', DATABASE_URL: url, DIRECT_URL: url });
+  assert.ok(![process.env.NODE_ENV, process.env.VERCEL_ENV].includes('production') && resolveBookingConcurrencyTestDatabaseUrl({ BOOKING_CONCURRENCY_TEST_DATABASE_URL: url }), 'Explicit disposable loopback PostgreSQL required');
   const schema = 'qa_framework_' + randomUUID().replaceAll('-', '');
   const db = new pg.Client({ connectionString: url }); await db.connect();
   const scoped = new URL(url); scoped.searchParams.set('schema', schema); scoped.searchParams.set('connection_limit', '1'); scoped.searchParams.set('pool_timeout', '2');

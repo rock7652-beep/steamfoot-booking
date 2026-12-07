@@ -46,7 +46,7 @@
       "storeId": "qa-steam",
       "customerId": "qa-steam-customer",
       "login": {
-        "kind": "phone",
+        "kind": "phone-provider",
         "path": "/s/qa-steam",
         "identifierEnv": "QA_STEAM_MEMBER_IDENTIFIER",
         "passwordEnv": "QA_STEAM_MEMBER_PASSWORD"

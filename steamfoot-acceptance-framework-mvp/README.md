@@ -2,7 +2,7 @@
 
 原始完整提案保留於 [PLAN.md](PLAN.md)，規劃 commit `848cc3dc1` 先於實作提交。2026-12-07 使用者已核准獨立實作；[Draft PR #1714](https://github.com/rock7652-beep/steamfoot-booking/pull/1714) 從 main `8828f80863634a244b631d89ae3c61cae3d88aab` 分出，不含 #1713。此目錄的 README 是實作入口，原提案的歷史描述不當作已完成證據。
 
-只新增測試端整合，沒有產品管理頁面、認證 provider、測試 JWT、Cookie 匯入或正式資料寫入。Playwright 固定 `1.62.1`；沿用 `pg`、三個 Prisma schema、原生 Email／會員手機密碼表單與既有業務測試。不改正式業務規則，也不建立第二套計費引擎。
+只新增測試端整合，沒有產品管理頁面、認證 provider、測試 JWT、Cookie 匯入或正式資料寫入。Playwright 固定 `1.62.1`；沿用 `pg`、三個 Prisma schema、原生 Email 表單／會員手機密碼認證與既有業務測試。不改正式業務規則，也不建立第二套計費引擎。
 
 ## 執行與結果
 
@@ -20,7 +20,7 @@ npm run qa:acceptance -- --manifest /private/manifest.json --evidence /private/e
 
 `QA_CHROMIUM_PATH` 可指定既有 Chromium；一般 runner 預設使用 Playwright 配對瀏覽器。合約測試在 Cloud 預設既有 `/usr/bin/chromium`，CI 使用固定版 Playwright 的 Chromium。
 
-無人工登入的九身分原生演練：在**全新**、已用既有 Prisma schema 初始化的拋棄式 DB 執行 `QA_FRAMEWORK_PG_URL=postgresql://postgres@127.0.0.1:55438/sports_live_flow_test node scripts/qa/shared-acceptance/local-identity-smoke.mjs`。它沿用原生 User／Staff／Customer／bcrypt，建立全新隨機前綴的 HQ、四模組 OWNER 與 CUSTOMER，密碼隨機產生且只留記憶體。蒸足會員走原生手機入口，其餘明確的合成會員走既有 Email provider；不 upsert、不重設既有帳密。啟動乾淨環境的本機 Next、正常表單登入後核對後端身分；結束關閉應用，DB 由執行者銷毀。此演練只驗登入，不算業務流程通過。
+無人工登入的九身分原生演練：在**全新**、已用既有 Prisma schema 初始化的拋棄式 DB 執行 `QA_FRAMEWORK_PG_URL=postgresql://postgres@127.0.0.1:55438/sports_live_flow_test node scripts/qa/shared-acceptance/local-identity-smoke.mjs`。它沿用原生 User／Staff／Customer／bcrypt，建立全新隨機前綴的 HQ、四模組 OWNER 與 CUSTOMER，密碼隨機產生且只留記憶體。蒸足會員明確選擇既有 `customer-phone` provider，其餘合成身分走既有 Email 表單；不 upsert、不重設既有帳密。啟動乾淨環境的本機 Next、正常認證後核對後端身分；結束關閉應用，DB 由執行者銷毀。每輪報告分目錄保留，此演練只驗登入，不算業務流程通過。
 
 預設輸出 `artifacts/shared-acceptance/report.json` 與 `report.md`；資料夾 0700、報告 0600，已 gitignore。CLI 整體完整通過才回傳 0；必要案例有 FAIL／BLOCKED／SKIPPED 時回傳 1，配置錯誤回傳 2。`--only` 保留其餘必要案例為 SKIPPED，不能藉篩選宣稱全套通過。`--only identity` 可只驗九個真實身分。
 
@@ -29,6 +29,8 @@ npm run qa:acceptance -- --manifest /private/manifest.json --evidence /private/e
 [manifest.example.json](manifest.example.json) 只有 registry／fixture 形狀，**不是已建帳號、可用憑證或已驗環境**。完整矩陣 113 案：HQ 身分一案、四模組各 OWNER／CUSTOMER 身分、HQ／OWNER／CUSTOMER 各五尺寸 RWD 與跨店／跨會員權限、HQ 三態、四類帳務、既有生命週期狀態回讀。缺角色、模組 gate 未確認、缺 native baseline 或帳密，保留必要案例並 BLOCKED。
 
 registry 只保存精確 userId／storeId／customerId、角色、登入類型和 `QA_*` 環境變數引用。先用實際 DB 核對 ACTIVE、Staff／Customer membership、合成 Email 與精確登入識別，再正常登入；後端 `/api/auth/session` 必須逐欄相符。每個角色獨立 context，只在記憶體重用，結束即關閉。原生登入失敗不猜密碼、不重設、不反覆要求人工登入。新本機 smoke 僅建立拋棄式新帳號；hosted 一律沿用已核准帳號，缺少則一次列明安全綁定前置條件。
+
+`login.kind=email` 驗原生後台表單；`phone` 選兩階段會員表單；`phone-provider` 明確使用既有 Auth.js `GET /api/auth/csrf`＋`POST /api/auth/callback/customer-phone`。後者仍須真實 CSRF、phone、password、storeId，經原生 bcrypt／中央身分連結／門市檢查，callback 不跟隨 redirect，之後核對同一活 context 的真實 session。沒有新增 provider、簽發 session 或跳過密碼；不自動從失敗 UI 改算 provider PASS。報告逐案記錄 loginMethod。原生 provider 驗收不能宣稱手機登入表單 UI 已通過，該表單目前本機在 PHONE_STATUS 受阻，保留原 BLOCKED 證據。
 
 ## 環境證據與護欄
 
@@ -54,6 +56,8 @@ manifest 只提供頁面定位與經審閱的原生預期值，不執行任意 s
 - `lifecycle[module]`：`expectedRows` 是至少三筆具原生來源的確定 booking rows，`views` 含 `state`、`path`、`readySelector`、`expectedText`。蒸足／課程至少原課、已排補、完成、取消；美業驗 RESERVED／COMPLETED／CANCELLED，不建立補課能力。MVP **回讀預先備妥的生命週期狀態，不自動重送交易**；新寫入／全轉態旅程沿用既有原生 PG／browser 案例，須個別接入並保存同 requestKey 證據，尚未接入不能稱已驗。
 
 固定的 `qa:regression` 包裝既有15檔業務／權限單元與4檔真實 PG，不改測試內容；驗證每個 requested file 存在且每個 assertion 真正通過，略過不當通過。原始 Vitest 資料只在私人目錄短暫解析並刪除，公共產物只含狀態／數量／檔案與來源 SHA。這與 hosted 登入後驗收是兩種證據。
+
+PG adapter／原生回歸沿用現有 `resolveBookingConcurrencyTestDatabaseUrl`，只接受明確 loopback、`_test` DB 及安全連線參數；正式 metadata 拒絕。CI 使用 service 自動分配的 host port，避免搶占其他測試的55438。實際應用登入的 local profile 仍沿用原有3107／55438精確限制，沒有放寬產品或 hosted gate。直接載入既有 TS helper 需要 Node24 的原生 type stripping。
 
 ## 續跑與產物
 

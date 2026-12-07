@@ -17,6 +17,24 @@ export async function nativeLogin(browser, manifest, identity, env) {
   page.setDefaultNavigationTimeout(loginTimeout);
   let stage = 'ENTRY';
   try {
+    if (identity.login.kind === 'phone-provider') {
+      // Standard, existing Auth.js credentials flow; no provider is added, no JWT is signed,
+      // and credentials still pass customer-phone's bcrypt, identity-link and tenant checks.
+      requireThat(identity.role === 'CUSTOMER', 'Customer phone provider requires CUSTOMER');
+      stage = 'CSRF';
+      const csrfResponse = await context.request.get(origin + '/api/auth/csrf', { maxRedirects: 0, timeout: loginTimeout });
+      requireThat(csrfResponse.ok(), 'Native CSRF endpoint unavailable');
+      const { csrfToken } = await csrfResponse.json();
+      requireThat(typeof csrfToken === 'string' && csrfToken.length > 0, 'Native CSRF token unavailable');
+      stage = 'PROVIDER';
+      const response = await context.request.post(origin + '/api/auth/callback/customer-phone', {
+        maxRedirects: 0, timeout: loginTimeout,
+        form: { csrfToken, phone: env[identity.login.identifierEnv], password: env[identity.login.passwordEnv], storeId: identity.storeId, callbackUrl: origin + '/book' },
+      });
+      requireThat(response.status() >= 200 && response.status() < 400, 'Native phone provider rejected authentication');
+      stage = 'SESSION'; await verifySession(page, identity);
+      return { context, page };
+    }
     await page.goto(localPath(identity.login.path, origin), { waitUntil: 'domcontentloaded' });
     stage = 'IDENTIFIER';
     if (identity.login.kind === 'phone') {

@@ -48,6 +48,7 @@ export async function run({ manifest, evidence, env = process.env, out, only, re
         if (c.identity || ['identity', 'rwd', 'permissions', 'feature'].includes(c.kind) || c.domain === 'teacher') {
           row.phase = 'identity-registry';
           if (!identity) throw new Blocked('Required role missing from registry');
+          row.loginMethod = identity.login.kind;
           await verifyIdentity(db, identity, env);
           if (identityErrors.has(identity.key)) throw new Blocked('Native login unavailable');
           active = contexts.get(identity.key);

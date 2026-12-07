@@ -23,14 +23,11 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_DB: sports_live_flow_test
           POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ['55438:5432']
+        ports: ['5432']
         options: >-
           --health-cmd "pg_isready -U postgres -d sports_live_flow_test"
           --health-interval 5s --health-timeout 5s --health-retries 12
     env:
-      DATABASE_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
-      DIRECT_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
-      QA_FRAMEWORK_PG_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
       QA_CHROMIUM_PATH: /usr/bin/chromium
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +35,17 @@ jobs:
         with:
           node-version: 24
           cache: npm
+      - name: Bind this job's disposable PostgreSQL service port
+        env:
+          TEST_DATABASE_PORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          node --input-type=module -e '
+            import { appendFileSync } from "node:fs";
+            const port = process.env.TEST_DATABASE_PORT;
+            if (!/^[0-9]+$/.test(port ?? "")) throw new Error("Missing disposable service port");
+            const url = `postgresql://postgres@127.0.0.1:${port}/sports_live_flow_test`;
+            appendFileSync(process.env.GITHUB_ENV, ["DATABASE_URL", "DIRECT_URL", "QA_FRAMEWORK_PG_URL"].map(key => `${key}=${url}\n`).join(""));
+          '
       - run: npm ci
       - name: Install the pinned Playwright Chromium
         run: npx playwright install --with-deps chromium

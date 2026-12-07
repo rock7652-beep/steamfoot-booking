@@ -41,7 +41,8 @@ export function preflight(manifest, env, evidence) {
     requireThat(/^[a-z0-9-]+$/.test(i.key) && !ids.has(i.key), 'Duplicate or unsafe identity key'); ids.add(i.key);
     requireThat(['ADMIN', 'OWNER', 'CUSTOMER'].includes(i.role) && i.userId && i.synthetic === true, 'Only explicitly synthetic known roles are permitted');
     requireThat(i.role === 'ADMIN' ? i.storeId === null : modules.includes(i.module) && i.storeId && i.customerId !== undefined, 'Identity tenancy is incomplete');
-    requireThat(['email', 'phone'].includes(i.login?.kind) && /^QA_[A-Z0-9_]+$/.test(i.login.identifierEnv) && /^QA_[A-Z0-9_]+$/.test(i.login.passwordEnv), 'Credentials must use scoped secret references');
+    requireThat(['email', 'phone', 'phone-provider'].includes(i.login?.kind) && /^QA_[A-Z0-9_]+$/.test(i.login.identifierEnv) && /^QA_[A-Z0-9_]+$/.test(i.login.passwordEnv), 'Credentials must use scoped secret references');
+    requireThat(i.login.kind === 'email' || i.role === 'CUSTOMER', 'Phone adapters require the native customer role');
     localPath(i.login.path, t.origin);
   }
   requireThat(ids.size > 0, 'Identity registry is empty');
@@ -91,6 +92,6 @@ export function cacheable(c) { return c.kind === 'identity' || (c.kind === 'acco
 // Errors and browser output are deliberately not serialized: they can include filled credentials,
 // arbitrary PII, SQL parameters, cookies, or token-bearing URLs. Public diagnostics are fixed codes.
 export function publicFailure(error) {
-  if (error instanceof Blocked && ['ENTRY', 'IDENTIFIER', 'PHONE_STATUS', 'PASSWORD', 'SUBMIT', 'SESSION'].includes(error.loginStage)) return { status: 'BLOCKED', reason: 'NATIVE_LOGIN_' + error.loginStage };
+  if (error instanceof Blocked && ['ENTRY', 'IDENTIFIER', 'PHONE_STATUS', 'PASSWORD', 'SUBMIT', 'SESSION', 'CSRF', 'PROVIDER'].includes(error.loginStage)) return { status: 'BLOCKED', reason: 'NATIVE_LOGIN_' + error.loginStage };
   return error instanceof Blocked || ['42P01', '42703'].includes(error?.code) ? { status: 'BLOCKED', reason: 'PREREQUISITE_UNAVAILABLE' } : { status: 'FAIL', reason: 'ASSERTION_OR_EXECUTION_FAILED' };
 }

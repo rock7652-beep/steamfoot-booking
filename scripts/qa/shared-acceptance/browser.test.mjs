@@ -10,11 +10,23 @@ import { nativeLogin, rwd, permissions, nativeTeacherReport, featureState, lifec
 import { Blocked } from './core.mjs';
 
 test('Chromium: contexts, native-form contracts, RWD computed styles, permission denial and masked failure artifact', async t => {
+  let rejectProvider = false;
   const server = createServer((req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (path === '/api/auth/session') {
       res.setHeader('content-type', 'application/json');
       res.end(JSON.stringify({ user: req.headers.cookie?.includes('contract-session=1') ? { id: 'qa-member', role: 'CUSTOMER', storeId: 'qa-store', customerId: 'qa-customer' } : null })); return;
+    }
+    if (path === '/api/auth/csrf') {
+      res.setHeader('content-type', 'application/json'); res.setHeader('set-cookie', 'contract-csrf=1; HttpOnly; SameSite=Strict; Path=/');
+      res.end(JSON.stringify({ csrfToken: 'contract-csrf-token' })); return;
+    }
+    if (path === '/api/auth/callback/customer-phone' && req.method === 'POST') {
+      let body = ''; req.on('data', chunk => body += chunk); req.on('end', () => {
+        const form = new URLSearchParams(body);
+        if (rejectProvider || !req.headers.cookie?.includes('contract-csrf=1') || form.get('csrfToken') !== 'contract-csrf-token' || form.get('phone') !== '0900000000' || form.get('storeId') !== 'qa-store') { res.statusCode = 403; res.end('denied'); return; }
+        res.setHeader('set-cookie', 'contract-session=1; HttpOnly; SameSite=Strict; Path=/'); res.statusCode = 302; res.setHeader('location', '/home'); res.end();
+      }); return;
     }
     if (path === '/submit' && req.method === 'POST') {
       res.setHeader('set-cookie', 'contract-session=1; HttpOnly; SameSite=Strict; Path=/');
@@ -50,6 +62,13 @@ test('Chromium: contexts, native-form contracts, RWD computed styles, permission
     });
     await t.test('role mismatch is blocked', async () => {
       await assert.rejects(nativeLogin(browser, m, { ...i, role: 'OWNER' }, env), Blocked);
+    });
+    await t.test('explicit native phone provider requires CSRF and an exact authenticated session', async () => {
+      const providerIdentity = { ...i, login: { ...i.login, kind: 'phone-provider' } };
+      const provider = await nativeLogin(browser, m, providerIdentity, { ...env, QA_EMAIL: '0900000000' }); contexts.push(provider.context);
+      rejectProvider = true;
+      try { await assert.rejects(nativeLogin(browser, m, providerIdentity, { ...env, QA_EMAIL: '0900000000' }), Blocked); }
+      finally { rejectProvider = false; }
     });
     await t.test('five viewport sizes preserve draft and check rendered style', async () => {
       for (const viewport of ['desktop', 'ipadLandscape', 'ipadPortrait', 'mobile', 'narrowMobile']) await rwd(active.page, m, { module: 'sports', role: 'CUSTOMER', viewport }, i);

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertSportsLiveFlowQaEnvironment } from '../../sports-live-flow-qa-scope.mjs';
+import { resolveBookingConcurrencyTestDatabaseUrl } from '../../../src/__tests__/helpers/booking-concurrency-test-db.ts';
 import { summarize } from './core.mjs';
 
 export const suites = {
@@ -28,7 +28,7 @@ export async function regression(group = 'unit', env = process.env, out = 'artif
   safeEnv.NODE_ENV = 'test';
   if (group === 'postgres') {
     const url = env.QA_FRAMEWORK_PG_URL;
-    assertSportsLiveFlowQaEnvironment({ NODE_ENV: 'development', SPORTS_LIVE_FLOW_QA: '1', AUTH_URL: 'http://localhost:3107', NEXTAUTH_URL: 'http://localhost:3107', DATABASE_URL: url, DIRECT_URL: url });
+    if ([env.NODE_ENV, env.VERCEL_ENV].includes('production') || !resolveBookingConcurrencyTestDatabaseUrl({ BOOKING_CONCURRENCY_TEST_DATABASE_URL: url })) throw Error('Explicit disposable loopback PostgreSQL required');
     for (const key of ['DATABASE_URL', 'DIRECT_URL', 'BOOKING_CONCURRENCY_TEST_DATABASE_URL', 'BOOKING_INTEGRATION_TEST_DATABASE_URL', 'FINANCE_TEST_DATABASE_URL']) safeEnv[key] = url;
   }
   mkdirSync(out, { recursive: true, mode: 0o700 });
