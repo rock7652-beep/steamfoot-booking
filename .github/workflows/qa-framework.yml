@@ -22,6 +22,10 @@ jobs:
   isolated-framework:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Schema generation only; the controller still creates and owns the server before use.
+      DATABASE_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
+      DIRECT_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
     steps:
       - uses: actions/checkout@v4
         with:
