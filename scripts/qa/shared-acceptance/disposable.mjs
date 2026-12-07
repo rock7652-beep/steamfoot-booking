@@ -209,6 +209,8 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     report.appDiagnostics = [];
     const diagnose = chunk => {
       for (const code of String(chunk).match(/P[0-9]{4}|42P01|42703|QA_EGRESS_DENIED|MODULE_NOT_FOUND|ERR_[A-Z_]+|EADDRINUSE|ENOTFOUND|EACCES|EPERM|Cannot find module|Cannot find package|Failed to load|SyntaxError|Invalid|Ready|Starting|Error|webpack/g) ?? []) if (!report.appDiagnostics.includes(code)) report.appDiagnostics.push(code);
+      // Only source locations, never message text, SQL, identifiers or request URLs.
+      for (const frame of String(chunk).match(/src\/[A-Za-z0-9/()_.-]+\.(?:tsx|ts):[0-9]+(?::[0-9]+)?/g) ?? []) if (!report.appDiagnostics.includes(frame) && report.appDiagnostics.length < 32) report.appDiagnostics.push(frame);
     };
     app.stdout.on('data', diagnose); app.stderr.on('data', diagnose); save();
     let ready = false;
