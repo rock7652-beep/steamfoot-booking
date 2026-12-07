@@ -20,6 +20,9 @@ export async function nativeLogin(browser, manifest, identity, env) {
     await page.goto(localPath(identity.login.path, origin), { waitUntil: 'domcontentloaded' });
     stage = 'IDENTIFIER';
     if (identity.login.kind === 'phone') {
+      // This two-step form uses a client onClick. SSR-visible inputs can precede hydration;
+      // wait for its JS requests before entering a value that React could otherwise reset.
+      await page.waitForLoadState('networkidle', { timeout: loginTimeout });
       await page.locator('input[type="tel"]').fill(env[identity.login.identifierEnv]);
       await page.getByRole('button', { name: '下一步', exact: true }).click();
       stage = 'PHONE_STATUS';
