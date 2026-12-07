@@ -192,7 +192,8 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
     const said = `已取消 ${done.map(slotText).join("、")} 的預約（${people} 位）`;
     // Anything at the slot not cancelled is left, a no-show included (it is absent, not cancelled; Codex #1712 P2).
     const left = targets.filter((b) => !b.cancelled);
-    const full = done.length >= units && (op.people != null ? people >= op.people : !left.length);
+    // A stated count or head count is met by that many cancellations; a whole slot needs nothing left (Codex #1712 P2).
+    const full = bounded ? done.length >= units && (op.people == null || people >= op.people) : !left.length;
     return full ? { state: "DONE", executed, text: said } : { state: "PARTIAL", executed, text: `${said}；${op.people != null ? `需求 ${op.people} 位` : "同一天仍有有效預約"}` };
   }
   // BOOK and RESCHEDULE: one slot (date, time, service) holding the stated head count, made or moved after the need.
@@ -221,7 +222,10 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
   }
   take(best);
   const enough = best.length >= units && (op.people == null || sum(best) >= op.people);
-  const booked = `${new Set(best.map((b) => b.service ?? "")).size === 1 ? slotText(best[0]) : `${md(best[0].date)} ${best[0].time}`}（${sum(best)} 位）`;
+  // Each slot with its own head count (Codex #1712 P2): two one-person bookings are not one two-person booking.
+  const chosen = new Map<string, Booking[]>();
+  for (const b of best) chosen.set(`${b.date} ${b.time}`, [...(chosen.get(`${b.date} ${b.time}`) ?? []), b]);
+  const booked = [...chosen.values()].map((g) => `${new Set(g.map((b) => b.service ?? "")).size === 1 ? slotText(g[0]) : `${md(g[0].date)} ${g[0].time}`}（${sum(g)} 位）`).join("、");
   if (op.intent === "BOOK") {
     const executed = best.map((b) => record(b, "BOOK"));
     return enough ? { state: "DONE", executed, text: `已安排 ${booked}` } : { state: "PARTIAL", executed, text: `已安排 ${booked}；需求${units > 1 ? ` ${units} 筆` : ""}${op.people != null ? ` ${op.people} 位` : ""}` };

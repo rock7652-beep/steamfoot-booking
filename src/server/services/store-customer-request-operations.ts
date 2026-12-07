@@ -149,17 +149,27 @@ export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): b
       && (c.item == null || (e.item != null && same(e.item) === same(c.item)))
       && (!c.itemText || (e.item != null && same(e.item).includes(same(c.itemText))));
     for (let n = c.quantity ?? 1; n > 0; n--) {
-      let people = 0;
-      let slot: ExecutedRecord | null = null;
-      do {
-        // A party is one slot: records at another date or time never add to its head count (Codex #1712 P2).
-        const k = pool.findIndex((e) => fits(e) && (!slot || (e.date === slot.date && e.time === slot.time)));
+      if (c.people == null) {
+        const k = pool.findIndex(fits);
         if (k < 0) return false;
-        slot ??= pool[k];
-        people += pool[k].people ?? 0;
         pool.splice(k, 1);
-      } while (c.people != null && people < c.people);
-      if (c.people != null && people !== c.people) return false;
+        continue;
+      }
+      // A party is one slot: records at another date or time never add to its head count, and each slot is tried in
+      // turn, so the order of the records does not decide (Codex #1712 P2).
+      const slots = [...new Set(pool.filter(fits).map((e) => `${e.date} ${e.time}`))];
+      const party = slots.map((key) => {
+        const used: ExecutedRecord[] = [];
+        let people = 0;
+        for (const e of pool) {
+          if (people >= c.people! || !fits(e) || `${e.date} ${e.time}` !== key) continue;
+          used.push(e);
+          people += e.people ?? 0;
+        }
+        return people === c.people ? used : null;
+      }).find((u) => u != null);
+      if (!party) return false;
+      for (const e of party) pool.splice(pool.indexOf(e), 1);
     }
     return true;
   })();
