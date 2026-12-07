@@ -2248,6 +2248,8 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   const rows = () => prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } });
   expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)?.state).toBe("NONE");
   expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: false })).get(paidId)).toBeUndefined();
+  // Plan (wallet) read without transaction read (Codex P1): no purchase or refund amounts.
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true, money: false })).get(paidId)).toBeUndefined();
   // Another customer's sale, and a sale in another store, are not this member's.
   await prisma.store.create({ data: { id: "m3-other", slug: "m3-other", name: "別店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
   await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-a", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE", amount: 5990 } });

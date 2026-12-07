@@ -1029,8 +1029,10 @@ export type ProgressCandidate = ProgressRequest & { id: string; customerId: stri
  */
 export async function customerRequestProgress(
   storeId: string, module: RequestProgressModule, requests: ProgressCandidate[],
-  viewer: { plans: boolean; bookings?: boolean }, database: typeof prisma = prisma, now = new Date(),
+  /** `money`: purchases and refunds with their amounts (transaction read access, Codex P1); defaults to `plans`. */
+  viewer: { plans: boolean; money?: boolean; bookings?: boolean }, database: typeof prisma = prisma, now = new Date(),
 ): Promise<Map<string, RequestProgress>> {
+  const money = viewer.money ?? viewer.plans;
   const result = new Map<string, RequestProgress>();
   const open = requests.filter((r) => r.status !== "DONE" && r.customerId && (r.storeId === undefined || r.storeId === storeId));
   if (!open.length) return result;
@@ -1046,7 +1048,7 @@ export async function customerRequestProgress(
       const dates = checkable.flatMap((r) => [r.preferredDate ?? "", ...requestOtherDates(r.summary, r.preferredDate, r.createdAt)]);
       const since = new Date(Math.min(...checkable.map((r) => requestNeedStatedAt(r).getTime())));
       try {
-        records = await readMemberRecords({ storeId, module, customerId, dates, since, purchases: viewer.plans, database });
+        records = await readMemberRecords({ storeId, module, customerId, dates, since, purchases: money, database });
       } catch { return; }
     }
     for (const r of list) {
@@ -1054,7 +1056,7 @@ export async function customerRequestProgress(
       // Several dates named (Codex P2): the legacy match checks the preferred date only, so the new checks decide.
       // The target-aware check decides first (Codex P2): the legacy match reads the date only, so another booking that day
       // cancelled or made never closes this one. Legacy evidence fills in only what the new checks cannot tell.
-      const progress = requestProgress(r, records, { purchases: viewer.plans, bookings: viewer.bookings });
+      const progress = requestProgress(r, records, { purchases: money, bookings: viewer.bookings });
       if (progress.state !== "UNKNOWN") { result.set(r.id, progress); continue; }
       // A time named is the target-aware check's alone: the legacy match cannot tell 15:00 from 18:00.
       const done = requestIntents(r).length > 1 || requestOtherDates(r.summary, r.preferredDate, r.createdAt).length || requestTimes(r.summary).size

@@ -28,13 +28,14 @@ export function requestState(r:{status:string;revision:number;statusByName:strin
   requestHistory:requestHistoryLines(r.history),...(r.createdAt?{requestCreatedAt:r.createdAt.toISOString()}:{})};
 }
 export async function describeCustomerRequests(storeId:string,viewer:{plans:boolean;
+ /** Purchases and refunds with their amounts: transaction read access (Codex P1); defaults to `plans`. */ money?:boolean;
  /** M3: the module whose records are checked (every module; steamfoot by default). */ module?:import("@/server/services/store-customer-request-progress").RequestProgressModule},rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'|'requestOutcome'|'requestRestoreTo'|'requestEvidence'>>){
  const list=rows.filter(n=>n.kind==='REQUEST'&&n.customerName.startsWith('request:'));
  if(!list.length)return;
  const requests=await prisma.storeCustomerRequest.findMany({where:{storeId,id:{in:list.map(n=>n.customerName.slice(8))}},select:{id:true,customerId:true,displayName:true,category:true,summary:true,preferredDate:true,people:true,status:true,statusByName:true,statusChangedAt:true,revision:true,history:true,createdAt:true}});
  const byId=new Map(requests.map(r=>[r.id,r]));
  // 建議結案 (M3, every module): read-only, fail-closed; a hint never closes anything.
- const progress=await import("@/server/services/store-customer-request-progress").then(async m=>{const map=await m.customerRequestProgress(storeId,viewer.module??'steamfoot',requests,{plans:viewer.plans});return new Map([...map].map(([id,p])=>[id,m.progressHint(p)]));}).catch(()=>new Map<string,string|null>());
+ const progress=await import("@/server/services/store-customer-request-progress").then(async m=>{const map=await m.customerRequestProgress(storeId,viewer.module??'steamfoot',requests,{plans:viewer.plans,money:viewer.money??viewer.plans});return new Map([...map].map(([id,p])=>[id,m.progressHint(p)]));}).catch(()=>new Map<string,string|null>());
  for(const n of list){
   const r=byId.get(n.customerName.slice(8));
   if(!r){n.customerName='顧客需求（已移除）';n.targetId=null;continue;}
