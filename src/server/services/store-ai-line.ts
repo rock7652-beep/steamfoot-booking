@@ -11,7 +11,7 @@ import { FEATURES } from "@/lib/feature-flags";
 import { readStoreAiModule, resolveStoreAiLineMember, storeAiModuleServing } from "./store-ai-module";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
+import { isAiButlerOnDuty, storeAiModuleSettings, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
 import type { BrandAiEnv } from "./brand-ai-provider";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { aiOperatingPolicy } from "./ai-operating-policy";
@@ -24,9 +24,10 @@ import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
 import { actionsAfter, recentStoreActionsForCustomer, storeActionSources } from "./store-ai-store-actions";
+import { customerRequestProgress, progressActionLines, type RequestProgress } from "./store-customer-request-progress";
 import { addHeld, conversationContextSources, HELD_RETENTION_MS, keepHeld, minutesSinceSupportEnded, quotedMessageSource,
   type HeldMessage } from "./store-ai-conversation-context";
-import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
+import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, linkCustomerRequestsToMember, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
 const STATE_TTL_MS = 30 * 60_000;
@@ -274,6 +275,9 @@ export async function handleStoreAiLineText(input: {
   // Any customer can leave a need for the store (event sign-up, special request, refund, complaint…):
   // recorded as a reminder item; the AI keeps serving. Different needs stay separate items.
   const requester = { requesterKey: scopeKey, member: customer ? { customerId: customer.id, userId: customer.userId, name: customer.name } : null };
+  // M3: needs this same LINE identity left before it was a verified member are now that member's (the store can check
+  // them against the member's records). Same requester only; never by phone or name. Best effort.
+  if (customer) await linkCustomerRequestsToMember(storeId, scopeKey, customer.id, database).catch(() => undefined);
   const openRequests = await listOpenCustomerRequests(storeId, scopeKey, database).catch(() => []);
   // Human-AI Context Sharing (H): what the store executed in the system for this verified member, and needs the
   // store closed recently. Read-only from existing records; fail-closed (nothing shown) on any error.
@@ -281,6 +285,13 @@ export async function handleStoreAiLineText(input: {
   const storeActions = customer
     ? await recentStoreActionsForCustomer({ storeId, customerId: customer.id, database }).catch(() => [])
     : [];
+  // M3: what the store's own records show for each open request (booking, cancellation, purchase, refund), within what
+  // this store lets the AI read for the member. Fail-closed: nothing on error.
+  const caps = storeAiModuleSettings(settings, aiModule).capabilities;
+  const requestProgress = customer && openRequests.length
+    ? await customerRequestProgress(storeId, aiModule, openRequests.map((r) => ({ ...r, customerId: customer.id, status: r.status })),
+      { plans: caps.own_entitlements !== false, bookings: caps.own_bookings !== false }, database).catch(() => new Map<string, RequestProgress>())
+    : new Map<string, RequestProgress>();
   // Context awareness (AI Core): reliable facts (a quote of the AI's own reply, a support case staff just ended) apart from
   // clues (a quote of another message, messages kept while a person held the conversation, back-office actions).
   // Each read fails closed: on any error that item is simply not told.
@@ -322,8 +333,8 @@ export async function handleStoreAiLineText(input: {
   contextSources.push(...[
     ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
       text: describeCustomerRequestsWithActions(openRequests, doneRequests,
-        (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text)) }] : []),
-    ...storeActionSources(storeActions),
+        (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text), requestProgress) }] : []),
+    ...storeActionSources(storeActions, progressActionLines(requestProgress.values())),
     ...lineGuidanceSources(guidance, text),
     ...pendingQuestionSources(input.pendingQuestion),
   ]);

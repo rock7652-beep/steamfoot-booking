@@ -389,6 +389,16 @@ it.skipIf(!enabled)("closing: 已處理 or 無需處理 without a reason, 復原
   expect(sunItem.requestEvidence).toMatch(/^系統紀錄 .+ 已執行：方案「3堂」使用期限由 2026-12-31 調整為 2027-01-31。如確認已滿足需求，可標為已處理。$/);
   // A hint never closes anything.
   expect(sunItem.requestStatus).toBe("PENDING");
+  // A purchase hint shows the sale's amount: only with transaction read access, not wallet read alone (Codex P1).
+  const buy = await relay("U-sun-buy", "購買3堂 NT$3,000", { customerId: "cust-sun", userId: null, name: "孫雅亭" });
+  if (!buy.requestRecorded) throw Error("not recorded");
+  await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-sun", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE",
+    amount: 3000, createdAt: new Date(Date.now() + 1_000) } as never });
+  denied.add("transaction.read");
+  try { expect((await reminderItem(buy.requestId)).item?.requestEvidence).toBeNull(); } finally { denied.clear(); }
+  expect((await reminderItem(buy.requestId)).item?.requestEvidence).toMatch(/NT\$3,000/);
+  await prisma.storeCustomerRequest.update({ where: { id: buy.requestId }, data: { status: "DONE" } });
+  await prisma.transaction.deleteMany({ where: { customerId: "cust-sun" } });
   // Ada Lin says she has paid: nothing the system executed proves it, so no hint and no payment state.
   expect((await reminderItem(ada.requestId)).item?.requestEvidence).toBeNull();
   const before = { tx: await prisma.transaction.count(), wallets: await prisma.customerPlanWallet.findMany(), bookings: await prisma.booking.count() };

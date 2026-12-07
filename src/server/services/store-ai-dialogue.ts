@@ -26,11 +26,17 @@ const answerSchema = z.object({
 
 /** Context source holding the store's executed actions for this member (Human-AI Context Sharing, H). */
 export const STORE_ACTIONS_SOURCE_ID = "store-actions";
+/** The label of the store-actions reference line naming the store's classes and services (not an executed operation). */
+export const SERVICE_CATALOG_LABEL = "服務項目";
+/** A completed reschedule's original and new slot (store-customer-request-progress): backs only 「改期」. */
+export const RESCHEDULE_MOVE_LABEL = "預約改期（原時段）";
 // Which claimed operations each recorded store action can back (Codex P1): a plan-expiry change never backs
 // 「已幫您取消」. The labels are the ones written by describeStoreActions.
 const STORE_ACTION_CLAIMS: Record<string, readonly string[]> = {
   "方案期限調整": ["延後", "延期", "處理完成"], "方案結束": ["處理完成"], "建立預約": ["預約", "安排", "處理完成"],
   "取消預約": ["取消", "處理完成"], "記為未到": [],
+  // M3: records the store made for an open request (store-customer-request-progress).
+  "預約改期": ["改期", "安排", "預約", "處理完成"], [RESCHEDULE_MOVE_LABEL]: ["改期"], "退款紀錄": ["退款", "處理完成"], "購買紀錄": [],
 };
 const CLAIM_VERB = /預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成/g;
 type RecordedRequest = { summary: string; open: boolean };
@@ -71,7 +77,19 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
  * this turn's tool results (`executed:true` only) or the store's executed actions in the system records (H).
  * Another operation's success never backs it.
  */
-type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string> };
+/** `people`: the head count the evidence names (null: not stated, as in tool results, and then not compared). */
+type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>; amounts: Set<number>; people: Set<number> | null;
+  /** The classes or services the evidence names (「臉部護理」), and those it states are not done (（未安排「肩頸按摩」）（未取消…）). */
+  services: Set<string>; unbooked: Set<string>;
+  /** A completed move's original and new slot, in order: a claim naming both must keep its direction and pairs. */
+  move?: { from: Slots; to: Slots } };
+type Slots = { dates: Set<string>; times: Set<string> };
+/** The quoted names in a store-action detail: those it concerns, and those after 未安排／未取消 (not done). */
+function servicesIn(detail: string) {
+  const at = detail.search(/（未(?:安排|取消)/), quoted = (t: string) => new Set([...t.matchAll(/「([^」]+)」/g)].map((m) => m[1]));
+  return at < 0 ? { services: quoted(detail), unbooked: new Set<string>() } : { services: quoted(detail.slice(0, at)), unbooked: quoted(detail.slice(at)) };
+}
+const CN_COUNT: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 /** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
 function targetsIn(text: string) {
   const dates = new Set<string>();
@@ -87,7 +105,15 @@ function targetsIn(text: string) {
   for (const m of text.matchAll(/(上午|早上|中午|下午|晚上|傍晚)?(\d{1,2})點(?:(\d{1,2})分|(半))?/g)) {
     times.add(`${hour(m[1], m[2])}:${m[3] ? m[3].padStart(2, "0") : m[4] ? "30" : "00"}`);
   }
-  return { dates, times };
+  // Amounts (a refund claim must name the refunded amount, Codex P2).
+  const amounts = new Set<number>();
+  for (const m of text.matchAll(/(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g)) amounts.add(Number((m[1] ?? m[2]).replace(/,/g, "")));
+  // Head counts (「2位」「兩位」「3 人」): a booking for more people than were booked is not backed (Codex P2).
+  const people = new Set<number>();
+  // A count right after a time is its own (「15:00兩位」, Codex P2): the time ends before it.
+  const spaced = text.replace(/(\d{1,2}[:：]\d{2})(?=[一兩二三四五六七八九十])/g, "$1 ");
+  for (const m of spaced.matchAll(/(?<![\d:：/\-一兩二三四五六七八九十])(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)(?!次)/g)) people.add(CN_COUNT[m[1]] ?? Number(m[1]));
+  return { dates, times, amounts, people };
 }
 // The operations each executed tool result backs; a no-show is not a cancellation, and a makeup booking's no-show
 // issues no new makeup credit.
@@ -103,7 +129,7 @@ const TOOL_CLAIMS: Record<string, (r: Record<string, unknown>) => readonly strin
     : r.action === "NO_SHOW_MAKEUP" && r.makeupBooking !== true ? ["扣除", "扣堂", "登記", "發放", "發送", "處理完成"]
     : r.action === "NO_SHOW" || r.action === "NO_SHOW_MAKEUP" ? ["扣除", "扣堂", "登記", "處理完成"] : [],
 };
-function actionEvidence(sources: { id: string; title?: string; text: string }[]): ActionEvidence[] {
+function actionEvidence(sources: { id: string; title?: string; text: string }[], catalog: string[] = []): ActionEvidence[] {
   const evidence: ActionEvidence[] = [];
   for (const source of sources) {
     const claims = source.title ? TOOL_CLAIMS[source.title] : undefined;
@@ -112,26 +138,53 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
     try { r = JSON.parse(source.text); } catch { continue; }
     if (!r || r.executed !== true) continue;
     const at = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : {});
-    const { dates, times } = targetsIn([r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time]
+    const targets = targetsIn([r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time]
       .filter((v) => typeof v === "string").join(" "));
-    evidence.push({ verbs: claims(r), dates, times });
+    evidence.push({ verbs: claims(r), ...targets, people: null, services: new Set(), unbooked: new Set() });
   }
   // The store's executed actions (H), one line each: 「- time｜系統已執行｜label｜text」.
   const records = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
   for (const line of records.split("\n")) {
     const [, , label, detail] = line.split("｜");
+    if (label === SERVICE_CATALOG_LABEL) { catalog.push(...servicesIn(detail ?? "").services); continue; }
     const verbs = label ? STORE_ACTION_CLAIMS[label] : undefined;
-    if (verbs?.length) evidence.push({ verbs, ...targetsIn(detail ?? "") });
+    if (!verbs?.length) continue;
+    const t = targetsIn(detail ?? "");
+    // 「原 12/10 14:00 改到 12/12 16:00…」: the origin before 改到, the destination after it.
+    const [before, afterMove] = (detail ?? "").split("改到");
+    const move = label === RESCHEDULE_MOVE_LABEL && afterMove !== undefined ? { from: targetsIn(before), to: targetsIn(afterMove) } : undefined;
+    evidence.push({ verbs, ...t, people: t.people.size ? t.people : null, ...servicesIn(detail ?? ""), move });
   }
   return evidence;
+}
+/**
+ * The names the text names on their own (Codex P2): a name counts where it appears outside every longer name's
+ * occurrence, so 「空中瑜伽」 alone is not also 「瑜伽」, while 「瑜伽和空中瑜伽」 names both.
+ */
+export function namesInText(text: string, names: string[]): string[] {
+  return [...new Set(standaloneNames(text, names).map((a) => a.n))];
+}
+/** Each standalone occurrence with its position (Codex P2): 「瑜伽」 in 「空中瑜伽和兩筆瑜伽」 is at its own mention. */
+function standaloneNames(text: string, names: string[]) {
+  const spans = names.flatMap((n) => n ? [...text.matchAll(new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))]
+    .map((m) => ({ n, from: m.index ?? 0, to: (m.index ?? 0) + n.length })) : []);
+  return spans.filter((a) => !spans.some((b) => b.n.length > a.n.length && b.from <= a.from && a.to <= b.to));
 }
 /**
  * Every completed operation the text claims has evidence of its own kind; when the claim's clause names a date or
  * time, the same evidence must concern it. A clause without a date or time is matched by kind only.
  */
 function claimsBackedByEvidence(text: string, sources: { id: string; title?: string; text: string }[]) {
-  const evidence = actionEvidence(sources);
-  for (const clause of text.split(/(?<=[。！？!?\n，,；;])/)) {
+  const catalog: string[] = [];
+  const evidence = actionEvidence(sources, catalog);
+  // Every class or service the evidence or the store's list names, booked or not: a claim naming one is matched by it
+  // (Codex P2), so a service no executed record names is never backed.
+  // Longest first (Codex P2): a service inside a package name (「臉部護理」 in 「臉部護理10次課卡」) is never stripped before it.
+  const known = [...new Set([...evidence.flatMap((e) => [...e.services, ...e.unbooked]), ...catalog])].sort((a, b) => b.length - a.length);
+  const clauses = text.split(/(?<=[。！？!?\n，；;]|,(?!\d))/);
+  // Refund records consumed across the reply's claims (Codex P2): one refund never backs two claims naming a refund.
+  const refundPool = [...evidence];
+  for (const [c, clause] of clauses.entries()) {
     const claims = [...clause.matchAll(new RegExp(DONE_CLAIM.source, "g"))];
     for (const [i, match] of claims.entries()) {
       const verb = [...match[0].matchAll(CLAIM_VERB)].at(-1)?.[0];
@@ -147,15 +200,135 @@ function claimsBackedByEvidence(text: string, sources: { id: string; title?: str
       // takes what precedes it (「12/5 14:00 的預約已為您取消」).
       const from = i === 0 ? 0 : match.index ?? 0;
       const to = claims[i + 1]?.index ?? clause.length;
-      const { dates, times } = targetsIn(clause.slice(from, to));
-      const backed = evidence.some((e) => e.verbs.includes(verb)
-        && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t)));
+      const claim = clause.slice(from, to);
+      // The rest of the sentence after the clause's last claim, up to another claim (Codex P2): a count or price after a
+      // comma (「…肩頸按摩，各兩位。」「…，各 NT$3,000。」) still belongs to this claim.
+      let rest = "";
+      // Only within this sentence (Codex P2): a clause already ending it takes nothing from the next.
+      if (i === claims.length - 1 && !/[。！？!?\n]$/.test(clause)) {
+        for (const next of clauses.slice(c + 1)) {
+          if (new RegExp(DONE_CLAIM.source).test(next)) break;
+          rest += next;
+          if (/[。！？!?\n]$/.test(next)) break;
+        }
+      }
+      const { dates, times } = targetsIn(claim), { people } = targetsIn(claim + rest);
+      // Whether one evidence record backs this claim, or the part of it naming one refund.
+      const fits = (e: ActionEvidence, part: string, ppl: Set<number> = people) => {
+        // The longest names only: 「空中瑜伽」 is not also a claim about 「瑜伽」.
+        const named = namesInText(part, known);
+        return e.verbs.includes(verb)
+          && [...dates].every((d) => e.dates.has(d)) && [...times].every((t) => e.times.has(t))
+          // A refund claim's amount must be one the store refunded: a partial refund never backs the full one (Codex P2).
+          && (verb !== "退款" || [...targetsIn(part).amounts].every((a) => e.amounts.has(a)))
+          && (!e.people || [...ppl].every((n) => e.people!.has(n)))
+          // A service not booked never backs a claim, and a service-specific record backs only its own service.
+          && !named.some((n) => e.unbooked.has(n))
+          // A refund recorded without its item never backs a refund naming one (Codex P2).
+          && ((verb !== "退款" && !e.services.size) || named.every((n) => e.services.has(n)))
+          // A package the store's list does not name (「身體10次課卡」, Codex P2) is still a named item: unrecognized, never backed.
+          && (verb !== "退款" || !PACKAGE.test(known.reduce((t, n) => n ? t.split(n).join(" ") : t, part)))
+          && (!e.move || moveKeepsOrder(claim, e.move));
+      };
+      let backed: boolean;
+      if (verb === "退款") {
+        // Each refund the claim names is its own record (Codex P2): 「臉部…NT$6,200 和身體…NT$3,000」 pairs each item with
+        // its own amount, and a count (「兩筆」) needs that many records; one record never backs two refunds.
+        // A shared price after a comma (「…肩頸按摩，各 NT$3,000。」, Codex P2) belongs to this claim: the rest of the sentence,
+        // up to another claim, is read with it.
+        // The whole sentence's part, an amount already named or not (Codex P2): 「…NT$3,000，共兩筆。」 is two refunds.
+        const whole = claim + rest;
+        // A count right after an amount is that refund's own (「臉部護理 NT$1,500 兩筆和肩頸按摩 NT$3,000 一筆」, Codex P2): the
+        // part ends after it, never handing it to the next item.
+        const ends = [...whole.matchAll(AMOUNT)].map((m) => { const end = (m.index ?? 0) + m[0].length;
+          return end + (whole.slice(end).match(/^\s*(?:\d+|[一兩二三四五六七八九十])\s*筆/)?.[0].length ?? 0); });
+        const counted = (part: string, shared = false) => { const c = part.match(shared ? /各\s*(\d+|[一兩二三四五六七八九十])\s*筆/ : /(\d+|[一兩二三四五六七八九十])\s*筆/);
+          return c ? CN_COUNT[c[1]] ?? Number(c[1]) : null; };
+        // A count said once for every item (「臉部護理和肩頸按摩，各兩筆」, Codex P2) is each item's unless it states its own.
+        const sharedCount = counted(whole, true);
+        const count = (part: string) => counted(part) ?? sharedCount ?? 1;
+        // Each amount's own part and its own count (「兩筆臉部護理各 NT$1,500 和一筆肩頸按摩 NT$3,000」 is three refunds).
+        const parts = (ends.length > 1 ? ends.map((end, k) => whole.slice(k ? ends[k - 1] : 0, k === ends.length - 1 ? whole.length : end)) : [whole])
+          .flatMap((part) => {
+            // Several items sharing one stated price (「臉部護理和肩頸按摩，各 NT$3,000」, Codex P2): each item its own refund at
+            // that price, as many as its own count (「兩筆臉部護理和一筆肩頸按摩」 is three).
+            const price = [...part.matchAll(AMOUNT)].map((m) => m[0]).join(" ");
+            // The first standalone mention of each item: a shorter name inside a longer one is not its mention.
+            // A count right after a name is that item's own (「臉部護理兩筆和肩頸按摩一筆」, Codex P2); else it precedes it.
+            const AFTER = /^\s*(\d+|[一兩二三四五六七八九十])\s*筆/;
+            // An item named again with its own count is another refund (「一筆晨間瑜伽和一筆晨間瑜伽」, Codex P2); a mention
+            // again without one is the same refund.
+            const items = standaloneNames(part, known).sort((a, b) => a.from - b.from).map((a) => ({ n: a.n, at: a.from }))
+              .filter(({ n, at }, k, all) => {
+                const prev = all.slice(0, k).reverse().find((b) => b.n === n);
+                if (!prev) return true;
+                const gap = part.slice(all[k - 1].at + all[k - 1].n.length, at);
+                return /(\d+|[一兩二三四五六七八九十])\s*筆/.test(gap) || AFTER.test(part.slice(at + n.length));
+              });
+            const postfix = items.some(({ n, at }) => AFTER.test(part.slice(at + n.length)));
+            if (items.length > 1) return items.flatMap(({ n, at }, k) => {
+              const direct = postfix ? part.slice(at + n.length).match(AFTER) : null;
+              const qty = postfix ? (direct ? CN_COUNT[direct[1]] ?? Number(direct[1]) : sharedCount ?? 1)
+                : count(part.slice(k ? items[k - 1].at + items[k - 1].n.length : 0, at + n.length));
+              return Array.from({ length: qty }, () => `${n} ${price}`);
+            });
+            return Array.from({ length: count(part) }, () => part);
+          });
+        // A claim naming an amount or item is a specific refund and consumes its record; a bare 「已完成退款」 restates.
+        // An explicit count (「兩筆」) is specific too (Codex P2).
+        const pool = new RegExp(AMOUNT.source).test(whole) || namesInText(whole, known).length || /(\d+|[一兩二三四五六七八九十])\s*筆/.test(whole)
+          ? refundPool : [...evidence];
+        // Every item as written (Codex P2): 「臉部護理10次課卡」 is a package, not the service 臉部護理, even when split per item.
+        // A total stated for them all (「…，共三筆」, Codex P2) is exactly the refunds the claim names.
+        const total = whole.match(/共\s*(\d+|[一兩二三四五六七八九十])\s*筆/);
+        backed = !PACKAGE.test(known.reduce((t, n) => n ? t.split(n).join(" ") : t, whole))
+          && (!total || (CN_COUNT[total[1]] ?? Number(total[1])) === parts.length) && parts.every((part) => { const k = pool.findIndex((e) => fits(e, part)); return k >= 0 && !!pool.splice(k, 1).length; });
+      } else {
+        backed = evidence.some((e) => fits(e, claim));
+        // Several services in one confirmation (「已為您預約12/10 15:00臉部護理和肩頸按摩」, Codex P2): each its own record at
+        // the claimed slot, with its own head count (or one said for each); a total after them is the records' sum.
+        const items = [...new Map(standaloneNames(claim, known).sort((a, b) => b.from - a.from).map((a) => [a.n, { n: a.n, at: a.from }])).values()]
+          .sort((a, b) => a.at - b.at);
+        if (!backed && items.length > 1) {
+          const all = claim + rest;
+          // A count right after a name is that service's own (「臉部護理兩位和肩頸按摩一位」, Codex P2); else it precedes it.
+          const HEAD = /^\s*(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)(?!次)/;
+          const postfix = items.some(({ n, at }) => HEAD.test(all.slice(at + n.length)));
+          const last = items[items.length - 1], lastEnd = last.at + last.n.length;
+          const tail = postfix ? all.slice(lastEnd).replace(HEAD, "") : all.slice(lastEnd);
+          const shared = targetsIn(tail).people, eachShared = /各/.test(tail);
+          const pool = [...evidence], chosen: ActionEvidence[] = [];
+          backed = items.every(({ n, at }, k) => {
+            const direct = postfix ? all.slice(at + n.length).match(HEAD) : null;
+            const own = postfix ? new Set(direct ? [CN_COUNT[direct[1]] ?? Number(direct[1])] : [])
+              : targetsIn(claim.slice(k ? items[k - 1].at + items[k - 1].n.length : 0, at + n.length)).people;
+            const k2 = pool.findIndex((e) => fits(e, n, own.size ? own : eachShared ? shared : new Set()));
+            if (k2 < 0) return false;
+            chosen.push(...pool.splice(k2, 1));
+            return true;
+          }) && (eachShared || !shared.size || [...shared].every((t) => chosen.reduce((sum, e) => sum + (e.people ? Math.max(...e.people) : NaN), 0) === t));
+        }
+      }
       if (!backed) return false;
     }
   }
   return true;
 }
 
+/**
+ * A move claim names its origin before 「到／至」 and its destination after (Codex P2): 「改期到12/10 14:00」 never stands for
+ * a move away from it, and a slot's date and time are never borrowed from the other side.
+ */
+function moveKeepsOrder(claim: string, move: { from: Slots; to: Slots }) {
+  const at = claim.search(/[到至]/);
+  if (at < 0) return true;
+  const within = (part: string, side: Slots) => { const t = targetsIn(part); return [...t.dates].every((d) => side.dates.has(d)) && [...t.times].every((x) => side.times.has(x)); };
+  return within(claim.slice(0, at), move.from) && within(claim.slice(at + 1), move.to);
+}
+
+// A package or plan named in a refund claim (「身體10次課卡」「年度方案」「臉部療程」).
+// A payment card (「原信用卡」) is not one: only a session card, a plan, a course or a package.
+const PACKAGE = /\d+\s*(?:次|堂)[\p{Script=Han}]{0,4}?(?:卡|券)|(?:課|會員|儲值|點數|療程|護理|體驗|堂數|次數)卡|方案|療程|套票|票券|課程/u;
 const AMOUNT = /(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g;
 // The whole link as written, Unicode included (a Unicode hostname is still a link that must be approved).
 const URL = /https?:\/\/[^\s)）」』]+/g;
@@ -186,7 +359,9 @@ const PHONE = /(?<![\d+])(?:\+?886[-\s]?|0)\d(?:[-\s]?\d){7,9}(?!\d)/g;
 const EMAIL = /[\w.+-]+@[\w-]+\.[\w.-]+/g;
 // Claims that a store operation already happened (the trial never executes any).
 // Only a negation of this very claim: a contrast after it (「不是候補而是已為您預約」) makes the claim affirmative (Codex P2).
-const DONE_DISCLAIMER = /(?:不代表|不等於|並不代表|並非|不是|未必)(?:(?![而但卻反是])[^。！？!?，,；;]){0,10}$/;
+// Also a record not seen or not confirmed (M3 real-model cases): 「沒有看到已完成預約的紀錄」「系統尚未顯示已完成預約」
+// 「還不能確認該時段已預約成功」.
+const DONE_DISCLAIMER = /(?:不代表|不等於|並不代表|並非|不是|未必|(?:沒有|尚未|未|沒)(?:看到|顯示|查到|找到|記錄)|(?:不能|無法|未能|沒辦法)確認)(?:(?![而但卻反是])[^。！？!?，,；;]){0,10}$/;
 const DONE_CLAIM = new RegExp([
   // 「已為您預約」「已經幫你取消」
   String.raw`已(?:經)?(?:為|幫|替)?[您你]?(?:成功|完成)?(?:預約|取消|請假|改期|延後|延期|發放|發送|扣除|扣堂|退款|登記|安排|處理完成)`,
@@ -440,10 +615,12 @@ export function parseStoreDialogue(
   // Action-level evidence: each "done" claim is backed by an executed result of the same kind and target, from this
   // turn's tools or the store's executed actions (H). Another operation's success never backs it, and a manager
   // notice is not store work ("已通知門市" is not a DONE_CLAIM and never backs one).
-  if (DONE_CLAIM.test(text) && !claimsBackedByEvidence(text, sources)) throw Error("OPERATION_CLAIM");
+  // 「是否已…」 asks, it claims nothing (M3 real-model case): 「無法確認門市是否已替你安排」「未顯示門市是否已通知您」.
+  const claimed = text.replace(/是否(?:已經|已)/g, "是否");
+  if (DONE_CLAIM.test(claimed) && !claimsBackedByEvidence(claimed, sources)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
-  if (!relayed && RELAY_CLAIM.test(text) && !refersToRecordedRequest(text, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
+  if (!relayed && RELAY_CLAIM.test(claimed) && !refersToRecordedRequest(claimed, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
   if (!relayed && promisesRelay(text) && !refersToRecordedRequest(text, FUTURE_RELAY, recorded)) throw Error("RELAY_PROMISED_WITHOUT_TOOL");
   // No tool confirms payments: the AI never says money was received or a payment went through (C: payment screenshots).
   if (claimsPaymentConfirmed(text)) throw Error("OPERATION_CLAIM");

@@ -104,10 +104,11 @@ export function describeStoreActions(facts: StoreActionFact[]) {
   return facts.map((f) => `- ${formatTWDateTime(f.at)}｜系統已執行｜${STORE_ACTION_LABELS[f.kind]}｜${f.text}`).join("\n");
 }
 
-export function storeActionSources(facts: StoreActionFact[]) {
-  if (!facts.length) return [];
+/** `requestLines`: M3 records the store made for this member's open requests (progressActionLines), same line shape. */
+export function storeActionSources(facts: StoreActionFact[], requestLines: string[] = []) {
+  if (!facts.length && !requestLines.length) return [];
   return [{ id: STORE_ACTIONS_SOURCE_ID, title: "門市近期為這位會員處理的事項",
-    text: `以下是系統紀錄中門市人員近 ${STORE_ACTION_WINDOW_DAYS} 天已為這位會員執行的操作（系統已執行）。這是門市對這位顧客的個別處理，不是全店規則，不要推論到其他顧客或當成門市政策：\n${describeStoreActions(facts)}` }];
+    text: `以下是系統紀錄中門市人員近 ${STORE_ACTION_WINDOW_DAYS} 天已為這位會員執行的操作（系統已執行）。這是門市對這位顧客的個別處理，不是全店規則，不要推論到其他顧客或當成門市政策：\n${[describeStoreActions(facts), ...requestLines].filter(Boolean).join("\n")}` }];
 }
 
 /** Store actions after a request was created, shown with that request (relation is judged by the AI, not assumed). */

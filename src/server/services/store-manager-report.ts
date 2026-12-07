@@ -31,7 +31,9 @@ const SLOT_TIMES_SHOWN = 8;
 
 export type DayKind = "open" | "closed" | "training" | "special" | "unknown";
 export type ReportRequestItem = { name: string; summary: string; status: "PENDING" | "IN_PROGRESS"; stale: boolean;
-  category?: CustomerRequestCategory | string; preferredDate?: string | null; customerId?: string | null; since?: string };
+  category?: CustomerRequestCategory | string; preferredDate?: string | null; customerId?: string | null; since?: string;
+  /** M3: what the store's own records already show (DONE or PARTIAL). `money`: the text is a purchase or refund (payments view only). */
+  progress?: { state: "DONE" | "PARTIAL"; text: string; money: boolean } };
 /** A customer whose last AI turn was not answered: who, and what they were after (from the tools the turn used; the log
  * keeps no message text). need is a fixed code, worded by unresolvedNeed. */
 export type ReportUnresolvedItem = { name: string | null; need: UnresolvedNeed; since?: string };
@@ -220,7 +222,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     console.error("[StoreManagerReport] read failed", { storeId, part, error: error instanceof Error ? error.message : "Unknown error" });
     return null;
   });
-  type RequestRow = { displayName: string | null; summary: string; status: string; createdAt: Date; category: string; preferredDate: string | null; customerId: string | null };
+  type RequestRow = { id: string; displayName: string | null; summary: string; status: string; createdAt: Date; category: string; preferredDate: string | null;
+    customerId: string | null; people: number | null; history: unknown };
   const dates = { today, yesterday, now };
   const [metrics, openRequests, closedYesterday, ai, completedRows, unresolved, gapRows] = await Promise.all([
     reportModule === "course"
@@ -237,7 +240,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       // 近 24 小時新增 counts every request received in the window, including ones already closed (Codex P2).
       database.storeCustomerRequest.count({ where: { storeId, createdAt: { gte: staleBefore }, category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } } }),
       ...(["PENDING", "IN_PROGRESS"] as const).map((status) => database.storeCustomerRequest.findMany({ where: { storeId, status, category: { not: MEMBER_LOGIN_REVIEW_CATEGORY } },
-        select: { displayName: true, summary: true, status: true, createdAt: true, category: true, preferredDate: true, customerId: true },
+        select: { id: true, displayName: true, summary: true, status: true, createdAt: true, category: true, preferredDate: true, customerId: true, people: true, history: true },
         orderBy: { createdAt: "asc" }, take: LIST_FULL })),
     ]) as Promise<[number, number, number, number, RequestRow[], RequestRow[]]>),
     // Every request closed yesterday, split by the outcome of its latest closing (as customerRequestOutcome reads it:
@@ -300,6 +303,9 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const isStale = (r: { createdAt: Date }) => r.createdAt.getTime() < staleBefore.getTime();
   const [pending, inProgress, stale, created, pendingRows, inProgressRows] = openRequests ?? [0, 0, 0, 0, [], []];
   const requestRows = [...pendingRows, ...inProgressRows];
+  // M3 結案減法: listed requests the store's own records already fulfil (or partly), read-only and fail-closed.
+  const progress = requestRows.length ? await safe("request-progress", () => import("./store-customer-request-progress")
+    .then((m) => m.customerRequestProgress(storeId, reportModule, requestRows, { plans: true }, database, now))) ?? new Map() : new Map();
   const dismissed = num(closedYesterday?.dismissed);
   const names = (unresolved ?? []).map((u) => u.name).filter((n): n is string => !!n);
   // A gap is checked against the store's own data before it is reported (優先從既有後台尋找答案): built only when there is
@@ -316,7 +322,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       open: openRequests ? pending + inProgress : null, stale, pending, inProgress, created,
       closedYesterday: { handled: num(closedYesterday?.total) - dismissed, dismissed },
       items: requestRows.map((r) => ({ name: r.displayName ?? "LINE 顧客", summary: r.summary, status: r.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING",
-        stale: isStale(r), category: r.category, preferredDate: r.preferredDate, customerId: r.customerId, since: r.createdAt.toISOString() })),
+        stale: isStale(r), category: r.category, preferredDate: r.preferredDate, customerId: r.customerId, since: r.createdAt.toISOString(),
+        ...reportProgress(progress.get(r.id)) })),
     },
     expiringPlans: metrics.expiringPlans,
     ai: ai && completedRows ? { turns: num(ai.turns), answered: num(ai.answered), undelivered: num(ai.undelivered), images: num(ai.images), completed,
@@ -329,6 +336,14 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   };
   report.attention = attentionItems(report);
   return report;
+}
+
+type ProgressLike = { state: string; text: string | null; intent?: string; parts?: ProgressLike[] };
+/** Whether a progress text carries purchase or refund details: any of its parts may (Codex P1), not only the first intent. */
+const touchesMoney = (p: ProgressLike): boolean => p.intent === "PURCHASE" || p.intent === "REFUND" || !!p.parts?.some(touchesMoney);
+export function reportProgress(p: ProgressLike | undefined): Pick<ReportRequestItem, "progress"> {
+  if (!p?.text || (p.state !== "DONE" && p.state !== "PARTIAL")) return {};
+  return { progress: { state: p.state, text: p.text, money: touchesMoney(p) } };
 }
 
 /** Fact-check fallbacks or failed lookups in one day worth a line (a single one is noise, already logged). */
@@ -510,10 +525,14 @@ function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolea
       const payment = samePayment(q);
       if (payment) merged.add(payment);
       const health = HEALTH_TERMS.test(q.summary);
+      // M3: the store's records already show it done (or partly): a closing to confirm, not a task to start.
+      const shown = q.progress && (!q.progress.money || view.payments) ? q.progress : null;
+      const done = shown?.state === "DONE";
       items.push({ label: "顧客需求",
-        line: `・${oneLine(q.name)}｜${health ? HEALTH_SUMMARY : oneLine(q.summary)}${q.status === "IN_PROGRESS" ? "（處理中）" : ""}${q.stale ? STALE : ""}`,
-        next: payment ? `核對 ${money(payment.amount)} 入帳並確認收款，再回覆顧客` : health ? "至後台查看需求內容後回覆顧客" : requestNextStep(q),
-        stale: q.stale, urgency: q.category === "REFUND_OR_COMPLAINT" ? 1 : q.status === "IN_PROGRESS" ? 5 : 3, since: time(q.since) });
+        line: `・${oneLine(q.name)}｜${health ? HEALTH_SUMMARY : oneLine(q.summary)}${q.status === "IN_PROGRESS" ? "（處理中）" : ""}${q.stale && !done ? STALE : ""}${done ? "（系統已有處理紀錄）" : ""}`,
+        next: done ? `系統紀錄：${shown!.text}；確認無誤後在提醒中心結案` : shown ? `已部分完成：${shown.text}；確認其餘後回覆顧客`
+          : payment ? `核對 ${money(payment.amount)} 入帳並確認收款，再回覆顧客` : health ? "至後台查看需求內容後回覆顧客" : requestNextStep(q),
+        stale: q.stale && !done, urgency: done ? 8 : q.category === "REFUND_OR_COMPLAINT" ? 1 : q.status === "IN_PROGRESS" ? 5 : 3, since: time(q.since) });
     }
     more("顧客需求", r.requests.open - listed.length);
   }
@@ -631,7 +650,8 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
     const q = r.requests;
     const closed = q.closedYesterday ?? { handled: 0, dismissed: 0 };
     const closedTotal = closed.handled + closed.dismissed;
-    const stats = [`待處理 ${q.open}${q.inProgress ? `（處理中 ${q.inProgress}）` : ""}`, ...(q.created ? [`近 24 小時新增 ${q.created}`] : []),
+    const closable = (q.items ?? []).filter((i) => i.progress?.state === "DONE" && (!i.progress.money || view.payments)).length;
+    const stats = [`待處理 ${q.open}${q.inProgress ? `（處理中 ${q.inProgress}）` : ""}`, ...(closable ? [`系統已有處理紀錄 ${closable}`] : []), ...(q.created ? [`近 24 小時新增 ${q.created}`] : []),
       ...(q.stale ? [`超過 ${STALE_REQUEST_HOURS} 小時 ${q.stale}`] : []), ...(closedTotal ? [`昨日結案 ${closedTotal}`] : [])];
     if (q.open || closedTotal || q.created) todo.push(`顧客需求：${stats.join("｜")}`);
   }

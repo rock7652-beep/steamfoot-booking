@@ -49,6 +49,8 @@ export function customerRequestNeedKey(category: string, summary: string, prefer
 export type OpenCustomerRequest = {
   id: string; category: CustomerRequestCategory; summary: string; preferredDate: string | null; people: number | null;
   status: Exclude<CustomerRequestStatus, "DONE">; createdAt: Date;
+  /** Earlier versions of the need (M3: a revision restates it, so progress counts from then, Codex P2). */
+  history?: unknown;
 };
 
 /**
@@ -59,10 +61,22 @@ export async function listOpenCustomerRequests(
   storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<OpenCustomerRequest[]> {
   return database.$queryRaw<OpenCustomerRequest[]>`
-    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt"
+    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt", r.history
     FROM public."StoreCustomerRequest" r
     WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND r.status<>'DONE'
     ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
+}
+
+/**
+ * M3: open needs this requester (one LINE identity in this store) recorded before being a verified member become that
+ * member's. Only requests with no member yet; a closed request or one already linked is never changed.
+ */
+export async function linkCustomerRequestsToMember(storeId: string, requesterKey: string, customerId: string,
+  database: Pick<typeof prisma, "storeCustomerRequest"> = prisma) {
+  const { count } = await database.storeCustomerRequest.updateMany({
+    where: { storeId, requesterKey, customerId: null, status: { not: "DONE" } }, data: { customerId },
+  });
+  return count;
 }
 
 /** Requests the store completed recently, shown to the AI as 「需求已結案」 (Human-AI Context Sharing, H). */
@@ -89,13 +103,16 @@ export async function listRecentlyDoneCustomerRequests(
  */
 export function describeCustomerRequestsWithActions(
   open: OpenCustomerRequest[], done: RecentlyDoneCustomerRequest[], actionsAfter: (createdAt: Date) => string[],
+  /** M3: what this member's own records show for each open request (store-customer-request-progress). */
+  progress: ReadonlyMap<string, { state: string; text: string | null }> = new Map(),
 ) {
   const lines = [
     ...open.map((r) => {
       const after = actionsAfter(r.createdAt);
       return `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}｜需求狀態：門市${CUSTOMER_REQUEST_STATUSES[r.status] ?? "待處理"}（尚未結案）`
         + `${r.preferredDate ? `｜希望日期 ${r.preferredDate}` : ""}${r.people ? `｜${r.people} 位` : ""}`
-        + (after.length ? `\n  需求建立後，系統紀錄門市已執行（是否與此需求有關，請依操作類型、時間與內容判斷；不代表需求已結案）：${after.join("；")}` : "");
+        + (after.length ? `\n  需求建立後，系統紀錄門市已執行（是否與此需求有關，請依操作類型、時間與內容判斷；不代表需求已結案）：${after.join("；")}` : "")
+        + progressLine(progress.get(r.id));
     }),
     // 結案 is the store's record, not a message to the customer: the AI never says the store told them, and a
     // 無需處理 closing is never described as done for the customer. A new need or an objection is a new request.
@@ -105,6 +122,19 @@ export function describeCustomerRequestsWithActions(
   return lines.join("\n");
 }
 
+
+/**
+ * M3: the system's view of one open request, for the AI. Done or partly done is something the store executed (the AI
+ * may tell the customer that result and does not relay the same need again); none means the store is still on it.
+ * Never a closing, never "the store told the customer".
+ */
+function progressLine(p: { state: string; text: string | null } | undefined) {
+  if (!p?.text) return "";
+  if (p.state === "DONE") return `\n  系統處理紀錄：已完成——${p.text}（系統已執行，可依此回答顧客；不要再轉達同一件事；不代表門市已結案或已通知顧客）`;
+  if (p.state === "PARTIAL") return `\n  系統處理紀錄：部分完成——${p.text}（已完成的部分可告知；其餘仍由門市處理，不要重複轉達）`;
+  if (p.state === "NONE") return `\n  系統處理紀錄：尚無對應紀錄（需求已在門市待處理清單；顧客只問進度時回答門市仍在處理即可，不要再記錄或更新需求；有新的日期、人數或內容才更新）`;
+  return "";
+}
 
 export type RelayCustomerRequestInput = {
   storeId: string; storeSlug: string; requesterKey: string;
