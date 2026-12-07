@@ -15,6 +15,7 @@ test('documentation avoids business work; shared makeup and finance conservative
   assert.ok(selectScope(['src/components/admin/plan-usage-grid.tsx']).ui);
   assert.deepEqual(selectScope(['src/lib/beauty-card-label.ts']).modules, ['beauty']);
   assert.equal(selectScope(['src/lib/beauty-card-label.ts', 'src/lib/unclassified.ts']).modules.length, 4);
+  assert.equal(selectScope(['supabase/migrations/tenant-rls.sql']).hosted, true);
 });
 test('production is rejected before source, process, fixture or database work', async () => {
   const previous = process.env.NODE_ENV;
