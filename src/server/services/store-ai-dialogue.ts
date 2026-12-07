@@ -565,14 +565,18 @@ export function parseStoreDialogue(
   // notice is not store work ("已通知門市" is not a DONE_CLAIM and never backs one).
   // 「是否已…」 asks, it claims nothing (M3 real-model case): 「無法確認門市是否已替你安排」「未顯示門市是否已通知您」.
   const claimed = text.replace(/是否(?:已經|已)/g, "是否");
+  const declared = parseOperations(doneClaims) ?? [], stated = claimTotals(doneClaims);
+  // A claim that states only a total (「合計 2 筆、共 3 位」 declared beside its units) is no unit of its own: the total
+  // check below backs it (#1712 real-model case: it was taken as a third booking and the reply rejected).
+  const units = declared.filter((c, i) => !(stated[i] && [c.date, c.time, c.fromDate, c.fromTime, c.people, c.quantity, c.amount].every((v) => v == null)));
+  // A misquoted total is its own error, so the fallback can state the verified totals instead.
+  if (declared.length && !claimTotalsBacked(declared, stated, sources)) throw Error("OPERATION_TOTAL");
   if (DONE_CLAIM.test(claimed) && !claimsBackedByEvidence(claimed, sources)
     // AI Native M3: what the store's records show for a request is stated by the reply as structured claims, and
     // every claim is checked against the executed records (no reading of the reply's words beyond its claim kinds).
-    && !structuredClaimsBacked(parseOperations(doneClaims) ?? [], sources)) throw Error("OPERATION_CLAIM");
+    && !(units.length ? structuredClaimsBacked(units, sources) : declared.length > 0)) throw Error("OPERATION_CLAIM");
   // A declared completion is checked even when the reply words it in a way no claim pattern reads (「已完成…購買」).
-  const declared = parseOperations(doneClaims) ?? [];
-  if (declared.length && !declaredClaimsBacked(declared, sources)) throw Error("OPERATION_CLAIM");
-  if (declared.length && !claimTotalsBacked(declared, claimTotals(doneClaims), sources)) throw Error("OPERATION_TOTAL");
+  if (units.length && !declaredClaimsBacked(units, sources)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
   if (!relayed && RELAY_CLAIM.test(claimed) && !refersToRecordedRequest(claimed, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");

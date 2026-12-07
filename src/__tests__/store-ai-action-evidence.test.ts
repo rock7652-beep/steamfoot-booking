@@ -334,6 +334,12 @@ describe("AI Native M3 declared claims", () => {
       const book = (o: Record<string, unknown>) => ({ ...op({ intent: "BOOK", date: "2026-12-09", ...o }), totalCount: null, totalAmount: null, totalPeople: null });
       expect(say("12/9 15:00 共 3 位都預約好了。", [{ ...book({ time: "15:00", people: 3 }), totalPeople: 3 }], [pair])).not.toBeNull();
       expect(() => say("12/9 15:00 共 2 位預約好了。", [{ ...book({ time: "15:00" }), totalPeople: 2 }], [pair])).toThrow("OPERATION_TOTAL");
+      // The total declared as a claim of its own beside the units (#1712 real-model case) is no third booking.
+      const units = [book({ time: "15:00", people: 2 }), book({ time: "15:00", people: 1 })];
+      const whole = { ...op({ intent: "BOOK" }), totalCount: 2, totalAmount: null, totalPeople: 3 };
+      expect(say("12/9 15:00 的三位都已預約好，一筆 2 位、一筆 1 位，合計 2 筆、共 3 位。", [...units, whole], [pair])).not.toBeNull();
+      expect(() => say("合計 2 筆、共 4 位都已預約好。", [...units, { ...whole, totalPeople: 4 }], [pair])).toThrow("OPERATION_TOTAL");
+      expect(() => say("三位都已預約好，共 3 位。", [{ ...whole, totalCount: null }], [refunds])).toThrow();
       const a = tool("book_appointment", { executed: true, bookingId: "b5", date: "2026-12-12", time: "16:00", people: 2 }, "t1");
       const b = tool("book_appointment", { executed: true, bookingId: "b6", date: "2026-12-12", time: "17:00", people: 1 }, "t2");
       const two = [op({ intent: "BOOK", date: "2026-12-12", time: "16:00", people: 2 }), op({ intent: "BOOK", date: "2026-12-12", time: "17:00", people: 1 })];
