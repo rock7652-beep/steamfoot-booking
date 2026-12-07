@@ -129,11 +129,22 @@ describe("purchases and refunds", () => {
     const card = [op({ intent: "PURCHASE", item: "10堂課卡", amount: 6000 })];
     expect(check(card, [{ kind: "PURCHASE", name: "10堂課卡", amount: 6000, at: later(1) }, refund(6000, "10堂課卡", 2)]).state).toBe("NONE");
   });
+  it("a stated number of bookings needs that many bookings (Codex #1712 P2)", () => {
+    const one = (h: number, time = "15:00"): MemberRecord => ({ kind: "BOOKING", date: "2026-12-10", time, people: 1, active: true, cancelled: false, createdAt: later(h), changedAt: later(h) });
+    expect(check([op({ intent: "BOOK", date: "2026-12-10", quantity: 2 })], [one(1)]).state).toBe("PARTIAL");
+    expect(check([op({ intent: "BOOK", date: "2026-12-10", time: "15:00", quantity: 2 })], [one(1), one(2)]).state).toBe("DONE");
+    const old = (time: string, cancelled: boolean): MemberRecord => ({ kind: "BOOKING", date: "2026-12-10", time, people: 1, active: !cancelled, cancelled, createdAt: later(-10), changedAt: later(1) });
+    expect(check([op({ intent: "CANCEL", date: "2026-12-10", quantity: 2 })], [old("14:00", true), old("16:00", false)]).state).toBe("PARTIAL");
+  });
   it("instalments of one purchase are one unit; a first instalment is partial", () => {
     const card = [op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6200 })];
     const pay = (amount: number, h: number, unit?: string): MemberRecord => ({ kind: "PURCHASE", name: "鋼琴10堂課卡", amount, at: later(h), unit });
     expect(check(card, [pay(3000, 1), pay(3200, 2)]).state).toBe("DONE");
     expect(check(card, [pay(3000, 1)]).state).toBe("PARTIAL");
+    // Partial receipts of one purchase are one record, never two purchases (Codex #1712 P2).
+    const part = check([op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 10000 })], [pay(3000, 1, "p1"), pay(3200, 2, "p1")]);
+    expect(part.state).toBe("PARTIAL");
+    expect(part.executed?.map((e) => e.amount)).toEqual([6200]);
     expect(check([op({ intent: "PURCHASE", item: "鋼琴10堂課卡", quantity: 2 })], [pay(3000, 1, "p1"), pay(3200, 2, "p1")]).state).toBe("PARTIAL");
     // Payments of two different purchases are not one purchase of their sum (Codex #1712 P2); one purchase's are.
     expect(check(card, [pay(3000, 1, "p1"), pay(3200, 2, "p2")]).state).not.toBe("DONE");

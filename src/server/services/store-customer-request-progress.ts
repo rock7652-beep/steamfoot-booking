@@ -140,7 +140,11 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
       }
       if (related.length) {
         take(related);
-        const executed = related.map((r) => ({ intent: kind, date: null, time: null, fromDate: null, fromTime: null, people: null, item: r.name ?? null, amount: r.amount }) satisfies ExecutedRecord);
+        // One record per purchase: receipts sharing a purchase id are one purchase (Codex #1712 P2).
+        const byUnit = new Map<string, typeof related>();
+        related.forEach((r, i) => { const k = r.kind === "PURCHASE" && r.unit ? r.unit : `#${i}`; byUnit.set(k, [...(byUnit.get(k) ?? []), r]); });
+        const executed = [...byUnit.values()].map((u) => ({ intent: kind, date: null, time: null, fromDate: null, fromTime: null, people: null,
+          item: u[0].name ?? null, amount: u.reduce((n, r) => n + r.amount, 0) }) satisfies ExecutedRecord);
         const verb = kind === "PURCHASE" ? "已購買" : "已退款";
         return { state: "PARTIAL", executed, text: `${executed.map((e) => `${verb}${named(e.item)} ${nt(e.amount!)}`).join("、")}；與需求${named(op.item)}${op.amount != null ? ` ${nt(op.amount)}` : ""}不完全相符，請確認` };
       }
@@ -154,6 +158,8 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
     return got.length >= need ? { state: "DONE", executed, text: said } : { state: "PARTIAL", executed, text: `${said}；需求 ${need} 筆，紀錄 ${got.length} 筆` };
   }
   if (options.bookings === false || !op.date) return unknown;
+  // A stated number of bookings (「訂兩個時段」) needs that many bookings, besides the head count (Codex #1712 P2).
+  const units = op.quantity ?? 1;
   const hasServices = records.some((r) => r.kind === "SERVICE" || (r.kind === "BOOKING" && r.service));
   const slot = (b: Booking, date: string | null, time: string | null) => (!date || b.date === date) && (!time || b.time === time)
     && (!op.item || (b.service ? b.service === op.item : !hasServices));
@@ -171,7 +177,7 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
     const people = done.reduce((n, b) => n + b.people, 0);
     const said = `已取消 ${done.map(slotText).join("、")} 的預約（${people} 位）`;
     const left = targets.filter((b) => b.active && !b.cancelled);
-    const full = op.people != null ? people >= op.people : !left.length;
+    const full = done.length >= units && (op.people != null ? people >= op.people : !left.length);
     return full ? { state: "DONE", executed, text: said } : { state: "PARTIAL", executed, text: `${said}；${op.people != null ? `需求 ${op.people} 位` : "同一天仍有有效預約"}` };
   }
   // BOOK and RESCHEDULE: one slot (date, time, service) holding the stated head count, made or moved after the need.
@@ -192,11 +198,11 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
   const sum = (bs: Booking[]) => bs.reduce((n, b) => n + b.people, 0);
   const best = [...slots.values()].sort((a, b) => sum(b) - sum(a))[0];
   take(best);
-  const enough = op.people == null || sum(best) >= op.people;
+  const enough = best.length >= units && (op.people == null || sum(best) >= op.people);
   const booked = `${new Set(best.map((b) => b.service ?? "")).size === 1 ? slotText(best[0]) : `${md(best[0].date)} ${best[0].time}`}（${sum(best)} 位）`;
   if (op.intent === "BOOK") {
     const executed = best.map((b) => record(b, "BOOK"));
-    return enough ? { state: "DONE", executed, text: `已安排 ${booked}` } : { state: "PARTIAL", executed, text: `已安排 ${booked}；需求 ${op.people} 位` };
+    return enough ? { state: "DONE", executed, text: `已安排 ${booked}` } : { state: "PARTIAL", executed, text: `已安排 ${booked}；需求${units > 1 ? ` ${units} 筆` : ""}${op.people != null ? ` ${op.people} 位` : ""}` };
   }
   // RESCHEDULE: the original slot must be released too (moved in place, or the original booking no longer in effect).
   const moved = best.some((b) => after(b.movedAt));

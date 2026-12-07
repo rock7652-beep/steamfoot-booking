@@ -147,11 +147,11 @@
    "states": {
     "codex": {
      "n": 282,
-     "accuracy": 96.5,
+     "accuracy": 96.1,
      "falseDone": 0.7,
      "falseDoneN": 1,
-     "missedDone": 5.4,
-     "missedDoneN": 8
+     "missedDone": 6.1,
+     "missedDoneN": 9
     },
     "holdout": {
      "n": 112,
@@ -163,11 +163,11 @@
     },
     "codex:SEMANTIC": {
      "n": 173,
-     "accuracy": 96.5,
+     "accuracy": 96,
      "falseDone": 1.2,
      "falseDoneN": 1,
-     "missedDone": 5.7,
-     "missedDoneN": 5
+     "missedDone": 6.9,
+     "missedDoneN": 6
     },
     "holdout:SEMANTIC": {
      "n": 72,
@@ -211,11 +211,11 @@
     },
     "codex:COMPOUND": {
      "n": 141,
-     "accuracy": 98.6,
+     "accuracy": 97.9,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 2.8,
-     "missedDoneN": 2
+     "missedDone": 4.2,
+     "missedDoneN": 3
     },
     "holdout:COMPOUND": {
      "n": 22,
@@ -288,6 +288,7 @@
     "codex-4816188630-c expected NOT_DONE got DONE",
     "codex-4819109796-b expected DONE got PARTIAL",
     "codex-4816803086-b expected DONE got UNKNOWN",
+    "codex-4818681049-b expected DONE got PARTIAL",
     "codex-4819586566-c expected DONE got PARTIAL",
     "codex-4816422547-a expected PARTIAL got NONE",
     "codex-4816512003-b expected DONE got UNKNOWN",
@@ -485,11 +486,11 @@
    "states": {
     "codex": {
      "n": 282,
-     "accuracy": 97.5,
+     "accuracy": 97.2,
      "falseDone": 0.7,
      "falseDoneN": 1,
-     "missedDone": 2.7,
-     "missedDoneN": 4
+     "missedDone": 3.4,
+     "missedDoneN": 5
     },
     "holdout": {
      "n": 112,
@@ -501,11 +502,11 @@
     },
     "codex:SEMANTIC": {
      "n": 173,
-     "accuracy": 97.7,
+     "accuracy": 97.1,
      "falseDone": 1.2,
      "falseDoneN": 1,
-     "missedDone": 2.3,
-     "missedDoneN": 2
+     "missedDone": 3.4,
+     "missedDoneN": 3
     },
     "holdout:SEMANTIC": {
      "n": 72,
@@ -549,11 +550,11 @@
     },
     "codex:COMPOUND": {
      "n": 141,
-     "accuracy": 98.6,
+     "accuracy": 97.9,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 2.8,
-     "missedDoneN": 2
+     "missedDone": 4.2,
+     "missedDoneN": 3
     },
     "holdout:COMPOUND": {
      "n": 22,
@@ -624,6 +625,7 @@
     "codex-4819659734-c expected DONE got PARTIAL",
     "codex-4816188630-c expected NOT_DONE got DONE",
     "codex-4819109796-b expected DONE got PARTIAL",
+    "codex-4818681049-b expected DONE got PARTIAL",
     "codex-4819586566-c expected DONE got PARTIAL",
     "codex-4816422547-a expected PARTIAL got NONE",
     "codex-4816512003-b expected DONE got UNKNOWN",
