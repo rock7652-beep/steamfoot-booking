@@ -41,7 +41,7 @@ export type Operation = {
 
 export type EvalCase = {
   id: string;
-  set: "codex" | "holdout";
+  /** totals: dev cases for stated totals (#1712), written with the change, not blind. */ set: "codex" | "holdout" | "totals";
   source?: { commentId: number; path: string };
   module: EvalModule;
   categories: EvalCategory[];

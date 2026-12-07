@@ -92,7 +92,7 @@ it("scores the AI Native engine against the frozen #1709 engine", () => {
   const gold = rowsFor((c) => c.expected!.ops ?? []);
   report.engineWithGoldOps = { states: bySet(gold),
     mismatches: gold.filter((r) => !fits(r.expected, r.got!)).map((r) => `${r.id} expected ${r.expected} got ${r.got}`) };
-  report.ai = Object.fromEntries(runs.filter((run) => /-prod(\d*|c\d+)$/.test(run.name)).map((run) => {
+  report.ai = Object.fromEntries(runs.filter((run) => /-prod(\d*|[ct]\d+)$/.test(run.name)).map((run) => {
     const rows = rowsFor((c) => stored(run.data[`${c.id}:request`]));
     const sem = progress.map((c) => ({ set: c.set, ...semantic(c.expected!.ops ?? [], run.data[`${c.id}:request`]?.ops ?? null) }));
     const calls = Object.values(run.data);

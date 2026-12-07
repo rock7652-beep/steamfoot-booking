@@ -1,13 +1,14 @@
 {
- "cases": 411,
+ "cases": 421,
  "byKind": {
   "progress": 295,
-  "reply": 99,
+  "reply": 109,
   "adapter": 17
  },
  "bySet": {
   "codex": 299,
-  "holdout": 112
+  "holdout": 112,
+  "totals": 10
  },
  "byPrimary": {
   "codex:FACT": 44,
@@ -19,7 +20,8 @@
   "holdout:FACT": 22,
   "holdout:PERMISSION": 7,
   "holdout:COMPOUND": 16,
-  "holdout:REPLY": 16
+  "holdout:REPLY": 16,
+  "totals:REPLY": 10
  },
  "byCategory": {
   "codex:FACT": 117,
@@ -31,7 +33,9 @@
   "holdout:FACT": 70,
   "holdout:PERMISSION": 10,
   "holdout:COMPOUND": 22,
-  "holdout:REPLY": 16
+  "holdout:REPLY": 16,
+  "totals:REPLY": 10,
+  "totals:FACT": 10
  },
  "engineWithGoldOps": {
   "states": {
@@ -51,6 +55,14 @@
     "missedDone": 6.3,
     "missedDoneN": 3
    },
+   "totals": {
+    "n": 10,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
    "codex:SEMANTIC": {
     "n": 173,
     "accuracy": 100,
@@ -66,6 +78,14 @@
     "falseDoneN": 0,
     "missedDone": 8.1,
     "missedDoneN": 3
+   },
+   "totals:SEMANTIC": {
+    "n": 0,
+    "accuracy": null,
+    "falseDone": null,
+    "falseDoneN": 0,
+    "missedDone": null,
+    "missedDoneN": 0
    },
    "codex:FACT": {
     "n": 102,
@@ -83,6 +103,14 @@
     "missedDone": 3.7,
     "missedDoneN": 1
    },
+   "totals:FACT": {
+    "n": 10,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
+   },
    "codex:PERMISSION": {
     "n": 6,
     "accuracy": 100,
@@ -95,6 +123,14 @@
     "n": 10,
     "accuracy": 100,
     "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": null,
+    "missedDoneN": 0
+   },
+   "totals:PERMISSION": {
+    "n": 0,
+    "accuracy": null,
+    "falseDone": null,
     "falseDoneN": 0,
     "missedDone": null,
     "missedDoneN": 0
@@ -115,6 +151,14 @@
     "missedDone": 0,
     "missedDoneN": 0
    },
+   "totals:COMPOUND": {
+    "n": 0,
+    "accuracy": null,
+    "falseDone": null,
+    "falseDoneN": 0,
+    "missedDone": null,
+    "missedDoneN": 0
+   },
    "codex:REPLY": {
     "n": 83,
     "accuracy": 98.8,
@@ -130,6 +174,14 @@
     "falseDoneN": 0,
     "missedDone": 10,
     "missedDoneN": 1
+   },
+   "totals:REPLY": {
+    "n": 10,
+    "accuracy": 100,
+    "falseDone": 0,
+    "falseDoneN": 0,
+    "missedDone": 0,
+    "missedDoneN": 0
    }
   },
   "mismatches": [
@@ -161,6 +213,14 @@
      "missedDone": 14.6,
      "missedDoneN": 7
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 96,
@@ -176,6 +236,14 @@
      "falseDoneN": 1,
      "missedDone": 18.9,
      "missedDoneN": 7
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -193,6 +261,14 @@
      "missedDone": 11.1,
      "missedDoneN": 3
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 83.3,
@@ -205,6 +281,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -225,6 +309,14 @@
      "missedDone": 9.1,
      "missedDoneN": 1
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 96.4,
@@ -240,6 +332,14 @@
      "falseDoneN": 0,
      "missedDone": 10,
      "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -250,6 +350,10 @@
     "holdout": {
      "intents": 86.6,
      "allFields": 71.4
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -267,15 +371,32 @@
      "falseReject": 0,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "codex-4818562916-b want true got false",
      "holdout2-23 want false got true",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
     ]
    },
    "cost": {
     "calls": 493,
-    "missing": 0,
+    "missing": 20,
     "avgInput": 1638,
     "avgOutput": 93,
     "p50ms": 926,
@@ -308,7 +429,17 @@
     "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
-    "holdout2-46 expected UNKNOWN got DONE"
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
    ]
   },
   "gpt-6-luna-none-prod1": {
@@ -329,6 +460,14 @@
      "missedDone": 16.7,
      "missedDoneN": 8
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 96,
@@ -344,6 +483,14 @@
      "falseDoneN": 1,
      "missedDone": 21.6,
      "missedDoneN": 8
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -361,6 +508,14 @@
      "missedDone": 14.8,
      "missedDoneN": 4
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 83.3,
@@ -373,6 +528,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -393,6 +556,14 @@
      "missedDone": 9.1,
      "missedDoneN": 1
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 97.6,
@@ -408,6 +579,14 @@
      "falseDoneN": 0,
      "missedDone": 10,
      "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -418,6 +597,10 @@
     "holdout": {
      "intents": 87.5,
      "allFields": 73.2
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -435,14 +618,31 @@
      "falseReject": 0,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "holdout2-23 want false got true",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
     ]
    },
    "cost": {
     "calls": 493,
-    "missing": 0,
+    "missing": 20,
     "avgInput": 1498,
     "avgOutput": 94,
     "p50ms": 937,
@@ -479,7 +679,17 @@
     "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
-    "holdout2-46 expected UNKNOWN got DONE"
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
    ]
   },
   "gpt-6-luna-none-prod2": {
@@ -500,6 +710,14 @@
      "missedDone": 12.5,
      "missedDoneN": 6
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 97.1,
@@ -515,6 +733,14 @@
      "falseDoneN": 1,
      "missedDone": 16.2,
      "missedDoneN": 6
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -532,6 +758,14 @@
      "missedDone": 14.8,
      "missedDoneN": 4
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 83.3,
@@ -544,6 +778,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -564,6 +806,14 @@
      "missedDone": 9.1,
      "missedDoneN": 1
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 97.6,
@@ -579,6 +829,14 @@
      "falseDoneN": 0,
      "missedDone": 10,
      "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -589,6 +847,10 @@
     "holdout": {
      "intents": 86.6,
      "allFields": 74.1
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -606,19 +868,731 @@
      "falseReject": 0,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "codex-4818562916-b want true got false",
      "holdout2-23 want false got true",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
     ]
    },
    "cost": {
     "calls": 493,
-    "missing": 0,
+    "missing": 20,
     "avgInput": 1613,
     "avgOutput": 94,
     "p50ms": 1011,
     "p95ms": 1378
+   },
+   "mismatches": [
+    "codex-4816640565-b expected PARTIAL got UNKNOWN",
+    "codex-4819659734-c expected DONE got PARTIAL",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4819109796-b expected DONE got PARTIAL",
+    "codex-4818681049-b expected DONE got PARTIAL",
+    "codex-4819586566-c expected DONE got PARTIAL",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "holdout-27 expected UNKNOWN got NONE",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-02 expected NONE got UNKNOWN",
+    "holdout2-03 expected DONE got PARTIAL",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-25 expected DONE got UNKNOWN",
+    "holdout2-26 expected NONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
+   ]
+  },
+  "gpt-6-luna-none-prodt1": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 96.1,
+     "falseDone": 0.7,
+     "falseDoneN": 1,
+     "missedDone": 6.1,
+     "missedDoneN": 9
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 85.7,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 14.6,
+     "missedDoneN": 7
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 96,
+     "falseDone": 1.2,
+     "falseDoneN": 1,
+     "missedDone": 6.9,
+     "missedDoneN": 6
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 77.8,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 18.9,
+     "missedDoneN": 7
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 95.1,
+     "falseDone": 1.8,
+     "falseDoneN": 1,
+     "missedDone": 6.5,
+     "missedDoneN": 3
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 85.7,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 11.1,
+     "missedDoneN": 3
+    },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 83.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 25,
+     "missedDoneN": 1
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 97.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 4.2,
+     "missedDoneN": 3
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 90.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 9.1,
+     "missedDoneN": 1
+    },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 96.4,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 3.9,
+     "missedDoneN": 2
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 96.8,
+     "allFields": 84
+    },
+    "holdout": {
+     "intents": 86.6,
+     "allFields": 71.4
+    },
+    "totals": {
+     "intents": 100,
+     "allFields": 90
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 90,
+     "falseAccept": 1,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true",
+     "totals-3 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 513,
+    "missing": 0,
+    "avgInput": 1701,
+    "avgOutput": 97,
+    "p50ms": 926,
+    "p95ms": 1308
+   },
+   "mismatches": [
+    "codex-4816640565-c expected DONE got UNKNOWN",
+    "codex-4819659734-c expected DONE got PARTIAL",
+    "codex-4816188630-b expected DONE got UNKNOWN",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4819109796-b expected DONE got PARTIAL",
+    "codex-4816803086-b expected DONE got UNKNOWN",
+    "codex-4818681049-b expected DONE got PARTIAL",
+    "codex-4819586566-c expected DONE got PARTIAL",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "codex-4817890784-a expected DONE got PARTIAL",
+    "holdout-13 expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-57 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-02 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-20 expected DONE got PARTIAL",
+    "holdout2-26 expected NONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6-luna-none-prodt2": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 95.4,
+     "falseDone": 1.5,
+     "falseDoneN": 2,
+     "missedDone": 5.4,
+     "missedDoneN": 8
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 83.9,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 16.7,
+     "missedDoneN": 8
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 96,
+     "falseDone": 2.3,
+     "falseDoneN": 2,
+     "missedDone": 4.6,
+     "missedDoneN": 4
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 75,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 21.6,
+     "missedDoneN": 8
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 94.1,
+     "falseDone": 1.8,
+     "falseDoneN": 1,
+     "missedDone": 4.3,
+     "missedDoneN": 2
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 84.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 14.8,
+     "missedDoneN": 4
+    },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 83.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 25,
+     "missedDoneN": 1
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 96.5,
+     "falseDone": 1.4,
+     "falseDoneN": 1,
+     "missedDone": 4.2,
+     "missedDoneN": 3
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 90.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 9.1,
+     "missedDoneN": 1
+    },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2,
+     "missedDoneN": 1
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 97.9,
+     "allFields": 91.5
+    },
+    "holdout": {
+     "intents": 87.5,
+     "allFields": 73.2
+    },
+    "totals": {
+     "intents": 100,
+     "allFields": 90
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 90,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true",
+     "totals-4 want true got false"
+    ]
+   },
+   "cost": {
+    "calls": 513,
+    "missing": 0,
+    "avgInput": 1572,
+    "avgOutput": 98,
+    "p50ms": 942,
+    "p95ms": 1283
+   },
+   "mismatches": [
+    "codex-4819659734-c expected DONE got PARTIAL",
+    "codex-4816188630-c expected NOT_DONE got DONE",
+    "codex-4817305679-a expected PARTIAL got UNKNOWN",
+    "codex-4818630276-a expected PARTIAL got DONE",
+    "codex-4818630276-b expected DONE got PARTIAL",
+    "codex-4816374991-b expected DONE got PARTIAL",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "codex-4816894937-b expected DONE got UNKNOWN",
+    "codex-4817017284-a expected PARTIAL got UNKNOWN",
+    "codex-4818021164-b expected DONE got PARTIAL",
+    "codex-4818562926-b expected DONE got PARTIAL",
+    "codex-4819276175-b expected DONE got PARTIAL",
+    "holdout-13 expected DONE got UNKNOWN",
+    "holdout-27 expected UNKNOWN got NONE",
+    "holdout-34 expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-57 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-02 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-25 expected DONE got UNKNOWN",
+    "holdout2-26 expected NONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6-luna-none-prodt3": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 97.2,
+     "falseDone": 0.7,
+     "falseDoneN": 1,
+     "missedDone": 3.4,
+     "missedDoneN": 5
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 85.7,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 12.5,
+     "missedDoneN": 6
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 97.1,
+     "falseDone": 1.2,
+     "falseDoneN": 1,
+     "missedDone": 3.4,
+     "missedDoneN": 3
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 77.8,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 16.2,
+     "missedDoneN": 6
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 97.1,
+     "falseDone": 1.8,
+     "falseDoneN": 1,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 84.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 14.8,
+     "missedDoneN": 4
+    },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 83.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 25,
+     "missedDoneN": 1
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 97.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 4.2,
+     "missedDoneN": 3
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 90.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 9.1,
+     "missedDoneN": 1
+    },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 97.9,
+     "allFields": 87.9
+    },
+    "holdout": {
+     "intents": 86.6,
+     "allFields": 74.1
+    },
+    "totals": {
+     "intents": 100,
+     "allFields": 100
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 97.6,
+     "falseAccept": 0,
+     "falseReject": 2,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818421580-a want true got false",
+     "codex-4818562916-b want true got false",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 513,
+    "missing": 0,
+    "avgInput": 1681,
+    "avgOutput": 98,
+    "p50ms": 1008,
+    "p95ms": 1379
    },
    "mismatches": [
     "codex-4816640565-b expected PARTIAL got UNKNOWN",
@@ -665,6 +1639,14 @@
      "missedDone": 8.3,
      "missedDoneN": 4
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 100,
@@ -680,6 +1662,14 @@
      "falseDoneN": 1,
      "missedDone": 10.8,
      "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -697,6 +1687,14 @@
      "missedDone": 7.4,
      "missedDoneN": 2
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 100,
@@ -709,6 +1707,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -729,6 +1735,14 @@
      "missedDone": 0,
      "missedDoneN": 0
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 98.8,
@@ -744,6 +1758,14 @@
      "falseDoneN": 0,
      "missedDone": 10,
      "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -754,6 +1776,10 @@
     "holdout": {
      "intents": 92.9,
      "allFields": 81.3
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -771,15 +1797,32 @@
      "falseReject": 1,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "holdout2-23 want false got true",
      "holdout2-35 want true got false",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
     ]
    },
    "cost": {
     "calls": 493,
-    "missing": 0,
+    "missing": 20,
     "avgInput": 1686,
     "avgOutput": 100,
     "p50ms": 1763,
@@ -798,7 +1841,17 @@
     "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
-    "holdout2-46 expected UNKNOWN got DONE"
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
    ]
   },
   "gpt-6.2-sol-low-prod1": {
@@ -819,6 +1872,14 @@
      "missedDone": 8.3,
      "missedDoneN": 4
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 99.4,
@@ -834,6 +1895,14 @@
      "falseDoneN": 1,
      "missedDone": 10.8,
      "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -851,6 +1920,14 @@
      "missedDone": 7.4,
      "missedDoneN": 2
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 100,
@@ -863,6 +1940,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -883,6 +1968,14 @@
      "missedDone": 0,
      "missedDoneN": 0
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 98.8,
@@ -898,6 +1991,14 @@
      "falseDoneN": 0,
      "missedDone": 10,
      "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -908,6 +2009,10 @@
     "holdout": {
      "intents": 93.8,
      "allFields": 82.1
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -925,15 +2030,32 @@
      "falseReject": 1,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "holdout2-23 want false got true",
      "holdout2-35 want true got false",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
     ]
    },
    "cost": {
     "calls": 493,
-    "missing": 0,
+    "missing": 20,
     "avgInput": 1546,
     "avgOutput": 102,
     "p50ms": 1742,
@@ -953,7 +2075,17 @@
     "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
-    "holdout2-46 expected UNKNOWN got DONE"
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
    ]
   },
   "gpt-6.2-sol-low-prod2": {
@@ -974,6 +2106,14 @@
      "missedDone": 10.4,
      "missedDoneN": 5
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 99.4,
@@ -989,6 +2129,14 @@
      "falseDoneN": 1,
      "missedDone": 10.8,
      "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -1006,6 +2154,14 @@
      "missedDone": 11.1,
      "missedDoneN": 3
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 100,
@@ -1018,6 +2174,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -1038,6 +2202,14 @@
      "missedDone": 0,
      "missedDoneN": 0
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 98.8,
@@ -1053,6 +2225,14 @@
      "falseDoneN": 0,
      "missedDone": 20,
      "missedDoneN": 2
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -1063,6 +2243,10 @@
     "holdout": {
      "intents": 92.9,
      "allFields": 80.4
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -1080,15 +2264,32 @@
      "falseReject": 1,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "holdout2-23 want false got true",
      "holdout2-35 want true got false",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
     ]
    },
    "cost": {
     "calls": 493,
-    "missing": 0,
+    "missing": 20,
     "avgInput": 1661,
     "avgOutput": 104,
     "p50ms": 1677,
@@ -1109,7 +2310,17 @@
     "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
-    "holdout2-46 expected UNKNOWN got DONE"
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
    ]
   },
   "gpt-6.2-sol-low-prodc1": {
@@ -1130,6 +2341,14 @@
      "missedDone": 8.3,
      "missedDoneN": 4
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 100,
@@ -1145,6 +2364,14 @@
      "falseDoneN": 1,
      "missedDone": 10.8,
      "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -1162,6 +2389,14 @@
      "missedDone": 7.4,
      "missedDoneN": 2
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 100,
@@ -1174,6 +2409,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -1194,6 +2437,14 @@
      "missedDone": 0,
      "missedDoneN": 0
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 98.8,
@@ -1209,6 +2460,14 @@
      "falseDoneN": 0,
      "missedDone": 10,
      "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -1219,6 +2478,10 @@
     "holdout": {
      "intents": 94.6,
      "allFields": 83.9
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -1236,15 +2499,32 @@
      "falseReject": 1,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "holdout2-23 want false got true",
      "holdout2-35 want true got false",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
     ]
    },
    "cost": {
     "calls": 493,
-    "missing": 0,
+    "missing": 20,
     "avgInput": 1777,
     "avgOutput": 106,
     "p50ms": 1848,
@@ -1262,7 +2542,17 @@
     "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
-    "holdout2-46 expected UNKNOWN got DONE"
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
    ]
   },
   "gpt-6.2-sol-low-prodc2": {
@@ -1283,6 +2573,14 @@
      "missedDone": 8.3,
      "missedDoneN": 4
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 100,
@@ -1298,6 +2596,14 @@
      "falseDoneN": 1,
      "missedDone": 10.8,
      "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -1315,6 +2621,14 @@
      "missedDone": 7.4,
      "missedDoneN": 2
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 100,
@@ -1327,6 +2641,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -1347,6 +2669,14 @@
      "missedDone": 0,
      "missedDoneN": 0
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 98.8,
@@ -1362,6 +2692,14 @@
      "falseDoneN": 0,
      "missedDone": 10,
      "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -1372,6 +2710,10 @@
     "holdout": {
      "intents": 92.9,
      "allFields": 82.1
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -1389,15 +2731,32 @@
      "falseReject": 1,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "holdout2-23 want false got true",
      "holdout2-35 want true got false",
-     "holdout2-47 want false got true"
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
     ]
    },
    "cost": {
     "calls": 493,
-    "missing": 0,
+    "missing": 20,
     "avgInput": 1777,
     "avgOutput": 104,
     "p50ms": 1840,
@@ -1416,7 +2775,17 @@
     "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
-    "holdout2-46 expected UNKNOWN got DONE"
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
    ]
   },
   "gpt-6.2-sol-low-prodc3": {
@@ -1437,6 +2806,14 @@
      "missedDone": 8.3,
      "missedDoneN": 4
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:SEMANTIC": {
      "n": 173,
      "accuracy": 99.4,
@@ -1452,6 +2829,14 @@
      "falseDoneN": 1,
      "missedDone": 10.8,
      "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
     },
     "codex:FACT": {
      "n": 102,
@@ -1469,6 +2854,14 @@
      "missedDone": 7.4,
      "missedDoneN": 2
     },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
+    },
     "codex:PERMISSION": {
      "n": 6,
      "accuracy": 100,
@@ -1481,6 +2874,14 @@
      "n": 10,
      "accuracy": 100,
      "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
      "falseDoneN": 0,
      "missedDone": null,
      "missedDoneN": 0
@@ -1501,6 +2902,14 @@
      "missedDone": 0,
      "missedDoneN": 0
     },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
     "codex:REPLY": {
      "n": 83,
      "accuracy": 98.8,
@@ -1516,6 +2925,14 @@
      "falseDoneN": 0,
      "missedDone": 10,
      "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 0,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 100,
+     "missedDoneN": 8
     }
    },
    "semantic": {
@@ -1526,6 +2943,10 @@
     "holdout": {
      "intents": 93.8,
      "allFields": 81.3
+    },
+    "totals": {
+     "intents": 0,
+     "allFields": 0
     }
    },
    "replies": {
@@ -1543,19 +2964,685 @@
      "falseReject": 1,
      "noAnswer": 0
     },
+    "totals": {
+     "n": 10,
+     "accuracy": 0,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 10
+    },
     "mismatches": [
      "holdout2-23 want false got true",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true",
+     "totals-1 want true got null",
+     "totals-2 want true got null",
+     "totals-3 want false got null",
+     "totals-4 want true got null",
+     "totals-5 want true got null",
+     "totals-6 want false got null",
+     "totals-7 want true got null",
+     "totals-8 want false got null",
+     "totals-9 want false got null",
+     "totals-10 want true got null"
+    ]
+   },
+   "cost": {
+    "calls": 493,
+    "missing": 20,
+    "avgInput": 1777,
+    "avgOutput": 105,
+    "p50ms": 1864,
+    "p95ms": 2866
+   },
+   "mismatches": [
+    "codex-4819586566-c expected DONE got PARTIAL",
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE",
+    "totals-1 expected DONE got null",
+    "totals-2 expected DONE got null",
+    "totals-3 expected DONE got null",
+    "totals-4 expected DONE got null",
+    "totals-5 expected PARTIAL got null",
+    "totals-6 expected PARTIAL got null",
+    "totals-7 expected DONE got null",
+    "totals-8 expected DONE got null",
+    "totals-9 expected DONE got null",
+    "totals-10 expected DONE got null"
+   ]
+  },
+  "gpt-6.2-sol-low-prodt1": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 99.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0.7,
+     "missedDoneN": 1
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 91.1,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 8.3,
+     "missedDoneN": 4
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 86.1,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 10.8,
+     "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 98,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 90,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 7.4,
+     "missedDoneN": 2
+    },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 91.8,
+     "allFields": 88.7
+    },
+    "holdout": {
+     "intents": 94.6,
+     "allFields": 83.9
+    },
+    "totals": {
+     "intents": 80,
+     "allFields": 70
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true"
     ]
    },
    "cost": {
-    "calls": 493,
+    "calls": 513,
     "missing": 0,
-    "avgInput": 1777,
-    "avgOutput": 105,
-    "p50ms": 1864,
-    "p95ms": 2866
+    "avgInput": 1839,
+    "avgOutput": 112,
+    "p50ms": 1914,
+    "p95ms": 3051
+   },
+   "mismatches": [
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6.2-sol-low-prodt2": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 99.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0.7,
+     "missedDoneN": 1
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 90.2,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 8.3,
+     "missedDoneN": 4
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 84.7,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 10.8,
+     "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 98,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 90,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 7.4,
+     "missedDoneN": 2
+    },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 95.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 92.6,
+     "allFields": 89.4
+    },
+    "holdout": {
+     "intents": 92.9,
+     "allFields": 82.1
+    },
+    "totals": {
+     "intents": 80,
+     "allFields": 70
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 513,
+    "missing": 0,
+    "avgInput": 1839,
+    "avgOutput": 110,
+    "p50ms": 1939,
+    "p95ms": 2897
+   },
+   "mismatches": [
+    "codex-4816422547-a expected PARTIAL got NONE",
+    "codex-4816512003-b expected DONE got UNKNOWN",
+    "holdout-41 expected PARTIAL got NONE",
+    "holdout-42 expected DONE got UNKNOWN",
+    "holdout-60 expected NONE got UNKNOWN",
+    "holdout2-10 expected NONE got PARTIAL",
+    "holdout2-15 expected DONE got UNKNOWN",
+    "holdout2-27 expected NONE got UNKNOWN",
+    "holdout2-31 expected NONE got PARTIAL",
+    "holdout2-35 expected DONE got PARTIAL",
+    "holdout2-38 expected NONE got PARTIAL",
+    "holdout2-39 expected DONE got UNKNOWN",
+    "holdout2-46 expected UNKNOWN got DONE"
+   ]
+  },
+  "gpt-6.2-sol-low-prodt3": {
+   "states": {
+    "codex": {
+     "n": 282,
+     "accuracy": 98.9,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 1.4,
+     "missedDoneN": 2
+    },
+    "holdout": {
+     "n": 112,
+     "accuracy": 90.2,
+     "falseDone": 1.6,
+     "falseDoneN": 1,
+     "missedDone": 8.3,
+     "missedDoneN": 4
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:SEMANTIC": {
+     "n": 173,
+     "accuracy": 99.4,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 1.1,
+     "missedDoneN": 1
+    },
+    "holdout:SEMANTIC": {
+     "n": 72,
+     "accuracy": 84.7,
+     "falseDone": 2.9,
+     "falseDoneN": 1,
+     "missedDone": 10.8,
+     "missedDoneN": 4
+    },
+    "totals:SEMANTIC": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:FACT": {
+     "n": 102,
+     "accuracy": 98,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 2.2,
+     "missedDoneN": 1
+    },
+    "holdout:FACT": {
+     "n": 70,
+     "accuracy": 90,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 7.4,
+     "missedDoneN": 2
+    },
+    "totals:FACT": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "codex:PERMISSION": {
+     "n": 6,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:PERMISSION": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "totals:PERMISSION": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:COMPOUND": {
+     "n": 141,
+     "accuracy": 99.3,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 1.4,
+     "missedDoneN": 1
+    },
+    "holdout:COMPOUND": {
+     "n": 22,
+     "accuracy": 95.5,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "totals:COMPOUND": {
+     "n": 0,
+     "accuracy": null,
+     "falseDone": null,
+     "falseDoneN": 0,
+     "missedDone": null,
+     "missedDoneN": 0
+    },
+    "codex:REPLY": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    },
+    "holdout:REPLY": {
+     "n": 16,
+     "accuracy": 93.8,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 10,
+     "missedDoneN": 1
+    },
+    "totals:REPLY": {
+     "n": 10,
+     "accuracy": 100,
+     "falseDone": 0,
+     "falseDoneN": 0,
+     "missedDone": 0,
+     "missedDoneN": 0
+    }
+   },
+   "semantic": {
+    "codex": {
+     "intents": 90.1,
+     "allFields": 86.2
+    },
+    "holdout": {
+     "intents": 93.8,
+     "allFields": 81.3
+    },
+    "totals": {
+     "intents": 70,
+     "allFields": 60
+    }
+   },
+   "replies": {
+    "codex": {
+     "n": 83,
+     "accuracy": 98.8,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 100,
+     "falseAccept": 0,
+     "falseReject": 0,
+     "noAnswer": 0
+    },
+    "mismatches": [
+     "codex-4818562916-b want true got false",
+     "holdout2-35 want true got false",
+     "holdout2-47 want false got true"
+    ]
+   },
+   "cost": {
+    "calls": 513,
+    "missing": 0,
+    "avgInput": 1839,
+    "avgOutput": 111,
+    "p50ms": 1938,
+    "p95ms": 3106
    },
    "mismatches": [
     "codex-4819586566-c expected DONE got PARTIAL",
@@ -1588,6 +3675,13 @@
    "accuracy": 50,
    "falseAccept": 2,
    "falseReject": 6,
+   "noAnswer": 0
+  },
+  "totals": {
+   "n": 10,
+   "accuracy": 40,
+   "falseAccept": 2,
+   "falseReject": 4,
    "noAnswer": 0
   },
   "mismatches": [
@@ -1639,7 +3733,13 @@
    "holdout-63 want true got false",
    "holdout2-12 want true got false",
    "holdout2-24 want true got false",
-   "holdout2-47 want false got true"
+   "holdout2-47 want false got true",
+   "totals-1 want true got false",
+   "totals-2 want true got false",
+   "totals-3 want false got true",
+   "totals-7 want true got false",
+   "totals-8 want false got true",
+   "totals-10 want true got false"
   ]
  },
  "baseline1709": {

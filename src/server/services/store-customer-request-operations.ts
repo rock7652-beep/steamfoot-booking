@@ -40,7 +40,7 @@ const FIELDS = ["intent", "date", "time", "fromDate", "fromTime", "people", "ite
 export function operationSchema(purpose: "request" | "claim") {
   const nullable = (type: string, description: string) => ({ type: [type, "null"], description });
   return {
-    type: "object", additionalProperties: false, required: [...FIELDS],
+    type: "object", additionalProperties: false, required: [...FIELDS, ...(purpose === "claim" ? TOTAL_FIELDS : [])],
     properties: {
       intent: { type: "string", enum: [...OPERATION_INTENTS],
         description: "預約／取消／改期／購買或付款確認／退款／方案延期／其他（活動、優惠、客訴等系統無法核對的事；日期、人數照填）" },
@@ -54,8 +54,27 @@ export function operationSchema(purpose: "request" | "claim") {
       quantity: nullable("integer", "件數或筆數（兩筆退款、兩張卡）；沒說給 null"),
       amount: nullable("integer", "每件金額（新台幣）；沒說給 null"),
       choice: nullable("string", "顧客給了幾個選項、任一個即可時（例如 14:00 或 16:00），這些選項填同一個代號（如 A）；否則 null"),
+      // What the reply states as a whole (「共退 2,400」), apart from one unit's amount: the system compares it with the
+      // whole of the executed records it concerns, so an understated total is never accepted (#1712 holdout2-23).
+      ...(purpose === "claim" ? {
+        totalCount: nullable("integer", "回覆寫出的合計筆數（「共兩筆」）；沒寫給 null"),
+        totalAmount: nullable("integer", "回覆以「共／合計／總共」寫出的總金額，不是每筆金額（照系統合計）；沒寫給 null"),
+        totalPeople: nullable("integer", "回覆寫出的合計人數（「共 4 位」）；沒寫給 null"),
+      } : {}),
     },
   };
+}
+const TOTAL_FIELDS = ["totalCount", "totalAmount", "totalPeople"] as const;
+
+/** A whole the reply states for one claim (null fields: not stated). */
+export type ClaimTotal = { count: number | null; amount: number | null; people: number | null };
+/** The totals each declared claim states, in the order parseOperations returns the claims; null when it states none. */
+export function claimTotals(raw: unknown): (ClaimTotal | null)[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.slice(0, MAX_OPERATIONS).filter((o): o is Record<string, unknown> => !!o && typeof o === "object").map((o) => {
+    const t = { count: int(o.totalCount, 1, 50), amount: int(o.totalAmount, 1, 10_000_000), people: int(o.totalPeople, 1, 500) };
+    return t.count == null && t.amount == null && t.people == null ? null : t;
+  });
 }
 
 /** The relay tool's `operations` parameter. */
@@ -205,6 +224,52 @@ export function executedRecordLine(r: ExecutedRecord) {
     r.people != null && `${r.people} 位`, r.amount != null && `NT$${r.amount.toLocaleString("en-US")}`].filter(Boolean).join(" ");
   return `- 系統紀錄｜系統已執行｜${EXECUTED_RECORD_LABEL}｜${JSON.stringify(Object.fromEntries(Object.entries(r).filter(([, v]) => v != null)))}｜${words}`;
 }
+/**
+ * The whole of one request's executed records of one kind (and, when the records name several items, of each item):
+ * system-computed, so the reply quotes a verified total instead of adding records up itself. Only executed records of
+ * that one request are added, each once; a field some record lacks has no total (null), never a partial sum.
+ */
+export type ExecutedTotal = { intent: OperationIntent; item: string | null; whole: boolean; count: number; amount: number | null; people: number | null };
+export function executedTotals(records: ExecutedRecord[]): ExecutedTotal[] {
+  const sum = (rs: ExecutedRecord[], k: "amount" | "people") => (rs.every((r) => r[k] != null) ? rs.reduce((n, r) => n + r[k]!, 0) : null);
+  const of = (intent: OperationIntent, item: string | null, whole: boolean, rs: ExecutedRecord[]): ExecutedTotal =>
+    ({ intent, item, whole, count: rs.length, amount: sum(rs, "amount"), people: sum(rs, "people") });
+  const out: ExecutedTotal[] = [];
+  for (const intent of OPERATION_INTENTS) {
+    const rs = records.filter((r) => r.intent === intent);
+    if (!rs.length) continue;
+    const items = [...new Set(rs.map((r) => r.item))];
+    out.push(of(intent, items.length === 1 ? items[0] : null, true, rs));
+    if (items.length > 1) for (const item of items) if (item != null) out.push(of(intent, item, false, rs.filter((r) => r.item === item)));
+  }
+  return out;
+}
+export const EXECUTED_TOTAL_LABEL = "需求進度合計";
+/** A total of two or more records as a store-action line: JSON for the reply check, words for the model and fallback. */
+export function executedTotalLine(t: ExecutedTotal) {
+  const words = [VERB[t.intent], t.item, `合計 ${t.count} 筆`, t.people != null && `${t.people} 位`,
+    t.amount != null && `共 NT$${t.amount.toLocaleString("en-US")}`].filter(Boolean).join(" ");
+  return `- 系統紀錄｜系統彙總｜${EXECUTED_TOTAL_LABEL}｜${JSON.stringify(t)}｜${words}`;
+}
+/** The totals listed in store-action text, with their words. */
+export function executedTotalsIn(text: string): (ExecutedTotal & { words: string })[] {
+  const out: (ExecutedTotal & { words: string })[] = [];
+  for (const line of text.split("\n")) {
+    const [, , label, json, words] = line.split("｜");
+    if (label !== EXECUTED_TOTAL_LABEL || !json) continue;
+    try {
+      const t = JSON.parse(json) as Record<string, unknown>;
+      const n = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? v as number : null);
+      if (!(OPERATION_INTENTS as readonly unknown[]).includes(t.intent) || n(t.count) == null) continue;
+      out.push({ intent: t.intent as OperationIntent, item: typeof t.item === "string" ? t.item : null, whole: t.whole === true,
+        count: n(t.count)!, amount: n(t.amount), people: n(t.people), words: (words ?? "").trim() });
+    } catch { /* a malformed line backs nothing */ }
+  }
+  return out;
+}
+/** Whether two item names are the same (the comparison the record check uses). */
+export const sameItem = (a: string | null, b: string | null) => a != null && b != null && same(a) === same(b);
+
 export function executedRecordsIn(text: string): ExecutedRecord[] {
   const out: ExecutedRecord[] = [];
   for (const line of text.split("\n")) {

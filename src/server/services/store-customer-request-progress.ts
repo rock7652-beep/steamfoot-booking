@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { dayRange, formatTWDateTime, toLocalDateStr } from "@/lib/date-utils";
 import { requestNeedStatedAt } from "./store-customer-request-evidence";
 import { musicNativeWorkflowEnabled } from "./music-native-workflow";
-import { executedRecordLine, operationDates, parseOperations, type ExecutedRecord, type RequestOperation } from "./store-customer-request-operations";
+import { executedRecordLine, executedTotalLine, executedTotals, operationDates, parseOperations, type ExecutedRecord, type RequestOperation } from "./store-customer-request-operations";
 
 /**
  * M3 Closed-loop Intelligence, AI Native (Architecture Review 2026-12-07): the AI states what the customer asked as
@@ -501,10 +501,13 @@ export function progressHint(progress: RequestProgress | undefined): string | nu
  */
 export function progressActionLines(progress: Iterable<RequestProgress>) {
   const most = new Map<string, number>();
+  const totals = new Set<string>();
   for (const p of progress) {
     const own = new Map<string, number>();
     for (const e of p.executed ?? []) { const line = executedRecordLine(e); own.set(line, (own.get(line) ?? 0) + 1); }
     for (const [l, n] of own) most.set(l, Math.max(most.get(l) ?? 0, n));
+    // #1712: the verified whole of each kind of this request's executed records (two or more), so the reply quotes it.
+    for (const t of executedTotals(p.executed ?? [])) if (t.count >= 2) totals.add(executedTotalLine(t));
   }
-  return [...most].flatMap(([l, n]) => Array.from({ length: n }, () => l));
+  return [...[...most].flatMap(([l, n]) => Array.from({ length: n }, () => l)), ...totals];
 }

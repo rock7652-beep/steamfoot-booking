@@ -21,7 +21,7 @@ for (const file of files) {
     const bad = (m: string) => errors.push(`${file}: ${c.id}: ${m}`);
     if (!c.id || ids.has(c.id)) bad("missing or duplicate id");
     ids.add(c.id);
-    if (!["codex", "holdout"].includes(c.set)) bad("set");
+    if (!["codex", "holdout", "totals"].includes(c.set)) bad("set");
     if (!["steamfoot", "beauty", "music", "fitness"].includes(c.module)) bad("module");
     if (!c.categories?.length || c.categories.some((k) => !CATS.includes(k))) bad("categories");
     if (!c.note) bad("note");

@@ -7,7 +7,7 @@ import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
-import { bySpecificity, claimsBackedByRecords, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, parseOperations, type ExecutedRecord, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
+import { bySpecificity, claimsBackedByRecords, claimTotals, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, parseOperations, sameItem, type ClaimTotal, type ExecutedRecord, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -210,6 +210,39 @@ function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string;
       evidence.splice(k, 1);
     }
     return true;
+  });
+}
+
+/**
+ * A total the reply states (「共退 2,400」) must equal the whole it concerns (#1712): the system-computed total of one
+ * request's executed records of that kind (and item, when the claim names one), or of this turn's executed tool
+ * actions of that kind. A single record or action is a whole only where no listed total of two or more covers it, so
+ * quoting one of two refunds as the total is never accepted. Only what the model declared is compared; no words.
+ */
+function claimTotalsBacked(claims: RequestOperation[], totals: (ClaimTotal | null)[], sources: { id: string; title?: string; text: string }[]) {
+  const text = sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "";
+  const listed = executedTotalsIn(text), records = executedRecordsIn(text);
+  const tools = actionEvidence(sources).filter((e) => e.facts);
+  type Whole = { count: number; amount: number | null; people: number | null };
+  const key = (t: ClaimTotal) => `${t.count}|${t.amount}|${t.people}`;
+  return claims.every((c, i) => {
+    const t = totals[i];
+    if (!t) return true;
+    // One total the reply states for several items (「臉部護理和肩頸按摩共退 6,000」) is declared on each of their claims:
+    // it is the whole of that kind, never one item's.
+    const shared = claims.some((o, j) => j !== i && o.intent === c.intent && totals[j] && key(totals[j]!) === key(t) && !sameItem(o.item, c.item));
+    const item = shared ? null : c.item;
+    const covering = listed.filter((w) => w.intent === c.intent && (item ? sameItem(w.item, item) : w.whole));
+    const singles: Whole[] = covering.length ? [] : records
+      .filter((r) => r.intent === c.intent && (!item || sameItem(r.item, item)))
+      .map((r) => ({ count: 1, amount: r.amount, people: r.people }));
+    // This turn's tool actions of the claim's kind: their whole, or one action when it is the only one. Tool results
+    // carry no amount, so a total amount is backed by records only.
+    const acted = item ? [] : tools.filter((e) => e.intents.includes(c.intent));
+    const sum = (k: "people") => (acted.every((e) => e.facts![k] != null) ? acted.reduce((n, e) => n + e.facts![k]!, 0) : null);
+    const turn: Whole[] = acted.length ? [{ count: acted.length, amount: null, people: sum("people") }] : [];
+    return [...covering, ...singles, ...turn].some((w) => (t.count == null || w.count === t.count)
+      && (t.amount == null || w.amount === t.amount) && (t.people == null || w.people === t.people));
   });
 }
 
@@ -539,6 +572,7 @@ export function parseStoreDialogue(
   // A declared completion is checked even when the reply words it in a way no claim pattern reads (「已完成…購買」).
   const declared = parseOperations(doneClaims) ?? [];
   if (declared.length && !declaredClaimsBacked(declared, sources)) throw Error("OPERATION_CLAIM");
+  if (declared.length && !claimTotalsBacked(declared, claimTotals(doneClaims), sources)) throw Error("OPERATION_TOTAL");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
   if (!relayed && RELAY_CLAIM.test(claimed) && !refersToRecordedRequest(claimed, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
@@ -602,7 +636,8 @@ export function storeDialogueDomain(
   channel: "TRIAL" | "LINE" = "TRIAL",
 ) {
   const captured: { simulatedAction: StoreAiSimulatedAction; results: string[]; calls: { name: string; text: string }[]; wrote: boolean;
-    gap?: StoreAiGap | null } = { simulatedAction: "none", results: [], calls: [], wrote: false };
+    gap?: StoreAiGap | null; /** Verified totals to state when a reply misquoted one (#1712). */ verified?: string[] }
+    = { simulatedAction: "none", results: [], calls: [], wrote: false };
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
   // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
   tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
@@ -647,14 +682,22 @@ export function storeDialogueDomain(
       },
     }))(channel === "LINE" && list.some((s) => s.id === STORE_ACTIONS_SOURCE_ID && s.text.includes(EXECUTED_RECORD_LABEL)))),
     parse: (output, list, profile, statements) => {
-      const answer = parseStoreDialogue(output, list, statements, tools.length > 0, channel === "LINE");
+      let answer;
+      try { answer = parseStoreDialogue(output, list, statements, tools.length > 0, channel === "LINE"); } catch (error) {
+        // A reply that misquotes a total: if no answer passes, the fallback states the verified totals instead (the
+        // shared partial-result summary), never the model's number.
+        if (error instanceof Error && error.message === "OPERATION_TOTAL") captured.verified = executedTotalsIn(
+          list.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "").map((t) => t.words).filter(Boolean);
+        throw error;
+      }
       if (!answer || "wait" in answer) return answer;
       captured.simulatedAction = answer.simulatedAction;
       captured.gap = storeAiGapOf(output);
       return { text: answer.text, sourceIds: answer.sourceIds, profile };
     },
   };
-  const fallbackText = (partial: string[] = []) => storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"), partial);
+  const fallbackText = (partial: string[] = []) => storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"),
+    [...new Set([...captured.verified ?? [], ...partial])]);
   return { domain, captured, fallbackText };
 }
 
