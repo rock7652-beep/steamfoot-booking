@@ -7,7 +7,7 @@ import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
-import { claimsBackedByRecords, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, parseOperations, type ExecutedRecord, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
+import { bySpecificity, claimsBackedByRecords, takeClaimRecords, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, parseOperations, type ExecutedRecord, type OperationIntent, type RequestOperation } from "./store-customer-request-operations";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -75,6 +75,7 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
  * Another operation's success never backs it.
  */
 type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>;
+  /** The operations this executed action is, by its own kind (never by the words it may back). */ intents: readonly OperationIntent[];
   /** A tool result's own fields (destination and origin kept apart), when it has them; store-action lines have none. */
   facts?: { to: { dates: Set<string>; times: Set<string> }; from: { dates: Set<string>; times: Set<string> }; people: number | null; values: string[] } };
 /** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
@@ -121,7 +122,7 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
     const { dates, times } = targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time));
     const people = [r.people, r.moving].find((v) => Number.isInteger(v)) as number | undefined;
     const values = [r, at(r.to), at(r.from)].flatMap((o) => Object.values(o)).filter((v): v is string => typeof v === "string");
-    evidence.push({ verbs: claims(r), dates, times, facts: { to: targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time)),
+    evidence.push({ verbs: claims(r), intents: TOOL_INTENTS[source.title!]?.(r) ?? [], dates, times, facts: { to: targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time)),
       from: targetsIn(str(at(r.from).date, at(r.from).time)), people: people ?? null, values } });
   }
   // The store's executed actions (H), one line each: 「- time｜系統已執行｜label｜text」.
@@ -129,16 +130,20 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
   for (const line of records.split("\n")) {
     const [, , label, detail] = line.split("｜");
     const verbs = label ? STORE_ACTION_CLAIMS[label] : undefined;
-    if (verbs?.length) evidence.push({ verbs, ...targetsIn(detail ?? "") });
+    if (verbs?.length) evidence.push({ verbs, intents: STORE_ACTION_INTENTS[label] ?? [], ...targetsIn(detail ?? "") });
   }
   return evidence;
 }
 // The operations an executed tool or store action can back, by the claim words of its kind. Generic completion words
 // (「處理完成」) back no operation: a booking action is never evidence of a refund (Codex #1712 P1).
-const CLAIM_INTENTS: Record<string, readonly OperationIntent[]> = {
-  預約: ["BOOK", "RESCHEDULE"], 安排: ["BOOK", "RESCHEDULE"], 取消: ["CANCEL"], 請假: ["CANCEL"], 改期: ["RESCHEDULE"],
-  延後: ["RESCHEDULE", "EXTEND"], 延期: ["RESCHEDULE", "EXTEND"], 退款: ["REFUND"],
+// The operation each executed tool or store action is, by its kind (Codex #1712 P1/P2): a new booking is never a move,
+// a booking change never a refund, and generic completion words back nothing.
+const TOOL_INTENTS: Record<string, (r: Record<string, unknown>) => readonly OperationIntent[]> = {
+  book_appointment: () => ["BOOK"], reschedule_booking: () => ["RESCHEDULE"], move_some_people: () => ["RESCHEDULE"],
+  change_booking_people: () => ["BOOK", "CANCEL"],
+  report_cannot_attend: (r) => (r.action === "CANCEL" || r.action === "LEAVE" ? ["CANCEL"] : []),
 };
+const STORE_ACTION_INTENTS: Record<string, readonly OperationIntent[]> = { 建立預約: ["BOOK"], 取消預約: ["CANCEL"], 方案期限調整: ["EXTEND"] };
 /**
  * AI Native M3: a reply stating what the store's records show declares each completed operation as a structured claim
  * (doneClaims), and every claim must be backed by its own executed record (same intent, every stated field equal with
@@ -165,7 +170,7 @@ function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string;
   // (Codex #1712 P2). A store-action line carries only its kind, date and time: it backs nothing more specific.
   const norm = (v: string) => v.normalize("NFKC").replace(/\s+/g, "");
   const fits = (c: RequestOperation, e: ActionEvidence) => {
-    if (!e.verbs.some((v) => CLAIM_INTENTS[v]?.includes(c.intent))) return false;
+    if (!e.intents.includes(c.intent)) return false;
     const f = e.facts;
     const to = f?.to ?? e;
     if ((c.date && !to.dates.has(md(c.date))) || (c.time && !to.times.has(hm(c.time)))) return false;
@@ -184,7 +189,7 @@ function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string;
   const twinOf = (e: ActionEvidence) => (r: ExecutedRecord) => fits(asClaim(r), e);
   // Each unit of a claim from either source (Codex #1712 P2): a cancellation the store recorded and one this turn's
   // tool made are two units of 「已取消兩筆」.
-  return claims.every((c) => {
+  return bySpecificity(claims).every((c) => {
     for (let n = c.quantity ?? 1; n > 0; n--) {
       const before = [...pool];
       if (takeClaimRecords({ ...c, quantity: 1 }, pool)) {

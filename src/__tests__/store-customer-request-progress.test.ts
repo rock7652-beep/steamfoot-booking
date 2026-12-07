@@ -216,6 +216,10 @@ describe("claims, hints and evidence lines", () => {
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three, two])).toBe(true);
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three, at("16:00"), at("16:00")])).toBe(true);
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three])).toBe(false);
+    // A broad claim never takes the record a specific one needs, whatever the declared order (Codex #1712 P2).
+    const recs = [{ ...at("14:00") }, { ...at("16:00") }];
+    expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10" }), op({ intent: "BOOK", date: "2026-12-10", time: "14:00" })], recs)).toBe(true);
+    expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", time: "14:00" }), op({ intent: "BOOK", date: "2026-12-10" })], recs)).toBe(true);
     // The search is bounded: many records that cannot make the head count answer at once (Codex #1712 P2).
     const many = Array.from({ length: 50 }, () => ({ ...at("16:00"), people: 2 }));
     const t = Date.now();

@@ -238,6 +238,11 @@ describe("AI Native M3 declared claims", () => {
     expect(say("已為您取消 12/10 的兩筆預約。", [op({ intent: "CANCEL", date: "2026-12-10", quantity: 2 })], [rec, now])).not.toBeNull();
     expect(() => say("已為您取消 12/10 的三筆預約。", [op({ intent: "CANCEL", date: "2026-12-10", quantity: 3 })], [rec, now])).toThrow("OPERATION_CLAIM");
   });
+  it("a new booking is never a move: each action backs the operation it is (Codex #1712 P2)", () => {
+    const booked = tool("book_appointment", { executed: true, bookingId: "b3", date: "2026-12-12", time: "16:00", people: 1 });
+    expect(say("已為您預約 12/12 16:00。", [op({ intent: "BOOK", date: "2026-12-12", time: "16:00" })], [booked])).not.toBeNull();
+    expect(() => say("改期完成，新時段是12/12 16:00。", [op({ intent: "RESCHEDULE", date: "2026-12-12", time: "16:00", people: 1 })], [booked])).toThrow("OPERATION_CLAIM");
+  });
   it("a move claim keeps its roles: origin and destination swapped has no record (Codex #1712 P2)", () => {
     const move = op({ intent: "RESCHEDULE", date: "2026-12-10", time: "15:00", fromDate: "2026-12-09", fromTime: "14:00" });
     const moved = progress([move], [{ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: true, cancelled: false,

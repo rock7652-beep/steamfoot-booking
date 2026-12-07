@@ -136,7 +136,17 @@ const same = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
  */
 export function claimsBackedByRecords(claims: RequestOperation[], evidence: ExecutedRecord[]): boolean {
   const pool = [...evidence];
-  return claims.every((c) => takeClaimRecords(c, pool));
+  return bySpecificity(claims).every((c) => takeClaimRecords(c, pool));
+}
+
+/**
+ * Claims that state more fields first (Codex #1712 P2): a broad claim (a date) never takes the record a specific one
+ * (that date at 14:00) needs, whatever order the reply declared them in.
+ */
+export function bySpecificity(claims: RequestOperation[]) {
+  const stated = (c: RequestOperation) => (["date", "time", "fromDate", "fromTime", "people", "item", "itemText", "amount"] as const)
+    .filter((k) => c[k] != null).length;
+  return [...claims].sort((a, b) => stated(b) - stated(a));
 }
 
 /** Backs one claim from the pool, removing the records it uses (a record backs one claim only); false if it cannot. */
