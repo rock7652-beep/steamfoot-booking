@@ -289,7 +289,7 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     }
     for (const key of Object.keys(passwords)) delete passwords[key];
     if (only) {
-      await verifyRemainingUI({ identities, activeRoles, fixtures: uiFixtures, url, origin: appEnv.AUTH_URL, out, add, save });
+      await verifyRemainingUI({ identities, activeRoles, fixtures: uiFixtures, url, origin: appEnv.AUTH_URL, out, add, save, isInterrupted: () => interrupted });
       await Promise.allSettled([...activeRoles.values()].map(active => active.context.close()));
     }
     if (scope.ui && wanted('native-ui') && !flow) add('ui.native-music-plan', 'native-ui', 'BLOCKED', { reason: 'NATIVE_BUSINESS_FIXTURE_REQUIRED' });

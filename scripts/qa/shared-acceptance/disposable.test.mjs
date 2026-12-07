@@ -53,3 +53,13 @@ test('real process egress guard rejects TCP/TLS/fetch/DNS while loopback remains
     assert.equal(status, 0);
   } finally { await new Promise(ok => server.close(ok)); }
 });
+
+// Cancellation must prevent native UI/DB actions and must never manufacture product FAILs.
+test('cancelled UI work remains BLOCKED without touching roles or business data', async () => {
+  const { verifyRemainingUI } = await import('./native-ui-1713.mjs');
+  const results=[];
+  await verifyRemainingUI({ identities:[], activeRoles:{get(){throw Error('Must not access a role after cancellation');}}, fixtures:{}, url:'postgresql://postgres@127.0.0.1:9/not_a_database', origin:'http://localhost:9', add:(id,group,status,extra)=>results.push({id,group,status,...extra}), save:()=>{}, isInterrupted:()=>true });
+  assert.ok(results.length>0);
+  assert.ok(results.every(row=>row.status==='BLOCKED'&&row.reason==='EXECUTION_INTERRUPTED'));
+  assert.ok(results.some(row=>row.id==='steam.makeup.native-completion-sync-and-receipt'));
+});

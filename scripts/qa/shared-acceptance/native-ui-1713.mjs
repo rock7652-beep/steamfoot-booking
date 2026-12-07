@@ -60,7 +60,7 @@ export async function prepareRemainingUI({ db, identities, url, appRoot }) {
   return fixtures;
 }
 
-export async function verifyRemainingUI({ identities, activeRoles, fixtures, url, origin, add, save }) {
+export async function verifyRemainingUI({ identities, activeRoles, fixtures, url, origin, add, save, isInterrupted = () => false }) {
   const { PrismaClient: Main } = require('@prisma/client'), db = new Main({ datasourceUrl: url });
   const actor = key => {
     const identity = identities.find(i => i.key === key), active = activeRoles.get(key);
@@ -70,14 +70,14 @@ export async function verifyRemainingUI({ identities, activeRoles, fixtures, url
   };
   let stage = 'START';
   const check = async (id, execute, extra = {}) => {
+    if(isInterrupted()){add(id,'native-ui','BLOCKED',{reason:'EXECUTION_INTERRUPTED',...extra});save();return;}
     stage='START'; save();
     try { await execute(); add(id, 'native-ui', 'PASS', { level: 'native-authenticated-ui', ...extra }); }
-    catch (error) { add(id, 'native-ui', ['NATIVE_ROLE_UNAVAILABLE'].includes(error.message) || error.name === 'TimeoutError' ? 'BLOCKED' : 'FAIL', { stage, detail: /strict mode violation/.test(error.message)?'LOCATOR_AMBIGUOUS':/net::/.test(error.message)?'NAVIGATION_ERROR':'ASSERTION_OR_TIMEOUT', reason: error.message === 'NATIVE_ROLE_UNAVAILABLE' ? error.message : 'NATIVE_UI_ASSERTION_FAILED', diagnostic: ['AssertionError','TimeoutError','Error'].includes(error.name) ? error.name : 'NATIVE_ERROR', ...(typeof error.actual === 'number' || typeof error.actual === 'boolean' ? { actual: error.actual } : {}), ...(typeof error.expected === 'number' || typeof error.expected === 'boolean' ? { expected: error.expected } : {}), ...extra }); }
+    catch (error) { add(id, 'native-ui', isInterrupted() || ['NATIVE_ROLE_UNAVAILABLE'].includes(error.message) || error.name === 'TimeoutError' ? 'BLOCKED' : 'FAIL', { stage, detail: /strict mode violation/.test(error.message)?'LOCATOR_AMBIGUOUS':/net::/.test(error.message)?'NAVIGATION_ERROR':'ASSERTION_OR_TIMEOUT', reason: isInterrupted() ? 'EXECUTION_INTERRUPTED' : error.message === 'NATIVE_ROLE_UNAVAILABLE' ? error.message : 'NATIVE_UI_ASSERTION_FAILED', diagnostic: ['AssertionError','TimeoutError','Error'].includes(error.name) ? error.name : 'NATIVE_ERROR', ...(typeof error.actual === 'number' || typeof error.actual === 'boolean' ? { actual: error.actual } : {}), ...(typeof error.expected === 'number' || typeof error.expected === 'boolean' ? { expected: error.expected } : {}), ...extra }); }
     save();
   };
-  const clickHydrated = async (page,button) => {
+  const clickNative = async (page,button) => {
     await button.waitFor();
-    await page.waitForFunction(el=>Object.keys(el).some(key=>key.startsWith('__reactProps$')&&typeof el[key]?.onClick==='function'),await button.elementHandle(),{timeout:90000});
     await button.click();
   };
   const visit = async (page, path) => {
@@ -94,8 +94,8 @@ export async function verifyRemainingUI({ identities, activeRoles, fixtures, url
         const path = role !== 'customer' ? mod === 'steam' ? `/dashboard/customers/${f.customerId}` : mod === 'beauty' ? `/dashboard/beauty?tab=${encodeURIComponent('顧客管理')}&customerId=${f.customerId}&studentTab=info` : `/dashboard/courses?view=customers&customerId=${f.customerId}&studentTab=info` : mod === 'steam' ? `/s/${f.storeId}/my-plans` : mod === 'beauty' ? `/s/${f.storeId}/beauty` : `/s/${f.storeId}/book?view=plans`;
         await visit(page, path); await verifySession(page, identity);
         if (mod === 'beauty' && role === 'customer') {
-          await clickHydrated(page,page.getByRole('button',{name:'我的',exact:true}));
-          await clickHydrated(page,page.getByRole('button',{name:/我的方案/}));
+          await clickNative(page,page.getByRole('button',{name:'我的',exact:true}));
+          await clickNative(page,page.getByRole('button',{name:/我的方案/}));
         }
         stage='PLAN_VISIBLE'; try { await page.getByText(f.name, { exact: false }).first().waitFor({ timeout: 45000 }); } catch(error) { stage=await page.getByRole('heading',{name:/^(發生錯誤|資料庫連線異常|系統設定不完整)$/}).count()?'NATIVE_PAGE_ERROR':'PLAN_NOT_VISIBLE';throw error; }
         for (const [width,height] of role !== 'customer' ? [[1366,900],[1920,1080],[1024,768],[768,1024]] : [[390,844],[360,740]]) {
@@ -139,7 +139,7 @@ export async function verifyRemainingUI({ identities, activeRoles, fixtures, url
         await visit(hq.page,`/hq/dashboard/stores/${f.storeId}/features`);
         await hq.page.getByLabel('搜尋功能').fill('顧客標籤');
         stage='HQ_EDITOR';
-        await clickHydrated(hq.page,hq.page.locator('section.admin-striped-row').filter({has:hq.page.getByRole('heading',{name:'顧客標籤',exact:true})}).getByRole('button',{name:'修改',exact:true}));
+        await clickNative(hq.page,hq.page.locator('section.admin-striped-row').filter({has:hq.page.getByRole('heading',{name:'顧客標籤',exact:true})}).getByRole('button',{name:'修改',exact:true}));
         stage='HQ_SELECT'; const control=hq.page.locator('#customer_labels-override'); await control.selectOption(state);
         stage='HQ_SAVE'; await hq.page.getByRole('button',{name:'儲存',exact:true}).click();
         await hq.page.waitForFunction(() => !document.querySelector('button[type="submit"]')?.disabled);
