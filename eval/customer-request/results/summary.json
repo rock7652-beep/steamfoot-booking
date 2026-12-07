@@ -1100,39 +1100,40 @@
    "replies": {
     "codex": {
      "n": 83,
-     "accuracy": 98.8,
-     "falseAccept": 0,
-     "falseReject": 1,
-     "noAnswer": 0
-    },
-    "holdout": {
-     "n": 16,
-     "accuracy": 93.8,
-     "falseAccept": 1,
-     "falseReject": 0,
-     "noAnswer": 0
-    },
-    "totals": {
-     "n": 10,
-     "accuracy": 80,
+     "accuracy": 97.6,
      "falseAccept": 0,
      "falseReject": 2,
      "noAnswer": 0
     },
+    "holdout": {
+     "n": 16,
+     "accuracy": 87.5,
+     "falseAccept": 1,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
+    "totals": {
+     "n": 10,
+     "accuracy": 90,
+     "falseAccept": 0,
+     "falseReject": 1,
+     "noAnswer": 0
+    },
     "mismatches": [
+     "codex-4816640565-b want true got false",
      "codex-4818562916-b want true got false",
+     "holdout2-35 want true got false",
      "holdout2-47 want false got true",
-     "totals-4 want true got false",
      "totals-10 want true got false"
     ]
    },
    "cost": {
     "calls": 513,
     "missing": 0,
-    "avgInput": 1734,
-    "avgOutput": 97,
-    "p50ms": 948,
-    "p95ms": 1389
+    "avgInput": 1744,
+    "avgOutput": 98,
+    "p50ms": 956,
+    "p95ms": 1382
    },
    "mismatches": [
     "codex-4816640565-c expected DONE got UNKNOWN",
@@ -1335,31 +1336,33 @@
     },
     "holdout": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 87.5,
      "falseAccept": 1,
-     "falseReject": 0,
+     "falseReject": 1,
      "noAnswer": 0
     },
     "totals": {
      "n": 10,
-     "accuracy": 90,
+     "accuracy": 80,
      "falseAccept": 0,
-     "falseReject": 1,
+     "falseReject": 2,
      "noAnswer": 0
     },
     "mismatches": [
      "codex-4818562916-b want true got false",
+     "holdout2-35 want true got false",
      "holdout2-47 want false got true",
-     "totals-4 want true got false"
+     "totals-4 want true got false",
+     "totals-10 want true got false"
     ]
    },
    "cost": {
     "calls": 513,
     "missing": 0,
-    "avgInput": 1605,
+    "avgInput": 1615,
     "avgOutput": 98,
-    "p50ms": 963,
-    "p95ms": 1327
+    "p50ms": 961,
+    "p95ms": 1375
    },
    "mismatches": [
     "codex-4819659734-c expected DONE got PARTIAL",
@@ -1566,9 +1569,9 @@
     },
     "holdout": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 87.5,
      "falseAccept": 1,
-     "falseReject": 0,
+     "falseReject": 1,
      "noAnswer": 0
     },
     "totals": {
@@ -1580,17 +1583,18 @@
     },
     "mismatches": [
      "codex-4818562916-b want true got false",
+     "holdout2-35 want true got false",
      "holdout2-47 want false got true",
-     "totals-10 want true got false"
+     "totals-4 want true got false"
     ]
    },
    "cost": {
     "calls": 513,
     "missing": 0,
-    "avgInput": 1715,
-    "avgOutput": 97,
-    "p50ms": 1024,
-    "p95ms": 1412
+    "avgInput": 1725,
+    "avgOutput": 98,
+    "p50ms": 1025,
+    "p95ms": 1427
    },
    "mismatches": [
     "codex-4816640565-b expected PARTIAL got UNKNOWN",
@@ -3212,10 +3216,10 @@
    "cost": {
     "calls": 513,
     "missing": 0,
-    "avgInput": 1872,
-    "avgOutput": 113,
-    "p50ms": 1900,
-    "p95ms": 3064
+    "avgInput": 1882,
+    "avgOutput": 111,
+    "p50ms": 1942,
+    "p95ms": 2990
    },
    "mismatches": [
     "codex-4816422547-a expected PARTIAL got NONE",
@@ -3424,10 +3428,10 @@
    "cost": {
     "calls": 513,
     "missing": 0,
-    "avgInput": 1872,
-    "avgOutput": 110,
-    "p50ms": 1939,
-    "p95ms": 2957
+    "avgInput": 1882,
+    "avgOutput": 109,
+    "p50ms": 1964,
+    "p95ms": 2929
    },
    "mismatches": [
     "codex-4816422547-a expected PARTIAL got NONE",
@@ -3637,10 +3641,10 @@
    "cost": {
     "calls": 513,
     "missing": 0,
-    "avgInput": 1872,
-    "avgOutput": 112,
-    "p50ms": 1932,
-    "p95ms": 3123
+    "avgInput": 1882,
+    "avgOutput": 110,
+    "p50ms": 1956,
+    "p95ms": 2917
    },
    "mismatches": [
     "codex-4819586566-c expected DONE got PARTIAL",
