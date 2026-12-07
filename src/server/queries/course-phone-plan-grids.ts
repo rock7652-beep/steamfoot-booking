@@ -16,7 +16,10 @@ export async function readCoursePhonePlanGrids(storeId: string, customerId: stri
   if (!cardIds.length) return new Map<string, CoursePlanDateGrid>();
   const allowed=new Set(authorizedLearnerIds??[customerId]);
   if(!allowed.has(customerId))return new Map<string, CoursePlanDateGrid>();
-  return coursePrisma.$transaction(async tx => {
+  // Display-only reads share the normal pool queue with portal history and
+  // other learners. An interactive transaction can time out waiting for the
+  // sole connection even while those reads are healthy (P2028).
+  const tx = coursePrisma;
   const deductedLeaveIds = await readProgressDeductedLeaveIds(tx,storeId,cardIds);
   const [cards, records] = await Promise.all([
     tx.coursePointCard.findMany({
@@ -54,5 +57,4 @@ export async function readCoursePhonePlanGrids(storeId: string, customerId: stri
     result.set(card.id, { total, completed:uses.flatMap(row=>Array.from({length:row.quantity},(_,i)=>({id:`${row.id}:${i}`,date:row.date,customerName:row.customerName,...(row.usageKind?{usageKind:row.usageKind}:{}),...(row.makeup?{makeup:row.makeup}:{})}))), dates: uses.flatMap(row => Array.from({ length: row.quantity }, () => row.date)),...(voidedDates.length?{voidedDates}:{}) });
   }
   return result;
-  },{isolationLevel:'RepeatableRead'});
 }

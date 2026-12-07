@@ -40,7 +40,7 @@
 - 運動／音樂：單卡詳情、批次預讀、會員課程方案、同電話授權／共用方案。
 - 美業：後台及會員沿用相同 PlanUsageGrid，無新增業務來源。
 - 共用 LessonProgressGrid 保留原日期；點格子後，在原本選取明細追加補課日期、時間及目前狀態。原未到／未出席／曠課／請假仍在明細保留。
-- 會員獨立讀取原先只選 ATTENDED，本次與後台共用已扣堂篩選與補課讀取。會員讀取的 Course Prisma 查詢全部使用同一 repeatable-read tx；沒有在 tx 內借用外部 Course client。
+- 會員獨立讀取原先只選 ATTENDED，本次與後台共用已扣堂篩選與補課讀取。Claude 複核後，會員顯示改為一般 pool 唯讀查詢，避免與同頁歷史／多學員讀取爭用單一連線時的互動交易 P2028；不增加 timeout 或連線數。後台既有交易維持使用其 tx。
 - 使用者／門市可見性、HQ HIDDEN／LOCKED／ENABLED 及原共卡範圍保留；單堂明細讀取額外明確要求 booking.read。外傳資料僅含核對後的補課投影，不回傳原生補課券完整資料。
 
 ## 已執行驗證
@@ -73,6 +73,26 @@ TypeScript（8 GiB heap；三個 Prisma clients 均按 main schema 產生）、�
 真實隔離運動會員操作已驗證：以既有原生補課權益排補後，原11/06格與明細同步已排補，取消後回未出席；原6000元購課仍1筆、原卡remaining7，補課只有RESERVE／RELEASE，沒有額外DEBIT或購課。但會員`.course-portal button`通用樣式覆蓋共用格的工具類別，實際仍為白底，故前一部署不算完整UI通過。
 
 本次僅在共用CSS module補明確狀態色，保留原格資料／互動及業務服務；沒有更改認證、扣堂、資格、財務或schema。既有合成瀏覽器驗收現在對運動／音樂使用真正的Portal外框，並在共用樣式之後載入原Portal CSS。六種尺寸×四模組通過；移除新增兩條規則的單一反向對照可重現白底，因此不只是比對class。相關3項單元測試、修改腳本ESLint及diff檢查通過。精簡產物見`artifacts/plan-grid-makeup-member-cascade-20261207/`；仍須分清合成CSS回歸與新版hosted角色／交易驗收，沒有重跑前輪414項等已完成案例。
+
+## Claude Code 獨立審查後修正
+
+對應 [審查留言](https://github.com/rock7652-beep/steamfoot-booking/pull/1713#issuecomment-7478679093)，基準受評 SHA `2389026bda02cdfb69c7cabaa9636e774a79e2c2`。只修三個產品讀取檔案，不新增設定、頁面、操作步驟、認證方式或帳務寫入。
+
+- P1-1：會員 `readCoursePhonePlanGrids` 移除新增互動交易，沿用正常 pool queue，與課程歷史／多學員並行時不再爭取預設兩秒內的互動交易連線。唯讀顯示容許跨查詢短暫狀態差異，權威扣堂／交易檢查不變。未增加產品 timeout 或連線數。
+- P1-2：`getCustomerPanelWalletSessions` 仍要求 `customer.read`、`wallet.read` 與原門市／顧客範圍；`booking.read` 改為可選欄位授權。缺少時不查預約關聯、不回傳預約或補課細節，仍回傳逐堂、可註銷狀態與更正歷史，恢復原方案明細／註銷入口。
+- 關券狀態：coupon.closedAt 不能證明預約已取消。依實際 booking／session 狀態呈現，RESERVED 仍已排補、ATTENDED 仍已補課，真正取消、請假、未到保留各自狀態。
+
+### 本輪必要回歸
+
+- 10 檔、132 項通過：會員日期格／摘要、單卡與批次投影、來源／狀態、會員 portal、顧客方案明細權限、註銷與抽屜。權限測試含有／無 booking.read 的 MANAGER，以及缺必要權限、跨店、停用顧客與不存在方案。
+- 真實 PostgreSQL 17.6：3/3 通過，connection_limit=1。確認 PgSleep 已佔住唯一連線 2.5 秒後，舊互動交易負對照確實 P2028；修正後三份會員格子並行讀取正常，且餘額／ledger／購課快照不變。測試 pool_timeout=10 對齊正式既有值，用以區分 pool queue 與互動交易 maxWait，沒有修改產品設定。
+- PG 另驗關券後 RESERVED 與 ATTENDED 的原格投影、取消、再次請假、重約、未到及出席更正；狀態單元另覆蓋關券＋五種 booking 狀態及課堂取消。
+- 運動 OWNER：沿用 #1714 `e0caa99` 的拋棄式合成資料及原生表單登入，核對同一活瀏覽器的 user／role／store，不合成或搬移 session。原生 `/dashboard/courses?view=customers` 方案頁在 1366×900、1024×768、768×1024、390×844 顯示原07/07已排補、六格、amber、至少44px、無整頁溢出；既有明細包含07/07原課與07/14補課。關閉既有 QA 券的 metadata fixture 後，預約仍 RESERVED，原生頁仍已排補；之後還原 metadata，前後餘額、6000元／六堂購課、ledger、月結及教師付款資料一致。此為合成方案的原生讀取驗收，不能冒稱 UI 原生購課／月結交易。拋棄式 DB、測試帳號、瀏覽器與 app 已銷毀。
+- 本輪狹義 runner 曾遇 readiness、port、fixture 與音樂頁逾時；全部保留、不算通過。測試工具封鎖開發 WebSocket 使 Next 未 hydration，最後只允許 exact localhost:3107 的實際開發 socket；產品認證與正式防護沒有放寬。後續 Framework 可沿用這項 preflight 發現，未將 Framework 修改併入 #1713。
+
+證據：`artifacts/plan-grid-makeup-review-20261207/native-owner.json`、`results.json` 與桌機／iPad／關券截圖。圖為 Chromium viewport，非實體 iPad Safari。測試檔可直接以 Vitest 與 `PLAN_GRID_MAKEUP_PG_URL` 的 loopback 拋棄式 PG 重跑；精確最終 SHA、CI、Preview 狀態與複審交接以原 PR 最新本文為準。
+
+沿用 Claude 已確認仍有效的三種主機時區189項、來源／原日期格數／只讀安全、既有 CSS24案與負對照，以及 #1714 原生3200元／四堂、400元教師付款證據，不重新計數。依審查的變更範圍分類，未改 HQ feature／entitlement 的三態不是本次必要新增矩陣；其餘角色及美業抽查可另補，LIFF 真機留正式部署後唯讀驗證。美業與固定課 UNPAID、未扣堂來源均不新增補課語意。保持 Draft 等待 Claude 複審與後續合併授權，未合併或正式發布。
 
 使用者已授權此批修正push原PR並進行一次隔離Preview建置，沿用既有自動建置，不再手動建立第二份。先前美業未開放已查明：專案的美業變數只有其他特定Preview支線有，本支線沒有。已僅對`codex/plan-grid-makeup-status`的preview target補`BEAUTY_MODULE_ENABLED=1`、`BEAUTY_DATABASE_MODE=legacy`、`BEAUTY_NOTIFICATIONS_ENABLED=0`；沒有更改production target或正式門市開關，也沒有變更資料庫目標、執行migration或恢復通知。新部署仍須核對固定隔離DB與通知封鎖的build證據。
 

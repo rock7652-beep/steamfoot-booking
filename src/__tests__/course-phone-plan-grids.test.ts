@@ -2,7 +2,7 @@ vi.mock('@/server/services/course-progress-deducted-leaves',()=>({readProgressDe
 vi.mock('@/server/services/course-progress-makeups',()=>({readCourseProgressMakeups:(...args:unknown[])=>m.makeups(...args)}));
 import { beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ makeups:vi.fn(), cards: vi.fn(), adjustments: vi.fn() }));
-vi.mock("@/lib/course-db", () => ({ coursePrisma: { $transaction:async (work: (tx:unknown)=>unknown)=>work({coursePointCard:{findMany:m.cards}}) } }));
+vi.mock("@/lib/course-db", () => ({ coursePrisma: { coursePointCard:{findMany:m.cards} } }));
 vi.mock("@/server/services/course-session-adjustment-records", () => ({ courseSessionAdjustmentRecords: m.adjustments }));
 import { readCoursePhonePlanGrids } from "@/server/queries/course-phone-plan-grids";
 beforeEach(() => { vi.resetAllMocks();m.makeups.mockResolvedValue(new Map()); m.cards.mockResolvedValue([{ id: "card", entries: [{ points: 8 }], bookings: [{ id: "attended", pointCost: 1, session: { startsAt: new Date("2026-11-03T03:00:00Z") } }] }]); m.adjustments.mockResolvedValue([]); });

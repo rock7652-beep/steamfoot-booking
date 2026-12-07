@@ -16,7 +16,7 @@ beforeAll(async()=>{
  if(!['127.0.0.1','localhost'].includes(base.hostname)||base.pathname!=='/postgres')throw Error('Only a disposable loopback PostgreSQL database is permitted');
  admin=new PrismaClient({datasourceUrl:connection});
  await admin.$executeRawUnsafe(`CREATE SCHEMA "${schema}"`);
- base.searchParams.set('schema',schema);base.searchParams.set('connection_limit','1');base.searchParams.set('pool_timeout','2');
+ base.searchParams.set('schema',schema);base.searchParams.set('connection_limit','1');base.searchParams.set('pool_timeout','10');
  db=new PrismaClient({datasourceUrl:base.toString()});clients.course=db;
  const ddl=execFileSync('node_modules/.bin/prisma',['migrate','diff','--from-empty','--to-schema-datamodel','course-prisma/schema.prisma','--script'],{encoding:'utf8'});
  for(const statement of ddl.split(';').map(s=>s.trim()).filter(Boolean))await db.$executeRawUnsafe(statement);
@@ -35,11 +35,28 @@ afterAll(async()=>{
 });
 const grid=async()=> (await readCoursePhonePlanGrids('store','person',['paid'])).get('paid');
 const financialSnapshot=async()=>({cards:await db.coursePointCard.findMany({orderBy:{id:'asc'},select:{id:true,remaining:true,closedAt:true}}),entries:await db.coursePointEntry.findMany({orderBy:{id:'asc'}}),purchases:await db.coursePurchase.count()});
+async function occupyConnection(){
+ const [{pid}]=await db.$queryRaw<Array<{pid:number}>>`SELECT pg_backend_pid() AS pid`;
+ const done=db.$queryRaw`SELECT pg_sleep(2.5)::text`.then(()=>undefined);
+ // Prove the blocker owns the sole connection before requesting a transaction;
+ // merely constructing PrismaPromises lets the transaction win the pool race.
+ const deadline=Date.now()+2000;let sleeping=false;
+ while(!sleeping&&Date.now()<deadline){
+  const rows=await admin.$queryRaw<Array<{wait_event:string|null}>>`SELECT wait_event FROM pg_stat_activity WHERE pid=${pid}`;
+  sleeping=rows[0]?.wait_event==='PgSleep';
+  if(!sleeping)await new Promise(resolve=>setTimeout(resolve,10));
+ }
+ expect(sleeping).toBe(true);
+ return {done};
+}
 it.skipIf(!connection)('single-connection member read projects reserved, attended, cancelled, re-leave, rebooked and corrected states without financial writes',async()=>{
  const before=await financialSnapshot();
  expect(await grid()).toMatchObject({total:8,completed:[{date:'2026-07-07T02:00:00.000Z',usageKind:'LEAVE',makeup:{state:'SCHEDULED'}}]});
+ await db.coursePointCard.update({where:{id:'coupon'},data:{closedAt:new Date('2026-07-10')}});
+ expect(await grid()).toMatchObject({completed:[{makeup:{state:'SCHEDULED',records:[{status:'SCHEDULED'}]}}]});
  await db.courseBooking.update({where:{id:'child'},data:{status:'ATTENDED'}});
  expect(await grid()).toMatchObject({completed:[{makeup:{state:'COMPLETED'}}]});
+ await db.coursePointCard.update({where:{id:'coupon'},data:{closedAt:null}});
  await db.courseBooking.update({where:{id:'child'},data:{status:'CANCELLED'}});
  expect((await grid())?.completed?.[0].makeup?.state).toBeUndefined();
  await db.courseBooking.update({where:{id:'child'},data:{absenceKind:'STUDENT_LEAVE'}});
@@ -58,3 +75,16 @@ it.skipIf(!connection)('exact source relation is required even when another rese
  const result=await db.$transaction(tx=>readCourseProgressMakeups(tx,'other-store',[{id:'source',cardId:'paid',customerId:'person',status:'NO_SHOW',absenceKind:null}]),{isolationLevel:'RepeatableRead'});
  expect(result.size).toBe(0);
 });
+it.skipIf(!connection)('portal history and multiple learner grids queue on one connection without interactive-transaction P2028',async()=>{
+ const before=await financialSnapshot();
+ // Hold the real pool connection longer than Prisma's default interactive
+ // transaction maxWait. This models concurrent history/member-record reads.
+ const control=await occupyConnection();
+ await expect(db.$transaction(tx=>tx.coursePointCard.count())).rejects.toMatchObject({code:'P2028'});
+ await control.done;
+ const occupied=await occupyConnection();
+ const grids=Promise.all([grid(),grid(),grid()]);
+ const [,results]=await Promise.all([occupied.done,grids]);
+ for(const result of results)expect(result?.total).toBe(8);
+ expect(await financialSnapshot()).toEqual(before);
+},20000);

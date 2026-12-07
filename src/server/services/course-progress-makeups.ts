@@ -4,7 +4,7 @@ import type { MakeupProgress, MakeupRecord } from '@/lib/plan-usage-progress';
 
 type Source = { id: string; customerId: string | null; cardId: string | null; status: string; absenceKind: string | null };
 const prefixes = ['no-show-makeup:', 'music-leave-makeup:', 'yjy-pilot-makeup:'];
-/** Read only, in the progress reader's existing repeatable-read transaction.
+/** Read only; accepts the caller's client or existing transaction.
  * Native request keys encode the source booking ID; they are not display names.
  * Do not follow guessed dates, names, notes, or unrelated customer cards. */
 export async function readCourseProgressMakeups(tx: Prisma.TransactionClient, storeId: string, bookings: Source[]) {
@@ -13,14 +13,14 @@ export async function readCourseProgressMakeups(tx: Prisma.TransactionClient, st
   if (!sources.length) return result;
   const coupons = await tx.coursePointCard.findMany({
     where: { storeId, requestKey: { in: sources.flatMap(b => prefixes.map(prefix => prefix + b.id)) } },
-    select: { id: true, storeId: true, requestKey: true, closedAt: true, members: { select: { customerId: true } } },
+    select: { id: true, storeId: true, requestKey: true, members: { select: { customerId: true } } },
   });
   const sourceById = new Map(sources.map(b => [b.id, b]));
   const couponSources = new Map(coupons.flatMap(c => {
     const prefix = prefixes.find(prefix => c.requestKey.startsWith(prefix));
     const source = prefix ? sourceById.get(c.requestKey.slice(prefix.length)) : undefined;
     return source && c.storeId === storeId && c.members.length === 1 && c.members[0].customerId === source.customerId
-      ? [[c.id, { source, closed: !!c.closedAt }] as const] : [];
+      ? [[c.id, { source }] as const] : [];
   }));
   const children = await tx.courseBooking.findMany({
     where: { storeId, customerId: { in: [...new Set(sources.map(b => b.customerId!))] }, OR: [
@@ -47,10 +47,11 @@ export async function readCourseProgressMakeups(tx: Prisma.TransactionClient, st
     const linked = grouped.get(source.id) ?? [];
     if (!linked.length) continue;
     const records: MakeupRecord[] = linked.map(child => {
-      const coupon = child.cardId ? couponSources.get(child.cardId) : undefined;
+      // Closing a right prevents future use; it does not cancel an existing
+      // booking. Only the native booking/session status proves cancellation.
       const status: MakeupRecord['status'] = child.session.cancelledAt ? 'CANCELLED'
         : child.status === 'ATTENDED' ? 'COMPLETED'
-        : child.status === 'RESERVED' && !coupon?.closed ? 'SCHEDULED'
+        : child.status === 'RESERVED' ? 'SCHEDULED'
         : child.status === 'NO_SHOW' ? 'NO_SHOW'
         : child.absenceKind === 'STUDENT_LEAVE' ? 'LEAVE' : 'CANCELLED';
       return { id: child.id, date: child.session.startsAt.toISOString(), status };

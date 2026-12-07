@@ -67,7 +67,7 @@ it('Steam accepts native legacy zero seconds, but withholds inconsistent use fla
 
 const original={id:'source',customerId:'person',cardId:'paid',status:'NO_SHOW',absenceKind:null};
 const child=(status='RESERVED'):{id:string;storeId:string;customerId:string;cardId:string;makeupForBookingId:string|null;status:string;absenceKind:string|null;session:{startsAt:Date;cancelledAt:Date|null}}=>({id:'child',storeId:'store',customerId:'person',cardId:'coupon',makeupForBookingId:'source',status,absenceKind:null,session:{startsAt:new Date('2026-07-14T11:30Z'),cancelledAt:null}});
-const coupon=(prefix='no-show-makeup:')=>({id:'coupon',storeId:'store',requestKey:prefix+'source',closedAt:null,members:[{customerId:'person'}]});
+const coupon=(prefix='no-show-makeup:')=>({id:'coupon',storeId:'store',requestKey:prefix+'source',closedAt:null as Date|null,members:[{customerId:'person'}]});
 function txFixture(coupons=[coupon()],children=[child()]) {
   const cards=vi.fn().mockResolvedValue(coupons),bookings=vi.fn().mockResolvedValue(children);
   return {cards,bookings,tx:{coursePointCard:{findMany:cards},courseBooking:{findMany:bookings}} as unknown as Prisma.TransactionClient};
@@ -107,4 +107,21 @@ it('course ignores ordinary attendance and leaves without a deducted grid source
   const f=txFixture();
   expect((await readCourseProgressMakeups(f.tx,'store',[{...original,status:'ATTENDED'}])).size).toBe(0);
   expect(f.cards).not.toHaveBeenCalled();expect(f.bookings).not.toHaveBeenCalled();
+});
+it.each([
+ ['RESERVED',null,'SCHEDULED'],
+ ['ATTENDED',null,'COMPLETED'],
+ ['NO_SHOW',null,'NO_SHOW'],
+ ['CANCELLED',null,'CANCELLED'],
+ ['CANCELLED','STUDENT_LEAVE','LEAVE'],
+] as const)('closed coupon keeps actual %s booking status',async(status,absenceKind,expected)=>{
+ const closed={...coupon(),closedAt:new Date('2026-07-10')};
+ const f=txFixture([closed],[{...child(status),makeupForBookingId:null,absenceKind}]);
+ const result=(await readCourseProgressMakeups(f.tx,'store',[original])).get('source');
+ expect(result?.records).toEqual([{id:'child',date:'2026-07-14T11:30:00.000Z',status:expected}]);
+ expect(result?.state).toBe(['SCHEDULED','COMPLETED'].includes(expected)?expected:undefined);
+});
+it('closed coupon does not hide actual session cancellation',async()=>{
+ const f=txFixture([{...coupon(),closedAt:new Date()}],[{...child(),session:{startsAt:new Date('2026-07-14T11:30Z'),cancelledAt:new Date()}}]);
+ expect((await readCourseProgressMakeups(f.tx,'store',[original])).get('source')).toEqual({records:[{id:'child',date:'2026-07-14T11:30:00.000Z',status:'CANCELLED'}]});
 });
