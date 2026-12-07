@@ -231,6 +231,13 @@ describe("AI Native M3 declared claims", () => {
     expect(() => say("已為您取消 12/10 14:00 的兩筆預約。", [cancel, cancel], [both])).toThrow("OPERATION_CLAIM");
     expect(() => say("已為您取消 12/10 14:00 的兩筆預約。", [{ ...cancel, quantity: 2 }], [both])).toThrow("OPERATION_CLAIM");
   });
+  it("units of one claim may come from a record and from this turn's action (Codex #1712 P2)", () => {
+    const rec = progress([op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" })],
+      [{ kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, active: false, cancelled: true, createdAt: at(-10), changedAt: at(1) }]);
+    const now = tool("report_cannot_attend", { executed: true, bookingId: "b2", date: "2026-12-10", time: "16:00", action: "CANCEL", outcome: "取消預約" });
+    expect(say("已為您取消 12/10 的兩筆預約。", [op({ intent: "CANCEL", date: "2026-12-10", quantity: 2 })], [rec, now])).not.toBeNull();
+    expect(() => say("已為您取消 12/10 的三筆預約。", [op({ intent: "CANCEL", date: "2026-12-10", quantity: 3 })], [rec, now])).toThrow("OPERATION_CLAIM");
+  });
   it("a move claim keeps its roles: origin and destination swapped has no record (Codex #1712 P2)", () => {
     const move = op({ intent: "RESCHEDULE", date: "2026-12-10", time: "15:00", fromDate: "2026-12-09", fromTime: "14:00" });
     const moved = progress([move], [{ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: true, cancelled: false,

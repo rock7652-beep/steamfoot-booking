@@ -214,6 +214,11 @@ describe("claims, hints and evidence lines", () => {
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three, two])).toBe(true);
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three, at("16:00"), at("16:00")])).toBe(true);
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three])).toBe(false);
+    // The search is bounded: many records that cannot make the head count answer at once (Codex #1712 P2).
+    const many = Array.from({ length: 50 }, () => ({ ...at("16:00"), people: 2 }));
+    const t = Date.now();
+    expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 49 })], many)).toBe(false);
+    expect(Date.now() - t).toBeLessThan(500);
   });
   it("a head count is met by the slot's records together, and item words compare without spacing (live M3 cases)", () => {
     const rec = (people: number, item: string | null = "肌力循環") =>

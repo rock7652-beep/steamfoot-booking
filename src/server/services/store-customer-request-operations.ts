@@ -172,11 +172,16 @@ export function takeClaimRecords(c: RequestOperation, pool: ExecutedRecord[]): b
 
 /** Records whose head counts add up to exactly `people` (first such set in record order), or null. */
 function exactParty(records: ExecutedRecord[], people: number): ExecutedRecord[] | null {
+  // Bounded (Codex #1712 P2): a state (record index, people left) that cannot be met is never searched again, so the
+  // search is at most records × people steps.
+  const dead = new Set<string>();
   const pick = (i: number, left: number): ExecutedRecord[] | null => {
     if (left === 0) return [];
-    if (i >= records.length || left < 0) return null;
+    if (i >= records.length || left < 0 || dead.has(`${i}:${left}`)) return null;
     const rest = pick(i + 1, left - (records[i].people ?? 0));
-    return rest ? [records[i], ...rest] : pick(i + 1, left);
+    const found = rest ? [records[i], ...rest] : pick(i + 1, left);
+    if (!found) dead.add(`${i}:${left}`);
+    return found;
   };
   return pick(0, people);
 }

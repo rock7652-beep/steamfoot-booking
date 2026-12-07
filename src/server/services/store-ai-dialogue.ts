@@ -182,17 +182,19 @@ function declaredClaimsBacked(claims: RequestOperation[], sources: { id: string;
   const asClaim = (r: ExecutedRecord): RequestOperation => ({ intent: r.intent, date: r.date, time: r.time, fromDate: null,
     fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null });
   const twinOf = (e: ActionEvidence) => (r: ExecutedRecord) => fits(asClaim(r), e);
+  // Each unit of a claim from either source (Codex #1712 P2): a cancellation the store recorded and one this turn's
+  // tool made are two units of 「已取消兩筆」.
   return claims.every((c) => {
-    const before = [...pool];
-    if (takeClaimRecords(c, pool)) {
-      for (const r of before.filter((r) => !pool.includes(r))) {
-        const k = evidence.findIndex((e) => fits(asClaim(r), e));
-        if (k >= 0) evidence.splice(k, 1);
-      }
-      return true;
-    }
     for (let n = c.quantity ?? 1; n > 0; n--) {
-      const k = evidence.findIndex((e) => fits(c, e));
+      const before = [...pool];
+      if (takeClaimRecords({ ...c, quantity: 1 }, pool)) {
+        for (const r of before.filter((r) => !pool.includes(r))) {
+          const k = evidence.findIndex((e) => fits(asClaim(r), e));
+          if (k >= 0) evidence.splice(k, 1);
+        }
+        continue;
+      }
+      const k = evidence.findIndex((e) => fits({ ...c, quantity: 1 }, e));
       if (k < 0) return false;
       const j = pool.findIndex(twinOf(evidence[k]));
       if (j >= 0) pool.splice(j, 1);
