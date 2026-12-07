@@ -31,6 +31,14 @@
 
 請列出 CI、Preview、手動驗收結果與已知限制。
 
+相關功能 PR 依 [Automated QA Framework](../steamfoot-acceptance-framework-mvp/README.md) 補齊：
+
+- 受評 SHA／隔離環境／fixture revision：
+- 受影響模組、HQ／店長／會員與 RWD 尺寸：
+- PASS／FAIL／BLOCKED／SKIPPED 數量、報告與失敗截圖：
+- 堂數／非零營收／月結／教師應付與拆帳／權限證據及未驗範圍：
+- 原生認證、隔離資料及通知封鎖證據；必要未驗項目不得折算通過。
+
 ## 資料庫變更
 
 - [ ] 無資料庫遷移

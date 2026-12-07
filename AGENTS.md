@@ -117,6 +117,8 @@ Development & Release Framework（2026-12-02 使用者確認）。目標：降�
 
 ## 全站 RWD 預設要求
 
+- 相關功能 PR 必須依 [Automated QA Framework](steamfoot-acceptance-framework-mvp/README.md) 選擇受影響模組／真實角色／RWD／權限與帳務案例，附相同來源版本的四態報告及未驗範圍。沿用既有 Playwright／PostgreSQL／原生登入；不得加入產品登入捷徑、正式測試交易或通知。必要 FAIL／BLOCKED／SKIPPED 均不得當成 PASS。Framework 自身測試、原生服務回歸、隔離登入後業務驗收及真機證據分開記錄；測試 runner 不能取代既有 CI 或發布授權。
+
 - 官網、HQ、所有模組後台、顧客／工作前台與 LINE LIFF 的新增或修改 UI，MUST 依 Framework 第 40 節納入 RWD；不需要使用者再次提出。
 - 共用元件按自身可用寬度排列，保留桌機密度、字級、觸控操作及編輯狀態；表格只在區塊內捲動。
 - UI PR 必須列明受影響入口、驗收尺寸、結果與限制；官網／前台驗手機，後台驗桌機與 iPad，共用元件驗窄容器。靜態 fixture 或登入受阻不得寫成完整業務驗收。

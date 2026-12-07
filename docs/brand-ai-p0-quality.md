@@ -1,5 +1,9 @@
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
+## 2026-12-07：獨立 Automated QA Framework MVP
+
+使用者核准先提交原規劃再獨立實作；分支 `codex/acceptance-framework-mvp`、Draft PR #1714，沒有加入 #1713。沿用 Playwright／原生認證／PostgreSQL，新增測試端 registry、隔離前檢、四模組三角色／RWD、唯讀收據、續跑與四態去敏報告，並更新 AGENTS／PR template。未改產品頁面、登入 provider 或正式資料，支線自動部署關閉，未合併／部署／外發。實作入口與驗證、尚缺的 hosted 配置及原生財務測試差異見 [MVP 驗證紀錄](../steamfoot-acceptance-framework-mvp/VALIDATION.md)。負責者：Codex；下一步完成剩餘隔離角色驗證並保留必要未通過項目。
+
 狀態：原 Draft PR #1602 已推送；P0 及共用品質評估入口本機驗證通過。未合併、未部署、未安裝遠端 migration、未進行真實模型評估。共用環境設定與首次 CI 入口安裝仍待完成。
 基準：main `99adf9097d76aeb42d1a9bafd4b29f857698dea7`；支線 `fix/brand-ai-p0-quality`。
 原則：**事實由工具提供，表達交給模型。** P0先修現有核准來源與生成管線；P1工具呼叫只做設計。

@@ -1,0 +1,62 @@
+name: Automated QA framework
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'scripts/qa/shared-acceptance/**'
+      - 'steamfoot-acceptance-framework-mvp/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/qa-framework.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-framework:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_DB: sports_live_flow_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ['55438:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sports_live_flow_test"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
+      DIRECT_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
+      QA_FRAMEWORK_PG_URL: postgresql://postgres@127.0.0.1:55438/sports_live_flow_test
+      QA_CHROMIUM_PATH: /usr/bin/chromium
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install the pinned Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Runner contracts and actual Chromium assertions
+        # Playwright's bundled browser is resolved below, without relying on a host Chromium path.
+        run: |
+          export QA_CHROMIUM_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
+          npm run qa:test
+      - name: Framework adapters against all native schemas and one-connection clients
+        run: npm run qa:test:pg
+      - name: Existing business and permission regression
+        run: npm run qa:regression -- unit
+      - name: Initialize only this disposable local database
+        run: npx prisma db push --skip-generate
+      - name: Existing PostgreSQL financial and lifecycle regression; no skips accepted
+        run: npm run qa:regression -- postgres
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-framework-sanitized-regression
+          path: artifacts/shared-acceptance/regression/*.json
+          retention-days: 7
