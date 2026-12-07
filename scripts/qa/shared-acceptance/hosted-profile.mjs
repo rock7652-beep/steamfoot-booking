@@ -27,12 +27,13 @@ export function readHostedProfile(sourceEnv) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const profile = readHostedProfile(process.env);
-    // One run: validate all registry rows, then authenticate all nine identities before business
-    // cases; reuse those same in-memory contexts rather than logging in a second time.
-    const matrix = process.argv.includes('--matrix');
-    const report = await run({ ...profile, identityGate: true, out: resolve('artifacts/shared-acceptance/hosted-' + (matrix ? 'matrix' : 'identities')), only: matrix ? undefined : 'identity', resume: process.argv.includes('--resume') });
-    const roles = report.results.filter(c => c.kind === 'identity');
-    process.stdout.write(JSON.stringify({ stage: matrix ? 'hosted-matrix' : 'native-identities', counts: report.summary.counts }) + '\n');
-    process.exitCode = matrix ? (report.summary.complete ? 0 : 1) : (roles.length === 9 && roles.every(r => r.status === 'PASS') ? 0 : 1);
+    // Optional Hosted supplement. No mandatory nine-account or 113-case gate.
+    const args = process.argv.slice(2), at = args.indexOf('--only');
+    requireThat(!args.includes('--matrix'), 'Full matrix is no longer the default workflow; specify affected cases');
+    const only = at < 0 ? 'identity' : args[at + 1];
+    requireThat(typeof only === 'string' && only.length > 0, 'Explicit Hosted scope required');
+    const report = await run({ ...profile, out: resolve('artifacts/shared-acceptance/hosted'), only, resume: args.includes('--resume') });
+    process.stdout.write(JSON.stringify({ stage: 'optional-hosted-supplement', counts: report.summary.counts }) + '\n');
+    process.exitCode = report.summary.complete ? 0 : 1;
   } catch { process.stderr.write('BLOCKED: protected hosted profile or prerequisites unavailable; no secret values logged.\n'); process.exitCode = 2; }
 }

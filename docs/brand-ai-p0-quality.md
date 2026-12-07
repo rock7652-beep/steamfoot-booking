@@ -1,5 +1,10 @@
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
+## 2026-12-07：#1714 減法方案已核准，實作中
+
+使用者核准以拋棄式隔離環境為唯一預設、Hosted 按需要補驗，取代下方早期要求環境維護者綁定固定帳號／GitHub Environment 的下一步。接續原 #1714，不另開 PR，與 #1713 保持獨立。新增自建 PG 啟停與清理、精確來源 checkout、自動選案／合成身分／原生登入／非零原生業務操作，保留四態及 UI／Settings、HQ 三態、RWD、Hosted與真機規範；舊獨立登入演練整併移除。結果尚在驗證，不能以先前 CI 或局部服務通過宣稱完整完成。負責者：Codex；下一步完成 #1713 精確版本的實際應用驗證並更新同 PR。
+
+
 ## 2026-12-07：Hosted QA 安全配置接續
 
 接續#1714，以#1713最新2389026／既有READY Preview為受評目標；僅讀設定名稱與scope、合成身分有效性布林及限定QA非零資料是否存在。GitHub secret metadata回403，不解密或換憑證繞過；Cloud無受管綁定，音樂候選SUSPENDED且無密碼，完整帳務baseline與fresh runtime evidence仍缺。新增安全profile入口、九身分先驗gate、精確target-source原生validator委派、browser子程序不繼承credential/token；核心／Chromium／Hosted合約42 PASS及PG adapter6 PASS。Hosted113案維持0 PASS／0 FAIL／113 BLOCKED／0 SKIPPED，未嘗試登入，不以框架單元或舊角色證據代替。沒有正式資料、權限／開關、通知、合併或部署動作。[安全綁定入口與完整缺口](../steamfoot-acceptance-framework-mvp/HOSTED_SETUP.md)。負責者：Codex；下一步由環境維護者從合法Vault來源綁定受保護profile並提供有效音樂測試會員reference，之後接續Hosted。

@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import { verifyPinnedCheckout, pinnedPreviewValidator } from './hosted-source.mjs';
 import { readHostedProfile } from './hosted-profile.mjs';
 import { syntheticEmailAllowed } from './database.mjs';
-import { browserProcessEnvironment, run } from './run.mjs';
+import { browserProcessEnvironment } from './run.mjs';
 import { Blocked } from './core.mjs';
 
 function sourceFixture() {
@@ -66,25 +66,7 @@ test('browser process does not inherit credential envelope, database URLs or pla
   const env = browserProcessEnvironment({ PATH: '/bin', QA_HOSTED_PROFILE: 'private', QA_HQ_PASSWORD: 'private', DATABASE_URL: 'private', GH_TOKEN: 'private', AUTH_SECRET: 'private' });
   assert.deepEqual(env, { PATH: '/bin' });
 });
-test('existing staging HQ requires exact native ID, isolated project and role; no domain-wide exception', () => {
-  const u = { id: 'usr-admin-staging-local', email: 'contract-admin@staging.local' };
-  const i = { userId: u.id, synthetic: true, role: 'ADMIN', storeId: null };
-  const env = { VERCEL_ENV: 'preview', DATABASE_URL: 'postgresql://postgres@db.ttworfzgwejdeolegkxl.supabase.co/postgres', DIRECT_URL: 'postgresql://postgres@db.ttworfzgwejdeolegkxl.supabase.co/postgres' };
-  assert.equal(syntheticEmailAllowed(u, i, env), true);
-  for (const [user, identity, runtime] of [[{ ...u, id: 'unknown' }, i, env], [u, { ...i, role: 'OWNER' }, env], [u, i, { ...env, VERCEL_ENV: 'production' }], [u, i, { ...env, DATABASE_URL: 'postgresql://localhost/production' }]]) assert.ok(!syntheticEmailAllowed(user, identity, runtime));
-});
-test('nine-role gate keeps all identities first and blocks business work before any browser starts', async () => {
-  const out = mkdtempSync(join(tmpdir(), 'qa-role-gate-'));
-  const mods = ['steam', 'sports', 'music', 'beauty'];
-  const identity = (key, role, module) => ({ key, role, module, synthetic: true, userId: key, storeId: role === 'ADMIN' ? null : module, customerId: role === 'CUSTOMER' ? module + '-member' : null, login: { kind: 'email', path: '/hq/login', identifierEnv: 'QA_IDENTIFIER', passwordEnv: 'QA_PASSWORD' } });
-  const manifest = { version: 1, target: { profile: 'local', sha: 'a'.repeat(40), origin: 'http://localhost:3107', fixtureRevision: 'contract', deploymentId: 'local-contract' }, identities: [identity('hq', 'ADMIN'), ...mods.flatMap(m => [identity(m+'-owner', 'OWNER',m), identity(m+'-member', 'CUSTOMER',m)])], fixtures: Object.fromEntries(mods.map(m => [m, { storeId: m, customerId: m+'-member', cardId: m+'-card', month: '2026-11' }])) };
-  const env = { NODE_ENV: 'development', SPORTS_LIVE_FLOW_QA: '1', AUTH_URL: manifest.target.origin, NEXTAUTH_URL: manifest.target.origin, DATABASE_URL: 'postgresql://postgres@127.0.0.1:55438/sports_live_flow_test', DIRECT_URL: 'postgresql://postgres@127.0.0.1:55438/sports_live_flow_test', QA_IDENTIFIER: 'contract@example.invalid', QA_PASSWORD: 'contract-only' };
-  const evidence = { ...manifest.target, ready: true, notificationsBlocked: true, migrationsSkipped: true, expiresAt: '2099-01-01' };
-  let calls = 0, closed = false;
-  try {
-    const report = await run({ manifest, evidence, env, out, identityGate: true, dependencies: { openDatabase: async () => ({ query: async () => { calls++; return { rows: [] }; }, end: async () => { closed = true; } }) } });
-    assert.equal(calls, 1); assert.equal(closed, true);
-    assert.equal(report.summary.counts.BLOCKED, 113);
-    assert.ok(report.results.slice(0,9).every(c => c.kind === 'identity'));
-  } finally { rmSync(out, { recursive: true, force: true }); }
+test('synthetic provenance has no fixed staging identity exception', () => {
+  assert.equal(syntheticEmailAllowed({ email: 'synthetic@example.invalid' }), true);
+  assert.equal(syntheticEmailAllowed({ id: 'usr-admin-staging-local', email: 'contract-admin@staging.local' }), false);
 });

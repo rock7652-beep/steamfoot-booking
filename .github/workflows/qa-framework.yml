@@ -5,6 +5,12 @@ on:
     types: [opened, synchronize, reopened]
     paths:
       - 'scripts/qa/shared-acceptance/**'
+      - 'src/**'
+      - 'prisma/**'
+      - 'course-prisma/**'
+      - 'beauty-prisma/**'
+      - 'next.config.*'
+      - 'vercel.json'
       - 'steamfoot-acceptance-framework-mvp/**'
       - 'package.json'
       - 'package-lock.json'
@@ -15,37 +21,16 @@ permissions:
 jobs:
   isolated-framework:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17.6
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_DB: sports_live_flow_test
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports: ['5432']
-        options: >-
-          --health-cmd "pg_isready -U postgres -d sports_live_flow_test"
-          --health-interval 5s --health-timeout 5s --health-retries 12
-    env:
-      QA_CHROMIUM_PATH: /usr/bin/chromium
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - name: Bind this job's disposable PostgreSQL service port
-        env:
-          TEST_DATABASE_PORT: ${{ job.services.postgres.ports[5432] }}
-        run: |
-          node --input-type=module -e '
-            import { appendFileSync } from "node:fs";
-            const port = process.env.TEST_DATABASE_PORT;
-            if (!/^[0-9]+$/.test(port ?? "")) throw new Error("Missing disposable service port");
-            const url = `postgresql://postgres@127.0.0.1:${port}/sports_live_flow_test`;
-            appendFileSync(process.env.GITHUB_ENV, ["DATABASE_URL", "DIRECT_URL", "QA_FRAMEWORK_PG_URL"].map(key => `${key}=${url}\n`).join(""));
-          '
       - run: npm ci
       - name: Install the pinned Playwright Chromium
         run: npx playwright install --with-deps chromium
@@ -54,17 +39,14 @@ jobs:
         run: |
           export QA_CHROMIUM_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
           npm run qa:test
-      - name: Framework adapters against all native schemas and one-connection clients
-        run: npm run qa:test:pg
-      - name: Existing business and permission regression
-        run: npm run qa:regression -- unit
-      - name: Initialize only this disposable local database
-        run: npx prisma db push --skip-generate
-      - name: Existing PostgreSQL financial and lifecycle regression; no skips accepted
-        run: npm run qa:regression -- postgres
+      - name: Existing PostgreSQL tools (no service credentials or Environment)
+        run: |
+          test -x "$(pg_config --bindir)/initdb"
+      - name: One disposable native acceptance pipeline
+        run: npm run qa:acceptance -- --source "${{ github.event.pull_request.head.sha || github.sha }}" --base origin/main
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: qa-framework-sanitized-regression
-          path: artifacts/shared-acceptance/regression/*.json
+          path: artifacts/shared-acceptance/disposable/report.json
           retention-days: 7

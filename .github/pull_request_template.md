@@ -33,6 +33,8 @@
 
 相關功能 PR 依 [Automated QA Framework](../steamfoot-acceptance-framework-mvp/README.md) 補齊：
 
+預設執行拋棄式環境自動選案；不要求管理者建立 GitHub Environment 或維護固定帳號，不強制每次跑滿113案。高風險擴大跨模組，Hosted／真機依實際依賴補驗，既有 CI 與發布門檻維持。
+
 - 受評 SHA／隔離環境／fixture revision：
 - 受影響模組、HQ／店長／會員與 RWD 尺寸：
 - PASS／FAIL／BLOCKED／SKIPPED 數量、報告與失敗截圖：

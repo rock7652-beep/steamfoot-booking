@@ -11,13 +11,13 @@ export function browserProcessEnvironment(sourceEnv) {
   return Object.fromEntries(['PATH', 'HOME', 'TMPDIR', 'DISPLAY', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'NODE_EXTRA_CA_CERTS', 'SSL_CERT_FILE'].flatMap(k => sourceEnv[k] ? [[k, sourceEnv[k]]] : []));
 }
 
-export async function run({ manifest, evidence, env = process.env, out, only, resume = false, identityGate = false, dependencies = {} }) {
+export async function run({ manifest, evidence, env = process.env, out, only, resume = false, dependencies = {} }) {
   mkdirSync(out, { recursive: true, mode: 0o700 });
   const reportPath = resolve(out, 'report.json');
   const previous = resume && existsSync(reportPath) ? JSON.parse(readFileSync(reportPath, 'utf8')) : null;
   const runnerFiles = ['core.mjs', 'database.mjs', 'browser.mjs', 'run.mjs', 'hosted-source.mjs'].map(f => readFileSync(new URL(f, import.meta.url), 'utf8'));
   const lockfile = readFileSync(new URL('../../../package-lock.json', import.meta.url), 'utf8');
-  const binding = fingerprint({ manifest, evidence, runnerFiles, lockfile, node: process.version, identityGate });
+  const binding = fingerprint({ manifest, evidence, runnerFiles, lockfile, node: process.version });
   const missingSecretReferences = [...new Set((manifest.identities ?? []).flatMap(i => [i.login?.identifierEnv, i.login?.passwordEnv]).filter(k => /^QA_[A-Z0-9_]+$/.test(k ?? '') && !env[k]))];
   const report = { version: 1, target: { sha: manifest.target?.sha, deploymentId: manifest.target?.deploymentId, fixtureRevision: manifest.target?.fixtureRevision }, binding, level: 'native-isolated-acceptance', simulatedDevices: true, prerequisites: { environmentEvidencePresent: Boolean(evidence), missingSecretReferences }, results: [], startedAt: new Date().toISOString() };
   const save = () => {
@@ -26,8 +26,7 @@ export async function run({ manifest, evidence, env = process.env, out, only, re
     writeFileSync(tmp, JSON.stringify(report, null, 2) + '\n', { mode: 0o600 }); renameSync(tmp, reportPath);
     writeFileSync(resolve(out, 'report.md'), `# 蒸管家自動化驗收\n\nSHA: ${report.target.sha}\n\n${Object.entries(report.summary.counts).map(([k, v]) => `${k}: ${v}`).join(' · ')}\n\n整體：${report.summary.complete ? 'PASS' : '未通過'}（模擬裝置，非真機）\n\n| 案例 | 結果 | 原因 |\n|---|---|---|\n${report.results.map(r => `| ${r.id} | ${r.status} | ${r.reason ?? (r.reused ? '沿用同版有效證據' : '')} |`).join('\n')}\n`, { mode: 0o600 });
   };
-  const matrix = caseMatrix(manifest);
-  const cases = identityGate ? [...matrix.filter(c => c.kind === 'identity'), ...matrix.filter(c => c.kind !== 'identity')] : matrix;
+  const cases = caseMatrix(manifest);
   let db, browser, globalError;
   const contexts = new Map(), identityErrors = new Map();
   try {
@@ -35,24 +34,14 @@ export async function run({ manifest, evidence, env = process.env, out, only, re
       const validator = manifest.target?.profile === 'hosted' && env.QA_APP_SOURCE_CHECKOUT ? await pinnedPreviewValidator(manifest, env, evidence) : undefined;
       preflight(manifest, env, evidence, validator);
       db = await (dependencies.openDatabase ?? openDatabase)(env);
-      if (identityGate) {
-        const roles = cases.filter(c => c.kind === 'identity');
-        if (roles.length !== 9) throw new Blocked('Nine-role registry required');
-        for (const c of roles) {
-          const i = manifest.identities.find(i => i.key === c.identity);
-          if (!i) throw new Blocked('Required identity is missing');
-          await verifyIdentity(db, i, env);
-        }
-      }
     } catch (e) { globalError = e; }
     for (const c of cases) {
       const row = { ...c, binding, status: 'BLOCKED', stateHash: null, phase: 'environment-preflight' };
       report.results.push(row);
-      if (only && c.kind !== only && !c.id.startsWith(only)) { row.status = 'SKIPPED'; row.reason = 'FILTERED_REQUIRED_CASE'; save(); continue; }
+      if (only && c.kind !== only && !c.id.startsWith(only)) { row.status = 'SKIPPED'; row.required = false; row.reason = 'OUTSIDE_DECLARED_SCOPE'; save(); continue; }
       let active;
       try {
         if (globalError) throw new Blocked('Environment preflight failed');
-        if (identityGate && c.kind !== 'identity' && report.results.filter(r => r.kind === 'identity').some(r => r.status !== 'PASS')) throw new Blocked('Nine native identities have not passed');
         row.phase = 'module-readiness';
         if (c.module && evidence.modules?.[c.module] !== true) throw new Blocked('Module readiness not independently confirmed');
         let before;
@@ -130,7 +119,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const args = process.argv.slice(2);
   const value = flag => { const at = args.indexOf(flag); return at < 0 ? undefined : args[at + 1]; };
   const config = value('--manifest');
-  if (!config) { process.stderr.write('Usage: npm run qa:acceptance -- --manifest PRIVATE.json [--evidence PRIVATE.json] [--only case-prefix] [--resume] [--out directory]\n'); process.exitCode = 2; }
+  if (!config) { process.stderr.write('Optional read-only adapter: node scripts/qa/shared-acceptance/run.mjs --manifest PRIVATE.json [--evidence PRIVATE.json] [--only case-prefix] [--resume] [--out directory]\n'); process.exitCode = 2; }
   else {
     try {
       const manifest = JSON.parse(readFileSync(config, 'utf8'));

@@ -1,15 +1,9 @@
 import assert from 'node:assert/strict';
 import pg from 'pg';
 import { Blocked, requireThat, fingerprint } from './core.mjs';
-import { isIsolatedCourseConnection } from '../../course-preview-scope.mjs';
 
-export function syntheticEmailAllowed(user, identity, env) {
-  if (user.email?.endsWith('.invalid')) return true;
-  // Exact existing staging seed identity, independently audited in steamfoot-preview.
-  // This is a test-side provenance check, never a product authentication exception.
-  return identity.synthetic === true && user.id === 'usr-admin-staging-local' && identity.userId === user.id &&
-    identity.role === 'ADMIN' && identity.storeId === null && user.email?.endsWith('@staging.local') &&
-    env.VERCEL_ENV === 'preview' && [env.DATABASE_URL, env.DIRECT_URL].every(isIsolatedCourseConnection);
+export function syntheticEmailAllowed(user) {
+  return typeof user.email === 'string' && user.email.endsWith('.invalid');
 }
 
 export async function openDatabase(env) {
