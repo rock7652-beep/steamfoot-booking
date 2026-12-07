@@ -1,5 +1,13 @@
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
+## 2026-12-07：#1714 第二輪 P1 限縮修正
+
+依使用者授權及Claude複審7481814592，只修workflow情境靜默略過、retry無證據誤判通過及Node24前置檢查。更正：run47814046093並未執行五情境，不能引用為遠端通過；舊JSON僅本機歷史。28項Framework合約與ESLint通過；最新main 72138e7a8的本機合成merge tree五情境均符合預期（一般UI 1、補課660、帳務327 PASS；兩個故意缺漏／失敗反例正確exit1）。真實前置失敗後retry仍零測試時exit1，恢復後實跑324項native assertion才exit0；全部DESTROYED。來源／runner與遠端新run證據同步原PR交接留言，不新增管理者設定。範圍／證據界線見[修正文件](qa/framework-review-20261207.md)。下一步由Codex在最新main merge tree驗證並更新原Draft #1714，送Claude針對兩項P1唯讀複核；不合併、不部署。
+
+## 2026-12-07：#1714 Claude 審查後減法修正
+
+依使用者最新授權及Claude留言7478679510接續原Draft #1714；不修改#1713產品分支，不合併／部署。移除Hosted專用矩陣／profile／adapter、功能專用注入及重複回歸入口。共用執行器按既有測試選案，CI可執行檢查與必要release證據分開；真正未驗仍BLOCKED。改為私人socket／HOME、受管紀錄與異常中止清理；重用已驗lockfile的套件連結，不啟動無用Next服務或複製套件。沿用既有migration表DDL擷取補全隔離schema。現行規範見[README](../steamfoot-acceptance-framework-mvp/README.md)，[修正與驗證](qa/framework-review-20261207.md)及[簽名事件](qa/CLI_OUTPUT_INCIDENT.md)；歷史#1713證據已封存到docs/qa，不當最新版驗收。三情境CI gate與兩個拒絕反例均符合預期，25合約／2真實PG／32 URL guard通過；源碼淨減1182行。詳見修正證據，不拿綠色CI取代必要release驗收。負責者：Codex；下一步更新原PR並請Claude Code唯讀複審。
+
 狀態：原 Draft PR #1602 已推送；P0 及共用品質評估入口本機驗證通過。未合併、未部署、未安裝遠端 migration、未進行真實模型評估。共用環境設定與首次 CI 入口安裝仍待完成。
 基準：main `99adf9097d76aeb42d1a9bafd4b29f857698dea7`；支線 `fix/brand-ai-p0-quality`。
 原則：**事實由工具提供，表達交給模型。** P0先修現有核准來源與生成管線；P1工具呼叫只做設計。

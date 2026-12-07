@@ -80,3 +80,7 @@ tsconfig.beauty-release-qa.json
 /artifacts/monthly-adjustments/feedback-density/
 
 /.next-marketing-publication-qa/
+
+# QA runtime evidence, secret bindings and manifests stay outside version control.
+/artifacts/shared-acceptance/
+/steamfoot-acceptance-framework-mvp/*.private.json

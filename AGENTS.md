@@ -21,6 +21,7 @@ This version has breaking changes — APIs, conventions, and file structure may 
 僅載入本次相關 Skill。即使執行器未自動列出 repo Skills，也可由以上路徑讀取；不能據此宣稱使用者桌面已同步或安裝。
 Skill 不增加 push、合併、部署、正式資料寫入或外發權限；既有通知停發不得自行恢復。涉及 Cloudflare 時按本次實際依賴核實必要性，不一律略過或一律阻擋；受阻只暫停依賴部分，且不得換路繞過權限拒絕。
 
+
 ## 蒸管家 AI 任務入口與授權
 
 AI 任務開始時，依序讀取 [AI Product Mission](docs/steamfoot-ai-product-mission.md)、[AI Native Development Skill](.agents/skills/steamfoot-ai-native-development/SKILL.md)、[UI／Settings Framework（含第 40 節 RWD）](docs/STEAMFOOT_UI_Settings_Framework.md)、[HQ 三態](docs/hq-feature-three-state.md)，以及使命文件所指的最新 AI 專案進度。核對已確認決策、受評版本與目前阻擋後再動手。交付或交接時將進展更新到同一份進度文件。
@@ -54,6 +55,9 @@ Development & Release Framework（2026-12-02 使用者確認）。目標：降�
    - 卡住的事項
    - 需要你做的事
    - 下一步（依[任務回覆原則](#任務回覆原則)只列最重要的一項，寫明負責者）
+
+相關功能 PR 依 [Automated QA Framework](steamfoot-acceptance-framework-mvp/README.md) 選案，預設拋棄式隔離環境；附同來源的四態報告與必要角色／帳務／UI／HQ／RWD、Hosted及真機未驗範圍。CI通過不代表release證據通過；不新增正式登入捷徑、測試交易／通知或管理者帳號設定。
+受保護Git／GitHub CLI輸出經 `scripts/qa/shared-acceptance/safe-cli.mjs` 遮蔽；403不換路重試，僅分享PR／Actions原始入口。
 
 ### 正式發布流程（2026-12-05 使用者確認）
 
@@ -120,6 +124,7 @@ Development & Release Framework（2026-12-02 使用者確認）。目標：降�
 - 連結成功只依後端確認結果顯示，不代表已加入好友或通知已送達。預約已完成但連結暫時失敗時，保留預約並只重試原請求的連結，不建立第二筆預約。
 
 ## 全站 RWD 預設要求
+
 
 - 官網、HQ、所有模組後台、顧客／工作前台與 LINE LIFF 的新增或修改 UI，MUST 依 Framework 第 40 節納入 RWD；不需要使用者再次提出。
 - 共用元件按自身可用寬度排列，保留桌機密度、字級、觸控操作及編輯狀態；表格只在區塊內捲動。

@@ -1,0 +1,74 @@
+name: Automated QA framework
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+    paths:
+      - 'scripts/qa/shared-acceptance/**'
+      - 'src/**'
+      - 'prisma/**'
+      - 'course-prisma/**'
+      - 'beauty-prisma/**'
+      - 'supabase/**'
+      - 'next.config.*'
+      - 'vercel.json'
+      - 'steamfoot-acceptance-framework-mvp/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/qa-framework.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-framework:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # Schema generation only; the controller still creates and owns the server before use.
+      DATABASE_URL: postgresql://postgres@localhost/acceptance_test
+      DIRECT_URL: postgresql://postgres@localhost/acceptance_test
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install the pinned Playwright Chromium
+        run: npx playwright install --with-deps chromium
+      - name: Runner contracts and actual Chromium assertions
+        # Playwright's bundled browser is resolved below, without relying on a host Chromium path.
+        run: |
+          export QA_CHROMIUM_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
+          npm run qa:test
+      - name: Existing PostgreSQL tools (no service credentials or Environment)
+        run: |
+          test -x "$(pg_config --bindir)/initdb"
+      - name: Real private-socket schema and SIGKILL cleanup verification
+        run: npm run qa:test:pg
+      - name: Source-diff gate regressions when the framework changes
+        run: |
+          set -euo pipefail
+          command -v grep >/dev/null
+          changed_files="$(git diff --name-only origin/main...HEAD -- scripts/qa/shared-acceptance .github/workflows/qa-framework.yml src/__tests__/helpers)"
+          if grep -q . <<< "$changed_files"; then
+            mkdir -p artifacts/shared-acceptance
+            node --test --test-reporter=tap scripts/qa/shared-acceptance/scenarios.test.mjs | tee artifacts/shared-acceptance/scenarios.tap
+          fi
+      - name: One disposable native acceptance pipeline
+        run: npm run qa:acceptance -- --source "${{ github.sha }}" --base origin/main
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: qa-framework-sanitized-regression
+          path: |
+            artifacts/shared-acceptance/disposable/report.json
+            artifacts/shared-acceptance/disposable/report.md
+            artifacts/shared-acceptance/disposable/*.png
+            artifacts/shared-acceptance/scenarios/**/report.json
+            artifacts/shared-acceptance/scenarios/**/report.md
+            artifacts/shared-acceptance/scenarios.tap
+          retention-days: 7
