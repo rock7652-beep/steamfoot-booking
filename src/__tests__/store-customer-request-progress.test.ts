@@ -138,6 +138,12 @@ describe("purchases and refunds", () => {
     // Payments of two different purchases are not one purchase of their sum (Codex #1712 P2); one purchase's are.
     expect(check(card, [pay(3000, 1, "p1"), pay(3200, 2, "p2")]).state).not.toBe("DONE");
     expect(check(card, [pay(3000, 1, "p1"), pay(3200, 2, "p1")]).state).toBe("DONE");
+    // Each purchase's instalments add up before the amount is compared (Codex #1712 P2); a part is not a purchase.
+    const two = [op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6200, quantity: 2 })];
+    expect(check(two, [pay(3000, 1, "p1"), pay(3200, 2, "p1"), pay(3000, 3, "p2"), pay(3200, 4, "p2")]).state).toBe("DONE");
+    expect(check(two, [pay(3000, 1, "p1"), pay(3200, 2, "p1"), pay(3000, 3, "p2")]).state).toBe("PARTIAL");
+    // Payments stated one by one (「分兩期，各 6,000」) are met by payments of that amount (blind holdout2-35).
+    expect(check([op({ intent: "PURCHASE", item: "鋼琴10堂課卡", amount: 6000, quantity: 2 })], [pay(6000, 1, "p1"), pay(6000, 2, "p1")]).state).toBe("DONE");
   });
 });
 

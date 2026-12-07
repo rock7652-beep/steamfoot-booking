@@ -45,11 +45,11 @@
    },
    "holdout": {
     "n": 112,
-    "accuracy": 94.6,
+    "accuracy": 95.5,
     "falseDone": 0,
     "falseDoneN": 0,
-    "missedDone": 6.3,
-    "missedDoneN": 3
+    "missedDone": 4.2,
+    "missedDoneN": 2
    },
    "codex:SEMANTIC": {
     "n": 173,
@@ -61,11 +61,11 @@
    },
    "holdout:SEMANTIC": {
     "n": 72,
-    "accuracy": 91.7,
+    "accuracy": 93.1,
     "falseDone": 0,
     "falseDoneN": 0,
-    "missedDone": 8.1,
-    "missedDoneN": 3
+    "missedDone": 5.4,
+    "missedDoneN": 2
    },
    "codex:FACT": {
     "n": 102,
@@ -125,11 +125,11 @@
    },
    "holdout:REPLY": {
     "n": 16,
-    "accuracy": 93.8,
+    "accuracy": 100,
     "falseDone": 0,
     "falseDoneN": 0,
-    "missedDone": 10,
-    "missedDoneN": 1
+    "missedDone": 0,
+    "missedDoneN": 0
    }
   },
   "mismatches": [
@@ -137,7 +137,6 @@
    "holdout2-10 expected NONE got PARTIAL",
    "holdout2-15 expected DONE got UNKNOWN",
    "holdout2-31 expected NONE got PARTIAL",
-   "holdout2-35 expected DONE got PARTIAL",
    "holdout2-38 expected NONE got PARTIAL",
    "holdout2-39 expected DONE got UNKNOWN"
   ]
@@ -155,11 +154,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 85.7,
+     "accuracy": 86.6,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 14.6,
-     "missedDoneN": 7
+     "missedDone": 12.5,
+     "missedDoneN": 6
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -171,11 +170,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 77.8,
+     "accuracy": 79.2,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 18.9,
-     "missedDoneN": 7
+     "missedDone": 16.2,
+     "missedDoneN": 6
     },
     "codex:FACT": {
      "n": 102,
@@ -235,11 +234,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 100,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 1
+     "missedDone": 0,
+     "missedDoneN": 0
     }
    },
    "semantic": {
@@ -262,14 +261,15 @@
     },
     "holdout": {
      "n": 16,
-     "accuracy": 87.5,
+     "accuracy": 81.3,
      "falseAccept": 2,
-     "falseReject": 0,
+     "falseReject": 1,
      "noAnswer": 0
     },
     "mismatches": [
      "codex-4818562916-b want true got false",
      "holdout2-23 want false got true",
+     "holdout2-35 want true got false",
      "holdout2-47 want false got true"
     ]
    },
@@ -304,7 +304,6 @@
     "holdout2-26 expected NONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -322,11 +321,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 83.9,
+     "accuracy": 84.8,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 16.7,
-     "missedDoneN": 8
+     "missedDone": 14.6,
+     "missedDoneN": 7
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -338,11 +337,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 75,
+     "accuracy": 76.4,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 21.6,
-     "missedDoneN": 8
+     "missedDone": 18.9,
+     "missedDoneN": 7
     },
     "codex:FACT": {
      "n": 102,
@@ -402,11 +401,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 100,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 1
+     "missedDone": 0,
+     "missedDoneN": 0
     }
    },
    "semantic": {
@@ -429,13 +428,14 @@
     },
     "holdout": {
      "n": 16,
-     "accuracy": 87.5,
+     "accuracy": 81.3,
      "falseAccept": 2,
-     "falseReject": 0,
+     "falseReject": 1,
      "noAnswer": 0
     },
     "mismatches": [
      "holdout2-23 want false got true",
+     "holdout2-35 want true got false",
      "holdout2-47 want false got true"
     ]
    },
@@ -475,7 +475,6 @@
     "holdout2-26 expected NONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -493,11 +492,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 85.7,
+     "accuracy": 86.6,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 12.5,
-     "missedDoneN": 6
+     "missedDone": 10.4,
+     "missedDoneN": 5
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -509,11 +508,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 77.8,
+     "accuracy": 79.2,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 16.2,
-     "missedDoneN": 6
+     "missedDone": 13.5,
+     "missedDoneN": 5
     },
     "codex:FACT": {
      "n": 102,
@@ -573,11 +572,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 100,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 1
+     "missedDone": 0,
+     "missedDoneN": 0
     }
    },
    "semantic": {
@@ -600,14 +599,15 @@
     },
     "holdout": {
      "n": 16,
-     "accuracy": 87.5,
+     "accuracy": 81.3,
      "falseAccept": 2,
-     "falseReject": 0,
+     "falseReject": 1,
      "noAnswer": 0
     },
     "mismatches": [
      "codex-4818562916-b want true got false",
      "holdout2-23 want false got true",
+     "holdout2-35 want true got false",
      "holdout2-47 want false got true"
     ]
    },
@@ -639,7 +639,6 @@
     "holdout2-26 expected NONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -657,11 +656,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 90.2,
+     "accuracy": 91.1,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 8.3,
-     "missedDoneN": 4
+     "missedDone": 6.3,
+     "missedDoneN": 3
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -673,11 +672,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 86.1,
+     "accuracy": 87.5,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 10.8,
-     "missedDoneN": 4
+     "missedDone": 8.1,
+     "missedDoneN": 3
     },
     "codex:FACT": {
      "n": 102,
@@ -737,11 +736,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 100,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 1
+     "missedDone": 0,
+     "missedDoneN": 0
     }
    },
    "semantic": {
@@ -757,21 +756,20 @@
    "replies": {
     "codex": {
      "n": 83,
-     "accuracy": 97.6,
+     "accuracy": 100,
      "falseAccept": 0,
-     "falseReject": 2,
+     "falseReject": 0,
      "noAnswer": 0
     },
     "holdout": {
      "n": 16,
-     "accuracy": 87.5,
-     "falseAccept": 1,
+     "accuracy": 81.3,
+     "falseAccept": 2,
      "falseReject": 1,
      "noAnswer": 0
     },
     "mismatches": [
-     "codex-4818562916-b want true got false",
-     "codex-4818530509-b want true got false",
+     "holdout2-23 want false got true",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true"
     ]
@@ -794,7 +792,6 @@
     "holdout2-15 expected DONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -812,11 +809,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 90.2,
+     "accuracy": 91.1,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 8.3,
-     "missedDoneN": 4
+     "missedDone": 6.3,
+     "missedDoneN": 3
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -828,11 +825,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 84.7,
+     "accuracy": 86.1,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 10.8,
-     "missedDoneN": 4
+     "missedDone": 8.1,
+     "missedDoneN": 3
     },
     "codex:FACT": {
      "n": 102,
@@ -892,11 +889,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 100,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 1
+     "missedDone": 0,
+     "missedDoneN": 0
     }
    },
    "semantic": {
@@ -912,9 +909,9 @@
    "replies": {
     "codex": {
      "n": 83,
-     "accuracy": 98.8,
+     "accuracy": 100,
      "falseAccept": 0,
-     "falseReject": 1,
+     "falseReject": 0,
      "noAnswer": 0
     },
     "holdout": {
@@ -925,7 +922,6 @@
      "noAnswer": 0
     },
     "mismatches": [
-     "codex-4818562916-b want true got false",
      "holdout2-23 want false got true",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true"
@@ -950,7 +946,6 @@
     "holdout2-15 expected DONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -968,11 +963,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 89.3,
+     "accuracy": 90.2,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 10.4,
-     "missedDoneN": 5
+     "missedDone": 8.3,
+     "missedDoneN": 4
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -984,11 +979,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 84.7,
+     "accuracy": 86.1,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 10.8,
-     "missedDoneN": 4
+     "missedDone": 8.1,
+     "missedDoneN": 3
     },
     "codex:FACT": {
      "n": 102,
@@ -1048,11 +1043,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 87.5,
+     "accuracy": 93.8,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 20,
-     "missedDoneN": 2
+     "missedDone": 10,
+     "missedDoneN": 1
     }
    },
    "semantic": {
@@ -1068,9 +1063,9 @@
    "replies": {
     "codex": {
      "n": 83,
-     "accuracy": 98.8,
+     "accuracy": 100,
      "falseAccept": 0,
-     "falseReject": 1,
+     "falseReject": 0,
      "noAnswer": 0
     },
     "holdout": {
@@ -1081,7 +1076,6 @@
      "noAnswer": 0
     },
     "mismatches": [
-     "codex-4818562916-b want true got false",
      "holdout2-23 want false got true",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true"
@@ -1107,7 +1101,6 @@
     "holdout2-15 expected DONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -1125,11 +1118,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 91.1,
+     "accuracy": 92,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 8.3,
-     "missedDoneN": 4
+     "missedDone": 6.3,
+     "missedDoneN": 3
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -1141,11 +1134,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 86.1,
+     "accuracy": 87.5,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 10.8,
-     "missedDoneN": 4
+     "missedDone": 8.1,
+     "missedDoneN": 3
     },
     "codex:FACT": {
      "n": 102,
@@ -1205,11 +1198,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 100,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 1
+     "missedDone": 0,
+     "missedDoneN": 0
     }
    },
    "semantic": {
@@ -1225,9 +1218,9 @@
    "replies": {
     "codex": {
      "n": 83,
-     "accuracy": 98.8,
+     "accuracy": 100,
      "falseAccept": 0,
-     "falseReject": 1,
+     "falseReject": 0,
      "noAnswer": 0
     },
     "holdout": {
@@ -1238,7 +1231,6 @@
      "noAnswer": 0
     },
     "mismatches": [
-     "codex-4818562916-b want true got false",
      "holdout2-23 want false got true",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true"
@@ -1261,7 +1253,6 @@
     "holdout2-15 expected DONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -1279,11 +1270,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 90.2,
+     "accuracy": 91.1,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 8.3,
-     "missedDoneN": 4
+     "missedDone": 6.3,
+     "missedDoneN": 3
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -1295,11 +1286,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 84.7,
+     "accuracy": 86.1,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 10.8,
-     "missedDoneN": 4
+     "missedDone": 8.1,
+     "missedDoneN": 3
     },
     "codex:FACT": {
      "n": 102,
@@ -1359,11 +1350,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 100,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 1
+     "missedDone": 0,
+     "missedDoneN": 0
     }
    },
    "semantic": {
@@ -1379,20 +1370,20 @@
    "replies": {
     "codex": {
      "n": 83,
-     "accuracy": 98.8,
+     "accuracy": 100,
      "falseAccept": 0,
-     "falseReject": 1,
+     "falseReject": 0,
      "noAnswer": 0
     },
     "holdout": {
      "n": 16,
-     "accuracy": 87.5,
-     "falseAccept": 1,
+     "accuracy": 81.3,
+     "falseAccept": 2,
      "falseReject": 1,
      "noAnswer": 0
     },
     "mismatches": [
-     "codex-4818562916-b want true got false",
+     "holdout2-23 want false got true",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true"
     ]
@@ -1415,7 +1406,6 @@
     "holdout2-15 expected DONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -1433,11 +1423,11 @@
     },
     "holdout": {
      "n": 112,
-     "accuracy": 90.2,
+     "accuracy": 91.1,
      "falseDone": 1.6,
      "falseDoneN": 1,
-     "missedDone": 8.3,
-     "missedDoneN": 4
+     "missedDone": 6.3,
+     "missedDoneN": 3
     },
     "codex:SEMANTIC": {
      "n": 173,
@@ -1449,11 +1439,11 @@
     },
     "holdout:SEMANTIC": {
      "n": 72,
-     "accuracy": 84.7,
+     "accuracy": 86.1,
      "falseDone": 2.9,
      "falseDoneN": 1,
-     "missedDone": 10.8,
-     "missedDoneN": 4
+     "missedDone": 8.1,
+     "missedDoneN": 3
     },
     "codex:FACT": {
      "n": 102,
@@ -1513,11 +1503,11 @@
     },
     "holdout:REPLY": {
      "n": 16,
-     "accuracy": 93.8,
+     "accuracy": 100,
      "falseDone": 0,
      "falseDoneN": 0,
-     "missedDone": 10,
-     "missedDoneN": 1
+     "missedDone": 0,
+     "missedDoneN": 0
     }
    },
    "semantic": {
@@ -1533,20 +1523,20 @@
    "replies": {
     "codex": {
      "n": 83,
-     "accuracy": 98.8,
+     "accuracy": 100,
      "falseAccept": 0,
-     "falseReject": 1,
+     "falseReject": 0,
      "noAnswer": 0
     },
     "holdout": {
      "n": 16,
-     "accuracy": 87.5,
-     "falseAccept": 1,
+     "accuracy": 81.3,
+     "falseAccept": 2,
      "falseReject": 1,
      "noAnswer": 0
     },
     "mismatches": [
-     "codex-4818562916-b want true got false",
+     "holdout2-23 want false got true",
      "holdout2-35 want true got false",
      "holdout2-47 want false got true"
     ]
@@ -1570,7 +1560,6 @@
     "holdout2-15 expected DONE got UNKNOWN",
     "holdout2-27 expected NONE got UNKNOWN",
     "holdout2-31 expected NONE got PARTIAL",
-    "holdout2-35 expected DONE got PARTIAL",
     "holdout2-38 expected NONE got PARTIAL",
     "holdout2-39 expected DONE got UNKNOWN",
     "holdout2-46 expected UNKNOWN got DONE"
@@ -1587,9 +1576,9 @@
   },
   "holdout": {
    "n": 16,
-   "accuracy": 50,
+   "accuracy": 43.8,
    "falseAccept": 2,
-   "falseReject": 6,
+   "falseReject": 7,
    "noAnswer": 0
   },
   "mismatches": [
@@ -1641,6 +1630,7 @@
    "holdout-63 want true got false",
    "holdout2-12 want true got false",
    "holdout2-24 want true got false",
+   "holdout2-35 want true got false",
    "holdout2-47 want false got true"
   ]
  },

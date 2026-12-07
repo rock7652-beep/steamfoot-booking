@@ -204,27 +204,32 @@ describe("AI Native M3 declared claims", () => {
     expect(say("已為您安排 12/9 15:00 兩位。", [claim], [two])).not.toBeNull();
     expect(() => say("已為您安排 12/9 16:00 兩位。", [{ ...claim, time: "16:00" }], [two])).toThrow("OPERATION_CLAIM");
     expect(() => say("已為您安排 12/9 15:00 三位。", [{ ...claim, people: 3 }], [two])).toThrow("OPERATION_CLAIM");
-    // The words must agree with the declaration: a time or head count the claims do not state is rejected.
-    expect(() => say("已為您安排 12/9 16:00 兩位。", [claim], [two])).toThrow("OPERATION_CLAIM");
-    expect(() => say("已為您安排 12/9 15:00 三位。", [claim], [two])).toThrow("OPERATION_CLAIM");
-    expect(() => say("已為您取消 12/9 15:00 的預約。", [claim], [two])).toThrow("OPERATION_CLAIM");
-    // The requested count before the claim is not the claim (live M3 case), nor is a count after its clause.
+    // A claim of another kind, or for more people than the slot holds, has no record (the declaration is what is
+    // checked; the reply's words are never re-read to interpret it — Codex #1712 P1).
+    expect(() => say("已為您取消 12/9 15:00 的預約。", [{ ...claim, intent: "CANCEL" }], [two])).toThrow("OPERATION_CLAIM");
     const one = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })],
       [{ kind: "BOOKING", date: "2026-12-09", time: "15:00", people: 1, active: true, cancelled: false, createdAt: at(1), changedAt: at(1) }]);
     const half = { ...claim, people: 1 };
     expect(say("你請門市預約的 12/9 15:00 共 2 位，目前系統顯示已預約 1 位，另一位仍待門市處理。", [half], [one])).not.toBeNull();
-    expect(() => say("12/9 15:00 已預約 2 位。", [half], [one])).toThrow("OPERATION_CLAIM");
-    // The requested time in another clause is not the claim (live M3 case); a wrong time in the claim's clause is.
+    expect(() => say("12/9 15:00 已預約 2 位。", [claim], [one])).toThrow("OPERATION_CLAIM");
     const other = progress([op({ intent: "BOOK", date: "2026-12-09", time: "16:00" })],
       [{ kind: "BOOKING", date: "2026-12-09", time: "15:00", people: 2, active: true, cancelled: false, createdAt: at(1), changedAt: at(1) }]);
     expect(say("目前系統顯示，門市已預約同一天的 15:00（2 位），但你要的 16:00 還沒確認。", [claim], [other])).not.toBeNull();
-    expect(() => say("目前系統顯示，門市已為您預約 16:00 的時段。", [claim], [other])).toThrow("OPERATION_CLAIM");
-    expect(() => say("12/10 已為您預約好了。", [claim], [other])).toThrow("OPERATION_CLAIM");
+    expect(() => say("目前系統顯示，門市已為您預約 16:00 的時段。", [{ ...claim, time: "16:00" }], [other])).toThrow("OPERATION_CLAIM");
+    expect(() => say("12/10 已為您預約好了。", [{ ...claim, date: "2026-12-10", time: null, people: null }], [other])).toThrow("OPERATION_CLAIM");
     // A member and a companion declared one by one are the slot's two together.
     const pair = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })], [1, 2].map((n) =>
       ({ kind: "BOOKING" as const, date: "2026-12-09", time: "15:00", people: 1, active: true, cancelled: false, createdAt: at(n), changedAt: at(n) })));
     expect(say("已為您安排 12/9 15:00 兩位。", [claim], [pair])).not.toBeNull();
     expect(say("已為您安排 12/9 15:00 兩位。", [half, half], [pair])).not.toBeNull();
+  });
+  it("a move claim keeps its roles: origin and destination swapped has no record (Codex #1712 P2)", () => {
+    const move = op({ intent: "RESCHEDULE", date: "2026-12-10", time: "15:00", fromDate: "2026-12-09", fromTime: "14:00" });
+    const moved = progress([move], [{ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: true, cancelled: false,
+      createdAt: at(-5), changedAt: at(1), movedAt: at(1) }]);
+    expect(say("已為您把 12/9 14:00 改到 12/10 15:00。", [move], [moved])).not.toBeNull();
+    const reversed = { ...move, date: "2026-12-09", time: "14:00", fromDate: "2026-12-10", fromTime: "15:00" };
+    expect(() => say("已為您把 12/10 15:00 改到 12/9 14:00。", [reversed], [moved])).toThrow("OPERATION_CLAIM");
   });
   it("items, amounts and counts: each claim needs its own record, and a longer name is another item", () => {
     const facial = op({ intent: "REFUND", item: "臉部護理", itemText: "臉部護理", amount: 3000 });

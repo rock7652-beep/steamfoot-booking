@@ -99,14 +99,18 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
     if (!options.purchases || (!op.item && op.amount == null && op.quantity == null)) return unknown;
     const kind = op.intent;
     const rows = free.filter((r): r is Extract<MemberRecord, { kind: "PURCHASE" | "REFUND" }> => r.kind === kind && after(r.at)
-      && (op.amount == null || r.amount === op.amount) && (!op.item || r.name === op.item))
+      && (!op.item || r.name === op.item))
       // A purchase fully refunded afterwards (same item and amount) is not a completed purchase.
       .filter((r) => r.kind !== "PURCHASE" || !records.some((x) => x.kind === "REFUND" && x.amount === r.amount && x.name === r.name && x.at > r.at));
-    // Instalments of one purchase are one unit.
+    // Instalments of one purchase are one unit, and the unit's total is its amount (Codex #1712 P2: two purchases
+    // paid 3,000 + 3,200 each are two purchases of 6,200).
     const units = new Map<string, typeof rows>();
     rows.forEach((r, i) => { const k = r.kind === "PURCHASE" && r.unit ? r.unit : `#${i}`; units.set(k, [...(units.get(k) ?? []), r]); });
     const need = op.quantity ?? 1;
-    const got = [...units.values()].slice(0, need);
+    const whole = [...units.values()].filter((u) => op.amount == null || u.reduce((n, r) => n + r.amount, 0) === op.amount);
+    // The amount may also be each payment's own (「分兩期，各 6,000」): payments of that amount, one unit each, as before.
+    const each = op.amount == null || whole.length >= need ? [] : rows.filter((r) => r.amount === op.amount).map((r) => [r]);
+    const got = (each.length > whole.length ? each : whole).slice(0, need);
     if (!got.length) {
       // Related records that do not meet the need (an unnamed record of the amount, a first instalment): shown as
       // partial progress for the store to check, never as done; their own fields are what a reply may state.

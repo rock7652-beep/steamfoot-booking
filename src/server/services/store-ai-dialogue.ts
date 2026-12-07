@@ -128,46 +128,21 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
   }
   return evidence;
 }
-// The claim words that executed request records can back, by the operation they state (AI Native M3).
+// The claim words an executed tool or store action can back, by the operation a declared claim states.
 const CLAIM_INTENTS: Record<string, readonly OperationIntent[]> = {
   預約: ["BOOK", "RESCHEDULE"], 安排: ["BOOK", "RESCHEDULE"], 取消: ["CANCEL"], 請假: ["CANCEL"], 改期: ["RESCHEDULE"],
   延後: ["RESCHEDULE", "EXTEND"], 延期: ["RESCHEDULE", "EXTEND"], 退款: ["REFUND"], 處理完成: OPERATION_INTENTS,
 };
 /**
- * AI Native M3: a reply stating what the store's records show. The reply declares each completed operation as a
- * structured claim (doneClaims); every claim must be backed by its own executed record (same intent, every stated
- * field equal, one record per unit), each claim word in the reply must be covered by a declared claim of its kind,
- * the amounts the claim sentences state must be ones the declared claims state, and so must the dates and times of the
- * claim's own clause (「已預約同一天 14:00，但你要的 15:00 還沒確認」: 15:00 is the request, not the claim). A head count
- * is read only after a claim word, within its clause (「共 2 位，已預約 1 位」), and must be a declared count or the
- * declared counts together (a member and a companion declared one by one).
- * Nothing about the reply's wording is inferred beyond that: what it means is declared, what happened is checked.
+ * AI Native M3: a reply stating what the store's records show declares each completed operation as a structured claim
+ * (doneClaims), and every claim must be backed by its own executed record (same intent, every stated field equal with
+ * its role kept: a move's origin is fromDate/fromTime, its destination date/time; one record per unit). What the
+ * reply means is the model's declaration; the system never re-reads the reply's words to interpret it (Codex #1712 P1).
  */
-function structuredClaimsBacked(text: string, claims: RequestOperation[], sources: { id: string; title?: string; text: string }[]) {
+function structuredClaimsBacked(claims: RequestOperation[], sources: { id: string; title?: string; text: string }[]) {
   const records = executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "");
-  if (!claims.length || !records.length || !claimsBackedByRecords(claims, records)) return false;
-  const sentences = text.split(/(?<=[。！？!?\n])/).filter((s) => new RegExp(DONE_CLAIM.source).test(s));
-  const verbs = sentences.flatMap((s) => [...s.matchAll(new RegExp(DONE_CLAIM.source, "g"))].map((m) => [...m[0].matchAll(CLAIM_VERB)].at(-1)?.[0] ?? ""));
-  if (!verbs.every((v) => CLAIM_INTENTS[v]?.some((i) => claims.some((c) => c.intent === i)))) return false;
-  const CLAUSE_END = /[，,；;。！？!?\n]/;
-  const clauses = sentences.flatMap((s) => [...s.matchAll(new RegExp(DONE_CLAIM.source, "g"))].map((m) => {
-    const at = m.index ?? 0;
-    const start = Math.max(...[...s.slice(0, at).matchAll(new RegExp(CLAUSE_END.source, "g"))].map((d) => (d.index ?? 0) + 1), 0);
-    const rest = s.slice(at).search(CLAUSE_END);
-    return { clause: s.slice(start, rest < 0 ? s.length : at + rest), after: s.slice(at + m[0].length, rest < 0 ? s.length : at + rest) };
-  }));
-  const stated = targetsIn(clauses.map((c) => c.clause).join("，"));
-  const declared = { dates: new Set(claims.flatMap((c) => [c.date, c.fromDate]).filter(Boolean).map((d) => `${Number(d!.slice(5, 7))}-${Number(d!.slice(8, 10))}`)),
-    times: new Set(claims.flatMap((c) => [c.time, c.fromTime]).filter(Boolean).map((t) => `${Number(t!.slice(0, 2))}:${t!.slice(3)}`)) };
-  const amounts = [...sentences.join("").matchAll(/(?:NT\$|NTD|新台幣|\$)\s?(\d[\d,]*)|(\d[\d,]*)\s?元/g)].map((m) => Number((m[1] ?? m[2]).replace(/,/g, "")));
-  const people = clauses.flatMap((c) => [...c.after.matchAll(/(\d{1,2}|[一兩二三四五六七八九十])\s*(?:位|人)(?!次)/g)]
-    .map((n) => CN_COUNT[n[1]] ?? Number(n[1])));
-  const total = claims.reduce((n, c) => n + (c.people ?? 0), 0);
-  return [...stated.dates].every((d) => declared.dates.has(d)) && [...stated.times].every((t) => declared.times.has(t))
-    && amounts.every((a) => claims.some((c) => c.amount === a || (c.amount != null && c.amount * (c.quantity ?? 1) === a)))
-    && people.every((n) => n === total || claims.some((c) => c.people === n));
+  return claims.length > 0 && records.length > 0 && claimsBackedByRecords(claims, records);
 }
-const CN_COUNT: Record<string, number> = { 一: 1, 兩: 2, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
 /**
  * Every completion the reply declares (doneClaims) must be backed, whatever words the reply uses: by its own executed
  * request record, or by an executed tool or store action of its kind on the date and time it states.
@@ -512,7 +487,7 @@ export function parseStoreDialogue(
   if (DONE_CLAIM.test(claimed) && !claimsBackedByEvidence(claimed, sources)
     // AI Native M3: what the store's records show for a request is stated by the reply as structured claims, and
     // every claim is checked against the executed records (no reading of the reply's words beyond its claim kinds).
-    && !structuredClaimsBacked(claimed, parseOperations(doneClaims) ?? [], sources)) throw Error("OPERATION_CLAIM");
+    && !structuredClaimsBacked(parseOperations(doneClaims) ?? [], sources)) throw Error("OPERATION_CLAIM");
   // A declared completion is checked even when the reply words it in a way no claim pattern reads (「已完成…購買」).
   const declared = parseOperations(doneClaims) ?? [];
   if (declared.length && !declaredClaimsBacked(declared, sources)) throw Error("OPERATION_CLAIM");
