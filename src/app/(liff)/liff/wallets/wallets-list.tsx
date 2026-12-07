@@ -483,7 +483,7 @@ function WalletCard({
       <p className="text-sm text-earth-600">{wallet.purchaseAmount!=null?`NT$ ${wallet.purchaseAmount.toLocaleString('zh-TW')} · `:""}{wallet.purchasedAt?`${formatDateLabel(wallet.purchasedAt)} 購買`:`${formatDateLabel(wallet.startDate)} 開卡`} · {wallet.expiryDate ? `${formatDateLabel(wallet.expiryDate)} 到期` : m.noExpiryLabel}</p>
       {wallet.pendingCount>0&&<p className="text-sm text-earth-600">剩餘 {wallet.remainingSessions} 堂 · 已預約 {wallet.pendingCount} 堂</p>}
       {expiringSoon&&<p className="text-sm text-amber-800">{m.expiringSoonBadge}</p>}
-      {wallet.usageProgress?<PlanUsageGrid progress={wallet.usageProgress} unitLabel="堂"/>:records&&records.length>0?<WalletUsageList records={records}/>:<p className="text-sm text-earth-500">尚無使用紀錄</p>}
+      {wallet.usageProgress?<PlanUsageGrid noShowLabel="未到" progress={wallet.usageProgress} unitLabel="堂"/>:records&&records.length>0?<WalletUsageList records={records}/>:<p className="text-sm text-earth-500">尚無使用紀錄</p>}
     </article>
   );
 }

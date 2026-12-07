@@ -1,0 +1,209 @@
+{
+  "scope": "isolated local native sports OWNER UI; synthetic read fixture, not native purchase/settlement proof",
+  "runnerBase": "e0caa99b69fa9aad962f746a68bc0e39e0f86009",
+  "identity": {
+    "userId": "qa1713-review-live-owner-0852d4",
+    "role": "OWNER",
+    "storeId": "qa1713-review-sports"
+  },
+  "fixture": {
+    "storeId": "qa1713-review-sports",
+    "customerId": "qa1713-review-sports-customer",
+    "staffId": "cmxd4uegn0001rpgjzvbblnmb",
+    "name": "QA sports Six",
+    "total": 6,
+    "cardId": "cmxd4ufgi0005rpgjtejr2z9f",
+    "sourceId": "cmxd4ufgs000brpgj4o9te132",
+    "childId": "cmxd4ufgx000frpgjqovzrt6o",
+    "userId": "qa1713-review-sports-owner"
+  },
+  "connectionLimit": 1,
+  "cases": [
+    {
+      "viewport": [
+        1366,
+        900
+      ],
+      "label": "07/07\u5df2\u6392\u88dc",
+      "slots": 6,
+      "background": "lab(98.6252 -0.635922 8.42309)",
+      "expected": "lab(98.6252 -0.635922 8.42309)",
+      "buttonHeight": 44,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": [
+        1024,
+        768
+      ],
+      "label": "07/07\u5df2\u6392\u88dc",
+      "slots": 6,
+      "background": "lab(98.6252 -0.635922 8.42309)",
+      "expected": "lab(98.6252 -0.635922 8.42309)",
+      "buttonHeight": 44,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": [
+        768,
+        1024
+      ],
+      "label": "07/07\u5df2\u6392\u88dc",
+      "slots": 6,
+      "background": "lab(98.6252 -0.635922 8.42309)",
+      "expected": "lab(98.6252 -0.635922 8.42309)",
+      "buttonHeight": 44,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "viewport": [
+        390,
+        844
+      ],
+      "label": "07/07\u5df2\u6392\u88dc",
+      "slots": 6,
+      "background": "lab(98.6252 -0.635922 8.42309)",
+      "expected": "lab(98.6252 -0.635922 8.42309)",
+      "buttonHeight": 44,
+      "overflow": false,
+      "status": "PASS"
+    },
+    {
+      "name": "original and makeup dates/status in existing detail",
+      "status": "PASS"
+    },
+    {
+      "name": "closed coupon + existing RESERVED booking still SCHEDULED",
+      "status": "PASS",
+      "setup": "synthetic DB fixture only; not native cancellation operation"
+    }
+  ],
+  "retainedEvidenceCountedAgain": false,
+  "nativeSessionVerified": true,
+  "before": {
+    "cards": [
+      {
+        "id": "cmxd4ufgi0005rpgjtejr2z9f",
+        "remaining": 5,
+        "closedAt": null
+      },
+      {
+        "id": "cmxd4ufgv000drpgjm3470s32",
+        "remaining": 1,
+        "closedAt": null
+      }
+    ],
+    "entries": [
+      {
+        "id": "cmxd4ufgz000grpgjemrjbofw",
+        "storeId": "qa1713-review-sports",
+        "cardId": "cmxd4ufgi0005rpgjtejr2z9f",
+        "bookingId": null,
+        "kind": "GRANT",
+        "points": 6,
+        "actorUserId": "qa1713-review-sports-owner",
+        "createdAt": "2026-12-07T10:33:45.684Z"
+      },
+      {
+        "id": "cmxd4ufgz000hrpgjotbc9cng",
+        "storeId": "qa1713-review-sports",
+        "cardId": "cmxd4ufgi0005rpgjtejr2z9f",
+        "bookingId": "cmxd4ufgs000brpgj4o9te132",
+        "kind": "DEBIT",
+        "points": 1,
+        "actorUserId": "qa1713-review-sports-owner",
+        "createdAt": "2026-12-07T10:33:45.684Z"
+      },
+      {
+        "id": "cmxd4ufgz000irpgjugeamoat",
+        "storeId": "qa1713-review-sports",
+        "cardId": "cmxd4ufgv000drpgjm3470s32",
+        "bookingId": null,
+        "kind": "GRANT",
+        "points": 1,
+        "actorUserId": "qa1713-review-sports-owner",
+        "createdAt": "2026-12-07T10:33:45.684Z"
+      }
+    ],
+    "purchases": [
+      {
+        "id": "cmxd4ufh3000jrpgje4detecf",
+        "cardId": "cmxd4ufgi0005rpgjtejr2z9f",
+        "price": 6000,
+        "points": 6,
+        "status": "CONFIRMED"
+      }
+    ],
+    "monthly": [],
+    "teacherPayments": []
+  },
+  "detail": "\u539f\u9810\u7d04 2026-07-07 \u00b7 \u672a\u51fa\u5e2d \u00b7 QA sports Member \u00b7 QA class\n\u88dc\u8ab2 2026-07-14 10:00 \u00b7 \u5df2\u6392\u88dc",
+  "after": {
+    "cards": [
+      {
+        "id": "cmxd4ufgi0005rpgjtejr2z9f",
+        "remaining": 5,
+        "closedAt": null
+      },
+      {
+        "id": "cmxd4ufgv000drpgjm3470s32",
+        "remaining": 1,
+        "closedAt": null
+      }
+    ],
+    "entries": [
+      {
+        "id": "cmxd4ufgz000grpgjemrjbofw",
+        "storeId": "qa1713-review-sports",
+        "cardId": "cmxd4ufgi0005rpgjtejr2z9f",
+        "bookingId": null,
+        "kind": "GRANT",
+        "points": 6,
+        "actorUserId": "qa1713-review-sports-owner",
+        "createdAt": "2026-12-07T10:33:45.684Z"
+      },
+      {
+        "id": "cmxd4ufgz000hrpgjotbc9cng",
+        "storeId": "qa1713-review-sports",
+        "cardId": "cmxd4ufgi0005rpgjtejr2z9f",
+        "bookingId": "cmxd4ufgs000brpgj4o9te132",
+        "kind": "DEBIT",
+        "points": 1,
+        "actorUserId": "qa1713-review-sports-owner",
+        "createdAt": "2026-12-07T10:33:45.684Z"
+      },
+      {
+        "id": "cmxd4ufgz000irpgjugeamoat",
+        "storeId": "qa1713-review-sports",
+        "cardId": "cmxd4ufgv000drpgjm3470s32",
+        "bookingId": null,
+        "kind": "GRANT",
+        "points": 1,
+        "actorUserId": "qa1713-review-sports-owner",
+        "createdAt": "2026-12-07T10:33:45.684Z"
+      }
+    ],
+    "purchases": [
+      {
+        "id": "cmxd4ufh3000jrpgje4detecf",
+        "cardId": "cmxd4ufgi0005rpgjtejr2z9f",
+        "price": 6000,
+        "points": 6,
+        "status": "CONFIRMED"
+      }
+    ],
+    "monthly": [],
+    "teacherPayments": []
+  },
+  "financialPreservation": true,
+  "testedFiles": {
+    "src/server/queries/course-phone-plan-grids.ts": "7cd7629315358cbc7ff9fe9e98aaf5fdc601cd404ab816b5c1429f489c4e32e8",
+    "src/server/actions/customer-panel-records.ts": "706ddaee625ae2866453a74fe3f5c8bf4361a245ddbbe1a8f4ed4c0010ea10c8",
+    "src/server/services/course-progress-makeups.ts": "176811b6b8a22aa924bfb4d72989b09e5a6c3c760835816bbc46e491a6053a1a"
+  },
+  "complete": true,
+  "cleanup": "Owned browser/app stopped; disposable PostgreSQL stopped and data directory removed; all synthetic identities destroyed"
+}

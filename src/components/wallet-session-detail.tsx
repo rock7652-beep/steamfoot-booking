@@ -28,6 +28,7 @@ const STATUS_BADGE: Record<WalletSessionStatus, string> = {
 };
 
 export interface SessionRow {
+  makeup?: import('@/lib/plan-usage-progress').MakeupProgress;
   id: string;
   sessionNo: number;
   status: WalletSessionStatus;
@@ -35,7 +36,7 @@ export interface SessionRow {
   completedAt: Date | null;
   voidedAt: Date | null;
   voidReason: string | null;
-  booking: { bookingDate: Date; bookingStatus?: string; slotTime: string } | null;
+  booking: { bookingDate: Date; bookingStatus?: string; slotTime: string; generatedCredits?: import('@/lib/steam-makeup-progress').SteamProgressBooking['generatedCredits'] } | null;
   voidedByStaff?: { displayName: string } | null;
   updatedAt?: Date;
   corrections?: WalletSessionCorrectionRecord[];

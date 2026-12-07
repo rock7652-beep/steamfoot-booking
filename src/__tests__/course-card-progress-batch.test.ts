@@ -1,5 +1,6 @@
+vi.mock('@/server/services/course-progress-makeups',()=>({readCourseProgressMakeups:(...args:unknown[])=>m.makeups(...args)}));
 import {beforeEach,expect,it,vi} from 'vitest';
-const m=vi.hoisted(()=>({leaveIds:vi.fn(),actor:vi.fn(),customer:vi.fn(),people:vi.fn(),cards:vi.fn(),adjustments:vi.fn(),purchases:vi.fn(),tuition:vi.fn(),tx:vi.fn()}));
+const m=vi.hoisted(()=>({makeups:vi.fn(),leaveIds:vi.fn(),actor:vi.fn(),customer:vi.fn(),people:vi.fn(),cards:vi.fn(),adjustments:vi.fn(),purchases:vi.fn(),tuition:vi.fn(),tx:vi.fn()}));
 vi.mock('@/server/services/course-access',()=>({courseManagerRead:m.actor}));
 vi.mock('@/lib/db',()=>({prisma:{customer:{findFirst:m.customer,findMany:m.people}}}));
 vi.mock('@/lib/course-db',()=>({coursePrisma:{$transaction:m.tx}}));
@@ -12,7 +13,7 @@ import {readCourseCardProgressBatch} from '@/server/services/course-card-progres
 const input={cardIds:['a','b'],customerId:'student',expectedStoreId:'store'};
 const card=(id:string)=>({id,unit:'SESSION',requestKey:'purchase',musicOpeningStateRequired:false,members:[{customerId:'student'}],entries:[{points:10}],bookings:[{id:id+'-lesson',customerId:'student',pointCost:1,status:'ATTENDED',absenceKind:null,session:{startsAt:new Date('2026-11-01T08:00Z'),nameSnapshot:'吉他'}}]});
 beforeEach(()=>{
- vi.clearAllMocks();m.leaveIds.mockResolvedValue([]);m.actor.mockResolvedValue({storeId:'store',user:{id:'owner',role:'PARTNER',staffId:'visible-staff'}});m.customer.mockResolvedValue({id:'student'});m.people.mockResolvedValue([{id:'student',name:'學員'}]);m.cards.mockResolvedValue([card('a'),card('b')]);m.adjustments.mockResolvedValue([]);m.purchases.mockResolvedValue([{id:'order',cardId:'a',customerId:'student',price:0,createdAt:new Date('2026-10-01T02:00Z')}]);m.tuition.mockResolvedValue(new Map([['order',{due:800}]]));m.tx.mockImplementation(async work=>work({coursePointCard:{findMany:m.cards},coursePurchase:{findMany:m.purchases}}));
+ vi.clearAllMocks();m.makeups.mockResolvedValue(new Map());m.leaveIds.mockResolvedValue([]);m.actor.mockResolvedValue({storeId:'store',user:{id:'owner',role:'PARTNER',staffId:'visible-staff'}});m.customer.mockResolvedValue({id:'student'});m.people.mockResolvedValue([{id:'student',name:'學員'}]);m.cards.mockResolvedValue([card('a'),card('b')]);m.adjustments.mockResolvedValue([]);m.purchases.mockResolvedValue([{id:'order',cardId:'a',customerId:'student',price:0,createdAt:new Date('2026-10-01T02:00Z')}]);m.tuition.mockResolvedValue(new Map([['order',{due:800}]]));m.tx.mockImplementation(async work=>work({coursePointCard:{findMany:m.cards},coursePurchase:{findMany:m.purchases}}));
 });
 it('projects each card separately with one batch per data source and the existing tuition amount',async()=>{
  const result=await readCourseCardProgressBatch(input);
@@ -53,4 +54,12 @@ it('keeps preloaded absence kinds identical to the single reader without mixing 
  expect(result).toMatchObject([{cardId:'a',result:{data:{completed:[{id:'a-lesson',usageKind:'NO_SHOW'}]}}},{cardId:'b',result:{data:{completed:[{id:'b-lesson',usageKind:'LEAVE'}]}}}]);
  expect(m.leaveIds).toHaveBeenCalledOnce();
  expect(m.cards.mock.calls[0][0].select.bookings.where.OR).toContainEqual({id:{in:['native-leave']},status:'CANCELLED',absenceKind:'STUDENT_LEAVE'});
+});
+it('keeps makeup results on their original booking in a batched preload',async()=>{
+ const a=card('a'),b=card('b');
+ m.cards.mockResolvedValue([{...a,bookings:[{...a.bookings[0],status:'NO_SHOW'}]},b]);
+ m.makeups.mockResolvedValue(new Map([['a-lesson',{state:'SCHEDULED',records:[]}]]));
+ const result=await readCourseCardProgressBatch(input);
+ expect(result[0]).toMatchObject({result:{data:{completed:[{id:'a-lesson',makeup:{state:'SCHEDULED'}}]}}});
+ expect(JSON.stringify(result[1])).not.toContain('makeup');expect(m.makeups).toHaveBeenCalledOnce();
 });

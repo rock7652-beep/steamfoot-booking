@@ -1,3 +1,4 @@
+import { steamProgressBookingSelect } from '@/lib/steam-makeup-progress';
 import type { OperationTiming } from "@/lib/operation-timing";
 import {unavailablePlanProgress} from "@/lib/plan-usage-progress";
 import {walletPlanProgress} from "@/lib/wallet-plan-progress";
@@ -369,7 +370,7 @@ export async function getCustomerDetailForUser(
           sessions: {
             orderBy: { sessionNo: "asc" },
             include: {
-              booking: { select: { bookingDate: true, bookingStatus: true, slotTime: true } },
+              booking: { select: steamProgressBookingSelect },
               voidedByStaff: { select: { displayName: true } },
             },
           },
@@ -471,7 +472,7 @@ export async function getCustomerDrawerDetailForUser(
         include: {
           transactions:canReadConsumption?{where:{transactionType:"PACKAGE_PURCHASE",status:"SUCCESS"},orderBy:{createdAt:"asc"},take:1,select:{createdAt:true}}:false,
           plan: { select: { id: true, name: true, sessionCount: true } },
-          sessions: { select: { status: true,...(canReadBookings&&canReadWallets?{id:true,completedAt:true,voidedAt:true,booking:{select:{bookingDate:true,bookingStatus:true,storeId:true,customerId:true}}}: {}) } },
+          sessions: { select: { status: true,...(canReadBookings&&canReadWallets?{id:true,completedAt:true,voidedAt:true,booking:{select:steamProgressBookingSelect}}: {}) } },
           bookings: { select: { bookingStatus: true, isMakeup: true, people: true } },
         },
         orderBy: { createdAt: "desc" },
