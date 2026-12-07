@@ -232,15 +232,18 @@ function operationProgress(op: RequestOperation, records: MemberRecord[], option
   }
   // RESCHEDULE: the original slot must be released too (moved in place, or the original booking no longer in effect).
   const moved = best.some((b) => after(b.movedAt));
-  const origin = op.fromDate ? bookings.filter((b) => b.date === op.fromDate && (!op.fromTime || b.time === op.fromTime) && !after(b.createdAt)
-    && (!op.item || !b.service || b.service === op.item)) : [];
+  const atOrigin = (b: Booking) => !!op.fromDate && b.date === op.fromDate && (!op.fromTime || b.time === op.fromTime)
+    && (!op.item || !b.service || b.service === op.item);
+  const origin = bookings.filter((b) => atOrigin(b) && !after(b.createdAt));
+  // A booking made again at the origin after the need keeps it taken (Codex #1712 P2).
+  const retaken = bookings.some((b) => atOrigin(b) && after(b.createdAt) && b.active && !b.cancelled);
   // The requested original must be released (Codex #1712 P2): while a booking is still active at the stated origin, a
   // different booking moved into the new slot is not this move, unless the move is of part of a party (a head count
   // stated) and the original booking itself was changed after the need (fewer people stay). With no booking left at
   // the origin (moved in place, or no origin stated), the move into the new slot is the evidence.
-  const released = origin.length > 0
+  const released = !retaken && (origin.length > 0
     ? origin.every((b) => !b.active || b.cancelled) || (moved && op.people != null && origin.some((b) => after(b.changedAt)))
-    : moved;
+    : moved);
   const from = op.fromDate ? { date: op.fromDate, time: op.fromTime } : undefined;
   if (released && enough) return { state: "DONE", executed: best.map((b) => record(b, "RESCHEDULE", from)),
     text: `已改到 ${booked}${from ? `，原 ${md(from.date)}${from.time ? ` ${from.time}` : ""} 已釋出` : ""}` };

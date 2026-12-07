@@ -91,6 +91,8 @@ describe("bookings", () => {
     expect(check(move, [booking("2026-12-12", "16:00", { createdAt: later(-48), movedAt: later(1) })]).state).toBe("DONE");
     // Another booking moved into the new slot is not this move while the requested original is still active (Codex #1712 P2).
     expect(check(move, [origin, booking("2026-12-12", "16:00", { createdAt: later(-48), movedAt: later(1) })]).state).toBe("PARTIAL");
+    // A booking made again at the origin after the need: the origin is not released (Codex #1712 P2).
+    expect(check(move, [booking("2026-12-10", "14:00", { createdAt: later(2) }), booking("2026-12-12", "16:00", { createdAt: later(-48), movedAt: later(1) })]).state).toBe("PARTIAL");
     // Part of a party moved: the original stays with fewer people, changed after the need.
     const oneOfThree = [op({ intent: "RESCHEDULE", date: "2026-12-12", time: "16:00", fromDate: "2026-12-10", fromTime: "14:00", people: 1 })];
     expect(check(oneOfThree, [{ ...origin, people: 2, changedAt: later(1) } as MemberRecord, booking("2026-12-12", "16:00", { movedAt: later(1) })]).state).toBe("DONE");
