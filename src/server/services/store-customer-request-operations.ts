@@ -202,7 +202,7 @@ export function bySpecificity(claims: RequestOperation[]) {
 function takeEvidence(c: RequestOperation, pool: Evidence[]): boolean {
   const before = [...pool];
   const fits = (u: Evidence) => inScope(c, u);
-  const slot = (u: Evidence) => `${[...u.to.dates].map((d) => (d.length === 10 ? dayKey(d) : d))} ${[...u.to.times]}`;
+  const slot = (u: Evidence) => `${[...u.to.dates]} ${[...u.to.times]}`; // a record's full date: years never share a slot
   const ok = ((): boolean => {
     for (let n = c.quantity ?? 1; n > 0; n--) {
       if (c.people == null) {

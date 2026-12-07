@@ -216,6 +216,8 @@ describe("claims, hints and evidence lines", () => {
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three, two])).toBe(true);
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three, at("16:00"), at("16:00")])).toBe(true);
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10", people: 2 })], [three])).toBe(false);
+    // A slot is a full date and time: one person on 12/10 of two years is no party of two (Codex #1712 P2).
+    expect(claimsBackedByRecords([op({ intent: "BOOK", people: 2 })], [{ ...at("14:00"), date: "2026-12-10" }, { ...at("14:00"), date: "2027-12-10" }])).toBe(false);
     // A broad claim never takes the record a specific one needs, whatever the declared order (Codex #1712 P2).
     const recs = [{ ...at("14:00") }, { ...at("16:00") }];
     expect(claimsBackedByRecords([op({ intent: "BOOK", date: "2026-12-10" }), op({ intent: "BOOK", date: "2026-12-10", time: "14:00" })], recs)).toBe(true);
