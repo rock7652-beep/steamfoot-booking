@@ -340,6 +340,10 @@ describe("AI Native M3 declared claims", () => {
       expect(() => say("臉部護理與肩頸按摩合計退 NT$6,000。", [...items, { ...refund(), totalAmount: 6000 }], [three])).toThrow("UNAPPROVED_PRICE");
       expect(() => say("臉部護理與肩頸按摩合計退 NT$9,000。", [...items, { ...refund(), totalAmount: 9000 }], [three])).toThrow("OPERATION_TOTAL");
       expect(say("三項都退了，合計 NT$9,000。", [{ ...refund(), totalAmount: 9000 }], [three])).not.toBeNull();
+      // A claim of another item beside a total leaves the total's own scope as it is (Codex #1712 P2).
+      const face = { ...refund({ item: "臉部護理" }), totalCount: 1 };
+      expect(say("臉部護理已退款，共一筆；肩頸按摩也退了 NT$3,000。", [face, items[1]], [refunds])).not.toBeNull();
+      expect(() => say("臉部護理已退款，共兩筆；肩頸按摩也退了 NT$3,000。", [{ ...face, totalCount: 2 }, items[1]], [refunds])).toThrow("OPERATION_TOTAL");
     });
     it("head counts: a slot's records add up; this turn's bookings add up", () => {
       const pair = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 3 })], [1, 2].map((n) =>

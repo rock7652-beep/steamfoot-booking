@@ -244,10 +244,11 @@ function claimTotalsBacked(claims: RequestOperation[], totals: (ClaimTotal | nul
   return claims.every((c, i) => {
     const t = totals[i];
     if (!t) return true;
-    // A total-only claim covers the units the reply itself declares beside it (「臉部護理與肩頸按摩合計 6,000」 among three
-    // refunds is those two), or its whole scope when it declares none (Codex #1712 P2).
-    const declared = totalOnly(c, i) ? claims.filter((o, j) => j !== i && !totalOnly(o, j) && o.intent === c.intent) : [];
-    const whole = units.filter((u) => covers(u, c) && (!declared.length || declared.some((o) => covers(u, o))));
+    // A total-only claim covers the units the reply itself declares beside it within its scope (「臉部護理與肩頸按摩合計
+    // 6,000」 among three refunds is those two), or its whole scope when none of them falls in it (Codex #1712 P2).
+    const scope = units.filter((u) => covers(u, c));
+    const declared = totalOnly(c, i) ? claims.filter((o, j) => j !== i && !totalOnly(o, j) && o.intent === c.intent && scope.some((u) => covers(u, o))) : [];
+    const whole = declared.length ? scope.filter((u) => declared.some((o) => covers(u, o))) : scope;
     const sum = (k: "amount" | "people") => (whole.length && whole.every((u) => u[k] != null) ? whole.reduce((n, u) => n + u[k]!, 0) : null);
     return whole.length > 0 && (t.count == null || whole.length === t.count)
       && (t.amount == null || sum("amount") === t.amount) && (t.people == null || sum("people") === t.people);
