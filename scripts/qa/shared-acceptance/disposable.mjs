@@ -1,5 +1,5 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, symlinkSync, readdirSync, renameSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync, symlinkSync, readdirSync, renameSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -125,7 +125,9 @@ export async function disposable({ source = 'HEAD', base = 'origin/main', out = 
     }
     for (const name of ['.env', '.env.local', '.env.development', '.env.development.local']) if (existsSync(join(appRoot, name))) throw Error('Ambient environment forbidden');
     symlinkSync(join(root, 'node_modules'), join(appRoot, 'node_modules'), 'dir');
-    symlinkSync(join(root, 'generated'), join(appRoot, 'generated'), 'dir');
+    // Native runtime loads from process.cwd(); give the reviewed app its real generated
+    // directories instead of a symlink escaping the checkout's bundler boundary.
+    cpSync(join(root, 'generated'), join(appRoot, 'generated'), { recursive: true });
     if (await command(join(pgBin, 'initdb'), ['-D', data, '-U', 'postgres', '--auth=trust', '--no-locale', '--encoding=UTF8'])) throw Error('PG init failed');
     if (await command(join(pgBin, 'pg_ctl'), ['-D', data, '-l', join(privateRoot, 'postgres.log'), '-o', '-h 127.0.0.1 -p 55438 -k ' + privateRoot + ' -c timezone=UTC', '-w', 'start'])) throw Error('PG start failed');
     pgStarted = true;
