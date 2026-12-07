@@ -135,3 +135,43 @@ describe("Evidence: a disclaimer is not a claim (M2)", () => {
   });
 });
 
+
+describe("Evidence: a booking named as a kind is not a claim (M5 K1)", () => {
+  it("「已預約的話」 passes without a booking result; a done booking still needs one", () => {
+    expect(parse("已預約的話，需在預約開始前至少 12 小時取消，才不會扣堂。", [])).not.toBeNull();
+    expect(parse("已經預約的顧客，開始前 12 小時以上取消不扣堂。", [])).not.toBeNull();
+    expect(() => parse("已為您預約的時段是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("已預約的話請準時，另外已為您預約 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    // A statement about this customer's booking is still a claim, even followed by 「的」 (Codex P2).
+    expect(() => parse("您已預約的時段是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+    expect(() => parse("這次已經預約的是 12/13 14:30。", [])).toThrow("OPERATION_CLAIM");
+  });
+});
+
+describe("Evidence: an approved link followed directly by Chinese text (M5 K3)", () => {
+  const entries = [{ id: "entries", title: "入口", url: "", text: "購買方案：https://www.example.test/s/a/liff/wallets/shop" }];
+  it("the link ends where the URL characters end", () => {
+    expect(parse("請到購買頁https://www.example.test/s/a/liff/wallets/shop，選好方案後會顯示付款方式。", entries)).not.toBeNull();
+    expect(parse("購買頁：https://www.example.test/s/a/liff/wallets/shop。", entries)).not.toBeNull();
+    expect(parse("購買頁：https://www.example.test/s/a/liff/wallets/shop.", entries)).not.toBeNull();
+    expect(parse("購買頁：https://www.example.test/s/a/liff/wallets/shop。選好方案後會顯示付款方式。", entries)).not.toBeNull();
+    expect(() => parse("購買頁：https://www.example.test/s/a/liff/wallets/shop?x=1，", entries)).toThrow("UNAPPROVED_URL");
+  });
+  it("an unapproved or altered link is still refused", () => {
+    expect(() => parse("購買頁：https://www.example.test/s/a/liff/wallets/shop/plan-10，", entries)).toThrow("UNAPPROVED_URL");
+    // Suffixes that continue or rewrite the path (Codex #1702).
+    for (const tail of [".json", ";x", "\\..\\other", "選/../../x", "。選好?x=1", "!x", "-2", "_a", "~a", "選%2F..%2Fx"])
+      expect(() => parse(`購買頁：https://www.example.test/s/a/liff/wallets/shop${tail} 請點`, entries)).toThrow("UNAPPROVED_URL");
+    expect(() => parse("購買頁：https://evil.example/s，", entries)).toThrow("UNAPPROVED_URL");
+  });
+  it("a Unicode hostname or a host extended through a full-width dot is refused (Codex #1702)", () => {
+    const map = [{ id: "store", title: "門市", url: "", text: "地圖：https://maps.app.goo.gl" }];
+    expect(() => parse("請看 https://例子.com 這裡", entries)).toThrow("UNAPPROVED_URL");
+    expect(() => parse("地圖：https://maps.app.goo.gl。attacker.test/abc", map)).toThrow("UNAPPROVED_URL");
+    expect(() => parse("地圖：https://maps.app.goo.gl．attacker.test", map)).toThrow("UNAPPROVED_URL");
+    expect(() => parse("地圖：https://maps.app.goo.gl導航", map)).toThrow("UNAPPROVED_URL");
+    // Sentence punctuation alone after a host-only link is fine.
+    expect(parse("地圖：https://maps.app.goo.gl。", map)).not.toBeNull();
+  });
+});

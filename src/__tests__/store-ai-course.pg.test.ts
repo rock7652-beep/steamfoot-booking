@@ -31,7 +31,15 @@ vi.mock("@/lib/store-line-config", async (importOriginal) => ({
   getConfiguredStoreLine: (idOrSlug: string) => (idOrSlug === lineConfig.storeId || idOrSlug === lineConfig.slug ? lineConfig : null),
 }));
 
+// The public sports trial page's own reader (its staging rules live outside this disposable schema); M5 K2.
+const sportsTrial = vi.hoisted(() => ({ fail: false, slots: [] as { id: string; name: string; startsAt: string; endsAt: string; price: number; remaining: number }[] }));
+vi.mock("@/server/services/sports-public-trial", () => ({ readSportsPublicTrial: async () => {
+  if (sportsTrial.fail) throw new Error("trial lookup failed");
+  return { store: null, slots: sportsTrial.slots };
+} }));
+
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
+process.env.COURSE_AGREEMENTS_FITNESS_ENABLED = "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const { prisma } = await import("@/lib/db");
 const { coursePrisma } = await import("@/lib/course-db");
@@ -95,7 +103,8 @@ async function seed(opts: { memberEnabled?: boolean } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
   await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
-  for (const table of ["CourseBooking", "CourseCardMember", "CoursePointCard", "CoursePointPlan", "CourseSession", "CourseTemplate", "CourseRoom", "CourseBookingRule"])
+  for (const table of ["CourseBooking", "CourseCardMember", "CoursePointCard", "CoursePointPlan", "CourseSession", "CourseTemplate", "CourseRoom", "CourseBookingRule",
+    "CourseAgreementSetting", "CourseAgreementVersion", "CourseWaitlistSetting"])
     await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
   for (const id of [STORE, OTHER]) {
     await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "銀色課程驗收店" : "其他課程店", industryModule: "COURSE", plan: "GROWTH" } });
@@ -144,7 +153,7 @@ it.skipIf(!enabled)("an unverified LINE user of a course store gets course knowl
     .mockImplementationOnce(call("get_course_schedule", { date: tomorrow() }, "c1"))
     .mockImplementationOnce(final("明天 09:00 有晨間瑜伽、19:00 有肌力循環（額滿）。", ["tool-course-schedule"]));
   expect(await send("U-guest", "明天有什麼課？", transport)).toBe("REPLIED");
-  expect(toolNames(transport)).toEqual(["get_course_schedule", "relay_customer_request"]);
+  expect(toolNames(transport)).toEqual(["get_course_catalog", "get_course_schedule", "relay_customer_request"]);
   const knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; title: string; text: string }[];
   expect(knowledge.find((s) => s.id === "plans")?.text).toBe("團課 12 堂：NT$4,800，12 堂，購買後 90 天內使用"); // the internal plan is never offered
   expect(knowledge.find((s) => s.id === "booking-rules")?.text).toContain("開課前 360 分鐘");
@@ -173,7 +182,7 @@ it.skipIf(!enabled)("a member verified by the store's own LINE login reads only 
     .mockImplementationOnce(final("您明天 09:00 有晨間瑜伽，團課 12 堂可用 6 堂。", ["tool-my-course-bookings", "tool-my-course-balance"]));
   const before = await coursePrisma.courseBooking.findMany({ orderBy: { id: "asc" } });
   expect(await send("U-course", "我明天有課嗎？還剩幾堂？", transport)).toBe("REPLIED");
-  expect(toolNames(transport)).toEqual(["book_appointment", "forget_memory", "get_course_schedule", "get_my_course_balance", "get_my_course_bookings",
+  expect(toolNames(transport)).toEqual(["book_appointment", "forget_memory", "get_course_catalog", "get_course_schedule", "get_my_course_balance", "get_my_course_bookings",
     "relay_customer_request", "remember_preference", "report_cannot_attend", "reschedule_booking"]);
   // Every tool schema is valid for the model API's strict mode: each declared property is required (null when unused).
   for (const tool of body(transport).tools as { name: string; parameters: { properties: object; required: string[] } }[])
@@ -194,11 +203,11 @@ it.skipIf(!enabled)("a LINE user id from another provider, or an account whose m
   await prisma.customerIdentityLink.updateMany({ where: { customerId: "mem-a" }, data: { provider: "line" } });
   const other = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，可以詢問課表與方案。", ["store"]));
   expect(await send("U-course", "我還剩幾堂", other)).toBe("REPLIED");
-  expect(toolNames(other)).toEqual(["get_course_schedule", "relay_customer_request"]);
+  expect(toolNames(other)).toEqual(["get_course_catalog", "get_course_schedule", "relay_customer_request"]);
   await seed({ memberEnabled: false });
   const off = vi.fn<typeof fetch>().mockImplementationOnce(final("您好，可以詢問課表與方案。", ["store"]));
   expect(await send("U-course", "我還剩幾堂", off)).toBe("REPLIED");
-  expect(toolNames(off)).toEqual(["get_course_schedule", "relay_customer_request"]);
+  expect(toolNames(off)).toEqual(["get_course_catalog", "get_course_schedule", "relay_customer_request"]);
 });
 
 it.skipIf(!enabled)("without the online support desk, asking for a person reaches the store as a customer need", async () => {
@@ -711,4 +720,211 @@ it.skipIf(!enabled)("M2: a verified member's past classes are read live as facts
   transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
   await send("U-stranger", "幫我約老時間", transport);
   expect(JSON.stringify(body(transport))).not.toContain("本店預約紀錄");
+});
+
+it.skipIf(!enabled)("M5 K2: the course catalog is read on demand from the store's live data, public fields only", async () => {
+  await seed();
+  // A single charge with a first-trial price; its cost fields must never reach a customer.
+  await coursePrisma.coursePointPlan.create({ data: { id: "plan-single", storeId: STORE, name: "私人教練課", points: 1, price: 900, validDays: 90, unit: "SESSION",
+    storeCost: 999, chargeSettings: { kind: "single", durationMinutes: 50, trialPrice: 300, trialDuration: 30, trialStoreCost: 120, providerScope: "QUALIFIED", providerIds: [] } } as never });
+  await coursePrisma.courseTemplate.update({ where: { id: `t-${STORE}` }, data: { precautions: "請穿運動服" } });
+  await coursePrisma.musicSubject.deleteMany({});
+  await coursePrisma.musicSubject.create({ data: { id: "subj-yoga", storeId: STORE, name: "瑜伽", category: "身心", description: "伸展與呼吸" } });
+  await coursePrisma.musicSubject.create({ data: { id: "subj-off", storeId: STORE, name: "停開科目", isActive: false } });
+  await coursePrisma.musicSubject.create({ data: { id: "subj-other", storeId: OTHER, name: "別店科目" } });
+  await prisma.staff.update({ where: { id: "coach-1" }, data: { courseCoachEnabled: true, courseQualifiedTemplateIds: ["teaching:subj-yoga"], courseDefaultClassFee: 812, monthlySpaceFee: 5432 } as never });
+  await prisma.user.create({ data: { id: "coach-u2", email: "c2@example.invalid", name: "離職教練", role: "MANAGER" } });
+  await prisma.staff.create({ data: { id: "coach-2", userId: "coach-u2", storeId: STORE, displayName: "離職教練", status: "INACTIVE", courseCoachEnabled: true,
+    courseQualifiedTemplateIds: ["teaching:subj-yoga"] } as never });
+  const trialAt = at(addTaiwanDuration(toLocalDateStr(), 2, "DAY"), "10:00");
+  sportsTrial.slots = [{ id: "trial-1", name: "體驗瑜伽", startsAt: trialAt.toISOString(), endsAt: new Date(trialAt.getTime() + 3_600_000).toISOString(), price: 399, remaining: 3 }];
+  const entry = "https://liff.line.me/5678-course/public-trial?bookingStore=ai-course";
+  let transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_catalog", {}, "c1"))
+    .mockImplementationOnce(final(`有晨間瑜伽、肌力循環；體驗瑜伽 NT$399，可由此預約：${entry}`, ["tool-course-catalog"]));
+  expect(await send("U-guest", "你們有什麼課？體驗多少錢？", transport)).toBe("REPLIED");
+  expect(replies.at(-1)).toContain(entry);
+  const knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
+  // Resident plans: the single charge's duration and trial price; never its costs. The catalog itself is not resident.
+  const plans = knowledge.find((k) => k.id === "plans")!.text;
+  expect(plans).toContain("私人教練課：單次 NT$900，每次 50 分鐘；可安排體驗 30 分鐘 NT$300");
+  expect(plans).not.toMatch(/999|120/);
+  expect(JSON.stringify(knowledge)).not.toContain("請穿運動服");
+  const [catalog] = outputs(transport);
+  expect(catalog.classes.map((c: { name: string }) => c.name)).toEqual(["晨間瑜伽", "肌力循環"]); // no assigned, cancelled, private or other-store class
+  expect(catalog.classes[0]).toMatchObject({ minutes: 60, coaches: ["林教練"], rooms: ["A 教室"], precautions: "請穿運動服" });
+  expect(catalog.subjects).toEqual([{ name: "瑜伽", category: "身心", description: "伸展與呼吸", teachers: ["林教練"] }]); // active, own store, active teachers
+  expect(catalog.firstTrial).toMatchObject({ classes: [{ name: "體驗瑜伽", time: "10:00", price: "NT$399", seatsLeft: 3 }], entry });
+  const text = JSON.stringify(catalog);
+  for (const hidden of ["812", "5432", "0900000", "另一位學員", "別店", "離職教練", "教練內部方案"]) expect(text).not.toContain(hidden);
+  expect(await turnLog()).toMatchObject({ outcome: "ANSWER", tools: [{ name: "get_course_catalog", ok: true }] });
+
+  // The store edits its data: the next turn reads the new values (no cache), and a trial without open classes offers no entry.
+  await coursePrisma.courseTemplate.update({ where: { id: `t-${STORE}` }, data: { precautions: "請自備毛巾" } });
+  sportsTrial.slots = [];
+  transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_catalog", {}, "c2"))
+    .mockImplementationOnce(final("上課請自備毛巾。", ["tool-course-catalog"]));
+  expect(await send("U-guest", "上課要帶什麼？", transport)).toBe("REPLIED");
+  const [updated] = outputs(transport);
+  expect(updated.classes[0].precautions).toBe("請自備毛巾");
+  expect(updated.firstTrial).toMatchObject({ available: false });
+  expect(JSON.stringify(updated)).not.toContain("liff.line.me");
+
+  // Codex #1701: a class the booking service refuses (teacher on leave or absent, slot released) is not an upcoming class,
+  // and a failed trial lookup is stated as unknown, never as "no trial".
+  const leave = await courseSession(STORE, { name: "教師請假的課", time: "12:00" });
+  const released = await courseSession(STORE, { name: "已釋出的課", time: "17:00" });
+  await coursePrisma.courseSession.update({ where: { id: leave }, data: { teacherAttendance: "LEAVE" } as never });
+  await coursePrisma.courseSession.update({ where: { id: released }, data: { releasedAt: new Date() } });
+  sportsTrial.fail = true;
+  transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_catalog", {}, "c3"))
+    .mockImplementationOnce(final("目前有晨間瑜伽、肌力循環。", ["tool-course-catalog"]));
+  try {
+    expect(await send("U-guest", "有哪些課？有體驗嗎？", transport)).toBe("REPLIED");
+  } finally { sportsTrial.fail = false; }
+  const [third] = outputs(transport);
+  expect(third.classes.map((c: { name: string }) => c.name)).toEqual(["晨間瑜伽", "肌力循環"]);
+  expect(third.firstTrial).toMatchObject({ lookupFailed: true });
+  expect(third.firstTrial.available).toBeUndefined();
+
+  // Codex #1701 (2nd): more sessions than the catalog reads. It covers whole days up to the last one read and says so;
+  // a class offered only later is not listed and not presented as absent.
+  const { STORE_AI_CATALOG_MAX_SESSIONS } = await import("@/server/services/store-ai-course-tools");
+  const base = toLocalDateStr();
+  await coursePrisma.courseSession.createMany({ data: Array.from({ length: STORE_AI_CATALOG_MAX_SESSIONS + 5 }, (_, n) => {
+    const startsAt = at(addTaiwanDuration(base, 3 + Math.floor(n / 30), "DAY"), `${String(6 + Math.floor((n % 30) / 2)).padStart(2, "0")}:${n % 2 ? "30" : "00"}`);
+    return { id: `bulk-${n}`, storeId: STORE, templateId: `t-${STORE}`, roomId: `r-${STORE}`, coachId: "coach-1", nameSnapshot: "密集小班",
+      startsAt, endsAt: new Date(startsAt.getTime() + 1_800_000), pointCost: 1, capacity: 10, requestKey: `bulk-${n}`, requestIndex: 0, createdById: "owner-u", bookingAudience: "OPEN" };
+  }) });
+  await courseSession(STORE, { name: "月底才開的課", time: "20:00", date: addTaiwanDuration(base, 25, "DAY") });
+  transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_course_catalog", {}, "c4"))
+    .mockImplementationOnce(final("目前有密集小班等課程。", ["tool-course-catalog"]));
+  expect(await send("U-guest", "有哪些課？", transport)).toBe("REPLIED");
+  const [many] = outputs(transport);
+  const through = addTaiwanDuration(base, 3 + Math.floor((STORE_AI_CATALOG_MAX_SESSIONS - 3) / 30) - 1, "DAY");
+  expect(many.period).toBe(`${base} 至 ${through}`);
+  expect(many.incomplete).toContain(`只讀到 ${through}`);
+  expect(many.classes.map((c: { name: string }) => c.name)).not.toContain("月底才開的課");
+  // Whole days only: every listed 密集小班 day has all 30 sessions.
+  expect(many.classes.find((c: { name: string }) => c.name === "密集小班").classesInPeriod % 30).toBe(0);
+  // Under the limit nothing is stated.
+  expect(third.incomplete).toBeUndefined();
+}, 30_000);
+
+it.skipIf(!enabled)("M5 K3: the store's own map link and where to buy a plan, never its transfer account", async () => {
+  await seed();
+  const account = "00098765432101";
+  await prisma.shopConfig.create({ data: { storeId: STORE, mapUrl: "https://maps.app.goo.gl/course", bankAccountNumber: account } as never });
+  let transport = vi.fn<typeof fetch>().mockImplementationOnce(final("請到會員專區購買。", ["store"]));
+  expect(await send("U-guest", "怎麼買課？怎麼付款？", transport)).toBe("REPLIED");
+  let knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "store")?.text).toContain("地圖：https://maps.app.goo.gl/course");
+  expect(knowledge.find((s) => s.id === "entries")?.text).toContain("購買方案（選好方案後會顯示付款方式與匯款帳號，匯款帳號只在會員專區提供）");
+  expect(JSON.stringify(knowledge)).not.toContain(account);
+  // No plan a customer can buy: the member entry does not mention buying.
+  await coursePrisma.coursePointPlan.updateMany({ where: { storeId: STORE }, data: { customerPurchasable: false } });
+  transport = vi.fn<typeof fetch>().mockImplementationOnce(final("請洽門市。", ["store"]));
+  expect(await send("U-guest", "怎麼買課？", transport)).toBe("REPLIED");
+  knowledge = aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
+  expect(knowledge.find((s) => s.id === "entries")?.text).not.toContain("購買方案");
+});
+
+/** The store turns off 「查詢服務項目與價格」 (every other capability stays on). */
+const servicesOff = () => prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: aiButlerCapabilitiesColumn({ ...defaultAiButlerSettings(),
+  capabilities: { ...Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, true])), services: false } as AiButlerSettings["capabilities"] }) } });
+
+it.skipIf(!enabled)("M5 K4: rooms, rental quotes, waitlist and the published agreement's terms, only when the store filled them", async () => {
+  await seed();
+  await coursePrisma.courseWaitlistSetting.deleteMany({});
+  await coursePrisma.$executeRawUnsafe(`TRUNCATE "CourseAgreementSetting", "CourseAgreementVersion" CASCADE`);
+  const send0 = async (text: string, id: string) => {
+    const transport = vi.fn<typeof fetch>().mockImplementationOnce(call("get_course_catalog", {}, id)).mockImplementationOnce(final("好的。", ["tool-course-catalog"]));
+    expect(await send("U-guest", text, transport)).toBe("REPLIED");
+    return { catalog: outputs(transport)[0], knowledge: aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[] };
+  };
+  // Nothing filled: no room details, rental, waitlist or agreement terms.
+  let { catalog, knowledge } = await send0("教室在哪？可以租教室嗎？", "k4a");
+  for (const key of ["roomDetails", "waitlist"]) expect(catalog[key]).toBeUndefined();
+  expect(knowledge.find((k) => k.id === "agreement-terms")).toBeUndefined();
+  expect(knowledge.find((k) => k.id === "room-rental")).toBeUndefined();
+
+  // The store fills them in.
+  await coursePrisma.courseRoom.update({ where: { id: `r-${STORE}` }, data: { location: "二樓右側", equipment: "瑜伽墊、音響", rentalEnabled: true, rentalHourlyRate: 600, capacity: 12 } });
+  await coursePrisma.courseRoom.create({ data: { id: "r-off", storeId: STORE, name: "停用教室", isActive: false, rentalEnabled: true, rentalHourlyRate: 999 } });
+  await coursePrisma.courseRoom.update({ where: { id: `r-${OTHER}` }, data: { rentalEnabled: true, rentalHourlyRate: 777 } });
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "course_waitlist", status: "ENABLED" } });
+  await coursePrisma.courseWaitlistSetting.create({ data: { storeId: STORE, enabled: true, autoPromoteStopMinutes: 120 } });
+  await coursePrisma.courseAgreementSetting.create({ data: { storeId: STORE } });
+  const draft = { brand: "銀色", entity: "銀色運動有限公司", responsible: "王大明", city: "台北市", address: "信義路 1 號", contact: "0222220000",
+    business: "fitness", profile: "FITNESS", duration: 60, leave: { mode: "hours", hours: 24 }, leaveChannel: "官方 LINE", makeup: "可於 30 天內補課一次",
+    groupRule: "", lateRule: "遲到 15 分鐘以上視同缺席", pauseRule: `可暫停一次${"，需事先申請".repeat(40)}，但須另付手續費 NT$300`, equipment: "", extra: "", privacyNotice: "個資只用於上課聯繫",
+    fitness: { activityDescription: "瑜伽", intensity: "中", specificRisks: "拉傷", participationLimits: "孕婦請先告知", emergencyProcedure: "停止並通報", refundRule: "未上課堂數依比例退費" } };
+  await coursePrisma.courseAgreementVersion.create({ data: { id: "agv-1", storeId: STORE, version: 2, settingsSnapshot: draft, document: [], documentHash: "h",
+    signingTokenHash: "t1", createdById: "owner-u" } });
+  await coursePrisma.courseAgreementSetting.update({ where: { storeId: STORE }, data: { activeVersionId: "agv-1" } });
+  ({ catalog, knowledge } = await send0("教室在哪？可以租教室嗎？額滿可以候補嗎？", "k4b"));
+  expect(catalog.roomDetails).toEqual({ "A 教室": { location: "二樓右側", equipment: "瑜伽墊、音響" } });
+  // Rental is resident (a few rows, read every turn): the quote, then relay.
+  expect(knowledge.find((k) => k.id === "room-rental")?.text).toBe("A 教室：每小時 NT$600，最多 12 人，位置：二樓右側，設備：瑜伽墊、音響\n" +
+    "可租時段與預約由門市安排；顧客要租用時，問清日期、時段與人數後轉達門市，不代為預約。");
+  expect(catalog.waitlist).toContain("門市預設開課前 2 小時內不再自動遞補（個別課程可能另有設定");
+  const terms = knowledge.find((k) => k.id === "agreement-terms")!.text;
+  expect(terms).toContain("請假期限：請於課程開始前至少 24 小時通知本店。");
+  expect(terms).toContain("補課方式：可於 30 天內補課一次");
+  expect(terms).toContain("遲到：遲到 15 分鐘以上視同缺席");
+  expect(terms).toContain("退費：未上課堂數依比例退費");
+  // Codex #1703: a term longer than the limit is withheld whole, never a prefix without its conditions or fees.
+  expect(terms).toContain("暫停課程：（條款較長，未列出全文；顧客問到時不依此回答，轉達門市確認）");
+  expect(terms).not.toContain("可暫停一次");
+  // Codex #1703: the store becomes a music store, the published fitness agreement no longer applies.
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+  expect((await send0("可以退費嗎？", "k4m")).knowledge.find((k) => k.id === "agreement-terms")).toBeUndefined();
+  await prisma.storeFeatureEntitlement.deleteMany({ where: { storeId: STORE, featureKey: "business.music" } });
+  // Only the terms: never the parties, contacts, privacy notice or another store's or inactive room.
+  const all = JSON.stringify({ catalog, knowledge });
+  for (const hidden of ["王大明", "銀色運動有限公司", "0222220000", "個資只用於", "NT$999", "NT$777"]) expect(all).not.toContain(hidden);
+
+  // Codex #1703: with price queries off (「查詢服務項目與價格」), rental prices are not approved knowledge either.
+  await servicesOff();
+  ({ knowledge } = await send0("租教室一小時多少？", "k4p"));
+  expect(knowledge.find((k) => k.id === "room-rental")).toBeUndefined();
+  expect(JSON.stringify(knowledge)).not.toContain("NT$600");
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { capabilities: aiButlerCapabilitiesColumn({ ...defaultAiButlerSettings(),
+    capabilities: Object.fromEntries(AI_BUTLER_CAPABILITIES.map((c) => [c.key, true])) as AiButlerSettings["capabilities"] }) } });
+
+  // The store turns rental and waitlist off and unpublishes nothing else: the next turn reads the new values.
+  await coursePrisma.courseRoom.update({ where: { id: `r-${STORE}` }, data: { rentalEnabled: false } });
+  await coursePrisma.courseWaitlistSetting.update({ where: { storeId: STORE }, data: { enabled: false } });
+  ({ catalog, knowledge } = await send0("可以租教室嗎？", "k4c"));
+  expect(knowledge.find((k) => k.id === "room-rental")).toBeUndefined();
+  expect(catalog.waitlist).toBeUndefined();
+});
+
+it.skipIf(!enabled)("M5 K4: a music subject's first-trial tuition, never the teacher's fee base; differing prices are not quoted", async () => {
+  await seed();
+  await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+  await coursePrisma.musicSubject.deleteMany({});
+  await coursePrisma.musicSubject.create({ data: { id: "subj-piano", storeId: STORE, name: "鋼琴" } });
+  await coursePrisma.musicSubject.create({ data: { id: "subj-violin", storeId: STORE, name: "小提琴" } });
+  await coursePrisma.musicSubject.create({ data: { id: "subj-free", storeId: STORE, name: "烏克麗麗" } });
+  const tpl = (id: string, subject: string, mode: string, price: number | null) => coursePrisma.courseTemplate.create({ data: { id, storeId: STORE, name: id,
+    durationMinutes: 30, pointCost: 1, capacity: 1, musicSubjectId: subject, musicTrialMode: mode, musicPricePerLesson: price, musicTeacherFeeBase: 4321 } as never });
+  await tpl("tp-piano", "subj-piano", "PAID", 600);
+  await tpl("tp-violin-a", "subj-violin", "PAID", 500);
+  await tpl("tp-violin-b", "subj-violin", "PAID", 700);
+  await tpl("tp-free", "subj-free", "FREE", 0);
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(call("get_course_catalog", {}, "m1")).mockImplementationOnce(final("好的。", ["tool-course-catalog"]));
+  expect(await send("U-guest", "鋼琴可以體驗嗎？多少錢？", transport)).toBe("REPLIED");
+  const [catalog] = outputs(transport);
+  const bySubject = Object.fromEntries(catalog.subjects.map((s: { name: string; trialLesson?: string }) => [s.name, s.trialLesson]));
+  expect(bySubject).toEqual({ 鋼琴: "NT$600", 小提琴: undefined, 烏克麗麗: "免費" });
+  expect(JSON.stringify(catalog)).not.toContain("4321");
+  // Codex #1703: price queries off, no trial tuition is quoted.
+  await servicesOff();
+  const off = vi.fn<typeof fetch>().mockImplementationOnce(call("get_course_catalog", {}, "m2")).mockImplementationOnce(final("好的。", ["tool-course-catalog"]));
+  expect(await send("U-guest", "鋼琴體驗多少錢？", off)).toBe("REPLIED");
+  expect(JSON.stringify(outputs(off)[0])).not.toContain("trialLesson");
 });

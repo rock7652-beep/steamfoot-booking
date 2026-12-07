@@ -10,8 +10,8 @@ import Image from "next/image";
 
 export const metadata: Metadata = {
   ...marketingMetadata("/cases"),
-  title: "真實店家案例｜蒸管家",
-  description: "來回確認時段、重複建檔與逐筆提醒，都是店長的時間成本。看看蒸管家如何接手預約、建檔與 LINE 通知。",
+  title: "蒸管家店家案例｜自助預約與 LINE 提醒",
+  description: "暖暖蒸足的線上體驗預約，以及暖沐蒸足的預約提醒與後台確認紀錄。查看實際使用情境與已標明的功能示意；LINE 入口及提醒需完成串接並依門市設定啟用。",
 };
 
 const cases = PUBLIC_STORE_CASES;
@@ -30,8 +30,8 @@ export default async function StoreCasesPage({
       <MarketingNavigation active="cases" />
       <main className="mx-auto max-w-5xl px-5 py-7 sm:px-8 sm:py-10">
         <p className="text-sm text-[#74603C]">真實店家案例</p>
-        <h1 className="mt-2 text-3xl font-semibold leading-snug sm:text-4xl">每一次來回確認，都是店長的時間。</h1>
-        <p className="mt-3 text-base leading-7 text-[#4C6259]">確認時段、重複建檔、到店提醒，讓蒸管家接手例行工作。</p>
+        <h1 className="mt-2 text-3xl font-semibold leading-snug sm:text-4xl">店家案例：自助預約與 LINE 提醒</h1>
+        <p className="mt-3 text-base leading-7 text-[#4C6259]">以暖暖蒸足的自助體驗預約、暖沐蒸足的預約提醒，了解店長如何核對名單與回覆。LINE 入口與提醒須完成串接，並依門市設定使用。</p>
         <nav aria-label="選擇店家案例" className="mt-5 grid grid-cols-2 gap-3">
           {cases.map((item) => (
             <Link key={item.id} href={"/cases?store=" + item.id} scroll={false}

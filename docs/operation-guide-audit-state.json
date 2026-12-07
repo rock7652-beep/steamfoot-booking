@@ -1,26 +1,19 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2026-12-06",
+  "auditDateTaipei": "2026-12-07",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "c05c0a70c820ea716d3f88e75c6ec67f13bbdb41",
-  "previousSuccessfulAuditCommit": "5bbd646f3dcafd47694161c8a1f3f3dd2f320abc",
+  "lastInventoriedMainCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
+  "previousSuccessfulAuditCommit": "c05c0a70c820ea716d3f88e75c6ec67f13bbdb41",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
   "newGuideIds": [],
   "updatedGuideIds": [
-    "C07",
-    "F01",
-    "F04",
-    "C123",
-    "LN01",
-    "DM01",
-    "AI-HQ01",
     "AI-STORE01",
     "AI-STORE02",
+    "RPT01",
     "REQ01",
-    "MEM01",
-    "RPT01"
+    "LN01"
   ],
   "cumulativeDraftNewGuideIds": [
     "C178",
@@ -1023,7 +1016,7 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "c05c0a70c820ea716d3f88e75c6ec67f13bbdb41",
+    "sourceCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
     "status": "pending-preview-login-check",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
@@ -1072,7 +1065,7 @@
     "articleCount": 22
   },
   "frontendUpdatedGuideIds": [],
-  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261205.json",
+  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261206.json",
   "backendCatalogFrontendRetirement": {
     "dateTaipei": "2026-10-10",
     "guideIds": [
@@ -1386,29 +1379,26 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "fromCommit": "5bbd646f3dcafd47694161c8a1f3f3dd2f320abc",
-    "toCommit": "c05c0a70c820ea716d3f88e75c6ec67f13bbdb41",
-    "commitCount": 14,
-    "fileCount": 146,
+    "fromCommit": "c05c0a70c820ea716d3f88e75c6ec67f13bbdb41",
+    "toCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
+    "commitCount": 12,
+    "fileCount": 54,
     "pullRequests": [
-      1685,
-      1686,
-      1687,
-      1690,
-      1688,
-      1689,
-      1691,
-      1692,
-      1693,
-      1694,
-      1695,
-      1696,
-      1697,
-      1698
+      1699,
+      1700,
+      1705,
+      1704,
+      1701,
+      1707,
+      1708,
+      1702,
+      1703,
+      1706,
+      1710,
+      1711
     ],
     "scope": "backend-only",
-    "previousSnapshot": "docs/operation-guide-audit-state-20261205.json",
-    "previousZeroArticleCheckpoint": "PR #1429 2026-12-05 records 5bbd646f3dcafd47694161c8a1f3f3dd2f320abc; snapshot integration source remains 4b6a65fb51949226f4ebc4a642a59f1f50469e9b"
+    "previousSnapshot": "docs/operation-guide-audit-state-20261206.json"
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1628,21 +1618,33 @@
     1670,
     1671,
     1672,
-    1673
+    1673,
+    1699,
+    1700,
+    1705,
+    1704,
+    1701,
+    1707,
+    1708,
+    1702,
+    1703,
+    1706,
+    1710,
+    1711
   ],
   "currentValidation": {
     "status": "local-checks-passed-authenticated-acceptance-pending",
     "newScreenshots": 0,
     "notificationsSent": false,
     "customerOrBusinessMutations": false,
-    "eslint": "passed (initial 10 files and affected final files)",
-    "typecheck": "passed (full tsc after #1698)",
-    "whitespace": "passed",
     "unitTests": {
       "files": 53,
       "passed": 243,
       "failed": 0
-    }
+    },
+    "eslint": "passed (5 affected TypeScript files)",
+    "whitespace": "passed",
+    "typecheck": "passed full tsc after local Prisma client regeneration; initial 2GB heap exhausted, retried with 8GB local heap; no DB operations"
   },
   "sourceAddedBackendGuideIds": [],
   "previewPackagingRepair": {
@@ -1662,8 +1664,8 @@
     "latestScope": "exact guide Preview prebuild archives artifacts review images outside ephemeral build root with byte-exact recovery; git sources and public runtime assets preserved"
   },
   "acceptanceReconciliation": {
-    "report": "docs/operation-guide-acceptance-reconciliation-20261206.md",
-    "data": "docs/operation-guide-acceptance-reconciliation-20261206.json",
+    "report": "docs/operation-guide-acceptance-reconciliation-20261207.md",
+    "data": "docs/operation-guide-acceptance-reconciliation-20261207.json",
     "reviewedOriginalPending": 164,
     "currentPending": 164,
     "priorGuideAcceptancePreserved": 93,

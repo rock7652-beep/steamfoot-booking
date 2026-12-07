@@ -92,7 +92,8 @@ it("says a person or the store was told only when a tool actually did it this tu
 });
 
 // Fake database: only the tables the trial may touch. Any other access throws.
-function fakeDb(opts: { used?: number; recentTurns?: number; bookableUntilDate?: Date; bookingOpensAt?: Date; spentInputTokens?: number } = {}) {
+function fakeDb(opts: { used?: number; recentTurns?: number; bookableUntilDate?: Date; bookingOpensAt?: Date; spentInputTokens?: number;
+  mapUrl?: string; bankAccountNumber?: string; slug?: string; sellsPlans?: boolean } = {}) {
   const logs: Record<string, unknown>[] = [];
   const settings = { ...defaultAiButlerSettings(), enabled: false, assistantName: "小暖", styleNote: "親切自然",
     capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true, cancel_booking: false }, knowledge: { transport: "捷運站旁" } };
@@ -113,14 +114,17 @@ function fakeDb(opts: { used?: number; recentTurns?: number; bookableUntilDate?:
       findMany: async () => logs.map((l) => ({ model: l.model ?? null, inputTokens: l.inputTokens ?? null, outputTokens: l.outputTokens ?? null })),
     },
     storeAiButlerSetting: { findUnique: async () => ({ ...settings, updatedAt: new Date() }) },
-    store: { findUnique: async () => ({ name: "暖暖蒸足" }) },
+    store: { findUnique: async () => ({ name: "暖暖蒸足", slug: opts.slug ?? null }) },
     shopConfig: { findUnique: async () => ({ shopName: "暖暖蒸足", shopPhone: "03-555-1234", address: "竹北市", lineOfficialId: null,
+      mapUrl: opts.mapUrl ?? null, bankAccountNumber: opts.bankAccountNumber ?? null,
       bookingWindowDays: 14, bookableUntilDate: opts.bookableUntilDate ?? null, bookingOpensAt: opts.bookingOpensAt ?? null,
       customerBookingLeadMinutes: 30, trialEnabled: true, trialDefaultPrice: 499 }) },
     businessHours: { findMany: async () => [{ dayOfWeek: 1, isOpen: true, openTime: "10:00", closeTime: "21:00", segments: null, slotInterval: 60, defaultCapacity: 4 }] },
     specialBusinessDay: { findMany: async () => [] },
     digitalButlerStep: { findMany: async () => [] },
-    servicePlan: { findMany: async () => [{ name: "體驗", category: "TRIAL", price: 499, sessionCount: 1, validityDays: 30, description: null }] },
+    servicePlan: { findMany: async () => [{ name: "體驗", category: "TRIAL", price: 499, sessionCount: 1, validityDays: 30, description: null }],
+      findFirst: async ({ where }: { where: Record<string, unknown> }) =>
+        (opts.sellsPlans !== false && where.storeId === "s1" && where.isActive === true && where.publicVisible === true ? { id: "p1" } : null) },
   };
   return { db: db as never, logs };
 }
@@ -221,6 +225,52 @@ it("describes the booking window with the same rule as the customer booking flow
   expect(await rules({})).toContain("未來 14 天（336 小時）");
   expect(await rules({ bookableUntilDate: new Date("2026-12-20T00:00:00Z") })).toContain("可自行預約到 2026-12-20（含當日）");
   expect(await rules({ bookingOpensAt: new Date(Date.now() + 86_400_000) })).toContain("開放前無法自行預約");
+});
+
+it("tells every customer the steamfoot cancel, reschedule and late-cancel rules, worded as the AI acts (M5 K1)", async () => {
+  const transport = reply(answer("好"));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "預約後要取消要多久前說？", recent: [], database: fakeDb().db, env, transport });
+  const text = aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules")!.text;
+  expect(text).toContain("預約開始前 12 小時以上取消，不扣堂");
+  expect(text).toContain("預約開始前 12 小時以上，每筆預約可自行改期 1 次");
+  expect(text).toContain("已改過或開始前 12 小時內要改期，由門市協助");
+  expect(text).toContain("開始前 12 小時內才取消或無法前來：是否扣堂由門市決定");
+  // No stored late-arrival rule: none is stated.
+  expect(text).not.toContain("晚到");
+  const { steamfootChangeRules } = await import("@/server/services/store-ai-knowledge");
+  const caps = defaultAiButlerSettings().capabilities;
+  const late = (policy: "NOTIFY_MANAGER" | "DEDUCT_WITH_MAKEUP" | "DEDUCT_ONLY", noShow = true) =>
+    steamfootChangeRules({ capabilities: { ...caps, no_show_makeup: noShow }, lateCancelPolicy: policy })[2];
+  expect(late("DEDUCT_WITH_MAKEUP")).toContain("扣堂，並發放補課券（7 天內使用；補課預約不再發券）");
+  expect(late("DEDUCT_ONLY")).toContain("扣堂，不發放補課券");
+  // Without the store's 未到 permission the AI hands a late cancel to the store, so that is what it says.
+  expect(late("DEDUCT_WITH_MAKEUP", false)).toContain("是否扣堂由門市決定");
+});
+
+it("gives the store's own map link and purchase page, never its transfer account (M5 K3)", async () => {
+  const knowledgeOf = async (opts: Parameters<typeof fakeDb>[0]) => {
+    const transport = reply(answer("好"));
+    await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "怎麼買方案？", recent: [], database: fakeDb(opts).db, env, transport });
+    return aiRequestData(JSON.parse(String(transport.mock.calls[0][1]?.body))).approvedKnowledge as { id: string; text: string }[];
+  };
+  const all = (k: { text: string }[]) => k.map((s) => s.text).join("\n");
+  vi.stubEnv("NEXTAUTH_URL", "https://www.example.test");
+  const account = "00012345678901";
+  const sold = await knowledgeOf({ mapUrl: " https://maps.app.goo.gl/abc ", bankAccountNumber: account, slug: "warm" });
+  expect(all(sold)).toContain("地圖：https://maps.app.goo.gl/abc");
+  expect(all(sold)).toContain("購買方案（頁面上有方案價格；選好方案後會顯示付款方式與匯款帳號，匯款帳號只在此頁提供）：https://www.example.test/s/warm/liff/wallets/shop");
+  expect(all(sold)).not.toContain(account);
+  // No transfer account, no plan for sale, or no store link: no purchase entry. A non-https map link is not offered.
+  expect(all(await knowledgeOf({ slug: "warm" }))).not.toContain("購買方案");
+  expect(all(await knowledgeOf({ bankAccountNumber: account, slug: "warm", sellsPlans: false }))).not.toContain("購買方案");
+  expect(all(await knowledgeOf({ bankAccountNumber: account }))).not.toContain("購買方案");
+  const insecure = all(await knowledgeOf({ mapUrl: "javascript:alert(1)" }));
+  expect(insecure).not.toContain("地圖");
+  // Without a configured site URL the purchase link is left out; the reply itself still goes ahead.
+  vi.stubEnv("NEXTAUTH_URL", "");
+  vi.stubEnv("VERCEL_ENV", "production");
+  expect(all(await knowledgeOf({ bankAccountNumber: account, slug: "warm" }))).not.toContain("購買方案");
+  vi.unstubAllEnvs();
 });
 
 const toolCall = (name: string, args: Record<string, unknown>) => Response.json({

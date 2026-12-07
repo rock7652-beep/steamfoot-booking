@@ -13,6 +13,7 @@ import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { readCashbookRevenue } from "@/server/queries/cashbook-revenue";
 import { STORE_AI_WORK_LABELS, type StoreAiWork } from "./store-ai-tool-facts";
 import { checkPermission, type PermissionCode } from "@/lib/permissions";
+import { knowledgeGapItems, type GapRow, type KnowledgeGapItem } from "./store-ai-knowledge-gaps";
 import type { UserRole } from "@prisma/client";
 
 /**
@@ -62,7 +63,10 @@ export type StoreManagerReport = {
   /** answered: validated answers the customer actually received; unresolved: customers whose last AI turn was not answered
    * and who left no open request (names only when the store already knows them). */
   ai: { turns: number; answered: number; undelivered: number; images: number; completed: Partial<Record<StoreAiWork, number>>;
-    unresolved?: { count: number; names: string[]; items?: ReportUnresolvedItem[] } } | null;
+    unresolved?: { count: number; names: string[]; items?: ReportUnresolvedItem[] };
+    /** M5 K5 知識缺口: gaps several customers met (merged by topic), and yesterday's replies that failed the fact
+     * checks (reasoning) or whose lookups failed (tools). Absent when there is nothing worth the store's attention. */
+    knowledge?: { gaps: KnowledgeGapItem[]; reasoning: number; toolErrors: number } } | null;
   attention: string[];
   todo?: ReportTodo;
   /** When the numbers were read (Taiwan time, YYYY-MM-DD HH:mm). */
@@ -141,7 +145,7 @@ export function unresolvedNeedOf(tools: unknown, image: boolean | null): Unresol
   if (any("book_appointment", "get_available_slots", "get_course_schedule", "get_beauty_available_times")) return "booking";
   if (any("get_my_entitlements", "get_my_course_balance", "get_my_beauty_plans")) return "plan";
   if (any("relay_customer_request")) return "relay";
-  if (any("get_store_knowledge")) return "info";
+  if (any("get_store_knowledge", "get_course_catalog")) return "info";
   return image ? "image" : "unknown";
 }
 
@@ -218,7 +222,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   });
   type RequestRow = { displayName: string | null; summary: string; status: string; createdAt: Date; category: string; preferredDate: string | null; customerId: string | null };
   const dates = { today, yesterday, now };
-  const [metrics, openRequests, closedYesterday, ai, completedRows, unresolved] = await Promise.all([
+  const [metrics, openRequests, closedYesterday, ai, completedRows, unresolved, gapRows] = await Promise.all([
     reportModule === "course"
       ? import("./course-manager-report-metrics").then((m) => m.courseReportMetrics(storeId, dates, safe))
       : reportModule === "beauty"
@@ -245,8 +249,16 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       FROM public."StoreCustomerRequest" r
       WHERE r."storeId" = ${storeId} AND r.status = 'DONE' AND r.category <> ${MEMBER_LOGIN_REVIEW_CATEGORY} AND r."statusChangedAt" >= ${y.start} AND r."statusChangedAt" <= ${y.end}`.then((rows) => rows[0])),
     // A reply LINE did not deliver is not service the customer received (Codex P2).
-    safe("ai", () => database.$queryRaw<{ turns: bigint | number; answered: bigint | number; undelivered: bigint | number; images: bigint | number }[]>`
+    safe("ai", () => database.$queryRaw<{ turns: bigint | number; answered: bigint | number; undelivered: bigint | number; images: bigint | number;
+      reasoning: bigint | number; tool_errors: bigint | number }[]>`
       SELECT COUNT(*) AS turns,
+        -- M5 K5: a reply the fact checks rejected every time (the customer got the safe fallback), and turns with a failed lookup
+        -- (an operation skipped because a person took over is a safety hold, not a failure; Codex #1706).
+        COUNT(*) FILTER (WHERE outcome NOT IN ('ANSWER', 'WAIT', 'HELD', 'PENDING') AND jsonb_typeof(diagnostics->'failures') = 'array'
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(diagnostics->'failures') f WHERE f->>'stage' = 'validation')) AS reasoning,
+        COUNT(*) FILTER (WHERE jsonb_typeof(diagnostics->'tools') = 'array'
+          AND EXISTS (SELECT 1 FROM jsonb_array_elements(diagnostics->'tools') t WHERE t->>'ok' = 'false'
+            AND COALESCE(t->>'held', 'false') <> 'true')) AS tool_errors,
         COUNT(*) FILTER (WHERE outcome = 'ANSWER' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false') AS answered,
         COUNT(*) FILTER (WHERE diagnostics->>'delivered' = 'false') AS undelivered,
         COUNT(*) FILTER (WHERE diagnostics->>'image' = 'true') AS images
@@ -270,6 +282,17 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       WHERE t.outcome NOT IN ('ANSWER', 'WAIT', 'HELD') AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}
         AND o."requesterKey" = t.requester AND o.status IN ('PENDING', 'IN_PROGRESS'))
       ORDER BY t.at LIMIT 50`),
+    // M5 K5: the gaps the AI reported on its delivered answers in the last 7 days (topic codes only). One row per customer
+    // and topic with its latest time, so repeated turns never crowd out the window; the most recent first when bounded
+    // (Codex #1706: an oldest-first limit could drop yesterday's occurrences, which the report needs).
+    safe("ai-gaps", () => database.$queryRaw<GapRow[]>`
+      SELECT diagnostics->>'requester' AS requester, diagnostics->'gap'->>'kind' AS kind, diagnostics->'gap'->>'topic' AS topic, MAX("createdAt") AS at
+      FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${dayRange(addTaiwanDuration(yesterday, -6, "DAY")).start}
+        AND "createdAt" <= ${y.end} AND jsonb_typeof(diagnostics->'gap') = 'object'
+        AND diagnostics->'gap'->>'kind' IN ('knowledge', 'permission') AND COALESCE(diagnostics->'gap'->>'topic', '') <> ''
+        -- Only answers the customer actually received (Codex #1706): an undelivered or held draft is not a customer meeting the gap.
+        AND outcome = 'ANSWER' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false'
+      GROUP BY 1, 2, 3 ORDER BY MAX("createdAt") DESC LIMIT 500`),
   ]);
   const completed: Partial<Record<StoreAiWork, number>> = {};
   for (const row of completedRows ?? [])
@@ -279,6 +302,12 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const requestRows = [...pendingRows, ...inProgressRows];
   const dismissed = num(closedYesterday?.dismissed);
   const names = (unresolved ?? []).map((u) => u.name).filter((n): n is string => !!n);
+  // A gap is checked against the store's own data before it is reported (優先從既有後台尋找答案): built only when there is
+  // a gap worth showing, from the same knowledge the AI reads.
+  const gaps = gapRows?.length && knowledgeGapItems(gapRows, y.start, []).length
+    ? knowledgeGapItems(gapRows, y.start, await safe("ai-gap-knowledge", () => storeKnowledgeSources(storeId, reportModule, database)) ?? []) : [];
+  const reasoning = num(ai?.reasoning), toolErrors = num(ai?.tool_errors);
+  const knowledge = gaps.length || reasoning >= REPORT_ERROR_MIN || toolErrors >= REPORT_ERROR_MIN ? { gaps, reasoning, toolErrors } : null;
   const report: StoreManagerReport = {
     module: reportModule,
     yesterday: { date: yesterday, revenue: metrics.revenue, visits: metrics.visits, day: metrics.day },
@@ -292,13 +321,41 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     expiringPlans: metrics.expiringPlans,
     ai: ai && completedRows ? { turns: num(ai.turns), answered: num(ai.answered), undelivered: num(ai.undelivered), images: num(ai.images), completed,
       unresolved: { count: unresolved?.length ?? 0, names: [...new Set(names)],
-        items: (unresolved ?? []).map((u) => ({ name: u.name, need: unresolvedNeedOf(u.tools, u.image), since: u.at.toISOString() })) } } : null,
+        items: (unresolved ?? []).map((u) => ({ name: u.name, need: unresolvedNeedOf(u.tools, u.image), since: u.at.toISOString() })) },
+      ...(knowledge ? { knowledge } : {}) } : null,
     attention: [],
     ...(todo ? { todo } : {}),
     generatedAt: formatTWDateTime(now),
   };
   report.attention = attentionItems(report);
   return report;
+}
+
+/** Fact-check fallbacks or failed lookups in one day worth a line (a single one is noise, already logged). */
+const REPORT_ERROR_MIN = 2;
+
+/** The knowledge the store AI reads for this store (its own settings and module), for checking a reported gap. */
+async function storeKnowledgeSources(storeId: string, reportModule: ReportModule, database: typeof prisma) {
+  const { buildStoreAiKnowledge } = await import("./store-ai-knowledge");
+  const settings = (await readAiButlerSettings(storeId, database)).settings;
+  return (await buildStoreAiKnowledge(storeId, settings, database, reportModule)).sources;
+}
+
+/** M5 K5: the 知識缺口 lines of the AI section, each with the existing place to act (no new page or setting). */
+function knowledgeLines(k: NonNullable<NonNullable<StoreManagerReport["ai"]>["knowledge"]>): string[] {
+  const lines: string[] = [];
+  for (const g of k.gaps) {
+    const topic = `「${oneLine(g.topic)}」近 7 天 ${g.customers} 位顧客`;
+    if (g.kind === "knowledge") lines.push(`・知識不足｜${topic}問到，AI 沒有資料`,
+      `${NEXT_STEP}若有規則，在 AI 數位管家設定的「門市知識」補充；已有設定頁的資料請改原設定頁`);
+    else if (g.kind === "found") lines.push(`・後台已有｜${topic}問到，「${oneLine(g.source ?? "門市資料")}」已有相關資料，AI 未答完整`,
+      `${NEXT_STEP}不需補填；已列入 AI 改善，內容不清楚時可在原設定頁補充說明`);
+    else lines.push(`・權限限制｜${topic}想請 AI 協助，AI 工作權限未開放`, `${NEXT_STEP}需要時在 AI 數位管家設定的「工作權限」開啟`);
+  }
+  if (k.reasoning >= REPORT_ERROR_MIN) lines.push(`・推理錯誤｜昨天 ${k.reasoning} 輪回覆未通過金額、連結或操作核對，已改送保守回覆`,
+    `${NEXT_STEP}不需處理；已列入 AI 改善`);
+  if (k.toolErrors >= REPORT_ERROR_MIN) lines.push(`・工具異常｜昨天 ${k.toolErrors} 輪查詢或處理暫時失敗`, `${NEXT_STEP}持續發生時請聯繫蒸管家客服`);
+  return lines;
 }
 
 const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
@@ -391,8 +448,10 @@ function requestNextStep(item: ReportRequestItem) {
     case "PROMOTION": return "確認優惠內容及適用資格，並回覆顧客";
     case "SPECIAL_REQUEST": return `確認${date}可否安排，並回覆顧客`;
     case "REFUND_OR_COMPLAINT": return "了解狀況並回覆顧客；退費依門市規則處理";
-    // The summary above is what the customer asked: confirming it is the step, nothing more is assumed.
-    default: return "確認上述需求並回覆顧客";
+    // M5 K5: a business inquiry is an OTHER request the AI marks 「商機洽談：」 (no new category, no migration).
+    default: return /^商機洽談[:：]/.test(item.summary) ? "由負責人聯繫對方，了解合作需求"
+      // The summary above is what the customer asked: confirming it is the step, nothing more is assumed.
+      : "確認上述需求並回覆顧客";
   }
 }
 
@@ -619,7 +678,7 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
       .filter(([key, n]) => n > 0 && !["request_relayed", "manager_notified", "human_handoff"].includes(key))
       .map(([key, n]) => `${STORE_AI_WORK_LABELS[key]} ${n}`);
     const lines = [...(results.length ? [results.join("｜")] : []), ...(done.length ? [`完成：${done.join("、")}`] : []),
-      ...attentionItems(r, view).map((item) => `・${item}`)];
+      ...attentionItems(r, view).map((item) => `・${item}`), ...(r.ai.knowledge ? knowledgeLines(r.ai.knowledge) : [])];
     if (lines.length) sections.push([`${REPORT_SECTIONS.ai}（${md(r.yesterday.date)}）`, ...lines]);
   }
   // Nothing of the store's own data is visible: to-do lines alone are the digest's job, not a report.

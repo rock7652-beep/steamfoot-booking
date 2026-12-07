@@ -37,6 +37,7 @@ vi.mock("@/lib/store-line-config", async (importOriginal) => ({
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 process.env.BEAUTY_MODULE_ENABLED = "1";
+process.env.BEAUTY_AGREEMENTS_ENABLED = "1";
 const { prisma } = await import("@/lib/db");
 const { beautyPrisma } = await import("@/lib/beauty-db");
 const { coursePrisma } = await import("@/lib/course-db");
@@ -94,7 +95,7 @@ async function seed(opts: { memberPortal?: boolean } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
   // Every 美業 table (payments, commands and events written by earlier runs included) and the rooms.
   const beautyTables = await prisma.$queryRaw<{ name: string }[]>`SELECT tablename AS name FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'Beauty%'`;
-  for (const table of [...beautyTables.map((t) => t.name), "CourseRoom"]) await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
+  for (const table of [...beautyTables.map((t) => t.name), "CourseRoom", "CourseAgreementSetting", "CourseAgreementVersion"]) await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
   for (const id of [STORE, OTHER]) {
     await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "晶亮美學驗收店" : "其他美業店", industryModule: "BEAUTY", plan: "GROWTH" } });
     for (let day = 0; day < 7; day++) await prisma.businessHours.create({ data: { storeId: id, dayOfWeek: day, isOpen: true, openTime: "10:00", closeTime: "18:00", slotInterval: 30, defaultCapacity: 2 } });
@@ -154,6 +155,8 @@ it.skipIf(!enabled)("an unverified LINE user of a 美業 store gets the store's 
   expect(rules).toContain("可預約未來 30 天內");
   expect(rules).toContain("開始前 60 分鐘完成預約");
   expect(rules).toContain("會員可自行取消（開始前 1440 分鐘以前）");
+  // M5 K1: the deduction rule the 美業 booking page states (retired deductions stay off, as that page shows).
+  expect(rules).toContain("取消不扣次；未到不扣次。");
   expect(rules).toContain("門市未開放自行改期");
   const capabilities = knowledge.find((s) => s.id === "capabilities")!.text;
   for (const c of AI_BUTLER_CAPABILITIES.filter((c) => !STORE_AI_MODULE_CAPABILITIES.beauty.includes(c.key))) expect(capabilities).not.toContain(c.label);
@@ -625,4 +628,54 @@ it.skipIf(!enabled)("M2: a verified member's past 美業 visits (service, techni
   transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
   await send("U-other", "跟上次一樣幫我約", transport);
   expect(JSON.stringify(body(transport))).not.toContain("本店預約紀錄");
+});
+
+it.skipIf(!enabled)("M5 K4: plans a customer may buy and the published agreement's cancellation and refund terms, only when filled", async () => {
+  await seed();
+  await coursePrisma.$executeRawUnsafe(`TRUNCATE "CourseAgreementSetting", "CourseAgreementVersion" CASCADE`);
+  const ask = async () => {
+    const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("好的。", ["booking-rules"]));
+    expect(await send("U-guest", "有什麼方案可以買？取消可以退費嗎？", transport)).toBe("REPLIED");
+    return aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[];
+  };
+  // A plan the store keeps internal and no published agreement: neither is offered.
+  let knowledge = await ask();
+  expect(knowledge.find((k) => k.id === "beauty-plans")).toBeUndefined();
+  expect(knowledge.find((k) => k.id === "agreement-terms")).toBeUndefined();
+
+  await beautyPrisma.beautyPlan.update({ where: { id: "plan-face" }, data: { customerPurchasable: true, serviceIds: [`svc-face-${STORE}`] } });
+  await beautyPrisma.beautyPlan.create({ data: { id: "plan-off", storeId: STORE, name: "停售方案", sessions: 3, price: 3333, validDays: 30, active: false, customerPurchasable: true } as never });
+  await beautyPrisma.beautyPlan.create({ data: { id: "plan-x", storeId: OTHER, name: "別店方案", sessions: 3, price: 4444, validDays: 30, customerPurchasable: true } as never });
+  await coursePrisma.courseAgreementSetting.create({ data: { storeId: STORE } });
+  const draft = { brand: "美美", entity: "美美美容工作室", responsible: "李負責", city: "台北市", address: "中山路 2 號", contact: "0233330000",
+    business: "beauty", profile: "BEAUTY", duration: 60, leave: { mode: "hours", hours: 24 }, leaveChannel: "官方 LINE", makeup: "可改期一次",
+    groupRule: "", lateRule: "", pauseRule: "", equipment: "", extra: "", privacyNotice: "個資只用於服務聯繫",
+    beauty: { serviceScope: "臉部保養", productsAndMethods: "保濕產品", specificRisks: "泛紅", precautions: "過敏請告知", aftercare: "多喝水", emergencyProcedure: "停止服務", refundRule: "未使用次數依原價比例退費" } };
+  await coursePrisma.courseAgreementVersion.create({ data: { id: "agv-b", storeId: STORE, version: 1, settingsSnapshot: draft, document: [], documentHash: "h",
+    signingTokenHash: "tb", createdById: "owner-u" } });
+  await coursePrisma.courseAgreementSetting.update({ where: { storeId: STORE }, data: { activeVersionId: "agv-b" } });
+  knowledge = await ask();
+  expect(knowledge.find((k) => k.id === "beauty-plans")?.text).toBe("臉部 10 次：NT$15,000，10 次，購買後 180 天內使用，適用 深層保濕臉部");
+  const terms = knowledge.find((k) => k.id === "agreement-terms")!.text;
+  expect(terms).toContain("取消或改期期限：請於預約服務開始前至少 24 小時通知本店。");
+  expect(terms).toContain("取消或改期處理：可改期一次");
+  expect(terms).toContain("取消中止及退費：未使用次數依原價比例退費");
+  const all = JSON.stringify(knowledge);
+  for (const hidden of ["停售方案", "別店方案", "李負責", "美美美容工作室", "0233330000", "個資只用於"]) expect(all).not.toContain(hidden);
+
+  // Codex #1703: with more services than the catalog lists, a plan still shows every bookable service it covers (an inactive one is not bookable).
+  await beautyPrisma.beautyService.createMany({ data: Array.from({ length: 41 }, (_, i) => ({ id: `svc-many-${i}`, storeId: STORE, name: `基礎${String(i).padStart(2, "0")}`,
+    category: "0基礎", duration: 30, price: 500, defaultRate: { mode: "PERCENT", value: 40, base: "PAID" } })) as never });
+  await beautyPrisma.beautyService.create({ data: { id: "svc-old", storeId: STORE, name: "停用服務", category: "臉部", duration: 30, price: 500, active: false,
+    defaultRate: { mode: "PERCENT", value: 40, base: "PAID" } } as never });
+  await beautyPrisma.beautyPlan.update({ where: { id: "plan-face" }, data: { serviceIds: [`svc-face-${STORE}`, `svc-back-${STORE}`, "svc-old"] } });
+  knowledge = await ask();
+  expect(knowledge.find((k) => k.id === "beauty-services")?.text).not.toContain("深層保濕臉部");
+  expect(knowledge.find((k) => k.id === "beauty-plans")?.text).toBe("臉部 10 次：NT$15,000，10 次，購買後 180 天內使用，適用 深層保濕臉部、肩頸舒壓");
+  await beautyPrisma.beautyService.deleteMany({ where: { id: { in: [...Array.from({ length: 41 }, (_, i) => `svc-many-${i}`), "svc-old"] } } });
+
+  // A course (fitness) agreement is not a 美業 agreement: not offered here.
+  await coursePrisma.courseAgreementVersion.update({ where: { id: "agv-b" }, data: { settingsSnapshot: { ...draft, profile: "FITNESS", business: "fitness", beauty: undefined,
+    fitness: { activityDescription: "a", intensity: "b", specificRisks: "c", participationLimits: "d", emergencyProcedure: "e", refundRule: "f" } } } });
+  expect((await ask()).find((k) => k.id === "agreement-terms")).toBeUndefined();
 });
