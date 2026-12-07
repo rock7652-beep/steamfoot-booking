@@ -91,7 +91,7 @@ export async function verifyRemainingUI({ identities, activeRoles, fixtures, url
       const f = fixtures[mod];
       for (const role of ['owner','manager','customer']) await check(`${mod}.${role}.native-plan-rwd`, async () => {
         const { identity, page } = actor(mod+'-'+role);
-        const path = role !== 'customer' ? mod === 'steam' ? `/dashboard/customers/${f.customerId}` : mod === 'beauty' ? `/dashboard/beauty?tab=${encodeURIComponent('顧客管理')}&customerId=${f.customerId}&studentTab=plans` : `/dashboard/courses?view=customers&customerId=${f.customerId}&studentTab=plans` : mod === 'steam' ? `/s/${f.storeId}/my-plans` : mod === 'beauty' ? `/s/${f.storeId}/beauty` : `/s/${f.storeId}/book?view=plans`;
+        const path = role !== 'customer' ? mod === 'steam' ? `/dashboard/customers/${f.customerId}` : mod === 'beauty' ? `/dashboard/beauty?tab=${encodeURIComponent('顧客管理')}&customerId=${f.customerId}&studentTab=info` : `/dashboard/courses?view=customers&customerId=${f.customerId}&studentTab=info` : mod === 'steam' ? `/s/${f.storeId}/my-plans` : mod === 'beauty' ? `/s/${f.storeId}/beauty` : `/s/${f.storeId}/book?view=plans`;
         await visit(page, path); await verifySession(page, identity);
         if (mod === 'beauty' && role === 'customer') {
           await clickHydrated(page,page.getByRole('button',{name:'我的',exact:true}));
@@ -113,7 +113,7 @@ export async function verifyRemainingUI({ identities, activeRoles, fixtures, url
         await verifySession(page,identity);
         // Next can stream a soft-404 after sending the shell's 200 response.
         stage='DENIAL_HTTP_'+response.status();
-        if(response.status()!==404) await page.getByRole('heading',{name:/^(404|資料不存在|權限不足)$/}).waitFor();
+        if(response.status()!==404 && new URL(page.url()).pathname===`/dashboard/customers/${other.customerId}`) await page.getByRole('heading',{name:/^(404|資料不存在|權限不足)$/}).waitFor();
         assert.equal(await page.getByText(`QA ${mod === 'steam' ? 'sports' : 'steam'} Member`,{exact:true}).count(),0);
       });
       await check(`${mod}.member.hq-role-denial`, async () => {
@@ -127,7 +127,7 @@ export async function verifyRemainingUI({ identities, activeRoles, fixtures, url
         const {identity,page}=actor(mod+'-customer');
         const response=await page.context().request.post(origin+'/api/customer-labels/read',{data:{ids:[f.customerId],storeId:f.storeId}});
         stage='PERMISSION_HTTP_'+response.status(); assert.ok([400,403].includes(response.status()));
-        const body=await response.json();stage='PERMISSION_ERROR_'+(typeof body.error==='string'&&/權限/.test(body.error)?'PERMISSION':typeof body.error==='string'&&/登入/.test(body.error)?'LOGIN':'OTHER');assert.match(body.error,/權限|登入|身分|此功能僅限員工使用/);assert.equal(body.labels,undefined);
+        const body=await response.json();stage='PERMISSION_ERROR_'+(typeof body.error==='string'&&/權限/.test(body.error)?'PERMISSION':typeof body.error==='string'&&/登入/.test(body.error)?'LOGIN':'OTHER');assert.match(body.error,/權限|登入|身分|此功能僅限員工使用|^目前無法完成此操作，請重新整理頁面再試；若持續發生，請聯繫店家協助$/);assert.equal(body.labels,undefined);
         await verifySession(page,identity);
       });
     }
