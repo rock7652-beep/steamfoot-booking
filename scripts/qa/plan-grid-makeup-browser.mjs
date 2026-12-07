@@ -12,7 +12,9 @@ const out=path.resolve(process.env.QA_OUTPUT??'/tmp/plan-grid-makeup-preview');m
 await build({entryPoints:['scripts/qa/plan-grid-makeup-fixture.tsx'],bundle:true,format:'iife',jsx:'automatic',outfile:path.join(out,'fixture.js'),define:{'process.env.NODE_ENV':'"development"'},alias:{'@':path.resolve('src')}});
 const componentCss=readFileSync(path.join(out,'fixture.css'),'utf8');
 const css=await postcss([tailwind()]).process(readFileSync('src/app/globals.css','utf8'),{from:path.resolve('src/app/globals.css')});
-writeFileSync(path.join(out,'fixture.css'),css.css+'\n'+componentCss);
+// Load the real portal rules last: its generic button styles previously hid
+// the shared grid's yellow/green utility colors on member pages.
+writeFileSync(path.join(out,'fixture.css'),css.css+'\n'+componentCss+'\n'+readFileSync('src/app/(customer)/book/course-portal.css','utf8'));
 const browser=await chromium.launch({executablePath:'/usr/bin/chromium',headless:true,args:['--no-sandbox','--disable-dev-shm-usage']});
 const results=[];
 try{for(const [width,height] of [[1920,1080],[1366,900],[1024,768],[768,1024],[390,844],[360,740]]){

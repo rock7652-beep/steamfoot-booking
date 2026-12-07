@@ -67,3 +67,13 @@
 廣泛測試啟動後、來源防禦案例完成前，執行中的轉譯快取另曾讀到舊 helper／新測試的組合；凍結最終來源後獨立重跑該來源檔與完整 24 檔聚焦回歸均通過，不將較早那輪稱為最終版本全量驗收。
 
 TypeScript（8 GiB heap；三個 Prisma clients 均按 main schema 產生）、所有變更程式 ESLint 及 diff whitespace 檢查通過。預設 4 GiB heap 的型別嘗試曾記憶體不足；未透過修改專案 tsconfig 或忽略錯誤放行。最後來源凍結的型別重驗及推送後 Preview 結果於交付時補記。
+
+## 接續修正：會員 Portal 狀態色（2026-12-07）
+
+真實隔離運動會員操作已驗證：以既有原生補課權益排補後，原11/06格與明細同步已排補，取消後回未出席；原6000元購課仍1筆、原卡remaining7，補課只有RESERVE／RELEASE，沒有額外DEBIT或購課。但會員`.course-portal button`通用樣式覆蓋共用格的工具類別，實際仍為白底，故前一部署不算完整UI通過。
+
+本次僅在共用CSS module補明確狀態色，保留原格資料／互動及業務服務；沒有更改認證、扣堂、資格、財務或schema。既有合成瀏覽器驗收現在對運動／音樂使用真正的Portal外框，並在共用樣式之後載入原Portal CSS。六種尺寸×四模組通過；移除新增兩條規則的單一反向對照可重現白底，因此不只是比對class。相關3項單元測試、修改腳本ESLint及diff檢查通過。精簡產物見`artifacts/plan-grid-makeup-member-cascade-20261207/`；仍須分清合成CSS回歸與新版hosted角色／交易驗收，沒有重跑前輪414項等已完成案例。
+
+使用者已授權此批修正push原PR並進行一次隔離Preview建置，沿用既有自動建置，不再手動建立第二份。先前美業未開放已查明：專案的美業變數只有其他特定Preview支線有，本支線沒有。已僅對`codex/plan-grid-makeup-status`的preview target補`BEAUTY_MODULE_ENABLED=1`、`BEAUTY_DATABASE_MODE=legacy`、`BEAUTY_NOTIFICATIONS_ENABLED=0`；沒有更改production target或正式門市開關，也沒有變更資料庫目標、執行migration或恢復通知。新部署仍須核對固定隔離DB與通知封鎖的build證據。
+
+其餘角色的私人憑證來源缺漏，不以舊支線review token、偽造session、管理者預覽或猜密碼替代原生登入。完整跨模組帳務與角色驗收未完成前保持Draft；本修正的遠端CI、唯一新部署及剩餘驗收結果以PR最新交付補記為準。第二階段共用自動化Framework維持獨立規劃，沒有納入本次修改。尚未合併或發布正式站。
