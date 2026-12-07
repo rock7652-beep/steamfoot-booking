@@ -7,7 +7,7 @@ import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
-import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
+import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, onDay, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
 import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
@@ -74,7 +74,7 @@ function refersToRecordedRequest(text: string, claim: RegExp, recorded: Recorded
  * this turn's tool results (`executed:true` only) or the store's executed actions in the system records (H).
  * Another operation's success never backs it.
  */
-type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>;
+type ActionEvidence = { verbs: readonly string[]; dates: Set<string>; times: Set<string>; /** A store-action line, not this turn's tool. */ line?: true;
   /** The executed operation in the shared evidence form (its kind by its own result, never by the words it may back). */ unit: Evidence };
 /** Month-day and HH:MM references in a piece of text (years are often left out by the reply, so they are not compared). */
 function targetsIn(text: string) {
@@ -132,7 +132,7 @@ function actionEvidence(sources: { id: string; title?: string; text: string }[])
     const verbs = label ? STORE_ACTION_CLAIMS[label] : undefined;
     const at = targetsIn(detail ?? "");
     // A store-action line carries only its kind, date and time: it backs nothing more specific.
-    if (verbs?.length) evidence.push({ verbs, ...at, unit: { intent: STORE_ACTION_INTENTS[label] ?? [], to: at, from: targetsIn(""), people: null, amount: null, items: [] } });
+    if (verbs?.length) evidence.push({ verbs, ...at, line: true, unit: { intent: STORE_ACTION_INTENTS[label] ?? [], to: at, from: targetsIn(""), people: null, amount: null, items: [] } });
   }
   return evidence;
 }
@@ -149,21 +149,20 @@ const TOOL_INTENTS: Record<string, (r: Record<string, unknown>) => readonly Oper
 };
 const STORE_ACTION_INTENTS: Record<string, readonly OperationIntent[]> = { 建立預約: ["BOOK"], 取消預約: ["CANCEL"], 方案期限調整: ["EXTEND"] };
 /**
- * Unified Evidence (#1712): every executed operation this reply may state, once. Request records come first; a tool
- * result or store-action line that is a record's own operation (same kind, the record's date and time) is merged into
- * it, one to one, so one cancellation never backs two claims (Codex #1712 P2) and the record gains the names the tool
- * result carries. Claims, head counts, amounts and totals are all checked against this one list.
+ * Unified Evidence (#1712): every executed operation this reply may state, once. Request records come first. A
+ * store-action line that is a record's own operation (same kind, the record's date and time) is that record listed
+ * again and is left out, one to one, so one cancellation never backs two claims (Codex #1712 P2). This turn's tool
+ * results are always operations of their own: request progress is read before the turn's tools run (Codex #1712 P2).
+ * Claims, head counts, amounts and totals are all checked against this one list.
  */
 function verifiedEvidence(sources: { id: string; title?: string; text: string }[]): Evidence[] {
   const records = executedRecordsIn(sources.find((s) => s.id === STORE_ACTIONS_SOURCE_ID)?.text ?? "").map(recordEvidence);
-  const merged = new Set<Evidence>(), rest: Evidence[] = [];
-  for (const { unit } of actionEvidence(sources)) {
-    const r = records.find((r) => !merged.has(r) && r.intent.some((i) => unit.intent.includes(i))
-      && [...r.to.dates].every((d) => unit.to.dates.has(d)) && [...r.to.times].every((t) => unit.to.times.has(t)));
-    if (!r) { rest.push(unit); continue; }
-    merged.add(r);
-    r.items.push(...unit.items);
-    r.people ??= unit.people;
+  const listed = new Set<Evidence>(), rest: Evidence[] = [];
+  for (const { unit, line } of actionEvidence(sources)) {
+    const r = line && records.find((r) => !listed.has(r) && r.intent.some((i) => unit.intent.includes(i))
+      && [...r.to.dates].every((d) => onDay(unit.to.dates, d)) && [...r.to.times].every((t) => unit.to.times.has(t)));
+    if (r) listed.add(r);
+    else rest.push(unit);
   }
   return [...records, ...rest];
 }

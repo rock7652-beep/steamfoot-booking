@@ -239,6 +239,16 @@ describe("AI Native M3 declared claims", () => {
     expect(say("已為您取消 12/10 的兩筆預約。", [op({ intent: "CANCEL", date: "2026-12-10", quantity: 2 })], [rec, now])).not.toBeNull();
     expect(() => say("已為您取消 12/10 的三筆預約。", [op({ intent: "CANCEL", date: "2026-12-10", quantity: 3 })], [rec, now])).toThrow("OPERATION_CLAIM");
   });
+  it("a record's date keeps its year; a store cancellation and this turn's tool cancellation are two (Codex #1712 P2)", () => {
+    expect(() => say("已為您預約 2027-12-09 15:00 兩位。", [op({ intent: "BOOK", date: "2027-12-09", time: "15:00", people: 2 })], [two])).toThrow("OPERATION_CLAIM");
+    expect(say("已為您預約 12/9 15:00 兩位。", [op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })], [two])).not.toBeNull();
+    const rec = progress([op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" })],
+      [{ kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, active: false, cancelled: true, createdAt: at(-10), changedAt: at(1) }]);
+    const now = tool("report_cannot_attend", { executed: true, bookingId: "b2", date: "2026-12-10", time: "14:00", action: "CANCEL", people: 1 });
+    const total = (n: number) => [{ ...op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" }), totalCount: n, totalAmount: null, totalPeople: null }];
+    expect(say("12/10 14:00 的兩筆預約都已取消，共兩筆。", total(2), [rec, now])).not.toBeNull();
+    expect(() => say("12/10 14:00 的預約已取消，共一筆。", total(1), [rec, now])).toThrow("OPERATION_TOTAL");
+  });
   it("a new booking is never a move: each action backs the operation it is (Codex #1712 P2)", () => {
     const booked = tool("book_appointment", { executed: true, bookingId: "b3", date: "2026-12-12", time: "16:00", people: 1 });
     expect(say("已為您預約 12/12 16:00。", [op({ intent: "BOOK", date: "2026-12-12", time: "16:00" })], [booked])).not.toBeNull();

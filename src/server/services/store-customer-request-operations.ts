@@ -148,15 +148,17 @@ const same = (s: string) => s.normalize("NFKC").replace(/\s+/g, "");
 
 /**
  * One executed operation, whatever shows it (Unified Evidence, #1712): a request record, this turn's tool result or a
- * store-action line. Dates and times are month-day and HH:MM keys (a reply often leaves the year out); a tool result
- * offers every name it carries as an item, a store-action line none.
+ * store-action line. A record keeps its full date (YYYY-MM-DD, Codex #1712 P2); a tool result or store-action line, read
+ * from words that often leave the year out, has month-day keys. A tool result offers every name it carries as an item.
  */
 type Targets = { dates: Set<string>; times: Set<string> };
 export type Evidence = { intent: readonly OperationIntent[]; to: Targets; from: Targets; people: number | null; amount: number | null; items: string[] };
 export const dayKey = (d: string) => `${Number(d.slice(5, 7))}-${Number(d.slice(8, 10))}`;
 export const timeKey = (t: string) => `${Number(t.slice(0, 2))}:${t.slice(3)}`;
 const targets = (date: string | null, time: string | null): Targets =>
-  ({ dates: new Set(date ? [dayKey(date)] : []), times: new Set(time ? [timeKey(time)] : []) });
+  ({ dates: new Set(date ? [date] : []), times: new Set(time ? [timeKey(time)] : []) });
+/** A full date where the evidence has one, its month-day where the evidence was read without a year. */
+export const onDay = (dates: Set<string>, date: string) => dates.has(date) || dates.has(dayKey(date));
 export const recordEvidence = (r: ExecutedRecord): Evidence => ({ intent: [r.intent], to: targets(r.date, r.time),
   from: targets(r.fromDate, r.fromTime), people: r.people, amount: r.amount, items: r.item != null ? [r.item] : [] });
 
@@ -168,8 +170,8 @@ export const recordEvidence = (r: ExecutedRecord): Evidence => ({ intent: [r.int
  */
 export function inScope(c: RequestOperation, u: Evidence, unit = true) {
   return c.intent !== "OTHER" && u.intent.includes(c.intent)
-    && (!c.date || u.to.dates.has(dayKey(c.date))) && (!c.time || u.to.times.has(timeKey(c.time)))
-    && (!c.fromDate || u.from.dates.has(dayKey(c.fromDate))) && (!c.fromTime || u.from.times.has(timeKey(c.fromTime)))
+    && (!c.date || onDay(u.to.dates, c.date)) && (!c.time || u.to.times.has(timeKey(c.time)))
+    && (!c.fromDate || onDay(u.from.dates, c.fromDate)) && (!c.fromTime || u.from.times.has(timeKey(c.fromTime)))
     && (!c.item || u.items.some((v) => same(v) === same(c.item!)))
     && (!c.itemText || u.items.some((v) => same(v).includes(same(c.itemText!))))
     && (!unit || c.amount == null || u.amount === c.amount);
@@ -200,7 +202,7 @@ export function bySpecificity(claims: RequestOperation[]) {
 function takeEvidence(c: RequestOperation, pool: Evidence[]): boolean {
   const before = [...pool];
   const fits = (u: Evidence) => inScope(c, u);
-  const slot = (u: Evidence) => `${[...u.to.dates]} ${[...u.to.times]}`;
+  const slot = (u: Evidence) => `${[...u.to.dates].map((d) => (d.length === 10 ? dayKey(d) : d))} ${[...u.to.times]}`;
   const ok = ((): boolean => {
     for (let n = c.quantity ?? 1; n > 0; n--) {
       if (c.people == null) {
