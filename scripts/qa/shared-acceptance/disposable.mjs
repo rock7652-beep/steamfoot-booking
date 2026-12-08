@@ -75,7 +75,7 @@ export async function disposable({source='HEAD',base='origin/main',out=join(root
   try{
     const selectionBlock = git('merge-base',sha,baseSha)!==baseSha ? 'BASE_NOT_ANCESTOR'
       : !paths.length ? 'EMPTY_SOURCE_DIFF'
-      : !scope.unit.length&&!scope.postgres.length ? 'NO_EXECUTABLE_TEST_IN_SCOPE' : null;
+      : !scope.unit.length&&!scope.postgres.length&&!scope.release.length ? 'NO_EXECUTABLE_TEST_IN_SCOPE' : null;
     if(selectionBlock){
       add('selection.executable-tests','selection','BLOCKED',{reason:selectionBlock});
       return report;
