@@ -1,22 +1,16 @@
 name: Automated QA framework
 on:
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened]
-    paths:
-      - 'scripts/qa/shared-acceptance/**'
-      - 'src/**'
-      - 'prisma/**'
-      - 'course-prisma/**'
-      - 'beauty-prisma/**'
-      - 'supabase/**'
-      - 'next.config.*'
-      - 'vercel.json'
-      - 'steamfoot-acceptance-framework-mvp/**'
-      - 'package.json'
-      - 'package-lock.json'
-      - '.github/workflows/qa-framework.yml'
+  workflow_call:
   workflow_dispatch:
+    inputs:
+      source:
+        description: Full main commit SHA to validate
+        type: string
+        required: true
+      base:
+        description: Full SHA of the source commit's first parent
+        type: string
+        required: true
 permissions:
   contents: read
 jobs:
@@ -32,36 +26,126 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ github.sha }}
+      - name: Resolve and validate QA source
+        id: scope
+        env:
+          EVENT: ${{ github.event_name }}
+          EVENT_SOURCE: ${{ github.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          SOURCE: ${{ inputs.source }}
+          BASE: ${{ inputs.base }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT" == pull_request ]]; then
+            SOURCE="$EVENT_SOURCE"
+            [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$PR_HEAD" =~ ^[0-9a-f]{40}$ ]]
+            BASE="$(git rev-parse "$SOURCE^1")"
+            [[ "$(git rev-parse "$SOURCE^2")" == "$PR_HEAD" ]]
+          fi
+          [[ "$SOURCE" =~ ^[0-9a-f]{40}$ && "$BASE" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$(git rev-parse --verify "$SOURCE^{commit}")" == "$SOURCE" ]]
+          [[ "$(git rev-parse "$SOURCE^1")" == "$BASE" ]]
+          if [[ "$EVENT" != pull_request ]]; then
+            git rev-list --first-parent origin/main | grep -Fx "$SOURCE" > /dev/null
+          fi
+          changed_files="$(git diff --name-only "$BASE" "$SOURCE")"
+          product_paths=(src/ prisma/ course-prisma/ beauty-prisma/ supabase/
+            'next.config.*' vercel.json package.json package-lock.json)
+          framework_paths=(scripts/qa/shared-acceptance/ steamfoot-acceptance-framework-mvp/
+            .github/workflows/qa-framework.yml .github/workflows/ci.yml)
+          product_diff="$(git diff --name-only "$BASE" "$SOURCE" -- "${product_paths[@]}")"
+          framework_diff="$(git diff --name-only "$BASE" "$SOURCE" -- "${framework_paths[@]}")"
+          required=true
+          native=true
+          if [[ -n "$changed_files" && -z "$product_diff" ]]; then
+            if [[ -n "$framework_diff" && "$SOURCE" == "$EVENT_SOURCE" ]]; then
+              native=false
+              echo "Product-native QA not applicable; framework contracts are required" >> "$GITHUB_STEP_SUMMARY"
+            elif [[ "$EVENT" == pull_request ]]; then
+              required=false
+              native=false
+              echo "Automated QA not applicable to changed paths" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          {
+            echo "source=$SOURCE"
+            echo "base=$BASE"
+            echo "required=$required"
+            echo "native=$native"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.scope.outputs.required == 'true'
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - name: Install dependencies
+        if: steps.scope.outputs.required == 'true'
+        run: npm ci
       - name: Install the pinned Playwright Chromium
+        if: steps.scope.outputs.required == 'true'
         run: npx playwright install --with-deps chromium
       - name: Runner contracts and actual Chromium assertions
+        if: steps.scope.outputs.required == 'true'
         # Playwright's bundled browser is resolved below, without relying on a host Chromium path.
         run: |
           export QA_CHROMIUM_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
           npm run qa:test
       - name: Existing PostgreSQL tools (no service credentials or Environment)
+        if: steps.scope.outputs.required == 'true'
         run: |
           test -x "$(pg_config --bindir)/initdb"
       - name: Real private-socket schema and SIGKILL cleanup verification
+        if: steps.scope.outputs.required == 'true'
         run: npm run qa:test:pg
       - name: Source-diff gate regressions when the framework changes
+        if: steps.scope.outputs.required == 'true'
+        env:
+          QA_BASE: ${{ steps.scope.outputs.base }}
+          QA_SOURCE: ${{ steps.scope.outputs.source }}
         run: |
           set -euo pipefail
           command -v grep >/dev/null
-          changed_files="$(git diff --name-only origin/main...HEAD -- scripts/qa/shared-acceptance .github/workflows/qa-framework.yml src/__tests__/helpers)"
+          changed_files="$(git diff --name-only "$QA_BASE" "$QA_SOURCE" -- scripts/qa/shared-acceptance .github/workflows/qa-framework.yml src/__tests__/helpers)"
           if grep -q . <<< "$changed_files"; then
             mkdir -p artifacts/shared-acceptance
             node --test --test-reporter=tap scripts/qa/shared-acceptance/scenarios.test.mjs | tee artifacts/shared-acceptance/scenarios.tap
           fi
       - name: One disposable native acceptance pipeline
-        run: npm run qa:acceptance -- --source "${{ github.sha }}" --base origin/main
+        if: steps.scope.outputs.native == 'true'
+        env:
+          QA_BASE: ${{ steps.scope.outputs.base }}
+          QA_SOURCE: ${{ steps.scope.outputs.source }}
+        run: |
+          status=0
+          npm run qa:acceptance -- --source "$QA_SOURCE" --base "$QA_BASE" || status=$?
+          if [[ "$status" != 0 && -f artifacts/shared-acceptance/disposable/report.json ]]; then
+            node --input-type=module <<'JS' >> "$GITHUB_STEP_SUMMARY"
+          import {readFileSync} from 'node:fs';
+          const report = JSON.parse(readFileSync('artifacts/shared-acceptance/disposable/report.json', 'utf8'));
+          const selection = report.results.find(row => row.id === 'selection.executable-tests');
+          if (selection) console.log('Native QA blocked during test selection: ' + selection.reason);
+          JS
+          fi
+          exit "$status"
+      - name: Require native QA evidence
+        if: steps.scope.outputs.native == 'true'
+        env:
+          QA_BASE: ${{ steps.scope.outputs.base }}
+          QA_SOURCE: ${{ steps.scope.outputs.source }}
+        run: |
+          set -euo pipefail
+          export QA_TREE="$(git rev-parse "$QA_SOURCE^{tree}")"
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          const report = JSON.parse(readFileSync('artifacts/shared-acceptance/disposable/report.json', 'utf8'));
+          if (report.sourceSha !== process.env.QA_SOURCE || report.baseSha !== process.env.QA_BASE ||
+              report.sourceTree !== process.env.QA_TREE || !report.finishedAt ||
+              report.cleanup !== 'DESTROYED' || report.summary?.automationComplete !== true) {
+            throw new Error('Missing or invalid native QA evidence');
+          }
+          JS
       - uses: actions/upload-artifact@v4
-        if: always()
+        if: always() && steps.scope.outputs.required == 'true'
         with:
           name: qa-framework-sanitized-regression
           path: |

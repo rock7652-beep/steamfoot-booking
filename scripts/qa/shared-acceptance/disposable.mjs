@@ -36,7 +36,8 @@ export async function startPostgres(work,pgBin){
 export async function disposable({source='HEAD',base='origin/main',out=join(root,'artifacts/shared-acceptance/disposable'),retry}={}){
   assertIsolatedEnvironment();
   if(Number(process.versions.node.split('.')[0])<24)throw Error('NODE_24_OR_NEWER_REQUIRED');
-  const sha=git('rev-parse','--verify',source+'^{commit}'),baseSha=git('merge-base',sha,base);
+  const sha=git('rev-parse','--verify','--end-of-options',source+'^{commit}');
+  const baseSha=git('rev-parse','--verify','--end-of-options',base+'^{commit}');
   const paths=git('diff','--name-only',baseSha,sha).split('\n').filter(Boolean);
   const available=git('ls-tree','-r','--name-only',sha).split('\n').filter(f=>/^src\/.*\.test\.[cm]?[jt]sx?$/.test(f));
   const scope=selectScope(paths,available);
@@ -44,7 +45,7 @@ export async function disposable({source='HEAD',base='origin/main',out=join(root
   const hash=fingerprint([...readdirSync(directory).filter(f=>/\.(mjs|cjs)$/.test(f)).sort().map(f=>[f,readFileSync(join(directory,f),'utf8')]),...helpers.map(f=>[f,readFileSync(join(root,'src/__tests__/helpers',f),'utf8')])]);
   let previous;try{previous=retry?JSON.parse(readFileSync(retry,'utf8')):null;}catch{previous=null;}
   const wanted=group=>!canRetainGroup(previous,group,scope[group],{sourceSha:sha,runnerCodeHash:hash,baseSha});
-  const report={version:3,sourceSha:sha,runnerSha:git('rev-parse','HEAD'),runnerCodeHash:hash,baseSha,scope,startedAt:new Date().toISOString(),results:[],cleanup:'PENDING',credentialsPersisted:false,managerConfigurationRequired:false};
+  const report={version:3,sourceSha:sha,sourceTree:git('rev-parse',sha+'^{tree}'),runnerSha:git('rev-parse','HEAD'),runnerCodeHash:hash,baseSha,scope,startedAt:new Date().toISOString(),results:[],cleanup:'PENDING',credentialsPersisted:false,managerConfigurationRequired:false};
   if(previous&&['unit','postgres'].some(group=>!wanted(group)))report.retainedEvidence={reportHash:fingerprint(previous),passesCountedAgain:false};
   mkdirSync(out,{recursive:true,mode:0o700});
   const add=(id,group,status,extra={})=>report.results.push({id,group,status,required:true,gate:'ci',...extra});
@@ -72,6 +73,13 @@ export async function disposable({source='HEAD',base='origin/main',out=join(root
     report.results.push(...suiteResults(present,data,code,work.interrupted).map(r=>({...r,group,level:postgres?'native-postgresql':'native-unit'})));save();
   }
   try{
+    const selectionBlock = git('merge-base',sha,baseSha)!==baseSha ? 'BASE_NOT_ANCESTOR'
+      : !paths.length ? 'EMPTY_SOURCE_DIFF'
+      : !scope.unit.length&&!scope.postgres.length ? 'NO_EXECUTABLE_TEST_IN_SCOPE' : null;
+    if(selectionBlock){
+      add('selection.executable-tests','selection','BLOCKED',{reason:selectionBlock});
+      return report;
+    }
     const pgNeeded=scope.needsDatabase&&wanted('postgres');
     const pgBin=pgNeeded?(process.env.QA_POSTGRES_BIN||execFileSync('pg_config',['--bindir'],{env:metadataEnv,encoding:'utf8',stdio:['ignore','pipe','ignore']}).trim()):'/unused/pg';
     work=await createOwnedRun(pgBin);
