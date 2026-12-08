@@ -43,7 +43,7 @@ export const AI_BUTLER_CAPABILITIES = [
   { key: "reschedule_booking", label: "協助預約改期", kind: "write", defaultOn: true },
   // 2026-12-08: the store's explicit consent for the AI to move a booking inside the customer self-service cutoff (the
   // customer's own rule stays). Off until the store turns it on; steamfoot only (other modules set their own cutoff).
-  { key: "reschedule_within_cutoff", label: "開始前 12 小時內協助改期", kind: "write", defaultOn: false },
+  { key: "reschedule_within_cutoff", label: "開始前 12 小時內協助改期", kind: "write", defaultOn: false, dependsOn: "reschedule_booking" },
   { key: "cancel_booking", label: "協助取消預約", kind: "write", defaultOn: true },
   { key: "no_show_makeup", label: "依門市規則處理未到與補課券", kind: "write", defaultOn: false },
   { key: "late_arrival", label: "處理顧客晚到", kind: "write", defaultOn: false },

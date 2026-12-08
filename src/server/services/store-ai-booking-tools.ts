@@ -218,11 +218,11 @@ export function storeAiBookingTools(input: {
         }
         if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", to: { date, time } }) };
         // Within the free window the customer cannot reschedule. The store may authorize the AI for it
-        // (reschedule_within_cutoff): the booking has not started, has not been moved before, and the new slot is
-        // inside the window too (no free cancellation gained). The reschedule service checks all of it again.
+        // (reschedule_within_cutoff): the original booking has not started. The new slot follows the native
+        // reschedule rules (one change, entitlement, capacity, lead time, horizon), checked again by the service.
         const original = parseTaipeiDateTime(from.date, from.time);
         const storeAuthorized = caps.reschedule_within_cutoff && !freelyUndoable(booking.bookingDate, booking.slotTime)
-          && !!original && original.getTime() > now() && !freelyUndoable(date, time)
+          && !!original && original.getTime() > now()
           && booking.customerRescheduleCount < CUSTOMER_RESCHEDULE_LIMIT && !booking.isMakeup;
         if (storeAuthorized) {
           const asStore = <T>(work: () => Promise<T>) => asCustomer(() => runWithStoreAuthorizedReschedule(
@@ -232,7 +232,7 @@ export function storeAiBookingTools(input: {
           if (!allowed.includes(time))
             return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", ...facts, otherSlots: allowed.slice(0, 12),
               reason: "新時段名額已滿或不開放；原預約維持不變", note: "可改的其他時段見 otherSlots" }) };
-          // Inside the window either way: nothing becomes harder to undo, so a clear request executes directly.
+          // The customer's clear request for an open slot under the store's authorization executes directly.
           if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, storeAuthorized: true, ...facts }) };
           const result = await asStore(() => rescheduleCustomerBooking(booking.id, date, time));
           clear();
@@ -250,8 +250,7 @@ export function storeAiBookingTools(input: {
           const reason = !caps.reschedule_within_cutoff ? `原預約開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內不能自行改期，交由店長處理`
             : booking.customerRescheduleCount >= CUSTOMER_RESCHEDULE_LIMIT ? "這筆預約已改期過，交由店長處理"
             : !original || original.getTime() <= now() ? "原預約時間已開始，交由店長處理"
-            : booking.isMakeup ? "補課預約改期由店長處理"
-            : `新時段在開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時以外，門市只授權 AI 改到 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內的時段，交由店長處理`;
+            : "補課預約改期由店長處理";
           if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, from, to: { date, time } }) };
           const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
             eventKey: `ai-move-request:${booking.id}:${booking.people}:${date}:${time}`, bookingId: booking.id, customerName: customer.name,

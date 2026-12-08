@@ -259,12 +259,19 @@ function CapabilitiesEditor({ offered, settings, pending, onSave, savedVersion }
   const group = (kind: "read" | "write", title: string) => (
     <div>
       <p className="mb-1 font-medium text-earth-800">{title}</p>
-      {offered.filter((c) => c.kind === kind).map((c) => (
-        <label key={c.key} className="flex min-h-11 items-center justify-between gap-3 border-b border-earth-100">
-          <span className="text-earth-800">{c.label}</span>
-          <NotificationSwitch aria-label={c.label} checked={caps[c.key]} onChange={(e) => setCaps({ ...caps, [c.key]: e.target.checked })} />
-        </label>
-      ))}
+      {offered.filter((c) => c.kind === kind).map((c) => {
+        // A sub-option sits under the permission it extends and only works while that one is on.
+        const parent = "dependsOn" in c ? c.dependsOn : null;
+        const inactive = !!parent && !caps[parent];
+        return (
+          <label key={c.key} className={`flex min-h-11 items-center justify-between gap-3 border-b border-earth-100 ${parent ? "pl-6" : ""}`}>
+            <span className={inactive ? "text-earth-500" : "text-earth-800"}>
+              {c.label}{inactive && <span className="block text-earth-500">需先開啟「{offered.find((p) => p.key === parent)?.label}」</span>}
+            </span>
+            <NotificationSwitch aria-label={c.label} checked={caps[c.key]} disabled={inactive} onChange={(e) => setCaps({ ...caps, [c.key]: e.target.checked })} />
+          </label>
+        );
+      })}
     </div>
   );
   return (

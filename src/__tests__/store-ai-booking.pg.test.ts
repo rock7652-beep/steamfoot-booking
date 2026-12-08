@@ -511,18 +511,24 @@ it.skipIf(!enabled)("within 12 hours, store-authorized: a same-window move execu
   expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } })).toBe(1);
 });
 
-it.skipIf(!enabled)("within 12 hours: without the store authorization, or a target beyond 12 hours, it goes to the manager", async () => {
+it.skipIf(!enabled)("within 12 hours: without the store authorization it goes to the manager; with it, any later day the native rules allow", async () => {
   const original = await seedWithinCutoff(false);
   expect(await moveTo(taipeiSlot(7))).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true,
     reason: expect.stringContaining("不能自行改期") });
-
-  await seedWithinCutoff(true);
-  // Just past the 12-hour line (the next whole hour after now + 12h) is outside the authorized window.
-  expect(await moveTo(taipeiSlot(13))).toMatchObject({ executed: false, managerNotified: true, reason: expect.stringContaining("小時以外") });
   expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: original.time, customerRescheduleCount: 0 });
+
+  // The 12 hours are about the original booking only: tomorrow, the day after, or later is allowed (2026-12-08 decision).
+  await seedWithinCutoff(true);
+  const dayAfter = { date: addTaiwanDuration(toLocalDateStr(), 2, "DAY"), time: "11:00" };
+  expect(await moveTo(dayAfter)).toMatchObject({ executed: true, to: dayAfter });
+  expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } })).toBe(1);
+
+  // The plan's validity still decides (native rule): past the wallet's expiry the booking stays.
+  const kept = await seedWithinCutoff(true);
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(toLocalDateStr(), 1, "DAY")) } });
+  expect(await moveTo({ date: LATER, time: "11:00" })).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE" });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: kept.time, customerRescheduleCount: 0 });
   expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } })).toBe(0);
-  // Just inside it (the whole hour before now + 12h) is allowed.
-  expect(await moveTo(taipeiSlot(12))).toMatchObject({ executed: true });
 });
 
 it.skipIf(!enabled)("within 12 hours, authorized: makeup, already-started and full slots never move the booking", async () => {

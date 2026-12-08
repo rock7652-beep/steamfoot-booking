@@ -199,7 +199,7 @@ export function steamfootChangeRules(settings: Pick<AiButlerSettings, "capabilit
     `預約開始前 ${hours} 小時以上取消，不扣堂。`,
     // The store's consent for the AI (reschedule_within_cutoff): the same one change, to a slot also inside the window.
     settings.capabilities.reschedule_booking && settings.capabilities.reschedule_within_cutoff
-      ? `開始前 ${hours} 小時以上可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者）；${hours} 小時內未開始的整筆預約，AI 可改到同在 ${hours} 小時內有空位的時段（限 ${CUSTOMER_RESCHEDULE_LIMIT} 次）；其他由門市協助。`
+      ? `開始前 ${hours} 小時以上可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者）；${hours} 小時內未開始的整筆預約，AI 也可改到有空位的時段（同樣限 ${CUSTOMER_RESCHEDULE_LIMIT} 次）；其他由門市協助。`
       : `預約開始前 ${hours} 小時以上，每筆預約可自行改期 ${CUSTOMER_RESCHEDULE_LIMIT} 次（含部分同行者改時段）；已改過或開始前 ${hours} 小時內要改期，由門市協助。`,
     `開始前 ${hours} 小時內才取消或無法前來：${late}。`,
   ];
