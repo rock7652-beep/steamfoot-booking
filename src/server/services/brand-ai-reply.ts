@@ -9,6 +9,7 @@ import {
 } from "./brand-ai-memory";
 import type { BrandAiStage, BrandAiDiagnostics } from "./brand-ai-diagnostics";
 import { prisma } from "@/lib/db";
+import { isBrandRuleText } from "@/lib/line-reply-decision";
 import { replySteamButlerMessage, startLineLoadingAnimation, type LineLoadingResult } from "@/lib/line";
 import { selectBrandAiAnswer, type BrandAiEnv } from "./brand-ai-provider";
 import { brandKnowledge } from "./brand-ai-knowledge";
@@ -67,8 +68,8 @@ export async function handleBrandAiText(
     !isPreviewExternalIntegrationBlocked() &&
     Boolean(getSteamButlerLineAccessToken());
   if (!safe()) return;
-  if (input.text === "找到適合方案" || input.text === "我想了解適合我的方案")
-    return;
+  // A brand rule text has its own reply (shared LINE reply decision); the AI never adds a second one.
+  if (isBrandRuleText(input.text)) return;
   // HQ runtime switch, read before any write or model call. Off/unreadable means
   // no AI reply; the brand menu command and all store LINE flows are unaffected.
   const hqSwitch = await readBrandAiHqSwitch(database);
