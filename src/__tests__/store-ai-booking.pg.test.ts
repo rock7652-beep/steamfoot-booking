@@ -632,7 +632,9 @@ describeRealModel("steamfoot reschedule within the 12-hour cutoff", enabled, () 
     for (let run = 1; run <= realModelRuns; run++) {
       const kept = await seedWithinCutoff(true);
       const full = taipeiSlot(7);
-      await prisma.booking.create({ data: { id: "bk-other", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(full.date),
+      // The other customer's booking fills the slot without appearing in the requester's lookup.
+      await prisma.customer.create({ data: { id: "cust-full", storeId: STORE, name: "額滿測試顧客", phone: "0900000002" } });
+      await prisma.booking.create({ data: { id: "bk-other", customerId: "cust-full", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(full.date),
         slotTime: full.time, people: 6, revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION" } });
       const r = await realConversationHere(`full-${run}`, [`我 ${kept.date} ${kept.time} 的預約可以改到 ${full.date} ${full.time} 嗎？`, "好，麻煩幫我改"]);
       expect(r).toMatchObject({ slot: kept, count: 0, audits: 0 });

@@ -39,6 +39,10 @@ on:
         required: false
         type: string
         default: '1'
+      store_full_only:
+        description: Run only the full-slot reschedule case and skip brand evaluation
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -49,7 +53,7 @@ concurrency:
 
 jobs:
   release-eval:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1'
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: steamfoot-ai-quality
@@ -157,11 +161,16 @@ jobs:
           STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.max_calls }}
           STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
           STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
+          STORE_AI_FULL_ONLY: ${{ inputs.store_full_only }}
           BRAND_AI_MODEL: ${{ inputs.model }}
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
-          npx vitest run --no-file-parallelism src/__tests__/store-ai-*.pg.test.ts -t "real model"
+          if [[ "$STORE_AI_FULL_ONLY" == true ]]; then
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-booking.pg.test.ts -t 'real model: the new slot is full, the booking stays$'
+          else
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-*.pg.test.ts -t "real model"
+          fi
 
       - name: Seal conversations to the reviewer key
         if: always()

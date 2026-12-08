@@ -37,6 +37,15 @@ describe("store AI real-model job (ai-release-eval.yml)", () => {
     expect(steps.at(-1)!.body).toContain('rm -rf -- "$RUNNER_TEMP/store-ai-real-model"');
   });
 
+  it("restricts the opt-in supplemental run to the full-slot case", () => {
+    const ci = readFileSync(".github/workflows/ci.yml", "utf8");
+    const brandJob = text.slice(text.indexOf("\n  release-eval:\n"), text.indexOf("\n  store-ai-real-model:\n"));
+    expect(ci).toContain("store_full_only: ${{ inputs.store_full_only }}");
+    expect(brandJob).toContain("vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only");
+    expect(withSecret[0].body).toContain("STORE_AI_FULL_ONLY: ${{ inputs.store_full_only }}");
+    expect(withSecret[0].body).toContain("-t 'real model: the new slot is full, the booking stays$'");
+  });
+
   it("reserves the request's UTF-8 cost before fetch and preserves limits across module workers", async () => {
     const dir = mkdtempSync(join(tmpdir(), "store-ai-real-model-"));
     const report = join(dir, "review.jsonl");

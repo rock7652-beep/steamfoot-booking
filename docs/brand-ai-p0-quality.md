@@ -2530,6 +2530,7 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   2. GitHub Actions → CI → Run workflow，分支 `claude/ai-rescheduling-optimization-ysf4tx`：`ai_quality=true`、`quality_mode=release`、`review_public_key=<review.pub 內容>`（`release_model`、`release_max_usd` 可用預設）。
   3. 於該次執行核准 Environment `steamfoot-ai-quality`（release-eval 與 store-ai-real-model 兩個 job）。
   4. 判讀：核對同日、後天、未授權、已改期一次、額滿五組權威紀錄，並下載 artifact `store-ai-real-model-<run_id>` 以 `review.key` 依既有 review-envelope 流程解密，人工審閱對話、工具及費控紀錄。紅燈時查明失敗原因後才決定續驗。
+  5. [Run 48041776554](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48041776554) 已通過同日、後天、未授權及已改期一次。額滿預約維持原狀，兩個模型請求被費用上限攔截，因此完整對話待驗。已核准一次定向補驗，沿用 release 模式並設定 `store_full_only=true`，只執行額滿案例，仍需 `steamfoot-ai-quality` 核准。額滿測試時段由另一位合成顧客占用，避免混入發問者自己的預約清單。
 
 ### 待使用者決策／授權
 1. Vercel 暫時分享連結（上列別名），供 Hosted RWD／功能驗收。
