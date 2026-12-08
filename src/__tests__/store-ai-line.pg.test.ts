@@ -1254,6 +1254,31 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   await prisma.customerPlanWallet.update({ where: { id: "wallet-soon" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 2, "DAY")) } });
   await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { remainingSessions: 5, expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(today, 30, "DAY")) } });
 
+  // 12/8: the need the relay recorded (structured operations) decides the step and stands in for health details, and
+  // customer care weighs the sessions not yet booked against the store's business days left (its own weekly rules).
+  const soon = addTaiwanDuration(today, 2, "DAY");
+  const extend = await prisma.storeCustomerRequest.create({ data: { storeId: STORE, requesterKey: "q-extend", displayName: "林小姐", category: "SPECIAL_REQUEST",
+    summary: "重感冒，方案到期想展延", preferredDate: soon, needKey: "extend", status: "PENDING", operations: [{ intent: "EXTEND", date: soon }] } });
+  const closedDow = parseTaiwanDateToDbDate(addTaiwanDuration(today, 1, "DAY")).getUTCDay();
+  for (let dow = 0; dow < 7; dow++) await prisma.businessHours.upsert({ where: { storeId_dayOfWeek: { storeId: STORE, dayOfWeek: dow } }, update: {},
+    create: { storeId: STORE, dayOfWeek: dow, isOpen: dow !== closedDow, openTime: dow !== closedDow ? "10:00" : null, closeTime: dow !== closedDow ? "20:00" : null } });
+  await prisma.businessHours.update({ where: { storeId_dayOfWeek: { storeId: STORE, dayOfWeek: closedDow } }, data: { isOpen: false, openTime: null, closeTime: null } });
+  await prisma.booking.update({ where: { id: "b-soon-1" }, data: { bookingStatus: "CANCELLED" } }); // wallet-soon: 2 sessions, none booked
+  const care = await buildStoreManagerReport(STORE, now);
+  // Today and the day after tomorrow are open, tomorrow is the weekly day off: 2 business days for 2 sessions.
+  expect(care.expiringPlans.items).toEqual([expect.objectContaining({ remaining: 2, booked: 0, expiry: soon, businessDays: 2 })]);
+  expect(formatStoreManagerReport(care).join("\n")).toContain("→ 聯繫顧客安排未安排的 2 堂");
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-soon" }, data: { remainingSessions: 3 } });
+  expect(formatStoreManagerReport(await buildStoreManagerReport(STORE, now)).join("\n")).toContain("→ 確認剩餘堂數能否於期限內使用，並與顧客討論後續安排");
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-soon" }, data: { remainingSessions: 2 } });
+  await prisma.booking.update({ where: { id: "b-soon-1" }, data: { bookingStatus: "PENDING" } });
+  expect(care.requests.items).toContainEqual(expect.objectContaining({ name: "林小姐", intents: [{ intent: "EXTEND", date: soon }] }));
+  const careText = formatStoreManagerReport(care).join("\n");
+  expect(careText).toContain("・林小姐｜方案展延（另有身體狀況說明，請至後台查看）\n→ 確認方案展延資格，並回覆顧客");
+  expect(careText).not.toMatch(/感冒/);
+  await prisma.storeCustomerRequest.delete({ where: { id: extend.id } });
+  await prisma.businessHours.deleteMany({ where: { storeId: STORE, dayOfWeek: { not: parseTaiwanDateToDbDate(yesterday).getUTCDay() } } });
+
   // 今日公休 only from a confirmed closed day; a request closed yesterday is counted by its outcome.
   expect(report.today.closed).toBe(false);
   await prisma.specialBusinessDay.create({ data: { storeId: STORE, date: parseTaiwanDateToDbDate(today), type: "closed", reason: "公休" } });

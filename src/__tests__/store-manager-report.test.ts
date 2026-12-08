@@ -14,6 +14,7 @@ import { hasStoreFeature } from "@/lib/feature-gate";
 import { completedStoreWork } from "@/server/services/store-ai-tool-facts";
 import { buildStoreManagerNotificationMessage } from "@/server/services/store-manager-line-notifications";
 import { buildManagerNotificationCard, lineTextWithin } from "@/lib/manager-notification-card";
+import { maskSensitiveIdentifiers } from "@/lib/digital-butler-sensitive-json";
 
 // AI 數位店長日報 (AI Native Framework E), 減法版: the manager reads what happened yesterday, what today looks like,
 // who to contact and what to do next. The data mirrors the 暖暖蒸足 12/4 report (names are fixtures, not production data).
@@ -30,8 +31,8 @@ const base: StoreManagerReport = {
         since: at("2026-12-03T21:00:00+08:00") },
     ] },
   expiringPlans: { count: 2, items: [
-    { name: "魏里芳", plan: "3堂", total: 3, remaining: 3, booked: 0, expiry: "2026-12-08" },
-    { name: "謝惠玫", plan: "10堂", total: 10, remaining: 1, booked: 0, expiry: "2026-12-09" },
+    { name: "魏里芳", plan: "3堂", total: 3, remaining: 3, booked: 0, expiry: "2026-12-08", businessDays: 4 },
+    { name: "謝惠玫", plan: "10堂", total: 10, remaining: 1, booked: 0, expiry: "2026-12-09", businessDays: 5 },
   ] },
   ai: { turns: 25, answered: 23, undelivered: 0, images: 3, completed: { booking_cancelled: 1, request_relayed: 2, human_handoff: 1 },
     unresolved: { count: 0, names: [] } },
@@ -266,12 +267,12 @@ describe("today: bookings, open slots and places from the booking engine", () =>
 
 describe("customer care and AI results", () => {
   it("sessions already booked are not chased again", () => {
-    const r: StoreManagerReport = { ...base, expiringPlans: { count: 1, items: [{ name: "魏里芳", plan: "5堂", total: 5, remaining: 3, booked: 2, expiry: "2026-12-08" }] } };
+    const r: StoreManagerReport = { ...base, expiringPlans: { count: 1, items: [{ name: "魏里芳", plan: "5堂", total: 5, remaining: 3, booked: 2, expiry: "2026-12-08", businessDays: 4 }] } };
     expect(formatStoreManagerReport(r).join("\n")).toContain("・魏里芳｜5 堂方案｜未使用 3 堂（已預約 2・未安排 1）｜12/8 到期\n→ 聯繫顧客安排未安排的 1 堂");
   });
   it("a booked session is neither used nor still to arrange: unused, booked and not yet booked are told apart", () => {
-    const r: StoreManagerReport = { ...base, expiringPlans: { count: 1, items: [{ name: "謝惠玫", plan: "10堂", total: 10, remaining: 1, booked: 0, expiry: "2026-12-09" },
-      { name: "孫雅亭", plan: "10堂", total: 10, remaining: 2, booked: 1, expiry: "2026-12-10" }] } };
+    const r: StoreManagerReport = { ...base, expiringPlans: { count: 1, items: [{ name: "謝惠玫", plan: "10堂", total: 10, remaining: 1, booked: 0, expiry: "2026-12-09", businessDays: 5 },
+      { name: "孫雅亭", plan: "10堂", total: 10, remaining: 2, booked: 1, expiry: "2026-12-10", businessDays: 6 }] } };
     const text = formatStoreManagerReport(r).join("\n");
     expect(text).toContain("・謝惠玫｜10 堂方案｜未使用 1 堂・皆未安排｜12/9 到期\n→ 關懷使用狀況及續約意願");
     expect(text).toContain("・孫雅亭｜10 堂方案｜未使用 2 堂（已預約 1・未安排 1）｜12/10 到期\n→ 聯繫顧客安排未安排的 1 堂");
@@ -494,5 +495,75 @@ describe("M3 progress money visibility", () => {
     expect(reportProgress({ state: "DONE", text: `${cancel.text}；${buy.text}`, intent: "CANCEL", parts: [cancel, buy] }).progress?.money).toBe(true);
     expect(reportProgress(cancel).progress?.money).toBe(false);
     expect(reportProgress({ state: "PARTIAL", text: "x", intent: "BOOK", parts: [{ state: "DONE", text: "y", intent: "BOOK" }] }).progress?.money).toBe(false);
+  });
+});
+
+describe("12/8 精準度：下一步依顧客真正的需求、敏感資訊不上 LINE、關懷依期限可行性", () => {
+  const req = (summary: string, extra: Partial<NonNullable<StoreManagerReport["requests"]["items"]>[number]> = {}) =>
+    ({ name: "林小姐", summary, status: "PENDING" as const, stale: false, category: "OTHER", since: at("2026-12-07T20:00:00+08:00"), ...extra });
+  const todo = (items: NonNullable<StoreManagerReport["requests"]["items"]>) =>
+    formatStoreManagerReport({ ...base, requests: { ...base.requests, open: items.length, items }, todo: undefined }).join("\n");
+
+  it("案例 A：問 1/1 是否營業及能否預約 → 確認當日營業時間及可預約時段", () => {
+    const text = todo([req("詢問竹北店 2027/1/1 是否營業及能否預約", { preferredDate: "2027-01-01", intents: [{ intent: "BOOK", date: "2027-01-01" }] })]);
+    expect(text).toContain("・林小姐｜詢問竹北店 2027/1/1 是否營業及能否預約\n→ 確認 1/1 營業時間及可預約時段，並回覆顧客");
+  });
+
+  it("案例 B：方案即將到期詢問展延 → 確認展延資格，不把到期日當成預約日", () => {
+    const text = todo([req("方案 12/9 到期，詢問是否可以展延", { category: "SPECIAL_REQUEST", preferredDate: "2026-12-09",
+      intents: [{ intent: "EXTEND", date: "2026-12-09" }] })]);
+    expect(text).toContain("→ 確認方案展延資格，並回覆顧客");
+    expect(text).not.toContain("12/9 可否安排");
+  });
+
+  it("the customer's structured need decides first, most specific first; the category decides only what it names", () => {
+    const step = (item: ReturnType<typeof req>) => todo([item]).split("\n").find((l) => l.startsWith("→ ") && !l.includes("活動")) ?? todo([item]);
+    expect(step(req("想展延並順便約 12/20", { intents: [{ intent: "BOOK", date: "2026-12-20" }, { intent: "EXTEND", date: null }] }))).toBe("→ 確認方案展延資格，並回覆顧客");
+    expect(step(req("想把 12/10 改到 12/12", { intents: [{ intent: "RESCHEDULE", date: "2026-12-12" }] }))).toBe("→ 確認改至 12/12 的可預約時段，並回覆顧客");
+    expect(step(req("要取消 12/10", { intents: [{ intent: "CANCEL", date: "2026-12-10" }] }))).toBe("→ 確認要取消的 12/10 預約，並回覆顧客");
+    expect(step(req("想約下週", { intents: [{ intent: "BOOK", date: null }] }))).toBe("→ 確認顧客想約的日期及可預約時段，並回覆顧客");
+    // A complaint stays a complaint whatever else it mentions.
+    expect(step(req("上次改期沒處理很不滿", { category: "REFUND_OR_COMPLAINT", intents: [{ intent: "RESCHEDULE", date: "2026-12-12" }] })))
+      .toBe("→ 了解狀況並回覆顧客；退費依門市規則處理");
+    // An event or an offer (intent OTHER) keeps its category's step.
+    expect(todo([req("參加 12/13 週年派對 2 位", { category: "EVENT_SIGNUP", preferredDate: "2026-12-13", intents: [{ intent: "OTHER", date: "2026-12-13" }] })]))
+      .toContain("→ 確認 12/13 活動名額及報名方式，並回覆顧客");
+    // A request recorded before structured needs: its date is not taken as a booking date.
+    expect(step(req("方案 12/9 到期想延", { category: "SPECIAL_REQUEST", preferredDate: "2026-12-09" }))).toBe("→ 確認上述需求並回覆顧客");
+  });
+
+  it("health details never reach LINE, by kind (not one word); the operational need stays", () => {
+    const text = todo([req("重感冒，方案 12/9 到期想展延", { category: "SPECIAL_REQUEST", preferredDate: "2026-12-09", intents: [{ intent: "EXTEND", date: "2026-12-09" }] })]);
+    expect(text).toContain("・林小姐｜方案展延（另有身體狀況說明，請至後台查看）\n→ 確認方案展延資格，並回覆顧客");
+    expect(text).not.toMatch(/感冒/);
+    for (const words of ["發燒想改天", "咳嗽很嚴重先不去", "懷孕可以蒸嗎", "扭到腳暫停", "在吃藥能不能做", "術後多久可以來", "確診了要取消", "生理期可以嗎", "血壓高適合嗎"]) {
+      const out = todo([req(words)]);
+      expect(out, words).toContain("・林小姐｜身體狀況相關需求（內容請至後台查看）\n→ 至後台查看需求內容後回覆顧客");
+    }
+    // Ordinary requests are not caught.
+    for (const words of ["想預約 12/10 下午 2 位", "幫我檢查一下預約有沒有成功", "詢問方案價格"]) expect(todo([req(words)]), words).toContain(`｜${words}`);
+  });
+
+  it("phone, account and ID numbers are hidden on every line; dates and amounts stay", () => {
+    const text = todo([req("請回電 0912-345-678 或 (03)5551234；已轉帳 NT$1,200，帳號末五碼 12345，12/9 到期", { name: "王小明0912345678" })]);
+    expect(text).toContain("・王小明［已隱藏］｜請回電 ［已隱藏］ 或 ［已隱藏］；已轉帳 NT$1,200，帳號末五碼 ［已隱藏］，12/9 到期");
+    expect(maskSensitiveIdentifiers("身分證 A123456789、帳號 012-3456789012、2027-01-01 14:00")).toBe("身分證 ［已隱藏］、帳號 ［已隱藏］、2027-01-01 14:00");
+    const gap = formatStoreManagerReport({ ...base, ai: { ...base.ai!, knowledge: { reasoning: 0, toolErrors: 0,
+      gaps: [{ kind: "knowledge", topic: "感冒可以蒸足嗎", customers: 2 }] } } }).join("\n");
+    expect(gap).toContain("「身體狀況相關問題」近 7 天 2 位顧客");
+    expect(gap).not.toMatch(/感冒/);
+  });
+
+  it("customer care: arranging is suggested only when the sessions fit the business days left; otherwise the store checks", () => {
+    const care = (p: Partial<NonNullable<StoreManagerReport["expiringPlans"]["items"]>[number]>) => formatStoreManagerReport({ ...base,
+      expiringPlans: { count: 1, items: [{ name: "張美玲", plan: "10堂", total: 10, remaining: 6, booked: 0, expiry: "2026-12-12", ...p }] } }).join("\n");
+    // 4 days to expiry, 6 sessions not booked: cannot be confirmed.
+    expect(care({ businessDays: 4 })).toContain("・張美玲｜10 堂方案｜未使用 6 堂・皆未安排｜12/12 到期\n→ 確認剩餘堂數能否於期限內使用，並與顧客討論後續安排");
+    // Business days unknown: never assumed.
+    expect(care({ businessDays: null })).toContain("→ 確認剩餘堂數能否於期限內使用，並與顧客討論後續安排");
+    // They fit (booked sessions are already arranged): arrange the rest.
+    expect(care({ remaining: 6, booked: 3, businessDays: 4 })).toContain("→ 聯繫顧客安排未安排的 3 堂");
+    // Never an extension, a plan change or a promise.
+    expect(care({ businessDays: 1 })).not.toMatch(/展延|延長|改方案/);
   });
 });
