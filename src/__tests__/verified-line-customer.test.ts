@@ -97,17 +97,18 @@ it("never authorizes a different provider through the legacy notification id", a
   expect(db.account.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { provider_providerAccountId: { provider: "line-provider:901", providerAccountId: "same-raw-subject" } } }));
 });
 
-it("checks the legacy LINE Account scope when resolving a verified subject for an official account", async () => {
-  const scope = "store-provider:901";
-  db.customerIdentityLink.findUnique.mockResolvedValue(null);
-  db.account.findUnique.mockResolvedValue({ userId: "u", scope });
+it("loginIdentityOnly resolves the same login identities as the member area and never a notification recipient", async () => {
   const options = { loginIdentityOnly: true, explainFailure: true };
-  expect(await resolveVerifiedLineCustomer("s", "subject", { ...options, legacyAccountScope: scope })).toMatchObject({ id: "c" });
-  for (const legacyAccountScope of [null, "store-provider:902"]) {
-    await expect(resolveVerifiedLineCustomer("s", "subject", { ...options, legacyAccountScope })).rejects.toMatchObject({ reason: "provider_scope_conflict" });
-  }
+  // Account only (e.g. a pre-marker store-channel login) and identity link only: the member area accepts both.
+  db.customerIdentityLink.findUnique.mockResolvedValue(null);
+  expect(await resolveVerifiedLineCustomer("s", "subject", options)).toMatchObject({ id: "c" });
+  expect(await resolveVerifiedLineCustomer("s", "subject")).toMatchObject({ id: "c" });
+  db.customerIdentityLink.findUnique.mockResolvedValue({ userId: "u", customer });
   db.account.findUnique.mockResolvedValue(null);
+  expect(await resolveVerifiedLineCustomer("s", "subject", options)).toMatchObject({ id: "c" });
+  // Neither: no fallback to a trusted notification recipient.
+  db.customerIdentityLink.findUnique.mockResolvedValue(null);
   db.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource: "CODE" }]);
-  expect(await resolveVerifiedLineCustomer("s", "subject", { ...options, legacyAccountScope: scope })).toBeNull();
+  expect(await resolveVerifiedLineCustomer("s", "subject", options)).toBeNull();
   expect(db.customer.findMany).not.toHaveBeenCalled();
 });

@@ -5,7 +5,6 @@ import { storeAiModuleOf, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { prisma } from "@/lib/db";
 import { getConfiguredStoreLine, readStoreLineConfigs, storeLineIdentityProvider } from "@/lib/store-line-config";
 import { getLineConfigForStore, resolveLineStoreSlug } from "@/lib/line-config";
-import { storeOwnLineAccountScope } from "./store-provider-login-link";
 import { resolveVerifiedLineCustomer } from "./verified-line-customer";
 import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
 
@@ -25,12 +24,14 @@ export async function resolveStoreAiLineMember(storeId: string, module: StoreAiM
   if (module === "steamfoot") {
     try {
       const config = getConfiguredStoreLine(storeId);
-      const legacySlug = config ? null : resolveLineStoreSlug(storeId);
-      const identityProvider = config ? storeLineIdentityProvider(config) : legacySlug ? "line" : null;
+      const identityProvider = config ? storeLineIdentityProvider(config) : resolveLineStoreSlug(storeId) ? "line" : null;
       const [member, recipients] = await Promise.all([
+        // Same resolver and Account/identity-link rules as the member area's LINE login (exchange/credentials):
+        // whoever the member area signs in with this LINE id is the member here. A LINE id is unique per
+        // Provider, so a store-Provider id is only ever held by that Provider's logins (old store channel,
+        // bridge, staff-confirmed connection); no extra Account marker is required.
         identityProvider ? resolveVerifiedLineCustomer(storeId, lineUserId, {
           identityProvider,
-          legacyAccountScope: identityProvider === "line" ? storeOwnLineAccountScope(legacySlug) : undefined,
           explainFailure: true,
           loginIdentityOnly: true,
         }) : null,
