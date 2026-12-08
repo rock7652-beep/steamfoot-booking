@@ -2335,18 +2335,20 @@ it.skipIf(!enabled)("an unexpected error tells the caller how far the turn got: 
   expect(reply).not.toHaveBeenCalled();
   expect(await prisma.storeAiTrialLog.count()).toBe(0);
 
-  // After the model was asked (the turn's own record fails before the reply): a tool may have run, so ERROR, unsent.
-  expect(await turn("U-err-2", failingAt("storeAiTrialLog", "update"))).toBe("ERROR");
+  // After the model answered, the turn's own record fails: the answer is still sent once (never dropped, never
+  // repeated); the record stays an in-flight reservation (#1717).
+  expect(await turn("U-err-2", failingAt("storeAiTrialLog", "update"))).toBe("REPLIED");
   expect(transport).toHaveBeenCalledTimes(1);
-  expect(reply).not.toHaveBeenCalled();
+  expect(reply).toHaveBeenCalledTimes(1);
+  expect(await prisma.storeAiTrialLog.findFirstOrThrow({ select: { outcome: true } })).toEqual({ outcome: "PENDING" });
 
   // The reply itself fails: the token may be used, so the caller sends nothing more.
   reply.mockRejectedValueOnce(Error("network"));
   expect(await turn("U-err-3")).toBe("REPLY_FAILED");
-  expect(reply).toHaveBeenCalledTimes(1);
+  expect(reply).toHaveBeenCalledTimes(2);
 
   // The reply was delivered and only the conversation context could not be saved: still one reply, REPLIED.
   expect(await turn("U-err-4", failingAt("storeAiConversation", "upsert"))).toBe("REPLIED");
-  expect(reply).toHaveBeenCalledTimes(2);
+  expect(reply).toHaveBeenCalledTimes(3);
   expect(replies.at(-1)).toEqual({ storeId: STORE, text: "您好，歡迎詢問。" });
 });

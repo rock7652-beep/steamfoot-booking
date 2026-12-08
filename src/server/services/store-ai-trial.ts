@@ -313,6 +313,9 @@ export async function runStoreAiTrial(input: {
   // The image read reports no cache breakdown: its input is counted as written to the 30-minute cache (never lower).
   const cache = diag?.cache || prepared?.inputTokens ? { cached: diag?.cache?.cached ?? 0, write12h: diag?.cache?.write12h ?? 0,
     write30m: (diag?.cache?.write30m ?? 0) + (prepared?.inputTokens ?? 0) } : null;
+  // From here the model has answered (and its store work, if any, is committed): bookkeeping that fails must not
+  // drop the answer, or the customer would get nothing while the work stays done (#1717). The row then stays
+  // PENDING and is reserved at the worst case like any in-flight turn; the failure is logged with codes only.
   await database.storeAiTrialLog.update({
     where: { id: logId },
     data: {
@@ -332,6 +335,9 @@ export async function runStoreAiTrial(input: {
         ...(answer.outcome === "ANSWER" && captured.gap && storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name])
           ? { gap: captured.gap } : {}) } : undefined,
     },
+  }).catch((error: unknown) => {
+    console.error(JSON.stringify({ event: "store_ai_trial_log_not_saved", storeId: input.storeId, outcome: answer.outcome,
+      code: error instanceof Error ? error.message.slice(0, 40) : "UNKNOWN" }));
   });
   // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
   // text), so a fallback reply can be traced from the deployment logs without the database.
@@ -353,7 +359,11 @@ export async function runStoreAiTrial(input: {
       model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
       estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0, cache),
     },
-    today: { ...(await todayUsage(storeId, database)), limit },
+    // Only the store's trial page shows today's usage; a LINE answer is never dropped for it.
+    today: { ...(await todayUsage(storeId, database).catch((error: unknown) => {
+      if (channel === "TRIAL") throw error;
+      return { turns: 0, estimatedMicros: 0 };
+    })), limit },
   };
 }
 

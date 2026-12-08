@@ -25,6 +25,8 @@ export const TRIAL_TEACHER_PREVIEW_BRANCH = "fix/existing-trial-teacher-qualific
 const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
   // LINE store-Provider login acceptance (2026-12-04): reuses the isolated Preview packaging.
   "claude/steamfoot-line-binding-ai-fix-7npsxm",
+  // LINE rule-reply / AI duplicate-reply fix (#1717): same isolated Preview packaging.
+  "claude/steamfoot-duplicate-reply-audit-xodz03",
   TRIAL_TEACHER_PREVIEW_BRANCH,
   "fix/financial-history-recalculation-20261203",
   "fix/course-expiry-preview-units-20261202",
