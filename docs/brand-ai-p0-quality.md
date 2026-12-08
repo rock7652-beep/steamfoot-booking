@@ -2513,33 +2513,28 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - store-ai-line「ownership…（Codex P2）」：測試以外部連線模擬後台在交易中途寫入；本機 `connection_limit=1` 時外部寫入等待交易自己占用的唯一連線而逾時。CI 的 store-ai-work-postgres 用一般連線池，同檔 89/89 通過；CI 實跑亦通過。屬測試設計與本機連線池設定不符，非產品缺陷，未改測試。
   - store-notice-center COURSE／BEAUTY 4 項：之後 3 次（單檔、AI 11 檔、原指令全集）皆通過，無法重現；推測首次為同庫平行作業的殘留狀態。該檔不在 CI 清單，本機已併入 CI 同指令驗證 226/226。
 - 合併 main（2724f24）後：單元 18,587 通過；CI 同指令 PG 11 檔 226/226；GitHub CI（e48d3fe）Typecheck、ESLint、Targeted、Full Vitest、store-ai-work-postgres、automated-qa 全部成功，Required CI and QA 成功；QA 報告 PASS 565／FAIL 0／BLOCKED 3、complete=false（UI／RWD／Hosted 發布證據未提供）。
-- Preview／RWD：**BLOCKED**。Vercel Preview 只為審核清單內的分支建置（`consultation-preview-scope.mjs` 預設落入運動共用卡閘門），本分支不在清單，因此失敗；自 #1718 起各 PR 皆同。比照 #1717 加入既有隔離 Preview 清單的變更被安全檢查拒絕，需使用者明確核准；本機 `next dev` 亦被同一 `next.config` 閘門擋下，不以偽造 Preview 環境變數繞過。
+- Preview／RWD（第二輪當時）：**BLOCKED**，第三輪已處理見下。Vercel Preview 只為審核清單內的分支建置（`consultation-preview-scope.mjs` 預設落入運動共用卡閘門），本分支不在清單，因此失敗；自 #1718 起各 PR 皆同。比照 #1717 加入既有隔離 Preview 清單的變更被安全檢查拒絕，需使用者明確核准；本機 `next dev` 亦被同一 `next.config` 閘門擋下，不以偽造 Preview 環境變數繞過。
 - 真實模型多輪：**BLOCKED**（不計 PASS）。既有 GitHub Actions 真實模型流程（`ai-release-eval.yml`／`ai-quality.yml`）只評估品牌 AI 單輪回答、無資料庫與店務工具，無法直接執行改期；本機 OpenAI 憑證過期，使用者不另提供金鑰。
 
-### 真實模型改期驗收：交接（Codex 或審查者接續）
-- 情境已併入既有 `src/__tests__/store-ai-booking.pg.test.ts`（沿用同一 seed、工具與紀錄判定，未新增測試架構），預設跳過；只在 `STORE_AI_REALMODEL_TESTS=1`、`STORE_AI_WORK_PG_TESTS=1` 且由核准環境注入 `OPENAI_API_KEY` 時執行。四案：已授權 12 小時內改到幾小時後（兩輪確認）、已授權改到後天、未授權轉店長且預約不變、已改期過／額滿時預約不變。判定只看紀錄（預約、`AUTO_AI_RESCHEDULE` 稽核、店長通知），回覆文字寫入報告供人工審閱。每次模型請求前檢查呼叫上限（預設 60、最高 120），`STORE_AI_REALMODEL_RUNS` 可重複 1–5 次。
-- 建議納入既有 `ai-release-eval.yml`（同一受保護 Environment `steamfoot-ai-quality`，每次仍須 Environment 核准；不讀取、匯出或轉移 Secret；不使用正式 Key）：在 release-eval job 加 PostgreSQL service（同 ci.yml store-ai-work-postgres 的拋棄式庫），並於「Model evaluation」後新增：
-  ```yaml
-      - name: Store AI real-model reschedule (synthetic PostgreSQL)
-        env:
-          OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
-          DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
-          DIRECT_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
-          STORE_AI_WORK_PG_TESTS: '1'
-          STORE_AI_REALMODEL_TESTS: '1'
-          STORE_AI_REALMODEL_MAX_CALLS: '60'
-          BRAND_AI_MODEL: ${{ inputs.model }}
-        run: |
-          npx prisma generate && npx prisma db push --skip-generate
-          npx vitest run src/__tests__/store-ai-booking.pg.test.ts -t "real model"
-  ```
-  此為改動持有 Secret 的受保護 workflow，須經審查合併後以 `workflow_dispatch`（quality_mode=release）執行並核准 Environment；本工作階段未修改該 workflow。
-- 本機替代（有合法測試憑證時）：`NODE_USE_ENV_PROXY=1 STORE_AI_WORK_PG_TESTS=1 STORE_AI_REALMODEL_TESTS=1 DATABASE_URL=<拋棄式 PG> npx vitest run src/__tests__/store-ai-booking.pg.test.ts -t "real model"`。
+### 第三輪（2026-12-08 使用者授權 Preview 白名單與 ai-release-eval 步驟）
+- **竹北其餘 90 位綁定來源空白（唯讀分類）**：88 位 AI 已可辨識（會員 Account 或 IdentityLink 的 providerAccountId 與 lineUserId 一致；其中 9 位有未來預約、26 位 90 天內活躍），2 位為已知身分衝突（不修改）。近 30 天竹北新增的 6 筆空白來源綁定皆可辨識，代表現行綁定流程正常。結論：**不需修改、不需共用機制修正**。另見銀百合 2 筆、舒生活 5 筆無會員帳號的空白來源綁定，屬不同議題，本次未處理。
+- **Preview 白名單（e985526）**：比照 #1717 加入 `consultation-preview-scope.mjs`、`sports-shared-card-preview-scope.mjs`、`teaching-preview-packaging.mjs`，使用既有隔離測試資料庫；新增 `ai-reschedule-preview-scope.test.ts`，Preview 範圍測試 62 檔 1,022 項通過。Vercel Preview 已建置成功（穩定別名 `steamfoot-booking-git-claude-ai-21a260-rock7652-2111s-projects.vercel.app`），但受 Vercel 部署保護（SSO）導向登入；**Hosted RWD／功能驗收 BLOCKED**，需使用者提供該別名的暫時分享連結（比照 `docs/qa/shared-item-login-release-20261028.md`，TTL 3600）。取得後：於隔離庫店家 `ai-preview-steamfoot` 建暫時 OWNER 與 AI 資格／設定（僅隔離庫），以 Playwright 截桌機 1440、iPad 1024／768、手機 390 的「設定 → AI 數位管家」，驗「開始前 12 小時內協助改期」縮排於「協助預約改期」下、上層關閉時停用並提示，最後刪除暫時帳號。
+- **真實模型多輪：已納入既有 `ai-release-eval.yml`（f993aae）**，新 job `store-ai-real-model`：
+  - 與 release-eval 同一受保護 Environment `steamfoot-ai-quality`（每次仍須核准）、同一 Secret 與 `AI_QUALITY_STOP` 停止開關；Secret 只出現在模型步驟；資料庫為 job 內拋棄式合成 PostgreSQL（無正式／預覽專案）。
+  - 呼叫上限沿用 `max_calls`（共用 helper 硬上限 120）＋成本上限 `max_usd`（以發布評估的單次最壞成本換算）；對話以既有 `sealReview` 加密成 artifact，公開記錄只有計數。
+  - 合約測試 `store-ai-real-model-workflow.test.ts` 鎖住上述條件。
+- **四模組共用機制**：`src/__tests__/helpers/store-ai-real-model.ts`。運動舞蹈／音樂／美業日後只需在各自 `store-ai-*.pg.test.ts` 內，以 `describeRealModel("<模組> …", enabled, () => …)` 包住、以 `realConversation({ module, name, messages, say, inspect })` 跑多輪，`say` 用 `runStoreAiTrial`＋`realModelEnv()`＋`realModelTransport`，`inspect` 回傳該模組的權威紀錄；判定只看紀錄，不看回覆文字。案例只在明確啟用時註冊，不影響一般 CI／QA（QA 對 pending 為 fail-closed）。job 以 `store-ai-*.pg.test.ts -t "real model"` 自動涵蓋新增案例，不需改 workflow。
+- **驗證（f993aae）**：單元 1,936 檔／18,594 項通過；CI 同指令 PG 11 檔 226/226；tsc、ESLint 通過。
+- **真實模型結果：BLOCKED（未執行，不計 PASS）**。執行方式（使用者或 Codex，任一即可）：
+  1. 本機產生審查金鑰：`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out review.key && openssl pkey -in review.key -pubout -out review.pub`（私鑰不外傳）。
+  2. GitHub Actions → CI → Run workflow，分支 `claude/ai-rescheduling-optimization-ysf4tx`：`ai_quality=true`、`quality_mode=release`、`review_public_key=<review.pub 內容>`（`release_model`、`release_max_usd` 可用預設）。
+  3. 於該次執行核准 Environment `steamfoot-ai-quality`（release-eval 與 store-ai-real-model 兩個 job）。
+  4. 判讀：`store-ai-real-model` job 綠燈＝4 案權威紀錄判定通過；下載 artifact `store-ai-real-model-<run_id>` 以 `review.key` 依既有 review-envelope 流程解密，人工審閱回覆語氣。紅燈時看失敗案例名稱，不重跑到綠。
 
 ### 待使用者決策／授權
-1. 本分支加入既有隔離 Preview 清單（比照 #1717；Preview／RWD 驗收前提）。
-2. 審查並核准將上列步驟加入 `ai-release-eval.yml`，再派送真實模型驗收。
-3. 各門市是否開啟「開始前 12 小時內協助改期」（門市設定，預設關閉；不代為開啟）。
+1. Vercel 暫時分享連結（上列別名），供 Hosted RWD／功能驗收。
+2. 派送上列真實模型驗收並核准 Environment（或交由 Codex）。
+3. 「開始前 12 小時內協助改期」維持預設關閉，由各門市自行開啟；上線後竹北優先驗收。
 4. 合併與部署（尚未授權）。
 
 ## 2026-12-08：AI 數位店長日報精準度修正（接續已上線 #1679，分支 `claude/steamfoot-daily-report-optimization-ve4tn7`）
