@@ -24,10 +24,13 @@ export function canRetainGroup(previous,group,files,{sourceSha,runnerCodeHash,ba
 // admin DB, and an opt-in `*_PG_TESTS === "1"` gate runs against the owned DATABASE_URL instead of skipping.
 // Opt-in suites reset shared tables (e.g. TRUNCATE "Store" CASCADE) with fixed IDs, so a group that enables
 // any of them runs its files one at a time, as the dedicated store-AI CI job does.
+const SELF_PROVISIONED_DB=/\bfrom\s+(['"])[^'"]*local-postgres[^'"]*\1/;
 export function nativePostgresEnv(source,adminUrl){
   const env={};
   for(const [,key]of source.matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*_PG_URL)\b/g))env[key]=adminUrl;
-  for(const [,key]of source.matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*_PG_TESTS)\s*===\s*(["'])1\2/g))env[key]='1';
+  // Suites that provision their own database (e.g. brand-line-local-postgres via Docker) cannot reach the
+  // owned socket; their gate stays off and they remain BLOCKED rather than weakening the socket guard.
+  if(!SELF_PROVISIONED_DB.test(source))for(const [,key]of source.matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*_PG_TESTS)\s*===\s*(["'])1\2/g))env[key]='1';
   return env;
 }
 export const enablesOptInSuite=env=>Object.keys(env).some(key=>key.endsWith('_PG_TESTS'));

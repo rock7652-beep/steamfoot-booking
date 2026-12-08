@@ -169,6 +169,10 @@ test('selected PG suites get only the opt-in switches and URLs they read themsel
  const url='postgresql://postgres@localhost:5432/postgres?host=%2Ftmp%2Fs';
  assert.deepEqual(nativePostgresEnv('const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";',url),{STORE_AI_WORK_PG_TESTS:'1'});
  assert.deepEqual(nativePostgresEnv("const on=process.env.BRAND_AI_PG_TESTS==='1';const u=process.env.PLAN_GRID_MAKEUP_PG_URL;",url),{BRAND_AI_PG_TESTS:'1',PLAN_GRID_MAKEUP_PG_URL:url});
+ // A suite that starts its own database cannot use the owned socket: its gate stays off (still BLOCKED).
+ assert.deepEqual(nativePostgresEnv('import { brandLineLocalPostgres } from "../../scripts/qa/brand-line-local-postgres.mjs";\nconst enabled = process.env.BRAND_AI_PG_TESTS === "1";',url),{});
+ for(const file of ['brand-ai-control','brand-ai-quota','brand-ai-v2'])assert.deepEqual(nativePostgresEnv(readFileSync(new URL(`../../../src/__tests__/${file}.pg.test.ts`,import.meta.url),'utf8'),url),{},file);
+ assert.equal(nativePostgresEnv(readFileSync(new URL('../../../src/__tests__/store-ai-line.pg.test.ts',import.meta.url),'utf8'),url).STORE_AI_WORK_PG_TESTS,'1');
  // Production-like or non-opt-in switches are never turned on.
  assert.deepEqual(nativePostgresEnv('process.env.STORE_AI_WORK_PG_TESTS !== "0"; process.env.LIVE_LINE_SEND === "1"; process.env.DATABASE_URL;',url),{});
 });
