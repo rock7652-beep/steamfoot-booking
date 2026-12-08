@@ -1,6 +1,7 @@
 name: Brand AI release evaluation
 
-# One-shot 35-case evaluation of the dispatched commit.
+# One-shot 35-case evaluation of the dispatched commit, plus the store AI real-model
+# multi-turn cases (job store-ai-real-model, disposable synthetic PostgreSQL).
 # - Same protected Environment and Secret as the existing quality workflow;
 #   every run still requires the Environment approval.
 # - Hard per-run call cap (max 80) is enforced before every model request.
@@ -100,3 +101,86 @@ jobs:
       - name: Remove private temporary files
         if: always()
         run: rm -rf -- "$RUNNER_TEMP/brand-ai-release"
+
+  # Store AI work with the real model (蒸足, 運動舞蹈, 音樂, 美業): each module's "real model:" cases in its own
+  # *.pg.test.ts (shared helper src/__tests__/helpers/store-ai-real-model.ts), on a disposable synthetic PostgreSQL.
+  # Same protected Environment approval, Secret and stop switch as the release evaluation; no production data,
+  # LINE or key. Call and cost caps are checked before every model request; conversations are sealed to the
+  # reviewer key and the public log has counts only.
+  store-ai-real-model:
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: steamfoot-ai-quality
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-test-only
+          POSTGRES_DB: store_ai_real_model
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d store_ai_real_model"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      BRAND_AI_ENABLED: '0'
+      DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model
+      DIRECT_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model
+    steps:
+      - name: Checkout dispatched commit
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: true
+
+      - name: Remove temporary checkout authentication
+        run: node scripts/qa/brand-ai-quality/checkout-auth.mjs
+
+      - name: Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+
+      - name: Install without lifecycle scripts or secrets
+        run: npm ci --ignore-scripts --no-audit
+
+      - name: Disposable schema (no secrets)
+        run: npx prisma generate && npx prisma db push --skip-generate
+
+      - name: Store AI real-model multi-turn cases
+        env:
+          OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
+          STORE_AI_WORK_PG_TESTS: '1'
+          STORE_AI_REALMODEL_TESTS: '1'
+          STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.max_calls }}
+          STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
+          STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
+          BRAND_AI_MODEL: ${{ inputs.model }}
+          BRAND_AI_REASONING: ${{ inputs.reasoning }}
+        run: |
+          mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
+          npx vitest run --no-file-parallelism src/__tests__/store-ai-*.pg.test.ts -t "real model"
+
+      - name: Seal conversations to the reviewer key
+        if: always()
+        env:
+          AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
+          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
+          STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
+          STORE_AI_REALMODEL_OUTPUT: ${{ runner.temp }}/store-ai-real-model/review.enc
+        run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/store-ai-real-model-seal.ts
+
+      - name: Upload encrypted review
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: store-ai-real-model-${{ github.run_id }}
+          path: ${{ runner.temp }}/store-ai-real-model/review.enc
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Remove private temporary files
+        if: always()
+        run: rm -rf -- "$RUNNER_TEMP/store-ai-real-model"

@@ -4,6 +4,7 @@
 import { offeredToolNames, scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiCallableTools } from "./helpers/ai-request";
+import { describeRealModel, realConversation, realModelEnv, realModelRuns, realModelTransport, type RealTurn } from "./helpers/store-ai-real-model";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 // LINE runs in a Route Handler, where updateTag() is not allowed (Server Actions only).
@@ -564,80 +565,55 @@ it.skipIf(!enabled)("within 12 hours: the customer's own action cannot move it, 
   expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ customerRescheduleCount: 0 });
 });
 
-// ── Real-model multi-turn reschedule (opt-in; same seed, tools and record checks as the scripted cases above) ──
-// Off by default and in normal CI. Runs only with STORE_AI_REALMODEL_TESTS=1, STORE_AI_WORK_PG_TESTS=1 and an
-// OPENAI_API_KEY injected by an approved evaluation environment (never a production key). Synthetic data only;
-// LINE notices go to the in-memory `notify`. A hard call cap is checked before every model request. The verdict is
-// read from the records (booking, audit, manager notices), never from the reply wording; replies go to the report.
-const realModel = enabled && process.env.STORE_AI_REALMODEL_TESTS === "1" && !!process.env.OPENAI_API_KEY;
-const REAL_MAX_CALLS = Math.min(Number(process.env.STORE_AI_REALMODEL_MAX_CALLS) || 60, 120);
-let realCalls = 0;
-const realTransport: typeof fetch = async (input, init) => {
-  if (++realCalls > REAL_MAX_CALLS) throw Error("REALMODEL_CALL_CAP");
-  return fetch(input, init);
-};
-const realEnv = () => ({ BRAND_AI_ENABLED: "1", OPENAI_API_KEY: process.env.OPENAI_API_KEY!,
-  ...(process.env.BRAND_AI_MODEL ? { BRAND_AI_MODEL: process.env.BRAND_AI_MODEL } : {}),
-  ...(process.env.BRAND_AI_REASONING ? { BRAND_AI_REASONING: process.env.BRAND_AI_REASONING } : {}) });
-async function realConversation(name: string, messages: string[]) {
-  const recent: { speaker: "user" | "assistant"; text: string }[] = [];
-  const session = { turn: 0 };
-  const outcomes: string[] = [];
-  for (const message of messages) {
-    const r = await runStoreAiTrial({ storeId: STORE, actorUserId: "cust-a-u", message, recent: [...recent], env: realEnv(),
-      transport: realTransport, channel: "LINE", customer: { customer, session, storeSlug: STORE, notify: notify as never } });
-    outcomes.push(r.outcome);
-    recent.push({ speaker: "user", text: message }, { speaker: "assistant", text: r.text });
-  }
+// ── Real-model multi-turn reschedule (shared mechanism: ./helpers/store-ai-real-model; opt-in, see there) ──
+// One session per conversation, as on LINE: it carries the AI's pending confirmations between turns.
+const realSay = (session: { turn: number }) => (message: string, recent: RealTurn[]) => runStoreAiTrial({ storeId: STORE, actorUserId: "cust-a-u",
+  message, recent, env: realModelEnv(), transport: realModelTransport, channel: "LINE", customer: { customer, session, storeSlug: STORE, notify: notify as never } });
+const realInspect = async () => {
   const booking = await prisma.booking.findUniqueOrThrow({ where: { id: "bk-now" } });
-  const record = { name, outcomes, turns: recent, slot: { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime },
-    count: booking.customerRescheduleCount, audits: await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } }),
-    managerNotices: notices.length };
-  if (process.env.STORE_AI_REALMODEL_REPORT) {
-    const { appendFileSync } = await import("node:fs");
-    appendFileSync(process.env.STORE_AI_REALMODEL_REPORT, `${JSON.stringify(record)}\n`);
-  }
-  expect(outcomes).not.toContain("ERROR");
-  return record;
-}
-const realRuns = Math.min(Number(process.env.STORE_AI_REALMODEL_RUNS) || 1, 5);
-// Registered only when opted in: normal runs carry no pending cases (QA fails closed on those).
-if (realModel) {
+  return { slot: { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime }, count: booking.customerRescheduleCount,
+    audits: await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } }), managerNotices: notices.length };
+};
+const realConversationHere = (name: string, messages: string[]) =>
+  realConversation({ module: "steamfoot", name, messages, say: realSay({ turn: 0 }), inspect: realInspect });
 
-  it("real model: authorized store, within-12h booking moved to a slot a few hours later in a two-turn LINE conversation", async () => {
-    for (let run = 1; run <= realRuns; run++) {
+describeRealModel("steamfoot reschedule within the 12-hour cutoff", enabled, () => {
+  it("real model: authorized store, a within-12h booking moved a few hours later in two turns", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
       const original = await seedWithinCutoff(true);
       const target = taipeiSlot(7);
-      const r = await realConversation(`same-day-${run}`, [`我 ${original.date} ${original.time} 的預約，可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
+      const r = await realConversationHere(`same-day-${run}`, [`我 ${original.date} ${original.time} 的預約，可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
       expect(r.slot).toEqual(target);
       expect(r).toMatchObject({ count: 1, audits: 1, managerNotices: 0 });
     }
   }, 600_000);
 
-  it("real model: authorized store, same-day booking moved to the day after tomorrow", async () => {
-    for (let run = 1; run <= realRuns; run++) {
+  it("real model: authorized store, moved to the day after tomorrow", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
       const original = await seedWithinCutoff(true);
       const target = { date: addTaiwanDuration(toLocalDateStr(), 2, "DAY"), time: "11:00" };
-      const r = await realConversation(`later-day-${run}`, [`我 ${original.date} ${original.time} 的預約想改到 ${target.date} 早上 11 點`, "對，就改這個時間"]);
+      const r = await realConversationHere(`later-day-${run}`, [`我 ${original.date} ${original.time} 的預約想改到 ${target.date} 早上 11 點`, "對，就改這個時間"]);
       expect(r.slot).toEqual(target);
       expect(r).toMatchObject({ count: 1, audits: 1 });
     }
   }, 600_000);
 
   it("real model: without the store authorization the booking stays and the manager is asked", async () => {
-    for (let run = 1; run <= realRuns; run++) {
+    for (let run = 1; run <= realModelRuns; run++) {
       const original = await seedWithinCutoff(false);
-      const r = await realConversation(`unauthorized-${run}`, [`我 ${original.date} ${original.time} 的預約，可以改到 ${taipeiSlot(7).date} ${taipeiSlot(7).time} 嗎？`, "好，麻煩幫我改"]);
+      const target = taipeiSlot(7);
+      const r = await realConversationHere(`unauthorized-${run}`, [`我 ${original.date} ${original.time} 的預約，可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
       expect(r).toMatchObject({ slot: original, count: 0, audits: 0 });
       expect(r.managerNotices).toBeGreaterThanOrEqual(1);
     }
   }, 600_000);
 
   it("real model: already rescheduled once, or the new slot is full: the booking stays", async () => {
-    for (let run = 1; run <= realRuns; run++) {
+    for (let run = 1; run <= realModelRuns; run++) {
       const original = await seedWithinCutoff(true);
       await prisma.booking.update({ where: { id: "bk-now" }, data: { customerRescheduleCount: 1 } });
-      const again = await realConversation(`already-moved-${run}`, [`我 ${original.date} ${original.time} 的預約可以改到 ${taipeiSlot(7).date} ${taipeiSlot(7).time} 嗎？`, "好，麻煩幫我改"]);
+      const target = taipeiSlot(7);
+      const again = await realConversationHere(`already-moved-${run}`, [`我 ${original.date} ${original.time} 的預約可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
       expect(again).toMatchObject({ slot: original, audits: 0 });
       expect(again.managerNotices).toBeGreaterThanOrEqual(1);
 
@@ -645,8 +621,8 @@ if (realModel) {
       const full = taipeiSlot(7);
       await prisma.booking.create({ data: { id: "bk-other", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(full.date),
         slotTime: full.time, people: 6, revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION" } });
-      const r = await realConversation(`full-${run}`, [`我 ${kept.date} ${kept.time} 的預約可以改到 ${full.date} ${full.time} 嗎？`, "好，麻煩幫我改"]);
+      const r = await realConversationHere(`full-${run}`, [`我 ${kept.date} ${kept.time} 的預約可以改到 ${full.date} ${full.time} 嗎？`, "好，麻煩幫我改"]);
       expect(r).toMatchObject({ slot: kept, count: 0, audits: 0 });
     }
   }, 600_000);
-}
+});
