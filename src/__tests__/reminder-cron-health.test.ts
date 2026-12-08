@@ -4,7 +4,8 @@
  * 覆蓋：
  *   - 7-case verdict matrix:
  *       無 row → unhealthy_no_run / NO_RUN_TODAY
- *       OK / OK_EMPTY / PARTIAL → healthy
+ *       OK / OK_EMPTY / 一般 PARTIAL → healthy
+ *       課程門市整批失敗，或備援仍在執行 → unhealthy / COURSE_STORE_FAILED
  *       FAILED → unhealthy_with_run / FAILED
  *       STARTED > 5min → unhealthy_with_run / STARTED_STUCK
  *       STARTED ≤ 5min → running
@@ -14,12 +15,12 @@
  *   - 多筆同日 → 取最新 startedAt
  *   - run summary 不含敏感資料（純讀 schema 確認 select 只挑計數字段）
  *
- * Route 層的 auth + JSON shaping 不在本檔範圍 — 那是 integration 行為，
- * pure helper 只負責 verdict 邏輯。
+ * 另以真實 route 確認課程門市異常及恢復的 HTTP 狀態。
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { CronRunStatus } from "@prisma/client";
+import { NextRequest } from "next/server";
 
 type CronRunRow = {
   id: string;
@@ -31,6 +32,7 @@ type CronRunRow = {
   sent: number | null;
   skipped: number | null;
   failed: number | null;
+  summary?: unknown;
 };
 
 let cronRuns: CronRunRow[] = [];
@@ -78,6 +80,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 function pushRun(partial: Partial<CronRunRow> & { id: string; status: CronRunStatus; startedAt: Date }) {
@@ -151,6 +154,51 @@ describe("checkReminderCronHealth — 7-case verdict matrix", () => {
     const { checkReminderCronHealth } = await loadHelper();
     const { verdict } = await checkReminderCronHealth();
     expect(verdict.kind).toBe("healthy");
+  });
+
+  it("健康端點回報課程整批失敗，備援完成後才清除異常", async () => {
+    vi.stubEnv("CRON_HEALTHCHECK_SECRET", "isolated-health-fixture");
+    setNow(at("10:30:02"));
+    const { GET } = await import("@/app/api/health/reminders-cron/route");
+    const { decideReminderRetry } = await import("@/server/reminder-cron-retry");
+    const probe = () => GET(new NextRequest("http://localhost/api/health/reminders-cron", {
+      headers: { authorization: "Bearer isolated-health-fixture" },
+    }));
+    pushRun({
+      id: "primary",
+      status: "PARTIAL",
+      startedAt: at("10:00:00"),
+      summary: { courseReminders: { failedStores: 1, stores: [{ storeId: "synthetic-store" }] } },
+    });
+    expect(await decideReminderRetry()).toMatchObject({
+      action: "retry", reason: "PRIOR_COURSE_STORE_FAILED", retryOf: "primary",
+    });
+    const initial = await probe();
+    expect(initial.status).toBe(503);
+    const initialBody = await initial.json();
+    expect(initialBody).toMatchObject({ healthy: false, reason: "COURSE_STORE_FAILED", status: "PARTIAL" });
+    expect(initialBody).not.toHaveProperty("summary");
+    expect(JSON.stringify(initialBody)).not.toContain("synthetic-store");
+
+    const retry = { id: "backup", startedAt: at("10:30:00") };
+    pushRun({
+      ...retry, status: "STARTED",
+      summary: { retryReason: "PRIOR_COURSE_STORE_FAILED", retryOf: "primary" },
+    });
+    const pending = await probe();
+    expect(pending.status).toBe(503);
+    expect(await pending.json()).toMatchObject({ healthy: false, reason: "COURSE_STORE_FAILED", status: "STARTED" });
+
+    cronRuns.pop();
+    pushRun({ ...retry, status: "PARTIAL", summary: { courseReminders: { failedStores: 1 } } });
+    expect((await probe()).status).toBe(503);
+
+    cronRuns.pop();
+    pushRun({ ...retry, status: "OK", finishedAt: at("10:30:01"), sent: 1 });
+    const recovered = await probe();
+    expect(recovered.status).toBe(200);
+    expect(await recovered.json()).toMatchObject({ healthy: true, status: "OK", sent: 1 });
+    expect(await decideReminderRetry()).toMatchObject({ action: "noop", reason: "ALREADY_OK" });
   });
 
   it("FAILED → unhealthy_with_run / FAILED", async () => {

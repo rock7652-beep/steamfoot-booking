@@ -11,7 +11,8 @@
  *   無紀錄           → retry  (NO_PRIOR_RUN)    — 6/5 事故的情境
  *   OK               → noop   (ALREADY_OK)
  *   OK_EMPTY         → noop   (ALREADY_OK_EMPTY) — 主 cron 跑了但今日無 eligible
- *   PARTIAL          → noop   (ALREADY_PARTIAL)  — engine OK，只是其他子任務 throw
+ *   PARTIAL + course store failure → retry (PRIOR_COURSE_STORE_FAILED)
+ *   其他 PARTIAL     → noop   (ALREADY_PARTIAL)
  *   FAILED           → retry  (PRIOR_FAILED)     — reminders 子任務整個 throw
  *   STARTED 且 > 5min → retry  (PRIOR_STUCK)     — 主 cron 卡死沒寫 finishedAt
  *   STARTED 且 ≤ 5min → noop   (STILL_RUNNING)    — 讓主 cron 跑完
@@ -33,7 +34,9 @@ export const STUCK_THRESHOLD_MS = 5 * 60 * 1000;
 
 const REMINDER_JOB_NAME = "reminders";
 
-export type RetryReason = "NO_PRIOR_RUN" | "PRIOR_FAILED" | "PRIOR_STUCK" | "PRIOR_COURSE_STORE_FAILED";
+export const COURSE_STORE_RETRY_REASON = "PRIOR_COURSE_STORE_FAILED";
+
+export type RetryReason = "NO_PRIOR_RUN" | "PRIOR_FAILED" | "PRIOR_STUCK" | typeof COURSE_STORE_RETRY_REASON;
 export type NoopReason =
   | "ALREADY_OK"
   | "ALREADY_OK_EMPTY"
@@ -79,7 +82,7 @@ export async function decideReminderRetry(
       // not failures (failedStores stays 0) and are never retried. Re-running is
       // safe: both engines skip messages already SENT.
       if (courseStoreFailuresOf(latest.summary) > 0) {
-        return { action: "retry", reason: "PRIOR_COURSE_STORE_FAILED", retryOf: latest.id };
+        return { action: "retry", reason: COURSE_STORE_RETRY_REASON, retryOf: latest.id };
       }
       return { action: "noop", reason: "ALREADY_PARTIAL", latestRunId: latest.id };
     case "FAILED":
@@ -99,7 +102,7 @@ export async function decideReminderRetry(
   }
 }
 
-function courseStoreFailuresOf(summary: unknown): number {
+export function courseStoreFailuresOf(summary: unknown): number {
   if (!summary || typeof summary !== "object") return 0;
   const course = (summary as { courseReminders?: unknown }).courseReminders;
   if (!course || typeof course !== "object") return 0;
