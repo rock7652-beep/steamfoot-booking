@@ -486,7 +486,7 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(replyMessageMock).not.toHaveBeenCalled(); // the store AI already replied with the limit notice
   });
 
-  it.each(["NOT_SERVING", "ERROR"])("sends the flow's own reply when the AI ends up not answering (%s)", async (outcome) => {
+  it.each(["NOT_SERVING", "FAILED_BEFORE_ANSWER"])("sends the flow's own reply when the AI ends up not answering (%s)", async (outcome) => {
     handleStoreAiLineTextMock.mockResolvedValueOnce(outcome);
     digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
       pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
@@ -495,6 +495,17 @@ describe("LINE webhook store-aware signature and reply", () => {
       source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: `fb-${outcome}`, text: "隨便問問" } }] }));
     expect(replyMessageMock).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(replyMessageMock.mock.calls[0])).toContain("請點選下方提供的選項。");
+  });
+
+  // Once the model was asked a tool may have run, and a reply attempt may have used the token: nothing more is sent.
+  it.each(["ERROR", "REPLY_FAILED", "WAITED", "HUMAN_HANDOFF", "DUPLICATE"])("sends no second reply after the AI took the message (%s)", async (outcome) => {
+    handleStoreAiLineTextMock.mockResolvedValueOnce(outcome);
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
+      pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: `evt-nofb-${outcome}`, type: "message", replyToken: "reply-fb",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: `nofb-${outcome}`, text: "隨便問問" } }] }));
+    expect(replyMessageMock).not.toHaveBeenCalled();
   });
 
   it("never offers the AI hand-over in a group chat", async () => {

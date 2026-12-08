@@ -143,6 +143,8 @@ export async function runStoreAiTrial(input: {
   contextSources?: { id: string; title: string; text: string }[];
   /** Called once this turn is claimed (not a duplicate, within limits), before knowledge, tools and the model. */
   onClaimed?: () => void;
+  /** Called right before the model is asked (tools may run from here on). */
+  onAnswering?: () => void;
   /** Per-customer hourly protection, checked atomically with the claim (same store lock as the cost limit). */
   customerLimit?: CustomerHourlyLimit;
   /**
@@ -295,6 +297,7 @@ export async function runStoreAiTrial(input: {
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
+  input.onAnswering?.();
   const answer = await selectBrandAiAnswer(
     prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,

@@ -2308,3 +2308,45 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   // Another store sees none of this store's requests or records.
   expect((await customerRequestProgress("m3-other", "steamfoot", await rows(), { plans: true })).size).toBe(0);
 });
+
+/** The real database with one model method failing, to stop a turn at a chosen point. */
+function failingAt(model: string, method: string): typeof prisma {
+  const bind = (target: object, value: unknown) => (typeof value === "function" ? value.bind(target) : value);
+  return new Proxy(prisma, { get(target, prop) {
+    const value = Reflect.get(target, prop, target);
+    if (prop !== model) return bind(target, value);
+    return new Proxy(value as object, { get(delegate, key) {
+      if (key === method) return async () => { throw Error("SYNTHETIC_DB_FAILURE"); };
+      return bind(delegate, Reflect.get(delegate, key, delegate));
+    } });
+  } });
+}
+
+it.skipIf(!enabled)("an unexpected error tells the caller how far the turn got: no second reply, no repeated work", async () => {
+  await seed();
+  const transport = vi.fn<typeof fetch>(async () => message("您好，歡迎詢問。"));
+  const turn = (lineUserId: string, database: typeof prisma = prisma) => handleStoreAiLineText({ storeId: STORE, lineUserId, text: "請問營業時間",
+    replyToken: "rt", webhookEventId: `evt-${++event}`, sourceType: "user", env, transport, reply: reply as never, notify: notify as never,
+    loading: loading as never, database });
+
+  // Before the model is asked (a store read fails): nothing sent, no model call, no turn recorded; the caller may reply.
+  expect(await turn("U-err-1", failingAt("store", "findUnique"))).toBe("FAILED_BEFORE_ANSWER");
+  expect(transport).not.toHaveBeenCalled();
+  expect(reply).not.toHaveBeenCalled();
+  expect(await prisma.storeAiTrialLog.count()).toBe(0);
+
+  // After the model was asked (the turn's own record fails before the reply): a tool may have run, so ERROR, unsent.
+  expect(await turn("U-err-2", failingAt("storeAiTrialLog", "update"))).toBe("ERROR");
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(reply).not.toHaveBeenCalled();
+
+  // The reply itself fails: the token may be used, so the caller sends nothing more.
+  reply.mockRejectedValueOnce(Error("network"));
+  expect(await turn("U-err-3")).toBe("REPLY_FAILED");
+  expect(reply).toHaveBeenCalledTimes(1);
+
+  // The reply was delivered and only the conversation context could not be saved: still one reply, REPLIED.
+  expect(await turn("U-err-4", failingAt("storeAiConversation", "upsert"))).toBe("REPLIED");
+  expect(reply).toHaveBeenCalledTimes(2);
+  expect(replies.at(-1)).toEqual({ storeId: STORE, text: "您好，歡迎詢問。" });
+});
