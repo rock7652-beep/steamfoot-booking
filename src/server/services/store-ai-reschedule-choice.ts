@@ -23,7 +23,7 @@ function customerSelectedSlot(message: string, args: Record<string, unknown>) {
 }
 
 /** After a slot refusal, accept an alternative only from the latest customer message. */
-export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: StoreAiSession, message: string): AiDialogueTool {
+export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: StoreAiSession, message: string, previousReply = ""): AiDialogueTool {
   if (!GUARDED_TOOLS.has(tool.name)) return tool;
   const reschedule = RESCHEDULE_TOOLS.has(tool.name);
   return { ...tool, run: async (raw) => {
@@ -31,6 +31,10 @@ export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: Stor
     const pending = activeStoreAiRescheduleChoice(session);
     const sameBooking = pending && args.bookingId === pending.bookingId;
     const assent = ASSENT.test(message.trim());
+    // A read-only availability check can give the model alternatives without calling a write tool.
+    // The last reply may restrict a vague assent but can never authorize an action.
+    const unselectedChoices = assent && /改期|想改到|可改/.test(previousReply)
+      && /額滿|沒有(?:可用)?名額|沒有空位|無法改期|不可用/.test(previousReply);
     const rescheduleRelay = pending && tool.name === "relay_customer_request"
       && (/改期|改到|改至|時段|\d{1,2}[:：]\d{2}/.test(String(args.summary ?? ""))
         || (Array.isArray(args.operations) && args.operations.some((op) => op?.intent === "RESCHEDULE")));
@@ -40,7 +44,8 @@ export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: Stor
       && (tool.name === "reschedule_booking" ? preview.kind === "RESCHEDULE" : preview.kind === "PEOPLE")
       && assent;
     const vagueHandoff = pending && assent && (tool.name === "relay_customer_request" || tool.name === "request_human_support");
-    if (rescheduleRelay || vagueHandoff || (sameBooking && (!reschedule || !(selectedPreview || customerSelectedSlot(message, args))))) {
+    if ((unselectedChoices && !selectedPreview) || rescheduleRelay || vagueHandoff
+      || (sameBooking && (!reschedule || !(selectedPreview || customerSelectedSlot(message, args))))) {
       return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified: false, requestRecorded: false,
         bookingId: pending?.bookingId, error: "RESCHEDULE_SLOT_CHOICE_REQUIRED",
         reason: "原預約維持不變。請顧客指定要改到哪一天、幾點（例如 YYYY-MM-DD HH:mm），再處理或轉達門市。" }) };

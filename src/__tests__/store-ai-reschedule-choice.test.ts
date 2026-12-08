@@ -52,3 +52,11 @@ it("keeps actions for a different booking and explicit requests for a person ava
   expect(other.run).toHaveBeenCalledOnce();
   expect(human.run).toHaveBeenCalledOnce();
 });
+
+it("requires a choice after read-only availability produced alternatives", async () => {
+  const candidate = tool("request_booking_change");
+  const result = await guardStoreAiRescheduleChoice(candidate, { turn: 2 }, "好，麻煩幫我改",
+    "01:00 額滿，原預約保留。可改到 00:00 或 02:00，請問您想改到哪個時段？").run({ bookingId: "booking", request: "改到 00:00" });
+  expect(JSON.parse(result.text)).toMatchObject({ error: "RESCHEDULE_SLOT_CHOICE_REQUIRED", requestRecorded: false });
+  expect(candidate.run).not.toHaveBeenCalled();
+});
