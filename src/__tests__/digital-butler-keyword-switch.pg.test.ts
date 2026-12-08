@@ -14,6 +14,10 @@ const { prisma } = await import("@/lib/db");
 const { DigitalButlerRuntime } = await import("@/server/services/digital-butler-runtime");
 const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
 const { parseTaiwanDateToDbDate, toLocalDateStr } = await import("@/lib/date-utils");
+const { SIX_LINKS, SIX_TEXT } = await import("./fixtures/six-color-sweat-rule");
+const { parseDigitalButlerDraftDefinition } = await import("@/lib/digital-butler-flow-definition");
+const { digitalButlerIntentsToLineMessages } = await import("@/server/services/digital-butler-channel");
+const { addDigitalButlerEscapeQuickReplies, sanitizeDigitalButlerReplyMessages } = await import("@/server/services/digital-butler-line-reply");
 
 const STORE = "kw-store";
 const SENDER = "U" + "1".repeat(32);
@@ -109,19 +113,19 @@ it.skipIf(!enabled)("a paused keyword flow does not answer, so the message stays
   expect((await conversations()).map((c) => c.flowId)).toEqual(["flow-guide"]);
 });
 
-// 六色汗案例 single-rule acceptance (2026-12-08, user authorized, isolated only). The rule's wording and five links are
-// placeholders until the LINE Official Account Manager screenshots arrive; what is accepted is that each path is
-// answered exactly once, by the rule alone. A rich-menu tap that sends text is the same LINE text event as typing it.
-const SIX_LINKS = [1, 2, 3, 4, 5].map((i) => `https://example.invalid/six-color-sweat/${i}`);
-const SIX_TEXT = ["【六色汗案例】（原文待截圖替換）", ...SIX_LINKS].join("\n");
-
+// 六色汗案例 single-rule acceptance (2026-12-08, user authorized, isolated only). The rule is 暖暖蒸足's LINE Official
+// Account Manager auto-response 「六色汗案例」 (keyword reply, no schedule, one text message), transcribed verbatim from
+// the store's screenshots into an ordinary 「LINE 自動回覆」 flow: no store setting, no keyword in code. The rich menu's
+// E cell is a 文字 action sending 「六色汗案例」 (D sends 「我想了解蒸足」): the same LINE text event as typing it.
 async function publishSixColorRule() {
   await prisma.storeDigitalButlerFlow.deleteMany({ where: { id: "flow-rule" } });
-  await publish("flow-six", "六色汗案例", [
+  // Validated exactly as the back office validates a flow before publishing.
+  const rule = parseDigitalButlerDraftDefinition({ trigger: { keywords: ["六色汗案例"] }, steps: [
     { stepKey: "reply", type: "TEXT", config: { text: SIX_TEXT } },
     { stepKey: "complete", type: "COMPLETE_FLOW", config: {} },
-  ]);
-  // The store's real guidance flow shape: a main menu (blank prompt), then a free-text question with a contact form.
+  ] });
+  await publish("flow-six", rule.trigger.keywords[0], rule.steps as never);
+  // 暖暖蒸足's live guidance flow shape (rich menu D): a main menu with a blank prompt, then a free-text question.
   await publish("flow-real", "我想了解蒸足", [
     { stepKey: "menu", type: "SINGLE_CHOICE", required: true, config: { text: "​", options: [
       { label: "蒸足如何進行", value: "蒸足如何進行", nextStepKey: "process" }, { label: "其他問題", value: "其他問題", nextStepKey: "question" }] } },
@@ -135,35 +139,42 @@ const deferToAi = vi.fn(async () => true); // the store AI would serve: it must 
 let six = 0;
 const sendSix = (text: string, webhookEventId = `six-evt-${++six}`) => new DigitalButlerRuntime().handleText({ storeId: STORE, provider: "LINE",
   channelAccountId: "dest", senderId: SENDER, text, webhookEventId, messageId: `six-msg-${six}`, occurredAt: new Date(), deferToAi });
-const ruleReply = { handled: true, outcome: "COMPLETED", messages: [{ type: "text", text: SIX_TEXT }] };
+/** What the webhook hands to LINE for a flow result (replyDigitalButlerMessages, without the network call). */
+const linePayload = (result: Awaited<ReturnType<typeof sendSix>>) =>
+  sanitizeDigitalButlerReplyMessages(addDigitalButlerEscapeQuickReplies(digitalButlerIntentsToLineMessages(result.messages as never), result.outcome));
+/** One complete reply: exactly one LINE text message, the original wording with all five links, handled by the flow. */
+function expectOneOriginalReply(result: Awaited<ReturnType<typeof sendSix>>) {
+  expect(result).toMatchObject({ handled: true, outcome: "COMPLETED" });
+  const payload = linePayload(result);
+  expect(payload).toEqual([{ type: "text", text: SIX_TEXT }]);
+  for (const link of SIX_LINKS) expect((payload[0] as { text: string }).text).toContain(link);
+}
 
-it.skipIf(!enabled)("六色汗案例: menu tap or typed, answered once each by the rule with all five links, never handed to the AI", async () => {
+it.skipIf(!enabled)("六色汗案例 1: rich menu E cell sends the keyword: one original reply, LINE redelivery not answered again", async () => {
   await publishSixColorRule();
   deferToAi.mockClear();
-  const menuTap = await sendSix("六色汗案例", "six-menu-tap");
-  expect(menuTap).toMatchObject(ruleReply);
-  expect(menuTap.messages).toHaveLength(1);
-  for (const link of SIX_LINKS) expect(JSON.stringify(menuTap.messages)).toContain(link);
-  // LINE redelivers the same event: no second reply.
-  expect((await sendSix("六色汗案例", "six-menu-tap")).outcome).toBe("DUPLICATE");
-  // The customer types the same words later: one reply for that message.
-  expect(await sendSix("六色汗案例")).toMatchObject(ruleReply);
-  // Only the complete keyword is the rule; part of it stays the customer's own question (goes on to the AI).
-  expect((await sendSix("六色汗")).outcome).toBe("NO_MATCH");
+  expectOneOriginalReply(await sendSix("六色汗案例", "six-menu-e"));
+  expect((await sendSix("六色汗案例", "six-menu-e")).outcome).toBe("DUPLICATE");
   expect(deferToAi).not.toHaveBeenCalled();
 });
 
-it.skipIf(!enabled)("六色汗案例 while the store's guidance flow waits (menu or free-text): one rule reply, nothing saved as an answer", async () => {
+it.skipIf(!enabled)("六色汗案例 2: typed by the customer: one original reply; only the complete keyword is the rule", async () => {
   await publishSixColorRule();
   deferToAi.mockClear();
-  // Waiting at the main menu.
+  expectOneOriginalReply(await sendSix("六色汗案例"));
+  expect(deferToAi).not.toHaveBeenCalled();
+  expect((await sendSix("六色汗")).outcome).toBe("NO_MATCH"); // the customer's own words go on to the AI as before
+});
+
+it.skipIf(!enabled)("六色汗案例 3: while the guidance flow waits (menu or free-text): one original reply, nothing saved as an answer", async () => {
+  await publishSixColorRule();
+  deferToAi.mockClear();
+  expect((await sendSix("我想了解蒸足")).outcome).toBe("WAITING_INPUT"); // rich menu D, waiting at the main menu
+  expectOneOriginalReply(await sendSix("六色汗案例"));
   expect((await sendSix("我想了解蒸足")).outcome).toBe("WAITING_INPUT");
-  expect(await sendSix("六色汗案例")).toMatchObject(ruleReply);
-  // Waiting at the free-text question.
-  expect((await sendSix("我想了解蒸足")).outcome).toBe("WAITING_INPUT");
-  expect((await sendSix("其他問題")).outcome).toBe("WAITING_INPUT");
+  expect((await sendSix("其他問題")).outcome).toBe("WAITING_INPUT"); // now waiting at the free-text question
   const answers = await prisma.digitalButlerAnswer.count({ where: { storeId: STORE } });
-  expect(await sendSix("六色汗案例")).toMatchObject(ruleReply);
+  expectOneOriginalReply(await sendSix("六色汗案例"));
   expect(await prisma.digitalButlerAnswer.count({ where: { storeId: STORE } })).toBe(answers);
   expect(await prisma.digitalButlerLead.count({ where: { storeId: STORE } })).toBe(0);
   expect(await prisma.booking.findUnique({ where: { id: "bk-1" }, select: { bookingStatus: true } })).toEqual({ bookingStatus: "CONFIRMED" });

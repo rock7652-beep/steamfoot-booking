@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SIX_LINKS, SIX_TEXT } from "./fixtures/six-color-sweat-rule";
 import { randomUUID } from "node:crypto";
 import { BRAND_AI_FAQ } from "@/lib/brand-ai-faq";
 vi.mock("@/server/services/brand-ai-quota", () => ({
@@ -499,12 +500,13 @@ describe("LINE webhook store-aware signature and reply", () => {
 
   // 六色汗案例 (#1717): a keyword moved into a LINE 自動回覆 flow is answered by the flow once; the store AI is not asked.
   it("answers a rule keyword with the flow's reply only, never also with the store AI", async () => {
-    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: true, outcome: "COMPLETED", messages: [{ type: "text", text: "六色汗案例整理" }] });
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: true, outcome: "COMPLETED", messages: [{ type: "text", text: SIX_TEXT }] });
     const { POST } = await import("@/app/api/line/webhook/route");
     await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-rule", type: "message", replyToken: "reply-rule",
       source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: "rule", text: "六色汗案例" } }] }));
     expect(replyMessageMock).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(replyMessageMock.mock.calls[0])).toContain("六色汗案例整理");
+    expect(replyMessageMock.mock.calls[0][2]).toEqual([{ type: "text", text: SIX_TEXT }]);
+    for (const link of SIX_LINKS) expect(JSON.stringify(replyMessageMock.mock.calls[0][2])).toContain(JSON.stringify(link).slice(1, -1));
     expect(handleStoreAiLineTextMock).not.toHaveBeenCalled();
   });
 
