@@ -147,7 +147,7 @@ jobs:
         run: npm ci --ignore-scripts --no-audit
 
       - name: Disposable schema (no secrets)
-        run: npx prisma generate && npx prisma db push --skip-generate
+        run: npm run generate:clients && npx prisma db push --skip-generate
 
       - name: Store AI real-model multi-turn cases
         env:
