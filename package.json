@@ -23,7 +23,7 @@
     "postbuild": "node scripts/production-postgres-packaging.mjs --if-production && node scripts/teaching-preview-packaging.mjs --if-preview && node scripts/referral-production-release-review.mjs --read-only",
     "qa:acceptance": "node scripts/qa/shared-acceptance/disposable.mjs",
     "qa:test": "node --test scripts/qa/shared-acceptance/core.test.mjs scripts/qa/shared-acceptance/disposable.test.mjs scripts/qa/shared-acceptance/browser.test.mjs scripts/qa/shared-acceptance/owned-run.test.mjs scripts/qa/shared-acceptance/safe-cli.test.mjs",
-    "qa:test:pg": "node --test scripts/qa/shared-acceptance/runtime.pg.test.mjs"
+    "qa:test:pg": "node --test scripts/qa/shared-acceptance/runtime.pg.test.mjs scripts/qa/shared-acceptance/reminder-diagnosis.pg.test.mjs"
   },
   "prisma": {
     "schema": "prisma",

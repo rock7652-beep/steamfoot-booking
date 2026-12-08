@@ -24,10 +24,10 @@ import type { CronRunStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { dayRange, toLocalDateStr } from "@/lib/date-utils";
 import { COURSE_STORE_RETRY_REASON } from "@/server/reminder-cron-retry";
-import { courseStoreFailuresOf } from "@/server/reminder-cron-evidence";
+import { courseStoreFailuresOf, isReminderRunStuck } from "@/server/reminder-cron-evidence";
 
 /** STARTED 視為「卡住」的門檻（毫秒）— 與 R2-A retry 對齊 */
-export const HEALTH_STUCK_THRESHOLD_MS = 5 * 60 * 1000;
+export { REMINDER_STUCK_THRESHOLD_MS as HEALTH_STUCK_THRESHOLD_MS } from "@/server/reminder-cron-evidence";
 
 const REMINDER_JOB_NAME = "reminders";
 
@@ -110,8 +110,7 @@ export async function checkReminderCronHealth(
         dateTW,
       };
     case "STARTED": {
-      const ageMs = now.getTime() - latest.startedAt.getTime();
-      if (ageMs > HEALTH_STUCK_THRESHOLD_MS) {
+      if (isReminderRunStuck(latest.startedAt, now)) {
         return {
           verdict: { kind: "unhealthy_with_run", reason: "STARTED_STUCK", run },
           dateTW,

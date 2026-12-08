@@ -1,40 +1,9 @@
 import pg from "pg";
 import evidence from "../src/server/reminder-cron-evidence.ts";
 
-const { courseStoreFailuresOf } = evidence;
+const { courseStoreFailuresOf, diagnoseReminderRun } = evidence;
 
 const usage = "npm run ops:diagnose-reminder -- --run-id <CronRunLog.id>";
-
-function diagnose(status, failedCourseStores) {
-  switch (status) {
-    case "PARTIAL":
-      if (failedCourseStores > 0) {
-        return {
-          finding: "COURSE_STORE_FAILED",
-          recommendedAction: "核對同一營業日的備援批次與 Vercel 錯誤紀錄。若備援仍失敗，依錯誤證據修正課程門市批次的失敗點。",
-        };
-      }
-      return {
-        finding: "OTHER_PARTIAL",
-        recommendedAction: "本批次未記錄課程門市整批失敗。查看該次子任務紀錄，再決定是否需要修正。",
-      };
-    case "FAILED":
-      return {
-        finding: "RUN_FAILED_CAUSE_UNKNOWN",
-        recommendedAction: "依開始時間核對 Vercel 錯誤與備援批次紀錄，找出失敗階段後再提出修正。",
-      };
-    case "STARTED":
-      return {
-        finding: "RUN_UNFINISHED",
-        recommendedAction: "核對有無較新的完成紀錄及排程執行時間，再判斷是否卡住。",
-      };
-    case "OK":
-    case "OK_EMPTY":
-      return { finding: "RUN_COMPLETED", recommendedAction: "這筆批次已完成，無需修復。" };
-    default:
-      throw new Error("Unsupported CronRunLog status");
-  }
-}
 
 async function readRun(connectionString, runId) {
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 5000, query_timeout: 5000 });
@@ -94,7 +63,7 @@ async function main(args, connectionString) {
     const { summary, ...evidence } = run;
     const failedCourseStores = courseStoreFailuresOf(summary);
     console.log(JSON.stringify({
-      ...diagnose(run.status, failedCourseStores),
+      ...diagnoseReminderRun(run.status, run.startedAt, failedCourseStores),
       evidence: { source: "CronRunLog", ...evidence, failedCourseStores },
     }, null, 2));
   } catch {
