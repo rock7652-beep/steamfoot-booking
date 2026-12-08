@@ -1,5 +1,11 @@
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
+## 2026-12-08｜自主維運的提醒批次診斷
+
+Codex 依使用者確認新增手動診斷。執行 `npm run ops:diagnose-reminder -- --run-id <CronRunLog.id>`，使用獨立的 `REMINDER_DIAGNOSTIC_READONLY_URL`。需授予 `CronRunLog` 的 `id`、`jobName`、`status`、`startedAt`、`finishedAt`、`bookingsScanned`、`sent`、`skipped`、`failed`、`summary` 讀取權限。工具會拒絕對該表有寫入權限的連線。在唯讀交易中只查指定的提醒批次，輸出共用規則能確認的異常、可查證的欄位與建議處理方向。
+
+基準 main `5d982701`。隔離 PostgreSQL 已核對課程門市失敗、一般 PARTIAL、FAILED、STARTED、完成、批次找不到及寫入身分拒絕。提醒健康和備援測試共 45 項通過。正式唯讀連線尚未配置。下一步由 Codex 將此診斷入口送獨立審查。
+
 ## 2026-12-07：#1714 第二輪 P1 限縮修正
 
 依使用者授權及Claude複審7481814592，只修workflow情境靜默略過、retry無證據誤判通過及Node24前置檢查。更正：run47814046093並未執行五情境，不能引用為遠端通過；舊JSON僅本機歷史。28項Framework合約與ESLint通過；最新main 72138e7a8的本機合成merge tree五情境均符合預期（一般UI 1、補課660、帳務327 PASS；兩個故意缺漏／失敗反例正確exit1）。真實前置失敗後retry仍零測試時exit1，恢復後實跑324項native assertion才exit0；全部DESTROYED。來源／runner與遠端新run證據同步原PR交接留言，不新增管理者設定。範圍／證據界線見[修正文件](qa/framework-review-20261207.md)。下一步由Codex在最新main merge tree驗證並更新原Draft #1714，送Claude針對兩項P1唯讀複核；不合併、不部署。

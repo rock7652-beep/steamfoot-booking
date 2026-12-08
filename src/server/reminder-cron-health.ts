@@ -23,7 +23,8 @@
 import type { CronRunStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { dayRange, toLocalDateStr } from "@/lib/date-utils";
-import { COURSE_STORE_RETRY_REASON, courseStoreFailuresOf } from "@/server/reminder-cron-retry";
+import { COURSE_STORE_RETRY_REASON } from "@/server/reminder-cron-retry";
+import { courseStoreFailuresOf } from "@/server/reminder-cron-evidence";
 
 /** STARTED 視為「卡住」的門檻（毫秒）— 與 R2-A retry 對齊 */
 export const HEALTH_STUCK_THRESHOLD_MS = 5 * 60 * 1000;

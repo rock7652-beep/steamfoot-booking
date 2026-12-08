@@ -28,6 +28,7 @@
 import type { CronRunStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { dayRange, toLocalDateStr } from "@/lib/date-utils";
+import { courseStoreFailuresOf } from "@/server/reminder-cron-evidence";
 
 /** STARTED 視為「卡住」的門檻（毫秒）— 超過此值 retry 接手，避免主 cron 還在跑時誤搶 */
 export const STUCK_THRESHOLD_MS = 5 * 60 * 1000;
@@ -100,14 +101,6 @@ export async function decideReminderRetry(
       throw new Error(`Unhandled CronRunStatus: ${String(_exhaustive)}`);
     }
   }
-}
-
-export function courseStoreFailuresOf(summary: unknown): number {
-  if (!summary || typeof summary !== "object") return 0;
-  const course = (summary as { courseReminders?: unknown }).courseReminders;
-  if (!course || typeof course !== "object") return 0;
-  const failed = (course as { failedStores?: unknown }).failedStores;
-  return typeof failed === "number" && failed > 0 ? failed : 0;
 }
 
 /** 給 route 寫 summary marker 用 — 不導出進 production 路徑，只方便閱讀 */
