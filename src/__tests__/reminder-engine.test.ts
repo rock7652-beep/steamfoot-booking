@@ -193,6 +193,9 @@ const mockPrisma = {
       );
     }),
     create: vi.fn(async ({ data }: { data: Partial<LogRow> }) => {
+      if (data.id && messageLogs.some(row => row.id === data.id)) {
+        throw new MockPrismaError("Unique constraint failed", { code: "P2002" });
+      }
       // 模擬 partial unique：只有成功發送需要防重，FAILED 可重試。
       if (data.ruleId && data.bookingId && data.status === "SENT") {
         const dup = messageLogs.find(
@@ -209,7 +212,7 @@ const mockPrisma = {
         }
       }
       const row: LogRow = {
-        id: `log-${messageLogs.length + 1}`,
+        id: data.id ?? `log-${messageLogs.length + 1}`,
         ruleId: data.ruleId ?? null,
         bookingId: data.bookingId ?? null,
         customerId: data.customerId!,
@@ -225,6 +228,12 @@ const mockPrisma = {
         errorMessage: data.errorMessage ?? null,
       };
       messageLogs.push(row);
+      return row;
+    }),
+    update: vi.fn(async ({ where, data }: { where: { id: string }; data: Partial<LogRow> }) => {
+      const row = messageLogs.find(log => log.id === where.id);
+      if (!row) throw new Error("MessageLog missing");
+      Object.assign(row, data);
       return row;
     }),
     count: vi.fn(async (args: { where?: Record<string, unknown> }) => {
@@ -318,6 +327,8 @@ const pushMessageMock = vi.fn(
     storeId: string,
     lineUserId: string,
     messages: unknown[],
+    _retryKey?: string,
+    _eventCreatedAt?: Date,
   ): Promise<{
     success: boolean;
     error?: string;
@@ -327,6 +338,8 @@ const pushMessageMock = vi.fn(
     void storeId;
     void lineUserId;
     void messages;
+    void _retryKey;
+    void _eventCreatedAt;
     return { success: true };
   },
 );
@@ -334,6 +347,8 @@ const pushSteamButlerMessageMock = vi.fn(
   async (
     lineUserId: string,
     messages: unknown[],
+    _retryKey?: string,
+    _eventCreatedAt?: Date,
   ): Promise<{
     success: boolean;
     error?: string;
@@ -342,6 +357,8 @@ const pushSteamButlerMessageMock = vi.fn(
   }> => {
     void lineUserId;
     void messages;
+    void _retryKey;
+    void _eventCreatedAt;
     return { success: true };
   },
 );
@@ -351,10 +368,8 @@ const probeSteamButlerLineRecipientMock = vi.fn(
   }),
 );
 vi.mock("@/lib/line", () => ({
-  pushMessage: (storeId: string, lineUserId: string, messages: unknown[]) =>
-    pushMessageMock(storeId, lineUserId, messages),
-  pushSteamButlerMessage: (lineUserId: string, messages: unknown[]) =>
-    pushSteamButlerMessageMock(lineUserId, messages),
+  pushMessage: (...args: Parameters<typeof pushMessageMock>) => pushMessageMock(...args),
+  pushSteamButlerMessage: (...args: Parameters<typeof pushSteamButlerMessageMock>) => pushSteamButlerMessageMock(...args),
   probeStoreLineRecipient: vi.fn(async () => ({ status: "COMPATIBLE" })),
   probeSteamButlerLineRecipient: () => probeSteamButlerLineRecipientMock(),
   renderTemplate: (body: string) => body,
@@ -480,6 +495,7 @@ beforeEach(() => {
   mockPrisma.booking.findMany.mockClear();
   mockPrisma.messageLog.findFirst.mockClear();
   mockPrisma.messageLog.create.mockClear();
+  mockPrisma.messageLog.update.mockClear();
   mockPrisma.messageLog.count.mockClear();
   mockPrisma.messageLog.findMany.mockClear();
   mockPrisma.store.findUnique.mockClear();
@@ -574,7 +590,7 @@ describe("runReminders (daily next-day batch)", () => {
     expect(pushMessageMock).toHaveBeenCalledTimes(1);
     expect(pushMessageMock).toHaveBeenCalledWith(STORE_ID, LINE_USER_ID, [
       expect.objectContaining({ type: "flex" }),
-    ]);
+    ], expect.any(String), expect.any(Date));
     expect(JSON.stringify(pushMessageMock.mock.calls[0]?.[2]?.[0])).toContain(
       "請記得準時到店。",
     );
@@ -858,7 +874,7 @@ describe("runReminders (daily next-day batch)", () => {
     expect(pushMessageMock).toHaveBeenCalledTimes(1);
     expect(pushMessageMock).toHaveBeenCalledWith(OTHER_STORE_ID, LINE_USER_ID, [
       expect.objectContaining({ type: "flex" }),
-    ]);
+    ], expect.any(String), expect.any(Date));
     expect(messageLogs).toHaveLength(2);
     expect(messageLogs).toEqual(
       expect.arrayContaining([
@@ -1006,7 +1022,7 @@ describe("runReminders (daily next-day batch)", () => {
     expect(pushMessageMock).not.toHaveBeenCalled();
     expect(pushSteamButlerMessageMock).toHaveBeenCalledWith("U-central-only", [
       expect.objectContaining({ type: "flex" }),
-    ]);
+    ], expect.any(String), expect.any(Date));
     expect(messageLogs[0].lineRoute).toBe("CENTRAL");
   });
 
@@ -1032,7 +1048,7 @@ describe("runReminders (daily next-day batch)", () => {
     expect(pushMessageMock).toHaveBeenCalledTimes(1);
     expect(pushMessageMock).toHaveBeenCalledWith("store-test", "U1234567890", [
       expect.objectContaining({ type: "flex" }),
-    ]);
+    ], expect.any(String), expect.any(Date));
     expect(pushSteamButlerMessageMock).not.toHaveBeenCalled();
     expect(messageLogs[0].lineRoute).toBe("STORE");
   });
@@ -1065,9 +1081,9 @@ describe("runReminders (daily next-day batch)", () => {
     expect(pushSteamButlerMessageMock).toHaveBeenCalledTimes(1);
     expect(pushMessageMock).not.toHaveBeenCalled();
     expect(messageLogs[0]).toMatchObject({
-      status: "FAILED",
+      status: "PENDING",
       lineRoute: "CENTRAL",
-      errorMessage: "LINE central 500",
+      errorMessage: "LINE delivery outcome unknown; automatic resend stopped",
     });
   });
 
@@ -1133,7 +1149,15 @@ describe("runReminders (daily next-day batch)", () => {
     expect(pushSteamButlerMessageMock).toHaveBeenCalledWith(
       "U-central-ready",
       [expect.objectContaining({ type: "flex" })],
+      expect.any(String),
+      expect.any(Date),
     );
+    const keys = [
+      ...pushMessageMock.mock.calls.map(call => call[3]),
+      ...pushSteamButlerMessageMock.mock.calls.map(call => call[2]),
+    ];
+    expect(keys).toHaveLength(3);
+    expect(new Set(keys).size).toBe(3);
     expect(messageLogs[0]).toMatchObject({ status: "SENT", lineRoute: "CENTRAL" });
   });
 
@@ -1200,6 +1224,65 @@ describe("runReminders (daily next-day batch)", () => {
     expect(r2.skipped).toBe(1);
     expect(messageLogs).toHaveLength(1); // 沒新增
     expect(pushMessageMock).toHaveBeenCalledTimes(1); // LINE 沒被打第二次
+  });
+
+  it("主批和備援同時執行時，只有一個批次能發送", async () => {
+    vi.setSystemTime(new Date("2026-05-11T10:00:00Z"));
+    bookings.push(makeBooking({ bookingDate: new Date("2026-05-12T00:00:00Z") }));
+    rules.push(makeRule());
+
+    const { engine } = await loadModules();
+    const runs = await Promise.all([engine.runReminders(), engine.runReminders()]);
+
+    expect(runs.map(run => run.sent).sort()).toEqual([0, 1]);
+    expect(pushMessageMock).toHaveBeenCalledTimes(1);
+    expect(messageLogs).toHaveLength(1);
+    expect(messageLogs[0].status).toBe("SENT");
+  });
+
+  it("LINE 已受理但寫回失敗時，下一批保留 PENDING 並停止重送", async () => {
+    vi.setSystemTime(new Date("2026-05-11T10:00:00Z"));
+    bookings.push(makeBooking({ bookingDate: new Date("2026-05-12T00:00:00Z") }));
+    rules.push(makeRule());
+    mockPrisma.messageLog.update.mockRejectedValueOnce(new Error("write failed"));
+
+    const { engine } = await loadModules();
+    await expect(engine.runReminders()).rejects.toThrow("write failed");
+    expect(messageLogs[0].status).toBe("PENDING");
+
+    const restarted = await engine.runReminders();
+    expect(restarted.skipped).toBe(1);
+    expect(pushMessageMock).toHaveBeenCalledTimes(1);
+    expect(pushSteamButlerMessageMock).not.toHaveBeenCalled();
+  });
+
+  it.each([408, 409, 500, undefined])("受理結果不明（%s）時，停止降級與重送", async (httpStatus) => {
+    vi.setSystemTime(new Date("2026-05-11T10:00:00Z"));
+    bookings.push(makeBooking({ bookingDate: new Date("2026-05-12T00:00:00Z") }));
+    rules.push(makeRule());
+    pushMessageMock.mockResolvedValueOnce({
+      success: false, httpStatus, errorType: "line_api_rejected",
+    });
+
+    const { engine } = await loadModules();
+    expect((await engine.runReminders()).failed).toBe(1);
+    expect((await engine.runReminders()).skipped).toBe(1);
+    expect(messageLogs[0].status).toBe("PENDING");
+    expect(pushMessageMock).toHaveBeenCalledTimes(1);
+    expect(pushSteamButlerMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("確認遭拒後可重試，沿用同一 retry key 並保留失敗紀錄", async () => {
+    vi.setSystemTime(new Date("2026-05-11T10:00:00Z"));
+    bookings.push(makeBooking({ bookingDate: new Date("2026-05-12T00:00:00Z") }));
+    rules.push(makeRule());
+    pushMessageMock.mockResolvedValueOnce({ success: false, httpStatus: 401 });
+
+    const { engine } = await loadModules();
+    expect((await engine.runReminders()).failed).toBe(1);
+    expect((await engine.runReminders()).sent).toBe(1);
+    expect(pushMessageMock.mock.calls[0][3]).toBe(pushMessageMock.mock.calls[1][3]);
+    expect(messageLogs.map(log => log.status)).toEqual(["FAILED", "SENT"]);
   });
 
   it("已有 FAILED 結果時會重試 LINE 發送", async () => {
@@ -1349,7 +1432,7 @@ describe("runReminders (daily next-day batch)", () => {
       }),
     );
     rules.push(makeRule());
-    pushMessageMock.mockResolvedValueOnce({ success: false, error: "LINE 401" });
+    pushMessageMock.mockResolvedValueOnce({ success: false, error: "LINE 401", httpStatus: 401 });
 
     const { engine } = await loadModules();
     const result = await engine.runReminders();

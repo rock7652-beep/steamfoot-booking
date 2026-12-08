@@ -14,6 +14,7 @@ import { loadSelectedBookingServices, selectedBookingServiceName } from "@/serve
  * 顧客體驗：每天台灣時間 18:00 收到「明天的預約提醒」。
  */
 
+import { createHash, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import {nextDayReminderForDate} from '@/lib/next-day-reminder-time';
 import { prisma } from "@/lib/db";
@@ -21,8 +22,10 @@ import {
   pushMessage,
   pushSteamButlerMessage,
   renderTemplate,
+  type LinePushResult,
   type TemplateVariables,
 } from "@/lib/line";
+import { LINE_TOKEN_NOT_CONFIGURED_ERROR } from "@/lib/line-config";
 import { getShopConfig } from "@/lib/shop-config";
 import { getCustomerFacingStoreName } from "@/lib/customer-facing-store-name";
 import {
@@ -61,6 +64,14 @@ import {
   buildTrialBookingReminderTextFallback,
   canFallbackToTextReminder,
 } from "@/server/services/trial-booking-reminder-line-message";
+
+function isDefiniteReminderRejection(result: LinePushResult): boolean {
+  const status = result.httpStatus;
+  return result.errorType === "preview_blocked" ||
+    result.errorType === "delivery_paused" ||
+    result.error === LINE_TOKEN_NOT_CONFIGURED_ERROR ||
+    (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 409);
+}
 
 const DEFAULT_TEMPLATE = `{{customerName}} 您好！
 
@@ -609,72 +620,88 @@ export async function runReminders(): Promise<SendResult> {
       const textMessages = isLineTrialBooking
         ? buildTrialBookingReminderTextFallback(card, bookingLink)
         : [{ type: "text" as const, text: renderedBody }];
-      let actualRoute = route.channel;
-      let sendResult = route.channel === "STORE"
-        ? await pushMessage(bookingStoreId, route.recipientLineUserId, flexMessages, undefined, triggerAt)
-        : await pushSteamButlerMessage(route.recipientLineUserId, flexMessages, undefined, triggerAt);
-      if (canFallbackToTextReminder(sendResult)) {
-        sendResult = route.channel === "STORE"
-          ? await pushMessage(bookingStoreId, route.recipientLineUserId, textMessages, undefined, triggerAt)
-          : await pushSteamButlerMessage(route.recipientLineUserId, textMessages, undefined, triggerAt);
-      }
-      if (
-        route.channel === "STORE" &&
-        !sendResult.success &&
-        sendResult.httpStatus === 400
-      ) {
-        const fallbackRoute = await resolveVerifiedCentralReminderLineRoute(recipient);
-        if (fallbackRoute.status === "READY") {
-          sendResult = await pushSteamButlerMessage(fallbackRoute.recipientLineUserId, flexMessages, undefined, triggerAt);
-          if (canFallbackToTextReminder(sendResult)) {
-            sendResult = await pushSteamButlerMessage(fallbackRoute.recipientLineUserId, textMessages, undefined, triggerAt);
-          }
-          actualRoute = "CENTRAL";
-        } else {
-          sendResult = {
-            ...sendResult,
-            error: [sendResult.error, fallbackRoute.reason]
-              .filter(Boolean)
-              .join("; "),
-          };
-        }
-      }
-
-      // 寫入 MessageLog（unique 索引為 race condition 保險）
+      const claimId = "line-reminder-" + createHash("sha256")
+        .update(JSON.stringify([bookingStoreId, rule.id, booking.id, triggerAt.toISOString()]))
+        .digest("hex");
+      const pending = {
+        lineRoute: route.channel,
+        status: "PENDING" as const,
+        renderedBody,
+        errorMessage: null,
+      };
       try {
         await prisma.messageLog.create({
           data: {
+            ...pending,
+            id: claimId,
             ruleId: rule.id,
             templateId: rule.templateId,
             customerId: customer.id,
             bookingId: booking.id,
             triggerAt,
             channel: "LINE",
-            lineRoute: actualRoute,
-            status: sendResult.success ? "SENT" : "FAILED",
-            renderedBody,
-            errorMessage: sendResult.error ?? null,
-            sentAt: sendResult.success ? new Date() : null,
             storeId: bookingStoreId,
           },
+          select: { id: true },
         });
-      } catch (err) {
-        if (
-          err instanceof Prisma.PrismaClientKnownRequestError &&
-          err.code === "P2002"
-        ) {
-          result.skipped++;
-          result.details.push({
-            customerId: customer.id,
-            bookingId: booking.id,
-            ruleName: rule.name,
-            status: "SKIPPED",
-            error: "Concurrent duplicate (unique constraint)",
-          });
-          continue;
-        }
-        throw err;
+      } catch (error) {
+        if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
+        // The claim primary key protects PENDING rows as well as SENT rows.
+        result.skipped++;
+        result.details.push({
+          customerId: customer.id,
+          bookingId: booking.id,
+          ruleName: rule.name,
+          status: "SKIPPED",
+          error: "LINE reminder already claimed",
+        });
+        continue;
       }
+
+      const send = (channel: "STORE" | "CENTRAL", lineUserId: string, format: "flex" | "text") => {
+        const hash = createHash("sha256").update(JSON.stringify([claimId, channel, format])).digest("hex");
+        const retryKey = `${hash.slice(0, 8)}-${hash.slice(8, 12)}-4${hash.slice(13, 16)}-a${hash.slice(17, 20)}-${hash.slice(20, 32)}`;
+        const messages = format === "flex" ? flexMessages : textMessages;
+        return channel === "STORE"
+          ? pushMessage(bookingStoreId, lineUserId, messages, retryKey, triggerAt)
+          : pushSteamButlerMessage(lineUserId, messages, retryKey, triggerAt);
+      };
+
+      let actualRoute = route.channel;
+      let sendResult = await send(route.channel, route.recipientLineUserId, "flex");
+      if (isDefiniteReminderRejection(sendResult) && canFallbackToTextReminder(sendResult)) {
+        sendResult = await send(route.channel, route.recipientLineUserId, "text");
+      }
+      if (route.channel === "STORE" && !sendResult.success && sendResult.httpStatus === 400) {
+        const fallbackRoute = await resolveVerifiedCentralReminderLineRoute(recipient);
+        if (fallbackRoute.status === "READY") {
+          actualRoute = "CENTRAL";
+          await prisma.messageLog.update({ where: { id: claimId }, data: { lineRoute: actualRoute } });
+          sendResult = await send(actualRoute, fallbackRoute.recipientLineUserId, "flex");
+          if (isDefiniteReminderRejection(sendResult) && canFallbackToTextReminder(sendResult)) {
+            sendResult = await send(actualRoute, fallbackRoute.recipientLineUserId, "text");
+          }
+        } else {
+          sendResult = {
+            ...sendResult,
+            error: [sendResult.error, fallbackRoute.reason].filter(Boolean).join("; "),
+          };
+        }
+      }
+
+      const unknown = !sendResult.success && !isDefiniteReminderRejection(sendResult);
+      await prisma.messageLog.update({
+        where: { id: claimId },
+        data: {
+          lineRoute: actualRoute,
+          status: sendResult.success ? "SENT" : unknown ? "PENDING" : "FAILED",
+          // Release the claim only on a confirmed rejection. Keep each failed
+          // attempt for the existing repeat-failure / rebind checks.
+          ...(!sendResult.success && !unknown ? { id: randomUUID() } : {}),
+          errorMessage: unknown ? "LINE delivery outcome unknown; automatic resend stopped" : sendResult.error ?? null,
+          sentAt: sendResult.success ? new Date() : null,
+        },
+      });
 
       if (sendResult.success) {
         result.sent++;
