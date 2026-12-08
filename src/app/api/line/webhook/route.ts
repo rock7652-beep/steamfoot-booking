@@ -46,6 +46,7 @@ import { handleSessionBalanceLineResponse } from "@/server/services/session-bala
 import { createTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
 import { ZHUBEI_EXPERIENCE_BOOKING_URL } from "@/lib/booking-links";
 import { handleBrandAiText } from "@/server/services/brand-ai-reply";
+import { BRAND_PLAN_COMMAND, isBrandRuleText } from "@/lib/line-reply-decision";
 
 export const dynamic = "force-dynamic";
 
@@ -170,9 +171,10 @@ async function handleSteamButlerEvent(event: LineWebhookEvent) {
   const text = event.message.text ?? "";
   logBrandLineEvent("brand_line_text_received", { textLength: text.length });
 
-  if (text !== "找到適合方案") {
+  if (text !== BRAND_PLAN_COMMAND) {
     logBrandLineEvent("brand_line_command_ignored");
-    if (text !== "我想了解適合我的方案") {
+    // Shared LINE reply decision: the brand AI answers only what no brand rule takes.
+    if (!isBrandRuleText(text)) {
       await handleBrandAiText({
         webhookEventId: event.webhookEventId,
         userId: event.source?.userId,
@@ -569,9 +571,11 @@ async function handleTextMessage(
           channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()),
             ...(quotedMessageId ? { quotedMessageId } : {}) } });
         if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
-        // The flow handed this message over but the AI did not answer (error, a race with a gate; a limit replies itself):
-        // the flow's own reply is sent instead, so the customer is never left without a response.
-        if (result?.outcome === "DEFERRED_TO_AI" && (outcome === "NOT_SERVING" || outcome === "ERROR")
+        // The flow handed this message over but the AI did not take it (a gate changed, or an error before the model was
+        // asked): the flow's own reply is sent instead, so the customer is never left without a response. Once the model
+        // was asked (a tool may have run) or a reply was attempted, nothing more is sent: no second reply, no repeated work.
+        // A limit replies itself; a person who took over owns the conversation.
+        if (result?.outcome === "DEFERRED_TO_AI" && (outcome === "NOT_SERVING" || outcome === "FAILED_BEFORE_ANSWER")
           && result.fallbackMessages?.length) {
           await replyDigitalButlerMessages(storeId, replyToken, { ...result, handled: true, messages: result.fallbackMessages }, lineUserId);
         }
