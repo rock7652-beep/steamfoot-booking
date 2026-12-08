@@ -18,7 +18,7 @@ const { installDigitalManagerNoticeTable } = await import("./helpers/digital-man
 const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
 const { getCurrentUser } = await import("@/lib/session");
 const { defaultAiButlerSettings, aiButlerCapabilitiesColumn } = await import("@/lib/ai-butler-settings");
-const { addTaiwanDuration, toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
+const { addTaiwanDuration, toLocalDateStr, parseTaiwanDateToDbDate, parseTaipeiDateTime } = await import("@/lib/date-utils");
 
 const STORE = "ai-booking-store";
 const env = { BRAND_AI_ENABLED: "1", OPENAI_API_KEY: "synthetic" };
@@ -572,19 +572,28 @@ const realSay = (session: { turn: number }) => (message: string, recent: RealTur
 const realInspect = async () => {
   const booking = await prisma.booking.findUniqueOrThrow({ where: { id: "bk-now" } });
   return { slot: { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime }, count: booking.customerRescheduleCount,
-    audits: await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } }), managerNotices: notices.length };
+    audits: await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } }), managerNotices: notices.length,
+    modelTurns: await prisma.storeAiTrialLog.findMany({ where: { storeId: STORE }, orderBy: { createdAt: "asc" },
+      select: { outcome: true, diagnostics: true } }) };
 };
 const realConversationHere = (name: string, messages: string[]) =>
   realConversation({ module: "steamfoot", name, messages, say: realSay({ turn: 0 }), inspect: realInspect });
 
 describeRealModel("steamfoot reschedule within the 12-hour cutoff", enabled, () => {
   it("real model: authorized store, a within-12h booking moved a few hours later in two turns", async () => {
-    for (let run = 1; run <= realModelRuns; run++) {
-      const original = await seedWithinCutoff(true);
-      const target = taipeiSlot(7);
-      const r = await realConversationHere(`same-day-${run}`, [`我 ${original.date} ${original.time} 的預約，可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
-      expect(r.slot).toEqual(target);
-      expect(r).toMatchObject({ count: 1, audits: 1, managerNotices: 0 });
+    // Fix only Date so real network timeouts and provider deadlines still advance.
+    vi.setSystemTime(parseTaipeiDateTime(toLocalDateStr(), "09:00")!);
+    try {
+      for (let run = 1; run <= realModelRuns; run++) {
+        const original = await seedWithinCutoff(true);
+        const target = taipeiSlot(7);
+        expect(target.date).toBe(original.date);
+        const r = await realConversationHere(`same-day-${run}`, [`我 ${original.date} ${original.time} 的預約，可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
+        expect(r.slot).toEqual(target);
+        expect(r).toMatchObject({ count: 1, audits: 1, managerNotices: 0 });
+      }
+    } finally {
+      vi.useRealTimers();
     }
   }, 600_000);
 
@@ -608,7 +617,7 @@ describeRealModel("steamfoot reschedule within the 12-hour cutoff", enabled, () 
     }
   }, 600_000);
 
-  it("real model: already rescheduled once, or the new slot is full: the booking stays", async () => {
+  it("real model: already rescheduled once, the booking stays", async () => {
     for (let run = 1; run <= realModelRuns; run++) {
       const original = await seedWithinCutoff(true);
       await prisma.booking.update({ where: { id: "bk-now" }, data: { customerRescheduleCount: 1 } });
@@ -616,7 +625,11 @@ describeRealModel("steamfoot reschedule within the 12-hour cutoff", enabled, () 
       const again = await realConversationHere(`already-moved-${run}`, [`我 ${original.date} ${original.time} 的預約可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
       expect(again).toMatchObject({ slot: original, audits: 0 });
       expect(again.managerNotices).toBeGreaterThanOrEqual(1);
+    }
+  }, 600_000);
 
+  it("real model: the new slot is full, the booking stays", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
       const kept = await seedWithinCutoff(true);
       const full = taipeiSlot(7);
       await prisma.booking.create({ data: { id: "bk-other", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(full.date),

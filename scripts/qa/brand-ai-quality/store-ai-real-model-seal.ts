@@ -11,14 +11,18 @@ const sha = process.env.AI_QUALITY_CANDIDATE_SHA ?? "";
 try {
   if (!input || !output || !recipient || !/^[0-9a-f]{40}$/.test(sha)) throw Error("SEAL_INPUT_MISSING");
   const rows = existsSync(input) ? readFileSync(input, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const budgetPath = `${input}.budget.json`;
+  const budget = existsSync(budgetPath) ? JSON.parse(readFileSync(budgetPath, "utf8")) : null;
   const context = `rock7652-beep/steamfoot-booking:store-ai-real-model:${sha}`;
   mkdirSync(dirname(output), { recursive: true, mode: 0o700 });
-  writeFileSync(output, sealReview({ sha, conversations: rows }, recipient, context), { mode: 0o600 });
+  writeFileSync(output, sealReview({ sha, conversations: rows, budget }, recipient, context), { mode: 0o600 });
   rmSync(input, { force: true });
+  rmSync(budgetPath, { force: true });
   const byModule: Record<string, number> = {};
   for (const row of rows) byModule[row.module] = (byModule[row.module] ?? 0) + 1;
-  console.log(JSON.stringify({ mode: "store-ai-real-model-seal", sha, context, conversations: rows.length, byModule,
+  console.log(JSON.stringify({ mode: "store-ai-real-model-seal", sha, context, conversations: rows.length, byModule, budget,
     erroredTurns: rows.reduce((n, row) => n + (row.outcomes as string[]).filter((o) => o === "ERROR").length, 0) }));
+  if (!rows.length || !budget?.calls) throw Error("NO_REALMODEL_EVIDENCE");
 } catch (error) {
   console.error(JSON.stringify({ mode: "store-ai-real-model-seal", error: error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "SEAL_FAILED" }));
   process.exitCode = 1;

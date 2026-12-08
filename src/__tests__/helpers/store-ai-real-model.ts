@@ -5,28 +5,61 @@
 // the protected evaluation Environment), so normal CI and Automated QA carry no pending cases. Every case title starts
 // with "real model:" so one `vitest -t "real model"` run picks up every module's cases.
 //
-// Guards, checked before every model request: a call cap and a cost cap from the release evaluation's worst-case
-// price per call. The verdict is read from the store's records (never from the reply wording); the conversation goes
+// Guards, checked before every model request: a call cap and a conservative reservation for the actual request.
+// The verdict is read from the store's records (never from the reply wording); the conversation goes
 // to a JSONL report that the workflow seals to the reviewer's key, as the release evaluation does.
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { describe, expect } from "vitest";
-import { worstCaseMicrosPerCall } from "../../../scripts/qa/brand-ai-quality/release-run";
+import { BRAND_AI_PRICES, CACHE_WRITE_RATE } from "@/server/services/brand-ai-pricing";
 
 const env = process.env;
 export const realModelRequested = env.STORE_AI_REALMODEL_TESTS === "1" && !!env.OPENAI_API_KEY;
 
 const MODEL = env.BRAND_AI_MODEL || "gpt-6-luna";
-const REASONING = env.BRAND_AI_REASONING || "low";
-const callCap = (() => {
-  const calls = Math.min(Number(env.STORE_AI_REALMODEL_MAX_CALLS) || 60, 120);
-  const maxUsd = Number(env.STORE_AI_REALMODEL_MAX_USD) || 1;
-  return Math.max(0, Math.min(calls, Math.floor((maxUsd * 1_000_000) / worstCaseMicrosPerCall(MODEL, REASONING))));
-})();
-let calls = 0;
+const budgetPath = env.STORE_AI_REALMODEL_REPORT ? `${env.STORE_AI_REALMODEL_REPORT}.budget.json` : "";
+const emptyBudget = { calls: 0, reservedMicros: 0, callCapBlocks: 0, costCapBlocks: 0 };
 
-/** The real transport behind the caps (shared by every module in one run). */
+function readBudget(): typeof emptyBudget {
+  if (!budgetPath) throw Error("REALMODEL_BUDGET_PATH_MISSING");
+  return existsSync(budgetPath) ? JSON.parse(readFileSync(budgetPath, "utf8")) : { ...emptyBudget };
+}
+
+function writeBudget(budget: typeof emptyBudget) {
+  writeFileSync(`${budgetPath}.tmp`, JSON.stringify(budget), { mode: 0o600 });
+  renameSync(`${budgetPath}.tmp`, budgetPath);
+}
+
+/** Bound input tokens by the full UTF-8 body and price them at the highest cache-write rate. */
+export function reserveRealModelRequest(body: unknown, model: string) {
+  if (typeof body !== "string") throw Error("REALMODEL_REQUEST_INVALID");
+  const payload = JSON.parse(body);
+  const price = BRAND_AI_PRICES[model];
+  if (!price || payload?.model !== model || !Number.isSafeInteger(payload.max_output_tokens) || payload.max_output_tokens <= 0)
+    throw Error("REALMODEL_REQUEST_INVALID");
+  return Math.ceil(Buffer.byteLength(body) * price.input * CACHE_WRITE_RATE.ttl12h + payload.max_output_tokens * price.output);
+}
+
+/** The workflow runs files sequentially. The ledger spans Vitest's isolated file workers. */
 export const realModelTransport: typeof fetch = async (input, init) => {
-  if (++calls > callCap) throw Error("REALMODEL_CALL_CAP");
+  const callCap = Number(env.STORE_AI_REALMODEL_MAX_CALLS ?? 80);
+  const costCap = Math.floor(Number(env.STORE_AI_REALMODEL_MAX_USD ?? "0.15") * 1_000_000);
+  if (!Number.isSafeInteger(callCap) || callCap < 1 || callCap > 80 || !Number.isSafeInteger(costCap) || costCap < 1)
+    throw Error("REALMODEL_BUDGET_INVALID");
+  const reserved = reserveRealModelRequest(init?.body, MODEL);
+  const budget = readBudget();
+  if (budget.calls >= callCap) {
+    budget.callCapBlocks++;
+    writeBudget(budget);
+    throw Error("REALMODEL_CALL_CAP");
+  }
+  if (budget.reservedMicros + reserved > costCap) {
+    budget.costCapBlocks++;
+    writeBudget(budget);
+    throw Error("REALMODEL_COST_CAP");
+  }
+  budget.calls++;
+  budget.reservedMicros += reserved;
+  writeBudget(budget);
   return fetch(input, init);
 };
 
@@ -53,6 +86,7 @@ export async function realConversation<R extends Record<string, unknown>>(input:
   say: (message: string, recent: RealTurn[]) => Promise<TurnResult>;
   inspect: () => Promise<R>;
 }): Promise<R & { outcomes: string[] }> {
+  const before = readBudget();
   const recent: RealTurn[] = [];
   const outcomes: string[] = [];
   for (const message of input.messages) {
@@ -61,8 +95,16 @@ export async function realConversation<R extends Record<string, unknown>>(input:
     recent.push({ speaker: "user", text: message }, { speaker: "assistant", text: r.text });
   }
   const records = await input.inspect();
+  const after = readBudget();
+  const budget = {
+    calls: after.calls - before.calls,
+    reservedMicros: after.reservedMicros - before.reservedMicros,
+    callCapBlocks: after.callCapBlocks - before.callCapBlocks,
+    costCapBlocks: after.costCapBlocks - before.costCapBlocks,
+  };
   if (env.STORE_AI_REALMODEL_REPORT)
-    appendFileSync(env.STORE_AI_REALMODEL_REPORT, `${JSON.stringify({ module: input.module, name: input.name, model: MODEL, outcomes, turns: recent, records })}\n`, { mode: 0o600 });
+    appendFileSync(env.STORE_AI_REALMODEL_REPORT, `${JSON.stringify({ module: input.module, name: input.name, model: MODEL, outcomes, turns: recent, records, budget })}\n`, { mode: 0o600 });
+  expect(budget).toMatchObject({ callCapBlocks: 0, costCapBlocks: 0 });
   expect(outcomes).not.toContain("ERROR");
   return { ...records, outcomes };
 }

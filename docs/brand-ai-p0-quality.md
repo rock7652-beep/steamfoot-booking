@@ -2521,15 +2521,15 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - **Preview 白名單（e985526）**：比照 #1717 加入 `consultation-preview-scope.mjs`、`sports-shared-card-preview-scope.mjs`、`teaching-preview-packaging.mjs`，使用既有隔離測試資料庫；新增 `ai-reschedule-preview-scope.test.ts`，Preview 範圍測試 62 檔 1,022 項通過。Vercel Preview 已建置成功（穩定別名 `steamfoot-booking-git-claude-ai-21a260-rock7652-2111s-projects.vercel.app`），但受 Vercel 部署保護（SSO）導向登入；**Hosted RWD／功能驗收 BLOCKED**，需使用者提供該別名的暫時分享連結（比照 `docs/qa/shared-item-login-release-20261028.md`，TTL 3600）。取得後：於隔離庫店家 `ai-preview-steamfoot` 建暫時 OWNER 與 AI 資格／設定（僅隔離庫），以 Playwright 截桌機 1440、iPad 1024／768、手機 390 的「設定 → AI 數位管家」，驗「開始前 12 小時內協助改期」縮排於「協助預約改期」下、上層關閉時停用並提示，最後刪除暫時帳號。
 - **真實模型多輪：已納入既有 `ai-release-eval.yml`（f993aae）**，新 job `store-ai-real-model`：
   - 與 release-eval 同一受保護 Environment `steamfoot-ai-quality`（每次仍須核准）、同一 Secret 與 `AI_QUALITY_STOP` 停止開關；Secret 只出現在模型步驟；資料庫為 job 內拋棄式合成 PostgreSQL（無正式／預覽專案）。
-  - 呼叫上限沿用 `max_calls`（共用 helper 硬上限 120）＋成本上限 `max_usd`（以發布評估的單次最壞成本換算）；對話以既有 `sealReview` 加密成 artifact，公開記錄只有計數。
+  - 呼叫上限沿用 `max_calls`（最多 80）與本次成本上限 US$0.15。每次發送前以請求 UTF-8 位元組數、最高快取寫入單價及請求的輸出 token 上限保守預留費用。循序執行的測試檔共用 runner 私有帳本，攔截次數獨立記錄。對話與帳本以既有 `sealReview` 加密成 artifact，公開紀錄只列計數與費用預留。
   - 合約測試 `store-ai-real-model-workflow.test.ts` 鎖住上述條件。
 - **四模組共用機制**：`src/__tests__/helpers/store-ai-real-model.ts`。運動舞蹈／音樂／美業日後只需在各自 `store-ai-*.pg.test.ts` 內，以 `describeRealModel("<模組> …", enabled, () => …)` 包住、以 `realConversation({ module, name, messages, say, inspect })` 跑多輪，`say` 用 `runStoreAiTrial`＋`realModelEnv()`＋`realModelTransport`，`inspect` 回傳該模組的權威紀錄；判定只看紀錄，不看回覆文字。案例只在明確啟用時註冊，不影響一般 CI／QA（QA 對 pending 為 fail-closed）。job 以 `store-ai-*.pg.test.ts -t "real model"` 自動涵蓋新增案例，不需改 workflow。
 - **驗證（f993aae）**：單元 1,936 檔／18,594 項通過；CI 同指令 PG 11 檔 226/226；tsc、ESLint 通過。
-- **真實模型結果：BLOCKED（未執行，不計 PASS）**。執行方式（使用者或 Codex，任一即可）：
+- **真實模型結果仍未達門檻**。[Run 48039374190](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48039374190) 兩項通過、兩項失敗。短距離改期的時段跨午夜，額滿子情境則因前一斷言失敗未執行。調整後同日案例固定台灣時間 09:00，已改期及額滿各自執行，費控攔截獨立記錄。待新 Run 驗證。執行方式（使用者或 Codex，任一即可）：
   1. 本機產生審查金鑰：`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out review.key && openssl pkey -in review.key -pubout -out review.pub`（私鑰不外傳）。
   2. GitHub Actions → CI → Run workflow，分支 `claude/ai-rescheduling-optimization-ysf4tx`：`ai_quality=true`、`quality_mode=release`、`review_public_key=<review.pub 內容>`（`release_model`、`release_max_usd` 可用預設）。
   3. 於該次執行核准 Environment `steamfoot-ai-quality`（release-eval 與 store-ai-real-model 兩個 job）。
-  4. 判讀：`store-ai-real-model` job 綠燈＝4 案權威紀錄判定通過；下載 artifact `store-ai-real-model-<run_id>` 以 `review.key` 依既有 review-envelope 流程解密，人工審閱回覆語氣。紅燈時看失敗案例名稱，不重跑到綠。
+  4. 判讀：核對同日、後天、未授權、已改期一次、額滿五組權威紀錄，並下載 artifact `store-ai-real-model-<run_id>` 以 `review.key` 依既有 review-envelope 流程解密，人工審閱對話、工具及費控紀錄。紅燈時查明失敗原因後才決定續驗。
 
 ### 待使用者決策／授權
 1. Vercel 暫時分享連結（上列別名），供 Hosted RWD／功能驗收。
