@@ -67,7 +67,7 @@ import {
 
 function isDefiniteReminderRejection(result: LinePushResult): boolean {
   const status = result.httpStatus;
-  return result.errorType === "preview_blocked" ||
+  return result.deliveryAttempted === false || result.errorType === "preview_blocked" ||
     result.errorType === "delivery_paused" ||
     result.error === LINE_TOKEN_NOT_CONFIGURED_ERROR ||
     (status !== undefined && status >= 400 && status < 500 && status !== 408 && status !== 409);

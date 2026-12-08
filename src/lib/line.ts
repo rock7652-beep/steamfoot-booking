@@ -49,6 +49,8 @@ export type LinePushResult = {
   success: boolean;
   error?: string;
   httpStatus?: number;
+  // Present only when the message push was stopped before dispatch.
+  deliveryAttempted?: false;
   errorType?: "line_api_rejected" | "preview_blocked" | "delivery_paused";
 };
 
@@ -130,7 +132,14 @@ export async function pushMessage(
   if(!isLineDeliveryEventCurrent(eventCreatedAt))return {success:false,error:'停發期間的舊通知不補發',errorType:'delivery_paused'};
   if (getConfiguredStoreLine(storeId)) {
     if (isPreviewExternalIntegrationBlocked() && !allowsPreviewLinePush(storeId,lineUserId,retryKey)) return { success: false, error: "隔離預覽未授權外發", errorType: "preview_blocked" };
-    if (!(await configuredStoreBotMatches(storeId))) return { success: false, error: "本店官方 LINE 設定不匹配或無法確認", errorType: "line_api_rejected" };
+    if (!(await configuredStoreBotMatches(storeId))) {
+      return {
+        success: false,
+        error: "本店官方 LINE 設定不匹配或無法確認",
+        errorType: "line_api_rejected",
+        deliveryAttempted: false,
+      };
+    }
   }
   return pushMessageWithAccessToken(
     getLineAccessTokenForStore(storeId),

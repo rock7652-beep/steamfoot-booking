@@ -333,6 +333,7 @@ const pushMessageMock = vi.fn(
     success: boolean;
     error?: string;
     httpStatus?: number;
+    deliveryAttempted?: false;
     errorType?: "line_api_rejected";
   }> => {
     void storeId;
@@ -1272,14 +1273,20 @@ describe("runReminders (daily next-day batch)", () => {
     expect(pushSteamButlerMessageMock).not.toHaveBeenCalled();
   });
 
-  it("確認遭拒後可重試，沿用同一 retry key 並保留失敗紀錄", async () => {
+  it.each([
+    { success: false, httpStatus: 401 },
+    { success: false, deliveryAttempted: false as const, errorType: "line_api_rejected" as const },
+  ])("確認未送出後可重試，沿用同一 retry key 並保留失敗紀錄 (%j)", async (rejected) => {
     vi.setSystemTime(new Date("2026-05-11T10:00:00Z"));
     bookings.push(makeBooking({ bookingDate: new Date("2026-05-12T00:00:00Z") }));
     rules.push(makeRule());
-    pushMessageMock.mockResolvedValueOnce({ success: false, httpStatus: 401 });
+    pushMessageMock.mockResolvedValueOnce(rejected);
 
     const { engine } = await loadModules();
     expect((await engine.runReminders()).failed).toBe(1);
+    expect(messageLogs.map(log => log.status)).toEqual(["FAILED"]);
+    expect(pushMessageMock).toHaveBeenCalledTimes(1);
+    expect(pushSteamButlerMessageMock).not.toHaveBeenCalled();
     expect((await engine.runReminders()).sent).toBe(1);
     expect(pushMessageMock.mock.calls[0][3]).toBe(pushMessageMock.mock.calls[1][3]);
     expect(messageLogs.map(log => log.status)).toEqual(["FAILED", "SENT"]);
