@@ -20,6 +20,7 @@ import {
   canonicalizeBookingSlotTime,
 } from "@/server/services/booking-slot-lock";
 import { revalidateBookingMutation } from "@/lib/booking-route-mutation";
+import { storeAuthorizedReschedule } from "@/lib/verified-channel-customer";
 
 const CUSTOMER_RESCHEDULABLE_TYPES = ["PACKAGE_SESSION", "SINGLE", "FIRST_TRIAL"] as const;
 
@@ -69,6 +70,26 @@ function isValidRescheduleDate(date: string): boolean {
 function outsideCutoff(date: string, slotTime: string, now: Date): boolean {
   const value = startsAt(date, slotTime);
   return value !== null && value.getTime() - now.getTime() >= STEAM_CUSTOMER_SELF_SERVICE_HOURS * 3_600_000;
+}
+
+/**
+ * The cutoff rule for this change. The customer's own rule: the original booking starts at least the self-service hours
+ * from now. Under the store's authorization for the AI digital butler (a server-only scope, never a client argument),
+ * an original inside the cutoff may move when it has not started yet and the new slot is inside the cutoff too, so the
+ * move never turns a late change into a free cancellation. Every other rule (one change, entitlement, capacity, booking
+ * lead time, duty, horizon) is unchanged.
+ */
+function cutoffAllows(
+  booking: { id: string; storeId: string; customerId: string },
+  original: { date: string; slotTime: string },
+  target: { date: string; slotTime: string } | null,
+  now: Date,
+): boolean {
+  if (outsideCutoff(original.date, original.slotTime, now)) return true;
+  if (!storeAuthorizedReschedule(booking)) return false;
+  const start = startsAt(original.date, original.slotTime);
+  if (!start || start.getTime() <= now.getTime()) return false;
+  return target === null || !outsideCutoff(target.date, target.slotTime, now);
 }
 
 async function loadAuthorizedBooking(bookingId: string): Promise<AuthorizedBooking | null> {
@@ -130,7 +151,7 @@ function bookingCanReschedule(booking: AuthorizedBooking, now: Date): boolean {
   return (
     PENDING_STATUSES.includes(booking.bookingStatus as (typeof PENDING_STATUSES)[number]) &&
     booking.customerRescheduleCount < CUSTOMER_RESCHEDULE_LIMIT &&
-    outsideCutoff(booking.bookingDate.toISOString().slice(0, 10), booking.slotTime, now)
+    cutoffAllows(booking, { date: booking.bookingDate.toISOString().slice(0, 10), slotTime: booking.slotTime }, null, now)
   );
 }
 
@@ -286,10 +307,12 @@ export async function getCustomerBookingRescheduleSlots(
     : candidateSlots;
   if (staffedSlots.length === 0) return empty("no_duty");
 
+  const original = { date: booking.bookingDate.toISOString().slice(0, 10), slotTime: booking.slotTime };
   const slots = staffedSlots
     .filter((slot) => {
       const canonical = canonicalizeBookingSlotTime(slot.startTime);
-      return slot.capacity - (used.get(canonical) ?? 0) >= booking.people;
+      return slot.capacity - (used.get(canonical) ?? 0) >= booking.people
+        && cutoffAllows(booking, original, { date, slotTime: canonical }, now);
     })
     .map((slot) => canonicalizeBookingSlotTime(slot.startTime));
   const leadMinutes = await readSteamBookingLeadMinutes(booking.storeId);
@@ -317,6 +340,7 @@ export async function rescheduleCustomerBooking(
     !bookingCanReschedule(booking, now) ||
     !isValidRescheduleDate(date) ||
     date < toLocalDateStr(now) ||
+    !cutoffAllows(booking, { date: booking.bookingDate.toISOString().slice(0, 10), slotTime: booking.slotTime }, { date, slotTime }, now) ||
     !entitlementCoversDate(booking, date) ||
     !(await storeBookingHorizonAllows(booking.storeId, date)) ||
     (date === booking.bookingDate.toISOString().slice(0, 10) && sameSlotTime(slotTime, booking.slotTime)) ||
@@ -380,7 +404,7 @@ export async function rescheduleCustomerBooking(
         !sameSlotTime(current.slotTime, booking.slotTime) ||
         !entitlementCoversDate(current, date) ||
         (date === current.bookingDate.toISOString().slice(0, 10) && sameSlotTime(slotTime, current.slotTime)) ||
-        !outsideCutoff(current.bookingDate.toISOString().slice(0, 10), current.slotTime, now)
+        !cutoffAllows(booking, { date: current.bookingDate.toISOString().slice(0, 10), slotTime: current.slotTime }, { date, slotTime }, now)
       ) return "unavailable";
       const config = await tx.shopConfig.findUnique({
         where: { storeId: booking.storeId },

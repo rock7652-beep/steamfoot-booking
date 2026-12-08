@@ -12,7 +12,8 @@ import {
   AI_BUTLER_CAPABILITIES, AI_BUTLER_DEFAULT_NAME, type AiButlerCapability, type AiButlerSettings,
 } from "@/lib/ai-butler-settings";
 
-export const STORE_AI_ACTIONS = ["none", ...AI_BUTLER_CAPABILITIES.map((c) => c.key), "human"] as const;
+// The within-cutoff reschedule consent is a condition of reschedule_booking, not an action of its own.
+export const STORE_AI_ACTIONS = ["none", ...AI_BUTLER_CAPABILITIES.map((c) => c.key).filter((k) => k !== "reschedule_within_cutoff"), "human"] as const;
 export type StoreAiSimulatedAction = (typeof STORE_AI_ACTIONS)[number];
 
 const answerSchema = z.object({

@@ -2248,19 +2248,19 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 15:00（2 位）`);
   expect(sent).toContain(`系統紀錄｜系統已執行｜需求進度紀錄｜{\\"intent\\":\\"BOOK\\",\\"date\\":\\"${day}\\",\\"time\\":\\"15:00\\",\\"people\\":2}｜已預約 ${day} 15:00 2 位`);
   expect(replies.at(-1)?.text).toBe(`已為您安排 ${md} 15:00 的預約。`);
-  // The reminder center suggests closing; the request stays open until staff close it.
-  const open = await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } });
-  const progress = await customerRequestProgress(STORE, "steamfoot", open, { plans: false });
-  expect(progressHint(progress.get(requestId))).toBe(`系統紀錄：已安排 ${md} 15:00（2 位）。如確認已滿足需求，可標為已處理。`);
-  expect((await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: requestId } })).status).toBe("PENDING");
-  // The daily report lists it as a closing to confirm, not a task.
-  const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
+  // M3 work closure (2026-12-08): fully done by the store's own records, the request closes after the turn by itself,
+  // with what the records showed; the store does not close it again.
+  const closed = await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: requestId } });
+  expect(closed).toMatchObject({ status: "DONE", statusByName: "系統（依紀錄確認完成）", statusById: null });
+  expect((closed.history as Array<Record<string, unknown>>).at(-1)).toMatchObject({ kind: "status", from: "PENDING", to: "DONE", outcome: "HANDLED",
+    evidence: `已安排 ${md} 15:00（2 位）` });
+  // The daily report no longer lists it as open.
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   const report = await buildStoreManagerReport(STORE, new Date(), prisma, undefined, "steamfoot");
-  expect(report.requests.items?.[0].progress).toEqual({ state: "DONE", text: `已安排 ${md} 15:00（2 位）`, money: false });
-  const text = formatStoreManagerReport(report).join("\n");
-  expect(text).toContain("系統已有處理紀錄 1");
-  expect(text).toContain(`系統紀錄：已安排 ${md} 15:00（2 位）；確認無誤後在提醒中心結案`);
-  // Reverted (the booking was cancelled again): no longer evidence.
+  expect(report.requests.items ?? []).toHaveLength(0);
+  // The progress check itself (what an open request would show): reverted (cancelled again), no longer evidence.
+  const open = (await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } })).map((r) => ({ ...r, status: "PENDING" }));
+  expect(progressHint((await customerRequestProgress(STORE, "steamfoot", open, { plans: false })).get(requestId))).toBe(`系統紀錄：已安排 ${md} 15:00（2 位）。如確認已滿足需求，可標為已處理。`);
   await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CANCELLED" } });
   expect((await customerRequestProgress(STORE, "steamfoot", open, { plans: false })).get(requestId)?.state).toBe("NONE");
   // A cancellation asked for: a no-show is not a cancellation (Codex P1); the store's cancellation is.

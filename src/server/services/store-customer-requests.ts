@@ -31,7 +31,8 @@ const HISTORY_MAX = 20;
  */
 export type CustomerRequestHistoryEntry =
   | { at: string; kind?: "update"; summary: string; preferredDate: string | null; people: number | null }
-  | { at: string; kind: "status"; from: CustomerRequestStatus; to: CustomerRequestStatus; by: string; outcome?: CustomerRequestOutcome };
+  | { at: string; kind: "status"; from: CustomerRequestStatus; to: CustomerRequestStatus; by: string; outcome?: CustomerRequestOutcome;
+      /** A close by the system: what the records showed (M3 work closure). */ evidence?: string };
 
 export function appendCustomerRequestHistory(history: unknown, entry: CustomerRequestHistoryEntry) {
   return [...(Array.isArray(history) ? history : []), entry].slice(-HISTORY_MAX);

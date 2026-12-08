@@ -34,3 +34,24 @@ export function runAsVerifiedChannelCustomer<T>(
 export function verifiedChannelCustomer(): VerifiedChannelCustomer | null {
   return scope.getStore() ?? null;
 }
+
+/**
+ * The store's own authorization for one booking change the customer cannot make themselves: the AI digital butler
+ * reschedules this booking inside the self-service cutoff because the store turned on that work permission. Server
+ * code enters it only around a single call, inside the verified customer's scope; nothing a client sends can set it,
+ * and it names one booking of that customer in that store. The booking rules themselves stay in the reschedule service.
+ */
+type StoreAuthorizedChange = { storeId: string; customerId: string; bookingId: string };
+const storeAuthorized = new AsyncLocalStorage<StoreAuthorizedChange>();
+
+export function runWithStoreAuthorizedReschedule<T>(grant: StoreAuthorizedChange, work: () => Promise<T>): Promise<T> {
+  return storeAuthorized.run(Object.freeze({ ...grant }), work);
+}
+
+/** Whether this booking change runs under the store's authorization for this same verified customer and store. */
+export function storeAuthorizedReschedule(booking: { id: string; storeId: string; customerId: string }): boolean {
+  const grant = storeAuthorized.getStore();
+  const customer = verifiedChannelCustomer();
+  return !!grant && !!customer && grant.bookingId === booking.id && grant.storeId === booking.storeId && grant.customerId === booking.customerId
+    && customer.storeId === booking.storeId && customer.customerId === booking.customerId;
+}

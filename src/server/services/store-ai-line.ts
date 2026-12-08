@@ -304,6 +304,10 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   // M3: needs this same LINE identity left before it was a verified member are now that member's (the store can check
   // them against the member's records). Same requester only; never by phone or name. Best effort.
   if (customer) await linkCustomerRequestsToMember(storeId, scopeKey, customer.id, database).catch(() => undefined);
+  // M3 work closure: the member's needs the records show fulfilled (by the store, or by this turn's own work) close after the
+  // turn, so this turn can still tell the customer what was done (the evidence it answers from). Fail-soft.
+  const closeFulfilled = () => customer ? import("./store-customer-request-autoclose").then((m) => m.closeFulfilledCustomerRequests({
+    storeId, module: aiModule, customerId: customer.id, database })).catch(() => []) : Promise.resolve([]);
   const openRequests = await listOpenCustomerRequests(storeId, scopeKey, database).catch(() => []);
   // Human-AI Context Sharing (H): what the store executed in the system for this verified member, and needs the
   // store closed recently. Read-only from existing records; fail-closed (nothing shown) on any error.
@@ -456,6 +460,8 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   const loadingResult = loading.pending ? await loading.pending : null;
   // The AI may decide to send nothing (a validated wait): no reply, no fallback sentence; the turn is not a failure.
   const waited = result.outcome === "WAIT";
+  // Needs this turn's work or the store's earlier work fulfilled close now (the store does not close them again).
+  if (openRequests.length || result.workDone) await closeFulfilled();
   // Re-check ownership right before sending: a person who took this customer over while the model was working
   // owns the conversation now, so a reply with nothing done is not sent. Store work this turn did complete is
   // never treated as not done: its reply is still sent (the customer must know the result) and the log marks it.
