@@ -23,8 +23,8 @@ export const dynamic = "force-dynamic";
  *     計數字段（bookingsScanned / sent / skipped / failed），無個資
  *
  * HTTP 對應：
- *   healthy (OK / OK_EMPTY / PARTIAL / RUNNING)     → 200
- *   unhealthy (NO_RUN_TODAY / FAILED / STARTED_STUCK) → 503
+ *   healthy (OK / OK_EMPTY / 一般 PARTIAL / RUNNING) → 200
+ *   unhealthy (NO_RUN_TODAY / FAILED / STARTED_STUCK / COURSE_STORE_FAILED) → 503
  *
  * JSON 範例：
  *   healthy:
