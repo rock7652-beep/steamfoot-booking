@@ -1,5 +1,13 @@
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
+## 2026-12-07：#1714 第二輪 P1 限縮修正
+
+依使用者授權及Claude複審7481814592，只修workflow情境靜默略過、retry無證據誤判通過及Node24前置檢查。更正：run47814046093並未執行五情境，不能引用為遠端通過；舊JSON僅本機歷史。28項Framework合約與ESLint通過；最新main 72138e7a8的本機合成merge tree五情境均符合預期（一般UI 1、補課660、帳務327 PASS；兩個故意缺漏／失敗反例正確exit1）。真實前置失敗後retry仍零測試時exit1，恢復後實跑324項native assertion才exit0；全部DESTROYED。來源／runner與遠端新run證據同步原PR交接留言，不新增管理者設定。範圍／證據界線見[修正文件](qa/framework-review-20261207.md)。下一步由Codex在最新main merge tree驗證並更新原Draft #1714，送Claude針對兩項P1唯讀複核；不合併、不部署。
+
+## 2026-12-07：#1714 Claude 審查後減法修正
+
+依使用者最新授權及Claude留言7478679510接續原Draft #1714；不修改#1713產品分支，不合併／部署。移除Hosted專用矩陣／profile／adapter、功能專用注入及重複回歸入口。共用執行器按既有測試選案，CI可執行檢查與必要release證據分開；真正未驗仍BLOCKED。改為私人socket／HOME、受管紀錄與異常中止清理；重用已驗lockfile的套件連結，不啟動無用Next服務或複製套件。沿用既有migration表DDL擷取補全隔離schema。現行規範見[README](../steamfoot-acceptance-framework-mvp/README.md)，[修正與驗證](qa/framework-review-20261207.md)及[簽名事件](qa/CLI_OUTPUT_INCIDENT.md)；歷史#1713證據已封存到docs/qa，不當最新版驗收。三情境CI gate與兩個拒絕反例均符合預期，25合約／2真實PG／32 URL guard通過；源碼淨減1182行。詳見修正證據，不拿綠色CI取代必要release驗收。負責者：Codex；下一步更新原PR並請Claude Code唯讀複審。
+
 狀態：原 Draft PR #1602 已推送；P0 及共用品質評估入口本機驗證通過。未合併、未部署、未安裝遠端 migration、未進行真實模型評估。共用環境設定與首次 CI 入口安裝仍待完成。
 基準：main `99adf9097d76aeb42d1a9bafd4b29f857698dea7`；支線 `fix/brand-ai-p0-quality`。
 原則：**事實由工具提供，表達交給模型。** P0先修現有核准來源與生成管線；P1工具呼叫只做設計。
@@ -2377,3 +2385,55 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 ## 2026-12-07 後台操作指南同步（#1429）
 
 指南任務已核對 main `8828f80863634a244b631d89ae3c61cae3d88aab` 的M5 K1～K5，更新AI-STORE01／02、RPT01、REQ01與LN01，來源、權限與限定資料修正見 operation-guide-content-review.md。未開發或接管M3 #1709，未呼叫模型、外發或執行正式修復。原功能證據保留；本版登入後指南差異驗收待完成，下一步由指南助理在同草稿Preview補唯讀證據。
+
+## 2026-12-07：AI Native Architecture Review（`claude/ai-native-request-eval`，疊在 #1709 `3687a3f99` 之上）
+
+- 使用者決策：採 AI Native 減法方向；暫停 #1709 逐條語意規則修補；#1709 保留為比較基準，不合併、不部署；新門市持續暫停導入。
+- 已完成：P1 權限修正單獨提交 #1709（`3687a3f99`，購買／退款金額證據改依 `transaction.read`）。
+- 已完成：共用評估集 363 題（Codex 141 則審查意見 → 299 題；盲測新題組 64 題），隔離原型與實測。結果見
+  [`eval/customer-request/RESULTS.md`](../eval/customer-request/RESULTS.md)：盲測狀態正確率規則引擎 39.1%、AI 原生 92–95%；
+  誤判完成兩者皆低（v2 Codex 1 題、盲測 0）；每筆約 US$0.0002。
+- 未做：正式程式重構、Migration、真實店家資料驗證。
+- 下一步：使用者決定是否依建議進入實作（併入 `relay_customer_request` 的 `operations`、刪除文字解析）。
+- 2026-12-07 更新（使用者核准 M3 AI Native 減法架構）：已實作於同一支線（未合併、未部署、未套用 Migration）。
+  - 已完成：`relay_customer_request.operations`、LINE 回覆 `doneClaims`、系統依結構化欄位核對紀錄；刪除需求與回覆的文字解析（正式程式淨減 609 行）；
+    第二組盲測 48 題；評估閘門（標準 operations 誤判完成 0）；隔離 PG 真實模型全流程（Sol Low 44／44、誤判完成 0、回覆被擋 0）。
+    數字見 [`eval/customer-request/RESULTS.md`](../eval/customer-request/RESULTS.md#m3-ai-native-減法實作後2026-12-07正式-schema疊在-1709-3687a3f99-之上)。
+  - 教訓已寫入 [AI Core Framework](ai-core-framework.md#智能做加法操作做減法m3-ai-native-減法2026-12-07) 與 AGENTS.md。
+  - 目前阻擋：容量測試 2 項超出 1.3–1.9 KB（待決策：調整保留區，或刪減其他重複指令並重跑真實模型回歸）；Migration（新增可為空 JSONB 欄位）待授權。
+  - 下一步：GPT 獨立複核支線 `claude/ai-native-request-eval`。
+
+- 2026-12-07 最終整合（GPT 決策：容量減法、準備最小 Migration、維持 Sol Low、剩餘風險、最終回歸）：細節與數字見
+  [RESULTS.md「最終整合」](../eval/customer-request/RESULTS.md)。
+  - 容量：刪重複指令後課程 65,382、LINE 64,971 bytes，仍超 64,200 各 1,182／771；未放寬上限，提出 (a) 縮保留區、
+    (b) 資料格式減法、(c) 再刪 schema 描述三案待決策。權限、安全、事實驗證與必要業務規則未刪。
+  - Migration 已在隔離 PostgreSQL 驗證套用、權限、checksum、CHECK、回退、重複套用與新舊程式相容；部署順序為先 migration
+    後程式。正式套用待授權。
+  - 剩餘風險：擇一選項含無法核對項時改維持 UNKNOWN（加測試）；holdout2-46 列標註爭議不改分；複合需求 3 次抽取有 1 次漏列
+    未指名項，只影響門市提示；doneClaims 與回覆文字 31/31 一致。
+  - 真實模型 Sol Low 四產業 58/58、誤判完成 0；單元與 AI PostgreSQL 除容量 2 項外通過。未合併、未部署、未套用正式 Migration。
+- 2026-12-07 #1712 決策後驗證（容量方案 A、複合需求完整性、發布條件）：細節見 [RESULTS.md「#1712 決策後驗證」](../eval/customer-request/RESULTS.md)。
+  - 容量：硬上限 64,200 bytes／每輪 96K token 不變；保留區 12,000／11,900 → 11,000／10,500，實測最壞 53,133／53,632。
+    四產業極端情境（滿額工具結果＋6＋2 工具＋複合需求）單次最大 58,430，距上限 ≥ 5.7 KB；瓶頸為每輪預算，與 #1709 相同。方案 B 無無損減法、C 不採用。
+  - 完整性：轉達工具加 `totalCount`，各操作件數不等於顧客明說的總數時不存 operations，需求維持 UNKNOWN（共用，非退款專用）。
+  - Codex 三輪意見全修：回覆檢查只依結構化 doneClaims 對紀錄（不再以正規表示式重讀回覆）；分期依購買加總；泛用完成字不支持任何操作；
+    同一購買的多筆付款不計為多張卡。取捨：codex 回覆誤拒歸零，盲測 3 輪多 1 題少報總額的誤接受（holdout2-23），詳見 RESULTS。
+  - Codex 共 15 輪，第 8–15 輪（多時段、數量取消、跨來源去重、搜尋上限、改期原時段被重訂、依動作類型判意圖、人數增減方向）皆修並補測試；
+    最終 08a4d04a0 審查無重大意見。
+  - 最終閘門（08a4d04a0）：單元 18,436 通過、AI PG 205/205、tsc／ESLint 通過；真實模型四產業 58/58、誤判完成 0、p95 3.50 秒；
+    盲測全部輪次保留（Sol 盲測狀態 89.3–91.1%、誤判完成各 1 題為標註爭議 holdout2-46）。
+    未合併、未部署、未套用正式 Migration；新門市維持暫停導入。
+- 2026-12-07 #1712 合計核對（使用者核准最小解法；驗收版本 0c4aadda2）：細節見 [RESULTS.md「合計核對」](../eval/customer-request/RESULTS.md)。
+  - 已完成：系統提供已驗證合計行；`doneClaims` 合計欄位核對；不符時以既有部分結果摘要呈現系統合計。holdout2-23 少報六輪全拒、合計題誤接受 0；
+    真實模型四產業 64/64、誤判完成 0；單元 18,445、AI PG 205/205；Codex 0c4aadda2 無重大意見。
+  - 風險：Codex 7 項 P2 皆為合計範圍同類問題，目前有三套範圍判定；已提出 A／B／C 收斂比較，建議 B（單一已驗證單位清單），未實作。
+  - 未合併、未部署、未套用正式 Migration；新門市維持暫停導入。
+- 2026-12-07 #1712 方案 B 統一事實驗證（使用者核准；回退基準 A＝0c4aadda2，驗收版本 5bdf2ce1b）：細節見 [RESULTS.md「方案 B 實作驗收」](../eval/customer-request/RESULTS.md)。
+  - 已完成：三套範圍判定收斂為一套、兩種去重收斂為一種、移除並列宣告規則，正式程式淨 −45 行；同輸入評測與 A 逐題相同；
+    單元 18,446、AI PG 205/205、四產業真實模型 64/64 誤判完成 0。
+  - 風險：模型可能把整筆合計逐項宣告（Luna 第 5 輪 1 題，A 同樣接受）；跨來源同時段人數合計不支援（A 同）；日期兩種表示並存是 Codex 同類意見來源，依停止條件未再堆規則。
+  - 未合併、未部署、未套用正式 Migration；新門市維持暫停導入。
+
+## 2026-12-08 後台指南增量同步（#1429）
+
+指南任務核對main `6c6b28971541ce77e796238bbbfe5b7448295c6b` 最終M3 AI Native需求／回覆事實核對及補課日期格，只更新REQ01、RPT01、AI-STORE01、D03、C129與搜尋詞。#1709舊規則逐句解析不是現行教學；原功能證據保留版本，M3 migration不由指南任務執行。盤點紀錄見operation-guide-content-review.md；本次登入後指南差異仍待驗，由指南助理於同草稿Preview唯讀補證據，不接管AI開發、正式資料或其他任務。

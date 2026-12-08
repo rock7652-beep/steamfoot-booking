@@ -1,5 +1,6 @@
+vi.mock('@/server/services/course-progress-makeups',()=>({readCourseProgressMakeups:(...args:unknown[])=>m.makeups(...args)}));
 import {beforeEach,it,expect,vi} from 'vitest';
-const m=vi.hoisted(()=>({leaveIds:vi.fn(),actor:vi.fn(),tuition:vi.fn(),purchases:vi.fn(),customer:vi.fn(),people:vi.fn(),card:vi.fn(),bookings:vi.fn(),adjustments:vi.fn(),transaction:vi.fn(),visibility:vi.fn()}));
+const m=vi.hoisted(()=>({makeups:vi.fn(),leaveIds:vi.fn(),actor:vi.fn(),tuition:vi.fn(),purchases:vi.fn(),customer:vi.fn(),people:vi.fn(),card:vi.fn(),bookings:vi.fn(),adjustments:vi.fn(),transaction:vi.fn(),visibility:vi.fn()}));
 vi.mock('@/server/services/course-progress-deducted-leaves',()=>({readProgressDeductedLeaveIds:m.leaveIds}));
 vi.mock('@/server/services/music-tuition',()=>({readMusicTuition:m.tuition}));
 vi.mock('@/server/services/course-access',()=>({courseManagerRead:m.actor}));
@@ -12,7 +13,14 @@ import {loadCourseCardProgress} from '@/server/actions/course-card-progress';
 const input={cardId:'card',customerId:'student',expectedStoreId:'store'};
 const card={id:'card',unit:'SESSION',requestKey:'purchase',musicOpeningStateRequired:false,members:[{customerId:'student'}],entries:[{points:10}]};
 const lesson=(id='b1',date='2026-11-03T08:30:00Z',customerId='student')=>({id,customerId,customerName:'學員',pointCost:1,status:'ATTENDED',absenceKind:null,session:{startsAt:new Date(date),nameSnapshot:'舞蹈'}});
-beforeEach(()=>{m.tuition.mockResolvedValue(new Map());m.purchases.mockResolvedValue([]);vi.clearAllMocks();m.leaveIds.mockResolvedValue([]);m.actor.mockResolvedValue({storeId:'store',user:{id:'owner',role:'OWNER',staffId:null}});m.customer.mockResolvedValue({id:'student'});m.people.mockResolvedValue([{id:'student',name:'學員'}]);m.visibility.mockReturnValue({storeId:'store'});m.card.mockResolvedValue(card);m.bookings.mockResolvedValue([lesson()]);m.adjustments.mockResolvedValue([]);m.transaction.mockImplementation(async fn=>fn({coursePointCard:{findFirst:m.card},courseBooking:{findMany:m.bookings},coursePurchase:{findMany:m.purchases}}));});
+it('attaches the source-backed makeup result without adding a used lesson',async()=>{
+ m.bookings.mockResolvedValue([{...lesson(),status:'NO_SHOW'}]);
+ m.makeups.mockResolvedValue(new Map([['b1',{state:'COMPLETED',records:[{id:'makeup',date:'2026-11-10T08:30:00Z',status:'COMPLETED'}]}]]));
+ const result=await loadCourseCardProgress(input);
+ expect(result).toMatchObject({success:true,data:{total:10,completed:[{id:'b1',date:'2026-11-03T08:30:00.000Z',usageKind:'NO_SHOW',makeup:{state:'COMPLETED'}}]}});
+ if(result.success&&result.data.available)expect(result.data.completed).toHaveLength(1);
+});
+beforeEach(()=>{m.makeups.mockResolvedValue(new Map());m.tuition.mockResolvedValue(new Map());m.purchases.mockResolvedValue([]);vi.clearAllMocks();m.leaveIds.mockResolvedValue([]);m.actor.mockResolvedValue({storeId:'store',user:{id:'owner',role:'OWNER',staffId:null}});m.customer.mockResolvedValue({id:'student'});m.people.mockResolvedValue([{id:'student',name:'學員'}]);m.visibility.mockReturnValue({storeId:'store'});m.card.mockResolvedValue(card);m.bookings.mockResolvedValue([lesson()]);m.adjustments.mockResolvedValue([]);m.transaction.mockImplementation(async fn=>fn({coursePointCard:{findFirst:m.card},courseBooking:{findMany:m.bookings},coursePurchase:{findMany:m.purchases}}));});
 it('按實際卡片授予堂數與已出席日期產生進度，不讀方案商品的預設堂數',async()=>{
  m.bookings.mockResolvedValue([lesson('b2','2026-11-10T08:30:00Z'),lesson()]);
  const r=await loadCourseCardProgress(input);expect(r).toMatchObject({success:true,data:{available:true,total:10,shared:false,completed:[{id:'b1',date:'2026-11-03T08:30:00.000Z'},{id:'b2',date:'2026-11-10T08:30:00.000Z'}]}});

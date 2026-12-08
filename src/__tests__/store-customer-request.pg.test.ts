@@ -44,9 +44,12 @@ const notify = vi.fn(async (e: Pushed) => { pushed.push(e); return pushResult ==
 
 const answer = (text: string, sourceIds: string[]) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 40 },
   output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "answer", answer: text, sourceIds, simulatedAction: "none" }) }] }] });
-const relayTurn = (args: Record<string, unknown>, finalText: string) => vi.fn<typeof fetch>()
+// AI Native M3: the model states the need's date and head count in operations (an event sign-up is OTHER).
+const relayTurn = ({ preferredDate = null, people = null, ...args }: Record<string, unknown>, finalText: string) => vi.fn<typeof fetch>()
   .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name: "relay_customer_request", arguments: JSON.stringify({ preferredDate: null, people: null, updatesRequestId: null, ...args }), call_id: "c1" }] }))
+    output: [{ type: "function_call", name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ updatesRequestId: null,
+      operations: preferredDate || people ? [{ intent: "OTHER", date: preferredDate, time: null, fromDate: null, fromTime: null, people, item: null,
+        itemText: null, quantity: null, amount: null, choice: null }] : [], ...args }) }] }))
   .mockResolvedValueOnce(answer(finalText, ["tool-customer-request"]));
 let event = 0;
 const send = (lineUserId: string, text: string, transport: typeof fetch) =>
@@ -389,6 +392,19 @@ it.skipIf(!enabled)("closing: 已處理 or 無需處理 without a reason, 復原
   expect(sunItem.requestEvidence).toMatch(/^系統紀錄 .+ 已執行：方案「3堂」使用期限由 2026-12-31 調整為 2027-01-31。如確認已滿足需求，可標為已處理。$/);
   // A hint never closes anything.
   expect(sunItem.requestStatus).toBe("PENDING");
+  // A purchase hint shows the sale's amount: only with transaction read access, not wallet read alone (Codex P1).
+  // AI Native M3: the AI recorded what was asked as an operation; the system checks it against the sale.
+  const buy = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-sun-buy"), notify: notify as never,
+    category: "OTHER", summary: "購買3堂 NT$3,000", member: { customerId: "cust-sun", userId: null, name: "孫雅亭" },
+    operations: [{ intent: "PURCHASE", date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: 3000, choice: null }] });
+  if (!buy.requestRecorded) throw Error("not recorded");
+  await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-sun", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE",
+    amount: 3000, createdAt: new Date(Date.now() + 1_000) } as never });
+  denied.add("transaction.read");
+  try { expect((await reminderItem(buy.requestId)).item?.requestEvidence).toBeNull(); } finally { denied.clear(); }
+  expect((await reminderItem(buy.requestId)).item?.requestEvidence).toMatch(/NT\$3,000/);
+  await prisma.storeCustomerRequest.update({ where: { id: buy.requestId }, data: { status: "DONE" } });
+  await prisma.transaction.deleteMany({ where: { customerId: "cust-sun" } });
   // Ada Lin says she has paid: nothing the system executed proves it, so no hint and no payment state.
   expect((await reminderItem(ada.requestId)).item?.requestEvidence).toBeNull();
   const before = { tx: await prisma.transaction.count(), wallets: await prisma.customerPlanWallet.findMany(), bookings: await prisma.booking.count() };

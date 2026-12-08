@@ -1,0 +1,391 @@
+{
+  "baseSHA": "5df53a23e2334984cde92239f99173ab158dc0e2",
+  "workingTree": true,
+  "sourceSHA256": {
+    "src/lib/steam-makeup-progress.ts": "e32e7e11ae5d12939f6328264e6e8131515b9d6cdcd719021d25758d0ae437e1",
+    "src/lib/plan-usage-progress.ts": "8ebaa8588c00f254c8ed76dc8f3db65cd04ff9987db541a20e26153b959143b8",
+    "src/components/admin/plan-makeup-detail.tsx": "90c1e16e7653cc253dd335d355f2c49b065f07950f86d95865c354797dfdf9b0",
+    "src/lib/wallet-plan-progress.ts": "e2010a2c494ce45d5307a76dd58b2acd56c904bd61523b4de45d8db3c0fd34eb",
+    "src/server/actions/customer-panel-records.ts": "38f6daf4415f554461188331087e28651c49c7ad1bf728c82b9b4eefa2345da7"
+  },
+  "scope": "Native OWNER form and CUSTOMER phone provider authentication, real product pages, synthetic read fixtures. Not hosted, not native booking write transaction proof.",
+  "adapter": "Existing #1713 nativeLogin/verifySession + loopback-only preload; no new auth or product test endpoint",
+  "checks": [
+    {
+      "nativeLogin": "owner",
+      "verifiedUser": "user",
+      "role": "OWNER",
+      "store": "store"
+    },
+    {
+      "nativeLogin": "member",
+      "verifiedUser": "member-user",
+      "role": "CUSTOMER",
+      "store": "store"
+    },
+    {
+      "case": "mixed",
+      "role": "OWNER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已排補",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 1 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "mixed",
+      "role": "OWNER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已排補",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 1 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "mixed",
+      "role": "CUSTOMER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已排補",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 1 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "mixed",
+      "role": "CUSTOMER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已排補",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 1 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "cancel-released",
+      "role": "OWNER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07未到",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 2 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "cancel-released",
+      "role": "OWNER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07未到",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 2 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "cancel-released",
+      "role": "CUSTOMER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07未到",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 2 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "cancel-released",
+      "role": "CUSTOMER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07未到",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 2 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "rebooked",
+      "role": "OWNER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已排補",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 1 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "rebooked",
+      "role": "OWNER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已排補",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 1 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "rebooked",
+      "role": "CUSTOMER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已排補",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 1 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "rebooked",
+      "role": "CUSTOMER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已排補",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 1 堂 · 已補課 1 堂 · 補課未到 1 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "again-no-show",
+      "role": "OWNER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07未到",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 1 堂 · 補課未到 2 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "again-no-show",
+      "role": "OWNER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07未到",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 1 堂 · 補課未到 2 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "again-no-show",
+      "role": "CUSTOMER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07未到",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 1 堂 · 補課未到 2 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "again-no-show",
+      "role": "CUSTOMER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07未到",
+        "07/07未到",
+        "07/07未到"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 1 堂 · 補課未到 2 堂 · 未安排 1 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "all-completed",
+      "role": "OWNER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已補課",
+        "07/07已補課",
+        "07/07已補課"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 4 堂 · 補課未到 0 堂 · 未安排 0 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "all-completed",
+      "role": "OWNER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已補課",
+        "07/07已補課",
+        "07/07已補課"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 4 堂 · 補課未到 0 堂 · 未安排 0 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/dashboard/customers/customer"
+    },
+    {
+      "case": "all-completed",
+      "role": "CUSTOMER",
+      "viewport": [
+        1366,
+        900
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已補課",
+        "07/07已補課",
+        "07/07已補課"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 4 堂 · 補課未到 0 堂 · 未安排 0 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    },
+    {
+      "case": "all-completed",
+      "role": "CUSTOMER",
+      "viewport": [
+        1024,
+        768
+      ],
+      "labels": [
+        "07/07已補課",
+        "07/07已補課",
+        "07/07已補課",
+        "07/07已補課"
+      ],
+      "detailSummary": "同筆預約共 4 堂 · 已排補 0 堂 · 已補課 4 堂 · 補課未到 0 堂 · 未安排 0 堂",
+      "total": 22,
+      "remaining": 18,
+      "actualProductRoute": "/s/qa1715-m1/my-plans"
+    }
+  ],
+  "errors": [],
+  "complete": true,
+  "cleanup": "BROWSER_AND_APP_CLOSED; OWNED_PG_CLUSTER_STOPPED_AND_REMOVED; SYNTHETIC_IDENTITIES_DESTROYED",
+  "financialSnapshotUnchanged": true
+}

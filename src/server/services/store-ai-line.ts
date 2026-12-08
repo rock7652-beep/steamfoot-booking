@@ -11,7 +11,7 @@ import { FEATURES } from "@/lib/feature-flags";
 import { readStoreAiModule, resolveStoreAiLineMember, storeAiModuleServing } from "./store-ai-module";
 import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { isAiButlerOnDuty, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
+import { isAiButlerOnDuty, storeAiModuleSettings, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
 import type { BrandAiEnv } from "./brand-ai-provider";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { aiOperatingPolicy } from "./ai-operating-policy";
@@ -24,9 +24,11 @@ import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
 import { actionsAfter, recentStoreActionsForCustomer, storeActionSources } from "./store-ai-store-actions";
+import { customerRequestProgress, progressActionLines, type RequestProgress } from "./store-customer-request-progress";
+import { operationsAccountForTotal, parseOperations, requestOperationsParameter, requestTotalParameter, type RequestTotal } from "./store-customer-request-operations";
 import { addHeld, conversationContextSources, HELD_RETENTION_MS, keepHeld, minutesSinceSupportEnded, quotedMessageSource,
   type HeldMessage } from "./store-ai-conversation-context";
-import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
+import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, linkCustomerRequestsToMember, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
 const STATE_TTL_MS = 30 * 60_000;
@@ -274,6 +276,9 @@ export async function handleStoreAiLineText(input: {
   // Any customer can leave a need for the store (event sign-up, special request, refund, complaint…):
   // recorded as a reminder item; the AI keeps serving. Different needs stay separate items.
   const requester = { requesterKey: scopeKey, member: customer ? { customerId: customer.id, userId: customer.userId, name: customer.name } : null };
+  // M3: needs this same LINE identity left before it was a verified member are now that member's (the store can check
+  // them against the member's records). Same requester only; never by phone or name. Best effort.
+  if (customer) await linkCustomerRequestsToMember(storeId, scopeKey, customer.id, database).catch(() => undefined);
   const openRequests = await listOpenCustomerRequests(storeId, scopeKey, database).catch(() => []);
   // Human-AI Context Sharing (H): what the store executed in the system for this verified member, and needs the
   // store closed recently. Read-only from existing records; fail-closed (nothing shown) on any error.
@@ -281,6 +286,13 @@ export async function handleStoreAiLineText(input: {
   const storeActions = customer
     ? await recentStoreActionsForCustomer({ storeId, customerId: customer.id, database }).catch(() => [])
     : [];
+  // M3: what the store's own records show for each open request (booking, cancellation, purchase, refund), within what
+  // this store lets the AI read for the member. Fail-closed: nothing on error.
+  const caps = storeAiModuleSettings(settings, aiModule).capabilities;
+  const requestProgress = customer && openRequests.length
+    ? await customerRequestProgress(storeId, aiModule, openRequests.map((r) => ({ ...r, customerId: customer.id, status: r.status })),
+      { plans: caps.own_entitlements !== false, bookings: caps.own_bookings !== false }, database).catch(() => new Map<string, RequestProgress>())
+    : new Map<string, RequestProgress>();
   // Context awareness (AI Core): reliable facts (a quote of the AI's own reply, a support case staff just ended) apart from
   // clues (a quote of another message, messages kept while a person held the conversation, back-office actions).
   // Each read fails closed: on any error that item is simply not told.
@@ -297,23 +309,29 @@ export async function handleStoreAiLineText(input: {
     description: "記錄需要門市人員決定、超出你權限或無法確認的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。不要用於寒暄、感謝、看不出具體需求（先詢問）、可依資料回答的資訊（含公開方案與公告優惠；已回答的不為「還有其他嗎」「是否仍有效」或資料沒有的部分另外記錄，除非顧客要門市回覆）。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
-        category: { type: "string", enum: categories, description: "依序為活動報名／優惠詢問（個人或例外）／特殊需求／退費或客訴／其他" },
+        // The categories are named in the tool description; the codes say which is which.
+        category: { type: "string", enum: categories },
         summary: { type: "string", maxLength: 200, description: "給門市的一句話摘要，含顧客說的關鍵細節（活動名稱、日期、時間），不加入顧客沒說的內容" },
-        preferredDate: { type: ["string", "null"], description: "顧客提到的日期 YYYY-MM-DD；沒有就 null" },
-        people: { type: ["integer", "null"], description: "顧客提到的人數；沒有就 null" },
-        updatesRequestId: { type: ["string", "null"], description: "原需求的 requestId；新需求 null" },
+        updatesRequestId: { type: ["string", "null"] },
+        // AI Native M3: the model states what was asked (the request's date and head count come from it); the system
+        // checks it against records, never the summary.
+        operations: requestOperationsParameter(),
+        ...requestTotalParameter(),
       },
-      required: ["category", "summary", "preferredDate", "people", "updatesRequestId"] },
+      required: ["category", "summary", "updatesRequestId", "operations", "totalCount"] },
     sourceId: "tool-customer-request",
     run: async (args) => {
       // An unreadable or unrelated image is not a need for the store: nothing is recorded (C, deterministic).
       if (input.image && (imageKind === "OTHER" || imageKind === "UNREADABLE"))
         return { text: JSON.stringify({ requestRecorded: false, error: "IMAGE_NOT_A_REQUEST", note: "這張圖片不需要轉給門市；請先詢問顧客需要什麼協助" }) };
-      const a = (args ?? {}) as { category?: string; summary?: string; preferredDate?: string | null; people?: number | null; updatesRequestId?: string | null };
+      const a = (args ?? {}) as { category?: string; summary?: string; updatesRequestId?: string | null; operations?: unknown } & RequestTotal;
+      // Operations that do not add up to the stated count are not stored: the need stays for the store to check.
+      const listed = parseOperations(a.operations) ?? [];
+      const ops = operationsAccountForTotal(listed, a) ? listed : [];
       const out = await relayCustomerRequest({ storeId, storeSlug: store.slug, lineUserId, ...requester,
         category: (categories.includes(a.category as CustomerRequestCategory) ? a.category : "OTHER") as CustomerRequestCategory,
-        summary: String(a.summary ?? ""), preferredDate: a.preferredDate ?? null, people: a.people ?? null,
-        updatesRequestId: a.updatesRequestId ?? null, database, notify: input.notify });
+        summary: String(a.summary ?? ""), preferredDate: listed.find((o) => o.date)?.date ?? null, people: listed.find((o) => o.people)?.people ?? null,
+        updatesRequestId: a.updatesRequestId ?? null, operations: ops, database, notify: input.notify });
       return { text: JSON.stringify(out.requestRecorded
         ? { ...out, note: out.alreadyRecorded ? "門市已有這筆需求，不重複建立" : "已記錄並轉給門市確認；尚未確認結果，不能承諾" }
         : { ...out, note: out.error === "TOO_MANY_OPEN_REQUESTS" ? "這位顧客已有多筆需求待門市處理，請說明門市會先處理" : "暫時無法記錄，請建議顧客直接聯繫門市" }) };
@@ -322,8 +340,8 @@ export async function handleStoreAiLineText(input: {
   contextSources.push(...[
     ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
       text: describeCustomerRequestsWithActions(openRequests, doneRequests,
-        (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text)) }] : []),
-    ...storeActionSources(storeActions),
+        (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text), requestProgress) }] : []),
+    ...storeActionSources(storeActions, progressActionLines(requestProgress.values())),
     ...lineGuidanceSources(guidance, text),
     ...pendingQuestionSources(input.pendingQuestion),
   ]);

@@ -38,6 +38,10 @@ vi.mock("@/server/services/sports-public-trial", () => ({ readSportsPublicTrial:
   return { store: null, slots: sportsTrial.slots };
 } }));
 
+// The music instalment ledger is read only where the store's music workflow is on: off except in its own test.
+const musicWorkflow = vi.hoisted(() => ({ on: false }));
+vi.mock("@/server/services/music-native-workflow", () => ({ musicNativeWorkflowEnabled: (storeId: string) => musicWorkflow.on && storeId === "ai-course" }));
+
 const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
 process.env.COURSE_AGREEMENTS_FITNESS_ENABLED = "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
@@ -104,7 +108,7 @@ async function seed(opts: { memberEnabled?: boolean } = {}) {
   await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
   for (const table of ["CourseBooking", "CourseCardMember", "CoursePointCard", "CoursePointPlan", "CourseSession", "CourseTemplate", "CourseRoom", "CourseBookingRule",
-    "CourseAgreementSetting", "CourseAgreementVersion", "CourseWaitlistSetting"])
+    "CourseAgreementSetting", "CourseAgreementVersion", "CourseWaitlistSetting", "CoursePurchaseRefund", "CoursePurchase"])
     await prisma.$executeRawUnsafe(`TRUNCATE "${table}" CASCADE`);
   for (const id of [STORE, OTHER]) {
     await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "銀色課程驗收店" : "其他課程店", industryModule: "COURSE", plan: "GROWTH" } });
@@ -374,9 +378,11 @@ it.skipIf(!enabled)("capacity: a course member's worst-case turn fits the budget
   const t = await turnLog();
   expect(t).toMatchObject({ outcome: "ANSWER", requests: 5, failures: [] });
   expect(t.tools!.every((x) => x.ok)).toBe(true);
-  // Headroom under the per-request ceiling. The stable-first layout (AI Core prompt caching) sends the store's knowledge
-  // as its own message, about 40 bytes of extra JSON structure; the request content is otherwise unchanged.
-  expect(t.maxInputBytes! + 11_900).toBeLessThanOrEqual(ceiling);
+  // Headroom under the per-request ceiling for the rest of a turn's tool budget. Measured 2026-12-07 (AI Native M3):
+  // the full 6 queries + 2 operations with this data (two 8-item compound relays) grows the largest request by about
+  // 4.4 KB (music 4.7 KB); 10,500 keeps more than twice that. The relay tool's operations schema took 1.4 KB of the
+  // earlier 11,900 (product decision on #1712: smallest reserve change, no ceiling change).
+  expect(t.maxInputBytes! + 10_500).toBeLessThanOrEqual(ceiling);
   console.info(JSON.stringify({ courseCapacity: { maxInputBytes: t.maxInputBytes, ceiling } }));
 });
 
@@ -426,7 +432,7 @@ it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member
     expect(await send("U-course", "幫我預約三天後早上十點的瑜伽", book)).toBe("REPLIED");
     const [schedule, booked] = outputs(book);
     expect(schedule.classes.find((c: { time: string }) => c.time === "10:00")).toMatchObject({ name: "晨間瑜伽", selfBookable: true });
-    expect(booked).toMatchObject({ executed: true, className: "晨間瑜伽", time: "10:00", plan: "團課 12 堂" });
+    expect(booked).toMatchObject({ executed: true, className: "晨間瑜伽", time: "10:00", people: 1, plan: "團課 12 堂" });
     const created = await ownBooking();
     expect(created).toMatchObject({ id: booked.bookingId, storeId: STORE, status: "RESERVED", cardId: "card-a", operatorUserId: "mem-u" });
     expect(replies.at(-1)).toBe("已為您預約好晨間瑜伽。");
@@ -437,7 +443,7 @@ it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member
       .mockImplementationOnce(final("已為您改期到隔天同一時間。", ["tool-booking-change"]));
     expect(await send("U-course", "那堂改到隔天同時間", move)).toBe("REPLIED");
     const [, moved] = outputs(move);
-    expect(moved).toMatchObject({ executed: true, from: { time: "10:00" }, to: { time: "10:00", date: addTaiwanDuration(toLocalDateStr(), 4, "DAY") } });
+    expect(moved).toMatchObject({ executed: true, people: 1, from: { time: "10:00" }, to: { time: "10:00", date: addTaiwanDuration(toLocalDateStr(), 4, "DAY") } });
     expect((await coursePrisma.courseBooking.findUnique({ where: { id: created.id } }))!.status).toBe("CANCELLED");
     const next = await ownBooking();
     expect(next).toMatchObject({ id: moved.bookingId, status: "RESERVED", cardId: "card-a" });
@@ -447,7 +453,7 @@ it.skipIf(!enabled)("P2-2 fitness: book, reschedule and cancel run as the member
       .mockImplementationOnce(call("report_cannot_attend", { bookingId: next.id, confirm: true }, "c2"))
       .mockImplementationOnce(final("已為您取消這堂課。", ["tool-booking-change"]));
     expect(await send("U-course", "那堂我不能去了，幫我取消", cancel)).toBe("REPLIED");
-    expect(outputs(cancel)[1]).toMatchObject({ executed: true, action: "CANCEL" });
+    expect(outputs(cancel)[1]).toMatchObject({ executed: true, people: 1, action: "CANCEL" });
     expect((await coursePrisma.courseBooking.findUnique({ where: { id: next.id } }))!.status).toBe("CANCELLED");
     expect(await coursePrisma.courseBooking.count({ where: { storeId: OTHER, customerId: "mem-a" } })).toBe(0);
     expect(await turnLog()).toMatchObject({ outcome: "ANSWER", failures: [] });
@@ -927,4 +933,125 @@ it.skipIf(!enabled)("M5 K4: a music subject's first-trial tuition, never the tea
   const off = vi.fn<typeof fetch>().mockImplementationOnce(call("get_course_catalog", {}, "m2")).mockImplementationOnce(final("好的。", ["tool-course-catalog"]));
   expect(await send("U-guest", "鋼琴體驗多少錢？", off)).toBe("REPLIED");
   expect(JSON.stringify(outputs(off)[0])).not.toContain("trialLesson");
+});
+
+// M3 Closed-loop Intelligence (fitness and music share the course module): the store's own bookings, confirmed
+// purchases and refunds show what is done for an open request; a pending or voided purchase, another member's booking
+// or another store is never evidence.
+it.skipIf(!enabled)("M3 course: open requests follow the course records (companion, purchase confirm and void, refund)", async () => {
+  await seed();
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { customerRequestProgress } = await import("@/server/services/store-customer-request-progress");
+  const day = addTaiwanDuration(toLocalDateStr(), 4, "DAY"), md = `${day.slice(5, 7)}/${day.slice(8, 10)}`;
+  const member = { customerId: "mem-a", userId: "mem-u", name: "陳小美" }, requesterKey = storeAiScopeKey(STORE, "U-course");
+  // AI Native M3: the AI records what was asked as operations; the system checks them against the course records.
+  const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null, ...o });
+  const relay = async (summary: string, operations: Record<string, unknown>[], extra: { preferredDate?: string; people?: number } = {}) => {
+    const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey, member, category: "OTHER", summary, notify: notify as never, ...extra,
+      operations: operations.map(op) });
+    return r.requestRecorded ? r.requestId : "";
+  };
+  const progress = async (id: string, plans = true) => (await customerRequestProgress(STORE, "course",
+    await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans })).get(id);
+  const booking = await relay(`想預約 ${md} 19:00 肌力循環，兩位（含朋友）`,
+    [{ intent: "BOOK", date: day, time: "19:00", people: 2, item: "肌力循環", itemText: "肌力循環" }], { preferredDate: day, people: 2 });
+  const session = await courseSession(STORE, { name: "肌力循環", time: "19:00", date: day });
+  // Another member in the same class is not this member's booking.
+  await book(session, "mem-b", "card-b");
+  expect(await progress(booking)).toMatchObject({ state: "NONE" });
+  // Another class at the same time is not the class asked for (Codex P2).
+  await book(await courseSession(STORE, { name: "晨間瑜伽", time: "19:00", date: day }), "mem-a", "card-a");
+  expect(await progress(booking)).toMatchObject({ state: "NONE" });
+  await book(session, "mem-a", "card-a");
+  expect(await progress(booking)).toMatchObject({ state: "PARTIAL", text: `已安排 ${md} 19:00「肌力循環」（1 位）；需求 2 位` });
+  // The friend booked by the member (a companion seat) completes it.
+  await coursePrisma.courseBooking.create({ data: { id: `b-${++seq}`, storeId: STORE, sessionId: session, customerId: null, reserverCustomerId: "mem-a", companionIndex: 1,
+    cardId: "card-a", operatorUserId: "owner-u", operatorName: "店長", customerName: "朋友", pointCost: 1, requestKey: `b-${seq}`, status: "RESERVED" } as never });
+  expect(await progress(booking)).toMatchObject({ state: "DONE", text: `已安排 ${md} 19:00「肌力循環」（2 位）` });
+  // The AI's next turn reads it as done (no new relay of the same need).
+  const transport = vi.fn<typeof fetch>().mockImplementation(final("您好！", []));
+  expect(await send("U-course", "我請門市幫我約的課好了嗎？", transport)).toBe("REPLIED");
+  expect(JSON.stringify(body(transport))).toContain(`系統處理紀錄：已完成——已安排 ${md} 19:00「肌力循環」（2 位）`);
+
+  // A transfer the member says they made: only the store's confirmation counts, and a voided sale no longer does.
+  const paid = await relay("已轉帳 NT$4,800 購買團課 12 堂，請門市確認", [{ intent: "PURCHASE", item: "團課 12 堂", itemText: "團課 12 堂", amount: 4800 }]);
+  const purchase = { storeId: STORE, customerId: "mem-a", planId: "plan-12", name: "團課 12 堂", unit: "SESSION", points: 12, price: 4800, validDays: 90, templateIds: [],
+    transferLastFive: "12345" };
+  await coursePrisma.coursePurchase.create({ data: { id: "cp-1", ...purchase, requestKey: "cp-1" } as never });
+  expect(await progress(paid)).toMatchObject({ state: "NONE" });
+  await coursePrisma.coursePurchase.update({ where: { id: "cp-1" }, data: { status: "CONFIRMED", confirmedAt: new Date() } });
+  expect(await progress(paid)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
+  expect(await progress(paid, false)).toBeUndefined(); // no plan or money view: not checked
+  await coursePrisma.coursePurchase.update({ where: { id: "cp-1" }, data: { status: "VOIDED", voidedAt: new Date() } });
+  expect(await progress(paid)).toMatchObject({ state: "NONE" });
+  // A refund the store recorded for this member.
+  const refund = await relay("申請退費 NT$1,200", [{ intent: "REFUND", amount: 1200 }]);
+  await coursePrisma.coursePurchase.create({ data: { id: "cp-2", ...purchase, status: "REFUNDED", confirmedAt: new Date(Date.now() - 86_400_000), requestKey: "cp-2" } as never });
+  await coursePrisma.coursePurchaseRefund.create({ data: { storeId: STORE, purchaseId: "cp-2", amount: 1200, points: 3, reason: "搬家", actorUserId: "owner-u", requestKey: "rf-1" } as never });
+  expect(await progress(refund)).toMatchObject({ state: "DONE", text: expect.stringContaining("已退款「團課 12 堂」 NT$1,200") });
+  // A class moved in place keeps its bookings: its move record is the move, only to where the class now is (Codex P2).
+  const fromDay = addTaiwanDuration(toLocalDateStr(), 6, "DAY"), toDay = addTaiwanDuration(toLocalDateStr(), 7, "DAY");
+  const mdOf = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}`;
+  const moving = await courseSession(STORE, { name: "晨間瑜伽", time: "10:00", date: fromDay });
+  await book(moving, "mem-a", "card-a");
+  const move = await relay(`把 ${mdOf(fromDay)} 10:00 的課改到 ${mdOf(toDay)} 18:00`,
+    [{ intent: "RESCHEDULE", date: toDay, time: "18:00", fromDate: fromDay, fromTime: "10:00" }], { preferredDate: toDay });
+  const from = await coursePrisma.courseSession.findUniqueOrThrow({ where: { id: moving } });
+  const to = new Date(`${toDay}T18:00:00+08:00`), toEnd = new Date(to.getTime() + from.endsAt.getTime() - from.startsAt.getTime());
+  await coursePrisma.courseSession.update({ where: { id: moving }, data: { startsAt: to, endsAt: toEnd } });
+  expect(await progress(move)).toMatchObject({ state: "NONE" }); // no move record: not shown as moved
+  const record = { storeId: STORE, sessionId: moving, scope: "SINGLE", fromStartsAt: from.startsAt, fromEndsAt: from.endsAt, fromRoomId: from.roomId,
+    fromCoachId: from.coachId, toEndsAt: toEnd, toRoomId: from.roomId, toCoachId: from.coachId, actorUserId: "owner-u" };
+  await coursePrisma.courseSessionMove.create({ data: { ...record, toStartsAt: new Date(to.getTime() + 3_600_000) } as never });
+  expect(await progress(move)).toMatchObject({ state: "NONE" }); // the latest move went elsewhere
+  await coursePrisma.courseSessionMove.create({ data: { ...record, toStartsAt: to, createdAt: new Date(Date.now() + 1000) } as never });
+  expect(await progress(move)).toMatchObject({ state: "DONE", text: `已改到 ${mdOf(toDay)} 18:00「晨間瑜伽」（1 位），原 ${mdOf(fromDay)} 10:00 已釋出` });
+  // The LINE list carries each request's history, so a revised need counts from its revision (Codex P2).
+  const { listOpenCustomerRequests } = await import("@/server/services/store-customer-requests");
+  const revisedAt = new Date(Date.now() + 60_000).toISOString();
+  await prisma.storeCustomerRequest.update({ where: { id: move }, data: { history: [{ kind: "update", at: revisedAt, summary: "改到 18:00" }] } as never });
+  const listed = (await listOpenCustomerRequests(STORE, requesterKey)).find((r) => r.id === move)!;
+  expect(listed.history).toEqual([expect.objectContaining({ kind: "update", at: revisedAt })]);
+  expect((await customerRequestProgress(STORE, "course", [{ ...listed, customerId: "mem-a" }], { plans: true })).get(move)).toMatchObject({ state: "NONE" });
+});
+
+// Music tuition paid in instalments (Codex P2): a later payment is its own receipt (the purchase keeps its first
+// confirmation); it counts from when the store recorded it, for this member only.
+it.skipIf(!enabled)("M3 music: a supplementary tuition receipt recorded after the need completes it", async () => {
+  await seed();
+  await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "CourseMusicReceipt"`);
+  await prisma.$executeRawUnsafe(`CREATE TABLE "CourseMusicReceipt" (id text PRIMARY KEY, "storeId" text NOT NULL, "purchaseId" text NOT NULL,
+    amount integer NOT NULL CHECK (amount > 0), "paidAt" timestamptz NOT NULL, "createdAt" timestamptz NOT NULL DEFAULT now())`);
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { customerRequestProgress } = await import("@/server/services/store-customer-request-progress");
+  const member = { customerId: "mem-a", userId: "mem-u", name: "陳小美" };
+  const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-music"), member, category: "OTHER",
+    summary: "已轉帳 NT$3,000 補繳第二期學費，請門市確認", notify: notify as never,
+    operations: [{ intent: "PURCHASE", date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: 3000, choice: null }] });
+  const id = r.requestRecorded ? r.requestId : "";
+  const progress = async () => (await customerRequestProgress(STORE, "course", await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans: true })).get(id);
+  const twoDaysAgo = new Date(Date.now() - 2 * 86_400_000), soon = new Date(Date.now() + 1000);
+  const purchase = (pid: string, customerId: string) => coursePrisma.coursePurchase.create({ data: { id: pid, storeId: STORE, customerId, planId: "plan-m", name: "鋼琴 20 堂",
+    unit: "SESSION", points: 20, price: 3000, validDays: 365, templateIds: [], status: "CONFIRMED", confirmedAt: twoDaysAgo, requestKey: pid, transferLastFive: "12345" } as never });
+  const receipt = (rid: string, pid: string, amount: number, at: Date) =>
+    prisma.$executeRaw`INSERT INTO "CourseMusicReceipt" (id, "storeId", "purchaseId", amount, "paidAt", "createdAt") VALUES (${rid}, ${STORE}, ${pid}, ${amount}, ${at}, ${at})`;
+  await purchase("mp-a", "mem-a");
+  await purchase("mp-b", "mem-b");
+  await receipt("rc-a1", "mp-a", 3000, twoDaysAgo); // the first instalment, before the need
+  musicWorkflow.on = true;
+  try {
+    expect(await progress()).toMatchObject({ state: "NONE" });
+    await receipt("rc-b2", "mp-b", 3000, soon); // another member's payment
+    expect(await progress()).toMatchObject({ state: "NONE" });
+    await receipt("rc-a2", "mp-a", 3000, soon);
+    await coursePrisma.coursePurchase.update({ where: { id: "mp-a" }, data: { price: 6000 } });
+    expect(await progress()).toMatchObject({ state: "DONE", intent: "PURCHASE", text: expect.stringContaining("NT$3,000") });
+    await coursePrisma.coursePurchase.update({ where: { id: "mp-a" }, data: { status: "VOIDED", voidedAt: new Date() } });
+    expect(await progress()).toMatchObject({ state: "NONE" }); // a voided purchase no longer stands
+  } finally {
+    musicWorkflow.on = false;
+    await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "CourseMusicReceipt"`);
+  }
 });

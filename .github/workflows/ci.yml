@@ -350,3 +350,16 @@ jobs:
           PLAN_REMINDER_LOCK_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
           COURSE_TRIAL_TEACHER_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
         run: npx vitest run --config vitest.pg.config.ts --no-file-parallelism src/__tests__/course-plan-reminder-pool.pg.test.ts src/__tests__/plan-reminder-store-lock.pg.test.ts src/__tests__/course-trial-teacher-qualification.pg.test.ts
+      - name: Plan makeup projections with one pooled connection
+        env:
+          STEAM_MAKEUP_DISPLAY_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/postgres
+          PLAN_GRID_MAKEUP_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/postgres
+        run: npx vitest run src/__tests__/steam-makeup-display.pg.test.ts src/__tests__/plan-grid-makeup-pool.pg.test.ts --reporter=default --reporter=json --outputFile=plan-makeup-pg-results.json
+      - name: Require all four plan makeup database cases without skips
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const r = JSON.parse(readFileSync("plan-makeup-pg-results.json", "utf8"));
+            if (!r.success || r.numPassedTests !== 4 || r.numPendingTests !== 0)
+              throw new Error("All four plan makeup PostgreSQL cases must pass without skips");
+          '

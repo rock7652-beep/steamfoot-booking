@@ -28,13 +28,14 @@ export function requestState(r:{status:string;revision:number;statusByName:strin
   requestHistory:requestHistoryLines(r.history),...(r.createdAt?{requestCreatedAt:r.createdAt.toISOString()}:{})};
 }
 export async function describeCustomerRequests(storeId:string,viewer:{plans:boolean;
- /** 建議結案 hints read steamfoot store actions; other modules have none yet. */ evidence?:boolean},rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'|'requestOutcome'|'requestRestoreTo'|'requestEvidence'>>){
+ /** Purchases and refunds with their amounts: transaction read access (Codex P1); defaults to `plans`. */ money?:boolean;
+ /** M3: the module whose records are checked (every module; steamfoot by default). */ module?:import("@/server/services/store-customer-request-progress").RequestProgressModule},rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'|'requestOutcome'|'requestRestoreTo'|'requestEvidence'>>){
  const list=rows.filter(n=>n.kind==='REQUEST'&&n.customerName.startsWith('request:'));
  if(!list.length)return;
- const requests=await prisma.storeCustomerRequest.findMany({where:{storeId,id:{in:list.map(n=>n.customerName.slice(8))}},select:{id:true,customerId:true,displayName:true,category:true,summary:true,preferredDate:true,people:true,status:true,statusByName:true,statusChangedAt:true,revision:true,history:true,createdAt:true}});
+ const requests=await prisma.storeCustomerRequest.findMany({where:{storeId,id:{in:list.map(n=>n.customerName.slice(8))}},select:{id:true,customerId:true,displayName:true,category:true,summary:true,preferredDate:true,people:true,status:true,statusByName:true,statusChangedAt:true,revision:true,history:true,operations:true,createdAt:true}});
  const byId=new Map(requests.map(r=>[r.id,r]));
- // 建議結案: read-only, fail-closed; a hint never closes anything.
- const evidence=viewer.evidence===false?new Map<string,string>():await import("@/server/services/store-customer-request-evidence").then(m=>m.customerRequestClosureEvidence(storeId,requests,prisma,new Date(),viewer)).catch(()=>new Map<string,string>());
+ // 建議結案 (M3, every module): read-only, fail-closed; a hint never closes anything.
+ const progress=await import("@/server/services/store-customer-request-progress").then(async m=>{const map=await m.customerRequestProgress(storeId,viewer.module??'steamfoot',requests,{plans:viewer.plans,money:viewer.money??viewer.plans});return new Map([...map].map(([id,p])=>[id,m.progressHint(p)]));}).catch(()=>new Map<string,string|null>());
  for(const n of list){
   const r=byId.get(n.customerName.slice(8));
   if(!r){n.customerName='顧客需求（已移除）';n.targetId=null;continue;}
@@ -43,6 +44,6 @@ export async function describeCustomerRequests(storeId:string,viewer:{plans:bool
   // Never truncated (name ≤60, summary ≤200, date/people short): the item is the full record for non-members.
   n.customerName=`${r.displayName??'LINE 顧客'}${r.customerId?'':'（未綁定會員）'}｜${label}：${r.summary}${when?`（${when}）`:''}`;
   n.targetId=r.customerId;
-  Object.assign(n,requestState(r),{requestEvidence:evidence.get(r.id)??null});
+  Object.assign(n,requestState(r),{requestEvidence:progress.get(r.id)??null});
  }
 }

@@ -29,7 +29,11 @@
 
 ## 測試／驗收
 
-請列出 CI、Preview、手動驗收結果與已知限制。
+依 [Automated QA Framework](../steamfoot-acceptance-framework-mvp/README.md) 列出來源SHA、依影響選案的CI四態報告，以及尚未完成的release證據；後者不可用綠色CI取代。預設自建並銷毀隔離環境，不要求固定帳號或GitHub Environment。
+
+- 自動檢查結果／報告／安全失敗截圖：
+- 必要角色權限、非零原生帳務與獨立預期值（適用時）：
+- Preview／UI／HQ／RWD／Hosted／真機證據及未驗限制：
 
 ## 資料庫變更
 

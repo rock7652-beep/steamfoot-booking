@@ -1075,6 +1075,9 @@ model StoreCustomerRequest {
   summary         String    @db.VarChar(200)
   preferredDate   String?   @db.VarChar(10)
   people          Int?
+  /// AI Native (M3): what the customer asked as structured operations, written by the relay tool and checked
+  /// against records by the system (store-customer-request-operations). Null for requests recorded before it.
+  operations      Json?     @db.JsonB
   needKey         String    @db.VarChar(64)
   revision        Int       @default(0)
   /// PENDING 待處理 / IN_PROGRESS 處理中 / DONE 已完成. Reading the reminder never completes a request.

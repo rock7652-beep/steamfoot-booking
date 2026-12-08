@@ -19,7 +19,10 @@
     "upgrade:zhubei-messenger-flow": "tsx scripts/upgrade-zhubei-messenger-digital-butler-flow.ts",
     "audit:messenger-production": "tsx scripts/messenger-production-audit.ts",
     "postinstall": "npm run generate:clients",
-    "postbuild": "node scripts/production-postgres-packaging.mjs --if-production && node scripts/teaching-preview-packaging.mjs --if-preview && node scripts/referral-production-release-review.mjs --read-only && node scripts/operation-guide-preview-packaging.mjs --if-guide-preview"
+    "postbuild": "node scripts/production-postgres-packaging.mjs --if-production && node scripts/teaching-preview-packaging.mjs --if-preview && node scripts/referral-production-release-review.mjs --read-only && node scripts/operation-guide-preview-packaging.mjs --if-guide-preview",
+    "qa:acceptance": "node scripts/qa/shared-acceptance/disposable.mjs",
+    "qa:test": "node --test scripts/qa/shared-acceptance/core.test.mjs scripts/qa/shared-acceptance/disposable.test.mjs scripts/qa/shared-acceptance/browser.test.mjs scripts/qa/shared-acceptance/owned-run.test.mjs scripts/qa/shared-acceptance/safe-cli.test.mjs",
+    "qa:test:pg": "node --test scripts/qa/shared-acceptance/runtime.pg.test.mjs"
   },
   "prisma": {
     "schema": "prisma",
@@ -60,6 +63,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.2.2",
     "jsdom": "^26.1.0",
+    "playwright": "1.62.1",
     "tailwindcss": "^4",
     "tsx": "^4.21.0",
     "typescript": "^5",

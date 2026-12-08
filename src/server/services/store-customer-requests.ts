@@ -1,10 +1,12 @@
 import "server-only";
 import { createHash, randomUUID } from "node:crypto";
 import { prisma } from "@/lib/db";
+import { Prisma } from "@prisma/client";
 import { getUserProfile } from "@/lib/line";
 import { recordDigitalManagerNotice } from "./digital-manager-notices";
 import { recordOperationAudit } from "./operation-audit";
 import { storeOperationModule } from "./store-operation-module";
+import { parseOperations } from "./store-customer-request-operations";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 
 /**
@@ -49,6 +51,10 @@ export function customerRequestNeedKey(category: string, summary: string, prefer
 export type OpenCustomerRequest = {
   id: string; category: CustomerRequestCategory; summary: string; preferredDate: string | null; people: number | null;
   status: Exclude<CustomerRequestStatus, "DONE">; createdAt: Date;
+  /** Earlier versions of the need (M3: a revision restates it, so progress counts from then, Codex P2). */
+  history?: unknown;
+  /** AI Native M3: the structured operations the relay tool recorded (null for older requests). */
+  operations?: unknown;
 };
 
 /**
@@ -59,10 +65,22 @@ export async function listOpenCustomerRequests(
   storeId: string, requesterKey: string, database: Pick<typeof prisma, "$queryRaw"> = prisma,
 ): Promise<OpenCustomerRequest[]> {
   return database.$queryRaw<OpenCustomerRequest[]>`
-    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt"
+    SELECT r.id, r.category, r.summary, r."preferredDate", r.people, r.status, r."createdAt", r.history, r.operations
     FROM public."StoreCustomerRequest" r
     WHERE r."storeId"=${storeId} AND r."requesterKey"=${requesterKey} AND r.status<>'DONE'
     ORDER BY r."createdAt" DESC LIMIT ${MAX_OPEN_PER_REQUESTER}`;
+}
+
+/**
+ * M3: open needs this requester (one LINE identity in this store) recorded before being a verified member become that
+ * member's. Only requests with no member yet; a closed request or one already linked is never changed.
+ */
+export async function linkCustomerRequestsToMember(storeId: string, requesterKey: string, customerId: string,
+  database: Pick<typeof prisma, "storeCustomerRequest"> = prisma) {
+  const { count } = await database.storeCustomerRequest.updateMany({
+    where: { storeId, requesterKey, customerId: null, status: { not: "DONE" } }, data: { customerId },
+  });
+  return count;
 }
 
 /** Requests the store completed recently, shown to the AI as 「需求已結案」 (Human-AI Context Sharing, H). */
@@ -89,13 +107,16 @@ export async function listRecentlyDoneCustomerRequests(
  */
 export function describeCustomerRequestsWithActions(
   open: OpenCustomerRequest[], done: RecentlyDoneCustomerRequest[], actionsAfter: (createdAt: Date) => string[],
+  /** M3: what this member's own records show for each open request (store-customer-request-progress). */
+  progress: ReadonlyMap<string, { state: string; text: string | null }> = new Map(),
 ) {
   const lines = [
     ...open.map((r) => {
       const after = actionsAfter(r.createdAt);
       return `- requestId ${r.id}｜${CUSTOMER_REQUEST_CATEGORIES[r.category] ?? r.category}｜${r.summary}｜需求狀態：門市${CUSTOMER_REQUEST_STATUSES[r.status] ?? "待處理"}（尚未結案）`
         + `${r.preferredDate ? `｜希望日期 ${r.preferredDate}` : ""}${r.people ? `｜${r.people} 位` : ""}`
-        + (after.length ? `\n  需求建立後，系統紀錄門市已執行（是否與此需求有關，請依操作類型、時間與內容判斷；不代表需求已結案）：${after.join("；")}` : "");
+        + (after.length ? `\n  需求建立後，系統紀錄門市已執行（是否與此需求有關，請依操作類型、時間與內容判斷；不代表需求已結案）：${after.join("；")}` : "")
+        + progressLine(progress.get(r.id));
     }),
     // 結案 is the store's record, not a message to the customer: the AI never says the store told them, and a
     // 無需處理 closing is never described as done for the customer. A new need or an objection is a new request.
@@ -106,12 +127,27 @@ export function describeCustomerRequestsWithActions(
 }
 
 
+/**
+ * M3: the system's view of one open request, for the AI. Done or partly done is something the store executed (the AI
+ * may tell the customer that result and does not relay the same need again); none means the store is still on it.
+ * Never a closing, never "the store told the customer".
+ */
+function progressLine(p: { state: string; text: string | null } | undefined) {
+  if (!p?.text) return "";
+  if (p.state === "DONE") return `\n  系統處理紀錄：已完成——${p.text}（系統已執行，可依此回答顧客；不要再轉達同一件事；不代表門市已結案或已通知顧客）`;
+  if (p.state === "PARTIAL") return `\n  系統處理紀錄：部分完成——${p.text}（已完成的部分可告知；其餘仍由門市處理，不要重複轉達）`;
+  if (p.state === "NONE") return `\n  系統處理紀錄：尚無對應紀錄（需求已在門市待處理清單；顧客只問進度時回答門市仍在處理即可，不要再記錄或更新需求；有新的日期、人數或內容才更新）`;
+  return "";
+}
+
 export type RelayCustomerRequestInput = {
   storeId: string; storeSlug: string; requesterKey: string;
   /** Raw LINE user, used only to read the display name for a new non-member request; never stored. */
   lineUserId?: string;
   member?: { customerId: string; userId: string | null; name: string } | null;
   category: CustomerRequestCategory; summary: string; preferredDate?: string | null; people?: number | null;
+  /** AI Native M3: what was asked, as structured operations (validated here; never parsed from the summary). */
+  operations?: unknown;
   /** Set by the AI when the customer adds to or changes a need the store already has. */
   updatesRequestId?: string | null;
   /** System only (never the AI tool): a member's login confirmation, kept apart from customer needs. */
@@ -149,6 +185,8 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
     return { requestRecorded: false, error: "INVALID_REQUEST" };
   }
   const needKey = customerRequestNeedKey(category, summary, preferredDate);
+  const operations = parseOperations(input.operations);
+  const sameOps = (before: unknown) => JSON.stringify(parseOperations(before)) === JSON.stringify(operations);
   try {
     // Display name lookup is outside the transaction (a slow LINE call never holds the lock).
     const displayName = input.updatesRequestId ? null : await displayNameFor(input);
@@ -165,16 +203,18 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
         if (!locked || locked.status === "DONE") { open = open.filter((r) => r.id !== target!.id); target = undefined; }
       }
       if (target) {
-        const before = await tx.storeCustomerRequest.findUniqueOrThrow({ where: { id: target.id }, select: { summary: true, preferredDate: true, people: true, revision: true, history: true, category: true, customerId: true } });
-        if (before.summary === summary && before.preferredDate === preferredDate && before.people === people && before.category === category) {
+        const before = await tx.storeCustomerRequest.findUniqueOrThrow({ where: { id: target.id }, select: { summary: true, preferredDate: true, people: true, revision: true, history: true, category: true, customerId: true, operations: true } });
+        if (before.summary === summary && before.preferredDate === preferredDate && before.people === people && before.category === category
+          && sameOps(before.operations)) {
           return { id: target.id, updated: false, alreadyRecorded: true, revision: before.revision };
         }
-        // The previous content is kept with the status changes (處理歷程); the status itself is untouched.
+        // The previous content is kept with the status changes (處理歷程); the status itself is untouched. The structured
+        // operations are not copied there: staff read the summary, and the row's operations are always the latest need.
         const history = appendCustomerRequestHistory(before.history,
           { at: new Date().toISOString(), kind: "update", summary: before.summary, preferredDate: before.preferredDate, people: before.people });
         const row = await tx.storeCustomerRequest.update({ where: { id: target.id },
           // A requester who became a verified member since (same LINE, now linked) is attached to the same need.
-          data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 },
+          data: { category, summary, preferredDate, people, needKey, history, revision: { increment: 1 }, operations: operations ?? Prisma.DbNull,
             ...(!before.customerId && input.member ? { customerId: input.member.customerId } : {}) }, select: { revision: true } });
         // The same reminder item comes back to the top as unread; the request keeps its status (待處理 or 處理中).
         await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "publishedAt"=now(),"readAt"=NULL,"readById"=NULL,"readByName"=NULL,revision=revision+1,"updatedAt"=now()
@@ -190,7 +230,7 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
       const id = randomUUID();
       await tx.storeCustomerRequest.create({ data: {
         id, storeId, requesterKey, customerId: input.member?.customerId ?? null, displayName,
-        category, summary, preferredDate, people, needKey,
+        category, summary, preferredDate, people, needKey, ...(operations ? { operations } : {}),
       } });
       await recordDigitalManagerNotice(tx, { storeId, eventKey: customerRequestEventKey(id), eventType: "CUSTOMER_REQUEST", targetId: id });
       return { id, updated: false, alreadyRecorded: false, revision: 0 };

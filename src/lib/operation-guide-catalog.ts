@@ -912,10 +912,13 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "已預約堂數占用可預約額度；畫面提示明細不一致時先查紀錄。",
   "success": "",
-  "keywords": "持有方案 方案摘要 管理方案 剩餘 可用 可預約 效期 總覽 已約 可約 下次使用 新購方案 可預約 預約保留 計算口徑 可預約 預約保留 計算口徑 可預約 預約保留 計算口徑 可預約 預約保留 計算口徑 方案卡 更多操作 使用紀錄 收合 續購同方案 無期限 購買日 金額 原卡展開",
+  "keywords": "持有方案 方案摘要 管理方案 剩餘 可用 可預約 效期 總覽 已約 可約 下次使用 新購方案 可預約 預約保留 計算口徑 可預約 預約保留 計算口徑 可預約 預約保留 計算口徑 可預約 預約保留 計算口徑 方案卡 更多操作 使用紀錄 收合 續購同方案 無期限 購買日 金額 原卡展開 日期格 已排補 已補課 補課未到 同筆預約補課紀錄 多人逐堂 原扣堂日期 未安排",
   "details": [
     "剩餘包含已保留但尚未完成的堂數；可約另扣已約堂數，兩者不是同一個數字。總覽摘要不表示已扣堂，實際完成仍按原流程。",
-    "卡片移除重複的剩餘、預約保留與合計，主顯可預約額度；不表示原保留規則取消。點方案名稱或「⋯ → 使用紀錄」在原卡核對日期、使用人及歷史，不跳離總覽；蒸足購買日只取成功購買交易，不把建卡日猜成購買日。"
+    "卡片移除重複的剩餘、預約保留與合計，主顯可預約額度；不表示原保留規則取消。點方案名稱或「⋯ → 使用紀錄」在原卡核對日期、使用人及歷史，不跳離總覽；蒸足購買日只取成功購買交易，不把建卡日猜成購買日。",
+    "蒸足方案日期格沿原未到扣堂日期顯示補課進度：黃色「已排補」、綠色「已補課」。點原日期可看實際補課時間與目前狀態，原未到與使用歷史保留；安排補課、日期已過或券餘額歸零都不代表已出席。",
+    "同一筆多人原預約可核對全部券與扣堂格數時，按可靠數量依固定原格序分別顯示已補課／已排補，其餘保留未到；明細標「同筆預約補課紀錄」，列已排補、已補課、補課未到及未安排堂數。這是整筆數量呈現，不能把某一格當成某位同行者或某張券的專屬對應。部分到店、跨方案拆格、來源衝突或不完整時保留核對，不推定全部完成。",
+    "取消、更正或重新安排後依最新原紀錄顯示；補課再次未到另列「補課未到」，已用券不因此成為未安排或取得再次補課資格。只顯示原生補課進度，不改原扣堂、餘額、效期、共卡、營收或收款；無booking.read不提供補課來源，先按權限查原完整紀錄。"
   ],
   "modules": [
     "steamfoot"
@@ -926,7 +929,12 @@ export const additionalGuides: OperationGuide[] = [
     "src/app/(dashboard)/dashboard/customers/[id]/assign-plan-form.tsx",
     "src/app/(dashboard)/dashboard/customers/[id]/extend-wallet-expiry-form.tsx",
     "src/app/(dashboard)/dashboard/customers/[id]/adjust-wallet-form.tsx",
-    "src/app/(dashboard)/dashboard/customers/_components/customer-detail-drawer-content.tsx"
+    "src/app/(dashboard)/dashboard/customers/_components/customer-detail-drawer-content.tsx",
+    "src/lib/steam-makeup-progress.ts",
+    "src/lib/wallet-plan-progress.ts",
+    "src/components/admin/lesson-progress-grid.tsx",
+    "src/components/admin/plan-makeup-detail.tsx",
+    "src/server/actions/customer-panel-records.ts"
   ],
   "verification": "source-reviewed",
   "kind": "howto",

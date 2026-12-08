@@ -574,7 +574,7 @@ it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool
 });
 
 // Every knowledge source at its code-level cap, all nine store operations on, a full conversation context and five open customer requests:
-// two tool round trips still answer with at least 12,000 bytes to spare; growth of the fixed part of a member
+// two tool round trips still answer with at least 11,000 bytes to spare; growth of the fixed part of a member
 // turn (instructions, knowledge, tool definitions) beyond that fails CI instead of failing customers.
 it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledge at its cap) fits the budgets", async () => {
   const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
@@ -645,7 +645,10 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   expect(t.degraded).toBeUndefined();
   // The old 22,000-byte cap could not even send this turn's first request.
   expect(t.maxInputBytes).toBeGreaterThan(22_000);
-  expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
+  // Measured 2026-12-07 (AI Native M3): the full 6 queries + 2 operations with this data (two 8-item compound relays)
+  // grows the largest request by about 4.0 KB; 11,000 keeps more than twice that. The relay tool's operations schema
+  // took 1.0 KB of the earlier 12,000 (product decision on #1712: smallest reserve change, no ceiling change).
+  expect(t.maxInputBytes! + 11_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
 });
 
 // AI Native Framework A: the approved worst case of one turn, six queries and two operations, answers within the
@@ -2172,4 +2175,136 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
   expect(await aiButlerKnowledgeHints(STORE, { faq: "10堂 NT$5,500" })).toEqual(["「常見問題」寫 10堂 NT$5,500，後台為 NT$5,990；若是優惠請註明期間或條件，否則請更正其中一處。"]);
   expect(await aiButlerKnowledgeHints(STORE, { faq: "10堂 NT$5,990", policy: "週年慶 10堂 NT$5,500" })).toEqual([]);
   expect(await aiButlerKnowledgeHints("k5-other", { faq: "10堂 NT$5,500" })).toEqual([]);
+});
+
+// AI Native M3 (#1712 decision): a stated count the listed operations do not add up to means part of the need was left
+// out; the need is recorded without operations and never suggested as done, whatever the store's records show.
+it.skipIf(!enabled)("M3: a relay whose operations miss part of a stated count stays unverifiable", async () => {
+  await seed();
+  const { customerRequestProgress } = await import("@/server/services/store-customer-request-progress");
+  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const day = (n: number) => addTaiwanDuration(toLocalDateStr(), n, "DAY");
+  const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null, ...o });
+  const ask = (summary: string, totalCount: number, ops: object[]) => vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary, updatesRequestId: null, totalCount, operations: ops }, "o1"))
+    .mockImplementationOnce(final("已轉給門市確認。", ["tool-customer-request"]));
+  const two = [op({ intent: "BOOK", date: day(3), time: "15:00", people: 1 }), op({ intent: "BOOK", date: day(4), time: "15:00", people: 1 })];
+  expect(await send("U-linked", "幫我約三個時段，後天、大後天和再隔天的下午三點", ask("想預約三個時段，每次一位", 3, two))).toBe("REPLIED");
+  const incomplete = await prisma.storeCustomerRequest.findFirstOrThrow({ where: { storeId: STORE, customerId: "cust-a" }, orderBy: { createdAt: "desc" } });
+  expect(incomplete.operations).toEqual([]);
+  expect(incomplete.preferredDate).toBe(day(3)); // what the AI understood is still shown to staff
+  for (const [n, d] of [day(3), day(4)].entries()) await prisma.booking.create({ data: { id: `bk-cnt-${n}`, customerId: "cust-a", storeId: STORE,
+    bookingDate: parseTaiwanDateToDbDate(d), slotTime: "15:00", people: 1, revenueStaffId: "staff-1" } });
+  const rows = await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } });
+  expect((await customerRequestProgress(STORE, "steamfoot", rows, { plans: false })).get(incomplete.id)).toBeUndefined();
+  // The same need listed in full is stored with its operations and checked against the records as usual.
+  const three = [...two, op({ intent: "BOOK", date: day(5), time: "15:00", people: 1 })];
+  expect(await send("U-linked", "另外再約三個時段，同樣是下午三點", ask("另外預約三個時段，每次一位", 3, three))).toBe("REPLIED");
+  const listed = await prisma.storeCustomerRequest.findFirstOrThrow({ where: { storeId: STORE, customerId: "cust-a", NOT: { id: incomplete.id } }, orderBy: { createdAt: "desc" } });
+  expect(listed.operations).toHaveLength(3);
+});
+
+// M3 Closed-loop Intelligence: the store works in the back office as usual; the AI and the reminder center read the
+// result from the store's own records. A need left before the customer was a verified member becomes theirs; a
+// booking of another customer, a reverted change or the customer's own claim is never evidence; nothing is closed.
+it.skipIf(!enabled)("M3: open requests follow the store's own records (link, partial, done, wrong target, revert, purchase)", async () => {
+  await seed();
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { customerRequestProgress, progressHint } = await import("@/server/services/store-customer-request-progress");
+  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const day = addTaiwanDuration(toLocalDateStr(), 3, "DAY"), md = `${day.slice(5, 7)}/${day.slice(8, 10)}`;
+  // AI Native M3: the AI records what was asked as operations; the system checks them against the store's records.
+  const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null, ...o });
+  // A LINE customer who is not a member yet asks for a booking for two the AI cannot make.
+  const asked = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-new"), member: null,
+    category: "OTHER", summary: `會員資料尚未處理導致無法預約，想預約 ${md} 15:00 兩位`, preferredDate: day, people: 2, notify: notify as never,
+    operations: [op({ intent: "BOOK", date: day, time: "15:00", people: 2 })] });
+  expect(asked.requestRecorded).toBe(true);
+  const requestId = asked.requestRecorded ? asked.requestId : "";
+  // Another customer's booking at that very time is not evidence (wrong target).
+  await prisma.booking.create({ data: { id: "bk-other", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(day), slotTime: "15:00", people: 2, revenueStaffId: "staff-1" } });
+  // The store sets the customer up and books one person (the back office, as usual).
+  await prisma.customer.create({ data: { id: "cust-b", storeId: STORE, name: "陳小華", phone: "0900000002", lineUserId: "U-new", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
+  await prisma.booking.create({ data: { id: "bk-new", customerId: "cust-b", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(day), slotTime: "15:00", people: 1, revenueStaffId: "staff-1" } });
+  // The reply declares what it states as done (doneClaims); the system checks it against the executed records.
+  const claimed = (people: number) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 50 }, output: [{ type: "message",
+    content: [{ type: "output_text", text: JSON.stringify({ action: "answer", answer: `已為您安排 ${md} 15:00 的預約。`, sourceIds: ["store-actions"], gap: "",
+      doneClaims: [op({ intent: "BOOK", date: day, time: "15:00", people })] }) }] }] });
+  const ask = (people = 2) => vi.fn<typeof fetch>(async () => claimed(people));
+  let transport = ask();
+  expect(await send("U-new", "請問我的預約好了嗎？", transport)).toBe("REPLIED");
+  // The verified member's turn links the need left before (same LINE identity, never phone or name).
+  expect((await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: requestId } })).customerId).toBe("cust-b");
+  expect(aiRequestText(JSON.parse(String(transport.mock.calls[0][1]?.body)))).toContain(`系統處理紀錄：部分完成——已安排 ${md} 15:00（1 位）；需求 2 位`);
+  // Two people now: done. The reply stating the recorded booking is backed by evidence and delivered.
+  await prisma.booking.update({ where: { id: "bk-new" }, data: { people: 2 } });
+  transport = ask();
+  expect(await send("U-new", "那現在呢？", transport)).toBe("REPLIED");
+  const sent = aiRequestText(JSON.parse(String(transport.mock.calls[0][1]?.body)));
+  expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 15:00（2 位）`);
+  expect(sent).toContain(`系統紀錄｜系統已執行｜需求進度紀錄｜{\\"intent\\":\\"BOOK\\",\\"date\\":\\"${day}\\",\\"time\\":\\"15:00\\",\\"people\\":2}｜已預約 ${day} 15:00 2 位`);
+  expect(replies.at(-1)?.text).toBe(`已為您安排 ${md} 15:00 的預約。`);
+  // The reminder center suggests closing; the request stays open until staff close it.
+  const open = await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } });
+  const progress = await customerRequestProgress(STORE, "steamfoot", open, { plans: false });
+  expect(progressHint(progress.get(requestId))).toBe(`系統紀錄：已安排 ${md} 15:00（2 位）。如確認已滿足需求，可標為已處理。`);
+  expect((await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: requestId } })).status).toBe("PENDING");
+  // The daily report lists it as a closing to confirm, not a task.
+  const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const report = await buildStoreManagerReport(STORE, new Date(), prisma, undefined, "steamfoot");
+  expect(report.requests.items?.[0].progress).toEqual({ state: "DONE", text: `已安排 ${md} 15:00（2 位）`, money: false });
+  const text = formatStoreManagerReport(report).join("\n");
+  expect(text).toContain("系統已有處理紀錄 1");
+  expect(text).toContain(`系統紀錄：已安排 ${md} 15:00（2 位）；確認無誤後在提醒中心結案`);
+  // Reverted (the booking was cancelled again): no longer evidence.
+  await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CANCELLED" } });
+  expect((await customerRequestProgress(STORE, "steamfoot", open, { plans: false })).get(requestId)?.state).toBe("NONE");
+  // A cancellation asked for: a no-show is not a cancellation (Codex P1); the store's cancellation is.
+  await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CONFIRMED" } });
+  const cancelAsk = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-new"),
+    member: { customerId: "cust-b", userId: null, name: "陳小華" }, category: "OTHER", summary: `取消 ${md} 15:00 的預約`, preferredDate: day, notify: notify as never,
+    operations: [op({ intent: "CANCEL", date: day, time: "15:00" })] });
+  const cancelId = cancelAsk.requestRecorded ? cancelAsk.requestId : "";
+  await new Promise((r) => setTimeout(r, 20));
+  const cancelState = async () => (await customerRequestProgress(STORE, "steamfoot", await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } }), { plans: false })).get(cancelId)?.state;
+  // Another booking that day cancelled is not this one (Codex P2): the 15:00 booking is still active.
+  await prisma.booking.create({ data: { id: "bk-late", customerId: "cust-b", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(day), slotTime: "18:00", people: 1,
+    revenueStaffId: "staff-1", bookingStatus: "CANCELLED" } });
+  expect(await cancelState()).toBe("NONE");
+  await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "NO_SHOW" } });
+  expect(await cancelState()).not.toBe("DONE");
+  await prisma.booking.delete({ where: { id: "bk-late" } });
+  expect(await cancelState()).not.toBe("DONE");
+  await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CANCELLED" } });
+  expect(await cancelState()).toBe("DONE");
+
+  // A payment the customer says they made is not evidence; the store's recorded sale is (plan and money view only).
+  const paid = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-new"),
+    member: { customerId: "cust-b", userId: null, name: "陳小華" }, category: "OTHER", summary: "顧客表示已轉帳 NT$5,990 購買10堂，請門市確認", notify: notify as never,
+    operations: [op({ intent: "PURCHASE", item: "10堂", itemText: "10堂", amount: 5990 })] });
+  const paidId = paid.requestRecorded ? paid.requestId : "";
+  const rows = () => prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } });
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)?.state).toBe("NONE");
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: false })).get(paidId)).toBeUndefined();
+  // Plan (wallet) read without transaction read (Codex P1): no purchase or refund amounts.
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true, money: false })).get(paidId)).toBeUndefined();
+  // Another customer's sale, and a sale in another store, are not this member's.
+  await prisma.store.create({ data: { id: "m3-other", slug: "m3-other", name: "別店", industryModule: "STEAMFOOT", plan: "GROWTH" } });
+  await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-a", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE", amount: 5990 } });
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)?.state).toBe("NONE");
+  // An online application awaiting the store's payment confirmation is not yet a sale (Codex P2); confirmed, it is.
+  const applied = await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-b", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE", amount: 5990,
+    paymentMethod: "TRANSFER", paymentStatus: "PENDING", customerPlanWalletId: "wallet-a" } as never });
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)?.state).toBe("NONE");
+  // Applied before the need, confirmed after it: counts from the confirmation (Codex P2).
+  await prisma.transaction.update({ where: { id: applied.id }, data: { createdAt: new Date(Date.now() - 86_400_000) } as never });
+  await prisma.transaction.update({ where: { id: applied.id }, data: { paymentStatus: "CONFIRMED", paidAt: new Date() } as never });
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)).toMatchObject({ state: "DONE", intent: "PURCHASE" });
+  // Refunded since (refundTransaction keeps the sale SUCCESS and cancels its wallet): no longer evidence (Codex P2).
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { status: "CANCELLED" } });
+  expect((await customerRequestProgress(STORE, "steamfoot", await rows(), { plans: true })).get(paidId)?.state).toBe("NONE");
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { status: "ACTIVE" } });
+  // Another store sees none of this store's requests or records.
+  expect((await customerRequestProgress("m3-other", "steamfoot", await rows(), { plans: true })).size).toBe(0);
 });

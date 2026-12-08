@@ -1,0 +1,203 @@
+{
+  "version": 2,
+  "sourceSha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+  "runnerSha": "67dd389baa5b0865a40be7bc07b4f365930389c2",
+  "runnerCodeHash": "55edf2c65b2d3b193e8a1357101adb9ead3325944ba7ae59588cdad2255a8dda",
+  "baseSha": "8828f80863634a244b631d89ae3c61cae3d88aab",
+  "runtime": {
+    "node": "v24.19.0",
+    "hostTimeZone": "UTC",
+    "browserTimeZone": "Asia/Taipei"
+  },
+  "scope": {
+    "modules": [
+      "steam",
+      "sports",
+      "music",
+      "beauty"
+    ],
+    "risk": "cross-module",
+    "ui": true,
+    "makeup": true,
+    "featureStates": false,
+    "hosted": true,
+    "unit": [
+      "src/__tests__/wallet-session-service.test.ts",
+      "src/__tests__/wallet-session-correction.test.ts",
+      "src/__tests__/plan-session-adjustment.test.ts",
+      "src/__tests__/course-points-booking.test.ts",
+      "src/__tests__/course-teacher-fee.test.ts",
+      "src/__tests__/course-monthly-settlement.test.ts",
+      "src/__tests__/course-monthly-query.test.ts",
+      "src/__tests__/course-monthly-access.test.ts",
+      "src/__tests__/staff-settlement-query.test.ts",
+      "src/__tests__/beauty-charge-finance.test.ts",
+      "src/__tests__/beauty-customer-finance-read.test.ts",
+      "src/__tests__/beauty-allocation.test.ts",
+      "src/__tests__/beauty-access.test.ts",
+      "src/__tests__/staff-permissions-store-scope.test.ts",
+      "src/__tests__/customer-booking-permission.test.ts",
+      "src/__tests__/course-student-makeup.test.ts",
+      "src/__tests__/no-show-makeup-credit.test.ts",
+      "src/__tests__/sports-attendance-correction-makeup.test.ts",
+      "src/__tests__/sports-assigned-makeup.test.ts"
+    ],
+    "postgres": [
+      "src/__tests__/course-refund.pg.test.ts",
+      "src/__tests__/plan-session-adjustment.pg.test.ts",
+      "src/__tests__/steam-session-adjustment.pg.test.ts",
+      "src/__tests__/finance.pg.integration.test.ts",
+      "src/__tests__/course-student-makeup.pg.test.ts"
+    ],
+    "reasons": [
+      "SHARED_OR_UNCERTAIN_DEPENDENCY"
+    ]
+  },
+  "startedAt": "2026-12-07T08:32:06.341Z",
+  "finishedAt": "2026-12-07T08:33:38.463Z",
+  "cleanup": "DESTROYED",
+  "credentialsPersisted": false,
+  "managerConfigurationRequired": false,
+  "summary": {
+    "counts": {
+      "PASS": 444,
+      "FAIL": 0,
+      "BLOCKED": 5,
+      "SKIPPED": 0
+    },
+    "complete": false,
+    "passed": 444,
+    "scopeComplete": false,
+    "automationComplete": true
+  },
+  "nativeTransitionProjectionPassed": true,
+  "postgresqlVersion": "17.6",
+  "levels": {
+    "safety": {
+      "PASS": 2,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "SKIPPED": 0
+    },
+    "framework-postgresql": {
+      "PASS": 1,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "SKIPPED": 0
+    },
+    "native-unit": {
+      "PASS": 376,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "SKIPPED": 0
+    },
+    "native-service-postgresql": {
+      "PASS": 44,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "SKIPPED": 0
+    },
+    "native-login": {
+      "PASS": 9,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "SKIPPED": 0
+    },
+    "native-authenticated-business-page": {
+      "PASS": 6,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "SKIPPED": 0
+    },
+    "synthetic-component-browser": {
+      "PASS": 6,
+      "FAIL": 0,
+      "BLOCKED": 0,
+      "SKIPPED": 0
+    },
+    "release-evidence": {
+      "PASS": 0,
+      "FAIL": 0,
+      "BLOCKED": 4,
+      "SKIPPED": 0
+    },
+    "hosted": {
+      "PASS": 0,
+      "FAIL": 0,
+      "BLOCKED": 1,
+      "SKIPPED": 0
+    }
+  },
+  "remaining": [
+    {
+      "id": "ui.authenticated-business-pages",
+      "status": "BLOCKED",
+      "reason": "INDEPENDENT_EVIDENCE_REQUIRED"
+    },
+    {
+      "id": "device.ipad-safari-liff",
+      "status": "BLOCKED",
+      "reason": "INDEPENDENT_EVIDENCE_REQUIRED"
+    },
+    {
+      "id": "phone-login-ui",
+      "status": "BLOCKED",
+      "reason": "INDEPENDENT_EVIDENCE_REQUIRED"
+    },
+    {
+      "id": "host-timezone-consistency",
+      "status": "BLOCKED",
+      "reason": "INDEPENDENT_EVIDENCE_REQUIRED"
+    },
+    {
+      "id": "hosted.deployment-runtime",
+      "status": "BLOCKED",
+      "reason": "VERIFY_REQUIRED_PLATFORM_FACTS_ONLY_NO_ACCOUNT_SETUP"
+    }
+  ],
+  "frameworkContracts": {
+    "PASS": 47,
+    "FAIL": 0,
+    "BLOCKED": 0,
+    "SKIPPED": 0
+  },
+  "additionalChecks": {
+    "typescript": "PASS",
+    "eslint": "PASS",
+    "diffWhitespace": "PASS"
+  },
+  "hostedMetadata": {
+    "id": "dpl_CYRDQhH1PHULM1HFfvSrCGBFpihB",
+    "readyState": "READY",
+    "production": false,
+    "sha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+    "checkedAt": "2026-12-07T08:03:24.329Z",
+    "status": "PASS",
+    "scope": "source-and-deployment-metadata-only"
+  },
+  "retry": {
+    "sourceSha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+    "runnerCodeHash": "55edf2c65b2d3b193e8a1357101adb9ead3325944ba7ae59588cdad2255a8dda",
+    "summary": {
+      "counts": {
+        "PASS": 9,
+        "FAIL": 0,
+        "BLOCKED": 5,
+        "SKIPPED": 13
+      },
+      "complete": false,
+      "passed": 9,
+      "scopeComplete": false,
+      "automationComplete": true
+    },
+    "retry": {
+      "groups": [
+        "release-evidence",
+        "hosted"
+      ],
+      "freshEnvironment": true,
+      "previousPassesCounted": false
+    },
+    "cleanup": "DESTROYED"
+  }
+}

@@ -45,7 +45,8 @@ export function storeAiCourseBookingTools(input: {
   if (!userId) return [];
   const tools: AiDialogueTool[] = [];
   const afterLookup = caps.own_bookings ? { requires: "get_my_course_bookings" } : {};
-  const confirmParam = { type: "boolean", description: "明確要求 true；只是詢問 false（預覽）" };
+  // What confirm means is stated once, in the dialogue instructions (confirm=true; a question previews with false).
+  const confirmParam = { type: "boolean" };
   const dateTime = { date: { type: "string", description: "YYYY-MM-DD" }, time: { type: "string", description: "HH:mm" } };
   const asMember = <T>(work: () => Promise<T>) => runAsVerifiedChannelCustomer({ userId, customerId: customer.customerId, name: customer.name, storeId, storeSlug }, work);
   const readRule = async (): Promise<Rule> => {
@@ -111,7 +112,7 @@ export function storeAiCourseBookingTools(input: {
         if (named.length !== 1) return { text: JSON.stringify(named.length ? { executed: false, error: "CLASS_CHOICE_NEEDED", classes: [...new Set(named.map((c) => c.nameSnapshot))] }
           : { executed: false, error: "SESSION_NOT_FOUND", reason: "這個時間沒有這堂課，請先查詢課表" }) };
         const target = named[0], sessionId = target.id;
-        const facts = { className: target.nameSnapshot, ...when(target.startsAt) };
+        const facts = { className: target.nameSnapshot, ...when(target.startsAt), people: 1 };
         if (!courseSelfBookingEnabled(rule)) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行預約", facts);
         if (await course.courseBooking.findFirst({ where: { storeId, sessionId, customerId: customer.customerId, status: "RESERVED" }, select: { id: true } }))
           return { text: JSON.stringify({ executed: false, error: "ALREADY_BOOKED", ...facts, reason: "本人已預約這堂課" }) };
@@ -169,7 +170,7 @@ export function storeAiCourseBookingTools(input: {
         if (targets.length > 1) return relay("CLASS_CHOICE_NEEDED", "新的時間有多堂同一課程，需由門市協助安排",
           { bookingId, className: booking.className, from: when(booking.startsAt), to: when(startsAt) });
         const [target] = targets, sessionId = target.id;
-        const facts = { bookingId, className: booking.className, from: when(booking.startsAt), to: when(target.startsAt) };
+        const facts = { bookingId, className: booking.className, from: when(booking.startsAt), to: when(target.startsAt), people: 1 };
         if (!courseSelfRescheduleEnabled(rule)) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行改期", facts);
         if (!beforeCutoff(rule, booking.startsAt))
           return relay("CUTOFF_PASSED", `原課程已過${cutoffText(rule)}的異動截止時間`, facts);
@@ -209,7 +210,7 @@ export function storeAiCourseBookingTools(input: {
         const [rule, booking, isMusic] = await Promise.all([readRule(), ownBooking(bookingId), music()]);
         if (!booking) return { text: JSON.stringify({ executed: false, error: "BOOKING_NOT_FOUND" }) };
         const action = isMusic && booking.hasCard ? "LEAVE" : "CANCEL";
-        const facts = { bookingId, className: booking.className, ...when(booking.startsAt), action };
+        const facts = { bookingId, className: booking.className, ...when(booking.startsAt), people: 1, action };
         if (!courseSelfLeaveEnabled(rule)) return relay("SELF_SERVICE_CLOSED", "門市未開放會員自行請假", facts);
         if (!undoable(rule, booking.startsAt)) return relay("CUTOFF_PASSED", `已過${cutoffText(rule)}的請假截止時間`, facts);
         // The member portal's own leave wording (display only; the transaction decides the debit).

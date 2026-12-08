@@ -81,7 +81,8 @@ async function readSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadR
   ]);
   const rows=mergeNoticePage(classifyDigitalNotices('steamfoot',moduleRows) as Row[],requestRows.history as Row[],d.offset),openRows=requestRows.pinned as Row[];
   await describeAiManagerRequests(d.storeId,rows);
-  await describeCustomerRequests(d.storeId,{plans:canWallet},[...rows,...openRows]);
+  // Purchase and refund amounts only with transaction read access (Codex P1); plan extensions with wallet read.
+  await describeCustomerRequests(d.storeId,{plans:canWallet,money:canReceivableRead},[...rows,...openRows]);
   const item=(n:Row):StoreNoticeItem=>({...n,targetId:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.targetId:n.targetId??undefined,amountDue:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.amount:undefined,customerName:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.customerName??'顧客':n.customerName,canViewCourse:n.kind==='RECEIVABLE'?canReceivableRead:n.kind==='PAYMENT'?canPayment:n.kind==='LEAD'||n.kind==='SUPPORT'||n.kind==='VIP'?canCustomers:n.kind==='REQUEST'?canCustomers&&!!n.targetId:n.kind==='REMINDER'||n.kind==='DIGEST'?!child:true,startsAt:n.startsAt.toISOString(),previousStartsAt:n.previousStartsAt?.toISOString()??null,handledAt:n.handledAt?.toISOString()??null,createdAt:n.createdAt.toISOString(),updatedAt:n.updatedAt.toISOString(),publishedAt:(n.publishedAt??n.createdAt).toISOString()});
   return {success:true,storeId:d.storeId,enabled:true,...noticeTotals(counts[0],requests),canHandle,more:rows.length>50,items:rows.slice(0,50).map(item),
    ...(d.handled?{}:pinnedRequests(openRows.map(item),openRows.length,requests))};

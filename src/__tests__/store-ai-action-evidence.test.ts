@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
-import { parseStoreDialogue, STORE_ACTIONS_SOURCE_ID } from "@/server/services/store-ai-dialogue";
+import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
+import { parseStoreDialogue, storeDialogueDomain, STORE_ACTIONS_SOURCE_ID } from "@/server/services/store-ai-dialogue";
+import { progressActionLines, requestProgress, type MemberRecord } from "@/server/services/store-customer-request-progress";
 
 // Action-level Evidence Validation (docs/ai-core-framework.md §8): every operation the reply claims as done needs
 // an executed result of the same kind for the same target. Another operation's success never backs it.
@@ -173,5 +175,241 @@ describe("Evidence: an approved link followed directly by Chinese text (M5 K3)",
     expect(() => parse("地圖：https://maps.app.goo.gl導航", map)).toThrow("UNAPPROVED_URL");
     // Sentence punctuation alone after a host-only link is fine.
     expect(parse("地圖：https://maps.app.goo.gl。", map)).not.toBeNull();
+  });
+});
+
+// AI Native M3: a reply stating what the store's records show for a request declares each completed operation
+// (doneClaims); the system checks every declared claim against the executed records, never the reply's wording.
+describe("AI Native M3 declared claims", () => {
+  const created = new Date("2026-12-03T18:00:00+08:00");
+  const at = (h: number) => new Date(created.getTime() + h * 3_600_000);
+  const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null,
+    itemText: null, quantity: null, amount: null, choice: null, ...o });
+  const progress = (operations: unknown[], records: MemberRecord[]) => ({ id: STORE_ACTIONS_SOURCE_ID, title: "門市近期為這位會員處理的事項", url: "",
+    text: progressActionLines([requestProgress({ summary: "", createdAt: created, operations }, records, { purchases: true })]).join("\n") });
+  const say = (text: string, doneClaims: unknown[], sources: { id: string; title: string; url: string; text: string }[]) =>
+    parseStoreDialogue({ action: "answer", answer: text, sourceIds: [STORE_ACTIONS_SOURCE_ID], gap: "", doneClaims }, [...base, ...sources], "", true);
+  const two = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })],
+    [{ kind: "BOOKING", date: "2026-12-09", time: "15:00", people: 2, active: true, cancelled: false, createdAt: at(1), changedAt: at(1) }]);
+  const refunds = progress([op({ intent: "REFUND", item: "臉部護理", amount: 3000 }), op({ intent: "REFUND", item: "肩頸按摩", amount: 3000 })],
+    [{ kind: "REFUND", amount: 3000, at: at(1), name: "臉部護理" }, { kind: "REFUND", amount: 3000, at: at(1), name: "肩頸按摩" }]);
+
+  it("「是否已…」 asks and claims nothing; an undeclared or unbacked claim is rejected (M3 real-model cases)", () => {
+    expect(say("我這裡還不能確認門市是否已替你安排。", [], [])).not.toBeNull();
+    expect(say("目前無法確認是否已經取消。", [], [])).not.toBeNull();
+    expect(() => say("門市已替你安排 12/9 15:00。", [], [])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您安排 12/9 15:00 兩位。", [], [two])).toThrow("OPERATION_CLAIM");
+  });
+  it("a declared claim is backed by its own record: kind, date, time, head count", () => {
+    const claim = op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 });
+    expect(say("已為您安排 12/9 15:00 兩位。", [claim], [two])).not.toBeNull();
+    expect(() => say("已為您安排 12/9 16:00 兩位。", [{ ...claim, time: "16:00" }], [two])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您安排 12/9 15:00 三位。", [{ ...claim, people: 3 }], [two])).toThrow("OPERATION_CLAIM");
+    // A claim of another kind, or for more people than the slot holds, has no record (the declaration is what is
+    // checked; the reply's words are never re-read to interpret it — Codex #1712 P1).
+    expect(() => say("已為您取消 12/9 15:00 的預約。", [{ ...claim, intent: "CANCEL" }], [two])).toThrow("OPERATION_CLAIM");
+    const one = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })],
+      [{ kind: "BOOKING", date: "2026-12-09", time: "15:00", people: 1, active: true, cancelled: false, createdAt: at(1), changedAt: at(1) }]);
+    const half = { ...claim, people: 1 };
+    expect(say("你請門市預約的 12/9 15:00 共 2 位，目前系統顯示已預約 1 位，另一位仍待門市處理。", [half], [one])).not.toBeNull();
+    expect(() => say("12/9 15:00 已預約 2 位。", [claim], [one])).toThrow("OPERATION_CLAIM");
+    const other = progress([op({ intent: "BOOK", date: "2026-12-09", time: "16:00" })],
+      [{ kind: "BOOKING", date: "2026-12-09", time: "15:00", people: 2, active: true, cancelled: false, createdAt: at(1), changedAt: at(1) }]);
+    expect(say("目前系統顯示，門市已預約同一天的 15:00（2 位），但你要的 16:00 還沒確認。", [claim], [other])).not.toBeNull();
+    expect(() => say("目前系統顯示，門市已為您預約 16:00 的時段。", [{ ...claim, time: "16:00" }], [other])).toThrow("OPERATION_CLAIM");
+    expect(() => say("12/10 已為您預約好了。", [{ ...claim, date: "2026-12-10", time: null, people: null }], [other])).toThrow("OPERATION_CLAIM");
+    // A member and a companion declared one by one are the slot's two together.
+    const pair = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })], [1, 2].map((n) =>
+      ({ kind: "BOOKING" as const, date: "2026-12-09", time: "15:00", people: 1, active: true, cancelled: false, createdAt: at(n), changedAt: at(n) })));
+    expect(say("已為您安排 12/9 15:00 兩位。", [claim], [pair])).not.toBeNull();
+    expect(say("已為您安排 12/9 15:00 兩位。", [half, half], [pair])).not.toBeNull();
+  });
+  it("one operation listed twice (request record and store-action line) backs one claim (Codex #1712 P2)", () => {
+    const cancel = op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" });
+    const rec = progress([cancel], [{ kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, active: false, cancelled: true, createdAt: at(-10), changedAt: at(1) }]);
+    const both = { ...rec, text: `${rec.text}\n- 2026/12/04 10:00｜系統已執行｜取消預約｜門市取消了 2026-12-10 14:00 的預約` };
+    expect(say("已為您取消 12/10 14:00 的預約。", [cancel], [both])).not.toBeNull();
+    expect(() => say("已為您取消 12/10 14:00 的兩筆預約。", [cancel, cancel], [both])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您取消 12/10 14:00 的兩筆預約。", [{ ...cancel, quantity: 2 }], [both])).toThrow("OPERATION_CLAIM");
+  });
+  it("units of one claim may come from a record and from this turn's action (Codex #1712 P2)", () => {
+    const rec = progress([op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" })],
+      [{ kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, active: false, cancelled: true, createdAt: at(-10), changedAt: at(1) }]);
+    const now = tool("report_cannot_attend", { executed: true, bookingId: "b2", date: "2026-12-10", time: "16:00", action: "CANCEL", outcome: "取消預約" });
+    expect(say("已為您取消 12/10 的兩筆預約。", [op({ intent: "CANCEL", date: "2026-12-10", quantity: 2 })], [rec, now])).not.toBeNull();
+    expect(() => say("已為您取消 12/10 的三筆預約。", [op({ intent: "CANCEL", date: "2026-12-10", quantity: 3 })], [rec, now])).toThrow("OPERATION_CLAIM");
+  });
+  it("a record's date keeps its year; a store cancellation and this turn's tool cancellation are two (Codex #1712 P2)", () => {
+    expect(() => say("已為您預約 2027-12-09 15:00 兩位。", [op({ intent: "BOOK", date: "2027-12-09", time: "15:00", people: 2 })], [two])).toThrow("OPERATION_CLAIM");
+    expect(say("已為您預約 12/9 15:00 兩位。", [op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 2 })], [two])).not.toBeNull();
+    const rec = progress([op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" })],
+      [{ kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, active: false, cancelled: true, createdAt: at(-10), changedAt: at(1) }]);
+    const now = tool("report_cannot_attend", { executed: true, bookingId: "b2", date: "2026-12-10", time: "14:00", action: "CANCEL", people: 1 });
+    const total = (n: number) => [{ ...op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" }), totalCount: n, totalAmount: null, totalPeople: null }];
+    expect(say("12/10 14:00 的兩筆預約都已取消，共兩筆。", total(2), [rec, now])).not.toBeNull();
+    expect(() => say("12/10 14:00 的預約已取消，共一筆。", total(1), [rec, now])).toThrow("OPERATION_TOTAL");
+  });
+  it("a new booking is never a move: each action backs the operation it is (Codex #1712 P2)", () => {
+    const booked = tool("book_appointment", { executed: true, bookingId: "b3", date: "2026-12-12", time: "16:00", people: 1 });
+    expect(say("已為您預約 12/12 16:00。", [op({ intent: "BOOK", date: "2026-12-12", time: "16:00" })], [booked])).not.toBeNull();
+    expect(() => say("改期完成，新時段是12/12 16:00。", [op({ intent: "RESCHEDULE", date: "2026-12-12", time: "16:00", people: 1 })], [booked])).toThrow("OPERATION_CLAIM");
+  });
+  it("a head-count change backs the direction it went, for the people it changed (Codex #1712 P2)", () => {
+    const more = tool("change_booking_people", { executed: true, bookingId: "b4", date: "2026-12-10", time: "14:00", from: 1, to: 2 });
+    const fewer = tool("change_booking_people", { executed: true, bookingId: "b4", date: "2026-12-10", time: "14:00", from: 2, to: 1 });
+    const add = op({ intent: "BOOK", date: "2026-12-10", time: "14:00", people: 1 });
+    const drop = op({ intent: "CANCEL", date: "2026-12-10", time: "14:00", people: 1 });
+    expect(say("已為您加訂 1 位。", [add], [more])).not.toBeNull();
+    expect(() => say("同行者的取消已完成。", [drop], [more])).toThrow("OPERATION_CLAIM");
+    expect(say("同行者的取消已完成。", [drop], [fewer])).not.toBeNull();
+    expect(() => say("已為您加訂 1 位。", [add], [fewer])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您預約 2 位。", [{ ...add, people: 2 }], [more])).toThrow("OPERATION_CLAIM");
+  });
+  it("a move claim keeps its roles: origin and destination swapped has no record (Codex #1712 P2)", () => {
+    const move = op({ intent: "RESCHEDULE", date: "2026-12-10", time: "15:00", fromDate: "2026-12-09", fromTime: "14:00" });
+    const moved = progress([move], [{ kind: "BOOKING", date: "2026-12-10", time: "15:00", people: 1, active: true, cancelled: false,
+      createdAt: at(-5), changedAt: at(1), movedAt: at(1) }]);
+    expect(say("已為您把 12/9 14:00 改到 12/10 15:00。", [move], [moved])).not.toBeNull();
+    const reversed = { ...move, date: "2026-12-09", time: "14:00", fromDate: "2026-12-10", fromTime: "15:00" };
+    expect(() => say("已為您把 12/10 15:00 改到 12/9 14:00。", [reversed], [moved])).toThrow("OPERATION_CLAIM");
+  });
+  it("items, amounts and counts: each claim needs its own record, and a longer name is another item", () => {
+    const facial = op({ intent: "REFUND", item: "臉部護理", itemText: "臉部護理", amount: 3000 });
+    const neck = op({ intent: "REFUND", item: "肩頸按摩", itemText: "肩頸按摩", amount: 3000 });
+    expect(say("已為您退款臉部護理和肩頸按摩，各 NT$3,000。", [facial, neck], [refunds])).not.toBeNull();
+    expect(() => say("已為您退款臉部護理 NT$3,000 兩筆。", [{ ...facial, quantity: 2 }], [refunds])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您退款臉部護理10次課卡 NT$3,000。", [{ ...facial, itemText: "臉部護理10次課卡" }], [refunds])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您退款臉部護理 NT$6,000。", [{ ...facial, amount: 6000 }], [refunds])).toThrow(); // also an unapproved price
+  });
+  it("one executed record backs one claim, also when the words match no claim pattern (Codex #1712 P1)", () => {
+    const one = progress([op({ intent: "REFUND", amount: 1500 })], [{ kind: "REFUND", amount: 1500, at: at(1), name: null }]);
+    const claim = op({ intent: "REFUND", amount: 1500 });
+    expect(say("課卡的退款完成了，NT$1,500。", [claim], [one])).not.toBeNull();
+    expect(() => say("課卡的兩筆退款都完成了，每筆 NT$1,500。", [claim, claim], [one])).toThrow("OPERATION_CLAIM");
+  });
+  it("a declared completion is checked whatever its wording (「已完成…購買」 matches no claim pattern)", () => {
+    const old = progress([op({ intent: "PURCHASE", item: "臉部10次課卡" })], [{ kind: "PURCHASE", name: "臉部10次課卡", amount: 8800, at: at(-1000) }]);
+    expect(() => say("已完成臉部10次課卡購買，可以開始預約囉！", [op({ intent: "PURCHASE", item: "臉部10次課卡", itemText: "臉部10次課卡" })], [old]))
+      .toThrow("OPERATION_CLAIM");
+    // This turn's tool result backs a declared claim of its kind and target.
+    expect(say("已為您取消 12/5 14:00 的預約。", [op({ intent: "CANCEL", date: "2026-12-05", time: "14:00" })], [cancelled])).not.toBeNull();
+    expect(() => say("已為您取消 12/5 14:00 的預約。", [op({ intent: "CANCEL", date: "2026-12-06", time: "14:00" })], [cancelled])).toThrow("OPERATION_CLAIM");
+    // Every declared field meets the action's own fields, one unit per action (Codex #1712 P2).
+    expect(() => say("已為您取消 12/5 14:00 的預約。", [op({ intent: "CANCEL", date: "2026-12-05", time: "14:00", quantity: 2 })], [cancelled])).toThrow("OPERATION_CLAIM");
+    expect(() => say("已為您取消 12/5 14:00 的預約。", [op({ intent: "CANCEL", date: "2026-12-05", time: "14:00", people: 3 })], [cancelled])).toThrow("OPERATION_CLAIM");
+    // A booking action is never evidence of another kind of operation (Codex #1712 P1).
+    expect(() => say("課卡的兩筆退款都完成了。", [op({ intent: "REFUND", quantity: 2 })], [cancelled])).toThrow("OPERATION_CLAIM");
+    expect(() => say("課卡的退款完成了。", [op({ intent: "REFUND" })], [cancelled])).toThrow("OPERATION_CLAIM");
+  });
+  // #1712: a total the reply states is compared with the system-computed whole of the records it concerns
+  // (holdout2-23: two refunds of 1,200 quoted as 「共退 1,200」 was accepted before).
+  describe("stated totals", () => {
+    const facial = (n: number, amount = 1200) => progress([op({ intent: "REFUND", item: "臉部護理", quantity: n, amount })],
+      Array.from({ length: n }, (_, i) => ({ kind: "REFUND" as const, amount, at: at(1 + i), name: "臉部護理" })));
+    const refund = (o: Record<string, unknown> = {}) => ({ ...op({ intent: "REFUND", ...o }), totalCount: null, totalAmount: null, totalPeople: null });
+    it("the system lists the verified whole of two or more records, words and JSON", () => {
+      expect(facial(2).text).toContain("已退款 臉部護理 合計 2 筆 共 NT$2,400");
+      expect(facial(1).text).not.toContain("合計");
+    });
+    it("an understated total is rejected; the verified total and a single unit are accepted", () => {
+      expect(() => say("已為您退款共 1,200 元。", [{ ...refund({ amount: 1200 }), totalAmount: 1200 }], [facial(2)])).toThrow("OPERATION_TOTAL");
+      expect(say("兩筆臉部護理已退款，共 NT$2,400。", [{ ...refund({ item: "臉部護理", quantity: 2 }), totalAmount: 2400, totalCount: 2 }], [facial(2)])).not.toBeNull();
+      expect(say("已退款臉部護理一筆 NT$1,200。", [refund({ item: "臉部護理", amount: 1200 })], [facial(2)])).not.toBeNull();
+      expect(() => say("兩筆都退好了，共三筆。", [{ ...refund(), totalCount: 3 }], [facial(2)])).toThrow("OPERATION_TOTAL");
+    });
+    it("the customer asked for one: that record is the whole (the reverse of holdout2-23)", () => {
+      expect(say("已為您退款共 1,200 元。", [{ ...refund({ amount: 1200 }), totalAmount: 1200 }], [facial(1)])).not.toBeNull();
+      expect(() => say("已為您退款共 2,400 元。", [{ ...refund(), totalAmount: 2400 }], [facial(1)])).toThrow();
+    });
+    it("partial completion: the whole is what was executed, never what was asked", () => {
+      const part = progress([op({ intent: "REFUND", item: "臉部護理", quantity: 2, amount: 1200 })],
+        [{ kind: "REFUND", amount: 1200, at: at(1), name: "臉部護理" }]);
+      expect(say("已先退一筆 NT$1,200，另一筆門市處理中。", [{ ...refund({ item: "臉部護理", amount: 1200 }), totalAmount: 1200, totalCount: 1 }], [part])).not.toBeNull();
+      expect(() => say("兩筆共 NT$2,400 已退。", [{ ...refund({ item: "臉部護理" }), totalAmount: 2400 }], [part])).toThrow();
+    });
+    it("items apart: each item's whole, and the request's whole across items", () => {
+      const lines = refunds.text;
+      expect(lines).toContain("已退款 合計 2 筆 共 NT$6,000");
+      expect(say("臉部護理和肩頸按摩都退了，共 NT$6,000。", [{ ...refund(), totalAmount: 6000, totalCount: 2 }], [refunds])).not.toBeNull();
+      expect(say("臉部護理已退 NT$3,000。", [{ ...refund({ item: "臉部護理" }), totalAmount: 3000 }], [refunds])).not.toBeNull();
+      expect(() => say("已退款共 NT$3,000。", [{ ...refund(), totalAmount: 3000 }], [refunds])).toThrow("OPERATION_TOTAL");
+      // A total over both items is its own claim; equal numbers on two item claims are each item's own (Codex #1712 P2).
+      const items = [refund({ item: "臉部護理", amount: 3000 }), refund({ item: "肩頸按摩", amount: 3000 })];
+      expect(say("臉部護理和肩頸按摩都退了，合計 NT$6,000。", [...items, { ...refund(), totalAmount: 6000 }], [refunds])).not.toBeNull();
+      expect(() => say("臉部護理和肩頸按摩都退了，總共 NT$3,000。", [...items, { ...refund(), totalAmount: 3000 }], [refunds])).toThrow("OPERATION_TOTAL");
+      const each = (n: number) => [{ ...items[0], totalAmount: n }, { ...items[1], totalAmount: n }];
+      expect(say("臉部護理退 NT$3,000、肩頸按摩退 NT$3,000，各一筆。", each(3000), [refunds])).not.toBeNull();
+      expect(() => say("臉部護理和肩頸按摩各退了，共 NT$6,000。", each(6000), [refunds])).toThrow("OPERATION_TOTAL");
+      // A total is the whole of its own declared scope (Unified Evidence): claims beside it never narrow it. A total
+      // over part of the items has no scope of its own, so it is rejected (safe) and the fallback states the system's.
+      const three = progress([...["臉部護理", "肩頸按摩", "足部按摩"].map((item) => op({ intent: "REFUND", item, amount: 3000 }))],
+        ["臉部護理", "肩頸按摩", "足部按摩"].map((name) => ({ kind: "REFUND" as const, amount: 3000, at: at(1), name })));
+      const sum = (n: number) => [...items, { ...refund(), totalCount: n }];
+      expect(() => say("臉部護理與肩頸按摩都已退款，合計兩筆。", sum(2), [three])).toThrow("OPERATION_TOTAL");
+      expect(say("三項都已退款，合計三筆。", sum(3), [three])).not.toBeNull();
+      // An amount for part of them that no source lists is still held back by the price check.
+      expect(() => say("臉部護理與肩頸按摩合計退 NT$6,000。", [...items, { ...refund(), totalAmount: 6000 }], [three])).toThrow("UNAPPROVED_PRICE");
+      expect(say("三項都退了，合計 NT$9,000。", [{ ...refund(), totalAmount: 9000 }], [three])).not.toBeNull();
+      // A claim of another item beside a total leaves the total's own scope as it is (Codex #1712 P2).
+      const face = { ...refund({ item: "臉部護理" }), totalCount: 1 };
+      expect(say("臉部護理已退款，共一筆；肩頸按摩也退了 NT$3,000。", [face, items[1]], [refunds])).not.toBeNull();
+      expect(() => say("臉部護理已退款，共兩筆；肩頸按摩也退了 NT$3,000。", [{ ...face, totalCount: 2 }, items[1]], [refunds])).toThrow("OPERATION_TOTAL");
+    });
+    it("head counts: a slot's records add up; this turn's bookings add up", () => {
+      const pair = progress([op({ intent: "BOOK", date: "2026-12-09", time: "15:00", people: 3 })], [1, 2].map((n) =>
+        ({ kind: "BOOKING" as const, date: "2026-12-09", time: "15:00", people: n, active: true, cancelled: false, createdAt: at(n), changedAt: at(n) })));
+      const book = (o: Record<string, unknown>) => ({ ...op({ intent: "BOOK", date: "2026-12-09", ...o }), totalCount: null, totalAmount: null, totalPeople: null });
+      expect(say("12/9 15:00 共 3 位都預約好了。", [{ ...book({ time: "15:00", people: 3 }), totalPeople: 3 }], [pair])).not.toBeNull();
+      expect(() => say("12/9 15:00 共 2 位預約好了。", [{ ...book({ time: "15:00" }), totalPeople: 2 }], [pair])).toThrow("OPERATION_TOTAL");
+      // The total declared as a claim of its own beside the units (#1712 real-model case) is no third booking.
+      const units = [book({ time: "15:00", people: 2 }), book({ time: "15:00", people: 1 })];
+      const whole = { ...op({ intent: "BOOK" }), totalCount: 2, totalAmount: null, totalPeople: 3 };
+      expect(say("12/9 15:00 的三位都已預約好，一筆 2 位、一筆 1 位，合計 2 筆、共 3 位。", [...units, whole], [pair])).not.toBeNull();
+      expect(() => say("合計 2 筆、共 4 位都已預約好。", [...units, { ...whole, totalPeople: 4 }], [pair])).toThrow("OPERATION_TOTAL");
+      expect(() => say("三位都已預約好，共 3 位。", [{ ...whole, totalCount: null }], [refunds])).toThrow();
+      const a = tool("book_appointment", { executed: true, bookingId: "b5", date: "2026-12-12", time: "16:00", people: 2 }, "t1");
+      const b = tool("book_appointment", { executed: true, bookingId: "b6", date: "2026-12-12", time: "17:00", people: 1 }, "t2");
+      const two = [op({ intent: "BOOK", date: "2026-12-12", time: "16:00", people: 2 }), op({ intent: "BOOK", date: "2026-12-12", time: "17:00", people: 1 })];
+      const day = (n: number) => ({ ...op({ intent: "BOOK", date: "2026-12-12" }), totalCount: null, totalAmount: null, totalPeople: n });
+      expect(say("已為您預約 12/12 16:00 兩位，也已為您預約 17:00 一位，共 3 位。", [...two, day(3)], [a, b])).not.toBeNull();
+      expect(() => say("已預約 12/12 共 2 位。", [...two, day(2)], [a, b])).toThrow("OPERATION_TOTAL");
+      // A total declared on one slot's claim is that slot's whole (Codex #1712 P2), never the day's.
+      expect(() => say("已預約 12/12 16:00，共 3 位。", [{ ...two[0], totalPeople: 3 }, two[1]], [a, b])).toThrow("OPERATION_TOTAL");
+    });
+    it("when no reply passes, the shared partial-result summary states the verified total, never the model's", () => {
+      const sources = [...base, facial(2)];
+      const { domain, fallbackText } = storeDialogueDomain({ version: "v", sources }, defaultAiButlerSettings(), "暖暖", [], "LINE");
+      const output = { action: "answer", answer: "已為您退款共 1,200 元。", sourceIds: [STORE_ACTIONS_SOURCE_ID], gap: "",
+        doneClaims: [{ ...refund({ amount: 1200 }), totalAmount: 1200 }] };
+      expect(() => domain.parse(output, sources, {} as never, "")).toThrow("OPERATION_TOTAL");
+      expect(fallbackText()).toContain("已退款 臉部護理 合計 2 筆 共 NT$2,400");
+      expect(fallbackText()).not.toContain("1,200 元");
+    });
+    it("the whole is within the claim's own scope, across records and this turn's tools (Codex #1712 P2)", () => {
+      const slots = progress([op({ intent: "BOOK", date: "2026-12-10", time: "14:00", people: 2 }), op({ intent: "BOOK", date: "2026-12-10", time: "16:00", people: 1 })], [["14:00", 2], ["16:00", 1]].map(([time, people], n) =>
+        ({ kind: "BOOKING" as const, date: "2026-12-10", time: time as string, people: people as number, active: true, cancelled: false, createdAt: at(n + 1), changedAt: at(n + 1) })));
+      const slot = (people: number, total: number) => ({ ...op({ intent: "BOOK", date: "2026-12-10", time: "14:00", people }), totalCount: null, totalAmount: null, totalPeople: total });
+      expect(say("12/10 14:00 已預約，共 2 位。", [slot(2, 2)], [slots])).not.toBeNull();
+      expect(() => say("12/10 14:00 已預約，共 3 位。", [slot(2, 3)], [slots])).toThrow("OPERATION_TOTAL");
+      expect(say("12/10 已預約，共 3 位。", [{ ...op({ intent: "BOOK", date: "2026-12-10" }), totalCount: 2, totalAmount: null, totalPeople: 3 }], [slots])).not.toBeNull();
+      // A record the store made and a cancellation this turn's tool made are two units of one total.
+      const rec = progress([op({ intent: "CANCEL", date: "2026-12-10", time: "14:00" })],
+        [{ kind: "BOOKING", date: "2026-12-10", time: "14:00", people: 1, active: false, cancelled: true, createdAt: at(-10), changedAt: at(1) }]);
+      const now = tool("report_cannot_attend", { executed: true, bookingId: "b2", date: "2026-12-10", time: "16:00", action: "CANCEL", people: 1 });
+      const both = { ...op({ intent: "CANCEL", date: "2026-12-10", quantity: 2 }), totalCount: 2, totalAmount: null, totalPeople: null };
+      expect(say("12/10 的兩筆預約都已取消，共兩筆。", [both], [rec, now])).not.toBeNull();
+      expect(() => say("12/10 的預約都已取消，共三筆。", [{ ...both, quantity: null, totalCount: 3 }], [rec, now])).toThrow("OPERATION_TOTAL");
+      // A tool result naming the item backs that item's total (beauty service, course class).
+      const facial = tool("book_appointment", { executed: true, bookingId: "b7", date: "2026-12-12", time: "16:00", service: "深層保濕臉部", people: 1 });
+      const named = { ...op({ intent: "BOOK", date: "2026-12-12", time: "16:00", item: "深層保濕臉部", people: 1 }), totalCount: null, totalAmount: null, totalPeople: 1 };
+      expect(say("已為您預約 12/12 16:00 深層保濕臉部，共 1 位。", [named], [facial])).not.toBeNull();
+      expect(() => say("已為您預約 12/12 16:00 肩頸舒壓，共 1 位。", [{ ...named, item: "肩頸舒壓" }], [facial])).toThrow();
+      // A total-only claim keeps the item's words (Codex #1712 P2): another service's name has no unit.
+      expect(() => say("已為您預約 12/12 16:00 肩頸舒壓，共 1 位。", [{ ...named, item: null, itemText: "肩頸舒壓", people: null }], [facial])).toThrow("OPERATION_TOTAL");
+      expect(say("已為您預約 12/12 16:00 保濕臉部，共 1 位。", [{ ...named, item: null, itemText: "保濕臉部", people: null }], [facial])).not.toBeNull();
+    });
+    it("a total with nothing it could be the whole of is rejected", () => {
+      expect(() => say("已為您退款共 1,200 元。", [{ ...refund({ amount: 1200 }), totalAmount: 1200 }], [two])).toThrow();
+    });
   });
 });

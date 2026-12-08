@@ -179,7 +179,8 @@ export function storeAiMemoryTools(input: { storeId: string; customer: StoreAiCu
     name: "forget_memory",
     description: "僅在顧客要求刪除已記住的偏好時使用（拒絕提議改用 declined）。指定 key，或 all=true 全部刪除。",
     parameters: { type: "object", additionalProperties: false, required: ["key", "all"], properties: {
-      key: { ...keyParam, type: ["string", "null"], enum: [...STORE_AI_MEMORY_KEYS, null] },
+      // The keys are described once, on remember_preference.
+      key: { type: ["string", "null"], enum: [...STORE_AI_MEMORY_KEYS, null] },
       all: { type: "boolean" },
     } },
     sourceId: STORE_AI_MEMORY_TOOL_SOURCE_ID,

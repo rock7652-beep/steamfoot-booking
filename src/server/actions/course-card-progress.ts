@@ -1,4 +1,5 @@
 "use server";
+import {readCourseProgressMakeups} from '@/server/services/course-progress-makeups';
 import {readProgressDeductedLeaveIds} from '@/server/services/course-progress-deducted-leaves';
 import {readMusicTuition} from "@/server/services/music-tuition";
 import {z} from 'zod';
@@ -35,7 +36,7 @@ export async function loadCourseCardProgress(input:unknown){
     const [bookings,adjustments]=await Promise.all([
      tx.courseBooking.findMany({where:{storeId,cardId:card.id,...progressBookingWhere(deductedLeaveIds)},orderBy:[{session:{startsAt:'asc'}},{id:'asc'}],take:2001,select:progressBookingSelect}),
      courseSessionAdjustmentRecords(tx,storeId,[card.id]),
-    ]);return {bookings,adjustments};
+    ]);return {bookings,adjustments,makeups:await readCourseProgressMakeups(tx,storeId,bookings)};
    },ids=>prisma.customer.findMany({where:{...visibility,storeId,id:{in:ids},mergedIntoCustomerId:null},select:{id:true,name:true}}),readPurchase);
   },{isolationLevel:'RepeatableRead'});
  }catch(error){const r=handleActionError(error);return {success:false as const,error:r.success?'讀取失敗，請重試':r.error};}

@@ -1,0 +1,52 @@
+{
+  "reviewComment": "https://github.com/rock7652-beep/steamfoot-booking/pull/1713#issuecomment-7478679093",
+  "sourceBase": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+  "testedFiles": {
+    "src/server/queries/course-phone-plan-grids.ts": "7cd7629315358cbc7ff9fe9e98aaf5fdc601cd404ab816b5c1429f489c4e32e8",
+    "src/server/actions/customer-panel-records.ts": "706ddaee625ae2866453a74fe3f5c8bf4361a245ddbbe1a8f4ed4c0010ea10c8",
+    "src/server/services/course-progress-makeups.ts": "176811b6b8a22aa924bfb4d72989b09e5a6c3c760835816bbc46e491a6053a1a"
+  },
+  "unit": {
+    "files": 10,
+    "passed": 132
+  },
+  "postgres": {
+    "files": 1,
+    "passed": 3,
+    "connection_limit": 1,
+    "pool_timeout": 10,
+    "blocker_seconds": 2.5,
+    "negative_control": "default interactive transaction rejects P2028 after confirmed PgSleep",
+    "member_reads": "three real concurrent grid reads resolve; balance/ledger/purchase snapshot unchanged"
+  },
+  "retainedNotRerun": {
+    "claude_timezones": "189 assertions across UTC, Asia/Taipei, America/Los_Angeles",
+    "css": "24 module/viewport cases + negative control",
+    "native_music_accounting": "#1714 original native 3200/4 lesson flow with 400 teacher payout; not counted again"
+  },
+  "nativeOwner": {
+    "complete": true,
+    "cases": 6,
+    "scope": "isolated local native sports OWNER UI; synthetic read fixture, not native purchase/settlement proof",
+    "financialPreservation": true
+  },
+  "runnerNotes": [
+    "Reused #1714 e0caa99 native auth adapter and synthetic UI fixture in a narrow local harness, outside product branch.",
+    "Added existing SportsStagingSessionRule and DigitalManagerNotice fixture schema only in disposable DB. No hosted or production migration.",
+    "Initial harness readiness/port/fixture failures and music UI timeout retained in /workspace/reports/pr1713-claude-fixes/. Not counted PASS.",
+    "Framework blanket WebSocket close prevented local Next hydration; final harness allows exact localhost:3107 development socket and blocks other destinations. No auth provider or product gate changes.",
+    "Music native owner login succeeded but original QA course fixture was not available in music courses panel; not claimed as music UI PASS. Sports native owner is the required completed course-module UI case."
+  ],
+  "artifacts": {
+    "owner-desktop.png": "7bb7da5ba87086387dff0ce0b0c335719edc8edd4aa40c37fe01690b89e02441",
+    "native-owner.json": "7bbec102eacd8398ba28b1440f1f84b7d01bfa788c6ebb65a3d85aac9051740f",
+    "owner-ipad.png": "48cca7bb34aa3204b7a963f99343f64dcd4d73eff42923adc870e9cf74ad725e",
+    "closed-coupon.png": "0e122f23bd02dc758ec44692f7a42e25729e6d604ea49c93f3136e9c82da9214"
+  },
+  "staticChecks": {
+    "typescript_full_noEmit": "PASS",
+    "changed_file_eslint": "PASS",
+    "git_diff_check": "PASS",
+    "native_tested_source_hash_match": "PASS"
+  }
+}

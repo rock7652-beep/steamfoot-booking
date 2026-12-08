@@ -247,7 +247,8 @@
       "feat/ai-customer-service-framework": false,
       "fix/brand-ai-p0-quality": false,
       "fix/brand-ai-consultant": false,
-      "fix/brand-ai-public-launch": false
+      "fix/brand-ai-public-launch": false,
+      "codex/acceptance-framework-mvp": false
     }
   }
 }

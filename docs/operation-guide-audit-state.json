@@ -1,19 +1,19 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2026-12-07",
+  "auditDateTaipei": "2026-12-08",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
-  "previousSuccessfulAuditCommit": "c05c0a70c820ea716d3f88e75c6ec67f13bbdb41",
+  "lastInventoriedMainCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
+  "previousSuccessfulAuditCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
   "newGuideIds": [],
   "updatedGuideIds": [
-    "AI-STORE01",
-    "AI-STORE02",
-    "RPT01",
     "REQ01",
-    "LN01"
+    "RPT01",
+    "AI-STORE01",
+    "D03",
+    "C129"
   ],
   "cumulativeDraftNewGuideIds": [
     "C178",
@@ -1016,7 +1016,7 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
+    "sourceCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
     "status": "pending-preview-login-check",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
@@ -1065,7 +1065,7 @@
     "articleCount": 22
   },
   "frontendUpdatedGuideIds": [],
-  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261206.json",
+  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261207.json",
   "backendCatalogFrontendRetirement": {
     "dateTaipei": "2026-10-10",
     "guideIds": [
@@ -1379,26 +1379,19 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "fromCommit": "c05c0a70c820ea716d3f88e75c6ec67f13bbdb41",
-    "toCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
-    "commitCount": 12,
-    "fileCount": 54,
+    "fromCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
+    "toCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
+    "commitCount": 5,
+    "fileCount": 180,
     "pullRequests": [
-      1699,
-      1700,
-      1705,
-      1704,
-      1701,
-      1707,
-      1708,
-      1702,
-      1703,
-      1706,
-      1710,
-      1711
+      1709,
+      1712,
+      1713,
+      1714,
+      1715
     ],
     "scope": "backend-only",
-    "previousSnapshot": "docs/operation-guide-audit-state-20261206.json"
+    "previousSnapshot": "docs/operation-guide-audit-state-20261207.json"
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1630,10 +1623,15 @@
     1703,
     1706,
     1710,
-    1711
+    1711,
+    1709,
+    1712,
+    1713,
+    1714,
+    1715
   ],
   "currentValidation": {
-    "status": "local-checks-passed-authenticated-acceptance-pending",
+    "status": "local-guide-checks-passed-authenticated-acceptance-pending",
     "newScreenshots": 0,
     "notificationsSent": false,
     "customerOrBusinessMutations": false,
@@ -1642,9 +1640,10 @@
       "passed": 243,
       "failed": 0
     },
-    "eslint": "passed (5 affected TypeScript files)",
-    "whitespace": "passed",
-    "typecheck": "passed full tsc after local Prisma client regeneration; initial 2GB heap exhausted, retried with 8GB local heap; no DB operations"
+    "eslint": "passed (6 affected TypeScript files)",
+    "typecheck": "passed full tsc after local Prisma client regeneration; 8GB heap; no DB operations",
+    "whitespace": "passed (own changes; inherited main whitespace retained)",
+    "qaFramework": "BLOCKED local preflight ISOLATED_PREREQUISITE_UNAVAILABLE; PostgreSQL tooling absent, runtime NOT_CREATED; not a test PASS"
   },
   "sourceAddedBackendGuideIds": [],
   "previewPackagingRepair": {
@@ -1664,8 +1663,8 @@
     "latestScope": "exact guide Preview prebuild archives artifacts review images outside ephemeral build root with byte-exact recovery; git sources and public runtime assets preserved"
   },
   "acceptanceReconciliation": {
-    "report": "docs/operation-guide-acceptance-reconciliation-20261207.md",
-    "data": "docs/operation-guide-acceptance-reconciliation-20261207.json",
+    "report": "docs/operation-guide-acceptance-reconciliation-20261208.md",
+    "data": "docs/operation-guide-acceptance-reconciliation-20261208.json",
     "reviewedOriginalPending": 164,
     "currentPending": 164,
     "priorGuideAcceptancePreserved": 93,

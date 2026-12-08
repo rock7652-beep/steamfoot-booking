@@ -7,7 +7,7 @@ vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: vi.fn() }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: vi.fn() }));
 vi.mock("@/server/services/ai-butler-settings", () => ({ readAiButlerSettings: vi.fn() }));
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: vi.fn() }));
-import { attentionItems, formatStoreManagerReport, unresolvedNeedOf, recipientReportView, redactStoreManagerReport,
+import { attentionItems, formatStoreManagerReport, reportProgress, unresolvedNeedOf, recipientReportView, redactStoreManagerReport,
   type ReportView, type StoreManagerReport } from "@/server/services/store-manager-report";
 import { reportCarriesDigestTodo } from "@/server/services/daily-report-merge";
 import { hasStoreFeature } from "@/lib/feature-gate";
@@ -484,5 +484,15 @@ describe("each recipient's own permissions", () => {
     expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n・待確認付款 2 筆")).toBe(true);
     expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n・昨天有 1 則 AI 回覆未能送達顧客")).toBe(false);
     expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n其餘 7 項（顧客需求 5、待確認付款 2）請按「查看待辦」")).toBe(true);
+  });
+});
+
+describe("M3 progress money visibility", () => {
+  it("a compound request carrying a purchase or refund part is money (Codex P1)", () => {
+    const cancel = { state: "DONE", text: "12/10 15:00 的預約已取消", intent: "CANCEL" };
+    const buy = { state: "DONE", text: "已記錄購買「臉部10次課卡」NT$6,200", intent: "PURCHASE" };
+    expect(reportProgress({ state: "DONE", text: `${cancel.text}；${buy.text}`, intent: "CANCEL", parts: [cancel, buy] }).progress?.money).toBe(true);
+    expect(reportProgress(cancel).progress?.money).toBe(false);
+    expect(reportProgress({ state: "PARTIAL", text: "x", intent: "BOOK", parts: [{ state: "DONE", text: "y", intent: "BOOK" }] }).progress?.money).toBe(false);
   });
 });
