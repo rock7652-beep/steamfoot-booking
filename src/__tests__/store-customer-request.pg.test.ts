@@ -13,6 +13,7 @@ vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () =>
 vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false }));
 vi.mock("@/lib/line-config", () => ({
   getLineConfigForStore: () => ({ accessToken: "synthetic", channelSecret: "local-only-store-secret", storeSlug: "req", expectedBasicId: null }),
+  resolveLineStoreSlug: () => null,
   getSteamButlerLineAccessToken: () => null,
 }));
 vi.mock("@/lib/line", async (load) => ({ ...(await load<typeof import("@/lib/line")>()),

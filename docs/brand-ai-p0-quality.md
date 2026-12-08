@@ -2531,7 +2531,8 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   3. 於該次執行核准 Environment `steamfoot-ai-quality`（release-eval 與 store-ai-real-model 兩個 job）。
   4. 判讀：核對同日、後天、未授權、已改期一次、額滿五組權威紀錄，並下載 artifact `store-ai-real-model-<run_id>` 以 `review.key` 依既有 review-envelope 流程解密，人工審閱對話、工具及費控紀錄。紅燈時查明失敗原因後才決定續驗。
   5. [Run 48041776554](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48041776554) 已通過同日、後天、未授權及已改期一次。額滿預約維持原狀，兩個模型請求被費用上限攔截，因此完整對話待驗。已核准一次定向補驗，沿用 release 模式並設定 `store_full_only=true`，只執行額滿案例，仍需 `steamfoot-ai-quality` 核准。額滿測試時段由另一位合成顧客占用，避免混入發問者自己的預約清單。
-  6. [Run 48043397131](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48043397131) 的額滿交易斷言通過，人工審查發現模糊同意被誤用來轉達自行選擇的替代時段。蒸足工具現於時段拒絕後保留短期選時狀態，顧客須指定替代日期與時間，或確認已明確選定並預覽的同一時段，才執行改期。測試新增「未選定時不得轉達」斷言，待定向重驗。
+  6. [Run 48043397131](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48043397131) 的額滿交易斷言通過，人工審查發現模糊同意被誤用來轉達自行選擇的替代時段。蒸足工具現於時段拒絕後保留短期選時狀態，顧客須指定替代日期與時間，或確認已明確選定並預覽的同一時段，才執行改期。[Run 48045842240](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48045842240) 確認 AI 追問替代時段，原預約、稽核和轉達紀錄無異動。
+  7. 合併前補上蒸足 AI 身分查找。從官方帳號 Provider 使用會員專區共用 resolver 查找有效的本店會籍，竹北舊版 Account 同時比對店家 Provider 標記。通知欄為舊值或空白，仍能辨識已完成登入的本店會員。既有可信通知來源沿用相容路徑，無登入帳號的顧客仍無代辦預約權限。衝突、停用、他店或 Provider 不符一律降為一般諮詢。此修正無資料回填，沿用已完成的 80 位資料修復和改期模型證據，身分路徑用合成 LINE 事件與隔離 PostgreSQL 驗證。
 
 ### 待使用者決策／授權
 1. Vercel 暫時分享連結（上列別名），供 Hosted RWD／功能驗收。
