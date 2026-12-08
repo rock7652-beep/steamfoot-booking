@@ -126,6 +126,33 @@ test('empty source diff produces blocked evidence without starting the sandbox',
  }
 });
 
+test('documentation-only diff and a non-ancestor base are blocked before the sandbox',async()=>{
+ // A synthetic commit object in the repository's own object store; no branch, index or worktree moves.
+ const root=new URL('../../../',import.meta.url).pathname,temp=mkdtempSync('/tmp/qa-docs-only-');
+ const env={PATH:process.env.PATH,HOME:temp,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_GLOBAL:'/dev/null',GIT_INDEX_FILE:join(temp,'index'),
+  GIT_AUTHOR_NAME:'QA',GIT_AUTHOR_EMAIL:'qa@example.invalid',GIT_COMMITTER_NAME:'QA',GIT_COMMITTER_EMAIL:'qa@example.invalid'};
+ const git=(args,input)=>{const r=spawnSync('git',args,{cwd:root,env,input,encoding:'utf8'});assert.equal(r.status,0,r.stderr);return r.stdout.trim();};
+ try{
+  const base=git(['rev-parse','HEAD']);
+  git(['read-tree',base]);
+  const blob=git(['hash-object','-w','--stdin'],'QA documentation-only contract\n');
+  git(['update-index','--add','--cacheinfo','100644,'+blob+',docs/qa-docs-only-contract.md']);
+  const source=git(['commit-tree',git(['write-tree']),'-p',base,'-m','QA documentation-only source']);
+  const docs=await disposable({source,base,out:join(temp,'docs')});
+  assert.deepEqual(docs.scope.release,[]);
+  assert.equal(docs.cleanup,'NOT_CREATED');
+  assert.equal(docs.summary.complete,false);
+  assert.equal(docs.summary.automationComplete,false);
+  assert.deepEqual(docs.results.map(r=>[r.status,r.reason]),[['BLOCKED','NO_EXECUTABLE_TEST_IN_SCOPE']]);
+  const reversed=await disposable({source:base,base:source,out:join(temp,'reversed')});
+  assert.equal(reversed.cleanup,'NOT_CREATED');
+  assert.equal(reversed.summary.automationComplete,false);
+  assert.deepEqual(reversed.results.map(r=>[r.status,r.reason]),[['BLOCKED','BASE_NOT_ANCESTOR']]);
+ }finally{
+  rmSync(temp,{recursive:true,force:true});
+ }
+});
+
 test('required check rejects missing, skipped, cancelled and failed jobs',()=>{
  const script=workflowStepScript('ci.yml','Check every required upstream result');
  const names=['changed-lint','targeted-tests','typecheck','full-vitest-baseline','store-ai-work-postgres','automated-qa'];
