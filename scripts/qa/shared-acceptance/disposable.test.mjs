@@ -5,7 +5,7 @@ import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,existsSync} from
 import {join} from 'node:path';
 import {selectScope} from './scope.mjs';
 import {summarize} from './core.mjs';
-import {disposable,canRetainGroup} from './disposable.mjs';
+import {disposable,canRetainGroup,nativePostgresEnv} from './disposable.mjs';
 import {cleanEnvironment} from './owned-run.mjs';
 const available=['src/__tests__/banner.test.tsx','src/__tests__/course-student-makeup.test.ts','src/__tests__/course-student-makeup.pg.test.ts'];
 function workflowStepScript(file, name) {
@@ -164,4 +164,11 @@ test('required check rejects missing, skipped, cancelled and failed jobs',()=>{
  for(const result of ['skipped','cancelled','failure'])assert.equal(run({...passed,'automated-qa':{result}}),1);
  const {'automated-qa':removed,...missing}=passed;
  assert.equal(run(missing),1);
+});
+test('selected PG suites get only the opt-in switches and URLs they read themselves',()=>{
+ const url='postgresql://postgres@localhost:5432/postgres?host=%2Ftmp%2Fs';
+ assert.deepEqual(nativePostgresEnv('const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";',url),{STORE_AI_WORK_PG_TESTS:'1'});
+ assert.deepEqual(nativePostgresEnv("const on=process.env.BRAND_AI_PG_TESTS==='1';const u=process.env.PLAN_GRID_MAKEUP_PG_URL;",url),{BRAND_AI_PG_TESTS:'1',PLAN_GRID_MAKEUP_PG_URL:url});
+ // Production-like or non-opt-in switches are never turned on.
+ assert.deepEqual(nativePostgresEnv('process.env.STORE_AI_WORK_PG_TESTS !== "0"; process.env.LIVE_LINE_SEND === "1"; process.env.DATABASE_URL;',url),{});
 });
