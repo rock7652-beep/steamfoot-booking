@@ -145,22 +145,40 @@ it.skipIf(!enabled).each(["U-old-central", null])("recognizes the verified store
   expect(await prisma.customer.findUnique({ where: { id: "cust-a" } })).toMatchObject({ lineUserId, lineLinkSource: null });
 });
 
-it.skipIf(!enabled)("keeps another provider or another store's account out of the member tools", async () => {
+it.skipIf(!enabled).each(["account", "identity-link"])("recognizes exactly the member the member area signs in, for a legacy unmarked %s on the OA id", async (kind) => {
   await seed();
-  // An Account from the central Provider is not the identity of this store OA, even with a recipient match.
-  await prisma.account.create({ data: { userId: "cust-u", provider: "line", providerAccountId: "U-linked", type: "oauth" } });
-  const accountScope = (await import("@/server/services/store-provider-login-link")).storeOwnLineAccountScope("zhubei");
+  // Pre-marker store-channel login (or a staff-confirmed connection): same Provider, same id, no store marker.
+  await prisma.customer.update({ where: { id: "cust-a" }, data: { lineUserId: "U-legacy", lineLinkStatus: "LINKED", lineLinkSource: null } });
+  if (kind === "account") await prisma.account.create({ data: { userId: "cust-u", provider: "line", providerAccountId: "U-legacy", type: "oauth" } });
+  else await prisma.customerIdentityLink.create({ data: { userId: "cust-u", storeId: STORE, customerId: "cust-a", provider: "line", providerAccountId: "U-legacy", lineUserId: "U-legacy" } });
+  const { resolveVerifiedLineCustomer } = await import("@/server/services/verified-line-customer");
+  // The member area's LINE login (exchange) call for this store.
+  expect(await resolveVerifiedLineCustomer(STORE, "U-legacy", { explainFailure: true, identityProvider: "line" })).toMatchObject({ id: "cust-a" });
+  const transport = vi.fn<typeof fetch>(async () => message("您好，歡迎詢問。"));
+  expect(await send("U-legacy", "查我的預約", transport)).toBe("REPLIED");
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(body.tools.map((tool: { name: string }) => tool.name)).toContain("get_my_bookings");
+  expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: true }) });
+});
+
+it.skipIf(!enabled)("keeps another store's member and a recipient owned by someone else out of the member tools", async () => {
+  await seed();
   await prisma.store.create({ data: { id: "elsewhere", slug: "elsewhere", name: "Other shop", industryModule: "STEAMFOOT" } });
   await prisma.user.create({ data: { id: "other-u", name: "Other member", role: "CUSTOMER" } });
   await prisma.customer.create({ data: { id: "other-c", name: "Other member", phone: "0900000002", storeId: "elsewhere", userId: "other-u" } });
-  await prisma.account.create({ data: { userId: "other-u", provider: "line", providerAccountId: "U-other-store", type: "oauth", scope: accountScope } });
-  for (const subject of ["U-linked", "U-other-store"]) {
+  // A member of another store only: the member area rejects (no membership here), so does the AI.
+  await prisma.account.create({ data: { userId: "other-u", provider: "line", providerAccountId: "U-other-store", type: "oauth" } });
+  // This store's trusted recipient, but the LINE login belongs to someone else: conflict, general help only.
+  await prisma.customer.update({ where: { id: "cust-a" }, data: { lineUserId: "U-taken", lineLinkStatus: "LINKED", lineLinkSource: "STAFF" } });
+  await prisma.account.create({ data: { userId: "other-u", provider: "line", providerAccountId: "U-taken", type: "oauth" } });
+  const { resolveVerifiedLineCustomer } = await import("@/server/services/verified-line-customer");
+  for (const subject of ["U-other-store", "U-taken"]) {
+    await expect(resolveVerifiedLineCustomer(STORE, subject, { explainFailure: true, identityProvider: "line" })).rejects.toBeTruthy();
     const transport = vi.fn<typeof fetch>(async () => message("請先開啟會員專區確認身分。"));
     expect(await send(subject, "查我的預約", transport)).toBe("REPLIED");
     const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
     expect(body.tools.map((tool: { name: string }) => tool.name)).not.toContain("get_my_bookings");
   }
-  expect(await prisma.storeAiTrialLog.count()).toBe(2);
   expect((await prisma.storeAiTrialLog.findMany()).map((row) => row.diagnostics)).toEqual([
     expect.objectContaining({ verifiedCustomer: false }), expect.objectContaining({ verifiedCustomer: false }),
   ]);
