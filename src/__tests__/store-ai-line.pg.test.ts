@@ -15,7 +15,10 @@ vi.mock("@/lib/line-config", () => ({
   getLineAccessTokenForStore: () => "synthetic",
 }));
 
-const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
+// CI's store-ai-work-postgres job sets STORE_AI_WORK_PG_TESTS on a pushed database; the isolated QA framework supplies
+// STORE_AI_LINE_PG_URL instead, and this file then builds a database of its own (the two run in parallel there).
+const { createOwnPgDatabase } = await import("./helpers/own-pg-database");
+const enabled = await createOwnPgDatabase(process.env.STORE_AI_LINE_PG_URL, "store_ai_line") || process.env.STORE_AI_WORK_PG_TESTS === "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 const { prisma } = await import("@/lib/db");
 const { installDigitalManagerNoticeTable } = await import("./helpers/digital-manager-notice-test-table");

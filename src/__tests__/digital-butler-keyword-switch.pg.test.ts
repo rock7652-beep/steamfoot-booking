@@ -8,7 +8,10 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
 
-const enabled = process.env.STORE_AI_WORK_PG_TESTS === "1";
+// CI's store-ai-work-postgres job sets STORE_AI_WORK_PG_TESTS on a pushed database; the isolated QA framework supplies
+// DIGITAL_BUTLER_KEYWORD_PG_URL instead, and this file then builds a database of its own (the two run in parallel there).
+const { createOwnPgDatabase } = await import("./helpers/own-pg-database");
+const enabled = await createOwnPgDatabase(process.env.DIGITAL_BUTLER_KEYWORD_PG_URL, "butler_keyword") || process.env.STORE_AI_WORK_PG_TESTS === "1";
 process.env.DIGITAL_BUTLER_ENCRYPTION_KEY ??= Buffer.alloc(32, 7).toString("base64url");
 const { prisma } = await import("@/lib/db");
 const { DigitalButlerRuntime } = await import("@/server/services/digital-butler-runtime");
