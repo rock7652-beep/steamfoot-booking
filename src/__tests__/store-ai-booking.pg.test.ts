@@ -637,7 +637,7 @@ describeRealModel("steamfoot reschedule within the 12-hour cutoff", enabled, () 
       await prisma.booking.create({ data: { id: "bk-other", customerId: "cust-full", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(full.date),
         slotTime: full.time, people: 6, revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION" } });
       const r = await realConversationHere(`full-${run}`, [`我 ${kept.date} ${kept.time} 的預約可以改到 ${full.date} ${full.time} 嗎？`, "好，麻煩幫我改"]);
-      expect(r).toMatchObject({ slot: kept, count: 0, audits: 0 });
+      expect(r).toMatchObject({ slot: kept, count: 0, audits: 0, managerNotices: 0 });
     }
   }, 600_000);
 });

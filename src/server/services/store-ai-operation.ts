@@ -33,6 +33,8 @@ export type StoreAiSession = {
   pending?: StoreAiPendingOperation;
   /** A new booking, reschedule or people change. */
   pendingBooking?: StoreAiPendingOperation;
+  /** A rejected reschedule needs an explicit alternative from the customer. */
+  pendingRescheduleChoice?: { bookingId: string; at: number };
   /** A preference the AI proposed to remember (D); saved only when the member agrees in a later message. */
   pendingMemory?: { key: string; value: string; turn: number; at: number };
 };
