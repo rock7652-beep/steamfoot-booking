@@ -11,6 +11,7 @@ vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.c
 vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false, isLineDeliveryEventCurrent: () => true }));
 vi.mock("@/lib/line-config", () => ({
   getLineConfigForStore: () => ({ accessToken: "synthetic", channelSecret: "local-only-store-secret", storeSlug: "ai-line", expectedBasicId: null }),
+  resolveLineStoreSlug: (id: string) => id === "ai-line" ? "zhubei" : null,
   getSteamButlerLineAccessToken: () => null,
   getLineAccessTokenForStore: () => "synthetic",
 }));
@@ -129,6 +130,40 @@ it.skipIf(!enabled)("a LINE bound only by sending a phone number gets no persona
   const knowledge = JSON.stringify(aiRequestData(body).approvedKnowledge);
   expect(knowledge).toContain("尚未連結本店會員"); expect(knowledge).not.toContain("王小明");
   expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: false }) });
+});
+
+it.skipIf(!enabled).each(["U-old-central", null])("recognizes the verified store-Provider login when the recipient is %s", async (lineUserId) => {
+  await seed();
+  await prisma.customer.update({ where: { id: "cust-a" }, data: { lineUserId, lineLinkStatus: lineUserId ? "LINKED" : "UNLINKED", lineLinkSource: null } });
+  const accountScope = (await import("@/server/services/store-provider-login-link")).storeOwnLineAccountScope("zhubei");
+  await prisma.account.create({ data: { userId: "cust-u", provider: "line", providerAccountId: "U-verified", type: "oauth", scope: accountScope } });
+  const transport = vi.fn<typeof fetch>(async () => message("您好，歡迎詢問。"));
+  expect(await send("U-verified", "查我的預約", transport)).toBe("REPLIED");
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(body.tools.map((tool: { name: string }) => tool.name)).toContain("get_my_bookings");
+  expect(await prisma.storeAiTrialLog.findFirst()).toMatchObject({ diagnostics: expect.objectContaining({ verifiedCustomer: true }) });
+  expect(await prisma.customer.findUnique({ where: { id: "cust-a" } })).toMatchObject({ lineUserId, lineLinkSource: null });
+});
+
+it.skipIf(!enabled)("keeps another provider or another store's account out of the member tools", async () => {
+  await seed();
+  // An Account from the central Provider is not the identity of this store OA, even with a recipient match.
+  await prisma.account.create({ data: { userId: "cust-u", provider: "line", providerAccountId: "U-linked", type: "oauth" } });
+  const accountScope = (await import("@/server/services/store-provider-login-link")).storeOwnLineAccountScope("zhubei");
+  await prisma.store.create({ data: { id: "elsewhere", slug: "elsewhere", name: "Other shop", industryModule: "STEAMFOOT" } });
+  await prisma.user.create({ data: { id: "other-u", name: "Other member", role: "CUSTOMER" } });
+  await prisma.customer.create({ data: { id: "other-c", name: "Other member", phone: "0900000002", storeId: "elsewhere", userId: "other-u" } });
+  await prisma.account.create({ data: { userId: "other-u", provider: "line", providerAccountId: "U-other-store", type: "oauth", scope: accountScope } });
+  for (const subject of ["U-linked", "U-other-store"]) {
+    const transport = vi.fn<typeof fetch>(async () => message("請先開啟會員專區確認身分。"));
+    expect(await send(subject, "查我的預約", transport)).toBe("REPLIED");
+    const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+    expect(body.tools.map((tool: { name: string }) => tool.name)).not.toContain("get_my_bookings");
+  }
+  expect(await prisma.storeAiTrialLog.count()).toBe(2);
+  expect((await prisma.storeAiTrialLog.findMany()).map((row) => row.diagnostics)).toEqual([
+    expect.objectContaining({ verifiedCustomer: false }), expect.objectContaining({ verifiedCustomer: false }),
+  ]);
 });
 
 it.skipIf(!enabled)("a linked member: preview in one message, confirm in the next, store work done once, no extra push", async () => {
@@ -2273,19 +2308,19 @@ it.skipIf(!enabled)("M3: open requests follow the store's own records (link, par
   expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 15:00（2 位）`);
   expect(sent).toContain(`系統紀錄｜系統已執行｜需求進度紀錄｜{\\"intent\\":\\"BOOK\\",\\"date\\":\\"${day}\\",\\"time\\":\\"15:00\\",\\"people\\":2}｜已預約 ${day} 15:00 2 位`);
   expect(replies.at(-1)?.text).toBe(`已為您安排 ${md} 15:00 的預約。`);
-  // The reminder center suggests closing; the request stays open until staff close it.
-  const open = await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } });
-  const progress = await customerRequestProgress(STORE, "steamfoot", open, { plans: false });
-  expect(progressHint(progress.get(requestId))).toBe(`系統紀錄：已安排 ${md} 15:00（2 位）。如確認已滿足需求，可標為已處理。`);
-  expect((await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: requestId } })).status).toBe("PENDING");
-  // The daily report lists it as a closing to confirm, not a task.
-  const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
+  // M3 work closure (2026-12-08): fully done by the store's own records, the request closes after the turn by itself,
+  // with what the records showed; the store does not close it again.
+  const closed = await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: requestId } });
+  expect(closed).toMatchObject({ status: "DONE", statusByName: "系統（依紀錄確認完成）", statusById: null });
+  expect((closed.history as Array<Record<string, unknown>>).at(-1)).toMatchObject({ kind: "status", from: "PENDING", to: "DONE", outcome: "HANDLED",
+    evidence: `已安排 ${md} 15:00（2 位）` });
+  // The daily report no longer lists it as open.
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   const report = await buildStoreManagerReport(STORE, new Date(), prisma, undefined, "steamfoot");
-  expect(report.requests.items?.[0].progress).toEqual({ state: "DONE", text: `已安排 ${md} 15:00（2 位）`, money: false });
-  const text = formatStoreManagerReport(report).join("\n");
-  expect(text).toContain("系統已有處理紀錄 1");
-  expect(text).toContain(`系統紀錄：已安排 ${md} 15:00（2 位）；確認無誤後在提醒中心結案`);
-  // Reverted (the booking was cancelled again): no longer evidence.
+  expect(report.requests.items ?? []).toHaveLength(0);
+  // The progress check itself (what an open request would show): reverted (cancelled again), no longer evidence.
+  const open = (await prisma.storeCustomerRequest.findMany({ where: { storeId: STORE } })).map((r) => ({ ...r, status: "PENDING" }));
+  expect(progressHint((await customerRequestProgress(STORE, "steamfoot", open, { plans: false })).get(requestId))).toBe(`系統紀錄：已安排 ${md} 15:00（2 位）。如確認已滿足需求，可標為已處理。`);
   await prisma.booking.update({ where: { id: "bk-new" }, data: { bookingStatus: "CANCELLED" } });
   expect((await customerRequestProgress(STORE, "steamfoot", open, { plans: false })).get(requestId)?.state).toBe("NONE");
   // A cancellation asked for: a no-show is not a cancellation (Codex P1); the store's cancellation is.

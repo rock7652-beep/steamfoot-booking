@@ -44,6 +44,10 @@ on:
         description: Release evaluation cost ceiling in US$ (enforced before every call)
         type: string
         default: '0.15'
+      store_full_only:
+        description: Run only the store AI full-slot case in release mode
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -307,6 +311,7 @@ jobs:
       model: ${{ inputs.release_model }}
       reasoning: ${{ inputs.release_reasoning }}
       max_usd: ${{ inputs.release_max_usd }}
+      store_full_only: ${{ inputs.store_full_only }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
 

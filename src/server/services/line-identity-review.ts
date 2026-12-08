@@ -1,5 +1,6 @@
 export type LineIdentityReviewReason =
   | "account_owner_conflict"
+  | "provider_scope_conflict"
   | "store_membership_unconfirmed"
   | "ambiguous_legacy_identity"
   | "customer_owner_conflict"

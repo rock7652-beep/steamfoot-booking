@@ -8,11 +8,12 @@ import { aiRequestData } from "./helpers/ai-request";
 const denied = vi.hoisted(() => new Set<string>());
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
-vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
+vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined, updateTag: () => undefined }));
 vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => false }));
 vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false }));
 vi.mock("@/lib/line-config", () => ({
   getLineConfigForStore: () => ({ accessToken: "synthetic", channelSecret: "local-only-store-secret", storeSlug: "req", expectedBasicId: null }),
+  resolveLineStoreSlug: () => null,
   getSteamButlerLineAccessToken: () => null,
 }));
 vi.mock("@/lib/line", async (load) => ({ ...(await load<typeof import("@/lib/line")>()),
@@ -400,10 +401,17 @@ it.skipIf(!enabled)("closing: 已處理 or 無需處理 without a reason, 復原
   if (!buy.requestRecorded) throw Error("not recorded");
   await prisma.transaction.create({ data: { storeId: STORE, customerId: "cust-sun", revenueStaffId: "staff-1", transactionType: "PACKAGE_PURCHASE",
     amount: 3000, createdAt: new Date(Date.now() + 1_000) } as never });
+  // M3 work closure (2026-12-08): the store's recorded sale fulfils the recorded operation, so the request closes by itself
+  // when the reminder center is read (a system check); the amount stays out of its history for viewers without
+  // transaction read access.
   denied.add("transaction.read");
-  try { expect((await reminderItem(buy.requestId)).item?.requestEvidence).toBeNull(); } finally { denied.clear(); }
-  expect((await reminderItem(buy.requestId)).item?.requestEvidence).toMatch(/NT\$3,000/);
-  await prisma.storeCustomerRequest.update({ where: { id: buy.requestId }, data: { status: "DONE" } });
+  try {
+    // Reading the open list closes it (it leaves the pinned open requests); it is then in the closed history.
+    expect((await reminderItem(buy.requestId)).item).toBeUndefined();
+    const auto = (await reminderItem(buy.requestId, true)).item!;
+    expect(auto).toMatchObject({ requestStatus: "DONE", requestOutcome: "HANDLED", requestStatusByName: "系統（依紀錄確認完成）" });
+    expect(auto.requestHistory?.[0].text).toBe("系統（依紀錄確認完成）：待處理 → 已處理");
+  } finally { denied.clear(); }
   await prisma.transaction.deleteMany({ where: { customerId: "cust-sun" } });
   // Ada Lin says she has paid: nothing the system executed proves it, so no hint and no payment state.
   expect((await reminderItem(ada.requestId)).item?.requestEvidence).toBeNull();
@@ -533,4 +541,65 @@ it.skipIf(!enabled)("an open login confirmation from before its own category is 
   expect(again).toMatchObject({ requestRecorded: true, requestId: legacy.requestId, alreadyRecorded: true, managerNotified: false });
   expect(await prisma.storeCustomerRequest.count({ where: { requesterKey: loginKey } })).toBe(1);
   expect(pushed.length).toBe(sent);
+});
+
+it.skipIf(!enabled)("C: the store's own records close a need only when all of it is done; once, with history, the panel and the report in step", async () => {
+  await seed();
+  const { addTaiwanDuration, toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
+  const { closeFulfilledCustomerRequests } = await import("@/server/services/store-customer-request-autoclose");
+  const { loadSteamfootStoreNotices } = await import("@/server/actions/steamfoot-store-notices");
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const { updateBooking } = await import("@/server/actions/booking");
+  const [d1, d2, d3] = [3, 4, 5].map((n) => addTaiwanDuration(toLocalDateStr(), n, "DAY"));
+  for (let day = 0; day < 7; day++)
+    await prisma.businessHours.create({ data: { storeId: STORE, dayOfWeek: day, isOpen: true, openTime: "10:00", closeTime: "20:00", slotInterval: 60, defaultCapacity: 4 } });
+  await prisma.booking.create({ data: { id: "bk-x", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(d1), slotTime: "10:00", people: 1,
+    revenueStaffId: "staff-1", bookingType: "SINGLE", createdAt: new Date(Date.now() - 3_600_000) } });
+  const op = (o: Record<string, unknown>) => ({ intent: "RESCHEDULE", date: null, time: null, fromDate: null, fromTime: null, people: null, item: null,
+    itemText: null, quantity: null, amount: null, choice: null, ...o });
+  const move = op({ date: d2, time: "15:00", fromDate: d1, fromTime: "10:00" });
+  const ask = async (summary: string, operations: unknown[]) => {
+    const r = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, "U-member"), notify: notify as never,
+      member: { customerId: "cust-a", userId: "cust-u", name: "王小明" }, category: "OTHER", summary, operations });
+    if (!r.requestRecorded) throw Error("not recorded");
+    return r.requestId;
+  };
+  const single = await ask("改期到後天下午三點", [move]);
+  const compound = await ask("改期，另外再預約一位", [move, op({ intent: "BOOK", date: d3, time: "11:00", people: 1 })]);
+  const other = await ask("想改到晚上六點", [op({ date: d2, time: "18:00", fromDate: d1, fromTime: "10:00" })]);
+  const status = async (id: string) => (await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id } }));
+  const reportOpen = async () => (await buildStoreManagerReport(STORE, new Date(), prisma)).requests.open;
+
+  // Nothing done yet (whatever the customer or the AI said): nothing closes.
+  expect(await closeFulfilledCustomerRequests({ storeId: STORE, module: "steamfoot" })).toEqual([]);
+  expect(await reportOpen()).toBe(3);
+
+  // The store moves the booking in the back office (no AI involved).
+  const moved = await updateBooking("bk-x", { bookingDate: d2, slotTime: "15:00" });
+  expect(moved).toMatchObject({ success: true });
+  const list = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
+  if (!list.success) throw Error(list.error);
+  expect(list.requestCount).toBe(2);
+  const done = await status(single);
+  expect(done).toMatchObject({ status: "DONE", statusById: null, statusByName: "系統（依紀錄確認完成）", revision: 1 });
+  expect(done.history).toEqual([expect.objectContaining({ kind: "status", from: "PENDING", to: "DONE", outcome: "HANDLED", evidence: expect.stringContaining("15:00") })]);
+  // Part done is not done; a different target is not this move.
+  expect(await status(compound)).toMatchObject({ status: "PENDING", revision: 0 });
+  expect(await status(other)).toMatchObject({ status: "PENDING", revision: 0 });
+  expect(await reportOpen()).toBe(2);
+  // Closed once: later passes change nothing.
+  expect(await closeFulfilledCustomerRequests({ storeId: STORE, module: "steamfoot" })).toEqual([]);
+  expect((await status(single)).revision).toBe(1);
+
+  // The rest of the compound need is booked: the daily report's own pass closes it, and the panel agrees.
+  await prisma.booking.create({ data: { id: "bk-y", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(d3), slotTime: "11:00", people: 1,
+    revenueStaffId: "staff-1", bookingType: "SINGLE" } });
+  expect(await reportOpen()).toBe(1);
+  expect(await status(compound)).toMatchObject({ status: "DONE", statusByName: "系統（依紀錄確認完成）" });
+  const after = await loadSteamfootStoreNotices({ storeId: STORE, handled: false });
+  if (!after.success) throw Error(after.error);
+  expect(after.requestCount).toBe(1);
+  // No customer message was sent by closing.
+  expect(replies).toHaveLength(0);
+  expect(pushed.every((p) => p.type !== "customer")).toBe(true);
 });

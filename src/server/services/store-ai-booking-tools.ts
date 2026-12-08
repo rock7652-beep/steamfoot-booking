@@ -1,11 +1,12 @@
 import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
-import { addTaiwanDuration, dayRange, isAnalysisDate, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { steamCustomerSelfServiceOpen } from "@/lib/booking-constants";
+import { addTaiwanDuration, dayRange, isAnalysisDate, parseTaipeiDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
+import { CUSTOMER_RESCHEDULE_LIMIT, steamCustomerSelfServiceOpen } from "@/lib/booking-constants";
 import { AppError } from "@/lib/errors";
 import type { AiButlerSettings } from "@/lib/ai-butler-settings";
-import { runAsVerifiedChannelCustomer } from "@/lib/verified-channel-customer";
+import { runAsVerifiedChannelCustomer, runWithStoreAuthorizedReschedule } from "@/lib/verified-channel-customer";
+import { recordOperationAudit } from "./operation-audit";
 import { revalidateBookingMutation, withBookingRouteMutation } from "@/lib/booking-route-mutation";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
@@ -216,9 +217,40 @@ export function storeAiBookingTools(input: {
           return { text: JSON.stringify({ executed: true, bookingId: booking.id, to: { date, time }, people: booking.people }) };
         }
         if (from.date === date && from.time === time) return { text: JSON.stringify({ executed: false, error: "NO_CHANGE", to: { date, time } }) };
-        // Within the free window the customer cannot reschedule: the request goes to the manager (nothing changes).
+        // Within the free window the customer cannot reschedule. The store may authorize the AI for it
+        // (reschedule_within_cutoff): the original booking has not started. The new slot follows the native
+        // reschedule rules (one change, entitlement, capacity, lead time, horizon), checked again by the service.
+        const original = parseTaipeiDateTime(from.date, from.time);
+        const storeAuthorized = caps.reschedule_within_cutoff && !freelyUndoable(booking.bookingDate, booking.slotTime)
+          && !!original && original.getTime() > now()
+          && booking.customerRescheduleCount < CUSTOMER_RESCHEDULE_LIMIT && !booking.isMakeup;
+        if (storeAuthorized) {
+          const asStore = <T>(work: () => Promise<T>) => asCustomer(() => runWithStoreAuthorizedReschedule(
+            { storeId, customerId: customer.customerId, bookingId: booking.id }, work));
+          const allowed = await asStore(() => listCustomerBookingRescheduleSlots(booking.id, date)).catch(() => [] as string[]);
+          const facts = { bookingId: booking.id, from, to: { date, time }, people: booking.people };
+          if (!allowed.includes(time))
+            return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", ...facts, otherSlots: allowed.slice(0, 12),
+              reason: "新時段名額已滿或不開放；原預約維持不變", note: "可改的其他時段見 otherSlots" }) };
+          // The customer's clear request for an open slot under the store's authorization executes directly.
+          if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, storeAuthorized: true, ...facts }) };
+          const result = await asStore(() => rescheduleCustomerBooking(booking.id, date, time));
+          clear();
+          if (result !== "rescheduled")
+            return { text: JSON.stringify({ executed: false, error: result, reason: RESCHEDULE_REASONS[result], note: "原預約維持不變",
+              otherSlots: (await asStore(() => listCustomerBookingRescheduleSlots(booking.id, date)).catch(() => [] as string[])).slice(0, 12) }) };
+          // The store's record of the AI acting on its authorization (the customer's own reschedule records none).
+          await recordOperationAudit({ actorUserId: customer.userId, storeId, module: "STEAM", targetType: "Booking", targetId: booking.id,
+            action: "AUTO_AI_RESCHEDULE", summary: `AI 數位管家依門市授權，將開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內的預約由 ${from.date} ${from.time} 改到 ${date} ${time}`,
+            before: from, after: { date, time } }).catch(() => undefined);
+          await closeStoreManagerRequests(storeId, booking.id, database);
+          return { text: JSON.stringify({ executed: true, ...facts }) };
+        }
         if (!freelyUndoable(booking.bookingDate, booking.slotTime)) {
-          const reason = `原預約開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內不能自行改期，交由店長處理`;
+          const reason = !caps.reschedule_within_cutoff ? `原預約開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內不能自行改期，交由店長處理`
+            : booking.customerRescheduleCount >= CUSTOMER_RESCHEDULE_LIMIT ? "這筆預約已改期過，交由店長處理"
+            : !original || original.getTime() <= now() ? "原預約時間已開始，交由店長處理"
+            : "補課預約改期由店長處理";
           if (confirm !== true) return { text: JSON.stringify({ executed: false, preview: true, bookingChanged: false, wouldNotifyManager: true, reason, from, to: { date, time } }) };
           const managerNotified = await askStoreManager({ storeId, storeSlug, database, notify, actorUserId: customer.userId,
             eventKey: `ai-move-request:${booking.id}:${booking.people}:${date}:${time}`, bookingId: booking.id, customerName: customer.name,

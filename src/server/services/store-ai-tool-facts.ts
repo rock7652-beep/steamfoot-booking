@@ -231,7 +231,9 @@ export function storeAiToolFact(toolName: string) {
   const summarize = SUMMARIES[toolName];
   return summarize ? (text: string): PartialFact | null => {
     const r = parse(text);
-    const line = r ? summarize(r) : null;
+    const line = r?.error === "RESCHEDULE_SLOT_CHOICE_REQUIRED"
+      ? "原預約維持不變。請告訴我您想改到哪一天、幾點。"
+      : r ? summarize(r) : null;
     // An unreadable result of a writing tool cannot prove nothing changed.
     if (!r) return WRITERS.has(toolName) ? { text: "", uncertain: true } : null;
     // A change that completed without a wordable fact still marks earlier lookups as stale.

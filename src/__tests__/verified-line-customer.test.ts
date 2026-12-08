@@ -96,3 +96,18 @@ it("never authorizes a different provider through the legacy notification id", a
   expect(db.customer.findMany).not.toHaveBeenCalled();
   expect(db.account.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { provider_providerAccountId: { provider: "line-provider:901", providerAccountId: "same-raw-subject" } } }));
 });
+
+it("checks the legacy LINE Account scope when resolving a verified subject for an official account", async () => {
+  const scope = "store-provider:901";
+  db.customerIdentityLink.findUnique.mockResolvedValue(null);
+  db.account.findUnique.mockResolvedValue({ userId: "u", scope });
+  const options = { loginIdentityOnly: true, explainFailure: true };
+  expect(await resolveVerifiedLineCustomer("s", "subject", { ...options, legacyAccountScope: scope })).toMatchObject({ id: "c" });
+  for (const legacyAccountScope of [null, "store-provider:902"]) {
+    await expect(resolveVerifiedLineCustomer("s", "subject", { ...options, legacyAccountScope })).rejects.toMatchObject({ reason: "provider_scope_conflict" });
+  }
+  db.account.findUnique.mockResolvedValue(null);
+  db.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource: "CODE" }]);
+  expect(await resolveVerifiedLineCustomer("s", "subject", { ...options, legacyAccountScope: scope })).toBeNull();
+  expect(db.customer.findMany).not.toHaveBeenCalled();
+});

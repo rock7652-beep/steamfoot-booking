@@ -66,6 +66,7 @@ import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTool
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
+import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
 
 /** Identity state, written once: a store member recognised by their bound LINE notification who has no member
@@ -284,8 +285,13 @@ export async function runStoreAiTrial(input: {
       previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "" }) : []),
   ];
   // With the member's habits in context, a booking time the member never said is confirmed with them first (M2).
-  const tools = habits ? offered.map((tool) => storeAiHabitBookingGuard(tool, { previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "",
-    customerTexts: [...recent.filter((turn) => turn.speaker === "user").map((turn) => turn.text), message] })) : offered;
+  const previousReply = recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "";
+  const tools = offered.map((tool) => {
+    const guarded = verified && aiModule === "steamfoot" ? guardStoreAiRescheduleChoice(tool, verified.session, message, previousReply) : tool;
+    return habits ? storeAiHabitBookingGuard(guarded, { previousReply,
+      customerTexts: [...recent.filter((turn) => turn.speaker === "user").map((turn) => turn.text), message] }) : guarded;
+  });
+  const choosingSlot = verified && aiModule === "steamfoot" && activeStoreAiRescheduleChoice(verified.session);
   // The current time and everything about this customer are turn-specific: sent after the store's stable knowledge.
   const sources = [...knowledge.sources.map((s) => (s.id === "now" ? { ...s, turnSpecific: true as const } : s)),
     { id: "customer", title: "對話對象", url: "", turnSpecific: true as const,
@@ -293,6 +299,8 @@ export async function runStoreAiTrial(input: {
       : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
     // Shown only when there is something remembered (an empty memory costs nothing in the request).
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "", turnSpecific: true as const }] : []),
+    ...(choosingSlot ? [{ id: "pending-reschedule-choice", title: "改期待選時段", url: "", turnSpecific: true as const,
+      text: "上一個改期時段不可用。顧客若還沒指定替代日期與 24 小時制時間（YYYY-MM-DD HH:mm），先請他選定，不自行挑選、改期或轉達門市。若已預覽了顧客親自選定的時段，可以按原有確認流程處理。" }] : []),
     ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;

@@ -2440,6 +2440,106 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
   - 六色汗案例單一規則隔離驗收（2026-12-08，使用者授權，拋棄式 PG）：依暖暖 OA 後台截圖（關鍵字回應「六色汗案例」、使用中、不設定日期或時間、一則文字 364 字含五個連結；圖文選單 0827 的 E 格為文字動作送出「六色汗案例」、D 格送出「我想了解蒸足」）逐字建立一般「LINE 自動回覆」流程（經後台發布同一驗證）。點 E 格（重送不再回）、手打同句、「我想了解蒸足」流程停在主選單或文字題時輸入：每次 LINE 回覆內容恰為一則與原文相同的文字訊息、五個連結完整，AI 未被詢問；答案、名單、預約不變。Webhook 單元測試以同一原文確認只送一次且不呼叫 AI。未驗：真機 LINE 收訊（Preview 停用外發）、Instagram 連結中 I/l、O/0 字形（截圖無法區分，igsh 參數已以解碼確認），正式移轉時應從 OA 後台複製原文。正式唯讀：暖暖目前沒有任何已發布流程涵蓋此關鍵字。
   - 合併閘門「Required CI and QA」只因 automated-qa 失敗（FAIL 0、BLOCKED 96）：兩個 AI PostgreSQL 測試檔原本只認 `STORE_AI_WORK_PG_TESTS`，#1714 隔離框架只注入 `*_PG_URL` 並以兩個 worker 平行，故未執行。改為收到 `STORE_AI_LINE_PG_URL`／`DIGITAL_BUTLER_KEYWORD_PG_URL` 時各自建立獨立資料庫（同 CI 以 `prisma db push` 建立；服務程式明寫 `public.` 表，無法用 schema 隔離），既有 CI 路徑不變。本機以框架參數（平行 2、15 秒逾時）實跑 96/96。
 
+## 2026-12-08：AI 自主改期盤查（竹北 12/08 13:18 案例；分支 `claude/ai-rescheduling-optimization-ysf4tx`，基準 main `7f87762`）
+
+只讀盤查，未改程式、正式資料、門市設定，未發 LINE。
+
+### 本案事實（正式唯讀）
+- 預約 `cmx8wefik0003l80801tgsio4`（12/08、1 位、方案堂數、非補課、顧客改期次數 0）。13:18 AI 回覆後，13:21 店長以後台 `updateBooking` 改到 15:00（稽核「修改預約」；後台改期不記原時段，原時段無法從資料還原，但必在 12 小時內）。
+- AI 紀錄 13:18／13:19：`verifiedCustomer: false`；工具只有 `get_available_slots`、`relay_customer_request`；缺口類型 `permission`／「預約改期」。建立顧客需求 `6b76b4a1-…`（SPECIAL_REQUEST，未連到會員或預約）；店長改期後仍為 PENDING。
+- 顧客 LINE 截圖（使用者提供）與紀錄一致：13:18 AI 回「15:00 目前還有名額…已把改期需求轉給竹北店…目前還沒改期成功」，未提原預約時間（未驗證，看不到本人預約）；13:19 顧客請門市確認後通知，AI 補註同一需求；13:19 門市人員在 LINE 官方帳號後台回貼圖（系統看不到），13:21 後台改期。AI 回覆如實，未宣稱成功。
+- 門市 AI 設定：啟用；改期、取消、新增、未到與補課券、晚到皆開；晚取消政策「扣堂並發補課券」。
+
+### 根本原因（依序）
+1. **身分未驗證（主因，未進入改期工具）**：她的通知接收者是竹北官方帳號（店家 Provider）的 LINE ID，綁定來源 NULL；她的 LINE 登入帳號與身分連結是中央 Provider 的 ID，兩者不同，`isTrustedLineRecipient` 判定不可信 → AI 只能一般諮詢並轉達。符合設計，不是工具異常或 AI 判斷錯誤。
+   - 規模：竹北 184 位已綁通知的會員中，82 位（45%）屬此情況（都有中央 LINE 登入、來源 NULL），其中 8 位有未來預約。12/06 的「通知已綁、來源不明 → STAFF」放寬只涵蓋從未 LINE 登入者，不含這 82 位。其他已開 AI 的門市為 0。
+   - 自然修復：會員開一次竹北會員專區，#1687 自動銜接會建立竹北 Provider 身分連結，之後 AI 即可辨識。
+2. **即使已驗證，也會轉店長（#1635 規則限制）**：蒸足 `reschedule_booking` 沿用顧客自助改期 `rescheduleCustomerBooking`，原預約開始前 12 小時內一律 `askStoreManager`，不異動預約。12 小時為程式常數 `STEAM_CUSTOMER_SELF_SERVICE_HOURS`，門市沒有可調設定。
+3. AI 回覆「15:00 有名額」來自公開時段查詢，正確；未宣稱已改期。
+
+### 門市代改期能否沿用
+- 後台 `updateBooking` 需員工身分與 `booking.update`，無改期次數、無 12 小時限制、不記原時段；AI 是代顧客身分（`runAsVerifiedChannelCustomer`），無員工身分可安全沿用。
+- 既有 AI 工作權限無法表達「門市授權 AI 在 12 小時內改期」：`reschedule_booking` 預設開啟，12/03 決策語意為「依門市規則、可免費撤回」；晚取消政策處理的是未到扣堂，不是改期。直接放寬等於把預設開啟的顧客權限擴張為店長權限，依任務授權先回報、不實作。
+
+### 四大模組盤查（main `7f87762`）
+| 模組 | 新增 | 改期 | 取消／請假 | 截止內 | 規則來源 |
+|---|---|---|---|---|---|
+| 蒸足 | 顧客自助服務 | 顧客自助（1 次、12 小時外）；部分同行者 `move_some_people` | 12 小時外自助；內依晚取消政策或轉店長 | 轉店長（提醒＋推播） | 固定 12 小時常數 |
+| 運動／音樂 | 會員前台服務 | 依 `selfRescheduleEnabled` | 依 `selfLeaveEnabled` | `relayNeeded` 轉達門市 | 門市設定 `cancellationLeadMinutes` |
+| 美業 | 會員前台服務 | 依 `selfReschedule` | 依 `selfCancel` | `relayNeeded` 轉達門市 | 門市設定 `cancelLeadMinutes` |
+
+四模組一致：AI 只走顧客／會員自助服務，截止內轉門市；課程與美業的截止時間已由門市自行設定，蒸足沒有。四模組身分皆須已驗證會員。
+
+### 決策待辦（使用者）
+- A 身分：竹北 82 位是否比照 12/06 將綁定來源 NULL → STAFF（正式資料，單一交易＋id 清單，可回復）。不做時靠會員開啟會員專區自然銜接。
+- B 12 小時內改期：是否開放、以何種門市授權表達（例：沿用 AI 工作權限新增獨立選項，或讓蒸足 12 小時改為門市可設定，與課程／美業一致）、限制（限同日／名額有空／未簽到／改期次數）。任一方案都是新授權或營運規則，未實作。
+
+### 驗證
+- 只讀盤查，無程式變更，未執行測試；隔離驗收情境待決策後依方案執行。
+
+## 2026-12-08：自主店務能力與工作閉環（A／B／C 實作；同分支，使用者核准方向 A、B、C）
+
+### A 身分：竹北既有會員通知綁定來源 NULL → STAFF（2026-12-08 使用者授權，已於正式執行）
+- 修復腳本 `scripts/data-repairs/20261208-zhubei-line-link-source-staff.sql`：單一交易、固定 80 個 id、執行前逐列重核全部條件（竹北、LINKED、未合併、來源 NULL、帳號 ACTIVE 且為 CUSTOMER、通知 ID 不屬其他使用者的 LINE 登入／身分連結、通知 ID 不重複、無待核對登入申請），筆數不符即中止；只改 `lineLinkSource`，每位一筆 AuditLog（before/after），附回復 SQL。不改 LINE ID、通知對象、手機、會員關聯。
+- 名單：竹北 82 位中 80 位符合；2 位通知 ID 屬其他使用者的登入或身分連結，排除（門市核對）。新竹 12、台中 8 位同條件者共用中央 Provider，ID 不同代表真的不是本人登入，不納入；其他已開 AI 門市 0。
+- 12/06 未涵蓋原因：12/06 條件是「從未 LINE 登入」；這 80 位有中央 LINE 登入，但竹北通知 ID 屬店家 Provider，兩者必然不同，AI 無法證明是同一人，需會員開一次竹北會員專區（#1687）才自然銜接。
+- 登入與 AI 身分：登入用 LINE Account（中央 Provider），不受此修復影響；AI 身分用 `isTrustedLineRecipient`，STAFF 來源與 12/06 修復後的會員一致即被信任。
+- 本機 PG 驗證：80 筆改為 STAFF、80 筆稽核；名單外與他店不變；LINE ID／手機／userId 雜湊不變；重跑因預檢筆數不符中止、無變更；任一列衝突（他人 LINE 登入）整筆中止；actor 不存在整筆中止；回復 SQL 還原 82 筆 NULL。
+
+- 正式執行（2026-12-08）：執行前於正式唯讀重核 80/80 仍符合、既有稽核 0；單一交易執行後唯讀核對：80 筆 `lineLinkSource=STAFF`、80 筆稽核（actor 為授權者）、僅竹北、魏小姐 `cmwzu5…` 為 STAFF；2 位衝突者與新竹、台中排除名單未改。AI 身分判斷 `isTrustedLineRecipient` 對 STAFF 來源直接信任，80 位均符合（另需 LINE ID 與會員帳號存在，80/80）。竹北仍為 NULL 的其他會員（90）不在本次範圍。
+
+### B 開始前 12 小時內由 AI 改期（蒸足，門市授權後才生效）
+- 新增 AI 工作權限「開始前 12 小時內協助改期」（`reschedule_within_cutoff`，**預設關閉**，只出現在蒸足；課程、美業不變）。設定頁置於「協助預約改期」下方縮排，母權限關閉時停用並提示。門市自行開啟前行為與現在相同（轉店長）。
+- 12 小時只針對原預約判斷（2026-12-08 使用者決策）：原預約未開始即可；新時段沿用原生改期規則——1 次改期上限、補課預約由門市處理、方案效期、名額、預約時限、可預約範圍、值班——可改到明天、後天或之後，未另加限制。任一原生規則不符照舊轉店長或回其他可改時段，原預約不變。
+- 授權不經參數：`runWithStoreAuthorizedReschedule`（AsyncLocalStorage）只由 AI 工具設定，且必須與已驗證顧客、門市、預約三者一致；顧客自助 server action 從前端無法取得此授權（PG 測試覆蓋）。交易內再核一次截止、次數、名額。
+- 成功時寫 AuditLog `AUTO_AI_RESCHEDULE`（原時段→新時段），並關閉該預約的店長待辦。不擴大新增、取消、人數規則；12 小時規則未套到其他模組。
+
+### C 依權威紀錄自動結案顧客需求
+- `store-customer-request-autoclose.ts`：只看 M3 結構化 operations 與模組自身紀錄（預約、改期、購買、退款），全部 operation 都 DONE 才結案；PARTIAL／NONE／UNKNOWN、延期／其他類、沒有 operations 的需求不結案。LINE 文字、貼圖、AI 回覆不作為證據。
+- 結案：逐筆列鎖＋revision 檢查（不重複結案、不覆蓋人工），歷程新增「系統（依紀錄確認完成）：待處理 → 已處理」（純預約類附證據文字），提醒標為已讀，不發顧客通知。
+- 觸發點（同一函式）：提醒中心讀取、店長日報、AI 回合結束後。後台 `updateBooking` 改期時 AuditLog 記錄 before/after 時段，作為門市改期的證據（顧客自助改期原本即有 `customerRescheduledAt`）。
+- 歷史未結案（正式唯讀，2026-12-08）：全站 5 筆，皆竹北。4 筆為非會員或無結構化 operations（活動報名、元旦營業詢問、課卡展延、12/08 魏小姐改期 `6b76b4a1`），1 筆會員需求為優惠詢問（OTHER）。依規則皆無法以權威紀錄安全判定完成，維持開啟，不猜測、不強制結案。`6b76b4a1` 雖有 13:21 後台改期紀錄，但需求未連會員且沒有結構化內容，需門市按一下「已處理」。部署後新的會員需求（有 operations）會在提醒中心、日報或 AI 回合後自動核對。
+
+### 驗證（本機拋棄式 PostgreSQL，`connection_limit=1`）
+- 新增 PG：B 4 案（授權改期一次＋稽核＋重送 NO_CHANGE＋第二次轉店長；未授權轉店長、授權後可改到後天、超過方案效期不改；補課、已開始、額滿不動；顧客 action 無授權不可改）；C 1 案（無紀錄不結案、後台改期結案、複合需求部分完成不結案、不同目標不結案、不重複結案、日報與提醒中心一致、不發顧客訊息）。
+- 結果：單元 1,934 檔／18,573 通過、0 失敗；tsc（排除既有 artifacts/）、ESLint（變更檔）通過；AI 相關 PG 35 檔 253 通過、5 失敗——
+  失敗為 store-notice-center COURSE／BEAUTY 4 項與 store-ai-line「ownership…（Codex P2）」逾時 1 項，未改動的 main 在本環境同樣失敗（環境既有，非本變更），列為未通過、待 CI 確認；
+  其餘 18 檔使用各自環境變數閘門（課程、音樂、併發鎖等，非本次變更範圍）本機未執行。store-ai-booking 22/22、store-customer-request 18/18。
+- **真實模型多輪：BLOCKED**。本機以合成資料＋拋棄式 PG 建好 3 次授權／2 次未授權兩輪對話，但連線的 OpenAI 憑證已過期（401 expired_secret_key），模型未被呼叫，不計為通過；未改走其他通道。
+- 未驗：設定頁 RWD 截圖（新開關沿用既有開關列元件，未改版面）；正式 LINE 真機（不得發送正式測試訊息）。
+
+### D 驗收（2026-12-08 第二輪）
+- 5 項 PG 失敗排查：
+  - store-ai-line「ownership…（Codex P2）」：測試以外部連線模擬後台在交易中途寫入；本機 `connection_limit=1` 時外部寫入等待交易自己占用的唯一連線而逾時。CI 的 store-ai-work-postgres 用一般連線池，同檔 89/89 通過；CI 實跑亦通過。屬測試設計與本機連線池設定不符，非產品缺陷，未改測試。
+  - store-notice-center COURSE／BEAUTY 4 項：之後 3 次（單檔、AI 11 檔、原指令全集）皆通過，無法重現；推測首次為同庫平行作業的殘留狀態。該檔不在 CI 清單，本機已併入 CI 同指令驗證 226/226。
+- 合併 main（2724f24）後：單元 18,587 通過；CI 同指令 PG 11 檔 226/226；GitHub CI（e48d3fe）Typecheck、ESLint、Targeted、Full Vitest、store-ai-work-postgres、automated-qa 全部成功，Required CI and QA 成功；QA 報告 PASS 565／FAIL 0／BLOCKED 3、complete=false（UI／RWD／Hosted 發布證據未提供）。
+- Preview／RWD（第二輪當時）：**BLOCKED**，第三輪已處理見下。Vercel Preview 只為審核清單內的分支建置（`consultation-preview-scope.mjs` 預設落入運動共用卡閘門），本分支不在清單，因此失敗；自 #1718 起各 PR 皆同。比照 #1717 加入既有隔離 Preview 清單的變更被安全檢查拒絕，需使用者明確核准；本機 `next dev` 亦被同一 `next.config` 閘門擋下，不以偽造 Preview 環境變數繞過。
+- 真實模型多輪：**BLOCKED**（不計 PASS）。既有 GitHub Actions 真實模型流程（`ai-release-eval.yml`／`ai-quality.yml`）只評估品牌 AI 單輪回答、無資料庫與店務工具，無法直接執行改期；本機 OpenAI 憑證過期，使用者不另提供金鑰。
+
+### 第三輪（2026-12-08 使用者授權 Preview 白名單與 ai-release-eval 步驟）
+- **竹北其餘 90 位綁定來源空白（唯讀分類）**：88 位 AI 已可辨識（會員 Account 或 IdentityLink 的 providerAccountId 與 lineUserId 一致；其中 9 位有未來預約、26 位 90 天內活躍），2 位為已知身分衝突（不修改）。近 30 天竹北新增的 6 筆空白來源綁定皆可辨識，代表現行綁定流程正常。結論：**不需修改、不需共用機制修正**。另見銀百合 2 筆、舒生活 5 筆無會員帳號的空白來源綁定，屬不同議題，本次未處理。
+- **Preview 白名單（e985526）**：比照 #1717 加入 `consultation-preview-scope.mjs`、`sports-shared-card-preview-scope.mjs`、`teaching-preview-packaging.mjs`，使用既有隔離測試資料庫；新增 `ai-reschedule-preview-scope.test.ts`，Preview 範圍測試 62 檔 1,022 項通過。Vercel Preview 已建置成功（穩定別名 `steamfoot-booking-git-claude-ai-21a260-rock7652-2111s-projects.vercel.app`），但受 Vercel 部署保護（SSO）導向登入；**Hosted RWD／功能驗收 BLOCKED**，需使用者提供該別名的暫時分享連結（比照 `docs/qa/shared-item-login-release-20261028.md`，TTL 3600）。取得後：於隔離庫店家 `ai-preview-steamfoot` 建暫時 OWNER 與 AI 資格／設定（僅隔離庫），以 Playwright 截桌機 1440、iPad 1024／768、手機 390 的「設定 → AI 數位管家」，驗「開始前 12 小時內協助改期」縮排於「協助預約改期」下、上層關閉時停用並提示，最後刪除暫時帳號。
+- **真實模型多輪：已納入既有 `ai-release-eval.yml`（f993aae）**，新 job `store-ai-real-model`：
+  - 與 release-eval 同一受保護 Environment `steamfoot-ai-quality`（每次仍須核准）、同一 Secret 與 `AI_QUALITY_STOP` 停止開關；Secret 只出現在模型步驟；資料庫為 job 內拋棄式合成 PostgreSQL（無正式／預覽專案）。
+  - 呼叫上限沿用 `max_calls`（最多 80）與本次成本上限 US$0.15。每次發送前以請求 UTF-8 位元組數、最高快取寫入單價及請求的輸出 token 上限保守預留費用。循序執行的測試檔共用 runner 私有帳本，攔截次數獨立記錄。對話與帳本以既有 `sealReview` 加密成 artifact，公開紀錄只列計數與費用預留。
+  - 合約測試 `store-ai-real-model-workflow.test.ts` 鎖住上述條件。
+- **四模組共用機制**：`src/__tests__/helpers/store-ai-real-model.ts`。運動舞蹈／音樂／美業日後只需在各自 `store-ai-*.pg.test.ts` 內，以 `describeRealModel("<模組> …", enabled, () => …)` 包住、以 `realConversation({ module, name, messages, say, inspect })` 跑多輪，`say` 用 `runStoreAiTrial`＋`realModelEnv()`＋`realModelTransport`，`inspect` 回傳該模組的權威紀錄；判定只看紀錄，不看回覆文字。案例只在明確啟用時註冊，不影響一般 CI／QA（QA 對 pending 為 fail-closed）。job 以 `store-ai-*.pg.test.ts -t "real model"` 自動涵蓋新增案例，不需改 workflow。
+- **驗證（f993aae）**：單元 1,936 檔／18,594 項通過；CI 同指令 PG 11 檔 226/226；tsc、ESLint 通過。
+- **真實模型結果仍未達門檻**。[Run 48039374190](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48039374190) 兩項通過、兩項失敗。短距離改期的時段跨午夜，額滿子情境則因前一斷言失敗未執行。調整後同日案例固定台灣時間 09:00，已改期及額滿各自執行，費控攔截獨立記錄。待新 Run 驗證。執行方式（使用者或 Codex，任一即可）：
+  1. 本機產生審查金鑰：`openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out review.key && openssl pkey -in review.key -pubout -out review.pub`（私鑰不外傳）。
+  2. GitHub Actions → CI → Run workflow，分支 `claude/ai-rescheduling-optimization-ysf4tx`：`ai_quality=true`、`quality_mode=release`、`review_public_key=<review.pub 內容>`（`release_model`、`release_max_usd` 可用預設）。
+  3. 於該次執行核准 Environment `steamfoot-ai-quality`（release-eval 與 store-ai-real-model 兩個 job）。
+  4. 判讀：核對同日、後天、未授權、已改期一次、額滿五組權威紀錄，並下載 artifact `store-ai-real-model-<run_id>` 以 `review.key` 依既有 review-envelope 流程解密，人工審閱對話、工具及費控紀錄。紅燈時查明失敗原因後才決定續驗。
+  5. [Run 48041776554](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48041776554) 已通過同日、後天、未授權及已改期一次。額滿預約維持原狀，兩個模型請求被費用上限攔截，因此完整對話待驗。已核准一次定向補驗，沿用 release 模式並設定 `store_full_only=true`，只執行額滿案例，仍需 `steamfoot-ai-quality` 核准。額滿測試時段由另一位合成顧客占用，避免混入發問者自己的預約清單。
+  6. [Run 48043397131](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48043397131) 的額滿交易斷言通過，人工審查發現模糊同意被誤用來轉達自行選擇的替代時段。蒸足工具現於時段拒絕後保留短期選時狀態，顧客須指定替代日期與時間，或確認已明確選定並預覽的同一時段，才執行改期。[Run 48045842240](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48045842240) 確認 AI 追問替代時段，原預約、稽核和轉達紀錄無異動。
+  7. 合併前補上蒸足 AI 身分查找。從官方帳號 Provider 使用會員專區共用 resolver 查找有效的本店會籍，竹北舊版 Account 同時比對店家 Provider 標記。通知欄為舊值或空白，仍能辨識已完成登入的本店會員。既有可信通知來源沿用相容路徑，無登入帳號的顧客仍無代辦預約權限。衝突、停用、他店或 Provider 不符一律降為一般諮詢。此修正無資料回填，沿用已完成的 80 位資料修復和改期模型證據，身分路徑用合成 LINE 事件與隔離 PostgreSQL 驗證。
+
+### 待使用者決策／授權
+1. Vercel 暫時分享連結（上列別名），供 Hosted RWD／功能驗收。
+2. 派送上列真實模型驗收並核准 Environment（或交由 Codex）。
+3. 「開始前 12 小時內協助改期」維持預設關閉，由各門市自行開啟；上線後竹北優先驗收。
+4. 合併與部署（尚未授權）。
+
 ## 2026-12-08：AI 數位店長日報精準度修正（接續已上線 #1679，分支 `claude/steamfoot-daily-report-optimization-ve4tn7`）
 
 依 12/8 暖暖蒸足正式日報回報的三項問題，先查原因再做最小修正；未改 UI、設定、資料表、排程或 AI 呼叫，未動正式資料。

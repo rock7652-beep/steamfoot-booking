@@ -80,7 +80,7 @@ export function claimTotals(raw: unknown): (ClaimTotal | null)[] {
 /** The relay tool's `operations` parameter. */
 export function requestOperationsParameter() {
   return { type: "array", maxItems: MAX_OPERATIONS, items: operationSchema("request"),
-    description: "顧客要門市做的每一項操作，一項一筆（兩種服務、兩筆退款、兩個日期各一筆；擇一的選項用 choice）。各項的件數加起來要等於顧客說的總數；分不出多的是哪個品項時，多出的另列一筆、品項給 null。只填顧客明確說的；系統依此核對後台紀錄，不會自動結案。沒有可核對的操作給空陣列。" };
+    description: "顧客要門市做的每一項操作，一項一筆（兩種服務、兩筆退款、兩個日期各一筆；擇一的選項用 choice）。各項的件數加起來要等於顧客說的總數；分不出多的是哪個品項時，多出的另列一筆、品項給 null。只填顧客明確說的；系統依此核對後台紀錄，全部完成才自動結案。沒有可核對的操作給空陣列。" };
 }
 
 /**

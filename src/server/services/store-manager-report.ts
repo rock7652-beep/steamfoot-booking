@@ -251,6 +251,9 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   type RequestRow = { id: string; displayName: string | null; summary: string; status: string; createdAt: Date; category: string; preferredDate: string | null;
     customerId: string | null; people: number | null; history: unknown; operations: unknown };
   const dates = { today, yesterday, now };
+  // M3 work closure: needs the records already show fulfilled close before they are counted as open.
+  await safe("request-autoclose", () => import("./store-customer-request-autoclose")
+    .then((m) => m.closeFulfilledCustomerRequests({ storeId, module: reportModule, database, now })));
   const [metrics, openRequests, closedYesterday, ai, completedRows, unresolved, gapRows] = await Promise.all([
     reportModule === "course"
       ? import("./course-manager-report-metrics").then((m) => m.courseReportMetrics(storeId, dates, safe))

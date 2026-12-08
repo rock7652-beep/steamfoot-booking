@@ -1,0 +1,67 @@
+import type { AiDialogueTool } from "./brand-ai-provider";
+import { STORE_AI_CONFIRM_TTL_MS, type StoreAiSession } from "./store-ai-operation";
+
+const RESCHEDULE_TOOLS = new Set(["reschedule_booking", "move_some_people"]);
+const GUARDED_TOOLS = new Set([...RESCHEDULE_TOOLS, "request_booking_change", "relay_customer_request", "request_human_support"]);
+const SLOT_ERRORS = new Set(["SLOT_NOT_AVAILABLE", "slot_full", "slot_closed"]);
+const ASSENT = /^(?:好(?:的)?|可以|對|正確|確認|是)[，,。！!\s]*(?:麻煩幫我改|就改這個時間)?[。！!\s]*$/;
+
+export function activeStoreAiRescheduleChoice(session: StoreAiSession) {
+  const pending = session.pendingRescheduleChoice;
+  return pending && Date.now() - pending.at <= STORE_AI_CONFIRM_TTL_MS ? pending : undefined;
+}
+
+function customerSelectedSlot(message: string, args: Record<string, unknown>) {
+  // Require a single explicit date and 24-hour time after alternatives were offered.
+  // An affirmative reply, a list of times, or times quoted by the model do not select a slot.
+  const text = message.normalize("NFKC");
+  const dates = [...text.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)];
+  const times = [...text.matchAll(/\b(?:[01]\d|2[0-3]):[0-5]\d\b/g)];
+  return dates.length === 1 && times.length === 1 && dates[0][0] === args.date && times[0][0] === args.time
+    && (text.trim() === `${args.date} ${args.time}` || /(?:改到|改成|改至|我選|就選)\s*$/.test(text.slice(0, dates[0].index)))
+    && !/不要|別改|不改|不用改|或是|或者|有空|有位|有名額|[?？]/.test(text);
+}
+
+/** After a slot refusal, accept an alternative only from the latest customer message. */
+export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: StoreAiSession, message: string, previousReply = ""): AiDialogueTool {
+  if (!GUARDED_TOOLS.has(tool.name)) return tool;
+  const reschedule = RESCHEDULE_TOOLS.has(tool.name);
+  return { ...tool, run: async (raw) => {
+    const args = (raw ?? {}) as Record<string, unknown>;
+    const pending = activeStoreAiRescheduleChoice(session);
+    const sameBooking = pending && args.bookingId === pending.bookingId;
+    const assent = ASSENT.test(message.trim());
+    // A read-only availability check can give the model alternatives without calling a write tool.
+    // The last reply may restrict a vague assent but can never authorize an action.
+    const unselectedChoices = assent && /改期|想改到|可改/.test(previousReply)
+      && /額滿|沒有(?:可用)?名額|沒有空位|無法改期|不可用/.test(previousReply);
+    const rescheduleRelay = pending && tool.name === "relay_customer_request"
+      && (/改期|改到|改至|時段|\d{1,2}[:：]\d{2}/.test(String(args.summary ?? ""))
+        || (Array.isArray(args.operations) && args.operations.some((op) => op?.intent === "RESCHEDULE")));
+    const preview = session.pendingBooking;
+    const selectedPreview = preview && pending && preview.at >= pending.at && preview.turn < session.turn
+      && preview.bookingId === args.bookingId && preview.date === args.date && preview.time === args.time
+      && (tool.name === "reschedule_booking" ? preview.kind === "RESCHEDULE" : preview.kind === "PEOPLE")
+      && assent;
+    const vagueHandoff = pending && assent && (tool.name === "relay_customer_request" || tool.name === "request_human_support");
+    if ((unselectedChoices && !selectedPreview) || rescheduleRelay || vagueHandoff
+      || (sameBooking && (!reschedule || !(selectedPreview || customerSelectedSlot(message, args))))) {
+      return { text: JSON.stringify({ executed: false, bookingChanged: false, managerNotified: false, requestRecorded: false,
+        bookingId: pending?.bookingId, error: "RESCHEDULE_SLOT_CHOICE_REQUIRED",
+        reason: "原預約維持不變。請顧客指定要改到哪一天、幾點（例如 YYYY-MM-DD HH:mm），再處理或轉達門市。" }) };
+    }
+    const result = await tool.run(raw);
+    if (reschedule && typeof args.bookingId === "string") {
+      try {
+        const outcome = JSON.parse(result.text);
+        if (outcome.executed === false && SLOT_ERRORS.has(outcome.error)) {
+          session.pendingRescheduleChoice = { bookingId: args.bookingId, at: Date.now() };
+          if (session.pendingBooking?.bookingId === args.bookingId) session.pendingBooking = undefined;
+        }
+      } catch {
+        // An unreadable tool result is handled by the existing tool-result validation.
+      }
+    }
+    return result;
+  } };
+}
