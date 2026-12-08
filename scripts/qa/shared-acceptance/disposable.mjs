@@ -20,6 +20,20 @@ export function canRetainGroup(previous,group,files,{sourceSha,runnerCodeHash,ba
   return files.length>0&&Array.isArray(priorFiles)&&priorFiles.length===files.length&&files.every(f=>priorFiles.includes(f))&&rows.length>0&&
     rows.every(r=>r.required===true&&r.gate==='ci'&&r.status==='PASS')&&files.every(f=>rows.some(r=>r.id.startsWith(f+':')));
 }
+// A selected PG suite gets only the switches it reads itself: its own *_PG_URL points at the owned
+// admin DB, and an opt-in `*_PG_TESTS === "1"` gate runs against the owned DATABASE_URL instead of skipping.
+// Opt-in suites reset shared tables (e.g. TRUNCATE "Store" CASCADE) with fixed IDs, so a group that enables
+// any of them runs its files one at a time, as the dedicated store-AI CI job does.
+const SELF_PROVISIONED_DB=/\bfrom\s+(['"])[^'"]*local-postgres[^'"]*\1/;
+export function nativePostgresEnv(source,adminUrl){
+  const env={};
+  for(const [,key]of source.matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*_PG_URL)\b/g))env[key]=adminUrl;
+  // Suites that provision their own database (e.g. brand-line-local-postgres via Docker) cannot reach the
+  // owned socket; their gate stays off and they remain BLOCKED rather than weakening the socket guard.
+  if(!SELF_PROVISIONED_DB.test(source))for(const [,key]of source.matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*_PG_TESTS)\s*===\s*(["'])1\2/g))env[key]='1';
+  return env;
+}
+export const enablesOptInSuite=env=>Object.keys(env).some(key=>key.endsWith('_PG_TESTS'));
 export async function startPostgres(work,pgBin){
   const data=join(work.path,'pg'),socket=work.env.QA_OWNED_PG_SOCKET;
   if(await work.command(join(pgBin,'initdb'),['-D',data,'-U','postgres','--auth=trust','--no-locale','--encoding=UTF8']))throw Error('POSTGRES_INIT_UNAVAILABLE');
@@ -62,13 +76,14 @@ export async function disposable({source='HEAD',base='origin/main',out=join(root
     const present=[];
     for(const file of files){if(existsSync(join(work.path,'app',file)))present.push(file);else add(file,group,'BLOCKED',{reason:'REQUIRED_NATIVE_TEST_MISSING'});}
     if(!present.length)return;
+    let serial=false;
     if(postgres){
       const nativeUrl=new URL(work.env.DATABASE_URL);nativeUrl.pathname='/postgres';
       // Existing standalone PG suites own schemas in the disposable admin DB.
-      for(const file of present)for(const [,key]of readFileSync(join(work.path,'app',file),'utf8').matchAll(/\bprocess\.env\.([A-Z][A-Z0-9_]*_PG_URL)\b/g))work.env[key]=nativeUrl.toString();
+      for(const file of present){const env=nativePostgresEnv(readFileSync(join(work.path,'app',file),'utf8'),nativeUrl.toString());Object.assign(work.env,env);serial||=enablesOptInSuite(env);}
     }
     const raw=join(work.path,group+'.json');
-    const code=await work.command(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run',...(postgres?['--config','vitest.pg.config.ts']:[]),...present,'--maxWorkers=2','--testTimeout=15000','--reporter=json','--outputFile='+raw]);
+    const code=await work.command(process.execPath,[join(root,'node_modules/vitest/vitest.mjs'),'run',...(postgres?['--config','vitest.pg.config.ts']:[]),...present,...(serial?['--no-file-parallelism']:['--maxWorkers=2']),'--testTimeout=15000','--reporter=json','--outputFile='+raw]);
     let data;try{data=JSON.parse(readFileSync(raw,'utf8'));}catch{}finally{rmSync(raw,{force:true});}
     report.results.push(...suiteResults(present,data,code,work.interrupted).map(r=>({...r,group,level:postgres?'native-postgresql':'native-unit'})));save();
   }
