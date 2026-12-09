@@ -14,6 +14,7 @@ vi.mock("@/lib/line-config", () => ({
   resolveLineStoreSlug: (id: string) => id === "ai-line" ? "zhubei" : null,
   getSteamButlerLineAccessToken: () => null,
   getLineAccessTokenForStore: () => "synthetic",
+  LINE_TOKEN_NOT_CONFIGURED_ERROR: "LINE token not configured for store",
 }));
 
 // CI's store-ai-work-postgres job sets STORE_AI_WORK_PG_TESTS on a pushed database; the isolated QA framework supplies
@@ -2022,6 +2023,60 @@ it.skipIf(!enabled)("LINE text collection: a manager can take over during collec
   expect(await incoming).toBe("HUMAN_HANDOFF");
   expect(transport).not.toHaveBeenCalled();
   expect(reply).not.toHaveBeenCalled();
+});
+
+it.skipIf(!enabled)("manual LINE reply: a confirmed staff reply becomes AI context after hand-back", async () => {
+  await ownershipStore();
+  const { sendStoreAiManualReply } = await import("@/server/services/store-ai-manual-reply");
+  const { randomUUID } = await import("node:crypto");
+  const push = vi.fn<typeof import("@/lib/line").pushMessage>(async () => ({ success: true }));
+  const input = { storeId: STORE, customer: CUSTOMER, actor: "owner-u", requestId: randomUUID(), text: "兩位都可以在 16:00 到店" };
+  expect(await sendStoreAiManualReply(input, prisma, push)).toBe("NOT_TAKEN");
+  expect(push).not.toHaveBeenCalled();
+  expect((await tap("take")).outcome).toBe("TAKEN");
+  expect(await sendStoreAiManualReply(input, prisma, push)).toBe("SENT");
+  expect(await sendStoreAiManualReply(input, prisma, push)).toBe("SENT");
+  expect(push).toHaveBeenCalledOnce();
+  expect(push).toHaveBeenCalledWith(STORE, CUSTOMER, [{ type: "text", text: input.text }], input.requestId, expect.any(Number), { format: "native-text" });
+  expect((await tap("return")).outcome).toBe("RETURNED");
+  const model = vi.fn<typeof fetch>(async () => message("依門市確認，您可以一起到店。"));
+  expect(await send(CUSTOMER, "那我跟姐姐一起過去嗎？", model)).toBe("REPLIED");
+  expect(aiRequestData(model.mock.calls[0][1]?.body).approvedKnowledge).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: "store-manual-replies", text: expect.stringContaining(input.text) }),
+  ]));
+});
+
+it.skipIf(!enabled)("manual LINE reply: staff sends reset AUTO idle and pending sends keep the AI held", async () => {
+  await ownershipStore();
+  await setHandoff("AUTO", 30);
+  expect((await tap("take", { at: Date.now() - 31 * 60_000 })).outcome).toBe("TAKEN");
+  const { sendStoreAiManualReply } = await import("@/server/services/store-ai-manual-reply");
+  const { humanSupportHold } = await import("@/server/services/store-ai-line");
+  const { randomUUID } = await import("node:crypto");
+  const sendInput = { storeId: STORE, customer: CUSTOMER, actor: "owner-u", requestId: randomUUID(), text: "兩位一起來" };
+  const push = vi.fn<typeof import("@/lib/line").pushMessage>(async () => ({ success: true }));
+  expect(await sendStoreAiManualReply(sendInput, prisma, push)).toBe("SENT");
+  expect(await humanSupportHold(STORE, CUSTOMER, { resume: "AUTO", idleMinutes: 30 }, null)).toBe(true);
+  expect(await humanSupportHold(STORE, CUSTOMER, { resume: "AUTO", idleMinutes: 30 }, null, prisma, Date.now() + 31 * 60_000)).toBe(false);
+  expect(await sendStoreAiManualReply({ ...sendInput, requestId: randomUUID() }, prisma,
+    vi.fn<typeof import("@/lib/line").pushMessage>(async () => ({ success: false })))).toBe("PENDING");
+  expect(await humanSupportHold(STORE, CUSTOMER, { resume: "AUTO", idleMinutes: 30 }, null, prisma, Date.now() + 31 * 60_000)).toBe(true);
+});
+
+it.skipIf(!enabled)("manual LINE reply: confirmation loss retains the same retry key and holds hand-back", async () => {
+  await ownershipStore();
+  const { sendStoreAiManualReply } = await import("@/server/services/store-ai-manual-reply");
+  const { randomUUID } = await import("node:crypto");
+  const push = vi.fn<typeof import("@/lib/line").pushMessage>()
+    .mockResolvedValueOnce({ success: false }).mockResolvedValueOnce({ success: true });
+  const input = { storeId: STORE, customer: CUSTOMER, actor: "owner-u", requestId: randomUUID(), text: "可以到店" };
+  expect((await tap("take")).outcome).toBe("TAKEN");
+  expect(await sendStoreAiManualReply(input, prisma, push)).toBe("PENDING");
+  expect((await tap("return")).outcome).toBe("REPLY_PENDING");
+  expect(await sendStoreAiManualReply({ ...input, requestId: randomUUID() }, prisma, push)).toBe("PENDING");
+  expect(await sendStoreAiManualReply(input, prisma, push)).toBe("SENT");
+  expect(push.mock.calls.map((call) => call[3])).toEqual([input.requestId, input.requestId]);
+  expect((await tap("return")).outcome).toBe("RETURNED");
 });
 
 it.skipIf(!enabled)("ownership: buttons ride only on notices of a store whose AI answers LINE", async () => {

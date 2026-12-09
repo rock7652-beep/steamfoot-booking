@@ -5,6 +5,9 @@ import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import type { LineMessage, LineTextMessage } from "@/lib/line";
+import { readManualReplies } from "./store-ai-manual-reply-state";
+import { deriveBaseUrl } from "@/lib/base-url";
+import { buildManagerNotificationCard } from "@/lib/manager-notification-card";
 import { readAiButlerSettings } from "./ai-butler-settings";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, createHumanSupportCase, lockStoreAiConversation } from "./human-support-handoff";
 
@@ -69,12 +72,26 @@ export function ownershipPostbackData(action: OwnershipAction, storeId: string, 
   return `${PREFIX}${action === "take" ? "t" : "r"}:${seal(JSON.stringify([storeId, customerLineUserId, Math.floor(now / 1000)]))}`;
 }
 
-/** The store a genuine button was issued for (null when it is not one), to route it on an account several stores share. */
-export function ownershipPostbackStoreId(data: string | undefined): string | null {
-  const match = data ? /^aiown:[tr]:([A-Za-z0-9_-]{40,400})$/.exec(data) : null;
-  const payload = match ? open(match[1]) : null;
-  try { const parsed = payload ? JSON.parse(payload) : null; return Array.isArray(parsed) && typeof parsed[0] === "string" ? parsed[0] : null; }
-  catch { return null; }
+export function decodeOwnershipButton(data: string | undefined) {
+  const match = data ? /^aiown:([tr]):([A-Za-z0-9_-]{40,400})$/.exec(data) : null;
+  const payload = match ? open(match[2]) : null;
+  try {
+    const parsed: unknown = payload ? JSON.parse(payload) : null;
+    if (!match || !Array.isArray(parsed) || parsed.length !== 3 || typeof parsed[0] !== "string"
+      || typeof parsed[1] !== "string" || !/^U[0-9a-f]{32}$/.test(parsed[1]) || !Number.isSafeInteger(parsed[2])) return null;
+    return { storeId: parsed[0] as string, customer: parsed[1] as string, issuedAt: Number(parsed[2]) * 1000,
+      action: (match[1] === "t" ? "take" : "return") as OwnershipAction };
+  } catch {
+    return null;
+  }
+}
+
+export function ownershipPostbackStoreId(data: string | undefined) {
+  return decodeOwnershipButton(data)?.storeId ?? null;
+}
+
+export function managerReplyUrl(storeSlug: string, data: string) {
+  return `${deriveBaseUrl()}/s/${encodeURIComponent(storeSlug)}/admin/dashboard/digital-butler/reply?thread=${encodeURIComponent(data)}`;
 }
 
 export function isOwnershipPostback(data: string | undefined) {
@@ -120,7 +137,7 @@ export async function supportCaseCustomerLineUserId(storeId: string, leadId: str
 }
 
 export type OwnershipOutcome = "TAKEN" | "ALREADY_TAKEN" | "RETURNED" | "ALREADY_AI" | "STALE" | "DUPLICATE"
-  | "EXPIRED" | "INVALID" | "NOT_RECIPIENT" | "NO_SUPPORT_CHANNEL" | "FAILED";
+  | "EXPIRED" | "INVALID" | "NOT_RECIPIENT" | "NO_SUPPORT_CHANNEL" | "FAILED" | "REPLY_PENDING";
 
 const REPLIES: Record<OwnershipOutcome, string> = {
   TAKEN: "已由門市接手這位顧客，AI 暫停回覆。請到 LINE 官方帳號聊天回覆顧客；處理完按「交還 AI」。",
@@ -133,6 +150,7 @@ const REPLIES: Record<OwnershipOutcome, string> = {
   INVALID: "無法確認這個按鈕，請到後台處理。",
   NOT_RECIPIENT: "只有本店已綁定的通知接收人可以使用這個按鈕。",
   NO_SUPPORT_CHANNEL: "本店尚未開放線上真人客服，無法暫停 AI 回覆；請到後台確認設定。",
+  REPLY_PENDING: "有一則 LINE 回覆待確認。請回到回覆欄重試原訊息，再交還 AI。",
   FAILED: "暫時無法變更接手狀態，請稍後再試或到後台處理。",
 };
 
@@ -150,22 +168,30 @@ export async function handleOwnershipPostback(input: {
   const done = (outcome: OwnershipOutcome, buttons?: { storeId: string; customer: string; actions: OwnershipAction[] }): { outcome: OwnershipOutcome; messages: LineMessage[] } =>
     ({ outcome, messages: [{ type: "text", text: REPLIES[outcome],
       ...(buttons ? { quickReply: quickReply(buttons.storeId, buttons.customer, buttons.actions) } : {}) }] });
-  const match = /^aiown:([tr]):([A-Za-z0-9_-]{40,400})$/.exec(input.data);
-  const payload = match ? open(match[2]) : null;
-  let parsed: unknown = null;
-  try { parsed = payload ? JSON.parse(payload) : null; } catch { parsed = null; }
-  if (!Array.isArray(parsed) || parsed.length !== 3 || typeof parsed[0] !== "string" || typeof parsed[1] !== "string" || typeof parsed[2] !== "number")
-    return done("INVALID");
-  const [buttonStoreId, customer, issuedAtSec] = parsed as [string, string, number];
-  // Cross-store: a button is only valid on the official account of the store that issued it.
-  if (buttonStoreId !== input.storeId || !/^U[0-9a-f]{32}$/.test(customer) || !Number.isFinite(input.timestamp)) return done("INVALID");
-  if (input.timestamp - issuedAtSec * 1000 > OWNERSHIP_BUTTON_TTL_MS) return done("EXPIRED");
-  const action: OwnershipAction = match![1] === "t" ? "take" : "return";
+  const button = decodeOwnershipButton(input.data);
+  if (!button || button.storeId !== input.storeId || !Number.isFinite(input.timestamp)) return done("INVALID");
+  if (input.timestamp - button.issuedAt > OWNERSHIP_BUTTON_TTL_MS) return done("EXPIRED");
   const recipient = await database.storeLineNotificationRecipient.findFirst({
     where: { storeId: input.storeId, lineUserId: input.senderLineUserId, isActive: true }, select: { id: true } });
   if (!recipient) return done("NOT_RECIPIENT");
-  if (!(await hasStoreFeature(input.storeId, FEATURES.DIGITAL_BUTLER))) return done("NO_SUPPORT_CHANNEL");
+  const outcome = await changeStoreAiOwnership({ ...input, customer: button.customer, action: button.action, actorKey: recipient.id }, database);
+  if (outcome === "TAKEN" || outcome === "ALREADY_TAKEN") {
+    const store = await database.store.findUnique({ where: { id: input.storeId }, select: { slug: true, name: true } });
+    if (store) return { outcome, messages: [buildManagerNotificationCard("已接手\nAI 已暫停回覆。", store.name, store.slug, [
+      { label: "開啟回覆", uri: managerReplyUrl(store.slug, ownershipPostbackData("take", input.storeId, button.customer)) },
+      { label: "交還 AI", data: ownershipPostbackData("return", input.storeId, button.customer) },
+    ])] };
+  }
+  return done(outcome, outcome === "RETURNED" ? { storeId: input.storeId, customer: button.customer, actions: ["take"] } : undefined);
+}
 
+/** Caller must authenticate the actor and authorize this exact store before changing ownership. */
+export async function changeStoreAiOwnership(input: {
+  storeId: string; customer: string; action: OwnershipAction; actorKey: string; timestamp: number;
+  webhookEventId?: string; channelAccountId?: string;
+}, database = prisma): Promise<OwnershipOutcome> {
+  const { customer, action } = input;
+  if (!(await hasStoreFeature(input.storeId, FEATURES.DIGITAL_BUTLER))) return "NO_SUPPORT_CHANNEL";
   // Ownership changes are ordered by when the manager tapped (LINE's event time, never later than now), not by when
   // the server processed them: a delayed delivery keeps its place in the order (Codex P2). Button changes write that
   // time as the case's updatedAt; back-office saves and a customer's new request write their own save time, so one
@@ -177,19 +203,19 @@ export async function handleOwnershipPostback(input: {
   const prefix = ownershipEventPrefix(senderIdHash);
   const at = (date: Date) => String(date.getTime()).padStart(13, "0");
   // Applied once: the LINE event id (or the tap itself) is the claim; a redelivery or second tap finds it.
-  const eventKey = `${prefix}${at(tappedAt)}:${match![1]}:${input.webhookEventId ?? recipient.id}`.slice(0, 190);
+  const eventKey = `${prefix}${at(tappedAt)}:${action === "take" ? "t" : "r"}:${input.webhookEventId ?? input.actorKey}`.slice(0, 190);
   // A LINE redelivery carries the same event id (and tap time, so the same key); the id alone also catches it.
   if (input.webhookEventId && await database.digitalButlerExecutionLog.findFirst({ where: { storeId: input.storeId,
     webhookEventId: input.webhookEventId.slice(0, 200), eventType: { in: ["AI_OWNERSHIP_TAKE", "AI_OWNERSHIP_RETURN"] } }, select: { id: true } }))
-    return done("DUPLICATE");
+    return "DUPLICATE";
   let claimId: string;
   try {
     claimId = (await database.digitalButlerExecutionLog.create({ data: { storeId: input.storeId, eventKey,
       eventType: action === "take" ? "AI_OWNERSHIP_TAKE" : "AI_OWNERSHIP_RETURN", outcome: "CLAIMED",
       ...(input.webhookEventId ? { webhookEventId: input.webhookEventId.slice(0, 200) } : {}) }, select: { id: true } })).id;
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return done("DUPLICATE");
-    return done("FAILED");
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") return "DUPLICATE";
+    return "FAILED";
   }
 
   const later = (a: Date | null | undefined, b: Date) => (a && a > b ? a : b);
@@ -235,6 +261,7 @@ export async function handleOwnershipPostback(input: {
           return created ? { outcome: "TAKEN", conversationId: created.conversationId } : { outcome: "NO_SUPPORT_CHANNEL" };
         }
         if (!openCase) return { outcome: "ALREADY_AI" };
+        if ((await readManualReplies(tx, input.storeId, senderIdHash)).pending) return { outcome: "REPLY_PENDING" };
         // An old 交還 AI tapped before the case's latest change (opened by the customer, taken over, or edited in the
         // back office): not applied.
         if (openCases.some((lead) => lead.updatedAt > tappedAt)) return { outcome: "STALE", conversationId: openCase.conversationId };
@@ -252,7 +279,5 @@ export async function handleOwnershipPostback(input: {
     await database.digitalButlerExecutionLog.update({ where: { id: claimId }, data: { outcome: result.outcome } }).catch(() => undefined);
   }
   console.info(JSON.stringify({ event: "store_ai_ownership", storeId: input.storeId, action, outcome: result.outcome }));
-  const owned = result.outcome === "TAKEN" || result.outcome === "ALREADY_TAKEN";
-  return done(result.outcome, owned ? { storeId: input.storeId, customer, actions: ["return"] }
-    : result.outcome === "RETURNED" ? { storeId: input.storeId, customer, actions: ["take"] } : undefined);
+  return result.outcome;
 }

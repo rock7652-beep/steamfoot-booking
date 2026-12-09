@@ -127,6 +127,7 @@ export async function pushMessage(
   messages: LineMessage[],
   retryKey?: string,
   eventCreatedAt?:Date|number|string,
+  options?: { format: "native-text" },
 ): Promise<LinePushResult> {
   if (isSystemLineDeliveryPaused()) return { success: false, error: "系統 LINE 發送已全面暫停，須店主確認後才能恢復", errorType: "delivery_paused" };
   if(!isLineDeliveryEventCurrent(eventCreatedAt))return {success:false,error:'停發期間的舊通知不補發',errorType:'delivery_paused'};
@@ -147,6 +148,7 @@ export async function pushMessage(
     messages,
     retryKey,
     storeId,
+    options,
   );
 }
 
@@ -172,6 +174,7 @@ async function pushMessageWithAccessToken(
   messages: LineMessage[],
   retryKey?: string,
   storeId?: string,
+  options?: { format: "native-text" },
 ): Promise<LinePushResult> {
   try {
     if (isPreviewExternalIntegrationBlocked() && !allowsPreviewLinePush(storeId,lineUserId,retryKey)) {
@@ -194,7 +197,7 @@ async function pushMessageWithAccessToken(
       },
       body: JSON.stringify({
         to: lineUserId,
-        messages:systemLineFlexMessages(messages),
+        messages: options?.format === "native-text" ? messages : systemLineFlexMessages(messages),
       }),
     });
 

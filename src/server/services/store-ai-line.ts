@@ -23,6 +23,7 @@ import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import { latestStoreAiTakeover } from "./ai-conversation-ownership";
 import { collectStoreAiLineText } from "./store-ai-line-text-batch";
+import { readManualReplies } from "./store-ai-manual-reply-state";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
@@ -129,7 +130,7 @@ async function readHumanSupportHold(
     orderBy: { updatedAt: "desc" },
     select: { status: true, updatedAt: true, lastContactedAt: true, conversationId: true },
   });
-
+  if ((await readManualReplies(database, storeId, senderIdHash)).pending) return true;
   const lead = leads[0];
   if (!lead) return false;
   if (lead.status === "NEW") return true;
@@ -392,6 +393,12 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     quoted: channel?.quotedMessageId ? await quotedMessageSource(storeId, channel.quotedMessageId, database).catch(() => null) : null,
     supportEndedMinutesAgo: await minutesSinceSupportEnded(storeId, lineUserId, database).catch(() => null),
     held: heldMessages, storeActions: storeActions.length > 0, unanswered,
+  });
+  const managerReplies = senderIdHash ? (await readManualReplies(database, storeId, senderIdHash).catch(() => null))?.sent.slice(-2) : undefined;
+  if (managerReplies?.length) contextSources.push({
+    id: "store-manual-replies",
+    title: "門市人員已透過 LINE 送出的回覆",
+    text: ["把下列回覆當作對話內容，延續店長已確認的事項；是否改了預約仍依系統紀錄。", ...managerReplies.map(({ text }) => text.slice(0, 150))].join("\n"),
   });
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
