@@ -85,20 +85,27 @@ export async function getCareNotices(storeId: string, module: IndustryModuleId, 
     }),
   ]);
   // Trial care stages are stored zero-based, the same index as TRIAL_CARE_LABELS.
-  for (const log of trialLogs) if (log.sentAt) entry(log.customerId).notices.push({ label: `體驗後關懷・${TRIAL_CARE_LABELS[log.stage] ?? `第 ${log.stage + 1} 則`}`, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString() });
+  for (const log of trialLogs) if (log.sentAt) entry(log.customerId).notices.push({ label: `體驗後關懷・${TRIAL_CARE_LABELS[log.stage] ?? `第 ${log.stage + 1} 則`}`, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString(), reason: "trial" });
   for (const stop of trialStops) entry(stop.customerId).stopped.push("體驗後關懷");
   for (const log of messageLogs) {
     if (!log.sentAt) continue;
     let label: string | undefined;
+    let reason: CareReason | undefined;
     // Beauty template ids are `beauty-care-kind:<store>:<kind>`, where expiry kinds carry the day count (PLAN_EXPIRY:14).
-    if (module === "beauty") label = BEAUTY_CARE_LABELS[log.templateId?.slice(beautyKindPrefix.length).split(":")[0] ?? ""];
-    else if (module === "course") label = log.templateId?.startsWith("course-low-balance:") ? "課程額度提醒" : "方案到期提醒";
-    else label = "方案到期提醒";
-    if (label) entry(log.customerId).notices.push({ label, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString() });
+    if (module === "beauty") {
+      const kind = log.templateId?.slice(beautyKindPrefix.length).split(":")[0] ?? "";
+      label = BEAUTY_CARE_LABELS[kind];
+      reason = kind === "PLAN_EXPIRY" ? "expiring" : "low";
+    } else if (module === "course") {
+      const low = log.templateId?.startsWith("course-low-balance:") === true;
+      label = low ? "課程額度提醒" : "方案到期提醒";
+      reason = low ? "low" : "expiring";
+    } else { label = "方案到期提醒"; reason = "expiring"; }
+    if (label) entry(log.customerId).notices.push({ label, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString(), reason });
   }
   if (module === "steamfoot") {
     const balance = await prisma.sessionBalanceNotification.findMany({ where: sentWhere, select: { customerId: true, type: true, sentAt: true, responseAction: true } });
-    for (const n of balance) if (n.sentAt) entry(n.customerId).notices.push({ label: SESSION_BALANCE_LABELS[n.type] ?? "方案通知", date: formatTWTime(n.sentAt), at: n.sentAt.toISOString(), response: n.responseAction ? SESSION_BALANCE_RESPONSES[n.responseAction] ?? null : null });
+    for (const n of balance) if (n.sentAt) entry(n.customerId).notices.push({ label: SESSION_BALANCE_LABELS[n.type] ?? "方案通知", date: formatTWTime(n.sentAt), at: n.sentAt.toISOString(), response: n.responseAction ? SESSION_BALANCE_RESPONSES[n.responseAction] ?? null : null, reason: "low" });
   } else if (module === "course") {
     const stops = await coursePrisma.courseBalanceReminderPreference.findMany({ where: { storeId, customerId: { in: ids }, stoppedAt: { not: null } }, select: { customerId: true } });
     for (const stop of stops) entry(stop.customerId).stopped.push("課程額度提醒");

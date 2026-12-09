@@ -11,9 +11,8 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageShell, PageHeader } from "@/components/desktop";
 import { DashboardLink as Link } from "@/components/dashboard-link";
 import { getCustomerCareOverview } from "@/server/queries/customer-care";
-import { CANCELLED_SOURCE_LABELS, getCancelledWithoutRebookCustomers } from "@/server/queries/customer-care-cancelled";
-import { getMonthlyUnconvertedCustomers } from "@/server/queries/conversion-metrics";
-import { getBirthdayCustomersForMonth } from "@/server/queries/customer-birthday";
+import { CANCELLED_SOURCE_LABELS } from "@/server/queries/customer-care-cancelled";
+import { loadSteamfootCareSources, STEAMFOOT_CARE_SECTIONS, type SteamfootCareSectionKey } from "@/server/queries/customer-care-summary";
 import { CUSTOMER_KPI_SEGMENTS, getCustomerKpiSegmentCustomers, isCustomerKpiSegment } from "@/server/queries/customer-kpi-segments";
 import { resolveStoreViewContextFromCookie, storeIdForViewContext, userForViewContext } from "@/lib/store-view-context-server";
 import { CareSection, type CareItem } from "./_components/care-section";
@@ -173,12 +172,12 @@ export default async function CustomerCarePage({
     );
   }
 
-  const [overview, monthlyUnconverted, birthdayCustomers, cancelledCustomers] = await Promise.all([
-    getCustomerCareOverview(queryUser, viewedStoreId),
-    viewedStoreId ? getMonthlyUnconvertedCustomers(viewedStoreId, workspaceMonth) : [],
-    viewedStoreId ? getBirthdayCustomersForMonth(viewedStoreId, workspaceMonth) : [],
-    viewedStoreId ? getCancelledWithoutRebookCustomers(queryUser, viewedStoreId) : [],
-  ]);
+  // 與 AI 數位店長日報共用同一組查詢與分區順序（customer-care-summary）。
+  const sources = viewedStoreId ? await loadSteamfootCareSources(queryUser, viewedStoreId, workspaceMonth) : null;
+  const overview = sources?.overview ?? await getCustomerCareOverview(queryUser, viewedStoreId);
+  const monthlyUnconverted = sources?.monthlyUnconverted ?? [];
+  const birthdayCustomers = sources?.birthdayCustomers ?? [];
+  const cancelledCustomers = sources?.cancelledCustomers ?? [];
   const { trialFollowUps, inactiveCustomers, lowSessionCustomers, expiringPlanCustomers } =
     overview;
 
@@ -278,6 +277,16 @@ export default async function CustomerCarePage({
     script: r.kind === "trial" ? SCRIPTS.cancelledTrial : SCRIPTS.cancelledMember,
   }));
 
+  const sectionContent: Record<SteamfootCareSectionKey, { description: string; emptyText: string; items: CareItem[] }> = {
+    birthday: { description: "送上生日祝福。", emptyText: "本月沒有待祝福顧客。", items: birthdayItems },
+    monthlyTrial: { description: "尚未購買正式方案。", emptyText: "本月沒有待關懷體驗顧客。", items: monthlyUnconvertedItems },
+    inactive: { description: "超過 30 天未到店。", emptyText: "目前沒有需要回店關懷的顧客。", items: inactiveItems },
+    cancelled: { description: "原預約日已過 7 天仍未再預約；體驗未到店，或會員目前沒有可用方案。", emptyText: "目前沒有取消後未再預約的顧客。", items: cancelledItems },
+    low: { description: "確認剩餘堂數。", emptyText: "目前沒有低額度提醒。", items: lowItems },
+    expiring: { description: "提早安排使用或續約。", emptyText: "目前沒有到期提醒。", items: expiringItems },
+    otherTrial: { description: "體驗已收款但尚未購買正式方案。", emptyText: "目前沒有其他待關懷體驗顧客。", items: trialItems.filter(item => !monthlyUnconvertedItems.some(current => current.customerId === item.customerId)) },
+  };
+
   return (
     <PageShell compact>
       <PageHeader compact
@@ -293,15 +302,7 @@ export default async function CustomerCarePage({
         }
       />
 
-      {viewedStoreId && <CareWorkspaceServer storeId={viewedStoreId} module="steamfoot" month={workspaceMonth} readOnly={isViewMode} canFollowUp={canFollowUp} canBook={canBook} sections={[
-        { reason: "birthday", title: "本月生日", description: "送上生日祝福。", emptyText: "本月沒有待祝福顧客。", items: birthdayItems },
-        { reason: "trial", title: "本月體驗未購買方案", description: "尚未購買正式方案。", emptyText: "本月沒有待關懷體驗顧客。", items: monthlyUnconvertedItems },
-        { reason: "inactive", title: "好久不見", description: "超過 30 天未到店。", emptyText: "目前沒有需要回店關懷的顧客。", items: inactiveItems },
-        { reason: "cancelled", title: "取消後未再預約", description: "原預約日已過 7 天仍未再預約；體驗未到店，或會員目前沒有可用方案。", emptyText: "目前沒有取消後未再預約的顧客。", items: cancelledItems },
-        { reason: "low", title: "額度快用完", description: "確認剩餘堂數。", emptyText: "目前沒有低額度提醒。", items: lowItems },
-        { reason: "expiring", title: "方案快到期", description: "提早安排使用或續約。", emptyText: "目前沒有到期提醒。", items: expiringItems },
-        { reason: "trial", title: "其他體驗未購買方案", description: "體驗已收款但尚未購買正式方案。", emptyText: "目前沒有其他待關懷體驗顧客。", items: trialItems.filter(item => !monthlyUnconvertedItems.some(current => current.customerId === item.customerId)) },
-      ]}/>}
+      {viewedStoreId && <CareWorkspaceServer storeId={viewedStoreId} module="steamfoot" month={workspaceMonth} readOnly={isViewMode} canFollowUp={canFollowUp} canBook={canBook} sections={STEAMFOOT_CARE_SECTIONS.map(({ key, reason, title }) => ({ reason, title, ...sectionContent[key] }))}/>}
     </PageShell>
   );
 }

@@ -5,6 +5,7 @@ import { addTaiwanDuration, toLocalDateStr } from "@/lib/date-utils";
 import { providerNotificationLabel } from "@/lib/digital-butler-provider";
 import type { StoreManagerReport } from "./store-manager-report";
 import { dailyTodoLines } from "./daily-todo";
+import { CARE_LINK, CARE_PENDING, REMINDER_LINK, REPORT_GUIDE_KINDS, reportGuideKindOf } from "@/lib/store-manager-report-guides";
 
 type StoreManagerNotificationEvent =
   | {
@@ -346,7 +347,13 @@ export function buildStoreManagerNotificationMessage(
       const todoEnd = todoAt < 0 ? -1 : reportLines.findIndex((line, i) => i > todoAt && line.startsWith("■ "));
       const hasTodo = todoAt >= 0 && reportLines.slice(todoAt + 1, todoEnd < 0 ? undefined : todoEnd)
         .some((line) => line.startsWith("・") || line.startsWith("其餘 ") || line.startsWith("顧客需求暫時無法取得"));
-      return [{ type: "text", text: [...reportLines, ...(hasTodo ? ["", `查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`] : [])].join("\n") }];
+      // E3: 顧客關懷 lists who to contact (or a guide to its record button) → 顧客經營; a trial care guide → 提醒管理.
+      const careLink = reportLines.some((line) => line.startsWith(CARE_PENDING) || reportGuideKindOf(line) === "care-record");
+      const reminderLink = reportLines.some((line) => reportGuideKindOf(line) === "trial-care");
+      const links = [...(hasTodo ? [`查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`] : []),
+        ...(careLink ? [`${CARE_LINK}${managerUrl(event.storeSlug, "/growth")}`] : []),
+        ...(reminderLink ? [`${REMINDER_LINK}${managerUrl(event.storeSlug, "/reminders")}`] : [])];
+      return [{ type: "text", text: [...reportLines, ...(links.length ? ["", ...links] : [])].join("\n") }];
     }
   }
 }
@@ -383,12 +390,18 @@ export async function notifyStoreManagerOnLine(
     // 我來回覆／交還 AI on notices about one LINE customer (no new notice): the buttons open or close that customer's
     // human support case, the only record of who owns the conversation (ai-conversation-ownership.ts).
     postbacks: await ownershipPostbacks(event),
-    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId: string; preferences: { digest?: boolean } }) => {
+    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { id: string; staffId: string | null; legacyStaffId: string | null; lineUserId: string; preferences: { digest?: boolean } }) => {
       const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
       // A recipient without a confirmed back-office account, or whose permissions cannot be read, gets nothing.
       const view = await recipientReportView(event.storeId, recipient).catch(() => null);
+      // E3: a feature guide this recipient received in the last 7 days is not repeated (read from the sent reports).
+      const recentGuides = view && event.report.guides?.length
+        ? await import("./daily-report-merge").then((m) => m.recentReportGuides(event.storeId, recipient.id, event.eventKey))
+          // Unknown history: no guide rather than a possible repeat.
+          .catch(() => new Set(REPORT_GUIDE_KINDS)) : undefined;
       // The day's to-dos join the report only for a recipient who also receives the to-do digest (no wider than before).
-      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view, { withTodo: recipient.preferences.digest === true }) : []);
+      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view,
+        { withTodo: recipient.preferences.digest === true, recentGuides }) : []);
     } } : {}),
     ...(event.type === "DAILY_ACTION_DIGEST" && event.mergedReportEventKey ? { messagesFor: async (recipient: { id: string }) => {
       // One notification a day: a recipient whose report today already carried these to-dos gets no separate digest.
