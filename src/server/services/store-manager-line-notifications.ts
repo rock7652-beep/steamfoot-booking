@@ -5,7 +5,7 @@ import { addTaiwanDuration, toLocalDateStr } from "@/lib/date-utils";
 import { providerNotificationLabel } from "@/lib/digital-butler-provider";
 import type { StoreManagerReport } from "./store-manager-report";
 import { dailyTodoLines } from "./daily-todo";
-import { CARE_LINK, CARE_PENDING, REMINDER_LINK, REPORT_GUIDE_KINDS, reportGuideKindOf } from "@/lib/store-manager-report-guides";
+import { BINDING_LINK, CARE_LINK, CARE_PENDING, REMINDER_LINK, REPORT_GUIDE_KINDS, reportGuideKindOf } from "@/lib/store-manager-report-guides";
 
 type StoreManagerNotificationEvent =
   | {
@@ -350,9 +350,11 @@ export function buildStoreManagerNotificationMessage(
       // E3: 顧客關懷 lists who to contact (or a guide to its record button) → 顧客經營; a trial care guide → 提醒管理.
       const careLink = reportLines.some((line) => line.startsWith(CARE_PENDING) || reportGuideKindOf(line) === "care-record");
       const reminderLink = reportLines.some((line) => reportGuideKindOf(line) === "trial-care");
+      const bindingLink = reportLines.some((line) => reportGuideKindOf(line) === "line-unreachable");
       const links = [...(hasTodo ? [`查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`] : []),
         ...(careLink ? [`${CARE_LINK}${managerUrl(event.storeSlug, "/growth")}`] : []),
-        ...(reminderLink ? [`${REMINDER_LINK}${managerUrl(event.storeSlug, "/reminders")}`] : [])];
+        ...(reminderLink ? [`${REMINDER_LINK}${managerUrl(event.storeSlug, "/reminders")}`] : []),
+        ...(bindingLink ? [`${BINDING_LINK}${managerUrl(event.storeSlug, "/customers/central-binding")}`] : [])];
       return [{ type: "text", text: [...reportLines, ...(links.length ? ["", ...links] : [])].join("\n") }];
     }
   }
