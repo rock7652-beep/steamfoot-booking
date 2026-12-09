@@ -526,7 +526,13 @@ export interface LineFlexMessage {
   quickReply?:LineTextMessage['quickReply'];
 }
 
-export type LineMessage = LineTextMessage | LineFlexMessage;
+export interface LineImageMessage {
+  type: "image";
+  originalContentUrl: string;
+  previewImageUrl: string;
+  quickReply?: LineTextMessage["quickReply"];
+}
+export type LineMessage = LineTextMessage | LineFlexMessage | LineImageMessage;
 
 // ============================================================
 // Template rendering

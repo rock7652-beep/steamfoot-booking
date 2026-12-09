@@ -159,6 +159,8 @@ export async function runStoreAiTrial(input: {
    */
   prepare?: () => Promise<{ contextSources: { id: string; title: string; text: string }[]; inputTokens: number | null; outputTokens: number | null;
     diagnostics?: Record<string, string | number | boolean>;
+    priorUsage?: { inputTokens: number | null; outputTokens: number | null };
+    modelRequests?: number;
     /** Replaces this turn's customer message once it is known (e.g. which kind of image was sent). */
     message?: string }>;
 }): Promise<StoreAiTrialResult & { logId: string }> {
@@ -304,6 +306,7 @@ export async function runStoreAiTrial(input: {
     ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
+  if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
   input.onAnswering?.();
   const answer = await selectBrandAiAnswer(
@@ -327,7 +330,7 @@ export async function runStoreAiTrial(input: {
   await database.storeAiTrialLog.update({
     where: { id: logId },
     data: {
-      outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
+      outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
       diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
         ...(input.imageLimit ? { image: true } : {}), ...(prepared?.diagnostics ?? {}),
@@ -364,7 +367,7 @@ export async function runStoreAiTrial(input: {
     // Any committed write this turn (not only what the daily report counts), so its result is never held back.
     ...(captured.wrote || Object.keys(completed).length ? { workDone: true } : {}),
     usage: {
-      model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
+      model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
       estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0, cache),
     },
     // Only the store's trial page shows today's usage; a LINE answer is never dropped for it.

@@ -604,6 +604,7 @@ describe("LINE webhook store-aware signature and reply", () => {
       webhookEventId: undefined,
       messageId: "message-phone-answer",
       occurredAt: new Date(1_721_234_567_890),
+      beforeFixedReply: expect.any(Function),
     });
     expect(bindLineToCustomerInStoreMock).not.toHaveBeenCalled();
     expect(replyMessageMock).toHaveBeenCalledTimes(1);
@@ -1052,4 +1053,16 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(bindLineToCustomerInStoreMock).not.toHaveBeenCalled();
     expect(replyMessageMock).not.toHaveBeenCalled();
   });
+  it.each(["group", "room"])("never starts fixed reply ownership or AI for a %s message", async (sourceType) => {
+    digitalButlerHandleTextMock.mockImplementationOnce(async (input: { beforeFixedReply: () => Promise<boolean> }) => {
+      expect(await input.beforeFixedReply()).toBe(false);
+      return { handled: false, messages: [], outcome: "FIXED_REPLY_NOT_OWNED" };
+    });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    const result = await POST(postReq({ destination: "D_hsinchu", events: [{ type: "message", webhookEventId: "fixed-group", replyToken: "not-used",
+      source: { type: sourceType, userId: "U-hsinchu-store" }, message: { type: "text", id: "123456789", text: "服務案例" } }] }));
+    expect(result.status).toBe(200);
+    expect(handleStoreAiLineTextMock).not.toHaveBeenCalled(); expect(replyMessageMock).not.toHaveBeenCalled();
+  });
+
 });

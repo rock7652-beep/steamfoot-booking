@@ -1,4 +1,5 @@
 "use client";
+import { formatTWDateTime } from "@/lib/date-utils";
 import { useSettingsPanelGuard } from "@/components/admin/settings-panel-context";
 
 import { useState, useTransition } from "react";
@@ -16,6 +17,8 @@ import {
   saveDigitalButlerFlowAction,
   setDigitalButlerFlowEnabledAction,
 } from "./actions";
+import { FixedReplyEditor } from "./fixed-reply-editor";
+import { fixedReplyDefinition, readFixedReplyDefinition } from "@/lib/digital-butler-reply-content";
 import { DigitalButlerLeadCollectionUpgrade } from "./lead-collection-upgrade";
 
 type Flow = {
@@ -45,10 +48,12 @@ const starterDefinition = {
 
 export function DigitalButlerFlowEditor({
   flows,
+  storeId,
   leadCollectionUpgrade,
   courseMode = false,
 }: {
   flows: Flow[];
+  storeId: string;
   courseMode?: boolean;
   leadCollectionUpgrade: { storeName: string; storeSlug: string } | null;
 }) {
@@ -66,11 +71,13 @@ export function DigitalButlerFlowEditor({
   const [justPublished, setJustPublished] = useState<{
     id: string; version: number; publishedAt: string | null; menuLabels: string[];
   } | null>(null);
+  const [assetPending, setAssetPending] = useState(false);
   const [pending, startTransition] = useTransition();
   const router = useRouter();
-  useSettingsPanelGuard(name !== persistedName || definition !== persistedDefinition, pending);
+  useSettingsPanelGuard(name !== persistedName || definition !== persistedDefinition || assetPending, pending || assetPending);
 
   function select(flow: Flow) {
+    if (pending || assetPending || (name !== persistedName || definition !== persistedDefinition) && !window.confirm("目前有未儲存內容，確定離開？")) return;
     setSelectedId(flow.id);
     setName(flow.name);
     const nextDefinition = JSON.stringify(flow.draftDefinition ?? defaultDefinition, null, 2);
@@ -101,8 +108,11 @@ export function DigitalButlerFlowEditor({
     });
   }
 
+  let fixed: ReturnType<typeof readFixedReplyDefinition> = null;
+  try { fixed = readFixedReplyDefinition(JSON.parse(definition)); } catch { /* advanced JSON editor */ }
   const isDraftDirty = isDigitalButlerDraftDirty({ name, persistedName, definition, persistedDefinition });
   const published = selected?.publishedVersion ?? null;
+  const publishedFixed = published ? readFixedReplyDefinition(published.definition) : null;
   const displayedVersion = justPublished ?? (published ? {
     id: published.id,
     version: published.version,
@@ -112,9 +122,9 @@ export function DigitalButlerFlowEditor({
 
   function saveDraft() {
     const value = parsed();
-    if (!value || !selected) return;
+    if (!value || !selected || assetPending) return;
     startTransition(async () => {
-      const result = await saveDigitalButlerFlowAction({ flowId: selected.id, name, definition: value });
+      const result = await saveDigitalButlerFlowAction({ expectedStoreId: storeId, flowId: selected.id, name, definition: value });
       if (!result.success) {
         toast.error(result.error ?? "操作失敗");
         return;
@@ -127,12 +137,12 @@ export function DigitalButlerFlowEditor({
   }
 
   function publishDraft() {
-    if (!selected || isDraftDirty) {
+    if (!selected || isDraftDirty || assetPending) {
       toast.error("請先儲存草稿");
       return;
     }
     startTransition(async () => {
-      const result = await publishDigitalButlerFlowAction(selected.id);
+      const result = await publishDigitalButlerFlowAction(selected.id, storeId);
       if (!result.success) {
         toast.error(result.error ?? "操作失敗");
         return;
@@ -152,9 +162,9 @@ export function DigitalButlerFlowEditor({
           <h2 className="font-semibold text-earth-900">流程</h2>
           <button
             type="button"
-            disabled={pending}
+            disabled={pending || assetPending}
             onClick={() => run(
-              () => createDigitalButlerFlowAction({ name: "新流程", definition: defaultDefinition }),
+              () => createDigitalButlerFlowAction({ expectedStoreId: storeId, name: "新流程", definition: defaultDefinition }),
               "已建立草稿",
             )}
             className="rounded-lg bg-primary-600 px-3 py-1.5 text-xs text-white disabled:opacity-50"
@@ -162,6 +172,16 @@ export function DigitalButlerFlowEditor({
             ＋ 新增
           </button>
         </div>
+        <button type="button" disabled={pending || assetPending} className="mb-3 min-h-11 w-full rounded-lg border border-primary-300 px-3 py-2 text-sm disabled:opacity-50" onClick={() => {
+          if (isDraftDirty && !window.confirm("目前有未儲存內容，確定離開？")) return;
+          startTransition(async () => {
+            const value = fixedReplyDefinition(["選單文字"], [{ type: "text", text: "請填入要回覆的內容" }]);
+            const result = await createDigitalButlerFlowAction({ expectedStoreId: storeId, name: "選單內容回覆", definition: value });
+            if (!result.success || !result.flowId) { toast.error(result.success ? "建立失敗" : result.error); return; }
+            setSelectedId(result.flowId); setName("選單內容回覆"); setPersistedName("選單內容回覆");
+            const json = JSON.stringify(value, null, 2); setDefinition(json); setPersistedDefinition(json); setJustPublished(null); router.refresh();
+          });
+        }}>＋ 選單內容回覆</button>
         <div className="space-y-2">
           {flows.map((flow) => (
             <button
@@ -182,20 +202,23 @@ export function DigitalButlerFlowEditor({
         </div>
       </aside>
 
-      <section className="rounded-xl border border-earth-200 bg-white p-5">
+      <section className="min-w-0 rounded-xl border border-earth-200 bg-white p-5">
         {selected ? (
           <>
             <label className="block text-sm font-medium text-earth-700">
               流程名稱
               <input
+                disabled={pending || assetPending}
                 value={name}
                 onChange={(event) => setName(event.target.value)}
                 className="mt-1 w-full rounded-lg border border-earth-200 px-3 py-2"
               />
             </label>
+            {fixed ? <FixedReplyEditor key={`${storeId}:${selected.id}`} storeId={storeId} keywords={fixed.keywords} items={fixed.items} onUploadingChange={setAssetPending} disabled={pending} onChange={(value) => setDefinition(JSON.stringify(value, null, 2))} /> : <>
             <label className="mt-4 block text-sm font-medium text-earth-700">
               流程定義
               <textarea
+                disabled={pending || assetPending}
                 value={definition}
                 onChange={(event) => setDefinition(event.target.value)}
                 rows={20}
@@ -205,11 +228,11 @@ export function DigitalButlerFlowEditor({
             </label>
             <p className="mt-2 text-xs text-earth-500">
               支援文字、自由文字、單選、台灣手機、建立名單與完成流程；發布前會再次由後端驗證。
-            </p>
+            </p></>}
             <div className="mt-4 flex flex-wrap gap-2">
               <button
                 type="button"
-                disabled={pending}
+                disabled={pending || assetPending}
                 onClick={saveDraft}
                 className="rounded-lg border border-earth-300 px-4 py-2 text-sm disabled:opacity-50"
               >
@@ -217,7 +240,7 @@ export function DigitalButlerFlowEditor({
               </button>
               <button
                 type="button"
-                disabled={pending || isDraftDirty}
+                disabled={pending || assetPending || isDraftDirty}
                 onClick={publishDraft}
                 className="rounded-lg bg-primary-600 px-4 py-2 text-sm text-white disabled:opacity-50"
               >
@@ -227,9 +250,9 @@ export function DigitalButlerFlowEditor({
               {selected.status !== "DRAFT" ? (
                 <button
                   type="button"
-                  disabled={pending}
+                  disabled={pending || assetPending}
                   onClick={() => run(
-                    () => setDigitalButlerFlowEnabledAction(selected.id, !selected.enabled),
+                    () => setDigitalButlerFlowEnabledAction(selected.id, !selected.enabled, storeId),
                     selected.enabled ? "流程已暫停" : "流程已恢復",
                   )}
                   className="rounded-lg border border-earth-300 px-4 py-2 text-sm disabled:opacity-50"
@@ -240,11 +263,12 @@ export function DigitalButlerFlowEditor({
             </div>
             {displayedVersion ? (
               <section className="mt-6 rounded-lg border border-primary-200 bg-primary-50 p-4 text-sm">
-                <h3 className="font-semibold text-primary-900">目前正式版</h3>
+                <h3 className="font-semibold text-primary-900">{fixed ? "目前發布的回覆" : "目前正式版"}</h3>
                 <p className="mt-1 text-primary-800">版本 v{displayedVersion.version}</p>
-                <p className="break-all text-xs text-primary-700">currentPublishedVersionId: {displayedVersion.id}</p>
-                {displayedVersion.publishedAt ? <p className="text-xs text-primary-700">發布時間：{new Date(displayedVersion.publishedAt).toLocaleString("zh-TW")}</p> : null}
-                {published ? <p className="mt-2 text-primary-800">開場：{publishedOpeningText(published.steps) ?? "（無）"}</p> : null}
+                {!fixed ? <p className="break-all text-xs text-primary-700">currentPublishedVersionId: {displayedVersion.id}</p> : null}
+                {displayedVersion.publishedAt ? <p className="text-xs text-primary-700">發布時間：{formatTWDateTime(new Date(displayedVersion.publishedAt))}</p> : null}
+                {publishedFixed ? <p className="mt-2 break-words text-primary-800">「{publishedFixed.keywords.join("、")}」· {publishedFixed.items.length} 則回覆</p> : null}
+                {published && !fixed ? <p className="mt-2 text-primary-800">開場：{publishedOpeningText(published.steps) ?? "（無）"}</p> : null}
                 <ol className="mt-2 list-decimal pl-5 text-primary-900">
                   {displayedVersion.menuLabels.map((label) => <li key={label}>{label}</li>)}
                 </ol>

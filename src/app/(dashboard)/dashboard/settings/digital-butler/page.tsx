@@ -42,6 +42,8 @@ export default async function DigitalButlerSettingsPage() {
         }
       />
       <DigitalButlerFlowEditor
+        key={storeId}
+        storeId={storeId}
         flows={flows}
         courseMode={store.industryModule === "COURSE"}
         leadCollectionUpgrade={canUpgradeLeadCollection ? { storeName: store.name, storeSlug: store.slug } : null}

@@ -584,3 +584,15 @@ it("long tool results that would exceed the per-request ceiling are shortened on
   warn.mockRestore();
 });
 
+
+it("reserves already-billed preprocessing inside the shared input/output caps without charging it twice", async () => {
+  const fake = transport(good());
+  await selectBrandAiAnswer("我想了解方案", { ...env, BRAND_AI_REASONING: "none" }, fake, async () => true, emptyBrandProfile, undefined,
+    { ...BRAND_DIALOGUE_DOMAIN, priorUsage: { inputTokens: 120, outputTokens: 3000 } });
+  expect(JSON.parse(String(fake.mock.calls[0][1]?.body)).max_output_tokens).toBe(200);
+  fake.mockClear();
+  const unknown = await selectBrandAiAnswer("我想了解方案", env, fake, async () => true, emptyBrandProfile, undefined,
+    { ...BRAND_DIALOGUE_DOMAIN, priorUsage: { inputTokens: null, outputTokens: null } });
+  expect(fake).not.toHaveBeenCalled();
+  expect(unknown.diagnostics?.failures.at(-1)?.code).toBe("REQUEST_BUDGET_EXHAUSTED");
+});

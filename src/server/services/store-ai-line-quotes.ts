@@ -6,7 +6,7 @@ import { decryptDigitalButlerValue, encryptDigitalButlerValue, hashDigitalButler
 // Exact-message lookup, separate from the short conversation window. Existing expiry cleanup removes these rows.
 export const LINE_QUOTE_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export const LINE_QUOTE_MAX_CHARS = 5000;
-export type StoredLineQuote = { speaker: "user" | "assistant" | "staff"; text: string };
+export type StoredLineQuote = { speaker: "user" | "assistant" | "staff" | "store"; text: string };
 
 function identity(storeId: string, customer: string, messageId: string) {
   return hashDigitalButlerSensitiveValue(JSON.stringify(["store-ai-line-quote:v1", storeId, customer, messageId]));
@@ -51,7 +51,7 @@ export async function readStoreAiLineQuote(storeId: string, customer: string, me
       authTag: Buffer.from(state.authTag, "base64url") }));
     if (!body || typeof body !== "object") return null;
     const value = body as Record<string, unknown>;
-    if (value.scopeKey !== scopeKey || !["user", "assistant", "staff"].includes(String(value.speaker))
+    if (value.scopeKey !== scopeKey || !["user", "assistant", "staff", "store"].includes(String(value.speaker))
       || typeof value.text !== "string" || !value.text || value.text.length > LINE_QUOTE_MAX_CHARS) return null;
     return { speaker: value.speaker as StoredLineQuote["speaker"], text: value.text };
   } catch { return null; }
