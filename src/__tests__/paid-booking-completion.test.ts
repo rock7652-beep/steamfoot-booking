@@ -48,6 +48,7 @@ describe("completePaidBookingInTransaction", () => {
         isCheckedIn: true,
         serviceStaffId: "staff-1",
         attendedPeople: 2,
+        trialCareCompletedAt: expect.any(Date),
       }),
     });
     expect(h.awardPoints).toHaveBeenCalledWith(

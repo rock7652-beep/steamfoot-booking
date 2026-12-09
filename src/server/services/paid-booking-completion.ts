@@ -36,6 +36,9 @@ export async function completePaidBookingInTransaction(
     where: { id: input.bookingId },
     data: {
       bookingStatus: "COMPLETED",
+      // Same completion marker as staff check-in (booking.ts). The status guard
+      // above means this is a new completion, never a historical backfill.
+      trialCareCompletedAt: new Date(),
       isCheckedIn: true,
       serviceStaffId: input.serviceStaffId,
       ...(input.attendedPeople != null
