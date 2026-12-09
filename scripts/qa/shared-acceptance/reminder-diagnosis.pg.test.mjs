@@ -25,13 +25,14 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
       CREATE ROLE diagnosis_inherited_writer LOGIN;
       CREATE ROLE diagnosis_delete;
       GRANT SELECT (id, "jobName", status, "startedAt", "finishedAt", "bookingsScanned", sent, skipped, failed, summary)
-        ON "CronRunLog" TO diagnosis_reader, diagnosis_other_reader, diagnosis_column_writer, diagnosis_inherited_writer;
+        ON "CronRunLog" TO diagnosis_other_reader, diagnosis_column_writer, diagnosis_inherited_writer;
       GRANT UPDATE (summary) ON "CronRunLog" TO diagnosis_column_writer;
       GRANT DELETE ON "CronRunLog" TO diagnosis_delete;
       GRANT diagnosis_delete TO diagnosis_inherited_writer;
       INSERT INTO "CronRunLog" (id, "jobName", status, "startedAt", summary, "errorMessage") VALUES
         ('fixture', 'reminders', 'PARTIAL', '2026-12-07 16:30:00',
-          '{"courseReminders":{"failedStores":2,"stores":["private-phone-fixture"]}}', 'private-token-fixture');
+          '{"courseReminders":{"failedStores":2,"stores":["private-phone-fixture"]}}', 'private-token-fixture'),
+        ('other-job', 'other-job', 'OK', '2026-12-07 16:30:00', NULL, NULL);
     `);
     const snapshot = () => admin.query('SELECT * FROM "CronRunLog" ORDER BY id').then(({ rows }) => rows);
     const before = await snapshot();
@@ -55,6 +56,62 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
       assert.ok(error.stderr.split(/\r?\n/).includes(code), error.stderr);
       return true;
     });
+    await expectError(diagnoseAs("diagnosis_reader"), "REMINDER_DIAGNOSTIC_VIEW_UNAVAILABLE");
+
+    const rlsMigration = await readFile(join(root,
+      "prisma/migrations/20260722090000_enable_rls_on_remaining_application_tables/migration.sql"), "utf8");
+    const enableReminderRls = rlsMigration.match(/^ALTER TABLE "CronRunLog" ENABLE ROW LEVEL SECURITY;$/m);
+    assert.ok(enableReminderRls, "The fixture must enable CronRunLog RLS as the production migration does");
+    await admin.query(enableReminderRls[0]);
+
+    const readPolicyMigration = await readFile(join(root,
+      "prisma/migrations/20261209090000_add_reminder_diagnostic_read_policy/migration.sql"), "utf8");
+    await admin.query(`
+      CREATE ROLE diagnosis_migrator CREATEROLE;
+      ALTER DATABASE acceptance_test OWNER TO diagnosis_migrator;
+      ALTER TABLE public."CronRunLog" OWNER TO diagnosis_migrator;
+      SET ROLE diagnosis_migrator;
+    `);
+    try {
+      await admin.query("ALTER DEFAULT PRIVILEGES GRANT USAGE ON SCHEMAS TO diagnosis_other_reader");
+      await assert.rejects(admin.query(readPolicyMigration), /Unexpected default grants/);
+      await admin.query("ROLLBACK; ALTER DEFAULT PRIVILEGES REVOKE USAGE ON SCHEMAS FROM diagnosis_other_reader");
+      await admin.query(readPolicyMigration);
+    } finally {
+      await admin.query("ROLLBACK; RESET ROLE");
+    }
+    await admin.query("GRANT steamfoot_reminder_diagnostic TO diagnosis_reader");
+    const { rows: roles } = await admin.query(`
+      SELECT rolname, rolcanlogin, rolsuper, rolbypassrls FROM pg_catalog.pg_roles
+      WHERE rolname IN ('steamfoot_reminder_diagnostic', 'steamfoot_reminder_diagnostic_view_owner')
+      ORDER BY rolname
+    `);
+    assert.deepEqual(roles, ["steamfoot_reminder_diagnostic", "steamfoot_reminder_diagnostic_view_owner"].map(
+      (rolname) => ({ rolname, rolcanlogin: false, rolsuper: false, rolbypassrls: false }),
+    ));
+
+    await admin.query("SET ROLE diagnosis_reader");
+    try {
+      const { rows } = await admin.query("SELECT id FROM reminder_diagnostics.reminder_runs ORDER BY id");
+      assert.deepEqual(rows, [{ id: "fixture" }]);
+      await assert.rejects(admin.query('SELECT id, summary FROM public."CronRunLog"'), { code: "42501" });
+      await assert.rejects(admin.query("SELECT summary FROM reminder_diagnostics.reminder_runs"), { code: "42703" });
+      await assert.rejects(admin.query("DELETE FROM reminder_diagnostics.reminder_runs"), { code: "42501" });
+      const { rows: [membership] } = await admin.query(`
+        SELECT pg_catalog.pg_has_role(current_user, 'steamfoot_reminder_diagnostic_view_owner', 'MEMBER') AS is_member
+      `);
+      assert.equal(membership.is_member, false);
+    } finally {
+      await admin.query("RESET ROLE");
+    }
+    // With no policy, even the view owner is subject to RLS.
+    await admin.query('BEGIN; DROP POLICY reminder_diagnostics_select ON public."CronRunLog"; SET LOCAL ROLE diagnosis_reader;');
+    try {
+      assert.deepEqual((await admin.query("SELECT id FROM reminder_diagnostics.reminder_runs")).rows, []);
+    } finally {
+      await admin.query("ROLLBACK");
+    }
+
     const { stdout } = await diagnoseAs("diagnosis_reader");
     const diagnosis = JSON.parse(stdout);
     assert.equal(diagnosis.finding, "COURSE_STORE_FAILED");
@@ -62,22 +119,7 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
     assert.equal(diagnosis.evidence.startedAt, "2026-12-07T16:30:00.000Z");
     assert.equal(diagnosis.evidence.failedCourseStores, 2);
     assert.doesNotMatch(stdout, /private-phone-fixture|private-token-fixture/);
-    await expectError(diagnoseAs("diagnosis_reader", "missing"), "REMINDER_RUN_NOT_FOUND");
-
-    const rlsMigration = await readFile(join(root,
-      "prisma/migrations/20260722090000_enable_rls_on_remaining_application_tables/migration.sql"), "utf8");
-    const enableReminderRls = rlsMigration.match(/^ALTER TABLE "CronRunLog" ENABLE ROW LEVEL SECURITY;$/m);
-    assert.ok(enableReminderRls, "The fixture must enable CronRunLog RLS as the production migration does");
-    await admin.query(enableReminderRls[0]);
-    await expectError(diagnoseAs("diagnosis_reader"), "REMINDER_RUN_NOT_VISIBLE_RLS");
-
-    // Test the proposed role-scoped policy in the owned database only.
-    await admin.query(`
-      CREATE POLICY reminder_diagnostics_select ON public."CronRunLog"
-        FOR SELECT TO diagnosis_reader USING ("jobName" = 'reminders')
-    `);
-    assert.deepEqual(JSON.parse((await diagnoseAs("diagnosis_reader")).stdout), diagnosis);
-    await expectError(diagnoseAs("diagnosis_other_reader"), "REMINDER_RUN_NOT_VISIBLE_RLS");
+    await expectError(diagnoseAs("diagnosis_other_reader"), "REMINDER_DIAGNOSTIC_VIEW_UNAVAILABLE");
     await expectError(diagnoseAs("diagnosis_reader", "missing"), "REMINDER_RUN_NOT_VISIBLE_RLS");
 
     for (const role of ["postgres", "diagnosis_column_writer", "diagnosis_inherited_writer"]) {
