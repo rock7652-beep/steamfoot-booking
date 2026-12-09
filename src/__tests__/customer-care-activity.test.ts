@@ -38,9 +38,14 @@ describe("module-isolated care activity", () => {
     const result = await getCustomerCareActivity("store-a", "steamfoot", null, 2026);
     expect(result.latest.get("a:birthday")?.id).toBe("birthday"); expect(result.latest.get("a:expiring")?.id).toBe("renew");
   });
+  it("labels trial care by the zero-based stage the senders store", async () => {
+    m.trialLogs.mockResolvedValue([0, 1, 2].map(stage => ({ customerId: "a", stage, sentAt: new Date(Date.UTC(2026, 11, 1 + stage)) })));
+    const result = await getCustomerCareActivity("store-a", "steamfoot", null, 2026, new Date("2026-12-09T02:00:00Z"));
+    expect(result.notices.get("a")!.notices.map(n => n.label)).toEqual(["體驗後關懷・最後一次邀請", "體驗後關懷・第一次回訪邀請", "體驗後關懷・體驗後關心"]);
+  });
   it("shows only sent automatic notices of the last 30 days and per-type stops, without changing care state", async () => {
     const now = new Date("2026-12-09T02:00:00Z");
-    m.trialLogs.mockResolvedValue([{ customerId: "a", stage: 1, sentAt: new Date("2026-12-05T02:00:00Z") }]);
+    m.trialLogs.mockResolvedValue([{ customerId: "a", stage: 0, sentAt: new Date("2026-12-05T02:00:00Z") }]);
     m.trialStops.mockResolvedValue([{ customerId: "a" }]);
     m.messages.mockResolvedValue([{ customerId: "a", id: "plan-expiry-7-days:w1", templateId: null, sentAt: new Date("2026-12-07T02:00:00Z") }]);
     m.balance.mockResolvedValue([{ customerId: "a", type: "PLAN_USED_UP", sentAt: new Date("2026-12-01T02:00:00Z"), responseAction: "LATER" }]);
@@ -67,12 +72,15 @@ describe("module-isolated care activity", () => {
   });
   it("reads beauty care notices and plan stops, leaving beauty trial care to the trial log", async () => {
     m.messages.mockResolvedValue([
-      { customerId: "a", id: "x", templateId: "beauty-care-kind:store-a:PLAN_EXPIRY", sentAt: new Date("2026-12-07T02:00:00Z") },
+      { customerId: "a", id: "x", templateId: "beauty-care-kind:store-a:PLAN_EXPIRY:14", sentAt: new Date("2026-12-07T02:00:00Z") },
+      { customerId: "a", id: "z", templateId: "beauty-care-kind:store-a:LOW_BALANCE", sentAt: new Date("2026-12-05T02:00:00Z") },
       { customerId: "a", id: "y", templateId: "beauty-care-kind:store-a:TRIAL_CARE:1", sentAt: new Date("2026-12-06T02:00:00Z") },
     ]);
     m.templates.mockResolvedValue([{ id: "beauty-plan-preference:store-a:a", body: "stopped" }]);
     const result = await getCustomerCareActivity("store-a", "beauty", null, 2026, new Date("2026-12-09T02:00:00Z"));
-    expect(result.notices.get("a")).toMatchObject({ notices: [{ label: "方案到期提醒" }], stopped: ["方案提醒"] });
+    expect(result.notices.get("a")).toMatchObject({ notices: [{ label: "方案到期提醒" }, { label: "剩餘次數提醒" }], stopped: ["方案提醒"] });
+    expect(result.notices.get("a")!.notices).toHaveLength(2);
+    expect(m.messages.mock.calls[0][0].where.OR).toEqual([{ templateId: { startsWith: "beauty-care-kind:store-a:" } }]);
     expect(m.templates.mock.calls[0][0].where).toEqual({ storeId: "store-a", id: { in: ["beauty-plan-preference:store-a:a"] } });
   });
 });

@@ -72,23 +72,26 @@ export async function getCareNotices(storeId: string, module: IndustryModuleId, 
     if (!state) { state = { notices: [], stopped: [] }; result.set(customerId, state); }
     return state;
   };
+  const beautyKindPrefix = `beauty-care-kind:${encodeURIComponent(storeId)}:`;
   const sentWhere = { storeId, customerId: { in: ids }, status: "SENT" as const, sentAt: { gte: since } };
   const [trialLogs, trialStops, messageLogs] = await Promise.all([
     prisma.trialCareLog.findMany({ where: { ...sentWhere, status: "SENT" }, select: { customerId: true, stage: true, sentAt: true } }),
     prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: ids }, stoppedAt: { not: null } }, select: { customerId: true } }),
     prisma.messageLog.findMany({
-      where: { ...sentWhere, OR: module === "beauty" ? [{ templateId: { startsWith: "beauty-care-kind:" } }]
+      where: { ...sentWhere, OR: module === "beauty" ? [{ templateId: { startsWith: beautyKindPrefix } }]
         : module === "course" ? [{ courseCardId: { not: null } }]
         : [{ id: { startsWith: "plan-expiry-" } }] },
       select: { customerId: true, id: true, templateId: true, sentAt: true },
     }),
   ]);
-  for (const log of trialLogs) if (log.sentAt) entry(log.customerId).notices.push({ label: `體驗後關懷・${TRIAL_CARE_LABELS[log.stage - 1] ?? `第 ${log.stage} 則`}`, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString() });
+  // Trial care stages are stored zero-based, the same index as TRIAL_CARE_LABELS.
+  for (const log of trialLogs) if (log.sentAt) entry(log.customerId).notices.push({ label: `體驗後關懷・${TRIAL_CARE_LABELS[log.stage] ?? `第 ${log.stage + 1} 則`}`, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString() });
   for (const stop of trialStops) entry(stop.customerId).stopped.push("體驗後關懷");
   for (const log of messageLogs) {
     if (!log.sentAt) continue;
     let label: string | undefined;
-    if (module === "beauty") label = BEAUTY_CARE_LABELS[log.templateId?.split(":").pop() ?? ""];
+    // Beauty template ids are `beauty-care-kind:<store>:<kind>`, where expiry kinds carry the day count (PLAN_EXPIRY:14).
+    if (module === "beauty") label = BEAUTY_CARE_LABELS[log.templateId?.slice(beautyKindPrefix.length).split(":")[0] ?? ""];
     else if (module === "course") label = log.templateId?.startsWith("course-low-balance:") ? "課程額度提醒" : "方案到期提醒";
     else label = "方案到期提醒";
     if (label) entry(log.customerId).notices.push({ label, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString() });

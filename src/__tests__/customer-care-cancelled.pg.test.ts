@@ -59,9 +59,9 @@ async function seed() {
   await booking("b-merged", "merged", { createdAt: ago(30) });
 
   // Automatic notices for E2: one sent, one skipped, one older than 30 days, and a stop choice.
-  await prisma.trialCareLog.create({ data: { storeId: "care-a", customerId: "trial-never", module: "STEAMFOOT", bookingId: "b-trial-never", stage: 1, dueAt: ago(5), status: "SENT", sentAt: ago(5) } });
-  await prisma.trialCareLog.create({ data: { storeId: "care-a", customerId: "trial-never", module: "STEAMFOOT", bookingId: "b-trial-never", stage: 2, dueAt: ago(2), status: "SKIPPED", reason: "booked" } });
-  await prisma.trialCareLog.create({ data: { storeId: "care-a", customerId: "member-noplan", module: "STEAMFOOT", bookingId: "b-member-noplan", stage: 1, dueAt: ago(40), status: "SENT", sentAt: ago(40) } });
+  await prisma.trialCareLog.create({ data: { storeId: "care-a", customerId: "trial-never", module: "STEAMFOOT", bookingId: "b-trial-never", stage: 0, dueAt: ago(5), status: "SENT", sentAt: ago(5) } });
+  await prisma.trialCareLog.create({ data: { storeId: "care-a", customerId: "trial-never", module: "STEAMFOOT", bookingId: "b-trial-never", stage: 1, dueAt: ago(2), status: "SKIPPED", reason: "booked" } });
+  await prisma.trialCareLog.create({ data: { storeId: "care-a", customerId: "member-noplan", module: "STEAMFOOT", bookingId: "b-member-noplan", stage: 0, dueAt: ago(40), status: "SENT", sentAt: ago(40) } });
   await prisma.trialCarePreference.create({ data: { storeId: "care-a", customerId: "trial-never", token: "t1", stoppedAt: ago(1) } });
 }
 
