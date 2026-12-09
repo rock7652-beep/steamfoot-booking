@@ -706,7 +706,17 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   // grows the largest request by about 4.0 KB; 11,000 keeps more than twice that. The relay tool's operations schema
   // took 1.0 KB of the earlier 12,000 (product decision on #1712: smallest reserve change, no ceiling change).
   expect(t.maxInputBytes! + 11_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
-});
+  // A full-length quoted message is turn-specific dialogue, not approved store knowledge.
+  const { rememberStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+  const quoteText = "門市確認的活動登記內容。".repeat(500).slice(0, 5000);
+  await rememberStoreAiLineQuote({ storeId: STORE, customer: "U-linked", messageId: "644201183141429899", speaker: "staff", text: quoteText });
+  const quotedModel = vi.fn<typeof fetch>(final("收到，我請門市協助確認這次活動登記。", ["conversation-context"]));
+  expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "這次無法過去了", replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: quotedModel, reply: reply as never, notify: notify as never,
+    channel: { channelAccountId: "dest", messageId: "644201183141429900", occurredAt: new Date(), quotedMessageId: "644201183141429899" } })).toBe("REPLIED");
+  expect(aiRequestText(quotedModel.mock.calls[0][1]?.body)).toContain(quoteText);
+  expect((await turnLog()).maxInputBytes).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
+}, 20_000);
 
 // AI Native Framework A: the approved worst case of one turn, six queries and two operations, answers within the
 // per-turn budget (96,000 tokens) and the per-request ceiling, with a full conversation context.
@@ -2196,10 +2206,51 @@ it.skipIf(!enabled)("a quote of the AI's own delivered reply is a fact; a quote 
   const own = await quote("5551234567");
   expect(own).toContain("引用了你先前在 LINE 發送的回覆");
   const other = await quote("5559999999");
-  expect(other).toContain("引用的不是你發送的訊息");
+  expect(other).toContain("引用的原文目前無法取得");
   expect(other).toContain("不能據此認定門市人員正在與顧客對話");
   // Another store's AI reply with the same id is not this store's.
   expect(await (await import("@/server/services/store-ai-conversation-context")).quotedMessageSource("other-store", "5551234567")).toBe("OTHER");
+});
+
+it.skipIf(!enabled)("quote: the exact confirmed staff reply reaches the model after hand-back, with tenant and customer isolation", async () => {
+  await ownershipStore();
+  const { sendStoreAiManualReply } = await import("@/server/services/store-ai-manual-reply");
+  const { readStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+  const { randomUUID } = await import("node:crypto");
+  const id = "644201183141429850", text = "收到，已登記參加12/13活動，很開心一起來玩。";
+  expect((await tap("take")).outcome).toBe("TAKEN");
+  expect(await sendStoreAiManualReply({ storeId: STORE, customer: CUSTOMER, actor: "owner-u", requestId: randomUUID(), text }, prisma,
+    vi.fn(async () => ({ success: true, sentMessageIds: [id] })))).toBe("SENT");
+  expect((await tap("return")).outcome).toBe("RETURNED");
+  // The short dialogue window is gone; quotation still retrieves this exact delivered message.
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await prisma.storeAiConversation.deleteMany({ where: { scopeKey: storeAiScopeKey(STORE, CUSTOMER) } });
+  const model = vi.fn<typeof fetch>(async () => message("收到，我請門市協助確認這次活動登記。"));
+  expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: CUSTOMER, text: "我本週臨時要回娘家一趟無法過去了", replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: model, reply: reply as never, notify: notify as never,
+    channel: { channelAccountId: "dest", messageId: "644201183141429851", occurredAt: new Date(), quotedMessageId: id } })).toBe("REPLIED");
+  const source = aiRequestData(model.mock.calls[0][1]?.body).approvedKnowledge.find((s: { id: string }) => s.id === "conversation-context");
+  expect(source?.text).toContain(text);
+  expect(source?.text).toContain("引用的原文（門市人員）");
+  expect(source?.text).not.toContain("你看不到它的內容");
+  expect(await readStoreAiLineQuote(STORE, "different-customer", id)).toBeNull();
+  expect(await readStoreAiLineQuote("other-store", CUSTOMER, id)).toBeNull();
+  expect(await readStoreAiLineQuote(STORE, CUSTOMER, "644201183141429851")).toEqual({ speaker: "user", text: "我本週臨時要回娘家一趟無法過去了" });
+});
+
+it.skipIf(!enabled)("quote: long customer text remains quotable, but an unsent receipt is never processed on redelivery", async () => {
+  await seed();
+  const { readStoreAiLineQuote, forgetStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+  const model = vi.fn<typeof fetch>();
+  const input = { storeId: STORE, lineUserId: "U-linked", text: "長訊息原文".repeat(1000), replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: model,
+    channel: { channelAccountId: "dest", messageId: "644201183141429852", occurredAt: new Date() } };
+  expect(await handleStoreAiLineText(input)).toBe("NOT_SERVING");
+  expect((await readStoreAiLineQuote(STORE, "U-linked", input.channel.messageId))?.text).toBe(input.text);
+  await forgetStoreAiLineQuote(STORE, "U-linked", input.channel.messageId);
+  expect(await handleStoreAiLineText({ ...input, text: "重送的舊訊息", webhookEventId: `evt-${++event}` })).toBe("NOT_SERVING");
+  expect(model).not.toHaveBeenCalled();
+  expect(await readStoreAiLineQuote(STORE, "U-linked", input.channel.messageId)).toBeNull();
 });
 
 it.skipIf(!enabled)("after a wait, kept messages live until the newest one's own 12 hours (Codex P2)", async () => {

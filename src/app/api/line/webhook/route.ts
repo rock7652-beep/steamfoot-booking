@@ -267,6 +267,12 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, pending
   if (!lineUserId) return;
 
   switch (event.type) {
+    case "unsend": {
+      if (event.source?.type !== "user" || !event.unsend?.messageId) break;
+      const { forgetStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+      await forgetStoreAiLineQuote(storeId, lineUserId, event.unsend.messageId);
+      break;
+    }
     case "postback": {
       const { isOwnershipPostback } = await import("@/server/services/ai-conversation-ownership");
       if (isOwnershipPostback(event.postback?.data)) {
@@ -1082,6 +1088,7 @@ async function handleBindingRequest(
 // ============================================================
 
 interface LineWebhookEvent {
+  unsend?: { messageId?: string };
   postback?: { data: string };
   type: string;
   source?: { type: string; userId?: string };

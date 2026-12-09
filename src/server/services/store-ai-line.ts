@@ -24,6 +24,7 @@ import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHuman
 import { latestStoreAiTakeover } from "./ai-conversation-ownership";
 import { collectStoreAiLineText } from "./store-ai-line-text-batch";
 import { readManualReplies } from "./store-ai-manual-reply-state";
+import { readStoreAiLineQuote, rememberStoreAiLineQuote } from "./store-ai-line-quotes";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
@@ -233,9 +234,17 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   // remembers that it did not answer it (below).
   const imageOff = Boolean(input.image && (imageDaily.customer === 0 || imageDaily.store === 0));
   if (input.sourceType !== "user") return "NOT_SERVING";
-  if (!text || text.length > 500 || !webhookEventId || webhookEventId.length > 200) return "NOT_SERVING";
+  if (!text || !webhookEventId || webhookEventId.length > 200) return "NOT_SERVING";
   const settings = await storeAiLineGate(storeId, env, database);
   if (!settings) return "NOT_SERVING";
+
+  if (!input.image && input.channel) {
+    const remembered = await rememberStoreAiLineQuote({ storeId, customer: lineUserId,
+      messageId: input.channel.messageId, speaker: "user", text: input.text, at: input.channel.occurredAt.getTime() }, database)
+      .catch(() => { console.warn(JSON.stringify({ event: "store_ai_quote_write_failed", storeId })); });
+    if (remembered === "REMOVED") return "NOT_SERVING";
+  }
+  if (text.length > 500) return "NOT_SERVING";
 
   // Short-lived conversation state with optimistic concurrency (revision).
   const scopeKey = storeAiScopeKey(storeId, lineUserId);
@@ -306,9 +315,14 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     return !(await isHeld(db));
   };
   const sendIfOwned = async (answer: string) => {
-    const send = () => {
+    const send = async () => {
       progress.replying = true;
-      return reply(storeId, replyToken, [{ type: "text", text: answer }], { format: "native-text" });
+      const result = await reply(storeId, replyToken, [{ type: "text", text: answer }], { format: "native-text" });
+      if (result.success) for (const messageId of result.sentMessageIds ?? []) {
+        await rememberStoreAiLineQuote({ storeId, customer: lineUserId, messageId, speaker: "assistant", text: answer }, database)
+          .catch(() => console.warn(JSON.stringify({ event: "store_ai_quote_write_failed", storeId })));
+      }
+      return result;
     };
     if (!senderIdHash) return send();
     const dispatch = await database.$transaction(async (tx) => {
@@ -389,8 +403,12 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   // Each read fails closed: on any error that item is simply not told.
   const heldMessages = keepHeld(state.held);
   const unanswered = keepHeld(state.unanswered);
+  const quotedText = channel?.quotedMessageId
+    ? await readStoreAiLineQuote(storeId, lineUserId, channel.quotedMessageId, database).catch(() => null) : null;
   const contextSources = conversationContextSources({
-    quoted: channel?.quotedMessageId ? await quotedMessageSource(storeId, channel.quotedMessageId, database).catch(() => null) : null,
+    quoted: quotedText ? (quotedText.speaker === "assistant" ? "AI" : "OTHER")
+      : channel?.quotedMessageId ? await quotedMessageSource(storeId, channel.quotedMessageId, database).catch(() => "OTHER" as const) : null,
+    quotedText,
     supportEndedMinutesAgo: await minutesSinceSupportEnded(storeId, lineUserId, database).catch(() => null),
     held: heldMessages, storeActions: storeActions.length > 0, unanswered,
   });
@@ -546,6 +564,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     where: { id: result.logId },
     data: { diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
       ...(waited ? {} : { delivered: sent.success }),
+      ...(channel?.quotedMessageId ? { quotedMessage: { found: Boolean(quotedText), speaker: quotedText?.speaker ?? "UNKNOWN" } } : {}),
       // LINE's ids of the delivered AI reply (no content), so the customer's later quote of it is recognised.
       ...("sentMessageIds" in sent && sent.sentMessageIds?.length ? { sentMessageIds: sent.sentMessageIds } : {}), verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
       loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },

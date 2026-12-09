@@ -7,6 +7,7 @@ import { LINE_TOKEN_NOT_CONFIGURED_ERROR } from "@/lib/line-config";
 import { latestStoreAiTakeover } from "./ai-conversation-ownership";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation } from "./human-support-handoff";
 import { readManualReplies, writeManualReplies } from "./store-ai-manual-reply-state";
+import { rememberStoreAiLineQuote } from "./store-ai-line-quotes";
 
 export async function activeManualReplyCase(db: Prisma.TransactionClient, storeId: string, senderIdHash: string) {
   const takeover = await latestStoreAiTakeover(db, storeId, senderIdHash);
@@ -40,6 +41,10 @@ export async function sendStoreAiManualReply(input: {
   // LINE's retry key is unchanged even when the network result or the local save is uncertain.
   const delivery = await push(storeId, customer, [{ type: "text", text }], requestId, preparation.at, { format: "native-text" })
     .catch((): Awaited<ReturnType<typeof pushMessage>> => ({ success: false }));
+  if (delivery.success) for (const messageId of delivery.sentMessageIds ?? []) {
+    await rememberStoreAiLineQuote({ storeId, customer, messageId, text, speaker: "staff" }, database)
+      .catch(() => console.warn(JSON.stringify({ event: "store_ai_quote_write_failed", storeId })));
+  }
   return database.$transaction(async (tx) => {
     await lockStoreAiConversation(tx, storeId, senderIdHash);
     const state = await readManualReplies(tx, storeId, senderIdHash);
