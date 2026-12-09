@@ -135,7 +135,7 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
         musicOpeningMakeupEntitlementId: null,
         OR: [
           { cardId: { in: cards.map(card => card.id) } },
-          { bookingKind: "TRIAL", customerId: customer.id },
+          { cardId: null, customerId: customer.id },
           { reserverCustomerId: customer.id },
         ],
       },
@@ -458,6 +458,8 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
     bookings: bookings.map((b) => ({
       id: b.id,
       openingMakeup: isMusicOpeningMakeupBooking(b),
+      bookingKind: b.bookingKind,
+      makeupForBookingId: b.makeupForBookingId,
       sessionId: b.sessionId,
       classType: b.session.template.classType,
       name: sportsCourseName(b.session.nameSnapshot,b.session.templateId),
@@ -475,7 +477,7 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
       trialPaid: b.trialPayments.at(0)?.amount ?? null,
       trialPrice: b.trialPrice,
       unit: isMusicOpeningMakeupBooking(b) ? "SESSION" : b.card?.unit ?? "TRIAL",
-      planName: isMusicOpeningMakeupBooking(b) ? "期初補課（獨立權益，請由店家處理）" : b.card?.nameSnapshot ?? "體驗（不使用方案）",
+      planName: b.card?.nameSnapshot ?? null,
       expiresAt: projectedExpiry(b.cardId,b.card?.expiresAt),
     })),
     work: work.map((s) => ({

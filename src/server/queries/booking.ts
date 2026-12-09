@@ -96,6 +96,7 @@ export async function listBookings(
           select: { id: true, displayName: true, colorCode: true },
         },
         servicePlan: { select: { id: true, name: true } },
+        customerPlanWallet: { select: { plan: { select: { name: true } } } },
       }
     : {
         customer: { select: { id: true, name: true, phone: true } },

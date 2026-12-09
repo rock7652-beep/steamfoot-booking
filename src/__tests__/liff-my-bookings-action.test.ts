@@ -70,6 +70,7 @@ function row(overrides: Partial<{
   bookingType: string;
   isMakeup: boolean;
   people: number;
+  customerPlanWallet: { plan: { name: string } };
 }> = {}) {
   return {
     id: "bk-default",
@@ -198,7 +199,21 @@ describe("fetchLiffBookings action (PR-D2)", () => {
         "isMakeup",
         "people",
         "slotTime",
+        "usageLabel",
       ]);
+    });
+
+    it("reads the booked wallet in upcoming and history without guessing missing links", async () => {
+      const bound = { bookingType: "PACKAGE_SESSION", customerPlanWallet: { plan: { name: "實際使用方案" } } };
+      mockBookingFindMany.mockResolvedValue([
+        row({ ...bound, id: "future", bookingDate: new Date("2099-01-01T00:00:00Z") }),
+        row({ ...bound, id: "past", bookingStatus: "COMPLETED" }),
+        row({ id: "legacy", bookingType: "PACKAGE_SESSION", bookingStatus: "COMPLETED" }),
+      ]);
+      const r = await fetchLiffBookings();
+      if (r.status !== "ok") throw new Error("expected ok");
+      expect(r.upcoming[0].usageLabel).toBe("實際使用方案");
+      expect(r.history.map(booking => booking.usageLabel)).toEqual(["實際使用方案", null]);
     });
 
     it("Date → 'YYYY-MM-DD' 序列化在 server 邊界完成", async () => {
