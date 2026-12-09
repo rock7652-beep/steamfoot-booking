@@ -17,8 +17,9 @@ import { knowledgeGapItems, type GapRow, type KnowledgeGapItem } from "./store-a
 import type { UserRole } from "@prisma/client";
 import { parseOperations, type OperationIntent } from "./store-customer-request-operations";
 import { maskSensitiveIdentifiers } from "@/lib/digital-butler-sensitive-json";
-import { CARE_LINK, CARE_PENDING, REMINDER_LINK, pickReportGuide, reportGuideKindOf, reportGuideLines, reportGuideNeed, type ReportGuide, type ReportGuideKind } from "@/lib/store-manager-report-guides";
+import { BINDING_LINK, CARE_LINK, CARE_OUTCOME, CARE_OUTCOME_SOURCES, CARE_PENDING, REMINDER_LINK, pickReportGuide, reportGuideKindOf, reportGuideLines, reportGuideNeed, type ReportGuide, type ReportGuideKind } from "@/lib/store-manager-report-guides";
 import type { CarePendingSummary } from "@/server/queries/customer-care-summary";
+import { CARE_OUTCOME_DAYS, CARE_SOURCES, CARE_SOURCE_LABELS, type CareOutcomeSummary } from "@/lib/care-outcomes";
 
 /**
  * AI 數位店長日報 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily report. Every number
@@ -82,6 +83,8 @@ export type StoreManagerReport = {
   carePending?: CarePendingSummary | null;
   /** E3 可給的既有功能建議（依優先順序）；每份日報依收件人權限與近期紀錄最多顯示一項。 */
   guides?: ReportGuide[];
+  /** E5：每週一，上週剛滿 30 天觀察期的關懷成果（蒸足）；null＝讀取失敗。 */
+  careOutcomes?: CareOutcomeSummary | null;
   todo?: ReportTodo;
   /** When the numbers were read (Taiwan time, YYYY-MM-DD HH:mm). */
   generatedAt?: string;
@@ -377,6 +380,12 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     report.carePending = care ?? null;
     const guides = await safe("care-guides", () => import("./store-manager-report-guides").then((m) => m.readReportGuides(storeId, reportModule, care, now, database)));
     if (guides?.length) report.guides = guides;
+    // E5：每週一彙整一次，只看上週剛滿 30 天觀察期的顧客，每位顧客只在日報出現一次。
+    if (reportModule === "steamfoot" && weekday(today) === "一") {
+      const range = { startDate: addTaiwanDuration(today, -CARE_OUTCOME_DAYS - 7, "DAY"), endDate: addTaiwanDuration(today, -CARE_OUTCOME_DAYS - 1, "DAY") };
+      const outcomes = await safe("care-outcomes", () => import("@/server/queries/care-outcomes").then((m) => m.getSteamfootCareOutcomes(storeId, range, now, database)));
+      report.careOutcomes = outcomes ?? null;
+    }
   }
   report.attention = attentionItems(report);
   return report;
@@ -776,6 +785,14 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
     if (c.notified > 0) care.push(`${CARE_NOTIFIED}${c.notified} 位近 7 天已收到自動通知，暫不列入（已發送不等於已完成關懷）`);
     if (c.pending > 0) care.push(`${NEXT_STEP}${CARE_OPEN_STEP}`);
   }
+  // E5：每週一的關懷成果，只有人數（不放比例與金額），也不寫成關懷造成的結果。
+  if (view.care && r.careOutcomes && r.careOutcomes.all.customers > 0) {
+    const o = r.careOutcomes.all;
+    care.push(`${CARE_OUTCOME}上週滿 ${CARE_OUTCOME_DAYS} 天 ${o.customers} 位：自行預約 ${o.selfBooked}・店長代約 ${o.staffBooked}・回店 ${o.visited}・確認收款續購 ${o.repurchased}（關懷後的行為，不代表關懷造成）`);
+    const sources = CARE_SOURCES.filter((s) => r.careOutcomes!.bySource[s].customers > 0)
+      .map((s) => `${CARE_SOURCE_LABELS[s]} ${r.careOutcomes!.bySource[s].customers}`);
+    if (sources.length > 1) care.push(`${CARE_OUTCOME_SOURCES}${sources.join("・")}`);
+  }
   if (view.plans && r.expiringPlans.count === null) care.push("方案到期資料暫時無法取得");
   else if (view.plans && r.expiringPlans.count && !r.expiringPlans.items?.length) {
     // A module without a per-member list (course): its count, and where the list is.
@@ -908,7 +925,8 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
       for (const line of body) {
         const guide = reportGuideKindOf(line);
         if (guide) visible = viewer[reportGuideNeed(guide)] === true;
-        else if (line.startsWith(CARE_PENDING) || line.startsWith(CARE_NOTIFIED) || line === CARE_UNAVAILABLE) visible = viewer.care === true;
+        else if (line.startsWith(CARE_PENDING) || line.startsWith(CARE_NOTIFIED) || line === CARE_UNAVAILABLE
+          || line.startsWith(CARE_OUTCOME) || line.startsWith(CARE_OUTCOME_SOURCES)) visible = viewer.care === true;
         else if (!line.startsWith(NEXT_STEP)) visible = viewer.plans;
         if (visible) out.push(line);
       }
@@ -924,7 +942,8 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
   const before = lines.slice(0, start);
   // A link to 顧客經營 or 提醒管理 stays only with the care lines it belongs to.
   const after = lines.slice(end).filter((line) => !(line.startsWith(CARE_LINK) && !kept.some((l) => l.startsWith(CARE_PENDING) || reportGuideKindOf(l) === "care-record"))
-    && !(line.startsWith(REMINDER_LINK) && !kept.some((l) => reportGuideKindOf(l) === "trial-care")));
+    && !(line.startsWith(REMINDER_LINK) && !kept.some((l) => reportGuideKindOf(l) === "trial-care"))
+    && !(line.startsWith(BINDING_LINK) && !kept.some((l) => reportGuideKindOf(l) === "line-unreachable")));
   if (kept.some((line) => line.startsWith("■ ") && !line.startsWith(REPORT_SECTIONS.todo)))
     return [...before, report[0], ...kept, ...(stamp ? ["", stamp] : []), ...after].join("\n");
   // Only the merged to-do lines are left for this viewer: show them as the to-do digest they would have received.

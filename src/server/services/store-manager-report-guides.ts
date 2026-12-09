@@ -11,6 +11,7 @@ import type { ReportModule } from "./store-manager-report";
  * - 體驗後關懷尚未設定（蒸足）：提醒功能三態為「開放」、門市從未設定過，且近 30 天有足夠的首次體驗完成。
  *   門市曾經設定過（含自行關閉）即視為門市的決定，不再建議。課程、美業的提醒設定各自不同，不套用蒸足規則。
  * - 顧客經營可記錄關懷結果：有足夠的待關懷顧客，但近 30 天整店沒有任何關懷紀錄。
+ * - 部分顧客收不到 LINE 關懷（蒸足，E5）：近 30 天有足夠的顧客因未綁定或需重新綁定而沒收到自動關懷。
  * 讀取失敗時不給建議（建議是加分項，不以猜測補上）。
  */
 export async function readReportGuides(storeId: string, module: ReportModule, care: CarePendingSummary | null | undefined,
@@ -30,6 +31,14 @@ export async function readReportGuides(storeId: string, module: ReportModule, ca
   if (care && care.pending >= REPORT_GUIDE_MIN_EVENTS) {
     const records = await database.customerFollowUp.count({ where: { storeId, createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } } });
     if (records === 0) guides.push({ kind: "care-record", count: care.pending });
+  }
+  // E5（蒸足）：近 30 天自動關懷沒送達、且可由顧客綁定 LINE 改善的顧客；只在顧客經營開放時（care 有值）讀取。
+  if (module === "steamfoot" && care) {
+    // 讀取失敗只少這一項建議，不影響其他建議。
+    const unreachable = await import("@/server/queries/care-outcomes")
+      .then((m) => m.getSteamfootLineUnreachable(storeId, now, database)).catch(() => null);
+    if (unreachable && unreachable.unbound + unreachable.rebind >= REPORT_GUIDE_MIN_EVENTS)
+      guides.push({ kind: "line-unreachable", count: unreachable.unbound + unreachable.rebind, parts: unreachable });
   }
   return guides;
 }
