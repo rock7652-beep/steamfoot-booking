@@ -20,11 +20,12 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
     await admin.query(await readFile(join(root, "prisma/migrations/20260525_add_cron_run_log/migration.sql"), "utf8"));
     await admin.query(`
       CREATE ROLE diagnosis_reader LOGIN;
+      CREATE ROLE diagnosis_other_reader LOGIN;
       CREATE ROLE diagnosis_column_writer LOGIN;
       CREATE ROLE diagnosis_inherited_writer LOGIN;
       CREATE ROLE diagnosis_delete;
       GRANT SELECT (id, "jobName", status, "startedAt", "finishedAt", "bookingsScanned", sent, skipped, failed, summary)
-        ON "CronRunLog" TO diagnosis_reader, diagnosis_column_writer, diagnosis_inherited_writer;
+        ON "CronRunLog" TO diagnosis_reader, diagnosis_other_reader, diagnosis_column_writer, diagnosis_inherited_writer;
       GRANT UPDATE (summary) ON "CronRunLog" TO diagnosis_column_writer;
       GRANT DELETE ON "CronRunLog" TO diagnosis_delete;
       GRANT diagnosis_delete TO diagnosis_inherited_writer;
@@ -35,10 +36,10 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
     const snapshot = () => admin.query('SELECT * FROM "CronRunLog" ORDER BY id').then(({ rows }) => rows);
     const before = await snapshot();
 
-    const diagnoseAs = (role) => {
+    const diagnoseAs = (role, runId = "fixture") => {
       const url = new URL(work.env.DATABASE_URL);
       url.username = role;
-      return runCli(process.execPath, ["--import", "tsx", "scripts/diagnose-reminder-run.mjs", "--run-id", "fixture"], {
+      return runCli(process.execPath, ["--import", "tsx", "scripts/diagnose-reminder-run.mjs", "--run-id", runId], {
         cwd: root,
         timeout: 15000,
         env: {
@@ -48,6 +49,12 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
         },
       });
     };
+    const expectError = (run, code) => assert.rejects(run, (error) => {
+      assert.equal(error.code, 1);
+      assert.equal(error.stdout, "");
+      assert.ok(error.stderr.split(/\r?\n/).includes(code), error.stderr);
+      return true;
+    });
     const { stdout } = await diagnoseAs("diagnosis_reader");
     const diagnosis = JSON.parse(stdout);
     assert.equal(diagnosis.finding, "COURSE_STORE_FAILED");
@@ -55,9 +62,26 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
     assert.equal(diagnosis.evidence.startedAt, "2026-12-07T16:30:00.000Z");
     assert.equal(diagnosis.evidence.failedCourseStores, 2);
     assert.doesNotMatch(stdout, /private-phone-fixture|private-token-fixture/);
+    await expectError(diagnoseAs("diagnosis_reader", "missing"), "REMINDER_RUN_NOT_FOUND");
+
+    const rlsMigration = await readFile(join(root,
+      "prisma/migrations/20260722090000_enable_rls_on_remaining_application_tables/migration.sql"), "utf8");
+    const enableReminderRls = rlsMigration.match(/^ALTER TABLE "CronRunLog" ENABLE ROW LEVEL SECURITY;$/m);
+    assert.ok(enableReminderRls, "The fixture must enable CronRunLog RLS as the production migration does");
+    await admin.query(enableReminderRls[0]);
+    await expectError(diagnoseAs("diagnosis_reader"), "REMINDER_RUN_NOT_VISIBLE_RLS");
+
+    // Test the proposed role-scoped policy in the owned database only.
+    await admin.query(`
+      CREATE POLICY reminder_diagnostics_select ON public."CronRunLog"
+        FOR SELECT TO diagnosis_reader USING ("jobName" = 'reminders')
+    `);
+    assert.deepEqual(JSON.parse((await diagnoseAs("diagnosis_reader")).stdout), diagnosis);
+    await expectError(diagnoseAs("diagnosis_other_reader"), "REMINDER_RUN_NOT_VISIBLE_RLS");
+    await expectError(diagnoseAs("diagnosis_reader", "missing"), "REMINDER_RUN_NOT_VISIBLE_RLS");
 
     for (const role of ["postgres", "diagnosis_column_writer", "diagnosis_inherited_writer"]) {
-      await assert.rejects(diagnoseAs(role), { code: 1, stdout: "", stderr: "WRITABLE_ROLE\n" });
+      await expectError(diagnoseAs(role), "WRITABLE_ROLE");
     }
     assert.deepEqual(await snapshot(), before);
   } finally {

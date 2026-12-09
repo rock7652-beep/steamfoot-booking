@@ -14,7 +14,8 @@ async function readRun(connectionString, runId) {
     const { rows: [permissions] } = await client.query(`
       SELECT
         has_table_privilege(current_user, 'public."CronRunLog"', 'INSERT,UPDATE,DELETE,TRUNCATE')
-        OR has_any_column_privilege(current_user, 'public."CronRunLog"', 'INSERT,UPDATE') AS writable
+        OR has_any_column_privilege(current_user, 'public."CronRunLog"', 'INSERT,UPDATE') AS writable,
+        pg_catalog.row_security_active('public."CronRunLog"'::regclass) AS rls_active
     `);
     if (permissions.writable) return { error: "WRITABLE_ROLE" };
 
@@ -28,7 +29,9 @@ async function readRun(connectionString, runId) {
       FROM public."CronRunLog"
       WHERE "jobName" = 'reminders' AND id = $1
     `, [runId]);
-    return run ?? { error: "REMINDER_RUN_NOT_FOUND" };
+    if (run) return run;
+    // RLS can hide an existing row. The current role cannot tell that apart from a missing ID.
+    return { error: permissions.rls_active ? "REMINDER_RUN_NOT_VISIBLE_RLS" : "REMINDER_RUN_NOT_FOUND" };
   } finally {
     // Closing the connection ends the read-only transaction, including on early exits.
     await client.end();
