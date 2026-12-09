@@ -36,7 +36,7 @@ export type LineBotInfoResult =
   | { ok: false; code: "TOKEN_NOT_CONFIGURED" | "TOKEN_UNAUTHORIZED" | "UPSTREAM_ERROR" | "TIMEOUT" | "INVALID_RESPONSE" };
 
 export type LineReplyResult =
-  /** sentMessageIds: LINE's ids of the messages it delivered (AI conversation replies only), so a later quote can be traced. */
+  /** sentMessageIds: LINE's ids of the messages it delivered, so a later quote can be traced. */
   | { success: true; sentMessageIds?: string[] }
   | {
       success: false;
@@ -236,8 +236,8 @@ async function pushMessageWithAccessToken(
       };
     }
 
-    if (options?.format === "native-text") return nativeTextSuccess(res);
-    return { success: true };
+    // Delivered ids (no content) let a later customer quote of this notice be traced; parsing never affects success.
+    return nativeTextSuccess(res);
   } catch (e) {
     return {
       success: false,

@@ -2693,3 +2693,66 @@ it.skipIf(!enabled)("an unexpected error tells the caller how far the turn got: 
   expect(reply).toHaveBeenCalledTimes(3);
   expect(replies.at(-1)).toEqual({ storeId: STORE, text: "您好，歡迎詢問。" });
 });
+
+it.skipIf(!enabled)("E7 care context: a verified member's recent notices and a quoted notice reach the model, isolated by store and customer", async () => {
+  await seed();
+  const { rememberDeliveredNoticeQuotes } = await import("@/server/services/care-notice-quotes");
+  const { readStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+  const day = 86_400_000;
+  // Another store with the same LINE user id and its own notice: never part of this store's context.
+  await prisma.store.create({ data: { id: "other-care", slug: "other-care", name: "其他門市", industryModule: "STEAMFOOT", plan: "GROWTH" } });
+  await prisma.customer.create({ data: { id: "cust-other", storeId: "other-care", name: "其他顧客", phone: "0900000009", lineUserId: "U-linked", lineLinkStatus: "LINKED", lineLinkSource: "CODE" } });
+  await prisma.servicePlan.create({ data: { id: "plan-other", storeId: "other-care", name: "5堂", category: "PACKAGE", price: 2990, sessionCount: 5 } });
+  await prisma.customerPlanWallet.create({ data: { id: "wallet-other", customerId: "cust-other", storeId: "other-care", planId: "plan-other",
+    purchasedPrice: 2990, totalSessions: 5, remainingSessions: 0, startDate: parseTaiwanDateToDbDate(toLocalDateStr()) } });
+  await prisma.sessionBalanceNotification.create({ data: { storeId: "other-care", customerId: "cust-other", walletId: "wallet-other", type: "PLAN_USED_UP",
+    status: "SENT", sentAt: new Date(Date.now() - day), renderedBody: "其他門市的方案用完通知" } });
+  await prisma.sessionBalanceNotification.create({ data: { storeId: STORE, customerId: "cust-a", walletId: "wallet-a", type: "LAST_SESSION",
+    status: "SENT", sentAt: new Date(Date.now() - 2 * day), renderedBody: "您的 10堂 方案剩最後 1 堂", responseAction: "VIP_INTEREST" } });
+  // Older than 7 days and a stopped trial type: the old one is left out, the stopped one keeps only its label.
+  await prisma.messageLog.create({ data: { id: "plan-expiry-old", storeId: STORE, customerId: "cust-a", channel: "LINE", status: "SENT",
+    sentAt: new Date(Date.now() - 9 * day), renderedBody: "九天前的到期通知" } });
+  await prisma.trialCareLog.create({ data: { storeId: STORE, customerId: "cust-a", module: "steamfoot", bookingId: "b-trial", stage: 0,
+    dueAt: new Date(Date.now() - 3 * day), status: "SENT", sentAt: new Date(Date.now() - 3 * day), body: "歡迎再回來體驗" } });
+  await prisma.trialCarePreference.create({ data: { storeId: STORE, customerId: "cust-a", token: "care-token-e7", stoppedAt: new Date() } });
+  // The delivered notice is archived for this store and LINE user only.
+  const noticeId = "644201183141429870";
+  expect(await rememberDeliveredNoticeQuotes({ storeId: STORE, lineUserId: "U-linked",
+    messages: [{ type: "text", text: "您的 10堂 方案剩最後 1 堂，想續約可直接回覆" }], result: { success: true, sentMessageIds: [noticeId] } })).toBe(1);
+  expect(await readStoreAiLineQuote("other-care", "U-linked", noticeId)).toBeNull();
+  expect(await readStoreAiLineQuote(STORE, "U-other", noticeId)).toBeNull();
+
+  const model = vi.fn<typeof fetch>(async () => message("目前方案剩餘 5 堂，需要幫您預約嗎？", ["conversation-context"]));
+  expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "這個是什麼意思", replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: model, reply: reply as never, notify: notify as never, loading: loading as never,
+    channel: { channelAccountId: "dest", messageId: "644201183141429871", occurredAt: new Date(), quotedMessageId: noticeId } })).toBe("REPLIED");
+  const sources = aiRequestData(model.mock.calls[0][1]?.body).approvedKnowledge as { id: string; text: string }[];
+  const quote = sources.find((s) => s.id === "conversation-context")?.text ?? "";
+  expect(quote).toContain("引用的原文（門市自動通知）");
+  expect(quote).toContain("以即時查詢為準");
+  const care = sources.find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).toContain("剩最後 1 堂");
+  expect(care).toContain("顧客點選：想了解方案");
+  expect(care).toContain("已停收");
+  expect(care).not.toContain("歡迎再回來體驗");
+  expect(care).not.toContain("九天前");
+  expect(JSON.stringify(sources)).not.toContain("其他門市的方案用完通知");
+  // Care-context use is read evidence only, apart from needs taken on and work done.
+  const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  const diagnostics = log.diagnostics as Record<string, unknown>;
+  expect(diagnostics.careContext).toEqual({ notices: 2, reasons: ["low", "trial"], stopped: 1 });
+  expect(diagnostics.quotedMessage).toEqual({ found: true, speaker: "notice" });
+  expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
+
+  // Without notices, or for a LINE user who is not a verified member, nothing is added.
+  const stranger = vi.fn<typeof fetch>(async () => message("您好，請問需要什麼協助？"));
+  await send("U-stranger", "你好", stranger);
+  expect(String(stranger.mock.calls[0][1]?.body)).not.toContain("customer-care-notices");
+  await prisma.sessionBalanceNotification.deleteMany({ where: { storeId: STORE } });
+  await prisma.trialCareLog.deleteMany({ where: { storeId: STORE } });
+  const none = vi.fn<typeof fetch>(async () => message("您好"));
+  await send("U-linked", "你好", none);
+  expect(String(none.mock.calls[0][1]?.body)).not.toContain("customer-care-notices");
+  const last = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" } });
+  expect((last.diagnostics as Record<string, unknown>).careContext).toBeUndefined();
+});

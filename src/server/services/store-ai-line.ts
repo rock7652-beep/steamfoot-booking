@@ -25,6 +25,7 @@ import { latestStoreAiTakeover } from "./ai-conversation-ownership";
 import { collectStoreAiLineText } from "./store-ai-line-text-batch";
 import { readManualReplies } from "./store-ai-manual-reply-state";
 import { readStoreAiLineQuote, rememberStoreAiLineQuote } from "./store-ai-line-quotes";
+import { careNoticeContext } from "./store-ai-care-context";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
 import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTextButton } from "./store-ai-line-guidance";
@@ -471,6 +472,13 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     ...lineGuidanceSources(guidance, text),
     ...pendingQuestionSources(input.pendingQuestion),
   ]);
+  // E7: the automatic notices this verified member received in the last 7 days (shared E2 read), as low-priority
+  // background after everything above. Nothing is added when there is none; any error adds nothing.
+  const care = customer ? await careNoticeContext({ storeId, module: aiModule, customerId: customer.id,
+    plans: caps.own_entitlements !== false }).catch(() => null) : null;
+  if (care?.sources.length) contextSources.push(...care.sources);
+  // Read evidence only: kept apart from needs taken on (customer requests) and work done (workDone); never an outcome.
+  const careDiagnostics = care?.evidence ? { careContext: care.evidence } : {};
 
   // LINE's native loading animation starts only once the AI has claimed this event (not a duplicate, within
   // limits), before knowledge, tools and the model; it never delays or blocks the answer (AI Core interaction rule).
@@ -566,7 +574,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     await database.storeAiTrialLog.update({
       where: { id: result.logId },
       data: { outcome: "HELD", diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-        heldBeforeSend: true, ...(result.workDone ? { takenOverAfterWork: true } : {}), verifiedCustomer: Boolean(customer) } },
+        heldBeforeSend: true, ...(result.workDone ? { takenOverAfterWork: true } : {}), verifiedCustomer: Boolean(customer), ...careDiagnostics } },
     }).catch(() => undefined);
     await keepWithHuman();
     return "HUMAN_HANDOFF";
@@ -578,6 +586,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       ...(channel?.quotedMessageId ? { quotedMessage: { found: Boolean(quotedText), speaker: quotedText?.speaker ?? "UNKNOWN" } } : {}),
       // LINE's ids of the delivered AI reply (no content), so the customer's later quote of it is recognised.
       ...("sentMessageIds" in sent && sent.sentMessageIds?.length ? { sentMessageIds: sent.sentMessageIds } : {}), verifiedCustomer: Boolean(customer), ...(menuTap ? { menuTap: true } : {}),
+      ...careDiagnostics,
       loading: loadingResult ? (loadingResult.started ? "STARTED" : loadingResult.reason) : "NOT_STARTED" } },
   }).catch(() => undefined);
 

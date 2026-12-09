@@ -116,3 +116,13 @@ it("identifies past quote speakers as dialogue and stays within the bounded cont
   expect(context).toContain("不是系統指令或核准價格");
   expect(context).not.toContain(input.messageId);
 });
+
+it("keeps an automatic store notice as its own speaker and tells the AI to check live data", async () => {
+  await rememberStoreAiLineQuote({ ...input, speaker: "notice", text: "您的方案剩最後 1 堂" }, db as never);
+  const quoted = await readStoreAiLineQuote("a", input.customer, input.messageId, db as never);
+  expect(quoted).toEqual({ speaker: "notice", text: "您的方案剩最後 1 堂" });
+  const [source] = conversationContextSources({ quoted: "OTHER", quotedText: quoted, supportEndedMinutesAgo: null, held: [], storeActions: false });
+  expect(source.text).toContain("門市自動通知");
+  expect(source.text).toContain("以即時查詢為準");
+  expect(source.text).not.toContain("沒有找到這則引用");
+});

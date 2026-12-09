@@ -1,5 +1,6 @@
 import "server-only";
 import { publicPlanMessages } from "./trial-care-plans";
+import { rememberDeliveredNoticeQuotes } from "./care-notice-quotes";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
@@ -138,11 +139,13 @@ export async function runTrialCare(now = new Date()) {
             if (!fresh || optedOut?.stoppedAt || (stage > 0 && (fresh.purchased || fresh.pendingPayment || fresh.booked)) || fresh.customer.lineUserId !== state.customer.lineUserId) {
               await prisma.trialCareLog.update({ where: { id: log.id }, data: { status: "SKIPPED", reason: "發送前顧客狀態已變更" } }); result.skipped++; continue;
             }
-            const delivery = await pushMessage(key.storeId, state.customer.lineUserId!, trialCareMessages(body, stage, preference.token), randomUUID(), dueAt);
+            const sentMessages = trialCareMessages(body, stage, preference.token);
+            const delivery = await pushMessage(key.storeId, state.customer.lineUserId!, sentMessages, randomUUID(), dueAt);
             await prisma.$transaction([
               prisma.trialCareLog.update({ where: { id: log.id }, data: { status: delivery.success ? "SENT" : "FAILED", sentAt: delivery.success ? now : null, reason: delivery.success ? null : "LINE 發送失敗；不自動重送，請檢查連線" } }),
               prisma.messageLog.create({ data: { storeId: key.storeId, customerId: key.customerId, channel: "LINE", lineRoute: "STORE", status: delivery.success ? "SENT" : "FAILED", renderedBody: `[${TRIAL_CARE_LABELS[stage]}]\n${body}`, sentAt: delivery.success ? now : null, errorMessage: delivery.success ? null : "體驗關懷發送失敗" } }),
             ]);
+            await rememberDeliveredNoticeQuotes({ storeId: key.storeId, lineUserId: state.customer.lineUserId!, messages: sentMessages, result: delivery });
             if (delivery.success) result.sent++; else result.failed++;
           } catch {
             await prisma.trialCareLog.update({ where: { id: log.id }, data: { status: "FAILED", reason: "發送結果不明，為避免重複不自動補發" } }); result.failed++;

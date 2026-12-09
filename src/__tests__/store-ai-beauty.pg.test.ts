@@ -818,3 +818,24 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 14:00「深層保濕臉部」（2 位）`);
   expect(sent).toContain(`系統處理紀錄：已完成——已取消 ${cmd} 10:00「深層保濕臉部」 的預約（1 位）`);
 });
+
+it.skipIf(!enabled)("E7 care context (beauty): plan notices reach the model for the verified member; a stopped plan reminder keeps only its label", async () => {
+  await seed();
+  const { beautyPlanPreferenceId } = await import("@/lib/beauty/reminders");
+  const kind = (k: string) => `beauty-care-kind:${encodeURIComponent(STORE)}:${k}`;
+  await prisma.messageTemplate.create({ data: { id: kind("LOW_BALANCE"), storeId: STORE, name: "美業方案提醒", body: "-" } });
+  await prisma.messageLog.create({ data: { storeId: STORE, customerId: "mem-a", channel: "LINE", status: "SENT", templateId: kind("LOW_BALANCE"),
+    sentAt: new Date(Date.now() - 86_400_000), renderedBody: "臉部 10 次剩 2 次，歡迎預約" } });
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("目前臉部 10 次剩 6 次。", ["customer-care-notices"]));
+  expect(await send("U-beauty", "剛剛的通知是說我剩幾次？", transport)).toBe("REPLIED");
+  let care = (aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).toContain("剩餘次數提醒"); expect(care).toContain("剩 2 次"); expect(care).toContain("以即時查詢為準");
+  await prisma.messageTemplate.create({ data: { id: beautyPlanPreferenceId(STORE, "mem-a"), storeId: STORE, name: "方案提醒偏好", body: "stopped" } as never });
+  const again = vi.fn<typeof fetch>().mockImplementationOnce(final("好的。", ["customer-care-notices"]));
+  expect(await send("U-beauty", "你好", again)).toBe("REPLIED");
+  care = (aiRequestData(body(again)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).not.toContain("歡迎預約"); expect(care).toContain("已停收");
+  const guest = vi.fn<typeof fetch>().mockImplementationOnce(final("您好。", ["store"]));
+  await send("U-guest", "你好", guest);
+  expect((aiRequestData(body(guest)).approvedKnowledge as { id: string }[]).some((s) => s.id === "customer-care-notices")).toBe(false);
+});
