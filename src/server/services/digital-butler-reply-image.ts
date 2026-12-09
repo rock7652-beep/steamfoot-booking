@@ -4,10 +4,13 @@ import type { BrandAiEnv } from "./brand-ai-provider";
 import { deliveredReplySource, type DeliveredReply } from "./digital-butler-reply-context";
 /** Read owned images only, never follow external URLs. Invoked inside an already claimed/metered AI turn. */
 export async function prepareDeliveredReplyImages(storeId: string, sent: DeliveredReply[], env: BrandAiEnv, transport: typeof fetch = fetch, database = prisma) {
-  const ids = [...new Set(sent.flatMap((r) => r.items.flatMap((i) => i.type === "image" ? [i.assetId] : [])))].slice(-5);
-  const assets = ids.length ? await database.digitalButlerReplyAsset.findMany({ where: { storeId, id: { in: ids } } }) : [];
+  const ids = [...new Set(sent.flatMap((r) => r.items.flatMap((i) => i.type === "image" ? [i.assetId] : [])))];
+  const assets = ids.length ? await database.digitalButlerReplyAsset.findMany({ where: { storeId, id: { in: ids } }, select: { id: true, description: true } }) : [];
   const descriptions = new Map(assets.flatMap((a) => a.description ? [[a.id, a.description] as const] : []));
-  const pending = assets.filter((a) => !a.description);
+  // Read every retained cached description before limiting work. Limiting IDs first would permanently starve
+  // earlier batches once the newest five are cached. Fetch image bytes only for this turn's uncached candidates.
+  const pendingIds = ids.filter((id) => assets.some((a) => a.id === id && !a.description)).slice(-5);
+  const pending = pendingIds.length ? await database.digitalButlerReplyAsset.findMany({ where: { storeId, id: { in: pendingIds } } }) : [];
   let inputTokens: number | null = 0; let outputTokens: number | null = 0;
   if (pending.length) {
     const charsPerImage = Math.min(300, Math.floor(600 / pending.length));

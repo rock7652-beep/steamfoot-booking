@@ -51,7 +51,7 @@ it("reads only delivered same-store owned images, meters vision usage and reuses
   const result = await prepareDeliveredReplyImages("a", sent, { OPENAI_API_KEY: "synthetic" }, transport, db as never);
   expect(result.inputTokens).toBe(120); expect(result.outputTokens).toBe(30);
   expect(result.contextSources[0].text).toContain("個人經驗"); expect(result.contextSources[0].text).toContain("影片未讀取");
-  expect(db.digitalButlerReplyAsset.findMany).toHaveBeenCalledWith({ where: { storeId: "a", id: { in: [id] } } });
+  expect(db.digitalButlerReplyAsset.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { storeId: "a", id: { in: [id] } } }));
   expect(transport).toHaveBeenCalledTimes(1);
   db.digitalButlerReplyAsset.findMany.mockResolvedValue([{ id, storeId: "a", description: "已辨識", mimeType: "image/jpeg", content: Buffer.from("fixture") }]);
   await prepareDeliveredReplyImages("a", sent, {}, transport, db as never);
@@ -84,4 +84,27 @@ it("runs a fixed flow once, preserves all five ordered messages and skips it whi
   expect(result.fixedReplyFlow).toEqual({ id: "flow", versionId: "v1" });
   repository.claimEvent.mockResolvedValue(false);
   expect(await runtime.handleText(input)).toMatchObject({ handled: true, messages: [], outcome: "DUPLICATE" });
+});
+
+
+it("recognizes older uncached images after the most recent five, keeping every cached description available", async () => {
+  const rows = Array.from({ length: 6 }, (_, i) => ({ id: `image-${i}`, description: null as string | null, mimeType: "image/jpeg", content: Buffer.from(`fixture-${i}`) }));
+  const db = { digitalButlerReplyAsset: {
+    findMany: vi.fn(async ({ where }: { where: { storeId: string; id: { in: string[] } } }) => rows.filter((r) => where.id.in.includes(r.id))),
+    updateMany: vi.fn(async ({ where, data }: { where: { id: string }; data: { description: string } }) => {
+      rows.find((r) => r.id === where.id)!.description = data.description; return { count: 1 };
+    }),
+  } };
+  const transport = vi.fn(async (_url: unknown, options?: RequestInit) => {
+    const count = JSON.parse(String(options?.body)).input[0].content.length;
+    return Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 10 }, output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ descriptions: Array.from({ length: count }, () => "已辨識的門市圖片") }) }] }] });
+  });
+  const sent = [0, 1].map((batch) => ({ at: Date.now(), items: rows.slice(batch * 3, batch * 3 + 3).map((r) => ({ type: "image" as const, assetId: r.id })) }));
+  await prepareDeliveredReplyImages("a", sent, {}, transport, db as never);
+  expect(rows.filter((r) => r.description)).toHaveLength(5); expect(rows[0].description).toBeNull();
+  const next = await prepareDeliveredReplyImages("a", sent, {}, transport, db as never);
+  expect(rows.every((r) => r.description)).toBe(true); expect(next.diagnostics.fixedReplyImagesRead).toBe("6");
+  await prepareDeliveredReplyImages("a", sent, {}, transport, db as never);
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(transport.mock.calls[1][1]?.body)).input[0].content).toHaveLength(1);
 });

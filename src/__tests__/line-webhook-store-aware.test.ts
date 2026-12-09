@@ -1054,8 +1054,8 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(replyMessageMock).not.toHaveBeenCalled();
   });
   it.each(["group", "room"])("never starts fixed reply ownership or AI for a %s message", async (sourceType) => {
-    digitalButlerHandleTextMock.mockImplementationOnce(async (input: { beforeFixedReply: () => Promise<boolean> }) => {
-      expect(await input.beforeFixedReply()).toBe(false);
+    digitalButlerHandleTextMock.mockImplementationOnce(async (input) => {
+      expect(await (input as { beforeFixedReply: () => Promise<boolean> }).beforeFixedReply()).toBe(false);
       return { handled: false, messages: [], outcome: "FIXED_REPLY_NOT_OWNED" };
     });
     const { POST } = await import("@/app/api/line/webhook/route");
