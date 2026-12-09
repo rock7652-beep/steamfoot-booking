@@ -1,4 +1,3 @@
-import type { Prisma } from "../../../../generated/course-client";
 import {readInitialAnnouncements} from '@/server/services/image-announcements';
 import { OperationTiming } from "@/lib/operation-timing";
 import { coursePersonnelText } from "@/lib/course-personnel-label";
@@ -130,17 +129,7 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
   const [planHistory,planGrids] = await Promise.all([timing.measure("plan_history", () => getCoursePlanHistory(storeId, customer.id, cards.map(card => card.id), now)), timing.measure("plan_grids",()=>readCoursePhonePlanGrids(storeId,customer.id,cards.map(card=>card.id),undefined,gridLearners))]);
   // Independent opening rights are visible only to their own learner. Shared
   // cards/reserver identity never grant access to another learner's entitlement.
-  const memberBookingAccess = {
-    OR: [
-      courseMemberBookingAccess(storeId, customer.id, cards.map(card => card.id)),
-      {
-        customerId: customer.id,
-        cardId: null,
-        bookingKind: { not: "OPENING_MAKEUP" },
-        musicOpeningMakeupEntitlementId: null,
-      },
-    ],
-  } satisfies Prisma.CourseBookingWhereInput;
+  const memberBookingAccess = courseMemberBookingAccess(storeId, customer.id, cards.map(card => card.id), { includeCardless: true });
   const cardProjectionById = new Map(cards.map(card=>[card.id,card]));
   const projectedExpiry = (cardId:string|null,fallback:Date|null|undefined) => { const card=cardProjectionById.get(cardId??"");return card?card.expiresAt:fallback?.toISOString()??null; };
   const sessionInclude = {
@@ -447,7 +436,7 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
       id: b.id,
       openingMakeup: isMusicOpeningMakeupBooking(b),
       bookingKind: b.bookingKind,
-      makeupForBookingId: b.makeupForBookingId,
+      isMakeup: !!b.makeupForBookingId,
       sessionId: b.sessionId,
       classType: b.session.template.classType,
       name: sportsCourseName(b.session.nameSnapshot,b.session.templateId),
@@ -465,7 +454,7 @@ async function readCoursePortal(requestedMonth: string | undefined, preview: Fro
       trialPaid: b.trialPayments.at(0)?.amount ?? null,
       trialPrice: b.trialPrice,
       unit: isMusicOpeningMakeupBooking(b) ? "SESSION" : b.card?.unit ?? "TRIAL",
-      planName: b.card?.nameSnapshot ?? null,
+      planName: isMusicOpeningMakeupBooking(b) ? "期初補課（獨立權益，請由店家處理）" : b.card?.nameSnapshot ?? (b.bookingKind === "TRIAL" ? "體驗（不使用方案）" : null),
       expiresAt: projectedExpiry(b.cardId,b.card?.expiresAt),
     })),
     work: work.map((s) => ({

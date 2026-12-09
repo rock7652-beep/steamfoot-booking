@@ -774,7 +774,7 @@ function CoursePortalContent(serverData: CoursePortalData & { sharedCardState?: 
                           <ul>
                           {b.bookingKind === "TRIAL" && b.trialPrice !== null && <li>體驗 NT$ {b.trialPrice} · {b.trialPaid === null ? "尚未收款" : `已收款 NT$ ${b.trialPaid}`}</li>}
                           {b.expiresAt && <li>{courseDate(b.expiresAt)} 到期</li>}
-                          {(b.openingMakeup||b.planName)&&<li>{b.openingMakeup ? "獨立補課權益，不使用方案額度" : <>
+                          {(b.openingMakeup || (b.bookingKind !== "TRIAL" && b.planName))&&<li>{b.openingMakeup ? "獨立補課權益，不使用方案額度" : <>
                             {b.status === "ATTENDED" ? "已扣除" : b.status === "RESERVED" ? "本次使用" : b.status === "NO_SHOW" ? "本次額度" : "已釋放"}{" "}{b.cost} {unit(b.unit)}
                           </>}</li>}
                           {b.customerId !== p.customerId && b.operatorName && (

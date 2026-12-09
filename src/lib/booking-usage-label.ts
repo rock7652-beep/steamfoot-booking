@@ -37,12 +37,12 @@ export function beautyBookingUsageLabel(
 export function courseBookingUsageLabel(booking: {
   bookingKind: string;
   openingMakeup: boolean;
-  makeupForBookingId?: string | null;
+  isMakeup?: boolean;
   planName: string | null;
 }): string | null {
-  if (booking.openingMakeup) return "期初補課（獨立權益）";
+  if (booking.openingMakeup) return "期初補課（獨立權益，請由店家處理）";
   if (booking.bookingKind === "TEACHER_MAKEUP") return "老師曠課免費補課";
-  if (booking.makeupForBookingId) return booking.planName ? `補課 · ${booking.planName}` : "補課";
+  if (booking.isMakeup) return booking.planName ? `補課 · ${booking.planName}` : "補課";
   if (booking.bookingKind === "TRIAL") return "體驗";
   if (booking.bookingKind === "UNPAID") return "尚未使用方案";
   return booking.planName;

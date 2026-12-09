@@ -602,7 +602,7 @@ export async function createMemberCourseBooking(input: unknown) {
       confirmedAt,
       id: b.id, sessionId: b.sessionId, cardId: b.cardId, customerId: b.customerId,
       customerName: b.customerName, operatorName: b.operatorName, reserverCustomerId: b.reserverCustomerId,
-      status: b.status, cost: b.pointCost, bookingKind: b.bookingKind, makeupForBookingId: b.makeupForBookingId,
+      status: b.status, cost: b.pointCost, bookingKind: b.bookingKind, isMakeup: !!b.makeupForBookingId,
     })) };
   } catch (error) {
     return handleActionError(error);

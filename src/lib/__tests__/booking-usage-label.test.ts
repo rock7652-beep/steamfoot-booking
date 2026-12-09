@@ -34,8 +34,8 @@ describe("會員預約使用資訊", () => {
     expect(courseBookingUsageLabel({ ...booking, planName: null })).toBeNull();
     expect(courseBookingUsageLabel({ ...booking, planName: null, bookingKind: "UNPAID" })).toBe("尚未使用方案");
     expect(courseBookingUsageLabel({ ...booking, planName: null, bookingKind: "TRIAL" })).toBe("體驗");
-    expect(courseBookingUsageLabel({ ...booking, makeupForBookingId: "original" })).toBe("補課 · 綁定方案");
-    expect(courseBookingUsageLabel({ ...booking, openingMakeup: true })).toBe("期初補課（獨立權益）");
+    expect(courseBookingUsageLabel({ ...booking, isMakeup: true })).toBe("補課 · 綁定方案");
+    expect(courseBookingUsageLabel({ ...booking, openingMakeup: true })).toBe("期初補課（獨立權益，請由店家處理）");
     expect(courseBookingUsageLabel({ ...booking, planName: null, bookingKind: "TEACHER_MAKEUP" })).toBe("老師曠課免費補課");
   });
 });
