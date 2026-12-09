@@ -16,7 +16,7 @@ import { getCurrentUser } from "@/lib/session";
 import { checkPermission } from "@/lib/permissions";
 import { getCachedStorePlan } from "@/lib/query-cache";
 import { FEATURES } from "@/lib/feature-flags";
-import { hasStoreFeature } from "@/lib/feature-gate";
+import { getStoreFeaturePresentation, hasStoreFeature } from "@/lib/feature-gate";
 import { DATA_EXPORT_LOCKED_MESSAGE, DATA_EXPORT_SELECT_STORE_MESSAGE, hasDataExportFeature } from "@/lib/data-export-gate";
 import { ServerTiming, withTiming } from "@/lib/perf";
 import { FeatureGate } from "@/components/feature-gate";
@@ -89,7 +89,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   // E5 關懷後成果（第一版只有蒸足）：要看得到全店顧客（只看指派顧客的員工不顯示全店人數），且顧客經營功能開放。
   const careOutcomesVisible = !!reportsStoreId && reportModule === "steamfoot" && canReadCustomers
     && typeof getManagerCustomerWhere(user.role, user.staffId, reportsStoreId).assignedStaffId !== "string"
-    && (await import("@/lib/feature-gate").then((m) => m.getStoreFeaturePresentation(reportsStoreId, FEATURES.CUSTOMER_CARE)).catch(() => "HIDDEN")) === "ENABLED";
+    && (await getStoreFeaturePresentation(reportsStoreId, FEATURES.CUSTOMER_CARE).catch(() => "HIDDEN")) === "ENABLED";
   const selection = resolveAnalysisRange(params);
   const { startDate, endDate, preset: activePreset } = selection;
   const periodRanges = analysisComparisonRanges(selection, activePreset);
