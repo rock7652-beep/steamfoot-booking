@@ -273,10 +273,14 @@ export async function runHumanSupportFinalReminders(now = new Date()): Promise<H
   return result;
 }
 
+export function lockStoreAiConversation(tx: Prisma.TransactionClient, storeId: string, senderIdHash: string) {
+  return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${storeId}:${senderIdHash}`}))`;
+}
+
 /**
  * Opens the one human support case for a customer (the same records the flow's 「真人客服」 leaves): a cancelled
- * conversation on the store's live flow plus its support lead. Call inside a transaction holding the per-customer
- * lock `store-ai-human-support:${storeId}:${senderIdHash}` after checking no case is open. Null: no live flow.
+ * conversation on the store's live flow plus its support lead. Call after checking no case is open within
+ * lockStoreAiConversation's transaction. Null: no live flow.
  */
 export async function createHumanSupportCase(tx: Prisma.TransactionClient, input: {
   storeId: string; provider: Prisma.DigitalButlerConversationUncheckedCreateInput["provider"]; channelAccountId: string; senderId: string; senderIdHash: string;
@@ -334,7 +338,7 @@ export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTex
     // One open case per store and customer: concurrent requests are serialized, and the case is
     // created in the same transaction, so a second request finds it instead of opening another.
     const opened = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${input.storeId}:${senderIdHash}`}))`;
+      await lockStoreAiConversation(tx, input.storeId, senderIdHash);
       const existing = await tx.digitalButlerLead.findFirst({ where: openCase, orderBy: { updatedAt: "desc" }, select: { id: true } });
       if (existing) {
         // Asking again records the message and restarts the case's activity, so an idle

@@ -17,6 +17,9 @@ import { knowledgeGapItems, type GapRow, type KnowledgeGapItem } from "./store-a
 import type { UserRole } from "@prisma/client";
 import { parseOperations, type OperationIntent } from "./store-customer-request-operations";
 import { maskSensitiveIdentifiers } from "@/lib/digital-butler-sensitive-json";
+import { BINDING_LINK, CARE_LINK, CARE_OUTCOME, CARE_OUTCOME_SOURCES, CARE_PENDING, REMINDER_LINK, pickReportGuide, reportGuideKindOf, reportGuideLines, reportGuideNeed, type ReportGuide, type ReportGuideKind } from "@/lib/store-manager-report-guides";
+import type { CarePendingSummary } from "@/server/queries/customer-care-summary";
+import { CARE_OUTCOME_DAYS, CARE_SOURCES, CARE_SOURCE_LABELS, type CareOutcomeSummary } from "@/lib/care-outcomes";
 
 /**
  * AI 數位店長日報 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily report. Every number
@@ -76,6 +79,12 @@ export type StoreManagerReport = {
      * checks (reasoning) or whose lookups failed (tools). Absent when there is nothing worth the store's attention. */
     knowledge?: { gaps: KnowledgeGapItem[]; reasoning: number; toolErrors: number } } | null;
   attention: string[];
+  /** E3 顧客經營待關懷人數（與顧客經營頁同一判斷）。null: 讀取失敗；absent: 功能未開放或本模組不提供（美業）。 */
+  carePending?: CarePendingSummary | null;
+  /** E3 可給的既有功能建議（依優先順序）；每份日報依收件人權限與近期紀錄最多顯示一項。 */
+  guides?: ReportGuide[];
+  /** E5：每週一，上週剛滿 30 天觀察期的關懷成果（蒸足）；null＝讀取失敗。 */
+  careOutcomes?: CareOutcomeSummary | null;
   todo?: ReportTodo;
   /** When the numbers were read (Taiwan time, YYYY-MM-DD HH:mm). */
   generatedAt?: string;
@@ -364,6 +373,20 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     ...(todo ? { todo } : {}),
     generatedAt: formatTWDateTime(now),
   };
+  // E3: 顧客經營待關懷人數與功能善用建議，只在顧客經營功能「開放」時讀取；失敗時不影響其他段落。
+  const careOpen = await safe("care-feature", () => import("@/lib/feature-gate").then((m) => m.getStoreFeaturePresentation(storeId, FEATURES.CUSTOMER_CARE)));
+  if (careOpen === "ENABLED" && reportModule !== "beauty") {
+    const care = await safe("care-pending", () => import("@/server/queries/customer-care-summary").then((m) => m.getStoreCarePendingSummary(storeId, reportModule, now)));
+    report.carePending = care ?? null;
+    const guides = await safe("care-guides", () => import("./store-manager-report-guides").then((m) => m.readReportGuides(storeId, reportModule, care, now, database)));
+    if (guides?.length) report.guides = guides;
+    // E5：每週一彙整一次，只看上週剛滿 30 天觀察期的顧客，每位顧客只在日報出現一次。
+    if (reportModule === "steamfoot" && weekday(today) === "一") {
+      const range = { startDate: addTaiwanDuration(today, -CARE_OUTCOME_DAYS - 7, "DAY"), endDate: addTaiwanDuration(today, -CARE_OUTCOME_DAYS - 1, "DAY") };
+      const outcomes = await safe("care-outcomes", () => import("@/server/queries/care-outcomes").then((m) => m.getSteamfootCareOutcomes(storeId, range, now, database)));
+      report.careOutcomes = outcomes ?? null;
+    }
+  }
   report.attention = attentionItems(report);
   return report;
 }
@@ -416,7 +439,9 @@ const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8,
  * - the AI butler's results: business_hours.manage (the AI butler settings page);
  * - who a pending payment is from and its amount: transaction.read (otherwise the digest's count only).
  */
-export type ReportView = { revenue: boolean; bookings: boolean; plans: boolean; ai: boolean; payments?: boolean };
+export type ReportView = { revenue: boolean; bookings: boolean; plans: boolean; ai: boolean; payments?: boolean;
+  /** 顧客經營待關懷人數：customer.read、顧客經營功能「開放」，且看得到全店顧客（與課程／美業的方案到期相同）。 */
+  care?: boolean };
 type ReportSection = "revenue" | "bookings" | "plans" | "ai";
 
 /** Facts worth the manager's attention that no section already lists, each with its own number. */
@@ -425,7 +450,7 @@ export function attentionItems(r: StoreManagerReport, view: ReportView = FULL_VI
   if (r.ai && r.ai.undelivered > 0) items.push({ section: "ai", text: `昨天有 ${r.ai.undelivered} 則 AI 回覆未能送達顧客` });
   return items.filter((item) => view[item.section]).map((item) => item.text);
 }
-const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: true, payments: true };
+const FULL_VIEW: ReportView = { revenue: true, bookings: true, plans: true, ai: true, payments: true, care: true };
 
 /**
  * AI 數位店長日報 follows the person who turned it on for this recipient (staffId = 開啟者). Their identity and current
@@ -449,7 +474,7 @@ export async function staffReportView(storeId: string, staff: { id: string | nul
   const care = reportModule === "course" || reportModule === "beauty";
   // 美業 plan figures also need the 美業 back office's own plan access (wallet.read with 方案管理 and 顧客管理), as the dashboard does.
   const beauty = reportModule === "beauty";
-  const [transactions, bookings, wallets, settings, txFeature, planFeature] = await Promise.all([
+  const [transactions, bookings, wallets, settings, txFeature, planFeature, careView] = await Promise.all([
     can("transaction.read"), can("booking.read"),
     care ? Promise.all([carePlansVisible(storeId, staff, can), beauty ? can("wallet.read") : true,
       // The 美業 dashboard loads neither customers nor cards without 顧客管理, so its 關懷 shows no expiring plans then.
@@ -457,8 +482,10 @@ export async function staffReportView(storeId: string, staff: { id: string | nul
     can("business_hours.manage"),
     hasStoreFeature(storeId, FEATURES.TRANSACTION_MANAGEMENT).catch(() => false),
     care && !beauty ? Promise.resolve(true) : hasStoreFeature(storeId, FEATURES.PLAN_MANAGEMENT).catch(() => false),
+    // 美業的顧客經營依美業權限另行判斷，日報不提供待關懷人數。
+    beauty ? Promise.resolve(false) : carePlansVisible(storeId, staff, can),
   ]);
-  return { revenue: (role === "OWNER" || role === "ADMIN") && transactions && txFeature, bookings, plans: wallets && planFeature, ai: settings, payments: transactions };
+  return { revenue: (role === "OWNER" || role === "ADMIN") && transactions && txFeature, bookings, plans: wallets && planFeature, ai: settings, payments: transactions, care: careView };
 }
 
 /** A course or 美業 store's 方案快到期 is its 顧客關懷 count: customer.read with 顧客經營 enabled, for someone who sees
@@ -482,6 +509,10 @@ export const REPORT_SECTIONS = {
 } as const;
 /** A line under an item that says what to do next (the shared LINE card indents it under the item). */
 export const NEXT_STEP = "→ ";
+const CARE_NOTIFIED = "另 ";
+const CARE_UNAVAILABLE = "待關懷名單暫時無法取得";
+const CARE_OPEN_STEP = "至「顧客經營」查看名單，聯繫後按「關懷」記錄結果";
+
 export const REPORT_FOOTER = "資料統計：";
 const NO_TODO = "目前無待處理事項";
 const STALE = `（超過 ${STALE_REQUEST_HOURS} 小時）`;
@@ -714,7 +745,8 @@ function todayLines(r: StoreManagerReport): string[] {
  * daily to-do digest (only for a recipient who also receives the digest: never wider than what they already get).
  * Sections with nothing to say (顧客關懷, AI 工作成果) are left out; 優先待辦 always says whether anything is waiting.
  */
-export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView = FULL_VIEW, options: { withTodo?: boolean } = {}): string[] {
+export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView = FULL_VIEW,
+  options: { withTodo?: boolean; /** 這位收件人近期已收過的建議（不重複出現）。 */ recentGuides?: ReadonlySet<ReportGuideKind> } = {}): string[] {
   const sections: string[][] = [];
   const yesterday = yesterdayLines(r, view);
   if (yesterday.length) sections.push([`${REPORT_SECTIONS.yesterday}（${md(r.yesterday.date)}）`, ...yesterday]);
@@ -744,11 +776,28 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
   if (!shown.length && restTotal === 0 && !(view.bookings && r.requests.open === null) && (view.bookings || withTodo)) todo.push(NO_TODO);
   if (todo.length) sections.push([REPORT_SECTIONS.todo, ...todo]);
 
-  if (view.plans && r.expiringPlans.count === null) sections.push([REPORT_SECTIONS.care, "方案到期資料暫時無法取得"]);
+  // 顧客關懷：待關懷人數（E3）→ 方案到期 → 最多一項既有功能建議。
+  const care: string[] = [];
+  if (view.care && r.carePending === null) care.push(CARE_UNAVAILABLE);
+  else if (view.care && r.carePending && r.carePending.pending + r.carePending.notified > 0) {
+    const c = r.carePending;
+    if (c.pending > 0) care.push(`${CARE_PENDING}${c.pending} 位｜${c.reasons.map((x) => `${x.title} ${x.count}`).join("、")}`);
+    if (c.notified > 0) care.push(`${CARE_NOTIFIED}${c.notified} 位近 7 天已收到自動通知，暫不列入（已發送不等於已完成關懷）`);
+    if (c.pending > 0) care.push(`${NEXT_STEP}${CARE_OPEN_STEP}`);
+  }
+  // E5：每週一的關懷成果，只有人數（不放比例與金額），也不寫成關懷造成的結果。
+  if (view.care && r.careOutcomes && r.careOutcomes.all.customers > 0) {
+    const o = r.careOutcomes.all;
+    care.push(`${CARE_OUTCOME}上週滿 ${CARE_OUTCOME_DAYS} 天 ${o.customers} 位：自行預約 ${o.selfBooked}・店長代約 ${o.staffBooked}・回店 ${o.visited}・確認收款續購 ${o.repurchased}（關懷後的行為，不代表關懷造成）`);
+    const sources = CARE_SOURCES.filter((s) => r.careOutcomes!.bySource[s].customers > 0)
+      .map((s) => `${CARE_SOURCE_LABELS[s]} ${r.careOutcomes!.bySource[s].customers}`);
+    if (sources.length > 1) care.push(`${CARE_OUTCOME_SOURCES}${sources.join("・")}`);
+  }
+  if (view.plans && r.expiringPlans.count === null) care.push("方案到期資料暫時無法取得");
   else if (view.plans && r.expiringPlans.count && !r.expiringPlans.items?.length) {
     // A module without a per-member list (course): its count, and where the list is.
-    sections.push([REPORT_SECTIONS.care, `・${r.expiringPlans.count} 位會員方案 ${r.expiringPlans.days ?? EXPIRING_PLAN_DAYS} 天內到期`,
-      `${NEXT_STEP}至顧客關懷查看名單，聯繫會員${r.module === "beauty" ? "安排服務" : "安排上課"}或續購`]);
+    care.push(`・${r.expiringPlans.count} 位會員方案 ${r.expiringPlans.days ?? EXPIRING_PLAN_DAYS} 天內到期`,
+      `${NEXT_STEP}至顧客關懷查看名單，聯繫會員${r.module === "beauty" ? "安排服務" : "安排上課"}或續購`);
   } else if (view.plans && r.expiringPlans.count) {
     const plans = r.expiringPlans.items ?? [];
     const list = r.expiringPlans.count > LIST_FULL ? plans.slice(0, LIST_SHOWN) : plans;
@@ -766,8 +815,11 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
       return [`・${oneLine(p.name)}｜${p.total ? `${p.total} 堂方案` : oneLine(p.plan)}｜${sessions}｜${md(p.expiry)} 到期`, `${NEXT_STEP}${next}`];
     });
     const more = r.expiringPlans.count - list.length;
-    sections.push([REPORT_SECTIONS.care, ...lines, ...(more > 0 ? [`其餘 ${more} 位 ${r.expiringPlans.days ?? EXPIRING_PLAN_DAYS} 天內到期，請至後台查看`] : [])]);
+    care.push(...lines, ...(more > 0 ? [`其餘 ${more} 位 ${r.expiringPlans.days ?? EXPIRING_PLAN_DAYS} 天內到期，請至後台查看`] : []));
   }
+  const guide = pickReportGuide(r.guides, { ai: view.ai, care: view.care === true }, options.recentGuides);
+  if (guide) care.push(...reportGuideLines(guide, NEXT_STEP));
+  if (care.length) sections.push([REPORT_SECTIONS.care, ...care]);
 
   if (view.ai && !r.ai) sections.push([`${REPORT_SECTIONS.ai}（${md(r.yesterday.date)}）`, "AI 工作紀錄暫時無法取得"]);
   else if (view.ai && r.ai) {
@@ -865,6 +917,20 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
         else if (line === NO_TODO && viewer.bookings) out.push(line);
       }
       if (out.length) kept.push("", heading, ...out);
+    } else if (heading.startsWith(REPORT_SECTIONS.care)) {
+      // E3: the care section mixes 待關懷 counts (care), plan lines (plans) and one feature guide (by its kind);
+      // each line keeps the visibility of the item it belongs to (a 下一步 follows its item).
+      const out: string[] = [];
+      let visible = false;
+      for (const line of body) {
+        const guide = reportGuideKindOf(line);
+        if (guide) visible = viewer[reportGuideNeed(guide)] === true;
+        else if (line.startsWith(CARE_PENDING) || line.startsWith(CARE_NOTIFIED) || line === CARE_UNAVAILABLE
+          || line.startsWith(CARE_OUTCOME) || line.startsWith(CARE_OUTCOME_SOURCES)) visible = viewer.care === true;
+        else if (!line.startsWith(NEXT_STEP)) visible = viewer.plans;
+        if (visible) out.push(line);
+      }
+      if (out.length) kept.push("", heading, ...out);
     } else if (need && viewer[need]) kept.push("", heading, ...body);
     section = [];
   };
@@ -873,7 +939,11 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
     else if (line.startsWith("■ ")) { flush(); section = [line]; } else if (section.length && line !== "") section.push(line);
   }
   flush();
-  const before = lines.slice(0, start), after = lines.slice(end);
+  const before = lines.slice(0, start);
+  // A link to 顧客經營 or 提醒管理 stays only with the care lines it belongs to.
+  const after = lines.slice(end).filter((line) => !(line.startsWith(CARE_LINK) && !kept.some((l) => l.startsWith(CARE_PENDING) || reportGuideKindOf(l) === "care-record"))
+    && !(line.startsWith(REMINDER_LINK) && !kept.some((l) => reportGuideKindOf(l) === "trial-care"))
+    && !(line.startsWith(BINDING_LINK) && !kept.some((l) => reportGuideKindOf(l) === "line-unreachable")));
   if (kept.some((line) => line.startsWith("■ ") && !line.startsWith(REPORT_SECTIONS.todo)))
     return [...before, report[0], ...kept, ...(stamp ? ["", stamp] : []), ...after].join("\n");
   // Only the merged to-do lines are left for this viewer: show them as the to-do digest they would have received.

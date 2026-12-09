@@ -1,7 +1,6 @@
 import {createHash} from 'node:crypto';
-import {readFileSync, mkdtempSync, mkdirSync, writeFileSync, rmSync} from 'node:fs';
-import {join} from 'node:path';
-import {tmpdir} from 'node:os';
+import {readFileSync} from 'node:fs';
+import {createSingleProductionMigrationScope, otherProductionMigrationHistoryFingerprint} from './single-production-migration-scope.mjs';
 export const IMAGE_ANNOUNCEMENTS_MIGRATION='20261020100000_image_announcements';
 export const IMAGE_ANNOUNCEMENTS_MIGRATION_FILE=`prisma/migrations/${IMAGE_ANNOUNCEMENTS_MIGRATION}/migration.sql`;
 export const IMAGE_ANNOUNCEMENTS_CHECKSUM='eae83871df1395a42918bf55b28e1df6f6da11d8580cb4029d435494a5f0246f';
@@ -55,22 +54,9 @@ export function imageAnnouncementsLedgerApplied(s){
  */
 export function createImageAnnouncementsMigrationScope(){
  verifyImageAnnouncementsChecksum();
- const directory=mkdtempSync(join(tmpdir(),'image-announcements-release-'));
- try{
-  const migrations=join(directory,'migrations');
-  mkdirSync(join(migrations,IMAGE_ANNOUNCEMENTS_MIGRATION),{recursive:true});
-  const sql=readFileSync(IMAGE_ANNOUNCEMENTS_MIGRATION_FILE);
-  if(createHash('sha256').update(sql).digest('hex')!==IMAGE_ANNOUNCEMENTS_CHECKSUM)reject('checksum_mismatch');
-  writeFileSync(join(migrations,IMAGE_ANNOUNCEMENTS_MIGRATION,'migration.sql'),sql);
-  writeFileSync(join(migrations,'migration_lock.toml'),'provider = "postgresql"\n');
-  const schema=join(directory,'schema.prisma');
-  writeFileSync(schema,'datasource db {\n provider = "postgresql"\n url = env("DIRECT_URL")\n}\n');
-  return{directory,schema,cleanup:()=>rmSync(directory,{recursive:true,force:true})};
- }catch(error){rmSync(directory,{recursive:true,force:true});throw error;}
-}
-async function otherHistoryFingerprint(db){
- const rows=await db.$queryRawUnsafe(`SELECT coalesce(jsonb_agg(to_jsonb(m) ORDER BY id),'[]'::jsonb) AS entries FROM public._prisma_migrations m WHERE migration_name<>$1`,IMAGE_ANNOUNCEMENTS_MIGRATION);
- return createHash('sha256').update(JSON.stringify(rows[0].entries)).digest('hex');
+ return createSingleProductionMigrationScope({
+  id: IMAGE_ANNOUNCEMENTS_MIGRATION, file: IMAGE_ANNOUNCEMENTS_MIGRATION_FILE, checksum: IMAGE_ANNOUNCEMENTS_CHECKSUM,
+ });
 }
 /** Called only after ci-migrate's production/project/target guards.
  * The CLI records the real application; never resolves unrelated history.
@@ -87,14 +73,14 @@ export async function runImageAnnouncementsMigration(prisma,runPrisma,log=()=>{}
    log('image_announcements_already_applied_verified');return 'already-applied';
   }
   if(before.relations.length||before.columns.length||before.constraints.length||before.indexes.length)reject('preflight_rejected');
-  const history=await otherHistoryFingerprint(tx);
+  const history=await otherProductionMigrationHistoryFingerprint(tx, IMAGE_ANNOUNCEMENTS_MIGRATION);
   const scope=createImageAnnouncementsMigrationScope();
   try{
    log('image_announcements_preflight_verified');
    if(runPrisma(['migrate','deploy','--schema',scope.schema]).exitCode!==0)reject('deploy_failed');
    const after=await readImageAnnouncementsSnapshot(tx);
    if(!hasExpectedImageAnnouncementsSchema(after)||!imageAnnouncementsLedgerApplied(after))reject('final_schema_rejected');
-   if(await otherHistoryFingerprint(tx)!==history)reject('unrelated_history_changed');
+   if(await otherProductionMigrationHistoryFingerprint(tx, IMAGE_ANNOUNCEMENTS_MIGRATION)!==history)reject('unrelated_history_changed');
    log('image_announcements_unrelated_history_unchanged');
    log('image_announcements_final_schema_verified');return 'applied';
   }finally{scope.cleanup();}

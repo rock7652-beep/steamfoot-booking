@@ -1,3 +1,4 @@
+import { beautyBookingUsageLabel } from "@/lib/booking-usage-label";
 import {readInitialAnnouncements} from '@/server/services/image-announcements';
 import {beautyCardProgressForActor} from './portal-details';
 import {readBeautyPublicCalendar} from "./public-calendar";
@@ -153,6 +154,13 @@ export async function beautyPortalForActor(a:BeautyActor,work:boolean,month=toLo
     !work && beautyHealthEnabled(a.storeId),
     work ? beautyPrisma.$queryRaw<Array<{id:string;name:string}>>`SELECT id,name FROM "CourseRoom" WHERE "storeId"=${a.storeId}` : [],
   ]);
+  // Names follow the authorized appointment, including companion and historical cards.
+  const boundCardIds = work ? [] : [...new Set(rows.flatMap(row => row.cardId ? [row.cardId] : []))];
+  const boundCards = boundCardIds.length ? await beautyPrisma.beautyCard.findMany({
+    where: { storeId: a.storeId, id: { in: boundCardIds } },
+    select: { id: true, name: true },
+  }) : [];
+  const boundCardNames = new Map(boundCards.map(card => [card.id, card.name]));
   const memberIds=[...new Set([a.customerId!,...cards.flatMap(c=>c.memberIds)])];
   const [held,members]=await Promise.all([
     cards.length ? beautyPrisma.beautyAppointment.groupBy({by:['cardId'],where:{storeId:a.storeId,cardId:{in:cards.map(c=>c.id)},status:'RESERVED'},_count:{id:true}}) : [],
@@ -199,6 +207,7 @@ export async function beautyPortalForActor(a:BeautyActor,work:boolean,month=toLo
 
       locationId:b.locationId,
       cardId:b.cardId,
+      ...(!work && { usageLabel: beautyBookingUsageLabel(b, boundCardNames.get(b.cardId ?? "")) }),
     })),
     cards: cards.map((c) => ({
       id: c.id,

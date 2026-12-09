@@ -1,15 +1,120 @@
 import assert from "node:assert/strict";
 import { execFile, execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
+import { PrismaClient } from "@prisma/client";
+import {
+  REMINDER_DIAGNOSTIC_MIGRATION, isReminderDiagnosticDirectConnection, runReminderDiagnosticMigration,
+} from "../../reminder-diagnostic-production-migration.mjs";
+import { createSingleProductionMigrationScope } from "../../single-production-migration-scope.mjs";
+import { validateReminderMigrationJob } from "../../run-reminder-diagnostic-migration-job.mjs";
 import { startPostgres } from "./disposable.mjs";
 import { createOwnedRun } from "./owned-run.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const runCli = promisify(execFile);
+
+test("the one-off runner requires a protected main dispatch and the exact approved checkout", () => {
+  const sha = "a".repeat(40);
+  const env = {
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REPOSITORY: "rock7652-beep/steamfoot-booking",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_REF_PROTECTED: "true",
+    GITHUB_WORKFLOW_REF: "rock7652-beep/steamfoot-booking/.github/workflows/reminder-diagnostic-migration.yml@refs/heads/main",
+    GITHUB_WORKFLOW_SHA: sha,
+    GITHUB_SHA: sha,
+    REMINDER_MIGRATION_APPROVED_SHA: sha,
+    REMINDER_MIGRATION_CONFIRMATION: "APPLY_1730_ONLY",
+  };
+  assert.doesNotThrow(() => validateReminderMigrationJob(env, sha));
+  for (const overrides of [
+    { GITHUB_REPOSITORY: "other/steamfoot-booking" },
+    { GITHUB_EVENT_NAME: "push" },
+    { GITHUB_REF: "refs/heads/review" },
+    { GITHUB_REF_PROTECTED: "false" },
+    { GITHUB_WORKFLOW_REF: env.GITHUB_WORKFLOW_REF.replace("migration.yml", "other.yml") },
+    { GITHUB_WORKFLOW_SHA: "b".repeat(40) },
+  ]) {
+    assert.throws(() => validateReminderMigrationJob({ ...env, ...overrides }, sha), /scope_rejected/);
+  }
+  assert.throws(() => validateReminderMigrationJob(env, "b".repeat(40)), /approval_rejected/);
+  assert.throws(() => validateReminderMigrationJob({ ...env, REMINDER_MIGRATION_APPROVED_SHA: "b".repeat(40) }, sha), /approval_rejected/);
+  assert.throws(() => validateReminderMigrationJob({ ...env, REMINDER_MIGRATION_CONFIRMATION: "APPLY_ALL" }, sha), /approval_rejected/);
+});
+
+test("reminder migration only accepts encrypted connections to the pinned project on the direct or session port", () => {
+  const project = "approvedref";
+  for (const url of [
+    "postgresql://postgres@db.approvedref.supabase.co:5432/postgres?sslmode=require",
+    "postgresql://postgres.approvedref@aws-0-region.pooler.supabase.com:5432/postgres?sslmode=verify-full",
+  ]) {
+    assert.equal(isReminderDiagnosticDirectConnection(url, project), true);
+  }
+  for (const url of [
+    "postgresql://postgres.approvedref@aws-0-region.pooler.supabase.com:6543/postgres?sslmode=require",
+    "postgresql://postgres.approvedref@untrusted.example:5432/postgres?sslmode=require",
+    "postgresql://postgres@db.otherref.supabase.co:5432/postgres?sslmode=require",
+    "postgresql://postgres@db.approvedref.supabase.co:5432/postgres?sslmode=disable",
+    "postgresql://postgres@db.approvedref.supabase.co:5432/postgres?sslmode=require&host=untrusted.example",
+  ]) {
+    assert.equal(isReminderDiagnosticDirectConnection(url, project), false);
+  }
+});
+
+test("production guard rehearses only the pinned reminder migration and verifies its own ledger entry", async () => {
+  const pgBin = process.env.QA_POSTGRES_BIN || execFileSync("pg_config", ["--bindir"], { encoding: "utf8" }).trim();
+  const work = await createOwnedRun(pgBin);
+  let db;
+  let prisma;
+  try {
+    db = await startPostgres(work, pgBin);
+    const base = "20260525_add_cron_run_log";
+    const file = join(root, "prisma", "migrations", base, "migration.sql");
+    const baseScope = createSingleProductionMigrationScope({
+      id: base, file, checksum: createHash("sha256").update(await readFile(file)).digest("hex"),
+    });
+    const runPrisma = async (args) => ({
+      exitCode: await work.command(process.execPath, [join(root, "node_modules/prisma/build/index.js"), ...args]),
+    });
+    try {
+      assert.equal((await runPrisma(["migrate", "deploy", "--schema", baseScope.schema])).exitCode, 0);
+    } finally {
+      baseScope.cleanup();
+    }
+    prisma = new PrismaClient({ datasourceUrl: work.env.DIRECT_URL });
+    const guardedDeploy = (args) => {
+      assert.deepEqual(args.slice(0, 3), ["migrate", "deploy", "--schema"]);
+      assert.notEqual(dirname(args[3]), dirname(baseScope.schema));
+      return runPrisma(args);
+    };
+    const noDeploy = () => assert.fail("guard called Prisma without passing preflight");
+    await assert.rejects(runReminderDiagnosticMigration(prisma, noDeploy), /preflight_rejected/);
+    await db.query('ALTER TABLE public."CronRunLog" ENABLE ROW LEVEL SECURITY');
+
+    const ledger = () => db.query("SELECT * FROM public._prisma_migrations ORDER BY migration_name").then(r => r.rows);
+    const before = await ledger();
+    assert.equal(await runReminderDiagnosticMigration(prisma, guardedDeploy), "applied");
+    const after = await ledger();
+    assert.equal(after.length, before.length + 1);
+    assert.deepEqual(after.filter(row => row.migration_name !== REMINDER_DIAGNOSTIC_MIGRATION), before);
+    assert.equal(await runReminderDiagnosticMigration(prisma, noDeploy), "already-applied");
+    await db.query("ALTER VIEW reminder_diagnostics.reminder_runs SET (security_barrier=false)");
+    await assert.rejects(runReminderDiagnosticMigration(prisma, noDeploy), /applied_state_rejected/);
+  } finally {
+    try {
+      await prisma?.$disconnect();
+      await db?.end();
+    } finally {
+      assert.equal(await work.destroy(), true);
+    }
+  }
+});
 
 test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects writable roles", async () => {
   const pgBin = process.env.QA_POSTGRES_BIN || execFileSync("pg_config", ["--bindir"], { encoding: "utf8" }).trim();

@@ -1,9 +1,60 @@
 import pg from "pg";
 import evidence from "../src/server/reminder-cron-evidence.ts";
+import effectiveness from "../src/server/trial-care-effectiveness.ts";
+import dateUtils from "../src/lib/date-utils.ts";
 
 const { diagnoseReminderRun } = evidence;
+const { diagnoseTrialCareEffectiveness } = effectiveness;
+const { addTaiwanDuration, toLocalDateStr } = dateUtils;
 
-const usage = "npm run ops:diagnose-reminder -- --run-id <CronRunLog.id>";
+const usage = "npm run ops:diagnose-reminder -- --run-id <CronRunLog.id>\n       npm run ops:diagnose-reminder -- --trial-care-effectiveness [--days <1-90>]";
+
+/**
+ * 功能「已開啟卻沒作用」：蒸足體驗後關懷的唯讀檢查（只輸出門市 ID 與數量，不含顧客資料）。
+ * 需要能讀取預約與體驗關懷紀錄的唯讀連線；權限不足時明確回報，不推測。
+ */
+async function readTrialCareEvidence(connectionString, days) {
+  const client = new pg.Client({ connectionString, connectionTimeoutMillis: 5000, query_timeout: 10000 });
+  try {
+    await client.connect();
+    await client.query("BEGIN READ ONLY");
+    await client.query("SET LOCAL statement_timeout = '8s'");
+    const { rows: [access] } = await client.query(`
+      SELECT
+        has_table_privilege(current_user, 'public."TrialCareLog"', 'INSERT,UPDATE,DELETE,TRUNCATE')
+          OR has_table_privilege(current_user, 'public."Booking"', 'INSERT,UPDATE,DELETE,TRUNCATE') AS writable,
+        has_table_privilege(current_user, 'public."TrialCareSetting"', 'SELECT') AND has_table_privilege(current_user, 'public."TrialCareLog"', 'SELECT')
+          AND has_table_privilege(current_user, 'public."Booking"', 'SELECT') AND has_table_privilege(current_user, 'public."Customer"', 'SELECT')
+          AND has_table_privilege(current_user, 'public."Store"', 'SELECT') AS readable
+    `);
+    if (access.writable) return { error: "WRITABLE_ROLE" };
+    if (!access.readable) return { error: "TRIAL_CARE_EVIDENCE_UNAVAILABLE" };
+    const { rows: settings } = await client.query(`
+      SELECT s."storeId", s.enabled, s."activatedAt" AT TIME ZONE 'UTC' AS "activatedAt", s.rules,
+        (SELECT json_build_object('status', e.status::text, 'startsAt', e."startsAt", 'expiresAt', e."expiresAt")
+          FROM "StoreFeatureEntitlement" e WHERE e."storeId" = s."storeId" AND e."featureKey" = 'line_reminder' LIMIT 1) AS "featureEntitlement"
+      FROM "TrialCareSetting" s JOIN "Store" st ON st.id = s."storeId"
+      WHERE st."industryModule" = 'STEAMFOOT' AND st."isDemo" = false AND st."operatingStatus" = 'ACTIVE'
+    `);
+    const storeIds = settings.map((row) => row.storeId);
+    // Business dates follow the Taiwan calendar.
+    const from = addTaiwanDuration(toLocalDateStr(new Date()), -days, "DAY");
+    const { rows: completions } = await client.query(`
+      SELECT b."storeId", b."customerId", to_char(b."bookingDate", 'YYYY-MM-DD') AS "bookingDate",
+        b."trialCareCompletedAt" AT TIME ZONE 'UTC' AS "markerAt",
+        (c."mergedIntoCustomerId" IS NULL AND COALESCE((SELECT u.status::text FROM "User" u WHERE u.id = c."userId"), '') <> 'SUSPENDED') AS "customerActive"
+      FROM "Booking" b JOIN "Customer" c ON c.id = b."customerId"
+      WHERE b."storeId" = ANY($1) AND b."bookingType" = 'FIRST_TRIAL' AND b."bookingStatus" = 'COMPLETED' AND b."bookingDate" >= $2::date
+    `, [storeIds, from]);
+    const { rows: logs } = await client.query(`
+      SELECT "storeId", "customerId", stage, status::text AS status, reason, "createdAt" AT TIME ZONE 'UTC' AS "createdAt"
+      FROM "TrialCareLog" WHERE "storeId" = ANY($1)
+    `, [storeIds]);
+    return { from, settings, completions, logs };
+  } finally {
+    await client.end();
+  }
+}
 
 async function readRun(connectionString, runId) {
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 5000, query_timeout: 5000 });
@@ -46,6 +97,41 @@ async function main(args, connectionString) {
   if (args.length === 1 && args[0] === "--help") {
     console.log(usage);
     console.log("使用 REMINDER_DIAGNOSTIC_READONLY_URL 連線，批次 ID 來自 CronRunLog.id。");
+    return;
+  }
+  if (args[0] === "--trial-care-effectiveness") {
+    const days = args.length === 1 ? 30 : args.length === 3 && args[1] === "--days" ? Number(args[2]) : NaN;
+    if (!Number.isInteger(days) || days < 1 || days > 90) {
+      console.error(usage);
+      process.exitCode = 2;
+      return;
+    }
+    if (!connectionString) {
+      console.error("REMINDER_DIAGNOSTIC_READONLY_URL_REQUIRED");
+      process.exitCode = 2;
+      return;
+    }
+    try {
+      const data = await readTrialCareEvidence(connectionString, days);
+      if (data.error) {
+        console.error(data.error);
+        process.exitCode = 1;
+        return;
+      }
+      const now = new Date();
+      console.log(JSON.stringify({
+        check: "TRIAL_CARE_EFFECTIVENESS", window: { days, from: data.from }, checkedAt: now.toISOString(),
+        stores: diagnoseTrialCareEffectiveness({ settings: data.settings.map((row) => ({ ...row, featureEntitlement: row.featureEntitlement && {
+          // Stored as UTC without a zone (json gives no offset).
+          status: row.featureEntitlement.status,
+          startsAt: row.featureEntitlement.startsAt ? new Date(`${row.featureEntitlement.startsAt}Z`) : null,
+          expiresAt: row.featureEntitlement.expiresAt ? new Date(`${row.featureEntitlement.expiresAt}Z`) : null } })),
+          completions: data.completions, logs: data.logs, now }),
+      }, null, 2));
+    } catch {
+      console.error("TRIAL_CARE_DIAGNOSIS_FAILED");
+      process.exitCode = 1;
+    }
     return;
   }
   const [option, runId] = args;
