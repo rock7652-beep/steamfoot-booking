@@ -14,6 +14,7 @@ vi.mock("@/lib/line-config", () => ({
   resolveLineStoreSlug: (id: string) => id === "ai-line" ? "zhubei" : null,
   getSteamButlerLineAccessToken: () => null,
   getLineAccessTokenForStore: () => "synthetic",
+  LINE_TOKEN_NOT_CONFIGURED_ERROR: "LINE token not configured for store",
 }));
 
 // CI's store-ai-work-postgres job sets STORE_AI_WORK_PG_TESTS on a pushed database; the isolated QA framework supplies

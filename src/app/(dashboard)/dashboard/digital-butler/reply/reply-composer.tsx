@@ -97,7 +97,7 @@ export function ReplyComposer({ thread, initial }: { thread: string; initial: Sn
         <form className="grid gap-3" onSubmit={(event) => { event.preventDefault(); if (draft.trim()) void submit("send"); }}>
           <label htmlFor="store-line-reply" className="font-medium">回覆內容</label>
           <textarea id="store-line-reply" rows={3} maxLength={500} value={draft} readOnly={lockedDraft}
-            onChange={(event) => setDraft(event.target.value)} className="w-full min-w-0 resize-y rounded-xl border border-earth-300 p-3 text-base" />
+            onChange={(event) => setDraft(event.target.value)} className="w-full min-w-0 resize-y rounded-xl border border-earth-300 p-3 text-base max-md:text-[16px]!" />
           <div className="flex flex-wrap gap-2">
             <button type="submit" disabled={working || !draft.trim()} className="min-h-11 rounded-xl bg-primary-700 px-4 text-white disabled:opacity-50">{lockedDraft ? "重試原訊息" : "送出 LINE"}</button>
             <button type="button" disabled={working || Boolean(draft.trim()) || lockedDraft} onClick={() => void submit("return")} className="min-h-11 rounded-xl border border-earth-300 px-4 disabled:opacity-50">交還 AI</button>
