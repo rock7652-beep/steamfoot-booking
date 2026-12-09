@@ -47,3 +47,12 @@ LINE 原生自動回覆不會把送出的文字、圖片及連結交給蒸管家
 Codex 對初版 `fde2a93` 指出 P2：多批素材超過 5 張時，若先截成最新 5 張再查快取，舊圖片永遠排不到辨識。已改成先讀此顧客全部保留圖片的已辨識資料，再從未辨識圖片中挑最多 5 張取 bytes；後續回合可繼續處理較舊圖片，不重讀已快取圖片 bytes。新增「兩批共 6 張 → 先 5 張 → 再 1 張 → 全部快取不再叫模型」測試。並修正群組測試 callback 的 TypeScript 縮窄寫法，不放寬產品或測試斷言。
 
 初版 CI 的共用隔離報告為 PASS 678、FAIL 0、BLOCKED 5、SKIPPED 0，cleanup DESTROYED、automationComplete true、complete false。5 項為功能自有 UI／裝置／角色與門市／HQ 三態／Hosted 發布證據占位；不能用工作綠燈宣稱正式發布已驗。精確最終 CI 結果補在 PR 本文；真實 LINE、真實模型、Hosted 和真機限制仍保留。
+
+## #1746 主線整合與雲端預覽補驗
+
+- 整合 main `9d84414cbc9121ac1b7f6c9e99ec1bd325bf2fa2`，保留 E7 自動通知與固定素材各自的引用來源（notice／store）。圖片不假造通知文字，後續訊息 ID 的順序不偏移。
+- 對本則完整引用、最大 held／unanswered、15 則固定素材及 3 則通知一起測試；背景超過原常駐額度時沿用既有 get_store_knowledge 按需讀取，不提高 AI 輸入或計費上限。顧客背景與其索引標為 turnSpecific，不進門市共用穩定提示快取。
+- 整合後本機 PostgreSQL 完整 114 項通過；最大容量與新固定回覆 pool=1 定向 6 項通過；相關聚焦 8 檔 95 項及 TypeScript 通過。LINE、模型與通知仍為合成傳輸，未外發。
+- 只在 Supabase 隔離測試專案套用新素材表 migration，RLS、FK、checksum／Prisma 歷史核對正確，未套用正式資料庫。
+- Vercel 已建出 `3e0c8d86` 的隔離 Preview，首次失敗為本次分支多設空白 BEAUTY_DATABASE_URL，已將該分支變數改名停用；保留既有 legacy 嚴格驗證，未修改正式／全域設定。該 Preview 登入頁 HTTP 200，仍不是整合版 Hosted 業務驗收。
+- 最終整合版 CI、Hosted 角色／HQ 三態與操作驗收尚待完成；真機／真實 LINE／真實視覺模型未驗。

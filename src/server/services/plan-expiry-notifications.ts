@@ -5,6 +5,7 @@ import { pushMessage, pushSteamButlerMessage, type LineFlexMessage } from "@/lib
 import { toLocalDateStr } from "@/lib/date-utils";
 import { resolveCentralLineRecipientForCustomer } from "@/server/services/central-line-recipient-loader";
 import { resolveVerifiedReminderLineRoute } from "@/server/services/verified-reminder-line-route";
+import { rememberDeliveredNoticeQuotes } from "./care-notice-quotes";
 import {
   parsePlanExpiryReminderEnabled,
   planExpiryReminderSettingId,
@@ -193,6 +194,8 @@ export async function runPlanExpiryNotifications(now = new Date()) {
           sentAt: result.success ? new Date() : null,
         },
       });
+      if (route.channel === "STORE") await rememberDeliveredNoticeQuotes({ storeId: wallet.storeId,
+        lineUserId: route.recipientLineUserId, messages, result });
       if (result.success) summary.sent += 1;
       else summary.failed += 1;
     }

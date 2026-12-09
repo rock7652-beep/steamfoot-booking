@@ -1,5 +1,6 @@
 import {isLineDeliveryEventCurrent} from "@/lib/line-delivery-pause";
 import { deliverManagerNotification } from "./manager-notification-delivery";
+import { rememberDeliveredNoticeQuotes } from "./care-notice-quotes";
 import { createHash } from "node:crypto";
 import { LINE_CARD_COLORS, LINE_CARD_STYLES } from "@/lib/line-card-theme";
 import { Prisma } from "@prisma/client";
@@ -591,6 +592,9 @@ export async function dispatchSessionBalanceNotifications(
             nextAttemptAt: new Date(Date.now() + 5 * 60_000),
           } : {}),
       });
+      // E7: the store-channel original, for the butler to read when the customer quotes it (best effort, never re-sent).
+      if (route.channel === "STORE") await rememberDeliveredNoticeQuotes({ storeId: notification.storeId,
+        lineUserId: route.recipientLineUserId, messages: content.messages, result });
     } catch (error) {
       console.error("[SessionBalanceNotification] dispatch failed", {
         notificationId: id,

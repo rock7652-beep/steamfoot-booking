@@ -64,7 +64,7 @@ import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
 import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
-import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
+import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
@@ -254,7 +254,14 @@ export async function runStoreAiTrial(input: {
   const settings = storeAiModuleSettings((await readAiButlerSettings(storeId, database)).settings, aiModule);
   const built = await buildStoreAiKnowledge(storeId, settings, database, aiModule);
   // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
-  const onDemand = splitStoreKnowledge(built.sources);
+  // Fixed-menu receipts and recent notices share the existing resident knowledge allowance. Keep the current
+  // quote/dialogue intact; move background material behind the same scoped read-only tool when both are large.
+  const turnContext = [...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])];
+  const fixedReply = turnContext.find((s) => s.id === "store-delivered-replies");
+  const deferredBackground = fixedReply ? turnContext.filter((s) => s.id === "customer-care-notices") : [];
+  const backgroundIds = new Set(deferredBackground.map((s) => s.id));
+  const onDemand = splitStoreKnowledge([...built.sources, ...deferredBackground.map((s) => ({ ...s, url: "" }))],
+    Math.max(0, RESIDENT_LONG_KNOWLEDGE_BYTES - (fixedReply ? turnContext.reduce((n, s) => n + Buffer.byteLength(s.text, "utf8"), 0) : 0)));
   const knowledge = { ...built, sources: onDemand.sources };
   const verified = input.customer;
   if (verified) verified.session.turn += 1;
@@ -295,7 +302,7 @@ export async function runStoreAiTrial(input: {
   });
   const choosingSlot = verified && aiModule === "steamfoot" && activeStoreAiRescheduleChoice(verified.session);
   // The current time and everything about this customer are turn-specific: sent after the store's stable knowledge.
-  const sources = [...knowledge.sources.map((s) => (s.id === "now" ? { ...s, turnSpecific: true as const } : s)),
+  const sources = [...knowledge.sources.map((s) => ((s.id === "now" || backgroundIds.has(s.id) || (s.id === "knowledge-index" && deferredBackground.length)) ? { ...s, turnSpecific: true as const } : s)),
     { id: "customer", title: "對話對象", url: "", turnSpecific: true as const,
     text: verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`) + (habits ? `\n${habits}` : "")
       : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
@@ -303,7 +310,7 @@ export async function runStoreAiTrial(input: {
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "", turnSpecific: true as const }] : []),
     ...(choosingSlot ? [{ id: "pending-reschedule-choice", title: "改期待選時段", url: "", turnSpecific: true as const,
       text: "上一個改期時段不可用。顧客若還沒指定替代日期與 24 小時制時間（YYYY-MM-DD HH:mm），先請他選定，不自行挑選、改期或轉達門市。若已預覽了顧客親自選定的時段，可以按原有確認流程處理。" }] : []),
-    ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
+    ...turnContext.filter((s) => !backgroundIds.has(s.id)).map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;

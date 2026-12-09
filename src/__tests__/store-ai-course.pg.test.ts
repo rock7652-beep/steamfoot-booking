@@ -1055,3 +1055,31 @@ it.skipIf(!enabled)("M3 music: a supplementary tuition receipt recorded after th
     await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "CourseMusicReceipt"`);
   }
 });
+
+it.skipIf(!enabled)("E7 care context (course): the member's recent card notices reach the model; a stopped balance reminder keeps only its label", async () => {
+  await seed();
+  await prisma.$executeRawUnsafe(`TRUNCATE "CourseBalanceReminderPreference"`);
+  const day = 86_400_000;
+  for (const id of [STORE, OTHER]) await prisma.messageTemplate.create({ data: { id: `course-low-balance:${id}`, storeId: id, name: "課程低可用額度提醒", body: "-" } });
+  await prisma.messageLog.create({ data: { storeId: STORE, customerId: "mem-a", channel: "LINE", status: "SENT", courseCardId: "card-a",
+    templateId: `course-low-balance:${STORE}`, sentAt: new Date(Date.now() - day), renderedBody: "團課 12 堂剩 1 堂，可以考慮續購" } });
+  await prisma.messageLog.create({ data: { storeId: STORE, customerId: "mem-a", channel: "LINE", status: "SENT", courseCardId: "card-a",
+    sentAt: new Date(Date.now() - 2 * day), renderedBody: "團課 12 堂將於 14 天後到期" } });
+  await prisma.customer.create({ data: { id: "mem-x-e7", storeId: OTHER, name: "別店學員", phone: "0900000099" } });
+  await prisma.messageLog.create({ data: { storeId: OTHER, customerId: "mem-x-e7", channel: "LINE", status: "SENT", courseCardId: "card-x",
+    templateId: `course-low-balance:${OTHER}`, sentAt: new Date(Date.now() - day), renderedBody: "別店學員的額度提醒" } });
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("目前團課 12 堂剩 7 堂。", ["customer-care-notices"]));
+  expect(await send("U-course", "收到通知了，我還剩幾堂？", transport)).toBe("REPLIED");
+  let care = (aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).toContain("剩 1 堂"); expect(care).toContain("14 天後到期"); expect(care).toContain("以即時查詢為準");
+  expect(care).not.toContain("別店學員");
+  await coursePrisma.courseBalanceReminderPreference.create({ data: { storeId: STORE, customerId: "mem-a", stoppedAt: new Date(), lastEventAt: new Date() } });
+  const again = vi.fn<typeof fetch>().mockImplementationOnce(final("好的。", ["customer-care-notices"]));
+  expect(await send("U-course", "你好", again)).toBe("REPLIED");
+  care = (aiRequestData(body(again)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).not.toContain("可以考慮續購"); expect(care).toContain("已停收"); expect(care).toContain("14 天後到期");
+  // A LINE user who is not a verified member gets nothing.
+  const guest = vi.fn<typeof fetch>().mockImplementationOnce(final("您好。", ["store"]));
+  await send("U-guest", "你好", guest);
+  expect((aiRequestData(body(guest)).approvedKnowledge as { id: string }[]).some((s) => s.id === "customer-care-notices")).toBe(false);
+});
