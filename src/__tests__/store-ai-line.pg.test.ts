@@ -710,11 +710,22 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   const { rememberStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
   const quoteText = "門市確認的活動登記內容。".repeat(500).slice(0, 5000);
   await rememberStoreAiLineQuote({ storeId: STORE, customer: "U-linked", messageId: "644201183141429899", speaker: "staff", text: quoteText });
+  // Worst-case pending history: six held + six unanswered references, each with a 200-character excerpt. The full
+  // originals remain encrypted and do not multiply the model input by 12 * 5,000 characters.
+  const pending = [];
+  for (let n = 0; n < 6; n++) {
+    const id = `64420118314142988${n}`;
+    await rememberStoreAiLineQuote({ storeId: STORE, customer: "U-linked", messageId: id, speaker: "user", text: quoteText });
+    pending.push({ text: "想了解這個的內容".repeat(30).slice(0, 200), at: Date.now(), quotedMessageId: id });
+  }
+  const stateRow = await prisma.storeAiConversation.findUniqueOrThrow({ where: { scopeKey: storeAiScopeKey(STORE, "U-linked") } });
+  await prisma.storeAiConversation.update({ where: { scopeKey: stateRow.scopeKey }, data: { state: { ...stateRow.state as object, unanswered: pending, held: pending } } });
   const quotedModel = vi.fn<typeof fetch>(final("收到，我請門市協助確認這次活動登記。", ["conversation-context"]));
   expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "這次無法過去了", replyToken: "rt",
     webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: quotedModel, reply: reply as never, notify: notify as never,
     channel: { channelAccountId: "dest", messageId: "644201183141429900", occurredAt: new Date(), quotedMessageId: "644201183141429899" } })).toBe("REPLIED");
   expect(aiRequestText(quotedModel.mock.calls[0][1]?.body)).toContain(quoteText);
+  expect(aiRequestText(quotedModel.mock.calls[0][1]?.body)).toContain("引用節錄〔顧客〕");
   expect((await turnLog()).maxInputBytes).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
 }, 20_000);
 
@@ -2188,7 +2199,7 @@ it.skipIf(!enabled)("kept messages are never an approved price, and are dropped 
   expect(requestText(transport, 0)).not.toContain("很久以前的訊息");
 });
 
-it.skipIf(!enabled)("a quote of the AI's own delivered reply is a fact; a quote of any other message is only a clue", async () => {
+it.skipIf(!enabled)("a quote of the AI's own delivered reply is a fact; an unknown original does not imply staff are replying", async () => {
   await seed();
   reply.mockImplementationOnce(async (storeId: string, _token: string, messages: { text?: string }[]) => {
     replies.push({ storeId, text: messages[0].text ?? "" });
@@ -2207,7 +2218,8 @@ it.skipIf(!enabled)("a quote of the AI's own delivered reply is a fact; a quote 
   expect(own).toContain("引用了你先前在 LINE 發送的回覆");
   const other = await quote("5559999999");
   expect(other).toContain("引用的原文目前無法取得");
-  expect(other).toContain("不能據此認定門市人員正在與顧客對話");
+  expect(other).toContain("內容及作者未知，也不代表真人正在接手");
+  expect(other).not.toContain("可 wait 由門市回覆");
   // Another store's AI reply with the same id is not this store's.
   expect(await (await import("@/server/services/store-ai-conversation-context")).quotedMessageSource("other-store", "5551234567")).toBe("OTHER");
 });
@@ -2253,6 +2265,79 @@ it.skipIf(!enabled)("quote: long customer text remains quotable, but an unsent r
   expect(await readStoreAiLineQuote(STORE, "U-linked", input.channel.messageId)).toBeNull();
 });
 
+it.skipIf(!enabled)("quote: a customer can quote their own newly received message through the full LINE runner", async () => {
+  await seed();
+  const original = "我想了解竹北店目前的優惠內容。";
+  const model = vi.fn<typeof fetch>(async () => message("請問想了解哪方面的內容？"));
+  const turn = (text: string, messageId: string, quotedMessageId?: string) => handleStoreAiLineText({
+    storeId: STORE, lineUserId: "U-linked", text, replyToken: "rt", webhookEventId: `evt-${++event}`,
+    sourceType: "user", env, transport: model, reply: reply as never, notify: notify as never,
+    channel: { channelAccountId: "dest", messageId, occurredAt: new Date(), quotedMessageId } });
+  expect(await turn(original, "644201183141429878")).toBe("REPLIED");
+  expect(await turn("這個有嗎", "644201183141429879", "644201183141429878")).toBe("REPLIED");
+  const context = aiRequestData(model.mock.calls.at(-1)?.[1]?.body).approvedKnowledge.find((s: { id: string }) => s.id === "conversation-context")!.text;
+  expect(context).toContain(`引用的原文（顧客）：${JSON.stringify(original)}`);
+  const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE }, orderBy: { createdAt: "desc" } });
+  expect((log.diagnostics as { quotedMessage: unknown }).quotedMessage).toEqual({ found: true, speaker: "user" });
+});
+
+for (const speaker of ["user", "assistant", "staff"] as const) it.skipIf(!enabled)(
+  `quote wait: ${speaker} reference survives into a later follow-up, without copying plaintext or ignoring unsend`, async () => {
+    await seed();
+    const { rememberStoreAiLineQuote, forgetStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+    const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+    const id = "644201183141429860", original = `來源-${speaker}：想問目前的優惠內容。${"中".repeat(250)}不應複製的尾端`;
+    await rememberStoreAiLineQuote({ storeId: STORE, customer: "U-linked", messageId: id, speaker, text: original });
+    // Seed a different recent topic: the outstanding quote must be available independently of recent dialogue.
+    await send("U-linked", "今天幾點關門", vi.fn<typeof fetch>(async () => message("今晚八點半關門。")));
+    const waiting = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }] });
+    const model = vi.fn<typeof fetch>(async () => waiting());
+    const before = replies.length;
+    expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "這個有嗎", replyToken: "rt",
+      webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: model, reply: reply as never, notify: notify as never,
+      channel: { channelAccountId: "dest", messageId: "644201183141429861", occurredAt: new Date(), quotedMessageId: id } })).toBe("WAITED");
+    expect(replies).toHaveLength(before);
+    const key = storeAiScopeKey(STORE, "U-linked");
+    const row = await prisma.storeAiConversation.findUniqueOrThrow({ where: { scopeKey: key } });
+    expect((row.state as { unanswered: unknown[] }).unanswered).toEqual([{ text: "這個有嗎", at: expect.any(Number), quotedMessageId: id }]);
+    expect(JSON.stringify(row.state)).not.toContain(original);
+    expect(JSON.stringify(row.state)).not.toContain("不應複製的尾端");
+
+    // This next event has no quote of its own; only the pending reference can supply the original subject.
+    expect(await send("U-linked", "？", model)).toBe("WAITED");
+    const context = aiRequestData(model.mock.calls.at(-1)?.[1]?.body).approvedKnowledge.find((s: { id: string }) => s.id === "conversation-context")!.text;
+    expect(context).toContain(original.slice(0, 200));
+    expect(context).toContain(`引用節錄〔${{ user: "顧客", assistant: "AI", staff: "門市人員" }[speaker]}〕`);
+    expect(context).not.toContain("不應複製的尾端");
+    expect(context).not.toContain("可 wait");
+    expect(context).toContain("尚未回覆的需求、最近話題");
+    // Delete only the scoped quote. The subsequent follow-up must respect the tombstone, not a cached copy.
+    await forgetStoreAiLineQuote(STORE, "U-linked", id);
+    expect(await send("U-linked", "再確認一下", model)).toBe("WAITED");
+    const afterUnsend = aiRequestData(model.mock.calls.at(-1)?.[1]?.body).approvedKnowledge.find((s: { id: string }) => s.id === "conversation-context")!.text;
+    expect(afterUnsend).not.toContain(original.slice(0, 200));
+    expect(afterUnsend).toContain("這則有引用，但原文目前無法取得");
+  });
+
+it.skipIf(!enabled)("quote wait: an unknown author remains unknown on the next turn, never a signal to wait for staff", async () => {
+  await seed();
+  const waiting = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }] });
+  const model = vi.fn<typeof fetch>(async () => waiting());
+  await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "這個有嗎", replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: model, reply: reply as never, notify: notify as never,
+    channel: { channelAccountId: "dest", messageId: "644201183141429871", occurredAt: new Date(), quotedMessageId: "644201183141429870" } });
+  const first = aiRequestText(model.mock.calls[0][1]?.body);
+  expect(first).toContain("簡短請顧客補充被引用的內容");
+  expect(first).not.toContain("可 wait 由門市回覆");
+  await send("U-linked", "？", model);
+  const next = aiRequestData(model.mock.calls.at(-1)?.[1]?.body).approvedKnowledge.find((s: { id: string }) => s.id === "conversation-context")!.text;
+  expect(next).toContain("這個有嗎");
+  expect(next).toContain("這則有引用，但原文目前無法取得；內容及作者未知");
+  expect(next).not.toContain("可 wait");
+});
+
 it.skipIf(!enabled)("after a wait, kept messages live until the newest one's own 12 hours (Codex P2)", async () => {
   await seed();
   const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
@@ -2283,7 +2368,8 @@ it.skipIf(!enabled)("presence: an unread image and a waited message are told as 
   expect(await send("U-linked", "欸 我老公填的呀", first)).toBe("WAITED");
   const ctx1 = knowledgeOf(first, 0).find((s) => s.id === "conversation-context")!.text;
   expect(ctx1).toMatch(/你沒有回覆：\d{2}:\d{2}「（傳來一張圖片，你沒有讀取）」/);
-  expect(ctx1).toContain("不能據此認定門市人員正在與顧客對話");
+  expect(ctx1).toContain("只有你曾選擇等待，不表示真人正在處理");
+  expect(ctx1).not.toContain("可 wait");
   const second = vi.fn<typeof fetch>(async () => message("首次體驗 NT$499。"));
   expect(await send("U-linked", "首次體驗多少錢？", second)).toBe("REPLIED");
   const ctx2 = knowledgeOf(second, 0).find((s) => s.id === "conversation-context")!.text;
