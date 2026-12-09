@@ -96,7 +96,6 @@ export async function listBookings(
           select: { id: true, displayName: true, colorCode: true },
         },
         servicePlan: { select: { id: true, name: true } },
-        customerPlanWallet: { select: { plan: { select: { name: true } } } },
       }
     : {
         customer: { select: { id: true, name: true, phone: true } },
@@ -110,7 +109,10 @@ export async function listBookings(
   const [bookings, total] = await Promise.all([
     prisma.booking.findMany({
       where,
-      include: includeFields,
+      include: {
+        ...includeFields,
+        customerPlanWallet: { select: { plan: { select: { name: true } } } },
+      },
       orderBy: [{ bookingDate: "desc" }, { slotTime: "asc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,

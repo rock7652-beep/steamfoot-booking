@@ -207,7 +207,7 @@ export async function beautyPortalForActor(a:BeautyActor,work:boolean,month=toLo
 
       locationId:b.locationId,
       cardId:b.cardId,
-      usageLabel: work ? null : beautyBookingUsageLabel(b, boundCardNames.get(b.cardId ?? "")),
+      ...(!work && { usageLabel: beautyBookingUsageLabel(b, boundCardNames.get(b.cardId ?? "")) }),
     })),
     cards: cards.map((c) => ({
       id: c.id,
