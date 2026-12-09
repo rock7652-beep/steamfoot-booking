@@ -21,11 +21,50 @@ This version has breaking changes — APIs, conventions, and file structure may 
 僅載入本次相關 Skill。即使執行器未自動列出 repo Skills，也可由以上路徑讀取；不能據此宣稱使用者桌面已同步或安裝。
 Skill 不增加 push、合併、部署、正式資料寫入或外發權限；既有通知停發不得自行恢復。涉及 Cloudflare 時按本次實際依賴核實必要性，不一律略過或一律阻擋；受阻只暫停依賴部分，且不得換路繞過權限拒絕。
 
+
+## 蒸管家 AI 任務入口與授權
+
+AI 任務開始時，依序讀取 [AI Product Mission](docs/steamfoot-ai-product-mission.md)、[AI Native Development Skill](.agents/skills/steamfoot-ai-native-development/SKILL.md)、[UI／Settings Framework（含第 40 節 RWD）](docs/STEAMFOOT_UI_Settings_Framework.md)、[HQ 三態](docs/hq-feature-three-state.md)，以及使命文件所指的最新 AI 專案進度。核對已確認決策、受評版本與目前阻擋後再動手。交付或交接時將進展更新到同一份進度文件。
+
+已獲授權的範圍內，自主開發、測試、修正、重測及更新進度。須由本人處理的情況限於超出授權、重大產品決策、增加預算、高風險正式資料變更，或工具／平台強制安全核准。先完成範圍內可獨立執行的工作，再集中交代需處理的行動、原因與影響。安全或費控停止時保留證據，依既有對帳與核准流程接續。
+
+永久規範只定義合作方式。每次正式環境、預算及外部操作仍依有效授權執行，並通過工具與平台要求的安全審查。不得移除、替代或繞過審查關卡。
+
+### AI 語言理解分工（2026-12-07 使用者核准）
+
+- 智能做加法、操作做減法：顧客與回覆的語言由模型在既有工具呼叫內輸出結構化欄位；系統只驗證形狀並核對權威紀錄、權限與安全。不得新增解析自然語言的正規表示式判斷意圖、品項或完成狀態。細節見 [AI Core Framework](docs/ai-core-framework.md#智能做加法操作做減法m3-ai-native-減法2026-12-07)。
+
 ## 任務回覆原則
 
 - 每次任務回覆（含進度更新與交付）的最後，只列最重要的一個下一步，寫明負責者與具體行動；不附加一串可選待辦。
 - 已在授權內且助理能繼續執行的步驟，由助理承接，不丟回使用者，也不重問已確認的事項。僅在需要本人決策、補充必要資料或新授權時，清楚提出該項問題與影響範圍；不能因列為下一步就視為獲准。
 - 已完成且沒有必要後續時，以「已完成，你目前不用操作。」收尾，不硬加工作、不捏造待辦；仍有等待或阻擋時如實說明，不假稱結案。
+
+## 開發與發布框架
+
+Development & Release Framework（2026-12-02 使用者確認）。目標：降低溝通成本、提高自主開發效率，同時維持正式站品質。沿用既有開發架構與 Skills，不另開重構專案。
+
+1. **確認後自主完成**：產品需求與開發方向確認後，自主完成開發、測試、Codex 審查、問題修正與重新驗證，不逐步停下詢問。
+2. **開工前核對**：核對其他進行中的 PR 與支線，避免重複開發；以獨立乾淨支線開發。
+3. **依風險決定驗證範圍**：遵循既有必要 CI 與[發布檢查](.agents/skills/steamfoot-release-check/SKILL.md)，不擅自降低安全標準。交易、權限、資料隔離、成本與 AI 行為等變更做完整回歸與必要的隔離實測；純文件與低風險變更依影響面驗證，避免不必要的重複審查與建置。
+4. **只回報結果，不回報過程**：一般 CI 執行中、通知、已知且已說明的外部檢查失敗等狀態不反覆回報；完成一個階段後統一回報。
+5. **需要使用者介入的事項只有**：產品決策、真正阻礙、正式資料寫入、Migration、合併與部署授權，以及必要的人工驗收（例如正式 LINE 真機）。其餘在既有授權內自行處理。
+6. **回報格式**：進度回報統一使用以下五段，沒有內容的段落寫「無」：
+   - 已完成
+   - 尚未完成
+   - 卡住的事項
+   - 需要你做的事
+   - 下一步（依[任務回覆原則](#任務回覆原則)只列最重要的一項，寫明負責者）
+
+相關功能 PR 依 [Automated QA Framework](steamfoot-acceptance-framework-mvp/README.md) 選案，預設拋棄式隔離環境；附同來源的四態報告與必要角色／帳務／UI／HQ／RWD、Hosted及真機未驗範圍。CI通過不代表release證據通過；不新增正式登入捷徑、測試交易／通知或管理者帳號設定。
+受保護Git／GitHub CLI輸出經 `scripts/qa/shared-acceptance/safe-cli.mjs` 遮蔽；403不換路重試，僅分享PR／Actions原始入口。
+
+### 正式發布流程（2026-12-05 使用者確認）
+
+- `vercel.json` 的 `git.deploymentEnabled.main=false` 是正式發布控管（自 #1346 起），**合併 main 不會、也不應自動部署**；合併後沒有 Production 部署屬預期，不得當成異常排查，也不得改 `vercel.json` 或既有部署隔離測試（斷言 `main === false`）來恢復自動部署。
+- 正式上線順序：取得合併授權 → 完整 CI 通過後合併 → 回報 main 最新 commit SHA → 取得部署授權者以 Vercel 對該 SHA 手動建立 Production 部署並 Promote → 核對部署 READY、正式網域指向該 SHA → 才執行相依的正式資料修復與正式驗證。
+- 多個 PR 一起上線時，只部署包含全部變更的最新 main SHA，不重複部署。純文件合併不需部署。
+- Claude Code、Codex、GPT 均遵循；變更此流程須使用者明確授權並另開 PR。
 
 ## 日期與時區
 
@@ -43,6 +82,12 @@ Skill 不增加 push、合併、部署、正式資料寫入或外發權限；既
 - Server action 必須用 `requirePermission()` 做後端檢查（不可只靠 UI）
 - 權限矩陣文件：`docs/role-permission-matrix.md`
 
+
+## 資料庫交易與連線池
+
+- 正式環境各 Prisma client 的連線池只有 1 條（`connection_limit=1`）。`prisma.$transaction`／`coursePrisma.$transaction`／`beautyTransaction` 內 **MUST** 只用該交易的 `tx` 讀寫；**禁止**在交易內呼叫同一 client 的外部實例（例如 `prisma.storeFeatureEntitlement.findFirst()`），或呼叫內部會使用外部 client 的 helper，否則會等待交易自己占用的連線直到 pool timeout（2026-12-03 方案提醒儲存 DB_CONNECTION）。
+- 權限、模組資格等前置檢查放在交易前；需在鎖內一致讀取的資料改傳 `tx`。另一個 client 在交易內寫入時，先確認不會等待本交易持有的鎖。
+- 不以加大 timeout 或連線數處理此類錯誤。交易流程變更須有真實 PostgreSQL、`connection_limit=1` 的回歸測試（例：`src/__tests__/course-plan-reminder-pool.pg.test.ts`），保留不得移除。
 
 ## 蒸管家 UI／Settings Framework
 
@@ -79,6 +124,7 @@ Skill 不增加 push、合併、部署、正式資料寫入或外發權限；既
 - 連結成功只依後端確認結果顯示，不代表已加入好友或通知已送達。預約已完成但連結暫時失敗時，保留預約並只重試原請求的連結，不建立第二筆預約。
 
 ## 全站 RWD 預設要求
+
 
 - 官網、HQ、所有模組後台、顧客／工作前台與 LINE LIFF 的新增或修改 UI，MUST 依 Framework 第 40 節納入 RWD；不需要使用者再次提出。
 - 共用元件按自身可用寬度排列，保留桌機密度、字級、觸控操作及編輯狀態；表格只在區塊內捲動。

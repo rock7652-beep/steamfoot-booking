@@ -8,7 +8,7 @@ import {compensationRules,type CompensationRule} from "@/lib/course-compensation
 import {handleActionError,AppError} from "@/lib/errors";
 import {revalidatePath} from "next/cache";
 const scope=z.object({templateId:z.string().min(1).max(180),staffId:z.string().max(180).default("")});
-async function actor(staffId:string,write=false){const a=await courseManager(staffId?"staff.manage":"booking.update");if(staffId&&a.user.role!=="OWNER")throw new AppError("FORBIDDEN","僅店長可設定授課人員報酬");await requireMusicFinance(a.user,a.storeId,write?"teacher.compensation.manage":"teacher.compensation.read",staffId||undefined);return a;}
+async function actor(staffId:string,write=false){const a=await courseManager(staffId?"staff.manage":"booking.update");if(staffId&&!["OWNER","ADMIN"].includes(a.user.role))throw new AppError("FORBIDDEN","僅店長可設定授課人員報酬");await requireMusicFinance(a.user,a.storeId,write?"teacher.compensation.manage":"teacher.compensation.read",staffId||undefined);return a;}
 export async function readCourseCompensation(input:unknown){try{
  const d=scope.parse(input),{storeId}=await actor(d.staffId);
  const rows=await coursePrisma.$queryRaw<Array<{staffId:string;rules:CompensationRule[];revision:number}>>`SELECT "staffId",rules,revision FROM "CourseCompensation" WHERE "storeId"=${storeId} AND "templateId"=${d.templateId} AND ("staffId"='' OR "staffId"=${d.staffId})`;
@@ -32,6 +32,8 @@ export async function saveCourseCompensation(input:unknown){try{
 
   }else if(rows.some(r=>r.staffId&&r.rules.some(rule=>!d.rules.some(v=>v.mode===rule.mode))))throw new AppError("CONFLICT","有授課人員正在使用要移除的計酬方式，請先調整授課人員設定");
   await tx.$executeRaw`INSERT INTO "CourseCompensation" ("storeId","templateId","staffId",rules,revision) VALUES (${storeId},${d.templateId},${d.staffId},${JSON.stringify(d.rules)}::jsonb,1) ON CONFLICT ("storeId","templateId","staffId") DO UPDATE SET rules=EXCLUDED.rules,revision="CourseCompensation".revision+1,"updatedAt"=NOW()`;
+  const {recalculateCourseFinancialHistory}=await import("@/server/services/course-financial-recalculation");
+  await recalculateCourseFinancialHistory(tx,{storeId,userId:user.id},{staffId:d.staffId,templateId:d.templateId});
   const context={storeId,staffName,templateName:template.name};
   await tx.$executeRaw`INSERT INTO "AuditLog" (id,"actorUserId","targetType","targetId",action,"beforeJson","afterJson","createdAt") VALUES (${crypto.randomUUID()},${user.id},'CourseCompensation',${d.staffId},'UPDATE',${JSON.stringify({...context,rules:rows.find(r=>r.staffId===d.staffId)?.rules??[]})}::jsonb,${JSON.stringify({...context,rules:d.rules})}::jsonb,now())`;
  });revalidatePath("/dashboard","layout");return {success:true as const};

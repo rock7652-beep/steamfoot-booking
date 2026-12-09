@@ -5,6 +5,8 @@ const m=vi.hoisted(()=>({manager:vi.fn(),user:vi.fn(),permission:vi.fn(),setting
 vi.mock('@/server/beauty/access',()=>({beautyManager:m.manager,beautyTransaction:vi.fn(),audit:vi.fn()}));
 vi.mock('@/lib/beauty-db',()=>({beautyPrisma:{beautySetting:{findUnique:m.setting},$queryRaw:m.query}}));
 vi.mock('@/lib/session',()=>({getCurrentUser:m.user}));
+// The main client reads the shared customer requests (the same database in production).
+vi.mock('@/lib/db',()=>({prisma:{$queryRaw:m.query}}));
 vi.mock('@/lib/permissions',()=>({checkPermission:m.permission}));
 vi.mock('@/lib/feature-gate',()=>({hasStoreFeature:vi.fn(async()=>true)}));
 vi.mock('@/lib/store-view-context-server',()=>({resolveStoreViewContextFromCookie:vi.fn(async()=>null)}));

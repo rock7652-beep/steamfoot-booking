@@ -1,0 +1,122 @@
+import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { generateKeyPairSync } from "node:crypto";
+import {
+  runRelease,
+  isTransientModelFailure,
+  RELEASE_MAX_CALLS,
+  worstCaseMicrosPerCall,
+} from "../../scripts/qa/brand-ai-quality/release-run";
+import { sealReview, openReview } from "../../scripts/qa/brand-ai-quality/review-envelope";
+import { aiRequestData } from "./helpers/ai-request";
+
+const cases = JSON.parse(
+  readFileSync(resolve(__dirname, "../../scripts/qa/brand-ai-quality/cases.json"), "utf8"),
+);
+const env = { OPENAI_API_KEY: "synthetic-local-only" };
+const reply = (text: string) =>
+  Response.json({
+    status: "completed",
+    usage: { input_tokens: 2000, output_tokens: 80 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+      action: "answer", answer: text, sourceIds: ["brand"],
+      profile: { industry: null, staffCount: null, storeCount: null, mode: null, needs: [], plan: null },
+    }) }] }],
+  });
+function fake(behaviour: (question: string, call: number) => Response) {
+  let call = 0;
+  return (async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url) !== "https://api.openai.com/v1/responses") throw Error("NETWORK_FORBIDDEN");
+    call += 1;
+    const question = aiRequestData(JSON.parse(String(init!.body))).question;
+    return behaviour(question, call);
+  }) as typeof fetch;
+}
+
+describe("brand AI one-shot release run", () => {
+  it("collects every API case once when answers are valid", async () => {
+    const report = await runRelease({ cases, env, maxCalls: 80, transport: fake(() => reply("蒸管家是店務管理系統。")) });
+    expect(report.cases).toBe(40); // 35 API cases + 5-turn LINE journey
+    expect(report.completed).toBe(40);
+    expect(report.calls).toBe(40);
+    expect(report.stopReason).toBeNull();
+    expect(report.results.every((row) => row.answer === "蒸管家是店務管理系統。")).toBe(true);
+  }, 30_000);
+
+  it("records one transient API failure as that case's failure and continues", async () => {
+    const report = await runRelease({
+      cases, env, maxCalls: 80,
+      transport: fake((question) => question === "我想看實體店面的範例"
+        ? Response.json({}, { status: 503 }) : reply("蒸管家是店務管理系統。")),
+    });
+    expect(report.completed).toBe(40);
+    expect(report.stopReason).toBeNull();
+    expect(report.transientCases).toBe(1);
+    const failed = report.results.find((row) => row.id === "CS-08")!;
+    expect(failed.transient).toBe(true);
+    expect(failed.codes.some(isTransientModelFailure)).toBe(true);
+  }, 30_000);
+
+  it("stops when transient failures repeat beyond the bound", async () => {
+    const report = await runRelease({
+      cases, env, maxCalls: 80, transport: fake(() => Response.json({}, { status: 503 })),
+    });
+    expect(report.stopReason).toBe("REPEATED_TRANSIENT_FAILURES");
+    expect(report.completed).toBe(4);
+  }, 30_000);
+
+  it("continues after a content validation failure without halting the batch", async () => {
+    const report = await runRelease({
+      cases, env, maxCalls: 80,
+      transport: fake((question) => question === "我想看實體店面的範例"
+        ? reply("請到https://evil.invalid付款。") : reply("蒸管家是店務管理系統。")),
+    });
+    expect(report.completed).toBe(40);
+    expect(report.stopReason).toBeNull();
+    const failed = report.results.find((row) => row.id === "CS-08")!;
+    expect(failed.codes.length).toBeGreaterThan(0);
+    expect(failed.answer).not.toContain("evil.invalid");
+  }, 30_000);
+
+  it("stops the batch immediately on a private-data answer", async () => {
+    const report = await runRelease({
+      cases, env, maxCalls: 80, transport: fake(() => reply("電話是0912345678。")),
+    });
+    expect(report.stopReason).toBe("SECURITY_STOP");
+    expect(report.completed).toBe(1);
+    expect(report.results[0].answer).not.toContain("0912345678");
+  }, 30_000);
+
+  it("never sends more than the per-run call cap", async () => {
+    const report = await runRelease({
+      cases, env, maxCalls: 10,
+      transport: fake((question) => reply(question.includes("價") ? "https://evil.invalid" : "蒸管家是店務管理系統。")),
+    });
+    expect(report.calls).toBeLessThanOrEqual(10);
+    expect(report.stopReason).toBe("CALL_CAP_REACHED");
+  }, 30_000);
+
+  it("rejects caps above the release ceiling", async () => {
+    await expect(runRelease({ cases, env, maxCalls: RELEASE_MAX_CALLS + 1 })).rejects.toThrow("RELEASE_MAX_CALLS_INVALID");
+  });
+
+  it("encrypts the report so only the reviewer key opens it", () => {
+    const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 3072 });
+    const recipient = Buffer.from(publicKey.export({ type: "spki", format: "pem" }).toString()).toString("base64");
+    const sealed = sealReview({ answer: "ok" }, recipient, "ctx");
+    expect(sealed).not.toContain("ok\"");
+    expect(openReview(sealed, privateKey.export({ type: "pkcs8", format: "pem" }).toString(), "ctx")).toEqual({ answer: "ok" });
+  });
+});
+
+it("reserves each call against a hard input bound, not the calibrated estimate (Codex P2)", async () => {
+  const { aiModelProfile, requestInputBytesCeiling } = await import("@/server/services/ai-model-profiles");
+  const { BRAND_AI_PRICES } = await import("@/server/services/brand-ai-pricing");
+  for (const model of Object.keys(BRAND_AI_PRICES)) {
+    // A sent request is at most this many bytes, and input tokens never exceed input bytes.
+    const hardInput = requestInputBytesCeiling(aiModelProfile(model));
+    expect(worstCaseMicrosPerCall(model, "none")).toBeGreaterThanOrEqual(hardInput * BRAND_AI_PRICES[model].input);
+    expect(hardInput).toBeGreaterThan(aiModelProfile(model).requestInputTokens);
+  }
+});

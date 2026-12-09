@@ -1,4 +1,5 @@
 "use client";
+import {courseChargeAllowsProvider} from "@/lib/course-charge-settings";
 import {CourseChargeSelect,type ScheduleCharge} from "@/components/admin/course-charge-select";
 import {CourseFixedLearnersToggle} from "@/components/admin/course-fixed-learners-toggle";
 import {useCoursePersonnelText} from "@/components/course-personnel-label";
@@ -114,7 +115,7 @@ export function MusicScheduleWizard({schedulingModes,autoRoom=false,subjects,tem
     }).catch(()=>{if(active)setSlotError(personnelText("教師讀取失敗，請重試"));});
     return()=>{active=false;};
   },[date,templateId,hasTemplate,positionReady,duration,time,reload,slotReader,personnelText]);
-  const teacherIds=[...new Set(slots?.filter(slot=>slot.time===time&&slot.roomId===roomId).flatMap(slot=>slot.coachIds)??[])].filter(id=>!isTrial||!selectedCharge||selectedCharge.settings.providerIds.includes(id));
+  const teacherIds=[...new Set(slots?.filter(slot=>slot.time===time&&slot.roomId===roomId).flatMap(slot=>slot.coachIds)??[])].filter(id=>!isTrial||!selectedCharge||courseChargeAllowsProvider(selectedCharge.settings,id));
   const selectedCoachId=coachId||(teacherIds.length===1?teacherIds[0]:"");
   const datesKey=dates.join(",");
   const learnerKey=JSON.stringify(submittedLearners.map(({customerId,trialPrice})=>({customerId:customerId.startsWith("trial-draft:")?null:customerId,cardId:null,...(trialPrice!==undefined?{trialPrice}:{})})));

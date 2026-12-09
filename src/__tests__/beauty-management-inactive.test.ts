@@ -2,6 +2,7 @@
 import {act,createElement as h} from 'react';
 import {createRoot} from 'react-dom/client';
 import {expect,it,vi} from 'vitest';
+vi.mock('@/server/actions/course-fee-history-correction',()=>({previewCourseFeeCorrection:vi.fn(),applyCourseFeeCorrection:vi.fn()}));
 vi.mock('@/server/actions/course-availability',()=>({getCourseStaffAvailability:vi.fn()}));
 vi.mock('@/server/actions/course-browse',()=>({searchCourseCustomers:vi.fn(),loadCourseCustomerSearchIndex:vi.fn()}));
 vi.mock('next/navigation',()=>({useRouter:()=>({refresh:vi.fn()}),usePathname:()=>'/dashboard/beauty',useSearchParams:()=>new URLSearchParams()}));

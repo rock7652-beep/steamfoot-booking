@@ -1,0 +1,314 @@
+{
+  "bytes": 4860,
+  "altTextUtf16": 400,
+  "card": {
+    "type": "flex",
+    "altText": "暖暖蒸足 竹北店｜📊 AI 數位店長日報｜12/4（五）｜■ 昨日營運（12/3）・營收 NT$18,650｜服務 14 人次・■ 今日營運（12/4）・預約 9 筆（12 人）・可預約 3 個時段・剩 5 位：11:00、16:00、19:00・■ 優先待辦・顧客需求：待處理 4（處理中 1）｜近 24 小時新增 2｜超過 24 小時 1｜昨日結案 3・・Ada Lin｜回報已轉帳 NT$5,591，請門市確認款項（超過 24 小時）・→ 核對 NT$5,591 入帳並確認收款，再回覆顧客・・王小明｜想找真人客服・→ 接手 LINE 對話並回覆顧客・・張雅婷｜待確認付款 NT$1,200・→ 確認收款並更新付款狀態・・賴宛君｜希望參加 12/13 週年派對，2 位・→ 確認 12/13 活動名額及報名方式，並回覆顧客・・Ada Lin｜想加購 2 堂並約 12/10 晚上・→ 確認 1",
+    "contents": {
+      "type": "bubble",
+      "styles": {
+        "body": {
+          "backgroundColor": "#FFFFFF",
+          "separator": true,
+          "separatorColor": "#C4A45C"
+        },
+        "footer": {
+          "backgroundColor": "#FAF8F2"
+        }
+      },
+      "header": {
+        "type": "box",
+        "layout": "vertical",
+        "paddingAll": "16px",
+        "spacing": "sm",
+        "backgroundColor": "#153F33",
+        "contents": [
+          {
+            "type": "text",
+            "text": "📊 AI 數位店長日報｜12/4（五）",
+            "color": "#FFFFFF",
+            "weight": "bold",
+            "size": "lg",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "暖暖蒸足 竹北店",
+            "color": "#E7EDE8",
+            "size": "sm",
+            "wrap": true
+          }
+        ]
+      },
+      "body": {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "md",
+        "contents": [
+          {
+            "type": "text",
+            "text": "昨日營運（12/3）",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "營收 NT$18,650｜服務 14 人次",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "今日營運（12/4）",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "預約 9 筆（12 人）",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "可預約 3 個時段・剩 5 位：11:00、16:00、19:00",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "優先待辦",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "顧客需求：待處理 4（處理中 1）｜近 24 小時新增 2｜超過 24 小時 1｜昨日結案 3",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "・Ada Lin｜回報已轉帳 NT$5,591，請門市確認款項（超過 24 小時）",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 核對 NT$5,591 入帳並確認收款，再回覆顧客",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "・王小明｜想找真人客服",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 接手 LINE 對話並回覆顧客",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "・張雅婷｜待確認付款 NT$1,200",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 確認收款並更新付款狀態",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "・賴宛君｜希望參加 12/13 週年派對，2 位",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 確認 12/13 活動名額及報名方式，並回覆顧客",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "・Ada Lin｜想加購 2 堂並約 12/10 晚上",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 確認 12/10 可否安排，並回覆顧客",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "其餘 3 項（未完成服務 1、顧客需求 1、AI 未完整回答 1）請按「查看待辦」",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "顧客關懷",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "・魏里芳｜5 堂方案｜未使用 3 堂（已預約 2・未安排 1）｜12/8 到期",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 聯繫顧客安排未安排的 1 堂",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "・謝惠玫｜10 堂方案｜未使用 1 堂・皆未安排｜12/9 到期",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 關懷使用狀況及續約意願",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "・林育萱｜10 堂方案｜未使用 4 堂・皆未安排｜12/10 到期",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true,
+            "offsetStart": "4px"
+          },
+          {
+            "type": "text",
+            "text": "→ 聯繫顧客安排未安排的 4 堂",
+            "color": "#153F33",
+            "size": "sm",
+            "weight": "bold",
+            "wrap": true,
+            "offsetStart": "4px",
+            "margin": "xs"
+          },
+          {
+            "type": "text",
+            "text": "AI 工作成果（12/3）",
+            "color": "#153F33",
+            "weight": "bold",
+            "size": "md",
+            "wrap": true,
+            "margin": "xl"
+          },
+          {
+            "type": "text",
+            "text": "完整回覆 28 輪｜轉達顧客需求 2 筆",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "完成：建立預約 3、取消預約 1",
+            "color": "#203C33",
+            "size": "sm",
+            "wrap": true
+          },
+          {
+            "type": "text",
+            "text": "資料統計：12/4 09:00",
+            "color": "#666666",
+            "size": "xs",
+            "wrap": true,
+            "margin": "xl"
+          }
+        ]
+      },
+      "footer": {
+        "type": "box",
+        "layout": "vertical",
+        "spacing": "sm",
+        "contents": [
+          {
+            "type": "button",
+            "style": "primary",
+            "color": "#153F33",
+            "action": {
+              "type": "uri",
+              "label": "查看待辦",
+              "uri": "https://www.steamfoot.com/s/nuannuan/admin/dashboard?notices=open"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

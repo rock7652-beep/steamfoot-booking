@@ -9,10 +9,14 @@ vi.mock("@/lib/runtime-env",()=>({isPreviewExternalIntegrationBlocked:m.blocked}
 vi.mock("@/lib/base-url",()=>({deriveBaseUrl:()=>"https://qa.invalid"}));
 vi.mock("@/lib/feature-gate",()=>({hasStoreFeature:m.feature}));
 vi.mock("@/server/services/manager-notification-delivery",()=>({deliverManagerNotification:m.send}));
+// AI 數位店長日報 (P4-3) is the shared sender; its merge check is the shared per-recipient log.
+const report=vi.hoisted(()=>({send:vi.fn(),carried:vi.fn()}));
+vi.mock("@/server/services/daily-action-digest",()=>({sendStoreManagerReport:report.send}));
+vi.mock("@/server/services/daily-report-merge",()=>({reportCarriedTodo:report.carried}));
 import {beautyManagerDeliveryAllowed,notifyBeautyBookingManagers,notifyBeautyPurchaseManagers,runBeautyManagerReminders} from "@/server/beauty/manager-notifications";
 const now=new Date("2026-10-22T01:05Z"),store={id:"s",slug:"beauty",name:"測試美業"};
 const b={id:"b",storeId:"s",groupId:"g",personName:"同行者",serviceName:"按摩",status:"RESERVED",isTrial:true,startsAt:new Date("2026-10-22T06:00Z"),endsAt:new Date("2026-10-22T07:30Z")};
-beforeEach(()=>{vi.resetAllMocks();vi.useFakeTimers();vi.setSystemTime(now);vi.stubEnv("BEAUTY_MODULE_ENABLED","1");vi.stubEnv("BEAUTY_NOTIFICATIONS_ENABLED","1");m.blocked.mockReturnValue(false);m.store.mockResolvedValue(store);m.stores.mockResolvedValue([store]);m.feature.mockResolvedValue(true);m.policy.mockResolvedValue({notifications:true});m.group.mockResolvedValue({id:"g",customerId:"c",contactName:"本人",startsAt:b.startsAt,createdAt:now,items:[b,{...b,id:"b2",serviceName:"做臉",endsAt:new Date("2026-10-22T07:00Z")}]});m.source.mockImplementation(async({where})=>({userId:"user",body:JSON.stringify(where.kind==="BOOK_GROUP"?{groupId:"g",managerNoticeEligible:true}:{orderId:"order",managerNoticeEligible:true})}));m.person.mockResolvedValue({id:"c",name:"本人"});m.order.mockResolvedValue({id:"order",customerId:"c",createdAt:now,snapshot:{name:"十次方案",price:8000},lastFour:"1234"});m.appointments.mockResolvedValue([]);m.booking.mockResolvedValue(b);m.count.mockResolvedValue(0);m.orders.mockResolvedValue(0);m.send.mockResolvedValue({status:"sent",sentCount:1,failedCount:0});});
+beforeEach(()=>{vi.resetAllMocks();vi.useFakeTimers();vi.setSystemTime(now);vi.stubEnv("BEAUTY_MODULE_ENABLED","1");vi.stubEnv("BEAUTY_NOTIFICATIONS_ENABLED","1");m.blocked.mockReturnValue(false);m.store.mockResolvedValue(store);m.stores.mockResolvedValue([store]);m.feature.mockResolvedValue(true);m.policy.mockResolvedValue({notifications:true});m.group.mockResolvedValue({id:"g",customerId:"c",contactName:"本人",startsAt:b.startsAt,createdAt:now,items:[b,{...b,id:"b2",serviceName:"做臉",endsAt:new Date("2026-10-22T07:00Z")}]});m.source.mockImplementation(async({where})=>({userId:"user",body:JSON.stringify(where.kind==="BOOK_GROUP"?{groupId:"g",managerNoticeEligible:true}:{orderId:"order",managerNoticeEligible:true})}));m.person.mockResolvedValue({id:"c",name:"本人"});m.order.mockResolvedValue({id:"order",customerId:"c",createdAt:now,snapshot:{name:"十次方案",price:8000},lastFour:"1234"});m.appointments.mockResolvedValue([]);m.booking.mockResolvedValue(b);m.count.mockResolvedValue(0);m.orders.mockResolvedValue(0);m.send.mockResolvedValue({status:"sent",sentCount:1,failedCount:0});report.send.mockResolvedValue({failed:false,eventKey:null});});
 afterEach(()=>{vi.unstubAllEnvs();vi.useRealTimers();});
 it.each(["module","off","preview"])("%s prevents all observer/worker business reads and sending",async mode=>{if(mode==="module")vi.stubEnv("BEAUTY_MODULE_ENABLED","0");if(mode==="off")vi.stubEnv("BEAUTY_NOTIFICATIONS_ENABLED","0");if(mode==="preview")m.blocked.mockReturnValue(true);await notifyBeautyBookingManagers("s","g",now);await notifyBeautyPurchaseManagers("s","order",now);expect(await runBeautyManagerReminders(now)).toEqual({sent:0,skipped:0,failed:0});expect(m.store).not.toHaveBeenCalled();expect(m.stores).not.toHaveBeenCalled();expect(m.policy).not.toHaveBeenCalled();expect(m.send).not.toHaveBeenCalled();});
 it.each(["inactive","feature","policy"])("%s prevents delivery before reading bookings",async reason=>{if(reason==="inactive")m.store.mockResolvedValue(null);if(reason==="feature")m.feature.mockResolvedValue(false);if(reason==="policy")m.policy.mockResolvedValue({notifications:false});expect(await beautyManagerDeliveryAllowed("s")).toBe(false);await notifyBeautyBookingManagers("s","g",now);await notifyBeautyPurchaseManagers("s","order",now);await runBeautyManagerReminders(now);expect(m.group).not.toHaveBeenCalled();expect(m.order).not.toHaveBeenCalled();expect(m.appointments).not.toHaveBeenCalled();expect(m.send).not.toHaveBeenCalled();});
@@ -48,4 +52,24 @@ it('respects the store opt-in after restoring the notification capability',async
  m.policy.mockResolvedValue({notifications:false});
  try{expect(await beautyManagerDeliveryAllowed('s')).toBe(false);await notifyBeautyBookingManagers('s','g',now);await notifyBeautyPurchaseManagers('s','order',now);await runBeautyManagerReminders(now);expect(m.send).not.toHaveBeenCalled();expect(m.group).not.toHaveBeenCalled();expect(m.order).not.toHaveBeenCalled();}
  finally{retirement.notifications=true;}
+});
+it("sends the shared AI 數位店長日報 at 9am every day, and skips the digest for recipients whose report carried the to-dos (P4-3)",async()=>{
+ await runBeautyManagerReminders(now);
+ // No to-dos: the report is still offered (the shared sender decides who gets it); no digest.
+ expect(report.send).toHaveBeenCalledWith("s","beauty","2026-10-22",now,{pendingPayment:0,incompleteService:0,waitingSupport:0,waitingSupportNames:[]},false);
+ expect(m.send).not.toHaveBeenCalled();
+ report.send.mockClear();report.send.mockResolvedValue({failed:false,eventKey:"store-manager-report:s:2026-10-22"});m.orders.mockResolvedValue(2);
+ await runBeautyManagerReminders(now);
+ const digest=m.send.mock.calls[0][0];
+ expect(digest).toMatchObject({type:"DAILY_ACTION_DIGEST",eventKey:"beauty-digest:s:2026-10-22"});
+ report.carried.mockResolvedValue(true);
+ expect(await digest.messagesFor({id:"r1"})).toEqual([]);
+ expect(report.carried).toHaveBeenCalledWith("s","r1","store-manager-report:s:2026-10-22");
+ report.carried.mockResolvedValue(false);
+ expect(await digest.messagesFor({id:"r2"})).toBeNull();
+ // Outside 9am, or with no report sent, nothing changes for the digest.
+ report.send.mockClear();m.send.mockClear();report.send.mockResolvedValue({failed:false,eventKey:null});
+ await runBeautyManagerReminders(now);
+ expect(m.send.mock.calls[0][0].messagesFor).toBeUndefined();
+ report.send.mockClear();await runBeautyManagerReminders(new Date("2026-10-22T03:00Z"));expect(report.send).not.toHaveBeenCalled();
 });

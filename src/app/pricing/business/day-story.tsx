@@ -5,10 +5,10 @@ import { useState } from "react";
 const stories = [
   {
     title: "接住詢問，帶到下一步。",
-    description: "LINE 數位管家引導顧客留下需求，或前往預約。",
+    description: "LINE 自動回覆引導顧客留下需求，或前往預約。",
     from: "顧客的 LINE", to: "管家引導",
     message: "我想了解第一次體驗", result: "了解服務・前往預約・留下需求",
-    detail: "依門市設定提供引導；數位管家需另行開通。",
+    detail: "依門市設定提供引導；LINE 自動回覆需另行開通。",
   },
   {
     title: "顧客約好了，後台也整理好了。",
@@ -93,8 +93,8 @@ function Action({ children }: { children: React.ReactNode }) {
 }
 
 export function WorkflowPanel({ index }: { index: number }) {
-  if (index === 0) return <div className="mx-auto max-w-md overflow-hidden rounded-2xl border border-[#153B31]/15 bg-[#DDE7E2]" role="img" aria-label="LINE 數位管家對話示意：顧客詢問體驗，管家提供預約與聯繫選項">
-    <div className="bg-white px-5 py-2 md:py-3 font-semibold">LINE｜門市數位管家</div>
+  if (index === 0) return <div className="mx-auto max-w-md overflow-hidden rounded-2xl border border-[#153B31]/15 bg-[#DDE7E2]" role="img" aria-label="LINE 自動回覆對話示意：顧客詢問體驗，自動回覆提供預約與聯繫選項">
+    <div className="bg-white px-5 py-2 md:py-3 font-semibold">LINE｜門市自動回覆</div>
     <div className="space-y-3 md:space-y-4 p-3 md:p-4">
       <p className="ml-auto w-fit rounded-2xl rounded-tr-none bg-[#BCE6AD] px-4 py-2 md:py-3">我想了解第一次體驗</p>
       <div className="mr-5 rounded-2xl rounded-tl-none bg-white p-3 md:p-4">

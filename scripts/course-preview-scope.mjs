@@ -1,4 +1,5 @@
 const COURSE_PREVIEW_BRANCHES = new Set([
+  "fix/financial-history-recalculation-20261203",
   "feat/course-line-reminder-parity",
   "feat/course-companion-booking",
   "codex/music-catalog-20260928",
@@ -24,4 +25,13 @@ export function isIsolatedCourseConnection(value) {
        u.username === `postgres.${testRef}`)
     );
   } catch { return false; }
+}
+
+export function assertCourseFinancialPreview(env) {
+  const branch = "fix/financial-history-recalculation-20261203";
+  if (![env.VERCEL_GIT_COMMIT_REF, env.WORKERS_CI_BRANCH, env.CF_PAGES_BRANCH].includes(branch)) return;
+  if (env.VERCEL !== "1" || env.VERCEL_ENV !== "preview" ||
+      ![env.DATABASE_URL,env.DIRECT_URL].every(isIsolatedCourseConnection)) {
+    throw new Error("Course financial history review requires Vercel Preview and steamfoot-preview for both connections");
+  }
 }

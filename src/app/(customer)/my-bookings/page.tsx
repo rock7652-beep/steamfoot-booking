@@ -15,6 +15,7 @@ import {
   BOOKING_TYPE_LABEL,
   isBookingPast,
   PENDING_STATUSES,
+  steamCustomerSelfServiceOpen,
 } from "@/lib/booking-constants";
 
 const PLAN_CATEGORY_LABEL: Record<PlanCategory, string> = {
@@ -341,11 +342,7 @@ export default async function MyBookingsPage({ searchParams }: PageProps) {
           {displayed.map((b) => (
             <CustomerBookingRow key={b.id} expandable={b.bookingStatus === "PENDING" || b.bookingStatus === "CONFIRMED"} when={`${new Date(b.bookingDate).toLocaleDateString("zh-TW", {year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Asia/Taipei"})} ${b.slotTime}`} status={STATUS_LABEL[b.bookingStatus]??b.bookingStatus} description={[steamBookingUsageLabel(b)??BOOKING_TYPE_LABEL[b.bookingType],b.people>1?`${b.people} 位`:null,b.revenueStaff?.displayName].filter(Boolean).join(' · ')}>
                   {(b.bookingStatus === "PENDING" || b.bookingStatus === "CONFIRMED") && (() => {
-                    const dateStr = new Date(b.bookingDate).toISOString().slice(0, 10);
-                    const [h, m] = b.slotTime.split(":").map(Number);
-                    const bookingTime = new Date(`${dateStr}T${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:00+08:00`);
-                    const hoursLeft = (bookingTime.getTime() - Date.now()) / (1000 * 60 * 60);
-                    const canCancel = hoursLeft >= 12;
+                    const canCancel = steamCustomerSelfServiceOpen(new Date(b.bookingDate), b.slotTime);
                     const canReschedule =
                       canCancel &&
                       (b.bookingType === "PACKAGE_SESSION" || b.bookingType === "SINGLE") &&

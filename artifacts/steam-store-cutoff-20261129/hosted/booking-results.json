@@ -1,0 +1,29 @@
+{
+  "scope": "Hosted isolated preview, real staff create actions and authority reads; one earlier actual GET response deliberately delayed",
+  "results": [
+    {
+      "entry": "top",
+      "updatedAfterSuccessMs": 933,
+      "count": 25,
+      "staffInsideCustomerCutoff": true,
+      "source": "previous actual successful create in this acceptance run"
+    },
+    {
+      "entry": "day",
+      "inFlightOldCount": 25,
+      "newCount": 26,
+      "updatedAfterReadReleasedMs": 3425,
+      "retainedDateFilterScroll": true,
+      "scrollBefore": 240,
+      "scrollAfter": 240,
+      "slot23": {
+        "startTime": "23:00",
+        "capacity": 6,
+        "bookedCount": 2,
+        "available": 4,
+        "isEnabled": true,
+        "isPast": false
+      }
+    }
+  ]
+}

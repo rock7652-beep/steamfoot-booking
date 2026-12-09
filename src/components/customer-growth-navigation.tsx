@@ -23,7 +23,7 @@ export async function CustomerGrowthNavigation({ active }: { active: "care" | "l
   const tabs = [
     { id: "care", label: "顧客關懷", href: industry === "beauty" ? "/dashboard/beauty?tab=顧客經營" : "/dashboard/growth", state: care },
     ...(["course","steamfoot","beauty"].includes(industry) && consumptionPermissions.every(Boolean) ? [{ id: "consumption", label: "期間消耗統計", href: "/dashboard/growth/consumption", state: care }] : []),
-    { id: "leads", label: "數位管家名單", href: "/dashboard/digital-butler/leads", state: leads },
+    { id: "leads", label: "LINE 自動回覆名單", href: "/dashboard/digital-butler/leads", state: leads },
   ];
   return <nav aria-label="顧客經營分類" className="mx-3 flex flex-wrap gap-1 border-b border-earth-200 sm:mx-6">
     {tabs.filter(tab => user.role === "ADMIN" || tab.state !== "HIDDEN").map(tab => tab.state === "ENABLED" ? <CustomerGrowthTabLink key={tab.id} id={tab.id} href={tab.href} label={tab.label} active={active} /> : <span key={tab.id} aria-disabled="true" className="flex min-h-11 items-center gap-2 px-3 text-sm text-earth-500">{tab.label}<span className="text-xs">{tab.state === "HIDDEN" ? "已隱藏" : "未開通"}</span></span>)}

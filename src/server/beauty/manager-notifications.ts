@@ -7,6 +7,7 @@ import { FEATURES } from "@/lib/feature-flags";
 import { addTaiwanDuration, dayRange, formatTWDateTime, parseTaipeiDateTime, toLocalDateStr } from "@/lib/date-utils";
 import { deriveBaseUrl } from "@/lib/base-url";
 import { deliverManagerNotification, type ManagerDeliveryResult } from "@/server/services/manager-notification-delivery";
+import { dailyDigestEventKey, dailyTodoCounts, dailyTodoLines, dailyTodoTotal } from "@/server/services/daily-todo";
 
 /** Final authoritative opt-in, also used by the common transport. Never imports recipients. */
 export async function beautyManagerDeliveryAllowed(storeId: string) {
@@ -93,13 +94,17 @@ export async function runBeautyManagerReminders(now=new Date()) {
       // Only the 09:00 quarter-hour window, never late catch-up after a disabled period.
       const nine=parseTaipeiDateTime(today,"09:00")!;
       if(now<nine||now.getTime()-nine.getTime()>=15*60_000||activatedAt&&nine<activatedAt)continue;
-      const counts=async()=>Promise.all([
-        beautyPrisma.beautyPurchase.count({where:{storeId:store.id,status:"PENDING"}}),
-        beautyPrisma.beautyAppointment.count({where:{storeId:store.id,status:"RESERVED",endsAt:{gte:yesterday.start,lte:yesterday.end}}}),
-      ]);
-      const [pending,incomplete]=await counts();
-      if(!pending&&!incomplete)continue;
-      count(await deliverManagerNotification({storeId:store.id,eventCreatedAt:nine,type:"DAILY_ACTION_DIGEST",eventKey:`beauty-digest:${store.id}:${today}`,messages:[{type:"text",text:["今日待辦",store.name,`待確認付款：${pending} 筆`,`昨日未完成服務：${incomplete} 筆`,`前往後台：${managerUrl(store.slug,now,true)}`].join("\n")}],beforeDeliver:async()=>{const current=await counts();return current[0]===pending&&current[1]===incomplete;}}));
+      const todo=await dailyTodoCounts("beauty",store.id,now);
+      // AI 數位店長日報 (P4-3): the shared report, sent daily to recipients who turned it on (only where the store AI is
+      // live); it carries the to-dos to recipients who also receive this digest, who then get no separate digest.
+      const {sendStoreManagerReport}=await import("@/server/services/daily-action-digest");
+      const merged=await sendStoreManagerReport(store.id,store.slug,today,now,{...todo,waitingSupport:0,waitingSupportNames:[]},false);
+      if(merged.failed)result.failed++;
+      if(!dailyTodoTotal(todo))continue;
+      // The shared 每日待辦 wording (P3-2), with the store name 美業 has always shown.
+      const text=["☀️ 今日待辦",store.name,"",...dailyTodoLines("beauty",todo),"",`共 ${dailyTodoTotal(todo)} 件待處理`,"",`前往後台：${managerUrl(store.slug,now,true)}`].join("\n");
+      count(await deliverManagerNotification({storeId:store.id,eventCreatedAt:nine,type:"DAILY_ACTION_DIGEST",eventKey:dailyDigestEventKey("beauty",store.id,today),messages:[{type:"text",text}],beforeDeliver:async()=>{const current=await dailyTodoCounts("beauty",store.id,now);return current.pendingPayment===todo.pendingPayment&&current.incompleteService===todo.incompleteService;},
+        ...(merged.eventKey?{messagesFor:async(recipient:{id:string})=>(await (await import("@/server/services/daily-report-merge")).reportCarriedTodo(store.id,recipient.id,merged.eventKey!))?[]:null}:{})}));
     } catch { result.failed++;console.error("[Beauty manager notification] reminder scan failed",{storeId:store.id}); }
   }
   return result;

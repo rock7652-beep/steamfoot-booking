@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
 
+import { isTrustedLineLinkSource } from "./line-link-trust";
 import { LineIdentityReviewError, type LineIdentityReviewReason } from "./line-identity-review";
 
 const customerSelect = {
@@ -13,7 +14,12 @@ const userSelect = { id: true, name: true, email: true, role: true, status: true
  * Shared by exchange and credentials: no phone/name or stale-cookie fallback.
  * A verified central Account may access only its confirmed store membership.
  */
-export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: string, options: { explainFailure?: boolean; identityProvider?: string } = {}) {
+export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: string, options: {
+  explainFailure?: boolean;
+  identityProvider?: string;
+  /** Only a login Account or identity link identifies the member (no notification-recipient fallback). */
+  loginIdentityOnly?: boolean;
+} = {}) {
   const identityProvider = options.identityProvider ?? "line";
   const reject = (reason: LineIdentityReviewReason) => {
     if (options.explainFailure) throw new LineIdentityReviewError(reason);
@@ -39,15 +45,18 @@ export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: s
     if (!member) return reject("store_membership_unconfirmed");
     customer = await prisma.customer.findUnique({ where: { id: member.customerId }, select: customerSelect });
   }
-  if (!customer && !userId && identityProvider !== "line") return null;
+  if (!customer && !userId && (identityProvider !== "line" || options.loginIdentityOnly)) return null;
   if (!customer && !userId && identityProvider === "line") {
     // Preserve unambiguous legacy identities; never pick an arbitrary duplicate.
     const rows = await prisma.customer.findMany({
       where: { storeId, lineUserId, mergedIntoCustomerId: null },
-      select: customerSelect, take: 2,
+      select: { ...customerSelect, lineLinkSource: true }, take: 2,
     });
     if (rows.length > 1) return reject("ambiguous_legacy_identity");
     if (rows.length === 0) return null;
+    // A notification recipient is a login identity only when its source is
+    // trusted; phone-only and unknown (pre-recording) bindings are not.
+    if (!isTrustedLineLinkSource(rows[0].lineLinkSource)) return null;
     customer = rows[0];
     userId = customer.userId;
   }

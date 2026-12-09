@@ -1,3 +1,4 @@
+vi.mock("@/server/services/course-financial-recalculation",()=>({recalculateCourseFinancialHistory:vi.fn()}));
 import { rawQueryText } from "./helpers/raw-query";
 vi.mock("@/server/services/music-finance-access",()=>({canMusicFinance:async()=>true,requireMusicFinance:async()=>{},isMusicFinanceStore:async()=>false}));
 import { beforeEach, expect, it, vi } from "vitest";

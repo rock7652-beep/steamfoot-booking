@@ -1,5 +1,4 @@
-import {courseChargeAllowsProvider} from "@/lib/course-charge-settings";
-import {courseChargeSnapshot} from "@/lib/course-charge-settings";
+import { courseChargeAllowsProvider, courseChargeSettings, courseChargeSnapshot } from "@/lib/course-charge-settings";
 import { courseDisplayName } from "@/lib/course-template-presentation";
 import "server-only";
 import {sportsStagingEnabled} from "@/lib/sports-staging";
@@ -37,10 +36,23 @@ export async function assertNoCourseResourceUse(tx: Pick<Prisma.TransactionClien
     sessions.map(s=>({id:s.id,name:s.nameSnapshot,startsAt:s.startsAt.toISOString(),capacity:s.capacity})));
 }
 /** Called under the same Store row lock by all scheduling/resource writers. */
-export async function assertCourseResources(tx: Pick<Prisma.TransactionClient,"$queryRaw"|"courseRoom"|"courseTemplate"|"musicSubject">, storeId: string,
+export async function assertCourseResources(tx: Pick<Prisma.TransactionClient,"$queryRaw"|"courseRoom"|"courseTemplate"|"musicSubject"|"coursePointPlan">, storeId: string,
   input: {templateId:string;roomId:string;coachId:string;capacity:number;requireMusicSubject?:boolean}, previous?: {templateId:string;coachId:string;chargeSnapshot?:unknown}) {
   const charge=courseChargeSnapshot.safeParse(previous?.chargeSnapshot);
-  if(charge.success&&!courseChargeAllowsProvider(charge.data.settings,input.coachId))throw new AppError('VALIDATION','此收費方式未開放所選授課人員');
+  if (charge.success && !courseChargeAllowsProvider(charge.data.settings, input.coachId)) {
+    // An older trial may have captured a teacher list before its fee switched to subject qualifications.
+    const canUseCurrentPolicy = charge.data.isTrial
+      && charge.data.settings.providerScope === undefined
+      && previous?.templateId === input.templateId;
+    const plan = canUseCurrentPolicy ? await tx.coursePointPlan.findFirst({
+      where: { storeId, id: charge.data.planId, isActive: true },
+      select: { chargeSettings: true },
+    }) : null;
+    const currentSettings = courseChargeSettings.safeParse(plan?.chargeSettings);
+    if (!currentSettings.success || currentSettings.data.providerScope !== "QUALIFIED") {
+      throw new AppError("VALIDATION", "此收費方式未開放所選授課人員");
+    }
+  }
   const [room, template, staff] = await Promise.all([
     tx.courseRoom.findFirst({where:{id:input.roomId,storeId,isActive:true}}),
     musicTeachingSubjectId(input.templateId)?readMusicTeachingItem(tx,storeId,input.templateId):tx.courseTemplate.findFirst({where:{id:input.templateId,storeId},include:{musicSubject:{select:{isActive:true}}}}),

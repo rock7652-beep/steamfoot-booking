@@ -2,8 +2,8 @@
 import {act,createElement} from "react";
 import {createRoot,type Root} from "react-dom/client";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
-const m=vi.hoisted(()=>({load:vi.fn(),mark:vi.fn(),save:vi.fn(),refresh:vi.fn(),push:vi.fn(),vip:vi.fn()}));
-vi.mock("@/server/actions/steamfoot-store-notices",()=>({markAllSteamfootStoreNotices:vi.fn(),loadSteamfootStoreNotices:m.load,markSteamfootStoreNotice:m.mark,saveSteamfootNoticeSetting:m.save,loadSteamfootVipNoticeTarget:m.vip,loadSteamfootReminderTarget:vi.fn()}));
+const m=vi.hoisted(()=>({load:vi.fn(),mark:vi.fn(),save:vi.fn(),refresh:vi.fn(),push:vi.fn(),vip:vi.fn(),status:vi.fn()}));
+vi.mock("@/server/actions/steamfoot-store-notices",()=>({markAllSteamfootStoreNotices:vi.fn(),loadSteamfootStoreNotices:m.load,markSteamfootStoreNotice:m.mark,saveSteamfootNoticeSetting:m.save,loadSteamfootVipNoticeTarget:m.vip,loadSteamfootReminderTarget:vi.fn(),setSteamfootCustomerRequestStatus:m.status}));
 vi.mock("next/navigation",()=>({useRouter:()=>({refresh:m.refresh,push:m.push}),usePathname:()=>'/s/s/admin/dashboard/bookings'}));
 vi.mock("next/dynamic",()=>({default:()=> (p:{bookingId:string;readOnly:boolean;onClose:()=>void})=>createElement('div',{'data-booking':p.bookingId,'data-readonly':String(p.readOnly)},createElement('button',{onClick:p.onClose},'關閉預約'))}));
 import {SteamfootStoreNoticeBell} from "@/components/admin/steamfoot-store-notice-bell";
@@ -48,4 +48,27 @@ it('restores the previous setting on failure and disables writes for read-only u
  m.save.mockResolvedValue({success:false,error:'設定已更新'});await act(async()=>root.render(createElement(SteamfootNoticeSetting,{storeId:'s',initialEnabled:true,canEdit:true})));
  const toggle=host.querySelector<HTMLInputElement>('[role=switch]')!;await act(async()=>toggle.click());expect(toggle.checked).toBe(true);expect(host.textContent).toContain('設定已更新');
  await act(async()=>root.render(createElement(SteamfootNoticeSetting,{storeId:'s',initialEnabled:true,canEdit:false})));expect(toggle.disabled).toBe(true);
+});
+it('pins an open customer request above general notices and moves it only through the status buttons; reading keeps it pinned',async()=>{
+ const request={...row,id:'digital:req',targetId:null,kind:'REQUEST',customerName:'謝小姐（未綁定會員）｜退費或客訴：想申請退費',coachName:'',canViewCourse:false,requestStatus:'PENDING',requestRevision:0,requestStatusAt:null,requestStatusByName:null,requestHistory:[]};
+ m.load.mockResolvedValue({...response(),requests:[request],requestCount:1,count:2});
+ m.mark.mockResolvedValue({success:true,storeId:'s',data:{id:'digital:req',revision:1,handledAt:'2030-01-11T03:00:00Z',handledByName:'店長'}});
+ m.status.mockResolvedValue({success:true,storeId:'s',data:{id:'digital:req',requestStatus:'IN_PROGRESS',requestRevision:1,requestStatusAt:'2030-01-11T03:00:00Z',requestStatusByName:'店長'}});
+ await act(async()=>root.render(createElement(SteamfootStoreNoticeBell,{storeId:'s'})));
+ await click('數位店長｜門市提醒，2 筆未讀');
+ const text=host.ownerDocument.body.textContent!;
+ expect(text).toContain('一般通知已讀後移至歷史，顧客需求保留至結案。');
+ expect(text.indexOf('顧客需求待處理 1')).toBeLessThan(text.indexOf('一般通知小美'));
+ // Name bold, need in normal weight, no repeated status line.
+ expect(document.querySelector('section strong')?.textContent).toBe('謝小姐（未綁定會員）');
+ expect([...document.querySelectorAll('section span')].some(s=>s.textContent==='退費或客訴：想申請退費'&&s.className.includes('font-normal'))).toBe(true);
+ // 標為已讀 records reading only: the open request stays pinned.
+ await click('標為已讀：謝小姐（未綁定會員）｜退費或客訴：想申請退費');
+ expect(m.mark).toHaveBeenCalledWith({storeId:'s',id:'digital:req',handled:true,revision:0});
+ expect(m.status).not.toHaveBeenCalled();
+ expect(document.querySelector('section')?.textContent).toContain('想申請退費');
+ await click('謝小姐（未綁定會員）');
+ expect(host.ownerDocument.body.textContent).not.toContain('處理狀態：');
+ await click('開始處理');
+ expect(m.status).toHaveBeenCalledWith({storeId:'s',id:'digital:req',status:'IN_PROGRESS',revision:0});
 });

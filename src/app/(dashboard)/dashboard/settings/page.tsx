@@ -1,3 +1,6 @@
+import { getStoreFeaturePresentation } from "@/lib/feature-gate";
+import { SteamBookingCutoffRow } from "@/components/settings/steam-booking-cutoff-row";
+import { readSteamBookingLeadMinutes } from "@/server/services/steam-booking-cutoff";
 import {resolveBookingLineEntry} from "@/server/services/booking-line-entry";
 import {PublicBookingLinkRow} from "@/components/settings/public-booking-link-row";
 import { CustomerLabelsSettings } from "@/components/customer-labels";
@@ -68,6 +71,20 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
                 進入 LINE 官方帳號管理
               </Link>
             </section>
+            {user.role === "ADMIN" ? (
+              <section className="rounded-xl border border-earth-200 bg-white p-5 shadow-sm">
+                <h2 className="text-base font-semibold text-earth-900">品牌智能 AI</h2>
+                <p className="mt-2 text-sm leading-relaxed text-earth-500">
+                  官方 LINE 智能客服的即時開關、服務狀態、用量與預估成本。
+                </p>
+                <Link
+                  href="/dashboard/settings/brand-ai"
+                  className="mt-4 inline-flex h-11 items-center rounded-lg bg-primary-600 px-4 text-sm font-medium text-white hover:bg-primary-700"
+                >
+                  進入品牌智能 AI
+                </Link>
+              </section>
+            ) : null}
           </div>
         ) : (
           <div className="rounded-xl border border-earth-200 bg-white p-8 text-center">
@@ -101,6 +118,7 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
     canBooking,
     canDuty,
     canReadCustomers,
+    steamLeadMinutes,
   ] = await Promise.all([
     getCurrentStorePlan().catch(() => "EXPERIENCE" as const),
     getCachedShopConfig(activeStoreId).catch(() => ({
@@ -123,9 +141,14 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
     checkPermission(user.role, user.staffId, "booking.read"),
     checkPermission(user.role, user.staffId, "duty.manage"),
     checkPermission(user.role, user.staffId, "customer.read"),
+    industry === "steamfoot" ? readSteamBookingLeadMinutes(activeStoreId) : Promise.resolve(30),
   ]);
 
 
+  // Independent AI product: SaaS-only stores (HIDDEN) never see the section.
+  const aiButlerPresentation = industry === "steamfoot" && canHours
+    ? await getStoreFeaturePresentation(activeStoreId, FEATURES.AI_BUTLER).catch(() => "HIDDEN" as const)
+    : "HIDDEN";
   const planInfo = PRICING_PLAN_INFO[plan];
   const planLabel = planInfo?.label ?? plan;
   const openDays = weeklyHours.filter((h) => h.isOpen);
@@ -167,14 +190,14 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
               action="編輯"
             />
           </FeatureEntry>
-          <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="數位管家">
-            <SettingsListRow title="數位管家" summary="已開通" href="/dashboard/settings/digital-butler" action="管理" />
+          <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="LINE 自動回覆">
+            <SettingsListRow title="LINE 自動回覆" summary="已開通" href="/dashboard/settings/digital-butler" action="管理" />
           </FeatureEntry>
         </>
       ) : null}
       {canReadCustomers ? (
-        <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="數位管家名單">
-          <SettingsListRow title="數位管家名單" summary="查看顧客互動名單" href="/dashboard/digital-butler/leads" action="查看" />
+        <FeatureEntry feature={FEATURES.DIGITAL_BUTLER} label="LINE 自動回覆名單">
+          <SettingsListRow title="LINE 自動回覆名單" summary="查看顧客互動名單" href="/dashboard/digital-butler/leads" action="查看" />
         </FeatureEntry>
       ) : null}
     </>
@@ -187,6 +210,7 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
           content: (
             <>
               <SettingsListRow title="預約開放設定" summary={hoursLine} href="/dashboard/settings/hours" action="修改" />
+              {industry === "steamfoot" && <SteamBookingCutoffRow key={activeStoreId} storeId={activeStoreId} initialMinutes={steamLeadMinutes} canEdit={canHours} />}
               <SettingsListRow title="值班聯動" summary={dutyOn ? "開啟・依值班開放預約" : "關閉"} href="/dashboard/settings/duty" action="設定" />
             </>
           ),
@@ -207,6 +231,15 @@ export default async function SettingsIndexPage({ searchParams }: SettingsPagePr
           label: "通知與顧客經營",
           content: commonNotificationRows,
         },
+        ...(canHours && aiButlerPresentation !== "HIDDEN" ? [{
+          id: "ai",
+          label: "AI 數位管家",
+          content: (
+            <FeatureEntry feature={FEATURES.AI_BUTLER} label="AI 數位管家">
+              <SettingsListRow title="AI 數位管家" summary="開關、服務時間、服務方式、工作權限與門市知識" href="/dashboard/settings/ai-butler" action="設定" />
+            </FeatureEntry>
+          ),
+        }] : []),
         {
           id: "subscription",
           label: "系統方案與用量",

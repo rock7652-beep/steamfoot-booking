@@ -1,5 +1,6 @@
+import {initializeNativeTables} from './shared-acceptance/schema.mjs';
 /** Disposable authenticated acceptance only; no remote database is accepted. */
-import {readFileSync,writeFileSync} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import {randomBytes,createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {PrismaClient} from '@prisma/client';
@@ -12,20 +13,7 @@ const db=new PrismaClient(),course=new CourseClient(),sql=new Client({connection
 async function main(){
  await sql.connect();
  if(await db.store.count())throw Error('Fresh empty local QA database required');
- const audit=readFileSync('prisma/migrations/20261007002000_verified_audit_actor/migration.sql','utf8').match(/CREATE TABLE public\."OperationAuditOutbox" \([\s\S]*?\n\);/)?.[0];
- if(!audit)throw Error('Missing outbox DDL');await sql.query(audit.replace('CREATE TABLE','CREATE TABLE IF NOT EXISTS'));
- const sports=readFileSync('supabase/migrations/20261018020054_sports_cancellation_ledger_and_schedule_rules.sql','utf8').match(/CREATE TABLE public\."SportsStagingSessionRule" \([\s\S]*?\n\);/)?.[0];
- if(!sports)throw Error('Missing sports DDL');await sql.query(sports);
- await sql.query('CREATE TABLE "SportsPreviewScheduleSeries" (LIKE "CourseScheduleSeries" INCLUDING ALL)');
- const music=readFileSync('scripts/music-production-expand.sql','utf8');
- for(const table of ['CourseMusicTuition','CourseMusicReceipt','CourseMusicLessonAssignment']){
-  const ddl=music.match(new RegExp(`CREATE TABLE public\\."${table}" \\([\\s\\S]*?\\n\\);`))?.[0];if(!ddl)throw Error('Missing music DDL');await sql.query(ddl);
- }
- for(const role of ['anon','authenticated','service_role'])await sql.query(`DO $$ BEGIN IF NOT EXISTS(SELECT FROM pg_roles WHERE rolname='${role}') THEN CREATE ROLE ${role} NOLOGIN; END IF; END $$`);
- await sql.query(readFileSync('supabase/migrations/20261002093141_course_coach_notifications.sql','utf8'));
- const teacherSettings=readFileSync('prisma/migrations/20260929042028_music_teacher_compensation_inheritance/migration.sql','utf8').match(/CREATE TABLE "CourseTeacherCompensationSetting" \([\s\S]*?\n\);/)?.[0];if(!teacherSettings)throw Error('Missing teacher settings DDL');await sql.query(teacherSettings);
- await sql.query(readFileSync('scripts/sql/digital-manager-notice-candidate.sql','utf8'));
- await sql.query('ALTER TABLE "DigitalManagerNotice" ADD COLUMN "publishedAt" timestamptz DEFAULT now(), ADD COLUMN "readAt" timestamptz, ADD COLUMN "readById" text, ADD COLUMN "readByName" text');
+ await initializeNativeTables(sql,process.cwd());
  const accounts=[];
  for(const kind of ['music','sports']){
   const storeId=kind==='music'?'store-lubymusic':'sports-live-flow-store',slug=kind==='music'?'lubymusic':'sports-live-flow',label=kind==='music'?'音樂':'運動',id=`qa-mixed-local-${kind}`,userId=id+'-owner',staffId=id+'-staff',password=randomBytes(24).toString('hex'),email=id+'@example.invalid',subjectId=id+'-subject';

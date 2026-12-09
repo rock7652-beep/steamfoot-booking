@@ -21,7 +21,7 @@ import { getCurrentLineOfficialAccountStatus } from "@/server/actions/line-offic
 import { listStoreLineNotificationRecipients } from "@/server/actions/store-line-notification-recipients";
 import { listNotificationCenterLogs } from "@/server/queries/notification-center";
 import { getCourseReminderSetting, getCourseExpiryReminderSetting } from "@/server/actions/course-reminders";
-import { getCoursePlanReminderSettings } from "@/server/actions/course-plan-reminders";
+import { getCoursePlanReminderWorkspace } from "@/server/actions/course-plan-reminders";
 import { coachBindingStatus } from "@/server/services/course-coach-notifications";
 import { COACH_NOTICE_KINDS, coachNoticeSettingId, type CoachNoticeKind } from "@/lib/course-coach-notifications";
 export type ReminderModule = "steamfoot" | "course";
@@ -38,12 +38,12 @@ async function access(module: ReminderModule, expectedStoreId?: string, expected
   const canUnassigned=module === "course" && (await Promise.all([checkPermission(user.role,user.staffId,"customer.read"),checkPermission(user.role,user.staffId,"wallet.read")])).every(Boolean);
   if(!lineEnabled&&!canUnassigned)throw new AppError("FORBIDDEN","無法存取提醒管理");
   const readOnly=isReadOnlyStoreTarget(user,storeId)||!!(await resolveStoreViewContextFromCookie(user))?.isViewMode;
-  return {storeId,actorId:user.id,lineEnabled,canUnassigned,readOnly};
+  return {storeId,actorId:user.id,lineEnabled,canUnassigned,readOnly,hqMaintainer:user.role==="ADMIN"};
 }
 export async function readSteamReminderPanel(params: ReminderParams, expectedStoreId?: string, expectedActorId?: string) {
  const timing = new OperationTiming("steam-reminders.read");
  try {
- const { storeId, actorId,readOnly } = await access("steamfoot", expectedStoreId, expectedActorId);
+ const { storeId, actorId,readOnly,hqMaintainer } = await access("steamfoot", expectedStoreId, expectedActorId);
  const [plan, workOrdersEnabled] = await Promise.all([getCurrentStorePlan(), hasStoreFeature(storeId, FEATURES.WORK_ORDERS)]);
   const activeTab =
     params.tab === "logs"
@@ -70,7 +70,12 @@ export async function readSteamReminderPanel(params: ReminderParams, expectedSto
     ? null
     : timing.measure("line-health", () => getCurrentLineOfficialAccountStatus().catch(() => null));
 const contentRequest = (async () => {
- if (activeTab === "manager") return { kind: "manager" as const, recipients: await timing.measure("recipients", listStoreLineNotificationRecipients) };
+ if (activeTab === "manager") {
+   const [recipients, managerReport] = await Promise.all([timing.measure("recipients", listStoreLineNotificationRecipients),
+     // AI 數位店長日報: offered only where the store's AI is live (HQ grant and store switch); hidden otherwise.
+     import("@/server/services/store-manager-report").then((m) => m.storeManagerReportEnabled(storeId)).catch(() => false)]);
+   return { kind: "manager" as const, recipients, managerReport };
+ }
  if (activeTab === "logs") return { kind: "logs" as const, logs: await listNotificationCenterLogs(params) };
  const [workOrderEnabled] = await pendingSettings;
     const [state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, activationEnabled] =
@@ -89,7 +94,7 @@ const contentRequest = (async () => {
 return { kind: "customer" as const, state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, workOrderEnabled, activationEnabled };
 })();
 const [health, settings, content] = await Promise.all([healthRequest, pendingSettings, contentRequest]);
-return { deliveryPaused:isSystemLineDeliveryPaused(),deliveryResumeAt:lineDeliveryResumeAt()?.toISOString()??null, module: "steamfoot" as const, actorId, storeId, readOnly, params, plan, activeTab, customerSection, workOrdersEnabled, previewBlocked, health, quotaEmail: settings[1], content };
+return { deliveryPaused:isSystemLineDeliveryPaused(),deliveryResumeAt:lineDeliveryResumeAt()?.toISOString()??null, module: "steamfoot" as const, actorId, storeId, readOnly, hqMaintainer, params, plan, activeTab, customerSection, workOrdersEnabled, previewBlocked, health, quotaEmail: settings[1], content };
 } finally { timing.finish(); }
 }
 export type SteamReminderData = Awaited<ReturnType<typeof readSteamReminderPanel>>;
@@ -104,7 +109,12 @@ export async function readCourseReminderPanel(params: ReminderParams, expectedSt
  const lineHealthRequest = previewBlocked || !lineEnabled ? Promise.resolve(null) : timing.measure("line-health", () => getCurrentLineOfficialAccountStatus());
  async function readContent() {
  if(!lineEnabled)return {kind:"local" as const};
- if (active === "manager") return { kind: "manager" as const, recipients: await timing.measure("manager-data", listStoreLineNotificationRecipients) };
+ if (active === "manager") {
+   const [recipients, managerReport] = await Promise.all([timing.measure("manager-data", listStoreLineNotificationRecipients),
+     // AI 數位店長日報: offered where the store's AI is live (same gate as 蒸足); hidden otherwise.
+     import("@/server/services/store-manager-report").then((m) => m.storeManagerReportEnabled(storeId)).catch(() => false)]);
+   return { kind: "manager" as const, recipients, managerReport };
+ }
  if (active === "logs") return { kind: "logs" as const, logs: await timing.measure("log-data", () => listNotificationCenterLogs(params)) };
  if (active === "coach") {
         const [templates,teachers,logs] = await timing.measure("coach-data", () => Promise.all([
@@ -118,7 +128,7 @@ return {kind: "coach" as const, initial: Object.fromEntries(COACH_NOTICE_KINDS.m
       const [setting, expiry, plans, care, careStore, careLogs, map, workOrderEnabled, activationEnabled] = await timing.measure("customer-data", () => Promise.all([
         getCourseReminderSetting(),
         getCourseExpiryReminderSetting(),
-        getCoursePlanReminderSettings(),
+        getCoursePlanReminderWorkspace(),
         prisma.trialCareSetting.findUnique({where:{storeId}}),
         prisma.store.findUniqueOrThrow({where:{id:storeId},select:{name:true}}),
         prisma.trialCareLog.findMany({where:{storeId,module:"COURSE"},orderBy:{createdAt:"desc"},take:50,include:{customer:{select:{name:true}}}}),

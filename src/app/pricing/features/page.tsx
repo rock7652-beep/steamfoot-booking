@@ -13,8 +13,8 @@ import { MarketingIcon } from "../marketing-icon";
 
 export const metadata: Metadata = {
   ...marketingMetadata("/pricing/features"),
-  title: "功能介紹｜少一點手動，多一點照顧 — 蒸管家",
-  description: "先了解預約、顧客資料、方案堂數與基本收款，再用店家日常情境認識進銷存、維修保養工單、多店管理、提醒、資料匯出、顧客標籤、健康追蹤、月結與分析等進階功能。原本怎麼做，使用蒸管家後有什麼不同？",
+  title: "蒸管家功能介紹｜預約、堂數、收款與店務管理",
+  description: "認識蒸管家的四種預約方式，以及顧客資料、方案堂數、收款紀錄與進階功能。LINE 入口需完成串接，加購與功能開通條件以正式方案頁為準。",
 };
 
 const features = [
@@ -24,14 +24,14 @@ const features = [
     after: "下午茶、輔銷品、保養品等商品，隨服務一併選購與結帳，清楚記錄商品、數量與金額。",
     manual: ["記下追加商品", "核對數量與金額", "結帳時再找紀錄"],
     takeaway: "服務與加購商品一起核對，交接更清楚。",
-    detail: "基本版、專業版需加購，展店版內含；不納入免費任選。每項年繳 NT$6,000，一次繳清；優惠期間再送 2 個月，共使用 14 個月。加購商品與進銷存為不同功能；進貨、庫存與相關單據管理請另查看進銷存。" },
+    detail: "基本版、專業版需加購，展店版內含；不納入免費任選。加購商品與進銷存為不同功能；進貨、庫存與相關單據管理請另查看進銷存。費用、付款與活動條件以正式方案頁為準。" },
   { id: "service-addons", name: "加做項目", icon: "checklist",
     title: "顧客想多做一個項目，怎麼記才清楚？",
     before: "追加服務只靠口頭交接，結帳時容易漏看項目與金額。",
     after: "依顧客需求追加服務項目，清楚記錄本次加做內容與金額，方便現場交接與結帳核對。",
     manual: ["口頭確認追加服務", "另外記下加做費用", "結帳時重新核對"],
     takeaway: "本次加做哪些項目、增加多少費用，都有紀錄可核對。",
-    detail: "各版本皆需加購，不納入免費任選，展店版亦不內含。每項年繳 NT$6,000，一次繳清；優惠期間再送 2 個月，共使用 14 個月。可用服務與安排方式依所選模組及實際開通內容。" },
+    detail: "各版本皆需加購，不納入免費任選，展店版亦不內含。可用服務與安排方式依所選模組及實際開通內容；費用、付款與活動條件以正式方案頁為準。" },
   { id: "inventory", name: "進銷存管理", icon: "store",
     title: "商品剩多少？這筆銷售有收款嗎？",
     before: "進貨、銷貨與庫存分開記錄，賣出商品後還要重新登記收款。",
@@ -179,8 +179,8 @@ export default async function FeaturesPage() {
     <MarketingNavigation active="features" />
     <main className="mx-auto max-w-6xl px-5 py-8 sm:px-8 sm:py-12">
       <p className="text-sm text-[#74603C]">功能介紹｜從店裡的一天開始</p>
-      <h1 className="mt-3 max-w-4xl text-3xl font-semibold leading-snug sm:text-4xl lg:text-5xl"><span className="block">從預約到回訪，</span><span className="block"><span className="inline-block">店裡日常，</span><span className="inline-block">一處管理。</span></span></h1>
-      <p className="mt-4 max-w-2xl text-base leading-7 text-[#4C6259]">先把預約、顧客、堂數與收款管好，再依店裡需要，加上提醒、追蹤與分析。</p>
+      <h1 className="mt-3 max-w-4xl text-3xl font-semibold leading-snug sm:text-4xl lg:text-5xl">預約與店務管理功能</h1>
+      <p className="mt-4 max-w-2xl text-base leading-7 text-[#4C6259]">先依門市的服務或課程安排選擇預約方式，再核對顧客資料、方案堂數與收款紀錄。進階功能依購買方案、開通狀態與人員權限使用。</p>
       <nav aria-label="功能介紹閱讀導覽" className="mt-5 flex flex-wrap gap-x-5 gap-y-1 text-sm">
         <a href="#daily" className="inline-flex min-h-11 items-center underline underline-offset-4">日常基本功能 ↓</a>
         <a href="#multi-store" className="inline-flex min-h-11 items-center underline underline-offset-4">多店管理 ↓</a>
@@ -231,12 +231,12 @@ export default async function FeaturesPage() {
             <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-4 py-3 text-base font-medium focus-visible:outline-2 focus-visible:outline-offset-2 [&::-webkit-details-marker]:hidden">查看{feature.name}情境與使用說明<span aria-hidden="true" className="group-open:rotate-45">＋</span></summary>
             <div className="border-t border-[#153B31]/10 p-4 sm:p-5">
               <div className="grid items-start gap-4 md:grid-cols-2"><div><h3 className="text-lg font-semibold">店裡常遇到的事</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">{feature.before}</p><ul className="mt-3 list-disc space-y-2 pl-5 text-base leading-7">{feature.manual.map(text => <li key={text}>{text}</li>)}</ul><p className="mt-4 text-base font-medium">{feature.takeaway}</p></div><figure><Example id={feature.id} /><figcaption className="mt-2 text-sm leading-6 text-[#64756D]">功能示意・範例資料，非真實店家成果</figcaption></figure></div>
-              <p className="mt-4 border-t border-[#153B31]/10 pt-3 text-base leading-7 text-[#4C6259]">{feature.detail}</p>
+              <p className="mt-4 border-t border-[#153B31]/10 pt-3 text-base leading-7 text-[#4C6259]">{feature.detail}{(feature.id === "product-addons" || feature.id === "service-addons") && <><br /><Link href="/pricing#addons" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4">查看加購費用與條件 →</Link></>}</p>
             </div>
           </details>
         </article>)}
       </div>
-      <section aria-labelledby="connected-tools" className="mt-8 border-t border-[#153B31]/15 pt-6"><h2 id="connected-tools" className="text-2xl font-semibold">對話與推薦，也能接續管理。</h2><div className="mt-4 grid gap-4 md:grid-cols-2"><article id="digital-butler" className="scroll-mt-24 rounded-xl border border-[#153B31]/15 bg-white p-5"><h3 className="text-lg font-semibold">數位管家</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">依店家設定的 LINE／Messenger 對話流程收集需求、整理名單，並交接真人客服。更新名單狀態不代表已回覆顧客。</p><p className="mt-2 text-base font-medium">此為另行開通的對話功能，與品牌口號不同；使用範圍及外部費用於開通前確認。</p></article><article id="referral-share" className="scroll-mt-24 rounded-xl border border-[#153B31]/15 bg-white p-5"><h3 className="text-lg font-semibold">推薦分享</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">使用分享模板或店家文案，透過 LINE 分享並查看推薦紀錄。可用內容與追蹤範圍依模組、開通狀態及帳號權限。</p><p className="mt-2 text-sm leading-6 text-[#4C6259]">分享不代表已預約或成交，實際結果仍需核對。</p></article></div></section>
+      <section aria-labelledby="connected-tools" className="mt-8 border-t border-[#153B31]/15 pt-6"><h2 id="connected-tools" className="text-2xl font-semibold">對話與推薦，也能接續管理。</h2><div className="mt-4 grid gap-4 md:grid-cols-2"><article id="digital-butler" className="scroll-mt-24 rounded-xl border border-[#153B31]/15 bg-white p-5"><h3 className="text-lg font-semibold">LINE 自動回覆</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">依店家設定的 LINE／Messenger 對話流程收集需求、整理名單，並交接真人客服。更新名單狀態不代表已回覆顧客。</p><p className="mt-2 text-base font-medium">此為另行開通的對話功能，與品牌口號不同；使用範圍及外部費用於開通前確認。</p></article><article id="referral-share" className="scroll-mt-24 rounded-xl border border-[#153B31]/15 bg-white p-5"><h3 className="text-lg font-semibold">推薦分享</h3><p className="mt-2 text-base leading-7 text-[#4C6259]">使用分享模板或店家文案，透過 LINE 分享並查看推薦紀錄。可用內容與追蹤範圍依模組、開通狀態及帳號權限。</p><p className="mt-2 text-sm leading-6 text-[#4C6259]">分享不代表已預約或成交，實際結果仍需核對。</p></article></div></section>
       <section id="multi-store" aria-labelledby="multi-store-title" className="mt-8 scroll-mt-24 overflow-hidden rounded-2xl border border-[#B48A42]/35 bg-[#E9F1EB] p-5 sm:p-7">
         <p className="flex items-center gap-3 text-base font-semibold text-[#74603C]"><MarketingIcon kind="stores" />品牌展店・多店管理</p>
         <h2 id="multi-store-title" className="mt-3 text-2xl font-semibold leading-snug sm:text-3xl">店開多了，不必每天等各店傳報表。</h2>

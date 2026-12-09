@@ -1,4 +1,5 @@
 import {beforeEach,describe,it,expect,vi} from "vitest";
+vi.mock("@/server/services/course-financial-recalculation",()=>({recalculateCourseFinancialHistory:vi.fn()}));
 vi.mock("@/server/services/music-finance-access",()=>({requireMusicFinance:vi.fn()}));
 const m=vi.hoisted(()=>({manager:vi.fn(),raw:vi.fn(),execute:vi.fn(),template:vi.fn()}));
 vi.mock("@/server/services/course-access",()=>({courseManager:m.manager,courseTransaction:async(_s:string,fn:(tx:unknown)=>unknown)=>fn({$queryRaw:m.raw,$executeRaw:m.execute,courseTemplate:{findFirst:m.template}})}));

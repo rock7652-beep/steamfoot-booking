@@ -63,7 +63,7 @@ export async function claimTrialNotificationSetup(storeId: string, lineUserId: s
       if (owner) return "conflict" as const;
       const updated = await tx.customer.updateMany({
         where: { id: customer.id, storeId, lineBindingCode: digest(token), lineUserId: null, userId: null, mergedIntoCustomerId: null },
-        data: { lineUserId, lineLinkStatus: "LINKED", lineLinkedAt: now, lineBindingCode: null, lineBindingCodeCreatedAt: null },
+        data: { lineUserId, lineLinkStatus: "LINKED", lineLinkedAt: now, lineLinkSource: "TRIAL", lineBindingCode: null, lineBindingCodeCreatedAt: null },
       });
       if (updated.count !== 1) return "invalid" as const;
       await tx.booking.updateMany({
@@ -97,7 +97,7 @@ async function claimLoginNotification(tx: Prisma.TransactionClient, storeId: str
   const updated = await tx.customer.updateMany({ where: { id: row.id, storeId,
     userId: row.userId, lineBindingCode: row.lineBindingCode, lineUserId: null, mergedIntoCustomerId: null,
     identityLinks: { some: { provider: "line", userId: link.userId } } },
-    data: { lineUserId, lineLinkStatus: "LINKED", lineLinkedAt: now, lineBindingCode: null, lineBindingCodeCreatedAt: null },
+    data: { lineUserId, lineLinkStatus: "LINKED", lineLinkedAt: now, lineLinkSource: "TRIAL", lineBindingCode: null, lineBindingCodeCreatedAt: null },
   });
   if (updated.count !== 1) return "invalid" as const;
   await tx.booking.updateMany({ where: { storeId, customerId: row.id, bookingType: "FIRST_TRIAL",

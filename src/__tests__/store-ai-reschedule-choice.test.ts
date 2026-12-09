@@ -1,0 +1,62 @@
+import { expect, it, vi } from "vitest";
+import type { StoreAiSession } from "@/server/services/store-ai-operation";
+import { guardStoreAiRescheduleChoice } from "@/server/services/store-ai-reschedule-choice";
+
+const original = { bookingId: "booking", date: "2026-12-09", time: "01:00", confirm: true };
+const alternative = { ...original, time: "00:00" };
+const tool = (name: string, reply: object = { executed: true }) => ({
+  name, description: "", parameters: {}, sourceId: name, run: vi.fn(async () => ({ text: JSON.stringify(reply) })),
+});
+
+it("does not turn a vague follow-up into a reschedule, a split move or a notice", async () => {
+  const session: StoreAiSession = { turn: 1 };
+  const unavailable = tool("reschedule_booking", { executed: false, error: "SLOT_NOT_AVAILABLE" });
+  await guardStoreAiRescheduleChoice(unavailable, session, "改到 2026-12-09 01:00").run(original);
+  session.turn++;
+  for (const [name, input] of [
+    ["reschedule_booking", alternative],
+    ["move_some_people", alternative],
+    ["request_booking_change", { bookingId: "booking", request: "改到 00:00" }],
+    ["relay_customer_request", { operations: [{ intent: "RESCHEDULE", ...alternative }] }],
+    ["request_human_support", {}],
+  ] as const) {
+    const candidate = tool(name);
+    const result = await guardStoreAiRescheduleChoice(candidate, session, "好，麻煩幫我改").run(input);
+    expect(JSON.parse(result.text)).toMatchObject({ error: "RESCHEDULE_SLOT_CHOICE_REQUIRED", bookingChanged: false, managerNotified: false });
+    expect(candidate.run).not.toHaveBeenCalled();
+  }
+});
+
+it("uses the customer's selected slot and preserves the existing exact-preview confirmation", async () => {
+  const at = Date.now();
+  const session: StoreAiSession = { turn: 2, pendingRescheduleChoice: { bookingId: "booking", at } };
+  const candidate = tool("reschedule_booking");
+  await guardStoreAiRescheduleChoice(candidate, session, "好，改到 2026-12-09 00:00").run(alternative);
+  expect(candidate.run).toHaveBeenCalledWith(alternative);
+  candidate.run.mockClear();
+  await guardStoreAiRescheduleChoice(candidate, session, "2026-12-09 00:00 還有名額嗎？").run(alternative);
+  await guardStoreAiRescheduleChoice(candidate, session, "改到 2026-12-09 00:00 或是 02:00").run(alternative);
+  expect(candidate.run).not.toHaveBeenCalled();
+  session.pendingBooking = { ...alternative, at, people: 2, kind: "RESCHEDULE", turn: 2 };
+  session.turn++;
+  await guardStoreAiRescheduleChoice(candidate, session, "好").run(alternative);
+  expect(candidate.run).toHaveBeenCalledWith(alternative);
+});
+
+it("keeps actions for a different booking and explicit requests for a person available", async () => {
+  const session: StoreAiSession = { turn: 2, pendingRescheduleChoice: { bookingId: "booking", at: Date.now() } };
+  const other = tool("request_booking_change");
+  await guardStoreAiRescheduleChoice(other, session, "另一筆新增兩位同行").run({ bookingId: "other" });
+  const human = tool("request_human_support");
+  await guardStoreAiRescheduleChoice(human, session, "請幫我轉真人客服").run({});
+  expect(other.run).toHaveBeenCalledOnce();
+  expect(human.run).toHaveBeenCalledOnce();
+});
+
+it("requires a choice after read-only availability produced alternatives", async () => {
+  const candidate = tool("request_booking_change");
+  const result = await guardStoreAiRescheduleChoice(candidate, { turn: 2 }, "好，麻煩幫我改",
+    "01:00 額滿，原預約保留。可改到 00:00 或 02:00，請問您想改到哪個時段？").run({ bookingId: "booking", request: "改到 00:00" });
+  expect(JSON.parse(result.text)).toMatchObject({ error: "RESCHEDULE_SLOT_CHOICE_REQUIRED", requestRecorded: false });
+  expect(candidate.run).not.toHaveBeenCalled();
+});

@@ -4,6 +4,7 @@ import {createRoot,type Root} from "react-dom/client";
 import {renderToString} from "react-dom/server";
 import {beforeEach,afterEach,it,expect,vi} from "vitest";
 const m=vi.hoisted(()=>({read:vi.fn(),save:vi.fn(),refresh:vi.fn(),search:vi.fn(),income:vi.fn(),setupQuery:""}));
+vi.mock('@/server/actions/course-fee-history-correction',()=>({previewCourseFeeCorrection:vi.fn(),applyCourseFeeCorrection:vi.fn()}));
 vi.mock("@/server/actions/course-availability",()=>({getCourseStaffAvailability:async()=>({inheritStoreHours:true,weekly:[],exceptions:[]}),saveCourseStaffAvailabilityException:vi.fn(),saveCourseStaffWeeklyAvailability:vi.fn()}));
 vi.mock("@/server/actions/course-browse",()=>({searchCourseCustomers:m.search,loadCourseCustomerSearchIndex:async()=>({success:true,rows:[]})}));
 vi.mock("next/navigation",()=>({useRouter:()=>({refresh:m.refresh}),usePathname:()=>"/dashboard/staff",useSearchParams:()=>new URLSearchParams(m.setupQuery)}));

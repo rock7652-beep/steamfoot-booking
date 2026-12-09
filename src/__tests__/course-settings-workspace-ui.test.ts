@@ -9,7 +9,7 @@ vi.mock("@/components/customer-labels", () => ({ CustomerLabelsSettings: () => c
 vi.mock("@/app/(dashboard)/dashboard/courses/course-waitlist-settings", () => ({ CourseWaitlistSettings: () => null }));
 const m = vi.hoisted(() => ({ save: vi.fn(), selfBookingSave: vi.fn(), windowSave: vi.fn(), trialSave: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: m.refresh, push: vi.fn() }), usePathname: () => window.location.pathname, useSearchParams: () => new URLSearchParams(window.location.search) }));
-vi.mock("@/server/actions/course-settings", () => ({ saveCourseSettingsSection: m.save, saveCourseSelfBookingSettings: m.selfBookingSave }));
+vi.mock("@/server/actions/course-settings", () => ({ saveCourseSettingsSection: m.save, saveCourseSelfBookingSettings: m.selfBookingSave, saveMusicTrialFeeBasis:vi.fn() }));
 vi.mock("@/components/app-link", () => ({ AppLink: ({ children, ...props }: ComponentProps<"a">) => createElement("a", props, children) }));
 vi.mock("@/components/desktop", () => ({ InfoList: ({ items }: { items: { label: string; value: ReactNode }[] }) => createElement("dl", null, items.map(item => createElement("div", { key: item.label }, item.label, item.value))) }));
 vi.mock("@/server/actions/shop", () => ({ updateTrialSettings: vi.fn(), updateDutyScheduling: vi.fn(), updateBookableUntilDate: vi.fn(), updateCustomerBookingWindow: vi.fn() }));
@@ -49,7 +49,7 @@ afterEach(async () => { await act(async () => root.unmount()); host.remove();vi.
 const notificationEntries = [
   { title: "提醒管理", panel: "reminders", feature: FEATURES.LINE_REMINDER, permission: "canReminders" },
   { title: "推薦分享", panel: "referral", feature: FEATURES.REFERRAL_SHARE, permission: "canReferralShare" },
-  { title: "數位管家", panel: "butler", feature: FEATURES.DIGITAL_BUTLER, permission: "canDigitalButler" },
+  { title: "LINE 自動回覆", panel: "butler", feature: FEATURES.DIGITAL_BUTLER, permission: "canDigitalButler" },
 ] as const;
 const notificationProps = { ...defaults, canReminders: true, canReferralShare: true, canDigitalButler: true, canCare: false, canUnassignedPlans: false };
 async function renderNotificationEntries(states: FeaturePresentationMap, props = notificationProps) {
@@ -87,7 +87,7 @@ describe.each([false, true])("course notification three-state presentation (musi
     expect(section.textContent).not.toContain("提醒管理");
     expect(section.textContent).toContain("推薦分享未開通");
     expect(section.querySelectorAll("a")).toHaveLength(1);
-    expect(section.querySelector('a[aria-label="開啟數位管家"]')).not.toBeNull();
+    expect(section.querySelector('a[aria-label="開啟LINE 自動回覆"]')).not.toBeNull();
     expect(section.textContent).not.toContain("目前沒有可使用的通知設定");
   });
   it.each(notificationEntries)("never grants $title without its destination permission", async entry => {
@@ -277,4 +277,14 @@ it("shows the server-supplied referral code in place without a navigation link",
  expect(section.textContent).toContain('SB-ABCDEFGH');expect(section.querySelector('a[href*="subscription-referrals"]')).toBeNull();expect(section.textContent).toContain('複製推薦碼');
  await render(defaults);expect(section.textContent).not.toContain('店家推薦碼');
  expect(m.save).not.toHaveBeenCalled();
+});
+
+it('shows the shared trial basis for fitness even when music is false',async()=>{
+ window.history.replaceState(null,'','/s/a/admin/dashboard/courses?view=settings&section=payment');
+ await render({...defaults,music:false,canTrialFee:true,trialFeeBasis:'REGULAR_PRICE'});
+ const section=host.querySelector('section[aria-label="收款與體驗"]')!;
+ expect(section.textContent).toContain('體驗拆帳基準');
+ expect(section.textContent).toContain('依單次課原價');
+ await render({...defaults,music:false,canTrialFee:false});
+ expect(section.textContent).not.toContain('體驗拆帳基準');
 });

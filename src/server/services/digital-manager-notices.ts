@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
  * A retry never reopens or duplicates an already handled event. */
 export async function recordDigitalManagerNotice(
   tx: Pick<Prisma.TransactionClient, "$executeRaw">,
-  input: { storeId: string; eventKey: string; eventType: "VIP_INTEREST" | "DIGITAL_BUTLER_LEAD_CREATED" | "HUMAN_SUPPORT_REQUESTED" | "TRANSFER_PENDING_CONFIRMATION" | "HUMAN_SUPPORT_FINAL_REMINDER" | "INCOMPLETE_SERVICE_REMINDER" | "DAILY_ACTION_DIGEST"; targetId: string },
+  input: { storeId: string; eventKey: string; eventType: "VIP_INTEREST" | "DIGITAL_BUTLER_LEAD_CREATED" | "HUMAN_SUPPORT_REQUESTED" | "TRANSFER_PENDING_CONFIRMATION" | "HUMAN_SUPPORT_FINAL_REMINDER" | "INCOMPLETE_SERVICE_REMINDER" | "DAILY_ACTION_DIGEST" | "CUSTOMER_REQUEST"; targetId: string },
 ) {
   if (!input.storeId || !input.eventKey || !input.targetId) throw new Error("Invalid digital manager notice");
   if(input.eventType==='HUMAN_SUPPORT_FINAL_REMINDER')return tx.$executeRaw`WITH superseded AS (

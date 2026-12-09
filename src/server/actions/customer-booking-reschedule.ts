@@ -1,5 +1,7 @@
 "use server";
 
+import { readSteamBookingLeadMinutes, steamStoreBookingTimeLeft } from "@/server/services/steam-booking-cutoff";
+import { steamBookingTimeLeft } from "@/lib/steam-customer-booking-cutoff";
 import { loadSelectedBookingServices, selectedServicesCoverDate } from "@/server/services/booking-service-selection";
 
 import { Prisma } from "@prisma/client";
@@ -7,7 +9,7 @@ import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/session";
 import { requireCustomerBookingEligibility } from "@/lib/customer-booking-eligibility";
 import { parseTaipeiDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { PENDING_STATUSES } from "@/lib/booking-constants";
+import { CUSTOMER_RESCHEDULE_LIMIT, PENDING_STATUSES, STEAM_CUSTOMER_SELF_SERVICE_HOURS } from "@/lib/booking-constants";
 import { applySlotOverrides, loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
 import { isDutySchedulingEnabled, resolveBookableUntilDate } from "@/lib/shop-config";
 import { isStoreBookable } from "@/lib/store-operating-status";
@@ -17,10 +19,9 @@ import {
   bookingSlotTimeVariants,
   canonicalizeBookingSlotTime,
 } from "@/server/services/booking-slot-lock";
-import { revalidateBookings } from "@/lib/revalidation";
+import { revalidateBookingMutation } from "@/lib/booking-route-mutation";
+import { storeAuthorizedReschedule } from "@/lib/verified-channel-customer";
 
-const CUSTOMER_RESCHEDULE_CUTOFF_MS = 12 * 60 * 60 * 1000;
-const CUSTOMER_RESCHEDULE_LIMIT = 1;
 const CUSTOMER_RESCHEDULABLE_TYPES = ["PACKAGE_SESSION", "SINGLE", "FIRST_TRIAL"] as const;
 
 type AuthorizedBooking = {
@@ -68,7 +69,25 @@ function isValidRescheduleDate(date: string): boolean {
 
 function outsideCutoff(date: string, slotTime: string, now: Date): boolean {
   const value = startsAt(date, slotTime);
-  return value !== null && value.getTime() - now.getTime() >= CUSTOMER_RESCHEDULE_CUTOFF_MS;
+  return value !== null && value.getTime() - now.getTime() >= STEAM_CUSTOMER_SELF_SERVICE_HOURS * 3_600_000;
+}
+
+/**
+ * The cutoff rule for this change. The customer's own rule: the original booking starts at least the self-service hours
+ * from now. Under the store's authorization for the AI digital butler (a server-only scope, never a client argument),
+ * an original inside the cutoff may move when it has not started yet. The cutoff is about the original booking only:
+ * the new slot follows the same native rules as any reschedule (one change, entitlement, capacity, booking lead time,
+ * duty, horizon), with no extra limit (2026-12-08 user decision).
+ */
+function cutoffAllows(
+  booking: { id: string; storeId: string; customerId: string },
+  original: { date: string; slotTime: string },
+  now: Date,
+): boolean {
+  if (outsideCutoff(original.date, original.slotTime, now)) return true;
+  if (!storeAuthorizedReschedule(booking)) return false;
+  const start = startsAt(original.date, original.slotTime);
+  return !!start && start.getTime() > now.getTime();
 }
 
 async function loadAuthorizedBooking(bookingId: string): Promise<AuthorizedBooking | null> {
@@ -130,7 +149,7 @@ function bookingCanReschedule(booking: AuthorizedBooking, now: Date): boolean {
   return (
     PENDING_STATUSES.includes(booking.bookingStatus as (typeof PENDING_STATUSES)[number]) &&
     booking.customerRescheduleCount < CUSTOMER_RESCHEDULE_LIMIT &&
-    outsideCutoff(booking.bookingDate.toISOString().slice(0, 10), booking.slotTime, now)
+    cutoffAllows(booking, { date: booking.bookingDate.toISOString().slice(0, 10), slotTime: booking.slotTime }, now)
   );
 }
 
@@ -211,6 +230,7 @@ export type CustomerBookingRescheduleSlotReason =
 
 export type CustomerBookingRescheduleSlotsResult = {
   slots: string[];
+  bookingTimesLeftMs?: Record<string, number>;
   unavailableReason: CustomerBookingRescheduleSlotReason | null;
 };
 
@@ -246,8 +266,7 @@ export async function getCustomerBookingRescheduleSlots(
       const canonical = canonicalizeBookingSlotTime(slot.startTime);
       return (
         slot.isEnabled &&
-        !(date === booking.bookingDate.toISOString().slice(0, 10) && sameSlotTime(canonical, booking.slotTime)) &&
-        outsideCutoff(date, canonical, now)
+        !(date === booking.bookingDate.toISOString().slice(0, 10) && sameSlotTime(canonical, booking.slotTime))
       );
     });
   if (candidateSlots.length === 0) return empty("no_open_slots");
@@ -286,27 +305,32 @@ export async function getCustomerBookingRescheduleSlots(
     : candidateSlots;
   if (staffedSlots.length === 0) return empty("no_duty");
 
+  const original = { date: booking.bookingDate.toISOString().slice(0, 10), slotTime: booking.slotTime };
   const slots = staffedSlots
     .filter((slot) => {
       const canonical = canonicalizeBookingSlotTime(slot.startTime);
-      return slot.capacity - (used.get(canonical) ?? 0) >= booking.people;
+      return slot.capacity - (used.get(canonical) ?? 0) >= booking.people
+        && cutoffAllows(booking, original, now);
     })
     .map((slot) => canonicalizeBookingSlotTime(slot.startTime));
+  const leadMinutes = await readSteamBookingLeadMinutes(booking.storeId);
   return {
     slots,
+    bookingTimesLeftMs: Object.fromEntries(slots.map((slot) => [slot, steamBookingTimeLeft(date, slot, Date.now(), leadMinutes)])),
     unavailableReason: slots.length === 0 ? "fully_booked" : null,
   };
 }
 
 export async function listCustomerBookingRescheduleSlots(bookingId: string, date: string): Promise<string[]> {
-  return (await getCustomerBookingRescheduleSlots(bookingId, date)).slots;
+  const { slots, bookingTimesLeftMs } = await getCustomerBookingRescheduleSlots(bookingId, date);
+  return slots.filter((slot) => (bookingTimesLeftMs?.[slot] ?? -1) >= 0);
 }
 
 export async function rescheduleCustomerBooking(
   bookingId: string,
   date: string,
   slotTime: string,
-): Promise<"rescheduled" | "unavailable" | "slot_full"> {
+): Promise<"rescheduled" | "unavailable" | "slot_full" | "slot_closed"> {
   const now = new Date();
   const booking = await loadAuthorizedBooking(bookingId);
   if (
@@ -314,13 +338,14 @@ export async function rescheduleCustomerBooking(
     !bookingCanReschedule(booking, now) ||
     !isValidRescheduleDate(date) ||
     date < toLocalDateStr(now) ||
+    !cutoffAllows(booking, { date: booking.bookingDate.toISOString().slice(0, 10), slotTime: booking.slotTime }, now) ||
     !entitlementCoversDate(booking, date) ||
     !(await storeBookingHorizonAllows(booking.storeId, date)) ||
-    !outsideCutoff(date, slotTime, now) ||
     (date === booking.bookingDate.toISOString().slice(0, 10) && sameSlotTime(slotTime, booking.slotTime)) ||
     !(await storeAllowsReschedule(booking.storeId))
   ) return "unavailable";
 
+  if (await steamStoreBookingTimeLeft(booking.storeId, date, slotTime) < 0) return "slot_closed";
   if (!selectedServicesCoverDate(await loadSelectedBookingServices(booking), date)) return "unavailable";
   const ctx = await loadDayBusinessHoursContext(booking.storeId, date);
   const slot = ctx.rule.closed
@@ -377,7 +402,7 @@ export async function rescheduleCustomerBooking(
         !sameSlotTime(current.slotTime, booking.slotTime) ||
         !entitlementCoversDate(current, date) ||
         (date === current.bookingDate.toISOString().slice(0, 10) && sameSlotTime(slotTime, current.slotTime)) ||
-        !outsideCutoff(current.bookingDate.toISOString().slice(0, 10), current.slotTime, now)
+        !cutoffAllows(booking, { date: current.bookingDate.toISOString().slice(0, 10), slotTime: current.slotTime }, now)
       ) return "unavailable";
       const config = await tx.shopConfig.findUnique({
         where: { storeId: booking.storeId },
@@ -406,6 +431,7 @@ export async function rescheduleCustomerBooking(
         _sum: { people: true },
       });
       if ((occupied._sum.people ?? 0) + current.people > slot.capacity) return "slot_full";
+      if (await steamStoreBookingTimeLeft(booking.storeId, date, slotTime, tx) < 0) return "slot_closed";
       await tx.booking.update({
         where: { id: booking.id },
         data: {
@@ -421,7 +447,7 @@ export async function rescheduleCustomerBooking(
       return "rescheduled";
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     if (result === "rescheduled") {
-      revalidateBookings(booking.customerId);
+      revalidateBookingMutation(booking.customerId);
     }
     return result;
   } catch (error) {

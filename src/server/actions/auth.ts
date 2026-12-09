@@ -114,7 +114,10 @@ export async function hqLoginAction(
     && userStoreSlug && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(userStoreSlug)
     ? `/s/${userStoreSlug}/admin/dashboard/settings/subscription-referrals`
     : process.env.SUBSCRIPTION_REFERRALS_ENABLED === "true" && formData.get("intent") === "subscription-referral" && user.role === "ADMIN"
-      ? "/hq/dashboard/stores/referrals" : decision.redirectTo;
+      ? "/hq/dashboard/stores/referrals"
+      // LINE 日報「查看待辦」: reopen the reminder center on the dashboard the role resolver already chose; nothing else.
+      : formData.get("intent") === "notices" && /^\/(s\/[a-zA-Z0-9_-]{1,100}\/admin|hq)\/dashboard$/.test(decision.redirectTo)
+        ? `${decision.redirectTo}?notices=open` : decision.redirectTo;
 
   if (decision.clearStoreContext) {
     await clearStoreContextCookies();

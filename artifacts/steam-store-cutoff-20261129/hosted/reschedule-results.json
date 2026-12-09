@@ -1,0 +1,8 @@
+{
+  "entry": "customer-reschedule",
+  "width": 390,
+  "height": 844,
+  "originalMoreThan12Hours": true,
+  "newTargetUsesStore60MinuteCutoff": true,
+  "noWrite": true
+}

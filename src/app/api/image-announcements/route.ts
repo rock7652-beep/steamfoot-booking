@@ -1,6 +1,7 @@
 import { normalizeAnnouncementImage } from "@/server/services/announcement-image";
 import { beautySandboxSameOrigin } from "../../../../scripts/beauty-sandbox-qa-scope.mjs";
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
+import { refreshStoreAnnouncementInsights } from "@/server/services/announcement-insights";
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/permissions";
 import { resolveWriteStoreId } from "@/lib/store";
@@ -8,6 +9,8 @@ import { announcementListSchema } from "@/lib/image-announcements";
 import { handleActionError, AppError } from "@/lib/errors";
 
 export const runtime = "nodejs";
+// Reading new announcement images runs after the response (see after()); bounded to 5 images.
+export const maxDuration = 120;
 const MAX_BODY = 4 * 1024 * 1024;
 
 export async function POST(request: Request) {
@@ -64,6 +67,9 @@ export async function POST(request: Request) {
       await tx.imageAnnouncementAsset.deleteMany({ where: { storeId, id: { notIn: items.map(item => item.id) } } });
       return { revision: revision + 1, items };
     });
+    // The store AI reads new images in the background (never delays the save; failures retry on the schedule).
+    // Outside a request scope (e.g. a direct call) after() throws; the 10-minute schedule reads the images then.
+    try { after(() => refreshStoreAnnouncementInsights(storeId).catch(() => undefined)); } catch { /* scheduled sweep covers it */ }
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const result = handleActionError(error);

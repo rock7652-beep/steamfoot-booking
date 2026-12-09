@@ -1,4 +1,4 @@
-import { resolveCentralMemberLineLoginChannelId } from "@/lib/liff/central-member-config";
+import { resolveCentralMemberLineLoginChannelId, resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
 import { getConfiguredStoreLine, storeLineIdentityProvider } from "@/lib/store-line-config";
 
 /** Server-configured channel only. Never trust a client-supplied audience/provider. */
@@ -6,7 +6,7 @@ export function resolveStoreLiffContext(slug: string) {
   const config = getConfiguredStoreLine(slug);
   return {
     config,
-    channelId: config?.loginChannelId ?? resolveCentralMemberLineLoginChannelId(),
+    channelId: config?.loginChannelId ?? resolveStoreProviderLogin(slug)?.channelId ?? resolveCentralMemberLineLoginChannelId(),
     identityProvider: config ? storeLineIdentityProvider(config) : "line",
   };
 }

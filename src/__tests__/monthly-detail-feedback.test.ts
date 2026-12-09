@@ -4,6 +4,7 @@ import {createRoot,type Root} from 'react-dom/client';
 import {beforeEach,afterEach,expect,it,vi} from 'vitest';
 import type {ReactNode} from 'react';
 import type {MonthlyAdjustmentSnapshot} from '@/lib/staff-monthly-adjustment';
+import type {SettlementLine} from '@/lib/course-monthly-settlement';
 const m=vi.hoisted(()=>({save:vi.fn(),remove:vi.fn(),refresh:vi.fn()}));
 vi.mock('@/server/actions/staff-monthly-adjustment',()=>({saveMonthlyAdjustment:m.save,deleteMonthlyAdjustment:m.remove,changeAdjustmentMonthLock:vi.fn()}));
 vi.mock('@/server/actions/course-monthly-settlement',()=>({confirmCourseMonthlySettlement:vi.fn(),saveCourseSettlementSettings:vi.fn(),payCourseProfit:vi.fn(),correctCourseProfit:vi.fn()}));
@@ -48,6 +49,25 @@ it('hides mutations for read-only or locked months',async()=>{
 it('keeps unknown amounts unresolved and retains the last calendar day in date order',async()=>{
  await act(async()=>root.render(h(MonthlyDetailList,{feeLabel:'技師拆帳',lines:[{kind:'FEE',id:'last',staffId:'tech',name:'合成技師',label:'月底服務',date:'2026-12-31T15:30:00Z',amount:300,paid:0,issue:null,payments:[]},{kind:'FEE',id:'first',staffId:'tech',name:'合成技師',label:'待核對服務',date:'2026-11-30T16:00:00Z',amount:null,paid:0,issue:null,payments:[]}]})));
  expect([...host.querySelectorAll('[data-monthly-line]')].map(n=>n.getAttribute('data-monthly-line'))).toEqual(['FEE:first','FEE:last']);expect(host.textContent).toContain('12-31 23:30');expect(host.querySelector('[data-monthly-person]')?.textContent).toContain('待核對');expect(host.querySelector('[data-monthly-line="FEE:first"]')?.textContent).toContain('待核對');
+});
+
+it('ranks the summary by net total with unresolved people visible first',async()=>{
+ const line=(staffId:string,kind:SettlementLine['kind'],amount:number|null,day:number):SettlementLine=>({
+  id:staffId+day,staffId,name:staffId,label:'合成明細',kind,amount,paid:0,issue:null,payments:[],
+  date:`2026-11-0${day}T02:00:00Z`,
+ });
+ const lines=[
+  line('Ada','FEE',400,4),
+  line('Bee','FEE',300,3),
+  line('Bee','ADJUSTMENT',200,2),
+  line('Cal','ADJUSTMENT',-30,1),
+  line('Unresolved','FEE',null,5),
+ ];
+ await act(async()=>root.render(h(MonthlyDetailList,{feeLabel:'授課費',lines,basePeople:[{id:'Zero',name:'Zero'}]})));
+ expect([...summary().querySelectorAll('[data-monthly-person]')].map(row=>row.getAttribute('data-monthly-person')))
+  .toEqual(['Unresolved','Bee','Ada','Zero','Cal']);
+ expect([...host.querySelectorAll('[data-monthly-line]')].map(row=>row.getAttribute('data-monthly-line')))
+  .toEqual(['ADJUSTMENT:Cal1','ADJUSTMENT:Bee2','FEE:Bee3','FEE:Ada4','FEE:Unresolved5']);
 });
 
 it('removes an already open editor when edit access is revoked',async()=>{await click('＋新增獎勵與調整');expect(host.querySelector('form')).not.toBeNull();await act(async()=>root.render(tree(initial(),false)));expect(host.querySelector('form')).toBeNull();});

@@ -19,9 +19,12 @@ describe("daily action digest source contract", () => {
     expect(service).toContain("pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0");
     expect(service).toContain('type: "DAILY_ACTION_DIGEST"');
     expect(notification).toContain("☀️ 今日待辦");
-    expect(notification).toContain("待確認付款");
-    expect(notification).toContain("昨日未完成服務");
-    expect(notification).toContain("尚未接手客服");
+    // P3-2: the count lines are shared by every module (美業 included).
+    const todo = source("src/server/services/daily-todo.ts");
+    expect(notification).toContain("dailyTodoLines(");
+    expect(todo).toContain("待確認付款");
+    expect(todo).toContain("昨日未完成服務");
+    expect(todo).toContain("尚未接手客服");
     expect(service).toContain('nulls: "last"');
     expect(service).toContain('{ createdAt: "desc" }');
   });
@@ -34,5 +37,11 @@ describe("daily action digest source contract", () => {
     expect(route).toContain("Unauthorized");
     expect(service).toContain("for (const store of stores)");
     expect(service).toContain("[DailyActionDigest] store failed");
+    // AI 數位店長日報 is its own notification; its delivery failures count in the cron result (Codex P2).
+    expect(service).toContain('type: "STORE_MANAGER_REPORT"');
+    expect(service).toContain("if (merged.failed) result.failed += 1;");
+    // One notification a day: the digest skips only recipients the report already carried the to-dos to.
+    expect(service).toContain("mergedReportEventKey: merged.eventKey");
+    expect(service).toContain('delivery.status === "failed" || (delivery.status === "sent" && delivery.failedCount > 0)');
   });
 });

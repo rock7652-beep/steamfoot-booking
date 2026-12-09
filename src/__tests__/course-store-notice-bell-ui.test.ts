@@ -4,7 +4,7 @@ import {createRoot,type Root} from "react-dom/client";
 import {afterEach,beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({load:vi.fn(),mark:vi.fn(),target:vi.fn(),digitalMark:vi.fn(),push:vi.fn()}));
 vi.mock("@/server/actions/course-store-notices",()=>({loadCourseStoreNotices:m.load,markCourseStoreNotice:m.mark,loadCourseStoreNoticeTarget:m.target}));
-vi.mock("@/server/actions/course-digital-manager-notices",()=>({markAllCourseStoreNotices:vi.fn(),loadCombinedCourseStoreNotices:m.load,markCourseDigitalManagerNotice:m.digitalMark}));
+vi.mock("@/server/actions/course-digital-manager-notices",()=>({markAllCourseStoreNotices:vi.fn(),loadCombinedCourseStoreNotices:m.load,markCourseDigitalManagerNotice:m.digitalMark,setCourseCustomerRequestStatus:vi.fn()}));
 vi.mock("next/navigation",()=>({useRouter:()=>({push:m.push}),usePathname:()=>"/s/s/admin/dashboard/courses"}));
 vi.mock("next/dynamic",()=>({default:()=> (props:{sessionId:string})=>createElement("div",{"data-testid":"notice-course"},props.sessionId)}));
 import {CourseStoreNoticeBell} from "@/components/admin/course-store-notice-bell";

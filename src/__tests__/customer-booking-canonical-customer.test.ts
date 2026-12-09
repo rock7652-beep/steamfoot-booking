@@ -16,7 +16,7 @@
  *   5. customerPlanWalletId 不可指定別人的 wallet — 需屬於 canonical customerId
  */
 
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 vi.mock("@/lib/industry-module-server", () => ({
   getStoreIndustryModule: vi.fn(async () => "steamfoot"),
@@ -123,7 +123,8 @@ vi.mock("@/lib/usage-gate", () => ({
   checkMonthlyBookingLimitOrThrow: vi.fn(async () => undefined),
 }));
 
-vi.mock("@/lib/date-utils", () => ({
+vi.mock("@/lib/date-utils", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/lib/date-utils")>(),
   toLocalDateStr: () => "2026-04-26",
   getNowTaipeiHHmm: () => "00:00",
   dayRange: (date: string) => ({
@@ -134,6 +135,8 @@ vi.mock("@/lib/date-utils", () => ({
 
 vi.mock("@/lib/booking-constants", () => ({
   PENDING_STATUSES: ["PENDING", "CONFIRMED"] as const,
+  STEAM_CUSTOMER_SELF_SERVICE_HOURS: 12,
+  steamCustomerSelfServiceOpen: () => true,
   getBookingDateTime: (d: Date, t: string) => {
     const [h, m] = t.split(":").map(Number);
     const dd = new Date(d);
@@ -201,6 +204,7 @@ function setupDefaults() {
   }));
   mockTransaction.mockImplementation(async (cb: (tx: unknown) => Promise<unknown>) =>
     cb({
+      shopConfig: { findUnique: vi.fn(async () => ({ customerBookingLeadMinutes: 30 })) },
       auditLog: { create: vi.fn(async () => ({ id: "audit-test" })) },
       booking: {
         aggregate: mockBookingAggregate,
@@ -231,6 +235,13 @@ const REAL_CUSTOMER_RECORD = {
 };
 
 // ── Test 1：CUSTOMER 不傳 customerId 也應能成立預約（走 resolver）──
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-04-26T00:00:00Z"));
+});
+
+afterEach(() => vi.useRealTimers());
+
 describe("CUSTOMER createBooking — server 強制覆寫 customerId", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -411,7 +422,8 @@ describe("STAFF createBooking — 仍可代任意顧客建立預約", () => {
     setupDefaults();
   });
 
-  it("STAFF role 不會走 resolveCustomerForUser，input.customerId 直接被使用", async () => {
+  it("STAFF can create inside the customer cutoff and retains the target customer", async () => {
+    vi.setSystemTime(new Date("2026-04-27T02:59:59Z"));
     mockRequireSession.mockResolvedValue({
       role: "OWNER",
       storeId: STORE_A,

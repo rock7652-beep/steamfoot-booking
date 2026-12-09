@@ -55,7 +55,7 @@ export function TrialBookingDrawer({
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const created=useRef(false);
-  useEffect(()=>{if(!open&&created.current){created.current=false;if(onCreated)onCreated();else router.refresh();}},[open,onCreated,router]);
+  useEffect(()=>{if(!open&&created.current){created.current=false;window.dispatchEvent(new Event("booking:created"));if(onCreated)onCreated();else router.refresh();}},[open,onCreated,router]);
   const [loading, setLoading] = useState(false);
   const [settings, setSettings] = useState<TrialSettings | null>(null);
   const [staff, setStaff] = useState<{ id: string; displayName: string }[]>([]);

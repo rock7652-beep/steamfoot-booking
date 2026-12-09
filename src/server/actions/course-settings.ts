@@ -140,3 +140,37 @@ export async function saveCoursePaymentSettings(input: Parameters<typeof updateS
     return result;
   } catch (error) { return handleActionError(error); }
 }
+
+export async function saveMusicTrialFeeBasis(input:unknown) {
+  try {
+    const {musicTrialFeeSettingInput}=await import('@/lib/music-trial-fee-basis');
+    const {recalculateCourseTrialFees}=await import('@/server/services/recalculate-course-trial-fees');
+    const d=musicTrialFeeSettingInput.parse(input);
+    const {storeId,user}=await courseManager('staff.manage');
+    if(d.expectedStoreId!==storeId)throw new AppError('CONFLICT','目前門市已切換，請重新開啟設定');
+    const {prisma}=await import('@/lib/db');
+    const grant=await prisma.storeFeatureEntitlement.findFirst({where:{storeId,featureKey:{in:['business.music','business.fitness']},status:'ENABLED'},select:{id:true}});
+    if(!grant)throw new AppError('FORBIDDEN','此設定僅適用已開通課程的門市');
+    const {requireMusicFinance}=await import('@/server/services/music-finance-access');
+    await requireMusicFinance(user,storeId,'teacher.settlement.confirm');
+    await assertStoreSubscriptionWritable(storeId);
+    const data=await courseTransaction(storeId,async tx=>{
+      const current=await tx.courseBookingRule.findUnique({where:{storeId}});
+      const before=current?.musicTrialFeeBasis??'TRIAL_PRICE';
+      if(before!==d.expectedBasis && before!==d.basis)throw new AppError('CONFLICT','設定已有更新，請重新開啟後核對');
+      if(before!==d.basis){
+        await tx.courseBookingRule.upsert({where:{storeId},create:{storeId,musicTrialFeeBasis:d.basis},update:{musicTrialFeeBasis:d.basis}});
+      }
+      const recalculation=await recalculateCourseTrialFees(tx,storeId,d.basis);
+      const {refreshCourseSettlementMonths}=await import("@/server/services/course-financial-recalculation");
+      await refreshCourseSettlementMonths(tx,{storeId,userId:user.id},recalculation.months,"體驗拆帳基準從今天生效");
+      if(before!==d.basis || recalculation.updated){
+        await enqueueOperationAudit({actorUserId:user.id,actorNameSnapshot:user.name,storeId,module:'COURSE',targetType:'CourseBookingRule',targetId:storeId,action:'UPDATE',summary:'體驗拆帳基準從今天生效，保留過去課次',before:{basis:before},after:{basis:d.basis,recalculation}},tx);
+      }
+      return {basis:d.basis,recalculation};
+    });
+    let syncWarning=false;
+    try{revalidatePath('/dashboard','layout');}catch{syncWarning=true;}
+    return {success:true as const,storeId,data,syncWarning};
+  }catch(error){return {...handleActionError(error),uncertain:settingsSaveUncertain(error)};}
+}

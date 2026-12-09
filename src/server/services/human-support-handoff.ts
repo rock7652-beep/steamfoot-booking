@@ -63,11 +63,16 @@ async function releaseClaim(claimId: string): Promise<void> {
   await prisma.digitalButlerExecutionLog.delete({ where: { id: claimId } }).catch(() => undefined);
 }
 
-export async function recordHumanSupportHandoff(input: DigitalButlerInboundTextMessage): Promise<void> {
+export async function recordHumanSupportHandoff(
+  input: DigitalButlerInboundTextMessage,
+  /** Bind to this exact cancelled conversation (the store AI creates it under a per-customer lock). */
+  conversationId?: string,
+): Promise<void> {
   try {
     const senderIdHash = hashDigitalButlerSensitiveValue(input.senderId);
     const conversation = await prisma.digitalButlerConversation.findFirst({
       where: {
+        ...(conversationId ? { id: conversationId } : {}),
         storeId: input.storeId,
         provider: input.provider,
         channelAccountId: input.channelAccountId,
@@ -105,7 +110,8 @@ export async function recordHumanSupportHandoff(input: DigitalButlerInboundTextM
       },
       update: {
         ...profileSnapshot,
-        ...messageSnapshot,
+        // A bound case already holds its message, possibly a newer one: only enrich the profile.
+        ...(conversationId ? {} : messageSnapshot),
       },
       create: {
         storeId: input.storeId,
@@ -265,4 +271,89 @@ export async function runHumanSupportFinalReminders(now = new Date()): Promise<H
   }
 
   return result;
+}
+
+/**
+ * Opens the one human support case for a customer (the same records the flow's 「真人客服」 leaves): a cancelled
+ * conversation on the store's live flow plus its support lead. Call inside a transaction holding the per-customer
+ * lock `store-ai-human-support:${storeId}:${senderIdHash}` after checking no case is open. Null: no live flow.
+ */
+export async function createHumanSupportCase(tx: Prisma.TransactionClient, input: {
+  storeId: string; provider: Prisma.DigitalButlerConversationUncheckedCreateInput["provider"]; channelAccountId: string; senderId: string; senderIdHash: string;
+  lead?: Omit<Prisma.DigitalButlerLeadUncheckedCreateInput, "storeId" | "flowId" | "conversationId" | "completionActionKey" | "submittedAnswers">;
+}): Promise<{ conversationId: string; leadId: string } | null> {
+  const flow = await tx.storeDigitalButlerFlow.findFirst({
+    where: { storeId: input.storeId, enabled: true, status: "PUBLISHED", currentPublishedVersionId: { not: null } },
+    orderBy: { updatedAt: "desc" }, select: { id: true, currentPublishedVersionId: true },
+  });
+  if (!flow?.currentPublishedVersionId) return null;
+  // The state the flow leaves when a customer chooses a person: a cancelled conversation.
+  const sender = encryptDigitalButlerValue(input.senderId);
+  const now = new Date();
+  const conversation = await tx.digitalButlerConversation.create({ data: {
+    storeId: input.storeId, flowId: flow.id, flowVersionId: flow.currentPublishedVersionId, provider: input.provider,
+    channelAccountId: input.channelAccountId, senderIdHash: input.senderIdHash,
+    senderIdCiphertext: Uint8Array.from(sender.ciphertext), senderIdIv: Uint8Array.from(sender.iv),
+    senderIdAuthTag: Uint8Array.from(sender.authTag), senderIdKeyVersion: sender.keyVersion,
+    status: "CANCELLED", cancelledAt: now, expiresAt: now, currentStepKey: null,
+  }, select: { id: true } });
+  const lead = await tx.digitalButlerLead.create({ data: {
+    customerReference: `客服-${input.senderIdHash.slice(0, 8)}`, ...input.lead,
+    storeId: input.storeId, flowId: flow.id, conversationId: conversation.id, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
+    submittedAnswers: { requestType: "HUMAN_SUPPORT", provider: input.provider },
+  }, select: { id: true } });
+  return { conversationId: conversation.id, leadId: lead.id };
+}
+
+export type StoreAiHumanSupportOutcome = "OPENED" | "ALREADY_OPEN" | "NO_SUPPORT_CHANNEL" | "FAILED";
+
+/**
+ * The store AI hands a LINE customer to a person through the same support case
+ * the Digital Butler flow opens when a customer chooses 「真人客服」: a support
+ * lead on the store's live flow, its manager notification and reminders, and the
+ * same pause / resume rules for the AI (see store-ai-line `humanSupportHold`).
+ * Any customer qualifies; membership or a booking is not required.
+ */
+export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTextMessage): Promise<StoreAiHumanSupportOutcome> {
+  try {
+    // Staff work support cases in the Digital Butler back office: without that entitlement
+    // nobody could pick the case up, so the AI must not hand over (or pause) at all.
+    const { hasStoreFeature } = await import("@/lib/feature-gate");
+    const { FEATURES } = await import("@/lib/feature-flags");
+    if (!(await hasStoreFeature(input.storeId, FEATURES.DIGITAL_BUTLER))) return "NO_SUPPORT_CHANNEL";
+    const senderIdHash = hashDigitalButlerSensitiveValue(input.senderId);
+    const openCase = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
+      status: { in: ["NEW", "CONTACTING", "QUOTED"] as ("NEW" | "CONTACTING" | "QUOTED")[] },
+      conversation: { provider: input.provider, senderIdHash } };
+    const lastMessage = input.text.trim().slice(0, 160);
+    const message = () => {
+      const encrypted = lastMessage ? encryptDigitalButlerValue(lastMessage) : null;
+      return encrypted ? { lastMessageCiphertext: Uint8Array.from(encrypted.ciphertext), lastMessageIv: Uint8Array.from(encrypted.iv),
+        lastMessageAuthTag: Uint8Array.from(encrypted.authTag), lastMessageAt: input.occurredAt > new Date() ? new Date() : input.occurredAt } : {};
+    };
+    // One open case per store and customer: concurrent requests are serialized, and the case is
+    // created in the same transaction, so a second request finds it instead of opening another.
+    const opened = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${input.storeId}:${senderIdHash}`}))`;
+      const existing = await tx.digitalButlerLead.findFirst({ where: openCase, orderBy: { updatedAt: "desc" }, select: { id: true } });
+      if (existing) {
+        // Asking again records the message and restarts the case's activity, so an idle
+        // AUTO-resumed case holds the AI again.
+        await tx.digitalButlerLead.update({ where: { id: existing.id }, data: message() });
+        return null;
+      }
+      const created = await createHumanSupportCase(tx, { storeId: input.storeId, provider: input.provider,
+        channelAccountId: input.channelAccountId, senderId: input.senderId, senderIdHash, lead: message() });
+      return created ? created.conversationId : "NO_SUPPORT_CHANNEL" as const;
+    });
+    if (opened === null) return "ALREADY_OPEN";
+    if (opened === "NO_SUPPORT_CHANNEL") return "NO_SUPPORT_CHANNEL";
+    // The existing recorder completes this exact case: profile snapshot, notification and reminders.
+    await recordHumanSupportHandoff(input, opened);
+    return "OPENED";
+  } catch (error) {
+    console.error("[HumanSupportHandoff] store AI handoff failed", { storeId: input.storeId,
+      error: error instanceof Error ? error.message : "Unknown error" });
+    return "FAILED";
+  }
 }

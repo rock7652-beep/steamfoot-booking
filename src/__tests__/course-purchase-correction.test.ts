@@ -90,3 +90,16 @@ it("rejects inconsistent independent music receipts without writing cash reversa
  await expect(voidCoursePurchaseInTransaction(db,actor,{purchaseId:order.id,reason:''})).rejects.toThrow('實收不一致');
  expect(tx.$executeRaw).not.toHaveBeenCalled();
 });
+
+it("preserves an unchanged historical staff attribution while correcting metadata",async()=>{
+ tx.coursePurchase.findFirst.mockResolvedValue({...order,revenueStaffId:"historical-staff",developerProfitSnapshot:800});
+ tx.$queryRaw.mockResolvedValue([]);
+ await editCoursePurchaseInTransaction(db,actor,{...input,note:"修正備註",revenueStaffId:"historical-staff"});
+ expect(tx.$queryRaw).not.toHaveBeenCalled();
+ expect(tx.coursePurchase.update).toHaveBeenCalledWith({where:{id:order.id},data:{note:"修正備註",revenueStaffId:"historical-staff"}});
+});
+it("does not permit replacing a commission-bearing original developer",async()=>{
+ tx.coursePurchase.findFirst.mockResolvedValue({...order,revenueStaffId:"historical-staff",developerProfitSnapshot:800});
+ await expect(editCoursePurchaseInTransaction(db,actor,{...input,note:"",revenueStaffId:"new-staff"})).rejects.toThrow("原開發人");
+ expect(tx.coursePurchase.update).not.toHaveBeenCalled();
+});

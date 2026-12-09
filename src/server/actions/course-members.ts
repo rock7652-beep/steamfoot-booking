@@ -1,4 +1,5 @@
 "use server";
+import { applyCourseNewPlanReminderDefaults } from "@/server/services/plan-reminder-config";
 import {courseCustomerPhoneFields} from "@/lib/course-customer-contact";
 import {getManagerCustomerWhere} from "@/lib/manager-visibility";
 import {readAuthorizedCourseSessionDetail} from '@/server/queries/authorized-course-session-detail';
@@ -344,9 +345,17 @@ export async function saveCoursePointPlan(input: unknown) {
         data:{...data,chargeSettings:data.chargeSettings??undefined},
       });
       if (!result.count) throw new AppError(expected?"CONFLICT":"NOT_FOUND", expected?"方案已有更新，輸入已保留。請核對目前資料後再編輯。":"找不到本店方案");
+      if(previous && previous.price!==data.price){
+        const {recalculateCoursePlanPrices}=await import("@/server/services/recalculate-course-plan-prices");
+        await recalculateCoursePlanPrices(tx,{storeId,userId:user.id},planId,previous.price,data.price);
+      }
       if(receipt)return tx.coursePointPlan.findFirstOrThrow({where:{id:planId,storeId}});
-    } else
-      return tx.coursePointPlan.create({ data: { ...data, chargeSettings:data.chargeSettings??undefined, storeId, ...(receiptId?{id:receiptId}:{}) } });
+    } else {
+      const created = await tx.coursePointPlan.create({ data: { ...data, chargeSettings:data.chargeSettings??undefined, storeId, ...(receiptId?{id:receiptId}:{}) } });
+      // New plans follow the store reminder default (no-op until a default is saved).
+      const reminder = await applyCourseNewPlanReminderDefaults(tx, storeId, created);
+      return reminder ? { ...created, lowBalanceEnabled: reminder.balance.enabled, lowBalanceThreshold: reminder.balance.threshold } : created;
+    }
     };
     const row=await persist();
     if(!receipt||!row)return row;
@@ -357,7 +366,7 @@ export async function saveCoursePointPlan(input: unknown) {
     return {...row,catalogTemplates};
     });
     let syncWarning=false;
-    try {refresh();}catch(error){if(!receipt)throw error;syncWarning=true;}
+    try {refresh();revalidatePath("/dashboard/service-fee-calculator");revalidatePath("/hq/dashboard/revenue");}catch(error){if(!receipt)throw error;syncWarning=true;}
     return { success: true as const, storeId, data: receipt?savedCoursePlan.parse(saved):undefined, syncWarning };
   } catch (error) {
     const duplicate=error as {code?:string;meta?:{modelName?:string;target?:unknown}}|null;

@@ -12,6 +12,8 @@ import {nativeBeautyPlan} from '@/lib/beauty/native-plan';
 import {AppError,handleActionError} from '@/lib/errors';
 import {settingsSaveUncertain} from '@/server/services/settings-save-error';
 import type {Prisma} from '../../../generated/beauty-client';
+import {prisma} from '@/lib/db';
+import {ensurePlanReminderConfigRow} from '@/server/services/plan-reminder-config';
 export async function saveBeautyNativePlan(input:unknown){
  try{
   const a=await beautyManager('plans.edit',true);await requireStoreFeature(a.storeId,FEATURES.PLAN_MANAGEMENT);
@@ -19,6 +21,8 @@ export async function saveBeautyNativePlan(input:unknown){
   if(d.expectedStoreId!==a.storeId)throw new AppError('CONFLICT','門市已切換，請重新開啟收費方式');
   if(d.qualification&&beautyChargeRulesEnabled(a.storeId))throw new AppError('CONFLICT','請在技師管理修改服務資格，收費方式僅設定方案限制');
   if(d.qualification){await requirePermission('staff.manage');await requirePermission('teacher.compensation.manage');await requireStoreFeature(a.storeId,FEATURES.SERVICE_FEE_CALCULATOR);await requireStoreFeature(a.storeId,FEATURES.STAFF_MANAGEMENT);}
+  // Reminder config row must exist before the Store-locked transaction (see ensurePlanReminderConfigRow).
+  await ensurePlanReminderConfigRow(prisma,a.storeId);
   const receipt=await beautyTransaction(a,tx=>command(tx,a,d.requestKey,{operation:'native-plan',...d},async()=>{
    const prior=d.id?await tx.beautyPlan.findFirst({where:{id:d.id,storeId:a.storeId}}):null;
    if(d.id&&(!prior||prior.revision!==d.revision))throw new AppError('CONFLICT','收費方式已更新，請重新開啟');

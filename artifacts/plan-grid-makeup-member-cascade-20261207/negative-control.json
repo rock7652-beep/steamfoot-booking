@@ -1,0 +1,6 @@
+{
+  "scope": "negative control; real member portal CSS; remove only proposed status-color rules",
+  "removedRules": 2,
+  "scheduledBackground": "rgb(255, 255, 255)",
+  "regressionWouldFail": true
+}

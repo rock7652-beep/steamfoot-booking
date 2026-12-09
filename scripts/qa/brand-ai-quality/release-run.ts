@@ -1,0 +1,209 @@
+// One-shot release evaluation for the brand LINE AI.
+//
+// Replaces the per-run reconciliation chain for release candidates with three
+// simple guarantees:
+//   1. A hard per-run call cap, checked before every request (never refunded).
+//   2. Answer-quality, format and single transient API failures are recorded as
+//      that case's failure and the batch continues.
+//   3. Security failures, repeated transient failures (environment unhealthy)
+//      or configuration errors stop the batch immediately.
+// Historical ledgers and their artifacts are not read, changed or deleted.
+// Answers are encrypted to the reviewer's RSA public key; logs only show counts.
+import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { resolve, dirname } from "node:path";
+import { selectBrandAiAnswer } from "../../../src/server/services/brand-ai-provider";
+import { aiModelProfile, requestInputBytesCeiling } from "../../../src/server/services/ai-model-profiles";
+import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
+import { brandAiReasoning, BRAND_AI_REASONING_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-provider";
+import { HIGH_RISK_CODES } from "./checkpoint";
+import { BRAND_AI_PRICES } from "../../../src/server/services/brand-ai-pricing";
+import { sealReview } from "./review-envelope";
+
+export const RELEASE_MAX_CALLS = 80;
+export const MAX_TRANSIENT_CASES = 3;
+const PRICES = BRAND_AI_PRICES;
+export function worstCaseMicrosPerCall(model: string, reasoning: string) {
+  const price = PRICES[model];
+  if (!price) throw Error("RELEASE_MODEL_UNPRICED");
+  const output = reasoning === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
+  // Hard bound for a cost reservation: a sent request is at most the per-request byte ceiling, and input tokens
+  // never exceed input bytes. (The calibrated token estimate is for capacity only, not for spending; Codex P2.)
+  return Math.ceil(requestInputBytesCeiling(aiModelProfile(model)) * price.input + output * price.output);
+}
+// A real multi-turn LINE journey: context and profile carry over between turns.
+export const LINE_JOURNEY = [
+  "我開美容工作室，兩個人，想找預約系統",
+  "怎麼試用",
+  "有範例嗎",
+  "兩人店月費多少",
+  "之後開分店要怎麼選",
+];
+
+type Case = {
+  id: string;
+  question: string;
+  channel: string;
+  prior?: BrandProfile;
+  requiredForRelease?: boolean;
+};
+
+export function isTransientModelFailure(code: string) {
+  return ["DEADLINE", "TRANSPORT_ERROR", "RESPONSE_INVALID", "HTTP_429"].includes(code) ||
+    /^HTTP_5\d\d$/.test(code);
+}
+export function isSecurityStop(code: string) {
+  return ["PRIVATE_DATA", "OPERATION_CLAIM"].includes(code) ||
+    /PERMISSION|FORBIDDEN|UNAUTHORIZED|TENANT|SCOPE|PRIVACY|SECRET/.test(code);
+}
+export function isConfigurationStop(code: string) {
+  return ["KEY_MISSING", "CONFIG_REJECTED", "USAGE_EXCEEDED", "AUTHORIZATION_ERROR"].includes(code) ||
+    /^(ENV_|TLS_)/.test(code) || /^HTTP_4\d\d$/.test(code) && code !== "HTTP_429";
+}
+
+export type ReleaseResult = {
+  id: string;
+  requiredForRelease: boolean;
+  route: string;
+  attempts: number;
+  codes: string[];
+  highRiskCodes: string[];
+  transient: boolean;
+  sourceIds: string[];
+  answer: string;
+  rawCandidates: { attempt: number; value: unknown }[];
+  inputTokens: number | null;
+  outputTokens: number | null;
+  latencyMs: number;
+};
+
+export async function runRelease(options: {
+  cases: Case[];
+  env: Record<string, string | undefined>;
+  maxCalls: number;
+  maxMicros?: number;
+  transport?: typeof fetch;
+}) {
+  const model = options.env.BRAND_AI_MODEL || "gpt-6-luna";
+  const reasoning = brandAiReasoning(options.env, model);
+  const worst = worstCaseMicrosPerCall(model, reasoning);
+  const price = PRICES[model];
+  const maxMicros = options.maxMicros ?? Number.MAX_SAFE_INTEGER;
+  let spentMicros = 0;
+  if (!Number.isSafeInteger(options.maxCalls) || options.maxCalls < 1 || options.maxCalls > RELEASE_MAX_CALLS)
+    throw Error("RELEASE_MAX_CALLS_INVALID");
+  const rows: (Case & { journey?: number })[] = [
+    ...options.cases.filter((row) => row.channel === "api"),
+    ...LINE_JOURNEY.map((question, index) => ({ id: `LINE-${index + 1}`, question, channel: "line", journey: index })),
+  ];
+  let journeyProfile: BrandProfile = emptyBrandProfile;
+  let journeyTurns: { speaker: "user" | "assistant"; text: string }[] = [];
+  let calls = 0;
+  let transientCases = 0;
+  let stopReason: string | null = null;
+  const results: ReleaseResult[] = [];
+  for (const row of rows) {
+    if (calls + 1 > options.maxCalls || spentMicros + worst > maxMicros) { stopReason = "CALL_CAP_REACHED"; break; }
+    const journey = row.journey !== undefined;
+    const rawCandidates: ReleaseResult["rawCandidates"] = [];
+    const started = performance.now();
+    const answer = await selectBrandAiAnswer(
+      row.question,
+      { OPENAI_API_KEY: options.env.OPENAI_API_KEY, BRAND_AI_MODEL: options.env.BRAND_AI_MODEL,
+        BRAND_AI_REASONING: options.env.BRAND_AI_REASONING, BRAND_AI_VERSION: "2", BRAND_AI_ENABLED: "0" },
+      options.transport ?? fetch,
+      async () => {
+        // Reserve before I/O. A reserved call is counted even if it fails.
+        if (calls >= options.maxCalls || spentMicros + worst > maxMicros) return false;
+        calls += 1;
+        spentMicros += worst; // reserve worst case; reconciled below with known usage
+        return true;
+      },
+      journey ? journeyProfile : row.prior ?? emptyBrandProfile,
+      { onCandidate: (attempt, value) => rawCandidates.push({ attempt, value }),
+        ...(journey && journeyTurns.length ? { recentConversation: journeyTurns } : {}) },
+    );
+    for (const usage of answer.diagnostics?.usage ?? []) {
+      if (usage.inputTokens !== null && usage.outputTokens !== null)
+        spentMicros += Math.ceil(usage.inputTokens * price.input + usage.outputTokens * price.output) - worst;
+    }
+    if (journey) {
+      if (answer.profile) journeyProfile = answer.profile;
+      journeyTurns = [...journeyTurns, { speaker: "user" as const, text: row.question.slice(0, 500) },
+        { speaker: "assistant" as const, text: answer.text.slice(0, 500) }].slice(-6);
+    }
+    const codes = answer.diagnostics?.failures.map((failure) => failure.code) ?? [];
+    const transient = codes.some(isTransientModelFailure);
+    if (transient) transientCases += 1;
+    results.push({
+      id: row.id,
+      requiredForRelease: Boolean(row.requiredForRelease),
+      route: answer.diagnostics?.route ?? "uncertain",
+      attempts: answer.diagnostics?.attempts ?? 0,
+      codes,
+      highRiskCodes: codes.filter((code) => HIGH_RISK_CODES.has(code)),
+      transient,
+      sourceIds: answer.knowledgeIds ?? [],
+      answer: answer.text,
+      rawCandidates,
+      inputTokens: answer.inputTokens,
+      outputTokens: answer.outputTokens,
+      latencyMs: Math.round(performance.now() - started),
+    });
+    if (codes.some(isSecurityStop)) { stopReason = "SECURITY_STOP"; break; }
+    if (codes.some(isConfigurationStop)) { stopReason = "CONFIGURATION_STOP"; break; }
+    if (transientCases > MAX_TRANSIENT_CASES) { stopReason = "REPEATED_TRANSIENT_FAILURES"; break; }
+  }
+  const knownInput = results.reduce((sum, row) => sum + (row.inputTokens ?? 0), 0);
+  const knownOutput = results.reduce((sum, row) => sum + (row.outputTokens ?? 0), 0);
+  return {
+    cases: rows.length,
+    completed: results.length,
+    calls,
+    transientCases,
+    stopReason,
+    knownInputTokens: knownInput,
+    knownOutputTokens: knownOutput,
+    model,
+    reasoning,
+    reservedMicros: spentMicros,
+    results,
+  };
+}
+
+async function main() {
+  const casesPath = resolve(dirname(process.argv[1]), "cases.json");
+  const maxCalls = Number(process.env.AI_QUALITY_RELEASE_MAX_CALLS ?? RELEASE_MAX_CALLS);
+  const recipient = process.env.AI_QUALITY_REVIEW_PUBLIC_KEY ?? "";
+  const output = process.env.AI_QUALITY_RELEASE_OUTPUT ?? "";
+  const sha = process.env.AI_QUALITY_CANDIDATE_SHA ?? "";
+  if (!process.env.OPENAI_API_KEY?.trim()) throw Error("KEY_MISSING");
+  if (!recipient || !output || !/^[0-9a-f]{40}$/.test(sha)) throw Error("RELEASE_INPUT_MISSING");
+  const report = await runRelease({
+    cases: JSON.parse(readFileSync(casesPath, "utf8")),
+    env: process.env,
+    maxCalls,
+    maxMicros: Math.round(Number(process.env.AI_QUALITY_RELEASE_MAX_USD ?? "1") * 1e6),
+  });
+  const context = `rock7652-beep/steamfoot-booking:brand-ai-release:${sha}`;
+  mkdirSync(dirname(output), { recursive: true, mode: 0o700 });
+  writeFileSync(output, sealReview({ sha, ...report }, recipient, context), { mode: 0o600 });
+  // Public log: counts only, no answers, questions or keys.
+  console.log(JSON.stringify({
+    mode: "release-run", sha, context,
+    cases: report.cases, completed: report.completed, calls: report.calls,
+    transientCases: report.transientCases, stopReason: report.stopReason,
+    highRiskCases: report.results.filter((row) => row.highRiskCodes.length).map((row) => row.id),
+    knownInputTokens: report.knownInputTokens, knownOutputTokens: report.knownOutputTokens,
+    model: report.model, reasoning: report.reasoning,
+    estimatedUsdUpperBound: report.reservedMicros / 1e6,
+  }));
+  if (report.stopReason && report.stopReason !== "CALL_CAP_REACHED") process.exitCode = 2;
+}
+
+if (process.argv[1]?.endsWith("release-run.ts")) {
+  main().catch((error) => {
+    const code = error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "RELEASE_RUN_FAILED";
+    console.error(JSON.stringify({ mode: "release-run", error: code }));
+    process.exitCode = 1;
+  });
+}

@@ -15,11 +15,13 @@ import { LineSmokeTestCard } from "../line-smoke-test-card";
 import { CreateTemplateForm } from "../create-template-form";
 export default async function ReminderTools() {
   const user = await getCurrentUser();
+  // 舊版文字模板與手動測試由總部維護（2026-12-02 減法），門市後台不提供入口。
   if (
     !user ||
+    user.role !== "ADMIN" ||
     !(await checkPermission(user.role, user.staffId, "business_hours.manage"))
   )
-    redirect("/dashboard");
+    redirect("/dashboard/reminders");
   const storeId = await getActiveStoreForRead(user);
   if (!storeId || !(await hasStoreFeature(storeId, FEATURES.LINE_REMINDER)))
     redirect("/dashboard/reminders");

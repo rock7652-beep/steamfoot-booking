@@ -1,8 +1,10 @@
 import { deriveBaseUrl } from "@/lib/base-url";
 import { type LineMessage } from "@/lib/line";
 import { deliverManagerNotification } from "./manager-notification-delivery";
-import { toLocalDateStr } from "@/lib/date-utils";
+import { addTaiwanDuration, toLocalDateStr } from "@/lib/date-utils";
 import { providerNotificationLabel } from "@/lib/digital-butler-provider";
+import type { StoreManagerReport } from "./store-manager-report";
+import { dailyTodoLines } from "./daily-todo";
 
 type StoreManagerNotificationEvent =
   | {
@@ -68,6 +70,46 @@ type StoreManagerNotificationEvent =
       slotTime: string;
     }
   | {
+      /** Store work the AI butler did (or needs the manager to decide) for a verified customer. */
+      type: "AI_BUTLER_BOOKING_CHANGE";
+      eventKey: string;
+      storeId: string;
+      storeSlug: string;
+      bookingId: string;
+      customerName: string;
+      bookingDate: string;
+      slotTime: string;
+      reason: string;
+      outcome: string;
+      needsManager: boolean;
+      /** Event title shown first (e.g. 顧客晚到通知); people on the booking. */
+      title?: string;
+      people?: number;
+      /** What the manager should do next. */
+      nextStep?: string;
+    }
+  | {
+      /** A customer need the store AI recorded for the store (not store work the AI did). */
+      type: "CUSTOMER_REQUEST";
+      eventKey: string;
+      storeId: string;
+      storeSlug: string;
+      requestId: string;
+      /** Set for a verified member: the item links to the customer. */
+      customerId?: string;
+      customerName: string;
+      categoryLabel: string;
+      summary: string;
+      preferredDate?: string;
+      people?: number;
+      /** A supplement or change to a request the store already has. */
+      updated: boolean;
+      /** The customer's LINE id (server-only): adds 我來回覆／交還 AI, sealed in the buttons, never shown or stored raw. */
+      customerLineUserId?: string;
+      /** A member's login confirmation put in the reminder center by the system: not an AI-recorded customer need. */
+      memberLoginReview?: boolean;
+    }
+  | {
       type: "DAILY_ACTION_DIGEST";
       course?: boolean;
       eventKey: string;
@@ -77,6 +119,19 @@ type StoreManagerNotificationEvent =
       incompleteServiceCount: number;
       waitingSupportCount?: number;
       waitingSupportDetails?: Array<{ name: string; provider: string | null; lastMessageAt: Date | null }>;
+      /** Today's AI 數位店長日報 event, when the store sends one: recipients it already carried these to-dos to are skipped. */
+      mergedReportEventKey?: string;
+    }
+  | {
+      /**
+       * AI 數位店長日報 (its own preference, default off). Never a shared message: each recipient gets only the sections
+       * their own back-office account's permissions allow, and a recipient without a confirmed account gets nothing.
+       */
+      type: "STORE_MANAGER_REPORT";
+      eventKey: string;
+      storeId: string;
+      storeSlug: string;
+      report: StoreManagerReport;
     };
 
 export type { ManagerDeliveryResult as StoreManagerNotificationResult } from "./manager-notification-delivery";
@@ -107,14 +162,75 @@ function waitingHumanSupportUrl(storeSlug: string): string {
   return managerUrl(storeSlug, "/digital-butler/leads?handoff=waiting");
 }
 
+/** 今日 / 明日 / MM/DD, in Taiwan time. */
+function bookingDayLabel(date: string): string {
+  const today = toLocalDateStr();
+  if (date === today) return "今日";
+  const tomorrow = addTaiwanDuration(today, 1, "DAY");
+  if (date === tomorrow) return "明日";
+  return `${date.slice(5, 7)}/${date.slice(8, 10)}`;
+}
+
 function bookingUrl(storeSlug: string, bookingId: string): string {
   return managerUrl(storeSlug, `/bookings?bookingId=${encodeURIComponent(bookingId)}`);
 }
 
 export function buildStoreManagerNotificationMessage(
   event: StoreManagerNotificationEvent & {eventCreatedAt?:Date},
+  /** The report lines this recipient may see (STORE_MANAGER_REPORT only). */
+  reportLines: string[] = [],
 ): Extract<LineMessage, { type: "text" }>[] {
   switch (event.type) {
+    case "AI_BUTLER_BOOKING_CHANGE":
+      // Short and scannable: who, which booking, what was asked, what the AI did, what to do next.
+      // Identity checks and the full audit trail stay in the back office.
+      return [{
+        type: "text",
+        text: [
+          event.title ?? (event.needsManager ? "需要店長處理" : "預約已異動"),
+          "",
+          `顧客：${event.customerName}`,
+          `${bookingDayLabel(event.bookingDate)} ${event.slotTime}${event.people ? `・${event.people} 位` : ""}`,
+          event.reason,
+          event.outcome,
+          ...(event.nextStep ? [`下一步：${event.nextStep}`] : []),
+          "",
+          `查看預約：${bookingUrl(event.storeSlug, event.bookingId)}`,
+        ].join("\n"),
+      }];
+
+    case "CUSTOMER_REQUEST": {
+      if (event.memberLoginReview) return [{
+        type: "text",
+        text: [
+          "會員登入待核對",
+          "",
+          `會員：${event.customerName}`,
+          "系統無法自動確認此 LINE 為本人，需門市當面核對",
+          `下一步：${event.summary}`,
+          "",
+          ...(event.customerId ? [`查看顧客：${managerUrl(event.storeSlug, `/customers/${encodeURIComponent(event.customerId)}`)}`] : []),
+        ].join("\n"),
+      }];
+      // Who, what they want, what the AI did (recorded only, nothing promised), what to do next.
+      const when = [event.preferredDate ? `希望日期：${bookingDayLabel(event.preferredDate)}` : "", event.people ? `${event.people} 位` : ""].filter(Boolean).join("・");
+      return [{
+        type: "text",
+        text: [
+          `${event.updated ? "顧客需求更新" : "顧客需求"}｜${event.categoryLabel}`,
+          "",
+          `顧客：${event.customerName}${event.customerId ? "" : "（尚未綁定會員）"}`,
+          `需求：${event.summary}`,
+          ...(when ? [when] : []),
+          "AI 已記錄需求，未承諾任何結果",
+          `下一步：${event.customerId ? "請與顧客聯繫確認" : "請在 LINE 官方帳號與顧客聯繫確認"}`,
+          "",
+          event.customerId ? `查看顧客：${managerUrl(event.storeSlug, `/customers/${encodeURIComponent(event.customerId)}`)}`
+            : `查看門市提醒：${managerUrl(event.storeSlug, "")}`,
+        ].join("\n"),
+      }];
+    }
+
     case "DIGITAL_BUTLER_LEAD_CREATED":
       return [{
         type: "text",
@@ -210,17 +326,39 @@ export function buildStoreManagerNotificationMessage(
       const waitingSupportCount = event.waitingSupportCount ?? 0;
       const total = event.pendingPaymentCount + event.incompleteServiceCount + waitingSupportCount;
       const lines = ["☀️ 今日待辦", ""];
-      if (event.pendingPaymentCount > 0) lines.push(`💰 待確認付款：${event.pendingPaymentCount} 筆`);
-      if (event.incompleteServiceCount > 0) lines.push(event.course ? `🔔 昨日待處理出席：${event.incompleteServiceCount} 人次` : `🔔 昨日未完成服務：${event.incompleteServiceCount} 筆`);
-      if (waitingSupportCount > 0) lines.push(`🙋 尚未接手客服：${waitingSupportCount} 位`);
+      if (total === 0) lines.push("目前沒有待辦事項");
+      lines.push(...dailyTodoLines(event.course ? "course" : "steamfoot",
+        { pendingPayment: event.pendingPaymentCount, incompleteService: event.incompleteServiceCount, waitingSupport: waitingSupportCount }));
       for (const item of (event.waitingSupportDetails ?? []).slice(0, 5)) {
         lines.push(`・${item.name}｜${providerNotificationLabel(item.provider)}｜想找真人客服${item.lastMessageAt ? `｜${item.lastMessageAt.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}` : ""}`);
       }
-      lines.push("", `共 ${total} 件待處理`);
+      if (total > 0) lines.push("", `共 ${total} 件待處理`);
       if (waitingSupportCount > 0) lines.push(``, `前往接手客服：${waitingHumanSupportUrl(event.storeSlug)}`);
       else lines.push("", `前往後台：${managerUrl(event.storeSlug, event.course ? "/courses" : "")}`);
       return [{ type: "text", text: lines.join("\n") }];
     }
+
+    case "STORE_MANAGER_REPORT": {
+      // Nothing visible to this recipient: nothing is sent. 查看待辦 opens the existing reminder center (customer requests).
+      if (!reportLines.length) return [];
+      // One 查看待辦 button, only when 優先待辦 lists something (the reminder center holds requests, payments and 真人客服).
+      const todoAt = reportLines.findIndex((line) => line.startsWith("■ 優先待辦"));
+      const todoEnd = todoAt < 0 ? -1 : reportLines.findIndex((line, i) => i > todoAt && line.startsWith("■ "));
+      const hasTodo = todoAt >= 0 && reportLines.slice(todoAt + 1, todoEnd < 0 ? undefined : todoEnd)
+        .some((line) => line.startsWith("・") || line.startsWith("其餘 ") || line.startsWith("顧客需求暫時無法取得"));
+      return [{ type: "text", text: [...reportLines, ...(hasTodo ? ["", `查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`] : [])].join("\n") }];
+    }
+  }
+}
+
+async function ownershipPostbacks(event: StoreManagerNotificationEvent) {
+  if (event.type !== "HUMAN_SUPPORT_REQUESTED" && event.type !== "HUMAN_SUPPORT_FINAL_REMINDER" && event.type !== "CUSTOMER_REQUEST") return undefined;
+  try {
+    const { ownershipButtonsFor, supportCaseCustomerLineUserId } = await import("./ai-conversation-ownership");
+    const customer = event.type === "CUSTOMER_REQUEST" ? event.customerLineUserId : await supportCaseCustomerLineUserId(event.storeId, event.leadId);
+    return await ownershipButtonsFor(event.storeId, customer);
+  } catch {
+    return undefined;
   }
 }
 
@@ -240,5 +378,21 @@ export async function notifyStoreManagerOnLine(
     eventCreatedAt:event.eventCreatedAt,
     sameDayTrial: event.type === "PUBLIC_TRIAL_BOOKING_CREATED" && event.bookingDate === toLocalDateStr(),
     messages: buildStoreManagerNotificationMessage(event),
+    // 我來回覆／交還 AI on notices about one LINE customer (no new notice): the buttons open or close that customer's
+    // human support case, the only record of who owns the conversation (ai-conversation-ownership.ts).
+    postbacks: await ownershipPostbacks(event),
+    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId: string; preferences: { digest?: boolean } }) => {
+      const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
+      // A recipient without a confirmed back-office account, or whose permissions cannot be read, gets nothing.
+      const view = await recipientReportView(event.storeId, recipient).catch(() => null);
+      // The day's to-dos join the report only for a recipient who also receives the to-do digest (no wider than before).
+      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view, { withTodo: recipient.preferences.digest === true }) : []);
+    } } : {}),
+    ...(event.type === "DAILY_ACTION_DIGEST" && event.mergedReportEventKey ? { messagesFor: async (recipient: { id: string }) => {
+      // One notification a day: a recipient whose report today already carried these to-dos gets no separate digest.
+      // Anything else (no report, a failed report, a report without the to-dos) keeps the digest, so nothing is lost.
+      const { reportCarriedTodo } = await import("./daily-report-merge");
+      return (await reportCarriedTodo(event.storeId, recipient.id, event.mergedReportEventKey!)) ? [] : null;
+    } } : {}),
   });
 }

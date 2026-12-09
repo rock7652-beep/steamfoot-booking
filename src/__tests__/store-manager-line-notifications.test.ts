@@ -198,10 +198,10 @@ describe("store manager LINE notifications", () => {
     });
 
     expect(messages[0]).toMatchObject({
-      text: expect.stringContaining("來源：Messenger 數位管家"),
+      text: expect.stringContaining("來源：Messenger 自動回覆"),
     });
     expect(messages[0]).not.toMatchObject({
-      text: expect.stringContaining("來源：LINE 數位管家"),
+      text: expect.stringContaining("來源：LINE 自動回覆"),
     });
     expect(messages[0]).toMatchObject({
       text: expect.stringContaining("需求：請店家聯絡"),
@@ -242,5 +242,40 @@ describe("store manager LINE notifications", () => {
     expect(text).not.toContain("顧客 #6");
     expect(text).toContain("想找真人客服");
     expect(text).not.toContain("U123");
+  });
+});
+
+describe("AI butler manager notice", () => {
+  it("leads with the event, then customer, booking, request, result and next step; no audit details", async () => {
+    const { buildStoreManagerNotificationMessage } = await import("@/server/services/store-manager-line-notifications");
+    const { toLocalDateStr } = await import("@/lib/date-utils");
+    const [message] = buildStoreManagerNotificationMessage({ type: "AI_BUTLER_BOOKING_CHANGE", eventKey: "ai-late:bk:10", storeId: "s", storeSlug: "zhubei",
+      bookingId: "bk", customerName: "王小明", bookingDate: toLocalDateStr(), slotTime: "16:00", people: 2, title: "顧客晚到通知",
+      reason: "晚到 10 分鐘", outcome: "原預約維持不變", needsManager: true });
+    expect(message.text.split("\n")).toEqual(["顧客晚到通知", "", "顧客：王小明", "今日 16:00・2 位", "晚到 10 分鐘", "原預約維持不變", "",
+      "查看預約：https://www.steamfoot.com/s/zhubei/admin/dashboard/bookings?bookingId=bk"]);
+    expect(message.text).not.toContain("操作者");
+  });
+
+  it("a customer need: category, who (non-member marked), what, recorded only, next step, where to look", async () => {
+    const { buildStoreManagerNotificationMessage } = await import("@/server/services/store-manager-line-notifications");
+    const [guest] = buildStoreManagerNotificationMessage({ type: "CUSTOMER_REQUEST", eventKey: "customer-request:r1", storeId: "s", storeSlug: "zhubei",
+      requestId: "r1", customerName: "謝小姐", categoryLabel: "活動報名", summary: "12/13 週年慶想參加", preferredDate: "2026-12-13", people: 2, updated: false });
+    expect(guest.text.split("\n")).toEqual(["顧客需求｜活動報名", "", "顧客：謝小姐（尚未綁定會員）", "需求：12/13 週年慶想參加",
+      "希望日期：12/13・2 位", "AI 已記錄需求，未承諾任何結果", "下一步：請在 LINE 官方帳號與顧客聯繫確認", "",
+      "查看門市提醒：https://www.steamfoot.com/s/zhubei/admin/dashboard"]);
+    const [member] = buildStoreManagerNotificationMessage({ type: "CUSTOMER_REQUEST", eventKey: "customer-request:r2:r1", storeId: "s", storeSlug: "zhubei",
+      requestId: "r2", customerId: "c1", customerName: "王小明", categoryLabel: "特殊需求", summary: "想指定女性技師", updated: true });
+    expect(member.text.split("\n")).toEqual(["顧客需求更新｜特殊需求", "", "顧客：王小明", "需求：想指定女性技師",
+      "AI 已記錄需求，未承諾任何結果", "下一步：請與顧客聯繫確認", "", "查看顧客：https://www.steamfoot.com/s/zhubei/admin/dashboard/customers/c1"]);
+  });
+
+  it("a member's login confirmation is its own notice, never an AI-recorded customer need", async () => {
+    const { buildStoreManagerNotificationMessage } = await import("@/server/services/store-manager-line-notifications");
+    const [login] = buildStoreManagerNotificationMessage({ type: "CUSTOMER_REQUEST", eventKey: "customer-request:r3", storeId: "s", storeSlug: "zhubei",
+      requestId: "r3", customerId: "c1", customerName: "王小明", categoryLabel: "會員登入待核對", summary: "請當面核對本人", updated: false, memberLoginReview: true });
+    expect(login.text.split("\n")).toEqual(["會員登入待核對", "", "會員：王小明", "系統無法自動確認此 LINE 為本人，需門市當面核對",
+      "下一步：請當面核對本人", "", "查看顧客：https://www.steamfoot.com/s/zhubei/admin/dashboard/customers/c1"]);
+    expect(login.text).not.toMatch(/顧客需求|AI 已記錄/);
   });
 });

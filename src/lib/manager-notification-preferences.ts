@@ -19,15 +19,15 @@ export const MANAGER_NOTIFICATION_OPTIONS = [
   },
   {
     key: "lead",
-    label: "數位管家新名單",
+    label: "LINE 自動回覆新名單",
     group: "顧客需求",
     description: "顧客留下聯絡資料時通知。",
   },
   {
     key: "support",
-    label: "要求真人客服",
+    label: "真人客服與顧客需求",
     group: "顧客需求",
-    description: "要求接手時通知；超過 30 分鐘未接手再提醒一次。",
+    description: "顧客要求真人接手，或 AI 數位管家轉達需要門市處理的需求（預約調整、活動報名、特殊需求等）時通知；真人客服超過 30 分鐘未接手再提醒一次。",
   },
   {
     key: "payment",
@@ -47,13 +47,25 @@ export const MANAGER_NOTIFICATION_OPTIONS = [
     group: "店務提醒",
     description: "每天上午 9 點，有待處理事項才通知。",
   },
+  {
+    key: "managerReport",
+    label: "AI 數位店長日報",
+    group: "店務提醒",
+    description: "每天上午 9 點，彙整昨日營運、今日預約、顧客需求、方案到期與 AI 數位管家成果；內容依開啟者的後台權限顯示，與每日待辦分開。",
+  },
 ] as const;
+/** Preferences that start off until the recipient turns them on. */
+const OFF_BY_DEFAULT: readonly string[] = ["incomplete", "managerReport"];
 export type ManagerPreferenceKey =
   (typeof MANAGER_NOTIFICATION_OPTIONS)[number]["key"];
 export type ManagerPreferences = Record<ManagerPreferenceKey, boolean>;
 /** Only expose events whose course data adapters are connected. */
-export function managerNotificationOptions(course = false, beauty = false) {
-  return MANAGER_NOTIFICATION_OPTIONS.filter(option => !beauty || ["sameDay", "trial", "payment", "incomplete", "digest"].includes(option.key)).filter(option => !course || (option.key !== "trial" && option.key !== "vip")).map(option => {
+/** managerReport: the store's AI 數位店長日報 is available (蒸足 or 課程 store whose store AI is live); hidden otherwise. */
+/** storeAi: 美業 stores with the store AI (P4-1) also get human-support and customer-request notices, which only the
+ * store AI creates there. */
+export function managerNotificationOptions(course = false, beauty = false, managerReport = false, storeAi = false) {
+  return MANAGER_NOTIFICATION_OPTIONS.filter(option => option.key !== "managerReport" || managerReport)
+    .filter(option => !beauty || ["sameDay", "trial", "payment", "incomplete", "digest", ...(storeAi ? ["support"] : []), ...(managerReport ? ["managerReport"] : [])].includes(option.key)).filter(option => !course || (option.key !== "trial" && option.key !== "vip")).map(option => {
     if (beauty && option.key === "incomplete") return { ...option, description: "實際服務結束一小時後仍未完成才提醒，不會自動扣次或完成服務。" };
     if (beauty && option.key === "digest") return { ...option, description: "每天上午 9 點，有待核帳方案或昨日未完成服務才通知。" };
     if (!course) return option;
@@ -78,7 +90,7 @@ export function managerPreferences(
         ? sameDay
         : typeof p[o.key] === "boolean"
           ? p[o.key]
-          : o.key !== "incomplete",
+          : !OFF_BY_DEFAULT.includes(o.key),
     ]),
   ) as ManagerPreferences;
 }
@@ -89,7 +101,12 @@ export const MANAGER_EVENT_PREFERENCE: Record<string, ManagerPreferenceKey> = {
   DIGITAL_BUTLER_LEAD_CREATED: "lead",
   HUMAN_SUPPORT_REQUESTED: "support",
   HUMAN_SUPPORT_FINAL_REMINDER: "support",
+  // Store work by the AI butler follows the same recipients as human-support alerts.
+  AI_BUTLER_BOOKING_CHANGE: "support",
+  // Customer needs the AI relayed (event sign-up, special requests…) reach the same recipients.
+  CUSTOMER_REQUEST: "support",
   TRANSFER_PENDING_CONFIRMATION: "payment",
   INCOMPLETE_SERVICE_REMINDER: "incomplete",
   DAILY_ACTION_DIGEST: "digest",
+  STORE_MANAGER_REPORT: "managerReport",
 };

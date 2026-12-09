@@ -239,3 +239,20 @@ it("updates the retained closed-day calendar and roster after slot changes witho
   expect(mocks.write).not.toHaveBeenCalled();
   expect(caught).toEqual([]);
 });
+
+it("replays a confirmed create after an in-flight roster read without resetting the day", async () => {
+  await openDay();
+  let complete!: (value: unknown) => void;
+  mocks.month.mockImplementationOnce(() => new Promise(done => { complete = done; }));
+  const before = mocks.month.mock.calls.length;
+  await act(async () => window.dispatchEvent(new Event("booking:created")));
+  expect(mocks.month.mock.calls.length).toBe(before + 1);
+  mocks.month.mockResolvedValue({ monthData: monthData("新增後權威名單", 6), monthSchedule: {}, slots: [], customerLabels: labels });
+  await act(async () => window.dispatchEvent(new Event("booking:created")));
+  await act(async () => complete({ monthData: monthData("舊讀取不可覆蓋", 5), monthSchedule: {}, slots: [], customerLabels: labels }));
+  expect(mocks.month.mock.calls.length).toBe(before + 2);
+  expect(host.textContent).toContain("新增後權威名單");
+  expect(host.textContent).not.toContain("舊讀取不可覆蓋");
+  expect(host.querySelectorAll("[data-batch]")).toHaveLength(6);
+  expect(window.location.search).toBe("?year=2026&month=9");
+});

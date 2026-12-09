@@ -2,7 +2,6 @@
 import {ReminderSettingRow,ReminderSettingsList} from "@/components/admin/reminder-settings-list";
 import { useKeyedReminderMutation } from "./reminder-setting-feedback";
 import { saveManagerNotification } from "@/lib/manager-notification-save";
-import { ManagerNotificationPreview } from "./manager-notification-preview";
 import {notificationSwitchClass} from "@/components/admin/notification-switch";
 import { useSettingsPanelGuard } from "@/components/admin/settings-panel-context";
 import { useState, useTransition, useOptimistic } from "react";
@@ -26,6 +25,9 @@ type Recipient = {
   sameDayBookingEnabled: boolean;
   preferences: unknown;
   legacyStaffId?: string | null;
+  /** AI 數位店長日報: whose permissions it follows (the person who turned it on), and whether that includes revenue. */
+  reportGrantedBy?: string | null;
+  reportIncludesRevenue?: boolean;
 };
 function BindingInstructions({ url }: { url: string }) {
   const parsed = new URL(url);
@@ -34,11 +36,13 @@ function BindingInstructions({ url }: { url: string }) {
   return <div className="my-3 space-y-2 rounded-lg bg-earth-50 p-4 text-sm" role="status">
     <p>請使用要接收通知的 LINE 帳號，搜尋並加入本店官方帳號 <strong>{basicId}</strong>，再傳送下方訊息。</p>
     <p className="break-all font-medium" tabIndex={0}>{message}</p>
-    <button type="button" className="rounded-lg border border-primary-200 px-3 py-2 text-primary-800" onClick={async () => { try { await navigator.clipboard.writeText(message); toast.success("已複製綁定訊息"); } catch { toast.error("無法自動複製，請手動選取上方訊息。"); } }}>複製綁定訊息</button>
+    {/* Shortest path (Issue #1662): opens the store's official account with the message filled in, on this device. */}
+    <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 items-center rounded-lg bg-primary-700 px-4 text-white">開啟 LINE 傳送綁定訊息</a>
+    <button type="button" className="ml-2 min-h-11 rounded-lg border border-primary-200 px-3 py-2 text-primary-800" onClick={async () => { try { await navigator.clipboard.writeText(message); toast.success("已複製綁定訊息"); } catch { toast.error("無法自動複製，請手動選取上方訊息。"); } }}>複製綁定訊息</button>
     <p>收到綁定成功回覆後，回到此頁重新整理。此訊息只能由本人使用，請勿轉傳。</p>
   </div>;
 }
-function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = false, readOnly = false }: { item: Recipient; storeId: string; onConfirmed: (id: string, key: string, enabled: boolean) => void; course?: boolean; beauty?:boolean;readOnly?:boolean }) {
+function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = false, readOnly = false, managerReport = false, storeAi = false }: { item: Recipient; storeId: string; onConfirmed: (id: string, key: string, enabled: boolean, report?: Pick<Recipient, "reportGrantedBy" | "reportIncludesRevenue">) => void; course?: boolean; beauty?:boolean;readOnly?:boolean;managerReport?:boolean;storeAi?:boolean }) {
   const mutation = useKeyedReminderMutation();
   const [bindingPending,startBinding]=useTransition();
   const [bindingUrl,setBindingUrl]=useState<string | null>(null);
@@ -50,12 +54,14 @@ function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = fa
     return { ...current, preferences: { ...managerPreferences(current.preferences, current.sameDayBookingEnabled), [change.key]: change.enabled }, ...(change.key === "sameDay" ? { sameDayBookingEnabled: change.enabled } : {}) };
   });
   const p = managerPreferences(display.preferences, display.sameDayBookingEnabled);
-  const options = managerNotificationOptions(course,beauty);
-  function save(key: string, action: () => Promise<{ success: boolean; error?: string }>, enabled?: boolean) {
+  const options = managerNotificationOptions(course,beauty,managerReport,storeAi);
+  function save(key: string, action: () => Promise<{ success: boolean; error?: string; report?: Pick<Recipient, "reportGrantedBy" | "reportIncludesRevenue"> }>, enabled?: boolean) {
     setSaved("");
+    let report: Pick<Recipient, "reportGrantedBy" | "reportIncludesRevenue"> | undefined;
     const previous = key === "active" ? display.isActive : p[key as keyof typeof p];
     if(readOnly)return;
-    mutation.run(key, action, () => { if (enabled !== undefined) onConfirmed(item.id, key, enabled); setSaved("已儲存"); }, enabled === undefined ? undefined : () => {
+    mutation.run(key, async () => { const result = await action(); report = result.report; return result; },
+      () => { if (enabled !== undefined) onConfirmed(item.id, key, enabled, report); setSaved("已儲存"); }, enabled === undefined ? undefined : () => {
       patch({ key, enabled });
       return () => patch({ key, enabled: previous });
     });
@@ -92,7 +98,7 @@ function RecipientCard({ item, storeId, onConfirmed, course = false, beauty = fa
       {bindingUrl && !item.linkedAt && <BindingInstructions url={bindingUrl}/>}
       <div className="mt-3">
        <ReminderSettingsList label={`${item.displayName} 的通知設定`}>
-        {options.map(o=><ReminderSettingRow key={o.key} title={o.label} description={o.description} action="預覽" pending={mutation.isPending(o.key)} error={mutation.errors[o.key]} control={<><span className="text-sm text-earth-500">{mutation.isPending(o.key)?'儲存中…':p[o.key]?'開啟':'關閉'}</span><input aria-label={`${item.displayName} ${o.label}`} type="checkbox" role="switch" className={notificationSwitchClass} checked={p[o.key]} disabled={readOnly||mutation.isPending(o.key)||mutation.isPending('active')||mutation.isPending('remove')||!display.isActive||!item.linkedAt} aria-busy={mutation.isPending(o.key)} onChange={e=>{const on=e.target.checked;save(o.key,()=>saveManagerNotification(storeId,item.id,o.key,on),on);}}/></>}><ManagerNotificationPreview kind={o.key} course={course} beauty={beauty}/></ReminderSettingRow>)}
+        {options.map(o=><ReminderSettingRow key={o.key} title={o.label} description={o.key==="managerReport"&&p[o.key]&&item.reportGrantedBy?`${o.description}（依 ${item.reportGrantedBy} 的權限）`:o.description} pending={mutation.isPending(o.key)} error={mutation.errors[o.key]} control={<>{o.key==="managerReport"&&p[o.key]&&item.reportIncludesRevenue&&<span className="rounded-full bg-amber-50 px-2 py-0.5 text-sm text-amber-800">包含營收</span>}<span className="text-sm text-earth-500">{mutation.isPending(o.key)?'儲存中…':p[o.key]?'開啟':'關閉'}</span><input aria-label={`${item.displayName} ${o.label}`} type="checkbox" role="switch" className={notificationSwitchClass} checked={p[o.key]} disabled={readOnly||mutation.isPending(o.key)||mutation.isPending('active')||mutation.isPending('remove')||!display.isActive||!item.linkedAt} aria-busy={mutation.isPending(o.key)} onChange={e=>{const on=e.target.checked;save(o.key,()=>saveManagerNotification(storeId,item.id,o.key,on),on);}}/></>}/>)}
        </ReminderSettingsList>
       </div>
       {(mutation.errors.active || mutation.errors.remove) && <p role="alert" className="mt-2 text-sm text-red-700">{mutation.errors.active || mutation.errors.remove}</p>}
@@ -107,6 +113,8 @@ export function LineNotificationRecipientsCard({
   bindingUnavailable,
   showHeading = true,
   readOnly = false,
+  managerReport = false,
+  storeAi = false,
 }: {
   recipients: Recipient[];
   storeId: string;
@@ -115,14 +123,19 @@ export function LineNotificationRecipientsCard({
   bindingUnavailable?: string;
   showHeading?: boolean;
   readOnly?: boolean;
+  /** AI 數位店長日報 is available here (steamfoot store whose store AI is live). */
+  managerReport?: boolean;
+  /** 美業 store with the store AI: its human-support and customer-request notices can be chosen (P4-1). */
+  storeAi?: boolean;
 }) {
   const router = useRouter();
   const [newBindingUrl, setNewBindingUrl] = useState<string | null>(null);
   const [snapshot, setSnapshot] = useState(initialRecipients);
   const [recipients, setRecipients] = useState(initialRecipients);
   if (snapshot !== initialRecipients) { setSnapshot(initialRecipients); setRecipients(initialRecipients); }
-  function confirm(id: string, key: string, enabled: boolean) {
-    setRecipients(current => current.map(item => item.id !== id ? item : key === "active"
+  function confirm(id: string, key: string, enabled: boolean, report?: Pick<Recipient, "reportGrantedBy" | "reportIncludesRevenue">) {
+    setRecipients(current => current.map(item => item.id !== id ? item : report ? { ...item, ...report,
+      preferences: { ...managerPreferences(item.preferences, item.sameDayBookingEnabled), [key]: enabled } } : key === "active"
       ? { ...item, isActive: enabled }
       : { ...item, preferences: { ...managerPreferences(item.preferences, item.sameDayBookingEnabled), [key]: enabled }, ...(key === "sameDay" ? { sameDayBookingEnabled: enabled } : {}) }));
   }
@@ -154,7 +167,7 @@ export function LineNotificationRecipientsCard({
       ) : null}
       {recipients.length === 0 && (
         <p className="rounded-lg bg-earth-50 p-3 text-sm text-earth-600">
-          尚未綁定通知人員。{!readOnly && <>完成綁定後，即可設定總開關與 {managerNotificationOptions(course,beauty).length} 項個別提醒。</>}
+          尚未綁定通知人員。{!readOnly && <>完成綁定後，即可設定總開關與 {managerNotificationOptions(course,beauty,managerReport,storeAi).length} 項個別提醒。</>}
         </p>
       )}
       {recipients.length > 0 && <>
@@ -169,7 +182,7 @@ export function LineNotificationRecipientsCard({
         </div>
         <p className="text-xs text-earth-500" role="status">符合 {filtered.length} 位收件人</p>
 </div></details>
-        {recipients.map(item=><div key={item.id} hidden={selectedId!==item.id}><RecipientCard beauty={beauty} readOnly={readOnly} storeId={storeId} onConfirmed={confirm} course={course} item={item}/></div>)}
+        {recipients.map(item=><div key={item.id} hidden={selectedId!==item.id}><RecipientCard beauty={beauty} readOnly={readOnly} storeId={storeId} onConfirmed={confirm} course={course} item={item} managerReport={managerReport} storeAi={storeAi}/></div>)}
         {!filtered.length && <div className="rounded-xl border border-earth-200 bg-white p-5 text-sm text-earth-500">沒有符合條件的人員。<button type="button" onClick={() => { setQuery(""); setStatus("ALL"); setRoleFilter(""); }} className="ml-3 text-primary-700 underline">清除篩選</button></div>}
 
       </>}

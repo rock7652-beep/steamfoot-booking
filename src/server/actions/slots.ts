@@ -1,5 +1,7 @@
 "use server";
 
+import { readSteamBookingLeadMinutes } from "@/server/services/steam-booking-cutoff";
+import { steamBookingTimeLeft } from "@/lib/steam-customer-booking-cutoff";
 import { prisma } from "@/lib/db";
 import { requireSession } from "@/lib/session";
 import { getNowTaipeiHHmm, toLocalDateStr } from "@/lib/date-utils";
@@ -12,12 +14,12 @@ import {
   userForViewContext,
 } from "@/lib/store-view-context-server";
 import { AppError } from "@/lib/errors";
+import { computeDaySlots } from "@/server/services/day-slot-availability";
 import { PENDING_STATUSES } from "@/lib/booking-constants";
 import { isStoreBookable } from "@/lib/store-operating-status";
 import {
   applySlotOverrides,
   enumerateMonthDates,
-  loadDayBusinessHoursContext,
   loadMonthBusinessHoursContext,
 } from "@/lib/business-hours-resolver";
 import type { SlotAvailability } from "@/types";
@@ -95,6 +97,7 @@ export async function fetchMonthAvailability(
     return { days: closedDays };
   }
 
+  const leadMinutes = user.role === "CUSTOMER" ? await readSteamBookingLeadMinutes(storeId) : 30;
   const ctx = await loadMonthBusinessHoursContext(storeId, year, month);
 
   // duty 排程功能：必須帶該店 storeId（避免讀到 DEFAULT_STORE_ID 設定 + 跨店污染）
@@ -141,6 +144,7 @@ export async function fetchMonthAvailability(
 
   const todayStr = toLocalDateStr();
   const nowHHmm = getNowTaipeiHHmm();
+  const now = Date.now();
 
   const days: Record<string, MonthDayAvailability> = {};
 
@@ -162,10 +166,11 @@ export async function fetchMonthAvailability(
       if (!s.isEnabled) continue; // disabled override 不計入
       const booked = bookedMap.get(`${dateStr}|${s.startTime}`) ?? 0;
       const isPast = isToday && s.startTime <= nowHHmm;
-      const effectiveCap = isPast ? booked : s.capacity;
+      const unavailable = user.role === "CUSTOMER" ? steamBookingTimeLeft(dateStr, s.startTime, now, leadMinutes) < 0 : isPast;
+      const effectiveCap = unavailable ? booked : s.capacity;
 
       totalCap += s.capacity;
-      totalBooked += isPast ? s.capacity : booked;
+      totalBooked += unavailable ? s.capacity : booked;
       slotInfos.push({ startTime: s.startTime, capacity: effectiveCap, booked });
     }
 
@@ -209,75 +214,7 @@ export async function fetchDaySlots(date: string, requestedStoreId?: string, opt
     await requirePermission("booking.create", undefined, { storeId });
   }
 
-  if (!(await isStoreBookable(storeId))) return { slots: [] };
-
-  const ctx = await loadDayBusinessHoursContext(storeId, date);
-
-  if (ctx.rule.closed) return { slots: [] };
-
-  const resolvedSlots = applySlotOverrides(ctx.rule, ctx.slotOverrides);
-  if (resolvedSlots.length === 0) return { slots: [] };
-
-  const { isDutySchedulingEnabled } = await import("@/lib/shop-config");
-  const dutyFeatureInUse = await isDutySchedulingEnabled(storeId);
-
-  const [existingBookings, dutySlots, bookingWindowConfig] = await Promise.all([
-    prisma.booking.groupBy({
-      by: ["slotTime"],
-      where: {
-        bookingDate: ctx.dateObj,
-        bookingStatus: { in: [...PENDING_STATUSES] },
-        storeId,
-      },
-      _sum: { people: true },
-    }),
-    dutyFeatureInUse
-      ? prisma.dutyAssignment.findMany({
-          where: { storeId, date: ctx.dateObj },
-          select: { slotTime: true },
-          distinct: ["slotTime"],
-        })
-      : Promise.resolve([]),
-    user.role === "CUSTOMER"
-      ? prisma.shopConfig.findUnique({
-          where: { storeId },
-          select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true },
-        })
-      : Promise.resolve(null),
-  ]);
-
-  const bookedMap = new Map(existingBookings.map((b) => [b.slotTime, b._sum.people ?? 0]));
-  const dutySlotSet = new Set(dutySlots.map((d) => d.slotTime));
-
-  const todayStr = toLocalDateStr();
-  const isToday = date === todayStr;
-  const nowHHmm = isToday ? getNowTaipeiHHmm() : null;
-
-  const result: SlotAvailability[] = [];
-  for (const s of resolvedSlots) {
-    if (!s.isEnabled) continue;
-    if (user.role === "CUSTOMER") {
-      const { isCustomerSlotWithinBookingWindow } = await import("@/lib/shop-config");
-      if (!isCustomerSlotWithinBookingWindow(date, s.startTime, bookingWindowConfig)) continue;
-    }
-    const booked = bookedMap.get(s.startTime) ?? 0;
-    const isPast = isToday && nowHHmm !== null && s.startTime <= nowHHmm;
-    result.push({
-      startTime: s.startTime,
-      capacity: s.capacity,
-      bookedCount: booked,
-      available: isPast && !allowPast ? 0 : Math.max(0, s.capacity - booked),
-      isEnabled: true,
-      isPast,
-    });
-  }
-
-  result.sort((a, b) => a.startTime.localeCompare(b.startTime));
-
-  if (dutyFeatureInUse) {
-    return { slots: result.filter((s) => dutySlotSet.has(s.startTime)) };
-  }
-  return { slots: result };
+  return computeDaySlots(storeId, date, { customer: user.role === "CUSTOMER", allowPast });
 }
 
 // ============================================================

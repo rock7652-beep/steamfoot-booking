@@ -11,7 +11,7 @@ import { sha256 } from "./line-rebind";
 import { LIFF_LOGIN_FIRST_CAPTURE_REASON, isUntilUsedVerifiedLoginGrant, tryExecuteAuthorizedLiffLoginFirstCapture, tryExecuteAuthorizedLiffLoginRebind } from "./liff-login-rebind";
 
 /** Phone selects a row; only a prior staff authorization may activate it. */
-export async function completeAuthorizedFirstStoreLogin(input: { storeId: string; phone: string; candidateLineUserId: string }) {
+export async function completeAuthorizedFirstStoreLogin(input: { storeId: string; phone: string; candidateLineUserId: string; accountScope?: string | null }) {
   const rows = await prisma.customer.findMany({ where: { storeId: input.storeId, phone: normalizePhone(input.phone), mergedIntoCustomerId: null }, select: { id: true }, take: 2 });
   if (rows.length !== 1) return false;
   // Existing members must use their approved migration, not first capture.
@@ -161,7 +161,7 @@ export async function approveStoreMemberConnection(ctx: Pick<InventoryContext, "
       await tx.customerIdentityLink.create({ data: { userId, storeId: ctx.storeId, customerId, provider: request.identityProvider, providerAccountId: request.lineUserId } });
     }
     // Scoped link is authoritative; Customer.userId is globally unique.
-    await tx.customer.update({ where: { id: customerId }, data: { lineUserId: request.lineUserId, lineLinkStatus: "LINKED", lineLinkedAt: new Date() } });
+    await tx.customer.update({ where: { id: customerId }, data: { lineUserId: request.lineUserId, lineLinkStatus: "LINKED", lineLinkSource: "STAFF", lineLinkedAt: new Date() } });
     await tx.storeMemberConnection.update({ where: { id: request.id }, data: { status: "APPROVED", centralUserId: userId, confirmedAt: new Date(), confirmedByUserId: ctx.user.id } });
     await tx.storeMemberConnection.updateMany({ where: { storeId: ctx.storeId, customerId, status: "PENDING", channelKey: { not: { startsWith: "login:" } }, id: { not: request.id } }, data: { status: "REJECTED" } });
     // Messaging confirmation does not itself prove a Login subject. Authorize

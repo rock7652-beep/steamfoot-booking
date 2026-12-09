@@ -9,6 +9,7 @@ import { LIFF_LOGIN_FIRST_CAPTURE_REASON, LIFF_LOGIN_REBIND_REASON } from "./lif
 import { assertStoreLiffContext, resolveStoreLiffContext } from "./store-liff-context";
 import type { InventoryContext } from "./inventory";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
+import { closeLoginReviewReminder } from "./liff-login-review-reminder";
 
 const TTL = 24 * 60 * 60_000;
 const PREFIX = "login:";
@@ -133,8 +134,35 @@ export async function approveLiffLoginRecovery(
       createdByUserId: ctx.user.id, reason, phoneHash: sha256(request.phone), oldUserIdHash: old ? sha256(old) : null,
       status: "PENDING_CAPTURE", untilUsed: true, expiresAt: now } });
     await tx.storeMemberConnection.update({ where: { id: request.id }, data: { status: "APPROVED", centralUserId: userId, confirmedAt: now, confirmedByUserId: ctx.user.id } });
+    // The store's 「會員專區登入待核對」 item is done once staff confirm.
+    const staff = await tx.user.findUnique({ where: { id: ctx.user.id }, select: { name: true } });
+    await closeLoginReviewReminder(tx, { storeId: ctx.storeId, customerId, by: staff?.name || "門市人員", byUserId: ctx.user.id,
+      settledRequestKey: request.lineUserId });
     await tx.auditLog.create({ data: { actorUserId: ctx.user.id, storeId: ctx.storeId,
       targetType: "LineRebindRequest", targetId: grant.id, action: "AUTHORIZE_VERIFIED_LIFF_LOGIN_RECOVERY",
       afterJson: { customerId, confirmationRequestId: request.id, untilUsed: true, messagingIdentityPreserved: true } } });
   }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+}
+
+/** Exact verified Login subject whose request staff already approved completes
+ * on the next open, without asking the member to fill the form again. The
+ * phone comes from the approved request, never from the browser, and the
+ * one-time grant stays pinned to this subject's fingerprint. */
+export async function completeApprovedLiffLoginRecovery(storeId: string, lineUserId: string, channelId: string,
+  /** Marker when the Login channel is the store's own Provider (see storeProviderAccountScope). */
+  accountScope: string | null = null): Promise<boolean> {
+  const fingerprint = sha256(JSON.stringify([storeId, "line", lineUserId]));
+  const request = await prisma.storeMemberConnection.findUnique({ where: { storeId_lineUserId: { storeId, lineUserId: PREFIX + fingerprint } },
+    select: { status: true, phone: true, channelKey: true, customerId: true } });
+  // Same Login channel the request came from, approved by staff, and a still
+  // unused grant pinned to exactly this subject. An old approval whose grant
+  // was used, or an unpinned grant issued for someone else, never completes.
+  if (!request || request.status !== "APPROVED" || !isLoginRecovery(request) ||
+      request.channelKey !== PREFIX + channelId || !request.customerId) return false;
+  const pinned = await prisma.lineRebindRequest.findFirst({ where: { storeId, customerId: request.customerId,
+    status: "PENDING_CAPTURE", consumedAt: null, untilUsed: true, reason: { endsWith: ":verified:" + fingerprint } }, select: { id: true } });
+  if (!pinned) return false;
+  const { completeAuthorizedFirstStoreLogin } = await import("./store-member-connection");
+  return completeAuthorizedFirstStoreLogin({ storeId, phone: request.phone, candidateLineUserId: lineUserId,
+    accountScope });
 }

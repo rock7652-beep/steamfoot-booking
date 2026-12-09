@@ -1,6 +1,6 @@
 import {isLineDeliveryEventCurrent} from "@/lib/line-delivery-pause";
 import { prisma } from "@/lib/db";
-import { buildManagerNotificationCard } from "./manager-notification-card";
+import { buildManagerNotificationCard, type ManagerCardPostback } from "./manager-notification-card";
 import { type LineMessage, pushMessage } from "@/lib/line";
 import {
   managerPreferences,
@@ -113,18 +113,26 @@ export async function deliverManagerNotification(input: {
   eventKey: string;
   type: string;
   messages: { type: "text"; text: string }[];
+  /** Postback buttons on the card (same for every recipient; each tap is re-checked against the tapper). */
+  postbacks?: ManagerCardPostback[];
   sameDayTrial?: boolean;
   eventCreatedAt?:Date;
   assignedStaffId?: string | null;
   /** Server-only observer rechecks its own current business subject. */
   beforeDeliver?: () => Promise<boolean>;
+  /**
+   * Content that depends on who receives it (e.g. the daily report under each recipient's own permissions).
+   * Resolved per recipient before the payload is persisted; null (or a failure) keeps `messages`, [] skips the recipient.
+   */
+  messagesFor?: (recipient: { id: string; lineUserId: string; staffId: string | null; legacyStaffId: string | null; preferences: ReturnType<typeof managerPreferences> }) => Promise<{ type: "text"; text: string }[] | null>;
 }): Promise<ManagerDeliveryResult> {
   try {
     const key = MANAGER_EVENT_PREFERENCE[input.type];
     if (!key) return { status: "failed", error: "Unknown notification type" };
     const scope = await prisma.store.findUnique({where:{id:input.storeId},select:{industryModule:true}});
     const beauty = scope?.industryModule === "BEAUTY";
-    if (beauty && !managerNotificationOptions(false,true).some(option=>option.key===key)) return {status:"skipped",reason:"delivery_disabled"};
+    // 美業 human-support and customer-request notices come only from the store AI (P4-1), so they are deliverable there.
+    if (beauty && !managerNotificationOptions(false,true,true,true).some(option=>option.key===key)) return {status:"skipped",reason:"delivery_disabled"};
     const allowed = async () => {
       if (beauty) {
         const { beautyManagerDeliveryAllowed } = await import("@/server/beauty/manager-notifications");
@@ -175,6 +183,21 @@ export async function deliverManagerNotification(input: {
       );
       if (!(latest[key] || (input.sameDayTrial && latest.sameDay))) continue;
       if (!await allowed()) continue;
+      // A failed per-recipient render falls back to the shared messages (which carry no recipient-specific content);
+      // an empty render means there is nothing for this recipient.
+      const messages = input.messagesFor
+        ? (await input.messagesFor({ id: current.id, lineUserId: current.lineUserId, staffId: current.staffId, legacyStaffId: current.legacyStaffId, preferences: latest }).catch((error) => {
+            console.error("[ManagerNotification] per-recipient content failed", { storeId: input.storeId, type: input.type, error: error instanceof Error ? error.message : "Unknown error" });
+            return null;
+          })) ?? input.messages
+        : input.messages;
+      if (!messages.length) continue;
+      const rendered = {
+        renderedMessages: [buildManagerNotificationCard(
+          messages.map(m => m.text).join("\n"), store?.name ?? store?.slug ?? "門市通知", store?.slug, input.postbacks,
+        )] as unknown as Prisma.InputJsonValue,
+        renderedBody: messages.map((m) => m.text).join("\n"),
+      };
       let log;
       try {
         log = await prisma.managerNotificationLog.create({
@@ -185,12 +208,7 @@ export async function deliverManagerNotification(input: {
             recipientName: current.displayName,
             eventKey: input.eventKey,
             type: input.type,
-            renderedMessages: [buildManagerNotificationCard(
-              input.messages.map(m => m.text).join("\n"), store?.name ?? store?.slug ?? "門市通知", store?.slug,
-            )] as unknown as Prisma.InputJsonValue,
-            renderedBody: input.messages
-              .map((m) => m.text)
-              .join("\n"),
+            ...rendered,
           },
         });
       } catch (error) {
@@ -220,15 +238,17 @@ export async function deliverManagerNotification(input: {
             failedCount++;
             continue;
           }
+          // Per-recipient content is re-rendered under the recipient's current permissions; the retry sends that,
+          // never an earlier payload rendered before a permission change (Codex P1).
           const claimed = await prisma.managerNotificationLog.updateMany({
             where: { id: existing.id, status: "FAILED" },
-            data: { status: "PENDING" },
+            data: { status: "PENDING", ...(input.messagesFor ? rendered : {}) },
           });
           if (!claimed.count) {
             failedCount++;
             continue;
           }
-          log = existing;
+          log = input.messagesFor ? { ...existing, ...rendered } : existing;
         } else throw error;
       }
       try {

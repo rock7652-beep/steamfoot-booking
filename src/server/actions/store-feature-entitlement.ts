@@ -86,7 +86,8 @@ export async function saveStoreFeatureEntitlement(
     if (store.industryModule === "SPA") return { success: false, error: "SPA 模組已停用，歷史設定僅供封存" };
 
     if(featureKey===FEATURES.BEAUTY_SERVICE_ADD_ONS&&store.industryModule!=="BEAUTY")return {success:false,error:"加做服務僅適用美業店家"};
-    if (featureKey === FEATURES.ADD_ONS || featureKey === FEATURES.BEAUTY_SERVICE_ADD_ONS) {
+    // Independent HQ-granted features: transactional write with before/after audit.
+    if (featureKey === FEATURES.ADD_ONS || featureKey === FEATURES.BEAUTY_SERVICE_ADD_ONS || featureKey === FEATURES.AI_BUTLER) {
       if (override !== "INHERIT" && !ENTITLEMENT_STATUSES.has(override as StoreFeatureEntitlementStatus)) return {success:false,error:"無效的覆寫狀態"};
       if (!ENTITLEMENT_SOURCES.has(source as StoreFeatureEntitlementSource)) return {success:false,error:"無效的來源"};
       const startsAt=parseDateBoundary(startsAtInput,"start"),expiresAt=parseDateBoundary(expiresAtInput,"end");
@@ -115,7 +116,7 @@ export async function saveStoreFeatureEntitlement(
         else await tx.storeFeatureEntitlement.upsert({where,create:{storeId,featureKey,status:override as StoreFeatureEntitlementStatus,source:source as StoreFeatureEntitlementSource,startsAt,expiresAt,note:note||null,createdBy:admin.id,updatedBy:admin.id},update:{status:override as StoreFeatureEntitlementStatus,source:source as StoreFeatureEntitlementSource,startsAt,expiresAt,note:note||null,updatedBy:admin.id}});
         const snapshot=(value:typeof before)=>value?{status:value.status,source:value.source,startsAt:value.startsAt?.toISOString()??null,expiresAt:value.expiresAt?.toISOString()??null}:null;
         const after=await tx.storeFeatureEntitlement.findUnique({where});
-        await recordOperationAudit({actor:admin,actorUserId:admin.id,storeId,module:"SYSTEM",targetType:"StoreFeatureEntitlement",targetId:featureKey,action:"SET_ADD_ONS_FEATURE",summary:featureKey===FEATURES.BEAUTY_SERVICE_ADD_ONS?"總部調整加做服務功能":"總部調整附加項目功能",before:{entitlement:snapshot(before)},after:{entitlement:snapshot(after)}},tx);
+        await recordOperationAudit({actor:admin,actorUserId:admin.id,storeId,module:"SYSTEM",targetType:"StoreFeatureEntitlement",targetId:featureKey,action:featureKey===FEATURES.AI_BUTLER?"SET_AI_BUTLER_FEATURE":"SET_ADD_ONS_FEATURE",summary:featureKey===FEATURES.AI_BUTLER?"總部調整 AI 數位管家資格":featureKey===FEATURES.BEAUTY_SERVICE_ADD_ONS?"總部調整加做服務功能":"總部調整附加項目功能",before:{entitlement:snapshot(before)},after:{entitlement:snapshot(after)}},tx);
       });
       revalidateStoreFeatureEntitlements();
       revalidatePath(`/hq/dashboard/stores/${storeId}`);
@@ -252,7 +253,7 @@ export async function setDigitalButlerActivationAction(
         (!entitlement.startsAt || entitlement.startsAt <= now) &&
         (!entitlement.expiresAt || entitlement.expiresAt >= now);
       if (!active) {
-        return { success: null, error: "請先為此店開啟有效的數位管家功能授權" };
+        return { success: null, error: "請先為此店開啟有效的 LINE 自動回覆功能授權" };
       }
     }
 
@@ -265,7 +266,7 @@ export async function setDigitalButlerActivationAction(
     revalidatePath("/dashboard/settings/digital-butler");
     revalidatePath("/dashboard/digital-butler/leads");
     return {
-      success: enabled ? "數位管家已啟用" : "數位管家已緊急關閉",
+      success: enabled ? "LINE 自動回覆已啟用" : "LINE 自動回覆已緊急關閉",
       error: null,
     };
   } catch (error) {

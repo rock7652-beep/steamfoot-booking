@@ -25,7 +25,7 @@ vi.mock("@/lib/store-plan", () => ({ getCurrentStorePlan: m.plan }));
 vi.mock("@/lib/shop-config", () => ({ getTrialSettings: m.trial }));
 vi.mock("@/lib/query-cache", () => ({ getCachedShopConfig: m.config, getCachedBusinessHours: m.hours }));
 vi.mock("@/server/queries/reminder", () => ({ listReminderRules: m.rules }));
-vi.mock("@/lib/db", () => ({ prisma: { store: { findUnique: m.store } } }));
+vi.mock("@/lib/db", () => ({ prisma: { store: { findUnique: m.store }, shopConfig: { findUnique: vi.fn(async () => ({customerBookingLeadMinutes:30})) } } }));
 vi.mock("next/navigation", () => ({
   usePathname: () => "/s/test-store/admin/dashboard/settings",
   notFound: () => { throw new Error("NOT_FOUND"); },
@@ -59,8 +59,8 @@ import type { FeaturePresentationState } from "@/lib/effective-entitlement";
 const entries = [
   { title: "提醒管理", href: "/settings?section=notifications&panel=reminders&panelQuery=tab%3Dcustomer" },
   { title: "推薦分享", href: "/settings/referral-share" },
-  { title: "數位管家", href: "/settings/digital-butler" },
-  { title: "數位管家名單", href: "/digital-butler/leads" },
+  { title: "LINE 自動回覆", href: "/settings/digital-butler" },
+  { title: "LINE 自動回覆名單", href: "/digital-butler/leads" },
 ];
 const featureStates = (state: FeaturePresentationState): FeaturePresentationMap => ({
   [FEATURES.LINE_REMINDER]: state,
@@ -71,7 +71,7 @@ const featureStates = (state: FeaturePresentationState): FeaturePresentationMap 
 beforeEach(() => {
   vi.resetAllMocks();
   m.user.mockResolvedValue({ role: "OWNER", staffId: "staff-1" });
-  m.industry.mockResolvedValue("steam");
+  m.industry.mockResolvedValue("steamfoot");
   m.activeStore.mockResolvedValue("store-1");
   m.permission.mockResolvedValue(true);
   m.plan.mockResolvedValue("EXPERIENCE");
@@ -89,7 +89,7 @@ async function renderEntries(states = featureStates("ENABLED")) {
   return host;
 }
 
-describe.each(["steam", "spa"])("%s nested settings feature presentation", industry => {
+describe.each(["steamfoot", "spa"])("%s nested settings feature presentation", industry => {
   it.each(["HIDDEN", "LOCKED", "ENABLED"] as const)("renders %s entries without an authorization shortcut", async state => {
     m.industry.mockResolvedValue(industry);
     const host = await renderEntries(featureStates(state));
@@ -151,8 +151,8 @@ describe("nested entries retain the destination role policy", () => {
 
   it.each([
     ["business_hours.manage", ["提醒管理"]],
-    ["plans.edit", ["推薦分享", "數位管家"]],
-    ["customer.read", ["數位管家名單"]],
+    ["plans.edit", ["推薦分享", "LINE 自動回覆"]],
+    ["customer.read", ["LINE 自動回覆名單"]],
   ])("uses %s independently of other permissions", async (permission, titles) => {
     m.user.mockResolvedValue({ role: "STAFF", staffId: "staff-1" });
     m.permission.mockImplementation(async (_role, _staffId, requested) => requested === permission);

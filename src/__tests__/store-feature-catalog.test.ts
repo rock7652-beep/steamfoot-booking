@@ -33,7 +33,7 @@ describe("store feature catalog", () => {
     );
 
     expect(grouped).toEqual({
-      顧客經營: ["customer_labels", "digital_butler", "customer_care", "line_reminder", "member_portal", "referral_share"],
+      顧客經營: ["customer_labels", "digital_butler", "ai_butler", "customer_care", "line_reminder", "member_portal", "referral_share"],
       營運: ["beauty_service_add_ons",
       "add_ons", "store_operation_audit", "shared_card", "work_orders", "frontend_preview", "device_preview", "cash_drawer", "service_fee_calculator", "course_waitlist", "inventory", "data_export"],
       分析: ["basic_reports"],
@@ -49,10 +49,10 @@ describe("store feature catalog", () => {
 
     expect(feature).toMatchObject({
       key: "digital_butler",
-      label: "數位管家",
+      label: "LINE 自動回覆",
       module: "顧客",
     });
-    expect(getStoreFeatureLabel(FEATURES.DIGITAL_BUTLER)).toBe("數位管家");
+    expect(getStoreFeatureLabel(FEATURES.DIGITAL_BUTLER)).toBe("LINE 自動回覆");
     expect(MANAGEABLE_STORE_FEATURES.map((item) => item.key)).not.toContain("not_a_feature");
   });
 

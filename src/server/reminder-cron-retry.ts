@@ -11,7 +11,8 @@
  *   無紀錄           → retry  (NO_PRIOR_RUN)    — 6/5 事故的情境
  *   OK               → noop   (ALREADY_OK)
  *   OK_EMPTY         → noop   (ALREADY_OK_EMPTY) — 主 cron 跑了但今日無 eligible
- *   PARTIAL          → noop   (ALREADY_PARTIAL)  — engine OK，只是其他子任務 throw
+ *   PARTIAL + course store failure → retry (PRIOR_COURSE_STORE_FAILED)
+ *   其他 PARTIAL     → noop   (ALREADY_PARTIAL)
  *   FAILED           → retry  (PRIOR_FAILED)     — reminders 子任務整個 throw
  *   STARTED 且 > 5min → retry  (PRIOR_STUCK)     — 主 cron 卡死沒寫 finishedAt
  *   STARTED 且 ≤ 5min → noop   (STILL_RUNNING)    — 讓主 cron 跑完
@@ -27,13 +28,16 @@
 import type { CronRunStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { dayRange, toLocalDateStr } from "@/lib/date-utils";
+import { courseStoreFailuresOf, isReminderRunStuck } from "@/server/reminder-cron-evidence";
 
 /** STARTED 視為「卡住」的門檻（毫秒）— 超過此值 retry 接手，避免主 cron 還在跑時誤搶 */
-export const STUCK_THRESHOLD_MS = 5 * 60 * 1000;
+export { REMINDER_STUCK_THRESHOLD_MS as STUCK_THRESHOLD_MS } from "@/server/reminder-cron-evidence";
 
 const REMINDER_JOB_NAME = "reminders";
 
-export type RetryReason = "NO_PRIOR_RUN" | "PRIOR_FAILED" | "PRIOR_STUCK";
+export const COURSE_STORE_RETRY_REASON = "PRIOR_COURSE_STORE_FAILED";
+
+export type RetryReason = "NO_PRIOR_RUN" | "PRIOR_FAILED" | "PRIOR_STUCK" | typeof COURSE_STORE_RETRY_REASON;
 export type NoopReason =
   | "ALREADY_OK"
   | "ALREADY_OK_EMPTY"
@@ -60,7 +64,7 @@ export async function decideReminderRetry(
       startedAt: { gte: todayStart, lte: todayEnd },
     },
     orderBy: { startedAt: "desc" },
-    select: { id: true, status: true, startedAt: true },
+    select: { id: true, status: true, startedAt: true, summary: true },
   });
 
   if (!latest) {
@@ -73,12 +77,19 @@ export async function decideReminderRetry(
     case "OK_EMPTY":
       return { action: "noop", reason: "ALREADY_OK_EMPTY", latestRunId: latest.id };
     case "PARTIAL":
+      // A course store whose whole batch threw (e.g. transient DB error) is isolated
+      // as PARTIAL; it still deserves the backup retry, otherwise tomorrow's run
+      // targets a different date and those reminders are lost. Module-gate skips are
+      // not failures (failedStores stays 0) and are never retried. Re-running is
+      // safe: both engines skip messages already SENT.
+      if (courseStoreFailuresOf(latest.summary) > 0) {
+        return { action: "retry", reason: COURSE_STORE_RETRY_REASON, retryOf: latest.id };
+      }
       return { action: "noop", reason: "ALREADY_PARTIAL", latestRunId: latest.id };
     case "FAILED":
       return { action: "retry", reason: "PRIOR_FAILED", retryOf: latest.id };
     case "STARTED": {
-      const ageMs = now.getTime() - latest.startedAt.getTime();
-      if (ageMs > STUCK_THRESHOLD_MS) {
+      if (isReminderRunStuck(latest.startedAt, now)) {
         return { action: "retry", reason: "PRIOR_STUCK", retryOf: latest.id };
       }
       return { action: "noop", reason: "STILL_RUNNING", latestRunId: latest.id };
@@ -129,8 +140,11 @@ export type { CronRunStatus };
 export function computeRetryStatus(
   result: { total: number; sent: number; failed: number } | null,
   errorMessage: string | null,
+  failedStores = 0,
 ): CronRunStatus {
   if (errorMessage) return "FAILED";
+  // An isolated per-store course batch failure must stay visible even with no messages.
+  if (failedStores > 0) return "PARTIAL";
   if (!result || result.total === 0) return "OK_EMPTY";
   if (result.failed > 0) return "PARTIAL";
   return "OK";

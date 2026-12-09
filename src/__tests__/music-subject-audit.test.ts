@@ -1,9 +1,10 @@
+vi.mock("@/server/services/course-financial-recalculation",()=>({recalculateCourseFinancialHistory:vi.fn()}));
 import {beforeEach, expect, it, vi} from "vitest";
 const m=vi.hoisted(()=>({save:vi.fn(),read:vi.fn(),enqueue:vi.fn(),raw:vi.fn(),find:vi.fn()}));
 vi.mock("@/lib/sports-native-preview",()=>({sportsNativePreview:async()=>true}));
 vi.mock("@/lib/db",()=>({prisma:{storeFeatureEntitlement:{findFirst:async()=>({storeId:"own"})}}}));
 vi.mock("@/server/services/sports-production-readiness",()=>({assertSportsProductionReady:async()=>{}}));
-vi.mock("@/server/services/sports-teaching-rule",()=>({saveSportsTeachingRule:m.save,readSportsTeachingRule:m.read}));
+vi.mock("@/server/services/sports-teaching-rule",()=>({sportsTeachingTemplateId:()=>"sports-item",saveSportsTeachingRule:m.save,readSportsTeachingRule:m.read}));
 vi.mock("@/server/services/operation-audit-outbox",()=>({enqueueOperationAudit:m.enqueue}));
 vi.mock("@/server/services/course-access",()=>({courseManager:async()=>({storeId:"own",user:{id:"actor",role:"OWNER"}}),courseTransaction:async(_s:string,fn:(tx:unknown)=>unknown)=>fn({$queryRaw:m.raw,musicSubject:{findFirst:m.find,create:async({data}:{data:object})=>({...data,updatedAt:new Date("2026-11-06T00:00:00Z")})}})}));
 import {saveMusicSubjectWithReceipt} from "@/server/services/music-subject-save";

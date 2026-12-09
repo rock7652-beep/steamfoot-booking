@@ -1,6 +1,11 @@
 import { isIsolatedCourseConnection } from "./course-preview-scope.mjs";
 
+export const SINGLE_SERVICE_VOID_PREVIEW_BRANCH = "fix/shared-single-service-void-restore-20261118";
+export const TRIAL_VOID_PREVIEW_BRANCH = "fix/shared-trial-void-restore-20261118";
 export const SPORTS_SHARED_CARD_PREVIEW_BRANCH = "feat/sports-shared-card-controls-20261007";
+export const COURSE_DATE_PICKER_PREVIEW_BRANCH = "fix/course-date-picker-sync-20261117";
+export const CUSTOMER_MESSAGES_PREVIEW_BRANCH = "feat/customer-messages-20261117";
+export const CUSTOMER_MESSAGE_ENTRY_PREVIEW_BRANCH = "feat/customer-message-entry-20261117";
 export const CALENDAR_PHASE_PREVIEW_BRANCH = "chore/calendar-phase-timing-20261103";
 export const SCHEDULE_CONFLICT_PREVIEW_BRANCH = "fix/schedule-conflicts-20261103";
 export const TRIAL_BOOKING_PHOTO_PREVIEW_BRANCH = "content/zhubei-trial-booking-photo-20261016";
@@ -9,11 +14,39 @@ export const CUSTOMER_PROFILE_MOBILE_PREVIEW_BRANCH = "fix/customer-profile-mobi
 export const CUSTOMER_PROFILE_DENSITY_PREVIEW_BRANCH = "feat/customer-profile-density-20261114";
 export const CUSTOMER_PROFILE_PREVIEW_BRANCH = "feat/customer-profile-simplification-20261114";
 export const CUSTOMER_PARALLEL_PREVIEW_BRANCH = "fix/customer-parallel-read-20261114";
+export const PLAN_GRID_MAKEUP_PREVIEW_BRANCH = "codex/plan-grid-makeup-status";
 export const CUSTOMER_PRIMARY_PREVIEW_BRANCH = "fix/customer-primary-read-priority";
 export const STEAM_TRANSACTION_REPLACEMENT_PREVIEW_BRANCH = "fix/steam-transaction-replacement";
+export const STEAM_CUSTOMER_BOOKING_CUTOFF_PREVIEW_BRANCH = "fix/steam-customer-booking-cutoff-20261125";
+export const SHARED_TRIAL_FEE_PREVIEW_BRANCH = "fix/course-trial-basis-fitness-20261130";
+export const RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH = "fix/trial-fee-recalculate-open-months";
+export const MUSIC_TRIAL_FEE_PREVIEW_BRANCH = "feat/music-trial-fee-basis-20261130";
+export const TRIAL_TEACHER_PREVIEW_BRANCH = "fix/existing-trial-teacher-qualification";
 const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
+  // LINE store-Provider login acceptance (2026-12-04): reuses the isolated Preview packaging.
+  "claude/steamfoot-line-binding-ai-fix-7npsxm",
+  // LINE rule-reply / AI duplicate-reply fix (#1717): same isolated Preview packaging.
+  "claude/steamfoot-duplicate-reply-audit-xodz03",
+  // AI reschedule authorization / request closure (#1723): same isolated Preview packaging.
+  "claude/ai-rescheduling-optimization-ysf4tx",
+  TRIAL_TEACHER_PREVIEW_BRANCH,
+  "fix/financial-history-recalculation-20261203",
+  "fix/course-expiry-preview-units-20261202",
+  SHARED_TRIAL_FEE_PREVIEW_BRANCH,
+  RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH,
+  MUSIC_TRIAL_FEE_PREVIEW_BRANCH,
+  "fix/steam-refresh-store-cutoff",
+  "fix/cash-withdrawal-correction",
+  STEAM_CUSTOMER_BOOKING_CUTOFF_PREVIEW_BRANCH,
+  TRIAL_VOID_PREVIEW_BRANCH,
+  SINGLE_SERVICE_VOID_PREVIEW_BRANCH,
+  COURSE_DATE_PICKER_PREVIEW_BRANCH,
+  CUSTOMER_MESSAGES_PREVIEW_BRANCH,
+  CUSTOMER_MESSAGE_ENTRY_PREVIEW_BRANCH,
   STEAM_TRANSACTION_REPLACEMENT_PREVIEW_BRANCH,
   ANALYSIS_CUSTOMER_PREVIEW_BRANCH,
+  PLAN_GRID_MAKEUP_PREVIEW_BRANCH,
+  "fix/steam-group-partial-makeup",
   CUSTOMER_PRIMARY_PREVIEW_BRANCH,
   CUSTOMER_PARALLEL_PREVIEW_BRANCH,
   CUSTOMER_PROFILE_MOBILE_PREVIEW_BRANCH,

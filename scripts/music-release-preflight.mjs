@@ -1,3 +1,31 @@
+import {assertCourseFinancialPreview} from './course-preview-scope.mjs';
+assertCourseFinancialPreview(process.env);
+import {isIsolatedCourseConnection} from './course-preview-scope.mjs';
+import {assertSportsSharedCardPreviewEnvironment,TRIAL_TEACHER_PREVIEW_BRANCH} from './sports-shared-card-preview-scope.mjs';
+if ([process.env.VERCEL_GIT_COMMIT_REF,process.env.WORKERS_CI_BRANCH,process.env.CF_PAGES_BRANCH].includes(TRIAL_TEACHER_PREVIEW_BRANCH)) {
+  assertSportsSharedCardPreviewEnvironment(process.env);
+  console.info('[trial-teacher-preview] isolated_database=true');
+}
+
+// Bound this review branch to the existing isolated Vercel database.
+import {SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH,RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH} from './sports-shared-card-preview-scope.mjs';
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].some(branch=>[MUSIC_TRIAL_FEE_PREVIEW_BRANCH,SHARED_TRIAL_FEE_PREVIEW_BRANCH,RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH].includes(branch))) {
+  if (process.env.VERCEL !== '1' || process.env.VERCEL_ENV !== 'preview' ||
+      ![process.env.DATABASE_URL, process.env.DIRECT_URL].every(isIsolatedCourseConnection)) {
+    throw Error('Trial fee basis Preview requires both database connections to target steamfoot-preview');
+  }
+  console.info('[music-trial-fee-preview] isolated_database=true');
+}
+// P0 review remains local/CI until its exact migration and release are approved.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("fix/brand-ai-p0-quality")) {
+  throw Error("Brand AI P0 review cannot deploy or access databases");
+}
+// Communication-framework review is local/CI only until a release is approved.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("feat/ai-customer-service-framework")) {
+  throw Error("AI customer service review branch cannot deploy or access databases");
+}
+// V2 is local/CI review only; no hosted writes or deployments authorized.
+if ([process.env.VERCEL_GIT_COMMIT_REF,process.env.WORKERS_CI_BRANCH,process.env.CF_PAGES_BRANCH].includes("feat/brand-line-ai-v2")) throw Error("Brand AI V2 review branch cannot deploy or access databases");
 // Read-only release gate. Never applies DDL, imports rows or sends notifications.
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';

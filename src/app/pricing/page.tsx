@@ -1,18 +1,19 @@
+import { BOOKING_TYPES } from "@/lib/public-booking-types";
 import { marketingMetadata } from "@/lib/marketing-seo";
 import { PUBLIC_TRIAL_COPY, PUBLIC_SUBSCRIPTION_RETENTION } from "@/lib/public-marketing-copy";
 import { ALLIANCE_BRANCH_PRICING_COPY } from "@/lib/alliance-subscription";
 import { MarketingNavigation } from "@/components/marketing-navigation";
 import { MarketingFooter } from "@/components/marketing-footer";
 import { AddonOffer, PricingOffer, PricingOfferTerms } from "./pricing-offer";
-import { PUBLIC_PRICING_PLANS as plans } from "@/lib/public-pricing-offer";
+import { PUBLIC_PRICING_PLANS as plans, PUBLIC_MONTHLY_SUBSCRIPTION_COPY } from "@/lib/public-pricing-offer";
 
 export const dynamic = "force-dynamic";
 import { PLAN_LIMITS } from "@/lib/feature-flags";
 
 export const metadata = {
   ...marketingMetadata("/pricing"),
-  title: "方案與價格 — 蒸管家",
-  description: "蒸管家｜店務管理系統，適用於預約制門市、工作室與服務品牌。新客 30 天免費體驗，單店功能完整開放，轉正式沿用原帳號與資料。查看方案月費、年繳總額與加贈月份。",
+  title: "蒸管家方案與價格｜單店、多店與 30 天試用",
+  description: "蒸管家｜店務管理系統，適用於預約制門市、工作室與服務品牌。比較單店與多店方案、功能與加購條件，查看月繳、年繳費用及 30 天試用說明。",
 };
 const TRIAL_URL = "/apply";
 const featureLinks: Record<string, string> = {
@@ -65,7 +66,7 @@ function OnlinePayment() {
       </article>)}
     </div>
     <div className="mt-4 flex flex-col gap-1 border-t border-[#153B31]/15 pt-3 text-base leading-7 sm:flex-row sm:items-center sm:justify-between">
-      <p><span className="font-semibold">月繳訂閱</span><span className="ml-2 text-[#4C6259]">基本版 NT$1,480、專業版 NT$2,480、展店版 NT$2,980／月；均按 12 期收取、最低承諾 12 個月，不含年繳贈送。期內提前取消仍須支付剩餘期款，服務可用至約定期滿。月繳透過綠界信用卡定期定額授權按月扣款；請先洽專人確認每期金額、12 期總額與服務期間，並依指示至綠界完成授權。總部核對訂單與付款結果後開通服務，蒸管家內不提供付款操作。</span></p>
+      <p><span className="font-semibold">月繳訂閱</span><span className="ml-2 text-[#4C6259]">{PUBLIC_MONTHLY_SUBSCRIPTION_COPY}</span></p>
       <a href="https://lin.ee/SGy5UBz" target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 shrink-0 items-center font-semibold underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-4">洽詢月繳與授權 ↗</a>
     </div>
     <div className="mt-2 space-y-1 text-sm leading-6 text-[#4C6259]">
@@ -140,7 +141,8 @@ export default async function PricingPage() {
         <div className="flex flex-col justify-between gap-4 lg:flex-row lg:items-center">
           <div>
             <p className="text-sm font-semibold text-[#74603C]">新客 30 天免費體驗</p>
-            <h1 id="trial-title" className="mt-1 text-3xl font-semibold leading-snug sm:text-4xl">先免費用 30 天，再決定。</h1>
+            <h1 id="trial-title" className="mt-1 text-3xl font-semibold leading-snug sm:text-4xl">蒸管家方案與價格</h1>
+            <p className="mt-2 text-lg font-medium leading-7">先免費用 30 天，再決定。</p>
             <p className="mt-2 max-w-2xl text-base leading-7 text-[#4C6259]">單店功能完整開放。體驗期間的顧客、預約與方案資料，轉正式直接沿用，不用重新建檔。</p>
             <ul aria-label="免費體驗優勢" className="mt-3 flex flex-wrap gap-x-5 gap-y-2 text-base font-semibold">
               {["30 天完全免費", "單店功能完整開放", "轉正式資料沿用"].map(text => <li key={text} className="flex items-center gap-2"><span aria-hidden="true" className="text-[#805C1B]">✓</span>{text}</li>)}
@@ -154,6 +156,10 @@ export default async function PricingPage() {
             {Object.entries(PUBLIC_TRIAL_COPY).map(([key, text]) => <p key={key}>{text}</p>)}
           </div>
         </details>
+        <nav aria-label="依店型查看預約方式" className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-base">
+          <p className="w-full text-[#4C6259]">先確認你的預約方式，再比較需要的功能。</p>
+          {BOOKING_TYPES.map(item => <a key={item.id} href={`/pricing/features/${item.id}`} className="inline-flex min-h-11 items-center underline underline-offset-4">{item.name} →</a>)}
+        </nav>
       </section>
       <h2 className="mb-3 text-2xl font-semibold">方案價格與優惠</h2>
       <PricingOffer initialNow={initialNow} trialUrl={TRIAL_URL} />
@@ -168,13 +174,13 @@ export default async function PricingPage() {
             <li><PricingOfferTerms initialNow={initialNow} /></li>
             <li>展店版月繳 NT$2,980／月，最低承諾 12 個月（合計 NT$35,760，無贈送）；或年繳 NT$35,760，優惠期間使用 14 個月。年繳包含總部管理。{ALLIANCE_BRANCH_PRICING_COPY} 各分店另購基本版或專業版。首間分店免串接費；例如 6 間分店的串接費共 $2,300／月；各分店基本版 NT$1,480／月、專業版 NT$2,480／月。</li>
             <li>年繳總額僅計主方案，額外模組與分店串接管理費另計；使用期間自正式啟用日起算。</li>
-            <li>LINE 顧客入口（LIFF）可預約、取消與查詢堂數；各門市保留獨立開關。數位管家不列入全含範圍，需另行確認開通。</li>
+            <li>LINE 顧客入口（LIFF）可預約、取消與查詢堂數；各門市保留獨立開關。LINE 自動回覆不列入全含範圍，需另行確認開通。</li>
           </ul>
         </details>
         <details className="mt-4 border-t border-[#153B31]/15 py-3"><summary className="min-h-11 cursor-pointer py-2 font-medium focus-visible:outline-2 focus-visible:outline-offset-4">申請前須知</summary>
           <dl className="mt-3 grid gap-4 text-base leading-7 sm:grid-cols-3">
             <div><dt className="font-medium">體驗怎麼開始？</dt><dd className="mt-1 text-[#4C6259]">填寫門市需求後，由專人聯繫，確認體驗內容與期限，再提供登入方式。</dd></div>
-            <div><dt className="font-medium">開通前確認哪些費用？</dt><dd className="mt-1 text-[#4C6259]">確認選用項目、額外費用與優惠期間後再開通；數位管家另行確認開通，LINE 訊息等第三方費用另外確認。</dd></div>
+            <div><dt className="font-medium">開通前確認哪些費用？</dt><dd className="mt-1 text-[#4C6259]">確認選用項目、額外費用與優惠期間後再開通；LINE 自動回覆另行確認開通，LINE 訊息等第三方費用另外確認。</dd></div>
             <div><dt className="font-medium">健康追蹤提供什麼？</dt><dd className="mt-1 text-[#4C6259]">量測紀錄、歷史數據與變化趨勢，協助體態追蹤；不作醫療診斷或效果保證。</dd></div>
           </dl></details>
       </section>

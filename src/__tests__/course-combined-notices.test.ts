@@ -4,6 +4,9 @@ import {afterAll,beforeAll,beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({read:vi.fn(),rule:vi.fn(),query:vi.fn(),permission:vi.fn()}));
 vi.mock("@/lib/course-db",()=>({coursePrisma:{courseBookingRule:{findUnique:m.rule},$queryRaw:m.query}}));
 vi.mock("@/lib/permissions",()=>({checkPermission:m.permission}));
+// The main client reads the shared customer requests (the same database in production).
+vi.mock("@/lib/db",()=>({prisma:{$queryRaw:m.query}}));
+vi.mock("@/server/services/store-customer-request-notices",()=>({readCustomerRequestNoticeState:async()=>({open:[],done:[],count:0,latestAt:null})}));
 vi.mock("@/server/services/course-access",()=>({courseManagerRead:m.read,courseManager:vi.fn(),courseTransaction:vi.fn()}));
 vi.mock("@/server/services/operation-audit-outbox",()=>({enqueueOperationAudit:vi.fn()}));
 import {loadCombinedCourseStoreNotices} from "@/server/actions/course-digital-manager-notices";

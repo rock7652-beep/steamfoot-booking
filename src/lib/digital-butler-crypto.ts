@@ -4,6 +4,7 @@ import {
   createHmac,
   randomBytes,
 } from "node:crypto";
+import { resolveStoreProviderAcceptanceLiff } from "@/lib/liff/central-member-config";
 
 const ENCRYPTION_KEY_ENV = "DIGITAL_BUTLER_ENCRYPTION_KEY";
 const KEY_VERSION = "v1";
@@ -22,9 +23,27 @@ export class DigitalButlerEncryptionUnavailableError extends Error {
   }
 }
 
+/**
+ * The isolated LINE acceptance Preview (exact branch, steamfoot-preview database
+ * only; see resolveStoreProviderAcceptanceLiff) has no encryption key configured.
+ * There only, derive a test key from the deployment's existing auth secret so the
+ * real trial-booking flow can be accepted. Never used elsewhere: production and
+ * every other environment still require the configured key.
+ */
+function isolatedAcceptanceKey(): Buffer | null {
+  if (!resolveStoreProviderAcceptanceLiff()) return null;
+  const secret = process.env.AUTH_SECRET || process.env.NEXTAUTH_SECRET;
+  if (!secret || secret.length < 16) return null;
+  return createHmac("sha256", secret).update("steamfoot-isolated-preview:digital-butler-key:v1").digest();
+}
+
 function encryptionKey(): Buffer {
   const encoded = process.env[ENCRYPTION_KEY_ENV];
-  if (!encoded) throw new DigitalButlerEncryptionUnavailableError();
+  if (!encoded) {
+    const acceptanceKey = isolatedAcceptanceKey();
+    if (acceptanceKey) return acceptanceKey;
+    throw new DigitalButlerEncryptionUnavailableError();
+  }
 
   const key = Buffer.from(encoded, "base64url");
   if (key.length !== 32) throw new DigitalButlerEncryptionUnavailableError();

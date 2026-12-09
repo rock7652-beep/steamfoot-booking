@@ -17,7 +17,7 @@ export function calculateSportsTeacherFee(rule: unknown, seats: TeacherFeeSeat[]
   }
   const details=due.map(s=>{
     const base=s.sportsCharge ?? null;
-    return {id:s.id,name:s.customerName,base,amount:base===null?null:Math.round(base*parsed.data.value/100),reason:"運動原價使用額度拆帳"};
+    return {id:s.id,name:s.customerName,base,amount:base===null?null:Math.round(base*parsed.data.value/100),reason:s.trialReceipt!==undefined?`實收 $${s.trialReceipt}｜拆帳 $${base} × ${parsed.data.value}%`:"運動原價使用額度拆帳"};
   });
   if(details.some(d=>d.amount===null))return {amount:null,issue:"原購買價格或使用額度待核對",details};
   const amount=details.reduce((sum,d)=>sum+d.amount!,0);

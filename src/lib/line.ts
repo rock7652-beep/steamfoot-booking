@@ -36,7 +36,8 @@ export type LineBotInfoResult =
   | { ok: false; code: "TOKEN_NOT_CONFIGURED" | "TOKEN_UNAUTHORIZED" | "UPSTREAM_ERROR" | "TIMEOUT" | "INVALID_RESPONSE" };
 
 export type LineReplyResult =
-  | { success: true }
+  /** sentMessageIds: LINE's ids of the messages it delivered (AI conversation replies only), so a later quote can be traced. */
+  | { success: true; sentMessageIds?: string[] }
   | {
       success: false;
       error: string;
@@ -48,6 +49,8 @@ export type LinePushResult = {
   success: boolean;
   error?: string;
   httpStatus?: number;
+  // Present only when the message push was stopped before dispatch.
+  deliveryAttempted?: false;
   errorType?: "line_api_rejected" | "preview_blocked" | "delivery_paused";
 };
 
@@ -129,7 +132,14 @@ export async function pushMessage(
   if(!isLineDeliveryEventCurrent(eventCreatedAt))return {success:false,error:'停發期間的舊通知不補發',errorType:'delivery_paused'};
   if (getConfiguredStoreLine(storeId)) {
     if (isPreviewExternalIntegrationBlocked() && !allowsPreviewLinePush(storeId,lineUserId,retryKey)) return { success: false, error: "隔離預覽未授權外發", errorType: "preview_blocked" };
-    if (!(await configuredStoreBotMatches(storeId))) return { success: false, error: "本店官方 LINE 設定不匹配或無法確認", errorType: "line_api_rejected" };
+    if (!(await configuredStoreBotMatches(storeId))) {
+      return {
+        success: false,
+        error: "本店官方 LINE 設定不匹配或無法確認",
+        errorType: "line_api_rejected",
+        deliveryAttempted: false,
+      };
+    }
   }
   return pushMessageWithAccessToken(
     getLineAccessTokenForStore(storeId),
@@ -222,28 +232,129 @@ async function pushMessageWithAccessToken(
   }
 }
 
+/** LINE's native "typing" animation (Messaging API loading indicator). */
+export const LINE_LOADING_DEFAULT_SECONDS = 20;
+const LINE_LOADING_TIMEOUT_MS = 2_000;
+
+export type LineLoadingResult =
+  | { started: true }
+  | { started: false; reason: "not_one_to_one" | "invalid_seconds" | "token_not_configured" | "preview_blocked" | "delivery_paused" | "line_api_rejected" | "network_error"; httpStatus?: number };
+
+/** Which official account shows the animation: a store's own OA or the central Steam Butler OA. */
+export type LineLoadingChannel = { storeId: string } | { steamButler: true };
+
+/**
+ * Shows LINE's native loading animation in a one-to-one chat while the AI prepares its reply. Shared by every AI
+ * product (brand AI on the central OA, store AI on each store OA) and every industry module; no store setting.
+ *
+ * - Best effort: never throws; any failure only means no animation. Callers start it without awaiting, run the
+ *   model, and await it just before replying so the animation request always reaches LINE before the reply.
+ * - LINE removes it when the reply arrives, or after `loadingSeconds` (5–60, step 5; default 20) at the latest.
+ * - Only user chats: LINE rejects group and multi-person chats. A 202 does not prove it was shown (the customer
+ *   may not be viewing the chat), so it is never reported to anyone as displayed.
+ * - Same outbound guards as replies: preview isolation and the system-wide LINE pause.
+ */
+export async function startLineLoadingAnimation(
+  channel: LineLoadingChannel,
+  chatId: string,
+  options: { loadingSeconds?: number; fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+): Promise<LineLoadingResult> {
+  const loadingSeconds = options.loadingSeconds ?? LINE_LOADING_DEFAULT_SECONDS;
+  try {
+    // LINE user ids start with "U"; group ("C") and room ("R") ids are not eligible.
+    if (!/^U[0-9a-f]{32}$/.test(chatId)) return { started: false, reason: "not_one_to_one" };
+    if (!Number.isInteger(loadingSeconds) || loadingSeconds < 5 || loadingSeconds > 60 || loadingSeconds % 5 !== 0) {
+      return { started: false, reason: "invalid_seconds" };
+    }
+    if (isSystemLineDeliveryPaused()) return { started: false, reason: "delivery_paused" };
+    if (isPreviewExternalIntegrationBlocked()) return { started: false, reason: "preview_blocked" };
+    const token = "storeId" in channel ? getLineAccessTokenForStore(channel.storeId) : getSteamButlerLineAccessToken();
+    if (!token) return { started: false, reason: "token_not_configured" };
+    const res = await (options.fetchImpl ?? fetch)(`${LINE_API_BASE}/chat/loading/start`, {
+      method: "POST",
+      signal: AbortSignal.timeout(options.timeoutMs ?? LINE_LOADING_TIMEOUT_MS),
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ chatId, loadingSeconds }),
+      cache: "no-store",
+    });
+    if (!res.ok) return { started: false, reason: "line_api_rejected", httpStatus: res.status };
+    return { started: true };
+  } catch {
+    return { started: false, reason: "network_error" };
+  }
+}
+
+/** LINE message content (images) is served from the data host, not the messaging API host. */
+const LINE_DATA_API_BASE = "https://api-data.line.me/v2/bot";
+export const LINE_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
+export type LineContentResult =
+  | { ok: true; bytes: Uint8Array; mimeType: string }
+  | { ok: false; reason: "token_not_configured" | "preview_blocked" | "line_api_rejected" | "unsupported_type" | "too_large" | "network_error" };
+
+/**
+ * Downloads a message's image into memory only (never written anywhere), with the store's own channel token.
+ * Bounded in size and time; any failure returns a short reason code.
+ */
+export async function fetchLineMessageImage(storeId: string, messageId: string,
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number; maxBytes?: number } = {}): Promise<LineContentResult> {
+  try {
+    if (!/^\d{1,32}$/.test(messageId)) return { ok: false, reason: "line_api_rejected" };
+    if (isPreviewExternalIntegrationBlocked()) return { ok: false, reason: "preview_blocked" };
+    const token = getLineAccessTokenForStore(storeId);
+    if (!token) return { ok: false, reason: "token_not_configured" };
+    const res = await (options.fetchImpl ?? fetch)(`${LINE_DATA_API_BASE}/message/${messageId}/content`, {
+      signal: AbortSignal.timeout(options.timeoutMs ?? 8_000), headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+    });
+    if (!res.ok) { await res.body?.cancel().catch(() => undefined); return { ok: false, reason: "line_api_rejected" }; }
+    const mimeType = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mimeType)) {
+      await res.body?.cancel().catch(() => undefined);
+      return { ok: false, reason: "unsupported_type" };
+    }
+    const max = options.maxBytes ?? LINE_IMAGE_MAX_BYTES;
+    if (Number(res.headers.get("content-length") ?? 0) > max) { await res.body?.cancel().catch(() => undefined); return { ok: false, reason: "too_large" }; }
+    const reader = res.body?.getReader();
+    if (!reader) return { ok: false, reason: "network_error" };
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      size += part.value.byteLength;
+      if (size > max) { await reader.cancel().catch(() => undefined); return { ok: false, reason: "too_large" }; }
+      chunks.push(part.value);
+    }
+    return { ok: true, bytes: new Uint8Array(Buffer.concat(chunks)), mimeType };
+  } catch {
+    return { ok: false, reason: "network_error" };
+  }
+}
+
 /** Reply to a webhook event */
 export async function replyMessage(
   storeId: string,
   replyToken: string,
-  messages: LineMessage[]
+  messages: LineMessage[],
+  options?: { format: "native-text"; timeoutMs?: number }
 ): Promise<LineReplyResult> {
   if (isSystemLineDeliveryPaused()) return { success: false, error: "系統 LINE 發送已全面暫停，須店主確認後才能恢復", httpStatus: null, errorType: "delivery_paused" };
-  return replyMessageWithAccessToken(getLineAccessTokenForStore(storeId), replyToken, messages);
+  return replyMessageWithAccessToken(getLineAccessTokenForStore(storeId), replyToken, messages, options);
 }
 
 export async function replySteamButlerMessage(
   replyToken: string,
-  messages: LineMessage[]
+  messages: LineMessage[],
+  options?: { format: "native-text"; timeoutMs?: number }
 ): Promise<LineReplyResult> {
   if (isSystemLineDeliveryPaused()) return { success: false, error: "系統 LINE 發送已全面暫停，須店主確認後才能恢復", httpStatus: null, errorType: "delivery_paused" };
-  return replyMessageWithAccessToken(getSteamButlerLineAccessToken(), replyToken, messages);
+  return replyMessageWithAccessToken(getSteamButlerLineAccessToken(), replyToken, messages, options);
 }
 
 async function replyMessageWithAccessToken(
   token: string | null,
   replyToken: string,
-  messages: LineMessage[]
+  messages: LineMessage[],
+  options?: { format: "native-text"; timeoutMs?: number }
 ): Promise<LineReplyResult> {
   try {
     if (isPreviewExternalIntegrationBlocked()) {
@@ -264,13 +375,19 @@ async function replyMessageWithAccessToken(
     }
     const res = await fetch(`${LINE_API_BASE}/message/reply`, {
       method: "POST",
+      ...(options?.timeoutMs ? { signal: AbortSignal.timeout(options.timeoutMs) } : {}),
       headers: {
         "Content-Type": "application/json",
         Authorization: `Bearer ${token}`,
       },
       body: JSON.stringify({
         replyToken,
-        messages:systemLineFlexMessages(messages),
+        // Only AI conversation replies (brand and store AI) opt in. Existing
+        // cards and other store replies keep the shared Flex conversion and
+        // all delivery safety checks.
+        messages: options?.format === "native-text"
+          ? messages
+          : systemLineFlexMessages(messages),
       }),
     });
 
@@ -283,6 +400,13 @@ async function replyMessageWithAccessToken(
       };
     }
 
+    // AI conversation replies keep LINE's sent message ids (not their content), so a customer's quote of an AI reply is
+    // recognised. Reading them never turns a delivered reply into a failure.
+    if (options?.format === "native-text") {
+      const body = await Promise.resolve().then(() => res.json()).catch(() => null) as { sentMessages?: { id?: unknown }[] } | null;
+      const ids = (body?.sentMessages ?? []).map((m) => m?.id).filter((id): id is string => typeof id === "string" && /^\d{1,40}$/.test(id));
+      return ids.length ? { success: true, sentMessageIds: ids } : { success: true };
+    }
     return { success: true };
   } catch {
     return {
@@ -378,7 +502,7 @@ export interface LineTextMessage {
   quickReply?: {
     items: Array<{
       type: "action";
-      action: { type: "message"; label: string; text: string };
+      action: { type: "message"; label: string; text: string } | { type: "postback"; label: string; data: string; displayText?: string };
     }>;
   };
 }

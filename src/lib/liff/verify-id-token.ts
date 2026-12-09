@@ -50,6 +50,8 @@ export interface VerifiedLiffIdToken {
   pictureUrl: string | null;
   /** idToken exp（秒, unix epoch）*/
   expiresAt: number;
+  /** idToken iat（秒, unix epoch）; 0 when absent */
+  issuedAt: number;
 }
 
 /**
@@ -172,5 +174,6 @@ export async function verifyLiffIdToken(
     displayName: typeof payload.name === "string" ? payload.name : null,
     pictureUrl: typeof payload.picture === "string" ? payload.picture : null,
     expiresAt: exp,
+    issuedAt: typeof payload.iat === "number" ? payload.iat : 0,
   };
 }

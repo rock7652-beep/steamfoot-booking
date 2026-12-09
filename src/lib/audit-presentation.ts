@@ -11,7 +11,7 @@ export const auditTargetLabels: Record<string, string> = {
   CashbookEntry: "現金收支", Transaction: "收款單", CashDrawerSession: "現金結帳", Store: "店家資料", StoreView: "店家檢視",
   BusinessHours: "營業時段", CustomerLabel: "顧客標籤", User: "帳號資料", CustomerIdentityLink: "會員綁定",
   CentralMemberLinkReviewRequest: "會員綁定申請", LineRebindRequest: "LINE 換綁申請", TrialApplication: "試用申請",
-  DataExport: "資料匯出", DigitalButlerConversation: "顧客對話", DigitalButlerFlow: "數位管家流程", MessengerPage: "粉絲專頁設定",
+  DataExport: "資料匯出", DigitalButlerConversation: "顧客對話", DigitalButlerFlow: "LINE 自動回覆流程", StoreAiButlerSetting: "AI 數位管家設定", MessengerPage: "粉絲專頁設定",
   InventoryOrder: "進銷貨單", InventoryProduct: "商品", InventorySupplier: "供應商", InventoryPayment: "單據收付款", InventoryStockCount: "庫存盤點",
 };
 const actions: Record<string, string> = {
@@ -32,7 +32,7 @@ const actions: Record<string, string> = {
   APPROVED: "核准申請", REJECTED: "拒絕申請", EXPORT: "匯出資料", JOIN: "加入名單", REOPEN: "重新開啟",
   EXECUTE_LINE_REBIND: "重新綁定 LINE", EXECUTE_LIFF_LOGIN_REBIND: "重新綁定會員登入", EXECUTE_LIFF_LOGIN_FIRST_CAPTURE: "首次綁定會員登入",
   MERGE_DUPLICATE_CUSTOMER: "合併重複顧客", MERGE_CENTRAL_USER: "合併會員帳號", CENTRAL_MEMBER_CLAIM: "認領會員資料", CENTRAL_MEMBER_STORE_REGISTER: "建立門市會員關係",
-  AUTO_MIGRATE_RECENT_LIFF_LOGIN_IDENTITY: "自動整理會員登入綁定", DIGITAL_BUTLER_LEAD_COLLECTION_PUBLISH: "發布顧客名單收集流程",
+  AUTO_MIGRATE_RECENT_LIFF_LOGIN_IDENTITY: "自動整理會員登入綁定", DIGITAL_BUTLER_LEAD_COLLECTION_PUBLISH: "發布顧客名單收集流程", AI_BUTLER_ENABLED: "啟用 AI 數位管家", AI_BUTLER_DISABLED: "停用 AI 數位管家", AI_BUTLER_SETTINGS_UPDATED: "更新 AI 數位管家設定", SET_AI_BUTLER_FEATURE: "調整 AI 數位管家資格", AUTO_AI_CANCEL: "AI 數位管家代顧客取消預約", AUTO_AI_NO_SHOW: "AI 數位管家代顧客記未到", AUTO_AI_PEOPLE: "AI 數位管家代顧客調整人數", AUTO_AI_RESCHEDULE: "AI 數位管家依門市授權代顧客改期", AUTO_CUSTOMER_REQUEST_FULFILLED: "依系統紀錄自動結案顧客需求", AUTO_AI_MANAGER_REQUEST: "AI 數位管家請店長處理",
   MESSENGER_CONVERSATION_ENDED_BY_ADMIN: "總部結束顧客對話", MESSENGER_CONVERSATION_END_DENIED: "結束對話遭拒絕",
   MESSENGER_CONVERSATION_READONLY_DIAGNOSED: "查詢顧客對話狀況", MESSENGER_GRAPH_READONLY_DIAGNOSED: "查詢粉絲專頁連線狀況",
   MESSENGER_PAGE_REPAIR_DIAGNOSIS_STARTED: "開始檢查粉絲專頁", MESSENGER_PAGE_REPAIR_DIAGNOSIS_SUCCEEDED: "粉絲專頁檢查成功", MESSENGER_PAGE_REPAIR_DIAGNOSIS_FAILED: "粉絲專頁檢查失敗",

@@ -103,7 +103,7 @@ const time = (s: string) =>
 function CoursePortalContent(serverData: CoursePortalData & { sharedCardState?: FeaturePresentationState; readOnly?: boolean; initialDate?: string; initialView?: "home" | "bookings" | "plans" | "schedule" | "shop" | "health"; initialCoach?: boolean }) {
   const membershipStores = useCustomerMembershipStores();
   const currentStoreSlug = serverData.prefix.split("/")[2] ?? "";
-  const canSwitchStores = !serverData.readOnly && membershipStores.length > 1 && membershipStores.some(store => store.storeSlug === currentStoreSlug);
+  const canSwitchStores = !serverData.readOnly && membershipStores.some(store => store.storeSlug !== currentStoreSlug);
   const personnelText = useCoursePersonnelText();
   const [confirmedBookings, setConfirmedBookings] = useState<Array<{cardId: string | null; confirmedAt: number; booking: CoursePortalData["bookings"][number]}>>([]);
   const outstanding = confirmedBookings.filter(row => serverData.serverNow < row.confirmedAt && !serverData.bookings.some(b => b.id === row.booking.id));
@@ -913,7 +913,7 @@ function CoursePortalContent(serverData: CoursePortalData & { sharedCardState?: 
                 </>
               ) : (
                 <>
-                  <CoursePhoneLearners key={`${p.rolePreferenceKey}:${p.customerId}`} scope={`${p.prefix}:${p.rolePreferenceKey}:${p.customerId}`} revision={p.serverNow} disabled={!!p.readOnly}>
+                  <CoursePhoneLearners music={p.musicStore} key={`${p.rolePreferenceKey}:${p.customerId}`} scope={`${p.prefix}:${p.rolePreferenceKey}:${p.customerId}`} revision={p.serverNow} disabled={!!p.readOnly}>
               <section className="cp-card cp-next">
                 <div>
                   <small>{coach ? "下一堂課" : "下一次上課"}</small>
@@ -1074,7 +1074,7 @@ function CoursePortalContent(serverData: CoursePortalData & { sharedCardState?: 
                 return <article className="cp-card cp-pad cp-plan" key={c.id}>
                   <div className="cp-plan-row"><h2>{planTitle}</h2><strong>{`剩餘 ${c.remaining}`} {unit(c.unit)}</strong><span className="cp-plan-date">{quantity && <span className="cp-purchased-quantity">{purchased?.purchaseBatch?`${musicBatchLabel(purchased.purchaseBatch,purchased.periodStart,purchased.termSizes.length)}・`:""}{memberRecords.length>1?"最近":""}{quantity}</span>}{identifyingPurchase ? <>{!quantity&&(!c.grid||c.grid.total!==identifyingPurchase.points)&&<>購買 {identifyingPurchase.points} {unit(c.unit)}｜</>}<time dateTime={identifyingPurchase.createdAt}>{planDate(identifyingPurchase.createdAt)}</time> 購買{purchaseAmount!==null&&<>｜方案金額 NT$ {purchaseAmount.toLocaleString()}</>}｜</> : pricedPurchase ? <><time dateTime={pricedPurchase.date}>{planDate(pricedPurchase.date)}</time> 購買{purchaseAmount!==null&&<>｜方案金額 NT$ {purchaseAmount.toLocaleString()}</>}｜</> : c.history?.createdAt ? <><time dateTime={c.history.createdAt}>{planDate(c.history.createdAt)}</time> 開卡｜</> : null}<span className={`cp-plan-expiry${nearExpiry ? " cp-plan-near-expiry" : ""}`}>{c.musicValidityDays&&!c.musicActivatedAt&&!c.openingImported?`首次上課起 ${c.musicValidityDays} 天`:c.expiresAt?<><time dateTime={c.expiresAt}>{planDate(c.expiresAt)}</time> 到期</>:"尚未啟用"}{c.closed ? " · 已停用" : c.expired ? " · 已到期" : nearExpiry ? " · 快到期" : ""}</span></span>{c.held > 0 && <small className="cp-plan-held">已預約 {c.held} {unit(c.unit)}｜{`可再約 ${c.available}`} {unit(c.unit)}</small>}</div>
                   <div className="cp-plan-body">
-                  {c.grid&&<CoursePlanDateGrid grid={c.grid} cardId={c.id}/>}
+                  {c.grid&&<CoursePlanDateGrid music={p.musicStore} grid={c.grid} cardId={c.id}/>}
                   {c.members.length>1&&<p className="cp-muted">授權成員（{c.members.length} 人）：{c.members.map(member=>member.name).join("、")}</p>}
                   {!c.grid&&c.unit==='SESSION'&&c.members.length>1&&<p className="cp-muted">共用方案使用日期請洽門市核對</p>}
                   {!memberRecords.length && (c.purchases?.length ?? 0) > 1 && <div className="cp-plan-purchases">{c.purchases!.slice(1).map(purchase => <p key={purchase.id}>購買 {purchase.points} {unit(c.unit)}｜<time dateTime={purchase.createdAt}>{planDate(purchase.createdAt)}</time> 購買{purchase.status === "REFUNDED" ? " · 已退款登記" : purchase.status === "VOIDED" ? " · 已作廢" : ""}</p>)}</div>}

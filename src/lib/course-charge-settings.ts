@@ -2,6 +2,7 @@ import {z} from 'zod';
 /** Null settings preserve existing plans. Only explicit single charges offer per-charge trials. */
 export const courseChargeSettings=z.object({
  kind:z.enum(['single','plan']),
+ trialFeeBasis:z.enum(['INHERIT','TRIAL_PRICE','REGULAR_PRICE']).optional(),
  durationMinutes:z.number().int().min(5).max(480),
  trialPrice:z.number().int().min(0).max(1000000).nullable(),
  trialStoreCost:z.number().int().min(0).max(10000000).nullable().optional(),
@@ -14,7 +15,7 @@ export function courseChargeAllowsProvider(settings:Pick<CourseChargeSettings,"p
 /** New catalog settings follow live teaching qualifications. Sold cards own snapshots. */
 export function qualifiedCourseChargeSettings(next:CourseChargeSettings){return {...next,providerScope:'QUALIFIED' as const,providerIds:[]};}
 export function cardChargeSettings(card:{chargeSettingsSnapshot?:unknown;plan?:{chargeSettings?:unknown}|null}|null|undefined){return card?.chargeSettingsSnapshot??card?.plan?.chargeSettings;}
-export const courseChargeSnapshot=z.object({planId:z.string(),name:z.string(),price:z.number().int().nonnegative(),settings:courseChargeSettings,storeCost:z.number().int().nonnegative().optional(),trialPrice:z.number().int().nonnegative().nullable(),isTrial:z.boolean()});
+export const courseChargeSnapshot=z.object({planId:z.string(),name:z.string(),price:z.number().int().nonnegative(),settings:courseChargeSettings,trialFeeBasis:z.enum(['TRIAL_PRICE','REGULAR_PRICE']).optional(),trialFeeBase:z.number().int().nonnegative().optional(),recalculatedTrialFeeBasis:z.enum(['TRIAL_PRICE','REGULAR_PRICE']).optional(),storeCost:z.number().int().nonnegative().optional(),trialPrice:z.number().int().nonnegative().nullable(),isTrial:z.boolean()});
 export type CourseChargeSnapshot=z.infer<typeof courseChargeSnapshot>;
 export function quoteCourseCharge(settings:CourseChargeSettings,trial:boolean,open:boolean,defaultTrialPrice:number){
  if(!trial)return {duration:settings.durationMinutes,trialPrice:null};

@@ -13,6 +13,11 @@ export type DigitalButlerInboundTextMessage = {
   occurredAt: Date;
   text: string;
   webhookEventId?: string;
+  /**
+   * Whether the store AI serves this customer now (server-side gates). Called only when an active flow would
+   * otherwise reject or absorb a free-form message; true hands that message to the AI.
+   */
+  deferToAi?: () => Promise<boolean>;
 };
 
 export type DigitalButlerOutboundMessageIntent =

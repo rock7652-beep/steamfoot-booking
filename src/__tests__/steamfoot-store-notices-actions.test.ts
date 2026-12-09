@@ -1,5 +1,6 @@
 const receivableState=vi.hoisted(()=>new Map());
 vi.mock('@/server/services/store-receivable-notices',()=>({readReceivableNoticeState:async()=>receivableState}));
+vi.mock('@/server/services/store-customer-request-notices',()=>({readCustomerRequestNoticeState:async()=>({open:[],done:[],count:0,latestAt:null})}));
 beforeEach(()=>receivableState.clear());
 import {beforeEach,expect,it,vi} from "vitest";
 const m=vi.hoisted(()=>({read:vi.fn(),write:vi.fn(),active:vi.fn(),writeStore:vi.fn(),module:vi.fn(),permission:vi.fn(),raw:vi.fn(),exec:vi.fn(),transaction:vi.fn(),audit:vi.fn()}));

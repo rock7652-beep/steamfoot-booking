@@ -324,6 +324,7 @@ model CoursePointEntry {
 }
 
 model CourseBookingRule {
+  musicTrialFeeBasis String @default("TRIAL_PRICE")
   storeId String @id
   selfBookingEnabled Boolean @default(true)
   assignedSchedulingEnabled Boolean @default(true)

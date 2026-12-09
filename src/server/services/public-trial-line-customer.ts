@@ -76,6 +76,9 @@ export async function resolvePublicTrialLineCustomer(input: {
         lineUserId: messagingLineUserId,
         lineLinkStatus: "LINKED",
         lineLinkedAt: new Date(),
+        // Matched by phone only: whoever holds the chat entry knows the number,
+        // which is not proof of identity (same rule as the phone binding).
+        ...(candidate.lineUserId !== messagingLineUserId ? { lineLinkSource: "PHONE" as const } : {}),
       },
     });
     if (rebound.count !== 1) return { status: "conflict" };

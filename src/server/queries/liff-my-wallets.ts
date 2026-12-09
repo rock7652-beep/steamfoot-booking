@@ -1,3 +1,4 @@
+import { steamProgressBookingSelect } from '@/lib/steam-makeup-progress';
 import "server-only";
 import {walletPlanProgress} from "@/lib/wallet-plan-progress";
 import {unavailablePlanProgress} from "@/lib/plan-usage-progress";
@@ -81,7 +82,7 @@ export async function readFetchLiffWallets({ storeId, customerId }: { storeId: s
     status: string;
     plan: { name: string; category: string };
     bookings: Array<{ bookingStatus: string; isMakeup: boolean; people: number }>;
-    sessions: Array<{ id?: string; status: string; completedAt?: Date | null; voidedAt?: Date | null; booking?: { id: string; customerId: string; storeId: string; bookingDate: Date; slotTime: string; bookingStatus: string } | null }>;
+    sessions: Array<{ id?: string; status: string; completedAt?: Date | null; voidedAt?: Date | null; booking?: import('@/lib/steam-makeup-progress').SteamProgressBooking | null }>;
   }>;
   try {
     rawWallets = await prisma.customerPlanWallet.findMany({
@@ -103,7 +104,7 @@ export async function readFetchLiffWallets({ storeId, customerId }: { storeId: s
         },
         // ledgerUsage 只需要 session.status (COMPLETED/BACKFILLED/VOIDED 分類)
         sessions: {
-          select: { id: true, status: true, completedAt: true, voidedAt: true, booking: { select: { id: true, customerId: true, storeId: true, bookingDate: true, slotTime: true, bookingStatus: true } } },
+          select: { id: true, status: true, completedAt: true, voidedAt: true, booking: { select: steamProgressBookingSelect } },
         },
       },
       orderBy: [
@@ -138,7 +139,7 @@ export async function readFetchLiffWallets({ storeId, customerId }: { storeId: s
         status: booking?.bookingStatus === "NO_SHOW" ? "未到扣堂" : booking ? "已完成" : "補登" });
     }
     const foreignBooking=w.sessions.some(session=>session.booking&&(session.booking.storeId!==storeId||session.booking.customerId!==customerId));
-    const usageProgress=foreignBooking?unavailablePlanProgress():walletPlanProgress({...w,sessions:w.sessions.map((session,index)=>({...session,id:session.id??String(index),completedAt:session.completedAt??null,voidedAt:session.voidedAt??null,booking:session.booking??null}))});
+    const usageProgress=foreignBooking?unavailablePlanProgress():walletPlanProgress({...w,storeId,customerId,sessions:w.sessions.map((session,index)=>({...session,id:session.id??String(index),completedAt:session.completedAt??null,voidedAt:session.voidedAt??null,booking:session.booking??null}))});
     return {
       usageProgress,
       ...(w.purchasedPrice!=null?{purchaseAmount:Number(w.purchasedPrice)}:{}),

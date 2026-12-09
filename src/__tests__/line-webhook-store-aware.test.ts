@@ -1,4 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SIX_LINKS, SIX_TEXT } from "./fixtures/six-color-sweat-rule";
+import { randomUUID } from "node:crypto";
+import { BRAND_AI_FAQ } from "@/lib/brand-ai-faq";
+vi.mock("@/server/services/brand-ai-quota", () => ({
+  reserveBrandAiCall: vi.fn(async () => "allowed"), releaseBrandAiCall: vi.fn(async () => undefined),
+}));
+vi.mock("@/lib/line-delivery-pause", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/line-delivery-pause")>(), isSystemLineDeliveryPaused: () => false,
+}));
+vi.mock("@/lib/runtime-env", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/runtime-env")>(), isPreviewExternalIntegrationBlocked: () => false,
+}));
+vi.mock("@/lib/line-config", async importOriginal => ({
+  ...await importOriginal<typeof import("@/lib/line-config")>(), getSteamButlerLineAccessToken: () => "synthetic",
+}));
 
 const verifyLineSignatureMock = vi.fn(
   (_storeId: string, _body: string, _signature: string) => true,
@@ -46,6 +61,8 @@ const digitalButlerHandleTextMock = vi.fn(
     messages: unknown[];
     outcome: string;
     replyGuard?: { conversationId: string; requiresActiveConversation: true };
+    pendingQuestion?: string;
+    fallbackMessages?: unknown[];
   }> => ({
     handled: false,
     messages: [],
@@ -62,6 +79,11 @@ let consoleLogSpy: ReturnType<typeof vi.spyOn>;
 let consoleErrorSpy: ReturnType<typeof vi.spyOn>;
 
 const mockPrisma = {
+  brandAiControl: { findUnique: vi.fn(async () => null) },
+  brandAiReplyLog: {
+    create: vi.fn(async () => ({})),
+    update: vi.fn(async () => ({})),
+  },
   store: {
     findMany: vi.fn(),
     findFirst: vi.fn(),
@@ -79,6 +101,7 @@ const mockPrisma = {
 vi.mock("@/lib/db", () => ({ prisma: mockPrisma }));
 
 vi.mock("@/lib/line", () => ({
+  startLineLoadingAnimation: async () => ({ started: true }),
   verifyLineSignature: (storeId: string, body: string, signature: string) =>
     verifyLineSignatureMock(storeId, body, signature),
   replyMessage: (storeId: string, replyToken: string, messages: unknown[]) =>
@@ -113,6 +136,13 @@ vi.mock("@/server/services/line-rebind", () => ({
 vi.mock("@/lib/line-bind-log", () => ({
   logLineBindEvent: vi.fn(),
   maskLineUserId: (value: string | null | undefined) => value ? "masked" : "(none)",
+}));
+
+const storeAiLineWillAnswerMock = vi.fn(async (..._args: unknown[]): Promise<boolean> => false);
+const handleStoreAiLineTextMock = vi.fn(async (..._args: unknown[]) => "NOT_SERVING");
+vi.mock("@/server/services/store-ai-line", () => ({
+  storeAiLineWillAnswer: (...args: unknown[]) => storeAiLineWillAnswerMock(...args),
+  handleStoreAiLineText: (...args: unknown[]) => handleStoreAiLineTextMock(...args),
 }));
 
 vi.mock("@/server/services/digital-butler-runtime", () => ({
@@ -154,12 +184,14 @@ function brandLogEvents() {
 describe("LINE webhook store-aware signature and reply", () => {
   afterEach(() => {
     vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
     consoleLogSpy.mockRestore();
     consoleErrorSpy.mockRestore();
   });
 
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.stubEnv("BRAND_AI_ENABLED", "");
     mockPrisma.customer.findMany.mockReset();
     mockPrisma.customer.findMany.mockResolvedValue([]);
     mockPrisma.customer.updateMany.mockReset();
@@ -192,6 +224,49 @@ describe("LINE webhook store-aware signature and reply", () => {
     consoleLogSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
     consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => undefined);
   });
+
+  it.each(["faq", "plan", "human", "image", "outsider", "disabled", "group", "room"])(
+    "routes brand whitelist %s without changing existing fixed or store flows",
+    async (kind) => {
+      const userId = `synthetic-${randomUUID()}`;
+      vi.stubEnv("BRAND_AI_ENABLED", kind === "disabled" ? "" : "1");
+      vi.stubEnv("BRAND_AI_ALLOWED_LINE_USER_IDS", userId);
+      vi.stubEnv("OPENAI_API_KEY", randomUUID());
+      const transport = vi.fn(async () => Response.json({
+        status: "completed",
+        usage: { input_tokens: 100, output_tokens: 10 },
+        output: [{ type: "message", content: [{
+          type: "output_text", text: JSON.stringify({ action: "answer", faqIds: ["Q1"] }),
+        }] }],
+      }));
+      vi.stubGlobal("fetch", transport);
+      verifySteamButlerLineSignatureMock.mockReturnValue(true);
+      const event = {
+        webhookEventId: randomUUID(), type: "message", replyToken: randomUUID(),
+        source: { type: kind === "group" || kind === "room" ? kind : "user", userId: kind === "outsider" ? `synthetic-${randomUUID()}` : userId },
+        message: {
+          type: kind === "image" ? "image" : "text",
+          text: kind === "plan" ? "找到適合方案" : kind === "human" ? "我想了解適合我的方案" : "蒸管家是什麼？",
+        },
+      };
+      const { POST } = await import("@/app/api/line/webhook/route");
+      expect((await POST(postReq({ events: [event] }))).status).toBe(200);
+      expect(replyMessageMock).not.toHaveBeenCalled();
+      if (kind === "faq") {
+        expect(transport).toHaveBeenCalledTimes(1);
+        expect(replySteamButlerMessageMock).toHaveBeenCalledExactlyOnceWith(
+          event.replyToken, [{ type: "text", text: BRAND_AI_FAQ[0].answer }],
+        );
+        expect(mockPrisma.brandAiReplyLog.create).toHaveBeenCalledTimes(1);
+      } else {
+        expect(transport).not.toHaveBeenCalled();
+        expect(mockPrisma.brandAiReplyLog.create).not.toHaveBeenCalled();
+        expect(replySteamButlerMessageMock).toHaveBeenCalledTimes(kind === "plan" ? 1 : 0);
+        if (kind === "plan") expect(replySteamButlerMessageMock.mock.calls[0][1][0]).toMatchObject({ type: "flex" });
+      }
+      expect(JSON.stringify(consoleLogSpy.mock.calls)).not.toContain(userId);
+    },
+  );
 
   it.each([["linked", "LINE 綁定已完成。"], ["conflict", "目前無法完成綁定，請聯繫門市確認資料。"]] as const)("uses the authorized phone rebind result %s before the old phone workflow", async (status, expected) => {
     completePhoneLineRebindMock.mockResolvedValueOnce(status);
@@ -376,8 +451,99 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(digitalButlerHandleTextMock).not.toHaveBeenCalled();
     expect(replyMessageMock).toHaveBeenCalledTimes(1);
     const reply = JSON.stringify(replyMessageMock.mock.calls);
-    expect(reply).toContain(success ? "https://example.com/book?entry=opaque" : "暫時無法建立專屬預約連結");
-    if (success) expect(reply).toContain("lineTrial=1");
+    // The chat entry continues into LINE Login so the booking joins both identities.
+    expect(reply).toContain(success ? "https://liff.line.me/2010761154-i4DO3oFO?chat=opaque" : "暫時無法建立專屬預約連結");
+    // The LINE Login bridge adds the pilot flag after login (public-trial-liff-bridge).
+    if (success) expect(reply).not.toContain("example.com/book");
+  });
+
+  it("hands a free-form message from an active guidance flow to the store AI with the pending question", async () => {
+    storeAiLineWillAnswerMock.mockResolvedValueOnce(true);
+    handleStoreAiLineTextMock.mockResolvedValueOnce("REPLIED");
+    digitalButlerHandleTextMock.mockImplementationOnce(async (raw: unknown) => {
+      const input = raw as { deferToAi?: () => Promise<boolean> };
+      // The flow asks whether the AI serves only when it would otherwise reject the message.
+      expect(await input.deferToAi?.()).toBe(true);
+      return { handled: false, messages: [], outcome: "DEFERRED_TO_AI", pendingQuestion: "可選：蒸足如何進行、轉接客服" };
+    });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-free", type: "message", replyToken: "reply-free",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: "free", text: "我上次的預約還在嗎？" } }] }));
+    // Eligibility of this very message and customer, not only the store gates (Codex P2).
+    expect(storeAiLineWillAnswerMock).toHaveBeenCalledWith(expect.objectContaining({
+      storeId: "store-hsinchu", lineUserId: "U-hsinchu-store", text: "我上次的預約還在嗎？", sourceType: "user", webhookEventId: "evt-free" }));
+    expect(handleStoreAiLineTextMock).toHaveBeenCalledWith(expect.objectContaining({
+      storeId: "store-hsinchu", text: "我上次的預約還在嗎？", pendingQuestion: "可選：蒸足如何進行、轉接客服" }));
+    expect(replyMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("does not send a second reply when the AI answered with its own limit notice (LIMITED)", async () => {
+    handleStoreAiLineTextMock.mockResolvedValueOnce("LIMITED");
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
+      pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-fb-limited", type: "message", replyToken: "reply-fb",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: "fb-limited", text: "隨便問問" } }] }));
+    expect(replyMessageMock).not.toHaveBeenCalled(); // the store AI already replied with the limit notice
+  });
+
+  it.each(["NOT_SERVING", "FAILED_BEFORE_ANSWER"])("sends the flow's own reply when the AI ends up not answering (%s)", async (outcome) => {
+    handleStoreAiLineTextMock.mockResolvedValueOnce(outcome);
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
+      pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: `evt-fb-${outcome}`, type: "message", replyToken: "reply-fb",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: `fb-${outcome}`, text: "隨便問問" } }] }));
+    expect(replyMessageMock).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(replyMessageMock.mock.calls[0])).toContain("請點選下方提供的選項。");
+  });
+
+  // 六色汗案例 (#1717): a keyword moved into a LINE 自動回覆 flow is answered by the flow once; the store AI is not asked.
+  it("answers a rule keyword with the flow's reply only, never also with the store AI", async () => {
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: true, outcome: "COMPLETED", messages: [{ type: "text", text: SIX_TEXT }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-rule", type: "message", replyToken: "reply-rule",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: "rule", text: "六色汗案例" } }] }));
+    expect(replyMessageMock).toHaveBeenCalledTimes(1);
+    expect(replyMessageMock.mock.calls[0][2]).toEqual([{ type: "text", text: SIX_TEXT }]);
+    for (const link of SIX_LINKS) expect(JSON.stringify(replyMessageMock.mock.calls[0][2])).toContain(JSON.stringify(link).slice(1, -1));
+    expect(handleStoreAiLineTextMock).not.toHaveBeenCalled();
+  });
+
+  // Once the model was asked a tool may have run, and a reply attempt may have used the token: nothing more is sent.
+  it.each(["ERROR", "REPLY_FAILED", "WAITED", "HUMAN_HANDOFF", "DUPLICATE"])("sends no second reply after the AI took the message (%s)", async (outcome) => {
+    handleStoreAiLineTextMock.mockResolvedValueOnce(outcome);
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
+      pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: `evt-nofb-${outcome}`, type: "message", replyToken: "reply-fb",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: `nofb-${outcome}`, text: "隨便問問" } }] }));
+    expect(replyMessageMock).not.toHaveBeenCalled();
+  });
+
+  it("never offers the AI hand-over in a group chat", async () => {
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-group", type: "message", replyToken: "reply-group",
+      source: { type: "group", groupId: "G1", userId: "U-hsinchu-store" }, message: { type: "text", id: "g", text: "有人在嗎" } }] }));
+    const call = digitalButlerHandleTextMock.mock.calls.at(-1)?.[0] as { deferToAi?: unknown } | undefined;
+    expect(call?.deferToAi).toBeUndefined();
+    expect(handleStoreAiLineTextMock).not.toHaveBeenCalled();
+  });
+
+  it("C: a customer's image in a one-to-one chat goes to the store AI; groups and external content do not", async () => {
+    const { POST } = await import("@/app/api/line/webhook/route");
+    handleStoreAiLineTextMock.mockResolvedValueOnce("REPLIED");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-img", type: "message", replyToken: "reply-img", timestamp: 1,
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "image", id: "600001", contentProvider: { type: "line" } } }] }));
+    expect(handleStoreAiLineTextMock).toHaveBeenCalledWith(expect.objectContaining({ image: { messageId: "600001" }, replyToken: "reply-img",
+      webhookEventId: "evt-img", sourceType: "user" }));
+    handleStoreAiLineTextMock.mockClear();
+    await POST(postReq({ destination: "D_hsinchu", events: [
+      { webhookEventId: "evt-img-g", type: "message", replyToken: "r", source: { type: "group", groupId: "G1", userId: "U-hsinchu-store" }, message: { type: "image", id: "600002" } },
+      { webhookEventId: "evt-img-x", type: "message", replyToken: "r", source: { type: "user", userId: "U-hsinchu-store" },
+        message: { type: "image", id: "600003", contentProvider: { type: "external" } } },
+    ] }));
+    expect(handleStoreAiLineTextMock).not.toHaveBeenCalled();
   });
 
   it("keeps other stores on their existing Butler flow", async () => {
@@ -447,7 +613,7 @@ describe("LINE webhook store-aware signature and reply", () => {
       [{ type: "text", text: "請問您想了解哪一項服務？",
         quickReply: { items: expect.arrayContaining([
           expect.objectContaining({ action: { type: "message", label: "聯絡真人", text: "真人客服" } }),
-          expect.objectContaining({ action: { type: "message", label: "結束數位管家", text: "結束" } }),
+          expect.objectContaining({ action: { type: "message", label: "結束自動回覆", text: "結束" } }),
         ]) },
       }],
     );
@@ -577,6 +743,38 @@ describe("LINE webhook store-aware signature and reply", () => {
       "reply-token-phone",
       [{ type: "text", text: "LINE 通知設定完成！請保持本店官方帳號為好友且未封鎖，以接收預約提醒與方案通知。" }],
     );
+  });
+
+  it("phone binding is recorded as phone-only and its reply carries no member link", async () => {
+    mockPrisma.customer.findMany.mockResolvedValueOnce([{ id: "customer-hsinchu", userId: "member-user", lineUserId: null }]);
+    mockPrisma.customer.updateMany.mockResolvedValueOnce({ count: 1 });
+
+    const { POST } = await import("@/app/api/line/webhook/route");
+    const res = await POST(postReq({
+      destination: "D_hsinchu",
+      events: [{ type: "message", replyToken: "reply-token-phone", source: { type: "user", userId: "U-hsinchu-store" },
+        message: { type: "text", id: "message-member-phone", text: "0912345678" }, timestamp: 1_721_234_567_890 }],
+    }));
+
+    expect(res.status).toBe(200);
+    expect(mockPrisma.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ lineUserId: "U-hsinchu-store", lineLinkStatus: "LINKED", lineLinkSource: "PHONE" }) }));
+    const text = (replyMessageMock.mock.calls.at(-1)![2] as Array<{ text: string }>)[0].text;
+    expect(text).toContain("LINE 通知設定完成！");
+    expect(text).not.toContain("liff.line.me");
+  });
+
+  it("re-sending the phone from the same LINE never downgrades an existing trusted source", async () => {
+    mockPrisma.customer.findMany.mockResolvedValueOnce([{ id: "customer-hsinchu", userId: null, lineUserId: "U-hsinchu-store" }]);
+    mockPrisma.customer.updateMany.mockResolvedValueOnce({ count: 1 });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({
+      destination: "D_hsinchu",
+      events: [{ type: "message", replyToken: "reply-token-phone", source: { type: "user", userId: "U-hsinchu-store" },
+        message: { type: "text", id: "message-resend-phone", text: "0912345678" }, timestamp: 1_721_234_567_890 }],
+    }));
+    expect(mockPrisma.customer.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.not.objectContaining({ lineLinkSource: expect.anything() }) }));
   });
 
   it("rejects invalid per-store signatures before handling events", async () => {

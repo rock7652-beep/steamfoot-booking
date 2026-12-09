@@ -1,3 +1,4 @@
+import { PUBLIC_STORE_CASES } from "@/lib/public-store-cases";
 import { marketingMetadata } from "@/lib/marketing-seo";
 import { StoreTestimonial } from "@/components/store-testimonial";
 import { MarketingNavigation } from "@/components/marketing-navigation";
@@ -9,36 +10,11 @@ import Image from "next/image";
 
 export const metadata: Metadata = {
   ...marketingMetadata("/cases"),
-  title: "真實店家案例｜蒸管家",
-  description: "來回確認時段、重複建檔與逐筆提醒，都是店長的時間成本。看看蒸管家如何接手預約、建檔與 LINE 通知。",
+  title: "蒸管家店家案例｜自助預約與 LINE 提醒",
+  description: "暖暖蒸足的線上體驗預約，以及暖沐蒸足的預約提醒與後台確認紀錄。查看實際使用情境與已標明的功能示意；LINE 入口及提醒需完成串接並依門市設定啟用。",
 };
 
-const cases = [
-  {
-    id: "nuanmu", label: "A", name: "暖沐蒸足", topic: "預約提醒",
-    title: "每一則手動提醒，都占用店長的時間。",
-    intro: "暖沐蒸足已啟用提醒規則，把例行通知交給系統安排，店長集中查看發送紀錄。",
-    costs: [
-      ["逐筆找出需要提醒的預約，再傳送訊息。", "依已啟用的提醒規則安排發送，減少逐筆操作。"],
-      ["詢問顧客是否會到，再整理回覆。", "顧客可在提醒中確認會到，後台同步顯示確認狀態。"],
-      ["顧客改期或取消後，再追蹤異動資訊。", "顧客透過預約流程完成改期或取消，系統通知店家。"],
-    ],
-    benefit: "少一些逐筆提醒與回覆整理，把注意力留給需要你服務的顧客。",
-    fit: "適合已有固定預約，需要安排顧客提醒的門市。",
-  },
-  {
-    id: "nuannuan", label: "B", name: "暖暖蒸足", topic: "體驗預約",
-    title: "一筆體驗預約，不必忙兩次。",
-    intro: "從確認時間、收集資料到建立預約，每次回覆與輸入都是成本。暖暖蒸足透過線上體驗預約，讓蒸管家接手這些重複工作。",
-    costs: [
-      ["顧客問體驗，店長來回提供時段、等待回覆，再確認時間。", "顧客線上查看可體驗時間，自己選好日期與時段。"],
-      ["收集姓名、電話後，再進系統建檔，排入當天的預約。", "顧客填寫必要資料並送出成功後，自動建檔、排入對應日期與時間，並以 LINE 通知店長體驗客資訊。"],
-      ["前一天逐筆提醒，再追蹤是否到店、改期或取消。", "體驗前一天依設定發送提醒；完成改期或取消會通知店家，確認會到則顯示在後台。"],
-    ],
-    benefit: "少一些來回確認，少一次重複輸入，少一份逐筆提醒的工作。",
-    fit: "適合常接到首次體驗詢問，希望減少溝通與建檔時間的門市。",
-  },
-];
+const cases = PUBLIC_STORE_CASES;
 
 export default async function StoreCasesPage({
   searchParams,
@@ -54,8 +30,8 @@ export default async function StoreCasesPage({
       <MarketingNavigation active="cases" />
       <main className="mx-auto max-w-5xl px-5 py-7 sm:px-8 sm:py-10">
         <p className="text-sm text-[#74603C]">真實店家案例</p>
-        <h1 className="mt-2 text-3xl font-semibold leading-snug sm:text-4xl">每一次來回確認，都是店長的時間。</h1>
-        <p className="mt-3 text-base leading-7 text-[#4C6259]">確認時段、重複建檔、到店提醒，讓蒸管家接手例行工作。</p>
+        <h1 className="mt-2 text-3xl font-semibold leading-snug sm:text-4xl">店家案例：自助預約與 LINE 提醒</h1>
+        <p className="mt-3 text-base leading-7 text-[#4C6259]">以暖暖蒸足的自助體驗預約、暖沐蒸足的預約提醒，了解店長如何核對名單與回覆。LINE 入口與提醒須完成串接，並依門市設定使用。</p>
         <nav aria-label="選擇店家案例" className="mt-5 grid grid-cols-2 gap-3">
           {cases.map((item) => (
             <Link key={item.id} href={"/cases?store=" + item.id} scroll={false}

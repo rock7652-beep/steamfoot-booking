@@ -11,8 +11,12 @@ describe("customer booking reschedule contract", () => {
     const trial = source("src/server/services/trial-booking-self-service.ts");
     const customer = source("src/server/actions/customer-booking-reschedule.ts");
     const trialPage = source("src/app/trial-booking/manage/trial-booking-manager.tsx");
-    expect(trial).toContain("12 * 60 * 60 * 1000");
-    expect(customer).toContain("12 * 60 * 60 * 1000");
+    // One steamfoot self-service rule (AI 全產業共用 Framework P2-1): trial, package, cancel and the AI share it.
+    const rule = source("src/lib/booking-constants.ts");
+    expect(rule).toContain("export const STEAM_CUSTOMER_SELF_SERVICE_HOURS = 12;");
+    expect(trial).toContain("STEAM_CUSTOMER_SELF_SERVICE_HOURS * 3_600_000");
+    expect(customer).toContain("STEAM_CUSTOMER_SELF_SERVICE_HOURS * 3_600_000");
+    expect(source("src/server/actions/booking.ts")).toContain("steamCustomerSelfServiceOpen(booking.bookingDate, booking.slotTime)");
     expect(trialPage).toContain("距離預約 12 小時內請直接聯絡門市");
     expect(trialPage).not.toContain("距離預約兩小時內");
   });
@@ -43,7 +47,8 @@ describe("customer booking reschedule contract", () => {
     expect(action).toContain("canonicalizeBookingSlotTime(row.slotTime)");
     expect(action).toContain("parseTaipeiDateTime(date, canonicalizeBookingSlotTime(slotTime))");
     expect(action).toContain("sameSlotTime(slotTime, current.slotTime)");
-    expect(action).toContain("revalidateBookings(booking.customerId)");
+    // Same invalidation as revalidateBookings in a Server Action; route-compatible for LINE.
+    expect(action).toContain("revalidateBookingMutation(booking.customerId)");
     expect(action).not.toContain('revalidatePath("/my-bookings")');
     expect(action).toContain('canReschedule: unavailableReason === null');
     expect(action).toContain('"inside_cutoff"');

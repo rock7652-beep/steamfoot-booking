@@ -13,6 +13,7 @@ export function operationsArea(value?: string): OperationsArea {
 }
 const AREA_FILTERS = {
   ledger: [["status","ledgerStatus"],["staff","ledgerStaff"],["kind","ledgerKind"],["transactionType","ledgerTransactionType"],["method","ledgerMethod"],["search","ledgerSearch"]],
+  income: [["teachingItem","incomeTeachingItem"]],
   cashbook: [["type","cashbookType"],["kind","cashbookKind"],["q","cashbookQ"]],
   monthly: [["teacherId","monthlyTeacherId"],["salaryData","monthlySalaryData"],["settlementTeacher","monthlySettlementTeacher"],["settlementCategory","monthlySettlementCategory"],["settlementPerson","monthlySettlementPerson"]],
 } as const;

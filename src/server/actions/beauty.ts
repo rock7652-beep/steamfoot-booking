@@ -66,6 +66,7 @@ import {
 import { resolveTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
 import { finalizeBeautyBookingLine } from "@/server/services/beauty-booking-line-finalization";
 import type { Prisma } from "../../../generated/beauty-client";
+import { ensurePlanReminderConfigRow } from "@/server/services/plan-reminder-config";
 async function result<T>(work: () => Promise<T>) {
   try {
     return { success: true as const, data: await work() };
@@ -95,6 +96,8 @@ export async function saveBeautyCatalog(
       await requirePermission("teacher.compensation.read");
       await requirePermission("teacher.compensation.manage");
     }
+    // Reminder config row must exist before the Store-locked transaction (see ensurePlanReminderConfigRow).
+    if (kind === "plan") await ensurePlanReminderConfigRow(prisma, a.storeId);
     return beautyTransaction(a, async (tx) => {
       const saved=await persistBeautyCatalog(tx,a,kind,input);
       if(kind==="service"&&!(typeof input==="object"&&input!==null&&"defaultRate" in input&&input.defaultRate!==undefined))return {...saved,record:{...saved.record as object,defaultRate:undefined}};

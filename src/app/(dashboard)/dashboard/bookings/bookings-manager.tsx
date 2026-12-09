@@ -288,7 +288,7 @@ function BookingsManagerContent({
         return { revision, snapshot };
       },
       apply: ({ revision, snapshot }) => {
-        if (revision !== noteRevision.current) return;
+        if (revision !== noteRevision.current) { void refreshRef.current?.(); return; }
         if(snapshot.customerLabels)seedLabels?.(snapshot.customerLabels);
         setMonthData(snapshot.monthData);
         setMonthSchedule(snapshot.monthSchedule);
@@ -312,6 +312,7 @@ function BookingsManagerContent({
     const timer = window.setInterval(resume, 60_000);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", resume);
+    document.addEventListener("focusout", resume);
     const created=()=>{monthNavigation?.invalidate();void controller.refresh(true);};
     window.addEventListener("booking:created",created);
     resume();
@@ -321,6 +322,7 @@ function BookingsManagerContent({
       window.clearInterval(timer);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
+      document.removeEventListener("focusout", resume);
       window.removeEventListener("booking:created",created);
     };
   // A new server-prop array must not restart polling or trigger another read.
@@ -906,7 +908,6 @@ function BookingsManagerContent({
             }}
             allBookings={dayBookings}
             batchResult={batchResult}
-            onCreated={()=>{void refreshRef.current?.();}}
             toolbar={<>
               {selectedDate && slotsErrors.has(selectedDate) && <span role="status" className="flex min-h-11 basis-full flex-wrap items-center gap-2 text-sm text-amber-800">
                 時段載入失敗，已保留預約名單。

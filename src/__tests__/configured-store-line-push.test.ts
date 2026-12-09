@@ -14,7 +14,7 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 it("blocks a valid token belonging to another official account before pushing", async () => {
   const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ displayName: "wrong", basicId: "@b", userId: "U" + "b".repeat(32) })));
   vi.stubGlobal("fetch", fetcher);
-  expect(await pushMessage("a", "recipient", [{ type: "text", text: "test" }])).toMatchObject({ success: false });
+  expect(await pushMessage("a", "recipient", [{ type: "text", text: "test" }])).toMatchObject({ success: false, deliveryAttempted: false });
   expect(fetcher).toHaveBeenCalledTimes(1);
   expect(String(fetcher.mock.calls[0][0])).toMatch(/\/info$/);
 });

@@ -30,7 +30,7 @@ export function calculateMusicTeacherFee(input: {
   if (rule.mode === "CLASS") return !due.length ? result(0) : Number.isSafeInteger(rule.value) ? result(rule.value) : result(null, "固定授課費須為整數");
   const details = due.map(s => {
     const freeTrial = s.bookingKind === "TRIAL" && input.trialMode === "FREE";
-    const base = freeTrial ? s.verifiedTrialFeeBase ?? input.trialBase ?? null : s.originalUnitPrice;
+    const base = freeTrial ? s.verifiedTrialFeeBase ?? s.trialFeeBase ?? input.trialBase ?? null : s.originalUnitPrice;
     // Integer arithmetic at the rounding boundary avoids 0.55-style binary float drift.
     const rational=!freeTrial?s.discountedBasis:undefined;
     const discountedAmount=rational&&Number.isSafeInteger(rational.total)&&rational.total>=0&&Number.isSafeInteger(rational.lessons)&&rational.lessons>0
@@ -38,7 +38,7 @@ export function calculateMusicTeacherFee(input: {
     const amount = rational?discountedAmount:base !== null && Number.isSafeInteger(base) && base >= 0
       ? Math.floor((base * Math.round(rule.value * 100) + 5000) / 10000) : null;
     return { id: s.id, name: s.customerName, base, amount,
-      reason: base === null ? "原單堂價待核對" : freeTrial ? "免費體驗計酬基數" : rational ? "折後單堂價" : s.status === "NO_SHOW" ? "曠課扣堂" : s.absenceKind === "GROUP_LEAVE_FORFEITED" ? "團班請假扣堂" : "原單堂價" };
+      reason: base === null ? "原單堂價待核對" : s.bookingKind === "TRIAL" && s.trialReceipt !== undefined ? `實收 $${s.trialReceipt}｜拆帳 $${base} × ${rule.value}%` : freeTrial ? "免費體驗計酬基數" : rational ? "折後單堂價" : s.status === "NO_SHOW" ? "曠課扣堂" : s.absenceKind === "GROUP_LEAVE_FORFEITED" ? "團班請假扣堂" : "原單堂價" };
   });
   if (details.some(d => d.amount === null)) return result(null, "學員原單堂價待核對", details);
   const total = details.reduce((sum, d) => sum + d.amount!, 0);

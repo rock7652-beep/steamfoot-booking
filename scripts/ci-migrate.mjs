@@ -1,3 +1,20 @@
+// LINE identity-source review: only the exact integration branch may build, as an isolated
+// Vercel Preview (checked by assertReviewedReleaseEnvironment, migrations skipped). Its schema
+// was applied to steamfoot-preview separately (2026-12-04, user authorized). Other refs stop.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].some(ref => typeof ref === "string" && ref.startsWith("claude/steamfoot-line-binding-ai-fix-7npsxm")) &&
+    !(process.env.VERCEL === "1" && process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "claude/steamfoot-line-binding-ai-fix-7npsxm")) {
+  throw Error("LINE identity-source review cannot deploy or access hosted databases");
+}
+// P0 review remains local/CI until its exact migration and release are approved.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("fix/brand-ai-p0-quality")) {
+  throw Error("Brand AI P0 review cannot deploy or access databases");
+}
+// Communication-framework review is local/CI only until a release is approved.
+if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].includes("feat/ai-customer-service-framework")) {
+  throw Error("AI customer service review branch cannot deploy or access databases");
+}
+// V2 is local/CI review only; no hosted writes or deployments authorized.
+if ([process.env.VERCEL_GIT_COMMIT_REF,process.env.WORKERS_CI_BRANCH,process.env.CF_PAGES_BRANCH].includes("feat/brand-line-ai-v2")) throw Error("Brand AI V2 review branch cannot deploy or access databases");
 // Fee-list release review uses an isolated local UI preview only.
 // Stop connected build providers before any database work on this branch.
 if ([process.env.VERCEL_GIT_COMMIT_REF, process.env.WORKERS_CI_BRANCH, process.env.CF_PAGES_BRANCH].some(ref=>["feat/course-fee-groups-20261111","feat/course-multi-subject-fees-20261111","fix/course-review-image-build-inputs-20261111"].includes(ref))) {

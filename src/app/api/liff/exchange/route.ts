@@ -24,6 +24,11 @@ import { resolveStoreBySlug } from "@/lib/store-resolver";
 
 import { z } from "zod";
 import { signIn } from "@/lib/auth";
+import { resolveStoreProviderLogin } from "@/lib/liff/central-member-config";
+import { linkStoreProviderLogin, shouldOfferProviderBridge, storeProviderAccountScope } from "@/server/services/store-provider-login-link";
+import { isCrossSiteRequest, isSameOriginRequest, readRequestCookie } from "@/lib/request-origin";
+import { isFreshLineLogin, issueProviderBridgePending, providerBridgeCookie, providerBridgeCookieNames,
+  providerBridgeUrl, readProviderBridgeProof } from "@/server/services/store-provider-bridge";
 import { LineIdentityReviewError } from "@/server/services/line-identity-review";
 import { createLiffReviewDiagnostic } from "@/server/services/liff-review-diagnostic";
 import { canOnboardCentralLineAccountToCourse } from "@/server/services/course-line-onboarding";
@@ -31,6 +36,7 @@ import { canOnboardVerifiedBeautyMember } from "@/server/services/beauty-line-on
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
+import { completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
 import {
   LiffIdTokenError,
   verifyLiffIdToken,
@@ -57,6 +63,8 @@ type ResponseBody =
       storeSlug: string;
       lineUserId: string;
       displayName: string | null;
+      /** Store-Provider login: open the store's central LIFF once to prove the member. */
+      providerBridgeUrl?: string;
     }
   | {
       status: "error";
@@ -71,6 +79,7 @@ type ResponseBody =
         | "VERIFY_NETWORK"
         | "SESSION_MINT_FAILED"
         | "IDENTITY_REVIEW_REQUIRED"
+        | "INVALID_ORIGIN"
         | "INTERNAL";
       message: string;
       referenceId?: string;
@@ -83,13 +92,20 @@ function json(body: ResponseBody, status: number): Response {
 export async function POST(req: Request): Promise<Response> {
   const timing = new OperationTiming("liff.exchange");
   try {
-    const response = await exchange(req, timing);
+    const cookiesOut: string[] = [];
+    const response = await exchange(req, timing, cookiesOut);
+    for (const cookie of cookiesOut) response.headers.append("Set-Cookie", cookie);
     response.headers.set("Server-Timing", timing.serverTiming());
     return response;
   } finally { timing.finish(); }
 }
 
-async function exchange(req: Request, timing: OperationTiming): Promise<Response> {
+async function exchange(req: Request, timing: OperationTiming, cookiesOut: string[]): Promise<Response> {
+  // ── 0. Only the LIFF page itself may start a session (no cross-site login) ──
+  if (isCrossSiteRequest(req) || !req.headers.get("content-type")?.toLowerCase().startsWith("application/json")) {
+    return json({ status: "error", code: "INVALID_ORIGIN", message: "invalid request" }, 403);
+  }
+
   // ── 1. Parse + validate body ──
   let parsed: z.infer<typeof BodySchema>;
   try {
@@ -172,17 +188,52 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
 
   // ── 5. Customer lookup ──
   let customer;
+  let bridgeUrl: string | undefined;
+  const bridge = () => (bridgeUrl ? { providerBridgeUrl: bridgeUrl } : {});
   try {
     customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
+    // Store-Provider login (new LINE id for an existing member): joined once to the
+    // member whose central LINE login this same LINE app freshly proved for this id.
+    const providerLogin = resolveStoreProviderLogin(store.slug);
+    if (!customer && providerLogin && verified.channelId === providerLogin.channelId && isSameOriginRequest(req)) {
+      const names = providerBridgeCookieNames();
+      const proofValue = readRequestCookie(req, names.proof);
+      if (proofValue) cookiesOut.push(providerBridgeCookie.clearProof()); // single use
+      const proof = readProviderBridgeProof(proofValue, store.id);
+      // A fresh store login of the same LINE id. It is normally the token issued when this visit opened
+      // (before the proof): LINE on iPhone reuses it on the return (isolated acceptance trace 2026-12-05).
+      const freshForProof = !!proof && isFreshLineLogin(verified);
+      if (proof && !freshForProof) {
+        console.warn("[liff/exchange] store-Provider proof with a stale ID token", { storeSlug: store.slug,
+          tokenAgeSeconds: Math.floor(Date.now() / 1000) - verified.issuedAt, issuedBeforeProofSeconds: proof.issuedAt - verified.issuedAt });
+      }
+      if (proof && proof.providerSub === verified.lineUserId && freshForProof) {
+        if (await linkStoreProviderLogin({ storeId: store.id, lineUserId: verified.lineUserId,
+          channelId: verified.channelId, providerId: providerLogin.providerId, proofUserId: proof.userId }) === "linked") {
+          customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
+        }
+      } else if (!proof && isFreshLineLogin(verified) && !readRequestCookie(req, names.attempt) &&
+          await shouldOfferProviderBridge(store.id, verified.lineUserId)) {
+        const pending = issueProviderBridgePending({ storeId: store.id, providerSub: verified.lineUserId });
+        bridgeUrl = pending ? providerBridgeUrl(store.slug) ?? undefined : undefined;
+        if (bridgeUrl && pending) cookiesOut.push(providerBridgeCookie.pending(pending), providerBridgeCookie.attempt());
+      }
+    }
     if (!customer && !context.config && context.identityProvider === "line" &&
         await getStoreIndustryModule(store.id) === "steamfoot") {
-      const activation = await activateVerifiedNotificationMember({ storeId: store.id, lineUserId: verified.lineUserId });
+      const activation = await activateVerifiedNotificationMember({ storeId: store.id, lineUserId: verified.lineUserId,
+        accountScope: storeProviderAccountScope(store.slug, verified.channelId) });
       if (activation === "unavailable") throw new Error("FIRST_LOGIN_ACTIVATION_UNAVAILABLE");
       if (activation === "activated") {
         // Re-resolve the committed ownership before Credentials verifies the
         // token again. Activation alone never counts as a created session.
         customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
         if (!customer) throw new Error("FIRST_LOGIN_OWNERSHIP_UNAVAILABLE");
+      } else if (await completeApprovedLiffLoginRecovery(store.id, verified.lineUserId, verified.channelId,
+          storeProviderAccountScope(store.slug, verified.channelId))) {
+        // An approved request for this exact Login subject completes without
+        // asking the member to fill the form again.
+        customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId, { explainFailure: true, identityProvider: context.identityProvider }));
       }
     }
   } catch (error) {
@@ -192,20 +243,20 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
         // collect a staff-reviewed recovery request for the verified subject.
         try {
           const industry = await getStoreIndustryModule(store.id);
-          if (!context.config && industry === "steamfoot") return json({ status: "need_onboarding", storeSlug: store.slug,
+          if (!context.config && industry === "steamfoot") return json({ ...bridge(), status: "need_onboarding", storeSlug: store.slug,
             lineUserId: verified.lineUserId, displayName: verified.displayName ?? null }, 200);
           if (industry === "course" && await canOnboardCentralLineAccountToCourse({
             storeId: store.id, lineUserId: verified.lineUserId,
             identityProvider: context.identityProvider,
           })) {
-            return json({ status: "need_onboarding", storeSlug: store.slug,
+            return json({ ...bridge(), status: "need_onboarding", storeSlug: store.slug,
               lineUserId: verified.lineUserId,
               displayName: verified.displayName ?? null }, 200);
           }
           if (industry === "beauty" && context.config && await canOnboardVerifiedBeautyMember({
             storeId: store.id, lineUserId: verified.lineUserId,
             identityProvider: context.identityProvider,
-          })) return json({ status: "need_onboarding", storeSlug: store.slug,
+          })) return json({ ...bridge(), status: "need_onboarding", storeSlug: store.slug,
             lineUserId: verified.lineUserId, displayName: verified.displayName ?? null }, 200);
         } catch {
           // A lookup outage must not turn a real membership conflict into onboarding.
@@ -244,6 +295,7 @@ async function exchange(req: Request, timing: OperationTiming): Promise<Response
     });
     return json(
       {
+        ...bridge(),
         status: "need_onboarding",
         storeSlug: store.slug,
         lineUserId: verified.lineUserId,

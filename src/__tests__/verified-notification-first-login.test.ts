@@ -12,7 +12,7 @@ const transaction = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/db", () => ({ prisma: { $transaction: transaction } }));
 import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
 const input = { storeId: "store-a", lineUserId: "U-verified" };
-const customer = { id: "original-customer", name: "顧客原名", phone: "0912345678", userId: null, identityLinks: [] };
+const customer = { id: "original-customer", name: "顧客原名", phone: "0912345678", userId: null, lineLinkSource: "TRIAL", identityLinks: [] };
 beforeEach(() => {
   vi.resetAllMocks();
   transaction.mockImplementation(async callback => callback(tx));
@@ -27,6 +27,15 @@ beforeEach(() => {
   tx.user.create.mockResolvedValue({ id: "new-user" });
 });
 describe("first member login using the verified notification identity", () => {
+  it.each(["PHONE", "CHAT", null])("a %s-sourced recipient is not ownership proof and goes to store review", async source => {
+    tx.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource: source }]);
+    expect(await activateVerifiedNotificationMember(input)).toBe("review");
+    expect(tx.user.create).not.toHaveBeenCalled(); expect(tx.account.create).not.toHaveBeenCalled();
+  });
+  it.each(["CODE", "TRIAL", "STAFF", "LOGIN"])("a %s-sourced recipient remains ownership proof", async source => {
+    tx.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource: source }]);
+    expect(await activateVerifiedNotificationMember(input)).toBe("activated");
+  });
   it("atomically activates the original trial record using no browser name or phone", async () => {
     expect(await activateVerifiedNotificationMember(input)).toBe("activated");
     expect(transaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "Serializable" });

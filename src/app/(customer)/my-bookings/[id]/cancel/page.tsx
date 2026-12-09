@@ -1,6 +1,7 @@
 import { getCurrentUser } from "@/lib/session";
 import { cancelBooking } from "@/server/actions/booking";
 import { prisma } from "@/lib/db";
+import { steamCustomerSelfServiceOpen } from "@/lib/booking-constants";
 import { redirect, notFound } from "next/navigation";
 import { AppLink as Link } from "@/components/app-link";
 import { getStoreContext } from "@/lib/store-context";
@@ -13,19 +14,8 @@ interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-/**
- * 組合 bookingDate + slotTime 為完整 Date（台灣時間）
- */
-function getBookingDateTime(bookingDate: Date, slotTime: string): Date {
-  const dateStr = bookingDate.toISOString().slice(0, 10);
-  const [hours, minutes] = slotTime.split(":").map(Number);
-  return new Date(`${dateStr}T${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:00+08:00`);
-}
-
-function canCustomerCancelBooking(bookingDate: Date, slotTime: string): boolean {
-  const bookingDateTime = getBookingDateTime(bookingDate, slotTime);
-  return (bookingDateTime.getTime() - Date.now()) / (1000 * 60 * 60) >= 12;
-}
+/** The one steamfoot self-service rule, shared with cancelBooking, LIFF and the AI. */
+const canCustomerCancelBooking = (bookingDate: Date, slotTime: string) => steamCustomerSelfServiceOpen(bookingDate, slotTime);
 
 export default async function CancelBookingPage({ params }: PageProps) {
   const { id } = await params;

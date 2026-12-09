@@ -13,16 +13,95 @@ on:
       - reopened
       - ready_for_review
   workflow_dispatch:
+    inputs:
+      ai_quality:
+        description: Run the reviewed AI quality workflow instead of normal CI
+        type: boolean
+        default: false
+      quality_mode:
+        description: preflight has no Environment, secrets, model calls or deployments
+        type: choice
+        options: [preflight, initialize, evaluate, release]
+        default: preflight
+      campaign:
+        description: Reviewed campaign ID; blank uses the active campaign
+        type: string
+        required: false
+      review_public_key:
+        description: Optional public recipient for encrypted private quality review
+        type: string
+        required: false
+      release_model:
+        description: Release evaluation model (quality_mode=release only)
+        type: choice
+        options: [gpt-6-luna, gpt-5.4-mini, gpt-6.2-sol]
+        default: gpt-6-luna
+      release_reasoning:
+        description: Release evaluation reasoning effort (blank uses the product default)
+        type: string
+        required: false
+      release_max_usd:
+        description: Release evaluation cost ceiling in US$ (enforced before every call)
+        type: string
+        default: '0.15'
+      store_full_only:
+        description: Run only the store AI full-slot case in release mode
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.workflow }}-${{ inputs.ai_quality && 'ai-quality-dispatch' || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ inputs.ai_quality != true }}
 
 jobs:
+  ai-quality-admission:
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode != 'release' && github.repository == 'rock7652-beep/steamfoot-booking'
+    name: AI quality read-only admission
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # checkout's persist=false cleanup fails on pre-existing malformed gitlinks.
+          # Clear its temporary read token immediately, before any other script.
+          persist-credentials: true
+      - name: Remove temporary checkout authentication
+        run: node scripts/qa/brand-ai-quality/checkout-auth.mjs
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm ci --ignore-scripts --no-audit
+      - name: Existing environment metadata only
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api repos/rock7652-beep/steamfoot-booking/environments/steamfoot-ai-quality --jq '{name,deployment_branch_policy}'
+      - name: Verify reviewed source protection and campaign
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRAND_AI_ENABLED: '0'
+          AI_QUALITY_CAMPAIGN: ${{ inputs.campaign }}
+        run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/shared-runner.ts inspect
+
+  ai-quality:
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode != 'preflight' && inputs.quality_mode != 'release'
+    needs: ai-quality-admission
+    uses: ./.github/workflows/ai-quality.yml
+    # Environment-only secrets must still be passed by name across workflow_call.
+    # The called job's protected Environment supplies their values after approval.
+    secrets:
+      AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
+      AI_QUALITY_STATE_KEY: ${{ secrets.AI_QUALITY_STATE_KEY }}
+    with:
+      mode: ${{ inputs.quality_mode }}
+      campaign: ${{ inputs.campaign }}
+      review_public_key: ${{ inputs.review_public_key }}
+
   changed-lint:
+    if: inputs.ai_quality != true
     name: Changed-file ESLint
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -69,10 +148,12 @@ jobs:
           npx eslint "${files[@]}"
 
   targeted-tests:
+    if: inputs.ai_quality != true
     name: Targeted tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
+      BRAND_AI_PG_TESTS: "1"
       NODE_ENV: test
       DIGITAL_BUTLER_ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
     steps:
@@ -94,7 +175,9 @@ jobs:
       - name: Run targeted tests
         shell: bash
         run: |
+          docker pull postgres:17.6-alpine
           mapfile -t tests < <(find src -type f \( -name '*digital-butler*.test.ts' -o -name '*digital-butler*.test.tsx' \) | sort)
+          tests+=(src/__tests__/brand-ai-quota.pg.test.ts src/__tests__/brand-ai-v2.pg.test.ts src/__tests__/brand-ai-control.pg.test.ts)
           tests+=(src/__tests__/internal-catalog-name.pg.test.ts src/__tests__/internal-trial-plan-preservation.test.ts src/__tests__/music-subject-rule.test.ts src/__tests__/sports-fee-compensation.test.ts)
           tests+=(src/__tests__/music-subject-save-receipt.test.ts src/__tests__/music-subject-save-route.test.ts src/__tests__/music-subject-immediate-client.test.ts src/__tests__/music-subject-audit.test.ts)
           tests+=(src/__tests__/beauty-native-service-access.test.ts src/__tests__/steam-plan-save.test.ts)
@@ -149,7 +232,24 @@ jobs:
           printf 'Testing %s\n' "${tests[@]}"
           npx vitest run "${tests[@]}"
 
+      - name: Trial checkout void regression (isolated PostgreSQL engine)
+        run: >-
+          npx vitest run --config vitest.pg.config.ts
+          src/__tests__/booking-participant-payment-postgres.test.ts
+          src/__tests__/transaction-store-consistency-actions.test.ts
+          src/__tests__/trial-correct-collection.test.ts
+          src/__tests__/trial-collect-payment.test.ts
+          src/__tests__/course-trial-void-restore.test.ts
+          src/__tests__/course-trial-actions.test.ts
+          src/__tests__/music-opening-makeup-payment-guards.test.ts
+          src/__tests__/beauty-transaction-correction.test.ts
+          src/__tests__/beauty-native-transactions.test.ts
+          src/__tests__/beauty-trial-void-entry.test.ts
+          src/__tests__/beauty-roster-attendance.test.ts
+          src/__tests__/beauty-transactions.test.ts
+
   typecheck:
+    if: inputs.ai_quality != true
     name: Typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -175,6 +275,7 @@ jobs:
         run: npx tsc --noEmit
 
   full-vitest-baseline:
+    if: inputs.ai_quality != true
     name: Full Vitest baseline
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -199,3 +300,107 @@ jobs:
 
       - name: Run full Vitest baseline
         run: npx vitest run
+
+  ai-release-eval:
+    # One-shot 35-case release evaluation of this commit (per-run call cap,
+    # encrypted review). Protected Environment approval still applies.
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode == 'release' && github.repository == 'rock7652-beep/steamfoot-booking'
+    uses: ./.github/workflows/ai-release-eval.yml
+    with:
+      review_public_key: ${{ inputs.review_public_key }}
+      model: ${{ inputs.release_model }}
+      reasoning: ${{ inputs.release_reasoning }}
+      max_usd: ${{ inputs.release_max_usd }}
+      store_full_only: ${{ inputs.store_full_only }}
+    secrets:
+      AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
+
+  store-ai-work-postgres:
+    # Isolated acceptance of the store AI work flow on a disposable full-schema database.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.6
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable-test-only
+          POSTGRES_DB: store_ai_work_test
+        ports: [5432:5432]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d store_ai_work_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    env:
+      DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+      DIRECT_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+      STORE_AI_WORK_PG_TESTS: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Create schema in disposable database
+        run: npx prisma db push --skip-generate
+      - name: Store AI work flow and official LINE on PostgreSQL
+        run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/digital-butler-keyword-switch.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts
+      - name: Course operations with one pooled connection (connection_limit=1)
+        env:
+          PLAN_REMINDER_POOL_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+          PLAN_REMINDER_LOCK_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+          COURSE_TRIAL_TEACHER_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+        run: npx vitest run --config vitest.pg.config.ts --no-file-parallelism src/__tests__/course-plan-reminder-pool.pg.test.ts src/__tests__/plan-reminder-store-lock.pg.test.ts src/__tests__/course-trial-teacher-qualification.pg.test.ts
+      - name: Plan makeup projections with one pooled connection
+        env:
+          STEAM_MAKEUP_DISPLAY_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/postgres
+          PLAN_GRID_MAKEUP_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/postgres
+        run: npx vitest run src/__tests__/steam-makeup-display.pg.test.ts src/__tests__/plan-grid-makeup-pool.pg.test.ts --reporter=default --reporter=json --outputFile=plan-makeup-pg-results.json
+      - name: Require all four plan makeup database cases without skips
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs";
+            const r = JSON.parse(readFileSync("plan-makeup-pg-results.json", "utf8"));
+            if (!r.success || r.numPassedTests !== 4 || r.numPendingTests !== 0)
+              throw new Error("All four plan makeup PostgreSQL cases must pass without skips");
+          '
+
+  automated-qa:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    uses: ./.github/workflows/qa-framework.yml
+
+  required-ci:
+    name: Required CI and QA
+    if: always() && github.event_name == 'pull_request' && github.base_ref == 'main'
+    needs:
+      - changed-lint
+      - targeted-tests
+      - typecheck
+      - full-vitest-baseline
+      - store-ai-work-postgres
+      - automated-qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every required upstream result
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+
+          expected = {
+              "changed-lint", "targeted-tests", "typecheck",
+              "full-vitest-baseline", "store-ai-work-postgres", "automated-qa",
+          }
+          results = json.loads(os.environ["RESULTS"])
+          failed = [name for name in sorted(expected)
+                    if results.get(name, {}).get("result") != "success"]
+          if failed:
+              raise SystemExit("Required checks did not succeed: " + ", ".join(failed))
+          PYTHON

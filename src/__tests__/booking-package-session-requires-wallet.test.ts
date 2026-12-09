@@ -149,6 +149,8 @@ vi.mock("@/lib/date-utils", () => ({
 }));
 vi.mock("@/lib/booking-constants", () => ({
   PENDING_STATUSES: ["PENDING", "CONFIRMED"] as const,
+  STEAM_CUSTOMER_SELF_SERVICE_HOURS: 12,
+  steamCustomerSelfServiceOpen: () => true,
   getBookingDateTime: (d: Date, t: string) => {
     const [h, m] = t.split(":").map(Number);
     const dd = new Date(d);
@@ -224,6 +226,8 @@ function setupBusinessHours() {
       booking: {
         aggregate: mockBookingAggregate,
         findFirst: mockBookingFindFirst,
+        // Cancel re-reads the locked row before changing it.
+        findUnique: vi.fn(async () => ({ bookingStatus: "PENDING" })),
         create: mockBookingCreate,
         update: mockBookingUpdate,
         updateMany: (...a: unknown[]) => mockTxBookingUpdateMany(...a),

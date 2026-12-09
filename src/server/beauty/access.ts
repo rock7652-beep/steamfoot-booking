@@ -7,6 +7,7 @@ import { beautyPrisma } from "@/lib/beauty-db";
 import { AppError } from "@/lib/errors";
 import { requirePermission, type PermissionCode } from "@/lib/permissions";
 import { requireSession } from "@/lib/session";
+import { verifiedChannelCustomer } from "@/lib/verified-channel-customer";
 import { resolveWriteStoreId, getActiveStoreForRead } from "@/lib/store";
 import { assertStoreSubscriptionWritable } from "@/lib/subscription-guard";
 import { requireStoreFeature } from "@/lib/feature-gate";
@@ -84,7 +85,10 @@ export async function beautyManager(
  });
 }
 export async function beautyMember(write = false): Promise<BeautyActor> {
-  const [user,ctx]=await Promise.all([requireSession(),getStoreContext()]);
+  // A server-verified channel member (the store AI on the store's own official LINE, P4-2) acts for the store that
+  // verified them, never a cookie's store; every check below still applies to that member and store.
+  const channel=verifiedChannelCustomer();
+  const [user,ctx]=await Promise.all([requireSession(),channel?{storeId:channel.storeId,storeSlug:channel.storeSlug}:getStoreContext()]);
   if (!ctx) throw new AppError("FORBIDDEN", "請從店家入口登入");
   const [verifiedStore,active,linked]=await Promise.all([
     requireBeauty(ctx.storeId,write),

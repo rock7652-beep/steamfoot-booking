@@ -1,3 +1,4 @@
+import { customerResumePath, isCustomerPortalPath } from "@/lib/customer-resume-path";
 import {assertSubscriptionReferralQa,referralQaRoute} from "../scripts/subscription-referral-qa-scope.mjs";
 import { courseAgreementPublicBoundary } from '@/lib/course-agreement-public-boundary';
 import {digitalManagerCronPreviewPathAllowed} from "../scripts/digital-manager-cron-preview-scope.mjs";
@@ -256,8 +257,10 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
     // ── 分店 admin routes (/s/[slug]/admin/*) ──
     if (subPath.startsWith("/admin")) {
       if (!isLoggedIn) {
-        // 保留 storeSlug，讓 /hq/login 登入後導向該店後台
-        return NextResponse.redirect(new URL(`/hq/login?store=${storeSlug}`, req.url));
+        // 保留 storeSlug，讓 /hq/login 登入後導向該店後台；LINE 日報「查看待辦」只帶固定意圖，不帶任意返回網址。
+        const login = new URL(`/hq/login?store=${storeSlug}`, req.url);
+        if (req.nextUrl.searchParams.get("notices") === "open") login.searchParams.set("intent", "notices");
+        return NextResponse.redirect(login);
       }
       if (role === "CUSTOMER") {
         return NextResponse.redirect(new URL(`/s/${storeSlug}/book`, req.url));
@@ -278,27 +281,16 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
     }
 
     // ── 分店 customer routes ──
-    const customerPrefixes = [
-      "/beauty",
-      "/book",
-      "/my-bookings",
-      "/my-plans",
-      "/my-points",
-      "/my-referrals",
-      "/my-growth",
-      "/health",
-      "/profile",
-      "/member-stores",
-      "/member-link",
-    ];
-    const isCustomerRoute = customerPrefixes.some(
-      (p) => subPath === p || subPath.startsWith(p + "/")
-    );
+    const isCustomerRoute = isCustomerPortalPath(subPath);
 
     if (isCustomerRoute) {
       if (!isLoggedIn) {
         const login=new URL(`/s/${storeSlug}/`,req.url);
         if(subPath==='/beauty'&&req.nextUrl.searchParams.get('view')==='book')login.searchParams.set('next','beauty-book');
+        if (req.method === "GET") {
+          const target = customerResumePath(req.nextUrl.pathname + req.nextUrl.search, storeSlug, "web");
+          if (target && target !== `/s/${storeSlug}/book`) login.searchParams.set("returnTo", target);
+        }
         return NextResponse.redirect(login);
       }
       if (role && isStaffRole(role)) {
@@ -306,6 +298,10 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
           return NextResponse.redirect(new URL("/hq/dashboard", req.url));
         }
         return NextResponse.redirect(new URL(`/s/${storeSlug}/admin/dashboard`, req.url));
+      }
+      if (req.method === "GET" && role === "CUSTOMER" && subPath === "/book") {
+        const target = customerResumePath(req.nextUrl.searchParams.get("returnTo"), storeSlug, "web");
+        if (target) return NextResponse.redirect(new URL(target, req.url));
       }
       // 不再做 session.storeSlug vs URL slug 的 mismatch redirect —
       // 舊邏輯 `if (userSlug && userSlug !== storeSlug)` 會把任何與 session 不符的
@@ -340,7 +336,8 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
         if (role === "CUSTOMER") {
           // 使用 URL slug 而非 session's userSlug（含 zhubei fallback）:
           // 無效 URL slug 會被 customer layout gate（PR3）擋下，不會靜默改站。
-          return NextResponse.redirect(new URL(`/s/${storeSlug}/book`, req.url));
+          const target = customerResumePath(req.nextUrl.searchParams.get("returnTo"), storeSlug, "web");
+          return NextResponse.redirect(new URL(target ?? `/s/${storeSlug}/book`, req.url));
         }
         if (role === "ADMIN") {
           return NextResponse.redirect(new URL("/hq/dashboard", req.url));

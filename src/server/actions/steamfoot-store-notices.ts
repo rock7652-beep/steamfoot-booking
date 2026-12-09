@@ -1,5 +1,6 @@
 "use server";
 import {readReceivableNoticeState} from '@/server/services/store-receivable-notices';
+import {readCustomerRequestNoticeState} from '@/server/services/store-customer-request-notices';
 import {noticeWindow} from "@/lib/store-notice-lifecycle";
 import {z} from "zod";
 import {prisma} from "@/lib/db";
@@ -8,8 +9,10 @@ import {getActiveStoreForRead,resolveWriteStoreId} from "@/lib/store";
 import {getStoreIndustryModule} from "@/lib/industry-module-server";
 import {AppError,handleActionError} from "@/lib/errors";
 import {recordOperationAudit} from "@/server/services/operation-audit";
-import type {StoreNoticeItem,StoreNoticeLoadResult,StoreNoticeMarkResult} from "@/lib/store-notices";
+import type {StoreNoticeItem,StoreNoticeLoadResult,StoreNoticeMarkResult,StoreNoticeRequestStatusResult} from "@/lib/store-notices";
 import {noticeReadStep,withNoticeDiagnostics} from '@/server/services/notice-read-timing';
+import {describeCustomerRequests} from "@/server/services/store-customer-request-items";
+import {CUSTOMER_REQUEST_NOTICE_PATTERNS,changeCustomerRequestStatus,classifyDigitalNotices,customerRequestStatusInput,markAllDigitalManagerNotices,markDigitalManagerNotice,mergeNoticePage,moduleNoticePatterns,noticeTotals,pinnedRequests,readCustomerRequestNotices} from "@/server/services/store-notice-center";
 const id=z.string().min(1).max(100);
 async function scope(storeId:string,permission:"booking.read"|"booking.update"|"business_hours.manage") {
  const user=permission==="booking.read"?await requirePermission(permission):await requireWritablePermission(permission);
@@ -17,6 +20,31 @@ async function scope(storeId:string,permission:"booking.read"|"booking.update"|"
  if(current!==storeId)throw new AppError("CONFLICT","門市已切換，請重新整理");
  if(await getStoreIndustryModule(storeId)!=="steamfoot")throw new AppError("FORBIDDEN","此通知僅適用蒸足模組");
  return user;
+}
+/** Requests the store AI handed to the manager point at a booking: show the customer and the
+ * request (kept in the audit log), so the item is useful even if its LINE notice was not delivered. */
+/** Without an audit entry (e.g. a LINE member with no login account), the request's own identity still says what it is. */
+function aiRequestFromKey(key:string){
+ const late=/^ai-late:[^:]+:(\d+)/.exec(key);if(late)return `顧客告知約晚到 ${late[1]} 分鐘，請門市安排`;
+ if(key.startsWith('ai-late:'))return '顧客告知會晚到，請門市安排';
+ const people=/^ai-people-request:[^:]+:(\d+)-(\d+)/.exec(key);if(people)return `顧客希望人數由 ${people[1]} 位改為 ${people[2]} 位，請店長決定`;
+ if(key.startsWith('ai-booking:'))return '顧客表示臨時無法前來，請店長決定';
+ return '顧客提出預約調整需求，詳情請查看與顧客的對話';
+}
+async function describeAiManagerRequests(storeId:string,rows:Array<{kind:string;targetId?:string|null;customerName:string}>){
+ const ai=rows.filter(n=>n.kind==='SUPPORT'&&n.targetId&&n.customerName.startsWith('eventKey:'));
+ if(!ai.length)return;
+ const ids=[...new Set(ai.map(n=>n.targetId!))];
+ const [bookings,audits]=await Promise.all([
+  prisma.booking.findMany({where:{storeId,id:{in:ids}},select:{id:true,customer:{select:{name:true}}}}),
+  prisma.auditLog.findMany({where:{storeId,targetType:'Booking',targetId:{in:ids},action:'AUTO_AI_MANAGER_REQUEST'},orderBy:{createdAt:'desc'},select:{targetId:true,summary:true,afterJson:true}}),
+ ]);
+ const names=new Map(bookings.map(b=>[b.id,b.customer.name]));
+ for(const n of ai){
+  const key=n.customerName.slice(9);
+  const summary=audits.find(a=>a.targetId===n.targetId&&(a.afterJson as {eventKey?:string}|null)?.eventKey===key)?.summary??aiRequestFromKey(key);
+  n.customerName=`${names.get(n.targetId!)??'顧客'}${summary?`｜${summary.slice(0,120)}`:''}`;
+ }
 }
 export async function loadSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadResult> {
  return withNoticeDiagnostics(()=>readSteamfootStoreNotices(input));
@@ -26,26 +54,38 @@ async function readSteamfootStoreNotices(input:unknown):Promise<StoreNoticeLoadR
   const d=z.object({storeId:id,handled:z.boolean(),summaryOnly:z.boolean().default(false),offset:z.number().int().min(0).max(100000).default(0)}).parse(input);const window=noticeWindow(d.handled);
   const user=await noticeReadStep('access',()=>scope(d.storeId,"booking.read"));
   const receivables=await readReceivableNoticeState(prisma,d.storeId,'steamfoot',window.now),receivableIds=[...receivables.keys()].map(id=>id.slice(8));
+  const requests=await readCustomerRequestNoticeState(d.storeId,window.retainedAfter,window.now),events=moduleNoticePatterns('steamfoot');
+  const countQuery=()=>prisma.$queryRaw<Array<{count:number;latest:Date|null}>>`SELECT count(*)::int AS count,max("publishedAt") AS latest FROM (SELECT "publishedAt" FROM public."SteamfootStoreNotice" WHERE "storeId"=${d.storeId} AND kind NOT IN ('COMPLETE','NO_SHOW','RESTORE') AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now} UNION ALL SELECT "publishedAt" FROM public."DigitalManagerNotice" WHERE "storeId"=${d.storeId} AND "handledAt" IS NULL AND ("eventType"<>'OUTSTANDING_PAYMENT' OR id=ANY(${receivableIds}::text[])) AND ("eventType"||':'||"eventKey") LIKE ANY(${events}::text[]) AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now}) AS pending`;
   if(d.summaryOnly){
-   const totals=await noticeReadStep('count_query',()=>prisma.$queryRaw<Array<{count:number;latest:Date|null}>>`SELECT count(*)::int AS count,max("publishedAt") AS latest FROM (SELECT "publishedAt" FROM public."SteamfootStoreNotice" WHERE "storeId"=${d.storeId} AND kind NOT IN ('COMPLETE','NO_SHOW','RESTORE') AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now} UNION ALL SELECT "publishedAt" FROM public."DigitalManagerNotice" WHERE "storeId"=${d.storeId} AND "handledAt" IS NULL AND ("eventType"<>'OUTSTANDING_PAYMENT' OR id=ANY(${receivableIds}::text[])) AND ("eventType" IN ('OUTSTANDING_PAYMENT','DIGITAL_BUTLER_LEAD_CREATED','HUMAN_SUPPORT_REQUESTED','HUMAN_SUPPORT_FINAL_REMINDER','VIP_INTEREST','INCOMPLETE_SERVICE_REMINDER','DAILY_ACTION_DIGEST') OR ("eventType"='TRANSFER_PENDING_CONFIRMATION' AND "eventKey" LIKE 'pending-payment:%')) AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now}) AS pending`);
-   return {success:true,storeId:d.storeId,enabled:true,items:[],count:totals[0]?.count??0,latestAt:totals[0]?.latest?.toISOString()??null,canHandle:false,more:false};
+   const totals=noticeTotals((await noticeReadStep('count_query',countQuery))[0],requests);
+   return {success:true,storeId:d.storeId,enabled:true,items:[],...totals,canHandle:false,more:false};
   }
   const child=user.role!=="ADMIN"&&user.storeId!==d.storeId;
-  type Row=Omit<StoreNoticeItem,"startsAt"|"previousStartsAt"|"handledAt"|"createdAt"|"updatedAt">&{startsAt:Date;previousStartsAt:Date|null;handledAt:Date|null;createdAt:Date;updatedAt:Date;publishedAt?:Date};
-  const [rows,totals,canHandle,canPayment,canCustomers,canReceivableRead]=await Promise.all([
+  type Row=Omit<StoreNoticeItem,"startsAt"|"previousStartsAt"|"handledAt"|"createdAt"|"updatedAt">&{startsAt:Date;previousStartsAt:Date|null;handledAt:Date|null;createdAt:Date;updatedAt:Date;publishedAt?:Date;eventType?:string|null;eventKey?:string|null};
+  const [moduleRows,counts,canHandle,canPayment,canCustomers,canReceivableRead,canWallet,requestRows]=await Promise.all([
    prisma.$queryRaw<Row[]>`SELECT * FROM (
  (
-    SELECT id,kind,"bookingId" AS "targetId","customerName","serviceName" AS "courseName","staffName" AS "coachName","previousStaffName" AS "previousCoachName","startsAt","previousStartsAt","affectedCount",details,"readAt" AS "handledAt","readByName" AS "handledByName",revision,"createdAt","updatedAt","publishedAt" FROM public."SteamfootStoreNotice" WHERE "storeId"=${d.storeId} AND kind NOT IN ('COMPLETE','NO_SHOW','RESTORE') AND "publishedAt">${window.after} AND "publishedAt"<=${window.through} AND ((${!d.handled} AND "readAt" IS NULL) OR (${d.handled} AND ("readAt" IS NOT NULL OR "publishedAt"<=${window.latestAfter}))) ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}
-    ) UNION ALL ( SELECT 'digital:'||id AS id,CASE "eventType" WHEN 'OUTSTANDING_PAYMENT' THEN 'RECEIVABLE' WHEN 'TRANSFER_PENDING_CONFIRMATION' THEN 'PAYMENT' WHEN 'DIGITAL_BUTLER_LEAD_CREATED' THEN 'LEAD' WHEN 'VIP_INTEREST' THEN 'VIP' WHEN 'INCOMPLETE_SERVICE_REMINDER' THEN 'REMINDER' WHEN 'DAILY_ACTION_DIGEST' THEN 'DIGEST' ELSE 'SUPPORT' END,NULL::text,CASE "eventType" WHEN 'OUTSTANDING_PAYMENT' THEN '顧客' WHEN 'TRANSFER_PENDING_CONFIRMATION' THEN '方案付款' WHEN 'DIGITAL_BUTLER_LEAD_CREATED' THEN '顧客詢問' WHEN 'VIP_INTEREST' THEN '續購需求' WHEN 'INCOMPLETE_SERVICE_REMINDER' THEN '服務未完成' WHEN 'DAILY_ACTION_DIGEST' THEN '門市' ELSE '真人客服' END,''::text,''::text,NULL::text,"createdAt",NULL::timestamptz,1,'{}'::jsonb,"readAt" AS "handledAt","readByName" AS "handledByName",revision,"createdAt","updatedAt","publishedAt" FROM public."DigitalManagerNotice" WHERE "storeId"=${d.storeId} AND "handledAt" IS NULL AND ("eventType"<>'OUTSTANDING_PAYMENT' OR id=ANY(${receivableIds}::text[])) AND ("eventType" IN ('OUTSTANDING_PAYMENT','DIGITAL_BUTLER_LEAD_CREATED','HUMAN_SUPPORT_REQUESTED','HUMAN_SUPPORT_FINAL_REMINDER','VIP_INTEREST','INCOMPLETE_SERVICE_REMINDER','DAILY_ACTION_DIGEST') OR ("eventType"='TRANSFER_PENDING_CONFIRMATION' AND "eventKey" LIKE 'pending-payment:%')) AND "publishedAt">${window.after} AND "publishedAt"<=${window.through} AND ((${!d.handled} AND "readAt" IS NULL) OR (${d.handled} AND ("readAt" IS NOT NULL OR "publishedAt"<=${window.latestAfter}))) ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}
+    SELECT id,kind,"bookingId" AS "targetId",NULL::text AS "eventType",NULL::text AS "eventKey","customerName","serviceName" AS "courseName","staffName" AS "coachName","previousStaffName" AS "previousCoachName","startsAt","previousStartsAt","affectedCount",details,"readAt" AS "handledAt","readByName" AS "handledByName",revision,"createdAt","updatedAt","publishedAt" FROM public."SteamfootStoreNotice" WHERE "storeId"=${d.storeId} AND kind NOT IN ('COMPLETE','NO_SHOW','RESTORE') AND "publishedAt">${window.after} AND "publishedAt"<=${window.through} AND ((${!d.handled} AND "readAt" IS NULL) OR (${d.handled} AND ("readAt" IS NOT NULL OR "publishedAt"<=${window.latestAfter}))) ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}
+    ) UNION ALL ( SELECT 'digital:'||id AS id,NULL::text AS kind,"targetId","eventType","eventKey",''::text AS "customerName",''::text,''::text,NULL::text,"createdAt",NULL::timestamptz,1,'{}'::jsonb,"readAt" AS "handledAt","readByName" AS "handledByName",revision,"createdAt","updatedAt","publishedAt" FROM public."DigitalManagerNotice" WHERE "storeId"=${d.storeId} AND "handledAt" IS NULL AND ("eventType"<>'OUTSTANDING_PAYMENT' OR id=ANY(${receivableIds}::text[])) AND ("eventType"||':'||"eventKey") LIKE ANY(${events}::text[]) AND "publishedAt">${window.after} AND "publishedAt"<=${window.through} AND ((${!d.handled} AND "readAt" IS NULL) OR (${d.handled} AND ("readAt" IS NOT NULL OR "publishedAt"<=${window.latestAfter}))) ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}
    )
- ) AS notices ORDER BY "publishedAt" DESC,id DESC OFFSET ${d.offset} LIMIT 51`,
-   prisma.$queryRaw<Array<{count:number;latest:Date|null}>>`SELECT count(*)::int AS count,max("publishedAt") AS latest FROM (SELECT "publishedAt" FROM public."SteamfootStoreNotice" WHERE "storeId"=${d.storeId} AND kind NOT IN ('COMPLETE','NO_SHOW','RESTORE') AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now} UNION ALL SELECT "publishedAt" FROM public."DigitalManagerNotice" WHERE "storeId"=${d.storeId} AND "handledAt" IS NULL AND ("eventType"<>'OUTSTANDING_PAYMENT' OR id=ANY(${receivableIds}::text[])) AND ("eventType" IN ('OUTSTANDING_PAYMENT','DIGITAL_BUTLER_LEAD_CREATED','HUMAN_SUPPORT_REQUESTED','HUMAN_SUPPORT_FINAL_REMINDER','VIP_INTEREST','INCOMPLETE_SERVICE_REMINDER','DAILY_ACTION_DIGEST') OR ("eventType"='TRANSFER_PENDING_CONFIRMATION' AND "eventKey" LIKE 'pending-payment:%')) AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now}) AS pending`,
+ ) AS notices ORDER BY "publishedAt" DESC,id DESC LIMIT ${d.offset+51}`,
+   countQuery(),
    child?Promise.resolve(false):checkPermission(user.role,user.staffId,"booking.update"),
    child?Promise.resolve(false):checkPermission(user.role,user.staffId,"transaction.create"),
    child?Promise.resolve(false):checkPermission(user.role,user.staffId,"customer.read"),
-   child?Promise.resolve(false):checkPermission(user.role,user.staffId,"transaction.read")
+   child?Promise.resolve(false):checkPermission(user.role,user.staffId,"transaction.read"),
+   // 建議結案 for a plan extension shows the plan and its expiry dates: only with plan read access (Codex P1).
+   child?Promise.resolve(false):checkPermission(user.role,user.staffId,"wallet.read"),
+   // 顧客需求置頂 (open) or closed requests in history: shared with every module.
+   readCustomerRequestNotices(d.storeId,{handled:d.handled,offset:d.offset,window,requests}),
   ]);
-  return {success:true,storeId:d.storeId,enabled:true,count:totals[0]?.count??0,latestAt:totals[0]?.latest?.toISOString()??null,canHandle,more:rows.length>50,items:rows.slice(0,50).map(n=>({...n,targetId:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.targetId:n.targetId,amountDue:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.amount:undefined,customerName:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.customerName??'顧客':n.customerName,canViewCourse:n.kind==='RECEIVABLE'?canReceivableRead:n.kind==='PAYMENT'?canPayment:n.kind==='LEAD'||n.kind==='SUPPORT'||n.kind==='VIP'?canCustomers:n.kind==='REMINDER'||n.kind==='DIGEST'?!child:true,startsAt:n.startsAt.toISOString(),previousStartsAt:n.previousStartsAt?.toISOString()??null,handledAt:n.handledAt?.toISOString()??null,createdAt:n.createdAt.toISOString(),updatedAt:n.updatedAt.toISOString(),publishedAt:(n.publishedAt??n.createdAt).toISOString()}))};
+  const rows=mergeNoticePage(classifyDigitalNotices('steamfoot',moduleRows) as Row[],requestRows.history as Row[],d.offset),openRows=requestRows.pinned as Row[];
+  await describeAiManagerRequests(d.storeId,rows);
+  // Purchase and refund amounts only with transaction read access (Codex P1); plan extensions with wallet read.
+  await describeCustomerRequests(d.storeId,{plans:canWallet,money:canReceivableRead},[...rows,...openRows]);
+  const item=(n:Row):StoreNoticeItem=>({...n,targetId:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.targetId:n.targetId??undefined,amountDue:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.amount:undefined,customerName:n.kind==='RECEIVABLE'&&canReceivableRead?receivables.get(n.id)?.customerName??'顧客':n.customerName,canViewCourse:n.kind==='RECEIVABLE'?canReceivableRead:n.kind==='PAYMENT'?canPayment:n.kind==='LEAD'||n.kind==='SUPPORT'||n.kind==='VIP'?canCustomers:n.kind==='REQUEST'?canCustomers&&!!n.targetId:n.kind==='REMINDER'||n.kind==='DIGEST'?!child:true,startsAt:n.startsAt.toISOString(),previousStartsAt:n.previousStartsAt?.toISOString()??null,handledAt:n.handledAt?.toISOString()??null,createdAt:n.createdAt.toISOString(),updatedAt:n.updatedAt.toISOString(),publishedAt:(n.publishedAt??n.createdAt).toISOString()});
+  return {success:true,storeId:d.storeId,enabled:true,...noticeTotals(counts[0],requests),canHandle,more:rows.length>50,items:rows.slice(0,50).map(item),
+   ...(d.handled?{}:pinnedRequests(openRows.map(item),openRows.length,requests))};
  }catch(e){const r=handleActionError(e);return {success:false,error:r.success?"操作失敗":r.error};}
 }
 export async function loadSteamfootVipNoticeTarget(input:unknown) {
@@ -73,10 +113,11 @@ export async function markSteamfootStoreNotice(input:unknown):Promise<StoreNotic
  try {
   const d=z.object({storeId:id,id,handled:z.boolean(),revision:z.number().int().nonnegative()}).parse(input);const window=noticeWindow(d.handled);
   const user=await scope(d.storeId,"booking.update");
+  const openRequests=d.id.startsWith('digital:')?(await readCustomerRequestNoticeState(d.storeId,window.retainedAfter)).open:[];
   const data=await prisma.$transaction(async tx=>{
    await tx.$queryRaw`SELECT id FROM public."Store" WHERE id=${d.storeId} FOR UPDATE`;
    const digital=d.id.startsWith('digital:'),actualId=digital?d.id.slice(8):d.id;
-   const rows=digital?await tx.$queryRaw<Array<{id:string;revision:number;handledAt:Date|null;handledByName:string|null}>>`UPDATE public."DigitalManagerNotice" SET "readAt"=${d.handled?new Date():null},"readById"=${d.handled?user.id:null},"readByName"=${d.handled?user.name??"門市人員":null},revision=revision+1,"updatedAt"=now() WHERE "storeId"=${d.storeId} AND id=${actualId} AND ("eventType" IN ('OUTSTANDING_PAYMENT','DIGITAL_BUTLER_LEAD_CREATED','HUMAN_SUPPORT_REQUESTED','HUMAN_SUPPORT_FINAL_REMINDER','VIP_INTEREST','INCOMPLETE_SERVICE_REMINDER','DAILY_ACTION_DIGEST') OR ("eventType"='TRANSFER_PENDING_CONFIRMATION' AND "eventKey" LIKE 'pending-payment:%')) AND revision=${d.revision} AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now} RETURNING id,revision,"readAt" AS "handledAt","readByName" AS "handledByName"`:await tx.$queryRaw<Array<{id:string;revision:number;handledAt:Date|null;handledByName:string|null}>>`UPDATE public."SteamfootStoreNotice" SET "readAt"=${d.handled?new Date():null},"readById"=${d.handled?user.id:null},"readByName"=${d.handled?user.name??"門市人員":null},revision=revision+1,"updatedAt"=now() WHERE "storeId"=${d.storeId} AND id=${actualId} AND revision=${d.revision} AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now} RETURNING id,revision,"readAt" AS "handledAt","readByName" AS "handledByName"`;
+   const rows=digital?[await markDigitalManagerNotice(tx,{storeId:d.storeId,id:actualId,handled:d.handled,revision:d.revision,actorId:user.id,actorName:user.name??"門市人員",patterns:[...moduleNoticePatterns('steamfoot'),...CUSTOMER_REQUEST_NOTICE_PATTERNS],openRequests,window})].filter(r=>r!==undefined):await tx.$queryRaw<Array<{id:string;revision:number;handledAt:Date|null;handledByName:string|null}>>`UPDATE public."SteamfootStoreNotice" SET "readAt"=${d.handled?new Date():null},"readById"=${d.handled?user.id:null},"readByName"=${d.handled?user.name??"門市人員":null},revision=revision+1,"updatedAt"=now() WHERE "storeId"=${d.storeId} AND id=${actualId} AND revision=${d.revision} AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now} RETURNING id,revision,"readAt" AS "handledAt","readByName" AS "handledByName"`;
    const saved=rows[0];if(!saved)throw new AppError("CONFLICT","通知已更新，請重新確認");
    await recordOperationAudit({actorUserId:user.id,actorNameSnapshot:user.name,storeId:d.storeId,module:"STEAM",targetType:digital?"DigitalManagerNotice":"SteamfootStoreNotice",targetId:actualId,action:d.handled?"HANDLE_NOTICE":"REOPEN_NOTICE",summary:d.handled?"標記門市訊息已讀":"恢復門市訊息未讀"},tx);
    return {...saved,id:digital?`digital:${saved.id}`:saved.id,handledAt:saved.handledAt?.toISOString()??null};
@@ -100,10 +141,21 @@ export async function markAllSteamfootStoreNotices(input:unknown) {
  const count=await prisma.$transaction(async tx=>{
  await tx.$queryRaw`SELECT id FROM public."Store" WHERE id=${d.storeId} FOR UPDATE`;
  const rows0=await tx.$executeRaw`UPDATE public."SteamfootStoreNotice" SET "readAt"=now(),"readById"=${user.id},"readByName"=${user.name??"門市人員"},revision=revision+1,"updatedAt"=now() WHERE "storeId"=${d.storeId} AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now}`;
- const rows1=await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "readAt"=now(),"readById"=${user.id},"readByName"=${user.name??"門市人員"},revision=revision+1,"updatedAt"=now() WHERE "storeId"=${d.storeId} AND ("eventType" IN ('OUTSTANDING_PAYMENT','DIGITAL_BUTLER_LEAD_CREATED','HUMAN_SUPPORT_REQUESTED','HUMAN_SUPPORT_FINAL_REMINDER','VIP_INTEREST','INCOMPLETE_SERVICE_REMINDER','DAILY_ACTION_DIGEST') OR ("eventType"='TRANSFER_PENDING_CONFIRMATION' AND "eventKey" LIKE 'pending-payment:%')) AND "readAt" IS NULL AND "publishedAt">${window.retainedAfter} AND "publishedAt"<=${window.now}`;
+ const rows1=await markAllDigitalManagerNotices(tx,{storeId:d.storeId,actorId:user.id,actorName:user.name??"門市人員",patterns:[...moduleNoticePatterns('steamfoot'),...CUSTOMER_REQUEST_NOTICE_PATTERNS],window});
+ // Read state only: open customer requests stay in 最新消息 until staff complete them.
  await recordOperationAudit({actorUserId:user.id,actorNameSnapshot:user.name,storeId:d.storeId,module:"STEAM",targetType:"SteamfootStoreNotice",targetId:d.storeId,action:"HANDLE_ALL_NOTICES",summary:"全部標為已讀"},tx);
  return rows0+rows1;
  });
  return {success:true as const,storeId:d.storeId,count};
  }catch(e){const r=handleActionError(e);return {success:false as const,error:r.success?"操作失敗":r.error};}
+}
+
+/** 待處理 / 處理中 / 已結案（已處理・無需處理）/ 復原 for a customer request, from its reminder item (same permission as handling reminders). */
+export async function setSteamfootCustomerRequestStatus(input:unknown):Promise<StoreNoticeRequestStatusResult> {
+ try {
+  const d=customerRequestStatusInput.parse(input);
+  if(!d.id.startsWith('digital:'))throw new AppError("NOT_FOUND","找不到顧客需求");
+  const user=await scope(d.storeId,"booking.update");
+  return await changeCustomerRequestStatus(d.storeId,d,{id:user.id,name:user.name??null});
+ }catch(e){const r=handleActionError(e);return {success:false,error:r.success?"操作失敗":r.error};}
 }

@@ -1,0 +1,618 @@
+{
+  "reportType": "interrupted-run-coverage-inventory",
+  "sourceSha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+  "runnerSha": "3797431b8e2ce8753081ab39d7dda71ad615403b",
+  "runnerCodeHash": "4655a482ae60083b5ef49ffea33c1b4206d4b34efeb02f5e6aca70c59edcb62a",
+  "baseSha": "8828f80863634a244b631d89ae3c61cae3d88aab",
+  "runtime": {
+    "node": "v24.19.0",
+    "hostTimeZone": "UTC",
+    "browserTimeZone": "Asia/Taipei"
+  },
+  "startedAt": "2026-12-07T09:37:11.851Z",
+  "finishedAt": "2026-12-07T09:52:54.729641+00:00",
+  "acceptedCheckpointAt": "2026-12-07T09:50:48.809624+00:00",
+  "acceptedCheckpointSha256": "14436eb0c28ebb037fae46d71a14e68d1d28cbe7ad65fa0db18b41855b215291",
+  "nativeRunComplete": false,
+  "stopReason": "SHARED_NATIVE_UI_PREREQUISITES_UNRESOLVED",
+  "summary": {
+    "counts": {
+      "PASS": 37,
+      "FAIL": 0,
+      "BLOCKED": 24,
+      "SKIPPED": 4
+    },
+    "complete": false,
+    "scopeComplete": false,
+    "automationComplete": false
+  },
+  "originalControllerCounts": {
+    "PASS": 37,
+    "FAIL": 11,
+    "BLOCKED": 13,
+    "SKIPPED": 4
+  },
+  "postCancellationFailIds": [
+    "steam.hq.ENABLED",
+    "sports.hq.HIDDEN",
+    "sports.hq.LOCKED",
+    "sports.hq.ENABLED",
+    "music.hq.HIDDEN",
+    "music.hq.LOCKED",
+    "music.hq.ENABLED",
+    "beauty.hq.HIDDEN",
+    "beauty.hq.LOCKED",
+    "beauty.hq.ENABLED",
+    "steam.makeup.native-completion-sync-and-receipt"
+  ],
+  "unexecutedCasesMarkedBlocked": [
+    "steam.hq.ENABLED",
+    "sports.hq.HIDDEN",
+    "sports.hq.LOCKED",
+    "sports.hq.ENABLED",
+    "music.hq.HIDDEN",
+    "music.hq.LOCKED",
+    "music.hq.ENABLED",
+    "beauty.hq.HIDDEN",
+    "beauty.hq.LOCKED",
+    "beauty.hq.ENABLED",
+    "steam.makeup.native-completion-sync-and-receipt"
+  ],
+  "classificationNote": "Original run retained unchanged. Its post-checkpoint cancellation failures are BLOCKED in this coverage inventory; no completed native run or new product PASS is claimed.",
+  "cleanup": "DESTROYED",
+  "credentialsPersisted": false,
+  "managerConfigurationRequired": false,
+  "retainedEvidence": {
+    "sourceSha": "2389026bda02cdfb69c7cabaa9636e774a79e2c2",
+    "runnerSha": "67dd389baa5b0865a40be7bc07b4f365930389c2",
+    "counts": {
+      "PASS": 444,
+      "FAIL": 0,
+      "BLOCKED": 5,
+      "SKIPPED": 0
+    },
+    "countedAgain": false
+  },
+  "results": [
+    {
+      "id": "isolation.owned-postgresql",
+      "group": "preflight",
+      "status": "PASS",
+      "required": true,
+      "level": "safety",
+      "serverOwnedByRun": true
+    },
+    {
+      "id": "isolation.node-egress-denied",
+      "group": "preflight",
+      "status": "PASS",
+      "required": true,
+      "level": "safety"
+    },
+    {
+      "id": "adapter.postgresql",
+      "group": "preflight",
+      "status": "SKIPPED",
+      "required": false,
+      "level": "framework-postgresql",
+      "assertions": 0,
+      "reason": "PRIOR_VALID_EVIDENCE_RETAINED"
+    },
+    {
+      "id": "unit",
+      "group": "unit",
+      "status": "SKIPPED",
+      "required": false,
+      "reason": "PRIOR_PASS_GROUP_NOT_REQUESTED_FRESH_ENVIRONMENT"
+    },
+    {
+      "id": "postgres",
+      "group": "postgres",
+      "status": "SKIPPED",
+      "required": false,
+      "reason": "PRIOR_PASS_GROUP_NOT_REQUESTED_FRESH_ENVIRONMENT"
+    },
+    {
+      "id": "makeup-projection",
+      "group": "makeup-projection",
+      "status": "SKIPPED",
+      "required": false,
+      "reason": "PRIOR_PASS_GROUP_NOT_REQUESTED_FRESH_ENVIRONMENT"
+    },
+    {
+      "id": "makeup-native-flow.src/__tests__/qa-framework-makeup.pg.test.ts.1",
+      "group": "makeup-native-flow",
+      "status": "PASS",
+      "required": true,
+      "level": "native-service-postgresql"
+    },
+    {
+      "id": "identity.hq",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.steam-owner",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.steam-manager",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.steam-customer",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "phone-provider"
+    },
+    {
+      "id": "identity.sports-owner",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.sports-manager",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.sports-customer",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.music-owner",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.music-manager",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.music-customer",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.beauty-owner",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.beauty-manager",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "identity.beauty-customer",
+      "group": "identity",
+      "status": "PASS",
+      "required": true,
+      "level": "native-login",
+      "method": "email"
+    },
+    {
+      "id": "steam.owner.native-plan-rwd",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui",
+      "module": "steam",
+      "role": "owner",
+      "simulated": true
+    },
+    {
+      "id": "steam.manager.native-plan-rwd",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui",
+      "module": "steam",
+      "role": "manager",
+      "simulated": true
+    },
+    {
+      "id": "steam.customer.native-plan-rwd",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui",
+      "module": "steam",
+      "role": "customer",
+      "simulated": true
+    },
+    {
+      "id": "steam.owner.cross-store-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "steam.manager.cross-store-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "steam.member.hq-role-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "steam.member.server-permission-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "sports.owner.native-plan-rwd",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "PLAN_NOT_VISIBLE",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError",
+      "module": "sports",
+      "role": "owner",
+      "simulated": true
+    },
+    {
+      "id": "sports.manager.native-plan-rwd",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "PLAN_NOT_VISIBLE",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError",
+      "module": "sports",
+      "role": "manager",
+      "simulated": true
+    },
+    {
+      "id": "sports.customer.native-plan-rwd",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui",
+      "module": "sports",
+      "role": "customer",
+      "simulated": true
+    },
+    {
+      "id": "sports.owner.cross-store-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "sports.manager.cross-store-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "sports.member.hq-role-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "sports.member.server-permission-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "music.owner.native-plan-rwd",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "PLAN_NOT_VISIBLE",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError",
+      "module": "music",
+      "role": "owner",
+      "simulated": true
+    },
+    {
+      "id": "music.manager.native-plan-rwd",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "PLAN_NOT_VISIBLE",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError",
+      "module": "music",
+      "role": "manager",
+      "simulated": true
+    },
+    {
+      "id": "music.customer.native-plan-rwd",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui",
+      "module": "music",
+      "role": "customer",
+      "simulated": true
+    },
+    {
+      "id": "music.owner.cross-store-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "music.manager.cross-store-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "music.member.hq-role-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "music.member.server-permission-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "beauty.owner.native-plan-rwd",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "PLAN_NOT_VISIBLE",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError",
+      "module": "beauty",
+      "role": "owner",
+      "simulated": true
+    },
+    {
+      "id": "beauty.manager.native-plan-rwd",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "PLAN_NOT_VISIBLE",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError",
+      "module": "beauty",
+      "role": "manager",
+      "simulated": true
+    },
+    {
+      "id": "beauty.customer.native-plan-rwd",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "HTTP_200",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError",
+      "module": "beauty",
+      "role": "customer",
+      "simulated": true
+    },
+    {
+      "id": "beauty.owner.cross-store-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "beauty.manager.cross-store-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "beauty.member.hq-role-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "beauty.member.server-permission-denial",
+      "group": "native-ui",
+      "status": "PASS",
+      "required": true,
+      "level": "native-authenticated-ui"
+    },
+    {
+      "id": "steam.hq.HIDDEN",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "HQ_EDITOR",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError"
+    },
+    {
+      "id": "steam.hq.LOCKED",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "stage": "HQ_EDITOR",
+      "detail": "ASSERTION_OR_TIMEOUT",
+      "reason": "NATIVE_UI_ASSERTION_FAILED",
+      "diagnostic": "TimeoutError"
+    },
+    {
+      "id": "steam.hq.ENABLED",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "sports.hq.HIDDEN",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "sports.hq.LOCKED",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "sports.hq.ENABLED",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "music.hq.HIDDEN",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "music.hq.LOCKED",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "music.hq.ENABLED",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "beauty.hq.HIDDEN",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "beauty.hq.LOCKED",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "beauty.hq.ENABLED",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "steam.makeup.native-completion-sync-and-receipt",
+      "group": "native-ui",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "NOT_EXECUTED_AFTER_SHARED_PREREQUISITE_BLOCKED"
+    },
+    {
+      "id": "device.ipad-safari-liff",
+      "group": "release-evidence",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "INDEPENDENT_EVIDENCE_REQUIRED"
+    },
+    {
+      "id": "phone-login-ui",
+      "group": "release-evidence",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "INDEPENDENT_EVIDENCE_REQUIRED"
+    },
+    {
+      "id": "host-timezone-consistency",
+      "group": "release-evidence",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "INDEPENDENT_EVIDENCE_REQUIRED"
+    },
+    {
+      "id": "hosted.deployment-runtime",
+      "group": "hosted",
+      "status": "BLOCKED",
+      "required": true,
+      "reason": "VERIFY_REQUIRED_PLATFORM_FACTS_ONLY_NO_ACCOUNT_SETUP"
+    }
+  ],
+  "retainedPassCasesUnaffectedByFinalRunnerFix": 37,
+  "schemaProbe": {
+    "SportsStagingSessionRulePresent": false,
+    "scope": "owned-disposable-database-only"
+  },
+  "independentRequiredEvidenceBlocked": 4
+}

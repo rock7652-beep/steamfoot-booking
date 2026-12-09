@@ -45,6 +45,7 @@ export default async function PublicTrialLiffPage({ searchParams }: { searchPara
       storeName={presentation.name}
       contactUrl={presentation.contactUrl}
       bookingPath={industry === "beauty" ? `/beauty-trial/${presentation.slug}` : undefined}
+      publicFormWithoutLine
     />
   );
 }

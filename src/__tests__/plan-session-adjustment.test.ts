@@ -1,3 +1,5 @@
+vi.mock('@/server/services/course-progress-deducted-leaves',()=>({readProgressDeductedLeaveIds:vi.fn(async()=>[])}));
+vi.mock('@/server/services/course-progress-makeups',()=>({readCourseProgressMakeups:vi.fn(async()=>new Map())}));
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {sessionAdjustmentInput,activeSessionAdjustments,type SessionAdjustmentRecord} from '@/lib/plan-session-adjustment';
 const m=vi.hoisted(()=>({gridCards:vi.fn(),slots:vi.fn().mockResolvedValue([]),activation:vi.fn().mockResolvedValue({})}));

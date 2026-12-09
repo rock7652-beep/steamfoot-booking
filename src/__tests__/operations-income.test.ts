@@ -10,13 +10,38 @@ vi.mock('@/components/beauty/revenue-breakdown-view',()=>({BeautyRevenueBreakdow
 vi.mock('@/components/instant-filter-form',()=>({InstantFilterForm:({children}:{children:ReactNode})=>h('form',null,children)}));
 vi.mock('@/components/dashboard-link',()=>({DashboardLink:'a'}));
 import {OperationsIncome} from '@/app/(dashboard)/dashboard/revenue/_components/operations-income';
+import {operationsHref} from '@/lib/operations-navigation';
 beforeEach(()=>vi.resetAllMocks());
 it('keeps trial refunds out of gross receipts and shows the correct report net',async()=>{
- m.course.mockResolvedValue({data:[{unit:'TRIAL',refund:false,netAmount:500},{unit:'TRIAL',refund:true,netAmount:-200},{unit:'SESSION',refund:false,netAmount:3000}],kpi:{refundAmount:200,netRevenue:3300}});
+ m.course.mockResolvedValue({data:[{unit:'TRIAL',refund:false,netAmount:500},{unit:'TRIAL',refund:true,netAmount:-200},{unit:'SESSION',refund:false,netAmount:3000}],teachingItems:[],kpi:{refundAmount:200,netRevenue:3300}});
  const html=renderToStaticMarkup(await OperationsIncome({storeId:'store',industry:'course',query:{dateFrom:'2026-10-01',dateTo:'2026-10-27',dataScope:'legacy'}}));
  expect(html).toContain('NT$ 500');expect(html).toContain('NT$ 3,000');expect(html).toContain('NT$ 3,300');expect(html).toContain('NT$ 200');
- expect(html).not.toContain('NT$ 300<');
- expect(m.course).toHaveBeenCalledWith('store',expect.objectContaining({storeFilter:{storeId:'store'},dataScope:'legacy'}));
+ expect(m.course).toHaveBeenCalledWith('store',expect.objectContaining({storeFilter:{storeId:'store'},dataScope:'legacy'}),{includeTeachingItems:true});
+});
+it('filters the receipts and ranks each teaching item by net receipts',async()=>{
+ m.course.mockResolvedValue({teachingItems:[{id:'subject:a',name:'小提琴'},{id:'subject:b',name:'爵士鼓'}],data:[
+  {unit:'SESSION',teachingItemId:'subject:a',refund:false,netAmount:1500},
+  {unit:'SESSION',teachingItemId:'subject:a',refund:true,netAmount:-1100},
+  {unit:'TRIAL',teachingItemId:'subject:b',refund:false,netAmount:700},
+  {unit:'SESSION',teachingItemId:'multiple',refund:false,netAmount:250},
+ ]});
+ const page={storeId:'store',industry:'course' as const,query:{dateFrom:'2026-10-01',dateTo:'2026-10-27'}};
+ const report=(html:string)=>html.split('aria-label="各教學項目收款"')[1].split('</section>')[0];
+ const all=report(renderToStaticMarkup(await OperationsIncome(page)));
+ expect(all.indexOf('爵士鼓')).toBeLessThan(all.indexOf('小提琴'));
+ expect(all).toContain('跨教學項目方案');
+ const filtered=renderToStaticMarkup(await OperationsIncome({...page,query:{...page.query,teachingItem:'subject:a'}}));
+ expect(report(filtered)).not.toContain('爵士鼓');
+ expect(report(filtered)).not.toContain('跨教學項目方案');
+ for(const value of ['NT$ 1,500','NT$ 1,100','NT$ 400'])expect(filtered).toContain(value);
+ expect(filtered).not.toContain('NT$ 700');
+});
+it('restores teaching item filters on the income tab only',()=>{
+ const origin='https://example.test';
+ const monthly=new URL(operationsHref('monthly',{area:'income',teachingItem:'subject:violin'}),origin);
+ expect(monthly.searchParams.get('teachingItem')).toBeNull();
+ const income=new URL(operationsHref('income',Object.fromEntries(monthly.searchParams)),origin);
+ expect(income.searchParams.get('teachingItem')).toBe('subject:violin');
 });
 it('does not read or repeat technician obligations in beauty income classification',async()=>{
  await OperationsIncome({storeId:'beauty',industry:'beauty',query:{dateFrom:'2026-10-01',dateTo:'2026-10-27'}});

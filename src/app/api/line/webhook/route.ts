@@ -1,3 +1,4 @@
+import { resolveBookingLineEntry } from "@/server/services/booking-line-entry";
 import { bindStoreLineNotificationRecipient } from "@/server/services/store-line-notification-binding";
 import { handleMemberConnectionWebhook } from "@/server/services/store-member-connection-webhook";
 import { handleConfiguredCourseLineWebhook } from "@/server/services/configured-course-line-webhook";
@@ -44,6 +45,8 @@ import { digitalButlerIntentsToLineMessages } from "@/server/services/digital-bu
 import { handleSessionBalanceLineResponse } from "@/server/services/session-balance-notifications";
 import { createTrialBookingChatLink } from "@/server/services/trial-booking-chat-link";
 import { ZHUBEI_EXPERIENCE_BOOKING_URL } from "@/lib/booking-links";
+import { handleBrandAiText } from "@/server/services/brand-ai-reply";
+import { BRAND_PLAN_COMMAND, isBrandRuleText } from "@/lib/line-reply-decision";
 
 export const dynamic = "force-dynamic";
 
@@ -168,8 +171,18 @@ async function handleSteamButlerEvent(event: LineWebhookEvent) {
   const text = event.message.text ?? "";
   logBrandLineEvent("brand_line_text_received", { textLength: text.length });
 
-  if (text !== "找到適合方案") {
+  if (text !== BRAND_PLAN_COMMAND) {
     logBrandLineEvent("brand_line_command_ignored");
+    // Shared LINE reply decision: the brand AI answers only what no brand rule takes.
+    if (!isBrandRuleText(text)) {
+      await handleBrandAiText({
+        webhookEventId: event.webhookEventId,
+        userId: event.source?.userId,
+        sourceType: event.source?.type,
+        replyToken: event.replyToken,
+        text,
+      }, logBrandLineEvent);
+    }
     return;
   }
 
@@ -253,6 +266,15 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, destina
 
   switch (event.type) {
     case "postback": {
+      const { isOwnershipPostback } = await import("@/server/services/ai-conversation-ownership");
+      if (isOwnershipPostback(event.postback?.data)) {
+        // 我來回覆／交還 AI on a manager notice: the tapper is checked as an active recipient of this store.
+        const { handleOwnershipPostback } = await import("@/server/services/ai-conversation-ownership");
+        const { messages } = await handleOwnershipPostback({ storeId, senderLineUserId: lineUserId, data: event.postback?.data ?? "",
+          timestamp: event.timestamp ?? NaN, webhookEventId: event.webhookEventId, channelAccountId: destination });
+        if (event.replyToken) await replyMessage(storeId, event.replyToken, messages);
+        break;
+      }
       if (!event.postback?.data.startsWith("trial-care:")) break;
       const { handleTrialCarePostback } = await import("@/server/services/trial-care");
       const messages = await handleTrialCarePostback(storeId, lineUserId, event.postback?.data ?? "", event.timestamp ?? NaN);
@@ -282,9 +304,33 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, destina
             messageId: event.message.id,
           },
           destination,
+          event.source?.type,
+          event.message.quotedMessageId,
         );
+      } else if (event.message?.type === "image" && event.message.id) {
+        await handleImageMessage(lineUserId, storeId, event, destination);
       }
       break;
+  }
+}
+
+/**
+ * A customer's image in a one-to-one chat (AI Native Framework C): the store AI reads it in memory and answers with
+ * the same gates, tools and validation as text. Any gate closed (AI off, group chat, limits, a person handling this
+ * customer) keeps the previous behaviour: no system reply. Images hosted elsewhere (external content) are not read.
+ */
+async function handleImageMessage(lineUserId: string, storeId: string, event: LineWebhookEvent, destination?: string) {
+  const message = event.message;
+  if (!event.replyToken || !destination || !event.webhookEventId || event.source?.type !== "user" || !message?.id) return;
+  if (message.contentProvider?.type && message.contentProvider.type !== "line") return;
+  try {
+    const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
+    const outcome = await handleStoreAiLineText({ storeId, lineUserId, text: "", replyToken: event.replyToken, webhookEventId: event.webhookEventId,
+      sourceType: event.source.type, image: { messageId: message.id },
+      channel: { channelAccountId: destination, messageId: message.id, occurredAt: new Date(event.timestamp ?? Date.now()) } });
+    if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line_image", storeId, outcome }));
+  } catch {
+    console.error(JSON.stringify({ event: "store_ai_line_image", storeId, outcome: "ERROR" }));
   }
 }
 
@@ -352,6 +398,9 @@ async function handleTextMessage(
   replyToken?: string,
   eventIdentity?: Parameters<typeof lineWebhookEventKey>[0],
   verifiedDestination?: string,
+  sourceType?: string,
+  /** The message the customer quoted (LINE quote reply), if any. */
+  quotedMessageId?: string,
 ) {
   console.log("[LINE] Text message received", { userId: maskLineUserId(lineUserId), storeId, textLength: text.length });
 
@@ -365,6 +414,15 @@ async function handleTextMessage(
       const link = await createTrialBookingChatLink({ storeId, channel: "LINE", chatIdentity: lineUserId });
       const pilotUrl = new URL(link.url);
       pilotUrl.searchParams.set("lineTrial", "1");
+      // Prefer the LINE Login entry carrying this one-time chat entry, so the
+      // booking links the member login and this chat's notifications at once.
+      const liffEntry = resolveBookingLineEntry("zhubei");
+      const chatEntry = pilotUrl.searchParams.get("entry");
+      if (liffEntry && !liffEntry.configured && chatEntry) {
+        const liffUrl = new URL(liffEntry.url);
+        liffUrl.searchParams.set("chat", chatEntry);
+        pilotUrl.href = liffUrl.toString();
+      }
       await replyMessage(storeId, replyToken, [{ type: "flex", altText: "開啟您的專屬體驗預約", contents: {
         type: "bubble",
         body: { type: "box", layout: "vertical", contents: [{ type: "text", wrap: true, text: "請先加入本店好友，再開啟專屬表單。電話只需在表單填一次，預約時同步連結通知；連結限本人使用，30 分鐘內有效。" }] },
@@ -489,9 +547,41 @@ async function handleTextMessage(
   // 系統保留指令全部處理完畢後，才允許數位管家接手。執行層本身
   // fail-closed；未啟用、未命中或內部失敗都不改變既有 webhook 行為。
   if (replyToken && eventIdentity?.destination && eventIdentity.messageId) {
-    const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity);
+    // One-to-one chats only: never answer (or expose member data) in a group or room.
+    const aiEligible = Boolean(eventIdentity.webhookEventId) && sourceType === "user";
+    // An active guidance flow keeps its buttons (rich menu, quick reply); the customer's own words go to the store
+    // AI when it serves now, instead of being rejected as an invalid choice.
+    const deferToAi = aiEligible ? async () => {
+      const { storeAiLineWillAnswer } = await import("@/server/services/store-ai-line");
+      return storeAiLineWillAnswer({ storeId, lineUserId, text, sourceType, webhookEventId: eventIdentity.webhookEventId });
+    } : undefined;
+    const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity, deferToAi);
     if (result?.handled && result.messages.length > 0) {
       await replyDigitalButlerMessages(storeId, replyToken, result, lineUserId);
+    }
+    // Store AI butler only answers what nothing above handled (including a
+    // Digital Butler conversation already handed to a human). Its gates (HQ
+    // eligibility, store switch, service hours, deployment stop) fail closed,
+    // leaving the previous behaviour unchanged.
+    if (!result?.handled && aiEligible && eventIdentity.webhookEventId) {
+      try {
+        const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
+        const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId: eventIdentity.webhookEventId, sourceType,
+          pendingQuestion: result?.outcome === "DEFERRED_TO_AI" ? result.pendingQuestion : undefined,
+          channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()),
+            ...(quotedMessageId ? { quotedMessageId } : {}) } });
+        if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
+        // The flow handed this message over but the AI did not take it (a gate changed, or an error before the model was
+        // asked): the flow's own reply is sent instead, so the customer is never left without a response. Once the model
+        // was asked (a tool may have run) or a reply was attempted, nothing more is sent: no second reply, no repeated work.
+        // A limit replies itself; a person who took over owns the conversation.
+        if (result?.outcome === "DEFERRED_TO_AI" && (outcome === "NOT_SERVING" || outcome === "FAILED_BEFORE_ANSWER")
+          && result.fallbackMessages?.length) {
+          await replyDigitalButlerMessages(storeId, replyToken, { ...result, handled: true, messages: result.fallbackMessages }, lineUserId);
+        }
+      } catch {
+        console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));
+      }
     }
   }
 }
@@ -583,6 +673,7 @@ async function handleDigitalButlerText(
   text: string,
   storeId: string,
   eventIdentity?: Parameters<typeof lineWebhookEventKey>[0],
+  deferToAi?: () => Promise<boolean>,
 ) {
   if (!eventIdentity?.destination || !eventIdentity.messageId) return null;
 
@@ -596,6 +687,7 @@ async function handleDigitalButlerText(
       webhookEventId: eventIdentity.webhookEventId,
       messageId: eventIdentity.messageId,
       occurredAt: new Date(eventIdentity.timestamp ?? Date.now()),
+      ...(deferToAi ? { deferToAi } : {}),
     });
   } catch {
     console.error("[Digital Butler] Isolated runtime failure", { storeId });
@@ -727,6 +819,9 @@ async function handlePhoneBindingRequest(
           lineUserId,
           lineLinkStatus: "LINKED",
           lineLinkedAt: new Date(),
+          // Notification recipient only: a phone number proves no identity.
+          // Re-sending from the same LINE keeps the existing (maybe trusted) source.
+          ...(customer.lineUserId !== lineUserId ? { lineLinkSource: "PHONE" as const } : {}),
         },
       }));
 
@@ -981,5 +1076,5 @@ interface LineWebhookEvent {
   webhookEventId?: string;
   timestamp?: number;
   deliveryContext?: { isRedelivery?: boolean };
-  message?: { type: string; id?: string; text?: string };
+  message?: { type: string; id?: string; text?: string; quotedMessageId?: string; contentProvider?: { type?: string } };
 }
