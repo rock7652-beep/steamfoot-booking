@@ -35,7 +35,7 @@ export async function getSteamfootCareOutcomes(storeId: string, range: { startDa
     database.trialCareLog.findMany({ where: { storeId, status: "SKIPPED", reason: { contains: "LINE" }, createdAt: { lt: touchTo } }, select: { customerId: true, createdAt: true } }),
     database.booking.findMany({
       where: { storeId, OR: [{ createdAt: { gte: touchFrom, lte: factTo } }, { bookingDate: { gte: factFrom, lte: parseTaiwanDateToDbDate(toLocalDateStr(factTo)) } }] },
-      select: { customerId: true, createdAt: true, bookingDate: true, bookingStatus: true, bookedByType: true },
+      select: { customerId: true, createdAt: true, bookingDate: true, bookingStatus: true, bookedByType: true, participantGroup: { select: { id: true } } },
     }),
     database.$queryRaw<{ customerId: string; createdAt: Date; bookingDate: Date }[]>`
       SELECT p."customerId", b."createdAt", b."bookingDate" FROM "BookingParticipant" p
@@ -64,7 +64,9 @@ export async function getSteamfootCareOutcomes(storeId: string, range: { startDa
     touches,
     unreached: [...balanceMissed, ...expiryMissed, ...trialMissed].map((r) => ({ customerId: canonical(r.customerId), at: r.createdAt })),
     bookings: bookings.map((b) => ({ customerId: canonical(b.customerId), createdAt: b.createdAt, date: day(b.bookingDate),
-      cancelled: b.bookingStatus === "CANCELLED", completed: b.bookingStatus === "COMPLETED", selfBooked: b.bookedByType === "CUSTOMER" })),
+      cancelled: b.bookingStatus === "CANCELLED",
+      // 已拆成個別參與者的預約：整組完成不代表預約人有到，到店改看下方每位參與者自己的完成紀錄（同 booking-participant-facts）；預約本身仍算再預約。
+      completed: b.bookingStatus === "COMPLETED" && !b.participantGroup, selfBooked: b.bookedByType === "CUSTOMER" })),
     companions: companions.map((c) => ({ customerId: canonical(c.customerId), bookingCreatedAt: c.createdAt, date: day(c.bookingDate) })),
     purchases: purchases.flatMap((p) => (p.customerId ? [{ customerId: canonical(p.customerId), at: p.createdAt }] : [])),
     range, now, dateOf: (d) => toLocalDateStr(d),

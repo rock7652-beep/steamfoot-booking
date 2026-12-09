@@ -161,6 +161,23 @@ describe("讀取（getSteamfootCareOutcomes／getSteamfootLineUnreachable）", (
     expect(s.comparison?.counts.customers).toBe(20);
   });
 
+  it("uses each participant's own completion for split group bookings, not the group's status", async () => {
+    // 預約人 a 沒到、同行 b 完成，整組被標為完成：a 不算回店；c 的分組預約本人完成，只算一次。
+    const none = { findMany: vi.fn(async () => []) };
+    const sent = ["a", "c"].map((customerId) => ({ customerId, sentAt: at("2026-10-10T02:00:00Z") }));
+    const group = (customerId: string) => ({ customerId, createdAt: at("2026-10-11T00:00:00Z"), bookingDate: at("2026-10-13T00:00:00Z"),
+      bookingStatus: "COMPLETED", bookedByType: "CUSTOMER", participantGroup: { id: `g-${customerId}` } });
+    const db = {
+      customer: none, messageLog: none, trialCareLog: none, customerFollowUp: none, storeCustomerRequest: none, transaction: none,
+      sessionBalanceNotification: { findMany: vi.fn(async (q: { where: { status: unknown } }) => q.where.status === "SENT" ? sent : []) },
+      booking: { findMany: vi.fn(async () => [group("a"), group("c")]) },
+      $queryRaw: vi.fn(async () => [{ customerId: "b", createdAt: at("2026-10-11T00:00:00Z"), bookingDate: at("2026-10-13T00:00:00Z") },
+        { customerId: "c", createdAt: at("2026-10-11T00:00:00Z"), bookingDate: at("2026-10-13T00:00:00Z") }]),
+    } as never;
+    const s = await getSteamfootCareOutcomes("s", { startDate: "2026-10-01", endDate: "2026-10-31" }, now, db);
+    expect(s.all).toMatchObject({ customers: 2, selfBooked: 2, rebooked: 2, visited: 1 });
+  });
+
   it("counts only customers a LINE binding can help: not blocked, not stopped, not reached later", async () => {
     const db = {
       sessionBalanceNotification: { findMany: vi.fn(async () => [
