@@ -1,0 +1,76 @@
+name: Apply only reminder diagnostic migration
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_sha:
+        description: Exact reviewed main commit SHA
+        required: true
+        type: string
+      confirmation:
+        description: Type APPLY_1730_ONLY to select the fixed migration
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reminder-diagnostic-production-migration
+  cancel-in-progress: false
+
+jobs:
+  verify-environment:
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Verify approved source and protected migration environment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APPROVED_SHA: ${{ inputs.source_sha }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          [[ "$APPROVED_SHA" =~ ^[a-f0-9]{40}$ && "$APPROVED_SHA" == "$GITHUB_SHA" ]]
+          [[ "$CONFIRMATION" == "APPLY_1730_ONLY" ]]
+          path="repos/$GITHUB_REPOSITORY/environments/steamfoot-reminder-migration"
+          gh api "$path" | jq -e '
+            .deployment_branch_policy.custom_branch_policies == true
+            and any(.protection_rules[]; .type == "required_reviewers" and (.reviewers | length) > 0)
+          ' > /dev/null
+          gh api "$path/deployment-branch-policies" | jq -e '
+            .total_count == 1 and .branch_policies[0].name == "main" and .branch_policies[0].type == "branch"
+          ' > /dev/null
+
+  apply:
+    needs: verify-environment
+    environment: steamfoot-reminder-migration
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Verify the reviewed dispatch and migration checksum
+        env:
+          REMINDER_MIGRATION_APPROVED_SHA: ${{ inputs.source_sha }}
+          REMINDER_MIGRATION_CONFIRMATION: ${{ inputs.confirmation }}
+        run: node scripts/run-reminder-diagnostic-migration-job.mjs --check
+      - name: Install pinned dependencies without production credentials
+        run: |
+          npm ci --ignore-scripts
+          ./node_modules/.bin/prisma generate --schema prisma
+      - name: Apply only #1730 and verify the Prisma ledger
+        env:
+          REMINDER_MIGRATION_APPROVED_SHA: ${{ inputs.source_sha }}
+          REMINDER_MIGRATION_CONFIRMATION: ${{ inputs.confirmation }}
+          DIRECT_URL: ${{ secrets.REMINDER_MIGRATION_DIRECT_URL }}
+        run: node scripts/run-reminder-diagnostic-migration-job.mjs
