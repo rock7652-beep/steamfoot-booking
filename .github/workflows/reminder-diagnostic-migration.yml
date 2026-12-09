@@ -52,10 +52,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
+      - name: Fetch only the approved commit from the public repository
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q "$GITHUB_WORKSPACE"
+          source_repo=https://github.com/rock7652-beep/steamfoot-booking.git
+          git -C "$GITHUB_WORKSPACE" -c fetch.recurseSubmodules=false fetch --no-tags --depth=1 "$source_repo" "$GITHUB_SHA"
+          git -C "$GITHUB_WORKSPACE" -c submodule.recurse=false checkout --detach FETCH_HEAD
+          [[ "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" == "$GITHUB_SHA" ]]
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
