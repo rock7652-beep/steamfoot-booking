@@ -1,3 +1,4 @@
+import { steamBookingWalletUsage } from "@/lib/booking-usage-label";
 import { bookingPlanExpiry } from "@/lib/booking-plan-expiry";
 import { bookingCollectedNet } from "@/lib/booking-collected-net";
 import { prisma } from "@/lib/db";
@@ -111,7 +112,7 @@ export async function listBookings(
       where,
       include: {
         ...includeFields,
-        customerPlanWallet: { select: { plan: { select: { name: true } } } },
+        ...steamBookingWalletUsage,
       },
       orderBy: [{ bookingDate: "desc" }, { slotTime: "asc" }],
       skip: (page - 1) * pageSize,

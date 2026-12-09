@@ -1,6 +1,6 @@
 import "server-only";
 import type { Prisma } from "@prisma/client";
-import { steamBookingUsageLabel } from "@/lib/booking-usage-label";
+import { steamBookingUsageLabel, steamBookingWalletUsage } from "@/lib/booking-usage-label";
 import { prisma } from "@/lib/db";
 import { splitLiffBookings } from "@/lib/liff/my-bookings";
 
@@ -43,7 +43,9 @@ const bookingSelect = {
   isMakeup: true,
   people: true,
   servicePlan: { select: { name: true } },
-  customerPlanWallet: { select: { plan: { select: { name: true } } } },
+  customerId: true,
+  storeId: true,
+  ...steamBookingWalletUsage,
 } satisfies Prisma.BookingSelect;
 
 export async function readFetchLiffBookings({ storeId, customerId }: { storeId: string; customerId: string }): Promise<FetchLiffBookingsResult> {

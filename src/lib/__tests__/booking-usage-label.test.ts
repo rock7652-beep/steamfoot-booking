@@ -11,6 +11,16 @@ describe("會員預約使用資訊", () => {
     expect(steamBookingUsageLabel({ ...booking, bookingType: "FIRST_TRIAL" })).toBe("體驗");
   });
 
+  it("蒸足同筆多方案依已連結扣堂顯示，排除其他顧客或門市的明細", () => {
+    const session = (name: string, customerId = "member", storeId = "store") => ({
+      wallet: { customerId, storeId, plan: { name } },
+    });
+    expect(steamBookingUsageLabel({
+      bookingType: "PACKAGE_SESSION", isMakeup: false, customerId: "member", storeId: "store",
+      walletSessions: [session("甲方案"), session("乙方案"), session("甲方案"), session("同行人方案", "other"), session("其他門市", "member", "other")],
+    })).toBe("甲方案 · 乙方案");
+  });
+
   it("美業依每項服務的綁卡與體驗標記顯示", () => {
     expect(beautyBookingUsageLabel({ cardId: "old", isTrial: false }, "已結束方案")).toBe("已結束方案");
     expect(beautyBookingUsageLabel({ cardId: "missing", isTrial: false })).toBeNull();
