@@ -7,6 +7,7 @@ type Snapshot = NonNullable<Awaited<ReturnType<typeof readStoreAiReplyAction>>>;
 
 export function ReplyComposer({ thread, initial }: { thread: string; initial: Snapshot }) {
   const [snapshot, setSnapshot] = useState(initial);
+  const [returnedToAi, setReturnedToAi] = useState(false);
   const [draft, setDraft] = useState(initial.pending?.text ?? "");
   const [requestId, setRequestId] = useState(initial.pending?.id ?? null);
   const [lockedDraft, setLockedDraft] = useState(Boolean(initial.pending));
@@ -60,7 +61,9 @@ export function ReplyComposer({ thread, initial }: { thread: string; initial: Sn
         }
       } else if (action === "return") {
         const result = await changeStoreAiReplyAction(thread, "return");
-        setStatus(result === "RETURNED" || result === "ALREADY_AI" ? "已交還 AI。" : "暫時無法交還，請先確認待發回覆。");
+        const returned = result === "RETURNED" || result === "ALREADY_AI";
+        setReturnedToAi(returned);
+        setStatus(returned ? "已交還 AI。" : "暫時無法交還，請先確認待發回覆。");
       }
       const update = await readStoreAiReplyAction(thread);
       if (update) {
@@ -84,7 +87,7 @@ export function ReplyComposer({ thread, initial }: { thread: string; initial: Sn
     <section className="mx-auto grid w-full max-w-2xl min-w-0 gap-4 rounded-2xl border border-earth-200 bg-white p-4 sm:p-6">
       <header className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="min-w-0 break-words text-lg font-semibold">{snapshot.name ?? "LINE 顧客"}</h2>
-        <span className="text-sm text-earth-600">{snapshot.active ? "人工處理中 · AI 已暫停" : "尚未接手"}</span>
+        <span className="text-sm text-earth-600">{snapshot.active ? "人工處理中 · AI 已暫停" : returnedToAi ? "AI 回覆中" : "尚未接手"}</span>
       </header>
       {snapshot.messages.length > 0 && (
         <div className="grid max-h-[36dvh] gap-3 overflow-y-auto rounded-xl bg-earth-50 p-3" aria-label="近期對話">
