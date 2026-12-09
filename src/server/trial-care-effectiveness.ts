@@ -1,3 +1,4 @@
+import { addTaiwanDuration, toLocalDateStr } from "../lib/date-utils";
 import { readTrialCareRules, trialCareDueAt } from "../lib/trial-care";
 
 /**
@@ -8,7 +9,10 @@ import { readTrialCareRules, trialCareDueAt } from "../lib/trial-care";
 export const TRIAL_CARE_DUE_GRACE_MS = 30 * 60_000; // 排程每 5 分鐘一次，到點 30 分鐘後仍沒有紀錄才算缺少
 export const TRIAL_CARE_RECENT_MARKER_DAYS = 7;
 
-export type TrialCareSettingRow = { storeId: string; enabled: boolean; activatedAt: Date | null; rules: unknown; featureEntitlement: string | null };
+/** featureEntitlement: the store's line_reminder override, if any. Only an override in effect at `now` counts (an expired or
+ * not-yet-started one falls back to the plan, as the scheduler's hasStoreFeature does). */
+export type TrialCareSettingRow = { storeId: string; enabled: boolean; activatedAt: Date | null; rules: unknown;
+  featureEntitlement: { status: string; startsAt: Date | null; expiresAt: Date | null } | null };
 /** 首次體驗完成的預約（bookingDate 為營業日）；markerAt 為完成時寫入的體驗關懷標記。 */
 export type TrialCareCompletionRow = { storeId: string; customerId: string; bookingDate: string; markerAt: Date | null; customerActive: boolean };
 export type TrialCareLogRow = { storeId: string; customerId: string; stage: number; status: string; reason: string | null; createdAt: Date };
@@ -40,17 +44,21 @@ export function diagnoseTrialCareEffectiveness(input: {
   settings: TrialCareSettingRow[]; completions: TrialCareCompletionRow[]; logs: TrialCareLogRow[]; now: Date;
 }): TrialCareStoreFinding[] {
   const { now } = input;
-  const recentFrom = new Date(now.getTime() - TRIAL_CARE_RECENT_MARKER_DAYS * 86_400_000).toISOString().slice(0, 10);
+  // Business dates follow the Taiwan calendar, as the scheduler does (toLocalDateStr).
+  const recentFrom = addTaiwanDuration(toLocalDateStr(now), -TRIAL_CARE_RECENT_MARKER_DAYS, "DAY");
   return input.settings.map((setting) => {
     const evidence: TrialCareStoreFinding["evidence"] = { completions: 0, markerMissing: 0, markerMissingRecent: 0, markerMissingDates: null,
       due: 0, notYetDue: 0, sent: 0, skipped: {}, failed: 0, sendingStuck: 0, logMissing: 0, ineligible: 0 };
     const result = (finding: TrialCareStoreFinding["finding"]): TrialCareStoreFinding => ({ storeId: setting.storeId, finding, recommendedAction: ACTIONS[finding], evidence });
     if (!setting.enabled || !setting.activatedAt) return result("NOT_ENABLED");
-    if (setting.featureEntitlement && setting.featureEntitlement !== "ENABLED") return result("FEATURE_GATED");
-    const activatedDay = setting.activatedAt.toISOString().slice(0, 10);
+    const override = setting.featureEntitlement;
+    const overrideActive = override && (!override.startsAt || override.startsAt <= now) && (!override.expiresAt || override.expiresAt > now);
+    if (overrideActive && override.status !== "ENABLED") return result("FEATURE_GATED");
+    const activatedDay = toLocalDateStr(setting.activatedAt);
     const rows = input.completions.filter((c) => c.storeId === setting.storeId && c.bookingDate >= activatedDay);
     evidence.completions = rows.length;
-    const missing = rows.filter((c) => !c.markerAt).map((c) => c.bookingDate).sort();
+    // A merged or suspended customer is not a candidate (the scheduler's eligibility), so not a missing marker either.
+    const missing = rows.filter((c) => !c.markerAt && c.customerActive).map((c) => c.bookingDate).sort();
     evidence.markerMissing = missing.length;
     evidence.markerMissingRecent = missing.filter((d) => d >= recentFrom).length;
     evidence.markerMissingDates = missing.length ? [missing[0], missing[missing.length - 1]] : null;

@@ -1,9 +1,11 @@
 import pg from "pg";
 import evidence from "../src/server/reminder-cron-evidence.ts";
 import effectiveness from "../src/server/trial-care-effectiveness.ts";
+import dateUtils from "../src/lib/date-utils.ts";
 
 const { diagnoseReminderRun } = evidence;
 const { diagnoseTrialCareEffectiveness } = effectiveness;
+const { addTaiwanDuration, toLocalDateStr } = dateUtils;
 
 const usage = "npm run ops:diagnose-reminder -- --run-id <CronRunLog.id>\n       npm run ops:diagnose-reminder -- --trial-care-effectiveness [--days <1-90>]";
 
@@ -29,12 +31,14 @@ async function readTrialCareEvidence(connectionString, days) {
     if (!access.readable) return { error: "TRIAL_CARE_EVIDENCE_UNAVAILABLE" };
     const { rows: settings } = await client.query(`
       SELECT s."storeId", s.enabled, s."activatedAt" AT TIME ZONE 'UTC' AS "activatedAt", s.rules,
-        (SELECT e.status::text FROM "StoreFeatureEntitlement" e WHERE e."storeId" = s."storeId" AND e."featureKey" = 'line_reminder' LIMIT 1) AS "featureEntitlement"
+        (SELECT json_build_object('status', e.status::text, 'startsAt', e."startsAt", 'expiresAt', e."expiresAt")
+          FROM "StoreFeatureEntitlement" e WHERE e."storeId" = s."storeId" AND e."featureKey" = 'line_reminder' LIMIT 1) AS "featureEntitlement"
       FROM "TrialCareSetting" s JOIN "Store" st ON st.id = s."storeId"
       WHERE st."industryModule" = 'STEAMFOOT' AND st."isDemo" = false AND st."operatingStatus" = 'ACTIVE'
     `);
     const storeIds = settings.map((row) => row.storeId);
-    const from = new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    // Business dates follow the Taiwan calendar.
+    const from = addTaiwanDuration(toLocalDateStr(new Date()), -days, "DAY");
     const { rows: completions } = await client.query(`
       SELECT b."storeId", b."customerId", to_char(b."bookingDate", 'YYYY-MM-DD') AS "bookingDate",
         b."trialCareCompletedAt" AT TIME ZONE 'UTC' AS "markerAt",
@@ -117,7 +121,12 @@ async function main(args, connectionString) {
       const now = new Date();
       console.log(JSON.stringify({
         check: "TRIAL_CARE_EFFECTIVENESS", window: { days, from: data.from }, checkedAt: now.toISOString(),
-        stores: diagnoseTrialCareEffectiveness({ settings: data.settings, completions: data.completions, logs: data.logs, now }),
+        stores: diagnoseTrialCareEffectiveness({ settings: data.settings.map((row) => ({ ...row, featureEntitlement: row.featureEntitlement && {
+          // Stored as UTC without a zone (json gives no offset).
+          status: row.featureEntitlement.status,
+          startsAt: row.featureEntitlement.startsAt ? new Date(`${row.featureEntitlement.startsAt}Z`) : null,
+          expiresAt: row.featureEntitlement.expiresAt ? new Date(`${row.featureEntitlement.expiresAt}Z`) : null } })),
+          completions: data.completions, logs: data.logs, now }),
       }, null, 2));
     } catch {
       console.error("TRIAL_CARE_DIAGNOSIS_FAILED");
