@@ -32,7 +32,8 @@ export function careDisposition(reason: CareReason, year: number, today: string,
  * "Sent" only means the message left the system: it is not read, replied to, or a completed contact,
  * so a notice never changes careDisposition.
  */
-export type CareNotice = { label: string; date: string; at: string; response?: string | null };
+/** reason: the care reason this notice belongs to (trial care, low balance, plan expiry), when it has one. */
+export type CareNotice = { label: string; date: string; at: string; response?: string | null; reason?: CareReason };
 export type CareNoticeState = { notices: CareNotice[]; stopped: string[] };
 /** Automatic notices from this many days back are shown. */
 export const CARE_NOTICE_DAYS = 30;

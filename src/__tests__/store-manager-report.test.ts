@@ -390,14 +390,14 @@ describe("each recipient's own permissions", () => {
     vi.mocked(hasStoreFeature).mockResolvedValue(true);
     const owner = database(staff("OWNER"));
     expect(await recipientReportView("s", { staffId: "st1" }, owner.db,
-      grants(["transaction.read", "booking.read", "wallet.read", "business_hours.manage"]))).toEqual(all);
+      grants(["transaction.read", "booking.read", "wallet.read", "business_hours.manage"]))).toEqual({ ...all, care: false });
     expect(owner.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "st1", storeId: "s", status: "ACTIVE", user: { status: "ACTIVE" } } }));
     const legacy = database(staff("OWNER"));
     expect(await recipientReportView("s", { staffId: null }, legacy.db, grants(["booking.read"]))).toBeNull();
     expect(legacy.findFirst).not.toHaveBeenCalled();
     // A manager with transaction.read sees who paid what, but not revenue (the dashboard shows revenue to owners only).
     expect(await recipientReportView("s", { staffId: "st1" }, database(staff("MANAGER")).db,
-      grants(["transaction.read", "booking.read"]))).toEqual({ revenue: false, bookings: true, plans: false, ai: false, payments: true });
+      grants(["transaction.read", "booking.read"]))).toEqual({ revenue: false, bookings: true, plans: false, ai: false, payments: true, care: false });
     vi.mocked(hasStoreFeature).mockResolvedValue(false);
     expect(await recipientReportView("s", { staffId: "st1" }, owner.db,
       grants(["transaction.read", "wallet.read"]))).toMatchObject({ revenue: false, plans: false });
@@ -414,7 +414,7 @@ describe("each recipient's own permissions", () => {
     vi.mocked(hasStoreFeature).mockResolvedValue(true);
     const findFirst = vi.fn(async () => ({ name: "System Admin" }));
     const never = vi.fn(async () => false) as never;
-    expect(await recipientReportView("s", { staffId: "hq:admin-u" }, { user: { findFirst }, staff: { findFirst: vi.fn() } } as never, never)).toEqual(all);
+    expect(await recipientReportView("s", { staffId: "hq:admin-u" }, { user: { findFirst }, staff: { findFirst: vi.fn() } } as never, never)).toEqual({ ...all, care: false });
     expect(await recipientReportView("s", { staffId: "hq:admin-u" },
       { user: { findFirst: vi.fn(async () => null) }, staff: { findFirst: vi.fn() } } as never, never)).toBeNull();
   });
@@ -423,7 +423,7 @@ describe("each recipient's own permissions", () => {
     vi.mocked(hasStoreFeature).mockRejectedValue(new Error("db"));
     const failing = vi.fn(async (_r: string, _s: string | null, code: string) => { if (code === "booking.read") throw new Error("db"); return true; }) as never;
     expect(await recipientReportView("s", { staffId: "st1" }, database(staff("OWNER")).db, failing))
-      .toEqual({ revenue: false, bookings: false, plans: false, ai: true, payments: true });
+      .toEqual({ revenue: false, bookings: false, plans: false, ai: true, payments: true, care: false });
   });
 
   it("a payment amount merged into a request's next step reaches only those with transaction.read (Codex P1)", () => {
