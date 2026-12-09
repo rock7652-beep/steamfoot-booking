@@ -6,7 +6,7 @@ import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import type { LineMessage, LineTextMessage } from "@/lib/line";
 import { readAiButlerSettings } from "./ai-butler-settings";
-import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, createHumanSupportCase } from "./human-support-handoff";
+import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, createHumanSupportCase, lockStoreAiConversation } from "./human-support-handoff";
 
 /**
  * Conversation ownership from the manager's LINE notice (minimal human-AI cooperation, 2026-12-04).
@@ -24,6 +24,19 @@ const PREFIX = "aiown:";
 /** Buttons on notices older than this are refused (the back office still works). */
 export const OWNERSHIP_BUTTON_TTL_MS = 3 * 24 * 60 * 60_000;
 const OPEN = ["NEW", "CONTACTING", "QUOTED"] as const;
+
+function ownershipEventPrefix(senderIdHash: string) {
+  return `ai-ownership:${senderIdHash.slice(0, 32)}:`;
+}
+
+export function latestStoreAiTakeover(database: Prisma.TransactionClient, storeId: string, senderIdHash: string) {
+  return database.digitalButlerExecutionLog.findFirst({
+    where: { storeId, eventKey: { startsWith: ownershipEventPrefix(senderIdHash) }, eventType: "AI_OWNERSHIP_TAKE",
+      outcome: { in: ["TAKEN", "ALREADY_TAKEN"] } },
+    orderBy: { eventKey: "desc" },
+    select: { eventKey: true, conversationId: true },
+  });
+}
 
 function key() {
   // A key derived (HMAC under the Digital Butler secret) for this purpose only, so a button never decrypts as any
@@ -161,7 +174,7 @@ export async function handleOwnershipPostback(input: {
   const senderIdHash = hashDigitalButlerSensitiveValue(customer);
   // Per-customer ordering marker (no customer id: a keyed hash), fixed-width tap time, then the event: a 交還 AI that
   // found nothing open still records that the manager's latest choice was the AI (Codex P2).
-  const prefix = `ai-ownership:${senderIdHash.slice(0, 32)}:`;
+  const prefix = ownershipEventPrefix(senderIdHash);
   const at = (date: Date) => String(date.getTime()).padStart(13, "0");
   // Applied once: the LINE event id (or the tap itself) is the claim; a redelivery or second tap finds it.
   const eventKey = `${prefix}${at(tappedAt)}:${match![1]}:${input.webhookEventId ?? recipient.id}`.slice(0, 190);
@@ -184,7 +197,7 @@ export async function handleOwnershipPostback(input: {
   try {
     result = await database.$transaction(async (tx) => {
       // The same per-customer lock the AI's own handover takes, so a tap and a handover never open two cases.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${input.storeId}:${senderIdHash}`}))`;
+      await lockStoreAiConversation(tx, input.storeId, senderIdHash);
       const scope = { storeId: input.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, conversation: { provider: "LINE" as const, senderIdHash } };
       // Every open case for this customer: a customer can hold more than one (one per guidance conversation), and the
       // AI stays held while any is open, so a change of hands covers them all (Codex P2).
