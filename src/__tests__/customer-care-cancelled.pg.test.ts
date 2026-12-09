@@ -3,6 +3,7 @@
 // Run: CUSTOMER_CARE_PG_URL=postgresql://…@127.0.0.1/postgres npx vitest run src/__tests__/customer-care-cancelled.pg.test.ts
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 
+vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: () => undefined, revalidateTag: () => undefined }));
 
 const { createOwnPgDatabase } = await import("./helpers/own-pg-database");
