@@ -7,17 +7,17 @@ type Snapshot = NonNullable<Awaited<ReturnType<typeof readStoreAiReplyAction>>>;
 
 export function ReplyComposer({ thread, initial }: { thread: string; initial: Snapshot }) {
   const [snapshot, setSnapshot] = useState(initial);
-  const [returnedToAi, setReturnedToAi] = useState(false);
+  const [returnedToAi, setReturnedToAi] = useState(initial.returnedToAi);
   const [draft, setDraft] = useState(initial.pending?.text ?? "");
   const [requestId, setRequestId] = useState(initial.pending?.id ?? null);
   const [lockedDraft, setLockedDraft] = useState(Boolean(initial.pending));
-  const [status, setStatus] = useState(initial.active ? "" : "正在接手…");
-  const [working, setWorking] = useState(!initial.active);
+  const [status, setStatus] = useState(initial.active ? "" : initial.returnedToAi ? "已交還 AI。" : "正在接手…");
+  const [working, setWorking] = useState(!initial.active && !initial.returnedToAi);
   const submitting = useRef(false);
   const taking = useRef<ReturnType<typeof changeStoreAiReplyAction> | null>(null);
 
   useEffect(() => {
-    if (initial.active) return;
+    if (initial.active || initial.returnedToAi) return;
     let current = true;
     void (async () => {
       try {
@@ -25,7 +25,10 @@ export function ReplyComposer({ thread, initial }: { thread: string; initial: Sn
         await taking.current;
         const update = await readStoreAiReplyAction(thread);
         if (!current) return;
-        if (update) setSnapshot(update);
+        if (update) {
+          setSnapshot(update);
+          setReturnedToAi(update.returnedToAi);
+        }
         setStatus(update?.active ? "" : "無法接手，請從最新的通知重新開啟。");
       } catch {
         if (current) setStatus("暫時無法接手，請重新整理再試。");
@@ -34,7 +37,7 @@ export function ReplyComposer({ thread, initial }: { thread: string; initial: Sn
       }
     })();
     return () => { current = false; };
-  }, [initial.active, thread]);
+  }, [initial.active, initial.returnedToAi, thread]);
 
   async function submit(action: "send" | "return" | "refresh") {
     if (submitting.current) return;
@@ -68,6 +71,7 @@ export function ReplyComposer({ thread, initial }: { thread: string; initial: Sn
       const update = await readStoreAiReplyAction(thread);
       if (update) {
         setSnapshot(update);
+        setReturnedToAi(update.returnedToAi);
         if (update.pending) {
           setDraft(update.pending.text);
           setRequestId(update.pending.id);
