@@ -31,7 +31,8 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
       GRANT diagnosis_delete TO diagnosis_inherited_writer;
       INSERT INTO "CronRunLog" (id, "jobName", status, "startedAt", summary, "errorMessage") VALUES
         ('fixture', 'reminders', 'PARTIAL', '2026-12-07 16:30:00',
-          '{"courseReminders":{"failedStores":2,"stores":["private-phone-fixture"]}}', 'private-token-fixture');
+          '{"courseReminders":{"failedStores":2,"stores":["private-phone-fixture"]}}', 'private-token-fixture'),
+        ('other-job', 'other-job', 'OK', '2026-12-07 16:30:00', NULL, NULL);
     `);
     const snapshot = () => admin.query('SELECT * FROM "CronRunLog" ORDER BY id').then(({ rows }) => rows);
     const before = await snapshot();
@@ -71,11 +72,29 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
     await admin.query(enableReminderRls[0]);
     await expectError(diagnoseAs("diagnosis_reader"), "REMINDER_RUN_NOT_VISIBLE_RLS");
 
-    // Test the proposed role-scoped policy in the owned database only.
+    const readPolicyMigration = await readFile(join(root,
+      "prisma/migrations/20261209090000_add_reminder_diagnostic_read_policy/migration.sql"), "utf8");
+    await admin.query(readPolicyMigration);
     await admin.query(`
-      CREATE POLICY reminder_diagnostics_select ON public."CronRunLog"
-        FOR SELECT TO diagnosis_reader USING ("jobName" = 'reminders')
+      REVOKE SELECT (id, "jobName", status, "startedAt", "finishedAt", "bookingsScanned", sent, skipped, failed, summary)
+        ON "CronRunLog" FROM diagnosis_reader;
+      GRANT steamfoot_reminder_diagnostic TO diagnosis_reader;
     `);
+    const { rows: [policyRole] } = await admin.query(`
+      SELECT rolcanlogin, rolsuper, rolbypassrls FROM pg_catalog.pg_roles
+      WHERE rolname = 'steamfoot_reminder_diagnostic'
+    `);
+    assert.deepEqual(policyRole, { rolcanlogin: false, rolsuper: false, rolbypassrls: false });
+
+    await admin.query("SET ROLE diagnosis_reader");
+    try {
+      const { rows } = await admin.query('SELECT id FROM public."CronRunLog" ORDER BY id');
+      assert.deepEqual(rows, [{ id: "fixture" }]);
+      await assert.rejects(admin.query('SELECT "errorMessage" FROM public."CronRunLog"'), { code: "42501" });
+      await assert.rejects(admin.query('DELETE FROM public."CronRunLog"'), { code: "42501" });
+    } finally {
+      await admin.query("RESET ROLE");
+    }
     assert.deepEqual(JSON.parse((await diagnoseAs("diagnosis_reader")).stdout), diagnosis);
     await expectError(diagnoseAs("diagnosis_other_reader"), "REMINDER_RUN_NOT_VISIBLE_RLS");
     await expectError(diagnoseAs("diagnosis_reader", "missing"), "REMINDER_RUN_NOT_VISIBLE_RLS");
