@@ -2573,6 +2573,13 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 - 本機拋棄式 PostgreSQL：CI 同指令 10 檔 223/223 通過（`--testTimeout=30000`；本機 4 核預設 5 秒會隨機逾時，與本變更無關）。`store-ai-line` 94/94。`connection_limit=1` 時只有既有的 ownership（Codex P2）測試逾時，同 12/08 D 驗收說明。tsc、ESLint 通過。
 - 未驗：正式 LINE 真機（不發正式測試訊息）。
 
+### 上線與上線後核對（2026-12-09，使用者授權合併及部署）
+- 合併：#1727 以驗收 head `46d84fa` 合併（已含 main `5d98270`），main `f1085dd`，程式樹與驗收版本相同。必要 CI 全綠；Automated QA PASS 438／FAIL 0／complete=true，`scope.mjs` 以跨模組風險選入 `verified-line-customer.test.ts` 與 `store-ai-line.pg.test.ts`（四模組）。Vercel Preview（白名單閘門）與 Cloudflare Workers Builds 為既有非必要失敗，已於 PR 說明。
+- 部署：使用者於 Vercel 建立 `f1085dd` Production 並 Promote；GitHub 部署紀錄 8395201064 於 00:04:22 UTC 回報 success。`www.steamfoot.com` 於 00:06:53 UTC 由 `dpl_p2tam611…`（`5d98270`）切換為 `dpl_nWwmQiq1…`；竹北、新竹、台中門市頁與 HQ 登入頁皆 200，且為新部署。本工作環境無 Vercel API 權限，READY 與網域指向以 GitHub 部署狀態及正式網域實際回應核對。
+- 回歸曾上線：`c0d3b09`（13:27 UTC）與 `5d98270`（14:27 UTC）帶有 c7e8972 的限制；該期間正式無 AI 對話紀錄，無會員實際受影響。
+- 上線後唯讀核對（正式資料，`BEGIN READ ONLY`）：竹北 73 位依新版規則可辨識（舊版拒絕）、修復的 80 位 80/80 可辨識；新竹、台中無變化；全店 0 位由可辨識變為不可辨識；身分衝突與多接收者仍為一般諮詢。上線後至核對時無 AI 對話、無新綁定，實際對話樣本待營業時間自然產生。
+- 未驗：正式 LINE 真機（不發測試訊息）。
+
 ## 2026-12-08：AI 數位店長日報精準度修正（接續已上線 #1679，分支 `claude/steamfoot-daily-report-optimization-ve4tn7`）
 
 依 12/8 暖暖蒸足正式日報回報的三項問題，先查原因再做最小修正；未改 UI、設定、資料表、排程或 AI 呼叫，未動正式資料。
