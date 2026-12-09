@@ -1058,6 +1058,7 @@ it.skipIf(!enabled)("M3 music: a supplementary tuition receipt recorded after th
 
 it.skipIf(!enabled)("E7 care context (course): the member's recent card notices reach the model; a stopped balance reminder keeps only its label", async () => {
   await seed();
+  await prisma.$executeRawUnsafe(`TRUNCATE "CourseBalanceReminderPreference"`);
   const day = 86_400_000;
   for (const id of [STORE, OTHER]) await prisma.messageTemplate.create({ data: { id: `course-low-balance:${id}`, storeId: id, name: "課程低可用額度提醒", body: "-" } });
   await prisma.messageLog.create({ data: { storeId: STORE, customerId: "mem-a", channel: "LINE", status: "SENT", courseCardId: "card-a",
