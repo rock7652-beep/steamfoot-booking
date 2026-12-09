@@ -1,10 +1,10 @@
 import "server-only";
-import { isTrustedLineRecipient } from "./line-link-trust";
+import { isTrustedLineLinkSource } from "./line-link-trust";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { storeAiModuleOf, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { prisma } from "@/lib/db";
 import { getConfiguredStoreLine, readStoreLineConfigs, storeLineIdentityProvider } from "@/lib/store-line-config";
-import { getLineConfigForStore } from "@/lib/line-config";
+import { getLineConfigForStore, resolveLineStoreSlug } from "@/lib/line-config";
 import { resolveVerifiedLineCustomer } from "./verified-line-customer";
 import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
 
@@ -15,21 +15,49 @@ export async function readStoreAiModule(storeId: string): Promise<StoreAiModule 
 
 /**
  * The verified member behind a LINE user of this store's official account, per module (the same identity the
- * module's member area uses). Steamfoot: the store's LINE link. Course: the configured OA's own login provider
+ * module's member area uses). Steamfoot also supports the store's trusted notification links. Course and beauty use the configured OA's login provider
  * (resolveVerifiedLineCustomer, never phone or name), and only while the account's member role is enabled.
  * Any doubt returns null: the customer gets general help only.
  */
 export async function resolveStoreAiLineMember(storeId: string, module: StoreAiModule, lineUserId: string, database = prisma)
   : Promise<{ id: string; userId: string | null; name: string } | null> {
   if (module === "steamfoot") {
-    const recipient = await database.customer.findFirst({
-      where: { storeId, lineUserId, lineLinkStatus: "LINKED", mergedIntoCustomerId: null },
-      select: { id: true, userId: true, name: true, lineUserId: true, lineLinkSource: true },
-    });
-    // Only a recipient proven to be this person identifies the customer; a
-    // phone-only or unrecorded binding gets no personal data or member tools.
-    return recipient && await isTrustedLineRecipient(database, recipient)
-      ? { id: recipient.id, userId: recipient.userId, name: recipient.name } : null;
+    try {
+      const config = getConfiguredStoreLine(storeId);
+      const identityProvider = config ? storeLineIdentityProvider(config) : resolveLineStoreSlug(storeId) ? "line" : null;
+      const [member, recipients] = await Promise.all([
+        // Same resolver and Account/identity-link rules as the member area's LINE login (exchange/credentials):
+        // whoever the member area signs in with this LINE id is the member here. A LINE id is unique per
+        // Provider, so a store-Provider id is only ever held by that Provider's logins (old store channel,
+        // bridge, staff-confirmed connection); no extra Account marker is required.
+        identityProvider ? resolveVerifiedLineCustomer(storeId, lineUserId, {
+          identityProvider,
+          explainFailure: true,
+          loginIdentityOnly: true,
+        }) : null,
+        database.customer.findMany({
+          where: { storeId, lineUserId, lineLinkStatus: "LINKED", mergedIntoCustomerId: null },
+          select: { id: true, userId: true, name: true, lineLinkSource: true }, take: 2,
+        }),
+      ]);
+      if (recipients.length > 1) return null;
+      const [recipient] = recipients;
+      if (member) return !recipient || recipient.id === member.id
+        ? { id: member.id, userId: member.userId, name: member.name } : null;
+      // Keep existing store-approved bindings, including records without a Login account.
+      if (!recipient || !isTrustedLineLinkSource(recipient.lineLinkSource)) return null;
+      if (recipient.userId) {
+        const [active, linked] = await Promise.all([
+          database.user.findFirst({ where: { id: recipient.userId, status: "ACTIVE" }, select: { id: true } }),
+          resolveCentralMemberCustomerForStore(recipient.userId, storeId),
+        ]);
+        if (!active || linked?.customerId !== recipient.id) return null;
+      }
+      return { id: recipient.id, userId: recipient.userId, name: recipient.name };
+    } catch {
+      // Conflicting identities and unavailable verification must not fall back to a recipient.
+      return null;
+    }
   }
   const config = getConfiguredStoreLine(storeId);
   // Without the store's own configured OA, the LINE user id cannot be matched to a login identity safely.

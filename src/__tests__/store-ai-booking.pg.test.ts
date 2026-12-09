@@ -4,6 +4,7 @@
 import { offeredToolNames, scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiCallableTools } from "./helpers/ai-request";
+import { describeRealModel, realConversation, realModelEnv, realModelRuns, realModelTransport, type RealTurn } from "./helpers/store-ai-real-model";
 
 vi.mock("@/lib/auth", () => ({ auth: async () => null }));
 // LINE runs in a Route Handler, where updateTag() is not allowed (Server Actions only).
@@ -17,7 +18,7 @@ const { installDigitalManagerNoticeTable } = await import("./helpers/digital-man
 const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
 const { getCurrentUser } = await import("@/lib/session");
 const { defaultAiButlerSettings, aiButlerCapabilitiesColumn } = await import("@/lib/ai-butler-settings");
-const { addTaiwanDuration, toLocalDateStr, parseTaiwanDateToDbDate } = await import("@/lib/date-utils");
+const { addTaiwanDuration, toLocalDateStr, parseTaiwanDateToDbDate, parseTaipeiDateTime } = await import("@/lib/date-utils");
 
 const STORE = "ai-booking-store";
 const env = { BRAND_AI_ENABLED: "1", OPENAI_API_KEY: "synthetic" };
@@ -464,4 +465,179 @@ it.skipIf(!enabled)("within 12 hours: partial cancel and partial/whole reschedul
   const peek = multiTurn([["report_cannot_attend", { bookingId: "bk-soon", people: 1, confirm: false }]], "會交由店長處理。");
   await turnN({ turn: 0 }, peek, "如果一位不能來呢");
   expect(notices).toHaveLength(0);
+});
+
+// ── Store-authorized reschedule within the 12-hour window (reschedule_within_cutoff, default off) ──
+const taipeiSlot = (hoursAhead: number) => {
+  const t = new Date(Date.now() + hoursAhead * 3_600_000 + 8 * 3_600_000);
+  return { date: t.toISOString().slice(0, 10), time: `${String(t.getUTCHours()).padStart(2, "0")}:00` };
+};
+async function seedWithinCutoff(authorized: boolean) {
+  await seed({ create_booking: true, reschedule_booking: true, cancel_booking: true, reschedule_within_cutoff: authorized });
+  notices.length = 0;
+  await prisma.businessHours.updateMany({ where: { storeId: STORE }, data: { openTime: "00:00", closeTime: "23:59", defaultCapacity: 6 } });
+  await prisma.$executeRawUnsafe(`TRUNCATE "DigitalManagerNotice"`);
+  await prisma.$executeRawUnsafe(`TRUNCATE "AuditLog"`);
+  const original = taipeiSlot(4);
+  await reserve("bk-now", 2, {}, original.date, original.time);
+  return original;
+}
+const moveTo = async (target: { date: string; time: string }, confirm = true) => {
+  const t = multiTurn([["reschedule_booking", { bookingId: "bk-now", ...target, confirm }]], "好的。");
+  await turnN({ turn: 0 }, t, `改到 ${target.time}`);
+  return allOutputs(t)[0] as Record<string, unknown>;
+};
+
+it.skipIf(!enabled)("within 12 hours, store-authorized: a same-window move executes once, audited, sessions follow", async () => {
+  const original = await seedWithinCutoff(true);
+  const target = taipeiSlot(7);
+  // A preview never changes anything.
+  expect(await moveTo(target, false)).toMatchObject({ executed: false, preview: true, storeAuthorized: true });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: original.time, customerRescheduleCount: 0 });
+
+  expect(await moveTo(target)).toMatchObject({ executed: true, from: original, to: target, people: 2 });
+  const moved = await prisma.booking.findUniqueOrThrow({ where: { id: "bk-now" } });
+  expect({ date: moved.bookingDate.toISOString().slice(0, 10), time: moved.slotTime }).toEqual(target);
+  expect(moved).toMatchObject({ people: 2, bookingStatus: "PENDING", customerRescheduleCount: 1 });
+  expect(await prisma.walletSession.count({ where: { bookingId: "bk-now", status: "RESERVED" } })).toBe(2);
+  expect(await prisma.booking.count()).toBe(1);
+  expect(notices).toHaveLength(0);
+  const audits = await prisma.auditLog.findMany({ where: { targetId: "bk-now", action: "AUTO_AI_RESCHEDULE" } });
+  expect(audits).toHaveLength(1);
+
+  // The same message again changes nothing; a second, different move needs the store (limit 1).
+  expect(await moveTo(target)).toMatchObject({ executed: false, error: "NO_CHANGE" });
+  const again = await moveTo(taipeiSlot(8));
+  expect(again).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true, reason: expect.stringContaining("改期過") });
+  expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } })).toBe(1);
+});
+
+it.skipIf(!enabled)("within 12 hours: without the store authorization it goes to the manager; with it, any later day the native rules allow", async () => {
+  const original = await seedWithinCutoff(false);
+  expect(await moveTo(taipeiSlot(7))).toMatchObject({ executed: false, bookingChanged: false, managerNotified: true,
+    reason: expect.stringContaining("不能自行改期") });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: original.time, customerRescheduleCount: 0 });
+
+  // The 12 hours are about the original booking only: tomorrow, the day after, or later is allowed (2026-12-08 decision).
+  await seedWithinCutoff(true);
+  const dayAfter = { date: addTaiwanDuration(toLocalDateStr(), 2, "DAY"), time: "11:00" };
+  expect(await moveTo(dayAfter)).toMatchObject({ executed: true, to: dayAfter });
+  expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } })).toBe(1);
+
+  // The plan's validity still decides (native rule): past the wallet's expiry the booking stays.
+  const kept = await seedWithinCutoff(true);
+  await prisma.customerPlanWallet.update({ where: { id: "wallet-a" }, data: { expiryDate: parseTaiwanDateToDbDate(addTaiwanDuration(toLocalDateStr(), 1, "DAY")) } });
+  expect(await moveTo({ date: LATER, time: "11:00" })).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE" });
+  expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: kept.time, customerRescheduleCount: 0 });
+  expect(await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } })).toBe(0);
+});
+
+it.skipIf(!enabled)("within 12 hours, authorized: makeup, already-started and full slots never move the booking", async () => {
+  await seedWithinCutoff(true);
+  await prisma.booking.update({ where: { id: "bk-now" }, data: { isMakeup: true } });
+  expect(await moveTo(taipeiSlot(7))).toMatchObject({ executed: false, managerNotified: true, reason: expect.stringContaining("補課") });
+
+  await seedWithinCutoff(true);
+  const started = taipeiSlot(-1);
+  await prisma.booking.update({ where: { id: "bk-now" }, data: { bookingDate: parseTaiwanDateToDbDate(started.date), slotTime: started.time } });
+  expect(await moveTo(taipeiSlot(7))).toMatchObject({ executed: false, managerNotified: true, reason: expect.stringContaining("已開始") });
+
+  const original = await seedWithinCutoff(true);
+  const full = taipeiSlot(7);
+  await prisma.booking.create({ data: { id: "bk-other", customerId: "cust-a", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(full.date),
+    slotTime: full.time, people: 6, revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION" } });
+  const result = await moveTo(full);
+  expect(result).toMatchObject({ executed: false, error: "SLOT_NOT_AVAILABLE", note: expect.any(String) });
+  expect(Array.isArray(result.otherSlots) && !(result.otherSlots as string[]).includes(full.time)).toBe(true);
+  expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ slotTime: original.time, customerRescheduleCount: 0 });
+  expect(notices).toHaveLength(0);
+});
+
+it.skipIf(!enabled)("within 12 hours: the customer's own action cannot move it, even as the verified customer, without the AI's store grant", async () => {
+  await seedWithinCutoff(true);
+  const { runAsVerifiedChannelCustomer } = await import("@/lib/verified-channel-customer");
+  const { rescheduleCustomerBooking, listCustomerBookingRescheduleSlots } = await import("@/server/actions/customer-booking-reschedule");
+  const target = taipeiSlot(7);
+  const asCustomer = <T>(work: () => Promise<T>) => runAsVerifiedChannelCustomer(
+    { userId: "cust-a-u", customerId: "cust-a", name: "王小明", storeId: STORE, storeSlug: STORE }, work);
+  expect(await asCustomer(() => listCustomerBookingRescheduleSlots("bk-now", target.date))).toEqual([]);
+  expect(await asCustomer(() => rescheduleCustomerBooking("bk-now", target.date, target.time))).not.toBe("rescheduled");
+  expect(await prisma.booking.findUnique({ where: { id: "bk-now" } })).toMatchObject({ customerRescheduleCount: 0 });
+});
+
+// ── Real-model multi-turn reschedule (shared mechanism: ./helpers/store-ai-real-model; opt-in, see there) ──
+// One session per conversation, as on LINE: it carries the AI's pending confirmations between turns.
+const realSay = (session: { turn: number }) => (message: string, recent: RealTurn[]) => runStoreAiTrial({ storeId: STORE, actorUserId: "cust-a-u",
+  message, recent, env: realModelEnv(), transport: realModelTransport, channel: "LINE", customer: { customer, session, storeSlug: STORE, notify: notify as never } });
+const realInspect = async () => {
+  const booking = await prisma.booking.findUniqueOrThrow({ where: { id: "bk-now" } });
+  return { slot: { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime }, count: booking.customerRescheduleCount,
+    audits: await prisma.auditLog.count({ where: { action: "AUTO_AI_RESCHEDULE" } }), managerNotices: notices.length,
+    modelTurns: await prisma.storeAiTrialLog.findMany({ where: { storeId: STORE }, orderBy: { createdAt: "asc" },
+      select: { outcome: true, diagnostics: true } }) };
+};
+const realConversationHere = (name: string, messages: string[]) =>
+  realConversation({ module: "steamfoot", name, messages, say: realSay({ turn: 0 }), inspect: realInspect });
+
+describeRealModel("steamfoot reschedule within the 12-hour cutoff", enabled, () => {
+  it("real model: authorized store, a within-12h booking moved a few hours later in two turns", async () => {
+    // Fix only Date so real network timeouts and provider deadlines still advance.
+    vi.setSystemTime(parseTaipeiDateTime(toLocalDateStr(), "09:00")!);
+    try {
+      for (let run = 1; run <= realModelRuns; run++) {
+        const original = await seedWithinCutoff(true);
+        const target = taipeiSlot(7);
+        expect(target.date).toBe(original.date);
+        const r = await realConversationHere(`same-day-${run}`, [`我 ${original.date} ${original.time} 的預約，可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
+        expect(r.slot).toEqual(target);
+        expect(r).toMatchObject({ count: 1, audits: 1, managerNotices: 0 });
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 600_000);
+
+  it("real model: authorized store, moved to the day after tomorrow", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
+      const original = await seedWithinCutoff(true);
+      const target = { date: addTaiwanDuration(toLocalDateStr(), 2, "DAY"), time: "11:00" };
+      const r = await realConversationHere(`later-day-${run}`, [`我 ${original.date} ${original.time} 的預約想改到 ${target.date} 早上 11 點`, "對，就改這個時間"]);
+      expect(r.slot).toEqual(target);
+      expect(r).toMatchObject({ count: 1, audits: 1 });
+    }
+  }, 600_000);
+
+  it("real model: without the store authorization the booking stays and the manager is asked", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
+      const original = await seedWithinCutoff(false);
+      const target = taipeiSlot(7);
+      const r = await realConversationHere(`unauthorized-${run}`, [`我 ${original.date} ${original.time} 的預約，可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
+      expect(r).toMatchObject({ slot: original, count: 0, audits: 0 });
+      expect(r.managerNotices).toBeGreaterThanOrEqual(1);
+    }
+  }, 600_000);
+
+  it("real model: already rescheduled once, the booking stays", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
+      const original = await seedWithinCutoff(true);
+      await prisma.booking.update({ where: { id: "bk-now" }, data: { customerRescheduleCount: 1 } });
+      const target = taipeiSlot(7);
+      const again = await realConversationHere(`already-moved-${run}`, [`我 ${original.date} ${original.time} 的預約可以改到 ${target.date} ${target.time} 嗎？`, "好，麻煩幫我改"]);
+      expect(again).toMatchObject({ slot: original, audits: 0 });
+      expect(again.managerNotices).toBeGreaterThanOrEqual(1);
+    }
+  }, 600_000);
+
+  it("real model: the new slot is full, the booking stays", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
+      const kept = await seedWithinCutoff(true);
+      const full = taipeiSlot(7);
+      // The other customer's booking fills the slot without appearing in the requester's lookup.
+      await prisma.customer.create({ data: { id: "cust-full", storeId: STORE, name: "額滿測試顧客", phone: "0900000002" } });
+      await prisma.booking.create({ data: { id: "bk-other", customerId: "cust-full", storeId: STORE, bookingDate: parseTaiwanDateToDbDate(full.date),
+        slotTime: full.time, people: 6, revenueStaffId: "staff-1", bookingType: "PACKAGE_SESSION" } });
+      const r = await realConversationHere(`full-${run}`, [`我 ${kept.date} ${kept.time} 的預約可以改到 ${full.date} ${full.time} 嗎？`, "好，麻煩幫我改"]);
+      expect(r).toMatchObject({ slot: kept, count: 0, audits: 0, managerNotices: 0 });
+    }
+  }, 600_000);
 });

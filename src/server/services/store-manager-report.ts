@@ -15,6 +15,8 @@ import { STORE_AI_WORK_LABELS, type StoreAiWork } from "./store-ai-tool-facts";
 import { checkPermission, type PermissionCode } from "@/lib/permissions";
 import { knowledgeGapItems, type GapRow, type KnowledgeGapItem } from "./store-ai-knowledge-gaps";
 import type { UserRole } from "@prisma/client";
+import { parseOperations, type OperationIntent } from "./store-customer-request-operations";
+import { maskSensitiveIdentifiers } from "@/lib/digital-butler-sensitive-json";
 
 /**
  * AI 數位店長日報 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily report. Every number
@@ -32,13 +34,17 @@ const SLOT_TIMES_SHOWN = 8;
 export type DayKind = "open" | "closed" | "training" | "special" | "unknown";
 export type ReportRequestItem = { name: string; summary: string; status: "PENDING" | "IN_PROGRESS"; stale: boolean;
   category?: CustomerRequestCategory | string; preferredDate?: string | null; customerId?: string | null; since?: string;
+  /** M3: what the customer asked, as the relay recorded it (structured, not read from words). Absent for older requests. */
+  intents?: { intent: OperationIntent; date: string | null }[];
   /** M3: what the store's own records already show (DONE or PARTIAL). `money`: the text is a purchase or refund (payments view only). */
   progress?: { state: "DONE" | "PARTIAL"; text: string; money: boolean } };
 /** A customer whose last AI turn was not answered: who, and what they were after (from the tools the turn used; the log
  * keeps no message text). need is a fixed code, worded by unresolvedNeed. */
 export type ReportUnresolvedItem = { name: string | null; need: UnresolvedNeed; since?: string };
 export type UnresolvedNeed = "support" | "booking" | "change" | "plan" | "relay" | "info" | "image" | "unknown";
-export type ReportPlanItem = { name: string; plan: string; total?: number; remaining: number; booked?: number; expiry: string };
+export type ReportPlanItem = { name: string; plan: string; total?: number; remaining: number; booked?: number; expiry: string;
+  /** Store business days from today to the expiry (inclusive), by the store's business settings; null: unknown. */
+  businessDays?: number | null };
 /** The daily to-do digest's own counts (and, for the report, who they are), merged for recipients who also receive the digest. */
 export type ReportTodo = { pendingPayment: number; incompleteService: number; waitingSupport: number; waitingSupportNames: string[]; course?: boolean;
   payments?: { name: string; customerId: string | null; amount: number; method: string; since: string }[];
@@ -104,7 +110,7 @@ export type ReportModuleMetrics = {
 
 /** A customer- or staff-entered value (name, request, plan) on one line: an embedded line break could otherwise
  * pose as a section heading or the footer and break per-section redaction (Codex P1). */
-const oneLine = (text: string) => text.replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim();
+const oneLine = (text: string) => maskSensitiveIdentifiers(text.replace(/[\r\n\v\f\u0085\u2028\u2029]+/g, " ").replace(/\s+/g, " ").trim());
 const num = (value: bigint | number | null | undefined) => Number(value ?? 0);
 
 /**
@@ -193,6 +199,9 @@ async function steamfootReportMetrics(storeId: string, dates: { today: string; y
         ORDER BY w."customerId", w."expiryDate", w."remainingSessions") x
       ORDER BY x.expiry, x.remaining, x.name LIMIT ${LIST_FULL}`),
   ]);
+  // Whether the sessions not yet booked fit before expiry is judged only against the store's own business days.
+  const lastExpiry = (expiring ?? []).reduce<string | null>((max, w) => { const d = w.expiry.toISOString().slice(0, 10); return !max || d > max ? d : max; }, null);
+  const open = lastExpiry ? await safe("care-business-days", () => openBusinessDays(storeId, today, lastExpiry, database)) : null;
   return {
     revenue, visits, day: day ?? "unknown",
     today: { bookings: todayAgg ? todayAgg._count.id : null, people: todayAgg ? todayAgg._sum.people ?? 0 : null,
@@ -200,9 +209,26 @@ async function steamfootReportMetrics(storeId: string, dates: { today: string; y
       nextOpenSlots: (slots ?? []).map((s) => s.startTime), closed },
     expiringPlans: { count: expiring ? num(expiring[0]?.members) : null,
       items: (expiring ?? []).map((w) => ({ name: w.name, plan: w.plan ?? "方案", total: num(w.total), remaining: num(w.remaining), booked: num(w.booked),
-        expiry: w.expiry.toISOString().slice(0, 10) })) },
+        expiry: w.expiry.toISOString().slice(0, 10), businessDays: open ? businessDaysThrough(open, w.expiry.toISOString().slice(0, 10)) : null })) },
   };
 }
+
+/**
+ * The store's business days from today through the last date, by its business settings (special days, then the weekly
+ * rule, with slot exceptions). A day with no setting at all is unknown: then nothing is counted (null), never guessed.
+ */
+async function openBusinessDays(storeId: string, from: string, to: string, database: typeof prisma): Promise<Map<string, boolean> | null> {
+  const days: string[] = [];
+  for (let d = from; d <= to && days.length <= EXPIRING_PLAN_DAYS; d = addTaiwanDuration(d, 1, "DAY")) days.push(d);
+  const rules = await Promise.all(days.map((d) => loadDayBusinessHoursContext(storeId, d, database)));
+  if (rules.some((ctx) => ctx.baseRule.source === "none")) return null;
+  return new Map(days.map((d, i) => [d, !rules[i].rule.closed]));
+}
+const businessDaysThrough = (open: Map<string, boolean>, expiry: string) => {
+  let n = 0;
+  for (const [d, isOpen] of open) if (d <= expiry && isOpen) n++;
+  return n;
+};
 
 /**
  * The report for one store. Revenue, visits, today's bookings and expiring plans come from the store's own industry
@@ -225,6 +251,9 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   type RequestRow = { id: string; displayName: string | null; summary: string; status: string; createdAt: Date; category: string; preferredDate: string | null;
     customerId: string | null; people: number | null; history: unknown; operations: unknown };
   const dates = { today, yesterday, now };
+  // M3 work closure: needs the records already show fulfilled close before they are counted as open.
+  await safe("request-autoclose", () => import("./store-customer-request-autoclose")
+    .then((m) => m.closeFulfilledCustomerRequests({ storeId, module: reportModule, database, now })));
   const [metrics, openRequests, closedYesterday, ai, completedRows, unresolved, gapRows] = await Promise.all([
     reportModule === "course"
       ? import("./course-manager-report-metrics").then((m) => m.courseReportMetrics(storeId, dates, safe))
@@ -323,6 +352,7 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       closedYesterday: { handled: num(closedYesterday?.total) - dismissed, dismissed },
       items: requestRows.map((r) => ({ name: r.displayName ?? "LINE 顧客", summary: r.summary, status: r.status === "IN_PROGRESS" ? "IN_PROGRESS" : "PENDING",
         stale: isStale(r), category: r.category, preferredDate: r.preferredDate, customerId: r.customerId, since: r.createdAt.toISOString(),
+        intents: (parseOperations(r.operations) ?? []).map((o) => ({ intent: o.intent, date: o.date })),
         ...reportProgress(progress.get(r.id)) })),
     },
     expiringPlans: metrics.expiringPlans,
@@ -360,7 +390,8 @@ async function storeKnowledgeSources(storeId: string, reportModule: ReportModule
 function knowledgeLines(k: NonNullable<NonNullable<StoreManagerReport["ai"]>["knowledge"]>): string[] {
   const lines: string[] = [];
   for (const g of k.gaps) {
-    const topic = `「${oneLine(g.topic)}」近 7 天 ${g.customers} 位顧客`;
+    // A topic is the AI's words for what customers asked: one about their health is not named on LINE.
+    const topic = `「${HEALTH_TERMS.test(g.topic) ? "身體狀況相關問題" : oneLine(g.topic)}」近 7 天 ${g.customers} 位顧客`;
     if (g.kind === "knowledge") lines.push(`・知識不足｜${topic}問到，AI 沒有資料`,
       `${NEXT_STEP}若有規則，在 AI 數位管家設定的「門市知識」補充；已有設定頁的資料請改原設定頁`);
     else if (g.kind === "found") lines.push(`・後台已有｜${topic}問到，「${oneLine(g.source ?? "門市資料")}」已有相關資料，AI 未答完整`,
@@ -455,14 +486,42 @@ export const REPORT_FOOTER = "資料統計：";
 const NO_TODO = "目前無待處理事項";
 const STALE = `（超過 ${STALE_REQUEST_HOURS} 小時）`;
 
-/** The next step for a customer request, from its category and what the customer said (fixed rules, nothing invented). */
+/**
+ * What the customer asked, by the relay's structured operations (M3), most specific first: a refund or a plan extension
+ * decides the step before a booking it may mention. OTHER (an event, an offer, a complaint) leaves it to the category.
+ */
+const INTENT_ORDER: OperationIntent[] = ["REFUND", "EXTEND", "CANCEL", "RESCHEDULE", "BOOK", "PURCHASE"];
+function primaryIntent(item: ReportRequestItem) {
+  for (const intent of INTENT_ORDER) {
+    const found = item.intents?.find((o) => o.intent === intent);
+    if (found) return { intent, date: found.date && /^\d{4}-\d{2}-\d{2}$/.test(found.date) ? md(found.date) : null };
+  }
+  return null;
+}
+/** The words for each intent: what the customer asked (a safe stand-in when the summary cannot be shown). */
+const INTENT_LABELS: Record<OperationIntent, string> = { BOOK: "詢問預約", CANCEL: "取消預約", RESCHEDULE: "預約改期", PURCHASE: "購買或付款",
+  REFUND: "退款", EXTEND: "方案展延", OTHER: "其他需求" };
+
+/**
+ * The next step for a customer request (fixed rules, nothing invented): what the customer asked first (the relay's
+ * structured operations), then the request category. A request recorded before structured operations has only its
+ * category: its date is never taken as a booking date (it may be an expiry or an event day).
+ */
 function requestNextStep(item: ReportRequestItem) {
+  if (item.category === "REFUND_OR_COMPLAINT") return "了解狀況並回覆顧客；退費依門市規則處理";
+  const asked = primaryIntent(item);
+  switch (asked?.intent) {
+    case "REFUND": return "了解狀況並回覆顧客；退費依門市規則處理";
+    case "EXTEND": return "確認方案展延資格，並回覆顧客";
+    case "CANCEL": return `確認要取消的${asked.date ? ` ${asked.date} ` : ""}預約，並回覆顧客`;
+    case "RESCHEDULE": return asked.date ? `確認改至 ${asked.date} 的可預約時段，並回覆顧客` : "確認改期日期及可預約時段，並回覆顧客";
+    case "BOOK": return asked.date ? `確認 ${asked.date} 營業時間及可預約時段，並回覆顧客` : "確認顧客想約的日期及可預約時段，並回覆顧客";
+    case "PURCHASE": return "確認購買或付款內容，並回覆顧客";
+  }
   const date = item.preferredDate && /^\d{4}-\d{2}-\d{2}$/.test(item.preferredDate) ? ` ${md(item.preferredDate)} ` : "";
   switch (item.category) {
     case "EVENT_SIGNUP": return `確認${date}活動名額及報名方式，並回覆顧客`;
     case "PROMOTION": return "確認優惠內容及適用資格，並回覆顧客";
-    case "SPECIAL_REQUEST": return `確認${date}可否安排，並回覆顧客`;
-    case "REFUND_OR_COMPLAINT": return "了解狀況並回覆顧客；退費依門市規則處理";
     // M5 K5: a business inquiry is an OTHER request the AI marks 「商機洽談：」 (no new category, no migration).
     default: return /^商機洽談[:：]/.test(item.summary) ? "由負責人聯繫對方，了解合作需求"
       // The summary above is what the customer asked: confirming it is the step, nothing more is assumed.
@@ -485,9 +544,27 @@ const UNRESOLVED_NEEDS: Record<UnresolvedNeed, [string, string]> = {
   image: ["傳送圖片", "查看 LINE 對話中的圖片，確認顧客需要什麼並回覆"],
   unknown: ["需求未能辨識", "查看 LINE 對話，確認顧客需要什麼並回覆"],
 };
-/** A customer's own words about their body or health stay in the back office: LINE shows only that such a request exists. */
-const HEALTH_TERMS = /不適|不舒服|疼|痛|病|症|醫|藥|懷孕|孕|手術|受傷|傷口|過敏|血壓|血糖|糖尿|發炎|腫|癌|心臟|生理期|月經|處方|診|復健|開刀|骨折|扭傷/;
+/**
+ * A customer's own words about their body or health stay in the back office (LINE shows that such a need exists, never
+ * the words). By kind, not by single case: feeling unwell, illnesses and infections, symptoms, body states (pregnancy,
+ * menstruation), chronic conditions, injuries, and medical care. Wide on purpose: a false match only sends the manager
+ * to the back office.
+ */
+const HEALTH_TERMS = new RegExp([
+  "不適|不舒服|身體|體質|狀況不好|沒精神|虛弱|疲勞|疲倦|失眠",
+  "病|症|感冒|流感|發燒|發熱|燒到|咳|喉嚨|鼻塞|流鼻水|打噴嚏|頭暈|暈眩|噁心|想吐|嘔吐|腹瀉|拉肚子|便秘|胃|腸",
+  "感染|確診|新冠|COVID|快篩|隔離|疫苗",
+  "疼|痛|麻木|抽筋|腫|發炎|紅疹|疹|癢|過敏|氣喘|傷|疤|瘀青|骨折|扭到|拉到",
+  "懷孕|孕|產後|坐月子|哺乳|餵奶|生理期|月經|經期|更年期",
+  "血壓|血糖|糖尿|心臟|中風|癌|腫瘤|甲狀腺|痛風|靜脈曲張|水腫|關節|椎|骨刺",
+  "醫|藥|診|處方|手術|開刀|術後|住院|治療|復健|服藥|吃藥|針灸|中醫",
+].join("|"), "i");
 const HEALTH_SUMMARY = "身體狀況相關需求（內容請至後台查看）";
+/** A request whose words cannot be shown: what was asked (structured), with the rest left to the back office. */
+function healthSafeSummary(item: ReportRequestItem) {
+  const asked = [...new Set((item.intents ?? []).filter((o) => o.intent !== "OTHER").map((o) => INTENT_LABELS[o.intent]))];
+  return asked.length ? `${asked.join("、")}（另有身體狀況說明，請至後台查看）` : HEALTH_SUMMARY;
+}
 /** The step of a request merged with a payment, for a viewer who may not see payments. */
 const PAYMENT_STEP_REDACTED = `${NEXT_STEP}確認收款狀況後回覆顧客`;
 /** A request that is about a payment the customer made or owes (轉帳、匯款、付款、入帳、繳費、收款). */
@@ -529,9 +606,9 @@ function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolea
       const shown = q.progress && (!q.progress.money || view.payments) ? q.progress : null;
       const done = shown?.state === "DONE";
       items.push({ label: "顧客需求",
-        line: `・${oneLine(q.name)}｜${health ? HEALTH_SUMMARY : oneLine(q.summary)}${q.status === "IN_PROGRESS" ? "（處理中）" : ""}${q.stale && !done ? STALE : ""}${done ? "（系統已有處理紀錄）" : ""}`,
+        line: `・${oneLine(q.name)}｜${health ? healthSafeSummary(q) : oneLine(q.summary)}${q.status === "IN_PROGRESS" ? "（處理中）" : ""}${q.stale && !done ? STALE : ""}${done ? "（系統已有處理紀錄）" : ""}`,
         next: done ? `系統紀錄：${shown!.text}；確認無誤後在提醒中心結案` : shown ? `已部分完成：${shown.text}；確認其餘後回覆顧客`
-          : payment ? `核對 ${money(payment.amount)} 入帳並確認收款，再回覆顧客` : health ? "至後台查看需求內容後回覆顧客" : requestNextStep(q),
+          : payment ? `核對 ${money(payment.amount)} 入帳並確認收款，再回覆顧客` : health && !primaryIntent(q) ? "至後台查看需求內容後回覆顧客" : requestNextStep(q),
         stale: q.stale && !done, urgency: done ? 8 : q.category === "REFUND_OR_COMPLAINT" ? 1 : q.status === "IN_PROGRESS" ? 5 : 3, since: time(q.since) });
     }
     more("顧客需求", r.requests.open - listed.length);
@@ -680,7 +757,12 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
       // already booked and those not yet booked, so a booked session never reads as used or as still to arrange.
       const booked = p.booked ?? 0, open = p.remaining - booked;
       const sessions = booked ? `未使用 ${p.remaining} 堂（已預約 ${booked}・未安排 ${open}）` : `未使用 ${p.remaining} 堂・皆未安排`;
-      const next = !booked && p.remaining <= 1 ? "關懷使用狀況及續約意願" : `聯繫顧客安排未安排的 ${open} 堂`;
+      // Arranging them is suggested only when they clearly fit: at most one visit per store business day left before the
+      // expiry (from the store's own settings). Otherwise, or when the days are unknown, the store checks with the customer;
+      // the report never suggests an extension or a plan change.
+      const fits = typeof p.businessDays === "number" && open <= p.businessDays;
+      const next = !booked && p.remaining <= 1 ? "關懷使用狀況及續約意願"
+        : fits ? `聯繫顧客安排未安排的 ${open} 堂` : "確認剩餘堂數能否於期限內使用，並與顧客討論後續安排";
       return [`・${oneLine(p.name)}｜${p.total ? `${p.total} 堂方案` : oneLine(p.plan)}｜${sessions}｜${md(p.expiry)} 到期`, `${NEXT_STEP}${next}`];
     });
     const more = r.expiringPlans.count - list.length;

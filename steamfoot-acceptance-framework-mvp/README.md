@@ -4,9 +4,11 @@
 
 ## 選案與兩種完成條件
 
+本機執行時，將 `BASE_SHA` 設為受評來源的分支起點（例如 `git merge-base HEAD origin/main`）或受評單一提交的第一父提交。base 必須是 source 的祖先；main 前進後，尚未包含最新 main 的本機分支應使用自己的分支起點。空差異或沒有可執行的原生測試會回報 `BLOCKED`。
+
 ```sh
-npm run qa:acceptance -- --source HEAD --base origin/main
-npm run qa:acceptance -- --source HEAD --base origin/main --retry /path/to/report.json
+npm run qa:acceptance -- --source HEAD --base "$BASE_SHA"
+npm run qa:acceptance -- --source HEAD --base "$BASE_SHA" --retry /path/to/report.json
 ```
 
 - 一般 UI：選取變更的既有測試與同名測試；沒有對應原生業務 fixture 時，UI／RWD及必要裝置證據列 `BLOCKED`，不憑空要求別項功能的 fixture，不啟動 Next 或帳務回歸。
@@ -14,7 +16,7 @@ npm run qa:acceptance -- --source HEAD --base origin/main --retry /path/to/repor
 - 帳務、權限、共用服務或schema：擴大跨模組既有回歸；必要可執行測試缺檔、未執行、skip或失敗，CI gate必須不通過。
 - 功能特有的原生業務操作、合成身分／資料、RWD與收據斷言，由原功能PR的既有測試／QA腳本維護。共用 `browser.mjs` 保留本機隔離環境的原生Email／手機表單／Auth.js provider登入、角色／店家核對與限定範圍的遮罩截圖；不承載業務矩陣或規則。
 
-CI checkout並驗證GitHub實際的PR merge tree（dispatch則為該ref），報告記錄其精確SHA；這不會合併PR，也不把它冒稱Preview head。既有功能分支因此可使用main已合併的共用工具，不要求逐支補Framework設定。Hosted／原生頁面證據仍須核對各自精確來源，不能跨SHA折算。
+PR 的 `Required CI and QA` 彙整必要 CI 與 Automated QA。QA 以 GitHub 暫時合併提交為 source，第一父提交為 base，並核對第二父提交與 PR head 一致。正式 main 歷史驗收以 `workflow_dispatch` 提供完整 `source` 和 `base` SHA，分別是 main 第一父鏈上的受評提交及其第一父提交。報告記錄 source SHA、tree、base 和 runner。PostgreSQL CI 也採用 PR 暫時合併提交，以驗證合併後的樹。Hosted／原生頁面證據須對應其精確來源。
 
 報告只有 `PASS / FAIL / BLOCKED / SKIPPED`；只有明示不適用或保留同版PASS的群組可 `SKIPPED(required=false, reason)`。retry僅沿用來源／base／runner hash相符、前置與清理成功、完整結束且每份必要suite確有PASS結果的群組；缺少／不完整／版本不符的證據一律重跑，不把零測試算通過。報告的PASS數是assertion數，不是業務情境數；Framework合約不代表產品業務已驗。
 

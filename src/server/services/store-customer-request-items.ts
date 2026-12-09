@@ -10,10 +10,10 @@ function requestHistoryLines(history:unknown){
  if(!Array.isArray(history))return [];
  return history.slice(-10).reverse().flatMap(h=>{
   if(!h||typeof h!=='object'||typeof (h as {at?:unknown}).at!=='string')return [];
-  const e=h as {at:string;kind?:string;from?:string;to?:string;by?:string;outcome?:string;summary?:string;preferredDate?:string|null;people?:number|null};
+  const e=h as {at:string;kind?:string;from?:string;to?:string;by?:string;outcome?:string;evidence?:string;summary?:string;preferredDate?:string|null;people?:number|null};
   if(e.kind==='status'){
    const from=CUSTOMER_REQUEST_STATUSES[e.from as CustomerRequestStatus],to=e.to==='DONE'?CUSTOMER_REQUEST_OUTCOMES[e.outcome==='DISMISSED'?'DISMISSED':'HANDLED']:CUSTOMER_REQUEST_STATUSES[e.to as CustomerRequestStatus];
-   return from&&to?[{at:e.at,text:e.from==='DONE'?`${e.by??'門市人員'}：復原為${to}`:`${e.by??'門市人員'}：${from} → ${to}`}]:[];
+   return from&&to?[{at:e.at,text:e.from==='DONE'?`${e.by??'門市人員'}：復原為${to}`:`${e.by??'門市人員'}：${from} → ${to}${e.evidence?`（${e.evidence}）`:''}`}]:[];
   }
   return [{at:e.at,text:`顧客更新需求（原為：${e.summary??''}${e.preferredDate?`，${e.preferredDate.slice(5,7)}/${e.preferredDate.slice(8,10)}`:''}${e.people?`，${e.people} 位`:''}）`}];
  });
@@ -32,6 +32,8 @@ export async function describeCustomerRequests(storeId:string,viewer:{plans:bool
  /** M3: the module whose records are checked (every module; steamfoot by default). */ module?:import("@/server/services/store-customer-request-progress").RequestProgressModule},rows:Array<{kind:string;targetId?:string|null;customerName:string}&Pick<StoreNoticeItem,'requestStatus'|'requestRevision'|'requestStatusAt'|'requestStatusByName'|'requestHistory'|'requestOutcome'|'requestRestoreTo'|'requestEvidence'>>){
  const list=rows.filter(n=>n.kind==='REQUEST'&&n.customerName.startsWith('request:'));
  if(!list.length)return;
+ // M3 work closure: requests the records show fulfilled close first (system check), so the list shows them closed.
+ await import("@/server/services/store-customer-request-autoclose").then(m=>m.closeFulfilledCustomerRequests({storeId,module:viewer.module??'steamfoot',ids:list.map(n=>n.customerName.slice(8))})).catch(()=>undefined);
  const requests=await prisma.storeCustomerRequest.findMany({where:{storeId,id:{in:list.map(n=>n.customerName.slice(8))}},select:{id:true,customerId:true,displayName:true,category:true,summary:true,preferredDate:true,people:true,status:true,statusByName:true,statusChangedAt:true,revision:true,history:true,operations:true,createdAt:true}});
  const byId=new Map(requests.map(r=>[r.id,r]));
  // 建議結案 (M3, every module): read-only, fail-closed; a hint never closes anything.

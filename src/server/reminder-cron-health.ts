@@ -9,8 +9,8 @@
  * 判定規則（依今日最新一筆 jobName='reminders' CronRunLog）：
  *
  *   無紀錄                   → unhealthy / NO_RUN_TODAY
- *   OK / OK_EMPTY / PARTIAL  → healthy（PARTIAL 代表 reminders 子任務 OK，
- *                                       只是其他子任務 throw，提醒系統本身健康）
+ *   OK / OK_EMPTY / 一般 PARTIAL → healthy
+ *   PARTIAL 有課程店整批失敗、或其備援仍在執行 → unhealthy / COURSE_STORE_FAILED
  *   FAILED                   → unhealthy / FAILED
  *   STARTED 且 > 5min        → unhealthy / STARTED_STUCK
  *   STARTED 且 ≤ 5min        → healthy / RUNNING（剛好執行中，避免誤報）
@@ -23,13 +23,14 @@
 import type { CronRunStatus } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { dayRange, toLocalDateStr } from "@/lib/date-utils";
+import { COURSE_STORE_RETRY_REASON, courseStoreFailuresOf } from "@/server/reminder-cron-retry";
 
 /** STARTED 視為「卡住」的門檻（毫秒）— 與 R2-A retry 對齊 */
 export const HEALTH_STUCK_THRESHOLD_MS = 5 * 60 * 1000;
 
 const REMINDER_JOB_NAME = "reminders";
 
-export type UnhealthyReason = "NO_RUN_TODAY" | "FAILED" | "STARTED_STUCK";
+export type UnhealthyReason = "NO_RUN_TODAY" | "FAILED" | "STARTED_STUCK" | "COURSE_STORE_FAILED";
 
 /** 從 CronRunLog row 萃出非敏感的計數字段，給 healthcheck 回傳用 */
 export interface HealthRunSummary {
@@ -47,7 +48,7 @@ export type HealthVerdict =
   | { kind: "healthy"; run: HealthRunSummary } // OK / OK_EMPTY / PARTIAL
   | { kind: "running"; run: HealthRunSummary } // STARTED ≤ 5 min — 仍視為 healthy 但標 RUNNING
   | { kind: "unhealthy_no_run"; reason: "NO_RUN_TODAY" } // 無 row
-  | { kind: "unhealthy_with_run"; reason: "FAILED" | "STARTED_STUCK"; run: HealthRunSummary };
+  | { kind: "unhealthy_with_run"; reason: Exclude<UnhealthyReason, "NO_RUN_TODAY">; run: HealthRunSummary };
 
 /**
  * 純讀 DB，根據今日 reminders CronRunLog 最新 row 判定健康狀態。
@@ -73,6 +74,7 @@ export async function checkReminderCronHealth(
       sent: true,
       skipped: true,
       failed: true,
+      summary: true,
     },
   });
 
@@ -96,8 +98,11 @@ export async function checkReminderCronHealth(
   switch (latest.status) {
     case "OK":
     case "OK_EMPTY":
-    case "PARTIAL":
       return { verdict: { kind: "healthy", run }, dateTW };
+    case "PARTIAL":
+      return courseStoreFailuresOf(latest.summary) > 0
+        ? { verdict: { kind: "unhealthy_with_run", reason: "COURSE_STORE_FAILED", run }, dateTW }
+        : { verdict: { kind: "healthy", run }, dateTW };
     case "FAILED":
       return {
         verdict: { kind: "unhealthy_with_run", reason: "FAILED", run },
@@ -110,6 +115,11 @@ export async function checkReminderCronHealth(
           verdict: { kind: "unhealthy_with_run", reason: "STARTED_STUCK", run },
           dateTW,
         };
+      }
+      const summary = latest.summary;
+      if (summary && typeof summary === "object" && "retryReason" in summary &&
+          summary.retryReason === COURSE_STORE_RETRY_REASON) {
+        return { verdict: { kind: "unhealthy_with_run", reason: "COURSE_STORE_FAILED", run }, dateTW };
       }
       return { verdict: { kind: "running", run }, dateTW };
     }

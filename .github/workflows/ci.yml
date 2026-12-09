@@ -44,6 +44,10 @@ on:
         description: Release evaluation cost ceiling in US$ (enforced before every call)
         type: string
         default: '0.15'
+      store_full_only:
+        description: Run only the store AI full-slot case in release mode
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -307,6 +311,7 @@ jobs:
       model: ${{ inputs.release_model }}
       reasoning: ${{ inputs.release_reasoning }}
       max_usd: ${{ inputs.release_max_usd }}
+      store_full_only: ${{ inputs.store_full_only }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
 
@@ -334,7 +339,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -343,7 +348,7 @@ jobs:
       - name: Create schema in disposable database
         run: npx prisma db push --skip-generate
       - name: Store AI work flow and official LINE on PostgreSQL
-        run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts
+        run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/digital-butler-keyword-switch.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts
       - name: Course operations with one pooled connection (connection_limit=1)
         env:
           PLAN_REMINDER_POOL_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
@@ -363,3 +368,39 @@ jobs:
             if (!r.success || r.numPassedTests !== 4 || r.numPendingTests !== 0)
               throw new Error("All four plan makeup PostgreSQL cases must pass without skips");
           '
+
+  automated-qa:
+    if: github.event_name == 'pull_request' && github.base_ref == 'main'
+    uses: ./.github/workflows/qa-framework.yml
+
+  required-ci:
+    name: Required CI and QA
+    if: always() && github.event_name == 'pull_request' && github.base_ref == 'main'
+    needs:
+      - changed-lint
+      - targeted-tests
+      - typecheck
+      - full-vitest-baseline
+      - store-ai-work-postgres
+      - automated-qa
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check every required upstream result
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+
+          expected = {
+              "changed-lint", "targeted-tests", "typecheck",
+              "full-vitest-baseline", "store-ai-work-postgres", "automated-qa",
+          }
+          results = json.loads(os.environ["RESULTS"])
+          failed = [name for name in sorted(expected)
+                    if results.get(name, {}).get("result") != "success"]
+          if failed:
+              raise SystemExit("Required checks did not succeed: " + ", ".join(failed))
+          PYTHON

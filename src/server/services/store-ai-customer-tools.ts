@@ -51,7 +51,7 @@ export async function ownedBooking(storeId: string, customerId: string, bookingI
   if (typeof bookingId !== "string" || bookingId.length > 64) return null;
   return database.booking.findFirst({
     where: { id: bookingId, storeId, customerId, ...(active ? { bookingStatus: { in: ["PENDING", "CONFIRMED"] } } : {}) },
-    select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true, bookingStatus: true },
+    select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true, bookingStatus: true, customerRescheduleCount: true },
   });
 }
 
@@ -319,7 +319,7 @@ export function storeAiCustomerTools(input: {
         if (!booking) {
           const today = await database.booking.findMany({ where: { storeId, customerId: customer.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] },
             bookingDate: parseTaiwanDateToDbDate(toLocalDateStr()) }, take: 2,
-            select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true, bookingStatus: true } });
+            select: { id: true, bookingDate: true, slotTime: true, people: true, isMakeup: true, bookingStatus: true, customerRescheduleCount: true } });
           if (today.length === 1) booking = today[0];
           else return { text: JSON.stringify({ managerNotified: false, error: today.length ? "SEVERAL_BOOKINGS_TODAY" : "NO_BOOKING_TODAY",
             ...(today.length ? { bookings: today.map((b) => ({ bookingId: b.id, time: b.slotTime })) } : {}) }) };

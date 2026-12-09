@@ -128,7 +128,8 @@ type RuntimeRepository = {
   expireConversation(storeId: string, conversationId: string): Promise<void>;
   cancelConversation(storeId: string, conversationId: string): Promise<boolean>;
   hasPreviousValidationFailure(storeId: string, conversationId: string): Promise<boolean>;
-  findTriggeredFlow(storeId: string, text: string): Promise<{
+  /** keywordOnly: only a flow's own trigger keywords, never a top-level menu choice (used while another flow is active). */
+  findTriggeredFlow(storeId: string, text: string, options?: { keywordOnly?: boolean }): Promise<{
     id: string;
     currentPublishedVersionId: string;
     publishedVersion: { definition: Prisma.JsonValue; steps: RuntimeStep[] };
@@ -555,7 +556,7 @@ class PrismaDigitalButlerRuntimeRepository implements RuntimeRepository {
     return latest?.outcome === "VALIDATION_FAILED";
   }
 
-  async findTriggeredFlow(storeId: string, text: string) {
+  async findTriggeredFlow(storeId: string, text: string, options: { keywordOnly?: boolean } = {}) {
     const flows = await prisma.storeDigitalButlerFlow.findMany({
       where: { storeId, status: "PUBLISHED", enabled: true, currentPublishedVersionId: { not: null } },
       include: { publishedVersion: { include: { steps: { orderBy: { position: "asc" } } } } },
@@ -565,6 +566,7 @@ class PrismaDigitalButlerRuntimeRepository implements RuntimeRepository {
       if (matchesDigitalButlerTriggerKeyword(digitalButlerTriggerKeywords(flow.publishedVersion.definition), text)) {
         return { ...flow, startStepKey: null } as Awaited<ReturnType<RuntimeRepository["findTriggeredFlow"]>>;
       }
+      if (options.keywordOnly) continue;
 
       // A top-level menu choice is also a safe entry point after a completed,
       // cancelled, or handed-off conversation. Only the first choice step is
@@ -763,6 +765,56 @@ export class DigitalButlerRuntime {
     private readonly requireActivation: (storeId: string) => Promise<void> = requireDigitalButlerConversationActivation,
   ) {}
 
+  /** Starts a published flow for this sender (its keyword or a top-level menu choice matched). */
+  private async startFlow(
+    input: DigitalButlerInboundTextMessage,
+    flow: NonNullable<Awaited<ReturnType<RuntimeRepository["findTriggeredFlow"]>>>,
+    senderIdHash: string,
+  ): Promise<{ result: DigitalButlerRuntimeResult; conversationId?: string }> {
+    // A menu value (for example BOOKING) is meaningful only after it has
+    // matched this store's published menu. Never collect contact details
+    // before opening the LINE booking form.
+    if (input.provider === "LINE" && isBookingRequest(flow.initialAnswer?.value)) {
+      return { result: directBookingResult() };
+    }
+    const first = flow.publishedVersion.steps[0] ?? null;
+    const startStepIndex = flow.startStepKey
+      ? flow.publishedVersion.steps.findIndex((step) => step.stepKey === flow.startStepKey)
+      : 0;
+    if (startStepIndex < 0) {
+      return { result: { handled: true, messages: [], outcome: "INVALID_STATE" } };
+    }
+    const encryptedSenderId = encryptDigitalButlerValue(input.senderId);
+    const conversation = await this.repository.createConversation({
+      storeId: input.storeId,
+      flowId: flow.id,
+      flowVersionId: flow.currentPublishedVersionId,
+      provider: input.provider,
+      channelAccountId: input.channelAccountId,
+      senderIdHash,
+      senderIdCiphertext: prismaBytes(encryptedSenderId.ciphertext),
+      senderIdIv: prismaBytes(encryptedSenderId.iv),
+      senderIdAuthTag: prismaBytes(encryptedSenderId.authTag),
+      senderIdKeyVersion: encryptedSenderId.keyVersion,
+      currentStepKey: flow.startStepKey ?? first?.stepKey ?? null,
+      expiresAt: new Date(Date.now() + CONVERSATION_TTL_MS),
+    });
+    if (flow.initialAnswer) {
+      const saved = await this.repository.saveAnswer({
+        storeId: input.storeId,
+        conversationId: conversation.id,
+        step: flow.initialAnswer.step,
+        value: flow.initialAnswer.value,
+      });
+      if (!saved) {
+        await this.repository.cancelConversation(input.storeId, conversation.id);
+        return { result: { handled: true, messages: [], outcome: "INACTIVE_CONVERSATION" }, conversationId: conversation.id };
+      }
+      conversation.answers.push({ step: { stepKey: flow.initialAnswer.step.stepKey }, value: flow.initialAnswer.value as Prisma.JsonValue });
+    }
+    return { result: await this.runAutomaticSteps(conversation, startStepIndex), conversationId: conversation.id };
+  }
+
   async handleText(input: DigitalButlerInboundTextMessage): Promise<DigitalButlerRuntimeResult> {
     const identity = eventIdentity(input);
     if (!identity) return { handled: false, messages: [], outcome: "IDENTITY_INCOMPLETE" };
@@ -821,48 +873,8 @@ export class DigitalButlerRuntime {
     if (!conversation) {
       const flow = await this.repository.findTriggeredFlow(input.storeId, input.text);
       if (!flow?.publishedVersion) return finish({ handled: false, messages: [], outcome: "NO_MATCH" });
-      // A menu value (for example BOOKING) is meaningful only after it has
-      // matched this store's published menu. Never collect contact details
-      // before opening the LINE booking form.
-      if (input.provider === "LINE" && isBookingRequest(flow.initialAnswer?.value)) {
-        return finish(directBookingResult());
-      }
-      const first = flow.publishedVersion.steps[0] ?? null;
-      const startStepIndex = flow.startStepKey
-        ? flow.publishedVersion.steps.findIndex((step) => step.stepKey === flow.startStepKey)
-        : 0;
-      if (startStepIndex < 0) {
-        return finish({ handled: true, messages: [], outcome: "INVALID_STATE" });
-      }
-      const encryptedSenderId = encryptDigitalButlerValue(input.senderId);
-      conversation = await this.repository.createConversation({
-        storeId: input.storeId,
-        flowId: flow.id,
-        flowVersionId: flow.currentPublishedVersionId,
-        provider: input.provider,
-        channelAccountId: input.channelAccountId,
-        senderIdHash,
-        senderIdCiphertext: prismaBytes(encryptedSenderId.ciphertext),
-        senderIdIv: prismaBytes(encryptedSenderId.iv),
-        senderIdAuthTag: prismaBytes(encryptedSenderId.authTag),
-        senderIdKeyVersion: encryptedSenderId.keyVersion,
-        currentStepKey: flow.startStepKey ?? first?.stepKey ?? null,
-        expiresAt: new Date(Date.now() + CONVERSATION_TTL_MS),
-      });
-      if (flow.initialAnswer) {
-        const saved = await this.repository.saveAnswer({
-          storeId: input.storeId,
-          conversationId: conversation.id,
-          step: flow.initialAnswer.step,
-          value: flow.initialAnswer.value,
-        });
-        if (!saved) {
-          await this.repository.cancelConversation(input.storeId, conversation.id);
-          return finish({ handled: true, messages: [], outcome: "INACTIVE_CONVERSATION" }, conversation.id);
-        }
-        conversation.answers.push({ step: { stepKey: flow.initialAnswer.step.stepKey }, value: flow.initialAnswer.value as Prisma.JsonValue });
-      }
-      return finish(await this.runAutomaticSteps(conversation, startStepIndex), conversation.id);
+      const started = await this.startFlow(input, flow, senderIdHash);
+      return finish(started.result, started.conversationId);
     }
 
     // Global commands intentionally run before current-field validation. This
@@ -875,6 +887,21 @@ export class DigitalButlerRuntime {
     const steps = conversation.flowVersion.steps;
     const index = steps.findIndex((step) => step.stepKey === conversation?.currentStepKey);
     const step = steps[index];
+
+    // Another published flow's own trigger keyword (the store's saved keyword, exact) moves the customer to that
+    // flow, as LINE's keyword auto-reply would, instead of being taken as an answer here or handed to the AI.
+    // A listed choice of this question stays this flow's answer. Only this guidance conversation is closed: answers
+    // and records it already saved (leads, support cases) and any booking stay exactly as they are.
+    if (!(step?.type === "SINGLE_CHOICE" && !validateAnswer(step, input.text).error)) {
+      const other = await this.repository.findTriggeredFlow(input.storeId, input.text, { keywordOnly: true });
+      if (other?.publishedVersion && other.id !== conversation.flowId) {
+        if (!(await this.repository.cancelConversation(conversation.storeId, conversation.id))) {
+          return finish({ handled: true, messages: [], outcome: "INACTIVE_CONVERSATION" }, conversation.id);
+        }
+        const started = await this.startFlow(input, other, senderIdHash);
+        return finish(started.result, started.conversationId);
+      }
+    }
     if (!step || !["FREE_TEXT", "SINGLE_CHOICE", "TAIWAN_MOBILE"].includes(step.type)) {
       const cancelled = await this.repository.cancelConversation(conversation.storeId, conversation.id);
       return finish({

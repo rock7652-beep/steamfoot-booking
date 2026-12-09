@@ -96,3 +96,19 @@ it("never authorizes a different provider through the legacy notification id", a
   expect(db.customer.findMany).not.toHaveBeenCalled();
   expect(db.account.findUnique).toHaveBeenCalledWith(expect.objectContaining({ where: { provider_providerAccountId: { provider: "line-provider:901", providerAccountId: "same-raw-subject" } } }));
 });
+
+it("loginIdentityOnly resolves the same login identities as the member area and never a notification recipient", async () => {
+  const options = { loginIdentityOnly: true, explainFailure: true };
+  // Account only (e.g. a pre-marker store-channel login) and identity link only: the member area accepts both.
+  db.customerIdentityLink.findUnique.mockResolvedValue(null);
+  expect(await resolveVerifiedLineCustomer("s", "subject", options)).toMatchObject({ id: "c" });
+  expect(await resolveVerifiedLineCustomer("s", "subject")).toMatchObject({ id: "c" });
+  db.customerIdentityLink.findUnique.mockResolvedValue({ userId: "u", customer });
+  db.account.findUnique.mockResolvedValue(null);
+  expect(await resolveVerifiedLineCustomer("s", "subject", options)).toMatchObject({ id: "c" });
+  // Neither: no fallback to a trusted notification recipient.
+  db.customerIdentityLink.findUnique.mockResolvedValue(null);
+  db.customer.findMany.mockResolvedValue([{ ...customer, lineLinkSource: "CODE" }]);
+  expect(await resolveVerifiedLineCustomer("s", "subject", options)).toBeNull();
+  expect(db.customer.findMany).not.toHaveBeenCalled();
+});

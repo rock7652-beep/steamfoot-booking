@@ -1054,9 +1054,17 @@ export async function updateBooking(
       });
     }
 
+    // A date or time change records where the booking moved (M3: the reschedule a customer asked for is then
+    // verifiable from the store's own records, like a customer's self-service reschedule).
+    const moved = Boolean(data.bookingDate || data.slotTime)
+      && (targetDateStr !== booking.bookingDate.toISOString().slice(0, 10) || targetSlot !== booking.slotTime);
     await recordOperationAudit({
       actorUserId: user.id, storeId: booking.storeId, module: "STEAM",
       targetType: "Booking", targetId: bookingId, action: "UPDATE", summary: "修改預約",
+      ...(moved ? {
+        before: { date: booking.bookingDate.toISOString().slice(0, 10), time: booking.slotTime },
+        after: { date: targetDateStr, time: targetSlot },
+      } : {}),
     });
 
     revalidateAll();

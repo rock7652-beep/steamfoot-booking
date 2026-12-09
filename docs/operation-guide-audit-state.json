@@ -1,19 +1,20 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2026-12-08",
+  "auditDateTaipei": "2026-12-09",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
-  "previousSuccessfulAuditCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
+  "lastInventoriedMainCommit": "f1085ddc08c82506271d19969715a51cf677276a",
+  "previousSuccessfulAuditCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
   "newGuideIds": [],
   "updatedGuideIds": [
+    "AI-STORE01",
     "REQ01",
     "RPT01",
-    "AI-STORE01",
-    "D03",
-    "C129"
+    "N01",
+    "F04",
+    "F01"
   ],
   "cumulativeDraftNewGuideIds": [
     "C178",
@@ -821,12 +822,20 @@
     1695,
     1696,
     1697,
-    1698
+    1698,
+    1718,
+    1717,
+    1722,
+    1720,
+    1725,
+    1723,
+    1726,
+    1727
   ],
   "interactionStatus": "latest-revisions-await-authenticated-acceptance",
   "allArticlesInteractionVerified": false,
   "allSystemCoverageComplete": false,
-  "continuation": "12/6新增0更新12；239題15類、164題文章差異待驗，原93題證據保留。",
+  "continuation": "12/9新增0更新6；239題15類、164題文章差異待驗，原93題證據保留。",
   "supplementalCourseReview": {
     "baseCommit": "f7ac8433f062c83dd2d756aeecd2e513a33c239e",
     "newGuideIds": [
@@ -860,7 +869,7 @@
   "frontendArticleCount": 0,
   "backendInteractionPendingCount": 164,
   "totalInteractionPendingCount": 164,
-  "reviewedMainCommitCount": 14,
+  "reviewedMainCommitCount": 27,
   "reviewedStandaloneCommits": [
     "df832d7e",
     "f63af716",
@@ -1016,7 +1025,7 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
+    "sourceCommit": "f1085ddc08c82506271d19969715a51cf677276a",
     "status": "pending-preview-login-check",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
@@ -1028,7 +1037,7 @@
       "I20仍需具store_operation_audit的隔離OWNER身分"
     ],
     "nonBlockingFollowups": [
-      "唯讀驗本批指南差異；不結案需求、不發日報、不開AI或試聊、不儲存提醒。"
+      "只從指南入口唯讀核對本批6題；需求清單本身可能觸發自動結案，未確認隔離前不讀正式需求；不發日報、不開AI或試聊、不儲存設定。"
     ],
     "rolesVerified": [],
     "mergeReadiness": "新草稿不自動合併；PR1307已發布，待驗紀錄保留。"
@@ -1065,7 +1074,7 @@
     "articleCount": 22
   },
   "frontendUpdatedGuideIds": [],
-  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261207.json",
+  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261208.json",
   "backendCatalogFrontendRetirement": {
     "dateTaipei": "2026-10-10",
     "guideIds": [
@@ -1379,19 +1388,22 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "fromCommit": "8828f80863634a244b631d89ae3c61cae3d88aab",
-    "toCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
-    "commitCount": 5,
-    "fileCount": 180,
+    "fromCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
+    "toCommit": "f1085ddc08c82506271d19969715a51cf677276a",
+    "commitCount": 27,
+    "fileCount": 68,
     "pullRequests": [
-      1709,
-      1712,
-      1713,
-      1714,
-      1715
+      1718,
+      1717,
+      1722,
+      1720,
+      1725,
+      1723,
+      1726,
+      1727
     ],
     "scope": "backend-only",
-    "previousSnapshot": "docs/operation-guide-audit-state-20261207.json"
+    "previousSnapshot": "docs/operation-guide-audit-state-20261208.json"
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1628,7 +1640,15 @@
     1712,
     1713,
     1714,
-    1715
+    1715,
+    1718,
+    1717,
+    1722,
+    1720,
+    1725,
+    1723,
+    1726,
+    1727
   ],
   "currentValidation": {
     "status": "local-guide-checks-passed-authenticated-acceptance-pending",
@@ -1640,9 +1660,10 @@
       "passed": 243,
       "failed": 0
     },
-    "eslint": "passed (6 affected TypeScript files)",
-    "typecheck": "passed full tsc after local Prisma client regeneration; 8GB heap; no DB operations",
+    "eslint": "passed (5 affected TypeScript files)",
     "whitespace": "passed (own changes; inherited main whitespace retained)",
+    "sourceReferences": "passed (6 updated guides; runtime detail constant retained)",
+    "typecheck": "passed full tsc after local Prisma client regeneration; 8GB heap; no DB operations",
     "qaFramework": "BLOCKED local preflight ISOLATED_PREREQUISITE_UNAVAILABLE; PostgreSQL tooling absent, runtime NOT_CREATED; not a test PASS"
   },
   "sourceAddedBackendGuideIds": [],
@@ -1663,8 +1684,8 @@
     "latestScope": "exact guide Preview prebuild archives artifacts review images outside ephemeral build root with byte-exact recovery; git sources and public runtime assets preserved"
   },
   "acceptanceReconciliation": {
-    "report": "docs/operation-guide-acceptance-reconciliation-20261208.md",
-    "data": "docs/operation-guide-acceptance-reconciliation-20261208.json",
+    "report": "docs/operation-guide-acceptance-reconciliation-20261209.md",
+    "data": "docs/operation-guide-acceptance-reconciliation-20261209.json",
     "reviewedOriginalPending": 164,
     "currentPending": 164,
     "priorGuideAcceptancePreserved": 93,

@@ -151,7 +151,16 @@ export async function storeAiLineWillAnswer(input: { storeId: string; lineUserId
   return !(await humanSupportHold(input.storeId, input.lineUserId, settings.humanHandoff, state?.lastCustomerAt ?? null, database));
 }
 
-export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" | "LIMITED" | "REPLIED" | "WAITED" | "REPLY_FAILED" | "ERROR";
+/**
+ * FAILED_BEFORE_ANSWER: an error before the model was asked (gates, data reads, the turn claim): nothing was sent and
+ * no tool ran, so the caller may still send its own reply. ERROR: an error once the model was asked; a tool may have
+ * run, so nothing else is sent for this message.
+ */
+export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" | "LIMITED" | "REPLIED" | "WAITED" | "REPLY_FAILED"
+  | "FAILED_BEFORE_ANSWER" | "ERROR";
+
+/** How far this turn got: whether the model was asked (a tool may have run) and whether a reply was attempted. */
+type StoreAiLineProgress = { answering: boolean; replying: boolean };
 
 /**
  * Store official LINE text that no existing feature handled. Returns NOT_SERVING
@@ -159,7 +168,7 @@ export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" |
  * identity is the store's existing LINE member link (signature-verified webhook
  * user linked to a Customer of this store); unlinked users get general help only.
  */
-export async function handleStoreAiLineText(input: {
+type StoreAiLineTextInput = {
   storeId: string; lineUserId: string; text: string; replyToken: string; webhookEventId: string;
   /** LINE event source type; only one-to-one chats ("user") are served. */
   sourceType?: string;
@@ -179,7 +188,23 @@ export async function handleStoreAiLineText(input: {
    * data, then answered by the same store AI. Neither the image nor the description is stored.
    */
   image?: { messageId: string; fetchImage?: typeof fetchLineMessageImage };
-}): Promise<StoreAiLineOutcome> {
+};
+
+/**
+ * Store official LINE text that no existing feature handled. Never throws: an unexpected error is reported by how far
+ * the turn got, so the caller knows whether anything was sent or done (no second reply, no repeated work).
+ */
+export async function handleStoreAiLineText(input: StoreAiLineTextInput): Promise<StoreAiLineOutcome> {
+  const progress: StoreAiLineProgress = { answering: false, replying: false };
+  try {
+    return await runStoreAiLineText(input, progress);
+  } catch {
+    console.error(JSON.stringify({ event: "store_ai_line_failed", storeId: input.storeId, answering: progress.answering, replying: progress.replying }));
+    return progress.replying ? "REPLY_FAILED" : progress.answering ? "ERROR" : "FAILED_BEFORE_ANSWER";
+  }
+}
+
+async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAiLineProgress): Promise<StoreAiLineOutcome> {
   const { storeId, lineUserId, replyToken, webhookEventId, env = process.env, database = prisma, reply = replyMessage } = input;
   const text = input.image ? STORE_AI_IMAGE_MESSAGE : input.text.trim();
   const imageDaily = aiOperatingPolicy(env).imageDaily;
@@ -279,6 +304,10 @@ export async function handleStoreAiLineText(input: {
   // M3: needs this same LINE identity left before it was a verified member are now that member's (the store can check
   // them against the member's records). Same requester only; never by phone or name. Best effort.
   if (customer) await linkCustomerRequestsToMember(storeId, scopeKey, customer.id, database).catch(() => undefined);
+  // M3 work closure: the member's needs the records show fulfilled (by the store, or by this turn's own work) close after the
+  // turn, so this turn can still tell the customer what was done (the evidence it answers from). Fail-soft.
+  const closeFulfilled = () => customer ? import("./store-customer-request-autoclose").then((m) => m.closeFulfilledCustomerRequests({
+    storeId, module: aiModule, customerId: customer.id, database })).catch(() => []) : Promise.resolve([]);
   const openRequests = await listOpenCustomerRequests(storeId, scopeKey, database).catch(() => []);
   // Human-AI Context Sharing (H): what the store executed in the system for this verified member, and needs the
   // store closed recently. Read-only from existing records; fail-closed (nothing shown) on any error.
@@ -378,6 +407,7 @@ export async function handleStoreAiLineText(input: {
   let result;
   try {
     result = await runStoreAiTrial({
+      onAnswering: () => { progress.answering = true; },
       onClaimed: () => { loading.pending = startLoading({ storeId }, lineUserId).catch((): LineLoadingResult => ({ started: false, reason: "network_error" })); },
       channelTools, contextSources,
       // Ownership is re-checked right before every write (AI Core beforeOperation): a person who took over while the
@@ -407,6 +437,7 @@ export async function handleStoreAiLineText(input: {
     if (error instanceof StoreAiTrialError && error.message.startsWith(`${IMAGE_LIMIT_ERROR}:`)) {
       // Image limit (per customer or store, per Taiwan day): no read, but the customer is asked to write instead.
       console.info(JSON.stringify({ event: "store_ai_image_limited", storeId, scope: error.message.split(":")[1] }));
+      progress.replying = true;
       await reply(storeId, replyToken, [{ type: "text", text: STORE_AI_LIMIT_REPLIES.image }], { format: "native-text" });
       return "LIMITED";
     }
@@ -416,11 +447,12 @@ export async function handleStoreAiLineText(input: {
       console.info(JSON.stringify(customerMinutes !== null
         ? { event: "store_ai_customer_limited", storeId, resumeInMinutes: customerMinutes }
         : { event: "store_ai_store_limited", storeId, reason: error.message }));
+      progress.replying = true;
       await reply(storeId, replyToken, [{ type: "text", text: customerMinutes !== null
         ? STORE_AI_LIMIT_REPLIES.customer(customerMinutes) : STORE_AI_LIMIT_REPLIES.store }], { format: "native-text" });
       return "LIMITED";
     }
-    return "ERROR";
+    return progress.answering ? "ERROR" : "FAILED_BEFORE_ANSWER";
   }
 
   // The animation request must reach LINE before the reply (otherwise it would show after the answer). It has
@@ -428,6 +460,8 @@ export async function handleStoreAiLineText(input: {
   const loadingResult = loading.pending ? await loading.pending : null;
   // The AI may decide to send nothing (a validated wait): no reply, no fallback sentence; the turn is not a failure.
   const waited = result.outcome === "WAIT";
+  // Needs this turn's work or the store's earlier work fulfilled close now (the store does not close them again).
+  if (openRequests.length || result.workDone) await closeFulfilled();
   // Re-check ownership right before sending: a person who took this customer over while the model was working
   // owns the conversation now, so a reply with nothing done is not sent. Store work this turn did complete is
   // never treated as not done: its reply is still sent (the customer must know the result) and the log marks it.
@@ -444,6 +478,7 @@ export async function handleStoreAiLineText(input: {
     return "HUMAN_HANDOFF";
   }
   // AI conversation is LINE native text, like the brand AI; never the system Flex card.
+  progress.replying = !waited;
   const sent = waited ? { success: true } : await reply(storeId, replyToken, [{ type: "text", text: lineText(result.text) }], { format: "native-text" });
   await database.storeAiTrialLog.update({
     where: { id: result.logId },
@@ -472,18 +507,23 @@ export async function handleStoreAiLineText(input: {
       ...(waited ? { unanswered: addHeld(unanswered, image ? customerImageTurnText(imageKind) : text) } : {}),
     };
     const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
-    if (!live) {
-      await database.storeAiConversation.upsert({
-        where: { scopeKey },
-        create: { scopeKey, storeId, state: next, expiresAt },
-        update: { state: next, expiresAt, revision: { increment: 1 } },
-      });
-    } else {
-      // Lost update (two messages at once) only drops context, never store work.
-      await database.storeAiConversation.updateMany({
-        where: { scopeKey, revision: live.revision },
-        data: { state: next, expiresAt, revision: { increment: 1 } },
-      });
+    // The reply is already sent: a failed save only drops this turn's context, never the outcome (no second reply).
+    try {
+      if (!live) {
+        await database.storeAiConversation.upsert({
+          where: { scopeKey },
+          create: { scopeKey, storeId, state: next, expiresAt },
+          update: { state: next, expiresAt, revision: { increment: 1 } },
+        });
+      } else {
+        // Lost update (two messages at once) only drops context, never store work.
+        await database.storeAiConversation.updateMany({
+          where: { scopeKey, revision: live.revision },
+          data: { state: next, expiresAt, revision: { increment: 1 } },
+        });
+      }
+    } catch {
+      console.error(JSON.stringify({ event: "store_ai_line_state_not_saved", storeId }));
     }
   }
   return waited ? "WAITED" : sent.success ? "REPLIED" : "REPLY_FAILED";

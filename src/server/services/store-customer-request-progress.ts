@@ -9,7 +9,7 @@ import { executedRecordLine, executedTotalLine, executedTotals, operationDates, 
  * M3 Closed-loop Intelligence, AI Native (Architecture Review 2026-12-07): the AI states what the customer asked as
  * structured operations when it records the need (store-customer-request-operations); this module only checks each
  * operation against the member's own authoritative records (bookings, purchases, refunds). It never reads the
- * customer's words, never closes a request and never tells the customer anything. Shared by every module.
+ * customer's words and never tells the customer anything; closing a fully done request is store-customer-request-autoclose. Shared by every module.
  *
  * Four states:
  * - DONE: records of this member, made after the need was stated and still in effect, fulfil every operation.
@@ -270,7 +270,7 @@ export async function readMemberRecords(input: {
       dates.length ? database.booking.findMany({
         // Booking dates are stored as UTC-midnight dates: the ISO date part is the Taiwan date (date-time rules exception).
         where: { storeId, customerId, bookingDate: { in: dates.map((d) => new Date(`${d}T00:00:00.000Z`)) } },
-        select: { bookingDate: true, slotTime: true, people: true, bookingStatus: true, createdAt: true, updatedAt: true, customerRescheduledAt: true }, take: 50,
+        select: { id: true, bookingDate: true, slotTime: true, people: true, bookingStatus: true, createdAt: true, updatedAt: true, customerRescheduledAt: true }, take: 50,
       }) : [],
       input.purchases ? database.transaction.findMany({
         // Paid only: a transfer awaiting the store's confirmation (paymentStatus PENDING) is not yet a sale (Codex P2).
@@ -284,9 +284,25 @@ export async function readMemberRecords(input: {
         orderBy: { createdAt: "asc" }, take: PURCHASE_TAKE,
       }) : [],
     ]);
-    for (const b of bookings) out.push({ kind: "BOOKING", date: b.bookingDate.toISOString().slice(0, 10), time: b.slotTime, people: b.people,
-      active: !["CANCELLED", "NO_SHOW"].includes(b.bookingStatus), cancelled: b.bookingStatus === "CANCELLED", createdAt: b.createdAt, changedAt: b.updatedAt,
-      movedAt: b.customerRescheduledAt });
+    // A store-side move (back office, or the AI under the store's authorization) is recorded in the operation audit with
+    // where it moved to: the latest such move to the booking's current date and time is when it moved there.
+    const storeMoves = bookings.length ? await database.auditLog.findMany({
+      where: { storeId, targetType: "Booking", targetId: { in: bookings.map((b) => b.id) }, action: { in: ["UPDATE", "AUTO_AI_RESCHEDULE"] }, createdAt: { gt: since } },
+      select: { targetId: true, afterJson: true, createdAt: true }, orderBy: { createdAt: "desc" }, take: 100,
+    }) : [];
+    const storeMovedAt = (b: (typeof bookings)[number]) => {
+      const date = b.bookingDate.toISOString().slice(0, 10);
+      return storeMoves.find((m) => {
+        const to = m.afterJson as { date?: unknown; time?: unknown } | null;
+        return m.targetId === b.id && to?.date === date && to?.time === b.slotTime;
+      })?.createdAt ?? null;
+    };
+    for (const b of bookings) {
+      const moves = [b.customerRescheduledAt, storeMovedAt(b)].filter((d): d is Date => !!d);
+      out.push({ kind: "BOOKING", date: b.bookingDate.toISOString().slice(0, 10), time: b.slotTime, people: b.people,
+        active: !["CANCELLED", "NO_SHOW"].includes(b.bookingStatus), cancelled: b.bookingStatus === "CANCELLED", createdAt: b.createdAt, changedAt: b.updatedAt,
+        movedAt: moves.length ? new Date(Math.max(...moves.map((d) => d.getTime()))) : null });
+    }
     for (const t of transactions) {
       const amount = Math.abs(Number(t.amount));
       if (t.transactionType === "REFUND") out.push({ kind: "REFUND", amount, at: t.createdAt, name: t.customerPlanWallet?.plan?.name ?? null });

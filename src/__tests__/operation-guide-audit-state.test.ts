@@ -32,14 +32,14 @@ describe("incremental guide audit accounting", () => {
   });
 
   it("records the current main and attributes prior acceptance without clearing new revisions", () => {
-    expect(state.lastInventoriedMainCommit).toBe("6c6b28971541ce77e796238bbbfe5b7448295c6b");
-    expect(state.previousSuccessfulAuditCommit).toBe("8828f80863634a244b631d89ae3c61cae3d88aab");
+    expect(state.lastInventoriedMainCommit).toBe("f1085ddc08c82506271d19969715a51cf677276a");
+    expect(state.previousSuccessfulAuditCommit).toBe("6c6b28971541ce77e796238bbbfe5b7448295c6b");
     expect(state.priorUserAcceptance.status).toBe("user-confirmed-passed");
     expect(state.authenticatedAcceptance.guideIdsCleared).toEqual([]);
     expect(state.backendCatalogFrontendRetirement.articleCount).toBe(8);
     expect(state.frontendNewGuideIds).toEqual([]);
     const history = JSON.parse(readFileSync(state.previousAuditSnapshot, "utf8"));
-    expect(history.lastInventoriedMainCommit).toBe("8828f80863634a244b631d89ae3c61cae3d88aab");
+    expect(history.lastInventoriedMainCommit).toBe("6c6b28971541ce77e796238bbbfe5b7448295c6b");
     expect(history.totalInteractionPendingCount).toBe(164);
     expect(state.interactionPendingGuideIds.filter((id: string) => !history.interactionPendingGuideIds.includes(id))).toEqual([]);
     expect(history.interactionPendingGuideIds.every((id: string) => state.interactionPendingGuideIds.includes(id))).toBe(true);

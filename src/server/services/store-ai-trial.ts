@@ -66,6 +66,7 @@ import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTool
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
+import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
 
 /** Identity state, written once: a store member recognised by their bound LINE notification who has no member
@@ -143,6 +144,8 @@ export async function runStoreAiTrial(input: {
   contextSources?: { id: string; title: string; text: string }[];
   /** Called once this turn is claimed (not a duplicate, within limits), before knowledge, tools and the model. */
   onClaimed?: () => void;
+  /** Called right before the model is asked (tools may run from here on). */
+  onAnswering?: () => void;
   /** Per-customer hourly protection, checked atomically with the claim (same store lock as the cost limit). */
   customerLimit?: CustomerHourlyLimit;
   /**
@@ -282,8 +285,13 @@ export async function runStoreAiTrial(input: {
       previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "" }) : []),
   ];
   // With the member's habits in context, a booking time the member never said is confirmed with them first (M2).
-  const tools = habits ? offered.map((tool) => storeAiHabitBookingGuard(tool, { previousReply: recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "",
-    customerTexts: [...recent.filter((turn) => turn.speaker === "user").map((turn) => turn.text), message] })) : offered;
+  const previousReply = recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "";
+  const tools = offered.map((tool) => {
+    const guarded = verified && aiModule === "steamfoot" ? guardStoreAiRescheduleChoice(tool, verified.session, message, previousReply) : tool;
+    return habits ? storeAiHabitBookingGuard(guarded, { previousReply,
+      customerTexts: [...recent.filter((turn) => turn.speaker === "user").map((turn) => turn.text), message] }) : guarded;
+  });
+  const choosingSlot = verified && aiModule === "steamfoot" && activeStoreAiRescheduleChoice(verified.session);
   // The current time and everything about this customer are turn-specific: sent after the store's stable knowledge.
   const sources = [...knowledge.sources.map((s) => (s.id === "now" ? { ...s, turnSpecific: true as const } : s)),
     { id: "customer", title: "對話對象", url: "", turnSpecific: true as const,
@@ -291,10 +299,13 @@ export async function runStoreAiTrial(input: {
       : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
     // Shown only when there is something remembered (an empty memory costs nothing in the request).
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "", turnSpecific: true as const }] : []),
+    ...(choosingSlot ? [{ id: "pending-reschedule-choice", title: "改期待選時段", url: "", turnSpecific: true as const,
+      text: "上一個改期時段不可用。顧客若還沒指定替代日期與 24 小時制時間（YYYY-MM-DD HH:mm），先請他選定，不自行挑選、改期或轉達門市。若已預覽了顧客親自選定的時段，可以按原有確認流程處理。" }] : []),
     ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
+  input.onAnswering?.();
   const answer = await selectBrandAiAnswer(
     prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
@@ -310,6 +321,9 @@ export async function runStoreAiTrial(input: {
   // The image read reports no cache breakdown: its input is counted as written to the 30-minute cache (never lower).
   const cache = diag?.cache || prepared?.inputTokens ? { cached: diag?.cache?.cached ?? 0, write12h: diag?.cache?.write12h ?? 0,
     write30m: (diag?.cache?.write30m ?? 0) + (prepared?.inputTokens ?? 0) } : null;
+  // From here the model has answered (and its store work, if any, is committed): bookkeeping that fails must not
+  // drop the answer, or the customer would get nothing while the work stays done (#1717). The row then stays
+  // PENDING and is reserved at the worst case like any in-flight turn; the failure is logged with codes only.
   await database.storeAiTrialLog.update({
     where: { id: logId },
     data: {
@@ -329,6 +343,9 @@ export async function runStoreAiTrial(input: {
         ...(answer.outcome === "ANSWER" && captured.gap && storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name])
           ? { gap: captured.gap } : {}) } : undefined,
     },
+  }).catch((error: unknown) => {
+    console.error(JSON.stringify({ event: "store_ai_trial_log_not_saved", storeId: input.storeId, outcome: answer.outcome,
+      code: error instanceof Error ? error.message.slice(0, 40) : "UNKNOWN" }));
   });
   // A turn that did not produce a validated answer is logged with codes and numbers only (no message or answer
   // text), so a fallback reply can be traced from the deployment logs without the database.
@@ -350,7 +367,11 @@ export async function runStoreAiTrial(input: {
       model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
       estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0, cache),
     },
-    today: { ...(await todayUsage(storeId, database)), limit },
+    // Only the store's trial page shows today's usage; a LINE answer is never dropped for it.
+    today: { ...(await todayUsage(storeId, database).catch((error: unknown) => {
+      if (channel === "TRIAL") throw error;
+      return { turns: 0, estimatedMicros: 0 };
+    })), limit },
   };
 }
 

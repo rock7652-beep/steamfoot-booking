@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SIX_LINKS, SIX_TEXT } from "./fixtures/six-color-sweat-rule";
 import { randomUUID } from "node:crypto";
 import { BRAND_AI_FAQ } from "@/lib/brand-ai-faq";
 vi.mock("@/server/services/brand-ai-quota", () => ({
@@ -486,7 +487,7 @@ describe("LINE webhook store-aware signature and reply", () => {
     expect(replyMessageMock).not.toHaveBeenCalled(); // the store AI already replied with the limit notice
   });
 
-  it.each(["NOT_SERVING", "ERROR"])("sends the flow's own reply when the AI ends up not answering (%s)", async (outcome) => {
+  it.each(["NOT_SERVING", "FAILED_BEFORE_ANSWER"])("sends the flow's own reply when the AI ends up not answering (%s)", async (outcome) => {
     handleStoreAiLineTextMock.mockResolvedValueOnce(outcome);
     digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
       pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
@@ -495,6 +496,29 @@ describe("LINE webhook store-aware signature and reply", () => {
       source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: `fb-${outcome}`, text: "隨便問問" } }] }));
     expect(replyMessageMock).toHaveBeenCalledTimes(1);
     expect(JSON.stringify(replyMessageMock.mock.calls[0])).toContain("請點選下方提供的選項。");
+  });
+
+  // 六色汗案例 (#1717): a keyword moved into a LINE 自動回覆 flow is answered by the flow once; the store AI is not asked.
+  it("answers a rule keyword with the flow's reply only, never also with the store AI", async () => {
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: true, outcome: "COMPLETED", messages: [{ type: "text", text: SIX_TEXT }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: "evt-rule", type: "message", replyToken: "reply-rule",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: "rule", text: "六色汗案例" } }] }));
+    expect(replyMessageMock).toHaveBeenCalledTimes(1);
+    expect(replyMessageMock.mock.calls[0][2]).toEqual([{ type: "text", text: SIX_TEXT }]);
+    for (const link of SIX_LINKS) expect(JSON.stringify(replyMessageMock.mock.calls[0][2])).toContain(JSON.stringify(link).slice(1, -1));
+    expect(handleStoreAiLineTextMock).not.toHaveBeenCalled();
+  });
+
+  // Once the model was asked a tool may have run, and a reply attempt may have used the token: nothing more is sent.
+  it.each(["ERROR", "REPLY_FAILED", "WAITED", "HUMAN_HANDOFF", "DUPLICATE"])("sends no second reply after the AI took the message (%s)", async (outcome) => {
+    handleStoreAiLineTextMock.mockResolvedValueOnce(outcome);
+    digitalButlerHandleTextMock.mockResolvedValueOnce({ handled: false, messages: [], outcome: "DEFERRED_TO_AI",
+      pendingQuestion: "可選：A、B", fallbackMessages: [{ type: "text", text: "請點選下方提供的選項。" }] });
+    const { POST } = await import("@/app/api/line/webhook/route");
+    await POST(postReq({ destination: "D_hsinchu", events: [{ webhookEventId: `evt-nofb-${outcome}`, type: "message", replyToken: "reply-fb",
+      source: { type: "user", userId: "U-hsinchu-store" }, message: { type: "text", id: `nofb-${outcome}`, text: "隨便問問" } }] }));
+    expect(replyMessageMock).not.toHaveBeenCalled();
   });
 
   it("never offers the AI hand-over in a group chat", async () => {
