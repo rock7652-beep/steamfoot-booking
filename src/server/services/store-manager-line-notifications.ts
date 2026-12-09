@@ -354,9 +354,11 @@ export function buildStoreManagerNotificationMessage(
 async function ownershipPostbacks(event: StoreManagerNotificationEvent) {
   if (event.type !== "HUMAN_SUPPORT_REQUESTED" && event.type !== "HUMAN_SUPPORT_FINAL_REMINDER" && event.type !== "CUSTOMER_REQUEST") return undefined;
   try {
-    const { ownershipButtonsFor, supportCaseCustomerLineUserId } = await import("./ai-conversation-ownership");
+    const { managerReplyUrl, ownershipButtonsFor, supportCaseCustomerLineUserId } = await import("./ai-conversation-ownership");
     const customer = event.type === "CUSTOMER_REQUEST" ? event.customerLineUserId : await supportCaseCustomerLineUserId(event.storeId, event.leadId);
-    return await ownershipButtonsFor(event.storeId, customer);
+    const buttons = await ownershipButtonsFor(event.storeId, customer);
+    const take = buttons?.[0];
+    return take ? [{ label: take.label, uri: managerReplyUrl(event.storeSlug, take.data) }] : undefined;
   } catch {
     return undefined;
   }
