@@ -761,6 +761,13 @@ M0（立即開始並持續）→ M1 觀察（持續）→ M2 →（M2 決策後�
 - 新增 PostgreSQL 測試，加入既有 CI job。
 - 合成資料的隔離預覽：5 個尺寸（含 iPad 直橫）通過，0 個錯誤。
 - 本機不另起 PostgreSQL：先前非 root 的替代做法已被拒，不換路重試。
+- 12/09 08:04 結果（提交 b62722242）：
+  - 必要檢查 Required CI and QA 通過。
+  - Typecheck、ESLint、Targeted、Full Vitest、隔離 QA 均通過。
+  - store-ai-work-postgres 通過，新增的 `customer-care-cancelled.pg.test.ts`（2 項）實際在 PostgreSQL 執行。
+  - Codex 兩項 P2 已修正並結案：體驗 stage 從 0 起算；美業 `PLAN_EXPIRY:<天>` 標籤。
+  - Vercel Preview 與 Workers Builds 失敗；main 同樣失敗，不屬必要檢查。
+  - 停在合併前，待使用者授權。
 
 #### 10.12.9 E7 研究：AI 數位管家讀取既有關懷情境（只研究，不動工）
 
