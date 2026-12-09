@@ -63,10 +63,14 @@ const BEAUTY_CARE_LABELS: Record<string, string> = { LOW_BALANCE: "剩餘次數�
  * Read-only view of the store's existing automatic care messages (sent in the last CARE_NOTICE_DAYS days)
  * and stop choices, per module. Only SENT rows count; a stop is shown only for the message type it covers.
  */
-export async function getCareNotices(storeId: string, module: IndustryModuleId, ids: string[], now = new Date()) {
+export async function getCareNotices(storeId: string, module: IndustryModuleId, ids: string[], now = new Date(),
+  options: { days?: number; withText?: boolean } = {}) {
   const result = new Map<string, CareNoticeState>();
   if (!ids.length) return result;
-  const since = new Date(now.getTime() - CARE_NOTICE_DAYS * 86_400_000);
+  const since = new Date(now.getTime() - (options.days ?? CARE_NOTICE_DAYS) * 86_400_000);
+  const withText = options.withText === true;
+  // The stop label a notice type is covered by (as in `stopped`), so a reader can tell a stopped type apart.
+  const extra = (text: string | null | undefined, stopLabel?: string) => withText ? { text: text ?? null, ...(stopLabel ? { stopLabel } : {}) } : {};
   const entry = (customerId: string) => {
     let state = result.get(customerId);
     if (!state) { state = { notices: [], stopped: [] }; result.set(customerId, state); }
@@ -75,17 +79,17 @@ export async function getCareNotices(storeId: string, module: IndustryModuleId, 
   const beautyKindPrefix = `beauty-care-kind:${encodeURIComponent(storeId)}:`;
   const sentWhere = { storeId, customerId: { in: ids }, status: "SENT" as const, sentAt: { gte: since } };
   const [trialLogs, trialStops, messageLogs] = await Promise.all([
-    prisma.trialCareLog.findMany({ where: { ...sentWhere, status: "SENT" }, select: { customerId: true, stage: true, sentAt: true } }),
+    prisma.trialCareLog.findMany({ where: { ...sentWhere, status: "SENT" }, select: { customerId: true, stage: true, sentAt: true, ...(withText ? { body: true } : {}) } }),
     prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: ids }, stoppedAt: { not: null } }, select: { customerId: true } }),
     prisma.messageLog.findMany({
       where: { ...sentWhere, OR: module === "beauty" ? [{ templateId: { startsWith: beautyKindPrefix } }]
         : module === "course" ? [{ courseCardId: { not: null } }]
         : [{ id: { startsWith: "plan-expiry-" } }] },
-      select: { customerId: true, id: true, templateId: true, sentAt: true },
+      select: { customerId: true, id: true, templateId: true, sentAt: true, ...(withText ? { renderedBody: true } : {}) },
     }),
   ]);
   // Trial care stages are stored zero-based, the same index as TRIAL_CARE_LABELS.
-  for (const log of trialLogs) if (log.sentAt) entry(log.customerId).notices.push({ label: `體驗後關懷・${TRIAL_CARE_LABELS[log.stage] ?? `第 ${log.stage + 1} 則`}`, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString(), reason: "trial" });
+  for (const log of trialLogs) if (log.sentAt) entry(log.customerId).notices.push({ label: `體驗後關懷・${TRIAL_CARE_LABELS[log.stage] ?? `第 ${log.stage + 1} 則`}`, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString(), reason: "trial", ...extra((log as { body?: string | null }).body, "體驗後關懷") });
   for (const stop of trialStops) entry(stop.customerId).stopped.push("體驗後關懷");
   for (const log of messageLogs) {
     if (!log.sentAt) continue;
@@ -101,11 +105,13 @@ export async function getCareNotices(storeId: string, module: IndustryModuleId, 
       label = low ? "課程額度提醒" : "方案到期提醒";
       reason = low ? "low" : "expiring";
     } else { label = "方案到期提醒"; reason = "expiring"; }
-    if (label) entry(log.customerId).notices.push({ label, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString(), reason });
+    const stopLabel = module === "beauty" ? "方案提醒" : module === "course" && reason === "low" ? "課程額度提醒" : undefined;
+    if (label) entry(log.customerId).notices.push({ label, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString(), reason,
+      ...extra((log as { renderedBody?: string | null }).renderedBody, stopLabel) });
   }
   if (module === "steamfoot") {
-    const balance = await prisma.sessionBalanceNotification.findMany({ where: sentWhere, select: { customerId: true, type: true, sentAt: true, responseAction: true } });
-    for (const n of balance) if (n.sentAt) entry(n.customerId).notices.push({ label: SESSION_BALANCE_LABELS[n.type] ?? "方案通知", date: formatTWTime(n.sentAt), at: n.sentAt.toISOString(), response: n.responseAction ? SESSION_BALANCE_RESPONSES[n.responseAction] ?? null : null, reason: "low" });
+    const balance = await prisma.sessionBalanceNotification.findMany({ where: sentWhere, select: { customerId: true, type: true, sentAt: true, responseAction: true, ...(withText ? { renderedBody: true } : {}) } });
+    for (const n of balance) if (n.sentAt) entry(n.customerId).notices.push({ label: SESSION_BALANCE_LABELS[n.type] ?? "方案通知", date: formatTWTime(n.sentAt), at: n.sentAt.toISOString(), response: n.responseAction ? SESSION_BALANCE_RESPONSES[n.responseAction] ?? null : null, reason: "low", ...extra((n as { renderedBody?: string | null }).renderedBody) });
   } else if (module === "course") {
     const stops = await coursePrisma.courseBalanceReminderPreference.findMany({ where: { storeId, customerId: { in: ids }, stoppedAt: { not: null } }, select: { customerId: true } });
     for (const stop of stops) entry(stop.customerId).stopped.push("課程額度提醒");

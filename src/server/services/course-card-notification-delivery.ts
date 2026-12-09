@@ -7,10 +7,13 @@ import { checkReminderSendLimit } from "@/lib/usage-gate";
 import { pushMessage,pushSteamButlerMessage,type LineMessage } from "@/lib/line";
 import { resolveCentralLineRecipientForCustomer } from "./central-line-recipient-loader";
 import { resolveVerifiedReminderLineRoute } from "./verified-reminder-line-route";
+import { rememberDeliveredNoticeQuotesLater } from "./care-notice-quotes";
 
 /** Shared channel, preview, quota and identity policy for course card notifications. Caller holds store lock. */
 export async function deliverCourseCardNotification(tx:Prisma.TransactionClient,input:{
   id:string;storeId:string;person:{id:string;lineUserId:string|null;lineLinkStatus:string};messages:LineMessage[];retryKey:string;now:Date;eventCreatedAt?:Date;transactionScoped?:boolean;
+  /** A customer care notice: keep its delivered original for the butler (E7). Staff notices are not archived. */
+  customerNotice?:true;
 }) {
   const {id,storeId,person,messages,retryKey,now}=input;
   const skip=async(reason:string)=>{await tx.messageLog.update({where:{id},data:{status:"SKIPPED",errorMessage:reason}});return "SKIPPED" as const;};
@@ -26,5 +29,7 @@ export async function deliverCourseCardNotification(tx:Prisma.TransactionClient,
   const result=route.channel==="STORE"?await pushMessage(storeId, route.recipientLineUserId, messages, retryKey, eventCreatedAt):await pushSteamButlerMessage(route.recipientLineUserId, messages, retryKey, eventCreatedAt);
   const uncertain=input.transactionScoped&&!result.success&&!result.httpStatus&&result.errorType!=="line_api_rejected";
   await tx.messageLog.update({where:{id},data:{status:result.success?"SENT":uncertain?"PENDING":"FAILED",lineRoute:route.channel,sentAt:result.success?now:null,errorMessage:result.success?null:result.error}});
+  // E7: archive the delivered original after the response, never on the main client inside this store-locked transaction.
+  if(input.customerNotice&&route.channel==="STORE") await rememberDeliveredNoticeQuotesLater({storeId,lineUserId:route.recipientLineUserId,messages,result});
   return result.success?"SENT" as const:"FAILED" as const;
 }

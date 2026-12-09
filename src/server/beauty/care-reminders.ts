@@ -41,7 +41,7 @@ async function deliver(tx:Prisma.TransactionClient,store:Store,person:Person,id:
   await tx.messageTemplate.upsert({where:{id:templateId},create:{id:templateId,storeId:store.id,name:nameFor(kind),channel:"LINE",body:"美業通知紀錄類型"},update:{}});
   await tx.messageLog.create({data:{id,storeId:store.id,customerId:person.id,templateId,channel:"LINE",status:"PENDING",renderedBody:body}});
   const hash=id.slice("beauty-care:".length),retryKey=`${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-a${hash.slice(17,20)}-${hash.slice(20,32)}`;
-  return deliverCourseCardNotification(tx,{id,storeId:store.id,person,messages:beautyCareMessages(body,store.slug),retryKey,now,transactionScoped:true});
+  return deliverCourseCardNotification(tx,{id,storeId:store.id,person,messages:beautyCareMessages(body,store.slug),retryKey,now,transactionScoped:true,customerNotice:true});
 }
 async function failedReceipt(storeId:string,customerId:string,id:string) {
   // A result lost after transport must not become an automatic new delivery.

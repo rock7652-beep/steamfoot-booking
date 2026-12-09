@@ -61,7 +61,7 @@ export async function runCourseTrialCare(now=new Date()) {
             await tx.trialCareLog.create({data:{...key,module:"COURSE",bookingId:row.id,dueAt,status:reason?"SKIPPED":"SENDING",body,reason}});
             if(reason)return "SKIPPED";
             await tx.messageLog.upsert({where:{id},create:{id,storeId:key.storeId,customerId:key.customerId,courseBookingId:row.id,channel:"LINE",status:"PENDING",renderedBody:body},update:{}});
-            const delivered=await deliverCourseCardNotification(tx,{id,storeId:key.storeId,person,messages:courseTrialCareMessages(body,stage,setting.store.slug),retryKey,now});
+            const delivered=await deliverCourseCardNotification(tx,{id,storeId:key.storeId,person,messages:courseTrialCareMessages(body,stage,setting.store.slug),retryKey,now,customerNotice:true});
             await tx.trialCareLog.update({where:{storeId_customerId_stage:key},data:{status:delivered,sentAt:delivered==="SENT"?now:null,reason:delivered==="SENT"?null:"請查看發送紀錄；不自動補發"}});
             return delivered;
           },{timeout:25000});
