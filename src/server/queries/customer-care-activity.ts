@@ -3,7 +3,9 @@ import "server-only";
 import { prisma } from "@/lib/db";
 import { coursePrisma } from "@/lib/course-db";
 
-import { CARE_REASONS, careDisposition, type CareActivity, type CareReason } from "@/lib/customer-care-lifecycle";
+import { CARE_NOTICE_DAYS, CARE_REASONS, careDisposition, type CareActivity, type CareNoticeState, type CareReason } from "@/lib/customer-care-lifecycle";
+import { TRIAL_CARE_LABELS } from "@/lib/trial-care";
+import { beautyPlanPreferenceId, beautyPlanStopped } from "@/lib/beauty/reminders";
 import { bookingDateToday, formatTWTime, parseTaipeiDateTime, toLocalDateStr } from "@/lib/date-utils";
 import { AppError } from "@/lib/errors";
 import type { IndustryModuleId } from "@/lib/industry-modules";
@@ -16,7 +18,7 @@ export async function getCustomerCareActivity(storeId: string, module: IndustryM
     select: { id: true, name: true, phone: true, assignedStaff: { select: { displayName: true, storeId: true } } },
   });
   const ids = customers.map(c => c.id);
-  if (!ids.length) return { customers, latest: new Map<string, CareActivity>(), nextBookings: new Map<string, string>() };
+  if (!ids.length) return { customers, latest: new Map<string, CareActivity>(), nextBookings: new Map<string, string>(), notices: new Map<string, CareNoticeState>() };
   const followUps = await prisma.customerFollowUp.findMany({
     where: { storeId, customerId: { in: ids }, careReason: { in: [...CARE_REASONS] } },
     select: { id: true, customerId: true, careReason: true, careYear: true, result: true, note: true, createdAt: true, nextFollowUpDate: true, createdBy: { select: { name: true } } },
@@ -49,7 +51,64 @@ export async function getCustomerCareActivity(storeId: string, module: IndustryM
       if (at && at > now && !nextBookings.has(b.customerId)) nextBookings.set(b.customerId, formatTWTime(at));
     }
   }
-  return { customers, latest, nextBookings };
+  const notices = await getCareNotices(storeId, module, ids, now);
+  return { customers, latest, nextBookings, notices };
+}
+
+const SESSION_BALANCE_LABELS: Record<string, string> = { LAST_SESSION: "剩最後 1 堂通知", PLAN_USED_UP: "方案用完通知" };
+const SESSION_BALANCE_RESPONSES: Record<string, string> = { VIP_INTEREST: "顧客點選：想了解方案", LATER: "顧客點選：之後再看看" };
+const BEAUTY_CARE_LABELS: Record<string, string> = { LOW_BALANCE: "剩餘次數提醒", PLAN_USED_UP: "方案用完通知", PLAN_EXPIRY: "方案到期提醒" };
+
+/**
+ * Read-only view of the store's existing automatic care messages (sent in the last CARE_NOTICE_DAYS days)
+ * and stop choices, per module. Only SENT rows count; a stop is shown only for the message type it covers.
+ */
+export async function getCareNotices(storeId: string, module: IndustryModuleId, ids: string[], now = new Date()) {
+  const result = new Map<string, CareNoticeState>();
+  if (!ids.length) return result;
+  const since = new Date(now.getTime() - CARE_NOTICE_DAYS * 86_400_000);
+  const entry = (customerId: string) => {
+    let state = result.get(customerId);
+    if (!state) { state = { notices: [], stopped: [] }; result.set(customerId, state); }
+    return state;
+  };
+  const beautyKindPrefix = `beauty-care-kind:${encodeURIComponent(storeId)}:`;
+  const sentWhere = { storeId, customerId: { in: ids }, status: "SENT" as const, sentAt: { gte: since } };
+  const [trialLogs, trialStops, messageLogs] = await Promise.all([
+    prisma.trialCareLog.findMany({ where: { ...sentWhere, status: "SENT" }, select: { customerId: true, stage: true, sentAt: true } }),
+    prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: ids }, stoppedAt: { not: null } }, select: { customerId: true } }),
+    prisma.messageLog.findMany({
+      where: { ...sentWhere, OR: module === "beauty" ? [{ templateId: { startsWith: beautyKindPrefix } }]
+        : module === "course" ? [{ courseCardId: { not: null } }]
+        : [{ id: { startsWith: "plan-expiry-" } }] },
+      select: { customerId: true, id: true, templateId: true, sentAt: true },
+    }),
+  ]);
+  // Trial care stages are stored zero-based, the same index as TRIAL_CARE_LABELS.
+  for (const log of trialLogs) if (log.sentAt) entry(log.customerId).notices.push({ label: `體驗後關懷・${TRIAL_CARE_LABELS[log.stage] ?? `第 ${log.stage + 1} 則`}`, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString() });
+  for (const stop of trialStops) entry(stop.customerId).stopped.push("體驗後關懷");
+  for (const log of messageLogs) {
+    if (!log.sentAt) continue;
+    let label: string | undefined;
+    // Beauty template ids are `beauty-care-kind:<store>:<kind>`, where expiry kinds carry the day count (PLAN_EXPIRY:14).
+    if (module === "beauty") label = BEAUTY_CARE_LABELS[log.templateId?.slice(beautyKindPrefix.length).split(":")[0] ?? ""];
+    else if (module === "course") label = log.templateId?.startsWith("course-low-balance:") ? "課程額度提醒" : "方案到期提醒";
+    else label = "方案到期提醒";
+    if (label) entry(log.customerId).notices.push({ label, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString() });
+  }
+  if (module === "steamfoot") {
+    const balance = await prisma.sessionBalanceNotification.findMany({ where: sentWhere, select: { customerId: true, type: true, sentAt: true, responseAction: true } });
+    for (const n of balance) if (n.sentAt) entry(n.customerId).notices.push({ label: SESSION_BALANCE_LABELS[n.type] ?? "方案通知", date: formatTWTime(n.sentAt), at: n.sentAt.toISOString(), response: n.responseAction ? SESSION_BALANCE_RESPONSES[n.responseAction] ?? null : null });
+  } else if (module === "course") {
+    const stops = await coursePrisma.courseBalanceReminderPreference.findMany({ where: { storeId, customerId: { in: ids }, stoppedAt: { not: null } }, select: { customerId: true } });
+    for (const stop of stops) entry(stop.customerId).stopped.push("課程額度提醒");
+  } else if (module === "beauty") {
+    const preferences = await prisma.messageTemplate.findMany({ where: { storeId, id: { in: ids.map(id => beautyPlanPreferenceId(storeId, id)) } }, select: { id: true, body: true } });
+    const byId = new Map(ids.map(id => [beautyPlanPreferenceId(storeId, id), id]));
+    for (const preference of preferences) { const customerId = byId.get(preference.id); if (customerId && beautyPlanStopped(preference.body)) entry(customerId).stopped.push("方案提醒"); }
+  }
+  for (const state of result.values()) state.notices.sort((a, b) => b.at.localeCompare(a.at));
+  return result;
 }
 
 export function getCareItemState(reason: CareReason, year: number, activity: CareActivity | null, nextBooking: string | null) {

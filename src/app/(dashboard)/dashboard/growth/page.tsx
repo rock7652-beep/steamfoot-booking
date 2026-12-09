@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageShell, PageHeader } from "@/components/desktop";
 import { DashboardLink as Link } from "@/components/dashboard-link";
 import { getCustomerCareOverview } from "@/server/queries/customer-care";
+import { CANCELLED_SOURCE_LABELS, getCancelledWithoutRebookCustomers } from "@/server/queries/customer-care-cancelled";
 import { getMonthlyUnconvertedCustomers } from "@/server/queries/conversion-metrics";
 import { getBirthdayCustomersForMonth } from "@/server/queries/customer-birthday";
 import { CUSTOMER_KPI_SEGMENTS, getCustomerKpiSegmentCustomers, isCustomerKpiSegment } from "@/server/queries/customer-kpi-segments";
@@ -47,6 +48,8 @@ const SCRIPTS = {
   expiring:
     "您好～提醒您方案快到期了,目前還有剩餘堂數,建議可以提早安排時間使用呦😊",
   birthday: "生日快樂！祝您新的一歲平安順心，也期待很快再見到您🎂",
+  cancelledTrial: "您好～之前的體驗預約取消了，想關心您是否還需要幫您安排時間？",
+  cancelledMember: "您好～前陣子的預約取消了，想關心您最近還好嗎？需要時再幫您安排時間。",
   general: "您好～想關心您最近的狀況，需要我們協助安排下一次服務嗎？",
 } as const;
 
@@ -170,10 +173,11 @@ export default async function CustomerCarePage({
     );
   }
 
-  const [overview, monthlyUnconverted, birthdayCustomers] = await Promise.all([
+  const [overview, monthlyUnconverted, birthdayCustomers, cancelledCustomers] = await Promise.all([
     getCustomerCareOverview(queryUser, viewedStoreId),
     viewedStoreId ? getMonthlyUnconvertedCustomers(viewedStoreId, workspaceMonth) : [],
     viewedStoreId ? getBirthdayCustomersForMonth(viewedStoreId, workspaceMonth) : [],
+    viewedStoreId ? getCancelledWithoutRebookCustomers(queryUser, viewedStoreId) : [],
   ]);
   const { trialFollowUps, inactiveCustomers, lowSessionCustomers, expiringPlanCustomers } =
     overview;
@@ -262,6 +266,18 @@ export default async function CustomerCarePage({
     readOnly: isViewMode,
   }));
 
+  // 取消後未再預約：只列紀錄上的事實（原預約日、取消來源），不推測取消原因，也不自動發送。
+  const cancelledItems: CareItem[] = cancelledCustomers.map((r) => ({
+    customerId: r.customerId,
+    name: r.customerName,
+    phoneLabel: phoneLabel(r.phone),
+    reason: r.kind === "trial" ? "體驗預約取消後未再預約，尚未到店" : "取消後未再預約，目前沒有可用方案",
+    meta: [`原預約 ${r.bookingDate.replaceAll("-", "/")} ${r.slotTime}`, CANCELLED_SOURCE_LABELS[r.source], r.cancelledCount > 1 ? `近 60 天取消 ${r.cancelledCount} 次` : null].filter(Boolean).join("｜"),
+    staffName: r.assignedStaffName,
+    lastFollowUpText: null,
+    script: r.kind === "trial" ? SCRIPTS.cancelledTrial : SCRIPTS.cancelledMember,
+  }));
+
   return (
     <PageShell compact>
       <PageHeader compact
@@ -281,6 +297,7 @@ export default async function CustomerCarePage({
         { reason: "birthday", title: "本月生日", description: "送上生日祝福。", emptyText: "本月沒有待祝福顧客。", items: birthdayItems },
         { reason: "trial", title: "本月體驗未購買方案", description: "尚未購買正式方案。", emptyText: "本月沒有待關懷體驗顧客。", items: monthlyUnconvertedItems },
         { reason: "inactive", title: "好久不見", description: "超過 30 天未到店。", emptyText: "目前沒有需要回店關懷的顧客。", items: inactiveItems },
+        { reason: "cancelled", title: "取消後未再預約", description: "原預約日已過 7 天仍未再預約；體驗未到店，或會員目前沒有可用方案。", emptyText: "目前沒有取消後未再預約的顧客。", items: cancelledItems },
         { reason: "low", title: "額度快用完", description: "確認剩餘堂數。", emptyText: "目前沒有低額度提醒。", items: lowItems },
         { reason: "expiring", title: "方案快到期", description: "提早安排使用或續約。", emptyText: "目前沒有到期提醒。", items: expiringItems },
         { reason: "trial", title: "其他體驗未購買方案", description: "體驗已收款但尚未購買正式方案。", emptyText: "目前沒有其他待關懷體驗顧客。", items: trialItems.filter(item => !monthlyUnconvertedItems.some(current => current.customerId === item.customerId)) },

@@ -3,7 +3,7 @@ import {useCoursePersonnelText} from "@/components/course-personnel-label";
 import { useState } from "react";
 import { DashboardLink as Link } from "@/components/dashboard-link";
 import { CareRowActions } from "./care-row-actions";
-import type { CareActivity, CareReason } from "@/lib/customer-care-lifecycle";
+import type { CareActivity, CareNoticeState, CareReason } from "@/lib/customer-care-lifecycle";
 import type { IndustryModuleId } from "@/lib/industry-modules";
 
 export interface CareItem {
@@ -14,6 +14,20 @@ export interface CareItem {
   module?: IndustryModuleId; careReason?: CareReason; careYear?: number;
   activity?: CareActivity | null; nextBooking?: string | null;
   state?: "pending" | "handled"; label?: string;
+  /** Existing automatic notices and per-type stop choices (read-only; never changes state). */
+  notices?: CareNoticeState | null;
+  /** Other care reasons this customer also matches, shown on the single row they are listed in. */
+  alsoReasons?: string[];
+  alsoCareReasons?: CareReason[];
+}
+/** One line per fact: the latest automatic notice (sent ≠ read or replied), and the message types the customer stopped. */
+export function CareNoticeLines({ notices, all = false }: { notices?: CareNoticeState | null; all?: boolean }) {
+  if (!notices || (notices.notices.length === 0 && notices.stopped.length === 0)) return null;
+  const shown = all ? notices.notices : notices.notices.slice(0, 1);
+  return <>
+    {shown.map((n, i) => <p key={`${n.at}:${i}`} className="text-xs leading-5 text-earth-600">自動通知：{n.label}・{n.date} 已發送{n.response ? `・${n.response}` : ""}{!all && notices.notices.length > 1 ? `（30 天內共 ${notices.notices.length} 則）` : ""}</p>)}
+    {notices.stopped.length > 0 && <p className="text-xs leading-5 text-amber-800">顧客已停收：{notices.stopped.join("、")}</p>}
+  </>;
 }
 const DEFAULT_VISIBLE_COUNT = 5;
 export function CareSection({ title, description, emptyText, items, totalCount }: {
@@ -34,7 +48,7 @@ export function CareSection({ title, description, emptyText, items, totalCount }
         <div className="divide-y divide-earth-100">{visible.map(item => <div key={item.customerId} className="grid min-w-0 grid-cols-[minmax(0,1fr)_130px] items-start gap-x-3 gap-y-1 px-3 py-2 @[800px]:grid-cols-[minmax(100px,1fr)_130px_minmax(200px,2fr)_minmax(90px,0.7fr)_180px] @[800px]:items-center">
           <div className="min-w-0"><Link href={item.module === "beauty" ? `/dashboard/beauty?tab=${encodeURIComponent("顧客管理")}&customerId=${encodeURIComponent(item.customerId)}` : item.courseMode ? `/dashboard/courses?view=customers&customerId=${encodeURIComponent(item.customerId)}${item.dataScope==="legacy"?"&dataScope=legacy":""}` : `/dashboard/customers?customerId=${encodeURIComponent(item.customerId)}`} className="inline-flex min-h-8 items-center break-words text-sm font-semibold text-primary-900 hover:underline">{item.name}</Link></div>
           <p className="flex min-h-8 items-center break-all text-sm font-medium tabular-nums text-earth-900">{item.phoneLabel}</p>
-          <div className="col-span-2 min-w-0 break-words @[800px]:col-span-1"><p className="text-sm text-earth-800">{item.reason}</p>{item.meta && <p className="text-sm leading-5 text-earth-600">{item.meta}</p>}{item.planDetails && item.planDetails.length > 0 && <details className="text-sm text-earth-600"><summary className="inline-flex min-h-11 cursor-pointer items-center text-primary-700">另 {item.planDetails.length} 張方案 · 展開</summary><ul className="space-y-1 pb-2">{item.planDetails.map((detail, index) => <li key={index} className="leading-5">{detail}</li>)}</ul></details>}<div className="flex flex-wrap items-center gap-x-2 gap-y-1">{item.label && item.label !== "待關懷" && item.label !== "待祝福" && <span className={`text-xs font-medium ${item.state === "handled" ? "text-primary-700" : "text-earth-600"}`}>{item.label}</span>}{item.nextBooking && <span className="text-xs text-primary-700">下次預約 {item.nextBooking}</span>}</div>{item.activity ? <p className="text-xs leading-5 text-earth-600">{item.activity.date} · {item.activity.by}{item.activity.note ? ` · ${item.activity.note}` : ""}</p> : item.lastFollowUpText && <p className="text-xs text-earth-600">{item.lastFollowUpText}</p>}</div>
+          <div className="col-span-2 min-w-0 break-words @[800px]:col-span-1"><p className="text-sm text-earth-800">{item.reason}</p>{item.meta && <p className="text-sm leading-5 text-earth-600">{item.meta}</p>}{item.planDetails && item.planDetails.length > 0 && <details className="text-sm text-earth-600"><summary className="inline-flex min-h-11 cursor-pointer items-center text-primary-700">另 {item.planDetails.length} 張方案 · 展開</summary><ul className="space-y-1 pb-2">{item.planDetails.map((detail, index) => <li key={index} className="leading-5">{detail}</li>)}</ul></details>}<div className="flex flex-wrap items-center gap-x-2 gap-y-1">{item.label && item.label !== "待關懷" && item.label !== "待祝福" && <span className={`text-xs font-medium ${item.state === "handled" ? "text-primary-700" : "text-earth-600"}`}>{item.label}</span>}{item.nextBooking && <span className="text-xs text-primary-700">下次預約 {item.nextBooking}</span>}</div>{item.alsoReasons && item.alsoReasons.length > 0 && <p className="text-xs leading-5 text-earth-600">另符合：{item.alsoReasons.join("、")}</p>}<CareNoticeLines notices={item.notices}/>{item.activity ? <p className="text-xs leading-5 text-earth-600">{item.activity.date} · {item.activity.by}{item.activity.note ? ` · ${item.activity.note}` : ""}</p> : item.lastFollowUpText && <p className="text-xs text-earth-600">{item.lastFollowUpText}</p>}</div>
           <p className="col-span-2 min-w-0 text-sm text-earth-600 @[800px]:col-span-1">{item.staffName || "未指派"}</p>
           <div className="col-span-2 flex justify-end @[800px]:col-span-1"><CareRowActions item={item}/></div>
         </div>)}</div>

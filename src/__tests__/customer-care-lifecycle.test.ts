@@ -22,3 +22,13 @@ describe("care lifecycle", () => {
     expect(careDisposition("trial", 2026, "2026-10-06", null, "2026/10/15 10:00").state).toBe("pending");
   });
 });
+describe("cancelled care reason", () => {
+  it("is settled by an actual upcoming reservation or a scheduled follow-up of the same reason only", async () => {
+    const { careDisposition } = await import("@/lib/customer-care-lifecycle");
+    expect(careDisposition("cancelled", 2026, "2026-12-09", null, "2026/12/15 10:00")).toEqual({ state: "handled", label: "已預約" });
+    expect(careDisposition("cancelled", 2026, "2026-12-09", null, null).state).toBe("pending");
+    const contact: CareActivity = { id: "f", reason: "cancelled", year: null, result: "NO_ANSWER", note: null, date: "", by: "店長", nextDate: "2026-12-16" };
+    expect(careDisposition("cancelled", 2026, "2026-12-09", contact).state).toBe("handled");
+    expect(careDisposition("cancelled", 2026, "2026-12-09", { ...contact, reason: "inactive" }).state).toBe("pending");
+  });
+});
