@@ -31,8 +31,8 @@ import { lineGuidanceSources, loadLineGuidance, pendingQuestionSources, tappedTe
 import { actionsAfter, recentStoreActionsForCustomer, storeActionSources } from "./store-ai-store-actions";
 import { customerRequestProgress, progressActionLines, type RequestProgress } from "./store-customer-request-progress";
 import { operationsAccountForTotal, parseOperations, requestOperationsParameter, requestTotalParameter, type RequestTotal } from "./store-customer-request-operations";
-import { addHeld, conversationContextSources, HELD_RETENTION_MS, keepHeld, minutesSinceSupportEnded, quotedMessageSource,
-  type HeldMessage } from "./store-ai-conversation-context";
+import { addHeld, conversationContextSources, HELD_CHARS, HELD_RETENTION_MS, keepHeld, minutesSinceSupportEnded, quotedMessageSource,
+  type ContextMessage, type HeldMessage } from "./store-ai-conversation-context";
 import { CUSTOMER_REQUEST_CATEGORIES, describeCustomerRequestsWithActions, linkCustomerRequestsToMember, listOpenCustomerRequests, listRecentlyDoneCustomerRequests, relayCustomerRequest,
   type CustomerRequestCategory } from "./store-customer-requests";
 
@@ -260,7 +260,8 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   // A customer with a human stays with the human; their new message restarts the idle timer and is kept (unanswered),
   // so the AI knows what was said once the conversation is back. No task or notice is added per message.
   const keepWithHuman = async () => {
-    const held: State = { ...state, recent: [], lastCustomerAt: Date.now(), held: addHeld(state.held, input.image ? "（傳來一張圖片）" : text) };
+    const held: State = { ...state, recent: [], lastCustomerAt: Date.now(),
+      held: addHeld(state.held, input.image ? "（傳來一張圖片）" : text, Date.now(), input.channel?.quotedMessageId) };
     const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, (settings.humanHandoff.idleMinutes + 10) * 60_000, HELD_RETENTION_MS));
     await database.storeAiConversation.upsert({
       where: { scopeKey },
@@ -403,6 +404,16 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   // Each read fails closed: on any error that item is simply not told.
   const heldMessages = keepHeld(state.held);
   const unanswered = keepHeld(state.unanswered);
+  // Resolve prior references in this same customer's archive again. Only bounded excerpts reach the model; never
+  // persist decrypted originals in State/recent, and never restore an expired or unsent quote from a cached copy.
+  const priorQuotes = new Map<string, Promise<ContextMessage["quotedText"]>>();
+  const withQuotes = (messages: HeldMessage[]): Promise<ContextMessage[]> => Promise.all(messages.map(async (m) => {
+    if (!m.quotedMessageId) return m;
+    if (!priorQuotes.has(m.quotedMessageId)) priorQuotes.set(m.quotedMessageId,
+      readStoreAiLineQuote(storeId, lineUserId, m.quotedMessageId, database)
+        .then((q) => q ? { ...q, text: q.text.slice(0, HELD_CHARS) } : null).catch(() => null));
+    return { ...m, quotedText: await priorQuotes.get(m.quotedMessageId) };
+  }));
   const quotedText = channel?.quotedMessageId
     ? await readStoreAiLineQuote(storeId, lineUserId, channel.quotedMessageId, database).catch(() => null) : null;
   const contextSources = conversationContextSources({
@@ -410,7 +421,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       : channel?.quotedMessageId ? await quotedMessageSource(storeId, channel.quotedMessageId, database).catch(() => "OTHER" as const) : null,
     quotedText,
     supportEndedMinutesAgo: await minutesSinceSupportEnded(storeId, lineUserId, database).catch(() => null),
-    held: heldMessages, storeActions: storeActions.length > 0, unanswered,
+    held: await withQuotes(heldMessages), storeActions: storeActions.length > 0, unanswered: await withQuotes(unanswered),
   });
   const managerReplies = senderIdHash ? (await readManualReplies(database, storeId, senderIdHash).catch(() => null))?.sent.slice(-2) : undefined;
   if (managerReplies?.length) contextSources.push({
@@ -584,7 +595,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       // lives as long as the newest one (each message is still dropped after its own 12 hours, Codex P2).
       ...(waited && heldMessages.length ? { held: heldMessages } : {}),
       // What the AI has not replied to since its last reply: kept after a wait, cleared once it replies.
-      ...(waited ? { unanswered: addHeld(unanswered, image ? customerImageTurnText(imageKind) : text) } : {}),
+      ...(waited ? { unanswered: addHeld(unanswered, image ? customerImageTurnText(imageKind) : text, Date.now(), channel?.quotedMessageId) } : {}),
     };
     const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
     // The reply is already sent: a failed save only drops this turn's context, never the outcome (no second reply).
