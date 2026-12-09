@@ -1956,18 +1956,21 @@ it.skipIf(!enabled)("ownership: after its own handover the AI still stops writin
   expect(reply).toHaveBeenCalledOnce();
 });
 
-it.skipIf(!enabled)("ownership: an explicit takeover stays held past AUTO idle until the manager returns it", async () => {
+it.skipIf(!enabled)("ownership: AUTO resumes an explicit takeover after the configured idle interval", async () => {
   await ownershipStore();
-  await setHandoff("AUTO", 5);
-  const earlier = Date.now() - 6 * 60_000;
-  expect((await tap("take", { at: earlier })).outcome).toBe("TAKEN");
+  await setHandoff("AUTO", 30);
+  expect((await tap("take", { at: Date.now() - 29 * 60_000 })).outcome).toBe("TAKEN");
   const transport = vi.fn<typeof fetch>(async () => message("您好"));
   expect(await send(CUSTOMER, "請問週六營業到幾點？", transport)).toBe("HUMAN_HANDOFF");
   expect(transport).not.toHaveBeenCalled();
-  expect((await tap("return")).outcome).toBe("RETURNED");
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalButlerLead" SET "updatedAt"=now()-interval '31 minutes', "lastContactedAt"=now()-interval '31 minutes'`);
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await prisma.storeAiConversation.update({ where: { scopeKey: storeAiScopeKey(STORE, CUSTOMER) }, data: {
+    state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: Date.now() - 31 * 60_000 } } });
   expect(await send(CUSTOMER, "請問週日呢？", transport)).toBe("REPLIED");
   expect(reply).toHaveBeenCalledOnce();
 });
+
 
 it.skipIf(!enabled)("ownership: returning immediately does not revive a reply drafted before takeover", async () => {
   await ownershipStore();

@@ -97,8 +97,8 @@ const OPEN_SUPPORT = ["NEW", "CONTACTING", "QUOTED"] as const;
  * Only reliable signals count: the case status and staff actions in the back
  * office or the manager LINE buttons, plus customer messages (staff replies typed
  * in the LINE Official Account Manager are invisible to the system).
- *  - An explicit 我來回覆 or MANUAL setting holds until staff close the case (WON / LOST / PAUSED).
- *  - AUTO for other cases: a case nobody has picked up (NEW) never times out; once staff have
+ *  - MANUAL holds until staff hand back or close the case (WON / LOST / PAUSED).
+ *  - AUTO (including 我來回覆): a case nobody has picked up (NEW) never times out; once staff have
  *    picked it up, the AI resumes after `idleMinutes` without customer
  *    activity or staff updates. Only this customer is affected.
  */
@@ -108,8 +108,7 @@ export async function humanSupportHold(
 ): Promise<boolean> {
   const senderIdHash = await supportSenderHash(storeId, lineUserId);
   if (!senderIdHash) return false;
-  const takeover = await latestStoreAiTakeover(database, storeId, senderIdHash);
-  return readHumanSupportHold(database, storeId, senderIdHash, takeover?.conversationId, handoff, lastCustomerAt, now);
+  return readHumanSupportHold(database, storeId, senderIdHash, handoff, lastCustomerAt, now);
 }
 
 async function supportSenderHash(storeId: string, lineUserId: string) {
@@ -121,7 +120,7 @@ async function supportSenderHash(storeId: string, lineUserId: string) {
 }
 
 async function readHumanSupportHold(
-  database: Prisma.TransactionClient, storeId: string, senderIdHash: string, takeoverConversationId: string | null | undefined,
+  database: Prisma.TransactionClient, storeId: string, senderIdHash: string,
   handoff: AiButlerHumanHandoff, lastCustomerAt: number | null, now = Date.now(),
 ) {
   const leads = await database.digitalButlerLead.findMany({
@@ -130,7 +129,7 @@ async function readHumanSupportHold(
     orderBy: { updatedAt: "desc" },
     select: { status: true, updatedAt: true, lastContactedAt: true, conversationId: true },
   });
-  if (takeoverConversationId && leads.some((lead) => lead.conversationId === takeoverConversationId)) return true;
+
   const lead = leads[0];
   if (!lead) return false;
   if (lead.status === "NEW") return true;
@@ -244,8 +243,8 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   const state: State = (live?.state as State | undefined) ?? { recent: [], session: { turn: 0 }, turns: 0 };
   const senderIdHash = await supportSenderHash(storeId, lineUserId);
   const takeoverAtStart = senderIdHash ? await latestStoreAiTakeover(database, storeId, senderIdHash) : null;
-  const isHeld = (db: Prisma.TransactionClient, takeoverConversationId?: string | null) => senderIdHash
-    ? readHumanSupportHold(db, storeId, senderIdHash, takeoverConversationId, settings.humanHandoff, state.lastCustomerAt ?? null)
+  const isHeld = (db: Prisma.TransactionClient) => senderIdHash
+    ? readHumanSupportHold(db, storeId, senderIdHash, settings.humanHandoff, state.lastCustomerAt ?? null)
     : Promise.resolve(false);
 
   // A customer with a human stays with the human; their new message restarts the idle timer and is kept (unanswered),
@@ -259,7 +258,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       update: { state: held, expiresAt, revision: { increment: 1 } },
     }).catch(() => undefined);
   };
-  if (await isHeld(database, takeoverAtStart?.conversationId)) {
+  if (await isHeld(database)) {
     await keepWithHuman();
     return "HUMAN_HANDOFF";
   }
@@ -303,7 +302,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     // Handing back while the model is still running must never revive a pre-takeover turn.
     if (takeover?.eventKey !== takeoverAtStart?.eventKey) return false;
     if (ownHandoff) return ownHandoffCases !== null && ownHandoffCases === await openSupportCaseState(storeId, lineUserId, db);
-    return !(await isHeld(db, takeover?.conversationId));
+    return !(await isHeld(db));
   };
   const sendIfOwned = async (answer: string) => {
     const send = () => {
