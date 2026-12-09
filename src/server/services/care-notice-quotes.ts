@@ -1,10 +1,26 @@
 import "server-only";
 import type { LineMessage, LinePushResult } from "@/lib/line";
-import { rememberStoreAiLineQuote } from "./store-ai-line-quotes";
+import { LINE_QUOTE_MAX_CHARS, rememberStoreAiLineQuote } from "./store-ai-line-quotes";
 
-/** What the customer saw in each delivered bubble: its text, or a flex message's alt text. */
+/** The text components a customer sees in a flex bubble, in order (button labels and actions excluded). */
+function flexVisibleText(node: unknown, out: string[] = []): string[] {
+  if (Array.isArray(node)) { for (const child of node) flexVisibleText(child, out); return out; }
+  if (!node || typeof node !== "object") return out;
+  const value = node as Record<string, unknown>;
+  if ((value.type === "text" || value.type === "span") && typeof value.text === "string" && value.text.trim()) {
+    if (!Array.isArray(value.contents) || !value.contents.length) out.push(value.text.trim());
+  }
+  for (const key of ["header", "hero", "body", "footer", "contents"]) if (key in value) flexVisibleText(value[key], out);
+  return out;
+}
+
+/** What the customer saw in each delivered bubble: its text, or a flex message's visible text (alt text only as fallback). */
 export function noticeMessageTexts(messages: LineMessage[]): string[] {
-  return messages.map((m) => (m.type === "text" ? m.text : m.type === "flex" ? m.altText : "") ?? "");
+  return messages.map((m) => {
+    if (m.type === "text") return m.text ?? "";
+    const visible = flexVisibleText((m as { contents?: unknown }).contents);
+    return visible.length ? visible.join("\n") : m.altText ?? "";
+  });
 }
 
 /**
@@ -23,7 +39,7 @@ export async function rememberDeliveredNoticeQuotes(input: {
   if (input.result.sentMessageIds.length !== texts.length) return 0;
   let kept = 0;
   for (const [i, messageId] of input.result.sentMessageIds.entries()) {
-    const text = texts[i].trim();
+    const text = texts[i].trim().slice(0, LINE_QUOTE_MAX_CHARS);
     if (!text) continue;
     try {
       await rememberStoreAiLineQuote({ storeId: input.storeId, customer: input.lineUserId, messageId, speaker: "notice", text });

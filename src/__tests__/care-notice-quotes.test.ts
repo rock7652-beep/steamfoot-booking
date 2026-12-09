@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ remember: vi.fn(), after: vi.fn() }));
-vi.mock("@/server/services/store-ai-line-quotes", () => ({ rememberStoreAiLineQuote: m.remember }));
+vi.mock("@/server/services/store-ai-line-quotes", () => ({ rememberStoreAiLineQuote: m.remember, LINE_QUOTE_MAX_CHARS: 5000 }));
 vi.mock("next/server", () => ({ after: m.after }));
 import { noticeMessageTexts, rememberDeliveredNoticeQuotes, rememberDeliveredNoticeQuotesLater } from "@/server/services/care-notice-quotes";
 
@@ -41,4 +41,18 @@ it("defers the archive after the response inside a transaction, and degrades sil
   await expect(rememberDeliveredNoticeQuotesLater(input as never)).resolves.toBeUndefined();
   await rememberDeliveredNoticeQuotesLater({ ...input, result: { success: false } } as never);
   expect(m.after).toHaveBeenCalledTimes(2);
+});
+
+it("keeps a flex card's visible content, not its generic alt text, and never button labels", () => {
+  // The trial-care card shape: generic stage label as alt text, the store's message in the body, buttons in the footer.
+  const [text] = noticeMessageTexts([{ type: "flex", altText: "第一次回訪邀請", contents: { type: "bubble",
+    body: { type: "box", layout: "vertical", contents: [{ type: "text", text: "王小姐您好，上次體驗後感覺如何？本週六還有空位喔", wrap: true }] },
+    footer: { type: "box", layout: "vertical", contents: [{ type: "button", action: { type: "postback", label: "不再接收此類訊息", data: "x" } }] } } }] as never);
+  expect(text).toBe("王小姐您好，上次體驗後感覺如何？本週六還有空位喔");
+  const card = { type: "flex", altText: "方案通知", contents: { type: "bubble",
+    header: { type: "box", layout: "vertical", contents: [{ type: "text", text: "剩最後 1 堂" }] },
+    body: { type: "box", layout: "vertical", contents: [{ type: "text", text: "unused", contents: [{ type: "span", text: "已保留 " }, { type: "span", text: "12/12 14:00" }] }] },
+    footer: { type: "box", layout: "vertical", contents: [{ type: "button", action: { type: "uri", label: "立即預約", uri: "https://example.test" } }] } } };
+  expect(noticeMessageTexts([card] as never)).toEqual(["剩最後 1 堂\n已保留\n12/12 14:00"]);
+  expect(noticeMessageTexts([{ type: "flex", altText: "只有替代文字", contents: { type: "bubble" } }] as never)).toEqual(["只有替代文字"]);
 });
