@@ -140,6 +140,27 @@ describe("讀取（getSteamfootCareOutcomes／getSteamfootLineUnreachable）", (
     expect(s.all).toMatchObject({ customers: 1, selfBooked: 1, visited: 1 });
   });
 
+  it("reads care history before the period and after it, so episodes and the comparison group do not depend on the selected dates", async () => {
+    // 8/20 → 9/10 屬同一段；10/5 才是新的起點。另一位 10/25 沒送達、11/2 有人工關懷，不能算進對照組。
+    const filter = (rows: Array<{ at: Date }>, q: { where: Record<string, { gte?: Date; lt?: Date; lte?: Date } | unknown> }) => {
+      const w = (q.where.sentAt ?? q.where.createdAt) as { gte?: Date; lt?: Date; lte?: Date };
+      return rows.filter((r) => (!w.gte || r.at >= w.gte) && (!w.lt || r.at < w.lt) && (!w.lte || r.at <= w.lte));
+    };
+    const sent = [at("2026-08-20T02:00:00Z"), at("2026-09-10T02:00:00Z"), at("2026-10-05T02:00:00Z")].map((d) => ({ customerId: "a", sentAt: d, at: d }));
+    const missed = Array.from({ length: 21 }, (_, i) => ({ customerId: `m${i}`, createdAt: at("2026-10-25T02:00:00Z"), at: at("2026-10-25T02:00:00Z") }));
+    const follow = [{ customerId: "m0", createdAt: at("2026-11-02T02:00:00Z"), at: at("2026-11-02T02:00:00Z") }];
+    const none = { findMany: vi.fn(async () => []) };
+    const db = {
+      customer: none, trialCareLog: none, storeCustomerRequest: none, booking: none, transaction: none, messageLog: none,
+      sessionBalanceNotification: { findMany: vi.fn(async (q: { where: { status: unknown } }) => filter(q.where.status === "SENT" ? sent : missed, q as never)) },
+      customerFollowUp: { findMany: vi.fn(async (q: never) => filter(follow, q)) },
+      $queryRaw: vi.fn(async () => []),
+    } as never;
+    const s = await getSteamfootCareOutcomes("s", { startDate: "2026-10-01", endDate: "2026-10-31" }, at("2026-12-31T00:00:00Z"), db);
+    expect(s.total).toBe(1);
+    expect(s.comparison?.counts.customers).toBe(20);
+  });
+
   it("counts only customers a LINE binding can help: not blocked, not stopped, not reached later", async () => {
     const db = {
       sessionBalanceNotification: { findMany: vi.fn(async () => [

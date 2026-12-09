@@ -13,25 +13,26 @@ import {
  */
 export async function getSteamfootCareOutcomes(storeId: string, range: { startDate: string; endDate: string }, now = new Date(),
   database = prisma): Promise<CareOutcomeSummary> {
-  // 起點前 30 天的關懷也要讀，期間開頭的關懷才不會被誤當成新的起點；成果最多看到期間結束後 30 天。
+  // 關懷與沒送達紀錄從頭讀起：哪一筆是新的起點取決於更早的關懷（30 天內的後續關懷不另起），只讀一段會讓期間開頭判斷錯誤。
+  // 已送達的關懷讀到期間結束後 30 天，對照組才能排除之後有收到關懷的顧客；成果最多看到期間結束後 30 天。
   const touchFrom = parseTaiwanDateToDbDate(addTaiwanDuration(range.startDate, -CARE_OUTCOME_DAYS, "DAY"));
   const touchTo = parseTaiwanDateToDbDate(addTaiwanDuration(range.endDate, 1, "DAY"));
   const factFromDate = addTaiwanDuration(range.startDate, -CARE_OUTCOME_PRIOR_DAYS - 1, "DAY");
   const factFrom = parseTaiwanDateToDbDate(factFromDate);
   const factTo = new Date(Math.min(now.getTime(), touchTo.getTime() + (CARE_OUTCOME_DAYS + 1) * 86_400_000));
-  const sent = { storeId, status: "SENT" as const, sentAt: { gte: touchFrom, lt: touchTo } };
+  const sent = { storeId, status: "SENT" as const, sentAt: { lte: factTo } };
   const [merged, balance, expiry, trial, followUps, requests, balanceMissed, expiryMissed, trialMissed, bookings, companions, purchases] = await Promise.all([
     database.customer.findMany({ where: { storeId, mergedIntoCustomerId: { not: null } }, select: { id: true, mergedIntoCustomerId: true } }),
     database.sessionBalanceNotification.findMany({ where: sent, select: { customerId: true, sentAt: true } }),
     database.messageLog.findMany({ where: { ...sent, id: { startsWith: "plan-expiry-" } }, select: { customerId: true, sentAt: true } }),
     database.trialCareLog.findMany({ where: sent, select: { customerId: true, sentAt: true } }),
-    database.customerFollowUp.findMany({ where: { storeId, createdAt: { gte: touchFrom, lt: touchTo } }, select: { customerId: true, createdAt: true } }),
+    database.customerFollowUp.findMany({ where: { storeId, createdAt: { lte: factTo } }, select: { customerId: true, createdAt: true } }),
     // AI 服務承接：AI 數位管家記錄、且已對到本店顧客的需求（有紀錄為證才算）。
-    database.storeCustomerRequest.findMany({ where: { storeId, customerId: { not: null }, createdAt: { gte: touchFrom, lt: touchTo } }, select: { customerId: true, createdAt: true } }),
-    database.sessionBalanceNotification.findMany({ where: { storeId, status: { in: ["SKIPPED", "FAILED"] }, createdAt: { gte: touchFrom, lt: touchTo } }, select: { customerId: true, createdAt: true } }),
-    database.messageLog.findMany({ where: { storeId, id: { startsWith: "plan-expiry-" }, status: { in: ["SKIPPED", "FAILED"] }, createdAt: { gte: touchFrom, lt: touchTo } }, select: { customerId: true, createdAt: true } }),
+    database.storeCustomerRequest.findMany({ where: { storeId, customerId: { not: null }, createdAt: { lte: factTo } }, select: { customerId: true, createdAt: true } }),
+    database.sessionBalanceNotification.findMany({ where: { storeId, status: { in: ["SKIPPED", "FAILED"] }, createdAt: { lt: touchTo } }, select: { customerId: true, createdAt: true } }),
+    database.messageLog.findMany({ where: { storeId, id: { startsWith: "plan-expiry-" }, status: { in: ["SKIPPED", "FAILED"] }, createdAt: { lt: touchTo } }, select: { customerId: true, createdAt: true } }),
     // 體驗後關懷的略過有很多是顧客狀態（已購買、階段關閉），只取收不到 LINE 的略過。
-    database.trialCareLog.findMany({ where: { storeId, status: "SKIPPED", reason: { contains: "LINE" }, createdAt: { gte: touchFrom, lt: touchTo } }, select: { customerId: true, createdAt: true } }),
+    database.trialCareLog.findMany({ where: { storeId, status: "SKIPPED", reason: { contains: "LINE" }, createdAt: { lt: touchTo } }, select: { customerId: true, createdAt: true } }),
     database.booking.findMany({
       where: { storeId, OR: [{ createdAt: { gte: touchFrom, lte: factTo } }, { bookingDate: { gte: factFrom, lte: parseTaiwanDateToDbDate(toLocalDateStr(factTo)) } }] },
       select: { customerId: true, createdAt: true, bookingDate: true, bookingStatus: true, bookedByType: true },
