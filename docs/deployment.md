@@ -49,6 +49,10 @@
 
 `spa_member_staff_release_20260914` 是唯一例外的固定 release target：它只接受依時間排序的 `20260826143000_add_recurring_confirmation_notification` 與 `20260913090000_add_staff_member_link`，或前者已精確套用後只剩後者。兩份 SQL checksum、前置空白結構、完成後欄位／索引／外鍵／RLS／browser-role grants、migration ledger 與最終無 pending 狀態都必須相符；執行期間另取得 transaction-level advisory lock。任何其他 pending migration、部分結構或非正式 Supabase project ref 都會中止。
 
+提醒診斷的單一套用目標為 `20261209090000_add_reminder_diagnostic_read_policy`。經核准的正式執行環境須已配置 Production 的 `DATABASE_URL` 與加密 `DIRECT_URL`。此目標只接受正式 Supabase 專案的 5432 直連或工作階段連線池。安排在提醒排程時段外，使用一次性的 `PRODUCTION_MIGRATION_TARGET` 執行既有 `node scripts/ci-migrate.mjs`，完成後移除該設定。
+
+此目標將固定 checksum 的 SQL 放入獨立 Prisma 目錄，僅執行該筆。它保留其他待套用 migration，並核對前後無關帳本內容相同、原表 RLS 仍啟用、診斷檢視及專用角色符合審查範圍。未結的 migration 失敗紀錄會阻擋套用。登入帳號依另外授權配置。
+
 ---
 
 ## Auth Behavior
