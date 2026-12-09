@@ -1,4 +1,6 @@
 import "server-only";
+import type { Prisma } from "@prisma/client";
+import { steamBookingUsageLabel, steamBookingWalletUsage } from "@/lib/booking-usage-label";
 import { prisma } from "@/lib/db";
 import { splitLiffBookings } from "@/lib/liff/my-bookings";
 
@@ -16,6 +18,7 @@ export interface LiffBookingRow {
   isMakeup: boolean;
   /** 預約人數；首頁方案摘要以所有未來預約人數加總。 */
   people: number;
+  usageLabel?: string | null;
   /** SPA-only display fields. Legacy rows intentionally omit them. */
   endTime?: string;
   serviceName?: string;
@@ -31,33 +34,31 @@ export type FetchLiffBookingsResult =
 // 註：`splitLiffBookings` pure helper 在 `src/lib/liff/my-bookings.ts`。
 // "use server" 檔不能 export 非 async function（Next build 會 fail），故拆出去。
 
+const bookingSelect = {
+  id: true,
+  bookingDate: true,
+  slotTime: true,
+  bookingStatus: true,
+  bookingType: true,
+  isMakeup: true,
+  people: true,
+  servicePlan: { select: { name: true } },
+  customerId: true,
+  storeId: true,
+  ...steamBookingWalletUsage,
+} satisfies Prisma.BookingSelect;
+
 export async function readFetchLiffBookings({ storeId, customerId }: { storeId: string; customerId: string }): Promise<FetchLiffBookingsResult> {
   // ── 3. Query — tight LIFF payload ──────────────────
   //
   // 排序 bookingDate DESC + slotTime ASC：
   //   take:50 拿到最近 50 筆（往未來/往過去都涵蓋），讓 splitLiffBookings 分群。
   //   upcoming 之後 reverse → 顯示「最近一筆在最上面」。
-  let rawBookings: Array<{
-    id: string;
-    bookingDate: Date;
-    slotTime: string;
-    bookingStatus: string;
-    bookingType: string;
-    isMakeup: boolean;
-    people: number;
-  }>;
+  let rawBookings: Prisma.BookingGetPayload<{ select: typeof bookingSelect }>[];
   try {
     rawBookings = await prisma.booking.findMany({
       where: { customerId, storeId },
-      select: {
-        id: true,
-        bookingDate: true,
-        slotTime: true,
-        bookingStatus: true,
-        bookingType: true,
-        isMakeup: true,
-        people: true,
-      },
+      select: bookingSelect,
       orderBy: [{ bookingDate: "desc" }, { slotTime: "asc" }],
       take: 50,
     });
@@ -79,6 +80,7 @@ export async function readFetchLiffBookings({ storeId, customerId }: { storeId: 
     bookingType: b.bookingType,
     isMakeup: b.isMakeup,
     people: b.people,
+    usageLabel: steamBookingUsageLabel(b),
   });
 
   return {

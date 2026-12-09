@@ -221,6 +221,7 @@ describe("member portal opening-makeup visibility", () => {
         OR: [
           { cardId: { in: [sharedCardId] } },
           { bookingKind: "TRIAL", customerId },
+          { cardId: null, customerId, bookingKind: { in: ["CARD", "UNPAID", "TEACHER_MAKEUP"] } },
           { reserverCustomerId: customerId },
         ],
       },
@@ -261,6 +262,19 @@ describe("member portal opening-makeup visibility", () => {
     expect(result.nextBooking?.participants).toEqual([{ id: "own-opening", name: "合成會員" }]);
     expect(result.nextBooking?.openingMakeup).toBe(true);
     for (const query of bookingQueries()) expect(readBookings(query).map(row => row.id)).toEqual(["own-opening"]);
+  });
+
+  it("returns cardless fixed lessons and historical reservations without claiming a plan", async () => {
+    rows = [
+      nativeBooking("own-fixed", { bookingKind: "UNPAID", cardId: null, card: null }),
+      nativeBooking("own-old", { bookingKind: "CARD", cardId: null, card: null, status: "ATTENDED" }),
+      nativeBooking("other-fixed", { bookingKind: "UNPAID", customerId: "other-member", cardId: null, card: null }),
+    ];
+    const result = await loadCoursePortal("2026-10");
+    expect(result.bookings.map(row => [row.id, row.bookingKind, row.planName])).toEqual([
+      ["own-fixed", "UNPAID", null],
+      ["own-old", "CARD", null],
+    ]);
   });
 
   it("preserves native shared-card, own trial, and reserver visibility without admitting hybrid opening rows", async () => {

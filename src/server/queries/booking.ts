@@ -1,3 +1,4 @@
+import { steamBookingWalletUsage } from "@/lib/booking-usage-label";
 import { bookingPlanExpiry } from "@/lib/booking-plan-expiry";
 import { bookingCollectedNet } from "@/lib/booking-collected-net";
 import { prisma } from "@/lib/db";
@@ -109,7 +110,10 @@ export async function listBookings(
   const [bookings, total] = await Promise.all([
     prisma.booking.findMany({
       where,
-      include: includeFields,
+      include: {
+        ...includeFields,
+        ...steamBookingWalletUsage,
+      },
       orderBy: [{ bookingDate: "desc" }, { slotTime: "asc" }],
       skip: (page - 1) * pageSize,
       take: pageSize,

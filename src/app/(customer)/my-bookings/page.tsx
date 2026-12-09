@@ -1,4 +1,5 @@
 import {CustomerBookingList,CustomerBookingRow} from "@/components/customer-booking-row";
+import { steamBookingUsageLabel } from "@/lib/booking-usage-label";
 import { getCurrentUser } from "@/lib/session";
 import { prisma } from "@/lib/db";
 import { getStoreContext } from "@/lib/store-context";
@@ -339,7 +340,7 @@ export default async function MyBookingsPage({ searchParams }: PageProps) {
       ) : (
         <CustomerBookingList>
           {displayed.map((b) => (
-            <CustomerBookingRow key={b.id} expandable={b.bookingStatus === "PENDING" || b.bookingStatus === "CONFIRMED"} when={`${new Date(b.bookingDate).toLocaleDateString("zh-TW", {year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Asia/Taipei"})} ${b.slotTime}`} status={STATUS_LABEL[b.bookingStatus]??b.bookingStatus} description={[BOOKING_TYPE_LABEL[b.bookingType]??b.bookingType,b.people>1?`${b.people} 位`:null,b.isMakeup?'補課':null,b.revenueStaff?.displayName].filter(Boolean).join(' · ')}>
+            <CustomerBookingRow key={b.id} expandable={b.bookingStatus === "PENDING" || b.bookingStatus === "CONFIRMED"} when={`${new Date(b.bookingDate).toLocaleDateString("zh-TW", {year:"numeric",month:"2-digit",day:"2-digit",timeZone:"Asia/Taipei"})} ${b.slotTime}`} status={STATUS_LABEL[b.bookingStatus]??b.bookingStatus} description={[steamBookingUsageLabel(b)??BOOKING_TYPE_LABEL[b.bookingType],b.people>1?`${b.people} 位`:null,b.revenueStaff?.displayName].filter(Boolean).join(' · ')}>
                   {(b.bookingStatus === "PENDING" || b.bookingStatus === "CONFIRMED") && (() => {
                     const canCancel = steamCustomerSelfServiceOpen(new Date(b.bookingDate), b.slotTime);
                     const canReschedule =

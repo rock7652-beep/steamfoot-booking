@@ -263,7 +263,7 @@ it('submits selected goods once with the same member reservation and keeps candi
 
 it('個人課程卡精簡重複確認與說明，保留金額及店家請假規則',async()=>{
  const data=props();data.selfBookingEnabled=false;data.selfLeaveEnabled=false;data.selfRescheduleEnabled=false;
- data.bookings=[{...data.sessions[0],id:'trial-booking',sessionId:'session',status:'RESERVED',customerId:'member',customerName:'本人',operatorName:'本人',bookingAudience:'ASSIGNED',cost:0,unit:'TRIAL',planName:'體驗',trialPrice:480,trialPaid:null,notes:'攜帶室內鞋',expiresAt:null}] as unknown as CoursePortalData['bookings'];
+ data.bookings=[{...data.sessions[0],id:'trial-booking',sessionId:'session',status:'RESERVED',customerId:'member',customerName:'本人',operatorName:'本人',bookingAudience:'ASSIGNED',cost:0,unit:'TRIAL',bookingKind:'TRIAL',planName:null,trialPrice:480,trialPaid:null,notes:'攜帶室內鞋',expiresAt:null}] as unknown as CoursePortalData['bookings'];
  await render({...data,initialView:'bookings'} as unknown as typeof data);
  expect(button('查看明細 ⌄')).toBeUndefined();expect(button('收合明細 ⌃')).toBeUndefined();expect(button('確認會到')).toBeUndefined();
  expect(host.textContent).toContain('體驗 NT$ 480');expect(host.textContent).toContain('攜帶室內鞋');expect(host.textContent).not.toContain('體驗不使用方案額度');expect(host.textContent).not.toContain('取消截止');expect(host.textContent).not.toContain('共 1 人');expect(host.textContent).toContain('請假請洽店家');expect(button('取消')).toBeUndefined();expect(button('改時段')).toBeUndefined();
