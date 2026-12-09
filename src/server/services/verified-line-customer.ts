@@ -3,7 +3,6 @@ import { resolveCentralMemberCustomerForStore } from "./central-member-resolver"
 
 import { isTrustedLineLinkSource } from "./line-link-trust";
 import { LineIdentityReviewError, type LineIdentityReviewReason } from "./line-identity-review";
-import { STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX } from "./store-provider-login-link";
 
 const customerSelect = {
   id: true, name: true, lineName: true, userId: true, storeId: true,
@@ -18,9 +17,8 @@ const userSelect = { id: true, name: true, email: true, role: true, status: true
 export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: string, options: {
   explainFailure?: boolean;
   identityProvider?: string;
+  /** Only a login Account or identity link identifies the member (no notification-recipient fallback). */
   loginIdentityOnly?: boolean;
-  /** Legacy steamfoot stores share provider=line. null means central; a string requires the store Account marker. */
-  legacyAccountScope?: string | null;
 } = {}) {
   const identityProvider = options.identityProvider ?? "line";
   const reject = (reason: LineIdentityReviewReason) => {
@@ -36,15 +34,10 @@ export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: s
     }),
     prisma.account.findUnique({
       where: { provider_providerAccountId: { provider: identityProvider, providerAccountId: lineUserId } },
-      select: { userId: true, scope: true },
+      select: { userId: true },
     }),
   ]);
   if (link && account && link.userId !== account.userId) return reject("account_owner_conflict");
-  if (identityProvider === "line" && options.legacyAccountScope !== undefined) {
-    const scope = account?.scope?.startsWith(STORE_PROVIDER_ACCOUNT_SCOPE_PREFIX) ? account.scope : null;
-    if ((account && scope !== options.legacyAccountScope) || (link && !account && options.legacyAccountScope !== null))
-      return reject("provider_scope_conflict");
-  }
   let customer = link?.customer ?? null;
   let userId = link?.userId ?? account?.userId ?? null;
   if (!customer && userId) {

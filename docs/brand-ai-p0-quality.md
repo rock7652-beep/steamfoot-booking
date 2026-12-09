@@ -2540,6 +2540,39 @@ Codex 已完成三模組入口與儲存核對、美業兩筆實收 800 的完整
 3. 「開始前 12 小時內協助改期」維持預設關閉，由各門市自行開啟；上線後竹北優先驗收。
 4. 合併與部署（尚未授權）。
 
+## 2026-12-08：P1 全站 AI 會員身分辨識一致性盤查（接續 #1723，分支 `claude/vibrant-davinci-2enfgm`，基準 main `c0d3b09`）
+
+正式資料只做唯讀查詢（`BEGIN READ ONLY`），沒有寫入、沒有發 LINE、沒有改門市設定。
+
+### 結論
+- **main 有回歸（已修正，待合併）**：#1723 合併前補上的 c7e8972 在蒸足 AI 加了 `legacyAccountScope`。竹北要求 LINE Account 必須帶 `store-provider:2005377483` 標記，而且「只有身分連結、沒有 Account」一律拒絕。會員專區（`/api/liff/exchange`、credentials）沒有這兩項限制。
+  - 但 LINE ID 每個 Provider 各自唯一，竹北官方帳號的 ID 只會出現在竹北 Provider 的登入：8/27 前舊竹北頻道、#1687 銜接、門市確認連結（`store-member-connection` 建立的 Account 不帶標記）。所以未標記的 Account 就是本人。
+  - 結果是會員專區能登入，AI 卻判定不是本人，正好是本次要排除的情況。
+- **影響（正式唯讀模擬，依 main 程式邏輯）**：竹北已綁通知的會員中，有 **73 位** 在 main 版被 AI 拒絕，修正後可辨識（71 位有會員帳號、2 位只有身分連結）。新竹、台中沒有差異（該兩店 `legacyAccountScope` 為 null）。目前正式只有竹北開啟 AI。是否已部署 `c0d3b09` 未核實；12/08 13:14 UTC 合併後正式尚無 AI 對話紀錄。
+- **80 位修復會員**：實際 AI 入口邏輯（`resolveStoreAiLineMember` 的通知接收者路徑）80/80 通過。
+  - 核對項目：STAFF、LINKED、未合併、通知接收者唯一、帳號 ACTIVE、`resolveCentralMemberCustomerForStore` 指回同一位顧客。
+  - 這 80 位不受上述回歸影響（他們的通知 ID 沒有 Account）。其中 2 位另有竹北標記的登入，ID 與通知 ID 不同，兩個 ID 都會辨識為同一位會員。
+- **四大模組**：運動舞蹈、音樂（課程）與美業的 AI 使用 `resolveVerifiedLineCustomer`，`identityProvider` 由 `storeLineIdentityProvider(config)` 導出，與會員專區 `resolveStoreLiffContext` 相同，因此身分認定一致。課程另外檢查 `courseMemberEnabled`，美業另外檢查帳號有效與本店會籍，兩者都與各自會員前台相同。正式目前沒有開啟這三個模組的 AI。
+- **中央 LINE Login 與門市 Provider**：新竹、台中官方帳號和中央 Login 屬同一 Provider，會員以中央登入的 ID 傳訊即可辨識：新竹 123 位、台中 122 位，有通知衝突者各 0／1 位。竹北屬店家 Provider，需要竹北 Provider 的登入（#1687 自動銜接）或可信的通知來源。
+- **建立與綁定入口（近 30 天正式新綁定）**：全部可辨識，或屬於設計上的一般諮詢。
+  - 可辨識：登入流程寫入的空白來源，都有同 ID 的登入或身分連結；CODE、TRIAL、STAFF、LOGIN 來源直接信任。
+  - 一般諮詢：PHONE（傳手機號碼）不是身分證據，維持一般諮詢；新竹有 1 筆空白來源沒有同 ID 登入。
+  - 竹北近 30 天沒有新的未標記 Account；修正後即使門市確認連結建立未標記 Account，也能辨識，不會再出現同類缺口。
+- 新竹、台中仍有 PHONE 或來源不明、且沒有同 ID 登入的會員（新竹 12、台中 9 位）。他們的 AI 一般諮詢屬設計，兩店 AI 未開啟。開啟前是否比照竹北處理，需要另行決策。
+
+### 修正（最小範圍，統一由會員專區同一個 resolver 認定）
+- `store-ai-module.ts`：蒸足 AI 呼叫 `resolveVerifiedLineCustomer` 時，與會員專區同樣不帶 Account 標記限制；只保留 `loginIdentityOnly`，因為通知接收者的備援由 AI 自己以原規則處理。衝突、停用、他店會員、多個接收者都維持一般諮詢。
+- `verified-line-customer.ts`：移除 `legacyAccountScope` 選項及 `provider_scope_conflict`（只有 AI 使用）。沒有新增身分機制，沒有 migration，沒有資料回填。
+
+### 驗證
+- 新增 PG（`store-ai-line.pg.test.ts`）：
+  - 未標記的 Account、只有身分連結：會員專區 exchange 的呼叫與 AI 都辨識為同一位會員，並提供本人工具。
+  - 他店會員、通知接收者的 LINE 屬於他人：兩邊都拒絕，AI 只做一般諮詢。
+  - 在 main 程式上，前兩案失敗（重現回歸）；修正後通過。
+- 單元測試：`verified-line-customer.test.ts` 改為鎖住「只認登入身分、與會員專區相同、不使用通知接收者備援」。
+- 本機拋棄式 PostgreSQL：CI 同指令 10 檔 223/223 通過（`--testTimeout=30000`；本機 4 核預設 5 秒會隨機逾時，與本變更無關）。`store-ai-line` 94/94。`connection_limit=1` 時只有既有的 ownership（Codex P2）測試逾時，同 12/08 D 驗收說明。tsc、ESLint 通過。
+- 未驗：正式 LINE 真機（不發正式測試訊息）。
+
 ## 2026-12-08：AI 數位店長日報精準度修正（接續已上線 #1679，分支 `claude/steamfoot-daily-report-optimization-ve4tn7`）
 
 依 12/8 暖暖蒸足正式日報回報的三項問題，先查原因再做最小修正；未改 UI、設定、資料表、排程或 AI 呼叫，未動正式資料。
