@@ -16,7 +16,7 @@ export async function readManualReplies(db: Prisma.TransactionClient, storeId: s
 
 export async function writeManualReplies(tx: Prisma.TransactionClient, storeId: string, senderIdHash: string, state: ManualReplyState) {
   const key = scopeKey(storeId, senderIdHash);
-  const expiresAt = new Date(Date.now() + 30 * 60_000);
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60_000);
   await tx.storeAiConversation.upsert({
     where: { scopeKey: key }, create: { scopeKey: key, storeId, state, expiresAt }, update: { state, expiresAt },
   });

@@ -1957,18 +1957,21 @@ it.skipIf(!enabled)("ownership: after its own handover the AI still stops writin
   expect(reply).toHaveBeenCalledOnce();
 });
 
-it.skipIf(!enabled)("ownership: an explicit takeover stays held past AUTO idle until the manager returns it", async () => {
+it.skipIf(!enabled)("ownership: AUTO resumes an explicit takeover after the configured idle interval", async () => {
   await ownershipStore();
-  await setHandoff("AUTO", 5);
-  const earlier = Date.now() - 6 * 60_000;
-  expect((await tap("take", { at: earlier })).outcome).toBe("TAKEN");
+  await setHandoff("AUTO", 30);
+  expect((await tap("take", { at: Date.now() - 29 * 60_000 })).outcome).toBe("TAKEN");
   const transport = vi.fn<typeof fetch>(async () => message("您好"));
   expect(await send(CUSTOMER, "請問週六營業到幾點？", transport)).toBe("HUMAN_HANDOFF");
   expect(transport).not.toHaveBeenCalled();
-  expect((await tap("return")).outcome).toBe("RETURNED");
+  await prisma.$executeRawUnsafe(`UPDATE "DigitalButlerLead" SET "updatedAt"=now()-interval '31 minutes', "lastContactedAt"=now()-interval '31 minutes'`);
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  await prisma.storeAiConversation.update({ where: { scopeKey: storeAiScopeKey(STORE, CUSTOMER) }, data: {
+    state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: Date.now() - 31 * 60_000 } } });
   expect(await send(CUSTOMER, "請問週日呢？", transport)).toBe("REPLIED");
   expect(reply).toHaveBeenCalledOnce();
 });
+
 
 it.skipIf(!enabled)("ownership: returning immediately does not revive a reply drafted before takeover", async () => {
   await ownershipStore();
@@ -2041,6 +2044,23 @@ it.skipIf(!enabled)("manual LINE reply: a confirmed staff reply becomes AI conte
   expect(aiRequestData(model.mock.calls[0][1]?.body).approvedKnowledge).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: "store-manual-replies", text: expect.stringContaining(input.text) }),
   ]));
+});
+
+it.skipIf(!enabled)("manual LINE reply: staff sends reset AUTO idle and pending sends keep the AI held", async () => {
+  await ownershipStore();
+  await setHandoff("AUTO", 30);
+  expect((await tap("take", { at: Date.now() - 31 * 60_000 })).outcome).toBe("TAKEN");
+  const { sendStoreAiManualReply } = await import("@/server/services/store-ai-manual-reply");
+  const { humanSupportHold } = await import("@/server/services/store-ai-line");
+  const { randomUUID } = await import("node:crypto");
+  const sendInput = { storeId: STORE, customer: CUSTOMER, actor: "owner-u", requestId: randomUUID(), text: "兩位一起來" };
+  const push = vi.fn<typeof import("@/lib/line").pushMessage>(async () => ({ success: true }));
+  expect(await sendStoreAiManualReply(sendInput, prisma, push)).toBe("SENT");
+  expect(await humanSupportHold(STORE, CUSTOMER, { resume: "AUTO", idleMinutes: 30 }, null)).toBe(true);
+  expect(await humanSupportHold(STORE, CUSTOMER, { resume: "AUTO", idleMinutes: 30 }, null, prisma, Date.now() + 31 * 60_000)).toBe(false);
+  expect(await sendStoreAiManualReply({ ...sendInput, requestId: randomUUID() }, prisma,
+    vi.fn<typeof import("@/lib/line").pushMessage>(async () => ({ success: false })))).toBe("PENDING");
+  expect(await humanSupportHold(STORE, CUSTOMER, { resume: "AUTO", idleMinutes: 30 }, null, prisma, Date.now() + 31 * 60_000)).toBe(true);
 });
 
 it.skipIf(!enabled)("manual LINE reply: confirmation loss retains the same retry key and holds hand-back", async () => {

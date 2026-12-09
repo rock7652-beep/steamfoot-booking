@@ -48,6 +48,9 @@ export async function sendStoreAiManualReply(input: {
     if (delivery.success) {
       const accepted = { id: requestId, actor: state.pending.actor, text, at: Date.now() };
       await writeManualReplies(tx, storeId, senderIdHash, { sent: [...state.sent, accepted].slice(-12) });
+      await tx.digitalButlerLead.updateMany({ where: { storeId,
+        completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: { in: ["CONTACTING", "QUOTED"] },
+        conversation: { provider: "LINE", senderIdHash } }, data: { lastContactedAt: new Date(accepted.at) } });
       return "SENT";
     }
     if (delivery.deliveryAttempted === false || delivery.error === LINE_TOKEN_NOT_CONFIGURED_ERROR
