@@ -68,6 +68,13 @@ describe("trial care delivery", () => {
     expect(JSON.stringify(m.push.mock.calls[0][2])).not.toContain("了解方案／優惠");
     expect(m.bookings.mock.calls[0][0].where).toMatchObject({ storeId: "A", bookingType: "FIRST_TRIAL", bookingStatus: "COMPLETED", trialCareCompletedAt: { gte: updatedAt } });
   });
+  it("an older completion past its send window is recorded as skipped and never sent late", async () => {
+    // Paid checkout now stamps the same marker as check-in; a stamp whose due time has passed is never replayed.
+    m.bookings.mockResolvedValue([{ id: "b", customerId: "c", trialCareCompletedAt: new Date("2026-09-15T03:00:00Z") }]);
+    const result = await runTrialCare(now);
+    expect(m.push).not.toHaveBeenCalled(); expect(result.sent).toBe(0);
+    expect(m.updateLog).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "SKIPPED", reason: "已錯過發送時間，不補發" } }));
+  });
   it("never sends a claimed stage twice", async () => { m.findLog.mockResolvedValue({ id: "log", status: "SENDING" }); await runTrialCare(now); expect(m.push).not.toHaveBeenCalled(); });
   it("honors a stop made after the send was claimed", async () => { m.prefFind.mockResolvedValue({ stoppedAt: now }); await runTrialCare(now); expect(m.push).not.toHaveBeenCalled(); expect(m.updateLog).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "SKIPPED", reason: "顧客已停止接收" } })); });
   it("rechecks purchases immediately before an invitation", async () => {
