@@ -66,6 +66,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/store-ai-quoted-text-20261209": false,
       "fix/store-ai-reply-status-20261209": false,
       "codex/store-ai-manual-reply-hold-20261209": false,
       "codex/store-ai-line-reply-composer-20261209": false,

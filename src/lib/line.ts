@@ -47,12 +47,22 @@ export type LineReplyResult =
 
 export type LinePushResult = {
   success: boolean;
+  sentMessageIds?: string[];
   error?: string;
   httpStatus?: number;
   // Present only when the message push was stopped before dispatch.
   deliveryAttempted?: false;
   errorType?: "line_api_rejected" | "preview_blocked" | "delivery_paused";
 };
+
+async function nativeTextSuccess(res: Response): Promise<{ success: true; sentMessageIds?: string[] }> {
+  const body: unknown = await Promise.resolve().then(() => res.json()).catch(() => null);
+  const messages = body && typeof body === "object" && "sentMessages" in body && Array.isArray(body.sentMessages)
+    ? body.sentMessages : [];
+  const ids = messages.flatMap((m: unknown) => m && typeof m === "object" && "id" in m
+    && typeof m.id === "string" && /^\d{1,40}$/.test(m.id) ? [m.id] : []);
+  return ids.length ? { success: true, sentMessageIds: ids } : { success: true };
+}
 
 export type StoreLineRecipientProbe =
   | { status: "COMPATIBLE" }
@@ -226,6 +236,7 @@ async function pushMessageWithAccessToken(
       };
     }
 
+    if (options?.format === "native-text") return nativeTextSuccess(res);
     return { success: true };
   } catch (e) {
     return {
@@ -406,9 +417,7 @@ async function replyMessageWithAccessToken(
     // AI conversation replies keep LINE's sent message ids (not their content), so a customer's quote of an AI reply is
     // recognised. Reading them never turns a delivered reply into a failure.
     if (options?.format === "native-text") {
-      const body = await Promise.resolve().then(() => res.json()).catch(() => null) as { sentMessages?: { id?: unknown }[] } | null;
-      const ids = (body?.sentMessages ?? []).map((m) => m?.id).filter((id): id is string => typeof id === "string" && /^\d{1,40}$/.test(id));
-      return ids.length ? { success: true, sentMessageIds: ids } : { success: true };
+      return nativeTextSuccess(res);
     }
     return { success: true };
   } catch {
