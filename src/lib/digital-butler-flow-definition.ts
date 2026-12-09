@@ -1,3 +1,4 @@
+import { parseFixedReplyItems } from "./digital-butler-reply-content";
 import type { DigitalButlerStepType, Prisma } from "@prisma/client";
 
 const RESERVED_TRIGGERS = [
@@ -72,7 +73,8 @@ export function parseDigitalButlerDraftDefinition(
   }
 
   const seen = new Set<string>();
-  const steps = root.steps.map((raw, index) => {
+  const rawSteps = root.steps;
+  const steps = rawSteps.map((raw, index) => {
     const step = objectValue(raw);
     const stepKey = typeof step.stepKey === "string" ? step.stepKey.trim() : "";
     const type = step.type as DigitalButlerStepType;
@@ -82,6 +84,13 @@ export function parseDigitalButlerDraftDefinition(
     }
     if (!STEP_TYPES.has(type)) {
       throw new DigitalButlerDefinitionError(`第 ${index + 1} 步的題型不支援`);
+    }
+    if (config.replyItems !== undefined) {
+      // A fixed reply is a complete, single-batch flow: never silently truncate a multi-step graph.
+      if (type !== "TEXT" || rawSteps.length !== 2 || index !== 0 || objectValue(rawSteps[1]).type !== "COMPLETE_FLOW"
+        || config.nextStepKey !== undefined) throw new DigitalButlerDefinitionError("固定回覆需直接完成流程");
+      try { config.replyItems = parseFixedReplyItems(config.replyItems); }
+      catch (error) { throw new DigitalButlerDefinitionError((error as Error).message); }
     }
     if (type === "SINGLE_CHOICE") {
       const options = config.options;

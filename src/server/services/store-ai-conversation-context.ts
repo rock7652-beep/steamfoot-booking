@@ -68,7 +68,7 @@ export async function minutesSinceSupportEnded(storeId: string, lineUserId: stri
 }
 
 const hhmm = (at: number) => new Date(at).toLocaleTimeString("zh-TW", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", hour12: false });
-const quoteSpeaker = { user: "顧客", assistant: "AI", staff: "門市人員", notice: "門市自動通知" };
+const quoteSpeaker = { user: "顧客", assistant: "AI", staff: "門市人員", notice: "門市自動通知", store: "門市固定回覆" };
 const describeMessage = (m: ContextMessage) => `${hhmm(m.at)}「${m.text}」${m.quotedMessageId
   ? m.quotedText ? `（引用節錄〔${quoteSpeaker[m.quotedText.speaker]}〕：${JSON.stringify(m.quotedText.text)}）`
     : "（這則有引用，但原文目前無法取得；內容及作者未知）" : ""}`;

@@ -18,6 +18,7 @@ function flexVisibleText(node: unknown, out: string[] = []): string[] {
 export function noticeMessageTexts(messages: LineMessage[]): string[] {
   return messages.map((m) => {
     if (m.type === "text") return m.text ?? "";
+    if (m.type !== "flex") return "";
     const visible = flexVisibleText((m as { contents?: unknown }).contents);
     return visible.length ? visible.join("\n") : m.altText ?? "";
   });

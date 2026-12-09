@@ -75,6 +75,7 @@ export function digitalButlerIntentsToMessengerMessages(
   intents: DigitalButlerOutboundMessageIntent[],
 ): MessengerMessage[] {
   return intents.flatMap((intent): MessengerMessage[] => {
+    if (intent.type === "image") throw Error("MESSENGER_FIXED_REPLY_IMAGE_NOT_SUPPORTED");
     if (intent.type === "card") {
       return [{ text: intent.altText }];
     }

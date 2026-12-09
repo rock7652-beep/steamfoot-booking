@@ -6,9 +6,9 @@ import { decryptDigitalButlerValue, encryptDigitalButlerValue, hashDigitalButler
 // Exact-message lookup, separate from the short conversation window. Existing expiry cleanup removes these rows.
 export const LINE_QUOTE_RETENTION_MS = 30 * 24 * 60 * 60_000;
 export const LINE_QUOTE_MAX_CHARS = 5000;
-/** notice: an automatic store notification (care, balance, expiry) confirmed delivered to this customer. */
-export type StoredLineQuote = { speaker: "user" | "assistant" | "staff" | "notice"; text: string };
-const SPEAKERS: readonly string[] = ["user", "assistant", "staff", "notice"];
+/** notice: a confirmed automatic notification; store: a confirmed fixed menu reply. */
+export type StoredLineQuote = { speaker: "user" | "assistant" | "staff" | "notice" | "store"; text: string };
+const SPEAKERS: readonly string[] = ["user", "assistant", "staff", "notice", "store"];
 
 function identity(storeId: string, customer: string, messageId: string) {
   return hashDigitalButlerSensitiveValue(JSON.stringify(["store-ai-line-quote:v1", storeId, customer, messageId]));

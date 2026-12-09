@@ -81,9 +81,11 @@ const send = (lineUserId: string, text: string, transport: typeof fetch, webhook
   handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId, sourceType, env, transport, reply: reply as never, notify: notify as never,
     loading: loading as never, ...extra });
 
-beforeEach(() => { replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); loading.mockReset(); loading.mockImplementation(async () => ({ started: true as const })); });
+// Every external boundary is scripted. Never fall through to the host fetch, even for LINE rich-menu reads.
+// The loopback PostgreSQL driver does not use fetch; caller-provided model/LINE transports remain explicit fixtures.
+beforeEach(() => { vi.stubGlobal("fetch", vi.fn(async () => { throw Error("UNSCRIPTED_EXTERNAL_FETCH_BLOCKED"); })); replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); loading.mockReset(); loading.mockImplementation(async () => ({ started: true as const })); });
 beforeAll(async () => { if (enabled) await installDigitalManagerNoticeTable(prisma); });
-afterAll(async () => { if (enabled) await prisma.$disconnect(); });
+afterAll(async () => { vi.unstubAllGlobals(); if (enabled) await prisma.$disconnect(); });
 
 it.skipIf(!enabled)("keeps the existing LINE behaviour when the store switch, HQ eligibility or service hours say no", async () => {
   const transport = vi.fn<typeof fetch>(async () => message("你好"));
@@ -720,12 +722,25 @@ it.skipIf(!enabled)("capacity: a verified member's worst-case turn (all knowledg
   }
   const stateRow = await prisma.storeAiConversation.findUniqueOrThrow({ where: { scopeKey: storeAiScopeKey(STORE, "U-linked") } });
   await prisma.storeAiConversation.update({ where: { scopeKey: stateRow.scopeKey }, data: { state: { ...stateRow.state as object, unanswered: pending, held: pending } } });
+  // Fixed replies keep bounded resident excerpts; the fifteen full originals are available on demand.
+  const { rememberDeliveredReply } = await import("@/server/services/digital-butler-reply-context");
+  for (let batch = 0; batch < 3; batch++) await rememberDeliveredReply({ storeId: STORE, customer: "U-linked",
+    intents: Array.from({ length: 5 }, () => ({ type: "text" as const, contentSource: "fixed-reply" as const, text: "已送出的門市公開服務說明。".repeat(500).slice(0, 5000) })),
+    sentMessageIds: Array.from({ length: 5 }, (_, item) => `7442011831414298${batch}${item}`) });
+  // The newest main also contributes up to three recent automatic notices: budget both sources together.
+  await prisma.messageLog.createMany({ data: Array.from({ length: 3 }, (_, n) => ({
+    id: `plan-expiry-capacity-${n}`, storeId: STORE, customerId: "cust-a", channel: "LINE", status: "SENT",
+    sentAt: new Date(Date.now() - (n + 1) * 60_000), renderedBody: "已送出的門市方案到期提醒與使用說明。".repeat(10),
+  })) });
   const quotedModel = vi.fn<typeof fetch>(final("收到，我請門市協助確認這次活動登記。", ["conversation-context"]));
   expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "這次無法過去了", replyToken: "rt",
     webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: quotedModel, reply: reply as never, notify: notify as never,
     channel: { channelAccountId: "dest", messageId: "644201183141429900", occurredAt: new Date(), quotedMessageId: "644201183141429899" } })).toBe("REPLIED");
   expect(aiRequestText(quotedModel.mock.calls[0][1]?.body)).toContain(quoteText);
   expect(aiRequestText(quotedModel.mock.calls[0][1]?.body)).toContain("引用節錄〔顧客〕");
+  expect(aiRequestText(quotedModel.mock.calls[0][1]?.body)).toContain("store-delivered-replies");
+  expect(aiRequestText(quotedModel.mock.calls[0][1]?.body)).toContain("customer-care-notices");
+  expect(await turnLog()).toMatchObject({ outcome: "ANSWER", requests: 1, failures: [] });
   expect((await turnLog()).maxInputBytes).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
 }, 20_000);
 
@@ -2692,6 +2707,104 @@ it.skipIf(!enabled)("an unexpected error tells the caller how far the turn got: 
   expect(await turn("U-err-4", failingAt("storeAiConversation", "upsert"))).toBe("REPLIED");
   expect(reply).toHaveBeenCalledTimes(3);
   expect(replies.at(-1)).toEqual({ storeId: STORE, text: "您好，歡迎詢問。" });
+});
+
+it.skipIf(!enabled)("fixed replies: confirmed content is encrypted, isolated, idempotent, quoted and included in the next AI turn", async () => {
+  await seed();
+  const { rememberDeliveredReply, readDeliveredReplies } = await import("@/server/services/digital-butler-reply-context");
+  const { readStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+  const intents = [{ type: "text" as const, text: "公開案例與影片：https://example.invalid/case", contentSource: "fixed-reply" as const }];
+  const input = { storeId: STORE, customer: "U-linked", intents, sentMessageIds: ["765432101"] };
+  // A success without confirmed LINE IDs (including an unknown 409) never claims delivery.
+  await rememberDeliveredReply({ ...input, sentMessageIds: undefined });
+  expect(await readDeliveredReplies(STORE, "U-linked")).toEqual([]);
+  await rememberDeliveredReply(input); await rememberDeliveredReply(input);
+  expect(await readDeliveredReplies(STORE, "U-linked")).toHaveLength(1);
+  expect(await readDeliveredReplies(STORE, "U-another")).toEqual([]);
+  expect(await readDeliveredReplies("other-store", "U-linked")).toEqual([]);
+  expect(JSON.stringify(await prisma.storeAiConversation.findMany())).not.toContain(intents[0].text);
+  expect(await readStoreAiLineQuote(STORE, "U-linked", "765432101")).toEqual({ speaker: "store", text: intents[0].text });
+  const transport = vi.fn<typeof fetch>(async () => message("這是門市已提供的案例連結。", ["store-delivered-replies"]));
+  expect(await send("U-linked", "這個案例呢", transport)).toBe("REPLIED");
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  const source = aiRequestData(body).approvedKnowledge.find((s: { id: string }) => s.id === "store-delivered-replies");
+  expect(source?.text).toContain(intents[0].text); expect(source?.text).toContain("影片未讀取");
+  await prisma.storeAiConversation.updateMany({ data: { expiresAt: new Date(Date.now() - 1) } });
+  expect(await readDeliveredReplies(STORE, "U-linked")).toEqual([]);
+});
+
+it.skipIf(!enabled)("fixed replies: takeover cancels pending sends, hand-back cannot revive them, fresh sends and other customers work", async () => {
+  await ownershipStore();
+  await prisma.store.update({ where: { id: STORE }, data: { digitalButlerEnabled: true } });
+  const { fixedReplyOwnershipSnapshot, dispatchFixedReplyIfOwned } = await import("@/server/services/digital-butler-fixed-reply-ownership");
+  const flow = { id: "flow-1", versionId: "flow-v1" };
+  const old = await fixedReplyOwnershipSnapshot(STORE, CUSTOMER);
+  const delivered = vi.fn(async () => undefined);
+  expect((await tap("take")).outcome).toBe("TAKEN");
+  await dispatchFixedReplyIfOwned(STORE, old, delivered, flow);
+  expect(delivered).not.toHaveBeenCalled();
+  const held = await fixedReplyOwnershipSnapshot(STORE, CUSTOMER);
+  expect(held.held).toBe(true);
+  await dispatchFixedReplyIfOwned(STORE, held, delivered, flow);
+  expect(delivered).not.toHaveBeenCalled();
+  const other = await fixedReplyOwnershipSnapshot(STORE, "U-another");
+  await dispatchFixedReplyIfOwned(STORE, other, delivered, flow);
+  expect(delivered).toHaveBeenCalledTimes(1);
+  expect((await tap("return")).outcome).toBe("RETURNED");
+  await dispatchFixedReplyIfOwned(STORE, old, delivered, flow);
+  expect(delivered).toHaveBeenCalledTimes(1);
+  const fresh = await fixedReplyOwnershipSnapshot(STORE, CUSTOMER);
+  await dispatchFixedReplyIfOwned(STORE, fresh, delivered, flow);
+  expect(delivered).toHaveBeenCalledTimes(2);
+  await prisma.storeDigitalButlerFlow.update({ where: { id: flow.id }, data: { enabled: false } });
+  await dispatchFixedReplyIfOwned(STORE, fresh, delivered, flow);
+  expect(delivered).toHaveBeenCalledTimes(2);
+});
+
+it.skipIf(!enabled)("fixed replies: vision runs in the claimed turn, cost is included, cached reads avoid a second vision call, limited turns cost nothing", async () => {
+  await seed();
+  const { rememberDeliveredReply } = await import("@/server/services/digital-butler-reply-context");
+  const id = "11111111-1111-4111-8111-111111111111";
+  await prisma.digitalButlerReplyAsset.create({ data: { id, storeId: STORE, content: Buffer.from("synthetic-image"), mimeType: "image/jpeg" } });
+  await rememberDeliveredReply({ storeId: STORE, customer: "U-linked", intents: [{ type: "image", assetId: id, url: "https://example.invalid/image", contentSource: "fixed-reply" }], sentMessageIds: ["765432102"] });
+  const transport = vi.fn<typeof fetch>(async (_url, init) => {
+    const body = JSON.parse(String(init?.body));
+    if (body.text?.format?.name === "storeReplyImages") return Response.json({ status: "completed", usage: { input_tokens: 120, output_tokens: 30 }, output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ descriptions: ["門市海報：一則案例分享。"] }) }] }] });
+    return message("這張圖是門市案例分享。", ["store-delivered-replies"]);
+  });
+  expect(await send("U-linked", "圖片在說什麼", transport)).toBe("REPLIED");
+  expect(transport).toHaveBeenCalledTimes(2);
+  const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE }, orderBy: { createdAt: "desc" } });
+  expect(log.inputTokens).toBe(2120); expect(log.outputTokens).toBe(80);
+  expect((await prisma.digitalButlerReplyAsset.findUniqueOrThrow({ where: { id } })).description).toContain("案例分享");
+  await send("U-linked", "再說一次", transport);
+  expect(transport).toHaveBeenCalledTimes(3);
+  await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "cost-fixture", channel: "LINE", outcome: "ANSWER", model: "gpt-6-luna", inputTokens: 100_000_000, outputTokens: 0, attempts: 1 } });
+  await prisma.digitalButlerReplyAsset.update({ where: { id }, data: { description: null } });
+  expect(await send("U-linked", "再看一下圖", transport)).toBe("LIMITED");
+  expect(transport).toHaveBeenCalledTimes(3);
+});
+
+it.skipIf(!enabled)("fixed replies: additive asset migration has tenant FK, RLS and no public privileges", async () => {
+  await seed();
+  const { readFile } = await import("node:fs/promises");
+  const sql = await readFile("prisma/migrations/20261209140000_digital_butler_reply_asset/migration.sql", "utf8");
+  await prisma.$executeRawUnsafe('DROP TABLE "DigitalButlerReplyAsset"');
+  for (const statement of sql.split(";").map((s) => s.trim()).filter(Boolean)) await prisma.$executeRawUnsafe(statement);
+  const flags = await prisma.$queryRaw<{ relrowsecurity: boolean; publicWrite: boolean }[]>`SELECT c.relrowsecurity,
+    EXISTS (SELECT 1 FROM aclexplode(COALESCE(c.relacl, acldefault('r',c.relowner))) a WHERE a.grantee = 0 AND a.privilege_type IN ('SELECT','INSERT','UPDATE','DELETE')) AS "publicWrite"
+    FROM pg_class c WHERE c.oid = '"DigitalButlerReplyAsset"'::regclass`;
+  expect(flags).toEqual([{ relrowsecurity: true, publicWrite: false }]);
+  await expect(prisma.digitalButlerReplyAsset.create({ data: { storeId: "other-store", content: Buffer.from("fixture"), mimeType: "image/jpeg" } })).rejects.toMatchObject({ code: "P2003" });
+});
+
+it.skipIf(!enabled)("fixed replies: concurrent image uploads respect the store limit with one connection", async () => {
+  await seed();
+  const { createReplyImageAsset } = await import("@/server/services/digital-butler-reply-assets");
+  await prisma.digitalButlerReplyAsset.createMany({ data: Array.from({ length: 99 }, (_, n) => ({ storeId: STORE, id: `asset-${n}`, content: new Uint8Array([1]), mimeType: "image/jpeg" })) });
+  const created = await Promise.all([createReplyImageAsset(STORE, new Uint8Array([1])), createReplyImageAsset(STORE, new Uint8Array([2]))]);
+  expect(created.filter(Boolean)).toHaveLength(1);
+  expect(await prisma.digitalButlerReplyAsset.count({ where: { storeId: STORE } })).toBe(100);
 });
 
 it.skipIf(!enabled)("E7 care context: a verified member's recent notices and a quoted notice reach the model, isolated by store and customer", async () => {

@@ -660,6 +660,7 @@ model Store {
   lineQuotaAlerts            LineQuotaAlert[]
   imageAnnouncementSet       ImageAnnouncementSet?
   imageAnnouncementAssets    ImageAnnouncementAsset[]
+  digitalButlerReplyAssets   DigitalButlerReplyAsset[]
   inventorySuppliers         InventorySupplier[]
   inventoryProducts          InventoryProduct[]
   inventoryOrders            InventoryOrder[]
@@ -3999,4 +4000,16 @@ model StoreAiCustomerMemory {
 
   @@unique([storeId, customerId, key])
   @@index([expiresAt])
+}
+
+// Store-authored public LINE reply images; drafts are private until an enabled published flow references them.
+model DigitalButlerReplyAsset {
+  id          String   @id @default(uuid())
+  storeId     String
+  content     Bytes
+  mimeType    String
+  description String?
+  createdAt   DateTime @default(now())
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  @@index([storeId])
 }

@@ -1,3 +1,5 @@
+import { parseFixedReplyItems } from "@/lib/digital-butler-reply-content";
+import { digitalButlerReplyAssetUrl } from "./digital-butler-reply-assets";
 import { Prisma, type DigitalButlerStepType } from "@prisma/client";
 import {isRenewalInterestRequest} from '@/lib/digital-manager-demand';
 import {recordLeadRenewalInterest} from './digital-manager-notices';
@@ -97,6 +99,7 @@ export type DigitalButlerRuntimeResult = {
   handled: boolean;
   messages: DigitalButlerOutboundMessageIntent[];
   outcome: string;
+  fixedReplyFlow?: { id: string; versionId: string };
   /**
    * DEFERRED_TO_AI only: the flow question the customer has not answered (prompt and choices), so the store AI
    * understands the context of a free-form message instead of the flow rejecting it.
@@ -778,6 +781,11 @@ export class DigitalButlerRuntime {
       return { result: directBookingResult() };
     }
     const first = flow.publishedVersion.steps[0] ?? null;
+    if (objectConfig(first?.config ?? {}).replyItems !== undefined) {
+      if (input.provider !== "LINE" || !input.beforeFixedReply || !await input.beforeFixedReply()) {
+        return { result: { handled: false, messages: [], outcome: "FIXED_REPLY_NOT_OWNED" } };
+      }
+    }
     const startStepIndex = flow.startStepKey
       ? flow.publishedVersion.steps.findIndex((step) => step.stepKey === flow.startStepKey)
       : 0;
@@ -812,7 +820,9 @@ export class DigitalButlerRuntime {
       }
       conversation.answers.push({ step: { stepKey: flow.initialAnswer.step.stepKey }, value: flow.initialAnswer.value as Prisma.JsonValue });
     }
-    return { result: await this.runAutomaticSteps(conversation, startStepIndex), conversationId: conversation.id };
+    const result = await this.runAutomaticSteps(conversation, startStepIndex);
+    if (objectConfig(first?.config ?? {}).replyItems !== undefined) result.fixedReplyFlow = { id: flow.id, versionId: flow.currentPublishedVersionId };
+    return { result, conversationId: conversation.id };
   }
 
   async handleText(input: DigitalButlerInboundTextMessage): Promise<DigitalButlerRuntimeResult> {
@@ -1085,8 +1095,14 @@ export class DigitalButlerRuntime {
         if (chatBookingCompletionPending) {
           appendPendingChatBookingCompletion();
         } else {
-          const text = textFromConfig(step);
-          if (text) messages.push({ type: "text", text });
+          const config = objectConfig(step.config);
+          if (config.replyItems !== undefined) {
+            for (const item of parseFixedReplyItems(config.replyItems)) messages.push(item.type === "text" ? { ...item, contentSource: "fixed-reply" }
+              : { type: "image", assetId: item.assetId, url: digitalButlerReplyAssetUrl(conversation.storeId, item.assetId), contentSource: "fixed-reply" });
+          } else {
+            const text = textFromConfig(step);
+            if (text) messages.push({ type: "text", text });
+          }
         }
       } else if (step.type === "FLEX_OPENING" || step.type === "FLEX_COMPLETION") {
         const config = objectConfig(step.config);

@@ -1,3 +1,5 @@
+import { readDeliveredReplies, deliveredReplySource, deliveredReplyReadTool } from "./digital-butler-reply-context";
+import { prepareDeliveredReplyImages } from "./digital-butler-reply-image";
 import "server-only";
 import { createHmac } from "node:crypto";
 import type { Prisma } from "@prisma/client";
@@ -122,7 +124,7 @@ async function supportSenderHash(storeId: string, lineUserId: string) {
   try { return hashDigitalButlerSensitiveValue(lineUserId); } catch { return null; }
 }
 
-async function readHumanSupportHold(
+export async function readHumanSupportHold(
   database: Prisma.TransactionClient, storeId: string, senderIdHash: string,
   handoff: AiButlerHumanHandoff, lastCustomerAt: number | null, now = Date.now(),
 ) {
@@ -486,7 +488,14 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   const startLoading = input.loading ?? startLineLoadingAnimation;
   // The image is read only after the turn is claimed (not a duplicate, within every limit), so a limited or
   // duplicate image costs nothing. Only its kind is kept (as a code); the description lives for this turn only.
+  const deliveredReplies = await readDeliveredReplies(storeId, lineUserId, database).catch(() => []);
+  if (deliveredReplies.length) channelTools.push(deliveredReplyReadTool(storeId, deliveredReplies, database));
   const image = input.image;
+  if (image && deliveredReplies.length) {
+    const ids = deliveredReplies.flatMap((r) => r.items.flatMap((i) => i.type === "image" ? [i.assetId] : []));
+    const known = ids.length ? await database.digitalButlerReplyAsset.findMany({ where: { storeId, id: { in: ids } }, select: { id: true, description: true } }).catch(() => []) : [];
+    contextSources.push(deliveredReplySource(deliveredReplies, new Map(known.flatMap((a) => a.description ? [[a.id, a.description] as const] : []))));
+  }
   type Prepared = { contextSources: { id: string; title: string; text: string }[]; inputTokens: number | null; outputTokens: number | null;
     diagnostics: Record<string, string>; message?: string };
   const prepare = image ? async (): Promise<Prepared> => {
@@ -508,7 +517,9 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       return { contextSources: [unreadableImageSource()], inputTokens: known("inputTokens"), outputTokens: known("outputTokens"),
         diagnostics: { imageKind: "UNREADABLE", imageError: code } };
     }
-  } : undefined;
+  } : deliveredReplies.some((r) => r.items.some((i) => i.type === "image"))
+    ? () => prepareDeliveredReplyImages(storeId, deliveredReplies, env, input.transport, database) : undefined;
+  if (deliveredReplies.length && !prepare) contextSources.push(deliveredReplySource(deliveredReplies, new Map()));
   let result;
   try {
     result = await runStoreAiTrial({
@@ -524,7 +535,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
       customerLimit: { key: scopeKey, ...aiOperatingPolicy(env).customerHourly },
-      ...(prepare ? { prepare, imageLimit: imageDaily } : {}),
+      ...(prepare ? { prepare, ...(image ? { imageLimit: imageDaily } : {}) } : {}),
       unverifiedNote: aiModule === "beauty"
         ? "尚未連結本店會員的 LINE 顧客：可一般諮詢服務項目、價格、技師與預約規則；新顧客可用首次體驗預約，既有會員可由會員專區驗證 LINE 並連結本店會員後查詢可預約時間、自己的預約與方案（見「官方預約與會員入口」）；需要真人時可轉交門市。顧客表示是會員但已無法登入或連結時，不再重複提供同一入口，記錄需求由門市核對身分。"
         : aiModule === "course"

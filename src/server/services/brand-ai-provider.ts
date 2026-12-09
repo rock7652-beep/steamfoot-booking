@@ -100,6 +100,8 @@ export type BrandAiEvaluation = {
  * Server-injected only (never from customer input).
  */
 export type AiDialogueDomain = {
+  /** Already billed preprocessing in this same turn; unknown usage exhausts the corresponding budget. */
+  priorUsage?: { inputTokens: number | null; outputTokens: number | null };
   knowledge: (query: string) => { version: string; sources: BrandKnowledge[] };
   instructions: string;
   format: (sources: BrandKnowledge[]) => object;
@@ -263,7 +265,11 @@ export async function selectBrandAiAnswer(
   }
   const model = env.BRAND_AI_MODEL || "gpt-6-luna";
   // Token budgets per model (AI Core Framework §1–2); bytes only guard against anomalies.
-  const modelProfile = aiModelProfile(model);
+  const limits = aiModelProfile(model);
+  const priorInput = domain.priorUsage
+    ? Number.isSafeInteger(domain.priorUsage.inputTokens) && domain.priorUsage.inputTokens! >= 0 ? domain.priorUsage.inputTokens! : limits.turnInputTokens
+    : 0;
+  const modelProfile = { ...limits, turnInputTokens: Math.max(0, limits.turnInputTokens - priorInput) };
   if (
     !env.OPENAI_API_KEY?.trim() ||
     !BRAND_AI_MODELS.includes(model) ||
@@ -308,6 +314,9 @@ export async function selectBrandAiAnswer(
   const reasoning = brandAiReasoning(env, model);
   diagnostics.reasoning = reasoning;
   const perAttemptOutput = reasoning === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
+  const priorOutput = domain.priorUsage
+    ? Number.isSafeInteger(domain.priorUsage.outputTokens) && domain.priorUsage.outputTokens! >= 0 ? domain.priorUsage.outputTokens! : 2 * perAttemptOutput
+    : 0;
   const deadline = performance.now() + BRAND_AI_DEADLINE_MS;
   const controller = new AbortController();
   let rejectDeadline!: (error: Error) => void;
@@ -427,7 +436,7 @@ export async function selectBrandAiAnswer(
         }
         diagnostics.maxInputBytes = Math.max(diagnostics.maxInputBytes ?? 0, bytes);
         const maxOutput = dialogue
-          ? Math.min(2 * perAttemptOutput - usedOutput, perAttemptOutput)
+          ? Math.min(2 * perAttemptOutput - usedOutput - priorOutput, perAttemptOutput)
           : 256;
         const overInput = dialogue &&
           (bytes > AI_ANOMALY_REQUEST_BYTES ||

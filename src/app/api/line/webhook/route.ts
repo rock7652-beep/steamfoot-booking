@@ -520,6 +520,8 @@ async function handleTextMessage(
       text,
       storeId,
       eventIdentity,
+      undefined,
+      sourceType,
     );
     if (digitalButlerResult?.handled && digitalButlerResult.outcome !== "VALIDATION_FAILED") {
       if (digitalButlerResult.outcome !== "DUPLICATE") {
@@ -565,7 +567,7 @@ async function handleTextMessage(
       const { storeAiLineWillAnswer } = await import("@/server/services/store-ai-line");
       return storeAiLineWillAnswer({ storeId, lineUserId, text, sourceType, webhookEventId: eventIdentity.webhookEventId });
     } : undefined;
-    const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity, deferToAi);
+    const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity, deferToAi, sourceType);
     if (result?.handled && result.messages.length > 0) {
       await replyDigitalButlerMessages(storeId, replyToken, result, lineUserId);
     }
@@ -662,7 +664,13 @@ async function replyDigitalButlerMessages(
   }
   const diagnostics = digitalButlerReplyDiagnostics(storeId, result.outcome, messages);
   const deliver = async () => {
-    const replyResult = await replyMessage(storeId, replyToken, messages);
+    const fixed = intents.every((i) => "contentSource" in i && i.contentSource === "fixed-reply");
+    const replyResult = fixed ? await replyMessage(storeId, replyToken, messages, { format: "native-text", timeoutMs: 8000 }) : await replyMessage(storeId, replyToken, messages);
+    if (fixed && replyResult.success) {
+      const { rememberDeliveredReply } = await import("@/server/services/digital-butler-reply-context");
+      await rememberDeliveredReply({ storeId, customer: lineUserId, intents, sentMessageIds: replyResult.sentMessageIds })
+        .catch(() => console.warn(JSON.stringify({ event: "fixed_reply_context_failed", storeId })));
+    }
     const fields = {
       event: "digital_butler_reply",
       ...diagnostics,
@@ -676,6 +684,11 @@ async function replyDigitalButlerMessages(
       console.error(JSON.stringify(fields));
     }
   };
+  if (result.fixedReplyOwnership && result.fixedReplyFlow) {
+    const { dispatchFixedReplyIfOwned } = await import("@/server/services/digital-butler-fixed-reply-ownership");
+    await dispatchFixedReplyIfOwned(storeId, result.fixedReplyOwnership, deliver, result.fixedReplyFlow);
+    return;
+  }
   if (result.replyGuard?.requiresActiveConversation) {
     await new DigitalButlerRuntime().deliverReplyIfActive(
       storeId,
@@ -693,11 +706,13 @@ async function handleDigitalButlerText(
   storeId: string,
   eventIdentity?: Parameters<typeof lineWebhookEventKey>[0],
   deferToAi?: () => Promise<boolean>,
+  sourceType?: string,
 ) {
   if (!eventIdentity?.destination || !eventIdentity.messageId) return null;
 
   try {
-    return await new DigitalButlerRuntime().handleText({
+    let ownership: Awaited<ReturnType<typeof import("@/server/services/digital-butler-fixed-reply-ownership")["fixedReplyOwnershipSnapshot"]>> | undefined;
+    const result = await new DigitalButlerRuntime().handleText({
       storeId,
       provider: "LINE",
       channelAccountId: eventIdentity.destination,
@@ -707,7 +722,18 @@ async function handleDigitalButlerText(
       messageId: eventIdentity.messageId,
       occurredAt: new Date(eventIdentity.timestamp ?? Date.now()),
       ...(deferToAi ? { deferToAi } : {}),
+      beforeFixedReply: async () => {
+        if (sourceType !== "user") return false;
+        const { fixedReplyOwnershipSnapshot } = await import("@/server/services/digital-butler-fixed-reply-ownership");
+        ownership = await fixedReplyOwnershipSnapshot(storeId, lineUserId);
+        return !ownership.held;
+      },
     });
+    if (ownership && !ownership.held && eventIdentity.messageId) {
+      const { rememberStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+      await rememberStoreAiLineQuote({ storeId, customer: lineUserId, messageId: eventIdentity.messageId, speaker: "user", text, at: eventIdentity.timestamp }).catch(() => undefined);
+    }
+    return { ...result, fixedReplyOwnership: result.messages.some((i) => "contentSource" in i && i.contentSource === "fixed-reply") ? ownership : undefined };
   } catch {
     console.error("[Digital Butler] Isolated runtime failure", { storeId });
     return null;

@@ -56,3 +56,10 @@ it("keeps a flex card's visible content, not its generic alt text, and never but
   expect(noticeMessageTexts([card] as never)).toEqual(["剩最後 1 堂\n已保留\n12/12 14:00"]);
   expect(noticeMessageTexts([{ type: "flex", altText: "只有替代文字", contents: { type: "bubble" } }] as never)).toEqual(["只有替代文字"]);
 });
+
+it("does not invent text for image notices or shift the following bubble id", async () => {
+  const mixed = [{ type: "image" as const, originalContentUrl: "https://example.invalid/image", previewImageUrl: "https://example.invalid/image" }, messages[0]];
+  expect(noticeMessageTexts(mixed)).toEqual(["", "您的方案剩最後 1 堂"]);
+  expect(await rememberDeliveredNoticeQuotes({ ...input, messages: mixed })).toBe(1);
+  expect(m.remember.mock.calls[0][0]).toMatchObject({ messageId: "222", text: "您的方案剩最後 1 堂" });
+});
