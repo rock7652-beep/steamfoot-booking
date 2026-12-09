@@ -28,7 +28,7 @@ export async function readStoreAiReplyAction(thread: string) {
   const target = await authorize(thread).catch(() => null);
   if (!target) return null;
   const hash = hashDigitalButlerSensitiveValue(target.customer);
-  const [active, replies, memory, store, openCase, returned, linkTake] = await Promise.all([
+  const [active, replies, memory, store, openCase, linkTake] = await Promise.all([
     activeManualReplyCase(prisma, target.storeId, hash),
     readManualReplies(prisma, target.storeId, hash),
     prisma.storeAiConversation.findUnique({ where: { scopeKey: storeAiScopeKey(target.storeId, target.customer) } }),
@@ -36,9 +36,6 @@ export async function readStoreAiReplyAction(thread: string) {
     prisma.digitalButlerLead.findFirst({ where: { storeId: target.storeId,
       completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: { in: ["NEW", "CONTACTING", "QUOTED"] },
       conversation: { provider: "LINE", senderIdHash: hash } }, select: { id: true } }),
-    prisma.digitalButlerExecutionLog.findFirst({ where: { storeId: target.storeId,
-      eventType: "AI_OWNERSHIP_RETURN", outcome: "RETURNED",
-      conversation: { storeId: target.storeId, provider: "LINE", senderIdHash: hash } }, select: { id: true } }),
     prisma.digitalButlerExecutionLog.findFirst({ where: { storeId: target.storeId,
       eventType: "AI_OWNERSHIP_TAKE", outcome: { in: ["TAKEN", "ALREADY_TAKEN"] },
       webhookEventId: `reply-link:${hashDigitalButlerSensitiveValue(thread)}` }, select: { id: true } }),
@@ -52,7 +49,9 @@ export async function readStoreAiReplyAction(thread: string) {
     ...(state?.held ?? []).map(({ text, at }) => ({ speaker: "user" as const, text, at })),
     ...replies.sent.map(({ text, at }) => ({ speaker: "staff" as const, text, at })),
   ].sort((a, b) => a.at - b.at).slice(-12);
-  return { active: Boolean(active), returnedToAi: Boolean(linkTake && returned && !openCase && !replies.pending),
+  // A consumed link with no remaining support case or pending staff send is back with AI,
+  // including a case closed elsewhere before this page received ALREADY_AI.
+  return { active: Boolean(active), returnedToAi: Boolean(linkTake && !openCase && !replies.pending),
     name: active?.customerDisplayName ?? member?.name, storeName: store?.name,
     messages: [...(state?.recent ?? []).slice(-4), ...latest.map(({ speaker, text }) => ({ speaker, text }))],
     pending: replies.pending ? { id: replies.pending.id, text: replies.pending.text } : null };
