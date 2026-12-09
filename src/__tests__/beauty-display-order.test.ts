@@ -1,5 +1,5 @@
 import {PGlite} from '@electric-sql/pglite';
-import {beforeAll,afterAll,beforeEach,it,expect,vi} from 'vitest';
+import {beforeAll,afterAll,afterEach,beforeEach,it,expect,vi} from 'vitest';
 const m=vi.hoisted(()=>({manager:vi.fn(),feature:vi.fn(),transaction:vi.fn(),audit:vi.fn()}));
 vi.mock('@/server/beauty/access',()=>({beautyManager:m.manager,beautyTransaction:m.transaction,audit:m.audit}));
 vi.mock('@/lib/feature-gate',()=>({requireStoreFeature:m.feature}));
@@ -11,6 +11,8 @@ import {saveBeautyDisplayOrder} from '@/server/actions/beauty-display-order';
 let db:PGlite;
 beforeAll(async()=>{db=new PGlite();await db.exec(`CREATE TABLE "CourseDisplayOrder" ("storeId" text,kind text,ids text[],revision int,primary key("storeId",kind));CREATE TABLE "CourseRoom" (id text primary key,"storeId" text);INSERT INTO "CourseRoom" VALUES ('a','A'),('b','A'),('foreign','B');`);});
 afterAll(async()=>db.close());
+// handleActionError starts the logger import without awaiting it.
+afterEach(async()=>{await vi.dynamicImportSettled();});
 beforeEach(async()=>{vi.resetAllMocks();await db.exec('TRUNCATE "CourseDisplayOrder"');m.manager.mockResolvedValue({storeId:'A',userId:'owner',manager:true});m.transaction.mockImplementation(async(a:{storeId:string},work:(tx:unknown)=>unknown)=>db.transaction(async c=>{
  const raw=async(s:TemplateStringsArray,...v:unknown[])=>c.query(s.reduce((r,p,i)=>r+(i?`$${i}`:'')+p,''),v);
  const read=async(s:TemplateStringsArray,...v:unknown[])=>(await raw(s,...v)).rows;
