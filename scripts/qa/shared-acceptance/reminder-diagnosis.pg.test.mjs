@@ -142,10 +142,10 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
     const snapshot = () => admin.query('SELECT * FROM "CronRunLog" ORDER BY id').then(({ rows }) => rows);
     const before = await snapshot();
 
-    const diagnoseAs = (role, runId = "fixture") => {
+    const diagnoseAs = (role, runId = "fixture", extraArgs = []) => {
       const url = new URL(work.env.DATABASE_URL);
       url.username = role;
-      return runCli(process.execPath, ["--import", "tsx", "scripts/diagnose-reminder-run.mjs", "--run-id", runId], {
+      return runCli(process.execPath, ["--import", "tsx", "scripts/diagnose-reminder-run.mjs", "--run-id", runId, ...extraArgs], {
         cwd: root,
         timeout: 15000,
         env: {
@@ -231,6 +231,76 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
       await expectError(diagnoseAs(role), "WRITABLE_ROLE");
     }
     assert.deepEqual(await snapshot(), before);
+
+    const withRetry = ["--with-retry"];
+    await expectError(diagnoseAs("diagnosis_reader", "fixture", withRetry), "REMINDER_RETRY_VIEW_UNAVAILABLE");
+    const retryLinksMigration = await readFile(join(root,
+      "prisma/migrations/20261209100000_add_reminder_retry_diagnostic_links/migration.sql"), "utf8");
+    await admin.query("SET ROLE diagnosis_migrator");
+    try {
+      await admin.query("ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO diagnosis_other_reader");
+      await assert.rejects(admin.query(retryLinksMigration), /Unexpected default grants/);
+      await admin.query("ROLLBACK; ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM diagnosis_other_reader");
+      const { rows: [migration] } = await admin.query(
+        "SELECT to_regclass('reminder_diagnostics.reminder_retry_links') AS view",
+      );
+      assert.equal(migration.view, null);
+      await admin.query(retryLinksMigration);
+    } finally {
+      await admin.query("ROLLBACK; RESET ROLE");
+    }
+    const report = async (id = "fixture") => JSON.parse((await diagnoseAs("diagnosis_reader", id, withRetry)).stdout);
+    assert.equal((await report()).backup, null);
+    assert.equal((await report()).needsAttention, true);
+    await admin.query(`
+      INSERT INTO "CronRunLog" (id, "jobName", status, "startedAt", failed, summary) VALUES
+        ('retry-failed', 'reminders', 'FAILED', '2026-12-08 10:30:00', 0,
+          '{"retryOf":"fixture","retryReason":"PRIOR_COURSE_STORE_FAILED"}'),
+        ('retry-success', 'reminders', 'OK', '2026-12-08 10:45:00', 0,
+          '{"retryOf":"retry-failed","retryReason":"PRIOR_FAILED","error":"private-retry-token"}'),
+        ('retry-next-day', 'reminders', 'FAILED', '2026-12-08 16:00:00', 0,
+          '{"retryOf":"retry-success","retryReason":"PRIOR_FAILED"}'),
+        ('retry-unrelated', 'reminders', 'FAILED', '2026-12-08 12:00:00', 0,
+          '{"retryOf":null,"retryReason":"NO_PRIOR_RUN"}'),
+        ('retry-other-job', 'other-job', 'FAILED', '2026-12-08 12:30:00', 0,
+          '{"retryOf":"fixture","retryReason":"PRIOR_FAILED"}');
+    `);
+    await admin.query("SET ROLE diagnosis_reader");
+    try {
+      const { rows } = await admin.query("SELECT id FROM reminder_diagnostics.reminder_retry_links ORDER BY id");
+      assert.deepEqual(rows.map(({ id }) => id), ["retry-failed", "retry-next-day", "retry-success"]);
+      const { rows: [access] } = await admin.query(`
+        SELECT has_table_privilege(current_user, 'reminder_diagnostics.reminder_retry_links',
+          'INSERT, UPDATE, DELETE, TRUNCATE, TRIGGER') AS writable
+      `);
+      assert.equal(access.writable, false);
+      await assert.rejects(admin.query("DELETE FROM reminder_diagnostics.reminder_retry_links"), { code: "55000" });
+    } finally {
+      await admin.query("RESET ROLE");
+    }
+    const completed = await report();
+    assert.equal(completed.finding, "COURSE_STORE_FAILED");
+    assert.equal(completed.backup.id, "retry-success");
+    assert.equal(completed.backup.finding, "RUN_COMPLETED");
+    assert.equal(completed.needsAttention, false);
+    assert.doesNotMatch(JSON.stringify(completed), /private-retry-token/);
+    await admin.query(`UPDATE "CronRunLog" SET status = 'FAILED' WHERE id = 'retry-success'`);
+    const failed = await report();
+    assert.equal(failed.backup.finding, "RUN_FAILED_CAUSE_UNKNOWN");
+    assert.equal(failed.needsAttention, true);
+
+    // Replay the 2026-11-30 production outcome with fixture IDs and aggregate counts only.
+    await admin.query(`
+      INSERT INTO "CronRunLog" (id, "jobName", status, "startedAt", sent, skipped, failed, summary) VALUES
+        ('historical-main', 'reminders', 'FAILED', '2026-11-30 10:00:34', 7, 3, 0, NULL),
+        ('historical-retry', 'reminders', 'FAILED', '2026-11-30 10:30:43', 0, 10, 0,
+          '{"retryOf":"historical-main","retryReason":"PRIOR_FAILED"}');
+    `);
+    const historical = await report("historical-main");
+    assert.equal(historical.finding, "RUN_FAILED_CAUSE_UNKNOWN");
+    assert.equal(historical.backup.id, "historical-retry");
+    assert.equal(historical.backup.finding, "RUN_FAILED_CAUSE_UNKNOWN");
+    assert.equal(historical.needsAttention, true);
   } finally {
     try {
       await admin?.end();
