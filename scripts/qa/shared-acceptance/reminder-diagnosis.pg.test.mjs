@@ -11,11 +11,42 @@ import {
   REMINDER_DIAGNOSTIC_MIGRATION, isReminderDiagnosticDirectConnection, runReminderDiagnosticMigration,
 } from "../../reminder-diagnostic-production-migration.mjs";
 import { createSingleProductionMigrationScope } from "../../single-production-migration-scope.mjs";
+import { validateReminderMigrationJob } from "../../run-reminder-diagnostic-migration-job.mjs";
 import { startPostgres } from "./disposable.mjs";
 import { createOwnedRun } from "./owned-run.mjs";
 
 const root = fileURLToPath(new URL("../../../", import.meta.url));
 const runCli = promisify(execFile);
+
+test("the one-off runner requires a protected main dispatch and the exact approved checkout", () => {
+  const sha = "a".repeat(40);
+  const env = {
+    GITHUB_ACTIONS: "true",
+    GITHUB_EVENT_NAME: "workflow_dispatch",
+    GITHUB_REPOSITORY: "rock7652-beep/steamfoot-booking",
+    GITHUB_REF: "refs/heads/main",
+    GITHUB_REF_PROTECTED: "true",
+    GITHUB_WORKFLOW_REF: "rock7652-beep/steamfoot-booking/.github/workflows/reminder-diagnostic-migration.yml@refs/heads/main",
+    GITHUB_WORKFLOW_SHA: sha,
+    GITHUB_SHA: sha,
+    REMINDER_MIGRATION_APPROVED_SHA: sha,
+    REMINDER_MIGRATION_CONFIRMATION: "APPLY_1730_ONLY",
+  };
+  assert.doesNotThrow(() => validateReminderMigrationJob(env, sha));
+  for (const overrides of [
+    { GITHUB_REPOSITORY: "other/steamfoot-booking" },
+    { GITHUB_EVENT_NAME: "push" },
+    { GITHUB_REF: "refs/heads/review" },
+    { GITHUB_REF_PROTECTED: "false" },
+    { GITHUB_WORKFLOW_REF: env.GITHUB_WORKFLOW_REF.replace("migration.yml", "other.yml") },
+    { GITHUB_WORKFLOW_SHA: "b".repeat(40) },
+  ]) {
+    assert.throws(() => validateReminderMigrationJob({ ...env, ...overrides }, sha), /scope_rejected/);
+  }
+  assert.throws(() => validateReminderMigrationJob(env, "b".repeat(40)), /approval_rejected/);
+  assert.throws(() => validateReminderMigrationJob({ ...env, REMINDER_MIGRATION_APPROVED_SHA: "b".repeat(40) }, sha), /approval_rejected/);
+  assert.throws(() => validateReminderMigrationJob({ ...env, REMINDER_MIGRATION_CONFIRMATION: "APPLY_ALL" }, sha), /approval_rejected/);
+});
 
 test("reminder migration only accepts encrypted connections to the pinned project on the direct or session port", () => {
   const project = "approvedref";
