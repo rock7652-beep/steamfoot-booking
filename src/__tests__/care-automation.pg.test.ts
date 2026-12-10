@@ -440,6 +440,13 @@ it.skipIf(!enabled)("member care switch: one switch for trial care and AI return
   await service.handleCareAutomationPostback(STORE, "U-sw-1", `care-auto:stop:${row.token}:inactive`, t1.getTime() + 60_000);
   expect((await service.readMemberCareConsentView(STORE, "sw-1")).on).toBe(false);
   await service.setMemberCareMessage(STORE, "sw-1", true, new Date(t1.getTime() + 120_000));
+  // 較舊的開關請求（例如與 LINE 停收同時送出、較晚取得鎖）不會蓋掉較新的停收。
+  const later = new Date(t1.getTime() + 600_000);
+  await service.handleCareAutomationPostback(STORE, "U-sw-1", `care-auto:stop:${row.token}:inactive`, later.getTime());
+  await prisma.trialCarePreference.update({ where: { id: row.id }, data: { stoppedAt: later, lastEventAt: later } });
+  expect(await service.setMemberCareMessage(STORE, "sw-1", true, new Date(later.getTime() - 1000))).toEqual({ on: false, blocked: false });
+  expect(await prisma.trialCarePreference.findUniqueOrThrow({ where: { id: row.id } })).toMatchObject({ stoppedAt: later, lastEventAt: later, careStoppedKinds: ["inactive"] });
+  await service.setMemberCareMessage(STORE, "sw-1", true, new Date(later.getTime() + 1000));
   // 只寫本人：另一位顧客、別店都不受影響。
   expect(await prisma.trialCarePreference.count({ where: { customerId: "sw-2" } })).toBe(0);
   expect(await service.readMemberCareConsentView("e6-b", "sw-1")).toEqual({ show: false, on: false });

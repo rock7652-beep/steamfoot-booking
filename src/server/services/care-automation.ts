@@ -498,21 +498,24 @@ export async function setMemberCareMessage(storeId: string, customerId: string, 
       update: {},
       select: { id: true },
     });
-    const [row] = await tx.$queryRaw<{ careConsentAt: Date | null; stoppedAt: Date | null; careStoppedKinds: string[]; careKindEventAt: unknown }[]>`
-      SELECT "careConsentAt", "stoppedAt", "careStoppedKinds", "careKindEventAt" FROM "TrialCarePreference" WHERE id = ${preference.id} FOR UPDATE`;
+    const [row] = await tx.$queryRaw<{ careConsentAt: Date | null; stoppedAt: Date | null; lastEventAt: Date | null; careStoppedKinds: string[]; careKindEventAt: unknown }[]>`
+      SELECT "careConsentAt", "stoppedAt", "lastEventAt", "careStoppedKinds", "careKindEventAt" FROM "TrialCarePreference" WHERE id = ${preference.id} FOR UPDATE`;
     const mergedStops = await mergedCareStopCount(storeId, customerId, tx);
     if (on && mergedStops > 0) return { on: false, blocked: true };
     const kinds = new Set(stoppedCareKinds(row?.careStoppedKinds));
     const times = row?.careKindEventAt && typeof row.careKindEventAt === "object" && !Array.isArray(row.careKindEventAt) ? { ...(row.careKindEventAt as Record<string, unknown>) } : {};
-    times.inactive = now.toISOString();
-    if (on) kinds.delete("inactive"); else kinds.add("inactive");
-    const updated = await tx.trialCarePreference.update({
-      where: { id: preference.id },
-      data: on
-        ? { careConsentAt: row?.careConsentAt ?? now, stoppedAt: null, lastEventAt: now, careStoppedKinds: [...kinds], careKindEventAt: times as Prisma.InputJsonObject }
-        : { careConsentAt: null, stoppedAt: row?.stoppedAt ?? now, lastEventAt: now, careStoppedKinds: [...kinds], careKindEventAt: times as Prisma.InputJsonObject },
-      select: { careConsentAt: true, stoppedAt: true, careStoppedKinds: true },
-    });
+    // 與 LINE 停收／恢復按鈕同一事件時間規則：鎖內比對，只套用比已存事件更新的部分，較舊的請求不會蓋掉較新的停收。
+    const trialNewer = !row?.lastEventAt || row.lastEventAt.getTime() < now.getTime();
+    const kindAt = typeof times.inactive === "string" ? Date.parse(times.inactive) : NaN;
+    const kindNewer = !Number.isFinite(kindAt) || kindAt < now.getTime();
+    const data: Prisma.TrialCarePreferenceUpdateInput = {};
+    if (trialNewer) Object.assign(data, { stoppedAt: on ? null : row?.stoppedAt ?? now, lastEventAt: now });
+    if (kindNewer) {
+      if (on) kinds.delete("inactive"); else kinds.add("inactive");
+      times.inactive = now.toISOString();
+      Object.assign(data, { careConsentAt: on ? row?.careConsentAt ?? now : null, careStoppedKinds: [...kinds], careKindEventAt: times as Prisma.InputJsonObject });
+    }
+    const updated = await tx.trialCarePreference.update({ where: { id: preference.id }, data, select: { careConsentAt: true, stoppedAt: true, careStoppedKinds: true } });
     return { on: !memberCareRefused(updated) && mergedStops === 0, blocked: false };
   });
 }
