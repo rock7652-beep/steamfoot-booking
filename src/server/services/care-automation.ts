@@ -98,6 +98,21 @@ export async function currentCareAutomationEpisodes(storeId: string, kinds: read
 
 type StoreContext = Store;
 
+/**
+ * 這位顧客與曾被合併進來的舊顧客紀錄（合併不會搬移 E6 紀錄與停收），一起算進「已處理」「30 天一則」與停收，
+ * 避免合併後同一個人再收到同一則關懷。同意只採用目前這筆顧客本人的選擇。
+ */
+export async function careHistoryCustomerIds(storeId: string, customerIds: string[], database: Pick<typeof prisma, "customer"> = prisma): Promise<Map<string, string>> {
+  const canonical = new Map(customerIds.map(id => [id, id]));
+  let frontier = [...customerIds];
+  for (let depth = 0; depth < 10 && frontier.length; depth++) {
+    const merged = await database.customer.findMany({ where: { storeId, mergedIntoCustomerId: { in: frontier } }, select: { id: true, mergedIntoCustomerId: true } });
+    frontier = [];
+    for (const row of merged) if (!canonical.has(row.id)) { canonical.set(row.id, canonical.get(row.mergedIntoCustomerId!)!); frontier.push(row.id); }
+  }
+  return canonical; // 每個相關顧客 ID → 目前的顧客 ID
+}
+
 async function humanHandling(storeId: string, lineUserId: string): Promise<boolean> {
   try {
     const { fixedReplyOwnershipSnapshot } = await import("./digital-butler-fixed-reply-ownership");
@@ -117,15 +132,17 @@ async function recentOtherNotice(storeId: string, customerId: string, now: Date)
 async function readFacts(store: StoreContext, target: CareAutomationTarget, requiredMode: CareAutomationMode, eligible: boolean, now: Date) {
   const storeId = store.id;
   const today = toLocalDateStr(now);
-  const [setting, featureEnabled, customer, preference, booked, followUp, handled, recentCare, sentToday, usage] = await Promise.all([
+  const history = [...(await careHistoryCustomerIds(storeId, [target.customerId])).keys()];
+  const [setting, featureEnabled, customer, preference, mergedStops, booked, followUp, handled, recentCare, sentToday, usage] = await Promise.all([
     prisma.careAutomationSetting.findUnique({ where: { storeId_kind: { storeId, kind: target.kind } } }),
     hasStoreFeature(storeId, FEATURES.LINE_REMINDER),
     prisma.customer.findFirst({ where: { id: target.customerId, storeId, mergedIntoCustomerId: null, NOT: { user: { is: { status: "SUSPENDED" } } } }, select: { name: true, lineUserId: true } }),
     prisma.trialCarePreference.findUnique({ where: { storeId_customerId: { storeId, customerId: target.customerId } } }),
+    prisma.trialCarePreference.count({ where: { storeId, customerId: { in: history.filter(id => id !== target.customerId) }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { has: target.kind } }] } }),
     prisma.booking.count({ where: { storeId, customerId: target.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] }, bookingDate: { gte: bookingDateToday() } } }),
     prisma.customerFollowUp.findFirst({ where: { storeId, customerId: target.customerId, careReason: target.kind }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { nextFollowUpDate: true } }),
-    prisma.careAutomationLog.findUnique({ where: { storeId_kind_customerId_episodeKey: { storeId, kind: target.kind, customerId: target.customerId, episodeKey: target.episodeKey } }, select: { id: true } }),
-    prisma.careAutomationLog.count({ where: { storeId, customerId: target.customerId, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } } }),
+    prisma.careAutomationLog.findFirst({ where: { storeId, kind: target.kind, customerId: { in: history }, episodeKey: target.episodeKey }, select: { id: true } }),
+    prisma.careAutomationLog.count({ where: { storeId, customerId: { in: history }, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } } }),
     prisma.careAutomationLog.count({ where: { storeId, status: { in: COUNTED_STATUSES }, createdAt: { gte: dayRange(today).start, lte: dayRange(today).end } } }),
     prisma.messageLog.count({ where: { storeId, status: "SENT", sentAt: { gte: monthRange(toLocalMonthStr(now)).start, lte: monthRange(toLocalMonthStr(now)).end } } }),
   ]);
@@ -138,7 +155,7 @@ async function readFacts(store: StoreContext, target: CareAutomationTarget, requ
     requiredMode,
     stillEligible: eligible && !!customer,
     consented: !!preference?.careConsentAt,
-    stoppedKind: !!preference?.stoppedAt || stoppedCareKinds(preference?.careStoppedKinds).includes(target.kind),
+    stoppedKind: !!preference?.stoppedAt || stoppedCareKinds(preference?.careStoppedKinds).includes(target.kind) || mergedStops > 0,
     hasLine: !!lineUserId,
     futureBooking: booked > 0,
     followUpDeferred: !!followUp?.nextFollowUpDate && followUp.nextFollowUpDate.toISOString().slice(0, 10) > today,
@@ -150,7 +167,7 @@ async function readFacts(store: StoreContext, target: CareAutomationTarget, requ
     quotaAllowed: checkReminderSendLimit(store, usage).allowed,
     now,
   };
-  return { facts, setting, customer, preference, lineUserId };
+  return { facts, setting, customer, preference, lineUserId, history };
 }
 
 export function careAutomationMessages(body: string, kind: CareAutomationKind, token: string): LineMessage[] {
@@ -174,16 +191,27 @@ export async function listCareAutomationOffers(storeId: string, now = new Date()
   const episodes = [...(await currentCareAutomationEpisodes(storeId, kinds)).values()];
   if (!episodes.length) return offers;
   const ids = [...new Set(episodes.map(e => e.customerId))];
+  const canonical = await careHistoryCustomerIds(storeId, ids);
+  const related = [...canonical.keys()];
   const [customers, preferences, logs, recent] = await Promise.all([
     prisma.customer.findMany({ where: { storeId, id: { in: ids } }, select: { id: true, name: true, lineUserId: true } }),
-    prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: ids } }, select: { customerId: true, careConsentAt: true, careStoppedKinds: true, stoppedAt: true } }),
-    prisma.careAutomationLog.findMany({ where: { storeId, customerId: { in: ids } }, select: { customerId: true, kind: true, episodeKey: true } }),
-    prisma.careAutomationLog.findMany({ where: { storeId, customerId: { in: ids }, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } }, select: { customerId: true } }),
+    prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: related } }, select: { customerId: true, careConsentAt: true, careStoppedKinds: true, stoppedAt: true } }),
+    prisma.careAutomationLog.findMany({ where: { storeId, customerId: { in: related } }, select: { customerId: true, kind: true, episodeKey: true } }),
+    prisma.careAutomationLog.findMany({ where: { storeId, customerId: { in: related }, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } }, select: { customerId: true } }),
   ]);
   const customerBy = new Map(customers.map(c => [c.id, c]));
-  const preferenceBy = new Map(preferences.map(p => [p.customerId, p]));
-  const handled = new Set(logs.map(l => `${l.kind}:${l.customerId}:${l.episodeKey}`));
-  const cared = new Set(recent.map(r => r.customerId));
+  const preferenceBy = new Map(preferences.filter(p => ids.includes(p.customerId)).map(p => [p.customerId, p]));
+  // 合併進來的舊顧客停收也算數（保守）。
+  const mergedStopped = new Map<string, Set<string>>();
+  for (const p of preferences) if (!ids.includes(p.customerId)) {
+    const to = canonical.get(p.customerId)!;
+    const set = mergedStopped.get(to) ?? new Set<string>();
+    if (p.stoppedAt) set.add("*");
+    for (const k of stoppedCareKinds(p.careStoppedKinds)) set.add(k);
+    mergedStopped.set(to, set);
+  }
+  const handled = new Set(logs.map(l => `${l.kind}:${canonical.get(l.customerId)}:${l.episodeKey}`));
+  const cared = new Set(recent.map(r => canonical.get(r.customerId)));
   for (const episode of episodes) {
     if (handled.has(`${episode.kind}:${episode.customerId}:${episode.episodeKey}`)) continue; // 已處理的事件不再出現
     const customer = customerBy.get(episode.customerId);
@@ -191,7 +219,7 @@ export async function listCareAutomationOffers(storeId: string, now = new Date()
     const preference = preferenceBy.get(episode.customerId);
     // 列表只做快速預判；真正送出前每位顧客會再完整檢查一次。
     const blocked = !preference?.careConsentAt ? "顧客尚未同意接收關懷訊息"
-      : preference.stoppedAt || stoppedCareKinds(preference.careStoppedKinds).includes(episode.kind) ? "顧客已停收此類訊息"
+      : preference.stoppedAt || stoppedCareKinds(preference.careStoppedKinds).includes(episode.kind) || mergedStopped.get(episode.customerId)?.has("*") || mergedStopped.get(episode.customerId)?.has(episode.kind) ? "顧客已停收此類訊息"
       : !customer.lineUserId ? "未綁定本店 LINE"
       : cared.has(episode.customerId) ? `${CARE_AUTOMATION_MIN_GAP_DAYS} 天內已關懷過` : null;
     const existing = offers.get(episode.customerId);
@@ -244,7 +272,7 @@ export async function sendConfirmedCareAutomation(input: { storeId: string; acto
         const today = dayRange(toLocalDateStr(now));
         const [sentToday, recent] = await Promise.all([
           tx.careAutomationLog.count({ where: { storeId, status: { in: COUNTED_STATUSES }, createdAt: { gte: today.start, lte: today.end } } }),
-          tx.careAutomationLog.count({ where: { storeId, customerId: target.customerId, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } } }),
+          tx.careAutomationLog.count({ where: { storeId, customerId: { in: state.history }, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } } }),
         ]);
         if (sentToday >= CARE_AUTOMATION_DAILY_STORE_CAP) return { id: null, reason: `今日已達每店上限 ${CARE_AUTOMATION_DAILY_STORE_CAP} 則` };
         if (recent > 0) return { id: null, reason: `${CARE_AUTOMATION_MIN_GAP_DAYS} 天內已關懷過` };

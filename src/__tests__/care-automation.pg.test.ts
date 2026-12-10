@@ -77,6 +77,16 @@ async function seed() {
   await regular("unknown-result", { line: "U-throw" });
   await regular("line-rejected", { line: "U-fail" });
   await regular("other-store", { storeId: "e6-b" });
+  // 合併：舊顧客紀錄上的 E6 送出與停收，合併後要跟著算。
+  await regular("merge-target");
+  await regular("merge-target-2");
+  await regular("merge-target-3");
+  for (const [source, target] of [["merge-source", "merge-target"], ["merge-source-2", "merge-target-2"], ["merge-source-3", "merge-target-3"]]) {
+    await prisma.customer.create({ data: { id: source, storeId: STORE, name: source, phone: `09${String(++seq).padStart(8, "0")}`, mergedIntoCustomerId: target } });
+  }
+  await prisma.careAutomationLog.create({ data: { storeId: STORE, customerId: "merge-source", module: "STEAMFOOT", kind: "inactive", episodeKey: `inactive:${addTaiwanDuration(today, -20, "DAY")}`, mode: "CONFIRM", status: "SENT", sentAt: day(-45), createdAt: day(-45) } });
+  await prisma.careAutomationLog.create({ data: { storeId: STORE, customerId: "merge-source-2", module: "STEAMFOOT", kind: "cancelled", episodeKey: "cancelled:old:10:00", mode: "CONFIRM", status: "SENT", sentAt: day(-5), createdAt: day(-5) } });
+  await prisma.trialCarePreference.create({ data: { storeId: STORE, customerId: "merge-source-3", token: TOKEN(++seq), careStoppedKinds: ["inactive"] } });
   await regular("race-1", { storeId: "e6-c" });
   await regular("race-2", { storeId: "e6-c" });
   await prisma.customer.create({ data: { id: "race-filler", storeId: "e6-c", name: "race-filler", phone: "0911999999" } });
@@ -225,4 +235,14 @@ it.skipIf(!enabled)("orders stop and resume per type, independent of other types
   const reply = await service.handleCareAutomationPostback(STORE, "U-stopped-other-kind", `care-auto:stop:${pref.token}:inactive`, t);
   expect(JSON.stringify(reply)).toContain("已停止本店的回店關懷");
   expect((await service.readCareConsent(STORE, "stopped-other-kind")).stoppedKinds).toEqual(["inactive"]);
+});
+
+it.skipIf(!enabled)("counts history and stops from customers merged into this one", async () => {
+  const offers = await service.listCareAutomationOffers(STORE, noon);
+  expect(offers.has("merge-target")).toBe(false);                                // 舊紀錄已處理過同一事件
+  expect(offers.get("merge-target-2")?.blocked).toBe("30 天內已關懷過");
+  expect(offers.get("merge-target-3")?.blocked).toBe("顧客已停收此類訊息");
+  const by = Object.fromEntries((await send([inactive("merge-target"), inactive("merge-target-2"), inactive("merge-target-3")])).map(o => [o.customerId, o.reason]));
+  expect(by).toEqual({ "merge-target": "這次事件已處理過", "merge-target-2": "30 天內已關懷過", "merge-target-3": "顧客已停收此類訊息" });
+  expect(line.push).not.toHaveBeenCalled();
 });
