@@ -3,6 +3,9 @@ import { prisma } from "@/lib/db";
 import { CARE_AI_MESSAGE_MAX, checkAiCareMessage, type CareAutomationKind } from "@/lib/care-automation";
 import { announcementInsightsEnabled } from "./announcement-insights";
 import type { BrandAiEnv } from "./brand-ai-provider";
+import { aiOperatingPolicy } from "./ai-operating-policy";
+import { storeAiDailySpentMicros } from "./store-ai-trial";
+import { todayRange } from "@/lib/date-utils";
 
 /**
  * E6-AI：由 AI 依顧客實際狀況撰寫一則回店關懷問候（2026-12-10 使用者核准）。
@@ -60,13 +63,9 @@ function factsText(f: CareWriterFacts) {
   });
 }
 
-/** 門市 AI 是否上線、且今日 AI 費用未達上限。 */
-export async function careWriterAvailable(storeId: string, env: BrandAiEnv = process.env, database = prisma, now = new Date()) {
-  if (!(await announcementInsightsEnabled(storeId, env, database))) return false;
-  const { getStoreAiDailyBudget } = await import("@/server/queries/brand-ai-usage");
-  const budget = await getStoreAiDailyBudget(database, now);
-  const spent = budget.stores.find((s) => s.storeId === storeId)?.micros ?? 0;
-  return spent < budget.limitMicros;
+/** 門市 AI 是否上線（費用上限在撰寫前於共用鎖內檢查並佔用，見 writeCareMessage）。 */
+export async function careWriterAvailable(storeId: string, env: BrandAiEnv = process.env, database = prisma) {
+  return announcementInsightsEnabled(storeId, env, database);
 }
 
 /** 一次模型呼叫；任何失敗回 null（不含模型原文）。每次呼叫都記入共用 AI 用量。 */
@@ -74,8 +73,14 @@ export async function writeCareMessage(facts: CareWriterFacts, options: { env?: 
   const { env = process.env, transport = fetch, database = prisma } = options;
   const model = env.BRAND_AI_MODEL || "gpt-6-luna";
   const started = Date.now();
-  // 先佔用預算（未完成的呼叫依最壞情況計入門市每日 AI 費用）；寫不進用量紀錄就不呼叫。
-  const usage = await database.storeAiTrialLog.create({ data: { storeId: facts.storeId, actorUserId: "care-automation", channel: CARE_WRITER_CHANNEL, model, diagnostics: { kind: facts.kind } } }).catch(() => null);
+  // 與門市 AI 對話共用費用鎖：在鎖內以實際執行的算法（進行中與用量不明的呼叫依最壞情況計）檢查上限，
+  // 並在同一交易佔用這次呼叫；達上限或寫不進用量紀錄就不呼叫（改用模板）。
+  const usage = await database.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + facts.storeId}))`;
+    const spent = await storeAiDailySpentMicros(tx, facts.storeId, env, todayRange());
+    if (spent >= aiOperatingPolicy(env).storeDailyCostMicros) return null;
+    return tx.storeAiTrialLog.create({ data: { storeId: facts.storeId, actorUserId: "care-automation", channel: CARE_WRITER_CHANNEL, model, diagnostics: { kind: facts.kind } } });
+  }).catch(() => null);
   if (!usage) return null;
   let tokens: { input: number | null; output: number | null } = { input: null, output: null };
   const finish = (outcome: "ANSWER" | "FALLBACK", code?: string) => database.storeAiTrialLog.update({ where: { id: usage.id }, data: {

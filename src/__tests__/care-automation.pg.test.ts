@@ -391,3 +391,23 @@ it.skipIf(!enabled)("shows only confirmed sends as today's sends on the settings
   expect(await prisma.careAutomationLog.count({ where: { storeId: STORE, status: "FAILED" } })).toBeGreaterThan(0);
   expect(panel.sentToday).toBe(sentToday);
 });
+
+it.skipIf(!enabled)("AI writing claims the shared store AI cost limit under the cost lock (in-flight LINE turns reserved at worst case)", async () => {
+  const { writeCareMessage } = await import("@/server/services/care-automation-writer");
+  const { aiOperatingPolicy } = await import("@/server/services/ai-operating-policy");
+  const { worstCaseTurnMicros, DEFAULT_AI_MODEL } = await import("@/server/services/ai-model-profiles");
+  const env = { OPENAI_API_KEY: "test-key", BRAND_AI_MODEL: DEFAULT_AI_MODEL } as Record<string, string>;
+  const facts = { storeId: "e6-mid", kind: "inactive" as const, customerName: "x", storeName: "e6-mid", today, daysSinceLastVisit: 30, usualGapDays: 7 };
+  const ok = vi.fn(async () => new Response(JSON.stringify({ status: "completed", output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ message: "x 您好，好久不見，想來時直接回覆這則訊息喔。" }) }] }], usage: { input_tokens: 300, output_tokens: 60 } }), { status: 200 }));
+  expect(await writeCareMessage(facts, { env, transport: ok as unknown as typeof fetch })).toContain("好久不見");
+  expect(await prisma.storeAiTrialLog.count({ where: { storeId: "e6-mid", channel: "CARE", outcome: "ANSWER" } })).toBe(1);
+  // 門市 AI 對話進行中（尚未完成、用量未知）的呼叫依最壞情況佔滿今日上限：撰寫不得再呼叫模型。
+  const worst = worstCaseTurnMicros(DEFAULT_AI_MODEL, env)!;
+  const inFlight = Math.ceil(aiOperatingPolicy(env).storeDailyCostMicros / worst) + 1;
+  await prisma.storeAiTrialLog.createMany({ data: Array.from({ length: inFlight }, () => ({ storeId: "e6-mid", actorUserId: "line-customer", channel: "LINE" })) });
+  const never = vi.fn();
+  expect(await writeCareMessage(facts, { env, transport: never as unknown as typeof fetch })).toBeNull();
+  expect(never).not.toHaveBeenCalled();
+  expect(await prisma.storeAiTrialLog.count({ where: { storeId: "e6-mid", channel: "CARE" } })).toBe(1); // 未佔用新的用量
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: "e6-mid" } });
+});

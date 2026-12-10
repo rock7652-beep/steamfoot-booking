@@ -2,15 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 const usage = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], fail: false }));
-vi.mock("@/lib/db", () => ({ prisma: { storeAiTrialLog: {
-  create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { if (usage.fail) throw new Error("db"); const row = { id: `u${usage.rows.length}`, outcome: "PENDING", ...data }; usage.rows.push(row); return row; }),
-  update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => Object.assign(usage.rows.find((r) => r.id === where.id)!, data)),
-} } }));
-vi.mock("@/server/services/announcement-insights", () => ({ announcementInsightsEnabled: vi.fn(async () => true) }));
 const budget = vi.hoisted(() => ({ spent: 0 }));
-vi.mock("@/server/queries/brand-ai-usage", () => ({
-  getStoreAiDailyBudget: async () => ({ limitMicros: 1_000_000, stores: [{ storeId: "s1", store: "s1", micros: budget.spent }] }),
-}));
+const tx = vi.hoisted(() => ({ $executeRaw: vi.fn(async () => 1) }));
+vi.mock("@/lib/db", () => {
+  const storeAiTrialLog = {
+    create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { if (usage.fail) throw new Error("db"); const row = { id: `u${usage.rows.length}`, outcome: "PENDING", ...data }; usage.rows.push(row); return row; }),
+    update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => Object.assign(usage.rows.find((r) => r.id === where.id)!, data)),
+  };
+  return { prisma: { storeAiTrialLog, $transaction: async <T>(fn: (t: unknown) => Promise<T>) => fn({ ...tx, storeAiTrialLog }) } };
+});
+vi.mock("@/server/services/announcement-insights", () => ({ announcementInsightsEnabled: vi.fn(async () => true) }));
+// 與門市 AI 對話相同的費用算法（實際算法另有 PG 測試）；這裡只控制回傳值。
+vi.mock("@/server/services/store-ai-trial", () => ({ storeAiDailySpentMicros: vi.fn(async () => budget.spent) }));
+vi.mock("@/server/services/ai-operating-policy", () => ({ aiOperatingPolicy: () => ({ storeDailyCostMicros: 1_000_000 }) }));
 
 const { writeCareMessage, careWriterAvailable, careWriterInstructions } = await import("@/server/services/care-automation-writer");
 const { announcementInsightsEnabled } = await import("@/server/services/announcement-insights");
@@ -69,13 +73,15 @@ describe("E6-AI care message writer", () => {
     usage.fail = false;
   });
 
-  it("is available only when the store AI is live and today's AI cost is under the cap", async () => {
-    budget.spent = 0;
-    expect(await careWriterAvailable("s1", env)).toBe(true);
+  it("checks and claims the shared AI cost limit under the store-wide cost lock before calling the model", async () => {
     budget.spent = 1_000_000;
-    expect(await careWriterAvailable("s1", env)).toBe(false);
+    const never = vi.fn();
+    expect(await writeCareMessage(facts, { env, transport: never as unknown as typeof fetch })).toBeNull();
+    expect(never).not.toHaveBeenCalled();
+    expect(String(tx.$executeRaw.mock.calls.at(-1)?.[1])).toBe("store-ai-cost:s1");
     budget.spent = 0;
     vi.mocked(announcementInsightsEnabled).mockResolvedValueOnce(false);
     expect(await careWriterAvailable("s1", env)).toBe(false);
+    expect(await careWriterAvailable("s1", env)).toBe(true);
   });
 });
