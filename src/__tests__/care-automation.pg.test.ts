@@ -87,6 +87,10 @@ async function seed() {
   await prisma.careAutomationLog.create({ data: { storeId: STORE, customerId: "merge-source", module: "STEAMFOOT", kind: "inactive", episodeKey: `inactive:${addTaiwanDuration(today, -20, "DAY")}`, mode: "CONFIRM", status: "SENT", sentAt: day(-45), createdAt: day(-45) } });
   await prisma.careAutomationLog.create({ data: { storeId: STORE, customerId: "merge-source-2", module: "STEAMFOOT", kind: "cancelled", episodeKey: "cancelled:old:10:00", mode: "CONFIRM", status: "SENT", sentAt: day(-5), createdAt: day(-5) } });
   await prisma.trialCarePreference.create({ data: { storeId: STORE, customerId: "merge-source-3", token: TOKEN(++seq), careStoppedKinds: ["inactive"] } });
+  // 收到關懷後才被合併：LINE 身分移到目前顧客，舊通知的停收按鈕仍要有效。
+  await regular("late-merge-target", { line: "U-late-merge" });
+  await prisma.customer.create({ data: { id: "late-merge-source", storeId: STORE, name: "late-merge-source", phone: `09${String(++seq).padStart(8, "0")}`, lineUserId: null, mergedIntoCustomerId: "late-merge-target" } });
+  await prisma.trialCarePreference.create({ data: { storeId: STORE, customerId: "late-merge-source", token: TOKEN(9101), careConsentAt: day(-30) } });
   await regular("race-1", { storeId: "e6-c" });
   await regular("race-2", { storeId: "e6-c" });
   await prisma.customer.create({ data: { id: "race-filler", storeId: "e6-c", name: "race-filler", phone: "0911999999" } });
@@ -244,5 +248,18 @@ it.skipIf(!enabled)("counts history and stops from customers merged into this on
   expect(offers.get("merge-target-3")?.blocked).toBe("顧客已停收此類訊息");
   const by = Object.fromEntries((await send([inactive("merge-target"), inactive("merge-target-2"), inactive("merge-target-3")])).map(o => [o.customerId, o.reason]));
   expect(by).toEqual({ "merge-target": "這次事件已處理過", "merge-target-2": "30 天內已關懷過", "merge-target-3": "顧客已停收此類訊息" });
+  expect(line.push).not.toHaveBeenCalled();
+});
+
+it.skipIf(!enabled)("honours a stop pressed on a message sent before the customer was merged", async () => {
+  const token = TOKEN(9101);
+  expect(await service.handleCareAutomationPostback(STORE, "U-someone-else", `care-auto:stop:${token}:inactive`, Date.now())).toEqual([{ type: "text", text: "無法確認此通知的接收身分，請聯繫店家協助。" }]);
+  expect(await service.handleCareAutomationPostback("e6-b", "U-late-merge", `care-auto:stop:${token}:inactive`, Date.now())).toEqual([{ type: "text", text: "無法確認此通知的接收身分，請聯繫店家協助。" }]);
+  expect((await prisma.trialCarePreference.findFirst({ where: { token } }))?.careStoppedKinds).toEqual([]);
+  const reply = await service.handleCareAutomationPostback(STORE, "U-late-merge", `care-auto:stop:${token}:inactive`, Date.now());
+  expect(reply?.[0]).toMatchObject({ type: "flex", altText: "已停止回店關懷" });
+  expect((await prisma.trialCarePreference.findFirst({ where: { token } }))?.careStoppedKinds).toEqual(["inactive"]);
+  expect((await service.listCareAutomationOffers(STORE, noon)).get("late-merge-target")?.blocked).toBe("顧客已停收此類訊息");
+  expect((await send([inactive("late-merge-target")]))[0]?.reason).toBe("顧客已停收此類訊息");
   expect(line.push).not.toHaveBeenCalled();
 });

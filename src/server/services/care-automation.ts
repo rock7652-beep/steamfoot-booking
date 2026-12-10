@@ -359,11 +359,28 @@ export async function readCareConsent(storeId: string, customerId: string) {
 }
 
 /** LINE 按鈕：依類型停收或恢復。只認本店、本人的權杖；停收立即生效，不影響預約通知。 */
+/**
+ * 依通知內的 token 找到偏好紀錄；顧客之後被合併時，沿合併鏈找到目前的顧客並核對 LINE 身分。
+ * 停收記在原紀錄上，送出前的檢查會一併計入合併進來的舊紀錄。
+ */
+async function careTokenPreferenceForLineUser(storeId: string, token: string, lineUserId: string): Promise<{ id: string } | null> {
+  const preference = await prisma.trialCarePreference.findFirst({ where: { token, storeId }, select: { id: true, customerId: true } });
+  if (!preference) return null;
+  let customerId = preference.customerId;
+  for (let depth = 0; depth <= 10; depth++) {
+    const customer = await prisma.customer.findFirst({ where: { id: customerId, storeId }, select: { lineUserId: true, mergedIntoCustomerId: true } });
+    if (!customer) return null;
+    if (!customer.mergedIntoCustomerId) return customer.lineUserId === lineUserId ? { id: preference.id } : null;
+    customerId = customer.mergedIntoCustomerId;
+  }
+  return null;
+}
+
 export async function handleCareAutomationPostback(storeId: string, lineUserId: string, data: string, timestamp: number): Promise<LineMessage[] | null> {
   const parts = data.split(":");
   if (parts.length !== 4 || parts[0] !== "care-auto" || (parts[1] !== "stop" && parts[1] !== "resume") || !/^[a-f0-9]{48}$/.test(parts[2]) || !isCareAutomationKind(parts[3]) || !Number.isFinite(timestamp)) return null;
   const [, action, token, kind] = parts as [string, "stop" | "resume", string, CareAutomationKind];
-  const preference = await prisma.trialCarePreference.findFirst({ where: { token, storeId, customer: { storeId, lineUserId, mergedIntoCustomerId: null } }, select: { id: true } });
+  const preference = await careTokenPreferenceForLineUser(storeId, token, lineUserId);
   if (!preference) return [{ type: "text", text: "無法確認此通知的接收身分，請聯繫店家協助。" }];
   const eventAt = new Date(timestamp).toISOString();
   // 每個類型各自判斷先後（不用體驗關懷共用的 lastEventAt）：較舊的事件不覆蓋同類型較新的選擇，也不影響其他類型。
