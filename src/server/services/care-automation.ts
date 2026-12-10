@@ -440,6 +440,24 @@ export async function readCareConsent(storeId: string, customerId: string) {
   return { consented: !!preference?.careConsentAt, stoppedKinds: stoppedCareKinds(preference?.careStoppedKinds) };
 }
 
+/**
+ * 會員專區（網頁「我的資料」與 LINE「我的」共用）：是否顯示關懷訊息同意卡。
+ * 本店是蒸足、已開通 LINE 通知與顧客經營、且有開放自動關懷的類型為 AUTO 時顯示；本人已同意時一律顯示，方便隨時取消。
+ * 只讀本店、本人；顯示卡片不代表同意，預設不同意。
+ */
+export async function readMemberCareConsentView(storeId: string, customerId: string): Promise<{ show: boolean; consented: boolean }> {
+  const store = await prisma.store.findUnique({ where: { id: storeId }, select: { industryModule: true } });
+  if (store?.industryModule !== "STEAMFOOT") return { show: false, consented: false };
+  const customer = await prisma.customer.findFirst({ where: { id: customerId, storeId }, select: { id: true } });
+  if (!customer) return { show: false, consented: false };
+  const [state, auto] = await Promise.all([
+    readCareConsent(storeId, customerId),
+    prisma.careAutomationSetting.count({ where: { storeId, mode: "AUTO", kind: { in: [...CARE_AUTOMATION_AUTO_KINDS] } } }),
+  ]);
+  if (state.consented) return { show: true, consented: true };
+  return { show: auto > 0 && await careAutomationFeaturesEnabled(storeId), consented: false };
+}
+
 /** LINE 按鈕：依類型停收或恢復。只認本店、本人的權杖；停收立即生效，不影響預約通知。 */
 /**
  * 依通知內的 token 找到偏好紀錄；顧客之後被合併時，沿合併鏈找到目前的顧客並核對 LINE 身分。

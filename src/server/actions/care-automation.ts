@@ -35,6 +35,8 @@ export async function saveCareAutomationSwitch(input: z.infer<typeof switchSchem
     revalidatePath("/dashboard/reminders");
     revalidatePath("/dashboard/growth");
     revalidatePath("/profile");
-    return { success: true as const };
+    // 以資料庫實際狀態回覆（不是請求值），畫面只顯示伺服器確認後的結果。
+    const stored = await prisma.careAutomationSetting.findMany({ where: { storeId, kind: { in: [...CARE_AUTOMATION_AUTO_KINDS] } }, select: { mode: true } });
+    return { success: true as const, on: stored.length > 0 && stored.every(row => readCareAutomationMode(row.mode) === "AUTO") };
   } catch (e) { return handleActionError(e); }
 }

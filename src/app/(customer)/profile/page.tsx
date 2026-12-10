@@ -9,7 +9,7 @@ import { customerWelcomeTitle } from "@/lib/customer-welcome";
 import { resolveCentralMembershipsForUser } from "@/server/services/central-member-resolver";
 import { getCustomerLoginMethods } from "@/server/queries/customer-login-methods";
 import { LoginMethodsCard } from "./login-methods-card";
-import { CareConsentCard } from "./care-consent-card";
+import { CareConsentCard } from "@/components/care-consent-card";
 import { getConfiguredStoreLine, storeLineIdentityProvider } from "@/lib/store-line-config";
 import { redirect } from "next/navigation";
 import { resolveProfileSuccessDestination } from "@/lib/profile-success-destination";
@@ -127,15 +127,11 @@ export default async function ProfilePage({ searchParams }: PageProps) {
     }
   }
 
-  // E6 回店關懷同意：只在蒸足門市、本店已開啟 AI 自動關懷或本人已同意（方便取消）時顯示。
+  // E6 回店關懷同意：與 LINE「我的」共用同一個判斷（readMemberCareConsentView）。
   let careConsent: { show: boolean; consented: boolean } = { show: false, consented: false };
-  if (customer && profileStoreCtx?.storeId && profileStore?.industryModule === "STEAMFOOT") {
+  if (customer && profileStoreCtx?.storeId) {
     try {
-      const [state, active] = await Promise.all([
-        import("@/server/services/care-automation").then((m) => m.readCareConsent(profileStoreCtx.storeId, customer!.id)),
-        prisma.careAutomationSetting.count({ where: { storeId: profileStoreCtx.storeId, mode: "AUTO" } }),
-      ]);
-      careConsent = { show: active > 0 || state.consented, consented: state.consented };
+      careConsent = await import("@/server/services/care-automation").then((m) => m.readMemberCareConsentView(profileStoreCtx.storeId, customer!.id));
     } catch (err) {
       console.error("[profile.page] care consent read failed", err instanceof Error ? err.name : "UnknownError");
     }

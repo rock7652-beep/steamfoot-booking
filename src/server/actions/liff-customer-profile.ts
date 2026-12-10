@@ -105,6 +105,8 @@ export interface LiffCustomerProfile {
   storeName: string;
   /** Store URL slug — needed by the view to construct "回會員中心" link. */
   storeSlug: string;
+  /** E6 關懷訊息同意卡（與網頁「我的資料」共用判斷）；讀取失敗時不顯示。預設不同意。 */
+  careConsent?: { show: boolean; consented: boolean };
 }
 
 export type FetchLiffCustomerProfileResult =
@@ -260,6 +262,11 @@ export async function fetchLiffCustomerProfile(): Promise<FetchLiffCustomerProfi
   const lineUserIdMasked =
     lineStatus === "linked" ? maskLineUserIdForView(row.lineUserId) : null;
 
+  // E6：關懷訊息同意卡。讀取失敗只隱藏卡片，不影響「我的」其他內容。
+  const careConsent = await import("@/server/services/care-automation")
+    .then((m) => m.readMemberCareConsentView(storeId, row.id))
+    .catch((err) => { console.error("[fetchLiffCustomerProfile] care consent read failed", err instanceof Error ? err.name : "UnknownError"); return undefined; });
+
   return {
     status: "ok",
     profile: {
@@ -272,6 +279,7 @@ export async function fetchLiffCustomerProfile(): Promise<FetchLiffCustomerProfi
       lineUserIdMasked,
       storeName: row.store.name,
       storeSlug: row.store.slug,
+      ...(careConsent ? { careConsent } : {}),
     },
   };
 }

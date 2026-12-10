@@ -35,7 +35,7 @@ const server = await createServer({ root, configFile: false, define: { "process.
     if (id === prefix + "link") return 'export default "a"; export const useLinkStatus=()=>({pending:false});';
     // E6 send/consent return synthetic results so the result display can be checked; nothing is written or sent.
     if (id === prefix + "actions") return [...actionNames].map(name => name === "saveCareAutomationSwitch"
-      ? `export const ${name}=async(input)=>{globalThis.__qaSwitch=(globalThis.__qaSwitch||[]).concat([input.on]);return {success:true};};`
+      ? `export const ${name}=async(input)=>{globalThis.__qaSwitch=(globalThis.__qaSwitch||[]).concat([input.on]);await new Promise(r=>setTimeout(r,globalThis.__qaDelay||0));return globalThis.__qaFail?{success:false,error:'合成：儲存失敗'}:{success:true,on:input.on};};`
       : name === "setMyCareConsentAction" ? `export const ${name}=async(input)=>{globalThis.__qaConsent=input.consent;return {success:true,consent:input.consent};};`
       : `export const ${name}=async()=>{globalThis.__qaActions=(globalThis.__qaActions||0)+1;return {success:false,error:'合成預覽停用業務操作'};};`).join("\n");
   },
@@ -50,26 +50,48 @@ const origin = `http://127.0.0.1:${server.httpServer.address().port}`;
 let browser; const results = [], errors = [];
 try {
   browser = await chromium.launch({ executablePath: process.env.QA_CHROME || undefined, headless: true, args: ["--no-sandbox"] });
-  for (const [width, height] of [[1366, 900], [1920, 1080], [1024, 768], [768, 1024], [390, 844]]) {
+  for (const [width, height] of [[1366, 900], [1920, 1080], [1180, 820], [820, 1180], [1024, 768], [768, 1024], [390, 844], [360, 740]]) {
     const context = await browser.newContext({ viewport: { width, height } }), page = await context.newPage(); page.setDefaultTimeout(20000);
     page.on("pageerror", e => errors.push({ width, error: e.message })); page.on("console", m => { if (m.type() === "error") errors.push({ width, error: m.text() }); });
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.goto(origin + "/");
-    // 提醒管理：只有一個開關（預設關閉）；開啟需按儲存。
+    // 提醒管理：只有一個開關（預設關閉），按下即儲存；沒有儲存／取消按鈕與未儲存提示，也沒有重複標題。
     const settings = page.getByRole("region", { name: "提醒管理 AI 自動關懷" });
-    const row = settings.locator("summary", { hasText: "AI 自動關懷" });
+    const row = settings.locator("summary", { hasText: "回店關懷" });
     await row.getByText("關閉", { exact: true }).waitFor();
+    assert.equal(await settings.getByText("AI 自動關懷", { exact: true }).count(), 0, "no duplicated title");
+    await row.getByText("查看說明").waitFor();
+    assert.equal(await settings.getByText("預覽／修改").count(), 0);
     assert.equal(await settings.getByRole("radio").count(), 0, "no mode radios");
     assert.equal(await settings.locator("textarea").count(), 0, "no template editor");
     const toggle = settings.getByRole("switch", { name: "AI 自動關懷開關" });
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
+    // 成功：處理中不可再按（快速連按只送一次），伺服器確認後才顯示開啟；切換不展開說明。
+    await page.evaluate(() => { globalThis.__qaDelay = 400; });
     await toggle.click();
-    await settings.getByText("儲存後開始自動關懷").waitFor();
-    await settings.getByText("今天已送 2 則・近 14 天關懷 6 位：回覆 2・預約 1・需要你處理 1・停收 1 人").waitFor();
+    await row.getByText("儲存中…", { exact: true }).first().waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "false", "not shown on before server confirms");
+    assert.equal(await toggle.isDisabled(), true, "disabled while saving");
+    await toggle.click({ force: true }).catch(() => {});
+    await row.getByText("開啟", { exact: true }).waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "true");
+    assert.deepEqual(await page.evaluate(() => globalThis.__qaSwitch), [true], "saved once despite rapid clicks");
+    assert.equal(await settings.locator("details[data-reminder-row]").evaluate(d => d.open), false, "switch does not expand the row");
+    for (const text of ["儲存設定", "取消"]) assert.equal(await settings.getByRole("button", { name: text, exact: true }).count(), 0, `no ${text} button`);
+    for (const text of [/未儲存/, /請儲存生效/, /儲存後開始/, /儲存後停止/]) assert.equal(await settings.getByText(text).count(), 0, `no ${text}`);
+    // 失敗：維持原狀並顯示簡短錯誤。
+    await page.evaluate(() => { globalThis.__qaDelay = 0; globalThis.__qaFail = true; });
+    await toggle.click();
+    await settings.getByRole("alert").getByText("合成：儲存失敗").waitFor();
+    assert.equal(await toggle.getAttribute("aria-checked"), "true", "reverted to saved state on failure");
+    await row.getByText("開啟", { exact: true }).waitFor();
+    // 關閉：成功後顯示關閉，錯誤訊息清除。
+    await page.evaluate(() => { globalThis.__qaFail = false; });
+    await toggle.click();
+    await row.getByText("關閉", { exact: true }).waitFor();
+    assert.equal(await settings.getByRole("alert").count(), 0);
+    assert.deepEqual(await page.evaluate(() => globalThis.__qaSwitch), [true, false, false]);
     await page.screenshot({ path: path.join(out, `care-e6-${width}.png`), fullPage: true });
-    await settings.getByRole("button", { name: "儲存設定" }).click();
-    await row.getByText("開啟", { exact: true }).waitFor(); // 儲存後列收合，摘要顯示已儲存的狀態
-    assert.deepEqual(await page.evaluate(() => globalThis.__qaSwitch), [true], "switch saved once");
     // 顧客經營：只讀狀況，沒有送出按鈕；「需要你處理」醒目。
     const inactive = page.getByRole("region", { name: "好久不見" });
     await inactive.getByText("AI 關懷：需要你處理・2026/12/08 送出（請查看顧客需求）").waitFor();
@@ -80,25 +102,39 @@ try {
     assert.equal(await page.getByRole("button", { name: /確認關懷|全部送出|^送出$/ }).count(), 0, "no manual send");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "page overflow");
     for (const button of await page.getByRole("button").all()) { if (!await button.isVisible()) continue; const box = await button.boundingBox(); assert.ok(box.height >= 44, "touch target"); }
+    // 重新整理：顯示已儲存的狀態（合成：?on=1 代表資料庫為開啟）；展開「查看說明」看狀態、範例、規則與紀錄。
     await page.goto(origin + "/?on=1");
-    await settings.locator("summary", { hasText: "AI 自動關懷" }).getByText("開啟", { exact: true }).waitFor();
-    await settings.locator("summary", { hasText: "AI 自動關懷" }).click();
+    await settings.locator("summary", { hasText: "回店關懷" }).getByText("開啟", { exact: true }).waitFor();
+    await settings.locator("summary", { hasText: "回店關懷" }).click();
+    await settings.getByText("今天已送 2 則・近 14 天關懷 6 位：回覆 2・預約 1・需要你處理 1・停收 1 人").waitFor();
+    await settings.getByText("查看訊息範例").waitFor();
     await settings.getByText("開啟中：系統每天自動關懷，最多 5 則").waitFor();
     await settings.getByText(/觀察期：第一次發送起 14 天內每天最多 5 則/).waitFor();
     await settings.getByText("發送規則與最近紀錄").click();
     await settings.getByText(/天氣轉涼了/).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "on overflow");
     await page.screenshot({ path: path.join(out, `care-e6-on-${width}.png`), fullPage: true });
-    // 會員專區同意卡（預設不接收）。
+    // LINE「我的」（與正式頁同一個元件）：門市開啟時顯示同意卡，預設不接收；本人可同意、可取消。
     await page.goto(origin + "/?view=member");
+    await page.getByRole("heading", { name: "關懷訊息" }).waitFor();
     await page.getByText("目前：不接收").waitFor();
     await page.getByRole("button", { name: "同意接收" }).click();
     await page.getByText("目前：同意接收").waitFor();
     assert.equal(await page.evaluate(() => globalThis.__qaConsent), true);
+    await page.getByRole("button", { name: "不再接收" }).click();
+    await page.getByText("目前：不接收").waitFor();
+    assert.equal(await page.evaluate(() => globalThis.__qaConsent), false);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "member overflow");
     await page.screenshot({ path: path.join(out, `care-e6-member-${width}.png`), fullPage: true });
+    // 已同意（門市即使已關閉）：保留入口，顯示目前狀態。
+    await page.goto(origin + "/?view=member&consent=yes");
+    await page.getByText("目前：同意接收").waitFor();
+    // 門市未開放且未同意：不顯示同意卡，其他資料照常。
+    await page.goto(origin + "/?view=member&consent=hidden");
+    await page.getByText("合成會員").waitFor();
+    assert.equal(await page.getByRole("heading", { name: "關懷訊息" }).count(), 0);
     assert.equal(await page.evaluate(() => globalThis.__qaActions || 0), 0, "no other business action called");
-    results.push({ width, height, singleSwitch: true, statusLines: true, noManualSend: true, consent: true, overflow: false }); console.log(JSON.stringify(results.at(-1)));
+    results.push({ width, height, instantSwitch: true, failureReverts: true, rapidClickOnce: true, liffConsent: true, singleSwitch: true, statusLines: true, noManualSend: true, consent: true, overflow: false }); console.log(JSON.stringify(results.at(-1)));
     await context.close();
   }
   assert.equal(errors.length, 0, JSON.stringify(errors));

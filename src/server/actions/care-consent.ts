@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentUser } from "@/lib/session";
 import { getStoreContext } from "@/lib/store-context";
 import { resolveCustomerForUser } from "@/server/queries/customer-completion";
-import { setCareConsent } from "@/server/services/care-automation";
+import { readMemberCareConsentView, setCareConsent } from "@/server/services/care-automation";
 
 /**
  * 會員本人同意或取消同意接收本店的回店關懷訊息（E6）。
@@ -21,6 +21,8 @@ export async function setMyCareConsentAction(input: { consent: boolean }) {
     if (!storeId) return { success: false as const, error: "無法確認門市，請重新整理" };
     const resolved = await resolveCustomerForUser({ userId: user.id, sessionCustomerId: user.customerId ?? null, sessionEmail: user.email ?? null, storeId, storeSlug: storeCtx?.storeSlug ?? null });
     if (!resolved.customer || resolved.customer.storeId !== storeId) return { success: false as const, error: "找不到本店會員資料，請聯絡門市" };
+    // 同意只在本店畫面有提供同意卡時才接受（與會員專區顯示同一判斷）；取消同意隨時可以。
+    if (consent && !(await readMemberCareConsentView(storeId, resolved.customer.id)).show) return { success: false as const, error: "本店目前未開放關懷訊息" };
     await setCareConsent(storeId, resolved.customer.id, consent);
     revalidatePath("/profile");
     return { success: true as const, consent };
