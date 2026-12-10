@@ -8,7 +8,9 @@
  *
  * 四種提醒：
  *   1. trialFollowUps      待追蹤體驗客 — 複用 getTrialFollowUpList（體驗已收款、未轉方案）
- *   2. inactiveCustomers   好久不見     — 有有效 PACKAGE 方案，但最後一次 COMPLETED booking > 30 天
+ *   2. inactiveCustomers   好久不見     — 有有效 PACKAGE 方案，但最後一次 COMPLETED booking > 30 天；
+ *                                          E4：曾有套票、目前沒有有效方案的熟客，依個人到店週期列入
+ *                                          （customer-return-cycle，14～30 天，最近到店 ≤ 90 天）
  *   3. lowSessionCustomers 堂數偏低     — 有效 PACKAGE 剩餘堂數加總偏低（沿用 LOW_SESSIONS_THRESHOLD = 3）
  *   4. expiringPlanCustomers 方案快到期 — 有效 PACKAGE 方案 14 天內到期，且仍有剩餘堂數
  *
@@ -38,6 +40,13 @@ import {
   type TrialFollowUpRow,
 } from "@/server/queries/trial-follow-up";
 import type { CustomerFollowUpResult, Prisma } from "@prisma/client";
+import {
+  isReturnOverdue,
+  returnCycle,
+  RETURN_ALERT_MIN_DAYS,
+  RETURN_OBSERVE_DAYS,
+  type ReturnCycle,
+} from "@/lib/customer-return-cycle";
 
 /** 好久不見門檻：最後一次 COMPLETED booking 距今「超過」N 天才列入 */
 export const INACTIVE_AFTER_DAYS = 30;
@@ -68,11 +77,21 @@ export interface CustomerCareLastFollowUp {
   createdByName: string;
 }
 
+/** 好久不見的方案狀態：有效方案（既有 30 天規則）、套票已用完、方案已到期（E4 個人化週期）。 */
+export type InactivePlanState = "active" | "usedUp" | "expired";
+
 export interface InactiveCustomerRow extends CareCustomerBase {
   /** 最後一次 COMPLETED booking 的 bookingDate（已保證非 null） */
   lastVisitAt: Date;
   daysSinceLastVisit: number;
   validPackageSessions: number;
+  planState: InactivePlanState;
+  /** 平常到店間隔（天）；只在 usedUp／expired 列計算，資料不足為 null */
+  usualGapDays: number | null;
+  /** 到店週期是否穩定（穩定者才提早提醒） */
+  cycleStable: boolean;
+  /** 超過此天數未到店即列入（有效方案固定 30） */
+  alertAfterDays: number;
 }
 
 export interface LowSessionCustomerRow extends CareCustomerBase {
@@ -153,6 +172,110 @@ function dbDateStr(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** 有效 PACKAGE 定義 — 與 customer.ts listCustomers 完全一致（單一事實來源）。 */
+function validPackageWhere(todayStartLocal: Date): Prisma.CustomerPlanWalletWhereInput {
+  return {
+    status: "ACTIVE",
+    remainingSessions: { gt: 0 },
+    plan: { category: "PACKAGE" },
+    OR: [{ expiryDate: null }, { expiryDate: { gte: todayStartLocal } }],
+  };
+}
+
+/** 曾購買的套票（排除已取消／作廢的錢包，避免退款或誤建方案被當成「用完」）。 */
+const PAST_PACKAGE_WALLET: Prisma.CustomerPlanWalletWhereInput = {
+  plan: { category: "PACKAGE" },
+  status: { not: "CANCELLED" },
+};
+
+type NoPlanReturnCandidate = {
+  id: string;
+  lastVisit: Date;
+  daysSinceLastVisit: number;
+  cycle: ReturnCycle;
+  planState: Exclude<InactivePlanState, "active">;
+};
+
+/**
+ * E4：曾有套票、目前沒有有效 PACKAGE 方案、到店週期已逾時的熟客（read-only）。
+ * 頁面、首頁摘要與日報共用（日報經 getCustomerCareOverview），確保同一口徑。
+ */
+async function findNoPlanReturnCustomers(
+  storeFilter: Prisma.CustomerWhereInput,
+  todayStr: string,
+  todayStartLocal: Date,
+) {
+  const customers = await prisma.customer.findMany({
+    where: {
+      ...storeFilter,
+      mergedIntoCustomerId: null,
+      NOT: { user: { is: { status: "SUSPENDED" } } },
+      AND: [
+        { planWallets: { some: PAST_PACKAGE_WALLET } },
+        { planWallets: { none: validPackageWhere(todayStartLocal) } },
+      ],
+    },
+    select: {
+      id: true,
+      name: true,
+      phone: true,
+      assignedStaffId: true,
+      assignedStaff: { select: { id: true, displayName: true, colorCode: true } },
+      planWallets: {
+        where: PAST_PACKAGE_WALLET,
+        select: { status: true, remainingSessions: true, expiryDate: true },
+      },
+    },
+  });
+  if (customers.length === 0) return [];
+
+  // 先以最後到店日篩到觀察範圍內、且已超過最短門檻者，再讀到店日算週期。
+  const ids = customers.map((c) => c.id);
+  const lastCompleted = await prisma.booking.groupBy({
+    by: ["customerId"],
+    where: { customerId: { in: ids }, bookingStatus: "COMPLETED", bookingDate: { lte: new Date(`${todayStr}T00:00:00.000Z`) } },
+    _max: { bookingDate: true },
+  });
+  const inRange = new Map<string, { lastVisit: Date; days: number }>();
+  for (const r of lastCompleted) {
+    const lastVisit = r._max.bookingDate;
+    if (!lastVisit) continue;
+    const days = dayDiffStr(dbDateStr(lastVisit), todayStr);
+    if (days > RETURN_ALERT_MIN_DAYS && days <= RETURN_OBSERVE_DAYS) inRange.set(r.customerId, { lastVisit, days });
+  }
+  if (inRange.size === 0) return [];
+
+  const visits = await prisma.booking.findMany({
+    where: { customerId: { in: [...inRange.keys()] }, bookingStatus: "COMPLETED", bookingDate: { lte: new Date(`${todayStr}T00:00:00.000Z`) } },
+    select: { customerId: true, bookingDate: true },
+  });
+  const datesByCustomer = new Map<string, string[]>();
+  for (const v of visits) {
+    const list = datesByCustomer.get(v.customerId) ?? [];
+    list.push(dbDateStr(v.bookingDate));
+    datesByCustomer.set(v.customerId, list);
+  }
+
+  const rows: Array<NoPlanReturnCandidate & { customer: (typeof customers)[number] }> = [];
+  for (const c of customers) {
+    const last = inRange.get(c.id);
+    if (!last) continue;
+    const cycle = returnCycle(datesByCustomer.get(c.id) ?? [], todayStr);
+    if (!isReturnOverdue(cycle, last.days)) continue;
+    // 還有剩餘堂數卻無法使用 → 方案已到期；否則為套票已用完。
+    const expired = c.planWallets.some((w) => w.remainingSessions > 0);
+    rows.push({
+      id: c.id,
+      lastVisit: last.lastVisit,
+      daysSinceLastVisit: last.days,
+      cycle,
+      planState: expired ? "expired" : "usedUp",
+      customer: c,
+    });
+  }
+  return rows;
+}
+
 /**
  * 顧客經營總覽（read-only）。
  *
@@ -165,14 +288,7 @@ export async function getCustomerCareOverview(
 ): Promise<CustomerCareOverview> {
   const storeFilter = getStoreFilter(user, activeStoreId);
   const { start: todayStartLocal, dateStr: todayStr } = todayRange();
-
-  // 有效 PACKAGE 定義 — 與 customer.ts listCustomers 完全一致（單一事實來源）
-  const validPackageWalletWhere: Prisma.CustomerPlanWalletWhereInput = {
-    status: "ACTIVE",
-    remainingSessions: { gt: 0 },
-    plan: { category: "PACKAGE" },
-    OR: [{ expiryDate: null }, { expiryDate: { gte: todayStartLocal } }],
-  };
+  const validPackageWalletWhere = validPackageWhere(todayStartLocal);
 
   // (1) 待追蹤體驗客 — 直接複用既有 query（自帶 store isolation / 排除 converted/merged/suspended/VOIDED/REFUNDED）
   const rawTrialFollowUps = await getTrialFollowUpList(user, activeStoreId);
@@ -201,10 +317,18 @@ export async function getCustomerCareOverview(
     },
   });
 
+  // (2) 好久不見（E4）：曾有套票、目前沒有有效方案的熟客，依個人週期列入
+  const noPlanReturns = await findNoPlanReturnCustomers(
+    storeFilter as Prisma.CustomerWhereInput,
+    todayStr,
+    todayStartLocal,
+  );
+
   const allCustomerIds = Array.from(
     new Set([
       ...rawTrialFollowUps.map((r) => r.customerId),
       ...careCustomers.map((c) => c.id),
+      ...noPlanReturns.map((r) => r.id),
     ]),
   );
   const latestFollowUpMap = await getLatestFollowUpMap(
@@ -216,15 +340,33 @@ export async function getCustomerCareOverview(
     lastFollowUp: latestFollowUpMap.get(r.customerId) ?? null,
   }));
 
+  const inactiveCustomers: InactiveCustomerRow[] = noPlanReturns.map((r) => ({
+    customerId: r.id,
+    customerName: r.customer.name ?? "(未命名)",
+    phone: r.customer.phone ?? null,
+    assignedStaffId: r.customer.assignedStaffId,
+    assignedStaffName: r.customer.assignedStaff?.displayName ?? null,
+    assignedStaffColor: r.customer.assignedStaff?.colorCode ?? null,
+    lastFollowUp: latestFollowUpMap.get(r.id) ?? null,
+    lastVisitAt: r.lastVisit,
+    daysSinceLastVisit: r.daysSinceLastVisit,
+    validPackageSessions: 0,
+    planState: r.planState,
+    usualGapDays: r.cycle.usualGapDays,
+    cycleStable: r.cycle.stable,
+    alertAfterDays: r.cycle.alertAfterDays,
+  }));
+
   if (careCustomers.length === 0) {
+    inactiveCustomers.sort((a, b) => b.daysSinceLastVisit - a.daysSinceLastVisit);
     return {
       trialFollowUps,
-      inactiveCustomers: [],
+      inactiveCustomers,
       lowSessionCustomers: [],
       expiringPlanCustomers: [],
       summary: {
         trialFollowUps: trialFollowUps.length,
-        inactiveCustomers: 0,
+        inactiveCustomers: inactiveCustomers.length,
         lowSessionCustomers: 0,
         expiringPlanCustomers: 0,
       },
@@ -243,7 +385,6 @@ export async function getCustomerCareOverview(
     lastCompleted.map((r) => [r.customerId, r._max.bookingDate]),
   );
 
-  const inactiveCustomers: InactiveCustomerRow[] = [];
   const lowSessionCustomers: LowSessionCustomerRow[] = [];
   const expiringPlanCustomers: ExpiringPlanCustomerRow[] = [];
 
@@ -279,6 +420,10 @@ export async function getCustomerCareOverview(
           lastVisitAt: lastVisit,
           daysSinceLastVisit,
           validPackageSessions,
+          planState: "active",
+          usualGapDays: null,
+          cycleStable: false,
+          alertAfterDays: INACTIVE_AFTER_DAYS,
         });
       }
     }
@@ -351,13 +496,7 @@ export async function getCustomerCareSummary(
 ): Promise<CustomerCareSummary> {
   const storeFilter = getStoreFilter(user, activeStoreId);
   const { start: todayStartLocal, dateStr: todayStr } = todayRange();
-
-  const validPackageWalletWhere: Prisma.CustomerPlanWalletWhereInput = {
-    status: "ACTIVE",
-    remainingSessions: { gt: 0 },
-    plan: { category: "PACKAGE" },
-    OR: [{ expiryDate: null }, { expiryDate: { gte: todayStartLocal } }],
-  };
+  const validPackageWalletWhere = validPackageWhere(todayStartLocal);
 
   // (1) 待追蹤體驗客 — 沿用既有 query 的數量,確保定義一致（prod 量小,take 200 cap）
   const trialFollowUps = (await getTrialFollowUpList(user, activeStoreId)).length;
@@ -379,7 +518,10 @@ export async function getCustomerCareSummary(
     },
   });
 
-  let inactiveCustomers = 0;
+  // 好久不見（E4）：與 getCustomerCareOverview 同一個查詢，首頁數字與頁面一致
+  let inactiveCustomers = (
+    await findNoPlanReturnCustomers(storeFilter as Prisma.CustomerWhereInput, todayStr, todayStartLocal)
+  ).length;
   let lowSessionCustomers = 0;
   let expiringPlanCustomers = 0;
 
