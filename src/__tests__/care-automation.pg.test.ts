@@ -23,6 +23,10 @@ vi.mock("@/server/services/digital-butler-fixed-reply-ownership", () => ({
   },
 }));
 const quotes = vi.hoisted(() => vi.fn(async () => 1));
+// 門市 AI 是否上線（決定能否看到 LINE 回覆紀錄）與回覆紀錄的鍵；預設未上線。
+const ai = vi.hoisted(() => ({ live: false, keyFails: false }));
+vi.mock("@/server/services/announcement-insights", () => ({ announcementInsightsEnabled: async () => ai.live }));
+vi.mock("@/server/services/store-ai-line", () => ({ storeAiScopeKey: (_storeId: string, lineUserId: string) => { if (ai.keyFails) throw new Error("STORE_LINE_SECRET_MISSING"); return `key-${lineUserId}`; } }));
 vi.mock("@/server/services/care-notice-quotes", () => ({ rememberDeliveredNoticeQuotes: quotes }));
 
 const { createOwnPgDatabase } = await import("./helpers/own-pg-database");
@@ -346,4 +350,25 @@ it.skipIf(!enabled)("shows each cared customer's status: booked, needs you, or s
   // 看不到回覆紀錄的門市（未開通 AI）：不判斷「未回覆」。
   expect(statuses.get(sent[2].customerId)?.status).toBe("sent");
   expect(statuses.size).toBe(5);
+});
+
+it.skipIf(!enabled)("says 未回覆 only when the reply history was actually read", async () => {
+  const later = new Date(noon.getTime() + 5 * 86_400_000);
+  const sent = await prisma.careAutomationLog.findMany({ where: { storeId: "e6-run", status: "SENT" }, orderBy: { customerId: "asc" } });
+  const quiet = sent[2].customerId, talker = sent[3].customerId;
+  await prisma.storeAiTrialLog.create({ data: { storeId: "e6-run", actorUserId: "line-customer", channel: "LINE", outcome: "ANSWER", diagnostics: { requester: `key-U-${talker}` }, createdAt: new Date(noon.getTime() + 3_600_000) } });
+  ai.live = true; ai.keyFails = true; // 讀取失敗：不可變成「未回覆」
+  expect((await service.readCareAutoStatuses("e6-run", later)).get(quiet)?.status).toBe("sent");
+  ai.keyFails = false;
+  const statuses = await service.readCareAutoStatuses("e6-run", later);
+  expect(statuses.get(quiet)?.status).toBe("no_reply");
+  expect(statuses.get(talker)?.status).toBe("replied");
+  ai.live = false;
+});
+
+it.skipIf(!enabled)("shows only confirmed sends as today's sends on the settings card", async () => {
+  const panel = await service.readCareAutomationPanel(STORE);
+  const sentToday = await prisma.careAutomationLog.count({ where: { storeId: STORE, status: "SENT", sentAt: { gte: new Date(`${today}T00:00:00+08:00`) } } });
+  expect(await prisma.careAutomationLog.count({ where: { storeId: STORE, status: "FAILED" } })).toBeGreaterThan(0);
+  expect(panel.sentToday).toBe(sentToday);
 });

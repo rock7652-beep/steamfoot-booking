@@ -92,6 +92,7 @@ export async function readCareAutoStatuses(storeId: string, now = new Date()): P
   };
   const open = after(requests), booked = after(bookings);
   const replied = new Set<string>();
+  let repliesRead = false;
   if (tracked) {
     try {
       const { storeAiScopeKey } = await import("./store-ai-line");
@@ -103,9 +104,11 @@ export async function readCareAutoStatuses(storeId: string, now = new Date()): P
           GROUP BY 1`;
         for (const row of rows) { const id = keyOf.get(row.requester); const sent = id ? latest.get(id) : null; if (id && sent && row.at > sent.sentAt) replied.add(id); }
       }
+      repliesRead = true;
     } catch { /* 讀不到回覆紀錄時不判斷回覆，也不顯示「未回覆」 */ }
   }
-  const replyTracked = tracked && customers.length > 0;
+  // 只有確實讀到回覆紀錄時才判斷「未回覆」；讀取失敗不可變成顧客沒有回覆。
+  const replyTracked = repliesRead;
   for (const [id, sent] of latest) result.set(id, { ...sent, status: careAutoStatus({ sentAt: sent.sentAt, now, openRequest: open.has(id), bookedAfter: booked.has(id), repliedAfter: replied.has(id), replyTracked }) });
   return result;
 }
@@ -116,7 +119,8 @@ export async function readCareAutomationPanel(storeId: string, now = new Date())
   const [settings, observing, sentToday, stops, logs, statuses, aiWriter] = await Promise.all([
     readCareAutomationSettings(storeId),
     careAutomationObserving(storeId, now),
-    prisma.careAutomationLog.count({ where: { storeId, status: { in: COUNTED_STATUSES }, createdAt: { gte: today.start, lte: today.end } } }),
+    // 畫面顯示「今天已送」只算確定送達的；失敗或結果不明仍占用每日上限（發送時另行計算）。
+    prisma.careAutomationLog.count({ where: { storeId, status: "SENT", sentAt: { gte: today.start, lte: today.end } } }),
     prisma.trialCarePreference.findMany({ where: { storeId, careStoppedKinds: { isEmpty: false } }, select: { careStoppedKinds: true } }),
     prisma.careAutomationLog.findMany({ where: { storeId, mode: "AUTO" }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, kind: true, status: true, reason: true, body: true, createdAt: true, customer: { select: { name: true } } } }),
     readCareAutoStatuses(storeId, now),
@@ -384,10 +388,10 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
       const done = new Set(handled.map(l => `${l.kind}:${l.customerId}:${l.episodeKey}`));
       const candidates = episodes.filter(e => ok.has(e.customerId) && !done.has(`${e.kind}:${e.customerId}:${e.episodeKey}`));
       if (!candidates.length) continue;
-      let aiReady: boolean | null = null;
       const compose: Compose = async ({ target, customerName, now }) => {
-        aiReady ??= await writer.available(store.id).catch(() => false);
-        const written = aiReady ? await writer.write({ kind: target.kind, customerName, storeName: store.name, today: toLocalDateStr(now),
+        // 每則都重新確認 AI 可用與門市今日 AI 費用（不沿用整批開始時的結果）。
+        const aiReady = await writer.available(store.id).catch(() => false);
+        const written = aiReady ? await writer.write({ storeId: store.id, kind: target.kind, customerName, storeName: store.name, today: toLocalDateStr(now),
           daysSinceLastVisit: target.context?.daysSinceLastVisit ?? null, usualGapDays: target.context?.usualGapDays ?? null }).catch(() => null) : null;
         if (written) { result.ai++; return written; }
         result.template++;

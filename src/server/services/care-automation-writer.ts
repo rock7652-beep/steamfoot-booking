@@ -11,6 +11,8 @@ import type { BrandAiEnv } from "./brand-ai-provider";
  * - 只提供白名單事實（稱呼、店名、今天日期、大約多久沒來、平常多久來一次），不給價格、方案、交易或健康資料。
  * - 模型只輸出一個 message 欄位；系統只檢查形狀（長度、不含網址），不解讀語意。任何失敗都回 null，不重試。
  * - 一則約 US$0.0003（每店每日最多 10 則）；門市今日 AI 費用已達上限時不呼叫。
+ * - 每次呼叫都記入共用的 AI 用量紀錄（StoreAiTrialLog，channel = CARE）：呼叫前先以 PENDING 佔用預算，
+ *   完成後寫入 token；門市每日費用上限與 HQ 用量報表因此都算得到。其他統計（LINE 對話、AI 工作成果）只讀 LINE，不受影響。
  */
 
 const TIMEOUT_MS = 15_000;
@@ -19,7 +21,10 @@ const jsonSchema = {
   properties: { message: { type: "string" } },
 };
 
+export const CARE_WRITER_CHANNEL = "CARE";
+
 export type CareWriterFacts = {
+  storeId: string;
   kind: CareAutomationKind;
   customerName: string;
   storeName: string;
@@ -64,11 +69,18 @@ export async function careWriterAvailable(storeId: string, env: BrandAiEnv = pro
   return spent < budget.limitMicros;
 }
 
-/** 一次模型呼叫；任何失敗回 null（不含模型原文）。 */
-export async function writeCareMessage(facts: CareWriterFacts, options: { env?: BrandAiEnv; transport?: typeof fetch } = {}): Promise<string | null> {
-  const { env = process.env, transport = fetch } = options;
+/** 一次模型呼叫；任何失敗回 null（不含模型原文）。每次呼叫都記入共用 AI 用量。 */
+export async function writeCareMessage(facts: CareWriterFacts, options: { env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma } = {}): Promise<string | null> {
+  const { env = process.env, transport = fetch, database = prisma } = options;
   const model = env.BRAND_AI_MODEL || "gpt-6-luna";
   const started = Date.now();
+  // 先佔用預算（未完成的呼叫依最壞情況計入門市每日 AI 費用）；寫不進用量紀錄就不呼叫。
+  const usage = await database.storeAiTrialLog.create({ data: { storeId: facts.storeId, actorUserId: "care-automation", channel: CARE_WRITER_CHANNEL, model, diagnostics: { kind: facts.kind } } }).catch(() => null);
+  if (!usage) return null;
+  let tokens: { input: number | null; output: number | null } = { input: null, output: null };
+  const finish = (outcome: "ANSWER" | "FALLBACK", code?: string) => database.storeAiTrialLog.update({ where: { id: usage.id }, data: {
+    outcome, attempts: 1, inputTokens: tokens.input, outputTokens: tokens.output, latencyMs: Date.now() - started,
+    diagnostics: { kind: facts.kind, requests: 1, ...(code ? { code } : {}) } } }).catch(() => undefined);
   try {
     const response = await transport("https://api.openai.com/v1/responses", {
       method: "POST", signal: AbortSignal.timeout(TIMEOUT_MS),
@@ -83,6 +95,7 @@ export async function writeCareMessage(facts: CareWriterFacts, options: { env?: 
     if (!response.ok) throw Error(`HTTP_${response.status}`);
     const body = await response.json().catch(() => null) as { status?: string; output?: { type: string; content?: { type: string; text?: string }[] }[];
       usage?: { input_tokens?: number; output_tokens?: number } } | null;
+    tokens = { input: body?.usage?.input_tokens ?? null, output: body?.usage?.output_tokens ?? null };
     if (!body || body.status !== "completed") throw Error("INCOMPLETE");
     const raw = body.output?.flatMap((o) => o.type === "message" ? o.content ?? [] : []).find((c) => c.type === "output_text")?.text;
     let parsed: unknown;
@@ -91,11 +104,14 @@ export async function writeCareMessage(facts: CareWriterFacts, options: { env?: 
     const problem = checkAiCareMessage(message);
     if (problem) throw Error(problem);
     console.info(JSON.stringify({ event: "care_ai_message", outcome: "ok", kind: facts.kind, model,
-      inputTokens: body.usage?.input_tokens ?? null, outputTokens: body.usage?.output_tokens ?? null, latencyMs: Date.now() - started }));
+      inputTokens: tokens.input, outputTokens: tokens.output, latencyMs: Date.now() - started }));
+    await finish("ANSWER");
     return (message as string).trim();
   } catch (error) {
     const code = error instanceof Error ? (error.name === "TimeoutError" ? "TIMEOUT" : error.message.slice(0, 40)) : "UNKNOWN";
     console.warn(JSON.stringify({ event: "care_ai_message", outcome: "fallback", kind: facts.kind, model, code, latencyMs: Date.now() - started }));
+    // 已付費但不合格的回覆也照 token 計費；token 不明時由費用上限以最壞情況計入。
+    await finish("FALLBACK", code);
     return null;
   }
 }

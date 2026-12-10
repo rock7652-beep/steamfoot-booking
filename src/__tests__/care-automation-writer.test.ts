@@ -1,7 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/db", () => ({ prisma: {} }));
+const usage = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], fail: false }));
+vi.mock("@/lib/db", () => ({ prisma: { storeAiTrialLog: {
+  create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { if (usage.fail) throw new Error("db"); const row = { id: `u${usage.rows.length}`, outcome: "PENDING", ...data }; usage.rows.push(row); return row; }),
+  update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => Object.assign(usage.rows.find((r) => r.id === where.id)!, data)),
+} } }));
 vi.mock("@/server/services/announcement-insights", () => ({ announcementInsightsEnabled: vi.fn(async () => true) }));
 const budget = vi.hoisted(() => ({ spent: 0 }));
 vi.mock("@/server/queries/brand-ai-usage", () => ({
@@ -11,7 +15,7 @@ vi.mock("@/server/queries/brand-ai-usage", () => ({
 const { writeCareMessage, careWriterAvailable, careWriterInstructions } = await import("@/server/services/care-automation-writer");
 const { announcementInsightsEnabled } = await import("@/server/services/announcement-insights");
 
-const facts = { kind: "inactive" as const, customerName: "小雅", storeName: "暖暖蒸足", today: "2026-12-10", daysSinceLastVisit: 40, usualGapDays: 10 };
+const facts = { storeId: "s1", kind: "inactive" as const, customerName: "小雅", storeName: "暖暖蒸足", today: "2026-12-10", daysSinceLastVisit: 40, usualGapDays: 10 };
 const env = { OPENAI_API_KEY: "test-key", BRAND_AI_MODEL: "gpt-6-luna" };
 const reply = (text: string, status = "completed") => new Response(JSON.stringify({ status, output: [{ type: "message", content: [{ type: "output_text", text }] }], usage: { input_tokens: 300, output_tokens: 60 } }), { status: 200 });
 
@@ -45,6 +49,24 @@ describe("E6-AI care message writer", () => {
       expect(await writeCareMessage(facts, { env, transport: transport as unknown as typeof fetch })).toBeNull();
       expect(transport).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it("records every call in the shared AI usage (channel CARE), reserving it before the call", async () => {
+    usage.rows.length = 0;
+    const seen: string[] = [];
+    const ok = vi.fn(async () => { seen.push(String(usage.rows[0]?.outcome)); return reply(JSON.stringify({ message: "小雅您好" })); });
+    await writeCareMessage(facts, { env, transport: ok as unknown as typeof fetch });
+    expect(seen).toEqual(["PENDING"]); // 呼叫時已佔用預算
+    expect(usage.rows[0]).toMatchObject({ storeId: "s1", channel: "CARE", model: "gpt-6-luna", outcome: "ANSWER", attempts: 1, inputTokens: 300, outputTokens: 60 });
+    // 已付費但不合格的回覆照樣計入 token。
+    await writeCareMessage(facts, { env, transport: (async () => reply(JSON.stringify({ message: "看 https://x.y" }))) as unknown as typeof fetch });
+    expect(usage.rows[1]).toMatchObject({ outcome: "FALLBACK", attempts: 1, inputTokens: 300, outputTokens: 60, diagnostics: { kind: "inactive", requests: 1, code: "LINK_OR_VARIABLE" } });
+    // 寫不進用量紀錄時不呼叫模型。
+    usage.fail = true;
+    const never = vi.fn();
+    expect(await writeCareMessage(facts, { env, transport: never as unknown as typeof fetch })).toBeNull();
+    expect(never).not.toHaveBeenCalled();
+    usage.fail = false;
   });
 
   it("is available only when the store AI is live and today's AI cost is under the cap", async () => {

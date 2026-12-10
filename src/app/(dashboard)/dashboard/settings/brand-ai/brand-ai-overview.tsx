@@ -193,7 +193,7 @@ export function BrandAiOverview({ state, hqEnabled, deployment, live, usage, uns
                     {storeTrials.length ? storeTrials.map((row) => (
                       <tr key={`${row.storeId}-${row.channel}`} className="border-b border-earth-100 last:border-0">
                         <td className="whitespace-nowrap py-1.5">{row.store}</td>
-                        <td className="whitespace-nowrap py-1.5">{row.channel === "LINE" ? "官方 LINE" : "門市試聊"}</td>
+                        <td className="whitespace-nowrap py-1.5">{row.channel === "LINE" ? "官方 LINE" : row.channel === "CARE" ? "AI 自動關懷" : "門市試聊"}</td>
                         <td className="py-1.5 break-words">{row.models.join("、")}</td>
                         <td className="py-1.5 text-right tabular-nums">{int(row.turns)}</td>
                         <td className="py-1.5 text-right tabular-nums">{int(row.calls)}</td>
