@@ -2356,7 +2356,7 @@ COMMIT;
 - 依既有計畫追蹤 7／14／30／60 天成果：送出數、顧客回覆、回店預約、停收數。
 - 12/11 發送時段結束後，做一次唯讀檢查：確認暖暖第一批 AI 回店關懷已依每日上限送出，且沒有送給已停收顧客。
 
-#### 10.12.45 店長端 AI 自動關懷開關儲存過慢（12/11，PR #1754，停在合併前）
+#### 10.12.45 店長端 AI 自動關懷開關儲存過慢（12/11，PR #1754，已合併）
 
 **問題**
 - GPT 唯讀核對正式日誌：開關一次儲存要兩次請求，合計約 6.8 秒。
@@ -2379,6 +2379,21 @@ COMMIT;
 **唯讀盤查（本次不修改）**
 - 提醒管理其他 action（例如 `reminder.ts`、`trial-care.ts`）一樣在 Server Action 內 `revalidatePath`，所以 POST 都會重新渲染整頁。
 - `trial-care-card.tsx` 與共用的 `operation-setting-switch.tsx` 另外又在同一個 transition 內 `router.refresh()`，屬於同類問題。
+- 使用者決定：其他共用 Settings Framework 的同類效能問題先記錄，不擴大本次修改範圍。
+
+**合併（12/11，使用者授權）**
+- 合併前確認：head `b8abe86dcfae48f17f0f4a2f94ff870ce911bf87`、Required CI and QA 通過、Codex 無發現。
+- 以 squash 合併，main 為 `287ead05e175901c4f313ff85aa03c1e0ee40246`。
+- 沒有 Migration，沒有發送 LINE。
+
+**待辦**
+- GPT：以 main `287ead05e` 正式部署並 Promote。
+- 上線後驗證：
+  - 開關實際儲存耗時在 1 秒內：看 Vercel Runtime Logs，一次切換只有一個 POST。
+  - 不再重複讀取整頁：切換後沒有接著出現 Settings Layout／提醒管理的 GET。
+  - 重新進入提醒管理後，開關顯示與資料庫設定一致。
+  - AI 自動關懷發送邏輯不受影響：12/11 的唯讀發送檢查照常進行。
+- 營運觀察依既有計畫進行，追蹤 7／14／30／60 天。
 
 ## 11. M5 知識智能：AI 知識覆蓋率盤查（2026-12-06，只研究）
 
