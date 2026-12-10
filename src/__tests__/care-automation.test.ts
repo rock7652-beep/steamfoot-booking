@@ -25,7 +25,7 @@ import {
 
 const ok: CareAutomationFacts = {
   production: true, systemPaused: false, featureEnabled: true, mode: "AUTO", requiredMode: "AUTO", stillEligible: true,
-  consented: true, stoppedKind: false, hasLine: true, futureBooking: false, followUpDeferred: false, humanHandling: false,
+  stoppedKind: false, hasLine: true, futureBooking: false, followUpDeferred: false, humanHandling: false,
   episodeHandled: false, recentCare: false, recentNotice: false, sentToday: 0, dailyCap: CARE_AUTOMATION_DAILY_STORE_CAP, quotaAllowed: true,
   now: new Date("2026-12-10T04:00:00Z"), // 12:00 台灣
 };
@@ -49,7 +49,6 @@ describe("E6 care automation rules", () => {
       [{ stillEligible: false }, "顧客狀態已變更，不再符合"],
       [{ futureBooking: true }, "顧客已有預約"],
       [{ followUpDeferred: true }, "已安排之後再追蹤"],
-      [{ consented: false }, "顧客尚未同意接收關懷訊息"],
       [{ stoppedKind: true }, "顧客已停收此類訊息"],
       [{ hasLine: false }, "未綁定本店 LINE"],
       [{ humanHandling: true }, "真人客服處理中"],
@@ -64,7 +63,7 @@ describe("E6 care automation rules", () => {
     // 門市層級的原因才會提早結束這家店的本輪處理；顧客層級的原因只略過這位顧客。
     expect(careAutomationStoreBlocked(ok)).toBe(false);
     for (const patch of [{ production: false }, { mode: "OFF" as const }, { sentToday: 10 }, { quotaAllowed: false }, { now: new Date("2026-12-10T12:00:00Z") }]) expect(careAutomationStoreBlocked({ ...ok, ...patch })).toBe(true);
-    for (const patch of [{ consented: false }, { recentCare: true }, { humanHandling: true }, { futureBooking: true }]) expect(careAutomationStoreBlocked({ ...ok, ...patch })).toBe(false);
+    for (const patch of [{ stoppedKind: true }, { recentCare: true }, { humanHandling: true }, { futureBooking: true }]) expect(careAutomationStoreBlocked({ ...ok, ...patch })).toBe(false);
   });
 
   it("uses a lower daily cap during the 14-day observation and opens only 回店關懷 for now", () => {

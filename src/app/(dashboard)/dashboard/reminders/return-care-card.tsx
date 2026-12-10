@@ -63,7 +63,7 @@ export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: 
     </div>
     <div className="mt-4 grid gap-5 px-5 pb-2 xl:grid-cols-[minmax(0,1fr)_340px]">
       <ul className="min-w-0 list-disc space-y-1 pl-5 text-sm leading-6 text-earth-700">
-        <li>只關懷已在會員專區同意接收、且綁定本店 LINE 的「好久不見」顧客；綁定 LINE 不等於同意。</li>
+        <li>只關懷綁定本店 LINE、沒有停收的「好久不見」顧客；顧客可隨時在會員專區或訊息中停止接收。</li>
         <li>{panel.aiWriter ? "AI 依顧客情況寫一則問候（不提價格、優惠或療效），以本店 LINE 送出。" : "本店尚未開通 AI 數位管家，先使用固定問候訊息。"}</li>
         <li>顧客回覆後由數位管家接手；需要你的事會在顧客經營標示「需要你處理」。關閉後立即停止，預約與交易通知不受影響。</li>
       </ul>
@@ -71,7 +71,7 @@ export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: 
     </div>
     <details className="px-5 pb-3 text-xs text-earth-600"><summary className="min-h-11 cursor-pointer py-3 text-sm text-earth-700">發送規則與最近紀錄</summary>
       <ul className="list-disc space-y-1 pl-5 leading-6">
-        <li>只送給在會員專區同意接收關懷訊息、且已綁定本店 LINE 的顧客。每則訊息附「不再接收此類訊息」。</li>
+        <li>只送給已綁定本店 LINE、沒有停收關懷訊息的顧客。每則訊息附「不再接收此類訊息」。</li>
         <li>每位顧客 {CARE_AUTOMATION_MIN_GAP_DAYS} 天內最多 1 則；近 {CARE_AUTOMATION_RECENT_NOTICE_DAYS} 天已有其他自動通知、已有預約、已安排之後追蹤或真人客服處理中都不送。</li>
         <li>台灣時間 {CARE_AUTOMATION_SEND_HOURS.start}:00～{CARE_AUTOMATION_SEND_HOURS.end}:00 才送，深夜不送；計入本月通知額度。</li>
         <li>每次送出前逐位重新檢查（含最新開關）；送出失敗或結果不明不會自動重送。</li>
