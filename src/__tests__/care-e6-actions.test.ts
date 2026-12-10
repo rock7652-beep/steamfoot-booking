@@ -10,7 +10,7 @@ const m = vi.hoisted(() => ({
   storeCtx: null as null | { storeId: string; storeSlug: string },
   resolved: null as null | { id: string; storeId: string },
   view: { show: true, on: false },
-  setConsent: vi.fn(async (_s: string, _c: string, on: boolean) => ({ on, trialStopped: false })),
+  setConsent: vi.fn(async (_s: string, _c: string, on: boolean) => ({ on, blocked: false })),
   rows: [] as { kind: string; mode: string }[],
   upserts: [] as unknown[],
   writeError: null as null | Error,
@@ -81,7 +81,7 @@ describe("會員本人同意／取消同意", () => {
   });
 
   it("先前已停收（體驗關懷不再接收）：開啟不生效，回覆原狀", async () => {
-    m.setConsent.mockResolvedValueOnce({ on: false, trialStopped: true });
+    m.setConsent.mockResolvedValueOnce({ on: false, blocked: true });
     expect(await setMyCareConsentAction({ consent: true })).toEqual({ success: false, error: "您先前已選擇停止接收本店關懷，如需恢復請聯絡門市" });
   });
 

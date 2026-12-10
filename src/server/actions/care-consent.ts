@@ -24,7 +24,7 @@ export async function setMyCareConsentAction(input: { consent: boolean }) {
     // 開啟只在本店畫面有提供開關時才接受（與會員專區顯示同一判斷）；關閉隨時可以。
     if (consent && !(await readMemberCareConsentView(storeId, resolved.customer.id)).show) return { success: false as const, error: "本店目前未開放關懷訊息" };
     const result = await setMemberCareMessage(storeId, resolved.customer.id, consent);
-    if (consent && result.trialStopped) return { success: false as const, error: "您先前已選擇停止接收本店關懷，如需恢復請聯絡門市" };
+    if (consent && result.blocked) return { success: false as const, error: "您先前已選擇停止接收本店關懷，如需恢復請聯絡門市" };
     revalidatePath("/profile");
     return { success: true as const, consent: result.on };
   } catch {

@@ -419,11 +419,11 @@ it.skipIf(!enabled)("member care switch: off without the customer's own consent;
   expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: false });
   expect(await prisma.trialCarePreference.count({ where: { customerId: "sw-1" } })).toBe(0);
   // 開啟 → 關閉 → 重新開啟，每次回覆資料庫實際狀態。
-  expect(await service.setMemberCareMessage(STORE, "sw-1", true)).toEqual({ on: true, trialStopped: false });
+  expect(await service.setMemberCareMessage(STORE, "sw-1", true)).toEqual({ on: true, blocked: false });
   expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: true });
-  expect(await service.setMemberCareMessage(STORE, "sw-1", false)).toEqual({ on: false, trialStopped: false });
+  expect(await service.setMemberCareMessage(STORE, "sw-1", false)).toEqual({ on: false, blocked: false });
   expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: false });
-  expect(await service.setMemberCareMessage(STORE, "sw-1", true)).toEqual({ on: true, trialStopped: false });
+  expect(await service.setMemberCareMessage(STORE, "sw-1", true)).toEqual({ on: true, blocked: false });
   // 只寫本人：另一位顧客、別店同 id 都不受影響。
   expect(await service.readMemberCareConsentView(STORE, "sw-2")).toEqual({ show: true, on: false });
   expect(await prisma.trialCarePreference.count({ where: { customerId: "sw-2" } })).toBe(0);
@@ -433,15 +433,19 @@ it.skipIf(!enabled)("member care switch: off without the customer's own consent;
   await prisma.trialCarePreference.update({ where: { token }, data: { careStoppedKinds: ["inactive"], careKindEventAt: { inactive: new Date().toISOString() } } });
   expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: false });
   expect((await service.readCareConsent(STORE, "sw-1")).consented).toBe(true); // 同意紀錄不被改寫
-  expect(await service.setMemberCareMessage(STORE, "sw-1", true, new Date(Date.now() + 1000))).toEqual({ on: true, trialStopped: false });
+  expect(await service.setMemberCareMessage(STORE, "sw-1", true, new Date(Date.now() + 1000))).toEqual({ on: true, blocked: false });
   expect((await service.readCareConsent(STORE, "sw-1")).stoppedKinds).toEqual([]);
   // 已停收體驗關懷（stoppedAt）：維持關閉，開關不重新開啟，也不寫入同意。
   await prisma.trialCarePreference.create({ data: { storeId: STORE, customerId: "sw-2", token: TOKEN(9100), stoppedAt: new Date() } });
-  expect(await service.setMemberCareMessage(STORE, "sw-2", true)).toEqual({ on: false, trialStopped: true });
+  expect(await service.setMemberCareMessage(STORE, "sw-2", true)).toEqual({ on: false, blocked: true });
   expect((await service.readCareConsent(STORE, "sw-2")).consented).toBe(false);
   expect(await service.readMemberCareConsentView(STORE, "sw-2")).toEqual({ show: true, on: false });
   // 關閉隨時可以。
-  expect(await service.setMemberCareMessage(STORE, "sw-2", false)).toEqual({ on: false, trialStopped: false });
+  expect(await service.setMemberCareMessage(STORE, "sw-2", false)).toEqual({ on: false, blocked: false });
+  // 合併進來的舊紀錄上有停收（與送出前檢查同一規則）：開關顯示關閉，重新開啟不生效。
+  expect((await service.readMemberCareConsentView(STORE, "merge-target-3")).on).toBe(false);
+  expect(await service.setMemberCareMessage(STORE, "merge-target-3", true)).toEqual({ on: false, blocked: true });
+  expect((await prisma.trialCarePreference.findUniqueOrThrow({ where: { storeId_customerId: { storeId: STORE, customerId: "merge-source-3" } } })).careStoppedKinds).toEqual(["inactive"]);
 });
 
 it.skipIf(!enabled)("member consent card: shown when the store is on (AUTO), kept for consented customers, scoped to store and customer", async () => {

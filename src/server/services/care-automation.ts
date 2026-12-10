@@ -439,6 +439,13 @@ function memberCareOn(preference: { careConsentAt: Date | null; stoppedAt: Date 
   return !!preference?.careConsentAt && !preference.stoppedAt && !stoppedCareKinds(preference.careStoppedKinds).includes("inactive");
 }
 
+/** 合併進來的舊顧客紀錄上的停收（與送出前檢查同一規則）：體驗關懷停收或回店關懷停收都算本人已拒絕。 */
+async function mergedCareStopCount(storeId: string, customerId: string, database: Pick<typeof prisma, "customer" | "trialCarePreference"> = prisma): Promise<number> {
+  const others = [...(await careHistoryCustomerIds(storeId, [customerId], database)).keys()].filter(id => id !== customerId);
+  if (!others.length) return 0;
+  return database.trialCarePreference.count({ where: { storeId, customerId: { in: others }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { has: "inactive" } }] } });
+}
+
 /**
  * 會員專區（網頁「我的資料」與 LINE「我的」共用）：「關懷訊息」開關是否顯示、目前是否開啟。
  * 本店是蒸足、已開通 LINE 通知與顧客經營、且回店關懷為 AUTO 時顯示；本人曾同意或停收過時一律顯示，方便自行管理。
@@ -449,21 +456,22 @@ export async function readMemberCareConsentView(storeId: string, customerId: str
   if (store?.industryModule !== "STEAMFOOT") return { show: false, on: false };
   const customer = await prisma.customer.findFirst({ where: { id: customerId, storeId }, select: { id: true } });
   if (!customer) return { show: false, on: false };
-  const [preference, auto] = await Promise.all([
+  const [preference, auto, mergedStops] = await Promise.all([
     prisma.trialCarePreference.findUnique({ where: { storeId_customerId: { storeId, customerId } }, select: { careConsentAt: true, stoppedAt: true, careStoppedKinds: true } }),
     prisma.careAutomationSetting.count({ where: { storeId, mode: "AUTO", kind: { in: [...CARE_AUTOMATION_AUTO_KINDS] } } }),
+    mergedCareStopCount(storeId, customerId),
   ]);
-  const on = memberCareOn(preference);
+  const on = memberCareOn(preference) && mergedStops === 0;
   if (preference?.careConsentAt || on) return { show: true, on };
   return { show: auto > 0 && await careAutomationFeaturesEnabled(storeId), on: false };
 }
 
 /**
  * 顧客本人切換「關懷訊息」（即時儲存）。開啟＝記錄本人同意並清除本人先前對回店關懷的停收；關閉＝取消同意。
- * 先前在體驗關懷選擇「停止接收」的顧客不在這裡自動恢復（那是另一個流程的選擇），回傳 trialStopped 讓畫面說明。
+ * 先前在體驗關懷選擇「停止接收」、或合併進來的舊紀錄上有停收的顧客，不在這裡自動恢復（與送出前檢查同一規則），回傳 blocked 讓畫面說明。
  * 在同一筆紀錄的鎖內讀寫（交易內只用 tx），與 LINE 停收／恢復按鈕依時間先後一致。只寫本店、本人。
  */
-export async function setMemberCareMessage(storeId: string, customerId: string, on: boolean, now = new Date()): Promise<{ on: boolean; trialStopped: boolean }> {
+export async function setMemberCareMessage(storeId: string, customerId: string, on: boolean, now = new Date()): Promise<{ on: boolean; blocked: boolean }> {
   return prisma.$transaction(async (tx) => {
     const preference = await tx.trialCarePreference.upsert({
       where: { storeId_customerId: { storeId, customerId } },
@@ -473,7 +481,8 @@ export async function setMemberCareMessage(storeId: string, customerId: string, 
     });
     const [row] = await tx.$queryRaw<{ careConsentAt: Date | null; stoppedAt: Date | null; careStoppedKinds: string[]; careKindEventAt: unknown }[]>`
       SELECT "careConsentAt", "stoppedAt", "careStoppedKinds", "careKindEventAt" FROM "TrialCarePreference" WHERE id = ${preference.id} FOR UPDATE`;
-    if (on && row?.stoppedAt) return { on: false, trialStopped: true };
+    const mergedStops = await mergedCareStopCount(storeId, customerId, tx);
+    if (on && (row?.stoppedAt || mergedStops > 0)) return { on: false, blocked: true };
     const kinds = new Set(stoppedCareKinds(row?.careStoppedKinds));
     const times = row?.careKindEventAt && typeof row.careKindEventAt === "object" && !Array.isArray(row.careKindEventAt) ? { ...(row.careKindEventAt as Record<string, unknown>) } : {};
     if (on) { kinds.delete("inactive"); times.inactive = now.toISOString(); }
@@ -484,7 +493,7 @@ export async function setMemberCareMessage(storeId: string, customerId: string, 
         : { careConsentAt: null },
       select: { careConsentAt: true, stoppedAt: true, careStoppedKinds: true },
     });
-    return { on: memberCareOn(updated), trialStopped: false };
+    return { on: memberCareOn(updated) && mergedStops === 0, blocked: false };
   });
 }
 
