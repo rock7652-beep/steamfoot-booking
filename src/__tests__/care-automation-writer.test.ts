@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const usage = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], fail: false }));
 const budget = vi.hoisted(() => ({ spent: 0 }));
-const tx = vi.hoisted(() => ({ $executeRaw: vi.fn(async () => 1) }));
+const tx = vi.hoisted(() => ({ $executeRaw: vi.fn(async (..._args: unknown[]) => 1) }));
 vi.mock("@/lib/db", () => {
   const storeAiTrialLog = {
     create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => { if (usage.fail) throw new Error("db"); const row = { id: `u${usage.rows.length}`, outcome: "PENDING", ...data }; usage.rows.push(row); return row; }),
