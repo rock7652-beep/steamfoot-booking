@@ -16,7 +16,9 @@ export function CareWorkspace({ sections, history, tracked = [], today, selected
     const local = saved[`${item.customerId}:${item.careReason}`];
     const serverIsCurrent = item.activity?.id === local?.id || (item.activity?.createdAt && local?.createdAt && item.activity.createdAt >= local.createdAt);
     const activity = local && !serverIsCurrent ? local : item.activity;
-    return item.careReason && item.state !== undefined ? { ...item, activity, ...careDisposition(item.careReason, item.careYear ?? Number(today.slice(0, 4)), today, activity, item.nextBooking) } : item;
+    const next = item.careReason && item.state !== undefined ? { ...item, activity, ...careDisposition(item.careReason, item.careYear ?? Number(today.slice(0, 4)), today, activity, item.nextBooking) } : item;
+    // AI 關懷後顧客有待處理需求：一律留在待關懷（即使已有預約或已記錄關懷），與日報的「需要你處理」一致。
+    return next.autoCare?.status === "needs_you" ? { ...next, state: "pending" as const } : next;
   };
   const updated = sections.map(s => ({ ...s, items: s.items.map(apply) }));
   const allItems = updated.flatMap(s => s.items);

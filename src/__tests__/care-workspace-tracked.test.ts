@@ -28,4 +28,12 @@ describe("CareWorkspace tracked AI care rows", () => {
     expect(html).toMatch(/已處理／已安排 <span[^>]*>1 位/);
     expect(html).not.toContain("buyer-b"); // 非需處理的追蹤列在「已處理」分頁
   });
+
+  it("keeps a needs-you customer in 待關懷 even when their reminder row is handled by an upcoming booking", () => {
+    const booked = { ...row("booked-a", "needs_you"), reason: "已 20 天未到店", nextBooking: "12/12 15:00", state: "handled", label: "已安排" } as Item;
+    const html = renderToStaticMarkup(createElement(CareWorkspace, { sections: [{ reason: "inactive", title: "久未回店", description: "", emptyText: "", items: [booked] }],
+      history: [], tracked: [], today: "2026-12-10" }));
+    expect(html).toMatch(/待關懷 <span[^>]*>1 位/);
+    expect(html).toContain("booked-a");
+  });
 });
