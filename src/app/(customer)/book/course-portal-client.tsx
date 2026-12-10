@@ -1,4 +1,5 @@
 "use client";
+import { courseBookingUsageLabel } from "@/lib/booking-usage-label";
 import {CustomerBookingList,CustomerBookingRow} from "@/components/customer-booking-row";
 import {CoursePlanDateGrid} from "@/components/course-plan-date-grid";
 import {CustomerBookingGoodsField} from "@/components/add-ons/customer-booking-goods";
@@ -733,7 +734,10 @@ function CoursePortalContent(serverData: CoursePortalData & { sharedCardState?: 
                 const list = bookings.filter((b) => b.sessionId === id),
                   first = list[0];
                 return (
-                  <CustomerBookingRow key={id} locked={pending} forceOpen={list.some(b=>b.id===cancelId)} when={<time dateTime={first.startsAt}>{formatTWDateTime(new Date(first.startsAt))}</time>} status={list.every(b=>b.status===first.status&&b.sessionCancelled===first.sessionCancelled)?first.sessionCancelled?'停課':first.status==='RESERVED'&&Date.parse(first.startsAt)<=now?'待確認出席':statusName(first.status):'多人狀態'} description={[first.name,first.coach,first.room,list.length>1?`共 ${list.length} 位學員`:`${first.customerId===p.customerId?"🔵":"🟠"} ${first.customerName}`].filter(Boolean).join(' · ')}>
+                  <CustomerBookingRow key={id} locked={pending} forceOpen={list.some(b=>b.id===cancelId)} when={<time dateTime={first.startsAt}>{formatTWDateTime(new Date(first.startsAt))}</time>} status={list.every(b=>b.status===first.status&&b.sessionCancelled===first.sessionCancelled)?first.sessionCancelled?'停課':first.status==='RESERVED'&&Date.parse(first.startsAt)<=now?'待確認出席':statusName(first.status):'多人狀態'} usage={list.length===1 ? courseBookingUsageLabel(first) : list.map(booking => {
+                    const label = courseBookingUsageLabel(booking);
+                    return label && <span className="block" key={booking.id}>{booking.customerName} · {label}</span>;
+                  })} description={[first.name,first.coach,first.room,list.length>1?`共 ${list.length} 位學員`:`${first.customerId===p.customerId?"🔵":"🟠"} ${first.customerName}`].filter(Boolean).join(' · ')}>
                     <div>
                     {list.map((b) => (
                       <div className="cp-person" key={b.id}>
@@ -767,10 +771,10 @@ function CoursePortalContent(serverData: CoursePortalData & { sharedCardState?: 
                         )}
                         </div>
                         <div className="cp-booking-detail">
-                          <ul><li>
-                            {b.unit === "TRIAL" ? `體驗 NT$ ${b.trialPrice} · ${b.trialPaid === null ? "尚未收款" : `已收款 NT$ ${b.trialPaid}`}` : b.planName}{b.expiresAt ? ` · ${courseDate(b.expiresAt)} 到期` : ""}
-                          </li>
-                          {(b.openingMakeup||b.unit!=="TRIAL")&&<li>{b.openingMakeup ? "獨立補課權益，不使用方案額度" : <>
+                          <ul>
+                          {b.bookingKind === "TRIAL" && b.trialPrice !== null && <li>體驗 NT$ {b.trialPrice} · {b.trialPaid === null ? "尚未收款" : `已收款 NT$ ${b.trialPaid}`}</li>}
+                          {b.expiresAt && <li>{courseDate(b.expiresAt)} 到期</li>}
+                          {(b.openingMakeup || (b.bookingKind !== "TRIAL" && b.planName))&&<li>{b.openingMakeup ? "獨立補課權益，不使用方案額度" : <>
                             {b.status === "ATTENDED" ? "已扣除" : b.status === "RESERVED" ? "本次使用" : b.status === "NO_SHOW" ? "本次額度" : "已釋放"}{" "}{b.cost} {unit(b.unit)}
                           </>}</li>}
                           {b.customerId !== p.customerId && b.operatorName && (
@@ -1264,12 +1268,15 @@ function CoursePortalContent(serverData: CoursePortalData & { sharedCardState?: 
                                 notes,
                               }),
                           (result) => {
-                            if (result.bookingUpdates && card) setConfirmedBookings(previous => {
+                            if (result.bookingUpdates) setConfirmedBookings(previous => {
                               const ids = new Set(previous.map(row => row.booking.id));
-                              return [...previous, ...result.bookingUpdates!.filter(b => !ids.has(b.id)).map(b => ({cardId: b.cardId, confirmedAt: b.confirmedAt, booking: {
+                              return [...previous, ...result.bookingUpdates!.filter(b => !ids.has(b.id)).map(b => {
+                                const boundCard = p.cards.find(item => item.id === b.cardId);
+                                return {cardId: b.cardId, confirmedAt: b.confirmedAt, booking: {
                                 ...b, classType: session.classType, name: session.name, startsAt: session.startsAt, coach: session.coach, room: session.room,
-                                openingMakeup:false, notes: "", trialPaid: null, trialPrice: null, unit: card.unit, planName: card.name, expiresAt: card.expiresAt,
-                              }}))];
+                                openingMakeup:false, notes: "", trialPaid: null, trialPrice: null, unit: boundCard?.unit ?? "TRIAL", planName: boundCard?.name ?? null, expiresAt: boundCard?.expiresAt ?? null,
+                              }};
+                              })];
                             });
                             setSession(null);
                             if (!waitlistMode && page !== "schedule") setPage("bookings");

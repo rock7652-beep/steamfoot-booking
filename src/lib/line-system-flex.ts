@@ -18,10 +18,10 @@ function textParts(value:string):Record<string,unknown>[] {
  return parts;
 }
 
-/** Every system delivery is Flex. Preserve existing cards and quick-reply actions. */
+/** System text deliveries use Flex. Preserve existing cards, native images and quick-reply actions. */
 export function systemLineFlexMessages(messages:LineMessage[]):LineMessage[]{
  return messages.map(message=>{
-  if(message.type==='flex')return message;
+  if(message.type!=='text')return message;
   const chars=Array.from(message.text||'通知');
   let altText='';
   for(const char of chars){if(altText.length+char.length>350)break;altText+=char;}

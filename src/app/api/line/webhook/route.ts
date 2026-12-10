@@ -147,13 +147,15 @@ export async function POST(req: Request) {
       return new Response("Invalid signature", { status: 401 });
     }
 
+    const pendingAiReplies: Promise<void>[] = [];
     for (const event of events) {
       try {
-        await handleLineEvent(event, storeId, destination);
+        await handleLineEvent(event, storeId, pendingAiReplies, destination);
       } catch (err) {
         console.error("[LINE Webhook] Event handler error:", err);
       }
     }
+    await Promise.all(pendingAiReplies);
 
     return new Response("OK", { status: 200 });
   } catch (err) {
@@ -251,7 +253,7 @@ async function resolveStoreFromDestination(
 // Event dispatcher
 // ============================================================
 
-async function handleLineEvent(event: LineWebhookEvent, storeId: string, destination?: string) {
+async function handleLineEvent(event: LineWebhookEvent, storeId: string, pendingAiReplies: Promise<void>[], destination?: string) {
   if (destination && await handleMemberConnectionWebhook({ destination, storeIds: [storeId], event })) return;
   const lineUserId = event.source?.userId;
   console.log("[LINE] Event:", {
@@ -265,6 +267,12 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, destina
   if (!lineUserId) return;
 
   switch (event.type) {
+    case "unsend": {
+      if (event.source?.type !== "user" || !event.unsend?.messageId) break;
+      const { forgetStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+      await forgetStoreAiLineQuote(storeId, lineUserId, event.unsend.messageId);
+      break;
+    }
     case "postback": {
       const { isOwnershipPostback } = await import("@/server/services/ai-conversation-ownership");
       if (isOwnershipPostback(event.postback?.data)) {
@@ -295,6 +303,7 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, destina
           lineUserId,
           event.message.text.trim(),
           storeId,
+          pendingAiReplies,
           event.replyToken,
           {
             webhookEventId: event.webhookEventId,
@@ -395,6 +404,7 @@ async function handleTextMessage(
   lineUserId: string,
   text: string,
   storeId: string,
+  pendingAiReplies: Promise<void>[],
   replyToken?: string,
   eventIdentity?: Parameters<typeof lineWebhookEventKey>[0],
   verifiedDestination?: string,
@@ -510,6 +520,8 @@ async function handleTextMessage(
       text,
       storeId,
       eventIdentity,
+      undefined,
+      sourceType,
     );
     if (digitalButlerResult?.handled && digitalButlerResult.outcome !== "VALIDATION_FAILED") {
       if (digitalButlerResult.outcome !== "DUPLICATE") {
@@ -555,7 +567,7 @@ async function handleTextMessage(
       const { storeAiLineWillAnswer } = await import("@/server/services/store-ai-line");
       return storeAiLineWillAnswer({ storeId, lineUserId, text, sourceType, webhookEventId: eventIdentity.webhookEventId });
     } : undefined;
-    const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity, deferToAi);
+    const result = await handleDigitalButlerText(lineUserId, text, storeId, eventIdentity, deferToAi, sourceType);
     if (result?.handled && result.messages.length > 0) {
       await replyDigitalButlerMessages(storeId, replyToken, result, lineUserId);
     }
@@ -564,24 +576,33 @@ async function handleTextMessage(
     // eligibility, store switch, service hours, deployment stop) fail closed,
     // leaving the previous behaviour unchanged.
     if (!result?.handled && aiEligible && eventIdentity.webhookEventId) {
-      try {
-        const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
-        const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId: eventIdentity.webhookEventId, sourceType,
-          pendingQuestion: result?.outcome === "DEFERRED_TO_AI" ? result.pendingQuestion : undefined,
-          channel: { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId, occurredAt: new Date(eventIdentity.timestamp ?? Date.now()),
-            ...(quotedMessageId ? { quotedMessageId } : {}) } });
-        if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
-        // The flow handed this message over but the AI did not take it (a gate changed, or an error before the model was
-        // asked): the flow's own reply is sent instead, so the customer is never left without a response. Once the model
-        // was asked (a tool may have run) or a reply was attempted, nothing more is sent: no second reply, no repeated work.
-        // A limit replies itself; a person who took over owns the conversation.
-        if (result?.outcome === "DEFERRED_TO_AI" && (outcome === "NOT_SERVING" || outcome === "FAILED_BEFORE_ANSWER")
-          && result.fallbackMessages?.length) {
-          await replyDigitalButlerMessages(storeId, replyToken, { ...result, handled: true, messages: result.fallbackMessages }, lineUserId);
+      const { webhookEventId } = eventIdentity;
+      const channel = { channelAccountId: eventIdentity.destination, messageId: eventIdentity.messageId,
+        occurredAt: new Date(eventIdentity.timestamp ?? Date.now()), ...(quotedMessageId ? { quotedMessageId } : {}) };
+      const runAi = async () => {
+        try {
+          const { handleStoreAiLineText } = await import("@/server/services/store-ai-line");
+          const outcome = await handleStoreAiLineText({ storeId, lineUserId, text, replyToken, webhookEventId, sourceType,
+            collectText: result?.outcome !== "DEFERRED_TO_AI",
+            pendingQuestion: result?.outcome === "DEFERRED_TO_AI" ? result.pendingQuestion : undefined,
+            channel });
+          if (outcome !== "NOT_SERVING") console.info(JSON.stringify({ event: "store_ai_line", storeId, outcome }));
+          // The flow handed this message over but the AI did not take it (a gate changed, or an error before the model was
+          // asked): the flow's own reply is sent instead, so the customer is never left without a response. Once the model
+          // was asked (a tool may have run) or a reply was attempted, nothing more is sent: no second reply, no repeated work.
+          // A limit replies itself; a person who took over owns the conversation.
+          if (result?.outcome === "DEFERRED_TO_AI" && (outcome === "NOT_SERVING" || outcome === "FAILED_BEFORE_ANSWER")
+            && result.fallbackMessages?.length) {
+            await replyDigitalButlerMessages(storeId, replyToken, { ...result, handled: true, messages: result.fallbackMessages }, lineUserId);
+          }
+        } catch {
+          console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));
         }
-      } catch {
-        console.error(JSON.stringify({ event: "store_ai_line", storeId, outcome: "ERROR" }));
-      }
+      };
+      // Preserve guided reply ordering. Plain AI messages in the same delivery must be able
+      // to reach the collection window together instead of waiting for the previous model turn.
+      if (result?.outcome === "DEFERRED_TO_AI" || quotedMessageId) await runAi();
+      else pendingAiReplies.push(runAi());
     }
   }
 }
@@ -643,7 +664,13 @@ async function replyDigitalButlerMessages(
   }
   const diagnostics = digitalButlerReplyDiagnostics(storeId, result.outcome, messages);
   const deliver = async () => {
-    const replyResult = await replyMessage(storeId, replyToken, messages);
+    const fixed = intents.every((i) => "contentSource" in i && i.contentSource === "fixed-reply");
+    const replyResult = fixed ? await replyMessage(storeId, replyToken, messages, { format: "native-text", timeoutMs: 8000 }) : await replyMessage(storeId, replyToken, messages);
+    if (fixed && replyResult.success) {
+      const { rememberDeliveredReply } = await import("@/server/services/digital-butler-reply-context");
+      await rememberDeliveredReply({ storeId, customer: lineUserId, intents, sentMessageIds: replyResult.sentMessageIds })
+        .catch(() => console.warn(JSON.stringify({ event: "fixed_reply_context_failed", storeId })));
+    }
     const fields = {
       event: "digital_butler_reply",
       ...diagnostics,
@@ -657,6 +684,11 @@ async function replyDigitalButlerMessages(
       console.error(JSON.stringify(fields));
     }
   };
+  if (result.fixedReplyOwnership && result.fixedReplyFlow) {
+    const { dispatchFixedReplyIfOwned } = await import("@/server/services/digital-butler-fixed-reply-ownership");
+    await dispatchFixedReplyIfOwned(storeId, result.fixedReplyOwnership, deliver, result.fixedReplyFlow);
+    return;
+  }
   if (result.replyGuard?.requiresActiveConversation) {
     await new DigitalButlerRuntime().deliverReplyIfActive(
       storeId,
@@ -674,11 +706,13 @@ async function handleDigitalButlerText(
   storeId: string,
   eventIdentity?: Parameters<typeof lineWebhookEventKey>[0],
   deferToAi?: () => Promise<boolean>,
+  sourceType?: string,
 ) {
   if (!eventIdentity?.destination || !eventIdentity.messageId) return null;
 
   try {
-    return await new DigitalButlerRuntime().handleText({
+    let ownership: Awaited<ReturnType<typeof import("@/server/services/digital-butler-fixed-reply-ownership")["fixedReplyOwnershipSnapshot"]>> | undefined;
+    const result = await new DigitalButlerRuntime().handleText({
       storeId,
       provider: "LINE",
       channelAccountId: eventIdentity.destination,
@@ -688,7 +722,18 @@ async function handleDigitalButlerText(
       messageId: eventIdentity.messageId,
       occurredAt: new Date(eventIdentity.timestamp ?? Date.now()),
       ...(deferToAi ? { deferToAi } : {}),
+      beforeFixedReply: async () => {
+        if (sourceType !== "user") return false;
+        const { fixedReplyOwnershipSnapshot } = await import("@/server/services/digital-butler-fixed-reply-ownership");
+        ownership = await fixedReplyOwnershipSnapshot(storeId, lineUserId);
+        return !ownership.held;
+      },
     });
+    if (ownership && !ownership.held && eventIdentity.messageId) {
+      const { rememberStoreAiLineQuote } = await import("@/server/services/store-ai-line-quotes");
+      await rememberStoreAiLineQuote({ storeId, customer: lineUserId, messageId: eventIdentity.messageId, speaker: "user", text, at: eventIdentity.timestamp }).catch(() => undefined);
+    }
+    return { ...result, fixedReplyOwnership: result.messages.some((i) => "contentSource" in i && i.contentSource === "fixed-reply") ? ownership : undefined };
   } catch {
     console.error("[Digital Butler] Isolated runtime failure", { storeId });
     return null;
@@ -1069,6 +1114,7 @@ async function handleBindingRequest(
 // ============================================================
 
 interface LineWebhookEvent {
+  unsend?: { messageId?: string };
   postback?: { data: string };
   type: string;
   source?: { type: string; userId?: string };

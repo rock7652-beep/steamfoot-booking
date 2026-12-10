@@ -49,6 +49,12 @@
 
 `spa_member_staff_release_20260914` 是唯一例外的固定 release target：它只接受依時間排序的 `20260826143000_add_recurring_confirmation_notification` 與 `20260913090000_add_staff_member_link`，或前者已精確套用後只剩後者。兩份 SQL checksum、前置空白結構、完成後欄位／索引／外鍵／RLS／browser-role grants、migration ledger 與最終無 pending 狀態都必須相符；執行期間另取得 transaction-level advisory lock。任何其他 pending migration、部分結構或非正式 Supabase project ref 都會中止。
 
+提醒診斷的單一套用目標為 `20261209090000_add_reminder_diagnostic_read_policy`。由 **Apply only reminder diagnostic migration** 手動工作獨立執行。正式網站的美業檢查會拒絕帶有 migration 目標的網站建置。專用工作沿用既有 migration 檢查，只接受正式 Supabase 專案的加密 5432 直連或工作階段連線池，台北時間 18:00–18:59 中止。
+
+首次執行前，由維運人員在 GitHub 建立 `steamfoot-reminder-migration` Environment，設定至少一位 Required reviewer 和唯一允許的 `main` 分支規則，再把直連憑證存為該 Environment 的 `REMINDER_MIGRATION_DIRECT_URL` Secret。核准後從 `main` 手動啟動工作，輸入已複核的完整 `source_sha` 與 `APPLY_1730_ONLY`，再依 Environment 流程確認執行。工作結果須包含 `reminder_diagnostic_final_schema_and_ledger_verified` 或 `reminder_diagnostic_already_applied_verified`，再移除此單次工作使用的 Secret。
+
+此目標將固定 checksum 的 SQL 放入獨立 Prisma 目錄，僅執行該筆。它保留其他待套用 migration，並核對前後無關帳本內容相同、原表 RLS 仍啟用、診斷檢視及專用角色符合審查範圍。未結的 migration 失敗紀錄會阻擋套用。登入帳號依另外授權配置。
+
 ---
 
 ## Auth Behavior

@@ -61,6 +61,9 @@ export async function synchronizeParticipantBooking(tx: Prisma.TransactionClient
   await tx.$executeRaw`
     UPDATE "Booking" SET "attendedPeople" = ${counts.arrived}, "isCheckedIn" = ${counts.arrived > 0},
       "bookingStatus" = CASE WHEN ${resolved} THEN ${nextStatus}::"BookingStatus" ELSE CASE WHEN "bookingStatus" = 'CONFIRMED' THEN 'CONFIRMED'::"BookingStatus" ELSE 'PENDING'::"BookingStatus" END END,
+      -- Same completion marker as staff check-in: stamp only a new transition into COMPLETED (UTC, like Prisma DateTime).
+      "trialCareCompletedAt" = CASE WHEN ${resolved} AND ${nextStatus} = 'COMPLETED' AND "bookingStatus" IS DISTINCT FROM 'COMPLETED'::"BookingStatus"
+        THEN (CURRENT_TIMESTAMP AT TIME ZONE 'UTC') ELSE "trialCareCompletedAt" END,
       "updatedAt" = CURRENT_TIMESTAMP WHERE id = ${bookingId} AND "storeId" = ${storeId}`;
   return resolved;
 }

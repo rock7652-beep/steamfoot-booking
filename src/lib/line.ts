@@ -36,7 +36,7 @@ export type LineBotInfoResult =
   | { ok: false; code: "TOKEN_NOT_CONFIGURED" | "TOKEN_UNAUTHORIZED" | "UPSTREAM_ERROR" | "TIMEOUT" | "INVALID_RESPONSE" };
 
 export type LineReplyResult =
-  /** sentMessageIds: LINE's ids of the messages it delivered (AI conversation replies only), so a later quote can be traced. */
+  /** sentMessageIds: LINE's ids of the messages it delivered, so a later quote can be traced. */
   | { success: true; sentMessageIds?: string[] }
   | {
       success: false;
@@ -47,12 +47,22 @@ export type LineReplyResult =
 
 export type LinePushResult = {
   success: boolean;
+  sentMessageIds?: string[];
   error?: string;
   httpStatus?: number;
   // Present only when the message push was stopped before dispatch.
   deliveryAttempted?: false;
   errorType?: "line_api_rejected" | "preview_blocked" | "delivery_paused";
 };
+
+async function nativeTextSuccess(res: Response): Promise<{ success: true; sentMessageIds?: string[] }> {
+  const body: unknown = await Promise.resolve().then(() => res.json()).catch(() => null);
+  const messages = body && typeof body === "object" && "sentMessages" in body && Array.isArray(body.sentMessages)
+    ? body.sentMessages : [];
+  const ids = messages.flatMap((m: unknown) => m && typeof m === "object" && "id" in m
+    && typeof m.id === "string" && /^\d{1,40}$/.test(m.id) ? [m.id] : []);
+  return ids.length ? { success: true, sentMessageIds: ids } : { success: true };
+}
 
 export type StoreLineRecipientProbe =
   | { status: "COMPATIBLE" }
@@ -127,6 +137,7 @@ export async function pushMessage(
   messages: LineMessage[],
   retryKey?: string,
   eventCreatedAt?:Date|number|string,
+  options?: { format: "native-text" },
 ): Promise<LinePushResult> {
   if (isSystemLineDeliveryPaused()) return { success: false, error: "系統 LINE 發送已全面暫停，須店主確認後才能恢復", errorType: "delivery_paused" };
   if(!isLineDeliveryEventCurrent(eventCreatedAt))return {success:false,error:'停發期間的舊通知不補發',errorType:'delivery_paused'};
@@ -147,6 +158,7 @@ export async function pushMessage(
     messages,
     retryKey,
     storeId,
+    options,
   );
 }
 
@@ -172,6 +184,7 @@ async function pushMessageWithAccessToken(
   messages: LineMessage[],
   retryKey?: string,
   storeId?: string,
+  options?: { format: "native-text" },
 ): Promise<LinePushResult> {
   try {
     if (isPreviewExternalIntegrationBlocked() && !allowsPreviewLinePush(storeId,lineUserId,retryKey)) {
@@ -194,7 +207,7 @@ async function pushMessageWithAccessToken(
       },
       body: JSON.stringify({
         to: lineUserId,
-        messages:systemLineFlexMessages(messages),
+        messages: options?.format === "native-text" ? messages : systemLineFlexMessages(messages),
       }),
     });
 
@@ -223,7 +236,8 @@ async function pushMessageWithAccessToken(
       };
     }
 
-    return { success: true };
+    // Delivered ids (no content) let a later customer quote of this notice be traced; parsing never affects success.
+    return nativeTextSuccess(res);
   } catch (e) {
     return {
       success: false,
@@ -403,9 +417,7 @@ async function replyMessageWithAccessToken(
     // AI conversation replies keep LINE's sent message ids (not their content), so a customer's quote of an AI reply is
     // recognised. Reading them never turns a delivered reply into a failure.
     if (options?.format === "native-text") {
-      const body = await Promise.resolve().then(() => res.json()).catch(() => null) as { sentMessages?: { id?: unknown }[] } | null;
-      const ids = (body?.sentMessages ?? []).map((m) => m?.id).filter((id): id is string => typeof id === "string" && /^\d{1,40}$/.test(id));
-      return ids.length ? { success: true, sentMessageIds: ids } : { success: true };
+      return nativeTextSuccess(res);
     }
     return { success: true };
   } catch {
@@ -514,7 +526,13 @@ export interface LineFlexMessage {
   quickReply?:LineTextMessage['quickReply'];
 }
 
-export type LineMessage = LineTextMessage | LineFlexMessage;
+export interface LineImageMessage {
+  type: "image";
+  originalContentUrl: string;
+  previewImageUrl: string;
+  quickReply?: LineTextMessage["quickReply"];
+}
+export type LineMessage = LineTextMessage | LineFlexMessage | LineImageMessage;
 
 // ============================================================
 // Template rendering

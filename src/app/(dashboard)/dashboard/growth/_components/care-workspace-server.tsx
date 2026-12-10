@@ -10,7 +10,7 @@ export async function CareWorkspaceServer({ dataScope, storeId, module, month, s
   readOnly?: boolean; canFollowUp?: boolean; canBook?: boolean; selected?: CareReason | null;
 }) {
   const year = Number(month.slice(0, 4));
-  const { customers, latest, nextBookings } = await getCustomerCareActivity(storeId, module, staffScope, year, new Date(), dataScope);
+  const { customers, latest, nextBookings, notices } = await getCustomerCareActivity(storeId, module, staffScope, year, new Date(), dataScope);
   const signalKeys = new Set<string>();
   const assignedNames = new Map(customers.map(customer => [customer.id, customer.assignedStaff?.storeId === storeId ? customer.assignedStaff.displayName : null]));
   const staffLabel = sections.flatMap(section => section.items).find(item => item.staffLabel)?.staffLabel;
@@ -19,14 +19,14 @@ export async function CareWorkspaceServer({ dataScope, storeId, module, month, s
     const activity = latest.get(`${item.customerId}:${section.reason}`) ?? null;
     const nextBooking = nextBookings.get(item.customerId) ?? null;
     return { ...item, dataScope, staffLabel: item.staffLabel ?? staffLabel, staffName: assignedNames.get(item.customerId) ?? null, readOnly, canFollowUp, canBook, module, courseMode: module === "course", careReason: section.reason, careYear: year,
-      activity, nextBooking, ...getCareItemState(section.reason, year, activity, nextBooking) };
+      activity, nextBooking, notices: notices.get(item.customerId) ?? null, ...getCareItemState(section.reason, year, activity, nextBooking) };
   }) }));
   const history: CareItem[] = [];
   for (const c of customers) for (const [key, activity] of latest) {
     if (key !== `${c.id}:${activity.reason}` || signalKeys.has(key) || (selected && selected !== activity.reason)) continue;
     history.push({ dataScope, customerId: c.id, name: c.name, phoneLabel: c.phone || "未提供電話", staffLabel, staffName: assignedNames.get(c.id) ?? null,
       reason: `${CARE_REASON_LABELS[activity.reason]}・提醒條件已解除`, meta: null, lastFollowUpText: null, script: "", activity, state: "handled", label: "已解除", careReason: activity.reason, careYear: year,
-      readOnly, canFollowUp, canBook, module, courseMode: module === "course", nextBooking: nextBookings.get(c.id) ?? null });
+      readOnly, canFollowUp, canBook, module, courseMode: module === "course", nextBooking: nextBookings.get(c.id) ?? null, notices: notices.get(c.id) ?? null });
   }
   return <CareWorkspace sections={enriched} history={history} today={toLocalDateStr()} selected={selected}/>;
 }

@@ -27,6 +27,29 @@ it("checks bot ownership then preserves the same retry key on push", async () =>
   expect(fetcher).toHaveBeenCalledTimes(2);
   expect(fetcher.mock.calls[1][1].headers["X-Line-Retry-Key"]).toBe("retry");
 });
+
+it("returns LINE's ids for confirmed native staff text without changing the retry key or text", async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ displayName: "test", basicId: "@a", userId: destination })))
+    .mockResolvedValueOnce(Response.json({ sentMessages: [{ id: "644201183141429850" }, { id: "not-an-id" }] }));
+  vi.stubGlobal("fetch", fetcher);
+  expect(await pushMessage("a", "recipient", [{ type: "text", text: "已登記12/13活動" }], "retry", undefined,
+    { format: "native-text" })).toEqual({ success: true, sentMessageIds: ["644201183141429850"] });
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).messages).toEqual([{ type: "text", text: "已登記12/13活動" }]);
+  expect(fetcher.mock.calls[1][1].headers["X-Line-Retry-Key"]).toBe("retry");
+});
+it("returns LINE's ids for system flex notices too, and still succeeds when the body has none", async () => {
+  const fetcher = vi.fn()
+    .mockResolvedValueOnce(new Response(JSON.stringify({ displayName: "test", basicId: "@a", userId: destination })))
+    .mockResolvedValueOnce(Response.json({ sentMessages: [{ id: "644201183141429851" }] }))
+    .mockResolvedValueOnce(new Response(JSON.stringify({ displayName: "test", basicId: "@a", userId: destination })))
+    .mockResolvedValueOnce(new Response("not json"));
+  vi.stubGlobal("fetch", fetcher);
+  expect(await pushMessage("a", "recipient", [{ type: "text", text: "方案剩最後 1 堂" }], "retry"))
+    .toEqual({ success: true, sentMessageIds: ["644201183141429851"] });
+  expect(JSON.parse(fetcher.mock.calls[1][1].body).messages[0].type).toBe("flex");
+  expect(await pushMessage("a", "recipient", [{ type: "text", text: "方案剩最後 1 堂" }], "retry2")).toEqual({ success: true });
+});
 it("does not contact LINE at all while preview sending is disabled", async () => {
   m.blocked.mockReturnValue(true); const fetcher = vi.fn(); vi.stubGlobal("fetch", fetcher);
   expect(await pushMessage("a", "recipient", [{ type: "text", text: "test" }])).toMatchObject({ success: false, errorType: "preview_blocked" });

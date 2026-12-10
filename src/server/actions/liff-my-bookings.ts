@@ -27,34 +27,8 @@ import { readFetchLiffBookings } from "@/server/queries/liff-my-bookings";
 import { requireSession } from "@/lib/session";
 import { getCanonicalCustomerIdForSession } from "@/lib/customer-identity";
 
-/** LIFF「我的預約」單筆 row 顯示用 payload — 刻意精簡。 */
-export interface LiffBookingRow {
-  id: string;
-  /** "YYYY-MM-DD"（Date → string 在 server 邊界序列化）*/
-  bookingDate: string;
-  /** "HH:mm" */
-  slotTime: string;
-  /** BookingStatus 原值；client 端 STATUS_LABEL 翻譯 */
-  bookingStatus: string;
-  /** BookingType 原值；client 端 mapping 翻譯（isMakeup 優先）*/
-  bookingType: string;
-  isMakeup: boolean;
-  /** 預約人數；首頁方案摘要以所有未來預約人數加總。 */
-  people: number;
-  /** SPA-only display fields. Legacy rows intentionally omit them. */
-  endTime?: string;
-  serviceName?: string;
-  staffName?: string;
-  locationName?: string;
-}
-
-export type FetchLiffBookingsResult =
-  | { status: "ok"; upcoming: LiffBookingRow[]; history: LiffBookingRow[] }
-  | { status: "no_customer" }
-  | { status: "service_unavailable" };
-
-// 註：`splitLiffBookings` pure helper 在 `src/lib/liff/my-bookings.ts`。
-// "use server" 檔不能 export 非 async function（Next build 會 fail），故拆出去。
+import type { FetchLiffBookingsResult } from "@/server/queries/liff-my-bookings";
+export type { FetchLiffBookingsResult, LiffBookingRow } from "@/server/queries/liff-my-bookings";
 
 export async function fetchLiffBookings(): Promise<FetchLiffBookingsResult> {
   // ── 1. Require CUSTOMER session ────────────────────

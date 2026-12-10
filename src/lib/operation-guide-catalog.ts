@@ -1308,12 +1308,12 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "顧客與店長是不同收件對象；開啟前先核對。店長通知不提供卡片預覽，切換開關也不發 LINE；不要為測試通知建立真實預約或收款，實際結果以發送紀錄核對。",
   "success": "各分頁的設定符合預期。",
-  "keywords": "LINE 通知 開關 提醒 設定側邊面板 顧客提醒 店長通知 通知收件人 個別開關 工單待取件 發送紀錄 提醒類型 預約前 體驗後 方案使用 通知分類 設定提醒 收合 精簡列 Email 額度 Flex 需求下一步 期限內使用 健康隱私 營業日",
+  "keywords": "LINE 通知 開關 提醒 設定側邊面板 顧客提醒 店長通知 通知收件人 個別開關 工單待取件 發送紀錄 提醒類型 預約前 體驗後 方案使用 通知分類 設定提醒 收合 精簡列 Email 額度 Flex 需求下一步 期限內使用 健康隱私 營業日 待關懷人數 功能建議 每週關懷成果",
   "details": [
     planActivationGuideDetail,
     "舊版文字模板與手動測試工具由總部維護，門市後台不提供入口；既有規則與發送照常。進階區只顯示 LINE 連線與用量。美業「本店 LINE 通知」是顧客、店長與技師通知的共用開關，說明直接寫在該列。",
     "編輯列收合時會保留草稿；切換分頁或關閉面板前，請先儲存需要保留的內容。正在儲存時，切換或關閉會先阻擋。一般表單依序送出；店長通知的不同個別開關各自儲存，只鎖定正在處理的同一項。若失敗會保留未送出的畫面值並顯示錯誤，不要把畫面切換當成成功。顯示摘要不等於已送出任何通知。",
-    "蒸足的店長通知涵蓋 11 種事件：當日新預約、新體驗預約、VIP 續購需求、LINE 自動回覆新名單、要求真人客服、顧客需求（AI 轉達）、真人客服催辦、待確認付款、服務未完成、每日待辦摘要、AI 數位店長日報。實際發送依門市業務事件與收件人偏好。「AI 數位店長日報」只在已啟用 AI 數位管家的門市出現，預設關閉，已綁定 LINE 的收件人直接開啟即可，不需另外確認；日報內容依「開啟者」本人的後台權限，每次發送前重新核對，開啟者停用或權限調整後跟著變更。含營收時開關旁會顯示「包含營收」，開關說明也會註明依誰的權限。同時開啟「每日待辦摘要」與日報的收件人，每天只收到一份日報，待辦事項併入「優先待辦」；只開每日待辦的收件人與未啟用 AI 數位管家的門市照舊收到每日待辦。日報依序呈現昨日營運（依門市營業設定標示公休日，公休且無營運紀錄時顯示「公休日・未營業」，不以 NT$0 代替）、今日預約與可預約時段及剩餘名額、優先待辦（每筆列出顧客姓名、完整需求與下一步，依等待時間與急迫性排序；下一步依 AI 記錄的顧客需求，例如展延、預約或改期），方案即將到期或 AI 有實際成果時才另列顧客關懷（分列未使用、已預約與未安排堂數；已預約不等於已使用；未安排堂數多於到期前營業日或無法確認時，改提醒確認能否於期限內使用，不建議展延）與 AI 工作成果；顧客需求涉及身體或健康狀況時，LINE 只提示需求類別（例如「方案展延」）或「身體狀況相關需求」，內容請至後台查看，電話、帳號與身分證號一律隱藏；資料讀取失敗時顯示「暫時無法取得」，不以 0 取代。有待辦才出現「查看待辦」，直接開啟門市提醒的顧客需求清單；結案不會通知顧客，也不改動付款、方案或預約。",
+    "蒸足的店長通知涵蓋 11 種事件：當日新預約、新體驗預約、VIP 續購需求、LINE 自動回覆新名單、要求真人客服、顧客需求（AI 轉達）、真人客服催辦、待確認付款、服務未完成、每日待辦摘要、AI 數位店長日報。實際發送依門市業務事件與收件人偏好。「AI 數位店長日報」只在已啟用 AI 數位管家的門市出現，預設關閉，已綁定 LINE 的收件人直接開啟即可，不需另外確認；日報內容依「開啟者」本人的後台權限，每次發送前重新核對，開啟者停用或權限調整後跟著變更。含營收時開關旁會顯示「包含營收」，開關說明也會註明依誰的權限。同時開啟「每日待辦摘要」與日報的收件人，每天只收到一份日報，待辦事項併入「優先待辦」；只開每日待辦的收件人與未啟用 AI 數位管家的門市照舊收到每日待辦。日報依序呈現昨日營運（依門市營業設定標示公休日，公休且無營運紀錄時顯示「公休日・未營業」，不以 NT$0 代替）、今日預約與可預約時段及剩餘名額、優先待辦（每筆列出顧客姓名、完整需求與下一步，依等待時間與急迫性排序；下一步依 AI 記錄的顧客需求，例如展延、預約或改期），有待關懷顧客、方案即將到期或 AI 有實際成果時才另列顧客關懷（待關懷人數與「顧客經營」同一判斷，每位顧客只算一次，已預約、已記錄且下次追蹤日未到者不列入，近 7 天已收到對應自動通知者另外註明；最多附一項既有功能建議，例如尚未記錄關懷結果或尚未設定體驗後關懷，同類建議至少間隔 7 天，不會自動開啟功能；分列未使用、已預約與未安排堂數；已預約不等於已使用；未安排堂數多於到期前營業日或無法確認時，改提醒確認能否於期限內使用，不建議展延）與 AI 工作成果；顧客需求涉及身體或健康狀況時，LINE 只提示需求類別（例如「方案展延」）或「身體狀況相關需求」，內容請至後台查看，電話、帳號與身分證號一律隱藏；資料讀取失敗時顯示「暫時無法取得」，不以 0 取代。有待辦才出現「查看待辦」，直接開啟門市提醒的顧客需求清單；結案不會通知顧客，也不改動付款、方案或預約。",
     "事件數不等於個別開關數；真人客服催辦與 AI 數位管家轉達的顧客需求（活動報名、特殊需求、退費或客訴等）共用「真人客服與顧客需求」開關，不另設開關。運動／音樂店長通知沿既有事件，另依AI資格提供日報，入口與差異見 C123。",
     "店長通知列不提供卡片預覽；實際 LINE 排版、門市及按鈕目的地須在 LINE 核對，送達以發送紀錄為準。",
     "店長通知的進階區另有 LINE 額度 Email 通知；它寄給本店啟用中老闆的登入信箱，與下方店長 LINE 綁定及個別提醒開關不同，操作見 F13。",
@@ -1335,7 +1335,8 @@ export const additionalGuides: OperationGuide[] = [
     "src/app/(dashboard)/dashboard/reminders/line-quota-email-setting.tsx",
     "src/app/(dashboard)/dashboard/reminders/reminder-panel-reader.tsx",
     "src/lib/line-delivery-pause.ts",
-    "src/server/services/store-manager-report.ts"
+    "src/server/services/store-manager-report.ts",
+    "src/server/services/store-manager-report-guides.ts"
   ],
   "verification": "source-reviewed",
   "kind": "howto",
@@ -1389,7 +1390,7 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "沒有紀錄與發送失敗不是同一件事；不要直接重複發送。發送紀錄顯示成功，不代表本人已在 LINE 看見或點過連結。",
   "success": "",
-  "keywords": "收不到 漏發 失敗 紀錄 體驗預約 通知尚未完成 LINE 額度 Email 80% 95% 用完 每日失敗摘要 共用LINE 分店LINE 通知已連結 店長 Flex 文字 重試 保存卡片 收件人偏好 登入前持續有效 撤銷登入授權 會員登入待確認 確認通知連結 允許重新登入 LINE 通知設定完成 簡短回覆 Provider切換 自動銜接 會員登入待核對 不重複通知 主批 備援 重複發送 批次失敗 排程健康",
+  "keywords": "收不到 漏發 失敗 紀錄 體驗預約 通知尚未完成 LINE 額度 Email 80% 95% 用完 每日失敗摘要 共用LINE 分店LINE 通知已連結 店長 Flex 文字 重試 保存卡片 收件人偏好 登入前持續有效 撤銷登入授權 會員登入待確認 確認通知連結 允許重新登入 LINE 通知設定完成 簡短回覆 Provider切換 自動銜接 會員登入待核對 不重複通知 主批 備援 重複發送 批次失敗 排程健康 體驗完成標記 唯讀診斷 不補發 發送未知",
   "details": [
     "店長自動通知沿既有店務事件使用 Flex 卡片；系統重試沿用該次已保存的卡片內容。舊紀錄若沒有保存卡片，仍以原文字重試，所以舊通知顯示文字不一定是異常。",
     "上述卡片範圍是當日新預約、新體驗預約、VIP 續購需求、LINE 自動回覆新名單、真人客服要求與催辦、待確認付款、服務未完成／出席待處理及每日待辦。週報、LINE 綁定回覆與顧客手動訊息不在此範圍；原觸發規則不因卡片樣式改變。",
@@ -1414,7 +1415,9 @@ export const additionalGuides: OperationGuide[] = [
     "「LINE 通知」的已連結、未連結、已封鎖及待核對只描述本店通知證據；待核對不等於登入異常。已連結仍須核對通道與通知設定，不代表已加好友或送達；家長集中查看也不會讓每個孩子自動連結通知。",
     "顧客需求沿用「真人客服與顧客需求」偏好與原收件人，沒有另一個開關；通知成功只代表發送結果，需求是否完成另在數位店長核對。AI完成店務沿既有異動通知，不重複推播額外AI卡片。",
     "切換至本店LINE Provider後，系統能證明是原已驗證會員時，會銜接原會員與權益，不要求重綁、人工核對或另建顧客；電話或可轉傳連結仍不單獨作身分證據。無法證明或有衝突才進「會員登入待核對」，與AI顧客需求分開、不計日報需求。重複申請沿同店同顧客提醒更新，不重複通知；人員允許登入或會員完成登入後自動結案，但若仍有其他未核對申請則保留。未核對申請與通知連結各沿原期限，不用反覆解除綁定。",
-    "預約提醒的主批與備援共用同一次發送的防重紀錄；看到已被其他批次處理時，不要手動重送或另建預約測試。排程健康與個別訊息是否送達仍分開；課程門市整批失敗或備援仍執行時，不把排程已開始當恢復正常，交由支援核對批次與發送紀錄。原提醒時間與收件偏好不因防重修正而改變。"
+    "預約提醒的主批與備援共用同一次發送的防重紀錄；看到已被其他批次處理時，不要手動重送或另建預約測試。排程健康與個別訊息是否送達仍分開；課程門市整批失敗或備援仍執行時，不把排程已開始當恢復正常，交由支援核對批次與發送紀錄。原提醒時間與收件偏好不因防重修正而改變。",
+    "體驗已收款並完成服務會沿原完成流程記錄體驗關懷起點；收款中、尚未完成或沒有完成標記不能推定已進排程。只對符合啟用時間與規則的新體驗處理，不回填／補發歷史。維運新增唯讀批次診斷，門市不用新增入口或手動重送；備援未合併的#1737不當現行能力。",
+    "看不到通知時分清尚未到時間、依規則略過、缺完成標記、發送失敗與結果未知；停收、已購買／預約或錯過時段不補發不等於故障。可保留門市、時間與錯誤供支援核對，不以測試收款或建立預約驗證。"
   ],
   "modules": [
     "steamfoot",
@@ -1443,7 +1446,10 @@ export const additionalGuides: OperationGuide[] = [
     "src/server/services/store-provider-login-link.ts",
     "src/server/services/liff-login-review-reminder.ts",
     "src/server/reminder-engine.ts",
-    "src/server/reminder-cron-health.ts"
+    "src/server/reminder-cron-health.ts",
+    "src/server/trial-care-effectiveness.ts",
+    "src/server/services/paid-booking-completion.ts",
+    "scripts/diagnose-reminder-run.mjs"
   ],
   "verification": "source-reviewed",
   "kind": "troubleshooting",
@@ -1572,40 +1578,46 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "不會一起停。停止體驗關懷只影響該流程，預約提醒仍依自己的設定處理。"
   },
   {
-    "id": "F10",
-    "category": "customers",
-    "title": "如何處理待關懷、已安排與已處理的顧客？",
-    "summary": "顧客經營依生日、體驗未轉換、久未回店及額度條件整理名單；可記錄結果、下次追蹤或直接開啟預約。",
-    "path": "顧客經營",
-    "steps": [
-      "打開顧客經營，切換待關懷、已安排／已預約或已處理，核對關懷原因與近期紀錄。",
-      "實際聯絡後記錄結果；需要稍後追蹤時設定下次日期，不要把手動聯繫結果當成已建立預約。",
-      "需要安排服務時從同頁開啟本模組預約，完成後重新載入核對狀態。"
-    ],
-    "important": "名單是經營參考，不代表已自動完成聯絡。",
-    "success": "",
-    "keywords": "留存 久未到店 續約 回訪 生日祝福 體驗未轉換 下次追蹤 已安排 已預約 同頁預約",
-    "details": [
-      "生日依年度、關懷原因分開記錄；舊的一般聯繫紀錄不會自動視為今年生日已處理。",
-      "有未來預約時顯示已預約；取消後重新依條件與追蹤日期判斷，實際完成回店後原條件會重新計算。",
-      "蒸足與課程使用各自的預約、方案與權限規則；記錄祝福本身不會發送 LINE。"
-    ],
-    "modules": [
-      "steamfoot",
-      "spa",
-      "course"
-    ],
-    "permission": "customer.read",
-    "feature": "customer_care",
-    "sources": [
-      "src/app/(dashboard)/dashboard/growth/_components/care-workspace.tsx",
-      "src/server/queries/customer-care-activity.ts",
-      "src/server/actions/customer-care-booking.ts"
-    ],
-    "verification": "source-reviewed",
-    "kind": "howto",
-    "answer": "先依狀態與原因核對顧客，再記錄實際聯繫、設定下次追蹤或用同頁預約；只有真正建立的預約才會顯示已預約。"
-  },
+  "id": "F10",
+  "category": "customers",
+  "title": "如何處理待關懷、已安排與已處理的顧客？",
+  "summary": "顧客經營依生日、體驗未轉換、久未回店及額度條件整理名單；可記錄結果、下次追蹤或直接開啟預約。",
+  "path": "顧客經營",
+  "steps": [
+    "打開顧客經營，切換「待關懷」或「已處理／已安排」，核對原因、近期紀錄及已發送通知。",
+    "實際聯絡後記錄結果；需要稍後追蹤時設定下次日期，不要把手動聯繫結果當成已建立預約。",
+    "需要安排服務時從同頁開啟本模組預約，完成後重新載入核對狀態。"
+  ],
+  "important": "名單是經營參考，不代表已自動完成聯絡。",
+  "success": "",
+  "keywords": "留存 久未到店 續約 回訪 生日祝福 體驗未轉換 下次追蹤 已安排 已預約 同頁預約 取消後未再預約 自動通知 已處理已安排 另符合 停收",
+  "details": [
+    "生日依年度、關懷原因分開記錄；舊的一般聯繫紀錄不會自動視為今年生日已處理。",
+    "有未來預約時顯示已預約；取消後重新依條件與追蹤日期判斷，實際完成回店後原條件會重新計算。",
+    "蒸足與課程使用各自的預約、方案與權限規則；記錄祝福本身不會發送 LINE。",
+    "畫面分「待關懷」與「已處理／已安排」，同一顧客每個分頁只列一次，其他符合原因會標「另符合」。非生日的關懷結果需設定明天起的下次追蹤日期，到期再提醒；同列的非生日原因一併記錄，生日祝福仍獨立。儲存失敗保留輸入，取消不儲存。",
+    "蒸足新增「取消後未再預約」：原預約日在最近60天、至少已過7天，最近取消後沒有其他有效預約；首次體驗且從未到店，或會員目前沒有有效剩餘方案才列入。仍有有效方案者沿原久未回店條件；取消來源只看紀錄，未記錄不猜原因，不因名單自動聯繫。",
+    "各列可查看近30天已發送的自動通知、顧客回應及停收類型，展開關懷可看完整通知摘要。已發送不等於已讀、已回覆或人工關懷完成，不改變原追蹤狀態。"
+  ],
+  "modules": [
+    "steamfoot",
+    "spa",
+    "course"
+  ],
+  "permission": "customer.read",
+  "feature": "customer_care",
+  "sources": [
+    "src/app/(dashboard)/dashboard/growth/_components/care-workspace.tsx",
+    "src/server/queries/customer-care-activity.ts",
+    "src/server/actions/customer-care-booking.ts",
+    "src/server/queries/customer-care-cancelled.ts",
+    "src/lib/customer-care-lifecycle.ts",
+    "src/app/(dashboard)/dashboard/growth/_components/care-row-actions.tsx"
+  ],
+  "verification": "source-reviewed",
+  "kind": "howto",
+  "answer": "先依狀態與原因核對顧客，再記錄實際聯繫、設定下次追蹤或用同頁預約；只有真正建立的預約才會顯示已預約。"
+},
   {
     "id": "G01",
     "category": "staff",
@@ -1736,11 +1748,14 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "營業額是退款後、支出前；收支結餘再扣已記錄支出，仍不是含商品成本與應付帳款的會計淨利。",
   "success": "",
-  "keywords": "今日 本月 自訂期間 起始日期 結束日期 查詢 較前期 去年同期 月報 營收 客流 開卡 來源 回流 報表 營業額 收支結餘 近六個月 自動更新 完整日期區間",
+  "keywords": "今日 本月 自訂期間 起始日期 結束日期 查詢 較前期 去年同期 月報 營收 客流 開卡 來源 回流 報表 營業額 收支結餘 近六個月 自動更新 完整日期區間 關懷後成果 30天 觀察中 自行預約 店長代約 確認收款續購 對照樣本",
   "details": [
     "日期範圍包含起始日與結束日；結束日不可早於起始日。若期間涵蓋今天之後，當期只統計到台灣今天，並用相同進度比較前期及去年同期。",
     "營收結構摘要依上方日期篩選；近六個月圖固定從本月往前六個月，本月只統計至今天，不跟著摘要區間縮短。零售依記帳時選擇的分類計算；提款不算支出，待確認收款不算已收營業額。",
-    "本頁讀取蒸足資料；課程店會轉到課程分析，不共用此頁統計口徑。"
+    "本頁讀取蒸足資料；課程店會轉到課程分析，不共用此頁統計口徑。",
+    "蒸足營運分析在顧客回流後新增「關懷後成果」，沿上方期間，需可查看全店顧客且顧客經營已開通；只看指派顧客的人員不顯示全店人數，目前不套用課程／美業。",
+    "依期間內第一次關懷起算30天，列已滿30天與觀察中人數；自動通知只算已送達，人工取關懷紀錄，AI服務承接取已對到顧客的需求。每位顧客合計一次，後續關懷不重複計；自行預約包含顧客透過AI預約，另列店長代約、實際回店與確認收款續購，已拆組者依本人完成紀錄。",
+    "未滿30天顯示觀察中；樣本不足20位不顯示百分比，對照樣本不足或原到店頻率差異太大時不比較。比較只供參考，不表示關懷造成成果；沒有紀錄與暫時無法取得分開。"
   ],
   "modules": [
     "steamfoot"
@@ -1751,7 +1766,10 @@ export const additionalGuides: OperationGuide[] = [
     "src/app/(dashboard)/dashboard/reports/page.tsx",
     "src/components/report-date-range.tsx",
     "src/lib/date-utils.ts",
-    "src/server/queries/analysis-period.ts"
+    "src/server/queries/analysis-period.ts",
+    "src/app/(dashboard)/dashboard/reports/care-outcome-section.tsx",
+    "src/server/queries/care-outcomes.ts",
+    "src/lib/care-outcomes.ts"
   ],
   "verification": "source-reviewed",
   "kind": "howto",
@@ -2062,10 +2080,12 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "儲存草稿不會影響已發布版本；發布才會影響顧客互動流程。",
   "success": "草稿與正式版狀態能清楚區分。",
-  "keywords": "LINE 自動回覆 流程 草稿 發布 LINE 自動回覆 觸發關鍵字 切換流程 AI重複回覆 LINE OA原生規則",
+  "keywords": "LINE 自動回覆 流程 草稿 發布 LINE 自動回覆 觸發關鍵字 切換流程 AI重複回覆 LINE OA原生規則 固定內容回覆 圖片 連結 5則 2MB",
   "details": [
     "本店已發布流程的觸發關鍵字會先由LINE自動回覆處理；該則訊息不再交AI重複回覆。顧客正在另一流程回答問題時，也可切至匹配關鍵字的已發布流程；目前問題的有效選項仍先當作原流程答案。切換不會刪除已保存的名單、客服案件或預約。",
-    "同一固定規則優先在原LINE自動回覆流程維護，不要再複製到AI門市知識。LINE OA後台原生關鍵字自動回覆是另一套設定，系統無法確認它是否已回覆；原生規則的盤點、移轉及停用須另外核對，不因本次更新就視為已移轉或已避免所有跨系統重複回覆。"
+    "同一固定規則優先在原LINE自動回覆流程維護，不要再複製到AI門市知識。LINE OA後台原生關鍵字自動回覆是另一套設定，系統無法確認它是否已回覆；原生規則的盤點、移轉及停用須另外核對，不因本次更新就視為已移轉或已避免所有跨系統重複回覆。",
+    "原LINE自動回覆可編輯固定內容，依序放1至5則文字／連結或圖片；每則文字最多5000字、圖片小於2MB，只上傳可公開給顧客的素材。先儲存草稿、核對後發布，儲存草稿不改正式版本。圖片提供AI理解，外部影片不會自動讀取。",
+    "已確認送出的固定回覆文字、連結與圖片可作為同店AI後續對話背景；圖片理解仍受既有預算及安全限制，辨識不等於核准價格或付款證明。原生OA後台自動回覆仍須另外盤點，不宣稱API能看見所有原生訊息。"
   ],
   "modules": [
     "steamfoot"
@@ -2077,7 +2097,10 @@ export const additionalGuides: OperationGuide[] = [
     "src/app/(dashboard)/dashboard/digital-butler/leads/page.tsx",
     "src/server/services/digital-butler-runtime.ts",
     "src/lib/line-reply-decision.ts",
-    "src/app/api/line/webhook/route.ts"
+    "src/app/api/line/webhook/route.ts",
+    "src/app/(dashboard)/dashboard/settings/digital-butler/fixed-reply-editor.tsx",
+    "src/lib/digital-butler-reply-content.ts",
+    "src/server/services/digital-butler-reply-context.ts"
   ],
   "verification": "source-reviewed",
   "kind": "howto",
@@ -2096,8 +2119,12 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "名單狀態不代表已完成實際對話，仍需確認聯絡結果。",
   "success": "",
-  "keywords": "轉真人 名單 需求 跟進",
-  "details": [],
+  "keywords": "轉真人 名單 需求 跟進 我來回覆 回覆內容 送出LINE 重試原訊息 交還AI AI回覆中",
+  "details": [
+    "店長LINE通知的「我來回覆」可開啟原回覆頁，需登入同店且具customer.update可寫權限、LINE自動回覆與AI資格，連結須有效；進入可能接手對話，不是純查看。頁面可看近期對話、輸入最多500字並「送出LINE」，這會實際外發，本輪指南驗收不送出。",
+    "人工處理中AI暫停，恢復仍依本店手動／閒置設定及其他處理中需求。確認交還後顯示「AI回覆中」；重新開啟已交還連結不應重新搶回，但案件已被重新接手時仍以目前主導權為準。",
+    "LINE尚未確認或連線中斷時保留原訊息與識別，只用「重試原訊息」查核，不另打一份；草稿或待發訊息未清不能交還AI。看見已送出不表示顧客已讀；OA後台直接人工回覆仍不能由系統完整偵測。"
+  ],
   "modules": [
     "steamfoot"
   ],
@@ -2105,7 +2132,10 @@ export const additionalGuides: OperationGuide[] = [
   "feature": "digital_butler",
   "sources": [
     "src/app/(dashboard)/dashboard/settings/digital-butler/flow-editor.tsx",
-    "src/app/(dashboard)/dashboard/digital-butler/leads/page.tsx"
+    "src/app/(dashboard)/dashboard/digital-butler/leads/page.tsx",
+    "src/server/actions/store-ai-manual-reply.ts",
+    "src/app/(dashboard)/dashboard/digital-butler/reply/reply-composer.tsx",
+    "src/server/services/store-ai-manual-reply.ts"
   ],
   "verification": "source-reviewed",
   "kind": "howto",

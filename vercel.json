@@ -66,6 +66,11 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/line-reply-content-context-20261209": false,
+      "fix/store-ai-quoted-text-20261209": false,
+      "fix/store-ai-reply-status-20261209": false,
+      "codex/store-ai-manual-reply-hold-20261209": false,
+      "codex/store-ai-line-reply-composer-20261209": false,
       "fix/financial-history-recalculation-20261203": false,
       "feat/music-trial-fee-basis-20261130": false,
       "fix/course-trial-basis-fitness-20261130": false,

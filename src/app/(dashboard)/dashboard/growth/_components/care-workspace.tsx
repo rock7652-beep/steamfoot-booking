@@ -1,7 +1,7 @@
 "use client";
 import { createContext, useContext, useState } from "react";
 import { CareSection, type CareItem } from "./care-section";
-import { careDisposition, type CareActivity, type CareReason } from "@/lib/customer-care-lifecycle";
+import { careDisposition, listOncePerCustomer, type CareActivity, type CareReason } from "@/lib/customer-care-lifecycle";
 import { useRetainedState, retainedString } from "@/components/operations/operation-scope";
 
 export type CareSectionData = { reason: CareReason; title: string; description: string; emptyText: string; items: CareItem[] };
@@ -27,11 +27,8 @@ export function CareWorkspace({ sections, history, today, selected }: { sections
       {([['pending', '待關懷', pendingCount], ['handled', '已處理／已安排', handledCount]] as const).map(([value, text, count]) => <button key={value} role="tab" aria-selected={tab === value} type="button" onClick={() => setTab(value)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${tab === value ? "bg-primary-100 text-primary-900" : "text-earth-600 hover:bg-earth-100"}`}>{text} <span className="ml-1 tabular-nums">{count} 位</span></button>)}
     </div>
     <div className="space-y-3">
-      {visible.map(section => {
-        const items = section.items.filter(item => item.state === (tab === "handled" ? "handled" : "pending"));
-        if (items.length === 0) return null;
-        return <CareSection key={section.title} {...section} items={items} totalCount={items.length}/>;
-      })}
+      {listOncePerCustomer(visible, tab === "handled" ? "handled" : "pending").map(section => section.items.length === 0 ? null
+        : <CareSection key={section.title} {...section} items={section.items} totalCount={section.items.length}/>)}
       {tab !== "handled" && !visible.some(section => section.items.some(item => item.state === "pending")) && <p className="py-3 text-sm text-earth-500">目前沒有待關懷的顧客。</p>}
       {tab === "handled" && !visible.some(section => section.items.some(item => item.state === "handled")) && history.length === 0 && <p className="py-3 text-sm text-earth-500">目前沒有已處理或已安排的關懷。</p>}
       {tab === "handled" && history.length > 0 && <CareSection title="已解除提醒" description="保留之前的關懷紀錄。" emptyText="" items={history} totalCount={history.length}/>}

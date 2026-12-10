@@ -260,6 +260,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { PrismaClient } from "@prisma/client";
 import { IMAGE_ANNOUNCEMENTS_MIGRATION, IMAGE_ANNOUNCEMENTS_MIGRATION_FILE, IMAGE_ANNOUNCEMENTS_CHECKSUM, runImageAnnouncementsMigration } from "./image-announcements-production-migration.mjs";
+import { REMINDER_DIAGNOSTIC_MIGRATION, REMINDER_DIAGNOSTIC_MIGRATION_FILE, REMINDER_DIAGNOSTIC_CHECKSUM, isReminderDiagnosticDirectConnection, runReminderDiagnosticMigration } from "./reminder-diagnostic-production-migration.mjs";
 import { DIGITAL_MANAGER_REVIEW_TARGET, DIGITAL_MANAGER_REVIEW_FILE, DIGITAL_MANAGER_REVIEW_CHECKSUM, runDigitalManagerProductionCandidate } from "./digital-manager-migration-review.mjs";
 import { requiresCoursePreviewCheck, isIsolatedCourseConnection } from "./course-preview-scope.mjs";
 import { buildAuditPreviewMigrationSql } from "./audit-preview-migrations.mjs";
@@ -424,6 +425,7 @@ export const APPROVED_PRODUCTION_MIGRATION_TARGETS = [
   PAYMENT_SPLIT_RLS_MIGRATION,
   TRANSACTION_CONVERSION_SNAPSHOT_MIGRATION,
   DIGITAL_MANAGER_REVIEW_TARGET,
+  REMINDER_DIAGNOSTIC_MIGRATION,
 ];
 export const MESSENGER_CHECKSUM =
   "6edbd88d9fd2ab9e368b963d21f7d90ef2ed1f8e8c467a29c20f9a3c8d8e1488";
@@ -612,6 +614,7 @@ function assertApprovedMigrationTarget(value) {
     abort("migration_target_rejected");
   }
   const targetFiles = {
+    [REMINDER_DIAGNOSTIC_MIGRATION]: [REMINDER_DIAGNOSTIC_MIGRATION_FILE, REMINDER_DIAGNOSTIC_CHECKSUM],
     [IMAGE_ANNOUNCEMENTS_MIGRATION]: [IMAGE_ANNOUNCEMENTS_MIGRATION_FILE, IMAGE_ANNOUNCEMENTS_CHECKSUM],
     [PAYMENT_SPLIT_MIGRATION]: [PAYMENT_SPLIT_MIGRATION_FILE, PAYMENT_SPLIT_CHECKSUM],
     [HUMAN_SUPPORT_SUMMARY_MIGRATION]: [HUMAN_SUPPORT_SUMMARY_MIGRATION_FILE, HUMAN_SUPPORT_SUMMARY_CHECKSUM],
@@ -1200,6 +1203,10 @@ async function main() {
 
   log("recovery_preflight_started");
   assertProductionConnection();
+  if (target === REMINDER_DIAGNOSTIC_MIGRATION
+    && !isReminderDiagnosticDirectConnection(process.env.DIRECT_URL, EXPECTED_PROJECT_REF)) {
+    abort("reminder_diagnostic_direct_connection_rejected");
+  }
   if (
     migrationChecksum(MESSENGER_MIGRATION_FILE) !== MESSENGER_CHECKSUM ||
     migrationChecksum(PAYMENT_SPLIT_MIGRATION_FILE) !== PAYMENT_SPLIT_CHECKSUM
@@ -1212,6 +1219,15 @@ async function main() {
     datasources: { db: { url: process.env.DIRECT_URL } },
   });
   try {
+    if (target === REMINDER_DIAGNOSTIC_MIGRATION) {
+      try {
+        await runReminderDiagnosticMigration(prisma, runPrisma, log);
+      } catch (error) {
+        if (error instanceof Error && /^reminder_diagnostic_[a-z_]+$/.test(error.message)) abort(error.message);
+        throw error;
+      }
+      return;
+    }
     if (target === DIGITAL_MANAGER_REVIEW_TARGET) {
       try {
         await runDigitalManagerProductionCandidate(prisma, runPrisma, process.env, log);

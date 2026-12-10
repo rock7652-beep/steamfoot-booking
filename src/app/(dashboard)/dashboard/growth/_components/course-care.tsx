@@ -11,6 +11,7 @@ import { getCourseCustomerCare } from "@/server/queries/course-customer-care";
 import { getBirthdayCustomersForMonth } from "@/server/queries/customer-birthday";
 import { type CareItem } from "./care-section";
 import { CareWorkspaceServer } from "./care-workspace-server";
+import { COURSE_CARE_SECTIONS } from "@/server/queries/customer-care-summary";
 
 export async function CourseCare({ dataScope, storeId, month, readOnly, canFollowUp, canBook, segment, staffScope = null }: { dataScope?:string; storeId: string; month: string; readOnly: boolean; canFollowUp: boolean; canBook: boolean; segment?: string; staffScope?: string | null }) {
  const personnelText = await getCoursePersonnelText(storeId);
@@ -35,15 +36,17 @@ export async function CourseCare({ dataScope, storeId, month, readOnly, canFollo
   });
   const birthdayItems: CareItem[] = birthdays.map(customer => ({ ...mode, customerId: customer.customerId, name: customer.customerName, phoneLabel: phone(customer.customerPhone), staffName: customer.assignedStaffName, lastFollowUpText: customer.lastFollowUp ? `最後追蹤：${customer.lastFollowUp.createdByName}・${formatTWTime(customer.lastFollowUp.createdAt)}` : null, reason: `${customer.birthday.getUTCMonth() + 1} 月 ${customer.birthday.getUTCDate()} 日生日`, meta: null, script: "生日快樂！祝您新的一歲平安順心，也期待很快在課堂上見到您。" }));
   const counts = { birthday: birthdayItems.length, inactive: overview.inactive.length, low: overview.low.length, expiring: overview.expiring.length, trial: overview.trial.length };
+  // 分區順序與名稱與 AI 數位店長日報共用（customer-care-summary）。
+  const content: Record<(typeof COURSE_CARE_SECTIONS)[number]["key"], { description: string; emptyText: string; items: CareItem[] }> = {
+    birthday: { description: "本月生日祝福。", emptyText: "本月沒有待祝福顧客。", items: birthdayItems },
+    inactive: { description: "超過 30 天未出席。", emptyText: "目前沒有需要回課關懷的顧客。", items: rows("inactive") },
+    low: { description: "依方案門檻逐卡判斷。", emptyText: "目前沒有低額度提醒。", items: rows("low") },
+    expiring: { description: "每張方案分別計算到期。", emptyText: "目前沒有到期提醒。", items: rows("expiring") },
+    trial: { description: "收款不代表已出席。", emptyText: "目前沒有待關懷體驗顧客。", items: overview.trial.map(c=>({...mode,customerId:c.id,name:c.name,phoneLabel:phone(c.phone),staffName:c.assignedStaff?.displayName??null,lastFollowUpText:c.followUps[0]?`最後追蹤：${c.followUps[0].createdBy.name}・${formatTWTime(c.followUps[0].createdAt)}`:null,reason:"體驗收款後・尚未購買正式方案",meta:`${formatTWTime(c.trial.booking.session.startsAt)} · ${c.trial.booking.status==="ATTENDED"?"已出席":c.trial.booking.status==="NO_SHOW"?"未到":"待出席"}`,script:"您好，想關心您課程體驗的安排與感受，需要協助可以與我們聯絡。"})) },
+  };
   return <PageShell compact>
     <PageHeader compact title="顧客經營" subtitle="今天要關心誰，一頁看懂。" actions={<Link className="inline-flex min-h-11 items-center text-sm" href="/dashboard/courses?view=customers">顧客管理</Link>}/>
     <CareFilters month={month} selected={selected} counts={counts} query={legacy?{dataScope:"legacy"}:{}}/>
-    <CareWorkspaceServer key={dataScope??"operational"} dataScope={dataScope} storeId={storeId} module="course" month={month} staffScope={staffScope} readOnly={readOnly} canFollowUp={canFollowUp} canBook={canBook} selected={selected} sections={[
-      { reason: "birthday", title: "本月生日", description: "本月生日祝福。", emptyText: "本月沒有待祝福顧客。", items: birthdayItems },
-      { reason: "inactive", title: "好久不見", description: "超過 30 天未出席。", emptyText: "目前沒有需要回課關懷的顧客。", items: rows("inactive") },
-      { reason: "low", title: "額度快用完", description: "依方案門檻逐卡判斷。", emptyText: "目前沒有低額度提醒。", items: rows("low") },
-      { reason: "expiring", title: "方案快到期", description: "每張方案分別計算到期。", emptyText: "目前沒有到期提醒。", items: rows("expiring") },
-      { reason: "trial", title: "體驗未購買方案", description: "收款不代表已出席。", emptyText: "目前沒有待關懷體驗顧客。", items: overview.trial.map(c=>({...mode,customerId:c.id,name:c.name,phoneLabel:phone(c.phone),staffName:c.assignedStaff?.displayName??null,lastFollowUpText:c.followUps[0]?`最後追蹤：${c.followUps[0].createdBy.name}・${formatTWTime(c.followUps[0].createdAt)}`:null,reason:"體驗收款後・尚未購買正式方案",meta:`${formatTWTime(c.trial.booking.session.startsAt)} · ${c.trial.booking.status==="ATTENDED"?"已出席":c.trial.booking.status==="NO_SHOW"?"未到":"待出席"}`,script:"您好，想關心您課程體驗的安排與感受，需要協助可以與我們聯絡。"})) },
-    ]}/>
+    <CareWorkspaceServer key={dataScope??"operational"} dataScope={dataScope} storeId={storeId} module="course" month={month} staffScope={staffScope} readOnly={readOnly} canFollowUp={canFollowUp} canBook={canBook} selected={selected} sections={COURSE_CARE_SECTIONS.map(({ key, reason, title }) => ({ reason, title, ...content[key] }))}/>
   </PageShell>;
 }

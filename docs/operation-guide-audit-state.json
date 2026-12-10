@@ -1,20 +1,22 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2026-12-09",
+  "auditDateTaipei": "2026-12-10",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "f1085ddc08c82506271d19969715a51cf677276a",
-  "previousSuccessfulAuditCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
+  "lastInventoriedMainCommit": "2939728847e3169d1c7b2aeced2de61fbb00a004",
+  "previousSuccessfulAuditCommit": "f1085ddc08c82506271d19969715a51cf677276a",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
   "newGuideIds": [],
   "updatedGuideIds": [
-    "AI-STORE01",
-    "REQ01",
-    "RPT01",
+    "F10",
+    "H01",
     "N01",
+    "N02",
     "F04",
-    "F01"
+    "F01",
+    "RPT01",
+    "AI-STORE01"
   ],
   "cumulativeDraftNewGuideIds": [
     "C178",
@@ -164,7 +166,8 @@
     "RPT01",
     "BEAUTY14",
     "C07",
-    "MEM01"
+    "MEM01",
+    "F10"
   ],
   "interactionPendingGuideIds": [
     "I20",
@@ -830,12 +833,29 @@
     1725,
     1723,
     1726,
-    1727
+    1727,
+    1728,
+    1730,
+    1732,
+    1733,
+    1731,
+    1734,
+    1735,
+    1736,
+    1738,
+    1739,
+    1740,
+    1741,
+    1742,
+    1744,
+    1743,
+    1746,
+    1745
   ],
   "interactionStatus": "latest-revisions-await-authenticated-acceptance",
   "allArticlesInteractionVerified": false,
   "allSystemCoverageComplete": false,
-  "continuation": "12/9新增0更新6；239題15類、164題文章差異待驗，原93題證據保留。",
+  "continuation": "12/10新增0更新8；239題15類，164題文章差異待驗，原93題證據保留。",
   "supplementalCourseReview": {
     "baseCommit": "f7ac8433f062c83dd2d756aeecd2e513a33c239e",
     "newGuideIds": [
@@ -869,7 +889,7 @@
   "frontendArticleCount": 0,
   "backendInteractionPendingCount": 164,
   "totalInteractionPendingCount": 164,
-  "reviewedMainCommitCount": 27,
+  "reviewedMainCommitCount": 64,
   "reviewedStandaloneCommits": [
     "df832d7e",
     "f63af716",
@@ -1025,7 +1045,7 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "f1085ddc08c82506271d19969715a51cf677276a",
+    "sourceCommit": "2939728847e3169d1c7b2aeced2de61fbb00a004",
     "status": "pending-preview-login-check",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
@@ -1037,7 +1057,7 @@
       "I20仍需具store_operation_audit的隔離OWNER身分"
     ],
     "nonBlockingFollowups": [
-      "只從指南入口唯讀核對本批6題；需求清單本身可能觸發自動結案，未確認隔離前不讀正式需求；不發日報、不開AI或試聊、不儲存設定。"
+      "只驗8題文章搜尋／全文／返回，不點會自動接手的LINE回覆連結、不發LINE、不讀正式需求清單或儲存設定。"
     ],
     "rolesVerified": [],
     "mergeReadiness": "新草稿不自動合併；PR1307已發布，待驗紀錄保留。"
@@ -1074,7 +1094,7 @@
     "articleCount": 22
   },
   "frontendUpdatedGuideIds": [],
-  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261208.json",
+  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261209.json",
   "backendCatalogFrontendRetirement": {
     "dateTaipei": "2026-10-10",
     "guideIds": [
@@ -1388,22 +1408,31 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "fromCommit": "6c6b28971541ce77e796238bbbfe5b7448295c6b",
-    "toCommit": "f1085ddc08c82506271d19969715a51cf677276a",
-    "commitCount": 27,
-    "fileCount": 68,
+    "fromCommit": "f1085ddc08c82506271d19969715a51cf677276a",
+    "toCommit": "2939728847e3169d1c7b2aeced2de61fbb00a004",
+    "commitCount": 64,
+    "fileCount": 153,
     "pullRequests": [
-      1718,
-      1717,
-      1722,
-      1720,
-      1725,
-      1723,
-      1726,
-      1727
+      1728,
+      1730,
+      1732,
+      1733,
+      1731,
+      1734,
+      1735,
+      1736,
+      1738,
+      1739,
+      1740,
+      1741,
+      1742,
+      1744,
+      1743,
+      1746,
+      1745
     ],
     "scope": "backend-only",
-    "previousSnapshot": "docs/operation-guide-audit-state-20261208.json"
+    "previousSnapshot": "docs/operation-guide-audit-state-20261209.json"
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1648,7 +1677,24 @@
     1725,
     1723,
     1726,
-    1727
+    1727,
+    1728,
+    1730,
+    1732,
+    1733,
+    1731,
+    1734,
+    1735,
+    1736,
+    1738,
+    1739,
+    1740,
+    1741,
+    1742,
+    1744,
+    1743,
+    1746,
+    1745
   ],
   "currentValidation": {
     "status": "local-guide-checks-passed-authenticated-acceptance-pending",
@@ -1660,11 +1706,11 @@
       "passed": 243,
       "failed": 0
     },
-    "eslint": "passed (5 affected TypeScript files)",
-    "whitespace": "passed (own changes; inherited main whitespace retained)",
-    "sourceReferences": "passed (6 updated guides; runtime detail constant retained)",
-    "typecheck": "passed full tsc after local Prisma client regeneration; 8GB heap; no DB operations",
-    "qaFramework": "BLOCKED local preflight ISOLATED_PREREQUISITE_UNAVAILABLE; PostgreSQL tooling absent, runtime NOT_CREATED; not a test PASS"
+    "eslint": "passed (4 affected TypeScript files)",
+    "typecheck": "passed full tsc after local client regeneration; 8GB heap; no DB operations",
+    "sourceReferences": "passed (8 updated guides)",
+    "whitespace": "passed",
+    "qaFramework": "BLOCKED ISOLATED_PREREQUISITE_UNAVAILABLE; runtime NOT_CREATED; not PASS"
   },
   "sourceAddedBackendGuideIds": [],
   "previewPackagingRepair": {
@@ -1684,8 +1730,8 @@
     "latestScope": "exact guide Preview prebuild archives artifacts review images outside ephemeral build root with byte-exact recovery; git sources and public runtime assets preserved"
   },
   "acceptanceReconciliation": {
-    "report": "docs/operation-guide-acceptance-reconciliation-20261209.md",
-    "data": "docs/operation-guide-acceptance-reconciliation-20261209.json",
+    "report": "docs/operation-guide-acceptance-reconciliation-20261210.md",
+    "data": "docs/operation-guide-acceptance-reconciliation-20261210.json",
     "reviewedOriginalPending": 164,
     "currentPending": 164,
     "priorGuideAcceptancePreserved": 93,

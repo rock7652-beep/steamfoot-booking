@@ -91,7 +91,7 @@ beforeAll(async () => {
     CREATE TABLE "Booking" (id TEXT PRIMARY KEY, "storeId" TEXT NOT NULL, "customerId" TEXT NOT NULL, people INT,
       "bookingType" TEXT, "bookingStatus" "BookingStatus", "isMakeup" BOOLEAN DEFAULT false,
       "bookingDate" DATE DEFAULT '2026-10-09', "slotTime" TEXT DEFAULT '13:30', "servicePlanId" TEXT,
-      "customerPlanWalletId" TEXT, "serviceStaffId" TEXT, "attendedPeople" INT, "isCheckedIn" BOOLEAN DEFAULT false, "updatedAt" TIMESTAMP DEFAULT now());
+      "customerPlanWalletId" TEXT, "serviceStaffId" TEXT, "attendedPeople" INT, "isCheckedIn" BOOLEAN DEFAULT false, "updatedAt" TIMESTAMP DEFAULT now(), "trialCareCompletedAt" TIMESTAMP(3));
     CREATE TABLE "Transaction" (id TEXT PRIMARY KEY, "storeId" TEXT NOT NULL, "bookingId" TEXT, "customerId" TEXT,
       "transactionType" TEXT, amount INT, "paymentMethod" TEXT, status TEXT DEFAULT 'SUCCESS', "paymentStatus" TEXT DEFAULT 'SUCCESS', note TEXT, "refundAmount" INT DEFAULT 0, "customerPlanWalletId" TEXT, "refundOfTransactionId" TEXT);
     CREATE TABLE "AuditLog" (id TEXT PRIMARY KEY,"storeId" TEXT,"targetType" TEXT,"targetId" TEXT,action TEXT,"beforeJson" JSONB,"afterJson" JSONB);`);
@@ -572,5 +572,48 @@ describe("voided trial service restoration", () => {
       ('old','a','booking','primary','TRIAL_PURCHASE',998),('valid','a','booking','primary','TRIAL_PURCHASE',998)`);
     await restore("old");
     expect(await booking()).toMatchObject({ bookingStatus: "COMPLETED", attendedPeople: 2 });
+  });
+});
+
+describe("trial care completion marker (shared with staff check-in)", () => {
+  // Fresh = stamped in UTC within the last minute; trial care reads it as a Prisma (UTC) DateTime.
+  const marker = async () => (await db.query<{ marked: boolean; fresh: boolean | null; at: string | null }>(
+    `SELECT "trialCareCompletedAt" IS NOT NULL AS marked, "trialCareCompletedAt"::text AS at,
+      abs(extract(epoch FROM ("trialCareCompletedAt" - (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')))) < 60 AS fresh FROM "Booking"`)).rows[0];
+  it("stamps only when the whole group newly becomes completed", async () => {
+    const [primary, guest] = await init();
+    await collect(primary.id);
+    expect(await marker()).toMatchObject({ marked: false });
+    await db.transaction(tx => linkBookingParticipantCustomer(client(tx), { storeId: "a", participantId: guest.id, customerId: "guest", revision: 1 }));
+    await collect(guest.id, 2);
+    expect(await booking()).toMatchObject({ bookingStatus: "COMPLETED" });
+    expect(await marker()).toMatchObject({ marked: true, fresh: true });
+  });
+  it("does not restamp on retries or later re-synchronisation of a completed booking", async () => {
+    const [primary, guest] = await init();
+    await collect(primary.id);
+    await db.transaction(tx => resolveUnattendedParticipant(client(tx), { storeId: "a", participantId: guest.id, revision: 1, status: "NO_SHOW" }));
+    await db.exec(`UPDATE "Booking" SET "trialCareCompletedAt" = '2026-10-09 05:30:00'`);
+    expect(await collect(primary.id)).toMatchObject({ created: false });
+    expect((await marker()).at).toBe("2026-10-09 05:30:00");
+  });
+  it("never stamps no-show, cancelled or still-pending bookings", async () => {
+    for (const person of await init()) await db.transaction(tx => resolveUnattendedParticipant(client(tx), { storeId: "a", participantId: person.id, revision: 1, status: "NO_SHOW" }));
+    expect(await booking()).toMatchObject({ bookingStatus: "NO_SHOW" });
+    expect(await marker()).toMatchObject({ marked: false });
+  });
+  it("a voided trial leaves the booking uncompleted, and only a real re-completion stamps again", async () => {
+    const [person, guest] = await init();
+    const receipt = await collect(person.id);
+    await db.transaction(tx => resolveUnattendedParticipant(client(tx), { storeId: "a", participantId: guest.id, revision: 1, status: "NO_SHOW" }));
+    await db.exec(`UPDATE "Booking" SET "trialCareCompletedAt" = '2026-10-09 05:30:00'`);
+    await db.transaction(async tx => {
+      await tx.query(`UPDATE "Transaction" SET status='VOIDED' WHERE id=$1`, [receipt.transactionId]);
+      await restoreVoidedPaidService(client(tx), { storeId: "a", bookingId: "booking", transactionId: receipt.transactionId, actorUserId: "owner" });
+    });
+    expect(await booking()).toMatchObject({ bookingStatus: "PENDING" });
+    await collect(person.id, (await init())[0].revision);
+    expect(await booking()).toMatchObject({ bookingStatus: "COMPLETED" });
+    expect(await marker()).toMatchObject({ marked: true, fresh: true });
   });
 });

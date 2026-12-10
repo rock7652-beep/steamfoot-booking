@@ -33,7 +33,7 @@ export function courseMemberOpenSessionWhere(storeId: string, range: { start: Da
  * Bookings a member may see: on their own or shared cards, their trial, or reserved by them. Independent opening
  * rights are visible only to their own learner; shared cards never grant access to another learner's entitlement.
  */
-export function courseMemberBookingAccess(storeId: string, customerId: string, cardIds: string[]): Prisma.CourseBookingWhereInput {
+export function courseMemberBookingAccess(storeId: string, customerId: string, cardIds: string[], options?: { includeCardless?: boolean }): Prisma.CourseBookingWhereInput {
   return {
     OR: [
       {
@@ -42,6 +42,7 @@ export function courseMemberBookingAccess(storeId: string, customerId: string, c
         OR: [
           { cardId: { in: cardIds } },
           { bookingKind: "TRIAL", customerId },
+          ...(options?.includeCardless ? [{ cardId: null, customerId, bookingKind: { in: ["CARD", "UNPAID", "TEACHER_MAKEUP"] } }] : []),
           { reserverCustomerId: customerId },
         ],
       },
