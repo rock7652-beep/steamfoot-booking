@@ -16,6 +16,14 @@ export async function fixedReplyOwnershipSnapshot(storeId: string, customer: str
     takeover: (await latestStoreAiTakeover(database, storeId, senderIdHash))?.eventKey ?? null,
     held: await readHumanSupportHold(database, storeId, senderIdHash, settings.humanHandoff, state?.lastCustomerAt ?? null) };
 }
+/** 自動通知（體驗後關懷、AI 回店關懷）送出前共用：此對話是否由真人處理中。無法確認時視為處理中（不送）。 */
+export async function conversationHeldByPerson(storeId: string, lineUserId: string): Promise<boolean> {
+  try {
+    return (await fixedReplyOwnershipSnapshot(storeId, lineUserId)).held;
+  } catch {
+    return true;
+  }
+}
 export async function dispatchFixedReplyIfOwned(storeId: string, snapshot: Awaited<ReturnType<typeof fixedReplyOwnershipSnapshot>>, send: () => Promise<void>, flow: { id: string; versionId: string }, database = prisma) {
   await requireDigitalButlerConversationActivation(storeId);
   const dispatch = await database.$transaction(async (tx) => {

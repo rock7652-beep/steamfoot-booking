@@ -6,7 +6,8 @@ import { NotificationSwitch } from "@/components/admin/notification-switch";
 /**
  * 會員專區「關懷訊息」開關（LINE「我的」與網頁「我的資料」共用）。
  * 單一開關即時儲存（UI／Settings Framework 第 9 節）：伺服器確認後才改變顯示，處理中不可再按，失敗維持原狀並提示。
- * 只有顧客本人能開或關；沒有本人同意時是關閉（綁定 LINE 不等於同意）。預約與交易通知不受影響。
+ * 同一個開關管理體驗後關懷與 AI 回店關懷：沒有拒收時為開啟；關閉＝兩者都停收；開啟＝本人恢復並同意。
+ * 只有顧客本人能開或關；顯示開啟不代表已同意 AI 回店關懷（本人打開時才記錄）。預約與交易通知不受影響。
  */
 export function CareMessageSwitch({ initialOn }: { initialOn: boolean }) {
   const [on, setOn] = useState(initialOn);

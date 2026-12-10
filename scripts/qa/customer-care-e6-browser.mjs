@@ -114,16 +114,19 @@ try {
     await settings.getByText(/天氣轉涼了/).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "on overflow");
     await page.screenshot({ path: path.join(out, `care-e6-on-${width}.png`), fullPage: true });
-    // LINE「我的」（與正式頁同一個元件）：單一「關懷訊息」開關，沒有本人同意時是關閉；即時儲存，沒有確認／取消／儲存按鈕。
+    // 總部未開通顧客經營或 LINE 通知（HQ 三態 LOCKED）：開關不可操作，明示不會發送。
+    await page.goto(origin + "/?locked=1&on=1");
+    await settings.locator("summary", { hasText: "回店關懷" }).getByText("未開通", { exact: true }).waitFor();
+    await settings.locator("summary", { hasText: "回店關懷" }).click();
+    await settings.getByText("總部尚未開通顧客經營或 LINE 通知：不會發送").waitFor();
+    assert.equal(await page.getByRole("switch", { name: "AI 自動關懷開關" }).isDisabled(), true, "locked switch disabled");
+    // LINE「我的」（與正式頁同一個元件）：單一「關懷訊息」開關（體驗後關懷＋AI 回店關懷），沒有拒收時為開啟；即時儲存，沒有確認／取消／儲存按鈕。
     await page.goto(origin + "/?view=member");
     const careSwitch = page.getByRole("switch", { name: "關懷訊息" });
     await careSwitch.waitFor();
     await page.getByText("接收門市的貼心關懷").waitFor();
-    assert.equal(await careSwitch.isChecked(), false, "no consent = off");
+    assert.equal(await careSwitch.isChecked(), true, "no refusal = on");
     assert.equal(await page.getByRole("region", { name: "關懷訊息" }).getByRole("button").count(), 0, "no confirm/cancel/save buttons");
-    await careSwitch.click();
-    await page.waitForFunction(() => globalThis.__qaConsent === true);
-    assert.equal(await careSwitch.isChecked(), true, "turn on");
     await careSwitch.click();
     await page.waitForFunction(() => globalThis.__qaConsent === false);
     assert.equal(await careSwitch.isChecked(), false, "turn off");
@@ -140,9 +143,9 @@ try {
     assert.ok(box.height <= 140, `compact row ${box.height}`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "member overflow");
     await page.screenshot({ path: path.join(out, `care-e6-member-${width}.png`), fullPage: true });
-    // 已開啟：重新整理顯示開啟。
-    await page.goto(origin + "/?view=member&consent=yes");
-    assert.equal(await page.getByRole("switch", { name: "關懷訊息" }).isChecked(), true);
+    // 先前已拒收：重新整理顯示關閉。
+    await page.goto(origin + "/?view=member&consent=off");
+    assert.equal(await page.getByRole("switch", { name: "關懷訊息" }).isChecked(), false);
     // 門市未開放且未開啟：不顯示開關，其他資料照常。
     await page.goto(origin + "/?view=member&consent=hidden");
     await page.getByText("合成會員").waitFor();

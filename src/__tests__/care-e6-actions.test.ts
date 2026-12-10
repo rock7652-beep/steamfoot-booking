@@ -15,6 +15,7 @@ const m = vi.hoisted(() => ({
   upserts: [] as unknown[],
   writeError: null as null | Error,
   industry: "STEAMFOOT",
+  lockedFeatures: [] as string[],
 }));
 
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
@@ -29,7 +30,7 @@ vi.mock("@/lib/permissions", () => ({
   requireWritablePermission: async () => { if (m.writeError) throw m.writeError; return { id: "u-owner", role: "OWNER", storeId: "s1" }; },
 }));
 vi.mock("@/lib/store", () => ({ resolveWriteStoreId: async () => "s1" }));
-vi.mock("@/lib/feature-gate", () => ({ requireStoreFeature: async () => undefined }));
+vi.mock("@/lib/feature-gate", () => ({ requireStoreFeature: async (_storeId: string, key: string) => { if (m.lockedFeatures.includes(key)) throw Object.assign(new Error("此功能尚未開通，請聯絡總部加購或升級方案"), { code: "FORBIDDEN" }); } }));
 vi.mock("@/lib/db", () => {
   const setting = {
     findMany: async () => m.rows.map(r => ({ ...r })),
@@ -60,6 +61,7 @@ beforeEach(() => {
   m.upserts = [];
   m.writeError = null;
   m.industry = "STEAMFOOT";
+  m.lockedFeatures = [];
 });
 
 describe("會員本人同意／取消同意", () => {
@@ -80,9 +82,9 @@ describe("會員本人同意／取消同意", () => {
     expect(m.setConsent).toHaveBeenCalledWith("s1", "c1", false);
   });
 
-  it("先前已停收（體驗關懷不再接收）：開啟不生效，回覆原狀", async () => {
+  it("合併前的舊會員資料已停收：開啟不生效，回覆原狀", async () => {
     m.setConsent.mockResolvedValueOnce({ on: false, blocked: true });
-    expect(await setMyCareConsentAction({ consent: true })).toEqual({ success: false, error: "您先前已選擇停止接收本店關懷，如需恢復請聯絡門市" });
+    expect(await setMyCareConsentAction({ consent: true })).toEqual({ success: false, error: "您先前的會員資料中已停止接收本店關懷，如需恢復請聯絡門市" });
   });
 
   it("寫入失敗：回覆失敗，畫面維持原狀", async () => {
@@ -135,6 +137,13 @@ describe("AI 自動關懷開關（即時儲存）", () => {
 
   it("店別不符（已切換店家）：失敗且不寫入", async () => {
     const result = await saveCareAutomationSwitch({ storeId: "s2", on: true });
+    expect(result.success).toBe(false);
+    expect(m.upserts).toHaveLength(0);
+  });
+
+  it("總部未開通顧客經營：與發送條件一致，不可設定、不寫入", async () => {
+    m.lockedFeatures = ["customer_care"];
+    const result = await saveCareAutomationSwitch({ storeId: "s1", on: true });
     expect(result.success).toBe(false);
     expect(m.upserts).toHaveLength(0);
   });

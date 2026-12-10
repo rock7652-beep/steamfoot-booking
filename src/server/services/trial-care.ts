@@ -128,6 +128,8 @@ export async function runTrialCare(now = new Date()) {
             const usage = await prisma.messageLog.count({ where: { storeId: key.storeId, status: "SENT", sentAt: { gte: month.start, lte: month.end } } });
             if (!checkReminderSendLimit(setting.store, usage).allowed) reason ??= "本月通知額度已用完";
             if (!reason && (await probeStoreLineRecipient(key.storeId, state.customer.lineUserId!)).status !== "COMPATIBLE") reason = "本店 LINE 綁定尚未確認或無法傳送";
+            // 與 AI 回店關懷共用人工接手判斷：店員正在對話時不插入推播。
+            if (!reason && await (await import("./digital-butler-fixed-reply-ownership")).conversationHeldByPerson(key.storeId, state.customer.lineUserId!)) reason = "真人客服處理中";
             if (reason) {
               await prisma.trialCareLog.update({ where: { id: log.id }, data: { status: "SKIPPED", reason } });
               result.skipped++;

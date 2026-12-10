@@ -9,7 +9,7 @@ vi.mock("@/lib/session", () => ({ getCurrentUser: async () => ({ role: "OWNER", 
 vi.mock("@/lib/permissions", () => ({ checkPermission: async () => true, requirePermission: m.auth }));
 vi.mock("@/lib/store", () => ({ getActiveStoreForRead: m.scope }));
 vi.mock("@/lib/store-plan", () => ({ getCurrentStorePlan: async () => "BASIC" }));
-vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: m.feature, isStoreFeatureEnabledForRead: m.feature }));
+vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: m.feature, isStoreFeatureEnabledForRead: m.feature, getStoreFeaturePresentation: async () => "ENABLED" }));
 vi.mock("@/lib/runtime-env", () => ({ isPreviewExternalIntegrationBlocked: () => true }));
 vi.mock("@/lib/db", () => ({ prisma: { trialCareSetting: { findUnique: async () => null }, trialCareLog: { findMany: async () => [] }, careAutomationSetting: { findMany: async () => [] }, careAutomationLog: { findMany: async () => [], findFirst: async () => null, count: async () => 0 }, trialCarePreference: { findMany: async () => [] }, store: { findUniqueOrThrow: async () => ({ name: "店家", shopConfig: null }) } } }));
 vi.mock("next/navigation", () => ({ redirect: () => { throw Error("REDIRECT"); }, useRouter:()=>({push:vi.fn(),refresh:vi.fn()}) }));
