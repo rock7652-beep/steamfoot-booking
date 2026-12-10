@@ -2,7 +2,6 @@
 import { ReminderSettingRow } from "@/components/admin/reminder-settings-list";
 import { useSettingsPanelGuard } from "@/components/admin/settings-panel-context";
 import { useRef, useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
   CARE_AUTO_TRACK_DAYS,
   CARE_AUTOMATION_DAILY_STORE_CAP,
@@ -30,7 +29,8 @@ function Switch({ checked, busy, disabled, onChange }: { checked: boolean; busy:
 
 /**
  * 提醒管理 → 顧客通知 → AI 自動關懷：只有一個開關（2026-12-10 使用者核准）。
- * 開關即時儲存（不需另按儲存）：伺服器確認後才顯示新狀態，失敗維持原狀並顯示錯誤。切換不會觸發發送，
+ * 開關即時儲存（不需另按儲存）：伺服器確認後才顯示新狀態，失敗維持原狀並顯示錯誤。只更新這個開關，
+ * 不重新讀取整頁（不呼叫 router.refresh）。切換不會觸發發送，
  * 發送仍由既有排程依安全規則處理，且每次送出前重新確認最新開關。
  */
 export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: { storeId: string; storeName: string; panel: CareAutomationPanel; readOnly?: boolean }) {
@@ -38,7 +38,6 @@ export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: 
   const [error, setError] = useState("");
   const [pending, start] = useTransition();
   const busy = useRef(false);
-  const router = useRouter();
   useSettingsPanelGuard(false, pending);
   const cap = panel.observing ? CARE_AUTOMATION_OBSERVATION_DAILY_CAP : CARE_AUTOMATION_DAILY_STORE_CAP;
   const c = panel.counts;
@@ -48,7 +47,7 @@ export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: 
     start(async () => {
       try {
         const result = await saveCareAutomationSwitch({ storeId, on: next });
-        if (result.success && "on" in result) { setSaved(result.on); router.refresh(); }
+        if (result.success && "on" in result) setSaved(result.on);
         else setError(!result.success && result.error ? result.error : "儲存失敗，請稍後重試");
       } catch { setError("儲存結果未確認，請重新整理核對"); }
       finally { busy.current = false; }

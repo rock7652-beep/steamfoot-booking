@@ -1,6 +1,5 @@
 "use server";
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requireWritablePermission } from "@/lib/permissions";
 import { resolveWriteStoreId } from "@/lib/store";
@@ -34,9 +33,9 @@ export async function saveCareAutomationSwitch(input: z.infer<typeof switchSchem
       create: { storeId, kind, module: "STEAMFOOT", mode, updatedById: user.id },
       update: { mode, updatedById: user.id },
     })));
-    revalidatePath("/dashboard/reminders");
-    revalidatePath("/dashboard/growth");
-    revalidatePath("/profile");
+    // 不呼叫 revalidatePath（2026-12-11 效能修正）：Server Action 內任何 revalidatePath 都會讓這次 POST
+    // 重新渲染整個 Settings Layout 與提醒管理，開關要等整頁讀完才回覆。讀這個設定的頁面（提醒管理、
+    // 顧客經營、會員專區）每次請求都直接查資料庫，沒有伺服器快取要失效；畫面只依下面回傳的實際狀態更新。
     // 以資料庫實際狀態回覆（不是請求值），畫面只顯示伺服器確認後的結果。
     const stored = await prisma.careAutomationSetting.findMany({ where: { storeId, kind: { in: [...CARE_AUTOMATION_AUTO_KINDS] } }, select: { mode: true } });
     return { success: true as const, on: stored.length > 0 && stored.every(row => readCareAutomationMode(row.mode) === "AUTO") };

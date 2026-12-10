@@ -18,7 +18,8 @@ const m = vi.hoisted(() => ({
   lockedFeatures: [] as string[],
 }));
 
-vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
+const revalidatePath = vi.hoisted(() => vi.fn());
+vi.mock("next/cache", () => ({ revalidatePath }));
 vi.mock("@/lib/session", () => ({ getCurrentUser: async () => m.user }));
 vi.mock("@/lib/store-context", () => ({ getStoreContext: async () => m.storeCtx }));
 vi.mock("@/server/queries/customer-completion", () => ({ resolveCustomerForUser: async () => ({ customer: m.resolved }) }));
@@ -109,6 +110,13 @@ describe("AI 自動關懷開關（即時儲存）", () => {
   it("開啟：寫入 AUTO，回覆資料庫實際狀態", async () => {
     expect(await saveCareAutomationSwitch({ storeId: "s1", on: true })).toEqual({ success: true, on: true });
     expect(m.rows).toEqual([{ kind: "inactive", mode: "AUTO" }]);
+  });
+
+  it("儲存不觸發整頁重新渲染（不呼叫 revalidatePath，2026-12-11 效能修正）", async () => {
+    revalidatePath.mockClear();
+    expect(await saveCareAutomationSwitch({ storeId: "s1", on: true })).toEqual({ success: true, on: true });
+    expect(await saveCareAutomationSwitch({ storeId: "s1", on: false })).toEqual({ success: true, on: false });
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 
   it("關閉：寫入 OFF，回覆關閉", async () => {
