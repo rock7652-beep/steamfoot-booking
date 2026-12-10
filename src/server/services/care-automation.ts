@@ -8,6 +8,7 @@ import { getStoreFeaturePresentation, hasStoreFeature } from "@/lib/feature-gate
 import { pushMessage, probeStoreLineRecipient, type LineMessage } from "@/lib/line";
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { checkReminderSendLimit } from "@/lib/usage-gate";
+import { readTrialCareRules } from "@/lib/trial-care";
 import {
   CARE_AUTO_TRACK_DAYS,
   CARE_AUTOMATION_AUTO_KINDS,
@@ -435,7 +436,7 @@ export async function readCareConsent(storeId: string, customerId: string) {
 
 /**
  * 會員專區「關懷訊息」開關（體驗後關懷＋AI 回店關懷共用一個開關）。
- * on＝本人沒有拒收：沒有停收體驗關懷（stoppedAt）、沒有停收回店關懷（careStoppedKinds）、合併進來的舊紀錄也沒有停收。
+ * on＝實際會收到：本人沒有拒收（含合併進來的舊紀錄），且已同意，或體驗後關懷還有尚未處理的階段。
  * 開關不擴大發送授權：體驗後關懷沿用既有「可隨時停收」的發送方式；AI 回店關懷仍需本人同意（careConsentAt），
  * 只有本人在這裡打開開關時才記錄同意。
  */
@@ -466,6 +467,28 @@ async function storeCareMessagesActive(storeId: string): Promise<boolean> {
 }
 
 /**
+ * 本人體驗後關懷還有尚未處理的階段（與體驗後關懷發送的候選條件一致：本店已啟用、體驗完成於啟用後、尚未購課）。
+ * 用來讓開關只在「確實會收到」時顯示開啟；不改變任何發送條件。
+ */
+async function trialCareAhead(storeId: string, customerId: string): Promise<boolean> {
+  const [setting, line] = await Promise.all([
+    prisma.trialCareSetting.findUnique({ where: { storeId }, select: { enabled: true, activatedAt: true, rules: true } }),
+    hasStoreFeature(storeId, FEATURES.LINE_REMINDER),
+  ]);
+  if (!line || !setting?.enabled || !setting.activatedAt) return false;
+  let stages = 0;
+  try { stages = readTrialCareRules(setting.rules).filter(rule => rule.enabled).length; } catch { return false; } // 規則無效時發送端同樣不會送出
+  if (!stages) return false;
+  const [trial, customer, wallets, handled] = await Promise.all([
+    prisma.booking.count({ where: { storeId, customerId, bookingType: "FIRST_TRIAL", bookingStatus: "COMPLETED", trialCareCompletedAt: { gte: setting.activatedAt } } }),
+    prisma.customer.findFirst({ where: { id: customerId, storeId }, select: { convertedAt: true } }),
+    prisma.customerPlanWallet.count({ where: { storeId, customerId, plan: { category: "PACKAGE" } } }),
+    prisma.trialCareLog.count({ where: { storeId, customerId } }),
+  ]);
+  return trial > 0 && !customer?.convertedAt && wallets === 0 && handled < stages;
+}
+
+/**
  * 會員專區（網頁「我的資料」與 LINE「我的」共用）：「關懷訊息」開關是否顯示、目前是否開啟。
  * 蒸足門市有在發送關懷時顯示；本人曾同意或停收過時一律顯示，方便自行管理。
  */
@@ -479,7 +502,8 @@ export async function readMemberCareConsentView(storeId: string, customerId: str
     mergedCareStopCount(storeId, customerId),
   ]);
   const refused = memberCareRefused(preference) || mergedStops > 0;
-  const on = !refused;
+  // 顯示與實際發送一致：AI 回店關懷需本人同意；未同意時只有體驗後關懷仍會送達才算開啟。
+  const on = !refused && (!!preference?.careConsentAt || await trialCareAhead(storeId, customerId));
   if (preference?.careConsentAt || refused) return { show: true, on };
   return await storeCareMessagesActive(storeId) ? { show: true, on } : { show: false, on: false };
 }

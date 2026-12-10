@@ -413,11 +413,11 @@ it.skipIf(!enabled)("AI writing claims the shared store AI cost limit under the 
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: "e6-mid" } });
 });
 
-it.skipIf(!enabled)("member care switch: one switch for trial care and AI return care; no refusal = on without granting consent; off stops both; on resumes both and records consent; existing stops kept; scoped to store and customer", async () => {
+it.skipIf(!enabled)("member care switch: one switch for trial care and AI return care; shown on only when care will actually be sent (no consent is ever implied); off stops both; on resumes both and records consent; existing stops kept; scoped to store and customer", async () => {
   await prisma.customer.create({ data: { id: "sw-1", storeId: STORE, name: "sw-1", phone: "0911777001", lineUserId: "U-sw-1" } });
   await prisma.customer.create({ data: { id: "sw-2", storeId: STORE, name: "sw-2", phone: "0911777002" } });
-  // 沒有拒收＝開啟；只讀不建立紀錄，也不寫入同意（不擴大 AI 回店關懷的發送授權）。
-  expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: true });
+  // 沒有同意、也沒有體驗後關懷待送：實際不會收到，顯示關閉；只讀不建立紀錄，也不寫入同意。
+  expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: false });
   expect(await prisma.trialCarePreference.count({ where: { customerId: "sw-1" } })).toBe(0);
   // 關閉：同時停收體驗後關懷（stoppedAt）與回店關懷，並取消同意。
   const t0 = new Date("2026-12-10T03:00:00Z");
@@ -463,9 +463,9 @@ it.skipIf(!enabled)("member care switch: one switch for trial care and AI return
 });
 
 it.skipIf(!enabled)("member consent card: shown when the store is on (AUTO), kept for consented customers, scoped to store and customer", async () => {
-  // 本店 AUTO：顯示開關；沒有拒收時為開啟，但不代表同意（不寫入同意）。
+  // 本店 AUTO：顯示開關；尚未同意的顧客不會收到 AI 回店關懷，顯示關閉（不寫入同意）。
   await prisma.customer.create({ data: { id: "a-new", storeId: STORE, name: "a-new", phone: "0911888000" } });
-  expect(await service.readMemberCareConsentView(STORE, "a-new")).toEqual({ show: true, on: true });
+  expect(await service.readMemberCareConsentView(STORE, "a-new")).toEqual({ show: true, on: false });
   expect((await service.readCareConsent(STORE, "a-new")).consented).toBe(false);
   // 門市都沒有在發送關懷（e6-b 為 OFF、沒有體驗後關懷）：一般顧客看不到；已同意的顧客仍保留入口，方便關閉。
   await prisma.customer.create({ data: { id: "b-new", storeId: "e6-b", name: "b-new", phone: "0911888001" } });
@@ -488,8 +488,23 @@ it.skipIf(!enabled)("member consent card: shown when the store is on (AUTO), kep
   // 只開體驗後關懷的門市也顯示同一個開關（同時管理兩種關懷）；未啟用（沒有 activatedAt）不算。
   await prisma.trialCareSetting.create({ data: { storeId: "e6-b", enabled: true, rules: [] } });
   expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, on: false });
-  await prisma.trialCareSetting.update({ where: { storeId: "e6-b" }, data: { activatedAt: new Date() } });
+  const activatedAt = new Date(Date.now() - 10 * 86_400_000);
+  await prisma.trialCareSetting.update({ where: { storeId: "e6-b" }, data: { activatedAt } });
+  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: false });
+  // 體驗後關懷：完成體驗、尚未購課、還有未處理的階段才顯示開啟（體驗後關懷可隨時停收，不需另外同意）。
+  await prisma.trialCareSetting.update({ where: { storeId: "e6-b" }, data: { rules: [{ enabled: true, days: 1, time: "10:00", body: "a" }, { enabled: true, days: 4, time: "10:00", body: "b" }, { enabled: false, days: 10, time: "10:00", body: "c" }] } });
+  await prisma.booking.create({ data: { id: "b-new-trial", customerId: "b-new", storeId: "e6-b", bookingDate: day(-2), slotTime: "10:00", bookingType: "FIRST_TRIAL", bookingStatus: "COMPLETED", trialCareCompletedAt: new Date(activatedAt.getTime() + 86_400_000) } });
   expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: true });
+  expect((await service.readCareConsent("e6-b", "b-new")).consented).toBe(false);
+  // 已處理完所有啟用中的階段：之後不會再收到，顯示關閉。
+  for (const stage of [0, 1]) await prisma.trialCareLog.create({ data: { storeId: "e6-b", customerId: "b-new", module: "STEAMFOOT", bookingId: "b-new-trial", stage, dueAt: day(-1), status: "SENT", sentAt: day(-1) } });
+  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: false });
+  await prisma.trialCareLog.deleteMany({ where: { storeId: "e6-b", customerId: "b-new", stage: 1 } });
+  expect((await service.readMemberCareConsentView("e6-b", "b-new")).on).toBe(true);
+  // 已購課：體驗後關懷不會再送，顯示關閉。
+  await prisma.customer.update({ where: { id: "b-new" }, data: { convertedAt: new Date() } });
+  expect((await service.readMemberCareConsentView("e6-b", "b-new")).on).toBe(false);
+  await prisma.customer.update({ where: { id: "b-new" }, data: { convertedAt: null } });
   features.off.add("line_reminder");
   try { expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, on: false }); }
   finally { features.off.clear(); }
