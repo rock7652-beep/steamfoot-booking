@@ -83,14 +83,12 @@ describe("E6 care automation rules", () => {
   });
 
   it("derives the status the manager sees, with only needs-you asking for action", () => {
-    const sentAt = new Date("2026-12-01T04:00:00Z"), now = new Date("2026-12-05T04:00:00Z");
-    const base = { sentAt, now, openRequest: false, bookedAfter: false, repliedAfter: false, replyTracked: true };
+    const base = { openRequest: false, bookedAfter: false, repliedAfter: false };
     expect(careAutoStatus({ ...base, openRequest: true, bookedAfter: true })).toBe("needs_you");
     expect(careAutoStatus({ ...base, bookedAfter: true, repliedAfter: true })).toBe("booked");
     expect(careAutoStatus({ ...base, repliedAfter: true })).toBe("replied");
-    expect(careAutoStatus(base)).toBe("no_reply");
-    expect(careAutoStatus({ ...base, replyTracked: false })).toBe("sent"); // 看不到回覆時不說「未回覆」
-    expect(careAutoStatus({ ...base, now: new Date("2026-12-02T04:00:00Z") })).toBe("sent");
+    expect(careAutoStatus(base)).toBe("sent"); // 沒有回覆紀錄不代表沒回，不說「未回覆」
+    expect(Object.values(CARE_AUTO_STATUS_LABELS)).not.toContain("未回覆");
     expect(CARE_AUTO_STATUS_LABELS.needs_you).toBe("需要你處理");
   });
 

@@ -12,7 +12,7 @@ const base=(id:string,name:string,extra:Partial<CareItem>={}):CareItem=>({custom
 const sections:CareSectionData[]=[{reason:'inactive',title:'好久不見',description:'',emptyText:'',items:[
   base('a','合成顧客甲',{autoCare:{status:'needs_you',sentDate:'2026/12/08'}}),
   base('b','合成顧客乙・名字很長的測試顧客用來檢查換行與版面不溢出',{autoCare:{status:'replied',sentDate:'2026/12/09'}}),
-  base('c','合成顧客丙',{autoCare:{status:'no_reply',sentDate:'2026/12/03'}}),
+  base('c','合成顧客丙',{autoCare:{status:'sent',sentDate:'2026/12/03'}}),
   base('d','合成顧客丁'),
 ]}];
 // 已購新方案、不再符合提醒，但 AI 仍在追蹤的顧客。

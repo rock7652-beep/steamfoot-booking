@@ -168,29 +168,25 @@ export function checkAiCareMessage(text: unknown): string | null {
   return null;
 }
 
-/** 顧客經營顯示的 AI 關懷狀況。只有「需要你處理」要店長動手。 */
-export type CareAutoStatus = "needs_you" | "booked" | "replied" | "no_reply" | "sent";
+/**
+ * 顧客經營顯示的 AI 關懷狀況。只有「需要你處理」要店長動手。
+ * 不提供「未回覆」：顧客訊息不是每則都有紀錄（例如過長或真人處理中的訊息），沒有回覆紀錄不能證明顧客沒回。
+ */
+export type CareAutoStatus = "needs_you" | "booked" | "replied" | "sent";
 export const CARE_AUTO_STATUS_LABELS: Record<CareAutoStatus, string> = {
   needs_you: "需要你處理",
   booked: "已預約",
   replied: "顧客回覆中",
-  no_reply: "未回覆",
-  sent: "AI 已關懷",
+  sent: "已送出",
 };
-/** 送出後超過幾天沒有回覆或預約算「未回覆」。 */
-export const CARE_AUTO_NO_REPLY_DAYS = 3;
 /** 顧客經營與日報追蹤送出後幾天內的狀況。 */
 export const CARE_AUTO_TRACK_DAYS = 14;
 
-/**
- * 依送出後的紀錄判斷狀況：有待處理的顧客需求 → 需要你處理；送出後有新預約 → 已預約；顧客有回覆 → 回覆中；
- * 超過 3 天沒有回覆（只在能看到回覆紀錄的門市判斷）→ 未回覆；其餘為 AI 已關懷。
- */
-export function careAutoStatus(input: { sentAt: Date; now: Date; openRequest: boolean; bookedAfter: boolean; repliedAfter: boolean; replyTracked: boolean }): CareAutoStatus {
+/** 依送出後的紀錄判斷：待處理的顧客需求 → 需要你處理；新預約 → 已預約；有回覆紀錄 → 回覆中；其餘為已送出。 */
+export function careAutoStatus(input: { openRequest: boolean; bookedAfter: boolean; repliedAfter: boolean }): CareAutoStatus {
   if (input.openRequest) return "needs_you";
   if (input.bookedAfter) return "booked";
   if (input.repliedAfter) return "replied";
-  if (input.replyTracked && input.now.getTime() - input.sentAt.getTime() > CARE_AUTO_NO_REPLY_DAYS * 86_400_000) return "no_reply";
   return "sent";
 }
 

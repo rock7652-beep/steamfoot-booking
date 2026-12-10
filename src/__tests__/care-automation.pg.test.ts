@@ -363,22 +363,25 @@ it.skipIf(!enabled)("shows each cared customer's status: booked, needs you, or s
   const statuses = await service.readCareAutoStatuses("e6-run", new Date(noon.getTime() + 5 * 86_400_000));
   expect(statuses.get(a.customerId)?.status).toBe("booked");
   expect(statuses.get(b.customerId)?.status).toBe("needs_you");
-  // 看不到回覆紀錄的門市（未開通 AI）：不判斷「未回覆」。
+  // 看不到回覆紀錄的門市（未開通 AI）：只顯示已送出。
   expect(statuses.get(sent[2].customerId)?.status).toBe("sent");
   expect(statuses.size).toBe(5);
 });
 
-it.skipIf(!enabled)("says 未回覆 only when the reply history was actually read", async () => {
+it.skipIf(!enabled)("counts AI-answered replies and messages kept for a human as replies, never claims no reply", async () => {
   const later = new Date(noon.getTime() + 5 * 86_400_000);
   const sent = await prisma.careAutomationLog.findMany({ where: { storeId: "e6-run", status: "SENT" }, orderBy: { customerId: "asc" } });
-  const quiet = sent[2].customerId, talker = sent[3].customerId;
+  const quiet = sent[2].customerId, talker = sent[3].customerId, heldTalker = sent[4].customerId;
   await prisma.storeAiTrialLog.create({ data: { storeId: "e6-run", actorUserId: "line-customer", channel: "LINE", outcome: "ANSWER", diagnostics: { requester: `key-U-${talker}` }, createdAt: new Date(noon.getTime() + 3_600_000) } });
-  ai.live = true; ai.keyFails = true; // 讀取失敗：不可變成「未回覆」
-  expect((await service.readCareAutoStatuses("e6-run", later)).get(quiet)?.status).toBe("sent");
+  // 真人處理中：沒有 AI 紀錄，只有對話狀態記下顧客最後傳訊時間。
+  await prisma.storeAiConversation.create({ data: { scopeKey: `key-U-${heldTalker}`, storeId: "e6-run", state: { recent: [], session: { turn: 0 }, turns: 0, lastCustomerAt: noon.getTime() + 7_200_000 }, expiresAt: new Date(later.getTime() + 86_400_000) } });
+  ai.live = true; ai.keyFails = true; // 讀取失敗：只是看不到回覆
+  expect((await service.readCareAutoStatuses("e6-run", later)).get(talker)?.status).toBe("sent");
   ai.keyFails = false;
   const statuses = await service.readCareAutoStatuses("e6-run", later);
-  expect(statuses.get(quiet)?.status).toBe("no_reply");
+  expect(statuses.get(quiet)?.status).toBe("sent");
   expect(statuses.get(talker)?.status).toBe("replied");
+  expect(statuses.get(heldTalker)?.status).toBe("replied");
   ai.live = false;
 });
 

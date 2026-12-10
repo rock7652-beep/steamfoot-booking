@@ -92,25 +92,32 @@ export async function readCareAutoStatuses(storeId: string, now = new Date()): P
     return hit;
   };
   const open = after(requests), booked = after(bookings);
+  // 回覆紀錄：AI 回覆過的 LINE 訊息（StoreAiTrialLog），以及真人處理中暫存的顧客訊息時間（StoreAiConversation.lastCustomerAt）。
+  // 只是「有回覆」的證據；讀不到或沒有紀錄不代表顧客沒回（不顯示「未回覆」）。
   const replied = new Set<string>();
-  let repliesRead = false;
   if (tracked) {
     try {
       const { storeAiScopeKey } = await import("./store-ai-line");
       const keyOf = new Map(customers.flatMap(c => c.lineUserId ? [[storeAiScopeKey(storeId, c.lineUserId), c.id] as const] : []));
+      const mark = (key: string, at: Date) => { const id = keyOf.get(key); const sent = id ? latest.get(id) : null; if (id && sent && at > sent.sentAt) replied.add(id); };
       if (keyOf.size) {
-        const rows = await prisma.$queryRaw<{ requester: string; at: Date }[]>`
-          SELECT diagnostics->>'requester' AS requester, MAX("createdAt") AS at FROM public."StoreAiTrialLog"
-          WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${from} AND diagnostics->>'requester' = ANY(${[...keyOf.keys()]})
-          GROUP BY 1`;
-        for (const row of rows) { const id = keyOf.get(row.requester); const sent = id ? latest.get(id) : null; if (id && sent && row.at > sent.sentAt) replied.add(id); }
+        const keys = [...keyOf.keys()];
+        const [rows, held] = await Promise.all([
+          prisma.$queryRaw<{ requester: string; at: Date }[]>`
+            SELECT diagnostics->>'requester' AS requester, MAX("createdAt") AS at FROM public."StoreAiTrialLog"
+            WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${from} AND diagnostics->>'requester' = ANY(${keys})
+            GROUP BY 1`,
+          prisma.storeAiConversation.findMany({ where: { storeId, scopeKey: { in: keys } }, select: { scopeKey: true, state: true } }),
+        ]);
+        for (const row of rows) mark(row.requester, row.at);
+        for (const row of held) {
+          const at = row.state && typeof row.state === "object" && !Array.isArray(row.state) ? (row.state as { lastCustomerAt?: unknown }).lastCustomerAt : null;
+          if (typeof at === "number" && Number.isFinite(at)) mark(row.scopeKey, new Date(at));
+        }
       }
-      repliesRead = true;
-    } catch { /* 讀不到回覆紀錄時不判斷回覆，也不顯示「未回覆」 */ }
+    } catch { /* 讀不到回覆紀錄：只是少了「回覆中」，不影響其他狀況 */ }
   }
-  // 只有確實讀到回覆紀錄時才判斷「未回覆」；讀取失敗不可變成顧客沒有回覆。
-  const replyTracked = repliesRead;
-  for (const [id, sent] of latest) result.set(id, { ...sent, status: careAutoStatus({ sentAt: sent.sentAt, now, openRequest: open.has(id), bookedAfter: booked.has(id), repliedAfter: replied.has(id), replyTracked }) });
+  for (const [id, sent] of latest) result.set(id, { ...sent, status: careAutoStatus({ openRequest: open.has(id), bookedAfter: booked.has(id), repliedAfter: replied.has(id) }) });
   return result;
 }
 
