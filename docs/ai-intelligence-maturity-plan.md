@@ -2243,6 +2243,45 @@ GPT 已完成部署與 Promote（READY、正式網域指向新版、無版本倒
 
 **待決定**：告知版本記錄方式（新增一個可為空的欄位需 Migration 授權，或沿用既有紀錄）。
 
+#### 10.12.40 告知版本欄位：Migration 草案與影響範圍（12/10，未執行、待授權）
+
+使用者決定：新增單一可空白欄位記錄本人登記時的告知版本；不混入關懷偏好或停收欄位；生效日＝正式發布時點；文字先交法律顧問審閱，確認有效告知方式後才實作；Migration 另行授權。
+
+**Migration 草案（未建立檔案、未執行）**
+```sql
+BEGIN;
+-- 僅新增：本人在 LINE 登記頁送出成功時看到的關懷告知版本。NULL＝未取得此告知（既有會員一律 NULL，不補寫）。
+ALTER TABLE "Customer" ADD COLUMN "careNoticeVersion" TEXT;
+
+-- 換成另一個 LINE（或解除綁定）時清除，告知不跟著換人；同一次寫入明確帶入新版本時保留。
+CREATE OR REPLACE FUNCTION customer_care_notice_guard() RETURNS trigger AS $$
+BEGIN
+  IF NEW."lineUserId" IS DISTINCT FROM OLD."lineUserId"
+     AND NEW."careNoticeVersion" IS NOT DISTINCT FROM OLD."careNoticeVersion" THEN
+    NEW."careNoticeVersion" := NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+CREATE TRIGGER customer_care_notice_guard
+  BEFORE UPDATE OF "lineUserId", "careNoticeVersion" ON "Customer"
+  FOR EACH ROW EXECUTE FUNCTION customer_care_notice_guard();
+COMMIT;
+```
+回復方式：`DROP TRIGGER customer_care_notice_guard ON "Customer"; DROP FUNCTION customer_care_notice_guard(); ALTER TABLE "Customer" DROP COLUMN "careNoticeVersion";`
+
+**影響範圍**
+- 資料：`Customer` 加一個可空白文字欄位，不設預設值、不回填；既有會員全部是 NULL，行為不變。不動 `TrialCarePreference`、同意與停收欄位。
+- 鎖：PostgreSQL 加可空白欄位只改資料表定義，鎖定時間極短；建立 trigger 同樣是短暫鎖定。
+- 換綁／解綁／合併：LINE 帳號一變就清除，沿用 `lineLinkSource` 的同一套保護做法；合併不搬移告知紀錄，偏保守（顯示關閉）。
+- 不影響：登入、登記、LINE 綁定的操作流程與成功判斷；預約、交易、必要通知；其他模組。
+
+**實作範圍（法律顧問確認文字後才做）**
+1. 隱私權政策新增一條使用目的；蒸足 LINE 首次登記頁原有一行說明換字（草稿見 10.12.39）。
+2. 蒸足 LINE 登記頁送出成功後，另外寫入目前告知版本（程式常數）；寫入失敗不影響登記，該會員維持現狀（關閉）。
+3. AI 回店關懷與開關顯示：「本人同意」或「有告知版本」，且沒有拒收（含合併舊紀錄）才發送／顯示開啟。不寫入同意，不覆寫拒收；體驗後關懷不變。
+4. 真實 PostgreSQL（`connection_limit=1`）測試：新會員預設開啟、既有會員維持關閉、拒收維持關閉、換綁後清除。
+
 ## 11. M5 知識智能：AI 知識覆蓋率盤查（2026-12-06，只研究）
 
 **使用者調整（12/06）**：蒸管家既有後台本身就是結構化、即時更新的知識來源，不另建一套知識庫。M5 先做知識覆蓋率盤查；外部知識庫只補後台沒有的內容。不新增設定、頁面、按鈕或重複資料表。本階段不開發、不影響 M0～M4、不改正式環境。
