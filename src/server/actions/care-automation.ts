@@ -7,6 +7,7 @@ import { resolveWriteStoreId } from "@/lib/store";
 import { requireStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import { AppError, handleActionError } from "@/lib/errors";
+import { getManagerCustomerWhere } from "@/lib/manager-visibility";
 import {
   CARE_AUTOMATION_KINDS,
   CARE_AUTOMATION_SELECTABLE_MODES,
@@ -57,6 +58,10 @@ export async function sendCareAutomationAction(input: z.infer<typeof sendSchema>
     const data = sendSchema.parse(input);
     if (data.storeId !== storeId) throw new AppError("CONFLICT", "目前店家已切換，請重新整理後再送出");
     await requireStoreFeature(storeId, FEATURES.LINE_REMINDER);
+    await requireStoreFeature(storeId, FEATURES.CUSTOMER_CARE);
+    // 與記錄關懷相同的顧客可見範圍：只負責部分顧客的人員，不能送給範圍外的顧客。
+    const visible = new Set((await prisma.customer.findMany({ where: { id: { in: data.targets.map(t => t.customerId) }, ...getManagerCustomerWhere(user.role, user.staffId, storeId) }, select: { id: true } })).map(c => c.id));
+    if (data.targets.some(t => !visible.has(t.customerId))) throw new AppError("NOT_FOUND", "找不到本店顧客");
     const outcomes = await sendConfirmedCareAutomation({ storeId, actorUserId: user.id, targets: data.targets });
     revalidatePath("/dashboard/growth");
     return { success: true as const, data: { outcomes } };
@@ -70,7 +75,8 @@ export async function dismissCareAutomationAction(input: z.infer<typeof dismissS
     const storeId = await resolveWriteStoreId(user);
     const data = dismissSchema.parse(input);
     if (data.storeId !== storeId) throw new AppError("CONFLICT", "目前店家已切換，請重新整理");
-    const customer = await prisma.customer.findFirst({ where: { id: data.target.customerId, storeId }, select: { id: true } });
+    await requireStoreFeature(storeId, FEATURES.CUSTOMER_CARE);
+    const customer = await prisma.customer.findFirst({ where: { id: data.target.customerId, ...getManagerCustomerWhere(user.role, user.staffId, storeId) }, select: { id: true } });
     if (!customer) throw new AppError("NOT_FOUND", "找不到本店顧客");
     await dismissCareAutomation({ storeId, actorUserId: user.id, target: data.target });
     revalidatePath("/dashboard/growth");

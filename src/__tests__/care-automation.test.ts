@@ -93,6 +93,16 @@ describe("E6 migration and wiring contract", () => {
     expect(service).not.toContain("reminderRule");
     expect(service).not.toMatch(/openai|anthropic|generateText/i); // 模板發送，不呼叫 AI
   });
+  it("checks permissions, HQ grants and staff customer scope on the server", () => {
+    const actions = readFileSync("src/server/actions/care-automation.ts", "utf8");
+    expect(actions).toContain('requireWritablePermission("business_hours.manage")');
+    expect(actions.match(/requireWritablePermission\("customer.update"\)/g)).toHaveLength(2);
+    expect(actions.match(/getManagerCustomerWhere\(user.role, user.staffId, storeId\)/g)).toHaveLength(2);
+    expect(actions).toContain("FEATURES.LINE_REMINDER");
+    expect(actions).toContain("FEATURES.CUSTOMER_CARE");
+    const consent = readFileSync("src/server/actions/care-consent.ts", "utf8");
+    expect(consent).toContain('user.role !== "CUSTOMER"'); // 只有顧客本人可同意
+  });
   it("routes the stop button before trial care in the LINE webhook", () => {
     const webhook = readFileSync("src/app/api/line/webhook/route.ts", "utf8");
     expect(webhook.indexOf('startsWith("care-auto:")')).toBeGreaterThan(0);
