@@ -501,10 +501,16 @@ it.skipIf(!enabled)("member consent card: shown when the store is on (AUTO), kep
   expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: false });
   await prisma.trialCareLog.deleteMany({ where: { storeId: "e6-b", customerId: "b-new", stage: 1 } });
   expect((await service.readMemberCareConsentView("e6-b", "b-new")).on).toBe(true);
-  // 已購課：體驗後關懷不會再送，顯示關閉。
+  // 已購課：第 2 階段以後不會再送，顯示關閉；第 1 則問候尚未處理時照常送出，維持開啟（與發送端同一規則）。
   await prisma.customer.update({ where: { id: "b-new" }, data: { convertedAt: new Date() } });
   expect((await service.readMemberCareConsentView("e6-b", "b-new")).on).toBe(false);
+  await prisma.trialCareLog.deleteMany({ where: { storeId: "e6-b", customerId: "b-new", stage: 0 } });
+  expect((await service.readMemberCareConsentView("e6-b", "b-new")).on).toBe(true);
   await prisma.customer.update({ where: { id: "b-new" }, data: { convertedAt: null } });
+  // 關閉的階段被記為略過，不算在啟用階段內：第 1 階段關閉、第 2 階段尚未處理時仍為開啟。
+  await prisma.trialCareSetting.update({ where: { storeId: "e6-b" }, data: { rules: [{ enabled: false, days: 1, time: "10:00", body: "a" }, { enabled: true, days: 4, time: "10:00", body: "b" }, { enabled: false, days: 10, time: "10:00", body: "c" }] } });
+  await prisma.trialCareLog.create({ data: { storeId: "e6-b", customerId: "b-new", module: "STEAMFOOT", bookingId: "b-new-trial", stage: 0, dueAt: day(-1), status: "SKIPPED", reason: "此階段已關閉" } });
+  expect((await service.readMemberCareConsentView("e6-b", "b-new")).on).toBe(true);
   features.off.add("line_reminder");
   try { expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, on: false }); }
   finally { features.off.clear(); }

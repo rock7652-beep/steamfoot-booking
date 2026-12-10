@@ -476,16 +476,21 @@ async function trialCareAhead(storeId: string, customerId: string): Promise<bool
     hasStoreFeature(storeId, FEATURES.LINE_REMINDER),
   ]);
   if (!line || !setting?.enabled || !setting.activatedAt) return false;
-  let stages = 0;
-  try { stages = readTrialCareRules(setting.rules).filter(rule => rule.enabled).length; } catch { return false; } // 規則無效時發送端同樣不會送出
-  if (!stages) return false;
-  const [trial, customer, wallets, handled] = await Promise.all([
+  let enabledStages: number[];
+  try { enabledStages = readTrialCareRules(setting.rules).flatMap((rule, stage) => rule.enabled ? [stage] : []); } catch { return false; } // 規則無效時發送端同樣不會送出
+  if (!enabledStages.length) return false;
+  const [trial, customer, wallets, purchases, logs] = await Promise.all([
     prisma.booking.count({ where: { storeId, customerId, bookingType: "FIRST_TRIAL", bookingStatus: "COMPLETED", trialCareCompletedAt: { gte: setting.activatedAt } } }),
     prisma.customer.findFirst({ where: { id: customerId, storeId }, select: { convertedAt: true } }),
     prisma.customerPlanWallet.count({ where: { storeId, customerId, plan: { category: "PACKAGE" } } }),
-    prisma.trialCareLog.count({ where: { storeId, customerId } }),
+    prisma.transaction.count({ where: { storeId, customerId, transactionType: "PACKAGE_PURCHASE", status: { in: ["SUCCESS", "REFUNDED"] }, paymentStatus: { in: ["SUCCESS", "CONFIRMED"] } } }),
+    prisma.trialCareLog.findMany({ where: { storeId, customerId }, select: { stage: true } }),
   ]);
-  return trial > 0 && !customer?.convertedAt && wallets === 0 && handled < stages;
+  if (!trial) return false;
+  // 與 trialCareSkipReason 一致：購課只排除第 2 階段以後，第 1 則問候照常送出；逐一比對尚未處理的啟用階段。
+  const purchased = !!customer?.convertedAt || wallets + purchases > 0;
+  const handled = new Set(logs.map(log => log.stage));
+  return enabledStages.some(stage => !handled.has(stage) && (stage === 0 || !purchased));
 }
 
 /**
