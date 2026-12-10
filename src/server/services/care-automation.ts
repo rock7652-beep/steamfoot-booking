@@ -436,7 +436,7 @@ export async function readCareConsent(storeId: string, customerId: string) {
 
 /**
  * 會員專區「關懷訊息」開關（體驗後關懷＋AI 回店關懷共用一個開關）。
- * on＝實際會收到：本人沒有拒收（含合併進來的舊紀錄），且已同意，或體驗後關懷還有尚未處理的階段。
+ * on＝實際會收到：AI 回店關懷（本人已同意、未停收、合併舊紀錄未停收）或體驗後關懷（未停收、還有待送的啟用階段）任一種。
  * 開關不擴大發送授權：體驗後關懷沿用既有「可隨時停收」的發送方式；AI 回店關懷仍需本人同意（careConsentAt），
  * 只有本人在這裡打開開關時才記錄同意。
  */
@@ -494,6 +494,15 @@ async function trialCareAhead(storeId: string, customerId: string): Promise<bool
 }
 
 /**
+ * 開關顯示與實際發送一致：兩種關懷各自依發送端的條件判斷，任一種仍會送達即為開啟。
+ * 體驗後關懷只看 stoppedAt（與發送端相同）；AI 回店關懷需本人同意、未停收，且合併進來的舊紀錄也沒有停收。
+ */
+async function memberCareReceives(storeId: string, customerId: string, preference: MemberCarePreference | null, mergedStops: number): Promise<boolean> {
+  const returnCare = !!preference?.careConsentAt && !stoppedCareKinds(preference.careStoppedKinds).includes("inactive") && mergedStops === 0;
+  return returnCare || (!preference?.stoppedAt && await trialCareAhead(storeId, customerId));
+}
+
+/**
  * 會員專區（網頁「我的資料」與 LINE「我的」共用）：「關懷訊息」開關是否顯示、目前是否開啟。
  * 蒸足門市有在發送關懷時顯示；本人曾同意或停收過時一律顯示，方便自行管理。
  */
@@ -507,8 +516,7 @@ export async function readMemberCareConsentView(storeId: string, customerId: str
     mergedCareStopCount(storeId, customerId),
   ]);
   const refused = memberCareRefused(preference) || mergedStops > 0;
-  // 顯示與實際發送一致：AI 回店關懷需本人同意；未同意時只有體驗後關懷仍會送達才算開啟。
-  const on = !refused && (!!preference?.careConsentAt || await trialCareAhead(storeId, customerId));
+  const on = await memberCareReceives(storeId, customerId, preference, mergedStops);
   if (preference?.careConsentAt || refused) return { show: true, on };
   return await storeCareMessagesActive(storeId) ? { show: true, on } : { show: false, on: false };
 }
@@ -520,7 +528,7 @@ export async function readMemberCareConsentView(storeId: string, customerId: str
  * 在同一筆紀錄的鎖內讀寫（交易內只用 tx），並更新事件時間，與 LINE 停收／恢復按鈕依時間先後一致。只寫本店、本人。
  */
 export async function setMemberCareMessage(storeId: string, customerId: string, on: boolean, now = new Date()): Promise<{ on: boolean; blocked: boolean }> {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const preference = await tx.trialCarePreference.upsert({
       where: { storeId_customerId: { storeId, customerId } },
       create: { storeId, customerId, token: randomBytes(24).toString("hex") },
@@ -530,7 +538,7 @@ export async function setMemberCareMessage(storeId: string, customerId: string, 
     const [row] = await tx.$queryRaw<{ careConsentAt: Date | null; stoppedAt: Date | null; lastEventAt: Date | null; careStoppedKinds: string[]; careKindEventAt: unknown }[]>`
       SELECT "careConsentAt", "stoppedAt", "lastEventAt", "careStoppedKinds", "careKindEventAt" FROM "TrialCarePreference" WHERE id = ${preference.id} FOR UPDATE`;
     const mergedStops = await mergedCareStopCount(storeId, customerId, tx);
-    if (on && mergedStops > 0) return { on: false, blocked: true };
+    if (on && mergedStops > 0) return { blocked: true as const };
     const kinds = new Set(stoppedCareKinds(row?.careStoppedKinds));
     const times = row?.careKindEventAt && typeof row.careKindEventAt === "object" && !Array.isArray(row.careKindEventAt) ? { ...(row.careKindEventAt as Record<string, unknown>) } : {};
     // 與 LINE 停收／恢復按鈕同一事件時間規則：鎖內比對，只套用比已存事件更新的部分，較舊的請求不會蓋掉較新的停收。
@@ -545,8 +553,11 @@ export async function setMemberCareMessage(storeId: string, customerId: string, 
       Object.assign(data, { careConsentAt: on ? row?.careConsentAt ?? now : null, careStoppedKinds: [...kinds], careKindEventAt: times as Prisma.InputJsonObject });
     }
     const updated = await tx.trialCarePreference.update({ where: { id: preference.id }, data, select: { careConsentAt: true, stoppedAt: true, careStoppedKinds: true } });
-    return { on: !memberCareRefused(updated) && mergedStops === 0, blocked: false };
+    return { blocked: false as const, updated, mergedStops };
   });
+  if (result.blocked) return { on: false, blocked: true };
+  // 交易結束後才讀其他資料（交易內只用 tx），回傳與畫面同一判斷的實際狀態。
+  return { on: await memberCareReceives(storeId, customerId, result.updated, result.mergedStops), blocked: false };
 }
 
 /** LINE 按鈕：依類型停收或恢復。只認本店、本人的權杖；停收立即生效，不影響預約通知。 */

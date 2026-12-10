@@ -514,4 +514,9 @@ it.skipIf(!enabled)("member consent card: shown when the store is on (AUTO), kep
   features.off.add("line_reminder");
   try { expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, on: false }); }
   finally { features.off.clear(); }
+  // 只停收 AI 回店關懷（LINE 按鈕）：體驗後關懷仍會送達，開關維持開啟，本人可直接關閉全部。
+  await prisma.trialCarePreference.create({ data: { storeId: "e6-b", customerId: "b-new", token: TOKEN(9200), careStoppedKinds: ["inactive"] } });
+  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: true });
+  expect(await service.setMemberCareMessage("e6-b", "b-new", false)).toEqual({ on: false, blocked: false });
+  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: false });
 });
