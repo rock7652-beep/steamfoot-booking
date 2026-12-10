@@ -1,4 +1,4 @@
-// E6-AI 自動關懷 (single switch, read-only status lines, member consent) on synthetic data in an isolated Vite page.
+// E6-AI 自動關懷 (single switch, read-only status lines, member care switch) on synthetic data in an isolated Vite page.
 // No authentication, production routes, business writes or LINE. Run: QA_CHROME=/opt/pw-browsers/chromium node scripts/qa/customer-care-e6-browser.mjs
 import { createServer } from "vite";
 import react from "@vitejs/plugin-react";
@@ -36,7 +36,7 @@ const server = await createServer({ root, configFile: false, define: { "process.
     // E6 send/consent return synthetic results so the result display can be checked; nothing is written or sent.
     if (id === prefix + "actions") return [...actionNames].map(name => name === "saveCareAutomationSwitch"
       ? `export const ${name}=async(input)=>{globalThis.__qaSwitch=(globalThis.__qaSwitch||[]).concat([input.on]);await new Promise(r=>setTimeout(r,globalThis.__qaDelay||0));return globalThis.__qaFail?{success:false,error:'合成：儲存失敗'}:{success:true,on:input.on};};`
-      : name === "setMyCareConsentAction" ? `export const ${name}=async(input)=>{globalThis.__qaConsent=input.consent;return {success:true,consent:input.consent};};`
+      : name === "setMyCareConsentAction" ? `export const ${name}=async(input)=>{globalThis.__qaConsentCalls=(globalThis.__qaConsentCalls||0)+1;if(globalThis.__qaConsentFail)return {success:false,error:"儲存失敗，請稍後再試"};globalThis.__qaConsent=input.consent;return {success:true,consent:input.consent};};`
       : `export const ${name}=async()=>{globalThis.__qaActions=(globalThis.__qaActions||0)+1;return {success:false,error:'合成預覽停用業務操作'};};`).join("\n");
   },
 }], resolve: { alias: [
@@ -114,25 +114,39 @@ try {
     await settings.getByText(/天氣轉涼了/).waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "on overflow");
     await page.screenshot({ path: path.join(out, `care-e6-on-${width}.png`), fullPage: true });
-    // LINE「我的」（與正式頁同一個元件）：門市開啟時顯示同意卡，預設不接收；本人可同意、可取消。
+    // LINE「我的」（與正式頁同一個元件）：單一「關懷訊息」開關，沒有本人同意時是關閉；即時儲存，沒有確認／取消／儲存按鈕。
     await page.goto(origin + "/?view=member");
-    await page.getByRole("heading", { name: "關懷訊息" }).waitFor();
-    await page.getByText("目前：不接收").waitFor();
-    await page.getByRole("button", { name: "同意接收" }).click();
-    await page.getByText("目前：同意接收").waitFor();
-    assert.equal(await page.evaluate(() => globalThis.__qaConsent), true);
-    await page.getByRole("button", { name: "不再接收" }).click();
-    await page.getByText("目前：不接收").waitFor();
-    assert.equal(await page.evaluate(() => globalThis.__qaConsent), false);
+    const careSwitch = page.getByRole("switch", { name: "關懷訊息" });
+    await careSwitch.waitFor();
+    await page.getByText("接收門市的貼心關懷").waitFor();
+    assert.equal(await careSwitch.isChecked(), false, "no consent = off");
+    assert.equal(await page.getByRole("region", { name: "關懷訊息" }).getByRole("button").count(), 0, "no confirm/cancel/save buttons");
+    await careSwitch.click();
+    await page.waitForFunction(() => globalThis.__qaConsent === true);
+    assert.equal(await careSwitch.isChecked(), true, "turn on");
+    await careSwitch.click();
+    await page.waitForFunction(() => globalThis.__qaConsent === false);
+    assert.equal(await careSwitch.isChecked(), false, "turn off");
+    await careSwitch.click();
+    await page.waitForFunction(() => globalThis.__qaConsent === true);
+    assert.equal(await careSwitch.isChecked(), true, "re-open");
+    // 儲存失敗：維持原狀並提示。
+    await page.evaluate(() => { globalThis.__qaConsentFail = true; });
+    await careSwitch.click();
+    await page.getByRole("alert").getByText("儲存失敗，請稍後再試").waitFor();
+    assert.equal(await careSwitch.isChecked(), true, "failure keeps state");
+    await page.evaluate(() => { globalThis.__qaConsentFail = false; });
+    const box = await page.getByRole("region", { name: "關懷訊息" }).boundingBox();
+    assert.ok(box.height <= 140, `compact row ${box.height}`);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "member overflow");
     await page.screenshot({ path: path.join(out, `care-e6-member-${width}.png`), fullPage: true });
-    // 已同意（門市即使已關閉）：保留入口，顯示目前狀態。
+    // 已開啟：重新整理顯示開啟。
     await page.goto(origin + "/?view=member&consent=yes");
-    await page.getByText("目前：同意接收").waitFor();
-    // 門市未開放且未同意：不顯示同意卡，其他資料照常。
+    assert.equal(await page.getByRole("switch", { name: "關懷訊息" }).isChecked(), true);
+    // 門市未開放且未開啟：不顯示開關，其他資料照常。
     await page.goto(origin + "/?view=member&consent=hidden");
     await page.getByText("合成會員").waitFor();
-    assert.equal(await page.getByRole("heading", { name: "關懷訊息" }).count(), 0);
+    assert.equal(await page.getByRole("switch", { name: "關懷訊息" }).count(), 0);
     assert.equal(await page.evaluate(() => globalThis.__qaActions || 0), 0, "no other business action called");
     results.push({ width, height, instantSwitch: true, failureReverts: true, rapidClickOnce: true, liffConsent: true, singleSwitch: true, statusLines: true, noManualSend: true, consent: true, overflow: false }); console.log(JSON.stringify(results.at(-1)));
     await context.close();

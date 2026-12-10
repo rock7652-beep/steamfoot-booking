@@ -9,7 +9,7 @@ import { customerWelcomeTitle } from "@/lib/customer-welcome";
 import { resolveCentralMembershipsForUser } from "@/server/services/central-member-resolver";
 import { getCustomerLoginMethods } from "@/server/queries/customer-login-methods";
 import { LoginMethodsCard } from "./login-methods-card";
-import { CareConsentCard } from "@/components/care-consent-card";
+import { CareMessageSwitch } from "@/components/care-message-switch";
 import { getConfiguredStoreLine, storeLineIdentityProvider } from "@/lib/store-line-config";
 import { redirect } from "next/navigation";
 import { resolveProfileSuccessDestination } from "@/lib/profile-success-destination";
@@ -128,7 +128,7 @@ export default async function ProfilePage({ searchParams }: PageProps) {
   }
 
   // E6 回店關懷同意：與 LINE「我的」共用同一個判斷（readMemberCareConsentView）。
-  let careConsent: { show: boolean; consented: boolean } = { show: false, consented: false };
+  let careConsent: { show: boolean; on: boolean } = { show: false, on: false };
   if (customer && profileStoreCtx?.storeId) {
     try {
       careConsent = await import("@/server/services/care-automation").then((m) => m.readMemberCareConsentView(profileStoreCtx.storeId, customer!.id));
@@ -276,8 +276,8 @@ export default async function ProfilePage({ searchParams }: PageProps) {
           />
         </div>
 
-        {!showOnboardingBanner && careConsent.show && profileStore && (
-          <CareConsentCard storeName={profileStore.name} initialConsent={careConsent.consented} />
+        {!showOnboardingBanner && careConsent.show && (
+          <CareMessageSwitch initialOn={careConsent.on} />
         )}
 
         {!showOnboardingBanner && (

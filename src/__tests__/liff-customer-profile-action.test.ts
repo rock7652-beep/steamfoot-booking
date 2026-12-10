@@ -114,17 +114,17 @@ describe("E6 關懷訊息同意卡（LINE「我的」與網頁共用判斷）", 
 
   it("門市開啟 AUTO：帶出同意卡（預設不同意），只用本店、本人查詢", async () => {
     mockCustomerFindFirst.mockResolvedValueOnce(makeRow());
-    mockReadConsentView.mockResolvedValueOnce({ show: true, consented: false });
+    mockReadConsentView.mockResolvedValueOnce({ show: true, on: false });
     const r = await fetchLiffCustomerProfile();
-    expect(r.status === "ok" && r.profile.careConsent).toEqual({ show: true, consented: false });
+    expect(r.status === "ok" && r.profile.careConsent).toEqual({ show: true, on: false });
     expect(mockReadConsentView).toHaveBeenCalledWith("store-zhubei", CANONICAL_CUSTOMER_ID);
   });
 
   it("已同意：帶出目前狀態，方便本人取消", async () => {
     mockCustomerFindFirst.mockResolvedValueOnce(makeRow());
-    mockReadConsentView.mockResolvedValueOnce({ show: true, consented: true });
+    mockReadConsentView.mockResolvedValueOnce({ show: true, on: true });
     const r = await fetchLiffCustomerProfile();
-    expect(r.status === "ok" && r.profile.careConsent).toEqual({ show: true, consented: true });
+    expect(r.status === "ok" && r.profile.careConsent).toEqual({ show: true, on: true });
   });
 
   it("讀取失敗：其他資料照常顯示，只是不顯示同意卡", async () => {

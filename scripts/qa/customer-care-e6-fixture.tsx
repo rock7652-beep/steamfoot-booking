@@ -1,4 +1,4 @@
-// Synthetic preview of E6-AI 自動關懷: 提醒管理 single switch, 顧客經營 read-only status lines, member consent card.
+// Synthetic preview of E6-AI 自動關懷: 提醒管理 single switch, 顧客經營 read-only status lines, member care switch.
 // Synthetic data only; no authentication, production data, business writes or LINE.
 import {createRoot} from 'react-dom/client';
 import {PanelReadProvider} from '@/components/operations/panel-read-cache';
@@ -28,5 +28,5 @@ createRoot(document.getElementById('root')!).render(<PanelReadProvider><main cla
     <section aria-label="提醒管理 AI 自動關懷"><ReminderSettingsScope><ReminderSettingsList><ReturnCareCard storeId="qa-store" storeName="合成門市" panel={panel}/></ReminderSettingsList></ReminderSettingsScope></section>
     <CareWorkspace sections={sections} history={[]} tracked={tracked} today="2026-12-10"/>
   </>}
-  {params.get('view')==='member'&&<div className="mx-auto flex max-w-md flex-col gap-3">{/* LINE「我的」：與正式頁同一個元件 */}<ProfileReadyView profile={{id:'qa',name:'合成會員',phone:'0900000000',email:null,lineStatus:'linked',lineName:'合成',lineUserIdMasked:'U******0000',storeName:'合成門市',storeSlug:'qa',...(params.get('consent')==='hidden'?{careConsent:{show:false,consented:false}}:{careConsent:{show:true,consented:params.get('consent')==='yes'}})}}/></div>}
+  {params.get('view')==='member'&&<div className="mx-auto flex max-w-md flex-col gap-3">{/* LINE「我的」：與正式頁同一個元件 */}<ProfileReadyView profile={{id:'qa',name:'合成會員',phone:'0900000000',email:null,lineStatus:'linked',lineName:'合成',lineUserIdMasked:'U******0000',storeName:'合成門市',storeSlug:'qa',...(params.get('consent')==='hidden'?{careConsent:{show:false,on:false}}:{careConsent:{show:true,on:params.get('consent')==='yes'}})}}/></div>}
 </main></PanelReadProvider>);

@@ -244,9 +244,9 @@ it.skipIf(!enabled)("lets the customer stop and resume one type from the LINE bu
 });
 
 it.skipIf(!enabled)("records consent only for the given store's customer", async () => {
-  await service.setCareConsent(STORE, "no-line", true);
+  await service.setMemberCareMessage(STORE, "no-line", true);
   expect((await service.readCareConsent(STORE, "no-line")).consented).toBe(true);
-  await service.setCareConsent(STORE, "no-line", false);
+  await service.setMemberCareMessage(STORE, "no-line", false);
   expect((await service.readCareConsent(STORE, "no-line")).consented).toBe(false);
 });
 
@@ -412,27 +412,59 @@ it.skipIf(!enabled)("AI writing claims the shared store AI cost limit under the 
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: "e6-mid" } });
 });
 
+it.skipIf(!enabled)("member care switch: off without the customer's own consent; on, off and re-open save instantly; earlier stops stay respected; scoped to store and customer", async () => {
+  await prisma.customer.create({ data: { id: "sw-1", storeId: STORE, name: "sw-1", phone: "0911777001" } });
+  await prisma.customer.create({ data: { id: "sw-2", storeId: STORE, name: "sw-2", phone: "0911777002" } });
+  // 預設：沒有本人同意就是關閉（綁定 LINE 不等於同意），也不會因讀取而建立同意紀錄。
+  expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: false });
+  expect(await prisma.trialCarePreference.count({ where: { customerId: "sw-1" } })).toBe(0);
+  // 開啟 → 關閉 → 重新開啟，每次回覆資料庫實際狀態。
+  expect(await service.setMemberCareMessage(STORE, "sw-1", true)).toEqual({ on: true, trialStopped: false });
+  expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: true });
+  expect(await service.setMemberCareMessage(STORE, "sw-1", false)).toEqual({ on: false, trialStopped: false });
+  expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: false });
+  expect(await service.setMemberCareMessage(STORE, "sw-1", true)).toEqual({ on: true, trialStopped: false });
+  // 只寫本人：另一位顧客、別店同 id 都不受影響。
+  expect(await service.readMemberCareConsentView(STORE, "sw-2")).toEqual({ show: true, on: false });
+  expect(await prisma.trialCarePreference.count({ where: { customerId: "sw-2" } })).toBe(0);
+  expect(await service.readMemberCareConsentView("e6-b", "sw-1")).toEqual({ show: false, on: false });
+  // 從 LINE「不再接收此類訊息」停收回店關懷：開關顯示關閉；系統不會自行恢復，本人在會員專區重新開啟才恢復。
+  const token = (await prisma.trialCarePreference.findUniqueOrThrow({ where: { storeId_customerId: { storeId: STORE, customerId: "sw-1" } } })).token;
+  await prisma.trialCarePreference.update({ where: { token }, data: { careStoppedKinds: ["inactive"], careKindEventAt: { inactive: new Date().toISOString() } } });
+  expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: false });
+  expect((await service.readCareConsent(STORE, "sw-1")).consented).toBe(true); // 同意紀錄不被改寫
+  expect(await service.setMemberCareMessage(STORE, "sw-1", true, new Date(Date.now() + 1000))).toEqual({ on: true, trialStopped: false });
+  expect((await service.readCareConsent(STORE, "sw-1")).stoppedKinds).toEqual([]);
+  // 已停收體驗關懷（stoppedAt）：維持關閉，開關不重新開啟，也不寫入同意。
+  await prisma.trialCarePreference.create({ data: { storeId: STORE, customerId: "sw-2", token: TOKEN(9100), stoppedAt: new Date() } });
+  expect(await service.setMemberCareMessage(STORE, "sw-2", true)).toEqual({ on: false, trialStopped: true });
+  expect((await service.readCareConsent(STORE, "sw-2")).consented).toBe(false);
+  expect(await service.readMemberCareConsentView(STORE, "sw-2")).toEqual({ show: true, on: false });
+  // 關閉隨時可以。
+  expect(await service.setMemberCareMessage(STORE, "sw-2", false)).toEqual({ on: false, trialStopped: false });
+});
+
 it.skipIf(!enabled)("member consent card: shown when the store is on (AUTO), kept for consented customers, scoped to store and customer", async () => {
   // 本店 AUTO：未同意的顧客看得到同意卡，預設不同意（顯示卡片不代表同意）。
   await prisma.customer.create({ data: { id: "a-new", storeId: STORE, name: "a-new", phone: "0911888000" } });
-  expect(await service.readMemberCareConsentView(STORE, "a-new")).toEqual({ show: true, consented: false });
+  expect(await service.readMemberCareConsentView(STORE, "a-new")).toEqual({ show: true, on: false });
   expect((await service.readCareConsent(STORE, "a-new")).consented).toBe(false);
   // 門市關閉（e6-b 為 OFF）：未同意的顧客看不到；已同意的顧客仍保留入口，方便取消。
   await prisma.customer.create({ data: { id: "b-new", storeId: "e6-b", name: "b-new", phone: "0911888001" } });
-  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, consented: false });
-  expect(await service.readMemberCareConsentView("e6-b", "other-store")).toEqual({ show: true, consented: true });
+  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, on: false });
+  expect(await service.readMemberCareConsentView("e6-b", "other-store")).toEqual({ show: true, on: true });
   // 跨店、跨顧客：別店的顧客 id 不會讀到本店狀態。
-  expect(await service.readMemberCareConsentView("e6-b", "ok")).toEqual({ show: false, consented: false });
-  expect(await service.readMemberCareConsentView(STORE, "other-store")).toEqual({ show: false, consented: false });
+  expect(await service.readMemberCareConsentView("e6-b", "ok")).toEqual({ show: false, on: false });
+  expect(await service.readMemberCareConsentView(STORE, "other-store")).toEqual({ show: false, on: false });
   // 總部關閉顧客經營：不顯示給未同意的顧客。
   features.off.add("customer_care");
-  try { expect(await service.readMemberCareConsentView(STORE, "a-new")).toEqual({ show: false, consented: false }); }
+  try { expect(await service.readMemberCareConsentView(STORE, "a-new")).toEqual({ show: false, on: false }); }
   finally { features.off.clear(); }
   // 非蒸足模組不顯示。
   await prisma.customer.create({ data: { id: "course-member", storeId: "e6-course", name: "course-member", phone: "0911888002" } });
   await prisma.careAutomationSetting.create({ data: { storeId: "e6-course", kind: "inactive", mode: "AUTO" } });
-  expect(await service.readMemberCareConsentView("e6-course", "course-member")).toEqual({ show: false, consented: false });
+  expect(await service.readMemberCareConsentView("e6-course", "course-member")).toEqual({ show: false, on: false });
   // 舊的 CONFIRM 設定視為關閉。
   await prisma.careAutomationSetting.update({ where: { storeId_kind: { storeId: "e6-b", kind: "inactive" } }, data: { mode: "CONFIRM" } });
-  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, consented: false });
+  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, on: false });
 });

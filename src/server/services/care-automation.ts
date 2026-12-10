@@ -427,35 +427,65 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
 }
 
 /** 顧客本人在會員專區同意或取消同意接收回店關懷。 */
-export async function setCareConsent(storeId: string, customerId: string, consent: boolean, now = new Date()) {
-  await prisma.trialCarePreference.upsert({
-    where: { storeId_customerId: { storeId, customerId } },
-    create: { storeId, customerId, token: randomBytes(24).toString("hex"), careConsentAt: consent ? now : null },
-    update: { careConsentAt: consent ? now : null },
-  });
-}
-
 export async function readCareConsent(storeId: string, customerId: string) {
   const preference = await prisma.trialCarePreference.findUnique({ where: { storeId_customerId: { storeId, customerId } }, select: { careConsentAt: true, careStoppedKinds: true } });
   return { consented: !!preference?.careConsentAt, stoppedKinds: stoppedCareKinds(preference?.careStoppedKinds) };
 }
 
+/** 會員專區「關懷訊息」開關的狀態：on＝實際會接收（已同意，且沒有停收回店關懷或體驗關懷）。 */
+export type MemberCareMessageView = { show: boolean; on: boolean };
+
+function memberCareOn(preference: { careConsentAt: Date | null; stoppedAt: Date | null; careStoppedKinds: string[] } | null) {
+  return !!preference?.careConsentAt && !preference.stoppedAt && !stoppedCareKinds(preference.careStoppedKinds).includes("inactive");
+}
+
 /**
- * 會員專區（網頁「我的資料」與 LINE「我的」共用）：是否顯示關懷訊息同意卡。
- * 本店是蒸足、已開通 LINE 通知與顧客經營、且有開放自動關懷的類型為 AUTO 時顯示；本人已同意時一律顯示，方便隨時取消。
- * 只讀本店、本人；顯示卡片不代表同意，預設不同意。
+ * 會員專區（網頁「我的資料」與 LINE「我的」共用）：「關懷訊息」開關是否顯示、目前是否開啟。
+ * 本店是蒸足、已開通 LINE 通知與顧客經營、且回店關懷為 AUTO 時顯示；本人曾同意或停收過時一律顯示，方便自行管理。
+ * 開關只反映顧客本人的選擇：沒有本人同意就是關閉（綁定 LINE 不等於同意），停收過的維持關閉，系統不會自動開啟。
  */
-export async function readMemberCareConsentView(storeId: string, customerId: string): Promise<{ show: boolean; consented: boolean }> {
+export async function readMemberCareConsentView(storeId: string, customerId: string): Promise<MemberCareMessageView> {
   const store = await prisma.store.findUnique({ where: { id: storeId }, select: { industryModule: true } });
-  if (store?.industryModule !== "STEAMFOOT") return { show: false, consented: false };
+  if (store?.industryModule !== "STEAMFOOT") return { show: false, on: false };
   const customer = await prisma.customer.findFirst({ where: { id: customerId, storeId }, select: { id: true } });
-  if (!customer) return { show: false, consented: false };
-  const [state, auto] = await Promise.all([
-    readCareConsent(storeId, customerId),
+  if (!customer) return { show: false, on: false };
+  const [preference, auto] = await Promise.all([
+    prisma.trialCarePreference.findUnique({ where: { storeId_customerId: { storeId, customerId } }, select: { careConsentAt: true, stoppedAt: true, careStoppedKinds: true } }),
     prisma.careAutomationSetting.count({ where: { storeId, mode: "AUTO", kind: { in: [...CARE_AUTOMATION_AUTO_KINDS] } } }),
   ]);
-  if (state.consented) return { show: true, consented: true };
-  return { show: auto > 0 && await careAutomationFeaturesEnabled(storeId), consented: false };
+  const on = memberCareOn(preference);
+  if (preference?.careConsentAt || on) return { show: true, on };
+  return { show: auto > 0 && await careAutomationFeaturesEnabled(storeId), on: false };
+}
+
+/**
+ * 顧客本人切換「關懷訊息」（即時儲存）。開啟＝記錄本人同意並清除本人先前對回店關懷的停收；關閉＝取消同意。
+ * 先前在體驗關懷選擇「停止接收」的顧客不在這裡自動恢復（那是另一個流程的選擇），回傳 trialStopped 讓畫面說明。
+ * 在同一筆紀錄的鎖內讀寫（交易內只用 tx），與 LINE 停收／恢復按鈕依時間先後一致。只寫本店、本人。
+ */
+export async function setMemberCareMessage(storeId: string, customerId: string, on: boolean, now = new Date()): Promise<{ on: boolean; trialStopped: boolean }> {
+  return prisma.$transaction(async (tx) => {
+    const preference = await tx.trialCarePreference.upsert({
+      where: { storeId_customerId: { storeId, customerId } },
+      create: { storeId, customerId, token: randomBytes(24).toString("hex") },
+      update: {},
+      select: { id: true },
+    });
+    const [row] = await tx.$queryRaw<{ careConsentAt: Date | null; stoppedAt: Date | null; careStoppedKinds: string[]; careKindEventAt: unknown }[]>`
+      SELECT "careConsentAt", "stoppedAt", "careStoppedKinds", "careKindEventAt" FROM "TrialCarePreference" WHERE id = ${preference.id} FOR UPDATE`;
+    if (on && row?.stoppedAt) return { on: false, trialStopped: true };
+    const kinds = new Set(stoppedCareKinds(row?.careStoppedKinds));
+    const times = row?.careKindEventAt && typeof row.careKindEventAt === "object" && !Array.isArray(row.careKindEventAt) ? { ...(row.careKindEventAt as Record<string, unknown>) } : {};
+    if (on) { kinds.delete("inactive"); times.inactive = now.toISOString(); }
+    const updated = await tx.trialCarePreference.update({
+      where: { id: preference.id },
+      data: on
+        ? { careConsentAt: row?.careConsentAt ?? now, careStoppedKinds: [...kinds], careKindEventAt: times as Prisma.InputJsonObject }
+        : { careConsentAt: null },
+      select: { careConsentAt: true, stoppedAt: true, careStoppedKinds: true },
+    });
+    return { on: memberCareOn(updated), trialStopped: false };
+  });
 }
 
 /** LINE 按鈕：依類型停收或恢復。只認本店、本人的權杖；停收立即生效，不影響預約通知。 */

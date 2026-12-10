@@ -1,7 +1,7 @@
 /**
  * E6 正式站驗收修正：
  * - AI 自動關懷開關即時儲存：回覆資料庫實際狀態（畫面只顯示伺服器確認後的結果），值沒變不寫入，權限與店別照舊檢查。
- * - 會員同意：只有本人；本店有提供同意卡時才接受同意，取消同意隨時可以；只寫本店、本人。
+ * - 會員「關懷訊息」開關：只有本人；本店有提供開關時才接受開啟，關閉隨時可以；只寫本店、本人；先前停收體驗關懷者不重新開啟。
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,8 +9,8 @@ const m = vi.hoisted(() => ({
   user: null as null | Record<string, unknown>,
   storeCtx: null as null | { storeId: string; storeSlug: string },
   resolved: null as null | { id: string; storeId: string },
-  view: { show: true, consented: false },
-  setConsent: vi.fn(async () => undefined),
+  view: { show: true, on: false },
+  setConsent: vi.fn(async (_s: string, _c: string, on: boolean) => ({ on, trialStopped: false })),
   rows: [] as { kind: string; mode: string }[],
   upserts: [] as unknown[],
   writeError: null as null | Error,
@@ -23,7 +23,7 @@ vi.mock("@/lib/store-context", () => ({ getStoreContext: async () => m.storeCtx 
 vi.mock("@/server/queries/customer-completion", () => ({ resolveCustomerForUser: async () => ({ customer: m.resolved }) }));
 vi.mock("@/server/services/care-automation", () => ({
   readMemberCareConsentView: async () => m.view,
-  setCareConsent: m.setConsent,
+  setMemberCareMessage: m.setConsent,
 }));
 vi.mock("@/lib/permissions", () => ({
   requireWritablePermission: async () => { if (m.writeError) throw m.writeError; return { id: "u-owner", role: "OWNER", storeId: "s1" }; },
@@ -54,7 +54,7 @@ beforeEach(() => {
   m.user = { id: "u1", role: "CUSTOMER", storeId: "s1", customerId: "c1", email: null };
   m.storeCtx = { storeId: "s1", storeSlug: "s1" };
   m.resolved = { id: "c1", storeId: "s1" };
-  m.view = { show: true, consented: false };
+  m.view = { show: true, on: false };
   m.setConsent.mockClear();
   m.rows = [];
   m.upserts = [];
@@ -69,15 +69,25 @@ describe("會員本人同意／取消同意", () => {
   });
 
   it("本店未開放（沒有同意卡）：不接受同意，也不寫入", async () => {
-    m.view = { show: false, consented: false };
+    m.view = { show: false, on: false };
     expect(await setMyCareConsentAction({ consent: true })).toEqual({ success: false, error: "本店目前未開放關懷訊息" });
     expect(m.setConsent).not.toHaveBeenCalled();
   });
 
   it("取消同意隨時可以（即使門市已關閉）", async () => {
-    m.view = { show: false, consented: false };
+    m.view = { show: false, on: false };
     expect(await setMyCareConsentAction({ consent: false })).toEqual({ success: true, consent: false });
     expect(m.setConsent).toHaveBeenCalledWith("s1", "c1", false);
+  });
+
+  it("先前已停收（體驗關懷不再接收）：開啟不生效，回覆原狀", async () => {
+    m.setConsent.mockResolvedValueOnce({ on: false, trialStopped: true });
+    expect(await setMyCareConsentAction({ consent: true })).toEqual({ success: false, error: "您先前已選擇停止接收本店關懷，如需恢復請聯絡門市" });
+  });
+
+  it("寫入失敗：回覆失敗，畫面維持原狀", async () => {
+    m.setConsent.mockRejectedValueOnce(new Error("db"));
+    expect(await setMyCareConsentAction({ consent: true })).toEqual({ success: false, error: "儲存失敗，請稍後再試" });
   });
 
   it("非顧客（店家、員工）不能代為同意", async () => {
