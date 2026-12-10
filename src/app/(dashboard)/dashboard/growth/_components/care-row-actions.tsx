@@ -10,6 +10,7 @@ import type { CustomerFollowUpResult } from "@prisma/client";
 import { CareNoticeLines, type CareItem } from "./care-section";
 import { useCareWorkspace } from "./care-workspace";
 import { CareBookingButton } from "./care-booking-button";
+import { AutoCareRowButton } from "./care-auto-actions";
 
 const button = "inline-flex min-h-11 items-center justify-center rounded-lg px-3 text-sm font-medium disabled:opacity-50";
 export function CareRowActions({ item }: { item: CareItem }) {
@@ -52,6 +53,7 @@ export function CareRowActions({ item }: { item: CareItem }) {
   }
   return <>
     <div className="flex flex-wrap items-center justify-end gap-1">
+      {!item.readOnly && item.canFollowUp !== false && item.autoCare && item.state === "pending" && context && !context.outcomes[item.customerId] && <AutoCareRowButton customerId={item.customerId} name={item.name} offer={item.autoCare} onOutcome={outcome => { if (outcome) context.setOutcomes({ [item.customerId]: outcome }); }}/>}
       {!item.readOnly && item.canFollowUp !== false && <button type="button" onClick={() => setOpen(true)} className={`${button} bg-primary-600 text-white hover:bg-primary-700`}>{birthday ? "祝福紀錄" : "關懷"}</button>}
       {!item.readOnly && item.canBook !== false && <CareBookingButton item={item}/>}
       {(item.readOnly || (item.canFollowUp === false && item.canBook === false)) && <span className="text-sm text-earth-500">僅供查看</span>}

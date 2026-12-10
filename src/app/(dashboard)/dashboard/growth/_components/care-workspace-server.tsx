@@ -4,10 +4,13 @@ import type { IndustryModuleId } from "@/lib/industry-modules";
 import { getCustomerCareActivity, getCareItemState } from "@/server/queries/customer-care-activity";
 import { CareWorkspace, type CareSectionData } from "./care-workspace";
 import type { CareItem } from "./care-section";
+import type { AutoCareOffer } from "./care-auto-actions";
 
-export async function CareWorkspaceServer({ dataScope, storeId, module, month, staffScope = null, sections, readOnly = false, canFollowUp = true, canBook = true, selected }: {
+export async function CareWorkspaceServer({ dataScope, storeId, module, month, staffScope = null, sections, readOnly = false, canFollowUp = true, canBook = true, selected, careOffers }: {
   dataScope?:string; storeId: string; module: IndustryModuleId; month: string; staffScope?: string | null; sections: CareSectionData[];
   readOnly?: boolean; canFollowUp?: boolean; canBook?: boolean; selected?: CareReason | null;
+  /** E6 回店關懷待確認（customerId → 事件）；只附在同一關懷原因的列上。 */
+  careOffers?: Record<string, Omit<AutoCareOffer, "storeId">>;
 }) {
   const year = Number(month.slice(0, 4));
   const { customers, latest, nextBookings, notices } = await getCustomerCareActivity(storeId, module, staffScope, year, new Date(), dataScope);
@@ -19,7 +22,8 @@ export async function CareWorkspaceServer({ dataScope, storeId, module, month, s
     const activity = latest.get(`${item.customerId}:${section.reason}`) ?? null;
     const nextBooking = nextBookings.get(item.customerId) ?? null;
     return { ...item, dataScope, staffLabel: item.staffLabel ?? staffLabel, staffName: assignedNames.get(item.customerId) ?? null, readOnly, canFollowUp, canBook, module, courseMode: module === "course", careReason: section.reason, careYear: year,
-      activity, nextBooking, notices: notices.get(item.customerId) ?? null, ...getCareItemState(section.reason, year, activity, nextBooking) };
+      activity, nextBooking, notices: notices.get(item.customerId) ?? null, ...getCareItemState(section.reason, year, activity, nextBooking),
+      autoCare: !readOnly && canFollowUp && careOffers?.[item.customerId]?.kind === section.reason ? { ...careOffers[item.customerId], storeId } : null };
   }) }));
   const history: CareItem[] = [];
   for (const c of customers) for (const [key, activity] of latest) {

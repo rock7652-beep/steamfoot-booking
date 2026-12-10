@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ customers: vi.fn(), records: vi.fn(), steam: vi.fn(), course: vi.fn(), spa: vi.fn(), beauty: vi.fn(), trialLogs: vi.fn(), trialStops: vi.fn(), messages: vi.fn(), balance: vi.fn(), templates: vi.fn(), courseStops: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { customer: { findMany: m.customers }, customerFollowUp: { findMany: m.records }, booking: { findMany: m.steam }, trialCareLog: { findMany: m.trialLogs }, trialCarePreference: { findMany: m.trialStops }, messageLog: { findMany: m.messages }, sessionBalanceNotification: { findMany: m.balance }, messageTemplate: { findMany: m.templates } } }));
+vi.mock("@/lib/db", () => ({ prisma: { customer: { findMany: m.customers }, customerFollowUp: { findMany: m.records }, booking: { findMany: m.steam }, trialCareLog: { findMany: m.trialLogs }, careAutomationLog: { findMany: async () => [] }, trialCarePreference: { findMany: m.trialStops }, messageLog: { findMany: m.messages }, sessionBalanceNotification: { findMany: m.balance }, messageTemplate: { findMany: m.templates } } }));
 vi.mock("@/lib/course-db", () => ({ coursePrisma: { courseBooking: { findMany: m.course }, courseBalanceReminderPreference: { findMany: m.courseStops } } }));
 vi.mock("@/lib/spa-db", () => ({ spaPrisma: { spaBooking: { findMany: m.spa } } }));
 vi.mock("@/lib/beauty-db", () => ({ beautyPrisma: { beautyAppointment: { findMany: m.beauty } } }));

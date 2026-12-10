@@ -348,7 +348,7 @@ jobs:
       - name: Create schema in disposable database
         run: npx prisma db push --skip-generate
       - name: Store AI work flow and official LINE on PostgreSQL
-        run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/digital-butler-keyword-switch.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts src/__tests__/customer-care-cancelled.pg.test.ts src/__tests__/customer-care-return.pg.test.ts
+        run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/digital-butler-keyword-switch.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts src/__tests__/customer-care-cancelled.pg.test.ts src/__tests__/customer-care-return.pg.test.ts src/__tests__/care-automation.pg.test.ts
       - name: Course operations with one pooled connection (connection_limit=1)
         env:
           PLAN_REMINDER_POOL_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test

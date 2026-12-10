@@ -78,7 +78,7 @@ const contentRequest = (async () => {
  }
  if (activeTab === "logs") return { kind: "logs" as const, logs: await listNotificationCenterLogs(params) };
  const [workOrderEnabled] = await pendingSettings;
-    const [state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, activationEnabled] =
+    const [state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, activationEnabled, returnCare] =
       await Promise.all([
         getStoreReminderState(storeId),
         getSessionBalanceNotificationSetting(storeId),
@@ -90,8 +90,9 @@ const contentRequest = (async () => {
         prisma.trialCareLog.findMany({ where: { storeId }, orderBy: { createdAt: "desc" }, take: 50, include: { customer: { select: { name: true } } } }),
         prisma.store.findUniqueOrThrow({ where: { id: storeId }, select: { name: true, shopConfig: { select: { lineOfficialUrl: true } } } }),
         getPlanActivationEnabled(storeId),
+        import("@/server/services/care-automation").then((m) => m.readCareAutomationPanel(storeId)),
       ]);
-return { kind: "customer" as const, state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, workOrderEnabled, activationEnabled };
+return { kind: "customer" as const, state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, workOrderEnabled, activationEnabled, returnCare };
 })();
 const [health, settings, content] = await Promise.all([healthRequest, pendingSettings, contentRequest]);
 return { deliveryPaused:isSystemLineDeliveryPaused(),deliveryResumeAt:lineDeliveryResumeAt()?.toISOString()??null, module: "steamfoot" as const, actorId, storeId, readOnly, hqMaintainer, params, plan, activeTab, customerSection, workOrdersEnabled, previewBlocked, health, quotaEmail: settings[1], content };

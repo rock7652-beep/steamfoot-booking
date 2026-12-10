@@ -1,0 +1,101 @@
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  CARE_AUTOMATION_DAILY_STORE_CAP,
+  CARE_AUTOMATION_DEFAULT_BODIES,
+  CARE_AUTOMATION_SELECTABLE_MODES,
+  careAutomationBody,
+  careAutomationEpisodeKey,
+  careAutomationSkipReason,
+  readCareAutomationMode,
+  renderCareAutomationBody,
+  stoppedCareKinds,
+  validateCareAutomationBody,
+  withinCareAutomationHours,
+  type CareAutomationFacts,
+} from "@/lib/care-automation";
+
+const ok: CareAutomationFacts = {
+  production: true, systemPaused: false, featureEnabled: true, mode: "CONFIRM", requiredMode: "CONFIRM", stillEligible: true,
+  consented: true, stoppedKind: false, hasLine: true, futureBooking: false, followUpDeferred: false, humanHandling: false,
+  episodeHandled: false, recentCare: false, recentNotice: false, sentToday: 0, quotaAllowed: true,
+  now: new Date("2026-12-10T04:00:00Z"), // 12:00 台灣
+};
+
+describe("E6 care automation rules", () => {
+  it("allows a send only when every guard passes", () => {
+    expect(careAutomationSkipReason(ok)).toBeNull();
+    const cases: [Partial<CareAutomationFacts>, string][] = [
+      [{ production: false }, "預覽或測試環境不發送"],
+      [{ systemPaused: true }, "系統暫停 LINE 發送中"],
+      [{ featureEnabled: false }, "未開通 LINE 通知"],
+      [{ mode: "OFF" }, "店家未開啟此類關懷"],
+      [{ mode: "AUTO" }, "店家未開啟此類關懷"], // 人工確認送出不能在自動模式下代送
+      [{ episodeHandled: true }, "這次事件已處理過"],
+      [{ stillEligible: false }, "顧客狀態已變更，不再符合"],
+      [{ futureBooking: true }, "顧客已有預約"],
+      [{ followUpDeferred: true }, "已安排之後再追蹤"],
+      [{ consented: false }, "顧客尚未同意接收關懷訊息"],
+      [{ stoppedKind: true }, "顧客已停收此類訊息"],
+      [{ hasLine: false }, "未綁定本店 LINE"],
+      [{ humanHandling: true }, "真人客服處理中"],
+      [{ recentCare: true }, "30 天內已關懷過"],
+      [{ recentNotice: true }, "近 7 天已有其他自動通知"],
+      [{ sentToday: CARE_AUTOMATION_DAILY_STORE_CAP }, `今日已達每店上限 ${CARE_AUTOMATION_DAILY_STORE_CAP} 則`],
+      [{ now: new Date("2026-12-10T12:00:00Z") }, "非發送時段（10:00～20:00）"],
+      [{ quotaAllowed: false }, "本月通知額度已用完"],
+    ];
+    for (const [patch, reason] of cases) expect(careAutomationSkipReason({ ...ok, ...patch })).toBe(reason);
+  });
+
+  it("sends only between 10:00 and 20:00 Taipei time", () => {
+    expect(withinCareAutomationHours(new Date("2026-12-10T01:59:00Z"))).toBe(false); // 09:59
+    expect(withinCareAutomationHours(new Date("2026-12-10T02:00:00Z"))).toBe(true);  // 10:00
+    expect(withinCareAutomationHours(new Date("2026-12-10T11:59:00Z"))).toBe(true);  // 19:59
+    expect(withinCareAutomationHours(new Date("2026-12-10T12:00:00Z"))).toBe(false); // 20:00
+  });
+
+  it("keeps templates to two variables, a length limit, and a default", () => {
+    expect(validateCareAutomationBody(CARE_AUTOMATION_DEFAULT_BODIES.inactive)).toBeNull();
+    expect(validateCareAutomationBody("  ")).toBe("請輸入訊息內容。");
+    expect(validateCareAutomationBody("{{price}} 優惠")).toContain("只能使用");
+    expect(validateCareAutomationBody("字".repeat(301))).toContain("最多 300 字");
+    expect(careAutomationBody("cancelled", null)).toBe(CARE_AUTOMATION_DEFAULT_BODIES.cancelled);
+    expect(renderCareAutomationBody("{{customerName}}／{{storeName}}", " ", "暖暖")).toBe("您／暖暖");
+  });
+
+  it("identifies each event once and reads unknown values safely", () => {
+    expect(careAutomationEpisodeKey("cancelled", { bookingDate: "2026-12-01", slotTime: "10:00" })).toBe("cancelled:2026-12-01:10:00");
+    expect(careAutomationEpisodeKey("inactive", { lastVisitDate: "2026-11-20" })).toBe("inactive:2026-11-20");
+    expect(careAutomationEpisodeKey("inactive", {})).toBeNull();
+    expect(readCareAutomationMode("WHATEVER")).toBe("OFF");
+    expect(stoppedCareKinds(["inactive", "x", "cancelled"])).toEqual(["inactive", "cancelled"]);
+    expect(CARE_AUTOMATION_SELECTABLE_MODES).not.toContain("AUTO"); // E6-C 未開放
+  });
+});
+
+describe("E6 migration and wiring contract", () => {
+  const migration = readFileSync("prisma/migrations/20261210090000_care_automation/migration.sql", "utf8");
+  it("only adds columns and tables, with server-only RLS", () => {
+    const statements = migration.replace(/ON (DELETE|UPDATE) CASCADE/g, "");
+    expect(statements).not.toMatch(/\b(DROP|DELETE|UPDATE|TRUNCATE|GRANT|CREATE\s+POLICY)\b/i);
+    for (const table of ["CareAutomationSetting", "CareAutomationLog"]) {
+      expect(migration).toContain(`ALTER TABLE "${table}" ENABLE ROW LEVEL SECURITY;`);
+      expect(migration).toContain(`REVOKE ALL ON TABLE "${table}" FROM PUBLIC;`);
+    }
+    expect(migration).toContain('ADD COLUMN "careConsentAt" TIMESTAMP(3)'); // 預設 null = 未同意
+    expect(migration).toContain('CREATE UNIQUE INDEX "CareAutomationLog_storeId_kind_customerId_episodeKey_key"');
+  });
+  it("adds no schedule and does not touch the booking reminder rules", () => {
+    const vercel = readFileSync("vercel.json", "utf8");
+    expect(vercel).not.toContain("care-automation");
+    const service = readFileSync("src/server/services/care-automation.ts", "utf8");
+    expect(service).not.toContain("reminderRule");
+    expect(service).not.toMatch(/openai|anthropic|generateText/i); // 模板發送，不呼叫 AI
+  });
+  it("routes the stop button before trial care in the LINE webhook", () => {
+    const webhook = readFileSync("src/app/api/line/webhook/route.ts", "utf8");
+    expect(webhook.indexOf('startsWith("care-auto:")')).toBeGreaterThan(0);
+    expect(webhook.indexOf('startsWith("care-auto:")')).toBeLessThan(webhook.indexOf('startsWith("trial-care:")'));
+  });
+});
