@@ -52,6 +52,12 @@ vi.mock("@/lib/db", () => ({
   },
 }));
 
+// E6 關懷同意卡：預設讀取失敗（不顯示），個別測試覆寫。
+const mockReadConsentView = vi.fn();
+vi.mock("@/server/services/care-automation", () => ({
+  readMemberCareConsentView: (...args: unknown[]) => mockReadConsentView(...args),
+}));
+
 import { fetchLiffCustomerProfile } from "@/server/actions/liff-customer-profile";
 
 // ── shared fixtures ──
@@ -98,6 +104,37 @@ afterEach(() => {
 // ════════════════════════════════════════════════════════════════════════════
 // 1. Happy path
 // ════════════════════════════════════════════════════════════════════════════
+
+describe("E6 關懷訊息同意卡（LINE「我的」與網頁共用判斷）", () => {
+  beforeEach(() => {
+    mockRequireSession.mockResolvedValue(CUSTOMER_USER);
+    mockGetCanonicalId.mockResolvedValue(CANONICAL_CUSTOMER_ID);
+  });
+  afterEach(() => mockReadConsentView.mockReset());
+
+  it("門市開啟 AUTO：帶出同意卡（預設不同意），只用本店、本人查詢", async () => {
+    mockCustomerFindFirst.mockResolvedValueOnce(makeRow());
+    mockReadConsentView.mockResolvedValueOnce({ show: true, consented: false });
+    const r = await fetchLiffCustomerProfile();
+    expect(r.status === "ok" && r.profile.careConsent).toEqual({ show: true, consented: false });
+    expect(mockReadConsentView).toHaveBeenCalledWith("store-zhubei", CANONICAL_CUSTOMER_ID);
+  });
+
+  it("已同意：帶出目前狀態，方便本人取消", async () => {
+    mockCustomerFindFirst.mockResolvedValueOnce(makeRow());
+    mockReadConsentView.mockResolvedValueOnce({ show: true, consented: true });
+    const r = await fetchLiffCustomerProfile();
+    expect(r.status === "ok" && r.profile.careConsent).toEqual({ show: true, consented: true });
+  });
+
+  it("讀取失敗：其他資料照常顯示，只是不顯示同意卡", async () => {
+    mockCustomerFindFirst.mockResolvedValueOnce(makeRow());
+    mockReadConsentView.mockRejectedValueOnce(new Error("db"));
+    const r = await fetchLiffCustomerProfile();
+    expect(r.status).toBe("ok");
+    expect(r.status === "ok" && "careConsent" in r.profile).toBe(false);
+  });
+});
 
 describe("ok (CUSTOMER session + canonical id + row found)", () => {
   it("returns full profile with masked lineUserId tail", async () => {
