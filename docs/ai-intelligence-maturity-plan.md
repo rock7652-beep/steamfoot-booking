@@ -1527,7 +1527,7 @@ M0（立即開始並持續）→ M1 觀察（持續）→ M2 →（M2 決策後�
 - 自動發送門檻：建議確認送出 20 則、停收率 < 10%。
 
 
-#### 10.12.20 E6 第一階段開發（12/10 核准；PR #1748 經授權合併，Merge SHA `9bb4798e41ce5ae034cde2dc4d6adcb1f4665ee5`；正式 Migration 已授權但尚未執行，見本節「發布狀態」）
+#### 10.12.20 E6 第一階段開發（12/10 核准；PR #1748 經授權合併，Merge SHA `9bb4798e41ce5ae034cde2dc4d6adcb1f4665ee5`；正式 Migration 12/10 12:19 由 GPT 執行並經獨立唯讀驗收通過；待 GPT 部署 `9bb4798e4`）
 
 **使用者決定（12/10）**
 - **同意**：綁定 LINE 不等於同意，必須取得顧客本人明確同意才發送。系統原本沒有同意機制（只有停收），所以在會員專區「我的資料」新增「關懷訊息」，預設不接收。
@@ -1583,6 +1583,15 @@ M0（立即開始並持續）→ M1 觀察（持續）→ M2 →（M2 決策後�
 - **Migration 未執行**：本工作階段的正式資料庫連線為唯讀（`default_transaction_read_only=on`），寫入被拒；整筆交易未生效，事後核對正式庫無任何變更。依規定不換路繞過。
 - 待執行 SQL、執行後驗收查詢及回退方案：`docs/verification/e6-care-automation-production-migration-20261210.sql`（DDL 與紀錄同一交易，含防重複執行檢查）。
 - **部署順序**：main `9bb4798e4` 依賴新表；**必須先完成 Migration 再部署**，否則顧客經營等頁面會讀取不存在的資料表而出錯。E4（`41de9fd8d`）若需先上線，請部署 `41de9fd8d`，不要部署較新的 main。
+- **Migration 已執行（12/10 12:19:28 台灣時間，GPT）**；獨立唯讀驗收（Claude）全部通過：
+  - 欄位：兩張表共 22 欄與三個新增欄位的型別、可否為空、預設值、時間精度，皆與 Migration 及 Prisma schema 一致（`careStoppedKinds` 依 Prisma 清單欄位慣例可為空、預設空陣列；`careKindEventAt` 不可為空、預設 `{}`）。
+  - 主鍵 2、一般索引 2、唯一索引 1（共 5 個）；外鍵 3 個，皆 ON DELETE／UPDATE CASCADE，顧客外鍵為（顧客, 門市）複合鍵。
+  - RLS 啟用、無 policy；權限只有資料庫擁有者，anon／authenticated 無任何權限，與既有私有表 `DigitalButlerReplyAsset` 相同。
+  - 紀錄：`20261210090000_care_automation` 完成、checksum `aaa25ba8…49ab` 相符、未回復；共 179 筆、無未完成。
+  - 既有資料：TrialCarePreference 仍 9 筆，原欄位雜湊與執行前相同（`332513e8…c000`）；Customer 921、Store 10 不變。
+  - 預設狀態：同意 0、停收 0、類型事件 0、門市設定 0（全部關閉）、發送紀錄 0。
+- **#1730 未被變動**：`20261209090000_add_reminder_diagnostic_read_policy` 於 12/09 14:21 完成（checksum `06941632…d72a`，與檔案相符）；`CronRunLog` 唯讀政策、`reminder_diagnostics.reminder_runs` 檢視與兩個不可登入角色皆在。
+- 驗收通過，交由 GPT 部署並 Promote `9bb4798e4`（部署前再確認最新正式版本）。
 - 上線後：所有門市維持關閉；暖暖為首間試行門市但暫不開啟；先驗收真實登入的提醒管理、顧客經營、會員專區同意畫面；不代替顧客同意、不發測試 LINE；E6-C 維持鎖定。
 
 #### 10.12.21 正式站唯讀驗證（12/10 10:40，正式版本 `2939728847e3`）
