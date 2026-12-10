@@ -35,7 +35,7 @@ describe("E6 care automation rules", () => {
     const cases: [Partial<CareAutomationFacts>, string][] = [
       [{ production: false }, "預覽或測試環境不發送"],
       [{ systemPaused: true }, "系統暫停 LINE 發送中"],
-      [{ featureEnabled: false }, "未開通 LINE 通知"],
+      [{ featureEnabled: false }, "未開通 LINE 通知或顧客經營"],
       [{ mode: "OFF" }, "店家未開啟此類關懷"],
       [{ mode: "CONFIRM" }, "店家未開啟此類關懷"], // 舊的人工確認設定視為關閉
       [{ episodeHandled: true }, "這次事件已處理過"],

@@ -199,6 +199,12 @@ async function recentOtherNotice(storeId: string, customerId: string, now: Date)
   return (notices.get(customerId)?.notices.length ?? 0) > 0;
 }
 
+/** 自動關懷需同時開通 LINE 通知與顧客經營；總部關閉任一項即停止發送。 */
+async function careAutomationFeaturesEnabled(storeId: string): Promise<boolean> {
+  const [line, care] = await Promise.all([hasStoreFeature(storeId, FEATURES.LINE_REMINDER), hasStoreFeature(storeId, FEATURES.CUSTOMER_CARE)]);
+  return line && care;
+}
+
 /** 一位顧客、一個事件此刻的發送事實（全部重新讀取）。 */
 async function readFacts(store: StoreContext, target: CareAutomationTarget, requiredMode: CareAutomationMode, eligible: boolean, now: Date, dailyCap: number) {
   const storeId = store.id;
@@ -206,7 +212,7 @@ async function readFacts(store: StoreContext, target: CareAutomationTarget, requ
   const history = [...(await careHistoryCustomerIds(storeId, [target.customerId])).keys()];
   const [setting, featureEnabled, customer, preference, mergedStops, booked, followUp, handled, recentCare, sentToday, usage] = await Promise.all([
     prisma.careAutomationSetting.findUnique({ where: { storeId_kind: { storeId, kind: target.kind } } }),
-    hasStoreFeature(storeId, FEATURES.LINE_REMINDER),
+    careAutomationFeaturesEnabled(storeId),
     prisma.customer.findFirst({ where: { id: target.customerId, storeId, mergedIntoCustomerId: null, NOT: { user: { is: { status: "SUSPENDED" } } } }, select: { name: true, lineUserId: true } }),
     prisma.trialCarePreference.findUnique({ where: { storeId_customerId: { storeId, customerId: target.customerId } } }),
     prisma.trialCarePreference.count({ where: { storeId, customerId: { in: history.filter(id => id !== target.customerId) }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { has: target.kind } }] } }),
@@ -369,7 +375,7 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
   for (const { store, kinds } of byStore.values()) {
     if (Date.now() > deadline) break;
     try {
-      if (!await hasStoreFeature(store.id, FEATURES.LINE_REMINDER)) continue;
+      if (!await careAutomationFeaturesEnabled(store.id)) continue;
       // 還沒有任何顧客同意時不必計算名單（每 5 分鐘執行，避免無謂的查詢）。
       if (!await prisma.trialCarePreference.count({ where: { storeId: store.id, careConsentAt: { not: null } } })) continue;
       const now = clock();

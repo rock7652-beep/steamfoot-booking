@@ -126,7 +126,7 @@ export type CareAutomationFacts = {
 export function careAutomationSkipReason(f: CareAutomationFacts): string | null {
   if (!f.production) return "預覽或測試環境不發送";
   if (f.systemPaused) return "系統暫停 LINE 發送中";
-  if (!f.featureEnabled) return "未開通 LINE 通知";
+  if (!f.featureEnabled) return "未開通 LINE 通知或顧客經營";
   if (f.mode === "OFF" || f.mode !== f.requiredMode) return "店家未開啟此類關懷";
   if (f.episodeHandled) return "這次事件已處理過";
   if (!f.stillEligible) return "顧客狀態已變更，不再符合";

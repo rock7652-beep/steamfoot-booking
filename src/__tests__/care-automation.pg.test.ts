@@ -14,7 +14,9 @@ const line = vi.hoisted(() => ({
   probe: vi.fn(async () => ({ status: "COMPATIBLE" })),
 }));
 vi.mock("@/lib/line", () => ({ pushMessage: line.push, probeStoreLineRecipient: line.probe }));
-vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: async () => true }));
+// 總部關閉的模組（例如 customer_care）；預設全部開通。
+const features = vi.hoisted(() => ({ off: new Set<string>() }));
+vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: async (_storeId: string, key: string) => !features.off.has(key) }));
 vi.mock("@/lib/line-delivery-pause", () => ({ isSystemLineDeliveryPaused: () => false, isLineDeliveryEventCurrent: () => true }));
 vi.mock("@/server/services/digital-butler-fixed-reply-ownership", () => ({
   fixedReplyOwnershipSnapshot: async (_storeId: string, userId: string) => {
@@ -306,6 +308,16 @@ it.skipIf(!enabled)("does not send when the manager switches it off while the me
 
 it.skipIf(!enabled)("runs automatically: observation cap of 5, consent required, AI text with template fallback", async () => {
   const w = writer(({ customerName }) => customerName === "run-3" ? null : `${customerName}，好久不見！天氣轉涼，想來放鬆時直接回覆這則訊息喔。`);
+  // 總部關閉顧客經營（LINE 通知仍開）時，既有的自動設定也不得發送。
+  features.off.add("customer_care");
+  try {
+    expect(await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-run"], writer: w })).toMatchObject({ sent: 0 });
+    const store = await prisma.store.findUniqueOrThrow({ where: { id: "e6-run" } });
+    expect(await service.deliverCareAutomation(store, inactive("run-1"), { clock: () => noon, dailyCap: 5, compose: template, mode: "AUTO" }))
+      .toMatchObject({ status: "SKIPPED", reason: "未開通 LINE 通知或顧客經營", stop: true });
+    expect(line.push).not.toHaveBeenCalled();
+    expect(await prisma.careAutomationLog.count({ where: { storeId: "e6-run" } })).toBe(0);
+  } finally { features.off.clear(); }
   const result = await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-run"], writer: w });
   expect(result).toMatchObject({ sent: 5, failed: 0 });
   expect(result.ai + result.template).toBe(5);
