@@ -495,11 +495,13 @@ async function trialCareAhead(storeId: string, customerId: string): Promise<bool
 
 /**
  * 開關顯示與實際發送一致：兩種關懷各自依發送端的條件判斷，任一種仍會送達即為開啟。
- * 體驗後關懷只看 stoppedAt（與發送端相同）；AI 回店關懷需本人同意、未停收，且合併進來的舊紀錄也沒有停收。
+ * stoppedAt 兩種發送端都視為停收；體驗後關懷只看 stoppedAt；AI 回店關懷另需本人同意、未停收回店關懷，且合併進來的舊紀錄也沒有停收。
  */
 async function memberCareReceives(storeId: string, customerId: string, preference: MemberCarePreference | null, mergedStops: number): Promise<boolean> {
+  // 體驗關懷停收（stoppedAt）在 AI 回店關懷發送端同樣視為停收：兩種都不會送。
+  if (preference?.stoppedAt) return false;
   const returnCare = !!preference?.careConsentAt && !stoppedCareKinds(preference.careStoppedKinds).includes("inactive") && mergedStops === 0;
-  return returnCare || (!preference?.stoppedAt && await trialCareAhead(storeId, customerId));
+  return returnCare || await trialCareAhead(storeId, customerId);
 }
 
 /**

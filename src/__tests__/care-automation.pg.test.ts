@@ -519,4 +519,8 @@ it.skipIf(!enabled)("member consent card: shown when the store is on (AUTO), kep
   expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: true });
   expect(await service.setMemberCareMessage("e6-b", "b-new", false)).toEqual({ on: false, blocked: false });
   expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: false });
+  // 已同意回店關懷，之後在體驗關懷訊息按停收（只設 stoppedAt）：兩種發送端都不會送，開關顯示關閉，本人可直接重新開啟。
+  await prisma.trialCarePreference.update({ where: { storeId_customerId: { storeId: "e6-b", customerId: "b-new" } }, data: { careConsentAt: new Date(), careStoppedKinds: [], stoppedAt: new Date() } });
+  expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: true, on: false });
+  expect(await service.setMemberCareMessage("e6-b", "b-new", true, new Date(Date.now() + 60_000))).toEqual({ on: true, blocked: false });
 });
