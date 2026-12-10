@@ -5,7 +5,8 @@
  *   由 AI 依顧客實際狀況撰寫一則問候並發送；未開通 AI 數位管家的門市改用固定模板。顧客回覆後由數位管家承接。
  * - 舊的「人工確認」設定（CONFIRM）一律視為關閉，不發送。
  * - 防護由系統共用規則決定，不提供給店家調整：每人 30 天最多 1 則（跨類型）、近 7 天已有其他自動通知不送、
- *   每店每日上限（開始後 14 天觀察期每日 5 則）、台灣時間 10:00～20:00 才送、需顧客明確同意、停收立即生效。
+ *   每店每日上限（開始後 14 天觀察期每日 5 則）、台灣時間 10:00～20:00 才送、停收立即生效。
+ *   2026-12-10 使用者校正（AI 是店長的代理人）：回店關懷沿用體驗後關懷的拒收判斷，會員預設接收、可隨時停收；不需另外同意。
  */
 import type { CareReason } from "@/lib/customer-care-lifecycle";
 
@@ -103,7 +104,6 @@ export type CareAutomationFacts = {
   /** 本次發送需要的模式（人工確認送出為 CONFIRM）。 */
   requiredMode: CareAutomationMode;
   stillEligible: boolean;
-  consented: boolean;
   stoppedKind: boolean;
   hasLine: boolean;
   futureBooking: boolean;
@@ -132,7 +132,6 @@ export function careAutomationSkipReason(f: CareAutomationFacts): string | null 
   if (!f.stillEligible) return "顧客狀態已變更，不再符合";
   if (f.futureBooking) return "顧客已有預約";
   if (f.followUpDeferred) return "已安排之後再追蹤";
-  if (!f.consented) return "顧客尚未同意接收關懷訊息";
   if (f.stoppedKind) return "顧客已停收此類訊息";
   if (!f.hasLine) return "未綁定本店 LINE";
   if (f.humanHandling) return "真人客服處理中";

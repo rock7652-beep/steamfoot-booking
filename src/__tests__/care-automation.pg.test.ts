@@ -73,6 +73,7 @@ async function seed() {
   };
   await regular("ok");
   await regular("no-consent", { consent: false });
+  await regular("cap-fresh", { consent: false });
   await regular("stopped-kind", { stoppedKinds: ["inactive"] });
   await regular("stopped-other-kind", { stoppedKinds: ["cancelled"] });
   await regular("stopped-trial", { stoppedAt: true });
@@ -174,7 +175,9 @@ it.skipIf(!enabled)("checks every guard per customer and only sends to the eligi
   expect(by.ok).toMatchObject({ status: "SENT" });
   expect(by["stopped-other-kind"]).toMatchObject({ status: "SENT" }); // 只停收另一類型
   expect(by["cared-long-ago"]).toMatchObject({ status: "SENT" });     // 超過 30 天
-  expect(by["no-consent"].reason).toBe("顧客尚未同意接收關懷訊息");
+  // 預設接收：沒有同意紀錄也照常關懷（沿用體驗後關懷的拒收判斷）；建立的偏好紀錄只有停收用 token，不寫入同意。
+  expect(by["no-consent"]).toMatchObject({ status: "SENT" });
+  expect(await prisma.trialCarePreference.findUniqueOrThrow({ where: { storeId_customerId: { storeId: STORE, customerId: "no-consent" } } })).toMatchObject({ careConsentAt: null, stoppedAt: null, careStoppedKinds: [] });
   expect(by["stopped-kind"].reason).toBe("顧客已停收此類訊息");
   expect(by["stopped-trial"].reason).toBe("顧客已停收此類訊息");
   expect(by["no-line"].reason).toBe("未綁定本店 LINE");
@@ -185,11 +188,11 @@ it.skipIf(!enabled)("checks every guard per customer and only sends to the eligi
   expect(by["cared-recently"].reason).toBe("30 天內已關懷過");
   expect(by["other-notice"].reason).toBe("近 7 天已有其他自動通知");
   expect(outcomes.filter(o => o.status === "SKIPPED").every(o => !o.stop)).toBe(true); // 顧客層級原因不會停掉整家店
-  expect(line.push).toHaveBeenCalledTimes(3);
+  expect(line.push).toHaveBeenCalledTimes(4);
   const sent = await prisma.careAutomationLog.findMany({ where: { storeId: STORE, status: "SENT", mode: "AUTO" }, orderBy: { customerId: "asc" } });
-  expect(sent.map(l => [l.customerId, l.actorUserId])).toEqual([["cared-long-ago", null], ["ok", null], ["stopped-other-kind", null]]);
-  expect(sent[1].body).toBe("ok 您好，這裡是暖暖測試店（inactive）");
-  expect(await prisma.messageLog.count({ where: { storeId: STORE, status: "SENT", renderedBody: { startsWith: "[回店關懷]" } } })).toBe(3);
+  expect(sent.map(l => [l.customerId, l.actorUserId])).toEqual([["cared-long-ago", null], ["no-consent", null], ["ok", null], ["stopped-other-kind", null]]);
+  expect(sent[2].body).toBe("ok 您好，這裡是暖暖測試店（inactive）");
+  expect(await prisma.messageLog.count({ where: { storeId: STORE, status: "SENT", renderedBody: { startsWith: "[回店關懷]" } } })).toBe(4);
   expect(quotes).toHaveBeenCalled(); // E7：送達後保存原文
 });
 
@@ -227,8 +230,7 @@ it.skipIf(!enabled)("sends the E1 cancelled-without-rebook care and shows it on 
 it.skipIf(!enabled)("stops at the store's daily cap", async () => {
   const count = await prisma.careAutomationLog.count({ where: { storeId: STORE, status: { in: ["SENDING", "SENT", "FAILED"] }, createdAt: { gte: new Date(`${today}T00:00:00+08:00`) } } });
   for (let i = count; i < 10; i++) await prisma.careAutomationLog.create({ data: { storeId: STORE, customerId: "no-line", module: "STEAMFOOT", kind: "inactive", episodeKey: `filler:${i}`, mode: "AUTO", status: "SENT", sentAt: new Date() } });
-  await prisma.trialCarePreference.create({ data: { storeId: STORE, customerId: "no-consent", token: TOKEN(9002), careConsentAt: day(-1) } });
-  expect((await send([inactive("no-consent")]))[0]).toMatchObject({ reason: "今日已達每店上限 10 則", stop: true });
+  expect((await send([inactive("cap-fresh")]))[0]).toMatchObject({ reason: "今日已達每店上限 10 則", stop: true });
   expect(line.push).not.toHaveBeenCalled();
 });
 
@@ -323,9 +325,8 @@ it.skipIf(!enabled)("runs automatically: observation cap of 5, consent required,
   expect(result).toMatchObject({ sent: 5, failed: 0 });
   expect(result.ai + result.template).toBe(5);
   const logs = await prisma.careAutomationLog.findMany({ where: { storeId: "e6-run" } });
-  expect(logs).toHaveLength(5); // 上限之後與未同意的人都不寫紀錄
+  expect(logs).toHaveLength(5); // 上限之後的人不寫紀錄
   expect(logs.every(l => l.mode === "AUTO" && l.status === "SENT" && l.actorUserId === null)).toBe(true);
-  expect(logs.some(l => l.customerId === "run-no-consent")).toBe(false);
   for (const log of logs) expect(log.body).toBe(log.customerId === "run-3"
     ? "run-3 您好，這裡是e6-run 店。好一陣子沒見到您了，最近還好嗎？想再來放鬆時，直接回覆這則訊息，我們幫您安排時間。"
     : `${log.customerId}，好久不見！天氣轉涼，想來放鬆時直接回覆這則訊息喔。`);
@@ -413,11 +414,11 @@ it.skipIf(!enabled)("AI writing claims the shared store AI cost limit under the 
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: "e6-mid" } });
 });
 
-it.skipIf(!enabled)("member care switch: one switch for trial care and AI return care; shown on only when care will actually be sent (no consent is ever implied); off stops both; on resumes both and records consent; existing stops kept; scoped to store and customer", async () => {
+it.skipIf(!enabled)("member care switch: one switch for trial care and AI return care; default on when care will actually be sent (no consent is written); off stops both; on resumes both; existing stops kept; scoped to store and customer", async () => {
   await prisma.customer.create({ data: { id: "sw-1", storeId: STORE, name: "sw-1", phone: "0911777001", lineUserId: "U-sw-1" } });
   await prisma.customer.create({ data: { id: "sw-2", storeId: STORE, name: "sw-2", phone: "0911777002" } });
-  // 沒有同意、也沒有體驗後關懷待送：實際不會收到，顯示關閉；只讀不建立紀錄，也不寫入同意。
-  expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: false });
+  // 本店 AI 回店關懷開啟中、沒有停收：預設接收，顯示開啟；只讀不建立紀錄，也不寫入同意。
+  expect(await service.readMemberCareConsentView(STORE, "sw-1")).toEqual({ show: true, on: true });
   expect(await prisma.trialCarePreference.count({ where: { customerId: "sw-1" } })).toBe(0);
   // 關閉：同時停收體驗後關懷（stoppedAt）與回店關懷，並取消同意。
   const t0 = new Date("2026-12-10T03:00:00Z");
@@ -463,14 +464,15 @@ it.skipIf(!enabled)("member care switch: one switch for trial care and AI return
 });
 
 it.skipIf(!enabled)("member consent card: shown when the store is on (AUTO), kept for consented customers, scoped to store and customer", async () => {
-  // 本店 AUTO：顯示開關；尚未同意的顧客不會收到 AI 回店關懷，顯示關閉（不寫入同意）。
+  // 本店 AUTO：顯示開關；沒有停收即預設接收、顯示開啟（不寫入同意）。
   await prisma.customer.create({ data: { id: "a-new", storeId: STORE, name: "a-new", phone: "0911888000" } });
-  expect(await service.readMemberCareConsentView(STORE, "a-new")).toEqual({ show: true, on: false });
+  expect(await service.readMemberCareConsentView(STORE, "a-new")).toEqual({ show: true, on: true });
   expect((await service.readCareConsent(STORE, "a-new")).consented).toBe(false);
   // 門市都沒有在發送關懷（e6-b 為 OFF、沒有體驗後關懷）：一般顧客看不到；已同意的顧客仍保留入口，方便關閉。
   await prisma.customer.create({ data: { id: "b-new", storeId: "e6-b", name: "b-new", phone: "0911888001" } });
   expect(await service.readMemberCareConsentView("e6-b", "b-new")).toEqual({ show: false, on: false });
-  expect(await service.readMemberCareConsentView("e6-b", "other-store")).toEqual({ show: true, on: true });
+  // 曾同意的顧客保留入口；本店沒有在發送關懷時實際不會收到，顯示關閉。
+  expect(await service.readMemberCareConsentView("e6-b", "other-store")).toEqual({ show: true, on: false });
   // 跨店、跨顧客：別店的顧客 id 不會讀到本店狀態。
   expect(await service.readMemberCareConsentView("e6-b", "ok")).toEqual({ show: false, on: false });
   expect(await service.readMemberCareConsentView(STORE, "other-store")).toEqual({ show: false, on: false });
