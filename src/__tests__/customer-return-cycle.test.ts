@@ -48,6 +48,11 @@ describe("returnCycle", () => {
     expect(c.alertAfterDays).toBe(30);
   });
 
+  it("a long absence before the window does not mark a renewed weekly habit unstable", () => {
+    const c = returnCycle(visits(20, 27, 34, 250), TODAY);
+    expect(c).toMatchObject({ visits: 4, usualGapDays: 7, stable: true, alertAfterDays: 14 });
+  });
+
   it("uses at most the latest 8 gaps", () => {
     const old = [200, 230, 260, 290]; // 30-day gaps, older than the latest 8 weekly gaps
     const c = returnCycle(visits(20, 27, 34, 41, 48, 55, 62, 69, 76, ...old), TODAY);

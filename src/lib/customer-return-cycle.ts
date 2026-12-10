@@ -58,7 +58,8 @@ export function returnCycle(visitDates: readonly string[], today: string): Retur
   const gaps: number[] = [];
   const last = days[days.length - 1];
   for (let i = days.length - 1; i > 0 && gaps.length < RETURN_CYCLE_MAX_GAPS; i--) {
-    if (days[i] <= last - RETURN_CYCLE_LOOKBACK_DAYS) break;
+    // 間隔兩端都要在視窗內：視窗外的長期中斷不影響最近的規律。
+    if (days[i - 1] <= last - RETURN_CYCLE_LOOKBACK_DAYS) break;
     gaps.push(days[i] - days[i - 1]);
   }
   if (gaps.length < 2) return { visits: days.length, usualGapDays: null, stable: false, alertAfterDays: RETURN_ALERT_MAX_DAYS };
