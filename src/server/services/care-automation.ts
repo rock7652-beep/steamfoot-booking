@@ -20,6 +20,7 @@ import {
   readCareAutomationMode,
   renderCareAutomationBody,
   stoppedCareKinds,
+  withinCareAutomationHours,
   type CareAutomationFacts,
   type CareAutomationKind,
   type CareAutomationMode,
@@ -236,21 +237,23 @@ export async function listCareAutomationOffers(storeId: string, now = new Date()
  * 店長確認送出（單筆或整區）。依序逐位處理；每位都重新檢查後才送，且同一事件只會有一筆紀錄。
  * 回傳每位的結果，讓畫面如實顯示「已送出／未送出（原因）／失敗（不自動重送）」。
  */
-export async function sendConfirmedCareAutomation(input: { storeId: string; actorUserId: string; targets: CareAutomationTarget[]; now?: Date }): Promise<CareAutomationOutcome[]> {
+export async function sendConfirmedCareAutomation(input: { storeId: string; actorUserId: string; targets: CareAutomationTarget[]; clock?: () => Date }): Promise<CareAutomationOutcome[]> {
   const { storeId, actorUserId } = input;
-  const now = input.now ?? new Date();
+  // 每位顧客各自取當下時間：批次送到一半跨過發送時段結束時，後面的人不送。
+  const clock = input.clock ?? (() => new Date());
   const outcomes: CareAutomationOutcome[] = [];
   const targets = input.targets.filter(t => isCareAutomationKind(t.kind) && typeof t.customerId === "string" && typeof t.episodeKey === "string")
     .filter((t, i, all) => all.findIndex(o => o.customerId === t.customerId) === i); // 同一位顧客一次只送一則
   if (!targets.length) return outcomes;
   const store = await prisma.store.findUnique({ where: { id: storeId } });
   if (!store) return targets.map(t => ({ customerId: t.customerId, kind: t.kind, status: "SKIPPED", reason: "找不到門市" }));
-  const episodes = await currentCareAutomationEpisodes(storeId, [...new Set(targets.map(t => t.kind))]);
   for (const target of targets) {
-    const current = episodes.get(`${target.kind}:${target.customerId}`);
-    const eligible = current?.episodeKey === target.episodeKey;
+    const now = clock();
     let state;
     try {
+      // 每位顧客送出前重新判斷是否仍符合（例如批次進行中剛買了新套票），不沿用批次開始時的名單。
+      const current = (await currentCareAutomationEpisodes(storeId, [target.kind])).get(`${target.kind}:${target.customerId}`);
+      const eligible = current?.episodeKey === target.episodeKey;
       state = await readFacts(store, target, "CONFIRM", eligible, now);
     } catch {
       outcomes.push({ customerId: target.customerId, kind: target.kind, status: "SKIPPED", reason: "無法確認顧客狀態，未發送" });
@@ -298,7 +301,8 @@ export async function sendConfirmedCareAutomation(input: { storeId: string; acto
         prisma.trialCarePreference.findUnique({ where: { id: preference.id } }),
       ]);
       let late: string | null = null;
-      if (readCareAutomationMode(latestSetting?.mode) !== "CONFIRM" || latestSetting?.updatedAt.getTime() !== settingUpdatedAt) late = "店家已關閉或修改設定";
+      if (!withinCareAutomationHours(clock())) late = "已超過發送時段，未發送";
+      else if (readCareAutomationMode(latestSetting?.mode) !== "CONFIRM" || latestSetting?.updatedAt.getTime() !== settingUpdatedAt) late = "店家已關閉或修改設定";
       else if (!latestPreference?.careConsentAt || latestPreference.stoppedAt || stoppedCareKinds(latestPreference.careStoppedKinds).includes(target.kind)) late = "顧客已取消同意或停收";
       else if ((await probeStoreLineRecipient(storeId, state.lineUserId!)).status !== "COMPATIBLE") late = "本店 LINE 綁定尚未確認或無法傳送";
       else {
