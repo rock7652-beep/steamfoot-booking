@@ -15,6 +15,8 @@ const sections:CareSectionData[]=[{reason:'inactive',title:'好久不見',descri
   base('c','合成顧客丙',{autoCare:{status:'no_reply',sentDate:'2026/12/03'}}),
   base('d','合成顧客丁'),
 ]}];
+// 已購新方案、不再符合提醒，但 AI 仍在追蹤的顧客。
+const tracked:CareItem[]=[base('e','合成顧客庚',{reason:'回店關懷・提醒條件已解除',meta:null,state:'pending',label:'',autoCare:{status:'needs_you',sentDate:'2026/12/07'}})];
 const params=new URLSearchParams(location.search);
 const on=params.get('on')==='1';
 const panel={on,aiWriter:true,observing:true,dailyCap:5,sentToday:2,counts:{sent:6,replied:2,booked:1,needsYou:1},stopped:1,logs:[
@@ -24,7 +26,7 @@ createRoot(document.getElementById('root')!).render(<PanelReadProvider><main cla
   <p className="text-sm">隔離預覽 · E6-AI 自動關懷 · 合成資料</p>
   {params.get('view')!=='member'&&<>
     <section aria-label="提醒管理 AI 自動關懷"><ReminderSettingsScope><ReminderSettingsList><ReturnCareCard storeId="qa-store" storeName="合成門市" panel={panel}/></ReminderSettingsList></ReminderSettingsScope></section>
-    <CareWorkspace sections={sections} history={[]} today="2026-12-10"/>
+    <CareWorkspace sections={sections} history={[]} tracked={tracked} today="2026-12-10"/>
   </>}
   {params.get('view')==='member'&&<div className="mx-auto max-w-2xl"><CareConsentCard storeName="合成門市" initialConsent={false}/></div>}
 </main></PanelReadProvider>);

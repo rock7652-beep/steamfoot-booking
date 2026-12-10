@@ -37,7 +37,7 @@ export async function CareWorkspaceServer({ dataScope, storeId, module, month, s
     const activity = latest.get(`${c.id}:inactive`) ?? null;
     const needsYou = autoCare.status === "needs_you";
     tracked.push({ dataScope, customerId: c.id, name: c.name, phoneLabel: c.phone || "未提供電話", staffLabel, staffName: assignedNames.get(c.id) ?? null,
-      reason: `${CARE_REASON_LABELS.inactive}・提醒條件已解除`, meta: null, lastFollowUpText: null, script: "", activity, state: needsYou ? "pending" : "handled", label: needsYou ? "需要你處理" : "AI 追蹤中",
+      reason: `${CARE_REASON_LABELS.inactive}・提醒條件已解除`, meta: null, lastFollowUpText: null, script: "", activity, state: needsYou ? "pending" : "handled", label: "",
       careReason: "inactive", careYear: year, readOnly, canFollowUp, canBook, module, courseMode: module === "course", nextBooking: nextBookings.get(c.id) ?? null, notices: notices.get(c.id) ?? null, autoCare });
   }
   const history: CareItem[] = [];

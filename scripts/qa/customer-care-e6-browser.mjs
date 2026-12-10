@@ -75,6 +75,8 @@ try {
     await inactive.getByText("AI 關懷：需要你處理・2026/12/08 送出（請查看顧客需求）").waitFor();
     await inactive.getByText("AI 關懷：顧客回覆中・2026/12/09 送出").waitFor();
     await inactive.getByText("AI 關懷：未回覆・2026/12/03 送出").waitFor();
+    // 提醒條件已解除但仍需處理的顧客，列在待關懷的獨立區塊。
+    await page.getByRole("region", { name: "AI 關懷：需要你處理" }).getByText("AI 關懷：需要你處理・2026/12/07 送出（請查看顧客需求）").waitFor();
     assert.equal(await page.getByRole("button", { name: /確認關懷|全部送出|^送出$/ }).count(), 0, "no manual send");
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "page overflow");
     for (const button of await page.getByRole("button").all()) { if (!await button.isVisible()) continue; const box = await button.boundingBox(); assert.ok(box.height >= 44, "touch target"); }
