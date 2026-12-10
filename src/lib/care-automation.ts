@@ -193,3 +193,14 @@ export function careAutoStatus(input: { sentAt: Date; now: Date; openRequest: bo
   if (input.replyTracked && input.now.getTime() - input.sentAt.getTime() > CARE_AUTO_NO_REPLY_DAYS * 86_400_000) return "no_reply";
   return "sent";
 }
+
+/**
+ * 排程時間預算（排程上限 60 秒）。deadline 是本輪全部工作須完成的時間。
+ * 送出一位（讀取、LINE 確認 8 秒、推播 8 秒、寫入）保留 20 秒；AI 撰寫最多 15 秒，剩餘時間不足時改用模板。
+ * 開始處理一位顧客時剩餘時間不足，就不開始，避免送到一半被中止、留下「發送中」紀錄。
+ */
+export const CARE_DELIVERY_RESERVE_MS = 20_000;
+export const CARE_WRITER_RESERVE_MS = 15_000;
+export function careAutomationTimePlan(remainingMs: number): { start: boolean; ai: boolean } {
+  return { start: remainingMs >= CARE_DELIVERY_RESERVE_MS, ai: remainingMs >= CARE_DELIVERY_RESERVE_MS + CARE_WRITER_RESERVE_MS };
+}

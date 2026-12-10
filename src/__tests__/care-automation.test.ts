@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  careAutomationTimePlan,
   CARE_AUTO_STATUS_LABELS,
   CARE_AUTOMATION_AUTO_KINDS,
   CARE_AUTOMATION_DAILY_STORE_CAP,
@@ -30,6 +31,12 @@ const ok: CareAutomationFacts = {
 };
 
 describe("E6 care automation rules", () => {
+  it("leaves time to finish a delivery: no new customer under 20s, no AI writing under 35s", () => {
+    expect(careAutomationTimePlan(40_000)).toEqual({ start: true, ai: true });
+    expect(careAutomationTimePlan(25_000)).toEqual({ start: true, ai: false });
+    expect(careAutomationTimePlan(10_000)).toEqual({ start: false, ai: false });
+  });
+
   it("allows a send only when every guard passes", () => {
     expect(careAutomationSkipReason(ok)).toBeNull();
     const cases: [Partial<CareAutomationFacts>, string][] = [

@@ -30,6 +30,7 @@ import {
   type CareAutomationKind,
   type CareAutomationMode,
   type CareAutoStatus,
+  careAutomationTimePlan,
 } from "@/lib/care-automation";
 import { rememberDeliveredNoticeQuotes } from "./care-notice-quotes";
 import { careWriterAvailable, writeCareMessage, type CareWriterFacts } from "./care-automation-writer";
@@ -352,11 +353,11 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
 /**
  * E6-AI 自動關懷（由體驗後關懷的排程每 5 分鐘接著執行，不新增排程）。只在正式環境、台灣時間 10:00～20:00，
  * 對已開啟的蒸足門市逐位處理；每店每日上限（觀察期 5、之後 10）。AI 可用時由 AI 撰寫，否則用固定模板。
- * deadline 之後不再開始新的顧客，避免超過排程時間限制。
+ * deadline 是本輪須全部完成的時間：剩餘時間不足送出一位就不再開始，不足 AI 撰寫加送出時改用模板（careAutomationTimePlan）。
  */
 export async function runCareAutomation(input: { clock?: () => Date; deadline?: number; storeIds?: string[]; writer?: { available: (storeId: string) => Promise<boolean>; write: (facts: CareWriterFacts) => Promise<string | null> } } = {}) {
   const clock = input.clock ?? (() => new Date());
-  const deadline = input.deadline ?? Date.now() + 40_000;
+  const deadline = input.deadline ?? Date.now() + 50_000;
   const result = { sent: 0, skipped: 0, failed: 0, ai: 0, template: 0 };
   if (process.env.VERCEL_ENV !== "production" || isSystemLineDeliveryPaused()) return { ...result, blocked: true };
   if (!withinCareAutomationHours(clock())) return result;
@@ -373,7 +374,7 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
     byStore.set(row.storeId, entry);
   }
   for (const { store, kinds } of byStore.values()) {
-    if (Date.now() > deadline) break;
+    if (!careAutomationTimePlan(deadline - Date.now()).start) break;
     try {
       if (!await careAutomationFeaturesEnabled(store.id)) continue;
       // 還沒有任何顧客同意時不必計算名單（每 5 分鐘執行，避免無謂的查詢）。
@@ -396,7 +397,7 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
       if (!candidates.length) continue;
       const compose: Compose = async ({ target, customerName, now }) => {
         // 每則都重新確認 AI 可用與門市今日 AI 費用（不沿用整批開始時的結果）。
-        const aiReady = await writer.available(store.id).catch(() => false);
+        const aiReady = careAutomationTimePlan(deadline - Date.now()).ai && await writer.available(store.id).catch(() => false);
         const written = aiReady ? await writer.write({ storeId: store.id, kind: target.kind, customerName, storeName: store.name, today: toLocalDateStr(now),
           daysSinceLastVisit: target.context?.daysSinceLastVisit ?? null, usualGapDays: target.context?.usualGapDays ?? null }).catch(() => null) : null;
         if (written) { result.ai++; return written; }
@@ -404,7 +405,7 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
         return renderCareAutomationBody(careAutomationBody(target.kind, null), customerName, store.name);
       };
       for (const target of candidates) {
-        if (Date.now() > deadline) break;
+        if (!careAutomationTimePlan(deadline - Date.now()).start) break;
         const outcome = await deliverCareAutomation(store, target, { clock, dailyCap, compose, mode: "AUTO" });
         if (outcome.status === "SENT") result.sent++; else if (outcome.status === "FAILED") result.failed++; else result.skipped++;
         if (outcome.stop) break; // 門市層級的原因（上限、時段、關閉、額度）：本輪不再處理這家店

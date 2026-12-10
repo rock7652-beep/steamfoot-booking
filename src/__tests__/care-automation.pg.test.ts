@@ -334,6 +334,10 @@ it.skipIf(!enabled)("runs automatically: observation cap of 5, consent required,
   expect(line.push).not.toHaveBeenCalled();
   // AI 不可用時改用模板，仍可送（觀察期結束的門市每日上限 10）。
   const off = { available: async () => false, write: vi.fn(async () => "never") };
+  // 剩餘時間不足送出一位時不開始（避免被排程中止後留下「發送中」）。
+  line.push.mockClear();
+  expect(await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-mature"], writer: off, deadline: Date.now() + 10_000 })).toMatchObject({ sent: 0, skipped: 0 });
+  expect(line.push).not.toHaveBeenCalled();
   const mature = await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-mature"], writer: off });
   expect(mature).toMatchObject({ sent: 7, ai: 0, template: 7 });
   expect(off.write).not.toHaveBeenCalled();
