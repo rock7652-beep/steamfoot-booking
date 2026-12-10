@@ -1,0 +1,59 @@
+import { describe, expect, it, vi } from "vitest";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/db", () => ({ prisma: {} }));
+vi.mock("@/server/services/announcement-insights", () => ({ announcementInsightsEnabled: vi.fn(async () => true) }));
+const budget = vi.hoisted(() => ({ spent: 0 }));
+vi.mock("@/server/queries/brand-ai-usage", () => ({
+  getStoreAiDailyBudget: async () => ({ limitMicros: 1_000_000, stores: [{ storeId: "s1", store: "s1", micros: budget.spent }] }),
+}));
+
+const { writeCareMessage, careWriterAvailable, careWriterInstructions } = await import("@/server/services/care-automation-writer");
+const { announcementInsightsEnabled } = await import("@/server/services/announcement-insights");
+
+const facts = { kind: "inactive" as const, customerName: "小雅", storeName: "暖暖蒸足", today: "2026-12-10", daysSinceLastVisit: 40, usualGapDays: 10 };
+const env = { OPENAI_API_KEY: "test-key", BRAND_AI_MODEL: "gpt-6-luna" };
+const reply = (text: string, status = "completed") => new Response(JSON.stringify({ status, output: [{ type: "message", content: [{ type: "output_text", text }] }], usage: { input_tokens: 300, output_tokens: 60 } }), { status: 200 });
+
+describe("E6-AI care message writer", () => {
+  it("sends only whitelisted facts, asks for one JSON field, and returns the trimmed message", async () => {
+    const transport = vi.fn(async () => reply(JSON.stringify({ message: "  小雅您好～這裡是暖暖蒸足，好一陣子沒見到您了，想來放鬆時直接回覆這則訊息喔。 " })));
+    expect(await writeCareMessage(facts, { env, transport: transport as unknown as typeof fetch })).toBe("小雅您好～這裡是暖暖蒸足，好一陣子沒見到您了，想來放鬆時直接回覆這則訊息喔。");
+    const [url, init] = transport.mock.calls[0] as unknown as [string, RequestInit];
+    expect(url).toBe("https://api.openai.com/v1/responses");
+    const body = JSON.parse(String(init.body));
+    expect(body).toMatchObject({ model: "gpt-6-luna", store: false, text: { format: { type: "json_schema", strict: true } } });
+    const input = JSON.parse(body.input[0].content[0].text);
+    expect(Object.keys(input)).toEqual(["稱呼", "店名", "今天", "大約多久沒來", "平常大約多久來一次"]);
+    expect(input).toMatchObject({ 稱呼: "小雅", 大約多久沒來: "約 6 週", 平常大約多久來一次: "約 10 天" });
+    expect(careWriterInstructions()).toMatch(/價格/);
+    expect(careWriterInstructions()).toMatch(/療效/);
+  });
+
+  it("falls back (null) on any failure or a message of the wrong shape, without retrying", async () => {
+    const cases = [
+      async () => { throw new Error("network"); },
+      async () => new Response("", { status: 500 }),
+      async () => reply("not json"),
+      async () => reply(JSON.stringify({ message: "x" }), "incomplete"),
+      async () => reply(JSON.stringify({ message: "" })),
+      async () => reply(JSON.stringify({ message: "字".repeat(151) })),
+      async () => reply(JSON.stringify({ message: "看這裡 https://example.com" })),
+    ];
+    for (const impl of cases) {
+      const transport = vi.fn(impl);
+      expect(await writeCareMessage(facts, { env, transport: transport as unknown as typeof fetch })).toBeNull();
+      expect(transport).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("is available only when the store AI is live and today's AI cost is under the cap", async () => {
+    budget.spent = 0;
+    expect(await careWriterAvailable("s1", env)).toBe(true);
+    budget.spent = 1_000_000;
+    expect(await careWriterAvailable("s1", env)).toBe(false);
+    budget.spent = 0;
+    vi.mocked(announcementInsightsEnabled).mockResolvedValueOnce(false);
+    expect(await careWriterAvailable("s1", env)).toBe(false);
+  });
+});

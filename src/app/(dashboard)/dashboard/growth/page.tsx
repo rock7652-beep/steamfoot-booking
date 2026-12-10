@@ -184,9 +184,10 @@ export default async function CustomerCarePage({
   const { trialFollowUps, inactiveCustomers, lowSessionCustomers, expiringPlanCustomers } =
     overview;
 
-  // E6 回店關懷待確認：只在可記錄關懷、非檢視模式時讀取；讀取失敗時不顯示（不影響顧客經營）。
-  const careOffers = viewedStoreId && !isViewMode && canFollowUp
-    ? await import("@/server/services/care-automation").then(async (m) => Object.fromEntries(await m.listCareAutomationOffers(viewedStoreId))).catch(() => ({}))
+  // E6-AI 自動關懷送出後的狀況（只讀）；讀取失敗時不顯示（不影響顧客經營）。
+  const careOffers = viewedStoreId
+    ? await import("@/server/services/care-automation").then(async (m) => Object.fromEntries([...(await m.readCareAutoStatuses(viewedStoreId))]
+        .map(([id, s]) => [id, { status: s.status, sentDate: formatTWTime(s.sentAt, { dateOnly: true }) }]))).catch(() => ({}))
     : {};
 
   // ---- 各區轉成統一顯示模型 ----

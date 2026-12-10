@@ -17,9 +17,10 @@ import { knowledgeGapItems, type GapRow, type KnowledgeGapItem } from "./store-a
 import type { UserRole } from "@prisma/client";
 import { parseOperations, type OperationIntent } from "./store-customer-request-operations";
 import { maskSensitiveIdentifiers } from "@/lib/digital-butler-sensitive-json";
-import { BINDING_LINK, CARE_LINK, CARE_OUTCOME, CARE_OUTCOME_SOURCES, CARE_PENDING, REMINDER_LINK, pickReportGuide, reportGuideKindOf, reportGuideLines, reportGuideNeed, type ReportGuide, type ReportGuideKind } from "@/lib/store-manager-report-guides";
+import { BINDING_LINK, CARE_AUTO, CARE_AUTO_UNAVAILABLE, CARE_LINK, CARE_OUTCOME, CARE_OUTCOME_SOURCES, CARE_PENDING, REMINDER_LINK, pickReportGuide, reportGuideKindOf, reportGuideLines, reportGuideNeed, type ReportGuide, type ReportGuideKind } from "@/lib/store-manager-report-guides";
 import type { CarePendingSummary } from "@/server/queries/customer-care-summary";
 import { CARE_OUTCOME_DAYS, CARE_SOURCES, CARE_SOURCE_LABELS, type CareOutcomeSummary } from "@/lib/care-outcomes";
+import { CARE_AUTO_TRACK_DAYS } from "@/lib/care-automation";
 
 /**
  * AI 數位店長日報 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily report. Every number
@@ -83,6 +84,8 @@ export type StoreManagerReport = {
   carePending?: CarePendingSummary | null;
   /** E3 可給的既有功能建議（依優先順序）；每份日報依收件人權限與近期紀錄最多顯示一項。 */
   guides?: ReportGuide[];
+  /** E6-AI 自動關懷：昨日送出人數與近 14 天狀況（蒸足、開啟或近期有送出時）；null＝讀取失敗。 */
+  careAuto?: { sentYesterday: number; replied: number; booked: number; needsYou: number } | null;
   /** E5：每週一，上週剛滿 30 天觀察期的關懷成果（蒸足）；null＝讀取失敗。 */
   careOutcomes?: CareOutcomeSummary | null;
   todo?: ReportTodo;
@@ -380,6 +383,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     report.carePending = care ?? null;
     const guides = await safe("care-guides", () => import("./store-manager-report-guides").then((m) => m.readReportGuides(storeId, reportModule, care, now, database)));
     if (guides?.length) report.guides = guides;
+    // E6-AI：開啟自動關懷或近 14 天有送出時，彙整昨日送出與目前狀況（與顧客經營同一判斷）。
+    if (reportModule === "steamfoot") report.careAuto = await safe("care-auto", () => readReportCareAuto(storeId, today, now, database));
     // E5：每週一彙整一次，只看上週剛滿 30 天觀察期的顧客，每位顧客只在日報出現一次。
     if (reportModule === "steamfoot" && weekday(today) === "一") {
       const range = { startDate: addTaiwanDuration(today, -CARE_OUTCOME_DAYS - 7, "DAY"), endDate: addTaiwanDuration(today, -CARE_OUTCOME_DAYS - 1, "DAY") };
@@ -389,6 +394,25 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   }
   report.attention = attentionItems(report);
   return report;
+}
+
+/** 開啟中或近 14 天有送出才回傳（否則 undefined，不出現在日報）。 */
+async function readReportCareAuto(storeId: string, today: string, now: Date, database: typeof prisma) {
+  const since = new Date(now.getTime() - CARE_AUTO_TRACK_DAYS * 86_400_000);
+  const [on, recent] = await Promise.all([
+    database.careAutomationSetting.count({ where: { storeId, mode: "AUTO" } }),
+    database.careAutomationLog.count({ where: { storeId, status: "SENT", sentAt: { gte: since } } }),
+  ]);
+  if (!on && !recent) return undefined;
+  const yesterday = dayRange(addTaiwanDuration(today, -1, "DAY"));
+  const { readCareAutoStatuses } = await import("./care-automation");
+  const [sentYesterday, statuses] = await Promise.all([
+    database.careAutomationLog.count({ where: { storeId, status: "SENT", sentAt: { gte: yesterday.start, lte: yesterday.end } } }),
+    readCareAutoStatuses(storeId, now),
+  ]);
+  const out = { sentYesterday, replied: 0, booked: 0, needsYou: 0 };
+  for (const s of statuses.values()) { if (s.status === "replied") out.replied++; else if (s.status === "booked") out.booked++; else if (s.status === "needs_you") out.needsYou++; }
+  return out;
 }
 
 type ProgressLike = { state: string; text: string | null; intent?: string; parts?: ProgressLike[] };
@@ -785,6 +809,13 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
     if (c.notified > 0) care.push(`${CARE_NOTIFIED}${c.notified} 位近 7 天已收到自動通知，暫不列入（已發送不等於已完成關懷）`);
     if (c.pending > 0) care.push(`${NEXT_STEP}${CARE_OPEN_STEP}`);
   }
+  // E6-AI：AI 自動關懷一行；只有「需處理」要店長動手。
+  if (view.care && r.careAuto === null) care.push(CARE_AUTO_UNAVAILABLE);
+  else if (view.care && r.careAuto) {
+    const a = r.careAuto;
+    care.push(`${CARE_AUTO}昨日 ${a.sentYesterday} 位・近 ${CARE_AUTO_TRACK_DAYS} 天回覆 ${a.replied}・預約 ${a.booked}・需處理 ${a.needsYou}`);
+    if (a.needsYou > 0) care.push(`${NEXT_STEP}至「顧客經營」查看標示「需要你處理」的顧客`);
+  }
   // E5：每週一的關懷成果，只有人數（不放比例與金額），也不寫成關懷造成的結果。
   if (view.care && r.careOutcomes && r.careOutcomes.all.customers > 0) {
     const o = r.careOutcomes.all;
@@ -926,7 +957,7 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
         const guide = reportGuideKindOf(line);
         if (guide) visible = viewer[reportGuideNeed(guide)] === true;
         else if (line.startsWith(CARE_PENDING) || line.startsWith(CARE_NOTIFIED) || line === CARE_UNAVAILABLE
-          || line.startsWith(CARE_OUTCOME) || line.startsWith(CARE_OUTCOME_SOURCES)) visible = viewer.care === true;
+          || line.startsWith(CARE_OUTCOME) || line.startsWith(CARE_OUTCOME_SOURCES) || line.startsWith(CARE_AUTO) || line === CARE_AUTO_UNAVAILABLE) visible = viewer.care === true;
         else if (!line.startsWith(NEXT_STEP)) visible = viewer.plans;
         if (visible) out.push(line);
       }
@@ -941,7 +972,7 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
   flush();
   const before = lines.slice(0, start);
   // A link to 顧客經營 or 提醒管理 stays only with the care lines it belongs to.
-  const after = lines.slice(end).filter((line) => !(line.startsWith(CARE_LINK) && !kept.some((l) => l.startsWith(CARE_PENDING) || reportGuideKindOf(l) === "care-record"))
+  const after = lines.slice(end).filter((line) => !(line.startsWith(CARE_LINK) && !kept.some((l) => l.startsWith(CARE_PENDING) || l.startsWith(CARE_AUTO) || reportGuideKindOf(l) === "care-record"))
     && !(line.startsWith(REMINDER_LINK) && !kept.some((l) => reportGuideKindOf(l) === "trial-care"))
     && !(line.startsWith(BINDING_LINK) && !kept.some((l) => reportGuideKindOf(l) === "line-unreachable")));
   if (kept.some((line) => line.startsWith("■ ") && !line.startsWith(REPORT_SECTIONS.todo)))

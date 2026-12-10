@@ -17,6 +17,9 @@ export const BINDING_LINK = "前往會員綁定狀態：";
 /** E5 每週一的關懷成果行（日報組字與遮蔽共用）。 */
 export const CARE_OUTCOME = "關懷成果｜";
 export const CARE_OUTCOME_SOURCES = "關懷來源｜";
+/** E6-AI 自動關懷一行（日報組字、遮蔽與 LINE 連結共用）。 */
+export const CARE_AUTO = "AI 關懷｜";
+export const CARE_AUTO_UNAVAILABLE = "AI 關懷資料暫時無法取得";
 
 /** 同一位收件人收到同類建議後，至少間隔這麼多天才再出現（依既有日報發送紀錄判斷）。 */
 export const REPORT_GUIDE_INTERVAL_DAYS = 7;
