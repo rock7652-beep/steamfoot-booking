@@ -9,6 +9,7 @@ import { pushMessage, probeStoreLineRecipient, type LineMessage } from "@/lib/li
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { checkReminderSendLimit } from "@/lib/usage-gate";
 import {
+  CARE_AUTOMATION_DAILY_STORE_CAP,
   CARE_AUTOMATION_KIND_LABELS,
   CARE_AUTOMATION_MIN_GAP_DAYS,
   CARE_AUTOMATION_RECENT_NOTICE_DAYS,
@@ -235,9 +236,26 @@ export async function sendConfirmedCareAutomation(input: { storeId: string; acto
     const preference = state.preference!;
     const settingUpdatedAt = state.setting!.updatedAt.getTime();
     const body = renderCareAutomationBody(careAutomationBody(target.kind, state.setting!.body), state.customer!.name, store.name);
+    // 每日上限與 30 天一則要在同一把門市鎖內重新計算後才佔位，避免同時送出的人搶到同一個名額。
     let logId: string;
     try {
-      logId = (await prisma.careAutomationLog.create({ data: { storeId, customerId: target.customerId, module: store.industryModule, kind: target.kind, episodeKey: target.episodeKey, mode: "CONFIRM", status: "SENDING", body, actorUserId } })).id;
+      const claim = await prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`care-automation:${storeId}`}, 0))`;
+        const today = dayRange(toLocalDateStr(now));
+        const [sentToday, recent] = await Promise.all([
+          tx.careAutomationLog.count({ where: { storeId, status: { in: COUNTED_STATUSES }, createdAt: { gte: today.start, lte: today.end } } }),
+          tx.careAutomationLog.count({ where: { storeId, customerId: target.customerId, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } } }),
+        ]);
+        if (sentToday >= CARE_AUTOMATION_DAILY_STORE_CAP) return { id: null, reason: `今日已達每店上限 ${CARE_AUTOMATION_DAILY_STORE_CAP} 則` };
+        if (recent > 0) return { id: null, reason: `${CARE_AUTOMATION_MIN_GAP_DAYS} 天內已關懷過` };
+        const log = await tx.careAutomationLog.create({ data: { storeId, customerId: target.customerId, module: store.industryModule, kind: target.kind, episodeKey: target.episodeKey, mode: "CONFIRM", status: "SENDING", body, actorUserId } });
+        return { id: log.id, reason: null };
+      });
+      if (!claim.id) {
+        outcomes.push({ customerId: target.customerId, kind: target.kind, status: "SKIPPED", reason: claim.reason });
+        continue;
+      }
+      logId = claim.id;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
         outcomes.push({ customerId: target.customerId, kind: target.kind, status: "SKIPPED", reason: "這次事件已處理過" });
@@ -317,17 +335,25 @@ export async function handleCareAutomationPostback(storeId: string, lineUserId: 
   const parts = data.split(":");
   if (parts.length !== 4 || parts[0] !== "care-auto" || (parts[1] !== "stop" && parts[1] !== "resume") || !/^[a-f0-9]{48}$/.test(parts[2]) || !isCareAutomationKind(parts[3]) || !Number.isFinite(timestamp)) return null;
   const [, action, token, kind] = parts as [string, "stop" | "resume", string, CareAutomationKind];
-  const preference = await prisma.trialCarePreference.findFirst({ where: { token, storeId, customer: { storeId, lineUserId, mergedIntoCustomerId: null } }, select: { id: true, careStoppedKinds: true, lastEventAt: true } });
+  const preference = await prisma.trialCarePreference.findFirst({ where: { token, storeId, customer: { storeId, lineUserId, mergedIntoCustomerId: null } }, select: { id: true } });
   if (!preference) return [{ type: "text", text: "無法確認此通知的接收身分，請聯繫店家協助。" }];
-  const eventAt = new Date(timestamp);
-  if (!preference.lastEventAt || preference.lastEventAt < eventAt) {
-    const kinds = new Set(stoppedCareKinds(preference.careStoppedKinds));
-    if (action === "stop") kinds.add(kind); else kinds.delete(kind);
-    await prisma.trialCarePreference.updateMany({ where: { id: preference.id, OR: [{ lastEventAt: null }, { lastEventAt: { lt: eventAt } }] }, data: { careStoppedKinds: [...kinds], lastEventAt: eventAt } });
-  }
-  const current = await prisma.trialCarePreference.findUniqueOrThrow({ where: { id: preference.id }, select: { careStoppedKinds: true } });
+  const eventAt = new Date(timestamp).toISOString();
+  // 每個類型各自判斷先後（不用體驗關懷共用的 lastEventAt）：較舊的事件不覆蓋同類型較新的選擇，也不影響其他類型。
+  const stopped = await prisma.$transaction(async (tx) => {
+    const [row] = await tx.$queryRaw<{ careStoppedKinds: string[]; careKindEventAt: unknown }[]>`
+      SELECT "careStoppedKinds", "careKindEventAt" FROM "TrialCarePreference" WHERE id = ${preference.id} FOR UPDATE`;
+    const times = row?.careKindEventAt && typeof row.careKindEventAt === "object" && !Array.isArray(row.careKindEventAt) ? { ...(row.careKindEventAt as Record<string, unknown>) } : {};
+    const kinds = new Set(stoppedCareKinds(row?.careStoppedKinds));
+    const last = typeof times[kind] === "string" ? (times[kind] as string) : null;
+    if (!last || last < eventAt) {
+      if (action === "stop") kinds.add(kind); else kinds.delete(kind);
+      times[kind] = eventAt;
+      await tx.trialCarePreference.update({ where: { id: preference.id }, data: { careStoppedKinds: [...kinds], careKindEventAt: times as Prisma.InputJsonObject } });
+    }
+    return kinds.has(kind);
+  });
   const label = CARE_AUTOMATION_KIND_LABELS[kind];
-  if (!stoppedCareKinds(current.careStoppedKinds).includes(kind)) return [{ type: "text", text: `已恢復接收本店的${label}。預約通知不受影響。` }];
+  if (!stopped) return [{ type: "text", text: `已恢復接收本店的${label}。預約通知不受影響。` }];
   return [{ type: "flex", altText: `已停止${label}`, contents: { type: "bubble",
     body: { type: "box", layout: "vertical", contents: [{ type: "text", wrap: true, text: `已停止本店的${label}，預約通知不受影響。` }] },
     footer: { type: "box", layout: "vertical", contents: [{ type: "button", style: "link", action: { type: "postback", label: "恢復接收", data: `care-auto:resume:${token}:${kind}` } }] } } }];

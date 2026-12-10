@@ -43,16 +43,17 @@ let seq = 0;
 async function seed() {
   await prisma.$executeRawUnsafe(`TRUNCATE "Store" CASCADE`);
   await prisma.$executeRawUnsafe(`TRUNCATE "User" CASCADE`);
-  for (const id of [STORE, "e6-b", "e6-course"]) await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "暖暖測試店" : id, industryModule: id === "e6-course" ? "COURSE" : "STEAMFOOT", plan: "GROWTH" } });
+  for (const id of [STORE, "e6-b", "e6-c", "e6-course"]) await prisma.store.create({ data: { id, slug: id, name: id === STORE ? "暖暖測試店" : id, industryModule: id === "e6-course" ? "COURSE" : "STEAMFOOT", plan: "GROWTH" } });
   await prisma.user.create({ data: { id: "owner-u", email: "owner@example.invalid", name: "店長", role: "OWNER" } });
   const plan = (await prisma.servicePlan.create({ data: { storeId: STORE, name: "十堂", category: "PACKAGE", price: 5000, sessionCount: 10 } })).id;
-  const planB = (await prisma.servicePlan.create({ data: { storeId: "e6-b", name: "十堂", category: "PACKAGE", price: 5000, sessionCount: 10 } })).id;
+  const otherPlans: Record<string, string> = {};
+  for (const storeId of ["e6-b", "e6-c"]) otherPlans[storeId] = (await prisma.servicePlan.create({ data: { storeId, name: "十堂", category: "PACKAGE", price: 5000, sessionCount: 10 } })).id;
   /** E4：套票用完、每週來一次，最後一次 20 天前（超過個人週期）。 */
   const regular = async (id: string, opts: { line?: string | null; consent?: boolean; stoppedKinds?: string[]; stoppedAt?: boolean; storeId?: string } = {}) => {
     const storeId = opts.storeId ?? STORE;
     await prisma.customer.create({ data: { id, storeId, name: id, phone: `09${String(++seq).padStart(8, "0")}`, lineUserId: opts.line === undefined ? `U-${id}` : opts.line } });
     for (let i = 0; i < 5; i++) await prisma.booking.create({ data: { id: `${id}-v${i}`, customerId: id, storeId, bookingDate: day(-(20 + i * 7)), slotTime: "14:00", bookingType: "PACKAGE_SESSION", bookingStatus: "COMPLETED" } });
-    await prisma.customerPlanWallet.create({ data: { customerId: id, storeId, planId: storeId === STORE ? plan : planB, purchasedPrice: 5000, totalSessions: 10, remainingSessions: 0, startDate: day(-200), status: "USED_UP" } });
+    await prisma.customerPlanWallet.create({ data: { customerId: id, storeId, planId: storeId === STORE ? plan : otherPlans[storeId], purchasedPrice: 5000, totalSessions: 10, remainingSessions: 0, startDate: day(-200), status: "USED_UP" } });
     if (opts.consent !== false) await prisma.trialCarePreference.create({ data: { storeId, customerId: id, token: TOKEN(++seq), careConsentAt: day(-30), careStoppedKinds: opts.stoppedKinds ?? [], stoppedAt: opts.stoppedAt ? day(-1) : null } });
   };
   await regular("ok");
@@ -76,6 +77,10 @@ async function seed() {
   await regular("unknown-result", { line: "U-throw" });
   await regular("line-rejected", { line: "U-fail" });
   await regular("other-store", { storeId: "e6-b" });
+  await regular("race-1", { storeId: "e6-c" });
+  await regular("race-2", { storeId: "e6-c" });
+  await prisma.customer.create({ data: { id: "race-filler", storeId: "e6-c", name: "race-filler", phone: "0911999999" } });
+  await prisma.careAutomationSetting.create({ data: { storeId: "e6-c", kind: "inactive", mode: "CONFIRM" } });
   // E1：體驗預約 10 天前取消、從未到店。
   await prisma.customer.create({ data: { id: "cancel-ok", storeId: STORE, name: "cancel-ok", phone: "0911000001", lineUserId: "U-cancel-ok" } });
   await prisma.booking.create({ data: { id: "cancel-ok-b", customerId: "cancel-ok", storeId: STORE, bookingDate: day(-10), slotTime: "10:00", bookingType: "FIRST_TRIAL", bookingStatus: "CANCELLED" } });
@@ -199,4 +204,25 @@ it.skipIf(!enabled)("dismiss records the event as handled without sending", asyn
   expect(await service.dismissCareAutomation({ storeId: STORE, actorUserId: "owner-u", target: inactive("booked") })).toBe(true);
   expect(await prisma.careAutomationLog.findFirst({ where: { customerId: "booked" } })).toMatchObject({ status: "SKIPPED", reason: "店長選擇不需要" });
   expect((await send([inactive("booked")]))[0].reason).toBe("這次事件已處理過");
+});
+
+it.skipIf(!enabled)("two concurrent sends cannot both take the store's last daily slot", async () => {
+  // 今天已用 9 則（另一位顧客），兩位同時送出只能有一位拿到第 10 則。
+  for (let i = 0; i < 9; i++) await prisma.careAutomationLog.create({ data: { storeId: "e6-c", customerId: "race-filler", module: "STEAMFOOT", kind: "inactive", episodeKey: `filler:${i}`, mode: "CONFIRM", status: "SENT", sentAt: new Date() } });
+  const run = (customerId: string) => service.sendConfirmedCareAutomation({ storeId: "e6-c", actorUserId: "owner-u", targets: [inactive(customerId)], now: noon });
+  const results = (await Promise.all([run("race-1"), run("race-2")])).map(r => r[0]);
+  expect(results.map(o => o.status).sort()).toEqual(["SENT", "SKIPPED"]);
+  expect(results.find(o => o.status === "SKIPPED")?.reason).toBe("今日已達每店上限 10 則");
+  expect(await prisma.careAutomationLog.count({ where: { storeId: "e6-c", status: { in: ["SENDING", "SENT", "FAILED"] } } })).toBe(10);
+});
+
+it.skipIf(!enabled)("orders stop and resume per type, independent of other types and of trial care", async () => {
+  const pref = await prisma.trialCarePreference.findUniqueOrThrow({ where: { storeId_customerId: { storeId: STORE, customerId: "stopped-other-kind" } } });
+  const t = Date.now();
+  // 較新的「恢復取消後關懷」與體驗關懷事件先到，較舊的「停收回店關懷」後到：停收仍要生效。
+  await service.handleCareAutomationPostback(STORE, "U-stopped-other-kind", `care-auto:resume:${pref.token}:cancelled`, t + 5000);
+  await prisma.trialCarePreference.update({ where: { id: pref.id }, data: { lastEventAt: new Date(t + 9000) } });
+  const reply = await service.handleCareAutomationPostback(STORE, "U-stopped-other-kind", `care-auto:stop:${pref.token}:inactive`, t);
+  expect(JSON.stringify(reply)).toContain("已停止本店的回店關懷");
+  expect((await service.readCareConsent(STORE, "stopped-other-kind")).stoppedKinds).toEqual(["inactive"]);
 });

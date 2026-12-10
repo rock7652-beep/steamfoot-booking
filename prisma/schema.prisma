@@ -3376,6 +3376,8 @@ model TrialCarePreference {
   careConsentAt    DateTime?
   /// E6 回店關懷：顧客停收的關懷類型（對應 CareAutomationSetting.kind，例如 cancelled、inactive）。
   careStoppedKinds String[]  @default([])
+  /// E6：各類型最後一次停收／恢復事件時間（類型 → ISO 時間），各類型獨立判斷先後，不與體驗關懷共用。
+  careKindEventAt  Json      @default("{}")
   createdAt   DateTime  @default(now())
   store       Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
   customer    Customer  @relation(fields: [customerId, storeId], references: [id, storeId], onDelete: Cascade)

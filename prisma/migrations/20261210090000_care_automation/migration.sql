@@ -2,7 +2,8 @@
 -- 僅新增欄位與資料表，不改寫既有資料；同意欄位預設 null（未同意，不發送）。
 
 ALTER TABLE "TrialCarePreference" ADD COLUMN "careConsentAt" TIMESTAMP(3),
-ADD COLUMN "careStoppedKinds" TEXT[] DEFAULT ARRAY[]::TEXT[];
+ADD COLUMN "careStoppedKinds" TEXT[] DEFAULT ARRAY[]::TEXT[],
+ADD COLUMN "careKindEventAt" JSONB NOT NULL DEFAULT '{}';
 
 CREATE TABLE "CareAutomationSetting" (
   "storeId" TEXT NOT NULL,
