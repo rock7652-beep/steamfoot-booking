@@ -28,7 +28,7 @@ import { initLiff, isInLineClient, getIDToken } from "@/lib/liff/client";
 import { liffMessages } from "@/lib/liff/messages";
 import { type LiffCustomerProfile } from "@/server/actions/liff-customer-profile";
 import { loadProfileWithSessionRefresh } from "@/lib/liff/profile-loader";
-import { CareConsentCard } from "@/components/care-consent-card";
+import { CareMessageSwitch } from "@/components/care-message-switch";
 
 type State =
   | { kind: "initializing" }
@@ -221,8 +221,8 @@ export function ProfileReadyView({ profile }: { profile: LiffCustomerProfile }) 
       </details>
       <Field label={liffMessages.profile.fieldStoreName} value={profile.storeName} />
     </section>
-    {/* E6：與網頁「我的資料」共用的關懷訊息同意卡；只有本人能同意或取消，預設不同意。 */}
-    {profile.careConsent?.show && <CareConsentCard storeName={profile.storeName} initialConsent={profile.careConsent.consented} />}
+    {/* E6：與網頁「我的資料」共用的「關懷訊息」開關；只有本人能開或關，即時儲存。 */}
+    {profile.careConsent?.show && <CareMessageSwitch initialOn={profile.careConsent.on} />}
     </>
   );
 }

@@ -105,8 +105,8 @@ export interface LiffCustomerProfile {
   storeName: string;
   /** Store URL slug — needed by the view to construct "回會員中心" link. */
   storeSlug: string;
-  /** E6 關懷訊息同意卡（與網頁「我的資料」共用判斷）；讀取失敗時不顯示。預設不同意。 */
-  careConsent?: { show: boolean; consented: boolean };
+  /** E6「關懷訊息」開關（與網頁「我的資料」共用判斷）；讀取失敗時不顯示。沒有本人同意就是關閉。 */
+  careConsent?: { show: boolean; on: boolean };
 }
 
 export type FetchLiffCustomerProfileResult =

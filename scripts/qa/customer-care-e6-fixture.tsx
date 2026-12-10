@@ -1,4 +1,4 @@
-// Synthetic preview of E6-AI 自動關懷: 提醒管理 single switch, 顧客經營 read-only status lines, member consent card.
+// Synthetic preview of E6-AI 自動關懷: 提醒管理 single switch, 顧客經營 read-only status lines, member care switch.
 // Synthetic data only; no authentication, production data, business writes or LINE.
 import {createRoot} from 'react-dom/client';
 import {PanelReadProvider} from '@/components/operations/panel-read-cache';
@@ -19,7 +19,7 @@ const sections:CareSectionData[]=[{reason:'inactive',title:'好久不見',descri
 const tracked:CareItem[]=[base('e','合成顧客庚',{reason:'回店關懷・提醒條件已解除',meta:null,state:'pending',label:'',autoCare:{status:'needs_you',sentDate:'2026/12/07'}})];
 const params=new URLSearchParams(location.search);
 const on=params.get('on')==='1';
-const panel={on,aiWriter:true,observing:true,dailyCap:5,sentToday:2,counts:{sent:6,replied:2,booked:1,needsYou:1},stopped:1,logs:[
+const panel={available:params.get('locked')!=='1',hidden:false,on:on&&params.get('locked')!=='1',aiWriter:true,observing:true,dailyCap:5,sentToday:2,counts:{sent:6,replied:2,booked:1,needsYou:1},stopped:1,logs:[
   {id:'l1',kind:'inactive' as const,status:'SENT',reason:null,body:'合成顧客戊您好～這裡是合成門市，好一陣子沒見到您，天氣轉涼了，最近還好嗎？想來放鬆時直接回覆這則訊息，我們幫您安排時間 😊',createdAt:'2026-12-09T04:00:00Z',customerName:'合成顧客戊'},
   {id:'l2',kind:'inactive' as const,status:'SKIPPED',reason:'發送前顧客狀態已變更',body:null,createdAt:'2026-12-08T04:00:00Z',customerName:'合成顧客己'}]};
 createRoot(document.getElementById('root')!).render(<PanelReadProvider><main className="min-w-0 space-y-6 p-4">
@@ -28,5 +28,5 @@ createRoot(document.getElementById('root')!).render(<PanelReadProvider><main cla
     <section aria-label="提醒管理 AI 自動關懷"><ReminderSettingsScope><ReminderSettingsList><ReturnCareCard storeId="qa-store" storeName="合成門市" panel={panel}/></ReminderSettingsList></ReminderSettingsScope></section>
     <CareWorkspace sections={sections} history={[]} tracked={tracked} today="2026-12-10"/>
   </>}
-  {params.get('view')==='member'&&<div className="mx-auto flex max-w-md flex-col gap-3">{/* LINE「我的」：與正式頁同一個元件 */}<ProfileReadyView profile={{id:'qa',name:'合成會員',phone:'0900000000',email:null,lineStatus:'linked',lineName:'合成',lineUserIdMasked:'U******0000',storeName:'合成門市',storeSlug:'qa',...(params.get('consent')==='hidden'?{careConsent:{show:false,consented:false}}:{careConsent:{show:true,consented:params.get('consent')==='yes'}})}}/></div>}
+  {params.get('view')==='member'&&<div className="mx-auto flex max-w-md flex-col gap-3">{/* LINE「我的」：與正式頁同一個元件 */}<ProfileReadyView profile={{id:'qa',name:'合成會員',phone:'0900000000',email:null,lineStatus:'linked',lineName:'合成',lineUserIdMasked:'U******0000',storeName:'合成門市',storeSlug:'qa',...(params.get('consent')==='hidden'?{careConsent:{show:false,on:false}}:{careConsent:{show:true,on:params.get('consent')!=='off'}})}}/></div>}
 </main></PanelReadProvider>);

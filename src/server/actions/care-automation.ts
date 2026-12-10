@@ -21,7 +21,9 @@ export async function saveCareAutomationSwitch(input: z.infer<typeof switchSchem
     const storeId = await resolveWriteStoreId(user);
     const data = switchSchema.parse(input);
     if (data.storeId !== storeId) throw new AppError("CONFLICT", "目前店家已切換，請重新整理後設定");
+    // 與發送條件同一判斷（HQ 三態）：LINE 通知與顧客經營都開通才可設定。
     await requireStoreFeature(storeId, FEATURES.LINE_REMINDER);
+    await requireStoreFeature(storeId, FEATURES.CUSTOMER_CARE);
     const store = await prisma.store.findUnique({ where: { id: storeId }, select: { industryModule: true } });
     if (store?.industryModule !== "STEAMFOOT") throw new AppError("FORBIDDEN", "AI 自動關懷目前只在蒸足門市試行");
     const mode = data.on ? "AUTO" : "OFF";

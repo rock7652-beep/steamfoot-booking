@@ -43,7 +43,7 @@ export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: 
   const cap = panel.observing ? CARE_AUTOMATION_OBSERVATION_DAILY_CAP : CARE_AUTOMATION_DAILY_STORE_CAP;
   const c = panel.counts;
   const toggle = (next: boolean) => {
-    if (busy.current || readOnly) return;
+    if (busy.current || readOnly || !panel.available) return;
     busy.current = true; setError("");
     start(async () => {
       try {
@@ -55,9 +55,9 @@ export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: 
     });
   };
   return <ReminderSettingRow title={CARE_AUTOMATION_KIND_LABELS.inactive} description={CARE_AUTOMATION_KIND_SCOPE.inactive} action="查看說明" error={error || undefined}
-    control={<><span role="status" className="text-sm text-earth-500">{pending ? "儲存中…" : saved ? "開啟" : "關閉"}</span><Switch checked={saved} busy={pending} disabled={readOnly} onChange={toggle} /></>}>
+    control={<><span role="status" className="text-sm text-earth-500">{pending ? "儲存中…" : !panel.available ? "未開通" : saved ? "開啟" : "關閉"}</span><Switch checked={saved} busy={pending} disabled={readOnly || !panel.available} onChange={toggle} /></>}>
     <div role="status" className={`mx-5 rounded-xl px-4 py-3 text-sm ${saved ? "bg-primary-50 text-primary-800" : "bg-earth-50 text-earth-700"}`}>
-      <p className="font-medium">{saved ? `開啟中：系統每天自動關懷，最多 ${cap} 則` : "關閉：不會發送"}</p>
+      <p className="font-medium">{!panel.available ? "總部尚未開通顧客經營或 LINE 通知：不會發送" : saved ? `開啟中：系統每天自動關懷，最多 ${cap} 則` : "關閉：不會發送"}</p>
       {saved && panel.observing && <p className="mt-1 text-xs">觀察期：第一次發送起 {CARE_AUTOMATION_OBSERVATION_DAYS} 天內每天最多 {CARE_AUTOMATION_OBSERVATION_DAILY_CAP} 則，之後每天最多 {CARE_AUTOMATION_DAILY_STORE_CAP} 則。</p>}
       <p className="mt-1 text-xs">今天已送 {panel.sentToday} 則・近 {CARE_AUTO_TRACK_DAYS} 天關懷 {c.sent} 位：回覆 {c.replied}・預約 {c.booked}・需要你處理 {c.needsYou}・停收 {panel.stopped} 人</p>
     </div>
