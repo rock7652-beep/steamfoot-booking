@@ -17,7 +17,7 @@ for (const name of readdirSync(path.join(root, "src/server/actions"))) {
   if (!name.endsWith(".ts")) continue;
   for (const match of readFileSync(path.join(root, "src/server/actions", name), "utf8").matchAll(/export\s+(?:async\s+)?(?:function|const)\s+(\w+)/g)) actionNames.add(match[1]);
 }
-const navigation = `const router={refresh(){},push(){},replace(){},prefetch(){}};export const useRouter=()=>router;export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const unstable_rethrow=()=>{};export const redirect=()=>{};`;
+const navigation = `const router={refresh(){globalThis.__qaRefresh=(globalThis.__qaRefresh||0)+1;},push(){},replace(){},prefetch(){}};export const useRouter=()=>router;export const usePathname=()=>location.pathname;export const useSearchParams=()=>new URLSearchParams(location.search);export const unstable_rethrow=()=>{};export const redirect=()=>{};`;
 const server = await createServer({ root, configFile: false, define: { "process.env": "{}" }, cacheDir: "/tmp/customer-care-e6-vite", optimizeDeps: { include: ["react", "react-dom", "react-dom/client", "sonner", "zod", "next/dynamic"] }, plugins: [react(), {
   name: "customer-care-e6-boundary",
   configureServer(server) {
@@ -68,14 +68,20 @@ try {
     assert.equal(await toggle.getAttribute("aria-checked"), "false");
     // 成功：處理中不可再按（快速連按只送一次），伺服器確認後才顯示開啟；切換不展開說明。
     await page.evaluate(() => { globalThis.__qaDelay = 400; });
+    const refreshBefore = await page.evaluate(() => globalThis.__qaRefresh || 0);
+    // 在頁面內量測：按下到開關顯示伺服器確認結果的時間（排除測試工具本身的等待）。
+    await toggle.evaluate(el => { globalThis.__qaSettled = null; el.addEventListener("click", () => { const start = performance.now(); new MutationObserver((_, observer) => { if (el.getAttribute("aria-checked") === "true") { globalThis.__qaSettled = Math.round(performance.now() - start); observer.disconnect(); } }).observe(el, { attributes: true }); }, { once: true }); });
     await toggle.click();
     await row.getByText("儲存中…", { exact: true }).first().waitFor();
     assert.equal(await toggle.getAttribute("aria-checked"), "false", "not shown on before server confirms");
     assert.equal(await toggle.isDisabled(), true, "disabled while saving");
     await toggle.click({ force: true }).catch(() => {});
     await row.getByText("開啟", { exact: true }).waitFor();
+    const settledMs = await page.evaluate(() => globalThis.__qaSettled);
     assert.equal(await toggle.getAttribute("aria-checked"), "true");
     assert.deepEqual(await page.evaluate(() => globalThis.__qaSwitch), [true], "saved once despite rapid clicks");
+    // 效能（2026-12-11）：伺服器確認後立即顯示，不再等整頁重新讀取（不呼叫 router.refresh）。
+    assert.ok(settledMs !== null && settledMs < 400 + 300, `switch settles right after the server reply (${settledMs}ms)`);
     assert.equal(await settings.locator("details[data-reminder-row]").evaluate(d => d.open), false, "switch does not expand the row");
     for (const text of ["儲存設定", "取消"]) assert.equal(await settings.getByRole("button", { name: text, exact: true }).count(), 0, `no ${text} button`);
     for (const text of [/未儲存/, /請儲存生效/, /儲存後開始/, /儲存後停止/]) assert.equal(await settings.getByText(text).count(), 0, `no ${text}`);
@@ -91,6 +97,7 @@ try {
     await row.getByText("關閉", { exact: true }).waitFor();
     assert.equal(await settings.getByRole("alert").count(), 0);
     assert.deepEqual(await page.evaluate(() => globalThis.__qaSwitch), [true, false, false]);
+    assert.equal(await page.evaluate(() => globalThis.__qaRefresh || 0), refreshBefore, "switch never refreshes the whole page");
     await page.screenshot({ path: path.join(out, `care-e6-${width}.png`), fullPage: true });
     // 顧客經營：只讀狀況，沒有送出按鈕；「需要你處理」醒目。
     const inactive = page.getByRole("region", { name: "好久不見" });
@@ -151,7 +158,7 @@ try {
     await page.getByText("合成會員").waitFor();
     assert.equal(await page.getByRole("switch", { name: "關懷訊息" }).count(), 0);
     assert.equal(await page.evaluate(() => globalThis.__qaActions || 0), 0, "no other business action called");
-    results.push({ width, height, instantSwitch: true, failureReverts: true, rapidClickOnce: true, liffConsent: true, singleSwitch: true, statusLines: true, noManualSend: true, consent: true, overflow: false }); console.log(JSON.stringify(results.at(-1)));
+    results.push({ width, height, switchSettledMs: settledMs, simulatedServerMs: 400, noPageRefresh: true, instantSwitch: true, failureReverts: true, rapidClickOnce: true, liffConsent: true, singleSwitch: true, statusLines: true, noManualSend: true, consent: true, overflow: false }); console.log(JSON.stringify(results.at(-1)));
     await context.close();
   }
   assert.equal(errors.length, 0, JSON.stringify(errors));
