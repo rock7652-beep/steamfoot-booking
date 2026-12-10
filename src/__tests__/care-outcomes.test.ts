@@ -131,7 +131,7 @@ describe("讀取（getSteamfootCareOutcomes／getSteamfootLineUnreachable）", (
         ? [{ customerId: "old", sentAt: at("2026-10-10T02:00:00Z") }] : []) },
       messageLog: { findMany: vi.fn(async (q: { where: { status: unknown } }) => q.where.status === "SENT"
         ? [{ customerId: "new", sentAt: at("2026-10-12T02:00:00Z") }] : []) },
-      trialCareLog: none, customerFollowUp: none, storeCustomerRequest: none,
+      trialCareLog: none, careAutomationLog: none, customerFollowUp: none, storeCustomerRequest: none,
       booking: { findMany: vi.fn(async () => [{ customerId: "old", createdAt: at("2026-10-11T00:00:00Z"), bookingDate: at("2026-10-13T00:00:00Z"), bookingStatus: "COMPLETED", bookedByType: "CUSTOMER" }]) },
       transaction: none,
       $queryRaw: vi.fn(async () => []),
@@ -151,7 +151,7 @@ describe("讀取（getSteamfootCareOutcomes／getSteamfootLineUnreachable）", (
     const follow = [{ customerId: "m0", createdAt: at("2026-11-02T02:00:00Z"), at: at("2026-11-02T02:00:00Z") }];
     const none = { findMany: vi.fn(async () => []) };
     const db = {
-      customer: none, trialCareLog: none, storeCustomerRequest: none, booking: none, transaction: none, messageLog: none,
+      customer: none, trialCareLog: none, careAutomationLog: none, storeCustomerRequest: none, booking: none, transaction: none, messageLog: none,
       sessionBalanceNotification: { findMany: vi.fn(async (q: { where: { status: unknown } }) => filter(q.where.status === "SENT" ? sent : missed, q as never)) },
       customerFollowUp: { findMany: vi.fn(async (q: never) => filter(follow, q)) },
       $queryRaw: vi.fn(async () => []),
@@ -168,7 +168,7 @@ describe("讀取（getSteamfootCareOutcomes／getSteamfootLineUnreachable）", (
     const group = (customerId: string) => ({ customerId, createdAt: at("2026-10-11T00:00:00Z"), bookingDate: at("2026-10-13T00:00:00Z"),
       bookingStatus: "COMPLETED", bookedByType: "CUSTOMER", participantGroup: { id: `g-${customerId}` } });
     const db = {
-      customer: none, messageLog: none, trialCareLog: none, customerFollowUp: none, storeCustomerRequest: none, transaction: none,
+      customer: none, messageLog: none, trialCareLog: none, careAutomationLog: none, customerFollowUp: none, storeCustomerRequest: none, transaction: none,
       sessionBalanceNotification: { findMany: vi.fn(async (q: { where: { status: unknown } }) => q.where.status === "SENT" ? sent : []) },
       booking: { findMany: vi.fn(async () => [group("a"), group("c")]) },
       $queryRaw: vi.fn(async () => [{ customerId: "b", createdAt: at("2026-10-11T00:00:00Z"), bookingDate: at("2026-10-13T00:00:00Z") },

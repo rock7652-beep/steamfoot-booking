@@ -283,6 +283,13 @@ async function handleLineEvent(event: LineWebhookEvent, storeId: string, pending
         if (event.replyToken) await replyMessage(storeId, event.replyToken, messages);
         break;
       }
+      if (event.postback?.data.startsWith("care-auto:")) {
+        // E6 回店關懷：依類型停收／恢復（只認本店、本人的權杖）。
+        const { handleCareAutomationPostback } = await import("@/server/services/care-automation");
+        const messages = await handleCareAutomationPostback(storeId, lineUserId, event.postback.data, event.timestamp ?? NaN);
+        if (messages && event.replyToken) await replyMessage(storeId, event.replyToken, messages);
+        break;
+      }
       if (!event.postback?.data.startsWith("trial-care:")) break;
       const { handleTrialCarePostback } = await import("@/server/services/trial-care");
       const messages = await handleTrialCarePostback(storeId, lineUserId, event.postback?.data ?? "", event.timestamp ?? NaN);

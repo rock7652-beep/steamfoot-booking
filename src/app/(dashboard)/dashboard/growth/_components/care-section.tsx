@@ -5,6 +5,8 @@ import { DashboardLink as Link } from "@/components/dashboard-link";
 import { CareRowActions } from "./care-row-actions";
 import type { CareActivity, CareNoticeState, CareReason } from "@/lib/customer-care-lifecycle";
 import type { IndustryModuleId } from "@/lib/industry-modules";
+import { AutoCareBatchButton, AutoCareLine, type AutoCareOffer } from "./care-auto-actions";
+import { useCareWorkspace } from "./care-workspace";
 
 export interface CareItem {
   dataScope?:string; customerId: string; name: string; phoneLabel: string; reason: string; meta: string | null;
@@ -19,6 +21,8 @@ export interface CareItem {
   /** Other care reasons this customer also matches, shown on the single row they are listed in. */
   alsoReasons?: string[];
   alsoCareReasons?: CareReason[];
+  /** E6 回店關懷待確認（只在店家設為人工確認、且使用者可記錄關懷時提供）。 */
+  autoCare?: AutoCareOffer | null;
 }
 /** One line per fact: the latest automatic notice (sent ≠ read or replied), and the message types the customer stopped. */
 export function CareNoticeLines({ notices, all = false }: { notices?: CareNoticeState | null; all?: boolean }) {
@@ -34,12 +38,15 @@ export function CareSection({ title, description, emptyText, items, totalCount }
   title: string; description: string; emptyText: string; items: CareItem[]; totalCount: number;
 }) {
   const personnelText = useCoursePersonnelText();
+  const workspace = useCareWorkspace();
+  const autoItems = items.flatMap(item => item.autoCare && item.state === "pending" && !workspace?.outcomes[item.customerId] ? [{ customerId: item.customerId, offer: item.autoCare }] : []);
   const [expanded, setExpanded] = useState(false);
   const visible = expanded ? items : items.slice(0, DEFAULT_VISIBLE_COUNT);
   return <section className="@container min-w-0 space-y-1" aria-label={title}>
     <header className="flex min-h-11 items-center justify-between gap-3">
       <h2 className="text-sm font-semibold text-earth-900">{title} <span className="ml-1 inline-flex min-w-6 justify-center rounded-md bg-earth-100 px-1.5 py-0.5 font-normal tabular-nums text-earth-600">{totalCount} 位</span></h2>
-      {items.length > DEFAULT_VISIBLE_COUNT && <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className="min-h-11 shrink-0 rounded-lg px-3 text-sm text-primary-700 hover:bg-primary-50">{expanded ? "收合" : `查看全部（${items.length}）`}</button>}
+      <div className="flex flex-wrap items-center justify-end gap-1">{workspace && autoItems.length > 0 && <AutoCareBatchButton items={autoItems} onOutcomes={workspace.setOutcomes}/>}
+      {items.length > DEFAULT_VISIBLE_COUNT && <button type="button" onClick={() => setExpanded(!expanded)} aria-expanded={expanded} className="min-h-11 shrink-0 rounded-lg px-3 text-sm text-primary-700 hover:bg-primary-50">{expanded ? "收合" : `查看全部（${items.length}）`}</button>}</div>
     </header>
     {items.length === 0 ? <p className="pb-1 text-sm text-earth-500">{emptyText || "目前沒有符合條件的顧客。"}</p> : <>
       <span className="sr-only">{description}</span>
@@ -48,7 +55,7 @@ export function CareSection({ title, description, emptyText, items, totalCount }
         <div className="divide-y divide-earth-100">{visible.map(item => <div key={item.customerId} className="grid min-w-0 grid-cols-[minmax(0,1fr)_130px] items-start gap-x-3 gap-y-1 px-3 py-2 @[800px]:grid-cols-[minmax(100px,1fr)_130px_minmax(200px,2fr)_minmax(90px,0.7fr)_180px] @[800px]:items-center">
           <div className="min-w-0"><Link href={item.module === "beauty" ? `/dashboard/beauty?tab=${encodeURIComponent("顧客管理")}&customerId=${encodeURIComponent(item.customerId)}` : item.courseMode ? `/dashboard/courses?view=customers&customerId=${encodeURIComponent(item.customerId)}${item.dataScope==="legacy"?"&dataScope=legacy":""}` : `/dashboard/customers?customerId=${encodeURIComponent(item.customerId)}`} className="inline-flex min-h-8 items-center break-words text-sm font-semibold text-primary-900 hover:underline">{item.name}</Link></div>
           <p className="flex min-h-8 items-center break-all text-sm font-medium tabular-nums text-earth-900">{item.phoneLabel}</p>
-          <div className="col-span-2 min-w-0 break-words @[800px]:col-span-1"><p className="text-sm text-earth-800">{item.reason}</p>{item.meta && <p className="text-sm leading-5 text-earth-600">{item.meta}</p>}{item.planDetails && item.planDetails.length > 0 && <details className="text-sm text-earth-600"><summary className="inline-flex min-h-11 cursor-pointer items-center text-primary-700">另 {item.planDetails.length} 張方案 · 展開</summary><ul className="space-y-1 pb-2">{item.planDetails.map((detail, index) => <li key={index} className="leading-5">{detail}</li>)}</ul></details>}<div className="flex flex-wrap items-center gap-x-2 gap-y-1">{item.label && item.label !== "待關懷" && item.label !== "待祝福" && <span className={`text-xs font-medium ${item.state === "handled" ? "text-primary-700" : "text-earth-600"}`}>{item.label}</span>}{item.nextBooking && <span className="text-xs text-primary-700">下次預約 {item.nextBooking}</span>}</div>{item.alsoReasons && item.alsoReasons.length > 0 && <p className="text-xs leading-5 text-earth-600">另符合：{item.alsoReasons.join("、")}</p>}<CareNoticeLines notices={item.notices}/>{item.activity ? <p className="text-xs leading-5 text-earth-600">{item.activity.date} · {item.activity.by}{item.activity.note ? ` · ${item.activity.note}` : ""}</p> : item.lastFollowUpText && <p className="text-xs text-earth-600">{item.lastFollowUpText}</p>}</div>
+          <div className="col-span-2 min-w-0 break-words @[800px]:col-span-1"><p className="text-sm text-earth-800">{item.reason}</p>{item.meta && <p className="text-sm leading-5 text-earth-600">{item.meta}</p>}{item.planDetails && item.planDetails.length > 0 && <details className="text-sm text-earth-600"><summary className="inline-flex min-h-11 cursor-pointer items-center text-primary-700">另 {item.planDetails.length} 張方案 · 展開</summary><ul className="space-y-1 pb-2">{item.planDetails.map((detail, index) => <li key={index} className="leading-5">{detail}</li>)}</ul></details>}<div className="flex flex-wrap items-center gap-x-2 gap-y-1">{item.label && item.label !== "待關懷" && item.label !== "待祝福" && <span className={`text-xs font-medium ${item.state === "handled" ? "text-primary-700" : "text-earth-600"}`}>{item.label}</span>}{item.nextBooking && <span className="text-xs text-primary-700">下次預約 {item.nextBooking}</span>}</div>{item.alsoReasons && item.alsoReasons.length > 0 && <p className="text-xs leading-5 text-earth-600">另符合：{item.alsoReasons.join("、")}</p>}<CareNoticeLines notices={item.notices}/>{item.autoCare && <AutoCareLine offer={item.autoCare} outcome={workspace?.outcomes[item.customerId]}/>}{item.activity ? <p className="text-xs leading-5 text-earth-600">{item.activity.date} · {item.activity.by}{item.activity.note ? ` · ${item.activity.note}` : ""}</p> : item.lastFollowUpText && <p className="text-xs text-earth-600">{item.lastFollowUpText}</p>}</div>
           <p className="col-span-2 min-w-0 text-sm text-earth-600 @[800px]:col-span-1">{item.staffName || "未指派"}</p>
           <div className="col-span-2 flex justify-end @[800px]:col-span-1"><CareRowActions item={item}/></div>
         </div>)}</div>

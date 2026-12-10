@@ -9,6 +9,7 @@ import { customerWelcomeTitle } from "@/lib/customer-welcome";
 import { resolveCentralMembershipsForUser } from "@/server/services/central-member-resolver";
 import { getCustomerLoginMethods } from "@/server/queries/customer-login-methods";
 import { LoginMethodsCard } from "./login-methods-card";
+import { CareConsentCard } from "./care-consent-card";
 import { getConfiguredStoreLine, storeLineIdentityProvider } from "@/lib/store-line-config";
 import { redirect } from "next/navigation";
 import { resolveProfileSuccessDestination } from "@/lib/profile-success-destination";
@@ -123,6 +124,20 @@ export default async function ProfilePage({ searchParams }: PageProps) {
       }
     } catch (err) {
       console.error("[profile.page] resolve failed", err);
+    }
+  }
+
+  // E6 回店關懷同意：只在蒸足門市、本店已開啟回店關懷或本人已同意（方便取消）時顯示。
+  let careConsent: { show: boolean; consented: boolean } = { show: false, consented: false };
+  if (customer && profileStoreCtx?.storeId && profileStore?.industryModule === "STEAMFOOT") {
+    try {
+      const [state, active] = await Promise.all([
+        import("@/server/services/care-automation").then((m) => m.readCareConsent(profileStoreCtx.storeId, customer!.id)),
+        prisma.careAutomationSetting.count({ where: { storeId: profileStoreCtx.storeId, mode: { not: "OFF" } } }),
+      ]);
+      careConsent = { show: active > 0 || state.consented, consented: state.consented };
+    } catch (err) {
+      console.error("[profile.page] care consent read failed", err instanceof Error ? err.name : "UnknownError");
     }
   }
 
@@ -264,6 +279,10 @@ export default async function ProfilePage({ searchParams }: PageProps) {
             nextPath={nextPath}
           />
         </div>
+
+        {!showOnboardingBanner && careConsent.show && profileStore && (
+          <CareConsentCard storeName={profileStore.name} initialConsent={careConsent.consented} />
+        )}
 
         {!showOnboardingBanner && (
           <div className="rounded-2xl border border-earth-200 bg-white p-6 shadow-sm">

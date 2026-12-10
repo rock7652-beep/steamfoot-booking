@@ -184,6 +184,11 @@ export default async function CustomerCarePage({
   const { trialFollowUps, inactiveCustomers, lowSessionCustomers, expiringPlanCustomers } =
     overview;
 
+  // E6 回店關懷待確認：只在可記錄關懷、非檢視模式時讀取；讀取失敗時不顯示（不影響顧客經營）。
+  const careOffers = viewedStoreId && !isViewMode && canFollowUp
+    ? await import("@/server/services/care-automation").then(async (m) => Object.fromEntries(await m.listCareAutomationOffers(viewedStoreId))).catch(() => ({}))
+    : {};
+
   // ---- 各區轉成統一顯示模型 ----
   const trialItems: CareItem[] = trialFollowUps.map((r) => ({
     customerId: r.customerId,
@@ -308,7 +313,7 @@ export default async function CustomerCarePage({
         }
       />
 
-      {viewedStoreId && <CareWorkspaceServer storeId={viewedStoreId} module="steamfoot" month={workspaceMonth} readOnly={isViewMode} canFollowUp={canFollowUp} canBook={canBook} sections={STEAMFOOT_CARE_SECTIONS.map(({ key, reason, title }) => ({ reason, title, ...sectionContent[key] }))}/>}
+      {viewedStoreId && <CareWorkspaceServer storeId={viewedStoreId} module="steamfoot" month={workspaceMonth} readOnly={isViewMode} canFollowUp={canFollowUp} canBook={canBook} careOffers={careOffers} sections={STEAMFOOT_CARE_SECTIONS.map(({ key, reason, title }) => ({ reason, title, ...sectionContent[key] }))}/>}
     </PageShell>
   );
 }

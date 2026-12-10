@@ -670,6 +670,8 @@ model Store {
   trialCareSetting           TrialCareSetting?
   trialCarePreferences       TrialCarePreference[]
   trialCareLogs              TrialCareLog[]
+  careAutomationSettings     CareAutomationSetting[]
+  careAutomationLogs         CareAutomationLog[]
   managerRecipientsMigrated  Boolean                  @default(false)
   managerNotificationLogs    ManagerNotificationLog[]
   id                         String                   @id @default(cuid())
@@ -1293,6 +1295,7 @@ model CourseStaffPersonLink {
 model Customer {
   trialCarePreferences     TrialCarePreference[]
   trialCareLogs            TrialCareLog[]
+  careAutomationLogs       CareAutomationLog[]
   id                       String                @id @default(cuid())
   userId                   String?               @unique // nullable: 有些顧客不一定有登入帳號
   storeId                  String
@@ -3369,11 +3372,58 @@ model TrialCarePreference {
   token       String    @unique
   stoppedAt   DateTime?
   lastEventAt DateTime?
+  /// E6 回店關懷：顧客本人明確同意接收的時間（null = 未同意，不發送）。綁定 LINE 不等於同意。
+  careConsentAt    DateTime?
+  /// E6 回店關懷：顧客停收的關懷類型（對應 CareAutomationSetting.kind，例如 cancelled、inactive）。
+  careStoppedKinds String[]  @default([])
+  /// E6：各類型最後一次停收／恢復事件時間（類型 → ISO 時間），各類型獨立判斷先後，不與體驗關懷共用。
+  careKindEventAt  Json      @default("{}")
   createdAt   DateTime  @default(now())
   store       Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
   customer    Customer  @relation(fields: [customerId, storeId], references: [id, storeId], onDelete: Cascade)
 
   @@unique([storeId, customerId])
+}
+
+/// E6 自主關懷設定：每店、每種關懷類型一列（各產業共用；kind 沿用 CareReason，例如 cancelled、inactive）。
+/// mode：OFF（預設）／CONFIRM（店長確認後發送）／AUTO（自動，需店長明確授權，E6-C 未開放）。
+model CareAutomationSetting {
+  storeId     String
+  module      String   @default("STEAMFOOT")
+  kind        String
+  mode        String   @default("OFF")
+  body        String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, kind])
+}
+
+/// E6 自主關懷紀錄：同一顧客同一事件只有一列（防重複）；發送前先寫入 SENDING，結果不明不自動重送。
+/// status：SENDING／SENT／SKIPPED／FAILED。episodeKey：事件識別（例如取消的原預約時段、最後一次到店日）。
+model CareAutomationLog {
+  id          String    @id @default(cuid())
+  storeId     String
+  customerId  String
+  module      String
+  kind        String
+  episodeKey  String
+  mode        String
+  status      String
+  reason      String?
+  body        String?
+  actorUserId String?
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  store       Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customer    Customer  @relation(fields: [customerId, storeId], references: [id, storeId], onDelete: Cascade)
+
+  @@unique([storeId, kind, customerId, episodeKey])
+  @@index([storeId, customerId, createdAt])
+  @@index([storeId, createdAt])
 }
 
 model TrialCareLog {
