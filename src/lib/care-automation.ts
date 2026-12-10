@@ -1,10 +1,11 @@
 /**
  * E6 自主顧客關懷（回店關懷）：各產業共用的純規則。
  *
- * - 只用模板填入白名單事實（稱呼、店名），不呼叫 AI、不含價格、優惠或健康內容。
- * - 模式分「關閉／人工確認／自動關懷」，預設關閉；自動關懷（E6-C）需達試行門檻並由店長明確授權，本階段不開放。
+ * - E6-AI（2026-12-10 使用者核准）：店家只有一個開關「AI 自動關懷：開／關」。開啟後系統自動挑選對象、
+ *   由 AI 依顧客實際狀況撰寫一則問候並發送；未開通 AI 數位管家的門市改用固定模板。顧客回覆後由數位管家承接。
+ * - 舊的「人工確認」設定（CONFIRM）一律視為關閉，不發送。
  * - 防護由系統共用規則決定，不提供給店家調整：每人 30 天最多 1 則（跨類型）、近 7 天已有其他自動通知不送、
- *   每店每日上限、台灣時間 10:00～20:00 才送、需顧客明確同意、停收立即生效。
+ *   每店每日上限（開始後 14 天觀察期每日 5 則）、台灣時間 10:00～20:00 才送、需顧客明確同意、停收立即生效。
  */
 import type { CareReason } from "@/lib/customer-care-lifecycle";
 
@@ -27,11 +28,14 @@ export const CARE_AUTOMATION_MODES = ["OFF", "CONFIRM", "AUTO"] as const;
 export type CareAutomationMode = (typeof CARE_AUTOMATION_MODES)[number];
 export const CARE_AUTOMATION_MODE_LABELS: Record<CareAutomationMode, string> = {
   OFF: "關閉",
-  CONFIRM: "人工確認",
-  AUTO: "自動關懷",
+  CONFIRM: "關閉",
+  AUTO: "開啟",
 };
-/** 本階段可由店家選擇的模式；自動關懷需另經驗收與店長明確授權，不自動切換。 */
-export const CARE_AUTOMATION_SELECTABLE_MODES: readonly CareAutomationMode[] = ["OFF", "CONFIRM"];
+/** 店家可選的模式：只有開／關。舊的人工確認（CONFIRM）不再提供，也不會發送。 */
+export const CARE_AUTOMATION_SELECTABLE_MODES: readonly CareAutomationMode[] = ["OFF", "AUTO"];
+/** 目前開放自動關懷的類型：先只有回店關懷（E4）；取消後關懷（E1）於試行觀察後再開。 */
+export const CARE_AUTOMATION_AUTO_KINDS: readonly CareAutomationKind[] = ["inactive"];
+export const isCareAutomationAutoKind = (kind: CareAutomationKind) => CARE_AUTOMATION_AUTO_KINDS.includes(kind);
 export const readCareAutomationMode = (value: unknown): CareAutomationMode =>
   (CARE_AUTOMATION_MODES as readonly unknown[]).includes(value) ? (value as CareAutomationMode) : "OFF";
 
@@ -39,8 +43,14 @@ export const readCareAutomationMode = (value: unknown): CareAutomationMode =>
 export const CARE_AUTOMATION_MIN_GAP_DAYS = 30;
 /** 近 N 天已收到其他自動通知（體驗後關懷、方案提醒等）就不送。 */
 export const CARE_AUTOMATION_RECENT_NOTICE_DAYS = 7;
-/** 每店每日最多送出則數。 */
+/** 每店每日最多送出則數（觀察期結束後）。 */
 export const CARE_AUTOMATION_DAILY_STORE_CAP = 10;
+/** 門市第一次自動發送起的觀察期天數；期間每日上限較低。 */
+export const CARE_AUTOMATION_OBSERVATION_DAYS = 14;
+export const CARE_AUTOMATION_OBSERVATION_DAILY_CAP = 5;
+export const careAutomationDailyCap = (observing: boolean) => observing ? CARE_AUTOMATION_OBSERVATION_DAILY_CAP : CARE_AUTOMATION_DAILY_STORE_CAP;
+/** AI 撰寫的訊息長度上限（字）。 */
+export const CARE_AI_MESSAGE_MAX = 150;
 /** 台灣時間可發送時段 [start, end)。 */
 export const CARE_AUTOMATION_SEND_HOURS = { start: 10, end: 20 } as const;
 /** 模板長度上限（LINE 一則訊息可讀範圍）。 */
@@ -103,6 +113,8 @@ export type CareAutomationFacts = {
   recentCare: boolean;
   recentNotice: boolean;
   sentToday: number;
+  /** 今日上限（觀察期 5、之後 10）。 */
+  dailyCap: number;
   quotaAllowed: boolean;
   now: Date;
 };
@@ -114,7 +126,7 @@ export type CareAutomationFacts = {
 export function careAutomationSkipReason(f: CareAutomationFacts): string | null {
   if (!f.production) return "預覽或測試環境不發送";
   if (f.systemPaused) return "系統暫停 LINE 發送中";
-  if (!f.featureEnabled) return "未開通 LINE 通知";
+  if (!f.featureEnabled) return "未開通 LINE 通知或顧客經營";
   if (f.mode === "OFF" || f.mode !== f.requiredMode) return "店家未開啟此類關懷";
   if (f.episodeHandled) return "這次事件已處理過";
   if (!f.stillEligible) return "顧客狀態已變更，不再符合";
@@ -126,13 +138,65 @@ export function careAutomationSkipReason(f: CareAutomationFacts): string | null 
   if (f.humanHandling) return "真人客服處理中";
   if (f.recentCare) return `${CARE_AUTOMATION_MIN_GAP_DAYS} 天內已關懷過`;
   if (f.recentNotice) return `近 ${CARE_AUTOMATION_RECENT_NOTICE_DAYS} 天已有其他自動通知`;
-  if (f.sentToday >= CARE_AUTOMATION_DAILY_STORE_CAP) return `今日已達每店上限 ${CARE_AUTOMATION_DAILY_STORE_CAP} 則`;
+  if (f.sentToday >= f.dailyCap) return `今日已達每店上限 ${f.dailyCap} 則`;
   if (!withinCareAutomationHours(f.now)) return `非發送時段（${CARE_AUTOMATION_SEND_HOURS.start}:00～${CARE_AUTOMATION_SEND_HOURS.end}:00）`;
   if (!f.quotaAllowed) return "本月通知額度已用完";
   return null;
 }
 
+/** 不可送的原因屬於門市層級（之後的顧客也一樣不能送）時為 true，用來提早結束這家店本輪的處理。 */
+export function careAutomationStoreBlocked(f: CareAutomationFacts): boolean {
+  return !f.production || f.systemPaused || !f.featureEnabled || f.mode === "OFF" || f.mode !== f.requiredMode
+    || f.sentToday >= f.dailyCap || !withinCareAutomationHours(f.now) || !f.quotaAllowed;
+}
+
 /** 顧客停收的類型（容錯：未知值忽略）。 */
 export function stoppedCareKinds(value: readonly string[] | null | undefined): CareAutomationKind[] {
   return (value ?? []).filter(isCareAutomationKind);
+}
+
+/**
+ * AI 撰寫訊息的形狀檢查（不解讀語意）：非空白、長度、不含網址或未填的變數。回傳 null 表示可用。
+ * 不通過時改用固定模板，不重試。
+ */
+export function checkAiCareMessage(text: unknown): string | null {
+  if (typeof text !== "string") return "NOT_TEXT";
+  const value = text.trim();
+  if (!value) return "EMPTY";
+  if (value.length > CARE_AI_MESSAGE_MAX) return "TOO_LONG";
+  if (/https?:|www\.|\{\{|\}\}/i.test(value)) return "LINK_OR_VARIABLE";
+  return null;
+}
+
+/**
+ * 顧客經營顯示的 AI 關懷狀況。只有「需要你處理」要店長動手。
+ * 不提供「未回覆」：顧客訊息不是每則都有紀錄（例如過長或真人處理中的訊息），沒有回覆紀錄不能證明顧客沒回。
+ */
+export type CareAutoStatus = "needs_you" | "booked" | "replied" | "sent";
+export const CARE_AUTO_STATUS_LABELS: Record<CareAutoStatus, string> = {
+  needs_you: "需要你處理",
+  booked: "已預約",
+  replied: "顧客回覆中",
+  sent: "已送出",
+};
+/** 顧客經營與日報追蹤送出後幾天內的狀況。 */
+export const CARE_AUTO_TRACK_DAYS = 14;
+
+/** 依送出後的紀錄判斷：待處理的顧客需求 → 需要你處理；新預約 → 已預約；有回覆紀錄 → 回覆中；其餘為已送出。 */
+export function careAutoStatus(input: { openRequest: boolean; bookedAfter: boolean; repliedAfter: boolean }): CareAutoStatus {
+  if (input.openRequest) return "needs_you";
+  if (input.bookedAfter) return "booked";
+  if (input.repliedAfter) return "replied";
+  return "sent";
+}
+
+/**
+ * 排程時間預算（排程上限 60 秒）。deadline 是本輪全部工作須完成的時間。
+ * 送出一位（讀取、LINE 確認 8 秒、推播 8 秒、寫入）保留 20 秒；AI 撰寫最多 15 秒，剩餘時間不足時改用模板。
+ * 開始處理一位顧客時剩餘時間不足，就不開始，避免送到一半被中止、留下「發送中」紀錄。
+ */
+export const CARE_DELIVERY_RESERVE_MS = 20_000;
+export const CARE_WRITER_RESERVE_MS = 15_000;
+export function careAutomationTimePlan(remainingMs: number): { start: boolean; ai: boolean } {
+  return { start: remainingMs >= CARE_DELIVERY_RESERVE_MS, ai: remainingMs >= CARE_DELIVERY_RESERVE_MS + CARE_WRITER_RESERVE_MS };
 }

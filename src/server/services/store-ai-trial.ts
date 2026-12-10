@@ -122,6 +122,40 @@ async function todayUsage(storeId: string, database: typeof prisma) {
  * writes customers, bookings, wallets, makeup credits or transactions, and never
  * sends LINE messages: the only write is this store's own usage row.
  */
+/**
+ * The store's AI cost today as the limit enforces it (all channels): finished turns at their billed tokens, finished
+ * turns with unknown usage at the worst case, and turns still in flight reserved at the worst case. Call it inside a
+ * transaction holding the store-wide cost lock (`store-ai-cost:<storeId>`), then claim the turn in the same transaction.
+ */
+export async function storeAiDailySpentMicros(tx: Pick<typeof prisma, "$queryRaw">, storeId: string, env: BrandAiEnv, today = todayRange()): Promise<number> {
+  // Finished costs and in-flight reservations come from one statement (one snapshot): a turn finishing between two
+  // separate reads would otherwise be counted in neither (Codex P2).
+  const cutoff = new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS));
+  // A finished turn that called the model but whose total usage is unknown (a later request failed, so the shared
+  // core reports null rather than a partial count) is charged at the worst case, never as free (Codex P2).
+  // Cached reads and cache writes (diagnostics.cache) are priced as billed: a cache write costs more than ordinary input.
+  const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null;
+    turns: bigint | number; unknown: bigint | number; cached: bigint | number | null; write30m: bigint | number | null; write12h: bigint | number | null }[]>`
+    SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns,
+      SUM((diagnostics->'cache'->>'cached')::bigint) AS cached, SUM((diagnostics->'cache'->>'write30m')::bigint) AS write30m,
+      SUM((diagnostics->'cache'->>'write12h')::bigint) AS write12h,
+      COUNT(*) FILTER (WHERE outcome <> 'PENDING' AND attempts > 0 AND ("inputTokens" IS NULL OR "outputTokens" IS NULL)) AS unknown
+    FROM public."StoreAiTrialLog"
+    WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
+      AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
+    GROUP BY model, outcome = 'PENDING'`;
+  // In-flight turns have no model recorded yet: reserved at the current model's worst case. A finished turn with
+  // unknown usage is charged at the worst case of the model it actually used (Codex P2: a same-day switch to a
+  // cheaper model must not lower costs already incurred).
+  const worstTurn = worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS;
+  const finished = usage.filter((row) => !row.pending)
+    .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0),
+      { cached: Number(row.cached ?? 0), write30m: Number(row.write30m ?? 0), write12h: Number(row.write12h ?? 0) })) || 0)
+      + Number(row.unknown ?? 0) * ((row.model && worstCaseTurnMicros(row.model, env)) || worstTurn), 0);
+  const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
+  return finished + inFlight * worstTurn;
+}
+
 export async function runStoreAiTrial(input: {
   storeId: string; actorUserId: string; message: string; recent: TrialTurn[];
   /** The store's AI module (read by the caller's gate): decides which knowledge and tools exist. */
@@ -189,32 +223,7 @@ export async function runStoreAiTrial(input: {
     // below the limit (Codex P1). A turn that crashed stops being reserved after two minutes.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
     const policy = aiOperatingPolicy(env);
-    // Finished costs and in-flight reservations come from one statement (one snapshot): a turn finishing between two
-    // separate reads would otherwise be counted in neither (Codex P2).
-    const cutoff = new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS));
-    // A finished turn that called the model but whose total usage is unknown (a later request failed, so the shared
-    // core reports null rather than a partial count) is charged at the worst case, never as free (Codex P2).
-    // Cached reads and cache writes (diagnostics.cache) are priced as billed: a cache write costs more than ordinary input.
-    const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null;
-      turns: bigint | number; unknown: bigint | number; cached: bigint | number | null; write30m: bigint | number | null; write12h: bigint | number | null }[]>`
-      SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns,
-        SUM((diagnostics->'cache'->>'cached')::bigint) AS cached, SUM((diagnostics->'cache'->>'write30m')::bigint) AS write30m,
-        SUM((diagnostics->'cache'->>'write12h')::bigint) AS write12h,
-        COUNT(*) FILTER (WHERE outcome <> 'PENDING' AND attempts > 0 AND ("inputTokens" IS NULL OR "outputTokens" IS NULL)) AS unknown
-      FROM public."StoreAiTrialLog"
-      WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
-        AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
-      GROUP BY model, outcome = 'PENDING'`;
-    // In-flight turns have no model recorded yet: reserved at the current model's worst case. A finished turn with
-    // unknown usage is charged at the worst case of the model it actually used (Codex P2: a same-day switch to a
-    // cheaper model must not lower costs already incurred).
-    const worstTurn = worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS;
-    const finished = usage.filter((row) => !row.pending)
-      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0),
-        { cached: Number(row.cached ?? 0), write30m: Number(row.write30m ?? 0), write12h: Number(row.write12h ?? 0) })) || 0)
-        + Number(row.unknown ?? 0) * ((row.model && worstCaseTurnMicros(row.model, env)) || worstTurn), 0);
-    const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
-    const spent = finished + inFlight * worstTurn;
+    const spent = await storeAiDailySpentMicros(tx, storeId, env, today);
     if (spent >= policy.storeDailyCostMicros) {
       console.warn(JSON.stringify({ event: "store_ai_daily_cost_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
       throw new StoreAiTrialError(channel === "TRIAL" ? "今日 AI 費用已達安全上限，明天再試" : "DAILY_COST_LIMIT");

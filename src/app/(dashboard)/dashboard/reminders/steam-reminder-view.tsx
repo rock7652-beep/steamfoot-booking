@@ -58,9 +58,9 @@ export function SteamReminderView({ data }: { data: SteamReminderData }) {
             <TrialCareCard key={`${storeId}-${care?.updatedAt.toISOString() ?? "new"}`} storeId={storeId} storeName={careStore.name} initialEnabled={care?.enabled ?? false} initialRules={care ? readTrialCareRules(care.rules) : defaultTrialCareRules()} logs={careLogs.map(log => ({ id: log.id, customerId: log.customerId, customerName: log.customer.name, stage: log.stage, status: log.status, reason: log.reason, createdAt: log.createdAt.toISOString() }))} />
           </section>
         ) },
-        { key: "return-care", label: "回店關懷", content: (
+        { key: "return-care", label: "AI 自動關懷", content: (
           <section className="min-w-0">
-            <ReturnCareCard storeId={storeId} storeName={careStore.name} kinds={returnCare.kinds} logs={returnCare.logs} readOnly={data.readOnly} />
+            <ReturnCareCard key={`${storeId}-${returnCare.on}`} storeId={storeId} storeName={careStore.name} panel={returnCare} readOnly={data.readOnly} />
           </section>
         ) },
         { key: "plan-reminders", label: "方案提醒", content: (

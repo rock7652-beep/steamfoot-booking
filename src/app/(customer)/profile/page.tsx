@@ -127,13 +127,13 @@ export default async function ProfilePage({ searchParams }: PageProps) {
     }
   }
 
-  // E6 回店關懷同意：只在蒸足門市、本店已開啟回店關懷或本人已同意（方便取消）時顯示。
+  // E6 回店關懷同意：只在蒸足門市、本店已開啟 AI 自動關懷或本人已同意（方便取消）時顯示。
   let careConsent: { show: boolean; consented: boolean } = { show: false, consented: false };
   if (customer && profileStoreCtx?.storeId && profileStore?.industryModule === "STEAMFOOT") {
     try {
       const [state, active] = await Promise.all([
         import("@/server/services/care-automation").then((m) => m.readCareConsent(profileStoreCtx.storeId, customer!.id)),
-        prisma.careAutomationSetting.count({ where: { storeId: profileStoreCtx.storeId, mode: { not: "OFF" } } }),
+        prisma.careAutomationSetting.count({ where: { storeId: profileStoreCtx.storeId, mode: "AUTO" } }),
       ]);
       careConsent = { show: active > 0 || state.consented, consented: state.consented };
     } catch (err) {
