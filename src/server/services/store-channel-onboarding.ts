@@ -98,7 +98,7 @@ export async function connectMessengerPage(id: string, storeId: string, userId: 
   });
 }
 /** Preserve this App's existing fields; never overwrite another App's subscription. */
-async function ensureMessengerSubscriptions(pageId: string, token: string) {
+export async function readMessengerSubscriptions(pageId: string, token: string) {
   const schema = z.object({
     data: z.array(z.object({ id: z.string().min(1), subscribed_fields: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,99}$/)).max(200).optional() })).max(100),
     paging: z.object({ next: z.string().optional() }).optional(),
@@ -109,6 +109,10 @@ async function ensureMessengerSubscriptions(pageId: string, token: string) {
   const apps = result.data.filter(app => app.id === process.env.MESSENGER_APP_ID);
   if (apps.length > 1 || (apps.length === 1 && !apps[0].subscribed_fields)) throw Error('無法確認粉專訂閱內容');
   const existing = apps[0]?.subscribed_fields ?? [];
+  return existing;
+}
+async function ensureMessengerSubscriptions(pageId: string, token: string) {
+  const existing = await readMessengerSubscriptions(pageId, token);
   const required = ['messages', 'messaging_postbacks'];
   if (required.every(field => existing.includes(field))) return;
   const fields = [...new Set([...existing, ...required])];

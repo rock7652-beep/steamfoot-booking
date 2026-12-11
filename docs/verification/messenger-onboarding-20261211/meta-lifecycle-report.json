@@ -107,5 +107,232 @@
     "realSends": false,
     "warmCutover": "BLOCKED: non-disruptive legacy migration path not implemented"
   },
-  "historicalEvidenceNotice": "Top-level sourceCommit, tests, hashes, native and Preview describe pre-protection 35cfe5/runtime 3beebf8, not new candidate."
+  "historicalEvidenceNotice": "Top-level sourceCommit, tests, hashes, native and Preview describe pre-protection 35cfe5/runtime 3beebf8, not new candidate.",
+  "latestReleaseProtectionEvidence": {
+    "head": "23aed733b02bf081d49108b64e865a0bcffd526f",
+    "tree": "59444c8c63cf6b9bafd18279e8a86ef0bd3caac4",
+    "local": {
+      "files": 33,
+      "passed": 194,
+      "typecheck": "PASS",
+      "eslint": "PASS"
+    },
+    "native": {
+      "postgres": "postgres (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg26.04+5)",
+      "prisma": "6.19.2",
+      "connectionLimit": 1,
+      "total": 59,
+      "passed": 59,
+      "failed": 0,
+      "skipped": 0,
+      "hashes": {
+        "src/app/api/store-channels/messenger/route.ts": "f7c38947bef087b0fc92911749f0ec585ace6bc23cdcf269a9ffd02399d9d032",
+        "src/app/(dashboard)/dashboard/settings/ai-butler/page.tsx": "2fe792cebfe6fda4c7b5739c14ab1fe11403c1971e124c004274437465781399",
+        "src/server/services/store-channel-onboarding.ts": "44029cee373e7d2c3fb9b2dfb4b0cd18786c3724fa44f84cc1ecada09e047b47",
+        "src/server/services/messenger-authorization-lifecycle.ts": "ba0f60a613c5aacd1f206ee444b9347283b72a806c344786443ebe7a03cefbee",
+        "src/server/services/meta-lifecycle-callback.ts": "926a66846dbcf1ccc3e0db539c55398195736aa772fc1f68a9c6b8046c99c0e5",
+        "src/lib/meta-signed-request.ts": "5a5bb0b46ad9d58fc3f2409fbe4fc0240d882265ec90649cb6a08fd007e82011",
+        "src/lib/messenger-delivery-authorization.ts": "4989633d765864ac67c183715c7b799e1f1b416ebaf36ffc7de584e444ba9938",
+        "src/lib/messenger.ts": "6fec3e6c6bf6604bb82fc272462b02d370a0cda88bcb40a4ea00517c697f8ed8",
+        "src/lib/messenger-config.ts": "179451cd63d372f211e74438d806736191f1d3c2df334059c846bf54d279df63",
+        "src/lib/store-channel-credentials.ts": "661bf32ad8cf10e1b2acf20b355c0d88cf097a0239bbd09d362196f29df5e582",
+        "src/app/api/store-channels/messenger/callback/route.ts": "6639e9955c66aa157329bd32ea00bb2fc755ca97e80b232d4f62d146e12b4cb7",
+        "src/app/api/store-channels/messenger/data-deletion/status/route.ts": "1c095cf11489a199617905067c70be31dce83313415776d0b9e582c545214995",
+        "src/__tests__/messenger-onboarding-integration.test.ts": "2fca1a4e4e1a4844924c5799457a8ee9319b7c209a47110b420292fea90e11c8",
+        "prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f",
+        "prisma/migrations/20261211163000_messenger_managed_page_barrier/migration.sql": "a0324305dd08a70897fd7c2cc2a1d7a5eb45e02c62dccac84647cb95a98a01a0"
+      },
+      "sourceHashCount": 15,
+      "allMatch": true,
+      "job": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48771102365/job/149935151745"
+    },
+    "preview": {
+      "id": "dpl_BLQiN3rZTUjJGdH3v5LTZCycffqh",
+      "url": "https://steamfoot-booking-ck35djq72-rock7652-2111s-projects.vercel.app",
+      "state": "READY",
+      "source": "23aed733b02bf081d49108b64e865a0bcffd526f",
+      "normalStaffLogin": "PASS",
+      "normalSettingsJourney": "PASS",
+      "releaseOffCopyAndButton": "PASS",
+      "readEmptyPagesWhileOff": "PASS",
+      "rwd": [
+        {
+          "clientWidth": 1366,
+          "controls": [
+            {
+              "disabled": true,
+              "height": 44,
+              "text": "授權 Facebook 粉專",
+              "width": 160.2109375
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "選擇已授權粉專",
+              "width": 132
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "管理 Facebook 授權",
+              "width": 160.2109375
+            }
+          ],
+          "documentWidth": 1366,
+          "expanded": true,
+          "groupWidth": 854,
+          "height": 900,
+          "releaseCopy": true,
+          "width": 1366
+        },
+        {
+          "clientWidth": 1024,
+          "controls": [
+            {
+              "disabled": true,
+              "height": 44,
+              "text": "授權 Facebook 粉專",
+              "width": 160.2109375
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "選擇已授權粉專",
+              "width": 132
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "管理 Facebook 授權",
+              "width": 160.2109375
+            }
+          ],
+          "documentWidth": 1024,
+          "expanded": true,
+          "groupWidth": 678,
+          "height": 768,
+          "releaseCopy": true,
+          "width": 1024
+        },
+        {
+          "clientWidth": 768,
+          "controls": [
+            {
+              "disabled": true,
+              "height": 44,
+              "text": "授權 Facebook 粉專",
+              "width": 160.2109375
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "選擇已授權粉專",
+              "width": 132
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "管理 Facebook 授權",
+              "width": 160.2109375
+            }
+          ],
+          "documentWidth": 768,
+          "expanded": true,
+          "groupWidth": 678,
+          "height": 1024,
+          "releaseCopy": true,
+          "width": 768
+        },
+        {
+          "clientWidth": 390,
+          "controls": [
+            {
+              "disabled": true,
+              "height": 44,
+              "text": "授權 Facebook 粉專",
+              "width": 160.2109375
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "選擇已授權粉專",
+              "width": 132
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "管理 Facebook 授權",
+              "width": 160.2109375
+            }
+          ],
+          "documentWidth": 390,
+          "expanded": true,
+          "groupWidth": 324,
+          "height": 844,
+          "releaseCopy": true,
+          "width": 390
+        }
+      ],
+      "viewportReset": true,
+      "scope": "desktop Chrome simulated viewport; no actual Meta OAuth, active connection state, test-code state or real device acceptance"
+    },
+    "cleanup": {
+      "user": "SUSPENDED",
+      "staff": "INACTIVE",
+      "store": "INACTIVE",
+      "feature": "LOCKED",
+      "passwordCleared": true,
+      "connections": 0,
+      "authorizations": 0,
+      "oldSession": "PASS: reload returns normal login"
+    },
+    "productionWrites": false,
+    "providerCalls": false,
+    "messageSends": 0,
+    "fullCi": {
+      "result": "PASS",
+      "url": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48771102365",
+      "fullVitest": {
+        "passed": 18884,
+        "existingOptInSkipped": 699,
+        "filesPassed": 1963,
+        "filesExistingSkipped": 59
+      },
+      "required": "PASS",
+      "targeted": "PASS",
+      "typecheck": "PASS",
+      "eslint": "PASS",
+      "framework": "PASS",
+      "nativePg": "PASS",
+      "independentAudits": {
+        "musicMakeup": "PASS",
+        "mixedCourse": "PASS",
+        "workOrder": "PASS",
+        "booking": "SKIPPED by workflow scope"
+      }
+    },
+    "liveNuannuan": "BLOCKED: non-disruptive migration/verification path not implemented",
+    "migrationChecksums": {
+      "20261211090000_store_channel_onboarding": "c16cf7ca38f023dd4061f7daee4338bae2d5ba3b6ddd5534af399890fcbc574a",
+      "20261211150000_meta_authorization_lifecycle": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f",
+      "20261211163000_messenger_managed_page_barrier": "a0324305dd08a70897fd7c2cc2a1d7a5eb45e02c62dccac84647cb95a98a01a0"
+    }
+  },
+  "latestLegacyMigrationCandidate": {
+    "parentHead": "23aed733b02bf081d49108b64e865a0bcffd526f",
+    "status": "local candidate, CI/native/Preview pending",
+    "localRelatedFiles": 33,
+    "localRelatedPassed": 219,
+    "nativeRequiredCases": 81,
+    "eslint": "PASS",
+    "localTypecheck": "BLOCKED by memory: 6GB process killed, bounded 4GB heap OOM; authoritative same-SHA CI required",
+    "noNewMigration": true,
+    "externalMocked": true,
+    "legacyOrdinaryRoute": "PASS: preparation, verification, failed send, ambiguity, expiry, cancellation, atomic apply and in-flight reply",
+    "providerSubscriptionWrites": 0,
+    "productionWrites": false,
+    "realSends": 0,
+    "realMetaVerification": "NOT RUN",
+    "ui": "client tests pass; new pending-proof RWD and hosted verification pending"
+  }
 }

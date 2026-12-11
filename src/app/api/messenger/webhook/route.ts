@@ -1,3 +1,4 @@
+import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
 import { handleMessengerConnectionTest, readChannelConnection, type ChannelConnection } from "@/server/services/store-channel-onboarding";
 import { DigitalButlerRuntime } from "@/server/services/digital-butler-runtime";
 import {
@@ -87,6 +88,8 @@ async function handleMessagingEvent(
 
   const text = event.postback?.payload?.trim() || message?.quick_reply?.payload?.trim() || message?.text?.trim();
   if (!text) return;
+
+  if (!store.connection && await handleLegacyMessengerTest(store.id, pageId, text, senderId)) return;
 
   if (store.connection) {
     if (await handleMessengerConnectionTest(store.connection, text, senderId)) return;

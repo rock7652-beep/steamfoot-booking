@@ -141,12 +141,13 @@ export async function sendMessengerMessages(input: {
   recipientId: string;
   messages: MessengerMessage[];
   connectionTestRevision?: string;
+  legacyMigrationTest?: { id: string; revision: string };
 }): Promise<{ success: boolean; error?: string }> {
   if (isPreviewExternalIntegrationBlocked()) {
     return { success: false, error: "Preview outbound Messenger delivery is blocked" };
   }
   for (const message of input.messages) {
-    if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision))) return { success: false, error: 'Messenger authorization is inactive' };
+    if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision, input.legacyMigrationTest))) return { success: false, error: 'Messenger authorization is inactive' };
     const response = await fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {

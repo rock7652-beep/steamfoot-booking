@@ -27,6 +27,17 @@ import { GET as deletionStatus } from '@/app/api/store-channels/messenger/data-d
 import { messengerAuthorizationSubject } from '@/server/services/messenger-authorization-lifecycle';
 import { sendMessengerMessages, sendMessengerUtilityTemplate } from '@/lib/messenger';
 
+const legacyFields = ['message_deliveries', 'messages', 'messaging_optins', 'messaging_postbacks', 'messaging_referrals'];
+function configureLegacyPage() {
+  vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); vi.stubEnv('MESSENGER_PAGE_ACCESS_TOKEN_ALPHA', 'synthetic-legacy-token');
+  const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+  meta.mockImplementation(async (url: string | URL, init?: RequestInit) => new URL(String(url)).pathname.endsWith('/subscribed_apps') && init?.method !== 'POST' ? Response.json({ data: [{ id: 'synthetic-app', subscribed_fields: legacyFields }] }) : original(url, init));
+}
+async function prepareMigration() {
+  await authorize(); configureLegacyPage();
+  const response = await post({ storeId: 'a', action: 'prepare-migration', pageId: 'page-a' }); expect(response.status).toBe(200);
+  return await response.json() as { code: string; migration: { revision: string; phase: string } };
+}
 const native = process.env.MESSENGER_ONBOARDING_PG_TESTS === '1' ? createMessengerNativeTestDb() : null;
 const embedded = native ? null : new PGlite();
 const db = native?.db ?? embedded!;
@@ -104,6 +115,165 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 afterAll(async () => { if (native) await native.client.$disconnect(); await db.close(); });
 
 describe('Messenger isolated SQL + route + signed webhook integration', () => {
+
+  it('prepares a legacy proof without routing writes, subscription writes, plaintext secrets or expiry extension', async () => {
+    await authorize(); configureLegacyPage();
+    const before = (await db.query<{ expiresAt: Date }>('SELECT "expiresAt" FROM "StoreChannelAuthorization"')).rows[0].expiresAt;
+    const response = await post({ storeId: 'a', action: 'prepare-migration', pageId: 'page-a' });
+    const result = await response.json(); expect(response.status).toBe(200); expect(result.code).toMatch(/^STEAMFOOT-MIGRATE-[a-f0-9]{24}$/);
+    const rows = (await db.query<{ payload: object; expiresAt: Date }>('SELECT payload,"expiresAt" FROM "StoreChannelAuthorization"')).rows;
+    expect(new Date(rows[0].expiresAt).getTime()).toBe(new Date(before).getTime());
+    expect(JSON.stringify(rows[0].payload)).not.toContain(result.code); expect(JSON.stringify(rows[0].payload)).not.toContain('synthetic-page-token');
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+    expect(calls('/subscribed_apps').every(([, init]) => init?.method !== 'POST')).toBe(true);
+    await incoming('ordinary question'); expect(state.runtime).toHaveBeenCalledOnce();
+  });
+  it('keeps legacy replies live through test and atomically installs an enabled connection only after confirmation', async () => {
+    const { code, migration } = await prepareMigration();
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(400);
+    await incoming(code, false); expect(calls('/messages')).toHaveLength(0);
+    await incoming(code); expect(calls('/messages')).toHaveLength(1); expect(state.runtime).not.toHaveBeenCalled();
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+    const status = await (await post({ storeId: 'a', action: 'status' })).json(); expect(status.connection).toBeNull(); expect(status.migration.phase).toBe('VERIFIED');
+    await incoming('ordinary before confirmation'); expect(state.runtime).toHaveBeenCalledOnce(); state.runtime.mockClear();
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(200);
+    const row = (await readChannelConnection('a'))!; expect(row.enabled).toBe(true); expect(row.verifiedAt).not.toBeNull(); expect(connectionToken(row)).toBe('synthetic-page-token');
+    expect(await count('StoreChannelAuthorization')).toBe(0); expect(await count('MessengerManagedPage')).toBe(1);
+    await incoming('ordinary after confirmation'); expect(state.runtime).toHaveBeenCalledOnce();
+    expect(calls('/subscribed_apps').every(([, init]) => init?.method !== 'POST')).toBe(true);
+  });
+  it('allows one migration test delivery under concurrent events and absorbs replays without invoking AI', async () => {
+    const { code } = await prepareMigration(); await Promise.all([incoming(code), incoming(code)]); await incoming(code);
+    expect(calls('/messages')).toHaveLength(1); expect(state.runtime).not.toHaveBeenCalled();
+  });
+  it.each(['cancel', 'expire', 'release-off', 'revocation'])('keeps legacy routing unchanged after pending proof %s', async kind => {
+    const { code, migration } = await prepareMigration();
+    if (kind === 'cancel') expect((await post({ storeId: 'a', action: 'cancel-migration' })).status).toBe(200);
+    if (kind === 'expire') await db.query(`UPDATE "StoreChannelAuthorization" SET "expiresAt"=NOW()-INTERVAL '1 second'`);
+    if (kind === 'release-off') vi.stubEnv('MESSENGER_ONBOARDING_RELEASE', 'off');
+    if (kind === 'revocation') expect((await deauthorize(lifecycleRequest())).status).toBe(200);
+    await incoming(code); expect(calls('/messages')).toHaveLength(0); expect(state.runtime).not.toHaveBeenCalled();
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).not.toBe(200);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+    await incoming('ordinary after aborted preparation'); expect(state.runtime).toHaveBeenCalledOnce();
+  });
+  it.each(['rejected', 'network-unknown'])('does not retry a %s test or allow migration; ordinary replies continue', async kind => {
+    const { code, migration } = await prepareMigration();
+    if (kind === 'rejected') meta.mockResolvedValueOnce(Response.json({ error: {} }, { status: 400 })); else meta.mockRejectedValueOnce(Error('synthetic network loss'));
+    await incoming(code); await incoming(code); expect(calls('/messages')).toHaveLength(1);
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(400);
+    expect(await count('StoreChannelConnection')).toBe(0); await incoming('ordinary after failed test'); expect(state.runtime).toHaveBeenCalledOnce();
+  });
+  it('rejects a wrong Page, different-store environment binding and duplicate legacy binding without touching routing', async () => {
+    await authorize(); configureLegacyPage();
+    expect((await post({ storeId: 'a', action: 'prepare-migration', pageId: 'other-page' })).status).toBe(400);
+    vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', ''); vi.stubEnv('MESSENGER_PAGE_ID_BETA', 'page-a'); vi.stubEnv('MESSENGER_PAGE_ACCESS_TOKEN_BETA', 'other-legacy-token');
+    expect((await post({ storeId: 'a', action: 'prepare-migration', pageId: 'page-a' })).status).toBe(400);
+    vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a');
+    expect((await post({ storeId: 'a', action: 'prepare-migration', pageId: 'page-a' })).status).toBe(400);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0); expect(calls('/subscribed_apps')).toHaveLength(0);
+  });
+  it('requires current store permissions, actor, entitlement and release scope for migration operations', async () => {
+    const { migration } = await prepareMigration(); const selection = state.cookie;
+    state.writable = false; expect((await post({ storeId: 'a', action: 'prepare-migration', pageId: 'page-a' })).status).toBe(400);
+    state.writable = true; state.entitled = false; expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(400);
+    state.entitled = true; state.actor = 'owner-b'; expect((await post({ storeId: 'a', action: 'status' })).status).toBe(200);
+    expect((await (await post({ storeId: 'a', action: 'status' })).json()).migration).toBeNull();
+    expect((await post({ storeId: 'a', action: 'cancel-migration' })).status).toBe(200);
+    expect(await count('StoreChannelAuthorization')).toBe(1); state.cookie = selection; state.actor = 'owner-a'; vi.stubEnv('MESSENGER_ONBOARDING_RELEASE', 'off');
+    expect((await post({ storeId: 'a', action: 'prepare-migration', pageId: 'page-a' })).status).toBe(503);
+    expect((await post({ storeId: 'a', action: 'cancel-migration' })).status).toBe(200); expect(await count('StoreChannelAuthorization')).toBe(0);
+  });
+  it('fails closed on missing legacy subscriptions and never tries to repair them', async () => {
+    await authorize(); configureLegacyPage(); meta.mockResolvedValueOnce(Response.json({ id: 'page-a' })).mockResolvedValueOnce(Response.json({ data: [{ id: 'synthetic-app', subscribed_fields: ['messages'] }] }));
+    expect((await post({ storeId: 'a', action: 'prepare-migration', pageId: 'page-a' })).status).toBe(400);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+    expect(calls('/subscribed_apps').every(([, init]) => init?.method !== 'POST')).toBe(true);
+  });
+  it('rechecks provider identity and unchanged subscription fields before committing migration', async () => {
+    const { code, migration } = await prepareMigration(); await incoming(code);
+    meta.mockResolvedValueOnce(Response.json({ id: 'wrong-page' }));
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(400);
+    meta.mockResolvedValueOnce(Response.json({ id: 'page-a' })).mockResolvedValueOnce(Response.json({ data: [{ id: 'synthetic-app', subscribed_fields: ['messages', 'messaging_postbacks'] }] }));
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(400);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+  });
+  it('allows only one concurrent migration commit and preserves an enabled route', async () => {
+    const { code, migration } = await prepareMigration(); const selection = state.cookie; await incoming(code);
+    const { completeLegacyMessengerMigration } = await import('@/server/services/messenger-legacy-migration');
+    const results = await Promise.allSettled([completeLegacyMessengerMigration(selection, 'a', 'owner-a', migration.revision), completeLegacyMessengerMigration(selection, 'a', 'owner-a', migration.revision)]);
+    expect(results.filter(r => r.status === 'fulfilled')).toHaveLength(1);
+    expect((await readChannelConnection('a'))?.enabled).toBe(true); expect(await count('MessengerManagedPage')).toBe(1);
+  });
+  it('rolls back proof consumption and routing when the connection insert conflicts', async () => {
+    const { code, migration } = await prepareMigration(); await incoming(code);
+    const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+    let inserted = false;
+    meta.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (!inserted && new URL(String(url)).pathname.endsWith('/subscribed_apps')) {
+        inserted = true; await db.query(`INSERT INTO "StoreChannelConnection" ("storeId",provider,"accountId","accountName",credential,revision) VALUES ('a','MESSENGER','page-other','other','{}','other-revision')`);
+      }
+      return original(url, init);
+    });
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(400);
+    expect(await count('StoreChannelAuthorization')).toBe(1); expect(await count('MessengerManagedPage')).toBe(0);
+    expect((await readChannelConnection('a'))?.accountId).toBe('page-other');
+  });
+  it('revocation during final provider check cannot commit the expired grant or create a routing barrier', async () => {
+    const { code, migration } = await prepareMigration(); await incoming(code);
+    const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+    meta.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (new URL(String(url)).pathname.endsWith('/subscribed_apps')) await deauthorize(lifecycleRequest());
+      return original(url, init);
+    });
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(400);
+    expect(await count('StoreChannelAuthorization')).toBe(0); expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+  });
+  it('cancels an in-flight proof without marking it verified or changing the legacy route', async () => {
+    const { code, migration } = await prepareMigration();
+    let release!: (response: Response) => void; let start!: () => void; const started = new Promise<void>(r => { start = r; });
+    meta.mockImplementationOnce(() => { start(); return new Promise<Response>(r => { release = r; }); });
+    const event = incoming(code); await started; expect((await post({ storeId: 'a', action: 'cancel-migration' })).status).toBe(200);
+    release(Response.json({ message_id: 'already-in-transport' })); await event;
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(400);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+    await incoming('ordinary after cancellation'); expect(state.runtime).toHaveBeenCalledOnce();
+  });
+  it('finishes an ordinary legacy reply already in flight across atomic migration', async () => {
+    const { code, migration } = await prepareMigration(); await incoming(code);
+    let resume!: () => void; let start!: () => void; const started = new Promise<void>(r => { start = r; });
+    state.runtime.mockImplementationOnce(async () => { start(); await new Promise<void>(r => { resume = r; }); return { handled: true, messages: [{ type: 'text', text: 'ordinary legacy reply' }] }; });
+    const ordinary = incoming('normal customer question'); await started;
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(200);
+    resume(); await ordinary;
+    expect(calls('/messages')).toHaveLength(2); expect((await readChannelConnection('a'))?.enabled).toBe(true);
+    expect(calls('/messages')[1][1]?.headers.authorization).toBe('Bearer synthetic-legacy-token');
+  });
+  it('blocks old environment credentials after revocation of a completed migration', async () => {
+    const { code, migration } = await prepareMigration(); await incoming(code);
+    expect((await post({ storeId: 'a', action: 'complete-migration', revision: migration.revision })).status).toBe(200);
+    await deauthorize(lifecycleRequest());
+    await incoming('ordinary after real grant revocation'); expect(state.runtime).not.toHaveBeenCalled();
+    const sends = calls('/messages').length;
+    expect(await sendMessengerMessages({ pageId: 'page-a', pageAccessToken: 'synthetic-legacy-token', recipientId: 'synthetic-sender', messages: [{ text: 'must not revive' }] })).toMatchObject({ success: false });
+    expect(calls('/messages')).toHaveLength(sends); expect((await readChannelConnection('a'))?.credential.revoked).toBe(true);
+  });
+  it('does not consume an existing managed Page tombstone as a migration bypass', async () => {
+    await authorize(); configureLegacyPage(); await db.query(`INSERT INTO "MessengerManagedPage" ("accountId") VALUES ('page-a')`);
+    expect((await post({ storeId: 'a', action: 'prepare-migration', pageId: 'page-a' })).status).toBe(400);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(calls('/subscribed_apps')).toHaveLength(0);
+  });
+  it('rechecks HQ entitlement at the transport boundary without affecting ordinary legacy routing', async () => {
+    const { code } = await prepareMigration(); state.entitled = false;
+    await incoming(code); expect(calls('/messages')).toHaveLength(0);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+    await incoming('ordinary while onboarding entitlement is locked'); expect(state.runtime).toHaveBeenCalledOnce();
+  });
+  it('requires a claimed live proof at the transport boundary, even for a valid legacy Page', async () => {
+    await prepareMigration(); const before = calls('/messages').length;
+    expect(await sendMessengerMessages({ pageId: 'page-a', pageAccessToken: 'synthetic-page-token', recipientId: 'synthetic-sender', legacyMigrationTest: { id: state.cookie, revision: 'not-claimed' }, messages: [{ text: 'must not send' }] })).toMatchObject({ success: false });
+    expect(calls('/messages')).toHaveLength(before);
+  });
   it('migrates with disabled defaults, same-store FK, unique page binding and public API denial', async () => {
     const row = await connect(); expect(row.enabled).toBe(false); expect(row.verifiedAt).toBeNull();
     expect(connectionToken(row)).toBe('synthetic-page-token'); expect(JSON.stringify(row.credential)).not.toContain('synthetic-page-token');
@@ -168,7 +338,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     const selection = await authorize(); meta.mockClear();
     vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); vi.stubEnv('MESSENGER_PAGE_ACCESS_TOKEN_ALPHA', 'synthetic-legacy-token');
     const response = await post({ storeId: 'a', action: 'connect', pageId: 'page-a' });
-    expect(response.status).toBe(409); expect(await response.json()).toEqual({ error: '此粉專已有 Messenger 服務，請由總部安排移轉，現有服務仍維持運作' });
+    expect(response.status).toBe(409); expect(await response.json()).toEqual({ error: '此粉專已有 Messenger 服務，請先驗證新授權，現有服務仍維持運作', code: 'LEGACY_MESSENGER_MIGRATION_REQUIRED' });
     expect(state.cookie).toBe(selection); expect(await count('StoreChannelAuthorization')).toBe(1);
     expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0); expect(meta).not.toHaveBeenCalled();
     await incoming('ordinary question'); expect(state.runtime).toHaveBeenCalledOnce();
@@ -347,7 +517,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     expect(await count('StoreChannelAuthorization')).toBe(0);
     await expect(connectMessengerPage(pending, 'a', 'owner-a', 'page-a')).rejects.toThrow();
     expect((await post({ storeId: 'a', action: 'status' })).status).toBe(200);
-    expect(await (await post({ storeId: 'a', action: 'status' })).json()).toEqual({ connection: null });
+    expect(await (await post({ storeId: 'a', action: 'status' })).json()).toEqual({ connection: null, migration: null });
     const before = calls('/messages').length;
     expect(await sendMessengerMessages({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', messages: [{ text: 'must not send' }] })).toMatchObject({ success: false });
     expect(await sendMessengerUtilityTemplate({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', template: { name: 'test', language: 'zh_TW', parameters: [] } })).toEqual({ success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' });

@@ -1,8 +1,12 @@
 import 'server-only';
 
 /** Recheck at every transport boundary, including legacy-token utility reminders. */
-export async function canDeliverMessengerPage(pageId: string, testRevision?: string) {
+export async function canDeliverMessengerPage(pageId: string, testRevision?: string, legacyTest?: { id: string; revision: string }) {
   try {
+    if (legacyTest) {
+      const { canDeliverLegacyMessengerTest } = await import('@/server/services/messenger-legacy-migration');
+      return await canDeliverLegacyMessengerTest(pageId, legacyTest);
+    }
     const { prisma } = await import('@/lib/db');
     const rows = await prisma.$queryRaw<Array<{ enabled: boolean; revoked: string | null; pending: string | null; revision: string; testHash: string | null }>>`SELECT "enabled","credential"->>'revoked' AS "revoked","credential"->>'pending' AS "pending","revision","testHash" FROM "StoreChannelConnection" WHERE "provider"='MESSENGER' AND "accountId"=${pageId}`;
     const row = rows[0];

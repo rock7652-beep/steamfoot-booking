@@ -1,3 +1,4 @@
+import { prepareLegacyMessengerMigration, completeLegacyMessengerMigration, readLegacyMessengerMigration, cancelLegacyMessengerMigration } from '@/server/services/messenger-legacy-migration';
 import { cookies } from 'next/headers';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { prisma } from '@/lib/db';
@@ -10,7 +11,7 @@ export const dynamic = 'force-dynamic';
 // This endpoint accepts channel operations only, never Facebook login credentials.
 const inputSchema = z.object({
   storeId: z.string().min(1).max(200),
-  action: z.enum(['authorize', 'pages', 'connect', 'test', 'enable', 'disable', 'status']),
+  action: z.enum(['authorize', 'pages', 'connect', 'test', 'enable', 'disable', 'status', 'prepare-migration', 'complete-migration', 'cancel-migration']),
   pageId: z.string().min(1).max(200).optional(),
   revision: z.string().min(1).max(200).optional(),
 }).strict();
@@ -24,7 +25,7 @@ export async function POST(request: Request) {
     const input = parsed.data;
     const user = await authorizeChannelStore(input.storeId);
     const storeId = input.storeId;
-    if (['authorize', 'connect', 'test', 'enable'].includes(input.action) && !messengerOnboardingReady(storeId, user.id)) return respond({ error: 'Messenger 自助連接尚未開放' }, 503);
+    if (['authorize', 'connect', 'test', 'enable', 'prepare-migration', 'complete-migration'].includes(input.action) && !messengerOnboardingReady(storeId, user.id)) return respond({ error: 'Messenger 自助連接尚未開放' }, 503);
     const jar = await cookies();
     if (input.action === 'authorize') {
       const redirectUri = messengerOAuthRedirect(request.url, process.env.MESSENGER_OAUTH_REDIRECT_URI);
@@ -41,7 +42,18 @@ export async function POST(request: Request) {
       const pages = await listAuthorizedPages(id, storeId, user.id);
       return respond({ pages: pages.map(page => ({ id: page.id, name: page.name })) });
     }
-    if (input.action === 'connect') {
+    if (input.action === 'prepare-migration') {
+      if (!input.pageId) return respond({ error: '請選擇目前服務中的粉專' }, 400);
+      return respond(await prepareLegacyMessengerMigration(id, storeId, user.id, input.pageId));
+    }
+    if (input.action === 'complete-migration') {
+      if (!input.revision) return respond({ error: '請重新讀取驗證狀態' }, 400);
+      await completeLegacyMessengerMigration(id, storeId, user.id, input.revision);
+      jar.delete(CHANNEL_COOKIE);
+    } else if (input.action === 'cancel-migration') {
+      await cancelLegacyMessengerMigration(id, storeId, user.id);
+      jar.delete(CHANNEL_COOKIE);
+    } else if (input.action === 'connect') {
       if (typeof input.pageId !== 'string') return respond({ error: '請選擇粉專' }, 400);
       await connectMessengerPage(id, storeId, user.id, input.pageId);
       jar.delete(CHANNEL_COOKIE);
@@ -62,9 +74,9 @@ export async function POST(request: Request) {
       if (count !== 1) return respond({ error: '連線已變更，請重新讀取' }, 409);
     } else if (input.action !== 'status') return respond({ error: '不支援的操作' }, 400);
     if (input.action !== 'status') await recordOperationAudit({ actorUserId: user.id, actorRoleSnapshot: user.role, storeId, module: 'SHARED', targetType: 'StoreChannelConnection', targetId: storeId, action: 'CHANNEL_CONNECTION_UPDATED', summary: `Messenger ${input.action}` });
-    return respond({ connection: channelStatus(await readChannelConnection(storeId)) });
+    return respond({ connection: channelStatus(await readChannelConnection(storeId)), migration: await readLegacyMessengerMigration(jar.get(CHANNEL_COOKIE)?.value || '', storeId, user.id) });
   } catch (error) {
-    if (error instanceof Error && error.message === 'LEGACY_MESSENGER_MIGRATION_REQUIRED') return respond({ error: '此粉專已有 Messenger 服務，請由總部安排移轉，現有服務仍維持運作' }, 409);
+    if (error instanceof Error && error.message === 'LEGACY_MESSENGER_MIGRATION_REQUIRED') return respond({ error: '此粉專已有 Messenger 服務，請先驗證新授權，現有服務仍維持運作', code: 'LEGACY_MESSENGER_MIGRATION_REQUIRED' }, 409);
     return respond({ error: '無法完成操作，請確認門市權限及 Meta 授權後重試' }, 400);
   }
 }

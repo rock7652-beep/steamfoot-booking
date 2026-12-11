@@ -51,7 +51,16 @@
 
 - 使用者補充為暖暖蒸足管理員後，已唯讀核對 Meta Page `536890669508668`，連接同 App，正式共用 webhook 為 https://www.steamfoot.com/api/messenger/webhook，既有五個訊息訂閱仍在。修正「必須提供獨立測試粉專」的先前限制：獨立 Page 為隔離偏好，不是 Meta 硬性要求。現在以暖暖為保護中的正式連線候選，預定只對本人有效測試碼作 10 分鐘／最多 1 則回覆，尚未啟用；不直接改綁隔離門市。正式部署仍為 main 287ead0，PR runtime 尚未上正式，後續須先檢查版本／路由影響並另形成具體正式變更候選，不拿管理員身分代替發布／正式寫入授權。沒有 token 讀取、設定變更或外發。
 
-- 發布前唯讀 preflight 發現正式五表皆不存在，且暖暖舊 Page 直接重新連接會先建立 disabled 路由屏障、影響服務；原訂閱只 POST 兩個 fields 亦有覆寫風險。已補預設關閉／精確 review store+actor 範圍、callback 換 token 前重查、禁止未移轉的 live legacy Page 接管、先讀本 App 訂閱並跳過或合併補齊。停用／status／簽章撤銷維持可用，Preview 全面外部封鎖不變。正式套用與停止條件同步 [審查環境方案](messenger-review-environment-plan.md#發布前保護與正式套用範圍本次候選尚未正式套用)。暖暖一則真實驗收仍需無中斷移轉路徑，本次未實作／未外發，不能宣稱正式整合完成。新版聚焦 33 檔 194 項及 TypeScript／ESLint 待最終核對；原生 PG 由同 SHA 必需 CI 執行，本機沒有 PostgreSQL server，不以 PGlite 冒充原生。
+- 發布前唯讀 preflight 發現正式五表皆不存在，且暖暖舊 Page 直接重新連接會先建立 disabled 路由屏障、影響服務；原訂閱只 POST 兩個 fields 亦有覆寫風險。已補預設關閉／精確 review store+actor 範圍、callback 換 token 前重查、禁止未移轉的 live legacy Page 接管、先讀本 App 訂閱並跳過或合併補齊。停用／status／簽章撤銷維持可用，Preview 全面外部封鎖不變。正式套用與停止條件同步 [審查環境方案](messenger-review-environment-plan.md#發布前保護與正式套用範圍本次候選尚未正式套用)。暖暖一則真實驗收仍需無中斷移轉路徑，本次未實作／未外發，不能宣稱正式整合完成。新版聚焦 33 檔 194 項及 TypeScript／ESLint 通過。同 SHA `23aed733b02bf081d49108b64e865a0bcffd526f` Required CI and QA 全通過：全量 18,884 passed／699 既有 opt-in skips；原生 PostgreSQL 18.7、Prisma 6.19.2、pool=1 的 Messenger 59/59，15 個來源 hash 一致。Preview `dpl_BLQiN3rZTUjJGdH3v5LTZCycffqh` READY 且 SHA 一致；普通 STAFF 正常登入與設定旅程、release 關閉文案、空授權清單及 1366／1024／768／390 四尺寸無溢出、44px 控制通過，viewport 已恢復。測試使用者 SUSPENDED、staff／store INACTIVE、資格 LOCKED、密碼清除、連線／待選授權 0，舊 session 重載回登入。三項獨立 DB audit PASS，Booking audit 依 workflow scope skipped。完整最終證據已同步原 PR description；此收尾文件不另觸發建置。正式站與真實 Meta 外發未變，本階段是發布保護與隔離驗收完成，不是整體 Messenger 正式整合完成。
+
+## 2026-12-11：既有 Messenger 不中斷授權驗證（接續 #1755，開發／隔離範圍）
+
+- 使用者要求接續且保留暖暖原 Messenger。同支線接續 `23aed733`，不改正式 Page／callback／token／訂閱／門市資料，不將允許開發解讀為正式 migration、合併、部署或外發。
+- 新版在既有一次性 StoreChannelAuthorization 裡保留僅選中 Page 的加密授權與短時驗證 hash，保留原 expiry，不新增表／migration。準備只 GET 身分與本 App 訂閱；絕不 POST 訂閱。原環境路由在準備、驗證、失敗、逾時與取消期間保持原狀，不建立 disabled connection 或 managed Page 屏障。
+- 有效簽章且完全匹配機器測試碼的來訊最多嘗試一則 RESPONSE，用新 OAuth Page token 回給該事件 sender。每次 transport 前重查 proof、expiry、grant、release、HQ 與唯一門市舊連線。取消／過期／重送／錯店／假簽章不得取得驗證；網路結果不明不重送，測試碼不進 AI。這不是自然語言意圖判斷。
+- 點「套用已驗證授權」才重查 Page identity／既有完整 fields 摘要，並用一個 pool=1 transaction 消耗 proof、寫 managed barrier 與 enabled+verified 新連線。併發只有一個成功；寫入衝突整筆回滾，沒有先停用的中間狀態。已開始的普通舊路由回覆在切換後可完成；後續撤銷／停用仍擋舊 token 回退。
+- 介面沿用同一 Settings row，補「驗證現有粉專授權／確認驗證結果／套用／取消」；重新整理能讀回 pending proof，code 不重顯，遺失可取消重授權，不索取 FB 帳密。HQ 三態與原門市寫權限維持，Preview 外發全封鎖。
+- 本機 33 檔 219 項通過、ESLint 通過；完整 tsc 受本機記憶體限制（6GB 被終止、4GB heap OOM），不冒充型別通過，改以同 SHA Required CI 的完整 Typecheck 判定。原生必需門檻 81 項，最終驗收與版本將同步原 PR description；真實 Meta／暖暖正式收發／實機尚未完成，不能稱零風險或正式可用。
 
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 

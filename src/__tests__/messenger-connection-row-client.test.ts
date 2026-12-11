@@ -70,3 +70,33 @@ it('keeps status and disable available while release gating blocks new tests and
   respond({ connection: initial }); await click('停用 Messenger');
   expect(JSON.parse(fetcher.mock.lastCall![1].body)).toMatchObject({ action: 'disable', revision: 'r1' });
 });
+
+it('keeps a legacy Page live while explicitly verifying and applying its new authorization', async () => {
+  await render(); respond({ pages: [{ id: 'synthetic-page', name: '原粉專' }] }); await click('選擇已授權粉專');
+  respond({ error: '現有服務仍維持運作', code: 'LEGACY_MESSENGER_MIGRATION_REQUIRED' }, 409); await click('原粉專');
+  expect(host.textContent).toContain('現有 Messenger 仍持續服務'); expect(button('驗證現有粉專授權').disabled).toBe(false);
+  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'READY', expiresAt: '2026-12-11T11:40:00Z' };
+  respond({ code: 'STEAMFOOT-MIGRATE-synthetic', migration }); await click('驗證現有粉專授權');
+  expect(host.textContent).toContain('原連線持續服務'); expect(button('套用已驗證授權').disabled).toBe(true);
+  respond({ connection: null, migration: { ...migration, phase: 'VERIFIED' } }); await click('確認驗證結果');
+  expect(button('套用已驗證授權').disabled).toBe(false);
+  respond({ connection: { ...initial, enabled: true, verified: true }, migration: null }); await click('套用已驗證授權');
+  expect(JSON.parse(fetcher.mock.lastCall![1].body)).toMatchObject({ action: 'complete-migration', revision: 'proof-r1' });
+  expect(host.textContent).toContain('已啟用'); expect(host.textContent).not.toContain('STEAMFOOT-MIGRATE-synthetic');
+});
+it('cancels verification through its own operation rather than disabling the existing service', async () => {
+  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'READY', expiresAt: '2026-12-11T11:40:00Z' };
+  await act(async () => root.render(createElement(MessengerConnectionRow, { storeId: 'store-a', initial: null, ready: false, initialMigration: migration })));
+  expect(button('套用已驗證授權').disabled).toBe(true); expect(button('取消驗證').disabled).toBe(false);
+  expect(host.textContent).toContain('測試碼只顯示一次');
+  respond({ connection: null, migration: null }); await click('取消驗證');
+  expect(JSON.parse(fetcher.mock.lastCall![1].body)).toMatchObject({ action: 'cancel-migration', revision: 'proof-r1' });
+  expect(host.textContent).not.toContain('原粉專');
+});
+it('restores a verified pending proof after reload and blocks apply when release is closed', async () => {
+  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'VERIFIED', expiresAt: '2026-12-11T11:40:00Z' };
+  await act(async () => root.render(createElement(MessengerConnectionRow, { storeId: 'store-a', initial: null, ready: false, initialMigration: migration })));
+  expect(host.textContent).toContain('收發驗證通過，尚未套用新授權');
+  expect(button('套用已驗證授權').disabled).toBe(true); expect(button('取消驗證').disabled).toBe(false);
+  expect(fetcher).not.toHaveBeenCalled();
+});

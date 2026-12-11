@@ -89,3 +89,29 @@
 **暖暖一則真實測試仍 BLOCKED**：本次保護會刻意阻止直接接管該舊 Page；目前沒有實作一條可在不切換既有路由、不停用普通回覆的情況下，驗證新 OAuth grant 的受限真實收發路徑。不能把 release allowlist 或 Page 管理員身分當作移轉豁免。先完成受限路徑、隔離回歸、操作者／PSID 與停止條件，才能提出正式連接／外發的可批准候選。本清單是安全部署骨架，**不宣稱已可完成暖暖切換或完整 AI 整合驗收**。
 
 本輪最重要下一步由助理核對新 SHA 的 Required CI、原生 PostgreSQL pool=1 與隔離 Preview；Meta 真實 OAuth、發送、錄影／審查及正式套用保持未完成。
+
+## 本輪最終隔離結果（覆蓋前述「待新 SHA 重驗」）
+
+最終 head `23aed733b02bf081d49108b64e865a0bcffd526f`／tree `59444c8c63cf6b9bafd18279e8a86ef0bd3caac4`；Required CI and QA 通過、全量 18,884 passed／699 原有 opt-in skips。原生 PostgreSQL18.7／Prisma6.19.2／pool=1：59/59、zero skips，15 個來源 hash 一致。新 Preview `dpl_BLQiN3rZTUjJGdH3v5LTZCycffqh` READY、同 SHA。
+
+用既有隔離 STAFF 短時啟用並走正常登入 → 設定 → AI → Messenger，實際讀到新版關閉文案、官方授權按鈕停用、空待選清單可讀。Chrome 模擬 1366×900、1024×768、768×1024、390×844 均無整頁水平溢出、三操作44px，展開保留並恢復 viewport。沒有實體 iPad／手機、活躍連線／測試碼 UI 或真實 Meta 證據。收尾密碼清除、User SUSPENDED、Staff／Store INACTIVE、資格 LOCKED、連線與待選授權為0，舊登入重載回登入頁。
+
+最終詳細報告與 hash 已保存在 [原 PR description](https://github.com/rock7652-beep/steamfoot-booking/pull/1755)，不為收尾文件重建產品。暖暖無中斷移轉、真實收發、正式 schema／部署及 Meta 送審仍未完成；使用者目前不用提供 Facebook 帳密。
+
+## 既有連線不中斷的候選流程（取代前述未實作狀態，尚未正式套用）
+
+本輪只完成開發及隔離驗收候選；新程式仍須新 SHA、必需 CI／原生 PG／Preview。正式外發與切換尚未授權執行。
+
+1. 店長完成官方 OAuth，原 Page 的普通連線與五項訂閱保持原狀。舊的 connect guard 繼續拒絕直接覆蓋，另走明確的「驗證現有粉專授權」。
+2. 比對唯一 ACTIVE/TRIAL 非 demo 舊門市與 Page，拒絕跨店／多店重複 env 綁定、任何既有 connection／managed barrier。只 GET Page id 與本 App fields；不足或不明就停，不修訂訂閱。
+3. 原來 10 分鐘 selection 內存 encrypted selected-Page＋proof hash/revision。原 expiry 不延長，普通訊息保持原路由；取消只刪自己的 proof，沒有停用或撤銷原服務。
+4. 僅有效簽章測試碼回覆1則，不跑模型；一個 proof 最多一個 HTTP transport attempt，包括失敗或結果不明，防 webhook 重送。每次出站重查 release／expiry／grant／HQ／舊路由，取得 PSID 只用該 signed event sender，不能拿 profile ID 代替。
+5. 測試成功仍不切換。店長「套用已驗證授權」後重查身分與完整 fields 摘要；同一 transaction consume proof＋claim managedPage＋insert enabled/verified connection，不提供先 disabled 的窗口。衝突回滾，舊服務不被本流程更動。成功後一般服務沿用原 runtime，沒有新增 AI 或通知開關。
+6. Genuine revocation 不得恢復舊 token。若要回復程式，已實際切到新版或已處理撤銷後，**不能回到不認識新屏障的舊 main runtime**；只能使用已驗且保留 routing／delivery／revocation guard 的相容候選，或停用新的 migration 操作。取消尚未套用的 proof 可安全保留舊路由，但已送入 HTTP 的一則驗證回覆無法追回。
+
+### 後續正式批准候選的邊界
+
+- 先置三個精確 schema、再部署核准的 source SHA，維持 release OFF，驗證現有暖暖普通服務與五項訂閱；沒有 schema 就不 Promote。
+- 真實測試前才提出暖暖 e182e256-98ca-4c78-970b-d4b118066c51／Page536890669508668／指定 actor 的 review allowlist、短期驗收及最多1則上限；不啟用 public，不借隔離庫改綁正式 Page，不更改共用 callback。
+- 第一個正式外部步驟僅驗證 grant；「套用」涉及正式資料與憑證路由切換，仍需明確批准或交給本人操作，不能因簽章測試成功就自動套用。
+- 不能保證 Meta 撤銷／token 到期／上游中斷或已在傳輸中的請求不影響服務；程式保證的是本候選不先停用舊連線、不覆寫訂閱、不在驗證失敗後接管。
