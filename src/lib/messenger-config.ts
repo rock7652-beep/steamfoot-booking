@@ -140,6 +140,7 @@ export async function resolveMessengerStoreByPageId(pageId: string): Promise<{
   const rows = await prisma.$queryRaw<ChannelConnection[]>`SELECT c.* FROM "StoreChannelConnection" c JOIN "Store" s ON s."id"=c."storeId" WHERE c."provider"='MESSENGER' AND c."accountId"=${pageId} AND NOT s."isDemo" AND s."operatingStatus" IN ('ACTIVE','TRIAL')`;
   if (rows[0]) {
     const connection = rows[0];
+    if (connection.credential.revoked || connection.credential.pending) return null;
     const store = await prisma.store.findUniqueOrThrow({ where: { id: connection.storeId }, select: { slug: true } });
     return { id: connection.storeId, slug: store.slug, accessToken: connectionToken(connection), connection };
   }

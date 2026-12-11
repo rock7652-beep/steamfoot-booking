@@ -29,6 +29,12 @@
 
 - 本輪產品決策：使用者反對蒐集／代填店家 Facebook 帳密，改以店長自行完成官方 OAuth 為唯一開通方向；停止代操作登入。已補 UI 隱私／流程／官方撤銷入口、strict API 拒絕帳密欄位、OAuth 同 HTTPS origin／callback 驗證，聚焦 56 項通過。另列 Tech Provider（pages_show_list 適用）、Advanced Access、資料刪除與自動撤銷 callback 等平台發布條件；尚無核准證據及真實 Meta 成功證據，不將可供測試當對外可用。未動正式連接、資料、通知或 App 發布。
 
+- 最新遠端 `07275d0`（本地同 tree `96fd6a1`）所有必要 CI／Full Vitest／真實 PG 與獨立 audits 通過；Preview `dpl_BP9M2QeCmoaEPpha1JBJbANyEHjW` READY。合成 OWNER 正常登入後核對新版隱私／流程／撤銷文案、零帳密欄位、空清單及 44px 操作區；1363×936 無整頁溢出。新版 iPad／手機尚未實測（本地 chromium binary 缺失、Cloud 無 viewport resize），不沿用舊版當新證據。帳號／門市驗後停用、10 分鐘單部署驗收連結已撤銷。最終證據 self-service-privacy-report 為本地後驗記錄，PR body 同步摘要，未為純報告再建置。對外審核／自動撤銷及刪除回呼未完成；正式未變。
+
+- 本輪撤銷／資料刪除回呼已實作：官方 /me 核對 ASID 後存 App 範圍 HMAC 對應；單一 subject 鎖阻擋撤銷前的 OAuth／選粉專事後復活。回呼先驗 signed_request／大小／格式，再交易清除憑證與待選清單、停用回覆及保留最小撤銷路由標記；資料刪除只有交易完成後回傳不含身分的確認碼與文字狀態頁。RESPONSE／UTILITY 皆在發送前重查授權，包含舊環境 token 的回退路徑；已傳輸的訊息不能收回。169 項相關回歸、型別、lint 通過；原生 PostgreSQL 18.7＋Prisma 6.19.2、connection_limit=1 的 40 項全通過（deny-all／0700 owned socket，沙箱已停）。新 migration 只裝隔離庫，RLS／公開 grants 核對通過。已整理 [Meta 送審包](messenger-meta-review-packet.md)，未送審／發布 App、未正式 migration／部署／外發。舊未對應授權者的環境 token 不能猜測歸屬，正式開放前仍須盤點並重新官方授權。
+
+- 提交前再補 pending 路由屏障：首次粉專訂閱前先原子建立不含 token 的停用標記，訂閱期間的撤銷也能阻斷舊環境憑證回退；未收到 Meta success=true 前不顯示連接成功。新增私有 socket 原生 PG runner 並納入既有 Required CI 的 PostgreSQL job，最終版本以該步驟 40 項及來源 hashes 為準；先前 18.7 沙箱摘要明確標為 pre-reservation snapshot，不冒充最終 source。
+
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
 ## 2026-12-09：按 LINE 訊息 ID 取得引用原文

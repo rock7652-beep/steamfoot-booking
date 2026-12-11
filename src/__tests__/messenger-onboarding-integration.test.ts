@@ -19,8 +19,13 @@ vi.mock('@/server/services/trial-booking-chat-link', () => ({ createTrialBooking
 import { POST } from '@/app/api/store-channels/messenger/route';
 import { GET as callback } from '@/app/api/store-channels/messenger/callback/route';
 import { POST as webhook } from '@/app/api/messenger/webhook/route';
-import { connectionToken } from '@/lib/store-channel-credentials';
-import { connectMessengerPage, readChannelConnection, beginMessengerTest } from '@/server/services/store-channel-onboarding';
+import { connectionToken, sealChannelValue } from '@/lib/store-channel-credentials';
+import { channelStatus, connectMessengerPage, readChannelConnection, beginMessengerTest } from '@/server/services/store-channel-onboarding';
+import { POST as deauthorize } from '@/app/api/store-channels/messenger/deauthorize/route';
+import { POST as deleteMetaData } from '@/app/api/store-channels/messenger/data-deletion/route';
+import { GET as deletionStatus } from '@/app/api/store-channels/messenger/data-deletion/status/route';
+import { messengerAuthorizationSubject } from '@/server/services/messenger-authorization-lifecycle';
+import { sendMessengerMessages, sendMessengerUtilityTemplate } from '@/lib/messenger';
 
 const native = process.env.MESSENGER_ONBOARDING_PG_TESTS === '1' ? createMessengerNativeTestDb() : null;
 const embedded = native ? null : new PGlite();
@@ -59,10 +64,16 @@ async function incoming(code: string, signatureValid = true, pageId = 'page-a') 
 }
 const count = async (table: string) => Number((await db.query<{ n: string }>(`SELECT count(*) n FROM "${table}"`)).rows[0].n);
 const calls = (part: string) => meta.mock.calls.filter(([url]) => String(url).includes(part));
+function lifecycleRequest(deletion = false, issuedAt = Math.floor(Date.now() / 1000), userId = '1234567890123', secret = 'synthetic-app-secret') {
+  const payload = Buffer.from(JSON.stringify({ algorithm: 'HMAC-SHA256', issued_at: issuedAt, user_id: userId })).toString('base64url');
+  const signed = createHmac('sha256', secret).update(payload).digest('base64url') + '.' + payload;
+  return new Request(`https://www.steamfoot.com/api/store-channels/messenger/${deletion ? 'data-deletion' : 'deauthorize'}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ signed_request: signed }) });
+}
 
 beforeAll(async () => {
   await db.exec(`DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$; DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$; CREATE TYPE "StoreOperatingStatus" AS ENUM ('TRIAL','ACTIVE','PAUSED','INACTIVE'); CREATE TABLE "Store" (id TEXT PRIMARY KEY, slug TEXT NOT NULL, "isDemo" BOOLEAN DEFAULT false, "operatingStatus" "StoreOperatingStatus" DEFAULT 'ACTIVE'); INSERT INTO "Store" (id,slug) VALUES ('a','alpha'),('b','beta');`);
   await db.exec(readFileSync('prisma/migrations/20261211090000_store_channel_onboarding/migration.sql', 'utf8'));
+  await db.exec(readFileSync('prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql', 'utf8'));
   if (native) {
     await native.client.$connect();
     const sessions = await native.client.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) n FROM pg_stat_activity WHERE datname=current_database()`;
@@ -71,13 +82,14 @@ beforeAll(async () => {
   } else state.adapter = adapter(embedded!);
 });
 beforeEach(async () => {
-  await db.exec('TRUNCATE "StoreChannelConnection", "StoreChannelAuthorization"');
+  await db.exec('TRUNCATE "StoreChannelConnection", "StoreChannelAuthorization", "MetaAuthorizationRevocation", "MetaDataDeletionReceipt"');
   state.actor = 'owner-a'; state.store = 'a'; state.writable = true; state.entitled = true; state.cookie = ''; vi.clearAllMocks();
   for (const [key, value] of Object.entries({ MESSENGER_APP_ID: 'synthetic-app', MESSENGER_APP_SECRET: 'synthetic-app-secret', MESSENGER_LOGIN_CONFIG_ID: 'synthetic-config', MESSENGER_OAUTH_REDIRECT_URI: 'https://www.steamfoot.com/api/store-channels/messenger/callback', DIGITAL_BUTLER_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), VERCEL_ENV: 'development', PREVIEW_BLOCK_EXTERNAL_INTEGRATIONS: 'false' })) vi.stubEnv(key, value);
   meta = vi.fn(async (url: string | URL, init?: RequestInit) => {
     const path = new URL(String(url));
     if (path.hostname !== 'graph.facebook.com') throw Error('UNEXPECTED_EXTERNAL_HOST');
     if (path.pathname.endsWith('/oauth/access_token')) return Response.json({ access_token: 'synthetic-user-token' });
+    if (path.pathname.endsWith('/me')) return Response.json({ id: '1234567890123' });
     if (path.pathname.endsWith('/me/accounts')) return Response.json({ data: [{ id: 'page-a', name: '測試粉專', access_token: 'synthetic-page-token', tasks: ['MESSAGING'] }, { id: 'page-unmanaged', name: '不可管理', access_token: 'must-not-select', tasks: ['ANALYZE'] }] });
     if (path.pathname.endsWith('/subscribed_apps')) return Response.json({ success: true });
     if (path.pathname.endsWith('/messages') && init?.method === 'POST') return Response.json({ message_id: 'synthetic-delivery' });
@@ -142,8 +154,8 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
   });
   it('bounds malformed or repeated provider pagination without fetching provider-supplied URLs', async () => {
     const id = await begin(); meta.mockResolvedValueOnce(Response.json({ access_token: 'synthetic-user-token' }));
-    meta.mockImplementation(async () => Response.json({ data: [], paging: { next: 'https://attacker.invalid/?access_token=secret', cursors: { after: 'repeated' } } }));
-    expect((await redirect(id)).headers.get('location')).toContain('messenger=failed'); expect(meta).toHaveBeenCalledTimes(3); expect(await count('StoreChannelAuthorization')).toBe(0);
+    meta.mockImplementation(async (url: string | URL) => new URL(String(url)).pathname.endsWith('/me') ? Response.json({ id: '1234567890123' }) : Response.json({ data: [], paging: { next: 'https://attacker.invalid/?access_token=secret', cursors: { after: 'repeated' } } }));
+    expect((await redirect(id)).headers.get('location')).toContain('messenger=failed'); expect(meta).toHaveBeenCalledTimes(4); expect(await count('StoreChannelAuthorization')).toBe(0);
   });
   it('cannot select a page absent from the authorized list or another store authorization', async () => {
     await authorize(); expect((await post({ storeId: 'a', action: 'connect', pageId: 'page-unmanaged' })).status).toBe(400);
@@ -156,7 +168,9 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
   });
   it('keeps connection disabled and consumes selection on Meta subscription rejection', async () => {
     const selection = await authorize(); meta.mockResolvedValueOnce(Response.json({ error: {} }, { status: 403 }));
-    await expect(connectMessengerPage(selection, 'a', 'owner-a', 'page-a')).rejects.toThrow(); expect(await count('StoreChannelConnection')).toBe(0); expect(await count('StoreChannelAuthorization')).toBe(0);
+    await expect(connectMessengerPage(selection, 'a', 'owner-a', 'page-a')).rejects.toThrow();
+    expect(channelStatus(await readChannelConnection('a'))).toBeNull(); expect((await readChannelConnection('a'))!.credential.pending).toBe(true);
+    expect(JSON.stringify((await readChannelConnection('a'))!.credential)).not.toContain('ciphertext'); expect(await count('StoreChannelAuthorization')).toBe(0);
   });
   it('requires a signed real test delivery before enable; ordinary messages never invoke AI', async () => {
     const row = await connect(); expect((await post({ storeId: 'a', action: 'enable', revision: row.revision })).status).toBe(422);
@@ -190,7 +204,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
   });
   it('requires a positive Meta subscription acknowledgement, even for HTTP 200', async () => {
     const selection = await authorize(); meta.mockResolvedValueOnce(Response.json({ success: false }));
-    await expect(connectMessengerPage(selection, 'a', 'owner-a', 'page-a')).rejects.toThrow(); expect(await count('StoreChannelConnection')).toBe(0);
+    await expect(connectMessengerPage(selection, 'a', 'owner-a', 'page-a')).rejects.toThrow(); expect(channelStatus(await readChannelConnection('a'))).toBeNull();
   });
   it('checks the returned page identity before enabling a verified connection', async () => {
     const row = await connect(); const code = await beginMessengerTest('a', row.revision); await incoming(code);
@@ -245,5 +259,103 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     await connect(); const response = await post({ storeId: 'a', action: 'status' }); const data = await response.json();
     expect(data.connection).toEqual({ accountId: 'page-a', accountName: '測試粉專', enabled: false, verified: false, revision: expect.any(String) });
     expect(JSON.stringify(state.audit.mock.calls)).not.toContain('synthetic-page-token');
+  });
+  it('revokes only the signed subject across stores, erases credentials and blocks legacy-token sends', async () => {
+    const row = await connect();
+    await db.query(`UPDATE "StoreChannelConnection" SET enabled=true,"verifiedAt"=NOW()`);
+    await db.query(`INSERT INTO "StoreChannelConnection" ("storeId",provider,"accountId","accountName",credential,revision,enabled) VALUES ('b','MESSENGER','page-b','other owner',$1::jsonb,'other',true)`, [JSON.stringify({ ...sealChannelValue({ storeId: 'b', accountId: 'page-b', token: 'other-owner-token' }), subjectKey: messengerAuthorizationSubject('987654321'), grantedAt: Date.now() })]);
+    const pending = await authorize();
+    const response = await deauthorize(lifecycleRequest()); expect(response.status).toBe(200);
+    const revoked = (await readChannelConnection('a'))!;
+    expect(revoked.enabled).toBe(false); expect(revoked.testHash).toBeNull(); expect(revoked.verifiedAt).toBeNull(); expect(revoked.revision).not.toBe(row.revision);
+    expect(JSON.stringify(revoked.credential)).not.toContain('ciphertext'); expect(revoked.accountName).toBe('已撤銷授權');
+    expect(() => connectionToken(revoked)).toThrow(); expect((await readChannelConnection('b'))!.enabled).toBe(true);
+    expect(connectionToken((await readChannelConnection('b'))!)).toBe('other-owner-token');
+    expect(await count('StoreChannelAuthorization')).toBe(0);
+    await expect(connectMessengerPage(pending, 'a', 'owner-a', 'page-a')).rejects.toThrow();
+    expect((await post({ storeId: 'a', action: 'status' })).status).toBe(200);
+    expect(await (await post({ storeId: 'a', action: 'status' })).json()).toEqual({ connection: null });
+    const before = calls('/messages').length;
+    expect(await sendMessengerMessages({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', messages: [{ text: 'must not send' }] })).toMatchObject({ success: false });
+    expect(await sendMessengerUtilityTemplate({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', template: { name: 'test', language: 'zh_TW', parameters: [] } })).toEqual({ success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' });
+    await incoming('ordinary message'); expect(state.runtime).not.toHaveBeenCalled(); expect(calls('/messages')).toHaveLength(before);
+    expect((await post({ storeId: 'a', action: 'test', revision: revoked.revision })).status).toBe(400);
+  });
+  it('does not revoke a newly granted connection when an older signed callback is replayed', async () => {
+    await connect(); const revision = (await readChannelConnection('a'))!.revision;
+    const past = Math.floor(Date.now() / 1000) - 30;
+    expect((await deauthorize(lifecycleRequest(false, past))).status).toBe(200);
+    expect((await deauthorize(lifecycleRequest(false, past))).status).toBe(200);
+    expect((await readChannelConnection('a'))!.revision).toBe(revision);
+    expect(connectionToken((await readChannelConnection('a'))!)).toBe('synthetic-page-token');
+  });
+  it('permits fresh official reauthorization after a prior revocation', async () => {
+    expect((await deauthorize(lifecycleRequest(false, Math.floor(Date.now() / 1000) - 30))).status).toBe(200);
+    await connect(); expect(connectionToken((await readChannelConnection('a'))!)).toBe('synthetic-page-token');
+  });
+  it('prevents OAuth from restoring a selection when revocation arrives during the exchange', async () => {
+    const id = await begin(); const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+    meta.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (new URL(String(url)).pathname.endsWith('/me/accounts')) expect((await deauthorize(lifecycleRequest())).status).toBe(200);
+      return original(url, init);
+    });
+    expect((await redirect(id)).headers.get('location')).toContain('messenger=failed');
+    expect(await count('StoreChannelAuthorization')).toBe(0); expect(await count('StoreChannelConnection')).toBe(0);
+  });
+  it('prevents connection persistence when revocation arrives during subscription', async () => {
+    const selection = await authorize(); const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+    meta.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (new URL(String(url)).pathname.endsWith('/subscribed_apps')) {
+        const pending = (await readChannelConnection('a'))!;
+        expect(pending.credential.pending).toBe(true); expect(() => connectionToken(pending)).toThrow();
+        expect(await sendMessengerMessages({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', messages: [{ text: 'must not send' }] })).toMatchObject({ success: false });
+        vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); vi.stubEnv('MESSENGER_PAGE_ACCESS_TOKEN_ALPHA', 'legacy-token');
+        await incoming('ordinary message'); expect(state.runtime).not.toHaveBeenCalled();
+        expect((await deauthorize(lifecycleRequest())).status).toBe(200);
+      }
+      return original(url, init);
+    });
+    await expect(connectMessengerPage(selection, 'a', 'owner-a', 'page-a')).rejects.toThrow();
+    const revoked = (await readChannelConnection('a'))!;
+    expect(revoked.credential.revoked).toBe(true); expect(channelStatus(revoked)).toBeNull();
+    expect(await count('StoreChannelAuthorization')).toBe(0); expect(calls('/messages')).toHaveLength(0);
+  });
+  it('returns a stable deletion receipt only after committed cleanup, with a private human-readable status', async () => {
+    await connect(); const issued = Math.floor(Date.now() / 1000);
+    const response = await deleteMetaData(lifecycleRequest(true, issued)); expect(response.status).toBe(200);
+    const body = await response.json(); expect(body.confirmation_code).toMatch(/^[a-f0-9]{64}$/);
+    expect(new URL(body.url).origin).toBe('https://www.steamfoot.com'); expect(JSON.stringify(body)).not.toContain('1234567890123');
+    const again = await deleteMetaData(lifecycleRequest(true, issued)); expect(await again.json()).toEqual(body); expect(await count('MetaDataDeletionReceipt')).toBe(1);
+    const status = await deletionStatus(new Request(body.url)); expect(status.status).toBe(200); expect(status.headers.get('cache-control')).toBe('no-store');
+    expect(await status.text()).toContain('已完成');
+    expect((await deletionStatus(new Request('https://www.steamfoot.com/status?code=' + 'a'.repeat(64)))).status).toBe(404);
+    expect((await deletionStatus(new Request(body.url + '&code=other'))).status).toBe(404);
+  });
+  it('rolls back revocation and never acknowledges deletion when receipt persistence fails', async () => {
+    await connect(); const before = (await readChannelConnection('a'))!;
+    await db.exec(`CREATE FUNCTION reject_meta_receipt_test() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'synthetic write failure'; END $$; CREATE TRIGGER reject_meta_receipt_test BEFORE INSERT ON "MetaDataDeletionReceipt" FOR EACH ROW EXECUTE FUNCTION reject_meta_receipt_test();`);
+    try {
+      expect((await deleteMetaData(lifecycleRequest(true))).status).toBe(503);
+      expect(await count('MetaDataDeletionReceipt')).toBe(0);
+      expect((await readChannelConnection('a'))!.revision).toBe(before.revision);
+      expect(connectionToken((await readChannelConnection('a'))!)).toBe('synthetic-page-token');
+    } finally { await db.exec('DROP TRIGGER reject_meta_receipt_test ON "MetaDataDeletionReceipt"; DROP FUNCTION reject_meta_receipt_test();'); }
+  });
+  it('rejects unsigned or wrong-app callbacks without modifying grants or returning deletion receipts', async () => {
+    await connect(); const revision = (await readChannelConnection('a'))!.revision;
+    expect((await deauthorize(lifecycleRequest(false, undefined, undefined, 'other-app-secret'))).status).toBe(401);
+    expect((await deleteMetaData(new Request('https://www.steamfoot.com/callback', { method: 'POST', body: 'user_id=1234567890123' }))).status).toBe(401);
+    expect((await readChannelConnection('a'))!.revision).toBe(revision); expect(await count('MetaDataDeletionReceipt')).toBe(0);
+    vi.stubEnv('MESSENGER_APP_SECRET', ''); expect((await deauthorize(lifecycleRequest())).status).toBe(503);
+  });
+  it('stops subsequent messages in a batch when revocation arrives during the first transport', async () => {
+    await connect(); await db.query('UPDATE "StoreChannelConnection" SET enabled=true');
+    const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+    meta.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      if (new URL(String(url)).pathname.endsWith('/messages')) expect((await deauthorize(lifecycleRequest())).status).toBe(200);
+      return original(url, init);
+    });
+    const result = await sendMessengerMessages({ pageId: 'page-a', pageAccessToken: 'synthetic-page-token', recipientId: 'test', messages: [{ text: 'already in transport' }, { text: 'must not send' }] });
+    expect(result.success).toBe(false); expect(calls('/messages')).toHaveLength(1);
   });
 });

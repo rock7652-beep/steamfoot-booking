@@ -4092,3 +4092,14 @@ model StoreChannelAuthorization {
   @@index([expiresAt])
   payload   Json?
 }
+
+// Revocation barriers and opaque deletion receipts contain no raw Meta user IDs.
+model MetaAuthorizationRevocation {
+  subjectKey    String @id
+  revokedBefore BigInt @default(0)
+}
+
+model MetaDataDeletionReceipt {
+  id          String   @id
+  completedAt DateTime @default(now()) @db.Timestamptz(3)
+}

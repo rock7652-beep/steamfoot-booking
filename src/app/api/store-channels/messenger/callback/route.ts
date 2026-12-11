@@ -2,6 +2,7 @@ import { cookies } from 'next/headers';
 import { randomBytes } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { messengerOAuthRedirect } from '@/lib/messenger-oauth-redirect';
+import { assertMessengerGrant, messengerAuthorizationSubject } from '@/server/services/messenger-authorization-lifecycle';
 import { authorizeChannelStore, CHANNEL_COOKIE, CHANNEL_RETURN_PATH, messengerGraph, sealChannelValue } from '@/server/services/store-channel-onboarding';
 
 export const dynamic = 'force-dynamic';
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
     const jar = await cookies();
     const id = url.searchParams.get('state');
     if (!id || jar.get(CHANNEL_COOKIE)?.value !== id || !url.searchParams.get('code') || url.searchParams.has('error')) throw Error('INVALID_CALLBACK');
-    const rows = await prisma.$queryRaw<Array<{ storeId: string; userId: string }>>`SELECT "storeId","userId" FROM "StoreChannelAuthorization" WHERE "id"=${id} AND "expiresAt">NOW() AND "payload" IS NULL`;
+    const rows = await prisma.$queryRaw<Array<{ storeId: string; userId: string; grantedAt: Date }>>`SELECT "storeId","userId",("expiresAt"-INTERVAL '10 minutes') AS "grantedAt" FROM "StoreChannelAuthorization" WHERE "id"=${id} AND "expiresAt">NOW() AND "payload" IS NULL`;
     const flow = rows[0];
     if (!flow || (await authorizeChannelStore(flow.storeId)).id !== flow.userId) throw Error('INVALID_SCOPE');
     const store = await prisma.store.findUniqueOrThrow({ where: { id: flow.storeId }, select: { slug: true } });
@@ -24,6 +25,8 @@ export async function GET(request: Request) {
     const consumed = await prisma.$executeRaw`DELETE FROM "StoreChannelAuthorization" WHERE "id"=${id} AND "expiresAt">NOW() AND "payload" IS NULL`;
     if (consumed !== 1) throw Error('CALLBACK_REPLAY');
     const token = await messengerGraph<{ access_token: string }>('oauth/access_token', '', { method: 'POST', body: new URLSearchParams({ client_id: process.env.MESSENGER_APP_ID!, client_secret: process.env.MESSENGER_APP_SECRET!, redirect_uri: configured, code: url.searchParams.get('code')! }) });
+    const subject = await messengerGraph<{ id: string }>('me?fields=id', token.access_token);
+    const grant = { subjectKey: messengerAuthorizationSubject(subject.id), grantedAt: flow.grantedAt.getTime() };
     type Page = { id: string; name: string; access_token: string; tasks: string[] };
     const pages: Page[] = [];
     let after: string | undefined;
@@ -38,8 +41,11 @@ export async function GET(request: Request) {
       if (after) cursors.add(after);
     } while (after);
     const selectionId = randomBytes(32).toString('hex');
-    const sealed = sealChannelValue(pages);
-    await prisma.$executeRaw`INSERT INTO "StoreChannelAuthorization" ("id","storeId","userId","expiresAt","payload") VALUES (${selectionId},${flow.storeId},${flow.userId},NOW()+INTERVAL '10 minutes',${JSON.stringify(sealed)}::jsonb)`;
+    const sealed = { ...sealChannelValue(pages), ...grant };
+    await prisma.$transaction(async tx => {
+      await assertMessengerGrant(tx, grant);
+      await tx.$executeRaw`INSERT INTO "StoreChannelAuthorization" ("id","storeId","userId","expiresAt","payload") VALUES (${selectionId},${flow.storeId},${flow.userId},NOW()+INTERVAL '10 minutes',${JSON.stringify(sealed)}::jsonb)`;
+    });
     jar.set(CHANNEL_COOKIE, selectionId, { httpOnly: true, secure: new URL(configured).protocol === 'https:', sameSite: 'lax', path: '/', maxAge: 600 });
     redirect.searchParams.set('messenger', 'authorized');
   } catch {
