@@ -37,6 +37,8 @@
 
 - 最終覆核補上永久 Page-only 屏障：撤銷後換綁另一個粉專，不會讓舊環境 token 重新接管；增量 migration 僅安裝 steamfoot-preview，RLS=true、anon SELECT=false、authenticated INSERT=false。33 檔 175 項回歸，另 Preview 停發與整合 122 項通過。CI 發現 Messenger 新 guard 在 import 時提早載入 DB，已改為通過既有停發檢查後才延遲載入，保留其他分支停發保護；最終 CI／原生 41 項待同 SHA 重驗。
 
+- `3beebf8` 最終原生 PostgreSQL 18.7／Prisma 6.19.2 單連線 41/41 通過，13 個來源 checksum 全部一致；Preview `dpl_CvaScdnSLeKMZM1W4arVv8JSeEWG` READY。刪除狀態未知碼回 404／no-store／no-referrer／noindex，兩回呼 GET 回 405 且不跳登入；未驗真實 Meta POST。全量 18,865 項斷言通過但 course-roster-enrollment 未隔離 ErrorLog 非同步 DB 寫入，引發 Vitest teardown RPC 錯誤，因此 CI 仍 FAIL。已只修該 unit fixture 的日誌替身並等待 dynamic imports，保留全部業務斷言，待新 CI 重驗；產品 runtime 沒有變更，沿用已驗 Preview，不為測試／文件重建產品。
+
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
 ## 2026-12-09：按 LINE 訊息 ID 取得引用原文
