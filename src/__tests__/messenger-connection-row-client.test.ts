@@ -19,6 +19,16 @@ it('keeps authorization unavailable while HQ configuration is incomplete', async
   await render(null, false); expect(button('授權 Facebook 粉專').disabled).toBe(true); expect(host.textContent).toContain('等待總部完成 Meta 串接設定');
   await click('授權 Facebook 粉專'); expect(fetcher).not.toHaveBeenCalled();
 });
+it('offers official self-authorization and revocation guidance without collecting login credentials', async () => {
+  await render();
+  expect(host.querySelector('input,form')).toBeNull();
+  expect(host.textContent).toContain('蒸管家不接收 Facebook 帳號密碼');
+  expect(host.textContent).toContain('停用 Messenger');
+  const link = [...host.querySelectorAll('a')].find(a => a.textContent === '管理 Facebook 授權')!;
+  expect(link.href).toBe('https://www.facebook.com/settings?tab=business_tools');
+  expect(link.rel).toContain('noopener');
+  expect(fetcher).not.toHaveBeenCalled();
+});
 it('shows only authorized page names and connects the selected page within the current store', async () => {
   await render(); respond({ pages: [{ id: 'synthetic-page', name: '合成粉專' }] }); await click('選擇已授權粉專');
   respond({ connection: initial }); await click('合成粉專');

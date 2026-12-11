@@ -21,6 +21,14 @@
 - 另建立短時隔離 sandbox，以 PostgreSQL 18、專案實際 generated Prisma 6.19.2 client、connection_limit=1 跑同 30 項 API／簽章 webhook／併發整合，30/30 通過。測試使用 owned private socket、deny-all 外連，環境已停機，未帶入正式憑證或資料。原生 fixture enum 對齊後通過，沒有更改業務邏輯遷就測試。新增 @types/pg 開發型別相依，保留可再執行的 native opt-in helper。
 - 初始草稿紀錄（狀態已由上方後續驗收取代）：當時未推送、未合併、未部署、未安裝 migration、未在正式粉專傳訊。後續部署仍須遵循正式授權流程。
 
+- 最新受評候選為遠端 `8d1edfc5cc5125c0ad9651be8141d80596583982`（與本地 tree 一致）；store-ai-work-postgres、Targeted、Typecheck、ESLint、isolated framework 及三項獨立資料庫 audit 均通過，全量 Vitest 待完成。完整 Preview 初輪因分支空白 BEAUTY_DATABASE_URL 仍被視為存在而阻擋；已將該空白分支變數改名，不放寬原 guard，沿同 SHA 重建 `dpl_GE1nCJCrRMBBecjqGr6yL88d5T3B`。目前待建置及正常登入後驗收，尚不可發布。
+
+- 最終完整 Preview `dpl_GE1nCJCrRMBBecjqGr6yL88d5T3B` READY；同受評 `8d1edfc` 全量 Vitest／Required CI and QA 及其餘必要 CI 通過。一般 OWNER 登入後的真實 Messenger 讀寫、HQ 三態、跨店拒絕、一般 STAFF 頁首權限拒絕、1366／1024／768／390 寬度 RWD 均通過。測試碼 hash／expiry 與 disabled／unverified 狀態經隔離庫確認。測試帳號／門市已停用，合成通道已退休、清除測試碼，保留稽核。詳細見 hosted-browser-report；真實 Meta 及共用 AI／真人接手仍未驗，未合併／正式部署。
+
+- 接續「好 下一步」：已準備真實 Meta 驗收前置範圍，等待使用者指定測試粉專；未更動 Meta 共用 webhook 或 Preview 外發封鎖。正常 OAuth 必須使用同 origin callback／state cookie，不能借正式 callback 繞過隔離。指定 Page／測試接收者後才形成精確外發候選。
+
+- 本輪產品決策：使用者反對蒐集／代填店家 Facebook 帳密，改以店長自行完成官方 OAuth 為唯一開通方向；停止代操作登入。已補 UI 隱私／流程／官方撤銷入口、strict API 拒絕帳密欄位、OAuth 同 HTTPS origin／callback 驗證，聚焦 56 項通過。另列 Tech Provider（pages_show_list 適用）、Advanced Access、資料刪除與自動撤銷 callback 等平台發布條件；尚無核准證據及真實 Meta 成功證據，不將可供測試當對外可用。未動正式連接、資料、通知或 App 發布。
+
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
 ## 2026-12-09：按 LINE 訊息 ID 取得引用原文

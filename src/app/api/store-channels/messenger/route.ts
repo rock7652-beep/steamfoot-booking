@@ -3,26 +3,37 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { authorizeChannelStore, beginMessengerTest, CHANNEL_COOKIE, channelStatus, connectMessengerPage, listAuthorizedPages, messengerGraph, messengerOnboardingReady, readChannelConnection, connectionToken } from '@/server/services/store-channel-onboarding';
 import { recordOperationAudit } from '@/server/services/operation-audit';
+import { z } from 'zod';
+import { messengerOAuthRedirect } from '@/lib/messenger-oauth-redirect';
 
 export const dynamic = 'force-dynamic';
+// This endpoint accepts channel operations only, never Facebook login credentials.
+const inputSchema = z.object({
+  storeId: z.string().min(1).max(200),
+  action: z.enum(['authorize', 'pages', 'connect', 'test', 'enable', 'disable', 'status']),
+  pageId: z.string().min(1).max(200).optional(),
+  revision: z.string().min(1).max(200).optional(),
+}).strict();
 function respond(data: unknown, status = 200) { return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } }); }
 
 export async function POST(request: Request) {
   try {
     if (request.headers.get('origin') !== new URL(request.url).origin) return respond({ error: '來源不符' }, 403);
-    const input = await request.json();
-    if (typeof input.storeId !== 'string') return respond({ error: '請指定門市' }, 400);
+    const parsed = inputSchema.safeParse(await request.json());
+    if (!parsed.success) return respond({ error: '請使用粉專授權操作，勿傳送 Facebook 帳號或密碼' }, 400);
+    const input = parsed.data;
     const user = await authorizeChannelStore(input.storeId);
     const storeId = input.storeId;
     const jar = await cookies();
     if (input.action === 'authorize') {
       if (!messengerOnboardingReady()) return respond({ error: '總部尚未完成 Meta 串接設定' }, 503);
+      const redirectUri = messengerOAuthRedirect(request.url, process.env.MESSENGER_OAUTH_REDIRECT_URI);
       const id = randomBytes(32).toString('hex');
       await prisma.$executeRaw`DELETE FROM "StoreChannelAuthorization" WHERE "userId"=${user.id} AND ("storeId"=${storeId} OR "expiresAt"<NOW())`;
       await prisma.$executeRaw`INSERT INTO "StoreChannelAuthorization" ("id","storeId","userId","expiresAt") VALUES (${id},${storeId},${user.id},NOW()+INTERVAL '10 minutes')`;
       jar.set(CHANNEL_COOKIE, id, { httpOnly: true, secure: new URL(request.url).protocol === 'https:', sameSite: 'lax', path: '/', maxAge: 600 });
       const url = new URL(`https://www.facebook.com/${process.env.MESSENGER_GRAPH_API_VERSION || 'v23.0'}/dialog/oauth`);
-      url.search = new URLSearchParams({ client_id: process.env.MESSENGER_APP_ID!, redirect_uri: process.env.MESSENGER_OAUTH_REDIRECT_URI!, config_id: process.env.MESSENGER_LOGIN_CONFIG_ID!, response_type: 'code', state: id }).toString();
+      url.search = new URLSearchParams({ client_id: process.env.MESSENGER_APP_ID!, redirect_uri: redirectUri, config_id: process.env.MESSENGER_LOGIN_CONFIG_ID!, response_type: 'code', state: id }).toString();
       return respond({ url: url.toString() });
     }
     const id = jar.get(CHANNEL_COOKIE)?.value || '';
@@ -35,6 +46,7 @@ export async function POST(request: Request) {
       await connectMessengerPage(id, storeId, user.id, input.pageId);
       jar.delete(CHANNEL_COOKIE);
     } else if (input.action === 'test') {
+      if (!input.revision) return respond({ error: '請重新讀取粉專連接狀態' }, 400);
       const code = await beginMessengerTest(storeId, input.revision);
       return respond({ code, connection: channelStatus(await readChannelConnection(storeId)) });
     } else if (input.action === 'enable' || input.action === 'disable') {

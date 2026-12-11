@@ -111,6 +111,14 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
   it('fails closed with missing configuration before issuing OAuth state', async () => {
     vi.stubEnv('MESSENGER_APP_SECRET', ''); expect((await post({ storeId: 'a', action: 'authorize' })).status).toBe(503); expect(await count('StoreChannelAuthorization')).toBe(0);
   });
+  it('rejects submitted login credentials and cross-origin callbacks without state or Meta calls', async () => {
+    expect((await post({ storeId: 'a', action: 'authorize', email: 'synthetic@example.invalid', password: 'synthetic-password' })).status).toBe(400);
+    vi.stubEnv('MESSENGER_OAUTH_REDIRECT_URI', 'https://other.invalid/api/store-channels/messenger/callback');
+    expect((await post({ storeId: 'a', action: 'authorize' })).status).toBe(400);
+    expect((await redirect('unused-state')).status).toBe(503);
+    expect(await count('StoreChannelAuthorization')).toBe(0);
+    expect(meta).not.toHaveBeenCalled();
+  });
   it('completes OAuth, scopes return to the store, consumes state and never returns page tokens', async () => {
     const stateId = await begin(); expect(stateId).toMatch(/^[a-f0-9]{64}$/);
     expect((await redirect(stateId)).status).toBe(303); expect(state.cookie).not.toBe(stateId);

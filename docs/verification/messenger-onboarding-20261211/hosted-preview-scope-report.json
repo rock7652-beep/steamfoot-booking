@@ -38,7 +38,40 @@
     "src/__tests__/care-automation.pg.test.ts": "2d2022963bbbb58c72259e5cdc05820af65038cd64e515ad436b692c47dde335",
     "prisma/migrations/20261211090000_store_channel_onboarding/migration.sql": "c16cf7ca38f023dd4061f7daee4338bae2d5ba3b6ddd5534af399890fcbc574a"
   },
-  "hostedUiAcceptance": "PENDING",
-  "realMetaAcceptance": "PENDING",
-  "credentialsPersistedInArtifacts": false
+  "hostedUiAcceptance": "PASS; see hosted-browser-report.json",
+  "realMetaAcceptance": "BLOCKED by approved Preview external-delivery policy",
+  "credentialsPersistedInArtifacts": false,
+  "candidateCommit": "8d1edfc5cc5125c0ad9651be8141d80596583982",
+  "fullAppDeployment": {
+    "id": "dpl_GE1nCJCrRMBBecjqGr6yL88d5T3B",
+    "url": "https://steamfoot-booking-cz3jzqwma-rock7652-2111s-projects.vercel.app",
+    "status": "READY"
+  },
+  "priorBuildFailure": {
+    "id": "dpl_7vYQsvPhtRHRcFDmifqvkcukEQEX",
+    "error": "BEAUTY_DATABASE_URL requires dedicated mode",
+    "resolution": "Renamed empty branch-only variable to QA_1755_UNUSED_BEAUTY_DATABASE_URL; legacy config requires original key absent. No runtime gate weakened."
+  },
+  "githubCi": {
+    "store-ai-work-postgres": "PASS",
+    "targeted": "PASS",
+    "typecheck": "PASS",
+    "changedLint": "PASS",
+    "isolatedFramework": "PASS",
+    "workOrderPostgres": "PASS",
+    "musicMakeupPostgres": "PASS",
+    "mixedEnrollment": "PASS",
+    "fullVitest": "PASS",
+    "requiredCiAndQa": "PASS"
+  },
+  "fixtureScope": {
+    "database": "steamfoot-preview",
+    "prefix": "qa-messenger-onboarding-1755-",
+    "normalAccounts": [
+      "OWNER",
+      "STAFF"
+    ],
+    "channelCredential": "synthetic status-only object; contains no provider token, cannot be used for real delivery"
+  },
+  "releaseReady": false
 }

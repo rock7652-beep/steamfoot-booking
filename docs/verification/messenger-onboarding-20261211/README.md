@@ -60,3 +60,51 @@ Meta 後台唯讀核對：App 仍為「尚未發佈」；發布頁表示必要�
 已只在隔離庫安裝兩張通道表；在首次 shared 安裝前加入明確撤銷 anon／authenticated 的 table grants，以涵蓋 Supabase default privileges，新增實際 SQL 回歸。安裝後核對兩表 RLS=true、兩角色 SELECT=false。先前原生 PostgreSQL 30/30 的服務來源不變；這項 migration grant 收緊另外以 PGlite default-grant 案例及實際 Supabase PostgreSQL 17 驗證，不冒充原生 18 首輪已測過新增 REVOKE。
 
 首輪 GitHub CI（92708df）：全量 Vitest、Targeted、Typecheck、ESLint、automated QA 通過；store-ai-work-postgres 為既有 care automation fixture 的時鐘失配（午前執行時建立的預約時間早於模擬 sentAt）。修正 fixture 的 createdAt，保留原斷言，待下一輪 CI 真實 PostgreSQL 重驗。完整 runtime 及真實 Meta 仍未驗收，不可發布。
+
+
+## 完整 Hosted Preview 最終驗收
+
+受評遠端 commit `8d1edfc5cc5125c0ad9651be8141d80596583982`；`dpl_GE1nCJCrRMBBecjqGr6yL88d5T3B` 已 READY。完整 CI（含 Full Vitest、store-ai-work-postgres、Required CI and QA）及三項獨立資料庫 audit 通過。第一次完整建置因空白 BEAUTY_DATABASE_URL 存在而失敗；只將本分支的空白變數改名，保留原 legacy guard，同 SHA 重建成功。
+
+以一般 OWNER 帳號從登入→設定→AI 分類→工作台完成真實讀寫：空授權粉專清單、長粉專名稱、測試碼、確認結果及測試前不可啟用；隔離庫核對只有 testHash 與有效期，enabled=false、verified=false。合成 connection 只有狀態測試資料，沒有 Meta token，不能用來真實外發。未經 Meta 驗證，不將 seed 狀態當成授權成功。
+
+HQ ENABLED 可操作、LOCKED 只顯示未開通說明、HIDDEN 入口隱藏且直接網址 404；A 店 OWNER 讀 B 店網址被拒絕。一般 STAFF 正常登入後直接開 AI 設定為 404，頁首 permission check 位於 feature presentation 之前。桌機 1366×900、iPad 1024×768／768×1024、手機寬度 390×844 無整頁水平溢出；Messenger 操作高 44px、收合／尺寸變更保留測試碼。見 [hosted-browser-report.json](hosted-browser-report.json)。沒有測量重複冷暖啟動分布，不宣稱效能改善。
+
+驗收後登出兩個測試帳號；以可回復方式停用測試 User／Staff／Store，隱藏測試 entitlement，停用並清除測試碼／驗證時間及退休合成通道資料。刪除操作的工具確認過期，未重試刪除，也未將保留的停用資料稱為已刪除。沒有正式資料變更，未發 LINE／Messenger。
+
+真實 Meta OAuth／訂閱／收發、App 對外發布、共享 AI 問答與真人接手仍未驗，正式 migration／合併／部署亦未執行；本次完整隔離 UI／後端驗收通過，不等於正式發布驗收通過。下一步由執行者提出限定測試粉專／測試帳號的真實 Meta 驗收方案，取得與現有封鎖範圍不同的外發授權後再執行。
+
+
+## 下一階段真實 Meta 驗收範圍（待指定粉專）
+
+使用者回覆「好 下一步」後先準備路徑，尚未將此視為指定任何正式粉專。需取得測試粉專名稱／URL 與對應的自願測試帳號，再固定 Page ID、PSID、隔離門市及單次有效期；不能使用全部店家或全部收件人白名單。
+
+目前候選 `messengerOnboardingReady`、`messengerGraph` 與 Send API 都遵守 Preview 外部封鎖；既有完整預覽不能直接當真實 Meta 測試環境。程式 callback 依 MESSENGER_OAUTH_REDIRECT_URI 決定回傳 origin，並驗證同一瀏覽器的 state cookie，因此不可從預覽登入後借用正式 callback，也不能移除 cookie／操作者／門市核對來讓流程通過。
+
+在指定粉專之前不更動 Meta App 的共用 webhook，不訂閱既有正式粉專，不複製正式 App Secret 到預覽，也不解除通用 Preview 外發封鎖。真實驗收必須先完成對指定 Page／測試接收者的精確隔離設計與適用授權；若沿用現有 App，須先核對 callback 與 webhook 的影響範圍，避免改動其他店的來訊路由。
+
+驗收順序：正常店長登入 → 真實 OAuth → 僅選指定粉專 → 後端確認訂閱 → 測試帳號傳一次測試碼 → 系統回覆確認送達 → 後台確認 verified → 啟用／停用與舊碼重播。僅開通驗證不代表共享 AI 問答／真人接手已完成。完成後撤銷測試連接與退休測試帳號，維持正式發布保護。
+
+
+## 店家不交付帳密的產品開通（本輪接續）
+
+使用者指定暖暖蒸足，並明確要求店家帳密不得交由平台／客服代填。本輪停止代操作登入；店長只在 Facebook 自己的官方授權頁登入，平台收到一次性 code 後交換必要授權憑證，沿既有 AES-GCM 加密儲存。沒有取得、保存或公開店家的帳密。正常 SaaS 帳號登入與 Facebook 授權分開。
+
+已補：開通區說明官方登入、選粉專、測試後才啟用；加上 Facebook 商業整合管理連結，明示停用本店回覆與移除 Meta 整合不同，移除可能影響同帳號授權的其他粉專。API 使用 strict operation schema，帳密欄位及其他未知欄位一律拒絕，不記錄原始輸入。OAuth 起點與 callback 共同檢查 HTTPS、相同 origin、指定 callback path、禁止 userinfo／query／fragment；不同站台在任何 state 寫入或 Meta 交換前拒絕，不能借正式回呼繞過隔離。
+
+本輪聚焦測試 5 檔 56 項通過；TypeScript 初輪發現 revision 可為 undefined，已加入缺少 revision 的明確拒絕後重驗；最終型別與 lint 結果以本輪檢查為準。先前 hosted-browser-report 是舊候選證據，新說明文案尚須新 Preview，不沿用為本輪 UI 通過證明。
+
+### 對外發布條件（平台負責，不能要求每家店交帳密）
+
+| 項目 | 目前證據／待辦 |
+| --- | --- |
+| Facebook Login for Business | 已有現有 App／Login Config，OAuth 草稿；真實流程未完成 |
+| App Review／Advanced Access | 先前後台僅顯示可供測試；一般店長不應被要求加入開發者／測試員角色作為長期開通方式 |
+| Tech Provider access verification | Meta 官方說明適用權限含 pages_show_list；與 App Review 獨立。目前未取得此 App 業者資格的核准證據 |
+| 所需權限 | 只審查 pages_show_list、pages_manage_metadata、pages_messaging 對應實際功能；不擴加廣告權限或改用 FBE 全套來規避審核 |
+| 隱私政策、資料刪除與撤銷 | 既有政策 URL 不代表程序完成；需核對實際刪除指示、撤銷 callback／失效處理、保留期限及權杖生命週期。本輪僅新增官方管理入口，尚未實作自動撤銷 callback，不得稱已完成 |
+| 審查素材 | 使用店長自行登入→授權→選粉專→收發測試→啟用／停用的實際錄影、隔離審查帳號及權限用途說明；不可用合成畫面冒充真實 Meta 成功 |
+| 平台管理者操作 | 商家驗證、合約／聲明及申請送出只由有權限的平台管理者完成；與店長日常授權分開，不再要求店長替平台登入後台 |
+| 正式發布 | migration、合併及 Production 部署維持原核准流程；本次未執行 |
+
+官方依據（2026-12-11 查閱）：https://developers.facebook.com/docs/development/release/tech-providers/ 、https://developers.facebook.com/docs/facebook-login/changelog/ 。上述查閱證明平台規則，不證明本 App 已核准。Facebook Help 網頁受 robots 限制，未繞過。

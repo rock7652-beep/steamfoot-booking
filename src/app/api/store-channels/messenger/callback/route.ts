@@ -1,12 +1,14 @@
 import { cookies } from 'next/headers';
 import { randomBytes } from 'node:crypto';
 import { prisma } from '@/lib/db';
+import { messengerOAuthRedirect } from '@/lib/messenger-oauth-redirect';
 import { authorizeChannelStore, CHANNEL_COOKIE, CHANNEL_RETURN_PATH, messengerGraph, sealChannelValue } from '@/server/services/store-channel-onboarding';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
-  const configured = process.env.MESSENGER_OAUTH_REDIRECT_URI;
-  if (!configured) return new Response('Meta configuration unavailable', { status: 503 });
+  let configured: string;
+  try { configured = messengerOAuthRedirect(request.url, process.env.MESSENGER_OAUTH_REDIRECT_URI); }
+  catch { return new Response('Meta configuration unavailable', { status: 503 }); }
   const redirect = new URL(CHANNEL_RETURN_PATH, configured);
   try {
     const url = new URL(request.url);
