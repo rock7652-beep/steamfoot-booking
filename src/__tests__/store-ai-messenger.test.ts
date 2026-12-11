@@ -136,6 +136,23 @@ describe('Messenger adapter uses the shared AI without LINE identities', () => {
     expect(sources[0].text).toContain('門市 Messenger 引導流程');
     expect(sources[0].text).not.toContain('LINE 引導流程');
   });
+  it('replaces expired context with revision protection and remembers the next exchange', async () => {
+    m.db.storeAiConversation.findUnique.mockResolvedValue({ revision: 7,
+      expiresAt: new Date(Date.now() - 1), state: { recent: [{ speaker: 'user', text: 'expired question' }] } });
+    const turn = await prepareStoreAiMessengerTurn(input());
+    expect(await turn!.answer()).toBe('REPLIED');
+    expect(m.run.mock.calls[0][0].recent).toEqual([]);
+    expect(m.db.storeAiConversation.create).not.toHaveBeenCalled();
+    const saved = m.db.storeAiConversation.updateMany.mock.calls[0][0];
+    expect(saved.where).toEqual({ scopeKey: storeAiMessengerScopeKey('test-secret', 'warm', '123', '456'), revision: 7 });
+    expect(saved.data.revision).toEqual({ increment: 1 });
+    m.db.storeAiConversation.findUnique.mockResolvedValue({ ...saved.data, revision: 8 });
+    const next = await prepareStoreAiMessengerTurn({ ...input(), messageId: 'next' });
+    expect(await next!.answer()).toBe('REPLIED');
+    expect(m.run.mock.calls[1][0].recent).toEqual([
+      { speaker: 'user', text: input().text }, { speaker: 'assistant', text: '可以，請問需要了解哪一項服務？' },
+    ]);
+  });
   it('fails closed on an ownership read error', async () => {
     m.db.digitalButlerLead.findMany.mockRejectedValue(Error('db')); const turn = await prepareStoreAiMessengerTurn(input());
     expect(turn!.held).toBe(true); expect(m.run).not.toHaveBeenCalled();

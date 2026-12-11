@@ -135,7 +135,7 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
           ...(waited ? [] : [{ speaker: 'assistant' as const, text: result.text }])].slice(-6) };
         const expiresAt = new Date(Date.now() + TTL);
         // Context-save failure cannot turn a successful provider reply into a retry.
-        if (live) await database.storeAiConversation.updateMany({ where: { scopeKey: key, revision: live.revision },
+        if (row) await database.storeAiConversation.updateMany({ where: { scopeKey: key, revision: row.revision },
           data: { state: next, expiresAt, revision: { increment: 1 } } }).catch(() => undefined);
         else await database.storeAiConversation.create({ data: { scopeKey: key, storeId: input.storeId, state: next, expiresAt } }).catch(() => undefined);
         return waited ? 'WAITED' : 'REPLIED';
