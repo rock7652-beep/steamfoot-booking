@@ -90,6 +90,9 @@ jobs:
         run: |
           export QA_CHROMIUM_PATH="$(node -e 'process.stdout.write(require("playwright").chromium.executablePath())')"
           npm run qa:test
+      - name: Messenger legacy migration component and RWD acceptance
+        if: steps.scope.outputs.required == 'true' && github.head_ref == 'feat/messenger-store-onboarding'
+        run: node scripts/qa/messenger-legacy-ui.mjs
       - name: Existing PostgreSQL tools (no service credentials or Environment)
         if: steps.scope.outputs.required == 'true'
         run: |
