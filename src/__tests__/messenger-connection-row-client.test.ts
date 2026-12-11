@@ -15,8 +15,8 @@ function respond(data: object, status = 200) { fetcher.mockResolvedValueOnce({ o
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host); vi.clearAllMocks(); vi.stubGlobal('fetch', fetcher); });
 afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-it('keeps authorization unavailable while HQ configuration is incomplete', async () => {
-  await render(null, false); expect(button('授權 Facebook 粉專').disabled).toBe(true); expect(host.textContent).toContain('等待總部完成 Meta 串接設定');
+it('keeps authorization unavailable while release or configuration is unavailable', async () => {
+  await render(null, false); expect(button('授權 Facebook 粉專').disabled).toBe(true); expect(host.textContent).toContain('Messenger 自助連接尚未開放');
   await click('授權 Facebook 粉專'); expect(fetcher).not.toHaveBeenCalled();
 });
 it('offers official self-authorization and revocation guidance without collecting login credentials', async () => {
@@ -57,4 +57,16 @@ it('locks duplicate actions while an operation is pending', async () => {
   await click('開始收發測試'); expect(fetcher).toHaveBeenCalledOnce();
   await act(async () => release({ ok: true, json: async () => ({ connection: initial, code: 'STEAMFOOT-synthetic' }) }));
   expect(button('開始收發測試').disabled).toBe(false);
+});
+
+it('keeps status and disable available while release gating blocks new tests and enable', async () => {
+  await render({ ...initial, verified: true }, false);
+  expect(button('開始收發測試').disabled).toBe(true); expect(button('開啟 Messenger').disabled).toBe(true);
+  expect(button('確認測試結果').disabled).toBe(false);
+  await act(async () => root.unmount()); root = createRoot(host);
+  await render({ ...initial, enabled: true, verified: true }, false);
+  expect(button('停用 Messenger').disabled).toBe(false);
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  respond({ connection: initial }); await click('停用 Messenger');
+  expect(JSON.parse(fetcher.mock.lastCall![1].body)).toMatchObject({ action: 'disable', revision: 'r1' });
 });

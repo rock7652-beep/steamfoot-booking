@@ -3,7 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { messengerOAuthRedirect } from '@/lib/messenger-oauth-redirect';
 import { assertMessengerGrant, messengerAuthorizationSubject } from '@/server/services/messenger-authorization-lifecycle';
-import { authorizeChannelStore, CHANNEL_COOKIE, CHANNEL_RETURN_PATH, messengerGraph, sealChannelValue } from '@/server/services/store-channel-onboarding';
+import { authorizeChannelStore, CHANNEL_COOKIE, CHANNEL_RETURN_PATH, messengerOnboardingReady, messengerGraph, sealChannelValue } from '@/server/services/store-channel-onboarding';
 
 export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     const rows = await prisma.$queryRaw<Array<{ storeId: string; userId: string; grantedAt: Date }>>`SELECT "storeId","userId",("expiresAt"-INTERVAL '10 minutes') AS "grantedAt" FROM "StoreChannelAuthorization" WHERE "id"=${id} AND "expiresAt">NOW() AND "payload" IS NULL`;
     const flow = rows[0];
     if (!flow || (await authorizeChannelStore(flow.storeId)).id !== flow.userId) throw Error('INVALID_SCOPE');
+    if (!messengerOnboardingReady(flow.storeId, flow.userId)) throw Error('ONBOARDING_UNAVAILABLE');
     const store = await prisma.store.findUniqueOrThrow({ where: { id: flow.storeId }, select: { slug: true } });
     redirect.pathname = `/s/${encodeURIComponent(store.slug)}/admin/dashboard/settings/ai-butler`;
     // Consume OAuth state before the external exchange, including failed exchanges.

@@ -1,4 +1,5 @@
 import 'server-only';
+import { z } from 'zod';
 import { sealChannelValue, openChannelValue, connectionToken, type ChannelConnection, type Envelope } from '@/lib/store-channel-credentials';
 export { sealChannelValue, connectionToken, type ChannelConnection } from '@/lib/store-channel-credentials';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -23,8 +24,13 @@ export async function authorizeChannelStore(expectedStoreId: string) {
   await requireStoreFeature(storeId, FEATURES.AI_BUTLER);
   return user;
 }
-export function messengerOnboardingReady() {
-  return Boolean(process.env.MESSENGER_APP_ID && process.env.MESSENGER_APP_SECRET && process.env.MESSENGER_LOGIN_CONFIG_ID && process.env.MESSENGER_OAUTH_REDIRECT_URI && process.env.DIGITAL_BUTLER_ENCRYPTION_KEY) && !isPreviewExternalIntegrationBlocked();
+export function messengerOnboardingReady(storeId: string, userId: string) {
+  const release = process.env.MESSENGER_ONBOARDING_RELEASE;
+  const includes = (key: string, value: string) => Boolean(value) && (process.env[key] ?? '').split(',').map(id => id.trim()).includes(value);
+  const allowed = release === 'public' || (release === 'review'
+    && includes('MESSENGER_ONBOARDING_REVIEW_STORE_IDS', storeId)
+    && includes('MESSENGER_ONBOARDING_REVIEW_USER_IDS', userId));
+  return allowed && Boolean(process.env.MESSENGER_APP_ID && process.env.MESSENGER_APP_SECRET && process.env.MESSENGER_LOGIN_CONFIG_ID && process.env.MESSENGER_OAUTH_REDIRECT_URI && process.env.DIGITAL_BUTLER_ENCRYPTION_KEY) && !isPreviewExternalIntegrationBlocked();
 }
 export async function messengerGraph<T>(path: string, token: string, init?: RequestInit): Promise<T> {
   if (isPreviewExternalIntegrationBlocked()) throw Error('此環境尚未開放外部連線測試');
@@ -55,9 +61,19 @@ export async function listAuthorizedPages(id: string, storeId: string, userId: s
   return (await authorizedSelection(id, storeId, userId))?.pages ?? [];
 }
 export async function connectMessengerPage(id: string, storeId: string, userId: string, pageId: string) {
+  if (!messengerOnboardingReady(storeId, userId)) throw Error('MESSENGER_ONBOARDING_UNAVAILABLE');
   const selection = await authorizedSelection(id, storeId, userId);
   const page = selection?.pages.find(page => page.id === pageId && (page.tasks.includes('MESSAGING') || page.tasks.includes('MANAGE')));
   if (!page || !selection) throw Error('粉專授權已失效，請重新授權');
+  // A live environment binding needs a separately reviewed migration. Never
+  // install a disabled routing barrier over an existing production service.
+  const legacy = Object.keys(process.env).some(key => key.startsWith('MESSENGER_PAGE_ID_')
+    && process.env[key]?.trim() === page.id
+    && Boolean(process.env[key.replace('MESSENGER_PAGE_ID_', 'MESSENGER_PAGE_ACCESS_TOKEN_')]?.trim()));
+  if (legacy) {
+    const managed = await prisma.$queryRaw<Array<{ accountId: string }>>`SELECT "accountId" FROM "MessengerManagedPage" WHERE "accountId"=${page.id}`;
+    if (!managed.length) throw Error('LEGACY_MESSENGER_MIGRATION_REQUIRED');
+  }
   const existing = await readChannelConnection(storeId);
   if (existing?.enabled) throw Error('請先停用目前 Messenger 再重新連接');
   // Consume selection before any external side effect; replay must not call Meta.
@@ -73,14 +89,31 @@ export async function connectMessengerPage(id: string, storeId: string, userId: 
     const saved = await tx.$executeRaw`INSERT INTO "StoreChannelConnection" ("storeId","provider","accountId","accountName","credential","revision") VALUES (${storeId},'MESSENGER',${page.id},'連接尚未完成',${JSON.stringify(pending)}::jsonb,${reservedRevision}) ON CONFLICT ("storeId","provider") DO UPDATE SET "accountId"=EXCLUDED."accountId","accountName"=EXCLUDED."accountName","credential"=EXCLUDED."credential","verifiedAt"=NULL,"testHash"=NULL,"testExpiresAt"=NULL,"revision"=EXCLUDED."revision" WHERE NOT "StoreChannelConnection"."enabled" AND "StoreChannelConnection"."revision"=${existing?.revision ?? null}`;
     if (saved !== 1) throw Error('連接狀態已更新，請重新授權');
   });
-  const subscription = await messengerGraph<{ success: boolean }>(`${encodeURIComponent(page.id)}/subscribed_apps`, page.access_token, { method: 'POST', body: new URLSearchParams({ subscribed_fields: 'messages,messaging_postbacks' }) });
-  if (subscription.success !== true) throw Error('Meta 未確認粉專訂閱成功，請重新授權');
+  await ensureMessengerSubscriptions(page.id, page.access_token);
   const credential = { ...sealChannelValue({ storeId, accountId: page.id, token: page.access_token }), ...selection.grant };
   await prisma.$transaction(async tx => {
     await assertMessengerGrant(tx, selection.grant);
     const saved = await tx.$executeRaw`UPDATE "StoreChannelConnection" SET "accountName"=${page.name},"credential"=${JSON.stringify(credential)}::jsonb,"revision"=${randomUUID()} WHERE "storeId"=${storeId} AND "provider"='MESSENGER' AND "revision"=${reservedRevision} AND NOT "enabled" AND "credential"->>'pending'='true'`;
     if (saved !== 1) throw Error("請先停用目前 Messenger 再重新連接");
   });
+}
+/** Preserve this App's existing fields; never overwrite another App's subscription. */
+async function ensureMessengerSubscriptions(pageId: string, token: string) {
+  const schema = z.object({
+    data: z.array(z.object({ id: z.string().min(1), subscribed_fields: z.array(z.string().regex(/^[a-z][a-z0-9_]{0,99}$/)).max(200).optional() })).max(100),
+    paging: z.object({ next: z.string().optional() }).optional(),
+  });
+  const result = schema.parse(await messengerGraph<unknown>(`${encodeURIComponent(pageId)}/subscribed_apps?fields=id,subscribed_fields&limit=100`, token));
+  // Do not guess absence if the current App might be on an unread page.
+  if (result.paging?.next) throw Error('無法確認完整粉專訂閱，請稍後重試');
+  const apps = result.data.filter(app => app.id === process.env.MESSENGER_APP_ID);
+  if (apps.length > 1 || (apps.length === 1 && !apps[0].subscribed_fields)) throw Error('無法確認粉專訂閱內容');
+  const existing = apps[0]?.subscribed_fields ?? [];
+  const required = ['messages', 'messaging_postbacks'];
+  if (required.every(field => existing.includes(field))) return;
+  const fields = [...new Set([...existing, ...required])];
+  const subscription = await messengerGraph<{ success: boolean }>(`${encodeURIComponent(pageId)}/subscribed_apps`, token, { method: 'POST', body: new URLSearchParams({ subscribed_fields: fields.join(',') }) });
+  if (subscription.success !== true) throw Error('Meta 未確認粉專訂閱成功，請重新授權');
 }
 export async function beginMessengerTest(storeId: string, revision: string) {
   const code = `STEAMFOOT-${randomBytes(12).toString('hex')}`;

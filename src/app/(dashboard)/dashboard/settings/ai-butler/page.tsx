@@ -47,7 +47,7 @@ export default async function AiButlerSettingsPage() {
       <div className="flex items-center justify-between gap-3"><h1 className="admin-page-title">AI 數位管家</h1>{back}</div>
       <AiButlerWorkspace
         messengerConnection={channelStatus(await readChannelConnection(storeId))}
-        messengerReady={messengerOnboardingReady()}
+        messengerReady={messengerOnboardingReady(storeId, user.id)}
         storeId={storeId}
         module={aiModule}
         initial={snapshot}

@@ -2,6 +2,10 @@
 
 狀態：開發／隔離驗收完成項目與待補素材，**尚未送審、尚未取得對外開通資格**。沿用 PR #1755 與現有蒸管家 Messenger App `1019175470965183`、Login Configuration `1672168634365772`；不要求店家提供 Facebook 帳密、加入平台開發者角色或讓客服代登入。
 
+## 18:00 後實際後台核對與本輪草稿
+
+已透過本機登入的 Meta 後台核對：暖暖蒸足商家資產管理組合「已驗證」；權限草稿仍未提交，App 尚未發佈。審查人員指示頁明確要求先指定平台。使用者回覆「允許儲存」後，Website／https://www.steamfoot.com/ 已儲存，Meta 成功提示及重載後審查頁網址均確認；審查人員指示欄位已解鎖。完整欄位文字、既有第四項權限及真實素材缺項見 [本次送審草稿](messenger-meta-submission-draft.md)。本輪沒有正式提交或發佈。
+
 ## 店長實際旅程與權限用途
 
 1. 店長以自己的蒸管家帳號進入本店「設定 → AI 數位管家 → Facebook Messenger」。HQ 功能資格與 business_hours.manage 寫入權限獨立檢查。
@@ -47,7 +51,7 @@ Meta 回呼使用 signed_request 的 HMAC-SHA256 驗證，不要求店長登入�
 
 ## 已有證據與未驗範圍
 
-- 本輪隔離回歸 33 檔 175 項通過，另兩項 Preview 停發測試加本輪 SQL 回歸共 122 項通過；首輪原生 PostgreSQL 18.7／Prisma 6.19.2、connection_limit=1：40/40。後續補上 pending 路由屏障，並以永久 Page-only 路由屏障阻止換綁粉專後舊環境 token 回復；最終受評版本須再以 CI 的 Messenger native 步驟核對。見 [原生摘要](verification/messenger-onboarding-20261211/meta-lifecycle-native-summary.json)。SQL 交易涵蓋撤銷與待保存授權交錯、重播不傷新授權、收據失敗回滾、錯誤 App 簽章及兩種發送邊界。
+- 本輪隔離回歸 33 檔 175 項通過，另兩項 Preview 停發測試加本輪 SQL 回歸共 122 項通過；首輪原生 PostgreSQL 18.7／Prisma 6.19.2、connection_limit=1：40/40。後續補上 pending 路由屏障，並以永久 Page-only 路由屏障阻止換綁粉專後舊環境 token 回復；最終受評版本已以 CI 的 Messenger native 步驟完成 41/41，13 個關鍵來源 hash 一致；完整 CI 亦通過。見 [原生摘要](verification/messenger-onboarding-20261211/meta-lifecycle-native-summary.json)。SQL 交易涵蓋撤銷與待保存授權交錯、重播不傷新授權、收據失敗回滾、錯誤 App 簽章及兩種發送邊界。
 - 新 migration 只安裝在 steamfoot-preview（ttworfzgwejdeolegkxl）；三個新增表 RLS 開啟、anon／authenticated grants 撤銷。正式 migration 尚未執行。
 - 真實 Meta 撤銷／刪除事件、正式回呼可達性、公開店長 OAuth、錄影及平台資格尚未驗。隔離 Preview 外發封鎖保持；必須先有指定測試 Page／測試接收者及可達的審查環境，才能完成真實旅程。
 - 不以合成 API、原生資料庫測試或先前版本的畫面替代這些素材；不將本文件視為送審成功或正式發布授權。
@@ -58,3 +62,7 @@ Meta 回呼使用 signed_request 的 HMAC-SHA256 驗證，不要求店長登入�
 - https://developers.facebook.com/docs/development/release/tech-providers/
 - https://developers.facebook.com/docs/reference/login/signed-request
 - https://developers.facebook.com/docs/graph-api/reference/application/
+
+## 發布保護候選補充
+
+新授權／連接／測試／啟用預設 off，review 必須精確匹配 store 及 user allowlist；public 僅供日後明確核准，不證明 Meta 已核准。既有舊 Page 禁止直接接管，原訂閱只讀取本 App fields 並保留，必要時補聯集。詳見 [正式套用範圍與阻擋](messenger-review-environment-plan.md#發布前保護與正式套用範圍本次候選尚未正式套用)。舊 Preview／41 項原生報告均為歷史版本；本次須新 SHA Required CI 和 59 項原生測試，真實暖暖收發仍未驗。

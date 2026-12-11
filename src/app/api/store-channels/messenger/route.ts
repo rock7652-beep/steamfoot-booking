@@ -24,9 +24,9 @@ export async function POST(request: Request) {
     const input = parsed.data;
     const user = await authorizeChannelStore(input.storeId);
     const storeId = input.storeId;
+    if (['authorize', 'connect', 'test', 'enable'].includes(input.action) && !messengerOnboardingReady(storeId, user.id)) return respond({ error: 'Messenger 自助連接尚未開放' }, 503);
     const jar = await cookies();
     if (input.action === 'authorize') {
-      if (!messengerOnboardingReady()) return respond({ error: '總部尚未完成 Meta 串接設定' }, 503);
       const redirectUri = messengerOAuthRedirect(request.url, process.env.MESSENGER_OAUTH_REDIRECT_URI);
       const id = randomBytes(32).toString('hex');
       await prisma.$executeRaw`DELETE FROM "StoreChannelAuthorization" WHERE "userId"=${user.id} AND ("storeId"=${storeId} OR "expiresAt"<NOW())`;
@@ -63,7 +63,8 @@ export async function POST(request: Request) {
     } else if (input.action !== 'status') return respond({ error: '不支援的操作' }, 400);
     if (input.action !== 'status') await recordOperationAudit({ actorUserId: user.id, actorRoleSnapshot: user.role, storeId, module: 'SHARED', targetType: 'StoreChannelConnection', targetId: storeId, action: 'CHANNEL_CONNECTION_UPDATED', summary: `Messenger ${input.action}` });
     return respond({ connection: channelStatus(await readChannelConnection(storeId)) });
-  } catch {
+  } catch (error) {
+    if (error instanceof Error && error.message === 'LEGACY_MESSENGER_MIGRATION_REQUIRED') return respond({ error: '此粉專已有 Messenger 服務，請由總部安排移轉，現有服務仍維持運作' }, 409);
     return respond({ error: '無法完成操作，請確認門市權限及 Meta 授權後重試' }, 400);
   }
 }

@@ -39,6 +39,20 @@
 
 - `3beebf8` 最終原生 PostgreSQL 18.7／Prisma 6.19.2 單連線 41/41 通過，13 個來源 checksum 全部一致；Preview `dpl_CvaScdnSLeKMZM1W4arVv8JSeEWG` READY。刪除狀態未知碼回 404／no-store／no-referrer／noindex，兩回呼 GET 回 405 且不跳登入；未驗真實 Meta POST。全量 18,865 項斷言通過但 course-roster-enrollment 未隔離 ErrorLog 非同步 DB 寫入，引發 Vitest teardown RPC 錯誤，因此 CI 仍 FAIL。已只修該 unit fixture 的日誌替身並等待 dynamic imports，保留全部業務斷言，待新 CI 重驗；產品 runtime 沒有變更，沿用已驗 Preview，不為測試／文件重建產品。
 
+- 本輪收尾：草稿 PR #1755 head `35cfe5d784fae2f5752b859dc37a54bcc5941844`，tree `f48055b30266f1af530dd13d9de98480b531bed2`。Required CI and QA／全量 Vitest／Targeted／Typecheck／ESLint／PG／framework 及三項獨立 DB audit 均 PASS；全量 18,865 passed、699 既有 opt-in skips、0 unhandled errors。相同 head 原生 Messenger 41/41、13 檔 hash 一致。最後提交僅修 unit fixture 和文件，沿用 runtime `3beebf8` 的 READY Preview，已取消多餘測試／文件 auto-build；正式站仍 `287ead0`／`dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj`。Meta 管理頁目前為平台管理員登入畫面，未重啟店家代登入、未更改 Meta；真實 OAuth／收發／callback、平台審查與新文案 iPad／手機仍未驗。最終證據已存同 PR description；此本地文件更新不另觸發建置。
+
+- 17:59 接上使用者本機 Chrome 後，已唯讀核對 Meta 真實狀態，取代先前 Cloud Browser 未登入的阻擋紀錄：go_live 顯示必要 App 設定完成，但仍未發佈；Messenger 使用案例卡會回到權限清單。既有未提交草稿 `1019914170891313` 包含三項開通權限與既有 pages_read_engagement，沒有新增或刪除權限。驗證步驟明確顯示已連結暖暖蒸足商家資產管理組合且「已驗證」，因此不再將 Business Verification 列為未知；Tech Provider／Advanced Access 仍無核准證據。審查人員指示顯示須要檢查，提交按鈕停用。未按正式發佈或提交；下一步補審查說明與實測素材。最新結果同步同 PR description，不新增產品建置。
+
+- 接續送審準備：已讀取審查人員指示的具體阻擋「必須先指定此應用程式的平台」，並在基本資料備妥 Website／https://www.steamfoot.com/，尚未按 Save changes。完成 `docs/messenger-meta-submission-draft.md`，包含英文審查旅程、三項權限用途、既有 pages_read_engagement 待盤點、資料處理事實／待確認，以及隔離審查帳號、真實 Page／接收者、錄影與外發授權缺項。未代答法律／資料處理問卷，未發佈、提交、改 webhook 或放寬外發。下一步僅請確認 Website 設定儲存。
+
+- 使用者明確允許儲存後，已保存 Meta Website／https://www.steamfoot.com/。成功提示「已儲存變更」，重載既有送審草稿後顯示正確網站且審查指示欄位已開放。已按實際 instructions-web-2、fblogin-web-1、accesscode-web-1/2、geo-web-5、documents-web-1 更新本輪草稿；Meta 要求存取代碼提交後一年內有效，不能重用已退休的短時測試帳號。沒有填寫聲明／憑證、上傳檔案、發佈、送審、改回呼或真實外發。現有首頁並不代表 PR 已正式部署。
+
+- 使用者授權接續審查環境方案後，僅在 steamfoot-preview 新建 meta-messenger-review-1755 隔離門市、STAFF 專用身分與唯一 business_hours.manage。短時正常登入與本店 AI／Messenger 設定 PASS；空 Page 清單 PASS；跨店拒絕、HQ 回本店 PASS。1366×900／1024×768／768×1024／390×844 的新隱私文案無整頁溢出，三個操作皆 44px，展開狀態保留，viewport reset。完成後 User SUSPENDED、passwordHash NULL、Staff/Store INACTIVE、AI LOCKED；重訪確認 session 已失效，顧客／預約／交易／連線／授權皆 0。既有已授權瀏覽器可達不代表 Meta 審查員可達，專案 SSO／密碼保護未變；新增短時分享請求因既有連結回 409，未建立 bypass。沒有新建置、正式寫入、長效帳號外發或真實訊息；已整理專用環境方案，唯一待補輸入為專用測試粉專連結或新建授權，後續另形成限定 Meta 驗收候選。
+
+- 使用者補充為暖暖蒸足管理員後，已唯讀核對 Meta Page `536890669508668`，連接同 App，正式共用 webhook 為 https://www.steamfoot.com/api/messenger/webhook，既有五個訊息訂閱仍在。修正「必須提供獨立測試粉專」的先前限制：獨立 Page 為隔離偏好，不是 Meta 硬性要求。現在以暖暖為保護中的正式連線候選，預定只對本人有效測試碼作 10 分鐘／最多 1 則回覆，尚未啟用；不直接改綁隔離門市。正式部署仍為 main 287ead0，PR runtime 尚未上正式，後續須先檢查版本／路由影響並另形成具體正式變更候選，不拿管理員身分代替發布／正式寫入授權。沒有 token 讀取、設定變更或外發。
+
+- 發布前唯讀 preflight 發現正式五表皆不存在，且暖暖舊 Page 直接重新連接會先建立 disabled 路由屏障、影響服務；原訂閱只 POST 兩個 fields 亦有覆寫風險。已補預設關閉／精確 review store+actor 範圍、callback 換 token 前重查、禁止未移轉的 live legacy Page 接管、先讀本 App 訂閱並跳過或合併補齊。停用／status／簽章撤銷維持可用，Preview 全面外部封鎖不變。正式套用與停止條件同步 [審查環境方案](messenger-review-environment-plan.md#發布前保護與正式套用範圍本次候選尚未正式套用)。暖暖一則真實驗收仍需無中斷移轉路徑，本次未實作／未外發，不能宣稱正式整合完成。新版聚焦 33 檔 194 項及 TypeScript／ESLint 待最終核對；原生 PG 由同 SHA 必需 CI 執行，本機沒有 PostgreSQL server，不以 PGlite 冒充原生。
+
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
 ## 2026-12-09：按 LINE 訊息 ID 取得引用原文

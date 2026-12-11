@@ -4,13 +4,18 @@
     "relatedFiles": 33,
     "relatedPassed": 175,
     "failed": 0,
-    "nativePassed": 40,
+    "nativePassed": 41,
     "nativeFailed": 0,
     "typecheck": "PASS",
     "eslint": "PASS; existing messenger-config _token warning unchanged",
     "schemaValidation": "PASS",
-    "nativeFinalCandidate": "PENDING CI native 41-case managed-Page recheck",
-    "previewGuardAndSqlPassed": 122
+    "nativeFinalCandidate": "PASS; final-head native rerun 41/41, zero skips, 13 hashes identical",
+    "previewGuardAndSqlPassed": 122,
+    "requiredCi": "PASS",
+    "fullVitestPassed": 18865,
+    "fullVitestExistingSkipped": 699,
+    "fullVitestUnhandledErrors": 0,
+    "fixtureRegressionPassed": 10
   },
   "nativeEvidence": "meta-lifecycle-native-summary.json",
   "database": {
@@ -48,7 +53,7 @@
     "Legacy environment credentials have no ASID provenance; reconnect before public rollout.",
     "Page-scoped customer data cannot be inferred from a Login app-scoped ID; existing deletion instruction applies.",
     "Pseudonymous barriers and minimal routing keys retained to prevent replay; privacy/retention review required.",
-    "Earlier PostgreSQL snapshot predates pending reservation and permanent Page-only barrier; final CI native hashes must match."
+    "Final head native rerun passes with identical 13 runtime/migration hashes. Earlier committed pre-reservation summary remains historical."
   ],
   "hashes": {
     "src/lib/meta-signed-request.ts": "5a5bb0b46ad9d58fc3f2409fbe4fc0240d882265ec90649cb6a08fd007e82011",
@@ -63,5 +68,44 @@
     "src/server/services/store-channel-onboarding.ts": "0e6f2443bff60461d56af463db671c7f36049e7e7c2ae2cf2e3419c8a88e18fc",
     "src/__tests__/messenger-onboarding-integration.test.ts": "f8e9e1cc799b6c32431560ef5f2a21821e2e169baff0300dc37367e565532e16",
     "prisma/migrations/20261211163000_messenger_managed_page_barrier/migration.sql": "a0324305dd08a70897fd7c2cc2a1d7a5eb45e02c62dccac84647cb95a98a01a0"
-  }
+  },
+  "sourceCommit": "35cfe5d784fae2f5752b859dc37a54bcc5941844",
+  "sourceTree": "f48055b30266f1af530dd13d9de98480b531bed2",
+  "runtimePreviewCommit": "3beebf8999d1067e6ac240ee6551faecd0a005d4",
+  "runtimeUnchangedByLatestFixtureCommit": true,
+  "ciUrl": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48746411145",
+  "nativeFinalJob": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48746411145/job/149851030498",
+  "preview": {
+    "deployment": "dpl_CvaScdnSLeKMZM1W4arVv8JSeEWG",
+    "state": "READY",
+    "url": "https://steamfoot-booking-e1qz3569l-rock7652-2111s-projects.vercel.app",
+    "reuse": "latest commit changes unit fixture/evidence only; redundant auto-build canceled",
+    "statusLookup": "unknown code 404; no-store/no-referrer/noindex; no auth redirect",
+    "callbackGet": "405 at expected routes; genuine signed Meta POST unverified"
+  },
+  "platformAdmin": "Observed current Cloud Browser at Meta platform-admin sign-in page; present App Review state remains unverified. No sign-in or Meta configuration write attempted.",
+  "latestReleaseProtectionCandidate": {
+    "status": "local candidate; remote CI/native/Preview pending",
+    "isolatedSqlPassed": 59,
+    "relatedFiles": 33,
+    "relatedPassed": 194,
+    "native": "not run locally; no PostgreSQL server installed; required CI pending",
+    "productionReadOnly": {
+      "newTablesPresent": false,
+      "warmStoreId": "e182e256-98ca-4c78-970b-d4b118066c51",
+      "slug": "zhubei"
+    },
+    "controls": [
+      "default-off release; review store and actor exact allowlists",
+      "UI/API/callback before exchange; direct connect guarded",
+      "legacy live Page blocked before selection consumption or routing writes",
+      "read current App subscriptions; skip existing requirements or preserve union",
+      "disable/status/signed revocation remain available",
+      "Preview external block unchanged"
+    ],
+    "productionWrites": false,
+    "realSends": false,
+    "warmCutover": "BLOCKED: non-disruptive legacy migration path not implemented"
+  },
+  "historicalEvidenceNotice": "Top-level sourceCommit, tests, hashes, native and Preview describe pre-protection 35cfe5/runtime 3beebf8, not new candidate."
 }
