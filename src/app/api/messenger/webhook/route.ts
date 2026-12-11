@@ -112,10 +112,11 @@ async function handleMessagingEvent(
     webhookEventId: messageId,
     occurredAt: new Date(event.timestamp || Date.now()),
     text,
+    deferToAi: async () => Boolean(ai),
   });
 
   if (!result.handled) {
-    if (ai) await ai.answer();
+    if (ai) await ai.answer(result.pendingQuestion);
     return;
   }
   if (result.messages.length === 0) return;

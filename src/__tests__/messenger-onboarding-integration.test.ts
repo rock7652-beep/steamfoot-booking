@@ -149,7 +149,9 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
   it('keeps existing flow replies and invokes shared AI only for an unhandled text', async () => {
     configureLegacyPage(); vi.stubEnv('STORE_AI_MESSENGER_STORE_IDS', 'a');
     const answer = vi.fn(async () => 'REPLIED'); state.aiPrepare.mockResolvedValue({ held: false, answer });
-    await incoming('ordinary question'); expect(answer).toHaveBeenCalledTimes(1);
+    state.runtime.mockResolvedValueOnce({ handled: false, messages: [], pendingQuestion: '選擇服務' });
+    await incoming('ordinary question'); expect(answer).toHaveBeenCalledWith('選擇服務');
+    expect(await state.runtime.mock.calls[0][0].deferToAi()).toBe(true);
     state.runtime.mockResolvedValueOnce({ handled: true, messages: [{ type: 'text', text: 'existing flow' }] });
     await incoming('flow button'); expect(answer).toHaveBeenCalledTimes(1); expect(calls('/messages')).toHaveLength(1);
   });

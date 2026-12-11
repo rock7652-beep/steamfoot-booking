@@ -9,6 +9,7 @@ import { sendMessengerMessages } from '@/lib/messenger';
 import type { BrandAiEnv } from './brand-ai-provider';
 import { storeAiServingGate, storeAiChannelDailyLimit } from './store-ai-serving';
 import { readStoreAiModule } from './store-ai-module';
+import { pendingQuestionSources } from "./store-ai-line-guidance";
 import { aiOperatingPolicy } from './ai-operating-policy';
 import { runStoreAiTrial, StoreAiTrialError, type TrialTurn } from './store-ai-trial';
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHumanSupportFromStoreAi } from './human-support-handoff';
@@ -29,7 +30,7 @@ export function storeAiMessengerScopeKey(secret: string, storeId: string, pageId
 }
 
 /** Text-only adapter over the existing AI engine. Off unless this exact store has an explicit server rollout. */
-export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | { held: boolean; answer: () => Promise<Outcome> }> {
+export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | { held: boolean; answer: (pendingQuestion?: string) => Promise<Outcome> }> {
   const { env = process.env, database = prisma } = input;
   if (!(env.STORE_AI_MESSENGER_STORE_IDS ?? '').split(',').map(s => s.trim()).includes(input.storeId) || !input.storeId) return null;
   const fresh = () => Number.isFinite(input.occurredAt.getTime()) && input.occurredAt.getTime() <= Date.now() + 60_000
@@ -76,13 +77,14 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
       return ownHandoff !== null ? JSON.stringify(current) === ownHandoff
         : JSON.stringify(current) === JSON.stringify(initialCases) && !heldBy(current);
     };
-    const answer = async (): Promise<Outcome> => {
+    const answer = async (pendingQuestion?: string): Promise<Outcome> => {
       if (held) return 'HUMAN_HANDOFF';
       let answering = false, replying = false;
       try {
         let result;
         try {
           result = await runStoreAiTrial({ storeId: input.storeId, module: aiModule, actorUserId: 'messenger-customer',
+            contextSources: pendingQuestionSources(pendingQuestion, 'Messenger'),
             channel: 'MSGR', webhookEventId: `msgr-${eventId}`, message: text, recent: state.recent,
             env, database, transport: input.transport, dailyLimit: storeAiChannelDailyLimit(env),
             customerLimit: { key, ...aiOperatingPolicy(env).customerHourly },

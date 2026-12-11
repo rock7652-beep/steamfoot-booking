@@ -258,6 +258,9 @@ describe("AI butler manager notice", () => {
   });
 
   it("a customer need: category, who (non-member marked), what, recorded only, next step, where to look", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T04:00:00Z"));
+    try {
     const { buildStoreManagerNotificationMessage } = await import("@/server/services/store-manager-line-notifications");
     const [guest] = buildStoreManagerNotificationMessage({ type: "CUSTOMER_REQUEST", eventKey: "customer-request:r1", storeId: "s", storeSlug: "zhubei",
       requestId: "r1", customerName: "謝小姐", categoryLabel: "活動報名", summary: "12/13 週年慶想參加", preferredDate: "2026-12-13", people: 2, updated: false });
@@ -268,6 +271,7 @@ describe("AI butler manager notice", () => {
       requestId: "r2", customerId: "c1", customerName: "王小明", categoryLabel: "特殊需求", summary: "想指定女性技師", updated: true });
     expect(member.text.split("\n")).toEqual(["顧客需求更新｜特殊需求", "", "顧客：王小明", "需求：想指定女性技師",
       "AI 已記錄需求，未承諾任何結果", "下一步：請與顧客聯繫確認", "", "查看顧客：https://www.steamfoot.com/s/zhubei/admin/dashboard/customers/c1"]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("a member's login confirmation is its own notice, never an AI-recorded customer need", async () => {

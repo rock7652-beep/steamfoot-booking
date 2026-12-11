@@ -128,6 +128,14 @@ describe('Messenger adapter uses the shared AI without LINE identities', () => {
     m.db.storeAiConversation.findUnique.mockResolvedValue({ ...stored, revision: 0 });
     expect((await prepareStoreAiMessengerTurn({ ...input(), messageId: 'next' }))!.held).toBe(false);
   });
+  it('answers a free-form question during an existing guidance flow with channel-correct context', async () => {
+    const turn = await prepareStoreAiMessengerTurn(input());
+    expect(await turn!.answer('請選擇想了解的服務')).toBe('REPLIED');
+    const sources = m.run.mock.calls[0][0].contextSources;
+    expect(sources[0]).toMatchObject({ id: 'messenger-pending-question', title: '門市引導流程尚未回答的問題' });
+    expect(sources[0].text).toContain('門市 Messenger 引導流程');
+    expect(sources[0].text).not.toContain('LINE 引導流程');
+  });
   it('fails closed on an ownership read error', async () => {
     m.db.digitalButlerLead.findMany.mockRejectedValue(Error('db')); const turn = await prepareStoreAiMessengerTurn(input());
     expect(turn!.held).toBe(true); expect(m.run).not.toHaveBeenCalled();

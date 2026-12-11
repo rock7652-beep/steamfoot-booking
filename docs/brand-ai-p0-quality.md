@@ -4,9 +4,9 @@
 
 從main a1254b4983dc41f627f32f5662f637dd95bad5e2建立獨立worktree messenger-ai-runtime／分支fix/messenger-ai-runtime，未重用或覆寫他人PR（查無其他open Messenger PR）。沿用runStoreAiTrial共用模型／知識／費控／工具／結果驗證，並抽出原LINE服務時間／HQ／AI開關gate；LINE獨立停發保留。Messenger PSID以App secret＋provider domain＋store＋Page做HMAC，絕不當LINE會員；首版僅一般客服、既有真人客服待辦，不提供私人會員查詢／異動。短期記憶與事件claim分離，MSGR寫入既有varchar(8)欄位，不增加schema／migration。真人持有時連固定流程亦停止；派送前對比同一provider／Page客服紀錄，包含模型執行間接手又關閉的情況。尚未處理Meta原生Inbox手動回覆的自動偵測，不宣稱可見該人工訊息。
 
-HTTP邊界重查store／revision／legacy來源；新onDispatch通知在真正HTTP啟動後才釋放ownership交易，tx存活期間完成授權讀取；不占用pool=1連線等待Meta回應。測試碼／既有流程優先，只有未處理文字走AI；舊路由在server rollout預設空時不載入AI。啟用需精確STORE_AI_MESSENGER_STORE_IDS且既有AI資格／設定均通過，本輪未設定正式rollout、未更動正式env或資料、未發送Meta／LINE或呼叫付費模型。
+HTTP邊界重查store／revision／legacy來源；新onDispatch通知在真正HTTP啟動後才釋放ownership交易，tx存活期間完成授權讀取；不占用pool=1連線等待Meta回應。測試碼／既有流程選項優先；沿用既有deferToAi，格式外的一般問題連同尚待回答的引導問題交給共用AI，其他未處理文字亦走AI；舊路由在server rollout預設空時不載入AI。啟用需精確STORE_AI_MESSENGER_STORE_IDS且既有AI資格／設定均通過，本輪未設定正式rollout、未更動正式env或資料、未發送Meta／LINE或呼叫付費模型。
 
-最新本機9檔300 PASS、1檔116原生PG選用略過，包含新adapter27項及SQL/API108項；抽取gate後既有LINE webhook與共用core單元回歸通過。新增兩項native共用ledger／pool=1及provider人工持有案例，尚待同來源CI，不把略過當PASS。另補Messenger schema／共用instructions增量<=64 bytes的容量檢查。完整本機Typecheck與變更檔ESLint通過（首次fixture Adapter→Prisma reader的型別註記不相容已修正，重新完整檢查PASS），原生PG、完整CI、審查與hosted／真實模型／Messenger端對端尚未完成；不宣稱正式AI客服上線。
+上一輪本機9檔300 PASS、1檔116原生PG選用略過，包含新adapter27項（後續補引導流程中途一般問答的新案例後，最終聚焦5檔266 PASS，adapter現28項；Typecheck／ESLint重新通過）及SQL/API108項；抽取gate後既有LINE webhook與共用core單元回歸通過。新增兩項native共用ledger／pool=1及provider人工持有案例，尚待同來源CI，不把略過當PASS。另補Messenger schema／共用instructions增量<=64 bytes的容量檢查。完整本機Typecheck與變更檔ESLint通過（首次fixture Adapter→Prisma reader的型別註記不相容已修正，重新完整檢查PASS），初輪CI Targeted發現既有store-manager-line-notifications日期fixture會在台灣12/12午夜使12/13顯示「明日」，已固定該測試時鐘，不改業務行為；重測中。最新修正本機11檔320 PASS、ESLint PASS。PR #1759初輪c95f392的Typecheck與store-ai-work-postgres PASS（原生新AI案例與Messenger108項）；後續引導context與日期fixture變更須由最新head重新完成CI，不挪用初輪作最終驗收。原生PG、完整CI、審查與hosted／真實模型／Messenger端對端尚未完成；不宣稱正式AI客服上線。
 
 本分支Vercel自動部署明確false，保留main=false，避免未核准的Preview／正式建置；沒有新增付費瀏覽器或模型測試。現有overview只補MSGR的Messenger標示，表格骨架與字級未變；依Framework第40節的實際RWD預覽尚未執行，不宣稱完成UI驗收。下一步由助理完成同來源必要CI／原生與審查後整理限定發布候選，不能沿用PR1758測試數字冒充新AI接入驗收。
 
