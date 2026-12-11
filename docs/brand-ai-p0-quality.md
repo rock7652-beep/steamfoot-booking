@@ -60,7 +60,20 @@
 - 有效簽章且完全匹配機器測試碼的來訊最多嘗試一則 RESPONSE，用新 OAuth Page token 回給該事件 sender。每次 transport 前重查 proof、expiry、grant、release、HQ 與唯一門市舊連線。取消／過期／重送／錯店／假簽章不得取得驗證；網路結果不明不重送，測試碼不進 AI。這不是自然語言意圖判斷。
 - 點「套用已驗證授權」才重查 Page identity／既有完整 fields 摘要，並用一個 pool=1 transaction 消耗 proof、寫 managed barrier 與 enabled+verified 新連線。併發只有一個成功；寫入衝突整筆回滾，沒有先停用的中間狀態。已開始的普通舊路由回覆在切換後可完成；後續撤銷／停用仍擋舊 token 回退。
 - 介面沿用同一 Settings row，補「驗證現有粉專授權／確認驗證結果／套用／取消」；重新整理能讀回 pending proof，code 不重顯，遺失可取消重授權，不索取 FB 帳密。HQ 三態與原門市寫權限維持，Preview 外發全封鎖。
-- 本機 33 檔 219 項通過、ESLint 通過；完整 tsc 受本機記憶體限制（6GB 被終止、4GB heap OOM），不冒充型別通過，改以同 SHA Required CI 的完整 Typecheck 判定。原生必需門檻 81 項，最終驗收與版本將同步原 PR description；真實 Meta／暖暖正式收發／實機尚未完成，不能稱零風險或正式可用。
+- 本機 33 檔 219 項通過、ESLint 通過；完整 tsc 受本機記憶體限制（6GB 被終止、4GB heap OOM），不冒充型別通過，改以同 SHA Required CI 的完整 Typecheck 判定。原生必需門檻 81 項，最終 head `86078365799dce9be0ba8f4c886344f1a1f354c0`（tree e94bd61ddda29db886933af5297e610a15cf3fb2）Required CI and QA PASS，全量18,909 passed／699原有 opt-in skips。原生 PostgreSQL18.7／Prisma6.19.2／pool=1：81/81、zero skips、17個 hash全同；實際元件／CSS＋合成 API 的 Chromium23案例（七尺寸×三狀態＝21版面）通過，5個UI hash全同，44px控制／長名稱／code換行／取消套用／跨尺寸狀態保留均通過，無外部請求。最終 QA-only commit 不改runtime，沿用 `0fb3e39374f5178a474ab716f139bda426b47512` 的 READY Preview dpl_2Sy3nDDeQUM2PNfpZ9Zc3oFWzoot；多餘 QA auto-build 在QUEUED取消。普通STAFF正常登入實際設定頁、OFF及空清單PASS，1128×851無頁面溢出；帳號／門市回收、密碼清除、舊session回登入、連線／待選0。最終證據與來源hash已同步原PR description；此收尾文件不重建產品。正式唯讀重查仍 main287ead0／dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj READY、五表不存在、暖暖ACTIVE、AI資格ENABLED，沒有正式變更。真實 Meta／暖暖正式收發／實機尚未完成，不能稱零風險或正式可用。下一步等明確核准合併預備PR，再回報main SHA及正式schema／部署候選。
+
+- 使用者明確允許合併預備版後，#1755 已於台灣 2026-12-11 19:57 合併 main `89802225812e9e4deff4e5209ff129a49253eae7`，以 expected head 86078365799dce9be0ba8f4c886344f1a1f354c0 鎖定版本。合併前所有必需 CI 已通過。沒有正式 SQL、部署、Meta 設定、連線切換或外發；唯讀核對正式仍 dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj／main287ead0 READY。main 自動部署仍 false。下一階段明確候選為此 main SHA、指定三項增量 migration（五張 private/RLS 表）先置驗證、release=off 的一次預備版正式部署；精確範圍、停止條件與費用限制已同步原 PR description，尚待核准。
+
+- 使用者明確核准預備版正式發布後，已對 qijlnhtpbintanzpxkvf 依核對過的合併來源，套用三項指定增量 migration，五表建立成功／RLS全啟用／anon與authenticated公開存取撤銷／postgres owner可讀寫／五表0筆。PRODUCTION_MIGRATION_TARGET 不能由截斷清單推斷不存在；本機Chrome搜尋實際Production項並Reveal該非密鑰config，確認值為空白後恢復隱藏，沒有改此旗標。正式MESSENGER_ONBOARDING_RELEASE已明設off，ID3SjboNyrZ3h1rtwa重新讀回確認。建立一次Production建置 dpl_E3Utp1isnGYSpxbF3QfWPoqz3bPL，來源89802225812e9e4deff4e5209ff129a49253eae7／main匹配，目前BUILDING；未進行真實Page授權、訂閱寫入、發送或暖暖cutover。下一步由助理驗建置／Promote／正式指向與讀取健康，若失敗保留現有正式runtime，不為本次改主分支自動部署或其他guard。
+
+## 2026-12-11：正式預備發布暫停與 Messenger 對話交易連線修正
+
+- 使用者已核准三項schema＋預備版8980222正式發布。schema已成功套用正式，五表private/RLS／postgres可讀寫／五表0筆，release=off，production migration target實際UI確認空白。
+- 最後核對發現 #1755 的授權guard可能在 DigitalButlerRuntime.withActiveConversation 持有 Prisma transaction 時另向外部prisma取連線，pool=1會等待自己。此前81項route測試替換了runtime，沒有證明這個互動安全。於Production尚BUILDING取消 dpl_E3Utp1isnGYSpxbF3QfWPoqz3bPL；正式www alias核對仍 dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj／舊287ead0。未切換／Promote、未寫Page連接／訂閱或發送。禁止重啟此未修正候選。
+- 最小修正：Runtime delivery callback提供同一Prisma transaction，webhook current-connection重查與每訊息authorization SQL用該reader；standalone／utility仍用原lazy reader，Preview停發仍先執行。沒有加連線數／timeout、沒有移除conversation鎖或撤銷屏障、沒有新schema／UI。
+- 加入真實runtime repository的conversation transaction，native opt-in使用真正generated Prisma／pool=1，測legacy與managed普通回覆、已取消conversation、transaction內disable與managed tombstone拒絕。嵌入式fixture只轉接ORM updateMany；native仍完整使用實際Prisma。檢查在conversation鎖內禁止外部client讀取；暫移除reader傳遞的red實驗兩案失敗，還原後綠。新native必要門檻86且zero skips，hash加runtime來源共18。
+- 局部38檔267 passed／7既有PG opt-in skips，ESLint待最後核對；本機完整typecheck已知記憶體受限，以同來源CI Typecheck判定，不能沿用舊版PASS。沿用已授權feat/messenger-store-onboarding隔離分支另建修正草稿PR，main不直接改；新版Preview只測試庫／外發封鎖，無新增付費專案，必要建置依用量計費。
+- 下一步由助理完成新PR全CI／native證據與Preview，發布來源變更後再提出具體合併／發布候選。原授權版本8980222不可直接部署；原正式服務仍保留。
 
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 

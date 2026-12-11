@@ -1,6 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
-import { canDeliverMessengerPage } from '@/lib/messenger-delivery-authorization';
+import { canDeliverMessengerPage, type MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { ZHUBEI_EXPERIENCE_BOOKING_URL } from "@/lib/booking-links";
 import type { DigitalButlerOutboundMessageIntent } from "@/server/services/digital-butler-channel";
 
@@ -141,13 +141,14 @@ export async function sendMessengerMessages(input: {
   recipientId: string;
   messages: MessengerMessage[];
   connectionTestRevision?: string;
+  authorizationReader?: MessengerAuthorizationReader;
   legacyMigrationTest?: { id: string; revision: string };
 }): Promise<{ success: boolean; error?: string }> {
   if (isPreviewExternalIntegrationBlocked()) {
     return { success: false, error: "Preview outbound Messenger delivery is blocked" };
   }
   for (const message of input.messages) {
-    if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision, input.legacyMigrationTest))) return { success: false, error: 'Messenger authorization is inactive' };
+    if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision, input.legacyMigrationTest, input.authorizationReader))) return { success: false, error: 'Messenger authorization is inactive' };
     const response = await fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {

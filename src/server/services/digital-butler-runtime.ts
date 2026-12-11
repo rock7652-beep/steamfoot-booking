@@ -176,7 +176,7 @@ type RuntimeRepository = {
   deliverReplyIfActive(
     storeId: string,
     conversationId: string,
-    deliver: () => Promise<void>,
+    deliver: (tx?: Prisma.TransactionClient) => Promise<void>,
   ): Promise<boolean>;
 };
 
@@ -733,10 +733,10 @@ class PrismaDigitalButlerRuntimeRepository implements RuntimeRepository {
   async deliverReplyIfActive(
     storeId: string,
     conversationId: string,
-    deliver: () => Promise<void>,
+    deliver: (tx?: Prisma.TransactionClient) => Promise<void>,
   ) {
-    return this.withActiveConversation(storeId, conversationId, async () => {
-      await deliver();
+    return this.withActiveConversation(storeId, conversationId, async (tx) => {
+      await deliver(tx);
     });
   }
 
@@ -1021,7 +1021,7 @@ export class DigitalButlerRuntime {
   async deliverReplyIfActive(
     storeId: string,
     conversationId: string,
-    deliver: () => Promise<void>,
+    deliver: (tx?: Prisma.TransactionClient) => Promise<void>,
   ): Promise<boolean> {
     return this.repository.deliverReplyIfActive(storeId, conversationId, deliver);
   }

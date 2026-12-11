@@ -1,4 +1,5 @@
 import 'server-only';
+import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { z } from 'zod';
 import { sealChannelValue, openChannelValue, connectionToken, type ChannelConnection, type Envelope } from '@/lib/store-channel-credentials';
 export { sealChannelValue, connectionToken, type ChannelConnection } from '@/lib/store-channel-credentials';
@@ -42,8 +43,8 @@ export async function messengerGraph<T>(path: string, token: string, init?: Requ
   if (!response.ok || data.error) throw Error('Meta 授權或連線失敗，請重新授權後再試');
   return data as T;
 }
-export async function readChannelConnection(storeId: string) {
-  const rows = await prisma.$queryRaw<ChannelConnection[]>`SELECT * FROM "StoreChannelConnection" WHERE "storeId"=${storeId} AND "provider"='MESSENGER'`;
+export async function readChannelConnection(storeId: string, reader: MessengerAuthorizationReader = prisma) {
+  const rows = await reader.$queryRaw<ChannelConnection[]>`SELECT * FROM "StoreChannelConnection" WHERE "storeId"=${storeId} AND "provider"='MESSENGER'`;
   return rows[0] ?? null;
 }
 export function channelStatus(row: ChannelConnection | null) {

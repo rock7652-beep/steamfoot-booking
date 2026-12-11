@@ -7,14 +7,14 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // Actual SQL uses disposable PGlite by default, or an opt-in owned native PostgreSQL
 // socket with a real Prisma client and connection_limit=1. Only identity,
 // cookie transport, audit sink and the external Meta HTTP boundary are simulated.
-const state = vi.hoisted(() => ({ adapter: null as Adapter | null, actor: 'owner-a', store: 'a', entitled: true, writable: true, cookie: '', audit: vi.fn(), runtime: vi.fn() }));
-vi.mock('@/lib/db', () => ({ prisma: new Proxy({}, { get: (_, key) => state.adapter![key as keyof Adapter] }) }));
+const state = vi.hoisted(() => ({ adapter: null as Adapter | null, guardHeld: false, outerGuardReads: 0, actor: 'owner-a', store: 'a', entitled: true, writable: true, cookie: '', audit: vi.fn(), runtime: vi.fn(), replyGuard: vi.fn() }));
+vi.mock('@/lib/db', () => ({ prisma: new Proxy({}, { get: (_, key) => key === '$queryRaw' ? (strings: TemplateStringsArray, ...values: unknown[]) => { if (state.guardHeld) { state.outerGuardReads++; throw Error('OUTER_POOL_READ_INSIDE_CONVERSATION_GUARD'); } return state.adapter!.$queryRaw(strings, ...values); } : state.adapter![key as keyof Adapter] }) }));
 vi.mock('@/lib/permissions', () => ({ requireWritablePermission: async () => { if (!state.writable) throw Error('DENIED'); return { id: state.actor, role: 'OWNER' }; } }));
 vi.mock('@/lib/store', () => ({ resolveWriteStoreId: async () => state.store }));
 vi.mock('@/lib/feature-gate', () => ({ requireStoreFeature: async () => { if (!state.entitled) throw Error('LOCKED'); } }));
 vi.mock('@/server/services/operation-audit', () => ({ recordOperationAudit: state.audit }));
 vi.mock('next/headers', () => ({ cookies: async () => ({ get: () => state.cookie ? { value: state.cookie } : undefined, set: (_: string, value: string) => { state.cookie = value; }, delete: () => { state.cookie = ''; } }) }));
-vi.mock('@/server/services/digital-butler-runtime', () => ({ DigitalButlerRuntime: class { handleText = state.runtime; } }));
+vi.mock('@/server/services/digital-butler-runtime', () => ({ DigitalButlerRuntime: class { handleText = state.runtime; deliverReplyIfActive = state.replyGuard; } }));
 vi.mock('@/server/services/trial-booking-chat-link', () => ({ createTrialBookingChatLink: vi.fn() }));
 import { POST } from '@/app/api/store-channels/messenger/route';
 import { GET as callback } from '@/app/api/store-channels/messenger/callback/route';
@@ -46,6 +46,7 @@ type Adapter = {
   $queryRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<unknown[]>;
   $executeRaw: (strings: TemplateStringsArray, ...values: unknown[]) => Promise<number>;
   $transaction: (fn: (tx: Adapter) => Promise<unknown>) => Promise<unknown>;
+  digitalButlerConversation: { updateMany: (input: { where: { id: string; storeId: string; status: { in: string[] } }; data: { updatedAt: Date } }) => Promise<{ count: number }> };
   store: {
     findUniqueOrThrow: (input: { where: { id: string } }) => Promise<unknown>;
     findMany: () => Promise<unknown[]>;
@@ -57,6 +58,10 @@ function adapter(client: Pick<PGlite, 'query'>): Adapter {
     $queryRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => (await sql(strings, values)).rows,
     $executeRaw: async (strings: TemplateStringsArray, ...values: unknown[]) => (await sql(strings, values)).affectedRows ?? 0,
     $transaction: async (fn: (tx: Adapter) => Promise<unknown>): Promise<unknown> => embedded!.transaction(tx => fn(adapter(tx))),
+    digitalButlerConversation: { updateMany: async ({ where, data }) => {
+      const rows = await client.query('UPDATE "DigitalButlerConversation" SET "updatedAt"=$1 WHERE id=$2 AND "storeId"=$3 AND status::text IN (SELECT jsonb_array_elements_text($4::jsonb)) RETURNING id', [data.updatedAt.toISOString(), where.id, where.storeId, JSON.stringify(where.status.in)]);
+      return { count: rows.rows.length };
+    } },
     store: {
       findUniqueOrThrow: async ({ where }: { where: { id: string } }) => { const row = (await client.query('SELECT slug FROM "Store" WHERE id=$1', [where.id])).rows[0]; if (!row) throw Error('NOT_FOUND'); return row; },
       findMany: async () => (await client.query(`SELECT id,slug FROM "Store" WHERE NOT "isDemo" AND "operatingStatus" IN ('ACTIVE','TRIAL')`)).rows,
@@ -82,7 +87,7 @@ function lifecycleRequest(deletion = false, issuedAt = Math.floor(Date.now() / 1
 }
 
 beforeAll(async () => {
-  await db.exec(`DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$; DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$; CREATE TYPE "StoreOperatingStatus" AS ENUM ('TRIAL','ACTIVE','PAUSED','INACTIVE'); CREATE TABLE "Store" (id TEXT PRIMARY KEY, slug TEXT NOT NULL, "isDemo" BOOLEAN DEFAULT false, "operatingStatus" "StoreOperatingStatus" DEFAULT 'ACTIVE'); INSERT INTO "Store" (id,slug) VALUES ('a','alpha'),('b','beta');`);
+  await db.exec(`DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$; DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$; CREATE TYPE "StoreOperatingStatus" AS ENUM ('TRIAL','ACTIVE','PAUSED','INACTIVE'); CREATE TABLE "Store" (id TEXT PRIMARY KEY, slug TEXT NOT NULL, "isDemo" BOOLEAN DEFAULT false, "operatingStatus" "StoreOperatingStatus" DEFAULT 'ACTIVE'); INSERT INTO "Store" (id,slug) VALUES ('a','alpha'),('b','beta'); CREATE TYPE "DigitalButlerConversationStatus" AS ENUM ('IDLE','IN_PROGRESS','WAITING_INPUT','COMPLETED','CANCELLED','EXPIRED'); CREATE TABLE "DigitalButlerConversation" (id TEXT PRIMARY KEY, "storeId" TEXT NOT NULL, status "DigitalButlerConversationStatus" NOT NULL, "updatedAt" TIMESTAMP(3) NOT NULL);`);
   await db.exec(readFileSync('prisma/migrations/20261211090000_store_channel_onboarding/migration.sql', 'utf8'));
   await db.exec(readFileSync('prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql', 'utf8'));
   await db.exec(readFileSync('prisma/migrations/20261211163000_messenger_managed_page_barrier/migration.sql', 'utf8'));
@@ -94,8 +99,8 @@ beforeAll(async () => {
   } else state.adapter = adapter(embedded!);
 });
 beforeEach(async () => {
-  await db.exec('TRUNCATE "StoreChannelConnection", "StoreChannelAuthorization", "MetaAuthorizationRevocation", "MetaDataDeletionReceipt", "MessengerManagedPage"');
-  state.actor = 'owner-a'; state.store = 'a'; state.writable = true; state.entitled = true; state.cookie = ''; vi.clearAllMocks();
+  await db.exec('TRUNCATE "DigitalButlerConversation", "StoreChannelConnection", "StoreChannelAuthorization", "MetaAuthorizationRevocation", "MetaDataDeletionReceipt", "MessengerManagedPage"');
+  state.replyGuard.mockReset(); state.guardHeld = false; state.outerGuardReads = 0; state.actor = 'owner-a'; state.store = 'a'; state.writable = true; state.entitled = true; state.cookie = ''; vi.clearAllMocks();
   for (const [key, value] of Object.entries({ MESSENGER_ONBOARDING_RELEASE: 'review', MESSENGER_ONBOARDING_REVIEW_STORE_IDS: 'a,b', MESSENGER_ONBOARDING_REVIEW_USER_IDS: 'owner-a,owner-b', MESSENGER_APP_ID: 'synthetic-app', MESSENGER_APP_SECRET: 'synthetic-app-secret', MESSENGER_LOGIN_CONFIG_ID: 'synthetic-config', MESSENGER_OAUTH_REDIRECT_URI: 'https://www.steamfoot.com/api/store-channels/messenger/callback', DIGITAL_BUTLER_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), VERCEL_ENV: 'development', PREVIEW_BLOCK_EXTERNAL_INTEGRATIONS: 'false' })) vi.stubEnv(key, value);
   meta = vi.fn(async (url: string | URL, init?: RequestInit) => {
     const path = new URL(String(url));
@@ -116,6 +121,47 @@ afterAll(async () => { if (native) await native.client.$disconnect(); await db.c
 
 describe('Messenger isolated SQL + route + signed webhook integration', () => {
 
+  it.each(['legacy', 'managed'])('sends a %s reply using the real conversation transaction and its single pooled connection', async binding => {
+    if (binding === 'managed') {
+      await connect(); await db.query(`UPDATE "StoreChannelConnection" SET enabled=true,"verifiedAt"=NOW()`);
+    } else configureLegacyPage();
+    await db.query(`INSERT INTO "DigitalButlerConversation" (id,"storeId",status,"updatedAt") VALUES ('guarded-conversation','a','IN_PROGRESS',NOW())`);
+    const { DigitalButlerRuntime: RealRuntime } = await vi.importActual<typeof import('@/server/services/digital-butler-runtime')>('@/server/services/digital-butler-runtime');
+    const runtime = new RealRuntime();
+    state.replyGuard.mockImplementation((storeId, conversationId, deliver) => runtime.deliverReplyIfActive(storeId, conversationId, async tx => { state.guardHeld = true; try { await deliver(tx); } finally { state.guardHeld = false; } }));
+    state.runtime.mockResolvedValue({ handled: true, messages: [{ type: 'text', text: 'guarded ordinary reply' }], replyGuard: { requiresActiveConversation: true, conversationId: 'guarded-conversation' } });
+    const before = calls('/messages').length;
+    await incoming('ordinary customer question');
+    expect(state.replyGuard).toHaveBeenCalledOnce(); expect(state.outerGuardReads).toBe(0); expect(calls('/messages')).toHaveLength(before + 1);
+  });
+  it('does not send when the real transaction finds the conversation already cancelled', async () => {
+    configureLegacyPage();
+    await db.query(`INSERT INTO "DigitalButlerConversation" (id,"storeId",status,"updatedAt") VALUES ('guarded-conversation','a','CANCELLED',NOW())`);
+    const { DigitalButlerRuntime: RealRuntime } = await vi.importActual<typeof import('@/server/services/digital-butler-runtime')>('@/server/services/digital-butler-runtime');
+    const runtime = new RealRuntime();
+    state.replyGuard.mockImplementation((storeId, conversationId, deliver) => runtime.deliverReplyIfActive(storeId, conversationId, async tx => { state.guardHeld = true; try { await deliver(tx); } finally { state.guardHeld = false; } }));
+    state.runtime.mockResolvedValue({ handled: true, messages: [{ type: 'text', text: 'must not send' }], replyGuard: { requiresActiveConversation: true, conversationId: 'guarded-conversation' } });
+    await incoming('ordinary customer question'); expect(state.replyGuard).toHaveBeenCalledOnce(); expect(calls('/messages')).toHaveLength(0);
+  });
+  it.each(['managed-disable', 'legacy-tombstone'])('keeps authorization denial effective inside the real transaction: %s', async kind => {
+    if (kind === 'managed-disable') { await connect(); await db.query(`UPDATE "StoreChannelConnection" SET enabled=true,"verifiedAt"=NOW()`); }
+    else configureLegacyPage();
+    await db.query(`INSERT INTO "DigitalButlerConversation" (id,"storeId",status,"updatedAt") VALUES ('guarded-conversation','a','IN_PROGRESS',NOW())`);
+    const { DigitalButlerRuntime: RealRuntime } = await vi.importActual<typeof import('@/server/services/digital-butler-runtime')>('@/server/services/digital-butler-runtime');
+    const runtime = new RealRuntime();
+    state.replyGuard.mockImplementation((storeId, conversationId, deliver) => runtime.deliverReplyIfActive(storeId, conversationId, async tx => {
+      if (!tx) throw Error('real transaction reader required');
+      state.guardHeld = true;
+      try {
+        if (kind === 'managed-disable') await tx.$executeRaw`UPDATE "StoreChannelConnection" SET enabled=false,revision='disabled-after-routing' WHERE "storeId"='a'`;
+        else await tx.$executeRaw`INSERT INTO "MessengerManagedPage" ("accountId") VALUES ('page-a')`;
+        await deliver(tx);
+      } finally { state.guardHeld = false; }
+    }));
+    state.runtime.mockResolvedValue({ handled: true, messages: [{ type: 'text', text: 'must not send' }], replyGuard: { requiresActiveConversation: true, conversationId: 'guarded-conversation' } });
+    await incoming('ordinary customer question');
+    expect(state.replyGuard).toHaveBeenCalledOnce(); expect(state.outerGuardReads).toBe(0); expect(calls('/messages')).toHaveLength(0);
+  });
   it('prepares a legacy proof without routing writes, subscription writes, plaintext secrets or expiry extension', async () => {
     await authorize(); configureLegacyPage();
     const before = (await db.query<{ expiresAt: Date }>('SELECT "expiresAt" FROM "StoreChannelAuthorization"')).rows[0].expiresAt;
