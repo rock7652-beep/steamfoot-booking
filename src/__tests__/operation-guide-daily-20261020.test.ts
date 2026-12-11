@@ -57,7 +57,7 @@ describe("2026-10-20 backend incremental inventory", () => {
     expect(state.scopedProductionAlignment.productionCommit).toBe("8d717d5dc45da6fbd4e2984afea48165140281b3");
     expect(state.currentAuditReuse.guideIds).toHaveLength(12);
     expect(state.backendInterfaceFollowups[0].status).toBe("not-connected-to-visible-entry");
-    expect(operationGuides).toHaveLength(239);
+    expect(operationGuides).toHaveLength(240);
     expect(guideCategories).toHaveLength(15);
   });
 });

@@ -1308,7 +1308,7 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "顧客與店長是不同收件對象；開啟前先核對。店長通知不提供卡片預覽，切換開關也不發 LINE；不要為測試通知建立真實預約或收款，實際結果以發送紀錄核對。",
   "success": "各分頁的設定符合預期。",
-  "keywords": "LINE 通知 開關 提醒 設定側邊面板 顧客提醒 店長通知 通知收件人 個別開關 工單待取件 發送紀錄 提醒類型 預約前 體驗後 方案使用 通知分類 設定提醒 收合 精簡列 Email 額度 Flex 需求下一步 期限內使用 健康隱私 營業日 待關懷人數 功能建議 每週關懷成果",
+  "keywords": "LINE 通知 開關 提醒 設定側邊面板 顧客提醒 店長通知 通知收件人 個別開關 工單待取件 發送紀錄 提醒類型 預約前 體驗後 方案使用 通知分類 設定提醒 收合 精簡列 Email 額度 Flex 需求下一步 期限內使用 健康隱私 營業日 待關懷人數 功能建議 每週關懷成果 AI自動關懷 即時儲存 回店關懷",
   "details": [
     planActivationGuideDetail,
     "舊版文字模板與手動測試工具由總部維護，門市後台不提供入口；既有規則與發送照常。進階區只顯示 LINE 連線與用量。美業「本店 LINE 通知」是顧客、店長與技師通知的共用開關，說明直接寫在該列。",
@@ -1318,7 +1318,8 @@ export const additionalGuides: OperationGuide[] = [
     "店長通知列不提供卡片預覽；實際 LINE 排版、門市及按鈕目的地須在 LINE 核對，送達以發送紀錄為準。",
     "店長通知的進階區另有 LINE 額度 Email 通知；它寄給本店啟用中老闆的登入信箱，與下方店長 LINE 綁定及個別提醒開關不同，操作見 F13。",
     "切換提醒分頁只讀該分頁需要的資料；畫面保留讀取回饋，關閉設定視窗會回原設定位置，不必等待整個後台重新載入。空白或讀取中不代表設定被刪除。",
-    "LINE 外發改依核准切換時間控管：時間未設定、格式無效或尚未到時仍停送；已恢復也只送符合時間及偏好的新事件，不補送舊佇列。LINE 入站身分處理另行核對，不能因沒有回覆就重複綁定；見 F14。"
+    "LINE 外發改依核准切換時間控管：時間未設定、格式無效或尚未到時仍停送；已恢復也只送符合時間及偏好的新事件，不補送舊佇列。LINE 入站身分處理另行核對，不能因沒有回覆就重複綁定；見 F14。",
+    "蒸足提醒管理新增「AI自動關懷」單一即時儲存開關，目前只處理回店關懷；須LINE通知與顧客經營同時開通及可寫設定權限，不因名稱有AI就要求另開AI資格。開關以伺服器確認後顯示，失敗保留原狀態，不必另按整頁儲存；詳見CARE01。"
   ],
   "modules": [
     "steamfoot"
@@ -1336,7 +1337,9 @@ export const additionalGuides: OperationGuide[] = [
     "src/app/(dashboard)/dashboard/reminders/reminder-panel-reader.tsx",
     "src/lib/line-delivery-pause.ts",
     "src/server/services/store-manager-report.ts",
-    "src/server/services/store-manager-report-guides.ts"
+    "src/server/services/store-manager-report-guides.ts",
+    "src/app/(dashboard)/dashboard/reminders/return-care-card.tsx",
+    "src/server/actions/care-automation.ts"
   ],
   "verification": "source-reviewed",
   "kind": "howto",
@@ -1390,7 +1393,7 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "沒有紀錄與發送失敗不是同一件事；不要直接重複發送。發送紀錄顯示成功，不代表本人已在 LINE 看見或點過連結。",
   "success": "",
-  "keywords": "收不到 漏發 失敗 紀錄 體驗預約 通知尚未完成 LINE 額度 Email 80% 95% 用完 每日失敗摘要 共用LINE 分店LINE 通知已連結 店長 Flex 文字 重試 保存卡片 收件人偏好 登入前持續有效 撤銷登入授權 會員登入待確認 確認通知連結 允許重新登入 LINE 通知設定完成 簡短回覆 Provider切換 自動銜接 會員登入待核對 不重複通知 主批 備援 重複發送 批次失敗 排程健康 體驗完成標記 唯讀診斷 不補發 發送未知",
+  "keywords": "收不到 漏發 失敗 紀錄 體驗預約 通知尚未完成 LINE 額度 Email 80% 95% 用完 每日失敗摘要 共用LINE 分店LINE 通知已連結 店長 Flex 文字 重試 保存卡片 收件人偏好 登入前持續有效 撤銷登入授權 會員登入待確認 確認通知連結 允許重新登入 LINE 通知設定完成 簡短回覆 Provider切換 自動銜接 會員登入待核對 不重複通知 主批 備援 重複發送 批次失敗 排程健康 體驗完成標記 唯讀診斷 不補發 發送未知 自動關懷 今日已送 停收 不重送",
   "details": [
     "店長自動通知沿既有店務事件使用 Flex 卡片；系統重試沿用該次已保存的卡片內容。舊紀錄若沒有保存卡片，仍以原文字重試，所以舊通知顯示文字不一定是異常。",
     "上述卡片範圍是當日新預約、新體驗預約、VIP 續購需求、LINE 自動回覆新名單、真人客服要求與催辦、待確認付款、服務未完成／出席待處理及每日待辦。週報、LINE 綁定回覆與顧客手動訊息不在此範圍；原觸發規則不因卡片樣式改變。",
@@ -1417,7 +1420,8 @@ export const additionalGuides: OperationGuide[] = [
     "切換至本店LINE Provider後，系統能證明是原已驗證會員時，會銜接原會員與權益，不要求重綁、人工核對或另建顧客；電話或可轉傳連結仍不單獨作身分證據。無法證明或有衝突才進「會員登入待核對」，與AI顧客需求分開、不計日報需求。重複申請沿同店同顧客提醒更新，不重複通知；人員允許登入或會員完成登入後自動結案，但若仍有其他未核對申請則保留。未核對申請與通知連結各沿原期限，不用反覆解除綁定。",
     "預約提醒的主批與備援共用同一次發送的防重紀錄；看到已被其他批次處理時，不要手動重送或另建預約測試。排程健康與個別訊息是否送達仍分開；課程門市整批失敗或備援仍執行時，不把排程已開始當恢復正常，交由支援核對批次與發送紀錄。原提醒時間與收件偏好不因防重修正而改變。",
     "體驗已收款並完成服務會沿原完成流程記錄體驗關懷起點；收款中、尚未完成或沒有完成標記不能推定已進排程。只對符合啟用時間與規則的新體驗處理，不回填／補發歷史。維運新增唯讀批次診斷，門市不用新增入口或手動重送；備援未合併的#1737不當現行能力。",
-    "看不到通知時分清尚未到時間、依規則略過、缺完成標記、發送失敗與結果未知；停收、已購買／預約或錯過時段不補發不等於故障。可保留門市、時間與錯誤供支援核對，不以測試收款或建立預約驗證。"
+    "看不到通知時分清尚未到時間、依規則略過、缺完成標記、發送失敗與結果未知；停收、已購買／預約或錯過時段不補發不等於故障。可保留門市、時間與錯誤供支援核對，不以測試收款或建立預約驗證。",
+    "AI自動關懷有獨立的原開關與發送條件；已送達才算今日已送。失敗或結果不明不自動重送，沒有紀錄先核對時段、資格、停收、預約、真人接手與近期其他通知，不建立正式預約或重複發訊測試；設定見CARE01。"
   ],
   "modules": [
     "steamfoot",
@@ -1449,7 +1453,8 @@ export const additionalGuides: OperationGuide[] = [
     "src/server/reminder-cron-health.ts",
     "src/server/trial-care-effectiveness.ts",
     "src/server/services/paid-booking-completion.ts",
-    "scripts/diagnose-reminder-run.mjs"
+    "scripts/diagnose-reminder-run.mjs",
+    "src/server/services/care-automation.ts"
   ],
   "verification": "source-reviewed",
   "kind": "troubleshooting",
@@ -1590,14 +1595,16 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "名單是經營參考，不代表已自動完成聯絡。",
   "success": "",
-  "keywords": "留存 久未到店 續約 回訪 生日祝福 體驗未轉換 下次追蹤 已安排 已預約 同頁預約 取消後未再預約 自動通知 已處理已安排 另符合 停收",
+  "keywords": "留存 久未到店 續約 回訪 生日祝福 體驗未轉換 下次追蹤 已安排 已預約 同頁預約 取消後未再預約 自動通知 已處理已安排 另符合 停收 好久不見 套票用完 到期未續 個人週期 AI自動關懷 需要你處理",
   "details": [
     "生日依年度、關懷原因分開記錄；舊的一般聯繫紀錄不會自動視為今年生日已處理。",
     "有未來預約時顯示已預約；取消後重新依條件與追蹤日期判斷，實際完成回店後原條件會重新計算。",
     "蒸足與課程使用各自的預約、方案與權限規則；記錄祝福本身不會發送 LINE。",
     "畫面分「待關懷」與「已處理／已安排」，同一顧客每個分頁只列一次，其他符合原因會標「另符合」。非生日的關懷結果需設定明天起的下次追蹤日期，到期再提醒；同列的非生日原因一併記錄，生日祝福仍獨立。儲存失敗保留輸入，取消不儲存。",
     "蒸足新增「取消後未再預約」：原預約日在最近60天、至少已過7天，最近取消後沒有其他有效預約；首次體驗且從未到店，或會員目前沒有有效剩餘方案才列入。仍有有效方案者沿原久未回店條件；取消來源只看紀錄，未記錄不猜原因，不因名單自動聯繫。",
-    "各列可查看近30天已發送的自動通知、顧客回應及停收類型，展開關懷可看完整通知摘要。已發送不等於已讀、已回覆或人工關懷完成，不改變原追蹤狀態。"
+    "各列可查看近30天已發送的自動通知、顧客回應及停收類型，展開關懷可看完整通知摘要。已發送不等於已讀、已回覆或人工關懷完成，不改變原追蹤狀態。",
+    "蒸足「好久不見」補列套票用完或到期未續的熟客：至少3個不同完成到店日，最近到店90天內；以最近到店前180天、最多8個間隔估平常週期，穩定者超過平常間隔2倍且限制14～30天才提醒，不足或不穩定維持30天。有效方案顧客仍沿原30天條件；未回店只表示可關懷，不判定已流失。",
+    "AI自動關懷目前只有蒸足回店關懷，設定見CARE01。顧客經營保留近14天已送出、顧客回覆中、已預約、需要你處理；追蹤中即使不再符合原分區仍可查看，需要你處理者即使已預約仍列待關懷。只有已送出不代表顧客未回覆或已讀，真人處理期間的顧客來訊也可算回覆線索。"
   ],
   "modules": [
     "steamfoot",
@@ -1612,7 +1619,10 @@ export const additionalGuides: OperationGuide[] = [
     "src/server/actions/customer-care-booking.ts",
     "src/server/queries/customer-care-cancelled.ts",
     "src/lib/customer-care-lifecycle.ts",
-    "src/app/(dashboard)/dashboard/growth/_components/care-row-actions.tsx"
+    "src/app/(dashboard)/dashboard/growth/_components/care-row-actions.tsx",
+    "src/lib/customer-return-cycle.ts",
+    "src/server/queries/customer-care.ts",
+    "src/lib/care-automation.ts"
   ],
   "verification": "source-reviewed",
   "kind": "howto",

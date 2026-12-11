@@ -17,6 +17,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const mockCustomerFindMany = vi.fn();
 const mockBookingGroupBy = vi.fn();
+const mockBookingFindMany = vi.fn();
 const mockFollowUpFindMany = vi.fn();
 const mockGetStoreFilter = vi.fn();
 const mockGetTrialFollowUpList = vi.fn();
@@ -41,6 +42,7 @@ vi.mock("@/lib/db", () => ({
     },
     booking: {
       groupBy: (...a: unknown[]) => mockBookingGroupBy(...a),
+      findMany: (...a: unknown[]) => mockBookingFindMany(...a),
       update: throwIfCalled("booking.update"),
       create: throwIfCalled("booking.create"),
     },
@@ -80,6 +82,9 @@ beforeEach(() => {
   mockGetStoreFilter.mockReturnValue({ storeId: STORE_A });
   mockGetTrialFollowUpList.mockResolvedValue([]);
   mockBookingGroupBy.mockResolvedValue([]);
+  mockBookingFindMany.mockResolvedValue([]);
+  // 預設：E4「曾有套票、目前無有效方案」母體為空（第二次 customer.findMany）
+  mockCustomerFindMany.mockResolvedValue([]);
   mockFollowUpFindMany.mockResolvedValue([]);
 });
 

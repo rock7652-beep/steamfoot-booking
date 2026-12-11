@@ -44,7 +44,7 @@ describe("2026-10-19 backend guide audit", () => {
     expect(s.backendInteractionPendingCount).toBe(93);
     expect(s.frontendInteractionPendingGuideIds).toEqual([]);
     expect(s.authenticatedAcceptance.guideIdsCleared).toEqual([]);
-    expect(operationGuides).toHaveLength(239);
+    expect(operationGuides).toHaveLength(240);
     expect(guideCategories).toHaveLength(15);
   });
 });

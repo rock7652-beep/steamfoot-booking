@@ -9,6 +9,7 @@ import { customerWelcomeTitle } from "@/lib/customer-welcome";
 import { resolveCentralMembershipsForUser } from "@/server/services/central-member-resolver";
 import { getCustomerLoginMethods } from "@/server/queries/customer-login-methods";
 import { LoginMethodsCard } from "./login-methods-card";
+import { CareMessageSwitch } from "@/components/care-message-switch";
 import { getConfiguredStoreLine, storeLineIdentityProvider } from "@/lib/store-line-config";
 import { redirect } from "next/navigation";
 import { resolveProfileSuccessDestination } from "@/lib/profile-success-destination";
@@ -123,6 +124,16 @@ export default async function ProfilePage({ searchParams }: PageProps) {
       }
     } catch (err) {
       console.error("[profile.page] resolve failed", err);
+    }
+  }
+
+  // E6 回店關懷同意：與 LINE「我的」共用同一個判斷（readMemberCareConsentView）。
+  let careConsent: { show: boolean; on: boolean } = { show: false, on: false };
+  if (customer && profileStoreCtx?.storeId) {
+    try {
+      careConsent = await import("@/server/services/care-automation").then((m) => m.readMemberCareConsentView(profileStoreCtx.storeId, customer!.id));
+    } catch (err) {
+      console.error("[profile.page] care consent read failed", err instanceof Error ? err.name : "UnknownError");
     }
   }
 
@@ -264,6 +275,10 @@ export default async function ProfilePage({ searchParams }: PageProps) {
             nextPath={nextPath}
           />
         </div>
+
+        {!showOnboardingBanner && careConsent.show && (
+          <CareMessageSwitch initialOn={careConsent.on} />
+        )}
 
         {!showOnboardingBanner && (
           <div className="rounded-2xl border border-earth-200 bg-white p-6 shadow-sm">

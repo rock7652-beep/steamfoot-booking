@@ -5,7 +5,7 @@ import { addTaiwanDuration, toLocalDateStr } from "@/lib/date-utils";
 import { providerNotificationLabel } from "@/lib/digital-butler-provider";
 import type { StoreManagerReport } from "./store-manager-report";
 import { dailyTodoLines } from "./daily-todo";
-import { BINDING_LINK, CARE_LINK, CARE_PENDING, REMINDER_LINK, REPORT_GUIDE_KINDS, reportGuideKindOf } from "@/lib/store-manager-report-guides";
+import { BINDING_LINK, CARE_AUTO, CARE_LINK, CARE_PENDING, REMINDER_LINK, REPORT_GUIDE_KINDS, reportGuideKindOf } from "@/lib/store-manager-report-guides";
 
 type StoreManagerNotificationEvent =
   | {
@@ -348,7 +348,7 @@ export function buildStoreManagerNotificationMessage(
       const hasTodo = todoAt >= 0 && reportLines.slice(todoAt + 1, todoEnd < 0 ? undefined : todoEnd)
         .some((line) => line.startsWith("・") || line.startsWith("其餘 ") || line.startsWith("顧客需求暫時無法取得"));
       // E3: 顧客關懷 lists who to contact (or a guide to its record button) → 顧客經營; a trial care guide → 提醒管理.
-      const careLink = reportLines.some((line) => line.startsWith(CARE_PENDING) || reportGuideKindOf(line) === "care-record");
+      const careLink = reportLines.some((line) => line.startsWith(CARE_PENDING) || line.startsWith(CARE_AUTO) || reportGuideKindOf(line) === "care-record");
       const reminderLink = reportLines.some((line) => reportGuideKindOf(line) === "trial-care");
       const bindingLink = reportLines.some((line) => reportGuideKindOf(line) === "line-unreachable");
       const links = [...(hasTodo ? [`查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`] : []),

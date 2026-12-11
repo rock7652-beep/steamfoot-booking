@@ -1,3 +1,4 @@
+import { dailyOperationGuides20261211 } from "./operation-guide-daily-20261211";
 import {dailyOperationGuides20261203} from "./operation-guide-daily-20261203";
 import {dailyOperationGuides20261202} from "./operation-guide-daily-20261202";
 import {dailyOperationGuides20261201} from "./operation-guide-daily-20261201";
@@ -146,6 +147,7 @@ const catalogGuides: OperationGuide[] = [
   ...dailyOperationGuides20261130,
   ...dailyOperationGuides20261201,
   ...dailyOperationGuides20261202,
+ ...dailyOperationGuides20261211,
  ...dailyOperationGuides20261203,
 ];
 

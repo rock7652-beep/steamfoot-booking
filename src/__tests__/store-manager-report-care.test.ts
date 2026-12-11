@@ -158,6 +158,30 @@ describe("日報顧客關懷", () => {
   });
 });
 
+describe("日報 AI 關懷（E6-AI）", () => {
+  const auto = { ...report, carePending: { pending: 0, notified: 0, reasons: [] }, guides: [], expiringPlans: { count: 0 } };
+  it("one line with yesterday's sends and the current status; a next step only when something needs the manager", () => {
+    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: { sentYesterday: 4, replied: 2, booked: 1, needsYou: 1 } }, view({ care: true }))))
+      .toEqual(["■ 顧客關懷", "AI 關懷｜昨日 4 位・近 14 天回覆 2・預約 1・需處理 1", "→ 至「顧客經營」查看標示「需要你處理」的顧客"]);
+    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: { sentYesterday: 0, replied: 0, booked: 0, needsYou: 0 } }, view({ care: true }))))
+      .toEqual(["■ 顧客關懷", "AI 關懷｜昨日 0 位・近 14 天回覆 0・預約 0・需處理 0"]);
+    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: null }, view({ care: true })))).toEqual(["■ 顧客關懷", "AI 關懷資料暫時無法取得"]);
+    // 未開啟、近 14 天也沒送出：不出現。
+    expect(formatStoreManagerReport(auto, view({ care: true, bookings: true })).some((l) => l.startsWith("AI 關懷"))).toBe(false);
+  });
+  it("links to 顧客經營, and is hidden with its link from someone who cannot see the store's customers", () => {
+    const r = { ...auto, careAuto: { sentYesterday: 1, replied: 0, booked: 0, needsYou: 1 } };
+    const body = buildStoreManagerNotificationMessage({ type: "STORE_MANAGER_REPORT", eventKey: "k", storeId: "s", storeSlug: "nuan", report: r },
+      formatStoreManagerReport(r, view({ care: true, bookings: true })))[0].text;
+    expect(body).toContain("前往顧客經營：");
+    const hidden = redactStoreManagerReport(body, view({ bookings: true }));
+    expect(hidden).not.toContain("AI 關懷");
+    expect(hidden).not.toContain("需要你處理");
+    expect(hidden).not.toContain("前往顧客經營");
+    expect(redactStoreManagerReport(body, view({ care: true, bookings: true }))).toContain("AI 關懷｜昨日 1 位");
+  });
+});
+
 describe("功能善用建議的情境（readReportGuides）", () => {
   const db = (o: { setting?: object | null; trials?: number; records?: number }) => ({
     trialCareSetting: { findUnique: vi.fn(async () => o.setting ?? null) },

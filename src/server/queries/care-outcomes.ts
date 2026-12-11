@@ -21,11 +21,13 @@ export async function getSteamfootCareOutcomes(storeId: string, range: { startDa
   const factFrom = parseTaiwanDateToDbDate(factFromDate);
   const factTo = new Date(Math.min(now.getTime(), touchTo.getTime() + (CARE_OUTCOME_DAYS + 1) * 86_400_000));
   const sent = { storeId, status: "SENT" as const, sentAt: { lte: factTo } };
-  const [merged, balance, expiry, trial, followUps, requests, balanceMissed, expiryMissed, trialMissed, bookings, companions, purchases] = await Promise.all([
+  const [merged, balance, expiry, trial, returnCare, followUps, requests, balanceMissed, expiryMissed, trialMissed, bookings, companions, purchases] = await Promise.all([
     database.customer.findMany({ where: { storeId, mergedIntoCustomerId: { not: null } }, select: { id: true, mergedIntoCustomerId: true } }),
     database.sessionBalanceNotification.findMany({ where: sent, select: { customerId: true, sentAt: true } }),
     database.messageLog.findMany({ where: { ...sent, id: { startsWith: "plan-expiry-" } }, select: { customerId: true, sentAt: true } }),
     database.trialCareLog.findMany({ where: sent, select: { customerId: true, sentAt: true } }),
+    // E6 回店關懷（人工確認送出也是系統送出的訊息，與人工聯絡分開統計）。
+    database.careAutomationLog.findMany({ where: sent, select: { customerId: true, sentAt: true } }),
     database.customerFollowUp.findMany({ where: { storeId, createdAt: { lte: factTo } }, select: { customerId: true, createdAt: true } }),
     // AI 服務承接：AI 數位管家記錄、且已對到本店顧客的需求（有紀錄為證才算）。
     database.storeCustomerRequest.findMany({ where: { storeId, customerId: { not: null }, createdAt: { lte: factTo } }, select: { customerId: true, createdAt: true } }),
@@ -55,7 +57,7 @@ export async function getSteamfootCareOutcomes(storeId: string, range: { startDa
   const touch = (source: CareTouch["source"]) => (row: { customerId: string | null; at: Date | null }): CareTouch[] =>
     row.customerId && row.at ? [{ customerId: canonical(row.customerId), at: row.at, source }] : [];
   const touches = [
-    ...[...balance, ...expiry, ...trial].flatMap((r) => touch("auto")({ customerId: r.customerId, at: r.sentAt })),
+    ...[...balance, ...expiry, ...trial, ...returnCare].flatMap((r) => touch("auto")({ customerId: r.customerId, at: r.sentAt })),
     ...followUps.flatMap((r) => touch("manual")({ customerId: r.customerId, at: r.createdAt })),
     ...requests.flatMap((r) => touch("ai")({ customerId: r.customerId, at: r.createdAt })),
   ];

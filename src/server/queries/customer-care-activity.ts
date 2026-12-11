@@ -5,6 +5,7 @@ import { coursePrisma } from "@/lib/course-db";
 
 import { CARE_NOTICE_DAYS, CARE_REASONS, careDisposition, type CareActivity, type CareNoticeState, type CareReason } from "@/lib/customer-care-lifecycle";
 import { TRIAL_CARE_LABELS } from "@/lib/trial-care";
+import { CARE_AUTOMATION_KIND_LABELS, isCareAutomationKind, stoppedCareKinds } from "@/lib/care-automation";
 import { beautyPlanPreferenceId, beautyPlanStopped } from "@/lib/beauty/reminders";
 import { bookingDateToday, formatTWTime, parseTaipeiDateTime, toLocalDateStr } from "@/lib/date-utils";
 import { AppError } from "@/lib/errors";
@@ -78,9 +79,12 @@ export async function getCareNotices(storeId: string, module: IndustryModuleId, 
   };
   const beautyKindPrefix = `beauty-care-kind:${encodeURIComponent(storeId)}:`;
   const sentWhere = { storeId, customerId: { in: ids }, status: "SENT" as const, sentAt: { gte: since } };
-  const [trialLogs, trialStops, messageLogs] = await Promise.all([
+  const [trialLogs, trialStops, careLogs, careStops, messageLogs] = await Promise.all([
     prisma.trialCareLog.findMany({ where: { ...sentWhere, status: "SENT" }, select: { customerId: true, stage: true, sentAt: true, ...(withText ? { body: true } : {}) } }),
     prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: ids }, stoppedAt: { not: null } }, select: { customerId: true } }),
+    // E6 回店關懷（各產業共用表，只讀本店）。
+    prisma.careAutomationLog.findMany({ where: { ...sentWhere, status: "SENT" }, select: { customerId: true, kind: true, sentAt: true, ...(withText ? { body: true } : {}) } }),
+    prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: ids }, careStoppedKinds: { isEmpty: false } }, select: { customerId: true, careStoppedKinds: true } }),
     prisma.messageLog.findMany({
       where: { ...sentWhere, OR: module === "beauty" ? [{ templateId: { startsWith: beautyKindPrefix } }]
         : module === "course" ? [{ courseCardId: { not: null } }]
@@ -91,6 +95,8 @@ export async function getCareNotices(storeId: string, module: IndustryModuleId, 
   // Trial care stages are stored zero-based, the same index as TRIAL_CARE_LABELS.
   for (const log of trialLogs) if (log.sentAt) entry(log.customerId).notices.push({ label: `體驗後關懷・${TRIAL_CARE_LABELS[log.stage] ?? `第 ${log.stage + 1} 則`}`, date: formatTWTime(log.sentAt), at: log.sentAt.toISOString(), reason: "trial", ...extra((log as { body?: string | null }).body, "體驗後關懷") });
   for (const stop of trialStops) entry(stop.customerId).stopped.push("體驗後關懷");
+  for (const log of careLogs) if (log.sentAt && isCareAutomationKind(log.kind)) entry(log.customerId).notices.push({ label: CARE_AUTOMATION_KIND_LABELS[log.kind], date: formatTWTime(log.sentAt), at: log.sentAt.toISOString(), reason: log.kind, ...extra((log as { body?: string | null }).body, CARE_AUTOMATION_KIND_LABELS[log.kind]) });
+  for (const stop of careStops) for (const kind of stoppedCareKinds(stop.careStoppedKinds)) entry(stop.customerId).stopped.push(CARE_AUTOMATION_KIND_LABELS[kind]);
   for (const log of messageLogs) {
     if (!log.sentAt) continue;
     let label: string | undefined;
