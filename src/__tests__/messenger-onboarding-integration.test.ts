@@ -207,7 +207,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     expect((await post({ storeId: 'a', action: 'disable', revision: enabled.revision })).status).toBe(200);
     configureLegacyPage();
     expect(await resolveMessengerOutboundPage('a', 'alpha')).toEqual({ ready: false, code: 'FAILED_AUTHORIZATION_INACTIVE' });
-    const original = meta.getMockImplementation()!;
+    const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
     meta.mockImplementation(async (url: string | URL, init?: RequestInit) => new URL(String(url)).pathname.endsWith('/me/accounts') ? Response.json({ data: [{ id: 'page-a', name: '重新授權粉專', access_token: 'renewed-managed-token', tasks: ['MESSAGING'] }] }) : original(url, init));
     await authorize(); expect((await post({ storeId: 'a', action: 'connect', pageId: 'page-a' })).status).toBe(200);
     const renewed = (await readChannelConnection('a'))!;
