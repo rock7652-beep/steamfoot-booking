@@ -1,0 +1,199 @@
+{
+  "candidateCommit": "8d1edfc5cc5125c0ad9651be8141d80596583982",
+  "deploymentId": "dpl_GE1nCJCrRMBBecjqGr6yL88d5T3B",
+  "deploymentUrl": "https://steamfoot-booking-cz3jzqwma-rock7652-2111s-projects.vercel.app",
+  "readyState": "READY",
+  "environment": "Preview; pinned steamfoot-preview database; synthetic ordinary OWNER/STAFF accounts",
+  "normalOwnerLogin": "PASS; login > settings > AI category > AI workspace",
+  "realBackendPagesEmpty": "PASS",
+  "realBackendTestCode": "PASS; persisted hash and expiry; enabled=false, verified=false",
+  "enableBeforeVerification": "PASS; button disabled",
+  "hqStates": {
+    "ENABLED": "PASS",
+    "LOCKED": "PASS; locked notice, no editable form",
+    "HIDDEN": "PASS; direct route 404; AI category absent"
+  },
+  "crossStoreRead": "PASS; store B URL denied to store A owner",
+  "lowPrivilegeStaff": "PASS; ordinary STAFF login succeeds; direct AI settings route 404; server permission check precedes feature presentation",
+  "viewportEvidence": [
+    [
+      {
+        "buttons": [
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "授權 Facebook 粉專",
+            "width": 160.2109375
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "選擇已授權粉專",
+            "width": 132
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "開始收發測試",
+            "width": 118
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "確認測試結果",
+            "width": 118
+          },
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "開啟 Messenger",
+            "width": 137.21875
+          }
+        ],
+        "codePresent": true,
+        "documentWidth": 1366,
+        "height": 900,
+        "rowOpen": true,
+        "rowWidth": 854,
+        "width": 1366
+      },
+      {
+        "buttons": [
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "授權 Facebook 粉專",
+            "width": 160.2109375
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "選擇已授權粉專",
+            "width": 132
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "開始收發測試",
+            "width": 118
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "確認測試結果",
+            "width": 118
+          },
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "開啟 Messenger",
+            "width": 137.21875
+          }
+        ],
+        "codePresent": true,
+        "documentWidth": 1024,
+        "height": 768,
+        "rowOpen": true,
+        "rowWidth": 678,
+        "width": 1024
+      },
+      {
+        "buttons": [
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "授權 Facebook 粉專",
+            "width": 160.2109375
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "選擇已授權粉專",
+            "width": 132
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "開始收發測試",
+            "width": 118
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "確認測試結果",
+            "width": 118
+          },
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "開啟 Messenger",
+            "width": 137.21875
+          }
+        ],
+        "codePresent": true,
+        "documentWidth": 768,
+        "height": 1024,
+        "rowOpen": true,
+        "rowWidth": 678,
+        "width": 768
+      },
+      {
+        "buttons": [
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "授權 Facebook 粉專",
+            "width": 160.2109375
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "選擇已授權粉專",
+            "width": 132
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "開始收發測試",
+            "width": 118
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "確認測試結果",
+            "width": 118
+          },
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "開啟 Messenger",
+            "width": 137.21875
+          }
+        ],
+        "codePresent": true,
+        "documentWidth": 390,
+        "height": 844,
+        "rowOpen": true,
+        "rowWidth": 324,
+        "width": 390
+      }
+    ],
+    {
+      "codeSurvivedReopen": true
+    }
+  ],
+  "limitations": [
+    "No Meta token in fixture; synthetic status-only credential object.",
+    "Meta OAuth and external delivery remain blocked by existing Preview policy.",
+    "No real Messenger send, provider verification, or shared AI/human-handoff acceptance.",
+    "Native confirm accept/cancel are covered by jsdom only; not repeated in hosted browser."
+  ],
+  "cleanup": {
+    "method": "reversible retirement; deletion confirmation expired, no deletion retried",
+    "users": "2 SUSPENDED",
+    "staff": "2 INACTIVE",
+    "stores": "2 INACTIVE",
+    "connection": "disabled, test hash/expiry and verifiedAt cleared, synthetic credential retired",
+    "entitlement": "HIDDEN"
+  }
+}
