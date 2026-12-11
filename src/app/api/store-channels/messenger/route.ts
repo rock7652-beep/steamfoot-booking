@@ -38,6 +38,11 @@ export async function POST(request: Request) {
       return respond({ url: url.toString() });
     }
     const id = jar.get(CHANNEL_COOKIE)?.value || '';
+    if (input.action === 'status') {
+      // A browser may return after the flow cookie has expired. Reclaim only
+      // this authenticated actor/store's expired encrypted selections.
+      await prisma.$executeRaw`DELETE FROM "StoreChannelAuthorization" WHERE "storeId"=${storeId} AND "userId"=${user.id} AND "expiresAt"<=NOW()`;
+    }
     if (input.action === 'pages') {
       const pages = await listAuthorizedPages(id, storeId, user.id);
       return respond({ pages: pages.map(page => ({ id: page.id, name: page.name })) });
@@ -51,7 +56,7 @@ export async function POST(request: Request) {
       await completeLegacyMessengerMigration(id, storeId, user.id, input.revision);
       jar.delete(CHANNEL_COOKIE);
     } else if (input.action === 'cancel-migration') {
-      await cancelLegacyMessengerMigration(id, storeId, user.id);
+      await cancelLegacyMessengerMigration(id, storeId, user.id, input.revision);
       jar.delete(CHANNEL_COOKIE);
     } else if (input.action === 'connect') {
       if (typeof input.pageId !== 'string') return respond({ error: '請選擇粉專' }, 400);

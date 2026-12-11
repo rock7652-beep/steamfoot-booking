@@ -3,11 +3,12 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { decryptDigitalButlerValue } from "@/lib/digital-butler-crypto";
 import {
-  getMessengerPageConfig,
   getMessengerUtilityTemplateConfig,
   messengerUtilityRemindersEnabled,
 } from "@/lib/messenger-config";
 import { sendMessengerUtilityTemplate } from "@/lib/messenger";
+import { resolveMessengerOutboundPage } from '@/lib/messenger-outbound-page';
+import type { MessengerDeliveryExpectation } from '@/lib/messenger-delivery-authorization';
 
 export type MessengerUtilityReminderCode =
   | "SENT"
@@ -172,14 +173,14 @@ async function loadScopedRecipient(bookingId: string, storeId: string): Promise<
 async function prepareMessengerUtilityTestReminder(
   input: MessengerUtilityTestReminderInput,
 ): Promise<
-  | { code: "READY"; pageId: string; accessToken: string; recipientId: string; template: NonNullable<ReturnType<typeof getMessengerUtilityTemplateConfig>> }
+  | { code: "READY"; pageId: string; accessToken: string; authorization: MessengerDeliveryExpectation; recipientId: string; template: NonNullable<ReturnType<typeof getMessengerUtilityTemplateConfig>> }
   | { code: Exclude<MessengerUtilityReminderCode, "SENT" | "SKIPPED_DISABLED"> }
 > {
   const template = getMessengerUtilityTemplateConfig(input.store.slug);
   if (!template) return { code: "SKIPPED_MISSING_TEMPLATE" };
 
-  const page = getMessengerPageConfig(input.store.slug);
-  if (!page.pageId || !page.accessToken) return { code: "FAILED_CONFIGURATION" };
+  const page = await resolveMessengerOutboundPage(input.booking.storeId, input.store.slug);
+  if (!page.ready) return { code: page.code };
 
   const recipient = await loadScopedRecipient(input.booking.id, input.booking.storeId);
   if (recipient.status !== "ok") {
@@ -189,6 +190,7 @@ async function prepareMessengerUtilityTestReminder(
     code: "READY",
     pageId: page.pageId,
     accessToken: page.accessToken,
+    authorization: page.authorization,
     recipientId: recipient.recipientId,
     template,
   };
@@ -223,6 +225,7 @@ export async function sendMessengerUtilityTestReminder(
   const result = await sendMessengerUtilityTemplate({
     pageId: prepared.pageId,
     pageAccessToken: prepared.accessToken,
+    authorization: prepared.authorization,
     recipientId: prepared.recipientId,
     template: {
       name: prepared.template.name,
@@ -248,10 +251,10 @@ export async function sendMessengerUtilityReminder(input: MessengerUtilityRemind
     await record(input, "SKIPPED_MISSING_TEMPLATE");
     return { code: "SKIPPED_MISSING_TEMPLATE", quotaConsumed: false };
   }
-  const page = getMessengerPageConfig(input.store.slug);
-  if (!page.pageId || !page.accessToken) {
-    await record(input, "FAILED_CONFIGURATION");
-    return { code: "FAILED_CONFIGURATION", quotaConsumed: false };
+  const page = await resolveMessengerOutboundPage(input.booking.storeId, input.store.slug);
+  if (!page.ready) {
+    await record(input, page.code);
+    return { code: page.code, quotaConsumed: false };
   }
   const recipient = await loadScopedRecipient(input.booking.id, input.booking.storeId);
   if (recipient.status !== "ok") {
@@ -277,6 +280,7 @@ export async function sendMessengerUtilityReminder(input: MessengerUtilityRemind
     const result = await sendMessengerUtilityTemplate({
       pageId: page.pageId,
       pageAccessToken: page.accessToken,
+      authorization: page.authorization,
       recipientId: recipient.recipientId,
       template: {
         name: template.name,

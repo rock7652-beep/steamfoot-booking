@@ -1,5 +1,5 @@
 'use client';
-import { useState, useTransition } from 'react';
+import { useEffect, useState, useTransition } from 'react';
 import { ReminderSettingRow } from '@/components/admin/reminder-settings-list';
 export type MessengerConnectionStatus = { accountId: string; accountName: string; enabled: boolean; verified: boolean; revision: string } | null;
 export type LegacyMigrationStatus = { accountId: string; accountName: string; revision: string; phase: string; expiresAt: string } | null;
@@ -12,7 +12,25 @@ export function MessengerConnectionRow({ storeId, initial, ready, initialMigrati
   const [pages, setPages] = useState<Array<{ id: string; name: string }> | null>(null);
   const [code, setCode] = useState('');
   const [error, setError] = useState('');
+  // Keep server markup deterministic; start the live clock after hydration.
+  const [now, setNow] = useState(0);
+  const [copiedCode, setCopiedCode] = useState('');
   const [pending, startTransition] = useTransition();
+  useEffect(() => {
+    if (!migration) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const timer = window.setInterval(() => {
+      tick();
+      const until = Date.parse(migration.expiresAt);
+      if (!Number.isFinite(until) || Date.now() >= until) window.clearInterval(timer);
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [migration]);
+  const deadline = migration ? Date.parse(migration.expiresAt) : 0;
+  const expired = Boolean(migration && (!Number.isFinite(deadline) || (now > 0 && deadline <= now)));
+  const secondsLeft = Math.max(0, Math.ceil((deadline - now) / 1000));
+  const deadlineLabel = migration && Number.isFinite(deadline) ? new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).format(new Date(deadline)) : '';
   const call = (action: string, pageId?: string) => startTransition(async () => {
     setError('');
     try {
@@ -28,7 +46,7 @@ export function MessengerConnectionRow({ storeId, initial, ready, initialMigrati
       if (action === 'prepare-migration') setPages(null);
       if ('connection' in result) setConnection(result.connection);
       if (result.pages) setPages(result.pages);
-      if (result.code) setCode(result.code);
+      if (result.code) { setCode(result.code); setCopiedCode(''); }
       if (action === 'connect') { setPages(null); setCode(''); }
     } catch (failure) { setError(failure instanceof Error ? failure.message : '連線失敗，請重試'); }
   });
@@ -44,13 +62,20 @@ export function MessengerConnectionRow({ storeId, initial, ready, initialMigrati
       {legacyPage && !migration && <div className="space-y-2 text-sm"><p>現有 Messenger 仍持續服務。先驗證新授權，驗證期間不切換連線或更改訂閱。</p><button className={button} disabled={pending || !ready} onClick={() => call('prepare-migration', legacyPage)}>驗證現有粉專授權</button></div>}
       {migration && <div className="min-w-0 space-y-2 text-sm">
         <p className="break-words">{migration.accountName}・原連線持續服務</p>
-        <p>{!code && migration.phase === 'READY' ? '測試碼只顯示一次。若已遺失，請取消驗證後重新授權；原服務保持原狀。' : '請在授權後十分鐘內，從你的 Messenger 傳送測試碼給粉專。只會回覆一次驗證訊息，不會啟動 AI 測試對話。'}</p>
-        {code && <p className="break-all select-all">{code}</p>}
-        <p role="status">{migration.phase === 'VERIFIED' ? '收發驗證通過，尚未套用新授權' : migration.phase === 'FAILED' ? '驗證未成功，原服務保持原狀，請取消後重新授權' : '等待收發驗證；原服務保持原狀'}</p>
+        {!expired && <p>{!code && migration.phase === 'READY' ? '測試碼只顯示一次。若已遺失，請取消驗證後重新授權；原服務保持原狀。' : '請從你的 Messenger 傳送測試碼給粉專。只會回覆一次驗證訊息，不會啟動 AI 測試對話。'}</p>}
+        {!expired && <p className="break-words">有效至 {deadlineLabel}（台灣時間）{now > 0 && <>・剩餘 {Math.floor(secondsLeft / 60)} 分 {secondsLeft % 60} 秒</>}</p>}
+        {code && !expired && migration.phase === 'READY' && <>
+          <p className="break-all select-all">{code}</p>
+          <button className={`${button} self-start`} disabled={pending} onClick={async () => {
+            try { await navigator.clipboard.writeText(code); setCopiedCode(code); }
+            catch { setError('無法自動複製，請選取測試碼複製。'); }
+          }}>{copiedCode === code ? '已複製測試碼' : '複製測試碼'}</button>
+        </>}
+        <p role="status">{expired ? '驗證已逾時，原連線持續服務。請取消驗證後重新授權。' : migration.phase === 'VERIFIED' ? '收發驗證通過，尚未套用新授權' : migration.phase === 'FAILED' ? '驗證未成功，原服務保持原狀，請取消後重新授權' : '等待收發驗證；原服務保持原狀'}</p>
         <div className="flex flex-wrap gap-2">
-          <a className={button} href={`https://m.me/${encodeURIComponent(migration.accountId)}`} target="_blank" rel="noopener noreferrer">開啟粉專 Messenger</a>
+          {!expired && <a className={button} href={`https://m.me/${encodeURIComponent(migration.accountId)}`} target="_blank" rel="noopener noreferrer">開啟粉專 Messenger</a>}
           <button className={button} disabled={pending} onClick={() => call('status')}>確認驗證結果</button>
-          <button className={button} disabled={pending || !ready || migration.phase !== 'VERIFIED'} onClick={() => call('complete-migration')}>套用已驗證授權</button>
+          <button className={button} disabled={pending || !ready || !now || expired || migration.phase !== 'VERIFIED'} onClick={() => call('complete-migration')}>套用已驗證授權</button>
           <button className={button} disabled={pending} onClick={() => call('cancel-migration')}>取消驗證</button>
         </div>
         <p className="text-earth-500">套用前會再次核對粉專與訂閱。未完成、逾時或取消時，保留原連線。套用成功後才由新版管理授權。</p>

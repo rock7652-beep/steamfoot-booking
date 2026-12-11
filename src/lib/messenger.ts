@@ -195,12 +195,13 @@ export async function sendMessengerUtilityTemplate(input: {
   pageAccessToken: string;
   recipientId: string;
   template: MessengerUtilityTemplate;
+  authorization?: import('@/lib/messenger-delivery-authorization').MessengerDeliveryExpectation;
 }): Promise<{ success: boolean; failureCode?: "FAILED_META_REJECTED" | "FAILED_TRANSPORT" | "FAILED_PREVIEW_BLOCKED" | "FAILED_AUTHORIZATION_INACTIVE" }> {
   if (isPreviewExternalIntegrationBlocked()) {
     return { success: false, failureCode: "FAILED_PREVIEW_BLOCKED" };
   }
   try {
-    if (!(await canDeliverMessengerPage(input.pageId))) return { success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' };
+    if (!(await canDeliverMessengerPage(input.pageId, undefined, undefined, undefined, input.authorization))) return { success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' };
     const response = await fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {

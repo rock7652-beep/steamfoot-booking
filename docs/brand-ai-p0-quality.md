@@ -1,3 +1,16 @@
+## 2026-12-11：Messenger 提醒憑證一致性與逾時回收修正（開發中）
+
+使用者要求持續完成，不再逐步重問確認。從最新main b786f71建立獨立worktree／fix/messenger-readiness，保留既有未提交歷史報告；遠端沿用已核准的feat/messenger-store-onboarding隔離Preview分支，新修正PR另建，不改已合併PR內容。正式www仍已驗證OFF版e336b735；本輪不改正式env、資料、Meta或外發，不套用新連線。
+
+- 提醒的手動測試與排程共用store-scoped outbound resolver：權威Store id／slug／demo／營運狀態核對，新版enabled＋verified憑證優先；已停用、撤銷、pending、損壞及managedPage屏障不回退舊token。從未managed的原門市可沿用環境憑證。HTTP邊界再核對store＋revision／legacy來源，阻擋換憑證／換店／接手期間的舊token發送；Preview停發仍最先執行，提醒總開關、模板、配額與claim不變。
+- 原設定列加入台灣時間截止與倒數、單擊複製；逾時隱藏舊碼、封鎖套用、保留取消。clock於hydration後啟動，SSR初始標記穩定，逾時停止計時，不延長授權TTL。
+- Cookie已逾期時，可憑正常登入的store／actor及精確UUID revision取消本人expired proof；status也只回收本人本店的expired encrypted selections。不能跨店、跨人、刪活躍無cookie grant或觸發正式路由切換。
+- 真正managed恢復由正常重新OAuth／驗證／啟用路徑完成，保留managedPage屏障；不增加unsafe rollback或自動切回撤銷過的舊token。整合測試含實際runtime guard與pool=1 mode，native門檻105且zero skips，來源hash20項。
+
+本機最新三檔105 SQL/API／13元件／6提醒流程共124 PASS，ESLint核對；擴大回歸70檔572 PASS、2檔121既有opt-in PG skips，之後clock與新增案例已定向重驗。原生PG與Chromium本機未安裝，保留BLOCKED，要求同head CI native／Typecheck／完整baseline／實際元件CSS七尺寸28版面（含expired）及30操作案例，不能沿用先前head。新版Hosted／真機／真實Meta、共用AI自由問答與真人接手端到端仍NOT RUN，不將原e336b735 genuine proof PASS當成本次新source證據。
+
+操作情境：03失敗／取消、04重送及結果確認、05收合保留、06租戶角色、07revision、08七尺寸、09既有HQ gate、10空錯重試適用；01課表／02大量清單不適用，本列只有單店授權狀態，長粉專名仍納RWD。沿用ReminderSettingRow，沒有新頁面、設定、migration、角色或通知開關。下一步由助理完成同來源CI與隔離Preview，不要求本人重登或傳碼；不重問已核准的開發／隔離驗收事項。
+
 ## 2026-12-11：Messenger 門市自助授權開發草稿
 
 - 使用者核准先做 Messenger，由店長自行授權、測試與開通，IG 後續沿用操作。使用者確認沿用現有 Meta App。
