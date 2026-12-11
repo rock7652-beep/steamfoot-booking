@@ -13,7 +13,7 @@ const scratch = await mkdtemp(join(tmpdir(), 'messenger-legacy-ui-'));
 const sources = ['src/app/(dashboard)/dashboard/settings/ai-butler/messenger-connection-row.tsx', 'src/components/admin/reminder-settings-list.tsx', 'src/components/admin/reminder-settings-list.module.css', 'src/app/globals.css', 'scripts/qa/messenger-legacy-ui.mjs'];
 const longName = '暖暖授權驗證合成粉專名稱'.repeat(20);
 const code = 'STEAMFOOT-MIGRATE-' + 'a'.repeat(24);
-const migration = { accountId: 'synthetic-page', accountName: longName, revision: 'synthetic-proof-revision', phase: 'READY', expiresAt: '2099-12-11T11:40:00Z' };
+const migration = { accountId: 'synthetic-page', accountName: longName, revision: 'synthetic-proof-revision', phase: 'READY', expiresAt: new Date(Date.now() + 600_000).toISOString() };
 let browser, server;
 try {
   const sourceText = (await Promise.all(sources.slice(0, 4).map(p => readFile(p, 'utf8')))).join('\n');
@@ -24,7 +24,7 @@ import {MessengerConnectionRow} from ${JSON.stringify(resolve(sources[0]))};
 import {ReminderSettingsList} from ${JSON.stringify(resolve(sources[1]))};
 const mode=new URLSearchParams(location.search).get('mode');
 const migration=${JSON.stringify(migration)};
-const initialMigration=mode==='restored'?{...migration,phase:'VERIFIED'}:null;
+const initialMigration=mode==='restored'?{...migration,phase:'VERIFIED'}:mode==='expired'?{...migration,phase:'VERIFIED',expiresAt:'2000-01-01T00:00:00Z'}:null;
 createRoot(document.getElementById('root')).render(<main data-dashboard-content style={{width:'100%',maxWidth:900,margin:'auto',padding:16}}><ReminderSettingsList><MessengerConnectionRow storeId="synthetic-store" initial={null} ready={mode!=='restored'} initialMigration={initialMigration}/></ReminderSettingsList></main>);`;
   await build({ stdin: { contents: entry, resolveDir: root, loader: 'tsx' }, bundle: true, format: 'iife', jsx: 'automatic', minify: true, define: { 'process.env.NODE_ENV': '"production"' }, outfile: join(scratch, 'app.js'), tsconfig: resolve('tsconfig.json'), plugins: [{ name: 'synthetic-navigation', setup(b) {
     b.onResolve({ filter: /^next\/navigation$/ }, () => ({ path: 'navigation', namespace: 'stub' }));
@@ -40,6 +40,7 @@ createRoot(document.getElementById('root')).render(<main data-dashboard-content 
   const origin = `http://127.0.0.1:${server.address().port}`;
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: 'block' });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   const page = await context.newPage();
   const errors = [], outside = [], actions = [], layouts = [];
   let current = null;
@@ -75,6 +76,8 @@ createRoot(document.getElementById('root')).render(<main data-dashboard-content 
     await expect(page.getByText(code, { exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: '套用已驗證授權', exact: true })).toBeDisabled();
     await layout('READY');
+    await page.getByRole('button', { name: '複製測試碼', exact: true }).click();
+    await expect(page.getByRole('button', { name: '已複製測試碼', exact: true })).toBeVisible();
     await page.locator('summary').click(); await page.locator('summary').click(); await expect(page.getByText(code, { exact: true })).toBeVisible();
     await page.getByRole('button', { name: '確認驗證結果', exact: true }).click();
     await expect(page.getByRole('button', { name: '套用已驗證授權', exact: true })).toBeEnabled();
@@ -83,6 +86,10 @@ createRoot(document.getElementById('root')).render(<main data-dashboard-content 
     await page.goto(origin + '/?mode=restored'); await page.locator('summary').click();
     await expect(page.getByRole('button', { name: '套用已驗證授權', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: '取消驗證', exact: true })).toBeEnabled(); await layout('RESTORED_RELEASE_OFF');
+    await page.goto(origin + '/?mode=expired'); await page.locator('summary').click();
+    await expect(page.getByText('驗證已逾時，原連線持續服務。請取消驗證後重新授權。', { exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '套用已驗證授權', exact: true })).toBeDisabled();
+    await expect(page.getByRole('button', { name: '取消驗證', exact: true })).toBeEnabled(); await layout('EXPIRED');
   }
   await page.goto(origin); await page.locator('summary').click();
   await page.getByRole('button', { name: '選擇已授權粉專', exact: true }).click(); await page.getByRole('button', { name: longName, exact: true }).click();

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
+import { renderToString } from 'react-dom/server';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push() {} }) }));
 import { MessengerConnectionRow, type MessengerConnectionStatus } from '@/app/(dashboard)/dashboard/settings/ai-butler/messenger-connection-row';
@@ -13,7 +14,15 @@ async function render(connection: MessengerConnectionStatus = null, ready = true
 async function click(name: string) { await act(async () => button(name).click()); }
 function respond(data: object, status = 200) { fetcher.mockResolvedValueOnce({ ok: status === 200, json: async () => data }); }
 beforeEach(() => { host = document.createElement('div'); document.body.append(host); root = createRoot(host); vi.clearAllMocks(); vi.stubGlobal('fetch', fetcher); });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.useRealTimers(); });
+
+it('keeps initial server markup stable across the hydration delay', () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+  const props = { storeId: 'a', initial: null, ready: true, initialMigration: { accountId: 'page-a', accountName: '原粉專', revision: 'r1', phase: 'VERIFIED', expiresAt: '2030-01-01T00:01:00Z' } };
+  const before = renderToString(createElement(MessengerConnectionRow, props));
+  vi.setSystemTime(new Date('2030-01-01T00:00:05Z'));
+  expect(renderToString(createElement(MessengerConnectionRow, props))).toBe(before);
+});
 
 it('keeps authorization unavailable while release or configuration is unavailable', async () => {
   await render(null, false); expect(button('授權 Facebook 粉專').disabled).toBe(true); expect(host.textContent).toContain('Messenger 自助連接尚未開放');
@@ -75,8 +84,11 @@ it('keeps a legacy Page live while explicitly verifying and applying its new aut
   await render(); respond({ pages: [{ id: 'synthetic-page', name: '原粉專' }] }); await click('選擇已授權粉專');
   respond({ error: '現有服務仍維持運作', code: 'LEGACY_MESSENGER_MIGRATION_REQUIRED' }, 409); await click('原粉專');
   expect(host.textContent).toContain('現有 Messenger 仍持續服務'); expect(button('驗證現有粉專授權').disabled).toBe(false);
-  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'READY', expiresAt: '2026-12-11T11:40:00Z' };
+  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'READY', expiresAt: '2099-12-11T11:40:00Z' };
   respond({ code: 'STEAMFOOT-MIGRATE-synthetic', migration }); await click('驗證現有粉專授權');
+  const writeText = vi.fn(async () => {}); vi.stubGlobal('navigator', { clipboard: { writeText } });
+  await click('複製測試碼'); expect(writeText).toHaveBeenCalledWith('STEAMFOOT-MIGRATE-synthetic');
+  expect(button('已複製測試碼')).toBeDefined();
   expect(host.textContent).toContain('原連線持續服務'); expect(button('套用已驗證授權').disabled).toBe(true);
   respond({ connection: null, migration: { ...migration, phase: 'VERIFIED' } }); await click('確認驗證結果');
   expect(button('套用已驗證授權').disabled).toBe(false);
@@ -84,8 +96,32 @@ it('keeps a legacy Page live while explicitly verifying and applying its new aut
   expect(JSON.parse(fetcher.mock.lastCall![1].body)).toMatchObject({ action: 'complete-migration', revision: 'proof-r1' });
   expect(host.textContent).toContain('已啟用'); expect(host.textContent).not.toContain('STEAMFOOT-MIGRATE-synthetic');
 });
+
+it('expires the visible proof without extending it, hides the code and prevents apply while allowing cancel', async () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date('2030-01-01T00:00:00Z'));
+  await render();
+  respond({ pages: [{ id: 'synthetic-page', name: '原粉專' }] }); await click('選擇已授權粉專');
+  respond({ error: '原服務保持', code: 'LEGACY_MESSENGER_MIGRATION_REQUIRED' }, 409); await click('原粉專');
+  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'READY', expiresAt: '2030-01-01T00:00:02Z' };
+  respond({ migration, code: 'STEAMFOOT-MIGRATE-expiring' }); await click('驗證現有粉專授權');
+  expect(host.textContent).toContain('08:00:02'); expect(host.textContent).toContain('STEAMFOOT-MIGRATE-expiring');
+  await act(async () => vi.advanceTimersByTime(3000));
+  expect(host.textContent).toContain('驗證已逾時'); expect(host.textContent).not.toContain('STEAMFOOT-MIGRATE-expiring');
+  expect(button('套用已驗證授權').disabled).toBe(true); expect(button('取消驗證').disabled).toBe(false);
+  expect(fetcher).toHaveBeenCalledTimes(3);
+  respond({ connection: null, migration: null }); await click('取消驗證');
+  expect(JSON.parse(fetcher.mock.lastCall![1].body)).toMatchObject({ action: 'cancel-migration', revision: 'proof-r1' });
+  expect(host.textContent).not.toContain('驗證已逾時');
+});
+
+it('does not allow applying an expired verified proof restored from server data', async () => {
+  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'VERIFIED', expiresAt: '2000-01-01T00:00:00Z' };
+  await act(async () => root.render(createElement(MessengerConnectionRow, { storeId: 'store-a', initial: null, ready: true, initialMigration: migration })));
+  expect(host.textContent).toContain('驗證已逾時'); expect(button('套用已驗證授權').disabled).toBe(true);
+  expect(button('取消驗證').disabled).toBe(false); expect(fetcher).not.toHaveBeenCalled();
+});
 it('cancels verification through its own operation rather than disabling the existing service', async () => {
-  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'READY', expiresAt: '2026-12-11T11:40:00Z' };
+  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'READY', expiresAt: '2099-12-11T11:40:00Z' };
   await act(async () => root.render(createElement(MessengerConnectionRow, { storeId: 'store-a', initial: null, ready: false, initialMigration: migration })));
   expect(button('套用已驗證授權').disabled).toBe(true); expect(button('取消驗證').disabled).toBe(false);
   expect(host.textContent).toContain('測試碼只顯示一次');
@@ -94,7 +130,7 @@ it('cancels verification through its own operation rather than disabling the exi
   expect(host.textContent).not.toContain('原粉專');
 });
 it('restores a verified pending proof after reload and blocks apply when release is closed', async () => {
-  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'VERIFIED', expiresAt: '2026-12-11T11:40:00Z' };
+  const migration = { accountId: 'synthetic-page', accountName: '原粉專', revision: 'proof-r1', phase: 'VERIFIED', expiresAt: '2099-12-11T11:40:00Z' };
   await act(async () => root.render(createElement(MessengerConnectionRow, { storeId: 'store-a', initial: null, ready: false, initialMigration: migration })));
   expect(host.textContent).toContain('收發驗證通過，尚未套用新授權');
   expect(button('套用已驗證授權').disabled).toBe(true); expect(button('取消驗證').disabled).toBe(false);

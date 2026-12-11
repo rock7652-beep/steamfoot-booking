@@ -26,6 +26,7 @@ import { POST as deleteMetaData } from '@/app/api/store-channels/messenger/data-
 import { GET as deletionStatus } from '@/app/api/store-channels/messenger/data-deletion/status/route';
 import { messengerAuthorizationSubject } from '@/server/services/messenger-authorization-lifecycle';
 import { sendMessengerMessages, sendMessengerUtilityTemplate } from '@/lib/messenger';
+import { resolveMessengerOutboundPage } from '@/lib/messenger-outbound-page';
 
 const legacyFields = ['message_deliveries', 'messages', 'messaging_optins', 'messaging_postbacks', 'messaging_referrals'];
 function configureLegacyPage() {
@@ -100,6 +101,7 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   await db.exec('TRUNCATE "DigitalButlerConversation", "StoreChannelConnection", "StoreChannelAuthorization", "MetaAuthorizationRevocation", "MetaDataDeletionReceipt", "MessengerManagedPage"');
+  await db.exec(`UPDATE "Store" SET "isDemo"=false,"operatingStatus"='ACTIVE'`);
   state.replyGuard.mockReset(); state.guardHeld = false; state.outerGuardReads = 0; state.actor = 'owner-a'; state.store = 'a'; state.writable = true; state.entitled = true; state.cookie = ''; vi.clearAllMocks();
   for (const [key, value] of Object.entries({ MESSENGER_ONBOARDING_RELEASE: 'review', MESSENGER_ONBOARDING_REVIEW_STORE_IDS: 'a,b', MESSENGER_ONBOARDING_REVIEW_USER_IDS: 'owner-a,owner-b', MESSENGER_APP_ID: 'synthetic-app', MESSENGER_APP_SECRET: 'synthetic-app-secret', MESSENGER_LOGIN_CONFIG_ID: 'synthetic-config', MESSENGER_OAUTH_REDIRECT_URI: 'https://www.steamfoot.com/api/store-channels/messenger/callback', DIGITAL_BUTLER_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), VERCEL_ENV: 'development', PREVIEW_BLOCK_EXTERNAL_INTEGRATIONS: 'false' })) vi.stubEnv(key, value);
   meta = vi.fn(async (url: string | URL, init?: RequestInit) => {
@@ -120,6 +122,102 @@ afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 afterAll(async () => { if (native) await native.client.$disconnect(); await db.close(); });
 
 describe('Messenger isolated SQL + route + signed webhook integration', () => {
+
+  it('cancels only the exact owned expired proof after the flow cookie expires, even with release off', async () => {
+    const { migration } = await prepareMigration();
+    await db.query(`UPDATE "StoreChannelAuthorization" SET "expiresAt"=NOW()-INTERVAL '1 second'`);
+    await db.query(`INSERT INTO "StoreChannelAuthorization" (id,"storeId","userId","expiresAt",payload) SELECT id||'-other',"storeId",'owner-b',"expiresAt",payload FROM "StoreChannelAuthorization"`);
+    state.cookie = ''; vi.stubEnv('MESSENGER_ONBOARDING_RELEASE', 'off');
+    expect((await post({ storeId: 'a', action: 'cancel-migration', revision: migration.revision })).status).toBe(200);
+    expect((await db.query<{ userId: string }>('SELECT "userId" FROM "StoreChannelAuthorization"')).rows).toEqual([{ userId: 'owner-b' }]);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+    expect(calls('/messages')).toHaveLength(0);
+  });
+  it('reclaims expired encrypted selections on an authenticated status read without a flow cookie', async () => {
+    await prepareMigration(); await db.query(`UPDATE "StoreChannelAuthorization" SET "expiresAt"=NOW()-INTERVAL '1 second'`);
+    await db.query(`INSERT INTO "StoreChannelAuthorization" (id,"storeId","userId","expiresAt",payload) SELECT id||'-other',"storeId",'owner-b',"expiresAt",payload FROM "StoreChannelAuthorization"`);
+    state.cookie = ''; vi.stubEnv('MESSENGER_ONBOARDING_RELEASE', 'off');
+    const response = await post({ storeId: 'a', action: 'status' }); expect(response.status).toBe(200); expect((await response.json()).migration).toBeNull();
+    expect((await db.query<{ userId: string }>('SELECT "userId" FROM "StoreChannelAuthorization"')).rows).toEqual([{ userId: 'owner-b' }]);
+    expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
+  });
+  it.each(['actor', 'store', 'revision', 'active'])('does not cancel a cookie-less proof with %s mismatch', async mismatch => {
+    const { migration } = await prepareMigration();
+    if (mismatch !== 'active') await db.query(`UPDATE "StoreChannelAuthorization" SET "expiresAt"=NOW()-INTERVAL '1 second'`);
+    state.cookie = '';
+    if (mismatch === 'actor') state.actor = 'owner-b';
+    if (mismatch === 'store') state.store = 'b';
+    expect((await post({ storeId: state.store, action: 'cancel-migration', revision: mismatch === 'revision' ? '11111111-1111-4111-8111-111111111111' : migration.revision })).status).toBe(400);
+    expect(await count('StoreChannelAuthorization')).toBe(1); expect(calls('/messages')).toHaveLength(0);
+  });
+  it('keeps never-managed legacy reminder credentials scoped to the authoritative store', async () => {
+    configureLegacyPage();
+    expect(await resolveMessengerOutboundPage('a', 'alpha')).toMatchObject({ ready: true, pageId: 'page-a', accessToken: 'synthetic-legacy-token', authorization: 'legacy' });
+    expect(await resolveMessengerOutboundPage('a', 'beta')).toEqual({ ready: false, code: 'FAILED_CONFIGURATION' });
+    expect(await resolveMessengerOutboundPage('missing', 'alpha')).toEqual({ ready: false, code: 'FAILED_CONFIGURATION' });
+  });
+  it('uses the managed credential for utility delivery instead of the old environment token', async () => {
+    await connect();
+    await db.query(`UPDATE "StoreChannelConnection" SET enabled=true,"verifiedAt"=NOW()`);
+    configureLegacyPage();
+    const page = await resolveMessengerOutboundPage('a', 'alpha'); expect(page.ready).toBe(true); if (!page.ready) return;
+    expect(page.accessToken).toBe('synthetic-page-token');
+    expect(await sendMessengerUtilityTemplate({ pageId: page.pageId, pageAccessToken: page.accessToken, authorization: page.authorization, recipientId: 'synthetic-recipient', template: { name: 'approved-template', language: 'zh_TW', parameters: [] } })).toEqual({ success: true });
+    expect((calls('/messages').at(-1)![1] as RequestInit).headers).toMatchObject({ authorization: 'Bearer synthetic-page-token' });
+  });
+  it.each(['disabled', 'unverified', 'revoked', 'pending', 'corrupt'])('does not fall back to legacy credentials for a %s managed connection', async kind => {
+    await connect(); await db.query(`UPDATE "StoreChannelConnection" SET enabled=true,"verifiedAt"=NOW()`); configureLegacyPage();
+    if (kind === 'disabled') await db.query(`UPDATE "StoreChannelConnection" SET enabled=false`);
+    if (kind === 'unverified') await db.query(`UPDATE "StoreChannelConnection" SET "verifiedAt"=NULL`);
+    if (kind === 'revoked' || kind === 'pending') await db.query(`UPDATE "StoreChannelConnection" SET credential=credential || $1::jsonb`, [JSON.stringify({ [kind]: true })]);
+    if (kind === 'corrupt') await db.query(`UPDATE "StoreChannelConnection" SET credential='{}'::jsonb`);
+    expect(await resolveMessengerOutboundPage('a', 'alpha')).toEqual({ ready: false, code: 'FAILED_AUTHORIZATION_INACTIVE' });
+    expect(calls('/messages')).toHaveLength(0);
+  });
+  it.each(['demo', 'paused'])('rejects reminder delivery for a %s store', async kind => {
+    configureLegacyPage();
+    if (kind === 'demo') await db.query(`UPDATE "Store" SET "isDemo"=true WHERE id='a'`);
+    else await db.query(`UPDATE "Store" SET "operatingStatus"='PAUSED' WHERE id='a'`);
+    expect(await resolveMessengerOutboundPage('a', 'alpha')).toEqual({ ready: false, code: 'FAILED_CONFIGURATION' });
+  });
+  it.each(['revision', 'store'])('blocks stale utility credentials after %s changes or a legacy Page becomes managed', async changed => {
+    configureLegacyPage(); const legacy = await resolveMessengerOutboundPage('a', 'alpha'); expect(legacy.ready).toBe(true); if (!legacy.ready) return;
+    vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', ''); await connect();
+    await db.query(`UPDATE "StoreChannelConnection" SET enabled=true,"verifiedAt"=NOW()`);
+    const managed = await resolveMessengerOutboundPage('a', 'alpha'); expect(managed.ready).toBe(true); if (!managed.ready) return;
+    const send = (page: typeof managed) => sendMessengerUtilityTemplate({ pageId: page.pageId, pageAccessToken: page.accessToken, authorization: page.authorization, recipientId: 'synthetic-recipient', template: { name: 'approved-template', language: 'zh_TW', parameters: [] } });
+    expect(await send(legacy)).toEqual({ success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' });
+    if (changed === 'revision') await db.query(`UPDATE "StoreChannelConnection" SET revision='rotated'`);
+    else await db.query(`UPDATE "StoreChannelConnection" SET "storeId"='b'`);
+    expect(await send(managed)).toEqual({ success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' });
+    expect(calls('/messages')).toHaveLength(0);
+  });
+  it('rejects tombstoned or cross-store owned legacy pages before resolving a reminder credential', async () => {
+    configureLegacyPage(); await db.query(`INSERT INTO "MessengerManagedPage" ("accountId") VALUES ('page-a')`);
+    expect(await resolveMessengerOutboundPage('a', 'alpha')).toEqual({ ready: false, code: 'FAILED_AUTHORIZATION_INACTIVE' });
+    await db.query(`DELETE FROM "MessengerManagedPage"`); vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', ''); await connect();
+    await db.query(`UPDATE "StoreChannelConnection" SET "storeId"='b',enabled=true,"verifiedAt"=NOW()`); configureLegacyPage();
+    expect(await resolveMessengerOutboundPage('a', 'alpha')).toEqual({ ready: false, code: 'FAILED_AUTHORIZATION_INACTIVE' });
+  });
+  it('recovers a managed connection through normal reauthorization and verification without removing its safety barrier', async () => {
+    const first = await connect();
+    const firstCode = await beginMessengerTest('a', first.revision); await incoming(firstCode);
+    expect((await post({ storeId: 'a', action: 'enable', revision: first.revision })).status).toBe(200);
+    const enabled = (await readChannelConnection('a'))!;
+    expect((await post({ storeId: 'a', action: 'disable', revision: enabled.revision })).status).toBe(200);
+    configureLegacyPage();
+    expect(await resolveMessengerOutboundPage('a', 'alpha')).toEqual({ ready: false, code: 'FAILED_AUTHORIZATION_INACTIVE' });
+    const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+    meta.mockImplementation(async (url: string | URL, init?: RequestInit) => new URL(String(url)).pathname.endsWith('/me/accounts') ? Response.json({ data: [{ id: 'page-a', name: '重新授權粉專', access_token: 'renewed-managed-token', tasks: ['MESSAGING'] }] }) : original(url, init));
+    await authorize(); expect((await post({ storeId: 'a', action: 'connect', pageId: 'page-a' })).status).toBe(200);
+    const renewed = (await readChannelConnection('a'))!;
+    expect(renewed.enabled).toBe(false); expect(renewed.verifiedAt).toBeNull(); expect(await count('MessengerManagedPage')).toBe(1);
+    const code = await beginMessengerTest('a', renewed.revision); await incoming(code);
+    expect((await post({ storeId: 'a', action: 'enable', revision: renewed.revision })).status).toBe(200);
+    const active = (await readChannelConnection('a'))!;
+    expect(await resolveMessengerOutboundPage('a', 'alpha')).toMatchObject({ ready: true, accessToken: 'renewed-managed-token', authorization: { storeId: 'a', revision: active.revision } });
+    expect(await count('MessengerManagedPage')).toBe(1); expect(await readChannelConnection('b')).toBeNull();
+  });
 
   it.each(['legacy', 'managed'])('sends a %s reply using the real conversation transaction and its single pooled connection', async binding => {
     if (binding === 'managed') {

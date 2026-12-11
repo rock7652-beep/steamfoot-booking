@@ -129,7 +129,15 @@ export async function completeLegacyMessengerMigration(id: string, storeId: stri
     if (saved !== 1) throw unavailable();
   });
 }
-export async function cancelLegacyMessengerMigration(id: string, storeId: string, userId: string) {
+export async function cancelLegacyMessengerMigration(id: string, storeId: string, userId: string, revision?: string) {
   // Cancellation stays available even with release OFF, just like disable/revocation.
-  await prisma.$executeRaw`DELETE FROM "StoreChannelAuthorization" WHERE "id"=${id} AND "storeId"=${storeId} AND "userId"=${userId} AND "payload"->'legacyMigration' IS NOT NULL`;
+  if (id) {
+    await prisma.$executeRaw`DELETE FROM "StoreChannelAuthorization" WHERE "id"=${id} AND "storeId"=${storeId} AND "userId"=${userId} AND "payload"->'legacyMigration' IS NOT NULL`;
+    return;
+  }
+  // The flow cookie expires at the original deadline. A still-open UI may
+  // cancel only its exact expired proof using the authenticated store/actor.
+  if (!z.string().uuid().safeParse(revision).success) throw unavailable();
+  const removed = await prisma.$executeRaw`DELETE FROM "StoreChannelAuthorization" WHERE "storeId"=${storeId} AND "userId"=${userId} AND "expiresAt"<=NOW() AND "payload"->'legacyMigration'->>'revision'=${revision}`;
+  if (removed !== 1) throw unavailable();
 }
