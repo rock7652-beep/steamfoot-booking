@@ -1,0 +1,57 @@
+import { cookies } from 'next/headers';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { prisma } from '@/lib/db';
+import { authorizeChannelStore, beginMessengerTest, CHANNEL_COOKIE, channelStatus, connectMessengerPage, listAuthorizedPages, messengerGraph, messengerOnboardingReady, readChannelConnection, connectionToken } from '@/server/services/store-channel-onboarding';
+import { recordOperationAudit } from '@/server/services/operation-audit';
+
+export const dynamic = 'force-dynamic';
+function respond(data: unknown, status = 200) { return Response.json(data, { status, headers: { 'Cache-Control': 'no-store' } }); }
+
+export async function POST(request: Request) {
+  try {
+    if (request.headers.get('origin') !== new URL(request.url).origin) return respond({ error: '來源不符' }, 403);
+    const input = await request.json();
+    if (typeof input.storeId !== 'string') return respond({ error: '請指定門市' }, 400);
+    const user = await authorizeChannelStore(input.storeId);
+    const storeId = input.storeId;
+    const jar = await cookies();
+    if (input.action === 'authorize') {
+      if (!messengerOnboardingReady()) return respond({ error: '總部尚未完成 Meta 串接設定' }, 503);
+      const id = randomBytes(32).toString('hex');
+      await prisma.$executeRaw`DELETE FROM "StoreChannelAuthorization" WHERE "userId"=${user.id} AND ("storeId"=${storeId} OR "expiresAt"<NOW())`;
+      await prisma.$executeRaw`INSERT INTO "StoreChannelAuthorization" ("id","storeId","userId","expiresAt") VALUES (${id},${storeId},${user.id},NOW()+INTERVAL '10 minutes')`;
+      jar.set(CHANNEL_COOKIE, id, { httpOnly: true, secure: new URL(request.url).protocol === 'https:', sameSite: 'lax', path: '/', maxAge: 600 });
+      const url = new URL(`https://www.facebook.com/${process.env.MESSENGER_GRAPH_API_VERSION || 'v23.0'}/dialog/oauth`);
+      url.search = new URLSearchParams({ client_id: process.env.MESSENGER_APP_ID!, redirect_uri: process.env.MESSENGER_OAUTH_REDIRECT_URI!, config_id: process.env.MESSENGER_LOGIN_CONFIG_ID!, response_type: 'code', state: id }).toString();
+      return respond({ url: url.toString() });
+    }
+    const id = jar.get(CHANNEL_COOKIE)?.value || '';
+    if (input.action === 'pages') {
+      const pages = await listAuthorizedPages(id, storeId, user.id);
+      return respond({ pages: pages.map(page => ({ id: page.id, name: page.name })) });
+    }
+    if (input.action === 'connect') {
+      if (typeof input.pageId !== 'string') return respond({ error: '請選擇粉專' }, 400);
+      await connectMessengerPage(id, storeId, user.id, input.pageId);
+      jar.delete(CHANNEL_COOKIE);
+    } else if (input.action === 'test') {
+      const code = await beginMessengerTest(storeId, input.revision);
+      return respond({ code, connection: channelStatus(await readChannelConnection(storeId)) });
+    } else if (input.action === 'enable' || input.action === 'disable') {
+      const row = await readChannelConnection(storeId);
+      if (!row || row.revision !== input.revision) return respond({ error: '連線已變更，請重新讀取' }, 409);
+      const enabled = input.action === 'enable';
+      if (enabled) {
+        if (!row.verifiedAt) return respond({ error: '請先完成 Messenger 收發測試' }, 422);
+        const page = await messengerGraph<{ id: string }>(`${encodeURIComponent(row.accountId)}?fields=id`, connectionToken(row));
+        if (page.id !== row.accountId) return respond({ error: '粉專憑證不符，請重新授權' }, 422);
+      }
+      const count = await prisma.$executeRaw`UPDATE "StoreChannelConnection" SET "enabled"=${enabled},"revision"=${randomUUID()},"testHash"=NULL,"testExpiresAt"=NULL WHERE "storeId"=${storeId} AND "provider"='MESSENGER' AND "revision"=${row.revision} AND (NOT ${enabled} OR "verifiedAt" IS NOT NULL)`;
+      if (count !== 1) return respond({ error: '連線已變更，請重新讀取' }, 409);
+    } else if (input.action !== 'status') return respond({ error: '不支援的操作' }, 400);
+    if (input.action !== 'status') await recordOperationAudit({ actorUserId: user.id, actorRoleSnapshot: user.role, storeId, module: 'SHARED', targetType: 'StoreChannelConnection', targetId: storeId, action: 'CHANNEL_CONNECTION_UPDATED', summary: `Messenger ${input.action}` });
+    return respond({ connection: channelStatus(await readChannelConnection(storeId)) });
+  } catch {
+    return respond({ error: '無法完成操作，請確認門市權限及 Meta 授權後重試' }, 400);
+  }
+}

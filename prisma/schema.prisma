@@ -654,6 +654,8 @@ model VerificationToken {
 // ============================================================
 
 model Store {
+  channelConnections StoreChannelConnection[]
+  channelAuthorizations StoreChannelAuthorization[]
   monthlyAdjustments         StaffMonthlyAdjustment[]
   adjustmentMonths           StaffAdjustmentMonth[]
   lineQuotaSetting           LineQuotaSetting?
@@ -4062,4 +4064,31 @@ model DigitalButlerReplyAsset {
   createdAt   DateTime @default(now())
   store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
   @@index([storeId])
+}
+
+// Credentials are AES-GCM envelopes. Access is through scoped server services.
+model StoreChannelConnection {
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeId       String
+  provider      String
+  accountId     String
+  accountName   String
+  credential    Json
+  enabled       Boolean @default(false)
+  verifiedAt    DateTime? @db.Timestamptz(3)
+  testHash      String?
+  testExpiresAt DateTime? @db.Timestamptz(3)
+  revision      String
+  @@id([storeId, provider])
+  @@unique([provider, accountId])
+}
+
+model StoreChannelAuthorization {
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  id        String @id
+  storeId   String
+  userId    String
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+  payload   Json?
 }

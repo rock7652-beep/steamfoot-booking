@@ -1,0 +1,44 @@
+'use client';
+import { useState, useTransition } from 'react';
+import { ReminderSettingRow } from '@/components/admin/reminder-settings-list';
+export type MessengerConnectionStatus = { accountId: string; accountName: string; enabled: boolean; verified: boolean; revision: string } | null;
+const button = 'inline-flex min-h-11 items-center rounded-lg border border-earth-300 px-4 text-sm disabled:opacity-50';
+
+export function MessengerConnectionRow({ storeId, initial, ready }: { storeId: string; initial: MessengerConnectionStatus; ready: boolean }) {
+  const [connection, setConnection] = useState(initial);
+  const [pages, setPages] = useState<Array<{ id: string; name: string }> | null>(null);
+  const [code, setCode] = useState('');
+  const [error, setError] = useState('');
+  const [pending, startTransition] = useTransition();
+  const call = (action: string, pageId?: string) => startTransition(async () => {
+    setError('');
+    try {
+      const response = await fetch('/api/store-channels/messenger', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ storeId, action, pageId, revision: connection?.revision }) });
+      const result = await response.json();
+      if (!response.ok) throw Error(result.error);
+      if (result.url) { window.location.assign(result.url); return; }
+      if ('connection' in result) setConnection(result.connection);
+      if (result.pages) setPages(result.pages);
+      if (result.code) setCode(result.code);
+      if (action === 'connect') { setPages(null); setCode(''); }
+    } catch (failure) { setError(failure instanceof Error ? failure.message : '連線失敗，請重試'); }
+  });
+  return <ReminderSettingRow title="Facebook Messenger" description={connection ? `${connection.accountName}・${connection.enabled ? '已啟用' : connection.verified ? '測試通過・尚未啟用' : '已連接・待測試'}` : ready ? '尚未連接粉專' : '等待總部完成 Meta 串接設定'} action="設定" pending={pending} error={error}>
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="flex flex-wrap gap-2">
+        <button className={button} disabled={pending || !ready || connection?.enabled} onClick={() => call('authorize')}>授權 Facebook 粉專</button>
+        <button className={button} disabled={pending} onClick={() => call('pages')}>選擇已授權粉專</button>
+      </div>
+      {pages && <div className="flex flex-col gap-2">{pages.length ? pages.map(page => <button className={`${button} break-words text-left`} key={page.id} disabled={pending} onClick={() => call('connect', page.id)}>{page.name}</button>) : <p role="status" className="text-sm">尚無可連接粉專，請先授權具有管理權限的粉專。</p>}</div>}
+      {connection && <>
+        <div className="flex flex-wrap gap-2">
+          <button className={button} disabled={pending || connection.enabled} onClick={() => call('test')}>開始收發測試</button>
+          <button className={button} disabled={pending} onClick={() => call('status')}>確認測試結果</button>
+          <button className={button} disabled={pending || (!connection.enabled && !connection.verified)} onClick={() => { if (!connection.enabled || window.confirm('停用後此粉專將停止由蒸管家回覆，確定停用嗎？')) call(connection.enabled ? 'disable' : 'enable'); }}>{connection.enabled ? '停用 Messenger' : '開啟 Messenger'}</button>
+        </div>
+        {code && <div className="min-w-0 space-y-2 text-sm"><p>十分鐘內，從你的 Messenger 傳送以下測試碼給粉專。收到測試成功回覆後，點「確認測試結果」。</p><p className="break-all select-all">{code}</p><a className={button} href={`https://m.me/${encodeURIComponent(connection.accountId)}`} target="_blank" rel="noopener noreferrer">開啟粉專 Messenger</a></div>}
+        <p className="text-sm text-earth-500">測試只驗證 Messenger 收發，完整 AI 問答仍需完成整合驗收。</p>
+      </>}
+    </div>
+  </ReminderSettingRow>;
+}

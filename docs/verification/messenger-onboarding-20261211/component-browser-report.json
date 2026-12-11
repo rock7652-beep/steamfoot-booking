@@ -1,0 +1,288 @@
+{
+  "level": "hosted-isolated-component-preview",
+  "deploymentId": "dpl_pXD6UPTPYnzNx34f9aebhKSe5LMk",
+  "url": "https://steamfoot-booking-f49jkx6rr-rock7652-2111s-projects.vercel.app/",
+  "realMeta": false,
+  "realDevice": false,
+  "realAuthenticatedApp": false,
+  "results": [
+    {
+      "id": "rwd-1366x900",
+      "status": "PASS",
+      "buttons": [
+        {
+          "height": 44,
+          "right": 426.2109375,
+          "text": "授權 Facebook 粉專",
+          "width": 160.2109375
+        },
+        {
+          "height": 44,
+          "right": 566.2109375,
+          "text": "選擇已授權粉專",
+          "width": 132
+        },
+        {
+          "height": 44,
+          "right": 384,
+          "text": "開始收發測試",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 510,
+          "text": "確認測試結果",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 655.21875,
+          "text": "開啟 Messenger",
+          "width": 137.21875
+        }
+      ],
+      "height": 900,
+      "scrollWidth": 1366,
+      "width": 1366
+    },
+    {
+      "id": "rwd-1920x1080",
+      "status": "PASS",
+      "buttons": [
+        {
+          "height": 44,
+          "right": 703.2109375,
+          "text": "授權 Facebook 粉專",
+          "width": 160.2109375
+        },
+        {
+          "height": 44,
+          "right": 843.2109375,
+          "text": "選擇已授權粉專",
+          "width": 132
+        },
+        {
+          "height": 44,
+          "right": 661,
+          "text": "開始收發測試",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 787,
+          "text": "確認測試結果",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 932.21875,
+          "text": "開啟 Messenger",
+          "width": 137.21875
+        }
+      ],
+      "height": 1080,
+      "scrollWidth": 1920,
+      "width": 1920
+    },
+    {
+      "id": "rwd-1024x768",
+      "status": "PASS",
+      "buttons": [
+        {
+          "height": 44,
+          "right": 255.2109375,
+          "text": "授權 Facebook 粉專",
+          "width": 160.2109375
+        },
+        {
+          "height": 44,
+          "right": 395.2109375,
+          "text": "選擇已授權粉專",
+          "width": 132
+        },
+        {
+          "height": 44,
+          "right": 213,
+          "text": "開始收發測試",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 339,
+          "text": "確認測試結果",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 484.21875,
+          "text": "開啟 Messenger",
+          "width": 137.21875
+        }
+      ],
+      "height": 768,
+      "scrollWidth": 1024,
+      "width": 1024
+    },
+    {
+      "id": "rwd-768x1024",
+      "status": "PASS",
+      "buttons": [
+        {
+          "height": 44,
+          "right": 193.2109375,
+          "text": "授權 Facebook 粉專",
+          "width": 160.2109375
+        },
+        {
+          "height": 44,
+          "right": 333.2109375,
+          "text": "選擇已授權粉專",
+          "width": 132
+        },
+        {
+          "height": 44,
+          "right": 151,
+          "text": "開始收發測試",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 277,
+          "text": "確認測試結果",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 422.21875,
+          "text": "開啟 Messenger",
+          "width": 137.21875
+        }
+      ],
+      "height": 1024,
+      "scrollWidth": 768,
+      "width": 768
+    },
+    {
+      "id": "rwd-390x844",
+      "status": "PASS",
+      "buttons": [
+        {
+          "height": 44,
+          "right": 193.2109375,
+          "text": "授權 Facebook 粉專",
+          "width": 160.2109375
+        },
+        {
+          "height": 44,
+          "right": 333.2109375,
+          "text": "選擇已授權粉專",
+          "width": 132
+        },
+        {
+          "height": 44,
+          "right": 151,
+          "text": "開始收發測試",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 277,
+          "text": "確認測試結果",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 170.21875,
+          "text": "開啟 Messenger",
+          "width": 137.21875
+        }
+      ],
+      "height": 844,
+      "scrollWidth": 390,
+      "width": 390
+    },
+    {
+      "id": "rwd-360x800",
+      "status": "PASS",
+      "buttons": [
+        {
+          "height": 44,
+          "right": 193.2109375,
+          "text": "授權 Facebook 粉專",
+          "width": 160.2109375
+        },
+        {
+          "height": 44,
+          "right": 165,
+          "text": "選擇已授權粉專",
+          "width": 132
+        },
+        {
+          "height": 44,
+          "right": 151,
+          "text": "開始收發測試",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 277,
+          "text": "確認測試結果",
+          "width": 118
+        },
+        {
+          "height": 44,
+          "right": 170.21875,
+          "text": "開啟 Messenger",
+          "width": 137.21875
+        }
+      ],
+      "height": 800,
+      "scrollWidth": 360,
+      "width": 360
+    }
+  ],
+  "flows": [
+    {
+      "id": "keyboard-summary-open",
+      "status": "PASS"
+    },
+    {
+      "id": "error-retry-select-page",
+      "status": "PASS"
+    },
+    {
+      "id": "requires-verification-before-enable",
+      "status": "PASS"
+    },
+    {
+      "id": "resize-and-reopen-preserve-code",
+      "status": "PASS"
+    },
+    {
+      "id": "verify-and-enable",
+      "status": "PASS"
+    },
+    {
+      "id": "native-confirm-cancel",
+      "status": "BLOCKED",
+      "reason": "Dialog handling detached the browser. The user closed the dialog; cancel-versus-accept was verified only by jsdom."
+    },
+    {
+      "id": "post-dialog-final-disabled-state",
+      "status": "PASS"
+    }
+  ],
+  "viewportReset": true,
+  "sourceHashes": {
+    "src/app/(dashboard)/dashboard/settings/ai-butler/messenger-connection-row.tsx": "56b1ccddca362ece9c44829678b5fcf7d2b9c32c886ba792a758a55d22f24f64",
+    "src/components/admin/reminder-settings-list.tsx": "b9a529345ee6eb3f54d0b046f0a0bc68042d7ccf0c9e3324ee9732cc04416997",
+    "src/components/admin/reminder-settings-list.module.css": "0c63c2869b8dca1813e636645921264fefe9002507f9d3aef1c5f256e535fdd5",
+    "src/app/globals.css": "e87362fafb797698c488fec4ca10fa6cab4ed28f93e695d8f7baa613aa5d29be"
+  },
+  "assetHashes": {
+    "vercel.json": "223ae2b33b7fb92a2756e0aee8db38e2e1a15231f8e0cb14b36b6378fbc53c90",
+    "app.css": "ee2eaf2798520e43fa9ba38830df4c59ee6e9bf5fc153f38e850eb803cbd1dea",
+    "app.js": "0c7eff44a93a97e062417b81966d934ab4785257c52dcc92192bff1ee1446e1b",
+    "index.html": "c7d444945646377d11308e9599f2068cd3c31195249522c3233b8d42c67e3c86"
+  }
+}

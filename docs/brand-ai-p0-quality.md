@@ -1,3 +1,23 @@
+## 2026-12-11：Messenger 門市自助授權開發草稿
+
+- 使用者核准先做 Messenger，由店長自行授權、測試與開通，IG 後續沿用操作。使用者確認沿用現有 Meta App。
+- 本地支線 `feat/messenger-store-onboarding`。加入共用通道連接／短期授權資料、加密粉專憑證、綁定操作者及門市的一次性 OAuth state、粉專選擇、簽章 webhook 一次性測試碼及收發成功後才可啟用。介面沿用 ReminderSettingRow、原 AI 功能資格與門市寫入權限。IG 僅預留資料層 provider，尚未接上 API。
+- 本機驗證：4 項新測試、8 項現有回歸通過，新增程式 ESLint 通過、Prisma schema validate 通過。TypeScript 初次記憶體不足，增加 heap 後找到既有 UI 測試需傳入新 props，已補正，最終 tsc --noEmit 通過。最終三檔測試合計 12 項通過。
+- 尚未達成交付驗收：真實 PostgreSQL migration、OAuth callback／跨店權限整合測試、桌機與 iPad Preview、Meta 真實授權及訊息收發、既有環境憑證與新連接互動、停用／併發／失敗恢復和全套發布檢查仍未完成。
+- 重要接續：既有 Messenger webhook 使用 DigitalButlerRuntime 預約流程；LINE 自由問答位於 store-ai-line。仍需完成共用 AI 問答接入及真人接手驗收，不能將本地開通介面描述為暖暖管家完整多通路已可用。既有提醒／診斷仍取環境憑證，需核對與新通道設定一致性。
+- 唯讀核對 Vercel 環境變數名稱：已有 MESSENGER_APP_ID、MESSENGER_VERIFY_TOKEN、MESSENGER_PAGE_ID_ZHUBEI、MESSENGER_PAGE_ACCESS_TOKEN_ZHUBEI 及正式加密金鑰。未找到 MESSENGER_APP_SECRET、MESSENGER_LOGIN_CONFIG_ID、MESSENGER_OAUTH_REDIRECT_URI。沒有讀取或輸出明文憑證。
+- 10:04 使用者登入現有 App 後，於 Meta 實際建立「蒸管家門市 Messenger 授權」組態。App ID `1019175470965183`，Login Configuration ID `1672168634365772`。採一般登入及用戶存取權杖，權限為 `pages_show_list`、`pages_messaging`、`pages_manage_metadata`，成功對話框及組態清單已核對。這是登入組態建立，尚未代表粉專授權成功、App 已發布或店長已能開通。
+- 使用者明確確認後，Meta Facebook Login OAuth redirect URI 已儲存為 `https://www.steamfoot.com/api/store-channels/messenger/callback`，重新載入後核對仍存在，HTTPS 與 Strict 模式均啟用。此 URI 對應本地草稿 callback，尚未部署，不能作為 OAuth 全流程已成功的證據。App Secret 安全配置及 Vercel 的 Login Configuration ID／callback 環境設定仍待完成。
+- 12/11 使用者完成 Meta 密碼驗證並明確授權接續操作後，已從同一 App 的已顯示欄位安全讀取 App Secret，寫入 Vercel `steamfoot-booking` 的 Production `MESSENGER_APP_SECRET`（`sensitive`、不可解密顯示），並配置 `MESSENGER_LOGIN_CONFIG_ID=1672168634365772` 與 `MESSENGER_OAUTH_REDIRECT_URI=https://www.steamfoot.com/api/store-channels/messenger/callback`。寫入回應無失敗，密鑰以單筆 metadata 再讀確認，另兩項以清單確認；未將明文密鑰寫入 repository 或回覆。
+- 更正上述「未找到」的證據限制：Vercel 環境清單會截斷，缺少項目不能證明不存在；本次 upsert 回應顯示 App Secret 曾已存在，已更新為使用者這次驗證的同一 App 密鑰。本次只配置 Production，不將正式憑證複製到 Preview；未重新部署，因此現行 deployment 不會自動載入更新。正式站目前為 main `287ead05e175901c4f313ff85aa03c1e0ee40246`、`dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj`（READY），自助開通仍為本地草稿，尚待上述發布驗收。
+- 本輪局部回歸：`npx vitest run src/__tests__/store-channel-onboarding.test.ts src/__tests__/messenger-app-access-token.test.ts src/__tests__/ai-butler-workspace-client.test.ts`：開通及 workspace 兩檔 6 項通過；App Access Token 兩項因 `next-auth/lib/env.js` 匯入 `next/server` 解析失敗，未到行為斷言，記為測試執行環境阻擋，不能宣稱全部通過。本輪沒有修改產品程式或測試來跳過此阻擋。
+- 本輪後續已排除上述 App Access Token 測試載入問題：拆出 server-only credential 模組，避免一般 Messenger 設定載入門市登入權限鏈。修正原門市回跳、一次性選擇的外部訂閱重送、測試 webhook 發送競態、啟用前粉專身分及 verified 狀態的原子核對、停用後待送回覆。最終 28 檔／130 項 Messenger 相關測試全通過（含 30 項實際 PGlite SQL／route／簽章 webhook 整合及 5 項前端操作），tsc 通過，ESLint 0 error／1 項既有 warning。詳見 [本輪四態驗收](verification/messenger-onboarding-20261211/README.md)。
+- 完整驗收仍受阻：本機瀏覽器 binary 缺失，下載遭網路限制；Cloud Browser 無法連到 executor 預覽，錯誤頁觀察被 URL policy 拒絕，沒有繞過。桌機／iPad RWD、原生 PostgreSQL／Prisma pool 及真實 Meta 授權收發未完成。未建立發布候選、未推送、未部署；本輪沒有正式資料寫入或真實外發，不得標示自助開通已正式可用。
+- Meta 後台目前仍為「尚未發佈」；發布頁顯示必要設定已完成，Messenger 三項登入權限顯示「可供測試」。本輪僅唯讀核對，沒有發布 App 或擴大權限，不能宣稱其他店長已正式可用。
+- 後續使用者確認接續後，Connected Chrome 恢復，已建立僅含 React 元件／CSS／合成 API 的 [hosted 畫面預覽](https://steamfoot-booking-f49jkx6rr-rock7652-2111s-projects.vercel.app/)（`dpl_pXD6UPTPYnzNx34f9aebhKSe5LMk`，Preview READY），六種尺寸無整頁溢出、操作區至少 44px，驗證鍵盤展開、錯誤重試、粉專選擇、測試前禁止啟用、尺寸及收合保留狀態、測試後啟用。非完整登入後台／真機或真實 Meta 證據。native confirm 曾使連線中斷，使用者關閉後恢復；瀏覽器取消／確認兩分支未完整驗證，保留限制。
+- 另建立短時隔離 sandbox，以 PostgreSQL 18、專案實際 generated Prisma 6.19.2 client、connection_limit=1 跑同 30 項 API／簽章 webhook／併發整合，30/30 通過。測試使用 owned private socket、deny-all 外連，環境已停機，未帶入正式憑證或資料。原生 fixture enum 對齊後通過，沒有更改業務邏輯遷就測試。新增 @types/pg 開發型別相依，保留可再執行的 native opt-in helper。
+- 初始草稿紀錄（狀態已由上方後續驗收取代）：當時未推送、未合併、未部署、未安裝 migration、未在正式粉專傳訊。後續部署仍須遵循正式授權流程。
+
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
 ## 2026-12-09：按 LINE 訊息 ID 取得引用原文
