@@ -22,6 +22,6 @@ CREATE TABLE "StoreChannelAuthorization" (
 ALTER TABLE "StoreChannelConnection" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "StoreChannelAuthorization" ENABLE ROW LEVEL SECURITY;
 
-REVOKE ALL ON TABLE "StoreChannelConnection" FROM PUBLIC;
-REVOKE ALL ON TABLE "StoreChannelAuthorization" FROM PUBLIC;
+REVOKE ALL ON TABLE "StoreChannelConnection" FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON TABLE "StoreChannelAuthorization" FROM PUBLIC, anon, authenticated;
 CREATE INDEX "StoreChannelAuthorization_expiresAt_idx" ON "StoreChannelAuthorization"("expiresAt");

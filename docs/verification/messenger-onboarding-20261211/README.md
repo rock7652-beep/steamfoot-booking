@@ -52,3 +52,11 @@ Cloudflare 本次沒有配置變動，隔離路由呼叫沒有穿過正式 Cloud
 下一步由執行者整理審查候選，依既有合併／部署／migration 授權流程完成完整 runtime、真實 Meta 授權及收發驗收。完整 AI 問答／真人接手仍另按原草稿範圍推進。
 
 Meta 後台唯讀核對：App 仍為「尚未發佈」；發布頁表示必要設定已完成，要求先檢查使用案例和檢閱許可。pages_show_list、pages_manage_metadata、pages_messaging 在權限表皆顯示「可供測試」。沒有點擊發布、增加權限或提出檢閱申請，亦不將可供測試解讀為已向所有店長開放。
+
+## 完整隔離 Preview 核准後的接續
+
+使用者明確核准本分支納入完整隔離驗收。沿用 steamfoot-preview（ttworfzgwejdeolegkxl），精確來源與雙連線檢查保留，dispatcher 固定 module-roster-preview 並跳過自動 migration，BRAND_AI_ENABLED=0、Beauty 通知關閉，runtime 所有 Preview 外發封鎖不放寬。Preview 的測試 auth 與加密金鑰獨立，沒有把正式 Meta App Secret 複製進 Preview。
+
+已只在隔離庫安裝兩張通道表；在首次 shared 安裝前加入明確撤銷 anon／authenticated 的 table grants，以涵蓋 Supabase default privileges，新增實際 SQL 回歸。安裝後核對兩表 RLS=true、兩角色 SELECT=false。先前原生 PostgreSQL 30/30 的服務來源不變；這項 migration grant 收緊另外以 PGlite default-grant 案例及實際 Supabase PostgreSQL 17 驗證，不冒充原生 18 首輪已測過新增 REVOKE。
+
+首輪 GitHub CI（92708df）：全量 Vitest、Targeted、Typecheck、ESLint、automated QA 通過；store-ai-work-postgres 為既有 care automation fixture 的時鐘失配（午前執行時建立的預約時間早於模擬 sentAt）。修正 fixture 的 createdAt，保留原斷言，待下一輪 CI 真實 PostgreSQL 重驗。完整 runtime 及真實 Meta 仍未驗收，不可發布。

@@ -1,0 +1,18 @@
+import { PGlite } from '@electric-sql/pglite';
+import { readFileSync } from 'node:fs';
+import { afterAll, beforeAll, expect, it } from 'vitest';
+const db=new PGlite();
+beforeAll(async()=>{
+  await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE TABLE "Store" (id TEXT PRIMARY KEY); ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon,authenticated;`);
+  await db.exec(readFileSync('prisma/migrations/20261211090000_store_channel_onboarding/migration.sql','utf8'));
+});
+afterAll(()=>db.close());
+it('revokes inherited default table grants as well as PUBLIC access for both private channel tables',async()=>{
+  for(const table of ['StoreChannelConnection','StoreChannelAuthorization'])for(const role of ['anon','authenticated']){
+    const result=await db.query('SELECT has_table_privilege($1,$2,\'SELECT\') AS readable,has_table_privilege($1,$2,\'INSERT\') AS writable',[role,'"'+table+'"']);
+    expect(result.rows).toEqual([{readable:false,writable:false}]);
+  }
+});
+it('keeps RLS enabled on both tables even when default privileges would have exposed them',async()=>{
+  expect((await db.query(`SELECT relrowsecurity FROM pg_class WHERE relname IN ('StoreChannelConnection','StoreChannelAuthorization')`)).rows).toEqual([{relrowsecurity:true},{relrowsecurity:true}]);
+});
