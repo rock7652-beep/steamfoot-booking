@@ -115,3 +115,20 @@
 - 真實測試前才提出暖暖 e182e256-98ca-4c78-970b-d4b118066c51／Page536890669508668／指定 actor 的 review allowlist、短期驗收及最多1則上限；不啟用 public，不借隔離庫改綁正式 Page，不更改共用 callback。
 - 第一個正式外部步驟僅驗證 grant；「套用」涉及正式資料與憑證路由切換，仍需明確批准或交給本人操作，不能因簽章測試成功就自動套用。
 - 不能保證 Meta 撤銷／token 到期／上游中斷或已在傳輸中的請求不影響服務；程式保證的是本候選不先停用舊連線、不覆寫訂閱、不在驗證失敗後接管。
+
+## 不中斷候選最終驗收
+
+- Head86078365799dce9be0ba8f4c886344f1a1f354c0／tree e94bd61ddda29db886933af5297e610a15cf3fb2，仍為草稿，未合併。Required CI and QA PASS；全量18,909 passed／699原有 skips，Typecheck／ESLint／Targeted／framework與三項獨立 audit PASS，Booking依scope skipped。
+- 真實PG18.7／Prisma6.19.2／pool=1：81/81、zero skips，17來源hash同；實際元件與CSS的合成HTTP Chromium：23案例、七尺寸READY／VERIFIED／恢復後OFF共21版面、5來源hash同，無整頁溢出／控制≥44px／無外部請求。此為元件隔離，不能當真實Meta或實體裝置。
+- Product runtime=0fb3e39374f5178a474ab716f139bda426b47512，READY dpl_2Sy3nDDeQUM2PNfpZ9Zc3oFWzoot。最後只加QA runner／branch-scoped workflow，取消QUEUED多餘產品建置，runtime來源不變。
+- Hosted正常最小STAFF登入→設定→AI→Messenger、OFF／空清單與1128×851無溢出PASS；未在HostedDB假造Meta pending proof。驗後使用者SUSPENDED、Staff／Store INACTIVE、資格LOCKED、密碼清除、通道／授權0，舊登入重載回登入頁。
+- 正式唯讀重查仍原main287ead0／dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj，五張新表不存在，暖暖ACTIVE／ai_butler ENABLED，部署保護未變；本輪未改任何正式Meta訂閱或傳送。
+- 最終完整來源hash與版面數值已保存在原PR description，避免為收尾報告重建產品。下一個正式決策只先核准是否合併這個預設OFF的預備版本；合併後回報實際main SHA，再核准指定schema與部署，不自動切換暖暖。
+
+## 正式預備發布停止條件已觸發：交易內另取連線
+
+指定三份增量SQL已正式套用並驗證五表RLS、公開grants撤銷、postgres owner可讀寫、五表0筆；release明設off。build dpl_E3Utp1isnGYSpxbF3QfWPoqz3bPL／source8980222在BUILDING時取消，沒有Promote。正式www alias仍指向舊dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj，未切換暖暖。
+
+在withActiveConversation持有Prisma transaction期間，舊授權guard與current connection重查另向outer prisma拿連線，不符合pool=1。原81案例mock runtime，不能替代此風險證據。修正callback傳入原transaction reader，所有送出前授權SQL均在相同reader；不加timeout或pool、不移除鎖與撤銷保護。新增真實runtime guard／generated Prisma單連線回歸，native門檻86、18個source hashes，尚待新SHA CI。
+
+重新發布必須使用修正後經審核的main SHA；不得重啟原8980222建置。正式schema可安全保留，沒有連接／授權業務記錄；本輪不建立驗證proof或傳送。來源變更後先提供修正PR與完整驗收，再依授權續行發布。
