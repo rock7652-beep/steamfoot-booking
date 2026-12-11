@@ -1,3 +1,15 @@
+## 2026-12-12：改為先完成暖暖既有 Messenger＋AI 客服（開發候選）
+
+使用者接受先不做自助開通，接續既有 Messenger 的共用AI與真人接手，保留暖暖既有連接／訂閱／token／回呼；自助與Meta送審暫停。原送審草稿僅儲存三項用途更新、隔離流程指示及資料處理者存在／官方Facebook登入的事實；法定負責人／國家安全索資與實際公司程序尚未填，未提交Meta、未發佈App，未將暖暖拿作審查啟停演示。先前待補的問卷事實不再阻擋本輪隔離開發。
+
+從main a1254b4983dc41f627f32f5662f637dd95bad5e2建立獨立worktree messenger-ai-runtime／分支fix/messenger-ai-runtime，未重用或覆寫他人PR（查無其他open Messenger PR）。沿用runStoreAiTrial共用模型／知識／費控／工具／結果驗證，並抽出原LINE服務時間／HQ／AI開關gate；LINE獨立停發保留。Messenger PSID以App secret＋provider domain＋store＋Page做HMAC，絕不當LINE會員；首版僅一般客服、既有真人客服待辦，不提供私人會員查詢／異動。短期記憶與事件claim分離，MSGR寫入既有varchar(8)欄位，不增加schema／migration。真人持有時連固定流程亦停止；派送前對比同一provider／Page客服紀錄，包含模型執行間接手又關閉的情況。尚未處理Meta原生Inbox手動回覆的自動偵測，不宣稱可見該人工訊息。
+
+HTTP邊界重查store／revision／legacy來源；新onDispatch通知在真正HTTP啟動後才釋放ownership交易，tx存活期間完成授權讀取；不占用pool=1連線等待Meta回應。測試碼／既有流程優先，只有未處理文字走AI；舊路由在server rollout預設空時不載入AI。啟用需精確STORE_AI_MESSENGER_STORE_IDS且既有AI資格／設定均通過，本輪未設定正式rollout、未更動正式env或資料、未發送Meta／LINE或呼叫付費模型。
+
+最新本機9檔300 PASS、1檔116原生PG選用略過，包含新adapter27項及SQL/API108項；抽取gate後既有LINE webhook與共用core單元回歸通過。新增兩項native共用ledger／pool=1及provider人工持有案例，尚待同來源CI，不把略過當PASS。另補Messenger schema／共用instructions增量<=64 bytes的容量檢查。完整本機Typecheck與變更檔ESLint通過（首次fixture Adapter→Prisma reader的型別註記不相容已修正，重新完整檢查PASS），原生PG、完整CI、審查與hosted／真實模型／Messenger端對端尚未完成；不宣稱正式AI客服上線。
+
+本分支Vercel自動部署明確false，保留main=false，避免未核准的Preview／正式建置；沒有新增付費瀏覽器或模型測試。現有overview只補MSGR的Messenger標示，表格骨架與字級未變；依Framework第40節的實際RWD預覽尚未執行，不宣稱完成UI驗收。下一步由助理完成同來源必要CI／原生與審查後整理限定發布候選，不能沿用PR1758測試數字冒充新AI接入驗收。
+
 ## 2026-12-11：Messenger 提醒憑證一致性與逾時回收修正（開發中）
 
 使用者要求持續完成，不再逐步重問確認。從最新main b786f71建立獨立worktree／fix/messenger-readiness，保留既有未提交歷史報告；遠端沿用已核准的feat/messenger-store-onboarding隔離Preview分支，新修正PR另建，不改已合併PR內容。正式www仍已驗證OFF版e336b735；本輪不改正式env、資料、Meta或外發，不套用新連線。

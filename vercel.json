@@ -66,6 +66,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/messenger-ai-runtime": false,
       "fix/line-reply-content-context-20261209": false,
       "fix/store-ai-quoted-text-20261209": false,
       "fix/store-ai-reply-status-20261209": false,

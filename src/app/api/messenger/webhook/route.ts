@@ -97,6 +97,11 @@ async function handleMessagingEvent(
     if (!store.connection.enabled) return;
   }
 
+  const ai = (process.env.STORE_AI_MESSENGER_STORE_IDS ?? '').split(',').some(id => id.trim() === store.id)
+    ? await (await import("@/server/services/store-ai-messenger")).prepareStoreAiMessengerTurn({
+      storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text,
+      occurredAt: new Date(event.timestamp ?? NaN) }) : null;
+  if (ai?.held) return;
   const runtime = new DigitalButlerRuntime();
   const result = await runtime.handleText({
     storeId: store.id,
@@ -109,7 +114,11 @@ async function handleMessagingEvent(
     text,
   });
 
-  if (!result.handled || result.messages.length === 0) return;
+  if (!result.handled) {
+    if (ai) await ai.answer();
+    return;
+  }
+  if (result.messages.length === 0) return;
 
   const messages = await Promise.all(result.messages.map(async (intent) => {
     if (intent.type !== "text" || intent.urlButton?.url !== ZHUBEI_EXPERIENCE_BOOKING_URL) return intent;

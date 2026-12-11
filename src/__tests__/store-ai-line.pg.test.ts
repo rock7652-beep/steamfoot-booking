@@ -17,6 +17,11 @@ vi.mock("@/lib/line-config", () => ({
   LINE_TOKEN_NOT_CONFIGURED_ERROR: "LINE token not configured for store",
 }));
 
+// Messenger metadata transport is isolated; AI ledger/state/ownership below use the actual native Prisma pool.
+vi.mock("@/lib/messenger-outbound-page", () => ({ resolveMessengerOutboundPage: async () => ({
+  ready: true, pageId: "123", accessToken: "synthetic-only", authorization: "legacy",
+}) }));
+
 // CI's store-ai-work-postgres job sets STORE_AI_WORK_PG_TESTS on a pushed database; the isolated QA framework supplies
 // STORE_AI_LINE_PG_URL instead, and this file then builds a database of its own (the two run in parallel there).
 const { createOwnPgDatabase } = await import("./helpers/own-pg-database");
@@ -2868,4 +2873,52 @@ it.skipIf(!enabled)("E7 care context: a verified member's recent notices and a q
   expect(String(none.mock.calls[0][1]?.body)).not.toContain("customer-care-notices");
   const last = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" } });
   expect((last.diagnostics as Record<string, unknown>).careContext).toBeUndefined();
+});
+
+
+it.skipIf(!enabled)("Messenger uses the same native AI ledger without treating a PSID as a LINE member, deduplicates redelivery", async () => {
+  await seed();
+  const { prepareStoreAiMessengerTurn } = await import("@/server/services/store-ai-messenger");
+  const transport = vi.fn<typeof fetch>(async () => message("您好，請問需要了解哪一項服務？"));
+  const url = new URL(process.env.DATABASE_URL!);
+  url.searchParams.set("connection_limit", "1");
+  const { PrismaClient } = await import("@prisma/client");
+  const messengerDb = new PrismaClient({ datasources: { db: { url: url.toString() } } });
+  try {
+  const delivered: string[] = [];
+  const sendMessenger = async (args: Parameters<typeof import("@/lib/messenger").sendMessengerMessages>[0]) => {
+    args.onDispatch?.();
+    // A pool=1 query can finish only after the ownership tx releases. It models waiting for the HTTP response.
+    await messengerDb.$queryRaw`SELECT 1`;
+    delivered.push(args.messages[0].text!);
+    return { success: true };
+  };
+  const input = { storeId: STORE, storeSlug: "zhubei", pageId: "123", senderId: "456", messageId: "pg-messenger-one",
+    text: "你好", occurredAt: new Date(), env: { ...env, MESSENGER_APP_SECRET: "test-app-secret", STORE_AI_MESSENGER_STORE_IDS: STORE },
+    transport, reply: sendMessenger, database: messengerDb };
+  const turn = await prepareStoreAiMessengerTurn(input);
+  expect(turn?.held).toBe(false); expect(await turn!.answer()).toBe("REPLIED");
+  const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "MSGR" } });
+  expect(log.diagnostics).toMatchObject({ verifiedCustomer: false, delivered: true });
+  expect(delivered).toHaveLength(1);
+  const again = await prepareStoreAiMessengerTurn(input);
+  expect(await again!.answer()).toBe("DUPLICATE"); expect(delivered).toHaveLength(1); expect(transport).toHaveBeenCalledTimes(1);
+  expect(await prisma.storeAiConversation.count({ where: { storeId: STORE } })).toBe(1);
+  expect(await prisma.storeAiTrialLog.count({ where: { storeId: STORE, channel: "LINE" } })).toBe(0);
+  } finally { await messengerDb.$disconnect(); }
+});
+
+it.skipIf(!enabled)("Messenger honours an existing provider-scoped real support case before asking the model", async () => {
+  await seed(); await liveSupportFlow();
+  const { openHumanSupportFromStoreAi } = await import("@/server/services/human-support-handoff");
+  const { prepareStoreAiMessengerTurn } = await import("@/server/services/store-ai-messenger");
+  const transport = vi.fn<typeof fetch>(async () => message("must not run"));
+  const input = { storeId: STORE, storeSlug: "zhubei", pageId: "123", senderId: "456", messageId: "pg-human",
+    text: "請真人回覆", occurredAt: new Date(), env: { ...env, MESSENGER_APP_SECRET: "test-app-secret", STORE_AI_MESSENGER_STORE_IDS: STORE }, transport };
+  expect(await openHumanSupportFromStoreAi({ storeId: STORE, provider: "MESSENGER", channelAccountId: "123",
+    senderId: "456", messageId: "pg-human-request", webhookEventId: "pg-human-request", text: input.text, occurredAt: input.occurredAt })).toBe("OPENED");
+  const turn = await prepareStoreAiMessengerTurn(input);
+  expect(turn?.held).toBe(true); expect(await turn!.answer()).toBe("HUMAN_HANDOFF"); expect(transport).not.toHaveBeenCalled();
+  const otherPage = await prepareStoreAiMessengerTurn({ ...input, pageId: "999" });
+  expect(otherPage).toBeNull();
 });
