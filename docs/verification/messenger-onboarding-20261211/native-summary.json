@@ -1,0 +1,24 @@
+{
+  "total": 30,
+  "passed": 30,
+  "failed": 0,
+  "skipped": 0,
+  "connectionLimit": 1,
+  "networkPolicy": "deny-all",
+  "postgresql": "18",
+  "prisma": "6.19.2",
+  "database": "owned-private-socket disposable database",
+  "sessionId": "sbx_5uB7B6El7kEy4Ugp8YWgASO4abQ7",
+  "commandId": "cmd_03e399198c6f48e9a611f082e9ae",
+  "exitCode": 0,
+  "cleanup": "STOPPED",
+  "provenance": "Copied from native sandbox command output; matches the final successful test run and source hashes.",
+  "hashes": {
+    "src/server/services/store-channel-onboarding.ts": "1b30e0553dbc91fe572e7ccca1f201e06cbadc856752daafa8a7637b02e3decb",
+    "src/app/api/store-channels/messenger/route.ts": "9c9e1394525138b5a07a5470183cc81dc3b7bccbea670d795ca4a54e9a153667",
+    "src/app/api/store-channels/messenger/callback/route.ts": "19b506da5e12e869d27c73d174f3bb4690f17b99cac2f4bf462e4b9fee1a1b51",
+    "src/app/api/messenger/webhook/route.ts": "22edfbe4f63f350bf3af4d76f4fbb8a43dc2e43d426e2f67f3f770aa47ca46e3",
+    "src/__tests__/messenger-onboarding-integration.test.ts": "1697faefd2539682bd5f7413bae6d8a75806f0b5fc33afe24200e425c31f8bb8",
+    "src/__tests__/helpers/messenger-native-test-db.ts": "e570d47b07e33e3e1eb34aed7c802e1d7349ee8b6cbb3382b606faa3c244494b"
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "total": 40,
+  "passed": 40,
+  "failed": 0,
+  "skipped": 0,
+  "hashes": {
+    "src/server/services/store-channel-onboarding.ts": "749d83c70fb48b4db5293f31bc3b378c7ad7be4ce5ea771179665c96bc9c71c9",
+    "src/server/services/messenger-authorization-lifecycle.ts": "ba0f60a613c5aacd1f206ee444b9347283b72a806c344786443ebe7a03cefbee",
+    "src/server/services/meta-lifecycle-callback.ts": "926a66846dbcf1ccc3e0db539c55398195736aa772fc1f68a9c6b8046c99c0e5",
+    "src/lib/meta-signed-request.ts": "5a5bb0b46ad9d58fc3f2409fbe4fc0240d882265ec90649cb6a08fd007e82011",
+    "src/lib/messenger-delivery-authorization.ts": "b38a0b25ccde619d070630f12fa49dbe87f0692ef836c74b114ecc6c6e6aac8a",
+    "src/lib/messenger.ts": "6fec3e6c6bf6604bb82fc272462b02d370a0cda88bcb40a4ea00517c697f8ed8",
+    "src/lib/messenger-config.ts": "901136908e6a75b3602e501c85a5e621a1080ef16611cb0628db9c8e6a6aba1b",
+    "src/app/api/store-channels/messenger/callback/route.ts": "ee602ccdba50c2931f122a7af616ce2277d8ec13a5c60f03f26c841af72051d1",
+    "src/__tests__/messenger-onboarding-integration.test.ts": "673a65051478eef90f3e7eb9c21a635da45c99595cb6d0630c544e052412c2ae",
+    "prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f"
+  },
+  "postgresql": "18.7",
+  "prisma": "6.19.2",
+  "connectionLimit": 1,
+  "networkPolicy": "deny-all during tests",
+  "socket": "0700 owned private socket; no TCP listener",
+  "sessionId": "sbx_zCvg0YmpHl6CKyl36F84SC0ZAIsa",
+  "commandId": "cmd_d5d1fe11fc184f6398bdcddb5253",
+  "exitCode": 0,
+  "cleanup": "STOPPED",
+  "realMeta": false,
+  "candidateStatus": "PRE_RESERVATION_SNAPSHOT; final pending-routing reservation must pass the native CI step"
+}

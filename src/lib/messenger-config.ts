@@ -1,3 +1,4 @@
+import { connectionToken, type ChannelConnection } from "@/lib/store-channel-credentials";
 import { prisma } from "@/lib/db";
 import { createHash } from "node:crypto";
 
@@ -134,7 +135,17 @@ export async function resolveMessengerStoreByPageId(pageId: string): Promise<{
   id: string;
   slug: string;
   accessToken: string;
+  connection?: ChannelConnection;
 } | null> {
+  const rows = await prisma.$queryRaw<ChannelConnection[]>`SELECT c.* FROM "StoreChannelConnection" c JOIN "Store" s ON s."id"=c."storeId" WHERE c."provider"='MESSENGER' AND c."accountId"=${pageId} AND NOT s."isDemo" AND s."operatingStatus" IN ('ACTIVE','TRIAL')`;
+  if (rows[0]) {
+    const connection = rows[0];
+    if (connection.credential.revoked || connection.credential.pending) return null;
+    const store = await prisma.store.findUniqueOrThrow({ where: { id: connection.storeId }, select: { slug: true } });
+    return { id: connection.storeId, slug: store.slug, accessToken: connectionToken(connection), connection };
+  }
+  const managed = await prisma.$queryRaw<Array<{ accountId: string }>>`SELECT "accountId" FROM "MessengerManagedPage" WHERE "accountId"=${pageId}`;
+  if (managed.length) return null;
   const stores = await prisma.store.findMany({
     where: {
       isDemo: false,

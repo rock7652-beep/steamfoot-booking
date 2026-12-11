@@ -1,0 +1,44 @@
+{
+  "candidate": "07275d0721104442bae42e2aaa52bc31d41f0189",
+  "tree": "96fd6a11fd3924042ad02941d659b623d769cfa4",
+  "deploymentId": "dpl_BP9M2QeCmoaEPpha1JBJbANyEHjW",
+  "url": "https://steamfoot-booking-krspz8cmd-rock7652-2111s-projects.vercel.app",
+  "deployment": "READY",
+  "tests": {
+    "focused": 56,
+    "failed": 0,
+    "typecheck": "PASS",
+    "eslint": "PASS",
+    "requiredCI": "PASS",
+    "fullVitest": "PASS",
+    "postgresCI": "PASS",
+    "independentDatabaseAudits": "PASS"
+  },
+  "hostedUi": {
+    "normalSyntheticOwnerLogin": "PASS",
+    "officialLoginPrivacyAndRevocationGuidance": "PASS",
+    "noFacebookCredentialFields": true,
+    "emptyAuthorizedPageList": "PASS",
+    "viewport": {
+      "width": 1363,
+      "height": 936,
+      "documentScrollWidth": 1348,
+      "messengerRowWidth": 854,
+      "actionHeight": 44
+    },
+    "iPadAndPhoneForNewCopy": "NOT VERIFIED; current cloud browser does not expose viewport resizing; old candidate evidence is separate",
+    "localBrowserAttempt": "BLOCKED; chromium launcher exists but underlying binary is absent"
+  },
+  "isolation": {
+    "database": "steamfoot-preview",
+    "realMetaCalls": false,
+    "externalDelivery": "BLOCKED",
+    "syntheticOwnerSuspendedAfterTest": true,
+    "testStaffAndStoreInactive": true,
+    "testEntitlement": "HIDDEN",
+    "temporaryPreviewAccess": "10-minute deployment-scoped link; revoked after test"
+  },
+  "publicLaunch": "BLOCKED; App review / advanced access / applicable Tech Provider verification unconfirmed, automatic deauthorization and data deletion callbacks pending",
+  "productionChanges": false,
+  "userCredentialsCollectedInProduct": false
+}

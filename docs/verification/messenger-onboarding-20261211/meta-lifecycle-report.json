@@ -1,0 +1,338 @@
+{
+  "level": "isolated synthetic callbacks plus real SQL",
+  "tests": {
+    "relatedFiles": 33,
+    "relatedPassed": 175,
+    "failed": 0,
+    "nativePassed": 41,
+    "nativeFailed": 0,
+    "typecheck": "PASS",
+    "eslint": "PASS; existing messenger-config _token warning unchanged",
+    "schemaValidation": "PASS",
+    "nativeFinalCandidate": "PASS; final-head native rerun 41/41, zero skips, 13 hashes identical",
+    "previewGuardAndSqlPassed": 122,
+    "requiredCi": "PASS",
+    "fullVitestPassed": 18865,
+    "fullVitestExistingSkipped": 699,
+    "fullVitestUnhandledErrors": 0,
+    "fixtureRegressionPassed": 10
+  },
+  "nativeEvidence": "meta-lifecycle-native-summary.json",
+  "database": {
+    "project": "steamfoot-preview",
+    "ref": "ttworfzgwejdeolegkxl",
+    "migrationInstalled": true,
+    "newTablesRls": true,
+    "anonSelect": false,
+    "authenticatedInsert": false,
+    "managedPageMigrationInstalled": true,
+    "managedPageRls": true
+  },
+  "cases": [
+    "signed scope and wrong-app signature",
+    "expired/future/malformed/oversized signed request",
+    "revocation during OAuth exchange and Page subscription",
+    "older callback does not revoke newer grant",
+    "fresh official reauthorization after prior revocation",
+    "deletion receipt idempotence and private status lookup",
+    "receipt persistence failure rolls back revocation",
+    "revoked routing never falls back to environment token",
+    "RESPONSE and UTILITY send barriers",
+    "later messages in a batch stop after revocation",
+    "token-free pending routing barrier before first external subscription",
+    "revoked old Page cannot fall back to environment token after reconnecting another Page"
+  ],
+  "realMetaCallbacks": "NOT VERIFIED",
+  "publicMetaApproval": "NOT VERIFIED",
+  "productionMigration": false,
+  "productionDeployment": false,
+  "customerMessagesSent": false,
+  "uiScope": "Existing workspace untouched; new status endpoint is plain text. Prior iPad/phone UI gap remains explicitly unverified.",
+  "limits": [
+    "Cannot recall an HTTP request already in transport.",
+    "Legacy environment credentials have no ASID provenance; reconnect before public rollout.",
+    "Page-scoped customer data cannot be inferred from a Login app-scoped ID; existing deletion instruction applies.",
+    "Pseudonymous barriers and minimal routing keys retained to prevent replay; privacy/retention review required.",
+    "Final head native rerun passes with identical 13 runtime/migration hashes. Earlier committed pre-reservation summary remains historical."
+  ],
+  "hashes": {
+    "src/lib/meta-signed-request.ts": "5a5bb0b46ad9d58fc3f2409fbe4fc0240d882265ec90649cb6a08fd007e82011",
+    "src/lib/messenger-delivery-authorization.ts": "4989633d765864ac67c183715c7b799e1f1b416ebaf36ffc7de584e444ba9938",
+    "src/server/services/messenger-authorization-lifecycle.ts": "ba0f60a613c5aacd1f206ee444b9347283b72a806c344786443ebe7a03cefbee",
+    "src/server/services/meta-lifecycle-callback.ts": "926a66846dbcf1ccc3e0db539c55398195736aa772fc1f68a9c6b8046c99c0e5",
+    "src/app/api/store-channels/messenger/deauthorize/route.ts": "6db30456782dd7deda7a392ac0f1efcd2695bb3af4a62e357e731580ce6608a9",
+    "src/app/api/store-channels/messenger/data-deletion/route.ts": "70cae5d7c9b9439de7c5072bc2c35b27a1b9594d3dc0ea9650c3812e7b94fe16",
+    "src/app/api/store-channels/messenger/data-deletion/status/route.ts": "1c095cf11489a199617905067c70be31dce83313415776d0b9e582c545214995",
+    "prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f",
+    "src/lib/messenger-config.ts": "179451cd63d372f211e74438d806736191f1d3c2df334059c846bf54d279df63",
+    "src/server/services/store-channel-onboarding.ts": "0e6f2443bff60461d56af463db671c7f36049e7e7c2ae2cf2e3419c8a88e18fc",
+    "src/__tests__/messenger-onboarding-integration.test.ts": "f8e9e1cc799b6c32431560ef5f2a21821e2e169baff0300dc37367e565532e16",
+    "prisma/migrations/20261211163000_messenger_managed_page_barrier/migration.sql": "a0324305dd08a70897fd7c2cc2a1d7a5eb45e02c62dccac84647cb95a98a01a0"
+  },
+  "sourceCommit": "35cfe5d784fae2f5752b859dc37a54bcc5941844",
+  "sourceTree": "f48055b30266f1af530dd13d9de98480b531bed2",
+  "runtimePreviewCommit": "3beebf8999d1067e6ac240ee6551faecd0a005d4",
+  "runtimeUnchangedByLatestFixtureCommit": true,
+  "ciUrl": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48746411145",
+  "nativeFinalJob": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48746411145/job/149851030498",
+  "preview": {
+    "deployment": "dpl_CvaScdnSLeKMZM1W4arVv8JSeEWG",
+    "state": "READY",
+    "url": "https://steamfoot-booking-e1qz3569l-rock7652-2111s-projects.vercel.app",
+    "reuse": "latest commit changes unit fixture/evidence only; redundant auto-build canceled",
+    "statusLookup": "unknown code 404; no-store/no-referrer/noindex; no auth redirect",
+    "callbackGet": "405 at expected routes; genuine signed Meta POST unverified"
+  },
+  "platformAdmin": "Observed current Cloud Browser at Meta platform-admin sign-in page; present App Review state remains unverified. No sign-in or Meta configuration write attempted.",
+  "latestReleaseProtectionCandidate": {
+    "status": "local candidate; remote CI/native/Preview pending",
+    "isolatedSqlPassed": 59,
+    "relatedFiles": 33,
+    "relatedPassed": 194,
+    "native": "not run locally; no PostgreSQL server installed; required CI pending",
+    "productionReadOnly": {
+      "newTablesPresent": false,
+      "warmStoreId": "e182e256-98ca-4c78-970b-d4b118066c51",
+      "slug": "zhubei"
+    },
+    "controls": [
+      "default-off release; review store and actor exact allowlists",
+      "UI/API/callback before exchange; direct connect guarded",
+      "legacy live Page blocked before selection consumption or routing writes",
+      "read current App subscriptions; skip existing requirements or preserve union",
+      "disable/status/signed revocation remain available",
+      "Preview external block unchanged"
+    ],
+    "productionWrites": false,
+    "realSends": false,
+    "warmCutover": "BLOCKED: non-disruptive legacy migration path not implemented"
+  },
+  "historicalEvidenceNotice": "Top-level sourceCommit, tests, hashes, native and Preview describe pre-protection 35cfe5/runtime 3beebf8, not new candidate.",
+  "latestReleaseProtectionEvidence": {
+    "head": "23aed733b02bf081d49108b64e865a0bcffd526f",
+    "tree": "59444c8c63cf6b9bafd18279e8a86ef0bd3caac4",
+    "local": {
+      "files": 33,
+      "passed": 194,
+      "typecheck": "PASS",
+      "eslint": "PASS"
+    },
+    "native": {
+      "postgres": "postgres (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg26.04+5)",
+      "prisma": "6.19.2",
+      "connectionLimit": 1,
+      "total": 59,
+      "passed": 59,
+      "failed": 0,
+      "skipped": 0,
+      "hashes": {
+        "src/app/api/store-channels/messenger/route.ts": "f7c38947bef087b0fc92911749f0ec585ace6bc23cdcf269a9ffd02399d9d032",
+        "src/app/(dashboard)/dashboard/settings/ai-butler/page.tsx": "2fe792cebfe6fda4c7b5739c14ab1fe11403c1971e124c004274437465781399",
+        "src/server/services/store-channel-onboarding.ts": "44029cee373e7d2c3fb9b2dfb4b0cd18786c3724fa44f84cc1ecada09e047b47",
+        "src/server/services/messenger-authorization-lifecycle.ts": "ba0f60a613c5aacd1f206ee444b9347283b72a806c344786443ebe7a03cefbee",
+        "src/server/services/meta-lifecycle-callback.ts": "926a66846dbcf1ccc3e0db539c55398195736aa772fc1f68a9c6b8046c99c0e5",
+        "src/lib/meta-signed-request.ts": "5a5bb0b46ad9d58fc3f2409fbe4fc0240d882265ec90649cb6a08fd007e82011",
+        "src/lib/messenger-delivery-authorization.ts": "4989633d765864ac67c183715c7b799e1f1b416ebaf36ffc7de584e444ba9938",
+        "src/lib/messenger.ts": "6fec3e6c6bf6604bb82fc272462b02d370a0cda88bcb40a4ea00517c697f8ed8",
+        "src/lib/messenger-config.ts": "179451cd63d372f211e74438d806736191f1d3c2df334059c846bf54d279df63",
+        "src/lib/store-channel-credentials.ts": "661bf32ad8cf10e1b2acf20b355c0d88cf097a0239bbd09d362196f29df5e582",
+        "src/app/api/store-channels/messenger/callback/route.ts": "6639e9955c66aa157329bd32ea00bb2fc755ca97e80b232d4f62d146e12b4cb7",
+        "src/app/api/store-channels/messenger/data-deletion/status/route.ts": "1c095cf11489a199617905067c70be31dce83313415776d0b9e582c545214995",
+        "src/__tests__/messenger-onboarding-integration.test.ts": "2fca1a4e4e1a4844924c5799457a8ee9319b7c209a47110b420292fea90e11c8",
+        "prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f",
+        "prisma/migrations/20261211163000_messenger_managed_page_barrier/migration.sql": "a0324305dd08a70897fd7c2cc2a1d7a5eb45e02c62dccac84647cb95a98a01a0"
+      },
+      "sourceHashCount": 15,
+      "allMatch": true,
+      "job": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48771102365/job/149935151745"
+    },
+    "preview": {
+      "id": "dpl_BLQiN3rZTUjJGdH3v5LTZCycffqh",
+      "url": "https://steamfoot-booking-ck35djq72-rock7652-2111s-projects.vercel.app",
+      "state": "READY",
+      "source": "23aed733b02bf081d49108b64e865a0bcffd526f",
+      "normalStaffLogin": "PASS",
+      "normalSettingsJourney": "PASS",
+      "releaseOffCopyAndButton": "PASS",
+      "readEmptyPagesWhileOff": "PASS",
+      "rwd": [
+        {
+          "clientWidth": 1366,
+          "controls": [
+            {
+              "disabled": true,
+              "height": 44,
+              "text": "授權 Facebook 粉專",
+              "width": 160.2109375
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "選擇已授權粉專",
+              "width": 132
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "管理 Facebook 授權",
+              "width": 160.2109375
+            }
+          ],
+          "documentWidth": 1366,
+          "expanded": true,
+          "groupWidth": 854,
+          "height": 900,
+          "releaseCopy": true,
+          "width": 1366
+        },
+        {
+          "clientWidth": 1024,
+          "controls": [
+            {
+              "disabled": true,
+              "height": 44,
+              "text": "授權 Facebook 粉專",
+              "width": 160.2109375
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "選擇已授權粉專",
+              "width": 132
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "管理 Facebook 授權",
+              "width": 160.2109375
+            }
+          ],
+          "documentWidth": 1024,
+          "expanded": true,
+          "groupWidth": 678,
+          "height": 768,
+          "releaseCopy": true,
+          "width": 1024
+        },
+        {
+          "clientWidth": 768,
+          "controls": [
+            {
+              "disabled": true,
+              "height": 44,
+              "text": "授權 Facebook 粉專",
+              "width": 160.2109375
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "選擇已授權粉專",
+              "width": 132
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "管理 Facebook 授權",
+              "width": 160.2109375
+            }
+          ],
+          "documentWidth": 768,
+          "expanded": true,
+          "groupWidth": 678,
+          "height": 1024,
+          "releaseCopy": true,
+          "width": 768
+        },
+        {
+          "clientWidth": 390,
+          "controls": [
+            {
+              "disabled": true,
+              "height": 44,
+              "text": "授權 Facebook 粉專",
+              "width": 160.2109375
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "選擇已授權粉專",
+              "width": 132
+            },
+            {
+              "disabled": false,
+              "height": 44,
+              "text": "管理 Facebook 授權",
+              "width": 160.2109375
+            }
+          ],
+          "documentWidth": 390,
+          "expanded": true,
+          "groupWidth": 324,
+          "height": 844,
+          "releaseCopy": true,
+          "width": 390
+        }
+      ],
+      "viewportReset": true,
+      "scope": "desktop Chrome simulated viewport; no actual Meta OAuth, active connection state, test-code state or real device acceptance"
+    },
+    "cleanup": {
+      "user": "SUSPENDED",
+      "staff": "INACTIVE",
+      "store": "INACTIVE",
+      "feature": "LOCKED",
+      "passwordCleared": true,
+      "connections": 0,
+      "authorizations": 0,
+      "oldSession": "PASS: reload returns normal login"
+    },
+    "productionWrites": false,
+    "providerCalls": false,
+    "messageSends": 0,
+    "fullCi": {
+      "result": "PASS",
+      "url": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48771102365",
+      "fullVitest": {
+        "passed": 18884,
+        "existingOptInSkipped": 699,
+        "filesPassed": 1963,
+        "filesExistingSkipped": 59
+      },
+      "required": "PASS",
+      "targeted": "PASS",
+      "typecheck": "PASS",
+      "eslint": "PASS",
+      "framework": "PASS",
+      "nativePg": "PASS",
+      "independentAudits": {
+        "musicMakeup": "PASS",
+        "mixedCourse": "PASS",
+        "workOrder": "PASS",
+        "booking": "SKIPPED by workflow scope"
+      }
+    },
+    "liveNuannuan": "BLOCKED: non-disruptive migration/verification path not implemented",
+    "migrationChecksums": {
+      "20261211090000_store_channel_onboarding": "c16cf7ca38f023dd4061f7daee4338bae2d5ba3b6ddd5534af399890fcbc574a",
+      "20261211150000_meta_authorization_lifecycle": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f",
+      "20261211163000_messenger_managed_page_barrier": "a0324305dd08a70897fd7c2cc2a1d7a5eb45e02c62dccac84647cb95a98a01a0"
+    }
+  },
+  "latestLegacyMigrationCandidate": {
+    "parentHead": "23aed733b02bf081d49108b64e865a0bcffd526f",
+    "status": "local candidate, CI/native/Preview pending",
+    "localRelatedFiles": 33,
+    "localRelatedPassed": 219,
+    "nativeRequiredCases": 81,
+    "eslint": "PASS",
+    "localTypecheck": "BLOCKED by memory: 6GB process killed, bounded 4GB heap OOM; authoritative same-SHA CI required",
+    "noNewMigration": true,
+    "externalMocked": true,
+    "legacyOrdinaryRoute": "PASS: preparation, verification, failed send, ambiguity, expiry, cancellation, atomic apply and in-flight reply",
+    "providerSubscriptionWrites": 0,
+    "productionWrites": false,
+    "realSends": 0,
+    "realMetaVerification": "NOT RUN",
+    "ui": "client tests pass; new pending-proof RWD and hosted verification pending"
+  }
+}
