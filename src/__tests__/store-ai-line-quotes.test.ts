@@ -74,9 +74,20 @@ it("presents retrieved quote text as dialogue data, and states missing content i
   const missing = conversationContextSources(base)[0].text;
   expect(missing).toContain("引用的原文目前無法取得");
   expect(missing).toContain("內容及作者未知");
-  expect(missing).toContain("簡短請顧客補充被引用的內容");
+  expect(missing).toContain("需要原文才能回答時簡短請顧客補充");
   expect(missing).not.toContain("可 wait");
   expect(missing).toContain("查不到一般系統紀錄，不代表被引用的事項不存在");
+  // 12/11 暖沐：原文可能是門市在官方帳號後台傳的訊息，但只是可能（不當成事實）；只是回應且沒有新需求時等待。
+  expect(missing).toContain("門市人員可能在 LINE 官方帳號後台直接傳訊息");
+  expect(missing).toContain("原文不一定是門市發送");
+  expect(missing).toContain("不要當成事實");
+  expect(missing).toContain("沒有新的服務需求時，action 用 wait，不插話、不查詢、不追問");
+  expect(missing).toContain("有新的需求或問題照常處理");
+  expect(missing).not.toContain("不能只因原文找不到而 wait");
+  // A found quote (the AI's own reply or a confirmed notice) never gets the store-reply wait guidance.
+  for (const speaker of ["assistant", "notice"] as const)
+    expect(conversationContextSources({ ...base, quoted: speaker === "assistant" ? "AI" : "OTHER", quotedText: { speaker, text: "好久不見，要不要安排時間回來？" } })[0].text)
+      .not.toContain("門市人員可能在 LINE 官方帳號後台直接傳訊息");
   const max = conversationContextSources({ ...base, quotedText: { speaker: "staff", text: "中".repeat(5000) } })[0].text;
   expect(max).toContain("中".repeat(5000));
   console.info(JSON.stringify({ quoteContextMissingBytes: Buffer.byteLength(missing), quoteContextMaxBytes: Buffer.byteLength(max) }));

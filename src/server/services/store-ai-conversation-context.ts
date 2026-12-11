@@ -95,9 +95,9 @@ export function conversationContextSources(input: { quoted: "AI" | "OTHER" | nul
     use.push("涉及被引用事項的需求，先釐清或以顧客原意轉達門市，不自行認定是哪一筆登記。查不到一般系統紀錄，不代表被引用的事項不存在或不需處理。");
   }
   if (input.quoted === "OTHER" && !input.quotedText) {
-    facts.push("沒有找到這則引用對應的 AI 發送紀錄。");
-    facts.push("這不代表原文由門市人員發送，內容及作者未知，也不代表真人正在接手。");
-    use.push("需要原文才能回答時，簡短請顧客補充被引用的內容；不能只因原文找不到而 wait，也不要用最近話題猜測代替。");
+    facts.push("沒有找到這則引用對應的 AI 或系統發送紀錄。");
+    facts.push("門市人員可能在 LINE 官方帳號後台直接傳訊息，你看不到；但原文不一定是門市發送，不要當成事實；內容及作者未知，也不代表真人正在接手。");
+    use.push("只是回應被引用的訊息（如接受、婉拒、道謝、確認或回覆人數），沒有新的服務需求時，action 用 wait，不插話、不查詢、不追問；有新的需求或問題照常處理，需要原文才能回答時簡短請顧客補充，不要用最近話題猜測。");
   }
   if (input.supportEndedMinutesAgo !== null)
     facts.push(`門市人員 ${input.supportEndedMinutesAgo} 分鐘前結束這位顧客的真人服務，對話已交還給你。`);
