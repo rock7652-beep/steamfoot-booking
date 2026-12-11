@@ -74,6 +74,7 @@ beforeAll(async () => {
   await db.exec(`DO $$ BEGIN CREATE ROLE anon; EXCEPTION WHEN duplicate_object THEN NULL; END $$; DO $$ BEGIN CREATE ROLE authenticated; EXCEPTION WHEN duplicate_object THEN NULL; END $$; CREATE TYPE "StoreOperatingStatus" AS ENUM ('TRIAL','ACTIVE','PAUSED','INACTIVE'); CREATE TABLE "Store" (id TEXT PRIMARY KEY, slug TEXT NOT NULL, "isDemo" BOOLEAN DEFAULT false, "operatingStatus" "StoreOperatingStatus" DEFAULT 'ACTIVE'); INSERT INTO "Store" (id,slug) VALUES ('a','alpha'),('b','beta');`);
   await db.exec(readFileSync('prisma/migrations/20261211090000_store_channel_onboarding/migration.sql', 'utf8'));
   await db.exec(readFileSync('prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql', 'utf8'));
+  await db.exec(readFileSync('prisma/migrations/20261211163000_messenger_managed_page_barrier/migration.sql', 'utf8'));
   if (native) {
     await native.client.$connect();
     const sessions = await native.client.$queryRaw<Array<{ n: bigint }>>`SELECT count(*) n FROM pg_stat_activity WHERE datname=current_database()`;
@@ -82,7 +83,7 @@ beforeAll(async () => {
   } else state.adapter = adapter(embedded!);
 });
 beforeEach(async () => {
-  await db.exec('TRUNCATE "StoreChannelConnection", "StoreChannelAuthorization", "MetaAuthorizationRevocation", "MetaDataDeletionReceipt"');
+  await db.exec('TRUNCATE "StoreChannelConnection", "StoreChannelAuthorization", "MetaAuthorizationRevocation", "MetaDataDeletionReceipt", "MessengerManagedPage"');
   state.actor = 'owner-a'; state.store = 'a'; state.writable = true; state.entitled = true; state.cookie = ''; vi.clearAllMocks();
   for (const [key, value] of Object.entries({ MESSENGER_APP_ID: 'synthetic-app', MESSENGER_APP_SECRET: 'synthetic-app-secret', MESSENGER_LOGIN_CONFIG_ID: 'synthetic-config', MESSENGER_OAUTH_REDIRECT_URI: 'https://www.steamfoot.com/api/store-channels/messenger/callback', DIGITAL_BUTLER_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString('base64url'), VERCEL_ENV: 'development', PREVIEW_BLOCK_EXTERNAL_INTEGRATIONS: 'false' })) vi.stubEnv(key, value);
   meta = vi.fn(async (url: string | URL, init?: RequestInit) => {
@@ -199,8 +200,9 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
   });
   it('routes legacy environment pages only when no new connection exists; disabled binding wins', async () => {
     vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); vi.stubEnv('MESSENGER_PAGE_ACCESS_TOKEN_ALPHA', 'synthetic-legacy-token');
+    await incoming('ordinary question'); expect(state.runtime).toHaveBeenCalledOnce(); state.runtime.mockClear();
     await connect(); await incoming('ordinary question'); expect(state.runtime).not.toHaveBeenCalled();
-    await db.exec('TRUNCATE "StoreChannelConnection"'); await incoming('ordinary question'); expect(state.runtime).toHaveBeenCalledOnce();
+    await db.exec('TRUNCATE "StoreChannelConnection"'); await incoming('ordinary question'); expect(state.runtime).not.toHaveBeenCalled();
   });
   it('requires a positive Meta subscription acknowledgement, even for HTTP 200', async () => {
     const selection = await authorize(); meta.mockResolvedValueOnce(Response.json({ success: false }));
@@ -280,6 +282,27 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     expect(await sendMessengerUtilityTemplate({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', template: { name: 'test', language: 'zh_TW', parameters: [] } })).toEqual({ success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' });
     await incoming('ordinary message'); expect(state.runtime).not.toHaveBeenCalled(); expect(calls('/messages')).toHaveLength(before);
     expect((await post({ storeId: 'a', action: 'test', revision: revoked.revision })).status).toBe(400);
+  });
+  it('never revives a revoked legacy Page after the store reconnects to a different Page', async () => {
+    await connect(); expect((await deauthorize(lifecycleRequest())).status).toBe(200);
+    vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); vi.stubEnv('MESSENGER_PAGE_ACCESS_TOKEN_ALPHA', 'legacy-token');
+    // Another manager grants a different Page; old Page routing must stay blocked.
+    const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+    meta.mockImplementation(async (url: string | URL, init?: RequestInit) => {
+      const path = new URL(String(url)).pathname;
+      if (path.endsWith('/me')) return Response.json({ id: '987654321' });
+      if (path.endsWith('/me/accounts')) return Response.json({ data: [{ id: 'page-new', name: '新粉專', access_token: 'new-token', tasks: ['MESSAGING'] }] });
+      return original(url, init);
+    });
+    await authorize(); expect((await post({ storeId: 'a', action: 'connect', pageId: 'page-new' })).status).toBe(200);
+    expect((await readChannelConnection('a'))!.accountId).toBe('page-new');
+    expect(connectionToken((await readChannelConnection('a'))!)).toBe('new-token');
+    expect(await count('MessengerManagedPage')).toBe(2);
+    const before = calls('/messages').length;
+    await incoming('ordinary question'); expect(state.runtime).not.toHaveBeenCalled();
+    expect(await sendMessengerMessages({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', messages: [{ text: 'must not send' }] })).toMatchObject({ success: false });
+    expect(await sendMessengerUtilityTemplate({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', template: { name: 'test', language: 'zh_TW', parameters: [] } })).toEqual({ success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' });
+    expect(calls('/messages')).toHaveLength(before);
   });
   it('does not revoke a newly granted connection when an older signed callback is replayed', async () => {
     await connect(); const revision = (await readChannelConnection('a'))!.revision;

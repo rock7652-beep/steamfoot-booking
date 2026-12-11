@@ -35,6 +35,8 @@
 
 - 提交前再補 pending 路由屏障：首次粉專訂閱前先原子建立不含 token 的停用標記，訂閱期間的撤銷也能阻斷舊環境憑證回退；未收到 Meta success=true 前不顯示連接成功。新增私有 socket 原生 PG runner 並納入既有 Required CI 的 PostgreSQL job，最終版本以該步驟 40 項及來源 hashes 為準；先前 18.7 沙箱摘要明確標為 pre-reservation snapshot，不冒充最終 source。
 
+- 最終覆核補上永久 Page-only 屏障：撤銷後換綁另一個粉專，不會讓舊環境 token 重新接管；增量 migration 僅安裝 steamfoot-preview，RLS=true、anon SELECT=false、authenticated INSERT=false。33 檔 175 項回歸，另 Preview 停發與整合 122 項通過。CI 發現 Messenger 新 guard 在 import 時提早載入 DB，已改為通過既有停發檢查後才延遲載入，保留其他分支停發保護；最終 CI／原生 41 項待同 SHA 重驗。
+
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
 ## 2026-12-09：按 LINE 訊息 ID 取得引用原文

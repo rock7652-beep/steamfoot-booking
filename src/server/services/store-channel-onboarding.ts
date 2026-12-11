@@ -69,6 +69,7 @@ export async function connectMessengerPage(id: string, storeId: string, userId: 
   const pending = { pending: true, ...selection.grant };
   await prisma.$transaction(async tx => {
     await assertMessengerGrant(tx, selection.grant);
+    await tx.$executeRaw`INSERT INTO "MessengerManagedPage" ("accountId") VALUES (${page.id}) ON CONFLICT DO NOTHING`;
     const saved = await tx.$executeRaw`INSERT INTO "StoreChannelConnection" ("storeId","provider","accountId","accountName","credential","revision") VALUES (${storeId},'MESSENGER',${page.id},'連接尚未完成',${JSON.stringify(pending)}::jsonb,${reservedRevision}) ON CONFLICT ("storeId","provider") DO UPDATE SET "accountId"=EXCLUDED."accountId","accountName"=EXCLUDED."accountName","credential"=EXCLUDED."credential","verifiedAt"=NULL,"testHash"=NULL,"testExpiresAt"=NULL,"revision"=EXCLUDED."revision" WHERE NOT "StoreChannelConnection"."enabled" AND "StoreChannelConnection"."revision"=${existing?.revision ?? null}`;
     if (saved !== 1) throw Error('連接狀態已更新，請重新授權');
   });

@@ -4103,3 +4103,8 @@ model MetaDataDeletionReceipt {
   id          String   @id
   completedAt DateTime @default(now()) @db.Timestamptz(3)
 }
+
+// Persistent Page-only routing barrier survives a store reconnecting to another Page.
+model MessengerManagedPage {
+  accountId String @id
+}

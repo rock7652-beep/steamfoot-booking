@@ -47,8 +47,8 @@ Meta 回呼使用 signed_request 的 HMAC-SHA256 驗證，不要求店長登入�
 
 ## 已有證據與未驗範圍
 
-- 本輪隔離回歸 32 檔 169 項通過；首輪原生 PostgreSQL 18.7／Prisma 6.19.2、connection_limit=1：40/40。後續補上 pending 路由屏障，最終受評版本須再以 CI 的 Messenger native 步驟核對。見 [原生摘要](verification/messenger-onboarding-20261211/meta-lifecycle-native-summary.json)。SQL 交易涵蓋撤銷與待保存授權交錯、重播不傷新授權、收據失敗回滾、錯誤 App 簽章及兩種發送邊界。
-- 新 migration 只安裝在 steamfoot-preview（ttworfzgwejdeolegkxl）；兩表 RLS 開啟、anon／authenticated grants 撤銷。正式 migration 尚未執行。
+- 本輪隔離回歸 33 檔 175 項通過，另兩項 Preview 停發測試加本輪 SQL 回歸共 122 項通過；首輪原生 PostgreSQL 18.7／Prisma 6.19.2、connection_limit=1：40/40。後續補上 pending 路由屏障，並以永久 Page-only 路由屏障阻止換綁粉專後舊環境 token 回復；最終受評版本須再以 CI 的 Messenger native 步驟核對。見 [原生摘要](verification/messenger-onboarding-20261211/meta-lifecycle-native-summary.json)。SQL 交易涵蓋撤銷與待保存授權交錯、重播不傷新授權、收據失敗回滾、錯誤 App 簽章及兩種發送邊界。
+- 新 migration 只安裝在 steamfoot-preview（ttworfzgwejdeolegkxl）；三個新增表 RLS 開啟、anon／authenticated grants 撤銷。正式 migration 尚未執行。
 - 真實 Meta 撤銷／刪除事件、正式回呼可達性、公開店長 OAuth、錄影及平台資格尚未驗。隔離 Preview 外發封鎖保持；必須先有指定測試 Page／測試接收者及可達的審查環境，才能完成真實旅程。
 - 不以合成 API、原生資料庫測試或先前版本的畫面替代這些素材；不將本文件視為送審成功或正式發布授權。
 

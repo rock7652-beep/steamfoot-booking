@@ -1,15 +1,16 @@
 {
   "level": "isolated synthetic callbacks plus real SQL",
   "tests": {
-    "relatedFiles": 32,
-    "relatedPassed": 169,
+    "relatedFiles": 33,
+    "relatedPassed": 175,
     "failed": 0,
     "nativePassed": 40,
     "nativeFailed": 0,
     "typecheck": "PASS",
     "eslint": "PASS; existing messenger-config _token warning unchanged",
     "schemaValidation": "PASS",
-    "nativeFinalCandidate": "PENDING CI native reservation recheck"
+    "nativeFinalCandidate": "PENDING CI native 41-case managed-Page recheck",
+    "previewGuardAndSqlPassed": 122
   },
   "nativeEvidence": "meta-lifecycle-native-summary.json",
   "database": {
@@ -18,7 +19,9 @@
     "migrationInstalled": true,
     "newTablesRls": true,
     "anonSelect": false,
-    "authenticatedInsert": false
+    "authenticatedInsert": false,
+    "managedPageMigrationInstalled": true,
+    "managedPageRls": true
   },
   "cases": [
     "signed scope and wrong-app signature",
@@ -31,7 +34,8 @@
     "revoked routing never falls back to environment token",
     "RESPONSE and UTILITY send barriers",
     "later messages in a batch stop after revocation",
-    "token-free pending routing barrier before first external subscription"
+    "token-free pending routing barrier before first external subscription",
+    "revoked old Page cannot fall back to environment token after reconnecting another Page"
   ],
   "realMetaCallbacks": "NOT VERIFIED",
   "publicMetaApproval": "NOT VERIFIED",
@@ -44,16 +48,20 @@
     "Legacy environment credentials have no ASID provenance; reconnect before public rollout.",
     "Page-scoped customer data cannot be inferred from a Login app-scoped ID; existing deletion instruction applies.",
     "Pseudonymous barriers and minimal routing keys retained to prevent replay; privacy/retention review required.",
-    "Earlier PostgreSQL 18.7 snapshot predates final pending routing reservation; final CI native hashes must match."
+    "Earlier PostgreSQL snapshot predates pending reservation and permanent Page-only barrier; final CI native hashes must match."
   ],
   "hashes": {
     "src/lib/meta-signed-request.ts": "5a5bb0b46ad9d58fc3f2409fbe4fc0240d882265ec90649cb6a08fd007e82011",
-    "src/lib/messenger-delivery-authorization.ts": "35825ecb204cd52dccd38b516052a2bf22e6be2316c51392182e45862372428c",
+    "src/lib/messenger-delivery-authorization.ts": "4989633d765864ac67c183715c7b799e1f1b416ebaf36ffc7de584e444ba9938",
     "src/server/services/messenger-authorization-lifecycle.ts": "ba0f60a613c5aacd1f206ee444b9347283b72a806c344786443ebe7a03cefbee",
     "src/server/services/meta-lifecycle-callback.ts": "926a66846dbcf1ccc3e0db539c55398195736aa772fc1f68a9c6b8046c99c0e5",
     "src/app/api/store-channels/messenger/deauthorize/route.ts": "6db30456782dd7deda7a392ac0f1efcd2695bb3af4a62e357e731580ce6608a9",
     "src/app/api/store-channels/messenger/data-deletion/route.ts": "70cae5d7c9b9439de7c5072bc2c35b27a1b9594d3dc0ea9650c3812e7b94fe16",
     "src/app/api/store-channels/messenger/data-deletion/status/route.ts": "1c095cf11489a199617905067c70be31dce83313415776d0b9e582c545214995",
-    "prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f"
+    "prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f",
+    "src/lib/messenger-config.ts": "179451cd63d372f211e74438d806736191f1d3c2df334059c846bf54d279df63",
+    "src/server/services/store-channel-onboarding.ts": "0e6f2443bff60461d56af463db671c7f36049e7e7c2ae2cf2e3419c8a88e18fc",
+    "src/__tests__/messenger-onboarding-integration.test.ts": "f8e9e1cc799b6c32431560ef5f2a21821e2e169baff0300dc37367e565532e16",
+    "prisma/migrations/20261211163000_messenger_managed_page_barrier/migration.sql": "a0324305dd08a70897fd7c2cc2a1d7a5eb45e02c62dccac84647cb95a98a01a0"
   }
 }

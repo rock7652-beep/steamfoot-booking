@@ -144,6 +144,8 @@ export async function resolveMessengerStoreByPageId(pageId: string): Promise<{
     const store = await prisma.store.findUniqueOrThrow({ where: { id: connection.storeId }, select: { slug: true } });
     return { id: connection.storeId, slug: store.slug, accessToken: connectionToken(connection), connection };
   }
+  const managed = await prisma.$queryRaw<Array<{ accountId: string }>>`SELECT "accountId" FROM "MessengerManagedPage" WHERE "accountId"=${pageId}`;
+  if (managed.length) return null;
   const stores = await prisma.store.findMany({
     where: {
       isDemo: false,
