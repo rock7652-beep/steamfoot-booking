@@ -1,6 +1,8 @@
 import {beforeEach,expect,it,vi} from 'vitest';
 const m=vi.hoisted(()=>({manager:vi.fn(),permission:vi.fn(),feature:vi.fn(),transaction:vi.fn(),command:vi.fn(),persist:vi.fn(),service:vi.fn(),techs:vi.fn(),images:vi.fn()}));
 vi.mock('next/cache',()=>({revalidatePath:vi.fn()}));
+// Keep expected action failures isolated from asynchronous database logging.
+vi.mock('@/lib/error-logger',()=>({logError:vi.fn(),categorizeError:()=> 'UNKNOWN'}));
 vi.mock('@/lib/permissions',()=>({requirePermission:m.permission}));
 vi.mock('@/lib/feature-gate',()=>({requireStoreFeature:m.feature}));
 vi.mock('@/server/beauty/access',()=>({beautyManager:m.manager,beautyTransaction:m.transaction,command:m.command}));

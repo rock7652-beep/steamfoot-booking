@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "prebuild": "node -e \"import('./scripts/music-release-preflight.mjs')\" && node scripts/referral-production-release-review.mjs --configuration-only && tsx scripts/store-line-additions-preflight.ts",
+    "prebuild": "node scripts/operation-guide-preview-packaging.mjs --before-build && node -e \"import('./scripts/music-release-preflight.mjs')\" && node scripts/referral-production-release-review.mjs --configuration-only && tsx scripts/store-line-additions-preflight.ts",
     "build": "node scripts/music-release-preflight.mjs && node scripts/store-notices-preview-preflight.mjs && node scripts/ci-migrate.mjs && node scripts/digital-manager-build-readiness.mjs && node scripts/booking-unregistered-payment-readiness.mjs && npm run generate:clients && next build",
     "generate:clients": "prisma generate && prisma generate --schema course-prisma/schema.prisma && prisma generate --schema beauty-prisma/schema.prisma",
     "start": "next start",
@@ -20,7 +20,7 @@
     "audit:messenger-production": "tsx scripts/messenger-production-audit.ts",
     "ops:diagnose-reminder": "node --import tsx scripts/diagnose-reminder-run.mjs",
     "postinstall": "npm run generate:clients",
-    "postbuild": "node scripts/production-postgres-packaging.mjs --if-production && node scripts/teaching-preview-packaging.mjs --if-preview && node scripts/referral-production-release-review.mjs --read-only",
+    "postbuild": "node scripts/production-postgres-packaging.mjs --if-production && node scripts/teaching-preview-packaging.mjs --if-preview && node scripts/referral-production-release-review.mjs --read-only && node scripts/operation-guide-preview-packaging.mjs --if-guide-preview",
     "qa:acceptance": "node scripts/qa/shared-acceptance/disposable.mjs",
     "qa:test": "node --test scripts/qa/shared-acceptance/core.test.mjs scripts/qa/shared-acceptance/disposable.test.mjs scripts/qa/shared-acceptance/browser.test.mjs scripts/qa/shared-acceptance/owned-run.test.mjs scripts/qa/shared-acceptance/safe-cli.test.mjs",
     "qa:test:pg": "node --test scripts/qa/shared-acceptance/runtime.pg.test.mjs scripts/qa/shared-acceptance/reminder-diagnosis.pg.test.mjs"
