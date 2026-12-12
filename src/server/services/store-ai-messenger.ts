@@ -18,6 +18,7 @@ type State = { recent: TrialTurn[]; lastCustomerAt?: number };
 type Outcome = 'REPLIED' | 'WAITED' | 'HUMAN_HANDOFF' | 'DUPLICATE' | 'REPLY_FAILED' | 'FAILED_BEFORE_ANSWER' | 'ERROR';
 type Input = {
   storeId: string; storeSlug: string; pageId: string; senderId: string; messageId: string; text: string; occurredAt: Date;
+  pilotHoldKey?: string;
   env?: BrandAiEnv; database?: typeof prisma; transport?: typeof fetch;
   reply?: typeof sendMessengerMessages; handoff?: typeof openHumanSupportFromStoreAi;
 };
@@ -70,7 +71,8 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
     };
     if (held) await keepHeld();
     let ownHandoff: string | null = null;
-    const canContinue = async (db: Pick<typeof database, 'digitalButlerLead'>) => {
+    const canContinue = async (db: Pick<typeof database, 'digitalButlerLead' | 'storeAiConversation'>) => {
+      if (input.pilotHoldKey && await pilotHeld(input.pilotHoldKey, db)) return false;
       if (!fresh()) return false;
       const current = await cases(db);
       // Detect staff acting even if they already returned/closed the case during this turn.
@@ -148,4 +150,21 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
     // Explicitly enabled adapter failed to verify: do not let the fixed flow race a human or leak details.
     return { held: true, answer: async () => 'FAILED_BEFORE_ANSWER' };
   }
+}
+
+export async function pilotHeld(key: string, db: Pick<typeof prisma, 'storeAiConversation'> = prisma) {
+  const hold = await db.storeAiConversation.findUnique({ where: { scopeKey: key }, select: { expiresAt: true } });
+  return !!hold && hold.expiresAt.getTime() > Date.now();
+}
+
+export async function holdMessengerPilot(storeId: string, sender: string, scopeKey: string, expiresAt: Date) {
+  await prisma.$transaction(async tx => {
+    await lockStoreAiConversation(tx, storeId, hashDigitalButlerSensitiveValue(sender));
+    const existing = await tx.storeAiConversation.findUnique({ where: { scopeKey }, select: { expiresAt: true } });
+    if (existing && existing.expiresAt >= expiresAt) return;
+    await tx.storeAiConversation.upsert({ where: { scopeKey },
+      create: { scopeKey, storeId, expiresAt, state: { held: true } },
+      update: { expiresAt, revision: { increment: 1 } },
+    });
+  });
 }

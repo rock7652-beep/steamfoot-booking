@@ -1,3 +1,4 @@
+import { pilotKey, echoDeadline } from '@/server/services/messenger-pilot';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
 import { handleMessengerConnectionTest, readChannelConnection, type ChannelConnection } from "@/server/services/store-channel-onboarding";
@@ -85,7 +86,16 @@ async function handleMessagingEvent(
   const message = event.message;
   const messageId = event.postback?.mid || message?.mid;
   const senderId = event.sender?.id;
-  if (message?.is_echo || !senderId || !messageId) return;
+  if (!senderId || !messageId) return;
+  if (message?.is_echo) {
+    const customer = event.recipient?.id;
+    if (!customer || senderId !== pageId || (store.connection && !store.connection.enabled)) return;
+    const key = pilotKey(process.env, store.id, pageId, customer);
+    if (!key) return;
+    const until = echoDeadline(process.env.MESSENGER_APP_ID!.trim(), message.app_id, event.timestamp, Date.now());
+    if (until) await (await import("@/server/services/store-ai-messenger")).holdMessengerPilot(store.id, customer, key, until);
+    return;
+  }
 
   const text = event.postback?.payload?.trim() || message?.quick_reply?.payload?.trim() || message?.text?.trim();
   if (!text) return;
@@ -97,8 +107,11 @@ async function handleMessagingEvent(
     if (!store.connection.enabled) return;
   }
 
-  const ai = (process.env.STORE_AI_MESSENGER_STORE_IDS ?? '').split(',').some(id => id.trim() === store.id)
-    ? await (await import("@/server/services/store-ai-messenger")).prepareStoreAiMessengerTurn({
+  const key = event.recipient?.id === pageId ? pilotKey(process.env, store.id, pageId, senderId) : null;
+  const pilot = key ? await import("@/server/services/store-ai-messenger") : null;
+  if (key && pilot && await pilot.pilotHeld(key)) return;
+  const ai = key && pilot
+    ? await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key,
       storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text,
       occurredAt: new Date(event.timestamp ?? NaN) }) : null;
   if (ai?.held) return;
@@ -149,6 +162,7 @@ async function handleMessagingEvent(
     }
   }));
 
+  if (key && pilot && await pilot.pilotHeld(key)) return;
   const deliver = async (authorizationReader?: MessengerAuthorizationReader): Promise<void> => {
     if (store.connection) {
       const current = await readChannelConnection(store.id, authorizationReader);
@@ -194,6 +208,7 @@ type MessengerMessagingEvent = {
     mid?: string;
     text?: string;
     is_echo?: boolean;
+    app_id?: number | string;
     quick_reply?: { payload?: string };
   };
   postback?: { mid?: string; payload?: string };
