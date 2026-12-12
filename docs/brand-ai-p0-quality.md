@@ -1,5 +1,14 @@
 ## 2026-12-12：改為先完成暖暖既有 Messenger＋AI 客服（開發候選）
 
+2026-12-12 部署前檢查診斷：本機Chrome唯讀核對Vercel System Environment Variables已開啟；保留所有隔離／外發與Production守門。原建置錯誤未標示失敗predicate，因此加入僅Messenger AI Preview可用的白名單錯誤代碼與boolean檢查結果；不輸出env值、URL、使用者、密碼、路徑或任意exception。Production與其他分支不增加診斷；拒絕仍exit1。新增實際CLI入口拒絕與輸出隱私測試，聚焦3檔54項PASS、ESLint PASS；完整型別與新head CI尚待最終核對。修正只增加診斷，不放寬建置條件；沒有重建／正式操作。下一步同來源檢查通過後，由執行者沿用既有批准範圍重建一次以取得失敗代碼，費用依既有Vercel用量，無法事先精估；不把這一步當AI上線驗收。
+
+
+2026-12-12 Chrome已恢復，已實際接管既有Meta發佈／使用案例頁：App尚未發佈，pages_messaging與pages_manage_metadata可供測試；沒有儲存、發布或變更Page/token/callback/訂閱。僅fix/messenger-ai-runtime Preview新增11項設定（獨立auth／加密金鑰，AI／外發／migration關閉），正式env未改。精確b923ce7的一次Preview `dpl_BfNUcRoYsVEQafUv87x9aeyBDbRj` 在music-release-preflight以scope/schema readiness固定訊息中止，ERROR，未進入Next編譯、未套migration；不得關閉守門來放行，也不能列Hosted通過。確切失敗predicate尚未查明；global Preview雙DB敏感設定未回傳值，唯讀metadata不足以證明目標，未把缺值當不存在。沒有第二次建置／測試身分或資料寫入／正式merge、部署或真實訊息。下一步由執行者取得不含密鑰的失敗predicate證據，再修正設定；Chrome不再是阻擋。PR1759 body已同步後驗紀錄。
+
+
+2026-12-12 最終限定預覽準備候選：PR1759 head `b923ce79cca93e594533821f85a602bd0d669a9e`、tree `e7565cf8e5fb67b225fccf19e513765d729160d1`。本機47項守門、ESLint、完整Typecheck PASS；同head Codex無新增發現，測試搜尋問題已解決。Run48908161249的Typecheck／lint／Targeted／native PG／隔離Framework PASS；最終完整CI SUCCESS，Full Vitest1966檔19000 PASS／59檔701 SKIPPED（略過不算驗收）；mixed enrollment audit48908161238亦SUCCESS。artifact16588070003已核對ZIP SHA256 `9a9a8c851eba347620d684cb626898788db628e51c4ff21d22672de3364a8e40`，synthetic merge `7acf8262ecbb64ed788a00701712599b82a207ee` tree完全相同。四態691 PASS／0 FAIL／4 BLOCKED／0 SKIPPED，新測試25/25確實執行、automationComplete=true、complete=false、cleanup=DESTROYED。native Messenger108/108零略過。四個release阻擋仍是UI/RWD、裝置瀏覽器、HQ三態、Hosted；本機Chrome控制工具仍未提供，截圖不是接管連線。尚未建置新預覽／設定branch env／merge／正式部署／發送真實訊息；正式仍a1254b4／dpl_53DBNcta36YuFCvfHd8nXFXWAC9R READY。限定實測須精確測試身分與權限證據，不能以一店rollout當作一人測試；Meta Inbox人工回覆尚未被觀察為AI接手狀態，故不能宣稱一般顧客可啟用。這份後驗紀錄不為純報告另建置，PR body同步保存。
+
+
 2026-12-12 接續限定預覽前檢：PR1759原候選6af6218／tree e58e25a仍開啟且未合併；Vercel查無該SHA部署。現分支fix/messenger-ai-runtime尚無分支專屬Preview環境設定，且既有嚴格Preview包裝只允許舊feat/messenger-store-onboarding，直接建置會被拒絕。本次僅將現分支納入同一既有隔離守門，新增25個Vitest案例（底層分支10＋中央dispatcher／packaging15），補查後已同步接上中央module-roster路徑與打包守門，不只底層分支清單；另外拒絕AI啟用、通知恢復、migration目標、其他project或美業DB，以及其他QA opt-in繞路；保留正式資料庫拒絕與Preview外發封鎖。原暫存工作副本已不存在，現已從遠端恢復同SHA工作副本；本機Chrome控制工具仍未提供（已查工具與Browser指引／外掛搜尋）；沒有沿用舊PASS宣稱新碼已驗，審查發現初版.test.mjs不會被Vitest收錄，已改成.test.ts；本機實跑25項新增守門＋22項既有守門合計3檔47 PASS、ESLint PASS，另用真實central dispatcher／packaging做8項無DB斷言PASS；本次必須等待最終head CI，不挪用未收錄測試時的結果。尚未建置預覽、設定環境、merge、部署Production、改暖暖Page/token/callback或啟用AI。限定驗收只准隔離資料庫ttworfzgwejdeolegkxl、合成身份／資料，正式LINE／Messenger停發；HQ三態、RWD、瀏覽器及Hosted四項release證據仍BLOCKED。沒有付費瀏覽器／模型呼叫。下一步由執行者完成新head CI並恢復可用本機Chrome後，才建立一次同版隔離預覽及實測；建置成本依既有Vercel用量，未估價、不增加預算。
 
 

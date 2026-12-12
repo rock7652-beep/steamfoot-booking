@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
 import { assertSportsSharedCardPreviewEnvironment } from '../../scripts/sports-shared-card-preview-scope.mjs';
 
 import { assertReviewedReleaseEnvironment } from '../../scripts/consultation-preview-scope.mjs';
-import { assertTeachingPreviewPackaging } from '../../scripts/teaching-preview-packaging.mjs';
+import { assertTeachingPreviewPackaging, messengerPreviewFailureDiagnostic } from '../../scripts/teaching-preview-packaging.mjs';
 
 const env = () => ({
   VERCEL: '1',
@@ -16,6 +17,48 @@ const env = () => ({
   VERCEL_GIT_REPO_SLUG: 'steamfoot-booking',
   DATABASE_URL: 'postgresql://postgres.ttworfzgwejdeolegkxl:synthetic-password@aws-0-ap-northeast-1.pooler.supabase.com:6543/postgres?pgbouncer=true&connection_limit=1',
   DIRECT_URL: 'postgresql://postgres:synthetic-password@db.ttworfzgwejdeolegkxl.supabase.co:5432/postgres?connection_limit=1',
+});
+
+describe('Messenger preview failure diagnostics', () => {
+  it('keeps the real build entry failing closed and prints only the bounded diagnostic', () => {
+    const result = spawnSync(process.execPath, ['scripts/music-release-preflight.mjs'], {
+      env: { ...env(), NODE_ENV: 'test', PATH: process.env.PATH, DATABASE_URL: 'postgresql://private-user:do-not-log@private.invalid/postgres' },
+      encoding: 'utf8', timeout: 10_000,
+    });
+    expect(result.status).toBe(1);
+    const output = result.stdout + result.stderr;
+    expect(output).toContain('[messenger-preview-preflight]');
+    expect(output).toContain('"code":"PACKAGING_SCOPE"');
+    expect(output).toContain('"root":false');
+    expect(output).toContain('no migrations applied');
+    expect(output).not.toMatch(/private-user|do-not-log|private.invalid|postgresql/);
+  });
+  function failure(settings: ReturnType<typeof env>, root = '/vercel/path0') {
+    try { assertTeachingPreviewPackaging(settings, root); } catch (error) { return error; }
+    throw new Error('Expected the unchanged guard to reject');
+  }
+  it('identifies a refused database without disclosing credentials or connection strings', () => {
+    const unsafe = { ...env(), DATABASE_URL: 'postgresql://private-user:do-not-log@private.invalid/postgres' };
+    const diagnostic = messengerPreviewFailureDiagnostic(failure(unsafe), unsafe, '/vercel/path0');
+    expect(diagnostic).toMatchObject({ code: 'DATABASE_SCOPE', checks: { runtimeDatabase: false, directDatabase: true } });
+    expect(JSON.stringify(diagnostic)).not.toMatch(/private-user|do-not-log|private.invalid|postgresql/);
+  });
+  it('identifies root provenance without disclosing a private filesystem path', () => {
+    const diagnostic = messengerPreviewFailureDiagnostic(failure(env(), '/tmp/private-checkout'), env(), '/tmp/private-checkout');
+    expect(diagnostic).toMatchObject({ code: 'PACKAGING_SCOPE', checks: { root: false } });
+    expect(JSON.stringify(diagnostic)).not.toContain('private-checkout');
+  });
+  it('identifies an unsafe switch while retaining the actual rejection', () => {
+    const unsafe = { ...env(), BRAND_AI_ENABLED: '1' };
+    expect(messengerPreviewFailureDiagnostic(failure(unsafe), unsafe, '/vercel/path0')).toMatchObject({ code: 'PREVIEW_SWITCHES', checks: { aiOff: false } });
+  });
+  it('does not echo arbitrary errors or filesystem details', () => {
+    expect(messengerPreviewFailureDiagnostic(new Error('Bearer do-not-log'), env(), '/vercel/path0')).toBeNull();
+    expect(messengerPreviewFailureDiagnostic({ code: 'EACCES', message: 'private path' }, env(), '/vercel/path0')).toMatchObject({ code: 'ARCHIVE_IO' });
+  });
+  it.each([{ VERCEL_ENV: 'production' }, { VERCEL_GIT_COMMIT_REF: 'other-branch' }])('does not add diagnostics outside this Preview %j', overrides => {
+    expect(messengerPreviewFailureDiagnostic(new Error('Teaching packaging requires exact isolated Preview build'), { ...env(), ...overrides }, '/vercel/path0')).toBeNull();
+  });
 });
 
 describe('Messenger AI isolated preview admission', () => {
