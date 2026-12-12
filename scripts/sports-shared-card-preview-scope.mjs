@@ -23,6 +23,7 @@ export const RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH = "fix/trial-fee-recalculate-o
 export const MUSIC_TRIAL_FEE_PREVIEW_BRANCH = "feat/music-trial-fee-basis-20261130";
 export const TRIAL_TEACHER_PREVIEW_BRANCH = "fix/existing-trial-teacher-qualification";
 const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
+  "fix/messenger-ai-runtime", // User-authorized 2026-12-12; isolated Preview only, existing outbound block retained.
   "feat/messenger-store-onboarding", // User-authorized 2026-12-11; central dispatcher enforces isolated/no-delivery mode.
   // LINE store-Provider login acceptance (2026-12-04): reuses the isolated Preview packaging.
   "claude/steamfoot-line-binding-ai-fix-7npsxm",

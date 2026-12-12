@@ -101,9 +101,9 @@ export function lineGuidanceSources(items: LineGuidanceItem[], message: string) 
  * The question a store guidance flow asked and the customer has not answered with a button. The flow handed this
  * message to the AI; the AI decides whether it answers that question or is a new need.
  */
-export function pendingQuestionSources(question?: string) {
+export function pendingQuestionSources(question?: string, channel: "LINE" | "Messenger" = "LINE") {
   const text = question?.trim().slice(0, 600);
   if (!text) return [];
-  return [{ id: "line-pending-question", title: "門市引導流程尚未回答的問題", text:
-    `門市 LINE 引導流程先前問過顧客：\n${text}\n顧客這則訊息不是選項或格式內的回答，已交給你。若是在回答這個問題就順著處理；若是新的問題或需求就直接回答或處理。不要求顧客重新點選或重新輸入，也不要提到流程。` }];
+  return [{ id: channel === "LINE" ? "line-pending-question" : "messenger-pending-question", title: "門市引導流程尚未回答的問題", text:
+    `門市 ${channel} 引導流程先前問過顧客：\n${text}\n顧客這則訊息不是選項或格式內的回答，已交給你。若是在回答這個問題就順著處理；若是新的問題或需求就直接回答或處理。不要求顧客重新點選或重新輸入，也不要提到流程。` }];
 }
