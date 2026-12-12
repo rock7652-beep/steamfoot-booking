@@ -163,7 +163,7 @@ export async function runStoreAiTrial(input: {
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   /** A channel-verified customer (never set by the trial UI); enables the customer tools. */
   customer?: { customer: StoreAiCustomer; session: StoreAiSession; storeSlug: string; notify?: typeof notifyStoreManagerOnLine };
-  /** MSGR is Messenger (the existing channel column is varchar(8)); no schema change. */
+  /** MSGR is Messenger; requires the store_ai_usage_channels CHECK migration. */
   channel?: "TRIAL" | "LINE" | "MSGR";
   /** LINE event id: the usage row is the per-event claim, so a redelivery is processed once. */
   webhookEventId?: string;

@@ -1,6 +1,7 @@
 // Isolated acceptance of the store AI on the official LINE, on a disposable full-schema PostgreSQL.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
 import { scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiRequestData, aiRequestInstructions, aiRequestText } from "./helpers/ai-request";
 
@@ -89,7 +90,24 @@ const send = (lineUserId: string, text: string, transport: typeof fetch, webhook
 // Every external boundary is scripted. Never fall through to the host fetch, even for LINE rich-menu reads.
 // The loopback PostgreSQL driver does not use fetch; caller-provided model/LINE transports remain explicit fixtures.
 beforeEach(() => { vi.stubGlobal("fetch", vi.fn(async () => { throw Error("UNSCRIPTED_EXTERNAL_FETCH_BLOCKED"); })); replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); loading.mockReset(); loading.mockImplementation(async () => ({ started: true as const })); });
-beforeAll(async () => { if (enabled) await installDigitalManagerNoticeTable(prisma); });
+beforeAll(async () => {
+  if (!enabled) return;
+  await installDigitalManagerNoticeTable(prisma);
+  // db push omits migration CHECKs. Reproduce the deployed channel boundary and
+  // apply the actual upgrade before testing LINE/Messenger with the native pool.
+  const checks = await prisma.$queryRaw<{ present: boolean }[]>`SELECT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid='"StoreAiTrialLog"'::regclass
+      AND conname='StoreAiTrialLog_channel_check'
+  ) AS present`;
+  if (!checks[0].present) {
+    await prisma.$executeRawUnsafe('ALTER TABLE "StoreAiTrialLog" ADD CONSTRAINT "StoreAiTrialLog_channel_check" CHECK ("channel" IN (\'TRIAL\', \'LINE\'))');
+  }
+  // The native driver requires one statement per executeRaw call.
+  const migration = readFileSync('prisma/migrations/20261212110000_store_ai_usage_channels/migration.sql', 'utf8');
+  await prisma.$transaction(async tx => {
+    await tx.$executeRawUnsafe(migration.replace(/^BEGIN;\s*/u, '').replace(/COMMIT;\s*$/u, ''));
+  });
+});
 afterAll(async () => { vi.unstubAllGlobals(); if (enabled) await prisma.$disconnect(); });
 
 it.skipIf(!enabled)("keeps the existing LINE behaviour when the store switch, HQ eligibility or service hours say no", async () => {
