@@ -2344,7 +2344,7 @@ it.skipIf(!enabled)("quote wait: an unknown author remains unknown on the next t
     webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: model, reply: reply as never, notify: notify as never,
     channel: { channelAccountId: "dest", messageId: "644201183141429871", occurredAt: new Date(), quotedMessageId: "644201183141429870" } });
   const first = aiRequestText(model.mock.calls[0][1]?.body);
-  expect(first).toContain("簡短請顧客補充被引用的內容");
+  expect(first).toContain("需要原文才能回答時簡短請顧客補充");
   expect(first).not.toContain("可 wait 由門市回覆");
   await send("U-linked", "？", model);
   const next = aiRequestData(model.mock.calls.at(-1)?.[1]?.body).approvedKnowledge.find((s: { id: string }) => s.id === "conversation-context")!.text;

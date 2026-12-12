@@ -1,20 +1,16 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2026-12-11",
+  "auditDateTaipei": "2026-12-12",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "287ead05e175901c4f313ff85aa03c1e0ee40246",
-  "previousSuccessfulAuditCommit": "2939728847e3169d1c7b2aeced2de61fbb00a004",
+  "lastInventoriedMainCommit": "a1254b4983dc41f627f32f5662f637dd95bad5e2",
+  "previousSuccessfulAuditCommit": "287ead05e175901c4f313ff85aa03c1e0ee40246",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
   "newGuideIds": [
-    "CARE01"
+    "MSG01"
   ],
   "updatedGuideIds": [
-    "F10",
-    "F04",
-    "F01",
-    "RPT01",
     "AI-STORE01"
   ],
   "cumulativeDraftNewGuideIds": [
@@ -54,7 +50,8 @@
     "MEM01",
     "RPT01",
     "BEAUTY14",
-    "CARE01"
+    "CARE01",
+    "MSG01"
   ],
   "cumulativeDraftUpdatedGuideIds": [
     "C171",
@@ -334,9 +331,10 @@
     "C120",
     "N01",
     "N02",
-    "CARE01"
+    "CARE01",
+    "MSG01"
   ],
-  "articleCount": 240,
+  "articleCount": 241,
   "reviewedMainPullRequests": [
     1043,
     1044,
@@ -895,9 +893,9 @@
   },
   "frontendInteractionPendingGuideIds": [],
   "frontendArticleCount": 0,
-  "backendInteractionPendingCount": 165,
-  "totalInteractionPendingCount": 165,
-  "reviewedMainCommitCount": 33,
+  "backendInteractionPendingCount": 166,
+  "totalInteractionPendingCount": 166,
+  "reviewedMainCommitCount": 14,
   "reviewedStandaloneCommits": [
     "df832d7e",
     "f63af716",
@@ -1053,8 +1051,8 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "287ead05e175901c4f313ff85aa03c1e0ee40246",
-    "status": "pending-preview-login-check",
+    "sourceCommit": "a1254b4983dc41f627f32f5662f637dd95bad5e2",
+    "status": "blocked-vercel-authentication",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
     "isolation": "本版 Preview 尚未完成已登入且確認資料隔離、通知封鎖的後台工作階段驗收",
@@ -1065,7 +1063,7 @@
       "I20仍需具store_operation_audit的隔離OWNER身分"
     ],
     "nonBlockingFollowups": [
-      "只驗6題指南全文／搜尋／返回，不切即時儲存AI自動關懷、不外發、不讀正式需求清單或回覆接手連結。"
+      "只驗MSG01與AI-STORE01搜尋、全文與返回；不授權粉專、不收發測試、不啟停服務。"
     ],
     "rolesVerified": [],
     "mergeReadiness": "新草稿不自動合併；PR1307已發布，待驗紀錄保留。"
@@ -1102,7 +1100,7 @@
     "articleCount": 22
   },
   "frontendUpdatedGuideIds": [],
-  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261210.json",
+  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261211.json",
   "backendCatalogFrontendRetirement": {
     "dateTaipei": "2026-10-10",
     "guideIds": [
@@ -1416,21 +1414,18 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "fromCommit": "2939728847e3169d1c7b2aeced2de61fbb00a004",
-    "toCommit": "287ead05e175901c4f313ff85aa03c1e0ee40246",
-    "commitCount": 33,
-    "fileCount": 55,
-    "pullRequests": [
-      1747,
-      1748,
-      1749,
-      1750,
-      1752,
-      1753,
-      1754
+    "dateTaipei": "2026-12-12",
+    "from": "287ead05e175901c4f313ff85aa03c1e0ee40246",
+    "to": "a1254b4983dc41f627f32f5662f637dd95bad5e2",
+    "commits": 14,
+    "files": 73,
+    "newGuideIds": [
+      "MSG01"
     ],
-    "scope": "backend-only",
-    "previousSnapshot": "docs/operation-guide-audit-state-20261210.json"
+    "updatedGuideIds": [
+      "AI-STORE01"
+    ],
+    "note": "Messenger connection and contextual waiting; no external authorization, notifications, migrations or business writes."
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1699,10 +1694,14 @@
     1750,
     1752,
     1753,
-    1754
+    1754,
+    1755,
+    1756,
+    1757,
+    1758
   ],
   "currentValidation": {
-    "status": "local-guide-checks-passed-authenticated-acceptance-pending",
+    "status": "source-reviewed-authenticated-acceptance-pending",
     "newScreenshots": 0,
     "notificationsSent": false,
     "customerOrBusinessMutations": false,
@@ -1711,14 +1710,13 @@
       "passed": 243,
       "failed": 0
     },
-    "eslint": "passed affected guide sources and guide tests",
-    "sourceReferences": "passed 6 guides",
-    "whitespace": "passed",
-    "typecheck": "passed final full tsc after correcting new guide type import; clients regenerated, 8GB heap; no DB operations",
-    "qaFramework": "BLOCKED ISOLATED_PREREQUISITE_UNAVAILABLE; runtime NOT_CREATED; 0 PASS"
+    "typecheck": "initial stale Prisma client failed; regenerating clients for final check; final outcome in PR",
+    "eslint": "passed guide sources and affected tests",
+    "sourceReferences": "passed MSG01 and AI-STORE01",
+    "whitespace": "passed"
   },
   "sourceAddedBackendGuideIds": [
-    "CARE01"
+    "MSG01"
   ],
   "previewPackagingRepair": {
     "failedHead": "fcdf247aab10d96ee4a39746c1ed9c1424be994f",
@@ -1737,12 +1735,12 @@
     "latestScope": "exact guide Preview prebuild archives artifacts review images outside ephemeral build root with byte-exact recovery; git sources and public runtime assets preserved"
   },
   "acceptanceReconciliation": {
-    "report": "docs/operation-guide-acceptance-reconciliation-20261211.md",
-    "data": "docs/operation-guide-acceptance-reconciliation-20261211.json",
-    "reviewedOriginalPending": 164,
-    "currentPending": 165,
+    "report": "docs/operation-guide-acceptance-reconciliation-20261212.md",
+    "data": "docs/operation-guide-acceptance-reconciliation-20261212.json",
+    "reviewedOriginalPending": 165,
+    "currentPending": 166,
     "priorGuideAcceptancePreserved": 93,
-    "noPerGuideLoginEvidence": 72,
+    "noPerGuideLoginEvidence": 73,
     "guideIdsCleared": [],
     "policy": "preserve historical acceptance; verify only changed content, access and entry paths; no repeated business transactions"
   }

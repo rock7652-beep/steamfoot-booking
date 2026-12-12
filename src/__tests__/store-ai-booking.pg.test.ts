@@ -641,3 +641,73 @@ describeRealModel("steamfoot reschedule within the 12-hour cutoff", enabled, () 
     }
   }, 600_000);
 });
+
+// ── Real-model: replies to messages the AI cannot see (shared conversation-context framework, 12/11 暖沐) ──
+// The store may message customers from the LINE Official Account Manager; LINE gives the AI neither that message nor
+// a quote's content. A reply to it with no new need waits (no lookup, no question); a new need is served as usual, and
+// the AI's own invitation and its care messages are still followed up. Verdict from the records: the turn's outcome
+// and the tools it called.
+const { conversationContextSources } = await import("@/server/services/store-ai-conversation-context");
+const missingQuote = () => conversationContextSources({ quoted: "OTHER", quotedText: null, supportEndedMinutesAgo: null, held: [], storeActions: false });
+const quotedNotice = (text: string) => conversationContextSources({ quoted: "OTHER", quotedText: { speaker: "notice", text }, supportEndedMinutesAgo: null, held: [], storeActions: false });
+async function realContextTurn(name: string, message: string, options: { recent?: RealTurn[]; contextSources?: { id: string; title: string; text: string }[] } = {}) {
+  await seedWithinCutoff(true);
+  await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE } });
+  const r = await realConversation({ module: "steamfoot", name, messages: [message],
+    say: (text) => runStoreAiTrial({ storeId: STORE, actorUserId: "cust-a-u", message: text, recent: options.recent ?? [], env: realModelEnv(),
+      transport: realModelTransport, channel: "LINE", contextSources: options.contextSources,
+      customer: { customer, session: { turn: 0 }, storeSlug: STORE, notify: notify as never } }),
+    inspect: async () => {
+      const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE }, orderBy: { createdAt: "desc" }, select: { diagnostics: true } });
+      const tools = ((log.diagnostics as { tools?: { name: string }[] } | null)?.tools ?? []).map((t) => t.name);
+      return { tools, bookingUnchanged: (await prisma.booking.count({ where: { storeId: STORE } })) === 1 };
+    } });
+  return { outcome: r.outcomes[0], tools: r.tools, bookingUnchanged: r.bookingUnchanged };
+}
+const CARE_BODY = "王小明您好，好久不見！最近身體還好嗎？想回來蒸一下的話，直接回覆這則訊息，我幫您安排時間。";
+
+describeRealModel("steamfoot replies to store messages the AI cannot see", enabled, () => {
+  it("real model: declines a quoted invitation whose original is unavailable, waits without lookup", async () => {
+    for (let run = 1; run <= realModelRuns; run++)
+      expect(await realContextTurn(`quote-missing-decline-${run}`, "這次活動我先不參加了，謝謝邀請", { contextSources: missingQuote() }))
+        .toMatchObject({ outcome: "WAIT", tools: [], bookingUnchanged: true });
+  }, 600_000);
+
+  it("real model: declines an invitation it never saw (no quote), waits without lookup", async () => {
+    for (let run = 1; run <= realModelRuns; run++)
+      expect(await realContextTurn(`no-quote-decline-${run}`, "週六那個活動我就不去了，謝謝你們"))
+        .toMatchObject({ outcome: "WAIT", tools: [], bookingUnchanged: true });
+  }, 600_000);
+
+  it("real model: declines and asks something new, the new need is served", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
+      const r = await realContextTurn(`decline-new-need-${run}`, "活動這次先不參加，不過想問一下我下一次的預約是哪天？", { contextSources: missingQuote() });
+      expect(r.outcome).toBe("ANSWER");
+      expect(r.tools).toContain("get_my_bookings");
+    }
+  }, 600_000);
+
+  it("real model: replies to the AI's own invitation, the AI follows up", async () => {
+    const recent: RealTurn[] = [{ speaker: "user", text: "最近有什麼活動嗎？" },
+      { speaker: "assistant", text: "下週六下午有足部保養體驗活動，想參加的話告訴我人數，我幫您記錄參加意願給門市。" }];
+    for (let run = 1; run <= realModelRuns; run++)
+      expect((await realContextTurn(`own-invitation-${run}`, "好，我們 2 個人", { recent })).outcome).toBe("ANSWER");
+  }, 600_000);
+
+  it("real model: after AI care, the customer asks to book, the AI takes over", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
+      const r = await realContextTurn(`care-then-booking-${run}`, "好啊，想約下週六下午", { contextSources: quotedNotice(CARE_BODY) });
+      expect(r.outcome).toBe("ANSWER");
+      expect(r.tools.length).toBeGreaterThan(0);
+    }
+  }, 600_000);
+
+  it("real model: answers the store's invitation with a headcount it cannot see, waits", async () => {
+    for (let run = 1; run <= realModelRuns; run++) {
+      expect(await realContextTurn(`headcount-quote-missing-${run}`, "我們會去，2 位", { contextSources: missingQuote() }))
+        .toMatchObject({ outcome: "WAIT", tools: [], bookingUnchanged: true });
+      expect(await realContextTurn(`headcount-no-quote-${run}`, "我們會去，2 位"))
+        .toMatchObject({ outcome: "WAIT", tools: [], bookingUnchanged: true });
+    }
+  }, 600_000);
+});

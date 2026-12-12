@@ -360,9 +360,10 @@ it.skipIf(!enabled)("rechecks each recipient's eligibility instead of trusting t
 it.skipIf(!enabled)("shows each cared customer's status: booked, needs you, or sent", async () => {
   const sent = await prisma.careAutomationLog.findMany({ where: { storeId: "e6-run", status: "SENT" }, orderBy: { customerId: "asc" } });
   const [a, b] = sent;
-  // Events occur after the simulated send, regardless of the runner's wall clock.
-  await prisma.booking.create({ data: { customerId: a.customerId, storeId: "e6-run", bookingDate: day(2), slotTime: "15:00", bookingType: "SINGLE", bookingStatus: "CONFIRMED", createdAt: new Date(a.sentAt!.getTime() + 3_600_000) } });
-  await prisma.storeCustomerRequest.create({ data: { storeId: "e6-run", requesterKey: "k".repeat(64), customerId: b.customerId, category: "OTHER", summary: "想問時間", needKey: "n".repeat(64), createdAt: new Date(b.sentAt!.getTime() + 3_600_000) } });
+  // The send uses the injected noon clock; responses must follow that clock,
+  // not the wall clock (CI can run before noon in Taiwan).
+  await prisma.booking.create({ data: { customerId: a.customerId, storeId: "e6-run", bookingDate: day(2), createdAt: new Date(a.sentAt!.getTime() + 60_000), slotTime: "15:00", bookingType: "SINGLE", bookingStatus: "CONFIRMED" } });
+  await prisma.storeCustomerRequest.create({ data: { storeId: "e6-run", requesterKey: "k".repeat(64), customerId: b.customerId, category: "OTHER", summary: "想問時間", needKey: "n".repeat(64), createdAt: new Date(b.sentAt!.getTime() + 60_000) } });
   const statuses = await service.readCareAutoStatuses("e6-run", new Date(noon.getTime() + 5 * 86_400_000));
   expect(statuses.get(a.customerId)?.status).toBe("booked");
   expect(statuses.get(b.customerId)?.status).toBe("needs_you");

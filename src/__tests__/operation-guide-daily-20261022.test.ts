@@ -28,7 +28,7 @@ describe("2026-10-22 backend guide audit", () => {
     expect(state.updatedGuideIds).toHaveLength(9);
     expect(state.backendInteractionPendingCount).toBe(93);
     expect(state.frontendInteractionPendingGuideIds).toEqual([]);
-    expect(operationGuides).toHaveLength(240);
+    expect(operationGuides).toHaveLength(241);
     expect(guideCategories).toHaveLength(15);
   });
 

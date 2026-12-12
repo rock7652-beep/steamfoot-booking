@@ -1,3 +1,6 @@
+import { cookies } from 'next/headers';
+import { readLegacyMessengerMigration } from '@/server/services/messenger-legacy-migration';
+import { CHANNEL_COOKIE, channelStatus, readChannelConnection, messengerOnboardingReady } from "@/server/services/store-channel-onboarding";
 import { notFound } from "next/navigation";
 import { PageShell } from "@/components/desktop";
 import { SettingsReturnLink as Link } from "@/components/settings/settings-navigation";
@@ -45,6 +48,9 @@ export default async function AiButlerSettingsPage() {
     <PageShell className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4 px-4 py-4 sm:px-5">
       <div className="flex items-center justify-between gap-3"><h1 className="admin-page-title">AI 數位管家</h1>{back}</div>
       <AiButlerWorkspace
+        messengerConnection={channelStatus(await readChannelConnection(storeId))}
+        messengerMigration={await readLegacyMessengerMigration((await cookies()).get(CHANNEL_COOKIE)?.value || '', storeId, user.id)}
+        messengerReady={messengerOnboardingReady(storeId, user.id)}
         storeId={storeId}
         module={aiModule}
         initial={snapshot}

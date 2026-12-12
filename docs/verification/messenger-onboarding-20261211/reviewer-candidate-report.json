@@ -1,0 +1,169 @@
+{
+  "project": "steamfoot-preview",
+  "databaseRef": "ttworfzgwejdeolegkxl",
+  "reviewCandidate": {
+    "storeId": "meta-messenger-review-1755",
+    "userId": "meta-messenger-review-1755-user",
+    "role": "STAFF",
+    "permissions": [
+      "business_hours.manage"
+    ],
+    "owner": false
+  },
+  "runtime": {
+    "prHead": "35cfe5d784fae2f5752b859dc37a54bcc5941844",
+    "deployedRuntime": "3beebf8999d1067e6ac240ee6551faecd0a005d4",
+    "deployment": "dpl_CvaScdnSLeKMZM1W4arVv8JSeEWG",
+    "codeUnchanged": true,
+    "newBuild": false
+  },
+  "internalChecks": {
+    "normalCredentialsLogin": "PASS",
+    "actualAiSettingsPage": "PASS",
+    "emptyAuthorizedPages": "PASS",
+    "crossStore": "PASS: inaccessible-store page; own-store return link",
+    "hqRequest": "PASS: redirected to own-store dashboard; no HQ access",
+    "newPrivacyCopy": true,
+    "sessionAfterSuspend": "PASS: returned to login",
+    "viewport": [
+      {
+        "clientWidth": 1366,
+        "controls": [
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "授權 Facebook 粉專",
+            "width": 160.2109375
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "選擇已授權粉專",
+            "width": 132
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "管理 Facebook 授權",
+            "width": 160.2109375
+          }
+        ],
+        "documentWidth": 1366,
+        "expanded": true,
+        "groupWidth": 854,
+        "height": 900,
+        "width": 1366
+      },
+      {
+        "clientWidth": 1024,
+        "controls": [
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "授權 Facebook 粉專",
+            "width": 160.2109375
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "選擇已授權粉專",
+            "width": 132
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "管理 Facebook 授權",
+            "width": 160.2109375
+          }
+        ],
+        "documentWidth": 1024,
+        "expanded": true,
+        "groupWidth": 678,
+        "height": 768,
+        "width": 1024
+      },
+      {
+        "clientWidth": 768,
+        "controls": [
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "授權 Facebook 粉專",
+            "width": 160.2109375
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "選擇已授權粉專",
+            "width": 132
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "管理 Facebook 授權",
+            "width": 160.2109375
+          }
+        ],
+        "documentWidth": 768,
+        "expanded": true,
+        "groupWidth": 678,
+        "height": 1024,
+        "width": 768
+      },
+      {
+        "clientWidth": 390,
+        "controls": [
+          {
+            "disabled": true,
+            "height": 44,
+            "text": "授權 Facebook 粉專",
+            "width": 160.2109375
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "選擇已授權粉專",
+            "width": 132
+          },
+          {
+            "disabled": false,
+            "height": 44,
+            "text": "管理 Facebook 授權",
+            "width": 160.2109375
+          }
+        ],
+        "documentWidth": 390,
+        "expanded": true,
+        "groupWidth": 324,
+        "height": 844,
+        "width": 390
+      }
+    ],
+    "viewportReset": true
+  },
+  "scopeLimits": {
+    "publicReviewerReachability": "UNVERIFIED; project deployment protection remains",
+    "genuineMetaOAuth": false,
+    "realProviderSubscription": false,
+    "realMessageDelivery": false,
+    "videoRecording": false,
+    "annualReviewerCredential": false,
+    "autoAccountExpiry": false,
+    "activeConnectionLongNameOrTestCodeRwd": "NOT TESTED in this new low-permission fixture"
+  },
+  "cleanup": {
+    "user": "SUSPENDED",
+    "staff": "INACTIVE",
+    "store": "INACTIVE",
+    "passwordSet": false,
+    "aiEntitlement": "LOCKED",
+    "customers": 0,
+    "bookings": 0,
+    "transactions": 0,
+    "providerConnections": 0,
+    "pendingAuthorizations": 0
+  },
+  "accessAttempt": "Ten-minute deployment-scoped share creation returned 409 because an existing link was present; no new bypass created. Existing authorized local browser reached normal app login. No production settings or deployment protection changed.",
+  "productionChanged": false,
+  "customerMessagesSent": 0
+}

@@ -618,6 +618,8 @@ describe("waiting is a decision, not a failure (HC1 real-model case, 2026-12-04)
     expect(line).toContain("只是確認或道謝");
     expect(line).toContain("明確問題、需求、身體不適或安全疑慮照常處理");
     expect(line).toContain("本輪合看");
+    // 12/11 暖沐：回應門市在 LINE 官方帳號後台傳的訊息（AI 看不到）也算在回門市：等待。
+    expect(line).toContain("像在回門市（含你看不到的門市訊息）");
     // The handover rule lives in the handover tool and the claim validators, not repeated here (subtraction).
     expect(line).not.toContain("不必轉接真人");
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("wait");

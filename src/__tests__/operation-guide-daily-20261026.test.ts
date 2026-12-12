@@ -10,7 +10,7 @@ describe('2026-10-26 backend guide audit',()=>{
   expect(state.lastInventoriedMainCommit).toBe('b00d2d74617edba8d94ce59a638322f7bed02428');
   expect(state.newGuideIds).toEqual(['C178','BEAUTY05','BEAUTY06']);
   expect(state.backendInteractionPendingCount).toBe(96);
-  expect(operationGuides).toHaveLength(240);
+  expect(operationGuides).toHaveLength(241);
   expect(state.authenticatedAcceptance.guideIdsCleared).toEqual([]);
  });
  it('finds new backend workflows with their own module and permissions',()=>{

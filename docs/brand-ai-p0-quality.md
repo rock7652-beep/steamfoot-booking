@@ -1,3 +1,93 @@
+## 2026-12-11：Messenger 提醒憑證一致性與逾時回收修正（開發中）
+
+使用者要求持續完成，不再逐步重問確認。從最新main b786f71建立獨立worktree／fix/messenger-readiness，保留既有未提交歷史報告；遠端沿用已核准的feat/messenger-store-onboarding隔離Preview分支，新修正PR另建，不改已合併PR內容。正式www仍已驗證OFF版e336b735；本輪不改正式env、資料、Meta或外發，不套用新連線。
+
+- 提醒的手動測試與排程共用store-scoped outbound resolver：權威Store id／slug／demo／營運狀態核對，新版enabled＋verified憑證優先；已停用、撤銷、pending、損壞及managedPage屏障不回退舊token。從未managed的原門市可沿用環境憑證。HTTP邊界再核對store＋revision／legacy來源，阻擋換憑證／換店／接手期間的舊token發送；Preview停發仍最先執行，提醒總開關、模板、配額與claim不變。
+- 原設定列加入台灣時間截止與倒數、單擊複製；逾時隱藏舊碼、封鎖套用、保留取消。clock於hydration後啟動，SSR初始標記穩定，逾時停止計時，不延長授權TTL。
+- Cookie已逾期時，可憑正常登入的store／actor及精確UUID revision取消本人expired proof；status也只回收本人本店的expired encrypted selections。不能跨店、跨人、刪活躍無cookie grant或觸發正式路由切換。
+- 真正managed恢復由正常重新OAuth／驗證／啟用路徑完成，保留managedPage屏障；不增加unsafe rollback或自動切回撤銷過的舊token。整合測試含實際runtime guard與pool=1 mode，native門檻105且zero skips，來源hash20項。
+
+本機最新三檔105 SQL/API／13元件／6提醒流程共124 PASS，ESLint核對；擴大回歸70檔572 PASS、2檔121既有opt-in PG skips，之後clock與新增案例已定向重驗。原生PG與Chromium本機未安裝，保留BLOCKED，要求同head CI native／Typecheck／完整baseline／實際元件CSS七尺寸28版面（含expired）及30操作案例，不能沿用先前head。新版Hosted／真機／真實Meta、共用AI自由問答與真人接手端到端仍NOT RUN，不將原e336b735 genuine proof PASS當成本次新source證據。
+
+操作情境：03失敗／取消、04重送及結果確認、05收合保留、06租戶角色、07revision、08七尺寸、09既有HQ gate、10空錯重試適用；01課表／02大量清單不適用，本列只有單店授權狀態，長粉專名仍納RWD。沿用ReminderSettingRow，沒有新頁面、設定、migration、角色或通知開關。下一步由助理完成同來源CI與隔離Preview，不要求本人重登或傳碼；不重問已核准的開發／隔離驗收事項。
+
+## 2026-12-11：Messenger 門市自助授權開發草稿
+
+- 使用者核准先做 Messenger，由店長自行授權、測試與開通，IG 後續沿用操作。使用者確認沿用現有 Meta App。
+- 本地支線 `feat/messenger-store-onboarding`。加入共用通道連接／短期授權資料、加密粉專憑證、綁定操作者及門市的一次性 OAuth state、粉專選擇、簽章 webhook 一次性測試碼及收發成功後才可啟用。介面沿用 ReminderSettingRow、原 AI 功能資格與門市寫入權限。IG 僅預留資料層 provider，尚未接上 API。
+- 本機驗證：4 項新測試、8 項現有回歸通過，新增程式 ESLint 通過、Prisma schema validate 通過。TypeScript 初次記憶體不足，增加 heap 後找到既有 UI 測試需傳入新 props，已補正，最終 tsc --noEmit 通過。最終三檔測試合計 12 項通過。
+- 尚未達成交付驗收：真實 PostgreSQL migration、OAuth callback／跨店權限整合測試、桌機與 iPad Preview、Meta 真實授權及訊息收發、既有環境憑證與新連接互動、停用／併發／失敗恢復和全套發布檢查仍未完成。
+- 重要接續：既有 Messenger webhook 使用 DigitalButlerRuntime 預約流程；LINE 自由問答位於 store-ai-line。仍需完成共用 AI 問答接入及真人接手驗收，不能將本地開通介面描述為暖暖管家完整多通路已可用。既有提醒／診斷仍取環境憑證，需核對與新通道設定一致性。
+- 唯讀核對 Vercel 環境變數名稱：已有 MESSENGER_APP_ID、MESSENGER_VERIFY_TOKEN、MESSENGER_PAGE_ID_ZHUBEI、MESSENGER_PAGE_ACCESS_TOKEN_ZHUBEI 及正式加密金鑰。未找到 MESSENGER_APP_SECRET、MESSENGER_LOGIN_CONFIG_ID、MESSENGER_OAUTH_REDIRECT_URI。沒有讀取或輸出明文憑證。
+- 10:04 使用者登入現有 App 後，於 Meta 實際建立「蒸管家門市 Messenger 授權」組態。App ID `1019175470965183`，Login Configuration ID `1672168634365772`。採一般登入及用戶存取權杖，權限為 `pages_show_list`、`pages_messaging`、`pages_manage_metadata`，成功對話框及組態清單已核對。這是登入組態建立，尚未代表粉專授權成功、App 已發布或店長已能開通。
+- 使用者明確確認後，Meta Facebook Login OAuth redirect URI 已儲存為 `https://www.steamfoot.com/api/store-channels/messenger/callback`，重新載入後核對仍存在，HTTPS 與 Strict 模式均啟用。此 URI 對應本地草稿 callback，尚未部署，不能作為 OAuth 全流程已成功的證據。App Secret 安全配置及 Vercel 的 Login Configuration ID／callback 環境設定仍待完成。
+- 12/11 使用者完成 Meta 密碼驗證並明確授權接續操作後，已從同一 App 的已顯示欄位安全讀取 App Secret，寫入 Vercel `steamfoot-booking` 的 Production `MESSENGER_APP_SECRET`（`sensitive`、不可解密顯示），並配置 `MESSENGER_LOGIN_CONFIG_ID=1672168634365772` 與 `MESSENGER_OAUTH_REDIRECT_URI=https://www.steamfoot.com/api/store-channels/messenger/callback`。寫入回應無失敗，密鑰以單筆 metadata 再讀確認，另兩項以清單確認；未將明文密鑰寫入 repository 或回覆。
+- 更正上述「未找到」的證據限制：Vercel 環境清單會截斷，缺少項目不能證明不存在；本次 upsert 回應顯示 App Secret 曾已存在，已更新為使用者這次驗證的同一 App 密鑰。本次只配置 Production，不將正式憑證複製到 Preview；未重新部署，因此現行 deployment 不會自動載入更新。正式站目前為 main `287ead05e175901c4f313ff85aa03c1e0ee40246`、`dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj`（READY），自助開通仍為本地草稿，尚待上述發布驗收。
+- 本輪局部回歸：`npx vitest run src/__tests__/store-channel-onboarding.test.ts src/__tests__/messenger-app-access-token.test.ts src/__tests__/ai-butler-workspace-client.test.ts`：開通及 workspace 兩檔 6 項通過；App Access Token 兩項因 `next-auth/lib/env.js` 匯入 `next/server` 解析失敗，未到行為斷言，記為測試執行環境阻擋，不能宣稱全部通過。本輪沒有修改產品程式或測試來跳過此阻擋。
+- 本輪後續已排除上述 App Access Token 測試載入問題：拆出 server-only credential 模組，避免一般 Messenger 設定載入門市登入權限鏈。修正原門市回跳、一次性選擇的外部訂閱重送、測試 webhook 發送競態、啟用前粉專身分及 verified 狀態的原子核對、停用後待送回覆。最終 28 檔／130 項 Messenger 相關測試全通過（含 30 項實際 PGlite SQL／route／簽章 webhook 整合及 5 項前端操作），tsc 通過，ESLint 0 error／1 項既有 warning。詳見 [本輪四態驗收](verification/messenger-onboarding-20261211/README.md)。
+- 完整驗收仍受阻：本機瀏覽器 binary 缺失，下載遭網路限制；Cloud Browser 無法連到 executor 預覽，錯誤頁觀察被 URL policy 拒絕，沒有繞過。桌機／iPad RWD、原生 PostgreSQL／Prisma pool 及真實 Meta 授權收發未完成。未建立發布候選、未推送、未部署；本輪沒有正式資料寫入或真實外發，不得標示自助開通已正式可用。
+- 已建立草稿 [PR #1755](https://github.com/rock7652-beep/steamfoot-booking/pull/1755)。首輪 GitHub CI：全量 Vitest、Targeted、Typecheck、ESLint 與 automated QA 通過；store-ai-work-postgres 的 care-automation fixture 因模擬中午與 wall clock 混用而失敗。已保留 booked／needs_you 斷言，明確將 fixture 建立時間放到各自 sentAt 之後，待 CI 真實 PG 重驗。
+- 使用者於本輪明確核准將 `feat/messenger-store-onboarding` 納入完整隔離 Preview。沿用 `steamfoot-preview`（`ttworfzgwejdeolegkxl`），精確分支／repo／project／雙 DB 連線檢查、禁止自動 migration、BRAND_AI_ENABLED=0 及 Preview 外發封鎖均保留；未核准正式部署／migration／Meta App 發布。已設定僅該分支的獨立測試 auth／加密金鑰及通知關閉值。
+- 新通道表 migration 僅安裝到上述隔離庫，補上顯式撤銷 anon／authenticated 的 default table grants；驗後 RLS=true、兩角色 SELECT=false。新增 default privileges 情境實際 SQL 回歸。正式庫未改。
+- Meta 後台目前仍為「尚未發佈」；發布頁顯示必要設定已完成，Messenger 三項登入權限顯示「可供測試」。本輪僅唯讀核對，沒有發布 App 或擴大權限，不能宣稱其他店長已正式可用。
+- 後續使用者確認接續後，Connected Chrome 恢復，已建立僅含 React 元件／CSS／合成 API 的 [hosted 畫面預覽](https://steamfoot-booking-f49jkx6rr-rock7652-2111s-projects.vercel.app/)（`dpl_pXD6UPTPYnzNx34f9aebhKSe5LMk`，Preview READY），六種尺寸無整頁溢出、操作區至少 44px，驗證鍵盤展開、錯誤重試、粉專選擇、測試前禁止啟用、尺寸及收合保留狀態、測試後啟用。非完整登入後台／真機或真實 Meta 證據。native confirm 曾使連線中斷，使用者關閉後恢復；瀏覽器取消／確認兩分支未完整驗證，保留限制。
+- 另建立短時隔離 sandbox，以 PostgreSQL 18、專案實際 generated Prisma 6.19.2 client、connection_limit=1 跑同 30 項 API／簽章 webhook／併發整合，30/30 通過。測試使用 owned private socket、deny-all 外連，環境已停機，未帶入正式憑證或資料。原生 fixture enum 對齊後通過，沒有更改業務邏輯遷就測試。新增 @types/pg 開發型別相依，保留可再執行的 native opt-in helper。
+- 初始草稿紀錄（狀態已由上方後續驗收取代）：當時未推送、未合併、未部署、未安裝 migration、未在正式粉專傳訊。後續部署仍須遵循正式授權流程。
+
+- 最新受評候選為遠端 `8d1edfc5cc5125c0ad9651be8141d80596583982`（與本地 tree 一致）；store-ai-work-postgres、Targeted、Typecheck、ESLint、isolated framework 及三項獨立資料庫 audit 均通過，全量 Vitest 待完成。完整 Preview 初輪因分支空白 BEAUTY_DATABASE_URL 仍被視為存在而阻擋；已將該空白分支變數改名，不放寬原 guard，沿同 SHA 重建 `dpl_GE1nCJCrRMBBecjqGr6yL88d5T3B`。目前待建置及正常登入後驗收，尚不可發布。
+
+- 最終完整 Preview `dpl_GE1nCJCrRMBBecjqGr6yL88d5T3B` READY；同受評 `8d1edfc` 全量 Vitest／Required CI and QA 及其餘必要 CI 通過。一般 OWNER 登入後的真實 Messenger 讀寫、HQ 三態、跨店拒絕、一般 STAFF 頁首權限拒絕、1366／1024／768／390 寬度 RWD 均通過。測試碼 hash／expiry 與 disabled／unverified 狀態經隔離庫確認。測試帳號／門市已停用，合成通道已退休、清除測試碼，保留稽核。詳細見 hosted-browser-report；真實 Meta 及共用 AI／真人接手仍未驗，未合併／正式部署。
+
+- 接續「好 下一步」：已準備真實 Meta 驗收前置範圍，等待使用者指定測試粉專；未更動 Meta 共用 webhook 或 Preview 外發封鎖。正常 OAuth 必須使用同 origin callback／state cookie，不能借正式 callback 繞過隔離。指定 Page／測試接收者後才形成精確外發候選。
+
+- 本輪產品決策：使用者反對蒐集／代填店家 Facebook 帳密，改以店長自行完成官方 OAuth 為唯一開通方向；停止代操作登入。已補 UI 隱私／流程／官方撤銷入口、strict API 拒絕帳密欄位、OAuth 同 HTTPS origin／callback 驗證，聚焦 56 項通過。另列 Tech Provider（pages_show_list 適用）、Advanced Access、資料刪除與自動撤銷 callback 等平台發布條件；尚無核准證據及真實 Meta 成功證據，不將可供測試當對外可用。未動正式連接、資料、通知或 App 發布。
+
+- 最新遠端 `07275d0`（本地同 tree `96fd6a1`）所有必要 CI／Full Vitest／真實 PG 與獨立 audits 通過；Preview `dpl_BP9M2QeCmoaEPpha1JBJbANyEHjW` READY。合成 OWNER 正常登入後核對新版隱私／流程／撤銷文案、零帳密欄位、空清單及 44px 操作區；1363×936 無整頁溢出。新版 iPad／手機尚未實測（本地 chromium binary 缺失、Cloud 無 viewport resize），不沿用舊版當新證據。帳號／門市驗後停用、10 分鐘單部署驗收連結已撤銷。最終證據 self-service-privacy-report 為本地後驗記錄，PR body 同步摘要，未為純報告再建置。對外審核／自動撤銷及刪除回呼未完成；正式未變。
+
+- 本輪撤銷／資料刪除回呼已實作：官方 /me 核對 ASID 後存 App 範圍 HMAC 對應；單一 subject 鎖阻擋撤銷前的 OAuth／選粉專事後復活。回呼先驗 signed_request／大小／格式，再交易清除憑證與待選清單、停用回覆及保留最小撤銷路由標記；資料刪除只有交易完成後回傳不含身分的確認碼與文字狀態頁。RESPONSE／UTILITY 皆在發送前重查授權，包含舊環境 token 的回退路徑；已傳輸的訊息不能收回。169 項相關回歸、型別、lint 通過；原生 PostgreSQL 18.7＋Prisma 6.19.2、connection_limit=1 的 40 項全通過（deny-all／0700 owned socket，沙箱已停）。新 migration 只裝隔離庫，RLS／公開 grants 核對通過。已整理 [Meta 送審包](messenger-meta-review-packet.md)，未送審／發布 App、未正式 migration／部署／外發。舊未對應授權者的環境 token 不能猜測歸屬，正式開放前仍須盤點並重新官方授權。
+
+- 提交前再補 pending 路由屏障：首次粉專訂閱前先原子建立不含 token 的停用標記，訂閱期間的撤銷也能阻斷舊環境憑證回退；未收到 Meta success=true 前不顯示連接成功。新增私有 socket 原生 PG runner 並納入既有 Required CI 的 PostgreSQL job，最終版本以該步驟 40 項及來源 hashes 為準；先前 18.7 沙箱摘要明確標為 pre-reservation snapshot，不冒充最終 source。
+
+- 最終覆核補上永久 Page-only 屏障：撤銷後換綁另一個粉專，不會讓舊環境 token 重新接管；增量 migration 僅安裝 steamfoot-preview，RLS=true、anon SELECT=false、authenticated INSERT=false。33 檔 175 項回歸，另 Preview 停發與整合 122 項通過。CI 發現 Messenger 新 guard 在 import 時提早載入 DB，已改為通過既有停發檢查後才延遲載入，保留其他分支停發保護；最終 CI／原生 41 項待同 SHA 重驗。
+
+- `3beebf8` 最終原生 PostgreSQL 18.7／Prisma 6.19.2 單連線 41/41 通過，13 個來源 checksum 全部一致；Preview `dpl_CvaScdnSLeKMZM1W4arVv8JSeEWG` READY。刪除狀態未知碼回 404／no-store／no-referrer／noindex，兩回呼 GET 回 405 且不跳登入；未驗真實 Meta POST。全量 18,865 項斷言通過但 course-roster-enrollment 未隔離 ErrorLog 非同步 DB 寫入，引發 Vitest teardown RPC 錯誤，因此 CI 仍 FAIL。已只修該 unit fixture 的日誌替身並等待 dynamic imports，保留全部業務斷言，待新 CI 重驗；產品 runtime 沒有變更，沿用已驗 Preview，不為測試／文件重建產品。
+
+- 本輪收尾：草稿 PR #1755 head `35cfe5d784fae2f5752b859dc37a54bcc5941844`，tree `f48055b30266f1af530dd13d9de98480b531bed2`。Required CI and QA／全量 Vitest／Targeted／Typecheck／ESLint／PG／framework 及三項獨立 DB audit 均 PASS；全量 18,865 passed、699 既有 opt-in skips、0 unhandled errors。相同 head 原生 Messenger 41/41、13 檔 hash 一致。最後提交僅修 unit fixture 和文件，沿用 runtime `3beebf8` 的 READY Preview，已取消多餘測試／文件 auto-build；正式站仍 `287ead0`／`dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj`。Meta 管理頁目前為平台管理員登入畫面，未重啟店家代登入、未更改 Meta；真實 OAuth／收發／callback、平台審查與新文案 iPad／手機仍未驗。最終證據已存同 PR description；此本地文件更新不另觸發建置。
+
+- 17:59 接上使用者本機 Chrome 後，已唯讀核對 Meta 真實狀態，取代先前 Cloud Browser 未登入的阻擋紀錄：go_live 顯示必要 App 設定完成，但仍未發佈；Messenger 使用案例卡會回到權限清單。既有未提交草稿 `1019914170891313` 包含三項開通權限與既有 pages_read_engagement，沒有新增或刪除權限。驗證步驟明確顯示已連結暖暖蒸足商家資產管理組合且「已驗證」，因此不再將 Business Verification 列為未知；Tech Provider／Advanced Access 仍無核准證據。審查人員指示顯示須要檢查，提交按鈕停用。未按正式發佈或提交；下一步補審查說明與實測素材。最新結果同步同 PR description，不新增產品建置。
+
+- 接續送審準備：已讀取審查人員指示的具體阻擋「必須先指定此應用程式的平台」，並在基本資料備妥 Website／https://www.steamfoot.com/，尚未按 Save changes。完成 `docs/messenger-meta-submission-draft.md`，包含英文審查旅程、三項權限用途、既有 pages_read_engagement 待盤點、資料處理事實／待確認，以及隔離審查帳號、真實 Page／接收者、錄影與外發授權缺項。未代答法律／資料處理問卷，未發佈、提交、改 webhook 或放寬外發。下一步僅請確認 Website 設定儲存。
+
+- 使用者明確允許儲存後，已保存 Meta Website／https://www.steamfoot.com/。成功提示「已儲存變更」，重載既有送審草稿後顯示正確網站且審查指示欄位已開放。已按實際 instructions-web-2、fblogin-web-1、accesscode-web-1/2、geo-web-5、documents-web-1 更新本輪草稿；Meta 要求存取代碼提交後一年內有效，不能重用已退休的短時測試帳號。沒有填寫聲明／憑證、上傳檔案、發佈、送審、改回呼或真實外發。現有首頁並不代表 PR 已正式部署。
+
+- 使用者授權接續審查環境方案後，僅在 steamfoot-preview 新建 meta-messenger-review-1755 隔離門市、STAFF 專用身分與唯一 business_hours.manage。短時正常登入與本店 AI／Messenger 設定 PASS；空 Page 清單 PASS；跨店拒絕、HQ 回本店 PASS。1366×900／1024×768／768×1024／390×844 的新隱私文案無整頁溢出，三個操作皆 44px，展開狀態保留，viewport reset。完成後 User SUSPENDED、passwordHash NULL、Staff/Store INACTIVE、AI LOCKED；重訪確認 session 已失效，顧客／預約／交易／連線／授權皆 0。既有已授權瀏覽器可達不代表 Meta 審查員可達，專案 SSO／密碼保護未變；新增短時分享請求因既有連結回 409，未建立 bypass。沒有新建置、正式寫入、長效帳號外發或真實訊息；已整理專用環境方案，唯一待補輸入為專用測試粉專連結或新建授權，後續另形成限定 Meta 驗收候選。
+
+- 使用者補充為暖暖蒸足管理員後，已唯讀核對 Meta Page `536890669508668`，連接同 App，正式共用 webhook 為 https://www.steamfoot.com/api/messenger/webhook，既有五個訊息訂閱仍在。修正「必須提供獨立測試粉專」的先前限制：獨立 Page 為隔離偏好，不是 Meta 硬性要求。現在以暖暖為保護中的正式連線候選，預定只對本人有效測試碼作 10 分鐘／最多 1 則回覆，尚未啟用；不直接改綁隔離門市。正式部署仍為 main 287ead0，PR runtime 尚未上正式，後續須先檢查版本／路由影響並另形成具體正式變更候選，不拿管理員身分代替發布／正式寫入授權。沒有 token 讀取、設定變更或外發。
+
+- 發布前唯讀 preflight 發現正式五表皆不存在，且暖暖舊 Page 直接重新連接會先建立 disabled 路由屏障、影響服務；原訂閱只 POST 兩個 fields 亦有覆寫風險。已補預設關閉／精確 review store+actor 範圍、callback 換 token 前重查、禁止未移轉的 live legacy Page 接管、先讀本 App 訂閱並跳過或合併補齊。停用／status／簽章撤銷維持可用，Preview 全面外部封鎖不變。正式套用與停止條件同步 [審查環境方案](messenger-review-environment-plan.md#發布前保護與正式套用範圍本次候選尚未正式套用)。暖暖一則真實驗收仍需無中斷移轉路徑，本次未實作／未外發，不能宣稱正式整合完成。新版聚焦 33 檔 194 項及 TypeScript／ESLint 通過。同 SHA `23aed733b02bf081d49108b64e865a0bcffd526f` Required CI and QA 全通過：全量 18,884 passed／699 既有 opt-in skips；原生 PostgreSQL 18.7、Prisma 6.19.2、pool=1 的 Messenger 59/59，15 個來源 hash 一致。Preview `dpl_BLQiN3rZTUjJGdH3v5LTZCycffqh` READY 且 SHA 一致；普通 STAFF 正常登入與設定旅程、release 關閉文案、空授權清單及 1366／1024／768／390 四尺寸無溢出、44px 控制通過，viewport 已恢復。測試使用者 SUSPENDED、staff／store INACTIVE、資格 LOCKED、密碼清除、連線／待選授權 0，舊 session 重載回登入。三項獨立 DB audit PASS，Booking audit 依 workflow scope skipped。完整最終證據已同步原 PR description；此收尾文件不另觸發建置。正式站與真實 Meta 外發未變，本階段是發布保護與隔離驗收完成，不是整體 Messenger 正式整合完成。
+
+## 2026-12-11：既有 Messenger 不中斷授權驗證（接續 #1755，開發／隔離範圍）
+
+- 使用者要求接續且保留暖暖原 Messenger。同支線接續 `23aed733`，不改正式 Page／callback／token／訂閱／門市資料，不將允許開發解讀為正式 migration、合併、部署或外發。
+- 新版在既有一次性 StoreChannelAuthorization 裡保留僅選中 Page 的加密授權與短時驗證 hash，保留原 expiry，不新增表／migration。準備只 GET 身分與本 App 訂閱；絕不 POST 訂閱。原環境路由在準備、驗證、失敗、逾時與取消期間保持原狀，不建立 disabled connection 或 managed Page 屏障。
+- 有效簽章且完全匹配機器測試碼的來訊最多嘗試一則 RESPONSE，用新 OAuth Page token 回給該事件 sender。每次 transport 前重查 proof、expiry、grant、release、HQ 與唯一門市舊連線。取消／過期／重送／錯店／假簽章不得取得驗證；網路結果不明不重送，測試碼不進 AI。這不是自然語言意圖判斷。
+- 點「套用已驗證授權」才重查 Page identity／既有完整 fields 摘要，並用一個 pool=1 transaction 消耗 proof、寫 managed barrier 與 enabled+verified 新連線。併發只有一個成功；寫入衝突整筆回滾，沒有先停用的中間狀態。已開始的普通舊路由回覆在切換後可完成；後續撤銷／停用仍擋舊 token 回退。
+- 介面沿用同一 Settings row，補「驗證現有粉專授權／確認驗證結果／套用／取消」；重新整理能讀回 pending proof，code 不重顯，遺失可取消重授權，不索取 FB 帳密。HQ 三態與原門市寫權限維持，Preview 外發全封鎖。
+- 本機 33 檔 219 項通過、ESLint 通過；完整 tsc 受本機記憶體限制（6GB 被終止、4GB heap OOM），不冒充型別通過，改以同 SHA Required CI 的完整 Typecheck 判定。原生必需門檻 81 項，最終 head `86078365799dce9be0ba8f4c886344f1a1f354c0`（tree e94bd61ddda29db886933af5297e610a15cf3fb2）Required CI and QA PASS，全量18,909 passed／699原有 opt-in skips。原生 PostgreSQL18.7／Prisma6.19.2／pool=1：81/81、zero skips、17個 hash全同；實際元件／CSS＋合成 API 的 Chromium23案例（七尺寸×三狀態＝21版面）通過，5個UI hash全同，44px控制／長名稱／code換行／取消套用／跨尺寸狀態保留均通過，無外部請求。最終 QA-only commit 不改runtime，沿用 `0fb3e39374f5178a474ab716f139bda426b47512` 的 READY Preview dpl_2Sy3nDDeQUM2PNfpZ9Zc3oFWzoot；多餘 QA auto-build 在QUEUED取消。普通STAFF正常登入實際設定頁、OFF及空清單PASS，1128×851無頁面溢出；帳號／門市回收、密碼清除、舊session回登入、連線／待選0。最終證據與來源hash已同步原PR description；此收尾文件不重建產品。正式唯讀重查仍 main287ead0／dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj READY、五表不存在、暖暖ACTIVE、AI資格ENABLED，沒有正式變更。真實 Meta／暖暖正式收發／實機尚未完成，不能稱零風險或正式可用。下一步等明確核准合併預備PR，再回報main SHA及正式schema／部署候選。
+
+- 使用者明確允許合併預備版後，#1755 已於台灣 2026-12-11 19:57 合併 main `89802225812e9e4deff4e5209ff129a49253eae7`，以 expected head 86078365799dce9be0ba8f4c886344f1a1f354c0 鎖定版本。合併前所有必需 CI 已通過。沒有正式 SQL、部署、Meta 設定、連線切換或外發；唯讀核對正式仍 dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj／main287ead0 READY。main 自動部署仍 false。下一階段明確候選為此 main SHA、指定三項增量 migration（五張 private/RLS 表）先置驗證、release=off 的一次預備版正式部署；精確範圍、停止條件與費用限制已同步原 PR description，尚待核准。
+
+- 使用者明確核准預備版正式發布後，已對 qijlnhtpbintanzpxkvf 依核對過的合併來源，套用三項指定增量 migration，五表建立成功／RLS全啟用／anon與authenticated公開存取撤銷／postgres owner可讀寫／五表0筆。PRODUCTION_MIGRATION_TARGET 不能由截斷清單推斷不存在；本機Chrome搜尋實際Production項並Reveal該非密鑰config，確認值為空白後恢復隱藏，沒有改此旗標。正式MESSENGER_ONBOARDING_RELEASE已明設off，ID3SjboNyrZ3h1rtwa重新讀回確認。建立一次Production建置 dpl_E3Utp1isnGYSpxbF3QfWPoqz3bPL，來源89802225812e9e4deff4e5209ff129a49253eae7／main匹配，目前BUILDING；未進行真實Page授權、訂閱寫入、發送或暖暖cutover。下一步由助理驗建置／Promote／正式指向與讀取健康，若失敗保留現有正式runtime，不為本次改主分支自動部署或其他guard。
+
+## 2026-12-11：正式預備發布暫停與 Messenger 對話交易連線修正
+
+- 使用者已核准三項schema＋預備版8980222正式發布。schema已成功套用正式，五表private/RLS／postgres可讀寫／五表0筆，release=off，production migration target實際UI確認空白。
+- 最後核對發現 #1755 的授權guard可能在 DigitalButlerRuntime.withActiveConversation 持有 Prisma transaction 時另向外部prisma取連線，pool=1會等待自己。此前81項route測試替換了runtime，沒有證明這個互動安全。於Production尚BUILDING取消 dpl_E3Utp1isnGYSpxbF3QfWPoqz3bPL；正式www alias核對仍 dpl_MAyJE6toYBEMNCvYzsfw5jFjJZQj／舊287ead0。未切換／Promote、未寫Page連接／訂閱或發送。禁止重啟此未修正候選。
+- 最小修正：Runtime delivery callback提供同一Prisma transaction，webhook current-connection重查與每訊息authorization SQL用該reader；standalone／utility仍用原lazy reader，Preview停發仍先執行。沒有加連線數／timeout、沒有移除conversation鎖或撤銷屏障、沒有新schema／UI。
+- 加入真實runtime repository的conversation transaction，native opt-in使用真正generated Prisma／pool=1，測legacy與managed普通回覆、已取消conversation、transaction內disable與managed tombstone拒絕。嵌入式fixture只轉接ORM updateMany；native仍完整使用實際Prisma。檢查在conversation鎖內禁止外部client讀取；暫移除reader傳遞的red實驗兩案失敗，還原後綠。新native必要門檻86且zero skips，hash加runtime來源共18。
+- 局部38檔267 passed／7既有PG opt-in skips，ESLint待最後核對；本機完整typecheck已知記憶體受限，以同來源CI Typecheck判定，不能沿用舊版PASS。沿用已授權feat/messenger-store-onboarding隔離分支另建修正草稿PR，main不直接改；新版Preview只測試庫／外發封鎖，無新增付費專案，必要建置依用量計費。
+- 下一步由助理完成新PR全CI／native證據與Preview，發布來源變更後再提出具體合併／發布候選。原授權版本8980222不可直接部署；原正式服務仍保留。
+
 # STEAMFOOT AI Agent P0 品質修復與發布審查
 
 ## 2026-12-09：按 LINE 訊息 ID 取得引用原文

@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
+import { canDeliverMessengerPage, type MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { ZHUBEI_EXPERIENCE_BOOKING_URL } from "@/lib/booking-links";
 import type { DigitalButlerOutboundMessageIntent } from "@/server/services/digital-butler-channel";
 
@@ -139,11 +140,15 @@ export async function sendMessengerMessages(input: {
   pageAccessToken: string;
   recipientId: string;
   messages: MessengerMessage[];
+  connectionTestRevision?: string;
+  authorizationReader?: MessengerAuthorizationReader;
+  legacyMigrationTest?: { id: string; revision: string };
 }): Promise<{ success: boolean; error?: string }> {
   if (isPreviewExternalIntegrationBlocked()) {
     return { success: false, error: "Preview outbound Messenger delivery is blocked" };
   }
   for (const message of input.messages) {
+    if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision, input.legacyMigrationTest, input.authorizationReader))) return { success: false, error: 'Messenger authorization is inactive' };
     const response = await fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {
@@ -190,11 +195,13 @@ export async function sendMessengerUtilityTemplate(input: {
   pageAccessToken: string;
   recipientId: string;
   template: MessengerUtilityTemplate;
-}): Promise<{ success: boolean; failureCode?: "FAILED_META_REJECTED" | "FAILED_TRANSPORT" | "FAILED_PREVIEW_BLOCKED" }> {
+  authorization?: import('@/lib/messenger-delivery-authorization').MessengerDeliveryExpectation;
+}): Promise<{ success: boolean; failureCode?: "FAILED_META_REJECTED" | "FAILED_TRANSPORT" | "FAILED_PREVIEW_BLOCKED" | "FAILED_AUTHORIZATION_INACTIVE" }> {
   if (isPreviewExternalIntegrationBlocked()) {
     return { success: false, failureCode: "FAILED_PREVIEW_BLOCKED" };
   }
   try {
+    if (!(await canDeliverMessengerPage(input.pageId, undefined, undefined, undefined, input.authorization))) return { success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' };
     const response = await fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {

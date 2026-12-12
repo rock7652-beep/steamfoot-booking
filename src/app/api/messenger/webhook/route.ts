@@ -1,3 +1,6 @@
+import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
+import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
+import { handleMessengerConnectionTest, readChannelConnection, type ChannelConnection } from "@/server/services/store-channel-onboarding";
 import { DigitalButlerRuntime } from "@/server/services/digital-butler-runtime";
 import {
   getMessengerAppSecret,
@@ -77,7 +80,7 @@ export async function POST(request: Request) {
 async function handleMessagingEvent(
   event: MessengerMessagingEvent,
   pageId: string,
-  store: { id: string; slug: string; accessToken: string },
+  store: { id: string; slug: string; accessToken: string; connection?: ChannelConnection },
 ): Promise<void> {
   const message = event.message;
   const messageId = event.postback?.mid || message?.mid;
@@ -86,6 +89,13 @@ async function handleMessagingEvent(
 
   const text = event.postback?.payload?.trim() || message?.quick_reply?.payload?.trim() || message?.text?.trim();
   if (!text) return;
+
+  if (!store.connection && await handleLegacyMessengerTest(store.id, pageId, text, senderId)) return;
+
+  if (store.connection) {
+    if (await handleMessengerConnectionTest(store.connection, text, senderId)) return;
+    if (!store.connection.enabled) return;
+  }
 
   const runtime = new DigitalButlerRuntime();
   const result = await runtime.handleText({
@@ -129,10 +139,15 @@ async function handleMessagingEvent(
     }
   }));
 
-  const deliver = async (): Promise<void> => {
+  const deliver = async (authorizationReader?: MessengerAuthorizationReader): Promise<void> => {
+    if (store.connection) {
+      const current = await readChannelConnection(store.id, authorizationReader);
+      if (!current?.enabled || current.revision !== store.connection.revision) return;
+    }
     const delivery = await sendMessengerMessages({
       pageId,
       pageAccessToken: store.accessToken,
+      authorizationReader,
       recipientId: senderId,
       messages: digitalButlerIntentsToMessengerMessages(messages),
     });
