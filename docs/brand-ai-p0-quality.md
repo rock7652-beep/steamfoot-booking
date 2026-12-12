@@ -1,5 +1,8 @@
 ## 2026-12-12：改為先完成暖暖既有 Messenger＋AI 客服（開發候選）
 
+2026-12-12 接續限定預覽前檢：PR1759原候選6af6218／tree e58e25a仍開啟且未合併；Vercel查無該SHA部署。現分支fix/messenger-ai-runtime尚無分支專屬Preview環境設定，且既有嚴格Preview包裝只允許舊feat/messenger-store-onboarding，直接建置會被拒絕。本次僅將現分支納入同一既有隔離守門，新增10個Vitest案例（正向1、拒絕Production／其他branch或repo／Cloudflare來源／正式DB／schema覆寫9）；保留正式資料庫拒絕與Preview外發封鎖。執行環境目前無法啟動shell，本機Chrome控制工具亦未提供（已查工具與Browser指引／外掛搜尋）；沒有沿用舊PASS宣稱新碼已驗，本次必須等待新head CI。尚未建置預覽、設定環境、merge、部署Production、改暖暖Page/token/callback或啟用AI。限定驗收只准隔離資料庫ttworfzgwejdeolegkxl、合成身份／資料，正式LINE／Messenger停發；HQ三態、RWD、瀏覽器及Hosted四項release證據仍BLOCKED。沒有付費瀏覽器／模型呼叫。下一步由執行者完成新head CI並恢復可用本機Chrome後，才建立一次同版隔離預覽及實測；建置成本依既有Vercel用量，未估價、不增加預算。
+
+
 使用者接受先不做自助開通，接續既有 Messenger 的共用AI與真人接手，保留暖暖既有連接／訂閱／token／回呼；自助與Meta送審暫停。原送審草稿僅儲存三項用途更新、隔離流程指示及資料處理者存在／官方Facebook登入的事實；法定負責人／國家安全索資與實際公司程序尚未填，未提交Meta、未發佈App，未將暖暖拿作審查啟停演示。先前待補的問卷事實不再阻擋本輪隔離開發。
 
 從main a1254b4983dc41f627f32f5662f637dd95bad5e2建立獨立worktree messenger-ai-runtime／分支fix/messenger-ai-runtime，未重用或覆寫他人PR（查無其他open Messenger PR）。沿用runStoreAiTrial共用模型／知識／費控／工具／結果驗證，並抽出原LINE服務時間／HQ／AI開關gate；LINE獨立停發保留。Messenger PSID以App secret＋provider domain＋store＋Page做HMAC，絕不當LINE會員；首版僅一般客服、既有真人客服待辦，不提供私人會員查詢／異動。短期記憶與事件claim分離，MSGR寫入既有varchar(8)欄位，不增加schema／migration。真人持有時連固定流程亦停止；派送前對比同一provider／Page客服紀錄，包含模型執行間接手又關閉的情況。尚未處理Meta原生Inbox手動回覆的自動偵測，不宣稱可見該人工訊息。
