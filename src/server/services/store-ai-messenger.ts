@@ -176,9 +176,10 @@ export async function dispatchPilotFixed(
   storeId: string, pageId: string, sender: string, key: string, conversationId: string | undefined,
   check: PilotCheck | undefined,
   deliver: (tx: Prisma.TransactionClient, started: () => void) => Promise<boolean>,
+  database: typeof prisma = prisma,
 ) {
   const senderIdHash = hashDigitalButlerSensitiveValue(sender);
-  const dispatch = await prisma.$transaction(async tx => {
+  const dispatch = await database.$transaction(async tx => {
     await lockStoreAiConversation(tx, storeId, senderIdHash);
     if (conversationId !== undefined) {
       const active = await tx.digitalButlerConversation.updateMany({

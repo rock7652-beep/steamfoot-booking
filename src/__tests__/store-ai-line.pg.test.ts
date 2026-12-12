@@ -2940,3 +2940,43 @@ it.skipIf(!enabled)("Messenger honours an existing provider-scoped real support 
   const otherPage = await prepareStoreAiMessengerTurn({ ...input, pageId: "999" });
   expect(otherPage).toBeNull();
 });
+
+it.skipIf(!enabled)("Messenger fixed pilot dispatch uses the real ownership guard and releases pool one at HTTP start", async () => {
+  await seed(); await liveSupportFlow();
+  const { dispatchPilotFixed, holdMessengerPilot, prepareStoreAiMessengerTurn } = await import("@/server/services/store-ai-messenger");
+  const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
+  const { PrismaClient } = await import("@prisma/client");
+  const url = new URL(process.env.DATABASE_URL!);
+  url.searchParams.set("connection_limit", "1");
+  const db = new PrismaClient({ datasources: { db: { url: url.toString() } } });
+  try {
+    const key = "b".repeat(64);
+    const id = "pilot-flow";
+    await db.digitalButlerConversation.create({ data: { id, storeId: STORE, flowId: "flow-1", flowVersionId: "flow-v1",
+      provider: "MESSENGER", channelAccountId: "123", senderIdHash: hashDigitalButlerSensitiveValue("456"),
+      status: "WAITING_INPUT", expiresAt: new Date(Date.now() + 3600000) } });
+    const turn = await prepareStoreAiMessengerTurn({ storeId: STORE, storeSlug: "zhubei", pageId: "123", senderId: "456",
+      messageId: "pg-pilot", text: "你好", occurredAt: new Date(), database: db, pilotHoldKey: key,
+      env: { ...env, MESSENGER_APP_SECRET: "test-app-secret", STORE_AI_MESSENGER_STORE_IDS: STORE } });
+    expect(turn?.canContinue).toBeTypeOf("function");
+    let dispatched = 0;
+    const send = () => dispatchPilotFixed(STORE, "123", "456", key, id, turn!.canContinue, async (tx, start) => {
+      await tx.$queryRaw`SELECT 1`;
+      dispatched++;
+      start();
+      await db.$queryRaw`SELECT 1`;
+      return true;
+    }, db);
+    expect(await send()).toBe(true);
+    await db.digitalButlerLead.create({ data: { storeId: STORE, flowId: "flow-1", conversationId: id,
+      completionActionKey: "__human_support_handoff__", submittedAnswers: {}, status: "NEW" } });
+    expect(await send()).toBe(false);
+    await db.digitalButlerLead.deleteMany({ where: { storeId: STORE, conversationId: id } });
+    await holdMessengerPilot(STORE, "456", key, new Date(Date.now() + 60000));
+    expect(await send()).toBe(false);
+    await db.storeAiConversation.delete({ where: { scopeKey: key } });
+    await db.digitalButlerConversation.update({ where: { id }, data: { status: "CANCELLED" } });
+    expect(await send()).toBe(false);
+    expect(dispatched).toBe(1);
+  } finally { await db.$disconnect(); }
+});
