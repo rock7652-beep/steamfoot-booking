@@ -10,6 +10,10 @@ describe('isolated guide Preview packaging',()=>{
   expect(shouldPackageGuidePreview({...env,VERCEL_ENV:'production',VERCEL_GIT_COMMIT_REF:'main'},'/vercel/path0')).toBe(false);
   expect(shouldPackageGuidePreview({...env,VERCEL_GIT_COMMIT_REF:'another-branch'},'/vercel/path0')).toBe(false);
   expect(shouldPackageGuidePreview(env,'/vercel/path0')).toBe(true);
+  expect(shouldPackageGuidePreview(env,'/vercel/build')).toBe(true);
+  expect(()=>shouldPackageGuidePreview({...env,VERCEL_PROJECT_ID:'other'},'/vercel/build')).toThrow();
+  expect(()=>shouldPackageGuidePreview({...env,DATABASE_URL:''},'/vercel/build')).toThrow();
+  expect(()=>shouldPackageGuidePreview(env,'/vercel/build/nested')).toThrow();
   for(const patch of [{VERCEL_ENV:'production'},{VERCEL_PROJECT_ID:'other'},{VERCEL_GIT_REPO_OWNER:'other'},{DIRECT_URL:url.replace('ttworfzgwejdeolegkxl','qijlnhtpbintanzpxkvf')},{DATABASE_URL:''},{SUBSCRIPTION_REFERRAL_QA:'1'},{WORKERS_CI_BRANCH:'main'}])expect(()=>shouldPackageGuidePreview({...env,...patch},'/vercel/path0')).toThrow();
   expect(()=>shouldPackageGuidePreview(env,'/workspace/project')).toThrow();
  });

@@ -8,7 +8,7 @@ import {pruneReferralQaTrace,prepareReferralQaEngineFiles} from './prune-referra
 export function shouldPackageGuidePreview(env,root){
  if(![env.VERCEL_GIT_COMMIT_REF,env.WORKERS_CI_BRANCH,env.CF_PAGES_BRANCH].includes(OPERATION_GUIDE_PREVIEW_BRANCH))return false;
  assertOperationGuidePreviewEnvironment(env);
- if(env.VERCEL_PROJECT_ID!=='prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR'||!/^\/vercel\/path[0-9]+$/.test(root)||env.SUBSCRIPTION_REFERRAL_QA||env.MARKETING_PUBLICATION_LOCAL_QA)throw Error('Guide packaging requires its exact isolated project and Vercel build sandbox');
+ if(env.VERCEL_PROJECT_ID!=='prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR'||!/^\/vercel\/(?:path[0-9]+|build)$/.test(root)||env.SUBSCRIPTION_REFERRAL_QA||env.MARKETING_PUBLICATION_LOCAL_QA)throw Error('Guide packaging requires its exact isolated project and Vercel build sandbox');
  return true;
 }
 export function archiveGuideReviewImages(root){
