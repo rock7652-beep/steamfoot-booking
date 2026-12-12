@@ -81,6 +81,17 @@ describe('Messenger AI isolated preview admission', () => {
 });
 
 describe('Messenger AI central build and packaging admission', () => {
+  it('accepts the observed Vercel build root only through the full existing Messenger Preview guard', () => {
+    expect(() => assertTeachingPreviewPackaging(env(), '/vercel/build')).not.toThrow();
+    expect(() => assertTeachingPreviewPackaging({ ...env(), BRAND_AI_ENABLED: '1' }, '/vercel/build')).toThrow();
+    expect(() => assertTeachingPreviewPackaging({ ...env(), VERCEL_ENV: 'production' }, '/vercel/build')).toThrow();
+  });
+  it.each(['/vercel/build/subdir', '/vercel/build-other', '/tmp/build', '/vercel/build/../build'])('rejects a non-exact build directory %s', root => {
+    expect(() => assertTeachingPreviewPackaging(env(), root)).toThrow();
+  });
+  it.each(['feat/messenger-store-onboarding', 'fix/line-reply-content-context-20261209'])('does not expand the new root to another branch %s', branch => {
+    expect(() => assertTeachingPreviewPackaging({ ...env(), VERCEL_GIT_COMMIT_REF: branch }, '/vercel/build')).toThrow();
+  });
   it('uses the migration-free module preview path and accepts the same packaging guard', () => {
     expect(assertReviewedReleaseEnvironment(env())).toBe('module-roster-preview');
     expect(() => assertTeachingPreviewPackaging(env(), '/vercel/path0')).not.toThrow();

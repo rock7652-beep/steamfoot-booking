@@ -1,5 +1,8 @@
 ## 2026-12-12：改為先完成暖暖既有 Messenger＋AI 客服（開發候選）
 
+2026-12-12 已定位Preview建置阻擋：診斷部署 `dpl_Cxgs2LRZdfxzrnDq8kEUFu1pNuhh` 的PACKAGING_SCOPE只有root=false，其餘專案／repo／雙隔離DB／停發與migration關閉皆true。相同4beb2bc的短目錄觀測部署 `dpl_7adomuYroSDPapD7ezMrfxsZgk5g` 證實cwd與source root為Vercel `/vercel/build`，不是既有 `/vercel/pathN`。因此僅Messenger AI Preview分支新增精確 `/vercel/build` 相容，不接受子路徑／近似名稱／本機目錄，也不延伸給舊Messenger或LINE分支；Production打包守門原樣保留。新增7項相容／拒絕回歸，最終本機5檔77 PASS，Typecheck／ESLint PASS。下一步精確新head／tree同來源CI與Preview建置，不沿用診斷建置當Hosted通過；建置仍走完整npm run build，沒有正式發布、schema／Page變更或真實訊息。Chrome檢查Vercel建置設定時連線暫時中斷，未改用其他瀏覽器。
+
+
 2026-12-12 部署前檢查診斷：本機Chrome唯讀核對Vercel System Environment Variables已開啟；保留所有隔離／外發與Production守門。原建置錯誤未標示失敗predicate，因此加入僅Messenger AI Preview可用的白名單錯誤代碼與boolean檢查結果；不輸出env值、URL、使用者、密碼、路徑或任意exception。Production與其他分支不增加診斷；拒絕仍exit1。新增實際CLI入口拒絕與輸出隱私測試，聚焦3檔54項PASS、ESLint PASS；完整型別與新head CI尚待最終核對。修正只增加診斷，不放寬建置條件；沒有重建／正式操作。下一步同來源檢查通過後，由執行者沿用既有批准範圍重建一次以取得失敗代碼，費用依既有Vercel用量，無法事先精估；不把這一步當AI上線驗收。
 
 
