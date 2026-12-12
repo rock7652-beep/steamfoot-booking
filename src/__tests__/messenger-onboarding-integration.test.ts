@@ -323,7 +323,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     expect(JSON.stringify(rows[0].payload)).not.toContain(result.code); expect(JSON.stringify(rows[0].payload)).not.toContain('synthetic-page-token');
     expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0);
     expect(calls('/subscribed_apps').every(([, init]) => init?.method !== 'POST')).toBe(true);
-    await incoming('ordinary question', true, '111', '222'); expect(state.runtime).toHaveBeenCalledOnce();
+    await incoming('ordinary question'); expect(state.runtime).toHaveBeenCalledOnce();
   });
   it('keeps legacy replies live through test and atomically installs an enabled connection only after confirmation', async () => {
     const { code, migration } = await prepareMigration();
@@ -538,7 +538,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     expect(response.status).toBe(409); expect(await response.json()).toEqual({ error: '此粉專已有 Messenger 服務，請先驗證新授權，現有服務仍維持運作', code: 'LEGACY_MESSENGER_MIGRATION_REQUIRED' });
     expect(state.cookie).toBe(selection); expect(await count('StoreChannelAuthorization')).toBe(1);
     expect(await count('StoreChannelConnection')).toBe(0); expect(await count('MessengerManagedPage')).toBe(0); expect(meta).not.toHaveBeenCalled();
-    await incoming('ordinary question', true, '111', '222'); expect(state.runtime).toHaveBeenCalledOnce();
+    await incoming('ordinary question'); expect(state.runtime).toHaveBeenCalledOnce();
   });
   it('leaves all five existing current-App subscription fields untouched when requirements are met', async () => {
     const selection = await authorize();
@@ -615,7 +615,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     const result = await post({ storeId: 'a', action: 'test', revision: row.revision }); const { code } = await result.json();
     expect(JSON.stringify(await readChannelConnection('a'))).not.toContain(code);
     expect((await incoming(code, false)).status).toBe(401); expect(calls('/messages')).toHaveLength(0);
-    await incoming('ordinary question', true, '111', '222'); expect(state.runtime).not.toHaveBeenCalled();
+    await incoming('ordinary question'); expect(state.runtime).not.toHaveBeenCalled();
     await incoming(code); expect(calls('/messages')).toHaveLength(1); expect((await readChannelConnection('a'))?.verifiedAt).not.toBeNull();
     expect((await post({ storeId: 'a', action: 'enable', revision: row.revision })).status).toBe(200);
     expect((await readChannelConnection('a'))?.enabled).toBe(true); expect(state.runtime).not.toHaveBeenCalled();
@@ -637,10 +637,10 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
   });
   it('routes legacy environment pages only when no new connection exists; disabled binding wins', async () => {
     vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); vi.stubEnv('MESSENGER_PAGE_ACCESS_TOKEN_ALPHA', 'synthetic-legacy-token');
-    await incoming('ordinary question', true, '111', '222'); expect(state.runtime).toHaveBeenCalledOnce(); state.runtime.mockClear();
+    await incoming('ordinary question'); expect(state.runtime).toHaveBeenCalledOnce(); state.runtime.mockClear();
     vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', ''); await connect();
-    vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); await incoming('ordinary question', true, '111', '222'); expect(state.runtime).not.toHaveBeenCalled();
-    await db.exec('TRUNCATE "StoreChannelConnection"'); await incoming('ordinary question', true, '111', '222'); expect(state.runtime).not.toHaveBeenCalled();
+    vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); await incoming('ordinary question'); expect(state.runtime).not.toHaveBeenCalled();
+    await db.exec('TRUNCATE "StoreChannelConnection"'); await incoming('ordinary question'); expect(state.runtime).not.toHaveBeenCalled();
   });
   it('requires a positive Meta subscription acknowledgement, even for HTTP 200', async () => {
     const selection = await authorize(); meta.mockResolvedValueOnce(Response.json({ data: [] })).mockResolvedValueOnce(Response.json({ success: false }));
@@ -691,7 +691,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     let finish!: () => void; let started!: () => void;
     const handling = new Promise<void>(resolve => { started = resolve; });
     state.runtime.mockImplementationOnce(() => { started(); return new Promise(resolve => { finish = () => resolve({ handled: true, messages: [{ type: 'text', text: 'synthetic reply' }] }); }); });
-    const event = incoming('ordinary question', true, '111', '222'); await handling;
+    const event = incoming('ordinary question'); await handling;
     await post({ storeId: 'a', action: 'disable', revision: enabled.revision }); finish(); await event;
     expect(calls('/messages')).toHaveLength(1); // only the earlier test reply
   });
@@ -737,7 +737,7 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     expect(connectionToken((await readChannelConnection('a'))!)).toBe('new-token');
     expect(await count('MessengerManagedPage')).toBe(2);
     const before = calls('/messages').length;
-    await incoming('ordinary question', true, '111', '222'); expect(state.runtime).not.toHaveBeenCalled();
+    await incoming('ordinary question'); expect(state.runtime).not.toHaveBeenCalled();
     expect(await sendMessengerMessages({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', messages: [{ text: 'must not send' }] })).toMatchObject({ success: false });
     expect(await sendMessengerUtilityTemplate({ pageId: 'page-a', pageAccessToken: 'legacy-token', recipientId: 'test', template: { name: 'test', language: 'zh_TW', parameters: [] } })).toEqual({ success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' });
     expect(calls('/messages')).toHaveLength(before);
