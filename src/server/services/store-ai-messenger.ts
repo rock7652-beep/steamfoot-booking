@@ -1,4 +1,6 @@
 import 'server-only';
+import type { Prisma } from '@prisma/client';
+type PilotCheck = (tx: Prisma.TransactionClient) => Promise<boolean>;
 import { createHmac } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { hasStoreFeature } from '@/lib/feature-gate';
@@ -31,7 +33,7 @@ export function storeAiMessengerScopeKey(secret: string, storeId: string, pageId
 }
 
 /** Text-only adapter over the existing AI engine. Off unless this exact store has an explicit server rollout. */
-export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | { held: boolean; answer: (pendingQuestion?: string) => Promise<Outcome> }> {
+export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | { held: boolean; canContinue?: PilotCheck; answer: (pendingQuestion?: string) => Promise<Outcome> }> {
   const { env = process.env, database = prisma } = input;
   if (!(env.STORE_AI_MESSENGER_STORE_IDS ?? '').split(',').map(s => s.trim()).includes(input.storeId) || !input.storeId) return null;
   const fresh = () => Number.isFinite(input.occurredAt.getTime()) && input.occurredAt.getTime() <= Date.now() + 60_000
@@ -145,7 +147,7 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
         return replying ? 'REPLY_FAILED' : answering ? 'ERROR' : 'FAILED_BEFORE_ANSWER';
       }
     };
-    return { held, answer };
+    return { held, answer, canContinue };
   } catch {
     // Explicitly enabled adapter failed to verify: do not let the fixed flow race a human or leak details.
     return { held: true, answer: async () => 'FAILED_BEFORE_ANSWER' };
@@ -167,4 +169,39 @@ export async function holdMessengerPilot(storeId: string, sender: string, scopeK
       update: { expiresAt, revision: { increment: 1 } },
     });
   });
+}
+
+/** Serialize each pilot message with staff takeover, releasing the pool slot at HTTP start. */
+export async function dispatchPilotFixed(
+  storeId: string, pageId: string, sender: string, key: string, conversationId: string | undefined,
+  check: PilotCheck | undefined,
+  deliver: (tx: Prisma.TransactionClient, started: () => void) => Promise<boolean>,
+) {
+  const senderIdHash = hashDigitalButlerSensitiveValue(sender);
+  const dispatch = await prisma.$transaction(async tx => {
+    await lockStoreAiConversation(tx, storeId, senderIdHash);
+    if (conversationId !== undefined) {
+      const active = await tx.digitalButlerConversation.updateMany({
+        where: { id: conversationId, storeId, provider: 'MESSENGER', channelAccountId: pageId, senderIdHash,
+          status: { in: ['IN_PROGRESS', 'WAITING_INPUT'] } },
+        data: { updatedAt: new Date() },
+      });
+      if (active.count !== 1) return null;
+    }
+    if (await pilotHeld(key, tx)) return null;
+    if (check) {
+      if (!(await check(tx))) return null;
+    } else if (await tx.digitalButlerLead.findFirst({
+      where: { storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
+        status: { in: ['NEW', 'CONTACTING', 'QUOTED'] },
+        conversation: { provider: 'MESSENGER', channelAccountId: pageId, senderIdHash } },
+      select: { id: true },
+    })) return null;
+    let started!: () => void;
+    const sent = new Promise<void>(resolve => { started = resolve; });
+    const pending = deliver(tx, started);
+    await Promise.race([sent, pending]);
+    return { pending };
+  });
+  return dispatch ? await dispatch.pending : false;
 }

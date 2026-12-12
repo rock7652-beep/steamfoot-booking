@@ -14,7 +14,7 @@ vi.mock('@/server/services/store-ai-module', () => ({ readStoreAiModule: m.modul
 vi.mock('@/server/services/store-ai-trial', () => ({ runStoreAiTrial: m.run, StoreAiTrialError: class extends Error {} }));
 vi.mock('@/server/services/human-support-handoff', () => ({ HUMAN_SUPPORT_COMPLETION_ACTION_KEY: '__human_support_handoff__',
   lockStoreAiConversation: m.lock, openHumanSupportFromStoreAi: m.handoff }));
-import { prepareStoreAiMessengerTurn, storeAiMessengerScopeKey } from '@/server/services/store-ai-messenger';
+import { dispatchPilotFixed, prepareStoreAiMessengerTurn, storeAiMessengerScopeKey } from '@/server/services/store-ai-messenger';
 import { StoreAiTrialError } from '@/server/services/store-ai-trial';
 const input = () => ({ storeId: 'warm', storeSlug: 'zhubei', pageId: '123', senderId: '456', messageId: 'event-one',
   text: '現在可以詢問服務嗎？', occurredAt: new Date(), env: { STORE_AI_MESSENGER_STORE_IDS: 'warm', MESSENGER_APP_SECRET: 'test-secret' } });
@@ -157,4 +157,22 @@ describe('Messenger adapter uses the shared AI without LINE identities', () => {
     m.db.digitalButlerLead.findMany.mockRejectedValue(Error('db')); const turn = await prepareStoreAiMessengerTurn(input());
     expect(turn!.held).toBe(true); expect(m.run).not.toHaveBeenCalled();
   });
+});
+
+it('stops the fixed reply if staff opened a case during the flow', async () => {
+  const turn = await prepareStoreAiMessengerTurn(input());
+  const deliver = vi.fn(async () => true);
+  m.db.digitalButlerLead.findMany.mockResolvedValue([lead()]);
+  expect(await dispatchPilotFixed('warm', '123', '456', 'pilot', undefined, turn!.canContinue, deliver)).toBe(false);
+  expect(m.lock).toHaveBeenCalled();
+  expect(deliver).not.toHaveBeenCalled();
+});
+it('checks pilot hold under lock again between outgoing messages', async () => {
+  const deliver = vi.fn(async () => true);
+  const check = async () => true;
+  expect(await dispatchPilotFixed('warm', '123', '456', 'pilot', undefined, check, deliver)).toBe(true);
+  m.db.storeAiConversation.findUnique.mockResolvedValue({ expiresAt: new Date(Date.now() + 60000) });
+  expect(await dispatchPilotFixed('warm', '123', '456', 'pilot', undefined, check, deliver)).toBe(false);
+  expect(deliver).toHaveBeenCalledTimes(1);
+  expect(m.lock).toHaveBeenCalledTimes(2);
 });

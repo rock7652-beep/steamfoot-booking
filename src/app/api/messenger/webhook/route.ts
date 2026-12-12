@@ -162,7 +162,26 @@ async function handleMessagingEvent(
     }
   }));
 
-  if (key && pilot && await pilot.pilotHeld(key)) return;
+  if (key && pilot) {
+    const activeId = result.replyGuard?.requiresActiveConversation ? result.replyGuard.conversationId : undefined;
+    for (const outgoing of digitalButlerIntentsToMessengerMessages(messages)) {
+      const sent = await pilot.dispatchPilotFixed(store.id, pageId, senderId, key, activeId, ai?.canContinue,
+        async (tx, onDispatch) => {
+          if (store.connection) {
+            const current = await readChannelConnection(store.id, tx);
+            if (!current?.enabled || current.revision !== store.connection.revision) return false;
+          }
+          const delivery = await sendMessengerMessages({
+            pageId, pageAccessToken: store.accessToken, authorizationReader: tx,
+            recipientId: senderId, messages: [outgoing], onDispatch,
+          });
+          if (!delivery.success) throw new Error(delivery.error ?? "Messenger reply delivery failed");
+          return true;
+        });
+      if (!sent) break;
+    }
+    return;
+  }
   const deliver = async (authorizationReader?: MessengerAuthorizationReader): Promise<void> => {
     if (store.connection) {
       const current = await readChannelConnection(store.id, authorizationReader);

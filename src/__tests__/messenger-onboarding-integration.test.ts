@@ -8,7 +8,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // socket with a real Prisma client and connection_limit=1. Only identity,
 // cookie transport, audit sink and the external Meta HTTP boundary are simulated.
 const state = vi.hoisted(() => ({ adapter: null as Adapter | null, guardHeld: false, outerGuardReads: 0, actor: 'owner-a', store: 'a', entitled: true, writable: true, cookie: '', audit: vi.fn(), runtime: vi.fn(), replyGuard: vi.fn(), aiPrepare: vi.fn() }));
-vi.mock('@/server/services/store-ai-messenger', () => ({ prepareStoreAiMessengerTurn: state.aiPrepare, pilotHeld: async () => false, holdMessengerPilot: vi.fn() }));
+vi.mock('@/server/services/store-ai-messenger', () => ({ prepareStoreAiMessengerTurn: state.aiPrepare, pilotHeld: async () => false, holdMessengerPilot: vi.fn(),
+  dispatchPilotFixed: async (...args: unknown[]) => (args[6] as () => Promise<boolean>)() }));
 vi.mock('@/lib/db', () => ({ prisma: new Proxy({}, { get: (_, key) => key === '$queryRaw' ? (strings: TemplateStringsArray, ...values: unknown[]) => { if (state.guardHeld) { state.outerGuardReads++; throw Error('OUTER_POOL_READ_INSIDE_CONVERSATION_GUARD'); } return state.adapter!.$queryRaw(strings, ...values); } : state.adapter![key as keyof Adapter] }) }));
 vi.mock('@/lib/permissions', () => ({ requireWritablePermission: async () => { if (!state.writable) throw Error('DENIED'); return { id: state.actor, role: 'OWNER' }; } }));
 vi.mock('@/lib/store', () => ({ resolveWriteStoreId: async () => state.store }));
