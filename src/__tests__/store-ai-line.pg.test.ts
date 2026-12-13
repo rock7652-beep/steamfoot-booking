@@ -371,6 +371,23 @@ it.skipIf(!enabled)("knowledge carries only this store's own trial and member en
   expect(entries).not.toContain("2010761154-irZGuDty"); // hsinchu's trial entry
 });
 
+it.skipIf(!enabled)("personal discomfort can open support without an explicit request and silence the next turn", async () => {
+  await seed();
+  await liveSupportFlow();
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 10, output_tokens: 5 },
+      output: [{ type: "function_call", name: "request_human_support", arguments: "{}", call_id: "care" }] }))
+    .mockResolvedValueOnce(message("辛苦妳了，已請門市人員接手。", ["tool-human-support"]));
+  expect(await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-stranger", text: "昨天做完很舒服，今天肩頸又僵硬了", replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, transport, reply: reply as never, notify: notify as never,
+    channel: { channelAccountId: "dest-1", messageId: "m-care", occurredAt: new Date() } })).toBe("REPLIED");
+  expect(String(transport.mock.calls[0][1]?.body)).toContain("需個別關懷");
+  expect(await prisma.digitalButlerLead.count()).toBe(1);
+  const quiet = vi.fn<typeof fetch>();
+  expect(await send("U-stranger", "可能是長期累積的", quiet)).toBe("HUMAN_HANDOFF");
+  expect(quiet).not.toHaveBeenCalled();
+});
+
 it.skipIf(!enabled)("asking for a person again on an idle AUTO-resumed case restarts the hold (Codex P2)", async () => {
   await seed();
   await liveSupportFlow();
@@ -2431,6 +2448,20 @@ for (const speaker of ["user", "assistant", "staff"] as const) it.skipIf(!enable
     expect(afterUnsend).not.toContain(original.slice(0, 200));
     expect(afterUnsend).toContain("這則有引用，但原文目前無法取得");
   });
+
+it.skipIf(!enabled)("declining an unseen invitation waits without a booking lookup or a reply", async () => {
+  await seed();
+  const waiting = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }] });
+  const model = vi.fn<typeof fetch>(async () => waiting());
+  const result = await handleStoreAiLineText({ storeId: STORE, lineUserId: "U-linked", text: "明天沒辦法參加，不好意思", replyToken: "rt",
+    webhookEventId: `evt-${++event}`, sourceType: "user", env, transport: model, reply: reply as never, notify: notify as never,
+    channel: { channelAccountId: "dest", messageId: "644201183141429871", occurredAt: new Date(), quotedMessageId: "644201183141429870" } });
+  expect(result).toBe("WAITED");
+  expect(model).toHaveBeenCalledTimes(1);
+  expect(reply).not.toHaveBeenCalled();
+  expect(aiRequestInstructions(model.mock.calls[0][1]?.body)).toContain("單純婉拒邀約");
+});
 
 it.skipIf(!enabled)("quote wait: an unknown author remains unknown on the next turn, never a signal to wait for staff", async () => {
   await seed();

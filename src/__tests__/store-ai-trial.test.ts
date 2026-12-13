@@ -610,6 +610,14 @@ describe("waiting is a decision, not a failure (HC1 real-model case, 2026-12-04)
     for (const [title, result] of [["get_my_bookings", { bookings: [] }], ["book_appointment", { executed: false, error: "SLOT_NOT_AVAILABLE" }]] as const)
       expect(parseStoreDialogue(wait, [...sources, { id: "tool-x", title, url: "", text: JSON.stringify(result) }], "你先不用回我", true, true)).toEqual({ wait: true });
   });
+  it.each(["LINE", "MSGR"] as const)("separates invitation declines from personal care on %s", async (channel) => {
+    const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+    const rules = storeDialogueInstructions(defaultAiButlerSettings(), "測試店", channel);
+    expect(rules).toContain("單純婉拒邀約（不查預約、不追問）");
+    expect(rules).toContain("簡短同理並主動轉真人");
+    expect(rules).toContain("明確緊急危險先提醒立即求助");
+    expect(rules).toContain("勿稱已通知");
+  });
   it("is described to the model on LINE only, with the cases where it must still answer", async () => {
     const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
     const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
