@@ -123,6 +123,9 @@ describe('Messenger AI central build and packaging admission', () => {
 
 describe('AI care handoff isolated preview', () => {
   const scoped = { ...env(), VERCEL_GIT_COMMIT_REF: 'fix/ai-care-handoff-1213' };
+  it('reports only bounded build checks for the care preview', () => {
+    expect(messengerPreviewFailureDiagnostic(new Error('Teaching packaging requires exact isolated Preview build'), scoped, '/vercel/build')).toMatchObject({ code: 'PACKAGING_SCOPE', checks: { root: true } });
+  });
   it('uses the reviewed preview with no migration', () => {
     expect(assertReviewedReleaseEnvironment(scoped)).toBe('module-roster-preview');
     expect(() => assertTeachingPreviewPackaging(scoped, '/vercel/build')).not.toThrow();
