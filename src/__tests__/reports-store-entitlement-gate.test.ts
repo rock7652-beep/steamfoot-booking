@@ -431,8 +431,8 @@ describe("ReportsPage basic_reports entitlement gate", () => {
     }
     expect(html).toContain("仍在 30 天觀察期");
     expect(html.indexOf("成交分析")).toBeLessThan(html.indexOf("營運摘要"));
-    expect(conversionSection).toContain("未體驗直接開卡依首次付款日計入新卡");
-    expect(conversionSection).toContain("即使跨月也回計體驗期間");
+    expect(conversionSection).toContain("新卡依首次有效付款日統計");
+    expect(conversionSection).toContain("跨月開卡也計入原體驗期間");
     expect(conversionSection).toContain("1 / 2 位體驗者");
     expect(html).toContain("基期為 0，無法比較");
     expect(html).not.toMatch(/成交率|客單價|來源分析/);
