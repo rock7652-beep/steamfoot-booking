@@ -1,3 +1,4 @@
+import { captureMessengerInquiry, type MessengerInquiryInput } from '@/server/services/messenger-inquiry';
 import { pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
@@ -86,7 +87,11 @@ async function handleMessagingEvent(
   const message = event.message;
   const messageId = event.postback?.mid || message?.mid;
   const senderId = event.sender?.id;
-  if (!senderId || !messageId) return;
+  if (!senderId) return;
+  if (!message?.is_echo && (!store.connection || store.connection.enabled)) {
+    await captureMessengerInquiry(event, store.id, pageId);
+  }
+  if (!messageId) return;
   if (message?.is_echo) {
     const customer = event.recipient?.id;
     if (!customer || senderId !== pageId || (store.connection && !store.connection.enabled)) return;
@@ -228,16 +233,4 @@ type MessengerWebhookPayload = {
   }>;
 };
 
-type MessengerMessagingEvent = {
-  sender?: { id?: string };
-  recipient?: { id?: string };
-  timestamp?: number;
-  message?: {
-    mid?: string;
-    text?: string;
-    is_echo?: boolean;
-    app_id?: number | string;
-    quick_reply?: { payload?: string };
-  };
-  postback?: { mid?: string; payload?: string };
-};
+type MessengerMessagingEvent = MessengerInquiryInput;
