@@ -23,10 +23,10 @@ it("uses the same renewal selection for its store-scoped customer drill-down", a
  expect(m.hydrate).toHaveBeenCalledWith("viewed-store", new Set(["no-trial"]));
 });
 
-it("backfills the opening and trial drill-down to the trial period when payment arrives next month", async () => {
+it("lists the trial in October and the first payment in November without double counting", async () => {
  m.bookings.mockResolvedValue([{id:"trial",customerId:"cross",bookingDate:new Date("2026-10-25T00:00:00Z"),people:1,attendedPeople:1}]);
  m.purchases.mockResolvedValue([{id:"opening",customerId:"cross",transactionDate:new Date("2026-11-04T04:00:00Z"),paidAt:null,amount:100,refunds:[],customerPlanWallet:{id:"wallet",status:"ACTIVE"}}]);
- expect(await getConversionCustomers("viewed-store","2026-10","monthly-converted")).toEqual([{storeId:"viewed-store",customerId:"cross"}]);
+ expect(await getConversionCustomers("viewed-store","2026-10","monthly-converted")).toEqual([]);
  expect(await getConversionCustomers("viewed-store","2026-10","monthly-conversion-trial")).toEqual([{storeId:"viewed-store",customerId:"cross"}]);
- expect(await getConversionCustomers("viewed-store","2026-11","monthly-converted")).toEqual([]);
+ expect(await getConversionCustomers("viewed-store","2026-11","monthly-converted")).toEqual([{storeId:"viewed-store",customerId:"cross"}]);
 });
