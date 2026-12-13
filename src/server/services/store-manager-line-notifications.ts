@@ -120,8 +120,10 @@ type StoreManagerNotificationEvent =
       incompleteServiceCount: number;
       waitingSupportCount?: number;
       waitingSupportDetails?: Array<{ name: string; provider: string | null; lastMessageAt: Date | null }>;
-      /** Today's AI 數位店長日報 event, when the store sends one: recipients it already carried these to-dos to are skipped. */
+      /** Last night's AI 數位店長日報 event: recipients it already carried these to-dos to are skipped. */
       mergedReportEventKey?: string;
+      /** Only a report sent from this time (ISO; the 22:00 report) counts as having carried them. */
+      mergedReportSentFrom?: string;
     }
   | {
       /**
@@ -406,10 +408,11 @@ export async function notifyStoreManagerOnLine(
         { withTodo: recipient.preferences.digest === true, recentGuides }) : []);
     } } : {}),
     ...(event.type === "DAILY_ACTION_DIGEST" && event.mergedReportEventKey ? { messagesFor: async (recipient: { id: string }) => {
-      // One notification a day: a recipient whose report today already carried these to-dos gets no separate digest.
+      // One notification a day: a recipient whose report last night already carried these to-dos gets no separate digest.
       // Anything else (no report, a failed report, a report without the to-dos) keeps the digest, so nothing is lost.
       const { reportCarriedTodo } = await import("./daily-report-merge");
-      return (await reportCarriedTodo(event.storeId, recipient.id, event.mergedReportEventKey!)) ? [] : null;
+      return (await reportCarriedTodo(event.storeId, recipient.id, event.mergedReportEventKey!, undefined,
+        event.mergedReportSentFrom ? new Date(event.mergedReportSentFrom) : undefined)) ? [] : null;
     } } : {}),
   });
 }

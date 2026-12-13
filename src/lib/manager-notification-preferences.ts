@@ -51,7 +51,7 @@ export const MANAGER_NOTIFICATION_OPTIONS = [
     key: "managerReport",
     label: "AI 數位店長日報",
     group: "店務提醒",
-    description: "每天上午 9 點，彙整昨日營運、今日預約、顧客需求、方案到期與 AI 數位管家成果；內容依開啟者的後台權限顯示，與每日待辦分開。",
+    description: "每天晚上 10 點，彙整今日營運（截至 22:00）、明日預約、顧客需求、方案到期與 AI 今日成果；內容依開啟者的後台權限顯示，與每日待辦分開。",
   },
 ] as const;
 /** Preferences that start off until the recipient turns them on. */

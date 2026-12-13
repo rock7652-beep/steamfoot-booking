@@ -1,12 +1,12 @@
 import {digitalManagerCronPreviewScope} from "../../../scripts/digital-manager-cron-preview-scope.mjs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
+import { addTaiwanDuration, formatTWDateTime, parseTaipeiDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY } from "@/server/services/human-support-handoff";
 import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-notifications";
 import {recordDigitalManagerNotice} from "@/server/services/digital-manager-notices";
 import type { ReportTodo } from "@/server/services/store-manager-report";
-import { dailyDigestEventKey, dailyTodoCounts } from "@/server/services/daily-todo";
+import { dailyDigestEventKey, dailyTodoCounts, type DailyTodoDay } from "@/server/services/daily-todo";
 
 export interface DailyActionDigestResult {
   storesScanned: number;
@@ -32,6 +32,27 @@ export function yesterdayIncompleteBookingWhere(
   };
 }
 
+/**
+ * AI 數位店長日報 is sent once a day at 22:00 Taiwan time (2026-12-13), reporting the day so far; the 09:00 to-do digest
+ * stays in the morning. A store still open after 22:00 is reported as of 22:00, not as a closed day's final numbers.
+ */
+export const STORE_MANAGER_REPORT_TIME = "22:00";
+/** The one report a store sends for a day (per-recipient log key: a re-run or a second trigger never sends it twice). */
+export const storeManagerReportEventKey = (storeId: string, day: string) => `store-manager-report:${storeId}:${day}`;
+/**
+ * The earliest time a report for `day` counts as the evening report. On the day of the switch the 09:00 report was already
+ * sent under the same key (so no second report goes out that evening); it carried the day before's to-dos, so it never
+ * replaces the next morning's digest.
+ */
+export const storeManagerReportEveningFrom = (day: string) => parseTaipeiDateTime(day, "21:00")!;
+
+/** Services still not completed: yesterday's (09:00 digest) or today's whose time has come by now (22:00 report). */
+export function incompleteBookingWhere(storeId: string, now: Date, day: DailyTodoDay = "yesterday"): Prisma.BookingWhereInput {
+  if (day === "yesterday") return yesterdayIncompleteBookingWhere(storeId, now);
+  return { storeId, bookingDate: parseTaiwanDateToDbDate(toLocalDateStr(now)), bookingStatus: { in: ["PENDING", "CONFIRMED"] },
+    slotTime: { lt: formatTWDateTime(now).slice(11, 16) } };
+}
+
 export async function countYesterdayIncompleteServices(
   storeId: string,
   now = new Date(),
@@ -46,12 +67,12 @@ export function pendingPaymentWhere(storeId: string): Prisma.TransactionWhereInp
   return { storeId, paymentStatus: "PENDING", paymentMethod: { in: ["TRANSFER", "UNPAID"] }, status: "SUCCESS" };
 }
 
-/** The listed to-dos behind the digest's counts, for the report's 優先待辦 (who, how much, since when). Oldest first. */
+/** The listed to-dos behind the report's counts, for its 優先待辦 (who, how much, since when), as of 22:00. Oldest first. */
 async function todoDetails(storeId: string, now: Date): Promise<Pick<ReportTodo, "payments" | "services">> {
   const [payments, services] = await Promise.all([
     prisma.transaction.findMany({ where: pendingPaymentWhere(storeId), orderBy: { createdAt: "asc" }, take: 6,
       select: { amount: true, paymentMethod: true, createdAt: true, customerId: true, customer: { select: { name: true } } } }),
-    prisma.booking.findMany({ where: yesterdayIncompleteBookingWhere(storeId, now), orderBy: [{ slotTime: "asc" }, { createdAt: "asc" }], take: 6,
+    prisma.booking.findMany({ where: incompleteBookingWhere(storeId, now, "today"), orderBy: [{ slotTime: "asc" }, { createdAt: "asc" }], take: 6,
       select: { slotTime: true, people: true, customer: { select: { name: true } } } }),
   ]);
   return {
@@ -71,7 +92,7 @@ async function todoDetails(storeId: string, now: Date): Promise<Pick<ReportTodo,
 export async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date, todo: ReportTodo,
   /** 蒸足 lists who the to-dos are from its own records; other modules give the counts only. */ details = !todo.course):
   Promise<{ failed: boolean; eventKey: string | null }> {
-  const eventKey = `store-manager-report:${storeId}:${today}`;
+  const eventKey = storeManagerReportEventKey(storeId, today);
   try {
     const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
     if (!(await storeManagerReportEnabled(storeId))) return { failed: false, eventKey: null };
@@ -92,19 +113,82 @@ export async function sendStoreManagerReport(storeId: string, storeSlug: string,
   }
 }
 
-export async function runDailyActionDigest(now = new Date()): Promise<DailyActionDigestResult> {
- const acceptance=digitalManagerCronPreviewScope();
- now=acceptance?.now??now;
-  const todayTW = toLocalDateStr(now);
-  const stores = await prisma.store.findMany({
+/** 真人客服 waiting for someone to take it (count, and the latest five with who and since when). */
+async function waitingSupport(storeId: string) {
+  const [count, leads] = await Promise.all([
+    prisma.digitalButlerLead.count({
+      where: {
+        storeId,
+        completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
+        status: "NEW",
+        assignedStaffId: null,
+      },
+    }),
+    prisma.digitalButlerLead.findMany({
+      where: { storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: "NEW", assignedStaffId: null },
+      select: { customerDisplayName: true, customerReference: true, conversation: { select: { provider: true } }, lastMessageAt: true },
+      orderBy: [
+        { lastMessageAt: { sort: "desc", nulls: "last" } },
+        { createdAt: "desc" },
+      ],
+      take: 5,
+    }),
+  ]);
+  return { count, details: leads.map((lead) => ({ name: lead.customerDisplayName ?? lead.customerReference ?? "未辨識顧客", provider: lead.conversation.provider, lastMessageAt: lead.lastMessageAt })) };
+}
+
+/** The stores the 蒸足／課程 daily notifications cover (美業 sends its own from its notification cron). */
+function dailyStores(storeIds?: string[]) {
+  return prisma.store.findMany({
     where: {
-      ...(acceptance?{id:{in:acceptance.storeIds}}:{}),
+      ...(storeIds ? { id: { in: storeIds } } : {}),
       industryModule: { not: "BEAUTY" },
       isDemo: false,
       operatingStatus: { in: ["ACTIVE", "TRIAL"] },
     },
     select: { id: true, slug: true, industryModule: true },
   });
+}
+
+/**
+ * 22:00: AI 數位店長日報 for the day so far, one per store and day. The to-dos it carries (for recipients who also receive
+ * the digest) are those as of 22:00: payments awaiting confirmation, today's services already due, 真人客服 waiting.
+ */
+export async function runStoreManagerReports(now = new Date()): Promise<DailyActionDigestResult> {
+  const acceptance = digitalManagerCronPreviewScope();
+  now = acceptance?.now ?? now;
+  const todayTW = toLocalDateStr(now);
+  const stores = await dailyStores(acceptance?.storeIds);
+  const result: DailyActionDigestResult = { storesScanned: stores.length, storesNotified: 0, storesSkipped: 0, failed: 0 };
+  for (const store of stores) {
+    try {
+      const course = store.industryModule === "COURSE";
+      const [counts, support] = await Promise.all([dailyTodoCounts(course ? "course" : "steamfoot", store.id, now, undefined, "today"), waitingSupport(store.id)]);
+      const sent = await sendStoreManagerReport(store.id, store.slug, todayTW, now, {
+        pendingPayment: counts.pendingPayment, incompleteService: counts.incompleteService, waitingSupport: support.count,
+        waitingSupportNames: support.details.map((item) => item.name), course,
+        support: support.details.map((item) => ({ name: item.name, since: item.lastMessageAt ? item.lastMessageAt.toISOString() : null })) });
+      if (sent.failed) result.failed += 1;
+      else if (sent.eventKey) result.storesNotified += 1;
+      else result.storesSkipped += 1;
+    } catch (error) {
+      result.failed += 1;
+      console.error("[StoreManagerReport] store failed", { storeId: store.id, error: error instanceof Error ? error.message : "Unknown error" });
+    }
+  }
+  return result;
+}
+
+/**
+ * 09:00: the to-do digest (yesterday's services, payments and 真人客服 waiting). A recipient whose report last night
+ * already carried the to-dos gets no separate digest; a failed or missing report keeps the digest (nothing is lost).
+ */
+export async function runDailyActionDigest(now = new Date()): Promise<DailyActionDigestResult> {
+ const acceptance=digitalManagerCronPreviewScope();
+ now=acceptance?.now??now;
+  const todayTW = toLocalDateStr(now);
+  const lastNight = addTaiwanDuration(todayTW, -1, "DAY");
+  const stores = await dailyStores(acceptance?.storeIds);
 
   const result: DailyActionDigestResult = {
     storesScanned: stores.length,
@@ -119,36 +203,9 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
     let claimId: string | null = null;
 
     try {
-      const [counts, waitingSupportCount, waitingSupportLeads] = await Promise.all([
-        dailyTodoCounts(todoModule, store.id, now),
-        prisma.digitalButlerLead.count({
-          where: {
-            storeId: store.id,
-            completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
-            status: "NEW",
-            assignedStaffId: null,
-          },
-        }),
-        prisma.digitalButlerLead.findMany({
-          where: { storeId: store.id, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY, status: "NEW", assignedStaffId: null },
-          select: { customerDisplayName: true, customerReference: true, conversation: { select: { provider: true } }, lastMessageAt: true },
-          orderBy: [
-            { lastMessageAt: { sort: "desc", nulls: "last" } },
-            { createdAt: "desc" },
-          ],
-          take: 5,
-        }),
-      ]);
-
+      const [counts, support] = await Promise.all([dailyTodoCounts(todoModule, store.id, now), waitingSupport(store.id)]);
       const { pendingPayment: pendingPaymentCount, incompleteService: incompleteServiceCount } = counts;
-      // AI 數位店長日報: its own notification and preference (default off), sent every day to recipients who turned it
-      // on, independent of whether there are to-dos. A failure here never blocks the to-do digest.
-      const waitingSupportDetails = waitingSupportLeads.map((lead) => ({ name: lead.customerDisplayName ?? lead.customerReference ?? "未辨識顧客", provider: lead.conversation.provider, lastMessageAt: lead.lastMessageAt }));
-      const merged = await sendStoreManagerReport(store.id, store.slug, todayTW, now, {
-        pendingPayment: pendingPaymentCount, incompleteService: incompleteServiceCount, waitingSupport: waitingSupportCount,
-        waitingSupportNames: waitingSupportDetails.map((item) => item.name), course: store.industryModule === "COURSE",
-        support: waitingSupportDetails.map((item) => ({ name: item.name, since: item.lastMessageAt ? item.lastMessageAt.toISOString() : null })) });
-      if (merged.failed) result.failed += 1;
+      const { count: waitingSupportCount, details: waitingSupportDetails } = support;
 
       if (pendingPaymentCount + incompleteServiceCount + waitingSupportCount === 0) {
         result.storesSkipped += 1;
@@ -189,7 +246,9 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         incompleteServiceCount,
         waitingSupportCount,
         waitingSupportDetails,
-        ...(merged.eventKey ? { mergedReportEventKey: merged.eventKey } : {}),
+        // Last night's report (AI 數位店長日報, 22:00) carried these to-dos to recipients who receive both.
+        mergedReportEventKey: storeManagerReportEventKey(store.id, lastNight),
+        mergedReportSentFrom: storeManagerReportEveningFrom(lastNight).toISOString(),
       });
 
       if (delivery.status === "sent") {

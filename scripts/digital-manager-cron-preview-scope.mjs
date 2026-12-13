@@ -27,6 +27,6 @@ export function digitalManagerCronPreviewPathAllowed(path,env=process.env,realNo
  if(!env.DIGITAL_MANAGER_CRON_QA_WINDOW)return true;
  try {
   digitalManagerCronPreviewScope(env,realNow);
-  return ['/api/cron/incomplete-service-reminders','/api/cron/daily-action-digest','/api/cron/beauty-notifications'].includes(path);
+  return ['/api/cron/incomplete-service-reminders','/api/cron/daily-action-digest','/api/cron/store-manager-report','/api/cron/beauty-notifications'].includes(path);
  } catch { return false; }
 }

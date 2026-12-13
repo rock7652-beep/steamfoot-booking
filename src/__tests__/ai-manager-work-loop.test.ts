@@ -9,7 +9,7 @@ vi.mock("@/server/services/manager-notification-delivery", () => ({ deliverManag
 import { customerRequestOutcome, customerRequestRestoreStatus, customerRequestStatusLabel } from "@/lib/customer-request-categories";
 import { matchClosureEvidence, requestActionKinds, closureEvidenceText, requestedPlan } from "@/server/services/store-customer-request-evidence";
 import { buildManagerNotificationCard } from "@/lib/manager-notification-card";
-import { reportCarriedTodo } from "@/server/services/daily-report-merge";
+import { reportCarriedTodo, reportCarriesDigestTodo } from "@/server/services/daily-report-merge";
 import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-notifications";
 import type { StoreActionFact } from "@/server/services/store-ai-store-actions";
 
@@ -104,6 +104,15 @@ describe("one daily notification", () => {
     expect(await reportCarriedTodo("s", "r1", "k")).toBe(false);
     h.findUnique.mockRejectedValueOnce(new Error("db"));
     expect(await reportCarriedTodo("s", "r1", "k")).toBe(false);
+  });
+  it("the next morning's digest is skipped only by the 22:00 report, not by a 09:00 report of the switch day", async () => {
+    const body = "📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n・張雅婷｜今日 19:00 預約尚未完成（2 人）";
+    const evening = new Date("2026-12-03T13:00:00Z"); // 台北 12/3 21:00
+    h.findUnique.mockResolvedValueOnce({ status: "SENT", renderedBody: body, createdAt: new Date("2026-12-03T14:00:05Z") });
+    expect(await reportCarriedTodo("s", "r1", "k", undefined, evening)).toBe(true);
+    h.findUnique.mockResolvedValueOnce({ status: "SENT", renderedBody: body, createdAt: new Date("2026-12-03T01:00:05Z") });
+    expect(await reportCarriedTodo("s", "r1", "k", undefined, evening)).toBe(false);
+    expect(reportCarriesDigestTodo("■ 優先待辦\n・今日未完成服務 2 筆")).toBe(true);
   });
 
   it("the merged digest checks each recipient; a store without a report keeps the plain digest", async () => {
