@@ -266,8 +266,9 @@ beforeEach(() => {
     },
     renewedCustomers: { current: 3, mom: { difference: 1, percentage: 50 }, yoy: { difference: 3, percentage: null } },
     observingTrialCustomers: { current: 1, mom: { difference: 0, percentage: 0 }, yoy: { difference: 1, percentage: null } },
+    cohortConvertedCustomers: { current: 1, mom: { difference: 1, percentage: null }, yoy: { difference: 0, percentage: 0 } },
     convertedCustomers: {
-      current: 1,
+      current: 2,
       mom: { difference: 1, percentage: null },
       yoy: { difference: 0, percentage: 0 },
     },
@@ -430,7 +431,9 @@ describe("ReportsPage basic_reports entitlement gate", () => {
     }
     expect(html).toContain("仍在 30 天觀察期");
     expect(html.indexOf("成交分析")).toBeLessThan(html.indexOf("營運摘要"));
-    expect(html).toContain("即使跨月也計入這批體驗的開卡人數與轉化率");
+    expect(conversionSection).toContain("未體驗直接開卡依首次付款日計入新卡");
+    expect(conversionSection).toContain("即使跨月也回計體驗期間");
+    expect(conversionSection).toContain("1 / 2 位體驗者");
     expect(html).toContain("基期為 0，無法比較");
     expect(html).not.toMatch(/成交率|客單價|來源分析/);
   });

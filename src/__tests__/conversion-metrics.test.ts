@@ -198,10 +198,11 @@ describe("30-day conversion and renewal boundaries", () => {
   });
 });
 
-it("excludes day-31 or unrelated direct purchases from both trial-cohort openings and conversion rate", () => {
+it("counts only the direct opening in its payment month without changing trial conversion", () => {
  const trials=[trial("late","2026-10-01")];
  const purchases=[purchase("late","2026-11-02T04:00:00Z"),purchase("direct","2026-11-03T04:00:00Z")];
- expect(buildConversionMetrics("2026-11",trials,purchases).convertedCustomers.current).toBe(0);
+ expect(buildConversionMetrics("2026-11",trials,purchases).convertedCustomers.current).toBe(1);
+ expect([...selectConversionCustomerIds("2026-11",trials,purchases).convertedCustomerIds]).toEqual(["direct"]);
  expect(buildConversionMetrics("2026-10",trials,purchases).convertedCustomers.current).toBe(0);
  expect(buildConversionMetrics("2026-10",trials,purchases).conversionRate.current).toBe(0);
  expect(buildConversionMetrics("2026-11",trials,purchases).trackedConversions.current).toBe(0);
