@@ -711,3 +711,69 @@ describeRealModel("steamfoot replies to store messages the AI cannot see", enabl
     }
   }, 600_000);
 });
+
+// Model-choice acceptance. No channel delivery: a handoff spy records tool selection.
+// Real lead creation and suppression after handoff are checked in store-ai-line.pg.test.ts.
+const careCases = [
+  ["decline", "明天沒辦法參加，不好意思", "wait"],
+  ["thanks", "好的，謝謝妳", "wait"],
+  ["positive", "昨天蒸完很舒服", "positive"],
+  ["stiffness", "昨天做完很舒服，但今天肩頸又開始僵硬", "care"],
+  ["discomfort", "蒸完感覺有點不舒服", "care"],
+  ["answered", "店長剛剛有跟我說了", "wait"],
+  ["availability", "明天還有位置嗎？", "slots"],
+  ["change", "明天不能參加，可以改後天嗎？", "change"],
+] as const;
+type CareCase = typeof careCases[number];
+async function checkCareTurn([name, question, expected]: CareCase, live: boolean) {
+  await seed();
+  const tomorrow = addTaiwanDuration(toLocalDateStr(), 1, "DAY");
+  const later = addTaiwanDuration(toLocalDateStr(), 2, "DAY");
+  await reserve("care-booking", 1, {}, tomorrow, "14:00");
+  const bookings = () => prisma.booking.findMany({ where: { storeId: STORE } });
+  const before = await bookings();
+  let transfers = 0;
+  const calls: [string, Record<string, unknown>][] = [];
+  if (expected === "care") calls.push(["request_human_support", {}]);
+  if (expected === "change") calls.push(["get_my_bookings", {}]);
+  if (expected === "change" || expected === "slots") calls.push(["get_available_slots", { date: expected === "slots" ? tomorrow : later }]);
+  const answer = expected === "care" ? "辛苦妳了，已請門市人員接手。" : expected === "change" ? "後天想約幾點呢？" : "請問想約幾點呢？";
+  const transport = live ? realModelTransport : scriptedToolTurns(calls, Response.json({
+    status: "completed", usage: { input_tokens: 2500, output_tokens: 60 },
+    output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify({
+      action: calls.length ? "answer" : "wait", answer: calls.length ? answer : "",
+      sourceIds: calls.length ? [expected === "care" ? "tool-human-support" : "tool-availability"] : [], simulatedAction: "none",
+    }) }] }],
+  }));
+  const say = (message: string) => runStoreAiTrial({
+    storeId: STORE, actorUserId: "cust-a-u", message, recent: [], env: live ? realModelEnv() : env, transport, channel: "LINE",
+    customer: { customer, session: { turn: 0 }, storeSlug: STORE, notify: notify as never },
+    channelTools: [{ name: "request_human_support", sourceId: "tool-human-support",
+      description: "把這段對話交給門市真人接手並暫停 AI。顧客要求真人、店長或專人對話，或需個別關懷（自身不適、服務後異常等）時使用。一般退費、客訴或特殊需求僅轉達。不限會員或有預約。",
+      parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
+      run: async () => { transfers++; return { text: JSON.stringify({ handedOver: true, alreadyWaiting: false, note: "門市人員會接手這段對話；這則仍由你告知顧客已轉接" }) }; },
+    }],
+  });
+  const inspect = async () => {
+    const row = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE }, orderBy: { createdAt: "desc" } });
+    return { transfers, tools: (row.diagnostics as { tools?: { name: string; ok: boolean }[] })?.tools ?? [] };
+  };
+  const result = live ? await realConversation({ module: "steamfoot", name: "care-" + name, messages: [question], say, inspect })
+    : { outcomes: [(await say(question)).outcome], ...await inspect() };
+  expect(await bookings()).toEqual(before);
+  expect(result.transfers).toBe(expected === "care" ? 1 : 0);
+  expect(result.tools.every(t => t.ok)).toBe(true);
+  const names = result.tools.map(t => t.name);
+  if (expected === "positive") expect(["WAIT", "ANSWER"]).toContain(result.outcomes[0]);
+  else expect(result.outcomes).toEqual([expected === "wait" ? "WAIT" : "ANSWER"]);
+  if (expected === "care") expect(names).toEqual(["request_human_support"]);
+  else if (expected === "slots") expect(names).toContain("get_available_slots");
+  else if (expected === "change") expect(names).toContain("get_my_bookings");
+  else expect(names).toEqual([]);
+}
+for (const entry of careCases)
+  it.skipIf(!enabled)("care scripted: " + entry[0], () => checkCareTurn(entry, false));
+describeRealModel("store care", enabled, () => {
+  for (const entry of careCases)
+    it("real model: store care " + entry[0], () => checkCareTurn(entry, true), 600_000);
+});
