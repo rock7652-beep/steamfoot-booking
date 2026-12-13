@@ -129,7 +129,7 @@ describe("one daily notification", () => {
     expect(h.findUnique).toHaveBeenLastCalledWith(expect.objectContaining({ where: { storeId_recipientId_eventKey: { storeId: "s", recipientId: "r2", eventKey: "store-manager-report:s:2026-12-03" } } }));
   });
 
-  it("the report always carries the to-dos, within the linked account's permissions; no linked account, no report", async () => {
+  it("the report always carries the to-dos, within the linked account's permissions; no linked account, the 精簡版", async () => {
     h.deliver.mockResolvedValue({ status: "sent", sentCount: 1, failedCount: 0 });
     const report = { yesterday: { date: "2026-12-02", revenue: 0, visits: 1 }, today: { date: "2026-12-03", bookings: 0, people: 0, openSlots: 0, nextOpenSlots: [] },
       requests: { open: 0, stale: 0 }, expiringPlans: { count: 0, earliest: null }, ai: { turns: 0, answered: 0, undelivered: 0, images: 0, completed: {} }, attention: [],
@@ -147,8 +147,11 @@ describe("one daily notification", () => {
     // Neither stored: the one active staff member signing in with the recipient's LINE account, else no report.
     h.staffFindMany.mockResolvedValueOnce([{ id: "st1" }]);
     expect((await messagesFor({ id: "r3", lineUserId: "U3", staffId: null, legacyStaffId: null }))[0].text).toContain("・待確認付款 2 筆");
+    // No linked account at all: the 精簡版, counts only.
     h.staffFindMany.mockResolvedValueOnce([]);
-    expect(await messagesFor({ id: "r4", lineUserId: "U4", staffId: null, legacyStaffId: null })).toEqual([]);
+    const summary = (await messagesFor({ id: "r4", lineUserId: "U4", staffId: null, legacyStaffId: null }))[0].text;
+    expect(summary).toContain("・待確認付款 2 筆");
+    expect(summary).not.toMatch(/營收|NT\$/);
   });
 });
 

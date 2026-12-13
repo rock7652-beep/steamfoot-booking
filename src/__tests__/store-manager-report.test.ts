@@ -62,6 +62,25 @@ describe("store manager report: what to do, whom to contact", () => {
     ]);
   });
 
+  it("精簡版 (no linked account): counts and status only, no revenue, names, amounts or request contents", () => {
+    const summary: ReportView = { revenue: false, bookings: true, plans: false, ai: true, payments: false, care: true, names: false };
+    const r: StoreManagerReport = { ...base, todo: { ...base.todo!, pendingPayment: 3, incompleteService: 2, waitingSupport: 1,
+      waitingSupportNames: ["吳佳穎"], support: [{ name: "吳佳穎", since: null }],
+      services: [{ name: "林小美", slotTime: "15:00", people: 1 }] } };
+    const text = formatStoreManagerReport(r, summary, { withTodo: true }).join("\n");
+    for (const hidden of ["孫雅亭", "Ada Lin", "賴宛君", "吳佳穎", "林小美", "魏里芳", "謝惠玫", "NT$", "營收", "延期", "週年派對"])
+      expect(text).not.toContain(hidden);
+    const todo = text.slice(text.indexOf("■ 尚未完成・需店長處理"), text.indexOf("■ 明日營運及預約"));
+    expect(todo).toContain("・顧客需求 3 筆（超過 24 小時）");
+    expect(todo).toContain("・真人客服 1 位");
+    expect(todo).toContain("・待確認付款 3 筆");
+    expect(todo).toContain("・未完成服務 2 筆");
+    expect(todo).toContain("→ 按「查看待辦」至後台查看並處理");
+    expect(text).toContain("■ 今日營運（12/3 截至 22:00）\n服務 22 人次");
+    expect(text).toContain("預約 8 筆（11 人）");
+    expect(text).toContain("完整回覆 23 輪");
+  });
+
   it("a request about the customer's body or health is listed without its words", () => {
     const r: StoreManagerReport = { ...base, requests: { ...base.requests, open: 1, items: [{ name: "陳靜怡", summary: "上次療程後腳踝疼痛，希望改用較低溫度",
       status: "IN_PROGRESS", stale: false, category: "OTHER", since: at("2026-12-03T10:00:00+08:00") }] } };

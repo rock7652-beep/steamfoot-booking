@@ -87,7 +87,7 @@ it('AI 數位店長日報 is a status on each bound recipient where the store AI
  expect(owner.textContent).toContain('AI 數位店長日報');expect(owner.textContent).toContain('每晚 22:00 自動發送');
  expect(owner.textContent).toContain('內容依 店主 的後台權限');expect(owner.textContent).toContain('包含營收');
  expect(owner.querySelector('input[aria-label="店主 AI 數位店長日報"]')).toBeNull();
- expect(desk.textContent).toContain('未連結後台帳號');expect(desk.textContent).toContain('不發送日報');expect(desk.textContent).not.toContain('包含營收');
+ expect(desk.textContent).toContain('每晚 22:00 發送精簡版');expect(desk.textContent).toContain('不含營收、顧客姓名');expect(desk.textContent).not.toContain('包含營收');
  // A store whose AI is not live shows nothing about the report.
  await act(async()=>root.render(h(ReminderSettingsScope,null,h(LineNotificationRecipientsCard,{storeId:'store-a',recipients}))));
  expect(host.textContent).not.toContain('AI 數位店長日報');

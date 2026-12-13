@@ -487,7 +487,9 @@ const md = (date: string) => `${Number(date.slice(5, 7))}/${Number(date.slice(8,
  */
 export type ReportView = { revenue: boolean; bookings: boolean; plans: boolean; ai: boolean; payments?: boolean;
   /** 顧客經營待關懷人數：customer.read、顧客經營功能「開放」，且看得到全店顧客（與課程／美業的方案到期相同）。 */
-  care?: boolean };
+  care?: boolean;
+  /** false：精簡版，待辦只列各類筆數，不出現顧客姓名或需求內容。 */
+  names?: boolean };
 type ReportSection = "revenue" | "bookings" | "plans" | "ai";
 
 /** Facts worth the manager's attention that no section already lists, each with its own number. */
@@ -508,6 +510,16 @@ export async function recipientReportView(storeId: string, recipient: { staffId:
   const identity = await resolveReportIdentity(storeId, recipient.staffId, database);
   if (!identity) return null;
   return staffReportView(storeId, { id: identity.staffId, role: identity.role }, identity.check ?? check);
+}
+
+/**
+ * 精簡版 for a bound recipient linked to no back-office account (the store issued their binding code, so they are the
+ * store's own notification recipient, but whose permissions is unknown): counts only, no revenue, no customer names or
+ * request contents, no plan list. 美業 keeps its 顧客經營 to the 美業 permissions, so it has no 待關懷 count here.
+ */
+export async function summaryReportView(storeId: string): Promise<ReportView> {
+  const reportModule = await storeReportModule(storeId).catch(() => null);
+  return { revenue: false, bookings: true, plans: false, ai: true, payments: false, care: reportModule !== "beauty", names: false };
 }
 
 /** The report sections one back-office user may see in this store, from their existing role and permissions. */
@@ -611,7 +623,9 @@ function requestNextStep(item: ReportRequestItem) {
 }
 
 /** One item of 優先待辦: who, what, how long it has waited, and the next step. label names its kind for 其餘. */
-type PriorityItem = { label: string; line: string; next: string; stale: boolean; urgency: number; since: number };
+type PriorityItem = { label: string; line: string; next: string; stale: boolean; urgency: number; since: number;
+  /** How many to-dos one line stands for (a count line such as 待確認付款 3 筆); 1 when absent. */
+  count?: number };
 
 const LATER = Number.MAX_SAFE_INTEGER;
 /** What an unanswered customer was after, and the step for it (fixed wording per need). */
@@ -712,7 +726,8 @@ function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolea
           next: p.method === "TRANSFER" ? "核對入帳款項後確認收款" : "確認收款並更新付款狀態", stale, urgency: 2, since: time(p.since) });
       }
       more("待確認付款", todo.pendingPayment - payments.length);
-    } else items.push({ label: "待確認付款", line: `・待確認付款 ${todo.pendingPayment} 筆`, next: "核對入帳款項後確認收款", stale: false, urgency: 2, since: LATER });
+    } else items.push({ label: "待確認付款", line: `・待確認付款 ${todo.pendingPayment} 筆`, next: "核對入帳款項後確認收款", stale: false, urgency: 2, since: LATER,
+      count: todo.pendingPayment });
   }
   if (todo && todo.incompleteService > 0) {
     const label = todo.course ? "待處理出席" : "未完成服務";
@@ -723,7 +738,7 @@ function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolea
         next, stale: false, urgency: 4, since: LATER - 1 });
       more(label, todo.incompleteService - services.length);
     } else items.push({ label, line: todo.course ? `・今日待處理出席 ${todo.incompleteService} 人次` : `・今日未完成服務 ${todo.incompleteService} 筆`,
-      next, stale: false, urgency: 4, since: LATER - 1 });
+      next, stale: false, urgency: 4, since: LATER - 1, count: todo.incompleteService });
   }
   const unresolved = r.ai?.unresolved;
   if (view.bookings && unresolved && unresolved.count > 0) {
@@ -743,12 +758,21 @@ function priorityItems(r: StoreManagerReport, view: ReportView, withTodo: boolea
       const names = unresolved.names.slice(0, 3).map(oneLine);
       const who = names.length ? `${names.join("、")}${unresolved.count > names.length ? ` 等 ${unresolved.count} 位` : ""}` : `${unresolved.count} 位顧客`;
       items.push({ label: "AI 未完整回答", line: `・${who}｜AI 未完整回答，未留下需求紀錄`, next: UNRESOLVED_NEEDS.unknown[1],
-        stale: false, urgency: 6, since: LATER });
+        stale: false, urgency: 6, since: LATER, count: unresolved.count });
     } else more("AI 未完整回答", unresolved.count - handedOff - shown);
   }
   // Overdue first, then urgency (真人客服 → 退費／客訴 → 付款 → 待處理需求 → 今日服務 → 處理中 → AI), longest waiting first.
   items.sort((a, b) => Number(b.stale) - Number(a.stale) || a.urgency - b.urgency || a.since - b.since);
-  return { items, unlisted };
+  if (view.names !== false) return { items, unlisted };
+  // 精簡版: one count per kind, in the same order; who and what stay in the back office.
+  const counts = new Map<string, { n: number; first: PriorityItem }>();
+  for (const item of items) { const c = counts.get(item.label); if (c) c.n += item.count ?? 1; else counts.set(item.label, { n: item.count ?? 1, first: item }); }
+  for (const [label, n] of unlisted) { const c = counts.get(label); if (c) c.n += n; }
+  const unit = (label: string) => label === "待處理出席" ? "人次" : label === "真人客服" || label === "AI 未完整回答" ? "位" : "筆";
+  const summary = [...counts].map(([label, { n, first }]) => ({ ...first, count: n, line: `・${label} ${n} ${unit(label)}${first.stale ? STALE : ""}`,
+    next: "按「查看待辦」至後台查看並處理" }));
+  const rest = new Map([...unlisted].filter(([label]) => !counts.has(label)));
+  return { items: summary, unlisted: rest };
 }
 
 function yesterdayLines(r: StoreManagerReport, view: ReportView): string[] {
