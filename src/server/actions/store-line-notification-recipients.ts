@@ -9,6 +9,7 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 import { AppError, handleActionError } from "@/lib/errors";
 import { getLineConfigForStore } from "@/lib/line-config";
 import { requirePermission } from "@/lib/permissions";
@@ -22,12 +23,6 @@ const recipientSchema = z.object({
 
 async function requireStore(expectedStoreId?: string) {
   return (await requireStoreActor(expectedStoreId)).storeId;
-}
-
-/** The acting person's own identity in this store: their staff record here, or themselves as an HQ administrator. */
-async function actorStaffId(storeId: string, user: { id?: string | null; role?: string | null; staffId?: string | null }) {
-  const { actorReportIdentity } = await import("@/server/services/manager-report-identity");
-  return actorReportIdentity(storeId, user);
 }
 
 async function requireStoreActor(expectedStoreId?: string) {
@@ -73,13 +68,18 @@ export async function listStoreLineNotificationRecipients() {
     },
   });
   // Binding codes and LINE ids never leave the server.
+  const { recipientReportIdentityValue } = await import("@/server/services/manager-report-identity");
   return Promise.all(rows.map(async ({ staffId, lineUserId, ...row }) => ({ ...row,
-    ...(await reportGrantSummary(storeId, Boolean(lineUserId) && managerPreferences(row.preferences, row.sameDayBookingEnabled).managerReport ? staffId : null)) })));
+    // AI 數位店長日報 is automatic: shown is whose permissions it follows (none: the recipient gets no report).
+    ...(await reportGrantSummary(storeId, lineUserId
+      ? await recipientReportIdentityValue(storeId, { staffId, legacyStaffId: row.legacyStaffId, lineUserId }).catch(() => null)
+      : null)) })));
 }
 
 export type ReportGrantSummary = { reportGrantedBy: string | null; reportIncludesRevenue: boolean };
 
-/** AI 數位店長日報 follows the person who turned it on (staffId = 開啟者): whose permissions, and whether that includes revenue. */
+/** AI 數位店長日報 follows the recipient's linked back-office account (recipientReportIdentityValue): whose permissions,
+ * and whether that includes revenue. */
 async function reportGrantSummary(storeId: string, staffId: string | null): Promise<ReportGrantSummary> {
   if (!staffId) return { reportGrantedBy: null, reportIncludesRevenue: false };
   const [{ resolveReportIdentity }, { staffReportView }] = await Promise.all([
@@ -222,36 +222,17 @@ export async function setSameDayBookingReminder(
   }
 }
 
-export async function setManagerNotificationPreference(id: string, key: string, enabled: boolean, expectedStoreId?: string): Promise<ActionResult<ReportGrantSummary | undefined>> {
+export async function setManagerNotificationPreference(id: string, key: string, enabled: boolean, expectedStoreId?: string): Promise<ActionResult<undefined>> {
   try {
-    const { storeId, user } = await requireStoreActor(expectedStoreId);
+    const { storeId } = await requireStoreActor(expectedStoreId);
     z.object({ id: z.string().min(1), key: z.enum(MANAGER_NOTIFICATION_OPTIONS.map(o => o.key) as [string, ...string[]]), enabled: z.boolean() }).parse({ id, key, enabled });
     const industry = enabled ? await getStoreIndustryModule(storeId) : null;
-    if (industry === "course" && !managerNotificationOptions(true, false, true).some(option => option.key === key)) {
+    if (industry === "course" && !managerNotificationOptions(true, false).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入課程流程");
     }
-    // 美業 offers human-support / customer-request notices only where the store has the store AI (their only source);
-    // AI 數位店長日報 is checked below with every other module's (storeManagerReportEnabled).
-    if (industry === "beauty" && !managerNotificationOptions(false, true, key === "managerReport", key === "support" && await (await import("@/lib/feature-gate")).hasStoreFeature(storeId, FEATURES.AI_BUTLER)).some(option => option.key === key)) {
+    // 美業 offers human-support / customer-request notices only where the store has the store AI (their only source).
+    if (industry === "beauty" && !managerNotificationOptions(false, true, key === "support" && await (await import("@/lib/feature-gate")).hasStoreFeature(storeId, FEATURES.AI_BUTLER)).some(option => option.key === key)) {
       throw new AppError("BUSINESS_RULE", "此通知尚未接入美業流程");
-    }
-    // AI 數位店長日報 is authorised by the person who turns it on: its content follows that person's identity and
-    // permissions, re-checked before every send. Only this switch sets or clears the authoriser (staffId); every other
-    // preference leaves it untouched. The store and actor checks do not depend on the recipient row, so they run before
-    // the transaction: the row lock is held only for its own read and write (a cold module load or slow lookup inside
-    // it once exceeded the 5 s interactive-transaction limit).
-    let reportGrant: { staffId: string | null } | Record<string, never> = {};
-    if (key === "managerReport") {
-      if (enabled) {
-        const { storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
-        const [reportEnabled, staffId] = await Promise.all([
-          settingsStep("feature", () => storeManagerReportEnabled(storeId).catch(() => false)),
-          settingsStep("authorization", () => actorStaffId(storeId, user)),
-        ]);
-        if (!reportEnabled) throw new AppError("BUSINESS_RULE", "本店尚未啟用 AI 數位管家，無法開啟 AI 數位店長日報");
-        if (!staffId) throw new AppError("FORBIDDEN", "請以本店後台帳號開啟 AI 數位店長日報");
-        reportGrant = { staffId };
-      } else reportGrant = { staffId: null };
     }
     await settingsStep("transaction", () => prisma.$transaction(async tx => {
       await settingsStep("db_lock", () => tx.$queryRaw`SELECT id FROM "StoreLineNotificationRecipient" WHERE id = ${id} AND "storeId" = ${storeId} FOR UPDATE`);
@@ -260,16 +241,18 @@ export async function setManagerNotificationPreference(id: string, key: string, 
       if (!recipient) throw new AppError("NOT_FOUND", "找不到通知人員");
       if (enabled && (!recipient.isActive || !recipient.lineUserId)) throw new AppError("BUSINESS_RULE", "請先綁定 LINE 並開啟接收通知");
       const preferences = managerPreferences(recipient.preferences, recipient.sameDayBookingEnabled);
+      // Stored keys no longer offered (the former managerReport switch) are kept as they were.
+      const stored = recipient.preferences && typeof recipient.preferences === "object" && !Array.isArray(recipient.preferences)
+        ? recipient.preferences as Record<string, unknown> : {};
       await tx.storeLineNotificationRecipient.update({ where: { id }, data: {
-        preferences: { ...preferences, [key]: enabled },
+        preferences: { ...stored, ...preferences, [key]: enabled } as Prisma.InputJsonValue,
         ...(key === "sameDay" ? { sameDayBookingEnabled: enabled } : {}),
-        ...reportGrant,
       } });
     }));
     revalidatePath("/dashboard/reminders");
     revalidatePath("/dashboard/courses/reminders");
     revalidatePath("/dashboard/beauty/reminders");
     revalidatePath("/dashboard/beauty");
-    return { success: true, data: key === "managerReport" ? await reportGrantSummary(storeId, "staffId" in reportGrant ? reportGrant.staffId : null) : undefined };
+    return { success: true, data: undefined };
   } catch (error) { return handleActionError(error); }
 }

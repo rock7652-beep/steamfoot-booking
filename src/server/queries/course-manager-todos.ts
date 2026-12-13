@@ -7,10 +7,11 @@ import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 
 /** Same daily digest window as the mature service, using class time in Taipei. */
-export async function getCourseManagerTodoCounts(storeId: string, now: Date) {
+export async function getCourseManagerTodoCounts(storeId: string, now: Date, day: "yesterday" | "today" = "yesterday") {
   await requireCourseStore(storeId);
   const yesterday = toLocalDateStr(new Date(dayRange(toLocalDateStr(now)).start.getTime() - 1));
-  const range = dayRange(yesterday);
+  // The 22:00 report: today's classes that started by now; the 09:00 digest: yesterday's.
+  const range = day === "today" ? { start: dayRange(toLocalDateStr(now)).start, end: now } : dayRange(yesterday);
   const [pendingPaymentCount, incompleteServiceCount] = await Promise.all([
     coursePrisma.coursePurchase.count({ where: { storeId, status: "PENDING" } }),
     coursePrisma.courseBooking.count({ where: { storeId, status: "RESERVED", session: { storeId, cancelledAt: null, startsAt: { gte: range.start, lte: range.end } } } }),

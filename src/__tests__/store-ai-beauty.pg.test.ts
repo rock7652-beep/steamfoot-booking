@@ -469,7 +469,9 @@ it.skipIf(!enabled)("P4-2: several usable plans are offered to the member, and a
 // ---------------------------------------------------------------- P4-3: AI 數位店長日報 from 美業 data
 it.skipIf(!enabled)("P4-3: the 美業 report reads net revenue, services, today's appointments and expiring plans from 美業 data, this store only", async () => {
   await seed();
+  // The report sent at 22:00 the evening before: `yesterday` is the reported day, `today` the next day (the report's fields).
   const today = toLocalDateStr(), yesterday = D(-1);
+  const reportAt = (await import("@/lib/date-utils")).parseTaipeiDateTime(yesterday, "22:00")!;
   // Yesterday: one completed service, one cancelled; a sale and its partial refund, plus another store's sale.
   const done = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: yesterday, time: "11:00", status: "COMPLETED", cardId: "card-a" });
   await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: yesterday, time: "13:00", status: "CANCELLED" });
@@ -495,7 +497,7 @@ it.skipIf(!enabled)("P4-3: the 美業 report reads net revenue, services, today'
   await card("used", ["mem-x-b"], { remaining: 0 });
   await card("later", ["mem-x-c"], { expiresAt: at(D(20), "23:59") });
   const { buildStoreManagerReport, formatStoreManagerReport, storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
-  const report = await buildStoreManagerReport(STORE, new Date());
+  const report = await buildStoreManagerReport(STORE, reportAt);
   expect(report).toMatchObject({ module: "beauty", yesterday: { revenue: 2000, visits: 1 }, today: { bookings: 3, people: 2 }, expiringPlans: { count: 2, days: 14 } });
   const lines = formatStoreManagerReport(report, { revenue: true, bookings: true, plans: true, ai: true, payments: true });
   expect(lines).toEqual(expect.arrayContaining(["營收 NT$2,000｜服務 1 人次", "預約 3 筆（2 人）", "・2 位會員方案 14 天內到期"]));

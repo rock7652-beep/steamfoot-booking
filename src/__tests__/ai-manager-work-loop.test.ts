@@ -1,15 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // AI 數位管家 × AI 數位店長 工作閉環: closing outcomes, 建議結案 evidence, one daily notification, the shared LINE card.
-const h = vi.hoisted(() => ({ deliver: vi.fn(), findUnique: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { managerNotificationLog: { findUnique: h.findUnique } } }));
+const h = vi.hoisted(() => ({ deliver: vi.fn(), findUnique: vi.fn(), staffFindMany: vi.fn() }));
+vi.mock("@/lib/db", () => ({ prisma: { managerNotificationLog: { findUnique: h.findUnique }, staff: { findMany: h.staffFindMany } } }));
 vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.com" }));
 vi.mock("@/server/services/manager-notification-delivery", () => ({ deliverManagerNotification: h.deliver }));
 
 import { customerRequestOutcome, customerRequestRestoreStatus, customerRequestStatusLabel } from "@/lib/customer-request-categories";
 import { matchClosureEvidence, requestActionKinds, closureEvidenceText, requestedPlan } from "@/server/services/store-customer-request-evidence";
 import { buildManagerNotificationCard } from "@/lib/manager-notification-card";
-import { reportCarriedTodo } from "@/server/services/daily-report-merge";
+import { reportDelivered } from "@/server/services/daily-report-merge";
 import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-notifications";
 import type { StoreActionFact } from "@/server/services/store-ai-store-actions";
 
@@ -93,17 +93,26 @@ describe("建議結案 evidence", () => {
 });
 
 describe("one daily notification", () => {
-  it("the digest is skipped only for a recipient whose SENT report carried the to-do lines", async () => {
-    h.findUnique.mockResolvedValueOnce({ status: "SENT", renderedBody: "📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n・待確認付款 2 筆" });
-    expect(await reportCarriedTodo("s", "r1", "store-manager-report:s:2026-12-03")).toBe(true);
-    h.findUnique.mockResolvedValueOnce({ status: "FAILED", renderedBody: "■ 優先待辦\n・待確認付款 2 筆" });
-    expect(await reportCarriedTodo("s", "r1", "k")).toBe(false);
-    h.findUnique.mockResolvedValueOnce({ status: "SENT", renderedBody: "■ 優先待辦\n・昨天有 1 則 AI 回覆未能送達顧客" });
-    expect(await reportCarriedTodo("s", "r1", "k")).toBe(false);
+  it("the digest is skipped for a recipient whose report reached them; anything else keeps the digest (fallback)", async () => {
+    h.findUnique.mockResolvedValueOnce({ status: "SENT" });
+    expect(await reportDelivered("s", "r1", "store-manager-report:s:2026-12-03")).toBe(true);
+    h.findUnique.mockResolvedValueOnce({ status: "FAILED" });
+    expect(await reportDelivered("s", "r1", "k")).toBe(false);
+    h.findUnique.mockResolvedValueOnce({ status: "PENDING" });
+    expect(await reportDelivered("s", "r1", "k")).toBe(false);
     h.findUnique.mockResolvedValueOnce(null);
-    expect(await reportCarriedTodo("s", "r1", "k")).toBe(false);
+    expect(await reportDelivered("s", "r1", "k")).toBe(false);
     h.findUnique.mockRejectedValueOnce(new Error("db"));
-    expect(await reportCarriedTodo("s", "r1", "k")).toBe(false);
+    expect(await reportDelivered("s", "r1", "k")).toBe(false);
+  });
+  it("the next morning's digest is skipped only by the 22:00 report, not by a 09:00 report of the switch day", async () => {
+    const evening = new Date("2026-12-03T13:00:00Z"); // 台北 12/3 21:00
+    h.findUnique.mockResolvedValueOnce({ status: "SENT", createdAt: new Date("2026-12-03T14:00:05Z") });
+    expect(await reportDelivered("s", "r1", "k", undefined, evening)).toBe(true);
+    h.findUnique.mockResolvedValueOnce({ status: "SENT", createdAt: new Date("2026-12-03T01:00:05Z") });
+    expect(await reportDelivered("s", "r1", "k", undefined, evening)).toBe(false);
+    h.findUnique.mockResolvedValueOnce({ status: "FAILED", createdAt: new Date("2026-12-03T14:00:05Z") });
+    expect(await reportDelivered("s", "r1", "k", undefined, evening)).toBe(false);
   });
 
   it("the merged digest checks each recipient; a store without a report keeps the plain digest", async () => {
@@ -113,27 +122,36 @@ describe("one daily notification", () => {
     expect(h.deliver.mock.calls[0][0].messagesFor).toBeUndefined();
     await notifyStoreManagerOnLine({ ...digest, mergedReportEventKey: "store-manager-report:s:2026-12-03" });
     const messagesFor = h.deliver.mock.calls[1][0].messagesFor;
-    h.findUnique.mockResolvedValueOnce({ status: "SENT", renderedBody: "■ 優先待辦\n・待確認付款 2 筆" });
+    h.findUnique.mockResolvedValueOnce({ status: "SENT" });
     expect(await messagesFor({ id: "r1" })).toEqual([]);
     h.findUnique.mockResolvedValueOnce(null);
     expect(await messagesFor({ id: "r2" })).toBeNull();
     expect(h.findUnique).toHaveBeenLastCalledWith(expect.objectContaining({ where: { storeId_recipientId_eventKey: { storeId: "s", recipientId: "r2", eventKey: "store-manager-report:s:2026-12-03" } } }));
   });
 
-  it("the report's to-do lines follow the recipient's own digest preference", async () => {
+  it("the report always carries the to-dos, within the linked account's permissions; no linked account, the 精簡版", async () => {
     h.deliver.mockResolvedValue({ status: "sent", sentCount: 1, failedCount: 0 });
     const report = { yesterday: { date: "2026-12-02", revenue: 0, visits: 1 }, today: { date: "2026-12-03", bookings: 0, people: 0, openSlots: 0, nextOpenSlots: [] },
       requests: { open: 0, stale: 0 }, expiringPlans: { count: 0, earliest: null }, ai: { turns: 0, answered: 0, undelivered: 0, images: 0, completed: {} }, attention: [],
       todo: { pendingPayment: 2, incompleteService: 0, waitingSupport: 0, waitingSupportNames: [] } };
-    vi.doMock("@/server/services/manager-report-identity", () => ({ resolveReportIdentity: async () => ({ staffId: "st1", role: "MANAGER", check: async () => true }) }));
+    const { recipientReportIdentityValue } = await vi.importActual<typeof import("@/server/services/manager-report-identity")>("@/server/services/manager-report-identity");
+    vi.doMock("@/server/services/manager-report-identity", () => ({ recipientReportIdentityValue, resolveReportIdentity: async (_s: string, value: string | null) => value ? ({ staffId: "st1", role: "MANAGER", check: async () => true }) : null }));
     vi.doMock("@/lib/feature-gate", () => ({ hasStoreFeature: async () => true }));
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "k", storeId: "s", storeSlug: "s", report });
     const messagesFor = h.deliver.mock.calls[0][0].messagesFor;
-    const withDigest = (await messagesFor({ staffId: "st1", legacyStaffId: null, lineUserId: "U", preferences: { digest: true } }))[0].text;
-    const reportOnly = (await messagesFor({ staffId: "st1", legacyStaffId: null, lineUserId: "U", preferences: { digest: false } }))[0].text;
-    expect(withDigest).toContain("・待確認付款 2 筆");
-    expect(reportOnly).not.toContain("待確認付款");
-    expect(withDigest).toContain("查看待辦：https://www.steamfoot.com/s/s/admin/dashboard?notices=open");
+    const linked = (await messagesFor({ id: "r1", staffId: "st1", legacyStaffId: null }))[0].text;
+    expect(linked).toContain("・待確認付款 2 筆");
+    expect(linked).toContain("查看待辦：https://www.steamfoot.com/s/s/admin/dashboard?notices=open");
+    // The store account the recipient was created from stands in when nobody authorised the report.
+    expect((await messagesFor({ id: "r2", staffId: null, legacyStaffId: "st1" }))[0].text).toContain("・待確認付款 2 筆");
+    // Neither stored: the one active staff member signing in with the recipient's LINE account, else no report.
+    h.staffFindMany.mockResolvedValueOnce([{ id: "st1" }]);
+    expect((await messagesFor({ id: "r3", lineUserId: "U3", staffId: null, legacyStaffId: null }))[0].text).toContain("・待確認付款 2 筆");
+    // No linked account at all: the 精簡版, counts only.
+    h.staffFindMany.mockResolvedValueOnce([]);
+    const summary = (await messagesFor({ id: "r4", lineUserId: "U4", staffId: null, legacyStaffId: null }))[0].text;
+    expect(summary).toContain("・待確認付款 2 筆");
+    expect(summary).not.toMatch(/營收|NT\$/);
   });
 });
 

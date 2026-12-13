@@ -75,6 +75,13 @@ export async function notifyBeautyPurchaseManagers(storeId:string,purchaseId:str
   } catch { console.error("[Beauty manager notification] purchase observer failed",{storeId}); }
 }
 
+/** The start of a daily quarter-hour window when now is inside it (and after delivery was activated); otherwise null. */
+function dailyWindowStart(day:string,time:string,now:Date,activatedAt:Date|null|undefined){
+  const at=parseTaipeiDateTime(day,time)!;
+  if(now<at||now.getTime()-at.getTime()>=15*60_000||activatedAt&&at<activatedAt)return null;
+  return at;
+}
+
 /** Existing Beauty cron, no new schedule. Reads Beauty data only after every off guard.
  * End time is actual service duration; no steamfoot fixed one-hour assumption. */
 export async function runBeautyManagerReminders(now=new Date()) {
@@ -91,20 +98,27 @@ export async function runBeautyManagerReminders(now=new Date()) {
       const starts=activatedAt&&activatedAt>yesterday.start?activatedAt:yesterday.start;
       const candidates=await beautyPrisma.beautyAppointment.findMany({where:{storeId:store.id,status:"RESERVED",endsAt:{gte:starts,lte:due}},orderBy:{endsAt:"asc"},take:100});
       for (const b of candidates) count(await deliverManagerNotification({storeId:store.id,eventCreatedAt:new Date(b.endsAt.getTime()+60*60_000),type:"INCOMPLETE_SERVICE_REMINDER",eventKey:`beauty-incomplete:${b.id}:${b.endsAt.toISOString()}`,messages:[{type:"text",text:["服務尚未完成",store.name,`${b.personName}｜${b.serviceName}`,`${formatTWDateTime(b.startsAt)}–${formatTWDateTime(b.endsAt).slice(11)}`,"服務結束一小時後仍未完成，請核對。",`前往後台處理：${managerUrl(store.slug,b.startsAt)}`].join("\n")}],beforeDeliver:async()=>!!await beautyPrisma.beautyAppointment.findFirst({where:{id:b.id,storeId:store.id,status:"RESERVED",endsAt:b.endsAt},select:{id:true}})}));
-      // Only the 09:00 quarter-hour window, never late catch-up after a disabled period.
-      const nine=parseTaipeiDateTime(today,"09:00")!;
-      if(now<nine||now.getTime()-nine.getTime()>=15*60_000||activatedAt&&nine<activatedAt)continue;
+      // Only the 22:00 and 09:00 quarter-hour windows, never late catch-up after a disabled period.
+      const {sendStoreManagerReport,storeManagerReportEventKey,storeManagerReportEveningFrom,STORE_MANAGER_REPORT_TIME}=await import("@/server/services/daily-action-digest");
+      const evening=dailyWindowStart(today,STORE_MANAGER_REPORT_TIME,now,activatedAt);
+      if(evening){
+        // AI 數位店長日報 (P4-3), at 22:00 for the day so far: the shared report, sent automatically where the store AI is
+        // live to every bound recipient with a linked back-office account; it carries today's to-dos.
+        const todayTodo=await dailyTodoCounts("beauty",store.id,now,undefined,"today");
+        const sent=await sendStoreManagerReport(store.id,store.slug,today,now,{...todayTodo,waitingSupport:0,waitingSupportNames:[]},false);
+        if(sent.failed)result.failed++;
+        continue;
+      }
+      const nine=dailyWindowStart(today,"09:00",now,activatedAt);
+      if(!nine)continue;
       const todo=await dailyTodoCounts("beauty",store.id,now);
-      // AI 數位店長日報 (P4-3): the shared report, sent daily to recipients who turned it on (only where the store AI is
-      // live); it carries the to-dos to recipients who also receive this digest, who then get no separate digest.
-      const {sendStoreManagerReport}=await import("@/server/services/daily-action-digest");
-      const merged=await sendStoreManagerReport(store.id,store.slug,today,now,{...todo,waitingSupport:0,waitingSupportNames:[]},false);
-      if(merged.failed)result.failed++;
       if(!dailyTodoTotal(todo))continue;
+      // A recipient whose report reached them last night gets no separate digest; otherwise their digest preference holds.
+      const lastNight=addTaiwanDuration(today,-1,"DAY"),reportKey=storeManagerReportEventKey(store.id,lastNight),reportFrom=storeManagerReportEveningFrom(lastNight);
       // The shared 每日待辦 wording (P3-2), with the store name 美業 has always shown.
       const text=["☀️ 今日待辦",store.name,"",...dailyTodoLines("beauty",todo),"",`共 ${dailyTodoTotal(todo)} 件待處理`,"",`前往後台：${managerUrl(store.slug,now,true)}`].join("\n");
       count(await deliverManagerNotification({storeId:store.id,eventCreatedAt:nine,type:"DAILY_ACTION_DIGEST",eventKey:dailyDigestEventKey("beauty",store.id,today),messages:[{type:"text",text}],beforeDeliver:async()=>{const current=await dailyTodoCounts("beauty",store.id,now);return current.pendingPayment===todo.pendingPayment&&current.incompleteService===todo.incompleteService;},
-        ...(merged.eventKey?{messagesFor:async(recipient:{id:string})=>(await (await import("@/server/services/daily-report-merge")).reportCarriedTodo(store.id,recipient.id,merged.eventKey!))?[]:null}:{})}));
+        messagesFor:async(recipient:{id:string})=>(await (await import("@/server/services/daily-report-merge")).reportDelivered(store.id,recipient.id,reportKey,undefined,reportFrom))?[]:null}));
     } catch { result.failed++;console.error("[Beauty manager notification] reminder scan failed",{storeId:store.id}); }
   }
   return result;
