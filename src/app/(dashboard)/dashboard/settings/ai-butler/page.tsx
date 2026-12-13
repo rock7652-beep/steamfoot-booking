@@ -1,3 +1,4 @@
+import { publicMessengerAvailable } from '@/server/services/messenger-public';
 import { cookies } from 'next/headers';
 import { readLegacyMessengerMigration } from '@/server/services/messenger-legacy-migration';
 import { CHANNEL_COOKIE, channelStatus, readChannelConnection, messengerOnboardingReady } from "@/server/services/store-channel-onboarding";
@@ -40,6 +41,10 @@ export default async function AiButlerSettingsPage() {
       </PageShell>
     );
 
+  const messengerState = await getStoreFeaturePresentation(storeId, FEATURES.MESSENGER_AI);
+  const pilot = process.env.MESSENGER_ONBOARDING_RELEASE !== 'public' && process.env.STORE_AI_MESSENGER_STORE_IDS?.trim() === storeId;
+  const review = process.env.MESSENGER_ONBOARDING_RELEASE === 'review' && messengerOnboardingReady(storeId, user.id);
+  const showConnection = messengerState === 'ENABLED' || review || pilot;
   const today = toLocalDateStr();
   const yesterday = addTaiwanDuration(today, -1, "DAY");
   const [snapshot, day, trialToday] = await Promise.all([readAiButlerSettings(storeId), loadDayBusinessHoursContext(storeId, today), readStoreAiTrialToday(storeId)]);
@@ -48,9 +53,12 @@ export default async function AiButlerSettingsPage() {
     <PageShell className="mx-auto flex w-full max-w-4xl min-w-0 flex-col gap-4 px-4 py-4 sm:px-5">
       <div className="flex items-center justify-between gap-3"><h1 className="admin-page-title">AI 數位管家</h1>{back}</div>
       <AiButlerWorkspace
-        messengerConnection={channelStatus(await readChannelConnection(storeId))}
-        messengerMigration={await readLegacyMessengerMigration((await cookies()).get(CHANNEL_COOKIE)?.value || '', storeId, user.id)}
-        messengerReady={messengerOnboardingReady(storeId, user.id)}
+        messengerState={showConnection ? "ENABLED" : messengerState}
+        messengerPublic={messengerState === 'ENABLED' && publicMessengerAvailable()}
+        messengerPilot={pilot}
+        messengerConnection={showConnection ? channelStatus(await readChannelConnection(storeId)) : null}
+        messengerMigration={showConnection && await readLegacyMessengerMigration((await cookies()).get(CHANNEL_COOKIE)?.value || '', storeId, user.id) || null}
+        messengerReady={(review || messengerState === "ENABLED") && messengerOnboardingReady(storeId, user.id)}
         storeId={storeId}
         module={aiModule}
         initial={snapshot}

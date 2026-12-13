@@ -1,5 +1,6 @@
 import { captureMessengerInquiry, type MessengerInquiryInput } from '@/server/services/messenger-inquiry';
-import { pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
+import { requestedPublicAI, messengerEntitled } from '@/server/services/messenger-public';
+import { identity, pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
 import { handleMessengerConnectionTest, readChannelConnection, type ChannelConnection } from "@/server/services/store-channel-onboarding";
@@ -92,10 +93,11 @@ async function handleMessagingEvent(
     await captureMessengerInquiry(event, store.id, pageId);
   }
   if (!messageId) return;
+  const publicAI = requestedPublicAI(store.connection, store.id, pageId);
   if (message?.is_echo) {
     const customer = event.recipient?.id;
     if (!customer || senderId !== pageId || (store.connection && !store.connection.enabled)) return;
-    const key = pilotKey(process.env, store.id, pageId, customer);
+    const key = (publicAI ? identity : pilotKey)(process.env, store.id, pageId, customer);
     if (!key) return;
     const until = echoDeadline(process.env.MESSENGER_APP_ID!.trim(), message.app_id, event.timestamp, Date.now());
     if (until) await (await import("@/server/services/store-ai-messenger")).holdMessengerPilot(store.id, customer, key, until);
@@ -121,11 +123,12 @@ async function handleMessagingEvent(
     if (!store.connection.enabled) return;
   }
 
-  const key = event.recipient?.id === pageId ? pilotKey(process.env, store.id, pageId, senderId) : null;
+  const optedIn = publicAI && await messengerEntitled((await import('@/lib/db')).prisma, store.id).catch(() => false);
+  const key = event.recipient?.id === pageId ? (optedIn ? identity(process.env, store.id, pageId, senderId) : process.env.MESSENGER_ONBOARDING_RELEASE !== 'public' ? pilotKey(process.env, store.id, pageId, senderId) : null) : null;
   const pilot = key ? await import("@/server/services/store-ai-messenger") : null;
   if (key && pilot && await pilot.pilotHeld(key)) return;
   const ai = key && pilot
-    ? await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key,
+    ? await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key, publicRevision: optedIn ? store.connection?.revision : undefined,
       storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text,
       occurredAt: new Date(event.timestamp ?? NaN) }) : null;
   if (ai?.held) return;

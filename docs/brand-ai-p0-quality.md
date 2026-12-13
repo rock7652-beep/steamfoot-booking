@@ -1,3 +1,11 @@
+## 2026-12-13 Messenger AI 店長自助開通（隔離驗收候選，未正式發布）
+
+基準 e7737d9681a8c36e289900cddb464e985d79b87c。沿用 AI 數位管家設定列，由具門市設定權限及粉專管理權限的人員在 Facebook 官方頁授權，返回自動列出粉專，完成收發測試並啟用 Messenger 後另行開啟 AI。舊連線不預設同意公開 AI。獨立 messenger_ai 資格與 ai_butler 均需有效，未設定預設隱藏。選擇記在既有連線 credential JSON 的 aiEnabled，停用連線清除，沒有資料庫結構變更。
+
+公開前先核對 Meta 外部店家所需授權、應用程式與粉專訊息、回音及廣告來源訂閱，以及第二間店獨立管理員實測。確認後才可分階段啟用 MESSENGER_ONBOARDING_RELEASE=public 及 MESSENGER_AI_RELEASE=public。切換公開連接前須先安排原測試店資格與銜接，公開模式不再使用指定單人試用回退。停止公開 AI 可撤下 MESSENGER_AI_RELEASE，保留連線及設定。既有時段、總開關、真人接手與用量限制仍生效。
+
+本機 Vitest 相關測試 51 檔 686 項通過，TypeScript、ESLint 及 diff 檢查通過。Chromium 在 320、390、768、1366px 以模擬 API 驗證設定列授權返回、選擇、測試、啟用及 AI 開關，未見水平溢出。未執行完整 CI、隔離部署、正式設定、真實 Meta 授權及顧客訊息驗收。
+
 ## 2026-12-13 暖暖 Messenger 廣告來源第一階段（開發中）
 
 基準 775b4cd239d2b910f3166d19b2cdcf944ac49da4。已驗簽、已解析門市且連線未停用的 Messenger 事件自動寫入 MessengerInquiryEvent，涵蓋未進 AI 測試的正常詢問。每則有效訊息或按鈕回傳一筆，非唯一人數。無原文、明碼 PSID 或原始廣告素材。廣告 ID 用字串保存，來源不明保留 UNKNOWN。測試碼、回音、已讀與重送不列入。寫入失敗僅記錄門市警告，可能造成漏計。

@@ -23,6 +23,9 @@ export async function authorizeChannelStore(expectedStoreId: string) {
   const storeId = await resolveWriteStoreId(user);
   if (storeId !== expectedStoreId) throw Error('門市已切換，請重新開啟設定');
   await requireStoreFeature(storeId, FEATURES.AI_BUTLER);
+  if (process.env.MESSENGER_ONBOARDING_RELEASE === 'public') {
+    await requireStoreFeature(storeId, FEATURES.MESSENGER_AI);
+  }
   return user;
 }
 export function messengerOnboardingReady(storeId: string, userId: string) {
@@ -48,7 +51,7 @@ export async function readChannelConnection(storeId: string, reader: MessengerAu
   return rows[0] ?? null;
 }
 export function channelStatus(row: ChannelConnection | null) {
-  return row && !row.credential.revoked && !row.credential.pending ? { accountId: row.accountId, accountName: row.accountName, enabled: row.enabled, verified: Boolean(row.verifiedAt), revision: row.revision } : null;
+  return row && !row.credential.revoked && !row.credential.pending ? { ...(row.credential.aiEnabled === true && row.enabled ? { aiEnabled: true } : {}), accountId: row.accountId, accountName: row.accountName, enabled: row.enabled, verified: Boolean(row.verifiedAt), revision: row.revision } : null;
 }
 async function authorizedSelection(id: string, storeId: string, userId: string) {
   const rows = await prisma.$queryRaw<Array<{ payload: Envelope | null }>>`SELECT "payload" FROM "StoreChannelAuthorization" WHERE "id"=${id} AND "storeId"=${storeId} AND "userId"=${userId} AND "expiresAt">NOW()`;
@@ -114,7 +117,9 @@ export async function readMessengerSubscriptions(pageId: string, token: string) 
 }
 async function ensureMessengerSubscriptions(pageId: string, token: string) {
   const existing = await readMessengerSubscriptions(pageId, token);
-  const required = ['messages', 'messaging_postbacks'];
+  const required = process.env.MESSENGER_ONBOARDING_RELEASE === 'public'
+    ? ['messages', 'messaging_postbacks', 'message_echoes', 'messaging_referrals']
+    : ['messages', 'messaging_postbacks'];
   if (required.every(field => existing.includes(field))) return;
   const fields = [...new Set([...existing, ...required])];
   const subscription = await messengerGraph<{ success: boolean }>(`${encodeURIComponent(pageId)}/subscribed_apps`, token, { method: 'POST', body: new URLSearchParams({ subscribed_fields: fields.join(',') }) });

@@ -42,7 +42,7 @@ it('shows only authorized page names and connects the selected page within the c
   await render(); respond({ pages: [{ id: 'synthetic-page', name: '合成粉專' }] }); await click('選擇已授權粉專');
   respond({ connection: initial }); await click('合成粉專');
   expect(JSON.parse(fetcher.mock.lastCall![1].body)).toEqual({ storeId: 'store-a', action: 'connect', pageId: 'synthetic-page' });
-  expect(host.textContent).toContain('已連接・待測試'); expect(button('開啟 Messenger').disabled).toBe(true);
+  expect(host.textContent).toContain('已連接・待測試'); expect(button('開啟 Messenger')).toBeUndefined();
 });
 it('shows empty and failure states, preserves the connection, and supports retry', async () => {
   await render(initial); respond({ error: '連線中斷，請重試' }, 503); await click('確認測試結果');
@@ -51,10 +51,10 @@ it('shows empty and failure states, preserves the connection, and supports retry
 });
 it('requires server verification before enabling and uses the returned revision for disable', async () => {
   await render(initial); respond({ connection: initial, code: 'STEAMFOOT-synthetic-code' }); await click('開始收發測試');
-  expect(host.textContent).toContain('STEAMFOOT-synthetic-code'); expect(button('開啟 Messenger').disabled).toBe(true);
+  expect(host.textContent).toContain('STEAMFOOT-synthetic-code'); expect(button('開啟 Messenger')).toBeUndefined();
   respond({ connection: { ...initial, verified: true } }); await click('確認測試結果'); expect(button('開啟 Messenger').disabled).toBe(false);
   respond({ connection: { ...initial, verified: true, enabled: true, revision: 'r2' } }); await click('開啟 Messenger');
-  expect(button('開始收發測試').disabled).toBe(true); expect(button('授權 Facebook 粉專').disabled).toBe(true);
+  expect(button('開始收發測試')).toBeUndefined(); expect(button('授權 Facebook 粉專')).toBeUndefined();
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false); await click('停用 Messenger'); expect(fetcher).toHaveBeenCalledTimes(3);
   confirm.mockReturnValue(true); respond({ connection: { ...initial, verified: true, revision: 'r3' } }); await click('停用 Messenger');
   expect(JSON.parse(fetcher.mock.lastCall![1].body)).toMatchObject({ storeId: 'store-a', action: 'disable', revision: 'r2' }); expect(button('開啟 Messenger').disabled).toBe(false);
@@ -65,12 +65,12 @@ it('locks duplicate actions while an operation is pending', async () => {
   await click('開始收發測試'); expect([...host.querySelectorAll('button')].every(b => b.disabled)).toBe(true);
   await click('開始收發測試'); expect(fetcher).toHaveBeenCalledOnce();
   await act(async () => release({ ok: true, json: async () => ({ connection: initial, code: 'STEAMFOOT-synthetic' }) }));
-  expect(button('開始收發測試').disabled).toBe(false);
+  expect(button('重新產生測試碼').disabled).toBe(false);
 });
 
 it('keeps status and disable available while release gating blocks new tests and enable', async () => {
   await render({ ...initial, verified: true }, false);
-  expect(button('開始收發測試').disabled).toBe(true); expect(button('開啟 Messenger').disabled).toBe(true);
+  expect(button('開始收發測試')).toBeUndefined(); expect(button('開啟 Messenger').disabled).toBe(true);
   expect(button('確認測試結果').disabled).toBe(false);
   await act(async () => root.unmount()); root = createRoot(host);
   await render({ ...initial, enabled: true, verified: true }, false);
@@ -135,4 +135,24 @@ it('restores a verified pending proof after reload and blocks apply when release
   expect(host.textContent).toContain('收發驗證通過，尚未套用新授權');
   expect(button('套用已驗證授權').disabled).toBe(true); expect(button('取消驗證').disabled).toBe(false);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('opens the section and lists pages once after authorization', async () => {
+  history.replaceState({}, '', '?messenger=authorized');
+  respond({ pages: [{ id: 'synthetic-page', name: '合成粉專' }] });
+  await render();
+  expect(fetcher).toHaveBeenCalledTimes(1);
+  expect(host.querySelector('details')?.open).toBe(true);
+  expect(button('合成粉專')).toBeTruthy();
+  expect(location.search).toBe('');
+});
+
+it('only turns AI on after an explicit switch and reflects the saved response', async () => {
+  const connection = { ...initial, enabled: true, verified: true };
+  await act(async () => root.render(createElement(MessengerConnectionRow, { storeId: 'store-a', initial: connection, ready: true, publicReady: true })));
+  expect(fetcher).not.toHaveBeenCalled();
+  respond({ connection: { ...connection, aiEnabled: true, revision: 'r2' } });
+  await click('AI 客服・已關閉');
+  expect(JSON.parse(fetcher.mock.lastCall![1].body)).toEqual({ storeId: 'store-a', action: 'ai-on', revision: 'r1' });
+  expect(host.querySelector('[role=switch]')?.getAttribute('aria-checked')).toBe('true');
 });

@@ -120,3 +120,13 @@ describe('Messenger AI central build and packaging admission', () => {
     expect(() => assertTeachingPreviewPackaging({ ...env(), SUBSCRIPTION_REFERRAL_QA: '1' }, '/vercel/path0')).toThrow();
   });
 });
+
+it('only packages self-service on isolated Preview with delivery and migrations off', () => {
+  const branch = { ...env(), VERCEL_GIT_COMMIT_REF: 'feat/messenger-self-service-ai' };
+  expect(assertReviewedReleaseEnvironment(branch)).toBe('module-roster-preview');
+  expect(() => assertTeachingPreviewPackaging(branch, '/vercel/build')).not.toThrow();
+  expect(() => assertSportsSharedCardPreviewEnvironment(branch)).not.toThrow();
+  for (const bad of [{ VERCEL_ENV: 'production' }, { DATABASE_URL: 'postgres://other.invalid/test' }, { BRAND_AI_ENABLED: '1' }, { PRODUCTION_MIGRATION_TARGET: '1' }, { BEAUTY_NOTIFICATIONS_ENABLED: '1' }]) {
+    expect(() => assertTeachingPreviewPackaging({ ...branch, ...bad }, '/vercel/build')).toThrow();
+  }
+});

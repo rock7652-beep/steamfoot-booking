@@ -1,7 +1,7 @@
 import 'server-only';
 import { encryptDigitalButlerValue, decryptDigitalButlerValue } from '@/lib/digital-butler-crypto';
 
-export type Envelope = { ciphertext: string; iv: string; authTag: string; keyVersion: 'v1'; revoked?: boolean; pending?: boolean };
+export type Envelope = { ciphertext: string; iv: string; authTag: string; keyVersion: 'v1'; revoked?: boolean; pending?: boolean; aiEnabled?: boolean };
 export type ChannelConnection = {
   storeId: string; provider: string; accountId: string; accountName: string;
   credential: Envelope; enabled: boolean; verifiedAt: Date | null;

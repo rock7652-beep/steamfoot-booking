@@ -4,6 +4,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { authorizeChannelStore, beginMessengerTest, CHANNEL_COOKIE, channelStatus, connectMessengerPage, listAuthorizedPages, messengerGraph, messengerOnboardingReady, readChannelConnection, connectionToken } from '@/server/services/store-channel-onboarding';
 import { recordOperationAudit } from '@/server/services/operation-audit';
+import { publicMessengerAvailable } from '@/server/services/messenger-public';
 import { z } from 'zod';
 import { messengerOAuthRedirect } from '@/lib/messenger-oauth-redirect';
 
@@ -11,7 +12,7 @@ export const dynamic = 'force-dynamic';
 // This endpoint accepts channel operations only, never Facebook login credentials.
 const inputSchema = z.object({
   storeId: z.string().min(1).max(200),
-  action: z.enum(['authorize', 'pages', 'connect', 'test', 'enable', 'disable', 'status', 'prepare-migration', 'complete-migration', 'cancel-migration']),
+  action: z.enum(['ai-on', 'ai-off', 'authorize', 'pages', 'connect', 'test', 'enable', 'disable', 'status', 'prepare-migration', 'complete-migration', 'cancel-migration']),
   pageId: z.string().min(1).max(200).optional(),
   revision: z.string().min(1).max(200).optional(),
 }).strict();
@@ -66,6 +67,24 @@ export async function POST(request: Request) {
       if (!input.revision) return respond({ error: '請重新讀取粉專連接狀態' }, 400);
       const code = await beginMessengerTest(storeId, input.revision);
       return respond({ code, connection: channelStatus(await readChannelConnection(storeId)) });
+    } else if (input.action === 'ai-on' || input.action === 'ai-off') {
+      const active = input.action === 'ai-on';
+      const row = await readChannelConnection(storeId);
+      if (!row || !row.enabled || !row.verifiedAt || !channelStatus(row) || row.revision !== input.revision)
+        return respond({ error: '連線已變更，請重新整理。' }, 409);
+      if (active) {
+        if (!publicMessengerAvailable() || !messengerOnboardingReady(storeId, user.id))
+          return respond({ error: '暫未開放對外回覆。' }, 403);
+        const { readMessengerSubscriptions } = await import('@/server/services/store-channel-onboarding');
+        const fields = await readMessengerSubscriptions(row.accountId, connectionToken(row));
+        if (!['messages', 'messaging_postbacks', 'message_echoes'].every(field => fields.includes(field)))
+          return respond({ error: '粉專收訊或真人接手權限不足，請聯絡總部。' }, 422);
+      }
+      const count = await prisma.$executeRaw`UPDATE "StoreChannelConnection"
+        SET "credential"=jsonb_set("credential",'{aiEnabled}',to_jsonb(${active}::boolean)), "revision"=${randomUUID()}
+        WHERE "storeId"=${storeId} AND "provider"='MESSENGER' AND "revision"=${row.revision}
+          AND "enabled" AND "verifiedAt" IS NOT NULL`;
+      if (count !== 1) return respond({ error: '設定已更新，請重新整理。' }, 409);
     } else if (input.action === 'enable' || input.action === 'disable') {
       const row = await readChannelConnection(storeId);
       if (!row || row.revision !== input.revision) return respond({ error: '連線已變更，請重新讀取' }, 409);
@@ -75,7 +94,7 @@ export async function POST(request: Request) {
         const page = await messengerGraph<{ id: string }>(`${encodeURIComponent(row.accountId)}?fields=id`, connectionToken(row));
         if (page.id !== row.accountId) return respond({ error: '粉專憑證不符，請重新授權' }, 422);
       }
-      const count = await prisma.$executeRaw`UPDATE "StoreChannelConnection" SET "enabled"=${enabled},"revision"=${randomUUID()},"testHash"=NULL,"testExpiresAt"=NULL WHERE "storeId"=${storeId} AND "provider"='MESSENGER' AND "revision"=${row.revision} AND (NOT ${enabled} OR "verifiedAt" IS NOT NULL)`;
+      const count = await prisma.$executeRaw`UPDATE "StoreChannelConnection" SET "credential"="credential"-'aiEnabled',"enabled"=${enabled},"revision"=${randomUUID()},"testHash"=NULL,"testExpiresAt"=NULL WHERE "storeId"=${storeId} AND "provider"='MESSENGER' AND "revision"=${row.revision} AND (NOT ${enabled} OR "verifiedAt" IS NOT NULL)`;
       if (count !== 1) return respond({ error: '連線已變更，請重新讀取' }, 409);
     } else if (input.action !== 'status') return respond({ error: '不支援的操作' }, 400);
     if (input.action !== 'status') await recordOperationAudit({ actorUserId: user.id, actorRoleSnapshot: user.role, storeId, module: 'SHARED', targetType: 'StoreChannelConnection', targetId: storeId, action: 'CHANNEL_CONNECTION_UPDATED', summary: `Messenger ${input.action}` });

@@ -2,7 +2,7 @@ import type { PrismaClient } from '@prisma/client';
 import { createHash, createHmac } from 'node:crypto';
 
 type PilotEnv = Readonly<Record<string, string | undefined>>;
-function identity(env: PilotEnv, store: string, page: string, customer: string) {
+export function identity(env: PilotEnv, store: string, page: string, customer: string) {
   const secret = env.MESSENGER_APP_SECRET?.trim();
   if (!secret || !store || !/^\d+$/.test(page) || !/^\d+$/.test(customer) || page === customer
       || !/^\d+$/.test(env.MESSENGER_APP_ID?.trim() ?? '')) return null;

@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/messenger-self-service-ai": false,
       "feat/messenger-inquiry-source": false,
       "fix/messenger-mobile-pilot-pair": false,
       "fix/messenger-production-build-root": false,

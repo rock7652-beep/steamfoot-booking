@@ -18,7 +18,9 @@ import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHuman
 
 type State = { recent: TrialTurn[]; lastCustomerAt?: number };
 type Outcome = 'REPLIED' | 'WAITED' | 'HUMAN_HANDOFF' | 'DUPLICATE' | 'REPLY_FAILED' | 'FAILED_BEFORE_ANSWER' | 'ERROR';
+import { messengerEntitled, requestedPublicAI } from './messenger-public';
 type Input = {
+  publicRevision?: string;
   storeId: string; storeSlug: string; pageId: string; senderId: string; messageId: string; text: string; occurredAt: Date;
   pilotHoldKey?: string;
   env?: BrandAiEnv; database?: typeof prisma; transport?: typeof fetch;
@@ -35,7 +37,15 @@ export function storeAiMessengerScopeKey(secret: string, storeId: string, pageId
 /** Text-only adapter over the existing AI engine. Off unless this exact store has an explicit server rollout. */
 export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | { held: boolean; canContinue?: PilotCheck; answer: (pendingQuestion?: string) => Promise<Outcome> }> {
   const { env = process.env, database = prisma } = input;
-  if (!(env.STORE_AI_MESSENGER_STORE_IDS ?? '').split(',').map(s => s.trim()).includes(input.storeId) || !input.storeId) return null;
+  const publicAllowed = async (db: Prisma.TransactionClient) => {
+    const { readChannelConnection } = await import('./store-channel-onboarding');
+    const row = await readChannelConnection(input.storeId, db);
+    return row?.revision === input.publicRevision && requestedPublicAI(row ?? undefined, input.storeId, input.pageId)
+      && await messengerEntitled(db, input.storeId);
+  };
+  if (input.publicRevision) {
+    if (!await publicAllowed(database).catch(() => false)) return null;
+  } else if (!(env.STORE_AI_MESSENGER_STORE_IDS ?? '').split(',').map(s => s.trim()).includes(input.storeId) || !input.storeId) return null;
   const fresh = () => Number.isFinite(input.occurredAt.getTime()) && input.occurredAt.getTime() <= Date.now() + 60_000
     && Date.now() - input.occurredAt.getTime() < WINDOW;
   const text = input.text.trim();
@@ -73,7 +83,8 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
     };
     if (held) await keepHeld();
     let ownHandoff: string | null = null;
-    const canContinue = async (db: Pick<typeof database, 'digitalButlerLead' | 'storeAiConversation'>) => {
+    const canContinue = async (db: Prisma.TransactionClient) => {
+      if (input.publicRevision && !(await publicAllowed(db))) return false;
       if (input.pilotHoldKey && await pilotHeld(input.pilotHoldKey, db)) return false;
       if (!fresh()) return false;
       const current = await cases(db);

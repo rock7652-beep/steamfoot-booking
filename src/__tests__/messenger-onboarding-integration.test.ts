@@ -832,3 +832,23 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     expect(result.success).toBe(false); expect(calls('/messages')).toHaveLength(1);
   });
 });
+
+it('keeps public replies separate from verified transport and rejects stale changes', async () => {
+  const row = await connect();
+  await db.query('UPDATE "StoreChannelConnection" SET enabled=true,"verifiedAt"=NOW()');
+  const params = { storeId: 'a', action: 'ai-on', revision: row.revision };
+  expect((await post(params)).status).toBe(403);
+  vi.stubEnv('MESSENGER_ONBOARDING_RELEASE', 'public');
+  vi.stubEnv('MESSENGER_AI_RELEASE', 'public');
+  const subscriptions = (fields: string[]) => Response.json({ data: [{ id: 'synthetic-app', subscribed_fields: fields }] });
+  meta.mockResolvedValueOnce(subscriptions(['messages', 'messaging_postbacks']));
+  expect((await post(params)).status).toBe(422);
+  meta.mockResolvedValueOnce(subscriptions(['messages', 'messaging_postbacks', 'message_echoes']));
+  expect((await post(params)).status).toBe(200);
+  const active = (await readChannelConnection('a'))!;
+  expect(channelStatus(active)?.aiEnabled).toBe(true);
+  expect((await post(params)).status).toBe(409);
+  expect((await post({ ...params, action: 'ai-off', revision: active.revision })).status).toBe(200);
+  expect(channelStatus(await readChannelConnection('a'))).toMatchObject({ enabled: true, verified: true });
+  expect(channelStatus(await readChannelConnection('a'))?.aiEnabled).toBeFalsy();
+});
