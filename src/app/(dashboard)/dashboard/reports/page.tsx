@@ -240,7 +240,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           <div>
             <h2 id="conversion-analysis-title" className="text-sm font-semibold text-earth-800">成交分析</h2>
             <p className="mt-0.5 text-[11px] leading-relaxed text-earth-400">
-              未體驗直接開卡依首次付款日計入新卡。首次體驗後 30 天內開卡，即使跨月也回計體驗期間。體驗開卡率只計體驗後開卡的顧客。續卡依付款日統計，同一期間每人計一次。
+              新卡依首次有效付款日統計，續卡依後續付款日統計，同一期間各按人數計算。體驗開卡率依首次體驗日追蹤 30 天，跨月開卡也計入原體驗期間。
             </p>
           </div>
           {conversionMetrics ? (
