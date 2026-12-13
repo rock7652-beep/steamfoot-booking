@@ -1,6 +1,7 @@
 // Isolated acceptance of the store AI on the official LINE, on a disposable full-schema PostgreSQL.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
 import { scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiRequestData, aiRequestInstructions, aiRequestText } from "./helpers/ai-request";
 
@@ -16,6 +17,11 @@ vi.mock("@/lib/line-config", () => ({
   getLineAccessTokenForStore: () => "synthetic",
   LINE_TOKEN_NOT_CONFIGURED_ERROR: "LINE token not configured for store",
 }));
+
+// Messenger metadata transport is isolated; AI ledger/state/ownership below use the actual native Prisma pool.
+vi.mock("@/lib/messenger-outbound-page", () => ({ resolveMessengerOutboundPage: async () => ({
+  ready: true, pageId: "123", accessToken: "synthetic-only", authorization: "legacy",
+}) }));
 
 // CI's store-ai-work-postgres job sets STORE_AI_WORK_PG_TESTS on a pushed database; the isolated QA framework supplies
 // STORE_AI_LINE_PG_URL instead, and this file then builds a database of its own (the two run in parallel there).
@@ -84,7 +90,24 @@ const send = (lineUserId: string, text: string, transport: typeof fetch, webhook
 // Every external boundary is scripted. Never fall through to the host fetch, even for LINE rich-menu reads.
 // The loopback PostgreSQL driver does not use fetch; caller-provided model/LINE transports remain explicit fixtures.
 beforeEach(() => { vi.stubGlobal("fetch", vi.fn(async () => { throw Error("UNSCRIPTED_EXTERNAL_FETCH_BLOCKED"); })); replies.length = 0; notices.length = 0; reply.mockClear(); notify.mockClear(); loading.mockReset(); loading.mockImplementation(async () => ({ started: true as const })); });
-beforeAll(async () => { if (enabled) await installDigitalManagerNoticeTable(prisma); });
+beforeAll(async () => {
+  if (!enabled) return;
+  await installDigitalManagerNoticeTable(prisma);
+  // db push omits migration CHECKs. Reproduce the deployed channel boundary and
+  // apply the actual upgrade before testing LINE/Messenger with the native pool.
+  const checks = await prisma.$queryRaw<{ present: boolean }[]>`SELECT EXISTS (
+    SELECT 1 FROM pg_constraint WHERE conrelid='"StoreAiTrialLog"'::regclass
+      AND conname='StoreAiTrialLog_channel_check'
+  ) AS present`;
+  if (!checks[0].present) {
+    await prisma.$executeRawUnsafe('ALTER TABLE "StoreAiTrialLog" ADD CONSTRAINT "StoreAiTrialLog_channel_check" CHECK ("channel" IN (\'TRIAL\', \'LINE\'))');
+  }
+  // The native driver requires one statement per executeRaw call.
+  const migration = readFileSync('prisma/migrations/20261212110000_store_ai_usage_channels/migration.sql', 'utf8');
+  await prisma.$transaction(async tx => {
+    await tx.$executeRawUnsafe(migration.replace(/^BEGIN;\s*/u, '').replace(/COMMIT;\s*$/u, ''));
+  });
+});
 afterAll(async () => { vi.unstubAllGlobals(); if (enabled) await prisma.$disconnect(); });
 
 it.skipIf(!enabled)("keeps the existing LINE behaviour when the store switch, HQ eligibility or service hours say no", async () => {
@@ -2868,4 +2891,92 @@ it.skipIf(!enabled)("E7 care context: a verified member's recent notices and a q
   expect(String(none.mock.calls[0][1]?.body)).not.toContain("customer-care-notices");
   const last = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "LINE" }, orderBy: { createdAt: "desc" } });
   expect((last.diagnostics as Record<string, unknown>).careContext).toBeUndefined();
+});
+
+
+it.skipIf(!enabled)("Messenger uses the same native AI ledger without treating a PSID as a LINE member, deduplicates redelivery", async () => {
+  await seed();
+  const { prepareStoreAiMessengerTurn } = await import("@/server/services/store-ai-messenger");
+  const transport = vi.fn<typeof fetch>(async () => message("您好，請問需要了解哪一項服務？"));
+  const url = new URL(process.env.DATABASE_URL!);
+  url.searchParams.set("connection_limit", "1");
+  const { PrismaClient } = await import("@prisma/client");
+  const messengerDb = new PrismaClient({ datasources: { db: { url: url.toString() } } });
+  try {
+  const delivered: string[] = [];
+  const sendMessenger = async (args: Parameters<typeof import("@/lib/messenger").sendMessengerMessages>[0]) => {
+    args.onDispatch?.();
+    // A pool=1 query can finish only after the ownership tx releases. It models waiting for the HTTP response.
+    await messengerDb.$queryRaw`SELECT 1`;
+    delivered.push(args.messages[0].text!);
+    return { success: true };
+  };
+  const input = { storeId: STORE, storeSlug: "zhubei", pageId: "123", senderId: "456", messageId: "pg-messenger-one",
+    text: "你好", occurredAt: new Date(), env: { ...env, MESSENGER_APP_SECRET: "test-app-secret", STORE_AI_MESSENGER_STORE_IDS: STORE },
+    transport, reply: sendMessenger, database: messengerDb };
+  const turn = await prepareStoreAiMessengerTurn(input);
+  expect(turn?.held).toBe(false); expect(await turn!.answer()).toBe("REPLIED");
+  const log = await prisma.storeAiTrialLog.findFirstOrThrow({ where: { storeId: STORE, channel: "MSGR" } });
+  expect(log.diagnostics).toMatchObject({ verifiedCustomer: false, delivered: true });
+  expect(delivered).toHaveLength(1);
+  const again = await prepareStoreAiMessengerTurn(input);
+  expect(await again!.answer()).toBe("DUPLICATE"); expect(delivered).toHaveLength(1); expect(transport).toHaveBeenCalledTimes(1);
+  expect(await prisma.storeAiConversation.count({ where: { storeId: STORE } })).toBe(1);
+  expect(await prisma.storeAiTrialLog.count({ where: { storeId: STORE, channel: "LINE" } })).toBe(0);
+  } finally { await messengerDb.$disconnect(); }
+});
+
+it.skipIf(!enabled)("Messenger honours an existing provider-scoped real support case before asking the model", async () => {
+  await seed(); await liveSupportFlow();
+  const { openHumanSupportFromStoreAi } = await import("@/server/services/human-support-handoff");
+  const { prepareStoreAiMessengerTurn } = await import("@/server/services/store-ai-messenger");
+  const transport = vi.fn<typeof fetch>(async () => message("must not run"));
+  const input = { storeId: STORE, storeSlug: "zhubei", pageId: "123", senderId: "456", messageId: "pg-human",
+    text: "請真人回覆", occurredAt: new Date(), env: { ...env, MESSENGER_APP_SECRET: "test-app-secret", STORE_AI_MESSENGER_STORE_IDS: STORE }, transport };
+  expect(await openHumanSupportFromStoreAi({ storeId: STORE, provider: "MESSENGER", channelAccountId: "123",
+    senderId: "456", messageId: "pg-human-request", webhookEventId: "pg-human-request", text: input.text, occurredAt: input.occurredAt })).toBe("OPENED");
+  const turn = await prepareStoreAiMessengerTurn(input);
+  expect(turn?.held).toBe(true); expect(await turn!.answer()).toBe("HUMAN_HANDOFF"); expect(transport).not.toHaveBeenCalled();
+  const otherPage = await prepareStoreAiMessengerTurn({ ...input, pageId: "999" });
+  expect(otherPage).toBeNull();
+});
+
+it.skipIf(!enabled)("Messenger fixed pilot dispatch uses the real ownership guard and releases pool one at HTTP start", async () => {
+  await seed(); await liveSupportFlow();
+  const { dispatchPilotFixed, holdMessengerPilot, prepareStoreAiMessengerTurn } = await import("@/server/services/store-ai-messenger");
+  const { hashDigitalButlerSensitiveValue } = await import("@/lib/digital-butler-crypto");
+  const { PrismaClient } = await import("@prisma/client");
+  const url = new URL(process.env.DATABASE_URL!);
+  url.searchParams.set("connection_limit", "1");
+  const db = new PrismaClient({ datasources: { db: { url: url.toString() } } });
+  try {
+    const key = "b".repeat(64);
+    const id = "pilot-flow";
+    await db.digitalButlerConversation.create({ data: { id, storeId: STORE, flowId: "flow-1", flowVersionId: "flow-v1",
+      provider: "MESSENGER", channelAccountId: "123", senderIdHash: hashDigitalButlerSensitiveValue("456"),
+      status: "WAITING_INPUT", expiresAt: new Date(Date.now() + 3600000) } });
+    const turn = await prepareStoreAiMessengerTurn({ storeId: STORE, storeSlug: "zhubei", pageId: "123", senderId: "456",
+      messageId: "pg-pilot", text: "你好", occurredAt: new Date(), database: db, pilotHoldKey: key,
+      env: { ...env, MESSENGER_APP_SECRET: "test-app-secret", STORE_AI_MESSENGER_STORE_IDS: STORE } });
+    expect(turn?.canContinue).toBeTypeOf("function");
+    let dispatched = 0;
+    const send = () => dispatchPilotFixed(STORE, "123", "456", key, id, turn!.canContinue, async (tx, start) => {
+      await tx.$queryRaw`SELECT 1`;
+      dispatched++;
+      start();
+      await db.$queryRaw`SELECT 1`;
+      return true;
+    }, db);
+    expect(await send()).toBe(true);
+    await db.digitalButlerLead.create({ data: { storeId: STORE, flowId: "flow-1", conversationId: id,
+      completionActionKey: "__human_support_handoff__", submittedAnswers: {}, status: "NEW" } });
+    expect(await send()).toBe(false);
+    await db.digitalButlerLead.deleteMany({ where: { storeId: STORE, conversationId: id } });
+    await holdMessengerPilot(STORE, "456", key, new Date(Date.now() + 60000));
+    expect(await send()).toBe(false);
+    await db.storeAiConversation.delete({ where: { scopeKey: key } });
+    await db.digitalButlerConversation.update({ where: { id }, data: { status: "CANCELLED" } });
+    expect(await send()).toBe(false);
+    expect(dispatched).toBe(1);
+  } finally { await db.$disconnect(); }
 });

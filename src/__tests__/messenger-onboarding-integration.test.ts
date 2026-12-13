@@ -7,7 +7,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // Actual SQL uses disposable PGlite by default, or an opt-in owned native PostgreSQL
 // socket with a real Prisma client and connection_limit=1. Only identity,
 // cookie transport, audit sink and the external Meta HTTP boundary are simulated.
-const state = vi.hoisted(() => ({ adapter: null as Adapter | null, guardHeld: false, outerGuardReads: 0, actor: 'owner-a', store: 'a', entitled: true, writable: true, cookie: '', audit: vi.fn(), runtime: vi.fn(), replyGuard: vi.fn() }));
+const state = vi.hoisted(() => ({ adapter: null as Adapter | null, guardHeld: false, outerGuardReads: 0, actor: 'owner-a', store: 'a', entitled: true, writable: true, cookie: '', audit: vi.fn(), runtime: vi.fn(), replyGuard: vi.fn(), aiPrepare: vi.fn() }));
+vi.mock('@/server/services/store-ai-messenger', () => ({ prepareStoreAiMessengerTurn: state.aiPrepare, pilotHeld: async () => false, holdMessengerPilot: vi.fn(),
+  dispatchPilotFixed: async (...args: unknown[]) => (args[6] as () => Promise<boolean>)() }));
 vi.mock('@/lib/db', () => ({ prisma: new Proxy({}, { get: (_, key) => key === '$queryRaw' ? (strings: TemplateStringsArray, ...values: unknown[]) => { if (state.guardHeld) { state.outerGuardReads++; throw Error('OUTER_POOL_READ_INSIDE_CONVERSATION_GUARD'); } return state.adapter!.$queryRaw(strings, ...values); } : state.adapter![key as keyof Adapter] }) }));
 vi.mock('@/lib/permissions', () => ({ requireWritablePermission: async () => { if (!state.writable) throw Error('DENIED'); return { id: state.actor, role: 'OWNER' }; } }));
 vi.mock('@/lib/store', () => ({ resolveWriteStoreId: async () => state.store }));
@@ -29,6 +31,14 @@ import { sendMessengerMessages, sendMessengerUtilityTemplate } from '@/lib/messe
 import { resolveMessengerOutboundPage } from '@/lib/messenger-outbound-page';
 
 const legacyFields = ['message_deliveries', 'messages', 'messaging_optins', 'messaging_postbacks', 'messaging_referrals'];
+function configurePilot() {
+  configureLegacyPage();
+  vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', '111');
+  vi.stubEnv('MESSENGER_APP_ID', '333');
+  vi.stubEnv('STORE_AI_MESSENGER_STORE_IDS', 'a');
+  vi.stubEnv('STORE_AI_MESSENGER_PILOT_KEY', createHmac('sha256', 'synthetic-app-secret')
+    .update(JSON.stringify(['messenger-pilot-v1', 'a', '111', '222'])).digest('hex'));
+}
 function configureLegacyPage() {
   vi.stubEnv('MESSENGER_PAGE_ID_ALPHA', 'page-a'); vi.stubEnv('MESSENGER_PAGE_ACCESS_TOKEN_ALPHA', 'synthetic-legacy-token');
   const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
@@ -74,8 +84,8 @@ async function begin() { const response = await post({ storeId: 'a', action: 'au
 const redirect = (id: string, extra = 'code=synthetic-oauth-code') => callback(new Request(`https://www.steamfoot.com/api/store-channels/messenger/callback?state=${id}&${extra}`));
 async function authorize() { const id = await begin(); const response = await redirect(id); expect(response.headers.get('location')).toBe('https://www.steamfoot.com/s/alpha/admin/dashboard/settings/ai-butler?messenger=authorized'); return state.cookie; }
 async function connect() { await authorize(); expect((await post({ storeId: 'a', action: 'connect', pageId: 'page-a' })).status).toBe(200); return (await readChannelConnection('a'))!; }
-async function incoming(code: string, signatureValid = true, pageId = 'page-a') {
-  const body = JSON.stringify({ object: 'page', entry: [{ id: pageId, messaging: [{ sender: { id: 'synthetic-sender' }, message: { mid: 'synthetic-message', text: code } }] }] });
+async function incoming(code: string, signatureValid = true, pageId = 'page-a', sender = 'synthetic-sender') {
+  const body = JSON.stringify({ object: 'page', entry: [{ id: pageId, messaging: [{ sender: { id: sender }, recipient: { id: pageId }, timestamp: Date.now(), message: { mid: 'synthetic-message', text: code } }] }] });
   const signature = createHmac('sha256', signatureValid ? 'synthetic-app-secret' : 'wrong-secret').update(body).digest('hex');
   return webhook(new Request('https://www.steamfoot.com/api/messenger/webhook', { method: 'POST', headers: { 'x-hub-signature-256': `sha256=${signature}` }, body }));
 }
@@ -123,6 +133,50 @@ afterAll(async () => { if (native) await native.client.$disconnect(); await db.c
 
 describe('Messenger isolated SQL + route + signed webhook integration', () => {
 
+  it('pins RESPONSE credentials using tx and starts transport before releasing the pool-one lock', async () => {
+    const row = await connect(); await db.query('UPDATE "StoreChannelConnection" SET enabled=true');
+    let finish!: (response: Response) => void;
+    const original = meta.getMockImplementation()! as (url: string | URL, init?: RequestInit) => Promise<Response>;
+    meta.mockImplementation((url: string | URL, init?: RequestInit) => new URL(String(url)).pathname.endsWith('/messages')
+      ? new Promise<Response>(resolve => { finish = resolve; }) : original(url, init));
+    const outer = await state.adapter!.$transaction(async tx => {
+      let dispatched!: () => void;
+      const started = new Promise<void>(resolve => { dispatched = resolve; });
+      const pending = sendMessengerMessages({ pageId: row.accountId, pageAccessToken: connectionToken(row), recipientId: 'test',
+        messages: [{ text: 'scoped response' }], authorization: { storeId: 'a', revision: row.revision }, authorizationReader: tx as unknown as import("@/lib/messenger-delivery-authorization").MessengerAuthorizationReader, onDispatch: dispatched });
+      await Promise.race([started, pending]);
+      return { pending };
+    }) as { pending: Promise<{ success: boolean }> };
+    // The provider response is still pending, but a fresh application read can acquire the single connection.
+    expect((await readChannelConnection('a'))!.revision).toBe(row.revision);
+    finish(Response.json({ message_id: 'synthetic' })); expect(await outer.pending).toEqual({ success: true });
+    const countBefore = calls('/messages').length;
+    expect(await sendMessengerMessages({ pageId: row.accountId, pageAccessToken: connectionToken(row), recipientId: 'test',
+      messages: [{ text: 'wrong revision' }], authorization: { storeId: 'a', revision: 'stale' } })).toMatchObject({ success: false });
+    expect(calls('/messages')).toHaveLength(countBefore);
+  });
+  it('keeps existing flow replies and invokes shared AI only for an unhandled text', async () => {
+    configurePilot();
+    const answer = vi.fn(async () => 'REPLIED'); state.aiPrepare.mockResolvedValue({ held: false, answer });
+    state.runtime.mockResolvedValueOnce({ handled: false, messages: [], pendingQuestion: '選擇服務' });
+    await incoming('ordinary question', true, '111', '222'); expect(answer).toHaveBeenCalledWith('選擇服務');
+    expect(await state.runtime.mock.calls[0][0].deferToAi()).toBe(true);
+    state.runtime.mockResolvedValueOnce({ handled: true, messages: [{ type: 'text', text: 'existing flow' }] });
+    await incoming('flow button', true, '111', '222'); expect(answer).toHaveBeenCalledTimes(1); expect(calls('/messages')).toHaveLength(1);
+  });
+  it('keeps a different customer on the existing flow even with a pilot enabled', async () => {
+    configurePilot();
+    state.runtime.mockResolvedValueOnce({ handled: false, messages: [] });
+    await incoming('other customer', true, '111', '444');
+    expect(state.aiPrepare).not.toHaveBeenCalled();
+    expect(state.runtime).toHaveBeenCalledTimes(1);
+  });
+  it('suppresses fixed flow and AI when the Messenger conversation is held by a human', async () => {
+    configurePilot();
+    const answer = vi.fn(); state.aiPrepare.mockResolvedValue({ held: true, answer });
+    await incoming('human is replying', true, '111', '222'); expect(state.runtime).not.toHaveBeenCalled(); expect(answer).not.toHaveBeenCalled();
+    expect(calls('/messages')).toHaveLength(0);
+  });
   it('cancels only the exact owned expired proof after the flow cookie expires, even with release off', async () => {
     const { migration } = await prepareMigration();
     await db.query(`UPDATE "StoreChannelAuthorization" SET "expiresAt"=NOW()-INTERVAL '1 second'`);
