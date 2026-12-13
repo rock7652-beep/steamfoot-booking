@@ -32,7 +32,7 @@ const css = await postcss([tailwind({ base: root })]).process(readFileSync("src/
 writeFileSync(path.join(output, "fixture.css"), css.css + "\n" + readFileSync(path.join(output, "fixture.css"), "utf8"));
 
 const SIZES = [["desktop-1366", 1366, 900], ["ipad-landscape", 1024, 768], ["ipad-portrait", 768, 1024], ["phone-390", 390, 844]];
-const VIEWS = ["steam", "course", "music", "beauty", "manager", "coach", "technician"];
+const VIEWS = ["steam", "course", "music", "beauty", "manager", "manager-report", "coach", "technician"];
 const results = [], failures = [];
 const browser = await chromium.launch({ headless: true, args: ["--no-sandbox", "--disable-dev-shm-usage"] });
 try {
@@ -47,7 +47,7 @@ try {
     await page.addStyleTag({ path: path.join(output, "fixture.css") });
     await page.addScriptTag({ path: path.join(output, "fixture.js") });
     await page.getByText("合成資料").waitFor();
-    if (view === "manager") await page.locator("main article button, main article summary").first().click().catch(() => {});
+    if (view === "manager" || view === "manager-report") await page.locator("main article button, main article summary").first().click().catch(() => {});
     await page.waitForTimeout(150);
     const m = await page.evaluate(() => {
       const text = document.body.innerText;

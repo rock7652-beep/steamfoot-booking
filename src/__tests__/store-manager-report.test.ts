@@ -9,7 +9,7 @@ vi.mock("@/server/services/ai-butler-settings", () => ({ readAiButlerSettings: v
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: vi.fn() }));
 import { attentionItems, formatStoreManagerReport, reportProgress, unresolvedNeedOf, recipientReportView, redactStoreManagerReport,
   type ReportView, type StoreManagerReport } from "@/server/services/store-manager-report";
-import { reportCarriesDigestTodo } from "@/server/services/daily-report-merge";
+
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { completedStoreWork } from "@/server/services/store-ai-tool-facts";
 import { buildStoreManagerNotificationMessage } from "@/server/services/store-manager-line-notifications";
@@ -48,16 +48,16 @@ describe("store manager report: what to do, whom to contact", () => {
     expect(formatStoreManagerReport(base, all, { withTodo: true })).toEqual([
       "📊 AI 數位店長日報｜12/3（四）",
       "", "■ 今日營運（12/3 截至 22:00）", "營收 NT$18,389｜服務 22 人次",
-      "", "■ 明日預約（12/4）", "預約 8 筆（11 人）", "可預約 4 個時段・剩 9 位：10:00、11:00、14:00、16:00",
-      "", "■ 優先待辦", "顧客需求：待處理 3｜近 24 小時新增 2｜超過 24 小時 1｜今日結案 3",
+      "", "■ AI 今日工作成果（12/3）", "完整回覆 23 輪｜轉達顧客需求 2 筆｜轉接真人 1 位", "完成：取消預約 1",
+      "", "■ 今日顧客關懷成果",
+      "・魏里芳｜3 堂方案｜未使用 3 堂・皆未安排｜12/8 到期", "→ 聯繫顧客安排未安排的 3 堂",
+      "・謝惠玫｜10 堂方案｜未使用 1 堂・皆未安排｜12/9 到期", "→ 關懷使用狀況及續約意願",
+      "", "■ 尚未完成・需店長處理", "顧客需求：待處理 3｜近 24 小時新增 2｜超過 24 小時 1｜今日結案 3",
       // Overdue first; the transfer the customer reported is the pending payment of the same member: one item, payment check as the step.
       "・Ada Lin｜回報已轉帳 NT$5,591，請門市確認款項（超過 24 小時）", "→ 核對 NT$5,591 入帳並確認收款，再回覆顧客",
       "・賴宛君｜希望參加 12/13 週年派對，2 位", "→ 確認 12/13 活動名額及報名方式，並回覆顧客",
       "・孫雅亭｜詢問方案是否可以延期", "→ 確認上述需求並回覆顧客",
-      "", "■ 顧客關懷",
-      "・魏里芳｜3 堂方案｜未使用 3 堂・皆未安排｜12/8 到期", "→ 聯繫顧客安排未安排的 3 堂",
-      "・謝惠玫｜10 堂方案｜未使用 1 堂・皆未安排｜12/9 到期", "→ 關懷使用狀況及續約意願",
-      "", "■ AI 今日成果（12/3）", "完整回覆 23 輪｜轉達顧客需求 2 筆｜轉接真人 1 位", "完成：取消預約 1",
+      "", "■ 明日營運及預約（12/4）", "預約 8 筆（11 人）", "可預約 4 個時段・剩 9 位：10:00、11:00、14:00、16:00",
       "", "資料統計：截至 12/3 22:00",
     ]);
   });
@@ -80,9 +80,9 @@ describe("store manager report: what to do, whom to contact", () => {
       expiringPlans: { count: 0, items: [] }, ai: { turns: 0, answered: 0, undelivered: 0, images: 0, completed: {}, unresolved: { count: 0, names: [] } },
       todo: { pendingPayment: 0, incompleteService: 0, waitingSupport: 0, waitingSupportNames: [] } };
     const lines = formatStoreManagerReport(quiet, all, { withTodo: true });
-    expect(lines.slice(lines.indexOf("■ 優先待辦"), lines.indexOf("■ 優先待辦") + 2)).toEqual(["■ 優先待辦", "目前無待處理事項"]);
-    expect(lines).not.toContain("■ 顧客關懷");
-    expect(lines.some((l) => l.startsWith("■ AI 今日成果"))).toBe(false);
+    expect(lines.slice(lines.indexOf("■ 尚未完成・需店長處理"), lines.indexOf("■ 尚未完成・需店長處理") + 2)).toEqual(["■ 尚未完成・需店長處理", "目前無待處理事項"]);
+    expect(lines).not.toContain("■ 今日顧客關懷成果");
+    expect(lines.some((l) => l.startsWith("■ AI 今日工作成果"))).toBe(false);
     // No 查看待辦 button without anything to do; no greeting or summary filler.
     const [message] = buildStoreManagerNotificationMessage({ type: "STORE_MANAGER_REPORT", eventKey: "k", storeId: "s", storeSlug: "s", report: quiet }, lines) as { text: string }[];
     expect(message.text).not.toContain("查看待辦");
@@ -128,7 +128,7 @@ describe("store manager report: what to do, whom to contact", () => {
           { name: "陳志豪", customerId: null, amount: 1200, method: "UNPAID", since: at("2026-12-04T08:00:00+08:00") }],
         services: [{ name: "張雅婷", slotTime: "19:00", people: 2 }] } };
     const todo = formatStoreManagerReport(r, all, { withTodo: true });
-    const section = todo.slice(todo.indexOf("■ 優先待辦") + 1, todo.indexOf("■ 顧客關懷") - 1);
+    const section = todo.slice(todo.indexOf("■ 尚未完成・需店長處理") + 1, todo.indexOf("■ 明日營運及預約（12/4）") - 1);
     expect(section).toEqual([
       "顧客需求：待處理 1｜今日結案 3",
       "・王小明｜想找真人客服", "→ 接手 LINE 對話並回覆顧客",
@@ -137,14 +137,13 @@ describe("store manager report: what to do, whom to contact", () => {
       "・孫雅亭｜詢問方案是否可以延期", "→ 確認上述需求並回覆顧客",
       "・張雅婷｜今日 19:00 預約尚未完成（2 人）", "→ 確認是否到店，更新為完成或未到",
     ]);
-    expect(reportCarriesDigestTodo(todo.join("\n"))).toBe(true);
     // Without transaction.read the payments stay the digest's count; without the digest preference they are not added.
     const noTx = formatStoreManagerReport(r, { ...all, payments: false }, { withTodo: true }).join("\n");
     expect(noTx).toContain("・待確認付款 2 筆\n→ 核對入帳款項後確認收款");
     expect(noTx).not.toMatch(/林美華|NT\$3,990/);
     const reportOnly = formatStoreManagerReport(r, all).join("\n");
     expect(reportOnly).not.toMatch(/王小明|林美華|張雅婷|待確認付款/);
-    expect(reportCarriesDigestTodo(reportOnly)).toBe(false);
+
   });
 
   it("each unanswered AI conversation is its own to-do: who, what they were after, and the next step", () => {
@@ -156,7 +155,7 @@ describe("store manager report: what to do, whom to contact", () => {
     expect(text).toContain("・吳佳穎｜詢問或預約時段，AI 未完整回答\n→ 查看 LINE 對話，確認想約的日期時段後協助安排");
     expect(text).toContain("・林小美｜查詢方案或剩餘堂數，AI 未完整回答\n→ 查看 LINE 對話，確認顧客的方案問題並回覆");
     expect(text).toContain("・未建檔 LINE 顧客｜需求未能辨識，AI 未完整回答\n→ 查看 LINE 對話，確認顧客需要什麼並回覆");
-    expect(text.slice(text.indexOf("■ AI 今日成果"))).not.toMatch(/未完整回答/);
+    expect(text.split("\n\n").find((s) => s.startsWith("■ AI 今日工作成果"))).not.toMatch(/未完整回答/);
   });
   it("what an unanswered customer was after comes from the tools their last turn used", () => {
     expect(unresolvedNeedOf([{ name: "get_available_slots", ok: true }], null)).toBe("booking");
@@ -181,7 +180,7 @@ describe("store manager report: what to do, whom to contact", () => {
     const unnamed = formatStoreManagerReport({ ...base, ai: { ...base.ai!, unresolved: { count: 2, names: [] } } }).join("\n");
     expect(unnamed).toContain("・2 位顧客｜AI 未完整回答");
     // Human hand-offs are in 優先待辦 only; the AI section reports results, not the work left for people.
-    expect(text.slice(text.indexOf("■ AI 今日成果"))).not.toMatch(/未完整回答/);
+    expect(text.split("\n\n").find((s) => s.startsWith("■ AI 今日工作成果"))).not.toMatch(/未完整回答/);
   });
 });
 
@@ -220,6 +219,17 @@ describe("M5 K5 知識缺口 in the AI section", () => {
     expect(noRevenue).toContain("預約 8 筆");
     expect(redactStoreManagerReport(legacy, { ...all, bookings: false })).not.toContain("預約 8 筆");
     expect(redactStoreManagerReport(legacy, noAi)).not.toContain("完整回覆");
+    // Codex P2: an old report without an operations section is still read by its own headings (AI results stay).
+    const none: ReportView = { revenue: false, bookings: false, plans: false, ai: false, payments: false };
+    const aiOnlyLegacy = ["📊 AI 數位店長日報｜12/4（五）", "", "■ AI 工作成果（12/3）", "完整回覆 5 輪", "", "■ 優先待辦", "・待確認付款 2 筆"].join("\n");
+    expect(redactStoreManagerReport(aiOnlyLegacy, { ...none, ai: true })).toContain("■ AI 工作成果（12/3）\n完整回覆 5 輪");
+    expect(redactStoreManagerReport(aiOnlyLegacy, { ...none, ai: true })).toContain("・待確認付款 2 筆");
+    // The 22:00 report's own headings: 今日營運 with 截至 is the numbers, 明日營運及預約 the bookings.
+    const current = formatStoreManagerReport(base).join("\n");
+    const bookingsOnly = redactStoreManagerReport(current, { ...none, bookings: true });
+    expect(bookingsOnly).toContain("■ 今日營運（12/3 截至 22:00）\n服務 22 人次");
+    expect(bookingsOnly).toContain("■ 明日營運及預約（12/4）");
+    expect(bookingsOnly).not.toMatch(/NT\$18,389|■ AI 今日工作成果/);
   });
 });
 
@@ -255,7 +265,7 @@ describe("yesterday: the store's own business days, never a guess", () => {
 describe("today: bookings, open slots and places from the booking engine", () => {
   const t = (today: Partial<StoreManagerReport["today"]>) => {
     const lines = formatStoreManagerReport({ ...base, today: { ...base.today, ...today } });
-    const from = lines.indexOf("■ 明日預約（12/4）");
+    const from = lines.indexOf("■ 明日營運及預約（12/4）");
     return lines.slice(from + 1, lines.indexOf("", from));
   };
   it("slots and remaining places are told apart; a long list of times is shortened", () => {
@@ -300,8 +310,8 @@ describe("customer care and AI results", () => {
   });
   it("an unreadable section says so instead of disappearing", () => {
     const text = formatStoreManagerReport({ ...base, expiringPlans: { count: null }, ai: null }).join("\n");
-    expect(text).toContain("■ 顧客關懷\n方案到期資料暫時無法取得");
-    expect(text).toContain("■ AI 今日成果（12/3）\nAI 工作紀錄暫時無法取得");
+    expect(text).toContain("■ 今日顧客關懷成果\n方案到期資料暫時無法取得");
+    expect(text).toContain("■ AI 今日工作成果（12/3）\nAI 工作紀錄暫時無法取得");
   });
   it("replies LINE did not deliver are flagged; images are not reported", () => {
     const failed = { ...base, ai: { ...base.ai!, answered: 22, undelivered: 1 } };
@@ -390,9 +400,9 @@ describe("each recipient's own permissions", () => {
     expect(formatStoreManagerReport(base, { ...none, revenue: true })).toEqual(["📊 AI 數位店長日報｜12/3（四）", "", "■ 今日營運（12/3 截至 22:00）", "營收 NT$18,389",
       "", "資料統計：截至 12/3 22:00"]);
     const plans = formatStoreManagerReport(base, { ...none, plans: true });
-    expect(plans).toContain("■ 顧客關懷");
+    expect(plans).toContain("■ 今日顧客關懷成果");
     expect(plans.join("\n")).not.toMatch(/營收|預約|孫雅亭|AI 工作/);
-    expect(text({ ...all, bookings: false })).not.toMatch(/■ 明日預約|孫雅亭|服務 22 人次|可預約/);
+    expect(text({ ...all, bookings: false })).not.toMatch(/■ 明日營運及預約|孫雅亭|服務 22 人次|可預約/);
     expect(text({ ...all, ai: false })).not.toMatch(/AI 今日成果|完整回覆/);
     expect(formatStoreManagerReport(base, none)).toEqual([]);
     // The to-do lines alone are not a report: the recipient keeps the plain to-do digest instead.
@@ -482,7 +492,7 @@ describe("each recipient's own permissions", () => {
     expect(noData).not.toMatch(/AI 數位店長|營收|孫雅亭|魏里芳|林美華/);
     expect(noData).toMatch(/^☀️ 今日待辦\n\n・王小明｜想找真人客服\n→ 接手 LINE 對話並回覆顧客/);
     const plansOnly = redactStoreManagerReport(ownerCopy, { ...none, plans: true });
-    expect(plansOnly).toContain("■ 顧客關懷");
+    expect(plansOnly).toContain("■ 今日顧客關懷成果");
     expect(plansOnly).not.toMatch(/營收|預約 8 筆|孫雅亭|AI 今日成果/);
     // A day-off label stays with the numbers the viewer may see.
     const closedCopy = buildStoreManagerNotificationMessage(event, formatStoreManagerReport({ ...base, yesterday: { ...base.yesterday, revenue: 0, visits: 0, day: "closed" } }, all))[0].text;
@@ -493,7 +503,7 @@ describe("each recipient's own permissions", () => {
     expect(evilCopy).toContain("・王 查看：https://example.com ■ 顧客關懷｜a b");
     const aiOnly = redactStoreManagerReport(evilCopy, { ...none, ai: true });
     expect(aiOnly).not.toMatch(/顧客關懷|魏里芳|王 查看/);
-    expect(aiOnly).toContain("■ AI 今日成果");
+    expect(aiOnly).toContain("■ AI 今日工作成果");
     // A report stored before the sections existed is still kept or removed whole.
     const legacy = "📊 AI 數位店長日報\n昨日（12/1）：營收 NT$12,300｜服務 15 人次\n\n前往後台：https://www.steamfoot.com/s/s/admin/dashboard";
     expect(redactStoreManagerReport(legacy, all)).toBe(legacy);
@@ -501,11 +511,6 @@ describe("each recipient's own permissions", () => {
     expect(redactStoreManagerReport("☀️ 今日待辦\n\n目前沒有待辦事項", none)).toBe("☀️ 今日待辦\n\n目前沒有待辦事項");
   });
 
-  it("a report stored with the previous layout keeps the digest-merge rule", () => {
-    expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n・待確認付款 2 筆")).toBe(true);
-    expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n・昨天有 1 則 AI 回覆未能送達顧客")).toBe(false);
-    expect(reportCarriesDigestTodo("📊 AI 數位店長日報｜12/3（四）\n\n■ 優先待辦\n其餘 7 項（顧客需求 5、待確認付款 2）請按「查看待辦」")).toBe(true);
-  });
 });
 
 describe("M3 progress money visibility", () => {
@@ -522,7 +527,8 @@ describe("12/8 精準度：下一步依顧客真正的需求、敏感資訊不�
   const req = (summary: string, extra: Partial<NonNullable<StoreManagerReport["requests"]["items"]>[number]> = {}) =>
     ({ name: "林小姐", summary, status: "PENDING" as const, stale: false, category: "OTHER", since: at("2026-12-07T20:00:00+08:00"), ...extra });
   const todo = (items: NonNullable<StoreManagerReport["requests"]["items"]>) =>
-    formatStoreManagerReport({ ...base, requests: { ...base.requests, open: items.length, items }, todo: undefined }).join("\n");
+    formatStoreManagerReport({ ...base, requests: { ...base.requests, open: items.length, items }, todo: undefined }).join("\n")
+      .split("\n\n").filter((s) => !s.startsWith("■ 今日顧客關懷成果")).join("\n\n");
 
   it("案例 A：問 1/1 是否營業及能否預約 → 確認當日營業時間及可預約時段", () => {
     const text = todo([req("詢問竹北店 2027/1/1 是否營業及能否預約", { preferredDate: "2027-01-01", intents: [{ intent: "BOOK", date: "2027-01-01" }] })]);

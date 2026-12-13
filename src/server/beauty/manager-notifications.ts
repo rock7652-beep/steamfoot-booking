@@ -102,8 +102,8 @@ export async function runBeautyManagerReminders(now=new Date()) {
       const {sendStoreManagerReport,storeManagerReportEventKey,storeManagerReportEveningFrom,STORE_MANAGER_REPORT_TIME}=await import("@/server/services/daily-action-digest");
       const evening=dailyWindowStart(today,STORE_MANAGER_REPORT_TIME,now,activatedAt);
       if(evening){
-        // AI 數位店長日報 (P4-3), at 22:00 for the day so far: the shared report, sent to recipients who turned it on
-        // (only where the store AI is live); it carries today's to-dos to recipients who also receive the digest.
+        // AI 數位店長日報 (P4-3), at 22:00 for the day so far: the shared report, sent automatically where the store AI is
+        // live to every bound recipient with a linked back-office account; it carries today's to-dos.
         const todayTodo=await dailyTodoCounts("beauty",store.id,now,undefined,"today");
         const sent=await sendStoreManagerReport(store.id,store.slug,today,now,{...todayTodo,waitingSupport:0,waitingSupportNames:[]},false);
         if(sent.failed)result.failed++;
@@ -113,12 +113,12 @@ export async function runBeautyManagerReminders(now=new Date()) {
       if(!nine)continue;
       const todo=await dailyTodoCounts("beauty",store.id,now);
       if(!dailyTodoTotal(todo))continue;
-      // Last night's report already carried the to-dos to recipients who receive both: they get no separate digest.
+      // A recipient whose report reached them last night gets no separate digest; otherwise their digest preference holds.
       const lastNight=addTaiwanDuration(today,-1,"DAY"),reportKey=storeManagerReportEventKey(store.id,lastNight),reportFrom=storeManagerReportEveningFrom(lastNight);
       // The shared 每日待辦 wording (P3-2), with the store name 美業 has always shown.
       const text=["☀️ 今日待辦",store.name,"",...dailyTodoLines("beauty",todo),"",`共 ${dailyTodoTotal(todo)} 件待處理`,"",`前往後台：${managerUrl(store.slug,now,true)}`].join("\n");
       count(await deliverManagerNotification({storeId:store.id,eventCreatedAt:nine,type:"DAILY_ACTION_DIGEST",eventKey:dailyDigestEventKey("beauty",store.id,today),messages:[{type:"text",text}],beforeDeliver:async()=>{const current=await dailyTodoCounts("beauty",store.id,now);return current.pendingPayment===todo.pendingPayment&&current.incompleteService===todo.incompleteService;},
-        messagesFor:async(recipient:{id:string})=>(await (await import("@/server/services/daily-report-merge")).reportCarriedTodo(store.id,recipient.id,reportKey,undefined,reportFrom))?[]:null}));
+        messagesFor:async(recipient:{id:string})=>(await (await import("@/server/services/daily-report-merge")).reportDelivered(store.id,recipient.id,reportKey,undefined,reportFrom))?[]:null}));
     } catch { result.failed++;console.error("[Beauty manager notification] reminder scan failed",{storeId:store.id}); }
   }
   return result;

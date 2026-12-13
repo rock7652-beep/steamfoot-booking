@@ -127,12 +127,16 @@ export async function deliverManagerNotification(input: {
   messagesFor?: (recipient: { id: string; lineUserId: string; staffId: string | null; legacyStaffId: string | null; preferences: ReturnType<typeof managerPreferences> }) => Promise<{ type: "text"; text: string }[] | null>;
 }): Promise<ManagerDeliveryResult> {
   try {
+    // AI 數位店長日報 is the AI 數位管家's own daily work, not a preference: every active, LINE-bound recipient gets it,
+    // and its per-recipient content (messagesFor) decides who may see what (no linked back-office account, nothing).
+    const automatic = input.type === "STORE_MANAGER_REPORT";
     const key = MANAGER_EVENT_PREFERENCE[input.type];
-    if (!key) return { status: "failed", error: "Unknown notification type" };
+    if (!key && !automatic) return { status: "failed", error: "Unknown notification type" };
+    const wants = (p: ReturnType<typeof managerPreferences>) => automatic || p[key!] || (input.sameDayTrial && p.sameDay);
     const scope = await prisma.store.findUnique({where:{id:input.storeId},select:{industryModule:true}});
     const beauty = scope?.industryModule === "BEAUTY";
     // 美業 human-support and customer-request notices come only from the store AI (P4-1), so they are deliverable there.
-    if (beauty && !managerNotificationOptions(false,true,true,true).some(option=>option.key===key)) return {status:"skipped",reason:"delivery_disabled"};
+    if (beauty && !automatic && !managerNotificationOptions(false,true,true).some(option=>option.key===key)) return {status:"skipped",reason:"delivery_disabled"};
     const allowed = async () => {
       if (beauty) {
         const { beautyManagerDeliveryAllowed } = await import("@/server/beauty/manager-notifications");
@@ -159,7 +163,7 @@ export async function deliverManagerNotification(input: {
         recipient.preferences,
         recipient.sameDayBookingEnabled,
       );
-      if (!(p[key] || (input.sameDayTrial && p.sameDay))) continue;
+      if (!wants(p)) continue;
       if (input.type === "VIP_INTEREST" && recipient.legacyStaffId) {
         const staff = await prisma.staff.findFirst({
           where: {
@@ -181,7 +185,7 @@ export async function deliverManagerNotification(input: {
         current.preferences,
         current.sameDayBookingEnabled,
       );
-      if (!(latest[key] || (input.sameDayTrial && latest.sameDay))) continue;
+      if (!wants(latest)) continue;
       if (!await allowed()) continue;
       // A failed per-recipient render falls back to the shared messages (which carry no recipient-specific content);
       // an empty render means there is nothing for this recipient.
@@ -258,7 +262,7 @@ export async function deliverManagerNotification(input: {
         }
         const finalRecipient = await prisma.storeLineNotificationRecipient.findFirst({where:{id:recipient.id,storeId:input.storeId,isActive:true}});
         const finalPreferences = managerPreferences(finalRecipient?.preferences,finalRecipient?.sameDayBookingEnabled);
-        if (!finalRecipient?.lineUserId || finalRecipient.lineUserId!==current.lineUserId || !(finalPreferences[key] || (input.sameDayTrial && finalPreferences.sameDay))) {
+        if (!finalRecipient?.lineUserId || finalRecipient.lineUserId!==current.lineUserId || !wants(finalPreferences)) {
           await prisma.managerNotificationLog.update({where:{id:log.id},data:{status:"SKIPPED",errorMessage:"收件人已暫停、解除綁定或變更偏好"}});
           continue;
         }

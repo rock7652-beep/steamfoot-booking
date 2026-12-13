@@ -14,7 +14,7 @@ const report=vi.hoisted(()=>({send:vi.fn(),carried:vi.fn()}));
 vi.mock("@/server/services/daily-action-digest",()=>({sendStoreManagerReport:report.send,STORE_MANAGER_REPORT_TIME:"22:00",
   storeManagerReportEventKey:(storeId:string,day:string)=>`store-manager-report:${storeId}:${day}`,
   storeManagerReportEveningFrom:(day:string)=>new Date(`${day}T21:00:00+08:00`)}));
-vi.mock("@/server/services/daily-report-merge",()=>({reportCarriedTodo:report.carried}));
+vi.mock("@/server/services/daily-report-merge",()=>({reportDelivered:report.carried}));
 import {beautyManagerDeliveryAllowed,notifyBeautyBookingManagers,notifyBeautyPurchaseManagers,runBeautyManagerReminders} from "@/server/beauty/manager-notifications";
 const now=new Date("2026-10-22T01:05Z"),store={id:"s",slug:"beauty",name:"測試美業"};
 const b={id:"b",storeId:"s",groupId:"g",personName:"同行者",serviceName:"按摩",status:"RESERVED",isTrial:true,startsAt:new Date("2026-10-22T06:00Z"),endsAt:new Date("2026-10-22T07:30Z")};
@@ -55,7 +55,7 @@ it('respects the store opt-in after restoring the notification capability',async
  try{expect(await beautyManagerDeliveryAllowed('s')).toBe(false);await notifyBeautyBookingManagers('s','g',now);await notifyBeautyPurchaseManagers('s','order',now);await runBeautyManagerReminders(now);expect(m.send).not.toHaveBeenCalled();expect(m.group).not.toHaveBeenCalled();expect(m.order).not.toHaveBeenCalled();}
  finally{retirement.notifications=true;}
 });
-it("sends the shared AI 數位店長日報 at 22:00 with today's to-dos, and the 9am digest skips recipients last night's report carried them to (P4-3)",async()=>{
+it("sends the shared AI 數位店長日報 at 22:00 with today's to-dos, and the 9am digest skips recipients last night's report reached (P4-3)",async()=>{
   const evening=new Date("2026-10-22T14:05Z");vi.setSystemTime(evening);
   m.count.mockResolvedValue(1);
   await runBeautyManagerReminders(evening);
@@ -63,7 +63,7 @@ it("sends the shared AI 數位店長日報 at 22:00 with today's to-dos, and the
   expect(report.send).toHaveBeenCalledWith("s","beauty","2026-10-22",evening,{pendingPayment:0,incompleteService:1,waitingSupport:0,waitingSupportNames:[]},false);
   expect(m.count.mock.calls.at(-1)![0].where.endsAt).toEqual({gte:new Date("2026-10-21T16:00Z"),lte:evening});
   expect(m.send).not.toHaveBeenCalled();
-  // 9am: the digest only (no report); it is skipped only for recipients last night's 22:00 report carried the to-dos to.
+  // 9am: the digest only (no report); it is skipped only for recipients last night's 22:00 report reached.
   vi.setSystemTime(now);report.send.mockClear();m.orders.mockResolvedValue(2);m.count.mockResolvedValue(0);
   await runBeautyManagerReminders(now);
   expect(report.send).not.toHaveBeenCalled();

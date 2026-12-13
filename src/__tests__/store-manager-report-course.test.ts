@@ -40,10 +40,10 @@ describe("course store report", () => {
     expect(formatStoreManagerReport(course, ALL)).toEqual([
       "📊 AI 數位店長日報｜12/4（五）",
       "", "■ 今日營運（12/4 截至 22:00）", "營收 NT$12,000｜出席 18 人次",
-      "", "■ 明日預約（12/5）", "課堂 3 堂・預約 12 人",
-      "", "■ 優先待辦", "目前無待處理事項",
-      "", "■ 顧客關懷", "・4 位會員方案 14 天內到期", "→ 至顧客關懷查看名單，聯繫會員安排上課或續購",
-      "", "■ AI 今日成果（12/4）", "完整回覆 5 輪",
+      "", "■ AI 今日工作成果（12/4）", "完整回覆 5 輪",
+      "", "■ 今日顧客關懷成果", "・4 位會員方案 14 天內到期", "→ 至顧客關懷查看名單，聯繫會員安排上課或續購",
+      "", "■ 尚未完成・需店長處理", "目前無待處理事項",
+      "", "■ 明日營運及預約（12/5）", "課堂 3 堂・預約 12 人",
       "", "資料統計：截至 12/4 22:00",
     ]);
   });
@@ -52,7 +52,7 @@ describe("course store report", () => {
     const zero = formatStoreManagerReport({ ...course, yesterday: { ...course.yesterday, revenue: 0, visits: 0 },
       today: { ...course.today, sessions: 0, bookings: 0, people: 0 }, expiringPlans: { count: 0, items: [], days: 14 } }, ALL);
     expect(zero).toEqual(expect.arrayContaining(["營收 NT$0｜出席 0 人次", "明日沒有排課"]));
-    expect(zero.some((l) => l.startsWith("■ 顧客關懷"))).toBe(false);
+    expect(zero.some((l) => l.startsWith("■ 今日顧客關懷成果"))).toBe(false);
     const unread = formatStoreManagerReport({ ...course, yesterday: { ...course.yesterday, revenue: null, visits: null },
       today: { ...course.today, sessions: null, bookings: null, people: null }, expiringPlans: { count: null, items: [], days: 14 } }, ALL);
     expect(unread).toEqual(expect.arrayContaining(["營收暫時無法取得｜出席人次暫時無法取得", "明日課堂暫時無法取得", "方案到期資料暫時無法取得"]));

@@ -551,10 +551,12 @@ const weekday = (date: string) => WEEKDAY[new Date(`${date}T00:00:00Z`).getUTCDa
 export const REPORT_HEADER = "📊 AI 數位店長日報";
 /** Section headings (the shared LINE card shows a line starting with ■ as a heading). */
 export const REPORT_SECTIONS = {
-  yesterday: "■ 今日營運", today: "■ 明日預約", todo: "■ 優先待辦", requests: "■ 顧客需求", care: "■ 顧客關懷", ai: "■ AI 今日成果",
+  yesterday: "■ 今日營運", ai: "■ AI 今日工作成果", care: "■ 今日顧客關懷成果", todo: "■ 尚未完成・需店長處理", today: "■ 明日營運及預約",
 } as const;
-/** Headings of reports sent at 09:00 before 2026-12-13 (still in the notification log): 今日營運 then meant the bookings. */
-const LEGACY_SECTIONS = { yesterday: "■ 昨日營運", today: "■ 今日營運", ai: "■ AI 工作成果" } as const;
+/** Headings of reports sent at 09:00 before the 22:00 report (still in the notification log): 今日營運 without 截至 then
+ * meant the bookings. */
+const LEGACY_SECTIONS = { yesterday: "■ 昨日營運", today: "■ 今日營運", todo: "■ 優先待辦", requests: "■ 顧客需求", care: "■ 顧客關懷",
+  ai: "■ AI 工作成果" } as const;
 /** A line under an item that says what to do next (the shared LINE card indents it under the item). */
 export const NEXT_STEP = "→ ";
 const CARE_NOTIFIED = "另 ";
@@ -801,7 +803,7 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
   const yesterday = yesterdayLines(r, view);
   // 截至 22:00: the day so far, never a closed day's final numbers (a store may still be open).
   if (yesterday.length) sections.push([`${REPORT_SECTIONS.yesterday}（${md(r.yesterday.date)}${r.generatedAt ? ` 截至 ${r.generatedAt.slice(11, 16)}` : ""}）`, ...yesterday]);
-  if (view.bookings) sections.push([`${REPORT_SECTIONS.today}（${md(r.today.date)}）`, ...todayLines(r)]);
+  const tomorrow = view.bookings ? [`${REPORT_SECTIONS.today}（${md(r.today.date)}）`, ...todayLines(r)] : null;
 
   const withTodo = options.withTodo === true;
   const { items, unlisted } = priorityItems(r, view, withTodo);
@@ -825,7 +827,7 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
   const restTotal = [...rest.values()].reduce((n, v) => n + v, 0);
   if (restTotal > 0) todo.push(`其餘 ${restTotal} 項（${[...rest].map(([label, n]) => `${label} ${n}`).join("、")}）請按「查看待辦」`);
   if (!shown.length && restTotal === 0 && !(view.bookings && r.requests.open === null) && (view.bookings || withTodo)) todo.push(NO_TODO);
-  if (todo.length) sections.push([REPORT_SECTIONS.todo, ...todo]);
+  const todoSection = todo.length ? [REPORT_SECTIONS.todo, ...todo] : null;
 
   // 顧客關懷：待關懷人數（E3）→ 方案到期 → 最多一項既有功能建議。
   const care: string[] = [];
@@ -877,7 +879,7 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
   }
   const guide = pickReportGuide(r.guides, { ai: view.ai, care: view.care === true }, options.recentGuides);
   if (guide) care.push(...reportGuideLines(guide, NEXT_STEP));
-  if (care.length) sections.push([REPORT_SECTIONS.care, ...care]);
+  const careSection = care.length ? [REPORT_SECTIONS.care, ...care] : null;
 
   if (view.ai && !r.ai) sections.push([`${REPORT_SECTIONS.ai}（${md(r.yesterday.date)}）`, "AI 工作紀錄暫時無法取得"]);
   else if (view.ai && r.ai) {
@@ -893,20 +895,24 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
       ...attentionItems(r, view).map((item) => `・${item}`), ...(r.ai.knowledge ? knowledgeLines(r.ai.knowledge) : [])];
     if (lines.length) sections.push([`${REPORT_SECTIONS.ai}（${md(r.yesterday.date)}）`, ...lines]);
   }
+  // 今日營運 → AI 今日工作成果 → 今日顧客關懷成果 → 尚未完成・需店長處理 → 明日營運及預約.
+  for (const section of [careSection, todoSection, tomorrow]) if (section) sections.push(section);
   // Nothing of the store's own data is visible: to-do lines alone are the digest's job, not a report.
   if (!sections.some((section) => section[0] !== REPORT_SECTIONS.todo)) return [];
   return [`${REPORT_HEADER}｜${md(r.yesterday.date)}（${weekday(r.yesterday.date)}）`, ...sections.flatMap((section) => ["", ...section]),
     ...(r.generatedAt ? ["", `${REPORT_FOOTER}截至 ${md(r.generatedAt.slice(0, 10))} ${r.generatedAt.slice(11, 16)}`] : [])];
 }
 
-/** Report data each section heading needs (used to redact a stored report for another viewer). */
+/** Report data each plain section heading needs (used to redact a stored report for another viewer), current and
+ * legacy headings alike: every heading is told apart by itself, never by which other sections the report has (Codex P2). */
 const SECTION_VIEW: Array<[string, ReportSection]> = [
-  [REPORT_SECTIONS.today, "bookings"], [REPORT_SECTIONS.requests, "bookings"], [REPORT_SECTIONS.care, "plans"], [REPORT_SECTIONS.ai, "ai"],
+  [REPORT_SECTIONS.today, "bookings"], [REPORT_SECTIONS.ai, "ai"],
+  [LEGACY_SECTIONS.requests, "bookings"], [LEGACY_SECTIONS.ai, "ai"],
 ];
-/** The same for a report sent at 09:00 before 2026-12-13 (its 今日營運 was the bookings section). */
-const LEGACY_SECTION_VIEW: Array<[string, ReportSection]> = [
-  [LEGACY_SECTIONS.today, "bookings"], [REPORT_SECTIONS.requests, "bookings"], [REPORT_SECTIONS.care, "plans"], [LEGACY_SECTIONS.ai, "ai"],
-];
+/** 今日營運 with 截至 is the 22:00 report's numbers; without it, a 09:00 report's bookings (its numbers were 昨日營運). */
+const isNumbersHeading = (heading: string) => heading.startsWith(LEGACY_SECTIONS.yesterday)
+  || (heading.startsWith(REPORT_SECTIONS.yesterday) && heading.includes(" 截至 "));
+const isLegacyBookingsHeading = (heading: string) => heading.startsWith(LEGACY_SECTIONS.today) && !isNumbersHeading(heading);
 
 /** The sections an older (pre-heading) rendered report shows. */
 function legacySectionsShown(lines: string[]): ReportView {
@@ -952,15 +958,12 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
   const kept: string[] = [];
   let section: string[] = [];
   let stamp: string | null = null;
-  // A 09:00 report from before 2026-12-13 has 昨日營運 (its numbers) whenever it has 今日營運 (then its bookings).
-  const legacy = report.some((line) => line.startsWith(LEGACY_SECTIONS.yesterday));
-  const numbersHeading = legacy ? LEGACY_SECTIONS.yesterday : REPORT_SECTIONS.yesterday;
   const flush = () => {
     const heading = section[0];
     if (!heading) return;
     const body = section.slice(1);
-    const need = (legacy ? LEGACY_SECTION_VIEW : SECTION_VIEW).find(([prefix]) => heading.startsWith(prefix))?.[1];
-    if (heading.startsWith(numbersHeading)) {
+    const need = isLegacyBookingsHeading(heading) ? "bookings" : SECTION_VIEW.find(([prefix]) => heading.startsWith(prefix))?.[1];
+    if (isNumbersHeading(heading)) {
       const out: string[] = [];
       for (const line of body) {
         if (!line.includes("｜") && !/^(營收|服務|出席)/.test(line)) { out.push(line); continue; } // 公休日・未營業 and similar labels
@@ -969,7 +972,7 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
       }
       // A day label alone says nothing to a viewer who may see neither number.
       if (viewer.revenue || viewer.bookings) kept.push("", heading, ...out);
-    } else if (heading.startsWith(REPORT_SECTIONS.todo)) {
+    } else if (heading.startsWith(REPORT_SECTIONS.todo) || heading.startsWith(LEGACY_SECTIONS.todo)) {
       const out: string[] = [];
       let visible = false;
       for (const line of body) {
@@ -982,7 +985,7 @@ export function redactStoreManagerReport(body: string, viewer: ReportView): stri
         else if (line === NO_TODO && viewer.bookings) out.push(line);
       }
       if (out.length) kept.push("", heading, ...out);
-    } else if (heading.startsWith(REPORT_SECTIONS.care)) {
+    } else if (heading.startsWith(REPORT_SECTIONS.care) || heading.startsWith(LEGACY_SECTIONS.care)) {
       // E3: the care section mixes 待關懷 counts (care), plan lines (plans) and one feature guide (by its kind);
       // each line keeps the visibility of the item it belongs to (a 下一步 follows its item).
       const out: string[] = [];

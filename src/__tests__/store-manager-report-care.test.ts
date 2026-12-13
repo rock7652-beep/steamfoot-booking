@@ -92,7 +92,7 @@ const report: StoreManagerReport = {
 };
 const view = (over: Partial<ReportView>): ReportView => ({ revenue: false, bookings: false, plans: false, ai: false, payments: false, care: false, ...over });
 const careSection = (lines: string[]) => {
-  const start = lines.indexOf("■ 顧客關懷");
+  const start = lines.indexOf("■ 今日顧客關懷成果");
   const end = lines.indexOf("", start);
   return lines.slice(start, end < 0 ? undefined : end);
 };
@@ -101,7 +101,7 @@ describe("日報顧客關懷", () => {
   it("shows the pending count by reason, the held-back notices, the plans and one guide", () => {
     const lines = careSection(formatStoreManagerReport(report, view({ care: true, plans: true, ai: true })));
     expect(lines).toEqual([
-      "■ 顧客關懷",
+      "■ 今日顧客關懷成果",
       "待關懷 5 位｜好久不見 3、取消後未再預約 2",
       "另 1 位近 7 天已收到自動通知，暫不列入（已發送不等於已完成關懷）",
       "→ 至「顧客經營」查看名單，聯繫後按「關懷」記錄結果",
@@ -123,11 +123,11 @@ describe("日報顧客關懷", () => {
   });
 
   it("nothing about care for someone who cannot see the store's customers; unavailable data is said, never shown as zero", () => {
-    expect(formatStoreManagerReport({ ...report, expiringPlans: { count: 0 } }, view({ bookings: true })).some((l) => l.startsWith("■ 顧客關懷"))).toBe(false);
+    expect(formatStoreManagerReport({ ...report, expiringPlans: { count: 0 } }, view({ bookings: true })).some((l) => l.startsWith("■ 今日顧客關懷成果"))).toBe(false);
     expect(careSection(formatStoreManagerReport({ ...report, carePending: null, guides: [], expiringPlans: { count: 0 } }, view({ care: true }))))
-      .toEqual(["■ 顧客關懷", "待關懷名單暫時無法取得"]);
+      .toEqual(["■ 今日顧客關懷成果", "待關懷名單暫時無法取得"]);
     expect(formatStoreManagerReport({ ...report, carePending: { pending: 0, notified: 0, reasons: [] }, guides: [], expiringPlans: { count: 0 } }, view({ care: true, bookings: true }))
-      .some((l) => l.startsWith("■ 顧客關懷"))).toBe(false);
+      .some((l) => l.startsWith("■ 今日顧客關懷成果"))).toBe(false);
   });
 
   it("the LINE message links to 顧客經營 and 提醒管理 only for the lines that need them", () => {
@@ -162,10 +162,10 @@ describe("日報 AI 關懷（E6-AI）", () => {
   const auto = { ...report, carePending: { pending: 0, notified: 0, reasons: [] }, guides: [], expiringPlans: { count: 0 } };
   it("one line with yesterday's sends and the current status; a next step only when something needs the manager", () => {
     expect(careSection(formatStoreManagerReport({ ...auto, careAuto: { sentYesterday: 4, replied: 2, booked: 1, needsYou: 1 } }, view({ care: true }))))
-      .toEqual(["■ 顧客關懷", "AI 關懷｜今日關懷成果：送出 4 位・近 14 天回覆 2・預約 1・需處理 1", "→ 至「顧客經營」查看標示「需要你處理」的顧客"]);
+      .toEqual(["■ 今日顧客關懷成果", "AI 關懷｜今日關懷成果：送出 4 位・近 14 天回覆 2・預約 1・需處理 1", "→ 至「顧客經營」查看標示「需要你處理」的顧客"]);
     expect(careSection(formatStoreManagerReport({ ...auto, careAuto: { sentYesterday: 0, replied: 0, booked: 0, needsYou: 0 } }, view({ care: true }))))
-      .toEqual(["■ 顧客關懷", "AI 關懷｜今日關懷成果：送出 0 位・近 14 天回覆 0・預約 0・需處理 0"]);
-    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: null }, view({ care: true })))).toEqual(["■ 顧客關懷", "AI 關懷資料暫時無法取得"]);
+      .toEqual(["■ 今日顧客關懷成果", "AI 關懷｜今日關懷成果：送出 0 位・近 14 天回覆 0・預約 0・需處理 0"]);
+    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: null }, view({ care: true })))).toEqual(["■ 今日顧客關懷成果", "AI 關懷資料暫時無法取得"]);
     // 未開啟、近 14 天也沒送出：不出現。
     expect(formatStoreManagerReport(auto, view({ care: true, bookings: true })).some((l) => l.startsWith("AI 關懷"))).toBe(false);
   });

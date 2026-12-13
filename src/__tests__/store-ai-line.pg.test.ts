@@ -1274,10 +1274,12 @@ it.skipIf(!enabled)("C: an unrelated image never becomes a request for the store
 it.skipIf(!enabled)("E: the store manager report counts exactly what the records say", async () => {
   const { buildStoreManagerReport, storeManagerReportEnabled, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
   const { computeDaySlots } = await import("@/server/services/day-slot-availability");
-  const { addTaiwanDuration, dayRange } = await import("@/lib/date-utils");
+  const { addTaiwanDuration, dayRange, parseTaipeiDateTime } = await import("@/lib/date-utils");
   await seed();
-  const now = new Date();
-  const today = toLocalDateStr(now), yesterday = addTaiwanDuration(today, -1, "DAY");
+  // The report is sent at 22:00 about the day so far: `yesterday` is the reported day (今日營運), `today` the next day
+  // (明日營運及預約); the names follow the report's fields.
+  const yesterday = toLocalDateStr(), today = addTaiwanDuration(yesterday, 1, "DAY");
+  const now = parseTaipeiDateTime(yesterday, "22:00")!;
   const noon = (d: string) => new Date(dayRange(d).start.getTime() + 12 * 3_600_000);
   // Revenue follows the 營運報表: the transaction's business date (not when it was keyed in) plus cashbook revenue.
   const tx = (amount: number, at: Date, extra: Record<string, unknown> = {}) => prisma.transaction.create({ data: { storeId: STORE, revenueStaffId: "staff-1",
@@ -1409,17 +1411,19 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
   const closedDay = await buildStoreManagerReport(STORE, now);
   expect(closedDay.today.closed).toBe(true);
   expect(closedDay.requests.closedYesterday).toEqual({ handled: 1, dismissed: 1 });
-  expect(formatStoreManagerReport(closedDay).join("\n")).toContain("今日公休\n仍有預約 3 筆（6 人）\n→ 確認是否照常服務，或聯繫顧客改期");
+  expect(formatStoreManagerReport(closedDay).join("\n")).toContain("明日公休\n仍有預約 3 筆（6 人）\n→ 確認是否照常服務，或聯繫顧客改期");
 
-  // Yesterday: a dated day off is 公休; the weekly day off only when that rule has not been changed since.
-  // The seeded weekly hours were written just now (after yesterday): they cannot say what yesterday was.
-  expect(report.yesterday.day).toBe("unknown");
+  // The reported day: a dated day off is 公休; the weekly day off only when that rule was not changed after the day.
+  // The seeded weekly hours were written during the reported day (the 22:00 report is about the day so far): they apply.
+  expect(report.yesterday.day).toBe("open");
   const dow = parseTaiwanDateToDbDate(yesterday).getUTCDay();
   const backdate = () => prisma.$executeRaw`UPDATE public."BusinessHours" SET "updatedAt" = ${new Date(dayRange(yesterday).start.getTime() - 86_400_000)} WHERE "storeId" = ${STORE}`;
   await backdate();
   expect((await buildStoreManagerReport(STORE, now)).yesterday.day).toBe("open");
+  // Changed after the reported day (a stored report rebuilt later): that day's rule is not known.
+  await prisma.$executeRaw`UPDATE public."BusinessHours" SET "updatedAt" = ${new Date(dayRange(yesterday).end.getTime() + 60_000)} WHERE "storeId" = ${STORE}`;
+  expect((await buildStoreManagerReport(STORE, now)).yesterday.day).toBe("unknown");
   await prisma.businessHours.updateMany({ where: { storeId: STORE, dayOfWeek: dow }, data: { isOpen: false } });
-  expect((await buildStoreManagerReport(STORE, now)).yesterday.day).toBe("unknown"); // edited today: yesterday's rule is not known
   await backdate();
   expect((await buildStoreManagerReport(STORE, now)).yesterday.day).toBe("closed");
   await prisma.specialBusinessDay.create({ data: { storeId: STORE, date: parseTaiwanDateToDbDate(yesterday), type: "closed", reason: "臨時公休" } });
@@ -1436,24 +1440,25 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
 // E: a store closed yesterday with no activity says so instead of NT$0, and an unreadable part is never zero.
 it.skipIf(!enabled)("E: a quiet day off reads 公休日・未營業; a failed read is unavailable, not zero", async () => {
   const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
-  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const { parseTaipeiDateTime } = await import("@/lib/date-utils");
   await seed();
-  const today = toLocalDateStr(), yesterday = addTaiwanDuration(today, -1, "DAY");
+  // A store closed today (the reported day at 22:00) with no activity.
+  const yesterday = toLocalDateStr(), at22 = parseTaipeiDateTime(yesterday, "22:00")!;
   await prisma.specialBusinessDay.create({ data: { storeId: STORE, date: parseTaiwanDateToDbDate(yesterday), type: "closed", reason: "公休" } });
-  const lines = formatStoreManagerReport(await buildStoreManagerReport(STORE));
-  expect(lines.slice(lines.findIndex((l) => l.startsWith("■ 昨日營運")) + 1)[0]).toBe("公休日・未營業");
+  const lines = formatStoreManagerReport(await buildStoreManagerReport(STORE, at22));
+  expect(lines.slice(lines.findIndex((l) => l.startsWith("■ 今日營運")) + 1)[0]).toBe("公休日・未營業");
   // One unreadable part (here the AI log) is shown as unavailable; the rest of the report is still built and sent.
   const failing = new Proxy(prisma, { get: (target, key) => key === "$queryRaw"
     ? (strings: TemplateStringsArray, ...values: unknown[]) => (strings.join("?").includes("StoreAiTrialLog") ? Promise.reject(new Error("down")) : (target.$queryRaw as never as (...a: unknown[]) => unknown).call(target, strings, ...values))
     : Reflect.get(target, key) });
-  const degraded = await buildStoreManagerReport(STORE, new Date(), failing as typeof prisma);
+  const degraded = await buildStoreManagerReport(STORE, at22, failing as typeof prisma);
   expect(degraded.ai).toBeNull();
   expect(degraded.yesterday.revenue).toBe(0);
   expect(formatStoreManagerReport(degraded).join("\n")).toContain("AI 工作紀錄暫時無法取得");
 });
 
 // E: each recipient of the daily report sees only what their own role and existing permissions allow.
-it.skipIf(!enabled)("E: the daily report is its own opt-in notification, following the permissions of whoever turned it on", async () => {
+it.skipIf(!enabled)("E: the daily report needs no switch: every bound, active recipient linked to a back-office account gets it, under that account's permissions", async () => {
   const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   const { notifyStoreManagerOnLine } = await import("@/server/services/store-manager-line-notifications");
   await seed();
@@ -1470,24 +1475,32 @@ it.skipIf(!enabled)("E: the daily report is its own opt-in notification, followi
     await recipient("r-owner", "U-owner", "staff-1");
     await recipient("r-mgr", "U-mgr", "staff-mgr");
     await recipient("r-plain", "U-plain", "staff-plain");
-    await recipient("r-no-grant", "U-no-grant", null); // switched on before the authoriser rule: nobody's permissions, no report
+    await recipient("r-no-grant", "U-no-grant", null); // no linked back-office account: whose permissions is unknown, no report
     await recipient("r-other-store", "U-x", "staff-elsewhere");
-    await recipient("r-owner-off", "U-owner-2", "staff-1", { digest: true }); // the report is off by default
+    await recipient("r-owner-off", "U-owner-2", "staff-1", { managerReport: false, digest: true }); // the former switch no longer decides
+    // Created from the store account (no authoriser): that account's permissions; its digest is off.
+    await prisma.storeLineNotificationRecipient.create({ data: { id: "r-legacy", storeId: STORE, displayName: "r-legacy", roleLabel: "店長",
+      lineUserId: "U-legacy", legacyStaffId: "staff-1", isActive: true, preferences: { digest: false } } as never });
+    // Paused, or not bound to LINE: nothing.
+    await prisma.storeLineNotificationRecipient.create({ data: { id: "r-paused", storeId: STORE, displayName: "r-paused", roleLabel: "店長",
+      lineUserId: "U-paused", staffId: "staff-1", isActive: false, preferences: on } as never });
+    await prisma.storeLineNotificationRecipient.create({ data: { id: "r-unbound", storeId: STORE, displayName: "r-unbound", roleLabel: "店長",
+      lineUserId: null, staffId: "staff-1", isActive: true, preferences: on } as never });
     await prisma.transaction.create({ data: { storeId: STORE, revenueStaffId: "staff-1", customerId: "cust-a", transactionType: "PACKAGE_PURCHASE", amount: 5990,
       createdAt: new Date(Date.now() - 24 * 3_600_000) } as never });
 
     const report = await buildStoreManagerReport(STORE);
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-1", storeId: STORE, storeSlug: STORE, report });
     const logs = await prisma.managerNotificationLog.findMany({ where: { eventKey: "report-1" }, select: { recipientId: true, renderedBody: true } });
-    expect(logs.map((l) => l.recipientId).sort()).toEqual(["r-mgr", "r-owner"]);
+    expect(logs.map((l) => l.recipientId).sort()).toEqual(["r-legacy", "r-mgr", "r-owner", "r-owner-off"]);
     const owner = logs.find((l) => l.recipientId === "r-owner")!.renderedBody;
     expect(owner).toMatch(/^📊 AI 數位店長日報/);
     expect(owner).toMatch(/營收 NT\$/);
     // Nothing happened yet in AI work on this seeded store: no empty AI section (減法).
-    expect(owner).not.toContain("■ AI 工作成果");
+    expect(owner).not.toContain("■ AI 今日工作成果");
     const manager = logs.find((l) => l.recipientId === "r-mgr")!.renderedBody;
     expect(manager).toContain("■ 今日營運");
-    expect(manager).not.toMatch(/營收|■ 顧客關懷|■ AI 工作成果|🔒|權限/);
+    expect(manager).not.toMatch(/營收|■ 今日顧客關懷成果|■ AI 今日工作成果|🔒|權限/);
 
     // The to-do digest never carries the report, for anyone.
     await notifyStoreManagerOnLine({ type: "DAILY_ACTION_DIGEST", eventKey: "digest-1", storeId: STORE, storeSlug: STORE,
@@ -1496,18 +1509,19 @@ it.skipIf(!enabled)("E: the daily report is its own opt-in notification, followi
     expect(digests.length).toBe(6);
     for (const d of digests) expect(d.renderedBody).not.toMatch(/AI 數位店長|營收|NT\$|待到店預約/);
 
-    // One notification a day: the report carries the to-dos to recipients who also get the digest; the digest then
-    // skips exactly them and still reaches everyone else.
+    // One notification a day: the report carries the to-dos to every recipient it reaches; the next digest then
+    // skips exactly them and still reaches everyone else under their own digest preference.
     const merged = await buildStoreManagerReport(STORE, undefined, undefined, { pendingPayment: 1, incompleteService: 0, waitingSupport: 0, waitingSupportNames: [] });
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-2", storeId: STORE, storeSlug: STORE, report: merged });
     const reports2 = await prisma.managerNotificationLog.findMany({ where: { eventKey: "report-2" }, select: { recipientId: true, renderedBody: true } });
-    expect(reports2.map((l) => l.recipientId).sort()).toEqual(["r-mgr", "r-owner"]);
+    expect(reports2.map((l) => l.recipientId).sort()).toEqual(["r-legacy", "r-mgr", "r-owner", "r-owner-off"]);
     // The owner (transaction.read) sees who the pending payment is from; the manager has transaction.read too.
-    for (const l of reports2) expect(l.renderedBody).toMatch(/■ 優先待辦\n(.+\n)*・(王小明｜待確認付款 NT\$|待確認付款 1 筆)/);
+    for (const l of reports2) expect(l.renderedBody).toMatch(/■ 尚未完成・需店長處理\n(.+\n)*・(王小明｜待確認付款 NT\$|待確認付款 1 筆)/);
     await notifyStoreManagerOnLine({ type: "DAILY_ACTION_DIGEST", eventKey: "digest-2", storeId: STORE, storeSlug: STORE,
       pendingPaymentCount: 1, incompleteServiceCount: 0, waitingSupportCount: 0, mergedReportEventKey: "report-2" });
     const digests2 = await prisma.managerNotificationLog.findMany({ where: { eventKey: "digest-2" }, select: { recipientId: true } });
-    expect(digests2.map((l) => l.recipientId).sort()).toEqual(["r-no-grant", "r-other-store", "r-owner-off", "r-plain"]);
+    // The report reached them, so no digest; those without a report keep their digest preference (r-legacy's is off).
+    expect(digests2.map((l) => l.recipientId).sort()).toEqual(["r-no-grant", "r-other-store", "r-plain"]);
 
     // A failed report retried after the recipient lost permissions is re-rendered: nothing visible, nothing sent (Codex P1).
     await prisma.managerNotificationLog.updateMany({ where: { recipientId: "r-owner", eventKey: "report-1" }, data: { status: "FAILED" } });
@@ -2149,16 +2163,20 @@ it.skipIf(!enabled)("ownership: buttons ride only on notices of a store whose AI
   expect(await ownershipButtonsFor(STORE, CUSTOMER)).toBeUndefined();
 });
 
-// E: the 09:00 job end to end with a mocked LINE API: one notification per recipient, never sent twice, a failed send
-// retried once with LINE's retry key, and the digest still reaching recipients the report did not carry it to.
+// E: the 22:00 report and the next 09:00 digest end to end with a mocked LINE API: one notification per recipient a day,
+// never sent twice, a failed send retried once with LINE's retry key, and the digest reaching whoever the report did not.
 it.skipIf(!enabled)("E: the daily job sends one report a day, retries a failed send once and never sends it twice", async () => {
-  const { runDailyActionDigest } = await import("@/server/services/daily-action-digest");
+  const { runDailyActionDigest, runStoreManagerReports } = await import("@/server/services/daily-action-digest");
+  const { addTaiwanDuration, parseTaipeiDateTime } = await import("@/lib/date-utils");
   await seed();
-  const today = toLocalDateStr();
+  const today = toLocalDateStr(), tomorrow = addTaiwanDuration(today, 1, "DAY");
+  const evening = parseTaipeiDateTime(today, "22:00")!, morning = parseTaipeiDateTime(tomorrow, "09:00")!;
   await prisma.transaction.create({ data: { storeId: STORE, revenueStaffId: "staff-1", customerId: "cust-a", transactionType: "PACKAGE_PURCHASE", amount: 5591,
-    paymentMethod: "TRANSFER", paymentStatus: "PENDING", createdAt: new Date(Date.now() - 30 * 3_600_000) } as never });
+    paymentMethod: "TRANSFER", paymentStatus: "PENDING", createdAt: new Date(evening.getTime() - 30 * 3_600_000) } as never });
   await prisma.storeLineNotificationRecipient.createMany({ data: [
-    { id: "r-owner", storeId: STORE, displayName: "店長", roleLabel: "店長", lineUserId: "U-owner", staffId: "staff-1", isActive: true, preferences: { managerReport: true, digest: true } },
+    // No switch: the owner's former switch was never turned on; the linked account alone decides.
+    { id: "r-owner", storeId: STORE, displayName: "店長", roleLabel: "店長", lineUserId: "U-owner", staffId: "staff-1", isActive: true, preferences: { digest: true } },
+    // Not linked to a back-office account: no report, its digest preference holds.
     { id: "r-digest", storeId: STORE, displayName: "櫃台", roleLabel: "店員", lineUserId: "U-desk", isActive: true, preferences: { digest: true } },
   ] as never });
   let failOwner = 1;
@@ -2171,7 +2189,7 @@ it.skipIf(!enabled)("E: the daily job sends one report a day, retries a failed s
     return Response.json({});
   });
   try {
-    const first = await runDailyActionDigest();
+    const first = await runStoreManagerReports(evening);
     expect(first.failed).toBe(0);
     const toOwner = pushes.filter((p) => p.to === "U-owner");
     // The first push failed and was retried once with the same LINE retry key (no duplicate on LINE's side).
@@ -2181,15 +2199,31 @@ it.skipIf(!enabled)("E: the daily job sends one report a day, retries a failed s
     expect(toOwner[1].body).toContain("AI 數位店長日報");
     expect(toOwner[1].body).toContain("王小明｜待確認付款 NT$5,591（轉帳）（超過 24 小時）");
     expect(toOwner[1].body).toContain("核對入帳款項後確認收款");
-    // The owner got one notification (the report carried the to-dos); the digest-only recipient got the digest.
+    expect(pushes.filter((p) => p.to === "U-desk")).toHaveLength(0);
+    // A second 22:00 run on the same day sends nothing again.
+    pushes.length = 0;
+    await runStoreManagerReports(evening);
+    expect(pushes).toHaveLength(0);
+
+    // The log is stamped by the database clock; the real job writes it at 22:00 (this test may run earlier in the day).
+    await prisma.managerNotificationLog.updateMany({ where: { storeId: STORE }, data: { createdAt: evening } });
+    // 09:00 the next morning: the owner's report reached them, so no digest; the unlinked recipient gets theirs.
+    await runDailyActionDigest(morning);
+    expect(pushes.map((p) => p.to)).toEqual(["U-desk"]);
     const logs = await prisma.managerNotificationLog.findMany({ where: { storeId: STORE }, select: { recipientId: true, type: true, status: true } });
     expect(logs.filter((l) => l.recipientId === "r-owner")).toEqual([{ recipientId: "r-owner", type: "STORE_MANAGER_REPORT", status: "SENT" }]);
     expect(logs.filter((l) => l.recipientId === "r-digest")).toEqual([{ recipientId: "r-digest", type: "DAILY_ACTION_DIGEST", status: "SENT" }]);
-    // A second run on the same day sends nothing again.
     pushes.length = 0;
-    await runDailyActionDigest();
+    await runDailyActionDigest(morning);
     expect(pushes).toHaveLength(0);
-    expect(await prisma.managerNotificationLog.count({ where: { storeId: STORE, eventKey: { endsWith: today } } })).toBe(2);
+
+    // A report that failed for good the night before leaves the digest in place (the fallback) the morning after.
+    await prisma.managerNotificationLog.updateMany({ where: { recipientId: "r-owner" }, data: { status: "FAILED" } });
+    const after = parseTaipeiDateTime(addTaiwanDuration(tomorrow, 1, "DAY"), "09:00")!;
+    await prisma.managerNotificationLog.updateMany({ where: { recipientId: "r-owner" }, data: { eventKey: `store-manager-report:${STORE}:${tomorrow}` } });
+    pushes.length = 0;
+    await runDailyActionDigest(after);
+    expect(pushes.map((p) => p.to).sort()).toEqual(["U-desk", "U-owner"]);
   } finally {
     push.mockRestore();
   }
@@ -2510,7 +2544,8 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
 
   const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   await prisma.storeAiTrialLog.updateMany({ data: { createdAt: new Date(Date.now() - 60_000) } });
-  const tomorrow = new Date(Date.now() + 86_400_000);
+  // The 22:00 report about today (the turns above).
+  const tomorrow = (await import("@/lib/date-utils")).parseTaipeiDateTime(toLocalDateStr(), "22:00")!;
   expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge).toEqual({ reasoning: 0, toolErrors: 0,
     gaps: [{ kind: "knowledge", topic: "課卡延期", customers: 2 }] });
   // The store fills it in: the gap is now covered by its own data (nothing to fill; the AI did not use it).

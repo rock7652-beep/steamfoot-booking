@@ -680,7 +680,9 @@ it.skipIf(!enabled)("P2-2: a confirmation after the consequence changed needs a 
 // P3-2: the course store's AI 數位店長日報 reads its numbers from the course home's own SQL on the real schema.
 it.skipIf(!enabled)("the course report counts yesterday's attendance, today's classes and expiring cards from course data", async () => {
   await seed();
+  // The report sent at 22:00 the evening before: `yesterday` is the reported day, `today` the next day (the report's fields).
   const today = toLocalDateStr(), yesterday = addTaiwanDuration(today, -1, "DAY");
+  const reportAt = (await import("@/lib/date-utils")).parseTaipeiDateTime(yesterday, "22:00")!;
   const past = await courseSession(STORE, { name: "昨日瑜伽", time: "10:00", date: yesterday });
   await book(past, "mem-a", "card-a");
   await book(past, "mem-b", "card-b");
@@ -692,7 +694,7 @@ it.skipIf(!enabled)("the course report counts yesterday's attendance, today's cl
   // card-b (remaining 12) expires within 14 days; card-a (60 days) does not.
   await coursePrisma.coursePointCard.update({ where: { id: "card-b" }, data: { expiresAt: at(addTaiwanDuration(today, 5, "DAY"), "23:59") } });
   const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
-  const report = await buildStoreManagerReport(STORE, new Date());
+  const report = await buildStoreManagerReport(STORE, reportAt);
   expect(report).toMatchObject({ module: "course", yesterday: { revenue: 0, visits: 1 }, today: { sessions: 1, bookings: 1 },
     expiringPlans: { count: 1, days: 14 } });
   const lines = formatStoreManagerReport(report, { revenue: true, bookings: true, plans: true, ai: true, payments: true });

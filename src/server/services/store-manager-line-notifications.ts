@@ -344,8 +344,9 @@ export function buildStoreManagerNotificationMessage(
     case "STORE_MANAGER_REPORT": {
       // Nothing visible to this recipient: nothing is sent. 查看待辦 opens the existing reminder center (customer requests).
       if (!reportLines.length) return [];
-      // One 查看待辦 button, only when 優先待辦 lists something (the reminder center holds requests, payments and 真人客服).
-      const todoAt = reportLines.findIndex((line) => line.startsWith("■ 優先待辦"));
+      // One 查看待辦 button, only when 尚未完成・需店長處理 lists something (the reminder center holds requests, payments and
+      // 真人客服). The heading is REPORT_SECTIONS.todo (the report module is loaded lazily here).
+      const todoAt = reportLines.findIndex((line) => line.startsWith("■ 尚未完成・需店長處理"));
       const todoEnd = todoAt < 0 ? -1 : reportLines.findIndex((line, i) => i > todoAt && line.startsWith("■ "));
       const hasTodo = todoAt >= 0 && reportLines.slice(todoAt + 1, todoEnd < 0 ? undefined : todoEnd)
         .some((line) => line.startsWith("・") || line.startsWith("其餘 ") || line.startsWith("顧客需求暫時無法取得"));
@@ -394,24 +395,25 @@ export async function notifyStoreManagerOnLine(
     // 我來回覆／交還 AI on notices about one LINE customer (no new notice): the buttons open or close that customer's
     // human support case, the only record of who owns the conversation (ai-conversation-ownership.ts).
     postbacks: await ownershipPostbacks(event),
-    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { id: string; staffId: string | null; legacyStaffId: string | null; lineUserId: string; preferences: { digest?: boolean } }) => {
+    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { id: string; staffId: string | null; legacyStaffId: string | null }) => {
       const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
-      // A recipient without a confirmed back-office account, or whose permissions cannot be read, gets nothing.
-      const view = await recipientReportView(event.storeId, recipient).catch(() => null);
+      // The back-office account the recipient is linked to: who authorised the report before it became automatic, else
+      // the store account the recipient was created from. Without one, or when its permissions cannot be read, nothing.
+      const view = await recipientReportView(event.storeId, { staffId: recipient.staffId ?? recipient.legacyStaffId }).catch(() => null);
       // E3: a feature guide this recipient received in the last 7 days is not repeated (read from the sent reports).
       const recentGuides = view && event.report.guides?.length
         ? await import("./daily-report-merge").then((m) => m.recentReportGuides(event.storeId, recipient.id, event.eventKey))
           // Unknown history: no guide rather than a possible repeat.
           .catch(() => new Set(REPORT_GUIDE_KINDS)) : undefined;
-      // The day's to-dos join the report only for a recipient who also receives the to-do digest (no wider than before).
+      // The report carries the day's to-dos (it replaces the next morning's digest), within the account's permissions.
       return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view,
-        { withTodo: recipient.preferences.digest === true, recentGuides }) : []);
+        { withTodo: true, recentGuides }) : []);
     } } : {}),
     ...(event.type === "DAILY_ACTION_DIGEST" && event.mergedReportEventKey ? { messagesFor: async (recipient: { id: string }) => {
-      // One notification a day: a recipient whose report last night already carried these to-dos gets no separate digest.
-      // Anything else (no report, a failed report, a report without the to-dos) keeps the digest, so nothing is lost.
-      const { reportCarriedTodo } = await import("./daily-report-merge");
-      return (await reportCarriedTodo(event.storeId, recipient.id, event.mergedReportEventKey!, undefined,
+      // One notification a day: a recipient whose report reached them last night gets no separate digest. No report or a
+      // failed one keeps the digest under the recipient's existing digest preference (the fallback).
+      const { reportDelivered } = await import("./daily-report-merge");
+      return (await reportDelivered(event.storeId, recipient.id, event.mergedReportEventKey!, undefined,
         event.mergedReportSentFrom ? new Date(event.mergedReportSentFrom) : undefined)) ? [] : null;
     } } : {}),
   });
