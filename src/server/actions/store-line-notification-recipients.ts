@@ -68,15 +68,18 @@ export async function listStoreLineNotificationRecipients() {
     },
   });
   // Binding codes and LINE ids never leave the server.
+  const { recipientReportIdentityValue } = await import("@/server/services/manager-report-identity");
   return Promise.all(rows.map(async ({ staffId, lineUserId, ...row }) => ({ ...row,
     // AI 數位店長日報 is automatic: shown is whose permissions it follows (none: the recipient gets no report).
-    ...(await reportGrantSummary(storeId, lineUserId ? staffId ?? row.legacyStaffId : null)) })));
+    ...(await reportGrantSummary(storeId, lineUserId
+      ? await recipientReportIdentityValue(storeId, { staffId, legacyStaffId: row.legacyStaffId, lineUserId }).catch(() => null)
+      : null)) })));
 }
 
 export type ReportGrantSummary = { reportGrantedBy: string | null; reportIncludesRevenue: boolean };
 
-/** AI 數位店長日報 follows the recipient's linked back-office account (who authorised it before it became automatic, else
- * the store account the recipient came from): whose permissions, and whether that includes revenue. */
+/** AI 數位店長日報 follows the recipient's linked back-office account (recipientReportIdentityValue): whose permissions,
+ * and whether that includes revenue. */
 async function reportGrantSummary(storeId: string, staffId: string | null): Promise<ReportGrantSummary> {
   if (!staffId) return { reportGrantedBy: null, reportIncludesRevenue: false };
   const [{ resolveReportIdentity }, { staffReportView }] = await Promise.all([

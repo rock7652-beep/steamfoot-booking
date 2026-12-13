@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // AI 數位管家 × AI 數位店長 工作閉環: closing outcomes, 建議結案 evidence, one daily notification, the shared LINE card.
-const h = vi.hoisted(() => ({ deliver: vi.fn(), findUnique: vi.fn() }));
-vi.mock("@/lib/db", () => ({ prisma: { managerNotificationLog: { findUnique: h.findUnique } } }));
+const h = vi.hoisted(() => ({ deliver: vi.fn(), findUnique: vi.fn(), staffFindMany: vi.fn() }));
+vi.mock("@/lib/db", () => ({ prisma: { managerNotificationLog: { findUnique: h.findUnique }, staff: { findMany: h.staffFindMany } } }));
 vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.com" }));
 vi.mock("@/server/services/manager-notification-delivery", () => ({ deliverManagerNotification: h.deliver }));
 
@@ -134,7 +134,8 @@ describe("one daily notification", () => {
     const report = { yesterday: { date: "2026-12-02", revenue: 0, visits: 1 }, today: { date: "2026-12-03", bookings: 0, people: 0, openSlots: 0, nextOpenSlots: [] },
       requests: { open: 0, stale: 0 }, expiringPlans: { count: 0, earliest: null }, ai: { turns: 0, answered: 0, undelivered: 0, images: 0, completed: {} }, attention: [],
       todo: { pendingPayment: 2, incompleteService: 0, waitingSupport: 0, waitingSupportNames: [] } };
-    vi.doMock("@/server/services/manager-report-identity", () => ({ resolveReportIdentity: async () => ({ staffId: "st1", role: "MANAGER", check: async () => true }) }));
+    const { recipientReportIdentityValue } = await vi.importActual<typeof import("@/server/services/manager-report-identity")>("@/server/services/manager-report-identity");
+    vi.doMock("@/server/services/manager-report-identity", () => ({ recipientReportIdentityValue, resolveReportIdentity: async (_s: string, value: string | null) => value ? ({ staffId: "st1", role: "MANAGER", check: async () => true }) : null }));
     vi.doMock("@/lib/feature-gate", () => ({ hasStoreFeature: async () => true }));
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "k", storeId: "s", storeSlug: "s", report });
     const messagesFor = h.deliver.mock.calls[0][0].messagesFor;
@@ -143,6 +144,11 @@ describe("one daily notification", () => {
     expect(linked).toContain("查看待辦：https://www.steamfoot.com/s/s/admin/dashboard?notices=open");
     // The store account the recipient was created from stands in when nobody authorised the report.
     expect((await messagesFor({ id: "r2", staffId: null, legacyStaffId: "st1" }))[0].text).toContain("・待確認付款 2 筆");
+    // Neither stored: the one active staff member signing in with the recipient's LINE account, else no report.
+    h.staffFindMany.mockResolvedValueOnce([{ id: "st1" }]);
+    expect((await messagesFor({ id: "r3", lineUserId: "U3", staffId: null, legacyStaffId: null }))[0].text).toContain("・待確認付款 2 筆");
+    h.staffFindMany.mockResolvedValueOnce([]);
+    expect(await messagesFor({ id: "r4", lineUserId: "U4", staffId: null, legacyStaffId: null })).toEqual([]);
   });
 });
 

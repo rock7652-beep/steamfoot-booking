@@ -395,11 +395,13 @@ export async function notifyStoreManagerOnLine(
     // 我來回覆／交還 AI on notices about one LINE customer (no new notice): the buttons open or close that customer's
     // human support case, the only record of who owns the conversation (ai-conversation-ownership.ts).
     postbacks: await ownershipPostbacks(event),
-    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { id: string; staffId: string | null; legacyStaffId: string | null }) => {
-      const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
-      // The back-office account the recipient is linked to: who authorised the report before it became automatic, else
-      // the store account the recipient was created from. Without one, or when its permissions cannot be read, nothing.
-      const view = await recipientReportView(event.storeId, { staffId: recipient.staffId ?? recipient.legacyStaffId }).catch(() => null);
+    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { id: string; lineUserId: string; staffId: string | null; legacyStaffId: string | null }) => {
+      const [{ recipientReportView, formatStoreManagerReport }, { recipientReportIdentityValue }] = await Promise.all([
+        import("./store-manager-report"), import("./manager-report-identity")]);
+      // The back-office account the recipient is linked to (recipientReportIdentityValue). Without one, or when its
+      // permissions cannot be read, nothing.
+      const view = await recipientReportIdentityValue(event.storeId, recipient)
+        .then((staffId) => recipientReportView(event.storeId, { staffId })).catch(() => null);
       // E3: a feature guide this recipient received in the last 7 days is not repeated (read from the sent reports).
       const recentGuides = view && event.report.guides?.length
         ? await import("./daily-report-merge").then((m) => m.recentReportGuides(event.storeId, recipient.id, event.eventKey))

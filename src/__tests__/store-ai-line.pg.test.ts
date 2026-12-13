@@ -1481,6 +1481,9 @@ it.skipIf(!enabled)("E: the daily report needs no switch: every bound, active re
     // Created from the store account (no authoriser): that account's permissions; its digest is off.
     await prisma.storeLineNotificationRecipient.create({ data: { id: "r-legacy", storeId: STORE, displayName: "r-legacy", roleLabel: "店長",
       lineUserId: "U-legacy", legacyStaffId: "staff-1", isActive: true, preferences: { digest: false } } as never });
+    // Added in reminder settings (no stored link) and bound with the same LINE account 副店長 signs in with: their account.
+    await prisma.account.create({ data: { userId: "mgr-u", type: "oauth", provider: "line", providerAccountId: "U-mgr-login" } });
+    await recipient("r-line", "U-mgr-login", null, { digest: true });
     // Paused, or not bound to LINE: nothing.
     await prisma.storeLineNotificationRecipient.create({ data: { id: "r-paused", storeId: STORE, displayName: "r-paused", roleLabel: "店長",
       lineUserId: "U-paused", staffId: "staff-1", isActive: false, preferences: on } as never });
@@ -1492,7 +1495,7 @@ it.skipIf(!enabled)("E: the daily report needs no switch: every bound, active re
     const report = await buildStoreManagerReport(STORE);
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-1", storeId: STORE, storeSlug: STORE, report });
     const logs = await prisma.managerNotificationLog.findMany({ where: { eventKey: "report-1" }, select: { recipientId: true, renderedBody: true } });
-    expect(logs.map((l) => l.recipientId).sort()).toEqual(["r-legacy", "r-mgr", "r-owner", "r-owner-off"]);
+    expect(logs.map((l) => l.recipientId).sort()).toEqual(["r-legacy", "r-line", "r-mgr", "r-owner", "r-owner-off"]);
     const owner = logs.find((l) => l.recipientId === "r-owner")!.renderedBody;
     expect(owner).toMatch(/^📊 AI 數位店長日報/);
     expect(owner).toMatch(/營收 NT\$/);
@@ -1506,7 +1509,7 @@ it.skipIf(!enabled)("E: the daily report needs no switch: every bound, active re
     await notifyStoreManagerOnLine({ type: "DAILY_ACTION_DIGEST", eventKey: "digest-1", storeId: STORE, storeSlug: STORE,
       pendingPaymentCount: 1, incompleteServiceCount: 0, waitingSupportCount: 0 });
     const digests = await prisma.managerNotificationLog.findMany({ where: { eventKey: "digest-1" }, select: { renderedBody: true } });
-    expect(digests.length).toBe(6);
+    expect(digests.length).toBe(7);
     for (const d of digests) expect(d.renderedBody).not.toMatch(/AI 數位店長|營收|NT\$|待到店預約/);
 
     // One notification a day: the report carries the to-dos to every recipient it reaches; the next digest then
@@ -1514,7 +1517,7 @@ it.skipIf(!enabled)("E: the daily report needs no switch: every bound, active re
     const merged = await buildStoreManagerReport(STORE, undefined, undefined, { pendingPayment: 1, incompleteService: 0, waitingSupport: 0, waitingSupportNames: [] });
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-2", storeId: STORE, storeSlug: STORE, report: merged });
     const reports2 = await prisma.managerNotificationLog.findMany({ where: { eventKey: "report-2" }, select: { recipientId: true, renderedBody: true } });
-    expect(reports2.map((l) => l.recipientId).sort()).toEqual(["r-legacy", "r-mgr", "r-owner", "r-owner-off"]);
+    expect(reports2.map((l) => l.recipientId).sort()).toEqual(["r-legacy", "r-line", "r-mgr", "r-owner", "r-owner-off"]);
     // The owner (transaction.read) sees who the pending payment is from; the manager has transaction.read too.
     for (const l of reports2) expect(l.renderedBody).toMatch(/■ 尚未完成・需店長處理\n(.+\n)*・(王小明｜待確認付款 NT\$|待確認付款 1 筆)/);
     await notifyStoreManagerOnLine({ type: "DAILY_ACTION_DIGEST", eventKey: "digest-2", storeId: STORE, storeSlug: STORE,
@@ -1558,8 +1561,9 @@ it.skipIf(!enabled)("E: an HQ administrator without a staff record who turned it
   }
 });
 
-// The authoriser is only ever the person who turned the report on: LINE binding and LINE login never set it.
-it.skipIf(!enabled)("E: LINE binding stays the existing flow and never sets the report authoriser", async () => {
+// LINE binding stays the existing flow and writes no account link; the automatic report follows the staff member whose
+// own LINE login is the bound LINE (LINE verified both), and nobody else's.
+it.skipIf(!enabled)("E: LINE binding writes no account link; the report follows the staff member signing in with the bound LINE", async () => {
   const { bindStoreLineNotificationRecipient } = await import("@/server/services/store-line-notification-binding");
   const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
   const { notifyStoreManagerOnLine } = await import("@/server/services/store-manager-line-notifications");
@@ -1575,12 +1579,22 @@ it.skipIf(!enabled)("E: LINE binding stays the existing flow and never sets the 
     await prisma.storeLineNotificationRecipient.create({ data: { id: "r-old", storeId: STORE, displayName: "芊芊", roleLabel: "店主", lineUserId: "U-old",
       linkedAt: new Date(), isActive: true, bindingCode: "BBBBBBBBBB", bindingCodeExpiresAt: future } });
     expect((await bindStoreLineNotificationRecipient({ storeIds: [STORE], lineUserId: "U-old", bindingCode: "BBBBBBBBBB" })).reply).toContain("已是本店通知人員");
-    // Even when the LINE is the owner's own LINE login, a report switched on without an authoriser is not sent.
-    await prisma.account.create({ data: { userId: "owner-u", type: "oauth", provider: "line", providerAccountId: "U-owner-line" } });
-    await prisma.storeLineNotificationRecipient.update({ where: { id: "r-new" }, data: { preferences: { managerReport: true } } });
+    await prisma.storeLineNotificationRecipient.update({ where: { id: "r-new" }, data: { isActive: true } });
     const report = await buildStoreManagerReport(STORE);
+    // No staff member signs in with that LINE: whose permissions is unknown, no report.
     await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-nogrant", storeId: STORE, storeSlug: STORE, report });
     expect(await prisma.managerNotificationLog.count({ where: { eventKey: "report-nogrant" } })).toBe(0);
+    // The owner's own LINE login is the bound LINE: the report follows the owner, still without a stored link.
+    await prisma.account.create({ data: { userId: "owner-u", type: "oauth", provider: "line", providerAccountId: "U-owner-line" } });
+    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-line", storeId: STORE, storeSlug: STORE, report });
+    const sent = await prisma.managerNotificationLog.findMany({ where: { eventKey: "report-line", recipientId: "r-new" }, select: { renderedBody: true } });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].renderedBody).toMatch(/^📊 AI 數位店長日報/);
+    expect(await prisma.storeLineNotificationRecipient.findUnique({ where: { id: "r-new" } })).toMatchObject({ staffId: null, legacyStaffId: null });
+    // A stopped account no longer links.
+    await prisma.staff.update({ where: { id: "staff-1" }, data: { status: "INACTIVE" } });
+    await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey: "report-line-stopped", storeId: STORE, storeSlug: STORE, report });
+    expect(await prisma.managerNotificationLog.count({ where: { eventKey: "report-line-stopped" } })).toBe(0);
   } finally {
     push.mockRestore();
   }
