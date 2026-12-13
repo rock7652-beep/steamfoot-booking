@@ -176,7 +176,11 @@ export function selectConversionCustomerIds(
   for (const [id, purchase] of firstPurchaseByCustomer) {
     const purchaseDate = toLocalDateStr(purchaseOccurredAt(purchase));
     const trialDate = firstTrialDateByCustomer.get(id);
-    if (!trialDate) continue;
+    if (!trialDate) {
+      // Direct first purchases belong to the payment period, never the trial cohort.
+      if (within(purchaseDate)) convertedCustomerIds.add(id);
+      continue;
+    }
     if (purchaseDate < trialDate || purchaseDate > addTaiwanDuration(trialDate, 30, "DAY")) continue;
     if (trialCustomerIds.has(id)) {
       cohortConvertedCustomerIds.add(id);

@@ -53,6 +53,22 @@ describe("selected-period facts", () => {
     expect([...result.segments["monthly-trial"]]).toEqual(["a"]);
     expect([...result.segments["monthly-unconverted"]]).toEqual(["a"]);
   });
+  it("keeps direct openings and non-trial renewals in separate lists without inflating trial conversion", () => {
+    const result = selectPeriodFacts(range, previous, visits, first, trials, [
+      purchase("old", "2026-08-10"),
+      purchase("old", "2026-09-22"),
+      purchase("old", "2026-09-23"),
+      purchase("a", "2026-09-22"),
+      purchase("direct", "2026-09-26"),
+      purchase("outside", "2026-09-27"),
+    ]);
+    expect(result.counts).toMatchObject({
+      convertedCustomers: 2, renewedCustomers: 1, cohortConvertedCustomers: 1,
+      trialCustomers: 1, conversionRate: 100,
+    });
+    expect([...result.segments["monthly-converted"]].sort()).toEqual(["a", "direct"]);
+    expect([...result.segments["monthly-renewed"]]).toEqual(["old"]);
+  });
   it("distinguishes new conversion, tracked conversion and renewal and ignores cancelled wallets", () => {
     const purchases = [purchase("a", "2026-09-22"), purchase("a", "2026-09-24"), purchase("b", "2026-09-25"), purchase("c", "2026-09-24", "CANCELLED")];
     const result = selectPeriodFacts(range, previous, visits, first, trials, purchases);

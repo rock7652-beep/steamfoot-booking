@@ -240,7 +240,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           <div>
             <h2 id="conversion-analysis-title" className="text-sm font-semibold text-earth-800">成交分析</h2>
             <p className="mt-0.5 text-[11px] leading-relaxed text-earth-400">
-              依所選期間首次完成體驗的顧客統計；體驗後 30 天內首次開卡，即使跨月也計入這批體驗的開卡人數與轉化率。體驗開卡率＝新卡人數÷體驗人數；續卡人數依所選期間付款紀錄按顧客去重。
+              未體驗直接開卡依首次付款日計入新卡。首次體驗後 30 天內開卡，即使跨月也回計體驗期間。體驗開卡率只計體驗後開卡的顧客。續卡依付款日統計，同一期間每人計一次。
             </p>
           </div>
           {conversionMetrics ? (
@@ -259,7 +259,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
                     key={label as string}
                     label={label as string}
                     value={isRate ? `${value.current.toFixed(1)}%` : `${value.current} ${unit as string}`}
-                    note={isRate ? `${conversionMetrics.convertedCustomers.current} / ${conversionMetrics.trialCustomers.current} 位體驗者` : undefined}
+                    note={isRate ? `${conversionMetrics.cohortConvertedCustomers.current} / ${conversionMetrics.trialCustomers.current} 位體驗者` : undefined}
                     action={<>
                       <div className="mt-2 space-y-1 text-xs text-earth-500">
                         <p>較前期：{formatConversionComparison(value.mom, isRate, unit as string)}</p>
