@@ -274,6 +274,9 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const yesterday = toLocalDateStr(now);
   const today = addTaiwanDuration(yesterday, 1, "DAY");
   const y = dayRange(yesterday);
+  // Unresolved AI conversations are a to-do, not a day's figure: they look back past midnight to the previous evening's
+  // report (24 hours), so one that fails after 22:00 is in the next night's report (Codex P2).
+  const unresolvedSince = new Date(Math.min(y.start.getTime(), now.getTime() - 24 * 3_600_000));
   const staleBefore = new Date(now.getTime() - STALE_REQUEST_HOURS * 3_600_000);
   const reportModule = module ?? (await storeReportModule(storeId)) ?? "steamfoot";
   // Each part is read on its own: one failed read is shown as unavailable and never stops the rest of the report.
@@ -335,14 +338,14 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
       FROM public."StoreAiTrialLog" l, jsonb_each(CASE WHEN jsonb_typeof(l.diagnostics->'completed') = 'object' THEN l.diagnostics->'completed' ELSE '{}'::jsonb END) c
       WHERE l."storeId" = ${storeId} AND l.channel = 'LINE' AND l."createdAt" >= ${y.start} AND l."createdAt" <= ${y.end}
       GROUP BY c.key`),
-    // Customers whose conversation since yesterday ended on a turn the AI could not answer (a deliberate wait is not one), and who have no open request
+    // Customers whose conversation since the previous report ended on a turn the AI could not answer (a deliberate wait is not one), and who have no open request
     // (an open request is already a to-do). The log keeps no message text, so the report can only say who to look at.
     safe("ai-unresolved", () => database.$queryRaw<{ requester: string; name: string | null; tools: unknown; image: boolean | null; at: Date }[]>`
       SELECT t.requester, t.tools, t.image, t.at, (SELECT r."displayName" FROM public."StoreCustomerRequest" r WHERE r."storeId" = ${storeId} AND r."requesterKey" = t.requester
           AND r."displayName" IS NOT NULL ORDER BY r."createdAt" DESC LIMIT 1) AS name
       FROM (SELECT DISTINCT ON (diagnostics->>'requester') diagnostics->>'requester' AS requester, outcome, diagnostics->'tools' AS tools,
           diagnostics ? 'image' OR diagnostics ? 'imageKind' AS image, "createdAt" AS at
-        FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${y.start} AND "createdAt" <= ${now}
+        FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel = 'LINE' AND "createdAt" >= ${unresolvedSince} AND "createdAt" <= ${now}
           AND diagnostics ? 'requester' AND outcome <> 'PENDING'
         ORDER BY diagnostics->>'requester', "createdAt" DESC) t
       WHERE t.outcome NOT IN ('ANSWER', 'WAIT', 'HELD') AND NOT EXISTS (SELECT 1 FROM public."StoreCustomerRequest" o WHERE o."storeId" = ${storeId}

@@ -556,6 +556,20 @@ it.skipIf(!enabled)("a wait sends nothing, records nothing, notifies nobody and 
   expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.unresolved).toMatchObject({ count: 0 });
 });
 
+// Codex P2 (22:00 report): an AI conversation that fails after one night's report is listed in the next night's report.
+it.skipIf(!enabled)("an AI conversation unresolved after 22:00 is in the next night's report, not lost at midnight", async () => {
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const { parseTaipeiDateTime, addTaiwanDuration } = await import("@/lib/date-utils");
+  await seed();
+  const day = toLocalDateStr(), next = addTaiwanDuration(day, 1, "DAY");
+  const failed = (requester: string, at: Date) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "x", channel: "LINE",
+    outcome: "ERROR", diagnostics: { requester }, createdAt: at } });
+  await failed("late", parseTaipeiDateTime(day, "23:00")!);
+  await failed("old", parseTaipeiDateTime(day, "21:00")!); // before that night's report: it was listed then
+  const report = await buildStoreManagerReport(STORE, parseTaipeiDateTime(next, "22:00")!);
+  expect(report.ai?.unresolved?.count).toBe(1);
+});
+
 it.skipIf(!enabled)("a wait after this turn's tool did something is refused: the customer is told what happened", async () => {
   await seed();
   const wait = sized([{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }]);
