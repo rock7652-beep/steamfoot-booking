@@ -339,7 +339,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   }
   const channelTools: AiDialogueTool[] = channel ? [{
     name: "request_human_support",
-    description: "把這段對話交給門市真人接手：只在顧客明確要求真人、店長或專人與他對話時使用。會建立真人客服待辦並通知門市，之後由門市人員接手這位顧客的對話，你暫停回覆。只是要門市處理一件事（活動報名、特殊需求、退費、客訴等），即使顧客不滿，只要沒有明確要求真人、店長或專人和他對話，就改用「轉達顧客需求」工具，你繼續服務；退費或客訴本身不是轉接理由。不需要是會員或有預約。",
+    description: "把這段對話交給門市真人接手並暫停 AI。顧客要求真人、店長或專人對話，或需個別關懷（自身不適、服務後異常等）時使用。一般退費、客訴或特殊需求僅轉達。不限會員或有預約。",
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     sourceId: "tool-human-support",
     run: async () => {
@@ -419,7 +419,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
     name: "relay_customer_request",
-    description: "記錄需要門市人員決定、超出你權限或無法確認的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。不要用於寒暄、感謝、看不出具體需求（先詢問）、可依資料回答的資訊（含公開方案與公告優惠；已回答的不為「還有其他嗎」「是否仍有效」或資料沒有的部分另外記錄，除非顧客要門市回覆）。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
+    description: "轉達門市決定或權限外需求：活動報名意願、個人或例外優惠、特殊需求、退費、客訴含不滿、加盟合作（摘要冠「商機洽談：」）。要求真人或需個別關懷時改轉真人。只記錄不承諾。寒暄、感謝、已回答或可查資訊不記錄；不明先問，缺資料僅在要求門市回覆時記錄。補充或變更同一未結案需求帶 updatesRequestId，新需求或已結案不帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
         // The categories are named in the tool description; the codes say which is which.

@@ -95,7 +95,7 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
             onAnswering: () => { answering = true; }, beforeOperation: () => canContinue(database),
             unverifiedNote: 'Messenger 粉專顧客，尚未驗證為本店會員：可一般諮詢及要求真人；不可依 PSID、姓名、電話推定會員或查詢、異動個人預約與權益。需要本人資料時由門市核對身分。',
             channelTools: [{ name: 'request_human_support', sourceId: 'tool-human-support',
-              description: '顧客要求由真人、店長或專人接手對話時，使用既有客服待辦通知門市並暫停 AI；只依實際結果說明是否已轉接。',
+              description: '顧客要求真人、店長或專人對話，或需個別關懷（自身不適、服務後異常等）時，使用既有客服待辦通知門市並暫停 AI；只依實際結果說明是否已轉接。',
               parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
               run: async () => {
                 const outcome = await (input.handoff ?? openHumanSupportFromStoreAi)({ storeId: input.storeId,

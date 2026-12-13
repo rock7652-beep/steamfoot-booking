@@ -120,3 +120,20 @@ describe('Messenger AI central build and packaging admission', () => {
     expect(() => assertTeachingPreviewPackaging({ ...env(), SUBSCRIPTION_REFERRAL_QA: '1' }, '/vercel/path0')).toThrow();
   });
 });
+
+describe('AI care handoff isolated preview', () => {
+  const scoped = { ...env(), VERCEL_GIT_COMMIT_REF: 'fix/ai-care-handoff-1213' };
+  it('reports only bounded build checks for the care preview', () => {
+    expect(messengerPreviewFailureDiagnostic(new Error('Teaching packaging requires exact isolated Preview build'), scoped, '/vercel/build')).toMatchObject({ code: 'PACKAGING_SCOPE', checks: { root: true } });
+  });
+  it('uses the reviewed preview with no migration', () => {
+    expect(assertReviewedReleaseEnvironment(scoped)).toBe('module-roster-preview');
+    expect(() => assertTeachingPreviewPackaging(scoped, '/vercel/build')).not.toThrow();
+  });
+  it.each([{ VERCEL_ENV: 'production' }, { VERCEL_GIT_COMMIT_REF: 'fix/ai-care-handoff-1213-other' },
+    { BRAND_AI_ENABLED: '1' }, { BEAUTY_NOTIFICATIONS_ENABLED: '1' }, { PRODUCTION_MIGRATION_TARGET: '1' },
+    { DATABASE_URL: 'invalid' }, { DIRECT_URL: 'invalid' }, { VERCEL_PROJECT_ID: 'other' }])
+  ('rejects unsafe preview %j', overrides => {
+    expect(() => assertTeachingPreviewPackaging({ ...scoped, ...overrides }, '/vercel/build')).toThrow();
+  });
+});
