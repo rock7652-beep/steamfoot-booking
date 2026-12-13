@@ -1,3 +1,11 @@
+## 2026-12-13 暖暖 Messenger 廣告來源第一階段（開發中）
+
+基準 775b4cd239d2b910f3166d19b2cdcf944ac49da4。已驗簽、已解析門市且連線未停用的 Messenger 事件自動寫入 MessengerInquiryEvent，涵蓋未進 AI 測試的正常詢問。每則有效訊息或按鈕回傳一筆，非唯一人數。無原文、明碼 PSID 或原始廣告素材。廣告 ID 用字串保存，來源不明保留 UNKNOWN。測試碼、回音、已讀與重送不列入。寫入失敗僅記錄門市警告，可能造成漏計。
+
+MessengerInquiry 檢視表以詢問時間 inquiredAt 為準。DIRECT 取自同一事件，INFERRED 採用同店同粉專同人 24 小時內最近一次獨立來源後的第一則詢問，支援亂序到達。僅開啟對話不算詢問。此推定規則不等同 Meta 歸因。無 UI、HQ 權限、AI 開放範圍、LINE 或廣告回傳變更。未追溯舊訊息。
+
+隔離驗收通過 2 檔 6 項（合成簽章 webhook、PGlite、模擬發送與寫入失敗），Prisma 驗證及產生成功。待完整 CI、正式 migration 及部署核准。上線前確認 messages、messaging_postbacks、messaging_referrals 訂閱與實際廣告樣本，先建表和檢視表再部署，回退應用保留資料。尚無正式廣告驗收。
+
 ## 2026-12-12：改為先完成暖暖既有 Messenger＋AI 客服（開發候選）
 
 2026-12-12 Chrome／Hosted 接續驗收發現資料庫阻擋：本機 Chrome 已恢復，實際重用 head `614f0785ab5e243ccb596a9b7c44b0fe490fd8b6` 的 READY Preview；官網、正常帳密登入、HQ 品牌 AI 頁面與空用量明細可讀，部署層顯示「緊急停止中」。隔離資料庫 `ttworfzgwejdeolegkxl` 的 `StoreAiTrialLog_channel_check` 實際僅允許 TRIAL／LINE，合成 MSGR 寫入得到 SQLSTATE 23514，整個 fixture 交易回滾（門市／Staff／用量均為 0）。因此推翻「僅 varchar(8) 相容、不需 migration」的舊判斷；此前以 prisma db push 建立的 native PG schema 不含 migration CHECK，不能證明部署資料庫可寫 Messenger 紀錄。
