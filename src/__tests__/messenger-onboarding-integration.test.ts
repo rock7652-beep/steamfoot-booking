@@ -7,10 +7,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 // Actual SQL uses disposable PGlite by default, or an opt-in owned native PostgreSQL
 // socket with a real Prisma client and connection_limit=1. Only identity,
 // cookie transport, audit sink and the external Meta HTTP boundary are simulated.
-const state = vi.hoisted(() => ({ adapter: null as Adapter | null, guardHeld: false, outerGuardReads: 0, actor: 'owner-a', store: 'a', entitled: true, writable: true, cookie: '', audit: vi.fn(), runtime: vi.fn(), replyGuard: vi.fn(), aiPrepare: vi.fn() }));
+const state = vi.hoisted(() => ({ adapter: null as Adapter | null, guardHeld: false, outerGuardReads: 0, actor: 'owner-a', store: 'a', entitled: true, writable: true, cookie: '', audit: vi.fn(), runtime: vi.fn(), replyGuard: vi.fn(), pairUpdate: vi.fn(async () => ({ count: 1 })), aiPrepare: vi.fn() }));
 vi.mock('@/server/services/store-ai-messenger', () => ({ prepareStoreAiMessengerTurn: state.aiPrepare, pilotHeld: async () => false, holdMessengerPilot: vi.fn(),
   dispatchPilotFixed: async (...args: unknown[]) => (args[6] as () => Promise<boolean>)() }));
-vi.mock('@/lib/db', () => ({ prisma: new Proxy({}, { get: (_, key) => key === '$queryRaw' ? (strings: TemplateStringsArray, ...values: unknown[]) => { if (state.guardHeld) { state.outerGuardReads++; throw Error('OUTER_POOL_READ_INSIDE_CONVERSATION_GUARD'); } return state.adapter!.$queryRaw(strings, ...values); } : state.adapter![key as keyof Adapter] }) }));
+vi.mock('@/lib/db', () => ({ prisma: new Proxy({}, { get: (_, key) => key === 'storeAiConversation' ? { updateMany: state.pairUpdate } : key === '$queryRaw' ? (strings: TemplateStringsArray, ...values: unknown[]) => { if (state.guardHeld) { state.outerGuardReads++; throw Error('OUTER_POOL_READ_INSIDE_CONVERSATION_GUARD'); } return state.adapter!.$queryRaw(strings, ...values); } : state.adapter![key as keyof Adapter] }) }));
 vi.mock('@/lib/permissions', () => ({ requireWritablePermission: async () => { if (!state.writable) throw Error('DENIED'); return { id: state.actor, role: 'OWNER' }; } }));
 vi.mock('@/lib/store', () => ({ resolveWriteStoreId: async () => state.store }));
 vi.mock('@/lib/feature-gate', () => ({ requireStoreFeature: async () => { if (!state.entitled) throw Error('LOCKED'); } }));
@@ -163,6 +163,17 @@ describe('Messenger isolated SQL + route + signed webhook integration', () => {
     expect(await state.runtime.mock.calls[0][0].deferToAi()).toBe(true);
     state.runtime.mockResolvedValueOnce({ handled: true, messages: [{ type: 'text', text: 'existing flow' }] });
     await incoming('flow button', true, '111', '222'); expect(answer).toHaveBeenCalledTimes(1); expect(calls('/messages')).toHaveLength(1);
+  });
+  it('never routes a pairing command to AI or a customer-facing flow', async () => {
+    configurePilot();
+    const command = 'SF-PAIR-' + 'a'.repeat(32);
+    expect((await incoming(command, false, '111', '222')).status).toBe(401);
+    expect(state.pairUpdate).not.toHaveBeenCalled();
+    await incoming(command, true, '111', '222');
+    expect(state.pairUpdate).toHaveBeenCalledTimes(1);
+    expect(state.runtime).not.toHaveBeenCalled();
+    expect(state.aiPrepare).not.toHaveBeenCalled();
+    expect(calls('/messages')).toHaveLength(0);
   });
   it('keeps a different customer on the existing flow even with a pilot enabled', async () => {
     configurePilot();
