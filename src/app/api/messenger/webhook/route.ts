@@ -1,4 +1,5 @@
-import { pilotKey, echoDeadline } from '@/server/services/messenger-pilot';
+import { captureMessengerInquiry, type MessengerInquiryInput } from '@/server/services/messenger-inquiry';
+import { pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
 import { handleMessengerConnectionTest, readChannelConnection, type ChannelConnection } from "@/server/services/store-channel-onboarding";
@@ -86,7 +87,11 @@ async function handleMessagingEvent(
   const message = event.message;
   const messageId = event.postback?.mid || message?.mid;
   const senderId = event.sender?.id;
-  if (!senderId || !messageId) return;
+  if (!senderId) return;
+  if (!message?.is_echo && (!store.connection || store.connection.enabled)) {
+    await captureMessengerInquiry(event, store.id, pageId);
+  }
+  if (!messageId) return;
   if (message?.is_echo) {
     const customer = event.recipient?.id;
     if (!customer || senderId !== pageId || (store.connection && !store.connection.enabled)) return;
@@ -99,6 +104,15 @@ async function handleMessagingEvent(
 
   const text = event.postback?.payload?.trim() || message?.quick_reply?.payload?.trim() || message?.text?.trim();
   if (!text) return;
+
+  if (pilotChallenge.test(text)) {
+    if (message?.text?.trim() === text && !message.quick_reply && !event.postback
+      && event.recipient?.id === pageId && (!store.connection || store.connection.enabled)) {
+      const { prisma } = await import('@/lib/db');
+      await recordPilotCandidate(prisma, process.env, store.id, pageId, senderId, text, event.timestamp);
+    }
+    return;
+  }
 
   if (!store.connection && await handleLegacyMessengerTest(store.id, pageId, text, senderId)) return;
 
@@ -219,16 +233,4 @@ type MessengerWebhookPayload = {
   }>;
 };
 
-type MessengerMessagingEvent = {
-  sender?: { id?: string };
-  recipient?: { id?: string };
-  timestamp?: number;
-  message?: {
-    mid?: string;
-    text?: string;
-    is_echo?: boolean;
-    app_id?: number | string;
-    quick_reply?: { payload?: string };
-  };
-  postback?: { mid?: string; payload?: string };
-};
+type MessengerMessagingEvent = MessengerInquiryInput;

@@ -70,6 +70,8 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/messenger-inquiry-source": false,
+      "fix/messenger-mobile-pilot-pair": false,
       "fix/messenger-production-build-root": false,
       "fix/messenger-ai-runtime": false,
       "fix/line-reply-content-context-20261209": false,

@@ -3029,3 +3029,37 @@ it.skipIf(!enabled)("Messenger fixed pilot dispatch uses the real ownership guar
     expect(dispatched).toBe(1);
   } finally { await db.$disconnect(); }
 });
+
+it.skipIf(!enabled)("Messenger one-time pairing is scoped and cannot authorize a reply", async () => {
+  await seed();
+  const { pairingScope, recordPilotCandidate, pilotKey } = await import("@/server/services/messenger-pilot");
+  const env = { MESSENGER_APP_ID: "333", MESSENGER_APP_SECRET: "synthetic", STORE_AI_MESSENGER_STORE_IDS: STORE };
+  const page = "111", code = "SF-PAIR-" + "e".repeat(32);
+  const scopeKey = pairingScope(STORE, page, code);
+  const url = new URL(process.env.DATABASE_URL!);
+  url.searchParams.set("connection_limit", "1");
+  const { PrismaClient } = await import("@prisma/client");
+  const db = new PrismaClient({ datasources: { db: { url: url.toString() } } });
+  try {
+    const claim = (customer: string) => recordPilotCandidate(db, env, STORE, page, customer, code, Date.now());
+    expect(await claim("222")).toBe(false);
+    await db.storeAiConversation.create({ data: { storeId: STORE, scopeKey, expiresAt: new Date(Date.now()-1000),
+      state: { purpose: "messenger-pilot-pair-v1", page }, revision: 0 } });
+    expect(await claim("222")).toBe(false);
+    await db.storeAiConversation.update({ where: { scopeKey }, data: { expiresAt: new Date(Date.now()+600000) } });
+    expect(await recordPilotCandidate(db, env, STORE, "999", "222", code, Date.now())).toBe(false);
+    expect(await recordPilotCandidate(db, env, STORE, page, "222", code, Date.now()-600000)).toBe(false);
+    expect(await claim(page)).toBe(false);
+    const results = await Promise.all([claim("222"), claim("444")]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+    expect(await claim("555")).toBe(false);
+    const winner = results[0] ? "222" : "444";
+    const row = await db.storeAiConversation.findUniqueOrThrow({ where: { scopeKey } });
+    expect(row.revision).toBe(1);
+    const { candidate } = row.state as { candidate: string };
+    expect(candidate).toMatch(/^[a-f0-9]{64}$/);
+    expect(pilotKey(env, STORE, page, winner)).toBeNull();
+    expect(pilotKey({ ...env, STORE_AI_MESSENGER_PILOT_KEY: candidate }, STORE, page, winner)).toBe(candidate);
+    expect(pilotKey({ ...env, STORE_AI_MESSENGER_PILOT_KEY: candidate }, STORE, page, "555")).toBeNull();
+  } finally { await db.$disconnect(); }
+});

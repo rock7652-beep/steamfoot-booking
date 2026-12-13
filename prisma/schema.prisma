@@ -723,6 +723,7 @@ model Store {
   digitalButlerExecutionLogs  DigitalButlerExecutionLog[]
   aiButlerSetting             StoreAiButlerSetting?
   aiTrialLogs                 StoreAiTrialLog[]
+  messengerInquiryEvents     MessengerInquiryEvent[]
   aiConversations             StoreAiConversation[]
   aiCustomerMemories          StoreAiCustomerMemory[]
   customerRequests            StoreCustomerRequest[]
@@ -1099,6 +1100,20 @@ model StoreCustomerRequest {
   @@index([storeId, requesterKey, createdAt])
   @@index([storeId, createdAt])
   @@index([storeId, status])
+}
+
+model MessengerInquiryEvent {
+  eventKey   String   @id @db.VarChar(64)
+  storeId    String
+  contactKey String   @db.VarChar(64)
+  kind       String   @db.VarChar(12)
+  source     String   @db.VarChar(32)
+  adId       String?  @db.VarChar(32)
+  occurredAt DateTime @db.Timestamptz(3)
+  store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, contactKey, occurredAt])
+  @@index([storeId, occurredAt])
 }
 
 model StoreAiConversation {
