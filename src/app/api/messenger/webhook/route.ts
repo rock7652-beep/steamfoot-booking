@@ -1,4 +1,4 @@
-import { pilotKey, echoDeadline } from '@/server/services/messenger-pilot';
+import { pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
 import { handleMessengerConnectionTest, readChannelConnection, type ChannelConnection } from "@/server/services/store-channel-onboarding";
@@ -99,6 +99,15 @@ async function handleMessagingEvent(
 
   const text = event.postback?.payload?.trim() || message?.quick_reply?.payload?.trim() || message?.text?.trim();
   if (!text) return;
+
+  if (pilotChallenge.test(text)) {
+    if (message?.text?.trim() === text && !message.quick_reply && !event.postback
+      && event.recipient?.id === pageId && (!store.connection || store.connection.enabled)) {
+      const { prisma } = await import('@/lib/db');
+      await recordPilotCandidate(prisma, process.env, store.id, pageId, senderId, text, event.timestamp);
+    }
+    return;
+  }
 
   if (!store.connection && await handleLegacyMessengerTest(store.id, pageId, text, senderId)) return;
 
