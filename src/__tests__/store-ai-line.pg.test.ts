@@ -2134,12 +2134,15 @@ it.skipIf(!enabled)("LINE text collection: a manager can take over during collec
   expect(reply).not.toHaveBeenCalled();
 });
 
-it.skipIf(!enabled)("manual LINE reply: a confirmed staff reply becomes AI context after hand-back", async () => {
+it.skipIf(!enabled).each([
+  ["兩位都可以在 16:00 到店", "那我跟姐姐一起過去嗎？", "依門市確認，您可以一起到店。"],
+  ["12/18（五）下午 4 點加開一個蒸足時段，你方便嗎？", "可以喔", "請問您想預約幾位？"],
+])("manual LINE reply: a confirmed staff reply becomes AI context after hand-back: %s", async (text, response, answer) => {
   await ownershipStore();
   const { sendStoreAiManualReply } = await import("@/server/services/store-ai-manual-reply");
   const { randomUUID } = await import("node:crypto");
   const push = vi.fn<typeof import("@/lib/line").pushMessage>(async () => ({ success: true }));
-  const input = { storeId: STORE, customer: CUSTOMER, actor: "owner-u", requestId: randomUUID(), text: "兩位都可以在 16:00 到店" };
+  const input = { storeId: STORE, customer: CUSTOMER, actor: "owner-u", requestId: randomUUID(), text };
   expect(await sendStoreAiManualReply(input, prisma, push)).toBe("NOT_TAKEN");
   expect(push).not.toHaveBeenCalled();
   expect((await tap("take")).outcome).toBe("TAKEN");
@@ -2148,8 +2151,9 @@ it.skipIf(!enabled)("manual LINE reply: a confirmed staff reply becomes AI conte
   expect(push).toHaveBeenCalledOnce();
   expect(push).toHaveBeenCalledWith(STORE, CUSTOMER, [{ type: "text", text: input.text }], input.requestId, expect.any(Number), { format: "native-text" });
   expect((await tap("return")).outcome).toBe("RETURNED");
-  const model = vi.fn<typeof fetch>(async () => message("依門市確認，您可以一起到店。"));
-  expect(await send(CUSTOMER, "那我跟姐姐一起過去嗎？", model)).toBe("REPLIED");
+  const model = vi.fn<typeof fetch>(async () => message(answer));
+  expect(await send(CUSTOMER, response, model)).toBe("REPLIED");
+  expect(aiRequestInstructions(model.mock.calls[0][1]?.body)).toContain("先核對既有預約");
   expect(aiRequestData(model.mock.calls[0][1]?.body).approvedKnowledge).toEqual(expect.arrayContaining([
     expect.objectContaining({ id: "store-manual-replies", text: expect.stringContaining(input.text) }),
   ]));

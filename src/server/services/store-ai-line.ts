@@ -420,7 +420,8 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   if (managerReplies?.length) contextSources.push({
     id: "store-manual-replies",
     title: "門市人員已透過 LINE 送出的回覆",
-    text: ["把下列回覆當作對話內容，延續店長已確認的事項；是否改了預約仍依系統紀錄。", ...managerReplies.map(({ text }) => text.slice(0, 150))].join("\n"),
+    text: ["把下列回覆當作對話內容，延續店長已確認的事項；是否改了預約仍依系統紀錄。", ...managerReplies.map(({ at, text }) =>
+      JSON.stringify({ sentAt: new Date(at).toISOString(), text: text.slice(0, 150) }))].join("\n"),
   });
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
