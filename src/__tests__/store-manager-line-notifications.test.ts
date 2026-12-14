@@ -47,7 +47,7 @@ describe("store manager LINE notifications", () => {
 
   it.each([
     [{ customerDisplayName: "測試顧客", customerReference: "客服-1234", submittedAnswers: { handoffReason: "STEAMFOOT_POST_VISIT_CARE", note: "test private feedback" } }, "顧客：測試顧客"],
-    [{ customerDisplayName: null, customerReference: "客服-1234" }, "顧客：客服-1234"],
+    [{ customerDisplayName: null, customerReference: "客服-1234", submittedAnswers: null }, "顧客：客服-1234"],
   ])("identifies the pending support customer and links straight to their case", async (lead, label) => {
     supportLead.mockResolvedValueOnce(lead);
     recipientFindMany.mockResolvedValueOnce([{ id: "manager", lineUserId: "Umanager123", preferences: { support: true } }]);
