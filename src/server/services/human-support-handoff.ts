@@ -1,3 +1,4 @@
+import { STEAMFOOT_CARE_HANDOFF_REASON } from "@/lib/digital-butler-answer-summary";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { encryptDigitalButlerValue, hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
@@ -284,6 +285,7 @@ export function lockStoreAiConversation(tx: Prisma.TransactionClient, storeId: s
  */
 export async function createHumanSupportCase(tx: Prisma.TransactionClient, input: {
   storeId: string; provider: Prisma.DigitalButlerConversationUncheckedCreateInput["provider"]; channelAccountId: string; senderId: string; senderIdHash: string;
+  postVisitCare?: boolean;
   lead?: Omit<Prisma.DigitalButlerLeadUncheckedCreateInput, "storeId" | "flowId" | "conversationId" | "completionActionKey" | "submittedAnswers">;
 }): Promise<{ conversationId: string; leadId: string } | null> {
   const flow = await tx.storeDigitalButlerFlow.findFirst({
@@ -304,7 +306,8 @@ export async function createHumanSupportCase(tx: Prisma.TransactionClient, input
   const lead = await tx.digitalButlerLead.create({ data: {
     customerReference: `客服-${input.senderIdHash.slice(0, 8)}`, ...input.lead,
     storeId: input.storeId, flowId: flow.id, conversationId: conversation.id, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
-    submittedAnswers: { requestType: "HUMAN_SUPPORT", provider: input.provider },
+    submittedAnswers: { requestType: "HUMAN_SUPPORT", provider: input.provider,
+      ...(input.postVisitCare ? { handoffReason: STEAMFOOT_CARE_HANDOFF_REASON } : {}) },
   }, select: { id: true } });
   return { conversationId: conversation.id, leadId: lead.id };
 }
@@ -318,7 +321,7 @@ export type StoreAiHumanSupportOutcome = "OPENED" | "ALREADY_OPEN" | "NO_SUPPORT
  * same pause / resume rules for the AI (see store-ai-line `humanSupportHold`).
  * Any customer qualifies; membership or a booking is not required.
  */
-export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTextMessage): Promise<StoreAiHumanSupportOutcome> {
+export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTextMessage & { postVisitCare?: boolean }): Promise<StoreAiHumanSupportOutcome> {
   try {
     // Staff work support cases in the Digital Butler back office: without that entitlement
     // nobody could pick the case up, so the AI must not hand over (or pause) at all.
@@ -347,7 +350,7 @@ export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTex
         return null;
       }
       const created = await createHumanSupportCase(tx, { storeId: input.storeId, provider: input.provider,
-        channelAccountId: input.channelAccountId, senderId: input.senderId, senderIdHash, lead: message() });
+        channelAccountId: input.channelAccountId, senderId: input.senderId, senderIdHash, lead: message(), postVisitCare: input.postVisitCare });
       return created ? created.conversationId : "NO_SUPPORT_CHANNEL" as const;
     });
     if (opened === null) return "ALREADY_OPEN";

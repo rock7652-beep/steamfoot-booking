@@ -28,12 +28,20 @@ function answerText(value: unknown): string | null {
   return null;
 }
 
+export const STEAMFOOT_CARE_HANDOFF_REASON = "STEAMFOOT_POST_VISIT_CARE";
+export const STEAMFOOT_CARE_HANDOFF_SUMMARY = "體驗後關懷，顧客已同意由店長一對一回覆";
+
+export function isSteamfootCareHandoff(value: unknown): boolean {
+  return Boolean(value && typeof value === "object" && !Array.isArray(value)
+    && (value as Record<string, unknown>).handoffReason === STEAMFOOT_CARE_HANDOFF_REASON);
+}
+
 export function digitalButlerAnswerSummary(
   value: unknown,
   options: { isHumanSupportHandoff?: boolean } = {},
 ): string {
   if (options.isHumanSupportHandoff) {
-    return "顧客希望轉接真人客服";
+    return isSteamfootCareHandoff(value) ? STEAMFOOT_CARE_HANDOFF_SUMMARY : "顧客希望轉接真人客服";
   }
 
   if (!value || typeof value !== "object" || Array.isArray(value)) return "—";

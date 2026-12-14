@@ -33,6 +33,13 @@ describe("digitalButlerAnswerSummary", () => {
     }, { isHumanSupportHandoff: true })).toBe("顧客希望轉接真人客服");
   });
 
+  it("shows the care reason without displaying the underlying conversation", () => {
+    expect(digitalButlerAnswerSummary({
+      requestType: "HUMAN_SUPPORT", handoffReason: "STEAMFOOT_POST_VISIT_CARE",
+      note: "test private feedback",
+    }, { isHumanSupportHandoff: true })).toBe("體驗後關懷，顧客已同意由店長一對一回覆");
+  });
+
   it("keeps collected answers when a normal lead selected the human-support option", () => {
     expect(digitalButlerAnswerSummary({
       name: "黃彥陸",

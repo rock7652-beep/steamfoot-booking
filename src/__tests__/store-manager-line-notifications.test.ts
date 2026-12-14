@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { pushMessage, recipientFindMany } = vi.hoisted(() => ({
+const { pushMessage, recipientFindMany, supportLead } = vi.hoisted(() => ({
   pushMessage: vi.fn(),
   recipientFindMany: vi.fn(),
+  supportLead: vi.fn(),
 }));
 
+vi.mock("@/server/services/human-support-handoff", () => ({
+  HUMAN_SUPPORT_COMPLETION_ACTION_KEY: "__human_support_handoff__",
+}));
 vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.com" }));
 vi.mock("@/lib/line", () => ({ pushMessage }));
 vi.mock("@/lib/db", () => ({
@@ -14,6 +18,7 @@ vi.mock("@/lib/db", () => ({
       findMany: recipientFindMany,
       findFirst: vi.fn(async () => ({ lineUserId: "Umanager123", displayName: "店長", preferences: {} })),
     },
+    digitalButlerLead: { findFirst: supportLead },
     managerNotificationLog: { create: vi.fn(async ({ data }) => ({...data,createdAt:new Date()})), update: vi.fn() },
   },
 }));
@@ -38,6 +43,29 @@ describe("store manager LINE notifications", () => {
     vi.clearAllMocks();
     delete process.env.LINE_MANAGER_USER_ID_ZHUBEI;
     recipientFindMany.mockResolvedValue([]);
+  });
+
+  it.each([
+    [{ customerDisplayName: "測試顧客", customerReference: "客服-1234", submittedAnswers: { handoffReason: "STEAMFOOT_POST_VISIT_CARE", note: "test private feedback" } }, "顧客：測試顧客"],
+    [{ customerDisplayName: null, customerReference: "客服-1234" }, "顧客：客服-1234"],
+  ])("identifies the pending support customer and links straight to their case", async (lead, label) => {
+    supportLead.mockResolvedValueOnce(lead);
+    recipientFindMany.mockResolvedValueOnce([{ id: "manager", lineUserId: "Umanager123", preferences: { support: true } }]);
+    pushMessage.mockResolvedValueOnce({ success: true });
+    await notifyStoreManagerOnLine({
+      type: "HUMAN_SUPPORT_REQUESTED", storeId: "store-a", storeSlug: "taichung",
+      leadId: "test-case", provider: "LINE", eventKey: "human-support-requested:test-case",
+    });
+    expect(supportLead).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "test-case", storeId: "store-a", completionActionKey: "__human_support_handoff__" },
+      select: { customerDisplayName: true, customerReference: true, submittedAnswers: true },
+    }));
+    const card = JSON.stringify(pushMessage.mock.lastCall?.[2]);
+    expect(card).toContain(label);
+    if (lead.submittedAnswers) expect(card).toContain("需求：體驗後關懷，顧客已同意由店長一對一回覆");
+    expect(card).not.toContain("test private feedback");
+    expect(card).toContain("/s/taichung/admin/dashboard/digital-butler/leads?leadId=test-case");
+    expect(card).not.toContain("handoff=waiting");
   });
 
   it("resolves one store-scoped manager recipient", () => {

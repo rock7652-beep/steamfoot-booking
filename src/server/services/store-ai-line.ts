@@ -25,7 +25,7 @@ import { latestStoreAiTakeover } from "./ai-conversation-ownership";
 import { collectStoreAiLineText } from "./store-ai-line-text-batch";
 import { readManualReplies } from "./store-ai-manual-reply-state";
 import { readStoreAiLineQuote, rememberStoreAiLineQuote } from "./store-ai-line-quotes";
-import { STEAMFOOT_CARE_HANDOFF_QUESTION, steamfootCareCanShare } from "./store-ai-care-consent";
+import { isSteamfootCareTurn, STEAMFOOT_CARE_HANDOFF_QUESTION, steamfootCareCanShare } from "./store-ai-care-consent";
 import { careNoticeContext } from "./store-ai-care-context";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
@@ -339,8 +339,9 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     }
   }
   const previousTurn = state.recent.at(-1);
-  const careCanShare = aiModule !== "steamfoot" || steamfootCareCanShare(text,
-    previousTurn?.speaker === "assistant" ? previousTurn.text : "");
+  const previousReply = previousTurn?.speaker === "assistant" ? previousTurn.text : "";
+  const careCanShare = aiModule !== "steamfoot" || steamfootCareCanShare(text, previousReply);
+  const postVisitCare = aiModule === "steamfoot" && isSteamfootCareTurn(text, previousReply);
   const channelTools: AiDialogueTool[] = channel ? [{
     name: "request_human_support",
     description: "把這段對話交給門市真人接手：只在顧客明確要求真人、店長或專人與他對話時使用。會建立真人客服待辦並通知門市，之後由門市人員接手這位顧客的對話，你暫停回覆。只是要門市處理一件事（活動報名、特殊需求、退費、客訴等），即使顧客不滿，只要沒有明確要求真人、店長或專人和他對話，就改用「轉達顧客需求」工具，你繼續服務；退費或客訴本身不是轉接理由。不需要是會員或有預約。",
@@ -349,7 +350,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     run: async () => {
       if (!careCanShare) return { text: JSON.stringify({ handedOver: false, note: STEAMFOOT_CARE_HANDOFF_QUESTION }) };
       const outcome = await handoff({ storeId, provider: "LINE", channelAccountId: channel.channelAccountId, senderId: lineUserId,
-        messageId: channel.messageId, occurredAt: channel.occurredAt, text, webhookEventId });
+        messageId: channel.messageId, occurredAt: channel.occurredAt, text, webhookEventId, ...(postVisitCare ? { postVisitCare } : {}) });
       // A course or 美業 store without the online support desk: the request still reaches a person, as a customer need in the
       // module's reminder center plus the manager's LINE notice (the AI keeps serving meanwhile).
       if (outcome === "NO_SUPPORT_CHANNEL" && aiModule !== "steamfoot") {
