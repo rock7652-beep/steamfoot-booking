@@ -33,6 +33,9 @@ describe("LINE staff invitation isolated Preview (#1772)", () => {
   it("packages like the other isolated Previews and never on production", async () => {
     const { TEACHING_PREVIEW_BRANCHES, assertTeachingPreviewPackaging } = await import("../../scripts/teaching-preview-packaging.mjs");
     expect(TEACHING_PREVIEW_BRANCHES).toContain(LINE_STAFF_INVITATION_PREVIEW_BRANCH);
+    expect(() => assertTeachingPreviewPackaging(env, "/vercel/build")).not.toThrow();
+    expect(() => assertTeachingPreviewPackaging(env, "/vercel/build/subdir")).toThrow();
+    expect(() => assertTeachingPreviewPackaging({ ...env, DIRECT_URL: production }, "/vercel/build")).toThrow();
     expect(() => assertTeachingPreviewPackaging(env, "/vercel/path0")).not.toThrow();
     expect(() => assertTeachingPreviewPackaging({ ...env, DATABASE_URL: production }, "/vercel/path0")).toThrow();
     expect(() => assertTeachingPreviewPackaging({ ...env, VERCEL_ENV: "production" }, "/vercel/path0")).toThrow();
