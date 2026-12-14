@@ -717,5 +717,7 @@ it("limits steamfoot LINE care guidance to the correct module and asks before ha
   expect(line).toContain("蒸足 AI 數位管家");
   expect(storeDialogueInstructions(settings, "暖暖蒸足", "LINE", true)).not.toContain("您同意讓我轉請店長一對一回覆嗎？");
   expect(line).toContain("您同意讓我轉請店長一對一回覆嗎？");
+  expect(line).toContain("不要等顧客先開口找店長");
+  expect(line).toContain("勿以店長本人自稱");
   expect(storeDialogueInstructions(settings, "其他門市", "LINE")).not.toContain("蒸足 AI 數位管家");
 });
