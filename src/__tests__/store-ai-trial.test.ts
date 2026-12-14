@@ -537,12 +537,12 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
     const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
     for (const store of ["蒸足", "美業", "運動", "音樂"]) {
       const rules = storeDialogueInstructions(defaultAiButlerSettings(), store, channel, store === "蒸足");
-      expect(rules).toContain("提早到）不等於改期");
-      expect(rules).toContain("無位提供查到的替代時段");
-      expect(rules).toContain("明確要求例外或超出權限時轉達店長");
+      expect(rules).toContain("提早到不等於改期");
+      expect(rules).toContain("無位提供查證的替代時段");
+      expect(rules).toContain("例外或超權轉達店長");
       expect(rules).toContain("不承諾接待");
-      expect(rules).toContain("店長已同意則尊重並核對紀錄，勿重送");
-      expect(rules).toContain("未改期成功保留原約");
+      expect(rules).toContain("尊重店長同意，核對紀錄勿重送");
+      expect(rules).toContain("未改成保留原約");
     }
   });
 
