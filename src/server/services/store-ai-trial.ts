@@ -325,11 +325,13 @@ export async function runStoreAiTrial(input: {
   const steamfoot = aiModule === "steamfoot";
   const careTurn = steamfoot && channel === "LINE" && isSteamfootCareTurn(message, previousReply);
   const question = prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message;
-  const scope = channel === "TRIAL" || careTurn || recent.at(-1)?.speaker === "user" ? "normal"
+  const pendingOperation = verified?.session.pendingBooking || verified?.session.pending;
+  const scope = channel === "TRIAL" || careTurn || pendingOperation || recent.at(-1)?.speaker === "user" ? "normal"
     : countReplyScope(question, previousReply, turnContext, Boolean(choosingSlot));
   const allowed = scope === "normal" ? tools : scope === "interest" ? tools.filter(t => t.name === "relay_customer_request") : [];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, allowed, channel, steamfoot, careTurn, scope);
-  if (channel !== "TRIAL") domain.turnContext = scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
+  if (channel !== "TRIAL") domain.turnContext = pendingOperation ? "有待確認操作，先核對顧客意圖、最新紀錄與確認條件。"
+    : scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
     : scope === "interest" ? "顧客補充你詢問的活動人數，回覆收到人數。無工具時不承諾轉達或完成報名。"
     : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;

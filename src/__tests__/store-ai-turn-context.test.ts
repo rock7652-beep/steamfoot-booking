@@ -22,7 +22,8 @@ it("bounds count-only replies without widening access to any operation", () => {
   const quote = [{ id: "conversation-context", unavailableQuote: true }];
   expect(countReplyScope("好，我們 2 個人", question.text, [], false)).toBe("interest");
   expect(countReplyScope("我們會去，2 位", question.text, quote, false)).toBe("unresolved");
-  expect(countReplyScope("兩位", "", [], false)).toBe("unresolved");
+  expect(countReplyScope("我們會去，兩位", "", [], false)).toBe("unresolved");
+  for (const size of ["四位", "好，四位"]) expect(countReplyScope(size, "", [], false)).toBe("normal");
   expect(countReplyScope("兩位", "要預約幾位？", [], false)).toBe("normal");
   expect(countReplyScope("兩位", question.text, [{id:"store-manual-replies"}], false)).toBe("normal");
   expect(countReplyScope("兩位", question.text, [], true)).toBe("normal");

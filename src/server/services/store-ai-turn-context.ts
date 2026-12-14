@@ -31,7 +31,8 @@ export function countReplyScope(message: string, previousReply: string,
   if (choosingSlot || message.length > 48 || !countOnly.test(message.normalize("NFKC").trim())) return "normal";
   if (sources.some(s => s.id === "conversation-context" && s.unavailableQuote)) return "unresolved";
   if (sources.some(s => ["store-manual-replies", "store-delivered-replies", "conversation-context"].includes(s.id))) return "normal";
-  if (!previousReply) return "unresolved";
+  // A bare size may belong to a booking flow even without chat history.
+  if (!previousReply) return /我(?:們)?(?:會去|會到|參加)/u.test(message) ? "unresolved" : "normal";
   if (/(?:參加|出席|報名)意願/u.test(previousReply) && /(?:人數|幾位|幾人|多少人)/u.test(previousReply)) return "interest";
   return "normal";
 }
