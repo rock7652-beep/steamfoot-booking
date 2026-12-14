@@ -709,3 +709,13 @@ it("Messenger uses the same customer-channel schema and bounded common instructi
   expect(messenger).not.toContain("官方 LINE 正式服務");
   expect(Math.abs(Buffer.byteLength(messenger) - Buffer.byteLength(line))).toBeLessThanOrEqual(64);
 });
+
+it("limits steamfoot LINE care guidance to the correct module and asks before handoff", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE", true);
+  expect(line).toContain("本店是蒸足門市");
+  expect(line).toContain("當日覆寫、可約名額與截止以工具為準");
+  expect(line).toContain("您同意讓我轉請店長一對一回覆嗎？");
+  expect(storeDialogueInstructions(settings, "其他門市", "LINE")).not.toContain("本店是蒸足門市");
+});

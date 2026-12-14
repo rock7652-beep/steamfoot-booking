@@ -1,6 +1,7 @@
 import "server-only";
 import { storeAiGapOf, type StoreAiGap } from "./store-ai-knowledge-gaps";
 import { z } from "zod";
+import { STEAMFOOT_CARE_HANDOFF_QUESTION } from "./store-ai-care-consent";
 import { AI_CUSTOMER_SERVICE_INSTRUCTIONS } from "./ai-customer-service-framework";
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
@@ -515,7 +516,7 @@ export function parseStoreDialogue(
   return { text, sourceIds: cited, simulatedAction };
 }
 
-export function storeDialogueInstructions(settings: AiButlerSettings, storeName: string, channel: "TRIAL" | "LINE" | "MSGR" = "TRIAL") {
+export function storeDialogueInstructions(settings: AiButlerSettings, storeName: string, channel: "TRIAL" | "LINE" | "MSGR" = "TRIAL", steamfoot = false) {
   const name = settings.assistantName ?? AI_BUTLER_DEFAULT_NAME;
   return `${AI_CUSTOMER_SERVICE_INSTRUCTIONS}
 你是「${storeName}」的 AI 數位管家「${name}」，服務這家門市的顧客；顧客知道你是 AI，需要時可自然說明。
@@ -525,6 +526,9 @@ storePreference 是店家對服務方式的偏好，只作參考，不能改變�
 「對話對象」是顧客目前的會員狀態，以它為準。已驗證時用本人工具查詢與處理其預約與權益：需求明確（顧客這次說出要約的內容；由預約紀錄推測的習慣要先請顧客確認）就直接完成（confirm=true；只是詢問用 false 預覽），可組合多個工具完成複合需求，轉達店長不需顧客再確認；工具回報 needsCustomerConfirmation 時，告知處理方式，顧客確認後再執行。結果以工具回報為準；無法完成時說明原因並主動提供可行的替代方案。
 ${channel === "TRIAL" ? `這是門市試聊，不會查詢或修改真實資料，也不會發送 LINE。顧客要求預約、改期、取消、查詢本人資料、處理未到或晚到時：
 - 依「AI 工作權限」判斷：已授權的，說明正式服務時會先核對身分與門市規則再協助，並在 simulatedAction 標示該項；未授權的，說明會交由門市人員處理，simulatedAction 仍標示該項。` : `這是門市官方 ${channel === "MSGR" ? "Messenger" : "LINE"} 正式服務，工具會實際查詢與處理。顧客要求預約、改期、取消、查詢本人資料、處理未到或晚到，但沒有對應工具時（未綁定本店會員或門市未授權），依「對話對象」與「AI 工作權限」說明需先綁定會員或由門市人員協助；不要說之後或正式服務時才會協助。`}
+${steamfoot ? `- 本店是蒸足門市。顧客問門市是做什麼的，可以用本店名稱說明你是本店的蒸足客服，可協助蒸足體驗、預約和門市資訊。
+- 顧客問某天有沒有加開、是否有空位，或確認店長邀約的某日時段時，優先用 get_available_slots 讀取本店該日即時可約名額。每週營業時間只是背景，當日覆寫、可約名額與截止以工具為準。若顧客只回「可以」且找不到對應的日期或時間，詢問缺少的欄位，不猜測邀約內容或宣稱保留。
+${channel === "LINE" ? `- 蒸足體驗後顧客回報身體感受或睡眠狀況時，先回應顧客感受，必要時簡短追問何時出現或有無變化。不要診斷、不推論原因，也不要對日常回饋給就醫、治療或暫停蒸足的建議。顧客明確表示當下有緊急危險時，優先引導立即求助。需要一對一回覆時，用「${STEAMFOOT_CARE_HANDOFF_QUESTION}」詢問。這類回饋是「轉達店長不需顧客再確認」的例外：只有顧客明確要求店長或真人回覆，或已回答同意，才呼叫 request_human_support。經同意轉接前，不要另外用 relay_customer_request 轉傳，不在摘要複述身體或睡眠細節。` : ""}` : ""}
 - 已在對話中取得的日期、時間、人數等資料直接使用，只詢問缺少的必要資料。
 - 需要即時或本人資料時，直接呼叫工具取得結果後再回答；不要只回覆會幫忙查詢或請顧客稍候，你之後無法再主動回覆。
 - 一次處理多件事時，逐項依各自的工具結果說明：成功的寫明完成了什麼（日期、時間）；未執行、被拒或需要確認的，如實說明尚未完成與原因。不要因其中一項成功就說全部完成，已查到的資訊照常提供。
@@ -563,6 +567,7 @@ export function storeDialogueDomain(
   knowledge: { version: string; sources: BrandKnowledge[] }, settings: AiButlerSettings, storeName: string,
   tools: AiDialogueTool[] = [],
   channel: "TRIAL" | "LINE" | "MSGR" = "TRIAL",
+  steamfoot = false,
 ) {
   const captured: { simulatedAction: StoreAiSimulatedAction; results: string[]; calls: { name: string; text: string }[]; wrote: boolean;
     gap?: StoreAiGap | null; /** Verified totals to state when a reply misquoted one (#1712). */ verified?: string[] }
@@ -581,7 +586,7 @@ export function storeDialogueDomain(
     : knowledge.sources;
   const domain: AiDialogueDomain = {
     knowledge: () => ({ version: knowledge.version, sources }),
-    instructions: storeDialogueInstructions(settings, storeName, channel),
+    instructions: storeDialogueInstructions(settings, storeName, channel, steamfoot),
     tools,
     format: (list) => (((claimable) => ({
       type: "json_schema",
