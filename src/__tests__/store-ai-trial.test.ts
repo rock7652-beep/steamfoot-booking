@@ -533,6 +533,19 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
       .toThrow();
   });
 
+  it.each(["LINE", "MSGR", "TRIAL"] as const)("shares flexible arrival limits across modules on %s", async channel => {
+    const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+    for (const store of ["蒸足", "美業", "運動", "音樂"]) {
+      const rules = storeDialogueInstructions(defaultAiButlerSettings(), store, channel, store === "蒸足");
+      expect(rules).toContain("提早到）不等於改期");
+      expect(rules).toContain("無位提供查到的替代時段");
+      expect(rules).toContain("明確要求例外或超出權限時轉達店長");
+      expect(rules).toContain("不承諾接待");
+      expect(rules).toContain("店長已同意則尊重並核對紀錄，勿重送");
+      expect(rules).toContain("未改期成功保留原約");
+    }
+  });
+
   it("the LINE instructions state the three states once; the trial channel is unchanged", async () => {
     const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
     const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
