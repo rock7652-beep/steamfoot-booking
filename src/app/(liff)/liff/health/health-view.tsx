@@ -30,7 +30,6 @@ import {
   initLiff,
   isInLineClient,
   getIDToken,
-  LiffInitError,
 } from "@/lib/liff/client";
 import { loadHealthWithSessionRefresh } from "@/lib/liff/health-loader";
 import {
@@ -43,6 +42,7 @@ import type { HealthSummary, HealthAlert } from "@/lib/health-service";
 // 「查看完整評估」CTA 導 HealthFlow 看官方分數。
 type State =
   | { kind: "initializing" }
+  | { kind: "timeout"; reference: string }
   | { kind: "not_in_line_app" }
   | { kind: "expired" }
   | { kind: "identity_review_required" }
@@ -68,51 +68,52 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
   const [state, setState] = useState<State>({ kind: "initializing" });
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      try {
-        await initLiff(liffId);
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof LiffInitError) {
-          console.warn("[health-view] liff.init failed", err.message);
-        } else {
-          console.warn("[health-view] liff.init unexpected", err);
-        }
-        setState({ kind: "service_unavailable" });
-        return;
-      }
-      if (cancelled) return;
-
+    const controller = new AbortController();
+    const { signal } = controller;
+    let stage = "init";
+    const report = (reason: "timeout" | "failed" | "expired") => {
+      const reference = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0");
+      void fetch("/api/liff/health-load", {
+        method: "POST", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
+        headers: { "x-health-stage": stage, "x-health-reason": reason, "x-health-reference": reference },
+      }).catch(() => {});
+      return reference;
+    };
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      setState({ kind: "timeout", reference: report("timeout") });
+    }, 10_000);
+    void (async () => {
+      await initLiff(liffId);
+      if (signal.aborted) return;
       if (!isInLineClient()) {
         setState({ kind: "not_in_line_app" });
         return;
       }
+      stage = "verify";
       const idToken = getIDToken();
       if (!idToken) {
+        report("expired");
         setState({ kind: "expired" });
         return;
       }
 
-      let result: Awaited<ReturnType<typeof loadHealthWithSessionRefresh>>;
-      try {
-        result = await loadHealthWithSessionRefresh({ idToken, storeSlug });
-      } catch (err) {
-        if (cancelled) return;
-        console.warn("[health-view] fetch failed", err);
-        setState({ kind: "service_unavailable" });
-        return;
-      }
-      if (cancelled) return;
-
+      const result = await loadHealthWithSessionRefresh({ idToken, storeSlug }, {
+        signal,
+        readToken: getIDToken,
+        onVerified: () => { stage = "summary"; },
+      });
+      if (signal.aborted) return;
       switch (result.status) {
         case "need_onboarding":
+          stage = "redirect";
           router.replace(`/s/${storeSlug}/liff/onboarding`);
           return;
         case "identity_review_required":
           setState({ kind: "identity_review_required" });
           return;
         case "expired":
+          report("expired");
           setState({ kind: "expired" });
           return;
         case "ok":
@@ -130,12 +131,21 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
           setState({ kind: "no_customer" });
           return;
         case "service_unavailable":
+          report("failed");
           setState({ kind: "service_unavailable" });
           return;
       }
-    })();
+    })().catch(() => {
+      if (signal.aborted) return;
+      setState({ kind: "service_unavailable" });
+      window.clearTimeout(timer);
+      report("failed");
+    }).finally(() => {
+      if (stage !== "redirect") window.clearTimeout(timer);
+    });
     return () => {
-      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
     };
   }, [liffId, storeSlug, router]);
 
@@ -143,6 +153,19 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
     <div className="mx-auto flex max-w-md flex-col gap-3 px-4 py-3">
       {state.kind === "initializing" && (
         <Loading text={liffMessages.health.initializing} />
+      )}
+
+      {state.kind === "timeout" && (
+        <div role="alert">
+          <InfoBlock
+            tone="yellow"
+            body={liffMessages.health.timeout + " " + liffMessages.health.reference + " " + state.reference}
+            storeSlug={storeSlug}
+            contactUrl={contactUrl}
+            showRetry
+            showContactStore
+          />
+        </div>
       )}
 
       {state.kind === "not_in_line_app" && (
@@ -644,7 +667,7 @@ function InfoBlock({
             onClick={() => {
               if (typeof window !== "undefined") window.location.reload();
             }}
-            className="rounded-md border border-current bg-white/70 px-3 py-1.5 text-xs font-medium hover:bg-white"
+            className="inline-flex min-h-11 items-center rounded-md border border-current bg-white/70 px-3 py-1.5 text-sm font-medium hover:bg-white"
           >
             {liffMessages.error.retryCta}
           </button>
@@ -654,14 +677,14 @@ function InfoBlock({
             href={contactUrl || undefined} aria-disabled={!contactUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-md border border-current bg-white/70 px-3 py-1.5 text-xs font-medium hover:bg-white"
+            className="inline-flex min-h-11 items-center rounded-md border border-current bg-white/70 px-3 py-1.5 text-sm font-medium hover:bg-white"
           >
             {liffMessages.error.contactStoreCta}
           </a>
         )}
         <Link
           href={`/s/${storeSlug}/liff`}
-          className="rounded-md border border-current bg-white/70 px-3 py-1.5 text-xs font-medium hover:bg-white"
+          className="inline-flex min-h-11 items-center rounded-md border border-current bg-white/70 px-3 py-1.5 text-sm font-medium hover:bg-white"
         >
           {liffMessages.health.backHomeCta}
         </Link>

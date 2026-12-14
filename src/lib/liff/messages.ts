@@ -279,6 +279,8 @@ export const liffMessages = {
   // 本 namespace 是「顧客自己看的版本」，文案更友善、加醫療免責。
   // 不寫醫療性語言（不用「診斷 / 治療 / 預防」），用「保養 / 追蹤 / 觀察」。
   health: {
+    timeout: "健康紀錄載入超過 10 秒，請重新整理。若仍無法開啟，請把查核碼提供給門市。",
+    reference: "查核碼",
     // page header
     title: "我的健康紀錄",
     initializing: "正在連接 LINE…",
