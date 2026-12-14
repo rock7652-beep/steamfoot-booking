@@ -71,6 +71,11 @@ it("says a person or the store was told only when a tool actually did it this tu
   // A recorded customer need backs "已轉給門市" even when the LINE push failed (recording and pushing are judged separately).
   const recorded = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: true, managerNotified: false }) };
   expect(parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: ["tool-customer-request"] }), [...sources, recorded], "")).not.toBeNull();
+  const claim = answer("收到，已為您記錄 2 位參加足部保養體驗活動的意願；這不代表報名成功。");
+  expect(() => parseStoreDialogue(claim, sources, "")).toThrow("OPERATION_CLAIM");
+  expect(() => parseStoreDialogue(claim, [...sources, { ...recorded, text: '{"managerNotified":true}' }], "")).toThrow("OPERATION_CLAIM");
+  expect(parseStoreDialogue(claim, [...sources, recorded], "")).not.toBeNull();
+  expect(parseStoreDialogue(answer("收到，您想參加的共 2 位，尚未報名。"), sources, "")).not.toBeNull();
   const failed = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: false, error: "FAILED" }) };
   expect(() => parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: [] }), [...sources, failed], "")).toThrow("OPERATION_CLAIM");
   // Seen with the real model: 「已轉請竹北店確認」 / 「已請門市確認」 without any tool call is a false claim.
@@ -533,11 +538,33 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
       .toThrow();
   });
 
+  it.each(["LINE", "MSGR", "TRIAL"] as const)("shares flexible arrival limits across modules on %s", async channel => {
+    const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+    for (const store of ["蒸足", "美業", "運動", "音樂"]) {
+      const rules = storeDialogueInstructions(defaultAiButlerSettings(), store, channel, store === "蒸足");
+      expect(rules).toContain("提早到不等於改期");
+      expect(rules).toContain("無位提供查證的替代時段");
+      expect(rules).toContain("例外或超權轉達店長");
+      expect(rules).toContain("不承諾接待");
+      expect(rules).toContain("尊重店長同意，核對紀錄勿重送");
+      expect(rules).toContain("未改成保留原約");
+    }
+  });
+
   it("the LINE instructions state the three states once; the trial channel is unchanged", async () => {
     const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
     const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
     expect(line).toContain("三種狀態不同");
-    expect(line).toContain("你看不到這些人工訊息，不要否定");
+    expect(line).toContain("未見原文也不要否定");
+    for (const rules of [line, storeDialogueInstructions(defaultAiButlerSettings(), "音樂教室", "MSGR")]) {
+      expect(rules).toContain("依引用原文及前後文判斷短答");
+      expect(rules).toContain("意向不等於授權");
+      expect(rules).toContain("recentConversation 的 assistant 是你");
+      expect(rules).toContain("接續你剛問的人數等資料就是待辦，必須 answer，不能 wait");
+      expect(rules).toContain("孤立人數（含引用缺失）");
+      expect(rules).toContain("不查工具，action 用 wait");
+      expect(rules).toContain("僅轉達改期時說原約不變");
+    }
     expect(line).toContain("個別處理只適用這位顧客，不是全店規則");
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("三種狀態不同");
   });

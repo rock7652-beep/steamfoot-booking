@@ -20,6 +20,7 @@
  * LINE webview：外部跳轉一律 `button + window.location.href`（PR #184 教訓）。
  */
 
+import { EntryRecovery } from "../entry-recovery";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -626,6 +627,7 @@ function Loading({ text }: { text: string }) {
         aria-hidden
       />
       <p className="text-sm text-earth-600">{text}</p>
+      <EntryRecovery />
     </div>
   );
 }

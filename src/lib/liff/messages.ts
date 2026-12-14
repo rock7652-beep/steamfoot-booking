@@ -59,6 +59,8 @@ export const storeMapUrl = "https://maps.app.goo.gl/EyqUvkAaHCxu6iWz5?g_st=ic";
 
 export const liffMessages = {
   shell: {
+    slowEntry: "如果畫面一直沒有變化，請重新整理。",
+    reloadEntry: "重新整理",
     welcomeTitle: (storeName: string) => `歡迎使用${storeName} LINE 會員服務`,
     welcomeBody: "為了讓您查詢預約、剩餘堂數與接收服務提醒，請先確認您的會員資料。",
     courseWelcomeBody: "為了讓您查詢課程、預約與接收服務提醒，請先確認您的會員資料。",

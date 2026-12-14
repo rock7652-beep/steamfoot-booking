@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { todayRange } from "@/lib/date-utils";
+import { countReplyScope, storeTurnContext } from "./store-ai-turn-context";
 import { isSteamfootCareTurn } from "./store-ai-care-consent";
 import { completedStoreWork } from "./store-ai-tool-facts";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
@@ -323,13 +324,23 @@ export async function runStoreAiTrial(input: {
     ...turnContext.filter((s) => !backgroundIds.has(s.id)).map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const steamfoot = aiModule === "steamfoot";
   const careTurn = steamfoot && channel === "LINE" && isSteamfootCareTurn(message, previousReply);
-  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel, steamfoot, careTurn);
+  const question = prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message;
+  const pendingOperation = verified?.session.pendingBooking || verified?.session.pending;
+  const scope = channel === "TRIAL" || careTurn || pendingOperation || recent.at(-1)?.speaker === "user" ? "normal"
+    : countReplyScope(question, previousReply, turnContext, Boolean(choosingSlot));
+  const allowed = scope === "normal" ? tools : scope === "interest" ? tools.filter(t => t.name === "relay_customer_request") : [];
+  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, allowed, channel, steamfoot, careTurn, scope);
+  if (channel !== "TRIAL") domain.turnContext = pendingOperation ? "有待確認操作，先核對顧客意圖、最新紀錄與確認條件。"
+    : scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
+    : scope === "interest" ? (allowed.length ? "補充你詢問的活動人數，依工具結果回覆，意願不等於報名。"
+      : "只能確認收到人數。門市未收到紀錄，不得聲稱或承諾記錄、轉達或報名。")
+    : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
   input.onAnswering?.();
   const answer = await selectBrandAiAnswer(
-    prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
+    question, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
   );
   const latencyMs = Date.now() - started;
