@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { todayRange } from "@/lib/date-utils";
+import { isSteamfootCareTurn } from "./store-ai-care-consent";
 import { completedStoreWork } from "./store-ai-tool-facts";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
@@ -320,7 +321,9 @@ export async function runStoreAiTrial(input: {
     ...(choosingSlot ? [{ id: "pending-reschedule-choice", title: "改期待選時段", url: "", turnSpecific: true as const,
       text: "上一個改期時段不可用。顧客若還沒指定替代日期與 24 小時制時間（YYYY-MM-DD HH:mm），先請他選定，不自行挑選、改期或轉達門市。若已預覽了顧客親自選定的時段，可以按原有確認流程處理。" }] : []),
     ...turnContext.filter((s) => !backgroundIds.has(s.id)).map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
-  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel, aiModule === "steamfoot");
+  const steamfoot = aiModule === "steamfoot";
+  const careTurn = steamfoot && channel === "LINE" && isSteamfootCareTurn(message, previousReply);
+  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel, steamfoot, careTurn);
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };

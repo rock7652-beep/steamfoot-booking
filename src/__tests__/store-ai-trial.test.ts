@@ -713,9 +713,9 @@ it("Messenger uses the same customer-channel schema and bounded common instructi
 it("limits steamfoot LINE care guidance to the correct module and asks before handoff", async () => {
   const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
   const settings = defaultAiButlerSettings();
-  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE", true);
-  expect(line).toContain("本店是蒸足門市");
-  expect(line).toContain("當日覆寫、可約名額與截止以工具為準");
+  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE", true, true);
+  expect(line).toContain("蒸足 AI 數位管家");
+  expect(storeDialogueInstructions(settings, "暖暖蒸足", "LINE", true)).not.toContain("您同意讓我轉請店長一對一回覆嗎？");
   expect(line).toContain("您同意讓我轉請店長一對一回覆嗎？");
-  expect(storeDialogueInstructions(settings, "其他門市", "LINE")).not.toContain("本店是蒸足門市");
+  expect(storeDialogueInstructions(settings, "其他門市", "LINE")).not.toContain("蒸足 AI 數位管家");
 });

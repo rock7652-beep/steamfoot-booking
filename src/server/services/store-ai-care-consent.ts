@@ -5,9 +5,13 @@ const DECLINES_HANDOFF = /不要|不用|不想|不同意|先不用|先不要|不
 const REQUESTS_HANDOFF = /(?:請|想|希望|麻煩|可以|能否|能不能).{0,8}(?:店長|真人|人工客服|專人).{0,8}(?:回覆|聯繫|聯絡|接手|跟我|聊)|(?:請|幫我|麻煩).{0,6}(?:轉接|轉給|轉請|轉).{0,5}(?:店長|真人|人工客服|專人)/;
 const AGREES_TO_OFFER = /^(?:好|好的|好啊|好呀|可以|同意|我同意|願意|我願意|麻煩了)[\s！!。🙏👌👍]*$/u;
 
+export function isSteamfootCareTurn(text: string, previousReply: string): boolean {
+  return CARE_FEEDBACK.test(text) || previousReply.includes(STEAMFOOT_CARE_HANDOFF_QUESTION);
+}
+
 export function steamfootCareCanShare(text: string, previousReply: string): boolean {
   const offered = previousReply.includes(STEAMFOOT_CARE_HANDOFF_QUESTION);
-  if (!offered && !CARE_FEEDBACK.test(text)) return true;
+  if (!isSteamfootCareTurn(text, previousReply)) return true;
   if (DECLINES_HANDOFF.test(text)) return false;
   return REQUESTS_HANDOFF.test(text) || (offered && AGREES_TO_OFFER.test(text.trim()));
 }
