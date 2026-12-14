@@ -1,3 +1,4 @@
+import { entryHeaders, entryTrace } from "./entry-trace";
 import { reportLiffMemberSessionExpired } from "./session-events";
 
 export type LiffSessionInput = { idToken: string; storeSlug: string };
@@ -33,7 +34,7 @@ export async function refreshLiffSession(
     const body = await (exchange ?? (async (payload: LiffSessionInput) => {
       const response = await fetch("/api/liff/exchange", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...entryHeaders(entryTrace(input.storeSlug)) },
         credentials: "same-origin",
         cache: "no-store",
         body: JSON.stringify(payload),

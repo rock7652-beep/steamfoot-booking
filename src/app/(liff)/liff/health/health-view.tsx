@@ -20,6 +20,7 @@
  * LINE webview：外部跳轉一律 `button + window.location.href`（PR #184 教訓）。
  */
 
+import { entryTrace, entryHeaders } from "@/lib/liff/entry-trace";
 import { EntryRecovery } from "../entry-recovery";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -71,13 +72,16 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    const trace = entryTrace(storeSlug);
     let stage = "init";
-    const report = (reason: "timeout" | "failed" | "expired") => {
-      const reference = crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0");
-      void fetch("/api/liff/health-load", {
-        method: "POST", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
-        headers: { "x-health-stage": stage, "x-health-reason": reason, "x-health-reference": reference },
-      }).catch(() => {});
+    const report = (reason: "timeout" | "failed" | "expired" | "ready" | "recovered" | "opened") => {
+      const reference = trace?.reference ?? crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0");
+      try {
+        void fetch("/api/liff/health-load", {
+          method: "POST", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
+          headers: { ...entryHeaders(trace), "x-health-stage": stage, "x-health-reason": reason, "x-health-reference": reference },
+        }).catch(() => {});
+      } catch { /* A diagnostic failure cannot prevent a retry. */ }
       return reference;
     };
     const timer = window.setTimeout(() => {
@@ -85,9 +89,11 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
       setState({ kind: "timeout", reference: report("timeout") });
     }, 10_000);
     void (async () => {
+      if (trace) report("opened");
       await initLiff(liffId);
       if (signal.aborted) return;
       if (!isInLineClient()) {
+        if (trace) report("failed");
         setState({ kind: "not_in_line_app" });
         return;
       }
@@ -99,9 +105,10 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
         return;
       }
 
+      let retried = false;
       const result = await loadHealthWithSessionRefresh({ idToken, storeSlug }, {
         signal,
-        readToken: getIDToken,
+        readToken: () => { const next = getIDToken(); retried = !!next && next !== idToken; return next; },
         onVerified: () => { stage = "summary"; },
       });
       if (signal.aborted) return;
@@ -118,6 +125,7 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
           setState({ kind: "expired" });
           return;
         case "ok":
+          if (trace) report(retried ? "recovered" : "ready");
           if (result.linked) {
             setState({
               kind: "linked",
@@ -129,6 +137,7 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
           }
           return;
         case "no_customer":
+          if (trace) report("failed");
           setState({ kind: "no_customer" });
           return;
         case "service_unavailable":
