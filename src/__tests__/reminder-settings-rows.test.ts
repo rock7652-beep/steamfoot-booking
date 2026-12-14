@@ -78,3 +78,17 @@ it('preserves the selected store route when navigating a standalone reminder tab
  await act(async()=>host.querySelector('button')!.click());expect(m.push).toHaveBeenCalledWith('/s/test-store/admin/dashboard/reminders?tab=manager');
  }finally{window.history.replaceState(null,'','/');}
 });
+
+it('AI 數位店長日報 is a status on each bound recipient where the store AI is live, never a switch',async()=>{
+ const base={roleLabel:'店長',isActive:true,linkedAt:new Date(),sameDayBookingEnabled:false,preferences:{managerReport:false}};
+ const recipients=[{...base,id:'a',displayName:'店主',reportGrantedBy:'店主',reportIncludesRevenue:true},{...base,id:'b',displayName:'櫃台',reportGrantedBy:null}];
+ await act(async()=>root.render(h(ReminderSettingsScope,null,h(LineNotificationRecipientsCard,{storeId:'store-a',recipients,managerReport:true}))));
+ const [owner,desk]=Array.from(host.querySelectorAll<HTMLElement>('[data-notification-recipient]'));
+ expect(owner.textContent).toContain('AI 數位店長日報');expect(owner.textContent).toContain('每晚 22:00 自動發送');
+ expect(owner.textContent).toContain('內容依 店主 的後台權限');expect(owner.textContent).toContain('包含營收');
+ expect(owner.querySelector('input[aria-label="店主 AI 數位店長日報"]')).toBeNull();
+ expect(desk.textContent).toContain('每晚 22:00 發送精簡版');expect(desk.textContent).toContain('不含營收、顧客姓名');expect(desk.textContent).not.toContain('包含營收');
+ // A store whose AI is not live shows nothing about the report.
+ await act(async()=>root.render(h(ReminderSettingsScope,null,h(LineNotificationRecipientsCard,{storeId:'store-a',recipients}))));
+ expect(host.textContent).not.toContain('AI 數位店長日報');
+});

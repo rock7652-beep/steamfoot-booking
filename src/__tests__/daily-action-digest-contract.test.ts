@@ -37,11 +37,17 @@ describe("daily action digest source contract", () => {
     expect(route).toContain("Unauthorized");
     expect(service).toContain("for (const store of stores)");
     expect(service).toContain("[DailyActionDigest] store failed");
-    // AI 數位店長日報 is its own notification; its delivery failures count in the cron result (Codex P2).
+    // AI 數位店長日報 is its own notification, sent at 22:00 by its own cron; its delivery failures count in the cron
+    // result (Codex P2), and one store's failure never stops the others.
+    const reportRoute = source("src/app/api/cron/store-manager-report/route.ts");
+    expect(reportRoute).toContain("CRON_SECRET");
+    expect(reportRoute).toContain("runStoreManagerReports");
     expect(service).toContain('type: "STORE_MANAGER_REPORT"');
-    expect(service).toContain("if (merged.failed) result.failed += 1;");
-    // One notification a day: the digest skips only recipients the report already carried the to-dos to.
-    expect(service).toContain("mergedReportEventKey: merged.eventKey");
+    expect(service).toContain("if (sent.failed) result.failed += 1;");
+    expect(service).toContain("[StoreManagerReport] store failed");
+    // One notification a day: the 09:00 digest skips only recipients last night's 22:00 report carried the to-dos to.
+    expect(service).toContain("mergedReportEventKey: storeManagerReportEventKey(store.id, lastNight)");
+    expect(service).toContain("mergedReportSentFrom: storeManagerReportEveningFrom(lastNight).toISOString()");
     expect(service).toContain('delivery.status === "failed" || (delivery.status === "sent" && delivery.failedCount > 0)');
   });
 });

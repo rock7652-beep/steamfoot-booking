@@ -51,8 +51,10 @@ describe("merged notification and HQ audit guide corrections", () => {
 
   it("explains saved Flex versus legacy text retries without widening the scope", () => {
     // 9 existing types + AI_BUTLER_BOOKING_CHANGE (store AI work) + CUSTOMER_REQUEST (needs the AI relays),
-    // both on the same recipients and preference as human support, + STORE_MANAGER_REPORT (its own preference).
-    expect(Object.keys(MANAGER_EVENT_PREFERENCE)).toHaveLength(12);
+    // both on the same recipients and preference as human support. STORE_MANAGER_REPORT has no preference: the AI
+    // 數位管家 sends it to every linked recipient.
+    expect(Object.keys(MANAGER_EVENT_PREFERENCE)).toHaveLength(11);
+    expect(MANAGER_EVENT_PREFERENCE).not.toHaveProperty("STORE_MANAGER_REPORT");
     expect(guide("F04").details.join(" ")).toContain("重試沿用該次已保存的卡片內容");
     expect(guide("F04").details.join(" ")).toContain("仍以原文字重試");
     expect(guide("F04").details.join(" ")).toContain("週報、LINE 綁定回覆與顧客手動訊息不在此範圍");

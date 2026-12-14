@@ -678,11 +678,13 @@ it("AI Core phase B: the LINE answer schema has no simulated action; an answer w
   const { storeDialogueDomain } = await import("@/server/services/store-ai-dialogue");
   const settings = defaultAiButlerSettings();
   const k = { version: "v", sources, storeName: "暖暖蒸足" };
-  const schemaOf = (channel: "LINE" | "TRIAL") =>
+  const schemaOf = (channel: "LINE" | "TRIAL" | "MSGR") =>
     (storeDialogueDomain(k, settings, "暖暖蒸足", [], channel).domain.format(sources) as { schema: { properties: object; required: string[] } }).schema;
   expect(Object.keys(schemaOf("LINE").properties)).not.toContain("simulatedAction");
   expect(schemaOf("LINE").required).not.toContain("simulatedAction");
   expect(schemaOf("TRIAL").required).toContain("simulatedAction");
+  expect(Object.keys(schemaOf("MSGR").properties)).not.toContain("simulatedAction");
+  expect(schemaOf("MSGR").required).not.toContain("simulatedAction");
   const parsed = parseStoreDialogue({ action: "answer", answer: "首次體驗 NT$499。", sourceIds: ["plans"] }, sources, "");
   expect(parsed).toMatchObject({ simulatedAction: "none" });
 });
@@ -695,4 +697,15 @@ it("AI Core phase B: brand-only rules live in the brand AI, not the shared core"
   expect(BRAND_AI_DIALOGUE_INSTRUCTIONS).toContain("官網申請後的服務流程不等於本對話已轉接或安排聯繫");
   expect(store).not.toContain("官網申請");
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("資料不足時誠實說明");
+});
+
+
+it("Messenger uses the same customer-channel schema and bounded common instructions", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE");
+  const messenger = storeDialogueInstructions(settings, "暖暖蒸足", "MSGR");
+  expect(messenger).toContain("官方 Messenger 正式服務");
+  expect(messenger).not.toContain("官方 LINE 正式服務");
+  expect(Math.abs(Buffer.byteLength(messenger) - Buffer.byteLength(line))).toBeLessThanOrEqual(64);
 });

@@ -32,16 +32,16 @@ describe("incremental guide audit accounting", () => {
   });
 
   it("records the current main and attributes prior acceptance without clearing new revisions", () => {
-    expect(state.lastInventoriedMainCommit).toBe("a1254b4983dc41f627f32f5662f637dd95bad5e2");
-    expect(state.previousSuccessfulAuditCommit).toBe("287ead05e175901c4f313ff85aa03c1e0ee40246");
+    expect(state.lastInventoriedMainCommit).toBe("93f557b80a8cfd41d7247c7a7a79b0ac7349560a");
+    expect(state.previousSuccessfulAuditCommit).toBe("a1254b4983dc41f627f32f5662f637dd95bad5e2");
     expect(state.priorUserAcceptance.status).toBe("user-confirmed-passed");
     expect(state.authenticatedAcceptance.guideIdsCleared).toEqual([]);
     expect(state.backendCatalogFrontendRetirement.articleCount).toBe(8);
     expect(state.frontendNewGuideIds).toEqual([]);
     const history = JSON.parse(readFileSync(state.previousAuditSnapshot, "utf8"));
-    expect(history.lastInventoriedMainCommit).toBe("287ead05e175901c4f313ff85aa03c1e0ee40246");
-    expect(history.totalInteractionPendingCount).toBe(165);
-    expect(state.interactionPendingGuideIds.filter((id: string) => !history.interactionPendingGuideIds.includes(id))).toEqual(["MSG01"]);
+    expect(history.lastInventoriedMainCommit).toBe("a1254b4983dc41f627f32f5662f637dd95bad5e2");
+    expect(history.totalInteractionPendingCount).toBe(166);
+    expect(state.interactionPendingGuideIds.filter((id: string) => !history.interactionPendingGuideIds.includes(id))).toEqual([]);
     expect(history.interactionPendingGuideIds.every((id: string) => state.interactionPendingGuideIds.includes(id))).toBe(true);
     const reconciliation = JSON.parse(readFileSync(state.acceptanceReconciliation.data, "utf8"));
     expect(reconciliation.rows.map((row: { id: string }) => row.id).sort()).toEqual([...state.interactionPendingGuideIds].sort());

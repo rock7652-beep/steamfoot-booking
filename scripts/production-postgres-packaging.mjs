@@ -11,7 +11,7 @@ const unused=/^node_modules\/@prisma\/client\/runtime\/query_engine_bg\.(cockroa
 // only these review images outside the ephemeral build root, never runtime assets.
 const reviewScreenshot=/^artifacts\/.*\.(?:png|jpe?g|webp)$/i;
 export function assertProductionPackaging(env,root){
- if(env.VERCEL!=='1'||env.VERCEL_ENV!=='production'||env.VERCEL_PROJECT_ID!=='prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR'||env.VERCEL_GIT_COMMIT_REF!=='main'||env.VERCEL_GIT_REPO_OWNER!=='rock7652-beep'||env.VERCEL_GIT_REPO_SLUG!=='steamfoot-booking'||env.WORKERS_CI_BRANCH||env.CF_PAGES_BRANCH||env.SUBSCRIPTION_REFERRAL_QA||env.MARKETING_PUBLICATION_LOCAL_QA||!/^\/vercel\/path[0-9]+$/.test(root))throw Error('Production packaging requires the exact production main project and Vercel build sandbox');
+ if(env.VERCEL!=='1'||env.VERCEL_ENV!=='production'||env.VERCEL_PROJECT_ID!=='prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR'||env.VERCEL_GIT_COMMIT_REF!=='main'||env.VERCEL_GIT_REPO_OWNER!=='rock7652-beep'||env.VERCEL_GIT_REPO_SLUG!=='steamfoot-booking'||env.WORKERS_CI_BRANCH||env.CF_PAGES_BRANCH||env.SUBSCRIPTION_REFERRAL_QA||env.MARKETING_PUBLICATION_LOCAL_QA||!(root==='/vercel/build'||/^\/vercel\/path[0-9]+$/.test(root)))throw Error('Production packaging requires the exact production main project and Vercel build sandbox');
 }
 export function inspectProductionPackage(root,dist='.next'){
  for(const schema of ['prisma/schema.prisma','course-prisma/schema.prisma','beauty-prisma/schema.prisma'])if(!/datasource\s+db\s*\{[^}]*provider\s*=\s*"postgresql"/.test(readFileSync(join(root,schema),'utf8')))throw Error('All runtime datasources must remain PostgreSQL');

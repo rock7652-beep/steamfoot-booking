@@ -1,3 +1,5 @@
+import { captureMessengerInquiry, type MessengerInquiryInput } from '@/server/services/messenger-inquiry';
+import { pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
 import { handleMessengerConnectionTest, readChannelConnection, type ChannelConnection } from "@/server/services/store-channel-onboarding";
@@ -85,10 +87,32 @@ async function handleMessagingEvent(
   const message = event.message;
   const messageId = event.postback?.mid || message?.mid;
   const senderId = event.sender?.id;
-  if (message?.is_echo || !senderId || !messageId) return;
+  if (!senderId) return;
+  if (!message?.is_echo && (!store.connection || store.connection.enabled)) {
+    await captureMessengerInquiry(event, store.id, pageId);
+  }
+  if (!messageId) return;
+  if (message?.is_echo) {
+    const customer = event.recipient?.id;
+    if (!customer || senderId !== pageId || (store.connection && !store.connection.enabled)) return;
+    const key = pilotKey(process.env, store.id, pageId, customer);
+    if (!key) return;
+    const until = echoDeadline(process.env.MESSENGER_APP_ID!.trim(), message.app_id, event.timestamp, Date.now());
+    if (until) await (await import("@/server/services/store-ai-messenger")).holdMessengerPilot(store.id, customer, key, until);
+    return;
+  }
 
   const text = event.postback?.payload?.trim() || message?.quick_reply?.payload?.trim() || message?.text?.trim();
   if (!text) return;
+
+  if (pilotChallenge.test(text)) {
+    if (message?.text?.trim() === text && !message.quick_reply && !event.postback
+      && event.recipient?.id === pageId && (!store.connection || store.connection.enabled)) {
+      const { prisma } = await import('@/lib/db');
+      await recordPilotCandidate(prisma, process.env, store.id, pageId, senderId, text, event.timestamp);
+    }
+    return;
+  }
 
   if (!store.connection && await handleLegacyMessengerTest(store.id, pageId, text, senderId)) return;
 
@@ -97,6 +121,14 @@ async function handleMessagingEvent(
     if (!store.connection.enabled) return;
   }
 
+  const key = event.recipient?.id === pageId ? pilotKey(process.env, store.id, pageId, senderId) : null;
+  const pilot = key ? await import("@/server/services/store-ai-messenger") : null;
+  if (key && pilot && await pilot.pilotHeld(key)) return;
+  const ai = key && pilot
+    ? await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key,
+      storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text,
+      occurredAt: new Date(event.timestamp ?? NaN) }) : null;
+  if (ai?.held) return;
   const runtime = new DigitalButlerRuntime();
   const result = await runtime.handleText({
     storeId: store.id,
@@ -107,9 +139,14 @@ async function handleMessagingEvent(
     webhookEventId: messageId,
     occurredAt: new Date(event.timestamp || Date.now()),
     text,
+    deferToAi: async () => Boolean(ai),
   });
 
-  if (!result.handled || result.messages.length === 0) return;
+  if (!result.handled) {
+    if (ai) await ai.answer(result.pendingQuestion);
+    return;
+  }
+  if (result.messages.length === 0) return;
 
   const messages = await Promise.all(result.messages.map(async (intent) => {
     if (intent.type !== "text" || intent.urlButton?.url !== ZHUBEI_EXPERIENCE_BOOKING_URL) return intent;
@@ -139,6 +176,26 @@ async function handleMessagingEvent(
     }
   }));
 
+  if (key && pilot) {
+    const activeId = result.replyGuard?.requiresActiveConversation ? result.replyGuard.conversationId : undefined;
+    for (const outgoing of digitalButlerIntentsToMessengerMessages(messages)) {
+      const sent = await pilot.dispatchPilotFixed(store.id, pageId, senderId, key, activeId, ai?.canContinue,
+        async (tx, onDispatch) => {
+          if (store.connection) {
+            const current = await readChannelConnection(store.id, tx);
+            if (!current?.enabled || current.revision !== store.connection.revision) return false;
+          }
+          const delivery = await sendMessengerMessages({
+            pageId, pageAccessToken: store.accessToken, authorizationReader: tx,
+            recipientId: senderId, messages: [outgoing], onDispatch,
+          });
+          if (!delivery.success) throw new Error(delivery.error ?? "Messenger reply delivery failed");
+          return true;
+        });
+      if (!sent) break;
+    }
+    return;
+  }
   const deliver = async (authorizationReader?: MessengerAuthorizationReader): Promise<void> => {
     if (store.connection) {
       const current = await readChannelConnection(store.id, authorizationReader);
@@ -176,15 +233,4 @@ type MessengerWebhookPayload = {
   }>;
 };
 
-type MessengerMessagingEvent = {
-  sender?: { id?: string };
-  recipient?: { id?: string };
-  timestamp?: number;
-  message?: {
-    mid?: string;
-    text?: string;
-    is_echo?: boolean;
-    quick_reply?: { payload?: string };
-  };
-  postback?: { mid?: string; payload?: string };
-};
+type MessengerMessagingEvent = MessengerInquiryInput;

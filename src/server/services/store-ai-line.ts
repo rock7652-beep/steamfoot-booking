@@ -9,14 +9,12 @@ import { fetchLineMessageImage, replyMessage, startLineLoadingAnimation, type Li
 import { getLineConfigForStore } from "@/lib/line-config";
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
+import { storeAiServingGate, storeAiChannelDailyLimit } from "./store-ai-serving";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
-import { readStoreAiModule, resolveStoreAiLineMember, storeAiModuleServing } from "./store-ai-module";
-import { loadDayBusinessHoursContext } from "@/lib/business-hours-resolver";
-import { addTaiwanDuration, getNowTaipeiHHmm, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
-import { isAiButlerOnDuty, storeAiModuleSettings, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
+import { readStoreAiModule, resolveStoreAiLineMember } from "./store-ai-module";
+import { storeAiModuleSettings, type AiButlerHumanHandoff } from "@/lib/ai-butler-settings";
 import type { BrandAiEnv } from "./brand-ai-provider";
-import { readAiButlerSettings } from "./ai-butler-settings";
 import { aiOperatingPolicy } from "./ai-operating-policy";
 import { CUSTOMER_LIMIT_ERROR, customerHourlyUsage, customerLimitMinutes, IMAGE_LIMIT_ERROR, runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
 import { CUSTOMER_IMAGE_LABELS, customerImageReplyTurnText, customerImageSource, customerImageTurnText, describeCustomerImage, unreadableImageSource, type CustomerImageKind } from "./store-ai-customer-image";
@@ -55,8 +53,7 @@ export const storeAiImageMessage = (kind: CustomerImageKind) =>
   `（顧客剛傳來一張新的${CUSTOMER_IMAGE_LABELS[kind]}圖片，內容見「顧客剛傳來的圖片」；這是新的一張，請只依這張圖片回應，不要當成先前圖片的補充）`;
 
 export function storeAiLineDailyLimit(env: BrandAiEnv) {
-  const value = env.STORE_AI_LINE_DAILY_LIMIT;
-  return value && /^[1-9]\d{0,4}$/.test(value) ? Number(value) : 300;
+  return storeAiChannelDailyLimit(env);
 }
 
 /**
@@ -73,23 +70,10 @@ export function storeAiScopeKey(storeId: string, lineUserId: string) {
   return createHmac("sha256", secret).update("store-ai-memory-v1\0").update(storeId).update("\0").update(lineUserId).digest("hex");
 }
 
-/** Every gate is server-side and re-read per message; any "no" leaves the existing LINE behaviour unchanged. */
+/** Keep LINE's independent delivery stop outside the shared AI serving gate. */
 export async function storeAiLineGate(storeId: string, env: BrandAiEnv, database = prisma) {
-  if (env.BRAND_AI_ENABLED !== "1" || !env.OPENAI_API_KEY?.trim()) return null;
   if (isSystemLineDeliveryPaused() || isPreviewExternalIntegrationBlocked()) return null;
-  if (!(await hasStoreFeature(storeId, FEATURES.AI_BUTLER))) return null;
-  const aiModuleOfStore = await readStoreAiModule(storeId);
-  if (!aiModuleOfStore || !(await storeAiModuleServing(storeId, aiModuleOfStore))) return null;
-  const { settings } = await readAiButlerSettings(storeId, database);
-  if (!settings.enabled) return null;
-  const today = toLocalDateStr();
-  const day = await loadDayBusinessHoursContext(storeId, today);
-  const onDuty = isAiButlerOnDuty({
-    settings, nowHHmm: getNowTaipeiHHmm(),
-    today: { weekday: parseTaiwanDateToDbDate(today).getUTCDay(), periods: day.baseRule.periods },
-    yesterday: { weekday: parseTaiwanDateToDbDate(addTaiwanDuration(today, -1, "DAY")).getUTCDay() },
-  });
-  return onDuty ? settings : null;
+  return storeAiServingGate(storeId, env, database);
 }
 
 const OPEN_SUPPORT = ["NEW", "CONTACTING", "QUOTED"] as const;

@@ -142,14 +142,17 @@ export async function sendMessengerMessages(input: {
   messages: MessengerMessage[];
   connectionTestRevision?: string;
   authorizationReader?: MessengerAuthorizationReader;
+  /** Called after the HTTP request starts, so an ownership transaction can release its connection. */
+  onDispatch?: () => void;
   legacyMigrationTest?: { id: string; revision: string };
+  authorization?: import("./messenger-delivery-authorization").MessengerDeliveryExpectation;
 }): Promise<{ success: boolean; error?: string }> {
   if (isPreviewExternalIntegrationBlocked()) {
     return { success: false, error: "Preview outbound Messenger delivery is blocked" };
   }
   for (const message of input.messages) {
-    if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision, input.legacyMigrationTest, input.authorizationReader))) return { success: false, error: 'Messenger authorization is inactive' };
-    const response = await fetch(
+    if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision, input.legacyMigrationTest, input.authorizationReader, input.authorization))) return { success: false, error: 'Messenger authorization is inactive' };
+    const pending = fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {
         method: "POST",
@@ -165,6 +168,8 @@ export async function sendMessengerMessages(input: {
       },
     );
 
+    input.onDispatch?.();
+    const response = await pending;
     if (!response.ok) {
       const errorBody = await response.text().catch(() => "");
       console.error("[Messenger Send API] delivery failed", {

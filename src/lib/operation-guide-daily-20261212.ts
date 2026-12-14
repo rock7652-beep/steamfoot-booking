@@ -20,9 +20,11 @@ export const dailyOperationGuides20261212: OperationGuide[] = [
       "既有粉專顯示需驗證新授權時，按「驗證現有粉專授權」，原連線持續服務且不先改訂閱。測試碼只顯示一次，可複製；依台灣時間的期限完成收發驗證，再確認結果及「套用已驗證授權」。驗證通過尚未套用不等於新授權已生效。",
       "遺失測試碼、失敗或逾時時取消驗證再重新授權；未完成、取消或逾時保留原連線。套用前系統再核對粉專與訂閱，失敗不能當成已切換；不要為驗證先停用原Messenger。",
       "「停用 Messenger」停止本店蒸管家回覆，不撤銷Facebook授權；Facebook「管理授權」移除商業整合可能影響同一帳號授權的其他粉專，須另行確認影響。撤銷及刪除回呼依平台流程處理，不在此建立前台教學。",
-      "Messenger提醒改用本店有效授權憑證；有連線或收發驗證成功不代表完整AI問答、所有提醒或真人接手皆已驗收。未開放、憑證失效或結果不明時查原狀態，不重複發送驗證訊息。"
+      "Messenger提醒改用本店有效授權憑證；有連線或收發驗證成功不代表完整AI問答、所有提醒或真人接手皆已驗收。未開放、憑證失效或結果不明時查原狀態，不重複發送驗證訊息。",
+      "Messenger共用門市AI已接入受限試行：只對已核准的同一門市、粉專及單一身分提供服務，不代表所有已連接粉專或所有顧客均啟用。其他身分與原粉專服務維持既有流程；有訊息回音時可觸發安全暫停，不將回音本文當AI輸入。",
+      "一次性配對回覆或已簽署來源與洽詢時間記錄，只是受限驗證／來源證據，不會開啟AI、授予登入／會員權益或改回覆規則。店長不需另外建立洽詢入口；本篇不教前台配對逐步操作，不代替Meta或真機驗收。"
     ],
-    "keywords": "Messenger Facebook 粉專 自助連接 授權 待測試 尚未啟用 已啟用 驗證現有粉專授權 原連線持續服務 複製測試碼 逾時 取消驗證 套用已驗證授權 停用 商業整合 撤銷 十分鐘",
+    "keywords": "Messenger Facebook 粉專 自助連接 授權 待測試 尚未啟用 已啟用 驗證現有粉專授權 原連線持續服務 複製測試碼 逾時 取消驗證 套用已驗證授權 停用 商業整合 撤銷 十分鐘 限定試行 單人試行 配對 不自動開AI 回音 洽詢來源",
     "modules": [
       "steamfoot",
       "course",
@@ -36,7 +38,10 @@ export const dailyOperationGuides20261212: OperationGuide[] = [
       "src/server/services/store-channel-onboarding.ts",
       "src/server/services/messenger-legacy-migration.ts",
       "src/server/services/messenger-authorization-lifecycle.ts",
-      "src/server/services/messenger-utility-reminder.ts"
+      "src/server/services/messenger-utility-reminder.ts",
+      "src/server/services/store-ai-messenger.ts",
+      "src/server/services/messenger-pilot.ts",
+      "src/server/services/messenger-inquiry.ts"
     ],
     "verification": "source-reviewed",
     "kind": "howto",
