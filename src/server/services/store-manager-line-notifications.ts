@@ -1,3 +1,5 @@
+import { isSteamfootCareHandoff, STEAMFOOT_CARE_HANDOFF_SUMMARY } from "@/lib/digital-butler-answer-summary";
+import { prisma } from "@/lib/db";
 import { deriveBaseUrl } from "@/lib/base-url";
 import { type LineMessage } from "@/lib/line";
 import { deliverManagerNotification } from "./manager-notification-delivery";
@@ -182,6 +184,7 @@ export function buildStoreManagerNotificationMessage(
   event: StoreManagerNotificationEvent & {eventCreatedAt?:Date},
   /** The report lines this recipient may see (STORE_MANAGER_REPORT only). */
   reportLines: string[] = [],
+  support?: { customerLabel?: string; postVisitCare: boolean },
 ): Extract<LineMessage, { type: "text" }>[] {
   switch (event.type) {
     case "AI_BUTLER_BOOKING_CHANGE":
@@ -290,10 +293,12 @@ export function buildStoreManagerNotificationMessage(
         text: [
           "🙋 顧客要求真人客服",
           "",
+          ...(support?.customerLabel ? [`顧客：${support.customerLabel}`] : []),
+          ...(support?.postVisitCare ? [`需求：${STEAMFOOT_CARE_HANDOFF_SUMMARY}`] : []),
           `來源：${providerNotificationLabel(event.provider)}`,
           "狀態：等待門市夥伴接手",
           "",
-          `前往後台接手：${waitingHumanSupportUrl(event.storeSlug)}`,
+          `前往後台接手：${supportLeadUrl(event.storeSlug, event.leadId)}`,
         ].join("\n"),
       }];
 
@@ -363,6 +368,20 @@ export function buildStoreManagerNotificationMessage(
   }
 }
 
+async function supportNoticeDetails(event: Extract<StoreManagerNotificationEvent, { type: "HUMAN_SUPPORT_REQUESTED" }>) {
+  const { HUMAN_SUPPORT_COMPLETION_ACTION_KEY } = await import("./human-support-handoff");
+  const lead = await prisma.digitalButlerLead.findFirst({
+    where: { id: event.leadId, storeId: event.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY },
+    select: { customerDisplayName: true, customerReference: true, submittedAnswers: true },
+  });
+  // Notification cards parse lines as links. Display only a single plain-text identifier.
+  const label = lead?.customerDisplayName?.trim() || lead?.customerReference?.trim();
+  return {
+    customerLabel: label?.replace(/[\p{Cc}\s]+/gu, " ").replace(/https?:\/\//gi, "").trim().slice(0, 80),
+    postVisitCare: isSteamfootCareHandoff(lead?.submittedAnswers),
+  };
+}
+
 async function ownershipPostbacks(event: StoreManagerNotificationEvent) {
   if (event.type !== "HUMAN_SUPPORT_REQUESTED" && event.type !== "HUMAN_SUPPORT_FINAL_REMINDER" && event.type !== "CUSTOMER_REQUEST") return undefined;
   try {
@@ -391,7 +410,9 @@ export async function notifyStoreManagerOnLine(
     type: event.type,
     eventCreatedAt:event.eventCreatedAt,
     sameDayTrial: event.type === "PUBLIC_TRIAL_BOOKING_CREATED" && event.bookingDate === toLocalDateStr(),
-    messages: buildStoreManagerNotificationMessage(event),
+    messages: buildStoreManagerNotificationMessage(event, [], event.type === "HUMAN_SUPPORT_REQUESTED"
+      ? await supportNoticeDetails(event).catch(() => undefined)
+      : undefined),
     // 我來回覆／交還 AI on notices about one LINE customer (no new notice): the buttons open or close that customer's
     // human support case, the only record of who owns the conversation (ai-conversation-ownership.ts).
     postbacks: await ownershipPostbacks(event),
