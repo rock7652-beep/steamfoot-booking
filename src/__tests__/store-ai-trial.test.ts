@@ -538,7 +538,10 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
     const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
     expect(line).toContain("三種狀態不同");
     expect(line).toContain("未見原文也不要否定");
-    expect(line).not.toContain("明確接受近期門市具體時段邀約");
+    for (const rules of [line, storeDialogueInstructions(defaultAiButlerSettings(), "音樂教室", "MSGR")]) {
+      expect(rules).toContain("依引用原文及前後文判斷短答");
+      expect(rules).toContain("意向不等於授權");
+    }
     expect(line).toContain("個別處理只適用這位顧客，不是全店規則");
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("三種狀態不同");
   });
