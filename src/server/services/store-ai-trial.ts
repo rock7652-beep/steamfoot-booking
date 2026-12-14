@@ -2,6 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { todayRange } from "@/lib/date-utils";
+import { storeTurnContext } from "./store-ai-turn-context";
 import { isSteamfootCareTurn } from "./store-ai-care-consent";
 import { completedStoreWork } from "./store-ai-tool-facts";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
@@ -314,8 +315,8 @@ export async function runStoreAiTrial(input: {
   // The current time and everything about this customer are turn-specific: sent after the store's stable knowledge.
   const sources = [...knowledge.sources.map((s) => ((s.id === "now" || backgroundIds.has(s.id) || (s.id === "knowledge-index" && deferredBackground.length)) ? { ...s, turnSpecific: true as const } : s)),
     { id: "customer", title: "對話對象", url: "", turnSpecific: true as const,
-    text: verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`) + (habits ? `\n${habits}` : "")
-      : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
+    text: (channel === "TRIAL" ? "" : storeTurnContext(recent, turnContext, Boolean(choosingSlot)) + "\n") + (verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`) + (habits ? `\n${habits}` : "")
+      : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。") },
     // Shown only when there is something remembered (an empty memory costs nothing in the request).
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "", turnSpecific: true as const }] : []),
     ...(choosingSlot ? [{ id: "pending-reschedule-choice", title: "改期待選時段", url: "", turnSpecific: true as const,
