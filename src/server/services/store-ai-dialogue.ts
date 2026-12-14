@@ -246,6 +246,8 @@ const DONE_CLAIM = new RegExp([
 ].join("|"));
 // Claims that the customer was handed to a person or the store was told.
 // Also 「已幫您把(需求/意願…)轉給門市」 (up to 20 characters between 把 and the verb) and 「已轉請／已請門市確認」.
+// Acknowledging a message is not proof that a store request was saved.
+const REQUEST_RECORD_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,36})?(?:記錄|紀錄|登記|記下|備註)(?=[^。！？\n]{0,40}(?:意願|需求|報名|申請))|(?:意願|需求|報名|申請)[，, ]*已(?:經)?(?:為|幫|替)?[您你]?(?:記錄|紀錄|登記|記下|備註)/u;
 const RELAY_CLAIM = /已(?:經)?(?:為|幫|替)?[您你]?(?:(?:把|將)[^。！？\n]{0,20})?(?:轉接|轉給|轉交|通知|聯繫|轉達|告知|記錄給|轉請|請(?:店長|門市|專人|人員|[^。！？\n]{0,6}店))(?:店長|門市|真人|專人|人員)?/;
 /** The conversation-context source (store-ai-conversation-context): its customer messages are never approved values. */
 export const STORE_AI_CONTEXT_SOURCE_ID = "conversation-context";
@@ -505,6 +507,9 @@ export function parseStoreDialogue(
   if (units.length && !claimsBacked(units, evidence)) throw Error("OPERATION_CLAIM");
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
+  if (REQUEST_RECORD_CLAIM.test(claimed)
+    && !toolResults.some(s => s.id === "tool-customer-request" && /"requestRecorded":true/.test(s.text))
+    && !refersToRecordedRequest(claimed, REQUEST_RECORD_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
   if (!relayed && RELAY_CLAIM.test(claimed) && !refersToRecordedRequest(claimed, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
   if (!relayed && promisesRelay(text) && !refersToRecordedRequest(text, FUTURE_RELAY, recorded)) throw Error("RELAY_PROMISED_WITHOUT_TOOL");
   // No tool confirms payments: the AI never says money was received or a payment went through (C: payment screenshots).

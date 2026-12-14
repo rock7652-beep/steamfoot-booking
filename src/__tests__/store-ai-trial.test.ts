@@ -71,6 +71,11 @@ it("says a person or the store was told only when a tool actually did it this tu
   // A recorded customer need backs "已轉給門市" even when the LINE push failed (recording and pushing are judged separately).
   const recorded = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: true, managerNotified: false }) };
   expect(parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: ["tool-customer-request"] }), [...sources, recorded], "")).not.toBeNull();
+  const claim = answer("收到，已為您記錄 2 位參加足部保養體驗活動的意願；這不代表報名成功。");
+  expect(() => parseStoreDialogue(claim, sources, "")).toThrow("OPERATION_CLAIM");
+  expect(() => parseStoreDialogue(claim, [...sources, { ...recorded, text: '{"managerNotified":true}' }], "")).toThrow("OPERATION_CLAIM");
+  expect(parseStoreDialogue(claim, [...sources, recorded], "")).not.toBeNull();
+  expect(parseStoreDialogue(answer("收到，您想參加的共 2 位，尚未報名。"), sources, "")).not.toBeNull();
   const failed = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: false, error: "FAILED" }) };
   expect(() => parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: [] }), [...sources, failed], "")).toThrow("OPERATION_CLAIM");
   // Seen with the real model: 「已轉請竹北店確認」 / 「已請門市確認」 without any tool call is a false claim.
