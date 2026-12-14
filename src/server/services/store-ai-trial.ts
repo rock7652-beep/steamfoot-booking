@@ -2,7 +2,7 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { todayRange } from "@/lib/date-utils";
-import { storeTurnContext } from "./store-ai-turn-context";
+import { countReplyScope, storeTurnContext } from "./store-ai-turn-context";
 import { isSteamfootCareTurn } from "./store-ai-care-consent";
 import { completedStoreWork } from "./store-ai-tool-facts";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
@@ -315,8 +315,8 @@ export async function runStoreAiTrial(input: {
   // The current time and everything about this customer are turn-specific: sent after the store's stable knowledge.
   const sources = [...knowledge.sources.map((s) => ((s.id === "now" || backgroundIds.has(s.id) || (s.id === "knowledge-index" && deferredBackground.length)) ? { ...s, turnSpecific: true as const } : s)),
     { id: "customer", title: "對話對象", url: "", turnSpecific: true as const,
-    text: (channel === "TRIAL" ? "" : storeTurnContext(recent, turnContext, Boolean(choosingSlot)) + "\n") + (verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`) + (habits ? `\n${habits}` : "")
-      : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。") },
+    text: verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`) + (habits ? `\n${habits}` : "")
+      : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
     // Shown only when there is something remembered (an empty memory costs nothing in the request).
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "", turnSpecific: true as const }] : []),
     ...(choosingSlot ? [{ id: "pending-reschedule-choice", title: "改期待選時段", url: "", turnSpecific: true as const,
@@ -324,13 +324,20 @@ export async function runStoreAiTrial(input: {
     ...turnContext.filter((s) => !backgroundIds.has(s.id)).map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const steamfoot = aiModule === "steamfoot";
   const careTurn = steamfoot && channel === "LINE" && isSteamfootCareTurn(message, previousReply);
-  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel, steamfoot, careTurn);
+  const question = prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message;
+  const scope = channel === "TRIAL" || careTurn || recent.at(-1)?.speaker === "user" ? "normal"
+    : countReplyScope(question, previousReply, turnContext, Boolean(choosingSlot));
+  const allowed = scope === "normal" ? tools : scope === "interest" ? tools.filter(t => t.name === "relay_customer_request") : [];
+  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, allowed, channel, steamfoot, careTurn, scope);
+  if (channel !== "TRIAL") domain.turnContext = scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
+    : scope === "interest" ? "顧客補充你詢問的活動人數，回覆收到人數。無工具時不承諾轉達或完成報名。"
+    : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
   input.onAnswering?.();
   const answer = await selectBrandAiAnswer(
-    prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
+    question, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
   );
   const latencyMs = Date.now() - started;

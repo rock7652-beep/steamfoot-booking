@@ -567,6 +567,7 @@ export function storeDialogueDomain(
   channel: "TRIAL" | "LINE" | "MSGR" = "TRIAL",
   steamfoot = false,
   careTurn = false,
+  scope: "normal" | "interest" | "unresolved" = "normal",
 ) {
   const captured: { simulatedAction: StoreAiSimulatedAction; results: string[]; calls: { name: string; text: string }[]; wrote: boolean;
     gap?: StoreAiGap | null; /** Verified totals to state when a reply misquoted one (#1712). */ verified?: string[] }
@@ -599,7 +600,7 @@ export function storeDialogueDomain(
           // never the schema's "handoff" (which would only produce a generic reply and drop what it found and
           // already told the customer, e.g. a refund term read before relaying; M5 K4).
           // On LINE the model may also decide to send nothing (wait), a normal result of the conversation.
-          action: { type: "string", enum: [...(tools.some((t) => t.name === "request_human_support" || t.name === "relay_customer_request") ? ["answer"] : ["answer", "handoff"]),
+          action: { type: "string", enum: scope === "unresolved" ? ["wait"] : scope === "interest" ? ["answer"] : [...(tools.some((t) => t.name === "request_human_support" || t.name === "relay_customer_request") ? ["answer"] : ["answer", "handoff"]),
             ...(channel !== "TRIAL" ? ["wait"] : [])] },
           answer: { type: "string", maxLength: 1200 },
           sourceIds: { type: "array", maxItems: 8, items: { type: "string", enum: [...new Set(list.map((s) => s.id))] } },

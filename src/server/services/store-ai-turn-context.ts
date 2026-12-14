@@ -22,3 +22,16 @@ export function storeTurnContext(
   if (/(?:人數|幾位|幾人|多少人)/u.test(tail)) return "你剛詢問人數。補人數時接續原需求並回覆，若為活動意願只轉達，不查預約。";
   return "你上輪有提問。顧客補資料時接續處理並回覆。";
 }
+
+// A complete party-size field can narrow tools but never grants an operation.
+// Questions, dates, requests to change the party, and mixed intents do not match.
+const countOnly = /^(?:好(?:的|啊|喔)?[,、 ]*)?(?:我(?:們)?(?:會去|會到|參加)?[,、 ]*)?(?:共|總共|一共)? *(?:[1-9]\d?|[一二兩三四五六七八九十]{1,3}) *(?:位|個人|人)[。! ]*$/u;
+export function countReplyScope(message: string, previousReply: string,
+  sources: readonly { id: string; unavailableQuote?: boolean }[], choosingSlot: boolean) {
+  if (choosingSlot || message.length > 48 || !countOnly.test(message.normalize("NFKC").trim())) return "normal";
+  if (sources.some(s => s.id === "conversation-context" && s.unavailableQuote)) return "unresolved";
+  if (sources.some(s => ["store-manual-replies", "store-delivered-replies", "conversation-context"].includes(s.id))) return "normal";
+  if (!previousReply) return "unresolved";
+  if (/(?:參加|出席|報名)意願/u.test(previousReply) && /(?:人數|幾位|幾人|多少人)/u.test(previousReply)) return "interest";
+  return "normal";
+}

@@ -100,6 +100,7 @@ export type BrandAiEvaluation = {
  * Server-injected only (never from customer input).
  */
 export type AiDialogueDomain = {
+  turnContext?: string;
   /** Already billed preprocessing in this same turn; unknown usage exhausts the corresponding budget. */
   priorUsage?: { inputTokens: number | null; outputTokens: number | null };
   knowledge: (query: string) => { version: string; sources: BrandKnowledge[] };
@@ -392,6 +393,7 @@ export async function selectBrandAiAnswer(
               // The brand lead profile; a store conversation never has one (an all-empty profile is not sent).
               ...(domain === BRAND_DIALOGUE_DOMAIN || JSON.stringify(profile) !== JSON.stringify(emptyBrandProfile) ? { profile } : {}),
               ...(turnSources.length || !stableSources.length ? { approvedKnowledge: turnSources } : {}),
+              ...(domain.turnContext ? { turnContext: domain.turnContext } : {}),
               ...(evaluation?.recentConversation ? { recentConversation: evaluation.recentConversation } : {}),
               ...(repair ? { repair } : {}),
               question,

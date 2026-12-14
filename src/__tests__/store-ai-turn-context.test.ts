@@ -16,3 +16,17 @@ it("prefers explicit context, pending selection and delivered messages over infe
   expect(storeTurnContext([], [{id:"store-actions"}], false)).not.toContain("無前文");
   expect(storeTurnContext([], [], false)).toContain("婉拒");
 });
+
+import { countReplyScope } from "../server/services/store-ai-turn-context";
+it("bounds count-only replies without widening access to any operation", () => {
+  const quote = [{ id: "conversation-context", unavailableQuote: true }];
+  expect(countReplyScope("好，我們 2 個人", question.text, [], false)).toBe("interest");
+  expect(countReplyScope("我們會去，2 位", question.text, quote, false)).toBe("unresolved");
+  expect(countReplyScope("兩位", "", [], false)).toBe("unresolved");
+  expect(countReplyScope("兩位", "要預約幾位？", [], false)).toBe("normal");
+  expect(countReplyScope("兩位", question.text, [{id:"store-manual-replies"}], false)).toBe("normal");
+  expect(countReplyScope("兩位", question.text, [], true)).toBe("normal");
+  for (const message of ["改成兩位", "兩位？", "我們兩位，能改明天嗎？", "2 位，請真人回電", "兩位都胸悶"]) {
+    expect(countReplyScope(message, question.text, quote, false)).toBe("normal");
+  }
+});
