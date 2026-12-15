@@ -31,7 +31,7 @@ vi.mock("@/server/actions/course-staff",()=>({saveCourseStaff:vi.fn()}));
 vi.mock("@/app/(dashboard)/dashboard/courses/customer-purchases",()=>({CourseCustomerPurchases:()=>{const [value,setValue]=useState("");return createElement("input",{"aria-label":"測試收款篩選",value,onChange:(event:{target:{value:string}})=>setValue(event.target.value)});}}));
 vi.mock("@/app/(dashboard)/dashboard/courses/customer-bookings",()=>({CourseCustomerBookings:()=>null}));
 vi.mock("@/app/(dashboard)/dashboard/courses/customer-list",()=>({CourseCustomerList:()=>null}));
-vi.mock("@/app/(dashboard)/dashboard/courses/customer-health",()=>({CourseCustomerHealth:()=>null}));
+vi.mock("@/app/(dashboard)/dashboard/courses/customer-health",()=>({CourseCustomerHealth:()=>createElement("p",null,"量測管理內容")}));
 vi.mock("@/server/actions/sports-staging",()=>({saveSportsFee:m.sportsSave}));
 vi.mock('@/lib/customer-primary-snapshot',()=>({readCustomerPrimary:async(input:{customerId:string;storeId:string;dataScope?:'operational'|'legacy'})=>{
  const cards=await m.browse({customerId:input.customerId,dataScope:input.dataScope,search:'',history:false,page:0},input.storeId);
@@ -67,6 +67,14 @@ it("does not show unauthorized wallet, record, health, or edit controls",async()
  await act(async()=>root.render(createElement(CourseMemberWorkspace,{...props,canEdit:false,canCreate:false,canAssign:false,canReadCards:false,canReadBookings:false,canReadTransactions:false,healthEnabled:false})));
  const buttons=[...host.querySelectorAll("button")].map(b=>b.getAttribute("aria-label")??b.textContent);
  for(const label of ["購買方案","新增方案","購課／續購","全部紀錄","健康追蹤","編輯顧客資料","儲存"])expect(buttons).not.toContain(label);
+});
+
+it("opens measurement management from a music customer's profile when health is enabled", async () => {
+ await act(async () => root.render(createElement(CourseMemberWorkspace, { ...props, music: true })));
+ await click("健康追蹤");
+ expect(host.textContent).toContain("量測管理內容");
+ await click("總覽");
+ expect(host.textContent).not.toContain("量測管理內容");
 });
 it("separates plan products and held plans into compact views",async()=>{
  const plans=[{id:"plan",name:"運動十點方案",points:10,price:1000,validDays:30,isActive:true,unit:"POINT",templateIds:[]}];
@@ -167,7 +175,7 @@ it("keeps exactly one music summary when entering and leaving checkout repeatedl
   const add=[...host.querySelectorAll("aside button")].find(button=>button.textContent==="購課／續購");
   await act(async()=>{(add as HTMLButtonElement).click();});
   await click("‹ 返回 測試學員 詳情");
-  expect(host.querySelectorAll('[aria-label="顧客總覽"]').length).toBe(1);expect([...host.querySelectorAll('nav[aria-label="顧客資料分區"] button')].map(b=>b.textContent)).toEqual([]);
+  expect(host.querySelectorAll('[aria-label="顧客總覽"]').length).toBe(1);expect([...host.querySelectorAll('nav[aria-label="顧客資料分區"] button')].map(b=>b.textContent)).toEqual(["總覽","健康追蹤"]);
  }
  expect(errors.mock.calls.flat().join(' ')).not.toMatch(/same key|Encountered two children/);
 });
@@ -329,7 +337,7 @@ it.each([['payments','purchases'],['bookings','bookings']])('keeps the legacy mu
  m.query='customerId=person&studentTab='+tab;
  await act(async()=>root.render(createElement(CourseMemberWorkspace,{...props,music:true})));
  expect(host.querySelector<HTMLSelectElement>('[aria-label="紀錄類型"]')?.value).toBe(kind);
- expect([...host.querySelectorAll('nav[aria-label="顧客資料分區"] button')].map(button=>button.textContent)).toEqual([]);
+ expect([...host.querySelectorAll('nav[aria-label="顧客資料分區"] button')].map(button=>button.textContent)).toEqual(["總覽","健康追蹤"]);
  expect(host.querySelector('h3')?.textContent).toBe('全部紀錄');
 });
 

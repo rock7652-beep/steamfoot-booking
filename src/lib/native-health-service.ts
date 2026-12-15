@@ -140,10 +140,11 @@ export async function getLatestNativeHealthRecord(
   return row ? toHealthRecord(row) : null;
 }
 
-export async function listNativeHealthRecordsForManagement(customerId: string, storeId: string) {
+export async function listNativeHealthRecordsForStaff(customerId: string, storeId: string, take?: number) {
   const records = await prisma.customerHealthRecord.findMany({
     where: { customerId, storeId },
     orderBy: [{ measuredAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+    take,
     select: {
       ...healthRecordSelect, id: true, updatedAt: true,
       store: { select: { name: true, slug: true } },

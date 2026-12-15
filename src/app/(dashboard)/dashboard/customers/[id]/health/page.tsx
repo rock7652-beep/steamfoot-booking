@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { DashboardLink as Link } from "@/components/dashboard-link";
 import { PageHeader, PageShell } from "@/components/desktop";
 import { HealthAssessmentCard } from "@/components/health-assessment-card";
-import { SteamCustomerHealthTracking } from "@/components/steam-customer-health-tracking";
+import { StaffCustomerHealthTracking } from "@/components/staff-customer-health-tracking";
 import { getCustomerHealthTracking } from "@/server/actions/customer-panel-summary";
 import { prisma } from "@/lib/db";
 import { hasStoreFeature } from "@/lib/feature-gate";
@@ -81,12 +81,9 @@ export default async function CustomerHealthPage({ params }: PageProps) {
       />
 
       {managed && (
-        <details className="mb-5 rounded-xl border border-earth-200 bg-white px-4">
-          <summary className="min-h-11 cursor-pointer py-3 font-medium">管理本店量測</summary>
-          <div className="pb-4">
-            <SteamCustomerHealthTracking customerId={customer.id} revision={0} manage initialRead={managed} />
-          </div>
-        </details>
+        <div className="mb-5">
+          <StaffCustomerHealthTracking key={customer.id} customerId={customer.id} manage initialRead={managed} />
+        </div>
       )}
 
       {visible.hasCrossStoreAccess && (

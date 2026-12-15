@@ -9,30 +9,49 @@ import { requireStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import { healthRecordFormData, healthRecordInputSchema } from "@/lib/health-record-input";
 import { requireSteamfootStore } from "@/lib/industry-module-server";
+import { getManagerCustomerWhere } from "@/lib/manager-visibility";
 import { calculateNativeBmi } from "@/lib/native-health-service";
 import { checkPermission, requireWritablePermission } from "@/lib/permissions";
 import { resolveWriteStoreId } from "@/lib/store";
 import type { SaveCustomerHealthRecordState } from "./customer-health-record";
 
-const scopeSchema = z.object({ storeId: z.string().min(1), customerId: z.string().min(1) });
+const scopeSchema = z.object({
+  storeId: z.string().min(1),
+  customerId: z.string().min(1),
+  module: z.enum(["steamfoot", "course", "beauty"]).default("steamfoot"),
+});
+export type StaffHealthModule = z.infer<typeof scopeSchema>["module"];
 const revisionSchema = z.object({ id: z.string().min(1), updatedAt: z.string().datetime() });
 
-async function authorize(scope: unknown) {
-  const { storeId, customerId } = scopeSchema.parse(scope);
+async function authorize(scope: unknown, deleting: boolean) {
+  const { storeId, customerId, module } = scopeSchema.parse(scope);
   const user = await requireWritablePermission("customer.update");
-  if (!["OWNER", "MANAGER", "PARTNER"].includes(user.role) ||
-      user.storeId !== storeId || !await checkPermission(user.role, user.staffId, "customer.read")) {
+  const canManageLocal = user.storeId === storeId && ["OWNER", "MANAGER", "PARTNER"].includes(user.role);
+  const canEdit = module !== "steamfoot" && !deleting && (user.storeId === storeId || user.role === "ADMIN");
+  if ((!canManageLocal && !canEdit) || !await checkPermission(user.role, user.staffId, "customer.read")) {
     throw new AppError("FORBIDDEN", "僅有權限的本店店長或店主可管理量測");
   }
   if (await resolveWriteStoreId(user) !== storeId) {
     throw new AppError("CONFLICT", "門市已切換，請重新開啟顧客詳情");
   }
+  if (module === "beauty") {
+    const { beautyManager } = await import("@/server/beauty/access");
+    const actor = await beautyManager("customer.update", true);
+    if (actor.storeId !== storeId) throw new AppError("FORBIDDEN", "無權管理此門市的量測");
+    const { beautyHealthEnabled } = await import("@/server/beauty/health");
+    if (!await beautyHealthEnabled(storeId)) throw new AppError("FORBIDDEN", "此店尚未開放健康追蹤");
+  } else if (module === "course") {
+    const { courseManager } = await import("@/server/services/course-access");
+    const actor = await courseManager("customer.update");
+    if (actor.storeId !== storeId) throw new AppError("FORBIDDEN", "無權管理此門市的量測");
+  } else {
+    await requireSteamfootStore(storeId);
+  }
   await Promise.all([
-    requireSteamfootStore(storeId),
     requireStoreFeature(storeId, FEATURES.CUSTOMER_MANAGEMENT),
     requireStoreFeature(storeId, FEATURES.AI_HEALTH_SUMMARY),
   ]);
-  return { user, storeId, customerId };
+  return { user, storeId, customerId, module };
 }
 
 async function mutate(
@@ -41,9 +60,10 @@ async function mutate(
     | { type: "save"; record: z.infer<typeof revisionSchema> | null; data: z.infer<typeof healthRecordInputSchema> }
     | { type: "delete"; record: z.infer<typeof revisionSchema> },
 ) {
-  const { user, storeId, customerId } = await authorize(scope);
+  const { user, storeId, customerId, module } = await authorize(scope, change.type === "delete");
   await prisma.$transaction(async tx => {
     const customerWhere = {
+      ...(module === "steamfoot" ? {} : getManagerCustomerWhere(user.role, user.staffId, storeId)),
       id: customerId, storeId, mergedIntoCustomerId: null,
       OR: [{ userId: null }, { user: { is: { status: { not: "SUSPENDED" as const } } } }],
     };
@@ -73,8 +93,10 @@ async function mutate(
         targetId = change.record.id;
         action = "UPDATE";
       } else {
+        const source = module === "steamfoot" ? "STEAMFOOT" : "COURSE";
+        const requestKey = `${storeId}:${customerId}:${requestId}`;
         const [created] = await tx.customerHealthRecord.createManyAndReturn({
-          data: { ...data, storeId, customerId, source: "STEAMFOOT", sourceRecordId: `dashboard:${storeId}:${customerId}:${requestId}` },
+          data: { ...data, storeId, customerId, source, sourceRecordId: module === "steamfoot" ? `dashboard:${requestKey}` : requestKey },
           skipDuplicates: true,
           select: { id: true },
         });
@@ -87,11 +109,16 @@ async function mutate(
       data: { actorUserId: user.id, storeId, targetType: "CustomerHealthRecord", targetId, action },
     });
   });
-  revalidatePath(`/dashboard/customers/${customerId}/health`);
-  revalidatePath("/dashboard/health");
+  if (module === "steamfoot") {
+    revalidatePath(`/dashboard/customers/${customerId}/health`);
+    revalidatePath("/dashboard/health");
+  } else {
+    revalidatePath(module === "beauty" ? "/dashboard/beauty" : "/dashboard/courses");
+    revalidatePath("/book");
+  }
 }
 
-export async function saveSteamCustomerHealth(
+export async function saveStaffCustomerHealth(
   scope: unknown, revision: unknown, form: FormData,
 ): Promise<SaveCustomerHealthRecordState & { saved?: true }> {
   try {
@@ -111,7 +138,7 @@ export async function saveSteamCustomerHealth(
   }
 }
 
-export async function deleteSteamCustomerHealth(scope: unknown, revision: unknown) {
+export async function deleteStaffCustomerHealth(scope: unknown, revision: unknown) {
   try {
     await mutate(scope, { type: "delete", record: revisionSchema.parse(revision) });
     return { success: true as const };
