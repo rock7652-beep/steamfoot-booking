@@ -100,3 +100,14 @@ it("does not relay invented refund steps when the model cites the login notice",
   expect(answer).toMatchObject({ text: expect.stringContaining("請登入所屬門市後台"), sourceIds: ["operation-login"] });
   expect(JSON.stringify(answer)).not.toContain("請把密碼傳給我");
 });
+
+it.each(["量測怎麼新增", "體重從哪裡輸入", "體脂要打在哪", "顧客量測數據打錯要怎麼修改", "請問可以從哪邊新增量測數據鎮"])("retrieves measurement instructions for %s", q => {
+  const ids = brandTurnKnowledge(q, emptyBrandProfile).sources.map(s => s.id);
+  expect(ids).toEqual(expect.arrayContaining(["operation-M01", "operation-C135"]));
+  for (const [industry, expected] of [["slots", "M01"], ["beauty", "C135"], ["music", "C135"], ["fitness", "C135"]]) {
+    expect(publicOperationGuides(q, [industry])[0]?.id).toBe("operation-" + expected);
+  }
+});
+it.each(["可以退錢嗎", "怎麼退費"])("keeps refund synonyms restricted for %s", q => {
+  expect(publicOperationGuides(q, []).map(s => s.id)).toEqual(["operation-login"]);
+});
