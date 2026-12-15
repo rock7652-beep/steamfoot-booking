@@ -371,6 +371,7 @@ export async function runStoreAiTrial(input: {
         ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}),
         ...(diag.reasoning ? { reasoning: diag.reasoning } : {}), ...(diag.operationHeld ? { operationHeld: true } : {}),
         ...(cache ? { cache } : {}),
+        ...(diag.storeCacheProbe ? { cacheProbe: diag.storeCacheProbe } : {}),
         // M5 K5: the knowledge gap the model reported on its delivered answer (a short topic, never message text).
         // The verified customer's name never reaches it (Codex #1706): such a topic is dropped.
         ...(answer.outcome === "ANSWER" && captured.gap && storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name])

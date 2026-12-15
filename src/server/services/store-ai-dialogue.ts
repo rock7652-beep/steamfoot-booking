@@ -589,6 +589,11 @@ export function storeDialogueDomain(
   const sources = settings.styleNote
     ? [...knowledge.sources, { id: "storePreference", title: "店家服務方式偏好", url: "", text: settings.styleNote }]
     : knowledge.sources;
+  // Canonicalize the enum only. Keep source contents, priority and turn-specific membership intact.
+  const citationIds = (list: BrandKnowledge[]) => {
+    const ids = [...new Set(list.map(s => s.id))];
+    return channel === "LINE" ? ids.sort() : ids;
+  };
   const domain: AiDialogueDomain = {
     knowledge: () => ({ version: knowledge.version, sources }),
     instructions: storeDialogueInstructions(settings, storeName, channel, steamfoot, careTurn),
@@ -608,7 +613,7 @@ export function storeDialogueDomain(
           action: { type: "string", enum: scope === "unresolved" ? ["wait"] : scope === "interest" ? ["answer"] : [...(tools.some((t) => t.name === "request_human_support" || t.name === "relay_customer_request") ? ["answer"] : ["answer", "handoff"]),
             ...(channel !== "TRIAL" ? ["wait"] : [])] },
           answer: { type: "string", maxLength: 1200 },
-          sourceIds: { type: "array", maxItems: 8, items: { type: "string", enum: [...new Set(list.map((s) => s.id))] } },
+          sourceIds: { type: "array", maxItems: 8, items: { type: "string", enum: citationIds(list) } },
           // Only the store's trial chat shows the simulated action; the official LINE does not use it.
           ...(channel === "TRIAL" ? { simulatedAction: { type: "string", enum: [...STORE_AI_ACTIONS] } } : {}),
           // M5 K5 (official LINE only, where the manager report reads it): what the reply could not cover, "kind:topic".
