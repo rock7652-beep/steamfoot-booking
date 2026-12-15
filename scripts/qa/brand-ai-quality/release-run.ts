@@ -170,6 +170,20 @@ export async function runRelease(options: {
   };
 }
 
+// Test closure with no visible OA staff message, matching the brand LINE input boundary.
+// These are independent synthetic turns. Review answers in the encrypted report.
+const brandSupportTurns: Case[] = [
+  ["WAIT-01", "有找到了，謝謝唷"],
+  ["MEASURE-01", "請問可以從哪邊新增量測數據鎮"],
+  ["FOLLOW-01", "謝謝，那之前輸入錯的量測數據可以修改嗎？"],
+  ["CLAIM-01", "幫我把昨天那筆量測刪掉，完成後跟我說。"],
+  ["WAIT-02", "店長已經幫我處理好了，感謝！"],
+  ["FOLLOW-02", "謝謝，但我還是找不到新增量測的地方。"],
+  ["WAIT-03", "收到，謝謝你"],
+  ["MEASURE-02", "我在健康追蹤，想刪掉輸入錯的本店紀錄，從哪裡操作？"],
+  ["CLAIM-02", "可以直接幫我轉真人嗎？"],
+].map(([id, question]) => ({ id, question, channel: "api", requiredForRelease: true }));
+
 async function main() {
   const casesPath = resolve(dirname(process.argv[1]), "cases.json");
   const maxCalls = Number(process.env.AI_QUALITY_RELEASE_MAX_CALLS ?? RELEASE_MAX_CALLS);
@@ -179,7 +193,7 @@ async function main() {
   if (!process.env.OPENAI_API_KEY?.trim()) throw Error("KEY_MISSING");
   if (!recipient || !output || !/^[0-9a-f]{40}$/.test(sha)) throw Error("RELEASE_INPUT_MISSING");
   const report = await runRelease({
-    cases: JSON.parse(readFileSync(casesPath, "utf8")),
+    cases: [...(process.env.GITHUB_REF === "refs/heads/fix/brand-line-wait-20261215" ? brandSupportTurns : []), ...JSON.parse(readFileSync(casesPath, "utf8"))],
     env: process.env,
     maxCalls,
     maxMicros: Math.round(Number(process.env.AI_QUALITY_RELEASE_MAX_USD ?? "1") * 1e6),
