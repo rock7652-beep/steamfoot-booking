@@ -9,3 +9,6 @@ export const AI_CUSTOMER_SERVICE_INSTRUCTIONS = `
 
 export const AI_CUSTOMER_SERVICE_UNCERTAIN_REPLY =
   "目前沒有足夠的資訊確認這個問題。我無法代為轉接真人或安排聯繫。";
+
+/** Include only in live channels whose structured response offers wait. */
+export const AI_CUSTOMER_SERVICE_WAIT = "只是確認或道謝、請先別回、話未完：不查工具，action 用 wait、answer 留空。明確問題、需求、身體不適或安全疑慮照常處理；";
