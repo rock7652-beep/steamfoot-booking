@@ -9,6 +9,7 @@
 // The verdict is read from the store's records (never from the reply wording); the conversation goes
 // to a JSONL report that the workflow seals to the reviewer's key, as the release evaluation does.
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { supplement4984 } from "../../../scripts/qa/brand-ai-quality/coverage-4984";
 import { describe, expect } from "vitest";
 import { reserveRealModelRequest, unusedReservation } from "../../../scripts/qa/brand-ai-quality/evaluation-cost";
 export { reserveRealModelRequest };
@@ -69,6 +70,7 @@ export const realModelRuns = Math.min(Math.max(Number(env.STORE_AI_REALMODEL_RUN
 
 /** A module's real-model cases: only defined when this run opted in and the module's PG gate is on. */
 export function describeRealModel(title: string, pgEnabled: boolean, body: () => void) {
+  if (pgEnabled && realModelRequested && supplement4984() && title.startsWith("steamfoot ")) return;
   if (pgEnabled && realModelRequested) describe(`real model: ${title}`, body);
 }
 

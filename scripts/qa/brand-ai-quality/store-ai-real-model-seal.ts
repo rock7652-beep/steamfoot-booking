@@ -1,3 +1,4 @@
+import { supplement4984 } from "./coverage-4984";
 // Seals the store AI real-model conversations (src/__tests__/helpers/store-ai-real-model.ts) to the reviewer's key,
 // exactly like the brand AI release evaluation. Public log: counts only (no replies, messages or keys).
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -23,6 +24,10 @@ try {
   console.log(JSON.stringify({ mode: "store-ai-real-model-seal", sha, context, conversations: rows.length, byModule, budget,
     budgetBlockedTurns: rows.reduce((n, row) => n + (row.outcomes as string[]).filter((o) => o === "NOT_EVALUATED_BUDGET").length, 0),
     erroredTurns: rows.reduce((n, row) => n + (row.outcomes as string[]).filter((o) => o === "ERROR").length, 0) }));
+  if (supplement4984() && (rows.length !== 3 ||
+      ["fitness", "music", "beauty"].some(key => byModule[key] !== 1) ||
+      rows.some(row => JSON.stringify(row.outcomes) !== '["WAIT","ANSWER"]')))
+    throw Error("SUPPLEMENT_COVERAGE_INCOMPLETE");
   if (!rows.length || !budget?.calls) throw Error("NO_REALMODEL_EVIDENCE");
 } catch (error) {
   console.error(JSON.stringify({ mode: "store-ai-real-model-seal", error: error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "SEAL_FAILED" }));

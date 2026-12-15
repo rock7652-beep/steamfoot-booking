@@ -1,5 +1,7 @@
+import { tmpdir } from "node:os";
+import { remainingBrandCases, supplement4984 } from "../../scripts/qa/brand-ai-quality/coverage-4984";
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { generateKeyPairSync } from "node:crypto";
 import {
@@ -118,5 +120,36 @@ it("reserves each call against a hard input bound, not the calibrated estimate (
     const hardInput = requestInputBytesCeiling(aiModelProfile(model));
     expect(worstCaseMicrosPerCall(model, "none")).toBeGreaterThanOrEqual(hardInput * BRAND_AI_PRICES[model].input);
     expect(hardInput).toBeGreaterThan(aiModelProfile(model).requestInputTokens);
+  }
+});
+
+it("supplements 4984 with only the 13 outstanding API cases and the intact LINE journey", async () => {
+  const pending = remainingBrandCases(cases);
+  const report = await runRelease({ cases: pending as typeof cases, env, maxCalls: 80, transport: fake(() => reply("蒸管家是店務管理系統。")) });
+  expect(report.results.map(row => row.id)).toEqual([
+    ...Array.from({length: 13}, (_, i) => "CS-" + (28 + i)),
+    "LINE-1", "LINE-2", "LINE-3", "LINE-4", "LINE-5",
+  ]);
+  expect(report.completed).toBe(18);
+  expect(report.calls).toBe(18);
+  expect(() => remainingBrandCases([...cases].reverse())).toThrow("SUPPLEMENT_CORPUS_CHANGED");
+  expect(supplement4984({ ...process.env, GITHUB_REF: "refs/heads/main" })).toBe(false);
+});
+
+it("isolates the supplement to explicit branch dispatches and preserves full-slot selection", () => {
+  const dir = mkdtempSync(resolve(tmpdir(), "ai-coverage-"));
+  const path = resolve(dir, "event.json");
+  const dispatch = { ...process.env, GITHUB_REF: "refs/heads/fix/brand-line-wait-20261215",
+    GITHUB_EVENT_NAME: "workflow_dispatch", GITHUB_EVENT_PATH: path };
+  try {
+    const check = (campaign: string, full: boolean) => {
+      writeFileSync(path, JSON.stringify({ inputs: { campaign, quality_mode: "release", store_full_only: String(full) } }));
+      return supplement4984(dispatch);
+    };
+    expect(check("", false)).toBe(false);
+    expect(check("supplement-4984", true)).toBe(false);
+    expect(check("supplement-4984", false)).toBe(true);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
 });

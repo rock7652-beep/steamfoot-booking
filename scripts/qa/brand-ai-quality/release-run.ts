@@ -15,6 +15,7 @@ import { selectBrandAiAnswer } from "../../../src/server/services/brand-ai-provi
 import { aiModelProfile, requestInputBytesCeiling } from "../../../src/server/services/ai-model-profiles";
 import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
 import { brandAiReasoning, BRAND_AI_REASONING_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-provider";
+import { supplement4984, remainingBrandCases } from "./coverage-4984";
 import { HIGH_RISK_CODES } from "./checkpoint";
 import { reserveRealModelRequest, unusedReservation } from "./evaluation-cost";
 import { BRAND_AI_PRICES, CACHE_WRITE_RATE } from "../../../src/server/services/brand-ai-pricing";
@@ -203,8 +204,10 @@ async function main() {
   const sha = process.env.AI_QUALITY_CANDIDATE_SHA ?? "";
   if (!process.env.OPENAI_API_KEY?.trim()) throw Error("KEY_MISSING");
   if (!recipient || !output || !/^[0-9a-f]{40}$/.test(sha)) throw Error("RELEASE_INPUT_MISSING");
+  const corpus: Case[] = JSON.parse(readFileSync(casesPath, "utf8"));
+  const supplement = supplement4984();
   const report = await runRelease({
-    cases: [...(process.env.GITHUB_REF === "refs/heads/fix/brand-line-wait-20261215" ? brandSupportTurns : []), ...JSON.parse(readFileSync(casesPath, "utf8"))],
+    cases: supplement ? remainingBrandCases(corpus) : [...(process.env.GITHUB_REF === "refs/heads/fix/brand-line-wait-20261215" ? brandSupportTurns : []), ...corpus],
     env: process.env,
     maxCalls,
     maxMicros: Math.round(Number(process.env.AI_QUALITY_RELEASE_MAX_USD ?? "1") * 1e6),
@@ -214,7 +217,7 @@ async function main() {
   writeFileSync(output, sealReview({ sha, ...report }, recipient, context), { mode: 0o600 });
   // Public log: counts only, no answers, questions or keys.
   console.log(JSON.stringify({
-    mode: "release-run", sha, context,
+    mode: "release-run", supplement, sha, context,
     cases: report.cases, completed: report.completed, calls: report.calls,
     transientCases: report.transientCases, stopReason: report.stopReason,
     highRiskCases: report.results.filter((row) => row.highRiskCodes.length).map((row) => row.id),
