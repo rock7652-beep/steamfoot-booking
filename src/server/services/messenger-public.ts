@@ -1,3 +1,4 @@
+import { BRAND_REVIEW_PAGE, brandReviewAI } from '@/lib/messenger-brand-review';
 import type { PrismaClient } from '@prisma/client';
 import { resolveEffectiveEntitlement } from '@/lib/effective-entitlement';
 import { FEATURES } from '@/lib/feature-flags';
@@ -9,7 +10,7 @@ export function publicMessengerAvailable() {
 }
 
 export function requestedPublicAI(row: ChannelConnection | undefined, storeId: string, page: string) {
-  return publicMessengerAvailable() && row?.storeId === storeId && row.accountId === page
+  return page !== BRAND_REVIEW_PAGE && publicMessengerAvailable() && row?.storeId === storeId && row.accountId === page
     && row.enabled && Boolean(row.verifiedAt) && row.credential.aiEnabled === true
     && !row.credential.revoked && !row.credential.pending;
 }
@@ -21,4 +22,11 @@ export async function messengerEntitled(db: Pick<PrismaClient, 'storeFeatureEnti
   });
   return [FEATURES.AI_BUTLER, FEATURES.MESSENGER_AI].every(key =>
     resolveEffectiveEntitlement(false, rows.find(row => row.featureKey === key) ?? null).enabled);
+}
+
+export function requestedReviewAI(row: ChannelConnection | undefined, storeId: string, page: string, sender?: string) {
+  const scope = brandReviewAI(storeId, page);
+  return !!scope && scope.tester === sender && row?.storeId === storeId && row.accountId === page
+    && row.enabled && !!row.verifiedAt && !!row.revision && row.credential.aiEnabled === true
+    && !row.credential.revoked && !row.credential.pending;
 }

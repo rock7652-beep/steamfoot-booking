@@ -119,7 +119,7 @@ export function MessengerConnectionRow({ storeId, initial, ready, initialMigrati
               onClick={() => call(connection.aiEnabled ? 'ai-off' : 'ai-on')}>
               AI 客服・{connection.aiEnabled ? '開啟中' : '已關閉'}
             </button>
-            <p className="text-sm">{masterEnabled ? '開啟後，AI 會依本店服務時間回覆 Messenger 顧客。' : 'AI 數位管家總開關已關閉，目前暫停回覆。'}</p>
+            <p className="text-sm">{masterEnabled ? pilot ? '審查期間僅回覆指定測試帳號。' : '開啟後，AI 會依本店服務時間回覆 Messenger 顧客。' : 'AI 數位管家總開關已關閉，目前暫停回覆。'}</p>
           </> : <p className="text-sm">{pilot ? '目前僅供指定帳號測試。' : '已連接粉專，尚未開放 AI 對外回覆。'}</p>}
         </>}
         {!connection.enabled && !connection.verified && !code && <p className="text-sm">先測試粉專能否收到及回覆訊息。</p>}

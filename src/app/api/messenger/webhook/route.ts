@@ -1,6 +1,6 @@
 import { BRAND_REVIEW_PAGE, brandReviewScope, reviewEventAllowed } from '@/lib/messenger-brand-review';
 import { captureMessengerInquiry, type MessengerInquiryInput } from '@/server/services/messenger-inquiry';
-import { requestedPublicAI, messengerEntitled } from '@/server/services/messenger-public';
+import { requestedPublicAI, messengerEntitled, requestedReviewAI } from '@/server/services/messenger-public';
 import { identity, pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
@@ -99,6 +99,14 @@ async function handleMessagingEvent(
   const messageId = event.postback?.mid || message?.mid;
   const senderId = event.sender?.id;
   if (!senderId) return;
+  const brand = pageId === BRAND_REVIEW_PAGE;
+  if (brand && !store.connection?.enabled) {
+    if (store.connection && messageId && message?.text && !message.is_echo && !message.quick_reply && !event.postback)
+      await handleMessengerConnectionTest(store.connection, message.text.trim(), senderId);
+    return;
+  }
+  const reviewAI = brand && requestedReviewAI(store.connection, store.id, pageId, message?.is_echo ? event.recipient?.id : senderId);
+  if (brand && (!reviewAI || !(await messengerEntitled((await import('@/lib/db')).prisma, store.id).catch(() => false)))) return;
   if (!message?.is_echo && (!store.connection || store.connection.enabled)) {
     await captureMessengerInquiry(event, store.id, pageId);
   }
@@ -107,7 +115,7 @@ async function handleMessagingEvent(
   if (message?.is_echo) {
     const customer = event.recipient?.id;
     if (!customer || senderId !== pageId || (store.connection && !store.connection.enabled)) return;
-    const key = (publicAI ? identity : pilotKey)(process.env, store.id, pageId, customer);
+    const key = (publicAI || reviewAI ? identity : pilotKey)(process.env, store.id, pageId, customer);
     if (!key) return;
     const until = echoDeadline(process.env.MESSENGER_APP_ID!.trim(), message.app_id, event.timestamp, Date.now());
     if (until) await (await import("@/server/services/store-ai-messenger")).holdMessengerPilot(store.id, customer, key, until);
@@ -118,6 +126,7 @@ async function handleMessagingEvent(
   if (!text) return;
 
   if (pilotChallenge.test(text)) {
+    if (brand) return;
     if (message?.text?.trim() === text && !message.quick_reply && !event.postback
       && event.recipient?.id === pageId && (!store.connection || store.connection.enabled)) {
       const { prisma } = await import('@/lib/db');
@@ -133,7 +142,7 @@ async function handleMessagingEvent(
     if (!store.connection.enabled) return;
   }
 
-  const optedIn = publicAI && await messengerEntitled((await import('@/lib/db')).prisma, store.id).catch(() => false);
+  const optedIn = reviewAI || publicAI && await messengerEntitled((await import('@/lib/db')).prisma, store.id).catch(() => false);
   const key = event.recipient?.id === pageId ? (optedIn ? identity(process.env, store.id, pageId, senderId) : process.env.MESSENGER_ONBOARDING_RELEASE !== 'public' ? pilotKey(process.env, store.id, pageId, senderId) : null) : null;
   const pilot = key ? await import("@/server/services/store-ai-messenger") : null;
   if (key && pilot && await pilot.pilotHeld(key)) return;
@@ -141,7 +150,7 @@ async function handleMessagingEvent(
     ? await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key, publicRevision: optedIn ? store.connection?.revision : undefined,
       storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text,
       occurredAt: new Date(event.timestamp ?? NaN) }) : null;
-  if (ai?.held) return;
+  if (ai?.held || (brand && !ai)) return;
   const runtime = new DigitalButlerRuntime();
   const result = await runtime.handleText({
     storeId: store.id,

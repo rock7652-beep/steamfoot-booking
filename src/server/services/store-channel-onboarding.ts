@@ -125,6 +125,7 @@ async function ensureMessengerSubscriptions(pageId: string, token: string) {
   const existing = await readMessengerSubscriptions(pageId, token);
   const required = process.env.MESSENGER_ONBOARDING_RELEASE === 'public'
     ? ['messages', 'messaging_postbacks', 'message_echoes', 'messaging_referrals']
+    : pageId === BRAND_REVIEW_PAGE ? ['messages', 'messaging_postbacks', 'message_echoes']
     : ['messages', 'messaging_postbacks'];
   if (required.every(field => existing.includes(field))) return;
   const fields = [...new Set([...existing, ...required])];

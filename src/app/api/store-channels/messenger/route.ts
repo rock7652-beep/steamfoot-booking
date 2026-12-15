@@ -1,11 +1,11 @@
-import { BRAND_REVIEW_PAGE } from '@/lib/messenger-brand-review';
+import { BRAND_REVIEW_PAGE, brandReviewAI } from '@/lib/messenger-brand-review';
 import { prepareLegacyMessengerMigration, completeLegacyMessengerMigration, readLegacyMessengerMigration, cancelLegacyMessengerMigration } from '@/server/services/messenger-legacy-migration';
 import { cookies } from 'next/headers';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { prisma } from '@/lib/db';
 import { authorizeChannelStore, beginMessengerTest, CHANNEL_COOKIE, channelStatus, connectMessengerPage, listAuthorizedPages, messengerGraph, messengerOnboardingReady, readChannelConnection, connectionToken } from '@/server/services/store-channel-onboarding';
 import { recordOperationAudit } from '@/server/services/operation-audit';
-import { publicMessengerAvailable } from '@/server/services/messenger-public';
+import { publicMessengerAvailable, messengerEntitled } from '@/server/services/messenger-public';
 import { z } from 'zod';
 import { messengerOAuthRedirect } from '@/lib/messenger-oauth-redirect';
 
@@ -75,7 +75,10 @@ export async function POST(request: Request) {
       if (!row || !row.enabled || !row.verifiedAt || !channelStatus(row) || row.revision !== input.revision)
         return respond({ error: '連線已變更，請重新整理。' }, 409);
       if (active) {
-        if (!publicMessengerAvailable() || !messengerOnboardingReady(storeId, user.id))
+        const allowed = row.accountId === BRAND_REVIEW_PAGE
+          ? brandReviewAI(storeId, row.accountId)?.user === user.id && await messengerEntitled(prisma, storeId)
+          : publicMessengerAvailable();
+        if (!allowed || !messengerOnboardingReady(storeId, user.id))
           return respond({ error: '暫未開放對外回覆。' }, 403);
         const { readMessengerSubscriptions } = await import('@/server/services/store-channel-onboarding');
         const fields = await readMessengerSubscriptions(row.accountId, connectionToken(row));

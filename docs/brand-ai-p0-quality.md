@@ -1,3 +1,7 @@
+## 2026-12-15 #1765 品牌審查 AI 回覆資格（僅隔離驗收）
+
+審查另需 MESSENGER_AI_RELEASE=review、啟用真人回覆事件訂閱、門市驗證、店長同意、兩項 HQ 權限與既有 AI 服務條件。沿用連線版本重查，不替換暖暖單人測試設定。未開放 Preview 發訊，未設定正式環境，未綁定粉專。未啟用連線只驗證指定測試者的收發碼。
+
 ## 2026-12-15 #1765 蒸管家品牌粉專審查隔離（未綁定）
 
 品牌粉專限定 review 模式，僅允許單一審查店、操作人及已知測試者。MESSENGER_ONBOARDING_REVIEW_STORE_IDS 和 MESSENGER_ONBOARDING_REVIEW_USER_IDS 各填一筆。MESSENGER_BRAND_REVIEW_PSID 為該粉專的測試者識別碼。MESSENGER_BRAND_REVIEW_START_UTC 及 MESSENGER_BRAND_REVIEW_END_UTC 使用 ISO UTC，最多 24 小時。移除設定或到期即拒絕，切換 public 亦不開放該粉專。一般門市維持原流程。未啟用對外傳送，未改動 Meta 路由。啟用前另核對粉專 ID、第三方路由、Webhook 與人工客服收件，勿覆蓋既有試用設定。停止測試後另核對並還原訂閱。

@@ -18,7 +18,7 @@ import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHuman
 
 type State = { recent: TrialTurn[]; lastCustomerAt?: number };
 type Outcome = 'REPLIED' | 'WAITED' | 'HUMAN_HANDOFF' | 'DUPLICATE' | 'REPLY_FAILED' | 'FAILED_BEFORE_ANSWER' | 'ERROR';
-import { messengerEntitled, requestedPublicAI } from './messenger-public';
+import { messengerEntitled, requestedPublicAI, requestedReviewAI } from './messenger-public';
 type Input = {
   publicRevision?: string;
   storeId: string; storeSlug: string; pageId: string; senderId: string; messageId: string; text: string; occurredAt: Date;
@@ -40,7 +40,9 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
   const publicAllowed = async (db: Prisma.TransactionClient) => {
     const { readChannelConnection } = await import('./store-channel-onboarding');
     const row = await readChannelConnection(input.storeId, db);
-    return row?.revision === input.publicRevision && requestedPublicAI(row ?? undefined, input.storeId, input.pageId)
+    return row?.revision === input.publicRevision && (
+      requestedPublicAI(row ?? undefined, input.storeId, input.pageId) ||
+      requestedReviewAI(row ?? undefined, input.storeId, input.pageId, input.senderId))
       && await messengerEntitled(db, input.storeId);
   };
   if (input.publicRevision) {

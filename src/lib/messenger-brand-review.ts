@@ -27,3 +27,9 @@ export function reviewEventAllowed(event: {
     ? event.sender?.id === BRAND_REVIEW_PAGE && event.recipient?.id === scope.tester
     : event.sender?.id === scope.tester && event.recipient?.id === BRAND_REVIEW_PAGE;
 }
+
+export function brandReviewAI(storeId: string, pageId: string) {
+  const scope = brandReviewScope();
+  return pageId === BRAND_REVIEW_PAGE && scope?.store === storeId &&
+    process.env.MESSENGER_AI_RELEASE === 'review' ? scope : null;
+}
