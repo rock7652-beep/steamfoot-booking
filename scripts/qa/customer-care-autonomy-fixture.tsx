@@ -8,8 +8,9 @@ import {CustomerCareSummaryCard} from '@/app/(dashboard)/dashboard/customer-care
 import '@/app/globals.css';
 const base=(id:string,name:string,extra:Partial<CareItem>={}):CareItem=>({customerId:id,name,phoneLabel:'0900-000-0'+id.padStart(2,'0'),staffName:'合成店長',lastFollowUpText:null,script:'好久不見～最近還好嗎？',module:'steamfoot',canFollowUp:true,canBook:false,careYear:2026,state:'pending',label:'待關懷',activity:null,nextBooking:null,meta:'最後到店 2026/11/05',reason:'已 40 天未到店，仍有 5 堂',careReason:'inactive',...extra});
 const sections:CareSectionData[]=[
-  {reason:'birthday',title:'本月生日',description:'',emptyText:'',items:[base('20','合成顧客生日',{careReason:'birthday',reason:'本月生日，適合送上祝福',meta:'生日 12/20',label:'待祝福'})]},
+  {reason:'birthday',title:'本月生日',description:'',emptyText:'',items:[base('20','合成顧客生日',{careReason:'birthday',reason:'本月生日，適合送上祝福',meta:'生日 12/20',state:'handled',label:'已祝福',activity:{id:'f20',reason:'birthday',year:2026,result:'CONTACTED',note:null,date:'2026/12/01',by:'合成店長',nextDate:null}})]},
   {reason:'inactive',title:'好久不見',description:'',emptyText:'',items:[
+    base('20','合成顧客生日'),
     base('1','合成顧客甲',{autoCare:{status:'needs_you',sentDate:'2026/12/12'}}),
     base('2','合成顧客乙・名字很長的測試顧客用來檢查換行與版面不溢出',{autoCare:{status:'replied',sentDate:'2026/12/13'}}),
     base('3','合成顧客丙',{autoCare:{status:'visited',sentDate:'2026/12/11'}}),

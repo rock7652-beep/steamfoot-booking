@@ -72,8 +72,11 @@ try {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "ai overflow");
     await page.screenshot({ path: path.join(out, `care-autonomy-${label}-ai.png`), fullPage: true });
     await tabs.getByRole("tab", { name: /顧客名單/ }).click();
-    for (const title of ["本月生日", "好久不見", "歷史體驗未購買方案"]) await care.getByRole("region", { name: title }).waitFor();
+    for (const title of ["好久不見", "歷史體驗未購買方案"]) await care.getByRole("region", { name: title }).waitFor();
     await care.getByText("顧客名單供篩選與人工聯絡，不是每天的待辦", { exact: false }).waitFor();
+    // 已祝福但仍有回店關懷待處理的顧客：列在好久不見，保留關懷動作（Codex #1782）。
+    assert.equal(await care.getByRole("region", { name: "本月生日" }).count(), 0);
+    await care.getByRole("region", { name: "好久不見" }).getByText("合成顧客生日").waitFor();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false, "list overflow");
     await page.screenshot({ path: path.join(out, `care-autonomy-${label}-list.png`), fullPage: true });
     results.push({ label, width, height, summary: true, threeAreas: true, noSecondSwitch: true, overflow: false }); console.log(JSON.stringify(results.at(-1)));

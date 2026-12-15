@@ -314,7 +314,7 @@ export default async function CustomerCarePage({
         }
       />
 
-      {viewedStoreId && <CareWorkspaceServer storeId={viewedStoreId} module="steamfoot" month={workspaceMonth} readOnly={isViewMode} canFollowUp={canFollowUp} canBook={canBook} careOffers={careOffers} aiCare={aiCareData?.summary ?? { on: null, days: CARE_AUTO_TRACK_DAYS, needsYou: 0, cared: 0, visited: 0 }} sections={STEAMFOOT_CARE_SECTIONS.map(({ key, reason, title }) => ({ reason, title, ...sectionContent[key] }))}/>}
+      {viewedStoreId && <CareWorkspaceServer storeId={viewedStoreId} module="steamfoot" month={workspaceMonth} readOnly={isViewMode} canFollowUp={canFollowUp} canBook={canBook} careOffers={careOffers} aiCare={aiCareData?.summary ?? { on: null, days: CARE_AUTO_TRACK_DAYS, needsYou: 0, cared: 0, visited: 0, available: false }} sections={STEAMFOOT_CARE_SECTIONS.map(({ key, reason, title }) => ({ reason, title, ...sectionContent[key] }))}/>}
     </PageShell>
   );
 }

@@ -10,7 +10,9 @@ const CareContext = createContext<{ today: string; items: CareItem[]; onSaved: (
 export const useCareWorkspace = () => useContext(CareContext);
 
 /** 蒸足 AI 自主關懷（#1729 2026-12-15）：頁首摘要與 AI 開關狀態（只顯示狀態，開關在提醒管理）。 */
-export type AiCareSummary = { on: boolean | null; days: number; needsYou: number; cared: number; visited: number };
+export type AiCareSummary = { on: boolean | null; days: number; needsYou: number; cared: number; visited: number;
+  /** false：AI 關懷紀錄讀取失敗，數字與 AI 狀況都無法確認（不顯示為 0）。 */
+  available?: boolean };
 
 /** AI 關懷分頁內的分組順序（同一位顧客只列一次，依紀錄上的狀況）。 */
 const AI_GROUPS: { status: AutoCareItemStatus; title: string; description: string }[] = [
@@ -55,24 +57,32 @@ function AiCareWorkspace({ sections, history, tracked, today, selected, aiCare }
   const withAi = oncePerCustomer([...allItems, ...tracked].filter(i => i.autoCare));
   const needs = withAi.filter(i => i.autoCare?.status === "needs_you");
   const visible = updated.filter(s => !selected || s.reason === selected);
-  const listed = listOncePerCustomer(visible, "all");
+  // 顧客名單：待處理的原因優先（保留它自己的關懷動作），同一位顧客其他已處理的原因不另列；其餘已處理者接在各分區後面。
+  const pendingLists = listOncePerCustomer(visible, "pending");
+  const pendingIds = new Set(pendingLists.flatMap(s => s.items.map(i => i.customerId)));
+  const handledLists = listOncePerCustomer(visible.map(s => ({ ...s, items: s.items.filter(i => !pendingIds.has(i.customerId)) })), "handled");
+  const listed = pendingLists.map((s, index) => ({ ...s, items: [...s.items, ...handledLists[index].items] }));
+  const unavailable = aiCare.available === false;
+  const value = (n: number) => unavailable ? "—" : `${n} 位`;
   const listCount = new Set([...listed.flatMap(s => s.items), ...history].map(i => i.customerId)).size;
-  const tabs = [["needs", "需要處理", needs.length], ["ai", "AI 關懷", withAi.length], ["list", "顧客名單", listCount]] as const;
+  const tabs = [["needs", "需要處理", unavailable ? null : needs.length], ["ai", "AI 關懷", unavailable ? null : withAi.length], ["list", "顧客名單", listCount]] as const;
   return <CareContext.Provider value={{ today, items: [...allItems, ...history, ...tracked], onSaved }}>
     <section aria-label="顧客關懷摘要" className="@container rounded-xl border border-earth-200 bg-white px-4 py-3">
       <dl className="grid grid-cols-1 gap-2 @min-[30rem]:grid-cols-3">
-        <div className="flex items-baseline justify-between gap-2 @min-[30rem]:block"><dt className="text-sm text-earth-600">需要你處理</dt><dd className={`text-lg font-semibold tabular-nums ${aiCare.needsYou ? "text-amber-800" : "text-earth-900"}`}>{aiCare.needsYou} 位</dd></div>
-        <div className="flex items-baseline justify-between gap-2 @min-[30rem]:block"><dt className="text-sm text-earth-600">AI 已關懷（近 {aiCare.days} 天）</dt><dd className="text-lg font-semibold tabular-nums text-earth-900">{aiCare.cared} 位</dd></div>
-        <div className="flex items-baseline justify-between gap-2 @min-[30rem]:block"><dt className="text-sm text-earth-600">關懷後回店（近 {aiCare.days} 天）</dt><dd className="text-lg font-semibold tabular-nums text-earth-900">{aiCare.visited} 位</dd></div>
+        <div className="flex items-baseline justify-between gap-2 @min-[30rem]:block"><dt className="text-sm text-earth-600">需要你處理</dt><dd className={`text-lg font-semibold tabular-nums ${aiCare.needsYou ? "text-amber-800" : "text-earth-900"}`}>{value(aiCare.needsYou)}</dd></div>
+        <div className="flex items-baseline justify-between gap-2 @min-[30rem]:block"><dt className="text-sm text-earth-600">AI 已關懷（近 {aiCare.days} 天）</dt><dd className="text-lg font-semibold tabular-nums text-earth-900">{value(aiCare.cared)}</dd></div>
+        <div className="flex items-baseline justify-between gap-2 @min-[30rem]:block"><dt className="text-sm text-earth-600">關懷後回店（近 {aiCare.days} 天）</dt><dd className="text-lg font-semibold tabular-nums text-earth-900">{value(aiCare.visited)}</dd></div>
       </dl>
+      {unavailable && <p role="status" className="mt-2 text-sm font-medium text-amber-800">AI 關懷紀錄暫時無法取得，數字與 AI 狀況無法確認；顧客名單仍可使用，請稍後重新整理。</p>}
       <p className="mt-2 text-xs leading-5 text-earth-600">AI 自動關懷：{aiCare.on === null ? "狀態暫時無法取得" : aiCare.on ? "開啟中" : "關閉"}・<Link href="/dashboard/reminders" className="text-primary-700 hover:underline">在提醒管理設定</Link>。回店與預約是關懷後的行為，不代表由 AI 造成。</p>
     </section>
     <div className="flex flex-wrap items-center gap-2 border-b border-earth-200 pb-2" role="tablist" aria-label="顧客關懷工作區">
-      {tabs.map(([value, text, count]) => <button key={value} role="tab" aria-selected={tab === value} type="button" onClick={() => setTab(value)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${tab === value ? "bg-primary-100 text-primary-900" : "text-earth-600 hover:bg-earth-100"}`}>{text} <span className="ml-1 tabular-nums">{count} 位</span></button>)}
+      {tabs.map(([value, text, count]) => <button key={value} role="tab" aria-selected={tab === value} type="button" onClick={() => setTab(value)} className={`min-h-11 rounded-lg px-3 text-sm font-medium ${tab === value ? "bg-primary-100 text-primary-900" : "text-earth-600 hover:bg-earth-100"}`}>{text} <span className="ml-1 tabular-nums">{count === null ? "—" : `${count} 位`}</span></button>)}
     </div>
     <div className="space-y-3">
-      {tab === "needs" && (needs.length ? <CareSection title="需要你處理" description="AI 關懷後顧客有需求待處理；處理後在顧客需求結案即可。" emptyText="" items={needs} totalCount={needs.length}/> : <p className="py-3 text-sm text-earth-500">目前沒有需要你處理的顧客。AI 無法完成、且顧客有實際需求時才會列在這裡。</p>)}
-      {tab === "ai" && (withAi.length ? AI_GROUPS.map(group => { const items = withAi.filter(i => i.autoCare?.status === group.status); return items.length ? <CareSection key={group.status} title={group.title} description={group.description} emptyText="" items={items} totalCount={items.length}/> : null; })
+      {unavailable && tab !== "list" && <p className="py-3 text-sm text-amber-800">暫時無法確認 AI 關懷與需要你處理的顧客，請稍後重新整理；需要時可先到「顧客名單」人工聯絡。</p>}
+      {!unavailable && tab === "needs" && (needs.length ? <CareSection title="需要你處理" description="AI 關懷後顧客有需求待處理；處理後在顧客需求結案即可。" emptyText="" items={needs} totalCount={needs.length}/> : <p className="py-3 text-sm text-earth-500">目前沒有需要你處理的顧客。AI 無法完成、且顧客有實際需求時才會列在這裡。</p>)}
+      {!unavailable && tab === "ai" && (withAi.length ? AI_GROUPS.map(group => { const items = withAi.filter(i => i.autoCare?.status === group.status); return items.length ? <CareSection key={group.status} title={group.title} description={group.description} emptyText="" items={items} totalCount={items.length}/> : null; })
         : <p className="py-3 text-sm text-earth-500">近 {aiCare.days} 天沒有 AI 關懷紀錄。</p>)}
       {tab === "list" && <>
         <p className="text-xs leading-5 text-earth-600">顧客名單供篩選與人工聯絡，不是每天的待辦；需要時按「關懷」記錄結果。</p>

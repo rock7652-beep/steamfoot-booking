@@ -83,3 +83,28 @@ describe("首頁顧客經營摘要（#1729）", async () => {
     expect(renderToStaticMarkup(createElement(CustomerCareSummaryCard, { summary, aiCare: null }))).toContain("今天有 30 個提醒項目");
   });
 });
+
+describe("CareWorkspace 蒸足三區的防呆（Codex #1782）", () => {
+  it("shows unavailable instead of zero when AI care tracking could not be read, and keeps the lists usable", () => {
+    const html = renderToStaticMarkup(createElement(CareWorkspace, { sections: [{ reason: "inactive", title: "好久不見", description: "", emptyText: "", items: [{ ...row("lapsed-a", "replied"), state: "pending", label: "待關懷", autoCare: null } as Item] }],
+      history: [], tracked: [], today: "2026-12-10", aiCare: { on: null, days: 14, needsYou: 0, cared: 0, visited: 0, available: false } }));
+    expect(html).toContain("AI 關懷紀錄暫時無法取得");
+    expect(html).toContain("暫時無法確認 AI 關懷與需要你處理的顧客");
+    expect(html).not.toContain("目前沒有需要你處理的顧客");
+    expect(html).not.toContain(">0 位<");
+    expect(html).toMatch(/顧客名單 <span[^>]*>1 位/);
+  });
+
+  it("lists a customer under their outstanding care reason, not a handled birthday, so the care action stays available", async () => {
+    const birthday = { ...row("both-a", "replied"), careReason: "birthday", reason: "本月生日", state: "handled", label: "已祝福", autoCare: null } as Item;
+    const care = { ...row("both-a", "replied"), careReason: "inactive", reason: "已 40 天未到店", state: "pending", label: "待關懷", autoCare: null } as Item;
+    const sections = [{ reason: "birthday" as const, title: "本月生日", description: "", emptyText: "", items: [birthday] }, { reason: "inactive" as const, title: "好久不見", description: "", emptyText: "", items: [care] }];
+    const { listOncePerCustomer } = await import("@/lib/customer-care-lifecycle");
+    // 與元件相同的合併規則：待處理原因優先。
+    const pending = listOncePerCustomer(sections, "pending");
+    expect(pending[0].items).toHaveLength(0);
+    expect(pending[1].items.map(i => i.careReason)).toEqual(["inactive"]);
+    const html = renderToStaticMarkup(createElement(CareWorkspace, { sections, history: [], tracked: [], today: "2026-12-10", aiCare: { on: true, days: 14, needsYou: 0, cared: 0, visited: 0 } }));
+    expect(html).toMatch(/顧客名單 <span[^>]*>1 位/);
+  });
+});
