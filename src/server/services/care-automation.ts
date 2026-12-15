@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { bookingDateToday, dayRange, monthRange, toLocalDateStr, toLocalMonthStr } from "@/lib/date-utils";
 import { FEATURES } from "@/lib/feature-flags";
 import { getStoreFeaturePresentation, hasStoreFeature } from "@/lib/feature-gate";
+import { careRecipientSkipReason, recordCareFallback } from "./care-delivery-diagnostics";
 import { pushMessage, probeStoreLineRecipient, type LineMessage } from "@/lib/line";
 import { isSystemLineDeliveryPaused } from "@/lib/line-delivery-pause";
 import { checkReminderSendLimit } from "@/lib/usage-gate";
@@ -304,7 +305,7 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
   const settingUpdatedAt = state.setting!.updatedAt.getTime();
   let body: string;
   try { body = await compose({ target, customerName: state.customer!.name, now }); }
-  catch { body = renderCareAutomationBody(careAutomationBody(target.kind, null), state.customer!.name, store.name); }
+  catch { recordCareFallback("WRITER_EXCEPTION"); body = renderCareAutomationBody(careAutomationBody(target.kind, null), state.customer!.name, store.name); }
   // 每日上限與 30 天一則要在同一把門市鎖內重新計算後才佔位，避免同時送出的人搶到同一個名額。
   let logId: string;
   try {
@@ -336,8 +337,8 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
     if (!withinCareAutomationHours(clock())) late = "已超過發送時段，未發送";
     else if (readCareAutomationMode(latestSetting?.mode) !== mode || latestSetting?.updatedAt.getTime() !== settingUpdatedAt) late = "店家已關閉或修改設定";
     else if (latestPreference?.stoppedAt || stoppedCareKinds(latestPreference?.careStoppedKinds).includes(target.kind)) late = "顧客已停收";
-    else if ((await probeStoreLineRecipient(storeId, state.lineUserId!)).status !== "COMPATIBLE") late = "本店 LINE 綁定尚未確認或無法傳送";
-    else {
+    else late = careRecipientSkipReason(await probeStoreLineRecipient(storeId, state.lineUserId!));
+    if (!late) {
       const fresh = await prisma.customer.findFirst({ where: { id: target.customerId, storeId, mergedIntoCustomerId: null }, select: { lineUserId: true } });
       const booked = await prisma.booking.count({ where: { storeId, customerId: target.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] }, bookingDate: { gte: bookingDateToday() } } });
       if (fresh?.lineUserId !== state.lineUserId || booked > 0) late = "發送前顧客狀態已變更";
@@ -405,9 +406,12 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
       if (!candidates.length) continue;
       const compose: Compose = async ({ target, customerName, now }) => {
         // 每則都重新確認 AI 可用與門市今日 AI 費用（不沿用整批開始時的結果）。
-        const aiReady = careAutomationTimePlan(deadline - Date.now()).ai && await writer.available(store.id).catch(() => false);
+        const enoughTime = careAutomationTimePlan(deadline - Date.now()).ai;
+        const aiReady = enoughTime ? await writer.available(store.id).catch(() => null) : false;
+        if (!aiReady) recordCareFallback(!enoughTime ? "DEADLINE" :
+          aiReady === null ? "AVAILABILITY_CHECK_FAILED" : "AI_UNAVAILABLE");
         const written = aiReady ? await writer.write({ storeId: store.id, kind: target.kind, customerName, storeName: store.name, today: toLocalDateStr(now),
-          daysSinceLastVisit: target.context?.daysSinceLastVisit ?? null, usualGapDays: target.context?.usualGapDays ?? null }).catch(() => null) : null;
+          daysSinceLastVisit: target.context?.daysSinceLastVisit ?? null, usualGapDays: target.context?.usualGapDays ?? null }).catch(() => { recordCareFallback("WRITER_EXCEPTION"); return null; }) : null;
         if (written) { result.ai++; return written; }
         result.template++;
         return renderCareAutomationBody(careAutomationBody(target.kind, null), customerName, store.name);
