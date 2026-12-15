@@ -5,6 +5,8 @@ import type { PermissionCode } from "./permissions";
 export interface GuideAccess {
   module: "steamfoot" | "spa" | "course" | "beauty";
   music?: boolean;
+  /** Explicit store entitlement; undefined only for unscoped catalog readers. */
+  fitness?: boolean;
   /** Server-resolved HQ scope; permission filters still apply. */
   hqScope?: boolean;
   /** Sports presentation only; omitted for music and other module guides. */

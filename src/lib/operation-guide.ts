@@ -164,11 +164,26 @@ export const operationGuides: OperationGuide[] = catalogGuides
   .map(g => ({ ...g, modules: g.modules.filter(module => module !== "spa") }));
 import { courseDisplayText } from "./course-display-text";
 export const hqOperationGuideIds = ["I11", "I12", "I14", "I18", "I19", "REF02", "AI-HQ01"] as const;
+// Only dedicated articles are scoped. Shared course articles may mention both modules.
+const musicOnly = new Set([
+  "C143", "C144", "C145", "C146", "C147", "C148", "C149", "C150",
+  "C151", "C152", "C153", "C154", "C155", "C157", "C169",
+]);
+const fitnessOnly = new Set(["C128", "C166", "C171", "C172", "C173", "C174", "C175", "C176"]);
+
+function matchesCourseScope(id: string, access: GuideAccess) {
+  if (access.module !== "course" || access.fitness === undefined) return true;
+  if (musicOnly.has(id)) return access.music === true;
+  if (fitnessOnly.has(id)) return access.fitness;
+  return true;
+}
+
 export function availableGuides(access: GuideAccess) {
   if (access.module === "spa") return [];
   if (access.hqScope && !access.permissions.includes("audit.read")) return [];
   const sharingRestricted = access.module === "course" && access.sharedCardState !== undefined && access.sharedCardState !== "ENABLED";
   return operationGuides.filter(g => (!["REF02", "AI-HQ01"].includes(g.id) || access.hqScope === true) && (!access.hqScope || hqOperationGuideIds.some(id => id === g.id)) && g.modules.includes(access.module) &&
+    matchesCourseScope(g.id, access) &&
     (!g.permission || access.permissions.includes(g.permission)) &&
     (!g.additionalPermissions || g.additionalPermissions.every(p => access.permissions.includes(p))) &&
     (!g.feature || access.features[g.feature] === true) &&
