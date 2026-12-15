@@ -123,6 +123,13 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate
 
+      - name: Check operation guide coverage
+        if: github.event_name == 'pull_request'
+        env:
+          GUIDE_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GUIDE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: npx vitest run src/__tests__/operation-guide-maintenance.test.ts
+
       - name: Lint changed source files
         shell: bash
         env:

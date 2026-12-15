@@ -2,7 +2,7 @@ import type { OperationGuide } from "./operation-guide-types";
 
 export const dailyOperationGuides20261026: OperationGuide[] = [
   {
-    id: "C178", category: "plans", title: "單次收費、體驗與多次方案如何分開設定？",
+    id: "C178", "publicHelp": false, category: "plans", title: "單次收費、體驗與多次方案如何分開設定？",
     summary: "運動與音樂共用收費編輯器，分開價格與分帳、體驗及授課人員；單次與多次方案用途不同。",
     answer: "在收費方式新增或編輯，先選單次或多次方案，再核對一般價格、時間及合格授課人員；只有單次收費設定專屬體驗。",
     path: "店務管理 → 收費方式 → 新增收費方式／編輯",
@@ -15,7 +15,7 @@ export const dailyOperationGuides20261026: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/course-profile-forms.tsx", "src/app/(dashboard)/dashboard/courses/course-charge-pricing-fields.tsx", "src/lib/course-charge-settings.ts", "src/server/actions/course-charge.ts"],
   },
   {
-  "id": "BEAUTY05",
+  "id": "BEAUTY05", "publicHelp": false,
   "category": "plans",
   "title": "美業方案如何調整期限或註銷？",
   "summary": "從原持有人的方案管理調整，需填原因；註銷收回剩餘次數但不退款。",
@@ -57,7 +57,7 @@ export const dailyOperationGuides20261026: OperationGuide[] = [
   ]
 },
   {
-    id: "BEAUTY06", category: "money", title: "美業店家固定費用、店長分配與技師拆帳有何不同？",
+    id: "BEAUTY06", "publicHelp": false, category: "money", title: "美業店家固定費用、店長分配與技師拆帳有何不同？",
     summary: "收費編輯器可設定一般與體驗店家費用；營運分配與技師服務拆帳分開核對。",
     answer: "店家固定費用用於分配實收，剩餘列所屬店長或未歸屬；技師拆帳另依服務及其計酬規則計算。",
     path: "收費方式 → 新增／編輯 → 價格與分帳；營運 → 收款明細／收入分類",

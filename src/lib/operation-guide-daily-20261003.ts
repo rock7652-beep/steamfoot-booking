@@ -42,7 +42,7 @@ export const dailyOperationGuides20261003: OperationGuide[] = [
     ]
   },
   {
-    "id": "C161",
+    "id": "C161", "publicHelp": false,
     "category": "booking",
     "title": "如何新增空間租借、收款或取消？",
     "summary": "先選教室、租借人與起訖時間；租金依 30 分鐘比例計算，也可建立後再收款。",
@@ -185,7 +185,7 @@ export const dailyOperationGuides20261003: OperationGuide[] = [
 ],
   },
   {
-  "id": "I14",
+  "id": "I14", "publicHelp": false,
   "category": "settings",
   "title": "總部的功能狀態：隱藏、鎖定、啟用與跟隨方案有何差別？",
   "summary": "隱藏會移除入口，鎖定保留入口但不可使用，啟用授予功能；跟隨方案則回到目前方案與試用規則。",
@@ -223,7 +223,7 @@ export const dailyOperationGuides20261003: OperationGuide[] = [
   ]
 },
   {
-    "id": "I15",
+    "id": "I15", "publicHelp": false,
     "category": "settings",
     "title": "總部如何查看體驗版申請、改進度或重試通知？",
     "summary": "HQ 管理員可查看申請與補件版本、更新處理進度，並對失敗通知執行重試。",

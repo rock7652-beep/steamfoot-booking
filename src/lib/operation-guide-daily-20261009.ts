@@ -31,7 +31,7 @@ export const dailyOperationGuides20261009: OperationGuide[] = [
     kind: "howto"
   },
   {
-    id: "I19",
+    id: "I19", "publicHelp": false,
     category: "settings",
     title: "HQ 如何管理需求諮詢與體驗版開通申請？",
     summary: "同一入口分成需求諮詢與正式開通兩階段；先核對原始資料，再以人工方式關聯。",

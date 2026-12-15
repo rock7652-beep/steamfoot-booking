@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Backend source review at main ca7a15a9; signed-in acceptance is recorded separately. */
 export const dailyOperationGuides20261011: OperationGuide[] = [
   {
-  "id": "A15",
+  "id": "A15", "publicHelp": false,
   "category": "booking",
   "title": "蒸足多人預約如何補同行資料或臨時加人？",
   "summary": "首次體驗多人預約可逐位補姓名與電話，或在容量足夠時臨時加人；原預約人數與現場新增會分開保留。",
@@ -51,7 +51,7 @@ export const dailyOperationGuides20261011: OperationGuide[] = [
   ]
 },
   {
-  "id": "A16",
+  "id": "A16", "publicHelp": false,
   "category": "money",
   "title": "蒸足多人首次體驗如何逐人收款、扣本人方案或標記未到？",
   "summary": "每位到店者各自選體驗收款或本人方案；選方案只先預留，另按完成才扣堂，未到、取消與撤回也逐位處理。",
@@ -113,7 +113,7 @@ export const dailyOperationGuides20261011: OperationGuide[] = [
     sources: ["src/components/admin/use-settings-save.ts", "src/components/admin/use-confirmed-settings-rows.ts", "src/components/admin/use-course-room-create.ts", "src/app/(dashboard)/dashboard/courses/settings-section-editor.tsx", "src/lib/settings-save-outcome.ts", "src/app/(dashboard)/dashboard/courses/course-self-booking-settings.tsx", "src/app/(dashboard)/dashboard/plans/_components/plan-form-drawer.tsx", "src/app/(dashboard)/dashboard/staff/staff-account-editor.tsx", "src/app/(dashboard)/dashboard/reminders/line-notification-recipients-card.tsx", "src/app/(dashboard)/dashboard/reminders/reminder-setting-feedback.tsx", "src/lib/manager-notification-save.ts", "src/components/admin/settings-panel-context.tsx"],
   },
   {
-  "id": "C169",
+  "id": "C169", "publicHelp": false,
   "category": "staff",
   "title": "音樂教師如何設定可教課程、拆帳比例及 LINE 權限？",
   "summary": "先勾選可教的教學項目，再按各收費方案設定比例拆帳（%）或固定費用（元／次）；工作權限另設。",

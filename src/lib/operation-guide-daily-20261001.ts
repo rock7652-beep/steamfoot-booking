@@ -29,7 +29,7 @@ export const dailyOperationGuides20261001: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/services/course-waitlist.ts", "src/server/actions/course-waitlist.ts", "src/server/services/course-waitlist-notifications.ts"],
   },
   {
-  "id": "I12",
+  "id": "I12", "publicHelp": false,
   "category": "settings",
   "title": "總部如何查各店操作與登入紀錄？",
   "summary": "具稽核查看權限的 HQ 管理員可按目前店別範圍查操作與登入；第一頁在安全閱讀狀態每 60 秒更新，有關聯紀錄可互查返回。",

@@ -2,7 +2,7 @@ import type { OperationGuide } from "./operation-guide-types";
 
 export const dailyOperationGuides20261211: OperationGuide[] = [
 {
-  "id": "CARE01",
+  "id": "CARE01", "publicHelp": false,
   "category": "care",
   "title": "AI 自動關懷如何開啟、停止與追蹤？",
   "summary": "蒸足提醒管理用一個開關自動挑選回店關懷對象，沿本店LINE發送；顧客狀況在顧客經營追蹤。",

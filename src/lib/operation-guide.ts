@@ -31,7 +31,7 @@ export const bookingGuides = [
     success: "出現「已改期」，原預約顯示新的日期與時段。",
   },
   {
-    id: "A02",
+    id: "A02", "publicHelp": false,
     title: "顧客不來了，怎麼取消預約？",
     summary: "確認取消方式，以及堂數與款項如何處理。",
     important: "取消預約不等於退費，已收款項需要另外核對處理。",

@@ -1,6 +1,6 @@
 import type {OperationGuide} from './operation-guide-types';
 export const dailyOperationGuides20261111:OperationGuide[]=[{
- id:'C180',category:'customers',title:'兄弟姊妹共用電話，如何核對同電話學員集中查看？',
+ id:'C180', "publicHelp": false,category:'customers',title:'兄弟姊妹共用電話，如何核對同電話學員集中查看？',
  summary:'不同孩子各自建檔、各自保留方案與紀錄；集中查看須另核對本人及本店登入身分。',
  answer:'在學員資料的同電話學員查看核對聯絡人；有待確認申請先核對本人與同碼，再批准。電話相同不會自動取得其他學員權限。',
  path:'顧客管理 → 學員詳情 → 同電話學員查看',keywords:'家長 兄弟姊妹 共用電話 聯絡電話 同電話學員查看 確認碼 允許集中查看 停止集中查看',

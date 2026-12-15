@@ -1,7 +1,7 @@
 import type { OperationGuide } from "./operation-guide-types";
 export const dailyOperationGuides20261201: OperationGuide[] = [
   {
-  "id": "TRIAL-FEE01",
+  "id": "TRIAL-FEE01", "publicHelp": false,
   "category": "money",
   "title": "體驗拆帳要按體驗價還是單次原價，在哪裡設定？",
   "summary": "店家預設與單次收費例外分開；課程儲存只重算今天起適用體驗課，美業仍套用新增預約。",

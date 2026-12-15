@@ -17,7 +17,7 @@ export const dailyOperationGuides20261104: OperationGuide[] = [
     sources: ['src/components/admin/service-reservation-form.tsx', 'src/components/beauty/additional-services.tsx', 'src/lib/beauty/service-journey.ts', 'src/lib/beauty/expand-service-journey.ts', 'src/lib/beauty/contracts.ts', 'src/server/beauty/booking.ts'],
   },
   {
-    id: 'BEAUTY12', category: 'money', title: '美業服務與加做如何登錄混合付款？',
+    id: 'BEAUTY12', "publicHelp": false, category: 'money', title: '美業服務與加做如何登錄混合付款？',
     summary: '同次實收可拆不同付款方式；拆分合計必須等於本次收款，退款回原紀錄。',
     answer: '在原服務或加做的收款表單核對應收、已收與本次金額，再勾選「混合付款」，逐項填寫付款方式與實收金額。',
     path: '美業班表 → 原預約名單 → 收款 → 混合付款',

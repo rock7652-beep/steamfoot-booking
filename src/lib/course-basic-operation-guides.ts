@@ -268,7 +268,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
     sources: ["src/app/(customer)/book/course-portal-client.tsx", "src/app/(dashboard)/dashboard/courses/staff-workspace.tsx"],
   },
   {
-    id: "C137", category: "money", title: "銀行轉帳資料與體驗價格在哪裡設定？",
+    id: "C137", "publicHelp": false, category: "money", title: "銀行轉帳資料與體驗價格在哪裡設定？",
     summary: "在收款與體驗分別維護銀行資訊及體驗設定，付款聯繫沿用店家官方 LINE。", answer: "設定收款資料不會自動核帳，會員回報轉帳後仍需店家確認實際入帳。",
     path: "設定 → 收款與體驗", keywords: "銀行 轉帳 帳號 體驗價格 調整範圍 官方LINE 附加項目 加購 免費 圖片 收退款 教學項目 適用 群組 課次 預覽",
     steps: ["在銀行轉帳資訊核對銀行名稱、代碼與帳號，修改後儲存。", "在體驗設定核對預設價格與可調整範圍，另行儲存。", "重新開啟確認；付款聯繫資訊需到店家資料核對官方 LINE。"],

@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at e919aa5e. No logged-in operation acceptance is implied. */
 export const dailyOperationGuides20260928: OperationGuide[] = [
   {
-    id: "C143", category: "booking", title: "音樂課程要先設定哪些售價、期數與排課規則？",
+    id: "C143", "publicHelp": false, category: "booking", title: "音樂課程要先設定哪些售價、期數與排課規則？",
     summary: "音樂教室先建立課程名稱／科目，再於收費方案設定課型、每堂學費、每期堂數、效期與排課方式。",
     answer: "課程與收費方案已分開；每期堂數可依店家商品設定，音樂課只使用堂數，每位每次固定 1 堂。",
     path: "課程管理 → 新增課程／收費方案", keywords: "音樂教室 吉他課 課程科目 收費方案 私課 自組班 團體班 每堂學費 每期堂數 固定時段 每次約課 有效天數 免費體驗 付費體驗",
@@ -92,7 +92,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/workspace.tsx", "src/app/(dashboard)/dashboard/courses/course-schedule-board.tsx", "src/app/(dashboard)/dashboard/courses/music-schedule-wizard.tsx", "src/server/actions/course.ts"],
   },
   {
-    id: "C149", category: "plans", title: "音樂方案的購買期數、堂數與到期日怎麼算？",
+    id: "C149", "publicHelp": false, category: "plans", title: "音樂方案的購買期數、堂數與到期日怎麼算？",
     summary: "音樂方案儲存單期堂數、每堂學費與單期效期；實際期數、折扣與贈課於每次購買時決定。",
     answer: "到期日從第一堂被正式結算的課程日期起算，不是從店內結帳日或建立方案日開始。",
     path: "收費方案；顧客管理／課表名單 → 學員繳費", keywords: "音樂方案 購買期數 堂數 每堂學費 有效天數 第一堂上課 到期日 團班請假啟用 贈課 折扣 插班 期別快照",

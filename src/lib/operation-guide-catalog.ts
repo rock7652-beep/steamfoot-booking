@@ -211,7 +211,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先處理需要確認的收款，再查看要回訪的顧客；首頁列出待辦，不代表已完成收款或聯繫。"
   },
   {
-    "id": "S03",
+    "id": "S03", "publicHelp": false,
     "category": "start",
     "title": "系統顯示上一個營業日尚未閉店怎麼辦？",
     "summary": "要先完成上一個營業日的現金核對與閉店，才能接續開店。請核對畫面上的營業日。",
@@ -774,7 +774,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "店內／服務備註用來保留長期需求；本次預約備註只記錄這一次的交代。"
   },
   {
-  "id": "C07",
+  "id": "C07", "publicHelp": false,
   "category": "customers",
   "title": "顧客登入後看不到原本方案，先查什麼？",
   "summary": "店家先查正確門市的既有顧客、方案效期與本店 LINE 確認；看不到方案不一定是資料消失。",
@@ -826,7 +826,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "在後台核對既有顧客與方案，再查本店會員及 LINE 確認；不要先新增顧客或重發方案。"
 },
   {
-    "id": "C08",
+    "id": "C08", "publicHelp": false,
     "category": "customers",
     "title": "顧客換 LINE 或綁定有衝突怎麼辦？",
     "summary": "先分清中央會員身分、本店會員連結與接收通知的 LINE；有衝突時核對本人及原資料，不能只憑同名合併或重綁。",
@@ -868,7 +868,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先分清中央會員、本店連結與通知 LINE，再由有權限的人員核對本人處理；不能只憑同名或同電話合併。"
   },
   {
-  "id": "D02",
+  "id": "D02", "publicHelp": false,
   "category": "plans",
   "title": "顧客買了方案，如何登記？",
   "summary": "從顧客資料指派方案並選付款狀態；尚待確認的款項，要確認入帳後才發放方案。",
@@ -941,7 +941,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "剩餘堂數不一定全都能再預約，還要扣除已被預約保留的堂數，並確認到期日。"
 },
   {
-  "id": "D04",
+  "id": "D04", "publicHelp": false,
   "category": "plans",
   "title": "方案到期日填錯，怎麼修改？",
   "summary": "從蒸足方案卡右側選單調整期限，填原因後儲存；不改收款金額或剩餘堂數。",
@@ -1001,7 +1001,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先查效期，再查可用與已預約堂數；取消預約會釋放保留堂數，但不會延長原方案期限。"
   },
   {
-  "id": "D09",
+  "id": "D09", "publicHelp": false,
   "category": "plans",
   "title": "堂數記錄不符，如何核對與更正？",
   "summary": "先查使用紀錄，分辨漏記上課、誤註銷或預約占用；不再直接輸入剩餘堂數。",
@@ -1034,7 +1034,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "先查使用紀錄，分辨漏記上課、誤註銷或預約占用；不再直接輸入剩餘堂數。"
 },
   {
-    "id": "E01",
+    "id": "E01", "publicHelp": false,
     "category": "money",
     "title": "顧客說已匯款，如何確認收款？",
     "summary": "店家需先查到實際入帳，再確認系統收款；顧客說已匯款不等於款項已核實。",
@@ -1067,7 +1067,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "店家需先查到實際入帳，再確認系統收款；顧客說已匯款不等於款項已核實。"
   },
   {
-  "id": "E06",
+  "id": "E06", "publicHelp": false,
   "category": "money",
   "title": "購買取消或收款資料登記錯誤，怎麼處理？",
   "summary": "誤建購買回原交易取消／作廢，原因選填，原日期已關帳也可依權限處理；蒸足需補正收費時再由原單補登。",
@@ -1119,7 +1119,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "先分清誤建購買、欄位更正與實際退款；取消可單獨完成，不強制補登，也不會自動退款給顧客。"
 },
   {
-    "id": "E07",
+    "id": "E07", "publicHelp": false,
     "category": "money",
     "title": "取消預約後，款項也會自動退嗎？",
     "summary": "不會。取消預約處理的是名額與預約狀態；已收款項需要另外處理退款，也不會自動匯回顧客帳戶。",
@@ -1148,7 +1148,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "不會。取消預約處理的是名額與預約狀態；已收款項需要另外處理退款，也不會自動匯回顧客帳戶。"
   },
   {
-    "id": "E08",
+    "id": "E08", "publicHelp": false,
     "category": "money",
     "title": "要登記收入或支出，從哪裡操作？",
     "summary": "三個模組共用同一組記帳欄位；收入分零售／其他，可依月份、類型或關鍵字回查，讀取失敗可在原面板重試。",
@@ -1190,7 +1190,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "從現金抽屜登記一般收支，可關聯顧客並依月份、類型或關鍵字回查；讀取失敗在原面板重試，進銷存連動紀錄不可在現金帳重複修改。"
   },
   {
-    "id": "E09",
+    "id": "E09", "publicHelp": false,
     "category": "money",
     "title": "開店與閉店怎麼核對現金？",
     "summary": "開店與閉店都要填實際點到的現金；若有差額，記錄原因後再確認。",
@@ -1226,7 +1226,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "開店與閉店都要填實際點到的現金；若有差額，記錄原因後再確認。"
   },
   {
-    "id": "E10",
+    "id": "E10", "publicHelp": false,
     "category": "money",
     "title": "提領現金、補入現金和支出有何不同？",
     "summary": "提領與補入記錄現金移動；店內費用則記為支出。提領現金本身不代表發生費用。",
@@ -1267,7 +1267,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "提領與補入記錄現金移動；店內費用則記為支出。提領現金本身不代表發生費用。"
   },
   {
-    "id": "E11",
+    "id": "E11", "publicHelp": false,
     "category": "money",
     "title": "閉店金額填錯，可以重做嗎？",
     "summary": "店長或管理員可在下一個營業日尚未開店前撤銷閉店，再重新核對；已接續開店時不能直接撤銷。",
@@ -1462,7 +1462,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "先找發送紀錄：沒有紀錄時查是否符合觸發條件；有失敗紀錄時依錯誤原因處理。"
 },
   {
-    "id": "F06",
+    "id": "F06", "publicHelp": false,
     "category": "care",
     "title": "如何啟用體驗後自動關懷？",
     "summary": "啟用並儲存後，符合條件的新完成體驗才會進入關懷流程；課程體驗要等課程結束且已完成，不會補發歷史資料。",
@@ -1492,7 +1492,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "啟用並儲存後，符合條件的新完成體驗才會進入關懷流程；不會補發所有歷史體驗。"
   },
   {
-    "id": "F07",
+    "id": "F07", "publicHelp": false,
     "category": "care",
     "title": "關懷文案與時間可以自己調整嗎？",
     "summary": "每階段可調整天數、時間與文案，階段之間至少相隔 3 天；預覽不會實際發送訊息。",
@@ -1521,7 +1521,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "每階段可調整天數、時間與文案，階段之間至少相隔 3 天；預覽不會實際發送訊息。"
   },
   {
-    "id": "F08",
+    "id": "F08", "publicHelp": false,
     "category": "care",
     "title": "顧客已購買或預約，還會收到體驗邀請嗎？",
     "summary": "已購買、待核帳或已有預約會依模組規則略過後續邀請；第一階段關心不受這些條件影響。",
@@ -1584,7 +1584,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "不會一起停。停止體驗關懷只影響該流程，預約提醒仍依自己的設定處理。"
   },
   {
-  "id": "F10",
+  "id": "F10", "publicHelp": false,
   "category": "customers",
   "title": "如何處理待關懷、已安排與已處理的顧客？",
   "summary": "顧客經營依生日、體驗未轉換、久未回店及額度條件整理名單；可記錄結果、下次追蹤或直接開啟預約。",
@@ -1630,7 +1630,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "先依狀態與原因核對顧客，再記錄實際聯繫、設定下次追蹤或用同頁預約；只有真正建立的預約才會顯示已預約。"
 },
   {
-    "id": "G01",
+    "id": "G01", "publicHelp": false,
     "category": "staff",
     "title": "新增後台人員時，角色與工作身分怎麼選？",
     "summary": "先在統一人員工作區建立後台帳號並選 Staff／Manager／Owner；教練、教師或芳療師是另一種工作身分，要另外設定與連結。",
@@ -1708,7 +1708,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先核對目前門市與角色，再查個別權限、模組及功能開通；有選單不表示能執行全部操作。"
   },
   {
-    "id": "G04",
+    "id": "G04", "publicHelp": false,
     "category": "staff",
     "title": "忘記後台密碼，或人員離職，怎麼處理？",
     "summary": "本人可從所屬門市登入頁申請重設連結；離職則由管理者停用帳號並保留歷史。",
@@ -1747,7 +1747,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "從正確門市登入頁申請重設；離職帳號則停用，不刪除服務、交易或操作歷史。"
   },
   {
-  "id": "H01",
+  "id": "H01", "publicHelp": false,
   "category": "analysis",
   "title": "怎麼查看本月或其他期間的營收？",
   "summary": "先選今日、本月或完整自訂期間，再用同一期間核對營收、客流、開卡、來源及回流；長期趨勢固定近六個月。",
@@ -1854,7 +1854,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "先對齊門市、日期、狀態及統計單位；預約筆數、服務人次與不重複顧客數本來就可能不同。"
 },
   {
-    "id": "I02",
+    "id": "I02", "publicHelp": false,
     "category": "settings",
     "title": "店家匯款帳號與 LINE 連結在哪設定？",
     "summary": "銀行收款資料與店家 LINE 連結在付款設定管理，儲存前逐項核對內容。",
@@ -1883,7 +1883,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "銀行收款資料與店家 LINE 連結在付款設定管理，儲存前逐項核對內容。"
   },
   {
-    "id": "I03",
+    "id": "I03", "publicHelp": false,
     "category": "settings",
     "title": "體驗價格或可調整範圍在哪裡改？",
     "summary": "體驗價格及可調整範圍由體驗課設定控制，是否可修改也取決於帳號權限。",
@@ -1911,7 +1911,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "體驗價格及可調整範圍由體驗課設定控制，是否可修改也取決於帳號權限。"
   },
   {
-    "id": "I05",
+    "id": "I05", "publicHelp": false,
     "category": "settings",
     "title": "切換分店後，為什麼只能查看？",
     "summary": "母店切換分店是查看模式，亦即母店跨店查看仍是唯讀；HQ 選店則依該店實際開通功能與權限顯示可做的工作，不會借用店員身分。",
@@ -2082,7 +2082,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先檢查身分、門市與日期篩選；沒有查到紀錄時，不要先假設資料已刪除。"
   },
   {
-  "id": "N01",
+  "id": "N01", "publicHelp": false,
   "category": "digital",
   "title": "LINE 自動回覆草稿怎麼修改與發布？",
   "summary": "先修改草稿並預覽，再發布；只儲存草稿不會更換顧客正在使用的流程。",
@@ -2121,7 +2121,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "先修改草稿並預覽，再發布；只儲存草稿不會更換顧客正在使用的流程。"
 },
   {
-  "id": "N02",
+  "id": "N02", "publicHelp": false,
   "category": "digital",
   "title": "顧客留言轉真人後，在哪裡追蹤？",
   "summary": "轉真人的需求會列在 LINE 自動回覆名單，可指派負責人與更新狀態；更新狀態不代表已回覆顧客。",
@@ -2247,7 +2247,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "提供發生在哪家店、哪個功能、操作時間及重現步驟，客服就能更快定位問題。"
   },
   {
-    "id": "D01",
+    "id": "D01", "publicHelp": false,
     "category": "plans",
     "title": "新方案要怎麼新增或修改？",
     "summary": "先在方案管理建立方案，再從顧客資料指派；方案設定與顧客已持有的方案紀錄分開管理。",
@@ -2275,7 +2275,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先在方案管理建立方案，再從顧客資料指派；方案設定與顧客已持有的方案紀錄分開管理。"
   },
   {
-    "id": "D05",
+    "id": "D05", "publicHelp": false,
     "category": "plans",
     "title": "不想讓顧客購買，應下架還是關閉公開購買？",
     "summary": "「僅後台指派」仍可由店家登記；「已下架」停止新增使用，但既有顧客錢包不受影響。",
@@ -2302,7 +2302,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "「僅後台指派」仍可由店家登記；「已下架」停止新增使用，但既有顧客錢包不受影響。"
   },
   {
-    "id": "D06",
+    "id": "D06", "publicHelp": false,
     "category": "plans",
     "title": "紙本舊客的剩餘堂數，怎麼轉進系統？",
     "summary": "使用「紙本舊客轉入」登記原方案及已使用堂數，不會新增當期營收、現金收支或推薦獎勵。",
@@ -2330,7 +2330,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "使用「紙本舊客轉入」登記原方案及已使用堂數，不會新增當期營收、現金收支或推薦獎勵。"
   },
   {
-    "id": "D08",
+    "id": "D08", "publicHelp": false,
     "category": "plans",
     "title": "已建好的方案，漏記紙本已使用堂數怎麼辦？",
     "summary": "用「補登已使用堂數」留下使用日期與原因；這項補登不會新增預約、營收或教練業績。",
@@ -2358,7 +2358,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "用「補登已使用堂數」留下使用日期與原因；這項補登不會新增預約、營收或教練業績。"
   },
   {
-    "id": "E03",
+    "id": "E03", "publicHelp": false,
     "category": "money",
     "title": "方案還有剩餘堂數，怎麼登記退款？",
     "summary": "退款會保留原交易，另新增退款紀錄並處理剩餘權益；實際退還款項仍由店家完成。",
@@ -2419,7 +2419,7 @@ export const additionalGuides: OperationGuide[] = [
 },
 
   {
-    "id": "H05",
+    "id": "H05", "publicHelp": false,
     "category": "analysis",
     "title": "營運資料如何匯出 Excel？",
     "summary": "選擇資料類型、期間與狀態，下載 Excel。",
@@ -2482,7 +2482,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "方案的「堂數明細」可逐堂查看狀態及日期；紙本補登顯示「已使用（補登）」，不會有對應預約。"
   },
   {
-    "id": "D11",
+    "id": "D11", "publicHelp": false,
     "category": "plans",
     "title": "只想作廢一堂未使用的堂數，怎麼處理？",
     "summary": "可在堂數明細註銷單一可使用堂數。註銷會立即減少剩餘堂數，不會自動產生退款。",
@@ -2546,7 +2546,7 @@ export const additionalGuides: OperationGuide[] = [
   },
 
   {
-    "id": "I06",
+    "id": "I06", "publicHelp": false,
     "category": "settings",
     "title": "分店選單為什麼沒有我想看的店？",
     "summary": "目前只有已開通多店功能的母店店長可查看所屬下層店舖；分店帳號與一般員工不會自動取得整個體系的查看權限。",
@@ -2579,7 +2579,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "目前只有已開通多店功能的母店店長可查看所屬下層店舖；分店帳號與一般員工不會自動取得整個體系的查看權限。"
   },
   {
-    "id": "D12",
+    "id": "D12", "publicHelp": false,
     "category": "plans",
     "title": "顧客從關懷訊息購買方案，轉帳後怎麼開通？",
     "summary": "蒸足顧客可從本店方案卡送出轉帳購買申請；填寫後四碼只代表送單，需店家核對入帳後才開通堂數。",
@@ -2616,7 +2616,7 @@ export const additionalGuides: OperationGuide[] = [
     "kind": "howto"
   },
   {
-    "id": "I07",
+    "id": "I07", "publicHelp": false,
     "category": "settings",
     "title": "分店串接費怎麼算？開通額度就會扣款嗎？",
     "summary": "串接費按實際已串接的分店間數分段計算，不按可串接額度計費；設定額度不會自動扣款。",
@@ -2759,7 +2759,7 @@ export const additionalGuides: OperationGuide[] = [
     "kind": "explanation"
   },
   {
-    "id": "E12",
+    "id": "E12", "publicHelp": false,
     "category": "money",
     "title": "店內收入如何顯示在顧客消費紀錄？",
     "summary": "新增收入時要從候選選擇關聯顧客；儲存後才會出現在該顧客的消費紀錄。",
@@ -2796,7 +2796,7 @@ export const additionalGuides: OperationGuide[] = [
     "kind": "howto"
   },
   {
-    "id": "H10",
+    "id": "H10", "publicHelp": false,
     "category": "analysis",
     "title": "LINE、Google 地圖與 IG 的體驗預約怎麼分開統計？",
     "summary": "各入口使用自己的來源連結；營運分析依預約建立時的來源標籤計算占比與後續轉換。",
@@ -2828,7 +2828,7 @@ export const additionalGuides: OperationGuide[] = [
     "kind": "howto"
   },
   {
-    "id": "I08",
+    "id": "I08", "publicHelp": false,
     "category": "settings",
     "title": "裝置預覽與前台唯讀預覽有何不同？",
     "summary": "上方預覽工具可用手機、平板與桌機尺寸檢查後台；前台唯讀預覽則查會員與工作畫面。",

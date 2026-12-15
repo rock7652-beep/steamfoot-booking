@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Backend source review at main 0e01578a; signed-in acceptance is recorded separately. */
 export const dailyOperationGuides20261013: OperationGuide[] = [
   {
-    id: "W06",
+    id: "W06", "publicHelp": false,
     category: "work-orders",
     title: "工單待取件 LINE 通知怎麼開啟、確認身分與查結果？",
     summary: "先開啟待取件通知並確認顧客已完成本店會員連結；工單改為待取件後，再從工單明細核對通知結果。",

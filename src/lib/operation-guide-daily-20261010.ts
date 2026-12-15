@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Backend source review at e5cd20fe; signed-in acceptance is recorded separately. */
 export const dailyOperationGuides20261010: OperationGuide[] = [
   {
-    id: "A14", category: "money", title: "蒸足多人單次收款，原價是每人還是整筆？",
+    id: "A14", "publicHelp": false, category: "money", title: "蒸足多人單次收款，原價是每人還是整筆？",
     summary: "舊單次預約的原價是整筆人數合計；新版多人首次體驗改為逐人處理，兩種流程不可混算。",
     answer: "沒有預計金額時以方案單價乘預約人數，無單價才以每人 799 元計算；已有金額快照包含 0 元都視為整筆總額。",
     path: "預約管理 → 單次預約明細 → 收款",
@@ -16,7 +16,7 @@ export const dailyOperationGuides20261010: OperationGuide[] = [
     sources: ["src/lib/single-booking-price.ts", "src/app/(dashboard)/dashboard/bookings/compute-amount.ts", "src/app/(dashboard)/dashboard/bookings/collect-single-modal.tsx", "src/server/actions/single-booking.ts"],
   },
   {
-  "id": "I20",
+  "id": "I20", "publicHelp": false,
   "category": "settings",
   "title": "店主如何查看本店操作紀錄？為什麼沒有入口？",
   "summary": "只有獨立開通且仍有效的 OWNER 可查本店業務紀錄；試用或方案內含不會自動開通。",

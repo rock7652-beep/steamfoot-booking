@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Scoped alignment at production 8d717d5d; rollout and interaction acceptance are separate. */
 export const dailyOperationGuides20261019: OperationGuide[] = [
   {
-    "id": "C171",
+    "id": "C171", "publicHelp": false,
     "category": "settings",
     "title": "為什麼我的運動課表還是舊版，或新版無法載入？",
     "summary": "正式運動店只要已開通運動模組即使用原生新版；仍需必要權限與資料庫就緒，音樂店維持分流。",
@@ -43,7 +43,7 @@ export const dailyOperationGuides20261019: OperationGuide[] = [
     ]
   },
   {
-  "id": "C172",
+  "id": "C172", "publicHelp": false,
   "category": "plans",
   "title": "新版運動的教學項目與收費方式怎麼建立？",
   "summary": "教學項目管理名稱、分類及授課資格；收費方式設定適用科目與扣抵數量，兩種選課方式共用同科目方案。",

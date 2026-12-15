@@ -1,7 +1,7 @@
 import type { OperationGuide } from "./operation-guide-types";
 export const dailyOperationGuides20261212: OperationGuide[] = [
   {
-    "id": "MSG01",
+    "id": "MSG01", "publicHelp": false,
     "category": "settings",
     "title": "Messenger 如何連接粉專、確認測試及保留原服務？",
     "summary": "從本店 AI 數位管家查看連接狀態；授權、收發測試與啟用是分開的步驟。",

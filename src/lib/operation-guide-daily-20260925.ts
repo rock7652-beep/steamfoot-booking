@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Incremental source review at main 64d30d38; interaction acceptance remains separate. */
 export const dailyOperationGuides20260925: OperationGuide[] = [
   {
-    id: "C138", category: "money", title: "每月收入結算怎麼核對店長利潤與教練授課費？",
+    id: "C138", "publicHelp": false, category: "money", title: "每月收入結算怎麼核對店長利潤與教練授課費？",
     summary: "選月份與收入類別，核對應領金額，再確認月結；確認不等於付款。",
     answer: "新版以應領金額為主，可切全部、店長利潤、教練授課費，展開人員明細查來源。",
     path: "營運 → 月結管理 → 每月收入結算", keywords: "課程月結 每月收入結算 店長利潤 教練授課費 搜尋人員 應領合計 確認月結 重新確認 修正版 獎勵 調整 逐筆明細",
@@ -24,7 +24,7 @@ export const dailyOperationGuides20260925: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/service-fee-calculator/course-monthly.tsx", "src/app/(dashboard)/dashboard/service-fee-calculator/course-monthly-client.tsx", "src/server/actions/course-monthly-settlement.ts", "src/server/services/course-monthly-settlement.ts"],
   },
   {
-    id: "C139", category: "money", title: "如何開放人員查看本人收入？原本的計算開關在哪？",
+    id: "C139", "publicHelp": false, category: "money", title: "如何開放人員查看本人收入？原本的計算開關在哪？",
     summary: "新版「查看權限」只管理本人收入查詢，不會修改原本利潤與授課費計算設定。",
     answer: "由具權限的總部或店長展開查看權限，決定是否開放人員查詢本人已確認月結；預設關閉。",
     path: "營運 → 月結管理 → 每月收入結算 → 查看權限；人員管理 → LINE 與權限", keywords: "月結設定 獨立開關 計算店長利潤 計算教練授課費 查看權限 本人收入 人員個別開關 歷史保留",
@@ -36,7 +36,7 @@ export const dailyOperationGuides20260925: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/service-fee-calculator/course-monthly-client.tsx", "src/server/actions/course-monthly-settlement.ts", "src/server/services/course-personal-income.ts", "src/app/(customer)/book/income/page.tsx"],
   },
   {
-    id: "C140", category: "money", title: "新版月結找不到登錄利潤已付，舊付款與更正去哪裡查？",
+    id: "C140", "publicHelp": false, category: "money", title: "新版月結找不到登錄利潤已付，舊付款與更正去哪裡查？",
     summary: "新版月結專注收入結算，已移除新增利潤付款入口；舊付款紀錄仍保留。",
     answer: "有既有付款時可展開「歷史付款紀錄」回查，只有確實誤登才使用更正。",
     path: "營運 → 月結管理 → 每月收入結算 → 歷史付款紀錄", keywords: "分次付款 利潤已付 找不到 付款入口 歷史付款紀錄 溢付 退款 更正誤登 修正版",
@@ -71,7 +71,7 @@ export const dailyOperationGuides20260925: OperationGuide[] = [
 ],
   },
   {
-    id: "I10", category: "settings", title: "店家換名字，可以保留原本會員、方案與網址嗎？",
+    id: "I10", "publicHelp": false, category: "settings", title: "店家換名字，可以保留原本會員、方案與網址嗎？",
     summary: "可以請 HQ 在原店舖更改顯示店名，不需另開一間店。",
     answer: "更名更新原店顯示名稱，店舖 ID、網址代碼、訂閱與顧客歷史仍保留。",
     path: "聯繫 HQ → 店舖詳情 → 顯示店名", keywords: "店名 更名 改名 品牌 更換名字 續約 原會員 網址不變 HQ",
@@ -83,7 +83,7 @@ export const dailyOperationGuides20260925: OperationGuide[] = [
     sources: ["src/server/actions/store-rename.ts", "src/app/hq/dashboard/stores/[storeId]/rename-store-form.tsx"],
   },
   {
-    "id": "S04",
+    "id": "S04", "publicHelp": false,
     "category": "start",
     "title": "體驗店顯示已授權，為什麼 LINE 或前台預覽還不能用？",
     "summary": "功能授權、試用計時與外部服務設定是三件不同的事。",

@@ -2,7 +2,7 @@ import type { OperationGuide } from './operation-guide-types';
 
 export const dailyOperationGuides20261027: OperationGuide[] = [
   {
-  "id": "BEAUTY07",
+  "id": "BEAUTY07", "publicHelp": false,
   "category": "money",
   "title": "美業單次或體驗消費如何購買與收款？",
   "summary": "先查這位顧客的既有服務；已有預約直接收款，沒有才新增服務，不會發多次方案卡。",
@@ -48,7 +48,7 @@ export const dailyOperationGuides20261027: OperationGuide[] = [
   ]
 },
   {
-    id: 'BEAUTY08', category: 'money', title: '美業收入分類與月結的技師費如何分開核對？',
+    id: 'BEAUTY08', "publicHelp": false, category: 'money', title: '美業收入分類與月結的技師費如何分開核對？',
     summary: '店家、店長、未歸屬及待核對合計對上淨收款；技師費移到月結管理，另按已完成服務的日期查看。',
     answer: '在營運切到收入分類，選台灣日期期間，分開核對收款分配；技師服務費到月結管理查看，不能把兩者相加當營收。',
     path: '營運 → 收入分類；營運 → 月結管理',

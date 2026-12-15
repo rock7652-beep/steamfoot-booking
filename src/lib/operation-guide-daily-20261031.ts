@@ -1,7 +1,7 @@
 import type { OperationGuide } from './operation-guide-types';
 export const dailyOperationGuides20261031: OperationGuide[] = [
   {
-  "id": "PM01",
+  "id": "PM01", "publicHelp": false,
   "category": "plans",
   "title": "方案如何註銷，或延長／縮短期限？",
   "summary": "在原顧客方案面板管理，填原因並核對占用；註銷收回未用額度，不退款、不刪歷史。",
@@ -49,7 +49,7 @@ export const dailyOperationGuides20261031: OperationGuide[] = [
   ]
 },
   {
-  "id": "DM01",
+  "id": "DM01", "publicHelp": false,
   "category": "care",
   "title": "數位店長的門市訊息與 LINE 通知有什麼不同？",
   "summary": "後台持續收集本店訊息；一般訊息依發布時間與已讀區分，蒸足顧客需求另依處理狀態；LINE另查送達。",

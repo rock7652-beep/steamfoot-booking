@@ -4,7 +4,7 @@ import type { OperationGuide } from "./operation-guide-types";
  * Logged-in operation acceptance remains separate. */
 export const dailyOperationGuides20261006: OperationGuide[] = [
   {
-    "id": "A13",
+    "id": "A13", "publicHelp": false,
     "category": "booking",
     "title": "當日多筆預約如何全選並批次完成？",
     "summary": "先進入批次模式，只選目前清單中可完成的預約；確認筆數與總人數後再一次送出。",
@@ -39,7 +39,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "G05",
+    "id": "G05", "publicHelp": false,
     "category": "staff",
     "title": "Owner、Manager、Staff 有什麼差別？角色怎麼調整？",
     "summary": "Owner 管理所屬門市全部已開通功能；Manager 與 Staff 依個別權限操作，角色切換預設保留原授權。",
@@ -120,7 +120,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O02",
+    "id": "O02", "publicHelp": false,
     "category": "inventory",
     "title": "如何建立商品、廠商與身分價格？",
     "summary": "先建立廠商與商品基本資料；身分價格用一般售價的比例設定，未設定時沿用一般售價。",
@@ -157,7 +157,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O03",
+    "id": "O03", "publicHelp": false,
     "category": "inventory",
     "title": "到貨時如何先入庫，之後再補廠商與成本？",
     "summary": "收貨可先填品項與實收數量入庫；廠商與成本可後補，補成本不會再加一次庫存。",
@@ -193,7 +193,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O04",
+    "id": "O04", "publicHelp": false,
     "category": "inventory",
     "title": "如何建立銷貨單、折扣、贈品與寄送資料？",
     "summary": "先選顧客與身分價格，再加入商品、數量、折扣／贈品及交貨資料；儲存後才扣庫存。",
@@ -233,7 +233,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O05",
+    "id": "O05", "publicHelp": false,
     "category": "inventory",
     "title": "如何替顧客單筆或批次收款？現金帳會怎麼連動？",
     "summary": "可從銷貨單或收款單替同一顧客分次收款，也可勾多張未清單據一次分配。",
@@ -274,7 +274,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O06",
+    "id": "O06", "publicHelp": false,
     "category": "inventory",
     "title": "如何建立進貨與支付廠商款項？",
     "summary": "進貨成本與廠商付款受獨立權限保護；可先建未付款進貨，再分次或批次支付。",
@@ -315,7 +315,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O07",
+    "id": "O07", "publicHelp": false,
     "category": "inventory",
     "title": "如何盤點庫存並留下差異紀錄？",
     "summary": "輸入盤點原因與各商品實際數量；系統保存帳面、實際與差異並一次更新庫存。",
@@ -351,7 +351,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O08",
+    "id": "O08", "publicHelp": false,
     "category": "inventory",
     "title": "如何查銷貨報表、篩選、匯出與列印？",
     "summary": "依日期及付款狀態查單；待退款與尚欠分開，銷貨報表按銷貨日與退貨處理日分列銷售、退貨及淨銷售。",
@@ -392,7 +392,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O09",
+    "id": "O09", "publicHelp": false,
     "category": "inventory",
     "title": "銷貨要退貨、延後退款或作廢，款項與庫存怎麼處理？",
     "summary": "退貨數量、放回庫存與實際退款分別核對；尚未退錢可先填 0，之後從待退款補處理。",
@@ -438,7 +438,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O10",
+    "id": "O10", "publicHelp": false,
     "category": "inventory",
     "title": "付款方式填錯或重複登收款，怎麼更正？",
     "summary": "更正付款方式保留收款金額及欠款；作廢收款紀錄會恢復欠款，同批分配單據一起處理，庫存不變。",

@@ -2,7 +2,7 @@ import type { OperationGuide } from './operation-guide-types';
 
 export const dailyOperationGuides20261030: OperationGuide[] = [
   {
-    id: 'F14', category: 'care', title: "LINE 恢復後，為什麼舊通知仍不補發？",
+    id: 'F14', "publicHelp": false, category: 'care', title: "LINE 恢復後，為什麼舊通知仍不補發？",
     summary: "外發依核准切換時間、門市與個人偏好處理；未設定或尚未到時間仍停送，入站身分處理獨立。",
     answer: "只核對符合切換後時間的新事件；系統不把舊待送訊息重新當成新事件，不靠店家反覆切換開關恢復。",
     path: '提醒管理 → 發送紀錄；必要時聯絡總部確認系統停送狀態',
@@ -30,7 +30,7 @@ export const dailyOperationGuides20261030: OperationGuide[] = [
 ],
   },
   {
-  "id": "LN01",
+  "id": "LN01", "publicHelp": false,
   "category": "customers",
   "title": "店長如何核對顧客 LINE 綁定與會員登入？",
   "summary": "LINE 狀態旁直接開始重新綁定；授權後由本人於15分鐘內輸入手機，安全條件符合才自動完成。",
@@ -116,7 +116,7 @@ export const dailyOperationGuides20261030: OperationGuide[] = [
 ],
   },
   {
-    id: 'FIN02', category: 'money', title: '購買、收款或核帳中斷後，如何接續原請求？',
+    id: 'FIN02', "publicHelp": false, category: 'money', title: '購買、收款或核帳中斷後，如何接續原請求？',
     summary: '先重新核對原請求；查無紀錄或逾時不等於失敗，未確認前不要再收款或核帳。',
     answer: '保留原門市與顧客，依接續視窗核對處理中、待確認、已完成或已取消；不要換付款方式建立第二筆。',
     path: '原顧客／名單 → 購買方案；美業收款或線上訂單核帳的原接續視窗',

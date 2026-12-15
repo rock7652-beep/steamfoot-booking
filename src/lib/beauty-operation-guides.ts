@@ -120,7 +120,7 @@ export const beautyOperationGuides: OperationGuide[] = [
     sources: source,
   },
   {
-    id: "BEAUTY03",
+    id: "BEAUTY03", "publicHelp": false,
     category: "plans",
     title: "家人共用方案怎麼設定？",
     summary: "方案先允許共用，再為購入方案選擇具名成員。",
@@ -149,7 +149,7 @@ export const beautyOperationGuides: OperationGuide[] = [
     sources: source,
   },
   {
-    id: "BEAUTY04",
+    id: "BEAUTY04", "publicHelp": false,
     category: "money",
     title: "技師拆帳明細與更正怎麼處理？",
     summary: "依實際服務技師歸帳，按月查看合計與明細；付款由店家自行處理。",

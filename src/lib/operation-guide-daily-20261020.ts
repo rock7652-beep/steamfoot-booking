@@ -53,7 +53,7 @@ export const dailyOperationGuides20261020: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/workspace.tsx", "src/app/(dashboard)/dashboard/courses/course-schedule-board.tsx", "src/app/(dashboard)/dashboard/courses/sports-move-confirm.tsx", "src/server/actions/course.ts", "src/server/services/sports-move-eligibility.ts", "src/lib/sports-move-policy.ts", "src/server/services/sports-permanent-series.ts"],
   },
   {
-  "id": "C176",
+  "id": "C176", "publicHelp": false,
   "category": "money",
   "title": "新版運動的共用與教練個別計酬怎麼設定？",
   "summary": "教學項目保存預設計酬；教練勾選可教項目，再依收費方案設定比例拆帳或固定費用。",
