@@ -26,8 +26,8 @@ export function probeStorePrefix(key: string, ttl: StoreCacheProbe["ttl"],
 // Diagnostic only. Never change the accounting fallback or spending limit.
 export function recordWriteEvidence(probe: StoreCacheProbe, details?: {
   cache_write_tokens?: number;
-  cache_write_tokens_details?: { ttl_12h_tokens?: number; ttl_30m_tokens?: number };
-}) {
+  cache_write_tokens_details?: { ttl_12h_tokens?: number; ttl_30m_tokens?: number } | null;
+} | null) {
   const total = details?.cache_write_tokens;
   const split = details?.cache_write_tokens_details;
   const known = (split?.ttl_12h_tokens ?? 0) + (split?.ttl_30m_tokens ?? 0);

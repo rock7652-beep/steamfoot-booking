@@ -29,3 +29,9 @@ it("bounds the number of workers' tenant baselines", () => {
   for(let i=0;i<=256;i++) probeStorePrefix("limit-"+i,"30m",parts);
   expect(probeStorePrefix("limit-0","30m",parts).changed).toBe(-1);
 });
+it("handles explicit nulls in both usage detail layers", () => {
+  const p = probeStorePrefix("missing", "12h", parts);
+  recordWriteEvidence(p, null);
+  recordWriteEvidence(p, { cache_write_tokens: 27, cache_write_tokens_details: null });
+  expect(p).toMatchObject({ incomplete: 2, unclassified: 27 });
+});
