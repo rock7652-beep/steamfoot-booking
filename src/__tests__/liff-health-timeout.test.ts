@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { healthEntryToken } from "@/lib/liff/health-entry-token";
 import React, { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -20,7 +21,7 @@ beforeEach(() => {
   vi.stubGlobal("React", React);
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ status: "session_created" }) })));
-  api.init.mockReset().mockResolvedValue({});
+  api.init.mockReset().mockResolvedValue({ getIDToken: () => "private-token" });
   api.summary.mockReset().mockResolvedValue({ status: "no_customer" });
   root = createRoot(container);
 });
@@ -71,4 +72,30 @@ it("stops after a second expiry and never reads health data", async () => {
   expect(result.status).toBe("expired");
   expect(exchange).toHaveBeenCalledTimes(2);
   expect(api.summary).not.toHaveBeenCalled();
+});
+
+it.each(["member_nav", "member_home", "member_link"])("opens LINE once for missing %s credentials", async source => {
+  const launch = vi.fn();
+  const signal = new AbortController().signal;
+  const read = () => null;
+  const result = healthEntryToken(source, "123-abc", signal, read, launch);
+  await vi.advanceTimersByTimeAsync(350);
+  expect(await result).toBeNull();
+  expect(launch).toHaveBeenCalledWith("https://liff.line.me/123-abc/health");
+  await healthEntryToken("unknown", "123-abc", signal, read, launch);
+  await healthEntryToken("rich_menu", "123-abc", signal, read, launch);
+  expect(launch).toHaveBeenCalledTimes(1);
+});
+it("uses a delayed SDK token and ignores unmounted pages", async () => {
+  const launch = vi.fn();
+  const controller = new AbortController();
+  const read = vi.fn().mockReturnValueOnce(null).mockReturnValue("fresh");
+  const token = healthEntryToken("member_nav", "123-abc", controller.signal, read, launch);
+  await vi.advanceTimersByTimeAsync(350);
+  expect(await token).toBe("fresh");
+  const pending = healthEntryToken("member_nav", "123-abc", controller.signal, () => null, launch);
+  controller.abort();
+  await vi.advanceTimersByTimeAsync(350);
+  expect(await pending).toBeNull();
+  expect(launch).not.toHaveBeenCalled();
 });

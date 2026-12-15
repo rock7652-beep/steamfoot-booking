@@ -1,4 +1,5 @@
 "use client";
+import { healthEntryToken } from "@/lib/liff/health-entry-token";
 
 /**
  * LIFF My Health View (PR-H2)
@@ -90,7 +91,7 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
     }, 10_000);
     void (async () => {
       if (trace) report("opened");
-      await initLiff(liffId);
+      const sdk = await initLiff(liffId);
       if (signal.aborted) return;
       if (!isInLineClient()) {
         if (trace) report("failed");
@@ -98,7 +99,16 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
         return;
       }
       stage = "verify";
-      const idToken = getIDToken();
+      // Avoid broadcasting expiry during a transient SDK gap after navigation.
+      let launching = false;
+      const idToken = await healthEntryToken(trace?.source, liffId, signal,
+        () => sdk.getIDToken(), url => {
+          stage = "redirect";
+          launching = true;
+          report("opened");
+          window.location.replace(url);
+        });
+      if (signal.aborted || launching) return;
       if (!idToken) {
         report("expired");
         setState({ kind: "expired" });
