@@ -163,7 +163,7 @@ export const operationGuides: OperationGuide[] = catalogGuides
   .filter(g => !retiredFrontendGuideIds.some(id => id === g.id) && !g.modules.every(module => module === "spa"))
   .map(g => ({ ...g, modules: g.modules.filter(module => module !== "spa") }));
 import { courseDisplayText } from "./course-display-text";
-export const hqOperationGuideIds = ["I11", "I12", "I14", "I18", "I19", "REF02", "AI-HQ01"] as const;
+export const hqOperationGuideIds = ["I11", "I12", "I14", "I17", "I18", "I19", "REF02", "AI-HQ01"] as const;
 // Only dedicated articles are scoped. Shared course articles may mention both modules.
 const musicOnly = new Set([
   "C143", "C144", "C145", "C146", "C147", "C148", "C149", "C150",
