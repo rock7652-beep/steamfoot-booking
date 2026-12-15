@@ -9,6 +9,9 @@ import {
   careAutomationDailyCap,
   careAutomationStoreBlocked,
   careAutoStatus,
+  careAutoOutcomeCounts,
+  careAutoWriterOf,
+  CARE_AUTOMATION_PLAN_REMINDER_DAYS,
   checkAiCareMessage,
   CARE_AUTOMATION_DEFAULT_BODIES,
   CARE_AUTOMATION_SELECTABLE_MODES,
@@ -89,6 +92,32 @@ describe("E6 care automation rules", () => {
     expect(careAutoStatus(base)).toBe("sent"); // 沒有回覆紀錄不代表沒回，不說「未回覆」
     expect(Object.values(CARE_AUTO_STATUS_LABELS)).not.toContain("未回覆");
     expect(CARE_AUTO_STATUS_LABELS.needs_you).toBe("需要你處理");
+  });
+
+  it("ranks visit and refusal in the status, but counts every outcome independently (#1729)", () => {
+    const base = { openRequest: false, bookedAfter: false, repliedAfter: false };
+    expect(careAutoStatus({ ...base, bookedAfter: true, visitedAfter: true })).toBe("visited");
+    expect(careAutoStatus({ ...base, stoppedAfter: true, repliedAfter: true })).toBe("stopped");
+    const all = { openRequest: true, bookedAfter: true, repliedAfter: true, visitedAfter: true, repurchasedAfter: true, stoppedAfter: false, writer: "ai" as const };
+    const counts = careAutoOutcomeCounts([all, { ...base, writer: "template" as const }, { ...base, writer: "unknown" as const }], { skipped: 8, failed: 0 });
+    // 同一位顧客可同時算在回覆、預約、回店、續購與需要處理；每項內只算一次。
+    expect(counts).toEqual({ sent: 3, ai: 1, template: 1, unknownWriter: 1, replied: 1, booked: 1, visited: 1, repurchased: 1, stopped: 0, skipped: 8, failed: 0, needsYou: 1 });
+  });
+
+  it("tells a template fallback from an AI-written message by the stored text only", () => {
+    const tpl = renderCareAutomationBody(CARE_AUTOMATION_DEFAULT_BODIES.inactive, "小雅", "暖暖");
+    expect(careAutoWriterOf("inactive", "AUTO", tpl)).toBe("template");
+    expect(careAutoWriterOf("inactive", "AUTO", "小雅您好～天氣轉涼了，最近還好嗎？")).toBe("ai");
+    expect(careAutoWriterOf("inactive", "CONFIRM", "店家自訂內容")).toBe("template");
+    expect(careAutoWriterOf("inactive", "AUTO", null)).toBe("unknown");
+  });
+
+  it("does not repeat care for an active-package regular who just got a plan reminder", () => {
+    const ok = { production: true, systemPaused: false, featureEnabled: true, mode: "AUTO" as const, requiredMode: "AUTO" as const, stillEligible: true, stoppedKind: false, hasLine: true,
+      futureBooking: false, followUpDeferred: false, humanHandling: false, episodeHandled: false, recentCare: false, recentNotice: false, sentToday: 0, dailyCap: 5, quotaAllowed: true, now: new Date("2026-12-10T04:00:00Z") };
+    expect(careAutomationSkipReason(ok)).toBeNull();
+    expect(careAutomationSkipReason({ ...ok, planReminderRecent: true })).toBe(`近 ${CARE_AUTOMATION_PLAN_REMINDER_DAYS} 天已收到方案提醒`);
+    expect(careAutomationStoreBlocked({ ...ok, planReminderRecent: true })).toBe(false);
   });
 
   it("sends only between 10:00 and 20:00 Taipei time", () => {

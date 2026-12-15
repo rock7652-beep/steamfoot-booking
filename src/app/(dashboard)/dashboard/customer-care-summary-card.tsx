@@ -27,10 +27,24 @@ const ROWS: Array<{ key: keyof CustomerWorkspaceSummary; label: string }> = [
   { key: "expiringPlanCustomers", label: "建議續約" },
 ];
 
+/** 顧客經營頁首同一來源的 AI 自主關懷摘要（#1729）；null 時不顯示。 */
+export type CustomerCareAiSummary = { needsYou: number; cared: number; visited: number; days: number };
+
+function AiCareLine({ aiCare }: { aiCare?: CustomerCareAiSummary | null }) {
+  if (!aiCare) return null;
+  return (
+    <p className="mb-2 text-sm text-earth-700">
+      需要你處理 <strong className={`tabular-nums ${aiCare.needsYou ? "text-amber-800" : "text-earth-900"}`}>{aiCare.needsYou}</strong> 位・AI 已關懷 <strong className="tabular-nums text-earth-900">{aiCare.cared}</strong> 位・關懷後回店 <strong className="tabular-nums text-earth-900">{aiCare.visited}</strong> 位<span className="text-xs text-earth-500">（近 {aiCare.days} 天）</span>
+    </p>
+  );
+}
+
 export function CustomerCareSummaryCard({
   summary,
+  aiCare,
 }: {
   summary: CustomerWorkspaceSummary | null;
+  aiCare?: CustomerCareAiSummary | null;
 }) {
   // 查詢失敗 — 降級,不擋首頁
   if (summary === null) {
@@ -45,7 +59,8 @@ export function CustomerCareSummaryCard({
   if (summary.totalReminders === 0) {
     return (
       <SideCard title="今日顧客經營" action={CTA}>
-        <p className="text-sm text-earth-700">今天沒有需要特別關心的顧客</p>
+        <AiCareLine aiCare={aiCare} />
+        <p className="text-sm text-earth-700">{aiCare ? "顧客名單目前沒有顧客" : "今天沒有需要特別關心的顧客"}</p>
       </SideCard>
     );
   }
@@ -54,9 +69,10 @@ export function CustomerCareSummaryCard({
     <SideCard
       className="@container"
       title="今日顧客經營"
-      subtitle={`今天有 ${summary.totalReminders} 個提醒項目`}
+      subtitle={aiCare ? `顧客名單 ${summary.totalReminders} 項，供篩選與人工聯絡` : `今天有 ${summary.totalReminders} 個提醒項目`}
       action={CTA}
     >
+      <AiCareLine aiCare={aiCare} />
       <ul className="grid grid-cols-1 gap-x-5 gap-y-2 @min-[22rem]:grid-cols-2">
         {ROWS.map((r) => (
           <li key={r.key} className="flex items-baseline justify-between gap-2">

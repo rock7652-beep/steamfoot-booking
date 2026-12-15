@@ -12,6 +12,7 @@ import {
   CARE_AUTOMATION_OBSERVATION_DAILY_CAP,
   CARE_AUTOMATION_OBSERVATION_DAYS,
   CARE_AUTOMATION_RECENT_NOTICE_DAYS,
+  CARE_AUTOMATION_PLAN_REMINDER_DAYS,
   CARE_AUTOMATION_SEND_HOURS,
   renderCareAutomationBody,
 } from "@/lib/care-automation";
@@ -58,7 +59,7 @@ export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: 
     <div role="status" className={`mx-5 rounded-xl px-4 py-3 text-sm ${saved ? "bg-primary-50 text-primary-800" : "bg-earth-50 text-earth-700"}`}>
       <p className="font-medium">{!panel.available ? "總部尚未開通顧客經營或 LINE 通知：不會發送" : saved ? `開啟中：系統每天自動關懷，最多 ${cap} 則` : "關閉：不會發送"}</p>
       {saved && panel.observing && <p className="mt-1 text-xs">觀察期：第一次發送起 {CARE_AUTOMATION_OBSERVATION_DAYS} 天內每天最多 {CARE_AUTOMATION_OBSERVATION_DAILY_CAP} 則，之後每天最多 {CARE_AUTOMATION_DAILY_STORE_CAP} 則。</p>}
-      <p className="mt-1 text-xs">今天已送 {panel.sentToday} 則・近 {CARE_AUTO_TRACK_DAYS} 天關懷 {c.sent} 位：回覆 {c.replied}・預約 {c.booked}・需要你處理 {c.needsYou}・停收 {panel.stopped} 人</p>
+      <p className="mt-1 text-xs">今天已送 {panel.sentToday} 則・近 {CARE_AUTO_TRACK_DAYS} 天關懷 {c.sent} 位：回覆 {c.replied}・預約 {c.booked}・回店 {c.visited}・需要你處理 {c.needsYou}・停收 {panel.stopped} 人</p>
     </div>
     <div className="mt-4 grid gap-5 px-5 pb-2 xl:grid-cols-[minmax(0,1fr)_340px]">
       <ul className="min-w-0 list-disc space-y-1 pl-5 text-sm leading-6 text-earth-700">
@@ -71,7 +72,7 @@ export function ReturnCareCard({ storeId, storeName, panel, readOnly = false }: 
     <details className="px-5 pb-3 text-xs text-earth-600"><summary className="min-h-11 cursor-pointer py-3 text-sm text-earth-700">發送規則與最近紀錄</summary>
       <ul className="list-disc space-y-1 pl-5 leading-6">
         <li>只送給已綁定本店 LINE、沒有停收關懷訊息的顧客。每則訊息附「不再接收此類訊息」。</li>
-        <li>每位顧客 {CARE_AUTOMATION_MIN_GAP_DAYS} 天內最多 1 則；近 {CARE_AUTOMATION_RECENT_NOTICE_DAYS} 天已有其他自動通知、已有預約、已安排之後追蹤或真人客服處理中都不送。</li>
+        <li>每位顧客 {CARE_AUTOMATION_MIN_GAP_DAYS} 天內最多 1 則；近 {CARE_AUTOMATION_RECENT_NOTICE_DAYS} 天已有其他自動通知、已有預約、已安排之後追蹤或真人客服處理中都不送；仍有有效套票的顧客，近 {CARE_AUTOMATION_PLAN_REMINDER_DAYS} 天已收到方案提醒也不送。</li>
         <li>台灣時間 {CARE_AUTOMATION_SEND_HOURS.start}:00～{CARE_AUTOMATION_SEND_HOURS.end}:00 才送，深夜不送；計入本月通知額度。</li>
         <li>每次送出前逐位重新檢查（含最新開關）；送出失敗或結果不明不會自動重送。</li>
       </ul>

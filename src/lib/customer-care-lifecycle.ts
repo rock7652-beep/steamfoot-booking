@@ -43,9 +43,9 @@ export const CARE_NOTICE_DAYS = 30;
  * A customer is listed once per tab, under the first matching section (sections come in priority order);
  * the other sections they match stay visible on that row as「另符合」, and each reason keeps its own state.
  */
-export function listOncePerCustomer<I extends { customerId: string; state?: string; careReason?: CareReason; alsoReasons?: string[]; alsoCareReasons?: CareReason[] }, S extends { title: string; items: I[] }>(sections: S[], state: "pending" | "handled"): S[] {
+export function listOncePerCustomer<I extends { customerId: string; state?: string; careReason?: CareReason; alsoReasons?: string[]; alsoCareReasons?: CareReason[] }, S extends { title: string; items: I[] }>(sections: S[], state: "pending" | "handled" | "all"): S[] {
   const first = new Map<string, I & { alsoReasons: string[]; alsoCareReasons: CareReason[] }>();
-  return sections.map(section => ({ ...section, items: section.items.filter(item => item.state === state).flatMap(item => {
+  return sections.map(section => ({ ...section, items: section.items.filter(item => state === "all" || item.state === state).flatMap(item => {
     const listed = first.get(item.customerId);
     if (listed) {
       if (!listed.alsoReasons.includes(section.title)) listed.alsoReasons.push(section.title);

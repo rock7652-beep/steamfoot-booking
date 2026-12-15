@@ -2,14 +2,16 @@ import { CARE_REASON_LABELS, type CareReason } from "@/lib/customer-care-lifecyc
 import { toLocalDateStr } from "@/lib/date-utils";
 import type { IndustryModuleId } from "@/lib/industry-modules";
 import { getCustomerCareActivity, getCareItemState } from "@/server/queries/customer-care-activity";
-import { CareWorkspace, type CareSectionData } from "./care-workspace";
+import { CareWorkspace, type AiCareSummary, type CareSectionData } from "./care-workspace";
 import type { CareItem } from "./care-section";
 
-export async function CareWorkspaceServer({ dataScope, storeId, module, month, staffScope = null, sections, readOnly = false, canFollowUp = true, canBook = true, selected, careOffers }: {
+export async function CareWorkspaceServer({ dataScope, storeId, module, month, staffScope = null, sections, readOnly = false, canFollowUp = true, canBook = true, selected, careOffers, aiCare }: {
   dataScope?:string; storeId: string; module: IndustryModuleId; month: string; staffScope?: string | null; sections: CareSectionData[];
   readOnly?: boolean; canFollowUp?: boolean; canBook?: boolean; selected?: CareReason | null;
   /** E6-AI 自動關懷送出後的狀況（customerId → 狀況，只讀）。 */
   careOffers?: Record<string, NonNullable<CareItem["autoCare"]>>;
+  /** 蒸足 AI 自主關懷摘要；提供時顯示三個工作區（需要處理／AI 關懷／顧客名單）。 */
+  aiCare?: AiCareSummary;
 }) {
   const year = Number(month.slice(0, 4));
   const { customers, latest, nextBookings, notices } = await getCustomerCareActivity(storeId, module, staffScope, year, new Date(), dataScope);
@@ -48,5 +50,5 @@ export async function CareWorkspaceServer({ dataScope, storeId, module, month, s
       reason: `${CARE_REASON_LABELS[activity.reason]}・提醒條件已解除`, meta: null, lastFollowUpText: null, script: "", activity, state: "handled", label: "已解除", careReason: activity.reason, careYear: year,
       readOnly, canFollowUp, canBook, module, courseMode: module === "course", nextBooking: nextBookings.get(c.id) ?? null, notices: notices.get(c.id) ?? null });
   }
-  return <CareWorkspace sections={enriched} history={history} tracked={tracked} today={toLocalDateStr()} selected={selected}/>;
+  return <CareWorkspace sections={enriched} history={history} tracked={tracked} today={toLocalDateStr()} selected={selected} aiCare={aiCare}/>;
 }

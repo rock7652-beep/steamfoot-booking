@@ -37,3 +37,49 @@ describe("CareWorkspace tracked AI care rows", () => {
     expect(html).toContain("booked-a");
   });
 });
+
+describe("CareWorkspace 蒸足三個工作區（#1729 2026-12-15）", () => {
+  const aiCare = { on: true, days: 14, needsYou: 1, cared: 3, visited: 1 };
+  const listRow = (customerId: string): Item => ({ ...row(customerId, "replied"), reason: "體驗已收款但尚未購買正式方案", careReason: "trial", state: "pending", label: "待關懷", autoCare: null } as Item);
+  const render = () => renderToStaticMarkup(createElement(CareWorkspace, {
+    sections: [{ reason: "inactive", title: "好久不見", description: "", emptyText: "", items: [{ ...row("lapsed-a", "replied"), state: "pending", label: "待關懷" } as Item] },
+      { reason: "trial", title: "歷史體驗未購買方案", description: "", emptyText: "", items: [listRow("trial-a"), listRow("trial-b")] }],
+    history: [], tracked: [row("buyer-a", "needs_you")], today: "2026-12-10", aiCare }));
+
+  it("shows the shared summary, the AI switch as status only, and counts the three areas without double listing", () => {
+    const html = render();
+    expect(html).toContain("需要你處理");
+    expect(html).toContain("AI 已關懷（近 14 天）");
+    expect(html).toContain("關懷後回店（近 14 天）");
+    expect(html).toContain("AI 自動關懷：開啟中");
+    expect(html).not.toContain('role="switch"');
+    // 需要處理只有真正需要店長的人；AI 關懷含 AI 處理中的顧客；顧客名單含全部分類。
+    expect(html).toMatch(/需要處理 <span[^>]*>1 位/);
+    expect(html).toMatch(/AI 關懷 <span[^>]*>2 位/);
+    expect(html).toMatch(/顧客名單 <span[^>]*>3 位/);
+    expect(html).toContain("buyer-a");
+    expect(html).not.toContain("trial-a"); // 名單在「顧客名單」分頁，不是待辦
+    expect(html).not.toContain("待關懷 <span");
+  });
+
+  it("keeps the old two tabs for other modules (no aiCare)", () => {
+    const html = renderToStaticMarkup(createElement(CareWorkspace, { sections: [{ reason: "trial", title: "體驗未購買方案", description: "", emptyText: "", items: [listRow("trial-a")] }], history: [], tracked: [], today: "2026-12-10" }));
+    expect(html).toMatch(/待關懷 <span[^>]*>1 位/);
+    expect(html).not.toContain("AI 已關懷");
+  });
+});
+
+describe("首頁顧客經營摘要（#1729）", async () => {
+  const { CustomerCareSummaryCard } = await import("@/app/(dashboard)/dashboard/customer-care-summary-card");
+  const summary = { birthdayCustomers: 1, monthlyUnconvertedCustomers: 4, inactiveCustomers: 11, lowSessionCustomers: 12, expiringPlanCustomers: 2, totalReminders: 30 };
+  it("leads with the same AI care summary as 顧客經營 and calls the lists lists, not today's to-dos", () => {
+    const html = renderToStaticMarkup(createElement(CustomerCareSummaryCard, { summary, aiCare: { needsYou: 1, cared: 11, visited: 1, days: 14 } }));
+    expect(html).toMatch(/需要你處理 <strong[^>]*>1<\/strong> 位・AI 已關懷 <strong[^>]*>11<\/strong> 位・關懷後回店 <strong[^>]*>1<\/strong> 位/);
+    expect(html).toContain("近 14 天");
+    expect(html).toContain("顧客名單 30 項，供篩選與人工聯絡");
+    expect(html).not.toContain("今天有 30 個提醒項目");
+  });
+  it("keeps the old wording when the AI summary is unavailable", () => {
+    expect(renderToStaticMarkup(createElement(CustomerCareSummaryCard, { summary, aiCare: null }))).toContain("今天有 30 個提醒項目");
+  });
+});

@@ -168,6 +168,7 @@ export default async function DashboardHomePage(props?: { searchParams?: Promise
     careSummary,
     birthdayCount,
     monthlyUnconvertedCount,
+    aiCare,
   ] =
     await Promise.all([
     getDashboardTodaySummaryForUser(dashboardUser, dashboardStoreId).catch((e) => {
@@ -222,6 +223,10 @@ export default async function DashboardHomePage(props?: { searchParams?: Promise
     careSummaryPromise,
     birthdayCountPromise,
     monthlyUnconvertedCountPromise,
+    // #1729：顧客經營頁首同一來源（需要你處理／AI 已關懷／關懷後回店）；失敗時只少這一行。
+    canViewCustomerCare && dashboardStoreId
+      ? import("@/server/queries/customer-care-summary").then((m) => m.readSteamfootAiCare(dashboardStoreId)).then((d) => d.summary).catch(() => null)
+      : Promise.resolve(null),
   ]);
 
   // Keep shortcuts aligned with the selected store's enabled modules.
@@ -377,7 +382,7 @@ export default async function DashboardHomePage(props?: { searchParams?: Promise
         <div className={`grid items-start gap-2 ${showCustomerCare ? "@min-[56rem]:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]" : ""}`}>
           {(canViewBookings || canViewCustomers || canViewRevenue) && <StoreTodoCard key={`${user.id}:${dashboardStoreId ?? "all"}:${isViewMode}`} items={visibleTodos} defaultVisible={3} readOnly={isViewMode} canCreateBooking={canCreateBooking && !isReadOnly} />}
           {showCustomerCare && (canViewCustomerCare
-            ? <CustomerCareSummaryCard summary={customerWorkspaceSummary} />
+            ? <CustomerCareSummaryCard summary={customerWorkspaceSummary} aiCare={aiCare} />
             : <section className="rounded-xl border border-earth-200 bg-white px-4 py-3"><h2 className="text-sm font-semibold text-earth-800">今日顧客經營</h2><p className="mt-2 text-sm text-earth-500">顧客經營尚未開通。</p></section>)}
         </div>
       </div>

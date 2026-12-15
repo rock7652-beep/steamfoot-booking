@@ -32,8 +32,8 @@ export async function readReportGuides(storeId: string, module: ReportModule, ca
     const records = await database.customerFollowUp.count({ where: { storeId, createdAt: { gte: new Date(now.getTime() - 30 * 86_400_000) } } });
     if (records === 0) guides.push({ kind: "care-record", count: care.pending });
   }
-  // E5（蒸足）：近 30 天自動關懷沒送達、且可由顧客綁定 LINE 改善的顧客；只在顧客經營開放時（care 有值）讀取。
-  if (module === "steamfoot" && care) {
+  // E5（蒸足）：近 30 天自動關懷沒送達、且可由顧客綁定 LINE 改善的顧客；呼叫端只在顧客經營開放時讀取建議。
+  if (module === "steamfoot") {
     // 讀取失敗只少這一項建議，不影響其他建議。
     const unreachable = await import("@/server/queries/care-outcomes")
       .then((m) => m.getSteamfootLineUnreachable(storeId, now, database)).catch(() => null);

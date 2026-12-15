@@ -1,6 +1,7 @@
 import "server-only";
 import { careDisposition, listOncePerCustomer, type CareActivity, type CareNoticeState, type CareReason } from "@/lib/customer-care-lifecycle";
 import { toLocalDateStr, toLocalMonthStr } from "@/lib/date-utils";
+import type { CareAutoStatus } from "@/lib/care-automation";
 import { getCustomerCareActivity } from "@/server/queries/customer-care-activity";
 import { getCustomerCareOverview } from "@/server/queries/customer-care";
 import { getCancelledWithoutRebookCustomers } from "@/server/queries/customer-care-cancelled";
@@ -19,7 +20,7 @@ export const STEAMFOOT_CARE_SECTIONS = [
   { key: "cancelled", reason: "cancelled", title: "取消後未再預約" },
   { key: "low", reason: "low", title: "額度快用完" },
   { key: "expiring", reason: "expiring", title: "方案快到期" },
-  { key: "otherTrial", reason: "trial", title: "其他體驗未購買方案" },
+  { key: "otherTrial", reason: "trial", title: "歷史體驗未購買方案" },
 ] as const satisfies readonly { key: string; reason: CareReason; title: string }[];
 export type SteamfootCareSectionKey = (typeof STEAMFOOT_CARE_SECTIONS)[number]["key"];
 
@@ -45,7 +46,7 @@ export async function loadSteamfootCareSources(user: SessionLike, storeId: strin
 }
 export type SteamfootCareSources = Awaited<ReturnType<typeof loadSteamfootCareSources>>;
 
-/** 各分區的顧客 ID；「其他體驗未購買方案」排除已列在本月體驗的人（與頁面相同）。 */
+/** 各分區的顧客 ID；「歷史體驗未購買方案」排除已列在本月體驗的人（與頁面相同）。 */
 export function steamfootCareSectionIds(s: SteamfootCareSources): Record<SteamfootCareSectionKey, string[]> {
   const monthlyTrial = s.monthlyUnconverted.map((r) => r.customerId);
   return {
@@ -123,4 +124,33 @@ export async function getStoreCarePendingSummary(storeId: string, module: "steam
   }
   const activity = await getCustomerCareActivity(storeId, module, null, year, now);
   return summarizeCarePending(sections, activity, year, today, now);
+}
+
+/**
+ * 蒸足 AI 自主關懷（#1729 2026-12-15，唯讀）：顧客經營頁首摘要、AI 關懷工作區與首頁共用同一來源（readCareAutoTracking），
+ * 日報同一來源。offers：每位顧客的 AI 狀況（已送達者依紀錄、近 14 天只有略過／失敗者、目前待發送者）。
+ */
+export async function readSteamfootAiCare(storeId: string, inactiveRows: { customerId: string; lastVisitAt: Date }[] = [], now = new Date()) {
+  const { readCareAutoTracking, readCareAutoQueue, readCareAutomationSettings } = await import("@/server/services/care-automation");
+  const { formatTWTime } = await import("@/lib/date-utils");
+  const { CARE_AUTO_TRACK_DAYS, CARE_AUTOMATION_AUTO_KINDS } = await import("@/lib/care-automation");
+  const [tracking, queue, settings, available] = await Promise.all([
+    readCareAutoTracking(storeId, now),
+    readCareAutoQueue(storeId, inactiveRows).catch(() => new Set<string>()),
+    readCareAutomationSettings(storeId).catch(() => null),
+    Promise.all([import("@/lib/feature-gate"), import("@/lib/feature-flags")]).then(([gate, flags]) =>
+      Promise.all([gate.hasStoreFeature(storeId, flags.FEATURES.LINE_REMINDER), gate.hasStoreFeature(storeId, flags.FEATURES.CUSTOMER_CARE)])).then(([a, b]) => a && b).catch(() => null),
+  ]);
+  type Offer = { status: CareAutoStatus | "queued" | "skipped" | "failed"; sentDate: string; note?: string | null };
+  const offers: Record<string, Offer> = {};
+  for (const [id, u] of tracking.unsent) offers[id] = { status: u.status === "SKIPPED" ? "skipped" : "failed", sentDate: formatTWTime(u.at, { dateOnly: true }), note: u.reason };
+  // 目前事件尚無紀錄（例如到店後的新事件）時，以待發送為準。
+  for (const id of queue) offers[id] = { status: "queued", sentDate: "" };
+  for (const [id, t] of tracking.customers) offers[id] = { status: t.status, sentDate: formatTWTime(t.sentAt, { dateOnly: true }) };
+  const on = settings && available !== null ? available && CARE_AUTOMATION_AUTO_KINDS.some((kind) => settings[kind].mode === "AUTO") : null;
+  return {
+    offers,
+    counts: tracking.counts,
+    summary: { on, days: CARE_AUTO_TRACK_DAYS, needsYou: tracking.counts.needsYou, cared: tracking.counts.sent, visited: tracking.counts.visited },
+  };
 }
