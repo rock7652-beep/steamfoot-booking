@@ -183,7 +183,7 @@ export async function readCareAutoStatuses(storeId: string, now = new Date()): P
  * AI 待發送（顯示用，只讀）：目前符合 AI 回店關懷、這次事件尚未有任何紀錄，且已綁定本店 LINE、未停收、沒有未來預約的顧客。
  * 實際是否送出仍以發送當下的完整檢查為準（每日上限、時段、近期通知等），這裡不代表一定會送。
  */
-export async function readCareAutoQueue(storeId: string, rows: { customerId: string; lastVisitAt: Date }[]): Promise<Set<string>> {
+export async function readCareAutoQueue(storeId: string, rows: { customerId: string; lastVisitAt: Date; alertAfterDays: number }[]): Promise<Set<string>> {
   const queue = new Set<string>();
   if (!rows.length) return queue;
   const [on, features] = await Promise.all([
@@ -205,7 +205,7 @@ export async function readCareAutoQueue(storeId: string, rows: { customerId: str
   const stopped = new Set(stops.map(s => history.get(s.customerId) ?? s.customerId));
   const booked = new Set(bookings.map(b => b.customerId));
   for (const row of rows) {
-    const visit = latestIndividualVisit(row.customerId, row.lastVisitAt.toISOString().slice(0, 10), companions);
+    const visit = latestIndividualVisit(row.customerId, row.lastVisitAt.toISOString().slice(0, 10), companions, row.alertAfterDays);
     const key = visit ? careAutomationEpisodeKey("inactive", { lastVisitDate: visit }) : null;
     if (key && !handled.has(`${row.customerId}:${key}`) && bound.has(row.customerId) && !stopped.has(row.customerId) && !booked.has(row.customerId)) queue.add(row.customerId);
   }
@@ -264,8 +264,8 @@ export async function currentCareAutomationEpisodes(storeId: string, kinds: read
     const rows = (await getCustomerCareOverview(scope, storeId)).inactiveCustomers;
     const companions = await companionLastVisits(storeId, rows.map(r => r.customerId));
     for (const row of rows) {
-      // 同行到店（群組預約中本人的完成紀錄）也是實際到店：最近 30 天內以同行身分來過的不送；較晚的同行到店作為事件起點。
-      const visit = latestIndividualVisit(row.customerId, row.lastVisitAt.toISOString().slice(0, 10), companions);
+      // 同行到店（群組預約中本人的完成紀錄）也是實際到店：以同行到店計仍未超過門檻的不送；較晚的同行到店作為事件起點。
+      const visit = latestIndividualVisit(row.customerId, row.lastVisitAt.toISOString().slice(0, 10), companions, row.alertAfterDays);
       if (!visit) continue;
       // 回店關懷（#1729 2026-12-15）：有效套票超過 30 天未到店的熟客，以及套票用完或到期後超過個人週期的熟客（E4）。
       // 同一個事件以最後一次實際到店日識別：到店後才是新事件；方案狀態改變（例如用完）不會讓同一事件再送一次。
@@ -294,14 +294,15 @@ export async function companionLastVisits(storeId: string, customerIds: string[]
   return result;
 }
 
-/** 本人與同行到店中較晚的一次；最近 30 天內到過（不再符合久未回店）時回傳 null。 */
-export function latestIndividualVisit(customerId: string, ownLastVisit: string, companions: Map<string, string>, today = toLocalDateStr()): string | null {
+/**
+ * 本人與同行到店中較晚的一次；以這次到店計仍未超過該列的門檻（有效套票 30 天；用完或到期的熟客為個人週期）時回傳 null。
+ * 門檻沿用顧客經營名單的同一欄位，不另訂天數。
+ */
+export function latestIndividualVisit(customerId: string, ownLastVisit: string, companions: Map<string, string>, alertAfterDays: number, today = toLocalDateStr()): string | null {
   const companion = companions.get(customerId);
   if (!companion || companion <= ownLastVisit) return ownLastVisit;
-  // 與顧客經營「好久不見」相同門檻：超過 30 天才算久未回店。
-  return companion >= addTaiwanDuration(today, -INACTIVE_DAYS_FOR_COMPANION, "DAY") ? null : companion;
+  return companion >= addTaiwanDuration(today, -alertAfterDays, "DAY") ? null : companion;
 }
-const INACTIVE_DAYS_FOR_COMPANION = 30;
 
 type StoreContext = Store;
 

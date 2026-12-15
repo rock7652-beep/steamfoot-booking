@@ -130,7 +130,7 @@ export async function getStoreCarePendingSummary(storeId: string, module: "steam
  * 蒸足 AI 自主關懷（#1729 2026-12-15，唯讀）：顧客經營頁首摘要、AI 關懷工作區與首頁共用同一來源（readCareAutoTracking），
  * 日報同一來源。offers：每位顧客的 AI 狀況（已送達者依紀錄、近 14 天只有略過／失敗者、目前待發送者）。
  */
-export async function readSteamfootAiCare(storeId: string, inactiveRows: { customerId: string; lastVisitAt: Date }[] = [], now = new Date()) {
+export async function readSteamfootAiCare(storeId: string, inactiveRows: { customerId: string; lastVisitAt: Date; alertAfterDays: number }[] = [], now = new Date()) {
   const { readCareAutoTracking, readCareAutoQueue, readCareAutomationSettings } = await import("@/server/services/care-automation");
   const { formatTWTime } = await import("@/lib/date-utils");
   const { CARE_AUTO_TRACK_DAYS, CARE_AUTOMATION_AUTO_KINDS } = await import("@/lib/care-automation");

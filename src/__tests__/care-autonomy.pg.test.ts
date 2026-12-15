@@ -116,7 +116,13 @@ it.skipIf(!enabled)("AI return care covers lapsed active-package regulars and ne
   expect(episodes.get("inactive:active-lapsed")).toMatchObject({ episodeKey: key(-40), context: { activePlan: true } });
   expect(episodes.has("inactive:active-recent")).toBe(false);
   expect(episodes.has("inactive:companion-recent")).toBe(false);
-  expect(await service.readCareAutoQueue(STORE, [{ customerId: "companion-recent", lastVisitAt: day(-40) }])).toEqual(new Set());
+  expect(await service.readCareAutoQueue(STORE, [{ customerId: "companion-recent", lastVisitAt: day(-40), alertAfterDays: 30 }])).toEqual(new Set());
+  // 同行到店後的門檻沿用該列：有效套票 30 天；用完或到期的每週熟客可短到 14 天（20 天前同行到店仍符合，事件起點為同行到店日）。
+  const own = addTaiwanDuration(today, -40, "DAY"), companion = addTaiwanDuration(today, -20, "DAY");
+  const companions = new Map([["c", companion]]);
+  expect(service.latestIndividualVisit("c", own, companions, 30, today)).toBeNull();
+  expect(service.latestIndividualVisit("c", own, companions, 14, today)).toBe(companion);
+  expect(service.latestIndividualVisit("other", own, companions, 14, today)).toBe(own);
   expect(episodes.get("inactive:skipped-before")?.context?.activePlan).toBe(false);
   // 12. 其他產業模組不受影響。
   expect((await service.currentCareAutomationEpisodes(COURSE, ["inactive"])).size).toBe(0);
