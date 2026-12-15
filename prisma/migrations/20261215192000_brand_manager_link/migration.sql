@@ -17,7 +17,7 @@ CREATE TABLE "BrandManagerLink" (
 CREATE UNIQUE INDEX "BrandManagerLink_active_sender" ON "BrandManagerLink"(sender) WHERE linked;
 ALTER TABLE "BrandManagerLink" ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON "BrandManagerLink" FROM PUBLIC;
-DO $ BEGIN
+DO $$ BEGIN
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'anon') THEN REVOKE ALL ON "BrandManagerLink" FROM anon; END IF;
   IF EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN REVOKE ALL ON "BrandManagerLink" FROM authenticated; END IF;
-END $;
+END $$;

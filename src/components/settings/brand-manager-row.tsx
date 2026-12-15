@@ -1,6 +1,9 @@
 "use client";
 import {useEffect,useState} from "react";
-import {managerLinkAction} from "@/server/actions/brand-manager-link";
+async function managerLinkAction(action:"status"|"start"|"confirm"|"remove",value="") {
+  const actions=await import("@/server/actions/brand-manager-link");
+  return actions.managerLinkAction(action,value);
+}
 import type {LinkView} from "@/server/services/brand-manager-link";
 import {prefix} from "@/lib/brand-manager-policy";
 
