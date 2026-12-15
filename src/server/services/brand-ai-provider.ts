@@ -1,4 +1,5 @@
 import "server-only";
+import { probeStorePrefix, recordWriteEvidence } from "./store-ai-cache-probe";
 import { AI_ANOMALY_REQUEST_BYTES, BRAND_AI_REASONING_OUTPUT_TOKENS, aiModelProfile, brandAiReasoning, estimateInputTokens } from "./ai-model-profiles";
 import { z } from "zod";
 import {
@@ -482,6 +483,12 @@ export async function selectBrandAiAnswer(
             break attemptLoop;
           }
           requestAuthorized = true;
+          if (cacheOptions && domain.promptCache?.key.startsWith("sa-") && stableContent && !diagnostics.storeCacheProbe) {
+            try {
+              diagnostics.storeCacheProbe = probeStorePrefix(domain.promptCache.key, domain.promptCache.stableTtl,
+                [instructions, stableContent, JSON.stringify(tools), JSON.stringify(format)]);
+            } catch { /* Optional measurement must never block an answer. */ }
+          }
           if (!followUp) diagnostics.attempts++;
           diagnostics.requests = (diagnostics.requests ?? 0) + 1;
           diagnostics.usage.push({
@@ -545,6 +552,7 @@ export async function selectBrandAiAnswer(
           }
           parsed = checked.data;
           const details = parsed.usage.input_tokens_details;
+          if (diagnostics.storeCacheProbe) recordWriteEvidence(diagnostics.storeCacheProbe, details);
           const cachedTokens = details?.cached_tokens ?? 0, cacheWriteTokens = details?.cache_write_tokens ?? 0;
           diagnostics.usage[diagnostics.usage.length - 1] = {
             attempt,

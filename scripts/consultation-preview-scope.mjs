@@ -302,6 +302,15 @@ export function assertConsultationPreviewEnvironment(env) {
  * @returns {"subscription-referral-qa" | "marketing-local-qa" | "compact-operations-preview" | "beauty-hosted-preview" | "mocked-unit-test" | "production" | "music-opening-preview" | "beauty-release-qa" | "beauty-production-qa" | "local-beauty-qa" | "beauty-sandbox-qa" | "local-image-announcements-qa" | "local-sports-qa" | "member-workorder-preview" | "consultation-preview" | "sports-shared-card-preview" | "sports-roster-preview" | "course-self-booking-preview" | "module-roster-preview" | "hq-intake-list-preview" | "hq-legacy-import-preview" | "operation-guide-preview" | "store-operation-audit-preview" | "booking-participants-preview"}
  */
 export function assertReviewedReleaseEnvironment(env) {
+  if (env.VERCEL_GIT_COMMIT_REF === "perf/line-cache-probe-20261215") {
+    assertSportsSharedCardPreviewEnvironment(env);
+    if (env.VERCEL_PROJECT_ID !== "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR" || env.PRODUCTION_MIGRATION_TARGET ||
+        env.BRAND_AI_ENABLED !== "0" || env.BEAUTY_NOTIFICATIONS_ENABLED !== "0" || env.OPENAI_API_KEY ||
+        env.LINE_DELIVERY_RESUME_AT || env.BEAUTY_DATABASE_URL) {
+      throw new Error("Cache probe requires isolated Preview without external delivery, model keys or migrations.");
+    }
+    return "module-roster-preview";
+  }
   if ([env.VERCEL_GIT_COMMIT_REF, env.WORKERS_CI_BRANCH, env.CF_PAGES_BRANCH].some(branch => [MESSENGER_ONBOARDING_PREVIEW_BRANCH, MESSENGER_AI_PREVIEW_BRANCH].includes(branch))) {
     assertModuleRosterPreviewEnvironment(env);
     if (env.VERCEL_PROJECT_ID !== "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR" || env.PRODUCTION_MIGRATION_TARGET ||

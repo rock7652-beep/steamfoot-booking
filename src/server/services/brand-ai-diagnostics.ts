@@ -31,6 +31,7 @@ export type BrandAiDiagnostics = {
     cacheWriteTokens?: number;
   }[];
   /** Turn totals of cached reads and cache writes by lifetime, for cost estimates and the daily cost limit. */
+  storeCacheProbe?: import("./store-ai-cache-probe").StoreCacheProbe;
   cache?: import("./brand-ai-pricing").CacheUsage;
   attempts: number;
   route: "generated" | "repaired" | "knowledge_fallback" | "partial_result" | "uncertain" | "wait";
