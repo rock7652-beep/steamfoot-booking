@@ -147,15 +147,6 @@ export const guideCategories = catalogGuideCategories.filter(category => categor
 
 export const additionalGuides: OperationGuide[] = [
   customerMessagesGuide,
-  {
-    id:"brand-manager-link",category:"settings",kind:"howto",publicHelp:false,
-    title:"連結品牌 LINE 管理者帳號",summary:"從本人後台連結或解除品牌 LINE。",keywords:"管理者身分 切換門市 解除連結",
-    answer:"請使用本人帳號登入後台，在設定的「我的品牌 LINE」完成連結。",
-    path:"設定 → 我的品牌 LINE",steps:["選擇連結管理者帳號。","在五分鐘內將指令私訊蒸管家品牌官方 LINE。","回後台輸入確認碼並確認連結。"],
-    important:"請勿轉傳連結指令或確認碼。",success:"顯示已連結。",details:["如需解除，請在相同位置選擇解除連結。"],
-    modules:["steamfoot","course","beauty"],permission:"staff.manage",feature:"ai_butler",
-    sources:["src/components/settings/brand-manager-row.tsx","src/server/actions/brand-manager-link.ts"],verification:"source-reviewed"
-  },
   ...dailyOperationGuides20261112,
   ...dailyOperationGuides20261111,
 ...dailyOperationGuides20261106,

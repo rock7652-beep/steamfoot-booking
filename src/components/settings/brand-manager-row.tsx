@@ -55,6 +55,6 @@ export function BrandManagerRow() {
         <button type="button" className={button} disabled={busy} onClick={()=>run("remove")}>取消</button>
       </div>
     </div>}
-    <p role="status" className="mt-1 text-earth-600">{view.message ?? (view.state==="linked"?"在蒸管家 LINE 輸入「管理者身分」或「切換門市」。":"")}</p>
+    <p role="status" className="mt-1 text-earth-600">{view.message ?? (view.state==="linked"?"在蒸管家 LINE 輸入「管理者身分」或「切換門市」。":view.state==="ready"?"連結本人帳號後，即可在蒸管家官方 LINE 確認身分與切換門市。":"")}</p>
   </section>;
 }
