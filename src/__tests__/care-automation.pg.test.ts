@@ -11,7 +11,7 @@ const line = vi.hoisted(() => ({
     if (userId === "U-fail") return { success: false, error: "rejected", httpStatus: 400 };
     return { success: true, sentMessageIds: ["m1"] };
   }),
-  probe: vi.fn(async () => ({ status: "COMPATIBLE" })),
+  probe: vi.fn(async (): Promise<import("@/lib/line").StoreLineRecipientProbe> => ({ status: "COMPATIBLE" })),
 }));
 vi.mock("@/lib/line", () => ({ pushMessage: line.push, probeStoreLineRecipient: line.probe }));
 // 總部關閉的模組（例如 customer_care）；預設全部開通。
@@ -167,6 +167,23 @@ it.skipIf(!enabled)("never sends outside production, outside 10:00–20:00, or w
   expect(await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-legacy", "e6-b"] })).toMatchObject({ sent: 0 });
   expect(line.push).not.toHaveBeenCalled();
   expect(await prisma.careAutomationLog.count({ where: { customerId: { in: ["ok", "legacy-1"] } } })).toBe(0); // 未送出的檢查不占用事件
+});
+
+it.skipIf(!enabled)("records LINE throttling once without pushing or retrying the same episode", async () => {
+  const target = inactive("ok");
+  const where = { storeId: STORE, customerId: target.customerId, episodeKey: target.episodeKey };
+  line.probe.mockClear();
+  line.probe.mockResolvedValueOnce({ status: "UNAVAILABLE", httpStatus: 429 });
+  try {
+    expect((await send([target]))[0]).toMatchObject({ status: "SKIPPED", reason: expect.stringContaining("429") });
+    expect((await send([target]))[0].status).toBe("SKIPPED");
+    expect(line.probe).toHaveBeenCalledTimes(1);
+    expect(line.push).not.toHaveBeenCalled();
+    expect(await prisma.careAutomationLog.findMany({ where, select: { status: true, reason: true } }))
+      .toEqual([{ status: "SKIPPED", reason: expect.stringContaining("429") }]);
+  } finally {
+    await prisma.careAutomationLog.deleteMany({ where });
+  }
 });
 
 it.skipIf(!enabled)("checks every guard per customer and only sends to the eligible ones", async () => {

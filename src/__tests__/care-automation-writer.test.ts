@@ -85,3 +85,23 @@ describe("E6-AI care message writer", () => {
     expect(await careWriterAvailable("s1", env)).toBe(true);
   });
 });
+
+it("distinguishes reservation failure and budget exhaustion without making a model request or logging customer data", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const transport = vi.fn();
+  try {
+    usage.fail = true;
+    expect(await writeCareMessage(facts, { env, transport: transport as unknown as typeof fetch })).toBeNull();
+    usage.fail = false;
+    budget.spent = 1_000_000;
+    expect(await writeCareMessage(facts, { env, transport: transport as unknown as typeof fetch })).toBeNull();
+    expect(transport).not.toHaveBeenCalled();
+    expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toEqual(
+      ["USAGE_RESERVATION_FAILED", "DAILY_LIMIT"].map(code => ({ event: "care_ai_message", outcome: "fallback", code })),
+    );
+  } finally {
+    usage.fail = false;
+    budget.spent = 0;
+    warn.mockRestore();
+  }
+});

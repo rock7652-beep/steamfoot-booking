@@ -67,7 +67,7 @@ async function nativeTextSuccess(res: Response): Promise<{ success: true; sentMe
 export type StoreLineRecipientProbe =
   | { status: "COMPATIBLE" }
   | { status: "INCOMPATIBLE" }
-  | { status: "UNAVAILABLE"; httpStatus: number | null };
+  | { status: "UNAVAILABLE"; httpStatus: number | null; cause?: "BOT_CHECK" | "NO_TOKEN" | "FETCH" };
 
 /**
  * Read the Messaging API Bot Info for a store without logging or exposing the
@@ -463,7 +463,7 @@ export async function probeStoreLineRecipient(
   storeId: string,
   lineUserId: string,
 ): Promise<StoreLineRecipientProbe> {
-  if (getConfiguredStoreLine(storeId) && !(await configuredStoreBotMatches(storeId))) return { status: "UNAVAILABLE", httpStatus: null };
+  if (getConfiguredStoreLine(storeId) && !(await configuredStoreBotMatches(storeId))) return { status: "UNAVAILABLE", httpStatus: null, cause: "BOT_CHECK" };
   return probeLineRecipientWithAccessToken(
     getLineAccessTokenForStore(storeId),
     lineUserId,
@@ -488,7 +488,7 @@ async function probeLineRecipientWithAccessToken(
   token: string | null,
   lineUserId: string,
 ): Promise<StoreLineRecipientProbe> {
-  if (!token) return { status: "UNAVAILABLE", httpStatus: null };
+  if (!token) return { status: "UNAVAILABLE", httpStatus: null, cause: "NO_TOKEN" };
   try {
     const res = await fetch(`${LINE_API_BASE}/profile/${lineUserId}`, {
       headers: { Authorization: `Bearer ${token}` },
@@ -498,7 +498,7 @@ async function probeLineRecipientWithAccessToken(
     if (res.status === 404) return { status: "INCOMPATIBLE" };
     return { status: "UNAVAILABLE", httpStatus: res.status };
   } catch {
-    return { status: "UNAVAILABLE", httpStatus: null };
+    return { status: "UNAVAILABLE", httpStatus: null, cause: "FETCH" };
   }
 }
 
