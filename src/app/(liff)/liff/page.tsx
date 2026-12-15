@@ -1,3 +1,4 @@
+import { taggedHealthState } from "@/lib/liff/entry-trace";
 import { renderProviderBridge } from "./provider-join/render-provider-bridge";
 import { notFound } from "next/navigation";
 import { resolveCentralMemberLiffId, resolveStoreSlugForLiff } from "@/lib/store-resolver";
@@ -43,6 +44,9 @@ export default async function LiffEntryPage({ searchParams }: {
     return <NotOpenForLiff message={liffMessages.error.cannotConfirmStore} />;
   }
 
+  if (taggedHealthState((await searchParams)["liff.state"])) {
+    console.info("[liff-entry-request]", { source: "rich_menu", page: "health", stage: "primary" });
+  }
   const context = await readLiffPublicContext(storeSlug);
   const presentation = context?.store;
   if (!presentation) {

@@ -465,7 +465,7 @@ export function assertReviewedReleaseEnvironment(env) {
     assertSportsSharedCardPreviewEnvironment(env);
     return "sports-shared-card-preview";
   }
-  if (["fix/customer-line-binding-management-20261029", "fix/plan-card-management-20261029", "perf/digital-manager-initial-count-20261031", "feat/plan-session-adjustment-20261030", "feat/store-manager-bell-20261030"].includes(env.VERCEL_GIT_COMMIT_REF ?? "")) {
+  if (["fix/liff-health-timeout-20261214", "fix/customer-line-binding-management-20261029", "fix/plan-card-management-20261029", "perf/digital-manager-initial-count-20261031", "feat/plan-session-adjustment-20261030", "feat/store-manager-bell-20261030"].includes(env.VERCEL_GIT_COMMIT_REF ?? "")) {
     // Same exact repository, isolated connection and notification gates. This
     // customer-only review must never apply unrelated pending migrations.
     assertSportsSharedCardPreviewEnvironment(env);

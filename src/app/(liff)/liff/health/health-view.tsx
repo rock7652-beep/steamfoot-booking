@@ -1,4 +1,5 @@
 "use client";
+import { healthEntryToken } from "@/lib/liff/health-entry-token";
 
 /**
  * LIFF My Health View (PR-H2)
@@ -20,6 +21,8 @@
  * LINE webview：外部跳轉一律 `button + window.location.href`（PR #184 教訓）。
  */
 
+import { entryTrace, entryHeaders } from "@/lib/liff/entry-trace";
+import { EntryRecovery } from "../entry-recovery";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -30,7 +33,6 @@ import {
   initLiff,
   isInLineClient,
   getIDToken,
-  LiffInitError,
 } from "@/lib/liff/client";
 import { loadHealthWithSessionRefresh } from "@/lib/liff/health-loader";
 import {
@@ -43,6 +45,7 @@ import type { HealthSummary, HealthAlert } from "@/lib/health-service";
 // 「查看完整評估」CTA 導 HealthFlow 看官方分數。
 type State =
   | { kind: "initializing" }
+  | { kind: "timeout"; reference: string }
   | { kind: "not_in_line_app" }
   | { kind: "expired" }
   | { kind: "identity_review_required" }
@@ -68,54 +71,71 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
   const [state, setState] = useState<State>({ kind: "initializing" });
 
   useEffect(() => {
-    let cancelled = false;
-    (async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    const trace = entryTrace(storeSlug);
+    let stage = "init";
+    const report = (reason: "timeout" | "failed" | "expired" | "ready" | "recovered" | "opened") => {
+      const reference = trace?.reference ?? crypto.getRandomValues(new Uint32Array(1))[0].toString(16).padStart(8, "0");
       try {
-        await initLiff(liffId);
-      } catch (err) {
-        if (cancelled) return;
-        if (err instanceof LiffInitError) {
-          console.warn("[health-view] liff.init failed", err.message);
-        } else {
-          console.warn("[health-view] liff.init unexpected", err);
-        }
-        setState({ kind: "service_unavailable" });
-        return;
-      }
-      if (cancelled) return;
-
+        void fetch("/api/liff/health-load", {
+          method: "POST", credentials: "omit", referrerPolicy: "no-referrer", keepalive: true,
+          headers: { ...entryHeaders(trace), "x-health-stage": stage, "x-health-reason": reason, "x-health-reference": reference },
+        }).catch(() => {});
+      } catch { /* A diagnostic failure cannot prevent a retry. */ }
+      return reference;
+    };
+    const timer = window.setTimeout(() => {
+      controller.abort();
+      setState({ kind: "timeout", reference: report("timeout") });
+    }, 10_000);
+    void (async () => {
+      if (trace) report("opened");
+      const sdk = await initLiff(liffId);
+      if (signal.aborted) return;
       if (!isInLineClient()) {
+        if (trace) report("failed");
         setState({ kind: "not_in_line_app" });
         return;
       }
-      const idToken = getIDToken();
+      stage = "verify";
+      // Avoid broadcasting expiry during a transient SDK gap after navigation.
+      let launching = false;
+      const idToken = await healthEntryToken(trace?.source, liffId, signal,
+        () => sdk.getIDToken(), url => {
+          stage = "redirect";
+          launching = true;
+          report("opened");
+          window.location.replace(url);
+        });
+      if (signal.aborted || launching) return;
       if (!idToken) {
+        report("expired");
         setState({ kind: "expired" });
         return;
       }
 
-      let result: Awaited<ReturnType<typeof loadHealthWithSessionRefresh>>;
-      try {
-        result = await loadHealthWithSessionRefresh({ idToken, storeSlug });
-      } catch (err) {
-        if (cancelled) return;
-        console.warn("[health-view] fetch failed", err);
-        setState({ kind: "service_unavailable" });
-        return;
-      }
-      if (cancelled) return;
-
+      let retried = false;
+      const result = await loadHealthWithSessionRefresh({ idToken, storeSlug }, {
+        signal,
+        readToken: () => { const next = getIDToken(); retried = !!next && next !== idToken; return next; },
+        onVerified: () => { stage = "summary"; },
+      });
+      if (signal.aborted) return;
       switch (result.status) {
         case "need_onboarding":
+          stage = "redirect";
           router.replace(`/s/${storeSlug}/liff/onboarding`);
           return;
         case "identity_review_required":
           setState({ kind: "identity_review_required" });
           return;
         case "expired":
+          report("expired");
           setState({ kind: "expired" });
           return;
         case "ok":
+          if (trace) report(retried ? "recovered" : "ready");
           if (result.linked) {
             setState({
               kind: "linked",
@@ -127,15 +147,25 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
           }
           return;
         case "no_customer":
+          if (trace) report("failed");
           setState({ kind: "no_customer" });
           return;
         case "service_unavailable":
+          report("failed");
           setState({ kind: "service_unavailable" });
           return;
       }
-    })();
+    })().catch(() => {
+      if (signal.aborted) return;
+      setState({ kind: "service_unavailable" });
+      window.clearTimeout(timer);
+      report("failed");
+    }).finally(() => {
+      if (stage !== "redirect") window.clearTimeout(timer);
+    });
     return () => {
-      cancelled = true;
+      controller.abort();
+      window.clearTimeout(timer);
     };
   }, [liffId, storeSlug, router]);
 
@@ -143,6 +173,19 @@ export function HealthView({ storeSlug, liffId, contactUrl }: Props) {
     <div className="mx-auto flex max-w-md flex-col gap-3 px-4 py-3">
       {state.kind === "initializing" && (
         <Loading text={liffMessages.health.initializing} />
+      )}
+
+      {state.kind === "timeout" && (
+        <div role="alert">
+          <InfoBlock
+            tone="yellow"
+            body={liffMessages.health.timeout + " " + liffMessages.health.reference + " " + state.reference}
+            storeSlug={storeSlug}
+            contactUrl={contactUrl}
+            showRetry
+            showContactStore
+          />
+        </div>
       )}
 
       {state.kind === "not_in_line_app" && (
@@ -603,6 +646,7 @@ function Loading({ text }: { text: string }) {
         aria-hidden
       />
       <p className="text-sm text-earth-600">{text}</p>
+      <EntryRecovery />
     </div>
   );
 }
@@ -644,7 +688,7 @@ function InfoBlock({
             onClick={() => {
               if (typeof window !== "undefined") window.location.reload();
             }}
-            className="rounded-md border border-current bg-white/70 px-3 py-1.5 text-xs font-medium hover:bg-white"
+            className="inline-flex min-h-11 items-center rounded-md border border-current bg-white/70 px-3 py-1.5 text-sm font-medium hover:bg-white"
           >
             {liffMessages.error.retryCta}
           </button>
@@ -654,14 +698,14 @@ function InfoBlock({
             href={contactUrl || undefined} aria-disabled={!contactUrl}
             target="_blank"
             rel="noopener noreferrer"
-            className="rounded-md border border-current bg-white/70 px-3 py-1.5 text-xs font-medium hover:bg-white"
+            className="inline-flex min-h-11 items-center rounded-md border border-current bg-white/70 px-3 py-1.5 text-sm font-medium hover:bg-white"
           >
             {liffMessages.error.contactStoreCta}
           </a>
         )}
         <Link
           href={`/s/${storeSlug}/liff`}
-          className="rounded-md border border-current bg-white/70 px-3 py-1.5 text-xs font-medium hover:bg-white"
+          className="inline-flex min-h-11 items-center rounded-md border border-current bg-white/70 px-3 py-1.5 text-sm font-medium hover:bg-white"
         >
           {liffMessages.health.backHomeCta}
         </Link>
