@@ -1,3 +1,4 @@
+import { BRAND_REVIEW_PAGE, brandReviewScope } from '@/lib/messenger-brand-review';
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 import { canDeliverMessengerPage, type MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
@@ -152,6 +153,9 @@ export async function sendMessengerMessages(input: {
   }
   for (const message of input.messages) {
     if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision, input.legacyMigrationTest, input.authorizationReader, input.authorization))) return { success: false, error: 'Messenger authorization is inactive' };
+    if (input.pageId === BRAND_REVIEW_PAGE && (!input.recipientId || brandReviewScope()?.tester !== input.recipientId)) {
+      return { success: false, error: 'Messenger review recipient unavailable' };
+    }
     const pending = fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {
@@ -206,6 +210,7 @@ export async function sendMessengerUtilityTemplate(input: {
     return { success: false, failureCode: "FAILED_PREVIEW_BLOCKED" };
   }
   try {
+    if (input.pageId === BRAND_REVIEW_PAGE) return { success: false, failureCode: "FAILED_AUTHORIZATION_INACTIVE" };
     if (!(await canDeliverMessengerPage(input.pageId, undefined, undefined, undefined, input.authorization))) return { success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' };
     const response = await fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,

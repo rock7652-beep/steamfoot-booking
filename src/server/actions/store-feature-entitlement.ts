@@ -87,7 +87,7 @@ export async function saveStoreFeatureEntitlement(
 
     if(featureKey===FEATURES.BEAUTY_SERVICE_ADD_ONS&&store.industryModule!=="BEAUTY")return {success:false,error:"加做服務僅適用美業店家"};
     // Independent HQ-granted features: transactional write with before/after audit.
-    if (featureKey === FEATURES.ADD_ONS || featureKey === FEATURES.BEAUTY_SERVICE_ADD_ONS || featureKey === FEATURES.AI_BUTLER) {
+    if (featureKey === FEATURES.ADD_ONS || featureKey === FEATURES.BEAUTY_SERVICE_ADD_ONS || featureKey === FEATURES.MESSENGER_AI || featureKey === FEATURES.AI_BUTLER) {
       if (override !== "INHERIT" && !ENTITLEMENT_STATUSES.has(override as StoreFeatureEntitlementStatus)) return {success:false,error:"無效的覆寫狀態"};
       if (!ENTITLEMENT_SOURCES.has(source as StoreFeatureEntitlementSource)) return {success:false,error:"無效的來源"};
       const startsAt=parseDateBoundary(startsAtInput,"start"),expiresAt=parseDateBoundary(expiresAtInput,"end");
@@ -116,7 +116,7 @@ export async function saveStoreFeatureEntitlement(
         else await tx.storeFeatureEntitlement.upsert({where,create:{storeId,featureKey,status:override as StoreFeatureEntitlementStatus,source:source as StoreFeatureEntitlementSource,startsAt,expiresAt,note:note||null,createdBy:admin.id,updatedBy:admin.id},update:{status:override as StoreFeatureEntitlementStatus,source:source as StoreFeatureEntitlementSource,startsAt,expiresAt,note:note||null,updatedBy:admin.id}});
         const snapshot=(value:typeof before)=>value?{status:value.status,source:value.source,startsAt:value.startsAt?.toISOString()??null,expiresAt:value.expiresAt?.toISOString()??null}:null;
         const after=await tx.storeFeatureEntitlement.findUnique({where});
-        await recordOperationAudit({actor:admin,actorUserId:admin.id,storeId,module:"SYSTEM",targetType:"StoreFeatureEntitlement",targetId:featureKey,action:featureKey===FEATURES.AI_BUTLER?"SET_AI_BUTLER_FEATURE":"SET_ADD_ONS_FEATURE",summary:featureKey===FEATURES.AI_BUTLER?"總部調整 AI 數位管家資格":featureKey===FEATURES.BEAUTY_SERVICE_ADD_ONS?"總部調整加做服務功能":"總部調整附加項目功能",before:{entitlement:snapshot(before)},after:{entitlement:snapshot(after)}},tx);
+        await recordOperationAudit({actor:admin,actorUserId:admin.id,storeId,module:"SYSTEM",targetType:"StoreFeatureEntitlement",targetId:featureKey,action:featureKey===FEATURES.MESSENGER_AI?"SET_MESSENGER_AI_FEATURE":featureKey===FEATURES.AI_BUTLER?"SET_AI_BUTLER_FEATURE":"SET_ADD_ONS_FEATURE",summary:featureKey===FEATURES.MESSENGER_AI?"總部調整 Messenger AI 客服資格":featureKey===FEATURES.AI_BUTLER?"總部調整 AI 數位管家資格":featureKey===FEATURES.BEAUTY_SERVICE_ADD_ONS?"總部調整加做服務功能":"總部調整附加項目功能",before:{entitlement:snapshot(before)},after:{entitlement:snapshot(after)}},tx);
       });
       revalidateStoreFeatureEntitlements();
       revalidatePath(`/hq/dashboard/stores/${storeId}`);

@@ -1,3 +1,23 @@
+## 2026-12-15 #1765 品牌審查 AI 回覆資格（僅隔離驗收）
+
+審查另需 MESSENGER_AI_RELEASE=review、啟用真人回覆事件訂閱、門市驗證、店長同意、兩項 HQ 權限與既有 AI 服務條件。沿用連線版本重查，不替換暖暖單人測試設定。未開放 Preview 發訊，未設定正式環境，未綁定粉專。未啟用連線只驗證指定測試者的收發碼。
+
+## 2026-12-15 #1765 蒸管家品牌粉專審查隔離（未綁定）
+
+品牌粉專限定 review 模式，僅允許單一審查店、操作人及已知測試者。MESSENGER_ONBOARDING_REVIEW_STORE_IDS 和 MESSENGER_ONBOARDING_REVIEW_USER_IDS 各填一筆。MESSENGER_BRAND_REVIEW_PSID 為該粉專的測試者識別碼。MESSENGER_BRAND_REVIEW_START_UTC 及 MESSENGER_BRAND_REVIEW_END_UTC 使用 ISO UTC，最多 24 小時。移除設定或到期即拒絕，切換 public 亦不開放該粉專。一般門市維持原流程。未啟用對外傳送，未改動 Meta 路由。啟用前另核對粉專 ID、第三方路由、Webhook 與人工客服收件，勿覆蓋既有試用設定。停止測試後另核對並還原訂閱。
+
+## 2026-12-15 Messenger #1765 隔離驗收準備
+
+同步主線的預覽限制，補測既有連線未同意 AI 時維持關閉。未修改正式環境或 Meta 設定。
+
+## 2026-12-13 Messenger AI 店長自助開通（隔離驗收候選，未正式發布）
+
+基準 e7737d9681a8c36e289900cddb464e985d79b87c。沿用 AI 數位管家設定列，由具門市設定權限及粉專管理權限的人員在 Facebook 官方頁授權，返回自動列出粉專，完成收發測試並啟用 Messenger 後另行開啟 AI。舊連線不預設同意公開 AI。獨立 messenger_ai 資格與 ai_butler 均需有效，未設定預設隱藏。選擇記在既有連線 credential JSON 的 aiEnabled，停用連線清除，沒有資料庫結構變更。
+
+公開前先核對 Meta 外部店家所需授權、應用程式與粉專訊息、回音及廣告來源訂閱，以及第二間店獨立管理員實測。確認後才可分階段啟用 MESSENGER_ONBOARDING_RELEASE=public 及 MESSENGER_AI_RELEASE=public。切換公開連接前須先安排原測試店資格與銜接，公開模式不再使用指定單人試用回退。停止公開 AI 可撤下 MESSENGER_AI_RELEASE，保留連線及設定。既有時段、總開關、真人接手與用量限制仍生效。
+
+本機 Vitest 相關測試 51 檔 686 項通過，TypeScript、ESLint 及 diff 檢查通過。Chromium 在 320、390、768、1366px 以模擬 API 驗證設定列授權返回、選擇、測試、啟用及 AI 開關，未見水平溢出。未執行完整 CI、隔離部署、正式設定、真實 Meta 授權及顧客訊息驗收。
+
 ## 2026-12-15 回店關懷診斷（Codex，基準 dd9328489）
 
 本機候選修正。區分門市 LINE 收件人查詢結果，404 不推斷封鎖。AI 用量佔位失敗、達每日上限、時間不足及服務不可用分別記錄固定代碼，不含個資或原文。未改關懷資格、店長自訂文案、送出次數、費控及模型輸入。新增模型輸入 0 bytes、0 tokens。

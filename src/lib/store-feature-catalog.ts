@@ -62,6 +62,7 @@ export const MANAGEABLE_STORE_FEATURES: StoreFeatureCatalogItem[] = [
     module: "顧客",
     description: "LINE 與 Messenger 自動回覆對話、名單與真人客服交接。",
   },
+  { key: FEATURES.MESSENGER_AI, label: "Messenger AI 客服", module: "顧客", description: "需同時開通 AI 數位管家。店家自行授權粉專及驗證收發，確認開啟後才對外回覆。隱藏或鎖定停止公開 AI 回覆，保留連線。" },
   { key: FEATURES.AI_BUTLER, label: "AI 數位管家", module: "顧客", description: "獨立 AI 產品，不隨 SaaS 方案或體驗版開通，須總部單獨開通；未開通的店家 SaaS 功能完全不受影響。開通後由門市設定開關、服務時間、服務方式、工作權限與門市知識。隱藏或鎖定停止 AI 服務，保留設定。與「LINE 自動回覆」名單流程分開。" },
   {
     key: FEATURES.CUSTOMER_CARE,

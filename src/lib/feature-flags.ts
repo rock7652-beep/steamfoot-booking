@@ -20,6 +20,7 @@ export const FEATURES = {
   DEVICE_PREVIEW: "device_preview",
   DIGITAL_BUTLER: "digital_butler",
   // Independent AI product: never part of a SaaS plan or trial; HQ grants it per store.
+  MESSENGER_AI: "messenger_ai",
   AI_BUTLER: "ai_butler",
   // ── EXPERIENCE（體驗版）──
   BASIC_BOOKING: "basic_booking",
@@ -82,7 +83,7 @@ export type FeatureKey = (typeof FEATURES)[keyof typeof FEATURES];
 
 export const PLAN_FEATURES: Record<PricingPlan, FeatureKey[]> = {
   // Full trial includes expansion features; role permissions still apply.
-  EXPERIENCE: Object.values(FEATURES).filter(feature => feature !== FEATURES.SHARED_CARD && feature !== FEATURES.STORE_OPERATION_AUDIT && feature !== FEATURES.ADD_ONS && feature !== FEATURES.BEAUTY_SERVICE_ADD_ONS && feature !== FEATURES.AI_BUTLER),
+  EXPERIENCE: Object.values(FEATURES).filter(feature => feature !== FEATURES.SHARED_CARD && feature !== FEATURES.STORE_OPERATION_AUDIT && feature !== FEATURES.ADD_ONS && feature !== FEATURES.BEAUTY_SERVICE_ADD_ONS && feature !== FEATURES.MESSENGER_AI && feature !== FEATURES.AI_BUTLER),
   BASIC: [
     "line_reminder",
     "device_preview",

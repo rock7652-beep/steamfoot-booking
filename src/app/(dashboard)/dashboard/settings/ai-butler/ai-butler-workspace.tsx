@@ -24,7 +24,8 @@ const input = `${inline} w-full`;
 const primary = "min-h-11 rounded-lg bg-primary-600 px-4 text-sm font-medium text-white hover:bg-primary-700 disabled:opacity-60";
 const secondary = "min-h-11 rounded-lg border border-earth-300 px-4 text-sm text-earth-700 hover:bg-earth-50";
 
-export function AiButlerWorkspace({ storeId, module = "steamfoot", initial, dutyContext, lineConnected, trialToday, messengerConnection, messengerReady, messengerMigration }: {
+export function AiButlerWorkspace({ storeId, module = "steamfoot", initial, dutyContext, lineConnected, trialToday, messengerConnection, messengerReady, messengerMigration, messengerState, messengerPublic, messengerPilot }: {
+  messengerState?: 'ENABLED' | 'LOCKED' | 'HIDDEN'; messengerPublic?: boolean; messengerPilot?: boolean;
   messengerConnection: MessengerConnectionStatus; messengerReady: boolean; messengerMigration?: LegacyMigrationStatus;
   storeId: string; module?: StoreAiModule; initial: AiButlerSettingsSnapshot; dutyContext: DutyContext; lineConnected: boolean; trialToday: TrialToday;
 }) {
@@ -104,7 +105,8 @@ export function AiButlerWorkspace({ storeId, module = "steamfoot", initial, duty
           <HandoffRow settings={s} pending={pending === "humanHandoff"} error={errors.humanHandoff} save={save} savedVersion={saved.humanHandoff} />
           <ReminderSettingRow title="官方 LINE" description={lineConnected ? "已串接門市官方 LINE・開啟且在服務時段時，AI 回覆其他功能未處理的訊息；已綁定會員可查詢與處理本人預約" : "尚未設定門市官方 LINE，AI 無法在 LINE 服務"}
             control={<span className={`text-sm ${lineConnected ? "text-green-700" : "text-earth-500"}`}>{lineConnected ? "已串接" : "未串接"}</span>} />
-          <MessengerConnectionRow key={storeId} storeId={storeId} initial={messengerConnection} ready={messengerReady} initialMigration={messengerMigration} />
+          {messengerState === 'LOCKED' && <ReminderSettingRow title="Facebook Messenger" description="本店尚未開通 Messenger AI 客服，請聯絡總部。" />}
+          {messengerState === 'ENABLED' && <MessengerConnectionRow publicReady={messengerPublic} pilot={messengerPilot} masterEnabled={s.enabled} key={storeId} storeId={storeId} initial={messengerConnection} ready={messengerReady} initialMigration={messengerMigration} />}
           <ReminderSettingRow title="AI 試聊" description="以本店設定模擬顧客對話；不影響真實資料" action="開始試聊">
             <AiButlerTrialChat storeId={storeId} initialToday={trialToday} assistantName={s.assistantName ?? AI_BUTLER_DEFAULT_NAME} />
           </ReminderSettingRow>
