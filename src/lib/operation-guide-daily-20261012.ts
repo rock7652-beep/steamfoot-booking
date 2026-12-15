@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Backend source review at main 9e623716; signed-in acceptance is recorded separately. */
 export const dailyOperationGuides20261012: OperationGuide[] = [
   {
-  "id": "C170",
+  "id": "C170", "publicHelp": false,
   "category": "care",
   "title": "課程門市訊息如何查看、標為已讀或回查？",
   "summary": "從數位店長查看課程異動與門市訊息；已讀移至歷史，不代替點名、收款或客服處理。",

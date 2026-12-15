@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/brand-guide-search-20261215": false,
       "fix/brand-line-wait-20261215": false,
       "fix/four-module-health-management-20261215": false,
       "fix/skip-unapproved-preview-20261213": false,

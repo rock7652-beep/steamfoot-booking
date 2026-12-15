@@ -10,7 +10,7 @@ import { imageAnnouncementGuides } from "./operation-guide-image-announcements";
  */
 export const bookingGuides = [
   {
-    id: "A01",
+    id: "A01", "publicHelp": true,
     title: "顧客想改時間，怎麼處理？",
     summary: "調整原預約的日期與時段，不必重新新增。",
     important: "已完成或已取消的預約不能直接改時間。改好後，請另與顧客確認新時間。",
@@ -31,7 +31,7 @@ export const bookingGuides = [
     success: "出現「已改期」，原預約顯示新的日期與時段。",
   },
   {
-    id: "A02",
+    id: "A02", "publicHelp": false,
     title: "顧客不來了，怎麼取消預約？",
     summary: "確認取消方式，以及堂數與款項如何處理。",
     important: "取消預約不等於退費，已收款項需要另外核對處理。",
@@ -51,7 +51,7 @@ export const bookingGuides = [
     success: "出現「已取消預約」，該筆預約狀態為已取消。",
   },
   {
-    id: "A03",
+    id: "A03", "publicHelp": true,
     title: "這次預約有事情要交代，怎麼記錄？",
     summary: "新增或修改本次備註，保留這次服務的提醒。",
     important: "本次備註最多 500 字，只用於這筆預約；需完成儲存並核對文字，草稿不算完成。",
@@ -171,7 +171,7 @@ const musicOnly = new Set([
 ]);
 const fitnessOnly = new Set(["C128", "C166", "C171", "C172", "C173", "C174", "C175", "C176"]);
 
-function matchesCourseScope(id: string, access: GuideAccess) {
+export function matchesCourseScope(id: string, access: Pick<GuideAccess, "module" | "music" | "fitness">) {
   if (access.module !== "course" || access.fitness === undefined) return true;
   if (musicOnly.has(id)) return access.music === true;
   if (fitnessOnly.has(id)) return access.fitness;

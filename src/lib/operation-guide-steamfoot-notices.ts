@@ -1,6 +1,6 @@
 import type {OperationGuide} from "./operation-guide-types";
 export const steamfootNoticeGuides:OperationGuide[]=[{
-  "id": "A17",
+  "id": "A17", "publicHelp": false,
   "category": "booking",
   "title": "蒸足門市訊息在哪裡？如何標為已讀與回查？",
   "summary": "頂欄數位店長集中查看門市訊息；一般訊息已讀移入歷史，顧客需求另依處理狀態；不會修改預約或收款。",

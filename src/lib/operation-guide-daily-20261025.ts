@@ -2,7 +2,7 @@ import type { OperationGuide } from "./operation-guide-types";
 
 export const dailyOperationGuides20261025: OperationGuide[] = [
   {
-    id: "C177",
+    id: "C177", "publicHelp": true,
     category: "hours",
     title: "如何設定開放選課與指定學員？",
     summary: "開放選課與指定學員是兩個獨立排課模式；關閉其中一個不會取消既有課表、方案、帳務或候補順位。",

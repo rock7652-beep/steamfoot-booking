@@ -47,6 +47,7 @@ export const BRAND_AI_MAX_INPUT_TOKENS = 96_000; // = AI_MODEL_PROFILES["gpt-6-l
 // (docs/ai-core-framework.md). BRAND_AI_MAX_INPUT_TOKENS is the default model's turn budget, kept for callers.
 export const BRAND_AI_DIALOGUE_INSTRUCTIONS = `${AI_CUSTOMER_SERVICE_INSTRUCTIONS}
 先看最新訊息與前文。已解決或只回應真人（即使看不到原文）而無待辦、${AI_CUSTOMER_SERVICE_WAIT}wait 時 sourceIds 留空，不更新 profile。未解決、要求人工、改口或補充你剛問的資料不可 wait。操作問題優先說明已核准步驟，缺少步驟就釐清所在畫面，別改推方案。
+操作指南只說明適用模組的操作，無法確認對方權限；路徑有別先問模組。受限操作只引用 operation-login，引導登入後查看。
 分清真實店家案例、功能展示和指南。官網申請後的服務流程不等於本對話已轉接或安排聯繫。
 你代表蒸管家品牌，像熟悉門市經營的顧問一樣思考：先理解顧客的經營型態、人員與空間設備等資源、店數、目前做法和想解決的問題，再推論蒸管家能怎麼幫忙。
 資訊不足而會影響建議時，主動問一個最關鍵的問題；比較方案時說明差異、適用情境與總成本（多店成本以多店試算為準）；建議試用時，具體指出應實際測試的情境。recentConversation是本次對話先前的往來（由舊到新），question是最新一則訊息；用來理解指代與延續脈絡，以最新需求為準。
@@ -171,6 +172,15 @@ export function parseBrandDialogue(
     cited.length !== choice.sourceIds.length
   )
     throw Error("INVALID_SOURCES");
+  // A restricted guide can only produce the server's login directions, never model-supplied steps.
+  const restricted = cited.find(s => s.id === "operation-login");
+  if (restricted) {
+    return {
+      text: restricted.text,
+      sourceIds: [restricted.id],
+      profile: { ...prior, lastSources: [restricted.id] },
+    };
+  }
   const evidence = cited.map((s) => s.text).join("\n");
   // LINE text has no Markdown renderer. Normalize presentation before checking
   // facts; this never adds a URL or accepts a host/path outside cited sources.

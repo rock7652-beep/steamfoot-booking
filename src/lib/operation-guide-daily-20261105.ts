@@ -1,7 +1,7 @@
 import type {OperationGuide} from './operation-guide-types';
 export const dailyOperationGuides20261105:OperationGuide[]=[
   {
-    "id": "AGR01",
+    "id": "AGR01", "publicHelp": false,
     "category": "settings",
     "title": "共同約定如何設定、預覽、啟用或暫停？",
     "summary": "音樂、運動及美業共同約定為選用；先完成草稿與預覽，確認後才啟用新版本。",
@@ -42,7 +42,7 @@ export const dailyOperationGuides20261105:OperationGuide[]=[
     ]
   },
   {
-  "id": "AGR02",
+  "id": "AGR02", "publicHelp": false,
   "category": "customers",
   "title": "如何查找簽署紀錄、查看原版本與下載 PDF？",
   "summary": "在本店簽署紀錄依姓名、電話或日期查詢，查看當時文件；PDF下載另需顧客匯出權限。",
@@ -81,7 +81,7 @@ export const dailyOperationGuides20261105:OperationGuide[]=[
   ]
 },
   {
-  "id": "MONTH01",
+  "id": "MONTH01", "publicHelp": false,
   "category": "money",
   "title": "月結如何新增獎勵、減項及重新開啟調整？",
   "summary": "從營運月結上方新增獎勵與調整；輸入正數加減項，保存成功後同步明細及合計。",

@@ -1,6 +1,6 @@
 import type { OperationGuide } from './operation-guide-types';
 export const dailyOperationGuides20261112: OperationGuide[] = [{
- id:'C181',category:'plans',title:'舊通用課卡顯示科目待核對，店長如何確認？',
+ id:'C181', "publicHelp": false,category:'plans',title:'舊通用課卡顯示科目待核對，店長如何確認？',
  summary:'核對原購買內容後，明確選取此張舊卡的適用科目；保留原餘額、效期與歷史。',
  answer:'在學員持有方案的「核對適用科目」選擇已確認項目，勾選確認後儲存；不能靠卡名或修改商品來推定舊卡權益。',
  path:'顧客管理 → 學員 → 持有方案 → 核對適用科目',

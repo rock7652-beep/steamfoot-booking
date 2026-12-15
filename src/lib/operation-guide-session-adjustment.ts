@@ -1,6 +1,6 @@
 import type {OperationGuide} from './operation-guide-types';
 export const sessionAdjustmentGuide:OperationGuide={
-  "id": "PLAN-SESSION-ADJUST",
+  "id": "PLAN-SESSION-ADJUST", "publicHelp": false,
   "category": "plans",
   "title": "如何補登以前上過的課，或註銷部分堂數？",
   "summary": "從方案卡右側「⋯」選補登或部分註銷，核對日期、數量與原因；補登及註銷都會扣除額度。",

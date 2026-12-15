@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Basic course workflows; keep source review separate from interactive acceptance. */
 export const courseBasicOperationGuides: OperationGuide[] = [
   {
-    id: "C126", category: "start", title: "第一次使用課程系統，設定順序是什麼？",
+    id: "C126", "publicHelp": true, category: "start", title: "第一次使用課程系統，設定順序是什麼？",
     summary: "六步引導依模組分流；新版運動先建立教練基本資料，再完成收費與授課資格。", answer: "課程範本、販售方案、實際課次與學員持有方案是不同資料；設定引導可稍後提醒，但不會替你自動完成。",
     path: "開始設定 → 依門市模組的六步引導", keywords: "首次使用 新手 開店 設定順序 開始使用 左側功能列 空間 課程 方案 教師 教練 人員 設定 教學項目 班型 學費",
     steps: ["先完成營業時間與公休、空間與課程；新版運動與音樂店畫面稱教學項目。", "新版運動先建立啟用教練的基本資料，再建立收費方式與對應授課資格；音樂與舊課程仍先建立方案／班型與學費，再設定教練／教師授課資格。後台人員帳號與權限另依需要建立。", "排第一堂課，核對日期、授課人員、空間與容量；需要學員購買時再從顧客管理處理方案與實際收款。"],
@@ -14,13 +14,13 @@ export const courseBasicOperationGuides: OperationGuide[] = [
     sources: ["src/lib/course-setup-progress.ts", "src/components/admin/course-setup-guide.tsx", "src/server/queries/course-setup.ts", "src/server/services/course-resources.ts", "src/server/services/course-availability.ts"],
   },
   {
-  "id": "C127",
+  "id": "C127", "publicHelp": true,
   "category": "customers",
   "title": "如何新增或修改課程學員資料？",
   "summary": "先在統一顧客清單搜尋姓名、電話、所屬教練或標籤，再從右側詳情新增或編輯。",
   "answer": "已有學員請編輯原資料；關閉詳情後會保留原分頁、捲動、篩選與未送出的草稿，避免重複建檔。",
   "path": "顧客管理 → 新增顧客／顧客總覽 → 姓名旁編輯",
-  "keywords": "新增學員 修改姓名 電話 生日 緊急聯絡人 重複建檔 尚未儲存 已保留草稿 資料已有更新 捨棄草稿 LINE 綁定 未綁定 所屬店長 清除篩選 兄弟姊妹 共用家長電話 聯絡電話 同電話學員查看 既有學員 共用電話 更正電話 總覽 姓名旁編輯",
+  "keywords": "新增學員 學員名字 姓名打錯 名字打錯 修改姓名 電話 生日 緊急聯絡人 重複建檔 尚未儲存 已保留草稿 資料已有更新 捨棄草稿 LINE 綁定 未綁定 所屬店長 清除篩選 兄弟姊妹 共用家長電話 聯絡電話 同電話學員查看 既有學員 共用電話 更正電話 總覽 姓名旁編輯",
   "steps": [
     "先以姓名或電話搜尋並明確選取候選，核對是否已有資料。",
     "新增時填表；既有學員在總覽查看基本資料，點姓名旁編輯顧客資料更正姓名、電話或緊急聯絡資料，不另找資料分頁。",
@@ -55,7 +55,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
   ]
 },
   {
-  "id": "C128",
+  "id": "C128", "publicHelp": true,
   "category": "customers",
   "title": "如何設定運動學員的所屬教練與推薦人？",
   "summary": "在身分與歸屬資訊中核對所屬教練並修改，與本次方案成交開發人分開。",
@@ -92,7 +92,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
   ]
 },
   {
-  "id": "C129",
+  "id": "C129", "publicHelp": true,
   "category": "customers",
   "title": "哪裡查看學員的購買與上課紀錄？",
   "summary": "總覽看各份方案與日期格，全部紀錄查預約／上課或收款／消費；音樂期別與收款由指定方案核對。",
@@ -137,7 +137,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
   ]
 },
   {
-    id: "C130", category: "customers", title: "店內備註與本次上課備註有何不同？",
+    id: "C130", "publicHelp": true, category: "customers", title: "店內備註與本次上課備註有何不同？",
     summary: "長期提醒放學員資料，單次交代放該筆預約。", answer: "兩種備註都不能代替點名、取消或收款操作。",
     path: "顧客管理 → 顧客詳情 → 基本資料；課表 → 課程名單 → 本次備註鉛筆", keywords: "備註 長期提醒 本次上課 教練 教師 留言 草稿 原列編輯 全文 標籤 取消 資料已有更新 教師備註 名單同步 結果待確認 重新讀取",
     steps: ["長期服務提醒在學員基本資料編輯店內備註。", "只涉及這一堂時，在正確課次及學員列點本次備註鉛筆，原列展開編輯後明確儲存。", "核對原列更新內容；摘要截斷時點標籤與備註區查看全文，關閉後回原名單。"],
@@ -152,7 +152,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
 ],
   },
   {
-    id: "C131", category: "hours", title: "如何設定每週營業、公休及預約開放日期？",
+    id: "C131", "publicHelp": true, category: "hours", title: "如何設定每週營業、公休及預約開放日期？",
     summary: "先設定每週規則，再處理特殊日期與會員可預約範圍。", answer: "營業時間限制排課範圍；會員可預約範圍另由預約開放設定控制。",
     path: "設定 → 營業與預約", keywords: "每週營業 公休 特殊日期 預約開放 期限 日期",
     steps: ["開啟每週營業時間，核對各日規則並儲存。", "有例外日期時開啟特殊公休／調整日期，設定當日規則。", "核對預約開放設定並儲存，再查看課表及會員可預約範圍。"],
@@ -163,7 +163,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/settings-workspace.tsx", "src/server/actions/course-business-hours.ts", "src/server/actions/course-booking-window.ts"],
   },
   {
-    id: "C132", category: "hours", title: "課程預約與自行取消截止時間怎麼設定？",
+    id: "C132", "publicHelp": true, category: "hours", title: "課程預約與自行取消截止時間怎麼設定？",
     summary: "在營業與預約分別設定兩個截止時間。", answer: "預約截止與取消截止是不同限制，請分別核對。",
     path: "設定 → 營業與預約 → 預約與取消截止", keywords: "預約截止 取消截止 提前 分鐘 逾期 不能取消",
     steps: ["找到預約與取消截止區塊，查看目前設定。", "分別調整預約及自行取消的提前時間，確認後儲存。", "重新開啟核對；請會員以我的預約顯示的自行取消截止時間為準。"],
@@ -174,7 +174,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
     sources: ["src/server/actions/course-settings.ts", "src/app/(dashboard)/dashboard/courses/settings-workspace.tsx", "src/app/(customer)/book/course-portal-client.tsx"],
   },
   {
-    id: "C133", category: "hours", title: "值班聯動開啟後，如何影響排課？",
+    id: "C133", "publicHelp": true, category: "hours", title: "值班聯動開啟後，如何影響排課？",
     summary: "啟用時教練值班需涵蓋完整課程，僅開始時間相符仍可能衝突。", answer: "值班聯動是排課檢查條件，不能代替教練授課資格。",
     path: "設定 → 營業與預約 → 值班聯動 → 查看值班概況", keywords: "值班聯動 排班 教練 衝突 完整課程",
     steps: ["先查看值班聯動目前是否啟用。", "開啟值班概況，核對教練與整堂課的起訖時間；需要調整時由有權限者修改。", "回課表重新預覽排課，確認值班、教室及教練時段都無衝突。"],
@@ -185,7 +185,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/settings-workspace.tsx", "src/server/actions/duty.ts", "src/lib/course-scheduling.ts"],
   },
   {
-    "id": "C134",
+    "id": "C134", "publicHelp": true,
     "category": "plans",
     "title": "剩餘、預約保留與可用額度怎麼看？",
     "summary": "先看全部有效方案合計，再展開正確卡片核對單位、期限及預約保留。",
@@ -223,7 +223,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
     ]
   },
   {
-  "id": "C135",
+  "id": "C135", "publicHelp": true,
   "category": "health",
   "title": "如何新增、編輯或刪除本店量測？",
   "summary": "從顧客詳情的健康追蹤查看曲線與管理本店量測。",
@@ -268,7 +268,7 @@ export const courseBasicOperationGuides: OperationGuide[] = [
     sources: ["src/app/(customer)/book/course-portal-client.tsx", "src/app/(dashboard)/dashboard/courses/staff-workspace.tsx"],
   },
   {
-    id: "C137", category: "money", title: "銀行轉帳資料與體驗價格在哪裡設定？",
+    id: "C137", "publicHelp": false, category: "money", title: "銀行轉帳資料與體驗價格在哪裡設定？",
     summary: "在收款與體驗分別維護銀行資訊及體驗設定，付款聯繫沿用店家官方 LINE。", answer: "設定收款資料不會自動核帳，會員回報轉帳後仍需店家確認實際入帳。",
     path: "設定 → 收款與體驗", keywords: "銀行 轉帳 帳號 體驗價格 調整範圍 官方LINE 附加項目 加購 免費 圖片 收退款 教學項目 適用 群組 課次 預覽",
     steps: ["在銀行轉帳資訊核對銀行名稱、代碼與帳號，修改後儲存。", "在體驗設定核對預設價格與可調整範圍，另行儲存。", "重新開啟確認；付款聯繫資訊需到店家資料核對官方 LINE。"],

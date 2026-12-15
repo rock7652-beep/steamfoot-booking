@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Backend source review at main 5b6b030a; signed-in acceptance is separate. */
 export const dailyOperationGuides20261014: OperationGuide[] = [
   {
-    id: "I22", category: "settings", title: "顧客、人員、預約與提醒無上限，為什麼有些功能仍不能用？",
+    id: "I22", "publicHelp": false, category: "settings", title: "顧客、人員、預約與提醒無上限，為什麼有些功能仍不能用？",
     summary: "體驗、基本、專業與展店版都不再限制顧客、人員、每月預約及自動提醒數量；功能授權、權限與現場容量仍分開檢查。",
     answer: "無上限只移除四項系統用量限制，不代表全部功能開通、任意增加名額或 LINE 保證送達。",
     path: "設定 → 系統方案與用量 → 方案設定",

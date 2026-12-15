@@ -3,7 +3,7 @@ import type { OperationGuide } from './operation-guide-types';
 /** Backend instructions checked against main d3125942; authenticated acceptance is separate. */
 export const dailyOperationGuides20261104: OperationGuide[] = [
   {
-    id: 'BEAUTY11', category: 'booking', title: '同一位顧客如何合併不同主服務？',
+    id: 'BEAUTY11', "publicHelp": true, category: 'booking', title: '同一位顧客如何合併不同主服務？',
     summary: '使用不同主服務的有效多次方案依序安排；每段保留自己的方案、技師及整理時間。',
     answer: '在美業新增預約選定具名顧客、主服務及可用方案，有其他適用方案時展開「合併其他服務」；需要不同技師才勾選「分別安排技師」。',
     path: '美業班表 → 新增預約 → 顧客與使用方案 → 合併其他服務',
@@ -17,7 +17,7 @@ export const dailyOperationGuides20261104: OperationGuide[] = [
     sources: ['src/components/admin/service-reservation-form.tsx', 'src/components/beauty/additional-services.tsx', 'src/lib/beauty/service-journey.ts', 'src/lib/beauty/expand-service-journey.ts', 'src/lib/beauty/contracts.ts', 'src/server/beauty/booking.ts'],
   },
   {
-    id: 'BEAUTY12', category: 'money', title: '美業服務與加做如何登錄混合付款？',
+    id: 'BEAUTY12', "publicHelp": false, category: 'money', title: '美業服務與加做如何登錄混合付款？',
     summary: '同次實收可拆不同付款方式；拆分合計必須等於本次收款，退款回原紀錄。',
     answer: '在原服務或加做的收款表單核對應收、已收與本次金額，再勾選「混合付款」，逐項填寫付款方式與實收金額。',
     path: '美業班表 → 原預約名單 → 收款 → 混合付款',
@@ -31,7 +31,7 @@ export const dailyOperationGuides20261104: OperationGuide[] = [
     sources: ['src/components/beauty/collection-panel.tsx', 'src/components/admin/payment-split-fields.tsx', 'src/lib/beauty/payment-splits.ts', 'src/server/actions/beauty.ts', 'src/server/beauty/commerce.ts', 'src/server/actions/beauty-native-transactions.ts'],
   },
   {
-    id: 'BEAUTY13', category: 'hours', title: '美業如何臨時開放或關閉當日時段？',
+    id: 'BEAUTY13', "publicHelp": true, category: 'hours', title: '美業如何臨時開放或關閉當日時段？',
     summary: '班表直接管理單日時段；不改整週服務時間、名額或原預約。',
     answer: '在班表選好日期，點右上角「管理時段」，切換單格開放／關閉或加入臨時時段，確認並儲存後才生效。',
     path: '美業班表 → 選日期 → 管理時段',

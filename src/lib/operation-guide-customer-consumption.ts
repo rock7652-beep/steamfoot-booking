@@ -1,7 +1,7 @@
 import type { OperationGuide } from "./operation-guide-types";
 
 export const customerConsumptionGuides: OperationGuide[] = [{
-  "id": "CG01",
+  "id": "CG01", "publicHelp": false,
   "category": "customers",
   "title": "如何找出期間內消耗最多或最少的顧客？",
   "summary": "在顧客經營的期間消耗統計，依日期、收費方式與數值條件篩選，再排序及匯出名單。",

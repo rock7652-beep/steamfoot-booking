@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Scoped alignment at production 8d717d5d; rollout and interaction acceptance are separate. */
 export const dailyOperationGuides20261019: OperationGuide[] = [
   {
-    "id": "C171",
+    "id": "C171", "publicHelp": false,
     "category": "settings",
     "title": "為什麼我的運動課表還是舊版，或新版無法載入？",
     "summary": "正式運動店只要已開通運動模組即使用原生新版；仍需必要權限與資料庫就緒，音樂店維持分流。",
@@ -43,7 +43,7 @@ export const dailyOperationGuides20261019: OperationGuide[] = [
     ]
   },
   {
-  "id": "C172",
+  "id": "C172", "publicHelp": false,
   "category": "plans",
   "title": "新版運動的教學項目與收費方式怎麼建立？",
   "summary": "教學項目管理名稱、分類及授課資格；收費方式設定適用科目與扣抵數量，兩種選課方式共用同科目方案。",
@@ -108,7 +108,7 @@ export const dailyOperationGuides20261019: OperationGuide[] = [
   ]
 },
   {
-    id: "C173", category: "booking", title: "新版運動如何排固定課、指定學員或開放選課？",
+    id: "C173", "publicHelp": true, category: "booking", title: "新版運動如何排固定課、指定學員或開放選課？",
     summary: "先選排課類型與教學項目；一般開放課可同時安排固定學員，剩餘名額供自由選課。",
     answer: "一般課可先排未購課學員；選開放選課並勾「同時安排固定學員」可共用總名額。固定名單與自由選課皆核對同科目方案，安排不等於已付款或扣堂。",
     path: "新版運動工作區 → 課表 → 新增排課",

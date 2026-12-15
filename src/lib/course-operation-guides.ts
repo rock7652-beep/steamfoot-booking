@@ -35,7 +35,7 @@ export const courseOperationGuides: OperationGuide[] = [
     "verification": "source-reviewed"
   },
   {
-    id: "C102", category: "booking", title: "同堂多人只取消其中一人，怎麼處理？",
+    id: "C102", "publicHelp": false, category: "booking", title: "同堂多人只取消其中一人，怎麼處理？",
     summary: "核對學員姓名後逐人取消，保留其他學員。", answer: "個別取消與取消整堂課是不同操作。",
     keywords: "取消 釋放 占用 歷史 共卡", path: "課表排程 → 選課程 → 學員名單",
     steps: ["選日期並打開課程名單，核對實際上課者。", "在該學員列選取消預約，確認姓名。", "核對該筆狀態、剩餘名額與額度占用；其他學員不應被取消。"],
@@ -45,7 +45,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "booking.update", feature: null, sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/actions/course-members.ts"], kind: "howto", modules: ["course"], verification: "source-reviewed",
   },
   {
-    "id": "C103",
+    "id": "C103", "publicHelp": true,
     "category": "booking",
     "title": "報到、完成與未到，額度有什麼差別？",
     "summary": "報到只留下到場時間；出席、缺席扣堂及請假依課型與所選方式結算。",
@@ -83,7 +83,7 @@ export const courseOperationGuides: OperationGuide[] = [
     "verification": "source-reviewed"
   },
   {
-    id: "C104", category: "hours", title: "公休或縮短可預約日期，為什麼不能儲存？",
+    id: "C104", "publicHelp": true, category: "hours", title: "公休或縮短可預約日期，為什麼不能儲存？",
     summary: "先處理受影響課程或預約，再調整設定。", answer: "有衝突時整批拒絕，不會偷偷取消課程與學員。",
     keywords: "公休 營業 特殊日 開放期限 衝突 每週營業 設定視窗", path: "設定 → 營業與預約 → 營業／公休／預約開放",
     steps: ["在設定的「營業與預約」找到營業／公休／預約開放，於桌機／平板置中視窗或手機滿版視窗調整每週或指定日期。", "核對預覽並儲存；若提示衝突，查看指出的日期與課程。", "回到課表處理受影響課程，再重新檢查設定。"],
@@ -96,7 +96,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "business_hours.manage", feature: null, sources: ["src/server/actions/course-business-hours.ts", "src/server/actions/course-booking-window.ts"], kind: "troubleshooting", modules: ["course"], verification: "source-reviewed",
   },
   {
-    "id": "C105",
+    "id": "C105", "publicHelp": false,
     "category": "money",
     "title": "課程方案如何登錄協商退款？",
     "summary": "核對實付、已退款、剩餘與占用，再輸入協商金額。",
@@ -134,7 +134,7 @@ export const courseOperationGuides: OperationGuide[] = [
     "verification": "source-reviewed"
   },
   {
-    id: "C106", category: "care", title: "課程提醒會寄給誰？怎麼確認有沒有送達？",
+    id: "C106", "publicHelp": true, category: "care", title: "課程提醒會寄給誰？怎麼確認有沒有送達？",
     summary: "上課提醒給實際學員，店長通知另行指定收件人。", answer: "通知需啟用規則、具備店家功能與額度，並有有效 LINE 連結。",
     keywords: "方案開通 購買成功 LINE 提醒 通知 收件人 發送紀錄 改期 取消 確認會到 預約 購買 續購 共用官方帳號 館名", path: "設定 → 提醒管理",
     steps: [
@@ -159,7 +159,7 @@ export const courseOperationGuides: OperationGuide[] = [
 ], verification: "source-reviewed",
   },
   {
-    id: "C107", category: "booking", title: "新課程要先設定哪些資料？",
+    id: "C107", "publicHelp": true, category: "booking", title: "新課程要先設定哪些資料？",
     summary: "先建立課程預設值，再用預設值排出實際課次。", answer: "課程設定是排課範本；修改範本不會回寫已排好的課次。",
     keywords: "新增課程 課程設定 課型 團課 私課 點數 人數 預設教室 上架 隱藏 下架 批次停用 刪除", path: "店務設定 → 課程設定 → ＋ 新增課程",
     steps: ["輸入課程名稱、課型、分類、時間、人數上限及每人點數。", "視需要選預設教室，填寫課程介紹與注意事項，並選擇上架、隱藏或下架。", "儲存後到課表排程建立實際日期、教練與教室；返回課程清單核對狀態。"],
@@ -169,7 +169,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "booking.create", additionalPermissions: ["booking.read"], feature: null, sources: ["src/app/(dashboard)/dashboard/courses/workspace.tsx", "src/lib/course-scheduling.ts"], kind: "howto", modules: ["course"], verification: "source-reviewed",
   },
   {
-    "id": "C108",
+    "id": "C108", "publicHelp": true,
     "category": "booking",
     "title": "如何新增空間並設定租借？",
     "summary": "建立空間名稱與位置後會原地加入清單，不必等待整個課表工作台重新載入。",
@@ -207,7 +207,7 @@ export const courseOperationGuides: OperationGuide[] = [
     "verification": "source-reviewed"
   },
   {
-  "id": "C109",
+  "id": "C109", "publicHelp": true,
   "category": "booking",
   "title": "怎麼一次排單堂、每週或多個指定日期？",
   "summary": "選課程、教練、教室與日期，先看預覽再整批建立。",
@@ -248,7 +248,7 @@ export const courseOperationGuides: OperationGuide[] = [
   "verification": "source-reviewed"
 },
   {
-    "id": "C110",
+    "id": "C110", "publicHelp": true,
     "category": "booking",
     "title": "排好的課程要改時間、容量或取消，先看什麼？",
     "summary": "先看有效預約與點名狀態，再決定修改單堂、後續系列或取消。",
@@ -286,7 +286,7 @@ export const courseOperationGuides: OperationGuide[] = [
     "verification": "source-reviewed"
   },
   {
-    id: "C111", category: "plans", title: "如何建立點數或堂數方案？",
+    id: "C111", "publicHelp": false, category: "plans", title: "如何建立點數或堂數方案？",
     summary: "選額度單位、額度、售價、成本、效期與適用課程，再決定是否上架。", answer: "點數方案按課程點數扣抵；堂數方案每位學員每堂使用 1 堂，固定期課另需連結指定課次。",
     keywords: "新增方案 點數 堂數 售價 店家成本 有效天數 適用課程 顧客可購買 僅後台指派 允許共卡 上架 下架 固定期課", path: "店務設定 → 方案管理 → ＋新增方案",
     steps: ["輸入方案名稱，選點數或堂數，填額度、售價、店家成本與有效天數。", "勾選適用課程，再選「顧客可購買／僅後台指派」及是否允許共卡；固定期課需連結與堂數相同的未開始課次。", "選上架或下架後儲存，回到清單核對額度單位、使用方式、成本、期課與狀態。"],
@@ -296,7 +296,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "plans.edit", additionalPermissions: ["wallet.read"], feature: null, sources: ["src/app/(dashboard)/dashboard/courses/member-workspace.tsx", "src/server/actions/course-members.ts"], kind: "howto", modules: ["course"], verification: "source-reviewed",
   },
   {
-  "id": "C112",
+  "id": "C112", "publicHelp": false,
   "category": "plans",
   "title": "店內購買方案並結帳，怎麼處理？",
   "summary": "選顧客、方案、效期與本次開發人，再核對優惠、實收及收款方式。",
@@ -338,7 +338,7 @@ export const courseOperationGuides: OperationGuide[] = [
   "verification": "source-reviewed"
 },
   {
-    id: "C113", category: "money", title: "會員線上回報轉帳後，店家如何核帳？",
+    id: "C113", "publicHelp": false, category: "money", title: "會員線上回報轉帳後，店家如何核帳？",
     summary: "在待核帳區核對顧客、方案、金額與轉出帳號後四碼，再確認收款並啟用。", answer: "會員回報轉帳只建立待核帳購買；店家確認後才發卡與啟用額度。",
     keywords: "線上購買 待核帳 轉帳 後四碼 確認已收款 啟用方案", path: "方案管理 → 線上購買待核帳 → 核帳",
     steps: ["找到待核帳購買，核對顧客、方案、金額與轉出帳號後四碼。", "先查實際入帳，再點核帳並二次確認「確認已收款並啟用」。", "看到已核帳訊息後，核對顧客卡片、額度與交易紀錄。"],
@@ -348,12 +348,12 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "wallet.create", additionalPermissions: ["wallet.read"], feature: null, sources: ["src/app/(dashboard)/dashboard/courses/purchase-review.tsx", "src/server/actions/course-portal.ts"], kind: "howto", modules: ["course"], verification: "source-reviewed",
   },
   {
-  "id": "C114",
+  "id": "C114", "publicHelp": true, "publicStepLimit": 1,
   "category": "staff",
   "title": "新增教練或教師後，為什麼還不能排課？",
   "summary": "授課資格依教學項目設定；計酬依收費方案沿用預設，或個別設定比例與每次固定費用。",
   "answer": "先建立並啟用教練／教師，再勾選可教授的教學項目；有薪酬權限者可依各收費方案沿用項目預設，或設定比例拆帳與每次固定費用。音樂流程詳見「音樂教師如何設定可教課程、拆帳比例及 LINE 權限？」。",
-  "keywords": "新增教練 新增老師 統一人員工作區 教師管理 人員管理 身分分離 授課資格 可教授課程 目前課程 其他項目 停用 未販售 每堂固定費 拆帳 LINE 權限 工作權限 店長兼教練 同一人連結 資料已更新 費率衝突 授課明細 授課時間 新版運動 固定鐘點 沿用教學項目預設 個別計酬 同名教練 顧客標頭 加入為老師 加入為教練",
+  "keywords": "新增教練 新增老師 老師名單 教師名單 沒有出現 找不到老師 統一人員工作區 教師管理 人員管理 身分分離 授課資格 可教授課程 目前課程 其他項目 停用 未販售 每堂固定費 拆帳 LINE 權限 工作權限 店長兼教練 同一人連結 資料已更新 費率衝突 授課明細 授課時間 新版運動 固定鐘點 沿用教學項目預設 個別計酬 同名教練 顧客標頭 加入為老師 加入為教練",
   "path": "教練／教師管理 → 新增／編輯 → 基本資料／授課設定（音樂：授課與拆帳）／授課時間與課表／工作權限與 LINE",
   "steps": [
     "到教練／教師管理新增授課身分，在「基本資料」填必要欄位；生日與緊急聯絡等選填內容收在更多資料，不要用後台人員帳號代替授課身分。",
@@ -397,7 +397,7 @@ export const courseOperationGuides: OperationGuide[] = [
   "verification": "source-reviewed"
 },
   {
-    id: "C115", category: "analysis", title: "課程分析的上課、收款與回流數字怎麼看？",
+    id: "C115", "publicHelp": false, category: "analysis", title: "課程分析的上課、收款與回流數字怎麼看？",
     summary: "先選期間與分析對象，再分開看來客人次、去重人數、成交、收款與近六個月營收結構。", answer: "來客人次按完成出席堂次累加；方案與體驗收退款按入帳時間，營業額、收支結餘與出席不能直接當成同一數字。",
     keywords: "營運分析 報表 匯出 CSV 來客人次 不重複人數 所屬店長 教練 回流率 上月顧客回流 已回訪 尚未回訪 已有預約 搜尋姓名電話 收款 營業額 營收結構 收支結餘 近六個月 近一年", path: "分析 → 營運分析",
     steps: ["選今日、本月或自訂日期，確認頁首台灣時間範圍，再選店家、所屬店長或教練。", "在顧客回流區先讀基準月份、回訪期間與截至狀態；展開「已回訪／尚未回訪」可搜尋姓名或電話，尚未回訪者另標示是否已有預約。", "分開查看來客人次、體驗、新卡、續卡、收款、利潤與授課費；在店家視角查看固定近六個月的營業額與收支結餘，具權限者再匯出 CSV。"],
@@ -407,7 +407,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "report.read", feature: "basic_reports", sources: ["src/app/(dashboard)/dashboard/courses/analytics-page.tsx", "src/server/queries/course-analytics.ts"], kind: "explanation", modules: ["course"], verification: "source-reviewed",
   },
   {
-  "id": "C116",
+  "id": "C116", "publicHelp": false,
   "category": "money",
   "title": "課程體驗的收款、出席與作廢為什麼要分開？",
   "summary": "先登記體驗收款，再依實際上課狀況點名；兩個動作互不代替。",
@@ -442,7 +442,7 @@ export const courseOperationGuides: OperationGuide[] = [
   "verification": "source-reviewed"
 },
   {
-    id: "C117", category: "customers", title: "會員登入後看不到本店課程或方案，先查什麼？",
+    id: "C117", "publicHelp": false, category: "customers", title: "會員登入後看不到本店課程或方案，先查什麼？",
     summary: "先確認從正確課程店入口登入，再分開核對中央會員、本店顧客連結與通知 LINE。", answer: "中央會員可協助首次確認本人，但課程會員資料仍按店別連結；同名、同電話或其他店已連結不會自動取得本店資料。",
     keywords: "會員登入 看不到課程 看不到方案 中央會員 首次確認 帳號尚未連結 本店顧客 本店會員連結 LINE 店別 身分衝突 本店會員與LINE 確認碼 已核對本人 確認綁定 已連結 確認通知連結 同科目 核對權益", path: "顧客管理 → 顧客詳情 → 本店帳號與 LINE 連結",
     steps: ["在後台確認目前店家，搜尋既有學員並核對中央會員、本店帳號／LINE 連結。", "查持有方案的狀態、適用課程、效期與授權；不要因登入後看不到就新增重複顧客或方案。", "遇帳號尚未連結或身分衝突，保留提示並依本人確認流程核對，不以姓名電話或其他店連結猜測覆蓋。"],
@@ -458,7 +458,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "customer.read", feature: null, sources: ["src/app/(customer)/book/course-portal.tsx", "src/server/services/course-access.ts", "src/server/services/course-line-onboarding.ts", "src/components/admin/store-member-connection-panel.tsx", "src/server/services/store-member-connection.ts"], kind: "troubleshooting", modules: ["course"], verification: "source-reviewed",
   },
   {
-    id: "C118", category: "plans", title: "共卡成員要怎麼新增或移除？",
+    id: "C118", "publicHelp": false, category: "plans", title: "共卡成員要怎麼新增或移除？",
     summary: "先打開顧客持有方案，再搜尋並儲存同店授權成員。", answer: "共卡成員共享同一張卡的可用額度；固定期課不開放共卡。",
     keywords: "共卡 授權成員 新增成員 移除成員 搜尋顧客 占用 固定期課 功能未開通 隱藏 鎖定", path: "顧客管理 → 顧客詳情 → 持有方案 → 方案與共卡",
     steps: ["打開顧客的持有方案，選正確卡片並等待詳細資料載入完成。", "在共卡授權成員輸入姓名或電話；明確點選正確候選再勾選，搜尋框按 Enter 不會自動選第一位。", "儲存後重新開啟，核對成員、剩餘、已預約占用與可用額度。"],
@@ -468,7 +468,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "wallet.create", additionalPermissions: ["wallet.read", "customer.read"], feature: null, sources: ["src/app/(dashboard)/dashboard/courses/member-workspace.tsx", "src/components/admin/course-customer-picker.tsx", "src/server/actions/course-members.ts"], kind: "howto", modules: ["course"], verification: "source-reviewed",
   },
   {
-    id: "C119", category: "plans", title: "固定期課方案怎麼建立與指派？",
+    id: "C119", "publicHelp": false, category: "plans", title: "固定期課方案怎麼建立與指派？",
     summary: "使用堂數方案，連結與販售堂數相同的未開始課次。", answer: "固定期課結帳時一次預約全期；未到仍扣堂，不能改用其他課次或共卡。",
     keywords: "固定期課 期課 整期預約 指定課次 堂數 未到扣堂 補課券", path: "方案管理 → 新增／編輯方案 → 期課：連結指定課次",
     steps: ["建立堂數方案，設定販售堂數與適用課程。", "展開期課設定，選擇相同堂數、尚未開始且互不重疊的課次後儲存。", "指派並結帳時核對固定期課堂數；完成後確認整期課次都已預約。"],
@@ -478,7 +478,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "plans.edit", additionalPermissions: ["booking.read"], feature: null, sources: ["src/app/(dashboard)/dashboard/courses/member-workspace.tsx", "src/server/services/course-term.ts", "src/server/services/course-assignment-checkout.ts", "src/server/services/course-booking.ts"], kind: "howto", modules: ["course"], verification: "source-reviewed",
   },
   {
-  "id": "C120",
+  "id": "C120", "publicHelp": true,
   "category": "care",
   "title": "每個課程方案的低額度與到期提醒怎麼設定？",
   "summary": "在提醒管理按「管理方案」開啟大型視窗，以全店預設加個別例外設定剩餘額度與到期提醒，再一次儲存。",
@@ -514,7 +514,7 @@ export const courseOperationGuides: OperationGuide[] = [
   "verification": "source-reviewed"
 },
   {
-    id: "C121", category: "care", title: "首頁顯示「未指派方案」，要怎麼處理？",
+    id: "C121", "publicHelp": true, category: "care", title: "首頁顯示「未指派方案」，要怎麼處理？",
     summary: "打開站內待辦名單，核對顧客後再進顧客頁購買方案。", answer: "這是尚無本店課程方案紀錄的站內待辦，不會自動傳 LINE，也不代表顧客欠款。",
     keywords: "未指派方案 顧客方案待辦 沒有方案 站內提醒 不發LINE", path: "首頁 → 顧客方案待辦；設定 → 通知與顧客經營 → 未指派方案提醒",
     steps: ["打開未指派方案名單，核對姓名、電話末四碼、建檔日與所屬店長。", "進入顧客詳情查既有卡片、待核帳與歷史，避免重複購買。", "確定需要購買時點「購買方案」，依實際收款「確認結帳」；返回名單重新整理。"],
@@ -524,7 +524,7 @@ export const courseOperationGuides: OperationGuide[] = [
     permission: "customer.read", additionalPermissions: ["wallet.read"], feature: null, sources: ["src/app/(dashboard)/dashboard/courses/unassigned-plans/page.tsx", "src/server/queries/course-unassigned-plans.ts", "src/app/(dashboard)/dashboard/courses/settings-workspace.tsx"], kind: "howto", modules: ["course"], verification: "source-reviewed",
   },
   {
-    "id": "C122",
+    "id": "C122", "publicHelp": false,
     "category": "money",
     "title": "教練每堂授課費如何登錄已付或更正？",
     "summary": "在收入總覽依期間展開授課費，核對已結束課次後登錄。",
@@ -561,7 +561,7 @@ export const courseOperationGuides: OperationGuide[] = [
     "verification": "source-reviewed"
   },
   {
-  "id": "C123",
+  "id": "C123", "publicHelp": true,
   "category": "settings",
   "title": "課程店的設定入口怎麼找？未儲存草稿會消失嗎？",
   "summary": "設定分為五區；六步引導依模組顯示實際進度，新版運動先建教練、再設教學項目資格與收費，細項沿用既有側邊／滿版面板。",
@@ -636,7 +636,7 @@ export const courseOperationGuides: OperationGuide[] = [
   "verification": "source-reviewed"
 },
   {
-    id: "C124", category: "booking", title: "怎麼從課表替既有學員或新體驗客預約？",
+    id: "C124", "publicHelp": true, category: "booking", title: "怎麼從課表替既有學員或新體驗客預約？",
     summary: "打開課次後選學員預約；找不到既有顧客時再切換建立新體驗客。", answer: "既有學員需選有效方案；新顧客可在名單直接建檔並建立未收款體驗預約。",
     keywords: "學員預約 新增體驗客 建立新顧客 有效方案 最快到期 直接預約 名單 滿班 強制加入 確認超額 過堂補登 已開始 已結束", path: "課表排程 → 打開課次 → ＋學員預約／＋體驗客",
     steps: ["打開正確日期與課次，選「＋學員預約」後搜尋姓名、電話或 LINE。", "選到既有學員後核對系統列出的可用方案；多張適用卡會優先帶入最快到期者，仍可手動更換。", "找不到顧客時切換建立新體驗客，填姓名、電話與體驗金額後確認；再回名單核對。"],

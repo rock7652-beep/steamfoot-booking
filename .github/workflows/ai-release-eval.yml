@@ -39,6 +39,10 @@ on:
         required: false
         type: string
         default: '1'
+      guides_only:
+        description: Run only the brand operation guide sample and skip store evaluation
+        type: boolean
+        default: false
       store_full_only:
         description: Run only the full-slot reschedule case and skip brand evaluation
         type: boolean
@@ -85,6 +89,7 @@ jobs:
         env:
           OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
           AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
+          AI_GUIDES_ONLY: ${{ inputs.guides_only }}
           AI_QUALITY_RELEASE_MAX_CALLS: ${{ inputs.max_calls }}
           BRAND_AI_MODEL: ${{ inputs.model }}
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
@@ -112,7 +117,7 @@ jobs:
   # LINE or key. Call and cost caps are checked before every model request; conversations are sealed to the
   # reviewer key and the public log has counts only.
   store-ai-real-model:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1'
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.guides_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: steamfoot-ai-quality

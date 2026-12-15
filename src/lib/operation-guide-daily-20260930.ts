@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at 693c8446. No logged-in operation acceptance is implied. */
 export const dailyOperationGuides20260930: OperationGuide[] = [
   {
-    id: "B11", category: "hours", title: "同一組服務時段，怎麼套用到多個指定日期？",
+    id: "B11", "publicHelp": true, category: "hours", title: "同一組服務時段，怎麼套用到多個指定日期？",
     summary: "先完成來源日設定，再跨月複選 1～62 個未來日期；選取日期會更新為本次設定。",
     answer: "指定日期只建立各日特殊設定，不會改每週固定規則；儲存後可從完成提示立即復原本批操作。",
     path: "設定 → 營業與預約 → 選來源日期 → 套用其他日期 → 套用到指定日期",
@@ -16,7 +16,7 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/settings/hours/schedule-manager.tsx", "src/server/actions/business-hours.ts"],
   },
   {
-    id: "I11", category: "settings", title: "總部怎麼查看一筆資料是誰、何時做了什麼操作？",
+    id: "I11", "publicHelp": false, category: "settings", title: "總部怎麼查看一筆資料是誰、何時做了什麼操作？",
     summary: "HQ 管理員返回總部後，從「操作與登入紀錄」追查單筆資料；切店僅依本店獨立授權查看有限業務紀錄，見 I20。",
     answer: "本題完整稽核與登入互查限 HQ ADMIN 且需 audit.read，只供追查；它們不提供還原，也不代表交易、付款或通知已完成。",
     path: "返回 HQ 總部 → 操作與登入紀錄 → 操作紀錄 → 篩選目標紀錄",
@@ -29,7 +29,7 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
     sources: ["src/server/services/add-on-audit-reader.ts", "src/app/(dashboard)/dashboard/operation-audits/operation-audit-row.tsx", "src/components/operation-history-button.tsx", "src/components/operation-audit-access.tsx", "src/components/audit-changes.tsx", "src/lib/permissions.ts", "src/lib/audit-presentation.ts", "src/server/actions/operation-audit.ts", "src/server/services/operation-audit.ts", "src/app/(dashboard)/dashboard/operation-audits/page.tsx", "src/app/(dashboard)/dashboard/bookings/booking-detail-drawer.tsx", "src/app/(dashboard)/dashboard/courses/roster.tsx", "src/app/(dashboard)/dashboard/cashbook/page.tsx"],
   },
   {
-    id: "C153", category: "plans", title: "音樂課程名稱與收費方案為什麼分開？怎麼建立？",
+    id: "C153", "publicHelp": false, category: "plans", title: "音樂課程名稱與收費方案為什麼分開？怎麼建立？",
     summary: "課程管理只維護科目名稱、分類及上下架；收費方案另設定課型、每堂學費、每期堂數、效期與拆帳。",
     answer: "同一個課程可有多種收費方案；改方案不會改名課程，也不會回寫既有購買或排課。",
     path: "課程管理 → 新增課程／收費方案",
@@ -53,7 +53,7 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
 ],
   },
   {
-  "id": "C154",
+  "id": "C154", "publicHelp": false,
   "category": "money",
   "title": "音樂方案多期、贈課或中途插班，繳費時怎麼核對？",
   "summary": "方案只保存單期規則；購買時再選期數、贈課、折扣或插班，系統即時計算期別、總堂數、價格與效期。",
@@ -94,7 +94,7 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
   ]
 },
   {
-    id: "C155", category: "settings", title: "音樂課程、方案、教室與老師的顯示順序怎麼調整？",
+    id: "C155", "publicHelp": true, category: "settings", title: "音樂課程、方案、教室與老師的顯示順序怎麼調整？",
     summary: "清除搜尋與篩選後，可拖曳排序；手機也可點排序把手選上移／下移，成功後會保存門市共用順序。",
     answer: "上架與下架項目各自排序；課程、方案、教室與老師的順序會套用到對應管理及選擇清單。",
     path: "課程管理／方案管理／教室管理／教師管理 → 排序把手",
@@ -107,7 +107,7 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
     sources: ["src/components/admin/course-display-order.tsx", "src/server/actions/course-display-order.ts", "src/app/(dashboard)/dashboard/courses/music-subject-catalog.tsx", "src/app/(dashboard)/dashboard/courses/staff-workspace.tsx"],
   },
   {
-    id: "C156", category: "staff", title: "同一人既是店長又是老師，兩個身分怎麼建立與連結？",
+    id: "C156", "publicHelp": false, category: "staff", title: "同一人既是店長又是老師，兩個身分怎麼建立與連結？",
     summary: "在人員管理建立店長後台帳號，在教師／教練管理另建授課身分；確認為本店同一人後再選擇連結。",
     answer: "連結只標示兩筆身分屬於同一人，不會合併登入、權限、授課資格、薪資或歷史。",
     path: "人員管理／教師管理 → 編輯 → 基本資料 → 連結同一人（選填）",
@@ -120,7 +120,7 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/staff-page.tsx", "src/app/(dashboard)/dashboard/courses/staff-workspace.tsx", "src/server/actions/course-staff.ts"],
   },
   {
-  "id": "C157",
+  "id": "C157", "publicHelp": false,
   "category": "money",
   "title": "音樂老師拆帳與可查看的教師範圍怎麼設定？",
   "summary": "拆帳可依老師預設、科目與個別方案逐層覆蓋；後台人員另設定全店或指定教師的財務範圍及讀寫權限。",

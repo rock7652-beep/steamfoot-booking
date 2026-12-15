@@ -2,7 +2,7 @@ import type { OperationGuide } from "./operation-guide-types";
 
 export const dailyOperationGuides20261202: OperationGuide[] = [
   {
-    "id": "REQ01",
+    "id": "REQ01", "publicHelp": false,
     "category": "care",
     "title": "AI 轉達的顧客需求在哪裡處理與結案？",
     "summary": "在數位店長追蹤需求；可靠紀錄已完整滿足的項目自動結案，其餘由人員處理，已讀不等於完成。",

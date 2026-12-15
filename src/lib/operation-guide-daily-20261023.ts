@@ -2,7 +2,7 @@ import type { OperationGuide } from "./operation-guide-types";
 
 export const dailyOperationGuides20261023: OperationGuide[] = [
   {
-    id: "F13",
+    id: "F13", "publicHelp": true,
     category: "care",
     title: "LINE 訊息額度快用完時，如何設定 Email 通知？",
     summary: "LINE 額度達 80%、95% 或用完時，系統會通知本店所有啟用中老闆的登入 Email，並寄送每日失敗摘要。",

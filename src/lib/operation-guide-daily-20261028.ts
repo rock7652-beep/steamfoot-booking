@@ -1,7 +1,7 @@
 import type { OperationGuide } from './operation-guide-types';
 
 export const dailyOperationGuides20261028: OperationGuide[] = [{
-  "id": "FIN01",
+  "id": "FIN01", "publicHelp": false,
   "category": "money",
   "title": "營收、現金帳、月結與匯出現在在哪裡？",
   "summary": "各模組統一由營運五個分頁進入，權限與計算規則仍分開；舊工具網址會轉到對應分頁。",

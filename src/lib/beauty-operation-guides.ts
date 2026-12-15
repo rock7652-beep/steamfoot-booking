@@ -20,7 +20,7 @@ const source = [
 ];
 export const beautyOperationGuides: OperationGuide[] = [
   {
-  "id": "BEAUTY01",
+  "id": "BEAUTY01", "publicHelp": true,
   "category": "start",
   "title": "美業店開店前要設定什麼？",
   "summary": "依位置、服務、技師、收費與規則設定，不會自動建立5次或10次方案。",
@@ -82,7 +82,7 @@ export const beautyOperationGuides: OperationGuide[] = [
   ]
 },
   {
-    id: "BEAUTY02",
+    id: "BEAUTY02", "publicHelp": true,
     category: "booking",
     title: "同行多人可以預約不同服務嗎？",
     summary: "逐位安排服務、方案、位置與技師；親友資料可到店後補，整組一起成立。",
@@ -120,7 +120,7 @@ export const beautyOperationGuides: OperationGuide[] = [
     sources: source,
   },
   {
-    id: "BEAUTY03",
+    id: "BEAUTY03", "publicHelp": false,
     category: "plans",
     title: "家人共用方案怎麼設定？",
     summary: "方案先允許共用，再為購入方案選擇具名成員。",
@@ -149,7 +149,7 @@ export const beautyOperationGuides: OperationGuide[] = [
     sources: source,
   },
   {
-    id: "BEAUTY04",
+    id: "BEAUTY04", "publicHelp": false,
     category: "money",
     title: "技師拆帳明細與更正怎麼處理？",
     summary: "依實際服務技師歸帳，按月查看合計與明細；付款由店家自行處理。",

@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at 38d745a1. No logged-in operation acceptance is implied. */
 export const dailyOperationGuides20260929: OperationGuide[] = [
   {
-    id: "A12", category: "money", title: "蒸足方案扣堂要改成單次，同行多人金額怎麼算？",
+    id: "A12", "publicHelp": false, category: "money", title: "蒸足方案扣堂要改成單次，同行多人金額怎麼算？",
     summary: "未完成、未扣堂且未收款的方案預約可改為單次；系統先釋放原保留堂數，再依最新預約人數建立整筆單次原價。",
     answer: "單次原價是每人 NT$799 × 預約人數；轉換本身不收款，仍要在原預約完成單次收款。",
     path: "預約管理 → 預約明細 → 其他操作 → 改為單次",
@@ -16,7 +16,7 @@ export const dailyOperationGuides20260929: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/bookings/booking-detail-drawer.tsx", "src/app/(dashboard)/dashboard/bookings/adjust-checkout-modal.tsx", "src/app/(dashboard)/dashboard/bookings/collect-single-modal.tsx", "src/server/actions/booking-checkout.ts", "src/server/actions/single-booking.ts"],
   },
   {
-    id: "C150", category: "booking", title: "音樂課名單的本期進度、付款與下期紀錄怎麼看？",
+    id: "C150", "publicHelp": false, category: "booking", title: "音樂課名單的本期進度、付款與下期紀錄怎麼看？",
     summary: "名單會把本期堂次、請假／曠課、付款與下期續報分開顯示，避免把已繳費當成已排課。",
     answer: "「下期已繳」只代表已有下一筆購買；下方顯示「尚未排課」時，仍需另外安排下期課次。",
     path: "音樂課表 → 開啟課次 → 學員名單 → 查看日期",
@@ -34,7 +34,7 @@ export const dailyOperationGuides20260929: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/queries/course-members.ts"],
   },
   {
-    id: "C151", category: "booking", title: "音樂個別課請假後，怎麼安排、取消或重排補課？",
+    id: "C151", "publicHelp": true, category: "booking", title: "音樂個別課請假後，怎麼安排、取消或重排補課？",
     summary: "先在原課次記錄請假；之後從同課程的新課次選學員與原請假紀錄，沿用原方案安排補課。",
     answer: "補課必須連到尚未使用的原請假，且使用同課程、同一張原堂數方案；不是補課券。",
     path: "音樂課表 → 原課次記錄請假；新課次 → 加入學員 → 待補課",
@@ -47,7 +47,7 @@ export const dailyOperationGuides20260929: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/actions/course-members.ts", "src/server/services/course-booking.ts", "supabase/migrations/20260928101128_course_student_makeup_link.sql"],
   },
   {
-    id: "C152", category: "money", title: "音樂學員要續報，怎麼從課表名單完成繳費？",
+    id: "C152", "publicHelp": false, category: "money", title: "音樂學員要續報，怎麼從課表名單完成繳費？",
     summary: "從學員列的其他操作開啟繳費，只列適用本課程的已上架堂數方案；完成後留在原名單。",
     answer: "續報會新增一筆購買與付款紀錄，不會覆蓋本期；下期尚未排課時仍要另外排課。",
     path: "音樂課表 → 課程名單 → 學員 → 其他操作 → 購課／續購",

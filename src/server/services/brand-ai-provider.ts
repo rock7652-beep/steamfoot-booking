@@ -7,7 +7,7 @@ import {
   type BrandAiDiagnostics,
 } from "./brand-ai-diagnostics";
 import { brandAiSafeFallback } from "./brand-ai-safe-fallback";
-import { brandKnowledge, type BrandKnowledge } from "./brand-ai-knowledge";
+import { brandKnowledge, brandTurnKnowledge, type BrandKnowledge } from "./brand-ai-knowledge";
 import {
   emptyBrandProfile,
   type BrandProfile,
@@ -253,9 +253,12 @@ export async function selectBrandAiAnswer(
     });
   };
   const knowledgeQuery = question + JSON.stringify(profile);
-  const knowledge = dialogue ? domain.knowledge(knowledgeQuery) : null;
+  const readKnowledge = () => domain === BRAND_DIALOGUE_DOMAIN
+    ? brandTurnKnowledge(question, profile)
+    : domain.knowledge(knowledgeQuery);
+  const knowledge = dialogue ? readKnowledge() : null;
   const knowledgeChanged = () => knowledge !== null &&
-    domain.knowledge(knowledgeQuery).version !== knowledge.version;
+    readKnowledge().version !== knowledge.version;
   const knowledgeBytes = knowledge ? Buffer.byteLength(JSON.stringify(knowledge.sources), "utf8") : 0;
   diagnostics.availableSourceIds = knowledge
     ? knowledge.sources.map((s) => s.id)

@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at b0afa71d. No logged-in operation acceptance is implied. */
 export const dailyOperationGuides20260926: OperationGuide[] = [
   {
-    id: "C142", category: "money", title: "確認收入後，如何手動通知人員到 LINE 查看？",
+    id: "C142", "publicHelp": false, category: "money", title: "確認收入後，如何手動通知人員到 LINE 查看？",
     summary: "先開放本人查詢、確認目前月結版本，再核對名單及訊息預覽後手動發送。",
     answer: "確認月結不會自動通知；由店長展開「通知人員」另外處理。",
     path: "營運 → 月結管理 → 每月收入結算 → 通知人員", keywords: "LINE 月結通知 通知人員 更新名單 訊息預覽 可重試 未完成綁定 需核對 已通知 無上限 提醒則數",
@@ -15,7 +15,7 @@ export const dailyOperationGuides20260926: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/service-fee-calculator/course-monthly-notifications.tsx", "src/server/actions/course-monthly-notification.ts", "src/server/services/course-monthly-notification.ts", "src/lib/course-monthly-notification.ts", "src/lib/reminder-send-limit.ts", "src/lib/feature-flags.ts"],
   },
   {
-    id: "E13", category: "money", title: "蒸足月結的服務收入與空間租金，為什麼分開顯示？",
+    id: "E13", "publicHelp": false, category: "money", title: "蒸足月結的服務收入與空間租金，為什麼分開顯示？",
     summary: "服務收入按已完成服務核對，租金按完整租期顯示，不互相扣抵。",
     answer: "從營運的月結管理入口選月份，分開核對每位人員的服務收入與租金約定。",
     path: "營運 → 月結管理 → 選月份", keywords: "蒸足 月結管理 服務收入 空間租金 租期 本期 不扣抵 舊版月結 獎勵 調整 重新開啟",
@@ -36,7 +36,7 @@ export const dailyOperationGuides20260926: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/revenue/page.tsx", "src/app/(dashboard)/dashboard/service-fee-calculator/steamfoot-monthly.tsx", "src/server/queries/steamfoot-monthly.ts", "src/server/queries/staff-settlement.ts", "src/lib/steamfoot-rent.ts"],
   },
   {
-    id: "E14", category: "staff", title: "空間租金如何設定、調整或停止收取？",
+    id: "E14", "publicHelp": false, category: "staff", title: "空間租金如何設定、調整或停止收取？",
     summary: "在人員管理設定租期及每月金額；已開始的租期保留，新約定從下一個完整租期生效。",
     answer: "租金設定只保存約定，不會自動收款、記一筆支出或從服務收入扣除。",
     path: "人員管理 → 人員 → 空間租金設定", keywords: "空間租金 租期 每期月數 每月租金 停止收租 下一個完整租期 1 3 6 12 個月",

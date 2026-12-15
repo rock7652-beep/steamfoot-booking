@@ -1,7 +1,7 @@
 import type {OperationGuide} from "./operation-guide-types";
 export const dailyOperationGuides20261203:OperationGuide[]= [
   {
-    "id": "HIST01",
+    "id": "HIST01", "publicHelp": false,
     "title": "費率登錯與調薪如何分開處理？",
     "category": "money",
     "modules": [
@@ -34,7 +34,7 @@ export const dailyOperationGuides20261203:OperationGuide[]= [
     "verification": "source-reviewed"
   },
   {
-    "id": "MEM01",
+    "id": "MEM01", "publicHelp": false,
     "title": "如何查看或刪除 AI 記住的顧客偏好？",
     "category": "customers",
     "modules": [
@@ -68,7 +68,7 @@ export const dailyOperationGuides20261203:OperationGuide[]= [
     "verification": "source-reviewed"
   },
   {
-    "id": "RPT01",
+    "id": "RPT01", "publicHelp": false,
     "title": "AI 每晚22:00回報給誰？完整版與精簡版如何區分？",
     "category": "care",
     "modules": [
@@ -133,7 +133,7 @@ export const dailyOperationGuides20261203:OperationGuide[]= [
     "verification": "source-reviewed"
   },
   {
-    "id": "BEAUTY14",
+    "id": "BEAUTY14", "publicHelp": true,
     "title": "美業方案的剩餘與到期提醒如何批次設定？",
     "category": "care",
     "modules": [
