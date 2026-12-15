@@ -73,6 +73,14 @@ async function seed() {
     { groupId: "group-1", storeId: STORE, position: 1, source: "RESERVATION", customerId: "active-recent", service: "PACKAGE_SESSION", status: "COMPLETED" },
     { groupId: "group-1", storeId: STORE, position: 2, source: "RESERVATION", customerId: "companion-recent", service: "PACKAGE_SESSION", status: "COMPLETED" },
   ] });
+  // 已以同行身分連結在別人之後的群組預約（尚未到店）：等同已有預約，不送。
+  await customer(STORE, "companion-upcoming");
+  await prisma.booking.create({ data: { id: "group-next", customerId: "active-recent", storeId: STORE, bookingDate: day(5), slotTime: "14:00", bookingType: "PACKAGE_SESSION", bookingStatus: "CONFIRMED", people: 2 } });
+  await prisma.bookingParticipantGroup.create({ data: { id: "group-2", bookingId: "group-next", storeId: STORE, originalPeople: 2 } });
+  await prisma.bookingParticipant.createMany({ data: [
+    { groupId: "group-2", storeId: STORE, position: 1, source: "RESERVATION", customerId: "active-recent", service: "PACKAGE_SESSION", status: "PENDING" },
+    { groupId: "group-2", storeId: STORE, position: 2, source: "RESERVATION", customerId: "companion-upcoming", service: "PACKAGE_SESSION", status: "PENDING" },
+  ] });
   // 2. 已有預約：不送。
   await customer(STORE, "active-booked");
   await prisma.booking.create({ data: { id: "active-booked-next", customerId: "active-booked", storeId: STORE, bookingDate: day(3), slotTime: "15:00", bookingType: "PACKAGE_SESSION", bookingStatus: "CONFIRMED" } });
@@ -145,6 +153,7 @@ it.skipIf(!enabled)("names why each protected customer was not sent, without wri
   const episodes = await service.currentCareAutomationEpisodes(STORE, ["inactive"]);
   const reason = async (id: string) => (await service.deliverCareAutomation(store, episodes.get(`inactive:${id}`)!, { clock: () => noon, dailyCap: 10, mode: "AUTO", compose: async () => "x" })).reason;
   expect(await reason("active-booked")).toBe("顧客已有預約");
+  expect(await reason("companion-upcoming")).toBe("顧客已有預約");
   expect(await reason("active-plan-reminded")).toBe("近 30 天已收到方案提醒");
   expect(await reason("sent-10d")).toBe("這次事件已處理過");
   expect(await reason("sent-40d")).toBe("這次事件已處理過");

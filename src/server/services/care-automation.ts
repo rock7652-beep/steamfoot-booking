@@ -1,6 +1,6 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
-import { Prisma, type Store } from "@prisma/client";
+import { Prisma, type BookingStatus, type Store } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { addTaiwanDuration, bookingDateToday, parseTaipeiDateTime, parseTaiwanDateToDbDate, dayRange, monthRange, toLocalDateStr, toLocalMonthStr } from "@/lib/date-utils";
 import { FEATURES } from "@/lib/feature-flags";
@@ -198,12 +198,12 @@ export async function readCareAutoQueue(storeId: string, rows: { customerId: str
     prisma.careAutomationLog.findMany({ where: { storeId, kind: "inactive", customerId: { in: related } }, select: { customerId: true, episodeKey: true } }),
     prisma.customer.findMany({ where: { storeId, id: { in: ids }, lineUserId: { not: null } }, select: { id: true } }),
     prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: related }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { has: "inactive" } }] }, select: { customerId: true } }),
-    prisma.booking.findMany({ where: { storeId, customerId: { in: ids }, bookingStatus: { in: ["PENDING", "CONFIRMED"] }, bookingDate: { gte: bookingDateToday() } }, select: { customerId: true } }),
+    upcomingBookedCustomerIds(storeId, ids),
   ]);
   const handled = new Set(logs.map(l => `${history.get(l.customerId) ?? l.customerId}:${l.episodeKey}`));
   const bound = new Set(customers.map(c => c.id));
   const stopped = new Set(stops.map(s => history.get(s.customerId) ?? s.customerId));
-  const booked = new Set(bookings.map(b => b.customerId));
+  const booked = bookings;
   for (const row of rows) {
     const visit = latestIndividualVisit(row.customerId, row.lastVisitAt.toISOString().slice(0, 10), companions, row.alertAfterDays);
     const key = visit ? careAutomationEpisodeKey("inactive", { lastVisitDate: visit }) : null;
@@ -275,6 +275,20 @@ export async function currentCareAutomationEpisodes(storeId: string, kinds: read
     }
   }
   return episodes;
+}
+
+/**
+ * 已有之後的預約：本人名下的預約，或以同行身分連結在別人的群組預約中（尚未到店、未取消）。
+ * 已排好回店的顧客不送回店關懷。
+ */
+export async function upcomingBookedCustomerIds(storeId: string, customerIds: string[]): Promise<Set<string>> {
+  if (!customerIds.length) return new Set();
+  const upcoming = { storeId, bookingStatus: { in: ["PENDING", "CONFIRMED"] as BookingStatus[] }, bookingDate: { gte: bookingDateToday() } };
+  const [own, companions] = await Promise.all([
+    prisma.booking.findMany({ where: { ...upcoming, customerId: { in: customerIds } }, select: { customerId: true } }),
+    prisma.bookingParticipant.findMany({ where: { storeId, customerId: { in: customerIds }, status: "PENDING", group: { booking: upcoming } }, select: { customerId: true } }),
+  ]);
+  return new Set([...own, ...companions].flatMap(r => r.customerId ? [r.customerId] : []));
 }
 
 /**
@@ -354,7 +368,7 @@ async function readFacts(store: StoreContext, target: CareAutomationTarget, requ
     prisma.customer.findFirst({ where: { id: target.customerId, storeId, mergedIntoCustomerId: null, NOT: { user: { is: { status: "SUSPENDED" } } } }, select: { name: true, lineUserId: true } }),
     prisma.trialCarePreference.findUnique({ where: { storeId_customerId: { storeId, customerId: target.customerId } } }),
     prisma.trialCarePreference.count({ where: { storeId, customerId: { in: history.filter(id => id !== target.customerId) }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { has: target.kind } }] } }),
-    prisma.booking.count({ where: { storeId, customerId: target.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] }, bookingDate: { gte: bookingDateToday() } } }),
+    upcomingBookedCustomerIds(storeId, [target.customerId]).then(ids => ids.size),
     prisma.customerFollowUp.findFirst({ where: { storeId, customerId: target.customerId, careReason: target.kind }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { nextFollowUpDate: true } }),
     prisma.careAutomationLog.findFirst({ where: { storeId, kind: target.kind, customerId: { in: history }, episodeKey: target.episodeKey }, select: { id: true } }),
     prisma.careAutomationLog.count({ where: { storeId, customerId: { in: history }, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } } }),
@@ -467,7 +481,7 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
     else late = careRecipientSkipReason(await probeStoreLineRecipient(storeId, state.lineUserId!));
     if (!late) {
       const fresh = await prisma.customer.findFirst({ where: { id: target.customerId, storeId, mergedIntoCustomerId: null }, select: { lineUserId: true } });
-      const booked = await prisma.booking.count({ where: { storeId, customerId: target.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] }, bookingDate: { gte: bookingDateToday() } } });
+      const booked = (await upcomingBookedCustomerIds(storeId, [target.customerId])).size;
       if (fresh?.lineUserId !== state.lineUserId || booked > 0) late = "發送前顧客狀態已變更";
       else if (await humanHandling(storeId, state.lineUserId!)) late = "真人客服處理中";
     }
