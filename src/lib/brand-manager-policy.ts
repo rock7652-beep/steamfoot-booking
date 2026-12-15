@@ -14,7 +14,7 @@ export function parseControl(raw: string) {
   return null;
 }
 
-export function resolveSelection(stores: {id:string; name:string}[], selected: string | null, target?: string | null) {
+export function resolveSelection<T extends {id:string; name:string}>(stores: T[], selected: string | null, target?: string | null) {
   if (target) {
     const matches = stores.filter(s => s.name === target);
     return matches.length === 1 ? matches[0] : null;
