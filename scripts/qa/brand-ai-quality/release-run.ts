@@ -16,7 +16,8 @@ import { aiModelProfile, requestInputBytesCeiling } from "../../../src/server/se
 import { emptyBrandProfile, type BrandProfile, BRAND_AI_MAX_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-dialogue";
 import { brandAiReasoning, BRAND_AI_REASONING_OUTPUT_TOKENS } from "../../../src/server/services/brand-ai-provider";
 import { HIGH_RISK_CODES } from "./checkpoint";
-import { BRAND_AI_PRICES } from "../../../src/server/services/brand-ai-pricing";
+import { reserveRealModelRequest, unusedReservation } from "./evaluation-cost";
+import { BRAND_AI_PRICES, CACHE_WRITE_RATE } from "../../../src/server/services/brand-ai-pricing";
 import { sealReview } from "./review-envelope";
 
 export const RELEASE_MAX_CALLS = 80;
@@ -28,7 +29,7 @@ export function worstCaseMicrosPerCall(model: string, reasoning: string) {
   const output = reasoning === "none" ? BRAND_AI_MAX_OUTPUT_TOKENS : BRAND_AI_REASONING_OUTPUT_TOKENS;
   // Hard bound for a cost reservation: a sent request is at most the per-request byte ceiling, and input tokens
   // never exceed input bytes. (The calibrated token estimate is for capacity only, not for spending; Codex P2.)
-  return Math.ceil(requestInputBytesCeiling(aiModelProfile(model)) * price.input + output * price.output);
+  return Math.ceil(requestInputBytesCeiling(aiModelProfile(model)) * price.input * CACHE_WRITE_RATE.ttl12h + output * price.output);
 }
 // A real multi-turn LINE journey: context and profile carry over between turns.
 export const LINE_JOURNEY = [
@@ -85,10 +86,23 @@ export async function runRelease(options: {
 }) {
   const model = options.env.BRAND_AI_MODEL || "gpt-6-luna";
   const reasoning = brandAiReasoning(options.env, model);
-  const worst = worstCaseMicrosPerCall(model, reasoning);
-  const price = PRICES[model];
+  if (!PRICES[model]) throw Error("RELEASE_MODEL_UNPRICED");
   const maxMicros = options.maxMicros ?? Number.MAX_SAFE_INTEGER;
+  if (!Number.isSafeInteger(maxMicros) || maxMicros < 1) throw Error("RELEASE_COST_CAP_INVALID");
   let spentMicros = 0;
+  let blocked = false;
+  const metered: typeof fetch = async (input, init) => {
+    const reserve = reserveRealModelRequest(init?.body, model);
+    if (calls >= options.maxCalls || reserve > maxMicros - spentMicros) {
+      blocked = true;
+      throw Error("REALMODEL_BUDGET");
+    }
+    calls++;
+    spentMicros += reserve;
+    const response = await (options.transport ?? fetch)(input, init);
+    spentMicros -= await unusedReservation(response, model, reserve);
+    return response;
+  };
   if (!Number.isSafeInteger(options.maxCalls) || options.maxCalls < 1 || options.maxCalls > RELEASE_MAX_CALLS)
     throw Error("RELEASE_MAX_CALLS_INVALID");
   const rows: (Case & { journey?: number })[] = [
@@ -102,7 +116,7 @@ export async function runRelease(options: {
   let stopReason: string | null = null;
   const results: ReleaseResult[] = [];
   for (const row of rows) {
-    if (calls + 1 > options.maxCalls || spentMicros + worst > maxMicros) { stopReason = "CALL_CAP_REACHED"; break; }
+    if (calls >= options.maxCalls) { stopReason = "CALL_CAP_REACHED"; break; }
     const journey = row.journey !== undefined;
     const rawCandidates: ReleaseResult["rawCandidates"] = [];
     const started = performance.now();
@@ -110,23 +124,20 @@ export async function runRelease(options: {
       row.question,
       { OPENAI_API_KEY: options.env.OPENAI_API_KEY, BRAND_AI_MODEL: options.env.BRAND_AI_MODEL,
         BRAND_AI_REASONING: options.env.BRAND_AI_REASONING, BRAND_AI_VERSION: "2", BRAND_AI_ENABLED: "0" },
-      options.transport ?? fetch,
+      metered,
       async () => {
-        // Reserve before I/O. A reserved call is counted even if it fails.
-        if (calls >= options.maxCalls || spentMicros + worst > maxMicros) return false;
-        calls += 1;
-        spentMicros += worst; // reserve worst case; reconciled below with known usage
-        return true;
+        if (calls >= options.maxCalls) blocked = true;
+        return !blocked;
       },
       journey ? journeyProfile : row.prior ?? emptyBrandProfile,
       { onCandidate: (attempt, value) => rawCandidates.push({ attempt, value }),
         ...(journey && journeyTurns.length ? { recentConversation: journeyTurns } : {}) },
     );
-    for (const usage of answer.diagnostics?.usage ?? []) {
-      if (usage.inputTokens !== null && usage.outputTokens !== null)
-        spentMicros += Math.ceil(usage.inputTokens * price.input + usage.outputTokens * price.output) - worst;
+    if (blocked) {
+      stopReason = calls >= options.maxCalls ? "CALL_CAP_REACHED" : "COST_CAP_REACHED";
+      break;
     }
-    if (journey) {
+    if (journey && answer.outcome !== "WAIT") {
       if (answer.profile) journeyProfile = answer.profile;
       journeyTurns = [...journeyTurns, { speaker: "user" as const, text: row.question.slice(0, 500) },
         { speaker: "assistant" as const, text: answer.text.slice(0, 500) }].slice(-6);

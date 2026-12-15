@@ -69,20 +69,24 @@ export function multiStoreEstimateRows(): MultiStoreEstimate[] {
   }
   return rows;
 }
+export function installmentTotal(monthly: number) {
+  return monthly * 12;
+}
+
 export function multiStoreEstimates(): string {
   const plans = Object.fromEntries(PUBLIC_PRICING_PLANS.map((p) => [p.id, p]));
   const lines = [
-    "以下為月繳每期試算：系統月費以「每間店」計，不按人數計；均按 12 期收取、最低承諾 12 個月；未含加購、LINE 訊息費等外部費用。",
+    "月費按店，不按人數計；各店獨立管理無總部，展店版可集中查看。最低承諾 12 個月，未含加購與 LINE 等外部費用。引用合計時用「每月 NT$金額，12 期合計 NT$金額」。",
   ];
   for (const row of multiStoreEstimateRows()) {
     const plan = plans[row.plan], branches = row.stores - 1;
     const connection = row.connection === 0 ? "首間分店免串接費" : "分店串接費 " + ntd(row.connection);
     lines.push(
       row.stores + " 間店｜各店獨立訂閱" + plan.name + "：每期 " + ntd(row.independent) +
-      "（" + row.stores + " × " + ntd(plan.monthly) + "），各店分開管理、無總部集中查看。" +
+      "（" + row.stores + " × " + ntd(plan.monthly) + "），12期合計 " + ntd(installmentTotal(row.independent)) + "。" +
       "改用展店版（總部 1 間＋分店 " + branches + " 間選" + plan.name + "）：每期 " + ntd(row.alliance) +
       "（展店版 " + ntd(plans.ALLIANCE.monthly) + "＋" + connection + "＋分店" + plan.name +
-      " " + branches + " × " + ntd(plan.monthly) + "），總部可集中查看多店營運。",
+      " " + branches + " × " + ntd(plan.monthly) + "），12期合計 " + ntd(installmentTotal(row.alliance)) + "。",
     );
   }
   return lines.join("\n");

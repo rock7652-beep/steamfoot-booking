@@ -14,7 +14,7 @@ const needIds = [
     group.features.map((feature) => feature.id),
   ),
 ] as [string, ...string[]];
-import { multiStoreEstimateRows, type BrandKnowledge } from "./brand-ai-knowledge";
+import { installmentTotal, multiStoreEstimateRows, type BrandKnowledge } from "./brand-ai-knowledge";
 export const brandProfileSchema = z
   .object({
     industry: z.enum(["slots", "beauty", "fitness", "music"]).nullable(),
@@ -198,8 +198,13 @@ export function parseBrandDialogue(
         /(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)\s*([\d,]+(?:\.\d+)?)|([\d,]+(?:\.\d+)?)\s*(?:元|塊)/giu,
       ),
     ].map((m) => (m[1] ?? m[2]).replaceAll(",", ""));
+  // Keep derived totals out of the general price allowlist. A total must be
+  // adjacent to its verified monthly amount, which is still checked below.
+  const estimateSource = cited.find((source) => source.id === "multi-store-estimates");
+  const monthlyOnly = (source: BrandKnowledge) => source !== estimateSource ? source.text :
+    source.text.replace(/，12期合計 NT\$[0-9,]+/gu, "");
   const approvedAmounts = new Set(amounts(
-    cited.filter((source) => source.id !== "branches").map((source) => source.text).join("\n"),
+    cited.filter((source) => source.id !== "branches").map(monthlyOnly).join("\n"),
   ));
   // Only explicitly attributed budgets from THIS customer question are exempt.
   // Never add customer numbers to the approved enterprise price set.
@@ -210,6 +215,19 @@ export function parseBrandDialogue(
     /(^|[，,。；;！？\n])\s*(?:您|你)(?:提到的|的)?(?:每月)?預算(?:大約|約|是|為|只有|最多|上限|每月|\s)*(?:(?:NT\$|NTD|新臺幣|新台幣|台幣|\$)\s*[\d,]+|[\d,]+\s*(?:元|塊))(?=[，,。；;！？\n]|$)/giu,
     (statement, boundary: string) => amounts(statement).every((n) => customerBudgets.has(n)) ? boundary + "顧客預算" : statement,
   );
+  if (estimateSource) {
+    const monthlyPrices = new Set(multiStoreEstimateRows().flatMap(row => [row.independent, row.alliance]));
+    priceClaims = priceClaims.replace(
+      /((?:每月|每期|月費)\s*NT\$\s*([0-9]+(?:,[0-9]{3})*))，\s*12\s*期合計\s*NT\$\s*([0-9]+(?:,[0-9]{3})*)(?=[，。；、！？\s]|$)/gu,
+      (_, original: string, monthly: string, total: string) => {
+        const fee = Number(monthly.replaceAll(",", ""));
+        if (monthlyPrices.has(fee) && installmentTotal(fee) === Number(total.replaceAll(",", ""))) return original;
+        if (monthlyPrices.has(fee))
+          throw Error("UNAPPROVED_PRICE");
+        return _;
+      },
+    );
+  }
   const customerQuotedAmounts = new Set(amounts(question));
   // A complete, single-negation uncertainty clause is not an enterprise quote.
   // Keep any affirmative continuation and double negation subject to price checks.
