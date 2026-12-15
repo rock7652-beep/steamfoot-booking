@@ -1,4 +1,5 @@
 import "server-only";
+import { recordCareFallback } from "./care-delivery-diagnostics";
 import { prisma } from "@/lib/db";
 import { CARE_AI_MESSAGE_MAX, checkAiCareMessage, type CareAutomationKind } from "@/lib/care-automation";
 import { announcementInsightsEnabled } from "./announcement-insights";
@@ -80,8 +81,11 @@ export async function writeCareMessage(facts: CareWriterFacts, options: { env?: 
     const spent = await storeAiDailySpentMicros(tx, facts.storeId, env, todayRange());
     if (spent >= aiOperatingPolicy(env).storeDailyCostMicros) return null;
     return tx.storeAiTrialLog.create({ data: { storeId: facts.storeId, actorUserId: "care-automation", channel: CARE_WRITER_CHANNEL, model, diagnostics: { kind: facts.kind } } });
-  }).catch(() => null);
-  if (!usage) return null;
+  }).catch(() => undefined);
+  if (!usage) {
+    recordCareFallback(usage === null ? "DAILY_LIMIT" : "USAGE_RESERVATION_FAILED");
+    return null;
+  }
   let tokens: { input: number | null; output: number | null } = { input: null, output: null };
   const finish = (outcome: "ANSWER" | "FALLBACK", code?: string) => database.storeAiTrialLog.update({ where: { id: usage.id }, data: {
     outcome, attempts: 1, inputTokens: tokens.input, outputTokens: tokens.output, latencyMs: Date.now() - started,
