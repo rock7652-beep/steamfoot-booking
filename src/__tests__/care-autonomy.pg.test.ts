@@ -65,6 +65,14 @@ async function seed() {
   await customer(STORE, "active-lapsed");
   // 有效套票但只 20 天未到店：不符合。
   await customer(STORE, "active-recent", { visitsAgo: [20, 34] });
+  // 有效套票、本人名下 40 天未到店，但 10 天前以同行身分完成到店：實際有到店，不送「好久不見」。
+  await customer(STORE, "companion-recent");
+  await prisma.booking.create({ data: { id: "group-host", customerId: "active-recent", storeId: STORE, bookingDate: day(-10), slotTime: "14:00", bookingType: "PACKAGE_SESSION", bookingStatus: "COMPLETED", people: 2 } });
+  await prisma.bookingParticipantGroup.create({ data: { id: "group-1", bookingId: "group-host", storeId: STORE, originalPeople: 2 } });
+  await prisma.bookingParticipant.createMany({ data: [
+    { groupId: "group-1", storeId: STORE, position: 1, source: "RESERVATION", customerId: "active-recent", service: "PACKAGE_SESSION", status: "COMPLETED" },
+    { groupId: "group-1", storeId: STORE, position: 2, source: "RESERVATION", customerId: "companion-recent", service: "PACKAGE_SESSION", status: "COMPLETED" },
+  ] });
   // 2. 已有預約：不送。
   await customer(STORE, "active-booked");
   await prisma.booking.create({ data: { id: "active-booked-next", customerId: "active-booked", storeId: STORE, bookingDate: day(3), slotTime: "15:00", bookingType: "PACKAGE_SESSION", bookingStatus: "CONFIRMED" } });
@@ -107,6 +115,8 @@ it.skipIf(!enabled)("AI return care covers lapsed active-package regulars and ne
   const episodes = await service.currentCareAutomationEpisodes(STORE, ["inactive"]);
   expect(episodes.get("inactive:active-lapsed")).toMatchObject({ episodeKey: key(-40), context: { activePlan: true } });
   expect(episodes.has("inactive:active-recent")).toBe(false);
+  expect(episodes.has("inactive:companion-recent")).toBe(false);
+  expect(await service.readCareAutoQueue(STORE, [{ customerId: "companion-recent", lastVisitAt: day(-40) }])).toEqual(new Set());
   expect(episodes.get("inactive:skipped-before")?.context?.activePlan).toBe(false);
   // 12. 其他產業模組不受影響。
   expect((await service.currentCareAutomationEpisodes(COURSE, ["inactive"])).size).toBe(0);
