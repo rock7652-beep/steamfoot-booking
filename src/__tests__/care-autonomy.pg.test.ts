@@ -180,6 +180,17 @@ it.skipIf(!enabled)("counts reply, booking, visit and manual need independently 
   expect(page.offers["skipped-before"]).toMatchObject({ status: "skipped", note: "本店 LINE 綁定尚未確認或無法傳送" });
 });
 
+it.skipIf(!enabled)("counts a return visit by when it happened, even if the booking was made before the care message", async () => {
+  const later = new Date(noon.getTime() + 86_400_000);
+  // 關懷前就排好的群組預約，關懷當天 18:00 以同行身分完成到店：算回店；同一天 09:00（關懷前）的到店不算。
+  await prisma.booking.create({ data: { id: "other-early", customerId: "other-multi", storeId: OTHER, bookingDate: day(0), createdAt: day(-5), slotTime: "09:00", bookingType: "PACKAGE_SESSION", bookingStatus: "COMPLETED" } });
+  expect((await service.readCareAutoTracking(OTHER, later)).counts.visited).toBe(0);
+  await prisma.booking.create({ data: { id: "other-group", customerId: "other-multi", storeId: OTHER, bookingDate: day(0), createdAt: day(-5), slotTime: "18:00", bookingType: "PACKAGE_SESSION", bookingStatus: "COMPLETED", people: 2 } });
+  await prisma.bookingParticipantGroup.create({ data: { id: "group-other", bookingId: "other-group", storeId: OTHER, originalPeople: 2 } });
+  await prisma.bookingParticipant.create({ data: { groupId: "group-other", storeId: OTHER, position: 1, source: "RESERVATION", customerId: "other-multi", service: "PACKAGE_SESSION", status: "COMPLETED" } });
+  expect((await service.readCareAutoTracking(OTHER, later)).counts).toMatchObject({ sent: 1, booked: 1, visited: 1 });
+});
+
 it.skipIf(!enabled)("queues only eligible, reachable, unhandled events as 待發送", async () => {
   const overview = (await import("@/server/queries/customer-care")).getCustomerCareOverview;
   const rows = (await overview({ role: "OWNER", storeId: STORE }, STORE)).inactiveCustomers;

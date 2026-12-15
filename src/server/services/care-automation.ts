@@ -2,7 +2,7 @@ import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Prisma, type Store } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { addTaiwanDuration, bookingDateToday, dayRange, monthRange, toLocalDateStr, toLocalMonthStr } from "@/lib/date-utils";
+import { addTaiwanDuration, bookingDateToday, parseTaipeiDateTime, parseTaiwanDateToDbDate, dayRange, monthRange, toLocalDateStr, toLocalMonthStr } from "@/lib/date-utils";
 import { FEATURES } from "@/lib/feature-flags";
 import { getStoreFeaturePresentation, hasStoreFeature } from "@/lib/feature-gate";
 import { careRecipientSkipReason, recordCareFallback } from "./care-delivery-diagnostics";
@@ -104,15 +104,18 @@ export async function readCareAutoTracking(storeId: string, now = new Date()): P
   const ids = [...latest.keys()];
   const related = [...new Set([...ids, ...merged.filter(c => ids.includes(canonical(c.id))).map(c => c.id)])];
   const from = new Date(Math.min(...[...latest.values()].map(v => v.sentAt.getTime())));
-  const [requests, bookings, companions, purchases, preferences, customers, tracked] = await Promise.all([
+  const fromDate = parseTaiwanDateToDbDate(toLocalDateStr(from));
+  const [requests, bookings, ownVisits, companions, purchases, preferences, customers, tracked] = await Promise.all([
     prisma.storeCustomerRequest.findMany({ where: { storeId, customerId: { in: related }, status: { in: ["PENDING", "IN_PROGRESS"] }, createdAt: { gte: from } }, select: { customerId: true, createdAt: true } }),
-    prisma.booking.findMany({ where: { storeId, customerId: { in: related }, bookingStatus: { not: "CANCELLED" }, createdAt: { gte: from } }, select: { customerId: true, createdAt: true, bookingStatus: true, participantGroup: { select: { id: true } } } }),
+    prisma.booking.findMany({ where: { storeId, customerId: { in: related }, bookingStatus: { not: "CANCELLED" }, createdAt: { gte: from } }, select: { customerId: true, createdAt: true } }),
+    // 回店看實際到店時間（預約日＋時段），不看預約建立時間：關懷前就排好、關懷後才來的也算回店。
+    prisma.booking.findMany({ where: { storeId, customerId: { in: related }, bookingStatus: "COMPLETED", participantGroup: null, bookingDate: { gte: fromDate } }, select: { customerId: true, bookingDate: true, slotTime: true } }),
     // 同行到店：群組預約中這位顧客自己的完成紀錄（與 E5 成果同一口徑）。
-    prisma.$queryRaw<{ customerId: string; createdAt: Date }[]>`
-      SELECT p."customerId", b."createdAt" FROM "BookingParticipant" p
+    prisma.$queryRaw<{ customerId: string; bookingDate: Date; slotTime: string }[]>`
+      SELECT p."customerId", b."bookingDate", b."slotTime" FROM "BookingParticipant" p
       JOIN "BookingParticipantGroup" g ON g.id = p."groupId" AND g."storeId" = p."storeId"
       JOIN "Booking" b ON b.id = g."bookingId" AND b."storeId" = g."storeId"
-      WHERE p."storeId" = ${storeId} AND p.status = 'COMPLETED' AND p."customerId" = ANY(${related}) AND b."createdAt" >= ${from}`,
+      WHERE p."storeId" = ${storeId} AND p.status = 'COMPLETED' AND p."customerId" = ANY(${related}) AND b."bookingDate" >= ${fromDate}`,
     // 確認收款的續購（與 E5 同一口徑：方案購買、交易成功、收款已確認、已建立方案）。
     prisma.transaction.findMany({ where: { storeId, customerId: { in: related }, transactionType: "PACKAGE_PURCHASE", status: "SUCCESS", paymentStatus: { in: ["SUCCESS", "CONFIRMED"] }, customerPlanWalletId: { not: null }, createdAt: { gte: from } }, select: { customerId: true, createdAt: true } }),
     prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: related }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { isEmpty: false } }] }, select: { customerId: true, stoppedAt: true, careStoppedKinds: true, careKindEventAt: true } }),
@@ -125,7 +128,10 @@ export async function readCareAutoTracking(storeId: string, now = new Date()): P
     return hit;
   };
   const open = after(requests), booked = after(bookings), repurchased = after(purchases);
-  const visited = after([...bookings.filter(b => b.bookingStatus === "COMPLETED" && !b.participantGroup), ...companions]);
+  const visited = after([...ownVisits, ...companions].flatMap(v => {
+    const at = parseTaipeiDateTime(v.bookingDate.toISOString().slice(0, 10), v.slotTime); // DB DATE column
+    return at ? [{ customerId: v.customerId, createdAt: at }] : [];
+  }));
   // 停收：只有停收時間晚於這次送出才算「關懷後停收」（之前就停收的不會收到關懷）；沒有時間紀錄的不推測。
   const stopped = new Set<string>();
   for (const p of preferences) {
