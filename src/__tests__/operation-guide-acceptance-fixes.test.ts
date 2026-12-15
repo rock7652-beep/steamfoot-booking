@@ -5,8 +5,9 @@ const hq: GuideAccess = { module: "steamfoot", hqScope: true, permissions: ["aud
 
 describe("operation guide logged-in acceptance corrections", () => {
   it("keeps HQ recommendations scoped and permission filtered", () => {
-    expect(availableGuides(hq).map(g => g.id)).toEqual(["REF02", "I11", "I12", "I14", "I18", "I19", "AI-HQ01"]);
-    for (const path of ["/dashboard", "/dashboard/operation-audits"]) expect(relatedOperationGuides(path, hq).map(g => g.id)).toEqual(["REF02", "I11", "I12", "I14", "I18", "I19", "AI-HQ01"]);
+    expect(availableGuides(hq).map(g => g.id)).toEqual(["REF02", "I11", "I12", "I14", "I17", "I18", "I19", "AI-HQ01"]);
+    expect(findOperationGuides("店舖封存", hq).map(g => g.id)).toContain("I17");
+    for (const path of ["/dashboard", "/dashboard/operation-audits"]) expect(relatedOperationGuides(path, hq).map(g => g.id)).toEqual(["REF02", "I11", "I12", "I14", "I17", "I18", "I19", "AI-HQ01"]);
     expect(availableGuides({ ...hq, permissions: ["audit.read"] }).map(g => g.id)).toEqual(["I11", "I12", "AI-HQ01"]);
     expect(availableGuides({ ...hq, permissions: ["staff.manage"] })).toEqual([]);
   });
