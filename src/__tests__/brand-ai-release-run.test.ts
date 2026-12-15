@@ -153,3 +153,15 @@ it("isolates the supplement to explicit branch dispatches and preserves full-slo
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+it("isolates the guide campaign and still enforces the per-request cost gate", async () => {
+  const send = fake(() => reply("蒸管家是店務管理系統。"));
+  const opts = { cases, guidesOnly: true, env, maxCalls: 30, transport: send };
+  const report = await runRelease(opts);
+  expect(report.results.map(r => r.id)).toEqual([
+    ...Array.from({ length: 12 }, (_, i) => "GUIDE-" + (i + 1)), "LINE-1", "LINE-2", "LINE-3",
+  ]);
+  const blocked = await runRelease({ ...opts, maxMicros: 1 });
+  expect(blocked.calls).toBe(0);
+  expect(blocked.stopReason).toBe("COST_CAP_REACHED");
+});
