@@ -1,0 +1,1 @@
+ALTER TYPE "BrandAiReplyOutcome" ADD VALUE IF NOT EXISTS 'WAIT';

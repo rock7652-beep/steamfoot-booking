@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/brand-line-wait-20261215": false,
       "fix/four-module-health-management-20261215": false,
       "fix/skip-unapproved-preview-20261213": false,
       "claude/ai-m4a-renewal-research-1796777835": false,

@@ -1,4 +1,5 @@
 import "server-only";
+import { courseBasicOperationGuides } from "@/lib/course-basic-operation-guides";
 import { createHash } from "node:crypto";
 import { PUBLIC_MARKETING_FAQ } from "@/lib/public-marketing-faq";
 import { BOOKING_TYPES } from "@/lib/public-booking-types";
@@ -176,7 +177,13 @@ export function brandKnowledge(query: string, now = Date.now()) {
       kind: "demonstration" as const,
     })),
   ];
-  const optional = [
+  // Only approved customer-facing fields. Never export the guide catalog or internal paths.
+  const measurement = courseBasicOperationGuides.find((guide) => guide.id === "C135" && guide.verification === "source-reviewed");
+  const optional: BrandKnowledge[] = [
+    ...(measurement ? [{
+      id: "operation-C135", title: measurement.title, url: "",
+      text: [measurement.path, measurement.answer, ...measurement.steps.slice(1), measurement.important].filter(Boolean).join("\n"),
+    }] : []),
     source(
       "privacy",
       "隱私權與資料政策",

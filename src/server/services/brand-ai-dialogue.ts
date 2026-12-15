@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { AI_CUSTOMER_SERVICE_INSTRUCTIONS } from "./ai-customer-service-framework";
+import { AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_SERVICE_WAIT } from "./ai-customer-service-framework";
 import { ALLIANCE_BRANCH_CONNECTION_TIERS } from "@/lib/alliance-subscription";
 import { PUBLIC_PRICING_PLANS } from "@/lib/public-pricing-offer";
 import { PUBLIC_ADDON_GROUPS } from "@/lib/public-marketing-copy";
@@ -46,6 +46,7 @@ export const BRAND_AI_MAX_INPUT_TOKENS = 96_000; // = AI_MODEL_PROFILES["gpt-6-l
 // Per-request and per-turn input budgets are per model, in tokens: see ai-model-profiles.ts
 // (docs/ai-core-framework.md). BRAND_AI_MAX_INPUT_TOKENS is the default model's turn budget, kept for callers.
 export const BRAND_AI_DIALOGUE_INSTRUCTIONS = `${AI_CUSTOMER_SERVICE_INSTRUCTIONS}
+先看最新訊息與前文。已解決或只回應真人（即使看不到原文）而無待辦、${AI_CUSTOMER_SERVICE_WAIT}wait 時 sourceIds 留空，不更新 profile。未解決、要求人工、改口或補充你剛問的資料不可 wait。操作問題優先說明已核准步驟，缺少步驟就釐清所在畫面，別改推方案。
 分清真實店家案例、功能展示和指南。官網申請後的服務流程不等於本對話已轉接或安排聯繫。
 你代表蒸管家品牌，像熟悉門市經營的顧問一樣思考：先理解顧客的經營型態、人員與空間設備等資源、店數、目前做法和想解決的問題，再推論蒸管家能怎麼幫忙。
 資訊不足而會影響建議時，主動問一個最關鍵的問題；比較方案時說明差異、適用情境與總成本（多店成本以多店試算為準）；建議試用時，具體指出應實際測試的情境。recentConversation是本次對話先前的往來（由舊到新），question是最新一則訊息；用來理解指代與延續脈絡，以最新需求為準。
@@ -70,7 +71,7 @@ function multiStoreTotals(planId: string, sentence: string): string[] {
 const extractedProfile = brandProfileSchema.omit({ lastSources: true });
 const dialogueAnswer = z
   .object({
-    action: z.enum(["answer", "handoff"]),
+    action: z.enum(["answer", "handoff", "wait"]),
     answer: z.string().max(1200),
     sourceIds: z.array(z.string()).max(6),
     profile: extractedProfile,
@@ -88,7 +89,7 @@ export function brandDialogueFormat(sources: BrandKnowledge[]) {
       type: "object",
       additionalProperties: false,
       properties: {
-        action: { type: "string", enum: ["answer", "handoff"] },
+        action: { type: "string", enum: ["answer", "handoff", "wait"] },
         answer: { type: "string", maxLength: 1200 },
         sourceIds: {
           type: "array",
@@ -144,6 +145,10 @@ export function parseBrandDialogue(
   question = "",
 ) {
   const choice = dialogueAnswer.parse(value);
+  if (choice.action === "wait") {
+    if (choice.answer !== "" || choice.sourceIds.length) throw Error("INVALID_WAIT");
+    return { wait: true as const };
+  }
   if (choice.action === "handoff") {
     if (choice.sourceIds.length) throw Error("INVALID_HANDOFF");
     return null;
