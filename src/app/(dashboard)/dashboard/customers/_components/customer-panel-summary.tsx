@@ -56,6 +56,6 @@ export function CustomerPanelSummaryView({customerId,readOnly,onMutated,revision
       <div className="flex flex-wrap items-center justify-between gap-2"><span>{t.label} · 待收 NT$ {t.amount.toLocaleString()}</span>{!readOnly && data.canConfirm && <button type="button" disabled={pending} onClick={()=>setConfirm(t.id)} className="min-h-11 px-3 font-medium text-primary-800">確認入帳</button>}</div>
       {confirm===t.id && <div className="border-t border-amber-200 pt-2"><p>確認已收到 NT$ {t.amount.toLocaleString()}（{formatPaymentMethod(t.method)}）？</p><div className="flex gap-2"><button type="button" disabled={pending} onClick={()=>void receive(t.id)} className="min-h-11 rounded bg-primary-700 px-3 text-white">{pending?"處理中…":"確認已收到"}</button><button type="button" disabled={pending} onClick={()=>setConfirm(null)} className="min-h-11 px-3">取消</button></div></div>}
     </div>)}
-    {section !== "overview" && data?.healthEnabled && <SteamCustomerHealthTracking customerId={customerId} revision={revision}/>}
+    {section !== "overview" && data?.healthEnabled && <SteamCustomerHealthTracking key={customerId} customerId={customerId} revision={revision} manage={!readOnly}/>}
   </div>;
 }
