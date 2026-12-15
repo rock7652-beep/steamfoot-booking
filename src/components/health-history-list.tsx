@@ -15,6 +15,8 @@ interface HealthHistoryListProps {
   recordIds?: string[];
   dense?: boolean;
   onEdit?: (recordId:string) => void;
+  onDelete?: (recordId:string) => void;
+  actionsDisabled?: boolean;
 }
 
 export function HealthHistoryList({
@@ -24,6 +26,8 @@ export function HealthHistoryList({
   recordIds,
   dense = false,
   onEdit,
+  onDelete,
+  actionsDisabled,
 }: HealthHistoryListProps) {
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_RECORDS);
   const recentRecords = trend
@@ -48,20 +52,21 @@ export function HealthHistoryList({
       >
         {visibleRecords.map(({ record, recordId }, index) => (
           <div
-            key={`${record.measuredAt}-${index}`}
+            key={recordId ?? `${record.measuredAt}-${index}`}
             className={dense ? "admin-striped-row px-3 py-2 text-sm" : "admin-striped-row px-3 py-3 text-xs"}
           >
-            <div className="flex items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-x-3">
               <p className="font-medium text-earth-800">
                 {formatDate(record.measuredAt)}
               </p>
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {record.storeName && (
                   <span className="rounded-full bg-earth-50 px-2 py-1 text-[10px] text-earth-600">
                     量測門市：{record.storeName}
                   </span>
                 )}
-                {onEdit && recordId && <button type="button" className="min-h-11 px-3 text-sm text-primary-700" onClick={()=>onEdit(recordId)}>編輯</button>}
+                {onEdit && recordId && <button type="button" disabled={actionsDisabled} className="min-h-11 px-3 text-sm text-primary-700 disabled:opacity-50" onClick={()=>onEdit(recordId)}>編輯</button>}
+                {onDelete && recordId && <button type="button" aria-label={`刪除 ${formatDate(record.measuredAt)} 的量測紀錄`} disabled={actionsDisabled} className="min-h-11 px-3 text-sm text-red-700 disabled:opacity-50" onClick={()=>onDelete(recordId)}>刪除</button>}
                 {editBasePath && recordId && (
                   <Link
                     href={`${editBasePath}/${recordId}/edit`}

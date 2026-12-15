@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState, type ChangeEvent } from "react";
 import {
   saveCustomerHealthRecord,
   type SaveCustomerHealthRecordState,
@@ -36,6 +36,8 @@ export function HealthRecordForm({
   initialValues,
   submitAction: customAction,
   onSaved,
+  preserveDraft = false,
+  createLabel = "儲存並查看評估",
   notePlaceholder = "例如：蒸足前量測",
 }: {
   compact?:boolean; requestId: string;
@@ -47,6 +49,8 @@ export function HealthRecordForm({
   initialValues?: HealthRecord;
   submitAction?: (state: SaveCustomerHealthRecordState, data: FormData) => Promise<SaveCustomerHealthRecordState>;
   onSaved?: () => void;
+  preserveDraft?: boolean;
+  createLabel?: string;
   notePlaceholder?: string;
 }) {
   const submitAction = customAction ?? (
@@ -59,6 +63,18 @@ export function HealthRecordForm({
     submitAction,
     initialSaveCustomerHealthRecordState,
   );
+  const [draft, setDraft] = useState<Record<string, string>>({});
+
+  function fieldValue(name: string, initial: string | number | null) {
+    if (!preserveDraft) return { defaultValue: initial ?? "" };
+    return {
+      value: draft[name] ?? initial ?? "",
+      onChange: (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+        const value = event.currentTarget.value;
+        setDraft(current => ({ ...current, [name]: value }));
+      },
+    };
+  }
 
   useEffect(() => {
     if ("saved" in state && state.saved === true) onSaved?.();
@@ -85,7 +101,7 @@ export function HealthRecordForm({
             id="measuredAt"
             name="measuredAt"
             type="date"
-            defaultValue={initialValues?.measuredAt ?? today}
+            {...fieldValue("measuredAt", initialValues?.measuredAt ?? today)}
             max={today}
             required
             className={compact?"block min-h-11 w-full min-w-0 max-w-full appearance-none border-0 bg-white px-3 text-base text-earth-900":"block min-h-[52px] w-full min-w-0 max-w-full appearance-none border-0 bg-white px-4 text-base text-earth-900"}
@@ -106,7 +122,7 @@ export function HealthRecordForm({
                   type="number"
                   inputMode="decimal"
                   step={step}
-                  defaultValue={initialValues?.[name] ?? ""}
+                  {...fieldValue(name, initialValues?.[name] ?? null)}
                   className={compact?"min-h-11 w-full min-w-0 rounded-lg border border-earth-200 px-3 pr-12 text-base text-earth-900":"min-h-[52px] w-full rounded-xl border border-earth-200 px-4 pr-12 text-base text-earth-900"}
                 />
                 {unit && <span className="absolute right-3 top-4 text-sm text-earth-500">{unit}</span>}
@@ -130,7 +146,7 @@ export function HealthRecordForm({
           maxLength={500}
           placeholder={notePlaceholder}
           className={compact?"mt-1 !min-h-11 !h-11 w-full rounded-lg border border-earth-200 px-3 py-2 text-base text-earth-900":"mt-2 w-full rounded-xl border border-earth-200 px-4 py-3 text-base text-earth-900"}
-          defaultValue={initialValues?.note ?? ""}
+          {...fieldValue("note", initialValues?.note ?? null)}
         />
         <FieldError messages={state.fieldErrors?.note} /></div>
       </section>
@@ -144,7 +160,7 @@ export function HealthRecordForm({
           ? "正在儲存…"
           : mode === "edit"
             ? "儲存修改"
-            : "儲存並查看評估"}
+            : createLabel}
       </button>
       {!compact&&<p className="text-center text-xs leading-relaxed text-earth-500">
         健康評估為日常追蹤參考，不能取代醫療診斷；若身體不適請諮詢專業醫療人員。

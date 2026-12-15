@@ -18,7 +18,7 @@ export const courseMemberWorkspaceCode={
   const [component,previewLink,healthWorkspace]=await Promise.all([
    loadWorkspace(),
    import("@/components/frontend-preview/quick-link").then(module=>module.FrontendPreviewQuickLink),
-   import("@/components/course-health-workspace").then(module=>module.CourseHealthWorkspace),
+   import("@/components/staff-customer-health-tracking").then(module=>module.StaffCustomerHealthTracking),
   ]);
   workspaceCodeReady=true;return {component,previewLink,healthWorkspace};
  },

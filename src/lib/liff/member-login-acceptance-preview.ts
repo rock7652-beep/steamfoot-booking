@@ -1,9 +1,19 @@
 import "server-only";
-import { assertModuleRosterPreviewEnvironment } from "../../../scripts/consultation-preview-scope.mjs";
+import { assertModuleRosterPreviewEnvironment, isIsolatedConsultationDatabaseUrl } from "../../../scripts/consultation-preview-scope.mjs";
 
 /** Nonsecret LIFF IDs, limited to this exact isolated acceptance branch. The
  * production mappings never read these values, even if an env is mis-scoped. */
 export function resolveLoginAcceptanceLiffId(storeSlug: string | null | undefined, kind: "trial" | "member") {
+  const env = process.env;
+  if (storeSlug === "staging" && kind === "member" && env.VERCEL_ENV === "preview" &&
+      env.VERCEL_GIT_COMMIT_REF === "fix/liff-health-timeout-20261214") {
+    if (env.VERCEL !== "1" || env.VERCEL_GIT_REPO_OWNER !== "rock7652-beep" ||
+        env.VERCEL_GIT_REPO_SLUG !== "steamfoot-booking" || env.WORKERS_CI_BRANCH || env.CF_PAGES_BRANCH ||
+        !isIsolatedConsultationDatabaseUrl(env.DATABASE_URL) || !isIsolatedConsultationDatabaseUrl(env.DIRECT_URL)) {
+      throw new Error("Health acceptance requires the isolated preview");
+    }
+    return "2010761154-DoNGpXyp";
+  }
   if (storeSlug !== "zhubei" || process.env.VERCEL_ENV !== "preview" ||
       process.env.VERCEL_GIT_COMMIT_REF !== "fix/new-member-purchase-login-check-20261026") return null;
   assertModuleRosterPreviewEnvironment(process.env);

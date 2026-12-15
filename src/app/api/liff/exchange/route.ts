@@ -1,3 +1,4 @@
+import { readEntryTrace } from "@/lib/liff/entry-trace";
 import { OperationTiming } from "@/lib/operation-timing";
 import { resolveStoreBySlug } from "@/lib/store-resolver";
 /**
@@ -96,6 +97,8 @@ export async function POST(req: Request): Promise<Response> {
     const response = await exchange(req, timing, cookiesOut);
     for (const cookie of cookiesOut) response.headers.append("Set-Cookie", cookie);
     response.headers.set("Server-Timing", timing.serverTiming());
+    const trace = readEntryTrace(req.headers);
+    if (trace) console.info("[liff-entry-exchange]", { ...trace, status: response.status });
     return response;
   } finally { timing.finish(); }
 }
@@ -338,6 +341,7 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
   logLineBindEvent({
     path: "liff-exchange",
     status: "session_created",
+    extra: readEntryTrace(req.headers),
     storeId: store.id,
     storeSlug: store.slug,
     lineUserId: verified.lineUserId,

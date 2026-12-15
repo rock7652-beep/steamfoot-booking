@@ -1,4 +1,5 @@
 "use client";
+import { EntryRecovery } from "./entry-recovery";
 import { StoreImageAnnouncements } from "@/components/image-announcements/carousel";
 import { FrontendAccountMenu } from "@/components/frontend-account-menu";
 
@@ -387,6 +388,7 @@ function Loading({ text }: { text: string }) {
         aria-hidden
       />
       <p className="text-sm text-earth-600">{text}</p>
+      <EntryRecovery />
     </div>
   );
 }

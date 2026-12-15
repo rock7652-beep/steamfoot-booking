@@ -140,6 +140,19 @@ export async function getLatestNativeHealthRecord(
   return row ? toHealthRecord(row) : null;
 }
 
+export async function listNativeHealthRecordsForStaff(customerId: string, storeId: string, take?: number) {
+  const records = await prisma.customerHealthRecord.findMany({
+    where: { customerId, storeId },
+    orderBy: [{ measuredAt: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+    take,
+    select: {
+      ...healthRecordSelect, id: true, updatedAt: true,
+      store: { select: { name: true, slug: true } },
+    },
+  });
+  return records.map(row => ({ ...toHealthRecord(row), id: row.id, updatedAt: row.updatedAt.toISOString() }));
+}
+
 function daysBetween(date: Date, today: string): number {
   const [year, month, day] = today.split("-").map(Number);
   const utcToday = Date.UTC(year, month - 1, day);

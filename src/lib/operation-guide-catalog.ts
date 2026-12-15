@@ -1990,15 +1990,17 @@ export const additionalGuides: OperationGuide[] = [
   "steps": [
     "確認顧客本人與門市後，開有權限且已開通的健康追蹤。",
     "依量測日期看九項指標，選指標查看曲線；單一差值不作健康結論。",
-    "曲線最多30筆不是全部歷史，較舊紀錄由既有完整歷史入口核對；讀取失敗按重新讀取。"
+    "曲線最多30筆不是全部歷史，較舊紀錄由既有完整歷史入口核對；讀取失敗按重新讀取。",
+    "點上方「新增量測」，或展開「管理本店量測」選對日期再編輯或刪除。刪除前核對確認視窗的日期與數據。"
   ],
-  "important": "健康紀錄的可見範圍受門市開通與身分驗證影響。",
+  "important": "量測日期只能選今天或之前。只能管理本店紀錄，刪除後無法復原。",
   "success": "",
-  "keywords": "體重 體脂 健康 曲線 最近健康變化 較上次 量測日期 尚無量測紀錄 健康追蹤 九項 量測日期 曲線 30筆 完整歷史 重新讀取 肌肉量 100kg",
+  "keywords": "體重 體脂 健康 曲線 最近健康變化 較上次 量測日期 尚無量測紀錄 健康追蹤 九項 量測日期 曲線 30筆 完整歷史 重新讀取 肌肉量 100kg 管理本店量測 新增量測 編輯量測 刪除量測",
   "details": [
     "蒸足、運動及美業依既有資格顯示，音樂健康資格不因此開放；沒有資料與讀取失敗分開。比較時核對前後兩次量測日期與單位，不把單一差值當作健康改善或惡化的結論。",
     "這是店家後台操作，既有會員前台內容僅保留於歷史封存，不另提供前台逐頁教學。",
-    "後台量測的肌肉量輸入範圍為 5～100 kg，依實際量測值與單位填寫；舊紀錄不需重建，資料讀取失敗或超出範圍時先核對，不把輸入上限當健康標準。"
+    "後台量測的肌肉量輸入範圍為 5～100 kg，依實際量測值與單位填寫；舊紀錄不需重建，資料讀取失敗或超出範圍時先核對，不把輸入上限當健康標準。",
+    "蒸足門市須由具顧客檢視與編輯權限的本店店主、店長或合作店長管理本店量測。"
   ],
   "modules": [
     "steamfoot"
@@ -2013,8 +2015,9 @@ export const additionalGuides: OperationGuide[] = [
     "src/app/(liff)/liff/liff-bottom-nav.tsx",
     "src/app/(liff)/liff/health/health-view.tsx",
     "src/components/customer-health-tracking.tsx",
-    "src/components/steam-customer-health-tracking.tsx",
-    "src/lib/health-record-input.ts"
+    "src/lib/health-record-input.ts",
+    "src/components/staff-customer-health-tracking.tsx",
+    "src/server/actions/staff-customer-health.ts"
   ],
   "verification": "source-reviewed",
   "kind": "howto",

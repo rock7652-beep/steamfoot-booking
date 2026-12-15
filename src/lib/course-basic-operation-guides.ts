@@ -225,35 +225,35 @@ export const courseBasicOperationGuides: OperationGuide[] = [
   {
   "id": "C135",
   "category": "health",
-  "title": "如何新增、修改與查看學員健康量測？",
-  "summary": "在學員詳情開啟健康追蹤，核對日期後新增或編輯紀錄。",
-  "answer": "健康功能需開通；查看與修改權限分開，會員只讀寫自己的資料。",
+  "title": "如何新增、編輯或刪除本店量測？",
+  "summary": "從顧客詳情的健康追蹤查看曲線與管理本店量測。",
+  "answer": "新增或編輯需有顧客檢視與編輯權限，刪除另限具管理資格的本店店主、店長或合作店長。",
   "path": "顧客管理 → 顧客詳情 → 健康追蹤",
-  "keywords": "健康追蹤 量測 體重 日期 歷史 修改 健康紀錄 九項指標 量測日期 曲線 30筆 完整歷史 肌肉量 100kg",
+  "keywords": "健康追蹤 量測 體重 日期 歷史 修改 健康紀錄 九項指標 量測日期 曲線 30筆 完整歷史 肌肉量 100kg 管理本店量測 新增量測 編輯量測 刪除量測",
   "steps": [
     "核對學員後開健康追蹤，依量測日期直接看九項指標，再選指標查看曲線。",
-    "新增時點新增量測；修正時展開編輯量測紀錄，選正確日期那筆再編輯。",
-    "填寫實際量測日期與數據，儲存後返回核對紀錄。"
+    "點上方「新增量測」，或展開「管理本店量測」選對日期再編輯或刪除。刪除前核對確認視窗的日期與數據。",
+    "新增或編輯時，填寫實際量測日期與數據，儲存後返回核對紀錄。"
   ],
-  "important": "量測日期只能選今天或之前；不要為了修正數字重複新增同一筆。",
+  "important": "量測日期只能選今天或之前。只能管理本店紀錄，刪除後無法復原。",
   "details": [
-    "編輯清單提供最近 100 筆，不能將清單範圍當成全部歷史都被刪除。",
     "後台新增與修改需要顧客編輯權限；共卡不開放其他成員的健康資料。讀取失敗時用重新讀取，不當作沒有紀錄。",
     "曲線最多30筆，較舊可編輯歷史由原入口查，不把圖上筆數當全部紀錄；音樂的健康資格未擴張。桌機及窄面板依欄位閱讀，不以差值推論健康結果。",
     "後台量測的肌肉量輸入範圍為 5～100 kg，依實際量測值與單位填寫；舊紀錄不需重建，資料讀取失敗或超出範圍時先核對，不把輸入上限當健康標準。"
   ],
-  "success": "儲存後正確日期的量測已更新，沒有產生非預期重複紀錄。",
+  "success": "儲存或刪除後，在清單核對該日期的紀錄。",
   "permission": "customer.read",
   "feature": "ai_health_summary",
   "modules": [
-    "course"
+    "course",
+    "beauty"
   ],
   "kind": "howto",
   "verification": "source-reviewed",
   "sources": [
-    "src/components/course-health-workspace.tsx",
-    "src/server/actions/course-health.ts",
-    "src/lib/health-record-input.ts"
+    "src/lib/health-record-input.ts",
+    "src/components/staff-customer-health-tracking.tsx",
+    "src/server/actions/staff-customer-health.ts"
   ]
 },
   {
