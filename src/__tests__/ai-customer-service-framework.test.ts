@@ -18,6 +18,8 @@ import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 it("shares communication rules without a brand catalog or customer context", () => {
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("自主決定");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("補充入口不代表改變需求");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("遮住個資與量測數據");
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("重要交易條件");
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toMatch(/50～150|一次最多|每則都/);
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toMatch(

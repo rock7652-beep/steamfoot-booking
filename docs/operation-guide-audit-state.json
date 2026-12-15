@@ -1,21 +1,16 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2026-12-14",
+  "auditDateTaipei": "2026-12-15",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "93f557b80a8cfd41d7247c7a7a79b0ac7349560a",
-  "previousSuccessfulAuditCommit": "a1254b4983dc41f627f32f5662f637dd95bad5e2",
+  "lastInventoriedMainCommit": "c15e4abb7072494f1e8fb5d602229b42689863cd",
+  "previousSuccessfulAuditCommit": "93f557b80a8cfd41d7247c7a7a79b0ac7349560a",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
   "newGuideIds": [],
   "updatedGuideIds": [
-    "F01",
-    "RPT01",
-    "C123",
-    "DM01",
-    "H03",
-    "H04",
-    "MSG01"
+    "AI-STORE01",
+    "REQ01"
   ],
   "cumulativeDraftNewGuideIds": [
     "C178",
@@ -860,12 +855,16 @@
     1750,
     1752,
     1753,
-    1754
+    1754,
+    1769,
+    1770,
+    1771,
+    1772
   ],
   "interactionStatus": "latest-revisions-await-authenticated-acceptance",
   "allArticlesInteractionVerified": false,
   "allSystemCoverageComplete": false,
-  "continuation": "12/11新增1更新5，240題15類；165題文章差異待驗，93題原證據保留。",
+  "continuation": "12/15新增0更新2，241題15類；166題文章差異待驗，93題原證據保留／73題無逐題登入證據。",
   "supplementalCourseReview": {
     "baseCommit": "f7ac8433f062c83dd2d756aeecd2e513a33c239e",
     "newGuideIds": [
@@ -899,7 +898,7 @@
   "frontendArticleCount": 0,
   "backendInteractionPendingCount": 166,
   "totalInteractionPendingCount": 166,
-  "reviewedMainCommitCount": 22,
+  "reviewedMainCommitCount": 16,
   "reviewedStandaloneCommits": [
     "df832d7e",
     "f63af716",
@@ -1055,7 +1054,7 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "93f557b80a8cfd41d7247c7a7a79b0ac7349560a",
+    "sourceCommit": "c15e4abb7072494f1e8fb5d602229b42689863cd",
     "status": "pending-preview-login-check",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
@@ -1063,14 +1062,14 @@
     "externalNotifications": "未發實際通知、未新增顧客、未送出預約／扣點／收款",
     "note": "歷史指南與功能驗收保留；當前待驗只核對後續差異，不要求重做全部交易。",
     "blockers": [
-      "本版預覽須有正常存取、已登入且確認資料隔離的工作階段；不擅建公開分享存取",
-      "I20仍需具store_operation_audit的隔離OWNER身分"
+      "需可正常存取且已登入、確認資料隔離與通知封鎖的本版Preview工作階段；不建立公開分享或改保護",
+      "I20原有隔離OWNER權限限制保留；非本批2題"
     ],
     "nonBlockingFollowups": [
-      "只驗7題指南搜尋／全文／返回；不操作收件人、日報、Messenger配對、開關、收款或交易。"
+      "唯讀驗2題指南搜尋／全文／返回及角色／RWD；不開試聊、不操作需求／真人接手、設定、通知或交易。"
     ],
     "rolesVerified": [],
-    "mergeReadiness": "新草稿不自動合併；PR1307已發布，待驗紀錄保留。"
+    "mergeReadiness": "本批維持草稿，不自動合併或Production；原證據保留。"
   },
   "maintenanceScope": "backend-only",
   "frontendGuideRetirement": {
@@ -1104,7 +1103,7 @@
     "articleCount": 22
   },
   "frontendUpdatedGuideIds": [],
-  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261212.json",
+  "previousAuditSnapshot": "docs/operation-guide-audit-state-20261214.json",
   "backendCatalogFrontendRetirement": {
     "dateTaipei": "2026-10-10",
     "guideIds": [
@@ -1418,21 +1417,23 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "dateTaipei": "2026-12-14",
-    "from": "a1254b4983dc41f627f32f5662f637dd95bad5e2",
-    "to": "93f557b80a8cfd41d7247c7a7a79b0ac7349560a",
-    "commits": 22,
+    "dateTaipei": "2026-12-15",
+    "from": "93f557b80a8cfd41d7247c7a7a79b0ac7349560a",
+    "to": "c15e4abb7072494f1e8fb5d602229b42689863cd",
+    "commits": 16,
+    "files": 23,
+    "pullRequests": [
+      1769,
+      1770,
+      1771,
+      1772
+    ],
     "newGuideIds": [],
     "updatedGuideIds": [
-      "F01",
-      "RPT01",
-      "C123",
-      "DM01",
-      "H03",
-      "H04",
-      "MSG01"
+      "AI-STORE01",
+      "REQ01"
     ],
-    "note": "Report22:00 recipient identity; paid-date card counts and trial cohort separate; scoped Messenger pilot. No external changes."
+    "note": "Availability includes extra daily slots; explicit post-visit-care handoff consent; staff invitation/short-answer context and recorded-request evidence. Backend guides only; no business rule changes."
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1721,14 +1722,20 @@
     "notificationsSent": false,
     "customerOrBusinessMutations": false,
     "unitTests": {
-      "files": 53,
-      "passed": 243,
-      "failed": 0
+      "status": "not-run-locally",
+      "reason": "safe CLI fetch failed twice; current remote source could be read via connected GitHub, but a complete latest local checkout was unavailable"
     },
-    "typecheck": "passed final full tsc after npm ci from lockfile and generate:clients; no DB operations",
-    "eslint": "passed affected guide sources and audit test",
-    "sourceReferences": "passed 7 guides",
-    "whitespace": "passed"
+    "typecheck": "full local typecheck not run; only modified guide TS syntax and serialized data checked",
+    "eslint": "not-run-locally; exact final head CI pending",
+    "sourceReferences": "reviewed main 16 commits /23 files and added guide references",
+    "whitespace": "modified guide data checked",
+    "priorFullCI": {
+      "head": "9c5c76092440269a6fe405d3e166a8ed64c20885",
+      "runId": 49183943744,
+      "status": "success",
+      "policy": "historical evidence only; does not pass new head"
+    },
+    "syntaxAndSerializedData": "passed: modified TS syntax, JSON, unchanged pending IDs, reconciliation, article fields and retired scope"
   },
   "sourceAddedBackendGuideIds": [],
   "previewPackagingRepair": {
@@ -1748,8 +1755,8 @@
     "latestScope": "exact guide Preview prebuild archives artifacts review images outside ephemeral build root with byte-exact recovery; git sources and public runtime assets preserved"
   },
   "acceptanceReconciliation": {
-    "report": "docs/operation-guide-acceptance-reconciliation-20261214.md",
-    "data": "docs/operation-guide-acceptance-reconciliation-20261214.json",
+    "report": "docs/operation-guide-acceptance-reconciliation-20261215.md",
+    "data": "docs/operation-guide-acceptance-reconciliation-20261215.json",
     "reviewedOriginalPending": 166,
     "currentPending": 166,
     "priorGuideAcceptancePreserved": 93,
