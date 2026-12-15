@@ -1,5 +1,6 @@
 "use client";
 
+import { BrandManagerRow } from "./brand-manager-row";
 import { useContext, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
 import { DashboardLink } from "@/components/dashboard-link";
@@ -183,6 +184,7 @@ export function SettingsModuleWorkspace({
             {section.content}
           </section>
         ))}
+        <BrandManagerRow />
       </SettingsWorkspaceFrame>
     </SettingsNavigationContext.Provider>
   );

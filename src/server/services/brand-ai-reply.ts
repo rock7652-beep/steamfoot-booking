@@ -27,6 +27,7 @@ import { brandAiServiceLimits, readBrandAiHqSwitch } from "./brand-ai-control";
 export { brandAiServiceLimits };
 
 type Input = {
+  verifiedBrandChannel?: boolean;
   webhookEventId?: string;
   userId?: string;
   sourceType?: string;
@@ -77,6 +78,25 @@ export async function handleBrandAiText(
     if (hqSwitch === "unavailable")
       log("brand_ai_control_unavailable", { outcome: "ERROR", code: "CONTROL_UNAVAILABLE", stage: "configuration" });
     return;
+  }
+  let managerScope: string | undefined;
+  if (input.verifiedBrandChannel) {
+    const {parseControl} = await import("@/lib/brand-manager-policy");
+    const control = parseControl(input.text);
+    try {
+      const {managerTurn} = await import("./brand-manager-link");
+      const turn = await managerTurn(input.userId!,control);
+      if (turn.reply) {
+        if (safe() && await readBrandAiHqSwitch(database)==="enabled")
+          await replySteamButlerMessage(input.replyToken!,[turn.reply],{format:"native-text"});
+        return;
+      }
+      managerScope = turn.scope;
+    } catch {
+      // Never forward a code or mix a private conversation into public memory on failure.
+      log("brand_manager_unavailable",{stage:"memory"});
+      return;
+    }
   }
   const serviceLimits = brandAiServiceLimits(env);
   const sessionTurnLimit = serviceLimits.sessionTurns;
@@ -159,7 +179,7 @@ export async function handleBrandAiText(
   try {
     if (env.BRAND_AI_VERSION === "2") {
       if (!safe()) return;
-      memory = await loadBrandMemory(input.userId!, database);
+      memory = await loadBrandMemory(managerScope ?? input.userId!, database);
       if (!(await reserveBrandSessionTurn(memory, sessionTurnLimit, database))) {
         // Abnormal burst from one customer: no model call; the event stays ERROR.
         log("brand_ai_session_limit", { outcome: "ERROR", code: "SESSION_TURN_LIMIT", stage: "budget" });
@@ -235,6 +255,10 @@ export async function handleBrandAiText(
     if ((await readBrandAiHqSwitch(database)) !== "enabled") {
       log("brand_ai_suppressed", { outcome: "ERROR", code: "HQ_INACTIVE", stage: "delivery" });
       return;
+    }
+    if (input.verifiedBrandChannel) {
+      const {managerTurn} = await import("./brand-manager-link");
+      if ((await managerTurn(input.userId!,null)).scope !== managerScope) return;
     }
     if ((memory && !(await brandMemoryCurrent(memory, database))) || !safe()) {
       log("brand_ai_suppressed", {

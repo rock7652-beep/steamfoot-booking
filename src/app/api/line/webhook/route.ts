@@ -106,7 +106,7 @@ export async function POST(req: Request) {
 
       for (const event of events) {
         try {
-          await handleSteamButlerEvent(event);
+          await handleSteamButlerEvent(event, isSteamButlerLineDestination(destination));
         } catch {
           console.error("[Brand LINE] Event handler error");
         }
@@ -165,7 +165,7 @@ export async function POST(req: Request) {
   }
 }
 
-async function handleSteamButlerEvent(event: LineWebhookEvent) {
+async function handleSteamButlerEvent(event: LineWebhookEvent, verifiedBrandChannel: boolean) {
   if (event.type !== "message" || event.message?.type !== "text") {
     return;
   }
@@ -177,7 +177,9 @@ async function handleSteamButlerEvent(event: LineWebhookEvent) {
     logBrandLineEvent("brand_line_command_ignored");
     // Shared LINE reply decision: the brand AI answers only what no brand rule takes.
     if (!isBrandRuleText(text)) {
+      if (!verifiedBrandChannel && (await import("@/lib/brand-manager-policy")).parseControl(text)) return;
       await handleBrandAiText({
+        verifiedBrandChannel,
         webhookEventId: event.webhookEventId,
         userId: event.source?.userId,
         sourceType: event.source?.type,
