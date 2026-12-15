@@ -12,6 +12,9 @@ it('requires both releases, matching store and page, verification and explicit c
   expect(requestedPublicAI(row, 'a', '111')).toBe(false);
   vi.stubEnv('MESSENGER_ONBOARDING_RELEASE', 'public');
   expect(requestedPublicAI(row, 'a', '111')).toBe(true);
+  const legacy = { ...row, credential: { ...row.credential } };
+  Reflect.deleteProperty(legacy.credential, 'aiEnabled');
+  expect(requestedPublicAI(legacy, 'a', '111')).toBe(false);
   expect(requestedPublicAI(row, 'b', '111')).toBe(false);
   expect(requestedPublicAI(row, 'a', '222')).toBe(false);
   for (const change of [{ enabled: false }, { verifiedAt: null }, ...[{ revoked: true }, { pending: true }, { aiEnabled: false }].map(fields => ({ credential: { ...row.credential, ...fields } }))]) {

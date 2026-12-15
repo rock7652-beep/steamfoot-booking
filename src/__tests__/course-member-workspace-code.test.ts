@@ -9,7 +9,7 @@ const m=vi.hoisted(()=>{
 });
 vi.mock('@/app/(dashboard)/dashboard/courses/member-workspace',()=>({CourseMemberWorkspace:m.component}));
 vi.mock('@/components/frontend-preview/quick-link',()=>({FrontendPreviewQuickLink:m.previewLink}));
-vi.mock('@/components/course-health-workspace',async()=>{await m.healthReady;return {CourseHealthWorkspace:m.healthWorkspace};});
+vi.mock('@/components/staff-customer-health-tracking',async()=>{await m.healthReady;return {StaffCustomerHealthTracking:m.healthWorkspace};});
 vi.mock('next/dynamic',async()=>({default:(await vi.importActual<typeof import('next/dist/shared/lib/app-dynamic')>('next/dist/shared/lib/app-dynamic')).default}));
 import {CourseMemberWorkspaceEntry,courseMemberWorkspaceCode} from '@/app/(dashboard)/dashboard/courses/member-workspace-entry';
 it('waits for the actual component and first-render shared dependencies before declaring code ready',async()=>{

@@ -53,6 +53,7 @@ export type BrandAiDiagnostics = {
 };
 const validationCodes = new Set([
   "INVALID_HANDOFF",
+  "INVALID_WAIT",
   "INVALID_SOURCES",
   "MISSING_SUBSCRIPTION_TERM",
   "UNAPPROVED_URL",

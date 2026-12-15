@@ -264,6 +264,11 @@ async function readDashboardLayout({
       initialNoticeSummary={await (await initialNoticeSummaryReaderPromise)()}
       cashDrawerStoreId={effectiveStoreId && permissions.includes("cashDrawer.read") && effectiveFeatures[FEATURES.CASH_DRAWER] && await canReadInventoryFinance(effectiveStoreId, user) ? effectiveStoreId : undefined}
       operationGuidePreview={isOperationGuidePreview()}
+      guideFitnessEnabled={industryModule === "course" && !!effectiveStoreId && isOperationGuidePreview() &&
+        !!await prisma.storeFeatureEntitlement.findFirst({
+          where: { storeId: effectiveStoreId, featureKey: "business.fitness", status: "ENABLED" },
+          select: { storeId: true },
+        })}
       hqOperationGuide={isAdmin && !effectiveStoreId && await checkPermission(user.role, user.staffId, "audit.read")}
       industryModule={industryModule}
       isOwner={isOwnerLevel}

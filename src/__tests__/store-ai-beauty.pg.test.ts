@@ -3,6 +3,7 @@
 // bookings and plans; the model is scripted.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-beauty.pg.test.ts
 import { FEATURES } from "@/lib/feature-flags";
+import { describeRealModel, realConversation, realModelEnv, realModelTransport } from "./helpers/store-ai-real-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiRequestData } from "./helpers/ai-request";
 
@@ -58,7 +59,7 @@ const notify = vi.fn(async () => ({ status: "sent" as const, sentCount: 1, faile
 const loading = vi.fn(async () => ({ started: true as const }));
 let event = 0;
 const send = (lineUserId: string, text: string, transport: typeof fetch) =>
-  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId: `beauty-evt-${++event}`, sourceType: "user", env, transport,
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId: `beauty-evt-${++event}`, sourceType: "user", env: transport === realModelTransport ? realModelEnv() : env, transport,
     reply: reply as never, notify: notify as never, loading: loading as never });
 
 const sized = (output: unknown[]) => async (_url: RequestInfo | URL, init?: RequestInit) => Response.json({ status: "completed",
@@ -841,3 +842,31 @@ it.skipIf(!enabled)("E7 care context (beauty): plan notices reach the model for 
   await send("U-guest", "你好", guest);
   expect((aiRequestData(body(guest)).approvedKnowledge as { id: string }[]).some((s) => s.id === "customer-care-notices")).toBe(false);
 });
+
+for (const moduleName of ["beauty"]) {
+  describeRealModel(moduleName + " LINE closure and follow-up", enabled, () => {
+    it("real model: waits after closure and answers a new balance request", async () => {
+      await seed();
+      const delivered: string[] = [];
+      const tools: string[][] = [];
+      const result = await realConversation({
+        module: moduleName, name: "closure-balance", messages: ["有找到了，謝謝唷", "謝謝，另外請問我的方案還剩幾次？"],
+        say: async (message) => {
+          const before = replies.length;
+          const status = await send("U-beauty", message, realModelTransport);
+          delivered.push(status);
+          const log = await turnLog();
+          tools.push((log as { tools?: { name: string }[] }).tools?.map(t => t.name) ?? []);
+          return { outcome: log.outcome, text: replies.slice(before).join("") };
+        },
+        inspect: async () => ({ delivered, tools, repliesSent: replies.length, notices: notify.mock.calls.length }),
+      });
+      expect(result.outcomes).toEqual(["WAIT", "ANSWER"]);
+      expect(result.delivered).toEqual(["WAITED", "REPLIED"]);
+      expect(result.tools[0]).toEqual([]);
+      expect(result.tools[1]).toContain("get_my_beauty_plans");
+      expect(result.repliesSent).toBe(1);
+      expect(result.notices).toBe(0);
+    }, 120_000);
+  });
+}

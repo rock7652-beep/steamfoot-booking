@@ -1,6 +1,6 @@
 import type {OperationGuide} from "./operation-guide-types";
 export const customerMessagesGuide:OperationGuide={
-  id:"LINE-MANUAL-01",category:"care",title:"如何自行編寫訊息，篩選顧客並安排 LINE 發送？",
+  id:"LINE-MANUAL-01", "publicHelp": false,category:"care",title:"如何自行編寫訊息，篩選顧客並安排 LINE 發送？",
   summary:"選顧客、寫內容、選發送時間、預覽確認，再發送。",
   answer:"從顧客管理點「發送訊息」，先選收件人或帶入已勾選名單，再自由編寫文字。核對收件人與時間後確認，並在「發送紀錄」查看結果。",
   path:"後台 → 顧客管理 → 發送訊息／發送紀錄",

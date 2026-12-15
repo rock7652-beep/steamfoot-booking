@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at e919aa5e. No logged-in operation acceptance is implied. */
 export const dailyOperationGuides20260928: OperationGuide[] = [
   {
-    id: "C143", category: "booking", title: "音樂課程要先設定哪些售價、期數與排課規則？",
+    id: "C143", "publicHelp": false, category: "booking", title: "音樂課程要先設定哪些售價、期數與排課規則？",
     summary: "音樂教室先建立課程名稱／科目，再於收費方案設定課型、每堂學費、每期堂數、效期與排課方式。",
     answer: "課程與收費方案已分開；每期堂數可依店家商品設定，音樂課只使用堂數，每位每次固定 1 堂。",
     path: "課程管理 → 新增課程／收費方案", keywords: "音樂教室 吉他課 課程科目 收費方案 私課 自組班 團體班 每堂學費 每期堂數 固定時段 每次約課 有效天數 免費體驗 付費體驗",
@@ -15,19 +15,36 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/workspace.tsx", "src/server/actions/course.ts", "src/server/services/course-availability.ts"],
   },
   {
-    id: "C144", category: "booking", title: "音樂課如何找老師與教室空位並建立課表？",
-    summary: "依序選排課模式、課程、時長、日期與教室，再從可排時段選老師，可建立單堂或每週一整期。",
+    id: "C144", "publicHelp": true, category: "booking", title: "音樂課如何找老師與教室空位並建立課表？",
+    summary: "依一般／體驗、排課模式、教學項目、時間與教室建立課次；一般開放課可同時安排固定學員。",
     answer: "空位會同時核對店家授課時間、老師可授課時間、教室及既有課表。",
-    path: "音樂課表 → 新增課程／找空位", keywords: "音樂課表 排課模式 開放選課 指定學員 找空位 可排時段 老師 教室 每週固定 一整期 30 60 90 120",
-    steps: ["先選目前已開啟的排課模式，再選課程、30／60／90／120 分鐘時長、日期及教室。", "等日期與教室就緒後，從可排時段選時間與老師；需要時展開不能排的原因。", "選單堂，或勾每週固定排一整期後建立，再接著選學員。"],
+    path: "音樂課表 → 新增預約 → 新增排課", keywords: "音樂課表 排課模式 開放選課 指定學員 找空位 可排時段 老師 教室 每週固定 一整期 30 60 90 120 混合排課 同時安排固定學員 總名額 剩餘名額 一般單次課 不需選收費方式 安排週數 指定學員不限名額 空間不限名額 指定學員不限名額 空間不限名額",
+    steps: [
+  "在原課表新增排課，選固定、單次或體驗，依目前已開啟的模式選指定學員或開放選課；再核對教學項目、時長、日期與教室。",
+  "等時間與教室就緒後，選有資格且可授課的老師；有衝突時先讀原因。一般單次課不需要先選收費方式，體驗則須選適用體驗收費。",
+  "一般純指定課不限名額；一般開放課填總名額，需要固定名單時勾「同時安排固定學員」，固定與自由加入共用總容量。",
+  "固定課選每週／隔週並持續至取消後續；一般單次可填安排週數（1–53），體驗僅一堂。檢查安排摘要與各日期衝突後送出一次，再回原課表核對。"
+],
     important: "畫面列出空位後到正式建立前仍可能有其他人排課；送出時會重新檢查，每堂衝突就不建立該請求。",
-    success: "新課出現在正確日期、老師與教室的課表，固定排課堂數符合課程每期堂數。",
-    details: ["未開啟的排課模式不會出現在精靈，舊頁面送出也會被拒絕；要恢復先依 C177 開啟。", "老師原固定課保留的空位只能排單次臨時課，不能再勾整期固定。", "沒有合適空位時先換日期或時長，或核對店家授課時間、老師例外及教室使用狀態，不要任意覆蓋衝突。"],
+    success: "新課出現在正確日期、老師與教室，固定名單及總名額正確；安排不代表已付款或扣堂。",
+    details: [
+  "未開啟的排課模式不會出現在精靈，舊頁面送出也會被拒絕；要恢復先依 C177 開啟。",
+  "老師原固定課保留的空位只能排單次臨時課，不能再建立重複固定系列。",
+  "沒有合適空位時先換日期或時長，或核對店家授課時間、老師例外及教室使用狀態，不要任意覆蓋衝突。",
+  "混合排課須同時開啟開放選課與指定學員，限一般課。固定名單可先安排未購課者，購課／繳費在原名單處理，出席時重新核對個人方案；體驗與租借不套用混合課。",
+  "固定學員與自由選課共用容量；固定學員請假釋出該名額，課仍開放。固定系列延續名單，既有課不會自動轉成混合課；修改名單、模式或容量後不能冒用原成功請求。"
+],
     modules: ["course"], permission: "booking.create", additionalPermissions: ["booking.read"], feature: null, kind: "howto", verification: "source-reviewed",
-    sources: ["src/app/(dashboard)/dashboard/courses/music-schedule-wizard.tsx", "src/server/actions/course-slot-matches.ts", "src/server/actions/course.ts"],
+    sources: [
+  "src/app/(dashboard)/dashboard/courses/music-schedule-wizard.tsx",
+  "src/server/actions/course-slot-matches.ts",
+  "src/server/actions/course.ts",
+  "src/components/admin/course-fixed-learners-toggle.tsx",
+  "src/server/services/course-booking.ts"
+],
   },
   {
-    id: "C145", category: "booking", title: "音樂課怎麼記錄出席、曠課、請假與恢復待點名？",
+    id: "C145", "publicHelp": true, category: "booking", title: "音樂課怎麼記錄出席、曠課、請假與恢復待點名？",
     summary: "逐位或批次記錄學員；出席與曠課扣 1 堂，自組班及團體班的請假規則不同。",
     answer: "自組班請假不扣堂、可在期限內另約；團體班請假仍扣 1 堂，兩者都保留缺課紀錄。",
     path: "音樂課表 → 課程名單；音樂課表 → 請假學員／待點名學員", keywords: "音樂 點名 簽到 出席 曠課扣堂 請假 個別課 自行取消 團班請假仍扣堂 自組班 團體班 恢復待點名 批次點名 累計缺課",
@@ -39,7 +56,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/app/(dashboard)/dashboard/courses/daily-attendance-list.tsx", "src/server/actions/course-members.ts", "src/server/services/course-booking.ts", "src/lib/course-debit-policy.ts", "src/lib/course-leave-message.ts"],
   },
   {
-    id: "C146", category: "booking", title: "音樂課老師請假或曠課，學員與補課怎麼處理？",
+    id: "C146", "publicHelp": true, category: "booking", title: "音樂課老師請假或曠課，學員與補課怎麼處理？",
     summary: "先記錄老師狀態；系統返還該堂已扣或保留的權益，老師曠課後才能安排免費補課。",
     answer: "老師請假／曠課不會替學員新增出勤；免費補課另排一堂，且不增加原課期數。",
     path: "音樂課表 → 課程名單 → 老師", keywords: "老師請假 老師曠課 教師缺席 學員免點名 免費補課 原課期數 更正紀錄 出勤已儲存 名單尚未核對 重新開啟",
@@ -51,7 +68,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/actions/course.ts", "src/server/actions/course-members.ts"],
   },
   {
-    id: "C147", category: "staff", title: "音樂老師的每週可授課時間與單日請假怎麼設定？",
+    id: "C147", "publicHelp": true, category: "staff", title: "音樂老師的每週可授課時間與單日請假怎麼設定？",
     summary: "可沿用店家時間，或逐日設定多段可授課時間；單日例外另記請假或臨時加開。",
     answer: "老師固定時間與單日例外會一起影響找空位及正式排課，單日例外優先。",
     path: "人員管理 → 老師 → 可授課時間", keywords: "音樂老師 可授課時間 沿用店家 每週 多段時段 單日例外 請假 臨時加開 反灰",
@@ -63,7 +80,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/course-staff-availability-editor.tsx", "src/server/actions/course-availability.ts", "src/server/services/course-availability.ts"],
   },
   {
-    id: "C148", category: "booking", title: "音樂固定課要調課或改回原時段，怎麼操作？",
+    id: "C148", "publicHelp": true, category: "booking", title: "音樂固定課要調課或改回原時段，怎麼操作？",
     summary: "先分清暫時調課或永久換固定時段；暫時調課才保留原時段占用與可恢復關聯。",
     answer: "調課不是刪除後重建；成功前原課保留，失敗時也不會消失。",
     path: "音樂課表 → 選課次 → 調課", keywords: "音樂調課 原時段 已調課 改回原時段 老師 教室 原課保留 這堂 連續幾週 換固定時段 之後都改 永久 臨時",
@@ -75,7 +92,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/workspace.tsx", "src/app/(dashboard)/dashboard/courses/course-schedule-board.tsx", "src/app/(dashboard)/dashboard/courses/music-schedule-wizard.tsx", "src/server/actions/course.ts"],
   },
   {
-    id: "C149", category: "plans", title: "音樂方案的購買期數、堂數與到期日怎麼算？",
+    id: "C149", "publicHelp": false, category: "plans", title: "音樂方案的購買期數、堂數與到期日怎麼算？",
     summary: "音樂方案儲存單期堂數、每堂學費與單期效期；實際期數、折扣與贈課於每次購買時決定。",
     answer: "到期日從第一堂被正式結算的課程日期起算，不是從店內結帳日或建立方案日開始。",
     path: "收費方案；顧客管理／課表名單 → 學員繳費", keywords: "音樂方案 購買期數 堂數 每堂學費 有效天數 第一堂上課 到期日 團班請假啟用 贈課 折扣 插班 期別快照",

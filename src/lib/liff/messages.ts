@@ -59,6 +59,8 @@ export const storeMapUrl = "https://maps.app.goo.gl/EyqUvkAaHCxu6iWz5?g_st=ic";
 
 export const liffMessages = {
   shell: {
+    slowEntry: "如果畫面一直沒有變化，請重新整理。",
+    reloadEntry: "重新整理",
     welcomeTitle: (storeName: string) => `歡迎使用${storeName} LINE 會員服務`,
     welcomeBody: "為了讓您查詢預約、剩餘堂數與接收服務提醒，請先確認您的會員資料。",
     courseWelcomeBody: "為了讓您查詢課程、預約與接收服務提醒，請先確認您的會員資料。",
@@ -279,6 +281,8 @@ export const liffMessages = {
   // 本 namespace 是「顧客自己看的版本」，文案更友善、加醫療免責。
   // 不寫醫療性語言（不用「診斷 / 治療 / 預防」），用「保養 / 追蹤 / 觀察」。
   health: {
+    timeout: "健康紀錄載入超過 10 秒，請重新整理。若仍無法開啟，請把查核碼提供給門市。",
+    reference: "查核碼",
     // page header
     title: "我的健康紀錄",
     initializing: "正在連接 LINE…",

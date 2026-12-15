@@ -10,6 +10,7 @@ datasource db {
 }
 
 enum BrandAiReplyOutcome {
+  WAIT
   ANSWER
   HANDOFF
   ERROR

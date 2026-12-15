@@ -30,3 +30,13 @@ it("refuses an unexpected Login channel", () => {
   vi.stubEnv("STEAMFOOT_MEMBER_ACCEPTANCE_LIFF_ID", "otherchannel-Test");
   expect(() => resolveLoginAcceptanceLiffId("zhubei", "member")).toThrow();
 });
+it("limits the health LIFF to staging members on the isolated health branch", () => {
+  vi.stubEnv("VERCEL_GIT_COMMIT_REF", "fix/liff-health-timeout-20261214");
+  expect(resolveLoginAcceptanceLiffId("staging", "member")).toBe("2010761154-DoNGpXyp");
+  expect(resolveLoginAcceptanceLiffId("staging", "trial")).toBeNull();
+  expect(resolveLoginAcceptanceLiffId("taichung", "member")).toBeNull();
+  vi.stubEnv("DIRECT_URL", "");
+  expect(() => resolveLoginAcceptanceLiffId("staging", "member")).toThrow();
+  vi.stubEnv("VERCEL_ENV", "production");
+  expect(resolveLoginAcceptanceLiffId("staging", "member")).toBeNull();
+});

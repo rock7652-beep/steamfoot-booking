@@ -71,6 +71,12 @@
   "git": {
     "deploymentEnabled": {
       "feat/messenger-self-service-ai": false,
+      "feat/brand-guide-search-20261215": false,
+      "fix/brand-line-wait-20261215": false,
+      "fix/four-module-health-management-20261215": false,
+      "fix/skip-unapproved-preview-20261213": false,
+      "claude/ai-m4a-renewal-research-1796777835": false,
+      "claude/steamfoot-daily-report-optimization-ve4tn7": false,
       "feat/messenger-inquiry-source": false,
       "fix/messenger-mobile-pilot-pair": false,
       "fix/messenger-production-build-root": false,

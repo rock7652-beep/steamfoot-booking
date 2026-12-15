@@ -1,0 +1,8 @@
+/* A delayed discrete reveal also works when hydration never starts. */
+.retry {
+  animation: showRetry 0s 10s backwards;
+}
+@keyframes showRetry {
+  from { visibility: hidden; }
+  to { visibility: visible; }
+}

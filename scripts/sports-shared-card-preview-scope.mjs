@@ -69,6 +69,7 @@ const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
   "feat/record-list-density",
   "fix/monthly-adjustment-feedback-density",
   "fix/liff-health-change-range-20261104",
+  "fix/liff-health-timeout-20261214",
   SCHEDULE_CONFLICT_PREVIEW_BRANCH, CALENDAR_PHASE_PREVIEW_BRANCH,
   "feat/closed-day-slot-additions-20261101",
   "fix/silverlily-calendar-loading-20261031",

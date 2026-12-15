@@ -1,0 +1,33 @@
+import { expect, it } from "vitest";
+import { storeTurnContext } from "../server/services/store-ai-turn-context";
+
+const question = { speaker: "assistant", text: "想參加的話告訴我人數，我幫您記錄參加意願給門市。" } as const;
+it("only treats a recent assistant question as a possible open field", () => {
+  expect(storeTurnContext([question], [], false)).toContain("你剛詢問人數");
+  expect(storeTurnContext([question, { ...question, speaker: "user" }], [], false)).not.toContain("你剛詢問人數");
+  expect(storeTurnContext([{...question, text: "想安排哪一天？"}], [], false)).toContain("補資料");
+  expect(storeTurnContext([{...question, text: "已收到，謝謝。"}], [], false)).not.toContain("有提問");
+});
+it("prefers explicit context, pending selection and delivered messages over inferred follow-ups", () => {
+  expect(storeTurnContext([question], [{id:"conversation-context"}], true)).toContain("引用");
+  expect(storeTurnContext([question], [], true)).toContain("時段");
+  expect(storeTurnContext([question], [{id:"store-delivered-replies"}], false)).toContain("門市");
+  expect(storeTurnContext([], [{id:"store-manual-replies"}], false)).toContain("店長");
+  expect(storeTurnContext([], [{id:"store-actions"}], false)).not.toContain("無前文");
+  expect(storeTurnContext([], [], false)).toContain("婉拒");
+});
+
+import { countReplyScope } from "../server/services/store-ai-turn-context";
+it("bounds count-only replies without widening access to any operation", () => {
+  const quote = [{ id: "conversation-context", unavailableQuote: true }];
+  expect(countReplyScope("好，我們 2 個人", question.text, [], false)).toBe("interest");
+  expect(countReplyScope("我們會去，2 位", question.text, quote, false)).toBe("unresolved");
+  expect(countReplyScope("我們會去，兩位", "", [], false)).toBe("unresolved");
+  for (const size of ["四位", "好，四位"]) expect(countReplyScope(size, "", [], false)).toBe("normal");
+  expect(countReplyScope("兩位", "要預約幾位？", [], false)).toBe("normal");
+  expect(countReplyScope("兩位", question.text, [{id:"store-manual-replies"}], false)).toBe("normal");
+  expect(countReplyScope("兩位", question.text, [], true)).toBe("normal");
+  for (const message of ["改成兩位", "兩位？", "我們兩位，能改明天嗎？", "2 位，請真人回電", "兩位都胸悶"]) {
+    expect(countReplyScope(message, question.text, quote, false)).toBe("normal");
+  }
+});

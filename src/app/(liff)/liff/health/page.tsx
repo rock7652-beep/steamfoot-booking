@@ -21,7 +21,12 @@ import { HealthView } from "./health-view";
 
 export const dynamic = "force-dynamic";
 
-export default async function LiffHealthPage() {
+export default async function LiffHealthPage({ searchParams }: {
+  searchParams: Promise<{ entry?: string | string[] }>;
+}) {
+  if ((await searchParams).entry === "rich_menu") {
+    console.info("[liff-entry-request]", { source: "rich_menu", page: "health", stage: "destination" });
+  }
   const storeSlug = await resolveStoreSlugForLiff();
   if (!storeSlug) {
     return <NotOpenForLiff message={liffMessages.error.cannotConfirmStore} />;

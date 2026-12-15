@@ -1,3 +1,4 @@
+import { reportLiffMemberSessionExpired } from "./session-events";
 import { refreshLiffSession } from "./session-refresh";
 import {
   fetchLiffHealthSummary,
@@ -13,12 +14,26 @@ type RecoveryResult = {
 export async function loadHealthWithSessionRefresh(
   input: SessionInput,
   deps: {
+    signal?: AbortSignal;
+    readToken?: () => string | null;
+    onVerified?: () => void;
     exchange?: (input: SessionInput) => Promise<unknown>;
     loadHealth?: () => Promise<FetchLiffHealthSummaryResult>;
   } = {},
 ): Promise<FetchLiffHealthSummaryResult | RecoveryResult> {
-  const session = await refreshLiffSession(input, deps.exchange);
+  let session = await refreshLiffSession(input, deps.exchange, deps.signal, !!deps.readToken);
+  if (deps.signal?.aborted) return { status: "service_unavailable" };
+  if (session.status === "expired" && deps.readToken) {
+    const idToken = deps.readToken();
+    if (idToken && idToken !== input.idToken) {
+      session = await refreshLiffSession({ ...input, idToken }, deps.exchange, deps.signal);
+    } else if (idToken && !deps.exchange) {
+      reportLiffMemberSessionExpired(input.storeSlug);
+    }
+  }
+  if (deps.signal?.aborted) return { status: "service_unavailable" };
   if (session.status !== "session_created") return { status: session.status };
+  deps.onVerified?.();
   try {
     return await (deps.loadHealth ?? fetchLiffHealthSummary)();
   } catch {

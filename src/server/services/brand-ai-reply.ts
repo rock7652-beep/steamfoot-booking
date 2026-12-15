@@ -12,7 +12,7 @@ import { prisma } from "@/lib/db";
 import { isBrandRuleText } from "@/lib/line-reply-decision";
 import { replySteamButlerMessage, startLineLoadingAnimation, type LineLoadingResult } from "@/lib/line";
 import { selectBrandAiAnswer, type BrandAiEnv } from "./brand-ai-provider";
-import { brandKnowledge } from "./brand-ai-knowledge";
+import { brandTurnKnowledge } from "./brand-ai-knowledge";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
 import {
   reserveBrandAiCall,
@@ -208,11 +208,13 @@ export async function handleBrandAiText(
       reserved = false;
     }
     const latencyMs = Math.min(2147483647, Math.max(0, Date.now() - started));
-    // Keep ERROR until LINE confirms success. If persistence fails, do not send.
+    // A validated wait is terminal. Do not send, write a fictitious reply or change the profile.
+    // All other turns stay ERROR until delivery succeeds.
     await database.brandAiReplyLog.update({
       where: { webhookEventId },
       data: {
         ...(diagnostic ? { diagnostics: diagnostic } : {}),
+        ...(answer.outcome === "WAIT" ? { outcome: "WAIT" as const } : {}),
         faqId: answer.faqId,
         ...(answer.knowledgeVersion
           ? {
@@ -225,7 +227,16 @@ export async function handleBrandAiText(
         latencyMs,
       },
     });
-    if (!safe() || (memory && !(await brandMemoryCurrent(memory, database)))) {
+    const loadingResult = await loading;
+    if (answer.outcome === "WAIT") {
+      log("brand_ai_result", { outcome: "WAIT", route: "wait", latencyMs });
+      return;
+    }
+    if ((await readBrandAiHqSwitch(database)) !== "enabled") {
+      log("brand_ai_suppressed", { outcome: "ERROR", code: "HQ_INACTIVE", stage: "delivery" });
+      return;
+    }
+    if ((memory && !(await brandMemoryCurrent(memory, database))) || !safe()) {
       log("brand_ai_suppressed", {
         outcome: "ERROR",
         code: "SAFETY_OR_SESSION_STALE",
@@ -235,8 +246,8 @@ export async function handleBrandAiText(
     }
     // Recheck after storage/session awaits, immediately before starting LINE delivery.
     // A valid generation can become stale while persisting its audit record.
-    if (answer.knowledgeVersion && answer.knowledgeVersion !== brandKnowledge(
-      input.text + JSON.stringify(memory?.profile ?? emptyBrandProfile),
+    if (answer.knowledgeVersion && answer.knowledgeVersion !== brandTurnKnowledge(
+      input.text, memory?.profile ?? emptyBrandProfile,
     ).version) {
       log("brand_ai_suppressed", {
         outcome: "ERROR", code: "KNOWLEDGE_CHANGED", stage: "delivery",
@@ -244,15 +255,16 @@ export async function handleBrandAiText(
       return;
     }
     stage = "delivery";
-    const loadingResult = await loading;
     if (!loadingResult.started) log("brand_ai_loading_not_started", { reason: loadingResult.reason, httpStatus: loadingResult.httpStatus ?? null });
+    const replyText = memory && answer.outcome === "ERROR" && diagnostic?.route === "uncertain"
+      ? "抱歉，這次沒能確認答案。如果還需要協助，請告訴我想完成的操作或遇到的問題。"
+      : answer.text;
     const reply = await replySteamButlerMessage(
       input.replyToken!,
-      [{ type: "text", text: answer.text }],
+      [{ type: "text", text: replyText }],
       { format: "native-text", ...(memory ? { timeoutMs: 8000 } : {}) },
     );
-    // The brand domain never offers a wait (only the store LINE domain does), so WAIT cannot reach this log.
-    const outcome = reply.success && answer.outcome !== "WAIT" ? answer.outcome : "ERROR";
+    const outcome = reply.success ? answer.outcome : "ERROR";
     if (!reply.success && diagnostic)
       diagnostic.failures.push({
         attempt: diagnostic.attempts,
@@ -268,7 +280,7 @@ export async function handleBrandAiText(
     if (memory && reply.success && answer.profile && safe()) {
       stage = "memory";
       const saved = await saveBrandMemory(memory, answer.profile, database,
-        appendBrandTurns(memory.recent ?? [], input.text, answer.text));
+        appendBrandTurns(memory.recent ?? [], input.text, replyText));
       if (!saved)
         log("brand_ai_memory_stale", {
           outcome: "ERROR",
