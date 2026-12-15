@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at 693c8446. No logged-in operation acceptance is implied. */
 export const dailyOperationGuides20260930: OperationGuide[] = [
   {
-    id: "B11", category: "hours", title: "同一組服務時段，怎麼套用到多個指定日期？",
+    id: "B11", "publicHelp": true, category: "hours", title: "同一組服務時段，怎麼套用到多個指定日期？",
     summary: "先完成來源日設定，再跨月複選 1～62 個未來日期；選取日期會更新為本次設定。",
     answer: "指定日期只建立各日特殊設定，不會改每週固定規則；儲存後可從完成提示立即復原本批操作。",
     path: "設定 → 營業與預約 → 選來源日期 → 套用其他日期 → 套用到指定日期",
@@ -94,7 +94,7 @@ export const dailyOperationGuides20260930: OperationGuide[] = [
   ]
 },
   {
-    id: "C155", category: "settings", title: "音樂課程、方案、教室與老師的顯示順序怎麼調整？",
+    id: "C155", "publicHelp": true, category: "settings", title: "音樂課程、方案、教室與老師的顯示順序怎麼調整？",
     summary: "清除搜尋與篩選後，可拖曳排序；手機也可點排序把手選上移／下移，成功後會保存門市共用順序。",
     answer: "上架與下架項目各自排序；課程、方案、教室與老師的順序會套用到對應管理及選擇清單。",
     path: "課程管理／方案管理／教室管理／教師管理 → 排序把手",

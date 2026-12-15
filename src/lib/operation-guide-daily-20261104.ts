@@ -3,7 +3,7 @@ import type { OperationGuide } from './operation-guide-types';
 /** Backend instructions checked against main d3125942; authenticated acceptance is separate. */
 export const dailyOperationGuides20261104: OperationGuide[] = [
   {
-    id: 'BEAUTY11', category: 'booking', title: '同一位顧客如何合併不同主服務？',
+    id: 'BEAUTY11', "publicHelp": true, category: 'booking', title: '同一位顧客如何合併不同主服務？',
     summary: '使用不同主服務的有效多次方案依序安排；每段保留自己的方案、技師及整理時間。',
     answer: '在美業新增預約選定具名顧客、主服務及可用方案，有其他適用方案時展開「合併其他服務」；需要不同技師才勾選「分別安排技師」。',
     path: '美業班表 → 新增預約 → 顧客與使用方案 → 合併其他服務',
@@ -31,7 +31,7 @@ export const dailyOperationGuides20261104: OperationGuide[] = [
     sources: ['src/components/beauty/collection-panel.tsx', 'src/components/admin/payment-split-fields.tsx', 'src/lib/beauty/payment-splits.ts', 'src/server/actions/beauty.ts', 'src/server/beauty/commerce.ts', 'src/server/actions/beauty-native-transactions.ts'],
   },
   {
-    id: 'BEAUTY13', category: 'hours', title: '美業如何臨時開放或關閉當日時段？',
+    id: 'BEAUTY13', "publicHelp": true, category: 'hours', title: '美業如何臨時開放或關閉當日時段？',
     summary: '班表直接管理單日時段；不改整週服務時間、名額或原預約。',
     answer: '在班表選好日期，點右上角「管理時段」，切換單格開放／關閉或加入臨時時段，確認並儲存後才生效。',
     path: '美業班表 → 選日期 → 管理時段',

@@ -155,7 +155,7 @@ export const additionalGuides: OperationGuide[] = [
 ...dailyOperationGuides20261103,
   sessionAdjustmentGuide,
   {
-    "id": "S01",
+    "id": "S01", "publicHelp": true,
     "category": "start",
     "title": "第一次使用，要先設定什麼？",
     "summary": "先完成營業時間、方案與收款設定，再安排人員和提醒；設定後用測試資料走一次預約流程。",
@@ -183,7 +183,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先完成營業時間、方案與收款設定，再安排人員和提醒；設定後用測試資料走一次預約流程。"
   },
   {
-    "id": "S02",
+    "id": "S02", "publicHelp": true,
     "category": "start",
     "title": "首頁的待處理事項，要從哪裡開始？",
     "summary": "先處理需要確認的收款，再查看要回訪的顧客；首頁列出待辦，不代表已完成收款或聯繫。",
@@ -239,7 +239,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "要先完成上一個營業日的現金核對與閉店，才能接續開店。請核對畫面上的營業日。"
   },
 {
-  "id": "A04",
+  "id": "A04", "publicHelp": true,
   "category": "booking",
   "title": "如何替顧客新增預約？",
   "summary": "從新增預約右側視窗選顧客、日期、人數與可用時段；窄畫面會自動重排，未儲存內容不因尺寸切換消失。",
@@ -281,7 +281,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "從新增預約右側視窗選顧客、日期、人數與可用時段；窄畫面會自動重排，未儲存內容不因尺寸切換消失。"
 },
 {
-  "id": "A05",
+  "id": "A05", "publicHelp": true,
   "category": "booking",
   "title": "怎麼查看當日預約、狀態並直接聯絡顧客？",
   "summary": "依月份與日期查看精簡清單、狀態、統計與顧客聯絡方式；手機、平板與舊 iPad 會用緊湊版面保留主要操作。",
@@ -324,7 +324,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "切換月份與日期查看精簡清單、狀態與統計；需要聯絡時直接點顧客電話旁的「撥打」，不必先開預約詳情。"
 },
   {
-    "id": "A06",
+    "id": "A06", "publicHelp": true,
     "category": "booking",
     "title": "服務完成前，要核對哪些資料？",
     "summary": "完成服務會影響堂數與收款紀錄。送出前要核對顧客、實際到店人數、方案與付款狀態。",
@@ -362,7 +362,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "完成服務會影響堂數與收款紀錄。送出前要核對顧客、實際到店人數、方案與付款狀態。"
   },
   {
-    "id": "A08",
+    "id": "A08", "publicHelp": true,
     "category": "booking",
     "title": "顧客沒來，如何標記未到？",
     "summary": "未到可選「扣堂」或「扣堂並給 7 日補課資格」；補課預約未到不會再扣一次堂數或再發補課券。",
@@ -390,7 +390,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "未到可選「扣堂」或「扣堂並給 7 日補課資格」；補課預約未到不會再扣一次堂數或再發補課券。"
   },
   {
-    "id": "A09",
+    "id": "A09", "publicHelp": true,
     "category": "booking",
     "title": "同行預約只來一部分的人，怎麼處理？",
     "summary": "部分同行者未到時，原預約保留的方案堂數仍會扣除；缺席者是否取得補課資格，依本次選擇處理。",
@@ -418,7 +418,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "部分同行者未到時，原預約保留的方案堂數仍會扣除；缺席者是否取得補課資格，依本次選擇處理。"
   },
   {
-    "id": "A10",
+    "id": "A10", "publicHelp": true,
     "category": "booking",
     "title": "操作後沒看到更新，要再按一次嗎？",
     "summary": "先確認上一次是否已成功，再決定要不要重送，避免產生兩筆預約或收款。",
@@ -443,7 +443,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先確認上一次是否已成功，再決定要不要重送，避免產生兩筆預約或收款。"
   },
 {
-  "id": "B01",
+  "id": "B01", "publicHelp": true,
   "category": "hours",
   "title": "每週營業時間與顧客預約截止怎麼設定？",
   "summary": "每週營業時間、單日例外與本店顧客預約截止分開設定；以儲存後的確認值為準。",
@@ -479,7 +479,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "每週營業時間、單日例外與本店顧客預約截止分開設定；以儲存後的確認值為準。"
 },
   {
-    "id": "B02",
+    "id": "B02", "publicHelp": true,
     "category": "hours",
     "title": "中午休息或一天分兩段營業怎麼設定？",
     "summary": "一天可以分成多段服務時間，兩段之間的空檔就能保留作為午休。",
@@ -507,7 +507,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "一天可以分成多段服務時間，兩段之間的空檔就能保留作為午休。"
   },
   {
-    "id": "B03",
+    "id": "B03", "publicHelp": true,
     "category": "hours",
     "title": "某天臨時休息，怎麼停止新預約？",
     "summary": "將指定日期設為休息，可以停止新預約；原本已成立的預約仍需另行安排。",
@@ -534,7 +534,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "將指定日期設為休息，可以停止新預約；原本已成立的預約仍需另行安排。"
   },
   {
-    "id": "B04",
+    "id": "B04", "publicHelp": true,
     "category": "hours",
     "title": "臨時增開、關閉或重開時段怎麼做？",
     "summary": "當日時段管理可增開或調整單一時段，不必為一天的變動修改整週設定。",
@@ -570,7 +570,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "當日時段管理可增開或調整單一時段，不必為一天的變動修改整週設定。"
   },
   {
-    "id": "B06",
+    "id": "B06", "publicHelp": true,
     "category": "hours",
     "title": "單一時段想多接幾位，在哪裡調整？",
     "summary": "可在指定日期調整單一時段的名額。增加名額前，先確認當班人力與服務容量。",
@@ -599,7 +599,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "預約管理可直接調整指定日期的單一時段名額；名額 0 表示已額滿，增加前先確認現場人力與容量。"
   },
 {
-  "id": "B10",
+  "id": "B10", "publicHelp": true,
   "category": "hours",
   "title": "明明還有空位，為什麼顧客約不到？",
   "summary": "有剩餘名額仍可能無法預約：日期未開放、超過本店顧客預約截止、值班不足或方案不適用都可能影響。",
@@ -635,7 +635,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "有剩餘名額仍可能無法預約：日期未開放、超過本店顧客預約截止、值班不足或方案不適用都可能影響。"
 },
   {
-    "id": "C01",
+    "id": "C01", "publicHelp": true,
     "category": "customers",
     "title": "怎麼找到顧客，避免重複建檔？",
     "summary": "輸入姓名、電話或 LINE 名稱查看即時候選，明確選定並核對紀錄後再操作。",
@@ -669,7 +669,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "輸入姓名、電話或 LINE 名稱查看即時候選，明確選定並核對紀錄後再操作。"
   },
   {
-  "id": "C03",
+  "id": "C03", "publicHelp": true,
   "category": "customers",
   "title": "顧客姓名或電話填錯，怎麼修正？",
   "summary": "在顧客總覽核對基本資料，姓名旁鉛筆編輯；紀錄、LINE管理與健康各由原入口進入。",
@@ -681,7 +681,7 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "更正聯絡資料不等於重新綁定 LINE；若遇到電話衝突，保留提示再處理。",
   "success": "目前顧客視窗與背景清單都顯示正確資料，搜尋與篩選仍保留。",
-  "keywords": "名字 手機 更正 編輯 顧客右側視窗 基本資料 摘要 標籤 重要備註 清單同步 保留搜尋 保留篩選 重新整理 總覽 基本／健康資料 分頁 姓名旁鉛筆 LINE通知 管理 LINE通知 管理 LINE通知 管理 LINE通知 管理 總覽 全部紀錄 健康追蹤 原列歸屬 電話下方 基本資料在方案之前 捲動區",
+  "keywords": "顧客名字 名字打錯 名字 手機 更正 編輯 顧客右側視窗 基本資料 摘要 標籤 重要備註 清單同步 保留搜尋 保留篩選 重新整理 總覽 基本／健康資料 分頁 姓名旁鉛筆 LINE通知 管理 LINE通知 管理 LINE通知 管理 LINE通知 管理 總覽 全部紀錄 健康追蹤 原列歸屬 電話下方 基本資料在方案之前 捲動區",
   "details": [
     "儲存成功會失效並重讀目前顧客，再在背景更新清單；不必關閉重開，也不要因短暫舊值重複修改。",
     "關閉顧客視窗只移除目前顧客參數，不會清掉原搜尋、分頁或篩選；瀏覽器上一頁／下一頁可依網址重開對應顧客。",
@@ -704,7 +704,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "先從顧客摘要核對本人，再進基本資料編輯；儲存後同一位顧客與清單同步更新，但不會自動更換 LINE 綁定。"
 },
   {
-  "id": "C04",
+  "id": "C04", "publicHelp": true,
   "category": "customers",
   "title": "哪裡可以看顧客的預約與消費紀錄？",
   "summary": "在顧客總覽選「全部紀錄」，再選預約或收款類型，依日期與方案／項目查詢。",
@@ -746,7 +746,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "顧客總覽的「全部紀錄」集中預約與收款查詢；可依日期及方案／項目篩選。"
 },
   {
-    "id": "C05",
+    "id": "C05", "publicHelp": true,
     "category": "customers",
     "title": "店內備註和本次預約備註有什麼不同？",
     "summary": "店內／服務備註會放在顧客的重要備註區，保留長期需求；本次預約備註只記錄這一次的交代。",
@@ -900,7 +900,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "從顧客資料指派方案並選付款狀態；尚待確認的款項，要確認入帳後才發放方案。"
 },
   {
-  "id": "D03",
+  "id": "D03", "publicHelp": true,
   "category": "plans",
   "title": "在哪裡看剩餘堂數與到期日？",
   "summary": "蒸足顧客總覽直接看方案名稱、可預約堂數與期限；日期格下方保留進度，管理與使用紀錄收在右側選單。",
@@ -972,7 +972,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "從方案卡「⋯ → 調整期限」在原卡下方展開，填新日期及必填原因後儲存。"
 },
   {
-    "id": "D07",
+    "id": "D07", "publicHelp": true,
     "category": "plans",
     "title": "方案過期或可用堂數不足怎麼查？",
     "summary": "先查效期，再查可用與已預約堂數；取消預約會釋放保留堂數，但不會延長原方案期限。",
@@ -1296,7 +1296,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "店長或管理員可在下一個營業日尚未開店前撤銷閉店，再重新核對；已接續開店時不能直接撤銷。"
   },
   {
-  "id": "F01",
+  "id": "F01", "publicHelp": true,
   "category": "care",
   "title": "顧客提醒與店長通知在哪裡分開設定？",
   "summary": "提醒面板依通知對象分頁；顧客通知以完整設定列顯示，店長通知先選收件人，發送紀錄另有入口。",
@@ -1347,7 +1347,7 @@ export const additionalGuides: OperationGuide[] = [
 },
 
   {
-  "id": "F03",
+  "id": "F03", "publicHelp": true,
   "category": "care",
   "title": "當日臨時預約，要怎麼通知店長？",
   "summary": "蒸足的當日預約店長通知需開啟對應設定，並確認收件人已完成 LINE 綁定。",
@@ -1382,7 +1382,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "蒸足的當日預約店長通知需開啟對應設定，並確認收件人已完成 LINE 綁定。"
 },
   {
-  "id": "F04",
+  "id": "F04", "publicHelp": true,
   "category": "care",
   "title": "LINE 沒收到通知，先檢查什麼？",
   "summary": "先找發送紀錄：沒有紀錄時查是否符合觸發條件；有失敗紀錄時依錯誤原因處理。",
@@ -1555,7 +1555,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "已購買或已有預約會略過後續邀請；蒸足套票申請待核帳也會略過，但不代表已付款。第一階段關心不受這些條件影響。"
   },
   {
-    "id": "F09",
+    "id": "F09", "publicHelp": true,
     "category": "care",
     "title": "顧客退訂關懷，預約提醒會一起停嗎？",
     "summary": "不會一起停。停止體驗關懷只影響該流程，預約提醒仍依自己的設定處理。",
@@ -1669,7 +1669,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "新增人員時選後台角色並確認個別權限；教練、教師或芳療師的業務身分與排班另行設定，不會因角色自動取得。"
   },
   {
-    "id": "G03",
+    "id": "G03", "publicHelp": true,
     "category": "staff",
     "title": "員工看不到某個功能，是系統壞了嗎？",
     "summary": "功能是否出現會受角色、個別權限、門市模組與功能開通狀態影響；先依這四層核對。",
@@ -1787,7 +1787,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "先選今日、本月或完整自訂期間，再用同一期間核對營收、客流、開卡、來源及回流；長期趨勢固定近六個月。"
 },
   {
-  "id": "H03",
+  "id": "H03", "publicHelp": true,
   "category": "analysis",
   "title": "體驗、到場與買方案，要怎麼看？",
   "summary": "體驗來源以專屬預約連結記錄，預約、到店與方案指派是不同階段，應分開查看。",
@@ -1819,7 +1819,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "體驗來源以專屬預約連結記錄，預約、到店與方案指派是不同階段，應分開查看。"
 },
   {
-  "id": "H09",
+  "id": "H09", "publicHelp": true,
   "category": "analysis",
   "title": "報表跟預約清單數字不同，怎麼核對？",
   "summary": "先對齊門市、日期、狀態及統計單位；預約筆數、服務人次與不重複顧客數本來就可能不同。",
@@ -1953,7 +1953,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "母店切換分店是查看模式；HQ 選店則依該店實際功能與權限工作，但不會冒用店員身分。"
   },
   {
-    "id": "I09",
+    "id": "I09", "publicHelp": true,
     "category": "settings",
     "title": "目前用什麼方案？為什麼有些功能沒開？",
     "summary": "成長方案中心顯示目前方案與開通功能；方案有包含的功能，仍可能需要相應員工權限才能使用。",
@@ -1982,7 +1982,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "成長方案中心顯示目前方案與開通功能；方案有包含的功能，仍可能需要相應員工權限才能使用。"
   },
   {
-  "id": "M01",
+  "id": "M01", "publicHelp": true,
   "category": "health",
   "title": "如何查看顧客最近量測與歷史曲線？",
   "summary": "從後台顧客健康追蹤核對量測日期、九項指標與可選曲線，完整歷史另可查閱。",
@@ -2024,7 +2024,7 @@ export const additionalGuides: OperationGuide[] = [
   "answer": "從後台顧客健康追蹤核對量測日期、九項指標與可選曲線，完整歷史另可查閱。"
 },
   {
-    "id": "M02",
+    "id": "M02", "publicHelp": true,
     "category": "health",
     "title": "怎麼找某段期間或特定項目的量測？",
     "summary": "健康總覽可用日期、顧客與量測項目縮小範圍，再進入個別紀錄查看。",
@@ -2053,7 +2053,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "健康總覽可用日期、顧客與量測項目縮小範圍，再進入個別紀錄查看。"
   },
   {
-    "id": "M03",
+    "id": "M03", "publicHelp": true,
     "category": "health",
     "title": "健康歷史不見了，要先查什麼？",
     "summary": "先檢查身分、門市與日期篩選；沒有查到紀錄時，不要先假設資料已刪除。",
@@ -2157,7 +2157,7 @@ export const additionalGuides: OperationGuide[] = [
 },
 
   {
-    "id": "L01",
+    "id": "L01", "publicHelp": true,
     "category": "support",
     "title": "找不到按鈕或畫面跟教學不同怎麼辦？",
     "summary": "先核對門市模組、帳號權限與目前紀錄狀態，再比對教學；不同模組不一定有相同按鈕。",
@@ -2187,7 +2187,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先核對門市模組、帳號權限與目前紀錄狀態，再比對教學；不同模組不一定有相同按鈕。"
   },
   {
-    "id": "L02",
+    "id": "L02", "publicHelp": true,
     "category": "support",
     "title": "畫面一直讀取或儲存失敗怎麼辦？",
     "summary": "先保留未儲存內容，並查明剛才是否已送出成功，再決定是否重新操作。",
@@ -2217,7 +2217,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "先保留未儲存內容，並查明剛才是否已送出成功，再決定是否重新操作。"
   },
   {
-    "id": "L03",
+    "id": "L03", "publicHelp": true,
     "category": "support",
     "title": "要請客服協助，提供什麼資訊最快？",
     "summary": "提供發生在哪家店、哪個功能、操作時間及重現步驟，客服就能更快定位問題。",
@@ -2387,7 +2387,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "退款會保留原交易，另新增退款紀錄並處理剩餘權益；實際退還款項仍由店家完成。"
   },
   {
-  "id": "H04",
+  "id": "H04", "publicHelp": true,
   "category": "analysis",
   "title": "上個月體驗、這個月買方案，算在哪個月？",
   "summary": "新卡按首次有效付款日歸期；體驗轉換率仍回看首次體驗後30天，兩者不可混用。",
@@ -2451,7 +2451,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "資料匯出可選交易、預約或方案明細，依期間與狀態下載 Excel；需開通匯出功能及相應權限。"
   },
   {
-    "id": "D10",
+    "id": "D10", "publicHelp": true,
     "category": "plans",
     "title": "每一堂是預約中、已使用還是被註銷，在哪裡查？",
     "summary": "方案的「堂數明細」可逐堂查看狀態及日期；紙本補登顯示「已使用（補登）」，不會有對應預約。",
@@ -2511,7 +2511,7 @@ export const additionalGuides: OperationGuide[] = [
     "answer": "可在堂數明細註銷單一可使用堂數。註銷會立即減少剩餘堂數，不會自動產生退款。"
   },
   {
-    "id": "F11",
+    "id": "F11", "publicHelp": true,
     "category": "care",
     "title": "關懷紀錄顯示「已略過」，需要重新發送嗎？",
     "summary": "不一定。「已略過」通常代表沒有符合發送條件；先看紀錄中的原因，不要直接重複發送。",
@@ -2695,7 +2695,7 @@ export const additionalGuides: OperationGuide[] = [
     "kind": "howto"
   },
   {
-    "id": "A11",
+    "id": "A11", "publicHelp": true,
     "category": "booking",
     "title": "怎麼搜尋本月某位顧客的預約？",
     "summary": "預約管理上方搜尋會列出目前月份的符合預約；點選結果才會開啟預約明細。",
@@ -2726,7 +2726,7 @@ export const additionalGuides: OperationGuide[] = [
     "kind": "howto"
   },
   {
-    "id": "C10",
+    "id": "C10", "publicHelp": true,
     "category": "customers",
     "title": "即時搜尋顧客時，為什麼按 Enter 不會自動選人？",
     "summary": "這是防止中文選字或同名誤選；輸入後要點候選，或先用方向鍵聚焦再按 Enter。",
@@ -2868,7 +2868,7 @@ export const additionalGuides: OperationGuide[] = [
     "kind": "howto"
   },
   {
-    "id": "F12",
+    "id": "F12", "publicHelp": true,
     "category": "care",
     "title": "體驗預約成功，但 LINE 通知尚未完成怎麼辦？",
     "summary": "先保留已成功的預約，再依完成頁顯示的通知狀態處理；通知未完成不代表時段沒有保留。",

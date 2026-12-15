@@ -92,7 +92,7 @@ export const dailyOperationGuides20261103:OperationGuide[]=[
     "kind": "howto",
     "verification": "source-reviewed",
     "feature": null,
-    "id": "BEAUTY10",
+    "id": "BEAUTY10", "publicHelp": true,
     "category": "booking",
     "title": "技師請假或缺席後，這筆服務如何處理？",
     "summary": "本筆技師出勤與整日排班不同；先改派或恢復正常，再完成服務。",

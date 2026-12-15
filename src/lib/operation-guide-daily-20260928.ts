@@ -15,7 +15,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/workspace.tsx", "src/server/actions/course.ts", "src/server/services/course-availability.ts"],
   },
   {
-    id: "C144", category: "booking", title: "音樂課如何找老師與教室空位並建立課表？",
+    id: "C144", "publicHelp": true, category: "booking", title: "音樂課如何找老師與教室空位並建立課表？",
     summary: "依一般／體驗、排課模式、教學項目、時間與教室建立課次；一般開放課可同時安排固定學員。",
     answer: "空位會同時核對店家授課時間、老師可授課時間、教室及既有課表。",
     path: "音樂課表 → 新增預約 → 新增排課", keywords: "音樂課表 排課模式 開放選課 指定學員 找空位 可排時段 老師 教室 每週固定 一整期 30 60 90 120 混合排課 同時安排固定學員 總名額 剩餘名額 一般單次課 不需選收費方式 安排週數 指定學員不限名額 空間不限名額 指定學員不限名額 空間不限名額",
@@ -44,7 +44,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
 ],
   },
   {
-    id: "C145", category: "booking", title: "音樂課怎麼記錄出席、曠課、請假與恢復待點名？",
+    id: "C145", "publicHelp": true, category: "booking", title: "音樂課怎麼記錄出席、曠課、請假與恢復待點名？",
     summary: "逐位或批次記錄學員；出席與曠課扣 1 堂，自組班及團體班的請假規則不同。",
     answer: "自組班請假不扣堂、可在期限內另約；團體班請假仍扣 1 堂，兩者都保留缺課紀錄。",
     path: "音樂課表 → 課程名單；音樂課表 → 請假學員／待點名學員", keywords: "音樂 點名 簽到 出席 曠課扣堂 請假 個別課 自行取消 團班請假仍扣堂 自組班 團體班 恢復待點名 批次點名 累計缺課",
@@ -56,7 +56,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/app/(dashboard)/dashboard/courses/daily-attendance-list.tsx", "src/server/actions/course-members.ts", "src/server/services/course-booking.ts", "src/lib/course-debit-policy.ts", "src/lib/course-leave-message.ts"],
   },
   {
-    id: "C146", category: "booking", title: "音樂課老師請假或曠課，學員與補課怎麼處理？",
+    id: "C146", "publicHelp": true, category: "booking", title: "音樂課老師請假或曠課，學員與補課怎麼處理？",
     summary: "先記錄老師狀態；系統返還該堂已扣或保留的權益，老師曠課後才能安排免費補課。",
     answer: "老師請假／曠課不會替學員新增出勤；免費補課另排一堂，且不增加原課期數。",
     path: "音樂課表 → 課程名單 → 老師", keywords: "老師請假 老師曠課 教師缺席 學員免點名 免費補課 原課期數 更正紀錄 出勤已儲存 名單尚未核對 重新開啟",
@@ -68,7 +68,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/actions/course.ts", "src/server/actions/course-members.ts"],
   },
   {
-    id: "C147", category: "staff", title: "音樂老師的每週可授課時間與單日請假怎麼設定？",
+    id: "C147", "publicHelp": true, category: "staff", title: "音樂老師的每週可授課時間與單日請假怎麼設定？",
     summary: "可沿用店家時間，或逐日設定多段可授課時間；單日例外另記請假或臨時加開。",
     answer: "老師固定時間與單日例外會一起影響找空位及正式排課，單日例外優先。",
     path: "人員管理 → 老師 → 可授課時間", keywords: "音樂老師 可授課時間 沿用店家 每週 多段時段 單日例外 請假 臨時加開 反灰",
@@ -80,7 +80,7 @@ export const dailyOperationGuides20260928: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/course-staff-availability-editor.tsx", "src/server/actions/course-availability.ts", "src/server/services/course-availability.ts"],
   },
   {
-    id: "C148", category: "booking", title: "音樂固定課要調課或改回原時段，怎麼操作？",
+    id: "C148", "publicHelp": true, category: "booking", title: "音樂固定課要調課或改回原時段，怎麼操作？",
     summary: "先分清暫時調課或永久換固定時段；暫時調課才保留原時段占用與可恢復關聯。",
     answer: "調課不是刪除後重建；成功前原課保留，失敗時也不會消失。",
     path: "音樂課表 → 選課次 → 調課", keywords: "音樂調課 原時段 已調課 改回原時段 老師 教室 原課保留 這堂 連續幾週 換固定時段 之後都改 永久 臨時",

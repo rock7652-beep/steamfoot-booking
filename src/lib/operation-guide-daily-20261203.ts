@@ -133,7 +133,7 @@ export const dailyOperationGuides20261203:OperationGuide[]= [
     "verification": "source-reviewed"
   },
   {
-    "id": "BEAUTY14",
+    "id": "BEAUTY14", "publicHelp": true,
     "title": "美業方案的剩餘與到期提醒如何批次設定？",
     "category": "care",
     "modules": [

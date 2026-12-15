@@ -1,5 +1,6 @@
 import "server-only";
-import { courseBasicOperationGuides } from "@/lib/course-basic-operation-guides";
+import type { BrandProfile } from "./brand-ai-dialogue";
+import { publicOperationGuides } from "./operation-guide-search";
 import { createHash } from "node:crypto";
 import { PUBLIC_MARKETING_FAQ } from "@/lib/public-marketing-faq";
 import { BOOKING_TYPES } from "@/lib/public-booking-types";
@@ -93,7 +94,7 @@ export function multiStoreEstimates(): string {
 }
 
 /** Explicit public allowlist, never a filesystem/doc crawler or tenant query. */
-export function brandKnowledge(query: string, now = Date.now()) {
+export function brandKnowledge(query: string, now = Date.now(), context?: {question: string; profile: BrandProfile}) {
   const offer = getPublicPricingOffer(now),
     addons = getPublicAddonOffer(now);
   const offerLastDate = toLocalDateStr(new Date(YEAR_END_OFFER_END - 1)).replaceAll("-", "/");
@@ -181,13 +182,13 @@ export function brandKnowledge(query: string, now = Date.now()) {
       kind: "demonstration" as const,
     })),
   ];
-  // Only approved customer-facing fields. Never export the guide catalog or internal paths.
-  const measurement = courseBasicOperationGuides.find((guide) => guide.id === "C135" && guide.verification === "source-reviewed");
+  // A mention of 時段 alone does not identify a steamfoot shop. Prefer the newest question.
+  const question = context?.question ?? query;
+  const industries = relevantModules.map(m => m.id).filter(id =>
+    id === "slots" ? question.includes("蒸足") : moduleKeywords[id]?.test(question));
+  if (!industries.length && context?.profile.industry) industries.push(context.profile.industry);
+  const operations = publicOperationGuides(question, industries, context?.profile.lastSources);
   const optional: BrandKnowledge[] = [
-    ...(measurement ? [{
-      id: "operation-C135", title: measurement.title, url: "",
-      text: [measurement.path, measurement.answer, ...measurement.steps.slice(1), measurement.important].filter(Boolean).join("\n"),
-    }] : []),
     source(
       "privacy",
       "隱私權與資料政策",
@@ -264,11 +265,16 @@ export function brandKnowledge(query: string, now = Date.now()) {
     .slice(0, 4)
     .map((x) => x.s);
   const sources = [...core];
-  for (const item of selected)
+  for (const item of [...operations,...selected].slice(0,4))
     if (Buffer.byteLength(JSON.stringify([...sources, item]), "utf8") <= 10_000)
       sources.push(item);
   const version = createHash("sha256")
     .update(JSON.stringify(sources))
     .digest("hex");
   return { version, sources };
+}
+
+// Generation and pre-delivery validation must resolve the same article set.
+export function brandTurnKnowledge(question: string, profile: BrandProfile) {
+  return brandKnowledge(question + JSON.stringify(profile), Date.now(), {question, profile});
 }

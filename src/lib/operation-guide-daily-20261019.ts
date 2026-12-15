@@ -108,7 +108,7 @@ export const dailyOperationGuides20261019: OperationGuide[] = [
   ]
 },
   {
-    id: "C173", category: "booking", title: "新版運動如何排固定課、指定學員或開放選課？",
+    id: "C173", "publicHelp": true, category: "booking", title: "新版運動如何排固定課、指定學員或開放選課？",
     summary: "先選排課類型與教學項目；一般開放課可同時安排固定學員，剩餘名額供自由選課。",
     answer: "一般課可先排未購課學員；選開放選課並勾「同時安排固定學員」可共用總名額。固定名單與自由選課皆核對同科目方案，安排不等於已付款或扣堂。",
     path: "新版運動工作區 → 課表 → 新增排課",

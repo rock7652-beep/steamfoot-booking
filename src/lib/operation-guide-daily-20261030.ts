@@ -84,7 +84,7 @@ export const dailyOperationGuides20261030: OperationGuide[] = [
   ]
 },
   {
-    id: 'C179', category: 'plans', title: '同項目有多張方案，為什麼餘額合計、點名卻提示先繳費？',
+    id: 'C179', "publicHelp": true, category: 'plans', title: '同項目有多張方案，為什麼餘額合計、點名卻提示先繳費？',
     summary: '新版按同授課／服務項目核對有效權益，分單位合計；一般扣用依先買先扣，安排位置不代表已付款。',
     answer: '先核對項目、顧客、有效期、共用授權與可用額度；餘額不等於尚可使用，未繳費者可先安排，但不能略過結算檢查。',
     path: '課表／班表 → 原課次或預約名單 → 餘額、繳費／購買方案與出席狀態',

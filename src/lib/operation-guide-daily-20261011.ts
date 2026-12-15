@@ -100,7 +100,7 @@ export const dailyOperationGuides20261011: OperationGuide[] = [
   ]
 },
   {
-    id: "I21", category: "settings", title: "設定按儲存後，怎麼確認真的成功？失敗可以直接重按嗎？",
+    id: "I21", "publicHelp": true, category: "settings", title: "設定按儲存後，怎麼確認真的成功？失敗可以直接重按嗎？",
     summary: "蒸足、運動與音樂設定會先回報已確認的儲存結果，再原地更新清單或摘要；失敗保留輸入供核對與重試。",
     answer: "只以成功訊息、原地更新及重新開啟後的值判定完成；沒有明確成功時保留草稿，先確認目前狀態再重試。",
     path: "設定／課程店務設定 → 編輯項目 → 儲存",

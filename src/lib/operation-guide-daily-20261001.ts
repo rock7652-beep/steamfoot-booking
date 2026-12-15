@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at main 87f7fc78. Logged-in operation acceptance remains separate. */
 export const dailyOperationGuides20261001: OperationGuide[] = [
   {
-    id: "C158", category: "settings", title: "課程候補怎麼開啟？名額與停止遞補時間怎麼設定？",
+    id: "C158", "publicHelp": true, category: "settings", title: "課程候補怎麼開啟？名額與停止遞補時間怎麼設定？",
     summary: "先在課程店設定開啟候補與門市預設值，再到個別課程決定是否開放及是否覆蓋名額、停止時間。",
     answer: "門市開關與個別課程開關都開啟，滿班課才會顯示候補；預設為 5 人、開課前 4 小時停止自動遞補。",
     path: "設定 → 營業與預約 → 候補；課程管理 → 編輯課程 → 候補設定",
@@ -16,7 +16,7 @@ export const dailyOperationGuides20261001: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/settings-workspace.tsx", "src/app/(dashboard)/dashboard/courses/course-waitlist-settings.tsx", "src/app/(dashboard)/dashboard/courses/workspace.tsx", "src/server/actions/course-waitlist.ts"],
   },
   {
-    id: "C159", category: "booking", title: "課程有空位後，候補名單如何依順位遞補？",
+    id: "C159", "publicHelp": true, category: "booking", title: "課程有空位後，候補名單如何依順位遞補？",
     summary: "取消預約或增加容量時，系統在停止時間前依加入順序自動遞補；需要時可從上課名單人工立即處理。",
     answer: "同行候補視為同一組，只有空位足以容納整組才處理；成功後才建立正式預約、保留額度並嘗試發 LINE。",
     path: "課表排程 → 上課名單 → 候補名單",
@@ -75,7 +75,7 @@ export const dailyOperationGuides20261001: OperationGuide[] = [
   ]
 },
   {
-    id: "I13", category: "settings", title: "新版設定中心怎麼找營業、收款、人員、提醒與方案？",
+    id: "I13", "publicHelp": true, category: "settings", title: "新版設定中心怎麼找營業、收款、人員、提醒與方案？",
     summary: "蒸足的設定依五區集中顯示；桌機從左側選分類，手機從上方選單切換，提醒可在同頁側邊面板完成。",
     answer: "設定中心只整理入口與狀態，不會替你自動開啟功能；可見項目仍依模組、角色、權限及方案顯示。",
     path: "設定 → 選擇分類／設定項目",

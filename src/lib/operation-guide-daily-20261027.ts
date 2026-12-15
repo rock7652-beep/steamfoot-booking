@@ -66,7 +66,7 @@ export const dailyOperationGuides20261027: OperationGuide[] = [
     sources: ['src/components/beauty/native-operations-source.tsx', 'src/components/beauty/revenue-breakdown-view.tsx', 'src/components/beauty/operations-monthly.tsx', 'src/components/beauty/native-fee-source.tsx', 'src/server/beauty/revenue-breakdown.ts', 'src/lib/beauty/revenue-breakdown.ts'],
   },
   {
-    id: 'BEAUTY09', category: 'care', title: '技師明日班表與預約異動通知如何設定？',
+    id: 'BEAUTY09', "publicHelp": true, category: 'care', title: '技師明日班表與預約異動通知如何設定？',
     summary: '明日班表與異動通知分開開啟，先核對技師的工作會員連結；儲存設定不代表訊息已送達。',
     answer: "在技師通知分別核對技師明日班表與預約異動；各列可展開預覽，預覽不發送。",
     path: "設定 → 提醒管理 → 技師通知；發送紀錄",

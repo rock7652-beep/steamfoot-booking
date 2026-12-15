@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Backend-only instructions at main 8d717d5d. UI acceptance is recorded separately. */
 export const dailyOperationGuides20261020: OperationGuide[] = [
   {
-    id: "C174", category: "booking", title: "新版運動如何核對請假、曠課及取消錯誤標記？",
+    id: "C174", "publicHelp": true, category: "booking", title: "新版運動如何核對請假、曠課及取消錯誤標記？",
     summary: "從課表的出席狀況查當日紀錄；取消標記是恢復待點名，不是刪除學員或退費。",
     answer: "限已啟用新版運動，先核對日期、學員及扣抵紀錄，再決定是否更正原標記；不要重建預約或手動補點。",
     path: "新版運動 → 課表排程 → 選日期 → 出席狀況",
@@ -33,7 +33,7 @@ export const dailyOperationGuides20261020: OperationGuide[] = [
 ],
   },
   {
-    id: "C175", category: "booking", title: "新版運動剪下課程後，如何貼上與核對調課結果？",
+    id: "C175", "publicHelp": true, category: "booking", title: "新版運動剪下課程後，如何貼上與核對調課結果？",
     summary: "剪下只保留待調安排，確認貼上才送出；回應中斷時先查結果，不重送。",
     answer: "限已啟用新版運動，在原課次剪下後到目標時段貼上，確認日期、時間、時長、空間與教練；固定課本堂異動不改其他課次。",
     path: "新版運動 → 課表排程 → 開啟課次 → ✂ 剪下 → 目標時段 → 貼上／確認調課",

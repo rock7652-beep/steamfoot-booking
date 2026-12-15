@@ -48,7 +48,7 @@ export const dailyOperationGuides20260925: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/service-fee-calculator/course-monthly.tsx", "src/app/(dashboard)/dashboard/service-fee-calculator/course-monthly-client.tsx", "src/server/services/course-profit-payment.ts", "src/server/actions/course-monthly-settlement.ts"],
   },
   {
-    id: "C141", category: "booking", title: "課表如何切換月表、週表、日表及上課名單？",
+    id: "C141", "publicHelp": true, category: "booking", title: "課表如何切換月表、週表、日表及上課名單？",
     summary: "同一份課表可切換三種視角，配合教練、教室與分類篩選查找課次。",
     answer: "月表看整月，週表看一週，日表看當日安排；切換視角不會建立或修改課程。",
     path: "課表排程 → 月表／週表／日表", keywords: "月表 週表 日表 課表 視角 教練 老師 全部教室 全部資源 12時段 營業時間 重疊課程 共幾堂 時段清單 分類 篩選 上課名單 右側面板",

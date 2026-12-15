@@ -20,7 +20,7 @@ const source = [
 ];
 export const beautyOperationGuides: OperationGuide[] = [
   {
-  "id": "BEAUTY01",
+  "id": "BEAUTY01", "publicHelp": true,
   "category": "start",
   "title": "美業店開店前要設定什麼？",
   "summary": "依位置、服務、技師、收費與規則設定，不會自動建立5次或10次方案。",
@@ -82,7 +82,7 @@ export const beautyOperationGuides: OperationGuide[] = [
   ]
 },
   {
-    id: "BEAUTY02",
+    id: "BEAUTY02", "publicHelp": true,
     category: "booking",
     title: "同行多人可以預約不同服務嗎？",
     summary: "逐位安排服務、方案、位置與技師；親友資料可到店後補，整組一起成立。",

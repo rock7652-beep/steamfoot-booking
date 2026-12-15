@@ -34,7 +34,7 @@ export const dailyOperationGuides20260929: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/queries/course-members.ts"],
   },
   {
-    id: "C151", category: "booking", title: "音樂個別課請假後，怎麼安排、取消或重排補課？",
+    id: "C151", "publicHelp": true, category: "booking", title: "音樂個別課請假後，怎麼安排、取消或重排補課？",
     summary: "先在原課次記錄請假；之後從同課程的新課次選學員與原請假紀錄，沿用原方案安排補課。",
     answer: "補課必須連到尚未使用的原請假，且使用同課程、同一張原堂數方案；不是補課券。",
     path: "音樂課表 → 原課次記錄請假；新課次 → 加入學員 → 待補課",

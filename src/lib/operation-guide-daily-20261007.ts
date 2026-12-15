@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at main 95dd0b8e; logged-in operation acceptance remains separate. */
 export const dailyOperationGuides20261007: OperationGuide[] = [
   {
-    id: "W01", category: "work-orders", title: "工單入口為什麼看不到？如何新增第一張工單？",
+    id: "W01", "publicHelp": true, category: "work-orders", title: "工單入口為什麼看不到？如何新增第一張工單？",
     summary: "門市要先開通工單，帳號需有查看或編輯權限；新增時選顧客、日期、種類／型號與施工內容，儲存後才取得每日單號。",
     answer: "先核對功能與 work_order 權限，再建立工單；單號以台灣日期加流水號產生，未成功儲存不占號。",
     path: "店務管理 → 工單 → 新增工單",
@@ -68,7 +68,7 @@ export const dailyOperationGuides20261007: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/work-orders/document/page.tsx", "src/app/(dashboard)/dashboard/work-orders/workspace.tsx", "src/lib/work-orders.ts"],
   },
   {
-    id: "C167", category: "care", title: "課程 LINE 提醒的改期、取消、確認會到與續購，後台怎麼核對？",
+    id: "C167", "publicHelp": true, category: "care", title: "課程 LINE 提醒的改期、取消、確認會到與續購，後台怎麼核對？",
     summary: "前一日提醒可開啟改期、取消與確認會到；低額度、用完及到期提醒可進預約、購買／續購或諮詢店長。",
     answer: "提醒按鈕仍受本店身分、期限、名額與方案檢查；店家在後台原課次、購買及發送紀錄核對結果。",
     path: "設定 → 通知與顧客經營 → 提醒管理／發送紀錄",

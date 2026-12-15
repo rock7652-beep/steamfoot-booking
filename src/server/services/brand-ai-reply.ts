@@ -12,7 +12,7 @@ import { prisma } from "@/lib/db";
 import { isBrandRuleText } from "@/lib/line-reply-decision";
 import { replySteamButlerMessage, startLineLoadingAnimation, type LineLoadingResult } from "@/lib/line";
 import { selectBrandAiAnswer, type BrandAiEnv } from "./brand-ai-provider";
-import { brandKnowledge } from "./brand-ai-knowledge";
+import { brandTurnKnowledge } from "./brand-ai-knowledge";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
 import {
   reserveBrandAiCall,
@@ -246,8 +246,8 @@ export async function handleBrandAiText(
     }
     // Recheck after storage/session awaits, immediately before starting LINE delivery.
     // A valid generation can become stale while persisting its audit record.
-    if (answer.knowledgeVersion && answer.knowledgeVersion !== brandKnowledge(
-      input.text + JSON.stringify(memory?.profile ?? emptyBrandProfile),
+    if (answer.knowledgeVersion && answer.knowledgeVersion !== brandTurnKnowledge(
+      input.text, memory?.profile ?? emptyBrandProfile,
     ).version) {
       log("brand_ai_suppressed", {
         outcome: "ERROR", code: "KNOWLEDGE_CHANGED", stage: "delivery",

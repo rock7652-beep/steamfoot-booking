@@ -1,6 +1,6 @@
 import type { OperationGuide } from "./operation-guide-types";
 export const imageAnnouncementGuides: OperationGuide[] = [{
-  "id": "IMG01",
+  "id": "IMG01", "publicHelp": true,
   "category": "hours",
   "title": "如何在首頁放課表或營業時間圖片？",
   "summary": "在圖片公告上傳、排序及排程圖片，再儲存發布。",

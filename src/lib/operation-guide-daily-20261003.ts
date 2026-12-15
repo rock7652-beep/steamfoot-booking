@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at main ecca3f09. Logged-in operation acceptance remains separate. */
 export const dailyOperationGuides20261003: OperationGuide[] = [
   {
-    "id": "C160",
+    "id": "C160", "publicHelp": true,
     "category": "customers",
     "title": "顧客標籤如何建立、套用、排序與篩選？",
     "summary": "總部開通顧客標籤後，店長還要在本店設定啟用並建立分類；同店各模組會共用標籤。",
@@ -80,7 +80,7 @@ export const dailyOperationGuides20261003: OperationGuide[] = [
     ]
   },
   {
-    id: "C162", category: "booking", title: "教師或教練請假、曠課後，學員權益怎麼返還？",
+    id: "C162", "publicHelp": true, category: "booking", title: "教師或教練請假、曠課後，學員權益怎麼返還？",
     summary: "在課次名單記錄教師請假或曠課後，整堂免點名並返還已扣或保留的方案權益。",
     answer: "體驗收款不會因教師缺席自動退款；恢復課次只回到待處理，也不會重新扣回已返還權益。",
     path: "課表排程 → 課次名單 → 教師／教練狀態",
@@ -93,7 +93,7 @@ export const dailyOperationGuides20261003: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/actions/course.ts", "src/__tests__/course-teacher-absence-refund.test.ts"],
   },
   {
-    id: "C163", category: "staff", title: "教練每週可授課時段怎麼改？既有課會消失嗎？",
+    id: "C163", "publicHelp": true, category: "staff", title: "教練每週可授課時段怎麼改？既有課會消失嗎？",
     summary: "修改每週可授課時段後先儲存；超出新時段的既有課仍保留並列出，須另外逐堂處理。",
     answer: "新排課或改日期、時間、教練會檢查可授課時段；只改名稱、備註不重查原時段。",
     path: "教練管理 → 編輯教練 → 授課時間與課表",
@@ -106,7 +106,7 @@ export const dailyOperationGuides20261003: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/course-staff-availability-editor.tsx", "docs/course-coach-notifications.md", "src/server/actions/course-staff.ts"],
   },
   {
-  "id": "C164",
+  "id": "C164", "publicHelp": true,
   "category": "care",
   "title": "教練的明日課表、課程異動與體驗通知怎麼開？",
   "summary": "三種教練 LINE 通知各自開關且預設關閉；它們與頂欄的後台異動通知、教師工作權限分開。",
@@ -149,7 +149,7 @@ export const dailyOperationGuides20261003: OperationGuide[] = [
   ]
 },
   {
-    id: "C165", category: "booking", title: "課表月、週、日怎麼搜尋與篩選課程？",
+    id: "C165", "publicHelp": true, category: "booking", title: "課表月、週、日怎麼搜尋與篩選課程？",
     summary: "月／週／日共用名稱搜尋、課程與所屬教練篩選；課程與租借用不同色點及計數。",
     answer: "篩選只改目前查看範圍，不會更改課次。空白時段可直接新增排課或租借，送出仍會重查衝突。",
     path: "課表排程 → 月／週／日",

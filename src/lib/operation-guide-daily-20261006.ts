@@ -81,7 +81,7 @@ export const dailyOperationGuides20261006: OperationGuide[] = [
     ]
   },
   {
-    "id": "O01",
+    "id": "O01", "publicHelp": true,
     "category": "inventory",
     "title": "進銷存入口為什麼看不到？不同角色能做什麼？",
     "summary": "門市須先開通進銷存，帳號還要有查看權限；退貨／退款／作廢銷貨與更正／作廢收款分別授權。",

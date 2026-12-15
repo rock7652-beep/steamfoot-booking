@@ -6,7 +6,7 @@ export const dailyOperationGuides20261004: OperationGuide[] = [
     "kind": "howto",
     "verification": "source-reviewed",
     "feature": null,
-    "id": "C166",
+    "id": "C166", "publicHelp": true,
     "category": "booking",
     "title": "運動自由選課的同行，如何新增或改用體驗／本人方案？",
     "summary": "含預約人最多 3 人；同行先用預約人方案，現場可保留名額並變更使用方式。",
