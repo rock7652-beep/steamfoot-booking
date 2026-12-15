@@ -172,6 +172,8 @@ it("answers from this store's knowledge with recent context and records usage on
   expect(result.today).toEqual({ turns: 1, limit: 50, estimatedMicros: 375 });
   expect(logs[0]).toMatchObject({ storeId: "s1", actorUserId: "u1", outcome: "ANSWER", attempts: 1, inputTokens: 3000 });
   expect(JSON.stringify(logs[0])).not.toContain("體驗多少"); // no conversation text stored
+  expect(logs[0]).toMatchObject({ diagnostics: { cacheProbe: { ttl: "30m" } } });
+  expect(JSON.stringify(body)).not.toContain("cacheProbe");
 });
 
 it("marks store work as simulated and applies the store's permissions", async () => {
@@ -747,4 +749,16 @@ it("limits steamfoot LINE care guidance to the correct module and asks before ha
   expect(line).toContain("不要等顧客先開口找店長");
   expect(line).toContain("勿以店長本人自稱");
   expect(storeDialogueInstructions(settings, "其他門市", "LINE")).not.toContain("蒸足 AI 數位管家");
+});
+
+it("LINE schema stays stable across source permutations without widening access", async () => {
+  const { storeDialogueDomain } = await import("@/server/services/store-ai-dialogue");
+  const { domain } = storeDialogueDomain({ version: "v", sources }, defaultAiButlerSettings(), "測試店", [], "LINE");
+  const [a,b] = sources;
+  const c = { ...a, id: "hours" };
+  const cases = [[a,b,c],[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a],[a,b,c,c]];
+  const formats = cases.map(list => JSON.stringify(domain.format(list)));
+  expect(new Set(formats).size).toBe(1);
+  expect(domain.format([a])).toMatchObject({ schema: { properties: { sourceIds: { items: { enum: ["plans"] } } } } });
+  expect(sources.map(s => s.id)).toEqual(["plans","store"]);
 });
