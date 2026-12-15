@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { expect, it } from "vitest";
 import { hqOperationGuideIds, operationGuides } from "@/lib/operation-guide";
 import type { OperationGuide } from "@/lib/operation-guide-types";
@@ -52,16 +52,22 @@ it("identifies changed sources, removed references and uncovered admin screens",
     .toEqual({ missing: [removed], related: [example.id], unmapped: [page] });
 });
 
-// The PR job has full history. Local runs and shallow baseline jobs only run the invariant tests.
-const base = process.env.GUIDE_PR_BASE;
-const head = process.env.GUIDE_PR_HEAD;
-it.runIf(base && head)("compares guide sources with the PR and reports outstanding human review", () => {
-  for (const ref of [base, head]) expect(ref).toMatch(/^[0-9a-f]{40}$/);
-  const paths = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).split("\0").filter(Boolean);
-  const tracked = new Set(paths("ls-tree", "-rz", "--name-only", "HEAD"));
-  const changed = paths("diff", "--no-renames", "--name-only", "-z", base + "..." + head, "--");
+// Every runner validates the current files. Only the PR job needs both Git revisions.
+it("validates all source files and reports outstanding review for a PR", () => {
+  const base = process.env.GUIDE_PR_BASE;
+  const head = process.env.GUIDE_PR_HEAD;
+  const sources = new Set(operationGuides.flatMap(g => g.sources));
+  const tracked = new Set([...sources].filter(file => existsSync(file)));
+  let changed: string[] = [];
+  if (base || head) {
+    for (const ref of [base, head]) expect(ref).toMatch(/^[0-9a-f]{40}$/);
+    const paths = (...args: string[]) => execFileSync("git", args, { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 }).split("\0").filter(Boolean);
+    tracked.clear();
+    for (const file of paths("ls-tree", "-rz", "--name-only", "HEAD")) tracked.add(file);
+    changed = paths("diff", "--no-renames", "--name-only", "-z", base + "..." + head, "--");
+  }
   const { missing, related, unmapped } = impact(operationGuides, changed, tracked);
-  const safe = (s: string) => s.replace(/[^a-zA-Z0-9_./()\[\]-]/g, "_");
+  const safe = (s: string) => s.replace(/[^a-zA-Z0-9_./()-]/g, "_");
   const lines = [
     "### 操作指南與 AI 客服",
     "共 " + operationGuides.length + " 篇，可公開教學 " + operationGuides.filter(g => g.publicHelp).length + " 篇。",
@@ -72,6 +78,6 @@ it.runIf(base && head)("compares guide sources with the PR and reports outstandi
     ...missing.map(file => "- " + safe(file)),
     "檔案差異只能定位待查項目，實際操作仍需情境驗收。",
   ];
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+  if (base && head && process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
   expect(missing).toEqual([]);
 });
