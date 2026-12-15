@@ -1,4 +1,5 @@
 import 'server-only';
+import { BRAND_REVIEW_PAGE, brandReviewScope } from '@/lib/messenger-brand-review';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { z } from 'zod';
 import { sealChannelValue, openChannelValue, connectionToken, type ChannelConnection, type Envelope } from '@/lib/store-channel-credentials';
@@ -66,6 +67,11 @@ export async function listAuthorizedPages(id: string, storeId: string, userId: s
 }
 export async function connectMessengerPage(id: string, storeId: string, userId: string, pageId: string) {
   if (!messengerOnboardingReady(storeId, userId)) throw Error('MESSENGER_ONBOARDING_UNAVAILABLE');
+  if (pageId === BRAND_REVIEW_PAGE || (process.env.MESSENGER_BRAND_REVIEW_PSID &&
+      process.env.MESSENGER_ONBOARDING_RELEASE === 'review')) {
+    const scope = brandReviewScope();
+    if (pageId !== BRAND_REVIEW_PAGE || !scope || scope.store !== storeId || scope.user !== userId) throw Error('MESSENGER_ONBOARDING_UNAVAILABLE');
+  }
   const selection = await authorizedSelection(id, storeId, userId);
   const page = selection?.pages.find(page => page.id === pageId && (page.tasks.includes('MESSAGING') || page.tasks.includes('MANAGE')));
   if (!page || !selection) throw Error('粉專授權已失效，請重新授權');

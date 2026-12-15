@@ -1,3 +1,7 @@
+## 2026-12-15 #1765 蒸管家品牌粉專審查隔離（未綁定）
+
+品牌粉專限定 review 模式，僅允許單一審查店、操作人及已知測試者。MESSENGER_ONBOARDING_REVIEW_STORE_IDS 和 MESSENGER_ONBOARDING_REVIEW_USER_IDS 各填一筆。MESSENGER_BRAND_REVIEW_PSID 為該粉專的測試者識別碼。MESSENGER_BRAND_REVIEW_START_UTC 及 MESSENGER_BRAND_REVIEW_END_UTC 使用 ISO UTC，最多 24 小時。移除設定或到期即拒絕，切換 public 亦不開放該粉專。一般門市維持原流程。未啟用對外傳送，未改動 Meta 路由。啟用前另核對粉專 ID、第三方路由、Webhook 與人工客服收件，勿覆蓋既有試用設定。停止測試後另核對並還原訂閱。
+
 ## 2026-12-15 Messenger #1765 隔離驗收準備
 
 同步主線的預覽限制，補測既有連線未同意 AI 時維持關閉。未修改正式環境或 Meta 設定。

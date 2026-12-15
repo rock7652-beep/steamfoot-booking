@@ -1,3 +1,4 @@
+import { BRAND_REVIEW_PAGE } from '@/lib/messenger-brand-review';
 import { prepareLegacyMessengerMigration, completeLegacyMessengerMigration, readLegacyMessengerMigration, cancelLegacyMessengerMigration } from '@/server/services/messenger-legacy-migration';
 import { cookies } from 'next/headers';
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -49,6 +50,7 @@ export async function POST(request: Request) {
       return respond({ pages: pages.map(page => ({ id: page.id, name: page.name })) });
     }
     if (input.action === 'prepare-migration') {
+      if (input.pageId === BRAND_REVIEW_PAGE) return respond({ error: '審查粉專不支援移轉' }, 403);
       if (!input.pageId) return respond({ error: '請選擇目前服務中的粉專' }, 400);
       return respond(await prepareLegacyMessengerMigration(id, storeId, user.id, input.pageId));
     }

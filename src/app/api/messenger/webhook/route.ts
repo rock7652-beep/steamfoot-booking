@@ -1,3 +1,4 @@
+import { BRAND_REVIEW_PAGE, brandReviewScope, reviewEventAllowed } from '@/lib/messenger-brand-review';
 import { captureMessengerInquiry, type MessengerInquiryInput } from '@/server/services/messenger-inquiry';
 import { requestedPublicAI, messengerEntitled } from '@/server/services/messenger-public';
 import { identity, pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
@@ -54,13 +55,22 @@ export async function POST(request: Request) {
     if (payload.object !== "page") return new Response("EVENT_RECEIVED", { status: 200 });
 
     for (const entry of payload.entry ?? []) {
+      if (typeof entry.id !== 'string') continue;
+      const review = entry.id === BRAND_REVIEW_PAGE;
+      const events = entry.messaging ?? [];
+      const allowed = review ? events.filter(reviewEventAllowed) : events;
+      if (!allowed.length) continue;
       const store = await resolveMessengerStoreByPageId(entry.id);
+      if (review && (!store?.connection || store.id !== brandReviewScope()?.store ||
+          store.connection.storeId !== store.id || store.connection.accountId !== entry.id ||
+          store.connection.credential.revoked || store.connection.credential.pending)) continue;
       if (!store) {
         console.warn("[Messenger Webhook] Unknown or unconfigured page", { pageId: entry.id });
         continue;
       }
 
-      for (const event of entry.messaging ?? []) {
+      for (const event of allowed) {
+        if (review && !reviewEventAllowed(event)) continue;
         try {
           await handleMessagingEvent(event, entry.id, store);
         } catch (error) {
