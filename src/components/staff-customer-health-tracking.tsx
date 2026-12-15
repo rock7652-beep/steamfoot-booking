@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { getCustomerHealthTracking } from "@/server/actions/customer-panel-summary";
-import { deleteSteamCustomerHealth, saveSteamCustomerHealth } from "@/server/actions/steam-customer-health";
+import { deleteStaffCustomerHealth, saveStaffCustomerHealth, type StaffHealthModule } from "@/server/actions/staff-customer-health";
 import type { SaveCustomerHealthRecordState } from "@/server/actions/customer-health-record";
 import { usePanelReader } from "@/components/operations/panel-read-cache";
 import { useSettingsPanelGuard } from "@/components/admin/settings-panel-context";
@@ -15,14 +15,15 @@ type HealthData = Extract<ReadResult, { management: unknown }>;
 type Management = NonNullable<HealthData["management"]>;
 type Record = Management["records"][number];
 
-export function SteamCustomerHealthTracking({
-  customerId, revision, manage = false, initialRead,
-}: { customerId: string; revision: number; manage?: boolean; initialRead?: HealthData }) {
+export function StaffCustomerHealthTracking({
+  customerId, revision = 0, manage = false, module = "steamfoot", initialRead,
+}: { customerId: string; revision?: number; manage?: boolean; module?: StaffHealthModule; initialRead?: HealthData }) {
   const [attempt, setAttempt] = useState(0);
   const [notice, setNotice] = useState("");
-  const key = JSON.stringify([customerId, revision, manage, attempt]);
-  const load = useCallback((id: string) => getCustomerHealthTracking(id, manage), [manage]);
-  const reader = usePanelReader("steam-customer-health-tracking", load, key, 0);
+  const [recordsOpen, setRecordsOpen] = useState(false);
+  const key = JSON.stringify([module, customerId, revision, manage, attempt]);
+  const load = useCallback((id: string) => getCustomerHealthTracking(id, manage, module), [manage, module]);
+  const reader = usePanelReader("staff-customer-health-tracking", load, key, 0);
   const [result, setResult] = useState<{ key: string; value: ReadResult } | null>(null);
   const initial = attempt === 0 ? initialRead : undefined;
   useEffect(() => {
@@ -51,20 +52,25 @@ export function SteamCustomerHealthTracking({
     {!value ? <p role="status">讀取健康紀錄…</p> :
       !value.success ? <div role="alert">{value.error}<button type="button" className="min-h-11 px-3 text-primary-700" onClick={() => refresh()}>重新讀取</button></div> :
       manage && "management" in value && value.management ? <HealthManagement
-        key={key} customerId={customerId} data={value} management={value.management} onRefresh={refresh}
-      /> : <CustomerHealthTracking summary={value.data} />}
+        key={key} customerId={customerId} module={module} data={value} management={value.management} onRefresh={refresh}
+        recordsOpen={recordsOpen} onToggleRecords={setRecordsOpen}
+      /> : <CustomerHealthTracking summary={value.data}
+        records={"readOnlyRecords" in value ? value.readOnlyRecords : undefined} />}
   </section>;
 }
 
 function HealthManagement({
-  customerId, data, management, onRefresh,
+  customerId, module, data, management, onRefresh, recordsOpen, onToggleRecords,
 }: {
   customerId: string;
+  module: StaffHealthModule;
   data: HealthData;
   management: Management;
   onRefresh: (notice?: string) => void;
+  recordsOpen: boolean;
+  onToggleRecords: (open: boolean) => void;
 }) {
-  const { storeId, records } = management;
+  const { storeId, records, canDelete } = management;
   const [editor, setEditor] = useState<{ record: Record | null; requestId: string } | null>(null);
   const [dirty, setDirty] = useState(false);
   const [pending, setPending] = useState(false);
@@ -89,7 +95,7 @@ function HealthManagement({
     setPending(true);
     try {
       const record = editor.record && { id: editor.record.id, updatedAt: editor.record.updatedAt };
-      return await saveSteamCustomerHealth({ storeId, customerId }, record, form);
+      return await saveStaffCustomerHealth({ storeId, customerId, module }, record, form);
     } catch {
       return { error: "連線中斷，請重試儲存或返回核對量測紀錄" };
     } finally {
@@ -105,8 +111,8 @@ function HealthManagement({
     setPending(true);
     setDeleteError("");
     try {
-      const result = await deleteSteamCustomerHealth(
-        { storeId, customerId }, { id: record.id, updatedAt: record.updatedAt },
+      const result = await deleteStaffCustomerHealth(
+        { storeId, customerId, module }, { id: record.id, updatedAt: record.updatedAt },
       );
       if (result.success) onRefresh("量測紀錄已刪除");
       else setDeleteError(result.error);
@@ -119,6 +125,12 @@ function HealthManagement({
   }
 
   const recordById = new Map(records.map(record => [record.id, record]));
+  const tracking = (
+    <CustomerHealthTracking summary={data.data} records={records} actionsDisabled={pending}
+      onEdit={id => { const record = recordById.get(id); if (record) openEditor(record); }}
+      onDelete={canDelete ? id => { const record = recordById.get(id); if (record) void remove(record); } : undefined}
+    />
+  );
   return <>
     <div hidden={editor !== null} className="space-y-3">
       <button type="button" disabled={pending} className="min-h-11 rounded-lg bg-primary-700 px-4 text-white disabled:opacity-50" onClick={() => openEditor(null)}>新增量測</button>
@@ -127,10 +139,11 @@ function HealthManagement({
         <button type="button" disabled={pending} className="min-h-11 px-3" onClick={() => onRefresh()}>重新讀取</button>
       </div>}
       {pending && !editor && <p role="status">正在刪除量測紀錄…</p>}
-      <CustomerHealthTracking summary={data.data} records={records} actionsDisabled={pending}
-        onEdit={id => { const record = recordById.get(id); if (record) openEditor(record); }}
-        onDelete={id => { const record = recordById.get(id); if (record) void remove(record); }}
-      />
+      <details open={recordsOpen} onToggle={event => onToggleRecords(event.currentTarget.open)}
+        className="rounded-xl border border-earth-200 bg-white px-4">
+        <summary className="min-h-11 cursor-pointer py-3 font-medium">管理本店量測</summary>
+        <div className="pb-4">{tracking}</div>
+      </details>
     </div>
     {editor && <>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -140,6 +153,7 @@ function HealthManagement({
       <div onChangeCapture={() => setDirty(true)}>
         <HealthRecordForm compact preserveDraft createLabel="儲存量測" requestId={editor.requestId}
           today={toLocalDateStr()} mode={editor.record ? "edit" : "create"}
+          notePlaceholder={module === "beauty" ? "例如：服務前量測" : module === "course" ? "例如：上課前量測" : undefined}
           initialValues={editor.record ?? undefined} submitAction={save}
           onSaved={() => onRefresh("量測紀錄已儲存")}
         />
