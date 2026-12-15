@@ -8,7 +8,9 @@ import { resolveStoreViewContextFromCookie, storeIdForViewContext, userForViewCo
 import { AppError, handleActionError } from "@/lib/errors";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
-import { getLatestNativeHealthRecord, getNativeHealthSummary } from "@/lib/native-health-service";
+import { getLatestNativeHealthRecord, getNativeHealthSummary, listNativeHealthRecordsForManagement } from "@/lib/native-health-service";
+import { getStoreIndustryModule } from "@/lib/industry-module-server";
+import { isStoreSubscriptionWriteBlocked } from "@/lib/subscription-guard";
 import { getNowTaipeiHHmm } from "@/lib/date-utils";
 import { todayRange } from "@/lib/date-utils";
 import { PENDING_STATUSES } from "@/lib/booking-constants";
@@ -16,7 +18,7 @@ import type { HealthRecord } from "@/lib/health-service";
 import type { ActionResult } from "@/types";
 
 /** Full local history only on the health tab; never an external HealthFlow request. */
-export async function getCustomerHealthTracking(customerId:string) {
+export async function getCustomerHealthTracking(customerId:string, manage = false) {
   try {
     const user=await requirePermission("customer.read");
     if(typeof customerId!=="string"||!customerId.trim())throw new AppError("VALIDATION","請指定顧客");
@@ -26,7 +28,17 @@ export async function getCustomerHealthTracking(customerId:string) {
     const customer=await prisma.customer.findFirst({where:{id:customerId,...getStoreFilter(readUser,storeId),mergedIntoCustomerId:null},select:{id:true,storeId:true,user:{select:{status:true}}}});
     if(!customer||customer.user?.status==="SUSPENDED")throw new AppError("NOT_FOUND","顧客不存在");
     if(!await hasStoreFeature(customer.storeId,FEATURES.AI_HEALTH_SUMMARY))throw new AppError("FORBIDDEN","此店尚未開放健康追蹤");
-    return {success:true as const,data:await getNativeHealthSummary(customer.id,customer.storeId)};
+    const canManage = manage && !context?.isViewMode && user.storeId === customer.storeId &&
+      ["OWNER", "MANAGER", "PARTNER"].includes(user.role) &&
+      await checkPermission(user.role, user.staffId, "customer.update") &&
+      await getStoreIndustryModule(customer.storeId) === "steamfoot" &&
+      !await isStoreSubscriptionWriteBlocked(customer.storeId);
+    const [data, management] = await Promise.all([
+      getNativeHealthSummary(customer.id, customer.storeId),
+      canManage ? listNativeHealthRecordsForManagement(customer.id, customer.storeId)
+        .then(records => ({ storeId: customer.storeId, records })) : null,
+    ]);
+    return {success:true as const,data,management};
   }catch(error){return handleActionError(error);}
 }
 

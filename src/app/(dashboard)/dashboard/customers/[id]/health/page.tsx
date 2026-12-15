@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { DashboardLink as Link } from "@/components/dashboard-link";
 import { PageHeader, PageShell } from "@/components/desktop";
 import { HealthAssessmentCard } from "@/components/health-assessment-card";
+import { SteamCustomerHealthTracking } from "@/components/steam-customer-health-tracking";
+import { getCustomerHealthTracking } from "@/server/actions/customer-panel-summary";
 import { prisma } from "@/lib/db";
 import { hasStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
@@ -43,11 +45,17 @@ export default async function CustomerHealthPage({ params }: PageProps) {
   ]);
   if (!featureEnabled || !customer) notFound();
 
-  const visible = await getStaffVisibleHealthSummary({
-    staffRole: user.role,
-    targetCustomerId: customer.id,
-    targetStoreId: storeId,
-  });
+  const [visible, local] = await Promise.all([
+    getStaffVisibleHealthSummary({
+      staffRole: user.role,
+      targetCustomerId: customer.id,
+      targetStoreId: storeId,
+    }),
+    !storeViewContext?.isViewMode && user.storeId === storeId
+      ? getCustomerHealthTracking(customer.id, true)
+      : null,
+  ]);
+  const managed = local?.success && "management" in local && local.management ? local : null;
 
   return (
     <PageShell>
@@ -71,6 +79,15 @@ export default async function CustomerHealthPage({ params }: PageProps) {
           </div>
         }
       />
+
+      {managed && (
+        <details className="mb-5 rounded-xl border border-earth-200 bg-white px-4">
+          <summary className="min-h-11 cursor-pointer py-3 font-medium">管理本店量測</summary>
+          <div className="pb-4">
+            <SteamCustomerHealthTracking customerId={customer.id} revision={0} manage initialRead={managed} />
+          </div>
+        </details>
+      )}
 
       {visible.hasCrossStoreAccess && (
         <div className="mb-5 rounded-xl border border-primary-200 bg-primary-50 px-4 py-3 text-sm text-primary-800">
