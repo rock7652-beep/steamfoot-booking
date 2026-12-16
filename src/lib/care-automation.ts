@@ -100,6 +100,13 @@ export function withinCareAutomationHours(now: Date): boolean {
   return hour >= CARE_AUTOMATION_SEND_HOURS.start && hour < CARE_AUTOMATION_SEND_HOURS.end;
 }
 
+/** 發送時段最後 30 分鐘：AI 撰寫時間不足時不再延到下一輪，改用固定模板，避免當天送不出。 */
+export const CARE_AUTOMATION_FINAL_MINUTES = 30;
+export function careAutomationFinalStretch(now: Date): boolean {
+  const [hour, minute] = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(now).split(":").map(Number);
+  return hour * 60 + minute >= CARE_AUTOMATION_SEND_HOURS.end * 60 - CARE_AUTOMATION_FINAL_MINUTES;
+}
+
 /** 發送前的事實（每位顧客、每次送出前都重新讀取）。 */
 export type CareAutomationFacts = {
   production: boolean;

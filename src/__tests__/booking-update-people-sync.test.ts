@@ -190,6 +190,9 @@ function makeBooking(overrides: Partial<{
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // 測試資料用固定日期（2026-12-15／16）：固定「今天」，避免日期過了之後被當成過去的預約擋下。
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-01T02:00:00Z"));
   // 預設行為（個別 case 可 override）
   mockAllocateSessions.mockResolvedValue({ allocated: 0 });
   mockAllocateSessionsFefo.mockResolvedValue({
@@ -547,7 +550,7 @@ describe("updateBooking — people change wallet sync (PR-H3)", () => {
   });
 });
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 describe("後台改期保留每位實際方案", () => {
   const selected = {

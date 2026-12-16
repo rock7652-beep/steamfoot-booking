@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
+  careAutomationFinalStretch,
   careAutomationTimePlan,
   CARE_AUTO_STATUS_LABELS,
   CARE_AUTOMATION_AUTO_KINDS,
@@ -125,6 +126,12 @@ describe("E6 care automation rules", () => {
     expect(withinCareAutomationHours(new Date("2026-12-10T02:00:00Z"))).toBe(true);  // 10:00
     expect(withinCareAutomationHours(new Date("2026-12-10T11:59:00Z"))).toBe(true);  // 19:59
     expect(withinCareAutomationHours(new Date("2026-12-10T12:00:00Z"))).toBe(false); // 20:00
+  });
+
+  it("treats only the last 30 minutes of the send window as the final stretch", () => {
+    expect(careAutomationFinalStretch(new Date("2026-12-10T11:29:00Z"))).toBe(false); // 19:29
+    expect(careAutomationFinalStretch(new Date("2026-12-10T11:30:00Z"))).toBe(true);  // 19:30
+    expect(careAutomationFinalStretch(new Date("2026-12-10T04:00:00Z"))).toBe(false); // 12:00
   });
 
   it("keeps templates to two variables, a length limit, and a default", () => {

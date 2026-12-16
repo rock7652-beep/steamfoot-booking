@@ -136,6 +136,15 @@ async function seed() {
   await prisma.careAutomationSetting.create({ data: { storeId: "e6-mature", kind: "inactive", mode: "AUTO" } });
   for (const id of ["mid-a", "mid-b"]) await regular(id, { storeId: "e6-mid" });
   await prisma.careAutomationSetting.create({ data: { storeId: "e6-mid", kind: "inactive", mode: "AUTO" } });
+  // 排程時間分配：時間不足延到下一輪（e6-defer）、發送時段最後 30 分鐘（e6-late）、AI 不可用（e6-noai）、公平排序（e6-fair-a 今天已送 1 則）。
+  for (const id of ["e6-defer", "e6-late", "e6-noai", "e6-fair-a", "e6-fair-b"]) {
+    await prisma.store.create({ data: { id, slug: id, name: `${id} 店`, industryModule: "STEAMFOOT", plan: "GROWTH" } });
+    otherPlans[id] = (await prisma.servicePlan.create({ data: { storeId: id, name: "十堂", category: "PACKAGE", price: 5000, sessionCount: 10 } })).id;
+    await regular(`${id}-1`, { storeId: id });
+    await prisma.careAutomationSetting.create({ data: { storeId: id, kind: "inactive", mode: "AUTO" } });
+  }
+  await prisma.customer.create({ data: { id: "fair-a-earlier", storeId: "e6-fair-a", name: "fair-a-earlier", phone: "0911999997" } });
+  await prisma.careAutomationLog.create({ data: { storeId: "e6-fair-a", customerId: "fair-a-earlier", module: "STEAMFOOT", kind: "inactive", episodeKey: "inactive:earlier", mode: "AUTO", status: "SENT", sentAt: noon, createdAt: noon } });
 }
 
 const inactive = (customerId: string, lastVisitAgo = 20) => ({ customerId, kind: "inactive" as const, episodeKey: `inactive:${addTaiwanDuration(today, -lastVisitAgo, "DAY")}` });
@@ -360,6 +369,43 @@ it.skipIf(!enabled)("runs automatically: observation cap of 5, consent required,
   const mature = await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-mature"], writer: off });
   expect(mature).toMatchObject({ sent: 7, ai: 0, template: 7 });
   expect(off.write).not.toHaveBeenCalled();
+});
+
+it.skipIf(!enabled)("defers AI writing to the next run when this run is short on time, without a log or a used slot", async () => {
+  const w = writer(({ customerName }) => `${customerName}，好久不見！`);
+  // 剩 30 秒：夠送一位、不夠 AI 撰寫 → 不送、不寫紀錄，之後的門市也留到下一輪。
+  const short = await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-defer", "e6-noai"], writer: w, deadline: Date.now() + 30_000 });
+  expect(short).toMatchObject({ sent: 0, skipped: 0, failed: 0, deferred: 1 });
+  expect(w.write).not.toHaveBeenCalled();
+  expect(line.push).not.toHaveBeenCalled();
+  expect(await prisma.careAutomationLog.count({ where: { storeId: { in: ["e6-defer", "e6-noai"] } } })).toBe(0);
+  // 下一輪時間足夠：由 AI 撰寫，恰好送一次。
+  const next = await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-defer"], writer: w });
+  expect(next).toMatchObject({ sent: 1, ai: 1, template: 0, deferred: 0 });
+  expect(await prisma.careAutomationLog.findMany({ where: { storeId: "e6-defer" }, select: { customerId: true, status: true, body: true } }))
+    .toEqual([{ customerId: "e6-defer-1", status: "SENT", body: "e6-defer-1，好久不見！" }]);
+  line.push.mockClear();
+  expect(await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-defer"], writer: w })).toMatchObject({ sent: 0, deferred: 0 });
+  expect(line.push).not.toHaveBeenCalled();
+});
+
+it.skipIf(!enabled)("does not defer when AI cannot write anyway, or in the last 30 minutes of the day", async () => {
+  // AI 不可用：等下一輪也不會由 AI 撰寫，直接用固定模板。
+  const off = { available: async () => false, write: vi.fn(async () => "never") };
+  expect(await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-noai"], writer: off, deadline: Date.now() + 30_000 }))
+    .toMatchObject({ sent: 1, template: 1, deferred: 0 });
+  // 台灣 19:40：時間不足時改用固定模板，避免當天送不出。
+  const w = writer(() => "never");
+  const evening = new Date(`${today}T11:40:00.000Z`);
+  expect(await service.runCareAutomation({ clock: () => evening, storeIds: ["e6-late"], writer: w, deadline: Date.now() + 30_000 }))
+    .toMatchObject({ sent: 1, ai: 0, template: 1, deferred: 0 });
+  expect(w.write).not.toHaveBeenCalled();
+});
+
+it.skipIf(!enabled)("serves the store that has sent the fewest today first", async () => {
+  const result = await service.runCareAutomation({ clock: () => noon, storeIds: ["e6-fair-a", "e6-fair-b"], writer: writer(() => null) });
+  expect(result).toMatchObject({ sent: 2, deferred: 0 });
+  expect(line.push.mock.calls.map(([storeId]) => storeId)).toEqual(["e6-fair-b", "e6-fair-a"]);
 });
 
 it.skipIf(!enabled)("rechecks each recipient's eligibility instead of trusting the list from the start of the run", async () => {
