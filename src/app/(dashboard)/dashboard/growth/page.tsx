@@ -18,11 +18,13 @@ import { resolveStoreViewContextFromCookie, storeIdForViewContext, userForViewCo
 import { CareSection, type CareItem } from "./_components/care-section";
 import { inactiveCareText } from "./_components/inactive-care-text";
 import { formatRelativeDaysTW } from "@/lib/customer-follow-up";
+import { CARE_AUTO_TRACK_DAYS } from "@/lib/care-automation";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { courseCustomerStaffScope } from "@/server/queries/course-home";
 import { CourseCare } from "./_components/course-care";
 
 import { CareWorkspaceServer } from "./_components/care-workspace-server";
+import { readSteamfootAiCare } from "@/server/queries/customer-care-summary";
 
 /**
  * /dashboard/growth — 顧客經營 MVP（PR-2B）
@@ -184,11 +186,9 @@ export default async function CustomerCarePage({
   const { trialFollowUps, inactiveCustomers, lowSessionCustomers, expiringPlanCustomers } =
     overview;
 
-  // E6-AI 自動關懷送出後的狀況（只讀）；讀取失敗時不顯示（不影響顧客經營）。
-  const careOffers = viewedStoreId
-    ? await import("@/server/services/care-automation").then(async (m) => Object.fromEntries([...(await m.readCareAutoStatuses(viewedStoreId))]
-        .map(([id, s]) => [id, { status: s.status, sentDate: formatTWTime(s.sentAt, { dateOnly: true }) }]))).catch(() => ({}))
-    : {};
+  // E6-AI 自主關懷的狀況與近 14 天成果（只讀，與首頁、提醒管理、日報同一來源）；讀取失敗時不顯示 AI 狀況（不影響顧客名單）。
+  const aiCareData = viewedStoreId ? await readSteamfootAiCare(viewedStoreId, inactiveCustomers).catch(() => null) : null;
+  const careOffers = aiCareData?.offers ?? {};
 
   // ---- 各區轉成統一顯示模型 ----
   const trialItems: CareItem[] = trialFollowUps.map((r) => ({
@@ -296,7 +296,7 @@ export default async function CustomerCarePage({
     cancelled: { description: "原預約日已過 7 天仍未再預約；體驗未到店，或會員目前沒有可用方案。", emptyText: "目前沒有取消後未再預約的顧客。", items: cancelledItems },
     low: { description: "確認剩餘堂數。", emptyText: "目前沒有低額度提醒。", items: lowItems },
     expiring: { description: "提早安排使用或續約。", emptyText: "目前沒有到期提醒。", items: expiringItems },
-    otherTrial: { description: "體驗已收款但尚未購買正式方案。", emptyText: "目前沒有其他待關懷體驗顧客。", items: trialItems.filter(item => !monthlyUnconvertedItems.some(current => current.customerId === item.customerId)) },
+    otherTrial: { description: "體驗已收款但尚未購買正式方案；保留供篩選與人工聯絡，不列為每日待辦。", emptyText: "目前沒有其他待關懷體驗顧客。", items: trialItems.filter(item => !monthlyUnconvertedItems.some(current => current.customerId === item.customerId)) },
   };
 
   return (
@@ -314,7 +314,7 @@ export default async function CustomerCarePage({
         }
       />
 
-      {viewedStoreId && <CareWorkspaceServer storeId={viewedStoreId} module="steamfoot" month={workspaceMonth} readOnly={isViewMode} canFollowUp={canFollowUp} canBook={canBook} careOffers={careOffers} sections={STEAMFOOT_CARE_SECTIONS.map(({ key, reason, title }) => ({ reason, title, ...sectionContent[key] }))}/>}
+      {viewedStoreId && <CareWorkspaceServer storeId={viewedStoreId} module="steamfoot" month={workspaceMonth} readOnly={isViewMode} canFollowUp={canFollowUp} canBook={canBook} careOffers={careOffers} aiCare={aiCareData?.summary ?? { on: null, days: CARE_AUTO_TRACK_DAYS, needsYou: 0, cared: 0, visited: 0, available: false }} sections={STEAMFOOT_CARE_SECTIONS.map(({ key, reason, title }) => ({ reason, title, ...sectionContent[key] }))}/>}
     </PageShell>
   );
 }

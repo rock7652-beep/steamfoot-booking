@@ -20,14 +20,22 @@ export interface CareItem {
   /** Other care reasons this customer also matches, shown on the single row they are listed in. */
   alsoReasons?: string[];
   alsoCareReasons?: CareReason[];
-  /** E6-AI 自動關懷送出後的狀況（只讀）；只有「需要你處理」要店長動手。 */
-  autoCare?: { status: CareAutoStatus; sentDate: string } | null;
+  /**
+   * E6-AI 自動關懷的狀況（只讀，依紀錄）；只有「需要你處理」要店長動手。
+   * queued：符合且尚未有紀錄、等待系統依安全規則發送；skipped／failed：近 14 天只有略過或發送失敗紀錄（不自動重送）。
+   */
+  autoCare?: { status: AutoCareItemStatus; sentDate: string; note?: string | null } | null;
 }
+export type AutoCareItemStatus = CareAutoStatus | "queued" | "skipped" | "failed";
+export const AUTO_CARE_ITEM_LABELS: Record<AutoCareItemStatus, string> = { ...CARE_AUTO_STATUS_LABELS, queued: "待發送", skipped: "略過", failed: "發送失敗" };
 /** AI 自動關懷狀況（只讀）。 */
 export function AutoCareStatusLine({ autoCare }: { autoCare?: CareItem["autoCare"] }) {
   if (!autoCare) return null;
   const needsYou = autoCare.status === "needs_you";
-  return <p className={`text-xs leading-5 ${needsYou ? "font-semibold text-amber-800" : "text-primary-800"}`}>AI 關懷：{CARE_AUTO_STATUS_LABELS[autoCare.status]}・{autoCare.sentDate} 送出{needsYou ? "（請查看顧客需求）" : ""}</p>;
+  const when = autoCare.status === "queued" ? "（依每日上限與發送時段處理）"
+    : autoCare.status === "skipped" || autoCare.status === "failed" ? `・${autoCare.sentDate}${autoCare.note ? `・${autoCare.note}` : ""}（不自動重送）`
+    : `・${autoCare.sentDate} 送出${needsYou ? "（請查看顧客需求）" : ""}`;
+  return <p className={`text-xs leading-5 ${needsYou ? "font-semibold text-amber-800" : "text-primary-800"}`}>AI 關懷：{AUTO_CARE_ITEM_LABELS[autoCare.status]}{when}</p>;
 }
 /** One line per fact: the latest automatic notice (sent ≠ read or replied), and the message types the customer stopped. */
 export function CareNoticeLines({ notices, all = false }: { notices?: CareNoticeState | null; all?: boolean }) {

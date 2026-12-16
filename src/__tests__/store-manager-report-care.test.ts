@@ -158,27 +158,31 @@ describe("日報顧客關懷", () => {
   });
 });
 
-describe("日報 AI 關懷（E6-AI）", () => {
-  const auto = { ...report, carePending: { pending: 0, notified: 0, reasons: [] }, guides: [], expiringPlans: { count: 0 } };
-  it("one line with yesterday's sends and the current status; a next step only when something needs the manager", () => {
-    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: { sentYesterday: 4, replied: 2, booked: 1, needsYou: 1 } }, view({ care: true }))))
-      .toEqual(["■ 今日顧客關懷成果", "AI 關懷｜今日關懷成果：送出 4 位・近 14 天回覆 2・預約 1・需處理 1", "→ 至「顧客經營」查看標示「需要你處理」的顧客"]);
-    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: { sentYesterday: 0, replied: 0, booked: 0, needsYou: 0 } }, view({ care: true }))))
-      .toEqual(["■ 今日顧客關懷成果", "AI 關懷｜今日關懷成果：送出 0 位・近 14 天回覆 0・預約 0・需處理 0"]);
+describe("日報 AI 關懷（E6-AI，#1729 2026-12-15）", () => {
+  // 蒸足日報不再帶顧客名單的待關懷總數（carePending 只有課程提供）。
+  const auto = { ...report, carePending: undefined, guides: [], expiringPlans: { count: 0 } };
+  const recent = (o: Partial<import("@/lib/care-automation").CareAutoOutcomeCounts> = {}) => ({ sent: 0, ai: 0, template: 0, unknownWriter: 0, replied: 0, booked: 0, visited: 0, repurchased: 0, stopped: 0, skipped: 0, failed: 0, needsYou: 0, ...o });
+  it("lists today's AI care, the 14-day outcomes counted independently, and only the count that needs the manager", () => {
+    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: { sentDay: { sent: 4, ai: 3, template: 1 }, recent: recent({ sent: 11, replied: 2, booked: 1, visited: 1, stopped: 1, skipped: 8, needsYou: 1 }) } }, view({ care: true }))))
+      .toEqual(["■ 今日顧客關懷成果", "AI 關懷｜今日AI自主關懷：送出 4 位（AI 撰寫 3・固定模板備援 1）",
+        "AI 關懷｜近 14 天關懷成果：已關懷 11 位・回覆 2・預約 1・回店 1・續購 0・停收 1・略過 8（關懷後的行為，不代表關懷造成）",
+        "AI 關懷｜需要店長處理 1 位：顧客需求已列在「尚未完成・需店長處理」"]);
+    expect(careSection(formatStoreManagerReport({ ...auto, careAuto: { sentDay: { sent: 0, ai: 0, template: 0 }, recent: recent() } }, view({ care: true }))))
+      .toEqual(["■ 今日顧客關懷成果", "AI 關懷｜今日AI自主關懷：送出 0 位", "AI 關懷｜近 14 天關懷成果：已關懷 0 位・回覆 0・預約 0・回店 0・續購 0・停收 0（關懷後的行為，不代表關懷造成）"]);
     expect(careSection(formatStoreManagerReport({ ...auto, careAuto: null }, view({ care: true })))).toEqual(["■ 今日顧客關懷成果", "AI 關懷資料暫時無法取得"]);
     // 未開啟、近 14 天也沒送出：不出現。
     expect(formatStoreManagerReport(auto, view({ care: true, bookings: true })).some((l) => l.startsWith("AI 關懷"))).toBe(false);
   });
   it("links to 顧客經營, and is hidden with its link from someone who cannot see the store's customers", () => {
-    const r = { ...auto, careAuto: { sentYesterday: 1, replied: 0, booked: 0, needsYou: 1 } };
+    const r = { ...auto, careAuto: { sentDay: { sent: 1, ai: 1, template: 0 }, recent: recent({ sent: 1, needsYou: 1 }) } };
     const body = buildStoreManagerNotificationMessage({ type: "STORE_MANAGER_REPORT", eventKey: "k", storeId: "s", storeSlug: "nuan", report: r },
       formatStoreManagerReport(r, view({ care: true, bookings: true })))[0].text;
     expect(body).toContain("前往顧客經營：");
     const hidden = redactStoreManagerReport(body, view({ bookings: true }));
     expect(hidden).not.toContain("AI 關懷");
-    expect(hidden).not.toContain("需要你處理");
+    expect(hidden).not.toContain("需要店長處理");
     expect(hidden).not.toContain("前往顧客經營");
-    expect(redactStoreManagerReport(body, view({ care: true, bookings: true }))).toContain("AI 關懷｜今日關懷成果：送出 1 位");
+    expect(redactStoreManagerReport(body, view({ care: true, bookings: true }))).toContain("AI 關懷｜今日AI自主關懷：送出 1 位");
   });
 });
 
