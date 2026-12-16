@@ -31,6 +31,7 @@ import {
   renderCareAutomationBody,
   stoppedCareKinds,
   withinCareAutomationHours,
+  careAutomationFinalStretch,
   type CareAutomationFacts,
   type CareAutomationKind,
   type CareAutomationMode,
@@ -415,6 +416,10 @@ export async function careAutomationObserving(storeId: string, now: Date, databa
 
 export type Compose = (input: { target: CareAutomationTarget; customerName: string; now: Date }) => Promise<string>;
 
+/** 撰寫端表示本輪時間不足 AI 撰寫、應留到下一輪：不佔名額、不寫紀錄，事件維持待發送。 */
+export class CareComposeDeferred extends Error {}
+export const CARE_AUTOMATION_DEFERRED = "本輪時間不足 AI 撰寫，下一輪再送";
+
 /**
  * 一位顧客、一個事件的發送（自動關懷共用）：完整檢查 → 重新確認仍符合 → 撰寫訊息 → 門市鎖內重算上限並佔位 →
  * 發送前最後確認 → 發送 → 紀錄。檢查不通過時不寫紀錄（之後顧客同意或狀態改變仍可關懷）；佔位後任何狀況都不自動重送。
@@ -446,7 +451,10 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
   const settingUpdatedAt = state.setting!.updatedAt.getTime();
   let body: string;
   try { body = await compose({ target, customerName: state.customer!.name, now }); }
-  catch { recordCareFallback("WRITER_EXCEPTION"); body = renderCareAutomationBody(careAutomationBody(target.kind, null), state.customer!.name, store.name); }
+  catch (error) {
+    if (error instanceof CareComposeDeferred) return skip(CARE_AUTOMATION_DEFERRED, true);
+    recordCareFallback("WRITER_EXCEPTION"); body = renderCareAutomationBody(careAutomationBody(target.kind, null), state.customer!.name, store.name);
+  }
   // 每日上限與 30 天一則要在同一把門市鎖內重新計算後才佔位，避免同時送出的人搶到同一個名額。
   let logId: string;
   try {
@@ -514,7 +522,7 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
 export async function runCareAutomation(input: { clock?: () => Date; deadline?: number; storeIds?: string[]; writer?: { available: (storeId: string) => Promise<boolean>; write: (facts: CareWriterFacts) => Promise<string | null> } } = {}) {
   const clock = input.clock ?? (() => new Date());
   const deadline = input.deadline ?? Date.now() + 50_000;
-  const result = { sent: 0, skipped: 0, failed: 0, ai: 0, template: 0 };
+  const result = { sent: 0, skipped: 0, failed: 0, ai: 0, template: 0, deferred: 0 };
   if (process.env.VERCEL_ENV !== "production" || isSystemLineDeliveryPaused()) return { ...result, blocked: true };
   if (!withinCareAutomationHours(clock())) return result;
   const writer = input.writer ?? { available: (storeId: string) => careWriterAvailable(storeId), write: (facts: CareWriterFacts) => writeCareMessage(facts) };
@@ -529,8 +537,14 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
     entry.kinds.push(row.kind);
     byStore.set(row.storeId, entry);
   }
-  for (const { store, kinds } of byStore.values()) {
-    if (!careAutomationTimePlan(deadline - Date.now()).start) break;
+  // 公平排序：今日已送較少的門市先處理（相同時依 storeId），時間不足時被延後的門市下一輪優先。
+  const todayRange = dayRange(toLocalDateStr(clock()));
+  const sentToday = new Map((await prisma.careAutomationLog.groupBy({ by: ["storeId"], where: { storeId: { in: [...byStore.keys()] }, status: { in: COUNTED_STATUSES }, createdAt: { gte: todayRange.start, lte: todayRange.end } }, _count: { _all: true } }))
+    .map(row => [row.storeId, row._count._all]));
+  const stores = [...byStore.values()].sort((a, b) => (sentToday.get(a.store.id) ?? 0) - (sentToday.get(b.store.id) ?? 0) || a.store.id.localeCompare(b.store.id));
+  let deferred = false;
+  for (const { store, kinds } of stores) {
+    if (deferred || !careAutomationTimePlan(deadline - Date.now()).start) break;
     try {
       if (!await careAutomationFeaturesEnabled(store.id)) continue;
       const now = clock();
@@ -548,9 +562,12 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
       const compose: Compose = async ({ target, customerName, now }) => {
         // 每則都重新確認 AI 可用與門市今日 AI 費用（不沿用整批開始時的結果）。
         const enoughTime = careAutomationTimePlan(deadline - Date.now()).ai;
-        const aiReady = enoughTime ? await writer.available(store.id).catch(() => null) : false;
+        const available = await writer.available(store.id).catch(() => null);
+        // AI 可用但本輪時間不足：留到下一輪由 AI 撰寫；只有發送時段最後 30 分鐘才改用固定模板。
+        if (available && !enoughTime && !careAutomationFinalStretch(now)) throw new CareComposeDeferred();
+        const aiReady = enoughTime && available;
         if (!aiReady) recordCareFallback(!enoughTime ? "DEADLINE" :
-          aiReady === null ? "AVAILABILITY_CHECK_FAILED" : "AI_UNAVAILABLE");
+          available === null ? "AVAILABILITY_CHECK_FAILED" : "AI_UNAVAILABLE");
         const written = aiReady ? await writer.write({ storeId: store.id, kind: target.kind, customerName, storeName: store.name, today: toLocalDateStr(now),
           daysSinceLastVisit: target.context?.daysSinceLastVisit ?? null, usualGapDays: target.context?.usualGapDays ?? null }).catch(() => { recordCareFallback("WRITER_EXCEPTION"); return null; }) : null;
         if (written) { result.ai++; return written; }
@@ -560,6 +577,7 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
       for (const target of candidates) {
         if (!careAutomationTimePlan(deadline - Date.now()).start) break;
         const outcome = await deliverCareAutomation(store, target, { clock, dailyCap, compose, mode: "AUTO" });
+        if (outcome.reason === CARE_AUTOMATION_DEFERRED) { result.deferred++; deferred = true; break; }
         if (outcome.status === "SENT") result.sent++; else if (outcome.status === "FAILED") result.failed++; else result.skipped++;
         if (outcome.stop) break; // 門市層級的原因（上限、時段、關閉、額度）：本輪不再處理這家店
 
