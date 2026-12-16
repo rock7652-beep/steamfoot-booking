@@ -16,7 +16,7 @@ export const dailyOperationGuides20261130: OperationGuide[] = [
     "summary": "在真實 HQ 視角查看服務狀態、期間成果及明細；開關只控制品牌 AI。",
     "answer": "先核對目前服務狀態與統計期間，再展開未成功回覆、技術明細或開關紀錄。",
     "path": "總部後台 → 品牌智能 AI／設定 → 品牌智能 AI",
-    "keywords": "品牌智能AI 品牌AI 即時開關 服務成果 未成功回覆 技術明細 開關紀錄 預估費用 門市AI試聊用量 門市AI成本 美業 課程 快取讀取 寫入 80% 每日上限",
+    "keywords": "品牌智能AI 品牌AI 即時開關 服務成果 未成功回覆 技術明細 開關紀錄 預估費用 門市AI試聊用量 門市AI成本 美業 課程 快取讀取 寫入 80% 每日上限 品牌LINE等待 沒有回覆 公開教學 受限操作",
     "steps": [
       "由 ADMIN 在真實 HQ 視角開啟「品牌智能 AI」；需 audit.read，店舖查看模式不可用。",
       "查看狀態及今日／本週／本月，或展開自訂日期查詢；核對收到訊息、成功回覆、回覆速度及預估費用。",
@@ -28,6 +28,8 @@ export const dailyOperationGuides20261130: OperationGuide[] = [
       "狀態須分辨服務中、總部停用、部署層停用、發送受阻與無法確認；開關已開不保證可以回覆。切換成功只局部更新已確認的狀態與稽核，不重查整頁統計。",
       "自訂期間最長 366 天；成功回覆是 AI 已送出的回答，不代表問題已解決。回覆速度為成功回覆的中位數；預估費用依模型與 Token 計算，非帳單，未記錄模型的事件不臆估。",
       "門市 AI 用量依官方 LINE／門市試聊通路分列對話次數、模型呼叫、Token與預估費用，與品牌 LINE 分開計算，不占品牌每日上限；HQ 頁面顯示實際設定，不將驗收白名單或每日 20 次寫成永久正式規則。",
+      "品牌 LINE 收到道謝、請先別回或還沒說完的訊息時，可能先等待，不會補發一則空白訊息。等待不計入「成功回覆」，不能只看成功率就判定漏回。若有明確問題，請核對「未成功回覆」和同時段的「開關紀錄」；送出前會再確認總部開關，已關閉或無法確認開啟時就不送。",
+      "品牌 LINE 只能引用核准公開的教學。遇到受限操作，請由使用者登入所屬後台，從頂欄「操作指南」搜尋；若找不到，先核對門市與帳號權限。總部專用步驟不會透過 LINE 提供。",
       "未採用 AI 回答的保守說明、LINE 發送失敗及依規則交由專人處理分開判讀；轉請專人不代表真人已接手或問題已結案。",
       "本頁不提供修改模型金鑰、部署停止、白名單、配額或顧客交易的操作；不要為了指南驗收切換正式服務。",
       "技術明細的「門市 AI 用量」按門市及官方LINE／試聊分列模型、呼叫、輸入輸出Token、快取讀取／寫入及預估費用，含課程與美業，店名相同仍按門市區分。「今日門市AI費用」每店依台灣日跨通路計，達80%以紅字提示；執行中回合預留可能使略低於上限就暫停。快取依牌價納入估算，不是帳單、固定折扣或新增門市配額；沒有可靠資料不推估。"
@@ -39,7 +41,10 @@ export const dailyOperationGuides20261130: OperationGuide[] = [
       "src/server/actions/brand-ai-control.ts",
       "src/server/services/brand-ai-control.ts",
       "src/server/queries/brand-ai-usage.ts",
-      "src/server/services/brand-ai-pricing.ts"
+      "src/server/services/brand-ai-pricing.ts",
+      "src/server/services/brand-ai-reply.ts",
+      "src/server/services/brand-ai-dialogue.ts",
+      "src/server/services/operation-guide-search.ts"
     ]
   },
   {
