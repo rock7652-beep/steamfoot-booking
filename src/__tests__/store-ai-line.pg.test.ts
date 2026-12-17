@@ -3119,7 +3119,7 @@ it.skipIf(!enabled)("Messenger one-time pairing is scoped and cannot authorize a
 
 import { realConversation, realModelEnv, realModelRequested, realModelTransport } from "./helpers/store-ai-real-model";
 const activityFetch = globalThis.fetch;
-it.skipIf(!enabled || !realModelRequested)("real model: isolated activity continuity 1785", async () => {
+if (enabled && realModelRequested) it("real model: isolated activity continuity 1785", async () => {
   const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
   const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
   await seed();
