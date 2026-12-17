@@ -123,6 +123,11 @@ describe('Messenger AI central build and packaging admission', () => {
 
 describe('Messenger member pilot preview', () => {
   const pilot = { ...env(), VERCEL_GIT_COMMIT_REF: 'feat/messenger-member-pilot-v4' };
+  it('reports only safe preview diagnostics', () => {
+    const result = messengerPreviewFailureDiagnostic(new Error('Teaching packaging requires exact isolated Preview build'), pilot, '/tmp');
+    expect(result?.code).toBe('PACKAGING_SCOPE');
+    expect(JSON.stringify(result)).not.toContain('postgresql');
+  });
   it('requires isolated packaging with migration-free deployment', () => {
     expect(assertReviewedReleaseEnvironment(pilot)).toBe('module-roster-preview');
     expect(() => assertTeachingPreviewPackaging(pilot, '/vercel/build')).not.toThrow();

@@ -22,7 +22,7 @@ export function assertTeachingPreviewPackaging(env,root){
 }
 // Diagnostics never select a release mode, connect to a database or expose env values.
 export function messengerPreviewFailureDiagnostic(error,env,root){
- if(env.VERCEL_ENV!=='preview'||env.VERCEL_GIT_COMMIT_REF!==MESSENGER_AI_PREVIEW_BRANCH)return null;
+ if(env.VERCEL_ENV!=='preview'||![MESSENGER_MEMBER_PREVIEW_BRANCH,MESSENGER_AI_PREVIEW_BRANCH].includes(env.VERCEL_GIT_COMMIT_REF))return null;
  const messages=new Map([
   ['Teaching packaging requires exact isolated Preview build','PACKAGING_SCOPE'],
   ['Module roster requires its exact authorized Vercel Preview branch and repository.','REPOSITORY_SCOPE'],
