@@ -7,6 +7,7 @@ import { resolveMessengerOutboundPage } from "@/lib/messenger-outbound-page";
 import { encryptDigitalButlerValue, decryptDigitalButlerValue } from "@/lib/digital-butler-crypto";
 import { runAsVerifiedChannelCustomer, verifiedChannelCustomer } from "@/lib/verified-channel-customer";
 import { sharedMemberAccess } from "./shared-member-access";
+import { withMessengerTest } from "./messenger-private-test";
 import { pilotKey } from "./messenger-pilot";
 
 const hash = (...parts: string[]) => createHash("sha256").update(JSON.stringify(parts)).digest("hex");
@@ -60,7 +61,13 @@ async function scope(storeId: string, slug: string, channel?: Channel) {
   )
     return null;
   const revision = page.authorization === "legacy" ? "legacy" : page.authorization.revision;
-  return { storeId, userId, scopeKey: hash("msgr-member-v1", storeId, page.pageId, revision, key, userId) };
+  const version = process.env.MESSENGER_TEST_SETTINGS_REVISION;
+  const snapshot = version ? await prisma.storeAiButlerSetting.findUnique({
+    where: { storeId }, select: { enabled: true, updatedAt: true },
+  }) : null;
+  const namespace = version && snapshot && !snapshot.enabled && snapshot.updatedAt.toISOString() === version
+    ? "msgr-member-test:" + version : "msgr-member-v1";
+  return { storeId, userId, scopeKey: hash(namespace, storeId, page.pageId, revision, key, userId) };
 }
 
 export async function memberLoginLink(c: Channel) {
@@ -94,8 +101,9 @@ export async function authorizeMessengerMember(storeId: string, slug: string, ti
     await prisma.storeAiConversation.deleteMany({ where: { storeId, scopeKey: { in: [start, s.scopeKey] } } });
     return true;
   }
-  const access = await sharedMemberAccess(storeId);
-  if (!token.safeParse(ticket).success || !access || access.userId !== s.userId || access.member.storeSlug !== slug)
+  if (!token.safeParse(ticket).success) return false;
+  const access = await withMessengerTest(storeId, () => sharedMemberAccess(storeId));
+  if (!access || access.userId !== s.userId || access.member.storeSlug !== slug)
     return false;
   const data = {
     state: seal({ customerId: access.member.customerId, started: Date.now(), sessionId: random() }),

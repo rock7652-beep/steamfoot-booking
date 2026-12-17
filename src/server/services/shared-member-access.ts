@@ -1,4 +1,5 @@
 import "server-only";
+import { messengerTestAllowed } from "./messenger-private-test";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { verifiedChannelCustomer } from "@/lib/verified-channel-customer";
@@ -27,7 +28,7 @@ export async function sharedMemberAccess(storeId: string) {
     });
     if (link?.courseMemberEnabled === false) return null;
   }
-  const { settings } = await readAiButlerSettings(storeId);
-  if (!settings.enabled) return null;
+  const { settings, updatedAt } = await readAiButlerSettings(storeId);
+  if (!settings.enabled && !messengerTestAllowed(storeId, updatedAt, user.id)) return null;
   return { moduleId, settings, member, userId: user.id };
 }

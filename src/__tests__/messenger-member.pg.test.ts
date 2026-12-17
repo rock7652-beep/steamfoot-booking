@@ -262,6 +262,54 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
     expect((await send("確認", button)).text).toContain("失效");
     expect(await db.booking.count({ where: { slotTime: "14:00" } })).toBe(0);
   });
+  it("isolates signed test commands, login and buttons while the shop is off", async () => {
+    login("me");
+    const set = (enabled: boolean) => db.storeAiButlerSetting.update({ where: { storeId }, data: { enabled } });
+    const off = await set(false);
+    try {
+      const command = "測試 我還剩幾堂？";
+      intent = { action: "plans" };
+      expect(await send(command)).toBeUndefined();
+      vi.stubEnv("MESSENGER_TEST_SETTINGS_REVISION", off.updatedAt.toISOString());
+      const before = m.run.mock.calls.length;
+      expect(await send(command, undefined, "999")).toBeUndefined();
+      expect(await send(command, undefined, sender, false)).toBeUndefined();
+      expect(await send("測試")).toBeUndefined();
+      expect(await send("一般", command)).toBeUndefined();
+      expect(await send("還有幾堂？")).toBeUndefined();
+      expect(m.run.mock.calls.length).toBe(before);
+      const link = await send(command);
+      const ticket = new URL(link!.text!.split("\n").at(-1)!).searchParams.get("ticket")!;
+      login("other");
+      expect(await authorize(storeId, storeId, ticket)).toBe(false);
+      login("me");
+      expect(await authorize(storeId, storeId, ticket)).toBe(true);
+      const { sharedMemberAccess } = await import("@/server/services/shared-member-access");
+      expect(await sharedMemberAccess(storeId)).toBeNull();
+      const [reply, silent] = await Promise.all([send(command), sharedMemberAccess(storeId)]);
+      expect(reply?.text).toContain("剩餘 5堂");
+      expect(silent).toBeNull();
+      expect(await send("我的預約")).toBeUndefined();
+      intent = { action: "create", date, time: "11:00", people: 1 };
+      const button = (await send("測試：預約十一點"))!.quick_replies![0].payload;
+      expect(await send("確認", button, "999")).toBeUndefined();
+      expect(await send("確認")).toBeUndefined();
+      expect((await send("確認", button)).text).toContain("已成立");
+      const count = await db.booking.count();
+      await send("確認", button);
+      expect(await db.booking.count()).toBe(count);
+      await set(false);
+      expect(await send(command)).toBeUndefined();
+      expect(await send("確認", button)).toBeUndefined();
+      await set(true);
+      intent = { action: "plans" };
+      expect((await send("還有幾堂？"))?.text).toContain("/member-link/messenger?");
+    } finally {
+      await authorize(storeId, storeId, "", true);
+      vi.stubEnv("MESSENGER_TEST_SETTINGS_REVISION", undefined);
+      await set(true);
+    }
+  }, 30000);
   it("requires the same page and a current central membership", async () => {
     const ticket = await start();
     expect(await authorize(storeId, storeId, ticket)).toBe(true);
