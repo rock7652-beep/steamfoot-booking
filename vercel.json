@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/messenger-liff-link": false,
       "feat/messenger-private-test-1217": false,
       "feat/messenger-member-pilot-v4": false,
       "perf/line-cache-probe-20261215": false,

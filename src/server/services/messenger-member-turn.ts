@@ -73,7 +73,7 @@ async function render(c: Channel, input: unknown): Promise<MessengerMessage> {
   const current = await messengerSession(c);
   if (!current) {
     const url = await memberLoginLink(c);
-    return url ? { text: "請在 5 分鐘內登入蒸管家並授權，再回來告訴我你的需求。請勿轉傳連結。\n" + url } : unavailable;
+    return url ? { text: "請在 5 分鐘內用 LINE 驗證並綁定會員，再回來傳一次需求。綁定後可隨時解除，請勿轉傳連結。\n" + url } : unavailable;
   }
   const stillConnected = async () => (await messengerSession(c))?.data.sessionId === current.data.sessionId;
   const action = i.data.action;
