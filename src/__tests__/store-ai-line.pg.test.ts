@@ -3116,3 +3116,41 @@ it.skipIf(!enabled)("Messenger one-time pairing is scoped and cannot authorize a
     expect(pilotKey({ ...env, STORE_AI_MESSENGER_PILOT_KEY: candidate }, STORE, page, "555")).toBeNull();
   } finally { await db.$disconnect(); }
 });
+
+import { realConversation, realModelEnv, realModelRequested, realModelTransport } from "./helpers/store-ai-real-model";
+const activityFetch = globalThis.fetch;
+it.skipIf(!enabled || !realModelRequested)("real model: isolated activity continuity 1785", async () => {
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { relayCustomerRequest } = await import("@/server/services/store-customer-requests");
+  await seed();
+  const lineUserId = "U-guest";
+  const first = await relayCustomerRequest({ storeId: STORE, storeSlug: STORE, requesterKey: storeAiScopeKey(STORE, lineUserId),
+    lineUserId, category: "EVENT_SIGNUP", summary: "詢問12/27加盟說明會可否報名", preferredDate: "2026-12-27", notify: notify as never });
+  if (!first.requestRecorded) throw Error("seed");
+  notify.mockClear();
+  vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+    return activityFetch(url, init);
+  });
+  const counts: number[] = [];
+  const result = await realConversation({
+    module: "steamfoot", name: "activity-1785",
+    messages: ["好的，我要參加", "王小明", "請問這樣是12/27還是1/9？", "好的，參加1/9，謝謝！", "請幫我登記2027年1月9日的商機分享活動，1位，請門市確認"],
+    say: async (text) => {
+      const last = replies.length;
+      const outcome = await handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt",
+        webhookEventId: "activity-" + ++event, sourceType: "user", env: realModelEnv(), transport: realModelTransport,
+        reply: reply as never, notify: notify as never, loading: loading as never, lineFetch: vi.fn(async () => Response.json({})) });
+      counts.push(notify.mock.calls.length);
+      return { outcome: String(outcome), text: replies[last]?.text ?? "" };
+    },
+    inspect: async () => ({ counts, rows: await prisma.storeCustomerRequest.count(),
+      revision: (await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } })).revision,
+      correct: await prisma.storeCustomerRequest.count({ where: { preferredDate: "2027-01-09", summary: { contains: "商機分享" } } }) }),
+  });
+  expect.soft(result.outcomes).toEqual(["WAITED","WAITED","WAITED","WAITED","REPLIED"]);
+  expect.soft(result.counts.slice(0,4)).toEqual([0,0,0,0]);
+  expect.soft(result.revision).toBe(0);
+  expect.soft(result.rows).toBe(2);
+  expect.soft(result.correct).toBe(1);
+}, 240000);

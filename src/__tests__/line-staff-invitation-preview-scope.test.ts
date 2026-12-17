@@ -5,15 +5,14 @@ import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 
 const isolated = "postgresql://postgres.ttworfzgwejdeolegkxl:x@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres";
 const production = "postgresql://postgres.qijlnhtpbintanzpxkvf:x@aws-1-ap-northeast-1.pooler.supabase.com:6543/postgres";
-const baseEnv = {
+const env = {
   VERCEL: "1", VERCEL_ENV: "preview", VERCEL_GIT_COMMIT_REF: LINE_STAFF_INVITATION_PREVIEW_BRANCH,
   VERCEL_GIT_REPO_OWNER: "rock7652-beep", VERCEL_GIT_REPO_SLUG: "steamfoot-booking",
   VERCEL_PROJECT_ID: "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR",
   DATABASE_URL: isolated, DIRECT_URL: isolated,
 };
 
-describe.each(["fix/line-staff-invitation-context", "fix/activity-relay-evidence-20261217"])("LINE isolated Preview %s", (branch) => {
-  const env = { ...baseEnv, VERCEL_GIT_COMMIT_REF: branch };
+describe("LINE staff invitation isolated Preview (#1772)", () => {
   afterEach(() => { vi.unstubAllEnvs(); });
 
   it("builds only as the exact isolated Preview, without migrations", () => {
@@ -26,14 +25,14 @@ describe.each(["fix/line-staff-invitation-context", "fix/activity-relay-evidence
     expect(() => assertReviewedReleaseEnvironment({ ...env, DIRECT_URL: production })).toThrow();
     expect(() => assertReviewedReleaseEnvironment({ ...env, VERCEL_PROJECT_ID: "prj_other" })).toThrow();
     expect(() => assertReviewedReleaseEnvironment({ ...env, PRODUCTION_MIGRATION_TARGET: "1" })).toThrow();
-    expect(() => assertReviewedReleaseEnvironment({ ...env, VERCEL_GIT_COMMIT_REF: `${branch}-x` })).toThrow();
-    expect(() => assertReviewedReleaseEnvironment({ ...env, WORKERS_CI_BRANCH: branch })).toThrow();
+    expect(() => assertReviewedReleaseEnvironment({ ...env, VERCEL_GIT_COMMIT_REF: `${LINE_STAFF_INVITATION_PREVIEW_BRANCH}-x` })).toThrow();
+    expect(() => assertReviewedReleaseEnvironment({ ...env, WORKERS_CI_BRANCH: LINE_STAFF_INVITATION_PREVIEW_BRANCH })).toThrow();
     expect(() => assertReviewedReleaseEnvironment({ ...env, VERCEL_GIT_REPO_OWNER: "someone" })).toThrow();
   });
 
   it("packages like the other isolated Previews and never on production", async () => {
     const { TEACHING_PREVIEW_BRANCHES, assertTeachingPreviewPackaging } = await import("../../scripts/teaching-preview-packaging.mjs");
-    expect(TEACHING_PREVIEW_BRANCHES).toContain(branch);
+    expect(TEACHING_PREVIEW_BRANCHES).toContain(LINE_STAFF_INVITATION_PREVIEW_BRANCH);
     expect(() => assertTeachingPreviewPackaging(env, "/vercel/build")).not.toThrow();
     expect(() => assertTeachingPreviewPackaging(env, "/vercel/build/subdir")).toThrow();
     expect(() => assertTeachingPreviewPackaging({ ...env, DIRECT_URL: production }, "/vercel/build")).toThrow();
