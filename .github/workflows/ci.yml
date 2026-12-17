@@ -319,6 +319,7 @@ jobs:
       reasoning: ${{ inputs.release_reasoning }}
       max_usd: ${{ inputs.release_max_usd }}
       guides_only: ${{ inputs.campaign == 'brand-guides-only' }}
+      guidance_only: ${{ inputs.campaign == 'store-guidance-only' }}
       store_full_only: ${{ inputs.store_full_only }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}

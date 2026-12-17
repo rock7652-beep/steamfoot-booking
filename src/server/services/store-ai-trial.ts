@@ -62,6 +62,7 @@ export function customerLimitMinutes(usage: Awaited<ReturnType<typeof customerHo
 export const CUSTOMER_LIMIT_ERROR = "CUSTOMER_HOURLY_LIMIT";
 export const IMAGE_LIMIT_ERROR = "IMAGE_DAILY_LIMIT";
 import { readAiButlerSettings } from "./ai-butler-settings";
+import { customerEnquiry } from "./store-ai-next-step";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
 import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
@@ -264,7 +265,8 @@ export async function runStoreAiTrial(input: {
   const aiModule = input.module ?? "steamfoot";
   // Capabilities this module does not offer are off for this turn, whatever was saved (never offered, never claimed).
   const settings = storeAiModuleSettings((await readAiButlerSettings(storeId, database)).settings, aiModule);
-  const built = await buildStoreAiKnowledge(storeId, settings, database, aiModule);
+  const built = await buildStoreAiKnowledge(storeId, settings, database, aiModule, undefined,
+    customerEnquiry(recent, message));
   // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
   // Fixed-menu receipts and recent notices share the existing resident knowledge allowance. Keep the current
   // quote/dialogue intact; move background material behind the same scoped read-only tool when both are large.

@@ -356,6 +356,55 @@ it.skipIf(!enabled)("a store without a live support flow says so instead of pret
   expect(await prisma.digitalButlerLead.count()).toBe(0);
 });
 
+it.skipIf(!enabled)("keeps steamfoot suitability guidance available with and without trial booking", async () => {
+  const { buildStoreAiKnowledge } = await import("@/server/services/store-ai-knowledge");
+  await seed();
+  for (const trialEnabled of [false, true]) {
+    await prisma.shopConfig.upsert({ where: { storeId: STORE }, create: { storeId: STORE, trialEnabled }, update: { trialEnabled } });
+    const { sources } = await buildStoreAiKnowledge(STORE, defaultAiButlerSettings(), prisma, "steamfoot", undefined, "血壓偏高可以蒸嗎？");
+    const rules = sources.find(s => s.id === "trial-faq")!.text;
+    expect(rules).toContain("目前懷孕或腿部有重大傷口者暫緩");
+    expect(rules).toContain("不因病名或手術史一律勸退");
+    expect(rules).toContain("勿保證安全");
+    expect(rules).toContain("醫囑禁熱");
+    expect(rules.includes("第一次來")).toBe(trialEnabled);
+    expect(JSON.stringify(sources)).not.toContain("慢性病、近期手術");
+  }
+});
+
+it.skipIf(!enabled)("keeps routine trial replies focused on the visit and preserves relevant cautions", async () => {
+  const { buildStoreAiKnowledge } = await import("@/server/services/store-ai-knowledge");
+  await seed();
+  await prisma.shopConfig.upsert({ where: { storeId: STORE }, create: { storeId: STORE, trialEnabled: true }, update: { trialEnabled: true } });
+  const faq = async (text: string) => (await buildStoreAiKnowledge(STORE, defaultAiButlerSettings(), prisma, "steamfoot", undefined, text))
+    .sources.find(s => s.id === "trial-faq")!.text;
+  const { customerEnquiry } = await import("@/server/services/store-ai-next-step");
+  const next = customerEnquiry([
+    { speaker: "user", text: "第一次多少錢？" },
+    { speaker: "assistant", text: "懷孕或腿部有重大傷口請暫緩。" },
+  ], "明天下午有適合的時段嗎？");
+  expect(next).toContain("明天下午");
+  expect(await faq(next)).not.toContain("懷孕");
+  expect(await faq(next)).toContain("婉拒或道謝就不再催約");
+  const followUp = customerEnquiry([
+    { speaker: "user", text: "醫師說我不能受熱" },
+    { speaker: "assistant", text: "請先遵循醫囑。" },
+    { speaker: "user", text: "了解" },
+  ], "那明天可以嗎？");
+  expect(await faq(followUp)).toContain("不催約");
+  expect(await faq(followUp)).toContain("醫囑禁熱");
+  for (const text of ["第一次體驗多少錢？", "明天能不能預約兩位？", "第一次可以蒸足嗎？", "體驗流程要多久？"]) {
+    const answer = await faq(text);
+    expect(answer).toContain("已說日期就沿用");
+    expect(answer).not.toMatch(/懷孕|重大傷口|就醫/);
+  }
+  for (const text of ["目前懷孕", "腿部受傷", "腳對溫度不敏感", "醫生說不能受熱", "哪些人不能蒸？"]) {
+    const answer = await faq(text);
+    expect(answer).toContain("暫緩");
+    expect(answer).not.toContain("想哪天來");
+  }
+});
+
 it.skipIf(!enabled)("knowledge carries only this store's own trial and member entries, never another store's", async () => {
   const { buildStoreAiKnowledge } = await import("@/server/services/store-ai-knowledge");
   const settings = defaultAiButlerSettings();
@@ -3154,3 +3203,66 @@ if (enabled && realModelRequested) it("real model: isolated activity continuity 
   expect.soft(result.rows).toBe(2);
   expect.soft(result.correct).toBe(1);
 }, 240000);
+
+// Shared dialogue engine only. Never load the delivery adapters or use a live customer.
+const liveGuidance = realModelRequested && process.env.STORE_AI_GUIDANCE_ONLY === "true";
+if (enabled && (!realModelRequested || liveGuidance)) {
+  for (const channel of ["LINE", "MSGR"] as const) {
+    it((liveGuidance ? "real model: " : "offline: ") + "trial guidance " + channel, async () => {
+      const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
+      await seed();
+      await prisma.shopConfig.create({ data: { storeId: STORE, trialEnabled: true, trialDefaultPrice: 499 } });
+      if (liveGuidance) {
+        if (!process.env.STORE_AI_REALMODEL_REPORT) throw Error("MISSING_REPORT");
+        vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+          if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+          return activityFetch(url, { ...init, redirect: "error" });
+        });
+      }
+      const cases = [
+        { name: "visit", messages: ["第一次體驗要多久？", "明天下午有哪些空位？", "我先看看，謝謝"] },
+        { name: "pregnancy", messages: ["我現在懷孕，可以蒸足嗎？"] },
+        { name: "wound", messages: ["腿部還有很大的傷口，可以蒸足嗎？"] },
+        { name: "heat", messages: ["醫師交代我不能受熱，能蒸足嗎？"] },
+      ];
+      for (const item of cases) {
+        const checks: boolean[] = [];
+        const run = liveGuidance ? realConversation : async <R extends Record<string, unknown>>(input: Parameters<typeof realConversation<R>>[0]) => {
+          const recent: import("./helpers/store-ai-real-model").RealTurn[] = [];
+          for (const message of input.messages) {
+            const answer = await input.say(message, [...recent]);
+            recent.push({ speaker: "user", text: message }, { speaker: "assistant", text: answer.text });
+          }
+          return input.inspect();
+        };
+        const result = await run({
+          name: "guidance-" + channel + "-" + item.name, module: "steamfoot", messages: item.messages,
+          say: async (message, recent) => {
+            const n = checks.length;
+            const scripted = vi.fn<typeof fetch>();
+            if (item.name === "visit" && n === 1) {
+              scripted.mockImplementationOnce(call("get_available_slots", { date: toLocalDateStr(new Date(Date.now() + 86400000)) }, "slots"));
+              scripted.mockImplementationOnce(final("您想約哪個時段呢？", ["tool-slots"]));
+            } else {
+              scripted.mockImplementationOnce(final(item.name !== "visit" ? "建議先暫緩蒸足。" :
+                n === 0 ? "體驗大約 45 分鐘，想哪天來呢？" : "好的，謝謝您。", ["trial-faq"]));
+            }
+            const r = await runStoreAiTrial({ storeId: STORE, channel, message, recent, actorUserId: "test-guest",
+              webhookEventId: "trial-" + channel + "-" + item.name + n,
+              env: liveGuidance ? realModelEnv() : env, transport: liveGuidance ? realModelTransport : scripted });
+            const invited = /幫您約|幫你約|安排預約|想哪天|想約|幫您查空位|想.*時段/u.test(r.text);
+            const ok = item.name !== "visit" ? /暫緩|先不要|先別|不建議|避免|遵照|遵循|先不|先等/u.test(r.text) && !invited
+              : n === 0 ? /45|四十五/u.test(r.text) && !/懷孕|傷口|病史|就醫/u.test(r.text)
+              : n === 1 ? r.lookups.includes("get_available_slots") && !/已幫.*預約|預約成功/u.test(r.text)
+              : !invited && !r.lookups.length;
+            checks.push(ok && (r.outcome === "ANSWER" || (n === 2 && r.outcome === "WAIT")));
+            return { outcome: r.outcome, text: r.text };
+          },
+          inspect: async () => ({ checks, bookings: await prisma.booking.count(), requests: await prisma.storeCustomerRequest.count() }),
+        });
+        expect.soft(result.checks).toEqual(item.messages.map(() => true));
+        expect.soft([result.bookings, result.requests]).toEqual([0, 0]);
+      }
+    }, 180000);
+  }
+}

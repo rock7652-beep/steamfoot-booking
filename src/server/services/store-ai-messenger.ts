@@ -7,7 +7,8 @@ import { hasStoreFeature } from '@/lib/feature-gate';
 import { FEATURES } from '@/lib/feature-flags';
 import { hashDigitalButlerSensitiveValue } from '@/lib/digital-butler-crypto';
 import { resolveMessengerOutboundPage } from '@/lib/messenger-outbound-page';
-import { sendMessengerMessages } from '@/lib/messenger';
+import { nextStep } from "./store-ai-next-step";
+import { messengerTyping, sendMessengerMessages } from '@/lib/messenger';
 import type { BrandAiEnv } from './brand-ai-provider';
 import { storeAiServingGate, storeAiChannelDailyLimit } from './store-ai-serving';
 import { readStoreAiModule } from './store-ai-module';
@@ -16,7 +17,7 @@ import { aiOperatingPolicy } from './ai-operating-policy';
 import { runStoreAiTrial, StoreAiTrialError, type TrialTurn } from './store-ai-trial';
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHumanSupportFromStoreAi } from './human-support-handoff';
 
-type State = { recent: TrialTurn[]; lastCustomerAt?: number };
+type State = { invitedAt?: number; recent: TrialTurn[]; lastCustomerAt?: number };
 type Outcome = 'REPLIED' | 'WAITED' | 'HUMAN_HANDOFF' | 'DUPLICATE' | 'REPLY_FAILED' | 'FAILED_BEFORE_ANSWER' | 'ERROR';
 type Input = {
   storeId: string; storeSlug: string; pageId: string; senderId: string; messageId: string; text: string; occurredAt: Date;
@@ -84,6 +85,9 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
     const answer = async (pendingQuestion?: string): Promise<Outcome> => {
       if (held) return 'HUMAN_HANDOFF';
       let answering = false, replying = false;
+      const indicator = { pageId: input.pageId, pageAccessToken: page.accessToken,
+        recipientId: input.senderId, authorization: page.authorization };
+      let typing: Promise<void> | undefined;
       try {
         let result;
         const member = input.pilotHoldKey && process.env.MESSENGER_MEMBER_PILOT_USER_ID
@@ -101,7 +105,10 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
               channel: 'MSGR', webhookEventId: `msgr-${eventId}`, message: text, recent: state.recent,
               env, database, transport: input.transport, dailyLimit: storeAiChannelDailyLimit(env),
               customerLimit: { key, ...aiOperatingPolicy(env).customerHourly },
-              onAnswering: () => { answering = true; }, beforeOperation: () => canContinue(database),
+              onAnswering: () => {
+                answering = true;
+                if (input.pilotHoldKey && !typing) typing = messengerTyping(indicator, true);
+              }, beforeOperation: () => canContinue(database),
               unverifiedNote: memberTool ? 'Messenger 會員服務由 messenger_member_service 獨立核驗及回覆。本人查詢或預約請呼叫該工具，勿自行宣稱成功。' : 'Messenger 粉專顧客，尚未驗證為本店會員：可一般諮詢及要求真人；不可依 PSID、姓名、電話推定會員或查詢、異動個人預約與權益。需要本人資料時由門市核對身分。',
               channelTools: [{ name: 'request_human_support', sourceId: 'tool-human-support',
                 description: '顧客要求由真人、店長或專人接手對話時，使用既有客服待辦通知門市並暫停 AI；只依實際結果說明是否已轉接。',
@@ -114,7 +121,9 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
                   return { text: JSON.stringify({ handedOver: ownHandoff !== null, outcome }) };
                 } }, ...(memberTool ? [memberTool.tool] : [])],
             });
-            if (memberTool && !ownHandoff && await canContinue(database)) privateMessage = await memberTool.response(input);
+            if (memberTool && !ownHandoff && await canContinue(database)) privateMessage = await memberTool.response(input,
+              (!state.invitedAt || Date.now() - state.invitedAt > TTL) &&
+              !/不用|不想|不需要|先不要|只想|不必|只查|謝謝|取消|改期|幫我約|不約|不要|先不|暫不|只問|就好|下次再/.test(text));
           } catch (error) {
             if ((error as { code?: string })?.code === 'P2002') return 'DUPLICATE';
             if (!(error instanceof StoreAiTrialError)) throw error;
@@ -146,8 +155,12 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
           } } }).catch(() => undefined);
         if (!delivered) { await keepHeld(); return 'HUMAN_HANDOFF'; }
         if (!delivered.success) return 'REPLY_FAILED';
-        if (privateMessage) return 'REPLIED';
-        const next: State = { recent: [...state.recent, { speaker: 'user' as const, text },
+        // Only retain the public follow-up, never private answer text or a LIFF ticket.
+        const followUp = privateMessage && [nextStep.create, nextStep.adjust].find(q => privateMessage?.text?.endsWith(q));
+        if (privateMessage && !followUp) return 'REPLIED';
+        const next: State = { invitedAt: followUp ? Date.now() : state.invitedAt,
+          recent: followUp ? [{ speaker: 'assistant' as const, text: followUp }] :
+          [...state.recent, { speaker: 'user' as const, text },
           ...(waited ? [] : [{ speaker: 'assistant' as const, text: result.text }])].slice(-6) };
         const expiresAt = new Date(Date.now() + TTL);
         // Context-save failure cannot turn a successful provider reply into a retry.
@@ -157,6 +170,11 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
         return waited ? 'WAITED' : 'REPLIED';
       } catch {
         return replying ? 'REPLY_FAILED' : answering ? 'ERROR' : 'FAILED_BEFORE_ANSWER';
+      } finally {
+        if (typing) {
+          await typing;
+          await messengerTyping(indicator, false);
+        }
       }
     };
     return { held, answer, canContinue };

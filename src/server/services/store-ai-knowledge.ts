@@ -35,7 +35,7 @@ const source = (id: string, title: string, text: string): BrandKnowledge => ({ i
  * Never reads customers, bookings, wallets or transactions.
  */
 export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerSettings, database = prisma, module: StoreAiModule = "steamfoot",
-  course: typeof coursePrisma = coursePrisma) {
+  course: typeof coursePrisma = coursePrisma, dialogue = "") {
   const today = toLocalDateStr();
   const until = addTaiwanDuration(today, 30, "DAY");
   const [store, shop, hours, special, plans] = await Promise.all([
@@ -152,9 +152,20 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
 
   // The first-trial questions the public trial page already answers (duration, group size, payment…),
   // from the same shared source as that page, so the store never types them again.
-  if (store?.industryModule === "STEAMFOOT" && shop?.trialEnabled) {
-    sources.push(source("trial-faq", "首次體驗常見問題（官網）", steamfootTrialFaq({ storeLabel: shop.shopName && shop.shopName !== "蒸足" ? shop.shopName : "門市", where: "首次體驗預約頁" })
-      .map((item) => `問：${item.question}\n答：${item.answer}`).join("\n")));
+  if (module === "steamfoot") {
+    const faq = store?.industryModule === "STEAMFOOT" && shop?.trialEnabled
+      ? steamfootTrialFaq({ omitHealth: true, storeLabel: shop.shopName && shop.shopName !== "蒸足" ? shop.shopName : "門市", where: "首次體驗預約頁" })
+        .map((item) => `問：${item.question}\n答：${item.answer}`) : [];
+    // Select context only. Never classify a customer or block a booking from a keyword.
+    const relevant = /哪些人|什麼人|誰不能|不能蒸|可以蒸嗎|能蒸嗎|適合(?!的?時間|的?時段|的?方案)|適宜|禁忌|不宜|不建議|孕|傷|病|血壓|血糖|生理期|月經|手術|醫|不舒服|不適|感覺不到|沒感覺|不敏感|知覺|感覺異常|麻木|燙|禁熱|不能熱|不能受熱|避熱|熱療|感染|發炎|發燒|健康狀況|身體|心臟|吃藥|安全嗎/u.test(dialogue);
+    const title = relevant ? (faq.length ? "首次體驗與蒸足適宜性" : "蒸足適宜性") : "首次體驗";
+    if (faq.length && !relevant) {
+      faq.push("初訪先簡短回答所問，不主動問病史或列禁忌。想體驗時只問一項缺漏，例如「想哪天來呢？」已說日期就沿用，依權限查空位，有位問想約哪一場，客滿可提其他可查時段。已邀約、婉拒或道謝就不再催約。");
+    }
+    if (faq.length || relevant) {
+      if (relevant) faq.push("蒸足適宜性：只答所問，勿列無關限制。分清本人、代問與否定。已答過且無新風險不重複提醒。門市建議目前懷孕或腿部有重大傷口者暫緩，其餘一般可協助預約，不因病名或手術史一律勸退。勿保證安全。若自述醫囑禁熱、足部感覺異常、感染或急性不適，先提醒就醫評估，不催約。無上述風險且想預約，沿用已知日期查空位，不重問。");
+      sources.push(source("trial-faq", title, faq.join("\n")));
+    }
   }
 
   // Events and notices read from the store's own image announcements (only those shown right now,

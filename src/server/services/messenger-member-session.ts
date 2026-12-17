@@ -162,5 +162,5 @@ export async function messengerSession(c: Channel) {
     });
     return result.count === 1;
   };
-  return { asMember, update, data, random };
+  return { asMember, update, data, random, capabilities: member.settings.capabilities };
 }
