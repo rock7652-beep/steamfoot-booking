@@ -1,3 +1,4 @@
+import { bookingGuidance } from "./store-ai-next-step";
 import "server-only";
 import { storeAiGapOf, type StoreAiGap } from "./store-ai-knowledge-gaps";
 import { z } from "zod";
@@ -532,6 +533,7 @@ ${channel === "TRIAL" ? `這是門市試聊，不會查詢或修改真實資料�
 - 依「AI 工作權限」判斷：已授權的，說明正式服務時會先核對身分與門市規則再協助，並在 simulatedAction 標示該項；未授權的，說明會交由門市人員處理，simulatedAction 仍標示該項。` : `這是門市官方 ${channel === "MSGR" ? "Messenger" : "LINE"} 正式服務，工具會實際查詢與處理。無對應工具時依「對話對象」與「AI 工作權限」說明須先綁定會員或由門市協助，勿推至日後或正式服務。`}
 ${careTurn ? `- 蒸足關懷先回應感受，再問「${STEAMFOOT_CARE_CHECK_IN}」。顧客回答這句（含「還可以」）時要回覆，並主動問「${STEAMFOOT_CARE_HANDOFF_QUESTION}」，不要等顧客先開口找店長。回答前一個問題不算轉接同意。顧客明確要求，或在轉接問題後回答「好」「可以」「同意」，立即呼叫 request_human_support 並回覆結果，不用 wait。取得同意前不轉傳身體資訊。日常回饋不診斷、不建議就醫或暫停蒸足；明確緊急危險時引導求助。` : ""}
 - 日期、時間、人數直接使用，只詢問缺少的必要資料。
+${channel !== "TRIAL" && !careTurn ? bookingGuidance(settings.capabilities.create_booking, settings.capabilities.reschedule_booking) : ""}
 - 即時或本人資料直接呼叫工具取得結果後再回答，勿請稍候，無法事後主動回覆。
 - 逐項回報完成日期時間、未完成或待確認原因與已查資訊。
 - 價格、方案、公告、介紹、營業時間、體驗與會員入口及權限內已驗證會員例行查詢與異動，自行處理不記錄需求、不通知門市；未綁定新客體驗給首次體驗預約入口。

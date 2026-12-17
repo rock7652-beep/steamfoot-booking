@@ -1,3 +1,4 @@
+import { describePlans, nextStep } from "./store-ai-next-step";
 import "server-only";
 import { z } from "zod";
 import type { MessengerMessage } from "@/lib/messenger";
@@ -67,13 +68,16 @@ function operation(i: z.infer<typeof intent>) {
   };
 }
 
-async function render(c: Channel, input: unknown): Promise<MessengerMessage> {
+async function render(c: Channel, input: unknown, invite: boolean): Promise<MessengerMessage> {
   const i = intent.safeParse(input);
   if (!i.success) return unavailable;
   const current = await messengerSession(c);
   if (!current) {
     const url = await memberLoginLink(c);
-    return url ? { text: "請在 5 分鐘內用 LINE 驗證並綁定會員，再回來傳一次需求。綁定後可隨時解除，請勿轉傳連結。\n" + url } : unavailable;
+    return url ? { attachment: { type: "template", payload: {
+      template_type: "button", text: "請在 5 分鐘內用 LINE 驗證並綁定會員，再回來傳一次需求。請勿轉傳。",
+      buttons: [{ type: "web_url", title: "驗證會員身分", url }],
+    } } } : unavailable;
   }
   const stillConnected = async () => (await messengerSession(c))?.data.sessionId === current.data.sessionId;
   const action = i.data.action;
@@ -82,19 +86,18 @@ async function render(c: Channel, input: unknown): Promise<MessengerMessage> {
     if (!res || res.status !== 200 || !(await stillConnected())) return unavailable;
     const rows: string[] =
       action === "plans"
-        ? res.data.plans.map((p: Record<string, string | number>) =>
-            [
-              p.plan,
-              "剩餘 " + p.remaining + p.unit,
-              p.available != null ? "可用 " + p.available + p.unit : "",
-              p.expiryDate,
-            ]
-              .filter(Boolean)
-              .join(" · "),
-          )
+        ? describePlans(res.data.plans, res.data.limited)
         : res.data.bookings.map((b: Record<string, string | number>) =>
             [b.date, b.time, b.className ?? b.service, b.people ? b.people + " 人" : ""].filter(Boolean).join(" "),
           );
+    const caps = current.capabilities;
+    if (invite && !res.data.limited && (current.data.pending?.expires ?? 0) <= Date.now() && rows.length) {
+      if (action === "plans" && caps.create_booking && caps.availability && caps.own_bookings &&
+          res.data.plans.some((p: { available?: number; remaining: number }) => (p.available ?? p.remaining) > 0))
+        rows.push("\n" + nextStep.create);
+      if (action === "bookings" && caps.reschedule_booking && caps.availability)
+        rows.push("\n" + nextStep.adjust);
+    }
     if (res.data.limited) rows.push("完整資料請到會員專區查看。");
     return {
       text: rows.length
@@ -165,7 +168,7 @@ export function messengerMemberTool() {
       return { text: JSON.stringify({ executed: false, privateReply: true }) };
     },
   };
-  return { tool, response: async (c: Channel) => (requested ? render(c, requested) : null) };
+  return { tool, response: async (c: Channel, invite = false) => (requested ? render(c, requested, invite) : null) };
 }
 
 // Only the signature-checked quick_reply branch may reach this function.

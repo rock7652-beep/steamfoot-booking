@@ -43,6 +43,10 @@ on:
         description: Run only the brand operation guide sample and skip store evaluation
         type: boolean
         default: false
+      guidance_only:
+        description: Isolated LINE and Messenger dialogue cases only
+        type: boolean
+        default: false
       store_full_only:
         description: Run only the full-slot reschedule case and skip brand evaluation
         type: boolean
@@ -57,7 +61,7 @@ concurrency:
 
 jobs:
   release-eval:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.guidance_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: steamfoot-ai-quality
@@ -166,12 +170,25 @@ jobs:
           STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.max_calls }}
           STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
           STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
+          STORE_AI_GUIDANCE_ONLY: ${{ inputs.guidance_only }}
           STORE_AI_FULL_ONLY: ${{ inputs.store_full_only }}
           BRAND_AI_MODEL: ${{ inputs.model }}
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
-          if [[ "$STORE_AI_FULL_ONLY" == true ]]; then
+          if [[ "$STORE_AI_GUIDANCE_ONLY" == true ]]; then
+            test -n "$OPENAI_API_KEY"
+            node -e 'const n=Number(process.env.STORE_AI_REALMODEL_MAX_USD); if (!(n>0 && n<=0.70)) process.exit(1)'
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: trial guidance'
+            node -e '
+              const rows = require("fs").readFileSync(process.env.STORE_AI_REALMODEL_REPORT, "utf8").trim().split("\n").map(line => JSON.parse(line))
+              for (const channel of ["LINE","MSGR"]) {
+                for (const scenario of ["visit","pregnancy","wound","heat"]) {
+                  const row = rows.find(r => r.name === "guidance-" + channel + "-" + scenario)
+                  if (!row || !(row.budget.calls > 0) || row.outcomes.length !== (scenario === "visit" ? 3 : 1)) process.exit(1)
+                }
+              }'
+          elif [[ "$STORE_AI_FULL_ONLY" == true ]]; then
             npx vitest run --no-file-parallelism src/__tests__/store-ai-booking.pg.test.ts -t 'real model: the new slot is full, the booking stays$'
           else
             npx vitest run --no-file-parallelism src/__tests__/store-ai-*.pg.test.ts -t "real model"

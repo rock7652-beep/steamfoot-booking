@@ -236,3 +236,19 @@ export async function sendMessengerUtilityTemplate(input: {
     return { success: false, failureCode: "FAILED_TRANSPORT" };
   }
 }
+
+// Best effort only. Never submit user text or retry a failed indicator.
+export async function messengerTyping(input: {
+  pageId: string; pageAccessToken: string; recipientId: string;
+  authorization: import("./messenger-delivery-authorization").MessengerDeliveryExpectation;
+}, active: boolean) {
+  try {
+    if (isPreviewExternalIntegrationBlocked() ||
+        !await canDeliverMessengerPage(input.pageId, undefined, undefined, undefined, input.authorization)) return;
+    await fetch(`https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`, {
+      method: "POST", signal: AbortSignal.timeout(900),
+      headers: { authorization: `Bearer ${input.pageAccessToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ recipient: { id: input.recipientId }, sender_action: active ? "typing_on" : "typing_off" }),
+    });
+  } catch { /* An unavailable indicator must not block a reply. */ }
+}

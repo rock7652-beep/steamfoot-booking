@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const m = vi.hoisted(() => ({
-  support: vi.fn(), gate: vi.fn(), page: vi.fn(), module: vi.fn(), run: vi.fn(), reply: vi.fn(), handoff: vi.fn(), lock: vi.fn(),
+  typing: vi.fn(), support: vi.fn(), gate: vi.fn(), page: vi.fn(), module: vi.fn(), run: vi.fn(), reply: vi.fn(), handoff: vi.fn(), lock: vi.fn(),
   db: { storeAiConversation: { findUnique: vi.fn(), create: vi.fn(), updateMany: vi.fn(), upsert: vi.fn() },
     digitalButlerLead: { findMany: vi.fn() }, storeAiTrialLog: { update: vi.fn(), findUnique: vi.fn() }, $transaction: vi.fn() },
 }));
@@ -8,7 +8,7 @@ vi.mock('@/lib/feature-gate', () => ({ hasStoreFeature: m.support }));
 vi.mock('@/lib/db', () => ({ prisma: m.db }));
 vi.mock('@/lib/digital-butler-crypto', () => ({ hashDigitalButlerSensitiveValue: (id: string) => `hash:${id}` }));
 vi.mock('@/lib/messenger-outbound-page', () => ({ resolveMessengerOutboundPage: m.page }));
-vi.mock('@/lib/messenger', () => ({ sendMessengerMessages: m.reply }));
+vi.mock('@/lib/messenger', () => ({ messengerTyping: m.typing, sendMessengerMessages: m.reply }));
 vi.mock('@/server/services/store-ai-serving', () => ({ storeAiServingGate: m.gate, storeAiChannelDailyLimit: () => 300 }));
 vi.mock('@/server/services/store-ai-module', () => ({ readStoreAiModule: m.module }));
 vi.mock('@/server/services/store-ai-trial', () => ({ runStoreAiTrial: m.run, StoreAiTrialError: class extends Error {} }));
@@ -33,6 +33,14 @@ beforeEach(() => {
   m.reply.mockResolvedValue({ success: true }); m.handoff.mockResolvedValue('OPENED');
 });
 describe('Messenger adapter uses the shared AI without LINE identities', () => {
+  it("clears typing after an interrupted pilot answer", async () => {
+    m.typing.mockResolvedValue(undefined);
+    m.run.mockImplementation(async args => { args.onAnswering(); throw new Error("stopped"); });
+    const turn = await prepareStoreAiMessengerTurn({ ...input(), pilotHoldKey: "pilot" });
+    expect(await turn!.answer()).toBe("ERROR");
+    expect(m.typing.mock.calls.map(c => c[1])).toEqual([true, false]);
+    expect(m.reply).not.toHaveBeenCalled();
+  });
   it('has no reads, model call or delivery by default', async () => {
     expect(await prepareStoreAiMessengerTurn({ ...input(), env: {} })).toBeNull(); expect(m.gate).not.toHaveBeenCalled();
     expect(m.run).not.toHaveBeenCalled(); expect(m.reply).not.toHaveBeenCalled();

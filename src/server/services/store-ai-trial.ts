@@ -62,6 +62,7 @@ export function customerLimitMinutes(usage: Awaited<ReturnType<typeof customerHo
 export const CUSTOMER_LIMIT_ERROR = "CUSTOMER_HOURLY_LIMIT";
 export const IMAGE_LIMIT_ERROR = "IMAGE_DAILY_LIMIT";
 import { readAiButlerSettings } from "./ai-butler-settings";
+import { completeTrialReply, customerEnquiry } from "./store-ai-next-step";
 import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
 import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
@@ -264,7 +265,8 @@ export async function runStoreAiTrial(input: {
   const aiModule = input.module ?? "steamfoot";
   // Capabilities this module does not offer are off for this turn, whatever was saved (never offered, never claimed).
   const settings = storeAiModuleSettings((await readAiButlerSettings(storeId, database)).settings, aiModule);
-  const built = await buildStoreAiKnowledge(storeId, settings, database, aiModule);
+  const built = await buildStoreAiKnowledge(storeId, settings, database, aiModule, undefined,
+    customerEnquiry(recent, message));
   // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
   // Fixed-menu receipts and recent notices share the existing resident knowledge allowance. Keep the current
   // quote/dialogue intact; move background material behind the same scoped read-only tool when both are large.
@@ -289,10 +291,11 @@ export async function runStoreAiTrial(input: {
   // Only where the store lets the AI read the member's own bookings (the same permission as 本人預約).
   const habits = verified && settings.capabilities.own_bookings ? await storeAiCustomerHabits(storeId, aiModule, verified.customer.customerId, database) : null;
   const course = aiModule === "course", beauty = aiModule === "beauty";
+  const slotResults: string[][] = [];
   const offered = [
     ...onDemand.tools,
     // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
-    ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings)),
+    ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings, times => slotResults.push(times))),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : beauty ? (await import("./store-ai-beauty-tools")).storeAiBeautyCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
@@ -391,12 +394,19 @@ export async function runStoreAiTrial(input: {
     outcome: answer.outcome, route: diag?.route ?? null, codes: diag?.failures.map((f) => f.code) ?? [], requests: diag?.requests ?? diag?.attempts ?? 0,
     tools: diag?.tools?.map((t) => t.name) ?? [], maxInputBytes: diag?.maxInputBytes ?? null, latencyMs }));
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
+  const guide = steamfoot && channel !== "TRIAL" && settings.capabilities.availability && !careTurn
+    && !pendingOperation && !choosingSlot && !permission && !captured.wrote && !Object.keys(completed).length
+    && !captured.gap && slotResults.length <= 1 && !diag?.tools?.some(tool => !tool.ok || !["get_available_slots", "get_store_knowledge"].includes(tool.name));
+  const reply = answer.outcome === "ANSWER" && guide
+    ? completeTrialReply(answer.text, message, recent, slotResults[0] ?? [],
+      !slotResults.length && built.sources.some(source => source.id === "trial-faq" && source.title === "首次體驗"))
+    : null;
   return {
     logId,
     outcome: answer.outcome,
     // Without a validated answer, report what the tools actually did (never the brand AI's generic reply).
     // A wait sends nothing: never a fallback sentence.
-    text: answer.outcome === "ANSWER" ? answer.text : answer.outcome === "WAIT" ? "" : fallbackText(answer.partial),
+    text: answer.outcome === "ANSWER" ? (reply ?? answer.text) : answer.outcome === "WAIT" ? "" : fallbackText(answer.partial),
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
     lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
     // Any committed write this turn (not only what the daily report counts), so its result is never held back.

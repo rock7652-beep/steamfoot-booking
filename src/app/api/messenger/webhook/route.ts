@@ -145,12 +145,18 @@ async function handleMessagingEvent(
   if (key && pilot && await pilot.pilotHeld(key)) return;
   // No postbacks or arbitrary quick replies can start a private test.
   const test = message?.text?.trim().match(/^測試[\s：:]+([\s\S]+)$/u);
-  if (key && pilot && test?.[1].trim() && !event.postback && !message?.quick_reply &&
+  if (key && pilot && message?.text?.trim() && !event.postback && !message?.quick_reply &&
       process.env.MESSENGER_TEST_SETTINGS_REVISION && process.env.MESSENGER_MEMBER_PILOT_USER_ID) {
     const { withMessengerTest } = await import("@/server/services/messenger-private-test");
-    return withMessengerTest(store.id, async () => {
+    const occurredAt = new Date(event.timestamp ?? NaN);
+    const command = test?.[1].trim();
+    const bound = command || await withMessengerTest(store.id, async () => {
+      const { messengerSession } = await import("@/server/services/messenger-member-session");
+      return Boolean(await messengerSession({storeId: store.id, storeSlug: store.slug, pageId, senderId, occurredAt}));
+    });
+    if (bound) return withMessengerTest(store.id, async () => {
       const turn = await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key,
-        storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text: test[1].trim(),
+        storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text: command || text,
         occurredAt: new Date(event.timestamp ?? NaN) });
       if (turn && !turn.held) await turn.answer();
     });

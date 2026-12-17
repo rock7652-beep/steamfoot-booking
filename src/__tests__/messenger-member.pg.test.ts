@@ -90,8 +90,15 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
     expect(response.status).toBe(valid ? 200 : 401);
     return out[n];
   }
-  function ticketFrom(text: string) {
-    const url = new URL(text.split("\n").at(-1)!);
+  function hrefOf(message: MessengerMessage) {
+    const button = message.attachment?.payload.buttons[0];
+    expect(message.text).toBeUndefined();
+    expect(button?.title).toBe("驗證會員身分");
+    if (button?.type !== "web_url") throw Error("missing button");
+    return button.url;
+  }
+  function ticketFrom(message: MessengerMessage) {
+    const url = new URL(hrefOf(message));
     expect(url.origin + url.pathname).toBe("https://liff.line.me/123-test/resume");
     expect(url.searchParams.get("store")).toBe(storeId);
     const target = new URL(url.searchParams.get("next")!, "https://test.invalid");
@@ -101,11 +108,11 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
   const start = async () => {
     intent = { action: "plans" };
     const answer = await send("還有幾堂？");
-    const href = answer!.text!.split("\n").at(-1)!;
+    const href = hrefOf(answer!);
     const calls = m.run.mock.calls.length;
     expect(await send(href)).toBeUndefined();
     expect(m.run.mock.calls.length).toBe(calls);
-    return ticketFrom(answer!.text!);
+    return ticketFrom(answer!);
   };
   beforeAll(async () => {
     if (!(await createOwnPgDatabase(process.env.SHARED_QUERY_PG_URL, "msgrmember"))) throw Error("local only");
@@ -222,7 +229,10 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
     expect(await authorize(storeId, storeId, ticket)).toBe(true);
     expect(await authorize(storeId, storeId, ticket)).toBe(false);
     m.auth.mockResolvedValue(null);
-    expect((await send("還有幾堂？"))?.text).toContain("剩餘 5堂");
+    const firstRead = await send("還有幾堂？");
+    expect(firstRead?.text).toContain("剩餘 5堂");
+    expect(firstRead?.text).toContain("要幫您安排下一次預約嗎");
+    expect((await send("還有幾堂？"))?.text).not.toContain("要幫您安排");
     intent = { action: "create", date, time: "11:00", people: 1 };
     const first = await send("預約十一點");
     const yes = first.quick_replies![0].payload;
@@ -292,7 +302,7 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
       expect(await send("還有幾堂？")).toBeUndefined();
       expect(m.run.mock.calls.length).toBe(before);
       const link = await send(command);
-      const ticket = ticketFrom(link!.text!);
+      const ticket = ticketFrom(link!);
       login("other");
       expect(await authorize(storeId, storeId, ticket)).toBe(false);
       login("me");
@@ -302,21 +312,31 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
       const [reply, silent] = await Promise.all([send(command), sharedMemberAccess(storeId)]);
       expect(reply?.text).toContain("剩餘 5堂");
       expect(silent).toBeNull();
-      expect(await send("我的預約")).toBeUndefined();
+      expect((await send("我還剩幾堂？"))?.text).toContain("剩餘 5堂");
+      expect(await send("我還剩幾堂？", undefined, "999")).toBeUndefined();
       intent = { action: "create", date, time: "11:00", people: 1 };
       const button = (await send("測試：預約十一點"))!.quick_replies![0].payload;
       expect(await send("確認", button, "999")).toBeUndefined();
-      expect(await send("確認")).toBeUndefined();
+      const beforeText = await db.booking.count();
+      intent = { action: "plans" };
+      await send("確認");
+      expect(await db.booking.count()).toBe(beforeText);
       expect((await send("確認", button)).text).toContain("已成立");
       const count = await db.booking.count();
       await send("確認", button);
       expect(await db.booking.count()).toBe(count);
+      expect(await authorize(storeId, storeId, "", true)).toBe(true);
+      const afterRevoke = m.run.mock.calls.length;
+      expect(await send("我還剩幾堂？")).toBeUndefined();
+      expect(m.run.mock.calls.length).toBe(afterRevoke);
+      const fresh = ticketFrom((await send(command))!);
+      expect(await authorize(storeId, storeId, fresh)).toBe(true);
       await set(false);
       expect(await send(command)).toBeUndefined();
       expect(await send("確認", button)).toBeUndefined();
       await set(true);
       intent = { action: "plans" };
-      expect((await send("還有幾堂？"))?.text).toContain("https://liff.line.me/123-test/resume");
+      expect(hrefOf((await send("還有幾堂？"))!)).toContain("https://liff.line.me/123-test/resume");
     } finally {
       await authorize(storeId, storeId, "", true);
       vi.stubEnv("MESSENGER_TEST_SETTINGS_REVISION", undefined);
