@@ -173,6 +173,7 @@ export async function runStoreAiTrial(input: {
   /** Description of the conversation partner when no verified customer is given. */
   unverifiedNote?: string;
   /** Channel tools for any customer of this channel (e.g. handing over to a person on LINE). */
+  activityStaffContext?: boolean;
   channelTools?: AiDialogueTool[];
   /** Re-checked right before each write tool runs (AI Core beforeOperation); false = a person owns the conversation now. */
   beforeOperation?: () => Promise<boolean>;
@@ -335,6 +336,9 @@ export async function runStoreAiTrial(input: {
     : scope === "interest" ? (allowed.length ? "補充你詢問的活動人數，依工具結果回覆，意願不等於報名。"
       : "只能確認收到人數。門市未收到紀錄，不得聲稱或承諾記錄、轉達或報名。")
     : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
+  if (channel === "LINE" && input.activityStaffContext && !pendingOperation && !careTurn && !choosingSlot && scope === "normal") {
+    domain.instructions += "\n本輪活動接待優先規則：你看不到門市邀約，舊活動需求不是本輪前文。顧客只表達想參加而未指明活動，或緊接著留下姓名、追問到底是哪個日期、僅以日期回覆參加及道謝，都是在回門市。即使是疑問句，必須 action=wait，answer 留空，不呼叫工具，不追問。顧客指名活動明確要求登記、另有獨立問題或安全疑慮才正常服務。";
+  }
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
