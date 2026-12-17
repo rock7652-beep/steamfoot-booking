@@ -335,9 +335,10 @@ export async function runStoreAiTrial(input: {
     : scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
     : scope === "interest" ? (allowed.length ? "補充你詢問的活動人數，依工具結果回覆，意願不等於報名。"
       : "只能確認收到人數。門市未收到紀錄，不得聲稱或承諾記錄、轉達或報名。")
-    : input.activityStaffContext && !choosingSlot && !careTurn
-      ? "沒有可接續的 AI 提問，可能有看不到的門市人員在接待。舊報名不算邀約。僅表態想參加卻沒有說明哪場時，必須 wait，禁止追問。接續此情境，只有姓名、追問究竟是哪個日期、回應店員選日期或道謝均維持 wait，即使是問句；禁止使用工具、追問或重述舊需求。另起的完整報名（指名活動及要求登記）、獨立問題或安全疑慮才正常服務。"
-      : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
+    : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
+  if (channel === "LINE" && input.activityStaffContext && !pendingOperation && !careTurn && !choosingSlot && scope === "normal") {
+    domain.instructions += "\n本輪活動接待優先規則：你看不到門市邀約，舊活動需求不是本輪前文。顧客只表達想參加而未指明活動，或緊接著留下姓名、追問到底是哪個日期、僅以日期回覆參加及道謝，都是在回門市。即使是疑問句，必須 action=wait，answer 留空，不呼叫工具，不追問。顧客指名活動明確要求登記、另有獨立問題或安全疑慮才正常服務。";
+  }
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
