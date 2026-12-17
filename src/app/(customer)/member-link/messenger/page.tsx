@@ -27,5 +27,5 @@ export default async function MessengerMemberPage({ searchParams }: { searchPara
       return false;
     }
   }
-  return <MessengerConsent change={change} />;
+  return <MessengerConsent hasTicket={!!ticket} change={change} />;
 }

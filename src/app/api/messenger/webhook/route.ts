@@ -89,7 +89,7 @@ async function handleMessagingEvent(
   const senderId = event.sender?.id;
   if (!senderId) return;
   // Never pass a member button to the model, ad capture, or the free-text flow.
-  if (!message?.is_echo && message?.text?.includes("/member-link/messenger?ticket=")) return;
+  if (!message?.is_echo && message?.text && /member-link(?:\/|%2f)messenger(?:\?|%3f)ticket/i.test(message.text)) return;
   const button = message?.quick_reply?.payload;
   if ([button, event.postback?.payload, message?.text].some(v => v?.trim().startsWith("SF4:"))) {
     if (!message?.mid || message.is_echo || event.postback || !button?.startsWith("SF4:") ||

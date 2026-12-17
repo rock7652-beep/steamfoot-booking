@@ -7,6 +7,7 @@ import { createOwnPgDatabase } from "./helpers/own-pg-database";
 import { installDigitalManagerNoticeTable } from "./helpers/digital-manager-notice-test-table";
 
 const m = vi.hoisted(() => ({ auth: vi.fn(), send: vi.fn(), run: vi.fn(), page: vi.fn(), handle: vi.fn() }));
+vi.mock("@/lib/store-resolver", () => ({ resolveCentralMemberLiffId: async () => "123-test" }));
 vi.mock("@/lib/auth", () => ({ auth: m.auth }));
 vi.mock("next/server", async (original) => ({ ...(await original<typeof import("next/server")>()), after: vi.fn() }));
 vi.mock("next/cache", () => ({ unstable_cache: <T>(fn: T) => fn, revalidatePath: vi.fn(), revalidateTag: vi.fn() }));
@@ -89,11 +90,22 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
     expect(response.status).toBe(valid ? 200 : 401);
     return out[n];
   }
+  function ticketFrom(text: string) {
+    const url = new URL(text.split("\n").at(-1)!);
+    expect(url.origin + url.pathname).toBe("https://liff.line.me/123-test/resume");
+    expect(url.searchParams.get("store")).toBe(storeId);
+    const target = new URL(url.searchParams.get("next")!, "https://test.invalid");
+    expect(target.pathname).toBe("/s/pilot/member-link/messenger");
+    return target.searchParams.get("ticket")!;
+  }
   const start = async () => {
     intent = { action: "plans" };
     const answer = await send("還有幾堂？");
-    expect(answer?.text).toContain("/s/pilot/member-link/messenger?");
-    return new URL(answer.text!.split("\n").at(-1)!).searchParams.get("ticket")!;
+    const href = answer!.text!.split("\n").at(-1)!;
+    const calls = m.run.mock.calls.length;
+    expect(await send(href)).toBeUndefined();
+    expect(m.run.mock.calls.length).toBe(calls);
+    return ticketFrom(answer!.text!);
   };
   beforeAll(async () => {
     if (!(await createOwnPgDatabase(process.env.SHARED_QUERY_PG_URL, "msgrmember"))) throw Error("local only");
@@ -174,6 +186,7 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
     await db.staff.create({ data: { id: "owner", userId: "owner", storeId, displayName: "店長", isOwner: true } });
     await db.user.create({ data: { id: "me", name: "PRIVATE", role: "CUSTOMER" } });
     await db.customer.create({ data: { id: "me", storeId, userId: "me", name: "PRIVATE", phone: "0900000001" } });
+    await db.customerIdentityLink.create({data:{storeId,userId:"me",customerId:"me",provider:"line",providerAccountId:"line-me",lineUserId:"line-me"}});
     await db.servicePlan.create({
       data: { id: "plan", storeId, name: "會員套票", category: "PACKAGE", price: 100, sessionCount: 5 },
     });
@@ -279,7 +292,7 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
       expect(await send("還有幾堂？")).toBeUndefined();
       expect(m.run.mock.calls.length).toBe(before);
       const link = await send(command);
-      const ticket = new URL(link!.text!.split("\n").at(-1)!).searchParams.get("ticket")!;
+      const ticket = ticketFrom(link!.text!);
       login("other");
       expect(await authorize(storeId, storeId, ticket)).toBe(false);
       login("me");
@@ -303,20 +316,47 @@ describe.runIf(!!process.env.SHARED_QUERY_PG_URL)("signed Messenger member pilot
       expect(await send("確認", button)).toBeUndefined();
       await set(true);
       intent = { action: "plans" };
-      expect((await send("還有幾堂？"))?.text).toContain("/member-link/messenger?");
+      expect((await send("還有幾堂？"))?.text).toContain("https://liff.line.me/123-test/resume");
     } finally {
       await authorize(storeId, storeId, "", true);
       vi.stubEnv("MESSENGER_TEST_SETTINGS_REVISION", undefined);
       await set(true);
     }
   }, 30000);
+  it("retains explicit consent across days but revokes access and pending confirmations", async () => {
+    const ticket = await start();
+    expect(await authorize(storeId, storeId, ticket)).toBe(true);
+    intent = { action: "create", date, time: "14:00", people: 1 };
+    const expiredButton = (await send("預約兩點"))!.quick_replies![0].payload;
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now + 86400000);
+    try {
+      const { messengerSession } = await import("@/server/services/messenger-member-session");
+      const c = {storeId,storeSlug:storeId,pageId:page,senderId:sender,occurredAt:new Date(Date.now())};
+      expect((await messengerSession(c))?.data.customerId).toBe("me");
+      const { messengerMemberButton } = await import("@/server/services/messenger-member-turn");
+      expect((await messengerMemberButton(c, expiredButton, async () => true)).text).toContain("失效");
+    } finally { vi.useRealTimers(); }
+    intent = { action: "create", date, time: "14:00", people: 1 };
+    const button = (await send("預約兩點"))!.quick_replies![0].payload;
+    expect(await authorize(storeId, storeId, "", true)).toBe(true);
+    expect((await send("確認", button)).text).toContain("失效");
+    expect(await db.booking.count({where:{slotTime:"14:00"}})).toBe(0);
+    await start();
+  });
+  it("invalidates a binding if the LINE identity changes", async () => {
+    const ticket = await start();
+    expect(await authorize(storeId,storeId,ticket)).toBe(true);
+    await db.customerIdentityLink.updateMany({where:{storeId},data:{providerAccountId:"new-line"}});
+    await start();
+  });
   it("requires the same page and a current central membership", async () => {
     const ticket = await start();
     expect(await authorize(storeId, storeId, ticket)).toBe(true);
     m.page.mockResolvedValueOnce({ ready: true, pageId: "999", authorization: "legacy" });
     expect(await send("查詢")).toBeUndefined();
     await db.customer.update({ where: { id: "me" }, data: { userId: null } });
-    const next = await start();
-    expect(await authorize(storeId, storeId, next)).toBe(false);
+    expect((await send("查詢"))?.text).not.toContain("剩餘");
   });
 });

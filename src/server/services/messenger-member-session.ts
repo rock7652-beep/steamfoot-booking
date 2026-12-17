@@ -2,7 +2,8 @@ import "server-only";
 import { createHash, randomBytes } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { deriveBaseUrl } from "@/lib/base-url";
+import { liffMemberResumeHref } from "@/lib/customer-resume-path";
+import { resolveCentralMemberLiffId } from "@/lib/store-resolver";
 import { resolveMessengerOutboundPage } from "@/lib/messenger-outbound-page";
 import { encryptDigitalButlerValue, decryptDigitalButlerValue } from "@/lib/digital-butler-crypto";
 import { runAsVerifiedChannelCustomer, verifiedChannelCustomer } from "@/lib/verified-channel-customer";
@@ -14,6 +15,7 @@ const hash = (...parts: string[]) => createHash("sha256").update(JSON.stringify(
 const random = () => randomBytes(32).toString("base64url");
 const token = z.string().regex(/^[a-zA-Z0-9_-]{43}$/);
 const session = z.object({
+  binding: z.string(),
   customerId: z.string(),
   started: z.number(),
   sessionId: token,
@@ -67,51 +69,59 @@ async function scope(storeId: string, slug: string, channel?: Channel) {
   }) : null;
   const namespace = version && snapshot && !snapshot.enabled && snapshot.updatedAt.toISOString() === version
     ? "msgr-member-test:" + version : "msgr-member-v1";
-  return { storeId, userId, scopeKey: hash(namespace, storeId, page.pageId, revision, key, userId) };
+  const identity = await prisma.customerIdentityLink.findFirst({
+    where: { storeId, userId, provider: "line", customer: { userId, storeId, mergedIntoCustomerId: null } },
+    select: { id: true, customerId: true, providerAccountId: true, lineUserId: true },
+  });
+  if (!identity) return null;
+  const binding = hash("persistent-v2", namespace, storeId, page.pageId, revision, key, userId,
+    identity.id, identity.customerId, identity.providerAccountId, identity.lineUserId ?? "");
+  return { storeId, userId, binding, scopeKey: hash("member-link-v2", storeId, userId) };
 }
 
 export async function memberLoginLink(c: Channel) {
   const s = await scope(c.storeId, c.storeSlug, c);
   if (!s) return null;
-  const url = new URL(deriveBaseUrl());
-  if (url.protocol !== "https:" && !["localhost", "127.0.0.1"].includes(url.hostname)) return null;
+  const liffId = await resolveCentralMemberLiffId(c.storeSlug);
+  if (!liffId) return null;
   const ticket = random();
   const scopeKey = hash("start", s.scopeKey);
-  const data = { state: { digest: hash(ticket) }, expiresAt: new Date(Date.now() + 300_000) };
+  const data = { state: { digest: hash(s.binding, ticket) }, expiresAt: new Date(Date.now() + 300_000) };
   await prisma.storeAiConversation.upsert({
     where: { scopeKey },
     create: { scopeKey, storeId: c.storeId, ...data },
     update: { ...data, revision: { increment: 1 } },
   });
-  url.pathname = "/s/" + encodeURIComponent(c.storeSlug) + "/member-link/messenger";
-  url.searchParams.set("ticket", ticket);
-  return url.href;
+  return liffMemberResumeHref(liffId, c.storeSlug,
+    "/s/" + c.storeSlug + "/member-link/messenger?ticket=" + ticket, "web");
 }
 
 // Invoked only by an explicit authenticated Server Action. GET and link previews never grant access.
 export async function authorizeMessengerMember(storeId: string, slug: string, ticket: string, revoke = false) {
   if (verifiedChannelCustomer()) return false;
-  const s = await scope(storeId, slug);
-  if (!s) return false;
   const { auth } = await import("@/lib/auth");
   const user = (await auth())?.user;
-  if (!user || user.role !== "CUSTOMER" || user.id !== s.userId || user.storeId !== storeId) return false;
-  const start = hash("start", s.scopeKey);
+  if (!user?.id || user.role !== "CUSTOMER" || user.id !== process.env.MESSENGER_MEMBER_PILOT_USER_ID ||
+      user.storeId !== storeId || storeId !== process.env.STORE_AI_MESSENGER_STORE_IDS) return false;
+  const scopeKey = hash("member-link-v2", storeId, user.id);
+  const start = hash("start", scopeKey);
   if (revoke) {
-    await prisma.storeAiConversation.deleteMany({ where: { storeId, scopeKey: { in: [start, s.scopeKey] } } });
+    await prisma.storeAiConversation.deleteMany({ where: { storeId, scopeKey: { in: [start, scopeKey] } } });
     return true;
   }
+  const s = await scope(storeId, slug);
+  if (!s || s.userId !== user.id) return false;
   if (!token.safeParse(ticket).success) return false;
   const access = await withMessengerTest(storeId, () => sharedMemberAccess(storeId));
   if (!access || access.userId !== s.userId || access.member.storeSlug !== slug)
     return false;
   const data = {
-    state: seal({ customerId: access.member.customerId, started: Date.now(), sessionId: random() }),
-    expiresAt: new Date(Date.now() + 900_000),
+    state: seal({ binding: s.binding, customerId: access.member.customerId, started: Date.now(), sessionId: random() }),
+    expiresAt: new Date("9999-12-31T00:00:00.000Z"), // No periodic expiry. Revalidate the binding on every use.
   };
   return prisma.$transaction(async (tx) => {
     const used = await tx.storeAiConversation.deleteMany({
-      where: { storeId, scopeKey: start, state: { equals: { digest: hash(ticket) } }, expiresAt: { gt: new Date() } },
+      where: { storeId, scopeKey: start, state: { equals: { digest: hash(s.binding, ticket) } }, expiresAt: { gt: new Date() } },
     });
     if (used.count !== 1) return false;
     await tx.storeAiConversation.upsert({
@@ -131,6 +141,11 @@ export async function messengerSession(c: Channel) {
   });
   if (!row) return null;
   const data = open(row.state);
+  if (data.binding !== s.binding) {
+    await prisma.storeAiConversation.deleteMany({ where: { storeId: c.storeId, scopeKey: s.scopeKey,
+      revision: row.revision, state: { equals: row.state! } } });
+    return null;
+  }
   if (!(c.occurredAt.getTime() >= data.started) || Date.now() - c.occurredAt.getTime() > 300_000) return null;
   const asMember = <T>(work: () => Promise<T>) =>
     runAsVerifiedChannelCustomer(
