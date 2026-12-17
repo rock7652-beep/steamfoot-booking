@@ -336,7 +336,7 @@ export async function runStoreAiTrial(input: {
     : scope === "interest" ? (allowed.length ? "補充你詢問的活動人數，依工具結果回覆，意願不等於報名。"
       : "只能確認收到人數。門市未收到紀錄，不得聲稱或承諾記錄、轉達或報名。")
     : input.activityStaffContext && !choosingSlot && !careTurn
-      ? "你剛等待，可能有看不到的門市人員在接待。先判斷是否仍在這段活動對話：若是，只有姓名、追問究竟是哪個日期、回應店員選日期或道謝均維持 wait，即使是問句；禁止使用工具、追問或重述舊需求。另起的完整報名（指名活動及要求登記）、獨立問題或安全疑慮才正常服務。"
+      ? "沒有可接續的 AI 提問，可能有看不到的門市人員在接待。舊報名不算邀約。僅表態想參加卻沒有說明哪場時，必須 wait，禁止追問。接續此情境，只有姓名、追問究竟是哪個日期、回應店員選日期或道謝均維持 wait，即使是問句；禁止使用工具、追問或重述舊需求。另起的完整報名（指名活動及要求登記）、獨立問題或安全疑慮才正常服務。"
       : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
