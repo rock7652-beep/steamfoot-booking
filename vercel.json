@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/messenger-member-pilot-v4": false,
       "perf/line-cache-probe-20261215": false,
       "fix/care-delivery-diagnostics-20261215": false,
       "feat/brand-guide-search-20261215": false,
