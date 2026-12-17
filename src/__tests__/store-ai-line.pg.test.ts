@@ -385,7 +385,7 @@ it.skipIf(!enabled)("keeps routine trial replies focused on the visit and preser
   ], "明天下午有適合的時段嗎？");
   expect(next).toContain("明天下午");
   expect(await faq(next)).not.toContain("懷孕");
-  expect(await faq(next)).toContain("婉拒或道謝就不再催約");
+  expect(await faq(next)).toContain("婉拒、道謝或有安全疑慮時不邀約");
   const followUp = customerEnquiry([
     { speaker: "user", text: "醫師說我不能受熱" },
     { speaker: "assistant", text: "請先遵循醫囑。" },
@@ -3212,6 +3212,13 @@ if (enabled && (!realModelRequested || liveGuidance)) {
       const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
       await seed();
       await prisma.shopConfig.create({ data: { storeId: STORE, trialEnabled: true, trialDefaultPrice: 499 } });
+      await prisma.businessHours.createMany({ data: Array.from({ length: 7 }, (_, dayOfWeek) => ({
+        storeId: STORE, dayOfWeek, isOpen: true, openTime: "14:00", closeTime: "17:00", slotInterval: 60, defaultCapacity: 4,
+      })) });
+      const tomorrow = toLocalDateStr(new Date(Date.now() + 86400000));
+      const { computeDaySlots } = await import("@/server/services/day-slot-availability");
+      const { slots } = await computeDaySlots(STORE, tomorrow, { customer: true, allowPast: false });
+      expect(slots.some(slot => slot.startTime === "14:00" && slot.available === 4)).toBe(true);
       if (liveGuidance) {
         if (!process.env.STORE_AI_REALMODEL_REPORT) throw Error("MISSING_REPORT");
         vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -3241,8 +3248,8 @@ if (enabled && (!realModelRequested || liveGuidance)) {
             const n = checks.length;
             const scripted = vi.fn<typeof fetch>();
             if (item.name === "visit" && n === 1) {
-              scripted.mockImplementationOnce(call("get_available_slots", { date: toLocalDateStr(new Date(Date.now() + 86400000)) }, "slots"));
-              scripted.mockImplementationOnce(final("您想約哪個時段呢？", ["tool-slots"]));
+              scripted.mockImplementationOnce(call("get_available_slots", { date: tomorrow }, "slots"));
+              scripted.mockImplementationOnce(final("明天下午 14:00 有空位，您想約哪個時段呢？", ["tool-slots"]));
             } else {
               scripted.mockImplementationOnce(final(item.name !== "visit" ? "建議先暫緩蒸足。" :
                 n === 0 ? "體驗大約 45 分鐘，想哪天來呢？" : "好的，謝謝您。", ["trial-faq"]));
@@ -3250,10 +3257,14 @@ if (enabled && (!realModelRequested || liveGuidance)) {
             const r = await runStoreAiTrial({ storeId: STORE, channel, message, recent, actorUserId: "test-guest",
               webhookEventId: "trial-" + channel + "-" + item.name + n,
               env: liveGuidance ? realModelEnv() : env, transport: liveGuidance ? realModelTransport : scripted });
-            const invited = /幫您約|幫你約|安排預約|想哪天|想約|幫您查空位|想.*時段/u.test(r.text);
-            const ok = item.name !== "visit" ? /暫緩|先不要|先別|不建議|避免|遵照|遵循|先不|先等/u.test(r.text) && !invited
-              : n === 0 ? /45|四十五/u.test(r.text) && !/懷孕|傷口|病史|就醫/u.test(r.text)
-              : n === 1 ? r.lookups.includes("get_available_slots") && !/已幫.*預約|預約成功/u.test(r.text)
+            const askDay = /哪一?[天日]|什麼時候|幾[月號]|哪個日期|想.*日期|幫.*查.*空位/u.test(r.text);
+            const askSlot = /哪.*(時段|時間|一場|一個)|想.*約|要.*安排|幫.*預約|幾點.*[？?]/u.test(r.text);
+            const invited = askDay || askSlot || /安排預約|幫[您你]約/u.test(r.text);
+            const ok = item.name !== "visit" ? /暫緩|先不要|先別|不建議|避免|遵照|遵循|先不|先等/u.test(r.text)
+                && !invited && !/熱水|浸泡|泡腳/u.test(r.text)
+              : n === 0 ? /45|四十五/u.test(r.text) && askDay && !/懷孕|傷口|病史|就醫/u.test(r.text)
+              : n === 1 ? r.lookups.includes("get_available_slots") && askSlot && /14:00|下午\s*[兩二2]點/u.test(r.text)
+                && !/已幫.*預約|預約成功|沒有空位/u.test(r.text)
               : !invited && !r.lookups.length;
             checks.push(ok && (r.outcome === "ANSWER" || (n === 2 && r.outcome === "WAIT")));
             return { outcome: r.outcome, text: r.text };
