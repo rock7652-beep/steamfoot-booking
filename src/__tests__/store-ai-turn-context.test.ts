@@ -52,3 +52,14 @@ it("keeps an earlier signup from supplying its own evidence", () => {
   expect(allowActivityRelay(open, "OTHER", "old", null, "", "", null, "")).toBe(false);
   expect(allowActivityRelay(open, "OTHER", null, null, "", "", null, "")).toBe(true);
 });
+
+it("pins an existing activity when amending only the party size", () => {
+  const date = "2027-01-09";
+  const item = { id: "a", category: "EVENT_SIGNUP", preferredDate: date, summary: "商機分享", people: 1 };
+  const change = (message: string, open = [item]) => allowActivityRelay(open, item.category, "a",
+    null, message, "", date, "商機分享，改為 2 位", 2);
+  expect(change("我朋友也要去，改成兩位")).toBe(true);
+  expect(change("好的，我要參加")).toBe(false);
+  expect(change("12位")).toBe(false);
+  expect(change("兩位", [item, { ...item, id: "b" }])).toBe(false);
+});

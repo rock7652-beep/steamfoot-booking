@@ -37,7 +37,7 @@ export function countReplyScope(message: string, previousReply: string,
   return "normal";
 }
 
-type ActivityNeed = { id: string; category: string; summary: string; preferredDate: string | null };
+type ActivityNeed = { people?: number | null; id: string; category: string; summary: string; preferredDate: string | null };
 export const activityEvidenceSchema = {
   type: "object", additionalProperties: false,
   properties: {
@@ -50,10 +50,22 @@ export const activityEvidenceSchema = {
 
 // Verify model-supplied evidence against this turn, never a generated summary alone.
 export function allowActivityRelay(open: readonly ActivityNeed[], category: string, update: string | null,
-  evidence: unknown, message: string, quote: string, date: string | null, summary: string) {
+  evidence: unknown, message: string, quote: string, date: string | null, summary: string, people?: number | null) {
   const target = open.find(r => r.id === update);
   if (category !== "EVENT_SIGNUP" && target?.category !== "EVENT_SIGNUP") return true;
   if (update && (!target || target.category !== category)) return false;
+  // Only a single, already quantified signup can receive a count-only amendment.
+  // Verify the structured count against a literal quantity and pin the entire prior summary.
+  if ((!evidence || (evidence as { intent?: string }).intent === "specific") && target?.people && people && Number.isInteger(people) && people > 0 && people !== target.people &&
+      target.preferredDate === date && date && open.filter(r => r.category === category).length === 1 &&
+      summary === target.summary + "，改為 " + people + " 位" && !quote) {
+    const chinese = ["", "一", "兩", "三", "四", "五", "六", "七", "八", "九", "十"][people];
+    const labels = chinese ? [String(people), chinese] : [String(people)];
+    if (labels.some(n => ["位", "人"].some(unit => {
+      const at = message.indexOf(n + unit);
+      return at >= 0 && !"0123456789一二三四五六七八九十百".includes(message[at - 1] ?? " ");
+    }))) return true;
+  }
   if (!evidence || typeof evidence !== "object") return false;
   const e = evidence as Record<string, unknown>;
   if (e.intent !== "specific" || typeof e.event !== "string" || e.date !== date) return false;

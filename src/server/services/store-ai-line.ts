@@ -433,7 +433,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
     name: "relay_customer_request",
-    description: "記錄需要門市人員決定、超出你權限或無法確認的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。不要用於寒暄、感謝、看不出具體需求（先詢問）、可依資料回答的資訊（含公開方案與公告優惠；已回答的不為「還有其他嗎」「是否仍有效」或資料沒有的部分另外記錄，除非顧客要門市回覆）。舊需求不能證明本輪指涉。像在回覆看不到的店長邀約時等待，不轉達。日期二選一是提問，勿當報名或改單。活動明確才填 specific，其他類別填 other。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
+    description: "記錄需要門市人員決定、超出你權限或無法確認的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。不要用於寒暄、感謝、看不出具體需求（先詢問）、可依資料回答的資訊（含公開方案與公告優惠；已回答的不為「還有其他嗎」「是否仍有效」或資料沒有的部分另外記錄，除非顧客要門市回覆）。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
         // The categories are named in the tool description; the codes say which is which.
@@ -459,7 +459,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       const ops = operationsAccountForTotal(listed, a) ? listed : [];
       const chosenDate = listed.find(o => o.date)?.date ?? null;
       if (checkActivity && !allowActivityRelay(openRequests, a.category ?? "", a.updatesRequestId ?? null,
-        (a as { activityEvidence?: unknown }).activityEvidence, text, quotedText?.text ?? "", chosenDate, String(a.summary ?? ""))) {
+        (a as { activityEvidence?: unknown }).activityEvidence, text, quotedText?.text ?? "", chosenDate, String(a.summary ?? ""), listed.length === 1 ? listed[0].people : null)) {
         return { text: JSON.stringify({ requestRecorded: false, error: "ACTIVITY_UNCLEAR",
           note: "沒有可核對的活動或日期，未寫入或通知。不可改類別重試。疑似回門市就等待，明確提問只釐清。" }) };
       }
@@ -474,7 +474,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   });
   contextSources.push(...[
     ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
-      text: (checkActivity ? "歷史活動不能補足本輪指涉。孤立參加意願或姓名疑似回門市時 wait，不猜活動、不轉達。詢問日期不算選定。\n" : "") + describeCustomerRequestsWithActions(openRequests, doneRequests,
+      text: (checkActivity ? "歷史活動不能補足本輪指涉。孤立參加意願或姓名疑似回門市時 wait，不猜活動、不轉達。日期提問勿改單。明確活動填 specific，非活動填 other。單一活動只改人數時原摘要後加「，改為 N 位」。\n" : "") + describeCustomerRequestsWithActions(openRequests, doneRequests,
         (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text), requestProgress) }] : []),
     ...storeActionSources(storeActions, progressActionLines(requestProgress.values())),
     ...lineGuidanceSources(guidance, text),
