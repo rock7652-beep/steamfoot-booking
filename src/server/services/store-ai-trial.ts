@@ -173,6 +173,7 @@ export async function runStoreAiTrial(input: {
   /** Description of the conversation partner when no verified customer is given. */
   unverifiedNote?: string;
   /** Channel tools for any customer of this channel (e.g. handing over to a person on LINE). */
+  activityStaffContext?: boolean;
   channelTools?: AiDialogueTool[];
   /** Re-checked right before each write tool runs (AI Core beforeOperation); false = a person owns the conversation now. */
   beforeOperation?: () => Promise<boolean>;
@@ -334,7 +335,9 @@ export async function runStoreAiTrial(input: {
     : scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
     : scope === "interest" ? (allowed.length ? "補充你詢問的活動人數，依工具結果回覆，意願不等於報名。"
       : "只能確認收到人數。門市未收到紀錄，不得聲稱或承諾記錄、轉達或報名。")
-    : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
+    : input.activityStaffContext && !choosingSlot && !careTurn
+      ? "前兩輪你都在等待。若顧客在和門市談活動而你看不到邀約，沿用 wait，不查工具、不插話。此時承接門市的日期二選一問句、只說日期和參加致謝都算回門市，即使有問號也等候。顧客另提完整新需求（例如指名活動要求登記）、獨立問題或安全疑慮時正常服務。"
+      : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
