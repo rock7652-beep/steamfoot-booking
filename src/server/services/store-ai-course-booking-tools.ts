@@ -129,7 +129,7 @@ export function storeAiCourseBookingTools(input: {
           : courseSelfLeaveEnabled(rule) ? `已過${cutoffText(rule)}的取消截止時間，預約後無法自行取消` : "門市未開放自行請假，預約後需由門市取消";
         // The consequence is part of what was confirmed: if it changes (e.g. the cancel cutoff passes), preview again (Codex).
         const details = { date: facts.date, time: facts.time, people: 1, target: `${sessionId}:${card.id}:${consequence ?? "free"}` };
-        if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || free)) {
+        if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || (!session.requirePreview && free))) {
           create.remember("CREATE", details);
           const preview = { ...facts, plan: card.name, ...(debit ? { leaveRule: debit } : {}) };
           return confirm === true && consequence ? askToConfirm(preview, consequence)
@@ -180,7 +180,7 @@ export function storeAiCourseBookingTools(input: {
         const consequence = free ? null : debit ? `改期後若請假：${debit.replace(/。$/, "")}`
           : courseSelfLeaveEnabled(rule) ? `新時段已過${cutoffText(rule)}的取消截止時間，改期後無法自行取消或再改` : "門市未開放自行請假，改期後需由門市取消";
         const details = { bookingId, ...facts.to, people: 1, target: `${sessionId}:${consequence ?? "free"}` };
-        if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || free)) {
+        if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || (!session.requirePreview && free))) {
           move.remember("RESCHEDULE", details);
           const preview = { ...facts, ...(debit ? { leaveRule: debit } : {}) };
           return confirm === true && consequence ? askToConfirm(preview, consequence)
@@ -218,7 +218,7 @@ export function storeAiCourseBookingTools(input: {
         const free = !debit || /不扣堂/.test(debit);
         const outcome = action === "LEAVE" ? `已請假${debit ? `；${debit}` : ""}` : "已取消，保留的堂數／點數退回方案";
         const details = { bookingId, date: facts.date, time: facts.time, people: 1 };
-        if (confirm !== true || !(leave.confirmedEarlier(action, details) || free)) {
+        if (confirm !== true || !(leave.confirmedEarlier(action, details) || (!session.requirePreview && free))) {
           leave.remember(action, details);
           return confirm === true ? askToConfirm({ ...facts, outcome: debit }, debit ?? "這次請假依門市規則處理")
             : { text: JSON.stringify({ executed: false, preview: true, ...facts, ...(debit ? { outcome: debit } : {}) }) };

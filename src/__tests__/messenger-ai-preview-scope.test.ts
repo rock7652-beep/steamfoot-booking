@@ -120,3 +120,19 @@ describe('Messenger AI central build and packaging admission', () => {
     expect(() => assertTeachingPreviewPackaging({ ...env(), SUBSCRIPTION_REFERRAL_QA: '1' }, '/vercel/path0')).toThrow();
   });
 });
+
+describe('Messenger member pilot preview', () => {
+  const pilot = { ...env(), VERCEL_GIT_COMMIT_REF: 'feat/messenger-member-pilot-v4' };
+  it('requires isolated packaging with migration-free deployment', () => {
+    expect(assertReviewedReleaseEnvironment(pilot)).toBe('module-roster-preview');
+    expect(() => assertTeachingPreviewPackaging(pilot, '/vercel/build')).not.toThrow();
+    expect(() => assertTeachingPreviewPackaging(pilot, '/vercel/path0')).not.toThrow();
+  });
+  it.each([
+    { BRAND_AI_ENABLED: '1' }, { BEAUTY_NOTIFICATIONS_ENABLED: '1' }, { PRODUCTION_MIGRATION_TARGET: 'main' },
+    { VERCEL_ENV: 'production' }, { VERCEL_PROJECT_ID: 'other' }, { DIRECT_URL: 'postgresql://invalid/db' },
+    { VERCEL_GIT_COMMIT_REF: 'feat/messenger-member-pilot-v4-other' },
+  ])('rejects unsafe or unrelated preview %j', overrides => {
+    expect(() => assertTeachingPreviewPackaging({ ...pilot, ...overrides }, '/vercel/build')).toThrow();
+  });
+});

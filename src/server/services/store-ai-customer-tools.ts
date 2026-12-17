@@ -201,6 +201,8 @@ export function storeAiCustomerTools(input: {
         // A count larger than the booking is stale or wrong input: never turn it into a whole-booking cancel.
         if (absent !== undefined && !(typeof absent === "number" && Number.isInteger(absent) && absent > 0 && absent <= booking.people))
           return { text: JSON.stringify({ executed: false, error: "PEOPLE_EXCEEDS_BOOKING", bookingPeople: booking.people, absent }) };
+        if (session.requirePreview && absent !== booking.people)
+          return { text: JSON.stringify({ executed: false, error: "REVIEW_REQUIRED" }) };
         // Only some of the group: never treat it as the whole booking (the others keep theirs).
         if (typeof absent === "number" && Number.isInteger(absent) && absent > 0 && absent < booking.people) {
           const partial = { bookingId: booking.id, date, time: booking.slotTime, people: booking.people, absent, staying: booking.people - absent };
@@ -224,7 +226,9 @@ export function storeAiCustomerTools(input: {
         const confirmable = confirm === true && confirmation.confirmedEarlier(decision.action, details);
         // Smart confirmation: a free cancellation or a notice to the manager runs directly when the
         // request is clear; deductions and makeup credits need the customer's confirmation first.
-        const direct = confirm === true && (decision.action === "CANCEL" || decision.action === "NOTIFY_MANAGER");
+        const direct = !session.requirePreview && confirm === true && (decision.action === "CANCEL" || decision.action === "NOTIFY_MANAGER");
+        if (session.requirePreview && decision.action !== "CANCEL")
+          return { text: JSON.stringify({ executed: false, error: "STORE_REQUIRED" }) };
         if (!confirmable && !direct) {
           // A re-preview of the same details keeps the earlier preview, so the customer's
           // confirmation in this message still counts (the model may preview again first).
@@ -253,6 +257,7 @@ export function storeAiCustomerTools(input: {
         } catch (error) {
           if (error instanceof AppError && error.code === "CONFLICT")
             return { text: JSON.stringify({ executed: false, error: "ALREADY_PROCESSED", ...facts }) };
+          if (session.requirePreview) throw error;
           // Any rule refusal or failure goes to the manager; nothing is half-done.
           action = "NOTIFY_MANAGER";
           outcome = `${ACTION_TEXT.NOTIFY_MANAGER}（自動處理未完成：${error instanceof AppError ? error.message : "系統錯誤"}）`;

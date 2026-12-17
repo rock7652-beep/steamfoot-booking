@@ -124,7 +124,7 @@ export function storeAiBeautyBookingTools(input: {
           : { price: ntd(service.price + addOns.price), payment: "未使用方案，依服務價格於門市付款" };
         const consequence = consequenceOf(policy, startsAt, "預約");
         const details = { date: facts.date, time: facts.time, people: 1, target: `${service.id}:${service.revision}:${tech?.id ?? "any"}:${card?.id ?? (trial ? "trial" : "pay")}:${addOns.ids.join("+")}:${consequence ?? "free"}` };
-        if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || !consequence)) {
+        if (confirm !== true || !(create.confirmedEarlier("CREATE", details) || (!session.requirePreview && !consequence))) {
           create.remember("CREATE", details);
           const preview = { ...facts, ...extra, ...payment };
           return confirm === true && consequence ? askToConfirm(preview, consequence)
@@ -190,7 +190,7 @@ export function storeAiBeautyBookingTools(input: {
         if (!beforeCutoff(policy, booking.startsAt)) return relay("CUTOFF_PASSED", `原預約已過${cutoffText(policy)}的改期期限`, facts);
         const consequence = consequenceOf(policy, startsAt, "改期");
         const details = { bookingId, date: facts.to.date, time: facts.to.time, people: 1, target: `${booking.revision}:${consequence ?? "free"}` };
-        if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || !consequence)) {
+        if (confirm !== true || !(move.confirmedEarlier("RESCHEDULE", details) || (!session.requirePreview && !consequence))) {
           move.remember("RESCHEDULE", details);
           return confirm === true && consequence ? askToConfirm(facts, consequence)
             : json({ executed: false, preview: true, ...facts, ...(consequence ? { consequence } : {}) });
@@ -199,7 +199,7 @@ export function storeAiBeautyBookingTools(input: {
         const { moveBeautyAppointment } = await actions();
         const result = await asMember(() => moveBeautyAppointment("member", {
           requestKey: storeAiRequestUuid("store-ai-beauty-move", storeId, customer.customerId, bookingId, booking.revision, facts.to.date, facts.to.time, pending.at),
-          id: bookingId, revision: booking.revision, date: facts.to.date, time: facts.to.time, technicianId: null, locationId: null, reason: "顧客透過官方 LINE 改期" }));
+          id: bookingId, revision: booking.revision, date: facts.to.date, time: facts.to.time, technicianId: null, locationId: null, reason: session.requirePreview ? "顧客透過共用預約 API 改期" : "顧客透過官方 LINE 改期" }));
         move.clear();
         if (!result.success) return refused(result.error, facts);
         return json({ executed: true, ...facts });
@@ -230,6 +230,8 @@ export function storeAiBeautyBookingTools(input: {
           cancel.remember("CANCEL", { bookingId, date: facts.date, time: facts.time, people: 1 });
           return json({ executed: false, preview: true, ...facts, outcome: outcome.replace(/^已/, "") });
         }
+        if (session.requirePreview && !cancel.confirmedEarlier("CANCEL", { bookingId, date: facts.date, time: facts.time, people: 1 }))
+          return json({ executed: false, error: "REVIEW_REQUIRED" });
         const pending = cancel.remember("CANCEL", { bookingId, date: facts.date, time: facts.time, people: 1 });
         const { changeBeautyStatus } = await actions();
         const result = await asMember(() => changeBeautyStatus("member", {

@@ -20,7 +20,7 @@ type State = { recent: TrialTurn[]; lastCustomerAt?: number };
 type Outcome = 'REPLIED' | 'WAITED' | 'HUMAN_HANDOFF' | 'DUPLICATE' | 'REPLY_FAILED' | 'FAILED_BEFORE_ANSWER' | 'ERROR';
 type Input = {
   storeId: string; storeSlug: string; pageId: string; senderId: string; messageId: string; text: string; occurredAt: Date;
-  pilotHoldKey?: string;
+  pilotHoldKey?: string; memberButton?: string;
   env?: BrandAiEnv; database?: typeof prisma; transport?: typeof fetch;
   reply?: typeof sendMessengerMessages; handoff?: typeof openHumanSupportFromStoreAi;
 };
@@ -86,32 +86,43 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
       let answering = false, replying = false;
       try {
         let result;
-        try {
-          result = await runStoreAiTrial({ storeId: input.storeId, module: aiModule, actorUserId: 'messenger-customer',
-            contextSources: pendingQuestionSources(pendingQuestion, 'Messenger'),
-            channel: 'MSGR', webhookEventId: `msgr-${eventId}`, message: text, recent: state.recent,
-            env, database, transport: input.transport, dailyLimit: storeAiChannelDailyLimit(env),
-            customerLimit: { key, ...aiOperatingPolicy(env).customerHourly },
-            onAnswering: () => { answering = true; }, beforeOperation: () => canContinue(database),
-            unverifiedNote: 'Messenger 粉專顧客，尚未驗證為本店會員：可一般諮詢及要求真人；不可依 PSID、姓名、電話推定會員或查詢、異動個人預約與權益。需要本人資料時由門市核對身分。',
-            channelTools: [{ name: 'request_human_support', sourceId: 'tool-human-support',
-              description: '顧客要求由真人、店長或專人接手對話時，使用既有客服待辦通知門市並暫停 AI；只依實際結果說明是否已轉接。',
-              parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
-              run: async () => {
-                const outcome = await (input.handoff ?? openHumanSupportFromStoreAi)({ storeId: input.storeId,
-                  provider: 'MESSENGER', channelAccountId: input.pageId, senderId: input.senderId, messageId: input.messageId,
-                  webhookEventId: `msgr-${eventId}`, text, occurredAt: input.occurredAt });
-                if (outcome === 'OPENED' || outcome === 'ALREADY_OPEN') ownHandoff = JSON.stringify(await cases(database));
-                return { text: JSON.stringify({ handedOver: ownHandoff !== null, outcome }) };
-              } }],
-          });
-        } catch (error) {
-          if ((error as { code?: string })?.code === 'P2002') return 'DUPLICATE';
-          if (!(error instanceof StoreAiTrialError)) throw error;
-          // Keep the common engine's limits; never retry the model or open a new claim.
-          result = { text: '訊息已收到。目前 AI 自動回覆暫停，請留言或直接聯繫門市。', outcome: 'ANSWER', logId: null };
+        const member = input.pilotHoldKey && process.env.MESSENGER_MEMBER_PILOT_USER_ID
+          ? await import("./messenger-member-turn") : null;
+        const memberTool = member?.messengerMemberTool();
+        let privateMessage: import("@/lib/messenger").MessengerMessage | null = null;
+        if (input.memberButton) {
+          if (!member || !await canContinue(database)) return "HUMAN_HANDOFF";
+          privateMessage = await member.messengerMemberButton(input, input.memberButton, () => canContinue(database));
+          result = { text: "", outcome: "ANSWER", logId: null };
+        } else {
+          try {
+            result = await runStoreAiTrial({ storeId: input.storeId, module: aiModule, actorUserId: 'messenger-customer',
+              contextSources: pendingQuestionSources(pendingQuestion, 'Messenger'),
+              channel: 'MSGR', webhookEventId: `msgr-${eventId}`, message: text, recent: state.recent,
+              env, database, transport: input.transport, dailyLimit: storeAiChannelDailyLimit(env),
+              customerLimit: { key, ...aiOperatingPolicy(env).customerHourly },
+              onAnswering: () => { answering = true; }, beforeOperation: () => canContinue(database),
+              unverifiedNote: memberTool ? 'Messenger 會員服務由 messenger_member_service 獨立核驗及回覆。本人查詢或預約請呼叫該工具，勿自行宣稱成功。' : 'Messenger 粉專顧客，尚未驗證為本店會員：可一般諮詢及要求真人；不可依 PSID、姓名、電話推定會員或查詢、異動個人預約與權益。需要本人資料時由門市核對身分。',
+              channelTools: [{ name: 'request_human_support', sourceId: 'tool-human-support',
+                description: '顧客要求由真人、店長或專人接手對話時，使用既有客服待辦通知門市並暫停 AI；只依實際結果說明是否已轉接。',
+                parameters: { type: 'object', additionalProperties: false, properties: {}, required: [] },
+                run: async () => {
+                  const outcome = await (input.handoff ?? openHumanSupportFromStoreAi)({ storeId: input.storeId,
+                    provider: 'MESSENGER', channelAccountId: input.pageId, senderId: input.senderId, messageId: input.messageId,
+                    webhookEventId: `msgr-${eventId}`, text, occurredAt: input.occurredAt });
+                  if (outcome === 'OPENED' || outcome === 'ALREADY_OPEN') ownHandoff = JSON.stringify(await cases(database));
+                  return { text: JSON.stringify({ handedOver: ownHandoff !== null, outcome }) };
+                } }, ...(memberTool ? [memberTool.tool] : [])],
+            });
+            if (memberTool && !ownHandoff && await canContinue(database)) privateMessage = await memberTool.response(input);
+          } catch (error) {
+            if ((error as { code?: string })?.code === 'P2002') return 'DUPLICATE';
+            if (!(error instanceof StoreAiTrialError)) throw error;
+            // Keep the common engine's limits; never retry the model or open a new claim.
+            result = { text: '訊息已收到。目前 AI 自動回覆暫停，請留言或直接聯繫門市。', outcome: 'ANSWER', logId: null };
+          }
         }
-        const waited = result.outcome === 'WAIT';
+        const waited = !privateMessage && result.outcome === 'WAIT';
         // No model/store operation can claim success here: only the actual Send API result is delivered.
         const dispatch = await database.$transaction(async tx => {
           await lockStoreAiConversation(tx, input.storeId, senderHash);
@@ -121,7 +132,7 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
           let dispatched!: () => void;
           const started = new Promise<void>(resolve => { dispatched = resolve; });
           const pending = (input.reply ?? sendMessengerMessages)({ pageId: input.pageId, pageAccessToken: page.accessToken,
-            recipientId: input.senderId, messages: [{ text: result.text }], authorization: page.authorization,
+            recipientId: input.senderId, messages: [privateMessage ?? { text: result.text }], authorization: page.authorization,
             authorizationReader: tx, onDispatch: dispatched });
           // Await DB authorization while tx is alive; release only after HTTP starts (or a safe refusal/error).
           await Promise.race([started, pending]);
@@ -131,10 +142,11 @@ export async function prepareStoreAiMessengerTurn(input: Input): Promise<null | 
         if (result.logId) await database.storeAiTrialLog.update({ where: { id: result.logId },
           data: { ...(delivered === null ? { outcome: 'HELD' } : {}), diagnostics: {
             ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-            ...(waited ? {} : { delivered: delivered?.success === true }), verifiedCustomer: false,
+            ...(waited ? {} : { delivered: delivered?.success === true }), ...(privateMessage ? { memberService: true } : { verifiedCustomer: false }),
           } } }).catch(() => undefined);
         if (!delivered) { await keepHeld(); return 'HUMAN_HANDOFF'; }
         if (!delivered.success) return 'REPLY_FAILED';
+        if (privateMessage) return 'REPLIED';
         const next: State = { recent: [...state.recent, { speaker: 'user' as const, text },
           ...(waited ? [] : [{ speaker: 'assistant' as const, text: result.text }])].slice(-6) };
         const expiresAt = new Date(Date.now() + TTL);
