@@ -20,7 +20,7 @@ import { maskSensitiveIdentifiers } from "@/lib/digital-butler-sensitive-json";
 import { BINDING_LINK, CARE_AUTO, CARE_AUTO_UNAVAILABLE, CARE_LINK, CARE_OUTCOME, CARE_OUTCOME_SOURCES, CARE_PENDING, REMINDER_LINK, pickReportGuide, reportGuideKindOf, reportGuideLines, reportGuideNeed, type ReportGuide, type ReportGuideKind } from "@/lib/store-manager-report-guides";
 import type { CarePendingSummary } from "@/server/queries/customer-care-summary";
 import { CARE_OUTCOME_DAYS, CARE_SOURCES, CARE_SOURCE_LABELS, type CareOutcomeSummary } from "@/lib/care-outcomes";
-import { CARE_AUTO_TRACK_DAYS } from "@/lib/care-automation";
+import { CARE_AUTO_TRACK_DAYS, careAutoWriterOf, isCareAutomationKind, type CareAutoOutcomeCounts } from "@/lib/care-automation";
 
 /**
  * AI 數位店長日報 (AI Native Framework E, docs/ai-native-next-phase-plan.md §E): a read-only daily report. Every number
@@ -86,8 +86,11 @@ export type StoreManagerReport = {
   carePending?: CarePendingSummary | null;
   /** E3 可給的既有功能建議（依優先順序）；每份日報依收件人權限與近期紀錄最多顯示一項。 */
   guides?: ReportGuide[];
-  /** E6-AI 自動關懷：報告日（今日）送出人數與近 14 天狀況（蒸足、開啟或近期有送出時）；null＝讀取失敗。 */
-  careAuto?: { sentYesterday: number; replied: number; booked: number; needsYou: number } | null;
+  /**
+   * E6-AI 自動關懷（蒸足、開啟或近期有送出時）；null＝讀取失敗。
+   * sentDay：報告日（今日）送出人數與撰寫方式；recent：近 14 天成果，每項各自依紀錄計算（與顧客經營、首頁同一來源）。
+   */
+  careAuto?: { sentDay: { sent: number; ai: number; template: number }; recent: CareAutoOutcomeCounts } | null;
   /** E5：每週一，上週剛滿 30 天觀察期的關懷成果（蒸足）；null＝讀取失敗。 */
   careOutcomes?: CareOutcomeSummary | null;
   todo?: ReportTodo;
@@ -404,11 +407,15 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   // E3: 顧客經營待關懷人數與功能善用建議，只在顧客經營功能「開放」時讀取；失敗時不影響其他段落。
   const careOpen = await safe("care-feature", () => import("@/lib/feature-gate").then((m) => m.getStoreFeaturePresentation(storeId, FEATURES.CUSTOMER_CARE)));
   if (careOpen === "ENABLED" && reportModule !== "beauty") {
-    const care = await safe("care-pending", () => import("@/server/queries/customer-care-summary").then((m) => m.getStoreCarePendingSummary(storeId, reportModule, now)));
-    report.carePending = care ?? null;
+    // #1729（2026-12-15）蒸足：顧客名單（生日、體驗未購買、好久不見等）留在顧客經營供篩選與人工聯絡，不再作為日報的待關懷總數；
+    // 關懷段只列 AI 自主關懷、近 14 天成果與真正需要店長處理的人數。課程沿用待關懷人數（其他模組不受影響）。
+    const care = reportModule === "course"
+      ? await safe("care-pending", () => import("@/server/queries/customer-care-summary").then((m) => m.getStoreCarePendingSummary(storeId, reportModule, now)))
+      : undefined;
+    if (reportModule === "course") report.carePending = care ?? null;
     const guides = await safe("care-guides", () => import("./store-manager-report-guides").then((m) => m.readReportGuides(storeId, reportModule, care, now, database)));
     if (guides?.length) report.guides = guides;
-    // E6-AI：開啟自動關懷或近 14 天有送出時，彙整報告日（今日）送出與目前狀況（與顧客經營同一判斷）。
+    // E6-AI：開啟自動關懷或近 14 天有送出時，彙整報告日（今日）送出與近 14 天成果（與顧客經營同一來源）。
     if (reportModule === "steamfoot") report.careAuto = await safe("care-auto", () => readReportCareAuto(storeId, today, now, database));
     // E5：每週一次（週日 22:00 的日報，以隔天週一計算），只看上週剛滿 30 天觀察期的顧客，每位顧客只在日報出現一次。
     if (reportModule === "steamfoot" && weekday(today) === "一") {
@@ -429,15 +436,15 @@ async function readReportCareAuto(storeId: string, today: string, now: Date, dat
     database.careAutomationLog.count({ where: { storeId, status: "SENT", sentAt: { gte: since } } }),
   ]);
   if (!on && !recent) return undefined;
-  const yesterday = dayRange(addTaiwanDuration(today, -1, "DAY"));
-  const { readCareAutoStatuses } = await import("./care-automation");
-  const [sentYesterday, statuses] = await Promise.all([
-    database.careAutomationLog.count({ where: { storeId, status: "SENT", sentAt: { gte: yesterday.start, lte: yesterday.end } } }),
-    readCareAutoStatuses(storeId, now),
+  const day = dayRange(addTaiwanDuration(today, -1, "DAY"));
+  const { readCareAutoTracking } = await import("./care-automation");
+  const [dayLogs, tracking] = await Promise.all([
+    database.careAutomationLog.findMany({ where: { storeId, status: "SENT", sentAt: { gte: day.start, lte: day.end } }, select: { kind: true, mode: true, body: true } }),
+    readCareAutoTracking(storeId, now),
   ]);
-  const out = { sentYesterday, replied: 0, booked: 0, needsYou: 0 };
-  for (const s of statuses.values()) { if (s.status === "replied") out.replied++; else if (s.status === "booked") out.booked++; else if (s.status === "needs_you") out.needsYou++; }
-  return out;
+  const sentDay = { sent: dayLogs.length, ai: 0, template: 0 };
+  for (const log of dayLogs) if (isCareAutomationKind(log.kind)) { const w = careAutoWriterOf(log.kind, log.mode, log.body); if (w === "ai") sentDay.ai++; else if (w === "template") sentDay.template++; }
+  return { sentDay, recent: tracking.counts };
 }
 
 type ProgressLike = { state: string; text: string | null; intent?: string; parts?: ProgressLike[] };
@@ -865,12 +872,15 @@ export function formatStoreManagerReport(r: StoreManagerReport, view: ReportView
     if (c.notified > 0) care.push(`${CARE_NOTIFIED}${c.notified} 位近 7 天已收到自動通知，暫不列入（已發送不等於已完成關懷）`);
     if (c.pending > 0) care.push(`${NEXT_STEP}${CARE_OPEN_STEP}`);
   }
-  // E6-AI：AI 自動關懷一行；只有「需處理」要店長動手。
+  // E6-AI（#1729 2026-12-15）：今日 AI 自主關懷、近 14 天成果（每項各自計算）、真正需要店長處理的人數。
+  // 需要處理的顧客需求本身已列在「尚未完成・需店長處理」，這裡只給人數，不重複列出。
   if (view.care && r.careAuto === null) care.push(CARE_AUTO_UNAVAILABLE);
   else if (view.care && r.careAuto) {
-    const a = r.careAuto;
-    care.push(`${CARE_AUTO}今日關懷成果：送出 ${a.sentYesterday} 位・近 ${CARE_AUTO_TRACK_DAYS} 天回覆 ${a.replied}・預約 ${a.booked}・需處理 ${a.needsYou}`);
-    if (a.needsYou > 0) care.push(`${NEXT_STEP}至「顧客經營」查看標示「需要你處理」的顧客`);
+    const { sentDay: d, recent: c } = r.careAuto;
+    const writers = d.sent > 0 ? `（AI 撰寫 ${d.ai}${d.template ? `・固定模板備援 ${d.template}` : ""}）` : "";
+    care.push(`${CARE_AUTO}今日AI自主關懷：送出 ${d.sent} 位${writers}`);
+    care.push(`${CARE_AUTO}近 ${CARE_AUTO_TRACK_DAYS} 天關懷成果：已關懷 ${c.sent} 位・回覆 ${c.replied}・預約 ${c.booked}・回店 ${c.visited}・續購 ${c.repurchased}・停收 ${c.stopped}${c.skipped ? `・略過 ${c.skipped}` : ""}${c.failed ? `・發送失敗 ${c.failed}` : ""}（關懷後的行為，不代表關懷造成）`);
+    if (c.needsYou > 0) care.push(`${CARE_AUTO}需要店長處理 ${c.needsYou} 位：顧客需求已列在「尚未完成・需店長處理」`);
   }
   // E5：每週一的關懷成果，只有人數（不放比例與金額），也不寫成關懷造成的結果。
   if (view.care && r.careOutcomes && r.careOutcomes.all.customers > 0) {

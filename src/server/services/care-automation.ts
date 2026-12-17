@@ -1,8 +1,8 @@
 import "server-only";
 import { randomBytes, randomUUID } from "node:crypto";
-import { Prisma, type Store } from "@prisma/client";
+import { Prisma, type BookingStatus, type Store } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { bookingDateToday, dayRange, monthRange, toLocalDateStr, toLocalMonthStr } from "@/lib/date-utils";
+import { addTaiwanDuration, bookingDateToday, parseTaipeiDateTime, parseTaiwanDateToDbDate, dayRange, monthRange, toLocalDateStr, toLocalMonthStr } from "@/lib/date-utils";
 import { FEATURES } from "@/lib/feature-flags";
 import { getStoreFeaturePresentation, hasStoreFeature } from "@/lib/feature-gate";
 import { careRecipientSkipReason, recordCareFallback } from "./care-delivery-diagnostics";
@@ -23,15 +23,21 @@ import {
   careAutomationSkipReason,
   careAutomationStoreBlocked,
   careAutoStatus,
+  careAutoOutcomeCounts,
+  careAutoWriterOf,
+  CARE_AUTOMATION_PLAN_REMINDER_DAYS,
   isCareAutomationKind,
   readCareAutomationMode,
   renderCareAutomationBody,
   stoppedCareKinds,
   withinCareAutomationHours,
+  careAutomationFinalStretch,
   type CareAutomationFacts,
   type CareAutomationKind,
   type CareAutomationMode,
   type CareAutoStatus,
+  type CareAutoEvidence,
+  type CareAutoOutcomeCounts,
   careAutomationTimePlan,
 } from "@/lib/care-automation";
 import { rememberDeliveredNoticeQuotes } from "./care-notice-quotes";
@@ -48,7 +54,7 @@ import { careWriterAvailable, writeCareMessage, type CareWriterFacts } from "./c
  */
 
 /** context：撰寫訊息用的白名單事實（只有回店關懷提供）。 */
-export type CareAutomationTarget = { customerId: string; kind: CareAutomationKind; episodeKey: string; context?: { daysSinceLastVisit: number; usualGapDays: number | null } };
+export type CareAutomationTarget = { customerId: string; kind: CareAutomationKind; episodeKey: string; context?: { daysSinceLastVisit: number; usualGapDays: number | null; activePlan?: boolean } };
 /** stop：門市層級的原因（今日上限、時段、店家關閉、額度、系統暫停），同一輪不再處理這家店。 */
 export type CareAutomationOutcome = { customerId: string; kind: CareAutomationKind; status: "SENT" | "SKIPPED" | "FAILED"; reason: string | null; stop?: boolean };
 
@@ -65,26 +71,55 @@ export async function readCareAutomationSettings(storeId: string) {
   } satisfies Record<CareAutomationKind, { mode: CareAutomationMode; body: string | null; updatedAt: Date | null }>;
 }
 
+export type CareAutoTracked = { status: CareAutoStatus; sentAt: Date; kind: CareAutomationKind; evidence: CareAutoEvidence; writer: "ai" | "template" | "unknown" };
+/** 近 14 天沒有送達、只有略過或發送失敗紀錄的顧客（顯示用：略過不代表拒收，失敗不自動重送）。 */
+export type CareAutoUnsent = { status: "SKIPPED" | "FAILED"; at: Date; reason: string | null; kind: CareAutomationKind };
+
 /**
- * 送出後的狀況（顧客經營與日報共用，只讀）：近 14 天每位顧客最新一則已送達的關懷，對照之後的顧客需求、預約與 LINE 回覆。
- * 合併過的顧客對到目前的顧客。看不到回覆紀錄的門市（未開通 AI 數位管家）不判斷「未回覆」。
+ * 送出後的狀況與成果（顧客經營、首頁、提醒管理與日報共用，只讀）：近 14 天每位顧客最新一則已送達的關懷，
+ * 對照之後的顧客需求、預約、實際回店、確認收款續購、停收與 LINE 回覆紀錄。每項證據各自判斷、各自計數（不因顯示優先順序互相覆蓋）。
+ * 合併過的顧客對到目前的顧客。看不到回覆紀錄的門市（未開通 AI 數位管家）不判斷回覆。
  */
-export async function readCareAutoStatuses(storeId: string, now = new Date()): Promise<Map<string, { status: CareAutoStatus; sentAt: Date; kind: CareAutomationKind }>> {
-  const result = new Map<string, { status: CareAutoStatus; sentAt: Date; kind: CareAutomationKind }>();
+export async function readCareAutoTracking(storeId: string, now = new Date()): Promise<{ customers: Map<string, CareAutoTracked>; unsent: Map<string, CareAutoUnsent>; counts: CareAutoOutcomeCounts }> {
+  const customersOut = new Map<string, CareAutoTracked>();
+  const unsentOut = new Map<string, CareAutoUnsent>();
   const since = new Date(now.getTime() - CARE_AUTO_TRACK_DAYS * DAY);
-  const logs = await prisma.careAutomationLog.findMany({ where: { storeId, status: "SENT", sentAt: { gte: since } }, orderBy: { sentAt: "asc" }, select: { customerId: true, kind: true, sentAt: true } });
-  if (!logs.length) return result;
+  const [logs, others] = await Promise.all([
+    prisma.careAutomationLog.findMany({ where: { storeId, status: "SENT", sentAt: { gte: since, lte: now } }, orderBy: { sentAt: "asc" }, select: { customerId: true, kind: true, sentAt: true, mode: true, body: true } }),
+    prisma.careAutomationLog.findMany({ where: { storeId, status: { in: ["SKIPPED", "FAILED"] }, createdAt: { gte: since, lte: now } }, orderBy: { createdAt: "asc" }, select: { customerId: true, kind: true, status: true, reason: true, createdAt: true } }),
+  ]);
+  if (!logs.length && !others.length) return { customers: customersOut, unsent: unsentOut, counts: careAutoOutcomeCounts([], { skipped: 0, failed: 0 }) };
   const merged = await prisma.customer.findMany({ where: { storeId, mergedIntoCustomerId: { not: null } }, select: { id: true, mergedIntoCustomerId: true } });
   const into = new Map(merged.map(c => [c.id, c.mergedIntoCustomerId!]));
   const canonical = (id: string) => { let current = id; for (let i = 0; i < 10 && into.has(current); i++) current = into.get(current)!; return current; };
-  const latest = new Map<string, { sentAt: Date; kind: CareAutomationKind }>();
-  for (const log of logs) if (log.sentAt && isCareAutomationKind(log.kind)) latest.set(canonical(log.customerId), { sentAt: log.sentAt, kind: log.kind });
+  const latest = new Map<string, { sentAt: Date; kind: CareAutomationKind; writer: CareAutoTracked["writer"] }>();
+  for (const log of logs) if (log.sentAt && isCareAutomationKind(log.kind)) latest.set(canonical(log.customerId), { sentAt: log.sentAt, kind: log.kind, writer: careAutoWriterOf(log.kind, log.mode, log.body) });
+  // 略過／失敗：以事件人數計（每位顧客一次）；之後已送達的顧客不列在「未送出」。
+  const skippedIds = new Set<string>(), failedIds = new Set<string>();
+  for (const log of others) if (isCareAutomationKind(log.kind)) {
+    const id = canonical(log.customerId);
+    (log.status === "SKIPPED" ? skippedIds : failedIds).add(id);
+    if (!latest.has(id)) unsentOut.set(id, { status: log.status as "SKIPPED" | "FAILED", at: log.createdAt, reason: log.reason, kind: log.kind });
+  }
+  if (!latest.size) return { customers: customersOut, unsent: unsentOut, counts: careAutoOutcomeCounts([], { skipped: skippedIds.size, failed: failedIds.size }) };
   const ids = [...latest.keys()];
   const related = [...new Set([...ids, ...merged.filter(c => ids.includes(canonical(c.id))).map(c => c.id)])];
   const from = new Date(Math.min(...[...latest.values()].map(v => v.sentAt.getTime())));
-  const [requests, bookings, customers, tracked] = await Promise.all([
+  const fromDate = parseTaiwanDateToDbDate(toLocalDateStr(from));
+  const [requests, bookings, ownVisits, companions, purchases, preferences, customers, tracked] = await Promise.all([
     prisma.storeCustomerRequest.findMany({ where: { storeId, customerId: { in: related }, status: { in: ["PENDING", "IN_PROGRESS"] }, createdAt: { gte: from } }, select: { customerId: true, createdAt: true } }),
     prisma.booking.findMany({ where: { storeId, customerId: { in: related }, bookingStatus: { not: "CANCELLED" }, createdAt: { gte: from } }, select: { customerId: true, createdAt: true } }),
+    // 回店看實際到店時間（預約日＋時段），不看預約建立時間：關懷前就排好、關懷後才來的也算回店。
+    prisma.booking.findMany({ where: { storeId, customerId: { in: related }, bookingStatus: "COMPLETED", participantGroup: null, bookingDate: { gte: fromDate } }, select: { customerId: true, bookingDate: true, slotTime: true } }),
+    // 同行到店：群組預約中這位顧客自己的完成紀錄（與 E5 成果同一口徑）。
+    prisma.$queryRaw<{ customerId: string; bookingDate: Date; slotTime: string }[]>`
+      SELECT p."customerId", b."bookingDate", b."slotTime" FROM "BookingParticipant" p
+      JOIN "BookingParticipantGroup" g ON g.id = p."groupId" AND g."storeId" = p."storeId"
+      JOIN "Booking" b ON b.id = g."bookingId" AND b."storeId" = g."storeId"
+      WHERE p."storeId" = ${storeId} AND p.status = 'COMPLETED' AND p."customerId" = ANY(${related}) AND b."bookingDate" >= ${fromDate}`,
+    // 確認收款的續購（與 E5 同一口徑：方案購買、交易成功、收款已確認、已建立方案）。
+    prisma.transaction.findMany({ where: { storeId, customerId: { in: related }, transactionType: "PACKAGE_PURCHASE", status: "SUCCESS", paymentStatus: { in: ["SUCCESS", "CONFIRMED"] }, customerPlanWalletId: { not: null }, createdAt: { gte: from } }, select: { customerId: true, createdAt: true } }),
+    prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: related }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { isEmpty: false } }] }, select: { customerId: true, stoppedAt: true, careStoppedKinds: true, careKindEventAt: true } }),
     prisma.customer.findMany({ where: { storeId, id: { in: ids } }, select: { id: true, lineUserId: true } }),
     import("./announcement-insights").then(m => m.announcementInsightsEnabled(storeId)).catch(() => false),
   ]);
@@ -93,7 +128,20 @@ export async function readCareAutoStatuses(storeId: string, now = new Date()): P
     for (const row of rows) if (row.customerId) { const id = canonical(row.customerId); const sent = latest.get(id); if (sent && row.createdAt > sent.sentAt) hit.add(id); }
     return hit;
   };
-  const open = after(requests), booked = after(bookings);
+  const open = after(requests), booked = after(bookings), repurchased = after(purchases);
+  const visited = after([...ownVisits, ...companions].flatMap(v => {
+    const at = parseTaipeiDateTime(v.bookingDate.toISOString().slice(0, 10), v.slotTime); // DB DATE column
+    return at ? [{ customerId: v.customerId, createdAt: at }] : [];
+  }));
+  // 停收：只有停收時間晚於這次送出才算「關懷後停收」（之前就停收的不會收到關懷）；沒有時間紀錄的不推測。
+  const stopped = new Set<string>();
+  for (const p of preferences) {
+    const id = canonical(p.customerId); const sent = latest.get(id);
+    if (!sent) continue;
+    const kindAt = p.careKindEventAt && typeof p.careKindEventAt === "object" && !Array.isArray(p.careKindEventAt) ? (p.careKindEventAt as Record<string, unknown>)[sent.kind] : null;
+    const kindStop = stoppedCareKinds(p.careStoppedKinds).includes(sent.kind) && typeof kindAt === "string" && Date.parse(kindAt) > sent.sentAt.getTime();
+    if (kindStop || (p.stoppedAt && p.stoppedAt > sent.sentAt)) stopped.add(id);
+  }
   // 回覆紀錄：AI 回覆過的 LINE 訊息（StoreAiTrialLog），以及真人處理中暫存的顧客訊息時間（StoreAiConversation.lastCustomerAt）。
   // 只是「有回覆」的證據；讀不到或沒有紀錄不代表顧客沒回（不顯示「未回覆」）。
   const replied = new Set<string>();
@@ -117,10 +165,52 @@ export async function readCareAutoStatuses(storeId: string, now = new Date()): P
           if (typeof at === "number" && Number.isFinite(at)) mark(row.scopeKey, new Date(at));
         }
       }
-    } catch { /* 讀不到回覆紀錄：只是少了「回覆中」，不影響其他狀況 */ }
+    } catch { /* 讀不到回覆紀錄：只是少了回覆證據，不影響其他成果 */ }
   }
-  for (const [id, sent] of latest) result.set(id, { ...sent, status: careAutoStatus({ openRequest: open.has(id), bookedAfter: booked.has(id), repliedAfter: replied.has(id) }) });
-  return result;
+  for (const [id, sent] of latest) {
+    const evidence: CareAutoEvidence = { openRequest: open.has(id), bookedAfter: booked.has(id), repliedAfter: replied.has(id), visitedAfter: visited.has(id), repurchasedAfter: repurchased.has(id), stoppedAfter: stopped.has(id) };
+    customersOut.set(id, { ...sent, evidence, status: careAutoStatus(evidence) });
+  }
+  const counts = careAutoOutcomeCounts([...customersOut.values()].map(c => ({ ...c.evidence, writer: c.writer })), { skipped: skippedIds.size, failed: failedIds.size });
+  return { customers: customersOut, unsent: unsentOut, counts };
+}
+
+/** 送出後的狀況（只讀）；保留給只需要每位顧客狀況的呼叫端。 */
+export async function readCareAutoStatuses(storeId: string, now = new Date()): Promise<Map<string, CareAutoTracked>> {
+  return (await readCareAutoTracking(storeId, now)).customers;
+}
+
+/**
+ * AI 待發送（顯示用，只讀）：目前符合 AI 回店關懷、這次事件尚未有任何紀錄，且已綁定本店 LINE、未停收、沒有未來預約的顧客。
+ * 實際是否送出仍以發送當下的完整檢查為準（每日上限、時段、近期通知等），這裡不代表一定會送。
+ */
+export async function readCareAutoQueue(storeId: string, rows: { customerId: string; lastVisitAt: Date; alertAfterDays: number }[]): Promise<Set<string>> {
+  const queue = new Set<string>();
+  if (!rows.length) return queue;
+  const [on, features] = await Promise.all([
+    prisma.careAutomationSetting.count({ where: { storeId, mode: "AUTO", kind: { in: [...CARE_AUTOMATION_AUTO_KINDS] } } }),
+    careAutomationFeaturesEnabled(storeId),
+  ]);
+  if (!on || !features) return queue;
+  const ids = rows.map(r => r.customerId);
+  const [history, companions] = await Promise.all([careHistoryCustomerIds(storeId, ids), companionLastVisits(storeId, ids)]);
+  const related = [...history.keys()];
+  const [logs, customers, stops, bookings] = await Promise.all([
+    prisma.careAutomationLog.findMany({ where: { storeId, kind: "inactive", customerId: { in: related } }, select: { customerId: true, episodeKey: true } }),
+    prisma.customer.findMany({ where: { storeId, id: { in: ids }, lineUserId: { not: null } }, select: { id: true } }),
+    prisma.trialCarePreference.findMany({ where: { storeId, customerId: { in: related }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { has: "inactive" } }] }, select: { customerId: true } }),
+    upcomingBookedCustomerIds(storeId, ids),
+  ]);
+  const handled = new Set(logs.map(l => `${history.get(l.customerId) ?? l.customerId}:${l.episodeKey}`));
+  const bound = new Set(customers.map(c => c.id));
+  const stopped = new Set(stops.map(s => history.get(s.customerId) ?? s.customerId));
+  const booked = bookings;
+  for (const row of rows) {
+    const visit = latestIndividualVisit(row.customerId, row.lastVisitAt.toISOString().slice(0, 10), companions, row.alertAfterDays);
+    const key = visit ? careAutomationEpisodeKey("inactive", { lastVisitDate: visit }) : null;
+    if (key && !handled.has(`${row.customerId}:${key}`) && bound.has(row.customerId) && !stopped.has(row.customerId) && !booked.has(row.customerId)) queue.add(row.customerId);
+  }
+  return queue;
 }
 
 /** 提醒管理的 AI 自動關懷卡：開關、觀察期、今日／近 14 天送出與狀況、停收人數與最近紀錄（含訊息內容）。只讀本店。 */
@@ -135,11 +225,11 @@ export async function readCareAutomationPanel(storeId: string, now = new Date())
     prisma.careAutomationLog.count({ where: { storeId, status: "SENT", sentAt: { gte: today.start, lte: today.end } } }),
     prisma.trialCarePreference.findMany({ where: { storeId, careStoppedKinds: { isEmpty: false } }, select: { careStoppedKinds: true } }),
     prisma.careAutomationLog.findMany({ where: { storeId, mode: "AUTO" }, orderBy: { createdAt: "desc" }, take: 20, select: { id: true, kind: true, status: true, reason: true, body: true, createdAt: true, customer: { select: { name: true } } } }),
-    readCareAutoStatuses(storeId, now),
+    readCareAutoTracking(storeId, now),
     import("./announcement-insights").then(m => m.announcementInsightsEnabled(storeId)).catch(() => false),
   ]);
-  const counts = { sent: statuses.size, replied: 0, booked: 0, needsYou: 0 };
-  for (const s of statuses.values()) { if (s.status === "replied") counts.replied++; if (s.status === "booked") counts.booked++; if (s.status === "needs_you") counts.needsYou++; }
+  // 每項各自依紀錄計算（與顧客經營、日報同一來源）。
+  const counts = statuses.counts;
   return {
     /** 與發送條件同一判斷：總部未開通 LINE 通知或顧客經營時不會發送，畫面不顯示為開啟。 */
     available,
@@ -172,15 +262,61 @@ export async function currentCareAutomationEpisodes(storeId: string, kinds: read
   }
   if (kinds.includes("inactive")) {
     const { getCustomerCareOverview } = await import("@/server/queries/customer-care");
-    for (const row of (await getCustomerCareOverview(scope, storeId)).inactiveCustomers) {
-      // 回店關懷只涵蓋 E4：套票用完或到期的熟客；仍有有效方案者由既有方案提醒負責。
-      if (row.planState === "active") continue;
-      const episodeKey = careAutomationEpisodeKey("inactive", { lastVisitDate: row.lastVisitAt.toISOString().slice(0, 10) });
+    const rows = (await getCustomerCareOverview(scope, storeId)).inactiveCustomers;
+    const companions = await companionLastVisits(storeId, rows.map(r => r.customerId));
+    for (const row of rows) {
+      // 同行到店（群組預約中本人的完成紀錄）也是實際到店：以同行到店計仍未超過門檻的不送；較晚的同行到店作為事件起點。
+      const visit = latestIndividualVisit(row.customerId, row.lastVisitAt.toISOString().slice(0, 10), companions, row.alertAfterDays);
+      if (!visit) continue;
+      // 回店關懷（#1729 2026-12-15）：有效套票超過 30 天未到店的熟客，以及套票用完或到期後超過個人週期的熟客（E4）。
+      // 同一個事件以最後一次實際到店日識別：到店後才是新事件；方案狀態改變（例如用完）不會讓同一事件再送一次。
+      const episodeKey = careAutomationEpisodeKey("inactive", { lastVisitDate: visit });
       if (episodeKey) episodes.set(`inactive:${row.customerId}`, { customerId: row.customerId, kind: "inactive", episodeKey,
-        context: { daysSinceLastVisit: row.daysSinceLastVisit, usualGapDays: row.usualGapDays } });
+        context: { daysSinceLastVisit: visit === row.lastVisitAt.toISOString().slice(0, 10) ? row.daysSinceLastVisit : Math.round((Date.parse(toLocalDateStr()) - Date.parse(visit)) / 86_400_000), usualGapDays: row.usualGapDays, activePlan: row.planState === "active" } });
     }
   }
   return episodes;
+}
+
+/**
+ * 已有之後的預約：本人名下的預約，或以同行身分連結在別人的群組預約中（尚未到店、未取消）。
+ * 已排好回店的顧客不送回店關懷。
+ */
+export async function upcomingBookedCustomerIds(storeId: string, customerIds: string[]): Promise<Set<string>> {
+  if (!customerIds.length) return new Set();
+  const upcoming = { storeId, bookingStatus: { in: ["PENDING", "CONFIRMED"] as BookingStatus[] }, bookingDate: { gte: bookingDateToday() } };
+  const [own, companions] = await Promise.all([
+    prisma.booking.findMany({ where: { ...upcoming, customerId: { in: customerIds } }, select: { customerId: true } }),
+    prisma.bookingParticipant.findMany({ where: { storeId, customerId: { in: customerIds }, status: "PENDING", group: { booking: upcoming } }, select: { customerId: true } }),
+  ]);
+  return new Set([...own, ...companions].flatMap(r => r.customerId ? [r.customerId] : []));
+}
+
+/**
+ * 同行到店（群組預約拆成個別參與者後，本人的完成紀錄）：顧客經營的「好久不見」只看本人名下的預約，
+ * 自動關懷前要補上這些實際到店，避免對最近以同行身分來過的顧客說「好久不見」。回傳每位顧客最近一次同行到店日（YYYY-MM-DD）。
+ */
+export async function companionLastVisits(storeId: string, customerIds: string[]): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  if (!customerIds.length) return result;
+  const rows = await prisma.$queryRaw<{ customerId: string; last: Date }[]>`
+    SELECT p."customerId", MAX(b."bookingDate") AS last FROM "BookingParticipant" p
+    JOIN "BookingParticipantGroup" g ON g.id = p."groupId" AND g."storeId" = p."storeId"
+    JOIN "Booking" b ON b.id = g."bookingId" AND b."storeId" = g."storeId"
+    WHERE p."storeId" = ${storeId} AND p.status = 'COMPLETED' AND p."customerId" = ANY(${customerIds})
+    GROUP BY 1`;
+  for (const row of rows) result.set(row.customerId, row.last.toISOString().slice(0, 10)); // DB DATE column
+  return result;
+}
+
+/**
+ * 本人與同行到店中較晚的一次；以這次到店計仍未超過該列的門檻（有效套票 30 天；用完或到期的熟客為個人週期）時回傳 null。
+ * 門檻沿用顧客經營名單的同一欄位，不另訂天數。
+ */
+export function latestIndividualVisit(customerId: string, ownLastVisit: string, companions: Map<string, string>, alertAfterDays: number, today = toLocalDateStr()): string | null {
+  const companion = companions.get(customerId);
+  if (!companion || companion <= ownLastVisit) return ownLastVisit;
+  return companion >= addTaiwanDuration(today, -alertAfterDays, "DAY") ? null : companion;
 }
 
 type StoreContext = Store;
@@ -204,10 +340,16 @@ async function humanHandling(storeId: string, lineUserId: string): Promise<boole
   return (await import("./digital-butler-fixed-reply-ownership")).conversationHeldByPerson(storeId, lineUserId);
 }
 
-async function recentOtherNotice(storeId: string, customerId: string, now: Date): Promise<boolean> {
+/** 近 7 天其他自動通知；有效套票的熟客另看近 30 天的方案提醒（剩餘次數、到期），避免與方案提醒重複關懷。 */
+async function recentOtherNotice(storeId: string, customerId: string, now: Date, activePlan: boolean): Promise<{ recent: boolean; planReminder: boolean }> {
   const { getCareNotices } = await import("@/server/queries/customer-care-activity");
-  const notices = await getCareNotices(storeId, "steamfoot", [customerId], now, { days: CARE_AUTOMATION_RECENT_NOTICE_DAYS });
-  return (notices.get(customerId)?.notices.length ?? 0) > 0;
+  const days = activePlan ? Math.max(CARE_AUTOMATION_RECENT_NOTICE_DAYS, CARE_AUTOMATION_PLAN_REMINDER_DAYS) : CARE_AUTOMATION_RECENT_NOTICE_DAYS;
+  const notices = (await getCareNotices(storeId, "steamfoot", [customerId], now, { days })).get(customerId)?.notices ?? [];
+  const recentSince = now.getTime() - CARE_AUTOMATION_RECENT_NOTICE_DAYS * DAY;
+  return {
+    recent: notices.some(n => Date.parse(n.at) >= recentSince),
+    planReminder: activePlan && notices.some(n => n.reason === "low" || n.reason === "expiring"),
+  };
 }
 
 /** 自動關懷需同時開通 LINE 通知與顧客經營；總部關閉任一項即停止發送。 */
@@ -227,7 +369,7 @@ async function readFacts(store: StoreContext, target: CareAutomationTarget, requ
     prisma.customer.findFirst({ where: { id: target.customerId, storeId, mergedIntoCustomerId: null, NOT: { user: { is: { status: "SUSPENDED" } } } }, select: { name: true, lineUserId: true } }),
     prisma.trialCarePreference.findUnique({ where: { storeId_customerId: { storeId, customerId: target.customerId } } }),
     prisma.trialCarePreference.count({ where: { storeId, customerId: { in: history.filter(id => id !== target.customerId) }, OR: [{ stoppedAt: { not: null } }, { careStoppedKinds: { has: target.kind } }] } }),
-    prisma.booking.count({ where: { storeId, customerId: target.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] }, bookingDate: { gte: bookingDateToday() } } }),
+    upcomingBookedCustomerIds(storeId, [target.customerId]).then(ids => ids.size),
     prisma.customerFollowUp.findFirst({ where: { storeId, customerId: target.customerId, careReason: target.kind }, orderBy: [{ createdAt: "desc" }, { id: "desc" }], select: { nextFollowUpDate: true } }),
     prisma.careAutomationLog.findFirst({ where: { storeId, kind: target.kind, customerId: { in: history }, episodeKey: target.episodeKey }, select: { id: true } }),
     prisma.careAutomationLog.count({ where: { storeId, customerId: { in: history }, status: { in: COUNTED_STATUSES }, createdAt: { gte: new Date(now.getTime() - CARE_AUTOMATION_MIN_GAP_DAYS * DAY) } } }),
@@ -249,7 +391,7 @@ async function readFacts(store: StoreContext, target: CareAutomationTarget, requ
     humanHandling: lineUserId ? await humanHandling(storeId, lineUserId) : false,
     episodeHandled: !!handled,
     recentCare: recentCare > 0,
-    recentNotice: await recentOtherNotice(storeId, target.customerId, now),
+    ...await recentOtherNotice(storeId, target.customerId, now, target.context?.activePlan === true).then(n => ({ recentNotice: n.recent, planReminderRecent: n.planReminder })),
     sentToday,
     dailyCap,
     quotaAllowed: checkReminderSendLimit(store, usage).allowed,
@@ -273,6 +415,10 @@ export async function careAutomationObserving(storeId: string, now: Date, databa
 }
 
 export type Compose = (input: { target: CareAutomationTarget; customerName: string; now: Date }) => Promise<string>;
+
+/** 撰寫端表示本輪時間不足 AI 撰寫、應留到下一輪：不佔名額、不寫紀錄，事件維持待發送。 */
+export class CareComposeDeferred extends Error {}
+export const CARE_AUTOMATION_DEFERRED = "本輪時間不足 AI 撰寫，下一輪再送";
 
 /**
  * 一位顧客、一個事件的發送（自動關懷共用）：完整檢查 → 重新確認仍符合 → 撰寫訊息 → 門市鎖內重算上限並佔位 →
@@ -305,7 +451,10 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
   const settingUpdatedAt = state.setting!.updatedAt.getTime();
   let body: string;
   try { body = await compose({ target, customerName: state.customer!.name, now }); }
-  catch { recordCareFallback("WRITER_EXCEPTION"); body = renderCareAutomationBody(careAutomationBody(target.kind, null), state.customer!.name, store.name); }
+  catch (error) {
+    if (error instanceof CareComposeDeferred) return skip(CARE_AUTOMATION_DEFERRED, true);
+    recordCareFallback("WRITER_EXCEPTION"); body = renderCareAutomationBody(careAutomationBody(target.kind, null), state.customer!.name, store.name);
+  }
   // 每日上限與 30 天一則要在同一把門市鎖內重新計算後才佔位，避免同時送出的人搶到同一個名額。
   let logId: string;
   try {
@@ -340,7 +489,7 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
     else late = careRecipientSkipReason(await probeStoreLineRecipient(storeId, state.lineUserId!));
     if (!late) {
       const fresh = await prisma.customer.findFirst({ where: { id: target.customerId, storeId, mergedIntoCustomerId: null }, select: { lineUserId: true } });
-      const booked = await prisma.booking.count({ where: { storeId, customerId: target.customerId, bookingStatus: { in: ["PENDING", "CONFIRMED"] }, bookingDate: { gte: bookingDateToday() } } });
+      const booked = (await upcomingBookedCustomerIds(storeId, [target.customerId])).size;
       if (fresh?.lineUserId !== state.lineUserId || booked > 0) late = "發送前顧客狀態已變更";
       else if (await humanHandling(storeId, state.lineUserId!)) late = "真人客服處理中";
     }
@@ -373,7 +522,7 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
 export async function runCareAutomation(input: { clock?: () => Date; deadline?: number; storeIds?: string[]; writer?: { available: (storeId: string) => Promise<boolean>; write: (facts: CareWriterFacts) => Promise<string | null> } } = {}) {
   const clock = input.clock ?? (() => new Date());
   const deadline = input.deadline ?? Date.now() + 50_000;
-  const result = { sent: 0, skipped: 0, failed: 0, ai: 0, template: 0 };
+  const result = { sent: 0, skipped: 0, failed: 0, ai: 0, template: 0, deferred: 0 };
   if (process.env.VERCEL_ENV !== "production" || isSystemLineDeliveryPaused()) return { ...result, blocked: true };
   if (!withinCareAutomationHours(clock())) return result;
   const writer = input.writer ?? { available: (storeId: string) => careWriterAvailable(storeId), write: (facts: CareWriterFacts) => writeCareMessage(facts) };
@@ -388,8 +537,14 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
     entry.kinds.push(row.kind);
     byStore.set(row.storeId, entry);
   }
-  for (const { store, kinds } of byStore.values()) {
-    if (!careAutomationTimePlan(deadline - Date.now()).start) break;
+  // 公平排序：今日已送較少的門市先處理（相同時依 storeId），時間不足時被延後的門市下一輪優先。
+  const todayRange = dayRange(toLocalDateStr(clock()));
+  const sentToday = new Map((await prisma.careAutomationLog.groupBy({ by: ["storeId"], where: { storeId: { in: [...byStore.keys()] }, status: { in: COUNTED_STATUSES }, createdAt: { gte: todayRange.start, lte: todayRange.end } }, _count: { _all: true } }))
+    .map(row => [row.storeId, row._count._all]));
+  const stores = [...byStore.values()].sort((a, b) => (sentToday.get(a.store.id) ?? 0) - (sentToday.get(b.store.id) ?? 0) || a.store.id.localeCompare(b.store.id));
+  let deferred = false;
+  for (const { store, kinds } of stores) {
+    if (deferred || !careAutomationTimePlan(deadline - Date.now()).start) break;
     try {
       if (!await careAutomationFeaturesEnabled(store.id)) continue;
       const now = clock();
@@ -407,9 +562,12 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
       const compose: Compose = async ({ target, customerName, now }) => {
         // 每則都重新確認 AI 可用與門市今日 AI 費用（不沿用整批開始時的結果）。
         const enoughTime = careAutomationTimePlan(deadline - Date.now()).ai;
-        const aiReady = enoughTime ? await writer.available(store.id).catch(() => null) : false;
+        const available = await writer.available(store.id).catch(() => null);
+        // AI 可用但本輪時間不足：留到下一輪由 AI 撰寫；只有發送時段最後 30 分鐘才改用固定模板。
+        if (available && !enoughTime && !careAutomationFinalStretch(now)) throw new CareComposeDeferred();
+        const aiReady = enoughTime && available;
         if (!aiReady) recordCareFallback(!enoughTime ? "DEADLINE" :
-          aiReady === null ? "AVAILABILITY_CHECK_FAILED" : "AI_UNAVAILABLE");
+          available === null ? "AVAILABILITY_CHECK_FAILED" : "AI_UNAVAILABLE");
         const written = aiReady ? await writer.write({ storeId: store.id, kind: target.kind, customerName, storeName: store.name, today: toLocalDateStr(now),
           daysSinceLastVisit: target.context?.daysSinceLastVisit ?? null, usualGapDays: target.context?.usualGapDays ?? null }).catch(() => { recordCareFallback("WRITER_EXCEPTION"); return null; }) : null;
         if (written) { result.ai++; return written; }
@@ -419,6 +577,7 @@ export async function runCareAutomation(input: { clock?: () => Date; deadline?: 
       for (const target of candidates) {
         if (!careAutomationTimePlan(deadline - Date.now()).start) break;
         const outcome = await deliverCareAutomation(store, target, { clock, dailyCap, compose, mode: "AUTO" });
+        if (outcome.reason === CARE_AUTOMATION_DEFERRED) { result.deferred++; deferred = true; break; }
         if (outcome.status === "SENT") result.sent++; else if (outcome.status === "FAILED") result.failed++; else result.skipped++;
         if (outcome.stop) break; // 門市層級的原因（上限、時段、關閉、額度）：本輪不再處理這家店
 
