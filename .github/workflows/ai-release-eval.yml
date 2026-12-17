@@ -171,9 +171,7 @@ jobs:
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
-          if [[ "$GITHUB_REF" == "refs/heads/fix/activity-relay-evidence-20261217" && "$STORE_AI_FULL_ONLY" == true ]]; then
-            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: isolated activity continuity 1785'
-          elif [[ "$STORE_AI_FULL_ONLY" == true ]]; then
+          if [[ "$STORE_AI_FULL_ONLY" == true ]]; then
             npx vitest run --no-file-parallelism src/__tests__/store-ai-booking.pg.test.ts -t 'real model: the new slot is full, the booking stays$'
           else
             npx vitest run --no-file-parallelism src/__tests__/store-ai-*.pg.test.ts -t "real model"
