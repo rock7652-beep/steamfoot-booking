@@ -4124,3 +4124,13 @@ model MetaDataDeletionReceipt {
 model MessengerManagedPage {
   accountId String @id
 }
+
+// One current confirmation per store/customer. No request bodies or bearer tokens.
+model SharedBookingConfirmation {
+  scope String @id
+  tokenHash String
+  requestHash String
+  previewHash String
+  state String
+  expiresAt DateTime @db.Timestamptz(3)
+}

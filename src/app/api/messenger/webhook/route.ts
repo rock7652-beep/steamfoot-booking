@@ -88,6 +88,22 @@ async function handleMessagingEvent(
   const messageId = event.postback?.mid || message?.mid;
   const senderId = event.sender?.id;
   if (!senderId) return;
+  // Never pass a member button to the model, ad capture, or the free-text flow.
+  if (!message?.is_echo && message?.text?.includes("/member-link/messenger?ticket=")) return;
+  const button = message?.quick_reply?.payload;
+  if ([button, event.postback?.payload, message?.text].some(v => v?.trim().startsWith("SF4:"))) {
+    if (!message?.mid || message.is_echo || event.postback || !button?.startsWith("SF4:") ||
+        event.recipient?.id !== pageId || (store.connection && !store.connection.enabled)) return;
+    const key = pilotKey(process.env, store.id, pageId, senderId);
+    if (!key || !process.env.MESSENGER_MEMBER_PILOT_USER_ID) return;
+    const pilot = await import("@/server/services/store-ai-messenger");
+    if (await pilot.pilotHeld(key)) return;
+    const turn = await pilot.prepareStoreAiMessengerTurn({ storeId: store.id, storeSlug: store.slug,
+      pageId, senderId, pilotHoldKey: key, messageId: message.mid, text: "會員確認", memberButton: button,
+      occurredAt: new Date(event.timestamp ?? NaN) });
+    if (turn && !turn.held) await turn.answer();
+    return;
+  }
   if (!message?.is_echo && (!store.connection || store.connection.enabled)) {
     await captureMessengerInquiry(event, store.id, pageId);
   }
