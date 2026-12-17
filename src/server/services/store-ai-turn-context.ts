@@ -36,3 +36,42 @@ export function countReplyScope(message: string, previousReply: string,
   if (/(?:參加|出席|報名)意願/u.test(previousReply) && /(?:人數|幾位|幾人|多少人)/u.test(previousReply)) return "interest";
   return "normal";
 }
+
+type ActivityNeed = { id: string; category: string; summary: string; preferredDate: string | null };
+export const activityEvidenceSchema = {
+  type: "object", additionalProperties: false,
+  properties: {
+    intent: { type: "string", enum: ["specific", "unclear", "question", "other"] },
+    event: { type: ["string", "null"], description: "本輪顧客或明確引用原文中的活動全名。不要從舊需求、先前回答或公告補入。" },
+    date: { type: ["string", "null"], description: "本輪明確選定的單一日期 YYYY-MM-DD。日期有疑問時填 null。" },
+  },
+  required: ["intent", "event", "date"],
+} as const;
+
+// Verify model-supplied evidence against this turn, never a generated summary alone.
+export function allowActivityRelay(open: readonly ActivityNeed[], category: string, update: string | null,
+  evidence: unknown, message: string, quote: string, date: string | null, summary: string) {
+  const target = open.find(r => r.id === update);
+  if (category !== "EVENT_SIGNUP" && target?.category !== "EVENT_SIGNUP") return true;
+  if (update && (!target || target.category !== category)) return false;
+  if (!evidence || typeof evidence !== "object") return false;
+  const e = evidence as Record<string, unknown>;
+  if (e.intent !== "specific" || typeof e.event !== "string" || e.date !== date) return false;
+  const name = e.event.trim();
+  if (name.length < 3 || !summary.includes(name) || (target && !target.summary.includes(name))) return false;
+  if (target?.preferredDate && target.preferredDate !== date) return false;
+  return [message, quote].some(source => {
+    if (!source.includes(name)) return false;
+    if (!date) return true;
+    const [year, month, day] = date.split("-");
+    if (date.length !== 10 || year.length !== 4 || !Number(month) || !Number(day)) return false;
+    const forms = [date, year + "/" + month + "/" + day, year + "年" + Number(month) + "月" + Number(day) + "日"];
+    if (!target || target.preferredDate === date) forms.push(Number(month) + "/" + Number(day), Number(month) + "月" + Number(day) + "日");
+    return forms.some(form => {
+      const pos = source.indexOf(form);
+      if (pos < 0) return false;
+      const digits = "0123456789/";
+      return !digits.includes(source[pos - 1] ?? " ") && !digits.includes(source[pos + form.length] ?? " ");
+    });
+  });
+}

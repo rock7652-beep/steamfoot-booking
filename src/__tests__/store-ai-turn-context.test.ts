@@ -31,3 +31,24 @@ it("bounds count-only replies without widening access to any operation", () => {
     expect(countReplyScope(message, question.text, quote, false)).toBe("normal");
   }
 });
+
+import { allowActivityRelay } from "../server/services/store-ai-turn-context";
+it("keeps an earlier signup from supplying its own evidence", () => {
+  const date = "2026-12-27";
+  const event = "加盟說明會";
+  const open = [{ id: "old", category: "EVENT_SIGNUP", summary: event, preferredDate: date }];
+  const evidence = { intent: "specific", event, date };
+  const check = (message: string, quote = "", intent = "specific") =>
+    allowActivityRelay(open, "EVENT_SIGNUP", "old", { ...evidence, intent }, message, quote, date, event);
+  for (const message of ["好的，我要參加", "王小明", "請問這樣是12/27還是1/9？", "好的，參加1/9，謝謝！",
+    "1/9 加盟說明會", "12/27 健康講座", "2027/12/27 加盟說明會", "12/270 加盟說明會"]) {
+    expect(check(message)).toBe(false);
+  }
+  expect(check("12/27 加盟說明會還是1/9？", "", "question")).toBe(false);
+  expect(check("參加12/27 加盟說明會")).toBe(true);
+  expect(check("兩位", "12/27 加盟說明會")).toBe(true);
+  expect(allowActivityRelay(open, "EVENT_SIGNUP", null, { ...evidence, event: "商機分享", date: "2027-01-09" },
+    "參加1/9商機分享", "", "2027-01-09", "商機分享")).toBe(true);
+  expect(allowActivityRelay(open, "OTHER", "old", null, "", "", null, "")).toBe(false);
+  expect(allowActivityRelay(open, "OTHER", null, null, "", "", null, "")).toBe(true);
+});
