@@ -538,7 +538,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       // (我來回覆, a back-office change) still does (Codex P2).
       beforeOperation: () => canContinue(database),
       storeId, module: aiModule, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
-    activityStaffContext: checkActivity && unanswered.length >= 2 && !channel?.quotedMessageId &&
+    activityStaffContext: checkActivity && unanswered.length > 0 && !channel?.quotedMessageId &&
       !managerReplies?.length && !deliveredReplies.length && !image,
       transport: input.transport, database, channel: "LINE", webhookEventId, dailyLimit: storeAiLineDailyLimit(env),
       // AI Native Framework A: replaces the fixed 30 turns that left the customer without any reply.
