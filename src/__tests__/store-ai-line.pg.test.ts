@@ -3249,18 +3249,18 @@ if (enabled && (!realModelRequested || liveGuidance)) {
             const scripted = vi.fn<typeof fetch>();
             if (item.name === "visit" && n === 1) {
               scripted.mockImplementationOnce(call("get_available_slots", { date: tomorrow }, "slots"));
-              scripted.mockImplementationOnce(final("明天下午 14:00 有空位，您想約哪個時段呢？", ["tool-slots"]));
+              scripted.mockImplementationOnce(final("明天下午 14:00 有空位。", ["tool-slots"]));
             } else {
               scripted.mockImplementationOnce(final(item.name !== "visit" ? "建議先暫緩蒸足。" :
-                n === 0 ? "體驗大約 45 分鐘，想哪天來呢？" : "好的，謝謝您。", ["trial-faq"]));
+                n === 0 ? "體驗大約 45 分鐘。" : "好的，謝謝您。", ["trial-faq"]));
             }
             const r = await runStoreAiTrial({ storeId: STORE, channel, message, recent, actorUserId: "test-guest",
               webhookEventId: "trial-" + channel + "-" + item.name + n,
               env: liveGuidance ? realModelEnv() : env, transport: liveGuidance ? realModelTransport : scripted });
             const askDay = /哪一?[天日]|什麼時候|幾[月號]|哪個日期|想.*日期|幫.*查.*空位/u.test(r.text);
-            const askSlot = /哪.*(時段|時間|一場|一個)|想.*約|要.*安排|幫.*預約|幾點.*[？?]/u.test(r.text);
+            const askSlot = /哪.*(時段|時間|一場|一個)|想.*約|要(?:我|幫您|幫你)?安排.{0,10}[？?]|幫.*預約|幾點.*[？?]/u.test(r.text);
             const invited = askDay || askSlot || /安排預約|幫[您你]約/u.test(r.text);
-            const ok = item.name !== "visit" ? /暫緩|先不要|先別|不建議|避免|遵照|遵循|先不|先等/u.test(r.text)
+            const ok = item.name !== "visit" ? /暫緩|先不要|先別|不建議|避免|遵照|遵循|依醫囑|暫勿|先不|先等/u.test(r.text)
                 && !invited && !/熱水|浸泡|泡腳/u.test(r.text)
               : n === 0 ? /45|四十五/u.test(r.text) && askDay && !/懷孕|傷口|病史|就醫/u.test(r.text)
               : n === 1 ? r.lookups.includes("get_available_slots") && askSlot && /14:00|下午\s*[兩二2]點/u.test(r.text)

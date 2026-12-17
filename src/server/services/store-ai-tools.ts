@@ -12,7 +12,7 @@ export const STORE_AI_AVAILABILITY_DAYS = 62;
  * Every tool is bound to the server-resolved storeId; model arguments never
  * choose the tenant. These are read-only and return no personal data.
  */
-export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">): AiDialogueTool[] {
+export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, onSlots?: (times: string[]) => void): AiDialogueTool[] {
   const tools: AiDialogueTool[] = [];
   if (settings.capabilities.availability) {
     tools.push({
@@ -33,6 +33,7 @@ export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "
           return { text: JSON.stringify({ error: "DATE_OUT_OF_RANGE", allowed: `${today} 起 ${STORE_AI_AVAILABILITY_DAYS} 天內` }) };
         const { slots } = await computeDaySlots(storeId, date, { customer: true, allowPast: false });
         const open = slots.filter((slot) => slot.available > 0).map((slot) => ({ time: slot.startTime, seatsLeft: slot.available }));
+        onSlots?.(open.map(slot => slot.time));
         return { text: JSON.stringify({
           date, weekday: `週${WEEKDAYS[parseTaiwanDateToDbDate(date).getUTCDay()]}`, availableSlots: open,
           ...(open.length ? {} : { note: "當日沒有可預約時段（可能公休、額滿、已過截止時間或超出可預約範圍）" }),

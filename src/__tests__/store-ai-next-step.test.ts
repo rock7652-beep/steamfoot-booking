@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
-import { describePlans } from "@/server/services/store-ai-next-step";
+import { completeTrialReply, describePlans } from "@/server/services/store-ai-next-step";
 import { storeDialogueInstructions } from "@/server/services/store-ai-dialogue";
 
 const gates = vi.hoisted(() => ({ blocked: vi.fn(), allowed: vi.fn() }));
@@ -45,4 +45,20 @@ it("uses only authorized native typing signals and tolerates network errors", as
   await messengerTyping(input,true);
   await messengerTyping(input,false);
   expect(transport.mock.calls.map(c=>JSON.parse(c[1].body))).toEqual(["typing_on","typing_off"].map(sender_action=>({recipient:{id:"456"},sender_action})));
+});
+
+it("adds one next step for each stage and only offers returned times", () => {
+  const q = "第一次體驗要多久？";
+  const a = "約 45 分鐘。";
+  const first = completeTrialReply(a, q, [], [], true);
+  expect(first).toContain("想哪天");
+  expect(completeTrialReply(first, q, [], [], true)).toBe(first);
+  const prior = [{ speaker: "assistant" as const, text: first }];
+  expect(completeTrialReply(a, q, prior, [], true)).toBe(a);
+  const slots = "14:00 有空位。";
+  expect(completeTrialReply(slots, "明天有空位嗎", prior, ["14:00"], true)).toContain("哪個時段");
+  expect(completeTrialReply(slots, "明天有空位嗎", prior, ["16:00"], true)).toBe(slots);
+  for (const input of ["明天第一次體驗要多久", "懷孕第一次體驗要多久", "只想了解體驗費用", "體驗要多久，先不用"]) {
+    expect(completeTrialReply(a, input, [], [], true)).toBe(a);
+  }
 });

@@ -29,3 +29,25 @@ export function describePlans(plans: Plan[], limited: boolean) {
   if (complete && Number.isSafeInteger(total)) lines.unshift(`您目前共剩 ${total}${unit}。`);
   return lines;
 }
+
+// Only decorate a validated reply. This never issues a booking or supplies a time.
+export function completeTrialReply(text: string, message: string, recent: Parameters<typeof customerEnquiry>[0],
+  slots: readonly string[], trial: boolean) {
+  const history = customerEnquiry(recent, message);
+  if (!text.trim() || text.length > 460 || /[?？]|請選|請回覆|告訴我|想預約|想哪天|要幫|是否要|幫您查空位|已預約|預約成功|無法|不適合|暫緩|先不要|不建議|就醫|醫師|已額滿|沒有空位|沒有可預約/u.test(text)
+    || /孕|傷|醫|禁熱|受熱|麻木|不舒服|不適|發燒|流膿|沒感覺|感覺不到|感染|手術|禁忌|疾病|過敏|安全嗎/u.test(history)
+    || /先看看|先不用|不用|不想|不要|只問|先問問|只想|純粹|謝謝|感謝|取消|改期|改時間|已經約|已約|轉人工|客訴/u.test(message)) return text;
+  const prior = recent.filter(t => t.speaker === "assistant").map(t => t.text).join("\n");
+  if (slots.length && /空位|時段|有位|名額|還能約|可以約/u.test(message)
+    && slots.some(time => text.includes(time)) && !/哪.*時段|想約幾點|想預約哪/u.test(prior)) {
+    return text + "\n\n" + nextStep.choose;
+  }
+  if (trial && !slots.length && /體驗|第一次|初次/u.test(message)
+    && /多久|幾分鐘|多長|費用|價錢|多少錢|價格|流程|怎麼進行/u.test(message)
+    && /分鐘|小時|元|NT\$|流程|抵達|報到/u.test(text)
+    && !/今天|明天|後天|週|星期|禮拜|哪天|日期|[0-9]+[月日號點:/]|上午|下午|晚上/u.test(history)
+    && !/哪天|哪一天|哪個時段|查空位|想預約|什麼時候/u.test(prior)) {
+    return text + "\n\n想哪天來體驗呢？我可以幫您查空位。";
+  }
+  return text;
+}
