@@ -1,3 +1,7 @@
+## 2026-12-18 蒸管家 Messenger 審查分流（Codex，feat/messenger-review-receipt-1218）
+
+[候選 053cea799](https://github.com/rock7652-beep/steamfoot-booking/commit/053cea79916e219a274ff78dd3988c04a5018cff)。正式 App 已收件，未設定門市故略過。本人單一查詢、限時開關、隔離站簽章分流，本機 Vitest 4 項通過。暖暖維持原處理。尚待 CI、隔離端驗證與正式部署，未證實同一輪自動收發，禁止開放一般使用者。
+
 ## 2026-12-17 Messenger 單人 LIFF 長期綁定（基準 d8364d8e3）
 
 本機分支 feat/messenger-liff-link。首次透過 LIFF 回到綁定頁，明確同意後跨日使用。僅本人可在「我的資料」管理綁定。操作確認仍限 5 分鐘。隔離資料庫與路由、元件測試共 15 組 147 項通過，型別及 ESLint 通過。沒有正式寫入、部署、外發或模型呼叫。尚待真機跨 App 及新版多尺寸驗收。
