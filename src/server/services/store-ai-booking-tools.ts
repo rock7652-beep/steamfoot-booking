@@ -136,7 +136,7 @@ export function storeAiBookingTools(input: {
         const details = { date, time, people };
         const otherSlots = async () => (await computeDaySlots(storeId, date, { customer: true, allowPast: false })).slots
           .filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12);
-        const execute = confirm === true && (confirmedEarlier("CREATE", details) || freelyUndoable(date, time));
+        const execute = confirm === true && (confirmedEarlier("CREATE", details) || (!session.requirePreview && freelyUndoable(date, time)));
 
         if (!execute) {
           const { slots } = await computeDaySlots(storeId, date, { customer: true, allowPast: false });
@@ -156,7 +156,7 @@ export function storeAiBookingTools(input: {
 
         // A repeated request must not book the same slot twice (a retry after an uncertain
         // outcome is the exception: it replays the original key below).
-        if (!confirmedEarlier("CREATE", details)) {
+        if (session.requirePreview || !confirmedEarlier("CREATE", details)) {
           const existing = await database.booking.findFirst({ where: { storeId, customerId: customer.customerId,
             bookingDate: parseTaiwanDateToDbDate(date), slotTime: time, bookingStatus: { in: ["PENDING", "CONFIRMED"] } },
             select: { id: true, people: true } });
@@ -210,6 +210,8 @@ export function storeAiBookingTools(input: {
         const { listCustomerBookingRescheduleSlots, rescheduleCustomerBooking } = await import("@/server/actions/customer-booking-reschedule");
         const allowedSlots = () => asCustomer(() => listCustomerBookingRescheduleSlots(booking.id, date)).catch(() => [] as string[]);
         const earlier = confirmedEarlier("RESCHEDULE", details);
+        if (session.requirePreview && confirm === true && (!earlier || !freelyUndoable(booking.bookingDate, booking.slotTime)))
+          return { text: JSON.stringify({ executed: false, error: "REVIEW_REQUIRED" }) };
 
         // Already moved by an earlier attempt of this same confirmation (e.g. it failed after committing).
         if (confirm === true && earlier && from.date === date && from.time === time) {

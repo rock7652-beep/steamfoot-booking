@@ -51,13 +51,53 @@ async function coachNames(storeId: string, ids: string[], database: typeof prism
   return new Map(rows.map((r) => [r.id, r.displayName]));
 }
 
+/** Caller authorizes the store and date. Only the AI prompt needs a class count cap. */
+export async function readOpenCourseDay(storeId: string, date: string, deps: CourseDeps = {}, limit?: number) {
+  const { database = prisma, course = coursePrisma, now = Date.now } = deps;
+  const [rule, sportsRules, shop] = await Promise.all([
+    course.courseBookingRule.findUnique({ where: { storeId }, select: { selfBookingEnabled: true, bookingLeadMinutes: true } }),
+    readSportsSessionRules(storeId),
+    database.shopConfig.findUnique({ where: { storeId }, select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true } }),
+  ]);
+  const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
+  const sessions = await course.courseSession.findMany({
+    where: courseMemberOpenSessionWhere(storeId, dayRange(date), assigned),
+    select: { nameSnapshot: true, startsAt: true, endsAt: true, capacity: true, coachId: true, teacherAttendance: true, releasedAt: true, room: { select: { name: true } },
+      _count: { select: { bookings: { where: { status: { not: "CANCELLED" } } } } } },
+    orderBy: { startsAt: "asc" }, ...(limit ? { take: limit } : {}),
+  });
+  const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
+  const selfBooking = rule?.selfBookingEnabled ?? true;
+  const leadMs = (rule?.bookingLeadMinutes ?? 0) * 60_000;
+  // Same booking window the course booking service enforces for members (course-booking.ts).
+  const at = new Date(now());
+  const window = resolveCustomerBookingWindow(shop, at);
+  const windowOpen = !window.opensAt || at >= window.opensAt;
+  const classes = sessions.map((s) => {
+    const seatsLeft = Math.max(0, s.capacity - s._count.bookings);
+    const inWindow = windowOpen && s.startsAt <= window.closesAt;
+    // Same stops the booking service rejects: the teacher is on leave or absent, or the slot was released.
+    const stopped = s.teacherAttendance === "LEAVE" || s.teacherAttendance === "NO_SHOW" || !!s.releasedAt;
+    return { name: s.nameSnapshot, time: hhmm(s.startsAt), endTime: hhmm(s.endsAt), coach: coaches.get(s.coachId) ?? null,
+      room: s.room.name, ...(stopped ? { stopped: true, selfBookable: false } : { seatsLeft,
+        selfBookable: selfBooking && inWindow && seatsLeft > 0 && s.startsAt.getTime() - leadMs > now(),
+        ...(selfBooking && !inWindow ? { notOpenYet: true } : {}) }) };
+  });
+  return {
+    date, weekday: weekday(date), classes,
+    selfBookingRule: !selfBooking ? "門市目前未開放會員自行預約，需由門市安排"
+      : (rule?.bookingLeadMinutes ? `會員可在開課前 ${rule.bookingLeadMinutes} 分鐘以前，於會員專區自行預約。` : "會員可於會員專區自行預約。")
+        + courseBookingWindowText(shop, at),
+    ...(classes.length ? {} : { note: "當日沒有開放會員預約的課程" }),
+  };
+}
+
 /**
  * Course store AI reads (P1, read-only). Every query is bound to the server-resolved storeId (and customerId for
  * the member's own data) and reuses the member portal's own visibility rules (course-member-reads), so the AI never
  * shows a class or booking the member could not see. Nothing is booked, cancelled or changed here.
  */
 export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, deps: CourseDeps = {}): AiDialogueTool[] {
-  const { database = prisma, course = coursePrisma, now = Date.now } = deps;
   if (!settings.capabilities.availability) return [];
   return [{
     name: "get_course_schedule",
@@ -71,42 +111,7 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
       const today = toLocalDateStr();
       if (typeof date !== "string" || !isAnalysisDate(date) || date < today || date > addTaiwanDuration(today, STORE_AI_COURSE_SCHEDULE_DAYS, "DAY"))
         return { text: JSON.stringify({ error: "DATE_OUT_OF_RANGE", allowed: `${today} 起 ${STORE_AI_COURSE_SCHEDULE_DAYS} 天內` }) };
-      const [rule, sportsRules, shop] = await Promise.all([
-        course.courseBookingRule.findUnique({ where: { storeId }, select: { selfBookingEnabled: true, bookingLeadMinutes: true } }),
-        readSportsSessionRules(storeId),
-        database.shopConfig.findUnique({ where: { storeId }, select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true } }),
-      ]);
-      const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
-      const sessions = await course.courseSession.findMany({
-        where: courseMemberOpenSessionWhere(storeId, dayRange(date), assigned),
-        select: { nameSnapshot: true, startsAt: true, endsAt: true, capacity: true, coachId: true, teacherAttendance: true, releasedAt: true, room: { select: { name: true } },
-          _count: { select: { bookings: { where: { status: { not: "CANCELLED" } } } } } },
-        orderBy: { startsAt: "asc" }, take: MAX_CLASSES,
-      });
-      const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
-      const selfBooking = rule?.selfBookingEnabled ?? true;
-      const leadMs = (rule?.bookingLeadMinutes ?? 0) * 60_000;
-      // Same booking window the course booking service enforces for members (course-booking.ts).
-      const at = new Date(now());
-      const window = resolveCustomerBookingWindow(shop, at);
-      const windowOpen = !window.opensAt || at >= window.opensAt;
-      const classes = sessions.map((s) => {
-        const seatsLeft = Math.max(0, s.capacity - s._count.bookings);
-        const inWindow = windowOpen && s.startsAt <= window.closesAt;
-        // Same stops the booking service rejects: the teacher is on leave or absent, or the slot was released.
-        const stopped = s.teacherAttendance === "LEAVE" || s.teacherAttendance === "NO_SHOW" || !!s.releasedAt;
-        return { name: s.nameSnapshot, time: hhmm(s.startsAt), endTime: hhmm(s.endsAt), coach: coaches.get(s.coachId) ?? null,
-          room: s.room.name, ...(stopped ? { stopped: true, selfBookable: false } : { seatsLeft,
-            selfBookable: selfBooking && inWindow && seatsLeft > 0 && s.startsAt.getTime() - leadMs > now(),
-            ...(selfBooking && !inWindow ? { notOpenYet: true } : {}) }) };
-      });
-      return { text: JSON.stringify({
-        date, weekday: weekday(date), classes,
-        selfBookingRule: !selfBooking ? "門市目前未開放會員自行預約，需由門市安排"
-          : (rule?.bookingLeadMinutes ? `會員可在開課前 ${rule.bookingLeadMinutes} 分鐘以前，於會員專區自行預約。` : "會員可於會員專區自行預約。")
-            + courseBookingWindowText(shop, at),
-        ...(classes.length ? {} : { note: "當日沒有開放會員預約的課程" }),
-      }) };
+      return { text: JSON.stringify(await readOpenCourseDay(storeId, date, deps, MAX_CLASSES)) };
     },
   }];
 }

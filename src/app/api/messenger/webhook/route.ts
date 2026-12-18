@@ -88,6 +88,25 @@ async function handleMessagingEvent(
   const messageId = event.postback?.mid || message?.mid;
   const senderId = event.sender?.id;
   if (!senderId) return;
+  // Never pass a member button to the model, ad capture, or the free-text flow.
+  if (!message?.is_echo && message?.text && /member-link(?:\/|%2f)messenger(?:\?|%3f)ticket/i.test(message.text)) return;
+  const button = message?.quick_reply?.payload;
+  if ([button, event.postback?.payload, message?.text].some(v => v?.trim().startsWith("SF4:"))) {
+    if (!message?.mid || message.is_echo || event.postback || !button?.startsWith("SF4:") ||
+        event.recipient?.id !== pageId || (store.connection && !store.connection.enabled)) return;
+    const key = pilotKey(process.env, store.id, pageId, senderId);
+    if (!key || !process.env.MESSENGER_MEMBER_PILOT_USER_ID) return;
+    const pilot = await import("@/server/services/store-ai-messenger");
+    if (await pilot.pilotHeld(key)) return;
+    const mid = message.mid;
+    const { withMessengerTest } = await import("@/server/services/messenger-private-test");
+    return withMessengerTest(store.id, async () => {
+      const turn = await pilot.prepareStoreAiMessengerTurn({ storeId: store.id, storeSlug: store.slug,
+        pageId, senderId, pilotHoldKey: key, messageId: mid, text: "會員確認", memberButton: button,
+        occurredAt: new Date(event.timestamp ?? NaN) });
+      if (turn && !turn.held) await turn.answer();
+    });
+  }
   if (!message?.is_echo && (!store.connection || store.connection.enabled)) {
     await captureMessengerInquiry(event, store.id, pageId);
   }
@@ -124,6 +143,18 @@ async function handleMessagingEvent(
   const key = event.recipient?.id === pageId ? pilotKey(process.env, store.id, pageId, senderId) : null;
   const pilot = key ? await import("@/server/services/store-ai-messenger") : null;
   if (key && pilot && await pilot.pilotHeld(key)) return;
+  // No postbacks or arbitrary quick replies can start a private test.
+  const test = message?.text?.trim().match(/^測試[\s：:]+([\s\S]+)$/u);
+  if (key && pilot && test?.[1].trim() && !event.postback && !message?.quick_reply &&
+      process.env.MESSENGER_TEST_SETTINGS_REVISION && process.env.MESSENGER_MEMBER_PILOT_USER_ID) {
+    const { withMessengerTest } = await import("@/server/services/messenger-private-test");
+    return withMessengerTest(store.id, async () => {
+      const turn = await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key,
+        storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text: test[1].trim(),
+        occurredAt: new Date(event.timestamp ?? NaN) });
+      if (turn && !turn.held) await turn.answer();
+    });
+  }
   const ai = key && pilot
     ? await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key,
       storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text,

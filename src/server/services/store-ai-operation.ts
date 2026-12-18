@@ -28,6 +28,8 @@ export type StoreAiPendingOperation = StoreAiOperationDetails & { kind: string; 
  * confirmation of each.
  */
 export type StoreAiSession = {
+  /** Shared HTTP operations must match the reviewed details, including freely reversible work. */
+  requirePreview?: boolean;
   turn: number;
   /** A change to an existing booking decided by the store's rules (cancel, no-show, notify the manager). */
   pending?: StoreAiPendingOperation;
