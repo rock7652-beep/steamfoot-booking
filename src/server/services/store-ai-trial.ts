@@ -2,6 +2,8 @@ import "server-only";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { todayRange } from "@/lib/date-utils";
+import { countReplyScope, storeTurnContext } from "./store-ai-turn-context";
+import { isSteamfootCareTurn } from "./store-ai-care-consent";
 import { completedStoreWork } from "./store-ai-tool-facts";
 import { selectBrandAiAnswer, type AiDialogueTool, type BrandAiEnv } from "./brand-ai-provider";
 import { emptyBrandProfile } from "./brand-ai-dialogue";
@@ -64,7 +66,7 @@ import { buildStoreAiKnowledge } from "./store-ai-knowledge";
 import { storeAiTools } from "./store-ai-tools";
 import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
-import { splitStoreKnowledge } from "./store-ai-knowledge-tool";
+import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
@@ -122,6 +124,40 @@ async function todayUsage(storeId: string, database: typeof prisma) {
  * writes customers, bookings, wallets, makeup credits or transactions, and never
  * sends LINE messages: the only write is this store's own usage row.
  */
+/**
+ * The store's AI cost today as the limit enforces it (all channels): finished turns at their billed tokens, finished
+ * turns with unknown usage at the worst case, and turns still in flight reserved at the worst case. Call it inside a
+ * transaction holding the store-wide cost lock (`store-ai-cost:<storeId>`), then claim the turn in the same transaction.
+ */
+export async function storeAiDailySpentMicros(tx: Pick<typeof prisma, "$queryRaw">, storeId: string, env: BrandAiEnv, today = todayRange()): Promise<number> {
+  // Finished costs and in-flight reservations come from one statement (one snapshot): a turn finishing between two
+  // separate reads would otherwise be counted in neither (Codex P2).
+  const cutoff = new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS));
+  // A finished turn that called the model but whose total usage is unknown (a later request failed, so the shared
+  // core reports null rather than a partial count) is charged at the worst case, never as free (Codex P2).
+  // Cached reads and cache writes (diagnostics.cache) are priced as billed: a cache write costs more than ordinary input.
+  const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null;
+    turns: bigint | number; unknown: bigint | number; cached: bigint | number | null; write30m: bigint | number | null; write12h: bigint | number | null }[]>`
+    SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns,
+      SUM((diagnostics->'cache'->>'cached')::bigint) AS cached, SUM((diagnostics->'cache'->>'write30m')::bigint) AS write30m,
+      SUM((diagnostics->'cache'->>'write12h')::bigint) AS write12h,
+      COUNT(*) FILTER (WHERE outcome <> 'PENDING' AND attempts > 0 AND ("inputTokens" IS NULL OR "outputTokens" IS NULL)) AS unknown
+    FROM public."StoreAiTrialLog"
+    WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
+      AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
+    GROUP BY model, outcome = 'PENDING'`;
+  // In-flight turns have no model recorded yet: reserved at the current model's worst case. A finished turn with
+  // unknown usage is charged at the worst case of the model it actually used (Codex P2: a same-day switch to a
+  // cheaper model must not lower costs already incurred).
+  const worstTurn = worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS;
+  const finished = usage.filter((row) => !row.pending)
+    .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0),
+      { cached: Number(row.cached ?? 0), write30m: Number(row.write30m ?? 0), write12h: Number(row.write12h ?? 0) })) || 0)
+      + Number(row.unknown ?? 0) * ((row.model && worstCaseTurnMicros(row.model, env)) || worstTurn), 0);
+  const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
+  return finished + inFlight * worstTurn;
+}
+
 export async function runStoreAiTrial(input: {
   storeId: string; actorUserId: string; message: string; recent: TrialTurn[];
   /** The store's AI module (read by the caller's gate): decides which knowledge and tools exist. */
@@ -129,14 +165,15 @@ export async function runStoreAiTrial(input: {
   env?: BrandAiEnv; transport?: typeof fetch; database?: typeof prisma;
   /** A channel-verified customer (never set by the trial UI); enables the customer tools. */
   customer?: { customer: StoreAiCustomer; session: StoreAiSession; storeSlug: string; notify?: typeof notifyStoreManagerOnLine };
-  /** TRIAL (store settings page) or LINE (the store's official account). */
-  channel?: "TRIAL" | "LINE";
+  /** MSGR is Messenger; requires the store_ai_usage_channels CHECK migration. */
+  channel?: "TRIAL" | "LINE" | "MSGR";
   /** LINE event id: the usage row is the per-event claim, so a redelivery is processed once. */
   webhookEventId?: string;
   dailyLimit?: number;
   /** Description of the conversation partner when no verified customer is given. */
   unverifiedNote?: string;
   /** Channel tools for any customer of this channel (e.g. handing over to a person on LINE). */
+  activityStaffContext?: boolean;
   channelTools?: AiDialogueTool[];
   /** Re-checked right before each write tool runs (AI Core beforeOperation); false = a person owns the conversation now. */
   beforeOperation?: () => Promise<boolean>;
@@ -159,6 +196,8 @@ export async function runStoreAiTrial(input: {
    */
   prepare?: () => Promise<{ contextSources: { id: string; title: string; text: string }[]; inputTokens: number | null; outputTokens: number | null;
     diagnostics?: Record<string, string | number | boolean>;
+    priorUsage?: { inputTokens: number | null; outputTokens: number | null };
+    modelRequests?: number;
     /** Replaces this turn's customer message once it is known (e.g. which kind of image was sent). */
     message?: string }>;
 }): Promise<StoreAiTrialResult & { logId: string }> {
@@ -187,32 +226,7 @@ export async function runStoreAiTrial(input: {
     // below the limit (Codex P1). A turn that crashed stops being reserved after two minutes.
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
     const policy = aiOperatingPolicy(env);
-    // Finished costs and in-flight reservations come from one statement (one snapshot): a turn finishing between two
-    // separate reads would otherwise be counted in neither (Codex P2).
-    const cutoff = new Date(Math.max(today.start.getTime(), Date.now() - IN_FLIGHT_RESERVE_MS));
-    // A finished turn that called the model but whose total usage is unknown (a later request failed, so the shared
-    // core reports null rather than a partial count) is charged at the worst case, never as free (Codex P2).
-    // Cached reads and cache writes (diagnostics.cache) are priced as billed: a cache write costs more than ordinary input.
-    const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null;
-      turns: bigint | number; unknown: bigint | number; cached: bigint | number | null; write30m: bigint | number | null; write12h: bigint | number | null }[]>`
-      SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns,
-        SUM((diagnostics->'cache'->>'cached')::bigint) AS cached, SUM((diagnostics->'cache'->>'write30m')::bigint) AS write30m,
-        SUM((diagnostics->'cache'->>'write12h')::bigint) AS write12h,
-        COUNT(*) FILTER (WHERE outcome <> 'PENDING' AND attempts > 0 AND ("inputTokens" IS NULL OR "outputTokens" IS NULL)) AS unknown
-      FROM public."StoreAiTrialLog"
-      WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
-        AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
-      GROUP BY model, outcome = 'PENDING'`;
-    // In-flight turns have no model recorded yet: reserved at the current model's worst case. A finished turn with
-    // unknown usage is charged at the worst case of the model it actually used (Codex P2: a same-day switch to a
-    // cheaper model must not lower costs already incurred).
-    const worstTurn = worstCaseTurnMicros(env.BRAND_AI_MODEL || DEFAULT_AI_MODEL, env) ?? FALLBACK_TURN_RESERVE_MICROS;
-    const finished = usage.filter((row) => !row.pending)
-      .reduce((sum, row) => sum + ((row.model && estimateBrandAiMicros(row.model, Number(row.input ?? 0), Number(row.output ?? 0),
-        { cached: Number(row.cached ?? 0), write30m: Number(row.write30m ?? 0), write12h: Number(row.write12h ?? 0) })) || 0)
-        + Number(row.unknown ?? 0) * ((row.model && worstCaseTurnMicros(row.model, env)) || worstTurn), 0);
-    const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
-    const spent = finished + inFlight * worstTurn;
+    const spent = await storeAiDailySpentMicros(tx, storeId, env, today);
     if (spent >= policy.storeDailyCostMicros) {
       console.warn(JSON.stringify({ event: "store_ai_daily_cost_limit", storeId, spentMicros: Math.round(spent), limitMicros: policy.storeDailyCostMicros }));
       throw new StoreAiTrialError(channel === "TRIAL" ? "今日 AI 費用已達安全上限，明天再試" : "DAILY_COST_LIMIT");
@@ -252,7 +266,14 @@ export async function runStoreAiTrial(input: {
   const settings = storeAiModuleSettings((await readAiButlerSettings(storeId, database)).settings, aiModule);
   const built = await buildStoreAiKnowledge(storeId, settings, database, aiModule);
   // Long sources beyond the resident budget are read on demand (AI Core Framework §4).
-  const onDemand = splitStoreKnowledge(built.sources);
+  // Fixed-menu receipts and recent notices share the existing resident knowledge allowance. Keep the current
+  // quote/dialogue intact; move background material behind the same scoped read-only tool when both are large.
+  const turnContext = [...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])];
+  const fixedReply = turnContext.find((s) => s.id === "store-delivered-replies");
+  const deferredBackground = fixedReply ? turnContext.filter((s) => s.id === "customer-care-notices") : [];
+  const backgroundIds = new Set(deferredBackground.map((s) => s.id));
+  const onDemand = splitStoreKnowledge([...built.sources, ...deferredBackground.map((s) => ({ ...s, url: "" }))],
+    Math.max(0, RESIDENT_LONG_KNOWLEDGE_BYTES - (fixedReply ? turnContext.reduce((n, s) => n + Buffer.byteLength(s.text, "utf8"), 0) : 0)));
   const knowledge = { ...built, sources: onDemand.sources };
   const verified = input.customer;
   if (verified) verified.session.turn += 1;
@@ -293,7 +314,7 @@ export async function runStoreAiTrial(input: {
   });
   const choosingSlot = verified && aiModule === "steamfoot" && activeStoreAiRescheduleChoice(verified.session);
   // The current time and everything about this customer are turn-specific: sent after the store's stable knowledge.
-  const sources = [...knowledge.sources.map((s) => (s.id === "now" ? { ...s, turnSpecific: true as const } : s)),
+  const sources = [...knowledge.sources.map((s) => ((s.id === "now" || backgroundIds.has(s.id) || (s.id === "knowledge-index" && deferredBackground.length)) ? { ...s, turnSpecific: true as const } : s)),
     { id: "customer", title: "對話對象", url: "", turnSpecific: true as const,
     text: verified ? (verified.customer.userId ? `已驗證的本店會員：${verified.customer.name}。` : `${STORE_AI_NOTIFICATION_ONLY_MEMBER}${verified.customer.name}。`) + (habits ? `\n${habits}` : "")
       : input.unverifiedNote ?? "未驗證身分（門市試聊）：不提供本人預約、權益查詢或店務變更。" },
@@ -301,13 +322,29 @@ export async function runStoreAiTrial(input: {
     ...(memories?.length || declinedKeys.length ? [{ ...storeAiMemorySource(memories ?? [], declinedKeys), url: "", turnSpecific: true as const }] : []),
     ...(choosingSlot ? [{ id: "pending-reschedule-choice", title: "改期待選時段", url: "", turnSpecific: true as const,
       text: "上一個改期時段不可用。顧客若還沒指定替代日期與 24 小時制時間（YYYY-MM-DD HH:mm），先請他選定，不自行挑選、改期或轉達門市。若已預覽了顧客親自選定的時段，可以按原有確認流程處理。" }] : []),
-    ...[...(input.contextSources ?? []), ...(prepared?.contextSources ?? [])].map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
-  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, tools, channel);
+    ...turnContext.filter((s) => !backgroundIds.has(s.id)).map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
+  const steamfoot = aiModule === "steamfoot";
+  const careTurn = steamfoot && channel === "LINE" && isSteamfootCareTurn(message, previousReply);
+  const question = prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message;
+  const pendingOperation = verified?.session.pendingBooking || verified?.session.pending;
+  const scope = channel === "TRIAL" || careTurn || pendingOperation || recent.at(-1)?.speaker === "user" ? "normal"
+    : countReplyScope(question, previousReply, turnContext, Boolean(choosingSlot));
+  const allowed = scope === "normal" ? tools : scope === "interest" ? tools.filter(t => t.name === "relay_customer_request") : [];
+  const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, allowed, channel, steamfoot, careTurn, scope);
+  if (channel !== "TRIAL") domain.turnContext = pendingOperation ? "有待確認操作，先核對顧客意圖、最新紀錄與確認條件。"
+    : scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
+    : scope === "interest" ? (allowed.length ? "補充你詢問的活動人數，依工具結果回覆，意願不等於報名。"
+      : "只能確認收到人數。門市未收到紀錄，不得聲稱或承諾記錄、轉達或報名。")
+    : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
+  if (channel === "LINE" && input.activityStaffContext && !pendingOperation && !careTurn && !choosingSlot && scope === "normal") {
+    domain.instructions += "\n本輪活動接待優先規則：你看不到門市邀約，舊活動需求不是本輪前文。顧客只表達想參加而未指明活動，或緊接著留下姓名、追問到底是哪個日期、僅以日期回覆參加及道謝，都是在回門市。即使是疑問句，必須 action=wait，answer 留空，不呼叫工具，不追問。顧客指名活動明確要求登記、另有獨立問題或安全疑慮才正常服務。";
+  }
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
+  if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
   input.onAnswering?.();
   const answer = await selectBrandAiAnswer(
-    prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
+    question, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
   );
   const latencyMs = Date.now() - started;
@@ -327,7 +364,7 @@ export async function runStoreAiTrial(input: {
   await database.storeAiTrialLog.update({
     where: { id: logId },
     data: {
-      outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
+      outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
       diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
         ...(input.imageLimit ? { image: true } : {}), ...(prepared?.diagnostics ?? {}),
@@ -338,6 +375,7 @@ export async function runStoreAiTrial(input: {
         ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}),
         ...(diag.reasoning ? { reasoning: diag.reasoning } : {}), ...(diag.operationHeld ? { operationHeld: true } : {}),
         ...(cache ? { cache } : {}),
+        ...(diag.storeCacheProbe ? { cacheProbe: diag.storeCacheProbe } : {}),
         // M5 K5: the knowledge gap the model reported on its delivered answer (a short topic, never message text).
         // The verified customer's name never reaches it (Codex #1706): such a topic is dropped.
         ...(answer.outcome === "ANSWER" && captured.gap && storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name])
@@ -364,7 +402,7 @@ export async function runStoreAiTrial(input: {
     // Any committed write this turn (not only what the daily report counts), so its result is never held back.
     ...(captured.wrote || Object.keys(completed).length ? { workDone: true } : {}),
     usage: {
-      model, attempts: (diag?.attempts ?? 0) + (prepared ? 1 : 0), inputTokens, outputTokens, latencyMs,
+      model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
       estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0, cache),
     },
     // Only the store's trial page shows today's usage; a LINE answer is never dropped for it.

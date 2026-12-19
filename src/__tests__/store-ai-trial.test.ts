@@ -71,6 +71,11 @@ it("says a person or the store was told only when a tool actually did it this tu
   // A recorded customer need backs "已轉給門市" even when the LINE push failed (recording and pushing are judged separately).
   const recorded = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: true, managerNotified: false }) };
   expect(parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: ["tool-customer-request"] }), [...sources, recorded], "")).not.toBeNull();
+  const claim = answer("收到，已為您記錄 2 位參加足部保養體驗活動的意願；這不代表報名成功。");
+  expect(() => parseStoreDialogue(claim, sources, "")).toThrow("OPERATION_CLAIM");
+  expect(() => parseStoreDialogue(claim, [...sources, { ...recorded, text: '{"managerNotified":true}' }], "")).toThrow("OPERATION_CLAIM");
+  expect(parseStoreDialogue(claim, [...sources, recorded], "")).not.toBeNull();
+  expect(parseStoreDialogue(answer("收到，您想參加的共 2 位，尚未報名。"), sources, "")).not.toBeNull();
   const failed = { id: "tool-customer-request", title: "需求", url: "", text: JSON.stringify({ requestRecorded: false, error: "FAILED" }) };
   expect(() => parseStoreDialogue(answer("已幫您把參加意願轉給門市。", { sourceIds: [] }), [...sources, failed], "")).toThrow("OPERATION_CLAIM");
   // Seen with the real model: 「已轉請竹北店確認」 / 「已請門市確認」 without any tool call is a false claim.
@@ -167,6 +172,8 @@ it("answers from this store's knowledge with recent context and records usage on
   expect(result.today).toEqual({ turns: 1, limit: 50, estimatedMicros: 375 });
   expect(logs[0]).toMatchObject({ storeId: "s1", actorUserId: "u1", outcome: "ANSWER", attempts: 1, inputTokens: 3000 });
   expect(JSON.stringify(logs[0])).not.toContain("體驗多少"); // no conversation text stored
+  expect(logs[0]).toMatchObject({ diagnostics: { cacheProbe: { ttl: "30m" } } });
+  expect(JSON.stringify(body)).not.toContain("cacheProbe");
 });
 
 it("marks store work as simulated and applies the store's permissions", async () => {
@@ -533,11 +540,33 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
       .toThrow();
   });
 
+  it.each(["LINE", "MSGR", "TRIAL"] as const)("shares flexible arrival limits across modules on %s", async channel => {
+    const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+    for (const store of ["蒸足", "美業", "運動", "音樂"]) {
+      const rules = storeDialogueInstructions(defaultAiButlerSettings(), store, channel, store === "蒸足");
+      expect(rules).toContain("提早到不等於改期");
+      expect(rules).toContain("無位提供查證的替代時段");
+      expect(rules).toContain("例外或超權轉達店長");
+      expect(rules).toContain("不承諾接待");
+      expect(rules).toContain("尊重店長同意，核對紀錄勿重送");
+      expect(rules).toContain("未改成保留原約");
+    }
+  });
+
   it("the LINE instructions state the three states once; the trial channel is unchanged", async () => {
     const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
     const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
     expect(line).toContain("三種狀態不同");
-    expect(line).toContain("你看不到這些人工訊息，不要否定");
+    expect(line).toContain("未見原文也不要否定");
+    for (const rules of [line, storeDialogueInstructions(defaultAiButlerSettings(), "音樂教室", "MSGR")]) {
+      expect(rules).toContain("依引用原文及前後文判斷短答");
+      expect(rules).toContain("意向不等於授權");
+      expect(rules).toContain("recentConversation 的 assistant 是你");
+      expect(rules).toContain("接續你剛問的人數等資料就是待辦，必須 answer，不能 wait");
+      expect(rules).toContain("孤立人數（含引用缺失）");
+      expect(rules).toContain("不查工具，action 用 wait");
+      expect(rules).toContain("僅轉達改期時說原約不變");
+    }
     expect(line).toContain("個別處理只適用這位顧客，不是全店規則");
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("三種狀態不同");
   });
@@ -615,8 +644,11 @@ describe("waiting is a decision, not a failure (HC1 real-model case, 2026-12-04)
     const line = storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "LINE");
     expect(line).toContain("action 用 wait");
     // Pure acknowledgements wait too (bench6: 12/12 vs 3/12); anything with a need is still served.
-    expect(line).toContain("只是確認、道謝");
-    expect(line).toContain("含問題、需求、身體不適或安全疑慮時照常處理");
+    expect(line).toContain("只是確認或道謝");
+    expect(line).toContain("明確問題、需求、身體不適或安全疑慮照常處理");
+    expect(line).toContain("本輪合看");
+    // 12/11 暖沐：回應門市在 LINE 官方帳號後台傳的訊息（AI 看不到）也算在回門市：等待。
+    expect(line).toContain("像在回門市（含你看不到的門市訊息）");
     // The handover rule lives in the handover tool and the claim validators, not repeated here (subtraction).
     expect(line).not.toContain("不必轉接真人");
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("wait");
@@ -675,11 +707,13 @@ it("AI Core phase B: the LINE answer schema has no simulated action; an answer w
   const { storeDialogueDomain } = await import("@/server/services/store-ai-dialogue");
   const settings = defaultAiButlerSettings();
   const k = { version: "v", sources, storeName: "暖暖蒸足" };
-  const schemaOf = (channel: "LINE" | "TRIAL") =>
+  const schemaOf = (channel: "LINE" | "TRIAL" | "MSGR") =>
     (storeDialogueDomain(k, settings, "暖暖蒸足", [], channel).domain.format(sources) as { schema: { properties: object; required: string[] } }).schema;
   expect(Object.keys(schemaOf("LINE").properties)).not.toContain("simulatedAction");
   expect(schemaOf("LINE").required).not.toContain("simulatedAction");
   expect(schemaOf("TRIAL").required).toContain("simulatedAction");
+  expect(Object.keys(schemaOf("MSGR").properties)).not.toContain("simulatedAction");
+  expect(schemaOf("MSGR").required).not.toContain("simulatedAction");
   const parsed = parseStoreDialogue({ action: "answer", answer: "首次體驗 NT$499。", sourceIds: ["plans"] }, sources, "");
   expect(parsed).toMatchObject({ simulatedAction: "none" });
 });
@@ -692,4 +726,39 @@ it("AI Core phase B: brand-only rules live in the brand AI, not the shared core"
   expect(BRAND_AI_DIALOGUE_INSTRUCTIONS).toContain("官網申請後的服務流程不等於本對話已轉接或安排聯繫");
   expect(store).not.toContain("官網申請");
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("資料不足時誠實說明");
+});
+
+
+it("Messenger uses the same customer-channel schema and bounded common instructions", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE");
+  const messenger = storeDialogueInstructions(settings, "暖暖蒸足", "MSGR");
+  expect(messenger).toContain("官方 Messenger 正式服務");
+  expect(messenger).not.toContain("官方 LINE 正式服務");
+  expect(Math.abs(Buffer.byteLength(messenger) - Buffer.byteLength(line))).toBeLessThanOrEqual(64);
+});
+
+it("limits steamfoot LINE care guidance to the correct module and asks before handoff", async () => {
+  const { storeDialogueInstructions } = await import("@/server/services/store-ai-dialogue");
+  const settings = defaultAiButlerSettings();
+  const line = storeDialogueInstructions(settings, "暖暖蒸足", "LINE", true, true);
+  expect(line).toContain("蒸足 AI 數位管家");
+  expect(storeDialogueInstructions(settings, "暖暖蒸足", "LINE", true)).not.toContain("您同意讓我轉請店長一對一回覆嗎？");
+  expect(line).toContain("您同意讓我轉請店長一對一回覆嗎？");
+  expect(line).toContain("不要等顧客先開口找店長");
+  expect(line).toContain("勿以店長本人自稱");
+  expect(storeDialogueInstructions(settings, "其他門市", "LINE")).not.toContain("蒸足 AI 數位管家");
+});
+
+it("LINE schema stays stable across source permutations without widening access", async () => {
+  const { storeDialogueDomain } = await import("@/server/services/store-ai-dialogue");
+  const { domain } = storeDialogueDomain({ version: "v", sources }, defaultAiButlerSettings(), "測試店", [], "LINE");
+  const [a,b] = sources;
+  const c = { ...a, id: "hours" };
+  const cases = [[a,b,c],[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a],[a,b,c,c]];
+  const formats = cases.map(list => JSON.stringify(domain.format(list)));
+  expect(new Set(formats).size).toBe(1);
+  expect(domain.format([a])).toMatchObject({ schema: { properties: { sourceIds: { items: { enum: ["plans"] } } } } });
+  expect(sources.map(s => s.id)).toEqual(["plans","store"]);
 });

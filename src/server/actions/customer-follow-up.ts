@@ -9,7 +9,7 @@ import { requireWritablePermission } from "@/lib/permissions";
 import { requireStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import type { ActionResult } from "@/types";
-import { CARE_REASONS } from "@/lib/customer-care-lifecycle";
+import { CARE_REASONS, followUpReasons } from "@/lib/customer-care-lifecycle";
 import { dayRange, toLocalDateStr } from "@/lib/date-utils";
 import { resolveWriteStoreId } from "@/lib/store";
 import { getManagerCustomerWhere } from "@/lib/manager-visibility";
@@ -18,6 +18,8 @@ const createCustomerFollowUpSchema = z.object({
   customerId: z.string().min(1, "缺少顧客"),
   result: z.enum(["CONTACTED", "NO_ANSWER", "BOOKED", "OTHER"]),
   careReason: z.enum(CARE_REASONS).optional(),
+  /** Other reasons shown on the same combined row; recorded with the same result and next date. */
+  alsoCareReasons: z.array(z.enum(CARE_REASONS)).max(CARE_REASONS.length).optional(),
   careYear: z.number().int().optional(),
   nextFollowUpDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable(),
   note: z
@@ -65,19 +67,22 @@ export async function createCustomerFollowUpAction(
       || toLocalDateStr(dayRange(data.nextFollowUpDate).start) !== data.nextFollowUpDate))
       throw new AppError("VALIDATION", "下次追蹤日期須為今天之後的有效日期");
 
-    const followUp = await prisma.customerFollowUp.create({
-      data: {
-        customerId: customer.id,
-        storeId: customer.storeId,
-        createdByUserId: user.id,
-        result: data.result,
-        note: data.note,
-        careReason: data.careReason ?? null,
-        careYear: data.careReason === "birthday" ? year : null,
-        nextFollowUpDate: data.careReason === "birthday" || !data.nextFollowUpDate ? null : new Date(`${data.nextFollowUpDate}T00:00:00.000Z`),
-      },
-      select: { id: true },
+    const record = (careReason: string | null) => ({
+      customerId: customer.id,
+      storeId: customer.storeId,
+      createdByUserId: user.id,
+      result: data.result,
+      note: data.note,
+      careReason,
+      careYear: careReason === "birthday" ? year : null,
+      nextFollowUpDate: careReason === "birthday" || !data.nextFollowUpDate ? null : new Date(`${data.nextFollowUpDate}T00:00:00.000Z`),
     });
+    const [primary, ...others] = data.careReason ? followUpReasons(data.careReason, data.alsoCareReasons) : [null];
+    // One batch: the shown reasons are recorded together or not at all.
+    const [followUp] = await prisma.$transaction([
+      prisma.customerFollowUp.create({ data: record(primary), select: { id: true } }),
+      ...(others.length ? [prisma.customerFollowUp.createMany({ data: others.map(record) })] : []),
+    ]) as [{ id: string }, ...unknown[]];
 
     revalidatePath("/dashboard/growth");
     revalidatePath("/dashboard/customers");

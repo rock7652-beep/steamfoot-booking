@@ -9,8 +9,10 @@
 // The verdict is read from the store's records (never from the reply wording); the conversation goes
 // to a JSONL report that the workflow seals to the reviewer's key, as the release evaluation does.
 import { appendFileSync, existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { supplement4984 } from "../../../scripts/qa/brand-ai-quality/coverage-4984";
 import { describe, expect } from "vitest";
-import { BRAND_AI_PRICES, CACHE_WRITE_RATE } from "@/server/services/brand-ai-pricing";
+import { reserveRealModelRequest, unusedReservation } from "../../../scripts/qa/brand-ai-quality/evaluation-cost";
+export { reserveRealModelRequest };
 
 const env = process.env;
 export const realModelRequested = env.STORE_AI_REALMODEL_TESTS === "1" && !!env.OPENAI_API_KEY;
@@ -27,16 +29,6 @@ function readBudget(): typeof emptyBudget {
 function writeBudget(budget: typeof emptyBudget) {
   writeFileSync(`${budgetPath}.tmp`, JSON.stringify(budget), { mode: 0o600 });
   renameSync(`${budgetPath}.tmp`, budgetPath);
-}
-
-/** Bound input tokens by the full UTF-8 body and price them at the highest cache-write rate. */
-export function reserveRealModelRequest(body: unknown, model: string) {
-  if (typeof body !== "string") throw Error("REALMODEL_REQUEST_INVALID");
-  const payload = JSON.parse(body);
-  const price = BRAND_AI_PRICES[model];
-  if (!price || payload?.model !== model || !Number.isSafeInteger(payload.max_output_tokens) || payload.max_output_tokens <= 0)
-    throw Error("REALMODEL_REQUEST_INVALID");
-  return Math.ceil(Buffer.byteLength(body) * price.input * CACHE_WRITE_RATE.ttl12h + payload.max_output_tokens * price.output);
 }
 
 /** The workflow runs files sequentially. The ledger spans Vitest's isolated file workers. */
@@ -60,7 +52,14 @@ export const realModelTransport: typeof fetch = async (input, init) => {
   budget.calls++;
   budget.reservedMicros += reserved;
   writeBudget(budget);
-  return fetch(input, init);
+  const response = await fetch(input, init);
+  const unused = await unusedReservation(response, MODEL, reserved);
+  if (unused) {
+    const current = readBudget();
+    current.reservedMicros -= unused;
+    writeBudget(current);
+  }
+  return response;
 };
 
 export const realModelEnv = () => ({ BRAND_AI_ENABLED: "1", OPENAI_API_KEY: env.OPENAI_API_KEY!, BRAND_AI_MODEL: MODEL,
@@ -71,6 +70,7 @@ export const realModelRuns = Math.min(Math.max(Number(env.STORE_AI_REALMODEL_RUN
 
 /** A module's real-model cases: only defined when this run opted in and the module's PG gate is on. */
 export function describeRealModel(title: string, pgEnabled: boolean, body: () => void) {
+  if (pgEnabled && realModelRequested && supplement4984() && title.startsWith("steamfoot ")) return;
   if (pgEnabled && realModelRequested) describe(`real model: ${title}`, body);
 }
 
@@ -87,10 +87,17 @@ export async function realConversation<R extends Record<string, unknown>>(input:
   inspect: () => Promise<R>;
 }): Promise<R & { outcomes: string[] }> {
   const before = readBudget();
+  if (before.costCapBlocks || before.callCapBlocks) throw Error("REALMODEL_NOT_EVALUATED_BUDGET");
   const recent: RealTurn[] = [];
   const outcomes: string[] = [];
   for (const message of input.messages) {
     const r = await input.say(message, [...recent]);
+    const ledger = readBudget();
+    if (ledger.costCapBlocks || ledger.callCapBlocks) {
+      outcomes.push("NOT_EVALUATED_BUDGET");
+      recent.push({ speaker: "user", text: message });
+      break;
+    }
     outcomes.push(r.outcome);
     recent.push({ speaker: "user", text: message }, { speaker: "assistant", text: r.text });
   }
@@ -104,7 +111,7 @@ export async function realConversation<R extends Record<string, unknown>>(input:
   };
   if (env.STORE_AI_REALMODEL_REPORT)
     appendFileSync(env.STORE_AI_REALMODEL_REPORT, `${JSON.stringify({ module: input.module, name: input.name, model: MODEL, outcomes, turns: recent, records, budget })}\n`, { mode: 0o600 });
-  expect(budget).toMatchObject({ callCapBlocks: 0, costCapBlocks: 0 });
+  if (budget.callCapBlocks || budget.costCapBlocks) throw Error("REALMODEL_NOT_EVALUATED_BUDGET");
   expect(outcomes).not.toContain("ERROR");
   return { ...records, outcomes };
 }

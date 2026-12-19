@@ -3,6 +3,7 @@
 // bookings and plans; the model is scripted.
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-beauty.pg.test.ts
 import { FEATURES } from "@/lib/feature-flags";
+import { describeRealModel, realConversation, realModelEnv, realModelTransport } from "./helpers/store-ai-real-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiRequestData } from "./helpers/ai-request";
 
@@ -58,7 +59,7 @@ const notify = vi.fn(async () => ({ status: "sent" as const, sentCount: 1, faile
 const loading = vi.fn(async () => ({ started: true as const }));
 let event = 0;
 const send = (lineUserId: string, text: string, transport: typeof fetch) =>
-  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId: `beauty-evt-${++event}`, sourceType: "user", env, transport,
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId: `beauty-evt-${++event}`, sourceType: "user", env: transport === realModelTransport ? realModelEnv() : env, transport,
     reply: reply as never, notify: notify as never, loading: loading as never });
 
 const sized = (output: unknown[]) => async (_url: RequestInfo | URL, init?: RequestInit) => Response.json({ status: "completed",
@@ -469,7 +470,9 @@ it.skipIf(!enabled)("P4-2: several usable plans are offered to the member, and a
 // ---------------------------------------------------------------- P4-3: AI 數位店長日報 from 美業 data
 it.skipIf(!enabled)("P4-3: the 美業 report reads net revenue, services, today's appointments and expiring plans from 美業 data, this store only", async () => {
   await seed();
+  // The report sent at 22:00 the evening before: `yesterday` is the reported day, `today` the next day (the report's fields).
   const today = toLocalDateStr(), yesterday = D(-1);
+  const reportAt = (await import("@/lib/date-utils")).parseTaipeiDateTime(yesterday, "22:00")!;
   // Yesterday: one completed service, one cancelled; a sale and its partial refund, plus another store's sale.
   const done = await appointment(STORE, { customerId: "mem-a", person: "王小晴", date: yesterday, time: "11:00", status: "COMPLETED", cardId: "card-a" });
   await appointment(STORE, { customerId: "mem-b", person: "另一位顧客", date: yesterday, time: "13:00", status: "CANCELLED" });
@@ -495,7 +498,7 @@ it.skipIf(!enabled)("P4-3: the 美業 report reads net revenue, services, today'
   await card("used", ["mem-x-b"], { remaining: 0 });
   await card("later", ["mem-x-c"], { expiresAt: at(D(20), "23:59") });
   const { buildStoreManagerReport, formatStoreManagerReport, storeManagerReportEnabled } = await import("@/server/services/store-manager-report");
-  const report = await buildStoreManagerReport(STORE, new Date());
+  const report = await buildStoreManagerReport(STORE, reportAt);
   expect(report).toMatchObject({ module: "beauty", yesterday: { revenue: 2000, visits: 1 }, today: { bookings: 3, people: 2 }, expiringPlans: { count: 2, days: 14 } });
   const lines = formatStoreManagerReport(report, { revenue: true, bookings: true, plans: true, ai: true, payments: true });
   expect(lines).toEqual(expect.arrayContaining(["營收 NT$2,000｜服務 1 人次", "預約 3 筆（2 人）", "・2 位會員方案 14 天內到期"]));
@@ -818,3 +821,52 @@ it.skipIf(!enabled)("M3 beauty: open requests follow the beauty records (party, 
   expect(sent).toContain(`系統處理紀錄：已完成——已安排 ${md} 14:00「深層保濕臉部」（2 位）`);
   expect(sent).toContain(`系統處理紀錄：已完成——已取消 ${cmd} 10:00「深層保濕臉部」 的預約（1 位）`);
 });
+
+it.skipIf(!enabled)("E7 care context (beauty): plan notices reach the model for the verified member; a stopped plan reminder keeps only its label", async () => {
+  await seed();
+  const { beautyPlanPreferenceId } = await import("@/lib/beauty/reminders");
+  const kind = (k: string) => `beauty-care-kind:${encodeURIComponent(STORE)}:${k}`;
+  await prisma.messageTemplate.create({ data: { id: kind("LOW_BALANCE"), storeId: STORE, name: "美業方案提醒", body: "-" } });
+  await prisma.messageLog.create({ data: { storeId: STORE, customerId: "mem-a", channel: "LINE", status: "SENT", templateId: kind("LOW_BALANCE"),
+    sentAt: new Date(Date.now() - 86_400_000), renderedBody: "臉部 10 次剩 2 次，歡迎預約" } });
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("目前臉部 10 次剩 6 次。", ["customer-care-notices"]));
+  expect(await send("U-beauty", "剛剛的通知是說我剩幾次？", transport)).toBe("REPLIED");
+  let care = (aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).toContain("剩餘次數提醒"); expect(care).toContain("剩 2 次"); expect(care).toContain("以即時查詢為準");
+  await prisma.messageTemplate.create({ data: { id: beautyPlanPreferenceId(STORE, "mem-a"), storeId: STORE, name: "方案提醒偏好", body: "stopped" } as never });
+  const again = vi.fn<typeof fetch>().mockImplementationOnce(final("好的。", ["customer-care-notices"]));
+  expect(await send("U-beauty", "你好", again)).toBe("REPLIED");
+  care = (aiRequestData(body(again)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).not.toContain("歡迎預約"); expect(care).toContain("已停收");
+  const guest = vi.fn<typeof fetch>().mockImplementationOnce(final("您好。", ["store"]));
+  await send("U-guest", "你好", guest);
+  expect((aiRequestData(body(guest)).approvedKnowledge as { id: string }[]).some((s) => s.id === "customer-care-notices")).toBe(false);
+});
+
+for (const moduleName of ["beauty"]) {
+  describeRealModel(moduleName + " LINE closure and follow-up", enabled, () => {
+    it("real model: waits after closure and answers a new balance request", async () => {
+      await seed();
+      const delivered: string[] = [];
+      const tools: string[][] = [];
+      const result = await realConversation({
+        module: moduleName, name: "closure-balance", messages: ["有找到了，謝謝唷", "謝謝，另外請問我的方案還剩幾次？"],
+        say: async (message) => {
+          const before = replies.length;
+          const status = await send("U-beauty", message, realModelTransport);
+          delivered.push(status);
+          const log = await turnLog();
+          tools.push((log as { tools?: { name: string }[] }).tools?.map(t => t.name) ?? []);
+          return { outcome: log.outcome, text: replies.slice(before).join("") };
+        },
+        inspect: async () => ({ delivered, tools, repliesSent: replies.length, notices: notify.mock.calls.length }),
+      });
+      expect(result.outcomes).toEqual(["WAIT", "ANSWER"]);
+      expect(result.delivered).toEqual(["WAITED", "REPLIED"]);
+      expect(result.tools[0]).toEqual([]);
+      expect(result.tools[1]).toContain("get_my_beauty_plans");
+      expect(result.repliesSent).toBe(1);
+      expect(result.notices).toBe(0);
+    }, 120_000);
+  });
+}

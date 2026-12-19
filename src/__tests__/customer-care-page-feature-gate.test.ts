@@ -43,6 +43,10 @@ vi.mock("@/server/queries/customer-care", () => ({
   getCustomerCareOverview: (...args: unknown[]) => mockGetCustomerCareOverview(...args),
 }));
 
+vi.mock("@/server/queries/customer-care-cancelled", () => ({
+  CANCELLED_SOURCE_LABELS: { customer: "顧客取消", store: "門市取消", unknown: "取消來源未記錄" },
+  getCancelledWithoutRebookCustomers: async () => [],
+}));
 vi.mock("@/server/queries/conversion-metrics", () => ({
   getMonthlyUnconvertedCustomers: (...args: unknown[]) =>
     mockGetMonthlyUnconvertedCustomers(...args),
@@ -282,6 +286,7 @@ describe("CustomerCarePage feature gate", () => {
       "本月生日",
       "本月體驗未購買方案",
       "好久不見",
+      "取消後未再預約",
       "額度快用完",
       "方案快到期",
     ];

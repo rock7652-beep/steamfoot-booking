@@ -21,7 +21,7 @@ const setValue = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => 
 
 it("keeps other sections' drafts when a save returns newer data, and resyncs after its own save", async () => {
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
-  await act(async () => root.render(createElement(AiButlerWorkspace, { storeId: "s1", initial: { settings: base, updatedAt: null }, dutyContext: duty, lineConnected: false, trialToday: { turns: 0, limit: 50, estimatedMicros: 0 } })));
+  await act(async () => root.render(createElement(AiButlerWorkspace, { messengerConnection: null, messengerReady: false, storeId: "s1", initial: { settings: base, updatedAt: null }, dutyContext: duty, lineConnected: false, trialToday: { turns: 0, limit: 50, estimatedMicros: 0 } })));
   const details = (title: string) => host.querySelector<HTMLDetailsElement>(`details[aria-label="${title}"]`)!;
   const name = () => details("服務方式").querySelector<HTMLInputElement>("input")!;
   const transport = () => details("門市知識").querySelectorAll<HTMLTextAreaElement>("textarea")[1];
@@ -50,7 +50,7 @@ it("a course store sees and saves only the course capabilities; saved steamfoot 
   const { AI_BUTLER_CAPABILITIES, STORE_AI_MODULE_CAPABILITIES } = await import("@/lib/ai-butler-settings");
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const saved = { ...base, capabilities: { ...base.capabilities, no_show_makeup: true } };
-  await act(async () => root.render(createElement(AiButlerWorkspace, { storeId: "s1", module: "course", initial: { settings: saved, updatedAt: null }, dutyContext: duty, lineConnected: false, trialToday: { turns: 0, limit: 50, estimatedMicros: 0 } })));
+  await act(async () => root.render(createElement(AiButlerWorkspace, { messengerConnection: null, messengerReady: false, storeId: "s1", module: "course", initial: { settings: saved, updatedAt: null }, dutyContext: duty, lineConnected: false, trialToday: { turns: 0, limit: 50, estimatedMicros: 0 } })));
   const section = host.querySelector<HTMLDetailsElement>('details[aria-label="工作權限"]')!;
   // P2-2: a course store's own booking work (book, reschedule, leave/cancel) is listed; steamfoot-only work is not.
   expect(section.textContent).toContain("店務操作");

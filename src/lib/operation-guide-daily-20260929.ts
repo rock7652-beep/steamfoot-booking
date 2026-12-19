@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at 38d745a1. No logged-in operation acceptance is implied. */
 export const dailyOperationGuides20260929: OperationGuide[] = [
   {
-    id: "A12", category: "money", title: "蒸足方案扣堂要改成單次，同行多人金額怎麼算？",
+    id: "A12", "publicHelp": false, category: "money", title: "蒸足方案扣堂要改成單次，同行多人金額怎麼算？",
     summary: "未完成、未扣堂且未收款的方案預約可改為單次；系統先釋放原保留堂數，再依最新預約人數建立整筆單次原價。",
     answer: "單次原價是每人 NT$799 × 預約人數；轉換本身不收款，仍要在原預約完成單次收款。",
     path: "預約管理 → 預約明細 → 其他操作 → 改為單次",
@@ -16,20 +16,25 @@ export const dailyOperationGuides20260929: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/bookings/booking-detail-drawer.tsx", "src/app/(dashboard)/dashboard/bookings/adjust-checkout-modal.tsx", "src/app/(dashboard)/dashboard/bookings/collect-single-modal.tsx", "src/server/actions/booking-checkout.ts", "src/server/actions/single-booking.ts"],
   },
   {
-    id: "C150", category: "booking", title: "音樂課名單的本期進度、付款與下期紀錄怎麼看？",
+    id: "C150", "publicHelp": false, category: "booking", title: "音樂課名單的本期進度、付款與下期紀錄怎麼看？",
     summary: "名單會把本期堂次、請假／曠課、付款與下期續報分開顯示，避免把已繳費當成已排課。",
     answer: "「下期已繳」只代表已有下一筆購買；下方顯示「尚未排課」時，仍需另外安排下期課次。",
     path: "音樂課表 → 開啟課次 → 學員名單 → 查看日期",
-    keywords: "音樂名單 本期第幾堂 累計期數 購買批次 查看日期 本期付款 期初已收 非本期收款 下期已繳 下期尚未排課 請假 曠課 續報紀錄",
+    keywords: "音樂名單 本期第幾堂 累計期數 購買批次 查看日期 本期付款 期初已收 非本期收款 下期已繳 下期尚未排課 請假 曠課 續報紀錄 本次 破折號 未綁卡 本次 破折號 未綁卡",
     steps: ["開啟正確課次，核對學員列上的本期第幾堂、請假／曠課次數及下期已繳標示。", "點「查看日期」，逐堂核對本期日期與已出席、待上課、請假或曠課狀態。", "再核對本期付款日期、金額、方式，以及下期已繳堂數；有下期日期時逐堂查看，否則依提示另行排課。"],
     important: "付款、方案堂數與已排課是三件事；不能用「下期已繳」推定所有下期日期已建立。",
     success: "本期堂次與出勤紀錄相符，付款方式及金額可對應購買紀錄，下期是否已排課清楚可辨。",
-    details: ["多次購買會顯示累計期數與購買批次；匯入的期初資料會保留原期數，付款標示「期初已收・非本期收款」時不能當成本期新收款。", "個別／自組班請假不扣堂並另列請假日期；團體班請假仍占本期一堂。補課會顯示原請假日期到實際補課日期的關聯。", "整頁重新整理後仍應顯示相同進度；若資料不同，先查原購買與原課次，不要再購買一筆來修正顯示。"],
+    details: [
+  "多次購買會顯示累計期數與購買批次；匯入的期初資料會保留原期數，付款標示「期初已收・非本期收款」時不能當成本期新收款。",
+  "個別／自組班請假不扣堂並另列請假日期；團體班請假仍占本期一堂。補課會顯示原請假日期到實際補課日期的關聯。",
+  "整頁重新整理後仍應顯示相同進度；若資料不同，先查原購買與原課次，不要再購買一筆來修正顯示。",
+  "目前名單欄名為「本次」，確定的用量顯示 1 堂或實際點數；未綁卡且無法確定時顯示 —，不猜扣抵，也不把未綁卡當作未購課。原橘色「點名前核對方案」標籤已移除，實際結算仍核對有效權益。"
+],
     modules: ["course"], permission: "booking.read", feature: null, kind: "explanation", verification: "source-reviewed",
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/queries/course-members.ts"],
   },
   {
-    id: "C151", category: "booking", title: "音樂個別課請假後，怎麼安排、取消或重排補課？",
+    id: "C151", "publicHelp": true, category: "booking", title: "音樂個別課請假後，怎麼安排、取消或重排補課？",
     summary: "先在原課次記錄請假；之後從同課程的新課次選學員與原請假紀錄，沿用原方案安排補課。",
     answer: "補課必須連到尚未使用的原請假，且使用同課程、同一張原堂數方案；不是補課券。",
     path: "音樂課表 → 原課次記錄請假；新課次 → 加入學員 → 待補課",
@@ -42,7 +47,7 @@ export const dailyOperationGuides20260929: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/actions/course-members.ts", "src/server/services/course-booking.ts", "supabase/migrations/20260928101128_course_student_makeup_link.sql"],
   },
   {
-    id: "C152", category: "money", title: "音樂學員要續報，怎麼從課表名單完成繳費？",
+    id: "C152", "publicHelp": false, category: "money", title: "音樂學員要續報，怎麼從課表名單完成繳費？",
     summary: "從學員列的其他操作開啟繳費，只列適用本課程的已上架堂數方案；完成後留在原名單。",
     answer: "續報會新增一筆購買與付款紀錄，不會覆蓋本期；下期尚未排課時仍要另外排課。",
     path: "音樂課表 → 課程名單 → 學員 → 其他操作 → 購課／續購",

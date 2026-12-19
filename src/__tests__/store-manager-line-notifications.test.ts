@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { pushMessage, recipientFindMany } = vi.hoisted(() => ({
+const { pushMessage, recipientFindMany, supportLead } = vi.hoisted(() => ({
   pushMessage: vi.fn(),
   recipientFindMany: vi.fn(),
+  supportLead: vi.fn(),
 }));
 
+vi.mock("@/server/services/human-support-handoff", () => ({
+  HUMAN_SUPPORT_COMPLETION_ACTION_KEY: "__human_support_handoff__",
+}));
 vi.mock("@/lib/base-url", () => ({ deriveBaseUrl: () => "https://www.steamfoot.com" }));
 vi.mock("@/lib/line", () => ({ pushMessage }));
 vi.mock("@/lib/db", () => ({
@@ -14,6 +18,7 @@ vi.mock("@/lib/db", () => ({
       findMany: recipientFindMany,
       findFirst: vi.fn(async () => ({ lineUserId: "Umanager123", displayName: "店長", preferences: {} })),
     },
+    digitalButlerLead: { findFirst: supportLead },
     managerNotificationLog: { create: vi.fn(async ({ data }) => ({...data,createdAt:new Date()})), update: vi.fn() },
   },
 }));
@@ -38,6 +43,29 @@ describe("store manager LINE notifications", () => {
     vi.clearAllMocks();
     delete process.env.LINE_MANAGER_USER_ID_ZHUBEI;
     recipientFindMany.mockResolvedValue([]);
+  });
+
+  it.each([
+    [{ customerDisplayName: "測試顧客", customerReference: "客服-1234", submittedAnswers: { handoffReason: "STEAMFOOT_POST_VISIT_CARE", note: "test private feedback" } }, "顧客：測試顧客"],
+    [{ customerDisplayName: null, customerReference: "客服-1234", submittedAnswers: null }, "顧客：客服-1234"],
+  ])("identifies the pending support customer and links straight to their case", async (lead, label) => {
+    supportLead.mockResolvedValueOnce(lead);
+    recipientFindMany.mockResolvedValueOnce([{ id: "manager", lineUserId: "Umanager123", preferences: { support: true } }]);
+    pushMessage.mockResolvedValueOnce({ success: true });
+    await notifyStoreManagerOnLine({
+      type: "HUMAN_SUPPORT_REQUESTED", storeId: "store-a", storeSlug: "taichung",
+      leadId: "test-case", provider: "LINE", eventKey: "human-support-requested:test-case",
+    });
+    expect(supportLead).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "test-case", storeId: "store-a", completionActionKey: "__human_support_handoff__" },
+      select: { customerDisplayName: true, customerReference: true, submittedAnswers: true },
+    }));
+    const card = JSON.stringify(pushMessage.mock.lastCall?.[2]);
+    expect(card).toContain(label);
+    if (lead.submittedAnswers) expect(card).toContain("需求：體驗後關懷，顧客已同意由店長一對一回覆");
+    expect(card).not.toContain("test private feedback");
+    expect(card).toContain("/s/taichung/admin/dashboard/digital-butler/leads?leadId=test-case");
+    expect(card).not.toContain("handoff=waiting");
   });
 
   it("resolves one store-scoped manager recipient", () => {
@@ -258,6 +286,9 @@ describe("AI butler manager notice", () => {
   });
 
   it("a customer need: category, who (non-member marked), what, recorded only, next step, where to look", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-10T04:00:00Z"));
+    try {
     const { buildStoreManagerNotificationMessage } = await import("@/server/services/store-manager-line-notifications");
     const [guest] = buildStoreManagerNotificationMessage({ type: "CUSTOMER_REQUEST", eventKey: "customer-request:r1", storeId: "s", storeSlug: "zhubei",
       requestId: "r1", customerName: "謝小姐", categoryLabel: "活動報名", summary: "12/13 週年慶想參加", preferredDate: "2026-12-13", people: 2, updated: false });
@@ -268,6 +299,7 @@ describe("AI butler manager notice", () => {
       requestId: "r2", customerId: "c1", customerName: "王小明", categoryLabel: "特殊需求", summary: "想指定女性技師", updated: true });
     expect(member.text.split("\n")).toEqual(["顧客需求更新｜特殊需求", "", "顧客：王小明", "需求：想指定女性技師",
       "AI 已記錄需求，未承諾任何結果", "下一步：請與顧客聯繫確認", "", "查看顧客：https://www.steamfoot.com/s/zhubei/admin/dashboard/customers/c1"]);
+    } finally { vi.useRealTimers(); }
   });
 
   it("a member's login confirmation is its own notice, never an AI-recorded customer need", async () => {

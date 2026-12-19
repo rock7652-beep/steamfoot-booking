@@ -20,6 +20,7 @@ describe("Messenger App Access Token", () => {
 
   it("uses the configured token only when App Secret is unavailable", async () => {
     vi.stubEnv("MESSENGER_APP_ID", "1019175470965183");
+    vi.stubEnv("MESSENGER_APP_SECRET", "");
     vi.stubEnv("MESSENGER_APP_ACCESS_TOKEN", "configured-token");
     const { getMessengerAppAccessTokenInfo } = await import("@/lib/messenger-config");
     expect(getMessengerAppAccessTokenInfo()).toMatchObject({ source: "configured_fallback", hasAppIdPrefix: false, hasSingleDelimiter: false });

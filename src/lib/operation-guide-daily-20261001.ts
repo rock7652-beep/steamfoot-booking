@@ -3,7 +3,7 @@ import type { OperationGuide } from "./operation-guide-types";
 /** Source review at main 87f7fc78. Logged-in operation acceptance remains separate. */
 export const dailyOperationGuides20261001: OperationGuide[] = [
   {
-    id: "C158", category: "settings", title: "課程候補怎麼開啟？名額與停止遞補時間怎麼設定？",
+    id: "C158", "publicHelp": true, category: "settings", title: "課程候補怎麼開啟？名額與停止遞補時間怎麼設定？",
     summary: "先在課程店設定開啟候補與門市預設值，再到個別課程決定是否開放及是否覆蓋名額、停止時間。",
     answer: "門市開關與個別課程開關都開啟，滿班課才會顯示候補；預設為 5 人、開課前 4 小時停止自動遞補。",
     path: "設定 → 營業與預約 → 候補；課程管理 → 編輯課程 → 候補設定",
@@ -16,7 +16,7 @@ export const dailyOperationGuides20261001: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/settings-workspace.tsx", "src/app/(dashboard)/dashboard/courses/course-waitlist-settings.tsx", "src/app/(dashboard)/dashboard/courses/workspace.tsx", "src/server/actions/course-waitlist.ts"],
   },
   {
-    id: "C159", category: "booking", title: "課程有空位後，候補名單如何依順位遞補？",
+    id: "C159", "publicHelp": true, category: "booking", title: "課程有空位後，候補名單如何依順位遞補？",
     summary: "取消預約或增加容量時，系統在停止時間前依加入順序自動遞補；需要時可從上課名單人工立即處理。",
     answer: "同行候補視為同一組，只有空位足以容納整組才處理；成功後才建立正式預約、保留額度並嘗試發 LINE。",
     path: "課表排程 → 上課名單 → 候補名單",
@@ -29,20 +29,53 @@ export const dailyOperationGuides20261001: OperationGuide[] = [
     sources: ["src/app/(dashboard)/dashboard/courses/roster.tsx", "src/server/services/course-waitlist.ts", "src/server/actions/course-waitlist.ts", "src/server/services/course-waitlist-notifications.ts"],
   },
   {
-    id: "I12", category: "settings", title: "總部如何查各店操作與登入紀錄？",
-    summary: "具稽核查看權限的 HQ 管理員可按目前店別範圍查操作與登入；第一頁在安全閱讀狀態每 60 秒更新，有關聯紀錄可互查返回。",
-    answer: "「操作與登入紀錄」分操作紀錄與登入紀錄；HQ 完整操作與登入紀錄只供 HQ ADMIN 使用；OWNER 獨立開通後只讀本店業務紀錄，見 I20。",
-    path: "返回 HQ 總部 → 操作與登入紀錄 → 操作紀錄／登入紀錄",
-    keywords: "總部 操作紀錄中心 稽核 各店 日期 操作人 模組 關鍵字 分頁 跨店查看 HQ 操作與登入紀錄 自動更新 60秒 立即更新 切回頁面 閱讀暫停 查看當次登入 查看這次操作 返回紀錄列表 補記中 未記錄 SPA 歷史 停用模組 更多篩選",
-    steps: ["由具 audit.read 的 HQ 管理員先返回 HQ 總部，再開啟「操作與登入紀錄」核對店別範圍與日期；預設最近 7 日，已有操作篩選時先確認是否沿用。", "在操作紀錄選日期及操作人；要查模組或關鍵字時展開「更多篩選」。第一頁未展開、未編輯篩選且停在頁首時會每 60 秒更新；也可按「立即更新」並核對最後更新時間。", "有「查看當次登入」時可連到對應登入；在登入紀錄選日期、人員及成功／失敗後點「查詢」，成功登入可點「查看這次操作」。完成後用「返回紀錄列表」回原條件及頁次。"],
-    important: "此頁及單筆紀錄限 HQ ADMIN 且需 audit.read；門市不取得 HQ 登入或安全紀錄；獨立開通的 OWNER 另有本店業務紀錄入口。出現「操作紀錄補記中」只表示紀錄待補送，不代表原業務交易失敗，不要因此重做交易。",
-    success: "能在正確店別與日期範圍辨識操作及登入，有關聯時互查並返回原條件；未授權帳號無法進入。",
-    details: ["操作紀錄的日期、操作人、模組與關鍵字會自動套用；條件依同瀏覽器的帳號與店別保存，清除可回預設。登入紀錄則需點「查詢」；不要把兩邊的篩選方式混用。", "操作與登入列表各每頁 50 筆，由新到舊排列；第 2 頁以後、展開紀錄、正在改篩選或向下閱讀時會暫停自動更新，避免跳動。頁面重新可見且在線時會立即更新；失敗不會冒稱成功。", "今天模式會跟隨台灣日期跨日，固定歷史日期不自行移動。單筆最近 20 筆見 I11；互查返回可保留原篩選、頁次、展開與捲動。", "詳情只呈現可辨識的資料與異動欄位；缺資料顯示「未記錄」，「沒有欄位變更」與缺少異動內容不同。", "登入紀錄可查看時間、人員、成功／失敗、裝置、當時身分與最近使用；裝置資訊僅供參考，最近使用約每 5 分鐘更新，舊登入不回補。登入成功不代表當次一定有業務操作。", "SPA 模組已停用，但 HQ 歷史操作紀錄仍可在「更多篩選」選 SPA 查閱，不會因 module=SPA 篩選被當成停用服務頁。這只保留具 audit.read 的 HQ 歷史查閱，不恢復 SPA 營運入口。紀錄唯讀，不能刪除、還原、退款或發通知；敏感值會遮蔽。HQ 切店後不保留完整稽核權限，只依 I20 的本店獨立授權顯示有限業務紀錄；返回總部後才恢復完整操作與登入紀錄。"],
-    modules: ["steamfoot", "spa", "course"], permission: "audit.read", feature: null, kind: "howto", verification: "source-reviewed",
-    sources: ["src/app/(dashboard)/dashboard/operation-audits/page.tsx", "src/app/(dashboard)/dashboard/operation-audits/login-audit-view.tsx", "src/app/(dashboard)/dashboard/operation-audits/operation-audit-filters.tsx", "src/app/(dashboard)/dashboard/operation-audits/audit-list-state.tsx", "src/app/(dashboard)/dashboard/operation-audits/audit-auto-refresh.tsx", "src/components/audit-changes.tsx", "src/lib/retired-module-routes.ts", "src/lib/audit-presentation.ts", "src/lib/permissions.ts", "src/server/services/operation-audit.ts", "src/components/sidebar.tsx"],
-  },
+  "id": "I12", "publicHelp": false,
+  "category": "settings",
+  "title": "總部如何查各店操作與登入紀錄？",
+  "summary": "具稽核查看權限的 HQ 管理員可按目前店別範圍查操作與登入；第一頁在安全閱讀狀態每 60 秒更新，有關聯紀錄可互查返回。",
+  "answer": "「操作與登入紀錄」分操作紀錄與登入紀錄；HQ 完整操作與登入紀錄只供 HQ ADMIN 使用；OWNER 獨立開通後只讀本店業務紀錄，見 I20。",
+  "path": "返回 HQ 總部 → 操作與登入紀錄 → 操作紀錄／登入紀錄",
+  "keywords": "總部 操作紀錄中心 稽核 各店 日期 操作人 模組 關鍵字 分頁 跨店查看 HQ 操作與登入紀錄 自動更新 60秒 立即更新 切回頁面 閱讀暫停 操作人姓名 一筆一列 目前姓名 查看當次登入 查看這次操作 返回紀錄列表 補記中 未記錄 SPA 歷史 停用模組 更多篩選 自動篩選 清除 返回",
+  "steps": [
+    "由具 audit.read 的 HQ 管理員先返回 HQ 總部，再開啟「操作與登入紀錄」核對店別範圍與日期；預設最近 7 日，已有操作篩選時先確認是否沿用。",
+    "在操作紀錄選日期及操作人；要查模組或關鍵字時展開「更多篩選」。操作列表一筆一列呈現對象、動作與已保存的差異，不需展開事件；第一頁未編輯篩選且停在頁首時會每 60 秒更新；也可按「立即更新」並核對最後更新時間。",
+    "操作人姓名可點擊時，可連到對應的當次登入；在登入紀錄選有效日期、人員及成功／失敗，條件自動更新，成功登入可點「查看這次操作」。完成後用「返回紀錄列表」回原條件及頁次。"
+  ],
+  "important": "此頁及單筆紀錄限 HQ ADMIN 且需 audit.read；門市不取得 HQ 登入或安全紀錄；獨立開通的 OWNER 另有本店業務紀錄入口。出現「操作紀錄補記中」只表示紀錄待補送，不代表原業務交易失敗，不要因此重做交易。",
+  "success": "能在正確店別與日期範圍辨識操作及登入，有關聯時互查並返回原條件；未授權帳號無法進入。",
+  "details": [
+    "操作紀錄的日期、操作人、模組與關鍵字會自動套用；條件依同瀏覽器的帳號與店別保存，清除可回預設。登入紀錄亦自動更新；日期區間須完整有效。",
+    "操作與登入列表各每頁 50 筆，由新到舊排列；第 2 頁以後、正在改篩選或向下閱讀時會暫停自動更新，避免跳動。頁面重新可見且在線時會立即更新；失敗不會冒稱成功。",
+    "今天模式會跟隨台灣日期跨日，固定歷史日期不自行移動。單筆最近 20 筆見 I11；互查返回可保留原篩選、頁次與捲動。",
+    "操作清單直接顯示可靠的對象、動作與差異；缺少歷史明細不表示沒有操作，不把目前姓名或「請求切店」當成當時完整快照或已切換成功。單筆歷史視窗仍可顯示「未保存修改明細」或「無欄位變更」，兩者不同。",
+    "登入紀錄可查看時間、人員、成功／失敗、裝置、當時身分與最近使用；裝置資訊僅供參考，最近使用約每 5 分鐘更新，舊登入不回補。登入成功不代表當次一定有業務操作。",
+    "SPA 模組已停用，但 HQ 歷史操作紀錄仍可在「更多篩選」選 SPA 查閱，不會因 module=SPA 篩選被當成停用服務頁。這只保留具 audit.read 的 HQ 歷史查閱，不恢復 SPA 營運入口。紀錄唯讀，不能刪除、還原、退款或發通知；敏感值會遮蔽。HQ 切店後不保留完整稽核權限，只依 I20 的本店獨立授權顯示有限業務紀錄；返回總部後才恢復完整操作與登入紀錄。",
+    "只讀搜尋／日期篩選自動更新，中文組字完成後才查詢；清除及返回不帶回舊草稿。查看紀錄、下載或業務確認仍需明確操作，權限未擴張。"
+  ],
+  "modules": [
+    "steamfoot",
+    "course"
+  ],
+  "permission": "audit.read",
+  "feature": null,
+  "kind": "howto",
+  "verification": "source-reviewed",
+  "sources": [
+    "src/app/(dashboard)/dashboard/operation-audits/page.tsx",
+    "src/app/(dashboard)/dashboard/operation-audits/login-audit-view.tsx",
+    "src/app/(dashboard)/dashboard/operation-audits/operation-audit-filters.tsx",
+    "src/app/(dashboard)/dashboard/operation-audits/audit-list-state.tsx",
+    "src/app/(dashboard)/dashboard/operation-audits/audit-auto-refresh.tsx",
+    "src/components/audit-changes.tsx",
+    "src/lib/retired-module-routes.ts",
+    "src/lib/audit-presentation.ts",
+    "src/lib/permissions.ts",
+    "src/server/services/operation-audit.ts",
+    "src/components/sidebar.tsx"
+  ]
+},
   {
-    id: "I13", category: "settings", title: "新版設定中心怎麼找營業、收款、人員、提醒與方案？",
+    id: "I13", "publicHelp": true, category: "settings", title: "新版設定中心怎麼找營業、收款、人員、提醒與方案？",
     summary: "蒸足的設定依五區集中顯示；桌機從左側選分類，手機從上方選單切換，提醒可在同頁側邊面板完成。",
     answer: "設定中心只整理入口與狀態，不會替你自動開啟功能；可見項目仍依模組、角色、權限及方案顯示。",
     path: "設定 → 選擇分類／設定項目",

@@ -147,7 +147,7 @@ export function selectRenewalCustomerIds(month: string, purchases: PackagePurcha
   return renewed;
 }
 
-/** Period trial people and their 30-day first openings share one cohort, including later-month openings. */
+/** First payments follow payment dates. Only trial conversion follows the 30-day cohort. */
 export function selectConversionCustomerIds(
   month: string,
   trials: CompletedTrial[],
@@ -176,13 +176,14 @@ export function selectConversionCustomerIds(
   for (const [id, purchase] of firstPurchaseByCustomer) {
     const purchaseDate = toLocalDateStr(purchaseOccurredAt(purchase));
     const trialDate = firstTrialDateByCustomer.get(id);
+    const paidInPeriod = within(purchaseDate);
+    if (paidInPeriod) convertedCustomerIds.add(id);
     if (!trialDate) continue;
     if (purchaseDate < trialDate || purchaseDate > addTaiwanDuration(trialDate, 30, "DAY")) continue;
     if (trialCustomerIds.has(id)) {
       cohortConvertedCustomerIds.add(id);
-      convertedCustomerIds.add(id);
     }
-    if (!within(purchaseDate)) continue;
+    if (!paidInPeriod) continue;
     if (trialCustomerIds.has(id)) currentTrialConvertedCustomerIds.add(id);
     else trackedConvertedCustomerIds.add(id);
   }

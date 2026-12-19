@@ -1,5 +1,7 @@
 "use server";
 
+import { isStoreAiReplyLink, STORE_AI_REPLY_PATH } from "@/lib/store-ai-reply-path";
+
 import { cookies } from "next/headers";
 import { randomUUID } from "node:crypto";
 import { signIn, signOut } from "@/lib/auth";
@@ -108,8 +110,11 @@ export async function hqLoginAction(
     userStoreSlug,
   });
 
-  // Exact referral intent only; never accept an arbitrary return URL from the browser.
-  const destination = process.env.SUBSCRIPTION_REFERRALS_ENABLED === "true"
+  // Only a fixed store dashboard destination may receive the sealed reply reference.
+  const replyThread = formData.get("replyThread");
+  const destination = isStoreAiReplyLink(replyThread) && /^\/s\/[a-zA-Z0-9_-]{1,100}\/admin\/dashboard$/.test(decision.redirectTo)
+    ? `${decision.redirectTo.replace(/\/dashboard$/, STORE_AI_REPLY_PATH)}?thread=${encodeURIComponent(replyThread)}`
+    : process.env.SUBSCRIPTION_REFERRALS_ENABLED === "true"
     && formData.get("intent") === "subscription-referral" && user.role === "OWNER"
     && userStoreSlug && /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$/.test(userStoreSlug)
     ? `/s/${userStoreSlug}/admin/dashboard/settings/subscription-referrals`

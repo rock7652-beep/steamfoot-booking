@@ -123,6 +123,13 @@ jobs:
       - name: Generate Prisma client
         run: npx prisma generate
 
+      - name: Check operation guide coverage
+        if: github.event_name == 'pull_request'
+        env:
+          GUIDE_PR_BASE: ${{ github.event.pull_request.base.sha }}
+          GUIDE_PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: npx vitest run src/__tests__/operation-guide-maintenance.test.ts
+
       - name: Lint changed source files
         shell: bash
         env:
@@ -311,6 +318,7 @@ jobs:
       model: ${{ inputs.release_model }}
       reasoning: ${{ inputs.release_reasoning }}
       max_usd: ${{ inputs.release_max_usd }}
+      guides_only: ${{ inputs.campaign == 'brand-guides-only' }}
       store_full_only: ${{ inputs.store_full_only }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
@@ -348,7 +356,7 @@ jobs:
       - name: Create schema in disposable database
         run: npx prisma db push --skip-generate
       - name: Store AI work flow and official LINE on PostgreSQL
-        run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/digital-butler-keyword-switch.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts
+        run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/digital-butler-keyword-switch.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts src/__tests__/customer-care-cancelled.pg.test.ts src/__tests__/customer-care-return.pg.test.ts src/__tests__/care-automation.pg.test.ts src/__tests__/care-autonomy.pg.test.ts
       - name: Course operations with one pooled connection (connection_limit=1)
         env:
           PLAN_REMINDER_POOL_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
@@ -368,6 +376,14 @@ jobs:
             if (!r.success || r.numPassedTests !== 4 || r.numPendingTests !== 0)
               throw new Error("All four plan makeup PostgreSQL cases must pass without skips");
           '
+
+      - name: Messenger OAuth and lifecycle with one private-socket connection
+        run: |
+          if ! compgen -G '/usr/lib/postgresql/*/bin/initdb' > /dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y postgresql
+          fi
+          node scripts/qa/messenger-native-postgres.mjs
 
   automated-qa:
     if: github.event_name == 'pull_request' && github.base_ref == 'main'

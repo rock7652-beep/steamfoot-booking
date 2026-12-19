@@ -1,5 +1,7 @@
 "use client";
 
+import { isStoreAiReplyLink } from "@/lib/store-ai-reply-path";
+
 import { SteamButlerLogo } from "@/components/steam-butler-logo";
 
 
@@ -37,6 +39,7 @@ function HqLoginForm() {
   const urlError = searchParams.get("error");
   const urlErrorMessage = urlError ? URL_ERROR_MESSAGES[urlError] : null;
   const storeSlug = searchParams.get("store");
+  const replyThread = searchParams.get("replyThread");
 
   return (
     <div className="flex min-h-dvh items-start justify-center bg-[radial-gradient(ellipse_at_top_left,#e7eee7_0%,#f8f5ee_55%,#f3ebdd_100%)] px-4 pb-8 pt-8 sm:items-center sm:py-8">
@@ -55,6 +58,7 @@ function HqLoginForm() {
 
         <form action={action} className="space-y-4">
           {searchParams.get("intent") === "subscription-referral" && <input type="hidden" name="intent" value="subscription-referral" />}
+          {isStoreAiReplyLink(replyThread) && <input type="hidden" name="replyThread" value={replyThread} />}
           {searchParams.get("intent") === "notices" && <input type="hidden" name="intent" value="notices" />}
           {/* 保留 store context，讓 OWNER/STAFF 登入後導向該店後台 */}
           {storeSlug && <input type="hidden" name="storeSlug" value={storeSlug} />}

@@ -12,6 +12,8 @@ vi.mock("@/lib/db", () => ({
 
 import {
   countYesterdayIncompleteServices,
+  incompleteBookingWhere,
+  storeManagerReportEveningFrom,
   yesterdayBookingDateTaipei,
   yesterdayIncompleteBookingWhere,
 } from "@/server/services/daily-action-digest";
@@ -85,5 +87,19 @@ describe("daily action digest yesterday incomplete services", () => {
         bookingDate: new Date("2026-07-30T00:00:00.000Z"),
       }),
     });
+  });
+
+  it("at 22:00 Taipei counts today's bookings that have started, not tomorrow's", () => {
+    const at22 = new Date("2026-07-30T14:00:00.000Z"); // 台北 7/30 22:00
+    expect(incompleteBookingWhere("s", at22, "today")).toEqual({ storeId: "s", bookingDate: new Date("2026-07-30T00:00:00.000Z"),
+      bookingStatus: { in: ["PENDING", "CONFIRMED"] }, slotTime: { lt: "22:00" } });
+    // Just after midnight Taipei the day has turned.
+    expect(incompleteBookingWhere("s", new Date("2026-07-30T16:00:00.000Z"), "today").bookingDate)
+      .toEqual(new Date("2026-07-31T00:00:00.000Z"));
+    expect(incompleteBookingWhere("s", at22)).toEqual(yesterdayIncompleteBookingWhere("s", at22));
+  });
+
+  it("the evening report window starts at 21:00 Taipei of the reported day", () => {
+    expect(storeManagerReportEveningFrom("2026-07-30")).toEqual(new Date("2026-07-30T13:00:00.000Z"));
   });
 });

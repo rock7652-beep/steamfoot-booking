@@ -3,8 +3,9 @@ import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({
   findUnique: vi.fn(), findFirst: vi.fn(), findMany: vi.fn(),
   updateMany: vi.fn(), update: vi.fn(), wallets: vi.fn(),
-  push: vi.fn(), centralPush: vi.fn(), route: vi.fn(),
+  push: vi.fn(), centralPush: vi.fn(), route: vi.fn(), archive: vi.fn(),
 }));
+vi.mock("@/server/services/care-notice-quotes", () => ({ rememberDeliveredNoticeQuotes: m.archive }));
 vi.mock("@/lib/db", () => ({ prisma: {
   sessionBalanceNotification: m,
   customerPlanWallet: { findMany: m.wallets },
@@ -90,5 +91,20 @@ describe("durable session balance delivery", () => {
     expect(m.findMany).toHaveBeenCalledWith(expect.objectContaining({
       take: 5, where: expect.objectContaining({ deliveryVersion: 1, store: { industryModule: "STEAMFOOT" }, deliveryAttempts: { lt: 5 } }),
     }));
+  });
+  it("E7: keeps the store-channel original after the delivery is recorded, never for the central account or a failure", async () => {
+    m.push.mockResolvedValue({ success: true, sentMessageIds: ["644201183141429880"] });
+    await dispatchSessionBalanceNotifications(["n1"]);
+    expect(m.archive).toHaveBeenCalledTimes(1);
+    expect(m.archive.mock.calls[0][0]).toMatchObject({ storeId: "s1", lineUserId: "u1", result: { success: true, sentMessageIds: ["644201183141429880"] } });
+    const writeOrder = Math.min(...[...m.updateMany.mock.calls.keys()].filter((i) => (m.updateMany.mock.calls[i][0] as { data?: { status?: string } })?.data?.status === "SENT")
+      .map((i) => m.updateMany.mock.invocationCallOrder[i]), ...[...m.update.mock.calls.keys()].filter((i) => (m.update.mock.calls[i][0] as { data?: { status?: string } })?.data?.status === "SENT")
+      .map((i) => m.update.mock.invocationCallOrder[i]));
+    expect(writeOrder).toBeLessThan(m.archive.mock.invocationCallOrder[0]);
+    m.archive.mockClear();
+    m.route.mockResolvedValue({ status: "READY", channel: "CENTRAL", recipientLineUserId: "c1" });
+    m.centralPush.mockResolvedValue({ success: true, sentMessageIds: ["644201183141429881"] });
+    await dispatchSessionBalanceNotifications(["n1"]);
+    expect(m.archive).not.toHaveBeenCalled();
   });
 });

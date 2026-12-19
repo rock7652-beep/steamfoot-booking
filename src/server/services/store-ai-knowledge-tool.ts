@@ -8,7 +8,7 @@ import type { BrandKnowledge } from "./brand-ai-knowledge";
  * the resident budget, so a typical store is unchanged; beyond it, the largest move behind a read-only tool and
  * a short index tells the model what exists.
  */
-const ON_DEMAND_IDS = new Set(["store-intro", "trial-faq", "announcements"]);
+const ON_DEMAND_IDS = new Set(["store-intro", "trial-faq", "announcements", "customer-care-notices"]);
 const isOnDemand = (id: string) => ON_DEMAND_IDS.has(id) || id.startsWith("note-");
 export const RESIDENT_LONG_KNOWLEDGE_BYTES = 4_000;
 export const STORE_KNOWLEDGE_TOOL = "get_store_knowledge";

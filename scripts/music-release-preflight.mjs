@@ -29,7 +29,7 @@ if ([process.env.VERCEL_GIT_COMMIT_REF,process.env.WORKERS_CI_BRANCH,process.env
 // Read-only release gate. Never applies DDL, imports rows or sends notifications.
 import {fileURLToPath} from 'node:url';
 import {resolve} from 'node:path';
-import {TEACHING_PREVIEW_BRANCHES} from './teaching-preview-packaging.mjs';
+import {TEACHING_PREVIEW_BRANCHES,messengerPreviewFailureDiagnostic} from './teaching-preview-packaging.mjs';
 import {MUSIC_OPENING_BRANCH} from './music-opening-preview-scope.mjs';
 import {assertMusicNativeReleaseEnvironment,MUSIC_RELEASE_BRANCH} from './music-native-workflow-scope.mjs';
 import {purchaseIntentAccessPreflight} from './purchase-intent-release-preflight.mjs';
@@ -108,4 +108,6 @@ export async function musicBuildPreflight(env=process.env){
  if(env.VERCEL_ENV==='production'||refs.includes(MUSIC_RELEASE_BRANCH))await runMusicNativeSchemaPreflight(env);
 }
 if(process.argv[1]===fileURLToPath(import.meta.url))musicBuildPreflight().catch(async error=>{
+ const previewDiagnostic=messengerPreviewFailureDiagnostic(error,process.env,resolve(import.meta.dirname,'..'));
+ if(previewDiagnostic)console.error('[messenger-preview-preflight]',JSON.stringify(previewDiagnostic));
  if(error?.beautyPreflightDiagnostic){const {beautyProductionFailureDiagnostic}=await import('./beauty-production-release-preflight.mjs');console.error(beautyProductionFailureDiagnostic(error));}console.error('[music-release-preflight] blocked: verify release scope and schema readiness; no migrations applied');process.exitCode=1;});

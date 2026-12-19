@@ -11,8 +11,10 @@ vi.mock("@/lib/feature-gate",()=>({hasStoreFeature:m.feature}));
 vi.mock("@/server/services/manager-notification-delivery",()=>({deliverManagerNotification:m.send}));
 // AI 數位店長日報 (P4-3) is the shared sender; its merge check is the shared per-recipient log.
 const report=vi.hoisted(()=>({send:vi.fn(),carried:vi.fn()}));
-vi.mock("@/server/services/daily-action-digest",()=>({sendStoreManagerReport:report.send}));
-vi.mock("@/server/services/daily-report-merge",()=>({reportCarriedTodo:report.carried}));
+vi.mock("@/server/services/daily-action-digest",()=>({sendStoreManagerReport:report.send,STORE_MANAGER_REPORT_TIME:"22:00",
+  storeManagerReportEventKey:(storeId:string,day:string)=>`store-manager-report:${storeId}:${day}`,
+  storeManagerReportEveningFrom:(day:string)=>new Date(`${day}T21:00:00+08:00`)}));
+vi.mock("@/server/services/daily-report-merge",()=>({reportDelivered:report.carried}));
 import {beautyManagerDeliveryAllowed,notifyBeautyBookingManagers,notifyBeautyPurchaseManagers,runBeautyManagerReminders} from "@/server/beauty/manager-notifications";
 const now=new Date("2026-10-22T01:05Z"),store={id:"s",slug:"beauty",name:"測試美業"};
 const b={id:"b",storeId:"s",groupId:"g",personName:"同行者",serviceName:"按摩",status:"RESERVED",isTrial:true,startsAt:new Date("2026-10-22T06:00Z"),endsAt:new Date("2026-10-22T07:30Z")};
@@ -53,23 +55,26 @@ it('respects the store opt-in after restoring the notification capability',async
  try{expect(await beautyManagerDeliveryAllowed('s')).toBe(false);await notifyBeautyBookingManagers('s','g',now);await notifyBeautyPurchaseManagers('s','order',now);await runBeautyManagerReminders(now);expect(m.send).not.toHaveBeenCalled();expect(m.group).not.toHaveBeenCalled();expect(m.order).not.toHaveBeenCalled();}
  finally{retirement.notifications=true;}
 });
-it("sends the shared AI 數位店長日報 at 9am every day, and skips the digest for recipients whose report carried the to-dos (P4-3)",async()=>{
- await runBeautyManagerReminders(now);
- // No to-dos: the report is still offered (the shared sender decides who gets it); no digest.
- expect(report.send).toHaveBeenCalledWith("s","beauty","2026-10-22",now,{pendingPayment:0,incompleteService:0,waitingSupport:0,waitingSupportNames:[]},false);
- expect(m.send).not.toHaveBeenCalled();
- report.send.mockClear();report.send.mockResolvedValue({failed:false,eventKey:"store-manager-report:s:2026-10-22"});m.orders.mockResolvedValue(2);
- await runBeautyManagerReminders(now);
- const digest=m.send.mock.calls[0][0];
- expect(digest).toMatchObject({type:"DAILY_ACTION_DIGEST",eventKey:"beauty-digest:s:2026-10-22"});
- report.carried.mockResolvedValue(true);
- expect(await digest.messagesFor({id:"r1"})).toEqual([]);
- expect(report.carried).toHaveBeenCalledWith("s","r1","store-manager-report:s:2026-10-22");
- report.carried.mockResolvedValue(false);
- expect(await digest.messagesFor({id:"r2"})).toBeNull();
- // Outside 9am, or with no report sent, nothing changes for the digest.
- report.send.mockClear();m.send.mockClear();report.send.mockResolvedValue({failed:false,eventKey:null});
- await runBeautyManagerReminders(now);
- expect(m.send.mock.calls[0][0].messagesFor).toBeUndefined();
- report.send.mockClear();await runBeautyManagerReminders(new Date("2026-10-22T03:00Z"));expect(report.send).not.toHaveBeenCalled();
+it("sends the shared AI 數位店長日報 at 22:00 with today's to-dos, and the 9am digest skips recipients last night's report reached (P4-3)",async()=>{
+  const evening=new Date("2026-10-22T14:05Z");vi.setSystemTime(evening);
+  m.count.mockResolvedValue(1);
+  await runBeautyManagerReminders(evening);
+  // 22:00: the report only (no digest), with today's services that ended by now.
+  expect(report.send).toHaveBeenCalledWith("s","beauty","2026-10-22",evening,{pendingPayment:0,incompleteService:1,waitingSupport:0,waitingSupportNames:[]},false);
+  expect(m.count.mock.calls.at(-1)![0].where.endsAt).toEqual({gte:new Date("2026-10-21T16:00Z"),lte:evening});
+  expect(m.send).not.toHaveBeenCalled();
+  // 9am: the digest only (no report); it is skipped only for recipients last night's 22:00 report reached.
+  vi.setSystemTime(now);report.send.mockClear();m.orders.mockResolvedValue(2);m.count.mockResolvedValue(0);
+  await runBeautyManagerReminders(now);
+  expect(report.send).not.toHaveBeenCalled();
+  const digest=m.send.mock.calls[0][0];
+  expect(digest).toMatchObject({type:"DAILY_ACTION_DIGEST",eventKey:"beauty-digest:s:2026-10-22"});
+  report.carried.mockResolvedValue(true);
+  expect(await digest.messagesFor({id:"r1"})).toEqual([]);
+  expect(report.carried).toHaveBeenCalledWith("s","r1","store-manager-report:s:2026-10-21",undefined,new Date("2026-10-21T13:00Z"));
+  report.carried.mockResolvedValue(false);
+  expect(await digest.messagesFor({id:"r2"})).toBeNull();
+  // Outside both windows nothing is sent or caught up.
+  report.send.mockClear();m.send.mockClear();await runBeautyManagerReminders(new Date("2026-10-22T03:00Z"));
+  expect(report.send).not.toHaveBeenCalled();expect(m.send).not.toHaveBeenCalled();
 });

@@ -4,6 +4,10 @@ import type { CustomerFlowComparison } from "@/server/queries/customer-flow-metr
 import type { ConversionComparison } from "@/server/queries/conversion-metrics";
 import { retentionPresentation } from "@/lib/retention-presentation";
 import { RetentionSection } from "./retention-section";
+import { CareOutcomeSection } from "./care-outcome-section";
+import { getSteamfootCareOutcomes } from "@/server/queries/care-outcomes";
+import { getManagerCustomerWhere } from "@/lib/manager-visibility";
+import type { CareOutcomeSummary } from "@/lib/care-outcomes";
 import { getAnalysisPeriodMetrics } from "@/server/queries/analysis-period";
 import { getStorePerformanceTrends } from "@/server/queries/performance-trends";
 import { getTrialSourceMetrics } from "@/server/queries/trial-source-metrics";
@@ -12,7 +16,7 @@ import { getCurrentUser } from "@/lib/session";
 import { checkPermission } from "@/lib/permissions";
 import { getCachedStorePlan } from "@/lib/query-cache";
 import { FEATURES } from "@/lib/feature-flags";
-import { hasStoreFeature } from "@/lib/feature-gate";
+import { getStoreFeaturePresentation, hasStoreFeature } from "@/lib/feature-gate";
 import { DATA_EXPORT_LOCKED_MESSAGE, DATA_EXPORT_SELECT_STORE_MESSAGE, hasDataExportFeature } from "@/lib/data-export-gate";
 import { ServerTiming, withTiming } from "@/lib/perf";
 import { FeatureGate } from "@/components/feature-gate";
@@ -67,8 +71,10 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   }
 
   if(!await canReadInventoryFinance(reportsStoreId,user)) return <div className="p-4 text-sm">完整財務資料需有查看進貨成本的權限。一般商品收款請使用進銷存的收款單。</div>;
+  let reportModule: Awaited<ReturnType<typeof getStoreIndustryModule>> | null = null;
   if (reportsStoreId) {
     const industryModule = await getStoreIndustryModule(reportsStoreId);
+    reportModule = industryModule;
 
     if (industryModule === "course") {
       const query = new URLSearchParams({ view: "analytics" });
@@ -80,6 +86,10 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   }
 
   const canReadCustomers = await checkPermission(user.role, user.staffId, "customer.read");
+  // E5 關懷後成果（第一版只有蒸足）：要看得到全店顧客（只看指派顧客的員工不顯示全店人數），且顧客經營功能開放。
+  const careOutcomesVisible = !!reportsStoreId && reportModule === "steamfoot" && canReadCustomers
+    && typeof getManagerCustomerWhere(user.role, user.staffId, reportsStoreId).assignedStaffId !== "string"
+    && (await getStoreFeaturePresentation(reportsStoreId, FEATURES.CUSTOMER_CARE).catch(() => "HIDDEN")) === "ENABLED";
   const selection = resolveAnalysisRange(params);
   const { startDate, endDate, preset: activePreset } = selection;
   const periodRanges = analysisComparisonRanges(selection, activePreset);
@@ -95,6 +105,10 @@ export default async function ReportsPage({ searchParams }: PageProps) {
   type RevenueByCategory = Awaited<ReturnType<typeof monthlyRevenueByCategory>>;
 
   const dateRangeOpts = { startDate, endDate: effectiveEndDate, activeStoreId: reportsStoreId };
+  // Started alongside the other reads; a failure shows its own notice without affecting the rest of the page.
+  const careOutcomesRead: Promise<CareOutcomeSummary | null | undefined> = careOutcomesVisible && reportsStoreId
+    ? withTiming("careOutcomes", timer, () => getSteamfootCareOutcomes(reportsStoreId, { startDate, endDate: effectiveEndDate })).catch(() => null)
+    : Promise.resolve(undefined);
   const [storeSummary, revenueByCategory, plan, periodMetrics, performanceTrends, trialSourceMetrics, revenueMix, sixMonthRevenueMixTrend] = await Promise.all([
     withTiming("monthlyStoreSummary", timer, () => monthlyStoreSummary(month, dateRangeOpts)),
     withTiming("monthlyRevenueByCategory", timer, () => monthlyRevenueByCategory(month, dateRangeOpts)),
@@ -105,6 +119,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
     reportsStoreId ? getIndustryRevenueMix(reportsStoreId, startDate, effectiveEndDate) : null,
     reportsStoreId ? getIndustrySixMonthRevenueMixTrend(reportsStoreId) : null,
   ]);
+  const careOutcomes: CareOutcomeSummary | null | undefined = await careOutcomesRead;
   const customerFlowMetrics = periodMetrics?.metrics;
   const conversionMetrics = periodMetrics?.metrics;
   const retentionMetrics = periodMetrics?.metrics;
@@ -225,7 +240,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           <div>
             <h2 id="conversion-analysis-title" className="text-sm font-semibold text-earth-800">成交分析</h2>
             <p className="mt-0.5 text-[11px] leading-relaxed text-earth-400">
-              依所選期間首次完成體驗的顧客統計；體驗後 30 天內首次開卡，即使跨月也計入這批體驗的開卡人數與轉化率。體驗開卡率＝新卡人數÷體驗人數；續卡人數依所選期間付款紀錄按顧客去重。
+              新卡依首次有效付款日統計，續卡依後續付款日統計，同一期間各按人數計算。體驗開卡率依首次體驗日追蹤 30 天，跨月開卡也計入原體驗期間。
             </p>
           </div>
           {conversionMetrics ? (
@@ -244,7 +259,7 @@ export default async function ReportsPage({ searchParams }: PageProps) {
                     key={label as string}
                     label={label as string}
                     value={isRate ? `${value.current.toFixed(1)}%` : `${value.current} ${unit as string}`}
-                    note={isRate ? `${conversionMetrics.convertedCustomers.current} / ${conversionMetrics.trialCustomers.current} 位體驗者` : undefined}
+                    note={isRate ? `${conversionMetrics.cohortConvertedCustomers.current} / ${conversionMetrics.trialCustomers.current} 位體驗者` : undefined}
                     action={<>
                       <div className="mt-2 space-y-1 text-xs text-earth-500">
                         <p>較前期：{formatConversionComparison(value.mom, isRate, unit as string)}</p>
@@ -425,6 +440,8 @@ export default async function ReportsPage({ searchParams }: PageProps) {
           returned={retentionMetrics.returnedCustomers} pending={retentionMetrics.unreturnedCustomers}
           rate={retentionMetrics.retentionRate} customers={periodMetrics.retentionCustomers}
         /> : <p className="rounded-xl border border-earth-200 bg-white p-3 text-sm text-earth-500">請先選擇店舖查看顧客回流。</p>}
+
+        {careOutcomes !== undefined ? <CareOutcomeSection summary={careOutcomes} /> : null}
 
         <section className="rounded-xl border border-earth-200 bg-white">
           <div className="flex items-center justify-between px-3 py-2">

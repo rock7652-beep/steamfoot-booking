@@ -1,0 +1,755 @@
+{
+  "baseCommit": "9d31a85ae6833d584dba5a9cc36a1d894f256539",
+  "branch": "feat/messenger-store-onboarding",
+  "sourceState": "Validation snapshot of candidate branch before submitting for review; no production deployment.",
+  "sourceHashes": {
+    "src/lib/store-channel-credentials.ts": "def3b5cad0604d70548ae25be10a5ae92082a8197a790e59b4f510930370a1e3",
+    "src/lib/messenger-config.ts": "39319d603e633896a807e83dee64eaced1602c4191605ade1ec866320e023853",
+    "src/server/services/store-channel-onboarding.ts": "1b30e0553dbc91fe572e7ccca1f201e06cbadc856752daafa8a7637b02e3decb",
+    "src/app/api/store-channels/messenger/route.ts": "9c9e1394525138b5a07a5470183cc81dc3b7bccbea670d795ca4a54e9a153667",
+    "src/app/api/store-channels/messenger/callback/route.ts": "19b506da5e12e869d27c73d174f3bb4690f17b99cac2f4bf462e4b9fee1a1b51",
+    "src/app/api/messenger/webhook/route.ts": "22edfbe4f63f350bf3af4d76f4fbb8a43dc2e43d426e2f67f3f770aa47ca46e3",
+    "src/__tests__/messenger-app-access-token.test.ts": "a961daa82db981ee771a6512296d2aedc1e285045af10894e5c12e0410cfdd52",
+    "src/__tests__/store-channel-onboarding.test.ts": "79d6d024bab7b81ea12099688d59895c57928d8db0eb22f3ef72e7742bb019f2",
+    "src/__tests__/messenger-onboarding-integration.test.ts": "1697faefd2539682bd5f7413bae6d8a75806f0b5fc33afe24200e425c31f8bb8",
+    "src/__tests__/messenger-connection-row-client.test.ts": "331a4b6e7a87a4801ab5a08590d32c208ccdb85d94d16501eb5e3faf8a6b535d",
+    "scripts/qa/messenger-onboarding-ui.mjs": "43bacf641c2a478841b700a37d54ddfab82fac0e3a78fac72b2e0bf9d37f8775",
+    "src/__tests__/helpers/messenger-native-test-db.ts": "e570d47b07e33e3e1eb34aed7c802e1d7349ee8b6cbb3382b606faa3c244494b",
+    "package.json": "18ffa26cd6a57d7ab61b8a2502b8dac4524ab87b1db5a08ad11e54d74b234d63",
+    "package-lock.json": "62e536a02c98f6c673505350227fc40b5294fb6bacc6c8c3393c98625f1ed474"
+  },
+  "productionWritesThisRun": false,
+  "externalMetaRequestsThisRun": false,
+  "credentialValuesPersisted": false,
+  "results": [
+    {
+      "id": "messenger-regression",
+      "gate": "ci",
+      "status": "PASS",
+      "files": 28,
+      "tests": 130,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "id": "typescript",
+      "gate": "ci",
+      "status": "PASS",
+      "command": "NODE_OPTIONS=--max-old-space-size=8192 npx tsc --noEmit"
+    },
+    {
+      "id": "eslint",
+      "gate": "ci",
+      "status": "PASS",
+      "warnings": 1,
+      "reason": "Pre-existing unused _token in messenger-config.ts; no errors."
+    },
+    {
+      "id": "embedded-postgresql-routes-webhook",
+      "gate": "ci",
+      "status": "PASS",
+      "reason": "Actual migration and service SQL run in disposable PGlite. Identity, cookies, permission decisions, audit sink and Meta HTTP are simulated."
+    },
+    {
+      "id": "browser-desktop-ipad-rwd",
+      "gate": "release",
+      "status": "PASS",
+      "reason": "Connected Chrome on hosted static component preview. All 6 viewports passed overflow and 44px controls checks; synthetic API only, not authenticated app or physical devices.",
+      "evidence": "component-browser-report.json"
+    },
+    {
+      "id": "native-postgresql-prisma-pool",
+      "gate": "release",
+      "status": "PASS",
+      "reason": "30/30 same integration cases on PostgreSQL 18 with real generated Prisma 6.19.2 client and connection_limit=1; owned private socket, deny-all egress, sandbox stopped.",
+      "evidence": "native-summary.json"
+    },
+    {
+      "id": "real-meta-oauth-delivery",
+      "gate": "release",
+      "status": "BLOCKED",
+      "reason": "Hosted artifact covers component rendering only; the full Next callback and migration remain undeployed. Real page authorization, subscription, webhook delivery and authenticated full-app journey are not yet accepted."
+    },
+    {
+      "id": "shared-ai-conversation-human-handoff",
+      "gate": "release",
+      "status": "SKIPPED",
+      "reason": "Known separate unfinished multi-channel AI integration. This run tests onboarding, not completeness of Messenger AI service."
+    },
+    {
+      "id": "browser-native-confirm-cancel",
+      "gate": "release",
+      "status": "BLOCKED",
+      "reason": "Native confirm handling detached Chrome; user closed it. Browser cancel/accept branches not both verified; jsdom branches passed."
+    }
+  ],
+  "complete": false,
+  "releaseReady": false,
+  "tests": [
+    {
+      "file": "src/__tests__/ai-butler-workspace-client.test.ts",
+      "cases": [
+        {
+          "name": "keeps other sections' drafts when a save returns newer data, and resyncs after its own save",
+          "status": "passed"
+        },
+        {
+          "name": "a course store sees and saves only the course capabilities; saved steamfoot choices stay unchanged",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/digital-butler-messenger-webhook.test.ts",
+      "cases": [
+        {
+          "name": "Messenger Digital Butler foundation verifies Meta SHA-256 signatures with the raw request body",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Digital Butler foundation uses button templates for compact choices, with visible text fallback and stable postbacks",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Digital Butler foundation renders a confirmation intent with choices as one Messenger button message",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Digital Butler foundation renders a completion URL as a Messenger web URL button",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Digital Butler foundation connects verified Page events to the channel-neutral runtime",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Digital Butler foundation uses the Send API without exposing credentials in logs",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/hq-store-view-messenger-referral.test.ts",
+      "cases": [
+        {
+          "name": "HQ store view uses real store authorization in messenger endpoints blocks another store's audit before service work",
+          "status": "passed"
+        },
+        {
+          "name": "HQ store view uses real store authorization in messenger endpoints blocks another store's repair before service work",
+          "status": "passed"
+        },
+        {
+          "name": "HQ store view uses real store authorization in messenger endpoints blocks another store's graph diagnostic before service work",
+          "status": "passed"
+        },
+        {
+          "name": "HQ store view uses real store authorization in messenger endpoints blocks another store's token fingerprint before service work",
+          "status": "passed"
+        },
+        {
+          "name": "HQ store view uses real store authorization in messenger endpoints blocks reading another store's saved audit",
+          "status": "passed"
+        },
+        {
+          "name": "HQ store view uses real store authorization in messenger endpoints permits same-store operations while retaining the true HQ actor",
+          "status": "passed"
+        },
+        {
+          "name": "HQ store-view referral writes rejects another store before either referral action writes",
+          "status": "passed"
+        },
+        {
+          "name": "HQ store-view referral writes retains same-store referral writes without replacing the real actor",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-app-access-token.test.ts",
+      "cases": [
+        {
+          "name": "Messenger App Access Token derives the standard App ID|App Secret token and only exposes safe metadata",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger App Access Token uses the configured token only when App Secret is unavailable",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-audit-migration-immutability.test.ts",
+      "cases": [
+        {
+          "name": "published MessengerAuditRun migration immutability matches the checksum recorded by the failed Production migration",
+          "status": "passed"
+        },
+        {
+          "name": "published MessengerAuditRun migration immutability does not fold the deferred RLS change into immutable history",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-audit-run-rls-contract.test.ts",
+      "cases": [
+        {
+          "name": "MessengerAuditRun RLS contract keeps RLS out of the immutable historical migration",
+          "status": "passed"
+        },
+        {
+          "name": "MessengerAuditRun RLS contract requires a disabled baseline for reconciliation and reserves RLS for a forward migration",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-completion-diagnostic-panel-contract.test.ts",
+      "cases": [
+        {
+          "name": "Messenger completion diagnostic panel renders only the safe diagnostic fields",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-completion-diagnostic.test.ts",
+      "cases": [
+        {
+          "name": "Messenger completion diagnostic classifies BOOKING string without returning raw values",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger completion diagnostic classifies BOOKING object without returning raw values",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger completion diagnostic classifies contact without returning raw values",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger completion diagnostic classifies other without returning raw values",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger completion diagnostic reports missing selector values and missing CREATE_LEAD steps safely",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-connection-row-client.test.ts",
+      "cases": [
+        {
+          "name": "keeps authorization unavailable while HQ configuration is incomplete",
+          "status": "passed"
+        },
+        {
+          "name": "shows only authorized page names and connects the selected page within the current store",
+          "status": "passed"
+        },
+        {
+          "name": "shows empty and failure states, preserves the connection, and supports retry",
+          "status": "passed"
+        },
+        {
+          "name": "requires server verification before enabling and uses the returned revision for disable",
+          "status": "passed"
+        },
+        {
+          "name": "locks duplicate actions while an operation is pending",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-conversation-reset-action.test.ts",
+      "cases": [
+        {
+          "name": "Messenger conversation reset actions diagnoses the conversation-bound flow version, not the active version, without updating it",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger conversation reset actions rejects non-admin users and out-of-scope or LINE conversations before exposing diagnostics",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger conversation reset actions does not select or return submitted answers, identity, phone, or message content",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger conversation reset actions refuses an end operation outside zhubei before looking up a conversation",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger conversation reset actions requires an exact confirmation and does not start a transaction when it differs",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger conversation reset actions ends only active scoped Messenger conversations and writes the before/after audit in the transaction",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger conversation reset actions does not change an inactive conversation and audits the denied reset",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-graph-diagnostic-route.test.ts",
+      "cases": [
+        {
+          "name": "Messenger Graph diagnostic API rejects unauthenticated, non-admin and cross-store calls",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Graph diagnostic API runs the safe service only for the authorized Zhubei store",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-graph-diagnostic-service.test.ts",
+      "cases": [
+        {
+          "name": "Messenger read-only Graph diagnostic uses only the requested GET endpoints and stores no raw credentials",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger read-only Graph diagnostic identifies a non-Page token and a missing permission from safe evidence",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-migration-reconciliation-contract.test.ts",
+      "cases": [
+        {
+          "name": "Messenger Production migration reconciliation is a fixed, Production-only tool with no user arguments",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Production migration reconciliation matches the recorded immutable migration checksum and stops on changes",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Production migration reconciliation requires the expected failed migration state",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Production migration reconciliation stops when introspected Messenger schema is incomplete",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Production migration reconciliation allows exactly one payment-split migration after reconciliation",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Production migration reconciliation does not use manual SQL or deploy the payment split",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Production migration reconciliation keeps the independent phase-two guard out of the build hook",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-onboarding-integration.test.ts",
+      "cases": [
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration migrates with disabled defaults, same-store FK, unique page binding and public API denial",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration rejects HIDDEN entitlement before any database write or external call",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration rejects LOCKED entitlement before any database write or external call",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration rejects wrong origin, read-only roles and switched stores without side effects",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration fails closed with missing configuration before issuing OAuth state",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration completes OAuth, scopes return to the store, consumes state and never returns page tokens",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration rejects callback cookie mismatch without exchanging credentials",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration rejects callback actor mismatch without exchanging credentials",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration rejects callback store mismatch without exchanging credentials",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration rejects callback expiry mismatch without exchanging credentials",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration rejects callback cancel mismatch without exchanging credentials",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration does not repeat a failed token exchange with the consumed state",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration bounds malformed or repeated provider pagination without fetching provider-supplied URLs",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration cannot select a page absent from the authorized list or another store authorization",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration consumes page selection before subscription, including concurrent and replay requests",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration keeps connection disabled and consumes selection on Meta subscription rejection",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration requires a signed real test delivery before enable; ordinary messages never invoke AI",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration claims test delivery atomically for duplicate signed webhook events",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration does not verify rejected sends and allows retry of the same unexpired code",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration ignores expired codes, rejects stale revisions and fences in-flight verification after disable",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration routes legacy environment pages only when no new connection exists; disabled binding wins",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration requires a positive Meta subscription acknowledgement, even for HTTP 200",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration checks the returned page identity before enabling a verified connection",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration revokes an outstanding test code when disabled",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration does not verify an in-flight delivery after a concurrent disable",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration invalidates an older code when a new test starts and prevents token transplantation",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration cannot authorize or replace a currently enabled connection",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration cannot enable a stale verification while a replacement test starts",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration drops a pending runtime reply after a concurrent channel disable",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger isolated SQL + route + signed webhook integration does not disclose encrypted credentials in status or audit responses",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-page-repair-route.test.ts",
+      "cases": [
+        {
+          "name": "Messenger Page repair admin API rejects unauthenticated and non-admin callers",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Page repair admin API rejects a non-Zhubei or cross-store request before Meta work",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Page repair admin API returns only a safe, blocked token diagnosis with no-store caching",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-page-repair-service.test.ts",
+      "cases": [
+        {
+          "name": "Messenger Page repair fails closed on an invalid Page token without a Meta write or secret leakage",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Page repair writes only the Page subscription after validation, then persists a formal audit",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Page repair rejects non-Zhubei stores before accessing Graph",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-production-audit-route.test.ts",
+      "cases": [
+        {
+          "name": "Messenger audit admin API rejects unauthenticated and non-owner requests",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger audit admin API rejects cross-store requests before running the audit",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger audit admin API creates a store-scoped audit run and returns only its id",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger audit admin API rate limits repeated audit requests for the same owner and store",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger audit admin API does not expose a saved audit run across stores",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger audit admin API returns only safe saved fields",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-production-audit-service.test.ts",
+      "cases": [
+        {
+          "name": "persistent Messenger production audit uses only GET Graph calls and produces a de-identified success result",
+          "status": "passed"
+        },
+        {
+          "name": "persistent Messenger production audit persists safe Graph failures without raw response bodies or credentials",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-recent-conversations-action.test.ts",
+      "cases": [
+        {
+          "name": "recent Messenger conversations action returns only the latest 20 scoped Messenger rows ordered by updatedAt and compares active versions in one flow query",
+          "status": "passed"
+        },
+        {
+          "name": "recent Messenger conversations action never selects sender identity, answers, leads, or message content",
+          "status": "passed"
+        },
+        {
+          "name": "recent Messenger conversations action rejects non-owner roles before querying",
+          "status": "passed"
+        },
+        {
+          "name": "recent Messenger conversations action rejects a non-zhubei scoped store before querying",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-recent-conversations-panel-contract.test.ts",
+      "cases": [
+        {
+          "name": "recent Messenger conversations panel contract uses the existing diagnosis and safe end actions with an explicit second confirmation",
+          "status": "passed"
+        },
+        {
+          "name": "recent Messenger conversations panel contract does not render raw identity or answer fields and hides end controls for inactive conversations",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-token-fingerprint-route.test.ts",
+      "cases": [
+        {
+          "name": "Messenger token fingerprint admin API rejects unauthenticated, unauthorized and malformed requests",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger token fingerprint admin API sends only local fingerprint and format, with no-store caching",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-token-fingerprint-service.test.ts",
+      "cases": [
+        {
+          "name": "Messenger token fingerprint diagnostic returns only fingerprints, format and redacted Graph errors",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger token fingerprint diagnostic detects quotes, newlines and trim changes without exposing content",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/messenger-utility-template.test.ts",
+      "cases": [
+        {
+          "name": "Messenger Utility reminder configuration is disabled by default and requires a complete, exact template order",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Utility reminder configuration uses Meta UTILITY template payload rather than RESPONSE",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger Utility reminder configuration classifies Meta rejection and transport failure without returning response content",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/store-channel-onboarding.test.ts",
+      "cases": [
+        {
+          "name": "Messenger onboarding test boundary binds encrypted credentials to the store and page",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger onboarding test boundary does not reply to ordinary messages or expired test codes",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger onboarding test boundary marks verified only after a real send succeeds",
+          "status": "passed"
+        },
+        {
+          "name": "Messenger onboarding test boundary stores a hash of a short-lived code and rejects stale revisions",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/zhubei-messenger-flow-upgrade.test.ts",
+      "cases": [
+        {
+          "name": "Zhubei Messenger flow completion selector upgrade preserves v12 steps and adds the menu selector only to inquiry-create-lead",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger flow completion selector upgrade normalizes only the published v12 legacy contact contract before adding the selector",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger flow completion selector upgrade does not normalize an arbitrary invalid definition",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger flow completion selector upgrade continues to reject invalid definitions through the standard parser",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger flow completion selector upgrade is idempotent: an already upgraded active definition needs no further version",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/zhubei-messenger-v13-publish-action.test.ts",
+      "cases": [
+        {
+          "name": "Zhubei Messenger v13 publish action lets only the scoped OWNER perform a read-only preview",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish action rejects ADMIN and cross-store access before service calls",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish action accepts no client-controlled flow input and requires the fixed confirmation before apply",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish action returns and logs only a classified safe code when apply fails",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/zhubei-messenger-v13-publish-panel-contract.test.ts",
+      "cases": [
+        {
+          "name": "Zhubei Messenger v13 publish panel contract requires the fixed confirmation and shows the safe preview fields",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish panel contract keeps the server action owner-only and client input limited to confirmation",
+          "status": "passed"
+        }
+      ]
+    },
+    {
+      "file": "src/__tests__/zhubei-messenger-v13-publish-service.test.ts",
+      "cases": [
+        {
+          "name": "Zhubei Messenger v13 publish service diagnostics passes only the repaired immutable definition to the publish transaction",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish service diagnostics publishes a normalized clone for the known v12 legacy required flags",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish service diagnostics does not start a publish transaction when the active version is already upgraded",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish service diagnostics classifies a lock-time precondition change without exposing its detail",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish service diagnostics reports a failed in-transaction recheck without exposing its database detail",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish service diagnostics classifies invalid definitions, database constraints, and transaction failures",
+          "status": "passed"
+        },
+        {
+          "name": "Zhubei Messenger v13 publish service diagnostics exposes only a fixed transaction stage code",
+          "status": "passed"
+        }
+      ]
+    }
+  ],
+  "preview": {
+    "id": "dpl_pXD6UPTPYnzNx34f9aebhKSe5LMk",
+    "url": "https://steamfoot-booking-f49jkx6rr-rock7652-2111s-projects.vercel.app/",
+    "scope": "static component with synthetic API; no production credentials or server runtime"
+  }
+}

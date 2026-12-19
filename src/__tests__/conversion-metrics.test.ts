@@ -48,7 +48,7 @@ describe("buildConversionMetrics", () => {
     expect(metrics.trackedConversions.current).toBe(1);
     expect(metrics.convertedCustomers.current).toBe(selection.convertedCustomerIds.size);
   });
-  it("backfills both opening people and rate to the period of the trial even across months", () => {
+  it("attributes openings to payment month and conversion rate to trial month", () => {
     const metrics = buildConversionMetrics(
       "2026-07",
       [trial("same-day", "2026-07-10"), trial("later", "2026-07-10")],
@@ -60,7 +60,7 @@ describe("buildConversionMetrics", () => {
     );
 
     expect(metrics.trialCustomers.current).toBe(2);
-    expect(metrics.convertedCustomers.current).toBe(2);
+    expect(metrics.convertedCustomers.current).toBe(1);
     expect(metrics.conversionRate.current).toBe(100);
     expect(metrics.unconvertedCustomers.current).toBe(0);
 
@@ -74,7 +74,7 @@ describe("buildConversionMetrics", () => {
     );
     expect(august.currentTrialConversions.current).toBe(0);
     expect(august.trackedConversions.current).toBe(1);
-    expect(august.convertedCustomers.current).toBe(0);
+    expect(august.convertedCustomers.current).toBe(1);
   });
 
   it("uses confirmation day for the 30-day window but retains the trial period attribution", () => {
@@ -86,10 +86,10 @@ describe("buildConversionMetrics", () => {
     };
     const trials = [trial("bank-transfer", "2026-07-03")];
 
-    expect(buildConversionMetrics("2026-07", trials, [deferred]).convertedCustomers.current).toBe(1);
+    expect(buildConversionMetrics("2026-07", trials, [deferred]).convertedCustomers.current).toBe(0);
     const august = buildConversionMetrics("2026-08", trials, [deferred]);
     expect(august.trackedConversions.current).toBe(1);
-    expect(august.convertedCustomers.current).toBe(0);
+    expect(august.convertedCustomers.current).toBe(1);
   });
 
   it("excludes cancelled or missing wallet rights but retains partially refunded rights", () => {
@@ -157,12 +157,12 @@ describe("30-day conversion and renewal boundaries", () => {
     expect(selected.convertedCustomerIds.has("day30")).toBe(true);
     expect(selected.unconvertedCustomerIds.has("day31")).toBe(false); // already bought; do not chase as a non-buyer
   });
-  it("keeps custom-period opening people and rate on the same trial cohort across months", () => {
+  it("separates custom-period first payments from trial conversion across months", () => {
     const trials = [trial("cross", "2026-10-25")], purchases = [purchase("cross", "2026-11-04T04:00:00Z")];
     const october = selectConversionCustomerIds("2026-10", trials, purchases, {startDate:"2026-10-25",endDate:"2026-10-31"});
     expect(october.cohortConvertedCustomerIds.size).toBe(1);
     expect(october.currentTrialConvertedCustomerIds.size).toBe(0);
-    expect(october.convertedCustomerIds.size).toBe(1);
+    expect(october.convertedCustomerIds.size).toBe(0);
     const november = selectConversionCustomerIds("2026-11", trials, purchases);
     expect(november.trackedConvertedCustomerIds.size).toBe(1);
     expect(november.trialCustomerIds.size).toBe(0);
@@ -198,10 +198,11 @@ describe("30-day conversion and renewal boundaries", () => {
   });
 });
 
-it("excludes day-31 or unrelated direct purchases from both trial-cohort openings and conversion rate", () => {
+it("counts both late and direct first purchases in their payment month without changing trial conversion", () => {
  const trials=[trial("late","2026-10-01")];
  const purchases=[purchase("late","2026-11-02T04:00:00Z"),purchase("direct","2026-11-03T04:00:00Z")];
- expect(buildConversionMetrics("2026-11",trials,purchases).convertedCustomers.current).toBe(0);
+ expect(buildConversionMetrics("2026-11",trials,purchases).convertedCustomers.current).toBe(2);
+ expect([...selectConversionCustomerIds("2026-11",trials,purchases).convertedCustomerIds]).toEqual(["late","direct"]);
  expect(buildConversionMetrics("2026-10",trials,purchases).convertedCustomers.current).toBe(0);
  expect(buildConversionMetrics("2026-10",trials,purchases).conversionRate.current).toBe(0);
  expect(buildConversionMetrics("2026-11",trials,purchases).trackedConversions.current).toBe(0);

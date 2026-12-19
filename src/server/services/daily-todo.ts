@@ -8,34 +8,44 @@ import { addTaiwanDuration, dayRange, toLocalDateStr } from "@/lib/date-utils";
  */
 export type DailyTodoModule = "steamfoot" | "course" | "beauty";
 /** pendingPayment: payments awaiting the store's confirmation now; incompleteService: yesterday's services or class
- * attendance still not completed. */
+ * attendance still not completed (the 09:00 digest), or, for the 22:00 report, today's that were due by now. */
 export type DailyTodoCounts = { pendingPayment: number; incompleteService: number };
+/** Which day's services the count covers: the 09:00 digest looks back at yesterday, the 22:00 report at today until now. */
+export type DailyTodoDay = "yesterday" | "today";
 
 type BeautyCounts = {
   beautyPurchase: { count(args: { where: { storeId: string; status: "PENDING" } }): Promise<number> };
   beautyAppointment: { count(args: { where: { storeId: string; status: "RESERVED"; endsAt: { gte: Date; lte: Date } } }): Promise<number> };
 };
 
+/** The window of services a count covers: yesterday whole, or today from its start until now. */
+export function dailyTodoServiceWindow(day: DailyTodoDay, now: Date): { start: Date; end: Date } {
+  const today = toLocalDateStr(now);
+  if (day === "today") return { start: dayRange(today).start, end: now };
+  return dayRange(addTaiwanDuration(today, -1, "DAY"));
+}
+
 /** Each module's counts from its own data. 美業 may pass its transaction client (the reminder runs under the store lock). */
-export async function dailyTodoCounts(module: DailyTodoModule, storeId: string, now: Date, beauty?: BeautyCounts): Promise<DailyTodoCounts> {
+export async function dailyTodoCounts(module: DailyTodoModule, storeId: string, now: Date, beauty?: BeautyCounts,
+  day: DailyTodoDay = "yesterday"): Promise<DailyTodoCounts> {
   if (module === "course") {
     const { getCourseManagerTodoCounts } = await import("@/server/queries/course-manager-todos");
-    const c = await getCourseManagerTodoCounts(storeId, now);
+    const c = day === "today" ? await getCourseManagerTodoCounts(storeId, now, "today") : await getCourseManagerTodoCounts(storeId, now);
     return { pendingPayment: c.pendingPaymentCount, incompleteService: c.incompleteServiceCount };
   }
   if (module === "beauty") {
     const db = beauty ?? (await import("@/lib/beauty-db")).beautyPrisma;
-    const yesterday = dayRange(addTaiwanDuration(toLocalDateStr(now), -1, "DAY"));
+    const window = dailyTodoServiceWindow(day, now);
     const [pendingPayment, incompleteService] = await Promise.all([
       db.beautyPurchase.count({ where: { storeId, status: "PENDING" } }),
-      db.beautyAppointment.count({ where: { storeId, status: "RESERVED", endsAt: { gte: yesterday.start, lte: yesterday.end } } }),
+      db.beautyAppointment.count({ where: { storeId, status: "RESERVED", endsAt: { gte: window.start, lte: window.end } } }),
     ]);
     return { pendingPayment, incompleteService };
   }
   const [{ prisma }, digest] = await Promise.all([import("@/lib/db"), import("./daily-action-digest")]);
   const [pendingPayment, incompleteService] = await Promise.all([
     prisma.transaction.count({ where: digest.pendingPaymentWhere(storeId) }),
-    digest.countYesterdayIncompleteServices(storeId, now),
+    day === "today" ? prisma.booking.count({ where: digest.incompleteBookingWhere(storeId, now, "today") }) : digest.countYesterdayIncompleteServices(storeId, now),
   ]);
   return { pendingPayment, incompleteService };
 }

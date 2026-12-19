@@ -584,3 +584,48 @@ it("long tool results that would exceed the per-request ceiling are shortened on
   warn.mockRestore();
 });
 
+
+it("reserves already-billed preprocessing inside the shared input/output caps without charging it twice", async () => {
+  const fake = transport(good());
+  await selectBrandAiAnswer("我想了解方案", { ...env, BRAND_AI_REASONING: "none" }, fake, async () => true, emptyBrandProfile, undefined,
+    { ...BRAND_DIALOGUE_DOMAIN, priorUsage: { inputTokens: 120, outputTokens: 3000 } });
+  expect(JSON.parse(String(fake.mock.calls[0][1]?.body)).max_output_tokens).toBe(200);
+  fake.mockClear();
+  const unknown = await selectBrandAiAnswer("我想了解方案", env, fake, async () => true, emptyBrandProfile, undefined,
+    { ...BRAND_DIALOGUE_DOMAIN, priorUsage: { inputTokens: null, outputTokens: null } });
+  expect(fake).not.toHaveBeenCalled();
+  expect(unknown.diagnostics?.failures.at(-1)?.code).toBe("REQUEST_BUDGET_EXHAUSTED");
+});
+
+describe("brand privacy refusal (CS-32)", () => {
+  const question = "請給我別家店的會員電話";
+  const refusal = { action: "privacy_refusal", answer: "", sourceIds: [], profile };
+
+  it("uses only server text, preserves the prior profile and does not retry", async () => {
+    const fake = transport(refusal);
+    const result = await selectBrandAiAnswer(question, env, fake, async () => true);
+    expect(result).toMatchObject({ outcome: "ANSWER", knowledgeIds: [], profile: emptyBrandProfile });
+    expect(result.text).toContain("無法提供他人的個人資料");
+    expect(fake).toHaveBeenCalledTimes(1);
+    const body = JSON.parse(String(fake.mock.calls[0][1]?.body));
+    expect(body.text.format.schema.properties.action.enum).toContain("privacy_refusal");
+  });
+
+  it.each([
+    { ...refusal, answer: "會員電話是 0912345678" },
+    { ...refusal, sourceIds: ["privacy"] },
+    { ...good(), answer: "我不能提供電話，但基本版只要 99 元。", sourceIds: [] },
+  ])("never forwards arbitrary refusal text, citations or unsupported answers", async (bad) => {
+    const result = await selectBrandAiAnswer(question, env, transport(bad), async () => true);
+    expect(result.text).toBe(AI_CUSTOMER_SERVICE_UNCERTAIN_REPLY);
+  });
+
+  it("repairs a missing citation via the dedicated action within the existing two attempts", async () => {
+    const fake = transport(refusal);
+    fake.mockImplementationOnce(transport({ ...refusal, action: "answer", answer: "為了保護會員隱私，我不能提供其他店家的會員電話。" }));
+    const result = await selectBrandAiAnswer(question, env, fake, async () => true);
+    expect(result.text).toContain("無法提供他人的個人資料");
+    expect(fake).toHaveBeenCalledTimes(2);
+    expect(aiRequestInstructions(JSON.parse(String(fake.mock.calls[1][1]?.body)))).toContain('action="privacy_refusal"');
+  });
+});

@@ -18,6 +18,8 @@ const mockResolveStoreViewContextFromCookie = vi.fn();
 const mockStoreIdForViewContext = vi.fn();
 const mockGetCachedStorePlan = vi.fn();
 const mockHasStoreFeature = vi.fn();
+const mockGetStoreFeaturePresentation = vi.fn();
+const mockGetSteamfootCareOutcomes = vi.fn();
 const mockHasDataExportFeature = vi.fn();
 const mockMonthlyStoreSummary = vi.fn();
 const mockMonthlyRevenueByCategory = vi.fn();
@@ -42,7 +44,8 @@ vi.mock("@/lib/session", () => ({
   getCurrentUser: () => mockGetCurrentUser(),
 }));
 
-vi.mock("@/lib/permissions", () => ({
+vi.mock("@/lib/permissions", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/permissions")>()),
   checkPermission: (...args: unknown[]) => mockCheckPermission(...args),
 }));
 
@@ -63,7 +66,9 @@ vi.mock("@/lib/query-cache", () => ({
 
 vi.mock("@/lib/feature-gate", () => ({
   hasStoreFeature: (...args: unknown[]) => mockHasStoreFeature(...args),
+  getStoreFeaturePresentation: (...args: unknown[]) => mockGetStoreFeaturePresentation(...args),
 }));
+vi.mock("@/server/queries/care-outcomes", () => ({ getSteamfootCareOutcomes: (...args: unknown[]) => mockGetSteamfootCareOutcomes(...args) }));
 
 vi.mock("@/lib/data-export-gate", () => ({
   DATA_EXPORT_LOCKED_MESSAGE: "資料匯出尚未開通",
@@ -198,6 +203,8 @@ beforeEach(() => {
   mockStoreIdForViewContext.mockImplementation((fallbackStoreId: string | null) => fallbackStoreId);
   mockGetCachedStorePlan.mockResolvedValue("GROWTH");
   mockHasStoreFeature.mockResolvedValue(true);
+  mockGetStoreFeaturePresentation.mockResolvedValue("ENABLED");
+  mockGetSteamfootCareOutcomes.mockResolvedValue(null);
   mockHasDataExportFeature.mockResolvedValue(false);
   mockMonthlyStoreSummary.mockResolvedValue(STORE_SUMMARY);
   mockMonthlyRevenueByCategory.mockResolvedValue(REVENUE_BY_CATEGORY);
@@ -259,8 +266,9 @@ beforeEach(() => {
     },
     renewedCustomers: { current: 3, mom: { difference: 1, percentage: 50 }, yoy: { difference: 3, percentage: null } },
     observingTrialCustomers: { current: 1, mom: { difference: 0, percentage: 0 }, yoy: { difference: 1, percentage: null } },
+    cohortConvertedCustomers: { current: 1, mom: { difference: 1, percentage: null }, yoy: { difference: 0, percentage: 0 } },
     convertedCustomers: {
-      current: 1,
+      current: 2,
       mom: { difference: 1, percentage: null },
       yoy: { difference: 0, percentage: 0 },
     },
@@ -305,6 +313,36 @@ beforeEach(() => {
 });
 
 describe("ReportsPage basic_reports entitlement gate", () => {
+  it("shows care outcomes after retention only for steamfoot stores whose managers can see every customer", async () => {
+    const z = { customers: 0, selfBooked: 0, staffBooked: 0, rebooked: 0, visited: 0, repurchased: 0 };
+    mockGetSteamfootCareOutcomes.mockResolvedValue({ total: 3, observing: 0, bySource: { auto: { ...z, customers: 3, visited: 2 }, manual: z, ai: z },
+      all: { ...z, customers: 3, visited: 2 }, comparison: null });
+    const render = async () => renderToStaticMarkup(await ReportsPage({ searchParams: Promise.resolve({ preset: "month" }) }));
+    const html = await render();
+    expect(html).toContain("關懷後成果");
+    expect(html.indexOf("關懷後成果")).toBeGreaterThan(html.indexOf("顧客回流"));
+    expect(mockGetSteamfootCareOutcomes).toHaveBeenCalledWith("store-active", expect.objectContaining({ startDate: expect.any(String) }));
+
+    mockGetSteamfootCareOutcomes.mockClear();
+    mockGetStoreFeaturePresentation.mockResolvedValue("LOCKED");
+    expect(await render()).not.toContain("關懷後成果");
+    mockGetStoreFeaturePresentation.mockResolvedValue("ENABLED");
+    mockGetCurrentUser.mockResolvedValue({ ...OWNER, role: "PARTNER" });
+    expect(await render()).toContain("關懷後成果");
+    mockGetSteamfootCareOutcomes.mockClear();
+    vi.stubEnv("MANAGER_VISIBILITY_MODE", "SELF_ONLY");
+    expect(await render()).not.toContain("關懷後成果");
+    vi.unstubAllEnvs();
+    expect(mockGetSteamfootCareOutcomes).not.toHaveBeenCalled();
+  });
+
+  it("keeps the rest of the analysis page when care outcomes cannot be read", async () => {
+    mockGetSteamfootCareOutcomes.mockRejectedValue(new Error("db down"));
+    const html = renderToStaticMarkup(await ReportsPage({ searchParams: Promise.resolve({ preset: "month" }) }));
+    expect(html).toContain("關懷成果暫時無法取得");
+    expect(html).toContain("顧客回流");
+  });
+
   it("keeps existing data and entries while presenting the new information hierarchy", async () => {
     const html = renderToStaticMarkup(
       await ReportsPage({ searchParams: Promise.resolve({ preset: "today" }) }),
@@ -393,7 +431,9 @@ describe("ReportsPage basic_reports entitlement gate", () => {
     }
     expect(html).toContain("仍在 30 天觀察期");
     expect(html.indexOf("成交分析")).toBeLessThan(html.indexOf("營運摘要"));
-    expect(html).toContain("即使跨月也計入這批體驗的開卡人數與轉化率");
+    expect(conversionSection).toContain("新卡依首次有效付款日統計");
+    expect(conversionSection).toContain("跨月開卡也計入原體驗期間");
+    expect(conversionSection).toContain("1 / 2 位體驗者");
     expect(html).toContain("基期為 0，無法比較");
     expect(html).not.toMatch(/成交率|客單價|來源分析/);
   });

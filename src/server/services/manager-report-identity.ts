@@ -45,3 +45,20 @@ export async function resolveReportIdentity(storeId: string, value: string | nul
     select: { id: true, displayName: true, user: { select: { role: true } } } });
   return staff ? { staffId: staff.id, role: staff.user.role, name: staff.displayName, key: staff.id } : null;
 }
+
+/**
+ * The back-office account an automatic AI 數位店長日報 follows for one recipient: who authorised it while it still had a
+ * switch, else the store account the recipient was migrated from, else the one active staff member of this store who
+ * signs in with the same LINE account the recipient bound (LINE verified both ends). No match, or more than one: null.
+ */
+export async function recipientReportIdentityValue(storeId: string,
+  recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId: string | null }, database = prisma): Promise<string | null> {
+  if (recipient.staffId ?? recipient.legacyStaffId) return recipient.staffId ?? recipient.legacyStaffId;
+  const lineUserId = recipient.lineUserId?.trim();
+  if (!lineUserId) return null;
+  const staff = await database.staff.findMany({
+    where: { storeId, status: "ACTIVE", user: { status: "ACTIVE", accounts: { some: { provider: "line", providerAccountId: lineUserId } } } },
+    select: { id: true }, take: 2,
+  });
+  return staff.length === 1 ? staff[0].id : null;
+}

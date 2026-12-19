@@ -8,6 +8,7 @@ import { ReminderSectionPicker } from "./reminder-section-picker";
 import { LineQuotaEmailSetting } from "./line-quota-email-setting";
 import { WorkOrderNotificationSetting } from "@/components/admin/work-order-notification-setting";
 import { TrialCareCard } from "./trial-care-card";
+import { ReturnCareCard } from "./return-care-card";
 import { defaultTrialCareRules, readTrialCareRules } from "@/lib/trial-care";
 import { FeatureGate } from "@/components/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
@@ -39,7 +40,7 @@ export function SteamReminderView({ data }: { data: SteamReminderData }) {
       />
     );
   } else {
-    const { state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, workOrderEnabled, activationEnabled } = data.content;
+    const { state, balance, packageBody, trial, expiry, cron, care, careLogs, careStore, workOrderEnabled, activationEnabled, returnCare } = data.content;
     content = (
       <><LineMessagePolicy preview={previewBlocked} paused={data.deliveryPaused} resumeAt={data.deliveryResumeAt}/><ReminderSectionPicker key={storeId} initial={customerSection} sections={[
         { key: "booking-reminders", label: "預約前提醒", content: (
@@ -57,6 +58,12 @@ export function SteamReminderView({ data }: { data: SteamReminderData }) {
             <TrialCareCard key={`${storeId}-${care?.updatedAt.toISOString() ?? "new"}`} storeId={storeId} storeName={careStore.name} initialEnabled={care?.enabled ?? false} initialRules={care ? readTrialCareRules(care.rules) : defaultTrialCareRules()} logs={careLogs.map(log => ({ id: log.id, customerId: log.customerId, customerName: log.customer.name, stage: log.stage, status: log.status, reason: log.reason, createdAt: log.createdAt.toISOString() }))} />
           </section>
         ) },
+        // HQ 三態：顧客經營為 HIDDEN 時不顯示此項。
+        ...(returnCare.hidden ? [] : [{ key: "return-care", label: "AI 自動關懷", content: (
+          <section className="min-w-0">
+            <ReturnCareCard key={`${storeId}-${returnCare.on}`} storeId={storeId} storeName={careStore.name} panel={returnCare} readOnly={data.readOnly} />
+          </section>
+        ) }]),
         { key: "plan-reminders", label: "方案提醒", content: (
           <section className="min-w-0">
             <PlanActivationNotificationSetting key={`${storeId}-activation`} storeId={storeId} initialEnabled={activationEnabled} readOnly={data.readOnly}/>

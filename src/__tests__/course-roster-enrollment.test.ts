@@ -1,5 +1,8 @@
 vi.mock("@/server/services/sports-staging-schedule",()=>({readSportsSessionRule:vi.fn().mockResolvedValue(null)}));
-import {beforeEach,expect,it,vi} from "vitest";
+import {afterEach,beforeEach,expect,it,vi} from "vitest";
+// This unit fixture must not start background ErrorLog writes against a real Prisma client.
+vi.mock("@/lib/error-logger",()=>({logError:vi.fn(),categorizeError:()=>"UNKNOWN"}));
+afterEach(async()=>{await vi.dynamicImportSettled();});
 const m=vi.hoisted(()=>({source:vi.fn(),sessions:vi.fn(),previous:vi.fn(),reserve:vi.fn(),manager:vi.fn()}));
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
 vi.mock("@/lib/feature-gate",()=>({getStoreLimitsByStoreId:vi.fn().mockResolvedValue({maxMonthlyBookings:1000})}));

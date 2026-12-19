@@ -1,3 +1,4 @@
+import { auth } from "@/lib/auth";
 import { notFound } from "next/navigation";
 import {
   resolveCentralMemberLiffId,
@@ -41,13 +42,24 @@ export default async function LiffProfilePage() {
     return <NotOpenForLiff message={`${presentation.name} 尚未開通 LINE Mini App`} />;
   }
 
+  const user = presentation.id === process.env.STORE_AI_MESSENGER_STORE_IDS &&
+    process.env.MESSENGER_MEMBER_PILOT_USER_ID ? (await auth())?.user : null;
+  const manageLink = user?.role === "CUSTOMER" && user.storeId === presentation.id &&
+    user.id === process.env.MESSENGER_MEMBER_PILOT_USER_ID;
+
   return (
-    <ProfileView
-      storeSlug={presentation.slug}
-      storeName={presentation.name}
-      liffId={liffId}
-      contactUrl={presentation.contactUrl}
-    />
+    <>
+      <ProfileView
+        storeSlug={presentation.slug}
+        storeName={presentation.name}
+        liffId={liffId}
+        contactUrl={presentation.contactUrl}
+      />
+      {manageLink && (
+        <a className="mx-auto mb-24 flex min-h-12 max-w-md items-center justify-center px-4 text-emerald-800 underline"
+          href={`/s/${presentation.slug}/member-link/messenger`}>管理 Messenger 綁定</a>
+      )}
+    </>
   );
 }
 

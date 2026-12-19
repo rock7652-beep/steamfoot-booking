@@ -1,0 +1,32 @@
+{
+  "postgres": "postgres (PostgreSQL) 18.7 (Ubuntu 18.7-1.pgdg26.04+5)",
+  "prisma": "6.19.2",
+  "connectionLimit": 1,
+  "total": 41,
+  "passed": 41,
+  "failed": 0,
+  "skipped": 0,
+  "hashes": {
+    "src/server/services/store-channel-onboarding.ts": "0e6f2443bff60461d56af463db671c7f36049e7e7c2ae2cf2e3419c8a88e18fc",
+    "src/server/services/messenger-authorization-lifecycle.ts": "ba0f60a613c5aacd1f206ee444b9347283b72a806c344786443ebe7a03cefbee",
+    "src/server/services/meta-lifecycle-callback.ts": "926a66846dbcf1ccc3e0db539c55398195736aa772fc1f68a9c6b8046c99c0e5",
+    "src/lib/meta-signed-request.ts": "5a5bb0b46ad9d58fc3f2409fbe4fc0240d882265ec90649cb6a08fd007e82011",
+    "src/lib/messenger-delivery-authorization.ts": "4989633d765864ac67c183715c7b799e1f1b416ebaf36ffc7de584e444ba9938",
+    "src/lib/messenger.ts": "6fec3e6c6bf6604bb82fc272462b02d370a0cda88bcb40a4ea00517c697f8ed8",
+    "src/lib/messenger-config.ts": "179451cd63d372f211e74438d806736191f1d3c2df334059c846bf54d279df63",
+    "src/lib/store-channel-credentials.ts": "661bf32ad8cf10e1b2acf20b355c0d88cf097a0239bbd09d362196f29df5e582",
+    "src/app/api/store-channels/messenger/callback/route.ts": "ee602ccdba50c2931f122a7af616ce2277d8ec13a5c60f03f26c841af72051d1",
+    "src/app/api/store-channels/messenger/data-deletion/status/route.ts": "1c095cf11489a199617905067c70be31dce83313415776d0b9e582c545214995",
+    "src/__tests__/messenger-onboarding-integration.test.ts": "f8e9e1cc799b6c32431560ef5f2a21821e2e169baff0300dc37367e565532e16",
+    "prisma/migrations/20261211150000_meta_authorization_lifecycle/migration.sql": "d911cd6cf058fe3f75d16293556e6a0b26b5facd63d15360aed2b2b928e4cd0f",
+    "prisma/migrations/20261211163000_messenger_managed_page_barrier/migration.sql": "a0324305dd08a70897fd7c2cc2a1d7a5eb45e02c62dccac84647cb95a98a01a0"
+  },
+  "sourceCommit": "3beebf8999d1067e6ac240ee6551faecd0a005d4",
+  "sourceTree": "28bbeeafa057a116c59fed6ed4387c50d012bc49",
+  "jobUrl": "https://github.com/rock7652-beep/steamfoot-booking/actions/runs/48744003040/job/149843167872",
+  "sourceHashesVerified": true,
+  "cleanup": "private PostgreSQL stopped and runtime removed by runner finally block; CI job PASS",
+  "network": "private Unix socket with no TCP listener; Meta HTTP mocked; CI runner network not deny-all",
+  "realMeta": false,
+  "production": false
+}

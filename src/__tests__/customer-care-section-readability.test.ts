@@ -13,6 +13,11 @@ vi.mock("@/components/desktop", () => ({
     ),
 }));
 
+vi.mock("@/app/(dashboard)/dashboard/growth/_components/care-auto-actions", () => ({
+  AutoCareLine: () => null,
+  AutoCareBatchButton: () => null,
+}));
+
 vi.mock("@/app/(dashboard)/dashboard/growth/_components/care-row-actions", () => ({
   CareRowActions: () => React.createElement("div", null, "查看顧客 建立預約 複製話術 追蹤"),
 }));

@@ -1,6 +1,7 @@
 // Isolated acceptance of the store AI for a course (fitness) store on its own configured official LINE, on a
 // disposable full-schema PostgreSQL with the course tables (P1 cross-module, read-only).
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-course.pg.test.ts
+import { describeRealModel, realConversation, realModelEnv, realModelTransport } from "./helpers/store-ai-real-model";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiRequestData } from "./helpers/ai-request";
 
@@ -62,7 +63,7 @@ const notify = vi.fn(async () => ({ status: "sent" as const, sentCount: 1, faile
 const loading = vi.fn(async () => ({ started: true as const }));
 let event = 0;
 const send = (lineUserId: string, text: string, transport: typeof fetch, extra: { channel?: boolean } = {}) =>
-  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId: `course-evt-${++event}`, sourceType: "user", env, transport,
+  handleStoreAiLineText({ storeId: STORE, lineUserId, text, replyToken: "rt", webhookEventId: `course-evt-${++event}`, sourceType: "user", env: transport === realModelTransport ? realModelEnv() : env, transport,
     reply: reply as never, notify: notify as never, loading: loading as never,
     ...(extra.channel ? { channel: { channelAccountId: lineConfig.destination, messageId: `m-${event}`, occurredAt: new Date() },
       handoff: async () => "NO_SUPPORT_CHANNEL" as const } : {}) });
@@ -680,7 +681,9 @@ it.skipIf(!enabled)("P2-2: a confirmation after the consequence changed needs a 
 // P3-2: the course store's AI 數位店長日報 reads its numbers from the course home's own SQL on the real schema.
 it.skipIf(!enabled)("the course report counts yesterday's attendance, today's classes and expiring cards from course data", async () => {
   await seed();
+  // The report sent at 22:00 the evening before: `yesterday` is the reported day, `today` the next day (the report's fields).
   const today = toLocalDateStr(), yesterday = addTaiwanDuration(today, -1, "DAY");
+  const reportAt = (await import("@/lib/date-utils")).parseTaipeiDateTime(yesterday, "22:00")!;
   const past = await courseSession(STORE, { name: "昨日瑜伽", time: "10:00", date: yesterday });
   await book(past, "mem-a", "card-a");
   await book(past, "mem-b", "card-b");
@@ -692,7 +695,7 @@ it.skipIf(!enabled)("the course report counts yesterday's attendance, today's cl
   // card-b (remaining 12) expires within 14 days; card-a (60 days) does not.
   await coursePrisma.coursePointCard.update({ where: { id: "card-b" }, data: { expiresAt: at(addTaiwanDuration(today, 5, "DAY"), "23:59") } });
   const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
-  const report = await buildStoreManagerReport(STORE, new Date());
+  const report = await buildStoreManagerReport(STORE, reportAt);
   expect(report).toMatchObject({ module: "course", yesterday: { revenue: 0, visits: 1 }, today: { sessions: 1, bookings: 1 },
     expiringPlans: { count: 1, days: 14 } });
   const lines = formatStoreManagerReport(report, { revenue: true, bookings: true, plans: true, ai: true, payments: true });
@@ -1055,3 +1058,65 @@ it.skipIf(!enabled)("M3 music: a supplementary tuition receipt recorded after th
     await prisma.$executeRawUnsafe(`DROP TABLE IF EXISTS "CourseMusicReceipt"`);
   }
 });
+
+it.skipIf(!enabled)("E7 care context (course): the member's recent card notices reach the model; a stopped balance reminder keeps only its label", async () => {
+  await seed();
+  await prisma.$executeRawUnsafe(`TRUNCATE "CourseBalanceReminderPreference"`);
+  const day = 86_400_000;
+  for (const id of [STORE, OTHER]) await prisma.messageTemplate.create({ data: { id: `course-low-balance:${id}`, storeId: id, name: "課程低可用額度提醒", body: "-" } });
+  await prisma.messageLog.create({ data: { storeId: STORE, customerId: "mem-a", channel: "LINE", status: "SENT", courseCardId: "card-a",
+    templateId: `course-low-balance:${STORE}`, sentAt: new Date(Date.now() - day), renderedBody: "團課 12 堂剩 1 堂，可以考慮續購" } });
+  await prisma.messageLog.create({ data: { storeId: STORE, customerId: "mem-a", channel: "LINE", status: "SENT", courseCardId: "card-a",
+    sentAt: new Date(Date.now() - 2 * day), renderedBody: "團課 12 堂將於 14 天後到期" } });
+  await prisma.customer.create({ data: { id: "mem-x-e7", storeId: OTHER, name: "別店學員", phone: "0900000099" } });
+  await prisma.messageLog.create({ data: { storeId: OTHER, customerId: "mem-x-e7", channel: "LINE", status: "SENT", courseCardId: "card-x",
+    templateId: `course-low-balance:${OTHER}`, sentAt: new Date(Date.now() - day), renderedBody: "別店學員的額度提醒" } });
+  const transport = vi.fn<typeof fetch>().mockImplementationOnce(final("目前團課 12 堂剩 7 堂。", ["customer-care-notices"]));
+  expect(await send("U-course", "收到通知了，我還剩幾堂？", transport)).toBe("REPLIED");
+  let care = (aiRequestData(body(transport)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).toContain("剩 1 堂"); expect(care).toContain("14 天後到期"); expect(care).toContain("以即時查詢為準");
+  expect(care).not.toContain("別店學員");
+  await coursePrisma.courseBalanceReminderPreference.create({ data: { storeId: STORE, customerId: "mem-a", stoppedAt: new Date(), lastEventAt: new Date() } });
+  const again = vi.fn<typeof fetch>().mockImplementationOnce(final("好的。", ["customer-care-notices"]));
+  expect(await send("U-course", "你好", again)).toBe("REPLIED");
+  care = (aiRequestData(body(again)).approvedKnowledge as { id: string; text: string }[]).find((s) => s.id === "customer-care-notices")?.text ?? "";
+  expect(care).not.toContain("可以考慮續購"); expect(care).toContain("已停收"); expect(care).toContain("14 天後到期");
+  // A LINE user who is not a verified member gets nothing.
+  const guest = vi.fn<typeof fetch>().mockImplementationOnce(final("您好。", ["store"]));
+  await send("U-guest", "你好", guest);
+  expect((aiRequestData(body(guest)).approvedKnowledge as { id: string }[]).some((s) => s.id === "customer-care-notices")).toBe(false);
+});
+
+for (const moduleName of ["fitness", "music"]) {
+  describeRealModel(moduleName + " LINE closure and follow-up", enabled, () => {
+    it("real model: waits after closure and answers a new balance request", async () => {
+      await seed();
+      if (moduleName === "music") {
+        await prisma.storeFeatureEntitlement.create({ data: { storeId: STORE, featureKey: "business.music", status: "ENABLED" } });
+        await coursePrisma.coursePointCard.create({ data: { id: "card-music", storeId: STORE, planId: "plan-12", nameSnapshot: "鋼琴 10 堂", remaining: 10, unit: "SESSION",
+          requestKey: "card-music", musicValidityDays: 120, expiresAt: new Date("2099-12-31T15:59:59Z") } as never });
+        await coursePrisma.courseCardMember.create({ data: { cardId: "card-music", storeId: STORE, customerId: "mem-a" } });
+      }
+      const delivered: string[] = [];
+      const tools: string[][] = [];
+      const result = await realConversation({
+        module: moduleName, name: "closure-balance", messages: ["有找到了，謝謝唷", moduleName === "music" ? "謝謝，另外請問我的鋼琴課還剩幾堂？" : "謝謝，另外請問我還剩幾堂課？"],
+        say: async (message) => {
+          const before = replies.length;
+          const status = await send("U-course", message, realModelTransport);
+          delivered.push(status);
+          const log = await turnLog();
+          tools.push((log as { tools?: { name: string }[] }).tools?.map(t => t.name) ?? []);
+          return { outcome: log.outcome, text: replies.slice(before).join("") };
+        },
+        inspect: async () => ({ delivered, tools, repliesSent: replies.length, notices: notify.mock.calls.length }),
+      });
+      expect(result.outcomes).toEqual(["WAIT", "ANSWER"]);
+      expect(result.delivered).toEqual(["WAITED", "REPLIED"]);
+      expect(result.tools[0]).toEqual([]);
+      expect(result.tools[1]).toContain("get_my_course_balance");
+      expect(result.repliesSent).toBe(1);
+      expect(result.notices).toBe(0);
+    }, 120_000);
+  });
+}

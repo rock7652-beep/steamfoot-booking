@@ -5,7 +5,7 @@ const m = vi.hoisted(() => ({
   findLog: vi.fn(), createLog: vi.fn(), updateLog: vi.fn(), countLog: vi.fn(),
   prefUpsert: vi.fn(), prefFind: vi.fn(), prefFirst: vi.fn(), prefUpdate: vi.fn(), prefThrow: vi.fn(),
   purchase: vi.fn(), wallets: vi.fn(), future: vi.fn(), messageCount: vi.fn(), messageCreate: vi.fn(),
-  config: vi.fn(), push: vi.fn(), probe: vi.fn(), feature: vi.fn(), tx: vi.fn(),
+  config: vi.fn(), push: vi.fn(), probe: vi.fn(), feature: vi.fn(), tx: vi.fn(), held: vi.fn(),
   spaBookings: vi.fn(), spaBooking: vi.fn(), spaSale: vi.fn(), spaFuture: vi.fn(), spaEntitlement: vi.fn(), spaValue: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ prisma: {
@@ -20,6 +20,8 @@ vi.mock("@/lib/db", () => ({ prisma: {
 vi.mock("@/lib/spa-db", () => ({ spaPrisma: { spaBooking: { findMany: m.spaBookings, findFirst: m.spaBooking, count: m.spaFuture }, spaCreditSale: { count: m.spaSale }, spaEntitlement: { count: m.spaEntitlement }, spaStoredValueEntry: { count: m.spaValue } } }));
 vi.mock("@/lib/line", () => ({ pushMessage: m.push, probeStoreLineRecipient: m.probe }));
 vi.mock("@/lib/feature-gate", () => ({ hasStoreFeature: m.feature }));
+// 與 AI 回店關懷共用的人工接手判斷（digital-butler-fixed-reply-ownership）。
+vi.mock("@/server/services/digital-butler-fixed-reply-ownership", () => ({ conversationHeldByPerson: m.held }));
 vi.mock("@/lib/usage-gate", () => ({ checkReminderSendLimit: () => ({ allowed: true }) }));
 vi.mock("@/server/services/trial-care-plans", () => ({ publicPlanMessages: vi.fn().mockResolvedValue([{ type: "text", text: "本店方案" }]) }));
 import { publicPlanMessages } from "@/server/services/trial-care-plans";
@@ -39,6 +41,7 @@ beforeEach(() => {
   m.purchase.mockResolvedValue(0); m.wallets.mockResolvedValue(0); m.future.mockResolvedValue(0); m.messageCount.mockResolvedValue(0);
   m.config.mockResolvedValue({ lineOfficialUrl: "https://lin.ee/store-a" }); m.probe.mockResolvedValue({ status: "COMPATIBLE" }); m.push.mockResolvedValue({ success: true });
   m.tx.mockImplementation((items: Promise<unknown>[]) => Promise.all(items));
+  m.held.mockResolvedValue(false);
 });
 describe("trial care delivery", () => {
   it("a completed trial without any package still receives the next-day check-in", async () => {
@@ -74,6 +77,13 @@ describe("trial care delivery", () => {
     const result = await runTrialCare(now);
     expect(m.push).not.toHaveBeenCalled(); expect(result.sent).toBe(0);
     expect(m.updateLog).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "SKIPPED", reason: "已錯過發送時間，不補發" } }));
+  });
+  it("does not push while a person is handling the conversation (shared handoff check)", async () => {
+    m.held.mockResolvedValue(true);
+    const result = await runTrialCare(now);
+    expect(m.held).toHaveBeenCalledWith("A", "line-c");
+    expect(m.push).not.toHaveBeenCalled(); expect(result.sent).toBe(0);
+    expect(m.updateLog).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "SKIPPED", reason: "真人客服處理中" } }));
   });
   it("never sends a claimed stage twice", async () => { m.findLog.mockResolvedValue({ id: "log", status: "SENDING" }); await runTrialCare(now); expect(m.push).not.toHaveBeenCalled(); });
   it("honors a stop made after the send was claimed", async () => { m.prefFind.mockResolvedValue({ stoppedAt: now }); await runTrialCare(now); expect(m.push).not.toHaveBeenCalled(); expect(m.updateLog).toHaveBeenCalledWith(expect.objectContaining({ data: { status: "SKIPPED", reason: "顧客已停止接收" } })); });

@@ -18,16 +18,19 @@ export type DigitalButlerInboundTextMessage = {
    * otherwise reject or absorb a free-form message; true hands that message to the AI.
    */
   deferToAi?: () => Promise<boolean>;
+  beforeFixedReply?: () => Promise<boolean>;
 };
 
 export type DigitalButlerOutboundMessageIntent =
   | {
       type: "text";
+      contentSource?: "fixed-reply";
       text: string;
       choices?: Array<{ label: string; value: string }>;
       singleMessageChoices?: boolean;
       urlButton?: { label: string; url: string };
     }
+  | { type: "image"; assetId: string; url: string; contentSource?: "fixed-reply" }
   | {
       type: "card";
       altText: string;
@@ -39,6 +42,7 @@ export function digitalButlerIntentsToLineMessages(
   intents: DigitalButlerOutboundMessageIntent[],
 ): LineMessage[] {
   return intents.map((intent): LineMessage => {
+    if (intent.type === "image") return { type: "image", originalContentUrl: intent.url, previewImageUrl: intent.url };
     if (intent.type === "card") {
       return { type: "flex", altText: intent.altText, contents: intent.payload };
     }

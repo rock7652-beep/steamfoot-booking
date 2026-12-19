@@ -1,5 +1,6 @@
 "use client";
 
+import { entryTrace, watchMemberLinks } from "@/lib/liff/entry-trace";
 import { useContext, useEffect, useState, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
 import { SessionContext } from "next-auth/react";
@@ -20,6 +21,11 @@ type Status = "ready" | "checking" | "expired" | "unavailable" | "onboarding" | 
 
 export function CustomerSessionResume(props: Props) {
   const pathname = usePathname();
+  useEffect(() => {
+    if (props.channel !== "line") return;
+    entryTrace(props.storeSlug);
+    return watchMemberLinks(props.storeSlug);
+  }, [pathname, props.channel, props.storeSlug]);
   return <SessionResumeContent key={pathname} {...props} />;
 }
 

@@ -1,3 +1,4 @@
+import { STEAMFOOT_CARE_HANDOFF_REASON } from "@/lib/digital-butler-answer-summary";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { encryptDigitalButlerValue, hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
@@ -273,13 +274,18 @@ export async function runHumanSupportFinalReminders(now = new Date()): Promise<H
   return result;
 }
 
+export function lockStoreAiConversation(tx: Prisma.TransactionClient, storeId: string, senderIdHash: string) {
+  return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${storeId}:${senderIdHash}`}))`;
+}
+
 /**
  * Opens the one human support case for a customer (the same records the flow's 「真人客服」 leaves): a cancelled
- * conversation on the store's live flow plus its support lead. Call inside a transaction holding the per-customer
- * lock `store-ai-human-support:${storeId}:${senderIdHash}` after checking no case is open. Null: no live flow.
+ * conversation on the store's live flow plus its support lead. Call after checking no case is open within
+ * lockStoreAiConversation's transaction. Null: no live flow.
  */
 export async function createHumanSupportCase(tx: Prisma.TransactionClient, input: {
   storeId: string; provider: Prisma.DigitalButlerConversationUncheckedCreateInput["provider"]; channelAccountId: string; senderId: string; senderIdHash: string;
+  postVisitCare?: boolean;
   lead?: Omit<Prisma.DigitalButlerLeadUncheckedCreateInput, "storeId" | "flowId" | "conversationId" | "completionActionKey" | "submittedAnswers">;
 }): Promise<{ conversationId: string; leadId: string } | null> {
   const flow = await tx.storeDigitalButlerFlow.findFirst({
@@ -300,7 +306,8 @@ export async function createHumanSupportCase(tx: Prisma.TransactionClient, input
   const lead = await tx.digitalButlerLead.create({ data: {
     customerReference: `客服-${input.senderIdHash.slice(0, 8)}`, ...input.lead,
     storeId: input.storeId, flowId: flow.id, conversationId: conversation.id, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY,
-    submittedAnswers: { requestType: "HUMAN_SUPPORT", provider: input.provider },
+    submittedAnswers: { requestType: "HUMAN_SUPPORT", provider: input.provider,
+      ...(input.postVisitCare ? { handoffReason: STEAMFOOT_CARE_HANDOFF_REASON } : {}) },
   }, select: { id: true } });
   return { conversationId: conversation.id, leadId: lead.id };
 }
@@ -314,7 +321,7 @@ export type StoreAiHumanSupportOutcome = "OPENED" | "ALREADY_OPEN" | "NO_SUPPORT
  * same pause / resume rules for the AI (see store-ai-line `humanSupportHold`).
  * Any customer qualifies; membership or a booking is not required.
  */
-export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTextMessage): Promise<StoreAiHumanSupportOutcome> {
+export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTextMessage & { postVisitCare?: boolean }): Promise<StoreAiHumanSupportOutcome> {
   try {
     // Staff work support cases in the Digital Butler back office: without that entitlement
     // nobody could pick the case up, so the AI must not hand over (or pause) at all.
@@ -334,7 +341,7 @@ export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTex
     // One open case per store and customer: concurrent requests are serialized, and the case is
     // created in the same transaction, so a second request finds it instead of opening another.
     const opened = await prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-ai-human-support:${input.storeId}:${senderIdHash}`}))`;
+      await lockStoreAiConversation(tx, input.storeId, senderIdHash);
       const existing = await tx.digitalButlerLead.findFirst({ where: openCase, orderBy: { updatedAt: "desc" }, select: { id: true } });
       if (existing) {
         // Asking again records the message and restarts the case's activity, so an idle
@@ -343,7 +350,7 @@ export async function openHumanSupportFromStoreAi(input: DigitalButlerInboundTex
         return null;
       }
       const created = await createHumanSupportCase(tx, { storeId: input.storeId, provider: input.provider,
-        channelAccountId: input.channelAccountId, senderId: input.senderId, senderIdHash, lead: message() });
+        channelAccountId: input.channelAccountId, senderId: input.senderId, senderIdHash, lead: message(), postVisitCare: input.postVisitCare });
       return created ? created.conversationId : "NO_SUPPORT_CHANNEL" as const;
     });
     if (opened === null) return "ALREADY_OPEN";

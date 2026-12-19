@@ -1,3 +1,4 @@
+import { validateReplyAssets } from "./digital-butler-reply-assets";
 import { Prisma } from "@prisma/client";
 import { hashDigitalButlerSensitiveValue, encryptDigitalButlerValue } from "@/lib/digital-butler-crypto";
 import { requireDigitalButlerEntitlement } from "@/lib/digital-butler-entitlement";
@@ -58,6 +59,7 @@ export class DigitalButlerService {
   async createDraftFlow(input: CreateDigitalButlerDraftFlowInput) {
     requiredStoreId(input.storeId);
     await this.entitlementGate.requireEntitledStore(input.storeId);
+    await validateReplyAssets(input.storeId, input.draftDefinition);
     return this.repository.createDraftFlow(input);
   }
 
@@ -141,6 +143,7 @@ export class DigitalButlerService {
     await this.entitlementGate.requireEntitledStore(storeId);
     if (!name.trim()) throw new Error("DIGITAL_BUTLER_FLOW_NAME_REQUIRED");
     parseDigitalButlerDraftDefinition(draftDefinition);
+    await validateReplyAssets(storeId, draftDefinition);
     await this.repository.updateDraft(storeId, flowId, {
       name: name.trim(),
       draftDefinition: draftDefinition as Prisma.InputJsonValue,
@@ -155,6 +158,7 @@ export class DigitalButlerService {
     const definition = flow.draftDefinition;
     if (!definition) throw new Error("DIGITAL_BUTLER_DRAFT_REQUIRED");
     const parsed = parseDigitalButlerDraftDefinition(definition);
+    await validateReplyAssets(storeId, parsed);
     return this.repository.publishFlow({
       storeId,
       flowId,

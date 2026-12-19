@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
+import { canDeliverMessengerPage, type MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
 import { ZHUBEI_EXPERIENCE_BOOKING_URL } from "@/lib/booking-links";
 import type { DigitalButlerOutboundMessageIntent } from "@/server/services/digital-butler-channel";
 
@@ -75,6 +76,7 @@ export function digitalButlerIntentsToMessengerMessages(
   intents: DigitalButlerOutboundMessageIntent[],
 ): MessengerMessage[] {
   return intents.flatMap((intent): MessengerMessage[] => {
+    if (intent.type === "image") throw Error("MESSENGER_FIXED_REPLY_IMAGE_NOT_SUPPORTED");
     if (intent.type === "card") {
       return [{ text: intent.altText }];
     }
@@ -138,12 +140,19 @@ export async function sendMessengerMessages(input: {
   pageAccessToken: string;
   recipientId: string;
   messages: MessengerMessage[];
+  connectionTestRevision?: string;
+  authorizationReader?: MessengerAuthorizationReader;
+  /** Called after the HTTP request starts, so an ownership transaction can release its connection. */
+  onDispatch?: () => void;
+  legacyMigrationTest?: { id: string; revision: string };
+  authorization?: import("./messenger-delivery-authorization").MessengerDeliveryExpectation;
 }): Promise<{ success: boolean; error?: string }> {
   if (isPreviewExternalIntegrationBlocked()) {
     return { success: false, error: "Preview outbound Messenger delivery is blocked" };
   }
   for (const message of input.messages) {
-    const response = await fetch(
+    if (!(await canDeliverMessengerPage(input.pageId, input.connectionTestRevision, input.legacyMigrationTest, input.authorizationReader, input.authorization))) return { success: false, error: 'Messenger authorization is inactive' };
+    const pending = fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {
         method: "POST",
@@ -159,6 +168,8 @@ export async function sendMessengerMessages(input: {
       },
     );
 
+    input.onDispatch?.();
+    const response = await pending;
     if (!response.ok) {
       const errorBody = await response.text().catch(() => "");
       console.error("[Messenger Send API] delivery failed", {
@@ -189,11 +200,13 @@ export async function sendMessengerUtilityTemplate(input: {
   pageAccessToken: string;
   recipientId: string;
   template: MessengerUtilityTemplate;
-}): Promise<{ success: boolean; failureCode?: "FAILED_META_REJECTED" | "FAILED_TRANSPORT" | "FAILED_PREVIEW_BLOCKED" }> {
+  authorization?: import('@/lib/messenger-delivery-authorization').MessengerDeliveryExpectation;
+}): Promise<{ success: boolean; failureCode?: "FAILED_META_REJECTED" | "FAILED_TRANSPORT" | "FAILED_PREVIEW_BLOCKED" | "FAILED_AUTHORIZATION_INACTIVE" }> {
   if (isPreviewExternalIntegrationBlocked()) {
     return { success: false, failureCode: "FAILED_PREVIEW_BLOCKED" };
   }
   try {
+    if (!(await canDeliverMessengerPage(input.pageId, undefined, undefined, undefined, input.authorization))) return { success: false, failureCode: 'FAILED_AUTHORIZATION_INACTIVE' };
     const response = await fetch(
       `https://graph.facebook.com/${GRAPH_API_VERSION}/${encodeURIComponent(input.pageId)}/messages`,
       {

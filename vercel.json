@@ -24,6 +24,10 @@
       "schedule": "0 1 * * *"
     },
     {
+      "path": "/api/cron/store-manager-report",
+      "schedule": "0 14 * * *"
+    },
+    {
       "path": "/api/cron/reminders",
       "schedule": "0 10 * * *"
     },
@@ -66,6 +70,26 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "feat/messenger-liff-link": false,
+      "feat/messenger-private-test-1217": false,
+      "feat/messenger-member-pilot-v4": false,
+      "perf/line-cache-probe-20261215": false,
+      "fix/care-delivery-diagnostics-20261215": false,
+      "feat/brand-guide-search-20261215": false,
+      "fix/brand-line-wait-20261215": false,
+      "fix/four-module-health-management-20261215": false,
+      "fix/skip-unapproved-preview-20261213": false,
+      "claude/ai-m4a-renewal-research-1796777835": false,
+      "claude/steamfoot-daily-report-optimization-ve4tn7": false,
+      "feat/messenger-inquiry-source": false,
+      "fix/messenger-mobile-pilot-pair": false,
+      "fix/messenger-production-build-root": false,
+      "fix/messenger-ai-runtime": false,
+      "fix/line-reply-content-context-20261209": false,
+      "fix/store-ai-quoted-text-20261209": false,
+      "fix/store-ai-reply-status-20261209": false,
+      "codex/store-ai-manual-reply-hold-20261209": false,
+      "codex/store-ai-line-reply-composer-20261209": false,
       "fix/financial-history-recalculation-20261203": false,
       "feat/music-trial-fee-basis-20261130": false,
       "fix/course-trial-basis-fitness-20261130": false,

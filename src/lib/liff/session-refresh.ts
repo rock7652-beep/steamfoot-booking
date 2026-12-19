@@ -1,3 +1,4 @@
+import { entryHeaders, entryTrace } from "./entry-trace";
 import { reportLiffMemberSessionExpired } from "./session-events";
 
 export type LiffSessionInput = { idToken: string; storeSlug: string };
@@ -26,13 +27,14 @@ export async function refreshLiffSession(
   input: LiffSessionInput,
   exchange?: (input: LiffSessionInput) => Promise<unknown>,
   signal?: AbortSignal,
+  deferExpiryNotice = false,
 ): Promise<LiffSessionResult> {
   if (!input.idToken) return { status: "expired" };
   try {
     const body = await (exchange ?? (async (payload: LiffSessionInput) => {
       const response = await fetch("/api/liff/exchange", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...entryHeaders(entryTrace(input.storeSlug)) },
         credentials: "same-origin",
         cache: "no-store",
         body: JSON.stringify(payload),
@@ -43,6 +45,7 @@ export async function refreshLiffSession(
           "status" in value && value.status === "error")) return null;
       return value;
     }))(input);
+    if (signal?.aborted) return { status: "service_unavailable" };
     if (!body || typeof body !== "object" || !("status" in body)) {
       return { status: "service_unavailable" };
     }
@@ -63,7 +66,7 @@ export async function refreshLiffSession(
     }
     if (body.status === "error" && "code" in body &&
         (body.code === "ID_TOKEN_EXPIRED" || body.code === "ID_TOKEN_INVALID")) {
-      if (!exchange) reportLiffMemberSessionExpired(input.storeSlug);
+      if (!exchange && !deferExpiryNotice && !signal?.aborted) reportLiffMemberSessionExpired(input.storeSlug);
       return { status: "expired" };
     }
     return { status: "service_unavailable" };

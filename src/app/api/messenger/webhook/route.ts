@@ -1,3 +1,9 @@
+import { relayReview } from "@/server/services/messenger-review-relay";
+import { captureMessengerInquiry, type MessengerInquiryInput } from '@/server/services/messenger-inquiry';
+import { pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
+import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
+import { handleLegacyMessengerTest } from '@/server/services/messenger-legacy-migration';
+import { handleMessengerConnectionTest, readChannelConnection, type ChannelConnection } from "@/server/services/store-channel-onboarding";
 import { DigitalButlerRuntime } from "@/server/services/digital-butler-runtime";
 import {
   getMessengerAppSecret,
@@ -48,6 +54,7 @@ export async function POST(request: Request) {
     if (payload.object !== "page") return new Response("EVENT_RECEIVED", { status: 200 });
 
     for (const entry of payload.entry ?? []) {
+      if (await relayReview(entry, appSecret)) continue;
       const store = await resolveMessengerStoreByPageId(entry.id);
       if (!store) {
         console.warn("[Messenger Webhook] Unknown or unconfigured page", { pageId: entry.id });
@@ -77,16 +84,84 @@ export async function POST(request: Request) {
 async function handleMessagingEvent(
   event: MessengerMessagingEvent,
   pageId: string,
-  store: { id: string; slug: string; accessToken: string },
+  store: { id: string; slug: string; accessToken: string; connection?: ChannelConnection },
 ): Promise<void> {
   const message = event.message;
   const messageId = event.postback?.mid || message?.mid;
   const senderId = event.sender?.id;
-  if (message?.is_echo || !senderId || !messageId) return;
+  if (!senderId) return;
+  // Never pass a member button to the model, ad capture, or the free-text flow.
+  if (!message?.is_echo && message?.text && /member-link(?:\/|%2f)messenger(?:\?|%3f)ticket/i.test(message.text)) return;
+  const button = message?.quick_reply?.payload;
+  if ([button, event.postback?.payload, message?.text].some(v => v?.trim().startsWith("SF4:"))) {
+    if (!message?.mid || message.is_echo || event.postback || !button?.startsWith("SF4:") ||
+        event.recipient?.id !== pageId || (store.connection && !store.connection.enabled)) return;
+    const key = pilotKey(process.env, store.id, pageId, senderId);
+    if (!key || !process.env.MESSENGER_MEMBER_PILOT_USER_ID) return;
+    const pilot = await import("@/server/services/store-ai-messenger");
+    if (await pilot.pilotHeld(key)) return;
+    const mid = message.mid;
+    const { withMessengerTest } = await import("@/server/services/messenger-private-test");
+    return withMessengerTest(store.id, async () => {
+      const turn = await pilot.prepareStoreAiMessengerTurn({ storeId: store.id, storeSlug: store.slug,
+        pageId, senderId, pilotHoldKey: key, messageId: mid, text: "會員確認", memberButton: button,
+        occurredAt: new Date(event.timestamp ?? NaN) });
+      if (turn && !turn.held) await turn.answer();
+    });
+  }
+  if (!message?.is_echo && (!store.connection || store.connection.enabled)) {
+    await captureMessengerInquiry(event, store.id, pageId);
+  }
+  if (!messageId) return;
+  if (message?.is_echo) {
+    const customer = event.recipient?.id;
+    if (!customer || senderId !== pageId || (store.connection && !store.connection.enabled)) return;
+    const key = pilotKey(process.env, store.id, pageId, customer);
+    if (!key) return;
+    const until = echoDeadline(process.env.MESSENGER_APP_ID!.trim(), message.app_id, event.timestamp, Date.now());
+    if (until) await (await import("@/server/services/store-ai-messenger")).holdMessengerPilot(store.id, customer, key, until);
+    return;
+  }
 
   const text = event.postback?.payload?.trim() || message?.quick_reply?.payload?.trim() || message?.text?.trim();
   if (!text) return;
 
+  if (pilotChallenge.test(text)) {
+    if (message?.text?.trim() === text && !message.quick_reply && !event.postback
+      && event.recipient?.id === pageId && (!store.connection || store.connection.enabled)) {
+      const { prisma } = await import('@/lib/db');
+      await recordPilotCandidate(prisma, process.env, store.id, pageId, senderId, text, event.timestamp);
+    }
+    return;
+  }
+
+  if (!store.connection && await handleLegacyMessengerTest(store.id, pageId, text, senderId)) return;
+
+  if (store.connection) {
+    if (await handleMessengerConnectionTest(store.connection, text, senderId)) return;
+    if (!store.connection.enabled) return;
+  }
+
+  const key = event.recipient?.id === pageId ? pilotKey(process.env, store.id, pageId, senderId) : null;
+  const pilot = key ? await import("@/server/services/store-ai-messenger") : null;
+  if (key && pilot && await pilot.pilotHeld(key)) return;
+  // No postbacks or arbitrary quick replies can start a private test.
+  const test = message?.text?.trim().match(/^測試[\s：:]+([\s\S]+)$/u);
+  if (key && pilot && test?.[1].trim() && !event.postback && !message?.quick_reply &&
+      process.env.MESSENGER_TEST_SETTINGS_REVISION && process.env.MESSENGER_MEMBER_PILOT_USER_ID) {
+    const { withMessengerTest } = await import("@/server/services/messenger-private-test");
+    return withMessengerTest(store.id, async () => {
+      const turn = await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key,
+        storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text: test[1].trim(),
+        occurredAt: new Date(event.timestamp ?? NaN) });
+      if (turn && !turn.held) await turn.answer();
+    });
+  }
+  const ai = key && pilot
+    ? await pilot.prepareStoreAiMessengerTurn({ pilotHoldKey: key,
+      storeId: store.id, storeSlug: store.slug, pageId, senderId, messageId, text,
+      occurredAt: new Date(event.timestamp ?? NaN) }) : null;
+  if (ai?.held) return;
   const runtime = new DigitalButlerRuntime();
   const result = await runtime.handleText({
     storeId: store.id,
@@ -97,9 +172,14 @@ async function handleMessagingEvent(
     webhookEventId: messageId,
     occurredAt: new Date(event.timestamp || Date.now()),
     text,
+    deferToAi: async () => Boolean(ai),
   });
 
-  if (!result.handled || result.messages.length === 0) return;
+  if (!result.handled) {
+    if (ai) await ai.answer(result.pendingQuestion);
+    return;
+  }
+  if (result.messages.length === 0) return;
 
   const messages = await Promise.all(result.messages.map(async (intent) => {
     if (intent.type !== "text" || intent.urlButton?.url !== ZHUBEI_EXPERIENCE_BOOKING_URL) return intent;
@@ -129,10 +209,35 @@ async function handleMessagingEvent(
     }
   }));
 
-  const deliver = async (): Promise<void> => {
+  if (key && pilot) {
+    const activeId = result.replyGuard?.requiresActiveConversation ? result.replyGuard.conversationId : undefined;
+    for (const outgoing of digitalButlerIntentsToMessengerMessages(messages)) {
+      const sent = await pilot.dispatchPilotFixed(store.id, pageId, senderId, key, activeId, ai?.canContinue,
+        async (tx, onDispatch) => {
+          if (store.connection) {
+            const current = await readChannelConnection(store.id, tx);
+            if (!current?.enabled || current.revision !== store.connection.revision) return false;
+          }
+          const delivery = await sendMessengerMessages({
+            pageId, pageAccessToken: store.accessToken, authorizationReader: tx,
+            recipientId: senderId, messages: [outgoing], onDispatch,
+          });
+          if (!delivery.success) throw new Error(delivery.error ?? "Messenger reply delivery failed");
+          return true;
+        });
+      if (!sent) break;
+    }
+    return;
+  }
+  const deliver = async (authorizationReader?: MessengerAuthorizationReader): Promise<void> => {
+    if (store.connection) {
+      const current = await readChannelConnection(store.id, authorizationReader);
+      if (!current?.enabled || current.revision !== store.connection.revision) return;
+    }
     const delivery = await sendMessengerMessages({
       pageId,
       pageAccessToken: store.accessToken,
+      authorizationReader,
       recipientId: senderId,
       messages: digitalButlerIntentsToMessengerMessages(messages),
     });
@@ -161,15 +266,4 @@ type MessengerWebhookPayload = {
   }>;
 };
 
-type MessengerMessagingEvent = {
-  sender?: { id?: string };
-  recipient?: { id?: string };
-  timestamp?: number;
-  message?: {
-    mid?: string;
-    text?: string;
-    is_echo?: boolean;
-    quick_reply?: { payload?: string };
-  };
-  postback?: { mid?: string; payload?: string };
-};
+type MessengerMessagingEvent = MessengerInquiryInput;

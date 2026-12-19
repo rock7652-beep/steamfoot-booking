@@ -10,6 +10,7 @@ datasource db {
 }
 
 enum BrandAiReplyOutcome {
+  WAIT
   ANSWER
   HANDOFF
   ERROR
@@ -654,12 +655,15 @@ model VerificationToken {
 // ============================================================
 
 model Store {
+  channelConnections StoreChannelConnection[]
+  channelAuthorizations StoreChannelAuthorization[]
   monthlyAdjustments         StaffMonthlyAdjustment[]
   adjustmentMonths           StaffAdjustmentMonth[]
   lineQuotaSetting           LineQuotaSetting?
   lineQuotaAlerts            LineQuotaAlert[]
   imageAnnouncementSet       ImageAnnouncementSet?
   imageAnnouncementAssets    ImageAnnouncementAsset[]
+  digitalButlerReplyAssets   DigitalButlerReplyAsset[]
   inventorySuppliers         InventorySupplier[]
   inventoryProducts          InventoryProduct[]
   inventoryOrders            InventoryOrder[]
@@ -669,6 +673,8 @@ model Store {
   trialCareSetting           TrialCareSetting?
   trialCarePreferences       TrialCarePreference[]
   trialCareLogs              TrialCareLog[]
+  careAutomationSettings     CareAutomationSetting[]
+  careAutomationLogs         CareAutomationLog[]
   managerRecipientsMigrated  Boolean                  @default(false)
   managerNotificationLogs    ManagerNotificationLog[]
   id                         String                   @id @default(cuid())
@@ -718,6 +724,7 @@ model Store {
   digitalButlerExecutionLogs  DigitalButlerExecutionLog[]
   aiButlerSetting             StoreAiButlerSetting?
   aiTrialLogs                 StoreAiTrialLog[]
+  messengerInquiryEvents     MessengerInquiryEvent[]
   aiConversations             StoreAiConversation[]
   aiCustomerMemories          StoreAiCustomerMemory[]
   customerRequests            StoreCustomerRequest[]
@@ -1096,6 +1103,20 @@ model StoreCustomerRequest {
   @@index([storeId, status])
 }
 
+model MessengerInquiryEvent {
+  eventKey   String   @id @db.VarChar(64)
+  storeId    String
+  contactKey String   @db.VarChar(64)
+  kind       String   @db.VarChar(12)
+  source     String   @db.VarChar(32)
+  adId       String?  @db.VarChar(32)
+  occurredAt DateTime @db.Timestamptz(3)
+  store      Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId, contactKey, occurredAt])
+  @@index([storeId, occurredAt])
+}
+
 model StoreAiConversation {
   scopeKey  String   @id @db.VarChar(64)
   storeId   String
@@ -1292,6 +1313,7 @@ model CourseStaffPersonLink {
 model Customer {
   trialCarePreferences     TrialCarePreference[]
   trialCareLogs            TrialCareLog[]
+  careAutomationLogs       CareAutomationLog[]
   id                       String                @id @default(cuid())
   userId                   String?               @unique // nullable: 有些顧客不一定有登入帳號
   storeId                  String
@@ -3368,11 +3390,58 @@ model TrialCarePreference {
   token       String    @unique
   stoppedAt   DateTime?
   lastEventAt DateTime?
+  /// E6 回店關懷：顧客本人明確同意接收的時間（null = 未同意，不發送）。綁定 LINE 不等於同意。
+  careConsentAt    DateTime?
+  /// E6 回店關懷：顧客停收的關懷類型（對應 CareAutomationSetting.kind，例如 cancelled、inactive）。
+  careStoppedKinds String[]  @default([])
+  /// E6：各類型最後一次停收／恢復事件時間（類型 → ISO 時間），各類型獨立判斷先後，不與體驗關懷共用。
+  careKindEventAt  Json      @default("{}")
   createdAt   DateTime  @default(now())
   store       Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
   customer    Customer  @relation(fields: [customerId, storeId], references: [id, storeId], onDelete: Cascade)
 
   @@unique([storeId, customerId])
+}
+
+/// E6 自主關懷設定：每店、每種關懷類型一列（各產業共用；kind 沿用 CareReason，例如 cancelled、inactive）。
+/// mode：OFF（預設）／CONFIRM（店長確認後發送）／AUTO（自動，需店長明確授權，E6-C 未開放）。
+model CareAutomationSetting {
+  storeId     String
+  module      String   @default("STEAMFOOT")
+  kind        String
+  mode        String   @default("OFF")
+  body        String?
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+  createdAt   DateTime @default(now())
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@id([storeId, kind])
+}
+
+/// E6 自主關懷紀錄：同一顧客同一事件只有一列（防重複）；發送前先寫入 SENDING，結果不明不自動重送。
+/// status：SENDING／SENT／SKIPPED／FAILED。episodeKey：事件識別（例如取消的原預約時段、最後一次到店日）。
+model CareAutomationLog {
+  id          String    @id @default(cuid())
+  storeId     String
+  customerId  String
+  module      String
+  kind        String
+  episodeKey  String
+  mode        String
+  status      String
+  reason      String?
+  body        String?
+  actorUserId String?
+  sentAt      DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  store       Store     @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  customer    Customer  @relation(fields: [customerId, storeId], references: [id, storeId], onDelete: Cascade)
+
+  @@unique([storeId, kind, customerId, episodeKey])
+  @@index([storeId, customerId, createdAt])
+  @@index([storeId, createdAt])
 }
 
 model TrialCareLog {
@@ -3999,4 +4068,69 @@ model StoreAiCustomerMemory {
 
   @@unique([storeId, customerId, key])
   @@index([expiresAt])
+}
+
+// Store-authored public LINE reply images; drafts are private until an enabled published flow references them.
+model DigitalButlerReplyAsset {
+  id          String   @id @default(uuid())
+  storeId     String
+  content     Bytes
+  mimeType    String
+  description String?
+  createdAt   DateTime @default(now())
+  store       Store    @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  @@index([storeId])
+}
+
+// Credentials are AES-GCM envelopes. Access is through scoped server services.
+model StoreChannelConnection {
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  storeId       String
+  provider      String
+  accountId     String
+  accountName   String
+  credential    Json
+  enabled       Boolean @default(false)
+  verifiedAt    DateTime? @db.Timestamptz(3)
+  testHash      String?
+  testExpiresAt DateTime? @db.Timestamptz(3)
+  revision      String
+  @@id([storeId, provider])
+  @@unique([provider, accountId])
+}
+
+model StoreChannelAuthorization {
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  id        String @id
+  storeId   String
+  userId    String
+  expiresAt DateTime @db.Timestamptz(3)
+  @@index([expiresAt])
+  payload   Json?
+}
+
+// Revocation barriers and opaque deletion receipts contain no raw Meta user IDs.
+model MetaAuthorizationRevocation {
+  subjectKey    String @id
+  revokedBefore BigInt @default(0)
+}
+
+model MetaDataDeletionReceipt {
+  id          String   @id
+  completedAt DateTime @default(now()) @db.Timestamptz(3)
+}
+
+// Persistent Page-only routing barrier survives a store reconnecting to another Page.
+model MessengerManagedPage {
+  accountId String @id
+}
+
+// One current confirmation per store/customer. No request bodies or bearer tokens.
+model SharedBookingConfirmation {
+  scope String @id
+  tokenHash String
+  requestHash String
+  previewHash String
+  state String
+  expiresAt DateTime @db.Timestamptz(3)
 }

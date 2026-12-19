@@ -31,6 +31,7 @@ export async function handleConfiguredCourseLineWebhook(input: {
     select: { id: true, name: true, slug: true, shopConfig: { select: { shopPhone: true, address: true, mapUrl: true } } },
   })));
   if (stores.some(store => !store)) return "handled";
+  const pendingAiReplies: Promise<void>[] = [];
   for (const event of input.events) {
     const notificationCode=event.type==="message"&&event.message?.type==="text"?event.message.text?.trim().match(/^綁定通知\s*([A-F0-9]{10})$/i):null;
     if(notificationCode&&event.source?.userId){
@@ -78,9 +79,13 @@ export async function handleConfiguredCourseLineWebhook(input: {
     // A customer's own message that nothing above handled goes to the store AI, only on a single-store OA: a shared
     // OA never guesses which store the customer means. The AI's own gates (HQ eligibility, the store's switch,
     // service hours, limits) fail closed, leaving the previous behaviour (no reply) unchanged.
-    if (configs.length === 1 && event.type === "message") await answerWithStoreAi(configs[0].storeId, input.destination!, event, input.storeAi);
-
+    if (configs.length === 1 && event.type === "message") {
+      const reply = answerWithStoreAi(configs[0].storeId, input.destination!, event, input.storeAi);
+      if (event.message?.type === "text" && !event.message.quotedMessageId) pendingAiReplies.push(reply);
+      else await reply;
+    }
   }
+  await Promise.all(pendingAiReplies);
   return "handled";
 }
 
@@ -95,6 +100,7 @@ async function answerWithStoreAi(storeId: string, destination: string, event: Pa
   try {
     const handle = storeAi ?? (await import("./store-ai-line")).handleStoreAiLineText;
     const outcome = await handle({ storeId, lineUserId, text, replyToken: event.replyToken, webhookEventId: event.webhookEventId, sourceType: event.source.type,
+      ...(text && !message.quotedMessageId ? { collectText: true } : {}),
       ...(image ? { image: { messageId: message.id } } : {}),
       channel: { channelAccountId: destination, messageId: message.id, occurredAt: new Date(event.timestamp ?? Date.now()),
         ...(message.quotedMessageId ? { quotedMessageId: message.quotedMessageId } : {}) } });

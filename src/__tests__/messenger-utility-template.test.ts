@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+vi.mock('@/lib/messenger-delivery-authorization', () => ({ canDeliverMessengerPage: vi.fn(async () => true) }));
 import {
   getMessengerUtilityTemplateConfig,
   messengerUtilityRemindersEnabled,

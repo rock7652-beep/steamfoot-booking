@@ -638,3 +638,77 @@ it("no loading animation for a duplicate webhook, the HQ switch off, or a group 
   expect(mocks.loading).not.toHaveBeenCalled();
   expect(mocks.reply).not.toHaveBeenCalled();
 });
+
+const closedTurn = {
+  action: "wait", answer: "", sourceIds: [],
+  profile: { industry: null, staffCount: null, storeCount: null, mode: null, needs: [], plan: null },
+};
+
+it("records a brand wait without sending, repairing or fabricating a memory reply", async () => {
+  const { input, env } = setup();
+  const transport = vi.fn<typeof fetch>(async () => response(closedTurn));
+  await handleBrandAiText({ ...input, text: "有找到了，謝謝唷" }, vi.fn(), {
+    env: { ...env, BRAND_AI_VERSION: "2" }, transport,
+  });
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(mocks.reply).not.toHaveBeenCalled();
+  expect(mocks.update).toHaveBeenCalledWith(expect.objectContaining({
+    data: expect.objectContaining({ outcome: "WAIT", diagnostics: expect.objectContaining({ route: "wait" }) }),
+  }));
+  expect((await import("@/server/services/brand-ai-memory")).saveBrandMemory).not.toHaveBeenCalled();
+  expect(mocks.release).toHaveBeenCalledTimes(1);
+});
+
+it("preserves a grounded answer to a follow-up after thanks", async () => {
+  const { input, env } = setup();
+  const transport = vi.fn<typeof fetch>(async () => response({
+    ...closedTurn, action: "answer", answer: "可以免費體驗30天。", sourceIds: ["trial"],
+  }));
+  await handleBrandAiText({ ...input, text: "謝謝，另外想問可以試用幾天？" }, vi.fn(), {
+    env: { ...env, BRAND_AI_VERSION: "2" }, transport,
+  });
+  expect(mocks.reply.mock.calls[0]?.[1]).toEqual([{ type: "text", text: "可以免費體驗30天。" }]);
+});
+
+it("rejects a wait carrying text and accepts a valid repair", async () => {
+  const { input, env } = setup();
+  const transport = vi.fn<typeof fetch>(async () => response(closedTurn))
+    .mockResolvedValueOnce(response({ ...closedTurn, answer: "不可寄出" }));
+  await handleBrandAiText({ ...input, text: "已解決" }, vi.fn(), {
+    env: { ...env, BRAND_AI_VERSION: "2" }, transport,
+  });
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(mocks.reply).not.toHaveBeenCalled();
+  expect(mocks.update.mock.calls.at(-1)?.[0].data.outcome).toBe("WAIT");
+});
+
+it("checks HQ again before sending", async () => {
+  const { input, env } = setup();
+  mocks.control.mockResolvedValueOnce(null).mockResolvedValueOnce({ enabled: false });
+  const transport = success();
+  await handleBrandAiText(input, vi.fn(), { env, transport });
+  expect(transport).toHaveBeenCalledTimes(1);
+  expect(mocks.reply).not.toHaveBeenCalled();
+});
+
+it("does not mention human transfer for source validation errors", async () => {
+  const { input, env } = setup();
+  const transport = vi.fn<typeof fetch>(async () => response({ ...closedTurn, action: "answer", answer: "未驗證" }));
+  await handleBrandAiText({ ...input, text: "如何新增量測數據？" }, vi.fn(), {
+    env: { ...env, BRAND_AI_VERSION: "2" }, transport,
+  });
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(mocks.reply.mock.calls[0]?.[1][0].text).toContain("這次沒能確認答案");
+  expect(mocks.update.mock.calls.at(-1)?.[0].data.outcome).toBe("ERROR");
+});
+
+it("includes the reviewed measurement workflow for the actual manager question", async () => {
+  const { brandKnowledge } = await import("@/server/services/brand-ai-knowledge");
+  const { sources } = brandKnowledge("請問可以從哪邊新增量測數據鎮" + JSON.stringify(emptyBrandProfile));
+  const guide = sources.find(source => source.id === "operation-C135");
+  expect(guide?.text).toContain("健康追蹤");
+  expect(guide?.text).toContain("新增量測");
+  expect(guide?.text).toContain("管理本店量測");
+  expect(guide?.text).not.toContain("src/");
+  expect(Buffer.byteLength(JSON.stringify(sources))).toBeLessThanOrEqual(10000);
+});

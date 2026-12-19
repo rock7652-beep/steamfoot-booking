@@ -25,10 +25,11 @@ type PublishActionResult =
   }
   | { success: false; error: string };
 
-async function writableStoreId(): Promise<string> {
+async function writableStoreId(expectedStoreId?: string): Promise<string> {
   const user = await requireWritablePermission("plans.edit");
   const storeId = await resolveWriteStoreId(user);
   if (!storeId) throw new Error("請先切換到特定店舖");
+  if (expectedStoreId && expectedStoreId !== storeId) throw new Error("門市已切換，請重新開啟設定");
   return storeId;
 }
 
@@ -49,17 +50,18 @@ function message(error: unknown): string {
 
 export async function createDigitalButlerFlowAction(input: {
   name: string;
+  expectedStoreId?: string;
   definition: unknown;
-}): Promise<ActionResult> {
+}): Promise<ActionResult & { flowId?: string }> {
   try {
-    const storeId = await writableStoreId();
-    await new DigitalButlerService().createDraftFlow({
+    const storeId = await writableStoreId(input.expectedStoreId);
+    const flow = await new DigitalButlerService().createDraftFlow({
       storeId,
       name: input.name.trim(),
       draftDefinition: input.definition as never,
     });
     revalidatePath("/dashboard/settings/digital-butler");
-    return { success: true };
+    return { success: true, flowId: flow.id };
   } catch (error) {
     return { success: false, error: message(error) };
   }
@@ -68,10 +70,11 @@ export async function createDigitalButlerFlowAction(input: {
 export async function saveDigitalButlerFlowAction(input: {
   flowId: string;
   name: string;
+  expectedStoreId?: string;
   definition: unknown;
 }): Promise<ActionResult> {
   try {
-    const storeId = await writableStoreId();
+    const storeId = await writableStoreId(input.expectedStoreId);
     await new DigitalButlerService().updateDraft(
       storeId,
       input.flowId,
@@ -85,10 +88,10 @@ export async function saveDigitalButlerFlowAction(input: {
   }
 }
 
-export async function publishDigitalButlerFlowAction(flowId: string): Promise<PublishActionResult> {
+export async function publishDigitalButlerFlowAction(flowId: string, expectedStoreId?: string): Promise<PublishActionResult> {
   let storeId: string | null = null;
   try {
-    storeId = await writableStoreId();
+    storeId = await writableStoreId(expectedStoreId);
     const publishedVersion = await new DigitalButlerService().publishFlow(storeId, flowId);
     revalidatePath("/dashboard/settings/digital-butler");
     return {
@@ -113,9 +116,10 @@ export async function publishDigitalButlerFlowAction(flowId: string): Promise<Pu
 export async function setDigitalButlerFlowEnabledAction(
   flowId: string,
   enabled: boolean,
+  expectedStoreId?: string,
 ): Promise<ActionResult> {
   try {
-    const storeId = await writableStoreId();
+    const storeId = await writableStoreId(expectedStoreId);
     await new DigitalButlerService().setFlowEnabled(storeId, flowId, enabled);
     revalidatePath("/dashboard/settings/digital-butler");
     return { success: true };

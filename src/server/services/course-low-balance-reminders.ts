@@ -68,7 +68,7 @@ export async function runCourseLowBalanceReminders(now=new Date(),onlyStoreId?:s
             await tx.messageTemplate.upsert({where:{id:templateId},create:{id:templateId,storeId:store.id,name:"課程低可用額度提醒",channel:"LINE",body:"每卡可用額度達門檻時提醒一次"},update:{}});
             await tx.messageLog.upsert({where:{id},create:{id,templateId,storeId:store.id,customerId:person.id,courseCardId:card.id,channel:"LINE",status:"PENDING",renderedBody:body},update:{status:"PENDING",renderedBody:body,errorMessage:null}});
             if(pref[0].stoppedAt) {await tx.messageLog.update({where:{id},data:{status:"SKIPPED",errorMessage:"顧客已停止接收此類訊息"}});return "SKIPPED";}
-            return deliverCourseCardNotification(tx,{id,storeId:store.id,person,messages:courseLowBalanceMessages(body,store.slug,current[0].remaining===0,current[0].held>0,store.name),retryKey,now});
+            return deliverCourseCardNotification(tx,{id,storeId:store.id,person,messages:courseLowBalanceMessages(body,store.slug,current[0].remaining===0,current[0].held>0,store.name),retryKey,now,customerNotice:true});
           },{timeout:25000});
           if(status==="SENT")summary.sent++;else if(status==="FAILED")summary.failed++;else summary.skipped++;
         } catch {

@@ -1,3 +1,5 @@
+import { isSteamfootCareHandoff, STEAMFOOT_CARE_HANDOFF_SUMMARY } from "@/lib/digital-butler-answer-summary";
+import { prisma } from "@/lib/db";
 import { deriveBaseUrl } from "@/lib/base-url";
 import { type LineMessage } from "@/lib/line";
 import { deliverManagerNotification } from "./manager-notification-delivery";
@@ -5,6 +7,7 @@ import { addTaiwanDuration, toLocalDateStr } from "@/lib/date-utils";
 import { providerNotificationLabel } from "@/lib/digital-butler-provider";
 import type { StoreManagerReport } from "./store-manager-report";
 import { dailyTodoLines } from "./daily-todo";
+import { BINDING_LINK, CARE_AUTO, CARE_LINK, CARE_PENDING, REMINDER_LINK, REPORT_GUIDE_KINDS, reportGuideKindOf } from "@/lib/store-manager-report-guides";
 
 type StoreManagerNotificationEvent =
   | {
@@ -119,8 +122,10 @@ type StoreManagerNotificationEvent =
       incompleteServiceCount: number;
       waitingSupportCount?: number;
       waitingSupportDetails?: Array<{ name: string; provider: string | null; lastMessageAt: Date | null }>;
-      /** Today's AI 數位店長日報 event, when the store sends one: recipients it already carried these to-dos to are skipped. */
+      /** Last night's AI 數位店長日報 event: recipients it already carried these to-dos to are skipped. */
       mergedReportEventKey?: string;
+      /** Only a report sent from this time (ISO; the 22:00 report) counts as having carried them. */
+      mergedReportSentFrom?: string;
     }
   | {
       /**
@@ -179,6 +184,7 @@ export function buildStoreManagerNotificationMessage(
   event: StoreManagerNotificationEvent & {eventCreatedAt?:Date},
   /** The report lines this recipient may see (STORE_MANAGER_REPORT only). */
   reportLines: string[] = [],
+  support?: { customerLabel?: string; postVisitCare: boolean },
 ): Extract<LineMessage, { type: "text" }>[] {
   switch (event.type) {
     case "AI_BUTLER_BOOKING_CHANGE":
@@ -287,10 +293,12 @@ export function buildStoreManagerNotificationMessage(
         text: [
           "🙋 顧客要求真人客服",
           "",
+          ...(support?.customerLabel ? [`顧客：${support.customerLabel}`] : []),
+          ...(support?.postVisitCare ? [`需求：${STEAMFOOT_CARE_HANDOFF_SUMMARY}`] : []),
           `來源：${providerNotificationLabel(event.provider)}`,
           "狀態：等待門市夥伴接手",
           "",
-          `前往後台接手：${waitingHumanSupportUrl(event.storeSlug)}`,
+          `前往後台接手：${supportLeadUrl(event.storeSlug, event.leadId)}`,
         ].join("\n"),
       }];
 
@@ -341,22 +349,47 @@ export function buildStoreManagerNotificationMessage(
     case "STORE_MANAGER_REPORT": {
       // Nothing visible to this recipient: nothing is sent. 查看待辦 opens the existing reminder center (customer requests).
       if (!reportLines.length) return [];
-      // One 查看待辦 button, only when 優先待辦 lists something (the reminder center holds requests, payments and 真人客服).
-      const todoAt = reportLines.findIndex((line) => line.startsWith("■ 優先待辦"));
+      // One 查看待辦 button, only when 尚未完成・需店長處理 lists something (the reminder center holds requests, payments and
+      // 真人客服). The heading is REPORT_SECTIONS.todo (the report module is loaded lazily here).
+      const todoAt = reportLines.findIndex((line) => line.startsWith("■ 尚未完成・需店長處理"));
       const todoEnd = todoAt < 0 ? -1 : reportLines.findIndex((line, i) => i > todoAt && line.startsWith("■ "));
       const hasTodo = todoAt >= 0 && reportLines.slice(todoAt + 1, todoEnd < 0 ? undefined : todoEnd)
         .some((line) => line.startsWith("・") || line.startsWith("其餘 ") || line.startsWith("顧客需求暫時無法取得"));
-      return [{ type: "text", text: [...reportLines, ...(hasTodo ? ["", `查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`] : [])].join("\n") }];
+      // E3: 顧客關懷 lists who to contact (or a guide to its record button) → 顧客經營; a trial care guide → 提醒管理.
+      const careLink = reportLines.some((line) => line.startsWith(CARE_PENDING) || line.startsWith(CARE_AUTO) || reportGuideKindOf(line) === "care-record");
+      const reminderLink = reportLines.some((line) => reportGuideKindOf(line) === "trial-care");
+      const bindingLink = reportLines.some((line) => reportGuideKindOf(line) === "line-unreachable");
+      const links = [...(hasTodo ? [`查看待辦：${managerUrl(event.storeSlug, "?notices=open")}`] : []),
+        ...(careLink ? [`${CARE_LINK}${managerUrl(event.storeSlug, "/growth")}`] : []),
+        ...(reminderLink ? [`${REMINDER_LINK}${managerUrl(event.storeSlug, "/reminders")}`] : []),
+        ...(bindingLink ? [`${BINDING_LINK}${managerUrl(event.storeSlug, "/customers/central-binding")}`] : [])];
+      return [{ type: "text", text: [...reportLines, ...(links.length ? ["", ...links] : [])].join("\n") }];
     }
   }
+}
+
+async function supportNoticeDetails(event: Extract<StoreManagerNotificationEvent, { type: "HUMAN_SUPPORT_REQUESTED" }>) {
+  const { HUMAN_SUPPORT_COMPLETION_ACTION_KEY } = await import("./human-support-handoff");
+  const lead = await prisma.digitalButlerLead.findFirst({
+    where: { id: event.leadId, storeId: event.storeId, completionActionKey: HUMAN_SUPPORT_COMPLETION_ACTION_KEY },
+    select: { customerDisplayName: true, customerReference: true, submittedAnswers: true },
+  });
+  // Notification cards parse lines as links. Display only a single plain-text identifier.
+  const label = lead?.customerDisplayName?.trim() || lead?.customerReference?.trim();
+  return {
+    customerLabel: label?.replace(/[\p{Cc}\s]+/gu, " ").replace(/https?:\/\//gi, "").trim().slice(0, 80),
+    postVisitCare: isSteamfootCareHandoff(lead?.submittedAnswers),
+  };
 }
 
 async function ownershipPostbacks(event: StoreManagerNotificationEvent) {
   if (event.type !== "HUMAN_SUPPORT_REQUESTED" && event.type !== "HUMAN_SUPPORT_FINAL_REMINDER" && event.type !== "CUSTOMER_REQUEST") return undefined;
   try {
-    const { ownershipButtonsFor, supportCaseCustomerLineUserId } = await import("./ai-conversation-ownership");
+    const { managerReplyUrl, ownershipButtonsFor, supportCaseCustomerLineUserId } = await import("./ai-conversation-ownership");
     const customer = event.type === "CUSTOMER_REQUEST" ? event.customerLineUserId : await supportCaseCustomerLineUserId(event.storeId, event.leadId);
-    return await ownershipButtonsFor(event.storeId, customer);
+    const buttons = await ownershipButtonsFor(event.storeId, customer);
+    const take = buttons?.[0];
+    return take ? [{ label: take.label, uri: managerReplyUrl(event.storeSlug, take.data) }] : undefined;
   } catch {
     return undefined;
   }
@@ -377,22 +410,34 @@ export async function notifyStoreManagerOnLine(
     type: event.type,
     eventCreatedAt:event.eventCreatedAt,
     sameDayTrial: event.type === "PUBLIC_TRIAL_BOOKING_CREATED" && event.bookingDate === toLocalDateStr(),
-    messages: buildStoreManagerNotificationMessage(event),
+    messages: buildStoreManagerNotificationMessage(event, [], event.type === "HUMAN_SUPPORT_REQUESTED"
+      ? await supportNoticeDetails(event).catch(() => undefined)
+      : undefined),
     // 我來回覆／交還 AI on notices about one LINE customer (no new notice): the buttons open or close that customer's
     // human support case, the only record of who owns the conversation (ai-conversation-ownership.ts).
     postbacks: await ownershipPostbacks(event),
-    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { staffId: string | null; legacyStaffId: string | null; lineUserId: string; preferences: { digest?: boolean } }) => {
-      const { recipientReportView, formatStoreManagerReport } = await import("./store-manager-report");
-      // A recipient without a confirmed back-office account, or whose permissions cannot be read, gets nothing.
-      const view = await recipientReportView(event.storeId, recipient).catch(() => null);
-      // The day's to-dos join the report only for a recipient who also receives the to-do digest (no wider than before).
-      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view, { withTodo: recipient.preferences.digest === true }) : []);
+    ...(event.type === "STORE_MANAGER_REPORT" ? { messagesFor: async (recipient: { id: string; lineUserId: string; staffId: string | null; legacyStaffId: string | null }) => {
+      const [{ recipientReportView, summaryReportView, formatStoreManagerReport }, { recipientReportIdentityValue }] = await Promise.all([
+        import("./store-manager-report"), import("./manager-report-identity")]);
+      // The back-office account the recipient is linked to (recipientReportIdentityValue): its current permissions, and
+      // nothing when it is stopped or they cannot be read. No linked account: the 精簡版 (counts only).
+      const view = await recipientReportIdentityValue(event.storeId, recipient)
+        .then((staffId) => staffId ? recipientReportView(event.storeId, { staffId }) : summaryReportView(event.storeId)).catch(() => null);
+      // E3: a feature guide this recipient received in the last 7 days is not repeated (read from the sent reports).
+      const recentGuides = view && event.report.guides?.length
+        ? await import("./daily-report-merge").then((m) => m.recentReportGuides(event.storeId, recipient.id, event.eventKey))
+          // Unknown history: no guide rather than a possible repeat.
+          .catch(() => new Set(REPORT_GUIDE_KINDS)) : undefined;
+      // The report carries the day's to-dos (it replaces the next morning's digest), within the account's permissions.
+      return buildStoreManagerNotificationMessage(event, view ? formatStoreManagerReport(event.report, view,
+        { withTodo: true, recentGuides }) : []);
     } } : {}),
     ...(event.type === "DAILY_ACTION_DIGEST" && event.mergedReportEventKey ? { messagesFor: async (recipient: { id: string }) => {
-      // One notification a day: a recipient whose report today already carried these to-dos gets no separate digest.
-      // Anything else (no report, a failed report, a report without the to-dos) keeps the digest, so nothing is lost.
-      const { reportCarriedTodo } = await import("./daily-report-merge");
-      return (await reportCarriedTodo(event.storeId, recipient.id, event.mergedReportEventKey!)) ? [] : null;
+      // One notification a day: a recipient whose report reached them last night gets no separate digest. No report or a
+      // failed one keeps the digest under the recipient's existing digest preference (the fallback).
+      const { reportDelivered } = await import("./daily-report-merge");
+      return (await reportDelivered(event.storeId, recipient.id, event.mergedReportEventKey!, undefined,
+        event.mergedReportSentFrom ? new Date(event.mergedReportSentFrom) : undefined)) ? [] : null;
     } } : {}),
   });
 }

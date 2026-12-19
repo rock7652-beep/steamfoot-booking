@@ -39,7 +39,7 @@ it("a batched read of every deferred topic at its cap fits the tool's result lim
   const { AI_BUTLER_KNOWLEDGE_FIELDS, AI_BUTLER_KNOWLEDGE_MAX } = await import("@/lib/ai-butler-settings");
   const faq = steamfootTrialFaq({ storeLabel: "門市", where: "首次體驗預約頁" }).map((i) => `問：${i.question}\n答：${i.answer}`).join("\n");
   const sources = [...core, src("store-intro", 4000), src("announcements", 3000), { id: "trial-faq", title: "首次體驗常見問題（官網）", url: "", text: faq },
-    ...AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => src(`note-${f.key}`, AI_BUTLER_KNOWLEDGE_MAX))];
+    ...AI_BUTLER_KNOWLEDGE_FIELDS.map((f) => src(`note-${f.key}`, AI_BUTLER_KNOWLEDGE_MAX)), src("customer-care-notices", 600)];
   const out = splitStoreKnowledge(sources);
   const [tool] = out.tools;
   const text = (await tool.run({ topics: out.deferredIds })).text;
@@ -47,4 +47,14 @@ it("a batched read of every deferred topic at its cap fits the tool's result lim
   expect(text.length).toBeLessThanOrEqual(tool.maxResultChars!);
   expect(tool.referenceOnly).toBe(true);
   expect(tool.maxCallsPerTurn).toBe(out.deferredIds.length); // each topic can be read on its own
+});
+
+it("uses only this turn's scoped background when fixed replies reserve the resident budget", async () => {
+  const notice = src("customer-care-notices", 600);
+  const out = splitStoreKnowledge([...core, src("trial-faq", 700), notice], 2000);
+  expect(out.deferredIds).toContain("trial-faq");
+  expect(out.sources.find((s) => s.id === notice.id)).toEqual(notice);
+  const deferred = splitStoreKnowledge([...core, notice], 0);
+  expect(JSON.parse((await deferred.tools[0].run({ topics: [notice.id] })).text)).toEqual([{ id: notice.id, title: notice.title, text: notice.text }]);
+  expect(JSON.parse((await deferred.tools[0].run({ topics: ["other-customer"] })).text)).toEqual({ error: "UNKNOWN_TOPIC" });
 });

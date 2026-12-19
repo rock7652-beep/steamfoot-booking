@@ -1,3 +1,4 @@
+import { isStoreAiReplyLink, STORE_AI_REPLY_PATH } from "@/lib/store-ai-reply-path";
 import { customerResumePath, isCustomerPortalPath } from "@/lib/customer-resume-path";
 import {assertSubscriptionReferralQa,referralQaRoute} from "../scripts/subscription-referral-qa-scope.mjs";
 import { courseAgreementPublicBoundary } from '@/lib/course-agreement-public-boundary';
@@ -260,6 +261,8 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
         // 保留 storeSlug，讓 /hq/login 登入後導向該店後台；LINE 日報「查看待辦」只帶固定意圖，不帶任意返回網址。
         const login = new URL(`/hq/login?store=${storeSlug}`, req.url);
         if (req.nextUrl.searchParams.get("notices") === "open") login.searchParams.set("intent", "notices");
+        const thread = req.nextUrl.searchParams.get("thread");
+        if (subPath === `/admin${STORE_AI_REPLY_PATH}` && isStoreAiReplyLink(thread)) login.searchParams.set("replyThread", thread);
         return NextResponse.redirect(login);
       }
       if (role === "CUSTOMER") {
@@ -376,7 +379,9 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
         // 已登入的 OWNER/STAFF 不應停留在 /hq/login，導回其店後台
         const slug = storeParam || userSlug;
         if (role && isStaffRole(role) && sessionStoreId && (!storeParam || storeParam === session?.user?.storeSlug)) {
-          return NextResponse.redirect(new URL(`/s/${slug}/admin/dashboard`, req.url));
+          const thread = req.nextUrl.searchParams.get("replyThread");
+          const path = isStoreAiReplyLink(thread) ? `${STORE_AI_REPLY_PATH}?thread=${encodeURIComponent(thread)}` : "/dashboard";
+          return NextResponse.redirect(new URL(`/s/${slug}/admin${path}`, req.url));
         }
       }
       const response = withDomainCookie(routePassThrough(req), domainStoreId);

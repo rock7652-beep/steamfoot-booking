@@ -60,7 +60,7 @@ export async function runCourseExpiryReminders(now=new Date(),onlyStoreId?:strin
             const url=courseMemberNotificationUrl(store.slug,"plans");
             const messages=buildPlanExpiryLineMessages({customerName:person.name,planName:candidate.card.nameSnapshot,remainingSessions:current[0].remaining-current[0].held,expiryDate:new Date(candidate.date+"T00:00:00Z"),daysUntilExpiry:candidate.days,storeSlug:store.slug,course:{storeName:store.name,unit:candidate.card.unit==="SESSION"?"SESSION":"POINT",remaining:current[0].remaining,held:current[0].held,url:url.toString(),bookingUrl:courseMemberNotificationUrl(store.slug,"schedule",undefined,"book").toString(),purchaseUrl:courseMemberNotificationUrl(store.slug,"shop",undefined,"book").toString()}});
             await tx.messageLog.upsert({where:{id},create:{id,templateId:setting.id,storeId:store.id,customerId:person.id,courseCardId:candidate.card.id,channel:"LINE",status:"PENDING",renderedBody:messages[0].altText},update:{status:"PENDING",errorMessage:null}});
-            return deliverCourseCardNotification(tx,{id,storeId:store.id,person,messages,retryKey:key,now});
+            return deliverCourseCardNotification(tx,{id,storeId:store.id,person,messages,retryKey:key,now,customerNotice:true});
           },{timeout:25000});
           if(status==="SENT")summary.sent++;else if(status==="FAILED")summary.failed++;else summary.skipped++;
         } catch {
