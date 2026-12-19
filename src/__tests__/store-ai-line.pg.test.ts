@@ -3182,6 +3182,12 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
           message: text, recent: index ? [] : [{ speaker: "user", text: "有活動嗎？" }, { speaker: "assistant", text: "想了解哪一場活動？" }],
           env: realModelEnv(), transport: realModelTransport,
         });
+        // Check the synthetic responses without printing their text to CI logs.
+        if (index === 0) {
+          expect.soft(answer.text.includes("活動")).toBe(false);
+          expect.soft(answer.text.includes("衣")).toBe(true);
+        }
+        if (index !== 5) expect.soft(answer.text.includes("醫")).toBe(false);
         return { outcome: answer.workDone ? "UNEXPECTED_WRITE" : answer.outcome, text: answer.text };
       },
       inspect: async () => ({ channel }),
