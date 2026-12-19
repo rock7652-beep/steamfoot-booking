@@ -5,9 +5,9 @@ import dateUtils from "../src/lib/date-utils.ts";
 
 const { diagnoseReminderRun } = evidence;
 const { diagnoseTrialCareEffectiveness } = effectiveness;
-const { addTaiwanDuration, toLocalDateStr } = dateUtils;
+const { addTaiwanDuration, dayRange, toLocalDateStr } = dateUtils;
 
-const usage = "npm run ops:diagnose-reminder -- --run-id <CronRunLog.id>\n       npm run ops:diagnose-reminder -- --trial-care-effectiveness [--days <1-90>]";
+const usage = "npm run ops:diagnose-reminder -- --run-id <CronRunLog.id> [--with-retry]\n       npm run ops:diagnose-reminder -- --trial-care-effectiveness [--days <1-90>]";
 
 /**
  * 功能「已開啟卻沒作用」：蒸足體驗後關懷的唯讀檢查（只輸出門市 ID 與數量，不含顧客資料）。
@@ -56,11 +56,11 @@ async function readTrialCareEvidence(connectionString, days) {
   }
 }
 
-async function readRun(connectionString, runId) {
+async function readRun(connectionString, runId, withRetry) {
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 5000, query_timeout: 5000 });
   try {
     await client.connect();
-    await client.query("BEGIN READ ONLY");
+    await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     await client.query("SET LOCAL statement_timeout = '4s'");
     const { rows: [permissions] } = await client.query(`
       SELECT
@@ -84,9 +84,36 @@ async function readRun(connectionString, runId) {
       FROM reminder_diagnostics.reminder_runs
       WHERE id = $1
     `, [runId]);
-    if (run) return run;
     // RLS can hide an existing row. The current role cannot tell that apart from a missing ID.
-    return { error: "REMINDER_RUN_NOT_VISIBLE_RLS" };
+    if (!run) return { error: "REMINDER_RUN_NOT_VISIBLE_RLS" };
+    if (!withRetry) return { run };
+
+    const { rows: [access] } = await client.query(`
+      SELECT COALESCE(has_table_privilege(current_user,
+        to_regclass('reminder_diagnostics.reminder_retry_links'), 'SELECT'), false) AS readable
+    `);
+    if (!access.readable) return { error: "REMINDER_RETRY_VIEW_UNAVAILABLE" };
+
+    const { start } = dayRange(toLocalDateStr(run.startedAt));
+    const { rows: [retry] } = await client.query(`
+      WITH RECURSIVE retry_chain(id) AS (
+        SELECT $1::text
+        UNION
+        SELECT links.id FROM retry_chain
+        JOIN reminder_diagnostics.reminder_retry_links AS links ON links."retryOf" = retry_chain.id
+        JOIN reminder_diagnostics.reminder_runs AS candidate ON candidate.id = links.id
+        WHERE candidate."startedAt" >= ($2::timestamptz AT TIME ZONE 'UTC')
+          AND candidate."startedAt" < ($2::timestamptz AT TIME ZONE 'UTC') + interval '1 day'
+      )
+      SELECT runs.id, runs.status, runs."startedAt" AT TIME ZONE 'UTC' AS "startedAt",
+        runs.sent, runs.failed, runs."failedCourseStores"
+      FROM retry_chain
+      JOIN reminder_diagnostics.reminder_runs AS runs ON runs.id = retry_chain.id
+      WHERE runs.id <> $1
+      ORDER BY runs."startedAt" DESC, runs.id DESC
+      LIMIT 1
+    `, [run.id, start]);
+    return { run, retry };
   } finally {
     // Closing the connection ends the read-only transaction, including on early exits.
     await client.end();
@@ -134,8 +161,9 @@ async function main(args, connectionString) {
     }
     return;
   }
-  const [option, runId] = args;
-  if (args.length !== 2 || option !== "--run-id" || !runId?.trim()) {
+  const [option, runId, retryOption] = args;
+  const withRetry = retryOption === "--with-retry";
+  if ((args.length !== 2 && !(args.length === 3 && withRetry)) || option !== "--run-id" || !runId?.trim()) {
     console.error(usage);
     process.exitCode = 2;
     return;
@@ -147,18 +175,41 @@ async function main(args, connectionString) {
   }
 
   try {
-    const run = await readRun(connectionString, runId);
-    if (run.error) {
-      console.error(run.error);
+    const { run, retry, error } = await readRun(connectionString, runId, withRetry);
+    if (error) {
+      console.error(error);
       process.exitCode = 1;
       return;
     }
     const { failedCourseStores: count, ...evidence } = run;
     const failedCourseStores = Math.max(0, count);
-    console.log(JSON.stringify({
+    const report = {
       ...diagnoseReminderRun(run.status, run.startedAt, failedCourseStores),
       evidence: { source: "CronRunLog", ...evidence, failedCourseStores },
-    }, null, 2));
+    };
+    if (withRetry) {
+      if (retry) {
+        const diagnosis = diagnoseReminderRun(retry.status, retry.startedAt, Math.max(0, retry.failedCourseStores));
+        const backupCompleted = diagnosis.finding === "RUN_COMPLETED";
+        const backupHasSendFailures = retry.failed > 0;
+        // An aggregate backup result cannot establish which individual failures from the main run cleared.
+        const reviewMainSendFailures = report.finding === "COURSE_STORE_FAILED" && run.failed > 0;
+        report.backup = { ...retry, ...diagnosis };
+        report.needsAttention = !backupCompleted || backupHasSendFailures || reviewMainSendFailures;
+        report.recommendedAction = backupCompleted && backupHasSendFailures
+          ? "備援批次已完成，但有個別提醒失敗。請查閱備援執行紀錄。"
+          : diagnosis.recommendedAction;
+        if (reviewMainSendFailures) {
+          if (backupCompleted && !backupHasSendFailures) report.recommendedAction = "備援批次已完成。";
+          report.recommendedAction += "請核對主批的個別發送失敗紀錄。";
+        }
+      } else {
+        report.backup = null;
+        report.needsAttention = report.finding !== "RUN_COMPLETED" || run.failed > 0;
+        if (report.needsAttention) report.recommendedAction = "未查到同一營業日且與這筆相連的備援。請核對排程與執行紀錄。";
+      }
+    }
+    console.log(JSON.stringify(report, null, 2));
   } catch {
     // Driver errors may include connection details. Keep the output safe to share.
     console.error("REMINDER_DIAGNOSIS_FAILED");
