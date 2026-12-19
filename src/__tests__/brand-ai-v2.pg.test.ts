@@ -31,7 +31,8 @@ vi.mock("@/lib/line-config", () => ({
   getSteamButlerLineAccessToken: () => "synthetic",
   getSteamButlerLineSecret: () => "local-only-channel-secret",
 }));
-const enabled = process.env.BRAND_AI_PG_TESTS === "1";
+const enabled = process.env.BRAND_AI_PG_TESTS === "1" ||
+  Boolean(process.env.QA_OWNED_PG_SOCKET && process.env.BRAND_AI_NATIVE_PG_URL);
 let fixture: Awaited<ReturnType<typeof brandLineLocalPostgres>>,
   a: PrismaClient,
   b: PrismaClient;
