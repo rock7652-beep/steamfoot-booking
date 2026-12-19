@@ -1,7 +1,7 @@
 import "server-only";
 import { resolvePublicTrialLiffConfig } from "@/lib/liff/public-trial-config";
 import { resolveCentralMemberLiffIdForStore } from "@/lib/liff/central-member-config";
-import { steamfootTrialFaq } from "@/lib/steamfoot-trial-faq";
+import { STEAMFOOT_ADMISSION, steamfootTrialFaq } from "@/lib/steamfoot-trial-faq";
 import { activeAnnouncementKnowledge } from "./announcement-knowledge";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
@@ -110,6 +110,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     const now = new Date();
     const window = shop ? resolveCustomerBookingWindow(shop, now) : null;
     const rules = [
+      STEAMFOOT_ADMISSION,
       window?.opensAt && now < window.opensAt ? `顧客自行預約將於 ${formatTWDateTime(window.opensAt)} 開放，開放前無法自行預約。` : null,
       !window ? null : window.days === null ? `顧客可自行預約到 ${toLocalDateStr(window.closesAt)}（含當日）。` : `顧客可自行預約未來 ${window.days} 天（${window.days * 24} 小時）內的時段。`,
       shop ? `顧客自行預約需在開始前 ${shop.customerBookingLeadMinutes} 分鐘完成。` : null,
