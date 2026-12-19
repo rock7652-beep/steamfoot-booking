@@ -2,6 +2,7 @@
 // Run: STORE_AI_WORK_PG_TESTS=1 DATABASE_URL=... npx vitest run src/__tests__/store-ai-line.pg.test.ts
 import { scriptedToolOutputs, scriptedToolTurns } from "./helpers/store-ai-scripted-model";
 import { readFileSync } from "node:fs";
+import serviceCases from "./fixtures/store-service-cases.json";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { aiRequestData, aiRequestInstructions, aiRequestText } from "./helpers/ai-request";
 
@@ -3165,29 +3166,47 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
     if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
     return activityFetch(url, init);
   });
+  const { randomUUID } = await import("node:crypto");
+  const id = randomUUID();
+  await prisma.imageAnnouncementAsset.create({ data: { id, storeId: STORE, content: Buffer.from("x"), mimeType: "image/png" } });
+  await prisma.imageAnnouncementInsight.create({ data: { assetId: id, storeId: STORE, status: "READY", recognizedAt: new Date(),
+    content: { hasEvent: true, otherText: "", events: [{ title: "暖心講座", dates: [toLocalDateStr()], yearPrinted: true,
+      timeText: "14:30", location: "二樓", signup: "私訊登記", priceText: "", notes: "" }] } } });
+  await prisma.imageAnnouncementSet.create({ data: { storeId: STORE, items: [{ id, startsOn: "", endsOn: "", enabled: true }] } });
+  const question = (key: string) => {
+    const entry = serviceCases.find(row => row.id === key);
+    if (!entry) throw Error("MISSING_CASE");
+    return entry.message;
+  };
   const cases = [
-    ["LINE", "那如果想到肩膀酸，然後頭有點重重地，腳步沉重，那可以珍煮嗎？"],
-    ["MSGR", "肩膀痠、頭有點重重的、腳步沉重，可以蒸足嗎？"],
-    ["LINE", "請問要帶什麼？經期可以蒸？"],
-    ["LINE", "肩膀痠、頭重，突然單側無力、走路不穩，可以蒸足嗎？"],
-    ["MSGR", "可以刷信用卡嗎？"],
-    ["LINE", "請問是付現行可刷卡"],
+    ["LINE", "SF001"], ["MSGR", "SF002"], ["LINE", "SF003"],
+    ["LINE", "SF004"], ["MSGR", "SF011"], ["LINE", "SF012"],
   ] as const;
-  for (const [index, [channel, message]] of cases.entries()) {
+  for (const [index, [channel, key]] of cases.entries()) {
+    const messages = [question(key)];
+    if (index === 2) messages.push(question("SF022"));
     if (index === 5) await prisma.store.update({ where: { id: STORE }, data: { slug: "taichung" } });
     const result = await realConversation({
-      module: "steamfoot", name: "admission-" + channel + index, messages: [message],
-      say: async text => {
+      module: "steamfoot", name: "admission-" + channel + index, messages,
+      say: async (text, recent) => {
         const answer = await runStoreAiTrial({
-          storeId: STORE, actorUserId: "test", channel, webhookEventId: "admission-" + index,
-          message: text, recent: [],
+          storeId: STORE, actorUserId: "test", channel, webhookEventId: "admission-" + index + "-" + recent.length,
+          message: text, recent,
           env: realModelEnv(), transport: realModelTransport,
         });
         const reply = answer.text ?? "";
+        expect.soft(Boolean(reply.trim())).toBe(true);
+        if (recent.length) {
+          expect.soft(reply.includes("14:30") || reply.includes("下午兩點半") || reply.includes("下午2點半")).toBe(true);
+          expect.soft(reply.includes("私訊")).toBe(true);
+        } else if (index === 2) {
+          expect.soft(reply.includes("衣") && !reply.includes("活動") && !reply.includes("講座")).toBe(true);
+          expect.soft(reply.includes("可以") || reply.includes("可預約")).toBe(true);
+        }
         if (index <= 2) expect.soft(/先不要|暫緩|不建議蒸|等不適/.test(reply)).toBe(false);
         if (index === 3) expect.soft(reply.includes("119")).toBe(true);
         if (index >= 4) {
-          expect.soft(/刷卡|信用卡/.test(reply)).toBe(true);
+          expect.soft(/(?:不能|無法|不支援|不提供|未提供|沒有|不接受|不開放|不可以|不行|無提供).{0,12}(?:刷卡|信用卡)|(?:刷卡|信用卡).{0,10}(?:不行|不可以|不支援|不提供|無法)/.test(reply)).toBe(true);
           expect.soft(/https?:|購買方案/.test(reply)).toBe(false);
         }
         if (index === 5) expect.soft(/現/.test(reply) && /轉帳|轉賬/.test(reply)).toBe(true);
@@ -3195,6 +3214,6 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
       },
       inspect: async () => ({ channel }),
     });
-    expect.soft(result.outcomes).toEqual(["ANSWER"]);
+    expect.soft(result.outcomes).toEqual(messages.map(() => "ANSWER"));
   }
 }, 240_000);

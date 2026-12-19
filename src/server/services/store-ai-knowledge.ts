@@ -163,7 +163,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
 
   // Events and notices read from the store's own image announcements (only those shown right now,
   // events not yet over, not stopped by the store). Image text is data, read once in the background.
-  const announcements = await activeAnnouncementKnowledge(storeId, database).catch(() => null);
+  const announcements = await activeAnnouncementKnowledge(storeId, database).catch(() => "公告暫時讀取失敗，活動資訊尚無法確認。");
   if (announcements) sources.push(source("announcements", "門市公告（由圖片公告辨識，可能有誤）", announcements));
 
   for (const field of AI_BUTLER_KNOWLEDGE_FIELDS) {
