@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { steamfootTrialFaq } from "@/lib/steamfoot-trial-faq";
 import Image from "next/image";
 import storefrontImage from "../../../../../../public/images/hsinchu/trial-booking-storefront.jpg";
 import { notFound } from "next/navigation";
@@ -26,29 +27,6 @@ const firstVisitItems = [
   {
     title: "體驗結束後再完成付款",
     detail: "首次體驗每人 NT$499，不需要先購買正式方案。",
-  },
-];
-
-const faqItems = [
-  {
-    question: "第一次來，需要先加入會員嗎？",
-    answer: "不需要。直接選擇日期、時段、人數，留下姓名與手機即可完成預約。",
-  },
-  {
-    question: "一次可以預約幾個人？",
-    answer: "一次可預約 1–2 人；系統會依照該時段剩餘名額提供可選人數。",
-  },
-  {
-    question: "體驗大約需要多久？",
-    answer: "首次蒸足體驗約 45 分鐘，建議另外保留抵達、說明與付款的時間。",
-  },
-  {
-    question: "預約後需要先付款嗎？",
-    answer: "不用。預約成功後依約到店完成體驗，再由門市店長協助付款。",
-  },
-  {
-    question: "有特殊健康狀況，也可以預約嗎？",
-    answer: "如有懷孕、慢性病、近期手術或其他需要留意的狀況，建議預約前先透過官方 LINE 詢問，必要時先諮詢專業醫療人員。",
   },
 ];
 
@@ -84,6 +62,7 @@ export default async function StoreTrialBookingPage({
 
   const entry = typeof query.entry === "string" ? query.entry : undefined;
   const storeName = getCustomerFacingStoreName(presentation);
+  const faqItems = steamfootTrialFaq({ storeLabel: storeName });
   const storeDetails = presentation;
 
   return (
