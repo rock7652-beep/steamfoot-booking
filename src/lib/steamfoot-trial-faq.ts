@@ -1,4 +1,4 @@
-export const STEAMFOOT_ADMISSION = "僅目前懷孕或腳部、腿部有重大傷口時不安排蒸足。經期可以預約。";
+export const STEAMFOOT_ADMISSION = "目前懷孕、腳部或腿部有重大傷口、灰指甲或具傳染性的足部皮膚疾病，均不安排蒸足。經期可以預約。";
 
 /**
  * First steamfoot trial: questions customers ask before booking. One source for the public trial page
