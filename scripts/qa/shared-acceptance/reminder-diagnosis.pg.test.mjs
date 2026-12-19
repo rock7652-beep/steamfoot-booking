@@ -9,6 +9,7 @@ import test from "node:test";
 import { PrismaClient } from "@prisma/client";
 import {
   REMINDER_DIAGNOSTIC_MIGRATION, isReminderDiagnosticDirectConnection, runReminderDiagnosticMigration,
+  REMINDER_RETRY_LINKS_MIGRATION, REMINDER_RETRY_LINKS_MIGRATION_FILE, runReminderRetryLinksMigration,
 } from "../../reminder-diagnostic-production-migration.mjs";
 import { createSingleProductionMigrationScope } from "../../single-production-migration-scope.mjs";
 import { validateReminderMigrationJob } from "../../run-reminder-diagnostic-migration-job.mjs";
@@ -33,6 +34,9 @@ test("the one-off runner requires a protected main dispatch and the exact approv
     REMINDER_MIGRATION_CONFIRMATION: "APPLY_1730_ONLY",
   };
   assert.doesNotThrow(() => validateReminderMigrationJob(env, sha));
+  const retryLinks = validateReminderMigrationJob({ ...env, REMINDER_MIGRATION_CONFIRMATION: "APPLY_1737_ONLY" }, sha);
+  assert.equal(retryLinks.file, REMINDER_RETRY_LINKS_MIGRATION_FILE);
+  assert.equal(retryLinks.run, runReminderRetryLinksMigration);
   for (const overrides of [
     { GITHUB_REPOSITORY: "other/steamfoot-booking" },
     { GITHUB_EVENT_NAME: "push" },
@@ -95,6 +99,7 @@ test("production guard rehearses only the pinned reminder migration and verifies
     };
     const noDeploy = () => assert.fail("guard called Prisma without passing preflight");
     await assert.rejects(runReminderDiagnosticMigration(prisma, noDeploy), /preflight_rejected/);
+    await assert.rejects(runReminderRetryLinksMigration(prisma, noDeploy), /retry_links_prerequisite_rejected/);
     await db.query('ALTER TABLE public."CronRunLog" ENABLE ROW LEVEL SECURITY');
 
     const ledger = () => db.query("SELECT * FROM public._prisma_migrations ORDER BY migration_name").then(r => r.rows);
@@ -104,8 +109,22 @@ test("production guard rehearses only the pinned reminder migration and verifies
     assert.equal(after.length, before.length + 1);
     assert.deepEqual(after.filter(row => row.migration_name !== REMINDER_DIAGNOSTIC_MIGRATION), before);
     assert.equal(await runReminderDiagnosticMigration(prisma, noDeploy), "already-applied");
+
+    await db.query("CREATE VIEW reminder_diagnostics.reminder_retry_links AS SELECT 1");
+    await assert.rejects(runReminderRetryLinksMigration(prisma, noDeploy), /retry_links_preflight_rejected/);
+    await db.query("DROP VIEW reminder_diagnostics.reminder_retry_links");
+    assert.equal(await runReminderRetryLinksMigration(prisma, guardedDeploy), "applied");
+    const afterRetryLinks = await ledger();
+    assert.equal(afterRetryLinks.length, after.length + 1);
+    assert.deepEqual(afterRetryLinks.filter(row => row.migration_name !== REMINDER_RETRY_LINKS_MIGRATION), after);
+    assert.equal(await runReminderRetryLinksMigration(prisma, noDeploy), "already-applied");
+    await db.query("GRANT SELECT ON reminder_diagnostics.reminder_retry_links TO PUBLIC");
+    await assert.rejects(runReminderRetryLinksMigration(prisma, noDeploy), /retry_links_applied_state_rejected/);
+    await db.query("REVOKE SELECT ON reminder_diagnostics.reminder_retry_links FROM PUBLIC");
+
     await db.query("ALTER VIEW reminder_diagnostics.reminder_runs SET (security_barrier=false)");
     await assert.rejects(runReminderDiagnosticMigration(prisma, noDeploy), /applied_state_rejected/);
+    await assert.rejects(runReminderRetryLinksMigration(prisma, noDeploy), /retry_links_prerequisite_rejected/);
   } finally {
     try {
       await prisma?.$disconnect();
