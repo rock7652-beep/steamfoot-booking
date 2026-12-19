@@ -763,7 +763,7 @@ it("LINE schema stays stable across source permutations without widening access"
   expect(sources.map(s => s.id)).toEqual(["plans","store"]);
 });
 
-it.each(["請問要帶什麼？經期可以蒸？", "月經來可以預約嗎", "生理期可以嗎", "大姨媽來了可以蒸嗎", "MC來可以去嗎", "我沒有懷孕", "腳有重大傷口能蒸嗎"])(
+it.each(["請問要帶什麼？經期可以蒸？", "月經來可以預約嗎", "生理期可以嗎", "大姨媽來了可以蒸嗎", "MC來可以去嗎", "我沒有懷孕", "大腿有開放性傷口能蒸嗎", "小腿的傷口已癒合", "開刀後還在療養", "手術後已經康復了", "有香港腳能約嗎", "灰指甲呢", "腳有黴菌感染症狀"])(
   "sends authoritative rules even without trial FAQ: %s", async message => {
     const { db } = fakeDb();
     const transport = reply(answer("這是門市接待規則。", { sourceIds: ["booking-rules"] }));
@@ -771,7 +771,7 @@ it.each(["請問要帶什麼？經期可以蒸？", "月經來可以預約嗎", 
       recent: [{ speaker: "user", text: "想問活動" }, { speaker: "assistant", text: "想了解哪一場？" }] });
     const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
     const rules = aiRequestData(body).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules");
-    expect(rules?.text).toContain("經期可以預約");
+    for (const part of ["懷孕中", "大腿以下有開放性傷口", "手術後仍在療養", "香港腳、灰指甲等黴菌感染症狀", "經期可以預約"]) expect(rules?.text).toContain(part);
     expect(aiRequestInstructions(body)).toContain("不要求事先告知");
   },
 );
