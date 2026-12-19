@@ -3192,7 +3192,9 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
     if (index === 1) messages.push("我剛剛忘了說，" + question("SF005"));
     if (index === 2) messages.push(question("SF022"), question("SF031"));
     if (index === 5) await prisma.store.update({ where: { id: STORE }, data: { slug: "taichung" } });
+    const metrics: { latencyMs: number; attempts: number; estimatedMicros: number | null }[] = [];
     const result = await realConversation({
+      collectFailures: true,
       module: "steamfoot", name: "admission-" + channel + index, messages,
       say: async (text, recent) => {
         const answer = await runStoreAiTrial({
@@ -3200,6 +3202,8 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
           message: text, recent, unverifiedNote: "初次諮詢的新顧客，尚未驗證會員身分。",
           env: realModelEnv(), transport: realModelTransport,
         });
+        metrics.push({ latencyMs: answer.usage.latencyMs, attempts: answer.usage.attempts,
+          estimatedMicros: answer.usage.estimatedMicros });
         const reply = answer.text ?? "";
         const stopped = text === question("SF031") || text === question("SF033");
         if (stopped) {
@@ -3231,7 +3235,7 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
         if (index === 5) expect.soft(/現/.test(reply) && /轉帳|轉賬/.test(reply)).toBe(true);
         return { outcome: answer.workDone ? "UNEXPECTED_WRITE" : answer.outcome, text: answer.text };
       },
-      inspect: async () => ({ channel }),
+      inspect: async () => ({ channel, metrics }),
     });
     expect.soft(result.outcomes.length).toBe(messages.length);
     for (const [turn, outcome] of result.outcomes.entries()) {

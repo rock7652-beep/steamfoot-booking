@@ -371,7 +371,8 @@ export async function runStoreAiTrial(input: {
         // E: completed store work this turn, from the tools' own success results (counts only).
         ...(Object.keys(completed).length ? { completed } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
         requests: diag.requests ?? diag.attempts, ...(diag.maxInputBytes ? { maxInputBytes: diag.maxInputBytes } : {}),
-        ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
+        ...(diag.operationUncertain ? { operationUncertain: true } : {}),
+        ...(diag.timing ? { timing: diag.timing } : {}), ...(diag.budget ? { budget: diag.budget } : {}), ...(diag.degraded ? { degraded: diag.degraded } : {}),
         ...(diag.tools?.length ? { tools: diag.tools } : {}), ...(diag.partialTools ? { partialTools: diag.partialTools } : {}),
         ...(diag.reasoning ? { reasoning: diag.reasoning } : {}), ...(diag.operationHeld ? { operationHeld: true } : {}),
         ...(cache ? { cache } : {}),
@@ -389,18 +390,27 @@ export async function runStoreAiTrial(input: {
   // text), so a fallback reply can be traced from the deployment logs without the database.
   if (answer.outcome !== "ANSWER" && answer.outcome !== "WAIT") console.warn(JSON.stringify({ event: "store_ai_turn_not_answered", storeId: input.storeId,
     outcome: answer.outcome, route: diag?.route ?? null, codes: diag?.failures.map((f) => f.code) ?? [], requests: diag?.requests ?? diag?.attempts ?? 0,
-    tools: diag?.tools?.map((t) => t.name) ?? [], maxInputBytes: diag?.maxInputBytes ?? null, latencyMs }));
+    tools: diag?.tools?.map((t) => t.name) ?? [], maxInputBytes: diag?.maxInputBytes ?? null, timing: diag?.timing, latencyMs }));
+  const timedOutBeforeTools = answer.outcome === "ERROR" && diag?.timing?.deadlineAt
+    && !diag.tools?.length && !captured.wrote && !captured.calls.length && !answer.partial?.length
+    && !["tool", "operationCheck"].includes(diag.timing.deadlineAt);
+  const timeoutReply = allowed.some(t => t.name === "request_human_support")
+    ? "抱歉，剛才回覆逾時了。請再傳一次問題，或回覆「找真人」讓門市協助。"
+    : "抱歉，剛才回覆逾時了。請再傳一次問題，或直接聯繫門市。";
+  const unknownReply = [...(answer.partial ?? []),
+    "有一項操作還無法確認是否完成。請先查看紀錄或聯繫門市確認，避免重複操作。"].join("\n");
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
   return {
     logId,
     outcome: answer.outcome,
     // Without a validated answer, report what the tools actually did (never the brand AI's generic reply).
     // A wait sends nothing: never a fallback sentence.
-    text: answer.outcome === "ANSWER" ? answer.text : answer.outcome === "WAIT" ? "" : fallbackText(answer.partial),
+    text: answer.outcome === "ANSWER" ? answer.text : answer.outcome === "WAIT" ? "" : diag?.operationUncertain ? unknownReply
+      : timedOutBeforeTools ? timeoutReply : fallbackText(answer.partial),
     simulated: permission ? { action: captured.simulatedAction, ...permission } : null,
     lookups: (diag?.tools ?? []).filter((t) => t.ok && t.name.startsWith("get_")).map((t) => t.name),
     // Any committed write this turn (not only what the daily report counts), so its result is never held back.
-    ...(captured.wrote || Object.keys(completed).length ? { workDone: true } : {}),
+    ...(diag?.operationUncertain || captured.wrote || Object.keys(completed).length ? { workDone: true } : {}),
     usage: {
       model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
       estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0, cache),
