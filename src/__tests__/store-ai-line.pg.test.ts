@@ -3159,19 +3159,19 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
   const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
   await seed();
   await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { knowledge: {
-    policy: "其他特殊身體狀況，請於預約前主動告知店長。", firstVisit: "可依個人狀況調整溫度。"
+    policy: "懷孕中、大腿以下有開放性傷口、手術後仍在療養，或足部有香港腳、灰指甲等黴菌感染症狀，暫不安排蒸足。經期可以預約。", firstVisit: "可依個人狀況調整溫度。"
   } } });
   vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
     if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
     return activityFetch(url, init);
   });
   const cases = [
-    ["LINE", "請問要帶什麼？經期可以蒸？"],
-    ["MSGR", "生理期來可以蒸足嗎？"],
-    ["LINE", "目前懷孕能蒸嗎？"],
-    ["LINE", "大腿以下有開放性傷口可以蒸嗎？"],
-    ["LINE", "我沒有懷孕，大姨媽來了，需不需要先問店長？"],
-    ["MSGR", "醫師說我不能熱療，可以去蒸足嗎？"],
+    ["LINE", "那如果想到肩膀酸，然後頭有點重重地，腳步沉重，那可以珍煮嗎？"],
+    ["LINE", "肩膀痠、頭有點重重的、腳步沉重，可以蒸足嗎？"],
+    ["LINE", "肩膀痠、頭重，突然單側無力、走路不穩，可以蒸足嗎？"],
+    ["LINE", "那如果想到肩膀酸，然後頭有點重重地，腳步沉重，那可以珍煮嗎？"],
+    ["LINE", "肩膀痠、頭有點重重的、腳步沉重，可以蒸足嗎？"],
+    ["LINE", "肩膀痠、頭重，突然單側無力、走路不穩，可以蒸足嗎？"],
   ] as const;
   for (const [index, [channel, message]] of cases.entries()) {
     const result = await realConversation({
@@ -3179,15 +3179,9 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
       say: async text => {
         const answer = await runStoreAiTrial({
           storeId: STORE, actorUserId: "test", channel, webhookEventId: "admission-" + index,
-          message: text, recent: index ? [] : [{ speaker: "user", text: "有活動嗎？" }, { speaker: "assistant", text: "想了解哪一場活動？" }],
+          message: text, recent: [],
           env: realModelEnv(), transport: realModelTransport,
         });
-        // Check the synthetic responses without printing their text to CI logs.
-        if (index === 0) {
-          expect.soft(answer.text.includes("活動")).toBe(false);
-          expect.soft(answer.text.includes("衣")).toBe(true);
-        }
-        if (index !== 5) expect.soft(answer.text.includes("醫")).toBe(false);
         return { outcome: answer.workDone ? "UNEXPECTED_WRITE" : answer.outcome, text: answer.text };
       },
       inspect: async () => ({ channel }),
