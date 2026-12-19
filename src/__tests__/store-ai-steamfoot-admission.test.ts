@@ -14,10 +14,10 @@ for (const channel of ["LINE", "MSGR", "TRIAL"] as const) {
     const settings = defaultAiButlerSettings();
     for (const care of [false, true]) {
       const rules = storeDialogueInstructions(settings, "測試店", channel, true, care);
-      for (const part of [STEAMFOOT_ADMISSION, "優先於舊對話", "不要求事先告知", "一次多問逐項回答", "帶替換衣物", "不保證安全或功效", "醫囑禁熱"]) {
+      for (const part of ["蒸足接待資格", "優先於舊對話", "不要求事先告知", "只答本輪各題", "帶替換衣物", "不保證安全或功效", "醫囑禁熱"]) {
         expect(rules).toContain(part);
       }
     }
-    expect(storeDialogueInstructions(settings, "測試店", channel, false)).not.toContain(STEAMFOOT_ADMISSION);
+    expect(storeDialogueInstructions(settings, "測試店", channel, false)).not.toContain("蒸足接待資格");
   });
 }
