@@ -6,8 +6,11 @@ import { fileURLToPath } from "node:url";
 import {
   REMINDER_DIAGNOSTIC_CHECKSUM,
   REMINDER_DIAGNOSTIC_MIGRATION_FILE,
+  REMINDER_RETRY_LINKS_CHECKSUM,
+  REMINDER_RETRY_LINKS_MIGRATION_FILE,
   isReminderDiagnosticDirectConnection,
   runReminderDiagnosticMigration,
+  runReminderRetryLinksMigration,
 } from "./reminder-diagnostic-production-migration.mjs";
 
 const repository = "rock7652-beep/steamfoot-booking";
@@ -23,17 +26,23 @@ export function validateReminderMigrationJob(env, checkedOutSha) {
     throw new Error("reminder_migration_job_scope_rejected");
   }
   if (!/^[a-f0-9]{40}$/.test(env.REMINDER_MIGRATION_APPROVED_SHA ?? "")
-    || env.REMINDER_MIGRATION_APPROVED_SHA !== env.GITHUB_SHA || checkedOutSha !== env.GITHUB_SHA
-    || env.REMINDER_MIGRATION_CONFIRMATION !== "APPLY_1730_ONLY") {
+    || env.REMINDER_MIGRATION_APPROVED_SHA !== env.GITHUB_SHA || checkedOutSha !== env.GITHUB_SHA) {
     throw new Error("reminder_migration_job_approval_rejected");
   }
+  if (env.REMINDER_MIGRATION_CONFIRMATION === "APPLY_1730_ONLY") {
+    return { file: REMINDER_DIAGNOSTIC_MIGRATION_FILE, checksum: REMINDER_DIAGNOSTIC_CHECKSUM, run: runReminderDiagnosticMigration };
+  }
+  if (env.REMINDER_MIGRATION_CONFIRMATION === "APPLY_1737_ONLY") {
+    return { file: REMINDER_RETRY_LINKS_MIGRATION_FILE, checksum: REMINDER_RETRY_LINKS_CHECKSUM, run: runReminderRetryLinksMigration };
+  }
+  throw new Error("reminder_migration_job_approval_rejected");
 }
 
 async function main() {
   const checkedOutSha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  validateReminderMigrationJob(process.env, checkedOutSha);
-  const sql = readFileSync(REMINDER_DIAGNOSTIC_MIGRATION_FILE);
-  if (createHash("sha256").update(sql).digest("hex") !== REMINDER_DIAGNOSTIC_CHECKSUM) {
+  const target = validateReminderMigrationJob(process.env, checkedOutSha);
+  const sql = readFileSync(target.file);
+  if (createHash("sha256").update(sql).digest("hex") !== target.checksum) {
     throw new Error("reminder_migration_job_checksum_mismatch");
   }
   if (process.argv.length === 3 && process.argv[2] === "--check") {
@@ -54,7 +63,7 @@ async function main() {
   const { PrismaClient } = await import("@prisma/client");
   const prisma = new PrismaClient({ datasourceUrl: connection });
   try {
-    await runReminderDiagnosticMigration(prisma, async (args) => {
+    await target.run(prisma, async (args) => {
       try {
         execFileSync(process.execPath, [resolve("node_modules/prisma/build/index.js"), ...args], {
           env: { PATH: process.env.PATH, DIRECT_URL: connection },
