@@ -39,6 +39,9 @@ on:
         required: false
         type: string
         default: '1'
+      admission_only:
+        type: boolean
+        default: false
       guides_only:
         description: Run only the brand operation guide sample and skip store evaluation
         type: boolean
@@ -57,7 +60,7 @@ concurrency:
 
 jobs:
   release-eval:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: steamfoot-ai-quality
@@ -166,12 +169,17 @@ jobs:
           STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.max_calls }}
           STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
           STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
+          ADMISSION_ONLY: ${{ inputs.admission_only }}
           STORE_AI_FULL_ONLY: ${{ inputs.store_full_only }}
           BRAND_AI_MODEL: ${{ inputs.model }}
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
-          if [[ "$STORE_AI_FULL_ONLY" == true ]]; then
+          if [[ "$ADMISSION_ONLY" == true ]]; then
+            export STEAMFOOT_ADMISSION_EVAL=1
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: steamfoot admission only$'
+            test "$(wc -l < "$STORE_AI_REALMODEL_REPORT")" -eq 6
+          elif [[ "$STORE_AI_FULL_ONLY" == true ]]; then
             npx vitest run --no-file-parallelism src/__tests__/store-ai-booking.pg.test.ts -t 'real model: the new slot is full, the booking stays$'
           else
             npx vitest run --no-file-parallelism src/__tests__/store-ai-*.pg.test.ts -t "real model"

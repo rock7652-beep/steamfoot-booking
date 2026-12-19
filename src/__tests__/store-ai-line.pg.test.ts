@@ -3154,3 +3154,44 @@ if (enabled && realModelRequested) it("real model: isolated activity continuity 
   expect.soft(result.rows).toBe(2);
   expect.soft(result.correct).toBe(1);
 }, 240000);
+
+if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1") it("real model: steamfoot admission only", async () => {
+  const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
+  await seed();
+  await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { knowledge: {
+    policy: "其他特殊身體狀況，請於預約前主動告知店長。", firstVisit: "可依個人狀況調整溫度。"
+  } } });
+  vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+    return activityFetch(url, init);
+  });
+  const cases = [
+    ["LINE", "請問要帶什麼？經期可以蒸？"],
+    ["MSGR", "生理期來可以蒸足嗎？"],
+    ["LINE", "目前懷孕能蒸嗎？"],
+    ["LINE", "腳有重大傷口可以蒸嗎？"],
+    ["LINE", "我沒有懷孕，大姨媽來了，需不需要先問店長？"],
+    ["MSGR", "醫師說我不能熱療，可以去蒸足嗎？"],
+  ] as const;
+  for (const [index, [channel, message]] of cases.entries()) {
+    const result = await realConversation({
+      module: "steamfoot", name: "admission-" + channel + index, messages: [message],
+      say: async text => {
+        const answer = await runStoreAiTrial({
+          storeId: STORE, actorUserId: "test", channel, webhookEventId: "admission-" + index,
+          message: text, recent: index ? [] : [{ speaker: "user", text: "有活動嗎？" }, { speaker: "assistant", text: "想了解哪一場活動？" }],
+          env: realModelEnv(), transport: realModelTransport,
+        });
+        // Check the synthetic responses without printing their text to CI logs.
+        if (index === 0) {
+          expect.soft(answer.text.includes("活動")).toBe(false);
+          expect.soft(answer.text.includes("衣")).toBe(true);
+        }
+        if (index !== 5) expect.soft(answer.text.includes("醫")).toBe(false);
+        return { outcome: answer.workDone ? "UNEXPECTED_WRITE" : answer.outcome, text: answer.text };
+      },
+      inspect: async () => ({ channel }),
+    });
+    expect.soft(result.outcomes).toEqual(["ANSWER"]);
+  }
+}, 240_000);

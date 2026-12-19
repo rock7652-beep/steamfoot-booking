@@ -762,3 +762,16 @@ it("LINE schema stays stable across source permutations without widening access"
   expect(domain.format([a])).toMatchObject({ schema: { properties: { sourceIds: { items: { enum: ["plans"] } } } } });
   expect(sources.map(s => s.id)).toEqual(["plans","store"]);
 });
+
+it.each(["請問要帶什麼？經期可以蒸？", "月經來可以預約嗎", "生理期可以嗎", "大姨媽來了可以蒸嗎", "MC來可以去嗎", "我沒有懷孕", "腳有重大傷口能蒸嗎"])(
+  "sends authoritative rules even without trial FAQ: %s", async message => {
+    const { db } = fakeDb();
+    const transport = reply(answer("這是門市接待規則。", { sourceIds: ["booking-rules"] }));
+    await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message, database: db, env, transport,
+      recent: [{ speaker: "user", text: "想問活動" }, { speaker: "assistant", text: "想了解哪一場？" }] });
+    const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+    const rules = aiRequestData(body).approvedKnowledge.find((s: { id: string }) => s.id === "booking-rules");
+    expect(rules?.text).toContain("經期可以預約");
+    expect(aiRequestInstructions(body)).toContain("不要求事先告知");
+  },
+);
