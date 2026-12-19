@@ -289,6 +289,22 @@ test("reminder diagnosis uses private PostgreSQL, projects evidence and rejects 
     assert.equal(failed.backup.finding, "RUN_FAILED_CAUSE_UNKNOWN");
     assert.equal(failed.needsAttention, true);
 
+    await admin.query(`
+      INSERT INTO "CronRunLog" (id, "jobName", status, "startedAt", failed, summary) VALUES
+        ('mixed-failure', 'reminders', 'PARTIAL', '2026-12-09 10:00:00', 1,
+          '{"courseReminders":{"failedStores":1},"reminders":{"failed":1}}'),
+        ('course-only-retry', 'reminders', 'OK_EMPTY', '2026-12-09 10:30:00', 0,
+          '{"retryOf":"mixed-failure","retryReason":"PRIOR_COURSE_STORE_FAILED"}');
+    `);
+    const courseRecovered = await report("mixed-failure");
+    assert.equal(courseRecovered.backup.id, "course-only-retry");
+    assert.equal(courseRecovered.backup.finding, "RUN_COMPLETED");
+    assert.equal(courseRecovered.needsAttention, true);
+    assert.match(courseRecovered.recommendedAction, /核對主批的個別發送失敗紀錄/);
+
+    await admin.query(`UPDATE "CronRunLog" SET failed = 0 WHERE id = 'mixed-failure'`);
+    assert.equal((await report("mixed-failure")).needsAttention, false);
+
     // Replay the 2026-11-30 production outcome with fixture IDs and aggregate counts only.
     await admin.query(`
       INSERT INTO "CronRunLog" (id, "jobName", status, "startedAt", sent, skipped, failed, summary) VALUES

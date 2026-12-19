@@ -190,11 +190,19 @@ async function main(args, connectionString) {
     if (withRetry) {
       if (retry) {
         const diagnosis = diagnoseReminderRun(retry.status, retry.startedAt, Math.max(0, retry.failedCourseStores));
+        const backupCompleted = diagnosis.finding === "RUN_COMPLETED";
+        const backupHasSendFailures = retry.failed > 0;
+        // An aggregate backup result cannot establish which individual failures from the main run cleared.
+        const reviewMainSendFailures = report.finding === "COURSE_STORE_FAILED" && run.failed > 0;
         report.backup = { ...retry, ...diagnosis };
-        report.needsAttention = diagnosis.finding !== "RUN_COMPLETED" || retry.failed > 0;
-        report.recommendedAction = retry.failed > 0 && diagnosis.finding === "RUN_COMPLETED"
+        report.needsAttention = !backupCompleted || backupHasSendFailures || reviewMainSendFailures;
+        report.recommendedAction = backupCompleted && backupHasSendFailures
           ? "備援批次已完成，但有個別提醒失敗。請查閱備援執行紀錄。"
           : diagnosis.recommendedAction;
+        if (reviewMainSendFailures) {
+          if (backupCompleted && !backupHasSendFailures) report.recommendedAction = "備援批次已完成。";
+          report.recommendedAction += "請核對主批的個別發送失敗紀錄。";
+        }
       } else {
         report.backup = null;
         report.needsAttention = report.finding !== "RUN_COMPLETED" || run.failed > 0;
