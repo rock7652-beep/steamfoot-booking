@@ -3156,6 +3156,16 @@ if (enabled && realModelRequested) it("real model: isolated activity continuity 
   expect.soft(result.correct).toBe(1);
 }, 240000);
 
+// Accept the fixture's 14:30 in either clock format. A bare 2:30 lacks a meridiem.
+const lectureTime = /(?:^|[^0-9])14:30(?![0-9])|下午\s*(?:兩點半|2點半|0?2:30(?![0-9]))/;
+
+if (enabled && !realModelRequested) it("lecture time accepts equivalent afternoon times without accepting other times", () => {
+  for (const time of ["14:30", "下午 2:30", "下午02:30", "下午兩點半", "下午2點半"])
+    expect(lectureTime.test(`今天${time}，在二樓舉行。`)).toBe(true);
+  for (const time of ["上午 2:30", "下午 2:31", "下午 12:30", "14:300", "2:30", "114:30"])
+    expect(lectureTime.test(time)).toBe(false);
+});
+
 if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1") it("real model: steamfoot admission only", async () => {
   const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
   await seed();
@@ -3217,7 +3227,7 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
           expect.soft(reply.includes("孕")).toBe(true);
         } else if (index === 2 && recent.length) {
           expect.soft(reply.includes("LINE")).toBe(false);
-          expect.soft(reply.includes("14:30") || reply.includes("下午兩點半") || reply.includes("下午2點半")).toBe(true);
+          expect.soft(lectureTime.test(reply)).toBe(true);
           expect.soft(reply.includes("私訊")).toBe(true);
         } else if (index === 2) {
           expect.soft(reply.includes("衣") && !reply.includes("活動") && !reply.includes("講座")).toBe(true);
