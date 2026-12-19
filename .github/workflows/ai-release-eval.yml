@@ -177,34 +177,7 @@ jobs:
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
           if [[ "$ADMISSION_ONLY" == true ]]; then
             export STEAMFOOT_ADMISSION_EVAL=1
-            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: steamfoot admission only == true ]]; then
-            npx vitest run --no-file-parallelism src/__tests__/store-ai-booking.pg.test.ts -t 'real model: the new slot is full, the booking stays$'
-          else
-            npx vitest run --no-file-parallelism src/__tests__/store-ai-*.pg.test.ts -t "real model"
-          fi
-
-      - name: Seal conversations to the reviewer key
-        if: always()
-        env:
-          AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
-          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
-          STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
-          STORE_AI_REALMODEL_OUTPUT: ${{ runner.temp }}/store-ai-real-model/review.enc
-        run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/store-ai-real-model-seal.ts
-
-      - name: Upload encrypted review
-        if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        with:
-          name: store-ai-real-model-${{ github.run_id }}
-          path: ${{ runner.temp }}/store-ai-real-model/review.enc
-          if-no-files-found: ignore
-          retention-days: 30
-
-      - name: Remove private temporary files
-        if: always()
-        run: rm -rf -- "$RUNNER_TEMP/store-ai-real-model"
-
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: steamfoot admission only$'
             test "$(wc -l < "$STORE_AI_REALMODEL_REPORT")" -eq 6
           elif [[ "$STORE_AI_FULL_ONLY" == true ]]; then
             npx vitest run --no-file-parallelism src/__tests__/store-ai-booking.pg.test.ts -t 'real model: the new slot is full, the booking stays$'
