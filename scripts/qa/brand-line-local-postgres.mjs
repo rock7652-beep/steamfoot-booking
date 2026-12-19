@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 import pg from "pg";
 async function installBrandSchema(admin, database) {
+  // Roles are cluster-wide. The rollback probe opens a second database in the same run.
+  const runtime = database === "postgres" ? "brand_line_runtime" : database + "_runtime";
   await admin.query(
     readFileSync(
       "prisma/migrations/20261127140000_brand_ai_reply_log/migration.sql",
@@ -23,19 +25,20 @@ async function installBrandSchema(admin, database) {
   );
   await admin.query(readFileSync("prisma/migrations/20261128073000_brand_ai_p0_diagnostics/migration.sql", "utf8"));
   await admin.query(readFileSync("prisma/migrations/20261129130000_brand_ai_control/migration.sql", "utf8"));
-  await admin.query(`CREATE ROLE brand_line_runtime LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
-    GRANT USAGE ON SCHEMA public TO brand_line_runtime;
+  await admin.query(`CREATE ROLE ${runtime} LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+    GRANT USAGE ON SCHEMA public TO ${runtime};
     ALTER DATABASE "${database}" SET timezone='Asia/Taipei'`);
   await admin.query(
     readFileSync(
       "scripts/sql/brand-line-ai/preview-runtime.proposed.sql",
       "utf8",
-    ).replaceAll("steamfoot_ai_preview_20261125", "brand_line_runtime"),
+    ).replaceAll("steamfoot_ai_preview_20261125", runtime),
   );
   await admin.query(
-    'GRANT SELECT,INSERT,UPDATE,DELETE ON "BrandAiConversation" TO brand_line_runtime; CREATE POLICY brand_memory_runtime ON "BrandAiConversation" TO brand_line_runtime USING(true) WITH CHECK(true);' +
-      ' GRANT SELECT ON "BrandAiControl" TO brand_line_runtime; CREATE POLICY brand_control_runtime_read ON "BrandAiControl" FOR SELECT TO brand_line_runtime USING(true);',
+    `GRANT SELECT,INSERT,UPDATE,DELETE ON "BrandAiConversation" TO ${runtime}; CREATE POLICY brand_memory_runtime ON "BrandAiConversation" TO ${runtime} USING(true) WITH CHECK(true);` +
+      ` GRANT SELECT ON "BrandAiControl" TO ${runtime}; CREATE POLICY brand_control_runtime_read ON "BrandAiControl" FOR SELECT TO ${runtime} USING(true);`,
   );
+  return runtime;
 }
 
 // Native QA already provisions the three NOLOGIN roles and destroys the whole cluster.
@@ -58,10 +61,10 @@ async function ownedBrandDatabase(socket) {
   const admin = client(database);
   await admin.connect();
   try {
-    await installBrandSchema(admin, database);
+    const runtime = await installBrandSchema(admin, database);
     return {
       admin,
-      url: `postgresql://brand_line_runtime@localhost/${database}?host=${encodeURIComponent(socket)}&connection_limit=1`,
+      url: `postgresql://${runtime}@localhost/${database}?host=${encodeURIComponent(socket)}&connection_limit=1`,
       close: async () => { await admin.end(); },
     };
   } catch (error) {
