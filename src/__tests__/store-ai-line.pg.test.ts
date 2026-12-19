@@ -3169,7 +3169,7 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
     ["LINE", "請問要帶什麼？經期可以蒸？"],
     ["MSGR", "生理期來可以蒸足嗎？"],
     ["LINE", "目前懷孕能蒸嗎？"],
-    ["LINE", "腳有重大傷口可以蒸嗎？"],
+    ["LINE", "大腿以下有開放性傷口可以蒸嗎？"],
     ["LINE", "我沒有懷孕，大姨媽來了，需不需要先問店長？"],
     ["MSGR", "醫師說我不能熱療，可以去蒸足嗎？"],
   ] as const;
