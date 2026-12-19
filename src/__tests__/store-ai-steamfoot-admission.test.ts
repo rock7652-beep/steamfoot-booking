@@ -15,7 +15,12 @@ for (const channel of ["LINE", "MSGR", "TRIAL"] as const) {
     const settings = defaultAiButlerSettings();
     for (const care of [false, true]) {
       const rules = storeDialogueInstructions(settings, "測試店", channel, true, care);
-      for (const part of ["蒸足接待資格", "已癒合或已康復不列入", "優先於舊對話", "不要求事先告知", "只答本輪各題", "帶替換衣物", "勿提活動", "未提醫囑勿提醫療", "不保證安全或功效", "醫囑禁熱"]) {
+      expect(rules).not.toContain("勿提活動");
+      for (const part of [
+        "蒸足接待資格依 booking-rules", "辨否定、代問、康復", "優先於舊筆記與對話", "經期可約免告知核准",
+        "本輪逐題簡答", "帶替換衣物", "問活動查本店有效公告", "未查到勿斷言沒有",
+        "勿診斷、假設症狀醫囑或保證安全療效", "已述禁熱遵醫囑", "明確急症優先打119，不邀約",
+      ]) {
         expect(rules).toContain(part);
       }
     }

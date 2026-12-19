@@ -17,10 +17,10 @@ import { beautyStudioQualityConversation } from "./fixtures-brand-ai-customer-se
 import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 it("shares communication rules without a brand catalog or customer context", () => {
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("自主決定");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("補充入口不代表改變需求");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("遮住個資與量測數據");
-  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("重要交易條件");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("依品牌、情緒與需求調整詳略");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("排障延續原目的");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("截圖遮個資與量測數據");
+  expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).toContain("事實、價格與條件依當前品牌／門市核准資料");
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toMatch(/50～150|一次最多|每則都/);
   expect(AI_CUSTOMER_SERVICE_INSTRUCTIONS).not.toMatch(
     /暖暖|暖沐|NT\$1480|DATABASE_URL|userId/,

@@ -19,7 +19,9 @@ export type BrandAiRequestBudget = {
   instructions: number; data: number; knowledge: number; schema: number; toolDefinitions: number; toolResults: number;
   estimatedInputTokens: number; usedInputTokens: number;
 };
+export type TurnPhase = "authorization" | "transport" | "body" | "operationCheck" | "tool" | "validation";
 export type BrandAiDiagnostics = {
+  timing?: { elapsedMs: number; phases: Partial<Record<TurnPhase, number>>; deadlineAt?: TurnPhase; stopReason?: "time" | "input" | "output" };
   model: string;
   availableSourceIds: string[];
   usage: {
@@ -51,6 +53,7 @@ export type BrandAiDiagnostics = {
   reasoning?: string;
   /** An operation tool was skipped because the conversation was taken over mid-turn (AI Core beforeOperation). */
   operationHeld?: true;
+  operationUncertain?: true;
 };
 const validationCodes = new Set([
   "INVALID_HANDOFF",

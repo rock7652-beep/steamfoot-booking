@@ -15,6 +15,7 @@ import {
   emptyBrandProfile,
   type BrandProfile,
 } from "@/server/services/brand-ai-dialogue";
+import { AI_CUSTOMER_SERVICE_INSTRUCTIONS } from "@/server/services/ai-customer-service-framework";
 import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 const mocks = vi.hoisted(() => ({ reply: vi.fn(), paused: vi.fn() }));
@@ -30,7 +31,8 @@ vi.mock("@/lib/line-config", () => ({
   getSteamButlerLineAccessToken: () => "synthetic",
   getSteamButlerLineSecret: () => "local-only-channel-secret",
 }));
-const enabled = process.env.BRAND_AI_PG_TESTS === "1";
+const enabled = process.env.BRAND_AI_PG_TESTS === "1" ||
+  Boolean(process.env.QA_OWNED_PG_SOCKET && process.env.BRAND_AI_NATIVE_PG_URL);
 let fixture: Awaited<ReturnType<typeof brandLineLocalPostgres>>,
   a: PrismaClient,
   b: PrismaClient;
@@ -563,7 +565,7 @@ it.skipIf(!enabled)(
       const fake = vi.fn<typeof fetch>(async (_url, init) => {
         const body = JSON.parse(String(init?.body));
         const payload = aiRequestData(body);
-        expect(aiRequestInstructions(body)).toContain("自主決定");
+        expect(aiRequestInstructions(body)).toContain(AI_CUSTOMER_SERVICE_INSTRUCTIONS.trim());
         expect(payload.question).toBe(turn.question);
         if (index)
           expect(payload.profile).toMatchObject({

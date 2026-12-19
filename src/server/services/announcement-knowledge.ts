@@ -37,16 +37,28 @@ export async function activeAnnouncementKnowledge(storeId: string, database = pr
   const insights = await database.imageAnnouncementInsight.findMany({
     where: { storeId, assetId: { in: shown }, status: "READY", excluded: false }, select: { assetId: true, content: true } });
   const lines: string[] = [];
+  const summaries: string[] = [];
   for (const id of shown) {
     const parsed = contentSchema.safeParse(insights.find((i) => i.assetId === id)?.content);
     if (!parsed.success) continue;
     for (const e of parsed.data.events) {
       if (e.dates.length && e.dates.every((d) => d < today)) continue; // The event is over.
+      summaries.push(`- ${e.title || "活動"} ${e.dates.find(day => day >= today) ?? ""}`.trim());
       lines.push(`- ${[e.title || "活動", // Full YYYY-MM-DD for the model, so a next-year event is never mistaken for this year's.
         e.dates.length ? `日期 ${e.dates.join("、")}` : "", e.timeText && `時間 ${e.timeText}`,
         e.location && `地點 ${e.location}`, e.signup && `參加方式 ${e.signup}`, e.priceText && `公告寫的價格或優惠 ${e.priceText}`, e.notes].filter(Boolean).join("｜")}`);
     }
     if (parsed.data.otherText) lines.push(`- 公告：${parsed.data.otherText}`);
   }
-  return lines.length ? lines.join("\n").slice(0, 3000) : null;
+  const full = lines.join("\n");
+  if (full.length <= 3000) return full || null;
+  // Preserve visibility of later posters. Do not split dates, prices or conditions.
+  const result = ["公告摘要，完整資訊待確認", ...summaries];
+  let size = result.join("\n").length;
+  for (const line of lines) {
+    if (size + line.length + 1 > 3000) continue;
+    result.push(line);
+    size += line.length + 1;
+  }
+  return result.join("\n");
 }

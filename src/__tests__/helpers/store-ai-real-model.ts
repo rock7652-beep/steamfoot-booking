@@ -37,6 +37,7 @@ export const realModelTransport: typeof fetch = async (input, init) => {
   const costCap = Math.floor(Number(env.STORE_AI_REALMODEL_MAX_USD ?? "0.15") * 1_000_000);
   if (!Number.isSafeInteger(callCap) || callCap < 1 || callCap > 80 || !Number.isSafeInteger(costCap) || costCap < 1)
     throw Error("REALMODEL_BUDGET_INVALID");
+  init?.signal?.throwIfAborted();
   const reserved = reserveRealModelRequest(init?.body, MODEL);
   const budget = readBudget();
   if (budget.calls >= callCap) {
@@ -47,13 +48,23 @@ export const realModelTransport: typeof fetch = async (input, init) => {
   if (budget.reservedMicros + reserved > costCap) {
     budget.costCapBlocks++;
     writeBudget(budget);
+    console.warn(JSON.stringify({ event: "evaluation_cost_block", reserved, available: costCap - budget.reservedMicros }));
     throw Error("REALMODEL_COST_CAP");
   }
   budget.calls++;
   budget.reservedMicros += reserved;
   writeBudget(budget);
-  const response = await fetch(input, init);
-  const unused = await unusedReservation(response, MODEL, reserved);
+  const start = performance.now();
+  let headersMs: number | null = null;
+  let response: Response, unused: number;
+  try {
+    response = await fetch(input, init);
+    headersMs = Math.round(performance.now() - start);
+    unused = await unusedReservation(response, MODEL, reserved);
+  } finally {
+    console.info(JSON.stringify({ event: "evaluation_transport", call: budget.calls, headersMs,
+      elapsedMs: Math.round(performance.now() - start), aborted: !!init?.signal?.aborted }));
+  }
   if (unused) {
     const current = readBudget();
     current.reservedMicros -= unused;
@@ -85,6 +96,7 @@ export async function realConversation<R extends Record<string, unknown>>(input:
   module: string; name: string; messages: string[];
   say: (message: string, recent: RealTurn[]) => Promise<TurnResult>;
   inspect: () => Promise<R>;
+  collectFailures?: boolean;
 }): Promise<R & { outcomes: string[] }> {
   const before = readBudget();
   if (before.costCapBlocks || before.callCapBlocks) throw Error("REALMODEL_NOT_EVALUATED_BUDGET");
@@ -112,6 +124,8 @@ export async function realConversation<R extends Record<string, unknown>>(input:
   if (env.STORE_AI_REALMODEL_REPORT)
     appendFileSync(env.STORE_AI_REALMODEL_REPORT, `${JSON.stringify({ module: input.module, name: input.name, model: MODEL, outcomes, turns: recent, records, budget })}\n`, { mode: 0o600 });
   if (budget.callCapBlocks || budget.costCapBlocks) throw Error("REALMODEL_NOT_EVALUATED_BUDGET");
-  expect(outcomes).not.toContain("ERROR");
+  // Keep failures red while completing independent scenarios. Never continue past a budget stop.
+  if (input.collectFailures) expect.soft(outcomes).not.toContain("ERROR");
+  else expect(outcomes).not.toContain("ERROR");
   return { ...records, outcomes };
 }
