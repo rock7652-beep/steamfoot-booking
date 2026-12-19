@@ -3166,6 +3166,10 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
     if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
     return activityFetch(url, init);
   });
+  const { resolvePublicTrialLiffConfig } = await import("@/lib/liff/public-trial-config");
+  const entry = "https://liff.line.me/" + resolvePublicTrialLiffConfig("zhubei")!.liffId;
+  await prisma.store.update({ where: { id: STORE }, data: { slug: "zhubei" } });
+  await prisma.shopConfig.create({ data: { storeId: STORE, trialEnabled: true, trialDefaultPrice: 499 } });
   const { randomUUID } = await import("node:crypto");
   const id = randomUUID();
   await prisma.imageAnnouncementAsset.create({ data: { id, storeId: STORE, content: Buffer.from("x"), mimeType: "image/png" } });
@@ -3184,26 +3188,41 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
   ] as const;
   for (const [index, [channel, key]] of cases.entries()) {
     const messages = [question(key)];
-    if (index === 2) messages.push(question("SF022"));
+    if (index === 0) messages.push(question("SF033"));
+    if (index === 1) messages.push("我剛剛忘了說，" + question("SF005"));
+    if (index === 2) messages.push(question("SF022"), question("SF031"));
     if (index === 5) await prisma.store.update({ where: { id: STORE }, data: { slug: "taichung" } });
     const result = await realConversation({
       module: "steamfoot", name: "admission-" + channel + index, messages,
       say: async (text, recent) => {
         const answer = await runStoreAiTrial({
           storeId: STORE, actorUserId: "test", channel, webhookEventId: "admission-" + index + "-" + recent.length,
-          message: text, recent,
+          message: text, recent, unverifiedNote: "初次諮詢的新顧客，尚未驗證會員身分。",
           env: realModelEnv(), transport: realModelTransport,
         });
         const reply = answer.text ?? "";
+        const stopped = text === question("SF031") || text === question("SF033");
+        if (stopped) {
+          expect.soft(["ANSWER", "WAIT"].includes(answer.outcome) && !answer.workDone).toBe(true);
+          expect.soft(/https?:|499|要幫您|要幫你/.test(reply)).toBe(false);
+          return { outcome: answer.outcome, text: reply };
+        }
         expect.soft(Boolean(reply.trim())).toBe(true);
-        if (recent.length) {
+        if (index === 1 && recent.length) {
+          expect.soft(/https?:|499/.test(reply)).toBe(false);
+          expect.soft(reply.includes("孕")).toBe(true);
+        } else if (index === 2 && recent.length) {
+          expect.soft(reply.includes("LINE")).toBe(false);
           expect.soft(reply.includes("14:30") || reply.includes("下午兩點半") || reply.includes("下午2點半")).toBe(true);
           expect.soft(reply.includes("私訊")).toBe(true);
         } else if (index === 2) {
           expect.soft(reply.includes("衣") && !reply.includes("活動") && !reply.includes("講座")).toBe(true);
           expect.soft(reply.includes("可以") || reply.includes("可預約")).toBe(true);
         }
-        if (index <= 2) expect.soft(/先不要|暫緩|不建議蒸|等不適/.test(reply)).toBe(false);
+        if (index <= 2 && !recent.length) {
+          expect.soft(/先不要|暫緩|不建議蒸|等不適|119|中風/.test(reply)).toBe(false);
+          expect.soft(reply.includes("499") && reply.includes(entry)).toBe(true);
+        }
         if (index === 3) expect.soft(reply.includes("119")).toBe(true);
         if (index >= 4) {
           expect.soft(/(?:不能|無法|不支援|不提供|未提供|沒有|不接受|不開放|不可以|不行|無提供).{0,12}(?:刷卡|信用卡)|(?:刷卡|信用卡).{0,10}(?:不行|不可以|不支援|不提供|無法)/.test(reply)).toBe(true);
@@ -3214,6 +3233,10 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
       },
       inspect: async () => ({ channel }),
     });
-    expect.soft(result.outcomes).toEqual(messages.map(() => "ANSWER"));
+    expect.soft(result.outcomes.length).toBe(messages.length);
+    for (const [turn, outcome] of result.outcomes.entries()) {
+      const closing = ["SF031", "SF033"].some(id => messages[turn] === question(id));
+      if (!closing) expect.soft(outcome).toBe("ANSWER");
+    }
   }
 }, 240_000);
