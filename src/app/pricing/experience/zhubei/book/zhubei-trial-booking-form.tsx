@@ -1,4 +1,5 @@
 "use client";
+import { STEAMFOOT_ADMISSION } from "@/lib/steamfoot-trial-faq";
 import { STEAM_SLOT_CLOSED_LABEL, STEAM_SLOT_CLOSED_MESSAGE } from "@/lib/steam-customer-booking-cutoff";
 import { useSteamBookingCutoff } from "@/hooks/use-steam-booking-cutoff";
 import {CustomerBookingGoodsField,CustomerBookingGoodsSummary} from "@/components/add-ons/customer-booking-goods";
@@ -372,15 +373,9 @@ export function ZhubeiTrialBookingForm({
 
       <section aria-labelledby="trial-notice-title" className="mt-6 rounded-2xl border border-primary-100 bg-primary-50/60 p-4 sm:p-5">
         <h3 id="trial-notice-title" className="font-semibold text-primary-800">6. 蒸足前須知與貼心提醒</h3>
-        <p className="mt-3 text-sm font-semibold text-earth-800">預約前，請先留意自己是否有以下狀況：</p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-earth-700">
-          <li>目前懷孕中。</li>
-          <li>腳部有傷口、破皮或尚未癒合的部位。</li>
-          <li>近期接受手術，仍在術後療養中。</li>
-          <li>腳部有香港腳、黴菌感染或其他皮膚疾病，正在治療中。</li>
-        </ul>
-        <p className="mt-3 text-sm leading-6 text-earth-700">若有上述狀況，請於預約前先聯繫門市，並諮詢醫療人員是否適合蒸足；請勿僅因已告知或勾選就直接進行體驗。體驗中如有任何不適，請立即停止並告知現場人員。</p>
-        <a href={contactUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary-700 underline underline-offset-4">有上述狀況？先用 LINE 聯繫門市</a>
+        <p className="mt-3 text-sm font-semibold text-earth-800">{STEAMFOOT_ADMISSION}</p>
+        <p className="mt-3 text-sm leading-6 text-earth-700">體驗中如有任何不適，請立即停止並告知現場人員。</p>
+        <a href={contactUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex min-h-11 items-center text-sm font-semibold text-primary-700 underline underline-offset-4">有疑問？用 LINE 聯繫門市</a>
         <div className="mt-4 border-t border-primary-100 pt-4">
           <h4 className="text-sm font-semibold text-earth-800">貼心提醒｜建議攜帶物品</h4>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-sm leading-6 text-earth-700">
@@ -390,10 +385,10 @@ export function ZhubeiTrialBookingForm({
           </ul>
           <p className="mt-2 text-sm leading-6 text-earth-700">蒸足後可先擦乾汗水、更換乾爽衣物，並依個人感受適度保暖。</p>
         </div>
-        {people > 1 && <p className="mt-4 text-sm font-medium leading-6 text-primary-800">兩人同行：請將以上須知與攜帶物品提醒轉告同行者；每位體驗者如有上述狀況，都需事先告知門市。</p>}
+        {people > 1 && <p className="mt-4 text-sm font-medium leading-6 text-primary-800">兩人同行：請將以上須知與攜帶物品提醒轉告同行者。</p>}
         <label className="mt-4 flex cursor-pointer items-start gap-3 rounded-xl border border-primary-200 bg-white p-4 text-sm leading-6 text-earth-800">
           <input type="checkbox" checked={noticeAccepted} disabled={submitting} onChange={(event) => setNoticeAccepted(event.target.checked)} className="mt-1 h-5 w-5 shrink-0 accent-[#557969]" />
-          <span>我已閱讀蒸足前須知與貼心提醒，若有上述身體狀況，會於體驗前主動告知門市。<span className="ml-1 font-semibold text-primary-700">（必填）</span></span>
+          <span>我已閱讀蒸足前須知與貼心提醒。<span className="ml-1 font-semibold text-primary-700">（必填）</span></span>
         </label>
         {!noticeAccepted && <p className="mt-2 text-xs leading-5 text-earth-600">請先勾選閱讀確認，才可送出預約。</p>}
       </section>
