@@ -32,6 +32,5 @@ jobs:
       - name: Update the configured tracking issue
         env:
           REMINDER_ISSUE_TOKEN: ${{ github.token }}
-          REMINDER_INCIDENT_ISSUE_NUMBER: ${{ vars.REMINDER_INCIDENT_ISSUE_NUMBER }}
           REMINDER_DIAGNOSIS_JSON: ${{ inputs.diagnosis_json }}
         run: node scripts/reminder-incident-issue.mjs

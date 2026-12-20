@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";
 
 const repository = "rock7652-beep/steamfoot-booking";
+const trackingIssue = 1796;
 const start = "<!-- steamfoot:reminder-incidents:v1 -->";
 const end = "<!-- /steamfoot:reminder-incidents:v1 -->";
 const findings = new Set([
@@ -82,10 +83,10 @@ async function main(env) {
   if (env.GITHUB_REPOSITORY !== repository || env.GITHUB_EVENT_NAME !== "workflow_dispatch"
     || env.GITHUB_REF !== "refs/heads/main" || env.GITHUB_REF_PROTECTED !== "true"
     || env.GITHUB_WORKFLOW_REF !== `${repository}/.github/workflows/reminder-incident-issue.yml@refs/heads/main`
-    || !/^[1-9]\d{0,8}$/.test(env.REMINDER_INCIDENT_ISSUE_NUMBER ?? "") || !env.REMINDER_ISSUE_TOKEN) {
+    || !env.REMINDER_ISSUE_TOKEN) {
     throw new Error("reminder_issue_scope_rejected");
   }
-  const url = `https://api.github.com/repos/${repository}/issues/${env.REMINDER_INCIDENT_ISSUE_NUMBER}`;
+  const url = `https://api.github.com/repos/${repository}/issues/${trackingIssue}`;
   const headers = { Accept: "application/vnd.github+json", Authorization: `Bearer ${env.REMINDER_ISSUE_TOKEN}` };
   const read = async () => {
     const response = await fetch(url, { headers, redirect: "error", signal: AbortSignal.timeout(10000) });
