@@ -1,3 +1,5 @@
+export const STEAMFOOT_ADMISSION = "懷孕中、大腿以下有開放性傷口、手術後仍在療養，或足部有香港腳、灰指甲等黴菌感染症狀，暫不安排蒸足。經期可以預約。";
+
 /**
  * First steamfoot trial: questions customers ask before booking. One source for the public trial page
  * and the store AI, so the store never maintains the same answers twice (duration, group size,
@@ -12,6 +14,6 @@ export function steamfootTrialFaq(input: { storeLabel?: string; where?: string }
     { question: "體驗大約需要多久？", answer: "首次蒸足體驗約 45 分鐘，建議另外保留抵達、說明與付款的時間。" },
     { question: "預約後需要先付款嗎？", answer: `不用。預約成功後，依約到${store}完成體驗，再由門市店長協助付款。` },
     { question: "送出後，怎麼知道有沒有預約成功？", answer: `頁面會顯示預約成功資訊，同時系統會直接在${store}後台建立首次體驗預約。` },
-    { question: "有特殊健康狀況，也可以預約嗎？", answer: "如有懷孕、慢性病、近期手術或其他需要留意的狀況，建議預約前先透過官方 LINE 詢問，必要時先諮詢專業醫療人員。" },
+    { question: "有特殊健康狀況，也可以預約嗎？", answer: STEAMFOOT_ADMISSION },
   ];
 }

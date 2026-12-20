@@ -5,7 +5,7 @@ import { z } from "zod";
 import {
   brandAiValidationCode,
   brandAiTermKind,
-  type BrandAiDiagnostics,
+  type BrandAiDiagnostics, type TurnPhase,
 } from "./brand-ai-diagnostics";
 import { brandAiSafeFallback } from "./brand-ai-safe-fallback";
 import { brandKnowledge, brandTurnKnowledge, type BrandKnowledge } from "./brand-ai-knowledge";
@@ -322,14 +322,25 @@ export async function selectBrandAiAnswer(
   const priorOutput = domain.priorUsage
     ? Number.isSafeInteger(domain.priorUsage.outputTokens) && domain.priorUsage.outputTokens! >= 0 ? domain.priorUsage.outputTokens! : 2 * perAttemptOutput
     : 0;
-  const deadline = performance.now() + BRAND_AI_DEADLINE_MS;
+  const turnStart = performance.now();
+  const deadline = turnStart + BRAND_AI_DEADLINE_MS;
+  const timing: NonNullable<BrandAiDiagnostics["timing"]> = { elapsedMs: 0, phases: {} };
+  let phase: TurnPhase = "authorization", since = turnStart, finished = false;
+  const enter = (next: TurnPhase) => {
+    if (finished) return;
+    const now = performance.now();
+    timing.phases[phase] = (timing.phases[phase] ?? 0) + Math.round(now - since);
+    phase = next;
+    since = now;
+  };
   const controller = new AbortController();
   let rejectDeadline!: (error: Error) => void;
   const expired = new Promise<never>((_, reject) => {
     rejectDeadline = reject;
   });
-  // Also handles time spent waiting for quota and reading a response, not 12s per attempt.
+  // One deadline, including admission, tools and reading the response.
   const timer = setTimeout(() => {
+    timing.deadlineAt = phase;
     controller.abort();
     rejectDeadline(new Error("DEADLINE"));
   }, BRAND_AI_DEADLINE_MS);
@@ -451,18 +462,20 @@ export async function selectBrandAiAnswer(
           (bytes > AI_ANOMALY_REQUEST_BYTES ||
             estimateInputTokens(bytes, modelProfile) > modelProfile.requestInputTokens ||
             estimateInputTokens(bytes, modelProfile) + 2000 > modelProfile.turnInputTokens - usedInput);
-        if (overInput || maxOutput < 64 || ((attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500)) {
+        const insufficientTime = (attempt === 2 || toolItems.length > 0) && deadline - performance.now() < 2500;
+        if (overInput || maxOutput < 64 || insufficientTime) {
           // Degrade before failing (AI Core Framework §5): shorten long tool results once, then check again.
-          if (overInput && !compacted && compactToolResults(toolItems)) {
+          if (!insufficientTime && overInput && !compacted && compactToolResults(toolItems)) {
             compacted = true;
             (diagnostics.degraded ??= []).push("TOOL_RESULTS_COMPACTED");
             console.warn(JSON.stringify({ event: "ai_request_degraded", step: "TOOL_RESULTS_COMPACTED", model: diagnostics.model, attempt,
               bytes, usedInputTokens: usedInput, toolResults: segments.toolResults }));
             continue;
           }
+          timing.stopReason = insufficientTime ? "time" : overInput ? "input" : "output";
           fail(attempt, "budget", "REQUEST_BUDGET_EXHAUSTED");
           // Searchable in the deployment logs (it was only in the database diagnostics before).
-          console.warn(JSON.stringify({ event: "ai_request_budget_exhausted", model: diagnostics.model, attempt, bytes,
+          console.warn(JSON.stringify({ event: "ai_request_budget_exhausted", reason: timing.stopReason, model: diagnostics.model, attempt, bytes,
             estimatedInputTokens: estimateInputTokens(bytes, modelProfile), requestInputTokens: modelProfile.requestInputTokens,
             turnInputTokens: modelProfile.turnInputTokens, usedInputTokens: usedInput, maxOutputTokens: maxOutput,
             msLeft: Math.round(deadline - performance.now()), followUp, ...segments }));
@@ -470,6 +483,11 @@ export async function selectBrandAiAnswer(
         }
         let requestAuthorized = false;
         try {
+          enter("authorization");
+          if (controller.signal.aborted || performance.now() >= deadline) {
+            fail(attempt, "budget", "DEADLINE");
+            break attemptLoop;
+          }
           if (!(await Promise.race([beforeRequest(attempt), expired]))) {
             fail(attempt, "budget", "CALL_NOT_AUTHORIZED");
             break attemptLoop;
@@ -497,6 +515,7 @@ export async function selectBrandAiAnswer(
             outputTokens: null,
           });
           const read = async () => {
+            enter("transport");
             const response = await transport(
               "https://api.openai.com/v1/responses",
               {
@@ -522,6 +541,7 @@ export async function selectBrandAiAnswer(
                 }),
               },
             );
+            enter("body");
             if (!response.ok) {
               await response.body?.cancel();
               throw new Error(`HTTP_${response.status}`);
@@ -543,6 +563,7 @@ export async function selectBrandAiAnswer(
             return JSON.parse(Buffer.concat(chunks).toString("utf8"));
           };
           const raw = await Promise.race([read(), expired]);
+          enter("validation");
           const checked = envelope.safeParse(raw);
           if (!checked.success) {
             fail(attempt, "envelope", "RESPONSE_INVALID");
@@ -623,8 +644,12 @@ export async function selectBrandAiAnswer(
                   used[kind]++;
                 }
                 const isOperation = !tool.referenceOnly && toolKind(tool) === "operation";
+                if (isOperation && operationUncertain) throw Error("TOOL_UNAVAILABLE");
                 // Fail closed: an operation runs only when the domain still allows it at this moment.
-                if (isOperation && domain.beforeOperation && !(await domain.beforeOperation().catch(() => false))) {
+                if (controller.signal.aborted || performance.now() >= deadline) throw Error("DEADLINE");
+                enter("operationCheck");
+                if (isOperation && domain.beforeOperation &&
+                  !(await Promise.race([domain.beforeOperation().catch(() => false), expired]))) {
                   outputText = JSON.stringify({ executed: false, error: "HUMAN_TOOK_OVER", note: "門市人員已接手這段對話，這項操作沒有執行；不要宣稱已完成" });
                   // Not run on purpose (a person took over): `held` keeps it out of the report's tool-error count (Codex #1706).
                   (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok: false, held: true });
@@ -635,8 +660,12 @@ export async function selectBrandAiAnswer(
                   diagnostics.operationHeld = true;
                   continue;
                 }
+                // The ownership check may have consumed the remaining turn. Never start a late write.
+                if (controller.signal.aborted || performance.now() >= deadline) throw Error("DEADLINE");
+                enter("tool");
                 runningOperation = isOperation;
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}")), expired])).text;
+                enter("validation");
                 runningOperation = false;
                 ok = true;
                 const operation = !tool.referenceOnly && toolKind(tool) === "operation";
@@ -667,8 +696,15 @@ export async function selectBrandAiAnswer(
                 // Outcome unknown: lookups made before it may now be false, so they are no longer stated or reused.
                 if (runningOperation) {
                   operationUncertain = true;
+                  diagnostics.operationUncertain = true;
                   facts = facts.filter((f) => f.kind !== "query");
                   for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);
+                }
+                if (controller.signal.aborted || performance.now() >= deadline) {
+                  timing.deadlineAt ??= phase;
+                  (diagnostics.tools ??= []).push({ name: tool?.name.slice(0, 40) ?? "", ok: false });
+                  fail(attempt, "transport", "DEADLINE");
+                  break attemptLoop;
                 }
                 // Never pass internal errors to the model; it can explain or retry with other arguments.
                 outputText = JSON.stringify(error instanceof Error && error.message === "TOOL_LIMIT_REACHED"
@@ -821,6 +857,11 @@ export async function selectBrandAiAnswer(
     }
     return result;
   } finally {
+    enter(phase);
+    finished = true;
+    timing.elapsedMs = Math.round(performance.now() - turnStart);
+    if (diagnostics.failures.some(f => f.code === "DEADLINE")) timing.deadlineAt ??= phase;
+    diagnostics.timing = timing;
     clearTimeout(timer);
     controller.abort();
   }
