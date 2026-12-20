@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ transaction: vi.fn(), access: vi.fn(), context: vi.fn(), module: vi.fn(), assertContext: vi.fn(),
-  store: { findUnique: vi.fn() }, customer: { findMany: vi.fn(), update: vi.fn() },
+  store: { findUnique: vi.fn() }, customer: { findMany: vi.fn(), findFirst: vi.fn(), update: vi.fn() },
   user: { findUnique: vi.fn(), create: vi.fn() }, account: { findUnique: vi.fn(), findMany: vi.fn() },
   link: { findFirst: vi.fn(), findMany: vi.fn() },
   request: { findUnique: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), update: vi.fn(), count: vi.fn() }, completeFirst: vi.fn(),
@@ -43,7 +43,13 @@ describe("verified login recovery request", () => {
   it("allows in-person display only for an unclaimed record with no competing claims", async () => {
     m.customer.findMany.mockResolvedValue([{ ...customer, userId: null, lineLinkStatus: "UNLINKED", identityLinks: [] }]);
     m.request.findFirst.mockResolvedValue(null);
+    m.user.findUnique.mockResolvedValue(null);
+    m.customer.findFirst.mockResolvedValue(null);
     expect(await requestLiffLoginRecovery(input)).toMatchObject({ status: "pending", inPersonOption: true });
+    m.user.findUnique.mockResolvedValueOnce({ id: "another-owner" });
+    expect(await requestLiffLoginRecovery(input)).not.toHaveProperty("inPersonOption");
+    m.customer.findFirst.mockResolvedValueOnce({ id: "shared-contact" });
+    expect(await requestLiffLoginRecovery(input)).not.toHaveProperty("inPersonOption");
     m.request.findFirst.mockResolvedValueOnce(pending());
     expect(await requestLiffLoginRecovery(input)).not.toHaveProperty("inPersonOption");
     m.grant.findFirst.mockResolvedValueOnce({ id: "other" });

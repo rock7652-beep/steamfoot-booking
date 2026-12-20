@@ -68,6 +68,10 @@ export async function requestLiffLoginRecovery(input: {
         customer.lineLinkStatus === "UNLINKED" && !customer.lineLinkSource &&
         !customer.googleId && !customer.lineBindingCode && !account;
       const inPersonOption = unclaimed &&
+        !await tx.user.findUnique({ where: { phone_role: { phone, role: "CUSTOMER" } }, select: { id: true } }) &&
+        !await tx.customer.findFirst({ where: { storeId: input.storeId, id: { not: customer.id },
+          mergedIntoCustomerId: null, OR: [{ contactPhone: phone }, { lineUserId: input.lineUserId }],
+        }, select: { id: true } }) &&
         !await tx.storeMemberConnection.findFirst({ where: {
           storeId: input.storeId, customerId: customer.id, lineUserId: { not: key.lineUserId },
           status: "PENDING", expiresAt: { gt: now },
