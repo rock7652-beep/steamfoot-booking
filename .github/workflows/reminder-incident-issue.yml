@@ -1,0 +1,36 @@
+name: Update reminder incident tracker
+
+on:
+  workflow_dispatch:
+    inputs:
+      diagnosis_json:
+        description: JSON report from the reminder diagnostic CLI with retry evidence
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: reminder-incident-issue
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Update the configured tracking issue
+        env:
+          REMINDER_ISSUE_TOKEN: ${{ github.token }}
+          REMINDER_DIAGNOSIS_JSON: ${{ inputs.diagnosis_json }}
+        run: node scripts/reminder-incident-issue.mjs
