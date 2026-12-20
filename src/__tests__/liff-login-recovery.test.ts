@@ -40,6 +40,17 @@ beforeEach(() => {
   m.reminder.findMany.mockResolvedValue([]); m.request.count.mockResolvedValue(0);
 });
 describe("verified login recovery request", () => {
+  it("allows in-person display only for an unclaimed record with no competing claims", async () => {
+    m.customer.findMany.mockResolvedValue([{ ...customer, userId: null, lineLinkStatus: "UNLINKED", identityLinks: [] }]);
+    m.request.findFirst.mockResolvedValue(null);
+    expect(await requestLiffLoginRecovery(input)).toMatchObject({ status: "pending", inPersonOption: true });
+    m.request.findFirst.mockResolvedValueOnce(pending());
+    expect(await requestLiffLoginRecovery(input)).not.toHaveProperty("inPersonOption");
+    m.grant.findFirst.mockResolvedValueOnce({ id: "other" });
+    expect(await requestLiffLoginRecovery(input)).not.toHaveProperty("inPersonOption");
+    expect(m.user.create).not.toHaveBeenCalled();
+    expect(m.customer.update).not.toHaveBeenCalled();
+  });
   it("only queues a fingerprint and code; preserves account, membership and notification", async () => {
     expect(await requestLiffLoginRecovery(input)).toEqual({ status: "pending", verificationCode: expect.stringMatching(/^[A-F0-9]{6}$/) });
     expect(m.request.upsert).toHaveBeenCalledWith(expect.objectContaining({ create: expect.objectContaining({

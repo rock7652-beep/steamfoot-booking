@@ -113,6 +113,34 @@ describe("submitOnboarding action (PR-C2)", () => {
     expect(mockRecovery).not.toHaveBeenCalled();
     expect(mockBindLine).not.toHaveBeenCalled();
   });
+  it("shows the pending code first, then rechecks LINE before requesting the store alert", async () => {
+    const { storePhoneNeedsConfirmation } = await import("@/server/services/store-member-connection");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    vi.mocked(storePhoneNeedsConfirmation).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    mockRecovery.mockResolvedValue({ status: "pending", verificationCode: "ABC123", inPersonOption: true });
+    mockRemind.mockClear();
+    await expect(submitOnboarding({ ...VALID_INPUT, reviewMode: "show_code" }))
+      .resolves.toEqual({ status: "show_review_code", verificationCode: "ABC123" });
+    expect(mockRemind).not.toHaveBeenCalled();
+    await expect(submitOnboarding({ ...VALID_INPUT, reviewMode: "notify_store" }))
+      .resolves.toMatchObject({ status: "login_review_pending", verificationCode: "ABC123" });
+    expect(mockVerify).toHaveBeenCalledTimes(2);
+    expect(mockRemind).toHaveBeenCalledTimes(1);
+    expect(mockBindLine).not.toHaveBeenCalled();
+  });
+  it("keeps the immediate alert for a conflict and never registers from a stale button", async () => {
+    const { storePhoneNeedsConfirmation } = await import("@/server/services/store-member-connection");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    vi.mocked(storePhoneNeedsConfirmation).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mockRecovery.mockResolvedValue({ status: "pending", verificationCode: "ABC123" });
+    mockRemind.mockClear();
+    expect(await submitOnboarding({ ...VALID_INPUT, reviewMode: "show_code" })).toMatchObject({ status: "login_review_pending" });
+    expect(await submitOnboarding({ ...VALID_INPUT, reviewMode: "notify_store" })).toEqual({ status: "service_unavailable" });
+    expect(mockRemind).toHaveBeenCalledTimes(1);
+    expect(mockBindLine).not.toHaveBeenCalled();
+  });
   it("queues an exact verified login for staff confirmation without reporting success", async () => {
     const { storePhoneNeedsConfirmation } = await import("@/server/services/store-member-connection");
     mockVerify.mockResolvedValue(verifiedOk());

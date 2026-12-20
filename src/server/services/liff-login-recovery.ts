@@ -22,7 +22,7 @@ export const isLoginRecovery = (request: { channelKey: string }) => request.chan
  * other's evidence. Staff approval still requires a fresh request/code. */
 export async function requestLiffLoginRecovery(input: {
   storeId: string; channelId: string; lineUserId: string; phone: string;
-}): Promise<{ status: "pending"; verificationCode: string } | { status: "review" | "unavailable" }> {
+}): Promise<{ status: "pending"; verificationCode: string; inPersonOption?: true } | { status: "review" | "unavailable" }> {
   const phone = normalizePhone(input.phone);
   if (!/^09\d{8}$/.test(phone)) return { status: "review" };
   const fingerprint = sha256(JSON.stringify([input.storeId, "line", input.lineUserId]));
@@ -62,7 +62,22 @@ export async function requestLiffLoginRecovery(input: {
         expiresAt: samePending ? previous.expiresAt : new Date(now.getTime() + TTL),
         confirmedAt: null, confirmedByUserId: null };
       await tx.storeMemberConnection.upsert({ where: { storeId_lineUserId: key }, create: { ...key, ...data }, update: data });
-      return { status: "pending" as const, verificationCode: data.verificationCode };
+      // The store still sees the pending code in customer details. Only defer the
+      // separate manager alert for an unclaimed first login with no competing claim.
+      const unclaimed = !owners.size && !customer.identityLinks.length && !customer.lineUserId &&
+        customer.lineLinkStatus === "UNLINKED" && !customer.lineLinkSource &&
+        !customer.googleId && !customer.lineBindingCode && !account;
+      const inPersonOption = unclaimed &&
+        !await tx.storeMemberConnection.findFirst({ where: {
+          storeId: input.storeId, customerId: customer.id, lineUserId: { not: key.lineUserId },
+          status: "PENDING", expiresAt: { gt: now },
+        }, select: { id: true } }) &&
+        !await tx.lineRebindRequest.findFirst({ where: {
+          storeId: input.storeId, customerId: customer.id, status: { in: ["PENDING_CAPTURE", "CANDIDATE_CAPTURED"] },
+          OR: [{ untilUsed: true }, { expiresAt: { gt: now } }],
+        }, select: { id: true } });
+      return { status: "pending" as const, verificationCode: data.verificationCode,
+        ...(inPersonOption ? { inPersonOption: true as const } : {}) };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   } catch { return { status: "unavailable" }; }
 }

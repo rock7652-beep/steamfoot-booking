@@ -68,6 +68,7 @@ interface OnboardingFormProps {
 export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, firstRegistration = false, coursePhoneBinding = false }: OnboardingFormProps) {
   const router = useRouter();
   const [state, setState] = useState<FormState>({ kind: "initializing" });
+  const [reviewCode, setReviewCode] = useState<string | null>(null);
   const [nameValue, setNameValue] = useState("");
   const [phoneValue, setPhoneValue] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -169,14 +170,21 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
 
     let result: OnboardingActionResult;
     try {
-      result = await submitOnboarding({ idToken, storeSlug, name, phone });
+      result = await submitOnboarding({ idToken, storeSlug, name, phone,
+        reviewMode: reviewCode ? "notify_store" : "show_code",
+      });
     } catch (err) {
       console.error("[onboarding-form] action throw", err);
       setState({ kind: "service_unavailable" });
       return;
     }
 
+    setReviewCode(null);
     switch (result.status) {
+      case "show_review_code":
+        setReviewCode(result.verificationCode);
+        setState({ kind: "ready", idToken, defaultName, pictureUrl });
+        return;
       case "needs_name":
         setNeedsName(true);
         setNameValue("");
@@ -298,7 +306,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
             />
           )}
 
-          {state.pictureUrl && (
+          {!reviewCode && state.pictureUrl && (
             <div className="flex flex-col items-center gap-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -310,6 +318,16 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
           )}
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            {reviewCode ? (
+              <section aria-live="polite" className="flex min-w-0 flex-col gap-3 text-center">
+                <h2 className="text-lg font-semibold text-earth-800">{liffMessages.onboarding.reviewTitle}</h2>
+                <strong className="font-mono text-3xl tracking-widest text-earth-800">{reviewCode}</strong>
+                <p className="text-sm leading-relaxed text-earth-700">
+                  {liffMessages.onboarding.reviewHint}
+                </p>
+                <p className="text-sm text-earth-700">{liffMessages.onboarding.reviewExpiry}</p>
+              </section>
+            ) : (<>
             {(!coursePhoneBinding || needsName) && <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium text-earth-700">
                 {coursePhoneBinding ? "學員姓名" : liffMessages.onboarding.nameLabel}
@@ -348,6 +366,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
               </span>
             </label>
 
+            </>)}
             {fieldError && (
               <p className="text-xs text-red-700" role="alert">
                 {fieldError}
@@ -365,12 +384,16 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
             >
               {state.kind === "submitting"
                 ? liffMessages.onboarding.submitting
+                : reviewCode ? liffMessages.onboarding.reviewNotify
                 : firstRegistration ? "完成登記" : liffMessages.onboarding.submit}
             </button>
 
-            <p className="text-center text-[11px] text-earth-500">
+            {reviewCode ? <button type="button" disabled={state.kind === "submitting"}
+              className="min-h-11 text-sm text-earth-700 underline" onClick={() => window.location.reload()}>
+              {liffMessages.onboarding.reviewRetry}
+            </button> : <p className="text-center text-[11px] text-earth-500">
               {firstRegistration ? "資料僅供本店會員服務與聯繫使用。" : liffMessages.onboarding.privacyNote}
-            </p>
+            </p>}
           </form>
         </>
       )}

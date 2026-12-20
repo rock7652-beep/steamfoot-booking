@@ -45,6 +45,7 @@ const InputSchema = z.object({
   idToken: z.string().min(1),
   storeSlug: z.string().min(1),
   name: z.string().trim().max(50),
+  reviewMode: z.enum(["show_code", "notify_store"]).optional(),
   phone: z.string().trim().min(1).max(20),
 });
 
@@ -53,6 +54,7 @@ export interface OnboardingActionInput {
   storeSlug: string;
   name: string;
   phone: string;
+  reviewMode?: "show_code" | "notify_store";
 }
 
 /**
@@ -68,6 +70,7 @@ export type OnboardingActionResult =
   | { status: "ambiguous"; referenceId?: string }                     // ambiguous_multiple_candidates
   | { status: "expired" }                       // ID token expired
   | { status: "identity_review_required"; referenceId?: string }
+  | { status: "show_review_code"; verificationCode: string }
   | { status: "login_review_pending"; referenceId: string; verificationCode: string }
   | { status: "service_unavailable" };          // network / config / store not found / unexpected
 
@@ -168,6 +171,10 @@ export async function submitOnboarding(
     if (result.status === "unavailable") return { status: "service_unavailable" };
     const referenceId = recordReview("store_membership_unconfirmed", "first_login_confirmation");
     if (result.status !== "pending") return { status: "identity_review_required", referenceId };
+    // Old clients, account recovery and competing claims keep the original alert.
+    if (industry === "steamfoot" && parsed.data.reviewMode === "show_code" && result.inPersonOption) {
+      return { status: "show_review_code", verificationCode: result.verificationCode };
+    }
     // Staff must check the person in store; make the pending confirmation visible where they already work.
     await remindStoreOfLoginReview(store.id, store.slug, phone);
     return { status: "login_review_pending", referenceId, verificationCode: result.verificationCode };
@@ -203,6 +210,9 @@ export async function submitOnboarding(
     console.error("[liff/onboarding] identity lookup unavailable");
     return { status: "service_unavailable" };
   }
+
+  // A stale notification button must never create a customer.
+  if (parsed.data.reviewMode === "notify_store") return { status: "service_unavailable" };
 
   // ── 5. Call PR-C1 helper ─────────────────────────────
   const helperResult = await bindLineToCustomerInStore({
