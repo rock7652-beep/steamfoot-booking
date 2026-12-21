@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/in-person-login-alert-20261220": false,
       "feat/messenger-liff-link": false,
       "feat/messenger-private-test-1217": false,
       "feat/messenger-member-pilot-v4": false,

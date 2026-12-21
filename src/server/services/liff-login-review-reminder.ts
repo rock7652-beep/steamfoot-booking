@@ -18,22 +18,28 @@ export function loginReviewRequesterKey(storeId: string, customerId: string) {
  * details. It grants nothing: approval still happens only through the staff confirmation. One item per customer
  * (repeated or competing submissions are not recorded twice). Never blocks the customer's flow.
  */
-export async function remindStoreOfLoginReview(storeId: string, storeSlug: string, phone: string) {
+export type LoginReviewNotice = "sent" | "recorded" | "not_recorded";
+export async function remindStoreOfLoginReview(storeId: string, storeSlug: string, phone: string,
+  proof: { lineUserId: string; channelId: string; verificationCode: string }): Promise<LoginReviewNotice> {
   try {
-    if (await getStoreIndustryModule(storeId) !== "steamfoot") return;
+    if (await getStoreIndustryModule(storeId) !== "steamfoot") return "not_recorded";
     const rows = await prisma.customer.findMany({ where: { storeId, phone: normalizePhone(phone), mergedIntoCustomerId: null },
       select: { id: true, name: true, userId: true }, take: 2 });
-    if (rows.length !== 1) return;
+    if (rows.length !== 1) return "not_recorded";
     const { relayCustomerRequest } = await import("./store-customer-requests");
     // One item per customer (several LINE accounts claiming one record do not
     // repeat the notice). The claimant is not verified, so nothing is recorded
     // as the member's own action.
-    await relayCustomerRequest({ storeId, storeSlug, requesterKey: loginReviewRequesterKey(storeId, rows[0].id),
+    const result = await relayCustomerRequest({ storeId, storeSlug, requesterKey: loginReviewRequesterKey(storeId, rows[0].id),
       member: { customerId: rows[0].id, userId: null, name: rows[0].name },
       category: "OTHER", memberLoginReview: true, summary: LOGIN_REVIEW_SUMMARY,
-      preferredDate: null, people: null, updatesRequestId: null });
+      preferredDate: null, people: null, updatesRequestId: null,
+      loginReviewEvidence: { requestKey: loginRequestKey(storeId, proof.lineUserId),
+        channelKey: "login:" + proof.channelId, verificationCode: proof.verificationCode } });
+    return !result.requestRecorded ? "not_recorded" : result.managerNotified ? "sent" : "recorded";
   } catch {
     console.error(JSON.stringify({ event: "liff_login_review_reminder_failed", storeId }));
+    return "not_recorded";
   }
 }
 

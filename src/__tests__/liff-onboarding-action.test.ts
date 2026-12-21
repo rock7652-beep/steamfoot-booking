@@ -19,9 +19,10 @@ vi.mock("@/server/services/store-member-connection", () => ({ storePhoneNeedsCon
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // ── mocks (必須在 import action 之前) ──
+vi.mock("@/lib/db", () => ({ prisma: {} }));
 const mockRecovery = vi.fn();
 vi.mock("@/server/services/liff-login-recovery", () => ({ requestLiffLoginRecovery: (...args: unknown[]) => mockRecovery(...args) }));
-const mockRemind = vi.hoisted(() => vi.fn(async () => undefined));
+const mockRemind = vi.hoisted(() => vi.fn(async (): Promise<"sent"|"recorded"|"not_recorded"> => "sent"));
 vi.mock("@/server/services/liff-login-review-reminder", () => ({ remindStoreOfLoginReview: mockRemind }));
 const mockFirstActivation = vi.fn();
 const mockNotificationActivation = vi.hoisted(() => vi.fn(async () => "not_applicable"));
@@ -113,14 +114,53 @@ describe("submitOnboarding action (PR-C2)", () => {
     expect(mockRecovery).not.toHaveBeenCalled();
     expect(mockBindLine).not.toHaveBeenCalled();
   });
+  it("shows the pending code first, then rechecks LINE before requesting the store alert", async () => {
+    const { storePhoneNeedsConfirmation } = await import("@/server/services/store-member-connection");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    vi.mocked(storePhoneNeedsConfirmation).mockResolvedValueOnce(true).mockResolvedValueOnce(true);
+    mockRecovery.mockResolvedValue({ status: "pending", verificationCode: "ABC123", inPersonOption: true });
+    mockRemind.mockClear();
+    await expect(submitOnboarding({ ...VALID_INPUT, reviewMode: "show_code" }))
+      .resolves.toEqual({ status: "show_review_code", verificationCode: "ABC123" });
+    expect(mockRemind).not.toHaveBeenCalled();
+    await expect(submitOnboarding({ ...VALID_INPUT, reviewMode: "notify_store", reviewCode: "ABC123" }))
+      .resolves.toMatchObject({ status: "login_review_pending", verificationCode: "ABC123" });
+    expect(mockRecovery).toHaveBeenLastCalledWith(expect.objectContaining({ existingVerificationCode: "ABC123" }));
+    expect(mockVerify).toHaveBeenCalledTimes(2);
+    expect(mockRemind).toHaveBeenCalledTimes(1);
+    expect(mockBindLine).not.toHaveBeenCalled();
+  });
+  it("returns notice recording and delivery separately, without treating either as login", async () => {
+    const { storePhoneNeedsConfirmation } = await import("@/server/services/store-member-connection");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    vi.mocked(storePhoneNeedsConfirmation).mockResolvedValueOnce(true);
+    mockRecovery.mockResolvedValue({ status: "pending", verificationCode: "ABC123" });
+    mockRemind.mockResolvedValueOnce("not_recorded");
+    expect(await submitOnboarding(VALID_INPUT)).toMatchObject({ status: "login_review_pending", notice: "not_recorded" });
+    expect(mockBindLine).not.toHaveBeenCalled();
+  });
+  it("keeps the immediate alert for a conflict and never registers from a stale button", async () => {
+    const { storePhoneNeedsConfirmation } = await import("@/server/services/store-member-connection");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    vi.mocked(storePhoneNeedsConfirmation).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    mockRecovery.mockResolvedValue({ status: "pending", verificationCode: "ABC123" });
+    mockRemind.mockClear();
+    expect(await submitOnboarding({ ...VALID_INPUT, reviewMode: "show_code" })).toMatchObject({ status: "login_review_pending" });
+    expect(await submitOnboarding({ ...VALID_INPUT, reviewMode: "notify_store", reviewCode: "ABC123" })).toEqual({ status: "service_unavailable" });
+    expect(mockRemind).toHaveBeenCalledTimes(1);
+    expect(mockBindLine).not.toHaveBeenCalled();
+  });
   it("queues an exact verified login for staff confirmation without reporting success", async () => {
     const { storePhoneNeedsConfirmation } = await import("@/server/services/store-member-connection");
     mockVerify.mockResolvedValue(verifiedOk());
     mockResolveStoreBySlug.mockResolvedValue(STORE);
     vi.mocked(storePhoneNeedsConfirmation).mockResolvedValueOnce(true);
     mockRecovery.mockResolvedValueOnce({ status: "pending", verificationCode: "ABC123" });
-    await expect(submitOnboarding(VALID_INPUT)).resolves.toEqual({ status: "login_review_pending", verificationCode: "ABC123", referenceId: expect.any(String) });
-    expect(mockRemind).toHaveBeenCalledWith(STORE.id, STORE.slug, VALID_INPUT.phone);
+    await expect(submitOnboarding(VALID_INPUT)).resolves.toEqual({ status: "login_review_pending", verificationCode: "ABC123", referenceId: expect.any(String), notice: "sent" });
+    expect(mockRemind).toHaveBeenCalledWith(STORE.id, STORE.slug, VALID_INPUT.phone, { lineUserId: LINE_USER_ID, channelId: CHANNEL, verificationCode: "ABC123" });
     expect(mockRecovery).toHaveBeenCalledWith({ storeId: STORE.id, channelId: CHANNEL, lineUserId: LINE_USER_ID, phone: VALID_INPUT.phone });
     expect(mockBindLine).not.toHaveBeenCalled();
   });

@@ -18,9 +18,9 @@ vi.mock("@/server/services/store-liff-context", () => ({
   resolveStoreLiffContext: async () => ({ config: null, identityProvider: "line", channelId: "123" }),
   assertStoreLiffContext: async () => undefined,
 }));
-import { requestLiffLoginRecovery, approveLiffLoginRecovery, completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
+import { requestLiffLoginRecovery, approveLiffLoginRecovery, completeApprovedLiffLoginRecovery, settleVerifiedLiffLoginRequest } from "@/server/services/liff-login-recovery";
 import type { InventoryContext } from "@/server/services/inventory";
-import { loginReviewRequesterKey } from "@/server/services/liff-login-review-reminder";
+import { loginReviewRequesterKey, loginRequestKey } from "@/server/services/liff-login-review-reminder";
 import { centralLineAccountWhere } from "@/server/services/store-provider-login-link";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { installDigitalManagerNoticeTable } from "./helpers/digital-manager-notice-test-table";
@@ -116,4 +116,50 @@ const phone = "0990000401";
     expect((await db!.customer.findUniqueOrThrow({ where: { id: "member" } })).lineUserId).toBe(loginUid); // recipient untouched
     expect(await db!.customer.count()).toBe(1);
   });
+  async function establishVerifiedLogin() {
+    const user = await db!.user.create({ data: { name: "既有會員", phone, role: "CUSTOMER", status: "ACTIVE" } });
+    await db!.account.create({ data: { userId: user.id, provider: "line", providerAccountId: loginUid, type: "oauth" } });
+    await db!.customer.update({ where: { id: "member" }, data: { userId: user.id } });
+    await db!.customerIdentityLink.create({ data: { userId: user.id, storeId: "store", customerId: "member", provider: "line", providerAccountId: loginUid, lineUserId: loginUid } });
+    return user;
+  }
+
+  it("an already verified member retires an expired exact request, not a competing LINE account's request", async () => {
+    await requestLiffLoginRecovery({ storeId: "store", channelId: "123", lineUserId: loginUid, phone });
+    const exact = await db!.storeMemberConnection.findFirstOrThrow();
+    await requestLiffLoginRecovery({ storeId: "store", channelId: "123", lineUserId: otherUid, phone });
+    const other = await db!.storeMemberConnection.findFirstOrThrow({ where: { lineUserId: loginRequestKey("store", otherUid) } });
+    const reminder = await db!.storeCustomerRequest.create({ data: { storeId: "store", requesterKey: loginReviewRequesterKey("store", "member"),
+      customerId: "member", category: "OTHER", summary: "會員專區登入待核對", needKey: "k".repeat(64) } });
+    await db!.storeMemberConnection.update({ where: { id: exact.id }, data: { expiresAt: new Date(0) } });
+    const user = await establishVerifiedLogin();
+    const subject = { storeId: "store", channelId: "123", lineUserId: loginUid, customerId: "member", userId: user.id };
+    await settleVerifiedLiffLoginRequest({ ...subject, channelId: "999" });
+    await settleVerifiedLiffLoginRequest({ ...subject, lineUserId: otherUid });
+    expect((await db!.storeMemberConnection.findUniqueOrThrow({ where: { id: exact.id } })).status).toBe("PENDING");
+    expect((await db!.storeMemberConnection.findUniqueOrThrow({ where: { id: other.id } })).status).toBe("PENDING");
+    await settleVerifiedLiffLoginRequest(subject);
+    expect(await db!.storeMemberConnection.findUniqueOrThrow({ where: { id: exact.id } })).toMatchObject({ status: "RESOLVED", confirmedAt: null, confirmedByUserId: null });
+    expect((await db!.storeMemberConnection.findUniqueOrThrow({ where: { id: other.id } })).status).toBe("PENDING");
+    expect((await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: reminder.id } })).status).toBe("PENDING");
+    expect(await db!.lineRebindRequest.count()).toBe(0);
+    expect(await db!.account.count()).toBe(1);
+  });
+
+  it("a verified login closes its own obsolete reminder without changing notification or granting credentials", async () => {
+    await requestLiffLoginRecovery({ storeId: "store", channelId: "123", lineUserId: loginUid, phone });
+    const exact = await db!.storeMemberConnection.findFirstOrThrow();
+    const reminder = await db!.storeCustomerRequest.create({ data: { storeId: "store", requesterKey: loginReviewRequesterKey("store", "member"),
+      customerId: "member", category: "OTHER", summary: "會員專區登入待核對", needKey: "k".repeat(64) } });
+    const user = await establishVerifiedLogin();
+    const subject = { storeId: "store", channelId: "123", lineUserId: loginUid, customerId: "member", userId: user.id };
+    await settleVerifiedLiffLoginRequest(subject);
+    await settleVerifiedLiffLoginRequest(subject);
+    expect(await db!.storeMemberConnection.findUniqueOrThrow({ where: { id: exact.id } })).toMatchObject({ status: "RESOLVED", confirmedAt: null, confirmedByUserId: null });
+    expect(await db!.storeCustomerRequest.findUniqueOrThrow({ where: { id: reminder.id } })).toMatchObject({ status: "DONE", statusById: null });
+    expect(await db!.customer.findUniqueOrThrow({ where: { id: "member" } })).toMatchObject({ lineUserId: messagingUid, userId: user.id });
+    expect(await db!.lineRebindRequest.count()).toBe(0);
+    expect(await db!.account.count()).toBe(1);
+  });
+
 });

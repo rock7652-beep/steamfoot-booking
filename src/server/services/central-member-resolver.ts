@@ -1,4 +1,7 @@
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
+
+type MembershipReader = Pick<Prisma.TransactionClient, "customerIdentityLink" | "customer" | "centralMemberLinkReviewRequest">;
 
 export interface CentralMemberLinkRow {
   id: string;
@@ -124,9 +127,10 @@ export function resolveCentralMemberLinks(
 
 export async function resolveCentralMembershipsForUser(
   userId: string,
+  database: MembershipReader = prisma,
 ): Promise<CentralMemberResolution> {
   const [links, legacyCustomers, approvedUnlinks] = await Promise.all([
-    prisma.customerIdentityLink.findMany({
+    database.customerIdentityLink.findMany({
       where: { userId },
       select: {
         id: true,
@@ -152,7 +156,7 @@ export async function resolveCentralMembershipsForUser(
         },
       },
     }),
-    prisma.customer.findMany({
+    database.customer.findMany({
       where: {
         userId,
         mergedIntoCustomerId: null,
@@ -171,7 +175,7 @@ export async function resolveCentralMembershipsForUser(
         },
       },
     }),
-    prisma.centralMemberLinkReviewRequest.findMany({
+    database.centralMemberLinkReviewRequest.findMany({
       where: {
         userId,
         type: "UNLINK_REQUEST",
@@ -229,7 +233,8 @@ export async function resolveCentralMembershipsForUser(
 export async function resolveCentralMemberCustomerForStore(
   userId: string,
   storeId: string,
+  database: MembershipReader = prisma,
 ): Promise<CentralMemberStoreMembership | null> {
-  const resolved = await resolveCentralMembershipsForUser(userId);
+  const resolved = await resolveCentralMembershipsForUser(userId, database);
   return resolved.memberships.find((membership) => membership.storeId === storeId) ?? null;
 }

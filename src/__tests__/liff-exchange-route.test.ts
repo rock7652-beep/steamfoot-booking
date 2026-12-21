@@ -20,7 +20,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const mockModule = vi.fn();
 const mockNotificationActivation = vi.hoisted(() => vi.fn(async () => "not_applicable"));
 const mockCompleteApproved = vi.hoisted(() => vi.fn(async () => false));
-vi.mock("@/server/services/liff-login-recovery", () => ({ completeApprovedLiffLoginRecovery: mockCompleteApproved }));
+const mockSettle = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("@/server/services/liff-login-recovery", () => ({ completeApprovedLiffLoginRecovery: mockCompleteApproved, settleVerifiedLiffLoginRequest: mockSettle }));
 vi.mock("@/server/services/verified-notification-first-login", () => ({ activateVerifiedNotificationMember: mockNotificationActivation }));
 vi.mock("@/lib/industry-module-server", () => ({ getStoreIndustryModule: (...args: unknown[]) => mockModule(...args) }));
 const mockSignIn = vi.fn();
@@ -237,6 +238,31 @@ describe("POST /api/liff/exchange", () => {
     const res = await POST(postReq({ idToken: "tok", storeSlug: "zhubei", chatEntry: "chat.secret" }));
     expect(await res.json()).toMatchObject({ status: "session_created" });
   });
+  it("consumes an exact approved recovery even when the central account initially lacks store membership", async () => {
+    mockModule.mockResolvedValue("steamfoot");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    mockResolveCustomer.mockRejectedValueOnce(new LineIdentityReviewError("store_membership_unconfirmed"))
+      .mockResolvedValueOnce({ id: "original-customer", userId: "owner", name: "會員" });
+    mockCompleteApproved.mockResolvedValueOnce(true);
+    const response = await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }));
+    expect(await response.json()).toMatchObject({ status: "session_created", customerId: "original-customer" });
+    expect(mockCompleteApproved).toHaveBeenCalledWith(STORE.id, LINE_USER_ID, CHANNEL, null);
+    expect(mockSignIn).toHaveBeenCalledTimes(1);
+    expect(mockSettle).toHaveBeenCalledWith({ storeId: STORE.id, channelId: CHANNEL,
+      lineUserId: LINE_USER_ID, customerId: "original-customer", userId: "owner" });
+  });
+  it("never mints or settles when approved recovery cannot be re-resolved", async () => {
+    mockModule.mockResolvedValue("steamfoot");
+    mockVerify.mockResolvedValue(verifiedOk());
+    mockResolveStoreBySlug.mockResolvedValue(STORE);
+    mockResolveCustomer.mockRejectedValueOnce(new LineIdentityReviewError("store_membership_unconfirmed")).mockResolvedValueOnce(null);
+    mockCompleteApproved.mockResolvedValueOnce(true);
+    const response = await POST(postReq({ idToken: "tok", storeSlug: "zhubei" }));
+    expect(response.status).toBe(503);
+    expect(mockSignIn).not.toHaveBeenCalled();
+    expect(mockSettle).not.toHaveBeenCalled();
+  });
   it("allows a steamfoot membership review form without minting a session", async () => {
     mockModule.mockResolvedValue("steamfoot");
     mockVerify.mockResolvedValueOnce(verifiedOk());
@@ -249,6 +275,8 @@ describe("POST /api/liff/exchange", () => {
   });
   beforeEach(() => {
     mockNotificationActivation.mockReset().mockResolvedValue("not_applicable");
+    mockCompleteApproved.mockReset().mockResolvedValue(false);
+    mockSettle.mockClear();
     vi.stubEnv("CENTRAL_MEMBER_LINE_LOGIN_CHANNEL_ID", CHANNEL);
     mockSignIn.mockReset();
     mockModule.mockReset().mockResolvedValue("course");
