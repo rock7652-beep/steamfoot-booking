@@ -9,7 +9,7 @@ import { LIFF_LOGIN_FIRST_CAPTURE_REASON, LIFF_LOGIN_REBIND_REASON } from "./lif
 import { assertStoreLiffContext, resolveStoreLiffContext } from "./store-liff-context";
 import type { InventoryContext } from "./inventory";
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
-import { closeLoginReviewReminder } from "./liff-login-review-reminder";
+import { closeLoginReviewReminder, loginRequestKey } from "./liff-login-review-reminder";
 
 const TTL = 24 * 60 * 60_000;
 const PREFIX = "login:";
@@ -22,6 +22,8 @@ export const isLoginRecovery = (request: { channelKey: string }) => request.chan
  * other's evidence. Staff approval still requires a fresh request/code. */
 export async function requestLiffLoginRecovery(input: {
   storeId: string; channelId: string; lineUserId: string; phone: string;
+  /** Notify only for the exact unexpired code already shown; never renew from a stale button. */
+  existingVerificationCode?: string;
 }): Promise<{ status: "pending"; verificationCode: string; inPersonOption?: true } | { status: "review" | "unavailable" }> {
   const phone = normalizePhone(input.phone);
   if (!/^09\d{8}$/.test(phone)) return { status: "review" };
@@ -53,6 +55,8 @@ export async function requestLiffLoginRecovery(input: {
       const now = new Date();
       const samePending = previous?.status === "PENDING" && previous.expiresAt > now &&
         previous.customerId === customer.id && previous.phone === phone && previous.channelKey === PREFIX + input.channelId;
+      if (input.existingVerificationCode !== undefined && (!samePending ||
+          previous?.verificationCode !== input.existingVerificationCode)) return { status: "unavailable" as const };
       if (previous?.status === "PENDING" && previous.expiresAt > now && !samePending) return { status: "review" as const };
       // An already-authorized fresh attempt is consumed by onboarding before
       // this function. A new submission after expiry gets a NEW confirmation.
@@ -184,4 +188,39 @@ export async function completeApprovedLiffLoginRecovery(storeId: string, lineUse
   const { completeAuthorizedFirstStoreLogin } = await import("./store-member-connection");
   return completeAuthorizedFirstStoreLogin({ storeId, phone: request.phone, candidateLineUserId: lineUserId,
     accountScope });
+}
+
+/** Called only after a real LIFF session has been minted for this exact subject.
+ * No authorization is granted here. Re-resolve the same membership under the
+ * store lock, and retire only this request, not another LINE's claim or grant.
+ */
+export async function settleVerifiedLiffLoginRequest(input: {
+  storeId: string; channelId: string; lineUserId: string; customerId: string; userId: string;
+}): Promise<void> {
+  try {
+    const key = loginRequestKey(input.storeId, input.lineUserId);
+    const where = { storeId: input.storeId, lineUserId: key, channelKey: PREFIX + input.channelId,
+      customerId: input.customerId, identityProvider: "line", status: "PENDING" };
+    // Normal repeat logins have no pending confirmation; no writing transaction.
+    if (!await prisma.storeMemberConnection.findFirst({ where, select: { id: true } })) return;
+    if (await getStoreIndustryModule(input.storeId) !== "steamfoot") return;
+    const { resolveVerifiedLineCustomer } = await import("./verified-line-customer");
+    await prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "Store" WHERE "id"=${input.storeId} FOR UPDATE`;
+      const pending = await tx.storeMemberConnection.findFirst({ where, select: { id: true } });
+      if (!pending) return;
+      const member = await resolveVerifiedLineCustomer(input.storeId, input.lineUserId,
+        { identityProvider: "line", database: tx });
+      if (!member || member.id !== input.customerId || member.userId !== input.userId) return;
+      // Do not fabricate staff approval or alter the original verification code.
+      const settled = await tx.storeMemberConnection.updateMany({ where: { ...where, id: pending.id },
+        data: { status: "RESOLVED" } });
+      if (settled.count !== 1) return;
+      await closeLoginReviewReminder(tx, { storeId: input.storeId, customerId: input.customerId,
+        by: "系統（已驗證登入）", settledRequestKey: key });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+  } catch {
+    // Cleanup must never turn a valid, newly minted session into a login error.
+    console.error(JSON.stringify({ event: "liff_login_review_settlement_failed", storeId: input.storeId }));
+  }
 }

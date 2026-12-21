@@ -187,7 +187,7 @@ export async function approveStoreMemberConnection(ctx: Pick<InventoryContext, "
 export async function readStoreMemberConnection(storeId: string, customerId: string) {
   const [customer, connections] = await Promise.all([
     prisma.customer.findFirst({ where: { storeId, id: customerId }, select: { lineLinkStatus: true, userId: true, identityLinks: { select: { userId: true } } } }),
-    prisma.storeMemberConnection.findMany({ where: { storeId, customerId, channelKey: { not: { startsWith: "course-phone:" } }, status: { in: ["PENDING", "APPROVED"] } }, select: { id: true, verificationCode: true, status: true, expiresAt: true, confirmedAt: true, channelKey: true }, orderBy: { updatedAt: "desc" } }),
+    prisma.storeMemberConnection.findMany({ where: { storeId, customerId, channelKey: { not: { startsWith: "course-phone:" } }, status: { in: ["PENDING", "APPROVED", "RESOLVED"] } }, select: { id: true, verificationCode: true, status: true, expiresAt: true, confirmedAt: true, channelKey: true }, orderBy: { updatedAt: "desc" } }),
   ]);
   if (!customer) throw new AppError("NOT_FOUND", "找不到顧客");
   const owners = new Set([...(customer.userId ? [customer.userId] : []), ...customer.identityLinks.map(l => l.userId)]);
@@ -197,6 +197,7 @@ export async function readStoreMemberConnection(storeId: string, customerId: str
   const grant = grants[0];
   const latestLoginRequest = connections.find(c => c.channelKey.startsWith("login:"));
   const login = pending.some(c => c.channelKey.startsWith("login:")) ? "待店家核對登入身分"
+    : latestLoginRequest?.status === "RESOLVED" ? "已完成登入確認"
     : latestLoginRequest?.status === "PENDING" ? "登入確認申請已過期，請顧客重新提交並核對"
     : grant?.consumedAt ? "登入連結已恢復，尚需顧客確認實際登入"
     : grant?.status === "PENDING_CAPTURE" && isUntilUsedVerifiedLoginGrant(grant) ? "已核對，登入前持續有效；等待顧客完成登入"

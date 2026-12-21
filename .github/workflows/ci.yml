@@ -358,6 +358,12 @@ jobs:
         run: npx prisma db push --skip-generate
       - name: Store AI work flow and official LINE on PostgreSQL
         run: npx vitest run --no-file-parallelism src/__tests__/store-ai-work.pg.test.ts src/__tests__/store-ai-line.pg.test.ts src/__tests__/digital-butler-keyword-switch.pg.test.ts src/__tests__/store-ai-booking.pg.test.ts src/__tests__/store-ai-notices.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts src/__tests__/store-customer-request.pg.test.ts src/__tests__/announcement-insights.pg.test.ts src/__tests__/course-reminders-module-gate.pg.test.ts src/__tests__/customer-care-cancelled.pg.test.ts src/__tests__/customer-care-return.pg.test.ts src/__tests__/care-automation.pg.test.ts src/__tests__/care-autonomy.pg.test.ts
+      - name: LIFF staff recovery and verified login cleanup (connection_limit=1, no skipped tests)
+        env:
+          BOOKING_CONCURRENCY_TEST_DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test?connection_limit=1
+        run: |
+          npx vitest run --no-file-parallelism src/__tests__/liff-login-staff-approved-complete.pg.test.ts --reporter=default --reporter=json --outputFile=liff-login-pg-results.json
+          node -e 'const r=require("./liff-login-pg-results.json"); if (!r.success || r.numPassedTests < 5 || r.numPendingTests || r.numTodoTests) process.exit(1)'
       - name: Course operations with one pooled connection (connection_limit=1)
         env:
           PLAN_REMINDER_POOL_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test

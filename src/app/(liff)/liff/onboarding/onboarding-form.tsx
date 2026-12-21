@@ -40,7 +40,7 @@ type FormState =
   | { kind: "not_in_line_app" }
   | { kind: "expired" }
   | { kind: "identity_review_required"; referenceId?: string }
-  | { kind: "login_review_pending"; referenceId: string; verificationCode: string }
+  | { kind: "login_review_pending"; referenceId: string; verificationCode: string; notice?: "sent" | "recorded" | "not_recorded" }
   | { kind: "service_unavailable" }
   | { kind: "ready"; idToken: string; defaultName: string; pictureUrl: string | null }
   | { kind: "submitting"; idToken: string; defaultName: string; pictureUrl: string | null }
@@ -172,6 +172,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
     try {
       result = await submitOnboarding({ idToken, storeSlug, name, phone,
         reviewMode: reviewCode ? "notify_store" : "show_code",
+        ...(reviewCode ? { reviewCode } : {}),
       });
     } catch (err) {
       console.error("[onboarding-form] action throw", err);
@@ -191,7 +192,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
         setState({ kind: "ready", idToken, defaultName, pictureUrl });
         return;
       case "login_review_pending":
-        setState({ kind: "login_review_pending", referenceId: result.referenceId, verificationCode: result.verificationCode });
+        setState({ kind: "login_review_pending", referenceId: result.referenceId, verificationCode: result.verificationCode, notice: result.notice });
         return;
       case "ok": {
         setState({ kind: "completing" });
@@ -274,7 +275,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
       )}
       {state.kind === "login_review_pending" && (
         <InfoBlock tone="yellow"
-          body={coursePhoneBinding ? `已送出電話綁定申請。請向店家出示確認碼 ${state.verificationCode}，確認後重新進入本店，即可查看同電話學員的課程。` : `已送出會員登入確認申請。請向店家出示確認碼 ${state.verificationCode}，門市核對本人並確認後，重新開啟會員專區即可直接登入，不需再填資料。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`}
+          body={coursePhoneBinding ? `已送出電話綁定申請。請向店家出示確認碼 ${state.verificationCode}，確認後重新進入本店，即可查看同電話學員的課程。` : `${state.notice === "sent" ? "已送出門市通知。" : state.notice === "recorded" ? "門市提醒已建立，LINE 送達未確認。" : "已建立核對申請，門市提醒未確認。"}請向店家出示確認碼 ${state.verificationCode}，門市核對本人並確認後，重新開啟會員專區即可直接登入，不需再填資料。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`}
           showRetry showContactStore contactUrl={contactUrl} />
       )}
 

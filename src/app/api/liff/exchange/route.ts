@@ -37,7 +37,7 @@ import { canOnboardVerifiedBeautyMember } from "@/server/services/beauty-line-on
 import { getStoreIndustryModule } from "@/lib/industry-module-server";
 import { resolveVerifiedLineCustomer } from "@/server/services/verified-line-customer";
 import { activateVerifiedNotificationMember } from "@/server/services/verified-notification-first-login";
-import { completeApprovedLiffLoginRecovery } from "@/server/services/liff-login-recovery";
+import { completeApprovedLiffLoginRecovery, settleVerifiedLiffLoginRequest } from "@/server/services/liff-login-recovery";
 import {
   LiffIdTokenError,
   verifyLiffIdToken,
@@ -241,14 +241,28 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
     }
   } catch (error) {
     if (error instanceof LineIdentityReviewError) {
+      let recoveredApprovedMembership = false;
       if (error.reason === "store_membership_unconfirmed") {
         // No session or membership is granted here. The legacy store form may
         // collect a staff-reviewed recovery request for the verified subject.
         try {
           const industry = await getStoreIndustryModule(store.id);
-          if (!context.config && industry === "steamfoot") return json({ ...bridge(), status: "need_onboarding", storeSlug: store.slug,
-            lineUserId: verified.lineUserId, displayName: verified.displayName ?? null }, 200);
-          if (industry === "course" && await canOnboardCentralLineAccountToCourse({
+          if (!context.config && industry === "steamfoot") {
+            // A central Account can exist before its store membership is linked.
+            // Consume only the exact, already staff-approved grant before asking
+            // for the form again; never authorize from a phone or another store.
+            if (context.identityProvider === "line" &&
+                await completeApprovedLiffLoginRecovery(store.id, verified.lineUserId, verified.channelId,
+                  storeProviderAccountScope(store.slug, verified.channelId))) {
+              customer = await timing.measure("membership", () => resolveVerifiedLineCustomer(store.id, verified.lineUserId,
+                { explainFailure: true, identityProvider: context.identityProvider }));
+              if (!customer) throw new Error("APPROVED_LOGIN_MEMBERSHIP_UNAVAILABLE");
+              recoveredApprovedMembership = true;
+            } else {
+              return json({ ...bridge(), status: "need_onboarding", storeSlug: store.slug,
+                lineUserId: verified.lineUserId, displayName: verified.displayName ?? null }, 200);
+            }
+          } else if (industry === "course" && await canOnboardCentralLineAccountToCourse({
             storeId: store.id, lineUserId: verified.lineUserId,
             identityProvider: context.identityProvider,
           })) {
@@ -266,24 +280,27 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
           return json({ status: "error", code: "INTERNAL", message: "identity lookup unavailable" }, 503);
         }
       }
-      const diagnostic = createLiffReviewDiagnostic({
-        storeId: store.id,
-        identityProvider: context.identityProvider,
-        channelId: verified.channelId,
-        verifiedSubject: verified.lineUserId,
-        reason: error.reason,
-      });
-      logLineBindEvent({
-        path: "liff-exchange", status: "identity_review_required",
-        storeId: store.id, storeSlug: store.slug,
-        errorCode: "IDENTITY_REVIEW_REQUIRED", extra: diagnostic,
-      });
-      // Ownership details stay server-side. A reference is not an access grant.
-      return json({ status: "error", code: "IDENTITY_REVIEW_REQUIRED", message: "membership verification required", referenceId: diagnostic.referenceId }, 409);
+      if (!recoveredApprovedMembership) {
+        const diagnostic = createLiffReviewDiagnostic({
+          storeId: store.id,
+          identityProvider: context.identityProvider,
+          channelId: verified.channelId,
+          verifiedSubject: verified.lineUserId,
+          reason: error.reason,
+        });
+        logLineBindEvent({
+          path: "liff-exchange", status: "identity_review_required",
+          storeId: store.id, storeSlug: store.slug,
+          errorCode: "IDENTITY_REVIEW_REQUIRED", extra: diagnostic,
+        });
+        // Ownership details stay server-side. A reference is not an access grant.
+        return json({ status: "error", code: "IDENTITY_REVIEW_REQUIRED", message: "membership verification required", referenceId: diagnostic.referenceId }, 409);
+      }
+    } else {
+      logLineBindEvent({ path: "liff-exchange", status: "unexpected_error",
+        storeId: store.id, storeSlug: store.slug, errorCode: "IDENTITY_LOOKUP_FAILED" });
+      return json({ status: "error", code: "INTERNAL", message: "identity lookup unavailable" }, 503);
     }
-    logLineBindEvent({ path: "liff-exchange", status: "unexpected_error",
-      storeId: store.id, storeSlug: store.slug, errorCode: "IDENTITY_LOOKUP_FAILED" });
-    return json({ status: "error", code: "INTERNAL", message: "identity lookup unavailable" }, 503);
   }
 
   if (!customer || !customer.userId) {
@@ -336,6 +353,14 @@ async function exchange(req: Request, timing: OperationTiming, cookiesOut: strin
       },
       401
     );
+  }
+
+  // Only after Credentials has re-verified the LINE token and minted the
+  // correct member session: settle the exact obsolete confirmation, if any.
+  // This is best-effort bookkeeping, never a new authentication grant.
+  if (!context.config && context.identityProvider === "line") {
+    await settleVerifiedLiffLoginRequest({ storeId: store.id, channelId: verified.channelId,
+      lineUserId: verified.lineUserId, customerId: customer.id, userId: customer.userId });
   }
 
   logLineBindEvent({

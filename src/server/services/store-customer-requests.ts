@@ -153,6 +153,8 @@ export type RelayCustomerRequestInput = {
   updatesRequestId?: string | null;
   /** System only (never the AI tool): a member's login confirmation, kept apart from customer needs. */
   memberLoginReview?: true;
+  /** Explicit code and scope from the verified login workflow; never accepted from an AI tool. */
+  loginReviewEvidence?: { requestKey: string; channelKey: string; verificationCode: string };
   database?: typeof prisma; notify?: typeof notifyStoreManagerOnLine;
   profile?: typeof getUserProfile;
 };
@@ -192,6 +194,24 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
     // Display name lookup is outside the transaction (a slow LINE call never holds the lock).
     const displayName = input.updatesRequestId ? null : await displayNameFor(input);
     const outcome = await database.$transaction(async (tx) => {
+      // Serialize confirmation and notification recording with approval. This
+      // optional internal gate is used only by the verified Steamfoot flow.
+      let loginReviewWindowStart: Date | null = null;
+      if (input.loginReviewEvidence) {
+        const proof = input.loginReviewEvidence;
+        if (!input.memberLoginReview || !input.member) return null;
+        await tx.$queryRaw`SELECT "id" FROM "Store" WHERE "id"=${storeId} FOR UPDATE`;
+        const pending = await tx.storeMemberConnection.findFirst({
+          where: { storeId, customerId: input.member.customerId, lineUserId: proof.requestKey,
+            channelKey: proof.channelKey, identityProvider: "line", verificationCode: proof.verificationCode,
+            status: "PENDING", expiresAt: { gt: new Date() } },
+          select: { expiresAt: true },
+        });
+        if (!pending) return null;
+        // The confirmation's original 24-hour window is its notification
+        // generation, independent of refreshed updatedAt or staff marking DONE.
+        loginReviewWindowStart = new Date(pending.expiresAt.getTime() - 24 * 60 * 60_000);
+      }
       // One requester at a time: a retry or two quick messages never create the same need twice.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`store-customer-request:${storeId}:${requesterKey}`}))`;
       let open = await listOpenCustomerRequests(storeId, requesterKey, tx);
@@ -227,6 +247,11 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
       const same = input.memberLoginReview ? open[0]
         : open.find((r) => customerRequestNeedKey(r.category, r.summary, r.preferredDate) === needKey);
       if (same) return { id: same.id, updated: false, alreadyRecorded: true, revision: 0 };
+      if (loginReviewWindowStart) {
+        const prior = await tx.storeCustomerRequest.findFirst({ where: { storeId, requesterKey,
+          customerId: input.member!.customerId, createdAt: { gte: loginReviewWindowStart } }, select: { id: true } });
+        if (prior) return { id: prior.id, updated: false, alreadyRecorded: true, revision: 0 };
+      }
       if (open.length >= MAX_OPEN_PER_REQUESTER) return null;
       const id = randomUUID();
       await tx.storeCustomerRequest.create({ data: {
@@ -236,7 +261,7 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
       await recordDigitalManagerNotice(tx, { storeId, eventKey: customerRequestEventKey(id), eventType: "CUSTOMER_REQUEST", targetId: id });
       return { id, updated: false, alreadyRecorded: false, revision: 0 };
     });
-    if (!outcome) return { requestRecorded: false, error: "TOO_MANY_OPEN_REQUESTS" };
+    if (!outcome) return { requestRecorded: false, error: input.loginReviewEvidence ? "INVALID_REQUEST" : "TOO_MANY_OPEN_REQUESTS" };
     if (outcome.alreadyRecorded) return { requestRecorded: true, requestId: outcome.id, updated: false, alreadyRecorded: true, managerNotified: false };
 
     if (input.member?.userId) {
@@ -246,6 +271,18 @@ export async function relayCustomerRequest(input: RelayCustomerRequestInput): Pr
         summary: `${customerRequestCategoryLabel(category)}：${summary}`.slice(0, 200), after: { updated: outcome.updated } }, database)).catch(() => undefined);
     }
     const request = await database.storeCustomerRequest.findUniqueOrThrow({ where: { id: outcome.id }, select: { displayName: true, customerId: true } });
+    if (input.loginReviewEvidence) {
+      // Approval might have won immediately after recording the reminder.
+      // Do not call LINE for a request that has already settled; if this
+      // read fails, the reminder remains recorded and no delivery is claimed.
+      const proof = input.loginReviewEvidence;
+      const stillPending = await database.storeMemberConnection.findFirst({
+        where: { storeId, customerId: input.member!.customerId, lineUserId: proof.requestKey,
+          channelKey: proof.channelKey, identityProvider: "line", verificationCode: proof.verificationCode,
+          status: "PENDING", expiresAt: { gt: new Date() } }, select: { id: true },
+      }).catch(() => null);
+      if (!stillPending) return { requestRecorded: true, requestId: outcome.id, updated: outcome.updated, alreadyRecorded: false, managerNotified: false };
+    }
     const sent = await notify({
       type: "CUSTOMER_REQUEST", storeId, storeSlug: input.storeSlug, requestId: outcome.id,
       eventKey: outcome.updated ? `${customerRequestEventKey(outcome.id)}:r${outcome.revision}` : customerRequestEventKey(outcome.id),

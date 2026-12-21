@@ -46,6 +46,7 @@ const InputSchema = z.object({
   storeSlug: z.string().min(1),
   name: z.string().trim().max(50),
   reviewMode: z.enum(["show_code", "notify_store"]).optional(),
+  reviewCode: z.string().regex(/^[A-F0-9]{6}$/).optional(),
   phone: z.string().trim().min(1).max(20),
 });
 
@@ -55,6 +56,7 @@ export interface OnboardingActionInput {
   name: string;
   phone: string;
   reviewMode?: "show_code" | "notify_store";
+  reviewCode?: string;
 }
 
 /**
@@ -71,7 +73,7 @@ export type OnboardingActionResult =
   | { status: "expired" }                       // ID token expired
   | { status: "identity_review_required"; referenceId?: string }
   | { status: "show_review_code"; verificationCode: string }
-  | { status: "login_review_pending"; referenceId: string; verificationCode: string }
+  | { status: "login_review_pending"; referenceId: string; verificationCode: string; notice?: "sent" | "recorded" | "not_recorded" }
   | { status: "service_unavailable" };          // network / config / store not found / unexpected
 
 export async function submitOnboarding(
@@ -167,7 +169,9 @@ export async function submitOnboarding(
     return diagnostic.referenceId;
   };
   const requestReview = async (): Promise<OnboardingActionResult> => {
-    const result = await requestLiffLoginRecovery({ storeId: store.id, channelId: verified.channelId, lineUserId: verified.lineUserId, phone });
+    if (parsed.data.reviewMode === "notify_store" && !parsed.data.reviewCode) return { status: "service_unavailable" };
+    const result = await requestLiffLoginRecovery({ storeId: store.id, channelId: verified.channelId, lineUserId: verified.lineUserId, phone,
+      ...(parsed.data.reviewMode === "notify_store" ? { existingVerificationCode: parsed.data.reviewCode } : {}) });
     if (result.status === "unavailable") return { status: "service_unavailable" };
     const referenceId = recordReview("store_membership_unconfirmed", "first_login_confirmation");
     if (result.status !== "pending") return { status: "identity_review_required", referenceId };
@@ -176,8 +180,10 @@ export async function submitOnboarding(
       return { status: "show_review_code", verificationCode: result.verificationCode };
     }
     // Staff must check the person in store; make the pending confirmation visible where they already work.
-    await remindStoreOfLoginReview(store.id, store.slug, phone);
-    return { status: "login_review_pending", referenceId, verificationCode: result.verificationCode };
+    const notice = await remindStoreOfLoginReview(store.id, store.slug, phone, {
+      lineUserId: verified.lineUserId, channelId: verified.channelId, verificationCode: result.verificationCode,
+    });
+    return { status: "login_review_pending", referenceId, verificationCode: result.verificationCode, notice };
   };
 
   // Recheck verified ownership even if this page was opened directly or left open.
