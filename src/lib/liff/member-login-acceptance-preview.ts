@@ -1,10 +1,19 @@
 import "server-only";
-import { assertModuleRosterPreviewEnvironment, isIsolatedConsultationDatabaseUrl } from "../../../scripts/consultation-preview-scope.mjs";
+import { assertModuleRosterPreviewEnvironment, assertReviewedReleaseEnvironment, isIsolatedConsultationDatabaseUrl } from "../../../scripts/consultation-preview-scope.mjs";
 
 /** Nonsecret LIFF IDs, limited to this exact isolated acceptance branch. The
  * production mappings never read these values, even if an env is mis-scoped. */
 export function resolveLoginAcceptanceLiffId(storeSlug: string | null | undefined, kind: "trial" | "member") {
   const env = process.env;
+  // #1799: only the dedicated staging member LIFF; never the shared production entry.
+  if (storeSlug === "staging" && kind === "member" && env.VERCEL_ENV === "preview" &&
+      env.VERCEL_GIT_COMMIT_REF === "fix/in-person-login-alert-20261220") {
+    if (assertReviewedReleaseEnvironment(env) !== "module-roster-preview") {
+      throw new Error("Login alert acceptance requires the isolated preview");
+    }
+    return "2010761154-DoNGpXyp";
+  }
+
   if (storeSlug === "staging" && kind === "member" && env.VERCEL_ENV === "preview" &&
       env.VERCEL_GIT_COMMIT_REF === "fix/liff-health-timeout-20261214") {
     if (env.VERCEL !== "1" || env.VERCEL_GIT_REPO_OWNER !== "rock7652-beep" ||

@@ -65,3 +65,17 @@ it("admits only the authorized #1799 isolated preview without migration, AI or d
   }
   expect(() => assertTeachingPreviewPackaging(env, "/tmp/build")).toThrow();
 });
+
+it("uses the dedicated testing LIFF only for staging members on #1799", () => {
+  for (const [key, value] of Object.entries({ VERCEL_GIT_COMMIT_REF: "fix/in-person-login-alert-20261220",
+    VERCEL_PROJECT_ID: "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR", BRAND_AI_ENABLED: "0",
+    BEAUTY_NOTIFICATIONS_ENABLED: "0", BEAUTY_DATABASE_MODE: "legacy",
+    OPENAI_API_KEY: "", PRODUCTION_MIGRATION_TARGET: "", LINE_DELIVERY_RESUME_AT: "", BEAUTY_DATABASE_URL: "" })) vi.stubEnv(key, value);
+  expect(resolveLoginAcceptanceLiffId("staging", "member")).toBe("2010761154-DoNGpXyp");
+  expect(resolveLoginAcceptanceLiffId("staging", "trial")).toBeNull();
+  expect(resolveLoginAcceptanceLiffId("zhubei", "member")).toBeNull();
+  vi.stubEnv("DIRECT_URL", db.replace("ttworfzgwejdeolegkxl", "qijlnhtpbintanzpxkvf"));
+  expect(() => resolveLoginAcceptanceLiffId("staging", "member")).toThrow();
+  vi.stubEnv("VERCEL_ENV", "production");
+  expect(resolveLoginAcceptanceLiffId("staging", "member")).toBeNull();
+});
