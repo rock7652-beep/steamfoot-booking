@@ -1,11 +1,19 @@
 import {afterAll,beforeAll,describe,expect,it,vi} from 'vitest';
 
-// Opt-in: a separately-created disposable database on this exact loopback port.
+import {createRequire} from "node:module";
+import {readFileSync} from "node:fs";
+import {isOwnedTestSocket} from "./helpers/owned-test-socket.mjs";
+// Run only on the dedicated loopback fixture or the QA runner's private socket.
 // The action authentication and outbound notification delivery are substituted;
 // real Prisma clients, store lock, actions, intent state, card/ledger/payment,
 // command replay, cashbook and activation audit execute against PostgreSQL.
 const url=process.env.QA_BEAUTY_REAL_PG;
 const allowed=!!url&&process.env.BEAUTY_DATABASE_MODE==='legacy'&&process.env.DATABASE_URL===url&&process.env.DIRECT_URL===url&&(()=>{try{const u=new URL(url);return u.protocol==='postgresql:'&&u.hostname==='127.0.0.1'&&u.port==='55441'&&u.pathname==='/beauty_service_qa'&&!u.search&&!u.hash;}catch{return false;}})();
+const socket=process.env.QA_OWNED_PG_SOCKET;
+const ownedUrl=socket && 'postgresql://postgres@localhost:5432/acceptance_test?host='+encodeURIComponent(socket);
+const owned=!!socket && isOwnedTestSocket(socket,socket) && process.env.DATABASE_URL===ownedUrl &&
+ process.env.DIRECT_URL===ownedUrl && process.env.BOOKING_CONCURRENCY_TEST_DATABASE_URL===ownedUrl &&
+ (process.env.BEAUTY_DATABASE_MODE??'legacy')==='legacy';
 const users=vi.hoisted(()=>({member:{storeId:'svc-qa-store',userId:'svc-qa-member',customerId:'svc-qa-customer'},manager:{storeId:'svc-qa-store',userId:'svc-qa-manager',manager:true}}));
 vi.mock('server-only',()=>({}));
 vi.mock('@/server/beauty/access',async(importOriginal)=>{const real=await importOriginal<typeof import('@/server/beauty/access')>();return {...real,beautyMember:vi.fn(async()=>users.member),beautyManager:vi.fn(async()=>users.manager)};});
@@ -29,8 +37,23 @@ const storeId=users.member.storeId,customerId=users.member.customerId;
 const planId='svc-qa-plan';
 const details={expectedStoreId:storeId,planId,lastFour:'1234',expectedName:'合成十次方案',expectedPrice:5000,expectedSessions:10,expectedRevision:0};
 const newKey=()=>crypto.randomUUID();
-describe.skipIf(!allowed)('real isolated beauty purchase and accounting services',()=>{
+describe.skipIf(!allowed&&!owned)('real isolated beauty purchase and accounting services',()=>{
  beforeAll(async()=>{
+  if(owned){
+   const {Client}=createRequire(import.meta.url)('pg');
+   const db=new Client({host:socket,user:"postgres",database:"acceptance_test",port:5432});
+   await db.connect();
+   try{
+    const {rows}=await db.query("SELECT current_setting('data_directory') AS directory,current_setting('listen_addresses') AS listeners");
+    if(rows[0].directory!==socket!.replace(/\/socket$/,"/pg")||rows[0].listeners!=="")throw Error("Unowned test database");
+    for(const name of ["20261028111327_beauty_plan_purchase_intents","20261028123112_beauty_member_purchase_intents"]){
+     await db.query(readFileSync("supabase/migrations/"+name+".sql","utf8"));
+    }
+   }finally{await db.end();}
+   vi.stubEnv("BEAUTY_PLAN_PURCHASE_INTENTS_ENABLED","1");
+   vi.stubEnv("BEAUTY_MEMBER_PURCHASE_INTENTS_ENABLED","1");
+   vi.stubEnv("AUTH_SECRET",crypto.randomUUID());
+  }
   await prisma.user.createMany({data:[{id:users.member.userId,name:'合成會員',role:'CUSTOMER'},{id:users.manager.userId,name:'合成店長',role:'OWNER'}]});
   await prisma.store.create({data:{id:storeId,name:'合成美業店',slug:storeId,industryModule:'BEAUTY'}});
   await prisma.customer.create({data:{id:customerId,storeId,name:'合成顧客',phone:'0900000091'}});
@@ -38,13 +61,13 @@ describe.skipIf(!allowed)('real isolated beauty purchase and accounting services
   await beautyPrisma.beautySetting.create({data:{storeId,notifications:false}});
   await beautyPrisma.beautyPlan.create({data:{id:planId,storeId,name:details.expectedName,price:details.expectedPrice,sessions:details.expectedSessions,revision:details.expectedRevision,validDays:90,serviceIds:['svc-qa-service'],customerPurchasable:true}});
  });
- afterAll(async()=>{await Promise.all([prisma.$disconnect(),beautyPrisma.$disconnect()]);});
+ afterAll(async()=>{vi.unstubAllEnvs();await Promise.all([prisma.$disconnect(),beautyPrisma.$disconnect()]);});
  it('parallel bookings and cancellation replay',async()=>{
  const {reserveParty,transition}=await import('@/server/beauty/booking');
  const a=users.manager;
- await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "CourseRoom"(id text,"storeId" text,"isActive" boolean)');
+ await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "CourseRoom"(id text,name text,"storeId" text,"isActive" boolean)');
  await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "CourseRental"(id text,"storeId" text,"roomId" text,"cancelledAt" timestamptz,"occupiedStartsAt" timestamptz,"occupiedEndsAt" timestamptz)');
- await prisma.$executeRaw`INSERT INTO "CourseRoom" VALUES ('room',${storeId},true)`;
+ await prisma.$executeRaw`INSERT INTO "CourseRoom" (id,name,"storeId","isActive") VALUES ('room','room',${storeId},true)`;
  await prisma.businessHours.createMany({data:Array.from({length:7},(_,dayOfWeek)=>({storeId,dayOfWeek,openTime:"08:00",closeTime:"20:00"}))});
  await beautyPrisma.beautyService.create({data:{id:"s",storeId,name:"service",duration:60,price:500}});
  await beautyPrisma.beautyTechnician.create({data:{storeId,name:"tech",gender:"FEMALE",serviceIds:["s"],rates:{s:{mode:"FIXED",value:300}},weekly:Array.from({length:7},(_,day)=>({day,start:"08:00",end:"20:00"}))}});
