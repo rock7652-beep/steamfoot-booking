@@ -3,7 +3,7 @@ import {Prisma} from "@prisma/client";
 import {inferCause} from "./ops-diagnosis";
 import {prisma} from "@/lib/db";
 import {AUDIT_FAST_ATTEMPTS} from "./operation-audit-outbox";
-import {OPS_BEAT} from "./ops-heartbeat";
+import {OPS_BEAT,expectedJobs} from "./ops-heartbeat";
 import {diagnose,firstCase,groupOps,opsStats,opsVisible,type OpsClosure,type OpsRow} from "@/lib/ops-incident";
 
 type Raw=Omit<OpsRow,"cause"|"exhausted">&{position:number;sample:string|null;notice:string|null;unconfirmed:boolean|null;
@@ -118,7 +118,11 @@ export async function collectOps(){
  const since=new Date(Date.now()-7*86400000);
  const stale=new Date(Date.now()-1800000);
  return prisma.$executeRaw`
- WITH failed(source,code,tenant,at_time,ref) AS (
+ WITH monitoring_start AS (
+   INSERT INTO "CronRunLog"(id,"jobName","startedAt","finishedAt",status)
+   VALUES ('ops-monitor-start','ops-monitor-start',timezone('UTC',now()),timezone('UTC',now()),'OK_EMPTY')
+   ON CONFLICT (id) DO NOTHING RETURNING "startedAt"
+ ), failed(source,code,tenant,at_time,ref) AS (
    SELECT '操作稽核','AUDIT',payload->>'storeId',"createdAt",id FROM "OperationAuditOutbox"
      WHERE attempts>0 AND ("deliveredAt" IS NULL OR "deliveredAt">=${since}) AND payload->>'storeId' IS NOT NULL
    UNION ALL
@@ -137,10 +141,11 @@ export async function collectOps(){
      FROM "CronRunLog" WHERE "startedAt">=${since} AND (status IN ('FAILED','PARTIAL') OR (status='STARTED' AND "startedAt"<${stale}))
    -- Silent: neither a good run nor a recorded failure within the job's own deadline.
    UNION ALL SELECT '排程 · '||l.job,'LATE','',l.at+l.minutes*interval '1 minute','late-'||l.job||'@'||extract(epoch from l.at)::bigint FROM (
-     SELECT "jobName" AS job,(summary->>'lateAfterMinutes')::int AS minutes,(SELECT max(greatest(r."startedAt",r."finishedAt")) FROM "CronRunLog" r WHERE r."jobName"=b."jobName") AS at
-       FROM "CronRunLog" b WHERE id LIKE 'beat:%'
-     UNION ALL SELECT v.job,v.minutes,(SELECT max(greatest(r."startedAt",r."finishedAt")) FROM "CronRunLog" r WHERE r."jobName"=v.job)
-       FROM (VALUES ('reminders',1515),('course-coach-notifications',30)) v(job,minutes)
+     SELECT v.job,v.minutes,coalesce(
+       (SELECT max(greatest(r."startedAt",r."finishedAt")) FROM "CronRunLog" r WHERE r."jobName"=v.job),
+       (SELECT "startedAt" FROM "CronRunLog" WHERE id='ops-monitor-start'),
+       (SELECT "startedAt" FROM monitoring_start)
+     ) AS at FROM jsonb_to_recordset(${expectedJobs}::jsonb) v(job text,minutes int)
    ) l WHERE l.at+l.minutes*interval '1 minute'<timezone('UTC',now())
    UNION ALL SELECT CASE WHEN "errorMessage" ${quota} THEN 'LINE' ELSE channel::text END,CASE WHEN "errorMessage" ${quota} THEN 'LINE_QUOTA' ELSE 'FAILED' END,
      CASE WHEN "errorMessage" ${quota} AND "lineRoute"='CENTRAL' THEN '' ELSE "storeId" END,"createdAt",CASE WHEN "errorMessage" ${quota} THEN 'msg-' ELSE '' END||id FROM "MessageLog" WHERE "createdAt">=${since} AND status='FAILED'

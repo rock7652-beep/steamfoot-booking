@@ -1,11 +1,14 @@
 import {expect,it,vi,beforeEach,afterEach,describe} from "vitest";
-const m=vi.hoisted(()=>({query:vi.fn(),beat:vi.fn(),exec:vi.fn(),tx:vi.fn(),session:vi.fn()}));
+const m=vi.hoisted(()=>({query:vi.fn(),beat:vi.fn(),exec:vi.fn(),tx:vi.fn(),session:vi.fn(),permission:vi.fn()}));
 vi.mock("server-only",()=>({}));
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
+vi.mock("@/lib/permissions",()=>({requirePermission:m.permission}));
 vi.mock("@/lib/session",()=>({requireAdminSession:m.session}));
 vi.mock("@/lib/db",()=>({prisma:{$queryRaw:m.query,$executeRaw:m.exec,$transaction:m.tx,cronRunLog:{findFirst:m.beat}}}));
 import {readOps} from "@/server/services/ops-incident";
-import {withOpsHeartbeat} from "@/server/services/ops-heartbeat";
+import {crons} from "../../vercel.json";
+import {readFileSync} from "node:fs";
+import {monitoredMinutes,withOpsHeartbeat} from "@/server/services/ops-heartbeat";
 import {reviewOpsIncidentAction} from "@/server/actions/ops-incident";
 import {GET} from "@/app/api/health/ops/route";
 const last=new Date("2026-12-28T01:00:00Z");
@@ -40,6 +43,14 @@ describe("review action",()=>{
   expect((await reviewOpsIncidentAction(input)).success).toBe(false);
   expect(m.query).not.toHaveBeenCalled();
  });
+ it("requires the shared audit grant before reading or writing",async()=>{
+  m.session.mockResolvedValue({id:"hq",role:"ADMIN"});
+  m.permission.mockRejectedValue(Error("FORBIDDEN"));
+  expect((await reviewOpsIncidentAction(input)).success).toBe(false);
+  expect(m.permission).toHaveBeenCalledWith("audit.read");
+  expect(m.query).not.toHaveBeenCalled();
+  expect(m.tx).not.toHaveBeenCalled();
+ });
  it("closes a reviewable incident once and refuses the rest",async()=>{
   m.session.mockResolvedValue({id:"hq",role:"ADMIN"});m.tx.mockResolvedValue(true);
   expect(await reviewOpsIncidentAction(input)).toEqual({success:true,data:null});
@@ -72,6 +83,19 @@ describe("independent health check",()=>{
 });
 
 describe("heartbeat",()=>{
+ it("covers the deployed schedule even before a job runs",()=>{
+  const jobs=crons.filter(c=>!c.path.endsWith("/reminders-retry"));
+  expect(Object.keys(monitoredMinutes).sort()).toEqual(jobs.map(c=>c.path.split("/").pop()).sort());
+  for(const {path,schedule} of jobs){
+   const name=path.split("/").pop()!;
+   const minutes=schedule.startsWith("*/")?Number(schedule.slice(2).split(" ")[0]):schedule.startsWith("* ")?1:1440;
+   expect(monitoredMinutes[name]).toBe(minutes);
+   if(!["reminders","course-coach-notifications"].includes(name)){
+    const code=readFileSync("src/app"+path+"/route.ts","utf8").replace(/\s/g,"");
+    expect(code).toContain('withOpsHeartbeat("'+name+'",'+minutes+',');
+   }
+  }
+ });
  const request=new Request("http://localhost");
  it("writes nothing outside production or for rejected callers",async()=>{
   await withOpsHeartbeat("j",5,async()=>Response.json({}))(request);

@@ -222,6 +222,16 @@ describe.skipIf(!url)("ops incident lifecycle",()=>{
   expect(await find("系統","UNKNOWN","b")).toMatchObject({cycle:2,closed:null,count:1});
  });
 
+ it("checks jobs that never started, without inventing a successful heartbeat",async()=>{
+  await collectOps();
+  expect(await find("排程 · trial-care","LATE","")).toBeUndefined();
+  await q(`UPDATE "CronRunLog" SET "startedAt"=now()-interval '31 minutes' WHERE id='ops-monitor-start'`);
+  await collectOps();await collectOps();
+  expect(await find("排程 · trial-care","LATE","")).toMatchObject({count:1});
+  expect(await find("排程 · audit-retention","LATE","")).toBeUndefined();
+  expect((await readOps("ADMIN",null,false))!.heartbeat).toBeNull();
+ });
+
  it("notices silent jobs, a silent collector and failing jobs",async()=>{
   vi.stubEnv("VERCEL_ENV","production");
   const call=(status:number,body:object={})=>withOpsHeartbeat("trial-care",5,async()=>Response.json(body,{status}))(new Request("http://localhost"));

@@ -47,9 +47,14 @@ describe("root cause rules",()=>{
 describe("four states",()=>{
  it.each([
   ["待處理",row],["修復中",{...row,cause:"AUDIT"}],["待處理",{...row,cause:"AUDIT",exhausted:true}],
-  ["待處理",{...row,cause:"AUDIT",cycle:3}],["待處理",{...row,cause:"RUN",last:ago(25)}],
+  ["待處理",{...row,cause:"AUDIT",cycle:3}],["待處理",{...row,cause:"RUN",first:ago(25),last:ago(25)}],
   ["觀察中",{...row,verified:ago(1)}],["已結案",{...row,closed:ago(1)}],
  ] as const)("%s",(group,r)=>expect(groupOps(r as OpsRow,now)).toBe(group));
+ it("a fresh failure cannot postpone escalation of an unresolved cycle",()=>{
+  const repeated={...row,cause:"RUN" as const,first:ago(24),last:ago(0),count:288};
+  expect(groupOps(repeated,now-1)).toBe("修復中");
+  expect(reviewable(repeated,now)).toBe(true);
+ });
  it("never calls natural recovery or a human closure a repair",()=>{
   const status=(how:OpsRow["how"])=>incidentStatus({...row,closed:ago(1),how},now);
   expect([status("task"),status("path"),status("review")]).toEqual(["已自動修復","已恢復","人工確認結案"]);

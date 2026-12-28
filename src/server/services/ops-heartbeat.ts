@@ -1,6 +1,17 @@
 import "server-only";
 import {prisma} from "@/lib/db";
 
+// Independent of successful runs. The backup reminder route records the same job as the main route.
+export const monitoredMinutes:Record<string,number>={
+  "customer-messages":1,"brand-ai-memory-cleanup":10,"incomplete-service-reminders":15,
+  "beauty-notifications":5,"human-support-reminders":5,"operation-audit-retry":5,
+  "plan-activation-notifications":5,"session-balance-retry":5,"trial-care":5,
+  "audit-retention":1440,"marketing-usage":1440,"daily-action-digest":1440,"store-manager-report":1440,
+  reminders:1440,"course-coach-notifications":5,
+};
+const deadline=(minutes:number)=>minutes+Math.min(minutes*2,60)+15;
+export const expectedJobs=JSON.stringify(Object.entries(monitoredMinutes).map(([job,n])=>({job,minutes:deadline(n)})));
+
 const beatId=(job:string)=>`beat:${job}`;
 export const OPS_BEAT=beatId("operation-audit-retry");
 
@@ -16,7 +27,7 @@ async function beat(job:string,everyMinutes:number,ok:boolean){
       ON CONFLICT (id) DO UPDATE SET "finishedAt"=EXCLUDED."finishedAt"`;
     return;
   }
-  const summary=JSON.stringify({lateAfterMinutes:everyMinutes+Math.min(everyMinutes*2,60)+15});
+  const summary=JSON.stringify({lateAfterMinutes:deadline(everyMinutes)});
   await prisma.$executeRaw`INSERT INTO "CronRunLog"(id,"jobName","startedAt","finishedAt",status,summary)
     VALUES (${beatId(job)},${job},timezone('UTC',now()),timezone('UTC',now()),'OK',${summary}::jsonb)
     ON CONFLICT (id) DO UPDATE SET "startedAt"=EXCLUDED."startedAt","finishedAt"=EXCLUDED."finishedAt",summary=EXCLUDED.summary

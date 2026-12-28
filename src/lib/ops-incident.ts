@@ -77,8 +77,8 @@ export function groupOps(r:OpsRow,now=Date.now()):OpsGroup{
   // The same operation has worked again once; the second check a day later decides.
   if(r.verified)return "觀察中";
   if(playbookOf(r).level!=="L1"||r.exhausted||r.cycle>=3)return "待處理";
-  // An L1 item without any proof a day after its last failure is no longer repairing itself.
-  return now-r.last.getTime()<86400000?"修復中":"待處理";
+  // An L1 item without any proof a day after this cycle began is no longer repairing itself.
+  return now-r.first.getTime()<86400000?"修復中":"待處理";
 }
 export function incidentStatus(r:OpsRow,now=Date.now()){
   const group=groupOps(r,now);
