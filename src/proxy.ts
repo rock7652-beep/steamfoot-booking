@@ -79,6 +79,7 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
     const destination=legacyOperationsDestination(pathname,req.nextUrl.searchParams);
     if(destination)return NextResponse.redirect(new URL(destination,req.url));
   }
+  if (pathname === "/ops-3a-preview" && req.method === "GET" && process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "feat/ops-3a") return NextResponse.next();
   // Public, demonstration-only onboarding guides on isolated previews.
   // Keep the exception confined to these static files, never store/admin routes.
   if (pathname === "/line-onboarding-preview" || pathname.startsWith("/line-onboarding-preview/")) {
