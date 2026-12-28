@@ -28,7 +28,7 @@ vi.mock("@/server/services/music-native-workflow",()=>({musicNativeWorkflowEnabl
 vi.mock("@/server/services/course-coach-notification-kick",()=>({kickCoachNotifications:vi.fn()}));
 vi.mock("@/lib/feature-gate",()=>({getStoreLimitsByStoreId:async()=>({maxMonthlyBookings:null,maxCustomers:null}),hasStoreFeature:async()=>true}));
 vi.mock("@/lib/shop-config",()=>({resolveCustomerBookingWindow:()=>({opensAt:null,closesAt:new Date("2100-01-01")})}));
-vi.mock("@/lib/subscription-guard",()=>({assertStoreSubscriptionWritable:vi.fn()}));
+vi.mock("@/lib/subscription-guard",()=>({assertStoreSubscriptionWritable:vi.fn(),isStoreSubscriptionWriteBlocked:async()=>false}));
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
 vi.mock("next/server",()=>({after:vi.fn()}));
 vi.mock("@/lib/sports-series-storage",()=>({sportsSeriesTable:()=>Prisma.raw(`"${schema}"."SportsScheduleSeries"`),assertSportsPermanentCreationAllowed:vi.fn()}));
@@ -37,7 +37,7 @@ import {createCourseSchedule} from "@/server/actions/course";
 import {lockCourseStore} from "@/server/services/course-store-lock";
 import {reserveCourseInTransaction,settleCourseBooking,correctCourseAttendance} from "@/server/services/course-booking";
 import {joinCourseWaitlist,promoteCourseWaitlistForSession} from "@/server/services/course-waitlist";
-import {materializeSportsMonth} from "@/server/services/sports-permanent-series";
+import {ensureSportsMonth,materializeSportsMonth} from "@/server/services/sports-permanent-series";
 import {materializeCourseScheduleSeries} from "@/server/services/course-schedule-series";
 import {sportsTeachingTemplateId} from "@/server/services/sports-teaching-rule";
 import {readSportsRosterBalances} from "@/server/services/sports-roster-balance";
@@ -84,6 +84,36 @@ let created=false;
   await db().$executeRawUnsafe(`CREATE TRIGGER mixed_rollback_probe BEFORE INSERT ON "CourseBooking" FOR EACH ROW EXECUTE FUNCTION reject_probe_learner()`);
  },30000);
  afterAll(async()=>{vi.useRealTimers();if(created)await db().$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);await client?.$disconnect();});
+ it("ops: detects pool exhaustion, verifies recovery and never replays a timed-out write",async()=>{
+  const {calendarIncident}=await import("@/lib/calendar-incident");
+  const endpoint=new URL(scoped!.toString());
+  endpoint.searchParams.set("connection_limit","1");
+  endpoint.searchParams.set("pool_timeout","1");
+  const probe=new PrismaClient({datasourceUrl:endpoint.toString()});
+  const id=randomUUID();
+  try{
+   let release!:()=>void;
+   const gate=new Promise<void>(resolve=>{release=resolve});
+   let acquired!:()=>void;
+   const ready=new Promise<void>(resolve=>{acquired=resolve});
+   const holder=probe.$transaction(async()=>{acquired();await gate},{timeout:8000});
+   try{
+    await Promise.race([ready,holder]);
+    const error=await probe.courseSession.count().then(()=>null,e=>e);
+    expect(error?.code).toBe("P2024");
+    expect(calendarIncident(error.message)).toBe("POOL_WAIT");
+   }finally{release();await holder;}
+   expect(await probe.courseSession.count()).toBe(await db().courseSession.count());
+   const expired=await probe.$transaction(async tx=>{
+    await tx.$executeRaw`INSERT INTO "Store" (id) VALUES (${id})`;
+    await new Promise(resolve=>setTimeout(resolve,450));
+    await tx.courseSession.count();
+   },{timeout:250}).then(()=>null,e=>e);
+   expect(expired?.code).toBe("P2028");
+   expect(["TX_EXPIRED","TX_LOST"]).toContain(calendarIncident(expired.message));
+   expect(await probe.$queryRaw`SELECT id FROM "Store" WHERE id=${id}`).toEqual([]);
+  }finally{await probe.$disconnect();}
+ },15000);
 
  async function fixture(kind:Kind,capacity=2){
   const storeId=`${kind}-${randomUUID()}`,coachId=randomUUID(),fixed=randomUUID(),free=randomUUID(),waiting=randomUUID();
@@ -141,7 +171,8 @@ let created=false;
    expect(await db().coursePurchase.count({where:{storeId:f.storeId}})).toBe(0);
   });
   it(`${kind}: action creates one public class, reserves fixed seats, replays once and rejects changed intent`,async()=>{
-   const f=await fixture(kind,3),s=await f.create();await f.create();
+   const f=await fixture(kind,3),[s,replay]=await Promise.all([f.create(),f.create()]);
+   expect(replay.id).toBe(s.id);
    expect(await db().courseSession.count({where:{storeId:f.storeId}})).toBe(1);
    expect(await db().courseBooking.findMany({where:{sessionId:s.id}})).toMatchObject([{customerId:f.fixed,cardId:null,pointCost:0,bookingKind:"UNPAID"}]);
    expect(s.capacity).toBe(3);expect(s.bookingAudience).toBe("OPEN");
@@ -154,6 +185,11 @@ let created=false;
    expect(attempts.filter(result=>result.status==="fulfilled")).toHaveLength(1);
    expect(await db().courseBooking.count({where:{sessionId:s.id,status:{not:"CANCELLED"}}})).toBe(2);
    expect(await db().coursePointEntry.count({where:{storeId:f.storeId,kind:"RESERVE"}})).toBe(1);
+   const winner=await db().courseBooking.findFirstOrThrow({where:{sessionId:s.id,cardId:{not:null}}});
+   const cancel=()=>run(f.storeId,tx=>settleCourseBooking(tx,f.actor,winner.id,"CANCELLED",undefined,{suppressNotice:true}));
+   await Promise.all([cancel(),cancel(),cancel()]);
+   expect(await db().courseBooking.count({where:{sessionId:s.id,status:"CANCELLED"}})).toBe(1);
+   expect(await db().coursePointEntry.count({where:{storeId:f.storeId,kind:"RELEASE"}})).toBe(1);
   });
   it(`${kind}: fixed leave keeps class open; waitlist promotes once, then attendance and correction debit/restore once`,async()=>{
    const f=await fixture(kind,1),s=await f.create(),card=await f.card(f.waiting),requestKey=randomUUID();
@@ -235,6 +271,38 @@ let created=false;
   const joined=await f.reserve(s.id,f.fixed,assigned.id);await run(f.storeId,tx=>settleCourseBooking(tx,f.actor,joined.id,"ATTENDED"));
   expect(await db().coursePointCard.findUnique({where:{id:assigned.id}})).toMatchObject({remaining:18});
   expect(await db().coursePointCard.findUnique({where:{id:open.id}})).toMatchObject({remaining:20});
+ });
+ it("sports: rolls back only the failing batch, then resumes without resurrecting cancelled occurrences",async()=>{
+  const f=await fixture("sports",3);
+  f.input.sportsStaging={...f.input.sportsStaging!,perpetual:true,frequency:"WEEKLY"};
+  await f.create();
+  const sync=()=>ensureSportsMonth(f.actor,"2099-01-01","2099-01-31");
+  const list=()=>db().courseSession.findMany({where:{storeId:f.storeId},orderBy:{requestIndex:"asc"},include:{bookings:true}});
+  await db().$executeRawUnsafe('ALTER TABLE "CourseSession" ADD CONSTRAINT fail_fourth CHECK ("requestIndex" <> 4) NOT VALID');
+  try{
+   await expect(sync()).rejects.toThrow(/fail_fourth/);
+   const completed=await list();
+   expect(completed.map(row=>row.requestIndex)).toEqual([0,1,2]);
+   await db().courseSession.update({where:{id:completed[1].id},data:{cancelledAt:new Date()}});
+  }finally{
+   await db().$executeRawUnsafe('ALTER TABLE "CourseSession" DROP CONSTRAINT fail_fourth');
+  }
+  await sync();
+  const rows=await list();
+  expect(rows.map(row=>row.requestIndex)).toEqual([0,1,2,3,4]);
+  expect(rows[1].cancelledAt).not.toBeNull();
+  for(const row of rows)expect(row.bookings).toHaveLength(1);
+ });
+ it("sports: concurrent month sync and replay keep one roster per index across batches",async()=>{
+  const f=await fixture("sports",3);
+  f.input.sportsStaging={...f.input.sportsStaging!,perpetual:true,frequency:"WEEKLY"};
+  await f.create();
+  const sync=()=>ensureSportsMonth(f.actor,"2099-01-01","2099-01-31");
+  await Promise.all([sync(),sync()]);
+  await sync();
+  const rows=await db().courseSession.findMany({where:{storeId:f.storeId},orderBy:{requestIndex:"asc"},include:{bookings:true}});
+  expect(rows.map(r=>r.requestIndex)).toEqual([0,1,2,3,4]);
+  for(const row of rows)expect(row.bookings).toMatchObject([{customerId:f.fixed,bookingKind:"UNPAID"}]);
  });
  it("sports: permanent mixed series materializes the fixed roster but keeps public seats empty",async()=>{
   const f=await fixture("sports",3);f.input.sportsStaging={...f.input.sportsStaging!,perpetual:true,frequency:"WEEKLY"};

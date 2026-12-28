@@ -1,3 +1,4 @@
+import {calendarIncident} from "./calendar-incident";
 /**
  * 結構化錯誤日誌 — 寫入 ErrorLog 表
  *
@@ -33,6 +34,7 @@ interface LogErrorInput {
  */
 export function logError(input: LogErrorInput): void {
   const { category, message, userId, storeId, metadata } = input;
+  const incident = calendarIncident(message);
 
   // 同時保留 console.error 以便 Vercel 日誌可見
   console.error(`[ErrorLog][${category}]`, message, metadata ?? "");
@@ -45,7 +47,7 @@ export function logError(input: LogErrorInput): void {
         message: message.substring(0, 2000), // 限制長度
         userId: userId ?? null,
         storeId: storeId ?? null,
-        metadata: metadata ? (metadata as Record<string, string>) : undefined,
+        metadata: incident ? {...(metadata as Record<string, string>), incident} : metadata as Record<string, string> | undefined,
       },
     })
     .catch((dbErr) => {

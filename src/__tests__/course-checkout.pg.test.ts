@@ -67,6 +67,8 @@ const testDb = () => { if (!db) throw new Error("Explicit test database required
     await testDb().$executeRawUnsafe('CREATE TABLE "BusinessHours" ("storeId" text,"dayOfWeek" integer,"isOpen" boolean)');
     await testDb().$executeRawUnsafe('CREATE TABLE "SpecialBusinessDay" ("storeId" text,date date,type text)');
     await testDb().$executeRawUnsafe('CREATE UNIQUE INDEX "CourseFeePayment_active_session" ON "CourseFeePayment" ("storeId","sessionId") WHERE "voidedAt" IS NULL');
+    await testDb().$executeRawUnsafe('CREATE TABLE "StaffMonthlyAdjustment" (id text PRIMARY KEY,"storeId" text,"staffId" text,"technicianId" text,month text,date text,direction text,amount int,reason text,revision int,"deletedAt" timestamptz,"createdAt" timestamptz)');
+    await testDb().$executeRawUnsafe('CREATE TABLE "StaffAdjustmentMonth" ("storeId" text,month text,locked boolean DEFAULT false,revision int DEFAULT 1,PRIMARY KEY("storeId",month))');
     await testDb().$executeRawUnsafe('CREATE TABLE "CashDrawerSession" (id text PRIMARY KEY,"storeId" text,"businessDate" date,status text,"updatedAt" timestamp)');
   }, 30000);
   afterAll(async () => {
@@ -87,10 +89,16 @@ const testDb = () => { if (!db) throw new Error("Explicit test database required
   function checkout(f:Awaited<ReturnType<typeof fixture>>) {
     return testDb().$transaction(async tx=>{await lockCourseStore(tx,f.storeId);return assignCourseWithCheckout(tx,{storeId:f.storeId,userId:"test-manager"},f);},{timeout:15000});
   }
-  it.each(["ASSIGNED","OPEN"])("persists %s entitlement snapshots through a real paid checkout",async sportsMode=>{
+  it.each(["ASSIGNED","OPEN"])("enforces %s entitlement policy through a real paid checkout",async sportsMode=>{
     const f=await fixture();
     const rights={sportsMode,sportsSubjectId:sportsMode==="ASSIGNED"?"synthetic-subject":null,sportsCost:sportsMode==="ASSIGNED"?2:null};
     await testDb().coursePointPlan.update({where:{id:f.planId},data:rights});
+    if(sportsMode==="OPEN"){
+      await expect(checkout(f)).rejects.toThrow("請先設定方案適用科目");
+      expect(await testDb().coursePurchase.count({where:{storeId:f.storeId}})).toBe(0);
+      expect(await testDb().coursePointCard.count({where:{storeId:f.storeId}})).toBe(0);
+      return;
+    }
     const order=await checkout(f);
     expect(order).toMatchObject(rights);
     expect(await testDb().coursePointCard.findUnique({where:{id:order.cardId!}})).toMatchObject({...rights,remaining:10});

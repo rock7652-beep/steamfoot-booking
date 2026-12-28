@@ -92,13 +92,14 @@ export async function addSportsFixedLearners(tx:Tx,actor:CourseActor,session:{id
  }
 }
 /** Automatic calendar expansion also checks subscription state before writing. */
-export async function materializeSportsMonth(tx:Tx,actor:CourseActor,first:string,last:string){
+export async function materializeSportsMonth(tx:Tx,actor:CourseActor,first:string,last:string,target?:{requestKey:string;indexes:number[]}){
  if(!(await sportsNativePreview(actor.storeId)))return;
  const {assertStoreSubscriptionWritable}=await import("@/lib/subscription-guard");
  await assertStoreSubscriptionWritable(actor.storeId);
  const rules=await readSportsSeries(tx,actor.storeId);
  let skippedCapacity=false;
  for(const series of rules){
+  if(target && series.requestKey!==target.requestKey)continue;
   if(series.cancelledAt)continue;
   const learners=sportsLearners.parse(series.learnerSnapshot);
   const source=await tx.$queryRaw<Array<{payload:unknown}>>`SELECT r.payload FROM "SportsStagingSessionRule" r JOIN "CourseSession" s ON s.id=r."sessionId" AND s."storeId"=r."storeId" WHERE r."storeId"=${actor.storeId} AND s."requestKey"=${series.requestKey} ORDER BY s."requestIndex" LIMIT 1`;
@@ -121,6 +122,7 @@ export async function materializeSportsMonth(tx:Tx,actor:CourseActor,first:strin
    skippedCapacity=true;continue;
   }
   for(const {date,range,index,students} of pending){
+   if(target && !target.indexes.includes(index))continue;
    await assertSportsSeriesFree(tx,actor.storeId,[range],series,series.requestKey);
    const conflict=await tx.courseSession.findFirst({where:{storeId:actor.storeId,cancelledAt:null,releasedAt:null,startsAt:{lt:range.endsAt},endsAt:{gt:range.startsAt},OR:[{roomId:series.roomId},{coachId:series.coachId}]}});
    const rental=await tx.courseRental.findFirst({where:{storeId:actor.storeId,roomId:series.roomId,cancelledAt:null,occupiedStartsAt:{lt:range.endsAt},occupiedEndsAt:{gt:range.startsAt}}});
@@ -145,6 +147,13 @@ export async function bindSportsAttendanceCard(tx:Tx,actor:CourseActor,bookingId
 
 /** Batch only the existence check. Cancelled/moved rows still occupy their original index. */
 export async function sportsMonthHasMissingOccurrences(tx:Pick<Tx,"courseSession">,storeId:string,rules:FixedCourseSeries[],first:string,last:string){
+ return (await missingSportsBatches(tx,storeId,rules,first,last)).length>0;
+}
+
+// This is a work list, never authority to write. Re-read the current series,
+// exclusions, roster and unique occurrence keys under the store lock.
+async function missingSportsBatches(tx:Pick<Tx,"courseSession">,storeId:string,rules:FixedCourseSeries[],first:string,last:string){
+ const batches:Array<{requestKey:string;indexes:number[]}>=[];
  const expected=calendarSyncPhase("missing_plan",()=>rules.map(series=>{
   const indexes:number[]=[];
   for(let date=first;date<=last;date=addTaiwanDuration(date,1,"DAY"))if(fixedSeriesOccurrenceOnDate(series,date))indexes.push(Math.round((Date.parse(date+"T12:00:00Z")-Date.parse(toLocalDateStr(series.startsAt)+"T12:00:00Z"))/86400000)/(series.frequency==="BIWEEKLY"?14:7));
@@ -155,11 +164,21 @@ export async function sportsMonthHasMissingOccurrences(tx:Pick<Tx,"courseSession
   const batch=expected.slice(offset,offset+250);
   calendarCount("missing_batches",Math.floor(offset/250)+1);
   const rows=await calendarPhase("missing_batch",()=>tx.courseSession.findMany({where:{storeId,OR:batch.map(row=>({requestKey:row.requestKey,requestIndex:{in:row.indexes}}))},select:{requestKey:true,requestIndex:true}}));
-  const counts=new Map<string,Map<number,number>>();
-  for(const row of rows){const indexes=counts.get(row.requestKey)??new Map<number,number>();indexes.set(row.requestIndex,(indexes.get(row.requestIndex)??0)+1);counts.set(row.requestKey,indexes);}
-  if(batch.some(row=>row.indexes.reduce((n,index)=>n+(counts.get(row.requestKey)?.get(index)??0),0)!==row.indexes.length))return true;
+  const existing=new Map<string,Map<number,number>>();
+  for(const row of rows){
+   const indexes=existing.get(row.requestKey)??new Map<number,number>();
+   indexes.set(row.requestIndex,(indexes.get(row.requestIndex)??0)+1);
+   existing.set(row.requestKey,indexes);
+  }
+  for(const row of batch){
+   const missing=row.indexes.filter(index=>existing.get(row.requestKey)?.get(index)!==1);
+   // Limit lock hold time without extending the transaction timeout.
+   for(let i=0;i<missing.length;i+=2){
+    batches.push({requestKey:row.requestKey,indexes:missing.slice(i,i+2)});
+   }
+  }
  }
- return false;
+ return batches;
 }
 
 /** Existing/cancelled/moved occurrences count as generated; never resurrect an exception. */
@@ -175,9 +194,15 @@ export async function ensureSportsMonth(actor:CourseActor,first:string,last:stri
  if(releasedCandidates.length){const {courseTransaction}=await import("./course-access");const {syncCourseRelease}=await import("./course-booking");await calendarPhase("release_transaction",()=>courseTransaction(actor.storeId,async tx=>{for(const s of releasedCandidates)await syncCourseRelease(tx,actor.storeId,s.id);}));}
  const rules=await calendarPhase("series",()=>readSportsSeries(coursePrisma,actor.storeId));
  calendarCount("series",rules.length);
- const missing=await calendarPhase("missing_occurrences",()=>sportsMonthHasMissingOccurrences(coursePrisma,actor.storeId,rules,first,last));
- if(missing){
-  const {courseTransaction}=await import("./course-access");
-  return calendarPhase("materialize",()=>courseTransaction(actor.storeId,tx=>materializeSportsMonth(tx,actor,first,last)));
- }
+ const batches=await calendarPhase("missing_occurrences",()=>missingSportsBatches(coursePrisma,actor.storeId,rules,first,last));
+ if(!batches.length)return;
+ const {courseTransaction}=await import("./course-access");
+ return calendarPhase("materialize",async()=>{
+  let warning:string|undefined;
+  for(const batch of batches){
+   const result=await courseTransaction(actor.storeId,tx=>materializeSportsMonth(tx,actor,first,last,batch));
+   if(result)warning=result;
+  }
+  return warning;
+ });
 }
