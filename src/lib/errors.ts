@@ -30,6 +30,7 @@ const USER_MESSAGES: Record<string, string> = {
 };
 
 export interface ErrorContext {
+  operation?: "sports_sync";
   userId?: string | null;
   storeId?: string | null;
 }
@@ -95,7 +96,7 @@ export function handleActionError(e: unknown, ctx?: ErrorContext): ActionResult<
       message: msg,
       userId: ctx?.userId,
       storeId: ctx?.storeId,
-      metadata: e instanceof Error ? { stack: e.stack?.substring(0, 500) } : undefined,
+      metadata: e instanceof Error ? { ...(ctx?.operation?{operation:ctx.operation}:{}), stack: e.stack?.substring(0, 500) } : undefined,
     });
   }).catch(() => {
     // Silently fail if error-logger can't be imported (e.g. client-side)

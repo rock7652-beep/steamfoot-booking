@@ -92,7 +92,8 @@ export async function addSportsFixedLearners(tx:Tx,actor:CourseActor,session:{id
  }
 }
 /** Automatic calendar expansion also checks subscription state before writing. */
-export async function materializeSportsMonth(tx:Tx,actor:CourseActor,first:string,last:string,target?:{requestKey:string;indexes:number[]}){
+type ExpectedSession={id:string;customers:string[]};
+export async function materializeSportsMonth(tx:Tx,actor:CourseActor,first:string,last:string,target?:{requestKey:string;indexes:number[];created?:ExpectedSession[]}){
  if(!(await sportsNativePreview(actor.storeId)))return;
  const {assertStoreSubscriptionWritable}=await import("@/lib/subscription-guard");
  await assertStoreSubscriptionWritable(actor.storeId);
@@ -130,6 +131,7 @@ export async function materializeSportsMonth(tx:Tx,actor:CourseActor,first:strin
    const s=await tx.courseSession.create({data:{...range,storeId:actor.storeId,templateId:series.templateId,nameSnapshot:series.nameSnapshot,roomId:series.roomId,coachId:series.coachId,pointCost:series.pointCost,capacity:series.capacity,requestKey:series.requestKey,requestIndex:index,createdById:series.createdById}});
    const {attachSportsSessionRules}=await import("./sports-staging-schedule");
    await attachSportsSessionRules(tx,actor,series.requestKey,{...original,students},[s.id]);
+   target?.created?.push({id:s.id,customers:students.map(student=>student.customerId)});
   }
  }
  if(skippedCapacity)return "部分固定課名單超過人數上限，已略過異常系列；其他正常固定課繼續展課，既有課表仍可查看。";
@@ -182,7 +184,7 @@ async function missingSportsBatches(tx:Pick<Tx,"courseSession">,storeId:string,r
 }
 
 /** Existing/cancelled/moved occurrences count as generated; never resurrect an exception. */
-export async function ensureSportsMonth(actor:CourseActor,first:string,last:string){
+export async function ensureSportsMonth(actor:CourseActor,first:string,last:string,verify=false){
  if(!(await calendarPhase("sports_scope",()=>sportsNativePreview(actor.storeId))))return;
  const {isStoreSubscriptionWriteBlocked}=await import("@/lib/subscription-guard");
  if(await calendarPhase("subscription",()=>isStoreSubscriptionWriteBlocked(actor.storeId)))return;
@@ -199,9 +201,37 @@ export async function ensureSportsMonth(actor:CourseActor,first:string,last:stri
  const {courseTransaction}=await import("./course-access");
  return calendarPhase("materialize",async()=>{
   let warning:string|undefined;
+  const created:ExpectedSession[]=[];
   for(const batch of batches){
-   const result=await courseTransaction(actor.storeId,tx=>materializeSportsMonth(tx,actor,first,last,batch));
+   const result=await courseTransaction(actor.storeId,tx=>materializeSportsMonth(tx,actor,first,last,verify?{...batch,created}:batch));
    if(result)warning=result;
+  }
+  if(!warning&&created.length){
+   // Only a committed materialization can provide recovery evidence.
+   try{
+    const {after}=await import("next/server");
+    after(async()=>{
+     try{
+      const {prisma}=await import("@/lib/db");
+      const storeId=actor.storeId;
+      if(!await prisma.store.findFirst({where:{id:storeId,slug:"silverlily"},select:{id:true}}))return;
+      let ok=!await sportsMonthHasMissingOccurrences(coursePrisma,storeId,rules,first,last);
+      for(let i=0;ok&&i<created.length;i+=100){
+       const batch=created.slice(i,i+100);
+       const saved=await coursePrisma.courseSession.findMany({
+        where:{storeId,id:{in:batch.map(s=>s.id)},cancelledAt:null},
+        select:{id:true,bookings:{where:{storeId,status:"RESERVED"},select:{customerId:true}}},
+       });
+       ok=batch.every(s=>{
+        const roster=saved.find(r=>r.id===s.id)?.bookings;
+        return roster?.length===s.customers.length&&s.customers.every(id=>roster.some(b=>b.customerId===id));
+       });
+      }
+      await prisma.$executeRaw`INSERT INTO "OpsIncidentSignal"(scope,source,code,ref,"at",ok)
+       VALUES (${storeId},'OPS-1800','CALENDAR',${created[0].id},timezone('UTC',now()),${ok}) ON CONFLICT DO NOTHING`;
+     }catch{console.warn("Calendar verification unavailable");}
+    });
+   }catch{console.warn("Calendar verification could not start");}
   }
   return warning;
  });

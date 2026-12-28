@@ -1,7 +1,10 @@
+import { isHqStoreView } from "@/lib/hq-store-view";
+import { readOps } from "@/server/services/ops-incident";
+import { OpsPanel } from "./ops-panel";
 import { prisma } from "@/lib/db";
 import { requireStaffSession } from "@/lib/session";
 import { getActiveStoreForRead } from "@/lib/store";
-import { getHealthScore, getErrorStats24h, getRecentErrors, type ErrorCategory } from "@/lib/error-logger";
+import { getHealthScore } from "@/lib/error-logger";
 import { getLineAccessTokenForStore } from "@/lib/line-config";
 import { notFound } from "next/navigation";
 
@@ -214,73 +217,6 @@ function OverviewCard({
   );
 }
 
-function RecentErrorsList({
-  errors,
-}: {
-  errors: {
-    id: string;
-    category: string;
-    message: string;
-    createdAt: Date;
-  }[];
-}) {
-  if (errors.length === 0) {
-    return (
-      <div className="rounded-lg border border-earth-200 bg-white px-4 py-6 text-center">
-        <p className="text-sm text-earth-400">過去 24 小時無系統警示</p>
-      </div>
-    );
-  }
-
-  const FRIENDLY_CATEGORY: Record<string, string> = {
-    DB_CONNECTION: "資料庫連線",
-    STORE_MISSING: "店舖資訊",
-    ENV_MISSING: "系統設定",
-    EXTERNAL_API: "外部服務",
-    PERMISSION: "權限",
-    AUTH: "登入驗證",
-    FK_VIOLATION: "資料關聯",
-    MISSING_FIELD: "資料欄位",
-    UNIQUE_VIOLATION: "資料重複",
-    UNKNOWN: "其他",
-  };
-
-  return (
-    <div className="space-y-1.5">
-      {errors.slice(0, 10).map((err) => (
-        <div key={err.id} className="rounded-lg border border-earth-100 bg-white px-4 py-2.5">
-          <div className="flex items-center justify-between">
-            <span className="rounded bg-earth-100 px-1.5 py-0.5 text-[10px] font-medium text-earth-600">
-              {FRIENDLY_CATEGORY[err.category] ?? err.category}
-            </span>
-            <span className="text-[10px] text-earth-400">
-              {err.createdAt.toLocaleString("zh-TW", { timeZone: "Asia/Taipei", hour: "2-digit", minute: "2-digit" })}
-            </span>
-          </div>
-          <p className="mt-1 text-xs text-earth-600 line-clamp-1">{friendlyMessage(err.message)}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
-/** 將技術訊息轉為白話 */
-function friendlyMessage(msg: string): string {
-  if (msg.includes("connect") || msg.includes("ECONNREFUSED")) return "資料庫連線暫時中斷";
-  if (msg.includes("storeId") || msg.includes("STORE_MISSING")) return "店舖資訊不完整";
-  if (msg.includes("Null constraint")) return "部分資料欄位缺失";
-  if (msg.includes("Foreign key")) return "相關資料不存在";
-  if (msg.includes("Unique constraint")) return "資料重複衝突";
-  if (msg.includes("UNAUTHORIZED") || msg.includes("登入")) return "登入驗證異常";
-  if (msg.includes("FORBIDDEN") || msg.includes("權限")) return "權限不足操作";
-  if (msg.includes("timeout") || msg.includes("Timeout")) return "外部服務回應逾時";
-  return msg.length > 60 ? msg.slice(0, 57) + "..." : msg;
-}
-
-// ============================================================
-// Page
-// ============================================================
-
 export default async function SystemStatusPage() {
   const user = await requireStaffSession().catch(() => null);
   if (!user || (user.role !== "ADMIN" && user.role !== "OWNER" && user.role !== "MANAGER" && user.role !== "STAFF" && user.role !== "PARTNER")) notFound();
@@ -289,13 +225,13 @@ export default async function SystemStatusPage() {
   // ADMIN 指定店 + OWNER/PARTNER 一律以自己分店為準，不可洩漏他店資料。
   const scopedStoreId = await getActiveStoreForRead(user);
 
-  const [{ results: coreResults, dbLatency }, advancedResults, healthScore, errorStats, recentErrors] =
+  const storeView = await isHqStoreView(user);
+  const [{ results: coreResults, dbLatency }, advancedResults, healthScore, ops] =
     await Promise.all([
       checkCoreOperations(scopedStoreId),
       checkAdvancedModules(),
       getHealthScore(),
-      getErrorStats24h(),
-      getRecentErrors(10),
+      readOps(user.role,scopedStoreId,storeView),
     ]);
 
   // 核心營運中，只計算 ok 和 error（inactive 不算扣分）
@@ -320,6 +256,8 @@ export default async function SystemStatusPage() {
         totalErrors24h={healthScore.totalErrors24h}
       />
 
+      {ops && <OpsPanel {...ops} />}
+
       {/* 核心營運 */}
       <section className="space-y-2">
         <h2 className="text-sm font-semibold text-earth-800">核心營運</h2>
@@ -340,13 +278,6 @@ export default async function SystemStatusPage() {
             <StatusRow key={i} result={r} />
           ))}
         </div>
-      </section>
-
-      {/* 總部監控 */}
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-earth-800">系統監控紀錄</h2>
-        <p className="text-xs text-earth-400">最近 24 小時的系統異常記錄</p>
-        <RecentErrorsList errors={recentErrors} />
       </section>
 
       <p className="text-[10px] text-earth-300 text-center">
