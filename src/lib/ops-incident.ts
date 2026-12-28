@@ -9,9 +9,9 @@ export const firstCase = {
   deployment:"正式部署已核對。仍需確認同店實際展課成功、課次及名單完整，並核對同類錯誤是否復發。",
 } as const;
 
-export type OpsRow={cycle?:number;closed?:Date|null;verified?:Date|null;closures?:Date[]|null;source:string;code:string;scope:string;store:string|null;industry:string|null;recent?:Date[];count:number;first:Date;last:Date};
+export type OpsRow={hypothesis?:string|null;cycle?:number;closed?:Date|null;verified?:Date|null;closures?:Date[]|null;source:string;code:string;scope:string;store:string|null;industry:string|null;recent?:Date[];count:number;first:Date;last:Date};
 export const labels:Record<string,string>={
-  RUN:"排程執行",CALENDAR:firstCase.title,POOL_WAIT:"等待連線逾時",TX_EXPIRED:"交易過期",TX_LOST:"交易失效",READINESS_CHECK:"固定課就緒檢查",
+  AUDIT:"紀錄補寫",RUN:"排程執行",CALENDAR:firstCase.title,POOL_WAIT:"等待連線逾時",TX_EXPIRED:"交易過期",TX_LOST:"交易失效",READINESS_CHECK:"固定課就緒檢查",
   STORE_MISSING:"店舖資訊",ENV_MISSING:"系統設定",EXTERNAL_API:"外部服務",FK_VIOLATION:"資料關聯",MISSING_FIELD:"資料欄位",UNIQUE_VIOLATION:"重複資料",
   DB_CONNECTION:"資料庫連線",AUTH:"登入驗證",PERMISSION:"權限檢查",UNKNOWN:"待分類",
   LINE_QUOTA:"LINE 每月額度已用完",FAILED:"執行失敗",ERROR:"服務錯誤",PARTIAL:"部分失敗",
@@ -35,5 +35,37 @@ export function incidentStatus(row:OpsRow){
  if(row.closed)return "已結案";
  if(row.verified)return "觀察中";
  if((row.cycle??1)>1)return "復發重開";
- return row.source===firstCase.id?firstCase.status:"處理中";
+ if(row.code==="AUDIT")return "修復中";
+ if(row.code==="LINE_QUOTA")return "待店長處理";
+ return row.source===firstCase.id?firstCase.status:"待查核";
+}
+
+const reasons:Record<string,string>={
+ POOL_WAIT:"連線池未在期限內提供可用連線。請核對長交易和同時請求量。",
+ TX_EXPIRED:"交易超過有效時間，須先查明是否已寫入。",
+ TX_LOST:"交易識別已失效，需核對連線與交易生命週期。",
+ READINESS_CHECK:"固定課就緒檢查未通過，尚無證據區分版本與權限問題。",
+ RATE:"服務端限制請求頻率，需核對額度與呼叫頻率。",
+ NETWORK:"連線中斷或名稱解析失敗，需核對服務可用性。",
+ PERMISSION:"權限檢查失敗。請核對角色與資料存取範圍。",
+ UNIQUE_VIOLATION:"寫入內容與既有唯一值衝突，請先核對原紀錄。",
+ FK_VIOLATION:"關聯資料不存在或仍被引用。",
+ ENV_MISSING:"執行環境缺少必要設定。",
+ CALENDAR:"固定課展開曾出現連線等待與交易逾時。需再次確認課次與名單。",
+ LINE_QUOTA:"LINE 官方帳號已達當月訊息上限。",
+ AUDIT:"操作稽核曾寫入失敗，原操作無須重做。底層失敗原因尚待確認。",
+ RUN:"排程失敗、部分完成或逾時。須核對各子任務結果。",
+};
+export function explainOps(r:OpsRow){
+ const inferred=!reasons[r.code]&&r.hypothesis&&reasons[r.hypothesis];
+ const reason=reasons[r.code]||(inferred?"可能原因 · "+inferred:"目前證據不足，保留原案等待查核。");
+ const action=r.code==="AUDIT"?"系統按原識別碼補寫稽核，逐筆核對門市、操作人、動作與對象。":
+ r.code==="CALENDAR"?"同步修正已部署。系統只在實際展課後核對課次與名單，不重送交易。":
+ r.code==="LINE_QUOTA"?classify(r).advice:r.closed?"已從來源確認恢復，未重送操作。":classify(r).advice;
+ return {reason,action};
+}
+export function groupOps(r:OpsRow){
+ if(r.closed)return "已結案";
+ if(r.verified)return "觀察中";
+ return r.code==="AUDIT"?"修復中":"待處理";
 }

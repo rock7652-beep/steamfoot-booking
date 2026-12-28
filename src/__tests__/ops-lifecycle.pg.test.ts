@@ -5,6 +5,8 @@ import {readFileSync} from "node:fs";
 import {createRequire} from "node:module";
 import {PrismaClient} from "@prisma/client";
 import {resolveBookingConcurrencyTestDatabaseUrl} from "./helpers/booking-concurrency-test-db";
+import {deliverOperationAudits} from "@/server/services/operation-audit-outbox";
+vi.mock("@/lib/audit-db-context",()=>({withoutAuditActor:(fn:()=>unknown)=>fn()}));
 import {collectOps,readOps} from "@/server/services/ops-incident";
 vi.mock("server-only",()=>({}));
 vi.mock("@/lib/db",()=>({get prisma(){return db;}}));
@@ -24,7 +26,8 @@ describe.skipIf(!url)("permanent incident journal",()=>{
    const ddl=execFileSync("node_modules/.bin/prisma",["migrate","diff","--from-empty","--to-schema-datamodel","prisma/schema.prisma","--script"],{encoding:"utf8",maxBuffer:8000000});
    await client.query(ddl.split(";").filter(s=>/CREATE (TABLE|TYPE)/.test(s)&&!s.includes("OpsIncidentSignal")).join(";"));
    await client.query(readFileSync("prisma/migrations/20261228170000_ops_incident_journal/migration.sql","utf8"));
-   await client.query(`ALTER TABLE "Store" RENAME TO original_store;
+   await client.query(`
+    ALTER TABLE "Store" RENAME TO original_store;
     CREATE TABLE "Store"(id text,slug text,name text,"industryModule" text);
     INSERT INTO "Store" VALUES ('a','silverlily','A','COURSE');
     INSERT INTO "CronRunLog"(id,"jobName","startedAt",status) VALUES ('1','test',now()-interval '48h','FAILED')`);
@@ -57,6 +60,27 @@ describe.skipIf(!url)("permanent incident journal",()=>{
    await collectOps();
    expect((await read()).find(r=>r.source==="OPS-1800")?.count).toBe(32);
    expect((await read()).filter(r=>r.code==="TX_LOST").map(r=>r.scope).sort()).toEqual(["","b"]);
+   await client.query(`INSERT INTO "ErrorLog"(id,category,message,"storeId")
+    VALUES ('rate','UNKNOWN','429 Too many requests rate limit exceeded private-secret','c');
+    INSERT INTO "OperationAuditOutbox"(id,payload,attempts,"nextAttemptAt") VALUES
+    ('task','{"storeId":"a","actorUserId":"demo","action":"UPDATE","targetId":"target","targetType":"Booking","module":"STEAMFOOT"}',1,'2020-01-01')`);
+   await collectOps();
+   const status=async()=> (await read()).find(r=>r.code==="AUDIT");
+   expect(await status()).toMatchObject({scope:"a",verified:null});
+   expect((await read()).find(r=>r.scope==="c")?.hypothesis).toBe("RATE");
+   expect(JSON.stringify(await read())).not.toContain("private-secret");
+   expect(await deliverOperationAudits()).toMatchObject({delivered:1});
+   expect(await deliverOperationAudits()).toMatchObject({delivered:0});
+   await client.query(`UPDATE "AuditLog" SET "storeId"='b'`);
+   await collectOps();
+   expect((await status())?.verified).toBeNull();
+   await client.query(`UPDATE "OperationAuditOutbox" SET "deliveredAt"=null`);
+   expect(await deliverOperationAudits()).toEqual({delivered:0,pending:1});
+   await client.query(`UPDATE "AuditLog" SET "storeId"='a'; UPDATE "OperationAuditOutbox" SET "nextAttemptAt"='2020-01-01'`);
+   expect(await deliverOperationAudits()).toEqual({delivered:1,pending:0});
+   expect((await client.query('SELECT count(*)::int n FROM "AuditLog"')).rows[0].n).toBe(1);
+   await collectOps();
+   expect(await status()).toMatchObject({verified:expect.any(Date),closed:null,count:1});
   }finally{
    await db.$disconnect();
    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

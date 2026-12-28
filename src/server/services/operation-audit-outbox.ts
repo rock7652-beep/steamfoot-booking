@@ -68,7 +68,16 @@ export async function deliverOperationAudits(limit = 50) {
           where: { storeId: data.storeId, featureKey: "business.music", status: "ENABLED" },
           select: { storeId: true },
         }) ? "MUSIC" : "FITNESS";
-        await tx.auditLog.createMany({ data: [{ ...data, module: auditModule, id: `audit-outbox:${row.id}`, createdAt: row.createdAt }], skipDuplicates: true });
+        const appended = await tx.auditLog.createMany({ data: [{ ...data, module: auditModule, id: `audit-outbox:${row.id}`, createdAt: row.createdAt }], skipDuplicates: true });
+        // A lost acknowledgement may be repaired only for the same intent.
+        if (appended?.count === 0) {
+          const existing = await tx.auditLog.findFirst({
+            where: { id: `audit-outbox:${row.id}`, storeId: data.storeId, actorUserId: data.actorUserId,
+              action: data.action, targetType: data.targetType, targetId: data.targetId },
+            select: { id: true },
+          });
+          if (!existing) throw new Error("Audit identity mismatch");
+        }
         await tx.operationAuditOutbox.update({ where: { id: row.id }, data: { deliveredAt: new Date() } });
       }));
       delivered++;

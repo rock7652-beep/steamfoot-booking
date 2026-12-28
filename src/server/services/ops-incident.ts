@@ -1,26 +1,32 @@
 import "server-only";
+import {inferCause} from "./ops-diagnosis";
 import {prisma} from "@/lib/db";
 import {firstCase,opsVisible,type OpsRow} from "@/lib/ops-incident";
 
-// Only aggregated, allowlisted fields leave PostgreSQL. Keep an unknown scope
+// Only the local classifier sees a limited sample. Never return raw text. Keep an unknown scope
 // separate from every known store. Reports are observations, not write commands.
 export async function readOps(role:string,scope:string|null,storeView:boolean){
  if(!opsVisible(role,scope,storeView))return null;
  try{
-  const rows=await prisma.$queryRaw<OpsRow[]>`
+  const rows=await prisma.$queryRaw<(OpsRow & {sample?:string|null})[]>`
   WITH grouped AS (
    SELECT h.*,row_number() OVER(PARTITION BY scope,source,code ORDER BY cycle DESC) AS position,
    array_agg(closed) FILTER(WHERE closed IS NOT NULL) OVER(PARTITION BY scope,source,code ORDER BY cycle DESC ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS closures
    FROM "OpsIncidentHistory" h
   )
-  SELECT g.source,g.code,g.scope,g.cycle,g.closed,g.verified,g.closures,s.name AS store,
+  SELECT g.source,g.code,g.scope,g.cycle,g.closed,g.verified,g.closures,
+    CASE WHEN g.source='系統' THEN (
+      SELECT left(e.message,1200) FROM "OpsIncidentSignal" j JOIN "ErrorLog" e ON e.id=j.ref
+      WHERE j.source=g.source AND j.code=g.code AND j.scope=g.scope AND NOT j.ok AND j."at"=g.last
+       AND coalesce(e."storeId",'')=g.scope ORDER BY j.ref DESC LIMIT 1
+    ) END AS sample,s.name AS store,
     CASE s."industryModule"::text WHEN 'STEAMFOOT' THEN '蒸足' WHEN 'BEAUTY' THEN '美業' WHEN 'SPA' THEN 'SPA'
     WHEN 'COURSE' THEN coalesce((SELECT string_agg(CASE e."featureKey" WHEN 'business.music' THEN '音樂' ELSE '運動舞蹈' END,'／' ORDER BY e."featureKey")
        FROM "StoreFeatureEntitlement" e WHERE e."storeId"=s.id AND e.status='ENABLED'
        AND e."featureKey" IN ('business.music','business.fitness')
        AND (e."startsAt" IS NULL OR e."startsAt"<=now()) AND (e."expiresAt" IS NULL OR e."expiresAt">now())), '課程') END AS industry,g.count,g.first,g.last,g.recent
   FROM grouped g LEFT JOIN "Store" s ON g.scope=s.id WHERE g.position=1 ORDER BY g.closed NULLS FIRST,g.last DESC`;
-  return {rows,available:true};
+  return {rows:rows.map(({sample,...row})=>sample?{...row,hypothesis:inferCause(sample)}:row),available:true};
  }catch{return {rows:[],available:false};}
 }
 
@@ -30,7 +36,25 @@ export async function collectOps(){
  const since=new Date(Date.now()-7*86400000);
  const stale=new Date(Date.now()-1800000);
  return prisma.$executeRaw`
- WITH events(source,code,tenant,at_time,ref,ok) AS (
+ WITH audit_failures AS (
+   SELECT id, payload->>'storeId' tenant,"createdAt" FROM "OperationAuditOutbox"
+   WHERE attempts>0 AND ("deliveredAt" IS NULL OR "deliveredAt">=${since}) AND payload->>'storeId' IS NOT NULL
+ ), audit_targets AS (
+   SELECT tenant,id FROM audit_failures
+   UNION SELECT h.scope,j.ref FROM "OpsIncidentHistory" h JOIN "OpsIncidentSignal" j
+    ON j.scope=h.scope AND j.source=h.source AND j.code=h.code AND NOT j.ok AND j."at">=h.first
+    WHERE h.source='操作稽核' AND h.code='AUDIT' AND h.closed IS NULL
+ ), events(source,code,tenant,at_time,ref,ok) AS (
+   SELECT '操作稽核','AUDIT',tenant,timezone('UTC',now()),id,false FROM audit_failures
+   UNION ALL
+   SELECT '操作稽核','AUDIT',t.tenant,timezone('UTC',now()),
+     'check-'||floor(extract(epoch from now())/3600)::text,true
+   FROM audit_targets t LEFT JOIN "OperationAuditOutbox" o ON o.id=t.id
+   LEFT JOIN "AuditLog" a ON a.id='audit-outbox:'||t.id AND a."storeId"=t.tenant
+     AND a.action=o.payload->>'action' AND a."targetId"=o.payload->>'targetId'
+     AND a."targetType"=o.payload->>'targetType' AND a."actorUserId"=o.payload->>'actorUserId'
+   GROUP BY t.tenant HAVING bool_and(o."deliveredAt" IS NOT NULL AND a.id IS NOT NULL)
+   UNION ALL
    SELECT '系統',CASE WHEN metadata->>'incident' IN ('POOL_WAIT','TX_EXPIRED','TX_LOST','READINESS_CHECK')
      THEN metadata->>'incident' ELSE category END,coalesce("storeId",''),"createdAt",id,false
    FROM "ErrorLog" WHERE "createdAt">=${since}
