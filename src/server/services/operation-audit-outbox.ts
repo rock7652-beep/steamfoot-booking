@@ -51,13 +51,22 @@ export async function persistFollowupAudit(input: OperationAuditInput) {
   return prisma.$transaction(tx => enqueueOperationAudit(input, tx));
 }
 
+/** Fast retries before HQ is asked to look; then once a day; then stop. Undelivered evidence is never deleted. */
+export const AUDIT_FAST_ATTEMPTS = 12;
+export const AUDIT_MAX_ATTEMPTS = 40;
+/** Consecutive failures that mean the database, not a record, is the problem: leave the rest for the next run. */
+const AUDIT_BREAKER = 5;
+
 export async function deliverOperationAudits(limit = 50) {
+  // Emergency stop for automatic repair. New evidence keeps queueing and is delivered once this is removed.
+  if (process.env.OPS_AUTO_REPAIR === "off") return { delivered: 0, pending: 0, stopped: true };
   const rows = await prisma.operationAuditOutbox.findMany({
-    where: { deliveredAt: null, nextAttemptAt: { lte: new Date() } },
+    where: { deliveredAt: null, nextAttemptAt: { lte: new Date() }, attempts: { lt: AUDIT_MAX_ATTEMPTS } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }], take: Math.min(Math.max(limit, 1), 100),
   });
-  let delivered = 0;
+  let delivered = 0, consecutive = 0;
   for (const row of rows) {
+    if (consecutive >= AUDIT_BREAKER) break;
     try {
       const data = row.payload as unknown as Evidence;
       // Append and acknowledgement are atomic. Stable IDs also make concurrent
@@ -81,10 +90,11 @@ export async function deliverOperationAudits(limit = 50) {
         await tx.operationAuditOutbox.update({ where: { id: row.id }, data: { deliveredAt: new Date() } });
       }));
       delivered++;
+      consecutive = 0;
     } catch {
-      // Keep evidence indefinitely until delivered. Bound retry rate, not the
-      // number of attempts. Do not log payloads or database error text.
-      const delay = Math.min(3600000, 30000 * 2 ** Math.min(row.attempts, 7));
+      consecutive++;
+      // Do not log payloads or database error text.
+      const delay = row.attempts + 1 >= AUDIT_FAST_ATTEMPTS ? 86400000 : Math.min(3600000, 30000 * 2 ** Math.min(row.attempts, 7));
       await prisma.operationAuditOutbox.updateMany({ where: { id: row.id, deliveredAt: null },
         data: { attempts: { increment: 1 }, nextAttemptAt: new Date(Date.now() + delay) } });
     }

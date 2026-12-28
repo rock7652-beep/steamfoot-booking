@@ -79,7 +79,6 @@ const authenticatedProxy = auth((req: NextRequest & { auth: { user?: SessionUser
     const destination=legacyOperationsDestination(pathname,req.nextUrl.searchParams);
     if(destination)return NextResponse.redirect(new URL(destination,req.url));
   }
-  if (pathname === "/ops-3a-preview" && req.method === "GET" && process.env.VERCEL_ENV === "preview" && process.env.VERCEL_GIT_COMMIT_REF === "feat/ops-3a") return NextResponse.next();
   // Public, demonstration-only onboarding guides on isolated previews.
   // Keep the exception confined to these static files, never store/admin routes.
   if (pathname === "/line-onboarding-preview" || pathname.startsWith("/line-onboarding-preview/")) {
@@ -699,7 +698,7 @@ function dispatchProxy(...args: Parameters<typeof authenticatedProxy>) {
   // Public capability services resolve their store without a session fallback.
   const agreementResponse = courseAgreementPublicBoundary(req, ((process.env.COURSE_AGREEMENTS_ENABLED === '1' && process.env.COURSE_AGREEMENTS_PUBLIC_ENABLED === '1') || (process.env.BEAUTY_MODULE_ENABLED === '1' && process.env.BEAUTY_AGREEMENTS_ENABLED === '1' && process.env.BEAUTY_AGREEMENTS_PUBLIC_ENABLED === '1')), isGuideUiPreview());
   if (agreementResponse) return agreementResponse;
-  if ((req.nextUrl.pathname.startsWith("/api/cron/") || req.nextUrl.pathname === "/api/health/reminders-cron") && !digitalManagerCronPreviewPathAllowed(req.nextUrl.pathname)) return NextResponse.json({error:"Unauthorized"},{status:401});
+  if ((req.nextUrl.pathname.startsWith("/api/cron/") || ["/api/health/reminders-cron","/api/health/ops"].includes(req.nextUrl.pathname)) && !digitalManagerCronPreviewPathAllowed(req.nextUrl.pathname)) return NextResponse.json({error:"Unauthorized"},{status:401});
   if (req.nextUrl.pathname === "/beauty-public-preview" || req.nextUrl.pathname.startsWith("/beauty-public-preview/")) {
     const headers = { "X-Robots-Tag": "noindex, nofollow", "Cache-Control": "no-store" };
     if (req.nextUrl.pathname !== "/beauty-public-preview" || process.env.VERCEL_ENV !== "preview" ||

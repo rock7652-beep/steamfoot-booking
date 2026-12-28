@@ -35,6 +35,8 @@ interface LogErrorInput {
 export function logError(input: LogErrorInput): void {
   const { category, message, userId, storeId, metadata } = input;
   const incident = calendarIncident(message);
+  // The commit tells the ops center which release an error belongs to.
+  const release = process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 9);
 
   // 同時保留 console.error 以便 Vercel 日誌可見
   console.error(`[ErrorLog][${category}]`, message, metadata ?? "");
@@ -47,7 +49,7 @@ export function logError(input: LogErrorInput): void {
         message: message.substring(0, 2000), // 限制長度
         userId: userId ?? null,
         storeId: storeId ?? null,
-        metadata: incident ? {...(metadata as Record<string, string>), incident} : metadata as Record<string, string> | undefined,
+        metadata: incident || release ? {...(metadata as Record<string, string>), ...(incident ? {incident} : {}), ...(release ? {release} : {})} : metadata as Record<string, string> | undefined,
       },
     })
     .catch((dbErr) => {
