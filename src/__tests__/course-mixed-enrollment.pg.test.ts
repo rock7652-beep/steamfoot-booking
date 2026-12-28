@@ -28,7 +28,7 @@ vi.mock("@/server/services/music-native-workflow",()=>({musicNativeWorkflowEnabl
 vi.mock("@/server/services/course-coach-notification-kick",()=>({kickCoachNotifications:vi.fn()}));
 vi.mock("@/lib/feature-gate",()=>({getStoreLimitsByStoreId:async()=>({maxMonthlyBookings:null,maxCustomers:null}),hasStoreFeature:async()=>true}));
 vi.mock("@/lib/shop-config",()=>({resolveCustomerBookingWindow:()=>({opensAt:null,closesAt:new Date("2100-01-01")})}));
-vi.mock("@/lib/subscription-guard",()=>({assertStoreSubscriptionWritable:vi.fn()}));
+vi.mock("@/lib/subscription-guard",()=>({assertStoreSubscriptionWritable:vi.fn(),isStoreSubscriptionWriteBlocked:async()=>false}));
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
 vi.mock("next/server",()=>({after:vi.fn()}));
 vi.mock("@/lib/sports-series-storage",()=>({sportsSeriesTable:()=>Prisma.raw(`"${schema}"."SportsScheduleSeries"`),assertSportsPermanentCreationAllowed:vi.fn()}));
@@ -37,7 +37,7 @@ import {createCourseSchedule} from "@/server/actions/course";
 import {lockCourseStore} from "@/server/services/course-store-lock";
 import {reserveCourseInTransaction,settleCourseBooking,correctCourseAttendance} from "@/server/services/course-booking";
 import {joinCourseWaitlist,promoteCourseWaitlistForSession} from "@/server/services/course-waitlist";
-import {materializeSportsMonth} from "@/server/services/sports-permanent-series";
+import {ensureSportsMonth,materializeSportsMonth} from "@/server/services/sports-permanent-series";
 import {materializeCourseScheduleSeries} from "@/server/services/course-schedule-series";
 import {sportsTeachingTemplateId} from "@/server/services/sports-teaching-rule";
 import {readSportsRosterBalances} from "@/server/services/sports-roster-balance";
@@ -235,6 +235,38 @@ let created=false;
   const joined=await f.reserve(s.id,f.fixed,assigned.id);await run(f.storeId,tx=>settleCourseBooking(tx,f.actor,joined.id,"ATTENDED"));
   expect(await db().coursePointCard.findUnique({where:{id:assigned.id}})).toMatchObject({remaining:18});
   expect(await db().coursePointCard.findUnique({where:{id:open.id}})).toMatchObject({remaining:20});
+ });
+ it("sports: rolls back only the failing batch, then resumes without resurrecting cancelled occurrences",async()=>{
+  const f=await fixture("sports",3);
+  f.input.sportsStaging={...f.input.sportsStaging!,perpetual:true,frequency:"WEEKLY"};
+  await f.create();
+  const sync=()=>ensureSportsMonth(f.actor,"2099-01-01","2099-01-31");
+  const list=()=>db().courseSession.findMany({where:{storeId:f.storeId},orderBy:{requestIndex:"asc"},include:{bookings:true}});
+  await db().$executeRawUnsafe('ALTER TABLE "CourseSession" ADD CONSTRAINT fail_fourth CHECK ("requestIndex" <> 4) NOT VALID');
+  try{
+   await expect(sync()).rejects.toThrow(/fail_fourth/);
+   const completed=await list();
+   expect(completed.map(row=>row.requestIndex)).toEqual([0,1,2]);
+   await db().courseSession.update({where:{id:completed[1].id},data:{cancelledAt:new Date()}});
+  }finally{
+   await db().$executeRawUnsafe('ALTER TABLE "CourseSession" DROP CONSTRAINT fail_fourth');
+  }
+  await sync();
+  const rows=await list();
+  expect(rows.map(row=>row.requestIndex)).toEqual([0,1,2,3,4]);
+  expect(rows[1].cancelledAt).not.toBeNull();
+  for(const row of rows)expect(row.bookings).toHaveLength(1);
+ });
+ it("sports: concurrent month sync and replay keep one roster per index across batches",async()=>{
+  const f=await fixture("sports",3);
+  f.input.sportsStaging={...f.input.sportsStaging!,perpetual:true,frequency:"WEEKLY"};
+  await f.create();
+  const sync=()=>ensureSportsMonth(f.actor,"2099-01-01","2099-01-31");
+  await Promise.all([sync(),sync()]);
+  await sync();
+  const rows=await db().courseSession.findMany({where:{storeId:f.storeId},orderBy:{requestIndex:"asc"},include:{bookings:true}});
+  expect(rows.map(r=>r.requestIndex)).toEqual([0,1,2,3,4]);
+  for(const row of rows)expect(row.bookings).toMatchObject([{customerId:f.fixed,bookingKind:"UNPAID"}]);
  });
  it("sports: permanent mixed series materializes the fixed roster but keeps public seats empty",async()=>{
   const f=await fixture("sports",3);f.input.sportsStaging={...f.input.sportsStaging!,perpetual:true,frequency:"WEEKLY"};
