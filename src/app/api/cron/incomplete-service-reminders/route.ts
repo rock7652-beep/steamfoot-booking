@@ -2,11 +2,12 @@ import {digitalManagerCronPreviewScope} from "../../../../../scripts/digital-man
 import { NextRequest, NextResponse } from "next/server";
 import {reconcileStoreReceivableNotices} from '@/server/services/store-receivable-notices';
 import { runIncompleteServiceReminders } from "@/server/services/incomplete-service-reminders";
+import { withOpsHeartbeat } from "@/server/services/ops-heartbeat";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-export async function GET(request: NextRequest) {
+async function run(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
     console.error("[IncompleteServiceReminderCron] CRON_SECRET not configured");
@@ -35,3 +36,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withOpsHeartbeat("incomplete-service-reminders", 15, run);

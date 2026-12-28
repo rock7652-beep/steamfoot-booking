@@ -4143,6 +4143,8 @@ model OpsIncidentSignal {
   ref    String
   at     DateTime @db.Timestamp(3)
   ok     Boolean
+  /// What a success proves: task (this work item), path (same operation), review (HQ). Null closes nothing.
+  via    String?
   @@id([scope, source, code, ref, ok])
   @@index([scope, source, code, at], map: "OpsIncidentSignal_timeline")
 }

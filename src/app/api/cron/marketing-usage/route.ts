@@ -1,9 +1,10 @@
 import { revalidatePath, revalidateTag } from "next/cache";
 import { calculateMarketingUsage, getMarketingUsage, MARKETING_USAGE_TAG } from "@/lib/marketing-usage-server";
+import { withOpsHeartbeat } from "@/server/services/ops-heartbeat";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: Request) {
+async function run(request: Request) {
   if (!process.env.CRON_SECRET || request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -20,3 +21,5 @@ export async function GET(request: Request) {
     return Response.json({ ok: false }, { status: 500 });
   }
 }
+
+export const GET = withOpsHeartbeat("marketing-usage", 1440, run);

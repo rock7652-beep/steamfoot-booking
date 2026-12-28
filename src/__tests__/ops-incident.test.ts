@@ -1,37 +1,88 @@
-import {expect,it,vi,beforeEach} from "vitest";
-import {classify,firstCase,type OpsRow} from "@/lib/ops-incident";
-const query=vi.hoisted(()=>vi.fn());
+import {expect,it,vi,beforeEach,afterEach,describe} from "vitest";
+const m=vi.hoisted(()=>({query:vi.fn(),beat:vi.fn(),exec:vi.fn(),tx:vi.fn(),session:vi.fn()}));
 vi.mock("server-only",()=>({}));
-vi.mock("@/lib/db",()=>({prisma:{$queryRaw:query}}));
+vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
+vi.mock("@/lib/session",()=>({requireAdminSession:m.session}));
+vi.mock("@/lib/db",()=>({prisma:{$queryRaw:m.query,$executeRaw:m.exec,$transaction:m.tx,cronRunLog:{findFirst:m.beat}}}));
 import {readOps} from "@/server/services/ops-incident";
-const row:OpsRow={source:"系統",scope:"a",store:"合成店",industry:"課程",code:"POOL_WAIT",count:1,first:new Date(firstCase.deployed),last:new Date(firstCase.deployed)};
-beforeEach(()=>query.mockReset());
-it.each(["OWNER","PARTNER","STAFF","MANAGER","CUSTOMER"])("denies global reads to %s",async role=>{
- expect(await readOps(role,null,false)).toBeNull();
- expect(query).not.toHaveBeenCalled();
+import {withOpsHeartbeat} from "@/server/services/ops-heartbeat";
+import {reviewOpsIncidentAction} from "@/server/actions/ops-incident";
+import {GET} from "@/app/api/health/ops/route";
+const last=new Date("2026-12-28T01:00:00Z");
+const raw={source:"系統",scope:"store-secret",store:"合成店",industry:"課程",code:"UNKNOWN",cycle:1,count:1,first:last,last,closed:null,verified:null,position:1,
+ sample:"Invalid `prisma.booking.create()` invocation private-secret",notice:null,unconfirmed:null,quotaOnly:null,gaveUp:null};
+beforeEach(()=>{vi.resetAllMocks();m.beat.mockResolvedValue({startedAt:new Date()});m.query.mockResolvedValue([raw]);});
+afterEach(()=>vi.unstubAllEnvs());
+
+describe("HQ only",()=>{
+ it.each(["OWNER","PARTNER","STAFF","MANAGER","CUSTOMER"])("denies global reads to %s",async role=>{
+  expect(await readOps(role,null,false)).toBeNull();
+  expect(m.query).not.toHaveBeenCalled();
+ });
+ it("does not query in either HQ store mode",async()=>{
+  expect(await readOps("ADMIN",null,true)).toBeNull();
+  expect(await readOps("ADMIN","a",false)).toBeNull();
+  expect(m.query).not.toHaveBeenCalled();
+ });
+ it("distinguishes empty results from an outage and never returns the raw message",async()=>{
+  const read=await readOps("ADMIN",null,false);
+  expect(read).toMatchObject({available:true,rows:[{operation:"booking.create",cause:"UNKNOWN"}]});
+  expect(JSON.stringify(read)).not.toContain("private-secret");
+  m.query.mockRejectedValueOnce(Error("private"));
+  expect(await readOps("ADMIN",null,false)).toEqual({rows:[],available:false,heartbeat:null,stats:null});
+ });
 });
-it("does not query in either HQ store mode",async()=>{
- expect(await readOps("ADMIN",null,true)).toBeNull();
- expect(await readOps("ADMIN","a",false)).toBeNull();
- expect(query).not.toHaveBeenCalled();
+
+describe("review action",()=>{
+ const input={scope:raw.scope,source:raw.source,code:raw.code,last};
+ it("refuses non-HQ users before reading anything",async()=>{
+  m.session.mockRejectedValue(Error("FORBIDDEN"));
+  expect((await reviewOpsIncidentAction(input)).success).toBe(false);
+  expect(m.query).not.toHaveBeenCalled();
+ });
+ it("closes a reviewable incident once and refuses the rest",async()=>{
+  m.session.mockResolvedValue({id:"hq",role:"ADMIN"});m.tx.mockResolvedValue(true);
+  expect(await reviewOpsIncidentAction(input)).toEqual({success:true,data:null});
+  m.query.mockResolvedValueOnce([{...raw,verified:last}]);
+  expect((await reviewOpsIncidentAction(input)).success).toBe(false);
+  expect(m.tx).toHaveBeenCalledTimes(1);
+  m.tx.mockResolvedValue(false);
+  expect((await reviewOpsIncidentAction(input)).success).toBe(false);
+ });
 });
-it("distinguishes empty results from an outage",async()=>{
- query.mockResolvedValueOnce([]).mockRejectedValueOnce(Error("private"));
- expect(await readOps("ADMIN",null,false)).toEqual({rows:[],available:true});
- expect(await readOps("ADMIN",null,false)).toEqual({rows:[],available:false});
+
+describe("independent health check",()=>{
+ const call=(token="probe")=>GET(new Request("http://localhost",{headers:{authorization:`Bearer ${token}`}}));
+ it("needs its own secret",async()=>{
+  expect((await call()).status).toBe(500);
+  vi.stubEnv("CRON_HEALTHCHECK_SECRET","probe");
+  expect((await call("wrong")).status).toBe(401);
+  expect(m.query).not.toHaveBeenCalled();
+ });
+ it("reports a stopped collector or journal, and never a store",async()=>{
+  vi.stubEnv("CRON_HEALTHCHECK_SECRET","probe");
+  const ok=await call();const body=await ok.text();
+  expect(ok.status).toBe(200);expect(body).toContain('"cause":"UNKNOWN"');
+  for(const secret of ["store-secret","合成店","private-secret"])expect(body).not.toContain(secret);
+  m.beat.mockResolvedValue({startedAt:new Date(Date.now()-3600000)});
+  expect((await call()).status).toBe(503);
+  m.query.mockRejectedValue(Error("private"));
+  const down=await call();expect(down.status).toBe(503);expect(await down.text()).not.toContain("private");
+ });
 });
-it("keeps quota handling with the store",()=>{
- expect(classify({...row,source:"LINE",code:"LINE_QUOTA"})).toMatchObject({owner:"門市處理",candidate:false});
- expect(classify({...row,source:"LINE",code:"FAILED"}).owner).toBe("總部查核");
-});
-it.each(firstCase.signals)("requires post-release evidence for %s",code=>{
- expect(classify({...row,code}).candidate).toBe(true);
- expect(classify({...row,code,last:new Date(row.last.getTime()-1)}).candidate).toBe(false);
- expect(classify({...row,code,source:"AI 客服"}).candidate).toBe(false);
-});
-it("keeps initial evidence out of new alerts without hiding unrelated records",async()=>{
- expect(new Set(firstCase.originalTimes).size).toBe(31);
- expect(firstCase.originalTimes.every(t=>t<Date.parse(firstCase.deployed))).toBe(true);
- query.mockResolvedValueOnce([{...row,source:firstCase.id},row]);
- expect((await readOps("ADMIN",null,false))?.rows).toEqual([{...row,source:firstCase.id},row]);
+
+describe("heartbeat",()=>{
+ const request=new Request("http://localhost");
+ it("writes nothing outside production or for rejected callers",async()=>{
+  await withOpsHeartbeat("j",5,async()=>Response.json({}))(request);
+  vi.stubEnv("VERCEL_ENV","production");
+  await withOpsHeartbeat("j",5,async()=>Response.json({},{status:401}))(request);
+  expect(m.exec).not.toHaveBeenCalled();
+ });
+ it("never changes the job's result when its own write fails",async()=>{
+  vi.stubEnv("VERCEL_ENV","production");m.exec.mockRejectedValue(Error("db"));
+  vi.spyOn(console,"error").mockImplementation(()=>{});
+  const response=await withOpsHeartbeat("j",5,async()=>Response.json({sent:1}))(request);
+  expect(await response.json()).toEqual({sent:1});
+ });
 });

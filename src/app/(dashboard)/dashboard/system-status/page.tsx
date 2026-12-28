@@ -77,7 +77,7 @@ async function checkCoreOperations(storeId: string | null): Promise<{ results: C
   const lineStoreIds = storeId ? [storeId] : ["zhubei", "hsinchu", "taichung"];
   const configuredCount = lineStoreIds.filter((sid) => getLineAccessTokenForStore(sid)).length;
   if (configuredCount === lineStoreIds.length) {
-    results.push({ label: "LINE 通知", status: "ok", detail: `已設定 ${configuredCount}/${lineStoreIds.length} 店 LINE 推播 token` });
+    results.push({ label: "LINE 通知", status: "ok", detail: `已設定 ${configuredCount}/${lineStoreIds.length} 店 LINE 推播 token${storeId ? "" : "。其他門市以實際發送結果為準"}` });
   } else if (configuredCount > 0) {
     results.push({ label: "LINE 通知", status: "attention", detail: `已設定 ${configuredCount}/${lineStoreIds.length} 店 LINE 推播 token，未設定店別不會發送` });
   } else {
@@ -238,6 +238,8 @@ export default async function SystemStatusPage() {
   const coreOkCount = coreResults.filter((r) => r.status === "ok").length;
   const coreScoredCount = coreResults.filter((r) => r.status !== "inactive").length;
 
+  const checkedAt = new Date();
+
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       {/* Header */}
@@ -248,15 +250,13 @@ export default async function SystemStatusPage() {
         </p>
       </div>
 
-      {/* Overview Card */}
-      <OverviewCard
+      {ops ? <OpsPanel {...ops} checkedAt={checkedAt.getTime()}
+        coreIssues={coreResults.filter((r) => r.status === "error").map((r) => r.label)} /> : <OverviewCard
         coreOk={coreOkCount}
         coreTotal={coreScoredCount}
         dbLatency={dbLatency}
         totalErrors24h={healthScore.totalErrors24h}
-      />
-
-      {ops && <OpsPanel {...ops} />}
+      />}
 
       {/* 核心營運 */}
       <section className="space-y-2">
@@ -281,7 +281,7 @@ export default async function SystemStatusPage() {
       </section>
 
       <p className="text-[10px] text-earth-300 text-center">
-        檢查時間：{new Date().toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
+        檢查時間：{checkedAt.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}
       </p>
     </div>
   );

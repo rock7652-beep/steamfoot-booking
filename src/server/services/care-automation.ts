@@ -503,7 +503,7 @@ export async function deliverCareAutomation(store: StoreContext, target: CareAut
     const failReason = notAttempted ? "未發送（LINE 發送已暫停或被擋下）；不自動重送" : "LINE 發送失敗；不自動重送，請改用人工聯絡";
     await prisma.$transaction([
       prisma.careAutomationLog.update({ where: { id: logId }, data: delivery.success ? { status: "SENT", sentAt: now, reason: null } : { status: notAttempted ? "SKIPPED" : "FAILED", reason: failReason } }),
-      prisma.messageLog.create({ data: { storeId, customerId: target.customerId, channel: "LINE", lineRoute: "STORE", status: delivery.success ? "SENT" : "FAILED", renderedBody: `[${CARE_AUTOMATION_KIND_LABELS[target.kind]}]\n${body}`, sentAt: delivery.success ? now : null, errorMessage: delivery.success ? null : `${CARE_AUTOMATION_KIND_LABELS[target.kind]}發送失敗` } }),
+      prisma.messageLog.create({ data: { storeId, customerId: target.customerId, channel: "LINE", lineRoute: "STORE", status: delivery.success ? "SENT" : "FAILED", renderedBody: `[${CARE_AUTOMATION_KIND_LABELS[target.kind]}]\n${body}`, sentAt: delivery.success ? now : null, errorMessage: delivery.success ? null : `${CARE_AUTOMATION_KIND_LABELS[target.kind]}發送失敗${delivery.error ? `：${delivery.error}` : ""}` } }),
     ]);
     // E7：送達後保存原文，顧客回覆或引用時數位管家可取得內容。
     await rememberDeliveredNoticeQuotes({ storeId, lineUserId: state.lineUserId!, messages, result: delivery }).catch(() => 0);

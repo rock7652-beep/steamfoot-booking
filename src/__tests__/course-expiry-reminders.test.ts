@@ -27,7 +27,7 @@ it("does not notify fully held or out-of-phase cards",async()=>{
 it("uses authorized same-store members, available points and course plan deep link",async()=>{
  expect(await runCourseExpiryReminders(now,"s")).toMatchObject({sent:1});
  expect(m.people).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({storeId:"s",id:{in:["A","B"]},mergedIntoCustomerId:null})}));
- expect(m.recipient).toHaveBeenCalledWith("B","s");const call=m.push.mock.calls[0];expect(call[1]).toBe("verified-b");expect(JSON.stringify(call[2])).toContain("view=plans");expect(JSON.stringify(call[2])).toContain("2 點");expect(JSON.stringify(call[2])).toContain("共卡成員共用同一額度");expect(call[3]).toMatch(/^[a-f0-9-]{36}$/);
+ expect(m.recipient).toHaveBeenCalledWith("B","s",expect.anything());const call=m.push.mock.calls[0];expect(call[1]).toBe("verified-b");expect(JSON.stringify(call[2])).toContain("view=plans");expect(JSON.stringify(call[2])).toContain("2 點");expect(JSON.stringify(call[2])).toContain("共卡成員共用同一額度");expect(call[3]).toMatch(/^[a-f0-9-]{36}$/);
  await runCourseExpiryReminders(now);expect(m.push.mock.calls[1][3]).toBe(call[3]);
  expect(m.upsert.mock.calls[0][0].create).toMatchObject({storeId:"s",customerId:"B",courseCardId:"card"});
 });
@@ -45,7 +45,7 @@ it("preserves feature, monthly quota and verified identity requirements",async()
  m.feature.mockResolvedValue(false);await runCourseExpiryReminders(now);expect(m.cards).not.toHaveBeenCalled();m.feature.mockResolvedValue(true);m.limit.mockReturnValue({allowed:false});await runCourseExpiryReminders(now);expect(m.recipient).not.toHaveBeenCalled();m.limit.mockReturnValue({allowed:true});m.route.mockResolvedValue({status:"BLOCKED",reason:"unlinked"});await runCourseExpiryReminders(now);expect(m.push).not.toHaveBeenCalled();
 });
 it("does not use unverified legacy LINE id",async()=>{
- m.people.mockResolvedValue([{id:"B",name:"B",lineUserId:"old",lineLinkStatus:"PENDING"}]);await runCourseExpiryReminders(now);expect(m.route).toHaveBeenCalledWith("s",null,undefined,"B");
+ m.people.mockResolvedValue([{id:"B",name:"B",lineUserId:"old",lineLinkStatus:"PENDING"}]);await runCourseExpiryReminders(now);expect(m.route).toHaveBeenCalledWith("s",null,undefined,"B",expect.anything());
 });
 it("retains uncertain delivery evidence without overwriting concurrent SENT",async()=>{
  m.push.mockRejectedValue(new Error("timeout"));expect(await runCourseExpiryReminders(now)).toMatchObject({failed:1,sent:0});expect(m.updateMany).toHaveBeenCalledWith(expect.objectContaining({where:expect.objectContaining({storeId:"s",status:{not:"SENT"}})}));

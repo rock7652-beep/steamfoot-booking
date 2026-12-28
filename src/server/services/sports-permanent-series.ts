@@ -212,23 +212,22 @@ export async function ensureSportsMonth(actor:CourseActor,first:string,last:stri
     const {after}=await import("next/server");
     after(async()=>{
      try{
-      const {prisma}=await import("@/lib/db");
+      const {recordCalendarProof}=await import("./ops-incident");
       const storeId=actor.storeId;
-      if(!await prisma.store.findFirst({where:{id:storeId,slug:"silverlily"},select:{id:true}}))return;
       let ok=!await sportsMonthHasMissingOccurrences(coursePrisma,storeId,rules,first,last);
       for(let i=0;ok&&i<created.length;i+=100){
        const batch=created.slice(i,i+100);
        const saved=await coursePrisma.courseSession.findMany({
         where:{storeId,id:{in:batch.map(s=>s.id)},cancelledAt:null},
-        select:{id:true,bookings:{where:{storeId,status:"RESERVED"},select:{customerId:true}}},
+        select:{id:true,bookings:{where:{storeId,status:"RESERVED"},select:{customerId:true,cardId:true,pointCost:true}}},
        });
        ok=batch.every(s=>{
         const roster=saved.find(r=>r.id===s.id)?.bookings;
-        return roster?.length===s.customers.length&&s.customers.every(id=>roster.some(b=>b.customerId===id));
+        // An automatic occurrence never charges a card before attendance.
+        return roster?.length===s.customers.length&&s.customers.every(id=>roster.some(b=>b.customerId===id&&!b.cardId&&b.pointCost===0));
        });
       }
-      await prisma.$executeRaw`INSERT INTO "OpsIncidentSignal"(scope,source,code,ref,"at",ok)
-       VALUES (${storeId},'OPS-1800','CALENDAR',${created[0].id},timezone('UTC',now()),${ok}) ON CONFLICT DO NOTHING`;
+      await recordCalendarProof(storeId,created[0].id,ok);
      }catch{console.warn("Calendar verification unavailable");}
     });
    }catch{console.warn("Calendar verification could not start");}

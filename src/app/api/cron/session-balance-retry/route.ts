@@ -1,9 +1,10 @@
 import { retrySessionBalanceNotifications } from "@/server/services/session-balance-notifications";
+import { withOpsHeartbeat } from "@/server/services/ops-heartbeat";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-export async function GET(request: Request) {
+async function run(request: Request) {
   if (!process.env.CRON_SECRET || request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -20,3 +21,5 @@ export async function GET(request: Request) {
     return Response.json({ error: "Retry failed" }, { status: 500 });
   }
 }
+
+export const GET = withOpsHeartbeat("session-balance-retry", 5, run);
