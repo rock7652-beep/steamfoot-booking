@@ -65,7 +65,7 @@ function scan(sources:ts.SourceFile[],resolve:(from:string,spec:string)=>string|
   function walk(node:ts.Node,file:string,out:Touch,stack:string[]){
     const visit=(n:ts.Node):void=>{
       // Work handed to after() runs once the transaction has ended.
-      if(ts.isCallExpression(n)&&["after","rememberDeliveredNoticeQuotesLater"].includes(n.expression.getText()))return;
+      if(ts.isCallExpression(n)&&ts.isIdentifier(n.expression)&&["after","rememberDeliveredNoticeQuotesLater"].includes(n.expression.text))return;
       if(ts.isPropertyAccessExpression(n)&&ts.isIdentifier(n.expression)&&clients.has(n.expression.text)&&imports.get(file)?.has(n.expression.text)&&!out.has(n.expression.text))out.set(n.expression.text,[]);
       if(ts.isCallExpression(n)&&ts.isIdentifier(n.expression)){
         const name=n.expression.text,key=imports.get(file)?.get(name)??`${file}#${name}`;
@@ -83,9 +83,9 @@ function scan(sources:ts.SourceFile[],resolve:(from:string,spec:string)=>string|
     const visit=(n:ts.Node):void=>{
       if(ts.isCallExpression(n)){
         const callee=n.expression,own=ts.isPropertyAccessExpression(callee)&&callee.name.text==="$transaction"?bare(callee.expression).getText():null;
-        const client=own??(Object.hasOwn(wrappers,callee.getText())?wrappers[callee.getText()]:null);
+        const client=own??(ts.isIdentifier(callee)&&Object.hasOwn(wrappers,callee.text)?wrappers[callee.text]:null);
         // The callback may be a named function declared in the same file.
-        const work=n.arguments.map(a=>ts.isIdentifier(a)?local(sf,a.text):a).find(a=>a&&(ts.isArrowFunction(a)||ts.isFunctionExpression(a)||ts.isFunctionDeclaration(a))) as ts.ArrowFunction|undefined;
+        const work=!client?undefined:n.arguments.map(a=>ts.isIdentifier(a)?local(sf,a.text):a).find(a=>a&&(ts.isArrowFunction(a)||ts.isFunctionExpression(a)||ts.isFunctionDeclaration(a))) as ts.ArrowFunction|undefined;
         if(own&&work&&!clients.has(own)){
           const uses=(m:ts.Node):boolean=>ts.isPropertyAccessExpression(m)&&m.expression.getText()===own||!!ts.forEachChild(m,c=>uses(c)||undefined);
           if(uses(work.body))hits.push(`${path.relative(root,sf.fileName)}:${sf.getLineAndCharacterOfPosition(n.getStart()).line+1} ${own}`);
