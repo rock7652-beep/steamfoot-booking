@@ -39,7 +39,28 @@ describe.skipIf(!allowed)('real isolated beauty purchase and accounting services
   await beautyPrisma.beautyPlan.create({data:{id:planId,storeId,name:details.expectedName,price:details.expectedPrice,sessions:details.expectedSessions,revision:details.expectedRevision,validDays:90,serviceIds:['svc-qa-service'],customerPurchasable:true}});
  });
  afterAll(async()=>{await Promise.all([prisma.$disconnect(),beautyPrisma.$disconnect()]);});
- it('replays a lost member response, confirms once, and blocks correction until acknowledged',async()=>{
+ it('parallel bookings and cancellation replay',async()=>{
+ const {reserveParty,transition}=await import('@/server/beauty/booking');
+ const a=users.manager;
+ await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "CourseRoom"(id text,"storeId" text,"isActive" boolean)');
+ await prisma.$executeRawUnsafe('CREATE TABLE IF NOT EXISTS "CourseRental"(id text,"storeId" text,"roomId" text,"cancelledAt" timestamptz,"occupiedStartsAt" timestamptz,"occupiedEndsAt" timestamptz)');
+ await prisma.$executeRaw`INSERT INTO "CourseRoom" VALUES ('room',${storeId},true)`;
+ await prisma.businessHours.createMany({data:Array.from({length:7},(_,dayOfWeek)=>({storeId,dayOfWeek,openTime:"08:00",closeTime:"20:00"}))});
+ await beautyPrisma.beautyService.create({data:{id:"s",storeId,name:"service",duration:60,price:500}});
+ await beautyPrisma.beautyTechnician.create({data:{storeId,name:"tech",gender:"FEMALE",serviceIds:["s"],rates:{s:{mode:"FIXED",value:300}},weekly:Array.from({length:7},(_,day)=>({day,start:"08:00",end:"20:00"}))}});
+ const input=(await import("@/lib/beauty/contracts")).partyInput.parse({date:new Date(Date.now()+7*86400000).toISOString().slice(0,10),time:"10:00",people:[{name:"test",phone:"0900000091",serviceId:"s",serviceRevision:0,customerId,preference:"ANY",specifiedTechnicianId:null,cardId:null,notes:""}],requestKey:newKey(),policyRevision:0,isTrial:false,contactName:"test",phone:"0900000091"});
+ const reserve=()=>beautyTransaction(a,tx=>reserveParty(tx,a,structuredClone(input)));
+ const receipts=await Promise.all(Array.from({length:6},reserve));
+ expect(new Set(receipts.map(r=>r.ids[0])).size).toBe(1);
+ expect(await beautyPrisma.beautyAppointment.count()).toBe(1);
+ const cancel=()=>beautyTransaction(a,tx=>transition(tx,a,{id:receipts[0].ids[0],revision:0,target:"CANCELLED",reason:"QA"}));
+ const results=await Promise.allSettled(Array.from({length:6},cancel));
+ if(results[0].status==="rejected"&&results.every(x=>x.status==="rejected"))throw results[0].reason;
+ expect(results.filter(r=>r.status==="fulfilled")).toHaveLength(1);
+ expect(await beautyPrisma.beautyAppointment.count({where:{status:"CANCELLED"}})).toBe(1);
+ expect(await beautyPrisma.beautyLedger.count()).toBe(0);
+ });
+ it('replays a lost member response, confirms once, and blocks refund until acknowledged',async()=>{
   const requestKey=newKey(),input={...details,requestKey};
   expect(await prepareBeautyMemberPurchaseIntent(input)).toMatchObject({success:true,data:{status:'PREPARED'}});
   const [first,retry]=await Promise.all([requestBeautyPlan(input),requestBeautyPlan(input)]);
@@ -62,7 +83,14 @@ describe.skipIf(!allowed)('real isolated beauty purchase and accounting services
   expect(await prisma.cashbookEntry.count({where:{storeId,id:`beauty:${sale[0].id}`}})).toBe(1);
   await expect(beautyTransaction(users.manager,tx=>assertOnlineConfirmationSettled(tx,storeId,{cardId}))).rejects.toThrow('尚未完成的核帳確認');
   await expect(beautyTransaction(users.manager,tx=>refund(tx,users.manager,{requestKey:newKey(),paymentId:sale[0].id,amount:5000,method:'OTHER',reason:'合成測試'}))).rejects.toThrow('尚未完成的核帳確認');
-  await expect(beautyTransaction(users.manager,tx=>correctBeautyTransaction(tx,users.manager,{requestKey:newKey(),purchaseId:sale[0].id,expectedRevision:0,reason:'合成測試',operation:'void'}))).rejects.toThrow('尚未完成的核帳確認');
+  // A verified, unused sale may be voided. Roll this isolated probe back to
+  // independently verify the explicit acknowledgement path below.
+  const rollback=new Error("QA rollback");
+  await expect(beautyTransaction(users.manager,async tx=>{
+   await correctBeautyTransaction(tx,users.manager,{requestKey:newKey(),purchaseId:sale[0].id,expectedRevision:0,reason:'合成測試',operation:'void'});
+   await assertOnlineConfirmationSettled(tx,storeId,{cardId});
+   throw rollback;
+  })).rejects.toBe(rollback);
   expect(await acknowledgeBeautyOnlineConfirm(confirm)).toMatchObject({success:true,data:{status:'ACKNOWLEDGED'}});
   await expect(beautyTransaction(users.manager,tx=>assertOnlineConfirmationSettled(tx,storeId,{cardId}))).resolves.toBeUndefined();
  });

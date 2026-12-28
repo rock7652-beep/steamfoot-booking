@@ -84,6 +84,36 @@ let created=false;
   await db().$executeRawUnsafe(`CREATE TRIGGER mixed_rollback_probe BEFORE INSERT ON "CourseBooking" FOR EACH ROW EXECUTE FUNCTION reject_probe_learner()`);
  },30000);
  afterAll(async()=>{vi.useRealTimers();if(created)await db().$executeRawUnsafe(`DROP SCHEMA "${schema}" CASCADE`);await client?.$disconnect();});
+ it("ops: detects pool exhaustion, verifies recovery and never replays a timed-out write",async()=>{
+  const {calendarIncident}=await import("@/lib/calendar-incident");
+  const endpoint=new URL(scoped!.toString());
+  endpoint.searchParams.set("connection_limit","1");
+  endpoint.searchParams.set("pool_timeout","1");
+  const probe=new PrismaClient({datasourceUrl:endpoint.toString()});
+  const id=randomUUID();
+  try{
+   let release!:()=>void;
+   const gate=new Promise<void>(resolve=>{release=resolve});
+   let acquired!:()=>void;
+   const ready=new Promise<void>(resolve=>{acquired=resolve});
+   const holder=probe.$transaction(async()=>{acquired();await gate},{timeout:8000});
+   try{
+    await Promise.race([ready,holder]);
+    const error=await probe.courseSession.count().then(()=>null,e=>e);
+    expect(error?.code).toBe("P2024");
+    expect(calendarIncident(error.message)).toBe("POOL_WAIT");
+   }finally{release();await holder;}
+   expect(await probe.courseSession.count()).toBe(await db().courseSession.count());
+   const expired=await probe.$transaction(async tx=>{
+    await tx.$executeRaw`INSERT INTO "Store" (id) VALUES (${id})`;
+    await new Promise(resolve=>setTimeout(resolve,450));
+    await tx.courseSession.count();
+   },{timeout:250}).then(()=>null,e=>e);
+   expect(expired?.code).toBe("P2028");
+   expect(["TX_EXPIRED","TX_LOST"]).toContain(calendarIncident(expired.message));
+   expect(await probe.$queryRaw`SELECT id FROM "Store" WHERE id=${id}`).toEqual([]);
+  }finally{await probe.$disconnect();}
+ },15000);
 
  async function fixture(kind:Kind,capacity=2){
   const storeId=`${kind}-${randomUUID()}`,coachId=randomUUID(),fixed=randomUUID(),free=randomUUID(),waiting=randomUUID();
@@ -141,7 +171,8 @@ let created=false;
    expect(await db().coursePurchase.count({where:{storeId:f.storeId}})).toBe(0);
   });
   it(`${kind}: action creates one public class, reserves fixed seats, replays once and rejects changed intent`,async()=>{
-   const f=await fixture(kind,3),s=await f.create();await f.create();
+   const f=await fixture(kind,3),[s,replay]=await Promise.all([f.create(),f.create()]);
+   expect(replay.id).toBe(s.id);
    expect(await db().courseSession.count({where:{storeId:f.storeId}})).toBe(1);
    expect(await db().courseBooking.findMany({where:{sessionId:s.id}})).toMatchObject([{customerId:f.fixed,cardId:null,pointCost:0,bookingKind:"UNPAID"}]);
    expect(s.capacity).toBe(3);expect(s.bookingAudience).toBe("OPEN");
@@ -154,6 +185,11 @@ let created=false;
    expect(attempts.filter(result=>result.status==="fulfilled")).toHaveLength(1);
    expect(await db().courseBooking.count({where:{sessionId:s.id,status:{not:"CANCELLED"}}})).toBe(2);
    expect(await db().coursePointEntry.count({where:{storeId:f.storeId,kind:"RESERVE"}})).toBe(1);
+   const winner=await db().courseBooking.findFirstOrThrow({where:{sessionId:s.id,cardId:{not:null}}});
+   const cancel=()=>run(f.storeId,tx=>settleCourseBooking(tx,f.actor,winner.id,"CANCELLED",undefined,{suppressNotice:true}));
+   await Promise.all([cancel(),cancel(),cancel()]);
+   expect(await db().courseBooking.count({where:{sessionId:s.id,status:"CANCELLED"}})).toBe(1);
+   expect(await db().coursePointEntry.count({where:{storeId:f.storeId,kind:"RELEASE"}})).toBe(1);
   });
   it(`${kind}: fixed leave keeps class open; waitlist promotes once, then attendance and correction debit/restore once`,async()=>{
    const f=await fixture(kind,1),s=await f.create(),card=await f.card(f.waiting),requestKey=randomUUID();
