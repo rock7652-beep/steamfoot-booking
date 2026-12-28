@@ -16,7 +16,7 @@
 | 修復 | 各服務既有的重試。維運中心本身不重送訊息，不改業務資料 |
 | 排程心跳 | `src/server/services/ops-heartbeat.ts`，寫入既有 `CronRunLog` |
 | 畫面 | HQ「營運健康中心」（`/dashboard/system-status`） |
-| 外部檢查 | `GET /api/health/ops`，沿用 `CRON_HEALTHCHECK_SECRET` |
+| 外部檢查 | `GET /api/health/ops`，沿用 `CRON_HEALTHCHECK_SECRET`。目前只有網址，尚未設定外部服務定時呼叫 |
 
 ## 結案規則
 
