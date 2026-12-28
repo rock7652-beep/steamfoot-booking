@@ -81,6 +81,14 @@ describe.skipIf(!url)("permanent incident journal",()=>{
    expect((await client.query('SELECT count(*)::int n FROM "AuditLog"')).rows[0].n).toBe(1);
    await collectOps();
    expect(await status()).toMatchObject({verified:expect.any(Date),closed:null,count:1});
+   await client.query(`INSERT INTO "PlanActivationNotification"(id,"storeId","customerId",status,"errorMessage",module,"sourceId","entitlementId",snapshot,body,"retryKey")
+     VALUES ('quota','a','test','FAILED','429 monthly limit exceeded','MUSIC','demo','e','{}','demo','key');
+     INSERT INTO "StoreAiTrialLog"(id,"storeId","actorUserId",channel,outcome,diagnostics)
+     VALUES ('price','a','test','LINE','ERROR','{"failures":[{"code":"UNAPPROVED_PRICE"},{"code":"SECRET"}]}')`);
+   await collectOps();
+   expect((await read()).filter(r=>r.code==="LINE_QUOTA")).toHaveLength(1);
+   expect((await read()).some(r=>r.source==="方案啟用")).toBe(false);
+   expect((await read()).find(r=>r.source==="AI 客服 · LINE")?.findings).toEqual(["UNAPPROVED_PRICE"]);
   }finally{
    await db.$disconnect();
    await client.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

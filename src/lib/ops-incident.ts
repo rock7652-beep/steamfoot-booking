@@ -9,7 +9,7 @@ export const firstCase = {
   deployment:"正式部署已核對。仍需確認同店實際展課成功、課次及名單完整，並核對同類錯誤是否復發。",
 } as const;
 
-export type OpsRow={hypothesis?:string|null;cycle?:number;closed?:Date|null;verified?:Date|null;closures?:Date[]|null;source:string;code:string;scope:string;store:string|null;industry:string|null;recent?:Date[];count:number;first:Date;last:Date};
+export type OpsRow={findings?:string[]|null;recovered?:boolean;hypothesis?:string|null;cycle?:number;closed?:Date|null;verified?:Date|null;closures?:Date[]|null;source:string;code:string;scope:string;store:string|null;industry:string|null;recent?:Date[];count:number;first:Date;last:Date};
 export const labels:Record<string,string>={
   AUDIT:"紀錄補寫",RUN:"排程執行",CALENDAR:firstCase.title,POOL_WAIT:"等待連線逾時",TX_EXPIRED:"交易過期",TX_LOST:"交易失效",READINESS_CHECK:"固定課就緒檢查",
   STORE_MISSING:"店舖資訊",ENV_MISSING:"系統設定",EXTERNAL_API:"外部服務",FK_VIOLATION:"資料關聯",MISSING_FIELD:"資料欄位",UNIQUE_VIOLATION:"重複資料",
@@ -58,8 +58,14 @@ const reasons:Record<string,string>={
 };
 export function explainOps(r:OpsRow){
  const inferred=!reasons[r.code]&&r.hypothesis&&reasons[r.hypothesis];
- const reason=reasons[r.code]||(inferred?"可能原因 · "+inferred:"目前證據不足，保留原案等待查核。");
- const action=r.code==="AUDIT"?"系統按原識別碼補寫稽核，逐筆核對門市、操作人、動作與對象。":
+ const findings=[
+  r.findings?.includes("OPERATION_CLAIM")?"客服回覆宣稱已執行操作，但缺少執行證據。":"",
+  r.findings?.includes("UNAPPROVED_PRICE")?"客服回覆含未經核准的價格。":"",
+ ].filter(Boolean).join("");
+ const reason=findings||reasons[r.code]||(inferred?"可能原因 · "+inferred:"目前證據不足，保留原案等待查核。");
+ const action=r.recovered?"既有提醒備援已完成本次重跑，不重複發送。":
+ findings?"沿用客服驗證機制，核對工具執行結果與核准價目。系統不會補發原訊息。":
+ r.code==="AUDIT"?"系統按原識別碼補寫稽核，逐筆核對門市、操作人、動作與對象。":
  r.code==="CALENDAR"?"同步修正已部署。系統只在實際展課後核對課次與名單，不重送交易。":
  r.code==="LINE_QUOTA"?classify(r).advice:r.closed?"已從來源確認恢復，未重送操作。":classify(r).advice;
  return {reason,action};

@@ -8,6 +8,6 @@ export default function Preview(){
  return <main className="mx-auto max-w-5xl p-4"><h1>隔離驗收 · 模擬資料</h1>
  <OpsPanel available rows={[{...base,verified:new Date("2026-12-28T10:00Z")},
  {...base,source:"操作稽核",industry:"音樂",code:"AUDIT",count:1},{...base,source:"LINE",code:"LINE_QUOTA",count:1},
- {...base,source:"店長通知",industry:"美業",cycle:2,closures:[first],code:"FAILED",count:2},
- {...base,source:"排程 · reminders",code:"RUN",closed:last,closures:[last],count:1}]}/></main>;
+ {...base,source:"AI 客服 · LINE",findings:["OPERATION_CLAIM","UNAPPROVED_PRICE"],industry:"美業",cycle:2,closures:[first],code:"ERROR",count:2},
+ {...base,source:"排程 · reminders",recovered:true,code:"RUN",closed:last,closures:[last],count:1}]}/></main>;
 }

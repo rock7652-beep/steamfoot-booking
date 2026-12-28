@@ -15,6 +15,17 @@ export async function readOps(role:string,scope:string|null,storeView:boolean){
    FROM "OpsIncidentHistory" h
   )
   SELECT g.source,g.code,g.scope,g.cycle,g.closed,g.verified,g.closures,
+    CASE WHEN g.source IN ('AI 客服 · LINE','AI 客服 · Messenger','AI 關懷','AI 試用') THEN ARRAY(
+      SELECT DISTINCT f->>'code' FROM "OpsIncidentSignal" j JOIN "StoreAiTrialLog" l
+       ON l.id=j.ref AND l."storeId"=j.scope
+      CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(l.diagnostics->'failures')='array'
+        THEN l.diagnostics->'failures' ELSE '[]'::jsonb END) f
+      WHERE j.source=g.source AND j.code=g.code AND j.scope=g.scope AND NOT j.ok AND j."at">=g.first
+       AND f->>'code' IN ('OPERATION_CLAIM','UNAPPROVED_PRICE')
+    ) END AS findings,
+    EXISTS(SELECT FROM "CronRunLog" retry JOIN "OpsIncidentSignal" original ON original.ref=retry.summary->>'retryOf'
+      WHERE g.source='排程 · reminders' AND original.source=g.source AND original.scope=g.scope AND original.code=g.code
+        AND original."at"=g.last AND NOT original.ok AND retry."jobName"='reminders' AND retry.status='OK') AS recovered,
     CASE WHEN g.source='系統' THEN (
       SELECT left(e.message,1200) FROM "OpsIncidentSignal" j JOIN "ErrorLog" e ON e.id=j.ref
       WHERE j.source=g.source AND j.code=g.code AND j.scope=g.scope AND NOT j.ok AND j."at"=g.last
@@ -82,13 +93,16 @@ export async function collectOps(){
    UNION ALL SELECT 'LINE','LINE_QUOTA',"storeId",coalesce("sentAt","createdAt"),'mgr-'||id,status='SENT'
      FROM "ManagerNotificationLog" WHERE "createdAt">=${since}
       AND (status='SENT' OR (status='FAILED' AND "errorMessage" ILIKE '%monthly limit%'))
-   UNION ALL SELECT '方案啟用','FAILED',"storeId","createdAt",id,status='SENT' FROM "PlanActivationNotification" WHERE "createdAt">=${since} AND status IN ('FAILED','SENT')
-   UNION ALL SELECT '剩餘堂數','FAILED',"storeId",coalesce("sentAt","createdAt"),id,status='SENT' FROM "SessionBalanceNotification" WHERE "createdAt">=${since} AND status IN ('FAILED','SENT')
-   UNION ALL SELECT '體驗關懷','FAILED',"storeId",coalesce("sentAt","createdAt"),id,status='SENT' FROM "TrialCareLog" WHERE "createdAt">=${since} AND status IN ('FAILED','SENT')
+   UNION ALL SELECT '方案啟用','FAILED',"storeId","createdAt",id,status='SENT' FROM "PlanActivationNotification" WHERE "createdAt">=${since} AND status IN ('FAILED','SENT') AND NOT(status='FAILED' AND coalesce("errorMessage",'') ILIKE '%monthly limit%')
+   UNION ALL SELECT 'LINE','LINE_QUOTA',"storeId","createdAt",'PlanActivationNotification-'||id,false FROM "PlanActivationNotification" WHERE "createdAt">=${since} AND status='FAILED' AND "errorMessage" ILIKE '%monthly limit%'
+   UNION ALL SELECT '剩餘堂數','FAILED',"storeId",coalesce("sentAt","createdAt"),id,status='SENT' FROM "SessionBalanceNotification" WHERE "createdAt">=${since} AND status IN ('FAILED','SENT') AND NOT(status='FAILED' AND coalesce("errorMessage",'') ILIKE '%monthly limit%')
+   UNION ALL SELECT 'LINE','LINE_QUOTA',"storeId","createdAt",'SessionBalanceNotification-'||id,false FROM "SessionBalanceNotification" WHERE "createdAt">=${since} AND status='FAILED' AND "errorMessage" ILIKE '%monthly limit%'
+   UNION ALL SELECT '體驗關懷','FAILED',"storeId",coalesce("sentAt","createdAt"),id,status='SENT' FROM "TrialCareLog" WHERE "createdAt">=${since} AND status IN ('FAILED','SENT') AND NOT(status='FAILED' AND coalesce(reason,'') ILIKE '%monthly limit%')
+   UNION ALL SELECT 'LINE','LINE_QUOTA',"storeId","createdAt",'TrialCareLog-'||id,false FROM "TrialCareLog" WHERE "createdAt">=${since} AND status='FAILED' AND reason ILIKE '%monthly limit%'
    UNION ALL SELECT 'Messenger 授權','FAILED',"storeId","createdAt",id,status='COMPLETED' FROM "MessengerAuditRun" WHERE "createdAt">=${since} AND status IN ('FAILED','COMPLETED_WITH_ERRORS','COMPLETED')
    UNION ALL SELECT '品牌 AI','ERROR','',"createdAt",md5("webhookEventId"),outcome='ANSWER' FROM "BrandAiReplyLog" WHERE "createdAt">=${since} AND outcome IN ('ERROR','ANSWER')
    UNION ALL SELECT '數位管家 · '||provider::text,'ERROR',"storeId","createdAt",id,outcome IN ('COMPLETED','SENT') FROM "DigitalButlerExecutionLog" WHERE "createdAt">=${since} AND outcome IN ('ERROR','FAILED','COMPLETED','SENT')
-   UNION ALL SELECT CASE channel WHEN 'LINE' THEN 'AI 客服 · LINE' WHEN 'CARE' THEN 'AI 關懷' WHEN 'TRIAL' THEN 'AI 試用' WHEN 'MESSENGER' THEN 'AI 客服 · Messenger' ELSE '門市 AI · '||channel END,'ERROR',"storeId","createdAt" AT TIME ZONE 'UTC',id,outcome='ANSWER' FROM "StoreAiTrialLog" WHERE "createdAt">=${since} AND outcome IN ('ERROR','FAILED','ANSWER')
+   UNION ALL SELECT CASE channel WHEN 'LINE' THEN 'AI 客服 · LINE' WHEN 'CARE' THEN 'AI 關懷' WHEN 'TRIAL' THEN 'AI 試用' WHEN 'MESSENGER' THEN 'AI 客服 · Messenger' ELSE '門市 AI · '||channel END,'ERROR',"storeId","createdAt" AT TIME ZONE 'UTC',id,outcome='ANSWER' FROM "StoreAiTrialLog" WHERE (outcome<>'ANSWER' OR channel NOT IN ('LINE','MESSENGER') OR diagnostics->>'delivered'='true') AND "createdAt">=${since} AND outcome IN ('ERROR','FAILED','ANSWER')
  ), affected AS (
    SELECT tenant,source,code,min(at_time) first_failure FROM events f WHERE NOT ok
     AND NOT EXISTS(SELECT FROM "OpsIncidentSignal" j WHERE j.scope=f.tenant AND j.source=f.source AND j.code=f.code AND j.ref=f.ref AND NOT j.ok)
