@@ -4,7 +4,7 @@ import {
   type CentralLineRecipientResolution,
 } from "@/server/services/central-line-recipient";
 
-const recipientSelect = {
+export const centralLineRecipientSelect = {
   id: true,
   userId: true,
   lineUserId: true,
@@ -12,7 +12,7 @@ const recipientSelect = {
     select: {
       id: true,
       status: true,
-      accounts: { select: { provider: true, providerAccountId: true } },
+      accounts: { select: { provider: true, providerAccountId: true, scope: true } },
     },
   },
   identityLinks: {
@@ -25,7 +25,7 @@ const recipientSelect = {
         select: {
           id: true,
           status: true,
-          accounts: { select: { provider: true, providerAccountId: true } },
+          accounts: { select: { provider: true, providerAccountId: true, scope: true } },
         },
       },
     },
@@ -37,7 +37,7 @@ type RecipientCustomer = Awaited<ReturnType<typeof loadRecipientCustomer>>;
 async function loadRecipientCustomer(customerId: string, storeId?: string, db: Pick<typeof prisma, "customer"> = prisma) {
   return db.customer.findFirst({
     where: { id: customerId, ...(storeId ? { storeId } : {}) },
-    select: recipientSelect,
+    select: centralLineRecipientSelect,
   });
 }
 
@@ -56,12 +56,12 @@ export async function resolveCentralLineRecipientsForCustomers(
   if (customerIds.length === 0) return new Map();
   const customers = await prisma.customer.findMany({
     where: { id: { in: [...new Set(customerIds)] } },
-    select: recipientSelect,
+    select: centralLineRecipientSelect,
   });
   return new Map(customers.map((customer) => [customer.id, resolveLoadedCustomer(customer)]));
 }
 
-function resolveLoadedCustomer(customer: NonNullable<RecipientCustomer>) {
+export function resolveLoadedCustomer(customer: NonNullable<RecipientCustomer>) {
   const users = new Map<string, NonNullable<typeof customer.user>>();
   if (customer.user) users.set(customer.user.id, customer.user);
   for (const link of customer.identityLinks) users.set(link.user.id, link.user);

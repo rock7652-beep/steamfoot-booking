@@ -20,7 +20,7 @@ export async function resolveVerifiedReminderLineRoute(
   storeId: string,
   legacyStoreLineUserId: string | null,
   centralRecipient: CentralLineRecipientResolution | null | undefined,
-  customerId?: string,
+  customerId: string,
   db: Pick<typeof prisma, "customerIdentityLink" | "account"> = prisma,
 ): Promise<ReminderLineRoute> {
   const config = getConfiguredStoreLine(storeId);

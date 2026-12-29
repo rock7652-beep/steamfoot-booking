@@ -367,6 +367,7 @@ export async function getReminderStats(activeStoreId?: string | null) {
           rule.storeId,
           b.customer.lineUserId,
           recipients.get(b.customerId),
+          b.customerId,
         );
         if (route.status === "READY") todayPending++;
       }

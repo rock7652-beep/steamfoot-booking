@@ -21,7 +21,7 @@ export interface CentralLineRecipientInput {
   users: Array<{
     id: string;
     status: string;
-    accounts: Array<{ provider: string; providerAccountId: string }>;
+    accounts: Array<{ provider: string; providerAccountId: string; scope: string | null }>;
   }>;
 }
 
@@ -45,7 +45,9 @@ function maskLineUserId(value: string | null): string | null {
  * Fail-closed contract:
  * - Customer.userId and verified identity links may identify the central User;
  * - phone/name/email never participate;
- * - the recipient always comes from Account(provider="line"), never a legacy field;
+ * - the recipient always comes from a central Account(provider="line"), never a legacy field;
+ * - store-provider login Accounts carry the store-provider: scope marker from
+ *   store-provider-login-link.ts and are not central recipients;
  * - store-channel LINE ids are historical channel-scoped identities and do not
  *   need to equal the central LINE Login id;
  * - conflicts return no recipient so callers cannot accidentally send.
@@ -75,7 +77,7 @@ export function resolveCentralLineRecipient(
 
   const accountLineIds = new Set(
     user.accounts
-      .filter((account) => account.provider === "line")
+      .filter((account) => account.provider === "line" && !account.scope?.startsWith("store-provider:"))
       .map((account) => account.providerAccountId.trim())
       .filter(Boolean),
   );

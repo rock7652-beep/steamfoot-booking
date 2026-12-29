@@ -9,7 +9,7 @@ function input(overrides: Partial<CentralLineRecipientInput> = {}): CentralLineR
     directUserId: "user-a",
     legacyLineUserId: LINE_ID,
     identityLinks: [{ userId: "user-a", provider: "line", providerAccountId: LINE_ID, lineUserId: LINE_ID }],
-    users: [{ id: "user-a", status: "ACTIVE", accounts: [{ provider: "line", providerAccountId: LINE_ID }] }],
+    users: [{ id: "user-a", status: "ACTIVE", accounts: [{ provider: "line", providerAccountId: LINE_ID, scope: null }] }],
     ...overrides,
   };
 }
@@ -38,7 +38,7 @@ describe("resolveCentralLineRecipient", () => {
 
   it("blocks missing or multiple central LINE accounts", () => {
     expect(resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "ACTIVE", accounts: [] }] })).status).toBe("NO_CENTRAL_LINE");
-    expect(resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "ACTIVE", accounts: [{ provider: "line", providerAccountId: LINE_ID }, { provider: "line", providerAccountId: "U-different-central" }] }] })).status).toBe("CENTRAL_LINE_CONFLICT");
+    expect(resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "ACTIVE", accounts: [{ provider: "line", providerAccountId: LINE_ID, scope: null }, { provider: "line", providerAccountId: "U-different-central", scope: null }] }] })).status).toBe("CENTRAL_LINE_CONFLICT");
   });
 
   it("allows a channel-scoped identity-link id when it belongs to the same central user", () => {
@@ -54,6 +54,41 @@ describe("resolveCentralLineRecipient", () => {
   });
 
   it("blocks inactive central users", () => {
-    expect(resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "DISABLED", accounts: [{ provider: "line", providerAccountId: LINE_ID }] }] })).status).toBe("CENTRAL_USER_INACTIVE");
+    expect(resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "DISABLED", accounts: [{ provider: "line", providerAccountId: LINE_ID, scope: null }] }] })).status).toBe("CENTRAL_USER_INACTIVE");
   });
+  it("accepts one central account alongside a legal store-provider login, regardless of row order", () => {
+    const accounts = [
+      { provider: "line", providerAccountId: "U-store-login", scope: "store-provider:901" },
+      { provider: "line", providerAccountId: LINE_ID, scope: null },
+    ];
+    for (const order of [accounts, [...accounts].reverse()]) {
+      const result = resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "ACTIVE", accounts: order }] }));
+      expect(result).toMatchObject({ status: "READY", deliverable: true, recipientLineUserId: LINE_ID });
+    }
+  });
+
+  it("does not use a store-provider-only login as a central Messaging recipient", () => {
+    const result = resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "ACTIVE", accounts: [
+      { provider: "line", providerAccountId: "U-store-login", scope: "store-provider:901" },
+    ] }] }));
+    expect(result).toMatchObject({ status: "NO_CENTRAL_LINE", deliverable: false, recipientLineUserId: null });
+  });
+
+  it("retains a real central conflict alongside a legal store-provider login", () => {
+    const result = resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "ACTIVE", accounts: [
+      { provider: "line", providerAccountId: LINE_ID, scope: "openid profile" },
+      { provider: "line", providerAccountId: "U-second-central", scope: null },
+      { provider: "line", providerAccountId: "U-store-login", scope: "store-provider:901" },
+    ] }] }));
+    expect(result).toMatchObject({ status: "CENTRAL_LINE_CONFLICT", deliverable: false, recipientLineUserId: null });
+  });
+
+  it("does not confuse OAuth permission scopes with the store-provider marker", () => {
+    const result = resolveCentralLineRecipient(input({ users: [{ id: "user-a", status: "ACTIVE", accounts: [
+      { provider: "line", providerAccountId: LINE_ID, scope: "openid profile email" },
+      { provider: "google", providerAccountId: "other", scope: null },
+    ] }] }));
+    expect(result).toMatchObject({ status: "READY", recipientLineUserId: LINE_ID });
+  });
+
 });

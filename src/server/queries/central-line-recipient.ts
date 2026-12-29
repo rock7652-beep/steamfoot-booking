@@ -2,10 +2,8 @@ import { prisma } from "@/lib/db";
 import { getEffectiveActorRole } from "@/lib/hq-store-view-context";
 import { AppError } from "@/lib/errors";
 import { requireSession } from "@/lib/session";
-import {
-  resolveCentralLineRecipient,
-  type CentralLineRecipientStatus,
-} from "@/server/services/central-line-recipient";
+import type { CentralLineRecipientStatus } from "@/server/services/central-line-recipient";
+import { centralLineRecipientSelect, resolveLoadedCustomer } from "@/server/services/central-line-recipient-loader";
 import {
   buildCentralLineAcceptanceSummary,
   classifyCentralLineAcceptance,
@@ -50,54 +48,16 @@ export async function getCentralLineRecipientAudit(): Promise<CentralLineRecipie
     where: { mergedIntoCustomerId: null },
     orderBy: [{ store: { name: "asc" } }, { name: "asc" }],
     select: {
-      id: true,
+      ...centralLineRecipientSelect,
       name: true,
-      userId: true,
-      lineUserId: true,
       store: { select: { name: true } },
-      user: {
-        select: {
-          id: true,
-          status: true,
-          accounts: { select: { provider: true, providerAccountId: true } },
-        },
-      },
-      identityLinks: {
-        select: {
-          userId: true,
-          provider: true,
-          providerAccountId: true,
-          lineUserId: true,
-          user: {
-            select: {
-              id: true,
-              status: true,
-              accounts: { select: { provider: true, providerAccountId: true } },
-            },
-          },
-        },
-      },
     },
   });
 
   const statuses = Object.keys(CENTRAL_LINE_STATUS_LABEL) as CentralLineRecipientStatus[];
   const statusCounts = Object.fromEntries(statuses.map((status) => [status, 0])) as Record<CentralLineRecipientStatus, number>;
   const resolvedRows = customers.map((customer) => {
-    const users = new Map<string, NonNullable<typeof customer.user>>();
-    if (customer.user) users.set(customer.user.id, customer.user);
-    for (const link of customer.identityLinks) users.set(link.user.id, link.user);
-    const resolution = resolveCentralLineRecipient({
-      customerId: customer.id,
-      directUserId: customer.userId,
-      legacyLineUserId: customer.lineUserId,
-      identityLinks: customer.identityLinks.map((link) => ({
-        userId: link.userId,
-        provider: link.provider,
-        providerAccountId: link.providerAccountId,
-        lineUserId: link.lineUserId,
-      })),
-      users: [...users.values()],
-    });
+    const resolution = resolveLoadedCustomer(customer);
     statusCounts[resolution.status] += 1;
     return {
       customerId: customer.id,
