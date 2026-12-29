@@ -51,6 +51,12 @@ describe("review action",()=>{
   expect(m.query).not.toHaveBeenCalled();
   expect(m.tx).not.toHaveBeenCalled();
  });
+ it.each([["preview","ui/ops-focus",true],["production","ui/ops-focus",false],["preview","other",false]] as const)("limits timings to %s %s",async(env,branch,measured)=>{
+  vi.stubEnv("VERCEL_ENV",env);vi.stubEnv("VERCEL_GIT_COMMIT_REF",branch);
+  m.session.mockResolvedValue({id:"hq",role:"ADMIN"});m.tx.mockResolvedValue(true);
+  const result=await reviewOpsIncidentAction(input);
+  expect(result).toEqual({success:true,data:measured?{authMs:expect.any(Number),lookupMs:expect.any(Number),writeMs:expect.any(Number)}:null});
+ });
  it("closes a reviewable incident once and refuses the rest",async()=>{
   m.session.mockResolvedValue({id:"hq",role:"ADMIN"});m.tx.mockResolvedValue(true);
   expect(await reviewOpsIncidentAction(input)).toEqual({success:true,data:null});

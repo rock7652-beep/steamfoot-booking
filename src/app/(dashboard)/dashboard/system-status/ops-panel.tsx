@@ -1,6 +1,6 @@
 "use client";
 import {useRouter} from "next/navigation";
-import {useRef,useState,useTransition} from "react";
+import {useLayoutEffect,useRef,useState,useTransition} from "react";
 import {collectorState,firstCase,followsAnother,groupOps,incidentStatus,opsTitle,queueFor,playbookOf,reviewable,type OpsRow,type opsStats} from "@/lib/ops-incident";
 import type {OpsRead} from "@/server/services/ops-incident";
 import {formatTWDateTime} from "@/lib/date-utils";
@@ -38,6 +38,19 @@ export function OpsPanel({rows:all,available,heartbeat,stats,coreIssues,checkedA
  const [refreshing,start]=useTransition();
  const [saved,setSaved]=useState<{base:OpsRow[];keys:string[];at:Date}|null>(null);
  const applied=saved?.base===all?saved.keys:[];
+ // Only the isolated preview action returns timings. No identifiers, storage or telemetry.
+ const timings=useRef<HTMLParagraphElement>(null);
+ const run=useRef<{start:number;feedback?:number;reply?:number;closed?:number;server?:string;rendered?:number;sync?:number}|null>(null);
+ useLayoutEffect(()=>{
+   const r=run.current;
+   if(!r)return;
+   const elapsed=Math.round(performance.now()-r.start);
+   if(pending){r.feedback??=elapsed;return;}
+   if(!r.server||!timings.current)return;
+   r.rendered??=elapsed;
+   if(saved&&saved.base!==all&&available)r.sync??=elapsed;
+   timings.current.textContent=`預覽計時（毫秒）｜按鈕更新 ${r.feedback??"—"} · 取得回覆 ${r.reply} · 關閉抽屜 ${r.closed} · 清單更新 ${r.rendered} · 背景同步 ${r.sync??"等待中"}｜${r.server}`;
+ },[pending,saved,all,available]);
  const [notice,setNotice]=useState("");
  const queue=(r:OpsRow)=>queueFor(r,checkedAt);
  const status=(r:OpsRow)=>r.closed?incidentStatus(r,checkedAt):queue(r);
@@ -58,17 +71,25 @@ export function OpsPanel({rows:all,available,heartbeat,stats,coreIssues,checkedA
  function show(row:OpsRow){drawer.current?.querySelectorAll("details").forEach(el=>el.open=false);setNotice("");setSelected(row);setConfirming(false);setError(null);drawer.current?.showModal();drawer.current?.scrollTo(0,0);}
  async function review(row:OpsRow){
    if(pending)return;
+   const measurement={start:performance.now()};
+   run.current=measurement;
    setPending(true);
    const result=await reviewOpsIncidentAction({scope:row.scope,source:row.source,code:row.code,last:row.last})
     .catch(()=>({success:false as const,error:"連線中斷，請重新整理確認結果"}));
    setPending(false);
    if(result.success){
+    if(result.data){
+     const {authMs,lookupMs,writeMs}=result.data;
+     Object.assign(measurement,{reply:Math.round(performance.now()-measurement.start),
+      server:`伺服器授權 ${authMs} · 查核 ${lookupMs} · 寫入含稽核 ${writeMs}`});
+    }else run.current=null;
     setSaved({base:all,keys:[...applied,keyOf(row)],at:new Date()});
     setNotice("已確認結案，未補發訊息。");
     drawer.current?.close();
+    if(run.current)run.current.closed=Math.round(performance.now()-measurement.start);
     start(()=>router.refresh());
    }
-   else{setError(result.error);setConfirming(false);}
+   else{run.current=null;setError(result.error);setConfirming(false);}
  }
  const reviewControls=selected&&reviewable(selected,checkedAt)&&<div className="space-y-2 rounded-xl bg-earth-50 p-4">
      {confirming?<><p>結案不會重送訊息或重做操作。同樣問題再次發生時會重新開案。</p>
@@ -104,7 +125,8 @@ export function OpsPanel({rows:all,available,heartbeat,stats,coreIssues,checkedA
      :<>最後檢查 {formatTWDateTime(heartbeat!)}</>}</p>
   </div>
   {available&&<>
-   {notice&&<p role="status" className="text-sm">{notice}</p>}
+   {notice&&<><p role="status" className="text-sm">{notice}</p>
+    <p ref={timings} className="text-sm tabular-nums empty:hidden" /></>}
    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
     {groups.map(g=><button type="button" key={g} aria-pressed={filter===g} onClick={()=>setFilter(filter===g?null:g)}
       className={"min-h-11 rounded-xl p-3 text-left text-sm aria-pressed:ring-2 aria-pressed:ring-inset "+tones[g]}>

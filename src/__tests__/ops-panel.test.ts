@@ -33,14 +33,18 @@ it("shows decisions first, preserves a failed review and changes counts only aft
   expect(m.refresh).not.toHaveBeenCalled();
   await click("已確認，結案");
   let done!:()=>void;
-  m.review.mockReturnValueOnce(new Promise(resolve=>{done=()=>resolve({success:true,data:null});}));
+  m.review.mockReturnValueOnce(new Promise(resolve=>{done=()=>resolve({success:true,data:{authMs:8,lookupMs:3,writeMs:7}});}));
   await click("確認結案");await click("處理中");
   expect(m.review).toHaveBeenCalledTimes(2);
   expect(button("已結案").textContent).toBe("已結案0");
   await act(async()=>done());
   expect(drawer.open).toBe(false);
+  expect(host.textContent).toContain("背景同步 等待中");
+  expect(host.textContent).toContain("伺服器授權 8 · 查核 3 · 寫入含稽核 7");
   expect(button("已結案").textContent).toBe("已結案1");
   expect(m.refresh).toHaveBeenCalledTimes(1);
+  await act(async()=>root.render(createElement(OpsPanel,{rows:[{...row,closed:d,how:"review"},rows[1]],available:true,heartbeat:d,checkedAt:+d,coreIssues:[],stats:{week:opsStats([],7),month:opsStats([],30)}})));
+  expect(host.textContent).toMatch(/背景同步 \d+/);
   await click("已結案");expect(button("LINE ·").textContent).toContain("人工確認結案");
   await click("待處理");expect(button("系統 ·").textContent).toContain("待技術處理");
  }finally{await act(async()=>root.unmount());vi.unstubAllGlobals();}
