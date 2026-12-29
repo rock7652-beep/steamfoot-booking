@@ -1,3 +1,4 @@
+import {isDefect,type RunFailure} from "./ops-run";
 import {playbooks,type OpsCause,type Playbook} from "./ops-playbook";
 
 export const firstCase = {
@@ -21,6 +22,8 @@ export type OpsRow={
   repeats?:number;
   /** Prisma operation name only, never the message. */
   operation?:string|null;release?:string|null;
+  /** The scheduled run behind this incident: its counts and listed reasons. */
+  run?:{status:string;sent:number|null;skipped:number|null;failures:RunFailure[]}|null;
 };
 export type OpsGroup="待處理"|"修復中"|"觀察中"|"已結案";
 export const labels:Record<string,string>={
@@ -50,10 +53,11 @@ export function opsVisible(role:string,scope:string|null,storeView:boolean){
 const RETRIED=new Set(["剩餘堂數","方案啟用"]);
 const DB_CODES=new Set(["POOL_WAIT","TX_EXPIRED","TX_LOST","DB_CONNECTION"]);
 const CARD_NOTICES=new Set(["course-low-balance","course-used-up","course-expiry","course-trial-care"]);
-export type OpsEvidence={hypothesis?:string|null;notice?:string|null;unconfirmed?:boolean;quotaOnly?:boolean};
+export type OpsEvidence={hypothesis?:string|null;notice?:string|null;unconfirmed?:boolean;quotaOnly?:boolean;run?:RunFailure[]};
 /** Deterministic rules only. No match means「證據不足」, never a guess. */
 export function diagnose(r:{source:string;code:string},e:OpsEvidence={}):OpsCause{
   if(r.code==="LINE_QUOTA"||(r.code==="RUN"&&e.quotaOnly))return "LINE_QUOTA";
+  if(r.code==="RUN"&&e.run?.some(isDefect))return "RUN_DEFECT";
   if(r.code==="CALENDAR"||r.code==="READINESS_CHECK")return "CALENDAR";
   if(r.code==="OPERATION_CLAIM")return "AI_CLAIM";
   if(r.code==="UNAPPROVED_PRICE")return "AI_PRICE";

@@ -6,6 +6,7 @@ import { toLocalDateStr, toLocalMonthStr, dayRange } from "@/lib/date-utils";
 import { getLineAccessTokenForStore, getSteamButlerLineAccessToken } from "@/lib/line-config";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
 import { readLineQuota, quotaThreshold, type QuotaSource } from "@/lib/line-quota";
+import { LINE_QUOTA_REFUSED_NOTE } from "@/lib/line-quota-policy";
 import { sendNotificationEmail } from "@/lib/notification-email";
 import { initializeLineQuotaSettings, ensureLineQuotaSetting, LINE_QUOTA_STORE_FILTER } from "./line-quota-settings";
 import { getLineQuotaOwnerRecipients, quotaRecipientEventKey } from "./line-quota-recipients";
@@ -50,7 +51,7 @@ export async function notifyLineQuotaExhausted(storeId: string, source: QuotaSou
   const setting = await ensureLineQuotaSetting(storeId);
   if (!setting?.enabled) return;
   const label = source === "STORE" ? "分店 LINE" : "蒸管家共用 LINE";
-  await prisma.lineQuotaSetting.update({ where: { storeId }, data: { lastError: `${label} 已回報當月額度不足，請查看發送異常紀錄`, lastCheckedAt: new Date() } });
+  await prisma.lineQuotaSetting.update({ where: { storeId }, data: { lastError: `${label} ${LINE_QUOTA_REFUSED_NOTE}，請查看發送異常紀錄`, lastCheckedAt: new Date() } });
   await queueAlert(storeId, `${source}:${toLocalMonthStr()}:100`,
     `蒸管家｜${setting.store.name} LINE 訊息額度已用完`,
     `${label} 已回報當月額度不足，通知可能無法送達。請確認方案或加購額度，並查看未成功送出的提醒。\n\n${deriveBaseUrl()}${setting.store.industryModule === "COURSE" ? "/dashboard/courses/reminders" : setting.store.industryModule === "BEAUTY" ? "/dashboard/beauty/reminders" : "/dashboard/reminders"}?tab=logs&status=FAILED\nLINE 管理後台：https://manager.line.biz/`);

@@ -1,4 +1,7 @@
 import {isLineDeliveryEventCurrent} from "@/lib/line-delivery-pause";
+import { isLineQuotaExceeded, LINE_QUOTA_REFUSED_NOTE } from "@/lib/line-quota-policy";
+import type { RunReason } from "@/lib/ops-run";
+import { lineReason, runReason } from "@/server/services/ops-diagnosis";
 import { prisma } from "@/lib/db";
 import { buildManagerNotificationCard, type ManagerCardPostback } from "./manager-notification-card";
 import { type LineMessage, pushMessage } from "@/lib/line";
@@ -105,9 +108,22 @@ export async function migrateManagerRecipients(storeId: string) {
 }
 
 export type ManagerDeliveryResult =
-  | { status: "sent"; sentCount: number; failedCount: number }
+  /** reasons: one code per recipient it did not reach. */
+  | { status: "sent"; sentCount: number; failedCount: number; reasons?: RunReason[] }
   | { status: "skipped"; reason: "recipient_not_configured" | "delivery_disabled" }
-  | { status: "failed"; error: string };
+  /** attempted false: every failure was recorded by an earlier attempt and nothing was sent now. */
+  | { status: "failed"; error: string; reasons?: RunReason[]; attempted?: boolean };
+
+/**
+ * LINE refused this store for its monthly quota within the last hour. The same notice then waits instead of asking LINE
+ * again on every run; it is retried hourly with its own retry key, so a topped-up quota is noticed without a new message.
+ */
+async function quotaRetryWaits(storeId: string): Promise<boolean> {
+  const setting = await prisma.lineQuotaSetting.findUnique({ where: { storeId }, select: { lastCheckedAt: true, lastError: true } }).catch(() => null);
+  return !!setting?.lastCheckedAt && Date.now() - setting.lastCheckedAt.getTime() < 55 * 60 * 1000
+    && !!setting.lastError?.includes(LINE_QUOTA_REFUSED_NOTE);
+}
+
 export async function deliverManagerNotification(input: {
   storeId: string;
   eventKey: string;
@@ -157,7 +173,8 @@ export async function deliverManagerNotification(input: {
       where: { id: input.storeId }, select: { name: true, slug: true },
     }) : null;
     let sentCount = 0;
-    let failedCount = 0;
+    const reasons: RunReason[] = [];
+    let attempted = false;
     for (const recipient of recipients) {
       const p = managerPreferences(
         recipient.preferences,
@@ -234,12 +251,16 @@ export async function deliverManagerNotification(input: {
             continue;
           }
           // Retry only the same persisted payload within LINE's 24-hour retry-key window.
+          if (!existing || existing.status !== "FAILED") {
+            attempted = true;
+            reasons.push("IN_PROGRESS");
+            continue;
+          }
           if (
-            !existing ||
-            existing.status !== "FAILED" ||
-            Date.now() - existing.createdAt.getTime() >= 23 * 60 * 60 * 1000
+            Date.now() - existing.createdAt.getTime() >= 23 * 60 * 60 * 1000 ||
+            (isLineQuotaExceeded(existing.errorMessage) && await quotaRetryWaits(input.storeId))
           ) {
-            failedCount++;
+            reasons.push(lineReason({ error: existing.errorMessage }));
             continue;
           }
           // Per-recipient content is re-rendered under the recipient's current permissions; the retry sends that,
@@ -249,12 +270,14 @@ export async function deliverManagerNotification(input: {
             data: { status: "PENDING", ...(input.messagesFor ? rendered : {}) },
           });
           if (!claimed.count) {
-            failedCount++;
+            attempted = true;
+            reasons.push("IN_PROGRESS");
             continue;
           }
           log = input.messagesFor ? { ...existing, ...rendered } : existing;
         } else throw error;
       }
+      attempted = true;
       try {
         if (!await allowed()) {
           await prisma.managerNotificationLog.update({where:{id:log.id},data:{status:"SKIPPED",errorMessage:"發送前通知或服務狀態已變更"}});
@@ -281,9 +304,9 @@ export async function deliverManagerNotification(input: {
           },
         });
         if (result.success) sentCount++;
-        else failedCount++;
+        else reasons.push(lineReason(result));
       } catch (error) {
-        failedCount++;
+        reasons.push(runReason(error));
         await prisma.managerNotificationLog.update({
           where: { id: log.id },
           data: {
@@ -294,9 +317,9 @@ export async function deliverManagerNotification(input: {
         });
       }
     }
-    if (sentCount) return { status: "sent", sentCount, failedCount };
-    if (failedCount)
-      return { status: "failed", error: "LINE 傳送失敗，請查看發送紀錄" };
+    if (sentCount) return { status: "sent", sentCount, failedCount: reasons.length, ...(reasons.length ? { reasons } : {}) };
+    if (reasons.length)
+      return { status: "failed", error: "LINE 傳送失敗，請查看發送紀錄", reasons, attempted };
     return { status: "skipped", reason: "recipient_not_configured" };
   } catch (error) {
     console.error("[ManagerNotification] failed", {
@@ -304,6 +327,6 @@ export async function deliverManagerNotification(input: {
       type: input.type,
       error,
     });
-    return { status: "failed", error: "通知服務暫時無法使用" };
+    return { status: "failed", error: "通知服務暫時無法使用", reasons: [runReason(error)] };
   }
 }
