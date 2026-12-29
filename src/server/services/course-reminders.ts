@@ -13,7 +13,7 @@ import { resolveCentralLineRecipientForCustomer } from "./central-line-recipient
 import { resolveVerifiedReminderLineRoute } from "./verified-reminder-line-route";
 import { buildPackageBookingReminderLineMessages, buildPackageBookingTestReminderLineMessages } from "./trial-booking-reminder-line-message";
 
-import { COURSE_MODULE_NOT_ENABLED_REASON, courseStoresRequiringActivation, emptyCourseReminderSummary, runIsolatedCourseStore, skipCourseStore, type CourseReminderSummary } from "./course-reminder-store-isolation";
+import { COURSE_MODULE_NOT_ENABLED_REASON, countCourseFailure, courseStoresRequiringActivation, emptyCourseReminderSummary, runIsolatedCourseStore, skipCourseStore, type CourseReminderSummary } from "./course-reminder-store-isolation";
 import { COURSE_REMINDER_TRIGGER, COURSE_REMINDER_DEFAULT, getCourseReminderCandidates, prepareCourseReminderEvent, courseReminderRetryKey } from "./course-reminder-events";
 export { COURSE_REMINDER_TRIGGER, COURSE_REMINDER_DEFAULT, courseReminderId, getCourseReminderCandidates } from "./course-reminder-events";
 
@@ -64,7 +64,7 @@ export async function runCourseReminders(now=new Date(),onlyStoreId?:string):Pro
      await tx.messageLog.update({where:{id},data:{status:sent.success?"SENT":"FAILED",lineRoute:route.channel,sentAt:sent.success?now:null,errorMessage:sent.success?null:sent.error}});
      return sent.success?"SENT" as const:"FAILED" as const;
     },{timeout:25000});
-    if(status==="SENT")summary.sent++;else if(status==="FAILED")summary.failed++;else summary.skipped++;
+    if(status==="SENT")summary.sent++;else if(status==="FAILED")await countCourseFailure(summary,id);else summary.skipped++;
    } catch (error) {
     summary.failed++;
     // Transaction failure may follow an accepted LINE request. Preserve an audit
@@ -81,5 +81,5 @@ export async function runCourseReminders(now=new Date(),onlyStoreId?:string):Pro
  if(acceptance) return summary;
  const {runCourseExpiryReminders}=await import("./course-expiry-reminders");
  const expiry=await runCourseExpiryReminders(now,onlyStoreId);
- return {total:summary.total+expiry.total,sent:summary.sent+expiry.sent,skipped:summary.skipped+expiry.skipped,failed:summary.failed+expiry.failed,failedStores:summary.failedStores+expiry.failedStores,stores:[...summary.stores,...expiry.stores]};
+ return {total:summary.total+expiry.total,sent:summary.sent+expiry.sent,skipped:summary.skipped+expiry.skipped,failed:summary.failed+expiry.failed,failures:[...summary.failures??[],...expiry.failures??[]],failedStores:summary.failedStores+expiry.failedStores,stores:[...summary.stores,...expiry.stores]};
 }

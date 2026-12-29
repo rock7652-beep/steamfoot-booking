@@ -33,3 +33,13 @@ it('records a store digest before a failed LINE feature lookup',async()=>{
  m.feature.mockRejectedValue(new Error('LINE feature unavailable'));const log=vi.spyOn(console,'error').mockImplementation(()=>{});
  try{await runDailyActionDigest();expect(m.record).toHaveBeenCalledOnce();expect(m.notify).not.toHaveBeenCalled();}finally{log.mockRestore();}
 });
+it("one store's exception keeps its stage and reason, and the others still get their digest", async () => {
+  m.stores.mockResolvedValue([{ id: "broken", slug: "broken", industryModule: "COURSE" }, { id: "course", slug: "course-store", industryModule: "COURSE" }]);
+  m.todos.mockRejectedValueOnce(new Error("Timed out fetching a new connection from the connection pool"));
+  m.notify.mockResolvedValue({ status: "sent", sentCount: 1, failedCount: 1, reasons: ["LINE_QUOTA"] });
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    expect(await runDailyActionDigest()).toMatchObject({ storesNotified: 1, failed: 2,
+      failures: [{ stage: "READ", code: "POOL_WAIT", count: 1 }, { stage: "DELIVER", code: "LINE_QUOTA", count: 1 }] });
+  } finally { log.mockRestore(); }
+});

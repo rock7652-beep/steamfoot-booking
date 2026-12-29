@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   updateLog: vi.fn(),
   claimLog: vi.fn(),
   push: vi.fn(),
+  quota: vi.fn(),
 }));
 vi.mock("@/server/beauty/manager-notifications",()=>({beautyManagerDeliveryAllowed:h.allowed}));
 vi.mock("@/lib/line", () => ({ pushMessage: h.push }));
@@ -33,6 +34,7 @@ vi.mock("@/lib/db", () => {
       create: h.createRecipient,
       update: h.updateRecipient,
     },
+    lineQuotaSetting: { findUnique: h.quota },
     managerNotificationLog: {
       create: h.createLog,
       findUnique: h.findLog,
@@ -232,6 +234,39 @@ describe("manager delivery preferences and durable deduplication", () => {
       createdAt: new Date(Date.now() - 24 * 3600000),
     });
     await deliverManagerNotification(event);
+    expect(h.push).not.toHaveBeenCalled();
+  });
+  const QUOTA = "LINE API 429: You have reached your monthly limit.";
+  const refused = (minutes: number) => ({ lastCheckedAt: new Date(Date.now() - minutes * 60000), lastError: "分店 LINE 已回報當月額度不足，請查看發送異常紀錄" });
+  it("waits an hour between tries once LINE refused the store for its quota, then retries the same notice with its own key", async () => {
+    h.createLog.mockRejectedValue(duplicate());
+    h.findLog.mockResolvedValue({ id: "retry-uuid", status: "FAILED", createdAt: new Date(), renderedBody: "original", errorMessage: QUOTA });
+    h.claimLog.mockResolvedValue({ count: 1 });
+    h.quota.mockResolvedValue(refused(15));
+    expect(await deliverManagerNotification(event)).toMatchObject({ status: "failed", reasons: ["LINE_QUOTA"], attempted: false });
+    expect(h.claimLog).not.toHaveBeenCalled();
+    expect(h.push).not.toHaveBeenCalled();
+    h.quota.mockResolvedValue(refused(60));
+    h.push.mockResolvedValue({ success: false, error: QUOTA });
+    expect(await deliverManagerNotification(event)).toMatchObject({ status: "failed", reasons: ["LINE_QUOTA"], attempted: true });
+    expect(h.push).toHaveBeenCalledTimes(1);
+    expect(h.push.mock.calls[0][3]).toBe("retry-uuid");
+  });
+  it.each([
+    ["the quota was checked again and is fine", { lastCheckedAt: new Date(), lastError: null }, QUOTA],
+    ["the last failure was not the quota", { lastCheckedAt: new Date(), lastError: "分店 LINE 已回報當月額度不足" }, "LINE API 500"],
+  ])("does not wait when %s", async (_name, setting, errorMessage) => {
+    h.createLog.mockRejectedValue(duplicate());
+    h.findLog.mockResolvedValue({ id: "retry-uuid", status: "FAILED", createdAt: new Date(), renderedBody: "original", errorMessage });
+    h.claimLog.mockResolvedValue({ count: 1 });
+    h.quota.mockResolvedValue(setting);
+    await deliverManagerNotification(event);
+    expect(h.push).toHaveBeenCalledTimes(1);
+  });
+  it("never resends an unconfirmed send, and keeps reporting it", async () => {
+    h.createLog.mockRejectedValue(duplicate());
+    h.findLog.mockResolvedValue({ status: "PENDING" });
+    expect(await deliverManagerNotification(event)).toMatchObject({ status: "failed", reasons: ["IN_PROGRESS"], attempted: true });
     expect(h.push).not.toHaveBeenCalled();
   });
   it("isolates recipient failures and records both outcomes", async () => {

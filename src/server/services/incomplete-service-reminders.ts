@@ -1,6 +1,8 @@
 import {digitalManagerCronPreviewScope} from "../../../scripts/digital-manager-cron-preview-scope.mjs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { addDelivery, addFailure, type RunFailure } from "@/lib/ops-run";
+import { runReason } from "@/server/services/ops-diagnosis";
 import { toLocalDateStr, formatTWDateTime, parseTaipeiDateTime,dayRange } from "@/lib/date-utils";
 import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-notifications";
 import {recordDigitalManagerNotice,resolveDigitalManagerNotice} from "@/server/services/digital-manager-notices";
@@ -55,6 +57,7 @@ export interface IncompleteServiceReminderResult {
   sent: number;
   skipped: number;
   failed: number;
+  failures: RunFailure[];
 }
 
 type IncompleteCandidate={id:string;storeId:string;bookingDate:Date;slotTime:string;customer:{name:string};store:{slug:string};courseSessionId:string|null;courseEndsAt:Date|null};
@@ -106,7 +109,8 @@ export async function runIncompleteServiceReminders(now = new Date()): Promise<I
   });
   let steamfootCandidates:Awaited<typeof steamfootQuery>=[];
   let steamQueryFailed=false;
-  try{steamfootCandidates=await steamfootQuery;}catch{steamQueryFailed=true;console.error('[IncompleteServiceReminder] steam candidates failed');}
+  const failures:RunFailure[]=[];
+  try{steamfootCandidates=await steamfootQuery;}catch(error){steamQueryFailed=true;addFailure(failures,"READ",runReason(error));console.error('[IncompleteServiceReminder] steam candidates failed');}
 
   const { getIncompleteCourseCandidates, isCourseBookingStillIncomplete } = await import("@/server/queries/course-manager-todos");
   let courseCandidates: Awaited<ReturnType<typeof getIncompleteCourseCandidates>> = [];
@@ -115,10 +119,12 @@ export async function runIncompleteServiceReminders(now = new Date()): Promise<I
     courseCandidates = await getIncompleteCourseCandidates(now,{includeWithoutLine:true});
   } catch (error) {
     courseQueryFailed = true;
+    addFailure(failures, "READ", runReason(error));
     console.error("[IncompleteServiceReminder] course candidates failed", { error: error instanceof Error ? error.message : "Unknown error" });
   }
   const unrecorded=await Promise.allSettled([getUnrecordedSteamIncomplete(earliestBookingDate,latestBookingDate),getUnrecordedCourseIncomplete(now)]);
   const unrecordedFailed=unrecorded.filter(result=>result.status==='rejected').length;
+  for(const item of unrecorded)if(item.status==='rejected')addFailure(failures,"READ",runReason(item.reason));
   if(unrecordedFailed)console.error('[IncompleteServiceReminder] unrecorded candidate query failed');
   const key=(item:IncompleteCandidate)=>JSON.stringify([item.courseSessionId?'course':'steam',item.storeId,item.id]);
   const lineCandidates=[
@@ -137,6 +143,7 @@ export async function runIncompleteServiceReminders(now = new Date()): Promise<I
     sent: 0,
     skipped: 0,
     failed: (courseQueryFailed ? 1 : 0)+(steamQueryFailed ? 1 : 0)+unrecordedFailed,
+    failures,
   };
 
   for (const candidate of candidates) {
@@ -189,6 +196,9 @@ export async function runIncompleteServiceReminders(now = new Date()): Promise<I
         ...(candidate.courseSessionId ? { courseSessionId: candidate.courseSessionId } : {}),
       });
 
+      // Nothing was sent now: the earlier failure keeps its own record and is not a new one on every run.
+      const waiting = delivery.status === "failed" && delivery.attempted === false;
+      if (!waiting) addDelivery(failures, delivery);
       if (delivery.status === "sent") {
         result.sent += 1;
         if (delivery.failedCount > 0) result.failed += 1;
@@ -196,7 +206,7 @@ export async function runIncompleteServiceReminders(now = new Date()): Promise<I
           where: { id: claimId },
           data: { outcome: delivery.failedCount > 0 ? "PARTIAL" : "SENT" },
         });
-      } else if (delivery.status === "skipped") {
+      } else if (delivery.status === "skipped" || waiting) {
         result.skipped += 1;
         await releaseClaim(claimId);
       } else {
@@ -205,6 +215,7 @@ export async function runIncompleteServiceReminders(now = new Date()): Promise<I
       }
     } catch (error) {
       result.failed += 1;
+      addFailure(failures, claimId ? "DELIVER" : "READ", runReason(error));
       if (claimId) await releaseClaim(claimId);
       console.error("[IncompleteServiceReminder] booking failed", {
         bookingId: candidate.id,

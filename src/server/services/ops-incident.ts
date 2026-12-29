@@ -4,10 +4,11 @@ import {inferCause} from "./ops-diagnosis";
 import {prisma} from "@/lib/db";
 import {AUDIT_FAST_ATTEMPTS} from "./operation-audit-outbox";
 import {OPS_BEAT,expectedJobs} from "./ops-heartbeat";
+import {parseFailures} from "@/lib/ops-run";
 import {diagnose,firstCase,groupOps,opsStats,opsVisible,type OpsClosure,type OpsRow} from "@/lib/ops-incident";
 
 type Raw=Omit<OpsRow,"cause"|"exhausted">&{position:number;sample:string|null;notice:string|null;unconfirmed:boolean|null;
-  "quotaOnly":boolean|null;gaveUp:boolean|null};
+  "quotaOnly":boolean|null;gaveUp:boolean|null;runStatus:string|null;sent:number|null;skipped:number|null;failures:unknown};
 
 /** Sanitized read model shared by the HQ page and the external watchdog. Raw text stays in this function. */
 async function readIncidents(){
@@ -24,6 +25,7 @@ async function readIncidents(){
     c.status='PARTIAL' AND coalesce((c.summary#>>'{courseReminders,failed}')::int,0)=0 AND coalesce((c.summary#>>'{courseReminders,failedStores}')::int,0)=0
       AND (SELECT bool_and(d->>'error' ILIKE '%monthly limit%') FROM jsonb_array_elements(CASE WHEN jsonb_typeof(c.summary#>'{reminders,details}')='array'
         THEN c.summary#>'{reminders,details}' ELSE '[]'::jsonb END) d WHERE d->>'status'='FAILED') AS "quotaOnly",
+    c.status::text AS "runStatus",c.sent,c.skipped,c.summary->'failures' AS failures,
     CASE WHEN g.code='AUDIT' THEN EXISTS(SELECT FROM "OperationAuditOutbox" o WHERE o.payload->>'storeId'=g.scope AND o."deliveredAt" IS NULL AND o.attempts>=${AUDIT_FAST_ATTEMPTS}) END AS "gaveUp",
     CASE WHEN g.position=1 AND g.closed IS NULL AND g.code IN ('OPERATION_CLAIM','UNAPPROVED_PRICE') AND g.source<>'品牌 AI' THEN (
       SELECT count(*)::int FROM "StoreAiTrialLog" l WHERE l."storeId"=g.scope AND l."createdAt" AT TIME ZONE 'UTC'>g.first AND l.outcome='ANSWER'
@@ -42,9 +44,10 @@ async function readIncidents(){
   LEFT JOIN "CronRunLog" c ON g.code='RUN' AND c.id=latest.ref
   WHERE g.position=1 OR g.closed>=${since} ORDER BY g.closed NULLS FIRST,g.last DESC LIMIT 2000`;
   const now=Date.now();
-  const all=raw.map(({sample,notice,unconfirmed,quotaOnly,gaveUp,...row})=>{
-    const cause=diagnose(row,{hypothesis:sample?inferCause(sample):null,notice,unconfirmed:!!unconfirmed,quotaOnly:!!quotaOnly});
-    return {...row,cause,exhausted:!!gaveUp,operation:sample?.match(/Invalid `prisma\.([$A-Za-z]+(?:\.[A-Za-z]+)?)\(\)`/)?.[1]??null};
+  const all=raw.map(({sample,notice,unconfirmed,quotaOnly,gaveUp,runStatus,sent,skipped,failures,...row})=>{
+    const run=runStatus?{status:runStatus,sent,skipped,failures:parseFailures(failures)}:null;
+    const cause=diagnose(row,{hypothesis:sample?inferCause(sample):null,notice,unconfirmed:!!unconfirmed,quotaOnly:!!quotaOnly,run:run?.failures});
+    return {...row,cause,run,exhausted:!!gaveUp,operation:sample?.match(/Invalid `prisma\.([$A-Za-z]+(?:\.[A-Za-z]+)?)\(\)`/)?.[1]??null};
   });
   return {
     rows:all.filter(r=>r.position===1) as OpsRow[],
@@ -139,6 +142,8 @@ export async function collectOps(){
      FROM "Store" s CROSS JOIN unnest(${[...firstCase.originalTimes]}::bigint[]) t WHERE s.slug='silverlily'
    UNION ALL SELECT '排程 · '||"jobName",'RUN','',"startedAt",id
      FROM "CronRunLog" WHERE "startedAt">=${since} AND (status IN ('FAILED','PARTIAL') OR (status='STARTED' AND "startedAt"<${stale}))
+     -- Stopped only by a store's LINE quota: the refused message below already opens that store's own incident.
+     AND (summary @@ 'exists($.failures[*]) && !exists($.failures[*] ? (@.code != "LINE_QUOTA"))') IS NOT TRUE
    -- Silent: neither a good run nor a recorded failure within the job's own deadline.
    UNION ALL SELECT '排程 · '||l.job,'LATE','',l.at+l.minutes*interval '1 minute','late-'||l.job||'@'||extract(epoch from l.at)::bigint FROM (
      SELECT v.job,v.minutes,coalesce(

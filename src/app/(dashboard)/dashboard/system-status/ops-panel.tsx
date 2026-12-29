@@ -1,6 +1,7 @@
 "use client";
 import {useRef,useState,useTransition} from "react";
 import {collectorState,firstCase,followsAnother,groupOps,incidentStatus,opsTitle,ownerOf,playbookOf,reviewable,type OpsRow,type opsStats} from "@/lib/ops-incident";
+import {describeFailure} from "@/lib/ops-run";
 import type {OpsRead} from "@/server/services/ops-incident";
 import {formatTWDateTime} from "@/lib/date-utils";
 import {reviewOpsIncidentAction} from "@/server/actions/ops-incident";
@@ -90,7 +91,12 @@ export function OpsPanel({rows:all,available,heartbeat,stats,coreIssues,checkedA
     <div><h4 className="font-semibold">發生什麼事</h4><p>{book.symptom}</p>
      {!!selected.repeats&&<p>之後另有 {selected.repeats} 則回覆出現同樣問題，送出前已修正。</p>}
      {same.length>0&&<p>同一原因也影響：{same.map(opsTitle).join("、")}。</p>}</div>
-    <div><h4 className="font-semibold">原因（{certainty[book.certainty]}）</h4><p>{book.cause}</p></div>
+    <div><h4 className="font-semibold">原因（{certainty[book.certainty]}）</h4><p>{book.cause}</p>
+     {selected.run&&<div className="mt-2 rounded-xl bg-earth-50 p-3">
+      {selected.run.sent!==null&&<p>最近一次：{selected.run.sent>0?"部分完成":"未完成"}，完成 {selected.run.sent} 筆、略過 {selected.run.skipped??0} 筆。</p>}
+      {selected.run.failures.length?<ul className="list-disc pl-5">{selected.run.failures.map(f=><li key={f.stage+f.code}>{describeFailure(f)}</li>)}</ul>
+       :<p>這次執行沒有留下失敗原因。</p>}
+     </div>}</div>
     <div><h4 className="font-semibold">處理方式</h4><p>{levels[book.level]}{book.repair}</p></div>
     <div><h4 className="font-semibold">結案條件</h4><p>{book.proof}</p>
      {selected.verified&&!selected.closed&&<p>第一次成功：{formatTWDateTime(selected.verified)}。</p>}
