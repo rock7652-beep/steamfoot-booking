@@ -54,6 +54,7 @@ describe("review action",()=>{
  it("closes a reviewable incident once and refuses the rest",async()=>{
   m.session.mockResolvedValue({id:"hq",role:"ADMIN"});m.tx.mockResolvedValue(true);
   expect(await reviewOpsIncidentAction(input)).toEqual({success:true,data:null});
+  expect(m.beat).not.toHaveBeenCalled();
   m.query.mockResolvedValueOnce([{...raw,verified:last}]);
   expect((await reviewOpsIncidentAction(input)).success).toBe(false);
   expect(m.tx).toHaveBeenCalledTimes(1);

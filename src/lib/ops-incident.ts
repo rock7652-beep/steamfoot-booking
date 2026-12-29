@@ -68,6 +68,16 @@ export function diagnose(r:{source:string;code:string},e:OpsEvidence={}):OpsCaus
 }
 export function playbookOf(r:Pick<OpsRow,"cause">):Playbook{return playbooks[r.cause];}
 export function ownerOf(r:Pick<OpsRow,"cause"|"scope">){return r.cause==="LINE_QUOTA"&&r.scope?"門市處理":"總部查核";}
+// A contact decision can coexist with a technical cause. No change to watchdog rules.
+export function queueFor(r:OpsRow,now:number){
+  const group=groupOps(r,now);
+  if(group==="修復中")return "系統追蹤";
+  if(group!=="待處理")return group;
+  if(ownerOf(r)==="門市處理")return "門市處理";
+  if(["MESSAGE","CARD_NOTICE_POOL","NOTICE_RETRY","PERMISSION","LINE_QUOTA"].includes(r.cause))
+    return "需要你確認";
+  return "待技術處理";
+}
 /** The same open cause already has its own incident, e.g. reminders that failed only on an exhausted LINE quota. */
 export function followsAnother(r:OpsRow,rows:OpsRow[]){
   return !r.closed&&r.cause==="LINE_QUOTA"&&r.code!=="LINE_QUOTA"&&rows.some(o=>o.code==="LINE_QUOTA"&&!o.closed);

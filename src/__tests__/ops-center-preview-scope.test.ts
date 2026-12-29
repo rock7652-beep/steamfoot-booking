@@ -13,3 +13,21 @@ it.each([
  {DATABASE_URL:db.replace("ttworfzgwejdeolegkxl","qijlnhtpbintanzpxkvf")},{DIRECT_URL:""},{VERCEL_ENV:"production"},
  {BRAND_AI_ENABLED:"1"},{BEAUTY_NOTIFICATIONS_ENABLED:"1"},{OPENAI_API_KEY:"x"},{LINE_DELIVERY_RESUME_AT:"x"},{PRODUCTION_MIGRATION_TARGET:"x"},{VERCEL_GIT_REPO_OWNER:"other"},
 ])("refuses %o",change=>expect(()=>assertReviewedReleaseEnvironment({...env,...change})).toThrow());
+
+const focus={...env,VERCEL_GIT_COMMIT_REF:"ui/ops-focus"};
+it("admits only the isolated ops focus build on both Vercel build roots",()=>{
+ expect(assertReviewedReleaseEnvironment(focus)).toBe("module-roster-preview");
+ for(const root of ["/vercel/path0","/vercel/build"])
+  expect(()=>assertTeachingPreviewPackaging(focus,root)).not.toThrow();
+});
+it.each([
+ {VERCEL_GIT_COMMIT_REF:"ui/ops-focus-copy"},{VERCEL_ENV:"production"},{VERCEL_PROJECT_ID:"other"},
+ {DATABASE_URL:db.replace("ttworfzgwejdeolegkxl","qijlnhtpbintanzpxkvf")},{DIRECT_URL:""},
+ {BRAND_AI_ENABLED:"1"},{BEAUTY_NOTIFICATIONS_ENABLED:"1"},{LINE_DELIVERY_RESUME_AT:"x"},
+ {OPENAI_API_KEY:"x"},{PRODUCTION_MIGRATION_TARGET:"x"},{VERCEL_GIT_REPO_SLUG:"other"},
+ {WORKERS_CI_BRANCH:"ui/ops-focus"},{CF_PAGES_BRANCH:"ui/ops-focus"},{BEAUTY_DATABASE_URL:"x"},
+])("rejects unsafe focus preview %o",change=>{
+ const bad={...focus,...change};
+ expect(()=>assertReviewedReleaseEnvironment(bad)).toThrow();
+ expect(()=>assertTeachingPreviewPackaging(bad,"/vercel/path0")).toThrow();
+});

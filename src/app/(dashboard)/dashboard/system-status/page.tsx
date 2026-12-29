@@ -259,26 +259,26 @@ export default async function SystemStatusPage() {
       />}
 
       {/* 核心營運 */}
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-earth-800">核心營運</h2>
+      <details className="space-y-2" open={!ops || coreResults.some(r=>r.status==="error"||r.status==="attention")}>
+        <summary className="cursor-pointer py-3 text-sm font-semibold text-earth-800">核心營運</summary>
         <p className="text-xs text-earth-400">預約、顧客、交易、通知等核心功能狀態</p>
         <div className="space-y-1.5">
           {coreResults.map((r, i) => (
             <StatusRow key={i} result={r} />
           ))}
         </div>
-      </section>
+      </details>
 
       {/* 進階模組 */}
-      <section className="space-y-2">
-        <h2 className="text-sm font-semibold text-earth-800">進階模組</h2>
+      <details className="space-y-2" open={!ops || advancedResults.some(r=>r.status==="error"||r.status==="attention")}>
+        <summary className="cursor-pointer py-3 text-sm font-semibold text-earth-800">進階模組</summary>
         <p className="text-xs text-earth-400">選配功能，未啟用不影響日常營運</p>
         <div className="space-y-1.5">
           {advancedResults.map((r, i) => (
             <StatusRow key={i} result={r} />
           ))}
         </div>
-      </section>
+      </details>
 
       <p className="text-[10px] text-earth-300 text-center">
         檢查時間：{checkedAt.toLocaleString("zh-TW", { timeZone: "Asia/Taipei" })}

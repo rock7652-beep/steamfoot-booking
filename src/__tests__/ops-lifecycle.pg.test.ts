@@ -9,7 +9,7 @@ vi.mock("server-only",()=>({}));
 vi.mock("@/lib/audit-db-context",()=>({withoutAuditActor:(fn:()=>unknown)=>fn()}));
 vi.mock("@/lib/db",()=>({get prisma(){return db;}}));
 import {deliverOperationAudits,AUDIT_FAST_ATTEMPTS,AUDIT_MAX_ATTEMPTS} from "@/server/services/operation-audit-outbox";
-import {collectOps,readOps,recordCalendarProof,reviewOpsIncident} from "@/server/services/ops-incident";
+import {reviewCandidate,collectOps,readOps,recordCalendarProof,reviewOpsIncident} from "@/server/services/ops-incident";
 import {withOpsHeartbeat} from "@/server/services/ops-heartbeat";
 import {followsAnother,groupOps,incidentStatus} from "@/lib/ops-incident";
 
@@ -208,10 +208,12 @@ describe.skipIf(!url)("ops incident lifecycle",()=>{
   expect(seen).toMatchObject({cause:"RATE",release:"abc123"});
   expect(JSON.stringify(await rows())).not.toContain("private-secret");
   await error("e2",4);await collectOps();
+  expect(await reviewCandidate(seen)).toBeUndefined();
   expect(await reviewOpsIncident(seen,"hq")).toBe(false);
   const latest=(await find("系統","UNKNOWN","b"))!;
   // Happened before the review but not collected yet: nobody has seen it.
   await error("unseen",3);
+  expect(await reviewCandidate(latest)).toMatchObject({scope:"b",code:"UNKNOWN"});
   expect((await Promise.all([reviewOpsIncident(latest,"hq"),reviewOpsIncident(latest,"hq")])).filter(Boolean)).toHaveLength(1);
   expect(await find("系統","UNKNOWN","b")).toMatchObject({closed:expect.any(Date),how:"review",count:2});
   expect((await q(`SELECT action,"actorUserId","storeId" FROM "AuditLog"`)).rows).toEqual([{action:"OPS_INCIDENT_REVIEWED",actorUserId:"hq",storeId:"b"}]);

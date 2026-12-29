@@ -1,6 +1,7 @@
 import { isIsolatedCourseConnection } from "./course-preview-scope.mjs";
 
 /** Ops center acceptance: isolated Preview only, no AI, outbound delivery or migrations. */
+export const OPS_FOCUS_PREVIEW_BRANCH = "ui/ops-focus";
 export const OPS_CENTER_PREVIEW_BRANCH = "claude/funny-edison-vh0lvo";
 export const SINGLE_SERVICE_VOID_PREVIEW_BRANCH = "fix/shared-single-service-void-restore-20261118";
 export const TRIAL_VOID_PREVIEW_BRANCH = "fix/shared-trial-void-restore-20261118";
@@ -72,6 +73,7 @@ const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
   "fix/liff-health-change-range-20261104",
   "fix/liff-health-timeout-20261214",
   OPS_CENTER_PREVIEW_BRANCH,
+  OPS_FOCUS_PREVIEW_BRANCH,
   "fix/in-person-login-alert-20261220", // #1799: exact user-authorized isolated Preview only.
   "perf/line-cache-probe-20261215",
   SCHEDULE_CONFLICT_PREVIEW_BRANCH, CALENDAR_PHASE_PREVIEW_BRANCH,

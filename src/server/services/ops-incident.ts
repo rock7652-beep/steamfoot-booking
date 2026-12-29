@@ -10,13 +10,15 @@ type Raw=Omit<OpsRow,"cause"|"exhausted">&{position:number;sample:string|null;no
   "quotaOnly":boolean|null;gaveUp:boolean|null};
 
 /** Sanitized read model shared by the HQ page and the external watchdog. Raw text stays in this function. */
-async function readIncidents(){
+type Target=Pick<OpsRow,"scope"|"source"|"code"|"last">;
+async function readIncidents(target?:Target){
   const since=new Date(Date.now()-30*86400000);
   const raw=await prisma.$queryRaw<Raw[]>`
   WITH grouped AS (
    SELECT h.*,row_number() OVER(PARTITION BY scope,source,code ORDER BY cycle DESC)::int AS position,
    array_agg(closed) FILTER(WHERE closed IS NOT NULL) OVER(PARTITION BY scope,source,code ORDER BY cycle DESC ROWS BETWEEN CURRENT ROW AND UNBOUNDED FOLLOWING) AS closures
    FROM "OpsIncidentHistory" h
+   ${target?Prisma.sql`WHERE h.scope=${target.scope} AND h.source=${target.source} AND h.code=${target.code} AND h.closed IS NULL AND h.last=timezone('UTC',${target.last}::timestamptz)`:Prisma.empty}
   )
   SELECT g.source,g.code,g.scope,g.cycle,g.closed,g.verified,g.how,g.unsettled,g.closures,g.position,g.count,g.first,g.last,g.recent,
     left(e.message,1200) AS sample,e.metadata->>'release' AS release,
@@ -51,6 +53,9 @@ async function readIncidents(){
     closures:all.map((r):OpsClosure=>({cause:r.cause,how:r.how??null,first:r.first,closed:r.closed??null,cycle:r.cycle,open:r.closed?null:groupOps(r,now)})),
   };
 }
+export async function reviewCandidate(target:Target){
+  return (await readIncidents(target)).rows[0];
+}
 async function heartbeat(){
   return (await prisma.cronRunLog.findFirst({where:{id:OPS_BEAT},select:{startedAt:true}}))?.startedAt??null;
 }
@@ -81,11 +86,11 @@ export async function reviewOpsIncident(input:{scope:string;source:string;code:s
   return prisma.$transaction(async tx=>{
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`ops-review:${input.scope}:${input.source}:${input.code}`}))`;
     const [open]=await tx.$queryRaw<Array<{cycle:number;first:Date}>>`SELECT cycle,first FROM "OpsIncidentHistory"
-      WHERE scope=${input.scope} AND source=${input.source} AND code=${input.code} AND closed IS NULL AND last=${input.last}`;
+      WHERE scope=${input.scope} AND source=${input.source} AND code=${input.code} AND closed IS NULL AND verified IS NULL AND last=timezone('UTC',${input.last}::timestamptz)`;
     if(!open)return false;
     await tx.$executeRaw`INSERT INTO "OpsIncidentSignal"(scope,source,code,ref,"at",ok,via)
       SELECT scope,source,code,ref,timezone('UTC',now()),true,'review' FROM "OpsIncidentSignal"
-      WHERE scope=${input.scope} AND source=${input.source} AND code=${input.code} AND NOT ok AND "at">=${open.first} AND "at"<=${input.last}
+      WHERE scope=${input.scope} AND source=${input.source} AND code=${input.code} AND NOT ok AND "at">=timezone('UTC',${open.first}::timestamptz) AND "at"<=timezone('UTC',${input.last}::timestamptz)
       ON CONFLICT (scope,source,code,ref,ok) DO UPDATE SET via='review',"at"=EXCLUDED."at" WHERE "OpsIncidentSignal".via IS NULL`;
     await tx.auditLog.create({data:{actorUserId,storeId:input.scope||null,module:"SYSTEM",targetType:"OpsIncident",
       targetId:`${input.source}:${input.code}`.slice(0,190),action:"OPS_INCIDENT_REVIEWED",summary:`總部確認維運事件結案（第 ${open.cycle} 次開案）`}});

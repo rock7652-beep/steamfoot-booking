@@ -2,7 +2,7 @@ import {existsSync} from "node:fs";
 import {it,expect,vi,describe} from "vitest";
 vi.mock("server-only",()=>({}));
 import {inferCause} from "@/server/services/ops-diagnosis";
-import {collectorState,diagnose,firstCase,followsAnother,groupOps,incidentStatus,opsStats,opsTitle,ownerOf,playbookOf,reviewable,OPS_STALE_MS,type OpsClosure,type OpsRow} from "@/lib/ops-incident";
+import {queueFor,collectorState,diagnose,firstCase,followsAnother,groupOps,incidentStatus,opsStats,opsTitle,ownerOf,playbookOf,reviewable,OPS_STALE_MS,type OpsClosure,type OpsRow} from "@/lib/ops-incident";
 import {playbooks} from "@/lib/ops-playbook";
 const now=Date.parse("2026-12-28T12:00:00Z"),ago=(h:number)=>new Date(now-h*3600000);
 const row:OpsRow={scope:"test",source:"系統",code:"UNKNOWN",cause:"UNKNOWN",cycle:1,count:1,first:ago(2),last:ago(2),industry:null,store:null};
@@ -87,4 +87,14 @@ it("shows plain titles and keeps the 31 seeded events exact",()=>{
  expect(opsTitle({source:"LINE",code:"LINE_QUOTA"})).toBe("LINE 每月額度已用完");
  expect(new Set(firstCase.originalTimes).size).toBe(31);
  expect(playbookOf({cause:"CALENDAR"}).pr).toBe(1800);
+});
+
+it("separates HQ decisions, technical backlog, store work and unverified retries",()=>{
+ const sample={...row,first:new Date(now-1000),cycle:1,scope:"a"};
+ expect(queueFor({...sample,cause:"CARD_NOTICE_POOL"},now)).toBe("需要你確認");
+ expect(queueFor({...sample,cause:"LINE_QUOTA"},now)).toBe("門市處理");
+ expect(queueFor({...sample,cause:"DB_TRANSACTION"},now)).toBe("待技術處理");
+ expect(queueFor({...sample,cause:"RUN"},now)).toBe("系統追蹤");
+ expect(queueFor({...sample,cause:"RUN",exhausted:true},now)).toBe("待技術處理");
+ expect(queueFor({...sample,cause:"MESSAGE",closed:new Date(now)},now)).toBe("已結案");
 });
