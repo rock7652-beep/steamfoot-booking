@@ -1,10 +1,11 @@
 import {digitalManagerCronPreviewScope} from "../../../../../scripts/digital-manager-cron-preview-scope.mjs";
 import { NextRequest, NextResponse } from "next/server";
 import { runDailyActionDigest } from "@/server/services/daily-action-digest";
+import { withOpsHeartbeat } from "@/server/services/ops-heartbeat";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+async function run(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
     console.error("[DailyActionDigestCron] CRON_SECRET not configured");
@@ -27,3 +28,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withOpsHeartbeat("daily-action-digest", 1440, run);

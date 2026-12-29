@@ -19,6 +19,7 @@
     "upgrade:zhubei-messenger-flow": "tsx scripts/upgrade-zhubei-messenger-digital-butler-flow.ts",
     "audit:messenger-production": "tsx scripts/messenger-production-audit.ts",
     "ops:diagnose-reminder": "node --import tsx scripts/diagnose-reminder-run.mjs",
+    "ops:test-calendar": "vitest run --maxWorkers=3 calendar-ops-31 sports-month-coverage sports-capacity-calendar-read sports-series-capacity-isolation sports-calendar-transaction-wait sports-subscription-expansion sports-formalization sports-course-cancellation sports-assigned-makeup sports-permanent-capacity music-fixed-periods music-opening-calendar-actions music-period-card-eligibility beauty-transactions beauty-native-schedule beauty-rental-conflict beauty-member-booking-contract beauty-member-booking-auth beauty-booking-line-finalization sports-permanent-series sports-roster-balance music-schedule-dropdowns course-schedule-check",
     "postinstall": "npm run generate:clients",
     "postbuild": "node scripts/production-postgres-packaging.mjs --if-production && node scripts/teaching-preview-packaging.mjs --if-preview && node scripts/referral-production-release-review.mjs --read-only && node scripts/operation-guide-preview-packaging.mjs --if-guide-preview",
     "qa:acceptance": "node scripts/qa/shared-acceptance/disposable.mjs",

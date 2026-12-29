@@ -9,7 +9,8 @@ import { resolveCentralLineRecipientForCustomer } from "./central-line-recipient
 import { resolveVerifiedReminderLineRoute } from "./verified-reminder-line-route";
 import { rememberDeliveredNoticeQuotesLater } from "./care-notice-quotes";
 
-/** Shared channel, preview, quota and identity policy for course card notifications. Caller holds store lock. */
+/** Shared channel, preview, quota and identity policy for course card notifications. Caller holds store lock.
+ * Every read uses the caller's tx: it already holds the only pooled connection, so the outer client would wait for itself. */
 export async function deliverCourseCardNotification(tx:Prisma.TransactionClient,input:{
   id:string;storeId:string;person:{id:string;lineUserId:string|null;lineLinkStatus:string};messages:LineMessage[];retryKey:string;now:Date;eventCreatedAt?:Date;transactionScoped?:boolean;
   /** A customer care notice: keep its delivered original for the butler (E7). Staff notices are not archived. */
@@ -20,9 +21,9 @@ export async function deliverCourseCardNotification(tx:Prisma.TransactionClient,
   if(isPreviewExternalIntegrationBlocked()) return skip("隔離預覽未向外發送；不代表 LINE 送達");
   const range=monthRange(toLocalMonthStr(now));
   const count=await tx.messageLog.count({where:input.transactionScoped?{storeId,id:{not:id},OR:[{status:"SENT",sentAt:{gte:range.start,lte:range.end}},{status:"PENDING",createdAt:{gte:range.start,lte:range.end}}]}:{storeId,status:"SENT",sentAt:{gte:range.start,lte:range.end}}});
-  if(!checkReminderSendLimit(await (input.transactionScoped?getStoreForPlanByStoreId(storeId,tx):getStoreForPlanByStoreId(storeId)),count).allowed) return skip("已達本月提醒額度");
-  const recipient=await (input.transactionScoped?resolveCentralLineRecipientForCustomer(person.id,storeId,tx):resolveCentralLineRecipientForCustomer(person.id,storeId));
-  const route=input.transactionScoped?await resolveVerifiedReminderLineRoute(storeId,person.lineLinkStatus==="LINKED"?person.lineUserId:null,recipient,person.id,tx):await resolveVerifiedReminderLineRoute(storeId,person.lineLinkStatus==="LINKED"?person.lineUserId:null,recipient,person.id);
+  if(!checkReminderSendLimit(await getStoreForPlanByStoreId(storeId,tx),count).allowed) return skip("已達本月提醒額度");
+  const recipient=await resolveCentralLineRecipientForCustomer(person.id,storeId,tx);
+  const route=await resolveVerifiedReminderLineRoute(storeId,person.lineLinkStatus==="LINKED"?person.lineUserId:null,recipient,person.id,tx);
   if(route.status==="BLOCKED") return skip(`LINE 身分未確認：${route.reason}`);
   const eventCreatedAt=input.eventCreatedAt??(lineDeliveryResumeAt()?(await tx.messageLog.findUnique({where:{id},select:{createdAt:true}}))?.createdAt:now);
   if(!isLineDeliveryEventCurrent(eventCreatedAt))return skip("停發期間的舊通知不補發");

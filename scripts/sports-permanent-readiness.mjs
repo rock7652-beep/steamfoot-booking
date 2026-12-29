@@ -42,7 +42,9 @@ export const sportsPermanentReadinessSql = `SELECT
 /** @param {(sql:string)=>Promise<Array<Record<string,unknown>>>} query */
 export async function verifySportsPermanentReadiness(query) {
  let row;
- try { [row] = await query(sportsPermanentReadinessSql); } catch { throw new Error('運動固定課資料庫版本或權限尚未就緒。'); }
+ try { [row] = await query(sportsPermanentReadinessSql); } catch (error) {
+  if (error?.code === 'P2024' || error?.code === 'P2028') throw error;
+  throw new Error('運動固定課資料庫版本或權限尚未就緒。'); }
  if (!row || ['rls_enabled','version_matches','browser_blocked','app_can_use','columns_match','unique_request'].some(key=>row[key]!==true)) {
   throw new Error('運動固定課資料庫版本或權限尚未就緒。');
  }

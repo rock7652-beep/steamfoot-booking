@@ -1,7 +1,8 @@
 import { runTrialCare } from "@/server/services/trial-care";
+import { withOpsHeartbeat } from "@/server/services/ops-heartbeat";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
-export async function GET(request: Request) {
+async function run(request: Request) {
   if (!process.env.CRON_SECRET || request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) return Response.json({ error: "Unauthorized" }, { status: 401 });
   const started = Date.now();
   const result = await runTrialCare();
@@ -11,3 +12,5 @@ export async function GET(request: Request) {
     .catch((error) => { console.error(JSON.stringify({ event: "care_automation_run_failed", error: error instanceof Error ? error.name : "UnknownError" })); return { failed: 1 }; });
   return Response.json({ ...result, careAutomation }, { status: result.failed ? 500 : 200 });
 }
+
+export const GET = withOpsHeartbeat("trial-care", 5, run);

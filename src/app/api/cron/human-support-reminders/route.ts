@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runHumanSupportFinalReminders } from "@/server/services/human-support-handoff";
+import { withOpsHeartbeat } from "@/server/services/ops-heartbeat";
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+async function run(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
     console.error("[HumanSupportReminderCron] CRON_SECRET not configured");
@@ -28,3 +29,5 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
+export const GET = withOpsHeartbeat("human-support-reminders", 5, run);
