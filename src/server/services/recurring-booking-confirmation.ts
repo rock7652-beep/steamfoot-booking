@@ -53,6 +53,7 @@ export async function sendRecurringBookingConfirmation(recurrenceGroupId: string
       group.storeId,
       group.customer.lineUserId,
       centralRecipient,
+      group.customerId,
     );
     if (route.status === "BLOCKED") throw new Error(`LINE_RECIPIENT_UNAVAILABLE:${route.reason}`);
 

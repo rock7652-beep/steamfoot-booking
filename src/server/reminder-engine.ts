@@ -442,6 +442,7 @@ export async function runReminders(): Promise<SendResult> {
         bookingStoreId,
         customer.lineUserId,
         recipient,
+        booking.customerId,
       );
       if (route.status === "BLOCKED") {
         const reason = `LINE recipient unavailable: ${route.reason}`;

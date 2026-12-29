@@ -163,6 +163,7 @@ export async function runPlanExpiryNotifications(now = new Date()) {
         wallet.storeId,
         wallet.customer.lineLinkStatus === "LINKED" ? wallet.customer.lineUserId : null,
         centralRecipient,
+        wallet.customerId,
       );
       const messages = buildPlanExpiryLineMessages({
         customerName: wallet.customer.name,
