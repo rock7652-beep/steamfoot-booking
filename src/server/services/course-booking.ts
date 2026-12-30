@@ -7,6 +7,7 @@ import {assertCourseSchedulingMode} from "./course-scheduling-modes";
 import {courseChargeSettings,courseChargeSnapshot} from "@/lib/course-charge-settings";
 import { resolveSportsEntitlement, sportsEntitlementSnapshot, type SportsEntitlementFields } from "@/lib/sports-entitlement";
 import {sportsNativePreview} from "@/lib/sports-native-preview";
+import {oncePerTransaction} from "./course-transaction-memo";
 import { isMusicCourseStore, readCourseBusinessProfile } from "./course-business-profile";
 import { courseDebitPolicy, courseBookingWasDebited, correctedCourseBookingWillDebit } from "@/lib/course-debit-policy";
 import { assertCourseSelfBookingEnabled, assertCourseSelfLeaveEnabled, assertCourseSelfRescheduleEnabled } from "./course-self-booking";
@@ -237,7 +238,8 @@ export async function reserveCourseInTransaction(
   if (deferred) {
     if (actor.customerId || input.cardId || !input.customerId || input.trialPrice !== undefined)
       return fail("待繳費排課僅限店家替已建檔學員安排");
-    if (!(await sportsNativePreview(storeId)) && !(await isMusicCourseStore(tx,storeId)))
+    // The module lookup uses the main client's connection; ask once per transaction, not once per lesson.
+    if (!(await oncePerTransaction(tx,`sports-native:${storeId}`,()=>sportsNativePreview(storeId))) && !(await isMusicCourseStore(tx,storeId)))
       return fail("此模組未開放待繳費安排");
   }
   if(input.cardId===null&&!deferred){
