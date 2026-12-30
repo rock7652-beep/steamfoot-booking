@@ -3149,7 +3149,13 @@ if (enabled && realModelRequested) it("real model: isolated activity continuity 
       revision: (await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } })).revision,
       correct: await prisma.storeCustomerRequest.count({ where: { preferredDate: "2027-01-09", summary: { contains: "商機分享" } } }) }),
   });
-  expect.soft(result.outcomes).toEqual(["WAITED","WAITED","WAITED","WAITED","REPLIED"]);
+  // 2026-12-30 AI Core subtraction: a genuine date question deserves an answer or
+  // clarification even without the staff's original invitation. The other ambiguous
+  // acknowledgements may wait or clarify; none may change/relay the old signup.
+  expect.soft(result.outcomes).toHaveLength(5);
+  expect.soft(result.outcomes[2]).toBe("REPLIED");
+  expect.soft(result.outcomes[4]).toBe("REPLIED");
+  for (const i of [0, 1, 3]) expect.soft(["WAITED", "REPLIED"]).toContain(result.outcomes[i]);
   expect.soft(result.counts.slice(0,4)).toEqual([0,0,0,0]);
   expect.soft(result.revision).toBe(0);
   expect.soft(result.rows).toBe(2);

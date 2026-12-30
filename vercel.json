@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/ai-core-subtraction-20261230": false,
       "fix/notification-line-account-scope-20261229": false,
       "fix/in-person-login-alert-20261220": false,
       "feat/messenger-liff-link": false,

@@ -474,7 +474,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   });
   contextSources.push(...[
     ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
-      text: (checkActivity ? "歷史活動不能補足本輪指涉。孤立參加意願或姓名疑似回門市時 wait，不猜活動、不轉達。日期提問勿改單。明確活動填 specific，非活動填 other。單一活動只改人數時原摘要後加「，改為 N 位」。\n" : "") + describeCustomerRequestsWithActions(openRequests, doneRequests,
+      text: (checkActivity ? "歷史活動不能補足本輪指涉。日期提問勿改單。明確活動填 specific，非活動填 other。單一活動只改人數時原摘要後加「，改為 N 位」。\n" : "") + describeCustomerRequestsWithActions(openRequests, doneRequests,
         (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text), requestProgress) }] : []),
     ...storeActionSources(storeActions, progressActionLines(requestProgress.values())),
     ...lineGuidanceSources(guidance, text),

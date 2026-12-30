@@ -332,12 +332,12 @@ export async function runStoreAiTrial(input: {
   const allowed = scope === "normal" ? tools : scope === "interest" ? tools.filter(t => t.name === "relay_customer_request") : [];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, allowed, channel, steamfoot, careTurn, scope);
   if (channel !== "TRIAL") domain.turnContext = pendingOperation ? "有待確認操作，先核對顧客意圖、最新紀錄與確認條件。"
-    : scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
-    : scope === "interest" ? (allowed.length ? "補充你詢問的活動人數，依工具結果回覆，意願不等於報名。"
-      : "只能確認收到人數。門市未收到紀錄，不得聲稱或承諾記錄、轉達或報名。")
+    : scope === "unresolved" ? "本輪人數缺少可核對提問；不猜活動或辦理。"
+    : scope === "interest" ? (allowed.length ? "有活動人數待核對，意願不等於報名。"
+      : "沒有工具可轉達人數；不得聲稱或承諾已記錄、轉達或報名。")
     : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
   if (channel === "LINE" && input.activityStaffContext && !pendingOperation && !careTurn && !choosingSlot && scope === "normal") {
-    domain.instructions += "\n本輪活動接待優先規則：你看不到門市邀約，舊活動需求不是本輪前文。顧客只表達想參加而未指明活動，或緊接著留下姓名、追問到底是哪個日期、僅以日期回覆參加及道謝，都是在回門市。即使是疑問句，必須 action=wait，answer 留空，不呼叫工具，不追問。顧客指名活動明確要求登記、另有獨立問題或安全疑慮才正常服務。";
+    domain.instructions += "\n本輪無可見門市邀約原文。舊活動需求不是本輪指涉證據；不得猜活動、日期、登記或轉達未指明的活動。有明確問題仍回答，必要時釐清。";
   }
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;

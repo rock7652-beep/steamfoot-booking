@@ -6,7 +6,7 @@ const slots = vi.hoisted(() => vi.fn());
 vi.mock("@/server/services/day-slot-availability", () => ({ computeDaySlots: slots }));
 import { parseStoreDialogue } from "@/server/services/store-ai-dialogue";
 import { runStoreAiTrial, StoreAiTrialError, storeAiStableCacheTtl, STORE_AI_LONG_CACHE_MIN_TURNS } from "@/server/services/store-ai-trial";
-import { aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
+import { aiCallableTools, aiRequestData, aiRequestInstructions } from "./helpers/ai-request";
 
 const sources = [
   { id: "plans", title: "服務方案與價格", url: "", text: "體驗（體驗）：NT$499，1 次，購買後 30 天內使用\n10 次套餐（套餐）：NT$4,200，10 次" },
@@ -563,8 +563,8 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
       expect(rules).toContain("合看引用與前文");
       expect(rules).toContain("意向不等於授權");
       expect(rules).toContain("assistant 是你");
-      expect(rules).toContain("補充你或門市剛問的資料、有待辦時必須 answer");
-      expect(rules).toContain("孤立人數（含引用缺失）");
+      expect(rules).toContain("未解決、改口或補充已詢問的資料就接續");
+      expect(rules).toContain("缺原文影響回答時簡短釐清");
       expect(rules).toContain("不查工具，action 用 wait");
       expect(rules).toContain("僅轉達改期則原約不變");
     }
@@ -649,7 +649,7 @@ describe("waiting is a decision, not a failure (HC1 real-model case, 2026-12-04)
     expect(line).toContain("明確問題、需求、身體不適或安全疑慮照常處理");
     expect(line).toContain("合看引用與前文");
     // 12/11 暖沐：回應門市在 LINE 官方帳號後台傳的訊息（AI 看不到）也算在回門市：等待。
-    expect(line).toContain("像在回門市（含你看不到的門市訊息）");
+    expect(line).toContain("只回應門市（含不可見原文）");
     // The handover rule lives in the handover tool and the claim validators, not repeated here (subtraction).
     expect(line).not.toContain("不必轉接真人");
     expect(storeDialogueInstructions(defaultAiButlerSettings(), "暖暖蒸足", "TRIAL")).not.toContain("wait");
@@ -702,6 +702,31 @@ it("caches the stable prefix for 12 hours only once the store answers often enou
   await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "體驗多少？", database: db, env, transport, recent: [] });
   const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
   expect(body.input[1].content[0].prompt_cache_breakpoint).toEqual({ mode: "explicit", ttl: "12h" });
+});
+
+it("allows clarification for an unresolved party size without enabling tools", async () => {
+  const prompt = "請問您指的是哪一場活動呢？";
+  const transport = reply({ action: "answer", answer: prompt, sourceIds: [], gap: "" });
+  const context = { id: "conversation-context", title: "引用", text: "引用原文無法取得。", unavailableQuote: true };
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "我們會去，2 位",
+    recent: [], channel: "LINE", database: fakeDb().db, env, transport, contextSources: [context] });
+  expect(result.outcome).toBe("ANSWER");
+  expect(result.text).toBe(prompt);
+  const body = JSON.parse(String(transport.mock.calls[0][1]?.body));
+  expect(body.text.format.schema.properties.action.enum).toEqual(["answer", "wait"]);
+  expect(aiCallableTools(body)).toEqual([]);
+});
+
+it("treats an invisible staff invitation as missing evidence, not a mandatory WAIT on date questions", async () => {
+  const prompt = "請問您指的是哪一場活動呢？";
+  const transport = reply({ action: "answer", answer: prompt, sourceIds: [], gap: "" });
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問這樣是12/27還是1/9？",
+    recent: [], channel: "LINE", activityStaffContext: true, database: fakeDb().db, env, transport });
+  expect(result.outcome).toBe("ANSWER");
+  const instructions = aiRequestInstructions(transport.mock.calls[0][1]?.body);
+  expect(instructions).toContain("本輪無可見門市邀約原文");
+  expect(instructions).toContain("有明確問題仍回答");
+  expect(instructions).not.toContain("必須 action=wait");
 });
 
 it("AI Core phase B: the LINE answer schema has no simulated action; an answer without it parses as none", async () => {
