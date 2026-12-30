@@ -1,4 +1,5 @@
 import pg from "pg";
+import { pathToFileURL } from "node:url";
 import effectiveness from "../src/server/trial-care-effectiveness.ts";
 import dateUtils from "../src/lib/date-utils.ts";
 import { buildReminderDiagnosis } from "./reminder-diagnosis-report.mjs";
@@ -55,7 +56,7 @@ async function readTrialCareEvidence(connectionString, days) {
   }
 }
 
-async function readRun(connectionString, runId, withRetry) {
+export async function readRun(connectionString, runId, withRetry) {
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 5000, query_timeout: 5000 });
   try {
     await client.connect();
@@ -188,4 +189,6 @@ async function main(args, connectionString) {
   }
 }
 
-await main(process.argv.slice(2), process.env.REMINDER_DIAGNOSTIC_READONLY_URL);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main(process.argv.slice(2), process.env.REMINDER_DIAGNOSTIC_READONLY_URL);
+}

@@ -22,6 +22,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { CronRunStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { syncReminderHealthIncident } from "../../scripts/reminder-health-incident.mjs";
+import { isReminderOperatorConnection, previewReminderHealthIncident } from "../../scripts/preview-reminder-health-incident.mjs";
 
 type CronRunRow = {
   id: string;
@@ -461,5 +462,24 @@ describe("reminder health → incident tracker", () => {
     expect(await syncReminderHealthIncident({ ...issue, diagnose })).toBe("diagnosis_unmatched");
     expect(issue.read).not.toHaveBeenCalled();
     expect(issue.write).not.toHaveBeenCalled();
+  });
+
+  it("reports a prospective update while preserving the issue body", async () => {
+    const issue = await fixture();
+    const before = await issue.read();
+    pushRun({ ...main, status: "FAILED", startedAt: at("10:00:00") });
+    const diagnose = vi.fn(async () => diagnosis);
+    expect(await previewReminderHealthIncident({ probe: issue.probe, diagnose, read: issue.read })).toBe("would_update");
+    expect(await issue.read()).toBe(before);
+    expect(issue.write).not.toHaveBeenCalled();
+  });
+
+  it("only accepts the encrypted production connection for the reminder operator", () => {
+    const url = "postgresql://steamfoot_reminder_operator.qijlnhtpbintanzpxkvf:fixture@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require";
+    expect(isReminderOperatorConnection(url)).toBe(true);
+    expect(isReminderOperatorConnection(url.replace("steamfoot_reminder_operator", "postgres"))).toBe(false);
+    expect(isReminderOperatorConnection(url.replace(":5432", ":6543"))).toBe(false);
+    expect(isReminderOperatorConnection(url.replace("sslmode=require", "sslmode=disable"))).toBe(false);
+    expect(isReminderOperatorConnection(`${url}&host=other.example`)).toBe(false);
   });
 });
