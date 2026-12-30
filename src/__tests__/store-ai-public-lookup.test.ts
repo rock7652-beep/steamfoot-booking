@@ -95,6 +95,141 @@ describe("native OpenAI search is isolated, requires admission, and records sear
   });
 });
 
+describe("public search adapter distinguishes failure stages without leaking provider data", () => {
+  const unknownUsage = { inputTokens: null, outputTokens: null, webSearchCalls: null };
+  const knownUsage = { inputTokens: 1200, outputTokens: 100, webSearchCalls: 1 };
+  const diagnostics = "store_ai_public_search_diagnostic";
+  const withResponse = (response: Response) => {
+    const transport = vi.fn<typeof fetch>(async () => response);
+    const settle = vi.fn(async () => {});
+    const reserve = vi.fn(async () => settle);
+    const search = openAiPublicLocationSearch("synthetic-key", reserve, transport);
+    return { transport, settle, reserve, search };
+  };
+  it("accepts a completed search even when unrelated reasoning has different/null fields; keeps the original citation URL", async () => {
+    const data = envelope([{ type: "url_citation", title: null, url: "https://www.parking.example.com/lot", start_index: 0, end_index: 12 }]);
+    const { search, settle } = withResponse(Response.json({ ...data,
+      output: [{ type: "reasoning", status: null, content: null }, ...data.output] }));
+    expect(await search(address, "paid_parking")).toEqual({ status: "found", summary: "合成停車場每小時 NT$10。",
+      citations: [{ url: "https://www.parking.example.com/lot", title: "parking.example.com" }] });
+    expect(settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
+  });
+  it("keeps a valid citation when an unrelated annotation has non-text fields", async () => {
+    const { search } = withResponse(Response.json(envelope([
+      { type: "file_citation", title: null, url: null, file_id: "synthetic-do-not-use" },
+      { type: "url_citation", title: "合成公告", url: "https://parking.example.com/lot" },
+    ])));
+    expect(await search(address, "paid_parking")).toMatchObject({ status: "found", citations: [{ url: "https://parking.example.com/lot" }] });
+  });
+  it("distinguishes refused HTTP requests from empty search results, keeps the reservation, and never retries", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { search, transport, reserve, settle } = withResponse(Response.json({
+        error: { type: "invalid_request_error", code: "unsupported_parameter", param: "max_tool_calls", message: "private synthetic provider body" },
+      }, { status: 400 }));
+      const [tool] = storePublicLookupTools(address, search);
+      expect(JSON.parse((await tool.run({ topic: "paid_parking" })).text)).toEqual({ status: "unavailable" });
+      expect(JSON.parse((await tool.run({ topic: "paid_parking" })).text)).toEqual({ status: "unavailable" });
+      expect(transport).toHaveBeenCalledTimes(1);
+      expect(reserve).toHaveBeenCalledTimes(1);
+      expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "http_error", httpStatus: 400,
+        providerType: "invalid_request_error", providerCode: "unsupported_parameter", providerParam: "max_tool_calls" }));
+    } finally { warn.mockRestore(); }
+  });
+  it("does not log arbitrary provider fields or errors when the HTTP body is unreadable", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      for (const response of [
+        Response.json({ error: { type: "secret type", code: address, param: "synthetic-key", message: "private synthetic body" },
+          status: "private status", incomplete_details: { reason: "private reason" } }, { status: 503 }),
+        new Response("<private synthetic body>", { status: 503 }),
+      ]) {
+        const { search, settle } = withResponse(response);
+        expect(await search(address, "paid_parking")).toEqual({ status: "unavailable" });
+        expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
+      }
+      expect(warn.mock.calls).toEqual(Array(2).fill([JSON.stringify({ event: diagnostics, code: "http_error", httpStatus: 503 })]));
+    } finally { warn.mockRestore(); }
+  });
+  it("classifies incomplete provider responses and does not release the reservation even when partial usage appears", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { search, settle } = withResponse(Response.json({ ...envelope(), status: "incomplete", incomplete_details: { reason: "max_output_tokens" } }));
+      expect(await search(address, "paid_parking")).toEqual({ status: "unavailable" });
+      expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "response_not_completed", httpStatus: 200,
+        responseStatus: "incomplete", incompleteReason: "max_output_tokens" }));
+    } finally { warn.mockRestore(); }
+  });
+  it("separates invalid JSON, invalid envelopes, incomplete search calls, absent/multiple calls and malformed messages", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const data = envelope();
+      const fixtures = [
+        { response: new Response("private malformed response"), code: "invalid_json", expectedUsage: unknownUsage },
+        { response: Response.json({ status: "completed", output: [{ status: "completed" }] }), code: "invalid_envelope", expectedUsage: unknownUsage },
+        { response: Response.json({ ...data, output: [{ type: "web_search_call", status: "in_progress" }, data.output[1]] }),
+          code: "search_call_not_completed", expectedUsage: unknownUsage },
+        { response: Response.json({ ...data, output: [data.output[1]] }), code: "search_call_count", expectedUsage: unknownUsage },
+        { response: Response.json({ ...data, output: [...data.output, data.output[0]] }), code: "search_call_count", expectedUsage: unknownUsage },
+        { response: Response.json({ ...data, output: [data.output[0], { type: "message", content: [{ type: "output_text", text: null }] }] }),
+          code: "invalid_message", expectedUsage: knownUsage },
+      ];
+      for (const { response, code, expectedUsage } of fixtures) {
+        warn.mockClear();
+        const { search, settle } = withResponse(response);
+        expect(await search(address, "paid_parking")).toEqual({ status: "unavailable" });
+        expect(settle).toHaveBeenCalledExactlyOnceWith(expectedUsage);
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(warn.mock.calls[0][0] as string)).toMatchObject({ event: diagnostics, code, httpStatus: 200 });
+      }
+    } finally { warn.mockRestore(); }
+  });
+  it("distinguishes valid sources with missing usage from failed search content; retains the cost reservation", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { search, settle } = withResponse(Response.json({ ...envelope(), usage: null }));
+      expect(await search(address, "paid_parking")).toMatchObject({ status: "found" });
+      expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
+      expect(publicSearchChargeMicros(unknownUsage)).toBe(PUBLIC_SEARCH_RESERVE_MICROS);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "usage_unknown", httpStatus: 200 }));
+    } finally { warn.mockRestore(); }
+  });
+  it("does not silently omit invalid or over-budget citations merely to return a success", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const good = { type: "url_citation", title: "合成公告", url: "https://parking.example.com/lot" };
+      const invalid = { ...good, url: "https://127.0.0.1/private" };
+      const broken = withResponse(Response.json(envelope([good, invalid])));
+      expect(await broken.search(address, "paid_parking")).toEqual({ status: "not_found" });
+      expect(broken.settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "invalid_citation", httpStatus: 200 }));
+      warn.mockClear();
+      const large = withResponse(Response.json(envelope(Array.from({ length: 3 }, (_, i) => ({ ...good, url: `https://parking.example.com/${i}/${"a".repeat(305)}` })))));
+      expect(await large.search(address, "paid_parking")).toEqual({ status: "unavailable" });
+      expect(large.settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "result_budget", httpStatus: 200 }));
+    } finally { warn.mockRestore(); }
+  });
+  it("logs only a transport or settlement code when failures contain private error strings", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const settle = vi.fn(async () => {});
+      const failedTransport = vi.fn<typeof fetch>(async () => { throw Error("private transport body"); });
+      const failedSearch = openAiPublicLocationSearch("synthetic-key", async () => settle, failedTransport);
+      expect(await failedSearch(address, "paid_parking")).toEqual({ status: "unavailable" });
+      expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "transport_failed" }));
+      warn.mockClear();
+      const failedLedger = openAiPublicLocationSearch("synthetic-key", async () => async () => { throw Error("private ledger error"); },
+        async () => Response.json(envelope()));
+      expect(await failedLedger(address, "paid_parking")).toEqual({ status: "unavailable" });
+      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "settlement_failed" }));
+    } finally { warn.mockRestore(); }
+  });
+});
+
 describe("external evidence does not change the store's own facts or permissions", () => {
   it("renders the actual cited result with its source, without a new booking claim", () => {
     const parsed = parseStoreDialogue(reply("我幫您找到可以參考的停車資訊。"), [src, store], "附近可停車嗎", true, true);

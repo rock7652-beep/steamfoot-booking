@@ -130,15 +130,86 @@ export function publicSearchUsageOf(diagnostics: unknown): PublicSearchUsage | n
 export const publicSearchEnabled = (env: Readonly<Record<string, string | undefined>>) => env.STORE_AI_PUBLIC_SEARCH_ENABLED === "1";
 const unknownUsage = (): PublicSearchUsage => ({ inputTokens: null, outputTokens: null, webSearchCalls: null });
 const natural = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;
-const providerSchema = z.object({
-  status: z.string(), usage: z.object({ input_tokens: z.number(), output_tokens: z.number() }).optional(),
-  output: z.array(z.object({
-    type: z.string(), status: z.string().optional(),
-    content: z.array(z.object({ type: z.string(), text: z.string().optional(), annotations: z.array(z.object({
-      type: z.string(), url: z.string().optional(), title: z.string().optional(),
-    })).optional() })).optional(),
-  })),
-});
+// Validate the response envelope and item discriminants separately from the fields we actually consume.
+// Reasoning/other output items can contain different (including null) content fields. Their schema must not
+// invalidate a completed, sourced search. Unknown or malformed relevant evidence still fails closed.
+const providerItem = z.object({ type: z.string() }).passthrough();
+const providerSchema = z.object({ status: z.string(), usage: z.unknown().optional(), output: z.array(providerItem) });
+const providerUsage = z.object({ input_tokens: z.unknown(), output_tokens: z.unknown() });
+const providerMessage = z.object({ content: z.array(providerItem) });
+const providerText = z.object({ text: z.string(), annotations: z.array(providerItem).nullish() });
+const providerCitation = z.object({ url: z.string(), title: z.unknown().optional() });
+type SearchFailureCode = "transport_failed" | "http_error" | "invalid_json" |
+  "invalid_envelope" | "response_not_completed" | "search_call_count" | "search_call_not_completed" | "usage_unknown" |
+  "invalid_message" | "no_citations" | "invalid_citation" | "invalid_result" | "result_budget" | "settlement_failed";
+type SearchFailure = { code: SearchFailureCode; httpStatus?: number; providerType?: string; providerCode?: string; providerParam?: string;
+  responseStatus?: string; incompleteReason?: string };
+type SearchParse = { usage: PublicSearchUsage; result: PublicLocationResult; failure?: SearchFailure };
+// Logs are a diagnostic boundary, not provider output: select from finite values only, never raw response/error
+// bodies, IDs, messages, request content, URLs, addresses, headers or arbitrary provider strings.
+function allowedCode(value: unknown, allowed: readonly string[]) {
+  return typeof value === "string" ? allowed.find(code => code === value) : undefined;
+}
+function providerFailureFields(data: unknown) {
+  const record = z.object({ status: z.unknown().optional(), error: z.object({ type: z.unknown().optional(), code: z.unknown().optional(), param: z.unknown().optional() }).nullish(),
+    incomplete_details: z.object({ reason: z.unknown().optional() }).nullish() }).safeParse(data);
+  if (!record.success) return {};
+  return {
+    providerType: allowedCode(record.data.error?.type, ["invalid_request_error", "authentication_error", "permission_error", "rate_limit_error", "server_error"]),
+    providerCode: allowedCode(record.data.error?.code, ["invalid_request_error", "unsupported_parameter", "unsupported_value",
+      "model_not_found", "invalid_api_key", "insufficient_quota", "rate_limit_exceeded", "context_length_exceeded", "server_error"]),
+    providerParam: allowedCode(record.data.error?.param, ["model", "tools", "tools[0].type", "tools[0].search_context_size",
+      "tool_choice", "max_tool_calls", "max_output_tokens", "input", "reasoning", "store"]),
+    responseStatus: allowedCode(record.data.status, ["completed", "failed", "incomplete", "cancelled", "queued", "in_progress"]),
+    incompleteReason: allowedCode(record.data.incomplete_details?.reason, ["max_output_tokens", "content_filter"]),
+  };
+}
+function warnSearchFailure(failure: SearchFailure) {
+  console.warn(JSON.stringify({ event: "store_ai_public_search_diagnostic", ...failure }));
+}
+function normalizeCitation(annotation: z.infer<typeof providerItem>) {
+  const parsed = providerCitation.safeParse(annotation);
+  if (!parsed.success || parsed.data.url.length > 350 || !publicUrl(parsed.data.url)) return null;
+  const { url, title } = parsed.data;
+  const clean = typeof title === "string" ? title.trim().slice(0, 80) : "";
+  // Source identity remains the original provider annotation URL; a missing/unsafe title is display-only.
+  const host = new URL(url).hostname.replace(/^www\./i, "").slice(0, 80);
+  const safeTitle = [clean, host].find(t => citationSchema.shape.title.safeParse(t).success) ?? "公開資料來源";
+  return { url, title: safeTitle };
+}
+function parseCompletedSearch(data: unknown, httpStatus: number): SearchParse {
+  let usage = unknownUsage();
+  const fail = (code: SearchFailureCode, status: "unavailable" | "not_found" = "unavailable",
+    detail: Omit<SearchFailure, "code" | "httpStatus"> = {}): SearchParse =>
+    ({ usage, result: { status }, failure: { code, httpStatus, ...detail } });
+  const parsed = providerSchema.safeParse(data);
+  if (!parsed.success) return fail("invalid_envelope", "unavailable", providerFailureFields(data));
+  const { output, status } = parsed.data;
+  const calls = output.filter(i => i.type === "web_search_call");
+  if (status !== "completed") return fail("response_not_completed", "unavailable", providerFailureFields(data));
+  if (calls.length !== 1) return fail("search_call_count");
+  if (calls[0].status !== "completed") return fail("search_call_not_completed");
+  // Known usage is metered separately from presentation. Uncertain lifecycle or usage retains the reservation.
+  const parsedUsage = providerUsage.safeParse(parsed.data.usage);
+  if (parsedUsage.success) usage = { inputTokens: natural(parsedUsage.data.input_tokens),
+    outputTokens: natural(parsedUsage.data.output_tokens), webSearchCalls: 1 };
+  const messages = output.filter(i => i.type === "message").map(i => providerMessage.safeParse(i));
+  if (messages.some(m => !m.success)) return fail("invalid_message");
+  const parts = messages.flatMap(m => m.success ? m.data.content : []).filter(i => i.type === "output_text").map(i => providerText.safeParse(i));
+  if (!parts.length || parts.some(p => !p.success)) return fail("invalid_message");
+  const texts = parts.flatMap(p => p.success ? [p.data] : []);
+  const sources = texts.flatMap(part => part.annotations ?? []).filter(a => a.type === "url_citation").map(normalizeCitation);
+  if (sources.some(c => c === null)) return fail("invalid_citation", "not_found");
+  if (!sources.length) return fail("no_citations", "not_found");
+  const citations = [...new Map(sources.flatMap(c => c ? [[c.url, c] as const] : [])).values()];
+  const summary = texts.map(m => m.text).join("\n")
+    // The only links displayed are provider-annotated sources, not model-written URLs.
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gu, "$1").replace(/https?:\/\/[^\s)）]+/gu, "").trim();
+  const result = readPublicLocationResult(JSON.stringify({ status: "found", summary, citations }));
+  if (result.status !== "found") return fail("invalid_result", "not_found");
+  if (!publicLocationReply(result)) return fail("result_budget");
+  return { usage, result, failure: !usage.inputTokens || !usage.outputTokens ? { code: "usage_unknown", httpStatus } : undefined };
+}
 /** Isolated native OpenAI web search. The main dialogue, session, tools and customer data are not passed here. */
 export function openAiPublicLocationSearch(apiKey: string, reserve: PublicSearchAdmission, transport: typeof fetch = fetch): PublicLocationSearcher {
   return async (address, topic) => {
@@ -148,6 +219,7 @@ export function openAiPublicLocationSearch(apiKey: string, reserve: PublicSearch
     if (!settle) return { status: "unavailable" };
     let usage = unknownUsage();
     let result: PublicLocationResult = { status: "unavailable" };
+    let failure: SearchFailure | undefined;
     try {
       const response = await transport("https://api.openai.com/v1/responses", {
         method: "POST", redirect: "error",
@@ -162,26 +234,25 @@ export function openAiPublicLocationSearch(apiKey: string, reserve: PublicSearch
           ],
         }),
       });
-      if (response.ok) {
-        const parsed = providerSchema.safeParse(await response.json());
-        if (parsed.success) {
-          const { output, status } = parsed.data;
-          const calls = output.filter(i => i.type === "web_search_call");
-          usage = { inputTokens: natural(parsed.data.usage?.input_tokens), outputTokens: natural(parsed.data.usage?.output_tokens), webSearchCalls: calls.length };
-          if (status === "completed" && calls.length === 1 && calls[0].status === "completed") {
-            const messages = output.filter(i => i.type === "message").flatMap(i => i.content ?? []).filter(i => i.type === "output_text");
-            const citations = [...new Map(messages.flatMap(m => m.annotations ?? []).filter(a => a.type === "url_citation" && a.url && a.title)
-              .map(a => [a.url!, { title: /[<>]/u.test(a.title!) && publicUrl(a.url!) ? new URL(a.url!).hostname : a.title!.slice(0, 80), url: a.url! }])).values()];
-            const summary = messages.map(m => m.text ?? "").join("\n")
-              // The only links displayed are provider-annotated sources, not model-written URLs.
-              .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gu, "$1").replace(/https?:\/\/[^\s)）]+/gu, "").trim();
-            const candidate = readPublicLocationResult(JSON.stringify({ status: "found", summary, citations }));
-            result = candidate.status === "found" ? candidate : { status: "not_found" };
-          }
-        }
+      const httpStatus = response.status;
+      let data: unknown;
+      try { data = await response.json(); } catch { /* Keep the HTTP status even if its body is unreadable. */ }
+      if (!response.ok) {
+        failure = { code: "http_error", httpStatus, ...providerFailureFields(data) };
+      } else if (data === undefined) {
+        failure = { code: "invalid_json", httpStatus };
+      } else {
+        ({ usage, result, failure } = parseCompletedSearch(data, httpStatus));
       }
-    } catch { /* Deadline, network or unreadable output: avoid claims and retain the conservative reservation. */ }
-    try { await settle(usage); } catch { return { status: "unavailable" }; }
+    } catch {
+      // No raw errors here: provider/transport error messages may include request or response content.
+      failure = { code: "transport_failed" };
+    }
+    if (failure) warnSearchFailure(failure);
+    try { await settle(usage); } catch {
+      warnSearchFailure({ code: "settlement_failed" });
+      return { status: "unavailable" };
+    }
     return result;
   };
 }
