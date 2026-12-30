@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
+import { assertTeachingPreviewPackaging, TEACHING_PREVIEW_BRANCHES } from "../../scripts/teaching-preview-packaging.mjs";
 import { assertReviewedReleaseEnvironment, TODO_DISMISS_PREVIEW_BRANCH, LOCAL_REFRESH_PREVIEW_BRANCH } from "../../scripts/consultation-preview-scope.mjs";
 
 const isolated = "postgresql://postgres:synthetic@db.ttworfzgwejdeolegkxl.supabase.co:5432/postgres";
@@ -42,4 +43,16 @@ it("allows only this exact local-refresh candidate on the existing isolated data
   const config=JSON.parse(readFileSync("vercel.json","utf8"));
   expect(config.git.deploymentEnabled[LOCAL_REFRESH_PREVIEW_BRANCH]).toBe(false);
   expect(config.git.deploymentEnabled.main).toBe(false);
+});
+
+
+it("reuses the reviewed PostgreSQL-only preview packaging on exactly this branch", () => {
+  const packaging = {...env, VERCEL_PROJECT_ID: "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR", VERCEL_GIT_COMMIT_REF: LOCAL_REFRESH_PREVIEW_BRANCH};
+  expect(TEACHING_PREVIEW_BRANCHES).toContain(LOCAL_REFRESH_PREVIEW_BRANCH);
+  expect(() => assertTeachingPreviewPackaging(packaging, "/vercel/build")).not.toThrow();
+  expect(() => assertTeachingPreviewPackaging(packaging, "/vercel/path0")).not.toThrow();
+  expect(() => assertTeachingPreviewPackaging({...packaging, VERCEL_ENV:"production"}, "/vercel/build")).toThrow();
+  expect(() => assertTeachingPreviewPackaging({...packaging, VERCEL_GIT_COMMIT_REF:LOCAL_REFRESH_PREVIEW_BRANCH+"-other"}, "/vercel/build")).toThrow();
+  expect(() => assertTeachingPreviewPackaging({...packaging, DATABASE_URL:"postgresql://production.invalid/db"}, "/vercel/build")).toThrow();
+  expect(() => assertTeachingPreviewPackaging(packaging, "/tmp/other-build")).toThrow();
 });
