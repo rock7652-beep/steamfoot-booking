@@ -54,3 +54,65 @@ describe("AI Core: language decisions are not tool permissions", () => {
     expect(storeDialogueInstructions(settings, "測試店", "TRIAL")).not.toContain(AI_CUSTOMER_SERVICE_WAIT);
   });
 });
+
+describe("AI Core: the server reads tool receipts, not text fragments", () => {
+  const source = (title: string, text: string, id = "tool-customer-request") => ({ id, title, text, url: "" });
+  const relayClaim = { ...clarify, answer: "已幫您把需求轉給店長。" };
+  const recordClaim = { ...clarify, answer: "已為您記錄參加意願。" };
+
+  it("accepts the same real receipt regardless of JSON formatting", () => {
+    const pretty = source("relay_customer_request", JSON.stringify({ requestRecorded: true }, null, 2));
+    expect(parseStoreDialogue(relayClaim, [...sources, pretty], "", true, true)).toMatchObject({ text: relayClaim.answer });
+    expect(parseStoreDialogue(recordClaim, [...sources, pretty], "", true, true)).toMatchObject({ text: recordClaim.answer });
+    expect(() => parseStoreDialogue(wait, [...sources, pretty], "", true, true)).toThrow("WAIT_AFTER_ACTION");
+  });
+
+  it.each([
+    '{"requestRecorded":false,"previous":{"requestRecorded":true}}',
+    '[{"requestRecorded":true}]',
+    '{"requestRecorded":"true"}',
+    'unreadable {"requestRecorded":true}',
+  ])("does not mistake nested, malformed or non-boolean data for current success: %s", text => {
+    const receipt = source("relay_customer_request", text);
+    expect(() => parseStoreDialogue(relayClaim, [...sources, receipt], "", true, true)).toThrow("OPERATION_CLAIM");
+    expect(() => parseStoreDialogue(recordClaim, [...sources, receipt], "", true, true)).toThrow("OPERATION_CLAIM");
+  });
+
+  it("distinguishes a real memory save from a nested preview or a non-tool source", () => {
+    const claim = { ...clarify, answer: "已幫您記住偏好。" };
+    const saved = source("remember_preference", '{ "saved": true }', "tool-memory");
+    expect(parseStoreDialogue(claim, [...sources, saved], "", true, true)).toMatchObject({ text: claim.answer });
+    for (const s of [
+      { ...saved, text: '{"saved":false,"preview":{"saved":true}}' },
+      { ...saved, id: "store-note", text: '{"saved":true}' },
+    ]) expect(() => parseStoreDialogue(claim, [...sources, s], "", true, true)).toThrow("OPERATION_CLAIM");
+  });
+
+  it("does not turn a quoted booking receipt in a store note into completed work", () => {
+    const claim = { ...clarify, answer: "已為您預約 1/20 14:00。" };
+    const booked = source("book_appointment", '{ "executed": true, "date": "2027-01-20", "time": "14:00" }', "tool-booked");
+    expect(parseStoreDialogue(claim, [...sources, booked], "", true, true)).toMatchObject({ text: claim.answer });
+    expect(() => parseStoreDialogue(claim, [...sources, { ...booked, id: "store-note" }], "", true, true)).toThrow("OPERATION_CLAIM");
+  });
+
+  it("agrees with the digital manager's completed-work count", async () => {
+    const { completedStoreWork, storeAiToolFact } = await import("@/server/services/store-ai-tool-facts");
+    const receipt = '{ "requestRecorded": true }';
+    const nested = '{"requestRecorded":false,"old":{"requestRecorded":true}}';
+    expect(completedStoreWork([{ name: "relay_customer_request", text: receipt }])).toEqual({ request_relayed: 1 });
+    expect(completedStoreWork([{ name: "relay_customer_request", text: nested }])).toEqual({});
+    expect(storeAiToolFact("relay_customer_request")?.(receipt)?.text).toContain("已把您的需求");
+    expect(storeAiToolFact("relay_customer_request")?.(nested)).toBeNull();
+  });
+
+  it("uses structured evidence for fallback statements as well", async () => {
+    const { storeFallbackReply } = await import("@/server/services/store-ai-dialogue");
+    expect(storeFallbackReply(['{ "handedOver": true }'], true)).toContain("已幫您轉給門市人員");
+    for (const result of [
+      '{"handedOver":false,"old":{"handedOver":true}}',
+      '{"executed":false,"preview":{"executed":true}}',
+      '{"managerNotified":"true"}',
+      'not JSON {"requestRecorded":true}',
+    ]) expect(storeFallbackReply([result], true)).not.toMatch(/已幫您|已為您|已通知/);
+  });
+});

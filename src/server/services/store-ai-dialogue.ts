@@ -5,7 +5,7 @@ import { STEAMFOOT_CARE_CHECK_IN, STEAMFOOT_CARE_HANDOFF_QUESTION } from "./stor
 import { AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_SERVICE_WAIT } from "./ai-customer-service-framework";
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
-import { storeAiToolFact } from "./store-ai-tool-facts";
+import { parseStoreAiToolResult, storeAiToolFact } from "./store-ai-tool-facts";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
 import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, onDay, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
@@ -112,11 +112,10 @@ const TOOL_CLAIMS: Record<string, (r: Record<string, unknown>) => readonly strin
 function actionEvidence(sources: { id: string; title?: string; text: string }[]): ActionEvidence[] {
   const evidence: ActionEvidence[] = [];
   for (const source of sources) {
-    const claims = source.title ? TOOL_CLAIMS[source.title] : undefined;
+    const claims = source.id.startsWith("tool-") && source.title ? TOOL_CLAIMS[source.title] : undefined;
     if (!claims) continue;
-    let r: Record<string, unknown>;
-    try { r = JSON.parse(source.text); } catch { continue; }
-    if (!r || r.executed !== true) continue;
+    const r = parseStoreAiToolResult(source.text);
+    if (r?.executed !== true) continue;
     const at = (v: unknown) => (v && typeof v === "object" ? v as Record<string, unknown> : {});
     const str = (...v: unknown[]) => v.filter((x) => typeof x === "string").join(" ");
     const { dates, times } = targetsIn(str(r.date, r.time, at(r.to).date, at(r.to).time, at(r.from).date, at(r.from).time));
@@ -304,8 +303,6 @@ function claimsMemorySaved(text: string) {
     return match[0].includes("記住") || (MEMORY_TARGET.test(clause) && !/預約/.test(clause));
   });
 }
-const toolSucceeded = (sources: { title?: string; text: string }[], tool: string, field: string) =>
-  sources.some((s) => s.title === tool && new RegExp(`"${field}":true`).test(s.text));
 
 // The model's own data labels and tool names are never shown to a customer: a reply about missing information
 // says so in plain words (「沒有核准資料」 contradicted the store's own LINE auto-reply in the 六色汗 case).
@@ -420,14 +417,18 @@ export function parseStoreDialogue(
   if (!parsed.success) throw Error("INVALID_TEXT");
   const { action, answer, sourceIds, simulatedAction, doneClaims } = parsed.data;
   if (action === "handoff") return null;
+  // Only genuine sources produced by this turn's tools can establish an action. Reuse the same
+  // structured receipt parser as partial results and the digital manager's work counts.
+  const toolResults = sources.filter((s) => s.id.startsWith("tool-"))
+    .map(s => ({ ...s, receipt: parseStoreAiToolResult(s.text) }));
   if (action === "wait") {
     if (!waitOffered) throw Error("INVALID_TEXT");
     // Sending nothing is right only when nothing happened this turn: a booking change, a recorded need, a manager
     // notice, a handover or a saved/deleted memory is told to the customer (each tool's own success result).
     // A write that cannot establish nothing changed (「service_unavailable」 after a booking may have committed) is
     // told too: the shared uncertain-write classification (Codex P2).
-    if (sources.some((s) => (STORE_AI_TOOL_NAMES as readonly string[]).includes(s.title)
-      && (/"(?:executed|requestRecorded|managerNotified|handedOver|saved|deleted)":true/.test(s.text)
+    if (toolResults.some((s) => (STORE_AI_TOOL_NAMES as readonly string[]).includes(s.title)
+      && (["executed", "requestRecorded", "managerNotified", "handedOver", "saved", "deleted"].some(field => s.receipt?.[field] === true)
         || storeAiToolFact(s.title)?.(s.text)?.uncertain === true)))
       throw Error("WAIT_AFTER_ACTION");
     return { wait: true };
@@ -439,8 +440,7 @@ export function parseStoreDialogue(
   // Whatever tools ran, a reply that ends on an unfulfilled lookup promise is sent back once; the repair may still call tools.
   // A recorded need or a handoff that succeeded this turn: a person will follow up.
   // Only this turn's tool results are evidence: other sources can carry customer text (Codex P2).
-  const toolResults = sources.filter((s) => s.id.startsWith("tool-"));
-  const relayed = toolResults.some((s) => /"handedOver":true|"managerNotified":true|"requestRecorded":true/.test(s.text));
+  const relayed = toolResults.some(({ receipt }) => receipt?.handedOver === true || receipt?.managerNotified === true || receipt?.requestRecorded === true);
   // Needs recorded in earlier turns (Human-AI Context Sharing, H): any recorded need was really relayed; an open
   // one is still being followed up by a person.
   // Only for the same need (Codex P2): the claim's sentence must share the request's own content.
@@ -508,16 +508,16 @@ export function parseStoreDialogue(
   // "Handed over / notified" only when a tool did it this turn or the need was recorded in an earlier turn.
   // A recorded customer need counts: the store has it in the reminder center even if its LINE notice failed.
   if (REQUEST_RECORD_CLAIM.test(claimed)
-    && !toolResults.some(s => s.id === "tool-customer-request" && /"requestRecorded":true/.test(s.text))
+    && !toolResults.some(s => s.id === "tool-customer-request" && s.receipt?.requestRecorded === true)
     && !refersToRecordedRequest(claimed, REQUEST_RECORD_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
   if (!relayed && RELAY_CLAIM.test(claimed) && !refersToRecordedRequest(claimed, RELAY_CLAIM, recorded)) throw Error("OPERATION_CLAIM");
   if (!relayed && promisesRelay(text) && !refersToRecordedRequest(text, FUTURE_RELAY, recorded)) throw Error("RELAY_PROMISED_WITHOUT_TOOL");
   // No tool confirms payments: the AI never says money was received or a payment went through (C: payment screenshots).
   if (claimsPaymentConfirmed(text)) throw Error("OPERATION_CLAIM");
   // Being handed to a person is its own kind of action: a recorded need or a manager notice does not back it.
-  if (HANDOVER_CLAIM.test(text) && !toolResults.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
-  if (claimsMemorySaved(text) && !toolSucceeded(sources, "remember_preference", "saved")) throw Error("OPERATION_CLAIM");
-  if (MEMORY_DELETED_CLAIM.test(text) && !toolSucceeded(sources, "forget_memory", "deleted")) throw Error("OPERATION_CLAIM");
+  if (HANDOVER_CLAIM.test(text) && !toolResults.some((s) => s.receipt?.handedOver === true)) throw Error("OPERATION_CLAIM");
+  if (claimsMemorySaved(text) && !toolResults.some(s => s.title === "remember_preference" && s.receipt?.saved === true)) throw Error("OPERATION_CLAIM");
+  if (MEMORY_DELETED_CLAIM.test(text) && !toolResults.some(s => s.title === "forget_memory" && s.receipt?.deleted === true)) throw Error("OPERATION_CLAIM");
   return { text, sourceIds: cited, simulatedAction };
 }
 
@@ -550,9 +550,8 @@ gap：缺門市資訊答不全填 knowledge:主題(如課卡延期)，權限未�
  * unreadable or uncertain result counts as done (fail safe: a committed change is never treated as not done).
  */
 function wroteSomething(text: string) {
-  let r: Record<string, unknown>;
-  try { r = JSON.parse(text) as Record<string, unknown>; } catch { return true; }
-  if (!r || typeof r !== "object") return true;
+  const r = parseStoreAiToolResult(text);
+  if (!r) return true;
   if (r.outcomeUnknown === true || r.uncertain === true || r.declined === true) return true;
   return !(r.executed === false || r.requestRecorded === false || r.handedOver === false || r.saved === false || typeof r.error === "string");
 }
@@ -646,23 +645,24 @@ export function storeDialogueDomain(
  * turn (never "cannot hand over" after a handover, never success after a failure).
  */
 export function storeFallbackReply(results: string[], canHandOver: boolean, partial: string[] = []) {
-  const all = results.join("\n");
+  const receipts = results.map(parseStoreAiToolResult);
+  const has = (field: string, value = true) => receipts.some(r => r?.[field] === value);
   // Partial result (AI Native Framework B): the facts the tools established, then an honest note on the rest.
   // Only server-written fact lines (store-ai-tool-facts.ts), never a model draft.
   if (partial.length) {
-    const rest = /"handedOver":true/.test(all) ? "其他問題門市人員接手後會協助您。"
-      : /"requestRecorded":true/.test(all) ? "其他部分門市確認後會再與您聯繫。"
-      : canHandOver && !/"handedOver":false/.test(all) ? "其他部分這次沒能完整回覆，可以再問我一次；需要的話也可以跟我說「找真人」。"
+    const rest = has("handedOver") ? "其他問題門市人員接手後會協助您。"
+      : has("requestRecorded") ? "其他部分門市確認後會再與您聯繫。"
+      : canHandOver && !has("handedOver", false) ? "其他部分這次沒能完整回覆，可以再問我一次；需要的話也可以跟我說「找真人」。"
       : "其他部分這次沒能完整回覆，可以再問我一次，或直接聯繫門市。";
     return ["這次先幫您確認到：", ...partial.map((fact) => `・${fact}`), rest].join("\n");
   }
-  if (/"handedOver":true/.test(all)) return "好的，已幫您轉給門市人員，店長會盡快與您聯繫。";
+  if (has("handedOver")) return "好的，已幫您轉給門市人員，店長會盡快與您聯繫。";
   // A completed booking change outranks an earlier manager notice in the same turn (it may have closed it).
-  if (/"executed":true/.test(all)) return "已為您處理完成，詳細內容可以在會員專區的預約查看。";
-  if (/"managerNotified":true/.test(all) && !/"requestRecorded":true/.test(all)) return "好的，已幫您通知店長，原預約維持不變，店長會協助後續處理。";
-  if (/"requestRecorded":true/.test(all)) return "好的，已幫您把需求轉給門市，門市確認後會再與您聯繫；目前尚未確認結果。";
+  if (has("executed")) return "已為您處理完成，詳細內容可以在會員專區的預約查看。";
+  if (has("managerNotified") && !has("requestRecorded")) return "好的，已幫您通知店長，原預約維持不變，店長會協助後續處理。";
+  if (has("requestRecorded")) return "好的，已幫您把需求轉給門市，門市確認後會再與您聯繫；目前尚未確認結果。";
   // Handover was refused (no support channel or entitlement): don't offer it again.
-  return canHandOver && !/"handedOver":false/.test(all)
+  return canHandOver && !has("handedOver", false)
     ? "抱歉，這個問題我需要再確認。需要的話可以跟我說「找真人」，我會幫您轉給門市人員。"
     : "抱歉，這個問題我暫時無法確認，建議直接聯繫門市。";
 }
