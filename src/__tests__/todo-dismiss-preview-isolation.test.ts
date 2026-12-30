@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { expect, it } from "vitest";
-import { assertReviewedReleaseEnvironment, TODO_DISMISS_PREVIEW_BRANCH } from "../../scripts/consultation-preview-scope.mjs";
+import { assertReviewedReleaseEnvironment, TODO_DISMISS_PREVIEW_BRANCH, LOCAL_REFRESH_PREVIEW_BRANCH } from "../../scripts/consultation-preview-scope.mjs";
 
 const isolated = "postgresql://postgres:synthetic@db.ttworfzgwejdeolegkxl.supabase.co:5432/postgres";
 const env = {
@@ -32,4 +32,14 @@ it("keeps automatic deployment disabled for only this candidate", () => {
 });
 it.each(["?host=production.invalid", "?options=anything", "?schema=private", "?schema=public&schema=public"])("rejects routing/schema overrides %s", suffix => {
   expect(() => assertReviewedReleaseEnvironment({...env, DATABASE_URL: isolated + suffix})).toThrow();
+});
+
+it("allows only this exact local-refresh candidate on the existing isolated database, with no automatic build", () => {
+  const candidate={...env,VERCEL_GIT_COMMIT_REF:LOCAL_REFRESH_PREVIEW_BRANCH};
+  expect(assertReviewedReleaseEnvironment(candidate)).toBe("module-roster-preview");
+  for(const key of ["DATABASE_URL","DIRECT_URL"]) expect(()=>assertReviewedReleaseEnvironment({...candidate,[key]:"postgresql://production.invalid/db"})).toThrow("existing isolated database");
+  expect(()=>assertReviewedReleaseEnvironment({...candidate,VERCEL_GIT_COMMIT_REF:LOCAL_REFRESH_PREVIEW_BRANCH+"-other"})).toThrow();
+  const config=JSON.parse(readFileSync("vercel.json","utf8"));
+  expect(config.git.deploymentEnabled[LOCAL_REFRESH_PREVIEW_BRANCH]).toBe(false);
+  expect(config.git.deploymentEnabled.main).toBe(false);
 });
