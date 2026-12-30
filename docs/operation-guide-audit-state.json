@@ -1,18 +1,19 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2026-12-29",
+  "auditDateTaipei": "2026-12-30",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "0e33071488e4113dc2fc862bd9a8ddef05acc98f",
-  "previousSuccessfulAuditCommit": "50fbaefe9f7c9dfda1e029a2466dc4e7a78bb91e",
+  "lastInventoriedMainCommit": "eab30761cd79c0fa1ff6a4f37fe90844532f7d91",
+  "previousSuccessfulAuditCommit": "0e33071488e4113dc2fc862bd9a8ddef05acc98f",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
-  "newGuideIds": [
-    "OPS-HQ01"
-  ],
+  "newGuideIds": [],
   "updatedGuideIds": [
-    "C106",
-    "C173"
+    "OPS-HQ01",
+    "F04",
+    "RPT01",
+    "LN01",
+    "C106"
   ],
   "cumulativeDraftNewGuideIds": [
     "OPS-HQ01"
@@ -730,12 +731,14 @@
     1772,
     1800,
     1801,
-    1802
+    1802,
+    1803,
+    1804
   ],
   "interactionStatus": "latest-revisions-await-authenticated-acceptance",
   "allArticlesInteractionVerified": false,
   "allSystemCoverageComplete": false,
-  "continuation": "12/29 新增 1、更新 2；#1783 共 14 題待登入。全目錄歷史差異 166 題加 1 新題，保留既有驗收證據。",
+  "continuation": "12/30 新增 0、更新 5；#1783 共 14 題待登入。全目錄 167 題差異追蹤包含本批，保留歷史驗收證據。",
   "supplementalCourseReview": {
     "baseCommit": "f7ac8433f062c83dd2d756aeecd2e513a33c239e",
     "newGuideIds": [
@@ -769,7 +772,7 @@
   "frontendArticleCount": 0,
   "backendInteractionPendingCount": 167,
   "totalInteractionPendingCount": 167,
-  "reviewedMainCommitCount": 6,
+  "reviewedMainCommitCount": 2,
   "reviewedStandaloneCommits": [
     "df832d7e",
     "f63af716",
@@ -925,7 +928,7 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "0e33071488e4113dc2fc862bd9a8ddef05acc98f",
+    "sourceCommit": "eab30761cd79c0fa1ff6a4f37fe90844532f7d91",
     "status": "pending-preview-login-check",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
@@ -1251,21 +1254,19 @@
     }
   ],
   "currentAuditReuse": {
-    "sourceDraftCommit": "080f0440b7daafa5d6dffa97eecf501b576de60d",
+    "sourceDraftCommit": "f06a1dd9a02bc59aee30f57598d22c77e7dfad7c",
     "guideIds": [
       "C07",
-      "F04",
-      "LN01",
       "REQ01",
       "F10",
       "CARE01",
-      "RPT01",
       "AI-HQ01",
       "AI-STORE01",
       "MSG01",
-      "IMG01"
+      "IMG01",
+      "C173"
     ],
-    "note": "沿用前次草稿 11 題，不重算為今日修訂。"
+    "note": "本次未再修訂的 9 題保留原待驗狀態。"
   },
   "imageAnnouncementReview": {
     "dateTaipei": "2026-10-21",
@@ -1286,24 +1287,24 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "dateTaipei": "2026-12-29",
-    "from": "50fbaefe9f7c9dfda1e029a2466dc4e7a78bb91e",
-    "to": "0e33071488e4113dc2fc862bd9a8ddef05acc98f",
-    "commits": 6,
-    "files": 56,
+    "dateTaipei": "2026-12-30",
+    "from": "0e33071488e4113dc2fc862bd9a8ddef05acc98f",
+    "to": "eab30761cd79c0fa1ff6a4f37fe90844532f7d91",
+    "commits": 2,
+    "files": 47,
     "pullRequests": [
-      1800,
-      1801,
-      1802
+      1803,
+      1804
     ],
-    "newGuideIds": [
-      "OPS-HQ01"
-    ],
+    "newGuideIds": [],
     "updatedGuideIds": [
-      "C106",
-      "C173"
+      "OPS-HQ01",
+      "F04",
+      "RPT01",
+      "LN01",
+      "C106"
     ],
-    "note": "前次基準見 #1783 的 12/28 紀錄。上份 JSON 快照為 12/15。"
+    "note": "5 題均在原草稿內；前版盤點見 #1783 的 f06a1dd9。"
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1587,7 +1588,9 @@
     1767,
     1800,
     1801,
-    1802
+    1802,
+    1803,
+    1804
   ],
   "currentValidation": {
     "status": "source-reviewed-authenticated-acceptance-pending",
@@ -1629,7 +1632,7 @@
         "id": "OPS-HQ01",
         "priorEvidence": "無逐題指南登入證據",
         "status": "delta-pending",
-        "latestAuditDateTaipei": "2026-12-29"
+        "latestAuditDateTaipei": "2026-12-30"
       }
     ]
   }

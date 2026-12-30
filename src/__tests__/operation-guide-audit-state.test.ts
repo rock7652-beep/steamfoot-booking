@@ -32,8 +32,8 @@ describe("incremental guide audit accounting", () => {
   });
 
   it("records the current main and attributes prior acceptance without clearing new revisions", () => {
-    expect(state.lastInventoriedMainCommit).toBe("0e33071488e4113dc2fc862bd9a8ddef05acc98f");
-    expect(state.previousSuccessfulAuditCommit).toBe("50fbaefe9f7c9dfda1e029a2466dc4e7a78bb91e");
+    expect(state.lastInventoriedMainCommit).toBe("eab30761cd79c0fa1ff6a4f37fe90844532f7d91");
+    expect(state.previousSuccessfulAuditCommit).toBe("0e33071488e4113dc2fc862bd9a8ddef05acc98f");
     expect(state.priorUserAcceptance.status).toBe("user-confirmed-passed");
     expect(state.authenticatedAcceptance.guideIdsCleared).toEqual([]);
     expect(state.backendCatalogFrontendRetirement.articleCount).toBe(8);

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { runReminders } from "@/server/reminder-engine";
 import { prisma } from "@/lib/db";
+import { reminderFailures } from "@/server/services/ops-diagnosis";
 import { CronRunStatus } from "@prisma/client";
 import { courseStoreFailureMessage, type CourseReminderSummary } from "@/server/services/course-reminder-store-isolation";
 import {
@@ -113,6 +114,9 @@ export async function GET(request: NextRequest) {
   };
   if (courseResult) summary.courseReminders = courseResult;
   if (reminderResult) summary.reminders = reminderResult;
+  // reminderResult.failed already includes the course engine's.
+  summary.failures = reminderFailures({ courseReminders: courseResult,
+    reminders: reminderResult ? { ...reminderResult, failed: undefined } : null, ...(errorMessage ? { retry: { error: errorMessage } } : {}) });
   if (errorMessage) summary.error = errorMessage;
 
   await safeFinalizeRetry(runId, {

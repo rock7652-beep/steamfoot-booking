@@ -208,7 +208,7 @@ describe("store manager LINE notifications", () => {
       storeName: "竹北店",
     });
 
-    expect(result).toEqual({ status: "failed", error: "LINE 傳送失敗，請查看發送紀錄" });
+    expect(result).toEqual({ status: "failed", error: "LINE 傳送失敗，請查看發送紀錄", reasons: ["LINE_REJECTED"], attempted: true });
   });
 
   it("uses the Messenger source in a Messenger lead notification", () => {

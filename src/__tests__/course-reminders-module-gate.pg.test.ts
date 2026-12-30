@@ -110,3 +110,21 @@ it.skipIf(!enabled)("18:30 retry: a PARTIAL run is retried only when a course st
     await clear();
   }
 });
+
+it.skipIf(!enabled).each(["runDailyActionDigest", "runStoreManagerReports"] as const)("%s leaves out a course store the module gate rejects instead of failing every day", async (job) => {
+  const notify = vi.fn(async () => ({ status: "skipped", reason: "recipient_not_configured" }));
+  vi.doMock("@/server/services/store-manager-line-notifications", () => ({ notifyStoreManagerOnLine: notify }));
+  const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    const { dailyTodoCounts } = await import("@/server/services/daily-todo");
+    // The read that used to fail: production mode, real gate.
+    await expect(dailyTodoCounts("course", OFF, new Date())).rejects.toThrow("請先開通運動或音樂模組");
+    const scanned = vi.spyOn(prisma.store, "findMany");
+    await (await import("@/server/services/daily-action-digest"))[job]();
+    const stores = await scanned.mock.results[0].value as Array<{ id: string }>;
+    expect(stores.map((s) => s.id)).toContain(ON);
+    expect(stores.map((s) => s.id)).not.toContain(OFF);
+    expect(JSON.stringify(errors.mock.calls)).not.toContain(OFF);
+    scanned.mockRestore();
+  } finally { errors.mockRestore(); vi.doUnmock("@/server/services/store-manager-line-notifications"); }
+});

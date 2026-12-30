@@ -25,7 +25,7 @@ it.each(["missing", "conflict", "unreachable"])("blocks %s identity without cent
   expect(m.centralProbe).not.toHaveBeenCalled();
 });
 it("refuses requests with no scoped customer", async () => {
-  expect(await resolveVerifiedReminderLineRoute("a", "legacy", null)).toMatchObject({ status: "BLOCKED" });
+  expect(await resolveVerifiedReminderLineRoute("a", "legacy", null, "")).toMatchObject({ status: "BLOCKED" });
   expect(m.links).not.toHaveBeenCalled();
 });
 it("uses the supplied transaction connection for identity checks", async () => {

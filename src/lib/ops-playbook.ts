@@ -51,6 +51,8 @@ export const playbooks={
     repair:"下一則訊息會重新連線，不補發原訊息。",proof:samePath},
   RUN:{level:"L1",certainty:"unknown",symptom:"排程沒有完整完成。",cause:"部分工作失敗，須看執行紀錄才能確定原因。",
     repair:"排程會依時再執行。既有備援只補跑未完成的部分，不重複發送。",proof:samePath},
+  RUN_DEFECT:{level:"L2",certainty:"confirmed",symptom:"排程有工作沒有完成。",cause:"至少一項失敗來自系統內部的程式或資料。",
+    repair:"依失敗階段與原因定位並修正。不手動重跑，也不補發。",proof:samePath,files:["src/server/services/ops-heartbeat.ts"],tests:["ops-run"]},
   LATE:{level:"L3",certainty:"unknown",symptom:"排程沒有按時執行。",cause:"平台排程停止、設定遺漏或執行逾時。",
     repair:"請核對 Vercel 排程與最近一次部署。",proof:samePath},
   DB_TRANSACTION:{level:"L2",certainty:"suspected",symptom:"操作時資料庫連線或交易逾時。",

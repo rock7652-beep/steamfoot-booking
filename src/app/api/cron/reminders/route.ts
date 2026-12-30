@@ -5,6 +5,7 @@ import { upsertReportSnapshot } from "@/server/queries/report-snapshot";
 import { toLocalDateStr } from "@/lib/date-utils";
 import { prisma } from "@/lib/db";
 import { getAllActiveStoreIds } from "@/lib/store";
+import { reminderFailures } from "@/server/services/ops-diagnosis";
 import { CronRunStatus } from "@prisma/client";
 import { courseStoreFailureMessage, type CourseReminderStoreOutcome } from "@/server/services/course-reminder-store-isolation";
 
@@ -211,7 +212,7 @@ export async function GET(request: NextRequest) {
     sent: combined.sent,
     skipped: combined.skipped,
     failed: combined.failed,
-    summary: results as Record<string, unknown>,
+    summary: { ...results, failures: reminderFailures(results) },
     errorMessage: reminderFailed
       ? String(reminderResult?.error ?? courseResult?.error)
       : courseStoreFailureMessage(courseResult),

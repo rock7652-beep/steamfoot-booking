@@ -36,7 +36,7 @@ export const dailyOperationGuides20261030: OperationGuide[] = [
   "summary": "先分清會員登入與通知重綁。顧客出示登入確認碼時，先查原申請，不用開始 15 分鐘重綁。",
   "answer": "有登入確認碼就查「會員登入待確認」，核對本人與同一組有效碼。只有更換通知對象才走重新綁定。",
   "path": "顧客管理 → 顧客總覽 → LINE 通知・管理 → 會員與 LINE 管理",
-  "keywords": "LINE 同頁 管理 重新綁定 取消LINE綁定 解除 本人核對 15分鐘 24小時 確認重新綁定 返回 候選身分 狀態旁 手機重綁 不需確認碼 已驗證會員 基本／健康資料 蒸足分頁 LINE身分管理 總覽直達 總覽 LINE通知 管理 返回總覽 通知綁定來源 PHONE CHAT Provider 會員辨識 會員登入待確認 當面核對 確認碼 Provider切換 自動銜接 會員登入待核對 不重複通知 門市信任來源 舊綁定限定修正 到店出示確認碼 首次登入沒提醒 會員與 LINE 管理 申請過期",
+  "keywords": "LINE 同頁 管理 重新綁定 取消LINE綁定 解除 本人核對 15分鐘 24小時 確認重新綁定 返回 候選身分 狀態旁 手機重綁 不需確認碼 已驗證會員 基本／健康資料 蒸足分頁 LINE身分管理 總覽直達 總覽 LINE通知 管理 返回總覽 通知綁定來源 PHONE CHAT Provider 會員辨識 會員登入待確認 當面核對 確認碼 Provider切換 自動銜接 會員登入待核對 不重複通知 門市信任來源 舊綁定限定修正 到店出示確認碼 首次登入沒提醒 會員與 LINE 管理 申請過期 中央 LINE 帳號 門市登入帳號 雙重身分 收件人衝突",
   "steps": [
     "先核對本人、門市、姓名與手機。從顧客總覽「LINE 通知：…・管理」進入「會員與 LINE 管理」。",
     "蒸足首次登入若有「會員登入待確認」，由具本店寫入及顧客修改權限者當面比對手機上的有效確認碼。相符才選「已核對本人與確認碼，允許重新登入」，到此即可。",
@@ -48,6 +48,7 @@ export const dailyOperationGuides20261030: OperationGuide[] = [
   "success": "原頁狀態與實際關聯一致；預約、方案及消費歷史保留，沒有誤改其他顧客或門市。",
   "details": [
     "未綁定顧客不再以產生24小時綁定碼為主要步驟；採店長本人核對後15分鐘手機重綁。",
+    "同一人同時有門市登入帳號和中央 LINE 帳號，不代表重複綁定。門市登入帳號不算第二個中央收件人。請在原顧客資料分別查登入和本店通知；若中央帳號或會員歸屬確有衝突，請交總部核對，不要解除原綁定。",
     "符合條件時沿用已驗證中央會員身分；不同會員或衝突仍拒絕，不借別店資料覆蓋。",
     "處理失敗的原申請仍可依提示重試，不能因一次失敗就推定已用完或建立重複申請。",
     "通知恢復與入站處理分開，見 F14；本題只教後台核對與授權，不重建前台指南。",
@@ -70,6 +71,8 @@ export const dailyOperationGuides20261030: OperationGuide[] = [
   "verification": "source-reviewed",
   "sources": [
     "src/app/(liff)/liff/onboarding/actions.ts",
+    "src/server/services/central-line-recipient.ts",
+    "src/server/services/central-line-recipient-loader.ts",
     "src/components/admin/store-member-connection-panel.tsx",
     "src/server/actions/store-member-connection.ts",
     "src/app/(dashboard)/dashboard/customers/_components/customer-panel-advanced.tsx",

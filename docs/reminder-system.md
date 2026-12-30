@@ -31,6 +31,12 @@ PENDING / CONFIRMED 預約（顧客已綁 LINE），對每筆發送一則 LINE �
 - Dedupe 鍵：`MessageLog @@unique([ruleId, bookingId, triggerAt])`，
   `triggerAt` 一律寫入「今天 18:00 TW」對應的 UTC 時刻（`todayReminderTriggerAt()`）
 
+## LINE 收件人身分（中央與門市 Provider）
+
+中央收件人判定僅計入中央 `Account(provider="line")`；`scope=store-provider:...` 標記的合法門市登入帳號不得被誤算成第二個中央 LINE 帳號，也不得作為中央發送對象。保留真正中央帳號／會員衝突的阻擋。登入成功不等同 Messaging API 可送達，既有門市通道與中央備援仍須通過原有的相容性驗證。所有通知入口必須提供實際同店 customerId，使已設定 Provider 的門市能核對完整店別會員關聯；不得使用中央備援繞過門市的嚴格驗證。此規則不改寫會員或通知綁定資料，也不補發已處理的歷史提醒。
+
+共用判定與讀取：[central-line-recipient.ts](../src/server/services/central-line-recipient.ts)、[central-line-recipient-loader.ts](../src/server/services/central-line-recipient-loader.ts)，以及[管道驗證](../src/server/services/verified-reminder-line-route.ts)；HQ 稽核沿用相同讀取器。
+
 ## ⛔ 不要改的事
 
 ### 1. 不要把 cron 改成分鐘級（`*/30`、`*/15` 等）

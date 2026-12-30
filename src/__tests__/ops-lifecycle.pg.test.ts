@@ -10,7 +10,7 @@ vi.mock("@/lib/audit-db-context",()=>({withoutAuditActor:(fn:()=>unknown)=>fn()}
 vi.mock("@/lib/db",()=>({get prisma(){return db;}}));
 import {deliverOperationAudits,AUDIT_FAST_ATTEMPTS,AUDIT_MAX_ATTEMPTS} from "@/server/services/operation-audit-outbox";
 import {collectOps,readOps,recordCalendarProof,reviewOpsIncident} from "@/server/services/ops-incident";
-import {withOpsHeartbeat} from "@/server/services/ops-heartbeat";
+import {runResponse,withOpsHeartbeat} from "@/server/services/ops-heartbeat";
 import {followsAnother,groupOps,incidentStatus} from "@/lib/ops-incident";
 
 // Real incidents replayed with synthetic stores and contents only.
@@ -220,6 +220,24 @@ describe.skipIf(!url)("ops incident lifecycle",()=>{
   expect(await reviewOpsIncident((await find("系統","UNKNOWN","b"))!,"hq")).toBe(true);
   await error("e3",-0.01);await collectOps();
   expect(await find("系統","UNKNOWN","b")).toMatchObject({cycle:2,closed:null,count:1});
+ });
+
+ it("one exhausted LINE quota opens one incident, and never hides a failure of the job itself",async()=>{
+  vi.stubEnv("VERCEL_ENV","production");
+  const job="daily-action-digest",limit={stage:"DELIVER",code:"LINE_QUOTA",count:1} as const,gate={stage:"READ",code:"PERMISSION",count:1} as const;
+  const run=(sent:number,failures:Array<typeof limit|typeof gate>)=>withOpsHeartbeat(job,1440,async()=>runResponse({},{sent,skipped:4,failures:[...failures]}))(new Request("http://localhost"));
+  const kept=async()=>(await q(`SELECT status,sent,skipped,failed,summary FROM "CronRunLog" WHERE "jobName"=$1 ORDER BY id`,[job])).rows;
+  await message("m1",0,"FAILED",quota);
+  await run(0,[limit]);await run(0,[limit]);await collectOps();await collectOps();
+  expect(await kept()).toEqual([{status:"PARTIAL",sent:0,skipped:4,failed:1,summary:{failures:[limit]}}]);
+  expect((await rows()).map(r=>[r.source,r.code,r.count])).toEqual([["LINE","LINE_QUOTA",1]]);
+  // The job is running: a quota failure is not silence.
+  expect(await find("排程 · "+job,"LATE","")).toBeUndefined();
+  await run(1,[gate,limit]);await run(0,[limit]);await collectOps();
+  expect(await kept()).toHaveLength(2);
+  expect(await find("排程 · "+job,"RUN","")).toMatchObject({count:1,cause:"RUN_DEFECT",run:{status:"PARTIAL",sent:1,skipped:4,failures:[gate,limit]}});
+  const all=await rows();
+  expect(followsAnother(all.find(r=>r.code==="RUN")!,all)).toBe(false);
  });
 
  it("checks jobs that never started, without inventing a successful heartbeat",async()=>{

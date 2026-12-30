@@ -1,4 +1,7 @@
 import "server-only";
+import { prisma } from "@/lib/db";
+import { addFailure, type RunFailure, type RunReason } from "@/lib/ops-run";
+import { lineReason } from "@/server/services/ops-diagnosis";
 import { AppError } from "@/lib/errors";
 import { courseStoresRequiringActivation } from "@/lib/sports-production-store";
 
@@ -29,6 +32,8 @@ export type CourseReminderSummary = {
   sent: number;
   skipped: number;
   failed: number;
+  /** Reasons of the failed messages, for the ops center. */
+  failures?: RunFailure[];
   /** Stores whose whole batch threw (not module-gated); the cron reports PARTIAL. */
   failedStores: number;
   stores: CourseReminderStoreOutcome[];
@@ -36,6 +41,17 @@ export type CourseReminderSummary = {
 
 export function emptyCourseReminderSummary(): CourseReminderSummary {
   return { total: 0, sent: 0, skipped: 0, failed: 0, failedStores: 0, stores: [] };
+}
+
+/** Counts one refused message with the reason its own log keeps. */
+export async function countCourseFailure(summary: CourseReminderSummary, messageId: string) {
+  summary.failed++;
+  let reason: RunReason = "UNKNOWN";
+  try {
+    const log = await prisma.messageLog.findUnique({ where: { id: messageId }, select: { errorMessage: true } });
+    if (log) reason = lineReason({ error: log.errorMessage });
+  } catch { /* The count stands; only its reason is unknown. */ }
+  addFailure(summary.failures ??= [], "DELIVER", reason);
 }
 
 /** Activation rule lives beside the course gate (sports-production-store); the pg regression test keeps both forms in agreement. */
