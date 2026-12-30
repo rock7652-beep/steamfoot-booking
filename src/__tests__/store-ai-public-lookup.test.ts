@@ -209,8 +209,55 @@ describe("public search adapter distinguishes failure stages without leaking pro
       const large = withResponse(Response.json(envelope(Array.from({ length: 3 }, (_, i) => ({ ...good, url: `https://parking.example.com/${i}/${"a".repeat(305)}` })))));
       expect(await large.search(address, "paid_parking")).toEqual({ status: "unavailable" });
       expect(large.settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
-      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "result_budget", httpStatus: 200 }));
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({ event: diagnostics, code: "result_budget", httpStatus: 200,
+        summaryChars: "合成停車場每小時 NT$10。".length, citationCount: 3, replyChars: expect.any(Number) });
+      expect(JSON.parse(warn.mock.calls[0][0] as string).replyChars).toBeGreaterThan(1000);
     } finally { warn.mockRestore(); }
+  });
+  it("accepts a longer sourced summary and four distinct sources when the complete reply fits the delivery limit", async () => {
+    const data = envelope(Array.from({length: 4}, (_, i) => ({
+      type: "url_citation", title: "合成公告", url: `https://parking.example.com/lot/${i}`,
+    })));
+    const summary = "合成停車場每小時20元。" + "合成測試資訊。".repeat(60);
+    Object.assign(data.output[1].content![0], {text: summary});
+    const {search, settle} = withResponse(Response.json(data));
+    const found = await search(address, "parking_details");
+    expect(found).toMatchObject({status: "found", summary, citations: expect.arrayContaining([{title: "合成公告", url: "https://parking.example.com/lot/3"}])});
+    expect(readPublicLocationResult(JSON.stringify(found))).toEqual(found);
+    expect(publicLocationReply(found)!.length).toBeLessThanOrEqual(1000);
+    expect(settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
+  });
+  it("keeps a complete long annotated URL when the actual message still fits, stripping unannotated links from summary", async () => {
+    const url = `https://parking.example.com/lot/${"a".repeat(400)}`;
+    const data = envelope([{type: "url_citation", title: "合成公告", url}]);
+    Object.assign(data.output[1].content![0], {text: "合成場站每小時20元。www.unverified.example/other"});
+    const {search} = withResponse(Response.json(data));
+    const found = await search(address, "paid_parking");
+    expect(found).toEqual({status: "found", summary: "合成場站每小時20元。", citations: [{title: "合成公告", url}]});
+    expect(publicLocationReply(found)).toContain(url);
+    expect(publicLocationReply(found)).not.toContain("www.unverified.example");
+  });
+  it("rejects an unsafe summary without leaking its content or misreporting the charge", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const data = envelope();
+      Object.assign(data.output[1].content![0], {text: "合成聯絡電話 0912345678"});
+      const {search, settle} = withResponse(Response.json(data));
+      expect(await search(address, "paid_parking")).toEqual({status: "not_found"});
+      expect(settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({event: diagnostics, code: "unsafe_summary", httpStatus: 200}));
+    } finally {warn.mockRestore();}
+  });
+  it("does not lose paid parking intent when the model chooses general or source-detail parking lookup", async () => {
+    const transport = vi.fn<typeof fetch>(async () => Response.json(envelope()));
+    const search = openAiPublicLocationSearch("synthetic-key", async () => async () => {}, transport);
+    for (const topic of ["parking", "paid_parking", "parking_details", "free_parking"] as const)
+      expect(await search(address, topic)).toMatchObject({status: "found"});
+    const query = transport.mock.calls.map(([, opts]) => JSON.parse(JSON.parse(String(opts?.body)).input[1].content).topic);
+    expect(query.slice(0, 3)).toEqual(Array(3).fill(query[1]));
+    expect(query[0]).toContain("付費停車場");
+    expect(query[3]).not.toContain("付費停車場");
   });
   it("logs only a transport or settlement code when failures contain private error strings", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

@@ -7,10 +7,13 @@ export { PUBLIC_SEARCH_RESERVE_MICROS } from "./brand-ai-pricing";
 
 export const STORE_PUBLIC_LOOKUP_TOOL = "get_public_location";
 export const STORE_PUBLIC_LOOKUP_SOURCE = "tool-public-location";
+// These variants distinguish when an approved store note suffices, not three competing external searches.
+// All non-free parking lookups should include paid operators and their published rates.
+const PARKING_QUERY = "附近可公開使用的停車場：依行政區與相鄰街道找具名付費停車場及營運者或政府公布費率，免費場另列為替代；未確認收費的場站明確區分。";
 const TOPICS = {
-  parking: "附近可公開使用的停車場（付費與否、費率以業者或政府公布為準）",
-  paid_parking: "附近付費停車場：以行政區、相鄰街道搜尋民營停車業者、公有委外場站及現行收費公告，不限政府免費場清單。優先列具名且有收費證據的場站與費率；免費場僅為替代。",
-  parking_details: "附近停車場的其他選擇、位置或公開來源；使用區域及道路找營運者或政府公布資訊",
+  parking: PARKING_QUERY,
+  paid_parking: PARKING_QUERY,
+  parking_details: PARKING_QUERY,
   free_parking: "附近有可查證免費資訊的停車場；查無免費資料請明確說無法確認",
   transit: "附近大眾交通站點及前往門市的交通資訊",
   nearby_services: "附近的便利商店及公共服務設施",
@@ -18,10 +21,11 @@ const TOPICS = {
 const topicSchema = z.enum(["parking", "paid_parking", "free_parking", "parking_details", "transit", "nearby_services"]);
 export type PublicLocationTopic = z.infer<typeof topicSchema>;
 const argsSchema = z.object({ topic: topicSchema, source: z.enum(["store_first", "public"]).default("store_first") }).strict();
-const citationSchema = z.object({ title: z.string().min(1).max(80).refine(t => !/[\p{Cc}<>]|https?:\/\/|www\./iu.test(t)), url: z.string().max(350) }).strict();
+const PUBLIC_REPLY_LIMIT = 1000;
+const citationSchema = z.object({ title: z.string().min(1).max(80).refine(t => !/[\p{Cc}<>]|https?:\/\/|www\./iu.test(t)), url: z.string().max(PUBLIC_REPLY_LIMIT) }).strict();
 const resultSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("approved_note"), text: z.string().min(1).max(1000) }).strict(),
-  z.object({ status: z.literal("found"), summary: z.string().min(1).max(400), citations: z.array(citationSchema).min(1).max(3) }).strict(),
+  z.object({ status: z.literal("found"), summary: z.string().min(1).max(PUBLIC_REPLY_LIMIT), citations: z.array(citationSchema).min(1) }).strict(),
   z.object({ status: z.enum(["not_found", "unavailable"]) }).strict(),
 ]);
 export type PublicLocationResult = z.infer<typeof resultSchema>;
@@ -42,21 +46,27 @@ function publicUrl(value: string) {
       !/\.(?:local|localhost|internal|test|invalid)$/i.test(url.hostname);
   } catch { return false; }
 }
+function safeSummary(text: string) {
+  return !/https?:\/\/|www\.|(?:\+?886[- ]?|0)\d(?:[- ]?\d){7,9}(?!\d)/iu.test(text);
+}
 export function readPublicLocationResult(text: string): PublicLocationResult {
   try {
     const parsed = resultSchema.safeParse(JSON.parse(text));
-    if (parsed.success && (parsed.data.status !== "found" || (!/https?:\/\/|www\.|(?:\+?886[- ]?|0)\d(?:[- ]?\d){7,9}(?!\d)/iu.test(parsed.data.summary) && parsed.data.citations.every(c => publicUrl(c.url))))) return parsed.data;
+    if (parsed.success && (parsed.data.status !== "found" || (safeSummary(parsed.data.summary) && parsed.data.citations.every(c => publicUrl(c.url)) && publicLocationReply(parsed.data) !== null))) return parsed.data;
   } catch { /* No raw external errors or content in logs. */ }
   return { status: "unavailable" };
 }
 
+function formatPublicLocation(result: Extract<PublicLocationResult, {status: "found"}>) {
+  return ["公開搜尋資訊（請以來源公告及現場為準）：", result.summary,
+    ...result.citations.map(c => `來源：${c.title}\n${c.url}`)].join("\n");
+}
 /** Sources are shown next to the external result. Public rates never become approved store prices. */
 export function publicLocationReply(result: PublicLocationResult): string | null {
   if (result.status !== "found") return null;
-  const text = ["公開搜尋資訊（請以來源公告及現場為準）：", result.summary,
-    ...result.citations.map(c => `來源：${c.title}\n${c.url}`)].join("\n");
+  const text = formatPublicLocation(result);
   // Never cut a link or silently omit its citation.
-  return text.length <= 1000 ? text : null;
+  return text.length <= PUBLIC_REPLY_LIMIT ? text : null;
 }
 /** The primary answer can already contain the sourced details. Add only missing citation links in that case. */
 export function publicLocationAppendix(result: PublicLocationResult, answer: string): string | null {
@@ -81,7 +91,7 @@ export function storePublicLookupTools(address: string | null | undefined, searc
   return [{
     name: "get_public_location",
     sourceId: STORE_PUBLIC_LOOKUP_SOURCE,
-    description: "先用門市核准交通資訊；不足才查公開資訊。一般停車選 parking，收費或免費分別選 paid_parking、free_parking，其他場站、距離或公開來源選 parking_details；若先回店長資料仍不足，可用 source=public 補查。公開結果由系統直接附上摘要、費率及原始來源網址，僅引用結果並答其他問題，不重寫外部網址或費率。",
+    description: "先用門市核准交通資訊；不足才查公開資訊。停車用 parking；費率、免費或補充資訊可選 paid_parking、free_parking、parking_details。門市資訊不足時可用 source=public 補查。公開結果由系統直接附上摘要、費率及原始來源網址，僅引用結果並答其他問題，不重寫外部網址或費率。",
     parameters: { type: "object", additionalProperties: false, properties: { topic: { type: "string", enum: Object.keys(TOPICS) }, source: { type: "string", enum: ["store_first", "public"] } }, required: ["topic", "source"] },
     kind: "query",
     referenceOnly: true,
@@ -97,8 +107,7 @@ export function storePublicLookupTools(address: string | null | undefined, searc
       used = true;
       try {
         const result = readPublicLocationResult(JSON.stringify(await search(location, parsed.data.topic)));
-        // Result text must remain citable within the customer reply budget; don't pass an unrenderable result as found.
-        return { text: JSON.stringify(result.status === "found" && !publicLocationReply(result) ? { status: "unavailable" } : result) };
+        return { text: JSON.stringify(result) };
       } catch { return { text: JSON.stringify({ status: "unavailable" }) }; }
     },
   }];
@@ -141,9 +150,9 @@ const providerText = z.object({ text: z.string(), annotations: z.array(providerI
 const providerCitation = z.object({ url: z.string(), title: z.unknown().optional() });
 type SearchFailureCode = "transport_failed" | "http_error" | "invalid_json" |
   "invalid_envelope" | "response_not_completed" | "search_call_count" | "search_call_not_completed" | "usage_unknown" |
-  "invalid_message" | "no_citations" | "invalid_citation" | "invalid_result" | "result_budget" | "settlement_failed";
+  "invalid_message" | "no_citations" | "invalid_citation" | "empty_summary" | "unsafe_summary" | "result_budget" | "settlement_failed";
 type SearchFailure = { code: SearchFailureCode; httpStatus?: number; providerType?: string; providerCode?: string; providerParam?: string;
-  responseStatus?: string; incompleteReason?: string };
+  responseStatus?: string; incompleteReason?: string; summaryChars?: number; citationCount?: number; replyChars?: number };
 type SearchParse = { usage: PublicSearchUsage; result: PublicLocationResult; failure?: SearchFailure };
 // Logs are a diagnostic boundary, not provider output: select from finite values only, never raw response/error
 // bodies, IDs, messages, request content, URLs, addresses, headers or arbitrary provider strings.
@@ -169,7 +178,7 @@ function warnSearchFailure(failure: SearchFailure) {
 }
 function normalizeCitation(annotation: z.infer<typeof providerItem>) {
   const parsed = providerCitation.safeParse(annotation);
-  if (!parsed.success || parsed.data.url.length > 350 || !publicUrl(parsed.data.url)) return null;
+  if (!parsed.success || parsed.data.url.length > PUBLIC_REPLY_LIMIT || !publicUrl(parsed.data.url)) return null;
   const { url, title } = parsed.data;
   const clean = typeof title === "string" ? title.trim().slice(0, 80) : "";
   // Source identity remains the original provider annotation URL; a missing/unsafe title is display-only.
@@ -204,10 +213,15 @@ function parseCompletedSearch(data: unknown, httpStatus: number): SearchParse {
   const citations = [...new Map(sources.flatMap(c => c ? [[c.url, c] as const] : [])).values()];
   const summary = texts.map(m => m.text).join("\n")
     // The only links displayed are provider-annotated sources, not model-written URLs.
-    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gu, "$1").replace(/https?:\/\/[^\s)）]+/gu, "").trim();
-  const result = readPublicLocationResult(JSON.stringify({ status: "found", summary, citations }));
-  if (result.status !== "found") return fail("invalid_result", "not_found");
-  if (!publicLocationReply(result)) return fail("result_budget");
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gu, "$1").replace(/(?:https?:\/\/|\bwww\.)[^\s)）]+/giu, "").trim();
+  if (!summary) return fail("empty_summary", "not_found");
+  if (!safeSummary(summary)) return fail("unsafe_summary", "not_found");
+  // Enforce the actual delivery budget once. A long but deliverable summary or a fourth
+  // short source is not a search failure; all returned claims keep all their original sources.
+  const result: PublicLocationResult = { status: "found", summary, citations };
+  if (!publicLocationReply(result)) return fail("result_budget", "unavailable", {
+    summaryChars: summary.length, citationCount: citations.length, replyChars: formatPublicLocation(result).length,
+  });
   return { usage, result, failure: !usage.inputTokens || !usage.outputTokens ? { code: "usage_unknown", httpStatus } : undefined };
 }
 /** Isolated native OpenAI web search. The main dialogue, session, tools and customer data are not passed here. */
