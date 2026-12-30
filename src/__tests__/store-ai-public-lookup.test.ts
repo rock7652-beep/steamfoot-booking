@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 import { parseStoreDialogue, storeDialogueDomain } from "@/server/services/store-ai-dialogue";
-import { openAiPublicLocationSearch, publicLocationReply, readPublicLocationResult, storePublicLookupTools,
+import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, PUBLIC_SEARCH_RESERVE_MICROS, publicLocationReply, readPublicLocationResult, storePublicLookupTools,
   STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, type PublicLocationResult } from "@/server/services/store-ai-public-lookup";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
@@ -120,5 +120,21 @@ describe("external evidence does not change the store's own facts or permissions
     await domain.tools![0].run({ topic: "parking" });
     expect(fallbackText()).toContain("https://parking.example.com/lot");
     expect(fallbackText()).not.toContain("暫時無法確認");
+  });
+});
+
+describe("public search charges, no new budget", () => {
+  it("defaults off and reserves full provider context plus one search", () => {
+    expect(publicSearchEnabled({})).toBe(false);
+    expect(publicSearchEnabled({ STORE_AI_PUBLIC_SEARCH_ENABLED: "1" })).toBe(true);
+    expect(PUBLIC_SEARCH_RESERVE_MICROS).toBe(312925);
+    expect(publicSearchChargeMicros({inputTokens: 1200, outputTokens: 100, webSearchCalls: 1})).toBe(11350);
+  });
+  it("retains the reservation on uncertain or empty usage and does not cap overages down", () => {
+    expect(publicSearchChargeMicros({inputTokens: null, outputTokens: null, webSearchCalls: null})).toBe(PUBLIC_SEARCH_RESERVE_MICROS);
+    expect(publicSearchChargeMicros({inputTokens: 100, outputTokens: 0, webSearchCalls: 0})).toBe(PUBLIC_SEARCH_RESERVE_MICROS);
+    expect(publicSearchChargeMicros({inputTokens: 500000, outputTokens: 650, webSearchCalls: 1})).toBeGreaterThan(PUBLIC_SEARCH_RESERVE_MICROS);
+    expect(publicSearchMicrosOf({publicSearchMicros: 11350})).toBe(11350);
+    expect(publicSearchMicrosOf({publicSearchMicros: "11350"})).toBe(0);
   });
 });

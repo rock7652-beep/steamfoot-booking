@@ -2616,19 +2616,19 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
   const tomorrow = (await import("@/lib/date-utils")).parseTaipeiDateTime(toLocalDateStr(), "22:00")!;
   expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge).toEqual({ reasoning: 0, toolErrors: 0,
     gaps: [{ kind: "knowledge", topic: "課卡延期", customers: 2 }] });
-  // The store fills it in: the gap is now covered by its own data (nothing to fill; the AI did not use it).
+  // The store fills it in after the gaps: version evidence proves a correction, not a solved customer problem.
   await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { knowledge: { policy: "課卡到期前可申請延期一次，最多 30 天。" } } });
-  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "updated", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
   // Codex #1706: hundreds of older gap turns earlier in the week never crowd out yesterday's occurrences.
   await prisma.storeAiTrialLog.createMany({ data: Array.from({ length: 600 }, (_, i) => ({ storeId: STORE, actorUserId: "owner-u", channel: "LINE",
     outcome: "ANSWER", createdAt: new Date(Date.now() - 4 * 86_400_000), diagnostics: { requester: `old-${i}`, gap: { kind: "knowledge", topic: "停車位置" } } })) });
-  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "updated", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["gap", "topic"], equals: "停車位置" } } });
   // Codex #1706: drafts the customer never received (delivery failed, or a person took over) are not customers meeting a gap.
   for (const [requester, outcome, delivered] of [["u-d1", "ANSWER", false], ["u-d2", "HELD", undefined]] as const)
     await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "owner-u", channel: "LINE", outcome, createdAt: new Date(Date.now() - 60_000),
       diagnostics: { requester, gap: { kind: "knowledge", topic: "團購優惠" }, ...(delivered === false ? { delivered: false } : {}) } } });
-  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "updated", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["gap", "topic"], equals: "團購優惠" } } });
   // Codex #1706: operations skipped because a person took over are safety holds, not tool errors; real failures still count.
   const toolTurn = (requester: string, tools: object[]) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "owner-u", channel: "LINE",
@@ -3260,3 +3260,76 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
     }
   }
 }, 240_000);
+
+it.skipIf(!enabled)("public location search reserves the shared store ledger atomically, retains uncertainty and never charges another store", async () => {
+  await seed();
+  const { storePublicSearchAdmission, storeAiDailySpentMicros } = await import("@/server/services/store-ai-trial");
+  const { PUBLIC_SEARCH_RESERVE_MICROS } = await import("@/server/services/store-ai-public-lookup");
+  const active = { ...env, STORE_AI_PUBLIC_SEARCH_ENABLED: "1", STORE_AI_DAILY_COST_LIMIT_USD: "0.50" };
+  const logs = await Promise.all([0, 1].map(async () => prisma.storeAiTrialLog.create({
+    data: { storeId: STORE, actorUserId: "owner-u", channel: "LINE" },
+  })));
+  expect(await storePublicSearchAdmission(prisma, STORE, logs[0].id, env)()).toBeNull();
+  const admissions = await Promise.all(logs.map(l => storePublicSearchAdmission(prisma, STORE, l.id, active)()));
+  expect(admissions.filter(Boolean)).toHaveLength(1);
+  const index = admissions.findIndex(Boolean);
+  const recorded = await prisma.storeAiTrialLog.findUniqueOrThrow({ where: { id: logs[index].id } });
+  expect(recorded.diagnostics).toMatchObject({publicSearchMicros: PUBLIC_SEARCH_RESERVE_MICROS});
+  expect(await storePublicSearchAdmission(prisma, STORE, logs[index].id, active)()).toBeNull();
+  // A timed-out turn stays reserved for the day, not just the two-minute dialogue reservation.
+  await prisma.storeAiTrialLog.update({ where: { id: logs[index].id }, data: { createdAt: new Date(Date.now() - 3 * 60_000) } });
+  expect(await storeAiDailySpentMicros(prisma, STORE, active)).toBeGreaterThanOrEqual(PUBLIC_SEARCH_RESERVE_MICROS);
+  await admissions[index]!({inputTokens: 1200, outputTokens: 100, webSearchCalls: 1});
+  expect((await prisma.storeAiTrialLog.findUniqueOrThrow({ where: { id: logs[index].id } })).diagnostics).toMatchObject({publicSearchMicros: 11350});
+  expect(await storeAiDailySpentMicros(prisma, STORE, active)).toBeLessThan(PUBLIC_SEARCH_RESERVE_MICROS);
+  await prisma.store.create({data: { id: "public-other", slug: "public-other", name: "其他測試店", industryModule: "STEAMFOOT", plan: "GROWTH" }});
+  expect(await storePublicSearchAdmission(prisma, "public-other", logs[1-index].id, active)()).toBeNull();
+  expect(await storeAiDailySpentMicros(prisma, "public-other", active)).toBe(0);
+});
+
+it.skipIf(!enabled)("public location lookup: the real store trial path uses the scoped address, mock provider, persisted charge and citations", async () => {
+  await seed();
+  const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
+  const address = "台中市梧棲區大智路二段239號";
+  await prisma.shopConfig.create({ data: { storeId: STORE, address, trialEnabled: true } });
+  const transport = vi.fn<typeof fetch>()
+    .mockImplementationOnce(call("get_public_location", {topic: "parking"}, "public-1"))
+    .mockResolvedValueOnce(Response.json({status: "completed", usage: {input_tokens: 1200, output_tokens: 100}, output: [
+      {type: "web_search_call", status: "completed"}, {type: "message", content: [{type: "output_text", text: "合成測試停車場。",
+        annotations: [{type: "url_citation", url: "https://parking.example.com/lot", title: "合成公告"}]}]},
+    ]}))
+    .mockResolvedValueOnce(message("我幫您找到公開停車資訊。", ["tool-public-location"]));
+  const result = await runStoreAiTrial({storeId: STORE, actorUserId: "owner-u", message: "附近能停車嗎？",
+    recent: [{speaker: "user", text: "合成私人對話不可送去搜尋"}], env: {...env, STORE_AI_PUBLIC_SEARCH_ENABLED: "1"}, transport, database: prisma});
+  expect(result.outcome).toBe("ANSWER");
+  expect(result.text).toContain("https://parking.example.com/lot");
+  expect(transport).toHaveBeenCalledTimes(3);
+  const payload = JSON.parse(String(transport.mock.calls[1][1]?.body));
+  expect(payload.tools).toEqual([{type: "web_search", search_context_size: "low"}]);
+  expect(JSON.parse(payload.input[1].content).publicStoreAddress).toBe(address);
+  expect(JSON.stringify(payload)).not.toContain("合成私人對話");
+  expect((await prisma.storeAiTrialLog.findUniqueOrThrow({where: {id: result.logId}})).diagnostics)
+    .toMatchObject({publicSearchMicros: 11350, publicLookup: "found"});
+  expect(result.today.estimatedMicros).toBeGreaterThan(11350);
+});
+
+it.skipIf(!enabled)("manager report includes delivered Messenger results and knowledge gaps, excludes trial and undelivered external lookups", async () => {
+  await seed();
+  const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const at = new Date(Date.now() - 60_000);
+  await prisma.storeAiTrialLog.createMany({data: [
+    {storeId: STORE, actorUserId: "owner-u", channel: "LINE", outcome: "ANSWER", createdAt: at,
+      diagnostics: {requester: "line", delivered: true, gap: {kind: "knowledge", topic: "停車位置"}, knowledgeNoteRevisions: {}, publicLookup: "not_found"}},
+    {storeId: STORE, actorUserId: "owner-u", channel: "MSGR", outcome: "ANSWER", createdAt: at,
+      diagnostics: {requester: "messenger", delivered: true, gap: {kind: "knowledge", topic: "停車位置"}, knowledgeNoteRevisions: {}, publicLookup: "found"}},
+    {storeId: STORE, actorUserId: "owner-u", channel: "MSGR", outcome: "ANSWER", createdAt: at,
+      diagnostics: {requester: "fail", delivered: false, publicLookup: "found"}},
+    {storeId: STORE, actorUserId: "owner-u", channel: "TRIAL", outcome: "ANSWER", createdAt: at,
+      diagnostics: {requester: "trial", delivered: true, publicLookup: "found"}},
+  ]});
+  const now = (await import("@/lib/date-utils")).parseTaipeiDateTime(toLocalDateStr(), "22:00")!;
+  const report = await buildStoreManagerReport(STORE, now);
+  expect(report.ai).toMatchObject({turns: 3, answered: 2, undelivered: 1,
+    knowledge: {gaps: [{kind: "knowledge", topic: "停車位置", customers: 2, includesMessenger: true}], publicLookup: {found: 1, unavailable: 1}}});
+  expect(formatStoreManagerReport(report).join("\n")).toContain("1 輪查得有來源");
+});

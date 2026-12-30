@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 
 /**
@@ -63,18 +64,23 @@ const NOT_STORE_INFO = new Set(["now", "capabilities"]);
 function coveredBy(topic: string, sources: BrandKnowledge[]) {
   const grams = bigrams(topic);
   if (!grams.size) return null;
-  let best: { title: string; score: number } | null = null;
+  let best: { id: string; title: string; score: number } | null = null;
   for (const s of sources) {
     if (NOT_STORE_INFO.has(s.id)) continue;
     const text = key(`${s.title}${s.text}`);
     const score = [...grams].filter((g) => text.includes(g)).length / grams.size;
-    if (score >= 0.66 && (!best || score > best.score)) best = { title: s.title, score };
+    if (score >= 0.66 && (!best || score > best.score)) best = { id: s.id, title: s.title, score };
   }
-  return best?.title ?? null;
+  return best;
 }
 
-export type GapRow = { requester: string | null; kind: string; topic: string; at: Date };
-export type KnowledgeGapItem = { kind: StoreAiGapKind | "found"; topic: string; customers: number; source?: string };
+/** Hash only the authoritative, store-approved notes used in this turn. No conversation, draft or source text is logged. */
+export function knowledgeNoteRevisions(sources: BrandKnowledge[]): Record<string, string> {
+  return Object.fromEntries(sources.filter(s => s.id.startsWith("note-")).map(s =>
+    [s.id, createHash("sha256").update(s.text).digest("hex")]));
+}
+export type GapRow = { requester: string | null; kind: string; topic: string; at: Date; noteRevisions?: unknown };
+export type KnowledgeGapItem = { kind: StoreAiGapKind | "found" | "updated"; topic: string; customers: number; source?: string; includesMessenger?: true };
 /** A gap is shown once at least this many different customers met it within the window. */
 export const GAP_MIN_CUSTOMERS = 2;
 const GAP_SHOWN = 3;
@@ -86,16 +92,17 @@ const GAP_SHOWN = 3;
  * not use what is there: nothing to fill in), with that data's title. Most customers first.
  */
 export function knowledgeGapItems(rows: GapRow[], since: Date, sources: BrandKnowledge[]): KnowledgeGapItem[] {
-  type Group = { kind: StoreAiGapKind; labels: Map<string, number>; who: Set<string>; latest: number };
+  type Group = { kind: StoreAiGapKind; labels: Map<string, number>; who: Set<string>; latest: number; rows: GapRow[] };
   const groups: Group[] = [];
   for (const row of rows) {
-    if (row.kind !== "knowledge" && row.kind !== "permission") continue;
+    if ((row.kind !== "knowledge" && row.kind !== "permission") || !row.requester) continue;
     const kind = row.kind as StoreAiGapKind;
     let group = groups.find((g) => g.kind === kind && [...g.labels.keys()].some((label) => sameTopic(label, row.topic)));
-    if (!group) groups.push(group = { kind, labels: new Map(), who: new Set(), latest: 0 });
+    if (!group) groups.push(group = { kind, labels: new Map(), who: new Set(), latest: 0, rows: [] });
     group.labels.set(row.topic, (group.labels.get(row.topic) ?? 0) + 1);
-    // A turn without a requester (should not happen on LINE) counts as its own customer.
-    group.who.add(row.requester ?? `turn:${row.at.getTime()}:${row.topic}`);
+    // A missing requester cannot prove a different customer. No inferred identities.
+    group.who.add(row.requester);
+    group.rows.push(row);
     group.latest = Math.max(group.latest, row.at.getTime());
   }
   return groups
@@ -106,6 +113,15 @@ export function knowledgeGapItems(rows: GapRow[], since: Date, sources: BrandKno
       // The most used wording; on a tie the more specific (longer) one.
       const topic = [...g.labels].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
       const source = g.kind === "knowledge" ? coveredBy(topic, sources) : null;
-      return source ? { kind: "found" as const, topic, customers: g.who.size, source } : { kind: g.kind, topic, customers: g.who.size };
+      const revision = source && knowledgeNoteRevisions(sources)[source.id];
+      // A changed approved note is evidence of a knowledge revision, NOT proof a later customer was helped.
+      const updated = revision && source && g.rows.every(row => {
+        const notes = row.noteRevisions;
+        return notes !== null && typeof notes === "object" && !Array.isArray(notes) &&
+          (notes as Record<string, unknown>)[source.id] !== revision;
+      });
+      const includesMessenger = g.rows.some(row => row.requester?.startsWith("MSGR:")) ? { includesMessenger: true as const } : {};
+      return source ? { ...includesMessenger, kind: updated ? "updated" as const : "found" as const, topic, customers: g.who.size, source: source.title }
+        : { ...includesMessenger, kind: g.kind, topic, customers: g.who.size };
     });
 }

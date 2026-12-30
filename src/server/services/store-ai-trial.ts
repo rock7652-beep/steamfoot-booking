@@ -67,7 +67,8 @@ import { storeAiTools } from "./store-ai-tools";
 import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "./store-ai-knowledge-tool";
-import { storePublicLookupTools, type PublicLocationSearcher } from "./store-ai-public-lookup";
+import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf,
+  PUBLIC_SEARCH_RESERVE_MICROS, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, storePublicLookupTools, type PublicLocationSearcher, type PublicSearchAdmission } from "./store-ai-public-lookup";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
@@ -81,7 +82,7 @@ import { storeAiCustomerHabits, storeAiHabitBookingGuard } from "./store-ai-cust
 import { listStoreAiDeclinedKeys, listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
-import { storeAiGapOf } from "./store-ai-knowledge-gaps";
+import { storeAiGapOf, knowledgeNoteRevisions } from "./store-ai-knowledge-gaps";
 
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
 const RECENT_LATEST_CHARS = 500;
@@ -115,7 +116,7 @@ async function todayUsage(storeId: string, database: typeof prisma) {
     where: { storeId, channel: "TRIAL", createdAt: { gte: today.start, lte: today.end } },
     select: { model: true, inputTokens: true, outputTokens: true, diagnostics: true },
   });
-  const micros = rows.reduce((sum, r) => sum + ((r.model && estimateBrandAiMicros(r.model, r.inputTokens ?? 0, r.outputTokens ?? 0, storeAiCacheUsage(r.diagnostics))) || 0), 0);
+  const micros = rows.reduce((sum, r) => sum + ((r.model && estimateBrandAiMicros(r.model, r.inputTokens ?? 0, r.outputTokens ?? 0, storeAiCacheUsage(r.diagnostics))) || 0) + publicSearchMicrosOf(r.diagnostics), 0);
   return { turns: rows.length, estimatedMicros: micros };
 }
 
@@ -138,14 +139,16 @@ export async function storeAiDailySpentMicros(tx: Pick<typeof prisma, "$queryRaw
   // core reports null rather than a partial count) is charged at the worst case, never as free (Codex P2).
   // Cached reads and cache writes (diagnostics.cache) are priced as billed: a cache write costs more than ordinary input.
   const usage = await tx.$queryRaw<{ model: string | null; pending: boolean; input: bigint | number | null; output: bigint | number | null;
-    turns: bigint | number; unknown: bigint | number; cached: bigint | number | null; write30m: bigint | number | null; write12h: bigint | number | null }[]>`
-    SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) AS turns,
+    turns: bigint | number; unknown: bigint | number; publicSearchMicros?: bigint | number | null; cached: bigint | number | null; write30m: bigint | number | null; write12h: bigint | number | null }[]>`
+    SELECT model, outcome = 'PENDING' AS pending, SUM("inputTokens") AS input, SUM("outputTokens") AS output, COUNT(*) FILTER (WHERE outcome <> 'PENDING' OR "createdAt" >= ${cutoff}) AS turns,
+      SUM(CASE WHEN jsonb_typeof(diagnostics->'publicSearchMicros') = 'number' THEN
+        GREATEST(0, CEIL((diagnostics->>'publicSearchMicros')::numeric)) ELSE 0 END) AS "publicSearchMicros",
       SUM((diagnostics->'cache'->>'cached')::bigint) AS cached, SUM((diagnostics->'cache'->>'write30m')::bigint) AS write30m,
       SUM((diagnostics->'cache'->>'write12h')::bigint) AS write12h,
       COUNT(*) FILTER (WHERE outcome <> 'PENDING' AND attempts > 0 AND ("inputTokens" IS NULL OR "outputTokens" IS NULL)) AS unknown
     FROM public."StoreAiTrialLog"
     WHERE "storeId" = ${storeId} AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
-      AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff})
+      AND (outcome <> 'PENDING' OR "createdAt" >= ${cutoff} OR diagnostics ? 'publicSearchMicros')
     GROUP BY model, outcome = 'PENDING'`;
   // In-flight turns have no model recorded yet: reserved at the current model's worst case. A finished turn with
   // unknown usage is charged at the worst case of the model it actually used (Codex P2: a same-day switch to a
@@ -156,7 +159,43 @@ export async function storeAiDailySpentMicros(tx: Pick<typeof prisma, "$queryRaw
       { cached: Number(row.cached ?? 0), write30m: Number(row.write30m ?? 0), write12h: Number(row.write12h ?? 0) })) || 0)
       + Number(row.unknown ?? 0) * ((row.model && worstCaseTurnMicros(row.model, env)) || worstTurn), 0);
   const inFlight = usage.filter((row) => row.pending).reduce((sum, row) => sum + Number(row.turns), 0);
-  return finished + inFlight * worstTurn;
+  const search = usage.reduce((sum, row) => sum + Number(row.publicSearchMicros ?? 0), 0);
+  return finished + inFlight * worstTurn + search;
+}
+
+/**
+ * Charge the independent search to the SAME per-store, per-day ledger. Persist admission before provider I/O,
+ * under the same store cost lock; a crash leaves the conservative reservation for that day. No retries or
+ * customer content in this accounting. The scoped turn must still be pending (and in today's original window).
+ */
+export function storePublicSearchAdmission(database: typeof prisma, storeId: string, logId: string, env: BrandAiEnv,
+  today = todayRange()): PublicSearchAdmission {
+  return async () => {
+    if (!publicSearchEnabled(env)) return null;
+    const accepted = await database.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
+      const spent = await storeAiDailySpentMicros(tx, storeId, env, today);
+      if (spent + PUBLIC_SEARCH_RESERVE_MICROS > aiOperatingPolicy(env).storeDailyCostMicros) return false;
+      const count = await tx.$executeRaw`
+        UPDATE public."StoreAiTrialLog" SET diagnostics = jsonb_set(COALESCE(diagnostics, '{}'::jsonb),
+          '{publicSearchMicros}', to_jsonb(${PUBLIC_SEARCH_RESERVE_MICROS}::bigint))
+        WHERE id = ${logId} AND "storeId" = ${storeId} AND outcome = 'PENDING'
+          AND "createdAt" >= ${today.start} AND "createdAt" <= ${today.end}
+          AND NOT (COALESCE(diagnostics, '{}'::jsonb) ? 'publicSearchMicros')`;
+      return count === 1;
+    });
+    if (!accepted) return null;
+    return async usage => {
+      const charge = publicSearchChargeMicros(usage);
+      await database.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
+        await tx.$executeRaw`
+          UPDATE public."StoreAiTrialLog" SET diagnostics = jsonb_set(COALESCE(diagnostics, '{}'::jsonb),
+            '{publicSearchMicros}', to_jsonb(${charge}::bigint))
+          WHERE id = ${logId} AND "storeId" = ${storeId} AND outcome = 'PENDING' AND diagnostics ? 'publicSearchMicros'`;
+      });
+    };
+  };
 }
 
 export async function runStoreAiTrial(input: {
@@ -176,7 +215,7 @@ export async function runStoreAiTrial(input: {
   /** Channel tools for any customer of this channel (e.g. handing over to a person on LINE). */
   activityStaffContext?: boolean;
   channelTools?: AiDialogueTool[];
-  /** Server-injected, separately authorized and metered. No production callers until public search is approved. */
+  /** Server-only test/provider injection; normal callers use the opt-in shared cost ledger below. */
   publicLocationSearch?: PublicLocationSearcher;
   /** Re-checked right before each write tool runs (AI Core beforeOperation); false = a person owns the conversation now. */
   beforeOperation?: () => Promise<boolean>;
@@ -292,9 +331,13 @@ export async function runStoreAiTrial(input: {
   // Only where the store lets the AI read the member's own bookings (the same permission as 本人預約).
   const habits = verified && settings.capabilities.own_bookings ? await storeAiCustomerHabits(storeId, aiModule, verified.customer.customerId, database) : null;
   const course = aiModule === "course", beauty = aiModule === "beauty";
+  const searchEnabled = publicSearchEnabled(env);
+  const publicSearch = input.publicLocationSearch ?? (searchEnabled && env.OPENAI_API_KEY?.trim()
+    ? openAiPublicLocationSearch(env.OPENAI_API_KEY, storePublicSearchAdmission(database, storeId, logId, env, today), transport)
+    : undefined);
   const offered = [
     ...onDemand.tools,
-    ...storePublicLookupTools(built.publicAddress, input.publicLocationSearch),
+    ...storePublicLookupTools(built.publicAddress, publicSearch),
     // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
     ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
@@ -357,6 +400,12 @@ export async function runStoreAiTrial(input: {
   // A prepare step (the image read) is one more model request of this turn: its usage is added, and an unknown part
   // makes the whole turn unknown so the cost limit charges it at the worst case.
   const completed = completedStoreWork(captured.calls);
+  const publicCall = captured.calls.find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL);
+  const lookedUp = publicCall ? readPublicLocationResult(publicCall.text).status : null;
+  // Count a sourced answer only when the validated response actually cited it, not just a tool invocation.
+  const publicLookup = lookedUp === "found" && !answer.knowledgeIds?.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? "unused" : lookedUp;
+  const reportedGap = answer.outcome === "ANSWER" && captured.gap &&
+    storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name]) ? captured.gap : null;
   const sum = (a: number | null, b: number | null | undefined) => (prepared ? (a === null || b === null || b === undefined ? null : a + b) : a);
   const inputTokens = sum(answer.inputTokens, prepared?.inputTokens), outputTokens = sum(answer.outputTokens, prepared?.outputTokens);
   // The image read reports no cache breakdown: its input is counted as written to the 30-minute cache (never lower).
@@ -365,12 +414,12 @@ export async function runStoreAiTrial(input: {
   // From here the model has answered (and its store work, if any, is committed): bookkeeping that fails must not
   // drop the answer, or the customer would get nothing while the work stays done (#1717). The row then stays
   // PENDING and is reserved at the worst case like any in-flight turn; the failure is logged with codes only.
-  await database.storeAiTrialLog.update({
+  const saveLog = async (db: Pick<typeof prisma, "storeAiTrialLog">, publicSearchMicros: number) => db.storeAiTrialLog.update({
     where: { id: logId },
     data: {
       outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
-      diagnostics: diag ? { ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
+      diagnostics: diag ? { ...(publicSearchMicros > 0 ? { publicSearchMicros } : {}), ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
         ...(input.imageLimit ? { image: true } : {}), ...(prepared?.diagnostics ?? {}),
         // E: completed store work this turn, from the tools' own success results (counts only).
         ...(Object.keys(completed).length ? { completed } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
@@ -383,10 +432,18 @@ export async function runStoreAiTrial(input: {
         ...(diag.storeCacheProbe ? { cacheProbe: diag.storeCacheProbe } : {}),
         // M5 K5: the knowledge gap the model reported on its delivered answer (a short topic, never message text).
         // The verified customer's name never reaches it (Codex #1706): such a topic is dropped.
-        ...(answer.outcome === "ANSWER" && captured.gap && storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name])
-          ? { gap: captured.gap } : {}) } : undefined,
+        ...(publicLookup ? { publicLookup } : {}),
+        ...(reportedGap ? { gap: reportedGap, knowledgeNoteRevisions: knowledgeNoteRevisions(built.sources) } : {}) } : undefined,
     },
-  }).catch((error: unknown) => {
+  });
+  let meteredSearchMicros = 0;
+  await (searchEnabled ? database.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
+    const row = await tx.storeAiTrialLog.findUnique({ where: { id: logId }, select: { diagnostics: true } });
+    meteredSearchMicros = publicSearchMicrosOf(row?.diagnostics);
+    // If diagnostics are absent, Prisma's undefined leaves the durable search charge untouched.
+    await saveLog(tx, meteredSearchMicros);
+  }) : saveLog(database, 0)).catch((error: unknown) => {
     console.error(JSON.stringify({ event: "store_ai_trial_log_not_saved", storeId: input.storeId, outcome: answer.outcome,
       code: error instanceof Error ? error.message.slice(0, 40) : "UNKNOWN" }));
   });
@@ -404,6 +461,7 @@ export async function runStoreAiTrial(input: {
   const unknownReply = [...(answer.partial ?? []),
     "有一項操作還無法確認是否完成。請先查看紀錄或聯繫門市確認，避免重複操作。"].join("\n");
   const permission = answer.outcome === "ANSWER" ? simulatedActionPermission(captured.simulatedAction, settings) : null;
+  const modelCost = inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0, cache);
   return {
     logId,
     outcome: answer.outcome,
@@ -417,7 +475,7 @@ export async function runStoreAiTrial(input: {
     ...(diag?.operationUncertain || captured.wrote || Object.keys(completed).length ? { workDone: true } : {}),
     usage: {
       model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
-      estimatedMicros: inputTokens === null ? null : estimateBrandAiMicros(model, inputTokens, outputTokens ?? 0, cache),
+      estimatedMicros: modelCost === null ? null : modelCost + meteredSearchMicros,
     },
     // Only the store's trial page shows today's usage; a LINE answer is never dropped for it.
     today: { ...(await todayUsage(storeId, database).catch((error: unknown) => {
