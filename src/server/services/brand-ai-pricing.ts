@@ -32,3 +32,11 @@ export function estimateBrandAiMicros(model: string, inputTokens: number, output
     + write30m * CACHE_WRITE_RATE.ttl30m * price.input + write12h * CACHE_WRITE_RATE.ttl12h * price.input
     + outputTokens * price.output;
 }
+
+
+// Keep native public-search accounting and isolated evaluation on the same ceiling.
+export const PUBLIC_SEARCH_MODEL = "gpt-5.4-mini";
+export const PUBLIC_SEARCH_CONTEXT_TOKENS = 400_000, PUBLIC_SEARCH_OUTPUT_TOKENS = 650, WEB_SEARCH_MICROS = 10_000;
+export const PUBLIC_SEARCH_RESERVE_MICROS = Math.ceil(
+  (estimateBrandAiMicros(PUBLIC_SEARCH_MODEL, PUBLIC_SEARCH_CONTEXT_TOKENS, PUBLIC_SEARCH_OUTPUT_TOKENS) ?? 302_925) + WEB_SEARCH_MICROS,
+);

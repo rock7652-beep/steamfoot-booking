@@ -2,7 +2,8 @@ import "server-only";
 import { z } from "zod";
 import { isIP } from "node:net";
 import type { AiDialogueTool } from "./brand-ai-provider";
-import { estimateBrandAiMicros } from "./brand-ai-pricing";
+import { estimateBrandAiMicros, PUBLIC_SEARCH_MODEL, PUBLIC_SEARCH_OUTPUT_TOKENS, PUBLIC_SEARCH_RESERVE_MICROS, WEB_SEARCH_MICROS } from "./brand-ai-pricing";
+export { PUBLIC_SEARCH_RESERVE_MICROS } from "./brand-ai-pricing";
 
 export const STORE_PUBLIC_LOOKUP_TOOL = "get_public_location";
 export const STORE_PUBLIC_LOOKUP_SOURCE = "tool-public-location";
@@ -84,13 +85,6 @@ export function storePublicLookupTools(address: string | null | undefined, searc
 export type PublicSearchUsage = { inputTokens: number | null; outputTokens: number | null; webSearchCalls: number | null };
 /** A separately reserved search charge/usage receipt. The shared store ledger must authorize before provider I/O. */
 export type PublicSearchAdmission = () => Promise<null | ((usage: PublicSearchUsage) => Promise<void>)>;
-const PUBLIC_SEARCH_MODEL = "gpt-5.4-mini";
-// OpenAI's 400k context window, 650 output cap and $0.01 web search call (pricing checked 2026-12-30).
-// Reserve the full context rather than assuming the low search context is a token ceiling.
-const PUBLIC_SEARCH_CONTEXT_TOKENS = 400_000, PUBLIC_SEARCH_OUTPUT_TOKENS = 650, WEB_SEARCH_MICROS = 10_000;
-export const PUBLIC_SEARCH_RESERVE_MICROS = Math.ceil(
-  (estimateBrandAiMicros(PUBLIC_SEARCH_MODEL, PUBLIC_SEARCH_CONTEXT_TOKENS, PUBLIC_SEARCH_OUTPUT_TOKENS) ?? 302_925) + WEB_SEARCH_MICROS,
-);
 export function publicSearchChargeMicros(usage: PublicSearchUsage) {
   const { inputTokens, outputTokens, webSearchCalls } = usage;
   if (inputTokens === null || outputTokens === null || webSearchCalls === null ||

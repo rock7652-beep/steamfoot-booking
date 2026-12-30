@@ -1,3 +1,10 @@
+## 2026-12-30｜#1805 統一真實模型驗收候選（未發布）
+
+- 前一候選 `f1a3f42f92612845660e6c7068b92677b6495ba5` CI 52711526887：targeted、typecheck、changed-file lint、isolated QA、隔離 PostgreSQL 通過；Full Vitest baseline 尚在進行。真實模型 job 依草稿正常跳過。
+- 新增明確指定的受保護 `ai-core-unified` 驗收 campaign，既有 branch/Environment/secret/stop-switch/加密審閱保護一律保留。兩個 job 各自費用上限 US$0.75，合計估算上限 US$1.50；品牌既有 35-case、門市既有活動連續性及 admission 6 組，加上匿名公開停車與已核准店長交通資訊案例，共 9 組門市報告。每輪最多一次公開查詢，測試限定候選分支與隔離資料庫，不寫正式資料；不在一般 CI 或其他 campaign 啟用。原模型費控不變，公開搜尋僅在明確指定 campaign 才按共用 reservation 放行，使用量未知不退預留。
+- 選檔本機 25 項通過（含 11 費控 guard 與 14 公開查詢）；6 個 TS 檔語法轉譯與兩個 YAML 解析正常。最新候選仍需跑全量 CI、受保護真實模型／原文審閱與核實部署；無付費呼叫、無正式搜尋開關與部署設定變更。
+- 統一後再一次發布；不以 mock、人工判讀或舊 commit 冒充模型驗收。
+
 ## 2026-12-30｜#1805 整合複驗候選：HQ 費用對帳與型別修正（未發布）
 
 - 前一整合候選 `1276d367b7226c788c49b788f9272bc7642333f5` CI 52710591663：targeted、lint、isolated QA 與真實隔離 PostgreSQL 通過（store-ai-line.pg.test.ts 131 項、AI 相關 PG 共 302 項；另 Messenger native 110 項在 connection_limit=1 通過）；Typecheck 失敗，僅因 StoreManagerReport.ai.knowledge 型別漏列新增 publicLookup 欄位，補齊欄位型別，未改報告權限或驗證。完整 Vitest 尚在進行，需新版全部重跑。

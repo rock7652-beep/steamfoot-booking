@@ -46,6 +46,10 @@ on:
         description: Run only the brand operation guide sample and skip store evaluation
         type: boolean
         default: false
+      core_only:
+        description: Unified AI core (brand and store) acceptance; each job costs at most US$0.75
+        type: boolean
+        default: false
       store_full_only:
         description: Run only the full-slot reschedule case and skip brand evaluation
         type: boolean
@@ -81,6 +85,13 @@ jobs:
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
+
+      - name: Enforce unified campaign's per-job limit
+        if: inputs.core_only
+        env:
+          CORE_JOB_CAP: ${{ inputs.max_usd }}
+          CORE_STORE_ONLY: ${{ inputs.store_full_only }}
+        run: node -e 'const n=Number(process.env.CORE_JOB_CAP); if(!Number.isFinite(n)||n<=0||n>0.75||process.env.CORE_STORE_ONLY==="true")process.exit(1)'
 
       - name: Install without lifecycle scripts or secrets
         run: npm ci --ignore-scripts --no-audit
@@ -155,6 +166,13 @@ jobs:
         with:
           node-version: 24
 
+      - name: Enforce unified campaign's per-job limit
+        if: inputs.core_only
+        env:
+          CORE_JOB_CAP: ${{ inputs.max_usd }}
+          CORE_STORE_ONLY: ${{ inputs.store_full_only }}
+        run: node -e 'const n=Number(process.env.CORE_JOB_CAP); if(!Number.isFinite(n)||n<=0||n>0.75||process.env.CORE_STORE_ONLY==="true")process.exit(1)'
+
       - name: Install without lifecycle scripts or secrets
         run: npm ci --ignore-scripts --no-audit
 
@@ -170,12 +188,17 @@ jobs:
           STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
           STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
           ADMISSION_ONLY: ${{ inputs.admission_only }}
+          STORE_AI_CORE_EVAL: ${{ inputs.core_only && '1' || '0' }}
           STORE_AI_FULL_ONLY: ${{ inputs.store_full_only }}
           BRAND_AI_MODEL: ${{ inputs.model }}
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
-          if [[ "$ADMISSION_ONLY" == true ]]; then
+          if [[ "$STORE_AI_CORE_EVAL" == 1 ]]; then
+            export STEAMFOOT_ADMISSION_EVAL=1
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: (ai core unified|steamfoot admission only|isolated activity continuity 1785)'
+            test "$(wc -l < "$STORE_AI_REALMODEL_REPORT")" -eq 9
+          elif [[ "$ADMISSION_ONLY" == true ]]; then
             export STEAMFOOT_ADMISSION_EVAL=1
             npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: steamfoot admission only$'
             test "$(wc -l < "$STORE_AI_REALMODEL_REPORT")" -eq 6

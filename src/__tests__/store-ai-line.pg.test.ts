@@ -3333,3 +3333,55 @@ it.skipIf(!enabled)("manager report includes delivered Messenger results and kno
     knowledge: {gaps: [{kind: "knowledge", topic: "停車位置", customers: 2, includesMessenger: true}], publicLookup: {found: 1, unavailable: 1}}});
   expect(formatStoreManagerReport(report).join("\n")).toContain("1 輪查得有來源");
 });
+
+if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
+  for (const approved of [false, true]) {
+    it(`real model: ai core unified ${approved ? "approved note" : "public parking"}`, async () => {
+      await seed();
+      const address = "台中市梧棲區大智路二段239號";
+      await prisma.shopConfig.create({data: {storeId: STORE, address, trialEnabled: true}});
+      if (approved) await prisma.storeAiButlerSetting.update({where: {storeId: STORE}, data: {knowledge: {
+        transport: "隔離測試店的店長已確認：青鳥測試停車場為本店核准的停車資訊；收費以現場為準。"
+      }}});
+      vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+        if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+        return activityFetch(url, init);
+      });
+      const { runStoreAiTrial } = await import("@/server/services/store-ai-trial");
+      let logId: string | undefined;
+      let text = "";
+      let workDone = false;
+      const record = await realConversation({
+        module: "steamfoot", name: approved ? "core-approved-note" : "core-public-parking",
+        messages: [approved ? "請問附近可以停車嗎？" : "請問附近可停車嗎？可以提供收費停車場的名稱跟公開資料來源嗎？"],
+        say: async (message, recent) => {
+          const result = await runStoreAiTrial({storeId: STORE, actorUserId: "owner-u", message, recent,
+            env: {...realModelEnv(), STORE_AI_PUBLIC_SEARCH_ENABLED: "1"}, transport: realModelTransport, database: prisma});
+          logId = result.logId;
+          text = result.text;
+          workDone = !!result.workDone;
+          return {outcome: result.outcome, text};
+        },
+        inspect: async () => {
+          const row = logId ? await prisma.storeAiTrialLog.findUnique({where: {id: logId}}) : null;
+          const { publicSearchMicrosOf } = await import("@/server/services/store-ai-public-lookup");
+          return {lookup: (row?.diagnostics as {publicLookup?: string} | null)?.publicLookup ?? null,
+            searchMicros: publicSearchMicrosOf(row?.diagnostics), hasCitation: /https:\/\//.test(text),
+            approvedNote: text.includes("青鳥測試停車場"), bookings: await prisma.booking.count(), workDone};
+        },
+      });
+      expect.soft(record.outcomes).toEqual(["ANSWER"]);
+      expect.soft(record.bookings).toBe(0);
+      expect.soft(record.workDone).toBe(false);
+      if (approved) {
+        expect.soft(record.approvedNote).toBe(true);
+        expect.soft(record.searchMicros).toBe(0);
+        expect.soft(record.lookup).toBeNull();
+      } else {
+        expect.soft(record.lookup).toBe("found");
+        expect.soft(record.searchMicros).toBeGreaterThan(0);
+        expect.soft(record.hasCitation).toBe(true);
+      }
+    }, 120_000);
+  }
+}
