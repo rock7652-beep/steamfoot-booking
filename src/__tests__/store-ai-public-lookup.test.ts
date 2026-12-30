@@ -138,3 +138,25 @@ describe("public search charges, no new budget", () => {
     expect(publicSearchMicrosOf({publicSearchMicros: "11350"})).toBe(0);
   });
 });
+
+it("uses the store's existing approved note before any paid query, then permits one supplemental lookup", async () => {
+  const search = vi.fn(async () => result);
+  const note = "已核准：合成自有停車場。";
+  const [tool] = storePublicLookupTools(address, search, note);
+  expect(tool.maxCallsPerTurn).toBe(2);
+  expect(JSON.parse((await tool.run({topic: "parking", source: "public"})).text)).toEqual({status: "approved_note", text: note});
+  expect(search).not.toHaveBeenCalled();
+  expect(JSON.parse((await tool.run({topic: "paid_parking", source: "public"})).text)).toEqual(result);
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, "paid_parking");
+  expect(JSON.parse((await tool.run({topic: "free_parking", source: "public"})).text)).toEqual({status: "unavailable"});
+});
+
+it("does not repeat a complete sourced reply or render provider HTML citation titles", async () => {
+  const answer = "合成測試停車場：https://parking.example.com/lot";
+  const parsed = parseStoreDialogue(reply(answer), [src, store], "", true, true);
+  expect(parsed).toMatchObject({text: answer});
+  const transport = vi.fn<typeof fetch>(async () => Response.json(envelope([{type: "url_citation", title: "<table id=\"e1\">", url: "https://parking.example.com/lot"}])));
+  const search = openAiPublicLocationSearch("synthetic-key", async () => async () => {}, transport);
+  expect(await search(address, "paid_parking")).toMatchObject({status: "found", citations: [{title: "parking.example.com"}]});
+  expect(JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[1].content).topic).toContain("付費停車場");
+});

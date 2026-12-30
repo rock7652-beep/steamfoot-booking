@@ -65,3 +65,11 @@ it("pins an existing activity when amending only the party size", () => {
   expect(change("12位")).toBe(false);
   expect(change("兩位", [item, { ...item, id: "b" }])).toBe(false);
 });
+
+it("does not turn an activity question into a written OTHER request via a category switch", () => {
+  const open = [{id: "old", category: "EVENT_SIGNUP", summary: "加盟說明會", preferredDate: "2026-12-27"}];
+  for (const intent of ["question", "unclear", "specific"]) {
+    expect(allowActivityRelay(open, "OTHER", null, {intent, event: null, date: null}, "日期是哪一天？", "", null, "請確認日期")).toBe(false);
+  }
+  expect(allowActivityRelay(open, "OTHER", null, {intent: "other", event: null, date: null}, "請店長聯繫我談合作", "", null, "合作聯繫")).toBe(true);
+});

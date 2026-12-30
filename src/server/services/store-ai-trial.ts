@@ -338,7 +338,7 @@ export async function runStoreAiTrial(input: {
     : undefined);
   const offered = [
     ...onDemand.tools,
-    ...storePublicLookupTools(built.publicAddress, publicSearch),
+    ...storePublicLookupTools(built.publicAddress, publicSearch, settings.knowledge.transport),
     // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
     ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
@@ -401,7 +401,7 @@ export async function runStoreAiTrial(input: {
   // A prepare step (the image read) is one more model request of this turn: its usage is added, and an unknown part
   // makes the whole turn unknown so the cost limit charges it at the worst case.
   const completed = completedStoreWork(captured.calls);
-  const publicCall = captured.calls.find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL);
+  const publicCall = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(c.text).status !== "approved_note");
   const lookedUp = publicCall ? readPublicLocationResult(publicCall.text).status : null;
   // Count a sourced answer only when the validated response actually cited it, not just a tool invocation.
   const publicLookup = lookedUp === "found" && !answer.knowledgeIds?.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? "unused" : lookedUp;

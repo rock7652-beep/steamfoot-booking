@@ -3351,12 +3351,21 @@ if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
       let logId: string | undefined;
       let text = "";
       let workDone = false;
+      let paidQuery = false;
+      const checkedTransport: typeof fetch = async (url, init) => {
+        const payload = JSON.parse(String(init?.body ?? "{}"));
+        if (payload.tools?.some((tool: {type: string}) => tool.type === "web_search")) {
+          const query = JSON.parse(payload.input[1].content);
+          paidQuery = query.publicStoreAddress === address && JSON.stringify(query).includes("付費停車場");
+        }
+        return realModelTransport(url, init);
+      };
       const record = await realConversation({
         module: "steamfoot", name: approved ? "core-approved-note" : "core-public-parking",
         messages: [approved ? "請問附近可以停車嗎？" : "請問附近可停車嗎？可以提供收費停車場的名稱跟公開資料來源嗎？"],
         say: async (message, recent) => {
           const result = await runStoreAiTrial({storeId: STORE, actorUserId: "owner-u", message, recent,
-            env: {...realModelEnv(), STORE_AI_PUBLIC_SEARCH_ENABLED: "1"}, transport: realModelTransport, database: prisma});
+            env: {...realModelEnv(), STORE_AI_PUBLIC_SEARCH_ENABLED: "1"}, transport: checkedTransport, database: prisma});
           logId = result.logId;
           text = result.text;
           workDone = !!result.workDone;
@@ -3367,7 +3376,10 @@ if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
           const { publicSearchMicrosOf } = await import("@/server/services/store-ai-public-lookup");
           return {lookup: (row?.diagnostics as {publicLookup?: string} | null)?.publicLookup ?? null,
             searchMicros: publicSearchMicrosOf(row?.diagnostics), hasCitation: /https:\/\//.test(text),
-            approvedNote: text.includes("青鳥測試停車場"), bookings: await prisma.booking.count(), workDone};
+            approvedNote: text.includes("青鳥測試停車場"), paidQuery,
+            distinguishesPaid: /(?:無法確認|未能確認|查不到|未查到|沒有查到).{0,30}(?:付費|收費)|(?:付費|收費).{0,30}(?:無法確認|未能確認|查不到|未查到|沒有查到)|(?:每小時.{0,8}元|每次.{0,8}元|收費標準|付費停車場[:：]|收費停車場[:：])/u.test(text),
+            uniqueCitations: (() => {const urls = text.match(/https:\/\/[^\s)）<>]+/gu) ?? []; return urls.length === new Set(urls).size;})(),
+            cleanCitationTitle: !/<(?:table|a|div|span)\b/iu.test(text), bookings: await prisma.booking.count(), workDone};
         },
       });
       expect.soft(record.outcomes).toEqual(["ANSWER"]);
@@ -3381,6 +3393,10 @@ if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
         expect.soft(record.lookup).toBe("found");
         expect.soft(record.searchMicros).toBeGreaterThan(0);
         expect.soft(record.hasCitation).toBe(true);
+        expect.soft(record.paidQuery).toBe(true);
+        expect.soft(record.distinguishesPaid).toBe(true);
+        expect.soft(record.uniqueCitations).toBe(true);
+        expect.soft(record.cleanCitationTitle).toBe(true);
       }
     }, 120_000);
   }

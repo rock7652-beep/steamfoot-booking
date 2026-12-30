@@ -9,14 +9,17 @@ export const STORE_PUBLIC_LOOKUP_TOOL = "get_public_location";
 export const STORE_PUBLIC_LOOKUP_SOURCE = "tool-public-location";
 const TOPICS = {
   parking: "附近可公開使用的停車場（付費與否、費率以業者或政府公布為準）",
+  paid_parking: "附近有可查證收費資訊的付費停車場；免費停車場不是收費停車場，查無付費資料請明確說無法確認，可標示免費替代",
+  free_parking: "附近有可查證免費資訊的停車場；查無免費資料請明確說無法確認",
   transit: "附近大眾交通站點及前往門市的交通資訊",
   nearby_services: "附近的便利商店及公共服務設施",
 } as const;
-const topicSchema = z.enum(["parking", "transit", "nearby_services"]);
+const topicSchema = z.enum(["parking", "paid_parking", "free_parking", "transit", "nearby_services"]);
 export type PublicLocationTopic = z.infer<typeof topicSchema>;
-const argsSchema = z.object({ topic: topicSchema }).strict();
-const citationSchema = z.object({ title: z.string().min(1).max(80).refine(t => !/[\p{Cc}]|https?:\/\/|www\./iu.test(t)), url: z.string().max(350) }).strict();
+const argsSchema = z.object({ topic: topicSchema, source: z.enum(["store_first", "public"]).default("store_first") }).strict();
+const citationSchema = z.object({ title: z.string().min(1).max(80).refine(t => !/[\p{Cc}<>]|https?:\/\/|www\./iu.test(t)), url: z.string().max(350) }).strict();
 const resultSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("approved_note"), text: z.string().min(1).max(1000) }).strict(),
   z.object({ status: z.literal("found"), summary: z.string().min(1).max(400), citations: z.array(citationSchema).min(1).max(3) }).strict(),
   z.object({ status: z.enum(["not_found", "unavailable"]) }).strict(),
 ]);
@@ -54,24 +57,38 @@ export function publicLocationReply(result: PublicLocationResult): string | null
   // Never cut a link or silently omit its citation.
   return text.length <= 1000 ? text : null;
 }
+/** The primary answer can already contain the sourced details. Add only missing citation links in that case. */
+export function publicLocationAppendix(result: PublicLocationResult, answer: string): string | null {
+  if (result.status !== "found") return null;
+  if (!result.citations.some(c => answer.includes(c.url))) return publicLocationReply(result);
+  const missing = result.citations.filter(c => !answer.includes(c.url));
+  return missing.length ? missing.map(c => `來源：${c.title}\n${c.url}`).join("\n") : null;
+}
+
 
 /** Only the scoped store address and fixed topic cross the provider boundary, never the conversation. */
-export function storePublicLookupTools(address: string | null | undefined, search?: PublicLocationSearcher): AiDialogueTool[] {
+export function storePublicLookupTools(address: string | null | undefined, search?: PublicLocationSearcher, approvedTransport?: string): AiDialogueTool[] {
   const location = publicAddress(address);
   if (!location || typeof search !== "function") return [];
-  let used = false;
+  // This is the store's existing approved note, never sent to the external provider.
+  const note = approvedTransport?.trim().slice(0, 1000);
+  let used = false, noteRead = false;
   return [{
     name: "get_public_location",
     sourceId: STORE_PUBLIC_LOOKUP_SOURCE,
-    description: "門市自有資訊不足時，查詢本店附近停車、公共交通或公共設施；只查公開資訊。引用本工具時，系統附上查得的公開結果與來源；回答其他需求，不必重述公開費率或把它當成本店收費。需要才查。",
-    parameters: { type: "object", additionalProperties: false, properties: { topic: { type: "string", enum: Object.keys(TOPICS) } }, required: ["topic"] },
+    description: "先用門市核准的交通與停車資料；不足才查公開資訊。問收費停車選 paid_parking，免費選 free_parking，未指定選 parking。若工具先回店長資料且仍不足，才能用 source=public 補查；已足夠就回答。引用公開結果可直接回答並附來源，勿當成本店收費。",
+    parameters: { type: "object", additionalProperties: false, properties: { topic: { type: "string", enum: Object.keys(TOPICS) }, source: { type: "string", enum: ["store_first", "public"] } }, required: ["topic", "source"] },
     kind: "query",
     referenceOnly: true,
-    maxCallsPerTurn: 1,
-    maxResultChars: 1800,
+    maxCallsPerTurn: note ? 2 : 1,
+    maxResultChars: 2200,
     run: async (args) => {
       const parsed = argsSchema.safeParse(args);
       if (!parsed.success || used) return { text: JSON.stringify({ status: "unavailable" }) };
+      if (note && parsed.data.topic !== "nearby_services" && (!noteRead || parsed.data.source !== "public")) {
+        noteRead = true;
+        return { text: JSON.stringify({ status: "approved_note", text: note }) };
+      }
       used = true;
       try {
         const result = readPublicLocationResult(JSON.stringify(await search(location, parsed.data.topic)));
@@ -149,7 +166,7 @@ export function openAiPublicLocationSearch(apiKey: string, reserve: PublicSearch
           if (status === "completed" && calls.length === 1 && calls[0].status === "completed") {
             const messages = output.filter(i => i.type === "message").flatMap(i => i.content ?? []).filter(i => i.type === "output_text");
             const citations = [...new Map(messages.flatMap(m => m.annotations ?? []).filter(a => a.type === "url_citation" && a.url && a.title)
-              .map(a => [a.url!, { title: a.title!.slice(0, 80), url: a.url! }])).values()];
+              .map(a => [a.url!, { title: /[<>]/u.test(a.title!) && publicUrl(a.url!) ? new URL(a.url!).hostname : a.title!.slice(0, 80), url: a.url! }])).values()];
             const summary = messages.map(m => m.text ?? "").join("\n")
               // The only links displayed are provider-annotated sources, not model-written URLs.
               .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gu, "$1").replace(/https?:\/\/[^\s)）]+/gu, "").trim();

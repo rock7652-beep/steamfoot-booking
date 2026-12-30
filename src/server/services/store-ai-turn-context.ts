@@ -44,7 +44,11 @@ export const activityEvidenceSchema = {
 export function allowActivityRelay(open: readonly ActivityNeed[], category: string, update: string | null,
   evidence: unknown, message: string, quote: string, date: string | null, summary: string, people?: number | null) {
   const target = open.find(r => r.id === update);
-  if (category !== "EVENT_SIGNUP" && target?.category !== "EVENT_SIGNUP") return true;
+  if (category !== "EVENT_SIGNUP" && target?.category !== "EVENT_SIGNUP") {
+    // With an open signup, changing the relay category cannot turn a question or unclear reply into a write.
+    const intent = (evidence as { intent?: string } | null)?.intent;
+    return intent === undefined || intent === "other";
+  }
   if (update && (!target || target.category !== category)) return false;
   // Only a single, already quantified signup can receive a count-only amendment.
   // Verify the structured count against a literal quantity and pin the entire prior summary.
