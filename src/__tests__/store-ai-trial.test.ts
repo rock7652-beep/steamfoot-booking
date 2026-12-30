@@ -98,7 +98,7 @@ it("says a person or the store was told only when a tool actually did it this tu
 
 // Fake database: only the tables the trial may touch. Any other access throws.
 function fakeDb(opts: { used?: number; recentTurns?: number; bookableUntilDate?: Date; bookingOpensAt?: Date; spentInputTokens?: number;
-  mapUrl?: string; bankAccountNumber?: string; slug?: string; sellsPlans?: boolean } = {}) {
+  mapUrl?: string; bankAccountNumber?: string; slug?: string; sellsPlans?: boolean; address?: string } = {}) {
   const logs: Record<string, unknown>[] = [];
   const settings = { ...defaultAiButlerSettings(), enabled: false, assistantName: "小暖", styleNote: "親切自然",
     capabilities: { ...defaultAiButlerSettings().capabilities, no_show_makeup: true, cancel_booking: false }, knowledge: { transport: "捷運站旁" } };
@@ -121,7 +121,7 @@ function fakeDb(opts: { used?: number; recentTurns?: number; bookableUntilDate?:
     },
     storeAiButlerSetting: { findUnique: async () => ({ ...settings, updatedAt: new Date() }) },
     store: { findUnique: async () => ({ name: "暖暖蒸足", slug: opts.slug ?? null }) },
-    shopConfig: { findUnique: async () => ({ shopName: "暖暖蒸足", shopPhone: "03-555-1234", address: "竹北市", lineOfficialId: null,
+    shopConfig: { findUnique: async () => ({ shopName: "暖暖蒸足", shopPhone: "03-555-1234", address: opts.address ?? "竹北市", lineOfficialId: null,
       mapUrl: opts.mapUrl ?? null, bankAccountNumber: opts.bankAccountNumber ?? null,
       bookingWindowDays: 14, bookableUntilDate: opts.bookableUntilDate ?? null, bookingOpensAt: opts.bookingOpensAt ?? null,
       customerBookingLeadMinutes: 30, trialEnabled: true, trialDefaultPrice: 499 }) },
@@ -308,6 +308,30 @@ it("lets the model choose the availability tool, runs it for this store and grou
   expect(JSON.parse(output.output).availableSlots).toEqual([{ time: "14:00", seatsLeft: 3 }]);
   expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_available_slots"], usage: { inputTokens: 5500, outputTokens: 100 } });
   expect(logs[0]).toMatchObject({ attempts: 1, diagnostics: { requests: 2, tools: [{ name: "get_available_slots", ok: true }] } });
+});
+
+it("lets an injected public lookup answer the parking case without sending customer text or authorizing store fees", async () => {
+  const address = "台中市梧棲區大智路二段239號";
+  const { db, logs } = fakeDb({ address });
+  const search = vi.fn(async () => ({ status: "found" as const, summary: "合成測試停車場：每小時 NT$10。",
+    citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] }));
+  const transport = vi.fn<typeof fetch>()
+    .mockResolvedValueOnce(toolCall("get_public_location", { topic: "parking" }))
+    .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
+      output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
+        answer("我幫您找到可參考的公開停車資訊。", { sourceIds: ["tool-public-location"] })) }] }] }));
+  const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近可停車嗎？",
+    recent: [{ speaker: "user", text: "合成個資及前文不應進入搜尋" }], database: db, env, transport, publicLocationSearch: search });
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, "parking");
+  expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_public_location"] });
+  expect(result.text).toContain("合成測試停車場");
+  expect(result.text).toContain("https://parking.example.com/lot");
+  expect(result.text).not.toContain("預約");
+  expect(JSON.stringify(logs[0].diagnostics)).not.toContain("合成測試停車場");
+
+  const disabled = reply(answer("目前沒有停車資訊。"));
+  await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近可停車嗎", recent: [], database: db, env, transport: disabled });
+  expect((JSON.parse(String(disabled.mock.calls[0][1]?.body)).tools ?? []).some((t: {name: string}) => t.name === "get_public_location")).toBe(false);
 });
 
 it("offers no availability tool when the store has not authorised it, and rejects out-of-range dates", async () => {

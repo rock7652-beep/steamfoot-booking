@@ -67,6 +67,7 @@ import { storeAiTools } from "./store-ai-tools";
 import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "./store-ai-knowledge-tool";
+import { storePublicLookupTools, type PublicLocationSearcher } from "./store-ai-public-lookup";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
@@ -175,6 +176,8 @@ export async function runStoreAiTrial(input: {
   /** Channel tools for any customer of this channel (e.g. handing over to a person on LINE). */
   activityStaffContext?: boolean;
   channelTools?: AiDialogueTool[];
+  /** Server-injected, separately authorized and metered. No production callers until public search is approved. */
+  publicLocationSearch?: PublicLocationSearcher;
   /** Re-checked right before each write tool runs (AI Core beforeOperation); false = a person owns the conversation now. */
   beforeOperation?: () => Promise<boolean>;
   /** Server-built context for this customer (e.g. their needs the store has not handled yet). */
@@ -291,6 +294,7 @@ export async function runStoreAiTrial(input: {
   const course = aiModule === "course", beauty = aiModule === "beauty";
   const offered = [
     ...onDemand.tools,
+    ...storePublicLookupTools(built.publicAddress, input.publicLocationSearch),
     // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
     ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })

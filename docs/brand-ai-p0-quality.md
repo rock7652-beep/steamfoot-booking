@@ -1,3 +1,11 @@
+## 2026-12-30｜#1805 第三階段初步候選：隔離公開地點查詢（未啟用／未發布）
+
+- 第二階段 CI 52705105740：完整 Vitest 19,436 通過、785 skipped、1 失敗；型別、lint、PG、QA 通過。失敗為人數累加測試的兩個合成回執使用非實際工具來源格式 t1/t2；核對正式預約工具固定使用 `tool-booking-change`，僅改兩筆 fixture 使用實際來源格式，保留原本逐項驗證與斷言，不放寬交易安全。36 項 action-evidence 隔離選檔驗收通過，仍須新版完整 CI。
+- 新增門市共用唯讀地點工具：模型只能選擇停車、交通、附近公共設施，使用既有公開門市地址；不允許客人文字、自訂地址、網址、身分或門市 ID 作搜尋輸入；每輪至多一次、限受控伺服器注入。隔離 OpenAI Responses adapter 使用單獨請求、store:false、一次 web search、低 search context、7 秒 timeout、650 output tokens；回傳必須具有可查證 URL，缺少來源或搜尋失敗不可捏造。網路結果與核准的門市價格、政策及交易回執分隔，附來源與費率以公告／現場為準。
+- 目前沒有 production caller，沒有 provider key、付費查詢、真實模型或正式資料寫入／通知。adapter 要求預先獲得 reservation 並回報已測工具／token 使用或未知使用量；**尚未接既有共用費控帳本或 production activation gate**；未完成第三階段、不得開放。待接帳本、實作費用限制與安全啟用，再實際驗收，避免使用者未授權的持續外部費用。未取得實際梧棲停車資料，測試結果明確為合成。
+- 本機共 116 項選檔離線驗收通過（第二階段 68、action-evidence 36、公開查詢 12，部分原測試使用隔離依賴 stub）；最新公開查詢與 action-evidence 重跑 48 項通過。完整 store-ai-trial 新增 mocked integration 案例待 CI；未完成真實模型、PG、LINE/Messenger 生產收發驗收。無 UI／HQ 三態／RWD／DB migration 變更。
+- 維持同一草稿 #1805 及 Vercel 自動建置禁止；統一做最後版驗收、發布授權後一次 release。
+
 ## 2026-12-30｜#1805 共用 AI Core 第二階段候選：結構化回執減法（未發布）
 
 - 基準 #1805 head `96b07b24de94c743ea578e4c27d48c2bd73ab58d` 的 CI 52703345273 已通過（完整 Vitest、型別、lint、隔離 PG、QA）；真實模型任務依草稿設定跳過。
