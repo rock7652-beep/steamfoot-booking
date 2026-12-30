@@ -1,6 +1,9 @@
 import {digitalManagerCronPreviewScope} from "../../../scripts/digital-manager-cron-preview-scope.mjs";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { addDelivery, addFailure, quotaOnly, type RunFailure } from "@/lib/ops-run";
+import { COURSE_ACTIVATION_REQUIRED } from "@/lib/sports-production-store";
+import { runReason } from "@/server/services/ops-diagnosis";
 import { addTaiwanDuration, formatTWDateTime, parseTaipeiDateTime, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY } from "@/server/services/human-support-handoff";
 import { notifyStoreManagerOnLine } from "@/server/services/store-manager-line-notifications";
@@ -12,7 +15,9 @@ export interface DailyActionDigestResult {
   storesScanned: number;
   storesNotified: number;
   storesSkipped: number;
+  /** Stores with any failure; failures says at which stage and why. */
   failed: number;
+  failures: RunFailure[];
 }
 
 export function yesterdayBookingDateTaipei(now = new Date()): Date {
@@ -87,11 +92,11 @@ async function todoDetails(storeId: string, now: Date): Promise<Pick<ReportTodo,
  * day's to-dos for recipients who also receive the to-do digest (one notification instead of two).
  * Returns whether any part of it failed, so the cron result reports it (Codex P2), and the report's event key when
  * the store sends one; it never stops the to-do digest, which still reaches everyone the report did not carry it to.
- * A failed send is retried once: the per-recipient log only resends the recipients that failed, with LINE's retry key.
+ * A failed send is retried once (not when LINE's monthly quota is the only reason): the per-recipient log only resends the recipients that failed, with LINE's retry key.
  */
 export async function sendStoreManagerReport(storeId: string, storeSlug: string, today: string, now: Date, todo: ReportTodo,
   /** 蒸足 lists who the to-dos are from its own records; other modules give the counts only. */ details = !todo.course):
-  Promise<{ failed: boolean; eventKey: string | null }> {
+  Promise<{ failed: boolean; eventKey: string | null; failures?: RunFailure[] }> {
   const eventKey = storeManagerReportEventKey(storeId, today);
   try {
     const { storeManagerReportEnabled, buildStoreManagerReport } = await import("@/server/services/store-manager-report");
@@ -102,14 +107,15 @@ export async function sendStoreManagerReport(storeId: string, storeSlug: string,
       return {};
     });
     const report = await buildStoreManagerReport(storeId, now, undefined, { ...todo, ...listed });
+    const failuresOf = (d: Awaited<ReturnType<typeof notifyStoreManagerOnLine>>) => { const list: RunFailure[] = []; addDelivery(list, d); return list; };
     const failed = (d: Awaited<ReturnType<typeof notifyStoreManagerOnLine>>) => d.status === "failed" || (d.status === "sent" && d.failedCount > 0);
     // The per-recipient log (store, recipient, eventKey) keeps a re-run from sending the same day's report twice.
     let delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey, storeId, storeSlug, report });
-    if (failed(delivery)) delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey, storeId, storeSlug, report });
-    return { failed: delivery.status === "failed" || (delivery.status === "sent" && delivery.failedCount > 0), eventKey };
+    if (failed(delivery) && !quotaOnly(failuresOf(delivery))) delivery = await notifyStoreManagerOnLine({ type: "STORE_MANAGER_REPORT", eventKey, storeId, storeSlug, report });
+    return { failed: delivery.status === "failed" || (delivery.status === "sent" && delivery.failedCount > 0), eventKey, failures: failuresOf(delivery) };
   } catch (error) {
     console.error("[DailyActionDigest] store manager report failed", { storeId, error: error instanceof Error ? error.message : "Unknown error" });
-    return { failed: true, eventKey };
+    return { failed: true, eventKey, failures: [{ stage: "READ", code: runReason(error), count: 1 }] };
   }
 }
 
@@ -137,7 +143,10 @@ async function waitingSupport(storeId: string) {
   return { count, details: leads.map((lead) => ({ name: lead.customerDisplayName ?? lead.customerReference ?? "未辨識顧客", provider: lead.conversation.provider, lastMessageAt: lead.lastMessageAt })) };
 }
 
-/** The stores the 蒸足／課程 daily notifications cover (美業 sends its own from its notification cron). */
+/**
+ * The stores the 蒸足／課程 daily notifications cover (美業 sends its own from its notification cron). A course store with
+ * neither course module has nothing to report: the module gate rejects every read, so it is left out, not failed.
+ */
 function dailyStores(storeIds?: string[]) {
   return prisma.store.findMany({
     where: {
@@ -145,6 +154,7 @@ function dailyStores(storeIds?: string[]) {
       industryModule: { not: "BEAUTY" },
       isDemo: false,
       operatingStatus: { in: ["ACTIVE", "TRIAL"] },
+      NOT: COURSE_ACTIVATION_REQUIRED,
     },
     select: { id: true, slug: true, industryModule: true },
   });
@@ -159,7 +169,7 @@ export async function runStoreManagerReports(now = new Date()): Promise<DailyAct
   now = acceptance?.now ?? now;
   const todayTW = toLocalDateStr(now);
   const stores = await dailyStores(acceptance?.storeIds);
-  const result: DailyActionDigestResult = { storesScanned: stores.length, storesNotified: 0, storesSkipped: 0, failed: 0 };
+  const result: DailyActionDigestResult = { storesScanned: stores.length, storesNotified: 0, storesSkipped: 0, failed: 0, failures: [] };
   for (const store of stores) {
     try {
       const course = store.industryModule === "COURSE";
@@ -168,11 +178,13 @@ export async function runStoreManagerReports(now = new Date()): Promise<DailyAct
         pendingPayment: counts.pendingPayment, incompleteService: counts.incompleteService, waitingSupport: support.count,
         waitingSupportNames: support.details.map((item) => item.name), course,
         support: support.details.map((item) => ({ name: item.name, since: item.lastMessageAt ? item.lastMessageAt.toISOString() : null })) });
+      for (const f of sent.failures ?? []) addFailure(result.failures, f.stage, f.code, f.count);
       if (sent.failed) result.failed += 1;
       else if (sent.eventKey) result.storesNotified += 1;
       else result.storesSkipped += 1;
     } catch (error) {
       result.failed += 1;
+      addFailure(result.failures, "READ", runReason(error));
       console.error("[StoreManagerReport] store failed", { storeId: store.id, error: error instanceof Error ? error.message : "Unknown error" });
     }
   }
@@ -195,6 +207,7 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
     storesNotified: 0,
     storesSkipped: 0,
     failed: 0,
+    failures: [],
   };
 
   for (const store of stores) {
@@ -251,6 +264,7 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
         mergedReportSentFrom: storeManagerReportEveningFrom(lastNight).toISOString(),
       });
 
+      addDelivery(result.failures, delivery);
       if (delivery.status === "sent") {
         result.storesNotified += 1;
         if (delivery.failedCount > 0) result.failed += 1;
@@ -267,6 +281,7 @@ export async function runDailyActionDigest(now = new Date()): Promise<DailyActio
       }
     } catch (error) {
       result.failed += 1;
+      addFailure(result.failures, claimId ? "DELIVER" : "READ", runReason(error));
       if (claimId) {
         await prisma.digitalButlerExecutionLog
           .delete({ where: { id: claimId } })

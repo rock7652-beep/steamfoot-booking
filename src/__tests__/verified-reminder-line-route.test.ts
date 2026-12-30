@@ -27,7 +27,7 @@ describe("resolveVerifiedReminderLineRoute", () => {
     );
 
     await expect(
-      resolveVerifiedReminderLineRoute("store-hsinchu", "U-store", central),
+      resolveVerifiedReminderLineRoute("store-hsinchu", "U-store", central, "customer-1"),
     ).resolves.toMatchObject({
       status: "READY",
       channel: "STORE",
@@ -45,7 +45,7 @@ describe("resolveVerifiedReminderLineRoute", () => {
     );
 
     await expect(
-      resolveVerifiedReminderLineRoute("store-hsinchu", "U-central-login", central),
+      resolveVerifiedReminderLineRoute("store-hsinchu", "U-central-login", central, "customer-1"),
     ).resolves.toMatchObject({
       status: "READY",
       channel: "CENTRAL",
@@ -62,7 +62,7 @@ describe("resolveVerifiedReminderLineRoute", () => {
     );
 
     await expect(
-      resolveVerifiedReminderLineRoute("store-hsinchu", "U-central-login", central),
+      resolveVerifiedReminderLineRoute("store-hsinchu", "U-central-login", central, "customer-1"),
     ).resolves.toMatchObject({
       status: "BLOCKED",
       channel: null,
@@ -77,7 +77,7 @@ describe("resolveVerifiedReminderLineRoute", () => {
     );
 
     await expect(
-      resolveVerifiedReminderLineRoute("store-hsinchu", "U-unknown", central),
+      resolveVerifiedReminderLineRoute("store-hsinchu", "U-unknown", central, "customer-1"),
     ).resolves.toMatchObject({
       status: "BLOCKED",
       channel: null,

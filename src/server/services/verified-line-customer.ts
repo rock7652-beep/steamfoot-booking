@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/db";
+import type { Prisma } from "@prisma/client";
 import { resolveCentralMemberCustomerForStore } from "./central-member-resolver";
 
 import { isTrustedLineLinkSource } from "./line-link-trust";
@@ -19,20 +20,25 @@ export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: s
   identityProvider?: string;
   /** Only a login Account or identity link identifies the member (no notification-recipient fallback). */
   loginIdentityOnly?: boolean;
+  database?: Pick<Prisma.TransactionClient, "customer" | "customerIdentityLink" | "account" | "user" | "centralMemberLinkReviewRequest">;
 } = {}) {
+  const database = options.database ?? prisma;
+  const lookupStoreMembership = (userId: string) => options.database
+    ? resolveCentralMemberCustomerForStore(userId, storeId, database)
+    : resolveCentralMemberCustomerForStore(userId, storeId);
   const identityProvider = options.identityProvider ?? "line";
   const reject = (reason: LineIdentityReviewReason) => {
     if (options.explainFailure) throw new LineIdentityReviewError(reason);
     return null;
   };
   const [link, account] = await Promise.all([
-    prisma.customerIdentityLink.findUnique({
+    database.customerIdentityLink.findUnique({
       where: { uq_customer_identity_provider_store: {
         provider: identityProvider, providerAccountId: lineUserId, storeId,
       } },
       select: { userId: true, customer: { select: customerSelect } },
     }),
-    prisma.account.findUnique({
+    database.account.findUnique({
       where: { provider_providerAccountId: { provider: identityProvider, providerAccountId: lineUserId } },
       select: { userId: true },
     }),
@@ -41,14 +47,14 @@ export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: s
   let customer = link?.customer ?? null;
   let userId = link?.userId ?? account?.userId ?? null;
   if (!customer && userId) {
-    const member = await resolveCentralMemberCustomerForStore(userId, storeId);
+    const member = await lookupStoreMembership(userId);
     if (!member) return reject("store_membership_unconfirmed");
-    customer = await prisma.customer.findUnique({ where: { id: member.customerId }, select: customerSelect });
+    customer = await database.customer.findUnique({ where: { id: member.customerId }, select: customerSelect });
   }
   if (!customer && !userId && (identityProvider !== "line" || options.loginIdentityOnly)) return null;
   if (!customer && !userId && identityProvider === "line") {
     // Preserve unambiguous legacy identities; never pick an arbitrary duplicate.
-    const rows = await prisma.customer.findMany({
+    const rows = await database.customer.findMany({
       where: { storeId, lineUserId, mergedIntoCustomerId: null },
       select: { ...customerSelect, lineLinkSource: true }, take: 2,
     });
@@ -63,9 +69,9 @@ export async function resolveVerifiedLineCustomer(storeId: string, lineUserId: s
   if (customer && !userId && !link && !account) return null;
   if (!customer || !userId || customer.storeId !== storeId || customer.mergedIntoCustomerId ||
       (customer.userId !== null && customer.userId !== userId)) return reject("customer_owner_conflict");
-  const member = await resolveCentralMemberCustomerForStore(userId, storeId);
+  const member = await lookupStoreMembership(userId);
   if (!member || member.customerId !== customer.id) return reject("store_membership_conflict");
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: userSelect });
+  const user = await database.user.findUnique({ where: { id: userId }, select: userSelect });
   // A central account may also be an OWNER/PARTNER.  LIFF is a member-context
   // session, so store membership (not the account's dashboard role) is the
   // authorization boundary.  The credentials provider deliberately mints a

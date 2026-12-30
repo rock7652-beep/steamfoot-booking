@@ -40,7 +40,7 @@ type FormState =
   | { kind: "not_in_line_app" }
   | { kind: "expired" }
   | { kind: "identity_review_required"; referenceId?: string }
-  | { kind: "login_review_pending"; referenceId: string; verificationCode: string }
+  | { kind: "login_review_pending"; referenceId: string; verificationCode: string; notice?: "sent" | "recorded" | "not_recorded" }
   | { kind: "service_unavailable" }
   | { kind: "ready"; idToken: string; defaultName: string; pictureUrl: string | null }
   | { kind: "submitting"; idToken: string; defaultName: string; pictureUrl: string | null }
@@ -68,6 +68,7 @@ interface OnboardingFormProps {
 export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, firstRegistration = false, coursePhoneBinding = false }: OnboardingFormProps) {
   const router = useRouter();
   const [state, setState] = useState<FormState>({ kind: "initializing" });
+  const [reviewCode, setReviewCode] = useState<string | null>(null);
   const [nameValue, setNameValue] = useState("");
   const [phoneValue, setPhoneValue] = useState("");
   const [fieldError, setFieldError] = useState<string | null>(null);
@@ -169,21 +170,29 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
 
     let result: OnboardingActionResult;
     try {
-      result = await submitOnboarding({ idToken, storeSlug, name, phone });
+      result = await submitOnboarding({ idToken, storeSlug, name, phone,
+        reviewMode: reviewCode ? "notify_store" : "show_code",
+        ...(reviewCode ? { reviewCode } : {}),
+      });
     } catch (err) {
       console.error("[onboarding-form] action throw", err);
       setState({ kind: "service_unavailable" });
       return;
     }
 
+    setReviewCode(null);
     switch (result.status) {
+      case "show_review_code":
+        setReviewCode(result.verificationCode);
+        setState({ kind: "ready", idToken, defaultName, pictureUrl });
+        return;
       case "needs_name":
         setNeedsName(true);
         setNameValue("");
         setState({ kind: "ready", idToken, defaultName, pictureUrl });
         return;
       case "login_review_pending":
-        setState({ kind: "login_review_pending", referenceId: result.referenceId, verificationCode: result.verificationCode });
+        setState({ kind: "login_review_pending", referenceId: result.referenceId, verificationCode: result.verificationCode, notice: result.notice });
         return;
       case "ok": {
         setState({ kind: "completing" });
@@ -266,7 +275,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
       )}
       {state.kind === "login_review_pending" && (
         <InfoBlock tone="yellow"
-          body={coursePhoneBinding ? `已送出電話綁定申請。請向店家出示確認碼 ${state.verificationCode}，確認後重新進入本店，即可查看同電話學員的課程。` : `已送出會員登入確認申請。請向店家出示確認碼 ${state.verificationCode}，門市核對本人並確認後，重新開啟會員專區即可直接登入，不需再填資料。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`}
+          body={coursePhoneBinding ? `已送出電話綁定申請。請向店家出示確認碼 ${state.verificationCode}，確認後重新進入本店，即可查看同電話學員的課程。` : `${state.notice === "sent" ? "已送出門市通知。" : state.notice === "recorded" ? "門市提醒已建立，LINE 送達未確認。" : "已建立核對申請，門市提醒未確認。"}請向店家出示確認碼 ${state.verificationCode}，門市核對本人並確認後，重新開啟會員專區即可直接登入，不需再填資料。請勿重新註冊或解除 LINE 綁定。查核編號：${state.referenceId}`}
           showRetry showContactStore contactUrl={contactUrl} />
       )}
 
@@ -298,7 +307,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
             />
           )}
 
-          {state.pictureUrl && (
+          {!reviewCode && state.pictureUrl && (
             <div className="flex flex-col items-center gap-2">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
@@ -310,6 +319,16 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
           )}
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            {reviewCode ? (
+              <section aria-live="polite" className="flex min-w-0 flex-col gap-3 text-center">
+                <h2 className="text-lg font-semibold text-earth-800">{liffMessages.onboarding.reviewTitle}</h2>
+                <strong className="font-mono text-3xl tracking-widest text-earth-800">{reviewCode}</strong>
+                <p className="text-sm leading-relaxed text-earth-700">
+                  {liffMessages.onboarding.reviewHint}
+                </p>
+                <p className="text-sm text-earth-700">{liffMessages.onboarding.reviewExpiry}</p>
+              </section>
+            ) : (<>
             {(!coursePhoneBinding || needsName) && <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium text-earth-700">
                 {coursePhoneBinding ? "學員姓名" : liffMessages.onboarding.nameLabel}
@@ -348,6 +367,7 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
               </span>
             </label>
 
+            </>)}
             {fieldError && (
               <p className="text-xs text-red-700" role="alert">
                 {fieldError}
@@ -365,12 +385,16 @@ export function OnboardingForm({ storeSlug, storeName, liffId, contactUrl, first
             >
               {state.kind === "submitting"
                 ? liffMessages.onboarding.submitting
+                : reviewCode ? liffMessages.onboarding.reviewNotify
                 : firstRegistration ? "完成登記" : liffMessages.onboarding.submit}
             </button>
 
-            <p className="text-center text-[11px] text-earth-500">
+            {reviewCode ? <button type="button" disabled={state.kind === "submitting"}
+              className="min-h-11 text-sm text-earth-700 underline" onClick={() => window.location.reload()}>
+              {liffMessages.onboarding.reviewRetry}
+            </button> : <p className="text-center text-[11px] text-earth-500">
               {firstRegistration ? "資料僅供本店會員服務與聯繫使用。" : liffMessages.onboarding.privacyNote}
-            </p>
+            </p>}
           </form>
         </>
       )}

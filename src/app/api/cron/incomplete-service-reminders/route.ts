@@ -2,11 +2,13 @@ import {digitalManagerCronPreviewScope} from "../../../../../scripts/digital-man
 import { NextRequest, NextResponse } from "next/server";
 import {reconcileStoreReceivableNotices} from '@/server/services/store-receivable-notices';
 import { runIncompleteServiceReminders } from "@/server/services/incomplete-service-reminders";
+import { addFailure } from "@/lib/ops-run";
+import { runResponse, thrownRun, withOpsHeartbeat } from "@/server/services/ops-heartbeat";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
-export async function GET(request: NextRequest) {
+async function run(request: NextRequest) {
   const cronSecret = process.env.CRON_SECRET;
   if (!cronSecret) {
     console.error("[IncompleteServiceReminderCron] CRON_SECRET not configured");
@@ -23,15 +25,16 @@ export async function GET(request: NextRequest) {
     const receivables=await reconcileStoreReceivableNotices(acceptance?.now??new Date(),acceptance?.storeIds);
     const result = await runIncompleteServiceReminders();
     result.failed+=receivables.failed;
-    return NextResponse.json(
-      { ok: result.failed === 0, ...result, receivables },
-      { status: result.failed === 0 ? 200 : 500 },
-    );
+    const failures = [...(result.failures ?? [])];
+    for (const code of receivables.reasons ?? Array(receivables.failed).fill("UNKNOWN")) addFailure(failures, "RECEIVABLES", code);
+    return runResponse({ ...result, receivables }, { sent: result.sent, skipped: result.skipped, failures });
   } catch (error) {
     console.error("[IncompleteServiceReminderCron] failed", error);
     return NextResponse.json(
-      { ok: false, error: error instanceof Error ? error.message : "Unknown error" },
+      { ok: false, error: error instanceof Error ? error.message : "Unknown error", run: thrownRun(error) },
       { status: 500 },
     );
   }
 }
+
+export const GET = withOpsHeartbeat("incomplete-service-reminders", 15, run);

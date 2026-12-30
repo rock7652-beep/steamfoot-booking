@@ -145,7 +145,7 @@ export async function runTrialCare(now = new Date()) {
             const delivery = await pushMessage(key.storeId, state.customer.lineUserId!, sentMessages, randomUUID(), dueAt);
             await prisma.$transaction([
               prisma.trialCareLog.update({ where: { id: log.id }, data: { status: delivery.success ? "SENT" : "FAILED", sentAt: delivery.success ? now : null, reason: delivery.success ? null : "LINE 發送失敗；不自動重送，請檢查連線" } }),
-              prisma.messageLog.create({ data: { storeId: key.storeId, customerId: key.customerId, channel: "LINE", lineRoute: "STORE", status: delivery.success ? "SENT" : "FAILED", renderedBody: `[${TRIAL_CARE_LABELS[stage]}]\n${body}`, sentAt: delivery.success ? now : null, errorMessage: delivery.success ? null : "體驗關懷發送失敗" } }),
+              prisma.messageLog.create({ data: { storeId: key.storeId, customerId: key.customerId, channel: "LINE", lineRoute: "STORE", status: delivery.success ? "SENT" : "FAILED", renderedBody: `[${TRIAL_CARE_LABELS[stage]}]\n${body}`, sentAt: delivery.success ? now : null, errorMessage: delivery.success ? null : `體驗關懷發送失敗${delivery.error ? `：${delivery.error}` : ""}` } }),
             ]);
             await rememberDeliveredNoticeQuotes({ storeId: key.storeId, lineUserId: state.customer.lineUserId!, messages: sentMessages, result: delivery });
             if (delivery.success) result.sent++; else result.failed++;

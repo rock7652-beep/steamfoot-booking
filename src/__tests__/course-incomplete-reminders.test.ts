@@ -72,3 +72,10 @@ it('records overflow store notices without expanding the LINE delivery scan',asy
  m.oldRecheck.mockResolvedValue({id:'later'});await runIncompleteServiceReminders(now);
  expect(m.record).toHaveBeenCalledWith(expect.anything(),expect.objectContaining({storeId:'steamfoot',targetId:'later'}));expect(m.notify).not.toHaveBeenCalled();expect(m.claim).not.toHaveBeenCalled();
 });
+it('an earlier recorded failure that was not retried now is not a new failure of this run',async()=>{
+ m.notify.mockResolvedValue({status:'failed',error:'x',reasons:['LINE_QUOTA'],attempted:false});
+ expect(await runIncompleteServiceReminders(now)).toMatchObject({failed:0,skipped:1,failures:[]});
+ expect(m.remove).toHaveBeenCalledWith({where:{id:'claim'}}); // still open for the next hourly try
+ m.notify.mockResolvedValue({status:'failed',error:'x',reasons:['LINE_QUOTA'],attempted:true});
+ expect(await runIncompleteServiceReminders(now)).toMatchObject({failed:1,skipped:0,failures:[{stage:'DELIVER',code:'LINE_QUOTA',count:1}]});
+});

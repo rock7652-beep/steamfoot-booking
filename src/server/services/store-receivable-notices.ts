@@ -1,6 +1,8 @@
 import 'server-only';
 import {randomUUID} from 'node:crypto';
 import type {Prisma} from '@prisma/client';
+import type {RunReason} from "@/lib/ops-run";
+import {runReason} from "@/server/services/ops-diagnosis";
 import {prisma} from '@/lib/db';
 import {noticeWindow} from '@/lib/store-notice-lifecycle';
 import {outstandingAmount} from '@/lib/receivable-notice';
@@ -64,12 +66,12 @@ export async function readReceivableNoticeState(tx:Reader,storeId:string,industr
  * A stable event key and source date prevent daily renewal of expired messages. */
 export async function reconcileStoreReceivableNotices(now=new Date(),storeIds?:string[]){
  const stores=await prisma.store.findMany({where:{industryModule:{in:['STEAMFOOT','COURSE','BEAUTY']},isDemo:false,operatingStatus:{in:['ACTIVE','TRIAL']},...(storeIds?{id:{in:storeIds}}:{})},select:{id:true,industryModule:true}});
- let failed=0;
+ let failed=0;const reasons:RunReason[]=[];
  for(const s of stores){try{await prisma.$transaction(async tx=>{
   await tx.$queryRaw`SELECT id FROM public."Store" WHERE id=${s.id} FOR UPDATE`;
   const industry=s.industryModule!.toLowerCase() as Module,values=await readStoreReceivables(tx,s.id,industry,now);
   for(const v of values.filter(v=>!v.suspended))await tx.$executeRaw`INSERT INTO public."DigitalManagerNotice" (id,"storeId","eventKey","eventType","targetId","createdAt","updatedAt") VALUES (${randomUUID()},${s.id},${v.key},'OUTSTANDING_PAYMENT',${v.targetId},${v.at},${now}) ON CONFLICT ("storeId","eventKey") DO NOTHING`;
   await tx.$executeRaw`UPDATE public."DigitalManagerNotice" SET "handledAt"=${now},"handledById"='system',"handledByName"='系統',revision=revision+1,"updatedAt"=${now} WHERE "storeId"=${s.id} AND "eventType"='OUTSTANDING_PAYMENT' AND "handledAt" IS NULL AND NOT ("eventKey"=ANY(${values.map(v=>v.key)}::text[]))`;
- },{isolationLevel:'Serializable',timeout:20000});}catch{failed++;console.error('[StoreReceivableNotice] store reconciliation failed',{storeId:s.id});}}
- return {stores:stores.length,failed};
+ },{isolationLevel:'Serializable',timeout:20000});}catch(error){failed++;reasons.push(runReason(error));console.error('[StoreReceivableNotice] store reconciliation failed',{storeId:s.id});}}
+ return {stores:stores.length,failed,...(failed?{reasons}:{})};
 }

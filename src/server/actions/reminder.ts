@@ -372,6 +372,7 @@ export async function previewBookingLineTestReminder(
         ? booking.customer.lineUserId
         : null,
       recipient,
+      booking.customerId,
     );
     if (route.status === "BLOCKED") {
       throw new AppError("BUSINESS_RULE", `LINE 收件人無法使用（${route.reason}）`);
@@ -1047,6 +1048,7 @@ export async function testSendLineMessage(
       customer.storeId,
       customer.lineUserId,
       recipient,
+      customer.id,
     );
     if (route.status === "BLOCKED") {
       throw new AppError("BUSINESS_RULE", `LINE 收件人無法使用（${route.reason}）`);
@@ -1124,6 +1126,7 @@ export async function sendLineSmokeTest(
       storeId,
       customer.lineUserId,
       recipient,
+      customer.id,
     );
     if (route.status === "BLOCKED") {
       throw new AppError("BUSINESS_RULE", `LINE 收件人無法使用（${route.reason}）`);
@@ -1217,6 +1220,7 @@ export async function sendBookingLineTestReminder(
         ? booking.customer.lineUserId
         : null,
       recipient,
+      booking.customerId,
     );
     if (route.status === "BLOCKED") {
       throw new AppError("BUSINESS_RULE", `LINE 收件人無法使用（${route.reason}）`);

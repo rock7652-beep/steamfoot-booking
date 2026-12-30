@@ -1,9 +1,10 @@
 import { purgeExpiredBrandMemory } from "@/server/services/brand-ai-memory";
 import { isPreviewExternalIntegrationBlocked } from "@/lib/runtime-env";
+import { withOpsHeartbeat } from "@/server/services/ops-heartbeat";
 export const dynamic = "force-dynamic";
 // Includes reading up to 3 announcement images.
 export const maxDuration = 120;
-export async function GET(request: Request) {
+async function run(request: Request) {
   if (
     !process.env.CRON_SECRET ||
     request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`
@@ -31,3 +32,5 @@ export async function GET(request: Request) {
     return Response.json({ error: "Memory cleanup failed" }, { status: 500 });
   }
 }
+
+export const GET = withOpsHeartbeat("brand-ai-memory-cleanup", 10, run);

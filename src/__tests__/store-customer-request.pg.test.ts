@@ -603,3 +603,33 @@ it.skipIf(!enabled)("C: the store's own records close a need only when all of it
   expect(replies).toHaveLength(0);
   expect(pushed.every((p) => p.type !== "customer")).toBe(true);
 });
+
+it.skipIf(!enabled)("login review: stale buttons never relay and one confirmation generation never sends twice", async () => {
+  await seed();
+  const { loginReviewRequesterKey, loginRequestKey } = await import("@/server/services/liff-login-review-reminder");
+  const key = loginRequestKey(STORE, "U-claimant");
+  const now = new Date();
+  const row = await prisma.storeMemberConnection.create({ data: { storeId: STORE, customerId: "cust-a", identityProvider: "line",
+    phone: "0900000001", lineUserId: key, channelKey: "login:123", verificationCode: "ABC123", status: "PENDING",
+    expiresAt: new Date(now.getTime() + 24 * 60 * 60_000) } });
+  const base = { storeId: STORE, storeSlug: STORE, requesterKey: loginReviewRequesterKey(STORE, "cust-a"),
+    member: { customerId: "cust-a", userId: null, name: "合成會員" }, category: "OTHER" as const, memberLoginReview: true as const,
+    summary: "會員專區登入待核對", preferredDate: null, people: null, updatesRequestId: null, notify: notify as never };
+  const submit = (verificationCode: string, channelKey = "login:123") => relayCustomerRequest({
+    ...base, loginReviewEvidence: { requestKey: key, channelKey, verificationCode },
+  });
+  expect(await submit("OLD123")).toMatchObject({ requestRecorded: false });
+  expect(await submit("ABC123", "login:999")).toMatchObject({ requestRecorded: false });
+  expect(notify).not.toHaveBeenCalled();
+  pushResult = "failed";
+  const first = await submit("ABC123");
+  expect(first).toMatchObject({ requestRecorded: true, managerNotified: false, alreadyRecorded: false });
+  if (!first.requestRecorded) throw Error("missing recorded request");
+  await prisma.storeCustomerRequest.update({ where: { id: first.requestId }, data: { status: "DONE" } });
+  expect(await submit("ABC123")).toMatchObject({ requestRecorded: true, alreadyRecorded: true, requestId: first.requestId });
+  expect(notify).toHaveBeenCalledTimes(1);
+  await prisma.storeMemberConnection.update({ where: { id: row.id }, data: { expiresAt: new Date(0) } });
+  expect(await submit("ABC123")).toMatchObject({ requestRecorded: false });
+  expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(1);
+  expect(notify).toHaveBeenCalledTimes(1);
+});

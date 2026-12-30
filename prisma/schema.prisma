@@ -4134,3 +4134,17 @@ model SharedBookingConfirmation {
   state String
   expiresAt DateTime @db.Timestamptz(3)
 }
+
+// Durable HQ evidence. Store scope survives store archival and log retention.
+model OpsIncidentSignal {
+  scope  String
+  source String
+  code   String
+  ref    String
+  at     DateTime @db.Timestamp(3)
+  ok     Boolean
+  /// What a success proves: task (this work item), path (same operation), review (HQ). Null closes nothing.
+  via    String?
+  @@id([scope, source, code, ref, ok])
+  @@index([scope, source, code, at], map: "OpsIncidentSignal_timeline")
+}

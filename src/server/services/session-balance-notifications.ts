@@ -524,6 +524,7 @@ export async function dispatchSessionBalanceNotifications(
           ? notification.customer.lineUserId
           : null,
         centralRecipient,
+        notification.customerId,
       );
       let content = buildSessionBalanceLineMessages({
         type: notification.type,

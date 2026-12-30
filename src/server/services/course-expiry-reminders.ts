@@ -9,7 +9,7 @@ import {parseCourseExpiryPlan} from "@/lib/course-plan-reminders";
 import {courseExpirySettingId, courseExpiryPlanPrefix, courseExpiryPlanId} from "@/lib/course-expiry-reminder";
 import {hasStoreFeature} from "@/lib/feature-gate";
 import {FEATURES} from "@/lib/feature-flags";
-import {COURSE_MODULE_NOT_ENABLED_REASON,courseStoresRequiringActivation,emptyCourseReminderSummary,runIsolatedCourseStore,skipCourseStore,type CourseReminderSummary} from "./course-reminder-store-isolation";
+import {COURSE_MODULE_NOT_ENABLED_REASON,countCourseFailure,courseStoresRequiringActivation,emptyCourseReminderSummary,runIsolatedCourseStore,skipCourseStore,type CourseReminderSummary} from "./course-reminder-store-isolation";
 import {courseMemberNotificationUrl} from "./course-delivery-links";
 import {buildPlanExpiryLineMessages} from "./plan-expiry-notifications";
 
@@ -62,7 +62,7 @@ export async function runCourseExpiryReminders(now=new Date(),onlyStoreId?:strin
             await tx.messageLog.upsert({where:{id},create:{id,templateId:setting.id,storeId:store.id,customerId:person.id,courseCardId:candidate.card.id,channel:"LINE",status:"PENDING",renderedBody:messages[0].altText},update:{status:"PENDING",errorMessage:null}});
             return deliverCourseCardNotification(tx,{id,storeId:store.id,person,messages,retryKey:key,now,customerNotice:true});
           },{timeout:25000});
-          if(status==="SENT")summary.sent++;else if(status==="FAILED")summary.failed++;else summary.skipped++;
+          if(status==="SENT")summary.sent++;else if(status==="FAILED")await countCourseFailure(summary,id);else summary.skipped++;
         } catch {
           summary.failed++;
           try {

@@ -459,6 +459,11 @@ export const liffMessages = {
     errorServiceUnavailable: "目前無法完成取消，請稍後再試。",
   },
   onboarding: {
+    reviewTitle: "請到店出示確認碼",
+    reviewHint: "請讓店員當面核對，請勿轉傳確認碼。核對完成後，重新開啟會員專區即可登入。",
+    reviewExpiry: "確認碼自首次申請起 24 小時內有效。若已過期，到店時重新開啟會員專區即可再申請。",
+    reviewNotify: "我已到店，通知門市",
+    reviewRetry: "已核對，重新登入",
     title: "確認您的會員資料",
     body: "請輸入您在店內留下的姓名與手機號碼，我們會用手機確認您的會員資料。",
     nameLabel: "姓名",
