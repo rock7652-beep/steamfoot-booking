@@ -3377,6 +3377,7 @@ if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
           return {lookup: (row?.diagnostics as {publicLookup?: string} | null)?.publicLookup ?? null,
             searchMicros: publicSearchMicrosOf(row?.diagnostics), hasCitation: /https:\/\//.test(text),
             approvedNote: text.includes("青鳥測試停車場"), paidQuery,
+            hasPaidRate: /(?:每(?:半)?小時\s*(?:NT\$?\s*)?\d+\s*元|\d+\s*元\s*[／/]\s*(?:半小時|小時)|(?:半小時|每次)\s*\d+\s*元|當日(?:最高)?(?:收費)?(?:上限)?\s*(?:NT\$?\s*)?\d+\s*元)/u.test(text),
             distinguishesPaid: /(?:無法確認|未能確認|查不到|未查到|沒有查到).{0,30}(?:付費|收費)|(?:付費|收費).{0,30}(?:無法確認|未能確認|查不到|未查到|沒有查到)|(?:每小時.{0,8}元|每次.{0,8}元|收費標準|付費停車場[:：]|收費停車場[:：])/u.test(text),
             uniqueCitations: (() => {const urls = text.match(/https:\/\/[^\s)）<>]+/gu) ?? []; return urls.length === new Set(urls).size;})(),
             cleanCitationTitle: !/<(?:table|a|div|span)\b/iu.test(text), bookings: await prisma.booking.count(), workDone};
@@ -3394,6 +3395,7 @@ if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
         expect.soft(record.searchMicros).toBeGreaterThan(0);
         expect.soft(record.hasCitation).toBe(true);
         expect.soft(record.paidQuery).toBe(true);
+        expect.soft(record.hasPaidRate).toBe(true);
         expect.soft(record.distinguishesPaid).toBe(true);
         expect.soft(record.uniqueCitations).toBe(true);
         expect.soft(record.cleanCitationTitle).toBe(true);

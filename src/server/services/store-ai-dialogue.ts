@@ -587,7 +587,14 @@ export function storeDialogueDomain(
       // A write that failed midway may still have committed: counted as done (outcome unknown).
       const out = await tool.run(args).catch((error) => { if (writes) captured.wrote = true; throw error; });
       captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text });
-      if (writes && wroteSomething(out.text)) captured.wrote = true; return out; } }));
+      if (writes && wroteSomething(out.text)) captured.wrote = true;
+      // Links and public fees are rendered exactly from the server-validated receipt, not rewritten by the model.
+      if (tool.name === STORE_PUBLIC_LOOKUP_TOOL) {
+        const location = readPublicLocationResult(out.text);
+        if (location.status === "found") return { ...out, text: JSON.stringify({ status: "found", summary: location.summary,
+          sourceTitles: location.citations.map(c => c.title), sourcesAttachedBySystem: true }) };
+      }
+      return out; } }));
   const sources = settings.styleNote
     ? [...knowledge.sources, { id: "storePreference", title: "店家服務方式偏好", url: "", text: settings.styleNote }]
     : knowledge.sources;
@@ -630,7 +637,15 @@ export function storeDialogueDomain(
     }))(channel !== "TRIAL" && list.some((s) => s.id === STORE_ACTIONS_SOURCE_ID && s.text.includes(EXECUTED_RECORD_LABEL)))),
     parse: (output, list, profile, statements) => {
       let answer;
-      try { answer = parseStoreDialogue(output, list, statements, tools.length > 0, channel !== "TRIAL"); } catch (error) {
+      try {
+        // Only restore the actual lookup receipt if the provider still includes this tool in the current evidence.
+        const found = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL &&
+          readPublicLocationResult(c.text).status === "found");
+        const withPublicReceipt = found && list.some(s => s.id === STORE_PUBLIC_LOOKUP_SOURCE && s.title === STORE_PUBLIC_LOOKUP_TOOL)
+          ? [...list, { id: STORE_PUBLIC_LOOKUP_SOURCE, title: STORE_PUBLIC_LOOKUP_TOOL, url: "", text: found.text }]
+          : list;
+        answer = parseStoreDialogue(output, withPublicReceipt, statements, tools.length > 0, channel !== "TRIAL");
+      } catch (error) {
         // A reply that misquotes a total: if no answer passes, the fallback states the verified totals instead (the
         // shared partial-result summary), never the model's number.
         if (error instanceof Error && error.message === "OPERATION_TOTAL") captured.verified = executedTotalsIn(

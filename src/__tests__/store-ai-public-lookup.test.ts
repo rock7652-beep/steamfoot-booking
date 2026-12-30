@@ -160,3 +160,25 @@ it("does not repeat a complete sourced reply or render provider HTML citation ti
   expect(await search(address, "paid_parking")).toMatchObject({status: "found", citations: [{title: "parking.example.com"}]});
   expect(JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[1].content).topic).toContain("付費停車場");
 });
+
+it("does not charge a generic parking query twice when the approved note answers it", async () => {
+  const search = vi.fn(async () => result);
+  const note = "青鳥測試停車場，收費以現場為準。";
+  const [tool] = storePublicLookupTools(address, search, note);
+  for (const source of ["store_first", "public"]) {
+    expect(JSON.parse((await tool.run({topic: "parking", source})).text)).toEqual({status: "approved_note", text: note});
+  }
+  expect(search).not.toHaveBeenCalled();
+});
+
+it("keeps the full validated receipt server-side and does not ask the dialogue model to rewrite its URLs", async () => {
+  const { domain } = storeDialogueDomain({version: "fixture", sources: [store]}, defaultAiButlerSettings(),
+    "測試店", storePublicLookupTools(address, async () => result), "LINE");
+  const tool = domain.tools![0];
+  const output = await tool.run({topic: "parking", source: "store_first"});
+  expect(output.text).not.toContain("https://");
+  const evidence = {id: tool.sourceId, title: tool.name, url: "", text: output.text};
+  const parsed = domain.parse(reply("附近可參考以下公開停車資訊。"), [store, evidence], {} as never, "附近可停車嗎");
+  expect(parsed).toMatchObject({text: expect.stringContaining("https://parking.example.com/lot")});
+  expect(() => domain.parse(reply("不明連結 https://unapproved.example.com/offer"), [store, evidence], {} as never, "附近可停車嗎")).toThrow("UNAPPROVED_URL");
+});
