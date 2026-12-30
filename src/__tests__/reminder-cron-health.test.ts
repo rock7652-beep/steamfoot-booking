@@ -21,6 +21,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import type { CronRunStatus } from "@prisma/client";
 import { NextRequest } from "next/server";
+import { syncReminderHealthIncident } from "../../scripts/reminder-health-incident.mjs";
+import { isReminderOperatorConnection, previewReminderHealthIncident } from "../../scripts/preview-reminder-health-incident.mjs";
 
 type CronRunRow = {
   id: string;
@@ -398,5 +400,86 @@ describe("checkReminderCronHealth — run summary safety", () => {
     if (verdict.kind === "running") {
       expect(verdict.run.finishedAt).toBeNull();
     }
+  });
+});
+
+describe("reminder health → incident tracker", () => {
+  const main = {
+    source: "CronRunLog",
+    id: "primary-failed",
+    status: "FAILED",
+    startedAt: at("10:00:00").toISOString(),
+    failed: 0,
+  };
+  const diagnosis = {
+    businessDateTW: TODAY_TW,
+    evidence: main,
+    finding: "RUN_FAILED_CAUSE_UNKNOWN",
+    needsAttention: true,
+    backup: null,
+  };
+
+  async function fixture() {
+    vi.stubEnv("CRON_HEALTHCHECK_SECRET", "isolated-health-fixture");
+    const { GET } = await import("@/app/api/health/reminders-cron/route");
+    let body = "<!-- steamfoot:reminder-incidents:v1 -->\n<!-- /steamfoot:reminder-incidents:v1 -->";
+    const read = vi.fn(async () => body);
+    const write = vi.fn(async (next: string) => { body = next; });
+    const probe = () => GET(new NextRequest("http://localhost/api/health/reminders-cron", {
+      headers: { authorization: "Bearer isolated-health-fixture" },
+    }));
+    return { probe, read, write };
+  }
+
+  it("opens once on the real health route and resolves the same issue row after a linked recovery", async () => {
+    const issue = await fixture();
+    pushRun({ ...main, status: "FAILED", startedAt: at("10:00:00") });
+    const diagnoseMain = vi.fn(async () => diagnosis);
+    expect(await syncReminderHealthIncident({ ...issue, diagnose: diagnoseMain })).toBe("updated");
+    expect(await syncReminderHealthIncident({ ...issue, diagnose: diagnoseMain })).toBe("unchanged");
+    expect((await issue.read()).match(/\| 待處理 \|/g)).toHaveLength(1);
+
+    const backup = {
+      id: "retry-ok", businessDateTW: TODAY_TW, status: "OK", startedAt: at("10:30:00").toISOString(),
+      failed: 0, finding: "RUN_COMPLETED",
+    };
+    pushRun({ ...backup, status: "OK", startedAt: at("10:30:00") });
+    const stillNeedsAttention = vi.fn(async () => ({ ...diagnosis, backup }));
+    expect(await syncReminderHealthIncident({ ...issue, diagnose: stillNeedsAttention })).toBe("recovery_unconfirmed");
+    const recovered = vi.fn(async () => ({ ...diagnosis, backup, needsAttention: false }));
+    expect(await syncReminderHealthIncident({ ...issue, diagnose: recovered })).toBe("updated");
+    expect((await issue.read()).match(/\| 已恢復 \|/g)).toHaveLength(1);
+    expect(await issue.read()).not.toMatch(/\| 待處理 \|/);
+    expect(issue.write).toHaveBeenCalledTimes(2);
+  });
+
+  it("leaves the issue alone when no batch exists or diagnosis refers to stale evidence", async () => {
+    const issue = await fixture();
+    const diagnose = vi.fn(async () => diagnosis);
+    expect(await syncReminderHealthIncident({ ...issue, diagnose })).toBe("no_run_evidence");
+    expect(diagnose).not.toHaveBeenCalled();
+    pushRun({ ...main, status: "FAILED", startedAt: at("10:05:00") });
+    expect(await syncReminderHealthIncident({ ...issue, diagnose })).toBe("diagnosis_unmatched");
+    expect(issue.read).not.toHaveBeenCalled();
+    expect(issue.write).not.toHaveBeenCalled();
+  });
+
+  it("reports a prospective update while preserving the issue body", async () => {
+    const issue = await fixture();
+    const before = await issue.read();
+    pushRun({ ...main, status: "FAILED", startedAt: at("10:00:00") });
+    const diagnose = vi.fn(async () => diagnosis);
+    expect(await previewReminderHealthIncident({ probe: issue.probe, diagnose, read: issue.read })).toBe("would_update");
+    expect(await issue.read()).toBe(before);
+    expect(issue.write).not.toHaveBeenCalled();
+  });
+
+  it("only accepts the encrypted production connection for the reminder operator", () => {
+    const url = "postgresql://steamfoot_reminder_operator.qijlnhtpbintanzpxkvf:fixture@aws-1-ap-northeast-1.pooler.supabase.com:5432/postgres?sslmode=require";
+    expect(isReminderOperatorConnection(url)).toBe(true);
+    expect(isReminderOperatorConnection(url.replace("steamfoot_reminder_operator", "postgres"))).toBe(false);
+    expect(isReminderOperatorConnection(url.replace(":5432", ":6543"))).toBe(false);
+    expect(isReminderOperatorConnection(url.replace("sslmode=require", "sslmode=disable"))).toBe(false);
+    expect(isReminderOperatorConnection(`${url}&host=other.example`)).toBe(false);
   });
 });
