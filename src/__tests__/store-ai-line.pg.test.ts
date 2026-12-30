@@ -3309,7 +3309,7 @@ it.skipIf(!enabled)("public location lookup: the real store trial path uses the 
   expect(JSON.parse(payload.input[1].content).publicStoreAddress).toBe(address);
   expect(JSON.stringify(payload)).not.toContain("合成私人對話");
   expect((await prisma.storeAiTrialLog.findUniqueOrThrow({where: {id: result.logId}})).diagnostics)
-    .toMatchObject({publicSearchMicros: 11350, publicLookup: "found"});
+    .toMatchObject({publicSearchMicros: 11350, publicSearchUsage: {inputTokens: 1200, outputTokens: 100, webSearchCalls: 1}, publicLookup: "found"});
   expect(result.today.estimatedMicros).toBeGreaterThan(11350);
 });
 

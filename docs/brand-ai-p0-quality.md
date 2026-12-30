@@ -1,3 +1,9 @@
+## 2026-12-30｜#1805 整合複驗候選：HQ 費用對帳與型別修正（未發布）
+
+- 前一整合候選 `1276d367b7226c788c49b788f9272bc7642333f5` CI 52710591663：targeted、lint、isolated QA 與真實隔離 PostgreSQL 通過（store-ai-line.pg.test.ts 131 項、AI 相關 PG 共 302 項；另 Messenger native 110 項在 connection_limit=1 通過）；Typecheck 失敗，僅因 StoreManagerReport.ai.knowledge 型別漏列新增 publicLookup 欄位，補齊欄位型別，未改報告權限或驗證。完整 Vitest 尚在進行，需新版全部重跑。
+- HQ 原 use/fee query 遺漏搜尋費用。本候選保留搜尋 reservation／已報告 token 與工具次數的純數字回執，與原對話費區分計價；原 HQ 每店／通路用量加入已知搜尋輸入輸出 token、搜尋嘗試及獨立模型標籤，不重複算主對話、不假造未知 token。原每日費用估算納入尚未結案的公開搜尋 reservation，原每店日上限不變，無新增 UI 或設定欄位。既有 cache 估價仍僅用於對話；搜尋費為估算或未確定預留，非帳單。
+- 最新本機 60 項選檔通過（含原 HQ PGlite 用量預算測試與新增搜尋費核對）；6 個最新變更 TS 語法轉譯通過，PG fixture 核對搜尋回執，仍須完整新版型別、lint、DB 及 hosted/model 驗收。正式搜尋開關保持預設關閉、無付費模型呼叫、無正式資料寫入、無自動部署。維持同一 PR，統一通過再發布。
+
 ## 2026-12-30｜#1805 第三至第五階段整合候選（未發布）
 
 - 基準候選 `591ab9a7b101f185b19efec349a0369ca50d9c92` CI 52707358595：Typecheck、targeted、changed-file lint、隔離 PG、QA 通過；全量 Vitest 19,450 項斷言通過、785 skipped，但 course-digital-manager-notices.test.ts 工作程序結束時 EnvironmentTeardownError（onUserConsoleLog pending），整體 CI 失敗，不視為可發布。未改動該非本次範圍測試或關閉檢查，待整合候選重跑。

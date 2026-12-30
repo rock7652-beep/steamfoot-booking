@@ -105,6 +105,12 @@ export function publicSearchMicrosOf(diagnostics: unknown) {
   const value = (diagnostics as { publicSearchMicros?: unknown } | null)?.publicSearchMicros;
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : 0;
 }
+export function publicSearchUsageOf(diagnostics: unknown): PublicSearchUsage | null {
+  const receipt = (diagnostics as { publicSearchUsage?: unknown } | null)?.publicSearchUsage;
+  if (!receipt || typeof receipt !== "object" || Array.isArray(receipt)) return null;
+  const value = receipt as Partial<PublicSearchUsage>;
+  return { inputTokens: natural(value.inputTokens), outputTokens: natural(value.outputTokens), webSearchCalls: natural(value.webSearchCalls) };
+}
 export const publicSearchEnabled = (env: Readonly<Record<string, string | undefined>>) => env.STORE_AI_PUBLIC_SEARCH_ENABLED === "1";
 const unknownUsage = (): PublicSearchUsage => ({ inputTokens: null, outputTokens: null, webSearchCalls: null });
 const natural = (n: unknown) => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : null;

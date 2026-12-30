@@ -67,8 +67,8 @@ import { storeAiTools } from "./store-ai-tools";
 import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTools } from "./store-ai-course-tools";
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "./store-ai-knowledge-tool";
-import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf,
-  PUBLIC_SEARCH_RESERVE_MICROS, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, storePublicLookupTools, type PublicLocationSearcher, type PublicSearchAdmission } from "./store-ai-public-lookup";
+import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, publicSearchUsageOf,
+  PUBLIC_SEARCH_RESERVE_MICROS, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, storePublicLookupTools, type PublicLocationSearcher, type PublicSearchAdmission, type PublicSearchUsage } from "./store-ai-public-lookup";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
@@ -190,8 +190,9 @@ export function storePublicSearchAdmission(database: typeof prisma, storeId: str
       await database.$transaction(async tx => {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"store-ai-cost:" + storeId}))`;
         await tx.$executeRaw`
-          UPDATE public."StoreAiTrialLog" SET diagnostics = jsonb_set(COALESCE(diagnostics, '{}'::jsonb),
-            '{publicSearchMicros}', to_jsonb(${charge}::bigint))
+          UPDATE public."StoreAiTrialLog" SET diagnostics = jsonb_set(
+            jsonb_set(COALESCE(diagnostics, '{}'::jsonb), '{publicSearchMicros}', to_jsonb(${charge}::bigint)),
+            '{publicSearchUsage}', ${JSON.stringify(usage)}::jsonb)
           WHERE id = ${logId} AND "storeId" = ${storeId} AND outcome = 'PENDING' AND diagnostics ? 'publicSearchMicros'`;
       });
     };
@@ -414,12 +415,12 @@ export async function runStoreAiTrial(input: {
   // From here the model has answered (and its store work, if any, is committed): bookkeeping that fails must not
   // drop the answer, or the customer would get nothing while the work stays done (#1717). The row then stays
   // PENDING and is reserved at the worst case like any in-flight turn; the failure is logged with codes only.
-  const saveLog = async (db: Pick<typeof prisma, "storeAiTrialLog">, publicSearchMicros: number) => db.storeAiTrialLog.update({
+  const saveLog = async (db: Pick<typeof prisma, "storeAiTrialLog">, publicSearchMicros: number, publicSearchUsage?: PublicSearchUsage | null) => db.storeAiTrialLog.update({
     where: { id: logId },
     data: {
       outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
       // Codes only: never message, answer or model draft text.
-      diagnostics: diag ? { ...(publicSearchMicros > 0 ? { publicSearchMicros } : {}), ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
+      diagnostics: diag ? { ...(publicSearchMicros > 0 ? { publicSearchMicros } : {}), ...(publicSearchUsage ? { publicSearchUsage } : {}), ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
         ...(input.imageLimit ? { image: true } : {}), ...(prepared?.diagnostics ?? {}),
         // E: completed store work this turn, from the tools' own success results (counts only).
         ...(Object.keys(completed).length ? { completed } : {}), route: diag.route, failures: diag.failures.map((f) => ({ attempt: f.attempt, stage: f.stage, code: f.code })),
@@ -442,7 +443,7 @@ export async function runStoreAiTrial(input: {
     const row = await tx.storeAiTrialLog.findUnique({ where: { id: logId }, select: { diagnostics: true } });
     meteredSearchMicros = publicSearchMicrosOf(row?.diagnostics);
     // If diagnostics are absent, Prisma's undefined leaves the durable search charge untouched.
-    await saveLog(tx, meteredSearchMicros);
+    await saveLog(tx, meteredSearchMicros, publicSearchUsageOf(row?.diagnostics));
   }) : saveLog(database, 0)).catch((error: unknown) => {
     console.error(JSON.stringify({ event: "store_ai_trial_log_not_saved", storeId: input.storeId, outcome: answer.outcome,
       code: error instanceof Error ? error.message.slice(0, 40) : "UNKNOWN" }));

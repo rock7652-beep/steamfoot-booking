@@ -80,7 +80,7 @@ export type StoreManagerReport = {
     unresolved?: { count: number; names: string[]; items?: ReportUnresolvedItem[] };
     /** M5 K5 知識缺口: gaps several customers met (merged by topic), and yesterday's replies that failed the fact
      * checks (reasoning) or whose lookups failed (tools). Absent when there is nothing worth the store's attention. */
-    knowledge?: { gaps: KnowledgeGapItem[]; reasoning: number; toolErrors: number } } | null;
+    knowledge?: { gaps: KnowledgeGapItem[]; reasoning: number; toolErrors: number; publicLookup?: { found: number; unavailable: number } } } | null;
   attention: string[];
   /** E3 顧客經營待關懷人數（與顧客經營頁同一判斷）。null: 讀取失敗；absent: 功能未開放或本模組不提供（美業）。 */
   carePending?: CarePendingSummary | null;
