@@ -220,3 +220,52 @@ it.skipIf(!adminUrl)("generating a month of ongoing classes keeps each transacti
   }
   expect(await direct.courseBooking.count({ where: { storeId: STORE, requestKey: { startsWith: "sports-fixed:" } } })).toBe(48);
 }, 60000);
+
+// Long-course acceptance: real 24/48-lesson series, not inferred from the 15-lesson baseline.
+// The client pool still has one connection, 10 s pool timeout, and 15 s transaction timeout.
+it.skipIf(!adminUrl).each([
+  [24, false], [24, true], [48, false], [48, true],
+] as const)("long series: %i lessons, paid plan %s, concurrent reads and independent balance", async (lessons, paid) => {
+  const s = await series(lessons, paid);
+  roundTripMs = 10;
+  const saving = enroll(s.input);
+  await untilLocked();
+  const readStarted = performance.now();
+  const reads = Promise.allSettled(Array.from({ length: 5 }, async () => ({
+    count: await course.courseSession.count({ where: { storeId: STORE } }),
+    elapsedMs: Math.round(performance.now() - readStarted),
+  })));
+  const saved = await saving;
+  const readResults = await reads;
+  const failedReads = readResults.filter(r => r.status === "rejected");
+  console.info("[long-series-acceptance]", { lessons, paid, saveMs: saved.ms, failedReads: failedReads.length,
+    readMs: readResults.map(r => r.status === "fulfilled" ? r.value.elapsedMs : "failed"), queries: saved.queries.length });
+  expect(saved.result).toEqual({ success: true, count: lessons });
+  expect(failedReads).toHaveLength(0);
+  roundTripMs = 0;
+  const bookings = await direct.courseBooking.findMany({ where: { storeId: STORE, customerId: s.customerId } });
+  expect(bookings.map(b => b.sessionId).sort()).toEqual(s.sessionIds);
+  expect(bookings.every(b => b.bookingKind === (paid ? "CARD" : "UNPAID") && b.status === "RESERVED")).toBe(true);
+  const entries = await direct.coursePointEntry.findMany({ where: { storeId: STORE, bookingId: { in: bookings.map(b => b.id) } } });
+  expect(entries).toHaveLength(paid ? lessons : 0);
+  expect(entries.every(e => e.kind === "RESERVE" && e.points === 1)).toBe(true);
+  if (s.input.cardId) {
+    const card = await direct.coursePointCard.findUniqueOrThrow({ where: { id: s.input.cardId } });
+    expect(card.remaining).toBe(lessons);
+    expect(card.remaining - bookings.reduce((sum, b) => sum + b.pointCost, 0)).toBe(0);
+  }
+  // Replaying the same authorized request must not create extra bookings or holds.
+  expect((await enroll(s.input)).result).toEqual({ success: true, count: lessons });
+  expect(await direct.courseBooking.count({ where: { storeId: STORE, customerId: s.customerId } })).toBe(lessons);
+  if (s.input.cardId) expect(await direct.coursePointEntry.count({ where: { storeId: STORE, cardId: s.input.cardId } })).toBe(lessons);
+}, 45000);
+
+it.skipIf(!adminUrl)("48-lesson series rolls back every booking and reserve when the final lesson exceeds the card balance", async () => {
+  const s = await series(48, true);
+  const cardId = s.input.cardId!;
+  await direct.coursePointCard.update({ where: { id: cardId }, data: { remaining: 47 } });
+  expect((await enroll(s.input)).result).toMatchObject({ success: false });
+  expect(await direct.courseBooking.count({ where: { storeId: STORE, customerId: s.customerId } })).toBe(0);
+  expect(await direct.coursePointEntry.count({ where: { storeId: STORE, cardId } })).toBe(0);
+  expect((await direct.coursePointCard.findUniqueOrThrow({ where: { id: cardId } })).remaining).toBe(47);
+}, 30000);
