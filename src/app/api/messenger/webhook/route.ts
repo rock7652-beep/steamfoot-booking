@@ -1,4 +1,4 @@
-import { relayReview } from "@/server/services/messenger-review-relay";
+import { storeEventsAfterReview } from "@/server/services/messenger-review-relay";
 import { captureMessengerInquiry, type MessengerInquiryInput } from '@/server/services/messenger-inquiry';
 import { pilotKey, echoDeadline, pilotChallenge, recordPilotCandidate } from '@/server/services/messenger-pilot';
 import type { MessengerAuthorizationReader } from '@/lib/messenger-delivery-authorization';
@@ -54,14 +54,15 @@ export async function POST(request: Request) {
     if (payload.object !== "page") return new Response("EVENT_RECEIVED", { status: 200 });
 
     for (const entry of payload.entry ?? []) {
-      if (await relayReview(entry, appSecret)) continue;
+      const messaging = await storeEventsAfterReview(entry, appSecret);
+      if (!messaging.length) continue;
       const store = await resolveMessengerStoreByPageId(entry.id);
       if (!store) {
         console.warn("[Messenger Webhook] Unknown or unconfigured page", { pageId: entry.id });
         continue;
       }
 
-      for (const event of entry.messaging ?? []) {
+      for (const event of messaging) {
         try {
           await handleMessagingEvent(event, entry.id, store);
         } catch (error) {
