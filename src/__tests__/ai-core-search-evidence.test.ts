@@ -1,0 +1,74 @@
+import {it, expect, vi} from "vitest";
+import {openAiPublicLocationSearch, publicLocationReply, readPublicLocationResult, storePublicLookupTools} from "@/server/services/store-ai-public-lookup";
+import {knowledgeNoteUse, knowledgeNoteRevisions, knowledgeGapItems} from "@/server/services/store-ai-knowledge-gaps";
+
+const address = "台中市梧棲區大智路二段239號";
+const a = "合成甲停車場，每小時20元。";
+const b = "合成乙停車場，每小時40元。";
+const source = (text: string, offset: number, url: string) => ({type:"url_citation", title:"合成公告", url, start_index:offset, end_index:offset+text.length});
+const urlA = "https://example.com/a", urlB = "https://example.org/b";
+const response = (txt: string, annotations: unknown[]) => Response.json({status:"completed", usage:{input_tokens:100,output_tokens:100}, output:[
+  {type:"web_search_call",status:"completed"}, {type:"message",content:[{type:"output_text",text:txt,annotations}]}]});
+const reserve = async () => async () => {};
+it("keeps each independently cited place beside its exact original source, even without literal URLs in the text", async () => {
+  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a,0,urlA),source(b,a.length+1,urlB)]))(address,"parking");
+  expect(result).toMatchObject({status:"found",blocks:[{summary:a,citations:[{url:urlA}]},{summary:b,citations:[{url:urlB}]}]});
+  const reply = publicLocationReply(result)!;
+  expect(reply.indexOf(a)).toBeLessThan(reply.indexOf(urlA));
+  expect(reply.indexOf(urlA)).toBeLessThan(reply.indexOf(b));
+  expect(reply.indexOf(b)).toBeLessThan(reply.indexOf(urlB));
+  expect(readPublicLocationResult(JSON.stringify(result))).toEqual(result);
+  expect(readPublicLocationResult(JSON.stringify({...result,summary:b+"\n"+a}))).toEqual({status:"unavailable"});
+});
+it("does not borrow a citation for another unsourced line", async () => {
+  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a,0,urlA)]))(address,"parking");
+  expect(result).toMatchObject({status:"found",partial:true,summary:a});
+  expect(publicLocationReply(result)).not.toContain(b);
+});
+it("does not assign cross-line citations to either place", async () => {
+  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a+"\n"+b,0,urlA)]))(address,"parking");
+  expect(result.status).not.toBe("found");
+});
+it("uses the remaining shared budget rather than a seven-second timer, reserves response time and passes cancellation", async () => {
+  const controller = new AbortController();
+  let remaining = 17_000;
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  const transport = vi.fn<typeof fetch>(async (_url, init) => {
+    expect(init?.signal?.aborted).toBe(false);
+    controller.abort();
+    expect(init?.signal?.aborted).toBe(true);
+    throw Error("aborted");
+  });
+  try {
+    const search = openAiPublicLocationSearch("test", reserve, transport);
+    const [tool] = storePublicLookupTools(address, search);
+    await tool.run({topic:"paid_parking",source:"public"}, {signal:controller.signal,remainingMs:()=>remaining});
+    expect(timeout).toHaveBeenCalledWith(14_500);
+    expect(transport).toHaveBeenCalledTimes(1);
+    remaining = 2_400;
+    const reserved = vi.fn(reserve);
+    const late = openAiPublicLocationSearch("test",reserved,transport);
+    expect(await late(address,"parking",{signal:new AbortController().signal,remainingMs:()=>remaining})).toEqual({status:"unavailable"});
+    expect(reserved).not.toHaveBeenCalled();
+  } finally {timeout.mockRestore();}
+});
+const old = {id:"note-transport",title:"交通與停車",url:"",text:"交通資料尚未完整"};
+const fresh = {...old,text:"停車位置：最新的核准交通說明"};
+const yesterday = new Date("2026-12-29T08:00:00Z"), today = new Date("2026-12-30T08:00:00Z");
+const gap = {requester:"LINE:contact",kind:"knowledge",topic:"停車位置",at:yesterday,noteRevisions:knowledgeNoteRevisions([old])};
+const use = {requester:gap.requester,kind:"adopted",topic:fresh.id,at:today,noteRevisions:knowledgeNoteUse([fresh],[fresh.id],[])};
+it("tracks only cited approved versions and no raw note text", () => {
+  expect(use.noteRevisions).toEqual(knowledgeNoteRevisions([fresh]));
+  expect(knowledgeNoteUse([fresh],[],[])).toEqual({});
+  expect(knowledgeNoteUse([fresh],["tool-public-location"],[{name:"get_public_location",text:JSON.stringify({status:"found",summary:fresh.text})}])).toEqual({});
+  expect(knowledgeNoteUse([fresh],["tool-public-location"],[{name:"get_public_location",text:JSON.stringify({status:"approved_note",text:fresh.text})}])).toEqual(use.noteRevisions);
+  expect(knowledgeNoteUse([fresh],["tool-store-knowledge"],[{name:"get_store_knowledge",text:JSON.stringify([fresh])}])).toEqual(use.noteRevisions);
+  expect(JSON.stringify(use.noteRevisions)).not.toContain(fresh.text);
+});
+it("shows single-contact revised note citation only with real temporal/version evidence, not presumed resolution", () => {
+  expect(knowledgeGapItems([gap,use],today,[fresh])).toEqual([{kind:"updated",topic:"停車位置",customers:1,source:fresh.title,adopted:1}]);
+  for (const invalid of [{...use,requester:"MSGR:contact"},{...use,noteRevisions:gap.noteRevisions},{...use,at:yesterday}]) {
+    expect(knowledgeGapItems([gap,invalid],today,[fresh])).toEqual([]);
+  }
+  expect(knowledgeGapItems([{...gap,noteRevisions:null},use],today,[fresh])).toEqual([]);
+});

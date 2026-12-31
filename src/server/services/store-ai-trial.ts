@@ -82,7 +82,7 @@ import { storeAiCustomerHabits, storeAiHabitBookingGuard } from "./store-ai-cust
 import { listStoreAiDeclinedKeys, listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
-import { storeAiGapOf, knowledgeNoteRevisions } from "./store-ai-knowledge-gaps";
+import { storeAiGapOf, knowledgeNoteRevisions, knowledgeNoteUse } from "./store-ai-knowledge-gaps";
 
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
 const RECENT_LATEST_CHARS = 500;
@@ -407,6 +407,7 @@ export async function runStoreAiTrial(input: {
   const publicLookup = lookedUp === "found" && !answer.knowledgeIds?.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? "unused" : lookedUp;
   const reportedGap = answer.outcome === "ANSWER" && captured.gap &&
     storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name]) ? captured.gap : null;
+  const noteUse = channel !== "TRIAL" && answer.outcome === "ANSWER" ? knowledgeNoteUse(built.sources, answer.knowledgeIds ?? [], captured.calls) : {};
   const sum = (a: number | null, b: number | null | undefined) => (prepared ? (a === null || b === null || b === undefined ? null : a + b) : a);
   const inputTokens = sum(answer.inputTokens, prepared?.inputTokens), outputTokens = sum(answer.outputTokens, prepared?.outputTokens);
   // The image read reports no cache breakdown: its input is counted as written to the 30-minute cache (never lower).
@@ -434,6 +435,7 @@ export async function runStoreAiTrial(input: {
         // M5 K5: the knowledge gap the model reported on its delivered answer (a short topic, never message text).
         // The verified customer's name never reaches it (Codex #1706): such a topic is dropped.
         ...(publicLookup ? { publicLookup } : {}),
+        ...(Object.keys(noteUse).length ? { knowledgeNoteUse: noteUse } : {}),
         ...(reportedGap ? { gap: reportedGap, knowledgeNoteRevisions: knowledgeNoteRevisions(built.sources) } : {}) } : undefined,
     },
   });

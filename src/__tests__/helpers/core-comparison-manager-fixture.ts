@@ -106,11 +106,15 @@ export function registerComparisonManager(enabled:boolean, seed:()=>Promise<void
         const sources=(await buildStoreAiKnowledge(storeId,settings,db,"steamfoot")).sources.filter(s=>s.id.startsWith("note-"));
         const revisions=Object.fromEntries(sources.map(s=>[s.id,createHash("sha256").update(s.text).digest("hex")]));
         expect(sources.length).toBeGreaterThan(0);
-        await log("LINE",{requester:"parking-a",delivered:true,knowledgeNoteRevisions:revisions,sourceIds:sources.map(s=>s.id)},"ANSWER",at("13:00"));
+        await log("LINE",{requester:"parking-a",delivered:true,knowledgeNoteUse:revisions},"ANSWER",at("13:00"));
       }
-      await capture();
-      // New / old policy differences and single-customer threshold are reviewed as-is, not treated as a model answer.
-      // Inspect the actual report and underlying knowledge revision evidence during review.
+      const r=await capture();
+      // Same synthetic input for the immutable baseline, but candidate CI must verify the real SQL/report path.
+      if(id==="M06" && process.env.CORE_COMPARISON_MANAGER_REPORT?.endsWith("/core-comparison-candidate.jsonl")){
+        expect(r.ai?.knowledge?.gaps).toEqual(expect.arrayContaining([expect.objectContaining({kind:"updated",customers:1,adopted:1})]));
+        expect(answer.at(-1)).toContain("後續回覆引用");
+        expect(answer.at(-1)).toContain("尚未確認缺口已解決");
+      }
     } else if(id==="M07"){
       const ok=receipt([work("relay_customer_request",{requestRecorded:true,alreadyRecorded:false,updated:false})]);
       const duplicate=receipt([work("relay_customer_request",{requestRecorded:true,alreadyRecorded:true,updated:false})]);

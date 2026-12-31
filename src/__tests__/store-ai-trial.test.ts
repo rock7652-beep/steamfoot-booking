@@ -322,7 +322,7 @@ it("lets an injected public lookup answer the parking case without sending custo
         answer("我幫您找到可參考的公開停車資訊。", { sourceIds: ["tool-public-location"] })) }] }] }));
   const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近可停車嗎？",
     recent: [{ speaker: "user", text: "合成個資及前文不應進入搜尋" }], database: db, env, transport, publicLocationSearch: search });
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, "parking");
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, "parking", expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
   expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_public_location"] });
   expect(result.text).toContain("合成測試停車場");
   expect(result.text).toContain("https://parking.example.com/lot");
@@ -365,7 +365,7 @@ it("supplements an insufficient approved transport note with exactly one paid-pa
         answer("附近可參考公開停車資訊。", { sourceIds: ["tool-public-location"] })) }] }] }));
   const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近有收費停車場嗎？",
     recent: [], database: db, env, transport, publicLocationSearch: search });
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, "paid_parking");
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, "paid_parking", expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
   expect(result.outcome).toBe("ANSWER");
   expect(result.text).toContain("合成收費停車場");
   expect(result.text).toContain("https://parking.example.com/lot");
@@ -864,3 +864,13 @@ it.each(["請問要帶什麼？經期可以蒸？", "月經來可以預約嗎", 
     expect(aiRequestInstructions(body)).toContain("經期可約免告知核准");
   },
 );
+
+it("records only the approved note version cited in an official AI answer, without storing note text", async () => {
+  const note = "青鳥測試停車場，收費以現場為準。";
+  const {db,logs} = fakeDb({transportNote:note});
+  const transport = reply({action:"answer",answer:note,sourceIds:["note-transport"],gap:""});
+  const result = await runStoreAiTrial({storeId:"s1",actorUserId:"u1",message:"附近可以停車嗎？",channel:"LINE",recent:[],database:db,env,transport});
+  expect(result.outcome).toBe("ANSWER");
+  expect(logs[0].diagnostics).toMatchObject({knowledgeNoteUse:{"note-transport":expect.stringMatching(/^[a-f0-9]{64}$/)}});
+  expect(JSON.stringify(logs[0].diagnostics)).not.toContain(note);
+});

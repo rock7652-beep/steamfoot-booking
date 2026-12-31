@@ -1,6 +1,10 @@
 /** Existing single-reply delivery envelope, not a target length or a summary constraint. */
 export const AI_CUSTOMER_REPLY_CHARS = 1200;
 
+/* Shared turn budget: tools may use remaining time but must leave room for the reply. */
+export const AI_DIALOGUE_DEADLINE_MS = 20_000;
+export const AI_DIALOGUE_FOLLOWUP_RESERVE_MS = 2_500;
+
 /** Communication only. Knowledge, tenant identity and permissions stay caller-scoped. */
 export const AI_CUSTOMER_SERVICE_INSTRUCTIONS = `
 用自然繁中，依品牌、情緒與需求調整詳略，LINE分段與完整HTTPS網址。善用已知資料，僅問必要缺項；受質疑先查證更正。

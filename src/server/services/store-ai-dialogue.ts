@@ -589,18 +589,18 @@ export function storeDialogueDomain(
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
   // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
   tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
-    run: async (args) => {
+    run: async (args, context) => {
       const writes = !tool.referenceOnly && tool.kind !== "query";
       // A write that failed midway may still have committed: counted as done (outcome unknown).
-      const out = await tool.run(args).catch((error) => { if (writes) captured.wrote = true; throw error; });
+      const out = await tool.run(args, context).catch((error) => { if (writes) captured.wrote = true; throw error; });
       captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text });
       if (writes && wroteSomething(out.text)) captured.wrote = true;
       // Links and public fees are rendered exactly from the server-validated receipt, not rewritten by the model.
       if (tool.name === STORE_PUBLIC_LOOKUP_TOOL) {
         const location = readPublicLocationResult(out.text);
-        if (location.status === "found") return { ...out, text: JSON.stringify({ status: "found", summary: location.summary,
+        if (location.status === "found") return { ...out, text: JSON.stringify({ status: "found",
           ...(location.partial ? { partial: true } : {}),
-          sourceTitles: location.citations.map(c => c.title), sourcesAttachedBySystem: true }) };
+          sourcesAttachedBySystem: true }) };
       }
       return out; } }));
   const sources = settings.styleNote

@@ -446,6 +446,7 @@ it("keeps the full validated receipt server-side and does not ask the dialogue m
   const tool = domain.tools![0];
   const output = await tool.run({topic: "parking", source: "store_first"});
   expect(output.text).not.toContain("https://");
+  expect(output.text).not.toContain(result.summary);
   const evidence = {id: tool.sourceId, title: tool.name, url: "", text: output.text};
   const parsed = domain.parse(reply("附近可參考以下公開停車資訊。"), [store, evidence], {} as never, "附近可停車嗎");
   expect(parsed).toMatchObject({text: expect.stringContaining("https://parking.example.com/lot")});

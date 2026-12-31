@@ -361,16 +361,30 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
     // and topic with its latest time, so repeated turns never crowd out the window; the most recent first when bounded
     // (Codex #1706: an oldest-first limit could drop yesterday's occurrences, which the report needs).
     safe("ai-gaps", () => database.$queryRaw<GapRow[]>`
-      SELECT CASE WHEN NULLIF(diagnostics->>'requester', '') IS NOT NULL THEN channel || ':' || (diagnostics->>'requester') END AS requester,
-        diagnostics->'gap'->>'kind' AS kind, diagnostics->'gap'->>'topic' AS topic, MAX("createdAt") AS at,
-        (array_agg(diagnostics->'knowledgeNoteRevisions' ORDER BY "createdAt" DESC))[1] AS "noteRevisions"
-      FROM public."StoreAiTrialLog" WHERE "storeId" = ${storeId} AND channel IN ('LINE', 'MSGR') AND "createdAt" >= ${dayRange(addTaiwanDuration(yesterday, -6, "DAY")).start}
-        AND "createdAt" <= ${y.end} AND jsonb_typeof(diagnostics->'gap') = 'object'
-        AND diagnostics->'gap'->>'kind' IN ('knowledge', 'permission') AND COALESCE(diagnostics->'gap'->>'topic', '') <> ''
-        -- Only answers the customer actually received (Codex #1706): an undelivered or held draft is not a customer meeting the gap.
-        AND outcome = 'ANSWER' AND (diagnostics->>'delivered' = 'true' OR
-          (channel = 'LINE' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false'))
-      GROUP BY 1, 2, 3 ORDER BY MAX("createdAt") DESC LIMIT 500`),
+      WITH window_logs AS (
+        SELECT channel, diagnostics, "createdAt" FROM public."StoreAiTrialLog"
+        WHERE "storeId" = ${storeId} AND channel IN ('LINE', 'MSGR')
+          AND "createdAt" >= ${dayRange(addTaiwanDuration(yesterday, -6, "DAY")).start}
+          AND "createdAt" <= ${y.end} AND outcome = 'ANSWER'
+          AND (diagnostics->>'delivered' = 'true' OR
+            (channel = 'LINE' AND COALESCE(diagnostics->>'delivered', 'true') <> 'false'))
+      ), gaps AS (
+        SELECT CASE WHEN NULLIF(diagnostics->>'requester', '') IS NOT NULL THEN channel || ':' || (diagnostics->>'requester') END AS requester,
+          diagnostics->'gap'->>'kind' AS kind, diagnostics->'gap'->>'topic' AS topic, MAX("createdAt") AS at,
+          (array_agg(diagnostics->'knowledgeNoteRevisions' ORDER BY "createdAt" DESC))[1] AS "noteRevisions"
+        FROM window_logs WHERE jsonb_typeof(diagnostics->'gap') = 'object'
+          AND diagnostics->'gap'->>'kind' IN ('knowledge', 'permission') AND COALESCE(diagnostics->'gap'->>'topic', '') <> ''
+        GROUP BY 1, 2, 3 ORDER BY MAX("createdAt") DESC LIMIT 500
+      ), uses AS (
+        SELECT channel || ':' || (diagnostics->>'requester') AS requester, 'adopted' AS kind, n.key AS topic,
+          MAX("createdAt") AS at, jsonb_build_object(n.key, n.value) AS "noteRevisions"
+        FROM window_logs CROSS JOIN LATERAL jsonb_each(CASE WHEN jsonb_typeof(diagnostics->'knowledgeNoteUse') = 'object'
+          THEN diagnostics->'knowledgeNoteUse' ELSE '{}'::jsonb END) AS n
+        WHERE "createdAt" >= ${y.start} AND diagnostics->>'delivered' = 'true'
+          AND NULLIF(diagnostics->>'requester', '') IS NOT NULL AND n.key LIKE 'note-%'
+        GROUP BY 1, 2, 3, n.value ORDER BY MAX("createdAt") DESC LIMIT 500
+      )
+      SELECT * FROM gaps UNION ALL SELECT * FROM uses`),
   ]);
   const completed: Partial<Record<StoreAiWork, number>> = {};
   for (const row of completedRows ?? [])
@@ -385,7 +399,8 @@ export async function buildStoreManagerReport(storeId: string, now = new Date(),
   const names = (unresolved ?? []).map((u) => u.name).filter((n): n is string => !!n);
   // A gap is checked against the store's own data before it is reported (優先從既有後台尋找答案): built only when there is
   // a gap worth showing, from the same knowledge the AI reads.
-  const gaps = gapRows?.length && knowledgeGapItems(gapRows, y.start, []).length
+  const gaps = gapRows?.length && (knowledgeGapItems(gapRows, y.start, []).length ||
+    (gapRows.some(row => row.kind === "adopted") && gapRows.some(row => row.kind === "knowledge")))
     ? knowledgeGapItems(gapRows, y.start, await safe("ai-gap-knowledge", () => storeKnowledgeSources(storeId, reportModule, database)) ?? []) : [];
   const reasoning = num(ai?.reasoning), toolErrors = num(ai?.tool_errors);
   const publicFound = num(ai?.public_found), publicUnavailable = num(ai?.public_unavailable);
@@ -483,9 +498,9 @@ function knowledgeLines(k: NonNullable<NonNullable<StoreManagerReport["ai"]>["kn
     if (g.kind === "knowledge") lines.push(`・知識不足｜${topic}問到，AI 沒有資料`,
       `${NEXT_STEP}若有規則，在 AI 數位管家設定的「門市知識」補充；已有設定頁的資料請改原設定頁`);
     else if (g.kind === "updated") lines.push(`・知識已更新｜${topic}曾問到，「${oneLine(g.source ?? "門市資料")}」已有新版`,
-      `${NEXT_STEP}AI 已可讀取新版資料；觀察後續回覆，尚未確認缺口已解決`);
+      `${NEXT_STEP}${g.adopted ? `新版資料已被 ${g.adopted} 位通路聯絡人的後續回覆引用` : "AI 已可讀取新版資料；觀察後續回覆"}，尚未確認缺口已解決`);
     else if (g.kind === "found") lines.push(`・後台已有｜${topic}問到，「${oneLine(g.source ?? "門市資料")}」已有相關資料，AI 未答完整`,
-      `${NEXT_STEP}不需補填；已列入 AI 改善，內容不清楚時可在原設定頁補充說明`);
+      `${NEXT_STEP}${g.adopted ? `新版資料已被 ${g.adopted} 位通路聯絡人的後續回覆引用，尚未確認缺口已解決；` : ""}不需補填；已列入 AI 改善，內容不清楚時可在原設定頁補充說明`);
     else lines.push(`・權限限制｜${topic}想請 AI 協助，AI 工作權限未開放`, `${NEXT_STEP}需要時在 AI 數位管家設定的「工作權限」開啟`);
   }
   if (k.publicLookup) {
