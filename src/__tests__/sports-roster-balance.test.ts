@@ -107,6 +107,9 @@ it('reuses only legacy coach qualifications within one calendar and checks each 
  const original={kind:'plan',durationMinutes:60,trialPrice:null,trialDuration:null,providerIds:['old-coach']};
  const universal={...card('legacy',20,2),sportsMode:'OPEN',sportsSubjectId:null,sportsCost:null,templateIds:[],expiresAt:new Date('2200-01-01'),chargeSettingsSnapshot:original,plan:{storeId:'store',templateIds:['old'],chargeSettings:{...original,providerIds:[],providerScope:'QUALIFIED'}}};
  const a={id:'a',templateId:'current',coachId:'coach',startsAt:new Date('2099-10-28'),pointCost:7,template:{musicSubjectId:'dance'}},b={...a,id:'b'},c={...a,id:'c',templateId:'other'};
+ // Calendar teaching aliases include their subject. All three classes are eligible by plan scope,
+ // so the third class must be denied specifically by the coach qualification check.
+ m.templates.mockResolvedValue(['current','old','other'].map(id=>({id,musicSubjectId:'dance'})));
  m.sessionBatch.mockResolvedValue([a,b,c]);m.cards.mockResolvedValue([universal]);m.staff.mockResolvedValue([{courseQualifiedTemplateIds:['current']}]);
  const {courseCalendarRead}=await import('@/server/services/course-calendar-read-scope');
  const run=()=>withCourseCalendarRead('store',['a','b','c'],async()=>{
