@@ -1,11 +1,16 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useStoreViewTransition } from "@/components/operations/store-view-transition";
 import { DashboardLink as Link } from "@/components/dashboard-link";
 import type { StoreTodoItem, StoreTodoType } from "@/server/queries/store-todos";
 import { dismissTodo } from "@/server/actions/todo-dismiss";
 
 const DEFAULT_VISIBLE = 5;
+// Reconcile once after a sequence of dismissals, rather than rebuilding the
+// dashboard for every saved row. The actual persistence is not delayed.
+const RECONCILE_IDLE_MS = 6_000;
 
 const TYPE_BADGE: Record<StoreTodoType, string> = {
   VIP_INTEREST: "bg-emerald-100 text-emerald-800",
@@ -33,6 +38,8 @@ export function StoreTodoList({
   readOnly?: boolean;
   emptyState?: ReactNode;
 }) {
+  const router = useRouter();
+  const { pending: switchingStore } = useStoreViewTransition();
   const [expanded, setExpanded] = useState(false);
   const [dismissals, setDismissals] = useState<Record<string, {
     status: "pending" | "saved" | "failed";
@@ -40,6 +47,8 @@ export function StoreTodoList({
   }>>({});
   const submittedKeys = useRef(new Set<string>());
   const mounted = useRef(false);
+  const reconciledCount = useRef(0);
+  const reconcileTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => { mounted.current = false; };
@@ -59,10 +68,33 @@ export function StoreTodoList({
   );
   const hiddenCount = remaining.length - visible.length;
   const pendingCount = Object.values(dismissals).filter((entry) => entry.status === "pending").length;
+  const savedCount = Object.values(dismissals).filter((entry) => entry.status === "saved").length;
+
+  // Re-read the authoritative dashboard only when the operator stops closing
+  // rows. This keeps later/previously deduplicated todos eligible to appear,
+  // without invalidating server-side caches or queuing one RSC render per save.
+  // Switching scope or leaving the page cancels the old scope's refresh.
+  useEffect(() => {
+    if (readOnly || switchingStore || pendingCount > 0 || savedCount <= reconciledCount.current) return;
+    reconcileTimer.current = setTimeout(() => {
+      reconcileTimer.current = null;
+      reconciledCount.current = savedCount;
+      router.refresh();
+    }, RECONCILE_IDLE_MS);
+    return () => {
+      if (reconcileTimer.current !== null) clearTimeout(reconcileTimer.current);
+      reconcileTimer.current = null;
+    };
+  }, [pendingCount, readOnly, router, savedCount, switchingStore]);
 
   async function dismiss(item: StoreTodoItem) {
     // Ref closes the gap before React commits the first click's state update.
     if (readOnly || submittedKeys.current.has(item.id)) return;
+    // Cancel synchronously even before React applies the pending state.
+    if (reconcileTimer.current !== null) {
+      clearTimeout(reconcileTimer.current);
+      reconcileTimer.current = null;
+    }
     submittedKeys.current.add(item.id);
     setDismissals((current) => ({ ...current, [item.id]: { status: "pending" } }));
     try {

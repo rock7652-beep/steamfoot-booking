@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   ruleFindFirst: vi.fn(),
   templateFindUnique: vi.fn(),
   templateUpdate: vi.fn(),
+  templateUpsert: vi.fn(),
   resolveWriteStoreId: vi.fn(),
   requireStoreFeature: vi.fn(),
 }));
@@ -20,6 +21,7 @@ vi.mock("@/lib/db", () => ({
     messageTemplate: {
       findUnique: (...args: unknown[]) => mocks.templateFindUnique(...args),
       update: (...args: unknown[]) => mocks.templateUpdate(...args),
+      upsert: (...args: unknown[]) => mocks.templateUpsert(...args),
     },
   },
 }));
@@ -43,12 +45,26 @@ vi.mock("@/lib/line", () => ({
 }));
 vi.mock("@/lib/line-config", () => ({ isLineSmokeTestEnabled: vi.fn(() => false) }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+import { revalidatePath } from "next/cache";
 
 describe("reminder concrete-store mutations", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.resolveWriteStoreId.mockResolvedValue("branch-a");
     mocks.requireStoreFeature.mockResolvedValue(undefined);
+  });
+
+  it("persists single booking and expiry preferences in the selected store without re-rendering the route", async () => {
+    const { setBookingReminderTypeEnabled, setPlanExpiryReminderEnabled } = await import("@/server/actions/reminder");
+    expect(await setBookingReminderTypeEnabled("PACKAGE", false)).toMatchObject({success:true});
+    expect(await setBookingReminderTypeEnabled("TRIAL", true)).toMatchObject({success:true});
+    expect(await setPlanExpiryReminderEnabled(false)).toMatchObject({success:true});
+    expect(mocks.templateUpsert).toHaveBeenCalledTimes(3);
+    for (const [arg] of mocks.templateUpsert.mock.calls) expect(arg.create.storeId).toBe("branch-a");
+    expect(revalidatePath).not.toHaveBeenCalled();
+    mocks.resolveWriteStoreId.mockRejectedValueOnce(new Error("denied"));
+    expect((await setPlanExpiryReminderEnabled(true)).success).toBe(false);
+    expect(mocks.templateUpsert).toHaveBeenCalledTimes(3);
   });
 
   it("rejects a reminder rule id owned by another store", async () => {

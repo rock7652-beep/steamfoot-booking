@@ -1,7 +1,6 @@
 "use server";
 
 import { z } from "zod";
-import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
 import { requirePermission } from "@/lib/permissions";
 import { resolveWriteStoreId } from "@/lib/store";
@@ -26,7 +25,7 @@ export async function setSessionBalanceNotificationToggle(input: unknown) {
         update: { [key]: enabled, isEnabled: next.lastSessionEnabled || next.planUsedUpEnabled },
       });
     });
-    revalidatePath("/dashboard/reminders");
+    // The keyed card updates its confirmed preference; no unrelated route reload.
     return { success: true as const };
   } catch (error) { return handleActionError(error); }
 }

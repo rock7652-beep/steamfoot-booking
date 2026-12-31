@@ -7,6 +7,7 @@ import { validateStoreAccess } from "@/lib/store";
 import { AppError, handleActionError } from "@/lib/errors";
 import type { ActionResult } from "@/types";
 import { prisma } from "@/lib/db";
+import { OperationTiming } from "@/lib/operation-timing";
 import { persistFollowupAudit } from "@/server/services/operation-audit-outbox";
 
 const COOKIE_NAME = "active-store-id";
@@ -19,6 +20,7 @@ const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 export async function switchActiveStore(
   storeId: string,
 ): Promise<ActionResult<void>> {
+  const timing = new OperationTiming("store.switch.hq");
   try {
     const user = await requireHqStoreSwitchActor();
     if (user.role !== "ADMIN") {
@@ -71,6 +73,8 @@ export async function switchActiveStore(
     return { success: true, data: undefined };
   } catch (e) {
     return handleActionError(e);
+  } finally {
+    timing.finish();
   }
 }
 
