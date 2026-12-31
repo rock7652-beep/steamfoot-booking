@@ -2,11 +2,19 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
+import { useRetainedState } from "@/components/operations/operation-scope";
+
+const validDirty = (value: unknown): value is boolean => typeof value === "boolean";
+/** One scoped flag, never a stored preference. RSC prefetch can outlive a local commit. */
+export function useReminderSnapshotDirty() {
+  return useRetainedState("reminder-snapshot-dirty", false, validDirty);
+}
 
 type Operation = "toggle" | "form";
 
 /** Independent preferences can save together; only duplicate writes to one key are blocked. */
 export function useKeyedReminderMutation() {
+  const [, markDirty] = useReminderSnapshotDirty();
   const locks = useRef(new Set<string>());
   const [pendingKeys, setPendingKeys] = useState<string[]>([]);
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -17,6 +25,7 @@ export function useKeyedReminderMutation() {
   function run(key: string, action: () => Promise<unknown>, onSuccess: () => void, optimistic?: () => () => void) {
     if (locks.current.has(key)) return;
     locks.current.add(key);
+    markDirty(true);
     setPendingKeys([...locks.current]);
     setErrors(current => ({ ...current, [key]: "" }));
     start(async () => {
@@ -44,6 +53,7 @@ export function useKeyedReminderMutation() {
 
 /** Local to each card: serialize writes without conflating their feedback. */
 export function useReminderSettingMutation() {
+  const [, markDirty] = useReminderSnapshotDirty();
   const [operation, setOperation] = useState<Operation | null>(null);
   const [errors, setErrors] = useState({ toggle: "", form: "" });
   const busy = useRef(false);
@@ -58,6 +68,7 @@ export function useReminderSettingMutation() {
     // React has not necessarily rendered the disabled control on a second click.
     if (busy.current) return;
     busy.current = true;
+    markDirty(true);
     setOperation(kind);
     setErrors(current => ({ ...current, [kind]: "" }));
     const rollback = optimistic?.();

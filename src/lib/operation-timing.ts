@@ -1,3 +1,5 @@
+import { reportSlowOperation } from "@/server/services/performance-incident";
+
 /** Fixed labels only: never include customer IDs, notes, tokens or raw errors. */
 export class OperationTiming {
   private readonly started = performance.now();
@@ -18,9 +20,11 @@ export class OperationTiming {
   }
 
   finish() {
+    const totalMs = Math.round(performance.now() - this.started);
+    reportSlowOperation(this.operation, totalMs);
     console.info('[OPERATION_PERF]', JSON.stringify({
       operation: this.operation,
-      totalMs: Math.round(performance.now() - this.started),
+      totalMs,
       spans: this.spans,
     }));
   }

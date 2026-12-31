@@ -20,7 +20,7 @@ it("keeps a changed checkbox local until save and cancels without changing the s
 });
 it("sends the saved comparison value and closes only after confirmed persistence",async()=>{
  m.save.mockResolvedValue({success:true,data:{enabled:false}});await render();await toggle();await submit();
- expect(m.save).toHaveBeenCalledExactlyOnceWith({storeId:"test",key:"selfLeaveEnabled",enabled:false,previous:true});expect(m.close).toHaveBeenCalledOnce();expect(m.refresh).not.toHaveBeenCalled();expect(host.textContent).toContain('關閉');
+ expect(m.save).toHaveBeenCalledExactlyOnceWith({storeId:"test",key:"selfLeaveEnabled",enabled:false,previous:true});expect(m.close).toHaveBeenCalledOnce();expect(m.refresh).toHaveBeenCalledOnce();expect(host.textContent).toContain('關閉');
 });
 it("retains the draft on conflict and shows no editor without edit permission",async()=>{
  m.save.mockResolvedValue({success:false,error:"設定已更新"});await render();await toggle();await submit();
@@ -28,7 +28,7 @@ it("retains the draft on conflict and shows no editor without edit permission",a
  await render(false);expect(host.querySelector('input')).toBeNull();expect(host.textContent).toContain('開啟');
 });
 
-it("immediate shared switch uses the authoritative result, without refreshing the route",async()=>{
+it("immediate shared switch uses the authoritative result and performs only its necessary refresh",async()=>{
  const event=vi.fn();window.addEventListener("test-operation-setting",event);
  try{
   m.save.mockResolvedValue({success:true,data:{enabled:false}});
@@ -36,7 +36,7 @@ it("immediate shared switch uses the authoritative result, without refreshing th
   await toggle();
   expect(m.save).toHaveBeenCalledExactlyOnceWith({storeId:"test",enabled:false,previous:true});
   expect(host.querySelector<HTMLInputElement>("input")?.checked).toBe(false);
-  expect(event).toHaveBeenCalledOnce();expect(m.refresh).not.toHaveBeenCalled();
+  expect(event).toHaveBeenCalledOnce();expect(m.refresh).toHaveBeenCalledOnce();
  }finally{window.removeEventListener("test-operation-setting",event);}
 });
 it("does not emit the old store's setting event after a late result",async()=>{

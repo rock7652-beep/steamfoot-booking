@@ -38,11 +38,11 @@ it('resolves the VIP customer from the store notice before navigation',async()=>
  await click('數位店長｜門市提醒，1 筆未讀');await click('續購需求待聯繫');await click('查看顧客需求');
  expect(m.vip).toHaveBeenCalledWith({storeId:'s',id:'digital:vip'});expect(m.push).toHaveBeenCalledWith('/s/s/admin/dashboard/customers/customer');
 });
-it('starts on, saves immediately and emits only the steamfoot notification event without rebuilding the route',async()=>{
+it('starts on, saves immediately and refreshes only the steamfoot notification channel',async()=>{
  m.save.mockResolvedValue({success:true,data:{enabled:false}});const event=vi.fn();window.addEventListener('steamfoot-notices-setting',event);
  await act(async()=>root.render(createElement(SteamfootNoticeSetting,{storeId:'s',initialEnabled:true,canEdit:true})));
  const toggle=host.querySelector<HTMLInputElement>('[role=switch]')!;expect(toggle.checked).toBe(true);await act(async()=>toggle.click());
- expect(m.save).toHaveBeenCalledWith({storeId:'s',enabled:false,previous:true});expect(toggle.checked).toBe(false);expect(event).toHaveBeenCalledTimes(1);expect(m.refresh).not.toHaveBeenCalled();window.removeEventListener('steamfoot-notices-setting',event);
+ expect(m.save).toHaveBeenCalledWith({storeId:'s',enabled:false,previous:true});expect(toggle.checked).toBe(false);expect(event).toHaveBeenCalledTimes(1);expect(m.refresh).toHaveBeenCalledTimes(1);window.removeEventListener('steamfoot-notices-setting',event);
 });
 it('restores the previous setting on failure and disables writes for read-only users',async()=>{
  m.save.mockResolvedValue({success:false,error:'設定已更新'});await act(async()=>root.render(createElement(SteamfootNoticeSetting,{storeId:'s',initialEnabled:true,canEdit:true})));

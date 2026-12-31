@@ -1,5 +1,6 @@
 "use client";
 import {useEffect,useRef,useState,useTransition} from "react";
+import {useRouter} from "next/navigation";
 import {saveCourseOperationSwitch} from "@/server/actions/course-store-notices";
 import {SettingsListRow} from "@/components/settings";
 import {useSettingsPanelGuard} from "./settings-panel-context";
@@ -13,7 +14,7 @@ export function CourseOperationSwitch(props:Props) {
 }
 function CourseOperationEditor({storeId,setting,title,initialEnabled,canEdit,compact,expanded,onEdit,onClose,save:writer=saveCourseOperationSwitch}:Props){
  const [saved,setSaved]=useState(initialEnabled),[draft,setDraft]=useState(initialEnabled),[error,setError]=useState("");
- const [pending,start]=useTransition(),busy=useRef(false),mounted=useRef(false);
+ const [pending,start]=useTransition(),busy=useRef(false),mounted=useRef(false),router=useRouter();
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
  useSettingsPanelGuard(draft!==saved,pending);
  function cancel(){if(busy.current)return;setDraft(saved);setError("");onClose?.();}
@@ -24,7 +25,7 @@ function CourseOperationEditor({storeId,setting,title,initialEnabled,canEdit,com
    const result=await writer({storeId,key:setting,enabled:draft,previous:saved});
    if(!mounted.current)return;
    if(!result.success){setError(result.error);return;}
-   setSaved(result.data.enabled);setDraft(result.data.enabled);onClose?.();
+   setSaved(result.data.enabled);setDraft(result.data.enabled);onClose?.();router.refresh();
   }catch{if(mounted.current)setError("儲存未確認，請重新整理核對");}finally{busy.current=false;}});
  }
  return <SettingsListRow compact={compact} title={title} summary={saved?"開啟":"關閉"} expanded={!!expanded&&canEdit} onEdit={canEdit?onEdit:undefined}>

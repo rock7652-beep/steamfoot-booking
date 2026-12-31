@@ -13,7 +13,7 @@
 | 範圍 | 判定／處理 |
 | --- | --- |
 | 蒸足首頁私人待辦 | 已證實放大；逐筆正常寫入，合併背景對帳 |
-| 運動、音樂、美業共用營運開關 | server 已回傳 scoped enabled；UI 額外 router.refresh 屬不必要。保留成功回覆／錯誤、原事件、舊 scope guard；自助取消／改期／請假不改實際政策 |
+| 運動、音樂、美業共用營運開關 | 後端只回傳 scoped enabled，尚無獨立重開讀取；隔離實測證明 RSC 舊快照可能復現。故保留既有單次 router.refresh（沒有 server revalidation 的重複），新增舊 scope guard，保留成功回覆／錯誤、原事件及自助取消／改期／請假政策 |
 | 蒸足預約提醒類別、方案到期、剩餘堂數／用完 | 設定卡自身同步成功值，查詢直接讀資料庫；移除單一開關 revalidatePath。保留 DB 鎖、功能權限、實際發送規則與既有模板編輯流程 |
 | 音樂、運動上課與到期提醒 | 同一提醒卡局部同步成功值；移除單一開關 revalidation，保留既有模板內容編輯之刷新及 DB 鎖 |
 | 三模組／蒸足小鈴鐺最新消息、歷史、標記已讀 | 共用 bell 有 scoped reader／60s poll，已讀 action 無全頁 revalidate 或 router.refresh；不重做 |
@@ -29,3 +29,9 @@
 
 ## 隔離預覽建置補充
 首次隔離建置的 migration gate 通過、Next.js 編譯成功，但 `_middleware` 封裝為 276.52 MB，超出 Vercel 250 MB 限額。沿用既有 `teaching-preview-packaging` 的 PostgreSQL-only 檔案精簡流程，僅將本次精確分支納入既有隔離驗證；保留專案、repo、資料庫、build root、production 與外發拒絕條件，不變更平台限制、環境變數、正式封裝或任何 runtime 功能。
+
+## 12/31 隔離複驗發現：面板重開的舊 RSC 快照
+補齊正式已存在的 `20261210090000_care_automation` 隔離 migration（checksum 與正式一致；新增兩張 RLS 表、三欄；原顧客、預約、交易筆數不變；不發送通知）。真實隔離頁面可正常開啟提醒管理，五項開關儲存回應成功，DB 三筆 message template 為 disabled、剩餘堂及用完為 false；但關閉重開立即將 prefetch 的舊值呈現。這不是 DB 儲存失敗。沿用 OperationScope 既有 scoped retained state，寫入後標記本範圍提醒快照，僅下次重開透過既有 reminder-panel reader 核對權威值。未異動時沿用初始預讀；異動時不在每次寫入重讀、不顯示過期快照，舊帳號及門市隔離、保留 retry 錯誤狀態。
+
+## 維運中心效能異常
+沿用既有 operation/settings/page 計時與 OpsIncidentSignal 事件日誌；正式環境固定作業名稱、伺服器耗時達 10 秒才在回應後記錄，同作業全站每 15 分鐘去重，未達門檻無新增 DB 查寫，不新增排程、資料表或通知，不重送操作。HQ、母店切換 action 只記錄耗時（不改流程），layout 計時可分離；既有事件覆蓋查核與人工結案。不等於瀏覽器端完整切換時間或即時 p95，也不能直接判定異常成因；完整請求數與端到端耗時仍依隔離瀏覽器測試及既有 Vercel 日誌核對。
