@@ -2,7 +2,9 @@ import "server-only";
 import { after } from "next/server";
 
 // This is an incident threshold, not a page SLA or a user-facing timeout.
-const SLOW_MS = 10_000;
+const INTERACTIVE_SLOW_MS = 3_000;
+const BACKGROUND_SLOW_MS = 10_000;
+const background = new Set(["reminders.line-health", "steamfoot.complete.notifications"]);
 const WINDOW_MS = 15 * 60_000;
 const allowed = new Set([
   "settings.layout", "settings.hub", "settings.save", "store.switch.hq", "store.switch.owner",
@@ -14,7 +16,7 @@ const allowed = new Set([
   "liff.entry.public_context", "course-member-page", "customer-primary-read",
   "steamfoot.month.compute", "steamfoot.page.shell", "steamfoot.page.data",
   "steam-reminders.read", "course-reminders.read", "roster-customer-read",
-  "customer-drawer-primary", "customer-drawer-summary", "/dashboard/reports",
+  "customer-drawer-primary", "customer-drawer-summary", "course.enroll.series", "/dashboard/reports",
   "/dashboard/reconciliation", "/dashboard/duty", "/dashboard/bookings", "/dashboard/customers/[id]",
 ]);
 const seen = new Map<string, number>();
@@ -23,9 +25,9 @@ const seen = new Map<string, number>();
  * Fixed labels only. A slow success is not a business failure and is never retried.
  */
 export function reportSlowOperation(operation: string, durationMs: number) {
-  if (process.env.VERCEL_ENV !== "production" || !Number.isFinite(durationMs) || durationMs < SLOW_MS) return;
+  if (process.env.VERCEL_ENV !== "production" || !Number.isFinite(durationMs)) return;
   const label = operation.startsWith("/dashboard/customers/") ? "/dashboard/customers/[id]" : operation;
-  if (!allowed.has(label)) return;
+  if (!allowed.has(label) || durationMs < (background.has(label)?BACKGROUND_SLOW_MS:INTERACTIVE_SLOW_MS)) return;
   const bucket = Math.floor(Date.now() / WINDOW_MS);
   if (seen.get(label) === bucket) return;
   seen.set(label, bucket);

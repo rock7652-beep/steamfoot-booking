@@ -252,7 +252,7 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
           STORE_AI_WORK_PG_TESTS: '1'
           STORE_AI_REALMODEL_TESTS: '1'
-          STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.core_focus && '12' || inputs.max_calls }}
+          STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.max_calls }}
           STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
           STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
           ADMISSION_ONLY: ${{ inputs.admission_only }}
@@ -271,7 +271,7 @@ jobs:
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
           if [[ "$FOCUS_PARKING" == true ]]; then
-            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_CORE_EVAL=1
+            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_CORE_EVAL=1 STORE_AI_REALMODEL_MAX_CALLS=12
             npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: core comparison (S10|S13)$'
             node scripts/qa/brand-ai-quality/focused-parking.mjs verify
           elif [[ "$PAIR_COMPARISON" == true ]]; then

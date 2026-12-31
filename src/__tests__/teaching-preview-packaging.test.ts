@@ -3,7 +3,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {assertTeachingPreviewPackaging,teachingReviewImagePaths,TEACHING_PREVIEW_BRANCH} from '../../scripts/teaching-preview-packaging.mjs';
-import {CUSTOMER_PRIMARY_PREVIEW_BRANCH,STEAM_CUSTOMER_BOOKING_CUTOFF_PREVIEW_BRANCH} from '../../scripts/sports-shared-card-preview-scope.mjs';
+import {COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH,CUSTOMER_PRIMARY_PREVIEW_BRANCH,STEAM_CUSTOMER_BOOKING_CUTOFF_PREVIEW_BRANCH} from '../../scripts/sports-shared-card-preview-scope.mjs';
 const direct='postgresql://postgres@db.ttworfzgwejdeolegkxl.supabase.co/postgres';
 const valid={VERCEL:'1',VERCEL_ENV:'preview',VERCEL_PROJECT_ID:'prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR',VERCEL_GIT_COMMIT_REF:TEACHING_PREVIEW_BRANCH,VERCEL_GIT_REPO_OWNER:'rock7652-beep',VERCEL_GIT_REPO_SLUG:'steamfoot-booking',DATABASE_URL:direct,DIRECT_URL:direct};
 it.each(['fix/financial-history-recalculation-20261203',STEAM_CUSTOMER_BOOKING_CUTOFF_PREVIEW_BRANCH,'fix/shared-single-service-void-restore-20261118','fix/shared-trial-void-restore-20261118','fix/course-date-picker-sync-20261117','feat/customer-messages-20261117','feat/customer-message-entry-20261117'])('allows %s packaging only inside its isolated build sandbox',branch=>{
@@ -28,4 +28,13 @@ it('selects only review images, retaining runtime images, JSON evidence and scri
   for(const file of ['artifacts/review/screen.png','artifacts/review/layout.json','public/logo.png','scripts/check.mjs'])writeFileSync(join(root,file),'fixture');
   expect(teachingReviewImagePaths(root)).toEqual(['artifacts/review/screen.png']);
  }finally{rmSync(root,{recursive:true,force:true});}
+});
+
+it("admits only the exact #1809 isolated no-delivery Preview without widening the production gate",()=>{
+ const env={...valid,VERCEL_GIT_COMMIT_REF:COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH,BRAND_AI_ENABLED:"0",BEAUTY_NOTIFICATIONS_ENABLED:"0",BEAUTY_DATABASE_MODE:"legacy"};
+ expect(()=>assertTeachingPreviewPackaging(env,"/vercel/build")).not.toThrow();
+ for(const overrides of [{VERCEL_ENV:"production"},{VERCEL:"0"},{VERCEL_GIT_COMMIT_REF:COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH+"-copy"},{VERCEL_PROJECT_ID:"other"},{VERCEL_GIT_REPO_SLUG:"other"},{WORKERS_CI_BRANCH:COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH},{DATABASE_URL:direct.replace("ttworfzgwejdeolegkxl","invalid-production")},{PRODUCTION_MIGRATION_TARGET:"main"},{OPENAI_API_KEY:"must-not-exist"},{BRAND_AI_ENABLED:"1"},{BEAUTY_NOTIFICATIONS_ENABLED:"1"},{LINE_DELIVERY_RESUME_AT:"now"},{BEAUTY_DATABASE_URL:direct},{BEAUTY_DATABASE_MODE:"separate"}]){
+  expect(()=>assertTeachingPreviewPackaging({...env,...overrides},"/vercel/build")).toThrow();
+ }
+ expect(()=>assertTeachingPreviewPackaging(env,"/workspace/steamfoot-booking")).toThrow();
 });

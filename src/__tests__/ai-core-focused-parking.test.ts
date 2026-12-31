@@ -6,6 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const SHA = "a".repeat(40);
 const env = {
+  NODE_ENV: "test" as const,
   GITHUB_REPOSITORY: "rock7652-beep/steamfoot-booking",
   GITHUB_REF: "refs/heads/fix/ai-core-subtraction-20261230",
   GITHUB_SHA: SHA,
@@ -70,7 +71,8 @@ describe("focused #1805 parking acceptance (no model calls)", () => {
     expect(store).toContain("if: inputs.core_focus");
     expect(store).toContain("test \"$(git rev-parse HEAD)\" = \"$GITHUB_SHA\"");
     expect(store).toContain("focused-parking.mjs preflight");
-    expect(store).toContain("STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.core_focus && '12' || inputs.max_calls }}");
+    expect(store).toContain("STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.max_calls }}");
+    expect(store).toContain("export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_CORE_EVAL=1 STORE_AI_REALMODEL_MAX_CALLS=12");
     expect(store).toContain("src/__tests__/store-ai-line.pg.test.ts -t 'real model: core comparison (S10|S13)$'");
     expect(store).toContain("focused-parking.mjs verify");
     expect(store).toContain("if: always() && !inputs.core_comparison");

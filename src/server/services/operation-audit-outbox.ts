@@ -35,14 +35,32 @@ export async function enqueueOperationAudit(
   tx: Pick<Prisma.TransactionClient, "$executeRaw">,
   eventKey?: string,
 ) {
-  const id = eventKey ? createHash("sha256").update(JSON.stringify([
-    input.storeId, input.module, input.targetType, input.targetId, input.action, eventKey,
-  ])).digest("hex") : randomUUID();
-  const payload = JSON.stringify(evidence(input));
+  const {id,payload}=auditIntent(input,eventKey);
   await tx.$executeRaw`INSERT INTO public."OperationAuditOutbox" (id, payload, "createdAt", "nextAttemptAt", attempts)
-    VALUES (${id}, ${payload}::jsonb, NOW(), NOW(), 0) ON CONFLICT (id) DO NOTHING`;
+    VALUES (${id}, ${JSON.stringify(payload)}::jsonb, NOW(), NOW(), 0) ON CONFLICT (id) DO NOTHING`;
   markAuditDeliveryPending();
   return { id };
+}
+
+function auditIntent(input:OperationAuditInput,eventKey?:string){
+  const id=eventKey?createHash("sha256").update(JSON.stringify([
+    input.storeId,input.module,input.targetType,input.targetId,input.action,eventKey,
+  ])).digest("hex"):randomUUID();
+  return {id,payload:evidence(input)};
+}
+
+/** The same durable event per target, only one insert round trip in the caller's locked transaction.
+ * No delivery, no change to event IDs or payloads, and failure still aborts all related bookings. */
+export async function enqueueOperationAudits(
+  inputs:readonly {input:OperationAuditInput;eventKey:string}[],
+  tx:Pick<Prisma.TransactionClient,"$executeRaw">,
+){
+  if(!inputs.length)return;
+  const rows=inputs.map(({input,eventKey})=>auditIntent(input,eventKey));
+  await tx.$executeRaw`INSERT INTO public."OperationAuditOutbox" (id,payload,"createdAt","nextAttemptAt",attempts)
+    SELECT id,payload,NOW(),NOW(),0 FROM jsonb_to_recordset(${JSON.stringify(rows)}::jsonb) AS event(id text,payload jsonb)
+    ON CONFLICT (id) DO NOTHING`;
+  markAuditDeliveryPending();
 }
 
 /** Persist-before-delivery fallback for non-transactional events. Callers with

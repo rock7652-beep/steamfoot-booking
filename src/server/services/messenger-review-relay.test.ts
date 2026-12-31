@@ -84,3 +84,23 @@ it("limits pairing to the challenge and sends no recipient, message or raw code"
     page: id, fingerprint: owner, timestamp: paired.timestamp, challenge,
   });
 });
+
+it("selects only the dedicated test Page and the paired conversation", async () => {
+  const page = "1618814324642473";
+  const paired = { ...event(), recipient: { id: page } };
+  const other = { ...paired, sender: { id: "9000000000003" } };
+  const messaging = [other, paired];
+  const fingerprint = mac("review-owner:" + page + "/" + sender);
+  vi.stubEnv("MESSENGER_REVIEW_WINDOW", Date.now() + 600000 + ":" + fingerprint);
+  for (const value of ["", "536890669508668", page + "0"]) {
+    vi.stubEnv("MESSENGER_REVIEW_TEST_PAGE", value);
+    expect(await storeEventsAfterReview({ id: page, messaging }, key)).toBe(messaging);
+  }
+  vi.stubEnv("MESSENGER_REVIEW_TEST_PAGE", page);
+  const original = [event()];
+  expect(await storeEventsAfterReview({ id, messaging: original }, key)).toBe(original);
+  expect(call).not.toHaveBeenCalled();
+  expect(await storeEventsAfterReview({ id: page, messaging }, key)).toEqual([other]);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(call.mock.calls[0][1].body)).page).toBe(page);
+});

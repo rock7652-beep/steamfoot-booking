@@ -64,3 +64,12 @@ it('keeps a separate makeup entitlement tied to the original purchased period',a
  await insert('coupon-booking',1,2,'second');
  expect((await db.query(`SELECT "cardId",period,ordinal FROM "CourseMusicLessonAssignment" WHERE "bookingId"='coupon-booking'`)).rows).toEqual([{cardId:'card',period:1,ordinal:2}]);
 });
+
+it.each([24,48])('preserves all %i purchased music slots across eight-lesson periods',lessons=>{
+ const sizes=Array.from({length:lessons/8},()=>8);
+ const slots=musicLessonSlots(sizes);
+ expect(slots).toHaveLength(lessons);
+ expect(new Set(slots.map(slot=>slot.period+':'+slot.ordinal)).size).toBe(lessons);
+ expect(nextMusicLessonSlot(sizes,0,slots.slice(0,-1))).toEqual({period:sizes.length,ordinal:8,bonus:false});
+ expect(nextMusicLessonSlot(sizes,0,slots)).toBeNull();
+});
