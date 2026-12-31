@@ -49,3 +49,10 @@ it('preserves absence labels in batch-provided visits, including two events on t
  expect(await beautyPlanProgress(tx,'store',{...card,remaining:3},['a','b'],{visits:[{...base,id:'one',status:'COMPLETED'},{...base,id:'two',status:'NO_SHOW'}],adjustments:[],closes:[]})).toMatchObject({available:true,completed:[{id:'one'},{id:'two',usageKind:'NO_SHOW'}]});
  expect(m.visits).not.toHaveBeenCalled();
 });
+
+it.each([24,48])('returns all %i purchased beauty slots and reconciles actual debit without truncation',async sessions=>{
+ const longCard={...card,sessions,remaining:sessions};
+ expect(await beautyPlanProgress(tx,'store',longCard)).toEqual({available:true,total:sessions,completed:[],voided:[]});
+ m.visits.mockResolvedValue([{id:'used',status:'COMPLETED',startsAt:new Date('2026-11-02T03:00Z'),customerId:'a',personName:'顧客',serviceName:'護理'}]);
+ expect(await beautyPlanProgress(tx,'store',{...longCard,remaining:sessions-1})).toMatchObject({available:true,total:sessions,completed:[{id:'used'}],voided:[]});
+});

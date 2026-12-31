@@ -71,6 +71,7 @@
   "git": {
     "deploymentEnabled": {
       "fix/messenger-review-page-20261231": false,
+      "claude/clever-hamilton-j4l9v7": false,
       "fix/messenger-review-relay-20261231": false,
       "fix/full-site-local-refresh-20261230": false,
       "fix/notification-line-account-scope-20261229": false,

@@ -30,6 +30,34 @@ export async function bindMusicLesson(tx: Tx, storeId: string, booking: { id: st
   if (!slot) throw new AppError("VALIDATION", "各期堂次已安排完畢，請核對取消、補課或續購方案");
   await tx.$executeRaw`INSERT INTO "CourseMusicLessonAssignment" ("bookingId","storeId","cardId","customerId",period,ordinal,kind,"sourceBookingId") VALUES (${booking.id},${storeId},${couponSource && source ? source.cardId : booking.cardId},${booking.customerId},${slot.period},${slot.ordinal},${booking.makeupForBookingId || couponSource ? "MAKEUP" : "REGULAR"},${booking.makeupForBookingId ?? couponSource ?? null})`;
 }
+
+/** Ordinary newly-created series bookings, within the caller's locked transaction.
+ * Read the exact purchased period and manual/assigned slots once, then reserve
+ * each original identity through the same database trigger. Opening/makeup
+ * cards keep the existing per-booking path. */
+export async function prepareRegularMusicLessonSeries(
+  tx:Tx,storeId:string,customerId:string,
+  card:{id:string;musicTermSizes:number[];musicBonusLessons:number;musicOpeningStateRequired:boolean;requestKey:string}|null,
+){
+  if(!fixedMusicPeriodsEnabled(storeId)||!card||card.musicOpeningStateRequired||card.requestKey.startsWith("music-leave-makeup:"))return null;
+  const periodIssue=musicLessonPeriodIssue(card);
+  if(periodIssue)throw new AppError("VALIDATION",periodIssue);
+  const [unknown,occupied,manual]=await Promise.all([
+    tx.$queryRaw<Array<{count:bigint}>>`SELECT count(*) FROM "CourseBooking" b WHERE b."storeId"=${storeId} AND b."cardId"=${card.id} AND b."customerId"=${customerId} AND (b.status<>'CANCELLED' OR b."absenceKind" IN ('STUDENT_LEAVE','GROUP_LEAVE_FORFEITED','TEACHER_ABSENT')) AND NOT EXISTS(SELECT 1 FROM "CourseMusicLessonAssignment" a WHERE a."bookingId"=b.id)`,
+    tx.$queryRaw<Array<{period:number;ordinal:number;bonus:boolean}>>`SELECT period,ordinal,false AS bonus FROM "CourseMusicLessonAssignment" WHERE "storeId"=${storeId} AND "cardId"=${card.id} AND "customerId"=${customerId} AND kind='REGULAR' AND "releasedAt" IS NULL`,
+    readManualMusicSlots(tx,storeId,card.id,customerId),
+  ]);
+  if(Number(unknown[0]?.count))throw new AppError("VALIDATION","既有課堂期別待確認，請先在逐期總覽確認，再安排新堂次");
+  occupied.push(...manual);
+  return async(booking:{id:string;cardId:string|null;customerId:string|null;makeupForBookingId?:string|null})=>{
+    if(booking.cardId!==card.id||booking.customerId!==customerId||booking.makeupForBookingId)throw new AppError("VALIDATION","批次期別歸屬不符");
+    const slot=nextMusicLessonSlot(card.musicTermSizes,card.musicBonusLessons,occupied);
+    if(!slot)throw new AppError("VALIDATION","各期堂次已安排完畢，請核對取消、補課或續購方案");
+    await tx.$executeRaw`INSERT INTO "CourseMusicLessonAssignment" ("bookingId","storeId","cardId","customerId",period,ordinal,kind,"sourceBookingId") VALUES (${booking.id},${storeId},${card.id},${customerId},${slot.period},${slot.ordinal},'REGULAR',NULL)`;
+    occupied.push(slot);
+  };
+}
+
 export async function releaseMusicLesson(tx: Tx, storeId: string, bookingId: string) {
   if (fixedMusicPeriodsEnabled(storeId)) await tx.$executeRaw`UPDATE "CourseMusicLessonAssignment" SET "releasedAt"=now(),"updatedAt"=now() WHERE "storeId"=${storeId} AND "bookingId"=${bookingId} AND "releasedAt" IS NULL`;
 }
