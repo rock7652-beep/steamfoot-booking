@@ -18,6 +18,8 @@ export type OpsRow={
   cause:OpsCause;
   /** Automatic retry gave up; a human has to look. */
   exhausted?:boolean;
+  /** Retry state of the outstanding audit records in this incident cycle. */
+  auditRetry?:"daily"|"stopped"|null;
   /** Later replies that tripped the same AI check and were corrected before sending. */
   repeats?:number;
   /** Prisma operation name only, never the message. */
@@ -81,7 +83,7 @@ export function groupOps(r:OpsRow,now=Date.now()):OpsGroup{
   if(r.closed)return "已結案";
   // The same operation has worked again once; the second check a day later decides.
   if(r.verified)return "觀察中";
-  if(playbookOf(r).level!=="L1"||r.exhausted||r.cycle>=3)return "待處理";
+  if(playbookOf(r).level!=="L1"||r.exhausted||r.auditRetry==="daily"||r.cycle>=3)return "待處理";
   // An L1 item without any proof a day after this cycle began is no longer repairing itself.
   return now-r.first.getTime()<86400000?"修復中":"待處理";
 }
@@ -90,6 +92,8 @@ export function incidentStatus(r:OpsRow,now=Date.now()){
   if(group==="已結案")return r.how==="task"?"已自動修復":r.how==="review"?"人工確認結案":"已恢復";
   if(group!=="待處理")return group;
   if(ownerOf(r)==="門市處理")return "待店長處理";
+  if(r.auditRetry==="stopped")return "重試已停止 · 待總部查核";
+  if(r.auditRetry==="daily")return "每日重試中 · 待總部查核";
   if(r.cycle>=3)return "多次復發";
   return r.cycle>1?"復發重開":r.exhausted?"自動修復未成功":"待處理";
 }

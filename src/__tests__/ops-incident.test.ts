@@ -13,7 +13,7 @@ import {reviewOpsIncidentAction} from "@/server/actions/ops-incident";
 import {GET} from "@/app/api/health/ops/route";
 const last=new Date("2026-12-28T01:00:00Z");
 const raw={source:"系統",scope:"store-secret",store:"合成店",industry:"課程",code:"UNKNOWN",cycle:1,count:1,first:last,last,closed:null,verified:null,position:1,
- sample:"Invalid `prisma.booking.create()` invocation private-secret",notice:null,unconfirmed:null,quotaOnly:null,gaveUp:null};
+ sample:"Invalid `prisma.booking.create()` invocation private-secret",notice:null,unconfirmed:null,quotaOnly:null,auditRetry:null};
 beforeEach(()=>{vi.resetAllMocks();m.beat.mockResolvedValue({startedAt:new Date()});m.query.mockResolvedValue([raw]);});
 afterEach(()=>vi.unstubAllEnvs());
 
