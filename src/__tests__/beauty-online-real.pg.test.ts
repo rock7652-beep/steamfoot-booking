@@ -136,4 +136,38 @@ describe.skipIf(!allowed&&!owned)('real isolated beauty purchase and accounting 
   expect(await requestBeautyPlan(changed)).toMatchObject({success:false,error:expect.stringContaining('取消')});
   expect(await beautyPrisma.beautyPurchase.count({where:{storeId,customerId}})).toBe(before);
  });
+ it.each([24,48])('purchases %i beauty services and preserves the real balance after reservation, attendance and cancellation',async(sessions)=>{
+  const {reserveParty,transition}=await import('@/server/beauty/booking');
+  const a=users.manager;
+  const longCustomer='svc-qa-customer-'+sessions,longPlan='svc-qa-plan-'+sessions,phone='09000000'+sessions;
+  await prisma.customer.create({data:{id:longCustomer,storeId,name:'合成長方案顧客',phone}});
+  await beautyPrisma.beautyPlan.create({data:{id:longPlan,storeId,name:'合成長方案',price:5000,sessions,revision:0,validDays:365,serviceIds:['s'],customerPurchasable:true}});
+  const originalCustomer=users.member.customerId;
+  users.member.customerId=longCustomer;
+  try{
+   const purchase={...details,planId:longPlan,expectedName:'合成長方案',expectedSessions:sessions,requestKey:newKey()};
+   expect(await prepareBeautyMemberPurchaseIntent(purchase)).toMatchObject({success:true});
+   const order=await requestBeautyPlan(purchase);expect(order.success).toBe(true);if(!order.success)throw Error('long plan order failed');
+   expect(await acknowledgeBeautyMemberPurchaseIntent({expectedStoreId:storeId,requestKey:purchase.requestKey,purchaseId:order.data.id})).toMatchObject({success:true});
+   const confirm={expectedStoreId:storeId,orderId:order.data.id,requestKey:newKey()};
+   expect(await prepareBeautyOnlineConfirm(confirm)).toMatchObject({success:true,data:{amount:5000}});
+   const result=await commitBeautyOnlineConfirm(confirm);expect(result.success).toBe(true);if(!result.success)throw Error('long plan confirmation failed');
+   const cardId=result.data.purchaseId!;
+   expect(await acknowledgeBeautyOnlineConfirm(confirm)).toMatchObject({success:true});
+   const card=()=>beautyPrisma.beautyCard.findUniqueOrThrow({where:{id:cardId}});
+   expect(await card()).toMatchObject({sessions,remaining:sessions});
+   expect(await beautyPrisma.beautyLedger.findMany({where:{storeId,cardId,kind:'GRANT'}})).toMatchObject([{delta:sessions}]);
+   const booking=(await import('@/lib/beauty/contracts')).partyInput.parse({date:new Date(Date.now()+(sessions===24?8:9)*86400000).toISOString().slice(0,10),time:'10:00',people:[{name:'test',phone,serviceId:'s',serviceRevision:0,customerId:longCustomer,preference:'ANY',specifiedTechnicianId:null,cardId,notes:''}],requestKey:newKey(),policyRevision:0,isTrial:false,contactName:'test',phone});
+   const reserve=()=>beautyTransaction(a,tx=>reserveParty(tx,a,structuredClone(booking)));
+   const receipt=await reserve();expect((await reserve()).ids).toEqual(receipt.ids);
+   expect(await card()).toMatchObject({remaining:sessions});
+   expect(await beautyPrisma.beautyLedger.count({where:{storeId,cardId,kind:'RESERVE'}})).toBe(1);
+   await beautyTransaction(a,tx=>transition(tx,a,{id:receipt.ids[0],revision:0,target:'COMPLETED',reason:'QA'}));
+   expect(await card()).toMatchObject({sessions,remaining:sessions-1});
+   await beautyTransaction(a,tx=>transition(tx,a,{id:receipt.ids[0],revision:1,target:'CANCELLED',reason:'QA'}));
+   expect(await card()).toMatchObject({sessions,remaining:sessions});
+   const entries=await beautyPrisma.beautyLedger.findMany({where:{storeId,cardId}});
+   expect(entries.reduce((sum,e)=>sum+e.delta,0)).toBe(sessions);
+  }finally{users.member.customerId=originalCustomer;}
+ },30000);
 });
