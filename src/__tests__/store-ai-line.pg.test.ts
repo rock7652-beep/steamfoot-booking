@@ -3311,7 +3311,7 @@ it.skipIf(!enabled)("public location lookup: the real store trial path uses the 
   const address = "台中市梧棲區大智路二段239號";
   await prisma.shopConfig.create({ data: { storeId: STORE, address, trialEnabled: true } });
   const transport = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("get_public_location", {topic: "parking"}, "public-1"))
+    .mockImplementationOnce(call("get_public_location", {terms: ["停車場", "收費", "費率"]}, "public-1"))
     .mockResolvedValueOnce(Response.json({status: "completed", usage: {input_tokens: 1200, output_tokens: 100}, output: [
       {type: "web_search_call", status: "completed"}, {type: "message", content: [{type: "output_text", text: "合成測試停車場。",
         annotations: [{type: "url_citation", url: "https://parking.example.com/lot", title: "合成公告"}]}]},
@@ -3324,7 +3324,7 @@ it.skipIf(!enabled)("public location lookup: the real store trial path uses the 
   expect(transport).toHaveBeenCalledTimes(3);
   const payload = JSON.parse(String(transport.mock.calls[1][1]?.body));
   expect(payload.tools).toEqual([{type: "web_search", search_context_size: "low"}]);
-  expect(JSON.parse(payload.input[1].content).publicStoreAddress).toBe(address);
+  expect(JSON.parse(payload.input[1].content)).toEqual({publicStoreAddress: address, terms: ["停車場", "收費", "費率"]});
   expect(JSON.stringify(payload)).not.toContain("合成私人對話");
   expect((await prisma.storeAiTrialLog.findUniqueOrThrow({where: {id: result.logId}})).diagnostics)
     .toMatchObject({publicSearchMicros: 11350, publicSearchUsage: {inputTokens: 1200, outputTokens: 100, webSearchCalls: 1}, publicLookup: "found"});

@@ -11,7 +11,7 @@ const response = (txt: string, annotations: unknown[]) => Response.json({status:
   {type:"web_search_call",status:"completed"}, {type:"message",content:[{type:"output_text",text:txt,annotations}]}]});
 const reserve = async () => async () => {};
 it("keeps each independently cited place beside its exact original source, even without literal URLs in the text", async () => {
-  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a,0,urlA),source(b,a.length+1,urlB)]))(address,"parking");
+  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a,0,urlA),source(b,a.length+1,urlB)]))(address,["停車場"]);
   expect(result).toMatchObject({status:"found",blocks:[{summary:a,citations:[{url:urlA}]},{summary:b,citations:[{url:urlB}]}]});
   const reply = publicLocationReply(result)!;
   expect(reply.indexOf(a)).toBeLessThan(reply.indexOf(urlA));
@@ -21,12 +21,12 @@ it("keeps each independently cited place beside its exact original source, even 
   expect(readPublicLocationResult(JSON.stringify({...result,summary:b+"\n"+a}))).toEqual({status:"unavailable"});
 });
 it("does not borrow a citation for another unsourced line", async () => {
-  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a,0,urlA)]))(address,"parking");
+  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a,0,urlA)]))(address,["停車場"]);
   expect(result).toMatchObject({status:"found",partial:true,summary:a});
   expect(publicLocationReply(result)).not.toContain(b);
 });
 it("does not assign cross-line citations to either place", async () => {
-  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a+"\n"+b,0,urlA)]))(address,"parking");
+  const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a+"\n"+b,0,urlA)]))(address,["停車場"]);
   expect(result.status).not.toBe("found");
 });
 it("uses the remaining shared budget rather than a seven-second timer, reserves response time and passes cancellation", async () => {
@@ -42,13 +42,13 @@ it("uses the remaining shared budget rather than a seven-second timer, reserves 
   try {
     const search = openAiPublicLocationSearch("test", reserve, transport);
     const [tool] = storePublicLookupTools(address, search);
-    await tool.run({topic:"paid_parking"}, {signal:controller.signal,remainingMs:()=>remaining});
+    await tool.run({terms: ["停車場", "收費", "費率"]}, {signal:controller.signal,remainingMs:()=>remaining});
     expect(timeout).toHaveBeenCalledWith(14_500);
     expect(transport).toHaveBeenCalledTimes(1);
     remaining = 2_400;
     const reserved = vi.fn(reserve);
     const late = openAiPublicLocationSearch("test",reserved,transport);
-    expect(await late(address,"parking",{signal:new AbortController().signal,remainingMs:()=>remaining})).toEqual({status:"unavailable"});
+    expect(await late(address,["停車場"],{signal:new AbortController().signal,remainingMs:()=>remaining})).toEqual({status:"unavailable"});
     expect(reserved).not.toHaveBeenCalled();
   } finally {timeout.mockRestore();}
 });
@@ -73,18 +73,17 @@ it("shows single-contact revised note citation only with real temporal/version e
   expect(knowledgeGapItems([{...gap,noteRevisions:null},use],today,[fresh])).toEqual([]);
 });
 
-it("sends a generic search instruction and selects public lookup without rereading a note", async () => {
+it("sends a generic search instruction and sends a composable public descriptor", async () => {
   const transport = vi.fn<typeof fetch>(async () => response(a, [source(a, 0, urlA)]));
   const held = vi.fn(reserve);
   const search = openAiPublicLocationSearch("test", held, transport);
   const [tool] = storePublicLookupTools(address, search);
-  await tool.run({ topic: "transit" });
+  await tool.run({ terms: ["大眾運輸"] });
   expect(held).toHaveBeenCalledTimes(1);
   const input = JSON.parse(String(transport.mock.calls[0][1]?.body)).input;
   expect(input[0].content).not.toMatch(/免費場|車位|費率|場站/u);
   expect(JSON.parse(input[1].content)).toEqual({
     publicStoreAddress: address,
-    topic: "附近大眾交通站點及前往門市的交通資訊",
+    terms: ["大眾運輸"],
   });
-  expect(JSON.stringify(input)).not.toContain("門市筆記內容");
 });

@@ -316,13 +316,13 @@ it("lets an injected public lookup answer the parking case without sending custo
   const search = vi.fn(async () => ({ status: "found" as const, summary: "合成測試停車場：每小時 NT$10。",
     citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] }));
   const transport = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(toolCall("get_public_location", { topic: "parking" }))
+    .mockResolvedValueOnce(toolCall("get_public_location", { terms: ["停車場"] }))
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
       output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
         answer("我幫您找到可參考的公開停車資訊。", { sourceIds: ["tool-public-location"] })) }] }] }));
   const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近可停車嗎？",
     recent: [{ speaker: "user", text: "合成個資及前文不應進入搜尋" }], database: db, env, transport, publicLocationSearch: search });
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, "parking", expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場"], expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
   expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_public_location"] });
   expect(result.text).toContain("合成測試停車場");
   expect(result.text).toContain("https://parking.example.com/lot");
@@ -357,13 +357,13 @@ it("supplements an insufficient approved transport note with exactly one paid-pa
   const search = vi.fn(async () => ({ status: "found" as const, summary: "合成收費停車場：每小時 NT$10。",
     citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] }));
   const transport = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(toolCall("get_public_location", { topic: "paid_parking" }))
+    .mockResolvedValueOnce(toolCall("get_public_location", { terms: ["停車場", "收費", "費率"] }))
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
       output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
         answer("附近可參考公開停車資訊。", { sourceIds: ["tool-public-location"] })) }] }] }));
   const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近有收費停車場嗎？",
     recent: [], database: db, env, transport, publicLocationSearch: search });
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, "paid_parking", expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場", "收費", "費率"], expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
   expect(result.outcome).toBe("ANSWER");
   expect(result.text).toContain("合成收費停車場");
   expect(result.text).toContain("https://parking.example.com/lot");

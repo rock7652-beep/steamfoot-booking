@@ -37,43 +37,66 @@ describe("public location lookup is a separate read-only, tenant-bound capabilit
     const search = vi.fn(async () => result);
     const [tool] = storePublicLookupTools(address, search);
     expect(tool).toMatchObject({ kind: "query", referenceOnly: true, maxCallsPerTurn: 1 });
-    for (const args of [{ topic: "parking", address: otherAddress }, { topic: "parking", query: "顧客甲的資料" }, { topic: "https://example.com" }])
+    const invalid = [
+      { terms: ["停車場"], address: otherAddress },
+      { terms: ["停車場"], query: "顧客甲的資料" },
+      { terms: ["停車場", "合成人名王小明"] },
+      { terms: ["公車", "0912345678"] },
+      { terms: ["公車", "０００９１２３４５６７８"] },
+      { terms: ["坡道", "https://example.com"] },
+      { terms: ["無障礙", "公車\u200B"] },
+      { terms: [] },
+      { terms: ["公車", "公車"] },
+      { terms: Array(9).fill("公車") },
+      { terms: "公車" },
+    ];
+    for (const args of invalid)
       expect(JSON.parse((await tool.run(args)).text)).toEqual({ status: "unavailable" });
     expect(search).not.toHaveBeenCalled();
-    expect(JSON.parse((await tool.run({ topic: "parking" })).text)).toEqual(result);
-    expect(search).toHaveBeenCalledExactlyOnceWith(address, "parking");
-    expect(JSON.parse((await tool.run({ topic: "transit" })).text)).toEqual({ status: "unavailable" });
+    expect(JSON.parse((await tool.run({ terms: ["停車場"] })).text)).toEqual(result);
+    expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場"]);
+    expect(JSON.parse((await tool.run({ terms: ["大眾運輸"] })).text)).toEqual({ status: "unavailable" });
     expect(search).toHaveBeenCalledTimes(1);
   });
   it("isolates stores and does not reuse another store's search location", async () => {
     const search = vi.fn(async () => result);
-    await storePublicLookupTools(address, search)[0].run({ topic: "parking" });
-    await storePublicLookupTools(otherAddress, search)[0].run({ topic: "transit" });
-    expect(search.mock.calls).toEqual([[address, "parking"], [otherAddress, "transit"]]);
+    await storePublicLookupTools(address, search)[0].run({ terms: ["停車場"] });
+    await storePublicLookupTools(otherAddress, search)[0].run({ terms: ["大眾運輸"] });
+    expect(search.mock.calls).toEqual([[address, ["停車場"]], [otherAddress, ["大眾運輸"]]]);
   });
   it("degrades without a false success when the search is unavailable or throws", async () => {
     const search = vi.fn(async () => { throw Error("sensitive error"); });
-    expect(JSON.parse((await storePublicLookupTools(address, search)[0].run({ topic: "parking" })).text)).toEqual({ status: "unavailable" });
+    expect(JSON.parse((await storePublicLookupTools(address, search)[0].run({ terms: ["停車場"] })).text)).toEqual({ status: "unavailable" });
     expect(publicLocationReply({ status: "not_found" })).toBeNull();
   });
 });
 
 describe("native OpenAI search is isolated, requires admission, and records search usage", () => {
   const mockTransport = () => vi.fn<typeof fetch>(async () => Response.json(envelope()));
-  it("sends only the public address and the fixed topic, not a private chat or store identifier", async () => {
+  it("sends only the public address and approved public descriptors, not a private chat or store identifier", async () => {
     const transport = mockTransport(), settle = vi.fn(async () => {});
     const reserve = vi.fn(async () => settle);
     const search = openAiPublicLocationSearch("synthetic-key", reserve, transport);
-    expect(await search(address, "parking")).toMatchObject({ status: "found" });
+    expect(await search(address, ["停車場"])).toMatchObject({ status: "found" });
     expect(reserve).toHaveBeenCalledTimes(1);
     const [url, options] = transport.mock.calls[0];
     expect(url).toBe("https://api.openai.com/v1/responses");
     const body = JSON.parse(String(options?.body));
     expect(body).toMatchObject({ model: "gpt-5.4-mini", store: false, max_tool_calls: 2, max_output_tokens: PUBLIC_SEARCH_OUTPUT_TOKENS, tools: [{ type: "web_search", search_context_size: "low" }] });
     expect(body.input).toHaveLength(2);
-    expect(Object.keys(JSON.parse(body.input[1].content))).toEqual(["publicStoreAddress", "topic"]);
+    expect(Object.keys(JSON.parse(body.input[1].content))).toEqual(["publicStoreAddress", "terms"]);
     expect(JSON.parse(body.input[1].content).publicStoreAddress).toBe(address);
     expect(settle).toHaveBeenCalledExactlyOnceWith({ inputTokens: 1200, outputTokens: 100, webSearchCalls: 1 });
+  });
+  it("validates private or arbitrary values again at the provider boundary before reserving", async () => {
+    const transport = mockTransport();
+    const reserve = vi.fn();
+    const search = openAiPublicLocationSearch("synthetic-key", reserve, transport);
+
+    expect(await search(address, ["停車場", "name@example.com"] as never)).toEqual({status: "unavailable"});
+    expect(await search(address, ["公車", "台中市測試路1號"] as never)).toEqual({status: "unavailable"});
+    expect(reserve).not.toHaveBeenCalled();
+    expect(transport).not.toHaveBeenCalled();
   });
   it("accepts a completed follow-up and accounts for both native searches", async () => {
     const data = envelope();
@@ -82,7 +105,7 @@ describe("native OpenAI search is isolated, requires admission, and records sear
     const settle = vi.fn(async () => {});
     const search = openAiPublicLocationSearch("synthetic-key", async () => settle, transport);
 
-    expect(await search(address, "transit")).toMatchObject({status: "found"});
+    expect(await search(address, ["大眾運輸"])).toMatchObject({status: "found"});
     expect(transport).toHaveBeenCalledTimes(1);
     expect(settle).toHaveBeenCalledExactlyOnceWith({inputTokens: 1200, outputTokens: 100, webSearchCalls: 2});
     expect(publicSearchChargeMicros({inputTokens: 1200, outputTokens: 100, webSearchCalls: 2})).toBe(21350);
@@ -90,21 +113,21 @@ describe("native OpenAI search is isolated, requires admission, and records sear
   it("cannot send a paid request before admission", async () => {
     const transport = mockTransport();
     const search = openAiPublicLocationSearch("synthetic-key", async () => null, transport);
-    expect(await search(address, "parking")).toEqual({ status: "unavailable" });
+    expect(await search(address, ["停車場"])).toEqual({ status: "unavailable" });
     expect(transport).not.toHaveBeenCalled();
   });
   it("does not treat unannotated model text as a sourced result", async () => {
     const transport = vi.fn<typeof fetch>(async () => Response.json(envelope([])));
     const settle = vi.fn(async () => {});
     const search = openAiPublicLocationSearch("synthetic-key", async () => settle, transport);
-    expect(await search(address, "parking")).toEqual({ status: "not_found" });
+    expect(await search(address, ["停車場"])).toEqual({ status: "not_found" });
     expect(settle).toHaveBeenCalledTimes(1);
   });
   it("retains unknown usage on a transport failure; cannot report zero-charge success", async () => {
     const transport = vi.fn<typeof fetch>(async () => { throw Error("network failure"); });
     const settle = vi.fn(async () => {});
     const search = openAiPublicLocationSearch("synthetic-key", async () => settle, transport);
-    expect(await search(address, "parking")).toEqual({ status: "unavailable" });
+    expect(await search(address, ["停車場"])).toEqual({ status: "unavailable" });
     expect(settle).toHaveBeenCalledExactlyOnceWith({ inputTokens: null, outputTokens: null, webSearchCalls: null });
   });
 });
@@ -124,7 +147,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
     const data = envelope([{ type: "url_citation", title: null, url: "https://www.parking.example.com/lot", start_index: 0, end_index: 12 }]);
     const { search, settle } = withResponse(Response.json({ ...data,
       output: [{ type: "reasoning", status: null, content: null }, ...data.output] }));
-    expect(await search(address, "paid_parking")).toEqual({ status: "found", summary: "合成停車場每小時 NT$10。",
+    expect(await search(address, ["停車場", "收費", "費率"])).toEqual({ status: "found", summary: "合成停車場每小時 NT$10。",
       citations: [{ url: "https://www.parking.example.com/lot", title: "parking.example.com" }] });
     expect(settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
   });
@@ -133,7 +156,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
       { type: "file_citation", title: null, url: null, file_id: "synthetic-do-not-use" },
       { type: "url_citation", title: "合成公告", url: "https://parking.example.com/lot" },
     ])));
-    expect(await search(address, "paid_parking")).toMatchObject({ status: "found", citations: [{ url: "https://parking.example.com/lot" }] });
+    expect(await search(address, ["停車場", "收費", "費率"])).toMatchObject({ status: "found", citations: [{ url: "https://parking.example.com/lot" }] });
   });
   it("distinguishes refused HTTP requests from empty search results, keeps the reservation, and never retries", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -142,8 +165,8 @@ describe("public search adapter distinguishes failure stages without leaking pro
         error: { type: "invalid_request_error", code: "unsupported_parameter", param: "max_tool_calls", message: "private synthetic provider body" },
       }, { status: 400 }));
       const [tool] = storePublicLookupTools(address, search);
-      expect(JSON.parse((await tool.run({ topic: "paid_parking" })).text)).toEqual({ status: "unavailable" });
-      expect(JSON.parse((await tool.run({ topic: "paid_parking" })).text)).toEqual({ status: "unavailable" });
+      expect(JSON.parse((await tool.run({ terms: ["停車場", "收費", "費率"] })).text)).toEqual({ status: "unavailable" });
+      expect(JSON.parse((await tool.run({ terms: ["停車場", "收費", "費率"] })).text)).toEqual({ status: "unavailable" });
       expect(transport).toHaveBeenCalledTimes(1);
       expect(reserve).toHaveBeenCalledTimes(1);
       expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
@@ -160,7 +183,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
         new Response("<private synthetic body>", { status: 503 }),
       ]) {
         const { search, settle } = withResponse(response);
-        expect(await search(address, "paid_parking")).toEqual({ status: "unavailable" });
+        expect(await search(address, ["停車場", "收費", "費率"])).toEqual({ status: "unavailable" });
         expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
       }
       expect(warn.mock.calls).toEqual(Array(2).fill([JSON.stringify({ event: diagnostics, code: "http_error", httpStatus: 503 })]));
@@ -173,7 +196,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
       const { search, settle } = withResponse(Response.json({ ...data, status: "incomplete",
         incomplete_details: { reason: "max_output_tokens" },
         output: [data.output[0], {...data.output[1], status: "incomplete"}] }));
-      expect(await search(address, "paid_parking")).toEqual({ status: "unavailable" });
+      expect(await search(address, ["停車場", "收費", "費率"])).toEqual({ status: "unavailable" });
       expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
       expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "response_not_completed", httpStatus: 200,
         responseStatus: "incomplete", incompleteReason: "max_output_tokens" }));
@@ -188,14 +211,14 @@ describe("public search adapter distinguishes failure stages without leaking pro
     ] };
     const { search, settle } = withResponse(Response.json({ ...data, status: "incomplete",
       incomplete_details: { reason: "max_output_tokens" }, output: [...data.output, unfinished] }));
-    expect(await search(address, "paid_parking")).toEqual({ status: "found", partial: true,
+    expect(await search(address, ["停車場", "收費", "費率"])).toEqual({ status: "found", partial: true,
       summary: "合成停車場每小時 NT$10。", citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] });
     expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
   });
   it("never uses a partially returned message when the provider stops for content filtering", async () => {
     const { search, settle } = withResponse(Response.json({ ...envelope(), status: "incomplete",
       incomplete_details: { reason: "content_filter" } }));
-    expect(await search(address, "paid_parking")).toEqual({status: "unavailable"});
+    expect(await search(address, ["停車場", "收費", "費率"])).toEqual({status: "unavailable"});
     expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
   });
   it("separates invalid JSON, invalid envelopes, incomplete search calls, absent/over-budget calls and malformed messages", async () => {
@@ -215,7 +238,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
       for (const { response, code, expectedUsage } of fixtures) {
         warn.mockClear();
         const { search, settle } = withResponse(response);
-        expect(await search(address, "paid_parking")).toEqual({ status: "unavailable" });
+        expect(await search(address, ["停車場", "收費", "費率"])).toEqual({ status: "unavailable" });
         expect(settle).toHaveBeenCalledExactlyOnceWith(expectedUsage);
         expect(warn).toHaveBeenCalledTimes(1);
         expect(JSON.parse(warn.mock.calls[0][0] as string)).toMatchObject({ event: diagnostics, code, httpStatus: 200 });
@@ -226,7 +249,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const { search, settle } = withResponse(Response.json({ ...envelope(), usage: null }));
-      expect(await search(address, "paid_parking")).toMatchObject({ status: "found" });
+      expect(await search(address, ["停車場", "收費", "費率"])).toMatchObject({ status: "found" });
       expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
       expect(publicSearchChargeMicros(unknownUsage)).toBe(PUBLIC_SEARCH_RESERVE_MICROS);
       expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "usage_unknown", httpStatus: 200 }));
@@ -238,12 +261,12 @@ describe("public search adapter distinguishes failure stages without leaking pro
       const good = { type: "url_citation", title: "合成公告", url: "https://parking.example.com/lot" };
       const invalid = { ...good, url: "https://127.0.0.1/private" };
       const broken = withResponse(Response.json(envelope([good, invalid])));
-      expect(await broken.search(address, "paid_parking")).toEqual({ status: "not_found" });
+      expect(await broken.search(address, ["停車場", "收費", "費率"])).toEqual({ status: "not_found" });
       expect(broken.settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
       expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "invalid_citation", httpStatus: 200 }));
       warn.mockClear();
       const large = withResponse(Response.json(envelope(Array.from({ length: 3 }, (_, i) => ({ ...good, url: `https://parking.example.com/${i}/${"a".repeat(405)}` })))));
-      expect(await large.search(address, "paid_parking")).toEqual({ status: "unavailable" });
+      expect(await large.search(address, ["停車場", "收費", "費率"])).toEqual({ status: "unavailable" });
       expect(large.settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
       expect(warn).toHaveBeenCalledTimes(1);
       expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({ event: diagnostics, code: "result_budget", httpStatus: 200,
@@ -258,7 +281,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
     const summary = "合成停車場每小時20元。" + "合成測試資訊。".repeat(60);
     Object.assign(data.output[1].content![0], {text: summary});
     const {search, settle} = withResponse(Response.json(data));
-    const found = await search(address, "parking_details");
+    const found = await search(address, ["停車場", "費率", "使用限制"]);
     expect(found).toMatchObject({status: "found", summary, citations: expect.arrayContaining([{title: "合成公告", url: "https://parking.example.com/lot/3"}])});
     expect(readPublicLocationResult(JSON.stringify(found))).toEqual(found);
     expect(publicLocationReply(found)!.length).toBeLessThanOrEqual(AI_CUSTOMER_REPLY_CHARS);
@@ -269,7 +292,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
     const data = envelope([{type: "url_citation", title: "合成公告", url}]);
     Object.assign(data.output[1].content![0], {text: "合成場站每小時20元。www.unverified.example/other"});
     const {search} = withResponse(Response.json(data));
-    const found = await search(address, "paid_parking");
+    const found = await search(address, ["停車場", "收費", "費率"]);
     expect(found).toEqual({status: "found", summary: "合成場站每小時20元。", citations: [{title: "合成公告", url}]});
     expect(publicLocationReply(found)).toContain(url);
     expect(publicLocationReply(found)).not.toContain("www.unverified.example");
@@ -280,27 +303,33 @@ describe("public search adapter distinguishes failure stages without leaking pro
       const data = envelope();
       Object.assign(data.output[1].content![0], {text: "合成聯絡電話 0912345678"});
       const {search, settle} = withResponse(Response.json(data));
-      expect(await search(address, "paid_parking")).toEqual({status: "not_found"});
+      expect(await search(address, ["停車場", "收費", "費率"])).toEqual({status: "not_found"});
       expect(settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
       expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({event: diagnostics, code: "unsafe_summary", httpStatus: 200}));
     } finally {warn.mockRestore();}
   });
-  it("does not lose paid parking intent when the model chooses general or source-detail parking lookup", async () => {
+  it("sends distinct combinations of public places, constraints and facts unchanged", async () => {
     const transport = vi.fn<typeof fetch>(async () => Response.json(envelope()));
     const search = openAiPublicLocationSearch("synthetic-key", async () => async () => {}, transport);
-    for (const topic of ["parking", "paid_parking", "parking_details", "free_parking"] as const)
-      expect(await search(address, topic)).toMatchObject({status: "found"});
-    const query = transport.mock.calls.map(([, opts]) => JSON.parse(JSON.parse(String(opts?.body)).input[1].content).topic);
-    expect(query.slice(0, 3)).toEqual(Array(3).fill(query[1]));
-    expect(query[0]).toContain("付費停車場");
-    expect(query[3]).not.toContain("付費停車場");
+    const queries = [
+      ["停車場", "收費", "費率"], ["停車場", "免費"],
+      ["公園", "公共廁所", "輪椅", "開放狀態"],
+      ["充電站", "快速充電", "夜間", "付款方式"],
+    ] as const;
+
+    for (const terms of queries) expect(await search(address, terms)).toMatchObject({status: "found"});
+    const queriesSent = transport.mock.calls.map(([, options]) => {
+      const payload = JSON.parse(String(options?.body));
+      return JSON.parse(payload.input[1].content).terms;
+    });
+    expect(queriesSent).toEqual(queries);
   });
   it("has no independent summary target or maximum; uses the existing whole-reply envelope", async () => {
     const data = envelope();
     const summary = "合成停車場每小時20元。" + "合成測試資訊。".repeat(143);
     Object.assign(data.output[1].content![0], {text: summary});
     const {search, transport} = withResponse(Response.json(data));
-    const response = await search(address, "paid_parking");
+    const response = await search(address, ["停車場", "收費", "費率"]);
     expect(summary.length).toBeGreaterThan(1000);
     expect(response).toMatchObject({status: "found", summary});
     expect(readPublicLocationResult(JSON.stringify(response))).toEqual(response);
@@ -313,7 +342,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
     const bad = {...valid, text: "不得顯示的合成資訊", annotations: [{type: "url_citation", title: "不安全", url: "https://127.0.0.1/internal", start_index: 0, end_index: 1}]};
     data.output[1].content!.push(bad);
     const {search, settle} = withResponse(Response.json(data));
-    const found = await search(address, "paid_parking");
+    const found = await search(address, ["停車場", "收費", "費率"]);
     expect(found).toMatchObject({status: "found", partial: true, summary: valid.text, citations: [{url: "https://parking.example.com/lot"}]});
     expect(publicLocationReply(found)).toContain("可核實的部分");
     expect(publicLocationReply(found)).not.toContain("不得顯示");
@@ -330,7 +359,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
       {type: "url_citation", title: "不安全來源", url: badUrl, start_index: goodLine.length + 1, end_index: text.length}]);
     Object.assign(data.output[1].content![0], {text});
     const {search} = withResponse(Response.json(data));
-    const result = await search(address, "paid_parking");
+    const result = await search(address, ["停車場", "收費", "費率"]);
     expect(result).toMatchObject({status: "found", partial: true, citations: [{url: goodUrl}]});
     expect(publicLocationReply(result)).toContain("每小時20元");
     expect(publicLocationReply(result)).not.toContain("不可靠");
@@ -342,7 +371,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
     data.output[1].content!.push({...first, text: "合成其他場站。" + "合成資訊。".repeat(140),
       annotations: [{type: "url_citation", url: secondUrl, title: "合成公告", start_index: 0, end_index: 1}]});
     const {search} = withResponse(Response.json(data));
-    const result = await search(address, "paid_parking");
+    const result = await search(address, ["停車場", "收費", "費率"]);
     expect(result).toMatchObject({status: "found", partial: true, summary: first.text, citations: [{url: "https://parking.example.com/lot"}]});
     expect(publicLocationReply(result)).not.toContain(secondUrl);
   });
@@ -352,13 +381,13 @@ describe("public search adapter distinguishes failure stages without leaking pro
       const settle = vi.fn(async () => {});
       const failedTransport = vi.fn<typeof fetch>(async () => { throw Error("private transport body"); });
       const failedSearch = openAiPublicLocationSearch("synthetic-key", async () => settle, failedTransport);
-      expect(await failedSearch(address, "paid_parking")).toEqual({ status: "unavailable" });
+      expect(await failedSearch(address, ["停車場", "收費", "費率"])).toEqual({ status: "unavailable" });
       expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
       expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "transport_failed" }));
       warn.mockClear();
       const failedLedger = openAiPublicLocationSearch("synthetic-key", async () => async () => { throw Error("private ledger error"); },
         async () => Response.json(envelope()));
-      expect(await failedLedger(address, "paid_parking")).toEqual({ status: "unavailable" });
+      expect(await failedLedger(address, ["停車場", "收費", "費率"])).toEqual({ status: "unavailable" });
       expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "settlement_failed" }));
     } finally { warn.mockRestore(); }
   });
@@ -386,7 +415,7 @@ describe("external evidence does not change the store's own facts or permissions
     const settings = defaultAiButlerSettings();
     const { domain, fallbackText } = storeDialogueDomain({ version: "fixture", sources: [store] }, settings,
       "測試店", storePublicLookupTools(address, async () => result), "LINE");
-    await domain.tools![0].run({ topic: "parking" });
+    await domain.tools![0].run({ terms: ["停車場"] });
     expect(fallbackText()).toContain("https://parking.example.com/lot");
     expect(fallbackText()).not.toContain("暫時無法確認");
   });
@@ -416,27 +445,27 @@ it("does not repeat a complete sourced reply or render provider HTML citation ti
   expect(parsed).toMatchObject({text: answer});
   const transport = vi.fn<typeof fetch>(async () => Response.json(envelope([{type: "url_citation", title: "<table id=\"e1\">", url: "https://parking.example.com/lot"}])));
   const search = openAiPublicLocationSearch("synthetic-key", async () => async () => {}, transport);
-  expect(await search(address, "paid_parking")).toMatchObject({status: "found", citations: [{title: "parking.example.com"}]});
-  expect(JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[1].content).topic).toContain("付費停車場");
+  expect(await search(address, ["停車場", "收費", "費率"])).toMatchObject({status: "found", citations: [{title: "parking.example.com"}]});
+  expect(JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[1].content).terms).toEqual(["停車場", "收費", "費率"]);
 });
 
 it("offers only public search with no alternate note-reading path", async () => {
   const search = vi.fn(async () => result);
   const [tool] = storePublicLookupTools(address, search);
 
-  expect(tool.parameters).toMatchObject({required: ["topic"], additionalProperties: false});
-  expect(JSON.parse((await tool.run({topic: "parking", source: "store_first"})).text)).toEqual({status: "unavailable"});
+  expect(tool.parameters).toMatchObject({required: ["terms"], additionalProperties: false});
+  expect(JSON.parse((await tool.run({terms: ["停車場"], source: "store_first"})).text)).toEqual({status: "unavailable"});
   expect(search).not.toHaveBeenCalled();
-  expect(JSON.parse((await tool.run({topic: "transit"})).text)).toEqual(result);
-  expect(JSON.parse((await tool.run({topic: "parking"})).text)).toEqual({status: "unavailable"});
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, "transit");
+  expect(JSON.parse((await tool.run({terms: ["大眾運輸"]})).text)).toEqual(result);
+  expect(JSON.parse((await tool.run({terms: ["停車場"]})).text)).toEqual({status: "unavailable"});
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, ["大眾運輸"]);
 });
 
 it("keeps the full validated receipt server-side and does not ask the dialogue model to rewrite its URLs", async () => {
   const { domain } = storeDialogueDomain({version: "fixture", sources: [store]}, defaultAiButlerSettings(),
     "測試店", storePublicLookupTools(address, async () => result), "LINE");
   const tool = domain.tools![0];
-  const output = await tool.run({topic: "parking"});
+  const output = await tool.run({terms: ["停車場"]});
   expect(output.text).not.toContain("https://");
   expect(JSON.parse(output.text).externalEvidence).toEqual([{summary: result.summary, sourceRefs: [1]}]);
   const evidence = {id: tool.sourceId, title: tool.name, url: "", text: output.text};
@@ -451,7 +480,7 @@ it("keeps external text out of model context when a mutation tool is available",
   const { domain } = storeDialogueDomain({version: "fixture", sources: [store]}, defaultAiButlerSettings(),
     "測試店", [...storePublicLookupTools(address, async () => result), mutation], "LINE");
   const tool = domain.tools![0];
-  const output = await tool.run({topic: "parking"});
+  const output = await tool.run({terms: ["停車場"]});
 
   expect(JSON.parse(output.text).externalEvidence).toEqual([{sourceRefs: [1]}]);
   expect(output.text).not.toContain(result.summary);
