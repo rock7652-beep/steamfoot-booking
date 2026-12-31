@@ -199,7 +199,9 @@ async function readDashboardLayout({
       });
       storeName = store?.name ?? null;
       operatingStatus = store?.operatingStatus ?? null;
-      industryModuleId = await settingsStep("module_check", () => getStoreIndustryModule(effectiveStoreId));
+      // Reuse the authoritative module already checked for this exact active store.
+      // Preserve the existing metadata fallback if the store is no longer available.
+      if (store) industryModuleId = industryModule;
     } catch {
       // 忽略：店名/營運狀態失敗時使用 UI fallback
     }
