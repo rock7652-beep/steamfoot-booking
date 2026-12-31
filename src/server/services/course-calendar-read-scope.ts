@@ -15,7 +15,7 @@ export function withCourseCalendarRead<T>(storeId:string,sessionIds:readonly str
  const round=(value:number)=>Math.round(value*10)/10;
  const once=<T>(key:string,load:()=>Promise<T>):Promise<T>=>{
   const previous=values.get(key);if(previous){timings.get(key)!.uses++;return previous as Promise<T>;}
-  const timing:ReadTiming={stage:diagnosticStages.has(key)?key:'other',startMs:round(performance.now()-started),durationMs:null,uses:1,ok:null};
+  const timing:ReadTiming={stage:diagnosticStages.has(key)?key:key.startsWith('sports-coach-qualifications:')?'sports-coach-qualifications':'other',startMs:round(performance.now()-started),durationMs:null,uses:1,ok:null};
   timings.set(key,timing);
   const result=Promise.resolve().then(async()=>{
    const at=performance.now();timing.startMs=round(at-started);

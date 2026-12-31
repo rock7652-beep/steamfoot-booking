@@ -34,7 +34,7 @@ export async function readSportsRosterBalances(storeId:string,sessionId:string,c
   return [customerId,booking?sportsBookingEnrollment(rule,booking):defaultEnrollment] as const;
  }));
  const cards=calendar?readRows.filter(card=>!!card.expiresAt&&card.expiresAt>=threshold&&card.members.some(member=>!!member.customerId&&ids.includes(member.customerId))):readRows;
- const allowsCoach=sportsCardCoachCheck(reader,storeId);
+ const allowsCoach=sportsCardCoachCheck(reader,storeId,calendar?sessionId:undefined);
  for(const card of cards){
   if(!await allowsCoach(card,session))continue;
   if(card.termSessionIds.length&&!card.termSessionIds.includes(session.id))continue;

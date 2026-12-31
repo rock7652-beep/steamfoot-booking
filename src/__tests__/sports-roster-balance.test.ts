@@ -100,3 +100,22 @@ it('shows all three balances when the active plan and sold cards still use legac
  expect([...result.values()].map(row=>row.available)).toEqual([10,10,10]);
  expect(m.staff).toHaveBeenCalledTimes(1);
 });
+
+it('reuses only legacy coach qualifications within one calendar and checks each class separately',async()=>{
+ const {coursePrisma}=await import('@/lib/course-db');
+ m.rule.mockResolvedValue({enrollment:'OPEN',planId:null});
+ const original={kind:'plan',durationMinutes:60,trialPrice:null,trialDuration:null,providerIds:['old-coach']};
+ const universal={...card('legacy',20,2),sportsMode:'OPEN',sportsSubjectId:null,sportsCost:null,templateIds:[],expiresAt:new Date('2200-01-01'),chargeSettingsSnapshot:original,plan:{storeId:'store',templateIds:['old'],chargeSettings:{...original,providerIds:[],providerScope:'QUALIFIED'}}};
+ const a={id:'a',templateId:'current',coachId:'coach',startsAt:new Date('2099-10-28'),pointCost:7,template:{musicSubjectId:'dance'}},b={...a,id:'b'},c={...a,id:'c',templateId:'other'};
+ m.sessionBatch.mockResolvedValue([a,b,c]);m.cards.mockResolvedValue([universal]);m.staff.mockResolvedValue([{courseQualifiedTemplateIds:['current']}]);
+ const {courseCalendarRead}=await import('@/server/services/course-calendar-read-scope');
+ const run=()=>withCourseCalendarRead('store',['a','b','c'],async()=>{
+  const result=await Promise.all(['a','b','c'].map(id=>readSportsRosterBalances('store',id,['a'],coursePrisma,['a'])));
+  const timings=courseCalendarRead(coursePrisma,'store')!.sharedReadTimings().filter(row=>row.stage==='sports-coach-qualifications');
+  expect(timings).toHaveLength(1);expect(timings[0]).toMatchObject({uses:3,ok:true});
+  return result;
+ });
+ const result=await run();expect(result[0].get('a')).toMatchObject({remaining:20,available:18,cost:1});expect(result[1]).toEqual(result[0]);expect(result[2].size).toBe(0);expect(m.staff).toHaveBeenCalledOnce();
+ m.staff.mockResolvedValue([]);expect((await run()).every(row=>row.size===0)).toBe(true);expect(m.staff).toHaveBeenCalledTimes(2);
+ expect(universal).toMatchObject({remaining:20,bookings:[{pointCost:2}],chargeSettingsSnapshot:original});
+});
