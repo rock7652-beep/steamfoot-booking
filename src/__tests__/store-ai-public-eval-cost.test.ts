@@ -1,20 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { reserveRealModelRequest, unusedReservation } from "../../scripts/qa/brand-ai-quality/evaluation-cost";
-import { PUBLIC_SEARCH_RESERVE_MICROS } from "../server/services/brand-ai-pricing";
+import { PUBLIC_SEARCH_OUTPUT_TOKENS, PUBLIC_SEARCH_RESERVE_MICROS } from "../server/services/brand-ai-pricing";
 
 const search = { model: "gpt-5.4-mini", store: false, tool_choice: "required", max_tool_calls: 1,
-  max_output_tokens: 650, tools: [{ type: "web_search", search_context_size: "low" }] };
+  max_output_tokens: PUBLIC_SEARCH_OUTPUT_TOKENS, tools: [{ type: "web_search", search_context_size: "low" }] };
 const body = JSON.stringify(search);
 const model = "gpt-6-luna";
 
 describe("public-search real-model evaluation cost guard", () => {
   it("reserves the full shared search budget only in the explicit campaign", () => {
     expect(() => reserveRealModelRequest(body, model)).toThrow("REALMODEL_REQUEST_INVALID");
-    expect(reserveRealModelRequest(body, model, true)).toBe(312925);
+    expect(reserveRealModelRequest(body, model, true)).toBe(346864);
     expect(reserveRealModelRequest(body, model, true)).toBe(PUBLIC_SEARCH_RESERVE_MICROS);
   });
   it.each([
-    { model }, { max_tool_calls: 2 }, { max_output_tokens: 651 }, { store: true },
+    { model }, { max_tool_calls: 2 }, { max_output_tokens: PUBLIC_SEARCH_OUTPUT_TOKENS + 1 }, { store: true },
     { tools: [{ type: "web_search", search_context_size: "low" }, { type: "web_search" }] },
     { tools: [{ type: "web_search_preview" }] }, { tool_choice: "auto" }, { max_tool_calls: undefined },
   ])("rejects out-of-scope search payload %j", changes => {

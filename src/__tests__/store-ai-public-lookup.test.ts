@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { PUBLIC_SEARCH_OUTPUT_TOKENS } from "@/server/services/brand-ai-pricing";
 import { AI_CUSTOMER_REPLY_CHARS } from "@/server/services/ai-customer-service-framework";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 import { parseStoreDialogue, storeDialogueDomain } from "@/server/services/store-ai-dialogue";
@@ -68,7 +69,7 @@ describe("native OpenAI search is isolated, requires admission, and records sear
     const [url, options] = transport.mock.calls[0];
     expect(url).toBe("https://api.openai.com/v1/responses");
     const body = JSON.parse(String(options?.body));
-    expect(body).toMatchObject({ model: "gpt-5.4-mini", store: false, max_tool_calls: 1, tools: [{ type: "web_search", search_context_size: "low" }] });
+    expect(body).toMatchObject({ model: "gpt-5.4-mini", store: false, max_tool_calls: 1, max_output_tokens: PUBLIC_SEARCH_OUTPUT_TOKENS, tools: [{ type: "web_search", search_context_size: "low" }] });
     expect(body.input).toHaveLength(2);
     expect(Object.keys(JSON.parse(body.input[1].content))).toEqual(["publicStoreAddress", "topic"]);
     expect(JSON.parse(body.input[1].content).publicStoreAddress).toBe(address);
@@ -156,12 +157,34 @@ describe("public search adapter distinguishes failure stages without leaking pro
   it("classifies incomplete provider responses and does not release the reservation even when partial usage appears", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const { search, settle } = withResponse(Response.json({ ...envelope(), status: "incomplete", incomplete_details: { reason: "max_output_tokens" } }));
+      const data = envelope();
+      const { search, settle } = withResponse(Response.json({ ...data, status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+        output: [data.output[0], {...data.output[1], status: "incomplete"}] }));
       expect(await search(address, "paid_parking")).toEqual({ status: "unavailable" });
       expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
       expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "response_not_completed", httpStatus: 200,
         responseStatus: "incomplete", incompleteReason: "max_output_tokens" }));
     } finally { warn.mockRestore(); }
+  });
+  it("preserves only a completed independently cited message after output exhaustion, retaining the full cost reservation", async () => {
+    const data = envelope();
+    const unfinished = { type: "message", status: "incomplete", content: [
+      { type: "output_text", text: "未完成的未證實費率", annotations: [
+        {type: "url_citation", title: "未完成", url: "https://parking.example.com/unfinished"},
+      ] },
+    ] };
+    const { search, settle } = withResponse(Response.json({ ...data, status: "incomplete",
+      incomplete_details: { reason: "max_output_tokens" }, output: [...data.output, unfinished] }));
+    expect(await search(address, "paid_parking")).toEqual({ status: "found", partial: true,
+      summary: "合成停車場每小時 NT$10。", citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] });
+    expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
+  });
+  it("never uses a partially returned message when the provider stops for content filtering", async () => {
+    const { search, settle } = withResponse(Response.json({ ...envelope(), status: "incomplete",
+      incomplete_details: { reason: "content_filter" } }));
+    expect(await search(address, "paid_parking")).toEqual({status: "unavailable"});
+    expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
   });
   it("separates invalid JSON, invalid envelopes, incomplete search calls, absent/multiple calls and malformed messages", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -361,8 +384,10 @@ describe("public search charges, no new budget", () => {
   it("defaults off and reserves full provider context plus one search", () => {
     expect(publicSearchEnabled({})).toBe(false);
     expect(publicSearchEnabled({ STORE_AI_PUBLIC_SEARCH_ENABLED: "1" })).toBe(true);
-    expect(PUBLIC_SEARCH_RESERVE_MICROS).toBe(312925);
+    expect(PUBLIC_SEARCH_OUTPUT_TOKENS).toBe(8192);
+    expect(PUBLIC_SEARCH_RESERVE_MICROS).toBe(346864);
     expect(publicSearchChargeMicros({inputTokens: 1200, outputTokens: 100, webSearchCalls: 1})).toBe(11350);
+    expect(publicSearchChargeMicros({inputTokens: 1200, outputTokens: 1100, webSearchCalls: 1})).toBe(15850);
   });
   it("retains the reservation on uncertain or empty usage and does not cap overages down", () => {
     expect(publicSearchChargeMicros({inputTokens: null, outputTokens: null, webSearchCalls: null})).toBe(PUBLIC_SEARCH_RESERVE_MICROS);
@@ -378,7 +403,7 @@ it("uses the store's existing approved note before any paid query, then permits 
   const note = "已核准：合成自有停車場。";
   const [tool] = storePublicLookupTools(address, search, note);
   expect(tool.maxCallsPerTurn).toBe(2);
-  expect(JSON.parse((await tool.run({topic: "parking", source: "public"})).text)).toEqual({status: "approved_note", text: note});
+  expect(JSON.parse((await tool.run({topic: "parking", source: "store_first"})).text)).toEqual({status: "approved_note", text: note});
   expect(search).not.toHaveBeenCalled();
   expect(JSON.parse((await tool.run({topic: "paid_parking", source: "public"})).text)).toEqual(result);
   expect(search).toHaveBeenCalledExactlyOnceWith(address, "paid_parking");
@@ -399,10 +424,20 @@ it("does not charge a generic parking query twice when the approved note answers
   const search = vi.fn(async () => result);
   const note = "青鳥測試停車場，收費以現場為準。";
   const [tool] = storePublicLookupTools(address, search, note);
-  for (const source of ["store_first", "public"]) {
-    expect(JSON.parse((await tool.run({topic: "parking", source})).text)).toEqual({status: "approved_note", text: note});
+  for (let i = 0; i < 2; i++) {
+    expect(JSON.parse((await tool.run({topic: "parking", source: "store_first"})).text)).toEqual({status: "approved_note", text: note});
   }
   expect(search).not.toHaveBeenCalled();
+});
+
+it("honors an explicit public lookup on the first call even when the note contains parking information", async () => {
+  const search = vi.fn(async () => result);
+  const note = "青鳥測試停車場，收費以現場為準。";
+  const [tool] = storePublicLookupTools(address, search, note);
+  expect(JSON.parse((await tool.run({topic: "parking", source: "public"})).text)).toEqual(result);
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, "parking");
+  expect(JSON.parse((await tool.run({topic: "paid_parking", source: "public"})).text)).toEqual({status: "unavailable"});
+  expect(search).toHaveBeenCalledTimes(1);
 });
 
 it("keeps the full validated receipt server-side and does not ask the dialogue model to rewrite its URLs", async () => {

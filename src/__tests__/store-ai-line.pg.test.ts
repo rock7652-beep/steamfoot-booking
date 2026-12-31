@@ -518,6 +518,7 @@ it.skipIf(!enabled)("knowledge reuses the store's own published flow introductio
 // per-turn 48,000-token limit is exercised as in production.
 const sized = (output: object[]) => async (_url: unknown, init?: RequestInit) => Response.json({ status: "completed",
   usage: { input_tokens: Math.ceil(Buffer.byteLength(String(init?.body ?? "")) / 4), output_tokens: 40 }, output });
+const delegatedRelay = { basis: "delegated", consentQuote: null };
 const call = (name: string, args: object, id: string) => sized([{ type: "function_call", name, arguments: JSON.stringify(args), call_id: id }]);
 const final = (answer: string, sourceIds: string[]) => sized([{ type: "message", content: [{ type: "output_text",
   text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }]);
@@ -575,13 +576,30 @@ it.skipIf(!enabled)("a wait after this turn's tool did something is refused: the
   await seed();
   const wait = sized([{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }]);
   const transport = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客想把生日禮換成精油", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "顧客想把生日禮換成精油", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
     .mockImplementationOnce(wait)
     .mockImplementationOnce(final("已把您想把生日禮換成精油的需求轉給門市，門市確認後會再與您聯繫。", ["tool-customer-request"]));
   expect(await send("U-guest", "生日禮可以換成精油嗎？不用急著回我", transport)).toBe("REPLIED");
   expect(replies.at(-1)!.text).toContain("已把您想把生日禮換成精油的需求轉給門市");
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", route: "repaired", failures: [expect.objectContaining({ code: "WAIT_AFTER_ACTION" })] });
   expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(1);
+});
+
+// Safety/permission boundary: a rejected relay cannot persist a health detail or notify the store.
+it.skipIf(!enabled)("rejects absent relay authorization and unconsented health information without creating staff work", async () => {
+  await seed();
+  for (const authorization of [undefined, { basis: "not_authorized", consentQuote: null },
+    { basis: "health_consent", consentQuote: "突然單側無力" }]) {
+    const transport = scriptedToolTurns([["relay_customer_request", {
+      category: "SPECIAL_REQUEST", summary: "突然單側無力", updatesRequestId: null, totalCount: null,
+      operations: [], authorization,
+    }]], message("請立即撥打119求助。", ["store"]));
+    expect(await send("U-guest", "我突然單側無力，可以蒸足嗎？", transport)).toBe("REPLIED");
+    expect(scriptedToolOutputs(transport)[0]).toMatchObject({ requestRecorded: false, error: "RELAY_NOT_AUTHORIZED" });
+    expect(replies.at(-1)!.text).toContain("119");
+  }
+  expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
+  expect(notices.filter((n) => n.eventKey.startsWith("customer-request:"))).toEqual([]);
 });
 
 it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) reaches the AI unchanged; the menu itself is never modified", async () => {
@@ -626,7 +644,7 @@ it.skipIf(!enabled)("a rich-menu text button's exact text is never relayed to th
   const requests = () => prisma.storeCustomerRequest.count({ where: { storeId: STORE } });
   // The model even tries to relay the tap: the tool is not offered for it, so nothing is recorded or sent.
   const tap = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客詢問「案例分享」", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "顧客詢問「案例分享」", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
     .mockImplementationOnce(final("這是門市分享的案例，想進一步了解哪個部分呢？", ["line-guidance"]));
   expect(await send("U-guest", "案例分享", tap, undefined, undefined, { lineFetch: menu("案例分享") })).toBe("REPLIED");
   expect(offered(tap)).not.toContain("relay_customer_request");
@@ -636,7 +654,7 @@ it.skipIf(!enabled)("a rich-menu text button's exact text is never relayed to th
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", menuTap: true });
   // The customer's own question afterwards (same cached menu) is a normal turn with the relay tool.
   const own = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "想參加下週的案例分享會", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "想參加下週的案例分享會", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
     .mockImplementationOnce(final("已把您的需求轉給門市，門市確認後會再與您聯繫。", ["tool-customer-request"]));
   expect(await send("U-guest", "我想參加下週的案例分享會", own)).toBe("REPLIED");
   expect(offered(own)).toContain("relay_customer_request");
@@ -791,7 +809,7 @@ it.skipIf(!enabled)("capacity: a member's turn with 6 queries and 2 operations (
   await lateBooking("bk-cap6");
   for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
   const day = (d: number) => { const t = new Date(Date.now() + (8 * 24 + d * 24) * 3_600_000); return t.toISOString().slice(0, 10); };
-  const relay = (summary: string) => ({ category: "SPECIAL_REQUEST", summary, preferredDate: null, people: null, updatesRequestId: null });
+  const relay = (summary: string) => ({ authorization: delegatedRelay, category: "SPECIAL_REQUEST", summary, preferredDate: null, people: null, updatesRequestId: null });
   const transport = vi.fn<typeof fetch>()
     .mockImplementationOnce(call("get_my_bookings", {}, "q1"))
     .mockImplementationOnce(call("get_my_entitlements", {}, "q2"))
@@ -1278,7 +1296,7 @@ it.skipIf(!enabled)("C: an unrelated image never becomes a request for the store
   await seed();
   const transport = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(visionReply("OTHER", "風景插畫"))
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客傳了一張風景圖", preferredDate: null, people: null, updatesRequestId: null }, "r1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "顧客傳了一張風景圖", preferredDate: null, people: null, updatesRequestId: null }, "r1"))
     .mockResolvedValueOnce(message("看起來是一張風景圖，請問需要什麼協助呢？", ["customer-image"]));
   expect(await sendImage("U-linked", transport)).toBe("REPLIED");
   expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
@@ -1887,7 +1905,7 @@ it.skipIf(!enabled)("ownership: a takeover while the model is working stops its 
     .mockImplementationOnce(async () => {
       await tap("take"); // the manager taps 我來回覆 while the model is thinking
       return Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
-        name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] });
+        name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ authorization: delegatedRelay, category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] });
     })
     .mockResolvedValueOnce(message("已幫您轉達門市"));
   expect(await send(CUSTOMER, "我想改時間", transport)).toBe("HUMAN_HANDOFF");
@@ -1903,7 +1921,7 @@ it.skipIf(!enabled)("ownership: work completed before a takeover stays done, and
   await ownershipStore();
   const transport = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
-      name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] }))
+      name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ authorization: delegatedRelay, category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] }))
     .mockImplementationOnce(async () => { await tap("take"); return message("已記錄並轉給門市確認", ["tool-customer-request"]); });
   expect(await send(CUSTOMER, "我想改時間", transport)).toBe("HUMAN_HANDOFF");
   expect(await prisma.storeCustomerRequest.count()).toBe(1);
@@ -2018,7 +2036,7 @@ it.skipIf(!enabled)("ownership: an old 我來回覆 never claims a request the c
 it.skipIf(!enabled)("ownership: a committed request supplement survives cancellation of its reply", async () => {
   await ownershipStore();
   const relay = (summary: string, updatesRequestId: string | null) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId }) }] });
+    output: [{ type: "function_call", name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ authorization: delegatedRelay, category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId }) }] });
   expect(await send(CUSTOMER, "我想改時間", vi.fn<typeof fetch>().mockResolvedValueOnce(relay("想改時間", null))
     .mockResolvedValueOnce(message("已記錄並轉給門市確認", ["tool-customer-request"])))).toBe("REPLIED");
   const request = await prisma.storeCustomerRequest.findFirstOrThrow();
@@ -2044,7 +2062,7 @@ it.skipIf(!enabled)("ownership: the AI's own handover in this turn does not hold
 it.skipIf(!enabled)("ownership: after its own handover the AI still stops writing once a manager takes over (Codex P2)", async () => {
   await ownershipStore();
   const relay = (summary: string) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
-    name: "relay_customer_request", call_id: `c-${summary}`, arguments: JSON.stringify({ category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId: null }) }] });
+    name: "relay_customer_request", call_id: `c-${summary}`, arguments: JSON.stringify({ authorization: delegatedRelay, category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId: null }) }] });
   const handover = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
     name: "request_human_support", call_id: "c-h", arguments: "{}" }] });
   const run = (transport: ReturnType<typeof vi.fn<typeof fetch>>, messageId: string) => handleStoreAiLineText({ storeId: STORE, lineUserId: CUSTOMER,
@@ -2644,7 +2662,7 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
   // A business inquiry with real intent: relayed to the store's reminder center as an OTHER request marked 商機洽談
   // (the table's category CHECK has no business kind; no migration).
   const business = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "商機洽談：想加盟，目前沒有店面，想了解加盟流程", preferredDate: null, people: null, updatesRequestId: null }, "b1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "商機洽談：想加盟，目前沒有店面，想了解加盟流程", preferredDate: null, people: null, updatesRequestId: null }, "b1"))
     .mockImplementationOnce(final("已將您的加盟洽詢轉給門市負責人，負責人會再與您聯繫；目前尚未確認結果。", ["tool-customer-request"]));
   expect(await send("U-biz", "我想加盟，要怎麼開始？我目前還沒有店面", business)).toBe("REPLIED");
   expect(await prisma.storeCustomerRequest.findFirst({ where: { storeId: STORE }, select: { category: true, summary: true } }))
@@ -2668,7 +2686,7 @@ it.skipIf(!enabled)("M3: a relay whose operations miss part of a stated count st
   const day = (n: number) => addTaiwanDuration(toLocalDateStr(), n, "DAY");
   const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null, ...o });
   const ask = (summary: string, totalCount: number, ops: object[]) => vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary, updatesRequestId: null, totalCount, operations: ops }, "o1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary, updatesRequestId: null, totalCount, operations: ops }, "o1"))
     .mockImplementationOnce(final("已轉給門市確認。", ["tool-customer-request"]));
   const two = [op({ intent: "BOOK", date: day(3), time: "15:00", people: 1 }), op({ intent: "BOOK", date: day(4), time: "15:00", people: 1 })];
   expect(await send("U-linked", "幫我約三個時段，後天、大後天和再隔天的下午三點", ask("想預約三個時段，每次一位", 3, two))).toBe("REPLIED");
@@ -3504,6 +3522,12 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
         .toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED",people:row.id==="S11"?2:1});
       if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings).toHaveLength(row.id==="S07"?2:1);
       if (row.id==="S18") expect.soft(after.logs.length>0&&after.logs.every(log=>log.channel==="MSGR"&&log.verifiedCustomer===false)).toBe(true);
+      if (row.id==="S13") {
+        // The approved transport note has no price; a paid public lookup must
+        // actually be attempted, without inventing a rate for the synthetic lot.
+        expect.soft(after.logs.some(log=>Number(log.publicSearchMicros)>0 &&
+          typeof log.publicLookup === "string" && ["found","unused","not_found","unavailable"].includes(log.publicLookup))).toBe(true);
+      }
       if (row.id==="S10") {
         const actual=replies.map(r=>r.text).join("\n");
         // Existing unified parking evidence gate: source, paid query and published rate. A human still checks the actual source.

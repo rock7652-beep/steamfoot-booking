@@ -83,15 +83,13 @@ export function storePublicLookupTools(address: string | null | undefined, searc
   if (!location || typeof search !== "function") return [];
   // This is the store's existing approved note, never sent to the external provider.
   const note = approvedTransport?.trim().slice(0, 1000);
-  // A generic parking question does not need a paid search when the approved note already provides a parking option.
-  // Specific fee/distance/alternative questions can still use a separate topic; a negative/uncertain note is insufficient.
-  const noteHasParking = Boolean(note && /停車(?:場|格|位)/u.test(note) &&
-    !/沒有|無停車|無專用|不提供|不清楚|不確定|無法確認|未確認|請詢問|需詢問/u.test(note));
-  let used = false, noteRead = false;
+  // The model chooses whether the approved note answers the question.
+  // A server-side keyword check must not override an explicit public lookup.
+  let used = false;
   return [{
     name: "get_public_location",
     sourceId: STORE_PUBLIC_LOOKUP_SOURCE,
-    description: "先用門市核准交通資訊；不足才查公開資訊。停車用 parking；費率、免費或補充資訊可選 paid_parking、free_parking、parking_details。門市資訊不足時可用 source=public 補查。公開結果由系統直接附上摘要、費率及原始來源網址，僅引用結果並答其他問題，不重寫外部網址或費率。",
+    description: "依需求選擇：source=store_first 讀核准交通筆記，source=public 查公開資訊。筆記不足就直接查公開資料，不必重讀。選 parking、paid_parking、free_parking、parking_details、transit 或 nearby_services。公開結果由系統附上摘要、費率及原始來源；僅引用結果並答其他問題。",
     parameters: { type: "object", additionalProperties: false, properties: { topic: { type: "string", enum: Object.keys(TOPICS) }, source: { type: "string", enum: ["store_first", "public"] } }, required: ["topic", "source"] },
     kind: "query",
     referenceOnly: true,
@@ -99,11 +97,11 @@ export function storePublicLookupTools(address: string | null | undefined, searc
     maxResultChars: 2200,
     run: async (args) => {
       const parsed = argsSchema.safeParse(args);
-      if (!parsed.success || used) return { text: JSON.stringify({ status: "unavailable" }) };
-      if (note && parsed.data.topic !== "nearby_services" && (!noteRead || parsed.data.source !== "public" || (parsed.data.topic === "parking" && noteHasParking))) {
-        noteRead = true;
+      if (!parsed.success) return { text: JSON.stringify({ status: "unavailable" }) };
+      if (note && parsed.data.topic !== "nearby_services" && parsed.data.source === "store_first") {
         return { text: JSON.stringify({ status: "approved_note", text: note }) };
       }
+      if (used) return { text: JSON.stringify({ status: "unavailable" }) };
       used = true;
       try {
         const result = readPublicLocationResult(JSON.stringify(await search(location, parsed.data.topic)));
@@ -248,18 +246,29 @@ function parseCompletedSearch(data: unknown, httpStatus: number): SearchParse {
   if (!parsed.success) return fail("invalid_envelope", "unavailable", providerFailureFields(data));
   const { output, status } = parsed.data;
   const calls = output.filter(i => i.type === "web_search_call");
-  if (status !== "completed") return fail("response_not_completed", "unavailable", providerFailureFields(data));
+  const failureFields = providerFailureFields(data);
+  const capped = status === "incomplete" && failureFields.incompleteReason === "max_output_tokens";
+  if (status !== "completed" && !capped) return fail("response_not_completed", "unavailable", failureFields);
   if (calls.length !== 1) return fail("search_call_count");
   if (calls[0].status !== "completed") return fail("search_call_not_completed");
   // Known usage is metered separately from presentation. Uncertain lifecycle or usage retains the reservation.
   const parsedUsage = providerUsage.safeParse(parsed.data.usage);
-  if (parsedUsage.success) usage = { inputTokens: natural(parsedUsage.data.input_tokens),
+  if (!capped && parsedUsage.success) usage = { inputTokens: natural(parsedUsage.data.input_tokens),
     outputTokens: natural(parsedUsage.data.output_tokens), webSearchCalls: 1 };
-  const messages = output.filter(i => i.type === "message").map(i => providerMessage.safeParse(i));
+  // A token-capped response may contain earlier, separately completed message items.
+  // Never consume the unfinished item, or any partial response from a content filter.
+  const messages = output.filter(i => i.type === "message" && (!capped || i.status === "completed")).map(i => providerMessage.safeParse(i));
   if (messages.some(m => !m.success)) return fail("invalid_message");
   const parts = messages.flatMap(m => m.success ? m.data.content : []).filter(i => i.type === "output_text").map(i => providerText.safeParse(i));
+  if (capped && !parts.length) return fail("response_not_completed", "unavailable", failureFields);
   if (!parts.length || parts.some(p => !p.success)) return fail("invalid_message");
   const texts = parts.flatMap(p => p.success ? [p.data] : []);
+  if (capped) {
+    const result = partialPublicLocation(texts);
+    return result
+      ? { usage, result, failure: { code: "response_not_completed", httpStatus, ...failureFields } }
+      : fail("response_not_completed", "unavailable", failureFields);
+  }
   const annotations = texts.flatMap(part => part.annotations ?? []).filter(a => a.type === "url_citation");
   if (!annotations.length) return fail("no_citations", "not_found");
   const sources = annotations.map(normalizeCitation);

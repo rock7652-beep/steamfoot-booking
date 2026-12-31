@@ -400,7 +400,7 @@ it.skipIf(!enabled)("P2-2: self-service the store has not opened is relayed to t
   const transport = vi.fn<typeof fetch>()
     .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
     .mockImplementationOnce(call("report_cannot_attend", { bookingId: booking.id, confirm: true }, "c2"))
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "明天 09:00 晨間瑜伽想請假", preferredDate: tomorrow(), people: null, updatesRequestId: null }, "c3"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: { basis: "staff_followup", consentQuote: null }, category: "OTHER", summary: "明天 09:00 晨間瑜伽想請假", preferredDate: tomorrow(), people: null, updatesRequestId: null }, "c3"))
     .mockImplementationOnce(final("門市目前未開放自行請假與改期，已把您的需求轉給門市，門市確認後會回覆您。", ["tool-customer-request"]));
   expect(await send("U-course", "明天的瑜伽我想請假", transport)).toBe("REPLIED");
   // Rescheduling the store has not opened is relayed the same way.

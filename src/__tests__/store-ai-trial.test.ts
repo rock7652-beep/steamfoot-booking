@@ -509,7 +509,7 @@ it("on the official LINE, the store's menu and auto-replies stay as designed and
   // 優先自主解決，必要時才轉達 (shared by every module): answer what is known; a request for a person is never blocked.
   for (const text of [line, trial]) {
     expect(text).toContain("優先自主解決");
-    expect(text).toContain("超權、客訴或要求真人時先答能確認的，再依可用工具轉達");
+    expect(text).toContain("超權的具體委託、客訴或要求真人時先答能確認的，再依可用工具轉達");
     expect(text).toContain("不承諾個人優惠");
     expect(text).not.toMatch(/優惠[^。]{0,20}轉給門市確認|無從核對時，不自行承諾/);
   }
@@ -609,7 +609,8 @@ describe("Human-AI Context Sharing (H): claims need evidence from the system, no
       const rules = storeDialogueInstructions(defaultAiButlerSettings(), store, channel, store === "蒸足");
       expect(rules).toContain("提早到不等於改期");
       expect(rules).toContain("無位提供查證的替代時段");
-      expect(rules).toContain("例外或超權轉達店長");
+      expect(rules).toContain("已委託的例外或超權店務轉達店長");
+      expect(rules).toContain("已明確委託轉達的事項免再確認");
       expect(rules).toContain("不承諾接待");
       expect(rules).toContain("尊重店長同意，核對紀錄勿重送");
       expect(rules).toContain("未改成保留原約");

@@ -26,7 +26,7 @@ import { latestStoreAiTakeover } from "./ai-conversation-ownership";
 import { collectStoreAiLineText } from "./store-ai-line-text-batch";
 import { readManualReplies } from "./store-ai-manual-reply-state";
 import { readStoreAiLineQuote, rememberStoreAiLineQuote } from "./store-ai-line-quotes";
-import { isSteamfootCareTurn, STEAMFOOT_CARE_HANDOFF_QUESTION, steamfootCareCanShare } from "./store-ai-care-consent";
+import { canRelayStoreRequest, isSteamfootCareTurn, STEAMFOOT_CARE_HANDOFF_QUESTION, STORE_REQUEST_AUTHORIZATION_PARAMETER, steamfootCareCanShare } from "./store-ai-care-consent";
 import { careNoticeContext } from "./store-ai-care-context";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
@@ -433,12 +433,13 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
     name: "relay_customer_request",
-    description: "記錄確實需要門市人員處理的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他顧客要求門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。不要用於寒暄、感謝、看不出具體需求（先詢問）、可依資料回答的資訊（含公開方案與公告優惠；已回答的不為「還有其他嗎」「是否仍有效」或資料沒有的部分另外記錄，除非顧客要門市回覆）。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
+    description: "記錄確實需要門市人員處理的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他顧客要求門市確認的事。這些具體事項若未要求真人接手對話，使用此工具。只記錄，不承諾結果；純詢問即使查無資料也不建立待辦，除非顧客委託門市回覆。不得自行轉傳私密身體資訊。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
         // The categories are named in the tool description; the codes say which is which.
         category: { type: "string", enum: categories },
-        summary: { type: "string", maxLength: 200, description: "給門市的一句話摘要，含顧客說的關鍵細節（活動名稱、日期、時間），不加入顧客沒說的內容" },
+        summary: { type: "string", maxLength: 200, description: "只記錄門市辦理所需且獲授權的細節，不加未必要或未同意分享的私密資訊，不加入顧客沒說的內容" },
+        authorization: STORE_REQUEST_AUTHORIZATION_PARAMETER,
         updatesRequestId: { type: ["string", "null"] },
         // AI Native M3: the model states what was asked (the request's date and head count come from it); the system
         // checks it against records, never the summary.
@@ -446,14 +447,17 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
         ...requestTotalParameter(),
         ...(checkActivity ? { activityEvidence: activityEvidenceSchema } : {}),
       },
-      required: ["category", "summary", "updatesRequestId", "operations", "totalCount", ...(checkActivity ? ["activityEvidence"] : [])] },
+      required: ["category", "summary", "authorization", "updatesRequestId", "operations", "totalCount", ...(checkActivity ? ["activityEvidence"] : [])] },
     sourceId: "tool-customer-request",
     run: async (args) => {
       if (!careCanShare) return { text: JSON.stringify({ requestRecorded: false, note: STEAMFOOT_CARE_HANDOFF_QUESTION }) };
       // An unreadable or unrelated image is not a need for the store: nothing is recorded (C, deterministic).
       if (input.image && (imageKind === "OTHER" || imageKind === "UNREADABLE"))
         return { text: JSON.stringify({ requestRecorded: false, error: "IMAGE_NOT_A_REQUEST", note: "這張圖片不需要轉給門市；請先詢問顧客需要什麼協助" }) };
-      const a = (args ?? {}) as { category?: string; summary?: string; updatesRequestId?: string | null; operations?: unknown } & RequestTotal;
+      const a = (args ?? {}) as { category?: string; summary?: string; authorization?: unknown; updatesRequestId?: string | null; operations?: unknown } & RequestTotal;
+      if (!canRelayStoreRequest(a.authorization, input.image ? "" : text, previousReply)) return { text: JSON.stringify({
+        requestRecorded: false, error: "RELAY_NOT_AUTHORIZED", note: "尚未取得具體委託或私密資料轉傳同意，未建立待辦；請回答已知資訊，不更換類別重試。",
+      }) };
       // Operations that do not add up to the stated count are not stored: the need stays for the store to check.
       const listed = parseOperations(a.operations) ?? [];
       const ops = operationsAccountForTotal(listed, a) ? listed : [];
