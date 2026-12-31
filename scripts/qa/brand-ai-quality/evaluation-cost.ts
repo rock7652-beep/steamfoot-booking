@@ -1,4 +1,4 @@
-import { BRAND_AI_PRICES, CACHE_WRITE_RATE, estimateBrandAiMicros, PUBLIC_SEARCH_MODEL, PUBLIC_SEARCH_OUTPUT_TOKENS, PUBLIC_SEARCH_RESERVE_MICROS, WEB_SEARCH_MICROS } from "../../../src/server/services/brand-ai-pricing";
+import { BRAND_AI_PRICES, CACHE_WRITE_RATE, estimateBrandAiMicros, PUBLIC_SEARCH_MAX_CALLS, PUBLIC_SEARCH_MODEL, PUBLIC_SEARCH_OUTPUT_TOKENS, PUBLIC_SEARCH_RESERVE_MICROS, WEB_SEARCH_MICROS } from "../../../src/server/services/brand-ai-pricing";
 import { z } from "zod";
 
 const count = z.number().int().safe().nonnegative();
@@ -16,7 +16,7 @@ const hasWebSearch = (payload: { tools?: { type?: unknown }[] }) =>
 function scopedSearch(payload: Record<string, unknown>) {
   const tools = payload.tools;
   return payload.model === PUBLIC_SEARCH_MODEL && payload.store === false && payload.tool_choice === "required" &&
-    payload.max_tool_calls === 1 && Number.isSafeInteger(payload.max_output_tokens) &&
+    payload.max_tool_calls === PUBLIC_SEARCH_MAX_CALLS && Number.isSafeInteger(payload.max_output_tokens) &&
     Number(payload.max_output_tokens) > 0 && Number(payload.max_output_tokens) <= PUBLIC_SEARCH_OUTPUT_TOKENS &&
     Array.isArray(tools) && tools.length === 1 && tools[0]?.type === "web_search" && tools[0]?.search_context_size === "low";
 }
@@ -45,10 +45,10 @@ export async function unusedReservation(response: Response, model: string, reser
     const usage = usageSchema.parse(data.usage);
     const payload = typeof body === "string" ? JSON.parse(body) : null;
     if (payload && hasWebSearch(payload)) {
-      const calls = Array.isArray(data.output) ? data.output.filter((i: {type?: string}) => i.type === "web_search_call") : [];
-      if (!scopedSearch(payload) || reserved !== PUBLIC_SEARCH_RESERVE_MICROS || calls.length !== 1 || calls[0].status !== "completed" || !usage.output_tokens) return 0;
+      const calls = Array.isArray(data.output) ? data.output.filter((i: {type?: string} | null) => i?.type === "web_search_call") : [];
+      if (!scopedSearch(payload) || reserved !== PUBLIC_SEARCH_RESERVE_MICROS || !calls.length || calls.length > PUBLIC_SEARCH_MAX_CALLS || calls.some((call: {status?: string} | null) => call?.status !== "completed") || !usage.output_tokens) return 0;
       const charge = estimateBrandAiMicros(PUBLIC_SEARCH_MODEL, usage.input_tokens, usage.output_tokens);
-      return charge === null ? 0 : Math.max(0, reserved - Math.ceil(charge + WEB_SEARCH_MICROS));
+      return charge === null ? 0 : Math.max(0, reserved - Math.ceil(charge + calls.length * WEB_SEARCH_MICROS));
     }
     const details = usage.input_tokens_details;
     const cached = details?.cached_tokens ?? 0;

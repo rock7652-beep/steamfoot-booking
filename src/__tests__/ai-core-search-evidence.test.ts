@@ -42,7 +42,7 @@ it("uses the remaining shared budget rather than a seven-second timer, reserves 
   try {
     const search = openAiPublicLocationSearch("test", reserve, transport);
     const [tool] = storePublicLookupTools(address, search);
-    await tool.run({topic:"paid_parking",source:"public"}, {signal:controller.signal,remainingMs:()=>remaining});
+    await tool.run({topic:"paid_parking"}, {signal:controller.signal,remainingMs:()=>remaining});
     expect(timeout).toHaveBeenCalledWith(14_500);
     expect(transport).toHaveBeenCalledTimes(1);
     remaining = 2_400;
@@ -71,4 +71,20 @@ it("shows single-contact revised note citation only with real temporal/version e
     expect(knowledgeGapItems([gap,invalid],today,[fresh])).toEqual([]);
   }
   expect(knowledgeGapItems([{...gap,noteRevisions:null},use],today,[fresh])).toEqual([]);
+});
+
+it("sends a generic search instruction and selects public lookup without rereading a note", async () => {
+  const transport = vi.fn<typeof fetch>(async () => response(a, [source(a, 0, urlA)]));
+  const held = vi.fn(reserve);
+  const search = openAiPublicLocationSearch("test", held, transport);
+  const [tool] = storePublicLookupTools(address, search);
+  await tool.run({ topic: "transit" });
+  expect(held).toHaveBeenCalledTimes(1);
+  const input = JSON.parse(String(transport.mock.calls[0][1]?.body)).input;
+  expect(input[0].content).not.toMatch(/免費場|車位|費率|場站/u);
+  expect(JSON.parse(input[1].content)).toEqual({
+    publicStoreAddress: address,
+    topic: "附近大眾交通站點及前往門市的交通資訊",
+  });
+  expect(JSON.stringify(input)).not.toContain("門市筆記內容");
 });

@@ -340,7 +340,6 @@ it("uses the approved store transport note before spending on public parking sea
   const { db, logs } = fakeDb({ address, transportNote: note });
   const search = vi.fn(async () => ({ status: "not_found" as const }));
   const transport = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(toolCall("get_public_location", { topic: "parking", source: "store_first" }))
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
       output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
         answer(note, { sourceIds: ["note-transport"] })) }] }] }));
@@ -358,8 +357,7 @@ it("supplements an insufficient approved transport note with exactly one paid-pa
   const search = vi.fn(async () => ({ status: "found" as const, summary: "合成收費停車場：每小時 NT$10。",
     citations: [{ title: "合成公告", url: "https://parking.example.com/lot" }] }));
   const transport = vi.fn<typeof fetch>()
-    .mockResolvedValueOnce(toolCall("get_public_location", { topic: "paid_parking", source: "store_first" }))
-    .mockResolvedValueOnce(toolCall("get_public_location", { topic: "paid_parking", source: "public" }, "call-2"))
+    .mockResolvedValueOnce(toolCall("get_public_location", { topic: "paid_parking" }))
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
       output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
         answer("附近可參考公開停車資訊。", { sourceIds: ["tool-public-location"] })) }] }] }));

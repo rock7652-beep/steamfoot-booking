@@ -68,7 +68,7 @@ import { storeAiCourseCatalogTool, storeAiCourseCustomerTools, storeAiCourseTool
 import { storeAiModuleSettings, type StoreAiModule } from "@/lib/ai-butler-settings";
 import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "./store-ai-knowledge-tool";
 import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, publicSearchUsageOf,
-  PUBLIC_SEARCH_RESERVE_MICROS, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, storePublicLookupTools, type PublicLocationSearcher, type PublicSearchAdmission, type PublicSearchUsage } from "./store-ai-public-lookup";
+  PUBLIC_SEARCH_RESERVE_MICROS, publicKnowledgeReviewUrls, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, storePublicLookupTools, type PublicLocationSearcher, type PublicSearchAdmission, type PublicSearchUsage } from "./store-ai-public-lookup";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
 import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
@@ -338,7 +338,7 @@ export async function runStoreAiTrial(input: {
     : undefined);
   const offered = [
     ...onDemand.tools,
-    ...storePublicLookupTools(built.publicAddress, publicSearch, settings.knowledge.transport),
+    ...storePublicLookupTools(built.publicAddress, publicSearch),
     // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
     ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
@@ -402,7 +402,9 @@ export async function runStoreAiTrial(input: {
   // makes the whole turn unknown so the cost limit charges it at the worst case.
   const completed = completedStoreWork(captured.calls);
   const publicCall = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(c.text).status !== "approved_note");
-  const lookedUp = publicCall ? readPublicLocationResult(publicCall.text).status : null;
+  const publicResult = publicCall ? readPublicLocationResult(publicCall.text) : null;
+  const lookedUp = publicResult?.status ?? null;
+  const reviewUrls = channel !== "TRIAL" && searchEnabled && publicResult ? publicKnowledgeReviewUrls(publicResult) : [];
   // Count a sourced answer only when the validated response actually cited it, not just a tool invocation.
   const publicLookup = lookedUp === "found" && !answer.knowledgeIds?.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? "unused" : lookedUp;
   const reportedGap = answer.outcome === "ANSWER" && captured.gap &&
@@ -420,7 +422,7 @@ export async function runStoreAiTrial(input: {
     where: { id: logId },
     data: {
       outcome: answer.outcome, model, attempts: (diag?.attempts ?? 0) + (prepared?.modelRequests ?? (prepared ? 1 : 0)), inputTokens, outputTokens, latencyMs,
-      // Codes only: never message, answer or model draft text.
+      // Diagnostics contain no message, answer or model draft text. Review pointers are public URLs.
       diagnostics: diag ? { ...(publicSearchMicros > 0 ? { publicSearchMicros } : {}), ...(publicSearchUsage ? { publicSearchUsage } : {}), ...(input.customerLimit ? { requester: input.customerLimit.key } : {}),
         ...(input.imageLimit ? { image: true } : {}), ...(prepared?.diagnostics ?? {}),
         // E: completed store work this turn, from the tools' own success results (counts only).
@@ -435,6 +437,7 @@ export async function runStoreAiTrial(input: {
         // M5 K5: the knowledge gap the model reported on its delivered answer (a short topic, never message text).
         // The verified customer's name never reaches it (Codex #1706): such a topic is dropped.
         ...(publicLookup ? { publicLookup } : {}),
+        ...(reviewUrls.length ? { publicKnowledgeReviewUrls: reviewUrls } : {}),
         ...(Object.keys(noteUse).length ? { knowledgeNoteUse: noteUse } : {}),
         ...(reportedGap ? { gap: reportedGap, knowledgeNoteRevisions: knowledgeNoteRevisions(built.sources) } : {}) } : undefined,
     },

@@ -69,11 +69,23 @@ describe("native OpenAI search is isolated, requires admission, and records sear
     const [url, options] = transport.mock.calls[0];
     expect(url).toBe("https://api.openai.com/v1/responses");
     const body = JSON.parse(String(options?.body));
-    expect(body).toMatchObject({ model: "gpt-5.4-mini", store: false, max_tool_calls: 1, max_output_tokens: PUBLIC_SEARCH_OUTPUT_TOKENS, tools: [{ type: "web_search", search_context_size: "low" }] });
+    expect(body).toMatchObject({ model: "gpt-5.4-mini", store: false, max_tool_calls: 2, max_output_tokens: PUBLIC_SEARCH_OUTPUT_TOKENS, tools: [{ type: "web_search", search_context_size: "low" }] });
     expect(body.input).toHaveLength(2);
     expect(Object.keys(JSON.parse(body.input[1].content))).toEqual(["publicStoreAddress", "topic"]);
     expect(JSON.parse(body.input[1].content).publicStoreAddress).toBe(address);
     expect(settle).toHaveBeenCalledExactlyOnceWith({ inputTokens: 1200, outputTokens: 100, webSearchCalls: 1 });
+  });
+  it("accepts a completed follow-up and accounts for both native searches", async () => {
+    const data = envelope();
+    data.output.unshift({type: "web_search_call", status: "completed"});
+    const transport = vi.fn<typeof fetch>(async () => Response.json(data));
+    const settle = vi.fn(async () => {});
+    const search = openAiPublicLocationSearch("synthetic-key", async () => settle, transport);
+
+    expect(await search(address, "transit")).toMatchObject({status: "found"});
+    expect(transport).toHaveBeenCalledTimes(1);
+    expect(settle).toHaveBeenCalledExactlyOnceWith({inputTokens: 1200, outputTokens: 100, webSearchCalls: 2});
+    expect(publicSearchChargeMicros({inputTokens: 1200, outputTokens: 100, webSearchCalls: 2})).toBe(21350);
   });
   it("cannot send a paid request before admission", async () => {
     const transport = mockTransport();
@@ -186,7 +198,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
     expect(await search(address, "paid_parking")).toEqual({status: "unavailable"});
     expect(settle).toHaveBeenCalledExactlyOnceWith(unknownUsage);
   });
-  it("separates invalid JSON, invalid envelopes, incomplete search calls, absent/multiple calls and malformed messages", async () => {
+  it("separates invalid JSON, invalid envelopes, incomplete search calls, absent/over-budget calls and malformed messages", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
       const data = envelope();
@@ -196,7 +208,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
         { response: Response.json({ ...data, output: [{ type: "web_search_call", status: "in_progress" }, data.output[1]] }),
           code: "search_call_not_completed", expectedUsage: unknownUsage },
         { response: Response.json({ ...data, output: [data.output[1]] }), code: "search_call_count", expectedUsage: unknownUsage },
-        { response: Response.json({ ...data, output: [...data.output, data.output[0]] }), code: "search_call_count", expectedUsage: unknownUsage },
+        { response: Response.json({ ...data, output: [...data.output, data.output[0], data.output[0]] }), code: "search_call_count", expectedUsage: unknownUsage },
         { response: Response.json({ ...data, output: [data.output[0], { type: "message", content: [{ type: "output_text", text: null }] }] }),
           code: "invalid_message", expectedUsage: knownUsage },
       ];
@@ -385,7 +397,7 @@ describe("public search charges, no new budget", () => {
     expect(publicSearchEnabled({})).toBe(false);
     expect(publicSearchEnabled({ STORE_AI_PUBLIC_SEARCH_ENABLED: "1" })).toBe(true);
     expect(PUBLIC_SEARCH_OUTPUT_TOKENS).toBe(8192);
-    expect(PUBLIC_SEARCH_RESERVE_MICROS).toBe(346864);
+    expect(PUBLIC_SEARCH_RESERVE_MICROS).toBe(356864);
     expect(publicSearchChargeMicros({inputTokens: 1200, outputTokens: 100, webSearchCalls: 1})).toBe(11350);
     expect(publicSearchChargeMicros({inputTokens: 1200, outputTokens: 1100, webSearchCalls: 1})).toBe(15850);
   });
@@ -398,18 +410,6 @@ describe("public search charges, no new budget", () => {
   });
 });
 
-it("uses the store's existing approved note before any paid query, then permits one supplemental lookup", async () => {
-  const search = vi.fn(async () => result);
-  const note = "已核准：合成自有停車場。";
-  const [tool] = storePublicLookupTools(address, search, note);
-  expect(tool.maxCallsPerTurn).toBe(2);
-  expect(JSON.parse((await tool.run({topic: "parking", source: "store_first"})).text)).toEqual({status: "approved_note", text: note});
-  expect(search).not.toHaveBeenCalled();
-  expect(JSON.parse((await tool.run({topic: "paid_parking", source: "public"})).text)).toEqual(result);
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, "paid_parking");
-  expect(JSON.parse((await tool.run({topic: "free_parking", source: "public"})).text)).toEqual({status: "unavailable"});
-});
-
 it("does not repeat a complete sourced reply or render provider HTML citation titles", async () => {
   const answer = "合成測試停車場：https://parking.example.com/lot";
   const parsed = parseStoreDialogue(reply(answer), [src, store], "", true, true);
@@ -420,37 +420,42 @@ it("does not repeat a complete sourced reply or render provider HTML citation ti
   expect(JSON.parse(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[1].content).topic).toContain("付費停車場");
 });
 
-it("does not charge a generic parking query twice when the approved note answers it", async () => {
+it("offers only public search with no alternate note-reading path", async () => {
   const search = vi.fn(async () => result);
-  const note = "青鳥測試停車場，收費以現場為準。";
-  const [tool] = storePublicLookupTools(address, search, note);
-  for (let i = 0; i < 2; i++) {
-    expect(JSON.parse((await tool.run({topic: "parking", source: "store_first"})).text)).toEqual({status: "approved_note", text: note});
-  }
-  expect(search).not.toHaveBeenCalled();
-});
+  const [tool] = storePublicLookupTools(address, search);
 
-it("honors an explicit public lookup on the first call even when the note contains parking information", async () => {
-  const search = vi.fn(async () => result);
-  const note = "青鳥測試停車場，收費以現場為準。";
-  const [tool] = storePublicLookupTools(address, search, note);
-  expect(JSON.parse((await tool.run({topic: "parking", source: "public"})).text)).toEqual(result);
-  expect(search).toHaveBeenCalledExactlyOnceWith(address, "parking");
-  expect(JSON.parse((await tool.run({topic: "paid_parking", source: "public"})).text)).toEqual({status: "unavailable"});
-  expect(search).toHaveBeenCalledTimes(1);
+  expect(tool.parameters).toMatchObject({required: ["topic"], additionalProperties: false});
+  expect(JSON.parse((await tool.run({topic: "parking", source: "store_first"})).text)).toEqual({status: "unavailable"});
+  expect(search).not.toHaveBeenCalled();
+  expect(JSON.parse((await tool.run({topic: "transit"})).text)).toEqual(result);
+  expect(JSON.parse((await tool.run({topic: "parking"})).text)).toEqual({status: "unavailable"});
+  expect(search).toHaveBeenCalledExactlyOnceWith(address, "transit");
 });
 
 it("keeps the full validated receipt server-side and does not ask the dialogue model to rewrite its URLs", async () => {
   const { domain } = storeDialogueDomain({version: "fixture", sources: [store]}, defaultAiButlerSettings(),
     "測試店", storePublicLookupTools(address, async () => result), "LINE");
   const tool = domain.tools![0];
-  const output = await tool.run({topic: "parking", source: "store_first"});
+  const output = await tool.run({topic: "parking"});
   expect(output.text).not.toContain("https://");
-  expect(output.text).not.toContain(result.summary);
+  expect(JSON.parse(output.text).externalEvidence).toEqual([{summary: result.summary, sourceRefs: [1]}]);
   const evidence = {id: tool.sourceId, title: tool.name, url: "", text: output.text};
   const parsed = domain.parse(reply("附近可參考以下公開停車資訊。"), [store, evidence], {} as never, "附近可停車嗎");
   expect(parsed).toMatchObject({text: expect.stringContaining("https://parking.example.com/lot")});
   expect(() => domain.parse(reply("不明連結 https://unapproved.example.com/offer"), [store, evidence], {} as never, "附近可停車嗎")).toThrow("UNAPPROVED_URL");
+});
+
+it("keeps external text out of model context when a mutation tool is available", async () => {
+  const mutation = {name: "store_mutation", sourceId: "tool-store-mutation", description: "合成店務工具",
+    parameters: {}, run: vi.fn(async () => ({text: "{}"}))};
+  const { domain } = storeDialogueDomain({version: "fixture", sources: [store]}, defaultAiButlerSettings(),
+    "測試店", [...storePublicLookupTools(address, async () => result), mutation], "LINE");
+  const tool = domain.tools![0];
+  const output = await tool.run({topic: "parking"});
+
+  expect(JSON.parse(output.text).externalEvidence).toEqual([{sourceRefs: [1]}]);
+  expect(output.text).not.toContain(result.summary);
+  expect(mutation.run).not.toHaveBeenCalled();
 });
 
 it("retains a validated standalone search receipt when repeated model prose would exceed delivery limits", () => {

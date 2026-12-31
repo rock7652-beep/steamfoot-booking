@@ -3331,6 +3331,35 @@ it.skipIf(!enabled)("public location lookup: the real store trial path uses the 
   expect(result.today.estimatedMicros).toBeGreaterThan(11350);
 });
 
+it.skipIf(!enabled)("scopes pending public sources and reuses only the store's approved knowledge", async () => {
+  await seed();
+  const { listAiButlerKnowledgeReviewUrls, readAiButlerSettings } = await import("@/server/services/ai-butler-settings");
+  const { buildStoreAiKnowledge } = await import("@/server/services/store-ai-knowledge");
+  const other = "knowledge-review-other";
+  await prisma.store.create({data: {id: other, slug: other, name: "測試乙店", industryModule: "STEAMFOOT", plan: "GROWTH"}});
+  const ownUrl = "https://public.example.com/route-a";
+  const otherUrl = "https://public.example.com/route-b";
+  const trialUrl = "https://public.example.com/trial";
+  await prisma.storeAiTrialLog.createMany({data: [
+    {storeId: STORE, actorUserId: "owner-u", channel: "LINE", diagnostics: {publicKnowledgeReviewUrls: [ownUrl, ownUrl, ownUrl + "?private=1"]}},
+    {storeId: STORE, actorUserId: "owner-u", channel: "TRIAL", diagnostics: {publicKnowledgeReviewUrls: [trialUrl]}},
+    {storeId: other, actorUserId: "owner-u", channel: "LINE", diagnostics: {publicKnowledgeReviewUrls: [otherUrl]}},
+  ]});
+  expect(await listAiButlerKnowledgeReviewUrls(STORE)).toEqual([ownUrl]);
+  expect(await listAiButlerKnowledgeReviewUrls(other)).toEqual([otherUrl]);
+
+  const sourcesFor = async (storeId: string) => {
+    const { settings } = await readAiButlerSettings(storeId);
+    return (await buildStoreAiKnowledge(storeId, settings, prisma, "steamfoot")).sources;
+  };
+  expect(await sourcesFor(STORE)).not.toEqual(expect.arrayContaining([expect.objectContaining({id: "note-transport"})]));
+  const transport = `已核准的大眾運輸路線：${ownUrl}`;
+  await prisma.storeAiButlerSetting.update({where: {storeId: STORE}, data: {knowledge: {transport}}});
+  expect(await listAiButlerKnowledgeReviewUrls(STORE)).toEqual([]);
+  expect(await sourcesFor(STORE)).toContainEqual(expect.objectContaining({id: "note-transport", text: transport}));
+  expect(await sourcesFor(other)).not.toEqual(expect.arrayContaining([expect.objectContaining({id: "note-transport"})]));
+});
+
 it.skipIf(!enabled)("manager report includes delivered Messenger results and knowledge gaps, excludes trial and undelivered external lookups", async () => {
   await seed();
   const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");

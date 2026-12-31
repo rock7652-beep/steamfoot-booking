@@ -588,19 +588,28 @@ export function storeDialogueDomain(
     = { simulatedAction: "none", results: [], calls: [], wrote: false };
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
   // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
+  const canMutate = (tool: AiDialogueTool) => !tool.referenceOnly && tool.kind !== "query";
+  const hasMutationTools = tools.some(canMutate);
   tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
     run: async (args, context) => {
-      const writes = !tool.referenceOnly && tool.kind !== "query";
+      const writes = canMutate(tool);
       // A write that failed midway may still have committed: counted as done (outcome unknown).
       const out = await tool.run(args, context).catch((error) => { if (writes) captured.wrote = true; throw error; });
       captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text });
       if (writes && wroteSomething(out.text)) captured.wrote = true;
-      // Links and public fees are rendered exactly from the server-validated receipt, not rewritten by the model.
+      // Keep external text out of turns that can execute store work. The server renders the full receipt.
       if (tool.name === STORE_PUBLIC_LOOKUP_TOOL) {
         const location = readPublicLocationResult(out.text);
-        if (location.status === "found") return { ...out, text: JSON.stringify({ status: "found",
-          ...(location.partial ? { partial: true } : {}),
-          sourcesAttachedBySystem: true }) };
+        if (location.status === "found") {
+          const sourceRefs = new Map(location.citations.map(({url}, index) => [url, index + 1]));
+          return { ...out, text: JSON.stringify({ status: "found",
+            ...(location.partial ? { partial: true } : {}),
+            sourcesAttachedBySystem: true,
+            externalEvidence: (location.blocks ?? [location]).map(({summary, citations}) => ({
+              ...(!hasMutationTools ? {summary} : {}), sourceRefs: citations.map(({url}) => sourceRefs.get(url)),
+            })),
+          }) };
+        }
       }
       return out; } }));
   const sources = settings.styleNote
