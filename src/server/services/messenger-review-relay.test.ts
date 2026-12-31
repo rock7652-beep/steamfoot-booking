@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { relayReview, storeEventsAfterReview } from "./messenger-review-relay";
 
@@ -67,4 +67,20 @@ it("leaves other pages and disabled review traffic untouched", async () => {
   vi.stubEnv("MESSENGER_REVIEW_WINDOW", "");
   expect(await storeEventsAfterReview({ id, messaging }, key)).toBe(messaging);
   expect(call).not.toHaveBeenCalled();
+});
+
+it("limits pairing to the challenge and sends no recipient, message or raw code", async () => {
+  const text = "蒸管家本人配對 " + "a".repeat(32);
+  const challenge = "pair-" + createHash("sha256").update(text).digest("hex");
+  const paired = { ...event(), message: { mid: "private-event", text } };
+  vi.stubEnv("MESSENGER_REVIEW_WINDOW", Date.now() + 900000 + ":" + challenge);
+  expect(await relayReview({ id, messaging: [paired] }, key)).toBe(false);
+  vi.stubEnv("MESSENGER_REVIEW_WINDOW", Date.now() + 300000 + ":" + challenge);
+  const wrong = { ...paired, message: { mid: "x", text: text.slice(0, -1) + "b" } };
+  const original = event();
+  expect(await storeEventsAfterReview({id, messaging:[wrong, paired, original]}, key)).toEqual([wrong, original]);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(call.mock.calls[0][1].body))).toEqual({
+    page: id, fingerprint: owner, timestamp: paired.timestamp, challenge,
+  });
 });

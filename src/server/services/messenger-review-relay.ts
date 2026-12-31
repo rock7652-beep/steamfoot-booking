@@ -1,4 +1,4 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import type { MessengerInquiryInput } from "./messenger-inquiry";
 
 const PAGE = "1480746798455714";
@@ -15,8 +15,9 @@ export async function relayReview(
   if (!config) return false;
   const [until, owner, extra] = config.split(":");
   const now = Date.now();
-  if (extra !== undefined || !/^\d{13}$/.test(until) || !/^[a-f0-9]{64}$/.test(owner)
-    || Number(until) <= now || Number(until) > now + 1800000) return false;
+  const pairing = owner?.startsWith("pair-");
+  if (extra !== undefined || !/^\d{13}$/.test(until) || !/^(?:pair-)?[a-f0-9]{64}$/.test(owner)
+    || Number(until) <= now || Number(until) > now + (pairing ? 600000 : 1800000)) return false;
 
   // The caller isolates each event. Unmatched traffic stays in the store pipeline.
   if (!Array.isArray(entry.messaging) || entry.messaging.length !== 1) return false;
@@ -26,13 +27,22 @@ export async function relayReview(
   const ts = event?.timestamp;
   if (typeof sender !== "string" || !/^\d{6,24}$/.test(sender) || sender === PAGE
     || event.recipient?.id !== PAGE || typeof ts !== "number" || !Number.isSafeInteger(ts)
-    || Math.abs(now - ts) > 60000 || msg?.text !== QUESTION || msg.is_echo
+    || Math.abs(now - ts) > 60000 || typeof msg?.text !== "string" || msg.is_echo
     || typeof msg.mid !== "string" || !msg.mid || msg.mid.length > 256
     || msg.attachments || msg.quick_reply || event.postback) return false;
 
   const mac = (s: string) => createHmac("sha256", secret).update(s).digest("hex");
-  if (mac("review-owner:" + PAGE + "/" + sender) !== owner) return false;
-  const body = JSON.stringify({ page: PAGE, sender, mid: msg.mid, timestamp: ts, text: QUESTION });
+  const fingerprint = mac("review-owner:" + PAGE + "/" + sender);
+  let body: string;
+  if (pairing) {
+    // A pairing receipt cannot carry a recipient or authorize a send.
+    if (!/^蒸管家本人配對 [a-f0-9]{32}$/.test(msg.text)
+      || "pair-" + createHash("sha256").update(msg.text).digest("hex") !== owner) return false;
+    body = JSON.stringify({ page: PAGE, fingerprint, timestamp: ts, challenge: owner });
+  } else {
+    if (msg.text !== QUESTION || fingerprint !== owner) return false;
+    body = JSON.stringify({ page: PAGE, sender, mid: msg.mid, timestamp: ts, text: QUESTION });
+  }
   try {
     const result = await fetch(ENDPOINT, {
       method: "POST", redirect: "error", signal: AbortSignal.timeout(3000),
