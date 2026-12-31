@@ -12,14 +12,14 @@ import { isMusicCourseStore, readCourseBusinessProfile } from "./course-business
 import { courseDebitPolicy, courseBookingWasDebited, correctedCourseBookingWillDebit } from "@/lib/course-debit-policy";
 import { assertCourseSelfBookingEnabled, assertCourseSelfLeaveEnabled, assertCourseSelfRescheduleEnabled } from "./course-self-booking";
 import { recordCourseStoreNotice } from "./course-store-notices";
-import { bindMusicLesson } from "./music-lesson-periods";
+import { bindMusicLesson, prepareRegularMusicLessonSeries } from "./music-lesson-periods";
 import {courseCardStartIssue} from "@/lib/course-card-start";
 import { syncNativeMakeupExpiry, nativeDeductedLeaveIds, isNativeMusicLeaveCard, nativeLeaveWasDebited, isNativeMusicMakeup, issueNativeMusicMakeup, closeNativeMusicMakeup } from "./music-native-leave";
 import { courseCardMatchesItem } from "./music-item-compatibility";
 import { courseCardCoversDate } from "@/lib/course-card-expiry";
 import { isMusicOpeningMakeupBooking, MUSIC_OPENING_MAKEUP_OPERATION_ISSUE, MUSIC_OPENING_SELECT, readMusicOpeningCard, readMusicOpeningLesson, musicOpeningOperationIssue, musicOpeningDateIssue, type OpeningCard, type OpeningBooking } from "@/lib/music-opening-runtime";
 
-import { enqueueOperationAudit } from "./operation-audit-outbox";
+import { enqueueOperationAudit, enqueueOperationAudits } from "./operation-audit-outbox";
 import { createHash } from "node:crypto";
 import { resolveCustomerBookingWindow, type CustomerBookingWindowConfig } from "@/lib/shop-config";
 import { getStoreLimitsByStoreId } from "@/lib/feature-gate";
@@ -207,8 +207,98 @@ export async function reserveTrialCourse(actor: CourseActor, input: { sessionId:
   return courseTransaction(actor.storeId, tx => reserveCourseInTransaction(tx, actor, { ...input, cardId: null, onSite: true }, limits.maxMonthlyBookings));
 }
 
-/** A booking never changes the store's module; one answer serves every lesson of the transaction. */
+
+/** A booking never changes the store module. The same transaction can reuse this check. */
 const musicStoreOnce=(tx:Prisma.TransactionClient,storeId:string)=>oncePerTransaction(tx,`music-course-store:${storeId}`,()=>isMusicCourseStore(tx,storeId));
+const reservationSessionInclude = { template: {select:{visibility:true,isActive:true,musicSubjectId:true,musicSubject:{select:{isActive:true}}}} } satisfies Prisma.CourseSessionInclude;
+const reservationCardInclude = { members: true, musicOpeningState: { select: MUSIC_OPENING_SELECT }, plan: { select: { allowShared: true,chargeSettings:true,storeId:true,templateIds:true } } } satisfies Prisma.CoursePointCardInclude;
+type ReservationSession = Prisma.CourseSessionGetPayload<{include:typeof reservationSessionInclude}>;
+type SeriesRule = NonNullable<Awaited<ReturnType<typeof import("./sports-staging-schedule").readSportsSessionRule>>>;
+
+/** Only the roster action, under its existing store lock: one authorized learner,
+ * one card and a bounded list of confirmed sessions. No global cache. Each new
+ * booking updates the in-transaction quota, held points and time conflicts.
+ * The ordinary single-booking validation and individual durable writes remain
+ * the source of truth; unusual member/companion/makeup paths cannot use this scope. */
+export async function prepareCourseSeriesReservation(
+  tx: Prisma.TransactionClient, actor: CourseActor,
+  input: {customerId:string;cardId:string|null;requestKey:string;sessionIds:string[]},
+  maxMonthlyBookings:number|null, sportsRules:ReadonlyMap<string,SeriesRule>,
+) {
+  const {storeId}=actor;
+  const ids=[...new Set(input.sessionIds)];
+  if(actor.customerId||ids.length!==input.sessionIds.length||ids.length<1||ids.length>100)throw new AppError("VALIDATION","批次課堂範圍不正確");
+  const [sessions,card,rule,customers,previous,occupied,held,music]=await Promise.all([
+    tx.courseSession.findMany({relationLoadStrategy:"join",where:{id:{in:ids},storeId,cancelledAt:null},include:reservationSessionInclude}),
+    input.cardId?tx.coursePointCard.findFirst({relationLoadStrategy:"join",where:{id:input.cardId,storeId},include:reservationCardInclude}):Promise.resolve(null),
+    tx.courseBookingRule.findUnique({where:{storeId}}),
+    tx.$queryRaw<Array<{id:string;name:string}>>`SELECT id, name FROM "Customer" WHERE id=${input.customerId} AND "storeId"=${storeId} AND "mergedIntoCustomerId" IS NULL`,
+    tx.courseBooking.findMany({where:{storeId,requestKey:{in:ids.map(id=>`${input.requestKey}:${id}`)}}}),
+    tx.courseBooking.groupBy({by:["sessionId"],where:{storeId,sessionId:{in:ids},status:{not:"CANCELLED"}},_count:{_all:true}}),
+    input.cardId?tx.courseBooking.aggregate({where:{storeId,cardId:input.cardId,status:"RESERVED"},_sum:{pointCost:true}}):Promise.resolve({_sum:{pointCost:0}}),
+    musicStoreOnce(tx,storeId),
+  ]);
+  const days=[...new Set(sessions.map(session=>toLocalDateStr(session.startsAt)))];
+  const [closedDays,existingCustomerBookings,existingOverlaps,initialEarliest,initialLatest]=await Promise.all([
+    tx.$queryRaw<Array<{day:string;closed:boolean}>>`
+      SELECT day, COALESCE((SELECT type <> 'custom' FROM "SpecialBusinessDay" WHERE "storeId"=${storeId} AND date=day::date),
+        (SELECT NOT "isOpen" FROM "BusinessHours" WHERE "storeId"=${storeId} AND "dayOfWeek"=EXTRACT(DOW FROM day::date)::int), false) AS closed
+      FROM unnest(${days}::text[]) AS dates(day)`,
+    tx.courseBooking.findMany({where:{storeId,customerId:input.customerId,sessionId:{in:ids},status:{not:"CANCELLED"}},select:{sessionId:true}}),
+    tx.courseBooking.findMany({where:{storeId,customerId:input.customerId,status:{not:"CANCELLED"},session:{cancelledAt:null,releasedAt:null,OR:sessions.map(session=>({startsAt:{lt:session.endsAt},endsAt:{gt:session.startsAt}}))}},select:{session:{select:{startsAt:true,endsAt:true}}}}),
+    card?.musicValidityDays&&!card.musicActivatedAt?tx.courseBooking.findFirst({where:{storeId,cardId:card.id,status:"RESERVED"},orderBy:{session:{startsAt:"asc"}},select:{session:{select:{startsAt:true}}}}):Promise.resolve(null),
+    card?.musicValidityDays&&!card.musicActivatedAt?tx.courseBooking.findFirst({where:{storeId,cardId:card.id,status:"RESERVED"},orderBy:{session:{startsAt:"desc"}},select:{session:{select:{startsAt:true}}}}):Promise.resolve(null),
+  ]);
+  const sessionById=new Map(sessions.map(row=>[row.id,row]));
+  const priorByRequest=new Map(previous.map(row=>[row.requestKey,row]));
+  const occupiedById=new Map(occupied.map(row=>[row.sessionId,row._count._all]));
+  const duplicateIds=new Set(existingCustomerBookings.map(row=>row.sessionId));
+  const conflicts=existingOverlaps.map(row=>row.session);
+  const closed=new Set(closedDays.filter(row=>row.closed).map(row=>row.day));
+  let heldPoints=held._sum.pointCost??0;
+  let earliest=initialEarliest?.session.startsAt??null,latest=initialLatest?.session.startsAt??null;
+  let quotaMonth=toLocalDateStr().slice(0,7);
+  let used=maxMonthlyBookings===null?0:await tx.courseBooking.count({where:courseMonthlyBookingWhere(storeId)});
+  // These are catalog/qualification facts, not balances or bookings. The map
+  // belongs exclusively to this transaction and this confirmed card/template.
+  const facts=new Map<string,Promise<unknown>>();
+  const once=<T>(key:string,read:()=>Promise<T>):Promise<T>=>{
+    const known=facts.get(key);if(known)return known as Promise<T>;
+    const value=read();facts.set(key,value);return value;
+  };
+  const coachCheck=sportsCardCoachCheck(tx,storeId);
+  let preparedMusic:ReturnType<typeof prepareRegularMusicLessonSeries>|undefined;
+  const musicBinding=()=>preparedMusic??=prepareRegularMusicLessonSeries(tx,storeId,input.customerId,card);
+  const audits:Parameters<typeof enqueueOperationAudits>[0][number][]=[];
+  return {
+    tx,storeId,actorId:actor.userId,customerId:input.customerId,cardId:input.cardId,
+    requestKey:input.requestKey,sessionIds:new Set(ids),maxMonthlyBookings,
+    card,rule,customers,music,sportsRules,once,coachCheck,musicBinding,
+    queueAudit:(input:Parameters<typeof enqueueOperationAudits>[0][number]["input"],eventKey:string)=>{audits.push({input,eventKey});},
+    flush:()=>enqueueOperationAudits(audits,tx),
+    session:(id:string)=>sessionById.get(id)??null,
+    previous:(key:string)=>priorByRequest.get(key)??null,
+    closed:(day:string)=>closed.has(day),
+    duplicate:(id:string)=>duplicateIds.has(id),
+    occupied:(id:string)=>occupiedById.get(id)??0,
+    held:()=>heldPoints,
+    overlaps:(session:ReservationSession)=>conflicts.some(p=>p.startsAt<session.endsAt&&p.endsAt>session.startsAt),
+    musicDates:()=>[earliest?{session:{startsAt:earliest}}:null,latest?{session:{startsAt:latest}}:null] as const,
+    async used() {
+      const now=new Date(),month=toLocalDateStr(now).slice(0,7);
+      if(month!==quotaMonth){used=await tx.courseBooking.count({where:courseMonthlyBookingWhere(storeId,now)});quotaMonth=month;}
+      return used;
+    },
+    record(session:ReservationSession,pointCost:number,createdAt:Date) {
+      duplicateIds.add(session.id);occupiedById.set(session.id,(occupiedById.get(session.id)??0)+1);
+      conflicts.push({startsAt:session.startsAt,endsAt:session.endsAt});heldPoints+=pointCost;if(toLocalDateStr(createdAt).slice(0,7)===quotaMonth)used++;
+      if(!earliest||session.startsAt<earliest)earliest=session.startsAt;
+      if(!latest||session.startsAt>latest)latest=session.startsAt;
+    },
+  };
+}
+type SeriesReservation = Awaited<ReturnType<typeof prepareCourseSeriesReservation>>;
+
 export async function reserveCourseInTransaction(
   tx: Prisma.TransactionClient,
   actor: CourseActor,
@@ -232,16 +322,19 @@ export async function reserveCourseInTransaction(
     allowOverCapacity?: boolean;
   },
   maxMonthlyBookings: number | null,
-  options: { existingWaitlistEntryId?: string; manualWaitlistPromotion?: boolean; memberReschedule?: boolean; sportsMemberTrial?: boolean } = {},
+  options: { existingWaitlistEntryId?: string; manualWaitlistPromotion?: boolean; memberReschedule?: boolean; sportsMemberTrial?: boolean; series?:SeriesReservation } = {},
 ) {
   const { storeId } = actor;
+  const series=options.series;
+  if(series&&(series.tx!==tx||series.storeId!==storeId||series.actorId!==actor.userId||actor.customerId||series.customerId!==input.customerId||series.cardId!==input.cardId||series.maxMonthlyBookings!==maxMonthlyBookings||!series.sessionIds.has(input.sessionId)||input.requestKey!==`${series.requestKey}:${input.sessionId}`||!input.onSite||input.companionIndex||input.makeupForBookingId||input.musicRescheduleFromBookingId||input.trialPrice!==undefined||options.existingWaitlistEntryId||options.manualWaitlistPromotion||options.memberReschedule||options.sportsMemberTrial))return fail("批次預約範圍不正確");
+  const isMusic=()=>series?Promise.resolve(series.music):musicStoreOnce(tx,storeId);
   if (isMusicOpeningMakeupBooking(input as { bookingKind?: string; musicOpeningMakeupEntitlementId?: string | null }) || "musicOpeningMakeupEntitlementId" in input) return fail(MUSIC_OPENING_MAKEUP_OPERATION_ISSUE);
   const deferred = input.deferredPayment === true;
   if (deferred) {
     if (actor.customerId || input.cardId || !input.customerId || input.trialPrice !== undefined)
       return fail("待繳費排課僅限店家替已建檔學員安排");
     // The module lookup uses the main client's connection; ask once per transaction, not once per lesson.
-    if (!(await oncePerTransaction(tx,`sports-native:${storeId}`,()=>sportsNativePreview(storeId))) && !(await musicStoreOnce(tx,storeId)))
+    if (!(await oncePerTransaction(tx,`sports-native:${storeId}`,()=>sportsNativePreview(storeId))) && !(await isMusic()))
       return fail("此模組未開放待繳費安排");
   }
   if(input.cardId===null&&!deferred){
@@ -252,7 +345,7 @@ export async function reserveCourseInTransaction(
       input.trialPrice=quote.trialPrice;
     }
   }
-  const previous = await tx.courseBooking.findUnique({
+  const previous = series?series.previous(input.requestKey):await tx.courseBooking.findUnique({
     where: { storeId_requestKey: { storeId, requestKey: input.requestKey } },
   });
   if (previous) {
@@ -272,23 +365,22 @@ export async function reserveCourseInTransaction(
     return previous;
   }
   if (maxMonthlyBookings !== null) {
-    const used = await tx.courseBooking.count({
+    const used = series?await series.used():await tx.courseBooking.count({
       where: courseMonthlyBookingWhere(storeId),
     });
     if (used >= maxMonthlyBookings)
       throw new AppError("FORBIDDEN", "已達方案本月預約額度上限");
   }
-  // One statement each instead of one per relation: a series repeats these reads for every lesson on a single connection.
-  const [session, card, rule, customers] = await Promise.all([
+  const [session, card, rule, customers] = series?[series.session(input.sessionId),series.card,series.rule,series.customers] as const:await Promise.all([
     tx.courseSession.findFirst({
-      relationLoadStrategy: "join",
+      relationLoadStrategy:"join",
       where: { id: input.sessionId, storeId, cancelledAt: null },
-      include: { template: {select:{visibility:true,isActive:true,musicSubjectId:true,musicSubject:{select:{isActive:true}}}} },
+      include: reservationSessionInclude,
     }),
     input.cardId ? tx.coursePointCard.findFirst({
-      relationLoadStrategy: "join",
+      relationLoadStrategy:"join",
       where: { id: input.cardId, storeId },
-      include: { members: true, musicOpeningState: { select: MUSIC_OPENING_SELECT }, plan: { select: { allowShared: true,chargeSettings:true,storeId:true,templateIds:true } } },
+      include: reservationCardInclude,
     }) : Promise.resolve(null),
     tx.courseBookingRule.findUnique({ where: { storeId } }),
     input.customerId ? tx.$queryRaw<
@@ -326,14 +418,15 @@ export async function reserveCourseInTransaction(
   let seatLimit = courseHasSeatLimit(session ?? {});
   {
     const {readSportsSessionRule}=await import('./sports-staging-schedule');
-    const sessionRule=await readSportsSessionRule(tx,storeId,input.sessionId);
+    const sessionRule=series?series.sportsRules.get(input.sessionId)??null:await readSportsSessionRule(tx,storeId,input.sessionId);
     seatLimit = courseHasSeatLimit(session ?? {}, sessionRule?.enrollment);
     if((sessionRule?.enrollment==="OPEN"||sessionRule?.enrollment==="ASSIGNED")&&!options.memberReschedule)assertCourseSchedulingMode(rule,sessionRule.enrollment);
     if(input.companionIndex&&sessionRule?.enrollment==='ASSIGNED')return fail('指定學員課程不使用同行預約');
     if(actor.customerId&&sessionRule?.enrollment==='ASSIGNED')return fail('本堂僅限店家指定學員，不開放自行選課');
-    if (card && session && !(await musicStoreOnce(tx,storeId))) {
+    if (card && session && !(await isMusic())) {
       sportsCard = !!sessionRule;
-      const compatibleTemplateIds=await (await import("./sports-teaching-templates")).readSportsTeachingTemplates(tx,storeId,session.template.musicSubjectId);
+      const readTemplates=async()=>(await import("./sports-teaching-templates")).readSportsTeachingTemplates(tx,storeId,session.template.musicSubjectId);
+      const compatibleTemplateIds=await (series?series.once("sports-teaching:"+session.template.musicSubjectId,readTemplates):readTemplates());
       const rights = resolveSportsEntitlement(
         { ...card, templateRestricted: card.requestKey?.startsWith("no-show-makeup:") ?? false },
         { templateId: session.templateId, subjectId: session.template.musicSubjectId ?? null,
@@ -349,7 +442,7 @@ export async function reserveCourseInTransaction(
   const cardCharge=courseChargeSettings.safeParse(cardChargeSettings(card));
   if(cardChargeSettings(card)!=null&&!cardCharge.success)return fail('方案授課約定待核對');
   if(session&&card&&cardCharge.success){
-    const allowsCoach=sportsCard?await sportsCardCoachCheck(tx,storeId)(card,session):courseChargeAllowsProvider(cardCharge.data,session.coachId);
+    const allowsCoach=sportsCard?await (series?.coachCheck??sportsCardCoachCheck(tx,storeId))(card,session):courseChargeAllowsProvider(cardCharge.data,session.coachId);
     if(!allowsCoach)return fail('此方案未開放所選授課人員');
   }
   if(session?.chargeSnapshot){
@@ -390,7 +483,7 @@ export async function reserveCourseInTransaction(
   await isMusicPilotMakeupCard(tx,storeId,card,session.startsAt);
   await isNativeMusicMakeup(tx,storeId,card,session.startsAt);
   if (input.companionIndex) {
-    const music = await musicStoreOnce(tx,storeId);
+    const music = await isMusic();
     if (music || !card || card.termSessionIds.length || (!existingWaitlistEntry && !card.plan.allowShared) || !input.reserverCustomerId || !card.members.some(m => m.customerId === input.reserverCustomerId))
       return fail("此方案未開放自由選課同行預約");
     if (!existingWaitlistEntry && await getCourseSharedCardStateInTransaction(tx, storeId) !== "ENABLED")
@@ -399,20 +492,24 @@ export async function reserveCourseInTransaction(
       return fail("同行預約資料不正確");
   }
   if (card && card.unit !== "SESSION") {
-    const music = await musicStoreOnce(tx,storeId);
+    const music = await isMusic();
     if(music)return fail("音樂教室只使用堂數方案，不能以點數預約");
   }
   if(card?.termSessionIds?.length&&!card.termSessionIds.includes(session.id))return fail("期課方案僅能使用指定課次");
   if (card?.closedAt) return fail("此方案已退款或結清，不能預約");
-  if (await musicStoreOnce(tx,storeId) && card?.templateIds?.length && !(musicTeachingSubjectId(session.templateId) ? await cardCoversTeachingItem(tx,storeId,session.templateId,card.templateIds) : await courseCardMatchesItem(tx, storeId, card.templateIds, session.templateId))) return fail("此方案不適用本堂課");
+  if(await isMusic() && card?.templateIds?.length){
+    const check=()=>musicTeachingSubjectId(session.templateId)?cardCoversTeachingItem(tx,storeId,session.templateId,card.templateIds):courseCardMatchesItem(tx,storeId,card.templateIds,session.templateId);
+    if(!await (series?series.once("music-item:"+session.templateId,check):check()))return fail("此方案不適用本堂課");
+  }
   if(card?.musicJoinSessionId) {
-    const first=await tx.courseSession.findFirst({where:{id:card.musicJoinSessionId,storeId},select:{startsAt:true}});
+    const readFirst=()=>tx.courseSession.findFirst({where:{id:card.musicJoinSessionId!,storeId},select:{startsAt:true}});
+    const first=await (series?series.once("music-join:"+card.musicJoinSessionId,readFirst):readFirst());
     const startIssue=courseCardStartIssue(true,first?.startsAt,session.startsAt);
     if(startIssue)return fail(startIssue);
   }
   if (input.makeupForBookingId) {
     if (actor.customerId || !card || card.unit !== "SESSION") return fail("補課僅由店長使用原堂數方案安排");
-    const music = await musicStoreOnce(tx,storeId);
+    const music = await isMusic();
     const source = await tx.courseBooking.findFirst({where:{id:input.makeupForBookingId,storeId,customerId:input.customerId,cardId:card.id,status:"CANCELLED",absenceKind:"STUDENT_LEAVE"},include:{session:{include:{template:true}}}});
     if (source && isMusicOpeningMakeupBooking(source)) return fail(MUSIC_OPENING_MAKEUP_OPERATION_ISSUE);
     if (!music || !source || await nativeLeaveWasDebited(tx,storeId,source.id) || source.session.templateId !== session.templateId || source.session.startsAt >= session.startsAt) return fail("請選擇此學員同課程、原方案的待補課紀錄");
@@ -433,12 +530,12 @@ export async function reserveCourseInTransaction(
     if ((window.opensAt && now < window.opensAt) || session.startsAt > window.closesAt) return fail("此課程尚未開放會員預約，請依店家開放期限預約");
   }
   const sessionDay = toLocalDateStr(session.startsAt);
-  const closed = await tx.$queryRaw<Array<{closed:boolean}>>`SELECT COALESCE((SELECT type <> 'custom' FROM "SpecialBusinessDay" WHERE "storeId"=${storeId} AND date=${new Date(sessionDay+'T00:00:00Z')}::date), (SELECT NOT "isOpen" FROM "BusinessHours" WHERE "storeId"=${storeId} AND "dayOfWeek"=EXTRACT(DOW FROM ${new Date(sessionDay+'T00:00:00Z')}::date)::int), false) AS closed`;
+  const closed = series?[{closed:series.closed(sessionDay)}]:await tx.$queryRaw<Array<{closed:boolean}>>`SELECT COALESCE((SELECT type <> 'custom' FROM "SpecialBusinessDay" WHERE "storeId"=${storeId} AND date=${new Date(sessionDay+'T00:00:00Z')}::date), (SELECT NOT "isOpen" FROM "BusinessHours" WHERE "storeId"=${storeId} AND "dayOfWeek"=EXTRACT(DOW FROM ${new Date(sessionDay+'T00:00:00Z')}::date)::int), false) AS closed`;
   if (closed[0]?.closed) return fail("店家公休日無法新增預約");
   if (card && (!courseCardCoversDate(card, storeId, now) || !courseCardCoversDate(card, storeId, session.startsAt)))
     return fail("方案已到期或不涵蓋上課日期");
   if(card?.musicValidityDays && !card.musicActivatedAt) {
-    const [earliest,latest]=await Promise.all([
+    const [earliest,latest]=series?series.musicDates():await Promise.all([
       tx.courseBooking.findFirst({where:{storeId,cardId:card.id,status:"RESERVED"},orderBy:{session:{startsAt:"asc"}},select:{session:{select:{startsAt:true}}}}),
       tx.courseBooking.findFirst({where:{storeId,cardId:card.id,status:"RESERVED"},orderBy:{session:{startsAt:"desc"}},select:{session:{select:{startsAt:true}}}}),
     ]);
@@ -446,7 +543,7 @@ export async function reserveCourseInTransaction(
     const last=latest?.session.startsAt && latest.session.startsAt>session.startsAt ? latest.session.startsAt : session.startsAt;
     if(last>musicCourseExpiry(first,card.musicValidityDays))return fail("預約超過首次上課起算的方案效期，請調整日期");
   }
-  const [duplicate, occupied, held] = await Promise.all([
+  const [duplicate, occupied, held] = series?[series.duplicate(session.id),series.occupied(session.id),{_sum:{pointCost:series.held()}}] as const:await Promise.all([
     input.customerId ? tx.courseBooking.findFirst({
       where: {
         storeId,
@@ -466,11 +563,14 @@ export async function reserveCourseInTransaction(
   if (duplicate) return fail("此上課人已預約本堂課");
   if (seatLimit && occupied >= session.capacity && !(input.allowOverCapacity && !actor.customerId)) return fail("本堂課已滿班，請由店長確認加人");
   if (input.customerId) {
-    const overlap = await tx.courseBooking.findFirst({where:{storeId,customerId:input.customerId,status:{not:"CANCELLED"},session:{cancelledAt:null,releasedAt:null,startsAt:{lt:session.endsAt},endsAt:{gt:session.startsAt}}},select:{id:true}});
+    const overlap = series?series.overlaps(session):await tx.courseBooking.findFirst({where:{storeId,customerId:input.customerId,status:{not:"CANCELLED"},session:{cancelledAt:null,releasedAt:null,startsAt:{lt:session.endsAt},endsAt:{gt:session.startsAt}}},select:{id:true}});
     if(overlap) return fail("學員同時段已有課程，請先調整上課時間");
   }
   if (card && card.remaining - (held._sum.pointCost ?? 0) < bookingCost)
     return fail(card.unit === "SESSION" ? "方案可用堂數不足" : "方案可用點數不足");
+  // Read native lesson identity only after card, customer and session checks pass,
+  // before the first new row could appear as an unassigned historical lesson.
+  const preparedMusicBinding=series?await series.musicBinding():null;
   const booking = await tx.courseBooking.create({
     data: {
       sessionId:input.sessionId,cardId:input.cardId,customerId:input.customerId,requestKey:input.requestKey,
@@ -490,7 +590,8 @@ export async function reserveCourseInTransaction(
       ...(openingSlot ? {musicOpeningSourceLessonKey:openingSlot.sourceLessonKey,musicOpeningTermKey:openingSlot.sourceTermKey,musicOpeningLessonOrdinal:openingSlot.originalLessonOrdinal}:{}),
     },
   });
-  await bindMusicLesson(tx, storeId, booking, card, input.musicRescheduleFromBookingId);
+  if(preparedMusicBinding)await preparedMusicBinding(booking);
+  else await bindMusicLesson(tx, storeId, booking, card, input.musicRescheduleFromBookingId);
   if (card) await tx.coursePointEntry.create({
     data: {
       storeId,
@@ -501,7 +602,10 @@ export async function reserveCourseInTransaction(
       actorUserId: actor.userId,
     },
   });
-  await enqueueOperationAudit({ actorUserId: actor.userId, actorNameSnapshot: actor.name, storeId, module: "COURSE", targetType: "CourseBooking", targetId: booking.id, action: "CREATE", summary: `建立課程預約：${booking.customerName} · ${session.nameSnapshot}`, after: {customerName:booking.customerName,nameSnapshot:session.nameSnapshot,startsAt:session.startsAt.toISOString()} }, tx, input.requestKey);
+  const audit={ actorUserId: actor.userId, actorNameSnapshot: actor.name, storeId, module: "COURSE" as const, targetType: "CourseBooking", targetId: booking.id, action: "CREATE", summary: `建立課程預約：${booking.customerName} · ${session.nameSnapshot}`, after: {customerName:booking.customerName,nameSnapshot:session.nameSnapshot,startsAt:session.startsAt.toISOString()} };
+  if(series)series.queueAudit(audit,input.requestKey);
+  else await enqueueOperationAudit(audit,tx,input.requestKey);
+  series?.record(session,booking.pointCost,booking.createdAt);
   if(!options.memberReschedule && actor.customerId)await recordCourseStoreNotice(tx,actor,{subjectKey:`booking:${booking.id}`,kind:"BOOKING",customerName:booking.customerName,courseName:session.nameSnapshot,coachId:session.coachId,startsAt:session.startsAt});
   return booking;
 }
