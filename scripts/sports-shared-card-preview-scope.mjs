@@ -181,3 +181,27 @@ export function assertSportsSharedCardPreviewEnvironment(env) {
     throw new Error("Sports shared-card Preview requires the existing isolated database for both connections.");
   }
 }
+
+/** One shared no-delivery guard for the two exact course performance Previews.
+ * @param {Readonly<Record<string,string|undefined>>} env
+ */
+export function assertCourseSeriesPerformancePreviewEnvironment(env) {
+  assertSportsSharedCardPreviewEnvironment(env);
+  if (![COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH,CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH].includes(env.VERCEL_GIT_COMMIT_REF??"") || env.VERCEL !== "1" || env.VERCEL_PROJECT_ID !== "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR" ||
+      env.PRODUCTION_MIGRATION_TARGET || env.LINE_DELIVERY_RESUME_AT || env.OPENAI_API_KEY ||
+      env.BRAND_AI_ENABLED !== "0" || env.BEAUTY_NOTIFICATIONS_ENABLED !== "0" ||
+      (env.BEAUTY_DATABASE_MODE ?? "legacy") !== "legacy" || env.BEAUTY_DATABASE_URL) {
+    throw new Error("Course series performance Preview requires its exact isolated project with migrations, AI and outbound delivery disabled.");
+  }
+}
+
+/** Native fitness acceptance only for #1811's two synthetic stores, never a live store.
+ * @param {string|undefined} storeId
+ * @param {Readonly<Record<string,string|undefined>>} env
+ */
+export function calendarCoachQualificationSportsPreview(storeId,env=process.env){
+ if(env.VERCEL_GIT_COMMIT_REF!==CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH||
+    !["calendar-coach-qa-1811-parent","calendar-coach-qa-1811-child"].includes(storeId??"")||
+    env.SPORTS_LIVE_FLOW_QA||env.SPORTS_REDESIGN_STAGING||env.SPORTS_REDESIGN_PREVIEW||env.SPORTS_REDESIGN_PRODUCTION)return false;
+ try{assertCourseSeriesPerformancePreviewEnvironment(env);return true;}catch{return false;}
+}

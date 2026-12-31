@@ -1,4 +1,4 @@
-import { COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH, CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH, OPS_CENTER_PREVIEW_BRANCH,SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH } from "./sports-shared-card-preview-scope.mjs";
+import { COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH, CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH, assertCourseSeriesPerformancePreviewEnvironment, OPS_CENTER_PREVIEW_BRANCH,SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH } from "./sports-shared-card-preview-scope.mjs";
 import {assertSubscriptionReferralQa} from './subscription-referral-qa-scope.mjs';
 import {assertCompactOperationsPreview} from "./compact-operations-preview-scope.mjs";
 import {isMarketingPublicationLocalQa} from './marketing-publication-local-qa.mjs';
@@ -304,13 +304,7 @@ export function assertConsultationPreviewEnvironment(env) {
  */
 export function assertReviewedReleaseEnvironment(env) {
   if ([env.VERCEL_GIT_COMMIT_REF, env.WORKERS_CI_BRANCH, env.CF_PAGES_BRANCH].some(ref => ref === COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH || ref === CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH)) {
-    assertSportsSharedCardPreviewEnvironment(env);
-    if (env.VERCEL !== "1" || env.VERCEL_PROJECT_ID !== "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR" ||
-        env.PRODUCTION_MIGRATION_TARGET || env.LINE_DELIVERY_RESUME_AT || env.OPENAI_API_KEY ||
-        env.BRAND_AI_ENABLED !== "0" || env.BEAUTY_NOTIFICATIONS_ENABLED !== "0" ||
-        (env.BEAUTY_DATABASE_MODE ?? "legacy") !== "legacy" || env.BEAUTY_DATABASE_URL) {
-      throw new Error("Course series performance Preview requires its exact isolated project with migrations, AI and outbound delivery disabled.");
-    }
+    assertCourseSeriesPerformancePreviewEnvironment(env);
     return "module-roster-preview";
   }
 
