@@ -113,7 +113,7 @@ afterAll(async () => {
 beforeEach(() => { roundTripMs = 0; });
 
 /** A continuous weekly series, one learner to add, optionally a paid plan that covers every lesson. */
-async function series(lessons: number, withCard = false) {
+async function series(lessons: number, withCard = false, sports = true) {
   const id = randomUUID(), customerId = `learner-${id}`, template = await templateId();
   await direct.$executeRaw`INSERT INTO "Customer" VALUES (${customerId},${STORE},'合成學員',NULL)`;
   const first = Date.UTC(2099, 0, 5, 2) + Math.floor(Math.random() * 5000) * 60000;
@@ -122,7 +122,7 @@ async function series(lessons: number, withCard = false) {
     const startsAt = new Date(first + i * 7 * 86400000);
     return { id: sessionId, storeId: STORE, templateId: template, roomId: "room", coachId: COACH, nameSnapshot: "合成課程", startsAt, endsAt: new Date(+startsAt + 3600000), pointCost: 1, capacity: 8, requestKey: id, requestIndex: i, createdById: "manager" };
   }) });
-  await direct.$executeRaw`INSERT INTO "SportsStagingSessionRule" SELECT unnest(${sessionIds}::text[]),${STORE},'WEEKLY','OPEN',NULL,0,'{}'::jsonb`;
+  if (sports) await direct.$executeRaw`INSERT INTO "SportsStagingSessionRule" SELECT unnest(${sessionIds}::text[]),${STORE},'WEEKLY','OPEN',NULL,0,'{}'::jsonb`;
   if (withCard) {
     await direct.coursePointPlan.create({ data: { id: `plan-${id}`, storeId: STORE, name: `合成方案 ${id}`, unit: "SESSION", points: lessons, validDays: 90, templateIds: [template] } });
     await direct.coursePointCard.create({ data: { id: `card-${id}`, storeId: STORE, planId: `plan-${id}`, nameSnapshot: "合成方案", unit: "SESSION", remaining: lessons, expiresAt: new Date("2200-01-01"), templateIds: [template], requestKey: `purchase-${id}`, members: { create: { customerId } } } });
@@ -249,7 +249,7 @@ it.skipIf(!adminUrl).each([
   const entries = await direct.coursePointEntry.findMany({ where: { storeId: STORE, bookingId: { in: bookings.map(b => b.id) } } });
   expect(entries).toHaveLength(paid ? lessons : 0);
   expect(entries.every(e => e.kind === "RESERVE" && e.points === 1)).toBe(true);
-  if (s.input.cardId) {
+  if ("cardId" in s.input && s.input.cardId) {
     const card = await direct.coursePointCard.findUniqueOrThrow({ where: { id: s.input.cardId } });
     expect(card.remaining).toBe(lessons);
     expect(card.remaining - bookings.reduce((sum, b) => sum + b.pointCost, 0)).toBe(0);
@@ -257,15 +257,46 @@ it.skipIf(!adminUrl).each([
   // Replaying the same authorized request must not create extra bookings or holds.
   expect((await enroll(s.input)).result).toEqual({ success: true, count: lessons });
   expect(await direct.courseBooking.count({ where: { storeId: STORE, customerId: s.customerId } })).toBe(lessons);
-  if (s.input.cardId) expect(await direct.coursePointEntry.count({ where: { storeId: STORE, cardId: s.input.cardId } })).toBe(lessons);
+  if ("cardId" in s.input && s.input.cardId) expect(await direct.coursePointEntry.count({ where: { storeId: STORE, cardId: s.input.cardId } })).toBe(lessons);
 }, 45000);
 
 it.skipIf(!adminUrl)("48-lesson series rolls back every booking and reserve when the final lesson exceeds the card balance", async () => {
   const s = await series(48, true);
-  const cardId = s.input.cardId!;
+  if (!("cardId" in s.input) || !s.input.cardId) throw Error("Missing paid fixture");
+  const cardId = s.input.cardId;
   await direct.coursePointCard.update({ where: { id: cardId }, data: { remaining: 47 } });
   expect((await enroll(s.input)).result).toMatchObject({ success: false });
   expect(await direct.courseBooking.count({ where: { storeId: STORE, customerId: s.customerId } })).toBe(0);
   expect(await direct.coursePointEntry.count({ where: { storeId: STORE, cardId } })).toBe(0);
   expect((await direct.coursePointCard.findUniqueOrThrow({ where: { id: cardId } })).remaining).toBe(47);
 }, 30000);
+
+it.skipIf(!adminUrl).each([24, 48])("music course: %i paid lessons with concurrent reads and exactly one hold per lesson", async (lessons) => {
+  await direct.$executeRaw`UPDATE "StoreFeatureEntitlement" SET "featureKey"='business.music' WHERE "storeId"=${STORE}`;
+  try {
+    const s = await series(lessons, true, false);
+    if (!("cardId" in s.input) || !s.input.cardId) throw Error("Missing paid fixture");
+    const cardId = s.input.cardId;
+    roundTripMs = 10;
+    const saving = enroll(s.input);
+    await untilLocked();
+    const reads = Promise.allSettled(Array.from({ length: 5 }, () => course.courseSession.count({ where: { storeId: STORE } })));
+    const saved = await saving;
+    const readResults = await reads;
+    console.info("[long-music-series-acceptance]", { lessons, saveMs: saved.ms, failedReads: readResults.filter(r => r.status === "rejected").length, queries: saved.queries.length });
+    expect(saved.result).toEqual({ success: true, count: lessons });
+    expect(readResults.every(r => r.status === "fulfilled")).toBe(true);
+    roundTripMs = 0;
+    const bookings = await direct.courseBooking.findMany({ where: { storeId: STORE, customerId: s.customerId } });
+    expect(bookings.map(b => b.sessionId).sort()).toEqual(s.sessionIds);
+    expect(bookings.every(b => b.cardId === cardId && b.bookingKind === "CARD" && b.status === "RESERVED")).toBe(true);
+    expect(await direct.coursePointEntry.count({ where: { storeId: STORE, cardId, kind: "RESERVE", points: 1 } })).toBe(lessons);
+    expect((await direct.coursePointCard.findUniqueOrThrow({ where: { id: cardId } })).remaining).toBe(lessons);
+    expect((await enroll(s.input)).result).toEqual({ success: true, count: lessons });
+    expect(await direct.courseBooking.count({ where: { storeId: STORE, customerId: s.customerId } })).toBe(lessons);
+    expect(await direct.coursePointEntry.count({ where: { storeId: STORE, cardId } })).toBe(lessons);
+  } finally {
+    roundTripMs = 0;
+    await direct.$executeRaw`UPDATE "StoreFeatureEntitlement" SET "featureKey"='business.fitness' WHERE "storeId"=${STORE}`;
+  }
+}, 45000);
