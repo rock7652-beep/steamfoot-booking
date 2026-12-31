@@ -3,7 +3,7 @@
 // Generation now commits two lessons at a time. "Add a learner to following lessons" is still one transaction, so it must
 // not repeat the catalog and module checks for every lesson. This runs both real paths, the real store transaction and the
 // real catalog checks on PostgreSQL, one connection per client, with a delayed round trip.
-// Needs ENROLL_SERIES_POOL_PG_URL (loopback, may create databases); a database is created and dropped by this file.
+// Needs ENROLL_SERIES_POOL_PG_URL (loopback or the acceptance runner's owned socket, may create databases); a database is created and dropped by this file.
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -13,6 +13,7 @@ import { PrismaClient } from "../../generated/course-client";
 import { installAuditOutboxTestSchema } from "./helpers/audit-outbox-test-schema";
 import { withExplicitRelationJoins } from "@/lib/explicit-relation-joins";
 import { startLatencyProxy } from "./helpers/latency-proxy";
+import { isOwnedTestSocket } from "./helpers/owned-test-socket.mjs";
 
 const adminUrl = process.env.ENROLL_SERIES_POOL_PG_URL;
 const database = `enroll_series_${randomUUID().slice(0, 8)}_test`;
@@ -52,6 +53,8 @@ beforeAll(async () => {
   if (!adminUrl) return;
   const base = new URL(adminUrl);
   if (!["127.0.0.1", "localhost"].includes(base.hostname)) throw Error("Only a disposable loopback PostgreSQL is permitted");
+  const socket = base.searchParams.get("host");
+  if (socket && !isOwnedTestSocket(socket, process.env.QA_OWNED_PG_SOCKET)) throw Error("Only the owned disposable socket is permitted");
   vi.stubEnv("VERCEL_ENV", "production");
   const admin = new Client({ connectionString: adminUrl });
   await admin.connect();
@@ -59,7 +62,7 @@ beforeAll(async () => {
   for (const role of ["anon", "authenticated", "service_role", "enroll_series_app"])
     await admin.query(`DO $$ BEGIN CREATE ROLE ${role} ${role === "enroll_series_app" ? "LOGIN" : "NOLOGIN"}; EXCEPTION WHEN duplicate_object THEN NULL; END $$`);
   await admin.end();
-  base.pathname = `/${database}`; base.search = "";
+  base.pathname = `/${database}`; base.search = socket ? `?host=${encodeURIComponent(socket)}` : "";
   const ddl = new Client({ connectionString: base.toString() });
   await ddl.connect();
   await ddl.query(execFileSync("node_modules/.bin/prisma", ["migrate", "diff", "--from-empty", "--to-schema-datamodel", "course-prisma/schema.prisma", "--script"], { encoding: "utf8" }));
@@ -76,10 +79,11 @@ beforeAll(async () => {
   await ddl.query("SET sports_migration.app_role='enroll_series_app'");
   await ddl.query(readFileSync("scripts/sql/sports-permanent-series-candidate.sql", "utf8"));
   await ddl.end();
-  proxy = await startLatencyProxy(Number(base.port || 5432), () => roundTripMs);
+  const port = Number(base.port || 5432);
+  proxy = await startLatencyProxy(socket ? { path: `${socket}/.s.PGSQL.${port}` } : { host: "127.0.0.1", port }, () => roundTripMs);
   direct = new PrismaClient({ datasourceUrl: base.toString() });
   await installAuditOutboxTestSchema(base.toString(), direct);
-  base.port = String(proxy.port);
+  base.hostname = "127.0.0.1"; base.port = String(proxy.port);
   base.search = "?connection_limit=1&pool_timeout=10";
   const logged = new PrismaClient({ datasourceUrl: base.toString(), log: [{ emit: "event", level: "query" }] });
   logged.$on("query", event => { queries.push(event.query); });

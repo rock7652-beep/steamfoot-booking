@@ -1,7 +1,7 @@
 import net from "node:net";
 
 /** Loopback TCP proxy that delays each direction, so a disposable PostgreSQL answers with a production-like round trip. */
-export async function startLatencyProxy(port: number, roundTripMs: () => number) {
+export async function startLatencyProxy(target: { host: string; port: number } | { path: string }, roundTripMs: () => number) {
   const sockets = new Set<net.Socket>();
   const relay = (from: net.Socket, to: net.Socket) => {
     let last = 0;
@@ -14,7 +14,7 @@ export async function startLatencyProxy(port: number, roundTripMs: () => number)
     from.on("error", () => to.destroy());
   };
   const server = net.createServer(client => {
-    const upstream = net.connect(port, "127.0.0.1");
+    const upstream = net.connect(target);
     for (const socket of [client, upstream]) { socket.setNoDelay(true); sockets.add(socket); socket.on("close", () => sockets.delete(socket)); }
     relay(client, upstream); relay(upstream, client);
   });
