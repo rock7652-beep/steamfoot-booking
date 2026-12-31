@@ -1,7 +1,14 @@
 import { createHash, createHmac } from "node:crypto";
 import type { MessengerInquiryInput } from "./messenger-inquiry";
 
-const PAGE = "1480746798455714";
+const OWNER_PAGE = "1480746798455714";
+const TEST_PAGE = "1618814324642473";
+
+// An invalid override disables review routing, never redirecting a store.
+function reviewPage() {
+  const selected = process.env.MESSENGER_REVIEW_TEST_PAGE;
+  return selected === undefined ? OWNER_PAGE : selected === TEST_PAGE ? TEST_PAGE : null;
+}
 const ENDPOINT = "https://steamfoot-meta-review.vercel.app/api/messenger/webhook";
 const QUESTION = "測試 蒸管家明天下午有哪些空位？";
 
@@ -10,7 +17,8 @@ export async function relayReview(
   entry: { id: string; messaging?: MessengerInquiryInput[] },
   secret: string,
 ): Promise<boolean> {
-  if (entry.id !== PAGE || process.env.VERCEL_ENV !== "production") return false;
+  const PAGE = reviewPage();
+  if (!PAGE || entry.id !== PAGE || process.env.VERCEL_ENV !== "production") return false;
   const config = process.env.MESSENGER_REVIEW_WINDOW;
   if (!config) return false;
   const [until, owner, extra] = config.split(":");
@@ -61,7 +69,7 @@ export async function storeEventsAfterReview(
   secret: string,
 ): Promise<MessengerInquiryInput[]> {
   const events = Array.isArray(entry.messaging) ? entry.messaging : [];
-  if (entry.id !== PAGE || !process.env.MESSENGER_REVIEW_WINDOW) return events;
+  if (entry.id !== reviewPage() || !process.env.MESSENGER_REVIEW_WINDOW) return events;
   const remaining: MessengerInquiryInput[] = [];
   for (const event of events) {
     if (!(await relayReview({ id: entry.id, messaging: [event] }, secret))) remaining.push(event);
