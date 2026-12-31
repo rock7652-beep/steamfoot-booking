@@ -7,9 +7,13 @@ const SESSION_SELECT={id:true,coachId:true,enrollmentMode:true,bookingAudience:t
 
 /** Shared session metadata for the detail, waitlist and balance readers.
  * Financial rows remain independent live queries; no cross-request cache. */
-export function readCourseSessionDetail(storeId:string,sessionId:string){
+export function readCourseCalendarSessions(storeId:string,sessionId:string){
   const calendar=courseCalendarRead(coursePrisma,storeId,sessionId);
-  if(calendar)return calendar.once('sessions',()=>coursePrisma.courseSession.findMany({relationLoadStrategy:'join',where:{storeId,id:{in:[...calendar.sessionIds]}},select:SESSION_SELECT})).then(rows=>rows.find(row=>row.id===sessionId)??null);
+  return calendar?.once('sessions',()=>coursePrisma.courseSession.findMany({relationLoadStrategy:'join',where:{storeId,id:{in:[...calendar.sessionIds]}},select:SESSION_SELECT}));
+}
+export function readCourseSessionDetail(storeId:string,sessionId:string){
+  const sessions=readCourseCalendarSessions(storeId,sessionId);
+  if(sessions)return sessions.then(rows=>rows.find(row=>row.id===sessionId)??null);
   return memoizeCourseReadRequest(coursePrisma,JSON.stringify(["session",storeId,sessionId]),()=>coursePrisma.courseSession.findFirst({
     relationLoadStrategy:"join",
     where:{id:sessionId,storeId},
