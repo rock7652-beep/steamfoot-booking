@@ -1131,7 +1131,10 @@ registerComparisonStore(["music","fitness"], enabled, async row => {
     if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
     return courseComparisonFetch(url,init);
   });
+  seq = 0;
   await seed();
+  // The original seed does not truncate subjects. Normalize only the two disposable fixture stores.
+  await coursePrisma.musicSubject.deleteMany({where:{storeId:{in:[STORE,OTHER]}}});
   const {storeAiScopeKey} = await import("@/server/services/store-ai-line");
   const recent: {speaker:"user"|"assistant";text:string}[] = [];
   const date = addTaiwanDuration(toLocalDateStr(),3,"DAY");

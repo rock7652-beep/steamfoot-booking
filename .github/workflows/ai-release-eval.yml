@@ -120,7 +120,6 @@ jobs:
         run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/evaluate.ts
 
       - name: Model evaluation
-        if: ${{ !inputs.core_comparison }}
         env:
           OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
           AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
@@ -131,21 +130,16 @@ jobs:
           AI_QUALITY_RELEASE_MAX_USD: ${{ inputs.max_usd }}
           AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
           AI_QUALITY_RELEASE_OUTPUT: ${{ runner.temp }}/brand-ai-release/review.enc
-        run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts
-
-      - name: Paired brand comparison (both exact implementations)
-        if: inputs.core_comparison
-        env:
-          OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
-          AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
-          AI_QUALITY_RELEASE_MAX_CALLS: ${{ inputs.max_calls }}
-          BRAND_AI_MODEL: ${{ inputs.model }}
-          BRAND_AI_REASONING: ${{ inputs.reasoning }}
-          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
+          PAIR_COMPARISON: ${{ inputs.core_comparison }}
           AI_QUALITY_CORE_PAIR_TOTAL_USD: ${{ inputs.max_usd }}
           CORE_COMPARISON_BASELINE_DIR: ${{ runner.temp }}/core-comparison-baseline
           CORE_COMPARISON_OUTPUT_DIR: ${{ runner.temp }}/brand-ai-release
-        run: node scripts/qa/brand-ai-quality/run-core-comparison.mjs brand
+        run: |
+          if [[ "$PAIR_COMPARISON" == true ]]; then
+            node scripts/qa/brand-ai-quality/run-core-comparison.mjs brand
+          else
+            node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts
+          fi
 
       - name: Upload encrypted review
         if: always()
@@ -241,7 +235,6 @@ jobs:
           npx prisma db push --skip-generate
 
       - name: Store AI real-model multi-turn cases
-        if: ${{ !inputs.core_comparison }}
         env:
           OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
           STORE_AI_WORK_PG_TESTS: '1'
@@ -254,9 +247,18 @@ jobs:
           STORE_AI_FULL_ONLY: ${{ inputs.store_full_only }}
           BRAND_AI_MODEL: ${{ inputs.model }}
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
+          PAIR_COMPARISON: ${{ inputs.core_comparison }}
+          AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
+          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
+          AI_QUALITY_CORE_PAIR_TOTAL_USD: ${{ inputs.max_usd }}
+          CORE_COMPARISON_BASELINE_DIR: ${{ runner.temp }}/core-comparison-baseline
+          CORE_COMPARISON_BASELINE_DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model_baseline
+          CORE_COMPARISON_OUTPUT_DIR: ${{ runner.temp }}/store-ai-real-model
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
-          if [[ "$STORE_AI_CORE_EVAL" == 1 ]]; then
+          if [[ "$PAIR_COMPARISON" == true ]]; then
+            node scripts/qa/brand-ai-quality/run-core-comparison.mjs store
+          elif [[ "$STORE_AI_CORE_EVAL" == 1 ]]; then
             export STEAMFOOT_ADMISSION_EVAL=1
             npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: (ai core unified|steamfoot admission only|isolated activity continuity 1785)'
             test "$(wc -l < "$STORE_AI_REALMODEL_REPORT")" -eq 9
@@ -269,21 +271,6 @@ jobs:
           else
             npx vitest run --no-file-parallelism src/__tests__/store-ai-*.pg.test.ts -t "real model"
           fi
-
-      - name: Paired store conversations and deterministic manager reports
-        if: inputs.core_comparison
-        env:
-          OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
-          AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
-          STORE_AI_REALMODEL_MAX_CALLS: ${{ inputs.max_calls }}
-          BRAND_AI_MODEL: ${{ inputs.model }}
-          BRAND_AI_REASONING: ${{ inputs.reasoning }}
-          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
-          AI_QUALITY_CORE_PAIR_TOTAL_USD: ${{ inputs.max_usd }}
-          CORE_COMPARISON_BASELINE_DIR: ${{ runner.temp }}/core-comparison-baseline
-          CORE_COMPARISON_BASELINE_DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model_baseline
-          CORE_COMPARISON_OUTPUT_DIR: ${{ runner.temp }}/store-ai-real-model
-        run: node scripts/qa/brand-ai-quality/run-core-comparison.mjs store
 
       - name: Seal conversations to the reviewer key
         if: always() && !inputs.core_comparison
