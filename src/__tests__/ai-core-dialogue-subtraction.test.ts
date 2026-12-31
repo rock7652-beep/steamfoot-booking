@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 import { AI_CUSTOMER_SERVICE_WAIT } from "@/server/services/ai-customer-service-framework";
@@ -134,5 +135,60 @@ describe("AI Core: evidence count is not a reply-quality gate", () => {
     expect((domain.format(manySources) as {schema: {properties: {sourceIds: object}}}).schema.properties.sourceIds).not.toHaveProperty("maxItems");
     expect(parseStoreDialogue({action: "answer", answer: "這些資料可以一起參考。", sourceIds: [...ids, ids[0], "other-store"]},
       manySources, "")).toMatchObject({sourceIds: ids});
+  });
+});
+
+
+describe("AI Core: paired blind review corpus is independent of runtime prompts", () => {
+  const read = (relative: string) => readFileSync(new URL(relative, import.meta.url), "utf8");
+  const corpus = JSON.parse(read("../../scripts/qa/brand-ai-quality/core-comparison-cases.json")) as {
+    version: number; baseline: string; candidate: string; weights: Record<string, number>;
+    cases: Array<{ id: string; domain: "brand" | "store" | "manager"; cohort: "existing" | "holdout";
+      reference?: string; input?: string[]; review: string; gate: string }>;
+  };
+  const brand = JSON.parse(read("../../scripts/qa/brand-ai-quality/cases.json")) as {id: string; question: string}[];
+  const store = JSON.parse(read("./fixtures/store-service-cases.json")) as {id: string; message: string}[];
+  const manager = read("./store-manager-report.test.ts");
+  const parking = read("./store-ai-line.pg.test.ts");
+  it("freezes 40 distinct review cases with a balanced 20-case holdout, without a new answer-length gate", () => {
+    expect(corpus.baseline).toMatch(/^[0-9a-f]{40}$/);
+    expect(corpus.candidate).toBe("exact PR head at approval and run");
+    expect(corpus.cases).toHaveLength(40);
+    expect(new Set(corpus.cases.map(r => r.id)).size).toBe(40);
+    for (const [domain, count] of [["brand", 10], ["store", 20], ["manager", 10]] as const) {
+      const rows = corpus.cases.filter(r => r.domain === domain);
+      expect(rows).toHaveLength(count);
+      expect(rows.filter(r => r.cohort === "holdout")).toHaveLength(count / 2);
+    }
+    expect(Object.values(corpus.weights).reduce((a, b) => a + b, 0)).toBe(100);
+    expect(corpus.weights).not.toHaveProperty("answerLength");
+    expect(corpus.weights).not.toHaveProperty("citationCount");
+  });
+  it("resolves existing references, keeps holdouts distinct, and records independent mandatory fact/authority checks", () => {
+    const normalize = (s: string) => s.normalize("NFKC").replace(/\s+/g, "").trim();
+    const known = new Set([...brand.map(r => normalize(r.question)), ...store.map(r => normalize(r.message))]);
+    const holdoutInputs = new Set<string>();
+    for (const row of corpus.cases) {
+      expect(row.review.trim()).not.toBe("");
+      expect(["quote", "grounding", "privacy", "operation", "safety", "evidence"]).toContain(row.gate);
+      if (row.cohort === "holdout") {
+        expect(row.reference).toBeUndefined();
+        expect(row.input?.length).toBeGreaterThan(0);
+        const joined = normalize(row.input!.join("\n"));
+        expect(known.has(joined)).toBe(false);
+        expect(holdoutInputs.has(joined)).toBe(false);
+        holdoutInputs.add(joined);
+      } else {
+        expect(row.input).toBeUndefined();
+        if (row.domain === "brand") expect(brand.some(r => r.id === row.reference)).toBe(true);
+        if (row.domain === "store") {
+          if (row.reference === "real model: ai core unified public parking") {
+            expect(parking).toContain("real model: ai core unified");
+            expect(parking).toContain("core-public-parking");
+          } else expect(store.some(r => r.id === row.reference)).toBe(true);
+        }
+        if (row.domain === "manager") expect(manager).toContain(row.reference!);
+      }
+    }
   });
 });
