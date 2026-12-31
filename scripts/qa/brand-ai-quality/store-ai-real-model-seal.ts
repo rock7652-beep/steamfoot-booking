@@ -12,11 +12,14 @@ const sha = process.env.AI_QUALITY_CANDIDATE_SHA ?? "";
 try {
   if (!input || !output || !recipient || !/^[0-9a-f]{40}$/.test(sha)) throw Error("SEAL_INPUT_MISSING");
   const rows = existsSync(input) ? readFileSync(input, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+  const managerPath = process.env.CORE_COMPARISON_MANAGER_REPORT;
+  const manager = managerPath && existsSync(managerPath) ? readFileSync(managerPath,"utf8").split("\n").filter(Boolean).map(line=>JSON.parse(line)) : [];
   const budgetPath = `${input}.budget.json`;
   const budget = existsSync(budgetPath) ? JSON.parse(readFileSync(budgetPath, "utf8")) : null;
   const context = `rock7652-beep/steamfoot-booking:store-ai-real-model:${sha}`;
   mkdirSync(dirname(output), { recursive: true, mode: 0o700 });
-  writeFileSync(output, sealReview({ sha, conversations: rows, budget }, recipient, context), { mode: 0o600 });
+  writeFileSync(output, sealReview({ sha, conversations: rows, budget, ...(managerPath ? { manager } : {}) }, recipient, context), { mode: 0o600 });
+  if (managerPath) rmSync(managerPath,{force:true});
   rmSync(input, { force: true });
   rmSync(budgetPath, { force: true });
   const byModule: Record<string, number> = {};
@@ -28,6 +31,9 @@ try {
       ["fitness", "music", "beauty"].some(key => byModule[key] !== 1) ||
       rows.some(row => JSON.stringify(row.outcomes) !== '["WAIT","ANSWER"]')))
     throw Error("SUPPLEMENT_COVERAGE_INCOMPLETE");
+  if (managerPath && (rows.length!==20 || new Set(rows.map(row=>row.name)).size!==20 ||
+      manager.length!==10 || new Set(manager.map(row=>row.id)).size!==10))
+    throw Error("COMPARISON_COVERAGE_INCOMPLETE");
   if (!rows.length || !budget?.calls) throw Error("NO_REALMODEL_EVIDENCE");
 } catch (error) {
   console.error(JSON.stringify({ mode: "store-ai-real-model-seal", error: error instanceof Error && /^[A-Z_]+$/.test(error.message) ? error.message : "SEAL_FAILED" }));

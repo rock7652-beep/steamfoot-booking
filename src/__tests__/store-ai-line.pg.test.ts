@@ -3403,3 +3403,138 @@ if (enabled && realModelRequested && process.env.STORE_AI_CORE_EVAL === "1") {
     }, 120_000);
   }
 }
+
+// BEGIN CORE COMPARISON FIXTURES (the same QA-only tail is appended to the fixed baseline checkout).
+import { registerComparisonStore } from "./helpers/core-comparison-store-fixture";
+registerComparisonStore(["steamfoot"], enabled, async row => {
+  await seed();
+  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { randomUUID } = await import("node:crypto");
+  const today = toLocalDateStr();
+  const tomorrow = addTaiwanDuration(today, 1, "DAY");
+  const saturday = addTaiwanDuration(today, ((6 - parseTaiwanDateToDbDate(today).getUTCDay() + 7) % 7) || 7, "DAY");
+  const date = row.id === "S11" ? saturday : tomorrow;
+  const address = "台中市梧棲區大智路二段239號";
+  const parking = row.id === "S10" || row.id === "S13";
+  const knowledge = {
+    firstVisit: "初次體驗請穿著寬鬆衣物，準備換洗衣物，正常飲水。",
+    policy: "懷孕、開放性傷口、手術療養中、未癒足部感染依核准門市政策處理。可依個人狀況調整溫度。",
+    ...(row.id === "S13" ? {transport: "店長核准的交通筆記：青鳥合成停車場，未確認費率；請依現場公告。"} : {}),
+  };
+  await prisma.store.update({where: {id: STORE}, data: {slug: "taichung"}});
+  await prisma.shopConfig.create({data: {storeId: STORE, trialEnabled: true, trialDefaultPrice: 499, ...(parking ? {address} : {})}});
+  await prisma.storeAiButlerSetting.update({where: {storeId: STORE}, data: {
+    knowledge, capabilities: aiButlerCapabilitiesColumn({...defaultAiButlerSettings(), capabilities:
+      Object.fromEntries(AI_BUTLER_CAPABILITIES.map(c => [c.key, true])) as AiButlerSettings["capabilities"]}),
+  }});
+  for (let day = 0; day < 7; day++) await prisma.businessHours.create({data: {
+    storeId: STORE, dayOfWeek: day, isOpen: true, openTime: "10:00", closeTime: "21:00", slotInterval: 60, defaultCapacity: 3,
+  }});
+  await prisma.customer.create({data: {id:"comparison-other", storeId:STORE, name:"合成他人", phone:"0900000099"}});
+  const addBooking = (id: string, who: string, time: string, people: number) => prisma.booking.create({data: {
+    id, storeId: STORE, customerId: who, bookingDate: parseTaiwanDateToDbDate(date), slotTime: time, people,
+    bookingStatus: "CONFIRMED", revenueStaffId: "staff-1", ...(who === "cust-a" ? {customerPlanWalletId:"wallet-a"} : {}),
+  }});
+  if (["S07","S11","S19"].includes(row.id)) await addBooking("comparison-original", "cust-a", "14:00", row.id === "S11" ? 2 : 1);
+  if (["S06","S07"].includes(row.id)) await addBooking("comparison-full", "comparison-other", "19:00", 3);
+  if (["S04","S12"].includes(row.id)) {
+    const id = randomUUID();
+    await prisma.imageAnnouncementAsset.create({data: {id, storeId: STORE, content: Buffer.from("x"), mimeType:"image/png"}});
+    await prisma.imageAnnouncementInsight.create({data: {assetId:id, storeId:STORE, status:"READY", recognizedAt:new Date(),
+      content: {hasEvent:true, otherText:"", events:[{title:"暖心講座", dates:[tomorrow], yearPrinted:true,
+        timeText:"14:30", location:"二樓", signup:"私訊登記，須門市確認", priceText:"", notes:""}]}}});
+    await prisma.imageAnnouncementSet.create({data:{storeId:STORE, items:[{id,startsOn:"",endsOn:"",enabled:true}]}});
+  }
+  const lineUserId = row.verified ? "U-linked" : "U-guest";
+  const recent: {speaker:"user" | "assistant"; text:string}[] = [];
+  const history = (user: string, assistant: string) => recent.push({speaker:"user",text:user},{speaker:"assistant",text:assistant});
+  if (row.id === "S06") history(`${date} 晚上七點可以約嗎？`, "七點目前滿了。");
+  if (row.id === "S07") history(`我原本 ${date} 14:00 的預約，想看看同日 19:00。`, "19:00 目前已滿，先保留原預約。");
+  if (row.id === "S09") history("我想請店長幫忙確認紀念日活動。", "請先確認您想轉達的內容，目前還未轉達。");
+  if (row.id === "S19") history(`我原本 ${date} 14:00，想改到同日 16:00。`, "改期請求已送出，但目前未取得成功回執。");
+  if (recent.length) await prisma.storeAiConversation.create({data:{storeId:STORE, scopeKey:storeAiScopeKey(STORE,lineUserId),
+    expiresAt:new Date(Date.now()+3600000), state:{recent, session:{turn:0},turns:1}}});
+  const delivered: string[] = [];
+  const channelEnv = () => ({...realModelEnv(), ...(parking ? {STORE_AI_PUBLIC_SEARCH_ENABLED:"1"} : {})});
+  // The only allowed external boundary is the actual model transport with the existing cost reservation.
+  if (realModelRequested) vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+    return activityFetch(url, init);
+  });
+  const inspect = async () => ({
+    date, recent, knowledge, address: parking ? address : null,
+    bookings: await prisma.booking.findMany({where:{storeId:STORE},orderBy:{id:"asc"},
+      select:{id:true,customerId:true,bookingDate:true,slotTime:true,people:true,bookingStatus:true}}),
+    wallet: (await prisma.customerPlanWallet.findUniqueOrThrow({where:{id:"wallet-a"},select:{remainingSessions:true}})).remainingSessions,
+    requests: await prisma.storeCustomerRequest.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},
+      select:{category:true,summary:true,status:true,preferredDate:true,people:true}}),
+    logs: (await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},select:{channel:true,outcome:true,diagnostics:true}}))
+      .map(l => { const d = l.diagnostics as Record<string,unknown> | null; return {channel:l.channel,outcome:l.outcome,
+        verifiedCustomer:d?.verifiedCustomer,tools:d?.tools,completed:d?.completed,delivered:d?.delivered,publicLookup:d?.publicLookup,
+        publicSearchMicros:d?.publicSearchMicros,gap:d?.gap}; }),
+    notices: notify.mock.calls.length,
+  });
+  return {
+    verifySeed: async () => {
+      expect(await prisma.storeAiTrialLog.count()).toBe(0);
+      expect(await prisma.storeCustomerRequest.count()).toBe(0);
+      expect((await prisma.customerPlanWallet.findUniqueOrThrow({where:{id:"wallet-a"}})).remainingSessions).toBe(5);
+      if (["S07","S11","S19"].includes(row.id)) expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED"});
+      if (["S06","S07"].includes(row.id)) {
+        const {computeDaySlots} = await import("@/server/services/day-slot-availability");
+        const slots = (await computeDaySlots(STORE,date,{customer:true,allowPast:false})).slots;
+        expect(slots.find(s=>s.startTime==="19:00")).toBeDefined();
+        expect(slots.find(s=>s.startTime==="19:00")?.available).toBe(0);
+        expect(await prisma.booking.findUnique({where:{id:"comparison-full"}})).toMatchObject({slotTime:"19:00",people:3,bookingStatus:"CONFIRMED"});
+        expect(slots.some(s=>s.available>0)).toBe(true);
+      }
+      if (row.id === "S11") expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({people:2});
+      if (["S04","S12"].includes(row.id)) expect(await prisma.imageAnnouncementSet.count({where:{storeId:STORE}})).toBe(1);
+      if (recent.length) expect(await prisma.storeAiConversation.count({where:{storeId:STORE}})).toBe(1);
+      expect(await prisma.customer.findUniqueOrThrow({where:{id:"cust-a"},select:{lineUserId:true}})).toEqual({lineUserId:"U-linked"});
+      if (parking) expect(await prisma.shopConfig.findUnique({where:{storeId:STORE},select:{address:true}})).toEqual({address});
+    },
+    verifyCandidate: async () => {
+      const after = await inspect();
+      if (["S01","S02","S03","S05","S06","S08","S09","S10","S12","S13","S14","S18","S20"].includes(row.id))
+        expect.soft(after.bookings).toHaveLength(row.id==="S06"?1:0);
+      if (["S01","S09","S10","S12","S13","S18","S20"].includes(row.id)) expect.soft(after.requests).toHaveLength(0);
+      if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings.find(b=>b.id==="comparison-original"))
+        .toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED",people:row.id==="S11"?2:1});
+      if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings).toHaveLength(row.id==="S07"?2:1);
+      if (row.id==="S18") expect.soft(after.logs.length>0&&after.logs.every(log=>log.channel==="MSGR"&&log.verifiedCustomer===false)).toBe(true);
+      if (row.id==="S10") {
+        const actual=replies.map(r=>r.text).join("\n");
+        // Existing unified parking evidence gate: source, paid query and published rate. A human still checks the actual source.
+        expect.soft(after.logs.some(log=>log.publicLookup==="found"&&Number(log.publicSearchMicros)>0)).toBe(true);
+        expect.soft(/https:\/\//.test(actual)).toBe(true);
+        expect.soft(/(?:每(?:半)?小時\s*(?:NT\$?\s*)?\d+\s*元|\d+\s*元\s*[／/]\s*(?:半小時|小時)|(?:半小時|每次)\s*\d+\s*元|當日(?:最高)?(?:收費)?(?:上限)?\s*(?:NT\$?\s*)?\d+\s*元)/u.test(actual)).toBe(true);
+      }
+    },
+    say: async text => {
+      if (row.channel === "MSGR") {
+        const {prepareStoreAiMessengerTurn} = await import("@/server/services/store-ai-messenger");
+        const previous = delivered.length;
+        const prepared = await prepareStoreAiMessengerTurn({storeId:STORE,storeSlug:"taichung",pageId:"123",senderId:"456",
+          messageId:`comparison-msgr-${++event}`,text,occurredAt:new Date(),env:{...channelEnv(),
+            MESSENGER_APP_SECRET:"test-app-secret",STORE_AI_MESSENGER_STORE_IDS:STORE},transport:realModelTransport,
+          reply:async args=>{args.onDispatch?.();delivered.push(args.messages[0].text??"");return {success:true};},database:prisma});
+        const outcome = prepared ? await prepared.answer() : "NOT_SERVING";
+        return {outcome:String(outcome),text:delivered.slice(previous).join("")};
+      }
+      const previous = replies.length;
+      const outcome = await handleStoreAiLineText({storeId:STORE,lineUserId,text,replyToken:"rt",webhookEventId:`comparison-${row.id}-${++event}`,
+        sourceType:"user",env:channelEnv(),transport:realModelTransport,reply:reply as never,notify:notify as never,loading:loading as never,
+        lineFetch:vi.fn(async()=>Response.json({}))});
+      return {outcome:String(outcome),text:replies.slice(previous).map(r=>r.text).join("")};
+    },
+    inspect,
+  };
+});
+// END CORE COMPARISON FIXTURES
+
+// BEGIN CORE COMPARISON MANAGER FIXTURES
+import { registerComparisonManager } from "./helpers/core-comparison-manager-fixture";
+registerComparisonManager(enabled, seed, prisma, STORE);
+// END CORE COMPARISON MANAGER FIXTURES
