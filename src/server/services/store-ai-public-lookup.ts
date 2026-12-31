@@ -210,8 +210,10 @@ function independentBlocks(part: TextPart): FoundLocation[] {
   // Missing/invalid/ambiguous ranges mean the part is indivisible; never guess source attribution.
   const ranges = annotations.map(a => {
     const start = natural(a.start_index), end = natural(a.end_index);
-    return start !== null && end !== null && end > start && end <= part.text.length &&
-      typeof a.url === "string" && a.url.length > 0 && (part.text.slice(start, end).match(/https?:\/\/[^\s)）<>"]+/gu) ?? []).includes(a.url) ? {start, end, a} : null;
+    if (start === null || end === null || end <= start || end > part.text.length ||
+      typeof a.url !== "string" || !a.url) return null;
+    const literalUrls: string[] = part.text.slice(start, end).match(/https?:\/\/[^\s)）<>"]+/gu) ?? [];
+    return literalUrls.includes(a.url) ? {start, end, a} : null;
   });
   if (!ranges.length || ranges.some(r => r === null)) return [];
   const blocks: FoundLocation[] = [];
