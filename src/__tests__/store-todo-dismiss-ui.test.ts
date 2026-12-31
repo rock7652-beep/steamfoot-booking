@@ -6,7 +6,13 @@ import { StoreTodoCard } from "@/app/(dashboard)/dashboard/store-todo-card";
 import type { StoreTodoItem } from "@/server/queries/store-todos";
 import type { ActionResult } from "@/types";
 
-const { dismissTodo } = vi.hoisted(() => ({ dismissTodo: vi.fn() }));
+const { dismissTodo, router, scope } = vi.hoisted(() => ({
+  dismissTodo: vi.fn(),
+  router: { refresh: vi.fn() },
+  scope: { pending: false },
+}));
+vi.mock("next/navigation", () => ({ useRouter: () => router }));
+vi.mock("@/components/operations/store-view-transition", () => ({ useStoreViewTransition: () => scope }));
 vi.mock("@/server/actions/todo-dismiss", () => ({ dismissTodo }));
 vi.mock("@/components/dashboard-link", () => ({
   DashboardLink: ({ children, href, ...props }: { children: ReactNode; href: string }) => createElement("a", { href, ...props }, children),
@@ -44,10 +50,11 @@ async function expand() { await act(async () => Array.from(host.querySelectorAll
 
 beforeEach(() => {
   vi.resetAllMocks();
+  scope.pending = false;
   dismissTodo.mockImplementation(() => new Promise(() => {}));
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); });
 
 describe("homepage immediate todo dismissal", () => {
   it("removes before a slow save resolves, fills the next row, and updates remaining count", async () => {
@@ -61,6 +68,54 @@ describe("homepage immediate todo dismissal", () => {
     expect(dismissTodo).toHaveBeenCalledExactlyOnceWith({ todoKey: rows[0].id, todoType: "FOLLOW_UP" });
     await act(async () => save.resolve(success));
     expect(hasRow("甲")).toBe(false); expect(host.querySelector('[role="status"]')?.textContent).toBe("");
+  });
+
+  it("coalesces the production-shaped 16-row burst into one idle refresh, without delaying writes", async () => {
+    vi.useFakeTimers();
+    dismissTodo.mockResolvedValue(success);
+    const burst = Array.from({ length: 16 }, (_, i) => todo(`row-${i}`));
+    await render(burst);
+    for (let i = 0; i < burst.length; i++) {
+      await clickClose(`row-${i}`);
+      expect(dismissTodo).toHaveBeenCalledTimes(i + 1);
+      expect(hasRow(`row-${i}`)).toBe(false);
+      expect(router.refresh).not.toHaveBeenCalled();
+      if (i < burst.length - 1) await act(async () => vi.advanceTimersByTimeAsync(3_000));
+    }
+    await act(async () => vi.advanceTimersByTimeAsync(5_999));
+    expect(router.refresh).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+    await act(async () => vi.advanceTimersByTimeAsync(30_000));
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("never schedules a full refresh during a pending write or old-store transition", async () => {
+    vi.useFakeTimers();
+    const save = deferred();
+    dismissTodo.mockReturnValue(save.promise);
+    await render(); await clickClose("甲");
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(router.refresh).not.toHaveBeenCalled();
+    await act(async () => save.resolve(success));
+    scope.pending = true;
+    await render();
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(router.refresh).not.toHaveBeenCalled();
+    // A new store mounts a new scope; old work must not refresh it.
+    scope.pending = false;
+    await render(rows, { scope: "user-a:store-b:false" });
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(router.refresh).not.toHaveBeenCalled();
+  });
+
+  it("cancels the idle refresh when leaving the homepage before it fires", async () => {
+    vi.useFakeTimers();
+    dismissTodo.mockResolvedValue(success);
+    await render(); await clickClose("甲");
+    await act(async () => root.render(createElement("div", {}, "其他頁面")));
+    await act(async () => vi.advanceTimersByTimeAsync(20_000));
+    expect(router.refresh).not.toHaveBeenCalled();
   });
 
   it("blocks repeated clicks on the same key before React commits", async () => {

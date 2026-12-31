@@ -32,7 +32,8 @@ export async function setCourseExpiryReminderEnabled(enabled:boolean):Promise<Ac
       await tx.$queryRaw`SELECT id FROM "Store" WHERE id=${storeId} FOR UPDATE`;
       await tx.messageTemplate.upsert({where:{id},create:{id,storeId,name:"課程方案到期提醒",channel:"LINE",body:value?"enabled":"disabled"},update:{body:value?"enabled":"disabled"}});
     });
-    revalidatePath("/dashboard/courses/reminders");return {success:true,data:undefined};
+    // Expiry card updates from the confirmed write without rebuilding unrelated pages.
+    return {success:true,data:undefined};
   } catch(error) {return handleActionError(error);}
 }
 async function save(input: { body?: string; enabled?: boolean }): Promise<ActionResult<void>> {
@@ -44,7 +45,9 @@ async function save(input: { body?: string; enabled?: boolean }): Promise<Action
       await tx.messageTemplate.upsert({ where: { id }, create: { id, storeId, name: "課程上課提醒", channel: "LINE", body: input.body ?? COURSE_REMINDER_DEFAULT }, update: input.body === undefined ? {} : { body: input.body } });
       await tx.reminderRule.upsert({ where: { id }, create: { id, storeId, name: "課程前一日提醒", triggerType: COURSE_REMINDER_TRIGGER, templateId: id, channel: "LINE", fixedTime: "18:00", offsetDays: 1, isEnabled: input.enabled ?? false }, update: { ...(input.enabled === undefined ? {} : { isEnabled: input.enabled }) } });
     });
-    revalidatePath("/dashboard/courses/reminders");
+    // A single enable/disable is already reconciled by its card; keep the legacy
+    // template-content refresh for the separate editing flow.
+    if (input.body !== undefined) revalidatePath("/dashboard/courses/reminders");
     return { success: true, data: undefined };
   } catch (error) { return handleActionError(error); }
 }

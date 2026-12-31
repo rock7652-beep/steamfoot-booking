@@ -3058,3 +3058,9 @@ fbafdf1 的資料庫測試發現單報人數可能用在預約額度檢查或已
 - 前次 f45de41 全站 CI 5136：19,498 assertions passed、788 skipped、3 failed，另 TypeScript TS2345；隔離 QA 也定位到相同三條既有客服行為斷言。00f676b 保留既有有效用語並修正 URL token 型別，未放寬測試或增回摘要筆數限制；原文 664 bytes，並非追求硬性減字。當時 121 項相關測試與 1 項本機重現檢查通過（完整 trial 檔仍須 CI）。
 - 使用者確認增加配對盲測，採現有評估／費控／加密回執路徑。固定 40 情境，品牌 10、門市 20、數位店長 10；既有引用與另寫情境各 20。案例及驗收條件只供 QA：`scripts/qa/brand-ai-quality/core-comparison-cases.json`；既有 Framework §7b 定義比較的版本、同條件、重大安全／業務門檻與人工原文審閱。數位店長對照權威報表，不另呼叫模型。
 - 既有 corpus 指向驗證、情境分布與新問句不與兩份已知語料整段重複的兩項離線檢查通過；本機 9 檔 123 項通過。這是案例庫完整性與原相關回歸，不代表 40 項真實模型 A/B 已執行。專用配對接入（需對兩 commit 實際跑相同輸入）、新版 CI、批准的隔離真實模型／原文評審及發布仍待完成。00f676b 未查到 CI run；不冒稱已觸發或通過。沒動正式站、權限、金鑰、付費模型、資料庫或外發。
+
+### 2026-12-31 品牌配對驗收接線與 main 同步（#1805，未上線）
+
+- 手動普通 CI #5138（52886777608，71a8c33）：Full Vitest 19,503 passed、788 skipped、0 failed；Typecheck、Targeted、store-ai-work-postgres 通過。非 pull_request 的 Changed-file ESLint 實際掃描全專案（1,542 errors，3,963 warnings），automated-qa 與 Required CI and QA 未執行；不能以手動結果取代必要 PR CI。
+- 既有 release-run 增加明確、非預設的 QA-only brand comparison 輸入模式：從凍結的 10 個品牌情境解出 11 輪（含 B07 兩輪，同情境保留前文、起始重設），輸出原文沿用既有加密回執、原有費控及停止條件；兩版使用相同合成輸入摘要雜湊，審閱條件不送入模型。兩個隔離 checkout 必須各自載入其真實 provider 與業務程式；QA runner 自身在兩版使用同一版本。現有 release 預設模式及保護環境設定不變。此模式尚未接入受保護的 workflow，未執行模型。3 個 adapter 離線檢查及原 123 項 = 126 項通過；變更 TS 語法檢查通過，完整型別、整合與兩版原文仍待驗。
+- main 已包含獨立 #1807 效能修正（03d3164f），與 #1805 只在 vercel.json 的分支排除清單交集；同步後保留兩個排除項及 main=false。原固定盲測基準 ab55c9db 不變。須驗最終候選精確 SHA。門市 20 情境的資料庫／通路 fixture 及店長 10 情境的確定性回執配對仍需接線，未將案例準備當驗收結果。沒有新付費、金鑰授權、正式資料寫入、部署或搜尋旗標變更。

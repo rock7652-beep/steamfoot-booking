@@ -633,7 +633,7 @@ export async function setBookingReminderTypeEnabled(
       },
       update: { body: enabled ? "enabled" : "disabled" },
     });
-    revalidatePath("/dashboard/reminders");
+    // The setting card reconciles the committed value in place. Reads use the DB directly.
     return { success: true, data: undefined };
   } catch (e) {
     return handleActionError(e);
@@ -662,7 +662,7 @@ export async function setPlanExpiryReminderEnabled(
       },
       update: { body: enabled ? "enabled" : "disabled" },
     });
-    revalidatePath("/dashboard/reminders");
+    // The setting card reconciles the committed value in place. Reads use the DB directly.
     return { success: true, data: undefined };
   } catch (e) {
     return handleActionError(e);

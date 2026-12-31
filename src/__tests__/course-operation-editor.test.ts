@@ -6,6 +6,7 @@ const m=vi.hoisted(()=>({save:vi.fn(),refresh:vi.fn(),close:vi.fn()}));
 vi.mock("next/navigation",()=>({useRouter:()=>m,usePathname:()=>"/hq/dashboard/courses",useSearchParams:()=>new URLSearchParams()}));
 vi.mock("@/server/actions/course-store-notices",()=>({saveCourseOperationSwitch:m.save}));
 import {CourseOperationSwitch} from "@/components/admin/course-operation-switch";
+import {OperationSettingSwitch} from "@/components/admin/operation-setting-switch";
 let host:HTMLDivElement,root:Root;
 beforeEach(()=>{vi.clearAllMocks();Object.assign(globalThis,{IS_REACT_ACT_ENVIRONMENT:true});host=document.createElement("div");document.body.append(host);root=createRoot(host);});
 afterEach(async()=>{await act(async()=>root.unmount());host.remove();});
@@ -25,4 +26,28 @@ it("retains the draft on conflict and shows no editor without edit permission",a
  m.save.mockResolvedValue({success:false,error:"設定已更新"});await render();await toggle();await submit();
  expect(host.querySelector('[role="alert"]')?.textContent).toBe('設定已更新');expect(m.close).not.toHaveBeenCalled();expect(host.querySelector<HTMLInputElement>('input')!.checked).toBe(false);
  await render(false);expect(host.querySelector('input')).toBeNull();expect(host.textContent).toContain('開啟');
+});
+
+it("immediate shared switch uses the authoritative result and performs only its necessary refresh",async()=>{
+ const event=vi.fn();window.addEventListener("test-operation-setting",event);
+ try{
+  m.save.mockResolvedValue({success:true,data:{enabled:false}});
+  await act(async()=>root.render(createElement(OperationSettingSwitch,{storeId:"test",title:"允許自行改期",initialEnabled:true,canEdit:true,save:m.save,eventName:"test-operation-setting"})));
+  await toggle();
+  expect(m.save).toHaveBeenCalledExactlyOnceWith({storeId:"test",enabled:false,previous:true});
+  expect(host.querySelector<HTMLInputElement>("input")?.checked).toBe(false);
+  expect(event).toHaveBeenCalledOnce();expect(m.refresh).toHaveBeenCalledOnce();
+ }finally{window.removeEventListener("test-operation-setting",event);}
+});
+it("does not emit the old store's setting event after a late result",async()=>{
+ const event=vi.fn();window.addEventListener("test-operation-setting",event);
+ let resolve!:(r:{success:true;data:{enabled:boolean}})=>void;
+ try{
+  m.save.mockReturnValue(new Promise(r=>{resolve=r;}));
+  await act(async()=>root.render(createElement(OperationSettingSwitch,{key:"store-a",storeId:"a",title:"允許自行改期",initialEnabled:true,canEdit:true,save:m.save,eventName:"test-operation-setting"})));
+  await toggle();
+  await act(async()=>root.render(createElement(OperationSettingSwitch,{key:"store-b",storeId:"b",title:"允許自行改期",initialEnabled:true,canEdit:true,save:m.save,eventName:"test-operation-setting"})));
+  await act(async()=>resolve({success:true,data:{enabled:false}}));
+  expect(host.querySelector<HTMLInputElement>("input")?.checked).toBe(true);expect(event).not.toHaveBeenCalled();expect(m.refresh).not.toHaveBeenCalled();
+ }finally{window.removeEventListener("test-operation-setting",event);}
 });

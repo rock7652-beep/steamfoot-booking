@@ -53,7 +53,8 @@ export async function dismissTodo(input: {
       update: {}, // 已 dismiss 過 → no-op
     });
 
-    revalidatePath("/dashboard");
+    // The optimistic list already owns the row state. Do not invalidate the
+    // whole dashboard (including its layout) for a private dismissal.
     return { success: true, data: undefined };
   } catch (e) {
     return handleActionError(e);
@@ -62,12 +63,13 @@ export async function dismissTodo(input: {
 
 /**
  * Form-action 包裝 — 給 server component 內 `<form action={...}>` 用。
- * 失敗不丟（避免整頁 error boundary）；revalidatePath 已在 dismissTodo 內處理，
- * 失敗時該筆就維持顯示，店長可再點一次。
+ * Legacy form callers do not have optimistic row state. Keep their original
+ * successful-submit revalidation, but never invalidate a failed write.
  */
 export async function dismissTodoFormAction(formData: FormData): Promise<void> {
-  await dismissTodo({
+  const result = await dismissTodo({
     todoKey: String(formData.get("todoKey") ?? ""),
     todoType: String(formData.get("todoType") ?? ""),
   });
+  if (result.success) revalidatePath("/dashboard");
 }
