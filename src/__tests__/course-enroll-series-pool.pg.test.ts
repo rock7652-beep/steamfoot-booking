@@ -591,6 +591,8 @@ it.skipIf(!adminUrl)("legacy calendar qualification reads use one batch of autho
         const readTx=()=>sportsCardCoachCheck(tx,store,id)(legacy,{coachId:coaches[0],templateId:allowed});
         expect(await readTx()).toBe(true);expect(await readTx()).toBe(true);
       });
+      expect(matches(queries)).toBe(2);
+      expect(queries.filter(q=>q.includes('FROM "public"."CourseSession"')||q.includes('FROM "CourseSession"'))).toHaveLength(0);
       expect(await check(store,id)).toBe(true);
       expect(await check(store,ids[24])).toBe(true); // outside scope cannot reuse the batch
     });

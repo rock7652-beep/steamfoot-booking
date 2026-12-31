@@ -122,3 +122,28 @@ it('batches legacy coach qualifications once for authorized calendar sessions an
  m.staff.mockResolvedValue([]);expect((await run()).every(row=>row.size===0)).toBe(true);expect(m.staff).toHaveBeenCalledTimes(2);
  expect(universal).toMatchObject({remaining:20,bookings:[{pointCost:2}],chargeSettingsSnapshot:original});
 });
+
+it('never reads the outer calendar client from a transaction or custom qualification reader',async()=>{
+ const {sportsCardCoachCheck}=await import('@/server/services/sports-card-coach');
+ const original={kind:'plan',durationMinutes:60,trialPrice:null,trialDuration:null,providerIds:['old-coach']};
+ const legacy={chargeSettingsSnapshot:original,plan:{chargeSettings:{...original,providerIds:[],providerScope:'QUALIFIED'}}};
+ const staff=vi.fn().mockResolvedValue([{courseQualifiedTemplateIds:['current']}]);
+ const sessionBatch=vi.fn();
+ const tx={$queryRaw:staff,courseSession:{findMany:sessionBatch}} as unknown as Parameters<typeof sportsCardCoachCheck>[0];
+ await withCourseCalendarRead('store',['a'],async()=>{
+  const check=sportsCardCoachCheck(tx,'store','a');
+  expect(await check(legacy,{templateId:'current',coachId:'coach'})).toBe(true);
+  expect(await check(legacy,{templateId:'other',coachId:'coach'})).toBe(false);
+  expect(staff).toHaveBeenCalledOnce();
+  expect(staff.mock.calls[0].slice(1)).toEqual(['coach','store']);
+  expect(sessionBatch).not.toHaveBeenCalled();
+  expect(m.sessionBatch).not.toHaveBeenCalled();
+  expect(m.staff).not.toHaveBeenCalled();
+  // Even a minimal custom transaction reader without a session delegate remains valid.
+  const rawOnly={$queryRaw:staff} as unknown as Parameters<typeof sportsCardCoachCheck>[0];
+  expect(await sportsCardCoachCheck(rawOnly,'store','a')(legacy,{templateId:'current',coachId:'coach'})).toBe(true);
+  expect(staff).toHaveBeenCalledTimes(2);
+  expect(m.sessionBatch).not.toHaveBeenCalled();
+  expect(m.staff).not.toHaveBeenCalled();
+ });
+});
