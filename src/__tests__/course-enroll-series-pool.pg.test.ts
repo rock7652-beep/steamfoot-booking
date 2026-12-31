@@ -130,8 +130,9 @@ async function series(lessons: number, withCard = false, sports = true) {
   return { customerId, sessionIds, input: { sessionId: sessionIds[0], customerId, sessionIds, requestKey: randomUUID(), ...(withCard ? { cardId: `card-${id}` } : { autoCard: true }) } };
 }
 async function enroll(input: unknown) {
-  const { enrollCourseSeries } = await import("@/server/actions/course-roster-enrollment");
+  // Cleared before the first await: untilLocked must never see the store lock of an earlier enrollment.
   queries = []; mainQueries = 0;
+  const { enrollCourseSeries } = await import("@/server/actions/course-roster-enrollment");
   const started = performance.now(), result = await enrollCourseSeries(input);
   await new Promise(resolve => setTimeout(resolve, 20));
   return { result, ms: Math.round(performance.now() - started), queries: [...queries], mainQueries };
@@ -173,8 +174,9 @@ it.skipIf(!adminUrl).each([false, true])("adding a learner checks the catalog an
   // Two different catalog statements (lesson rules, ongoing series), each exactly once per transaction.
   expect([catalogChecks(four.queries), catalogChecks(twelve.queries)]).toEqual([2, 2]);
   expect(twelve.mainQueries).toBe(four.mainQueries);
-  // Was 22 and 30 queries per lesson, plus two to three on the main client's connection.
-  expect((twelve.queries.length - four.queries.length) / 8).toBeLessThanOrEqual(card ? 24 : 16);
+  // Was 22 and 30 queries per lesson, plus two to three on the main client's connection. At 24, 48 paid lessons held the
+  // connection for 11 s and every waiting read failed.
+  expect((twelve.queries.length - four.queries.length) / 8).toBeLessThanOrEqual(card ? 17 : 13);
   const saved = await direct.courseBooking.findMany({ where: { storeId: STORE, customerId: long.customerId } });
   expect(saved.map(b => b.sessionId).sort()).toEqual(long.sessionIds);
   expect(await direct.coursePointEntry.count({ where: { storeId: STORE, bookingId: { in: saved.map(b => b.id) }, kind: "RESERVE" } })).toBe(card ? 12 : 0);

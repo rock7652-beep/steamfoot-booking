@@ -207,6 +207,8 @@ export async function reserveTrialCourse(actor: CourseActor, input: { sessionId:
   return courseTransaction(actor.storeId, tx => reserveCourseInTransaction(tx, actor, { ...input, cardId: null, onSite: true }, limits.maxMonthlyBookings));
 }
 
+/** A booking never changes the store's module; one answer serves every lesson of the transaction. */
+const musicStoreOnce=(tx:Prisma.TransactionClient,storeId:string)=>oncePerTransaction(tx,`music-course-store:${storeId}`,()=>isMusicCourseStore(tx,storeId));
 export async function reserveCourseInTransaction(
   tx: Prisma.TransactionClient,
   actor: CourseActor,
@@ -239,7 +241,7 @@ export async function reserveCourseInTransaction(
     if (actor.customerId || input.cardId || !input.customerId || input.trialPrice !== undefined)
       return fail("待繳費排課僅限店家替已建檔學員安排");
     // The module lookup uses the main client's connection; ask once per transaction, not once per lesson.
-    if (!(await oncePerTransaction(tx,`sports-native:${storeId}`,()=>sportsNativePreview(storeId))) && !(await isMusicCourseStore(tx,storeId)))
+    if (!(await oncePerTransaction(tx,`sports-native:${storeId}`,()=>sportsNativePreview(storeId))) && !(await musicStoreOnce(tx,storeId)))
       return fail("此模組未開放待繳費安排");
   }
   if(input.cardId===null&&!deferred){
@@ -276,12 +278,15 @@ export async function reserveCourseInTransaction(
     if (used >= maxMonthlyBookings)
       throw new AppError("FORBIDDEN", "已達方案本月預約額度上限");
   }
+  // One statement each instead of one per relation: a series repeats these reads for every lesson on a single connection.
   const [session, card, rule, customers] = await Promise.all([
     tx.courseSession.findFirst({
+      relationLoadStrategy: "join",
       where: { id: input.sessionId, storeId, cancelledAt: null },
       include: { template: {select:{visibility:true,isActive:true,musicSubjectId:true,musicSubject:{select:{isActive:true}}}} },
     }),
     input.cardId ? tx.coursePointCard.findFirst({
+      relationLoadStrategy: "join",
       where: { id: input.cardId, storeId },
       include: { members: true, musicOpeningState: { select: MUSIC_OPENING_SELECT }, plan: { select: { allowShared: true,chargeSettings:true,storeId:true,templateIds:true } } },
     }) : Promise.resolve(null),
@@ -326,7 +331,7 @@ export async function reserveCourseInTransaction(
     if((sessionRule?.enrollment==="OPEN"||sessionRule?.enrollment==="ASSIGNED")&&!options.memberReschedule)assertCourseSchedulingMode(rule,sessionRule.enrollment);
     if(input.companionIndex&&sessionRule?.enrollment==='ASSIGNED')return fail('指定學員課程不使用同行預約');
     if(actor.customerId&&sessionRule?.enrollment==='ASSIGNED')return fail('本堂僅限店家指定學員，不開放自行選課');
-    if (card && session && !(await isMusicCourseStore(tx,storeId))) {
+    if (card && session && !(await musicStoreOnce(tx,storeId))) {
       sportsCard = !!sessionRule;
       const compatibleTemplateIds=await (await import("./sports-teaching-templates")).readSportsTeachingTemplates(tx,storeId,session.template.musicSubjectId);
       const rights = resolveSportsEntitlement(
@@ -385,7 +390,7 @@ export async function reserveCourseInTransaction(
   await isMusicPilotMakeupCard(tx,storeId,card,session.startsAt);
   await isNativeMusicMakeup(tx,storeId,card,session.startsAt);
   if (input.companionIndex) {
-    const music = await isMusicCourseStore(tx, storeId);
+    const music = await musicStoreOnce(tx,storeId);
     if (music || !card || card.termSessionIds.length || (!existingWaitlistEntry && !card.plan.allowShared) || !input.reserverCustomerId || !card.members.some(m => m.customerId === input.reserverCustomerId))
       return fail("此方案未開放自由選課同行預約");
     if (!existingWaitlistEntry && await getCourseSharedCardStateInTransaction(tx, storeId) !== "ENABLED")
@@ -394,12 +399,12 @@ export async function reserveCourseInTransaction(
       return fail("同行預約資料不正確");
   }
   if (card && card.unit !== "SESSION") {
-    const music = await isMusicCourseStore(tx, storeId);
+    const music = await musicStoreOnce(tx,storeId);
     if(music)return fail("音樂教室只使用堂數方案，不能以點數預約");
   }
   if(card?.termSessionIds?.length&&!card.termSessionIds.includes(session.id))return fail("期課方案僅能使用指定課次");
   if (card?.closedAt) return fail("此方案已退款或結清，不能預約");
-  if (await isMusicCourseStore(tx,storeId) && card?.templateIds?.length && !(musicTeachingSubjectId(session.templateId) ? await cardCoversTeachingItem(tx,storeId,session.templateId,card.templateIds) : await courseCardMatchesItem(tx, storeId, card.templateIds, session.templateId))) return fail("此方案不適用本堂課");
+  if (await musicStoreOnce(tx,storeId) && card?.templateIds?.length && !(musicTeachingSubjectId(session.templateId) ? await cardCoversTeachingItem(tx,storeId,session.templateId,card.templateIds) : await courseCardMatchesItem(tx, storeId, card.templateIds, session.templateId))) return fail("此方案不適用本堂課");
   if(card?.musicJoinSessionId) {
     const first=await tx.courseSession.findFirst({where:{id:card.musicJoinSessionId,storeId},select:{startsAt:true}});
     const startIssue=courseCardStartIssue(true,first?.startsAt,session.startsAt);
@@ -407,7 +412,7 @@ export async function reserveCourseInTransaction(
   }
   if (input.makeupForBookingId) {
     if (actor.customerId || !card || card.unit !== "SESSION") return fail("補課僅由店長使用原堂數方案安排");
-    const music = await isMusicCourseStore(tx, storeId);
+    const music = await musicStoreOnce(tx,storeId);
     const source = await tx.courseBooking.findFirst({where:{id:input.makeupForBookingId,storeId,customerId:input.customerId,cardId:card.id,status:"CANCELLED",absenceKind:"STUDENT_LEAVE"},include:{session:{include:{template:true}}}});
     if (source && isMusicOpeningMakeupBooking(source)) return fail(MUSIC_OPENING_MAKEUP_OPERATION_ISSUE);
     if (!music || !source || await nativeLeaveWasDebited(tx,storeId,source.id) || source.session.templateId !== session.templateId || source.session.startsAt >= session.startsAt) return fail("請選擇此學員同課程、原方案的待補課紀錄");
