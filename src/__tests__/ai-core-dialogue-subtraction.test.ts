@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 import { AI_CUSTOMER_SERVICE_WAIT } from "@/server/services/ai-customer-service-framework";
 import { parseStoreDialogue, storeDialogueDomain, storeDialogueInstructions } from "@/server/services/store-ai-dialogue";
-import { BRAND_AI_DIALOGUE_INSTRUCTIONS } from "@/server/services/brand-ai-dialogue";
+import { BRAND_AI_DIALOGUE_INSTRUCTIONS, brandDialogueFormat, emptyBrandProfile, parseBrandDialogue } from "@/server/services/brand-ai-dialogue";
 
 vi.mock("@/lib/db", () => ({ prisma: {} }));
 // These tests verify dialogue policy and the actual store parser, not knowledge retrieval.
@@ -114,5 +114,25 @@ describe("AI Core: the server reads tool receipts, not text fragments", () => {
       '{"managerNotified":"true"}',
       'not JSON {"requestRecorded":true}',
     ]) expect(storeFallbackReply([result], true)).not.toMatch(/已幫您|已為您|已通知/);
+  });
+});
+
+describe("AI Core: evidence count is not a reply-quality gate", () => {
+  const manySources = Array.from({length: 10}, (_, i) => ({id: `info-${i}`, title: "測試資料", text: "合成測試資訊", url: ""}));
+  const ids = manySources.map(s => s.id);
+  it("brand keeps all current approved evidence; bounds only the existing session-memory hint", () => {
+    expect(brandDialogueFormat(manySources).schema.properties.sourceIds).not.toHaveProperty("maxItems");
+    const parsed = parseBrandDialogue({action: "answer", answer: "這些資料可以一起參考。", sourceIds: ids,
+      profile: {industry: null, staffCount: null, storeCount: null, mode: null, needs: [], plan: null}}, manySources, emptyBrandProfile);
+    expect(parsed).toMatchObject({sourceIds: ids, profile: {lastSources: ids.slice(0, 6)}});
+    expect(() => parseBrandDialogue({action: "answer", answer: "測試資料。", sourceIds: [...ids, "other-store"],
+      profile: {industry: null, staffCount: null, storeCount: null, mode: null, needs: [], plan: null}}, manySources, emptyBrandProfile)).toThrow("INVALID_SOURCES");
+  });
+  it.each(["TRIAL", "LINE", "MSGR"] as const)("store %s accepts all known sources without adding or duplicating unrun sources", channel => {
+    const {domain} = storeDialogueDomain({version: "fixture", sources: manySources}, settings, "測試店", [], channel);
+    expect(domain.format(manySources)).toMatchObject({schema: {properties: {sourceIds: {items: {enum: ids}}}}});
+    expect((domain.format(manySources) as {schema: {properties: {sourceIds: object}}}).schema.properties.sourceIds).not.toHaveProperty("maxItems");
+    expect(parseStoreDialogue({action: "answer", answer: "這些資料可以一起參考。", sourceIds: [...ids, ids[0], "other-store"]},
+      manySources, "")).toMatchObject({sourceIds: ids});
   });
 });

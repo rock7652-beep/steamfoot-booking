@@ -2,7 +2,7 @@ import "server-only";
 import { storeAiGapOf, type StoreAiGap } from "./store-ai-knowledge-gaps";
 import { z } from "zod";
 import { STEAMFOOT_CARE_CHECK_IN, STEAMFOOT_CARE_HANDOFF_QUESTION } from "./store-ai-care-consent";
-import { AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_SERVICE_WAIT } from "./ai-customer-service-framework";
+import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_SERVICE_WAIT } from "./ai-customer-service-framework";
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { parseStoreAiToolResult, storeAiToolFact } from "./store-ai-tool-facts";
@@ -20,8 +20,8 @@ export type StoreAiSimulatedAction = (typeof STORE_AI_ACTIONS)[number];
 
 const answerSchema = z.object({
   action: z.enum(["answer", "handoff", "wait"]),
-  answer: z.string().max(1200),
-  sourceIds: z.array(z.string()).max(8),
+  answer: z.string().max(AI_CUSTOMER_REPLY_CHARS),
+  sourceIds: z.array(z.string()),
   /** Trial chat only (the official LINE does not ask for it): none when absent. */
   simulatedAction: z.enum(STORE_AI_ACTIONS).default("none"),
   /** M5 K5: what the reply could not cover (read by storeAiGapOf; never shown to the customer). */
@@ -451,7 +451,7 @@ export function parseStoreDialogue(
   // The schema offers every tool's source id; one whose tool did not run this turn is not
   // evidence, so it is dropped (claims are checked below against what actually ran).
   const known = new Set(sources.map((s) => s.id));
-  const cited = sourceIds.filter((id) => known.has(id));
+  const cited = [...new Set(sourceIds.filter((id) => known.has(id)))];
   // A customer's image is the customer's material, not the store's: its prices, links and contacts never become
   // approved values (AI Native Framework C; a customer-sent poster cannot authorise 「體驗 NT$99」).
   // What the customer said or sent (an image, a remembered preference) is never an approved fact or price.
@@ -525,7 +525,14 @@ export function parseStoreDialogue(
   // Render the separately sourced information with its clickable citations; it is not a store-policy receipt.
   const publicText = publicResult && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? publicLocationAppendix(publicResult, text) : null;
   const reply = publicText ? `${text}\n\n${publicText}` : text;
-  if (reply.length > 1200) throw Error("INVALID_TEXT");
+  if (reply.length > AI_CUSTOMER_REPLY_CHARS) {
+    // For a standalone public lookup, the complete sourced receipt is more useful than
+    // rejecting it because the model repeated its facts. Never discard another operation's reply.
+    const direct = publicResult && cited.length === 1 && cited[0] === STORE_PUBLIC_LOOKUP_SOURCE &&
+      toolResults.every(s => s.id === STORE_PUBLIC_LOOKUP_SOURCE) ? publicLocationReply(publicResult) : null;
+    if (direct) return { text: direct, sourceIds: cited, simulatedAction };
+    throw Error("INVALID_TEXT");
+  }
   return { text: reply, sourceIds: cited, simulatedAction };
 }
 
@@ -592,6 +599,7 @@ export function storeDialogueDomain(
       if (tool.name === STORE_PUBLIC_LOOKUP_TOOL) {
         const location = readPublicLocationResult(out.text);
         if (location.status === "found") return { ...out, text: JSON.stringify({ status: "found", summary: location.summary,
+          ...(location.partial ? { partial: true } : {}),
           sourceTitles: location.citations.map(c => c.title), sourcesAttachedBySystem: true }) };
       }
       return out; } }));
@@ -622,8 +630,8 @@ export function storeDialogueDomain(
           // Narrowing the callable tools must not decide whether the customer deserves a reply.
           action: { type: "string", enum: [...(scope !== "normal" || tools.some((t) => t.name === "request_human_support" || t.name === "relay_customer_request") ? ["answer"] : ["answer", "handoff"]),
             ...(channel !== "TRIAL" ? ["wait"] : [])] },
-          answer: { type: "string", maxLength: 1200 },
-          sourceIds: { type: "array", maxItems: 8, items: { type: "string", enum: citationIds(list) } },
+          answer: { type: "string", maxLength: AI_CUSTOMER_REPLY_CHARS },
+          sourceIds: { type: "array", items: { type: "string", enum: citationIds(list) } },
           // Only the store's trial chat shows the simulated action; the official LINE does not use it.
           ...(channel === "TRIAL" ? { simulatedAction: { type: "string", enum: [...STORE_AI_ACTIONS] } } : {}),
           // M5 K5 (official LINE only, where the manager report reads it): what the reply could not cover, "kind:topic".

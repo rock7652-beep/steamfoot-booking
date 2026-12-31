@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { AI_CUSTOMER_REPLY_CHARS } from "@/server/services/ai-customer-service-framework";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 import { parseStoreDialogue, storeDialogueDomain } from "@/server/services/store-ai-dialogue";
 import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, PUBLIC_SEARCH_RESERVE_MICROS, publicLocationReply, readPublicLocationResult, storePublicLookupTools,
@@ -206,13 +207,13 @@ describe("public search adapter distinguishes failure stages without leaking pro
       expect(broken.settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
       expect(warn).toHaveBeenCalledExactlyOnceWith(JSON.stringify({ event: diagnostics, code: "invalid_citation", httpStatus: 200 }));
       warn.mockClear();
-      const large = withResponse(Response.json(envelope(Array.from({ length: 3 }, (_, i) => ({ ...good, url: `https://parking.example.com/${i}/${"a".repeat(305)}` })))));
+      const large = withResponse(Response.json(envelope(Array.from({ length: 3 }, (_, i) => ({ ...good, url: `https://parking.example.com/${i}/${"a".repeat(405)}` })))));
       expect(await large.search(address, "paid_parking")).toEqual({ status: "unavailable" });
       expect(large.settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
       expect(warn).toHaveBeenCalledTimes(1);
       expect(JSON.parse(warn.mock.calls[0][0] as string)).toEqual({ event: diagnostics, code: "result_budget", httpStatus: 200,
         summaryChars: "合成停車場每小時 NT$10。".length, citationCount: 3, replyChars: expect.any(Number) });
-      expect(JSON.parse(warn.mock.calls[0][0] as string).replyChars).toBeGreaterThan(1000);
+      expect(JSON.parse(warn.mock.calls[0][0] as string).replyChars).toBeGreaterThan(AI_CUSTOMER_REPLY_CHARS);
     } finally { warn.mockRestore(); }
   });
   it("accepts a longer sourced summary and four distinct sources when the complete reply fits the delivery limit", async () => {
@@ -225,7 +226,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
     const found = await search(address, "parking_details");
     expect(found).toMatchObject({status: "found", summary, citations: expect.arrayContaining([{title: "合成公告", url: "https://parking.example.com/lot/3"}])});
     expect(readPublicLocationResult(JSON.stringify(found))).toEqual(found);
-    expect(publicLocationReply(found)!.length).toBeLessThanOrEqual(1000);
+    expect(publicLocationReply(found)!.length).toBeLessThanOrEqual(AI_CUSTOMER_REPLY_CHARS);
     expect(settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
   });
   it("keeps a complete long annotated URL when the actual message still fits, stripping unannotated links from summary", async () => {
@@ -258,6 +259,57 @@ describe("public search adapter distinguishes failure stages without leaking pro
     expect(query.slice(0, 3)).toEqual(Array(3).fill(query[1]));
     expect(query[0]).toContain("付費停車場");
     expect(query[3]).not.toContain("付費停車場");
+  });
+  it("has no independent summary target or maximum; uses the existing whole-reply envelope", async () => {
+    const data = envelope();
+    const summary = "合成停車場每小時20元。" + "合成測試資訊。".repeat(143);
+    Object.assign(data.output[1].content![0], {text: summary});
+    const {search, transport} = withResponse(Response.json(data));
+    const response = await search(address, "paid_parking");
+    expect(summary.length).toBeGreaterThan(1000);
+    expect(response).toMatchObject({status: "found", summary});
+    expect(readPublicLocationResult(JSON.stringify(response))).toEqual(response);
+    expect(publicLocationReply(response)!.length).toBeLessThanOrEqual(AI_CUSTOMER_REPLY_CHARS);
+    expect(JSON.parse(String(transport.mock.calls[0][1]?.body)).input[0].content).not.toMatch(/\d+字/u);
+  });
+  it("keeps a separately cited valid part when another part contains an unsafe source", async () => {
+    const data = envelope();
+    const valid = data.output[1].content![0];
+    const bad = {...valid, text: "不得顯示的合成資訊", annotations: [{type: "url_citation", title: "不安全", url: "https://127.0.0.1/internal", start_index: 0, end_index: 1}]};
+    data.output[1].content!.push(bad);
+    const {search, settle} = withResponse(Response.json(data));
+    const found = await search(address, "paid_parking");
+    expect(found).toMatchObject({status: "found", partial: true, summary: valid.text, citations: [{url: "https://parking.example.com/lot"}]});
+    expect(publicLocationReply(found)).toContain("可核實的部分");
+    expect(publicLocationReply(found)).not.toContain("不得顯示");
+    expect(publicLocationReply(found)).not.toContain("127.0.0.1");
+    expect(readPublicLocationResult(JSON.stringify(found))).toEqual(found);
+    expect(settle).toHaveBeenCalledExactlyOnceWith(knownUsage);
+  });
+  it("keeps only independently cited safe lines when inline annotations establish exact source boundaries", async () => {
+    const goodUrl = "https://parking.example.com/lot", badUrl = "https://127.0.0.1/private";
+    const goodLine = `合成付費場站每小時20元。([公告](${goodUrl}))`;
+    const badLine = `不可靠的合成場站。([公告](${badUrl}))`;
+    const text = goodLine + "\n" + badLine;
+    const data = envelope([{type: "url_citation", title: "可靠來源", url: goodUrl, start_index: 0, end_index: goodLine.length},
+      {type: "url_citation", title: "不安全來源", url: badUrl, start_index: goodLine.length + 1, end_index: text.length}]);
+    Object.assign(data.output[1].content![0], {text});
+    const {search} = withResponse(Response.json(data));
+    const result = await search(address, "paid_parking");
+    expect(result).toMatchObject({status: "found", partial: true, citations: [{url: goodUrl}]});
+    expect(publicLocationReply(result)).toContain("每小時20元");
+    expect(publicLocationReply(result)).not.toContain("不可靠");
+  });
+  it("degrades a delivery overflow to independently sourced content without cutting links", async () => {
+    const first = envelope().output[1].content![0];
+    const secondUrl = "https://parking.example.com/" + "a".repeat(500);
+    const data = envelope();
+    data.output[1].content!.push({...first, text: "合成其他場站。" + "合成資訊。".repeat(140),
+      annotations: [{type: "url_citation", url: secondUrl, title: "合成公告", start_index: 0, end_index: 1}]});
+    const {search} = withResponse(Response.json(data));
+    const result = await search(address, "paid_parking");
+    expect(result).toMatchObject({status: "found", partial: true, summary: first.text, citations: [{url: "https://parking.example.com/lot"}]});
+    expect(publicLocationReply(result)).not.toContain(secondUrl);
   });
   it("logs only a transport or settlement code when failures contain private error strings", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -363,4 +415,12 @@ it("keeps the full validated receipt server-side and does not ask the dialogue m
   const parsed = domain.parse(reply("附近可參考以下公開停車資訊。"), [store, evidence], {} as never, "附近可停車嗎");
   expect(parsed).toMatchObject({text: expect.stringContaining("https://parking.example.com/lot")});
   expect(() => domain.parse(reply("不明連結 https://unapproved.example.com/offer"), [store, evidence], {} as never, "附近可停車嗎")).toThrow("UNAPPROVED_URL");
+});
+
+it("retains a validated standalone search receipt when repeated model prose would exceed delivery limits", () => {
+  const long = {...result, summary: "合成停車場每小時20元。" + "合成測試資訊。".repeat(143)};
+  const source = {...src, text: JSON.stringify(long)};
+  const parsed = parseStoreDialogue(reply("以下公開資訊供您參考。" .repeat(30)), [source], "附近停車", true, true);
+  expect(parsed).toMatchObject({text: publicLocationReply(long)});
+  expect(publicLocationReply(long)).toContain("https://parking.example.com/lot");
 });

@@ -1,6 +1,6 @@
 import "server-only";
 import { z } from "zod";
-import { AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_SERVICE_WAIT } from "./ai-customer-service-framework";
+import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_SERVICE_WAIT } from "./ai-customer-service-framework";
 import { ALLIANCE_BRANCH_CONNECTION_TIERS } from "@/lib/alliance-subscription";
 import { PUBLIC_PRICING_PLANS } from "@/lib/public-pricing-offer";
 import { PUBLIC_ADDON_GROUPS } from "@/lib/public-marketing-copy";
@@ -15,6 +15,7 @@ const needIds = [
   ),
 ] as [string, ...string[]];
 import { installmentTotal, multiStoreEstimateRows, type BrandKnowledge } from "./brand-ai-knowledge";
+const BRAND_PROFILE_SOURCE_MEMORY = 6;
 export const brandProfileSchema = z
   .object({
     industry: z.enum(["slots", "beauty", "fitness", "music"]).nullable(),
@@ -23,7 +24,7 @@ export const brandProfileSchema = z
     mode: z.enum(["appointment", "course", "mixed"]).nullable(),
     needs: z.array(z.enum(needIds)).max(8),
     plan: z.enum(["BASIC", "GROWTH", "ALLIANCE"]).nullable(),
-    lastSources: z.array(z.string().max(100)).max(6),
+    lastSources: z.array(z.string().max(100)).max(BRAND_PROFILE_SOURCE_MEMORY),
   })
   .strict();
 export type BrandProfile = z.infer<typeof brandProfileSchema>;
@@ -75,8 +76,8 @@ const brandActions = ["answer", "handoff", "wait", "privacy_refusal"] as const;
 const dialogueAnswer = z
   .object({
     action: z.enum(brandActions),
-    answer: z.string().max(1200),
-    sourceIds: z.array(z.string()).max(6),
+    answer: z.string().max(AI_CUSTOMER_REPLY_CHARS),
+    sourceIds: z.array(z.string()),
     profile: extractedProfile,
   })
   .strict();
@@ -93,10 +94,9 @@ export function brandDialogueFormat(sources: BrandKnowledge[]) {
       additionalProperties: false,
       properties: {
         action: { type: "string", enum: [...brandActions] },
-        answer: { type: "string", maxLength: 1200 },
+        answer: { type: "string", maxLength: AI_CUSTOMER_REPLY_CHARS },
         sourceIds: {
           type: "array",
-          maxItems: 6,
           items: { type: "string", enum: sources.map((s) => s.id) },
         },
         profile: {
@@ -426,7 +426,8 @@ export function parseBrandDialogue(
       storeCount: next.storeCount ?? prior.storeCount,
       mode: next.mode ?? prior.mode,
       plan: next.plan ?? prior.plan,
-      lastSources: choice.sourceIds,
+      // The profile is only a bounded memory hint; current evidence remains complete.
+      lastSources: choice.sourceIds.slice(0, BRAND_PROFILE_SOURCE_MEMORY),
     } satisfies BrandProfile,
   };
 }
