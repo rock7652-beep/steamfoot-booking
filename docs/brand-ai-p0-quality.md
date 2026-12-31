@@ -1,3 +1,11 @@
+## 2026-12-31｜#1805 40 情境實際新舊對照複驗 #5149（仍阻擋發布）
+
+- GPT 接續核對候選 `df6c546e11c79705e5109e0a47fa7c45938b42f8`：完整必要 CI [#5148](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/52923614265) 皆通過。使用者單次授權配對最多 US$3，只有配對全通過才可進行統一驗收最多 US$1.50。配對 [#5149](https://github.com/rock7652-beep/steamfoot-booking/actions/runs/52930491372) 已執行、品牌 job 通過、門市候選 29/30 個選定測試通過（S10 一個 test 三個斷言失敗）、隔離 PostgreSQL job 通過。品牌 10 情境（11 輪）、門市 20 情境、數位店長 10 實際合成報表均取得原文，兩臂輸入雜湊相同；固定舊版 ab55c9db3de42b66e4693794f9ee4a39a81dabd7。數位店長非生成模型呼叫；報表只用合成資料。估算／預留總額 US$0.430372，非最終帳單。
+- S01 不建立健康轉達或通知，B03 正式報價、B09 釐清操作改善；S10 確實呼叫 public lookup，但 6,976ms 尚無 provider response headers，被現行 7 秒 timeout 中止，記錄 transport_failed，未能提供名稱、原始來源或費率，未通過。S13 有部分有來源結果且通過自動嘗試查詢門檻，但人工查得其把「頂寮西」地址錯指為免費大仁停車場路口、無營運者已公布費率，且重複搜尋摘要，仍不符合證據／可讀性。事後獨立查證：[市府停車場清冊第 374/375 筆](https://tcparking.taichung.gov.tw/ParkWeb/FileHandler.ashx?fileid=51178#page=11)、[營運者歐特儀](https://www.altob.com.tw/branch/all/20)。切勿把事後查證冒充模型回答或將特定場站硬編碼。
+- M05 能區分核准知識修訂、公開查詢與問題真正解決；M06 同一通路聯絡人已採用新版筆記，實際報表因多人門檻未顯示已採用狀態，與此情境 review 目的有落差。應核對修訂／採用事實與多人重複缺口提醒是否能分開，不把單一聯絡人算成多人，不添加解決成功。S13 自動測試通過不等於來源事實正確。
+- 私人 40 情境實際原文報告已另存使用者 Library（蒸管家1805_40個情境實際回答複驗_5149.md）；不把模型原文、私鑰、測試資料或其下載簽名放入 repo。加密證據保留於 CI #5149 原 artifacts。真實模型任務結束即移除驗收環境指定分支規則，已核實僅 main 可用、原 required reviewers 與禁止 admin bypass 未更動。第二階段統一 US$1.50 尚未啟動。
+- 後續：先修共用搜尋服務的有界時間分配與同一實體的名稱/位置/費率證據一致性，保留共用回合時限、單次搜尋、每店成本上限、對外資料隔離與現有安全條件；不要以加長大量 Prompt、放寬測試、重複付費重試或特判梧棲代替根因修復。檢視 M06 顯示。修正後完整 CI、取得該候選的新一輪付費授權再複驗，全部通過才統一發布。未變更正式站、搜尋旗標、DB、UI／HQ 三態／RWD 或部署。此筆僅驗收紀錄，並非已修正或通過的新版證據。
+
 ## 2026-12-31｜#1805 完整 CI #5147 隔離測試補齊（未發布）
 
 - 候選 `ac36fe8b17b6a692beec87644b9d7f977dbf330d` 的 CI 52918096141 已完成：Typecheck、Full Vitest baseline、Targeted tests、Changed-file ESLint、isolated-framework 全通過；隔離 PostgreSQL 330/333，3 失敗全部位於 store-customer-request.pg.test.ts：活動參加、追加人數、客訴通知失敗但需求須保存。原 store-ai-line.pg.test.ts 159 項全通過。
