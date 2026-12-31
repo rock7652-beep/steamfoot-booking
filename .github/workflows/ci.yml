@@ -322,6 +322,7 @@ jobs:
       admission_only: ${{ inputs.campaign == 'steamfoot-admission-only' }}
       core_only: ${{ inputs.campaign == 'ai-core-unified' }}
       core_comparison: ${{ inputs.campaign == 'ai-core-paired-comparison' }}
+      core_focus: ${{ inputs.campaign == 'ai-core-focused-parking' }}
       store_full_only: ${{ inputs.store_full_only }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
