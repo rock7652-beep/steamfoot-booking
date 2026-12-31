@@ -149,8 +149,10 @@ async function series(lessons: number, withCard = false, sports = true) {
   return { customerId, sessionIds, input: { sessionId: sessionIds[0], customerId, sessionIds, requestKey: randomUUID(), ...(withCard ? { cardId: `card-${id}` } : { autoCard: true }) } };
 }
 async function enroll(input: unknown) {
-  const { enrollCourseSeries } = await import("@/server/actions/course-roster-enrollment");
+  // Clear synchronously BEFORE the first await: otherwise untilLocked() can
+  // observe the preceding test's lock while the dynamic import is still pending.
   queries = []; mainQueries = 0;
+  const { enrollCourseSeries } = await import("@/server/actions/course-roster-enrollment");
   const started = performance.now(), result = await enrollCourseSeries(input);
   await new Promise(resolve => setTimeout(resolve, 20));
   return { result, ms: Math.round(performance.now() - started), queries: [...queries], mainQueries };
@@ -261,6 +263,8 @@ it.skipIf(!adminUrl).each([
     readMs: readResults.map(r => r.status === "fulfilled" ? r.value.elapsedMs : "failed"), queries: saved.queries.length });
   expect(saved.result).toEqual({ success: true, count: lessons });
   expect(failedReads).toHaveLength(0);
+  // Guard against a false pass if prior lock telemetry or an idle connection was observed.
+  expect(readResults.every(r=>r.status==="fulfilled"&&r.value.elapsedMs>=saved.ms*0.5)).toBe(true);
   // Real 10 ms RTT fixture, fixed query budget and full durable result, not a spinner or an increased timeout.
   expect(saved.queries.length).toBeLessThanOrEqual((paid?2:1)*lessons+55);
   expect(saved.ms).toBeLessThanOrEqual(lessons===24?1500:lessons===48?2000:5000);
@@ -304,12 +308,13 @@ it.skipIf(!adminUrl).each([24, 48, 100])("music course: %i paid lessons with con
     roundTripMs = 10;
     const saving = enroll(s.input);
     await untilLocked();
-    const reads = Promise.allSettled(Array.from({ length: 5 }, () => course.courseSession.count({ where: { storeId: STORE } })));
+    const readStarted=performance.now();
+    const reads = Promise.allSettled(Array.from({ length: 5 }, async () => ({count:await course.courseSession.count({ where: { storeId: STORE } }), elapsedMs:Math.round(performance.now()-readStarted)})));
     const saved = await saving;
     const readResults = await reads;
-    console.info("[long-music-series-acceptance]", { lessons, saveMs: saved.ms, failedReads: readResults.filter(r => r.status === "rejected").length, queries: saved.queries.length });
+    console.info("[long-music-series-acceptance]", { lessons, saveMs: saved.ms, failedReads: readResults.filter(r => r.status === "rejected").length, readMs:readResults.map(r=>r.status==="fulfilled"?r.value.elapsedMs:"failed"),queries: saved.queries.length });
     expect(saved.result).toEqual({ success: true, count: lessons });
-    expect(readResults.every(r => r.status === "fulfilled")).toBe(true);
+    expect(readResults.every(r=>r.status==="fulfilled"&&r.value.elapsedMs>=saved.ms*0.5)).toBe(true);
     expect(saved.queries.length).toBeLessThanOrEqual(2*lessons+55);
     expect(saved.ms).toBeLessThanOrEqual(lessons===24?1500:lessons===48?2000:5000);
     roundTripMs = 0;
@@ -359,12 +364,13 @@ it.skipIf(!adminUrl).each([24,48,96])("native music period allocation: %i lesson
     roundTripMs=10;
     const saving=enroll(s.input);
     await untilLocked();
-    const reads=Promise.allSettled(Array.from({length:5},()=>course.courseSession.count({where:{storeId:STORE}})));
+    const readStarted=performance.now();
+    const reads=Promise.allSettled(Array.from({length:5},async()=>({count:await course.courseSession.count({where:{storeId:STORE}}),elapsedMs:Math.round(performance.now()-readStarted)})));
     const saved=await saving;
     const readResults=await reads;
-    console.info("[long-native-music-series-acceptance]",{lessons,saveMs:saved.ms,queries:saved.queries.length,failedReads:readResults.filter(r=>r.status==="rejected").length});
+    console.info("[long-native-music-series-acceptance]",{lessons,saveMs:saved.ms,queries:saved.queries.length,failedReads:readResults.filter(r=>r.status==="rejected").length,readMs:readResults.map(r=>r.status==="fulfilled"?r.value.elapsedMs:"failed")});
     expect(saved.result).toEqual({success:true,count:lessons});
-    expect(readResults.every(r=>r.status==="fulfilled")).toBe(true);
+    expect(readResults.every(r=>r.status==="fulfilled"&&r.value.elapsedMs>=saved.ms*0.5)).toBe(true);
     expect(saved.queries.length).toBeLessThanOrEqual(3*lessons+65);
     // 96 slots may legitimately cross the 3s warning; must not reach the existing 10s pool limit.
     expect(saved.ms).toBeLessThanOrEqual(lessons===24?1500:lessons===48?2000:5000);
