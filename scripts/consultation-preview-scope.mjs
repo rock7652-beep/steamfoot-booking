@@ -1,4 +1,4 @@
-import { COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH, OPS_CENTER_PREVIEW_BRANCH,SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH } from "./sports-shared-card-preview-scope.mjs";
+import { COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH, CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH, OPS_CENTER_PREVIEW_BRANCH,SHARED_TRIAL_FEE_PREVIEW_BRANCH,MUSIC_TRIAL_FEE_PREVIEW_BRANCH } from "./sports-shared-card-preview-scope.mjs";
 import {assertSubscriptionReferralQa} from './subscription-referral-qa-scope.mjs';
 import {assertCompactOperationsPreview} from "./compact-operations-preview-scope.mjs";
 import {isMarketingPublicationLocalQa} from './marketing-publication-local-qa.mjs';
@@ -303,7 +303,7 @@ export function assertConsultationPreviewEnvironment(env) {
  * @returns {"subscription-referral-qa" | "marketing-local-qa" | "compact-operations-preview" | "beauty-hosted-preview" | "mocked-unit-test" | "production" | "music-opening-preview" | "beauty-release-qa" | "beauty-production-qa" | "local-beauty-qa" | "beauty-sandbox-qa" | "local-image-announcements-qa" | "local-sports-qa" | "member-workorder-preview" | "consultation-preview" | "sports-shared-card-preview" | "sports-roster-preview" | "course-self-booking-preview" | "module-roster-preview" | "hq-intake-list-preview" | "hq-legacy-import-preview" | "operation-guide-preview" | "store-operation-audit-preview" | "booking-participants-preview"}
  */
 export function assertReviewedReleaseEnvironment(env) {
-  if ([env.VERCEL_GIT_COMMIT_REF, env.WORKERS_CI_BRANCH, env.CF_PAGES_BRANCH].includes(COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH)) {
+  if ([env.VERCEL_GIT_COMMIT_REF, env.WORKERS_CI_BRANCH, env.CF_PAGES_BRANCH].some(ref => ref === COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH || ref === CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH)) {
     assertSportsSharedCardPreviewEnvironment(env);
     if (env.VERCEL !== "1" || env.VERCEL_PROJECT_ID !== "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR" ||
         env.PRODUCTION_MIGRATION_TARGET || env.LINE_DELIVERY_RESUME_AT || env.OPENAI_API_KEY ||
