@@ -13,6 +13,7 @@ vi.mock("@/server/services/central-line-recipient-loader",()=>({resolveCentralLi
 vi.mock("@/server/services/verified-reminder-line-route",()=>({resolveVerifiedReminderLineRoute:m.route}));
 vi.mock("@/server/services/course-access",()=>({courseManager:m.manager}));
 vi.mock("next/cache",()=>({revalidatePath:vi.fn()}));
+import {revalidatePath} from "next/cache";
 import {getCourseReminderCandidates,runCourseReminders} from "@/server/services/course-reminders";
 import {saveCourseReminderBody,setCourseReminderEnabled,setCourseExpiryReminderEnabled} from "@/server/actions/course-reminders";
 const now=new Date("2026-09-17T18:00:00+08:00");
@@ -63,8 +64,14 @@ it("failed LINE delivery remains FAILED rather than reporting sent",async()=>{
  m.push.mockResolvedValue({success:false,error:"timeout"});expect(await runCourseReminders(now)).toMatchObject({failed:1,sent:0});expect(m.update).toHaveBeenCalledWith(expect.objectContaining({data:expect.objectContaining({status:"FAILED",sentAt:null})}));
 });
 
+it("single course reminder toggle persists without an entire-route refresh",async()=>{
+ expect(await setCourseReminderEnabled(true)).toMatchObject({success:true});
+ expect(m.ruleUpsert).toHaveBeenCalledOnce();
+ expect(revalidatePath).not.toHaveBeenCalled();
+});
 it("course expiry opt-in is scoped and permission checked without changing legacy settings",async()=>{
  expect(await setCourseExpiryReminderEnabled(true)).toMatchObject({success:true});
+ expect(revalidatePath).not.toHaveBeenCalled();
  expect(m.manager).toHaveBeenCalledWith("business_hours.manage");
  expect(m.template).toHaveBeenCalledWith(expect.objectContaining({where:{id:"course-expiry-reminder-enabled:s"},create:expect.objectContaining({storeId:"s",body:"enabled"})}));
  m.manager.mockRejectedValue(new Error("denied"));expect(await setCourseExpiryReminderEnabled(false)).toMatchObject({success:false});expect(m.template).toHaveBeenCalledTimes(1);

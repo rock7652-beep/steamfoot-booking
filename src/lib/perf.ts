@@ -11,6 +11,7 @@
  *   timer.finish();
  */
 
+import { reportSlowOperation } from "@/server/services/performance-incident";
 import { getSla } from "@/lib/sla";
 
 type CacheStatus = "hit" | "miss";
@@ -67,6 +68,7 @@ export class ServerTiming {
     };
     console.log(`[PERF] ${JSON.stringify(log)}`);
 
+    reportSlowOperation(this.page, log.totalMs);
     const sla = getSla(this.page);
     if (sla && log.totalMs > sla.targetMs) {
       console.warn(

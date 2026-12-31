@@ -1,6 +1,6 @@
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { relayReview } from "./messenger-review-relay";
+import { relayReview, storeEventsAfterReview } from "./messenger-review-relay";
 
 const key = "fixture";
 const id = "1480746798455714";
@@ -28,12 +28,12 @@ it("defaults off and expires", async () => {
   }
   expect(call).not.toHaveBeenCalled();
 });
-it("blocks mixed batches, strangers, echoes, stale or unrelated input", async () => {
+it("passes through mixed batches, strangers, echoes, stale or unrelated input", async () => {
   const e = event();
   for (const messaging of [[e,e], [{...e,sender:{id:"9000000000003"}}],
     [{...e,recipient:{id:"123456"}}], [{...e,timestamp:0}],
     [{...e,message:{...e.message,is_echo:true}}], [{...e,message:{...e.message,text:"hello"}}]]) {
-    expect(await relayReview({id,messaging},key)).toBe(true);
+    expect(await relayReview({id,messaging},key)).toBe(false);
   }
   expect(call).not.toHaveBeenCalled();
 });
@@ -46,4 +46,41 @@ it("sends only a signed minimal review event", async () => {
   expect(init.redirect).toBe("error");
   expect(init.body).not.toContain("private");
   expect(init.headers).toMatchObject({"x-review-proof":mac("relay-v1:" + init.body)});
+});
+
+it("keeps ordinary messages in order when the owner test shares a batch", async () => {
+  const other = { ...event(), sender: { id: "9000000000003" } };
+  const normal = { ...event(), message: { mid: "normal", text: "hello" } };
+  const messaging = [other, event(), normal];
+  expect(await storeEventsAfterReview({ id, messaging }, key)).toEqual([other, normal]);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(messaging).toHaveLength(3);
+});
+it("never routes a failed owner test to store automation", async () => {
+  call.mockRejectedValueOnce(new Error("unreachable"));
+  const normal = { ...event(), message: { mid: "normal", text: "hello" } };
+  expect(await storeEventsAfterReview({ id, messaging: [event(), normal] }, key)).toEqual([normal]);
+});
+it("leaves other pages and disabled review traffic untouched", async () => {
+  const messaging = [event()];
+  expect(await storeEventsAfterReview({ id: "123456", messaging }, key)).toBe(messaging);
+  vi.stubEnv("MESSENGER_REVIEW_WINDOW", "");
+  expect(await storeEventsAfterReview({ id, messaging }, key)).toBe(messaging);
+  expect(call).not.toHaveBeenCalled();
+});
+
+it("limits pairing to the challenge and sends no recipient, message or raw code", async () => {
+  const text = "蒸管家本人配對 " + "a".repeat(32);
+  const challenge = "pair-" + createHash("sha256").update(text).digest("hex");
+  const paired = { ...event(), message: { mid: "private-event", text } };
+  vi.stubEnv("MESSENGER_REVIEW_WINDOW", Date.now() + 900000 + ":" + challenge);
+  expect(await relayReview({ id, messaging: [paired] }, key)).toBe(false);
+  vi.stubEnv("MESSENGER_REVIEW_WINDOW", Date.now() + 300000 + ":" + challenge);
+  const wrong = { ...paired, message: { mid: "x", text: text.slice(0, -1) + "b" } };
+  const original = event();
+  expect(await storeEventsAfterReview({id, messaging:[wrong, paired, original]}, key)).toEqual([wrong, original]);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(call.mock.calls[0][1].body))).toEqual({
+    page: id, fingerprint: owner, timestamp: paired.timestamp, challenge,
+  });
 });
