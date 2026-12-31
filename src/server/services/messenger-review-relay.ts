@@ -18,8 +18,8 @@ export async function relayReview(
   if (extra !== undefined || !/^\d{13}$/.test(until) || !/^[a-f0-9]{64}$/.test(owner)
     || Number(until) <= now || Number(until) > now + 1800000) return false;
 
-  // Reserve only this page during review. Never forward raw envelopes or other entries.
-  if (!Array.isArray(entry.messaging) || entry.messaging.length !== 1) return true;
+  // The caller isolates each event. Unmatched traffic stays in the store pipeline.
+  if (!Array.isArray(entry.messaging) || entry.messaging.length !== 1) return false;
   const event = entry.messaging[0];
   const sender = event?.sender?.id;
   const msg = event?.message;
@@ -28,14 +28,14 @@ export async function relayReview(
     || event.recipient?.id !== PAGE || typeof ts !== "number" || !Number.isSafeInteger(ts)
     || Math.abs(now - ts) > 60000 || msg?.text !== QUESTION || msg.is_echo
     || typeof msg.mid !== "string" || !msg.mid || msg.mid.length > 256
-    || msg.attachments || msg.quick_reply || event.postback) return true;
+    || msg.attachments || msg.quick_reply || event.postback) return false;
 
   const mac = (s: string) => createHmac("sha256", secret).update(s).digest("hex");
-  if (mac("review-owner:" + PAGE + "/" + sender) !== owner) return true;
+  if (mac("review-owner:" + PAGE + "/" + sender) !== owner) return false;
   const body = JSON.stringify({ page: PAGE, sender, mid: msg.mid, timestamp: ts, text: QUESTION });
   try {
     const result = await fetch(ENDPOINT, {
-      method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
+      method: "POST", redirect: "error", signal: AbortSignal.timeout(3000),
       headers: { "content-type": "application/json", "x-review-proof": mac("relay-v1:" + body) },
       body,
     });
@@ -44,4 +44,17 @@ export async function relayReview(
     console.warn("[Messenger Review] isolated endpoint unreachable");
   }
   return true;
+}
+
+export async function storeEventsAfterReview(
+  entry: { id: string; messaging?: MessengerInquiryInput[] },
+  secret: string,
+): Promise<MessengerInquiryInput[]> {
+  const events = Array.isArray(entry.messaging) ? entry.messaging : [];
+  if (entry.id !== PAGE || !process.env.MESSENGER_REVIEW_WINDOW) return events;
+  const remaining: MessengerInquiryInput[] = [];
+  for (const event of events) {
+    if (!(await relayReview({ id: entry.id, messaging: [event] }, secret))) remaining.push(event);
+  }
+  return remaining;
 }
