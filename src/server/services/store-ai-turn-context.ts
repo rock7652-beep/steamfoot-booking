@@ -83,3 +83,7 @@ export function allowActivityRelay(open: readonly ActivityNeed[], category: stri
     });
   });
 }
+
+/** The record a reply leaves for the next turn, from the tools that really ran. */
+export const trialSlotRecord = (lookups: string[] | undefined): { checkedSlots?: true } =>
+  lookups?.includes("get_available_slots") ? { checkedSlots: true } : {};

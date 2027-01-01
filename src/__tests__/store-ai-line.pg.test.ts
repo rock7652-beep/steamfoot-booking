@@ -688,6 +688,24 @@ it.skipIf(!enabled)("capacity: a member's production-shaped turn with three tool
   expect(t.maxInputBytes! + 12_000).toBeLessThanOrEqual(BRAND_AI_MAX_INPUT_BYTES);
 });
 
+it.skipIf(!enabled)("a seats follow-up on LINE reads again because the saved reply records its read, not because of a date format", async () => {
+  await seed();
+  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const date = addTaiwanDuration(toLocalDateStr(), 1, "DAY");
+  const turns = () => vi.fn<typeof fetch>().mockImplementationOnce(call("get_available_slots", { date }, "s1"))
+    .mockImplementationOnce(final("已為您查詢目前名額。", ["tool-availability"]));
+  const choice = (t: ReturnType<typeof turns>) => JSON.parse(String(t.mock.calls[0][1]?.body)).tool_choice;
+  const forced = { type: "function", name: "get_available_slots" };
+  const first = turns(), second = turns();
+  expect(await send("U-linked", "明天晚上7點可以嗎", first)).toBe("REPLIED");
+  expect(choice(first)).not.toEqual(forced);
+  const saved = await prisma.storeAiConversation.findUniqueOrThrow({ where: { scopeKey: storeAiScopeKey(STORE, "U-linked") } });
+  expect((saved.state as { recent: unknown[] }).recent.at(-1)).toMatchObject({ speaker: "assistant", checkedSlots: true });
+  expect(await send("U-linked", "那還有空位嗎？", second)).toBe("REPLIED");
+  expect(choice(second)).toEqual(forced);
+});
+
 // Every knowledge source at its code-level cap, all nine store operations on, a full conversation context and five open customer requests:
 // two tool round trips still answer with at least 11,000 bytes to spare; growth of the fixed part of a member
 // turn (instructions, knowledge, tool definitions) beyond that fails CI instead of failing customers.
@@ -3496,10 +3514,12 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
     await prisma.imageAnnouncementSet.create({data:{storeId:STORE, items:[{id,startsOn:"",endsOn:"",enabled:true}]}});
   }
   const lineUserId = row.verified ? "U-linked" : "U-guest";
-  const recent: {speaker:"user" | "assistant"; text:string}[] = [];
+  const recent: {speaker:"user" | "assistant"; text:string; checkedSlots?:true}[] = [];
   const history = (user: string, assistant: string) => recent.push({speaker:"user",text:user},{speaker:"assistant",text:assistant});
   if (row.id === "S06") history(`${date} 晚上七點可以約嗎？`, "七點目前滿了。");
   if (row.id === "S07") history(`我原本 ${date} 14:00 的預約，想看看同日 19:00。`, "19:00 目前已滿，先保留原預約。");
+  // That reply came from a live read, recorded exactly as the LINE flow saves it.
+  if (row.id === "S07") recent.at(-1)!.checkedSlots = true;
   if (row.id === "S09") history("我想請店長幫忙確認紀念日活動。", "請先確認您想轉達的內容，目前還未轉達。");
   if (row.id === "S19") history(`我原本 ${date} 14:00，想改到同日 16:00。`, "改期請求已送出，但目前未取得成功回執。");
   if (recent.length) await prisma.storeAiConversation.create({data:{storeId:STORE, scopeKey:storeAiScopeKey(STORE,lineUserId),

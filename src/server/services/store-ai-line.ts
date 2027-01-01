@@ -18,6 +18,7 @@ import { storeAiModuleSettings, type AiButlerHumanHandoff } from "@/lib/ai-butle
 import type { BrandAiEnv } from "./brand-ai-provider";
 import { aiOperatingPolicy } from "./ai-operating-policy";
 import { CUSTOMER_LIMIT_ERROR, customerHourlyUsage, customerLimitMinutes, IMAGE_LIMIT_ERROR, runStoreAiTrial, StoreAiTrialError, type TrialTurn } from "./store-ai-trial";
+import { trialSlotRecord } from "./store-ai-turn-context";
 import { CUSTOMER_IMAGE_LABELS, customerImageReplyTurnText, customerImageSource, customerImageTurnText, describeCustomerImage, unreadableImageSource, type CustomerImageKind } from "./store-ai-customer-image";
 import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
@@ -650,7 +651,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       // Anything the store must follow up is in the customer request the AI recorded, not in this history.
       // After a wait only the customer's message is kept, so the next turn knows what was said and that nothing was sent.
       recent: [...state.recent, { speaker: "user" as const, text: (image ? customerImageTurnText(imageKind) : text).slice(0, TURN_CHARS) },
-        ...(waited ? [] : [{ speaker: "assistant" as const, text: (image ? customerImageReplyTurnText(imageKind) : result.text).slice(0, TURN_CHARS) }])].slice(-MAX_TURNS),
+        ...(waited ? [] : [{ speaker: "assistant" as const, text: (image ? customerImageReplyTurnText(imageKind) : result.text).slice(0, TURN_CHARS), ...trialSlotRecord(result.lookups) }])].slice(-MAX_TURNS),
       session: state.session,
       turns: state.turns + 1,
       // Messages kept while a person held the conversation stay known until the AI has replied after the return; the row

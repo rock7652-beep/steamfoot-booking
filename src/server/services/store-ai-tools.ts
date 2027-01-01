@@ -26,15 +26,13 @@ export const STORE_AI_AVAILABILITY_DAYS = 62;
  * Every tool is bound to the server-resolved storeId; model arguments never
  * choose the tenant. These are read-only and return no personal data.
  */
-export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, customerTurn?: string, previousQuestion = ""): AiDialogueTool[] {
+export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, customerTurn?: string, checkedLastReply = false): AiDialogueTool[] {
   const tools: AiDialogueTool[] = [];
   if (settings.capabilities.availability) {
     tools.push({
       name: "get_available_slots",
-      // A follow-up about capacity needs a fresh read, not the previous reply's snapshot.
-      firstRead: !!customerTurn && slotTerms.some(term => customerTurn.includes(term)) &&
-        storeAiClockTimes(previousQuestion).size > 0 &&
-        Array.from(previousQuestion).some((_, i) => isAnalysisDate(previousQuestion.slice(i, i + 10))),
+      // The previous reply's own read is the evidence of a follow-up, never the wording of its date. Seats change, so read again.
+      firstRead: checkedLastReply && !!customerTurn && slotTerms.some(term => customerTurn.includes(term)),
       disabled: customerTurn !== undefined && !hasAvailabilityScope(customerTurn),
       description: "查詢某天（台灣日期）可預約時段，已計入加開、公休與截止，勿從每週營業時間推測。seatsLeft 是扣除所有既有預約（含顧客自己的預約）後還能再加的位數，原時段加人只比較新增人數。",
       parameters: {

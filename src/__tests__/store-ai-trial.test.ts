@@ -914,18 +914,36 @@ it("retains a date in unanswered customer fragments without borrowing one from a
   expect(aiCallableTools(String(transport.mock.calls[0][1]?.body))).toContain("get_available_slots");
 });
 
-it.each(["改到已滿的時段可以嗎？","那還有空位嗎？"])("requires live capacity on a dated follow-up: %s", async message => {
-  const { toLocalDateStr, addTaiwanDuration } = await import("@/lib/date-utils");
-  const date = addTaiwanDuration(toLocalDateStr(), 1, "DAY");
-  slots.mockResolvedValue({slots:[{startTime:"19:00",available:0},{startTime:"18:00",available:2}]});
-  const transport = reply(answer("19:00 已滿，18:00 還有 2 位。原預約維持不變。",{sourceIds:["tool-availability"]}))
-    .mockResolvedValueOnce(toolCall("get_available_slots",{date}));
-  const result = await runStoreAiTrial({storeId:"s1",actorUserId:"u1",message,database:fakeDb().db,env,transport,
-    recent:[{speaker:"user",text:`我原本 ${date} 14:00 的預約，想看看同日 19:00。`},
-      {speaker:"assistant",text:"19:00 目前已滿，先保留原預約。"}]});
-  const [first,next] = transport.mock.calls.map(c=>JSON.parse(String(c[1]?.body)));
-  expect(first.tool_choice).toEqual({type:"function",name:"get_available_slots"});
-  expect(next.tool_choice).not.toEqual(first.tool_choice);
-  expect(slots).toHaveBeenCalledWith("s1",date,{customer:true,allowPast:false});
-  expect(result).toMatchObject({outcome:"ANSWER",lookups:["get_available_slots"]});
+describe("a follow-up about seats reads live capacity again, decided by the previous reply's recorded read", () => {
+  const turn = async (previous: string, message: string, checkedSlots = true) => {
+    const { toLocalDateStr, addTaiwanDuration } = await import("@/lib/date-utils");
+    const date = addTaiwanDuration(toLocalDateStr(), 1, "DAY");
+    slots.mockResolvedValue({slots:[{startTime:"19:00",available:0},{startTime:"18:00",available:2}]});
+    const transport = reply(answer("19:00 已滿，18:00 還有 2 位。",{sourceIds:["tool-availability"]}))
+      .mockResolvedValueOnce(toolCall("get_available_slots",{date}));
+    const result = await runStoreAiTrial({storeId:"s1",actorUserId:"u1",message,database:fakeDb().db,env,transport,
+      recent:[{speaker:"user",text:previous},{speaker:"assistant",text:"19:00 目前已滿。",...(checkedSlots ? {checkedSlots:true as const} : {})}]});
+    return {result,date,bodies:transport.mock.calls.map(c=>String(c[1]?.body))};
+  };
+  const forced = {type:"function",name:"get_available_slots"};
+  it.each(["明天晚上7點可以嗎","1/2 19:00 可以嗎","1月2日晚上七點可以嗎","這週六 19:00","我原本 2027-01-02 14:00 的預約，想看看同日 19:00。"])(
+    "however the date was worded: %s", async previous => {
+      for (const message of ["那還有空位嗎？","改到已滿的時段可以嗎？"]) {
+        slots.mockClear();
+        const {result,date,bodies} = await turn(previous,message);
+        expect(JSON.parse(bodies[0]).tool_choice).toEqual(forced);
+        expect(JSON.parse(bodies[1]).tool_choice).not.toEqual(forced);
+        expect(slots).toHaveBeenCalledWith("s1",date,{customer:true,allowPast:false});
+        expect(result).toMatchObject({outcome:"ANSWER",lookups:["get_available_slots"]});
+        expect(bodies[0]).not.toContain("checkedSlots");
+      }
+    });
+  it("leaves the choice to the model when the previous reply read no slots, even with a full date", async () => {
+    const {bodies} = await turn("我原本 2027-01-02 14:00 的預約，想看看同日 19:00。","那還有空位嗎？",false);
+    expect(JSON.parse(bodies[0]).tool_choice).not.toEqual(forced);
+  });
+  it.each(["謝謝","請問地址在哪裡？"])("does not force a read on an unrelated message: %s", async message => {
+    const {bodies} = await turn("明天晚上7點可以嗎",message);
+    expect(JSON.parse(bodies[0]).tool_choice).not.toEqual(forced);
+  });
 });

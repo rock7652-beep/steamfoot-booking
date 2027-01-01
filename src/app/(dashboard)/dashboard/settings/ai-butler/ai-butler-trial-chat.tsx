@@ -29,7 +29,8 @@ export function AiButlerTrialChat({ storeId, initialToday, assistantName }: { st
     setError(null);
     startTransition(async () => {
       try {
-        const recent = turns.slice(-6).map(({ speaker, text }) => ({ speaker, text }));
+        const recent = turns.slice(-6).map(({ speaker, text, meta }) => ({ speaker, text,
+          ...(meta?.lookups.includes("get_available_slots") ? { checkedSlots: true as const } : {}) }));
         const result = await sendAiButlerTrialMessage({ storeId, message, recent });
         if (!result.success) { setError(result.error); return; }
         const { text, today: nextToday, ...meta } = result.data;

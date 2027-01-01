@@ -87,7 +87,8 @@ import { storeAiGapOf, knowledgeNoteRevisions, knowledgeNoteUse } from "./store-
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
 const RECENT_LATEST_CHARS = 500;
 const RECENT_EARLIER_CHARS = 250;
-export type TrialTurn = { speaker: "user" | "assistant"; text: string };
+export type TrialTurn = { speaker: "user" | "assistant"; text: string;
+  /** System record on a reply: this turn actually read live slots. Never sent to the model. */ checkedSlots?: true };
 
 /** Per-store daily cap on trial turns (each turn is at most two model calls). */
 export function storeAiTrialDailyLimit(env: BrandAiEnv) {
@@ -340,13 +341,12 @@ export async function runStoreAiTrial(input: {
     : undefined);
   const question = prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message;
   const currentTurn = [...recent.slice(recent.findLastIndex(t => t.speaker === "assistant") + 1).map(t => t.text), question].join("\n");
-  const priorQuestion = recent.at(-1)?.speaker === "assistant" && recent.at(-2)?.speaker === "user"
-    ? recent.at(-2)?.text : undefined;
+  const checkedLastReply = input.recent.findLast(t => t.speaker === "assistant")?.checkedSlots === true;
   const offered = [
     ...onDemand.tools,
     ...storePublicLookupTools(built.publicAddress, publicSearch),
     // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
-    ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings, currentTurn, priorQuestion)),
+    ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings, currentTurn, checkedLastReply)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : beauty ? (await import("./store-ai-beauty-tools")).storeAiBeautyCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
