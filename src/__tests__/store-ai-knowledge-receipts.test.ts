@@ -9,6 +9,8 @@ const use = {requester:gap.requester,kind:"adopted",topic:fresh.id,at:today,note
 it("tracks only cited approved versions and no raw note text", () => {
   expect(use.noteRevisions).toEqual(knowledgeNoteRevisions([fresh]));
   expect(knowledgeNoteUse([fresh],[],[])).toEqual({});
+  expect(knowledgeNoteUse([fresh],["tool-untrusted"],[{name:"get_untrusted",text:JSON.stringify({status:"found",summary:fresh.text})}])).toEqual({});
+  expect(knowledgeNoteUse([fresh],["tool-untrusted"],[{name:"get_untrusted",text:JSON.stringify({status:"approved_note",text:fresh.text})}])).toEqual({});
   expect(knowledgeNoteUse([fresh],["tool-store-knowledge"],[{name:"get_store_knowledge",text:JSON.stringify([fresh])}])).toEqual(use.noteRevisions);
   expect(JSON.stringify(use.noteRevisions)).not.toContain(fresh.text);
 });

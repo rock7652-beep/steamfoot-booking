@@ -1472,7 +1472,7 @@ it.skipIf(!enabled)("E: the store manager report counts exactly what the records
 
 // E: a store closed yesterday with no activity says so instead of NT$0, and an unreadable part is never zero.
 it.skipIf(!enabled)("E: a quiet day off reads 公休日・未營業; a failed read is unavailable, not zero", async () => {
-  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const { buildStoreManagerReport, formatStoreManagerReport } = await import("@/server/services/store-manager-report");
   const { parseTaipeiDateTime } = await import("@/lib/date-utils");
   await seed();
   // A store closed today (the reported day at 22:00) with no activity.
