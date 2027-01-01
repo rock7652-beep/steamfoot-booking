@@ -544,6 +544,14 @@ it.skipIf(!adminUrl)("legacy calendar qualification reads use one batch of autho
   const original={kind:"plan",durationMinutes:60,trialPrice:null,trialDuration:null,providerIds:["old-coach"]};
   const legacy={chargeSettingsSnapshot:original,plan:{chargeSettings:{...original,providerScope:"QUALIFIED",providerIds:[]}}};
   const matches=(list:string[])=>list.filter(q=>q.includes('"courseQualifiedTemplateIds"')&&q.includes('"Staff"')).length;
+  // Prisma query events may arrive after the query promise resolves. Fence each
+  // sample on this same single connection, outside the measured interval. Wait
+  // for the marker, never for a desired count (duplicates must still fail).
+  const flushQueryEvents=async()=>{
+    const start=queries.length;
+    await coursePrisma.$queryRaw`SELECT 1 AS "calendar_sample_end"`;
+    await vi.waitFor(()=>expect(queries.slice(start).some(q=>q.includes('"calendar_sample_end"'))).toBe(true));
+  };
   const expected=(i:number)=>i%12!==1&&i%12!==2&&i%12!==3&&i%5!==0;
   try{
     roundTripMs=6;
@@ -557,14 +565,17 @@ it.skipIf(!adminUrl)("legacy calendar qualification reads use one batch of autho
       // All three approaches share the same real session query and preserve the same template decisions.
       queries=[];const start=performance.now();
       const before=await withCourseCalendarRead(store,visible,()=>collectCalendarRosters(visible,id=>read(id,sportsCardCoachCheck(coursePrisma,store))));
-      const beforeMs=performance.now()-start;expect(matches(queries)).toBe(n);
+      const beforeMs=performance.now()-start;
+      await flushQueryEvents();expect(matches(queries)).toBe(n);
       queries=[];const middleAt=performance.now(),perCoach=sportsCardCoachCheck(coursePrisma,store);
       const middle=await withCourseCalendarRead(store,visible,()=>collectCalendarRosters(visible,id=>read(id,perCoach)));
-      const middleMs=performance.now()-middleAt;expect(matches(queries)).toBe(12);
+      const middleMs=performance.now()-middleAt;
+      await flushQueryEvents();expect(matches(queries)).toBe(12);
       queries=[];const at=performance.now();
       const after=await withCourseCalendarRead(store,visible,()=>collectCalendarRosters(visible,id=>read(id,sportsCardCoachCheck(coursePrisma,store,id))));
       const afterMs=performance.now()-at;
       expect(after).toEqual(before);expect(after).toEqual(middle);expect(Object.values(after)).toEqual(visible.map((_,i)=>expected(i)));
+      await flushQueryEvents();
       expect(matches(queries)).toBe(1);
       expect(queries.filter(q=>q.includes('FROM "public"."CourseSession"')||q.includes('FROM "CourseSession"'))).toHaveLength(1);
       console.info("[calendar-coach-qualification-isolated]",{classes:n,beforeQueries:n,perCoachQueries:12,afterQueries:1,beforeMs:Math.round(beforeMs),perCoachMs:Math.round(middleMs),afterMs:Math.round(afterMs)});
@@ -581,21 +592,25 @@ it.skipIf(!adminUrl)("legacy calendar qualification reads use one batch of autho
       }),
       withCourseCalendarRead(otherStore,[id],async()=>{expect(await check(otherStore,id,coursePrisma,foreignId)).toBe(false);}),
     ]);
+    await flushQueryEvents();
     expect(matches(queries)).toBe(1); // otherStore has no authorized session, thus no Staff read.
     await direct.$executeRaw`UPDATE "Staff" SET "courseQualificationsConfirmed"=false WHERE id=${coaches[0]}`;
     expect(await withCourseCalendarRead(store,[id],()=>check(store,id))).toBe(false);
     await direct.$executeRaw`UPDATE "Staff" SET "courseQualificationsConfirmed"=true WHERE id=${coaches[0]}`;
+    await flushQueryEvents();
     queries=[];
     await withCourseCalendarRead(store,[id],async()=>{
       await coursePrisma.$transaction(async tx=>{
         const readTx=()=>sportsCardCoachCheck(tx,store,id)(legacy,{coachId:coaches[0],templateId:allowed});
         expect(await readTx()).toBe(true);expect(await readTx()).toBe(true);
       });
+      await flushQueryEvents();
       expect(matches(queries)).toBe(2);
       expect(queries.filter(q=>q.includes('FROM "public"."CourseSession"')||q.includes('FROM "CourseSession"'))).toHaveLength(0);
       expect(await check(store,id)).toBe(true);
       expect(await check(store,ids[24])).toBe(true); // outside scope cannot reuse the batch
     });
+    await flushQueryEvents();
     expect(matches(queries)).toBe(4);
   }finally{
     roundTripMs=0;
