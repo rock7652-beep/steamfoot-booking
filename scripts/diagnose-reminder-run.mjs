@@ -1,9 +1,9 @@
 import pg from "pg";
-import evidence from "../src/server/reminder-cron-evidence.ts";
+import { pathToFileURL } from "node:url";
 import effectiveness from "../src/server/trial-care-effectiveness.ts";
 import dateUtils from "../src/lib/date-utils.ts";
+import { buildReminderDiagnosis } from "./reminder-diagnosis-report.mjs";
 
-const { diagnoseReminderRun } = evidence;
 const { diagnoseTrialCareEffectiveness } = effectiveness;
 const { addTaiwanDuration, dayRange, toLocalDateStr } = dateUtils;
 
@@ -56,7 +56,7 @@ async function readTrialCareEvidence(connectionString, days) {
   }
 }
 
-async function readRun(connectionString, runId, withRetry) {
+export async function readRun(connectionString, runId, withRetry) {
   const client = new pg.Client({ connectionString, connectionTimeoutMillis: 5000, query_timeout: 5000 });
   try {
     await client.connect();
@@ -181,35 +181,7 @@ async function main(args, connectionString) {
       process.exitCode = 1;
       return;
     }
-    const { failedCourseStores: count, ...evidence } = run;
-    const failedCourseStores = Math.max(0, count);
-    const report = {
-      ...diagnoseReminderRun(run.status, run.startedAt, failedCourseStores),
-      evidence: { source: "CronRunLog", ...evidence, failedCourseStores },
-    };
-    if (withRetry) {
-      if (retry) {
-        const diagnosis = diagnoseReminderRun(retry.status, retry.startedAt, Math.max(0, retry.failedCourseStores));
-        const backupCompleted = diagnosis.finding === "RUN_COMPLETED";
-        const backupHasSendFailures = retry.failed > 0;
-        // An aggregate backup result cannot establish which individual failures from the main run cleared.
-        const reviewMainSendFailures = report.finding === "COURSE_STORE_FAILED" && run.failed > 0;
-        report.backup = { ...retry, ...diagnosis };
-        report.needsAttention = !backupCompleted || backupHasSendFailures || reviewMainSendFailures;
-        report.recommendedAction = backupCompleted && backupHasSendFailures
-          ? "備援批次已完成，但有個別提醒失敗。請查閱備援執行紀錄。"
-          : diagnosis.recommendedAction;
-        if (reviewMainSendFailures) {
-          if (backupCompleted && !backupHasSendFailures) report.recommendedAction = "備援批次已完成。";
-          report.recommendedAction += "請核對主批的個別發送失敗紀錄。";
-        }
-      } else {
-        report.backup = null;
-        report.needsAttention = report.finding !== "RUN_COMPLETED" || run.failed > 0;
-        if (report.needsAttention) report.recommendedAction = "未查到同一營業日且與這筆相連的備援。請核對排程與執行紀錄。";
-      }
-    }
-    console.log(JSON.stringify(report, null, 2));
+    console.log(JSON.stringify(buildReminderDiagnosis(run, retry, withRetry), null, 2));
   } catch {
     // Driver errors may include connection details. Keep the output safe to share.
     console.error("REMINDER_DIAGNOSIS_FAILED");
@@ -217,4 +189,6 @@ async function main(args, connectionString) {
   }
 }
 
-await main(process.argv.slice(2), process.env.REMINDER_DIAGNOSTIC_READONLY_URL);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  await main(process.argv.slice(2), process.env.REMINDER_DIAGNOSTIC_READONLY_URL);
+}

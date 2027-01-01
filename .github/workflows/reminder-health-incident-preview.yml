@@ -1,0 +1,48 @@
+name: Preview reminder health tracking
+
+on:
+  workflow_dispatch:
+    inputs:
+      main_run_id:
+        description: Main reminder batch ID for the current Taiwan business day
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: reminder-health-incident-preview
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && github.ref == 'refs/heads/main' && github.ref_protected
+    environment: steamfoot-reminder-health-compare
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: read
+    steps:
+      - name: Fetch the dispatched commit without submodules
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git init -q "$GITHUB_WORKSPACE"
+          git -C "$GITHUB_WORKSPACE" -c fetch.recurseSubmodules=false fetch --no-tags --depth=1 https://github.com/rock7652-beep/steamfoot-booking.git "$GITHUB_SHA"
+          git -C "$GITHUB_WORKSPACE" -c submodule.recurse=false checkout --detach FETCH_HEAD
+          [[ "$(git -C "$GITHUB_WORKSPACE" rev-parse HEAD)" == "$GITHUB_SHA" ]]
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+      - name: Compare the health result with the incident tracker
+        env:
+          REMINDER_RUN_ID: ${{ inputs.main_run_id }}
+          CRON_HEALTHCHECK_SECRET: ${{ secrets.REMINDER_HEALTH_PROBE_SECRET }}
+          REMINDER_DIAGNOSTIC_READONLY_URL: ${{ secrets.REMINDER_DIAGNOSTIC_READONLY_URL }}
+          REMINDER_ISSUE_TOKEN: ${{ github.token }}
+        run: node --import tsx scripts/preview-reminder-health-incident.mjs

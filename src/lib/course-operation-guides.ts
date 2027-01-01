@@ -136,7 +136,7 @@ export const courseOperationGuides: OperationGuide[] = [
   {
     id: "C106", "publicHelp": true, category: "care", title: "課程提醒會寄給誰？怎麼確認有沒有送達？",
     summary: "上課提醒給實際學員，店長通知另行指定收件人。", answer: "通知需啟用規則、具備店家功能與額度，並有有效 LINE 連結。",
-    keywords: "低堂數 額度用完 到期提醒 體驗關懷 發送結果未確認 本月提醒額度 LINE 身分未確認 方案開通 購買成功 LINE 提醒 通知 收件人 發送紀錄 改期 取消 確認會到 預約 購買 續購 共用官方帳號 館名", path: "設定 → 提醒管理 本店通知通道 學員登入成功 收不到上課提醒 中央備援",
+    keywords: "課程提醒 重開提醒管理 讀取最新提醒設定 重新讀取 讀取失敗 低堂數 額度用完 到期提醒 體驗關懷 發送結果未確認 本月提醒額度 LINE 身分未確認 方案開通 購買成功 LINE 提醒 通知 收件人 發送紀錄 改期 取消 確認會到 預約 購買 續購 共用官方帳號 館名", path: "設定 → 提醒管理 本店通知通道 學員登入成功 收不到上課提醒 中央備援",
     steps: [
   "在顧客通知編輯上課、低額度、到期及體驗後關懷；低額度與用完可顯示預約、購買／續購或諮詢店長。",
   "前一日提醒可提供改期、取消與確認會到；店長通知另行授權收件人與偏好。",
@@ -146,6 +146,7 @@ export const courseOperationGuides: OperationGuide[] = [
     success: "設定成功後重新開啟仍保留；實際送達需以成功紀錄及收件端確認。",
     details: [
   planActivationGuideDetail,
+  "調整課程提醒後重開面板，看到「讀取最新提醒設定」請稍候。若讀取失敗，點「重新讀取」，再核對該門市的提醒對象與設定。這只會重讀設定，不會重送通知。",
   "顧客上課提醒於前一日台灣時間 18:00 處理；教師／教練明日授課摘要為前一日 21:00，需另開啟通知及完成可用 LINE 綁定。取消預約不發送顧客上課提醒。改期／取消仍由後端重新檢查門市、身分、期限、名額與方案；確認會到不等於出席。",
   "低額度依可用額度判斷；到期提醒須同時開啟總開關與方案設定。體驗關懷只納入啟用後且課程結束後完成的體驗。",
   "共用官方 LINE 的諮詢訊息會帶館名，入口與資料仍依門市隔離；一般聊天不猜門市。",
@@ -155,6 +156,7 @@ export const courseOperationGuides: OperationGuide[] = [
   "發送紀錄顯示已略過時先看原因；失敗或略過不能當成送達，也不要直接重發全店通知。"
 ],
     permission: "business_hours.manage", feature: "line_reminder", sources: [
+  "src/app/(dashboard)/dashboard/reminders/reminder-panel-reader.tsx",
   "src/server/services/course-card-notification-delivery.ts",
   "src/server/reminder-engine.ts",
   "src/server/services/verified-reminder-line-route.ts",

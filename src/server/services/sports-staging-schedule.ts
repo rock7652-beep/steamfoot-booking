@@ -30,6 +30,23 @@ export async function readSportsSessionRule(
     return readSportsSessionRuleRow(tx,storeId,sessionId);
   });
 }
+
+/** Read the current rules for one verified batch, preserving the same readiness gate.
+ * The caller owns the transaction and discards the map when that operation ends. */
+export async function readSportsSessionRules(
+  tx: Pick<Prisma.TransactionClient, "$queryRaw" | "$queryRawUnsafe" | "$executeRawUnsafe">,
+  storeId: string,
+  sessionIds: string[],
+) {
+  type Row = {sessionId:string;frequency:string;enrollment:string;planId:string|null;trialPrice:number;payload:SportsScheduleRule};
+  const rules = new Map<string, Omit<Row,"sessionId">>();
+  if (!sessionIds.length || !await sportsRulesAvailable(tx,storeId)) return rules;
+  await assertSportsBookingReadReady(tx,storeId);
+  const rows = await tx.$queryRaw<Row[]>`SELECT "sessionId",frequency,enrollment,"planId","trialPrice",payload FROM "SportsStagingSessionRule" WHERE "storeId"=${storeId} AND "sessionId"=ANY(${sessionIds}::text[])`;
+  for (const {sessionId,...rule} of rows) rules.set(sessionId,rule);
+  return rules;
+}
+
 export async function attachSportsSessionRules(
   tx: Prisma.TransactionClient,
   actor: CourseActor,

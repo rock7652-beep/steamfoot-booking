@@ -1,19 +1,18 @@
 {
   "schemaVersion": 1,
   "repository": "rock7652-beep/steamfoot-booking",
-  "auditDateTaipei": "2026-12-30",
+  "auditDateTaipei": "2027-01-01",
   "baselineCommit": "e69323f41762d2caad6a92f998b591ca5bf61fa1",
-  "lastInventoriedMainCommit": "eab30761cd79c0fa1ff6a4f37fe90844532f7d91",
-  "previousSuccessfulAuditCommit": "0e33071488e4113dc2fc862bd9a8ddef05acc98f",
+  "lastInventoriedMainCommit": "f162bf5e0573ba39c2950129e1c2c1e9fcd76535",
+  "previousSuccessfulAuditCommit": "ab55c9db3de42b66e4693794f9ee4a39a81dabd7",
   "mode": "incremental-main-diff",
   "branch": "docs/operation-guide-audit-20261012",
   "newGuideIds": [],
   "updatedGuideIds": [
-    "OPS-HQ01",
-    "F04",
-    "RPT01",
-    "LN01",
-    "C106"
+    "S02",
+    "F01",
+    "C106",
+    "OPS-HQ01"
   ],
   "cumulativeDraftNewGuideIds": [
     "OPS-HQ01"
@@ -31,7 +30,9 @@
     "MSG01",
     "IMG01",
     "C106",
-    "C173"
+    "C173",
+    "S02",
+    "F01"
   ],
   "interactionPendingGuideIds": [
     "I20",
@@ -200,7 +201,8 @@
     "N02",
     "CARE01",
     "MSG01",
-    "OPS-HQ01"
+    "OPS-HQ01",
+    "S02"
   ],
   "articleCount": 242,
   "reviewedMainPullRequests": [
@@ -733,12 +735,17 @@
     1801,
     1802,
     1803,
-    1804
+    1804,
+    1806,
+    1807,
+    1808,
+    1809,
+    1810
   ],
   "interactionStatus": "latest-revisions-await-authenticated-acceptance",
   "allArticlesInteractionVerified": false,
   "allSystemCoverageComplete": false,
-  "continuation": "12/30 新增 0、更新 5；#1783 共 14 題待登入。全目錄 167 題差異追蹤包含本批，保留歷史驗收證據。",
+  "continuation": "1/1 新增 0、更新 4；#1783 去重共 16 題待登入。全目錄 168 題差異追蹤包含本批，保留歷史驗收證據。",
   "supplementalCourseReview": {
     "baseCommit": "f7ac8433f062c83dd2d756aeecd2e513a33c239e",
     "newGuideIds": [
@@ -770,9 +777,9 @@
   },
   "frontendInteractionPendingGuideIds": [],
   "frontendArticleCount": 0,
-  "backendInteractionPendingCount": 167,
-  "totalInteractionPendingCount": 167,
-  "reviewedMainCommitCount": 2,
+  "backendInteractionPendingCount": 168,
+  "totalInteractionPendingCount": 168,
+  "reviewedMainCommitCount": 4,
   "reviewedStandaloneCommits": [
     "df832d7e",
     "f63af716",
@@ -928,7 +935,7 @@
     "verification": "source-reviewed; authenticated isolated acceptance scenarios recorded separately; broad pending article IDs retained"
   },
   "authenticatedAcceptance": {
-    "sourceCommit": "eab30761cd79c0fa1ff6a4f37fe90844532f7d91",
+    "sourceCommit": "f162bf5e0573ba39c2950129e1c2c1e9fcd76535",
     "status": "pending-preview-login-check",
     "guideIdsCleared": [],
     "report": "docs/operation-guide-content-review.md",
@@ -939,7 +946,7 @@
       "同版隔離店長與總部 ADMIN 登入狀態待確認"
     ],
     "nonBlockingFollowups": [
-      "桌機與 iPad 唯讀核對 14 題，不確認結案或發送訊息。"
+      "桌機、手機與 iPad 核對 16 題，僅在隔離環境驗收，不確認結案或發送訊息。"
     ],
     "rolesVerified": [],
     "mergeReadiness": "草稿，未合併"
@@ -1254,19 +1261,22 @@
     }
   ],
   "currentAuditReuse": {
-    "sourceDraftCommit": "f06a1dd9a02bc59aee30f57598d22c77e7dfad7c",
+    "sourceDraftCommit": "044f7c0cd70cf273ca48073417f1bcae379da6d6",
     "guideIds": [
       "C07",
+      "F04",
+      "LN01",
       "REQ01",
       "F10",
       "CARE01",
+      "RPT01",
       "AI-HQ01",
       "AI-STORE01",
       "MSG01",
       "IMG01",
       "C173"
     ],
-    "note": "本次未再修訂的 9 題保留原待驗狀態。"
+    "note": "本次未再修訂的題目保留原待驗狀態。"
   },
   "imageAnnouncementReview": {
     "dateTaipei": "2026-10-21",
@@ -1287,24 +1297,25 @@
     "scope": "Store backend period consumption list, manager filters and authorized CSV export"
   },
   "currentMainAudit": {
-    "dateTaipei": "2026-12-30",
-    "from": "0e33071488e4113dc2fc862bd9a8ddef05acc98f",
-    "to": "eab30761cd79c0fa1ff6a4f37fe90844532f7d91",
-    "commits": 2,
-    "files": 47,
+    "dateTaipei": "2027-01-01",
+    "from": "ab55c9db3de42b66e4693794f9ee4a39a81dabd7",
+    "to": "f162bf5e0573ba39c2950129e1c2c1e9fcd76535",
+    "commits": 4,
+    "files": 55,
     "pullRequests": [
-      1803,
-      1804
+      1807,
+      1808,
+      1809,
+      1810
     ],
     "newGuideIds": [],
     "updatedGuideIds": [
-      "OPS-HQ01",
-      "F04",
-      "RPT01",
-      "LN01",
-      "C106"
+      "S02",
+      "F01",
+      "C106",
+      "OPS-HQ01"
     ],
-    "note": "5 題均在原草稿內；前版盤點見 #1783 的 f06a1dd9。"
+    "note": "12/31 #1806 基準見 PR #1783"
   },
   "steamfootStoreNoticeGuideReview": {
     "guideId": "A17",
@@ -1590,14 +1601,19 @@
     1801,
     1802,
     1803,
-    1804
+    1804,
+    1806,
+    1807,
+    1808,
+    1809,
+    1810
   ],
   "currentValidation": {
     "status": "source-reviewed-authenticated-acceptance-pending",
     "newScreenshots": 0,
     "notificationsSent": false,
     "customerOrBusinessMutations": false,
-    "local": "Node 24：242 題標題、錯字、追問、口語搜尋；總部及課程範圍。CI 和預覽見 #1783。"
+    "local": "Node 24：242 題標題、錯字、追問、口語、公開搜尋邊界與 4 組授權搜尋。CI 和預覽見 #1783。"
   },
   "sourceAddedBackendGuideIds": [
     "OPS-HQ01"
@@ -1622,9 +1638,9 @@
     "report": "docs/operation-guide-acceptance-reconciliation-20261215.md",
     "data": "docs/operation-guide-acceptance-reconciliation-20261215.json",
     "reviewedOriginalPending": 166,
-    "currentPending": 167,
+    "currentPending": 168,
     "priorGuideAcceptancePreserved": 93,
-    "noPerGuideLoginEvidence": 74,
+    "noPerGuideLoginEvidence": 75,
     "guideIdsCleared": [],
     "policy": "preserve historical acceptance; verify only changed content, access and entry paths; no repeated business transactions",
     "additionalRows": [
@@ -1632,7 +1648,13 @@
         "id": "OPS-HQ01",
         "priorEvidence": "無逐題指南登入證據",
         "status": "delta-pending",
-        "latestAuditDateTaipei": "2026-12-30"
+        "latestAuditDateTaipei": "2027-01-01"
+      },
+      {
+        "id": "S02",
+        "priorEvidence": "無逐題指南登入證據",
+        "status": "delta-pending",
+        "latestAuditDateTaipei": "2027-01-01"
       }
     ]
   }

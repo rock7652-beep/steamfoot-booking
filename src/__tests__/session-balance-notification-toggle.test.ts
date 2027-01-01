@@ -12,6 +12,7 @@ it("updates only the requested preference and derives the master flag from the l
  expect(m.permission).toHaveBeenCalledWith("business_hours.manage"); expect(m.lock.mock.calls[0][1]).toBe("store-a");
  expect(m.upsert.mock.calls[0][0]).toMatchObject({ where: { storeId: "store-a" }, update: { lastSessionEnabled: true, isEnabled: true } });
  expect(m.upsert.mock.calls[0][0].update).not.toHaveProperty("planUsedUpEnabled");
+ expect(m.revalidate).not.toHaveBeenCalled();
 });
 it("turns the master flag off only when both persisted preferences are off", async () => {
  await setSessionBalanceNotificationToggle({ key: "planUsedUpEnabled", enabled: false });

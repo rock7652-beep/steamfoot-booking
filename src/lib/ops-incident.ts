@@ -27,6 +27,7 @@ export type OpsRow={
 };
 export type OpsGroup="待處理"|"修復中"|"觀察中"|"已結案";
 export const labels:Record<string,string>={
+  SLOW_OPERATION:"伺服器作業超過效能警戒線",
   AUDIT:"操作紀錄補寫",RUN:"排程執行失敗",LATE:"排程未按時執行",CALENDAR:firstCase.title,
   POOL_WAIT:"等待連線逾時",TX_EXPIRED:"交易過期",TX_LOST:"交易失效",READINESS_CHECK:"固定課就緒檢查",
   STORE_MISSING:"店舖資訊",ENV_MISSING:"系統設定",EXTERNAL_API:"外部服務",FK_VIOLATION:"資料關聯",MISSING_FIELD:"資料欄位",UNIQUE_VIOLATION:"重複資料",

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Mocked actions verify immediate feedback and scope isolation, not network speed. */
-import { act, createElement, useEffect, useState } from "react";
+import { act, createElement, useEffect, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const m = vi.hoisted(() => ({ action: vi.fn(), error: vi.fn(), refresh: vi.fn(), rethrow: vi.fn() }));
@@ -14,6 +14,13 @@ import { OperationScope } from "@/components/operations/operation-scope";
 import { StoreViewModeSwitcher } from "@/components/store-view-mode-switcher";
 import { ViewModeBanner } from "@/components/view-mode-banner";
 import { useCourseDraftGuard } from "@/components/admin/use-course-draft-guard";
+import { StoreTodoCard } from "@/app/(dashboard)/dashboard/store-todo-card";
+import type { StoreTodoItem } from "@/server/queries/store-todos";
+const todoAction = vi.hoisted(() => vi.fn());
+vi.mock("@/server/actions/todo-dismiss", () => ({ dismissTodo: todoAction }));
+vi.mock("@/components/dashboard-link", () => ({
+  DashboardLink: ({ children, href, ...props }: { children: ReactNode; href: string }) => createElement("a", { href, ...props }, children),
+}));
 
 let host: HTMLDivElement, root: Root;
 const ownStore = { id: "store-a", name: "母店 A" };
@@ -68,7 +75,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.open = false; };
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
 });
-afterEach(async () => { await act(async () => root.unmount()); host.remove(); });
+afterEach(async () => { await act(async () => root.unmount()); host.remove(); vi.useRealTimers(); });
 
 it("shows target feedback before the action resolves and hides/inerts all old-store content", async () => {
   const pending = deferred(); m.action.mockReturnValue(pending.promise);
@@ -153,4 +160,24 @@ it("skips the current store and allows discarding an unsaved draft without a pro
     await choose("分店 B"); expect(confirm).not.toHaveBeenCalled(); expect(m.action).toHaveBeenCalledOnce();
     expect(content().hidden).toBe(false); expect(host.querySelector("dialog")).toBeNull();
   } finally { confirm.mockRestore(); }
+});
+
+it("cancels an actual homepage idle refresh when the existing store switch starts", async () => {
+  vi.useFakeTimers();
+  todoAction.mockResolvedValue({ success: true, data: undefined });
+  m.action.mockReturnValue(deferred().promise);
+  const item: StoreTodoItem = { id: "followup:fixture:2026-12-01", type: "FOLLOW_UP",
+    label: "回訪", message: "fixture 待處理", href: "/dashboard/customers/fixture", actionLabel: "查看顧客", priority: 4 };
+  await act(async () => root.render(createElement(OperationScope, { scope: "store-a" },
+    createElement(Fixture, { storeId: "store-a" }), createElement(StoreTodoCard, { items: [item] }))));
+  await act(async () => host.querySelector<HTMLButtonElement>('button[aria-label^="關閉"]')!.click());
+  expect(todoAction).toHaveBeenCalledTimes(1);
+  expect(host.querySelector("li")).toBeNull();
+  await choose("分店 B");
+  expect(m.action).toHaveBeenCalledExactlyOnceWith("store-b", "/s/store-a/admin/dashboard/customers");
+  expect(content().hidden).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(20_000));
+  expect(m.refresh).not.toHaveBeenCalled();
+  expect(content().hidden).toBe(true);
+  expect(host.querySelector("dialog")?.open).toBe(true);
 });

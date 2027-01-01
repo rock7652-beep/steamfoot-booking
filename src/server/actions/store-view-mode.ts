@@ -7,6 +7,7 @@ import { resolveAuthorizedConcreteStore } from "@/lib/store";
 import { OWN_STORE_VALUE, VIEWED_STORE_COOKIE_NAME } from "@/lib/store-view-mode-constants";
 import { AppError, handleActionError } from "@/lib/errors";
 import type { ActionResult } from "@/types";
+import { OperationTiming } from "@/lib/operation-timing";
 import { persistFollowupAudit } from "@/server/services/operation-audit-outbox";
 
 /**
@@ -20,6 +21,7 @@ export async function switchViewedStore(
   viewedStoreId: string,
   currentPathname = "/dashboard",
 ): Promise<ActionResult<never>> {
+  const timing = new OperationTiming("store.switch.owner");
   let destination: string;
   try {
     const user = await requireStaffSession();
@@ -74,6 +76,8 @@ export async function switchViewedStore(
 
   } catch (e) {
     return handleActionError(e);
+  } finally {
+    timing.finish();
   }
   // Keep NEXT_REDIRECT outside the catch and do not refresh the old route.
   redirect(destination, RedirectType.replace);

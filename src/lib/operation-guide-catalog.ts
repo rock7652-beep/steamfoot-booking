@@ -189,13 +189,13 @@ export const additionalGuides: OperationGuide[] = [
     "summary": "先處理需要確認的收款，再查看要回訪的顧客；首頁列出待辦，不代表已完成收款或聯繫。",
     "path": "首頁 → 今天待處理",
     "steps": [
-      "先看「今天待處理」，確認收款或回訪項目。",
+      "「今天待處理」先列出前 3 筆。點「查看全部」可原地展開，點「收合」回到短清單。",
       "點該筆旁的操作，核對顧客與紀錄後處理。",
-      "返回首頁查看更新結果；看不完可點「查看全部」。"
+      "只想從自己的首頁移除這筆提示時，點「關閉提示」。該筆會先隱藏，請等「儲存中」結束。若出現「關閉失敗」，該筆會回到清單，確認後點「重試關閉」。"
     ],
-    "important": "顯示待確認收款不代表款項已入帳，請先核對。",
-    "success": "",
-    "keywords": "首頁 儀表板 待辦",
+    "important": "關閉提示只影響自己的首頁，不會確認收款、變更預約或顧客狀態。顯示「查看模式」時不能在這裡關閉提示。",
+    "success": "儲存完成後，已關閉的提示不再顯示。連續關閉多筆時，停下約 6 秒後清單才一起更新，可能接著出現其他待辦。",
+    "keywords": "首頁 儀表板 待辦 今天待處理 查看全部 收合 關閉提示 儲存中 關閉失敗 重試關閉 查看模式 隱藏待辦",
     "details": [],
     "modules": [
       "steamfoot",
@@ -204,7 +204,10 @@ export const additionalGuides: OperationGuide[] = [
     "permission": "",
     "feature": null,
     "sources": [
-      "src/app/(dashboard)/dashboard/page.tsx"
+      "src/app/(dashboard)/dashboard/page.tsx",
+      "src/app/(dashboard)/dashboard/store-todo-card.tsx",
+      "src/app/(dashboard)/dashboard/store-todo-list.tsx",
+      "src/server/actions/todo-dismiss.ts"
     ],
     "verification": "source-reviewed",
     "kind": "howto",
@@ -1312,7 +1315,7 @@ export const additionalGuides: OperationGuide[] = [
   ],
   "important": "顧客與店長是不同收件對象；開啟前先核對。店長通知不提供卡片預覽，切換開關也不發 LINE；不要為測試通知建立真實預約或收款，實際結果以發送紀錄核對。",
   "success": "各分頁的設定符合預期。",
-  "keywords": "LINE 通知 開關 提醒 設定側邊面板 顧客提醒 店長通知 通知收件人 個別開關 工單待取件 發送紀錄 提醒類型 預約前 體驗後 方案使用 通知分類 設定提醒 收合 精簡列 Email 額度 Flex 需求下一步 期限內使用 健康隱私 營業日 待關懷人數 功能建議 每週關懷成果 AI自動關懷 即時儲存 回店關懷 每晚22:00 自動回報 精簡版 完整版",
+  "keywords": "LINE 通知 開關 提醒 設定側邊面板 重開提醒管理 讀取最新提醒設定 重新讀取 讀取失敗 顧客提醒 店長通知 通知收件人 個別開關 工單待取件 發送紀錄 提醒類型 預約前 體驗後 方案使用 通知分類 設定提醒 收合 精簡列 Email 額度 Flex 需求下一步 期限內使用 健康隱私 營業日 待關懷人數 功能建議 每週關懷成果 AI自動關懷 即時儲存 回店關懷 每晚22:00 自動回報 精簡版 完整版",
   "details": [
     planActivationGuideDetail,
     "舊版文字模板與手動測試工具由總部維護，門市後台不提供入口；既有規則與發送照常。進階區只顯示 LINE 連線與用量。美業「本店 LINE 通知」是顧客、店長與技師通知的共用開關，說明直接寫在該列。",
@@ -1321,7 +1324,7 @@ export const additionalGuides: OperationGuide[] = [
     "事件數不等於個別開關數；真人客服催辦與 AI 數位管家轉達的顧客需求（活動報名、特殊需求、退費或客訴等）共用「真人客服與顧客需求」開關，不另設開關。運動／音樂店長通知沿既有事件，另依AI資格提供日報，入口與差異見 C123。",
     "店長通知列不提供卡片預覽；實際 LINE 排版、門市及按鈕目的地須在 LINE 核對，送達以發送紀錄為準。",
     "店長通知的進階區另有 LINE 額度 Email 通知；它寄給本店啟用中老闆的登入信箱，與下方店長 LINE 綁定及個別提醒開關不同，操作見 F13。",
-    "切換提醒分頁只讀該分頁需要的資料；畫面保留讀取回饋，關閉設定視窗會回原設定位置，不必等待整個後台重新載入。空白或讀取中不代表設定被刪除。",
+    "切換提醒分頁只讀該分頁需要的資料；畫面保留讀取回饋，關閉設定視窗會回原設定位置，不必等待整個後台重新載入。調整開關後重開面板，若顯示「讀取最新提醒設定」，請等載入後再核對門市、收件人和開關。讀取失敗時點「重新讀取」，不要再切一次開關。",
     "LINE 外發改依核准切換時間控管：時間未設定、格式無效或尚未到時仍停送；已恢復也只送符合時間及偏好的新事件，不補送舊佇列。LINE 入站身分處理另行核對，不能因沒有回覆就重複綁定；見 F14。",
     "蒸足提醒管理新增「AI自動關懷」單一即時儲存開關，目前只處理回店關懷；須LINE通知與顧客經營同時開通及可寫設定權限，不因名稱有AI就要求另開AI資格。開關以伺服器確認後顯示，失敗保留原狀態，不必另按整頁儲存；詳見CARE01。"
   ],
@@ -1331,6 +1334,7 @@ export const additionalGuides: OperationGuide[] = [
   "permission": "business_hours.manage",
   "feature": "line_reminder",
   "sources": [
+    "src/app/(dashboard)/dashboard/reminders/reminder-panel-reader.tsx",
     "src/app/(dashboard)/dashboard/reminders/page.tsx",
     "src/app/(dashboard)/dashboard/reminders/trial-care-card.tsx",
     "src/app/(dashboard)/dashboard/reminders/line-notification-recipients-card.tsx",
