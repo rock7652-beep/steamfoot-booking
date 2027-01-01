@@ -55,7 +55,7 @@ describe("integrated release under bash -e", () => {
         npx() { echo "store $STORE_AI_REALMODEL_MAX_USD $*" >&3; return ${store}; }
         exec 3>&1
         ${script}
-      `], { encoding: "utf8", env: { PATH: dir, RUNNER_TEMP: dir, INTEGRATED_ONCE: "true" } });
+      `], { encoding: "utf8", env: { NODE_ENV: "test", PATH: dir, RUNNER_TEMP: dir, INTEGRATED_ONCE: "true" } });
       expect(result.stderr).toBe("");
       const calls = result.stdout.split("\n").filter(line => /^(brand|store) /.test(line));
       expect(calls).toHaveLength(2);
