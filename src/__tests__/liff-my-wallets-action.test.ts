@@ -172,6 +172,8 @@ describe("fetchLiffWallets action (PR-E2)", () => {
   // ── ok / shape / safety ──
 
   describe("ok 分支", () => {
+    beforeEach(() => { vi.useFakeTimers({toFake:["Date"], now:new Date("2026-10-08T04:00:00Z")}); });
+    afterEach(() => { vi.useRealTimers(); });
     beforeEach(() => {
       mockRequireSession.mockResolvedValue(CUSTOMER_USER);
       mockGetCanonicalId.mockResolvedValue(CANONICAL_CUSTOMER_ID);

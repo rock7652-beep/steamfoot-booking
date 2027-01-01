@@ -3254,3 +3254,43 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
     }
   }
 }, 240_000);
+
+it.skipIf(!enabled)("LINE timing: trace a correction arriving while the first model is running", async () => {
+  await ownershipStore();
+  const clock = () => performance.now();
+  const timing: Record<string, number> = {};
+  const sent: string[] = [];
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const transport = vi.fn<typeof fetch>(async (_url, opts) => {
+    const id = aiRequestData(opts?.body).question.includes("明天") ? "new" : "old";
+    timing[id+"Model"] = clock();
+    if (id === "old") await blocked;
+    timing[id+"Done"] = clock();
+    return message(id === "old" ? "今天請先預約。" : "明天請先預約。");
+  });
+  const inbound = (id: string, text: string) => {
+    timing[id+"Start"] = clock();
+    return handleStoreAiLineText({storeId:STORE,lineUserId:CUSTOMER,text,replyToken:id,webhookEventId:id,
+      collectText:true,sourceType:"user",env,transport,loading:loading as never,
+      reply: (async (_store:string, token:string) => {
+        sent.push(token); timing[token+"Send"] = clock(); return {success:true};
+      }) as never, channel:{channelAccountId:"dest",messageId:id,occurredAt:new Date()}});
+  };
+  const old = inbound("old","今天可以到店嗎？");
+  try {
+    await vi.waitFor(()=>expect(timing.oldModel).toBeDefined(),{timeout:8000});
+    const correction = inbound("new","更正，我想問明天。");
+    await vi.waitFor(()=>expect(timing.newSend).toBeDefined(),{timeout:8000});
+    await correction;
+  } finally { release(); await old; }
+  const phases = ["old","new"].map(id => ({
+    collectAndPrepareMs: Math.round(timing[id+"Model"] - timing[id+"Start"]),
+    modelMs: Math.round(timing[id+"Done"] - timing[id+"Model"]),
+    afterModelMs: timing[id+"Send"] ? Math.round(timing[id+"Send"] - timing[id+"Done"]) : null,
+    totalMs: timing[id+"Send"] ? Math.round(timing[id+"Send"] - timing[id+"Start"]) : null,
+  }));
+  console.info("LINE_BATCH_TIMING", JSON.stringify({phases, staleReply:sent.includes("old")}));
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(sent).toEqual(["new"]);
+}, 25000);
