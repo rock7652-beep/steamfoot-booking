@@ -1,4 +1,5 @@
 "use client";
+import { RightSheetLayer } from "@/components/admin/right-sheet-host";
 import {useCoursePersonnelText} from "@/components/course-personnel-label";
 
 import { RosterTable } from "@/components/admin/roster-table";
@@ -67,7 +68,7 @@ export function DailyAttendanceList({kind,date,nowIso,rows,canEdit,onClose,onOpe
       }catch{setError("連線失敗，請重試。");}
     });
   }
-  return <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-3" role="dialog" aria-modal="true" aria-label={title} onClick={()=>{if(!pending)onClose();}}>
+  return <RightSheetLayer><div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/45 p-3" role="dialog" aria-modal="true" aria-label={title} onClick={()=>{if(!pending)onClose();}}>
     <div className="flex max-h-[85dvh] w-full max-w-4xl flex-col rounded-2xl bg-white shadow-xl" onClick={event=>event.stopPropagation()}>
       <header className="flex flex-wrap items-center gap-3 border-b border-earth-200 p-4"><h2 className="font-semibold">{date} · {title} {rows.length} 人</h2><button type="button" className="ml-auto min-h-10 rounded-lg border border-earth-200 px-3" disabled={pending} onClick={onClose}>關閉</button></header>
       {canEdit && <div className="flex flex-wrap items-center gap-2 border-b border-earth-100 px-4 py-2 text-sm">
@@ -88,5 +89,5 @@ export function DailyAttendanceList({kind,date,nowIso,rows,canEdit,onClose,onOpe
       </tr>)}</RosterTable></section>)}{!rows.length&&<p className="py-8 text-center text-sm text-earth-500">當日沒有學員</p>}</div>
       {editing&&<form className="border-t border-earth-200 bg-earth-50 p-4" onSubmit={event=>{event.preventDefault();saveNote();}}><label className="block text-sm font-semibold">{editing.name} · 請假備註<textarea className="mt-2 min-h-20 w-full rounded-lg border border-earth-200 bg-white p-2 font-normal" value={note} maxLength={1000} onChange={event=>setNote(event.target.value)} /></label><div className="mt-2 flex justify-end gap-2"><button type="button" className="min-h-10 rounded-lg border border-earth-200 px-3" disabled={pending} onClick={()=>setEditing(null)}>返回</button><button type="submit" className="min-h-10 rounded-lg bg-primary-700 px-3 text-white disabled:opacity-50" disabled={pending}>儲存備註</button></div></form>}
     </div>
-  </div>;
+  </div></RightSheetLayer>;
 }

@@ -250,7 +250,7 @@ export function TrialBookingDrawer({
         {triggerLabel}
       </button>
 
-      {open&&createPortal(<RightSheet className="!z-[90]" open={open} onClose={close} labelledById={titleId}>
+      {open&&createPortal(<RightSheet useDashboardHost={false} className="!z-[90]" open={open} onClose={close} labelledById={titleId}>
         <div className="flex h-full flex-col">
           <header className="flex items-center justify-between border-b border-earth-100 px-5 py-4">
             <h2 id={titleId} className="text-sm font-semibold text-earth-900">

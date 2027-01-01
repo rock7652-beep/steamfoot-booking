@@ -24,7 +24,7 @@ export function CourseSettingsPanel({ panel, children,workspaceHref="/dashboard/
   const [states, setStates] = useState<Record<string, SettingsPanelState>>({});
   const [destination, setDestination] = useState<string | null>(null);
   const [navigating, startNavigation] = useTransition();
-  const root = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const dirty = Object.values(states).some(state => state.dirty);
   const pending = Object.values(states).some(state => state.pending);
   const report = useCallback((id: string, state: SettingsPanelState | null) => setStates(previous => {
@@ -65,19 +65,18 @@ export function CourseSettingsPanel({ panel, children,workspaceHref="/dashboard/
   useEffect(() => {
     if (dismissed) return;
     const unload = (event: BeforeUnloadEvent) => { if (pending) { event.preventDefault(); event.returnValue = ""; } };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      // Nested editors own Escape while they are open.
-      if (root.current?.querySelector('[data-right-sheet][aria-hidden="false"] [data-right-sheet][aria-hidden="false"], [role="alertdialog"]')) return;
-      event.preventDefault(); if (destination) setDestination(null); else request(closeHref);
-    };
-    window.addEventListener("beforeunload", unload); document.addEventListener("keydown", escape);
-    return () => { window.removeEventListener("beforeunload", unload); document.removeEventListener("keydown", escape); };
+    window.addEventListener("beforeunload", unload);
+    return () => window.removeEventListener("beforeunload", unload);
   }, [confirmDiscard,dirty, pending, request, closeHref, destination, dismissed]);
-  useEffect(()=>{const body=root.current?.querySelector<HTMLElement>('[data-settings-panel-body]');if(body)body.scrollTop=0;},[panel,searchString]);
+  useEffect(()=>{const body=bodyRef.current;if(body)body.scrollTop=0;},[panel,searchString]);
+  const escape = () => {
+    if (bodyRef.current?.querySelector('[data-right-sheet][aria-hidden="false"], [role="alertdialog"]')) return;
+    if (destination) setDestination(null);
+    else request(closeHref);
+  };
   const context = useMemo(() => ({ report, navigate, registerReader: panel === "reminders" ? registerReader : undefined }), [report, navigate, registerReader, panel]);
-  return <div ref={root} data-course-settings-panel>
-    <RightSheet presentation="centered" open={!dismissed} compact fixedHeight width={ADMIN_SETTINGS_PANEL.width} maxHeight={ADMIN_SETTINGS_PANEL.maxHeight} closeOnEscape={false} onClose={() => request(closeHref)} labelledById="course-settings-panel-title">
+  return <>
+    <RightSheet presentation="centered" open={!dismissed} compact fixedHeight width={ADMIN_SETTINGS_PANEL.width} maxHeight={ADMIN_SETTINGS_PANEL.maxHeight} onEscape={escape} onClose={() => request(closeHref)} labelledById="course-settings-panel-title">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b px-4 py-3">
         <div><p className="text-xs text-earth-500">設定</p><h2 id="course-settings-panel-title" className="font-semibold text-primary-900">{config.title}</h2></div>
         <button type="button" onClick={() => request(closeHref)} className="min-h-11 shrink-0 rounded-lg border px-4">關閉視窗</button>
@@ -87,7 +86,7 @@ export function CourseSettingsPanel({ panel, children,workspaceHref="/dashboard/
         <p className="font-medium">設定仍在儲存，請稍候。</p>
         <button autoFocus className="mt-2 min-h-11 rounded border px-3" onClick={() => setDestination(null)}>繼續編輯</button>
       </div>}
-      <div data-settings-panel-body className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&_[data-page-shell]]:px-4 [&_[data-page-shell]>[data-page-header]]:hidden [&_[data-settings-return]]:hidden [&_[data-panel-secondary-title]]:hidden" aria-busy={navigating}
+      <div ref={bodyRef} data-course-settings-panel data-settings-panel-body className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&_[data-page-shell]]:px-4 [&_[data-page-shell]>[data-page-header]]:hidden [&_[data-settings-return]]:hidden [&_[data-panel-secondary-title]]:hidden" aria-busy={navigating}
         onClickCapture={event => {
           if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
@@ -104,5 +103,5 @@ export function CourseSettingsPanel({ panel, children,workspaceHref="/dashboard/
         <SettingsPanelContext.Provider value={context}><PanelError key={panel} retry={() => router.refresh()}>{dismissed ? null : children}</PanelError></SettingsPanelContext.Provider>
       </div>
     </RightSheet>
-  </div>;
+  </>;
 }

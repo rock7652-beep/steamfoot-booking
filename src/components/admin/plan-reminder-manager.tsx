@@ -150,7 +150,7 @@ export function PlanReminderManager({ module, music = false, workspace, readOnly
       action="管理方案" onAction={() => setOpen(true)} pending={pending}
     />
     {open && typeof document !== "undefined" && createPortal(
-      <RightSheet open presentation="centered" fixedHeight width={1280} maxHeight={960} labelledById={titleId} closeOnEscape={!pending} onClose={close}>
+      <RightSheet useDashboardHost={false} open presentation="centered" fixedHeight width={1280} maxHeight={960} labelledById={titleId} closeOnEscape={!pending} onClose={close}>
         <div className={styles.root}>
           <header className={`${styles.stickyTop} flex shrink-0 flex-nowrap items-start justify-between gap-2 border-b border-earth-100 bg-white px-4 py-3`}>
             <div className="min-w-0">

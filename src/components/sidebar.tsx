@@ -11,6 +11,7 @@ import { PreviewToolsMenu } from "./preview-tools-menu";
 import { resolveNavigationAccess } from "@/lib/navigation-access";
 import { CashDrawerShortcut } from "./cash-drawer-shortcut";
 import { OperationGuideShell, OperationGuideTrigger } from "./operation-guide-shell";
+import { RightSheetHost } from "./admin/right-sheet-host";
 import { NavigationNotice } from "./navigation-notice";
 import { SteamButlerLogo } from "@/components/steam-butler-logo";
 
@@ -1425,8 +1426,7 @@ export default function DashboardShell({
               <TrialProgressBar trial={trialStatus} />
             </div>
           )}
-          {notices}
-          {children}
+          <RightSheetHost>{notices}{children}</RightSheetHost>
         </main>
 
         <BuildFooter />

@@ -5,6 +5,7 @@ import { auditRoleLabel, auditSummary } from "@/lib/audit-presentation";
 import { useOperationAuditAccess, useHqOperationAuditAccess } from "@/components/operation-audit-access";
 import { isStoreAuditTarget } from "@/lib/store-operation-audit-policy";
 import { useState, type ReactNode } from "react";
+import { RightSheetLayer } from "@/components/admin/right-sheet-host";
 import {createPortal} from "react-dom";
 import { loadOperationHistory, type OperationHistoryItem } from "@/server/actions/operation-audit";
 
@@ -90,4 +91,4 @@ export function OperationHistoryButton({
   );
 }
 
-function HistoryOverlay({portal,children}:{portal:boolean;children:ReactNode}){return portal?createPortal(children,document.body):children;}
+function HistoryOverlay({portal,children}:{portal:boolean;children:ReactNode}){return portal?createPortal(children,document.body):<RightSheetLayer>{children}</RightSheetLayer>;}
