@@ -1,7 +1,9 @@
 import { isIsolatedCourseConnection } from "./course-preview-scope.mjs";
 
 /** Ops center acceptance: isolated Preview only, no AI, outbound delivery or migrations. */
+export const SHARED_SHEET_PREVIEW_BRANCH = "fix/shared-sheet-overflow-20270101"; // Exact isolated RWD acceptance only.
 export const COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH = "claude/clever-hamilton-j4l9v7"; // #1809, exact isolated acceptance only.
+export const CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH = "fix/calendar-coach-qualification-read-20261231"; // #1811, exact isolated acceptance only.
 export const OPS_CENTER_PREVIEW_BRANCH = "claude/funny-edison-vh0lvo";
 export const SINGLE_SERVICE_VOID_PREVIEW_BRANCH = "fix/shared-single-service-void-restore-20261118";
 export const TRIAL_VOID_PREVIEW_BRANCH = "fix/shared-trial-void-restore-20261118";
@@ -26,7 +28,9 @@ export const RECALCULATE_TRIAL_FEE_PREVIEW_BRANCH = "fix/trial-fee-recalculate-o
 export const MUSIC_TRIAL_FEE_PREVIEW_BRANCH = "feat/music-trial-fee-basis-20261130";
 export const TRIAL_TEACHER_PREVIEW_BRANCH = "fix/existing-trial-teacher-qualification";
 const AUTHORIZED_SPORTS_SHARED_CARD_PREVIEW_BRANCHES = [
+  SHARED_SHEET_PREVIEW_BRANCH,
   COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH,
+  CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH,
   "fix/messenger-ai-runtime", // User-authorized 2026-12-12; isolated Preview only, existing outbound block retained.
   "feat/messenger-store-onboarding", // User-authorized 2026-12-11; central dispatcher enforces isolated/no-delivery mode.
   // LINE store-Provider login acceptance (2026-12-04): reuses the isolated Preview packaging.
@@ -178,4 +182,28 @@ export function assertSportsSharedCardPreviewEnvironment(env) {
   if (![env.DATABASE_URL, env.DIRECT_URL].every(isSportsSharedCardIsolatedConnection)) {
     throw new Error("Sports shared-card Preview requires the existing isolated database for both connections.");
   }
+}
+
+/** One shared no-delivery guard for the two exact course performance Previews.
+ * @param {Readonly<Record<string,string|undefined>>} env
+ */
+export function assertCourseSeriesPerformancePreviewEnvironment(env) {
+  assertSportsSharedCardPreviewEnvironment(env);
+  if (![SHARED_SHEET_PREVIEW_BRANCH,COURSE_SERIES_PERFORMANCE_PREVIEW_BRANCH,CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH].includes(env.VERCEL_GIT_COMMIT_REF??"") || env.VERCEL !== "1" || env.VERCEL_PROJECT_ID !== "prj_EAXZKpdoYgLciwH9FTvLJZxuR8iR" ||
+      env.PRODUCTION_MIGRATION_TARGET || env.LINE_DELIVERY_RESUME_AT || env.OPENAI_API_KEY ||
+      env.BRAND_AI_ENABLED !== "0" || env.BEAUTY_NOTIFICATIONS_ENABLED !== "0" ||
+      (env.BEAUTY_DATABASE_MODE ?? "legacy") !== "legacy" || env.BEAUTY_DATABASE_URL) {
+    throw new Error("Course series performance Preview requires its exact isolated project with migrations, AI and outbound delivery disabled.");
+  }
+}
+
+/** Native fitness acceptance only for #1811's two synthetic stores, never a live store.
+ * @param {string|undefined} storeId
+ * @param {Readonly<Record<string,string|undefined>>} env
+ */
+export function calendarCoachQualificationSportsPreview(storeId,env=process.env){
+ if(env.VERCEL_GIT_COMMIT_REF!==CALENDAR_COACH_QUALIFICATION_PREVIEW_BRANCH||
+    !["calendar-coach-qa-1811-parent","calendar-coach-qa-1811-child"].includes(storeId??"")||
+    env.SPORTS_LIVE_FLOW_QA||env.SPORTS_REDESIGN_STAGING||env.SPORTS_REDESIGN_PREVIEW||env.SPORTS_REDESIGN_PRODUCTION)return false;
+ try{assertCourseSeriesPerformancePreviewEnvironment(env);return true;}catch{return false;}
 }

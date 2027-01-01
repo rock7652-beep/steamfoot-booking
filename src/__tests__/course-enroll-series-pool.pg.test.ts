@@ -82,6 +82,7 @@ beforeAll(async () => {
   await ddl.query(`
     CREATE TABLE "Store" (id text PRIMARY KEY,"industryModule" text DEFAULT 'COURSE',"operatingStatus" text DEFAULT 'ACTIVE',slug text);
     CREATE TABLE "Customer" (id text PRIMARY KEY,"storeId" text,name text,"mergedIntoCustomerId" text,UNIQUE(id,"storeId"));
+    CREATE TABLE "Staff" (id text PRIMARY KEY,"storeId" text,status text,"courseCoachEnabled" boolean,"courseQualificationsConfirmed" boolean,"courseQualifiedTemplateIds" text[]);
     CREATE TABLE "StoreFeatureEntitlement" ("storeId" text,"featureKey" text,status text);
     CREATE TABLE "BusinessHours" ("storeId" text,"dayOfWeek" int,"isOpen" boolean);
     CREATE TABLE "SpecialBusinessDay" ("storeId" text,date date,type text);
@@ -520,3 +521,86 @@ it.skipIf(!adminUrl)("the existing 100-lesson action boundary rejects 101 withou
  if(!("cardId" in s.input)||!s.input.cardId)throw Error("Missing 101 fixture");
  expect(await direct.coursePointEntry.count({where:{cardId:s.input.cardId}})).toBe(0);
 },30000);
+
+it.skipIf(!adminUrl)("legacy calendar qualification reads use one batch of authorized coaches with a single real PostgreSQL connection",async()=>{
+  const {coursePrisma}=await import("@/lib/course-db");
+  const {withCourseCalendarRead,courseCalendarRead}=await import("@/server/services/course-calendar-read-scope");
+  const {readCourseSessionDetail}=await import("@/server/queries/course-session-detail");
+  const {collectCalendarRosters}=await import("@/server/services/calendar-roster-preload");
+  const {sportsCardCoachCheck}=await import("@/server/services/sports-card-coach");
+  const marker=randomUUID(),store=STORE,otherStore="other-"+marker,coaches=Array.from({length:12},(_,i)=>marker+"-"+i);
+  const allowed=await templateId(),denied=marker+"-denied",ids=Array.from({length:153},(_,i)=>marker+"-class-"+i);
+  const foreignId=marker+"-foreign",notVisible=marker+"-not-visible";
+  await direct.courseTemplate.create({data:{id:denied,storeId:store,musicSubjectId:SUBJECT,name:marker+" denied",durationMinutes:60,pointCost:1,capacity:8}});
+  for(const [i,id] of coaches.entries()){
+    await direct.$executeRaw`INSERT INTO "Staff" VALUES (${id},${store},${i===1?'INACTIVE':'ACTIVE'},${i!==2},${i!==3},ARRAY[${allowed}]::text[])`;
+  }
+  // Other-store and same-store-but-not-visible coaches must not be returned by the batch.
+  await direct.$executeRaw`INSERT INTO "Staff" VALUES (${foreignId},${otherStore},'ACTIVE',true,true,ARRAY[${allowed}]::text[]),(${notVisible},${store},'ACTIVE',true,true,ARRAY[${allowed}]::text[])`;
+  await direct.courseSession.createMany({data:ids.map((id,i)=>{
+    const startsAt=new Date(Date.UTC(2190,0,1,0)+i*7200000);
+    return {id,storeId:store,templateId:i%5===0?denied:allowed,roomId:"room",coachId:coaches[i%12],nameSnapshot:"synthetic calendar",startsAt,endsAt:new Date(+startsAt+3600000),pointCost:1,capacity:8,requestKey:marker,requestIndex:i,createdById:"manager"};
+  })});
+  const original={kind:"plan",durationMinutes:60,trialPrice:null,trialDuration:null,providerIds:["old-coach"]};
+  const legacy={chargeSettingsSnapshot:original,plan:{chargeSettings:{...original,providerScope:"QUALIFIED",providerIds:[]}}};
+  const matches=(list:string[])=>list.filter(q=>q.includes('"courseQualifiedTemplateIds"')&&q.includes('"Staff"')).length;
+  const expected=(i:number)=>i%12!==1&&i%12!==2&&i%12!==3&&i%5!==0;
+  try{
+    roundTripMs=6;
+    for(const n of [24,48,153]){
+      const visible=ids.slice(0,n);
+      const read=async(id:string,check:ReturnType<typeof sportsCardCoachCheck>)=>{
+        const session=await readCourseSessionDetail(store,id);
+        if(!session)throw new Error("Missing synthetic real course session");
+        return {success:true as const,data:await check(legacy,session)};
+      };
+      // All three approaches share the same real session query and preserve the same template decisions.
+      queries=[];const start=performance.now();
+      const before=await withCourseCalendarRead(store,visible,()=>collectCalendarRosters(visible,id=>read(id,sportsCardCoachCheck(coursePrisma,store))));
+      const beforeMs=performance.now()-start;expect(matches(queries)).toBe(n);
+      queries=[];const middleAt=performance.now(),perCoach=sportsCardCoachCheck(coursePrisma,store);
+      const middle=await withCourseCalendarRead(store,visible,()=>collectCalendarRosters(visible,id=>read(id,perCoach)));
+      const middleMs=performance.now()-middleAt;expect(matches(queries)).toBe(12);
+      queries=[];const at=performance.now();
+      const after=await withCourseCalendarRead(store,visible,()=>collectCalendarRosters(visible,id=>read(id,sportsCardCoachCheck(coursePrisma,store,id))));
+      const afterMs=performance.now()-at;
+      expect(after).toEqual(before);expect(after).toEqual(middle);expect(Object.values(after)).toEqual(visible.map((_,i)=>expected(i)));
+      expect(matches(queries)).toBe(1);
+      expect(queries.filter(q=>q.includes('FROM "public"."CourseSession"')||q.includes('FROM "CourseSession"'))).toHaveLength(1);
+      console.info("[calendar-coach-qualification-isolated]",{classes:n,beforeQueries:n,perCoachQueries:12,afterQueries:1,beforeMs:Math.round(beforeMs),perCoachMs:Math.round(middleMs),afterMs:Math.round(afterMs)});
+      expect(afterMs).toBeLessThan(middleMs);expect(afterMs).toBeLessThan(beforeMs);
+    }
+    const id=ids[12],check=(s:string,sessionId:string,reader=coursePrisma,coachId=coaches[0])=>sportsCardCoachCheck(reader,s,sessionId)(legacy,{coachId,templateId:allowed});
+    queries=[];
+    await Promise.all([
+      withCourseCalendarRead(store,[id],async()=>{
+        expect(await check(store,id)).toBe(true);expect(await check(store,id)).toBe(true);
+        expect(await check(store,id,coursePrisma,notVisible)).toBe(false);
+        expect(await check(store,id,coursePrisma,foreignId)).toBe(false);
+        expect(courseCalendarRead(coursePrisma,store,id)!.sharedReadTimings().find(row=>row.stage==="sports-coach-qualifications")).toMatchObject({uses:4,ok:true});
+      }),
+      withCourseCalendarRead(otherStore,[id],async()=>{expect(await check(otherStore,id,coursePrisma,foreignId)).toBe(false);}),
+    ]);
+    expect(matches(queries)).toBe(1); // otherStore has no authorized session, thus no Staff read.
+    await direct.$executeRaw`UPDATE "Staff" SET "courseQualificationsConfirmed"=false WHERE id=${coaches[0]}`;
+    expect(await withCourseCalendarRead(store,[id],()=>check(store,id))).toBe(false);
+    await direct.$executeRaw`UPDATE "Staff" SET "courseQualificationsConfirmed"=true WHERE id=${coaches[0]}`;
+    queries=[];
+    await withCourseCalendarRead(store,[id],async()=>{
+      await coursePrisma.$transaction(async tx=>{
+        const readTx=()=>sportsCardCoachCheck(tx,store,id)(legacy,{coachId:coaches[0],templateId:allowed});
+        expect(await readTx()).toBe(true);expect(await readTx()).toBe(true);
+      });
+      expect(matches(queries)).toBe(2);
+      expect(queries.filter(q=>q.includes('FROM "public"."CourseSession"')||q.includes('FROM "CourseSession"'))).toHaveLength(0);
+      expect(await check(store,id)).toBe(true);
+      expect(await check(store,ids[24])).toBe(true); // outside scope cannot reuse the batch
+    });
+    expect(matches(queries)).toBe(4);
+  }finally{
+    roundTripMs=0;
+    await direct.courseSession.deleteMany({where:{id:{in:ids}}});
+    await direct.courseTemplate.deleteMany({where:{id:denied}});
+    await direct.$executeRaw`DELETE FROM "Staff" WHERE id=ANY(${[...coaches,foreignId,notVisible]}::text[])`;
+  }
+},60000);

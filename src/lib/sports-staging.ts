@@ -2,13 +2,14 @@ import {calendarPerformanceSportsPreview,customerOverviewPreviewStore,courseSubj
 import { sportsProductionEnabled } from "../../scripts/sports-production-scope.mjs";
 import { sportsProductionStore } from "./sports-production-store";
 import {courseWorkflowSportsPreview} from "../../scripts/course-workflow-preview-scope.mjs";
+import {calendarCoachQualificationSportsPreview} from "../../scripts/sports-shared-card-preview-scope.mjs";
 export { sportsProductionEnabled };
 import { assertSportsRedesignPreviewEnvironment, MIXED_ENROLLMENT_PREVIEW_BRANCHES } from "../../scripts/sports-redesign-preview-scope.mjs";
 import { assertSportsLiveFlowQaEnvironment } from "../../scripts/sports-live-flow-qa-scope.mjs";
 /** Authorized sports module in production, or the unchanged isolated QA boundary. */
 export async function sportsStagingEnabled(storeId?: string) {
   if (process.env.VERCEL_ENV === "production") return sportsProductionStore(storeId);
-  if(courseSubjectSportsPreview(storeId)||customerOverviewPreviewStore("sports",storeId)||calendarPerformanceSportsPreview(storeId)||courseWorkflowSportsPreview(storeId))return true;
+  if(calendarCoachQualificationSportsPreview(storeId)||courseSubjectSportsPreview(storeId)||customerOverviewPreviewStore("sports",storeId)||calendarPerformanceSportsPreview(storeId)||courseWorkflowSportsPreview(storeId))return true;
   if (process.env.SPORTS_REDESIGN_PRODUCTION === "1") return sportsProductionEnabled(storeId);
   if (process.env.SPORTS_REDESIGN_STAGING !== "1") return false;
   if (process.env.SPORTS_REDESIGN_PREVIEW === "1") {

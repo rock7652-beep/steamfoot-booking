@@ -70,6 +70,7 @@
   ],
   "git": {
     "deploymentEnabled": {
+      "fix/shared-sheet-overflow-20270101": false,
       "fix/messenger-review-page-20261231": false,
       "claude/clever-hamilton-j4l9v7": false,
       "fix/messenger-review-relay-20261231": false,
@@ -176,6 +177,7 @@
       "fix/instant-todo-dismiss-20261010": false,
       "fix/course-room-save-performance-20261010": false,
       "fix/module-settings-save-latency-20261010": false,
+      "fix/dashboard-module-read-20261231": false,
       "fix/hq-audit-auto-refresh-20261010": false,
       "fix/hq-reviewed-phone-prefix": false,
       "fix/public-seo-crawlers-20261007": false,
@@ -278,7 +280,8 @@
       "fix/brand-ai-p0-quality": false,
       "fix/brand-ai-consultant": false,
       "fix/brand-ai-public-launch": false,
-      "codex/acceptance-framework-mvp": false
+      "codex/acceptance-framework-mvp": false,
+      "fix/calendar-coach-qualification-read-20261231": false
     }
   }
 }

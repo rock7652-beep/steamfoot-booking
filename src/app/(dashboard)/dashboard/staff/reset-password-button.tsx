@@ -1,4 +1,5 @@
 "use client";
+import { RightSheetLayer } from "@/components/admin/right-sheet-host";
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -69,9 +70,9 @@ export function ResetPasswordButton({ userId, displayName }: ResetPasswordButton
       </button>
 
       {open && (
-        <div
+        <RightSheetLayer><div
           ref={backdropRef}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-earth-900/30 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-earth-900/30 backdrop-blur-[2px]"
           onClick={(e) => {
             if (e.target === backdropRef.current) closeModal();
           }}
@@ -151,7 +152,7 @@ export function ResetPasswordButton({ userId, displayName }: ResetPasswordButton
               </div>
             </form>
           </div>
-        </div>
+        </div></RightSheetLayer>
       )}
     </>
   );

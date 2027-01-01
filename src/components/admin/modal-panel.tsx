@@ -17,7 +17,7 @@ export function ModalPanel({
 }) {
   if (!open) return null;
   return createPortal(
-    <RightSheet open presentation="centered" fitContent width={width}
+    <RightSheet useDashboardHost={false} open presentation="centered" fitContent width={width}
       labelledById={labelledById} closeOnEscape={!pending}
       onClose={() => { if (!pending) onClose(); }}>
       {children}
