@@ -54,3 +54,23 @@ it("reports today's finished spend per store against the per-store daily cap", a
   for (const id of ["a", "c"])
     expect(budget.stores.find((s) => s.storeId === id)!.micros).toBeCloseTo(usage.find((r) => r.storeId === id)!.estimatedMicros, 6);
 });
+
+it("includes metered public search in HQ totals and retains pending reservations without inventing tokens", async () => {
+  await db.exec(`INSERT INTO "Store" VALUES ('search','查詢測試'),('reserved','查詢預留');
+    INSERT INTO "StoreAiTrialLog"("storeId",channel,model,outcome,attempts,"inputTokens","outputTokens",diagnostics,"createdAt") VALUES
+    ('search','MSGR','gpt-6-luna','ANSWER',1,1000,100,'{"publicSearchMicros":11350,"publicSearchUsage":{"inputTokens":1200,"outputTokens":100,"webSearchCalls":1}}','2026-12-05T03:00:00Z'),
+    ('reserved','LINE',NULL,'PENDING',0,NULL,NULL,'{"publicSearchMicros":312925}','2026-12-05T03:00:00Z');`);
+  try {
+    const rows = await getStoreAiTrialUsage("2026-12-05", "2026-12-05");
+    const answered = rows.find(r => r.storeId === "search")!;
+    const expected = estimateBrandAiMicros("gpt-6-luna", 1000, 100)! + 11350;
+    expect(answered).toMatchObject({turns: 1, calls: 2, inputTokens: 2200, outputTokens: 200, estimatedMicros: expected});
+    expect(answered.models).toContain("gpt-5.4-mini（公開查詢）");
+    expect(rows.find(r => r.storeId === "reserved")).toMatchObject({turns: 1, calls: 0, inputTokens: 0, outputTokens: 0, estimatedMicros: 312925});
+    const budget = await getStoreAiDailyBudget(undefined, now);
+    expect(budget.stores.find(r => r.storeId === "search")?.micros).toBe(expected);
+    expect(budget.stores.find(r => r.storeId === "reserved")?.micros).toBe(312925);
+  } finally {
+    await db.exec(`DELETE FROM "StoreAiTrialLog" WHERE "storeId" IN ('search','reserved'); DELETE FROM "Store" WHERE id IN ('search','reserved');`);
+  }
+});

@@ -46,6 +46,10 @@ on:
         description: Run only the brand operation guide sample and skip store evaluation
         type: boolean
         default: false
+      core_focus:
+        description: Candidate-only #1805 S10 and S13 parking evidence recheck (not release acceptance)
+        type: boolean
+        default: false
       store_full_only:
         description: Run only the full-slot reschedule case and skip brand evaluation
         type: boolean
@@ -60,7 +64,7 @@ concurrency:
 
 jobs:
   release-eval:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only && !inputs.core_focus
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: steamfoot-ai-quality
@@ -120,7 +124,7 @@ jobs:
   # LINE or key. Call and cost caps are checked before every model request; conversations are sealed to the
   # reviewer key and the public log has counts only.
   store-ai-real-model:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.guides_only
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && (!inputs.guides_only || inputs.core_focus)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: steamfoot-ai-quality
@@ -155,6 +159,15 @@ jobs:
         with:
           node-version: 24
 
+      - name: Validate focused parking admission (no model key)
+        if: inputs.core_focus
+        env:
+          FOCUS_OTHER_MODES: ${{ inputs.guides_only || inputs.admission_only || inputs.store_full_only }}
+          STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/qa/brand-ai-quality/focused-parking.mjs preflight
+
       - name: Install without lifecycle scripts or secrets
         run: npm ci --ignore-scripts --no-audit
 
@@ -173,9 +186,15 @@ jobs:
           STORE_AI_FULL_ONLY: ${{ inputs.store_full_only }}
           BRAND_AI_MODEL: ${{ inputs.model }}
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
+          FOCUS_PARKING: ${{ inputs.core_focus }}
+          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
-          if [[ "$ADMISSION_ONLY" == true ]]; then
+          if [[ "$FOCUS_PARKING" == true ]]; then
+            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_CORE_EVAL=1 STORE_AI_REALMODEL_MAX_CALLS=12
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: core comparison (S10|S13)$'
+            node scripts/qa/brand-ai-quality/focused-parking.mjs verify
+          elif [[ "$ADMISSION_ONLY" == true ]]; then
             export STEAMFOOT_ADMISSION_EVAL=1
             npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: steamfoot admission only$'
             test "$(wc -l < "$STORE_AI_REALMODEL_REPORT")" -eq 6

@@ -38,7 +38,7 @@ export const realModelTransport: typeof fetch = async (input, init) => {
   if (!Number.isSafeInteger(callCap) || callCap < 1 || callCap > 80 || !Number.isSafeInteger(costCap) || costCap < 1)
     throw Error("REALMODEL_BUDGET_INVALID");
   init?.signal?.throwIfAborted();
-  const reserved = reserveRealModelRequest(init?.body, MODEL);
+  const reserved = reserveRealModelRequest(init?.body, MODEL, env.STORE_AI_CORE_EVAL === "1");
   const budget = readBudget();
   if (budget.calls >= callCap) {
     budget.callCapBlocks++;
@@ -60,7 +60,7 @@ export const realModelTransport: typeof fetch = async (input, init) => {
   try {
     response = await fetch(input, init);
     headersMs = Math.round(performance.now() - start);
-    unused = await unusedReservation(response, MODEL, reserved);
+    unused = await unusedReservation(response, MODEL, reserved, init?.body);
   } finally {
     console.info(JSON.stringify({ event: "evaluation_transport", call: budget.calls, headersMs,
       elapsedMs: Math.round(performance.now() - start), aborted: !!init?.signal?.aborted }));

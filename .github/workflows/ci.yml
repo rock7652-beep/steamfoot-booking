@@ -320,6 +320,7 @@ jobs:
       max_usd: ${{ inputs.release_max_usd }}
       guides_only: ${{ inputs.campaign == 'brand-guides-only' }}
       admission_only: ${{ inputs.campaign == 'steamfoot-admission-only' }}
+      core_focus: ${{ inputs.campaign == 'ai-core-focused-parking' }}
       store_full_only: ${{ inputs.store_full_only }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}
