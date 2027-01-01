@@ -357,7 +357,9 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     if (combined === null) return "COALESCED";
     pendingKey = batchKey;
     progress.release = () => database.$transaction(tx => claimLineText(tx,batchKey,webhookEventId));
-    text = combined;
+    text = combined.pop()!;
+    for (const prior of combined) state.recent.push({speaker:"user", text:prior});
+    state.recent = state.recent.slice(-MAX_TURNS);
     if (!(await canContinue(database))) {
       await keepWithHuman();
       return "HUMAN_HANDOFF";
@@ -656,16 +658,15 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
     // The reply is already sent: a failed save only drops this turn's context, never the outcome (no second reply).
     try {
-      if (!live) {
-        await database.storeAiConversation.upsert({
-          where: { scopeKey },
-          create: { scopeKey, storeId, state: next, expiresAt },
-          update: { state: next, expiresAt, revision: { increment: 1 } },
+      if (!row) {
+        // A late operation receipt must not replace history already created by the next turn.
+        await database.storeAiConversation.createMany({
+          data: [{ scopeKey, storeId, state: next, expiresAt }], skipDuplicates: true,
         });
       } else {
         // Lost update (two messages at once) only drops context, never store work.
         await database.storeAiConversation.updateMany({
-          where: { scopeKey, revision: live.revision },
+          where: { scopeKey, revision: row.revision },
           data: { state: next, expiresAt, revision: { increment: 1 } },
         });
       }

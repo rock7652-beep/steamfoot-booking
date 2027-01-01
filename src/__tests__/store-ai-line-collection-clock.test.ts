@@ -18,7 +18,7 @@ function collector() {
     {text:id,eventId:id,occurredAt:at}).then(async text=>{
       if(text===null)return null;
       if(finish)expect(await claim(id,key)).toBe(true);
-      return [Date.now(),text];
+      return [Date.now(),...text];
     });
   return {send,claim,current,rows};
 }
@@ -78,4 +78,17 @@ it("does not replay a claimed operation or revive abandoned work",async()=>{
   await vi.runAllTimersAsync();
   expect(await last).toEqual([34300,"later"]);
   expect(await claim("new")).toBe(false);
+});
+
+it("keeps long input as ordered user turns for one reply without lifting the message limit",async()=>{
+  const {send,claim}=collector();
+  const first="甲".repeat(500), second="乙".repeat(499);
+  const a=send(first,"one",1,false);
+  await vi.advanceTimersByTimeAsync(1100);
+  expect(await a).toEqual([1100,first]);
+  const b=send(second,"one",2,false);
+  await vi.runAllTimersAsync();
+  expect(await b).toEqual([2200,first,second]);
+  expect(await claim(first)).toBe(false);
+  expect(await claim(second)).toBe(true);
 });

@@ -3308,3 +3308,29 @@ it.skipIf(!enabled).each(["answer","write","wait"])("LINE timing: correction dur
   const logs = await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"}});
   expect(logs).toMatchObject([{outcome:"HELD",diagnostics:{superseded:true,delivered:false}},{outcome:"ANSWER",diagnostics:{delivered:true}}]);
 }, 25000);
+
+it.skipIf(!enabled)("LINE collection never replays a recorded request or overwrites a newer answer with its receipt", async () => {
+  await ownershipStore();
+  const inbound = (id:string, text:string, transport:typeof fetch) =>
+    handleStoreAiLineText({storeId:STORE,lineUserId:CUSTOMER,text,replyToken:id,webhookEventId:id,
+      collectText:true,sourceType:"user",env,transport,loading:loading as never,reply:reply as never,notify:notify as never,
+      channel:{channelAccountId:"dest",messageId:id,occurredAt:new Date()}});
+  const fresh = vi.fn<typeof fetch>(async () => message("您好。"));
+  const work = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({
+    status:"completed",usage:{input_tokens:3000,output_tokens:20},
+    output:[{type:"function_call",name:"relay_customer_request",call_id:"relay",arguments:JSON.stringify({
+      category:"OTHER",summary:"想改時間",preferredDate:null,people:null,updatesRequestId:null})}],
+  })).mockImplementationOnce(async () => {
+    await inbound("follow-up","你好",fresh);
+    return message("已記錄並轉給門市確認",["tool-customer-request"]);
+  });
+  expect(await inbound("work","我想改時間",work)).toBe("REPLIED");
+  expect(work).toHaveBeenCalledTimes(2);
+  expect(fresh).toHaveBeenCalledTimes(1);
+  expect(aiRequestData(fresh.mock.calls[0][1]?.body).question).toBe("你好");
+  expect(await prisma.storeCustomerRequest.count({where:{storeId:STORE}})).toBe(1);
+  expect(replies.map(r=>r.text)).toEqual(["您好。","已記錄並轉給門市確認"]);
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const row = await prisma.storeAiConversation.findUniqueOrThrow({where:{scopeKey:storeAiScopeKey(STORE,CUSTOMER)}});
+  expect(row.state).toMatchObject({recent:[{speaker:"user",text:"你好"},{speaker:"assistant",text:"您好。"}]});
+}, 25000);

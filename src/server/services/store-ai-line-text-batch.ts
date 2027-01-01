@@ -26,9 +26,8 @@ const owns = (batch: Batch, id: string) => batch.running && batch.fragments.at(-
 export async function claimLineText(tx: Prisma.TransactionClient, scopeKey: string, id: string) {
   const state = await locked(tx, scopeKey);
   if (!state) return false;
-  const index = state.batches.findIndex(b => owns(b, id));
-  if (index < 0) return false;
-  state.batches.splice(index, 1);
+  if (!state.batches.some(b => owns(b, id))) return false;
+  state.batches = [];
   await tx.storeAiConversation.update({where:{scopeKey}, data:{state}});
   return true;
 }
@@ -41,7 +40,7 @@ export async function currentLineText(db: PrismaClient, scopeKey: string, id: st
 /** Keep the ordered question replaceable while a read-only answer is in flight. Never persist reply tokens. */
 export async function collectStoreAiLineText(
   database: PrismaClient, storeId: string, scopeKey: string, fragment: Fragment,
-): Promise<string | null> {
+): Promise<string[] | null> {
   const update = <T>(run: (state: BatchState, now: number) => T) => database.$transaction(async (tx) => {
     const state = await locked(tx,scopeKey) ?? { seen: [], batches: [] };
     const now = Date.now();
@@ -58,29 +57,29 @@ export async function collectStoreAiLineText(
     if (state.seen.includes(fragment.eventId)) return null;
     state.seen = [...state.seen, fragment.eventId].slice(-MAX_RECENT_EVENTS);
     const last = state.batches.at(-1);
-    const size = last?.fragments.reduce((length, item) => length + item.text.length + 1, 0) ?? 0;
-    if (last && (last.running || last.closesAt > now) && size + fragment.text.length <= STORE_AI_TRIAL_MESSAGE_MAX) {
-      if (last.running) {
-        // The previous answer is now obsolete. The new token owns all unanswered fragments.
-        delete last.running;
-        last.openedAt = now;
-      }
-      last.fragments.push(fragment);
-      last.closesAt = Math.min(last.openedAt + MAX_COLLECTION_MS, now + COLLECT_MS);
-      return last.closesAt;
-    }
-    const closesAt = now + COLLECT_MS;
-    state.batches.push({ openedAt: now, closesAt, fragments: [fragment] });
+    // One unresolved group per customer, including the gap between timer expiry and pickup.
+    const openedAt = last && !last.running ? last.openedAt : now;
+    const closesAt = Math.min(openedAt + MAX_COLLECTION_MS, now + COLLECT_MS);
+    const fragments = [...(last?.fragments ?? []), fragment].slice(-MAX_RECENT_EVENTS);
+    state.batches = [{openedAt, closesAt, fragments}];
     return closesAt;
   });
   if (readyAt === null) return null;
   await delay(Math.max(0, readyAt - Date.now()));
 
   return update((state) => {
-    const index = state.batches.findIndex((batch) => batch.fragments.at(-1)?.eventId === fragment.eventId);
-    if (index === -1) return null;
-    const batch = state.batches[index];
+    const batch = state.batches.at(-1);
+    if (batch?.fragments.at(-1)?.eventId !== fragment.eventId) return null;
     batch.running = true;
-    return [...batch.fragments].sort((left, right) => left.occurredAt - right.occurredAt).map((item) => item.text).join("\n");
+    // Preserve LINE order without changing the input limit. Earlier chunks are user history,
+    // never additional answer jobs. Sorting a copy preserves the arrival token for ownership.
+    const chunks: string[] = [];
+    for (const item of [...batch.fragments].sort((a,b) => a.occurredAt - b.occurredAt)) {
+      const tail = chunks.at(-1);
+      if (tail && tail.length + 1 + item.text.length <= STORE_AI_TRIAL_MESSAGE_MAX)
+        chunks[chunks.length-1] = tail + "\n" + item.text;
+      else chunks.push(item.text);
+    }
+    return chunks;
   });
 }
