@@ -36,7 +36,7 @@ describe("unified operation audit center contract", () => {
   });
 
   it("records cross-store viewing with the authenticated actor and both stores", () => {
-    const action = read("src/server/actions/store-view-mode.ts");
+    const action = read("src/server/services/store-view-switch.ts");
     expect(action).toContain('action: "VIEW_CROSS_STORE"');
     expect(action).toContain("actorUserId: user.id");
     expect(action).toContain("ownStoreId: user.storeId");

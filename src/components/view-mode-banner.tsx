@@ -1,7 +1,6 @@
 "use client";
 
 import { usePathname } from "next/navigation";
-import { switchViewedStore } from "@/server/actions/store-view-mode";
 import { OWN_STORE_VALUE } from "@/lib/store-view-mode-constants";
 import { useStoreViewTransition } from "@/components/operations/store-view-transition";
 
@@ -14,7 +13,7 @@ export function ViewModeBanner({ viewedStoreName }: ViewModeBannerProps) {
   const { pending: isPending, switchStore } = useStoreViewTransition();
 
   function returnToOwnStore() {
-    switchStore("我的店", () => switchViewedStore(OWN_STORE_VALUE, pathname));
+    switchStore("我的店", OWN_STORE_VALUE, pathname);
   }
 
   return (
