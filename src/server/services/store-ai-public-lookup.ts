@@ -79,7 +79,6 @@ function validBlocks(result: FoundLocation) {
     JSON.stringify(result.citations) === JSON.stringify(uniqueCitations(result.blocks.flatMap(b => b.citations)));
 }
 const citationText = (citation: Citation) => `來源：${citation.title}\n${citation.url}`;
-export const SPECIFIC_PUBLIC_PLACE_UNVERIFIED = "這次公開查詢未能核實指定地點。";
 function formatPublicLocation(result: FoundLocation) {
   const heading = result.specificPlaceUnverified
     ? result.partial ? "指定地點未核實，以下僅為部分周邊資料：" : "指定地點未核實，以下為周邊資料："
@@ -102,14 +101,12 @@ export function publicLocationReply(result: PublicLocationResult): string | null
   // Never cut a link or silently omit its citation.
   return text.length <= AI_CUSTOMER_REPLY_CHARS ? text : null;
 }
-/** The primary answer can already contain the sourced details. Add only missing citation links in that case. */
-export function publicLocationAppendix(result: PublicLocationResult, answer: string): string | null {
-  if (result.status !== "found") return null;
-  if (result.specificPlaceUnverified || result.blocks || !result.citations.some(c => answer.includes(c.url))) return publicLocationReply(result);
-  const missing = result.citations.filter(c => !answer.includes(c.url));
-  return [...(result.partial ? ["以上為可核實的部分，請以來源公告及現場為準。"] : []), ...missing.map(c => `來源：${c.title}\n${c.url}`)].join("\n") || null;
+/** Only server-validated links are appended, never evidence prose or provider titles. */
+export function publicLocationLinks(result: PublicLocationResult, answer: string) {
+  if (result.status !== "found") return "";
+  const included = new Set(answer.match(/https?:\/\/[^\s)）」』]+/g) ?? []);
+  return result.citations.flatMap(({url}, i) => included.has(url) ? [] : [`[${i+1}] ${url}`]).join("\n");
 }
-
 
 /** Only the scoped store address and public descriptors cross the provider boundary, never the conversation. */
 export function storePublicLookupTools(address: string | null | undefined, search?: PublicLocationSearcher): AiDialogueTool[] {
@@ -126,6 +123,7 @@ export function storePublicLookupTools(address: string | null | undefined, searc
     }, required: ["terms", "scope"] },
     kind: "query",
     referenceOnly: true,
+    finalReference: true,
     maxCallsPerTurn: 1,
     maxResultChars: 2200,
     run: async (args, context) => {

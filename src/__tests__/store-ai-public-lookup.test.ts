@@ -396,7 +396,7 @@ describe("public search adapter distinguishes failure stages without leaking pro
 
 describe("external evidence does not change the store's own facts or permissions", () => {
   it("renders the actual cited result with its source, without a new booking claim", () => {
-    const parsed = parseStoreDialogue(reply("我幫您找到可以參考的停車資訊。"), [src, store], "附近可停車嗎", true, true);
+    const parsed = parseStoreDialogue(reply("合成測試停車場，營運者公開費率每小時 NT$10。"), [src, store], "附近可停車嗎", true, true);
     expect(parsed).toMatchObject({ text: expect.stringContaining("合成測試停車場") });
     expect(parsed && "text" in parsed ? parsed.text : "").toContain("https://parking.example.com/lot");
     expect(parsed && "text" in parsed ? parsed.text : "").not.toContain("已為您預約");
@@ -475,7 +475,7 @@ it("keeps the full validated receipt server-side and does not ask the dialogue m
   expect(() => domain.parse(reply("不明連結 https://unapproved.example.com/offer"), [store, evidence], {} as never, "附近可停車嗎")).toThrow("UNAPPROVED_URL");
 });
 
-it("keeps external text out of model context when a mutation tool is available", async () => {
+it("requires terminal isolation before serving evidence alongside mutation tools", async () => {
   const mutation = {name: "store_mutation", sourceId: "tool-store-mutation", description: "合成店務工具",
     parameters: {}, run: vi.fn(async () => ({text: "{}"}))};
   const { domain } = storeDialogueDomain({version: "fixture", sources: [store]}, defaultAiButlerSettings(),
@@ -483,21 +483,27 @@ it("keeps external text out of model context when a mutation tool is available",
   const tool = domain.tools![0];
   const output = await tool.run({terms: ["停車場"], scope: "specific_place"});
 
-  expect(JSON.parse(output.text).externalEvidence).toEqual([{sourceRefs: [1]}]);
+  expect(tool.finalReference).toBe(true);
+  expect(JSON.parse(output.text).externalEvidence).toEqual([{summary: result.summary, sourceRefs: [1]}]);
   expect(JSON.parse(output.text).specificPlaceUnverified).toBe(true);
-  expect(output.text).not.toContain(result.summary);
+  expect(output.text).not.toContain(result.citations[0].url);
   expect(mutation.run).not.toHaveBeenCalled();
   const evidence = {id: tool.sourceId, title: tool.name, url: "", text: output.text};
-  const parsed = domain.parse(reply("店長先前說的地點，店內資料沒有費率。", [store.id]), [store, evidence], {} as never, "指定地點的費率");
-  expect(parsed).toMatchObject({text: expect.stringContaining("這次公開查詢未能核實指定地點。")});
-  const withSources = domain.parse(reply("以下是其他公開資訊。"), [store, evidence], {} as never, "指定地點的費率");
-  expect(withSources).toMatchObject({text: expect.stringContaining("指定地點未核實，以下為周邊資料：")});
+  expect(() => domain.parse(reply("以下是其他公開資訊。"), [store, evidence], {} as never, "指定地點的費率")).toThrow("INVALID_TEXT");
+  const answer = "店長先前說的地點尚未核實，無法確認收費。";
+  expect(domain.parse(reply(answer, [store.id]), [store,evidence], {} as never, "指定地點的費率")).toMatchObject({text:answer});
+  expect(domain.parse(reply(answer), [store,evidence], {} as never, "指定地點的費率"))
+    .toMatchObject({text:answer+"\n\n[1] "+result.citations[0].url});
 });
 
-it("retains a validated standalone search receipt when repeated model prose would exceed delivery limits", () => {
+it("preserves the complete model answer and exact URL without adding even a long receipt", () => {
   const long = {...result, summary: "合成停車場每小時20元。" + "合成測試資訊。".repeat(143)};
   const source = {...src, text: JSON.stringify(long)};
-  const parsed = parseStoreDialogue(reply("以下公開資訊供您參考。" .repeat(30)), [source], "附近停車", true, true);
-  expect(parsed).toMatchObject({text: publicLocationReply(long)});
-  expect(publicLocationReply(long)).toContain("https://parking.example.com/lot");
+  const answer = "合成停車場每小時20元。" + "以下公開資訊供您參考。".repeat(30);
+  expect(parseStoreDialogue(reply(answer), [source], "附近停車", true, true))
+    .toMatchObject({text:answer+"\n\n[1] "+result.citations[0].url});
+  expect(() => parseStoreDialogue(reply("字".repeat(1200)), [source], "", true, true)).toThrow("INVALID_TEXT");
+  for (const fake of ["合成停車場每小時21元。","合成停車場每次20元。","本店每小時20元。"])
+    expect(() => parseStoreDialogue(reply(fake), [source], "", true, true)).toThrow("UNAPPROVED_PRICE");
+  expect(() => parseStoreDialogue(reply("距離888公尺。"), [source], "", true, true)).toThrow("INVALID_TEXT");
 });

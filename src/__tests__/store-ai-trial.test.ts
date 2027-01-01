@@ -319,12 +319,15 @@ it("lets an injected public lookup answer the parking case without sending custo
     .mockResolvedValueOnce(toolCall("get_public_location", { terms: ["停車場"] }))
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
       output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
-        answer("我幫您找到可參考的公開停車資訊。", { sourceIds: ["tool-public-location"] })) }] }] }));
+        answer("合成測試停車場：每小時 NT$10。", { sourceIds: ["tool-public-location"] })) }] }] }));
   const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "請問附近可停車嗎？",
     recent: [{ speaker: "user", text: "合成個資及前文不應進入搜尋" }], database: db, env, transport, publicLocationSearch: search });
   expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場"], expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));
   expect(result).toMatchObject({ outcome: "ANSWER", lookups: ["get_public_location"] });
-  expect(result.text).toContain("合成測試停車場");
+  const final = JSON.parse(String(transport.mock.calls[1][1]?.body));
+  expect(final.tool_choice).toBe("none");
+  expect(JSON.stringify(final.input)).toContain("合成測試停車場");
+  expect(result.text).toBe("合成測試停車場：每小時 NT$10。\n\n[1] https://parking.example.com/lot");
   expect(result.text).toContain("https://parking.example.com/lot");
   expect(result.text).not.toContain("預約");
   expect(JSON.stringify(logs[0].diagnostics)).not.toContain("合成測試停車場");
@@ -360,7 +363,7 @@ it("supplements an insufficient approved transport note with exactly one paid-pa
     .mockResolvedValueOnce(toolCall("get_public_location", { terms: ["停車場", "收費", "費率"] }))
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 3000, output_tokens: 80 },
       output: [{ type: "message", content: [{ type: "output_text", text: JSON.stringify(
-        answer("附近可參考公開停車資訊。", { sourceIds: ["tool-public-location"] })) }] }] }));
+        answer("合成收費停車場：每小時 NT$10。", { sourceIds: ["tool-public-location"] })) }] }] }));
   const result = await runStoreAiTrial({ storeId: "s1", actorUserId: "u1", message: "附近有收費停車場嗎？",
     recent: [], database: db, env, transport, publicLocationSearch: search });
   expect(search).toHaveBeenCalledExactlyOnceWith(address, ["停車場", "收費", "費率"], expect.objectContaining({signal: expect.any(AbortSignal), remainingMs: expect.any(Function)}));

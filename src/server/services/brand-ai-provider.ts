@@ -149,6 +149,8 @@ export type AiDialogueTool = {
    * maxCallsPerTurn (default 1), e.g. one read per deferred topic.
    */
   referenceOnly?: boolean;
+  /** Once external evidence is returned, neither the answer nor its repair may invoke tools. */
+  finalReference?: boolean;
   maxCallsPerTurn?: number;
   /**
    * "query": read-only lookup without side effects (availability, own bookings, entitlements); uses the larger
@@ -385,6 +387,7 @@ export async function selectBrandAiAnswer(
   let operationUncertain = false;
   // A call over its budget is answered with TOOL_LIMIT_REACHED and the next request must answer, so it ends.
   let mustAnswer = false;
+  let toolsClosed = false;
   const referenceLeft = () => offered.some((t) => t.referenceOnly && (referenceCalls.get(t.name) ?? 0) < (t.maxCallsPerTurn ?? 1));
   const budgetLeft = () => offered.some((t) => !t.referenceOnly && used[toolKind(t)] < budget[toolKind(t)]);
   const toolChoice = () => (mustAnswer || (!budgetLeft() && !referenceLeft()) || !offered.length ? "none"
@@ -420,7 +423,7 @@ export async function selectBrandAiAnswer(
       let output: unknown;
       let parsed!: z.infer<typeof envelope>;
       for (;;) {
-        offered = offeredTools();
+        offered = toolsClosed ? [] : offeredTools();
         // The rules are the first input item (a developer message), not top-level instructions: from GPT-6.2 the API
         // places top-level instructions after the input, outside every cache prefix. The repair note is appended
         // after this turn's message, so the cached prefix stays the same on a repair.
@@ -604,6 +607,7 @@ export async function selectBrandAiAnswer(
           }
           // Tools: run server-side, scoped by the domain; the model decides which to call.
           const calls = parsed.output.filter((item) => item.type === "function_call");
+          if (calls.length && toolsClosed) throw Error("RESPONSE_INVALID");
           if (calls.length && tools.length) {
             // Reasoning items returned with tool calls must be passed back with the outputs
             // (OpenAI function calling); replay them exactly as returned, bounded in size.
@@ -668,6 +672,7 @@ export async function selectBrandAiAnswer(
                 outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}"), { signal: controller.signal, remainingMs: () => deadline - performance.now() }), expired])).text;
                 enter("validation");
                 runningOperation = false;
+                if (tool.finalReference) toolsClosed = true;
                 ok = true;
                 const operation = !tool.referenceOnly && toolKind(tool) === "operation";
                 if (operation) for (const [key, entry] of reuse) if (entry.kind === "query") reuse.delete(key);

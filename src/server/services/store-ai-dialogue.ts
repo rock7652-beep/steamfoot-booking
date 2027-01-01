@@ -6,7 +6,7 @@ import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { storeAiToolFact } from "./store-ai-tool-facts";
-import { publicLocationAppendix, publicLocationReply, readPublicLocationResult, SPECIFIC_PUBLIC_PLACE_UNVERIFIED, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL } from "./store-ai-public-lookup";
+import { publicLocationLinks, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL } from "./store-ai-public-lookup";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
 import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, onDay, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
@@ -462,6 +462,10 @@ export function parseStoreDialogue(
     .map((s) => s.text).join("\n");
   for (const url of text.match(URL) ?? []) if (!storeAiLinkApproved(url, corpus)
     && !(publicResult?.status === "found" && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) && publicResult.citations.some(c => c.url === url))) throw Error("UNAPPROVED_URL");
+  const lookup = publicResult?.status === "found" && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? publicResult : null;
+  // External figures never enter the store price list or contribute to its totals.
+  // A quoted rate must preserve its entire independently sourced statement, including subject and unit.
+  const citedStatements = new Set(lookup?.summary.split(/[。！？\n]/u).map(line => line.trim()));
   const approvedAmounts = amounts(corpus);
   const customerAmounts = amounts(customerStatements);
   const budgets = customerBudgets(customerStatements);
@@ -485,6 +489,9 @@ export function parseStoreDialogue(
     // 預算 elsewhere in the clause (「預算方案的體驗價 NT$500」) is not that attribution (Codex P2).
     if (budgets.has(amount) && (BUDGET_BEFORE.test(before) || BUDGET_AFTER.test(after)
       || (LIMIT_AFTER.test(after) && !/[價費]/.test(before)))) continue;
+    const line = text.slice(0,at).split(/[。！？\n]/u).pop()! + text.slice(at).split(/[。！？\n]/u)[0];
+    if (citedStatements.has(line.trim()) && !/本店|店內|我們|體驗|方案|課程|會員/.test(line)
+        && /[\p{L}]{2}/u.test(line.slice(0, line.indexOf(match[0])))) continue;
     throw Error("UNAPPROVED_PRICE");
   }
   const approvedContacts = contacts(corpus);
@@ -522,18 +529,16 @@ export function parseStoreDialogue(
   if (HANDOVER_CLAIM.test(text) && !toolResults.some((s) => /"handedOver":true/.test(s.text))) throw Error("OPERATION_CLAIM");
   if (claimsMemorySaved(text) && !toolSucceeded(sources, "remember_preference", "saved")) throw Error("OPERATION_CLAIM");
   if (MEMORY_DELETED_CLAIM.test(text) && !toolSucceeded(sources, "forget_memory", "deleted")) throw Error("OPERATION_CLAIM");
-  // Render the separately sourced information with its clickable citations; it is not a store-policy receipt.
-  const publicText = publicResult && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? publicLocationAppendix(publicResult, text)
-    : publicResult?.status === "found" && publicResult.specificPlaceUnverified ? SPECIFIC_PUBLIC_PLACE_UNVERIFIED : null;
-  const reply = publicText ? `${text}\n\n${publicText}` : text;
-  if (reply.length > AI_CUSTOMER_REPLY_CHARS) {
-    // For a standalone public lookup, the complete sourced receipt is more useful than
-    // rejecting it because the model repeated its facts. Never discard another operation's reply.
-    const direct = publicResult && cited.length === 1 && cited[0] === STORE_PUBLIC_LOOKUP_SOURCE &&
-      toolResults.every(s => s.id === STORE_PUBLIC_LOOKUP_SOURCE) ? publicLocationReply(publicResult) : null;
-    if (direct) return { text: direct, sourceIds: cited, simulatedAction };
-    throw Error("INVALID_TEXT");
+  if (publicResult?.status === "found" && publicResult.specificPlaceUnverified &&
+      !/(?:未|無法|不能|尚無|沒有|查不到|查無).{0,10}(?:確認|核實|核對|查到|資料|費率|收費|資訊)/u.test(text)) throw Error("INVALID_TEXT");
+  if (publicResult?.status === "found") {
+    const numeric = (v: string) => v.normalize("NFKC").replace(URL, "").match(/\d+(?:[.,:]\d+)*/g) ?? [];
+    const knownNumbers = new Set([...numeric(lookup?.summary ?? ""), ...numeric(corpus)]);
+    for (const n of numeric(text)) if (!knownNumbers.has(n) && !totals.has(n)) throw Error("INVALID_TEXT");
   }
+  const links = lookup && publicLocationLinks(lookup, text);
+  const reply = links ? `${text}\n\n${links}` : text;
+  if (reply.length > AI_CUSTOMER_REPLY_CHARS) throw Error("INVALID_TEXT");
   return { text: reply, sourceIds: cited, simulatedAction };
 }
 
@@ -591,7 +596,6 @@ export function storeDialogueDomain(
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
   // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
   const canMutate = (tool: AiDialogueTool) => !tool.referenceOnly && tool.kind !== "query";
-  const hasMutationTools = tools.some(canMutate);
   tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
     run: async (args, context) => {
       const writes = canMutate(tool);
@@ -599,7 +603,7 @@ export function storeDialogueDomain(
       const out = await tool.run(args, context).catch((error) => { if (writes) captured.wrote = true; throw error; });
       captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text });
       if (writes && wroteSomething(out.text)) captured.wrote = true;
-      // Keep external text out of turns that can execute store work. The server renders the full receipt.
+      // The provider closes all tools before the model reads external evidence.
       if (tool.name === STORE_PUBLIC_LOOKUP_TOOL) {
         const location = readPublicLocationResult(out.text);
         if (location.status === "found") {
@@ -609,7 +613,7 @@ export function storeDialogueDomain(
             ...(location.specificPlaceUnverified ? { specificPlaceUnverified: true } : {}),
             sourcesAttachedBySystem: true,
             externalEvidence: (location.blocks ?? [location]).map(({summary, citations}) => ({
-              ...(!hasMutationTools ? {summary} : {}), sourceRefs: citations.map(({url}) => sourceRefs.get(url)),
+              summary, sourceRefs: citations.map(({url}) => sourceRefs.get(url)),
             })),
           }) };
         }
@@ -680,11 +684,10 @@ export function storeDialogueDomain(
   const fallbackText = (partial: string[] = []) => {
     const facts = [...new Set([...captured.verified ?? [], ...partial])];
     const external = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(c.text).status === "found");
-    const publicText = external ? publicLocationReply(readPublicLocationResult(external.text)) : null;
-    if (publicText && !facts.length && captured.calls.every(c => c.name === STORE_PUBLIC_LOOKUP_TOOL)) return publicText;
-    const base = storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"), facts);
-    // Keep all citations together; never truncate a URL.
-    return publicText && base.length + publicText.length + 2 <= 1200 ? `${base}\n\n${publicText}` : base;
+    // Never present a second answer or lose an operation receipt on validation failure.
+    if (external && !facts.length && captured.calls.every(c => c.name === STORE_PUBLIC_LOOKUP_TOOL))
+      return publicLocationLinks(readPublicLocationResult(external.text), "");
+    return storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"), facts);
   };
   return { domain, captured, fallbackText };
 }

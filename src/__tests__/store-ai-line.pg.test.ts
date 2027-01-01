@@ -3506,7 +3506,11 @@ registerLocationCases(["steamfoot"], enabled, async row => {
       const outcome = await handleStoreAiLineText({storeId:STORE,lineUserId,text,replyToken:"rt",webhookEventId:`comparison-${row.id}-${++event}`,
         sourceType:"user",env:channelEnv(),transport:realModelTransport,reply:reply as never,notify:notify as never,loading:loading as never,
         lineFetch:vi.fn(async()=>Response.json({}))});
-      return {outcome:String(outcome),text:replies.slice(previous).map(r=>r.text).join("")};
+      // Delivery alone also succeeds for an ERROR fallback. Require the recorded decision.
+      const {logs} = await inspect();
+      expect(outcome).toBe("REPLIED");
+      expect(logs).toMatchObject([{channel:"LINE", delivered:true, outcome:"ANSWER"}]);
+      return {outcome:logs[0].outcome,text:replies.slice(previous).map(r=>r.text).join("")};
     },
     inspect,
   };
