@@ -3255,7 +3255,7 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
   }
 }, 240_000);
 
-it.skipIf(!enabled)("LINE timing: trace a correction arriving while the first model is running", async () => {
+it.skipIf(!enabled).each(["answer","write","wait"])("LINE timing: correction during a pending %s", async mode => {
   await ownershipStore();
   const clock = () => performance.now();
   const timing: Record<string, number> = {};
@@ -3267,12 +3267,17 @@ it.skipIf(!enabled)("LINE timing: trace a correction arriving while the first mo
     timing[id+"Model"] = clock();
     if (id === "old") await blocked;
     timing[id+"Done"] = clock();
+    if (id === "old" && mode === "write") return Response.json({status:"completed",usage:{input_tokens:3000,output_tokens:20},
+      output:[{type:"function_call",name:"relay_customer_request",call_id:"late",arguments:JSON.stringify({
+        category:"OTHER",summary:"今天可以到店嗎",preferredDate:null,people:null,updatesRequestId:null})}]});
+    if (id === "old" && mode === "wait") return Response.json({status:"completed",usage:{input_tokens:3000,output_tokens:20},
+      output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({action:"wait",answer:"",sourceIds:[],gap:""})}]}]});
     return message(id === "old" ? "今天請先預約。" : "明天請先預約。");
   });
   const inbound = (id: string, text: string) => {
     timing[id+"Start"] = clock();
     return handleStoreAiLineText({storeId:STORE,lineUserId:CUSTOMER,text,replyToken:id,webhookEventId:id,
-      collectText:true,sourceType:"user",env,transport,loading:loading as never,
+      collectText:true,sourceType:"user",env,transport,loading:loading as never,notify:notify as never,
       reply: (async (_store:string, token:string) => {
         sent.push(token); timing[token+"Send"] = clock(); return {success:true};
       }) as never, channel:{channelAccountId:"dest",messageId:id,occurredAt:new Date()}});
@@ -3282,7 +3287,7 @@ it.skipIf(!enabled)("LINE timing: trace a correction arriving while the first mo
     await vi.waitFor(()=>expect(timing.oldModel).toBeDefined(),{timeout:8000});
     const correction = inbound("new","更正，我想問明天。");
     await vi.waitFor(()=>expect(timing.newSend).toBeDefined(),{timeout:8000});
-    await correction;
+    expect(await correction).toBe("REPLIED");
   } finally { release(); await old; }
   const phases = ["old","new"].map(id => ({
     collectAndPrepareMs: Math.round(timing[id+"Model"] - timing[id+"Start"]),
@@ -3293,4 +3298,13 @@ it.skipIf(!enabled)("LINE timing: trace a correction arriving while the first mo
   console.info("LINE_BATCH_TIMING", JSON.stringify({phases, staleReply:sent.includes("old")}));
   expect(transport).toHaveBeenCalledTimes(2);
   expect(sent).toEqual(["new"]);
+  expect(await old).toBe("COALESCED");
+  expect(aiRequestData(transport.mock.calls[1][1]?.body).question).toBe("今天可以到店嗎？\n更正，我想問明天。");
+  expect(await prisma.storeCustomerRequest.count({where:{storeId:STORE}})).toBe(0);
+  expect(notify).not.toHaveBeenCalled();
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const saved = await prisma.storeAiConversation.findUniqueOrThrow({where:{scopeKey:storeAiScopeKey(STORE,CUSTOMER)}});
+  expect(saved.state).toMatchObject({turns:1,recent:[{speaker:"user",text:"今天可以到店嗎？\n更正，我想問明天。"},{speaker:"assistant",text:"明天請先預約。"}]});
+  const logs = await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"}});
+  expect(logs).toMatchObject([{outcome:"HELD",diagnostics:{superseded:true,delivered:false}},{outcome:"ANSWER",diagnostics:{delivered:true}}]);
 }, 25000);
