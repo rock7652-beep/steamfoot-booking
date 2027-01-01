@@ -924,3 +924,16 @@ registerComparisonStore(["beauty"], enabled, async row => {
 });
 afterAll(()=>vi.unstubAllGlobals());
 // END CORE COMPARISON FIXTURES
+
+it.skipIf(!enabled)("availability without own-bookings access never includes previous service history", async () => {
+  await seed();
+  await appointment(STORE,{customerId:"mem-a",person:"合成顧客",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY"),
+    time:"11:00",status:"COMPLETED"});
+  const {storeAiBeautyCustomerTools} = await import("@/server/services/store-ai-beauty-tools");
+  const tools = storeAiBeautyCustomerTools({storeId:STORE,customer:{customerId:"mem-a",userId:"mem-u",name:"合成顧客"},
+    settings:{capabilities:{...defaultAiButlerSettings().capabilities,availability:true,own_bookings:false}}});
+  const query = tools.find(t=>t.name==="get_beauty_available_times")!;
+  const times = JSON.parse((await query.run({date:tomorrow(),serviceName:"深層保濕臉部",technicianName:null})).text);
+  expect(times.availableTimes).toContain("13:00");
+  expect(times).not.toHaveProperty("lastService");
+});

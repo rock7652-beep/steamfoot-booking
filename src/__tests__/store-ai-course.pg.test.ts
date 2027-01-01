@@ -1223,3 +1223,20 @@ registerComparisonStore(["music","fitness"], enabled, async row => {
 });
 afterAll(()=>vi.unstubAllGlobals());
 // END CORE COMPARISON FIXTURES
+
+it.skipIf(!enabled)("alternatives respect the same visibility, stop and capacity checks as the original class", async () => {
+  await seed();
+  const date = addTaiwanDuration(tomorrow(), 1, "DAY");
+  const name = "肌力循環";
+  await courseSession(STORE, {date,name,time:"10:00",audience:"ASSIGNED"});
+  await courseSession(STORE, {date,name,time:"11:00",cancelled:true});
+  const stopped = await courseSession(STORE, {date,name,time:"12:00"});
+  await coursePrisma.courseSession.update({where:{id:stopped},data:{teacherAttendance:"LEAVE"}});
+  await courseSession(STORE, {date,name,time:"13:00",visibility:"PRIVATE"});
+  await courseSession(STORE, {date,name,time:"14:00",capacity:2});
+  await courseSession(OTHER, {date,name,time:"15:00"});
+  const {storeAiCourseTools} = await import("@/server/services/store-ai-course-tools");
+  const [schedule] = storeAiCourseTools(STORE, {capabilities:{...defaultAiButlerSettings().capabilities,availability:true}});
+  const result = JSON.parse((await schedule.run({date:tomorrow()})).text);
+  expect(result.alternatives).toEqual([{date,name,time:"14:00",seatsLeft:2,selfBookable:true}]);
+});

@@ -85,7 +85,10 @@ export async function readOpenCourseDay(storeId: string, date: string, deps: Cou
   const classes = sessions.map(s => ({ name: s.nameSnapshot, time: hhmm(s.startsAt), endTime: hhmm(s.endsAt),
     coach: coaches.get(s.coachId) ?? null, room: s.room.name, ...availability(s) }));
   // Only the bounded AI lookup needs alternatives. Same public scope and booking rules, never a catalog estimate.
-  const full = limit ? sessions.filter((_, i) => classes[i].seatsLeft === 0) : [];
+  const full = limit ? sessions.filter((_, i) => {
+    const row = classes[i];
+    return "seatsLeft" in row && row.seatsLeft === 0;
+  }) : [];
   const horizon = addTaiwanDuration(toLocalDateStr(at), STORE_AI_COURSE_SCHEDULE_DAYS, "DAY");
   const week = addTaiwanDuration(date, 7, "DAY");
   const alternatives = full.length && date < horizon ? (await course.courseSession.findMany({
