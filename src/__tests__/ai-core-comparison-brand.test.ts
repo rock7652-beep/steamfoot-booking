@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { FOCUS_BRAND_IDS, FOCUS_ROUNDS, FOCUS_STORE_IDS } from "../../scripts/qa/brand-ai-quality/core-comparison-store";
 import { comparisonBrandRows, focusedBrandRows } from "../../scripts/qa/brand-ai-quality/core-comparison-brand";
 
 const read = (name: string) => JSON.parse(readFileSync("scripts/qa/brand-ai-quality/" + name, "utf8"));
@@ -70,15 +71,18 @@ describe("integrated release under bash -e", () => {
   });
 });
 
-describe("focused recheck: 11 cases, three rounds, US$0.20 in total", () => {
-  it("asks only the four brand scenarios and restarts the journey each round", () => {
+describe("focused recheck: 4 cases, six rounds, US$0.10 in total", () => {
+  it("asks only the named brand scenarios and restarts the journey each round", () => {
     const all = comparisonBrandRows(read("core-comparison-cases.json"), read("cases.json")).rows;
     const { rows } = focusedBrandRows(all, ["B06","B07","B08","B10"], 3);
     expect(rows.map(r => r.id)).toEqual([1,2,3].flatMap(n => ["B06","B07/1","B07/2","B08","B10"].map(id => `${id}#${n}`)));
     expect(rows.filter(r => r.journey === 0)).toHaveLength(3);
     expect(() => focusedBrandRows(all, ["B06","B99"], 3)).toThrow("FOCUS_BRAND_SCENARIOS_INVALID");
   });
-  it("splits the ceiling, runs three rounds even after a failure and stays red", () => {
+  it("is limited to the four approved cases", () => {
+    expect([FOCUS_ROUNDS, FOCUS_BRAND_IDS, FOCUS_STORE_IDS]).toEqual([6, ["B06", "B08"], ["S16", "S19"]]);
+  });
+  it("splits the ceiling, runs six rounds even after a failure and stays red", () => {
     const yaml = readFileSync(".github/workflows/ai-release-eval.yml", "utf8");
     const script = yaml.split("      - name: Store AI real-model multi-turn cases\n")[1].split("        run: |\n")[1].split("\n      - name:")[0];
     const dir = mkdtempSync(join(tmpdir(), "integrated-focus-"));
@@ -91,12 +95,12 @@ describe("focused recheck: 11 cases, three rounds, US$0.20 in total", () => {
         ${script}
       `], { encoding: "utf8", env: { NODE_ENV: "test", PATH: dir, RUNNER_TEMP: dir, INTEGRATED_ONCE: "false", INTEGRATED_FOCUS: "true" } });
       expect(result.stdout.split("\n").filter(line => /^(brand|store) /.test(line)))
-        .toEqual(["brand 0.05", ...Array(3).fill("store 0.15 80 search=0")]);
+        .toEqual(["brand 0.03", ...Array(FOCUS_ROUNDS).fill("store 0.07 80 search=0")]);
       expect(result.status).toBe(1);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-    expect(yaml).toContain(`test "$TOTAL_USD" = '0.20'`);
-    expect(readFileSync(".github/workflows/ci.yml", "utf8")).toContain("inputs.campaign == 'ai-integrated-focus' && inputs.release_max_usd == '0.20'");
+    expect(yaml).toContain(`test "$TOTAL_USD" = '0.10'`);
+    expect(readFileSync(".github/workflows/ci.yml", "utf8")).toContain("inputs.campaign == 'ai-integrated-focus' && inputs.release_max_usd == '0.10'");
   });
 });

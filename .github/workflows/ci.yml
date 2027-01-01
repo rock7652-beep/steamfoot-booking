@@ -311,7 +311,7 @@ jobs:
   ai-release-eval:
     # One-shot 35-case release evaluation of this commit (per-run call cap,
     # encrypted review). Protected Environment approval still applies.
-    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode == 'release' && (github.ref != 'refs/heads/fix/ai-integrated-20270101' || (github.run_attempt == 1 && !inputs.store_full_only && ((inputs.campaign == 'ai-integrated-once' && inputs.release_max_usd == '1.50') || (inputs.campaign == 'ai-integrated-focus' && inputs.release_max_usd == '0.20')))) && github.repository == 'rock7652-beep/steamfoot-booking'
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode == 'release' && (github.ref != 'refs/heads/fix/ai-integrated-20270101' || (github.run_attempt == 1 && !inputs.store_full_only && ((inputs.campaign == 'ai-integrated-once' && inputs.release_max_usd == '1.50') || (inputs.campaign == 'ai-integrated-focus' && inputs.release_max_usd == '0.10')))) && github.repository == 'rock7652-beep/steamfoot-booking'
     uses: ./.github/workflows/ai-release-eval.yml
     with:
       review_public_key: ${{ inputs.review_public_key }}

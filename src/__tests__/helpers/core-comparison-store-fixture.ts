@@ -21,7 +21,7 @@ export function registerComparisonStore(
   const real = enabled && realModelRequested && process.env.STORE_AI_CORE_COMPARISON === "1";
   const dry = enabled && !realModelRequested && process.env.STORE_AI_CORE_COMPARISON_DRY === "1";
   if (!real && !dry) return;
-  // The fixed 20 stay the release set; the extra wording runs in the focused recheck and as a free seed check.
+  // The fixed 20 stay the release set; the extra wording runs as a free seed check, and in a focused recheck that names it.
   const focus = real && process.env.INTEGRATED_FOCUS === "true";
   const rows = focus ? [...comparisonStoreRows, naturalSlotFollowUp()].filter(x => FOCUS_STORE_IDS.includes(x.id))
     : dry ? [...comparisonStoreRows, naturalSlotFollowUp()] : comparisonStoreRows;

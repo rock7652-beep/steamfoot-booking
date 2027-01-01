@@ -233,7 +233,7 @@ jobs:
           test "$GITHUB_REF" = refs/heads/fix/ai-integrated-20270101
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           test "$GITHUB_RUN_ATTEMPT" = 1
-          test "$TOTAL_USD" = '0.20'
+          test "$TOTAL_USD" = '0.10'
           test "$MIXED" = false
           test "$DATABASE_URL" = 'postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model'
           test "$DIRECT_URL" = "$DATABASE_URL"
@@ -323,15 +323,15 @@ jobs:
             if (( brand_status != 0 )); then exit "$brand_status"; fi
             exit "$store_status"
           elif [[ "$INTEGRATED_FOCUS" == true ]]; then
-            # US$0.05 brand + US$0.15 store, never shared. Public search stays off. One ledger spans the three store rounds.
+            # US$0.03 brand + US$0.07 store, never shared. Public search stays off. One ledger spans the six store rounds.
             export STORE_AI_PUBLIC_SEARCH_ENABLED=0
-            export AI_QUALITY_BRAND_COMPARISON=1 AI_QUALITY_RELEASE_MAX_CALLS=30 AI_QUALITY_RELEASE_MAX_USD=0.05
+            export AI_QUALITY_BRAND_COMPARISON=1 AI_QUALITY_RELEASE_MAX_CALLS=30 AI_QUALITY_RELEASE_MAX_USD=0.03
             export AI_QUALITY_RELEASE_OUTPUT="$RUNNER_TEMP/store-ai-real-model/brand.enc"
             brand_status=0
             store_status=0
             node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts || brand_status=$?
-            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_REALMODEL_MAX_USD=0.15 STORE_AI_REALMODEL_MAX_CALLS=80
-            for round in 1 2 3; do
+            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_REALMODEL_MAX_USD=0.07 STORE_AI_REALMODEL_MAX_CALLS=80
+            for round in 1 2 3 4 5 6; do
               npx vitest run --no-file-parallelism --retry=0 src/__tests__/store-ai-line.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts -t 'real model: core comparison S[0-9]+N?$' --reporter=json --outputFile="$RUNNER_TEMP/store-ai-real-model/results-$round.json" > "$RUNNER_TEMP/store-ai-real-model/test-$round.log" 2>&1 || store_status=$?
             done
             echo "Focused evaluation brand=$brand_status store=$store_status"
