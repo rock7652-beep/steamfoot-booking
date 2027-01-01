@@ -18,7 +18,8 @@ import { courseClassPresentation } from "@/lib/course-class-presentation";
 
 import React from "react";
 import {ScheduleSummaryButton} from "@/components/admin/schedule-summary-button";
-import {RightSheet} from "@/components/admin/right-sheet";
+import { RightSheet } from "@/components/admin/right-sheet";
+import { RightSheetLayer } from "@/components/admin/right-sheet-host";
 import {courseWeekOverlaps} from "@/lib/course-week-overlaps";
 import { scheduleLanes } from "@/lib/course-schedule-lanes";
 import { courseCardContentOffset } from "@/lib/course-card-content-offset";
@@ -1242,7 +1243,7 @@ export function CourseScheduleBoard({
         </div>
       )}
       {teacherChoice && moveClipboard && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label={personnelText("選擇可排老師與教室")} onClick={() => setTeacherChoice(null)}>
+        <RightSheetLayer><div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4" role="dialog" aria-modal="true" aria-label={personnelText("選擇可排老師與教室")} onClick={() => setTeacherChoice(null)}>
           <div className="w-full max-w-sm rounded-2xl bg-white p-4 shadow-xl" onClick={event => event.stopPropagation()}>
             <h3 className="font-semibold text-primary-900">{selectedDate} {teacherChoice.time} · 選擇貼上位置</h3>
             <p className="mt-1 text-xs text-earth-600">{personnelText("已核對授課資格、老師排班、教室與方案期限。")}</p>
@@ -1257,7 +1258,7 @@ export function CourseScheduleBoard({
             </div>
             <button type="button" className="mt-3 min-h-10 w-full rounded-lg border border-earth-200" onClick={() => setTeacherChoice(null)}>返回課表</button>
           </div>
-        </div>
+        </div></RightSheetLayer>
       )}
     </section>
   );

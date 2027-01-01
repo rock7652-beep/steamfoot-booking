@@ -26,7 +26,7 @@ export function SettingsPanel({
   const [states, setStates] = useState<Record<string, SettingsPanelState>>({});
   const [destination, setDestination] = useState<string | null>(null);
   const [navigating, startNavigation] = useTransition();
-  const root = useRef<HTMLDivElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
 
   const dirty = Object.values(states).some(state => state.dirty);
   const pending = Object.values(states).some(state => state.pending);
@@ -91,25 +91,19 @@ export function SettingsPanel({
         event.returnValue = "";
       }
     };
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (root.current?.querySelector('[data-right-sheet][aria-hidden="false"] [data-right-sheet][aria-hidden="false"], [role="alertdialog"]')) return;
-      event.preventDefault();
-      if (destination) setDestination(null);
-      else request(closeHref);
-    };
     window.addEventListener("beforeunload", unload);
-    document.addEventListener("keydown", escape);
-    return () => {
-      window.removeEventListener("beforeunload", unload);
-      document.removeEventListener("keydown", escape);
-    };
+    return () => window.removeEventListener("beforeunload", unload);
   }, [dirty, pending, request, closeHref, destination, dismissed]);
 
+  const escape = () => {
+    if (bodyRef.current?.querySelector('[data-right-sheet][aria-hidden="false"], [role="alertdialog"]')) return;
+    if (destination) setDestination(null);
+    else request(closeHref);
+  };
   const context = useMemo(() => ({ report, navigate, registerReader: sourceHref === "/dashboard/reminders" ? registerReader : undefined }), [report, navigate, registerReader, sourceHref]);
 
   return (
-    <div ref={root} data-settings-panel>
+    <>
       <RightSheet
         presentation="centered"
         open={!dismissed}
@@ -117,7 +111,7 @@ export function SettingsPanel({
         fixedHeight
         width={width}
         maxHeight={ADMIN_SETTINGS_PANEL.maxHeight}
-        closeOnEscape={false}
+        onEscape={escape}
         onClose={() => request(closeHref)}
         labelledById="settings-panel-title"
       >
@@ -148,6 +142,7 @@ export function SettingsPanel({
         ) : null}
 
         <div
+          ref={bodyRef} data-settings-panel
           className="relative min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&_[data-page-shell]]:px-4 [&_[data-page-shell]>[data-page-header]]:hidden"
           aria-busy={navigating}
           onClickCapture={event => {
@@ -175,6 +170,6 @@ export function SettingsPanel({
           <SettingsPanelContext.Provider value={context}>{dismissed ? null : children}</SettingsPanelContext.Provider>
         </div>
       </RightSheet>
-    </div>
+    </>
   );
 }

@@ -17,6 +17,7 @@ import { BookingActionFeedback } from "./booking-action-feedback";
 import { toast } from "sonner";
 import { CustomerPageLink as Link } from "@/components/customer-page-link";
 import { RightSheet } from "@/components/admin/right-sheet";
+import { RightSheetLayer } from "@/components/admin/right-sheet-host";
 import { StatusBadge, bookingStatusMeta } from "@/components/admin/status-badge";
 import { type BookingDrawerPayload } from "@/server/actions/booking-drawer";
 import type { BookingNotePatch } from "./booking-note-state";
@@ -786,7 +787,7 @@ export function BookingDetailDrawer({
         </div>
       </RightSheet>
       {!readOnly && cancelShortcutOpen && data?.booking.id === bookingId && (
-        <div className="fixed inset-0 z-[180] flex items-center justify-center bg-black/40 p-4" role="presentation">
+        <RightSheetLayer><div className="fixed inset-0 z-[180] flex items-center justify-center bg-black/40 p-4" role="presentation">
           <div role="alertdialog" aria-modal="true" aria-labelledby="cancel-booking-title" className="w-full max-w-sm rounded-xl bg-white p-5 shadow-xl">
             <h2 id="cancel-booking-title" className="text-lg font-semibold text-earth-900">取消預約</h2>
             <p className="mt-2 text-sm text-earth-600">確定取消 {data.booking.customer.name} 的預約嗎？</p>
@@ -795,7 +796,7 @@ export function BookingDetailDrawer({
               <button type="button" disabled={isActing} onClick={() => { setCancelShortcutOpen(false); wrapAction("已取消預約", () => cancelBooking(bookingId!), "CANCELLED"); }} className="min-h-11 rounded-lg bg-red-700 px-4 text-sm font-medium text-white disabled:opacity-50">確認取消</button>
             </div>
           </div>
-        </div>
+        </div></RightSheetLayer>
       )}
       {!readOnly && (
         <NoShowModal
