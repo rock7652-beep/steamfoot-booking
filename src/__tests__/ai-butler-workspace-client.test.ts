@@ -4,9 +4,9 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { defaultAiButlerSettings } from "@/lib/ai-butler-settings";
 
-const action = vi.hoisted(() => vi.fn());
+const { action, reviewSources } = vi.hoisted(() => ({ action: vi.fn(), reviewSources: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {} }), usePathname: () => "/s/store/admin/dashboard/settings/ai-butler" }));
-vi.mock("@/app/(dashboard)/dashboard/settings/ai-butler/actions", () => ({ saveAiButlerSection: action }));
+vi.mock("@/app/(dashboard)/dashboard/settings/ai-butler/actions", () => ({ saveAiButlerSection: action, readKnowledgeReviewSources: reviewSources }));
 vi.mock("@/app/(dashboard)/dashboard/settings/ai-butler/trial-actions", () => ({ sendAiButlerTrialMessage: vi.fn() }));
 import { AiButlerWorkspace } from "@/app/(dashboard)/dashboard/settings/ai-butler/ai-butler-workspace";
 
@@ -61,4 +61,32 @@ it("a course store sees and saves only the course capabilities; saved steamfoot 
   await act(async () => [...section.querySelectorAll("button")].find((b) => b.textContent === "儲存")!.click());
   expect(action.mock.lastCall![0].value.capabilities).toMatchObject({ no_show_makeup: true });
   await act(async () => root.unmount());
+});
+
+it("keeps review sources read-only and clears them when the store changes", async () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  const render = (storeId: string) => root.render(createElement(AiButlerWorkspace, {
+    messengerConnection: null, messengerReady: false, storeId,
+    initial: { settings: base, updatedAt: null }, dutyContext: duty, lineConnected: false,
+    trialToday: { turns: 0, limit: 50, estimatedMicros: 0 },
+  }));
+  await act(async () => render("review-a"));
+  const section = () => host.querySelector<HTMLDetailsElement>('details[aria-label="門市知識"]')!;
+  const read = () => Array.from(section().querySelectorAll("button")).find(button => button.textContent === "查看待查證公開來源")!;
+  const url = "https://public.example.com/source-a";
+  reviewSources.mockResolvedValueOnce({success: true, data: [url]});
+  const priorSaves = action.mock.calls.length;
+
+  await act(async () => read().click());
+  expect(reviewSources).toHaveBeenLastCalledWith("review-a");
+  expect(section().querySelector("a")?.href).toBe(url);
+  expect(Array.from(section().querySelectorAll("textarea")).every(field => field.value === "")).toBe(true);
+  expect(action.mock.calls).toHaveLength(priorSaves);
+
+  await act(async () => render("review-b"));
+  expect(section().querySelector("a")).toBeNull();
+  await act(async () => root.unmount());
+  host.remove();
 });

@@ -32,13 +32,15 @@ function writeBudget(budget: typeof emptyBudget) {
 }
 
 /** The workflow runs files sequentially. The ledger spans Vitest's isolated file workers. */
-export const realModelTransport: typeof fetch = async (input, init) => {
+export const realModelTransport: typeof fetch = (input, init) => meteredTransport(input,init,false);
+export const locationTransport: typeof fetch = (input, init) => meteredTransport(input,init,true);
+async function meteredTransport(input: Parameters<typeof fetch>[0], init: RequestInit | undefined, location: boolean) {
   const callCap = Number(env.STORE_AI_REALMODEL_MAX_CALLS ?? 80);
   const costCap = Math.floor(Number(env.STORE_AI_REALMODEL_MAX_USD ?? "0.15") * 1_000_000);
   if (!Number.isSafeInteger(callCap) || callCap < 1 || callCap > 80 || !Number.isSafeInteger(costCap) || costCap < 1)
     throw Error("REALMODEL_BUDGET_INVALID");
   init?.signal?.throwIfAborted();
-  const reserved = reserveRealModelRequest(init?.body, MODEL);
+  const reserved = reserveRealModelRequest(init?.body, MODEL, env.INTEGRATED_ONCE === "true" ? location : env.STORE_AI_CORE_EVAL === "1");
   const budget = readBudget();
   if (budget.calls >= callCap) {
     budget.callCapBlocks++;
@@ -60,7 +62,7 @@ export const realModelTransport: typeof fetch = async (input, init) => {
   try {
     response = await fetch(input, init);
     headersMs = Math.round(performance.now() - start);
-    unused = await unusedReservation(response, MODEL, reserved);
+    unused = await unusedReservation(response, MODEL, reserved, init?.body);
   } finally {
     console.info(JSON.stringify({ event: "evaluation_transport", call: budget.calls, headersMs,
       elapsedMs: Math.round(performance.now() - start), aborted: !!init?.signal?.aborted }));
@@ -102,8 +104,11 @@ export async function realConversation<R extends Record<string, unknown>>(input:
   if (before.costCapBlocks || before.callCapBlocks) throw Error("REALMODEL_NOT_EVALUATED_BUDGET");
   const recent: RealTurn[] = [];
   const outcomes: string[] = [];
+  const elapsedMs: number[] = [];
   for (const message of input.messages) {
+    const started = performance.now();
     const r = await input.say(message, [...recent]);
+    elapsedMs.push(Math.round(performance.now()-started));
     const ledger = readBudget();
     if (ledger.costCapBlocks || ledger.callCapBlocks) {
       outcomes.push("NOT_EVALUATED_BUDGET");
@@ -122,7 +127,7 @@ export async function realConversation<R extends Record<string, unknown>>(input:
     costCapBlocks: after.costCapBlocks - before.costCapBlocks,
   };
   if (env.STORE_AI_REALMODEL_REPORT)
-    appendFileSync(env.STORE_AI_REALMODEL_REPORT, `${JSON.stringify({ module: input.module, name: input.name, model: MODEL, outcomes, turns: recent, records, budget })}\n`, { mode: 0o600 });
+    appendFileSync(env.STORE_AI_REALMODEL_REPORT, `${JSON.stringify({ module: input.module, name: input.name, model: MODEL, outcomes, turns: recent, records, budget, elapsedMs })}\n`, { mode: 0o600 });
   if (budget.callCapBlocks || budget.costCapBlocks) throw Error("REALMODEL_NOT_EVALUATED_BUDGET");
   // Keep failures red while completing independent scenarios. Never continue past a budget stop.
   if (input.collectFailures) expect.soft(outcomes).not.toContain("ERROR");

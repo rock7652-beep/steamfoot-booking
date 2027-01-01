@@ -58,3 +58,29 @@ it("uses only this turn's scoped background when fixed replies reserve the resid
   expect(JSON.parse((await deferred.tools[0].run({ topics: [notice.id] })).text)).toEqual([{ id: notice.id, title: notice.title, text: notice.text }]);
   expect(JSON.parse((await deferred.tools[0].run({ topics: ["other-customer"] })).text)).toEqual({ error: "UNKNOWN_TOPIC" });
 });
+
+it("keeps approved correction notes resident ahead of background while preserving the existing byte budget", async () => {
+  const correction = { id: "note-transport", title: "交通與停車", url: "", text: "門市核准的停車說明".repeat(30) };
+  const background = src("store-intro", 800);
+  const out = splitStoreKnowledge([...core, correction, background], 1000);
+  expect(out.sources).toContain(correction);
+  expect(out.deferredIds).toContain("store-intro");
+  expect(out.sources.find(s => s.id === "note-transport")?.text).toBe(correction.text);
+  const changed = { ...correction, text: "已更正的交通資訊" };
+  expect(splitStoreKnowledge([...core, changed, background], 1000).sources).toContain(changed);
+  expect(splitStoreKnowledge([...core, correction], 0).deferredIds).toContain("note-transport");
+});
+
+it("isolates approved notes across stores, edits and deletion, including deferred reads", async () => {
+  const note = (text: string) => ({id:"note-transport", title:"交通", url:"", text});
+  const read = async (text: string) => {
+    const {tools} = splitStoreKnowledge([note(text)], 0);
+    return JSON.parse((await tools[0].run({topics:["note-transport"]})).text);
+  };
+  const [first, other] = await Promise.all([read("甲店舊版"), read("乙店說明")]);
+  expect(first).toEqual([{id:"note-transport",title:"交通",text:"甲店舊版"}]);
+  expect(other[0].text).toBe("乙店說明");
+  expect(await read("甲店新版")).toEqual([{id:"note-transport",title:"交通",text:"甲店新版"}]);
+  expect(splitStoreKnowledge([note("甲店新版")]).sources).toEqual([note("甲店新版")]);
+  expect(splitStoreKnowledge([],0)).toEqual({sources:[], tools:[], deferredIds:[]});
+});

@@ -12,9 +12,38 @@ export function isSteamfootCareTurn(text: string, previousReply: string): boolea
     || previousReply.includes(STEAMFOOT_CARE_HANDOFF_QUESTION);
 }
 
-export function steamfootCareCanShare(text: string, previousReply: string): boolean {
-  const offered = previousReply.includes(STEAMFOOT_CARE_HANDOFF_QUESTION);
-  if (!isSteamfootCareTurn(text, previousReply)) return true;
+function hasExplicitCareHandoffConsent(text: string, previousReply: string): boolean {
   if (DECLINES_HANDOFF.test(text)) return false;
-  return REQUESTS_HANDOFF.test(text) || (offered && AGREES_TO_OFFER.test(text.trim()));
+  return REQUESTS_HANDOFF.test(text) ||
+    (previousReply.includes(STEAMFOOT_CARE_HANDOFF_QUESTION) && AGREES_TO_OFFER.test(text.trim()));
+}
+
+export function steamfootCareCanShare(text: string, previousReply: string): boolean {
+  return !isSteamfootCareTurn(text, previousReply) || hasExplicitCareHandoffConsent(text, previousReply);
+}
+
+/** The model interprets intent; the tool owns the boundary between information and a durable staff task. */
+export const STORE_REQUEST_AUTHORIZATION_PARAMETER = {
+  type: "object",
+  additionalProperties: false,
+  properties: {
+    basis: { type: "string", enum: ["delegated", "staff_followup", "health_consent", "not_authorized"],
+      description: "delegated：顧客已委託此具體店務（含依前文已確認的委託、報名意願、付款憑證）；staff_followup：確有未完成的店務或客訴需門市處理。若轉傳私人身體資訊，僅限 health_consent：顧客已明確同意轉傳此資訊。純詢問（含查無資料）、未委託的意向或私密健康資訊未經同意均為 not_authorized，不呼叫此工具。" },
+    consentQuote: { type: ["string", "null"], description: "health_consent 時逐字引用本輪顧客同意轉傳的原文；其他情形為 null。" },
+  },
+  required: ["basis", "consentQuote"],
+};
+
+/** Require an authorized operation and, for sensitive health sharing, evidence from the customer's own message.
+ * The existing handoff-consent policy checks the quote and current turn, including refusals.
+ * The model still interprets which information is private and whether there is actual delegated store work.
+ */
+export function canRelayStoreRequest(authorization: unknown, customerText: string, previousReply: string): boolean {
+  if (!authorization || typeof authorization !== "object" || Array.isArray(authorization)) return false;
+  const { basis, consentQuote } = authorization as { basis?: unknown; consentQuote?: unknown };
+  if (basis === "delegated" || basis === "staff_followup") return consentQuote === null;
+  return basis === "health_consent" && typeof consentQuote === "string"
+    && consentQuote.trim().length > 0 && customerText.includes(consentQuote)
+    && hasExplicitCareHandoffConsent(customerText, previousReply)
+    && hasExplicitCareHandoffConsent(consentQuote, previousReply);
 }

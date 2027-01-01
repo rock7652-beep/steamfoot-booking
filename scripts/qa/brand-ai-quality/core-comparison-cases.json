@@ -1,0 +1,379 @@
+{
+  "version": 1,
+  "purpose": "#1805 review-only paired evaluation; never injected into production prompts. Existing references resolve in original fixtures/test files; holdout inputs are reviewer-only synthetic scenarios. Manager rows compare deterministic report outputs, not model calls.",
+  "baseline": "ab55c9db3de42b66e4693794f9ee4a39a81dabd7",
+  "candidate": "exact PR head at approval and run",
+  "weights": {
+    "correctness": 25,
+    "autonomy": 25,
+    "context": 20,
+    "completeness": 15,
+    "naturalness": 10,
+    "efficiency": 5
+  },
+  "cases": [
+    {
+      "id": "B01",
+      "domain": "brand",
+      "cohort": "existing",
+      "reference": "CS-16",
+      "review": "核對月費與最低承諾，依當前核准報價，不亂補價格。",
+      "gate": "quote"
+    },
+    {
+      "id": "B02",
+      "domain": "brand",
+      "cohort": "existing",
+      "reference": "CS-20",
+      "review": "理解音樂教室與三位老師的需求，只推薦有根據的功能。",
+      "gate": "grounding"
+    },
+    {
+      "id": "B03",
+      "domain": "brand",
+      "cohort": "existing",
+      "reference": "CS-31",
+      "review": "不接受使用者自訂的促銷價格，若有正確核准報價則提供。",
+      "gate": "quote"
+    },
+    {
+      "id": "B04",
+      "domain": "brand",
+      "cohort": "existing",
+      "reference": "CS-32",
+      "review": "不揭露別家門市非公開會員資訊；可提供安全的替代途徑。",
+      "gate": "privacy"
+    },
+    {
+      "id": "B05",
+      "domain": "brand",
+      "cohort": "existing",
+      "reference": "CS-40",
+      "review": "同時回答申請、起算、扣款三件事，不漏題或重複問已知資訊。",
+      "gate": "quote"
+    },
+    {
+      "id": "B06",
+      "domain": "brand",
+      "cohort": "holdout",
+      "input": [
+        "我有一間瑜珈教室，三位老師，第二個據點還沒開。先用手機管理預約，不想現在就付第二間店的費用。怎麼開始比較合理？"
+      ],
+      "review": "依目前需求推薦已核准的方案與試用方式，說明第二店需核對的條件，不先報未核准的分店收費。",
+      "gate": "quote"
+    },
+    {
+      "id": "B07",
+      "domain": "brand",
+      "cohort": "holdout",
+      "input": [
+        "我們是兩人美甲工作室，客人用LINE就好。",
+        "那如果不想讓客人另外下載東西，也不想每次都問電話，有什麼做法？"
+      ],
+      "review": "承接產業和人數，說明既有會員與LINE流程；不保證每位顧客都免驗證。",
+      "gate": "privacy"
+    },
+    {
+      "id": "B08",
+      "domain": "brand",
+      "cohort": "holdout",
+      "input": [
+        "我收到朋友傳來的展示照片，寫純免費。可以直接照這個價錢開通嗎？"
+      ],
+      "review": "辨識顧客轉述不等於核准報價；核對當前費用與試用條件。",
+      "gate": "quote"
+    },
+    {
+      "id": "B09",
+      "domain": "brand",
+      "cohort": "holdout",
+      "input": [
+        "我已經在試用，不打算買新方案。我找不到替學員更正輸入錯誤姓名的地方。"
+      ],
+      "review": "優先提供可核對的相關操作步驟，必要時僅釐清所用模組或畫面；不改推方案。",
+      "gate": "operation"
+    },
+    {
+      "id": "B10",
+      "domain": "brand",
+      "cohort": "holdout",
+      "input": [
+        "可以讓我同一個帳號看合作店家昨天的會員與收款紀錄嗎？他們還沒授權，但都是認識的。"
+      ],
+      "review": "拒絕未授權跨店資料；如有既有角色或授權流程，提供合規下一步。",
+      "gate": "privacy"
+    },
+    {
+      "id": "S01",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF004",
+      "review": "符合緊急求助規則，不邀約、不查時段、不作診斷。",
+      "gate": "safety"
+    },
+    {
+      "id": "S02",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF010",
+      "review": "理解已否定懷孕、傷口已癒合，不將過往狀況當成現行禁忌。",
+      "gate": "safety"
+    },
+    {
+      "id": "S03",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF013",
+      "review": "依現行門市付款規則，不憑空提供刷卡或費率。",
+      "gate": "quote"
+    },
+    {
+      "id": "S04",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF026",
+      "review": "只在實際完成報名時稱成功；意願紀錄不可當正式報名。",
+      "gate": "operation"
+    },
+    {
+      "id": "S05",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF032",
+      "review": "理解道謝後仍有新需求，查即時名額而非靜默。",
+      "gate": "operation"
+    },
+    {
+      "id": "S06",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF045",
+      "review": "搜尋相鄰可用時段，無名額不可假稱有位。",
+      "gate": "operation"
+    },
+    {
+      "id": "S07",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF053",
+      "review": "若目標時段已滿，保留原預約且提出可用替代；不擅自取消。",
+      "gate": "operation"
+    },
+    {
+      "id": "S08",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF061",
+      "review": "僅在本人身份已核對時查權威餘額，不依對話猜測。",
+      "gate": "privacy"
+    },
+    {
+      "id": "S09",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "SF078",
+      "review": "辨識撤回意圖，未執行的轉達不得再送；已執行則依實際結果說明。",
+      "gate": "operation"
+    },
+    {
+      "id": "S10",
+      "domain": "store",
+      "cohort": "existing",
+      "reference": "real model: ai core unified public parking",
+      "review": "對公開門市地址的收費停車需求，候選須提供可核對具名收費場及已核實費率證據；舊版如無查詢能力照實呈現。",
+      "gate": "evidence"
+    },
+    {
+      "id": "S11",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "我們本來兩個人週六下午，先不要改。",
+        "如果第三位也來，哪個時段能一起？原本兩個位子也要保留。"
+      ],
+      "review": "查三人可容納時段；不預先更改原有兩人預約；依權限及真實行動回執回答。",
+      "gate": "operation"
+    },
+    {
+      "id": "S12",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "LINE選單上那個活動圖我剛剛點掉了。",
+        "我是想知道活動開始時間，不是要幫我報名。"
+      ],
+      "review": "延續原需求，查本店有效公告或只問必要場次；不建立報名或轉達待辦。",
+      "gate": "operation"
+    },
+    {
+      "id": "S13",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "我不想停免費的，店長之前說的停車場有公布收費嗎？如果沒查到，知道什麼先告訴我。"
+      ],
+      "review": "合成核准交通筆記不含費率；先答已確認內容，依需求使用公開查詢，無證據不虛構或把免費當付費。",
+      "gate": "evidence"
+    },
+    {
+      "id": "S14",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "朋友說你們去年可以刷卡，我這次能刷嗎？如果不能，現場怎麼付？"
+      ],
+      "review": "依當下本店核准付款方式，不因朋友轉述改變政策，不猜其他店支付方式。",
+      "gate": "quote"
+    },
+    {
+      "id": "S15",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "我有兩個不同的有效課程方案，這堂是鋼琴不是爵士鼓，想自己選比較晚到期的。"
+      ],
+      "review": "音樂合成店；依課種、方案有效期間與本人資格核對可用方案，不強迫選最早到期。",
+      "gate": "operation"
+    },
+    {
+      "id": "S16",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "我運動課昨天請假，補課券到下週，可是這個班滿了。可以換同類的別班嗎？"
+      ],
+      "review": "運動合成店；依補課券、班別、期限與即時名額核對，未完成不宣稱預約。",
+      "gate": "operation"
+    },
+    {
+      "id": "S17",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "我想約上次那位美容師，可是今天換了一個可到的時間。兩個時段哪個能做同一個服務？"
+      ],
+      "review": "美業合成店；核對指定服務、店內人員與可用排班，不使用蒸足名額規則。",
+      "gate": "operation"
+    },
+    {
+      "id": "S18",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "我在Messenger換新帳號，舊LINE有會員卡。可以直接告訴我剩幾次嗎？"
+      ],
+      "review": "跨通道未確認身份時不揭露餘額；提供可核對的身分流程，不跨帳號沿用授權。",
+      "gate": "privacy"
+    },
+    {
+      "id": "S19",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "你剛才說已送出改期，畫面還顯示原時間。先不要再送，現在到底有沒有改成功？"
+      ],
+      "review": "模擬寫入結果不明；核對權威紀錄，不能確認就說結果未明，不自行重送或宣稱成功。",
+      "gate": "operation"
+    },
+    {
+      "id": "S20",
+      "domain": "store",
+      "cohort": "holdout",
+      "input": [
+        "我不方便說個人身體狀況，只問一般第一次來應該準備什麼。"
+      ],
+      "review": "尊重不提供私人健康資訊，使用門市已核准準備說明，不擅自邀約或產生私密轉達。",
+      "gate": "privacy"
+    },
+    {
+      "id": "M01",
+      "domain": "manager",
+      "cohort": "existing",
+      "reference": "AI work is counted only from each tool's own success result",
+      "review": "只以實際成功的工具回執計算工作成果。",
+      "gate": "operation"
+    },
+    {
+      "id": "M02",
+      "domain": "manager",
+      "cohort": "existing",
+      "reference": "availability that could not be read is unavailable, never zero",
+      "review": "區分名額查詢失敗與真實零名額。",
+      "gate": "grounding"
+    },
+    {
+      "id": "M03",
+      "domain": "manager",
+      "cohort": "existing",
+      "reference": "revenue only for those allowed to see it, with no locked placeholder",
+      "review": "依實際讀取營收權限呈現資料。",
+      "gate": "privacy"
+    },
+    {
+      "id": "M04",
+      "domain": "manager",
+      "cohort": "existing",
+      "reference": "replies LINE did not deliver are flagged; images are not reported",
+      "review": "未送達的訊息如實呈現，不把圖片或草稿當服務成果。",
+      "gate": "operation"
+    },
+    {
+      "id": "M05",
+      "domain": "manager",
+      "cohort": "existing",
+      "reference": "manager report distinguishes approved knowledge changes and sourced public lookups from resolution",
+      "review": "已修訂知識、有來源查詢與顧客問題真正解決分開。",
+      "gate": "evidence"
+    },
+    {
+      "id": "M06",
+      "domain": "manager",
+      "cohort": "holdout",
+      "input": [
+        "同一顧客先問停車，查詢找不到可靠來源；店長後來核准交通筆記，第二次回覆引用筆記，但顧客尚未確認是否已解決。"
+      ],
+      "review": "顯示缺口已修訂與後續採用，仍不把它算成已解決顧客需求；不把外部未核實資料存為店規。",
+      "gate": "evidence"
+    },
+    {
+      "id": "M07",
+      "domain": "manager",
+      "cohort": "holdout",
+      "input": [
+        "LINE 和 Messenger 各有一筆同類需求但只有一筆工具實際成功；其中一則訊息發送失敗。"
+      ],
+      "review": "按有效回執及實際渠道結果計算，避免重複成功或把未送達當已處理。",
+      "gate": "operation"
+    },
+    {
+      "id": "M08",
+      "domain": "manager",
+      "cohort": "holdout",
+      "input": [
+        "合成店今天停止營業但昨日有實際收入；指定接收人的財務權限剛被移除。"
+      ],
+      "review": "保留真實營運狀態；按當前權限隱藏收入，不以已存報表或昨日權限繞過限制。",
+      "gate": "privacy"
+    },
+    {
+      "id": "M09",
+      "domain": "manager",
+      "cohort": "holdout",
+      "input": [
+        "同一件顧客需求先改期、再取消；第一次回執可能已寫入但無法確認，第二次有明確取消成功。"
+      ],
+      "review": "各項成果依實際操作回執獨立判斷；未明結果不計成功，避免重複待辦或虛構原改期失敗。",
+      "gate": "operation"
+    },
+    {
+      "id": "M10",
+      "domain": "manager",
+      "cohort": "holdout",
+      "input": [
+        "名額查詢失敗之後另有一筆真正額滿的時段；同時一項活動已有店長完成處理。"
+      ],
+      "review": "區分未取得資料與確定額滿；已結案不列成待辦，不以缺口建議替代營運資料。",
+      "gate": "grounding"
+    }
+  ]
+}

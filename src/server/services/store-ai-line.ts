@@ -23,10 +23,10 @@ import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import { latestStoreAiTakeover } from "./ai-conversation-ownership";
-import { collectStoreAiLineText } from "./store-ai-line-text-batch";
+import { claimLineText, collectStoreAiLineText, currentLineText } from "./store-ai-line-text-batch";
 import { readManualReplies } from "./store-ai-manual-reply-state";
 import { readStoreAiLineQuote, rememberStoreAiLineQuote } from "./store-ai-line-quotes";
-import { isSteamfootCareTurn, STEAMFOOT_CARE_HANDOFF_QUESTION, steamfootCareCanShare } from "./store-ai-care-consent";
+import { canRelayStoreRequest, isSteamfootCareTurn, STEAMFOOT_CARE_HANDOFF_QUESTION, STORE_REQUEST_AUTHORIZATION_PARAMETER, steamfootCareCanShare } from "./store-ai-care-consent";
 import { careNoticeContext } from "./store-ai-care-context";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { hashDigitalButlerSensitiveValue } from "@/lib/digital-butler-crypto";
@@ -167,7 +167,7 @@ export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" |
   | "FAILED_BEFORE_ANSWER" | "ERROR";
 
 /** How far this turn got: whether the model was asked (a tool may have run) and whether a reply was attempted. */
-type StoreAiLineProgress = { answering: boolean; replying: boolean };
+type StoreAiLineProgress = { answering: boolean; replying: boolean; release?: () => Promise<unknown> };
 
 /**
  * Store official LINE text that no existing feature handled. Returns NOT_SERVING
@@ -210,6 +210,8 @@ export async function handleStoreAiLineText(input: StoreAiLineTextInput): Promis
   } catch {
     console.error(JSON.stringify({ event: "store_ai_line_failed", storeId: input.storeId, answering: progress.answering, replying: progress.replying }));
     return progress.replying ? "REPLY_FAILED" : progress.answering ? "ERROR" : "FAILED_BEFORE_ANSWER";
+  } finally {
+    await progress.release?.().catch(() => undefined);
   }
 }
 
@@ -304,8 +306,27 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     if (ownHandoff) return ownHandoffCases !== null && ownHandoffCases === await openSupportCaseState(storeId, lineUserId, db);
     return !(await isHeld(db));
   };
-  const sendIfOwned = async (answer: string) => {
+  let pendingKey: string | undefined;
+  let superseded = false;
+  // A write claims the turn permanently. Even an uncertain write must not be replayed.
+  const claim = async (tx: Prisma.TransactionClient) => {
+    if (superseded) return false;
+    if (!pendingKey) return true;
+    const won = await claimLineText(tx, pendingKey, webhookEventId);
+    superseded = !won;
+    return won;
+  };
+  const detach = () => { pendingKey = undefined; progress.release = undefined; };
+  const beforeOperation = async () => {
+    if (superseded || !await canContinue(database)) return false;
+    if (!pendingKey) return true;
+    if (!await database.$transaction(tx => claim(tx))) return false;
+    detach();
+    return true;
+  };
+  const sendIfOwned = async (answer: string | null) => {
     const send = async () => {
+      if (answer === null) return { success: true, sentMessageIds: [] as string[] };
       progress.replying = true;
       const result = await reply(storeId, replyToken, [{ type: "text", text: answer }], { format: "native-text" });
       if (result.success) for (const messageId of result.sentMessageIds ?? []) {
@@ -314,10 +335,10 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       }
       return result;
     };
-    if (!senderIdHash) return send();
+    if (!senderIdHash && !pendingKey) return send();
     const dispatch = await database.$transaction(async (tx) => {
-      await lockStoreAiConversation(tx, storeId, senderIdHash);
-      if (!(await canContinue(tx))) return null;
+      if (senderIdHash) await lockStoreAiConversation(tx, storeId, senderIdHash);
+      if (!(await claim(tx)) || !(await canContinue(tx))) return null;
       // Start the LINE request under the same lock as the takeover. Release the database connection
       // before waiting for LINE's response. Once dispatched, LINE does not offer a retraction here.
       return { pending: send() };
@@ -325,6 +346,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       if (progress.replying) throw error;
       return null;
     });
+    if (dispatch || superseded) detach();
     return dispatch ? dispatch.pending : null;
   };
   if (input.collectText && channel && !input.image && !menuTap && !channel.quotedMessageId && !input.pendingQuestion) {
@@ -333,7 +355,11 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       eventId: webhookEventId, text, occurredAt: channel.occurredAt.getTime(),
     });
     if (combined === null) return "COALESCED";
-    text = combined;
+    pendingKey = batchKey;
+    progress.release = () => database.$transaction(tx => claimLineText(tx,batchKey,webhookEventId));
+    text = combined.pop()!;
+    for (const prior of combined) state.recent.push({speaker:"user", text:prior});
+    state.recent = state.recent.slice(-MAX_TURNS);
     if (!(await canContinue(database))) {
       await keepWithHuman();
       return "HUMAN_HANDOFF";
@@ -433,12 +459,13 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   const categories = Object.keys(CUSTOMER_REQUEST_CATEGORIES) as CustomerRequestCategory[];
   if (!menuTap) channelTools.push({
     name: "relay_customer_request",
-    description: "記錄需要門市人員決定、超出你權限或無法確認的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他要門市確認的事。顧客沒有明確要求真人時用此工具而不是真人客服。只記錄，不承諾結果。不要用於寒暄、感謝、看不出具體需求（先詢問）、可依資料回答的資訊（含公開方案與公告優惠；已回答的不為「還有其他嗎」「是否仍有效」或資料沒有的部分另外記錄，除非顧客要門市回覆）。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
+    description: "記錄確實需要門市人員處理的顧客需求：活動報名或參加意願、個人或例外優惠、特殊需求、退費或客訴（含表達不滿）、加盟或合作（摘要冠「商機洽談：」）、其他顧客要求門市確認的事。這些具體事項若未要求真人接手對話，使用此工具。只記錄，不承諾結果；純詢問即使查無資料也不建立待辦，除非顧客委託門市回覆。不得自行轉傳私密身體資訊。同一件尚未結案需求（見「顧客的需求與處理狀態」）的補充或變更帶 updatesRequestId；新需求或已結案的不要帶。",
     parameters: { type: "object", additionalProperties: false,
       properties: {
         // The categories are named in the tool description; the codes say which is which.
         category: { type: "string", enum: categories },
-        summary: { type: "string", maxLength: 200, description: "給門市的一句話摘要，含顧客說的關鍵細節（活動名稱、日期、時間），不加入顧客沒說的內容" },
+        summary: { type: "string", maxLength: 200, description: "只記錄門市辦理所需且獲授權的細節，不加未必要或未同意分享的私密資訊，不加入顧客沒說的內容" },
+        authorization: STORE_REQUEST_AUTHORIZATION_PARAMETER,
         updatesRequestId: { type: ["string", "null"] },
         // AI Native M3: the model states what was asked (the request's date and head count come from it); the system
         // checks it against records, never the summary.
@@ -446,14 +473,17 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
         ...requestTotalParameter(),
         ...(checkActivity ? { activityEvidence: activityEvidenceSchema } : {}),
       },
-      required: ["category", "summary", "updatesRequestId", "operations", "totalCount", ...(checkActivity ? ["activityEvidence"] : [])] },
+      required: ["category", "summary", "authorization", "updatesRequestId", "operations", "totalCount", ...(checkActivity ? ["activityEvidence"] : [])] },
     sourceId: "tool-customer-request",
     run: async (args) => {
       if (!careCanShare) return { text: JSON.stringify({ requestRecorded: false, note: STEAMFOOT_CARE_HANDOFF_QUESTION }) };
       // An unreadable or unrelated image is not a need for the store: nothing is recorded (C, deterministic).
       if (input.image && (imageKind === "OTHER" || imageKind === "UNREADABLE"))
         return { text: JSON.stringify({ requestRecorded: false, error: "IMAGE_NOT_A_REQUEST", note: "這張圖片不需要轉給門市；請先詢問顧客需要什麼協助" }) };
-      const a = (args ?? {}) as { category?: string; summary?: string; updatesRequestId?: string | null; operations?: unknown } & RequestTotal;
+      const a = (args ?? {}) as { category?: string; summary?: string; authorization?: unknown; updatesRequestId?: string | null; operations?: unknown } & RequestTotal;
+      if (!canRelayStoreRequest(a.authorization, input.image ? "" : text, previousReply)) return { text: JSON.stringify({
+        requestRecorded: false, error: "RELAY_NOT_AUTHORIZED", note: "尚未取得具體委託或私密資料轉傳同意，未建立待辦；請回答已知資訊，不更換類別重試。",
+      }) };
       // Operations that do not add up to the stated count are not stored: the need stays for the store to check.
       const listed = parseOperations(a.operations) ?? [];
       const ops = operationsAccountForTotal(listed, a) ? listed : [];
@@ -474,7 +504,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   });
   contextSources.push(...[
     ...(openRequests.length || doneRequests.length ? [{ id: "customer-requests", title: "顧客的需求與處理狀態",
-      text: (checkActivity ? "歷史活動不能補足本輪指涉。孤立參加意願或姓名疑似回門市時 wait，不猜活動、不轉達。日期提問勿改單。明確活動填 specific，非活動填 other。單一活動只改人數時原摘要後加「，改為 N 位」。\n" : "") + describeCustomerRequestsWithActions(openRequests, doneRequests,
+      text: (checkActivity ? "歷史活動不能補足本輪指涉。日期提問勿改單。明確活動填 specific，非活動填 other。單一活動只改人數時原摘要後加「，改為 N 位」。\n" : "") + describeCustomerRequestsWithActions(openRequests, doneRequests,
         (createdAt) => actionsAfter(storeActions, createdAt).map((f) => f.text), requestProgress) }] : []),
     ...storeActionSources(storeActions, progressActionLines(requestProgress.values())),
     ...lineGuidanceSources(guidance, text),
@@ -536,7 +566,8 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       // model was working stops it; on any error the write does not run (fail closed).
       // After this turn's own handover the case it opened does not stop it, but a person acting on the case since then
       // (我來回覆, a back-office change) still does (Codex P2).
-      beforeOperation: () => canContinue(database),
+      beforeOperation,
+      beforeModelRequest: async () => !superseded && (!pendingKey || currentLineText(database,pendingKey,webhookEventId)),
       storeId, module: aiModule, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
     activityStaffContext: checkActivity && (unanswered.length > 0 || !state.recent.length) && !channel?.quotedMessageId &&
       !managerReplies?.length && !deliveredReplies.length && !image,
@@ -560,6 +591,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       // Image limit (per customer or store, per Taiwan day): no read, but the customer is asked to write instead.
       console.info(JSON.stringify({ event: "store_ai_image_limited", storeId, scope: error.message.split(":")[1] }));
       if (!await sendIfOwned(STORE_AI_LIMIT_REPLIES.image)) {
+        if (superseded) return "COALESCED";
         await keepWithHuman();
         return "HUMAN_HANDOFF";
       }
@@ -572,6 +604,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
         ? { event: "store_ai_customer_limited", storeId, resumeInMinutes: customerMinutes }
         : { event: "store_ai_store_limited", storeId, reason: error.message }));
       if (!await sendIfOwned(customerMinutes !== null ? STORE_AI_LIMIT_REPLIES.customer(customerMinutes) : STORE_AI_LIMIT_REPLIES.store)) {
+        if (superseded) return "COALESCED";
         await keepWithHuman();
         return "HUMAN_HANDOFF";
       }
@@ -588,13 +621,14 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   // Needs this turn's work or the store's earlier work fulfilled close now (the store does not close them again).
   if (openRequests.length || result.workDone) await closeFulfilled();
   // Cancel even a report of completed work. The store record remains authoritative for the person taking over.
-  const sent = waited ? { success: true } : await sendIfOwned(lineText(result.text));
+  const sent = waited && !pendingKey ? { success: true } : await sendIfOwned(waited ? null : lineText(result.text));
   if (!sent) {
     await database.storeAiTrialLog.update({
       where: { id: result.logId },
       data: { outcome: "HELD", diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-        heldBeforeSend: true, ...(result.workDone ? { takenOverAfterWork: true } : {}), verifiedCustomer: Boolean(customer), ...careDiagnostics } },
+        ...(superseded ? { superseded: true, delivered: false } : { heldBeforeSend: true }), ...(result.workDone ? { takenOverAfterWork: true } : {}), verifiedCustomer: Boolean(customer), ...careDiagnostics } },
     }).catch(() => undefined);
+    if (superseded) return "COALESCED";
     await keepWithHuman();
     return "HUMAN_HANDOFF";
   }
@@ -628,16 +662,15 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
     // The reply is already sent: a failed save only drops this turn's context, never the outcome (no second reply).
     try {
-      if (!live) {
-        await database.storeAiConversation.upsert({
-          where: { scopeKey },
-          create: { scopeKey, storeId, state: next, expiresAt },
-          update: { state: next, expiresAt, revision: { increment: 1 } },
+      if (!row) {
+        // A late operation receipt must not replace history already created by the next turn.
+        await database.storeAiConversation.createMany({
+          data: [{ scopeKey, storeId, state: next, expiresAt }], skipDuplicates: true,
         });
       } else {
         // Lost update (two messages at once) only drops context, never store work.
         await database.storeAiConversation.updateMany({
-          where: { scopeKey, revision: live.revision },
+          where: { scopeKey, revision: row.revision },
           data: { state: next, expiresAt, revision: { increment: 1 } },
         });
       }

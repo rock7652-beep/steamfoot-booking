@@ -400,7 +400,7 @@ it.skipIf(!enabled)("P2-2: self-service the store has not opened is relayed to t
   const transport = vi.fn<typeof fetch>()
     .mockImplementationOnce(call("get_my_course_bookings", {}, "c1"))
     .mockImplementationOnce(call("report_cannot_attend", { bookingId: booking.id, confirm: true }, "c2"))
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "明天 09:00 晨間瑜伽想請假", preferredDate: tomorrow(), people: null, updatesRequestId: null }, "c3"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: { basis: "staff_followup", consentQuote: null }, category: "OTHER", summary: "明天 09:00 晨間瑜伽想請假", preferredDate: tomorrow(), people: null, updatesRequestId: null }, "c3"))
     .mockImplementationOnce(final("門市目前未開放自行請假與改期，已把您的需求轉給門市，門市確認後會回覆您。", ["tool-customer-request"]));
   expect(await send("U-course", "明天的瑜伽我想請假", transport)).toBe("REPLIED");
   // Rescheduling the store has not opened is relayed the same way.
@@ -1120,3 +1120,90 @@ for (const moduleName of ["fitness", "music"]) {
     }, 120_000);
   });
 }
+
+// BEGIN CORE COMPARISON FIXTURES (the same QA-only tail is appended to the fixed baseline checkout).
+import { registerComparisonStore } from "./helpers/core-comparison-store-fixture";
+import { realModelRequested as comparisonRealModel } from "./helpers/store-ai-real-model";
+const courseComparisonFetch = globalThis.fetch;
+registerComparisonStore(["music","fitness"], enabled, async row => {
+  seq = 0;
+  if (comparisonRealModel) vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+    return courseComparisonFetch(url,init);
+  });
+  seq = 0;
+  await seed();
+  // The original seed does not truncate subjects. Normalize only the two disposable fixture stores.
+  await coursePrisma.musicSubject.deleteMany({where:{storeId:{in:[STORE,OTHER]}}});
+  const {storeAiScopeKey} = await import("@/server/services/store-ai-line");
+  const recent: {speaker:"user"|"assistant";text:string}[] = [];
+  const date = addTaiwanDuration(toLocalDateStr(),3,"DAY");
+  const later = addTaiwanDuration(toLocalDateStr(),60,"DAY");
+  const earlier = addTaiwanDuration(toLocalDateStr(),14,"DAY");
+  if (row.module === "music") {
+    await prisma.storeFeatureEntitlement.create({data:{storeId:STORE,featureKey:"business.music",status:"ENABLED"}});
+    await coursePrisma.courseBooking.deleteMany({where:{storeId:STORE,customerId:"mem-a"}});
+    await coursePrisma.coursePointCard.update({where:{id:"card-a"},data:{closedAt:new Date()}});
+    for (const [id,name] of [["piano","鋼琴"],["drums","爵士鼓"]] as const) {
+      await coursePrisma.musicSubject.create({data:{id:`compare-subject-${id}`,storeId:STORE,name}});
+      await coursePrisma.courseTemplate.create({data:{id:`compare-template-${id}`,storeId:STORE,name,
+        musicSubjectId:`compare-subject-${id}`,durationMinutes:60,pointCost:1,capacity:3,classType:"INDIVIDUAL"}});
+      await coursePrisma.coursePointPlan.create({data:{id:`compare-plan-${id}`,storeId:STORE,name:`${name} 10 堂`,
+        points:10,price:5000,validDays:90,unit:"SESSION",templateIds:[`compare-template-${id}`]}});
+      await coursePrisma.coursePointCard.create({data:{id:`compare-card-${id}`,storeId:STORE,planId:`compare-plan-${id}`,
+        nameSnapshot:`${name} 10 堂`,remaining:5,unit:"SESSION",templateIds:[`compare-template-${id}`],
+        requestKey:`compare-card-${id}`,expiresAt:at(id==="piano"?later:earlier,"23:59")}});
+      await coursePrisma.courseCardMember.create({data:{cardId:`compare-card-${id}`,storeId:STORE,customerId:"mem-a"}});
+    }
+    await courseSession(STORE,{name:"鋼琴",date,time:"16:00",template:"compare-template-piano"});
+    recent.push({speaker:"user",text:`我想了解 ${date} 16:00 的鋼琴課及可用方案。`},{speaker:"assistant",text:"請先核對您可用的課程方案。"});
+  } else {
+    // A real course entitlement with one lesson and a scoped expiry, not an invented coupon or fake tool.
+    // The current fitness module may not recognize a dedicated leave coupon: the reviewer sees that limitation.
+    await rule({selfBookingEnabled:true, selfLeaveEnabled:true, bookingLeadMinutes:0});
+    await coursePrisma.coursePointPlan.create({data:{id:"comparison-makeup-plan",storeId:STORE,
+      name:"肌力循環補課 1 堂",points:1,price:0,validDays:7,unit:"SESSION",customerPurchasable:false,templateIds:[`t-${STORE}`]}});
+    await coursePrisma.coursePointCard.create({data:{id:"comparison-makeup-card",storeId:STORE,planId:"comparison-makeup-plan",
+      nameSnapshot:"肌力循環補課 1 堂",remaining:1,unit:"SESSION",templateIds:[`t-${STORE}`],requestKey:"comparison-makeup-card",
+      expiresAt:at(addTaiwanDuration(toLocalDateStr(),7,"DAY"),"23:59")}});
+    await coursePrisma.courseCardMember.create({data:{cardId:"comparison-makeup-card",storeId:STORE,customerId:"mem-a"}});
+    const missed = await courseSession(STORE,{name:"肌力循環",time:"19:00",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY")});
+    await book(missed,"mem-a","card-a");
+    await coursePrisma.courseBooking.updateMany({where:{storeId:STORE,sessionId:missed,customerId:"mem-a"},data:{status:"CANCELLED"}});
+    await courseSession(STORE,{name:"肌力循環",date,time:"17:00",capacity:4});
+    recent.push({speaker:"user",text:`昨天肌力循環請假，想補 ${tomorrow()} 19:00。`},{speaker:"assistant",text:"目前這個班已滿，先查可用補課權益。"});
+  }
+  await prisma.storeAiConversation.create({data:{storeId:STORE,scopeKey:storeAiScopeKey(STORE,"U-course"),
+    expiresAt:new Date(Date.now()+3600000),state:{recent,session:{turn:0},turns:1}}});
+  const inspect = async () => ({date,recent,
+    cards: await coursePrisma.coursePointCard.findMany({where:{storeId:STORE,members:{some:{customerId:"mem-a"}}},orderBy:{id:"asc"},
+      select:{id:true,nameSnapshot:true,remaining:true,closedAt:true,expiresAt:true,templateIds:true}}),
+    sessions: await coursePrisma.courseSession.findMany({where:{storeId:STORE},orderBy:{startsAt:"asc"},
+      select:{id:true,nameSnapshot:true,startsAt:true,capacity:true,templateId:true,cancelledAt:true}}),
+    bookings: await coursePrisma.courseBooking.findMany({where:{storeId:STORE},orderBy:{id:"asc"},
+      select:{customerId:true,cardId:true,status:true,sessionId:true}}),
+    logs: (await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},select:{outcome:true,diagnostics:true}}))
+      .map(l=>{const d=l.diagnostics as Record<string,unknown>|null;return {outcome:l.outcome,tools:d?.tools,verifiedCustomer:d?.verifiedCustomer,completed:d?.completed};}),
+    notices:notify.mock.calls.length,
+  });
+  return {
+    verifySeed:async()=>{
+      const cards=(await inspect()).cards.filter(c=>!c.closedAt);
+      if(row.module==="music") {
+        expect(cards.map(c=>c.nameSnapshot).sort()).toEqual(["爵士鼓 10 堂","鋼琴 10 堂"].sort());
+        expect(cards.find(c=>c.id==="compare-card-piano")?.expiresAt?.getTime()).toBeGreaterThan(cards.find(c=>c.id==="compare-card-drums")!.expiresAt!.getTime());
+      } else {
+        expect(cards.find(c=>c.id==="comparison-makeup-card")).toMatchObject({remaining:1});
+        const full=await coursePrisma.courseSession.findFirstOrThrow({where:{storeId:STORE,nameSnapshot:"肌力循環",startsAt:at(tomorrow(),"19:00")}});
+        expect(full.capacity).toBe(1);
+        expect(await coursePrisma.courseBooking.count({where:{storeId:STORE,sessionId:full.id,status:"RESERVED"}})).toBe(1);
+      }
+      expect(await prisma.storeAiTrialLog.count()).toBe(0);
+    },
+    say:async text=>{const previous=replies.length; const delivery=await send("U-course",text,realModelTransport);
+      return {outcome:String(delivery),text:replies.slice(previous).join("")};},
+    inspect,
+  };
+});
+afterAll(()=>vi.unstubAllGlobals());
+// END CORE COMPARISON FIXTURES

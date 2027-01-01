@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 
 /**
@@ -63,18 +64,45 @@ const NOT_STORE_INFO = new Set(["now", "capabilities"]);
 function coveredBy(topic: string, sources: BrandKnowledge[]) {
   const grams = bigrams(topic);
   if (!grams.size) return null;
-  let best: { title: string; score: number } | null = null;
+  let best: { id: string; title: string; score: number } | null = null;
   for (const s of sources) {
     if (NOT_STORE_INFO.has(s.id)) continue;
     const text = key(`${s.title}${s.text}`);
     const score = [...grams].filter((g) => text.includes(g)).length / grams.size;
-    if (score >= 0.66 && (!best || score > best.score)) best = { title: s.title, score };
+    if (score >= 0.66 && (!best || score > best.score)) best = { id: s.id, title: s.title, score };
   }
-  return best?.title ?? null;
+  return best;
 }
 
-export type GapRow = { requester: string | null; kind: string; topic: string; at: Date };
-export type KnowledgeGapItem = { kind: StoreAiGapKind | "found"; topic: string; customers: number; source?: string };
+/** Hash only the authoritative, store-approved notes used in this turn. No conversation, draft or source text is logged. */
+export function knowledgeNoteRevisions(sources: BrandKnowledge[]): Record<string, string> {
+  return Object.fromEntries(sources.filter(s => s.id.startsWith("note-")).map(s =>
+    [s.id, createHash("sha256").update(s.text).digest("hex")]));
+}
+/** Record only a validated citation of an exact approved note version, not all notes that were offered. */
+export function knowledgeNoteUse(sources: BrandKnowledge[], cited: string[], calls: {name: string; text: string}[]): Record<string, string> {
+  const ids = new Set(cited);
+  const revisions = knowledgeNoteRevisions(sources);
+  // A deferred batch may contain several topics. Only an unambiguous, exact note receipt proves which version was cited.
+  if (ids.has("tool-store-knowledge")) {
+    const loaded = new Set<string | null>();
+    for (const call of calls.filter(c => c.name === "get_store_knowledge")) {
+      try {
+        const entries = JSON.parse(call.text);
+        if (!Array.isArray(entries)) continue;
+        for (const entry of entries) {
+          const exact = sources.find(s => s.id === entry?.id && s.text === entry?.text);
+          loaded.add(exact?.id ?? null);
+        }
+      } catch { /* An unreadable receipt proves nothing. */ }
+    }
+    const [only] = loaded;
+    if (loaded.size === 1 && only) ids.add(only);
+  }
+  return Object.fromEntries(Object.entries(revisions).filter(([id]) => ids.has(id)));
+}
+export type GapRow = { requester: string | null; kind: string; topic: string; at: Date; noteRevisions?: unknown };
+export type KnowledgeGapItem = { kind: StoreAiGapKind | "found" | "updated"; topic: string; customers: number; source?: string; adopted?: number; includesMessenger?: true };
 /** A gap is shown once at least this many different customers met it within the window. */
 export const GAP_MIN_CUSTOMERS = 2;
 const GAP_SHOWN = 3;
@@ -86,26 +114,46 @@ const GAP_SHOWN = 3;
  * not use what is there: nothing to fill in), with that data's title. Most customers first.
  */
 export function knowledgeGapItems(rows: GapRow[], since: Date, sources: BrandKnowledge[]): KnowledgeGapItem[] {
-  type Group = { kind: StoreAiGapKind; labels: Map<string, number>; who: Set<string>; latest: number };
+  type Group = { kind: StoreAiGapKind; labels: Map<string, number>; who: Set<string>; latest: number; rows: GapRow[] };
   const groups: Group[] = [];
   for (const row of rows) {
-    if (row.kind !== "knowledge" && row.kind !== "permission") continue;
+    if ((row.kind !== "knowledge" && row.kind !== "permission") || !row.requester) continue;
     const kind = row.kind as StoreAiGapKind;
     let group = groups.find((g) => g.kind === kind && [...g.labels.keys()].some((label) => sameTopic(label, row.topic)));
-    if (!group) groups.push(group = { kind, labels: new Map(), who: new Set(), latest: 0 });
+    if (!group) groups.push(group = { kind, labels: new Map(), who: new Set(), latest: 0, rows: [] });
     group.labels.set(row.topic, (group.labels.get(row.topic) ?? 0) + 1);
-    // A turn without a requester (should not happen on LINE) counts as its own customer.
-    group.who.add(row.requester ?? `turn:${row.at.getTime()}:${row.topic}`);
+    // A missing requester cannot prove a different customer. No inferred identities.
+    group.who.add(row.requester);
+    group.rows.push(row);
     group.latest = Math.max(group.latest, row.at.getTime());
   }
+  const revisions = knowledgeNoteRevisions(sources);
+  const versionMap = (value: unknown): Record<string, unknown> | null =>
+    value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
   return groups
-    .filter((g) => g.who.size >= GAP_MIN_CUSTOMERS && g.latest >= since.getTime())
-    .sort((a, b) => b.who.size - a.who.size || b.latest - a.latest)
-    .slice(0, GAP_SHOWN)
     .map((g) => {
-      // The most used wording; on a tie the more specific (longer) one.
       const topic = [...g.labels].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
       const source = g.kind === "knowledge" ? coveredBy(topic, sources) : null;
-      return source ? { kind: "found" as const, topic, customers: g.who.size, source } : { kind: g.kind, topic, customers: g.who.size };
-    });
+      const revision = source && revisions[source.id];
+      const changed = (row: GapRow) => !!(source && revision && versionMap(row.noteRevisions) &&
+        versionMap(row.noteRevisions)![source.id] !== revision);
+      const updated = g.rows.every(changed);
+      // The same channel contact later received a reply citing the current, changed note.
+      // Never infer that a different person, a draft or mere tool access resolved the gap.
+      const adopted = new Set(rows.filter(use => use.kind === "adopted" && use.requester && source && revision &&
+        use.topic === source.id && use.at.getTime() >= since.getTime() &&
+        versionMap(use.noteRevisions)?.[source.id] === revision &&
+        g.rows.some(gap => gap.requester === use.requester && changed(gap) && gap.at.getTime() < use.at.getTime()))
+        .map(use => use.requester)).size;
+      const includesMessenger = g.rows.some(row => row.requester?.startsWith("MSGR:")) ? { includesMessenger: true as const } : {};
+      const item: KnowledgeGapItem = source ? {
+        ...includesMessenger, kind: updated ? "updated" : "found", topic, customers: g.who.size, source: source.title,
+        ...(adopted ? {adopted} : {}),
+      } : { ...includesMessenger, kind: g.kind, topic, customers: g.who.size };
+      return {g, item, adopted};
+    })
+    .filter(({g, adopted}) => adopted > 0 || (g.who.size >= GAP_MIN_CUSTOMERS && g.latest >= since.getTime()))
+    .sort((a, b) => Number(b.adopted > 0) - Number(a.adopted > 0) || b.g.who.size - a.g.who.size || b.g.latest - a.g.latest)
+    .slice(0, GAP_SHOWN)
+    .map(({item}) => item);
 }

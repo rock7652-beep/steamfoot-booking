@@ -46,6 +46,21 @@ on:
         description: Run only the brand operation guide sample and skip store evaluation
         type: boolean
         default: false
+      core_only:
+        description: Unified AI core (brand and store) acceptance; each job costs at most US$0.75
+        type: boolean
+        default: false
+      core_comparison:
+        description: Fixed #1805 paired comparison; max_usd is the TOTAL across both jobs and arms
+        type: boolean
+        default: false
+      integrated_once:
+        type: boolean
+        default: false
+      core_focus:
+        description: Candidate-only #1805 S10 and S13 parking evidence recheck (not release acceptance)
+        type: boolean
+        default: false
       store_full_only:
         description: Run only the full-slot reschedule case and skip brand evaluation
         type: boolean
@@ -60,9 +75,9 @@ concurrency:
 
 jobs:
   release-eval:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only && !inputs.core_focus && !inputs.integrated_once
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.core_comparison && 55 || 30 }}
     environment: steamfoot-ai-quality
     env:
       BRAND_AI_ENABLED: '0'
@@ -74,6 +89,10 @@ jobs:
           # the temporary read token immediately instead (same as ai-quality.yml).
           persist-credentials: true
 
+      - name: Fetch fixed comparison baseline (no model key)
+        if: inputs.core_comparison
+        run: git fetch --no-tags --depth=1 origin ab55c9db3de42b66e4693794f9ee4a39a81dabd7
+
       - name: Remove temporary checkout authentication
         run: node scripts/qa/brand-ai-quality/checkout-auth.mjs
 
@@ -82,8 +101,27 @@ jobs:
         with:
           node-version: 24
 
+      - name: Enforce unified campaign's per-job limit
+        if: inputs.core_only
+        env:
+          CORE_JOB_CAP: ${{ inputs.max_usd }}
+          CORE_STORE_ONLY: ${{ inputs.store_full_only }}
+        run: node -e 'const n=Number(process.env.CORE_JOB_CAP); if(!Number.isFinite(n)||n<=0||n>0.75||process.env.CORE_STORE_ONLY==="true")process.exit(1)'
+
       - name: Install without lifecycle scripts or secrets
         run: npm ci --ignore-scripts --no-audit
+
+      - name: Prepare fixed comparison checkout (no model key)
+        if: inputs.core_comparison
+        env:
+          CORE_COMPARISON_BASELINE_DIR: ${{ runner.temp }}/core-comparison-baseline
+          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
+          PAIR_TOTAL_CAP: ${{ inputs.max_usd }}
+          PAIR_OTHER_MODES: ${{ inputs.core_only || inputs.guides_only || inputs.admission_only || inputs.store_full_only }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/fix/ai-core-subtraction-20261230
+          node -e 'const n=Number(process.env.PAIR_TOTAL_CAP);if(!Number.isFinite(n)||n<=0||n>3||process.env.PAIR_OTHER_MODES==="true")process.exit(1)'
+          node scripts/qa/brand-ai-quality/prepare-core-comparison.mjs
 
       - name: Offline retrieval check (no secrets)
         run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/evaluate.ts
@@ -99,14 +137,23 @@ jobs:
           AI_QUALITY_RELEASE_MAX_USD: ${{ inputs.max_usd }}
           AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
           AI_QUALITY_RELEASE_OUTPUT: ${{ runner.temp }}/brand-ai-release/review.enc
-        run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts
+          PAIR_COMPARISON: ${{ inputs.core_comparison }}
+          AI_QUALITY_CORE_PAIR_TOTAL_USD: ${{ inputs.max_usd }}
+          CORE_COMPARISON_BASELINE_DIR: ${{ runner.temp }}/core-comparison-baseline
+          CORE_COMPARISON_OUTPUT_DIR: ${{ runner.temp }}/brand-ai-release
+        run: |
+          if [[ "$PAIR_COMPARISON" == true ]]; then
+            node scripts/qa/brand-ai-quality/run-core-comparison.mjs brand
+          else
+            node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts
+          fi
 
       - name: Upload encrypted review
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: brand-ai-release-${{ github.run_id }}
-          path: ${{ runner.temp }}/brand-ai-release/review.enc
+          path: ${{ runner.temp }}/brand-ai-release/*.enc
           if-no-files-found: ignore
           retention-days: 30
 
@@ -120,9 +167,9 @@ jobs:
   # LINE or key. Call and cost caps are checked before every model request; conversations are sealed to the
   # reviewer key and the public log has counts only.
   store-ai-real-model:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.guides_only
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && (!inputs.guides_only || inputs.core_focus)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: ${{ inputs.core_comparison && 55 || 30 }}
     environment: steamfoot-ai-quality
     services:
       postgres:
@@ -147,6 +194,10 @@ jobs:
         with:
           persist-credentials: true
 
+      - name: Fetch fixed comparison baseline (no model key)
+        if: inputs.core_comparison
+        run: git fetch --no-tags --depth=1 origin ab55c9db3de42b66e4693794f9ee4a39a81dabd7
+
       - name: Remove temporary checkout authentication
         run: node scripts/qa/brand-ai-quality/checkout-auth.mjs
 
@@ -155,11 +206,63 @@ jobs:
         with:
           node-version: 24
 
+      - name: Validate single candidate, disposable database and combined ceiling
+        if: inputs.integrated_once
+        env:
+          TOTAL_USD: ${{ inputs.max_usd }}
+          MIXED: ${{ inputs.core_focus || inputs.core_comparison || inputs.core_only || inputs.store_full_only || inputs.guides_only || inputs.admission_only }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/fix/ai-integrated-20270101
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$TOTAL_USD" = '1.50'
+          test "$MIXED" = false
+          test "$DATABASE_URL" = 'postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model'
+          test "$DIRECT_URL" = "$DATABASE_URL"
+
+      - name: Validate focused parking admission (no model key)
+        if: inputs.core_focus
+        env:
+          FOCUS_OTHER_MODES: ${{ inputs.core_only || inputs.core_comparison || inputs.guides_only || inputs.admission_only || inputs.store_full_only }}
+          STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          node scripts/qa/brand-ai-quality/focused-parking.mjs preflight
+
+      - name: Enforce unified campaign's per-job limit
+        if: inputs.core_only
+        env:
+          CORE_JOB_CAP: ${{ inputs.max_usd }}
+          CORE_STORE_ONLY: ${{ inputs.store_full_only }}
+        run: node -e 'const n=Number(process.env.CORE_JOB_CAP); if(!Number.isFinite(n)||n<=0||n>0.75||process.env.CORE_STORE_ONLY==="true")process.exit(1)'
+
       - name: Install without lifecycle scripts or secrets
         run: npm ci --ignore-scripts --no-audit
 
+      - name: Prepare fixed comparison checkout (no model key)
+        if: inputs.core_comparison
+        env:
+          CORE_COMPARISON_BASELINE_DIR: ${{ runner.temp }}/core-comparison-baseline
+          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
+          PAIR_TOTAL_CAP: ${{ inputs.max_usd }}
+          PAIR_OTHER_MODES: ${{ inputs.core_only || inputs.guides_only || inputs.admission_only || inputs.store_full_only }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/fix/ai-core-subtraction-20261230
+          node -e 'const n=Number(process.env.PAIR_TOTAL_CAP);if(!Number.isFinite(n)||n<=0||n>3||process.env.PAIR_OTHER_MODES==="true")process.exit(1)'
+          node scripts/qa/brand-ai-quality/prepare-core-comparison.mjs
+
       - name: Disposable schema (no secrets)
         run: npm run generate:clients && npx prisma db push --skip-generate
+
+      - name: Separate baseline database (no model key)
+        if: inputs.core_comparison
+        env:
+          PGPASSWORD: disposable-test-only
+          DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model_baseline
+          DIRECT_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model_baseline
+        run: |
+          createdb -h 127.0.0.1 -U postgres store_ai_real_model_baseline
+          npx prisma db push --skip-generate
 
       - name: Store AI real-model multi-turn cases
         env:
@@ -170,12 +273,42 @@ jobs:
           STORE_AI_REALMODEL_MAX_USD: ${{ inputs.max_usd }}
           STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
           ADMISSION_ONLY: ${{ inputs.admission_only }}
+          STORE_AI_CORE_EVAL: ${{ inputs.core_only && '1' || '0' }}
           STORE_AI_FULL_ONLY: ${{ inputs.store_full_only }}
           BRAND_AI_MODEL: ${{ inputs.model }}
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
+          PAIR_COMPARISON: ${{ inputs.core_comparison }}
+          INTEGRATED_ONCE: ${{ inputs.integrated_once }}
+          FOCUS_PARKING: ${{ inputs.core_focus }}
+          AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
+          AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
+          AI_QUALITY_CORE_PAIR_TOTAL_USD: ${{ inputs.max_usd }}
+          CORE_COMPARISON_BASELINE_DIR: ${{ runner.temp }}/core-comparison-baseline
+          CORE_COMPARISON_BASELINE_DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model_baseline
+          CORE_COMPARISON_OUTPUT_DIR: ${{ runner.temp }}/store-ai-real-model
         run: |
           mkdir -p -m 700 "$RUNNER_TEMP/store-ai-real-model"
-          if [[ "$ADMISSION_ONLY" == true ]]; then
+          if [[ "$INTEGRATED_ONCE" == true ]]; then
+            # Disjoint reservations, one checkout, one protected job. No baseline, retries or plaintext upload.
+            export STORE_AI_PUBLIC_SEARCH_ENABLED=0
+            export AI_QUALITY_BRAND_COMPARISON=1 AI_QUALITY_RELEASE_MAX_CALLS=30 AI_QUALITY_RELEASE_MAX_USD=0.30
+            export AI_QUALITY_RELEASE_OUTPUT="$RUNNER_TEMP/store-ai-real-model/brand.enc"
+            node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts
+            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_REALMODEL_MAX_USD=1.20
+            export CORE_COMPARISON_MANAGER_REPORT="$RUNNER_TEMP/store-ai-real-model/core-comparison-candidate.jsonl"
+            export STORE_AI_REALMODEL_MAX_CALLS=80
+            npx vitest run --no-file-parallelism --retry=0 src/__tests__/store-ai-line.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts -t 'real model: core comparison|core comparison manager|real model: integrated LINE' --reporter=json --outputFile="$RUNNER_TEMP/store-ai-real-model/results.json" > "$RUNNER_TEMP/store-ai-real-model/test.log" 2>&1
+          elif [[ "$FOCUS_PARKING" == true ]]; then
+            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_CORE_EVAL=1 STORE_AI_REALMODEL_MAX_CALLS=12
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: core comparison (S10|S13)$'
+            node scripts/qa/brand-ai-quality/focused-parking.mjs verify
+          elif [[ "$PAIR_COMPARISON" == true ]]; then
+            node scripts/qa/brand-ai-quality/run-core-comparison.mjs store
+          elif [[ "$STORE_AI_CORE_EVAL" == 1 ]]; then
+            export STEAMFOOT_ADMISSION_EVAL=1
+            npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: (ai core unified|steamfoot admission only|isolated activity continuity 1785)'
+            test "$(wc -l < "$STORE_AI_REALMODEL_REPORT")" -eq 9
+          elif [[ "$ADMISSION_ONLY" == true ]]; then
             export STEAMFOOT_ADMISSION_EVAL=1
             npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: steamfoot admission only$'
             test "$(wc -l < "$STORE_AI_REALMODEL_REPORT")" -eq 6
@@ -186,12 +319,14 @@ jobs:
           fi
 
       - name: Seal conversations to the reviewer key
-        if: always()
+        if: always() && !inputs.core_comparison
         env:
           AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
           AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
           STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
           STORE_AI_REALMODEL_OUTPUT: ${{ runner.temp }}/store-ai-real-model/review.enc
+          INTEGRATED_ONCE: ${{ inputs.integrated_once }}
+          CORE_COMPARISON_MANAGER_REPORT: ${{ inputs.integrated_once && format('{0}/store-ai-real-model/core-comparison-candidate.jsonl', runner.temp) || '' }}
         run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/store-ai-real-model-seal.ts
 
       - name: Upload encrypted review
@@ -199,7 +334,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: store-ai-real-model-${{ github.run_id }}
-          path: ${{ runner.temp }}/store-ai-real-model/review.enc
+          path: ${{ runner.temp }}/store-ai-real-model/*.enc
           if-no-files-found: ignore
           retention-days: 30
 

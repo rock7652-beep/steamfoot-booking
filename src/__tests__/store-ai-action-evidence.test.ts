@@ -367,8 +367,8 @@ describe("AI Native M3 declared claims", () => {
       expect(say("12/9 15:00 的三位都已預約好，一筆 2 位、一筆 1 位，合計 2 筆、共 3 位。", [...units, whole], [pair])).not.toBeNull();
       expect(() => say("合計 2 筆、共 4 位都已預約好。", [...units, { ...whole, totalPeople: 4 }], [pair])).toThrow("OPERATION_TOTAL");
       expect(() => say("三位都已預約好，共 3 位。", [{ ...whole, totalCount: null }], [refunds])).toThrow();
-      const a = tool("book_appointment", { executed: true, bookingId: "b5", date: "2026-12-12", time: "16:00", people: 2 }, "t1");
-      const b = tool("book_appointment", { executed: true, bookingId: "b6", date: "2026-12-12", time: "17:00", people: 1 }, "t2");
+      const a = tool("book_appointment", { executed: true, bookingId: "b5", date: "2026-12-12", time: "16:00", people: 2 });
+      const b = tool("book_appointment", { executed: true, bookingId: "b6", date: "2026-12-12", time: "17:00", people: 1 });
       const two = [op({ intent: "BOOK", date: "2026-12-12", time: "16:00", people: 2 }), op({ intent: "BOOK", date: "2026-12-12", time: "17:00", people: 1 })];
       const day = (n: number) => ({ ...op({ intent: "BOOK", date: "2026-12-12" }), totalCount: null, totalAmount: null, totalPeople: n });
       expect(say("已為您預約 12/12 16:00 兩位，也已為您預約 17:00 一位，共 3 位。", [...two, day(3)], [a, b])).not.toBeNull();

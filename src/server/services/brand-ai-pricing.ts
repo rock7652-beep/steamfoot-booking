@@ -32,3 +32,14 @@ export function estimateBrandAiMicros(model: string, inputTokens: number, output
     + write30m * CACHE_WRITE_RATE.ttl30m * price.input + write12h * CACHE_WRITE_RATE.ttl12h * price.input
     + outputTokens * price.output;
 }
+
+
+// Native search needs room to finish synthesis, not a fixed summary word count.
+// This is a metered provider safety ceiling, not a customer-facing length target.
+// Use the same ceiling in production admission and isolated evaluation.
+export const PUBLIC_SEARCH_MODEL = "gpt-5.4-mini";
+export const PUBLIC_SEARCH_CONTEXT_TOKENS = 400_000, PUBLIC_SEARCH_OUTPUT_TOKENS = 8192, WEB_SEARCH_MICROS = 10_000;
+export const PUBLIC_SEARCH_MAX_CALLS = 2;
+export const PUBLIC_SEARCH_RESERVE_MICROS = Math.ceil(
+  (estimateBrandAiMicros(PUBLIC_SEARCH_MODEL, PUBLIC_SEARCH_CONTEXT_TOKENS, PUBLIC_SEARCH_OUTPUT_TOKENS) ?? 336_864) + PUBLIC_SEARCH_MAX_CALLS * WEB_SEARCH_MICROS,
+);

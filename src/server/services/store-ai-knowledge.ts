@@ -185,7 +185,7 @@ export async function buildStoreAiKnowledge(storeId: string, settings: AiButlerS
     `一律由真人處理：${AI_BUTLER_ALWAYS_HUMAN.join("、")}。`));
 
   const version = createHash("sha256").update(JSON.stringify(sources)).digest("hex");
-  return { version, sources, storeName: name };
+  return { version, sources, storeName: name, publicAddress: shop?.address ?? null };
 }
 
 /**
