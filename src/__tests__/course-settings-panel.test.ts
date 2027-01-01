@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { beforeEach, afterEach, describe, it, expect, vi } from "vitest";
 const m = vi.hoisted(() => ({ replace: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => m, usePathname: () => window.location.pathname, useSearchParams: () => new URLSearchParams(window.location.search) }));
+import { RightSheet } from "@/components/admin/right-sheet";
+import { RightSheetHost } from "@/components/admin/right-sheet-host";
 import { CourseSettingsPanel } from "@/app/(dashboard)/dashboard/courses/settings-panel";
 import { useSettingsPanelGuard } from "@/components/admin/settings-panel-context";
 import { COURSE_SETTINGS_PANELS, courseSettingsPanelHref } from "@/lib/course-settings-panels";
@@ -16,7 +18,7 @@ function Form({ pending = false }: { pending?: boolean }) {
     el("a", { href: "/s/a/admin/dashboard/courses/reminders?tab=logs" }, "發送紀錄"), el("a", { href: "/s/a/admin/dashboard/courses?view=settings&section=notifications" }, "返回設定"),
     el("form", { "data-settings-panel-filter": true }, el("input", { name: "tab", defaultValue: "logs" }), el("input", { name: "search", defaultValue: "測試" }), el("button", null, "篩選")));
 }
-async function render(pending = false) { await act(async () => root.render(el(CourseSettingsPanel, { panel: "reminders", children: el(Form, { pending }) }))); }
+async function render(pending = false) { await act(async () => root.render(el(RightSheetHost, { children: el(CourseSettingsPanel, { panel: "reminders", children: el(Form, { pending }) }) }))); }
 async function click(label: string) { const node = [...host.querySelectorAll("button,a")].find(e => e.textContent === label) as HTMLElement; expect(node).toBeTruthy(); await act(async () => node.click()); }
 beforeEach(() => {
   vi.resetAllMocks(); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -60,8 +62,14 @@ describe("course settings side panel", () => {
     await render(false); await click("修改"); await click("模擬儲存成功"); await click("返回設定"); expect(host.querySelector("[data-right-sheet]")?.getAttribute("aria-hidden")).toBe("true");expect(m.replace).not.toHaveBeenCalled();
   });
   it("leaves Escape to nested editors", async () => {
-    await render(); const nested = document.createElement("div"); nested.setAttribute("data-right-sheet", ""); nested.setAttribute("aria-hidden", "false"); host.querySelector('[role="dialog"]')!.append(nested);
-    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))); expect(m.replace).not.toHaveBeenCalled();
+    const discardNested=vi.fn();
+    const renderNested=(open:boolean)=>el(RightSheetHost,{children:el(CourseSettingsPanel,{panel:"reminders",children:open?el(RightSheet,{open,presentation:"centered",onClose:discardNested,children:el("button",null,"關閉子視窗")}):el(Form)})});
+    await act(async()=>root.render(renderNested(false)));
+    await act(async()=>root.render(renderNested(true)));
+    await act(async () => document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
+    expect(discardNested).toHaveBeenCalledOnce();
+    expect(window.location.search).toContain("panel=reminders");
+    expect(m.replace).not.toHaveBeenCalled();
   });
 });
 

@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { useContext, useEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 import styles from "./right-sheet.module.css";
+import { SheetHostContext } from "./right-sheet-host";
 
 const openPanels: symbol[] = [];
 let originalOverflow = "";
@@ -21,6 +23,9 @@ interface RightSheetProps {
   maxHeight?: number;
   labelledById?: string;
   closeOnEscape?: boolean;
+  onEscape?: () => void;
+  /** Existing caller already portals outside the workspace to document.body. */
+  useDashboardHost?: boolean;
 }
 
 export function RightSheet({
@@ -37,14 +42,23 @@ export function RightSheet({
   fixedHeight = false,
   labelledById,
   closeOnEscape = true,
+  onEscape,
+  useDashboardHost = true,
 }: RightSheetProps) {
   const centered = presentation === "centered";
+  const dashboardHost = useContext(SheetHostContext);
+  const host = useDashboardHost ? dashboardHost : undefined;
+  const ready = host !== null;
   const token = useRef(Symbol("sheet"));
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const escapeRef = useRef(onEscape);
+  escapeRef.current = onEscape;
+  const closeOnEscapeRef = useRef(closeOnEscape);
+  closeOnEscapeRef.current = closeOnEscape;
   const panelRef = useRef<HTMLElement>(null);
   useEffect(() => {
-    if (!open || (!compact && !centered)) return;
+    if (!ready || !open || (!compact && !centered)) return;
     const previous = document.activeElement as HTMLElement | null;
     const panel = panelRef.current;
     const focusable = () => Array.from(panel?.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]') ?? []).filter(el => el.getClientRects().length > 0);
@@ -60,17 +74,17 @@ export function RightSheet({
     }
     panel?.addEventListener("keydown", trap);
     return () => { panel?.removeEventListener("keydown", trap); previous?.focus({ preventScroll: true }); };
-  }, [open, compact, centered]);
+  }, [ready, open, compact, centered]);
   useEffect(() => {
-    if (!open) return;
+    if (!ready || !open) return;
     const id = token.current;
     if (!openPanels.length) originalOverflow = document.body.style.overflow;
     openPanels.push(id);
     document.body.style.overflow = "hidden";
     function onKey(e: KeyboardEvent) {
-      if (openPanels.at(-1) !== id || !closeOnEscape || e.key !== "Escape" || e.defaultPrevented) return;
+      if (openPanels.at(-1) !== id || !closeOnEscapeRef.current || e.key !== "Escape" || e.defaultPrevented) return;
       e.preventDefault();
-      closeRef.current();
+      (escapeRef.current ?? closeRef.current)();
     }
     document.addEventListener("keydown", onKey);
     return () => {
@@ -79,9 +93,10 @@ export function RightSheet({
       if (index >= 0) openPanels.splice(index, 1);
       if (!openPanels.length) document.body.style.overflow = originalOverflow;
     };
-  }, [open, closeOnEscape]);
+  }, [ready, open]);
 
-  return (
+  if (!ready) return null;
+  const sheet = (
     <div
       data-right-sheet
       onClickCapture={event => {
@@ -121,4 +136,5 @@ export function RightSheet({
       </aside>
     </div>
   );
+  return host ? createPortal(sheet, host) : sheet;
 }

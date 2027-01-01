@@ -447,7 +447,7 @@ function Drawer({
   children: React.ReactNode;
 }) {
   const guard=useContext(StaffSaveGuardContext);
-  if(centered)return createPortal(<RightSheet open presentation="centered" fitContent width={800} labelledById="staff-create-title" onClose={onClose} closeOnEscape={!guard.pending&&!guard.uncertain}><header className="flex shrink-0 items-center justify-between border-b border-earth-200 bg-primary-50/60 px-4 py-2"><h2 id="staff-create-title" className="font-semibold">{title}</h2><button type="button" className="min-h-11 rounded-lg border px-3" disabled={guard.pending||guard.uncertain} onClick={onClose}>關閉</button></header><div className="min-h-0 overflow-y-auto overscroll-contain p-4">{guard.error&&<p role="alert" className="mb-3 text-sm text-red-700">{guard.error}</p>}{children}</div></RightSheet>,document.body);
+  if(centered)return createPortal(<RightSheet useDashboardHost={false} open presentation="centered" fitContent width={800} labelledById="staff-create-title" onClose={onClose} closeOnEscape={!guard.pending&&!guard.uncertain}><header className="flex shrink-0 items-center justify-between border-b border-earth-200 bg-primary-50/60 px-4 py-2"><h2 id="staff-create-title" className="font-semibold">{title}</h2><button type="button" className="min-h-11 rounded-lg border px-3" disabled={guard.pending||guard.uncertain} onClick={onClose}>關閉</button></header><div className="min-h-0 overflow-y-auto overscroll-contain p-4">{guard.error&&<p role="alert" className="mb-3 text-sm text-red-700">{guard.error}</p>}{children}</div></RightSheet>,document.body);
   return createPortal(
     <div data-rwd-panel className={`${styles.panel} fixed inset-0 z-50 flex justify-end`}>
       <button
