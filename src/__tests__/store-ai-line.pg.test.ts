@@ -3616,7 +3616,7 @@ it.skipIf(!enabled).each(["answer","write","wait"])("LINE timing: correction dur
     timing[id+"Done"] = clock();
     if (id === "old" && mode === "write") return Response.json({status:"completed",usage:{input_tokens:3000,output_tokens:20},
       output:[{type:"function_call",name:"relay_customer_request",call_id:"late",arguments:JSON.stringify({
-        category:"OTHER",summary:"今天可以到店嗎",preferredDate:null,people:null,updatesRequestId:null})}]});
+        authorization:delegatedRelay,category:"OTHER",summary:"今天可以到店嗎",preferredDate:null,people:null,updatesRequestId:null})}]});
     if (id === "old" && mode === "wait") return Response.json({status:"completed",usage:{input_tokens:3000,output_tokens:20},
       output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({action:"wait",answer:"",sourceIds:[],gap:""})}]}]});
     return message(id === "old" ? "今天請先預約。" : "明天請先預約。");
@@ -3666,12 +3666,12 @@ it.skipIf(!enabled)("LINE collection never replays a recorded request or overwri
   const work = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({
     status:"completed",usage:{input_tokens:3000,output_tokens:20},
     output:[{type:"function_call",name:"relay_customer_request",call_id:"relay",arguments:JSON.stringify({
-      category:"OTHER",summary:"想改時間",preferredDate:null,people:null,updatesRequestId:null})}],
+      authorization:delegatedRelay,category:"OTHER",summary:"想改時間",preferredDate:null,people:null,updatesRequestId:null})}],
   })).mockImplementationOnce(async () => {
     await inbound("follow-up","你好",fresh);
     return message("已記錄並轉給門市確認",["tool-customer-request"]);
   });
-  expect(await inbound("work","我想改時間",work)).toBe("REPLIED");
+  expect(await inbound("work","請幫我轉告店長，我想改時間",work)).toBe("REPLIED");
   expect(work).toHaveBeenCalledTimes(2);
   expect(fresh).toHaveBeenCalledTimes(1);
   expect(aiRequestData(fresh.mock.calls[0][1]?.body).question).toBe("你好");
