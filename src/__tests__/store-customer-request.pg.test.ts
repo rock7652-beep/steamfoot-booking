@@ -106,7 +106,7 @@ afterAll(async () => { if (enabled) await prisma.$disconnect(); });
 
 it.skipIf(!enabled)("anniversary case: a non-member's 「12/13參加」 is recorded as a sign-up intention, never refused or booked", async () => {
   await seed();
-  const t = relayTurn({ category: "EVENT_SIGNUP", summary: "回覆二週年慶公告：12/13 想參加", preferredDate: "2026-12-13" },
+  const t = relayTurn({ authorization: { basis: "delegated", consentQuote: null }, category: "EVENT_SIGNUP", summary: "回覆二週年慶公告：12/13 想參加", preferredDate: "2026-12-13" },
     "已幫您把 12/13 週年慶的參加意願轉給門市，門市確認後會再與您聯繫。");
   expect(await send("U-guest", "12/13參加", t)).toBe("REPLIED");
   expect(replies).toEqual(["已幫您把 12/13 週年慶的參加意願轉給門市，門市確認後會再與您聯繫。"]);
@@ -142,7 +142,7 @@ it.skipIf(!enabled)("a supplement updates the original need (history kept, same 
   const first = await relayCustomerRequest({ ...base, category: "EVENT_SIGNUP", summary: "12/13 週年慶想參加", preferredDate: "2026-12-13", people: 1 });
   if (!first.requestRecorded) throw Error("not recorded");
   // The next turn shows the AI this open need, so it can pass updatesRequestId.
-  const t = relayTurn({ category: "EVENT_SIGNUP", summary: "12/13 週年慶想參加，改為 2 位", preferredDate: "2026-12-13", people: 2, updatesRequestId: first.requestId },
+  const t = relayTurn({ authorization: { basis: "delegated", consentQuote: null }, category: "EVENT_SIGNUP", summary: "12/13 週年慶想參加，改為 2 位", preferredDate: "2026-12-13", people: 2, updatesRequestId: first.requestId },
     "已幫您更新為 2 位，門市確認後會再與您聯繫。");
   expect(await send("U-guest", "我朋友也要去，改成兩位", t)).toBe("REPLIED");
   const knowledge = aiRequestData(JSON.parse(String(t.mock.calls[0][1]?.body))).approvedKnowledge;
@@ -158,7 +158,7 @@ it.skipIf(!enabled)("a supplement updates the original need (history kept, same 
 it.skipIf(!enabled)("recording and the LINE notice are judged separately: a failed push still lets the AI say the store has it", async () => {
   await seed();
   pushResult = "failed";
-  const t = relayTurn({ category: "REFUND_OR_COMPLAINT", summary: "上次服務不滿意，想反映" }, "已幫您把意見轉給門市，門市會再與您聯繫。");
+  const t = relayTurn({ authorization: { basis: "staff_followup", consentQuote: null }, category: "REFUND_OR_COMPLAINT", summary: "上次服務不滿意，想反映" }, "已幫您把意見轉給門市，門市會再與您聯繫。");
   expect(await send("U-member", "上次的服務我不太滿意", t)).toBe("REPLIED");
   expect(replies).toEqual(["已幫您把意見轉給門市，門市會再與您聯繫。"]);
   const tool = JSON.parse(String(t.mock.calls[1][1]?.body)).input.find((i: { type: string }) => i.type === "function_call_output").output;

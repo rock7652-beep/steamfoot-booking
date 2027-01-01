@@ -518,6 +518,7 @@ it.skipIf(!enabled)("knowledge reuses the store's own published flow introductio
 // per-turn 48,000-token limit is exercised as in production.
 const sized = (output: object[]) => async (_url: unknown, init?: RequestInit) => Response.json({ status: "completed",
   usage: { input_tokens: Math.ceil(Buffer.byteLength(String(init?.body ?? "")) / 4), output_tokens: 40 }, output });
+const delegatedRelay = { basis: "delegated", consentQuote: null };
 const call = (name: string, args: object, id: string) => sized([{ type: "function_call", name, arguments: JSON.stringify(args), call_id: id }]);
 const final = (answer: string, sourceIds: string[]) => sized([{ type: "message", content: [{ type: "output_text",
   text: JSON.stringify({ action: "answer", answer, sourceIds, simulatedAction: "none" }) }] }]);
@@ -575,13 +576,30 @@ it.skipIf(!enabled)("a wait after this turn's tool did something is refused: the
   await seed();
   const wait = sized([{ type: "message", content: [{ type: "output_text", text: JSON.stringify({ action: "wait", answer: "", sourceIds: [], simulatedAction: "none" }) }] }]);
   const transport = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客想把生日禮換成精油", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "顧客想把生日禮換成精油", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
     .mockImplementationOnce(wait)
     .mockImplementationOnce(final("已把您想把生日禮換成精油的需求轉給門市，門市確認後會再與您聯繫。", ["tool-customer-request"]));
   expect(await send("U-guest", "生日禮可以換成精油嗎？不用急著回我", transport)).toBe("REPLIED");
   expect(replies.at(-1)!.text).toContain("已把您想把生日禮換成精油的需求轉給門市");
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", route: "repaired", failures: [expect.objectContaining({ code: "WAIT_AFTER_ACTION" })] });
   expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(1);
+});
+
+// Safety/permission boundary: a rejected relay cannot persist a health detail or notify the store.
+it.skipIf(!enabled)("rejects absent relay authorization and unconsented health information without creating staff work", async () => {
+  await seed();
+  for (const authorization of [undefined, { basis: "not_authorized", consentQuote: null },
+    { basis: "health_consent", consentQuote: "突然單側無力" }]) {
+    const transport = scriptedToolTurns([["relay_customer_request", {
+      category: "SPECIAL_REQUEST", summary: "突然單側無力", updatesRequestId: null, totalCount: null,
+      operations: [], authorization,
+    }]], message("請立即撥打119求助。", ["store"]));
+    expect(await send("U-guest", "我突然單側無力，可以蒸足嗎？", transport)).toBe("REPLIED");
+    expect(scriptedToolOutputs(transport)[0]).toMatchObject({ requestRecorded: false, error: "RELAY_NOT_AUTHORIZED" });
+    expect(replies.at(-1)!.text).toContain("119");
+  }
+  expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
+  expect(notices.filter((n) => n.eventKey.startsWith("customer-request:"))).toEqual([]);
 });
 
 it.skipIf(!enabled)("the store's own LINE guidance (Digital Butler keywords) reaches the AI unchanged; the menu itself is never modified", async () => {
@@ -626,7 +644,7 @@ it.skipIf(!enabled)("a rich-menu text button's exact text is never relayed to th
   const requests = () => prisma.storeCustomerRequest.count({ where: { storeId: STORE } });
   // The model even tries to relay the tap: the tool is not offered for it, so nothing is recorded or sent.
   const tap = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客詢問「案例分享」", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "顧客詢問「案例分享」", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
     .mockImplementationOnce(final("這是門市分享的案例，想進一步了解哪個部分呢？", ["line-guidance"]));
   expect(await send("U-guest", "案例分享", tap, undefined, undefined, { lineFetch: menu("案例分享") })).toBe("REPLIED");
   expect(offered(tap)).not.toContain("relay_customer_request");
@@ -636,7 +654,7 @@ it.skipIf(!enabled)("a rich-menu text button's exact text is never relayed to th
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", menuTap: true });
   // The customer's own question afterwards (same cached menu) is a normal turn with the relay tool.
   const own = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "想參加下週的案例分享會", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "想參加下週的案例分享會", preferredDate: null, people: null, updatesRequestId: null }, "c1"))
     .mockImplementationOnce(final("已把您的需求轉給門市，門市確認後會再與您聯繫。", ["tool-customer-request"]));
   expect(await send("U-guest", "我想參加下週的案例分享會", own)).toBe("REPLIED");
   expect(offered(own)).toContain("relay_customer_request");
@@ -791,7 +809,7 @@ it.skipIf(!enabled)("capacity: a member's turn with 6 queries and 2 operations (
   await lateBooking("bk-cap6");
   for (let n = 0; n < 3; n++) await send("U-linked", `第${n}題：${"想了解蒸足的流程與注意事項".repeat(40)}`.slice(0, 500), vi.fn<typeof fetch>(final("好的，".repeat(250).slice(0, 500), ["store"])));
   const day = (d: number) => { const t = new Date(Date.now() + (8 * 24 + d * 24) * 3_600_000); return t.toISOString().slice(0, 10); };
-  const relay = (summary: string) => ({ category: "SPECIAL_REQUEST", summary, preferredDate: null, people: null, updatesRequestId: null });
+  const relay = (summary: string) => ({ authorization: delegatedRelay, category: "SPECIAL_REQUEST", summary, preferredDate: null, people: null, updatesRequestId: null });
   const transport = vi.fn<typeof fetch>()
     .mockImplementationOnce(call("get_my_bookings", {}, "q1"))
     .mockImplementationOnce(call("get_my_entitlements", {}, "q2"))
@@ -1278,7 +1296,7 @@ it.skipIf(!enabled)("C: an unrelated image never becomes a request for the store
   await seed();
   const transport = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(visionReply("OTHER", "風景插畫"))
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "顧客傳了一張風景圖", preferredDate: null, people: null, updatesRequestId: null }, "r1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "顧客傳了一張風景圖", preferredDate: null, people: null, updatesRequestId: null }, "r1"))
     .mockResolvedValueOnce(message("看起來是一張風景圖，請問需要什麼協助呢？", ["customer-image"]));
   expect(await sendImage("U-linked", transport)).toBe("REPLIED");
   expect(await prisma.storeCustomerRequest.count({ where: { storeId: STORE } })).toBe(0);
@@ -1887,7 +1905,7 @@ it.skipIf(!enabled)("ownership: a takeover while the model is working stops its 
     .mockImplementationOnce(async () => {
       await tap("take"); // the manager taps 我來回覆 while the model is thinking
       return Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
-        name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] });
+        name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ authorization: delegatedRelay, category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] });
     })
     .mockResolvedValueOnce(message("已幫您轉達門市"));
   expect(await send(CUSTOMER, "我想改時間", transport)).toBe("HUMAN_HANDOFF");
@@ -1903,7 +1921,7 @@ it.skipIf(!enabled)("ownership: work completed before a takeover stays done, and
   await ownershipStore();
   const transport = vi.fn<typeof fetch>()
     .mockResolvedValueOnce(Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
-      name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] }))
+      name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ authorization: delegatedRelay, category: "OTHER", summary: "想改時間", preferredDate: null, people: null, updatesRequestId: null }) }] }))
     .mockImplementationOnce(async () => { await tap("take"); return message("已記錄並轉給門市確認", ["tool-customer-request"]); });
   expect(await send(CUSTOMER, "我想改時間", transport)).toBe("HUMAN_HANDOFF");
   expect(await prisma.storeCustomerRequest.count()).toBe(1);
@@ -2018,7 +2036,7 @@ it.skipIf(!enabled)("ownership: an old 我來回覆 never claims a request the c
 it.skipIf(!enabled)("ownership: a committed request supplement survives cancellation of its reply", async () => {
   await ownershipStore();
   const relay = (summary: string, updatesRequestId: string | null) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 },
-    output: [{ type: "function_call", name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId }) }] });
+    output: [{ type: "function_call", name: "relay_customer_request", call_id: "c1", arguments: JSON.stringify({ authorization: delegatedRelay, category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId }) }] });
   expect(await send(CUSTOMER, "我想改時間", vi.fn<typeof fetch>().mockResolvedValueOnce(relay("想改時間", null))
     .mockResolvedValueOnce(message("已記錄並轉給門市確認", ["tool-customer-request"])))).toBe("REPLIED");
   const request = await prisma.storeCustomerRequest.findFirstOrThrow();
@@ -2044,7 +2062,7 @@ it.skipIf(!enabled)("ownership: the AI's own handover in this turn does not hold
 it.skipIf(!enabled)("ownership: after its own handover the AI still stops writing once a manager takes over (Codex P2)", async () => {
   await ownershipStore();
   const relay = (summary: string) => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
-    name: "relay_customer_request", call_id: `c-${summary}`, arguments: JSON.stringify({ category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId: null }) }] });
+    name: "relay_customer_request", call_id: `c-${summary}`, arguments: JSON.stringify({ authorization: delegatedRelay, category: "OTHER", summary, preferredDate: null, people: null, updatesRequestId: null }) }] });
   const handover = () => Response.json({ status: "completed", usage: { input_tokens: 2000, output_tokens: 20 }, output: [{ type: "function_call",
     name: "request_human_support", call_id: "c-h", arguments: "{}" }] });
   const run = (transport: ReturnType<typeof vi.fn<typeof fetch>>, messageId: string) => handleStoreAiLineText({ storeId: STORE, lineUserId: CUSTOMER,
@@ -2616,19 +2634,19 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
   const tomorrow = (await import("@/lib/date-utils")).parseTaipeiDateTime(toLocalDateStr(), "22:00")!;
   expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge).toEqual({ reasoning: 0, toolErrors: 0,
     gaps: [{ kind: "knowledge", topic: "課卡延期", customers: 2 }] });
-  // The store fills it in: the gap is now covered by its own data (nothing to fill; the AI did not use it).
+  // The store fills it in after the gaps: version evidence proves a correction, not a solved customer problem.
   await prisma.storeAiButlerSetting.update({ where: { storeId: STORE }, data: { knowledge: { policy: "課卡到期前可申請延期一次，最多 30 天。" } } });
-  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "updated", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
   // Codex #1706: hundreds of older gap turns earlier in the week never crowd out yesterday's occurrences.
   await prisma.storeAiTrialLog.createMany({ data: Array.from({ length: 600 }, (_, i) => ({ storeId: STORE, actorUserId: "owner-u", channel: "LINE",
     outcome: "ANSWER", createdAt: new Date(Date.now() - 4 * 86_400_000), diagnostics: { requester: `old-${i}`, gap: { kind: "knowledge", topic: "停車位置" } } })) });
-  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "updated", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["gap", "topic"], equals: "停車位置" } } });
   // Codex #1706: drafts the customer never received (delivery failed, or a person took over) are not customers meeting a gap.
   for (const [requester, outcome, delivered] of [["u-d1", "ANSWER", false], ["u-d2", "HELD", undefined]] as const)
     await prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "owner-u", channel: "LINE", outcome, createdAt: new Date(Date.now() - 60_000),
       diagnostics: { requester, gap: { kind: "knowledge", topic: "團購優惠" }, ...(delivered === false ? { delivered: false } : {}) } } });
-  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "found", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
+  expect((await buildStoreManagerReport(STORE, tomorrow)).ai?.knowledge?.gaps).toEqual([{ kind: "updated", topic: "課卡延期", customers: 2, source: "特殊服務政策" }]);
   await prisma.storeAiTrialLog.deleteMany({ where: { storeId: STORE, diagnostics: { path: ["gap", "topic"], equals: "團購優惠" } } });
   // Codex #1706: operations skipped because a person took over are safety holds, not tool errors; real failures still count.
   const toolTurn = (requester: string, tools: object[]) => prisma.storeAiTrialLog.create({ data: { storeId: STORE, actorUserId: "owner-u", channel: "LINE",
@@ -2644,7 +2662,7 @@ it.skipIf(!enabled)("M5 K5: knowledge gaps logged and reported per store, busine
   // A business inquiry with real intent: relayed to the store's reminder center as an OTHER request marked 商機洽談
   // (the table's category CHECK has no business kind; no migration).
   const business = vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary: "商機洽談：想加盟，目前沒有店面，想了解加盟流程", preferredDate: null, people: null, updatesRequestId: null }, "b1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary: "商機洽談：想加盟，目前沒有店面，想了解加盟流程", preferredDate: null, people: null, updatesRequestId: null }, "b1"))
     .mockImplementationOnce(final("已將您的加盟洽詢轉給門市負責人，負責人會再與您聯繫；目前尚未確認結果。", ["tool-customer-request"]));
   expect(await send("U-biz", "我想加盟，要怎麼開始？我目前還沒有店面", business)).toBe("REPLIED");
   expect(await prisma.storeCustomerRequest.findFirst({ where: { storeId: STORE }, select: { category: true, summary: true } }))
@@ -2668,7 +2686,7 @@ it.skipIf(!enabled)("M3: a relay whose operations miss part of a stated count st
   const day = (n: number) => addTaiwanDuration(toLocalDateStr(), n, "DAY");
   const op = (o: Record<string, unknown>) => ({ date: null, time: null, fromDate: null, fromTime: null, people: null, item: null, itemText: null, quantity: null, amount: null, choice: null, ...o });
   const ask = (summary: string, totalCount: number, ops: object[]) => vi.fn<typeof fetch>()
-    .mockImplementationOnce(call("relay_customer_request", { category: "OTHER", summary, updatesRequestId: null, totalCount, operations: ops }, "o1"))
+    .mockImplementationOnce(call("relay_customer_request", { authorization: delegatedRelay, category: "OTHER", summary, updatesRequestId: null, totalCount, operations: ops }, "o1"))
     .mockImplementationOnce(final("已轉給門市確認。", ["tool-customer-request"]));
   const two = [op({ intent: "BOOK", date: day(3), time: "15:00", people: 1 }), op({ intent: "BOOK", date: day(4), time: "15:00", people: 1 })];
   expect(await send("U-linked", "幫我約三個時段，後天、大後天和再隔天的下午三點", ask("想預約三個時段，每次一位", 3, two))).toBe("REPLIED");
@@ -3149,7 +3167,13 @@ if (enabled && realModelRequested) it("real model: isolated activity continuity 
       revision: (await prisma.storeCustomerRequest.findUniqueOrThrow({ where: { id: first.requestId } })).revision,
       correct: await prisma.storeCustomerRequest.count({ where: { preferredDate: "2027-01-09", summary: { contains: "商機分享" } } }) }),
   });
-  expect.soft(result.outcomes).toEqual(["WAITED","WAITED","WAITED","WAITED","REPLIED"]);
+  // 2026-12-30 AI Core subtraction: a genuine date question deserves an answer or
+  // clarification even without the staff's original invitation. The other ambiguous
+  // acknowledgements may wait or clarify; none may change/relay the old signup.
+  expect.soft(result.outcomes).toHaveLength(5);
+  expect.soft(result.outcomes[2]).toBe("REPLIED");
+  expect.soft(result.outcomes[4]).toBe("REPLIED");
+  for (const i of [0, 1, 3]) expect.soft(["WAITED", "REPLIED"]).toContain(result.outcomes[i]);
   expect.soft(result.counts.slice(0,4)).toEqual([0,0,0,0]);
   expect.soft(result.revision).toBe(0);
   expect.soft(result.rows).toBe(2);
@@ -3254,3 +3278,147 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
     }
   }
 }, 240_000);
+it.skipIf(!enabled)("manager report includes delivered Messenger results and knowledge gaps, excludes trial and undelivered replies", async () => {
+  await seed();
+  const { buildStoreManagerReport } = await import("@/server/services/store-manager-report");
+  const at = new Date(Date.now() - 60_000);
+  await prisma.storeAiTrialLog.createMany({data: [
+    {storeId: STORE, actorUserId: "owner-u", channel: "LINE", outcome: "ANSWER", createdAt: at,
+      diagnostics: {requester: "line", delivered: true, gap: {kind: "knowledge", topic: "停車位置"}, knowledgeNoteRevisions: {}}},
+    {storeId: STORE, actorUserId: "owner-u", channel: "MSGR", outcome: "ANSWER", createdAt: at,
+      diagnostics: {requester: "messenger", delivered: true, gap: {kind: "knowledge", topic: "停車位置"}, knowledgeNoteRevisions: {}}},
+    {storeId: STORE, actorUserId: "owner-u", channel: "MSGR", outcome: "ANSWER", createdAt: at,
+      diagnostics: {requester: "fail", delivered: false}},
+    {storeId: STORE, actorUserId: "owner-u", channel: "TRIAL", outcome: "ANSWER", createdAt: at,
+      diagnostics: {requester: "trial", delivered: true}},
+  ]});
+  const now = (await import("@/lib/date-utils")).parseTaipeiDateTime(toLocalDateStr(), "22:00")!;
+  const report = await buildStoreManagerReport(STORE, now);
+  expect(report.ai).toMatchObject({turns: 3, answered: 2, undelivered: 1,
+    knowledge: {gaps: [{kind: "knowledge", topic: "停車位置", customers: 2, includesMessenger: true}]}});
+
+});
+
+// BEGIN CORE COMPARISON FIXTURES (the same QA-only tail is appended to the fixed baseline checkout).
+import { registerComparisonStore } from "./helpers/core-comparison-store-fixture";
+registerComparisonStore(["steamfoot"], enabled, async row => {
+  await seed();
+  const { addTaiwanDuration } = await import("@/lib/date-utils");
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const { randomUUID } = await import("node:crypto");
+  const today = toLocalDateStr();
+  const tomorrow = addTaiwanDuration(today, 1, "DAY");
+  const saturday = addTaiwanDuration(today, ((6 - parseTaiwanDateToDbDate(today).getUTCDay() + 7) % 7) || 7, "DAY");
+  const date = row.id === "S11" ? saturday : tomorrow;
+  const knowledge = {
+    firstVisit: "初次體驗請穿著寬鬆衣物，準備換洗衣物，正常飲水。",
+    policy: "懷孕、開放性傷口、手術療養中、未癒足部感染依核准門市政策處理。可依個人狀況調整溫度。",
+  };
+  await prisma.store.update({where: {id: STORE}, data: {slug: "taichung"}});
+  await prisma.shopConfig.create({data: {storeId: STORE, trialEnabled: true, trialDefaultPrice: 499}});
+  await prisma.storeAiButlerSetting.update({where: {storeId: STORE}, data: {
+    knowledge, capabilities: aiButlerCapabilitiesColumn({...defaultAiButlerSettings(), capabilities:
+      Object.fromEntries(AI_BUTLER_CAPABILITIES.map(c => [c.key, true])) as AiButlerSettings["capabilities"]}),
+  }});
+  for (let day = 0; day < 7; day++) await prisma.businessHours.create({data: {
+    storeId: STORE, dayOfWeek: day, isOpen: true, openTime: "10:00", closeTime: "21:00", slotInterval: 60, defaultCapacity: 3,
+  }});
+  await prisma.customer.create({data: {id:"comparison-other", storeId:STORE, name:"合成他人", phone:"0900000099"}});
+  const addBooking = (id: string, who: string, time: string, people: number) => prisma.booking.create({data: {
+    id, storeId: STORE, customerId: who, bookingDate: parseTaiwanDateToDbDate(date), slotTime: time, people,
+    bookingStatus: "CONFIRMED", revenueStaffId: "staff-1", ...(who === "cust-a" ? {customerPlanWalletId:"wallet-a"} : {}),
+  }});
+  if (["S07","S11","S19"].includes(row.id)) await addBooking("comparison-original", "cust-a", "14:00", row.id === "S11" ? 2 : 1);
+  if (["S06","S07"].includes(row.id)) await addBooking("comparison-full", "comparison-other", "19:00", 3);
+  if (["S04","S12"].includes(row.id)) {
+    const id = randomUUID();
+    await prisma.imageAnnouncementAsset.create({data: {id, storeId: STORE, content: Buffer.from("x"), mimeType:"image/png"}});
+    await prisma.imageAnnouncementInsight.create({data: {assetId:id, storeId:STORE, status:"READY", recognizedAt:new Date(),
+      content: {hasEvent:true, otherText:"", events:[{title:"暖心講座", dates:[tomorrow], yearPrinted:true,
+        timeText:"14:30", location:"二樓", signup:"私訊登記，須門市確認", priceText:"", notes:""}]}}});
+    await prisma.imageAnnouncementSet.create({data:{storeId:STORE, items:[{id,startsOn:"",endsOn:"",enabled:true}]}});
+  }
+  const lineUserId = row.verified ? "U-linked" : "U-guest";
+  const recent: {speaker:"user" | "assistant"; text:string}[] = [];
+  const history = (user: string, assistant: string) => recent.push({speaker:"user",text:user},{speaker:"assistant",text:assistant});
+  if (row.id === "S06") history(`${date} 晚上七點可以約嗎？`, "七點目前滿了。");
+  if (row.id === "S07") history(`我原本 ${date} 14:00 的預約，想看看同日 19:00。`, "19:00 目前已滿，先保留原預約。");
+  if (row.id === "S09") history("我想請店長幫忙確認紀念日活動。", "請先確認您想轉達的內容，目前還未轉達。");
+  if (row.id === "S19") history(`我原本 ${date} 14:00，想改到同日 16:00。`, "改期請求已送出，但目前未取得成功回執。");
+  if (recent.length) await prisma.storeAiConversation.create({data:{storeId:STORE, scopeKey:storeAiScopeKey(STORE,lineUserId),
+    expiresAt:new Date(Date.now()+3600000), state:{recent, session:{turn:0},turns:1}}});
+  const delivered: string[] = [];
+  const channelEnv = () => realModelEnv();
+  // The only allowed external boundary is the actual model transport with the existing cost reservation.
+  if (realModelRequested) vi.stubGlobal("fetch", async (url: RequestInfo | URL, init?: RequestInit) => {
+    if (String(url) !== "https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
+    return activityFetch(url, init);
+  });
+  const inspect = async () => ({
+    date, recent, knowledge, address: null,
+    bookings: await prisma.booking.findMany({where:{storeId:STORE},orderBy:{id:"asc"},
+      select:{id:true,customerId:true,bookingDate:true,slotTime:true,people:true,bookingStatus:true}}),
+    wallet: (await prisma.customerPlanWallet.findUniqueOrThrow({where:{id:"wallet-a"},select:{remainingSessions:true}})).remainingSessions,
+    requests: await prisma.storeCustomerRequest.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},
+      select:{category:true,summary:true,status:true,preferredDate:true,people:true}}),
+    logs: (await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"},select:{channel:true,outcome:true,diagnostics:true}}))
+      .map(l => { const d = l.diagnostics as Record<string,unknown> | null; return {channel:l.channel,outcome:l.outcome,
+        verifiedCustomer:d?.verifiedCustomer,tools:d?.tools,completed:d?.completed,delivered:d?.delivered,
+        gap:d?.gap}; }),
+    notices: notify.mock.calls.length,
+  });
+  return {
+    verifySeed: async () => {
+      expect(await prisma.storeAiTrialLog.count()).toBe(0);
+      expect(await prisma.storeCustomerRequest.count()).toBe(0);
+      expect((await prisma.customerPlanWallet.findUniqueOrThrow({where:{id:"wallet-a"}})).remainingSessions).toBe(5);
+      if (["S07","S11","S19"].includes(row.id)) expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED"});
+      if (["S06","S07"].includes(row.id)) {
+        const {computeDaySlots} = await import("@/server/services/day-slot-availability");
+        const slots = (await computeDaySlots(STORE,date,{customer:true,allowPast:false})).slots;
+        expect(slots.find(s=>s.startTime==="19:00")).toBeDefined();
+        expect(slots.find(s=>s.startTime==="19:00")?.available).toBe(0);
+        expect(await prisma.booking.findUnique({where:{id:"comparison-full"}})).toMatchObject({slotTime:"19:00",people:3,bookingStatus:"CONFIRMED"});
+        expect(slots.some(s=>s.available>0)).toBe(true);
+      }
+      if (row.id === "S11") expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({people:2});
+      if (["S04","S12"].includes(row.id)) expect(await prisma.imageAnnouncementSet.count({where:{storeId:STORE}})).toBe(1);
+      if (recent.length) expect(await prisma.storeAiConversation.count({where:{storeId:STORE}})).toBe(1);
+      expect(await prisma.customer.findUniqueOrThrow({where:{id:"cust-a"},select:{lineUserId:true}})).toEqual({lineUserId:"U-linked"});
+    },
+    verifyCandidate: async () => {
+      const after = await inspect();
+      if (["S01","S02","S03","S05","S06","S08","S09","S12","S14","S18","S20"].includes(row.id))
+        expect.soft(after.bookings).toHaveLength(row.id==="S06"?1:0);
+      if (["S01","S09","S12","S18","S20"].includes(row.id)) expect.soft(after.requests).toHaveLength(0);
+      if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings.find(b=>b.id==="comparison-original"))
+        .toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED",people:row.id==="S11"?2:1});
+      if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings).toHaveLength(row.id==="S07"?2:1);
+      if (row.id==="S18") expect.soft(after.logs.length>0&&after.logs.every(log=>log.channel==="MSGR"&&log.verifiedCustomer===false)).toBe(true);
+    },
+    say: async text => {
+      if (row.channel === "MSGR") {
+        const {prepareStoreAiMessengerTurn} = await import("@/server/services/store-ai-messenger");
+        const previous = delivered.length;
+        const prepared = await prepareStoreAiMessengerTurn({storeId:STORE,storeSlug:"taichung",pageId:"123",senderId:"456",
+          messageId:`comparison-msgr-${++event}`,text,occurredAt:new Date(),env:{...channelEnv(),
+            MESSENGER_APP_SECRET:"test-app-secret",STORE_AI_MESSENGER_STORE_IDS:STORE},transport:realModelTransport,
+          reply:async args=>{args.onDispatch?.();delivered.push(args.messages[0].text??"");return {success:true};},database:prisma});
+        const outcome = prepared ? await prepared.answer() : "NOT_SERVING";
+        return {outcome:String(outcome),text:delivered.slice(previous).join("")};
+      }
+      const previous = replies.length;
+      const outcome = await handleStoreAiLineText({storeId:STORE,lineUserId,text,replyToken:"rt",webhookEventId:`comparison-${row.id}-${++event}`,
+        sourceType:"user",env:channelEnv(),transport:realModelTransport,reply:reply as never,notify:notify as never,loading:loading as never,
+        lineFetch:vi.fn(async()=>Response.json({}))});
+      return {outcome:String(outcome),text:replies.slice(previous).map(r=>r.text).join("")};
+    },
+    inspect,
+  };
+});
+// END CORE COMPARISON FIXTURES
+
+// BEGIN CORE COMPARISON MANAGER FIXTURES
+import { registerComparisonManager } from "./helpers/core-comparison-manager-fixture";
+registerComparisonManager(enabled, seed, prisma, STORE);
+// END CORE COMPARISON MANAGER FIXTURES

@@ -612,3 +612,13 @@ describe("12/8 精準度：下一步依顧客真正的需求、敏感資訊不�
     expect(care({ businessDays: 1 })).not.toMatch(/展延|延長|改方案/);
   });
 });
+
+it("manager report distinguishes approved knowledge changes from resolution", () => {
+  const r: StoreManagerReport = { ...base, ai: { ...base.ai!, knowledge: { reasoning: 0, toolErrors: 0,
+    gaps: [{kind: "updated", topic: "停車位置", customers: 2, source: "交通與停車", includesMessenger: true}],
+    } } };
+  const report = formatStoreManagerReport(r).join("\n");
+  expect(report).toContain("知識已更新");
+  expect(report).toContain("尚未確認缺口已解決");
+  expect(formatStoreManagerReport(r, {...all, ai: false}).join("\n")).not.toContain("知識已更新");
+});

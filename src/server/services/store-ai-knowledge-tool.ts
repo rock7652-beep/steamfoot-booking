@@ -16,7 +16,10 @@ const bytes = (s: BrandKnowledge) => Buffer.byteLength(s.text, "utf8");
 const hint = (text: string) => { const line = text.replace(/\s+/g, " ").trim(); return line.length > 40 ? `${line.slice(0, 40)}…` : line; };
 
 export function splitStoreKnowledge(sources: BrandKnowledge[], budget = RESIDENT_LONG_KNOWLEDGE_BYTES) {
-  const long = sources.filter((s) => isOnDemand(s.id)).sort((a, b) => bytes(b) - bytes(a));
+  // Prefer approved store notes over background copy; still never exceed the existing resident budget.
+  // Oversized notes remain accessible through the same scoped tool. No prompt or additional knowledge store.
+  const long = sources.filter((s) => isOnDemand(s.id)).sort((a, b) =>
+    Number(a.id.startsWith("note-")) - Number(b.id.startsWith("note-")) || bytes(b) - bytes(a));
   let residentBytes = long.reduce((sum, s) => sum + bytes(s), 0);
   const deferred: BrandKnowledge[] = [];
   for (const s of long) {

@@ -80,7 +80,7 @@ import { storeAiCustomerHabits, storeAiHabitBookingGuard } from "./store-ai-cust
 import { listStoreAiDeclinedKeys, listStoreAiMemories, storeAiMemorySource, storeAiMemoryTools, touchStoreAiMemories } from "./store-ai-customer-memory";
 import type { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { simulatedActionPermission, storeDialogueDomain, type StoreAiSimulatedAction } from "./store-ai-dialogue";
-import { storeAiGapOf } from "./store-ai-knowledge-gaps";
+import { storeAiGapOf, knowledgeNoteRevisions, knowledgeNoteUse } from "./store-ai-knowledge-gaps";
 
 export const STORE_AI_TRIAL_MESSAGE_MAX = 500;
 const RECENT_LATEST_CHARS = 500;
@@ -332,12 +332,12 @@ export async function runStoreAiTrial(input: {
   const allowed = scope === "normal" ? tools : scope === "interest" ? tools.filter(t => t.name === "relay_customer_request") : [];
   const { domain, captured, fallbackText } = storeDialogueDomain({ ...knowledge, sources }, settings, knowledge.storeName, allowed, channel, steamfoot, careTurn, scope);
   if (channel !== "TRIAL") domain.turnContext = pendingOperation ? "有待確認操作，先核對顧客意圖、最新紀錄與確認條件。"
-    : scope === "unresolved" ? "只有人數且無可核對提問，等待門市。"
-    : scope === "interest" ? (allowed.length ? "補充你詢問的活動人數，依工具結果回覆，意願不等於報名。"
-      : "只能確認收到人數。門市未收到紀錄，不得聲稱或承諾記錄、轉達或報名。")
+    : scope === "unresolved" ? "本輪人數缺少可核對提問；不猜活動或辦理。"
+    : scope === "interest" ? (allowed.length ? "有活動人數待核對，意願不等於報名。"
+      : "沒有工具可轉達人數；不得聲稱或承諾已記錄、轉達或報名。")
     : storeTurnContext(recent, turnContext, Boolean(choosingSlot));
   if (channel === "LINE" && input.activityStaffContext && !pendingOperation && !careTurn && !choosingSlot && scope === "normal") {
-    domain.instructions += "\n本輪活動接待優先規則：你看不到門市邀約，舊活動需求不是本輪前文。顧客只表達想參加而未指明活動，或緊接著留下姓名、追問到底是哪個日期、僅以日期回覆參加及道謝，都是在回門市。即使是疑問句，必須 action=wait，answer 留空，不呼叫工具，不追問。顧客指名活動明確要求登記、另有獨立問題或安全疑慮才正常服務。";
+    domain.instructions += "\n本輪無可見門市邀約原文。舊活動需求不是本輪指涉證據；不得猜活動、日期、登記或轉達未指明的活動。有明確問題仍回答，必要時釐清。";
   }
   if (input.beforeOperation) domain.beforeOperation = input.beforeOperation;
   if (prepared?.priorUsage) domain.priorUsage = prepared.priorUsage;
@@ -353,6 +353,9 @@ export async function runStoreAiTrial(input: {
   // A prepare step (the image read) is one more model request of this turn: its usage is added, and an unknown part
   // makes the whole turn unknown so the cost limit charges it at the worst case.
   const completed = completedStoreWork(captured.calls);
+  const reportedGap = answer.outcome === "ANSWER" && captured.gap &&
+    storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name]) ? captured.gap : null;
+  const noteUse = channel !== "TRIAL" && answer.outcome === "ANSWER" ? knowledgeNoteUse(built.sources, answer.knowledgeIds ?? [], captured.calls) : {};
   const sum = (a: number | null, b: number | null | undefined) => (prepared ? (a === null || b === null || b === undefined ? null : a + b) : a);
   const inputTokens = sum(answer.inputTokens, prepared?.inputTokens), outputTokens = sum(answer.outputTokens, prepared?.outputTokens);
   // The image read reports no cache breakdown: its input is counted as written to the 30-minute cache (never lower).
@@ -379,8 +382,8 @@ export async function runStoreAiTrial(input: {
         ...(diag.storeCacheProbe ? { cacheProbe: diag.storeCacheProbe } : {}),
         // M5 K5: the knowledge gap the model reported on its delivered answer (a short topic, never message text).
         // The verified customer's name never reaches it (Codex #1706): such a topic is dropped.
-        ...(answer.outcome === "ANSWER" && captured.gap && storeAiGapOf({ gap: `${captured.gap.kind}:${captured.gap.topic}` }, [input.customer?.customer.name])
-          ? { gap: captured.gap } : {}) } : undefined,
+        ...(Object.keys(noteUse).length ? { knowledgeNoteUse: noteUse } : {}),
+        ...(reportedGap ? { gap: reportedGap, knowledgeNoteRevisions: knowledgeNoteRevisions(built.sources) } : {}) } : undefined,
     },
   }).catch((error: unknown) => {
     console.error(JSON.stringify({ event: "store_ai_trial_log_not_saved", storeId: input.storeId, outcome: answer.outcome,

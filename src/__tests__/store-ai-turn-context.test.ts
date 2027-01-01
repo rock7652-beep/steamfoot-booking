@@ -2,19 +2,21 @@ import { expect, it } from "vitest";
 import { storeTurnContext } from "../server/services/store-ai-turn-context";
 
 const question = { speaker: "assistant", text: "想參加的話告訴我人數，我幫您記錄參加意願給門市。" } as const;
-it("only treats a recent assistant question as a possible open field", () => {
-  expect(storeTurnContext([question], [], false)).toContain("你剛詢問人數");
-  expect(storeTurnContext([question, { ...question, speaker: "user" }], [], false)).not.toContain("你剛詢問人數");
-  expect(storeTurnContext([{...question, text: "想安排哪一天？"}], [], false)).toContain("補資料");
-  expect(storeTurnContext([{...question, text: "已收到，謝謝。"}], [], false)).not.toContain("有提問");
+it("reports the previous speaker, not a regex-inferred intent", () => {
+  const expected = storeTurnContext([question], [], false);
+  expect(expected).toBe("前輪是 AI 回覆。");
+  for (const text of ["想安排哪一天？", "已收到，謝謝。", "想參加的請留幾位", "到時幾個人來"]) {
+    expect(storeTurnContext([{ ...question, text }], [], false)).toBe(expected);
+  }
+  expect(storeTurnContext([question, { ...question, speaker: "user" }], [], false)).toContain("尚未收到 AI 回覆");
 });
 it("prefers explicit context, pending selection and delivered messages over inferred follow-ups", () => {
   expect(storeTurnContext([question], [{id:"conversation-context"}], true)).toContain("引用");
   expect(storeTurnContext([question], [], true)).toContain("時段");
   expect(storeTurnContext([question], [{id:"store-delivered-replies"}], false)).toContain("門市");
   expect(storeTurnContext([], [{id:"store-manual-replies"}], false)).toContain("店長");
-  expect(storeTurnContext([], [{id:"store-actions"}], false)).not.toContain("無前文");
-  expect(storeTurnContext([], [], false)).toContain("婉拒");
+  expect(storeTurnContext([], [{id:"store-actions"}], false)).toContain("另有可見來源");
+  expect(storeTurnContext([], [], false)).toBe("無最近對話。");
 });
 
 import { countReplyScope } from "../server/services/store-ai-turn-context";
@@ -62,4 +64,12 @@ it("pins an existing activity when amending only the party size", () => {
   expect(change("好的，我要參加")).toBe(false);
   expect(change("12位")).toBe(false);
   expect(change("兩位", [item, { ...item, id: "b" }])).toBe(false);
+});
+
+it("does not turn an activity question into a written OTHER request via a category switch", () => {
+  const open = [{id: "old", category: "EVENT_SIGNUP", summary: "加盟說明會", preferredDate: "2026-12-27"}];
+  for (const intent of ["question", "unclear", "specific"]) {
+    expect(allowActivityRelay(open, "OTHER", null, {intent, event: null, date: null}, "日期是哪一天？", "", null, "請確認日期")).toBe(false);
+  }
+  expect(allowActivityRelay(open, "OTHER", null, {intent: "other", event: null, date: null}, "請店長聯繫我談合作", "", null, "合作聯繫")).toBe(true);
 });
