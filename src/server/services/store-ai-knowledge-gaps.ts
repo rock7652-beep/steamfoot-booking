@@ -85,26 +85,19 @@ export function knowledgeNoteUse(sources: BrandKnowledge[], cited: string[], cal
   const revisions = knowledgeNoteRevisions(sources);
   // A deferred batch may contain several topics. Only an unambiguous, exact note receipt proves which version was cited.
   if (ids.has("tool-store-knowledge")) {
-    const loaded = new Map<string, string>();
+    const loaded = new Set<string | null>();
     for (const call of calls.filter(c => c.name === "get_store_knowledge")) {
       try {
         const entries = JSON.parse(call.text);
-        if (Array.isArray(entries)) for (const item of entries) {
-          if (typeof item?.id === "string" && typeof item.text === "string") loaded.set(item.id, item.text);
+        if (!Array.isArray(entries)) continue;
+        for (const entry of entries) {
+          const exact = sources.find(s => s.id === entry?.id && s.text === entry?.text);
+          loaded.add(exact?.id ?? null);
         }
       } catch { /* An unreadable receipt proves nothing. */ }
     }
-    if (loaded.size === 1) {
-      const [id, text] = [...loaded][0];
-      if (sources.some(s => s.id === id && s.text === text)) ids.add(id);
-    }
-  }
-  if (ids.has("tool-public-location")) {
-    const reads = calls.filter(c => c.name === "get_public_location");
-    if (reads.length === 1) try {
-      const receipt = JSON.parse(reads[0].text);
-      if (receipt.status === "approved_note" && sources.some(s => s.id === "note-transport" && s.text === receipt.text)) ids.add("note-transport");
-    } catch { /* Public evidence is never an approved note. */ }
+    const [only] = loaded;
+    if (loaded.size === 1 && only) ids.add(only);
   }
   return Object.fromEntries(Object.entries(revisions).filter(([id]) => ids.has(id)));
 }

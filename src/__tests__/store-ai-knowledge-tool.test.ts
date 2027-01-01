@@ -70,3 +70,17 @@ it("keeps approved correction notes resident ahead of background while preservin
   expect(splitStoreKnowledge([...core, changed, background], 1000).sources).toContain(changed);
   expect(splitStoreKnowledge([...core, correction], 0).deferredIds).toContain("note-transport");
 });
+
+it("isolates approved notes across stores, edits and deletion, including deferred reads", async () => {
+  const note = (text: string) => ({id:"note-transport", title:"交通", url:"", text});
+  const read = async (text: string) => {
+    const {tools} = splitStoreKnowledge([note(text)], 0);
+    return JSON.parse((await tools[0].run({topics:["note-transport"]})).text);
+  };
+  const [first, other] = await Promise.all([read("甲店舊版"), read("乙店說明")]);
+  expect(first).toEqual([{id:"note-transport",title:"交通",text:"甲店舊版"}]);
+  expect(other[0].text).toBe("乙店說明");
+  expect(await read("甲店新版")).toEqual([{id:"note-transport",title:"交通",text:"甲店新版"}]);
+  expect(splitStoreKnowledge([note("甲店新版")]).sources).toEqual([note("甲店新版")]);
+  expect(splitStoreKnowledge([],0)).toEqual({sources:[], tools:[], deferredIds:[]});
+});

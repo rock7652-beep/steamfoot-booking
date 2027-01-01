@@ -401,7 +401,7 @@ export async function runStoreAiTrial(input: {
   // A prepare step (the image read) is one more model request of this turn: its usage is added, and an unknown part
   // makes the whole turn unknown so the cost limit charges it at the worst case.
   const completed = completedStoreWork(captured.calls);
-  const publicCall = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(c.text).status !== "approved_note");
+  const publicCall = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL);
   const publicResult = publicCall ? readPublicLocationResult(publicCall.text) : null;
   const lookedUp = publicResult?.status ?? null;
   const reviewUrls = channel !== "TRIAL" && searchEnabled && publicResult ? publicKnowledgeReviewUrls(publicResult) : [];

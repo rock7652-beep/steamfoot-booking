@@ -28,7 +28,6 @@ const argsSchema = z.object({ terms: termsSchema, scope: scopeSchema.optional() 
 const citationSchema = z.object({ title: z.string().min(1).max(80).refine(t => !/[\p{Cc}<>]|https?:\/\/|www\./iu.test(t)), url: z.string().max(AI_CUSTOMER_REPLY_CHARS) }).strict();
 const blockSchema = z.object({ summary: z.string().min(1), citations: z.array(citationSchema).min(1) }).strict();
 const resultSchema = z.discriminatedUnion("status", [
-  z.object({ status: z.literal("approved_note"), text: z.string().min(1).max(1000) }).strict(),
   z.object({ status: z.literal("found"), summary: z.string().min(1), citations: z.array(citationSchema).min(1), partial: z.literal(true).optional(), blocks: z.array(blockSchema).min(2).optional(), specificPlaceUnverified: z.literal(true).optional() }).strict(),
   z.object({ status: z.enum(["not_found", "unavailable"]) }).strict(),
 ]);
@@ -226,6 +225,14 @@ function cleanPublicSummary(text: string) {
   return text.replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s)]+\)/gu, "$1")
     .replace(/(?:https?:\/\/|\bwww\.)[^\s)）]+/giu, "").trim();
 }
+// A provider can omit both offsets on a standalone citation. Never trust a malformed range.
+function validOffsets(text: string, annotations: z.infer<typeof providerItem>[]) {
+  return annotations.every(a => {
+    if (a.start_index === undefined && a.end_index === undefined) return true;
+    const start = natural(a.start_index), end = natural(a.end_index);
+    return start !== null && end !== null && start < end && end <= text.length;
+  });
+}
 function citedBlock(text: string, annotations: z.infer<typeof providerItem>[]): FoundLocation | null {
   const summary = cleanPublicSummary(text);
   const citations = annotations.map(normalizeCitation);
@@ -236,6 +243,7 @@ function independentBlocks(part: TextPart): FoundLocation[] {
   const annotations = (part.annotations ?? []).filter(a => a.type === "url_citation");
   const lines = part.text.split("\n");
   if (lines.filter(l => l.trim()).length === 1) {
+    if (!validOffsets(part.text, annotations)) return [];
     const whole = citedBlock(part.text, annotations);
     return whole && publicLocationReply({...whole, partial: true}) ? [whole] : [];
   }
@@ -295,7 +303,7 @@ function parseCompletedSearch(data: unknown, httpStatus: number): SearchParse {
     outputTokens: natural(parsedUsage.data.output_tokens), webSearchCalls: calls.length };
   // A token-capped response may contain earlier, separately completed message items.
   // Never consume the unfinished item, or any partial response from a content filter.
-  const messages = output.filter(i => i.type === "message" && (!capped || i.status === "completed")).map(i => providerMessage.safeParse(i));
+  const messages = output.filter(i => i.type === "message" && (i.status === "completed" || (!capped && i.status === undefined))).map(i => providerMessage.safeParse(i));
   if (messages.some(m => !m.success)) return fail("invalid_message");
   const parts = messages.flatMap(m => m.success ? m.data.content : []).filter(i => i.type === "output_text").map(i => providerText.safeParse(i));
   if (capped && !parts.length) return fail("response_not_completed", "unavailable", failureFields);
@@ -313,7 +321,8 @@ function parseCompletedSearch(data: unknown, httpStatus: number): SearchParse {
   const summary = cleanPublicSummary(texts.map(m => m.text).join("\n"));
   const allCitations = uniqueCitations(sources.filter(c => c !== null));
   const full: FoundLocation = { status: "found", summary, citations: allCitations };
-  const issue = sources.some(c => c === null) ? "invalid_citation"
+  const invalidRange = texts.some(t => !validOffsets(t.text, (t.annotations ?? []).filter(a => a.type === "url_citation")));
+  const issue = sources.some(c => c === null) || invalidRange ? "invalid_citation"
     : !summary ? "empty_summary" : !safeSummary(summary) ? "unsafe_summary"
       : !publicLocationReply(full) ? "result_budget" : null;
   // If the full result is not deliverable, retain independently cited pieces only.
