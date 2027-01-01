@@ -16,6 +16,7 @@ vi.mock("@/server/actions/shop", () => ({ updateTrialSettings: vi.fn(), updateDu
 vi.mock("@/server/actions/course-booking-window", () => ({ saveCourseBookingWindow: m.windowSave }));
 vi.mock("@/server/actions/course-trial", () => ({ saveCourseTrialSettings: m.trialSave }));
 vi.mock("@/server/actions/course-store-notices",()=>({saveCourseOperationSwitch:vi.fn()}));
+import { saveCourseOperationSwitch } from "@/server/actions/course-store-notices";
 import {subscribeStoreProfileSaved} from "@/lib/store-profile-sync";
 import { courseSettingsSectionRevision } from "@/lib/course-settings-sections";
 import { CourseSettingsWorkspace } from "@/app/(dashboard)/dashboard/courses/settings-workspace";
@@ -148,6 +149,33 @@ describe("five-section course settings", () => {
     await act(async () => outside.click());
     expect(prevented).toBe(false);expect(document.querySelector('[role="dialog"]')).toBeNull();
     await select("店家資料未儲存"); expect((host.querySelector('input[name="name"]') as HTMLInputElement).value).toBe("草稿");
+  });
+  it("closes the leave notice by itself once the save in flight finishes", async () => {
+    let finish!: (result: unknown) => void; m.save.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await render(); await input("name", "新店名"); await submit();
+    const outside = document.createElement("a"); outside.href = "/dashboard"; host.append(outside);
+    let prevented = false; const observe = (event: Event) => { prevented = event.defaultPrevented; event.preventDefault(); };
+    window.addEventListener("click", observe);
+    try {
+      await act(async () => outside.click());
+      expect(document.body.textContent).toContain("設定仍在儲存");
+      await act(async () => finish({ success: true }));
+      expect(document.body.textContent).not.toContain("設定仍在儲存"); expect(document.body.textContent).not.toContain("尚有未儲存的修改");
+      await act(async () => outside.click()); expect(prevented).toBe(false);
+    } finally { window.removeEventListener("click", observe); }
+  });
+  const operationRow = (title: string) => [...host.querySelectorAll("section:has(h3)")].find(node => node.querySelector("h3")?.textContent === title && !node.closest("[hidden]"))!;
+  const press = async (row: Element, text: string) => { await act(async () => [...row.querySelectorAll("button")].find(node => node.textContent === text)!.click()); };
+  it.each([true, false])("opens the row requested during a save only when that save succeeds (%s)", async success => {
+    let finish!: (result: unknown) => void;
+    vi.mocked(saveCourseOperationSwitch).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }) as never);
+    await render(); await click("營業與預約"); await act(async () => root.render(createElement(CourseSettingsWorkspace, defaults)));
+    const leave = operationRow("允許學員自行請假"), move = operationRow("允許學員自行改期");
+    await press(leave, "修改"); await act(async () => leave.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click()); await press(leave, "儲存");
+    await press(move, "修改"); expect(move.querySelector('input[type="checkbox"]')).toBeNull();
+    await act(async () => finish(success ? { success: true, data: { enabled: false } } : { success: false, error: "暫時失敗" }));
+    expect(!!move.querySelector('input[type="checkbox"]')).toBe(success); expect(!!leave.querySelector('input[type="checkbox"]')).toBe(!success);
+    if (!success) expect(leave.textContent).toContain("暫時失敗");
   });
   it("hides unavailable features and shows real subscription summary without the mock plan center", async () => {
     await render({ ...defaults, canEdit: false, canPayment: false, canReminders: false, canCare: false, canTrial: false });

@@ -14,8 +14,8 @@ const Context = createContext<{ pending: boolean; switchStore: SwitchStore } | n
 /** Lives inside the server's account/store/permission-keyed OperationScope.
  * Only a confirmed new server scope unlocks a successful switch. Never relabel
  * the old store's data or reuse its permissions while the new store is loading.
- * The request and the page load both bypass the client router: background work of
- * the old page (history.replaceState, slow actions) discards or delays its results.
+ * Earlier saves of this page finish first. Then the request and the page load both
+ * bypass the client router, where a URL update of the old page discards the result.
  */
 export function StoreViewTransitionProvider({ children }: { children?: ReactNode }) {
   const [pending, setPending] = useState<PendingStore | null>(null);
