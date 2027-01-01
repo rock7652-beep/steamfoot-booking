@@ -311,7 +311,7 @@ jobs:
   ai-release-eval:
     # One-shot 35-case release evaluation of this commit (per-run call cap,
     # encrypted review). Protected Environment approval still applies.
-    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode == 'release' && github.repository == 'rock7652-beep/steamfoot-booking'
+    if: github.event_name == 'workflow_dispatch' && inputs.ai_quality == true && inputs.quality_mode == 'release' && inputs.campaign != 'ai-core-focused-parking' && github.repository == 'rock7652-beep/steamfoot-booking'
     uses: ./.github/workflows/ai-release-eval.yml
     with:
       review_public_key: ${{ inputs.review_public_key }}
@@ -322,7 +322,6 @@ jobs:
       admission_only: ${{ inputs.campaign == 'steamfoot-admission-only' }}
       core_only: ${{ inputs.campaign == 'ai-core-unified' }}
       core_comparison: ${{ inputs.campaign == 'ai-core-paired-comparison' }}
-      core_focus: ${{ inputs.campaign == 'ai-core-focused-parking' }}
       store_full_only: ${{ inputs.store_full_only }}
     secrets:
       AI_QUALITY_OPENAI_API_KEY: ${{ secrets.AI_QUALITY_OPENAI_API_KEY }}

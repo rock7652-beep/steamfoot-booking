@@ -9,7 +9,7 @@ import { requireStoreFeature } from "@/lib/feature-gate";
 import { FEATURES } from "@/lib/feature-flags";
 import { aiButlerCapabilitiesColumn, defaultAiButlerSettings, parseAiButlerSettings, type AiButlerSettings } from "@/lib/ai-butler-settings";
 import { recordOperationAudit } from "@/server/services/operation-audit";
-import { listAiButlerKnowledgeReviewUrls, readAiButlerSettings, type AiButlerSettingsSnapshot } from "@/server/services/ai-butler-settings";
+import { readAiButlerSettings, type AiButlerSettingsSnapshot } from "@/server/services/ai-butler-settings";
 import type { ActionResult } from "@/types";
 import { aiButlerKnowledgeHints } from "@/server/services/ai-butler-knowledge-conflicts";
 
@@ -78,19 +78,6 @@ export async function saveAiButlerSection(raw: unknown): Promise<ActionResult<Ai
     // M5 K5: a saved note that clearly contradicts a back-office price gets a short hint (saved as is; nothing blocked).
     if (data.section === "knowledge") return { success: true, data: { ...saved, knowledgeHints: await aiButlerKnowledgeHints(storeId, saved.settings.knowledge) } };
     return { success: true, data: saved };
-  } catch (error) {
-    return handleActionError(error);
-  }
-}
-
-
-export async function readKnowledgeReviewSources(requestStoreId: string): Promise<ActionResult<string[]>> {
-  try {
-    const user = await requireWritablePermission("business_hours.manage");
-    const storeId = await resolveWriteStoreId(user);
-    if (requestStoreId !== storeId) throw new AppError("CONFLICT", "門市已切換，請重新整理後再查看");
-    await requireStoreFeature(storeId, FEATURES.AI_BUTLER);
-    return { success: true, data: await listAiButlerKnowledgeReviewUrls(storeId) };
   } catch (error) {
     return handleActionError(error);
   }

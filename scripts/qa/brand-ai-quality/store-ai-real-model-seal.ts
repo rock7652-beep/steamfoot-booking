@@ -31,7 +31,7 @@ try {
       ["fitness", "music", "beauty"].some(key => byModule[key] !== 1) ||
       rows.some(row => JSON.stringify(row.outcomes) !== '["WAIT","ANSWER"]')))
     throw Error("SUPPLEMENT_COVERAGE_INCOMPLETE");
-  if (managerPath && (rows.length!==20 || new Set(rows.map(row=>row.name)).size!==20 ||
+  if (managerPath && (rows.length!==18 || new Set(rows.map(row=>row.name)).size!==18 ||
       manager.length!==10 || new Set(manager.map(row=>row.id)).size!==10))
     throw Error("COMPARISON_COVERAGE_INCOMPLETE");
   if (!rows.length || !budget?.calls) throw Error("NO_REALMODEL_EVIDENCE");

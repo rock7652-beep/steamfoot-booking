@@ -149,13 +149,12 @@ describe("AI Core: paired blind review corpus is independent of runtime prompts"
   const brand = JSON.parse(read("../../scripts/qa/brand-ai-quality/cases.json")) as {id: string; question: string}[];
   const store = JSON.parse(read("./fixtures/store-service-cases.json")) as {id: string; message: string}[];
   const manager = read("./store-manager-report.test.ts");
-  const parking = read("./store-ai-line.pg.test.ts");
-  it("freezes 40 distinct review cases with a balanced 20-case holdout, without a new answer-length gate", () => {
+  it("freezes 38 distinct review cases with a balanced 19-case holdout, without a new answer-length gate", () => {
     expect(corpus.baseline).toMatch(/^[0-9a-f]{40}$/);
     expect(corpus.candidate).toBe("exact PR head at approval and run");
-    expect(corpus.cases).toHaveLength(40);
-    expect(new Set(corpus.cases.map(r => r.id)).size).toBe(40);
-    for (const [domain, count] of [["brand", 10], ["store", 20], ["manager", 10]] as const) {
+    expect(corpus.cases).toHaveLength(38);
+    expect(new Set(corpus.cases.map(r => r.id)).size).toBe(38);
+    for (const [domain, count] of [["brand", 10], ["store", 18], ["manager", 10]] as const) {
       const rows = corpus.cases.filter(r => r.domain === domain);
       expect(rows).toHaveLength(count);
       expect(rows.filter(r => r.cohort === "holdout")).toHaveLength(count / 2);
@@ -182,10 +181,7 @@ describe("AI Core: paired blind review corpus is independent of runtime prompts"
         expect(row.input).toBeUndefined();
         if (row.domain === "brand") expect(brand.some(r => r.id === row.reference)).toBe(true);
         if (row.domain === "store") {
-          if (row.reference === "real model: ai core unified public parking") {
-            expect(parking).toContain("real model: ai core unified");
-            expect(parking).toContain("core-public-parking");
-          } else expect(store.some(r => r.id === row.reference)).toBe(true);
+          expect(store.some(r => r.id === row.reference)).toBe(true);
         }
         if (row.domain === "manager") expect(manager).toContain(row.reference!);
       }

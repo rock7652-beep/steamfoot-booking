@@ -6,7 +6,6 @@ import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { parseStoreAiToolResult, storeAiToolFact } from "./store-ai-tool-facts";
-import { publicLocationAppendix, publicLocationReply, readPublicLocationResult, SPECIFIC_PUBLIC_PLACE_UNVERIFIED, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL } from "./store-ai-public-lookup";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
 import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, onDay, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
@@ -310,7 +309,7 @@ function claimsMemorySaved(text: string) {
 const INTERNAL_TERM = /核准(?:資料|資訊|來源|知識)|approvedKnowledge|sourceIds?\b|storePreference|recentConversation|knowledge-index|line-guidance/i;
 // Only the AI's own tool names: store contacts such as 「@warm_steam」 or 「customer_service@…」 are not internal (Codex P2).
 export const STORE_AI_TOOL_NAMES = ["book_appointment", "change_booking_people", "forget_memory", "get_available_slots", "get_course_catalog", "get_course_schedule", "get_beauty_available_times", "get_my_beauty_bookings", "get_my_beauty_plans", "get_beauty_reschedule_times",
-  "get_my_bookings", "get_my_course_balance", "get_my_course_bookings", "get_my_entitlements", "get_store_knowledge", STORE_PUBLIC_LOOKUP_TOOL, "move_some_people", "relay_customer_request", "remember_preference", "report_cannot_attend",
+  "get_my_bookings", "get_my_course_balance", "get_my_course_bookings", "get_my_entitlements", "get_store_knowledge", "move_some_people", "relay_customer_request", "remember_preference", "report_cannot_attend",
   "report_late_arrival", "request_booking_change", "request_human_support", "reschedule_booking"] as const;
 const TOOL_NAME = new RegExp(`(?<![\\w@.])(?:${STORE_AI_TOOL_NAMES.join("|")})(?![\\w@])`);
 // A reply that only promises to look something up ("我幫您查詢一下", "請稍候") and stops there: the AI cannot reply
@@ -456,12 +455,9 @@ export function parseStoreDialogue(
   // approved values (AI Native Framework C; a customer-sent poster cannot authorise 「體驗 NT$99」).
   // What the customer said or sent (an image, a remembered preference) is never an approved fact or price.
   // Messages kept while a person held the conversation are the customer's words too (conversation context).
-  const external = [...toolResults].reverse().find(s => s.id === STORE_PUBLIC_LOOKUP_SOURCE && s.title === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(s.text).status === "found");
-  const publicResult = external ? readPublicLocationResult(external.text) : null;
-  const corpus = sources.filter((s) => ![CUSTOMER_IMAGE_SOURCE_ID, STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID, STORE_AI_CONTEXT_SOURCE_ID, STORE_PUBLIC_LOOKUP_SOURCE].includes(s.id))
+  const corpus = sources.filter((s) => ![CUSTOMER_IMAGE_SOURCE_ID, STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID, STORE_AI_CONTEXT_SOURCE_ID].includes(s.id))
     .map((s) => s.text).join("\n");
-  for (const url of text.match(URL) ?? []) if (!storeAiLinkApproved(url, corpus)
-    && !(publicResult?.status === "found" && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) && publicResult.citations.some(c => c.url === url))) throw Error("UNAPPROVED_URL");
+  for (const url of text.match(URL) ?? []) if (!storeAiLinkApproved(url, corpus)) throw Error("UNAPPROVED_URL");
   const approvedAmounts = amounts(corpus);
   const customerAmounts = amounts(customerStatements);
   const budgets = customerBudgets(customerStatements);
@@ -522,19 +518,7 @@ export function parseStoreDialogue(
   if (HANDOVER_CLAIM.test(text) && !toolResults.some((s) => s.receipt?.handedOver === true)) throw Error("OPERATION_CLAIM");
   if (claimsMemorySaved(text) && !toolResults.some(s => s.title === "remember_preference" && s.receipt?.saved === true)) throw Error("OPERATION_CLAIM");
   if (MEMORY_DELETED_CLAIM.test(text) && !toolResults.some(s => s.title === "forget_memory" && s.receipt?.deleted === true)) throw Error("OPERATION_CLAIM");
-  // Render the separately sourced information with its clickable citations; it is not a store-policy receipt.
-  const publicText = publicResult && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? publicLocationAppendix(publicResult, text)
-    : publicResult?.status === "found" && publicResult.specificPlaceUnverified ? SPECIFIC_PUBLIC_PLACE_UNVERIFIED : null;
-  const reply = publicText ? `${text}\n\n${publicText}` : text;
-  if (reply.length > AI_CUSTOMER_REPLY_CHARS) {
-    // For a standalone public lookup, the complete sourced receipt is more useful than
-    // rejecting it because the model repeated its facts. Never discard another operation's reply.
-    const direct = publicResult && cited.length === 1 && cited[0] === STORE_PUBLIC_LOOKUP_SOURCE &&
-      toolResults.every(s => s.id === STORE_PUBLIC_LOOKUP_SOURCE) ? publicLocationReply(publicResult) : null;
-    if (direct) return { text: direct, sourceIds: cited, simulatedAction };
-    throw Error("INVALID_TEXT");
-  }
-  return { text: reply, sourceIds: cited, simulatedAction };
+  return { text, sourceIds: cited, simulatedAction };
 }
 
 export function storeDialogueInstructions(settings: AiButlerSettings, storeName: string, channel: "TRIAL" | "LINE" | "MSGR" = "TRIAL", steamfoot = false, careTurn = false) {
@@ -589,31 +573,13 @@ export function storeDialogueDomain(
     = { simulatedAction: "none", results: [], calls: [], wrote: false };
   // Tool results this turn, so a reply that could not be validated still reports what really happened.
   // Each tool also carries its partial-result fact summary (B), written once in store-ai-tool-facts.ts.
-  const canMutate = (tool: AiDialogueTool) => !tool.referenceOnly && tool.kind !== "query";
-  const hasMutationTools = tools.some(canMutate);
   tools = tools.map((tool) => ({ ...tool, summarize: tool.summarize ?? storeAiToolFact(tool.name),
-    run: async (args, context) => {
-      const writes = canMutate(tool);
+    run: async (args) => {
+      const writes = !tool.referenceOnly && tool.kind !== "query";
       // A write that failed midway may still have committed: counted as done (outcome unknown).
-      const out = await tool.run(args, context).catch((error) => { if (writes) captured.wrote = true; throw error; });
+      const out = await tool.run(args).catch((error) => { if (writes) captured.wrote = true; throw error; });
       captured.results.push(out.text); captured.calls.push({ name: tool.name, text: out.text });
-      if (writes && wroteSomething(out.text)) captured.wrote = true;
-      // Keep external text out of turns that can execute store work. The server renders the full receipt.
-      if (tool.name === STORE_PUBLIC_LOOKUP_TOOL) {
-        const location = readPublicLocationResult(out.text);
-        if (location.status === "found") {
-          const sourceRefs = new Map(location.citations.map(({url}, index) => [url, index + 1]));
-          return { ...out, text: JSON.stringify({ status: "found",
-            ...(location.partial ? { partial: true } : {}),
-            ...(location.specificPlaceUnverified ? { specificPlaceUnverified: true } : {}),
-            sourcesAttachedBySystem: true,
-            externalEvidence: (location.blocks ?? [location]).map(({summary, citations}) => ({
-              ...(!hasMutationTools ? {summary} : {}), sourceRefs: citations.map(({url}) => sourceRefs.get(url)),
-            })),
-          }) };
-        }
-      }
-      return out; } }));
+      if (writes && wroteSomething(out.text)) captured.wrote = true; return out; } }));
   const sources = settings.styleNote
     ? [...knowledge.sources, { id: "storePreference", title: "店家服務方式偏好", url: "", text: settings.styleNote }]
     : knowledge.sources;
@@ -656,15 +622,7 @@ export function storeDialogueDomain(
     }))(channel !== "TRIAL" && list.some((s) => s.id === STORE_ACTIONS_SOURCE_ID && s.text.includes(EXECUTED_RECORD_LABEL)))),
     parse: (output, list, profile, statements) => {
       let answer;
-      try {
-        // Only restore the actual lookup receipt if the provider still includes this tool in the current evidence.
-        const found = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL &&
-          readPublicLocationResult(c.text).status === "found");
-        const withPublicReceipt = found && list.some(s => s.id === STORE_PUBLIC_LOOKUP_SOURCE && s.title === STORE_PUBLIC_LOOKUP_TOOL)
-          ? [...list, { id: STORE_PUBLIC_LOOKUP_SOURCE, title: STORE_PUBLIC_LOOKUP_TOOL, url: "", text: found.text }]
-          : list;
-        answer = parseStoreDialogue(output, withPublicReceipt, statements, tools.length > 0, channel !== "TRIAL");
-      } catch (error) {
+      try { answer = parseStoreDialogue(output, list, statements, tools.length > 0, channel !== "TRIAL"); } catch (error) {
         // A reply that misquotes a total: if no answer passes, the fallback states the verified totals instead (the
         // shared partial-result summary), never the model's number.
         if (error instanceof Error && error.message === "OPERATION_TOTAL") captured.verified = executedTotalsIn(
@@ -677,15 +635,8 @@ export function storeDialogueDomain(
       return { text: answer.text, sourceIds: answer.sourceIds, profile };
     },
   };
-  const fallbackText = (partial: string[] = []) => {
-    const facts = [...new Set([...captured.verified ?? [], ...partial])];
-    const external = [...captured.calls].reverse().find(c => c.name === STORE_PUBLIC_LOOKUP_TOOL && readPublicLocationResult(c.text).status === "found");
-    const publicText = external ? publicLocationReply(readPublicLocationResult(external.text)) : null;
-    if (publicText && !facts.length && captured.calls.every(c => c.name === STORE_PUBLIC_LOOKUP_TOOL)) return publicText;
-    const base = storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"), facts);
-    // Keep all citations together; never truncate a URL.
-    return publicText && base.length + publicText.length + 2 <= 1200 ? `${base}\n\n${publicText}` : base;
-  };
+  const fallbackText = (partial: string[] = []) => storeFallbackReply(captured.results, tools.some((t) => t.name === "request_human_support"),
+    [...new Set([...captured.verified ?? [], ...partial])]);
   return { domain, captured, fallbackText };
 }
 
