@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_SERVICE_WAIT } from "./ai-customer-service-framework";
 import { ALLIANCE_BRANCH_CONNECTION_TIERS } from "@/lib/alliance-subscription";
-import { PLAN_PICK_ONE, PUBLIC_PRICING_PLANS } from "@/lib/public-pricing-offer";
+import { pickOne, PLAN_PICK_ONE, PUBLIC_PRICING_PLANS } from "@/lib/public-pricing-offer";
 import { PUBLIC_ADDON_GROUPS } from "@/lib/public-marketing-copy";
 const needIds = [
   "booking",
@@ -71,6 +71,7 @@ function multiStoreTotals(planId: string, sentence: string): string[] {
     .map(String);
 }
 
+const PICK_ONE_WORDS = ["選1", "選一", "擇一"];
 const extractedProfile = brandProfileSchema.omit({ lastSources: true });
 const brandActions = ["answer", "handoff", "wait", "privacy_refusal", "quote_facts", "clarify_operation"] as const;
 const dialogueAnswer = z
@@ -253,7 +254,7 @@ export function parseBrandDialogue(
       const group = PLAN_PICK_ONE[plan.id as keyof typeof PLAN_PICK_ONE];
       if (!group.some(item => clause.includes(item))) continue;
       if (!["含", "包括", "免費", "附贈"].some(term => clause.includes(term))) continue;
-      if (!plans.includes(plan) || !["選1", "選一", "擇一"].some(term => clause.includes(term)))
+      if (!plans.includes(plan) || !PICK_ONE_WORDS.some(term => clause.includes(term)))
         throw Error("UNSUPPORTED_CLAIM");
     }
     if (
@@ -465,6 +466,19 @@ export function parseBrandDialogue(
     )
   )
     throw Error("PRIVATE_DATA");
+  // Several pick-one items offered with a plan read as all included. The system adds the official rule
+  // instead of judging the wording; an answer that already states the choice is left as it is.
+  const sentences = factText.split(/[。！？\n]/u).map(normalizeClaim);
+  const rules = plans.flatMap((plan) => {
+    if (!(plan.id in PLAN_PICK_ONE)) return [];
+    const group = PLAN_PICK_ONE[plan.id as keyof typeof PLAN_PICK_ONE];
+    const about = sentences.filter((sentence) => group.some((item) => sentence.includes(item)));
+    return about.some((sentence) => sentence.includes(plan.name) && group.filter((item) => sentence.includes(item)).length > 1) &&
+      !about.some((sentence) => PICK_ONE_WORDS.some((word) => sentence.includes(word)))
+      ? [`${plan.name}的${pickOne(group)}。`] : [];
+  });
+  if (rules.length) text = [text, ...rules].join("\n\n");
+  if (text.length > AI_CUSTOMER_REPLY_CHARS) throw Error("UNSUPPORTED_CLAIM");
   const next = choice.profile;
   return {
     text,

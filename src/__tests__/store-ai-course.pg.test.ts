@@ -731,6 +731,32 @@ it.skipIf(!enabled)("M2: a verified member's past classes are read live as facts
   expect(JSON.stringify(body(transport))).not.toContain("本店預約紀錄");
 });
 
+it.skipIf(!enabled)("a full class: the catalog gives the same class's next bookable time and seats, by the schedule's own rule", async () => {
+  await seed();
+  const later = addTaiwanDuration(toLocalDateStr(), 3, "DAY");
+  const full = await courseSession(STORE, { name: "補課同類班", time: "19:00", capacity: 1 });
+  await book(full, "mem-b", "card-b");
+  await courseSession(STORE, { name: "補課同類班", time: "17:00", date: later, capacity: 4 });
+  const ask = async () => {
+    const transport = vi.fn<typeof fetch>()
+      .mockImplementationOnce(call("get_course_catalog", {}, "c1"))
+      .mockImplementationOnce(call("get_course_schedule", { date: later }, "c2"))
+      .mockImplementationOnce(final("已查到同類班的時段。", ["tool-course-catalog", "tool-course-schedule"]));
+    expect(await send("U-guest", "這班滿了，可以換同類的別班嗎？", transport)).toBe("REPLIED");
+    const [catalog, schedule] = outputs(transport);
+    return { open: catalog.classes.find((c: { name: string }) => c.name === "補課同類班").selfBookableNext,
+      row: schedule.classes.find((c: { name: string }) => c.name === "補課同類班") };
+  };
+  const first = await ask();
+  expect(first.open).toEqual([{ date: later, weekday: expect.any(String), time: "17:00", seatsLeft: 4 }]);
+  expect(first.row).toMatchObject({ seatsLeft: 4, selfBookable: true });
+  // The store stops member self-booking: neither lookup offers it.
+  await coursePrisma.courseBookingRule.upsert({ where: { storeId: STORE }, create: { storeId: STORE, selfBookingEnabled: false } as never, update: { selfBookingEnabled: false } });
+  const closed = await ask();
+  expect(closed.open).toEqual([]);
+  expect(closed.row).toMatchObject({ selfBookable: false });
+});
+
 it.skipIf(!enabled)("M5 K2: the course catalog is read on demand from the store's live data, public fields only", async () => {
   await seed();
   // A single charge with a first-trial price; its cost fields must never reach a customer.

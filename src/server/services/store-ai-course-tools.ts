@@ -51,29 +51,20 @@ async function coachNames(storeId: string, ids: string[], database: typeof prism
   return new Map(rows.map((r) => [r.id, r.displayName]));
 }
 
-/** Caller authorizes the store and date. Only the AI prompt needs a class count cap. */
-export async function readOpenCourseDay(storeId: string, date: string, deps: CourseDeps = {}, limit?: number) {
-  const { database = prisma, course = coursePrisma, now = Date.now } = deps;
-  const [rule, sportsRules, shop] = await Promise.all([
+const SEATS_TAKEN = { select: { bookings: { where: { status: { not: "CANCELLED" } } } } } as const;
+type SeatedSession = { startsAt: Date; capacity: number; teacherAttendance: string | null; releasedAt: Date | null; _count: { bookings: number } };
+/** The one rule for seats left and whether a member may book a class now; the day lookup and the catalog share it. */
+async function courseSelfBooking(storeId: string, database: typeof prisma, course: typeof coursePrisma, at: Date) {
+  const [rule, shop] = await Promise.all([
     course.courseBookingRule.findUnique({ where: { storeId }, select: { selfBookingEnabled: true, bookingLeadMinutes: true } }),
-    readSportsSessionRules(storeId),
     database.shopConfig.findUnique({ where: { storeId }, select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true } }),
   ]);
-  const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
-  const select = { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, capacity: true, coachId: true, teacherAttendance: true, releasedAt: true, room: { select: { name: true } },
-      _count: { select: { bookings: { where: { status: { not: "CANCELLED" } } } } } } as const;
-  const sessions = await course.courseSession.findMany({
-    where: courseMemberOpenSessionWhere(storeId, dayRange(date), assigned),
-    select, orderBy: { startsAt: "asc" }, ...(limit ? { take: limit } : {}),
-  });
-  const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
   const selfBooking = rule?.selfBookingEnabled ?? true;
   const leadMs = (rule?.bookingLeadMinutes ?? 0) * 60_000;
   // Same booking window the course booking service enforces for members (course-booking.ts).
-  const at = new Date(now());
   const window = resolveCustomerBookingWindow(shop, at);
   const windowOpen = !window.opensAt || at >= window.opensAt;
-  const availability = (s: typeof sessions[number]) => {
+  const availability = (s: SeatedSession) => {
     const seatsLeft = Math.max(0, s.capacity - s._count.bookings);
     const inWindow = windowOpen && s.startsAt <= window.closesAt;
     // Same stops the booking service rejects: the teacher is on leave or absent, or the slot was released.
@@ -82,6 +73,24 @@ export async function readOpenCourseDay(storeId: string, date: string, deps: Cou
       selfBookable: selfBooking && inWindow && seatsLeft > 0 && s.startsAt.getTime() - leadMs > at.getTime(),
       ...(selfBooking && !inWindow ? { notOpenYet: true } : {}) };
   };
+  return { rule, shop, selfBooking, availability };
+}
+
+/** Caller authorizes the store and date. Only the AI prompt needs a class count cap. */
+export async function readOpenCourseDay(storeId: string, date: string, deps: CourseDeps = {}, limit?: number) {
+  const { database = prisma, course = coursePrisma, now = Date.now } = deps;
+  const at = new Date(now());
+  const [{ rule, shop, selfBooking, availability }, sportsRules] = await Promise.all([
+    courseSelfBooking(storeId, database, course, at), readSportsSessionRules(storeId),
+  ]);
+  const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
+  const select = { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, capacity: true, coachId: true, teacherAttendance: true, releasedAt: true, room: { select: { name: true } },
+      _count: SEATS_TAKEN } as const;
+  const sessions = await course.courseSession.findMany({
+    where: courseMemberOpenSessionWhere(storeId, dayRange(date), assigned),
+    select, orderBy: { startsAt: "asc" }, ...(limit ? { take: limit } : {}),
+  });
+  const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
   const classes = sessions.map(s => ({ name: s.nameSnapshot, time: hhmm(s.startsAt), endTime: hhmm(s.endsAt),
     coach: coaches.get(s.coachId) ?? null, room: s.room.name, ...availability(s) }));
   // Only the bounded AI lookup needs alternatives. Same public scope and booking rules, never a catalog estimate.
@@ -136,7 +145,7 @@ export function storeAiCourseTools(storeId: string, settings: Pick<AiButlerSetti
 }
 
 export const STORE_AI_COURSE_CATALOG_DAYS = 28;
-const MAX_CATALOG_CLASSES = 20, MAX_SUBJECTS = 30, MAX_TRIAL_SLOTS = 10;
+const MAX_CATALOG_CLASSES = 20, MAX_SUBJECTS = 30, MAX_TRIAL_SLOTS = 10, MAX_OPEN_SESSIONS = 3;
 /**
  * M5 K4: rooms the store opens for rental with their public hourly rate, resident when any (a few rows; read every
  * turn, so a changed rate is current). Rental is arranged by the store only: quote, then relay.
@@ -168,7 +177,8 @@ const clip = (text: string, max: number) => { const t = text.replace(/\s+/g, " "
 async function courseCatalog(storeId: string, database: typeof prisma, course: typeof coursePrisma, now: number, quotePrices: boolean) {
   const today = toLocalDateStr(new Date(now));
   const range = { start: new Date(now), end: dayRange(addTaiwanDuration(today, STORE_AI_COURSE_CATALOG_DAYS, "DAY")).end };
-  const [sportsRules, store, music] = await Promise.all([
+  const [{ availability }, sportsRules, store, music] = await Promise.all([
+    courseSelfBooking(storeId, database, course, new Date(now)),
     readSportsSessionRules(storeId),
     database.store.findUnique({ where: { id: storeId }, select: { slug: true } }),
     isMusicStore(storeId, database),
@@ -176,7 +186,7 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
   const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
   const [{ rows: sessions, through }, subjects] = await Promise.all([
     course.courseSession.findMany({ where: courseMemberOpenSessionWhere(storeId, range, assigned),
-      select: { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, teacherAttendance: true, releasedAt: true,
+      select: { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, coachId: true, teacherAttendance: true, releasedAt: true, capacity: true, _count: SEATS_TAKEN,
         room: { select: { name: true, location: true, equipment: true, details: true } }, template: { select: { description: true, precautions: true } } },
       orderBy: { startsAt: "asc" }, take: STORE_AI_CATALOG_MAX_SESSIONS + 1 }).then((rows) => {
       // More sessions than read: the catalog covers whole days up to the last one read, and says so (a class
@@ -198,21 +208,23 @@ async function courseCatalog(storeId: string, database: typeof prisma, course: t
   const waitlist = await import("./course-waitlist").then((m) => m.getCourseWaitlistSettings(storeId, course)).catch(() => null);
   const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
   const groups = new Map<string, { name: string; minutes: number; times: Set<string>; coaches: Set<string>; rooms: Set<string>; count: number;
-    next: string; description: string; precautions: string }>();
+    next: string; open: { date: string; weekday: string; time: string; seatsLeft: number }[]; description: string; precautions: string }>();
   const roomInfo = new Map<string, Record<string, string>>();
   for (const s of sessions) {
     const date = toLocalDateStr(s.startsAt);
     const g = groups.get(s.nameSnapshot) ?? { name: s.nameSnapshot, minutes: Math.round((s.endsAt.getTime() - s.startsAt.getTime()) / 60_000), times: new Set(),
       coaches: new Set(), rooms: new Set(), count: 0, next: `${date}（${weekday(date)}）${hhmm(s.startsAt)}`,
-      description: s.template.description, precautions: s.template.precautions };
+      open: [], description: s.template.description, precautions: s.template.precautions };
     g.times.add(`${weekday(date)} ${hhmm(s.startsAt)}`);
     const coach = coaches.get(s.coachId); if (coach) g.coaches.add(coach);
     g.rooms.add(s.room.name); g.count += 1;
+    const state = availability(s);
+    if ("seatsLeft" in state && state.selfBookable && g.open.length < MAX_OPEN_SESSIONS) g.open.push({ date, weekday: weekday(date), time: hhmm(s.startsAt), seatsLeft: state.seatsLeft });
     if (s.room.location.trim() || s.room.equipment.trim() || s.room.details.trim()) roomInfo.set(s.room.name, roomFacts(s.room));
     groups.set(s.nameSnapshot, g);
   }
   const classes = [...groups.values()].slice(0, MAX_CATALOG_CLASSES).map((g) => ({ name: g.name, minutes: g.minutes,
-    weeklyTimes: [...g.times].slice(0, 12), coaches: [...g.coaches], rooms: [...g.rooms], classesInPeriod: g.count, next: g.next,
+    weeklyTimes: [...g.times].slice(0, 12), coaches: [...g.coaches], rooms: [...g.rooms], classesInPeriod: g.count, next: g.next, selfBookableNext: g.open,
     ...(g.description.trim() ? { description: clip(g.description, 300) } : {}), ...(g.precautions.trim() ? { precautions: clip(g.precautions, 300) } : {}) }));
   // Teachers qualified for a subject: the same qualification ids the teaching rules use (musicTeachingQualifications).
   const shown = subjects.slice(0, MAX_SUBJECTS);
@@ -271,7 +283,7 @@ export function storeAiCourseCatalogTool(storeId: string, settings: Pick<AiButle
   if (!settings.capabilities.availability) return [];
   return [{
     name: "get_course_catalog",
-    description: "顧客問有哪些課、誰教、體驗課、上課要帶什麼、教室、候補時查詢：近 28 天課程（時長、每週時段、授課人員、教室、說明與注意事項）、教學科目與老師、首次體驗的時間價格與預約入口。特定日期名額用 get_course_schedule。資料可能隨時修改，顧客再問或要確認時重新查詢。",
+    description: "顧客問有哪些課、誰教、體驗課、上課要帶什麼、教室、候補時查詢：近 28 天課程（時長、每週時段、授課人員、教室、說明與注意事項）、教學科目與老師、首次體驗的時間價格與預約入口；selfBookableNext 是各課程最近可自行預約且有名額的場次。特定日期名額用 get_course_schedule。資料可能隨時修改，顧客再問或要確認時重新查詢。",
     parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
     sourceId: "tool-course-catalog",
     kind: "query",
@@ -366,6 +378,7 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
           changeRules: {
             selfLeave: courseSelfLeaveEnabled(rule) ? `會員可於會員專區自行請假${lead ? `（開課前 ${lead} 分鐘以前）` : ""}` : "門市未開放自行請假，請假由門市處理",
             selfReschedule: courseSelfRescheduleEnabled(rule) ? `會員可於會員專區自行改期${lead ? `（原課程開課前 ${lead} 分鐘以前）` : ""}` : "門市未開放自行改期，改期由門市處理",
+            newBooking: "以上改期規則只適用已預約的課程；用方案可用堂數另外預約課程不是改期，能否自行預約看課表的 selfBookable",
             ai: bookingWork.length ? `AI 可依上述規則代為${bookingWork.join("、")}；未開放或已過截止時間時轉達門市處理`
               : "AI 不直接請假、改期或取消；未開放自行處理時可轉達門市",
           },

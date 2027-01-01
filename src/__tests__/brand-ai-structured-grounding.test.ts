@@ -127,6 +127,21 @@ describe("plan entitlements stay bound to the public choice group", () => {
     expect(() => parse("基本版內含資料匯出。", ["plan-BASIC"])).toThrow("UNSUPPORTED_CLAIM");
     expect(() => parse("專業版適合回訪。月結管理也免費。")).toThrow("UNSUPPORTED_CLAIM");
   });
+  it("adds the official rule when several pick-one items are offered with the plan", () => {
+    const rule = "專業版的健康追蹤／月結管理／課程候補免費任選 1 項。";
+    const ids = ["plan-BASIC", "plan-GROWTH"];
+    const draft = "可先看基本版；若想把健康追蹤、月結管理、課程候補納入，則比較專業版。";
+    expect(parse(draft, ids)?.text).toBe(`${draft}\n\n${rule}`);
+    const stated = "需要健康追蹤、月結管理或課程候補時可比較專業版，這三項免費任選 1 項。";
+    expect(parse(stated, ids)?.text).toBe(stated);
+    for (const plain of ["想要課程候補可比較專業版。", "專業版內含現金抽屜和資料匯出。", "你最需要解決的是課程候補還是健康追蹤？"])
+      expect(parse(plain, ids)?.text).toBe(plain);
+  });
+  it("keeps the trial conditions in the same source as the monthly price", () => {
+    const text = plans.find((s) => s.id === "subscription")!.text;
+    expect(text).toContain("正式使用按方案收費");
+    expect(text).toContain("起算 30 天");
+  });
   it("allows the actual choices and ordinary included benefits", () => {
     expect(parse("專業版的健康追蹤、月結管理、課程候補免費任選 1 項。")).toBeTruthy();
     expect(parse("專業版內含現金抽屜和資料匯出。")).toBeTruthy();

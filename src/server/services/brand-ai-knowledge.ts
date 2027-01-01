@@ -145,7 +145,9 @@ export function brandKnowledge(query: string, now = Date.now(), context?: {quest
       "subscription",
       "月繳條件及資料政策",
       "/pricing",
-      PUBLIC_MONTHLY_SUBSCRIPTION_COPY + "\n" + PUBLIC_SUBSCRIPTION_RETENTION,
+      PUBLIC_MONTHLY_SUBSCRIPTION_COPY + "\n" + PUBLIC_SUBSCRIPTION_RETENTION +
+        // Whether something is free and what it costs are one question: both halves live in the same source.
+        "\n正式使用按方案收費；正式使用前可先免費體驗：" + PUBLIC_TRIAL_COPY.activation,
     ),
     source(
       "branches",

@@ -1,4 +1,5 @@
 import "server-only";
+import { BOOKING_CHANGE_KIND_PARAMETER, isRequestedBookingChange } from "./store-ai-reschedule-choice";
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/db";
 import { AppError } from "@/lib/errors";
@@ -284,12 +285,14 @@ export function storeAiCustomerTools(input: {
       description: "想調整預約但沒有可直接執行的工具時（例如增減人數、同行者分開改期或取消、部分同行者未到），把需求整理成一句話通知店長決定；不會變更預約，由門市回覆顧客。",
       parameters: {
         type: "object", additionalProperties: false,
-        properties: { bookingId: { type: "string" }, request: { type: "string", maxLength: 200, description: "顧客的需求摘要" } },
-        required: ["bookingId", "request"],
+        properties: { bookingId: { type: "string" }, kind: BOOKING_CHANGE_KIND_PARAMETER, request: { type: "string", maxLength: 200, description: "顧客的需求摘要" } },
+        required: ["bookingId", "kind", "request"],
       },
       sourceId: "tool-store-request",
       run: async (args) => {
-        const { bookingId, request } = (args ?? {}) as { bookingId?: unknown; request?: unknown };
+        const { bookingId, kind, request } = (args ?? {}) as { bookingId?: unknown; kind?: unknown; request?: unknown };
+        if (!isRequestedBookingChange(kind)) return { text: JSON.stringify({ bookingChanged: false, managerNotified: false, error: "CHANGE_NOT_REQUESTED",
+          reason: "顧客這次沒有要求調整，未通知門市；依查到的預約現況回答。" }) };
         const text = typeof request === "string" ? request.trim().slice(0, 200) : "";
         const booking = await ownedBooking(storeId, customer.customerId, bookingId, database);
         if (!booking || !text) return { text: JSON.stringify({ managerNotified: false, error: booking ? "EMPTY_REQUEST" : "BOOKING_NOT_FOUND" }) };

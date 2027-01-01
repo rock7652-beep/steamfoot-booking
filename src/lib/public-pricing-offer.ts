@@ -5,7 +5,8 @@ export const PLAN_PICK_ONE = {
   BASIC: ["資料匯出", "現金抽屜"],
   GROWTH: ["健康追蹤", "月結管理", "課程候補"],
 } as const;
-const pickOne = (items: readonly string[]) => items.join("／") + "免費任選 1 項";
+/** The one wording of a pick-one entitlement, for the pricing page and the AI alike. */
+export const pickOne = (items: readonly string[]) => items.join("／") + "免費任選 1 項";
 export const PUBLIC_PRICING_PLANS = [
   {
     id: "BASIC",

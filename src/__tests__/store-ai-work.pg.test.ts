@@ -191,7 +191,7 @@ it.skipIf(!enabled)("completed store work is never repeated and is not pushed ag
 it.skipIf(!enabled)("a request to the manager closes when the customer then changes that booking", async () => {
   await seed("DEDUCT_WITH_MAKEUP");
   await booking("bk-ask", 30, { people: 2 });
-  const ask = toolTurns([["request_booking_change", { bookingId: "bk-ask", request: "想把其中一位換成朋友" }]], "已通知門市。", "tool-store-request");
+  const ask = toolTurns([["request_booking_change", { bookingId: "bk-ask", kind: "PEOPLE", request: "想把其中一位換成朋友" }]], "已通知門市。", "tool-store-request");
   await turn({ turn: 0 }, ask, "想換人");
   expect(await pendingRequests()).toMatchObject([{ targetId: "bk-ask", handledAt: null }]);
   const cancel = toolTurn("report_cannot_attend", { bookingId: "bk-ask", confirm: true }, "已為您取消。");
@@ -235,13 +235,26 @@ it.skipIf(!enabled)("deductions still need the customer's confirmation: a previe
 it.skipIf(!enabled)("changes customers cannot make themselves go to the manager once; the booking stays as it is", async () => {
   await seed("DEDUCT_WITH_MAKEUP");
   await booking("bk-split", 30, { people: 2 });
-  const ask = toolTurns([["request_booking_change", { bookingId: "bk-split", request: "一位維持原時段，另一位改到 19:30" }]], "已通知門市，確認後會回覆您。", "tool-store-request");
+  const ask = toolTurns([["request_booking_change", { bookingId: "bk-split", kind: "SPLIT", request: "一位維持原時段，另一位改到 19:30" }]], "已通知門市，確認後會回覆您。", "tool-store-request");
   const answer = await turn({ turn: 0 }, ask, "一位維持，一位改七點半");
   expect(outputs(ask)[0]).toMatchObject({ bookingChanged: false, managerNotified: true });
   expect(answer.outcome).toBe("ANSWER"); // backed by the notice that was actually sent
   expect(notices).toMatchObject([{ needsManager: true }]);
   expect(notices[0].eventKey).toMatch(/^ai-request:bk-split:/);
   expect(await prisma.booking.findUnique({ where: { id: "bk-split" } })).toMatchObject({ people: 2, bookingStatus: "PENDING" });
+});
+
+it.skipIf(!enabled)("a customer who asks for the result and says not to send again causes no manager notice", async () => {
+  await seed("DEDUCT_WITH_MAKEUP");
+  await booking("bk-hold", 30);
+  for (const kind of ["NONE", "RESCHEDULE", undefined]) {
+    const ask = toolTurns([["request_booking_change", { bookingId: "bk-hold", ...(kind ? { kind } : {}), request: "改到 16:00" }]], "目前仍是原預約時間，沒有改成功。", "tool-store-request");
+    await turn({ turn: 0 }, ask, "你剛才說已送出改期，畫面還顯示原時間。先不要再送，現在到底有沒有改成功？");
+    expect(outputs(ask)[0]).toMatchObject({ bookingChanged: false, managerNotified: false, error: "CHANGE_NOT_REQUESTED" });
+  }
+  expect(notices).toEqual([]);
+  expect(await pendingRequests()).toEqual([]);
+  expect(await prisma.booking.findUnique({ where: { id: "bk-hold" } })).toMatchObject({ bookingStatus: "PENDING" });
 });
 
 it.skipIf(!enabled)("late arrival: notifies the store for today's booking only, when the store allows it", async () => {

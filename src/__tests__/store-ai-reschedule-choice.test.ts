@@ -60,3 +60,18 @@ it("requires a choice after read-only availability produced alternatives", async
   expect(JSON.parse(result.text)).toMatchObject({ error: "RESCHEDULE_SLOT_CHOICE_REQUIRED", requestRecorded: false });
   expect(candidate.run).not.toHaveBeenCalled();
 });
+
+it("does not relay a move the customer declined, but still relays other needs that contain a refusal", async () => {
+  const hold = "先不要再送，現在到底有沒有改成功？";
+  const ask = tool("request_booking_change");
+  const refused = await guardStoreAiRescheduleChoice(ask, { turn: 1 }, hold).run({ bookingId: "booking", kind: "RESCHEDULE", request: "改到 16:00" });
+  expect(JSON.parse(refused.text)).toMatchObject({ error: "CHANGE_NOT_REQUESTED", managerNotified: false });
+  expect(ask.run).not.toHaveBeenCalled();
+  const move = tool("reschedule_booking");
+  const blocked = await guardStoreAiRescheduleChoice(move, { turn: 1 }, hold).run({ ...original, confirm: false });
+  expect(JSON.parse(blocked.text)).toMatchObject({ error: "REVIEW_REQUIRED", reason: expect.stringContaining("沒有交給門市") });
+  expect(move.run).not.toHaveBeenCalled();
+  await guardStoreAiRescheduleChoice(ask, { turn: 1 }, "不要兩位了，改成一位").run({ bookingId: "booking", kind: "PEOPLE", request: "改為一位" });
+  await guardStoreAiRescheduleChoice(ask, { turn: 1 }, "請門市幫我改到下週").run({ bookingId: "booking", kind: "RESCHEDULE", request: "改到下週" });
+  expect(ask.run).toHaveBeenCalledTimes(2);
+});
