@@ -9,10 +9,12 @@ import { computeDaySlots } from "./day-slot-availability";
 // current customer turn (including unanswered fragments) supplies the scope.
 function hasAvailabilityScope(turn: string) {
   const text = turn.normalize("NFKC");
-  return storeAiClockTimes(text).size > 0 ||
-    ["時段", "名額", "空位", "有位", "有空", "幾點", "何時", "哪天", "什麼時候",
-      "今天", "今日", "明天", "明日", "後天", "週", "星期", "禮拜", "早上", "上午", "下午", "晚上"]
-      .some(unit => text.includes(unit)) || /\d{1,2}(?:月|\/|-)\d{1,2}/u.test(text);
+  return ["時段", "名額", "空位", "空檔", "有位", "有空", "幾點", "何時", "哪天", "什麼時候", "預約", "訂位", "改期", "加人"]
+    .some(unit => text.includes(unit)) || storeAiClockTimes(text).size > 0 ||
+    text.split("\n").some(part => {
+      const day = part.trim();
+      return isAnalysisDate(day) || ["今天", "今日", "明天", "明日", "後天", "早上", "上午", "下午", "晚上"].includes(day);
+    });
 }
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];

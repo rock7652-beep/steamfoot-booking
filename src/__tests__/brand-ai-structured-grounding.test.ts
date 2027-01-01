@@ -123,6 +123,7 @@ describe("plan entitlements stay bound to the public choice group", () => {
   it("rejects the unqualified recommendation in a multi-plan answer even without prices", () => {
     expect(() => parse("如果目前主要需求是手機預約與顧客資料管理，可先從基本版評估；若也需要課程候補、分析或健康追蹤，專業版包含課程候補，相關加購項目則可依需求再比較。",
       ["plan-BASIC", "plan-GROWTH"])).toThrow("UNSUPPORTED_CLAIM");
+    expect(() => parse("基本版現金抽屜和資料匯出任選一項，專業版內含課程候補。", ["plan-BASIC", "plan-GROWTH"])).toThrow("UNSUPPORTED_CLAIM");
     expect(() => parse("基本版內含資料匯出。", ["plan-BASIC"])).toThrow("UNSUPPORTED_CLAIM");
     expect(() => parse("專業版適合回訪。月結管理也免費。")).toThrow("UNSUPPORTED_CLAIM");
   });

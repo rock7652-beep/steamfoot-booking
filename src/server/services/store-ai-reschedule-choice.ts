@@ -12,6 +12,8 @@ export function activeStoreAiRescheduleChoice(session: StoreAiSession) {
   return pending && Date.now() - pending.at <= STORE_AI_CONFIRM_TTL_MS ? pending : undefined;
 }
 
+const CHOICE_WORDS = ["改到", "改成", "改至", "我選", "就選"];
+
 function explicitChange(text: string, confirm: boolean) {
   return !/不要|別改|不改|不用改/.test(text) && (!confirm || !/或是|或者|有空|有位|有名額|[?？]/.test(text));
 }
@@ -23,7 +25,7 @@ function customerSelectedSlot(message: string, args: Record<string, unknown>) {
   const dates = [...text.matchAll(/\b\d{4}-\d{2}-\d{2}\b/g)];
   const times = [...text.matchAll(/\b(?:[01]\d|2[0-3]):[0-5]\d\b/g)];
   return dates.length === 1 && times.length === 1 && dates[0][0] === args.date && times[0][0] === args.time
-    && (text.trim() === `${args.date} ${args.time}` || /(?:改到|改成|改至|我選|就選)\s*$/.test(text.slice(0, dates[0].index)))
+    && (text.trim() === `${args.date} ${args.time}` || CHOICE_WORDS.some(word => text.slice(0, dates[0].index).trimEnd().endsWith(word)))
     && explicitChange(text, true);
 }
 
@@ -31,7 +33,9 @@ function customerSelectedSlot(message: string, args: Record<string, unknown>) {
 export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: StoreAiSession, message: string, previousReply = ""): AiDialogueTool {
   if (!GUARDED_TOOLS.has(tool.name)) return tool;
   const reschedule = RESCHEDULE_TOOLS.has(tool.name);
-  const times = reschedule ? storeAiClockTimes(message.normalize("NFKC")) : undefined;
+  // A time quoted before the change instruction is not its destination.
+  const choice = Math.max(...CHOICE_WORDS.map(word => message.lastIndexOf(word)));
+  const times = reschedule && choice >= 0 ? storeAiClockTimes(message.slice(choice).normalize("NFKC")) : undefined;
   return { ...tool, run: async (raw) => {
     const args = (raw ?? {}) as Record<string, unknown>;
     const pending = activeStoreAiRescheduleChoice(session);

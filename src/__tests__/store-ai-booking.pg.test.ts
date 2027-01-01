@@ -719,11 +719,12 @@ it.skipIf(!enabled)("a status enquiry cannot resubmit an old move or stage a new
   const booking = await prisma.booking.create({ data:{ id:"status-check", storeId:STORE, customerId:"cust-a",
     bookingDate:parseTaiwanDateToDbDate(DAY), slotTime:"14:00", revenueStaffId:"staff-1",
     bookingType:"PACKAGE_SESSION", customerPlanWalletId:"wallet-a", bookingStatus:"CONFIRMED" } });
-  for (const confirm of [true, false]) {
+  for (const message of ["你剛才說已送出改期，畫面還顯示原時間。先不要再送，現在到底有沒有改成功？",
+    "請確認 16:00 那筆改期的進度"]) for (const confirm of [true, false]) {
     const session = {turn:0};
     const transport = toolTurn("reschedule_booking", {bookingId:booking.id,date:DAY,time:"16:00",confirm}, "原預約維持不變。");
     const response = await runStoreAiTrial({storeId:STORE,actorUserId:"cust-a-u",channel:"LINE",env,transport,
-      customer:{customer,session,storeSlug:STORE},message:"你剛才說已送出改期，畫面還顯示原時間。先不要再送，現在到底有沒有改成功？",
+      customer:{customer,session,storeSlug:STORE},message,
       recent:[{speaker:"user",text:"我原本 14:00 的預約想改到 16:00。"},{speaker:"assistant",text:"尚未取得成功回執。"}]});
     expect(toolResult(transport)).toMatchObject({executed:false,bookingChanged:false});
     expect(session).not.toHaveProperty("pendingBooking");

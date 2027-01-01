@@ -238,10 +238,17 @@ export function parseBrandDialogue(
   const plans = PUBLIC_PRICING_PLANS.filter(p => cited.some(s => s.id === `plan-${p.id}`));
   let subject = plans.length === 1 ? plans[0] : undefined;
   for (const sentence of factText.split(/[。！？\n]/u)) {
-    const clause = normalizeClaim(sentence);
-    const named = PUBLIC_PRICING_PLANS.filter(p => clause.includes(p.name));
-    if (named.length) subject = named.length === 1 ? named[0] : undefined;
-    for (const plan of named.length ? named : subject ? [subject] : []) {
+    const normalized = normalizeClaim(sentence);
+    const named: { plan: typeof PUBLIC_PRICING_PLANS[number]; at: number }[] = [];
+    for (const plan of PUBLIC_PRICING_PLANS) {
+      for (let at = normalized.indexOf(plan.name); at >= 0; at = normalized.indexOf(plan.name, at + plan.name.length))
+        named.push({ plan, at });
+    }
+    named.sort((a, b) => a.at - b.at);
+    if (subject && named[0]?.at !== 0) named.unshift({ plan: subject, at: 0 });
+    for (const [index, { plan, at }] of named.entries()) {
+      subject = plan;
+      const clause = normalized.slice(at, named[index + 1]?.at);
       if (!(plan.id in PLAN_PICK_ONE)) continue;
       const group = PLAN_PICK_ONE[plan.id as keyof typeof PLAN_PICK_ONE];
       if (!group.some(item => clause.includes(item))) continue;
