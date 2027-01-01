@@ -104,3 +104,30 @@ it("selects only the dedicated test Page and the paired conversation", async () 
   expect(call).toHaveBeenCalledTimes(1);
   expect(JSON.parse(String(call.mock.calls[0][1].body)).page).toBe(page);
 });
+
+
+it("routes a signed session only for the assigned test Page and paired sender", async () => {
+  const page = "1618814324642473";
+  const e = event();
+  e.recipient.id = page;
+  const marker = (Date.now() + 1200000) + "." + "b".repeat(24);
+  const tag = mac("review-session:" + page + ":" + marker).slice(0, 32);
+  const original = e.message.text;
+  e.message.text += " " + marker + "." + tag;
+  const paired = mac("review-owner:" + page + "/" + sender);
+  vi.stubEnv("MESSENGER_REVIEW_TEST_PAGE", page);
+  vi.stubEnv("MESSENGER_REVIEW_WINDOW", "review:" + (Date.now() + 367 * 86400000) + ":" + paired);
+  const normal = {...e, message: {mid: "another", text: original}};
+  const other = {...e, sender: {id: "9000000000011"}};
+  const invalid = {...e, message: {mid: "invalid", text: e.message.text + "0"}};
+  const old = String(Date.now() - 1000) + "." + "b".repeat(24);
+  const stale = {...e, message: {mid: "expired", text: original + " " + old + "." +
+    mac("review-session:" + page + ":" + old).slice(0, 32)}};
+  const unrelated = [normal, other, invalid, stale];
+  expect(await storeEventsAfterReview({id, messaging: [event()]}, key)).toHaveLength(1);
+  expect(await storeEventsAfterReview({id: page, messaging: [...unrelated, e]}, key)).toEqual(unrelated);
+  expect(call).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(call.mock.calls[0][1].body))).toMatchObject({page, sender, text: original, sid: "b".repeat(24)});
+  call.mockResolvedValueOnce(new Response(null, {status: 409}));
+  expect(await storeEventsAfterReview({id: page, messaging: [e]}, key)).toEqual([e]);
+});

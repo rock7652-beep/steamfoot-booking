@@ -1,7 +1,4 @@
-"use server";
-
 import { cookies } from "next/headers";
-import { redirect, RedirectType } from "next/navigation";
 import { requireStaffSession } from "@/lib/session";
 import { resolveAuthorizedConcreteStore } from "@/lib/store";
 import { OWN_STORE_VALUE, VIEWED_STORE_COOKIE_NAME } from "@/lib/store-view-mode-constants";
@@ -13,14 +10,14 @@ import { persistFollowupAudit } from "@/server/services/operation-audit-outbox";
 /**
  * Switch a non-HQ staff user into a descendant read-only view context.
  *
- * Redirect in the same action as the cookie update. Returning a normal action
- * response would render the old route using the new cookie before client-side
- * navigation, mixing two store contexts in one render.
+ * Called only from a route handler. The caller opens `destination` as a fresh
+ * document: a Server Action response shares the client router's queue, where a
+ * background URL update or slow action of the old page drops or delays it.
  */
 export async function switchViewedStore(
   viewedStoreId: string,
   currentPathname = "/dashboard",
-): Promise<ActionResult<never>> {
+): Promise<ActionResult<{ destination: string }>> {
   const timing = new OperationTiming("store.switch.owner");
   let destination: string;
   try {
@@ -79,11 +76,5 @@ export async function switchViewedStore(
   } finally {
     timing.finish();
   }
-  // Keep NEXT_REDIRECT outside the catch and do not refresh the old route.
-  redirect(destination, RedirectType.replace);
-}
-
-export async function getViewedStoreCookie(): Promise<string | null> {
-  const cookieStore = await cookies();
-  return cookieStore.get(VIEWED_STORE_COOKIE_NAME)?.value ?? null;
+  return { success: true, data: { destination } };
 }

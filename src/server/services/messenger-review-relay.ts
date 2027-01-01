@@ -21,11 +21,12 @@ export async function relayReview(
   if (!PAGE || entry.id !== PAGE || process.env.VERCEL_ENV !== "production") return false;
   const config = process.env.MESSENGER_REVIEW_WINDOW;
   if (!config) return false;
-  const [until, owner, extra] = config.split(":");
+  const renewable = PAGE === TEST_PAGE && config.startsWith("review:");
+  const [until, owner, extra] = (renewable ? config.slice(7) : config).split(":");
   const now = Date.now();
   const pairing = owner?.startsWith("pair-");
-  if (extra !== undefined || !/^\d{13}$/.test(until) || !/^(?:pair-)?[a-f0-9]{64}$/.test(owner)
-    || Number(until) <= now || Number(until) > now + (pairing ? 600000 : 1800000)) return false;
+  if ((renewable && pairing) || extra !== undefined || !/^\d{13}$/.test(until) || !/^(?:pair-)?[a-f0-9]{64}$/.test(owner)
+    || Number(until) <= now || Number(until) > now + (renewable ? 370 * 86400000 : pairing ? 600000 : 1800000)) return false;
 
   // The caller isolates each event. Unmatched traffic stays in the store pipeline.
   if (!Array.isArray(entry.messaging) || entry.messaging.length !== 1) return false;
@@ -47,6 +48,14 @@ export async function relayReview(
     if (!/^蒸管家本人配對 [a-f0-9]{32}$/.test(msg.text)
       || "pair-" + createHash("sha256").update(msg.text).digest("hex") !== owner) return false;
     body = JSON.stringify({ page: PAGE, fingerprint, timestamp: ts, challenge: owner });
+  } else if (renewable) {
+    if (fingerprint !== owner || !msg.text.startsWith(QUESTION + " ")) return false;
+    const code = msg.text.slice(QUESTION.length + 1);
+    if (!/^\d{13}\.[a-f0-9]{24}\.[a-f0-9]{32}$/.test(code)) return false;
+    const [deadline, sid, proof] = code.split(".");
+    if (Number(deadline) <= now || Number(deadline) > now + 1800000 || Number(deadline) > Number(until)
+      || mac("review-session:" + PAGE + ":" + deadline + "." + sid).slice(0, 32) !== proof) return false;
+    body = JSON.stringify({ page: PAGE, sender, mid: msg.mid, timestamp: ts, text: QUESTION, sid, until: Number(deadline) });
   } else {
     if (msg.text !== QUESTION || fingerprint !== owner) return false;
     body = JSON.stringify({ page: PAGE, sender, mid: msg.mid, timestamp: ts, text: QUESTION });
@@ -57,8 +66,10 @@ export async function relayReview(
       headers: { "content-type": "application/json", "x-review-proof": mac("relay-v1:" + body) },
       body,
     });
+    if (renewable && result.status !== 204) return false;
     console.info("[Messenger Review]", result.status);
   } catch {
+    if (renewable) return false;
     console.warn("[Messenger Review] isolated endpoint unreachable");
   }
   return true;

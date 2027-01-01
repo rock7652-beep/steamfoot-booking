@@ -2,7 +2,6 @@
 
 import { useRef, useState, useEffect } from "react";
 import { usePathname } from "next/navigation";
-import { switchViewedStore } from "@/server/actions/store-view-mode";
 import { OWN_STORE_VALUE } from "@/lib/store-view-mode-constants";
 import { useStoreViewTransition } from "@/components/operations/store-view-transition";
 
@@ -52,7 +51,7 @@ export function StoreViewModeSwitcher({
       ? ownStore
       : descendantStores.find(store => store.id === nextStoreId);
     if (!target || target.id === viewedStoreId) { setOpen(false); return; }
-    if (switchStore(target.name, () => switchViewedStore(nextStoreId, pathname))) setOpen(false);
+    if (switchStore(target.name, nextStoreId, pathname)) setOpen(false);
   }
 
   if (collapsed) {

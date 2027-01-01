@@ -1941,7 +1941,7 @@ export const additionalGuides: OperationGuide[] = [
     "feature": "multi_store",
     "sources": [
       "src/components/store-view-mode-switcher.tsx",
-      "src/server/actions/store-view-mode.ts",
+      "src/server/services/store-view-switch.ts",
       "src/lib/hq-store-view.ts",
       "src/lib/hq-store-view-context.ts",
       "src/lib/core-feature-permissions.ts",
@@ -2571,7 +2571,7 @@ export const additionalGuides: OperationGuide[] = [
     "feature": "multi_store",
     "sources": [
       "src/lib/store.ts",
-      "src/server/actions/store-view-mode.ts",
+      "src/server/services/store-view-switch.ts",
       "src/components/store-view-mode-switcher.tsx"
     ],
     "verification": "source-reviewed",
