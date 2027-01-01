@@ -12,7 +12,7 @@ import { persistFollowupAudit } from "@/server/services/operation-audit-outbox";
  *
  * Called only from a route handler. The caller opens `destination` as a fresh
  * document: a Server Action response shares the client router's queue, where a
- * background URL update or slow action of the old page drops or delays it.
+ * background URL update of the old page discards it.
  */
 export async function switchViewedStore(
   viewedStoreId: string,

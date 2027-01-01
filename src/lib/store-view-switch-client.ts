@@ -1,7 +1,11 @@
+import { settlePageActions } from "@/server/actions/settle-page-actions";
 import type { ActionResult } from "@/types";
 
 /** Rejects when the outcome is unknown. Only an explicit `success: false` means the store was not changed. */
 export async function requestStoreView(storeId: string, pathname: string): Promise<ActionResult<{ destination: string }>> {
+  // Saves already started on this page may still be queued unsent. Opening a new document
+  // would drop them, and changing the store first would send them to the wrong store.
+  await settlePageActions();
   const response = await fetch("/api/store-view", {
     method: "POST", credentials: "same-origin", cache: "no-store",
     headers: { "Content-Type": "application/json" },

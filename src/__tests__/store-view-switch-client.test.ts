@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+const m = vi.hoisted(() => ({ settle: vi.fn() }));
+vi.mock("@/server/actions/settle-page-actions", () => ({ settlePageActions: m.settle }));
 import { openStoreView, requestStoreView } from "@/lib/store-view-switch-client";
 
 const fetchMock = vi.fn();
@@ -27,6 +29,21 @@ it("treats a lost connection or an error page as an unknown outcome", async () =
   await expect(requestStoreView("store-b", "/dashboard")).rejects.toThrow();
   fetchMock.mockResolvedValueOnce(new Response("<html>502</html>", { status: 502 }));
   await expect(requestStoreView("store-b", "/dashboard")).rejects.toThrow();
+});
+it("waits for saves already queued on the page before changing the store", async () => {
+  let saved!: () => void;
+  m.settle.mockReturnValue(new Promise<void>(resolve => { saved = resolve; }));
+  reply({ success: true, data: { destination: "/s/b/admin/dashboard" } });
+  const switching = requestStoreView("store-b", "/dashboard");
+  await Promise.resolve();
+  expect(fetchMock).not.toHaveBeenCalled();
+  saved(); await switching;
+  expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+it("does not change the store when earlier saves cannot be confirmed", async () => {
+  m.settle.mockRejectedValue(new TypeError("offline"));
+  await expect(requestStoreView("store-b", "/dashboard")).rejects.toThrow();
+  expect(fetchMock).not.toHaveBeenCalled();
 });
 it("keeps unsaved-change prompts until a confirmed switch opens the new store", () => {
   const warn = vi.fn((event: Event) => event.preventDefault());
