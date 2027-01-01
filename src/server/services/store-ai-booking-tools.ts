@@ -286,7 +286,7 @@ export function storeAiBookingTools(input: {
     tools.push({
       name: "change_booking_people",
       ...afterBookingLookup,
-      description: "調整預約人數（增減同行者，各使用 1 堂方案）。部分同行者改到其他時段改用 move_some_people。",
+      description: "調整預約人數（增減同行者，各使用 1 堂方案）。詢問能否加人時先用 confirm=false 查核，傳入調整後總人數，不會改動預約。部分同行者改到其他時段改用 move_some_people。",
       parameters: {
         type: "object", additionalProperties: false,
         properties: {
@@ -324,6 +324,7 @@ export function storeAiBookingTools(input: {
         // Fewer people close to the start follows the store's late-cancel rules: the manager decides.
         if (!adding && !free) return toManager(`開始前 ${STEAM_CUSTOMER_SELF_CANCEL_HOURS} 小時內減少人數，依門市規則處理`);
         const details = { bookingId: booking.id, date, time: booking.slotTime, people, from: booking.people };
+        let capacity: { additionalPeople: number; seatsLeft: number } | undefined;
         if (adding) {
           // The same customer booking gates as a new booking: store open, subscription writable,
           // and seats available in the customer's own booking view (window, cutoff, duty, capacity).
@@ -332,13 +333,14 @@ export function storeAiBookingTools(input: {
           const seats = slots.find((s) => s.startTime === booking.slotTime)?.available ?? 0;
           if (await isStoreSubscriptionWriteBlocked(storeId))
             return { text: JSON.stringify({ executed: false, error: "STORE_NOT_ACCEPTING", reason: "門市目前無法新增預約，請聯繫門市", ...change }) };
+          capacity = { additionalPeople: people - booking.people, seatsLeft: seats };
           if (seats < people - booking.people)
-            return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", seatsLeft: seats, reason: "此時段名額不足或目前不開放預約", ...change,
+            return { text: JSON.stringify({ executed: false, error: "SLOT_NOT_AVAILABLE", ...capacity, reason: "此時段名額不足或目前不開放預約", ...change,
               otherSlots: slots.filter((s) => s.available >= people).map((s) => s.startTime).slice(0, 12) }) };
         }
         if (!(confirm === true && (free || confirmedEarlier("PEOPLE", details)))) {
           remember("PEOPLE", details);
-          return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change }) };
+          return confirm === true ? askToConfirm(change) : { text: JSON.stringify({ executed: false, preview: true, ...change, ...capacity }) };
         }
 
         clear();

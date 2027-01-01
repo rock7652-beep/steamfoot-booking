@@ -3472,9 +3472,10 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
   };
   await prisma.store.update({where: {id: STORE}, data: {slug: "taichung"}});
   await prisma.shopConfig.create({data: {storeId: STORE, trialEnabled: true, trialDefaultPrice: 499, ...(parking ? {address} : {})}});
+  const settings = { ...defaultAiButlerSettings(), capabilities:
+    Object.fromEntries(AI_BUTLER_CAPABILITIES.map(c => [c.key, true])) as AiButlerSettings["capabilities"] };
   await prisma.storeAiButlerSetting.update({where: {storeId: STORE}, data: {
-    knowledge, capabilities: aiButlerCapabilitiesColumn({...defaultAiButlerSettings(), capabilities:
-      Object.fromEntries(AI_BUTLER_CAPABILITIES.map(c => [c.key, true])) as AiButlerSettings["capabilities"]}),
+    knowledge, capabilities: aiButlerCapabilitiesColumn(settings),
   }});
   for (let day = 0; day < 7; day++) await prisma.businessHours.create({data: {
     storeId: STORE, dayOfWeek: day, isOpen: true, openTime: "10:00", closeTime: "21:00", slotInterval: 60, defaultCapacity: 3,
@@ -3537,7 +3538,35 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
         expect(await prisma.booking.findUnique({where:{id:"comparison-full"}})).toMatchObject({slotTime:"19:00",people:3,bookingStatus:"CONFIRMED"});
         expect(slots.some(s=>s.available>0)).toBe(true);
       }
-      if (row.id === "S11") expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({people:2});
+      if (row.id === "S11") {
+        const bookingId = "comparison-original";
+        const original = await prisma.booking.findUniqueOrThrow({where:{id:bookingId}});
+        expect(original.people).toBe(2);
+        if (!realModelRequested) {
+          // Replay both reads before probing the proposed change. Never alter the paid fixture.
+          const { storeAiCustomerTools } = await import("@/server/services/store-ai-customer-tools");
+          const { storeAiTools } = await import("@/server/services/store-ai-tools");
+          const { storeAiBookingTools } = await import("@/server/services/store-ai-booking-tools");
+          const input = { storeId: STORE, storeSlug: "taichung", settings, session: {turn: 1},
+            customer: {customerId: "cust-a", userId: "cust-u", name: "王小明"} };
+          const tools = [...storeAiCustomerTools(input), ...storeAiTools(STORE, settings), ...storeAiBookingTools(input)];
+          const run = async (name: string, args: object) => JSON.parse((await tools.find(t => t.name === name)!.run(args)).text);
+          expect((await run("get_my_bookings", {})).bookings).toMatchObject([{bookingId, date, time: "14:00", people: 2}]);
+          expect((await run("get_available_slots", {date})).availableSlots).toContainEqual({time:"14:00", seatsLeft:1});
+          const preview = async (people: number, seatsLeft: number, allowed: boolean) => {
+            const result = await run("change_booking_people", {bookingId, people, confirm:false});
+            expect(result).toMatchObject({executed:false, from:2, to:people, additionalPeople:people-2, seatsLeft,
+              ...(allowed ? {preview:true} : {error:"SLOT_NOT_AVAILABLE"})});
+            if (allowed) expect(result.error).toBeUndefined();
+            expect(await prisma.booking.findUniqueOrThrow({where:{id:bookingId}})).toEqual(original);
+            expect(await prisma.storeCustomerRequest.count()).toBe(0);
+          };
+          await preview(3, 1, true);
+          await preview(4, 1, false);
+          await addBooking("comparison-last-seat", "comparison-other", "14:00", 1);
+          await preview(3, 0, false);
+        }
+      }
       if (["S04","S12"].includes(row.id)) expect(await prisma.imageAnnouncementSet.count({where:{storeId:STORE}})).toBe(1);
       if (recent.length) expect(await prisma.storeAiConversation.count({where:{storeId:STORE}})).toBe(1);
       expect(await prisma.customer.findUniqueOrThrow({where:{id:"cust-a"},select:{lineUserId:true}})).toEqual({lineUserId:"U-linked"});

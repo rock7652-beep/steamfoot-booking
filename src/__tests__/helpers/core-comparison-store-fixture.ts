@@ -32,6 +32,7 @@ export function registerComparisonStore(
         say: fixture.say,
         inspect: async () => ({
           channel: row.channel, verified: row.verified, inputSha256: row.inputSha256,
+          ...(row.id === "S11" ? { manualReviewRequired: true } : {}),
           before, after: await fixture.inspect(),
         }),
       });

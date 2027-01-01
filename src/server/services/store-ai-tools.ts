@@ -17,7 +17,7 @@ export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "
   if (settings.capabilities.availability) {
     tools.push({
       name: "get_available_slots",
-      description: "查詢某一天（台灣日期）顧客可預約的時段與剩餘名額（已含單日加開、公休、名額與截止；勿用每週營業時間推測）。",
+      description: "查詢某天（台灣日期）可預約時段，已計入加開、公休與截止，勿從每週營業時間推測。seatsLeft 是扣除所有既有預約（含顧客自己的預約）後還能再加的位數，原時段加人只比較新增人數。",
       parameters: {
         type: "object",
         additionalProperties: false,

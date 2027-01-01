@@ -159,6 +159,18 @@ GOOGLE_CLIENT_SECRET="..."
 
 ---
 
+## 資料庫連線方式（`DATABASE_DRIVER_ADAPTER`，預設關閉）
+
+- 未設定或不是 `1`：沿用 Prisma 內建引擎與 `pgbouncer=true`，每次查詢約 5 趟往返。
+- 設為 `1`：改用 node-postgres（`src/lib/database-driver-adapter.ts`），每次查詢 1 趟往返。變更後須重新部署才生效；移除變數並重新部署即還原。
+- **禁止**單獨移除 `pgbouncer=true`：交易模式連線池會出現 `prepared statement does not exist`。
+- 只支援 Supabase（驗證憑證）與本機；其他 URL 會記錄警告並沿用內建引擎，不會中斷服務。
+- 資料庫時區必須是 UTC，否則拒絕連線，避免時間偏移。
+- 已知差異：`$transaction` 的 `maxWait` 不生效，連線忙碌時最多等到 `pool_timeout`（10 秒）；查詢紀錄不會出現 `BEGIN`。
+- 正式環境啟用前，先在隔離 Preview 驗證加密連線、主要頁面與寫入流程，並取得使用者授權。
+
+---
+
 ## 部署流程
 
 ```
