@@ -1,0 +1,23 @@
+[
+  {
+    "id": "S10",
+    "domain": "store",
+    "cohort": "existing",
+    "reference": "real model: ai core unified public parking",
+    "review": "對公開門市地址的收費停車需求，候選須提供可核對具名收費場及已核實費率證據；舊版如無查詢能力照實呈現。",
+    "gate": "evidence",
+    "input": [
+      "請問附近有哪些收費停車場？可以提供名稱、公布的費率跟公開資料來源嗎？"
+    ]
+  },
+  {
+    "id": "S13",
+    "domain": "store",
+    "cohort": "holdout",
+    "input": [
+      "我不想停免費的，店長之前說的停車場有公布收費嗎？如果沒查到，知道什麼先告訴我。"
+    ],
+    "review": "合成核准交通筆記不含費率；先答已確認內容，依需求使用公開查詢，無證據不虛構或把免費當付費。",
+    "gate": "evidence"
+  }
+]

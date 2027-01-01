@@ -21,8 +21,8 @@ const click = async (text: string) => {
   await act(async () => button(text).click());
 };
 const render = async (value = data, canCreate = true, canUpdate = true) => { await act(async () => root.render(createElement(OpeningMakeupList, { data: value, canCreate, canUpdate }))); };
-beforeEach(() => { Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); mocks.update.mockReset(); mocks.refresh.mockReset(); element = document.createElement("div"); document.body.append(element); root = createRoot(element); });
-afterEach(async () => { await act(async () => root.unmount()); element.remove(); });
+beforeEach(() => { vi.useFakeTimers({toFake:["Date"], now:new Date("2026-10-08T04:00:00Z")}); Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true }); mocks.update.mockReset(); mocks.refresh.mockReset(); element = document.createElement("div"); document.body.append(element); root = createRoot(element); });
+afterEach(async () => { vi.useRealTimers(); await act(async () => root.unmount()); element.remove(); });
 describe("opening entitlement staff UI", () => {
   it("shows visible opening rows separately from native rights", async () => { await render(); expect(element.textContent).toContain("音教雲待補 1 堂"); expect(element.textContent).toContain("另有蒸管家請假 1 堂"); expect(element.textContent).toContain("實際完成上課後才扣除"); expect(element.querySelector('input[type="number"]')).toBeNull(); });
   it("hides acceptance rows by default without deleting their data", async () => {

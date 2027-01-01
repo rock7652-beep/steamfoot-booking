@@ -612,3 +612,15 @@ describe("12/8 精準度：下一步依顧客真正的需求、敏感資訊不�
     expect(care({ businessDays: 1 })).not.toMatch(/展延|延長|改方案/);
   });
 });
+
+it("manager report distinguishes sourced public lookups from resolution", () => {
+  const r: StoreManagerReport = { ...base, ai: { ...base.ai!, knowledge: { reasoning: 0, toolErrors: 0,
+    gaps: [],
+    publicLookup: {found: 2, unavailable: 1} } } };
+  const report = formatStoreManagerReport(r).join("\n");
+
+
+  expect(report).toContain("2 輪查得有來源");
+  expect(report).toContain("1 輪查詢未取得可用結果");
+  expect(formatStoreManagerReport(r, {...all, ai: false}).join("\n")).not.toContain("公開資訊");
+});
