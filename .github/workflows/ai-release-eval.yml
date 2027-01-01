@@ -293,11 +293,16 @@ jobs:
             export STORE_AI_PUBLIC_SEARCH_ENABLED=0
             export AI_QUALITY_BRAND_COMPARISON=1 AI_QUALITY_RELEASE_MAX_CALLS=30 AI_QUALITY_RELEASE_MAX_USD=0.30
             export AI_QUALITY_RELEASE_OUTPUT="$RUNNER_TEMP/store-ai-real-model/brand.enc"
-            node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts
+            brand_status=0
+            store_status=0
+            node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts || brand_status=$?
             export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_REALMODEL_MAX_USD=1.20
             export CORE_COMPARISON_MANAGER_REPORT="$RUNNER_TEMP/store-ai-real-model/core-comparison-candidate.jsonl"
             export STORE_AI_REALMODEL_MAX_CALLS=80
-            npx vitest run --no-file-parallelism --retry=0 src/__tests__/store-ai-line.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts -t 'real model: core comparison|core comparison manager|real model: integrated LINE' --reporter=json --outputFile="$RUNNER_TEMP/store-ai-real-model/results.json" > "$RUNNER_TEMP/store-ai-real-model/test.log" 2>&1
+            npx vitest run --no-file-parallelism --retry=0 src/__tests__/store-ai-line.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts -t 'real model: core comparison|core comparison manager|real model: integrated LINE' --reporter=json --outputFile="$RUNNER_TEMP/store-ai-real-model/results.json" > "$RUNNER_TEMP/store-ai-real-model/test.log" 2>&1 || store_status=$?
+            echo "Integrated evaluation brand=$brand_status store=$store_status"
+            if (( brand_status != 0 )); then exit "$brand_status"; fi
+            exit "$store_status"
           elif [[ "$FOCUS_PARKING" == true ]]; then
             export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_CORE_EVAL=1 STORE_AI_REALMODEL_MAX_CALLS=12
             npx vitest run --no-file-parallelism src/__tests__/store-ai-line.pg.test.ts -t 'real model: core comparison (S10|S13)$'

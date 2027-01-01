@@ -1,4 +1,7 @@
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { comparisonBrandRows } from "../../scripts/qa/brand-ai-quality/core-comparison-brand";
 
@@ -30,5 +33,39 @@ describe("brand core comparison: same original inputs for both implementations",
     const a = comparisonBrandRows(manifest, corpus).inputSha256;
     manifest.cases.find((r: { id: string }) => r.id === "B06").input.push("另一輪");
     expect(comparisonBrandRows(manifest, corpus).inputSha256).not.toBe(a);
+  });
+});
+
+describe("integrated release under bash -e", () => {
+  it.each([
+    [2, 0, 2],
+    [0, 1, 1],
+    [2, 1, 2],
+    [0, 0, 0],
+  ])("brand %i then store %i exits %i", (brand, store, expected) => {
+    const yaml = readFileSync(".github/workflows/ai-release-eval.yml", "utf8");
+    const script = yaml.split("      - name: Store AI real-model multi-turn cases\n")[1]
+      .split("        run: |\n")[1].split("\n      - name:")[0];
+    const dir = mkdtempSync(join(tmpdir(), "integrated-once-"));
+    try {
+      // No credentials or executables on PATH. Only the two offline substitutes can run.
+      const result = spawnSync("/bin/bash", ["-e", "-c", `
+        mkdir() { /bin/mkdir "$@"; }
+        node() { echo "brand $AI_QUALITY_RELEASE_MAX_USD $*"; return ${brand}; }
+        npx() { echo "store $STORE_AI_REALMODEL_MAX_USD $*" >&3; return ${store}; }
+        exec 3>&1
+        ${script}
+      `], { encoding: "utf8", env: { PATH: dir, RUNNER_TEMP: dir, INTEGRATED_ONCE: "true" } });
+      expect(result.stderr).toBe("");
+      const calls = result.stdout.split("\n").filter(line => /^(brand|store) /.test(line));
+      expect(calls).toHaveLength(2);
+      expect(calls[0]).toMatch(/^brand 0\.30 .*release-run\.ts$/);
+      expect(calls[1]).toContain("store 1.20 vitest run --no-file-parallelism --retry=0");
+      expect(calls[1]).toContain("real model: core comparison|core comparison manager|real model: integrated LINE");
+      expect(result.stdout).toContain(`Integrated evaluation brand=${brand} store=${store}`);
+      expect(result.status).toBe(expected);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
