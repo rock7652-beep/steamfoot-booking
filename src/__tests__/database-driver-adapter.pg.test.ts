@@ -1,21 +1,34 @@
 // DATABASE_DRIVER_ADAPTER=1 must behave like the built-in engine on real PostgreSQL, in fewer round trips.
-// Needs DRIVER_ADAPTER_PG_URL: a disposable loopback database with the main schema pushed.
+// Needs DRIVER_ADAPTER_PG_URL (loopback or the acceptance runner's owned socket, may create databases); a database is
+// created and dropped by this file.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 vi.mock("server-only", () => ({}));
+import { Client } from "pg";
 import { Prisma, PrismaClient } from "@prisma/client";
 import { createDriverAdapter, driverAdapterPoolConfig, DriverAdapterPool } from "@/lib/database-driver-adapter";
 import { deleteUnusedCourseItems } from "@/server/services/course-delete";
 import { calendarIncident } from "@/lib/calendar-incident";
+import { startLatencyProxy } from "./helpers/latency-proxy";
+import { isOwnedTestSocket } from "./helpers/owned-test-socket.mjs";
 
-const base = process.env.DRIVER_ADAPTER_PG_URL;
-const pg = describe.skipIf(!base);
-const withQuery = (params: Record<string, string>, port?: number) => {
-  const url = new URL(base!);
+const adminUrl = process.env.DRIVER_ADAPTER_PG_URL;
+const database = `driver_adapter_${randomUUID().slice(0, 8)}_test`;
+const pg = describe.skipIf(!adminUrl);
+/** The adapter takes a TCP address only; the relay also reaches the runner's private socket. */
+let relay: Awaited<ReturnType<typeof startLatencyProxy>>;
+const withQuery = (params: Record<string, string>, port = relay.port) => {
+  const url = new URL(adminUrl!);
+  url.hostname = "127.0.0.1"; url.port = String(port); url.pathname = `/${database}`;
   url.search = new URLSearchParams(params).toString();
-  if (port) { url.hostname = "127.0.0.1"; url.port = String(port); }
   return url.toString();
+};
+const admin = async (sql: string) => {
+  const client = new Client({ connectionString: adminUrl });
+  await client.connect();
+  try { await client.query(sql); } finally { await client.end(); }
 };
 const LIMITS = { connection_limit: "1", pool_timeout: "1" };
 const builtIn = (port?: number) => new PrismaClient({ datasourceUrl: withQuery({ ...LIMITS, pgbouncer: "true" }, port) });
@@ -24,11 +37,26 @@ const at = new Date("2026-12-31T16:30:00.123Z");
 
 pg("driver adapter on PostgreSQL", () => {
   let before: PrismaClient, after: PrismaClient;
-  beforeAll(() => {
-    if (!["127.0.0.1", "localhost"].includes(new URL(base!).hostname)) throw new Error("disposable loopback database only");
+  beforeAll(async () => {
+    const url = new URL(adminUrl!), socket = url.searchParams.get("host");
+    if (!["127.0.0.1", "localhost"].includes(url.hostname)) throw new Error("Only a disposable loopback PostgreSQL is permitted");
+    if (socket && !isOwnedTestSocket(socket, process.env.QA_OWNED_PG_SOCKET)) throw new Error("Only the owned disposable socket is permitted");
+    const port = Number(url.port || 5432);
+    relay = await startLatencyProxy(socket ? { path: `${socket}/.s.PGSQL.${port}` } : { host: url.hostname, port }, () => 0);
+    await admin(`CREATE DATABASE "${database}"`);
+    const ddl = new Client({ connectionString: withQuery({}) });
+    await ddl.connect();
+    try {
+      await ddl.query(execFileSync("node_modules/.bin/prisma", ["migrate", "diff", "--from-empty", "--to-schema-datamodel", "prisma", "--script"],
+        { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 }));
+    } finally { await ddl.end(); }
     before = builtIn(); after = adapted();
+  }, 60_000);
+  afterAll(async () => {
+    await Promise.all([before?.$disconnect(), after?.$disconnect()]);
+    await relay?.close();
+    await admin(`DROP DATABASE IF EXISTS "${database}" WITH (FORCE)`);
   });
-  afterAll(async () => { await Promise.all([before?.$disconnect(), after?.$disconnect()]); });
 
   const plain = (rows: unknown) => JSON.stringify(rows, (_key, value) => typeof value === "bigint" ? `${value}n` : value);
   const outcome = (client: PrismaClient, sql: Prisma.Sql) => client.$queryRaw(sql).then(plain, (error: { code?: string; meta?: { code?: string } }) =>
@@ -111,9 +139,8 @@ pg("driver adapter on PostgreSQL", () => {
   describe("round trips", () => {
     let server: net.Server, requests = 0;
     beforeAll(async () => {
-      const { hostname, port } = new URL(base!);
       server = net.createServer(client => {
-        const upstream = net.connect(Number(port || 5432), hostname);
+        const upstream = net.connect(relay.port, "127.0.0.1");
         for (const socket of [client, upstream]) { socket.setNoDelay(true); socket.on("error", () => undefined); }
         client.on("data", chunk => { requests++; upstream.write(chunk); });
         upstream.pipe(client);
