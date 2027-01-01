@@ -371,6 +371,12 @@ jobs:
           COURSE_TRIAL_TEACHER_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
           ENROLL_SERIES_POOL_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/postgres
         run: npx vitest run --config vitest.pg.config.ts --no-file-parallelism src/__tests__/course-plan-reminder-pool.pg.test.ts src/__tests__/plan-reminder-store-lock.pg.test.ts src/__tests__/course-trial-teacher-qualification.pg.test.ts src/__tests__/course-card-notification-pool.pg.test.ts src/__tests__/course-enroll-series-pool.pg.test.ts
+      - name: Database driver adapter matches the built-in engine (no skipped tests)
+        env:
+          DRIVER_ADAPTER_PG_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
+        run: |
+          npx vitest run src/__tests__/database-driver-adapter.pg.test.ts --reporter=default --reporter=json --outputFile=driver-adapter-pg-results.json
+          node -e 'const r=require("./driver-adapter-pg-results.json"); if (!r.success || r.numPassedTests < 28 || r.numPendingTests) process.exit(1)'
       - name: Ops incident lifecycle (no skipped tests)
         env:
           BOOKING_CONCURRENCY_TEST_DATABASE_URL: postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_work_test
