@@ -60,11 +60,11 @@ export async function readOpenCourseDay(storeId: string, date: string, deps: Cou
     database.shopConfig.findUnique({ where: { storeId }, select: { bookableUntilDate: true, bookingOpensAt: true, bookingWindowDays: true } }),
   ]);
   const assigned = sportsRules.filter((r) => r.enrollment === "ASSIGNED").map((r) => r.sessionId);
+  const select = { templateId: true, nameSnapshot: true, startsAt: true, endsAt: true, capacity: true, coachId: true, teacherAttendance: true, releasedAt: true, room: { select: { name: true } },
+      _count: { select: { bookings: { where: { status: { not: "CANCELLED" } } } } } } as const;
   const sessions = await course.courseSession.findMany({
     where: courseMemberOpenSessionWhere(storeId, dayRange(date), assigned),
-    select: { nameSnapshot: true, startsAt: true, endsAt: true, capacity: true, coachId: true, teacherAttendance: true, releasedAt: true, room: { select: { name: true } },
-      _count: { select: { bookings: { where: { status: { not: "CANCELLED" } } } } } },
-    orderBy: { startsAt: "asc" }, ...(limit ? { take: limit } : {}),
+    select, orderBy: { startsAt: "asc" }, ...(limit ? { take: limit } : {}),
   });
   const coaches = await coachNames(storeId, sessions.map((s) => s.coachId), database);
   const selfBooking = rule?.selfBookingEnabled ?? true;
@@ -73,17 +73,33 @@ export async function readOpenCourseDay(storeId: string, date: string, deps: Cou
   const at = new Date(now());
   const window = resolveCustomerBookingWindow(shop, at);
   const windowOpen = !window.opensAt || at >= window.opensAt;
-  const classes = sessions.map((s) => {
+  const availability = (s: typeof sessions[number]) => {
     const seatsLeft = Math.max(0, s.capacity - s._count.bookings);
     const inWindow = windowOpen && s.startsAt <= window.closesAt;
     // Same stops the booking service rejects: the teacher is on leave or absent, or the slot was released.
     const stopped = s.teacherAttendance === "LEAVE" || s.teacherAttendance === "NO_SHOW" || !!s.releasedAt;
-    return { name: s.nameSnapshot, time: hhmm(s.startsAt), endTime: hhmm(s.endsAt), coach: coaches.get(s.coachId) ?? null,
-      room: s.room.name, ...(stopped ? { stopped: true, selfBookable: false } : { seatsLeft,
-        selfBookable: selfBooking && inWindow && seatsLeft > 0 && s.startsAt.getTime() - leadMs > now(),
-        ...(selfBooking && !inWindow ? { notOpenYet: true } : {}) }) };
-  });
+    return stopped ? { stopped: true, selfBookable: false } : { seatsLeft,
+      selfBookable: selfBooking && inWindow && seatsLeft > 0 && s.startsAt.getTime() - leadMs > at.getTime(),
+      ...(selfBooking && !inWindow ? { notOpenYet: true } : {}) };
+  };
+  const classes = sessions.map(s => ({ name: s.nameSnapshot, time: hhmm(s.startsAt), endTime: hhmm(s.endsAt),
+    coach: coaches.get(s.coachId) ?? null, room: s.room.name, ...availability(s) }));
+  // Only the bounded AI lookup needs alternatives. Same public scope and booking rules, never a catalog estimate.
+  const full = limit ? sessions.filter((_, i) => classes[i].seatsLeft === 0) : [];
+  const horizon = addTaiwanDuration(toLocalDateStr(at), STORE_AI_COURSE_SCHEDULE_DAYS, "DAY");
+  const week = addTaiwanDuration(date, 7, "DAY");
+  const alternatives = full.length && date < horizon ? (await course.courseSession.findMany({
+    where: { ...courseMemberOpenSessionWhere(storeId, {
+      start: dayRange(addTaiwanDuration(date, 1, "DAY")).start,
+      end: dayRange(week < horizon ? week : horizon).end,
+    }, assigned), OR: full.map(s => ({ templateId: s.templateId, nameSnapshot: s.nameSnapshot })) },
+    select, orderBy: { startsAt: "asc" }, take: MAX_CLASSES,
+  })).flatMap(s => {
+    const state = availability(s);
+    return state.selfBookable ? [{ name: s.nameSnapshot, date: toLocalDateStr(s.startsAt), time: hhmm(s.startsAt), ...state }] : [];
+  }).slice(0, 3) : [];
   return {
+    ...(alternatives.length ? { alternatives } : {}),
     date, weekday: weekday(date), classes,
     selfBookingRule: !selfBooking ? "門市目前未開放會員自行預約，需由門市安排"
       : (rule?.bookingLeadMinutes ? `會員可在開課前 ${rule.bookingLeadMinutes} 分鐘以前，於會員專區自行預約。` : "會員可於會員專區自行預約。")
@@ -303,7 +319,7 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
         const from = cursor ? new Date(Math.max(cursor.startsAt.getTime(), nowAt.getTime()))
           : typeof fromDate === "string" && fromDate > today ? dayRange(fromDate).start : nowAt;
         const until = new Date(nowAt.getTime() + BOOKING_DAYS * 86_400_000);
-        const [found, rule] = await Promise.all([
+        const [found, rule, cancelled] = await Promise.all([
           course.courseBooking.findMany({
             where: { storeId, status: "RESERVED",
               AND: [...access,
@@ -313,6 +329,13 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
             orderBy: [{ session: { startsAt: "asc" } }, { id: "asc" }], take: MAX_BOOKINGS + 1,
           }),
           course.courseBookingRule.findUnique({ where: { storeId }, select: { selfBookingEnabled: true, selfLeaveEnabled: true, selfRescheduleEnabled: true, cancellationLeadMinutes: true } }),
+          // Past cancellations are evidence only, never an actionable booking or proof of credit.
+          cursor || (typeof fromDate === "string" && fromDate >= today) ? [] : course.courseBooking.findMany({
+            where: { storeId, customerId: customer.customerId, AND: access, status: "CANCELLED",
+              session: { startsAt: { gte: dayRange(addTaiwanDuration(today, -BOOKING_DAYS, "DAY")).start, lt: nowAt } } },
+            select: { session: { select: { nameSnapshot: true, startsAt: true } } },
+            orderBy: { session: { startsAt: "desc" } }, take: 3,
+          }),
         ]);
         // Never present a truncated list as complete: say so and give the cursor to continue from.
         const more = found.length > MAX_BOOKINGS;
@@ -324,6 +347,9 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
         const lead = rule?.cancellationLeadMinutes ?? 0;
         return { text: JSON.stringify({
           customer: customer.name,
+          ...(cancelled.length ? { recentCancellations: cancelled.map(({session}) => ({
+            className: session.nameSnapshot, date: toLocalDateStr(session.startsAt), time: hhmm(session.startsAt),
+          })) } : {}),
           bookings: rows.map((b) => {
             const date = toLocalDateStr(b.session.startsAt);
             return { bookingId: b.id, date, weekday: weekday(date), time: hhmm(b.session.startsAt), endTime: hhmm(b.session.endsAt), className: b.session.nameSnapshot,

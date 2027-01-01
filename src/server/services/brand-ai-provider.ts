@@ -143,6 +143,7 @@ export type AiDialogueTool = {
   requires?: string;
   /** Turn-specific restriction. Keep the cached schema, never execute a disabled tool. */
   disabled?: boolean;
+  firstRead?: boolean;
   /** Longest result passed to the model (characters); longer results are cut with an explicit marker. Default 8,000. */
   maxResultChars?: number;
   /**
@@ -392,9 +393,13 @@ export async function selectBrandAiAnswer(
   let toolsClosed = false;
   const referenceLeft = () => offered.some((t) => t.referenceOnly && (referenceCalls.get(t.name) ?? 0) < (t.maxCallsPerTurn ?? 1));
   const budgetLeft = () => offered.some((t) => !t.referenceOnly && used[toolKind(t)] < budget[toolKind(t)]);
-  const toolChoice = () => (mustAnswer || (!budgetLeft() && !referenceLeft()) || !offered.length ? "none"
-    : offered.length === tools.length ? "auto"
-      : { type: "allowed_tools", mode: "auto", tools: offered.map((t) => ({ type: "function", name: t.name })) });
+  const toolChoice = () => {
+    if (mustAnswer || (!budgetLeft() && !referenceLeft()) || !offered.length) return "none";
+    const first = !toolItems.length && used.query < budget.query && offered.find(t => t.firstRead && t.kind === "query");
+    if (first) return { type: "function", name: first.name };
+    return offered.length === tools.length ? "auto"
+      : { type: "allowed_tools", mode: "auto", tools: offered.map((t) => ({ type: "function", name: t.name })) };
+  };
   const cacheOptions = modelProfile.promptCacheOptions;
   let compacted = false;
   try {

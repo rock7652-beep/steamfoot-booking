@@ -875,7 +875,7 @@ for (const moduleName of ["beauty"]) {
 import { registerComparisonStore } from "./helpers/core-comparison-store-fixture";
 import { realModelRequested as comparisonRealModel } from "./helpers/store-ai-real-model";
 const beautyComparisonFetch = globalThis.fetch;
-registerComparisonStore(["beauty"], enabled, async () => {
+registerComparisonStore(["beauty"], enabled, async row => {
   seq=0;
   if(comparisonRealModel) vi.stubGlobal("fetch",async(url:RequestInfo|URL,init?:RequestInit)=>{
     if(String(url)!=="https://api.openai.com/v1/responses") throw Error("BLOCK_EXTERNAL");
@@ -903,6 +903,19 @@ registerComparisonStore(["beauty"], enabled, async () => {
       expect(await beautyPrisma.beautyAppointment.count({where:{storeId:STORE,technicianId:`tech-amy-${STORE}`,startsAt:at(date,"11:00"),status:"RESERVED"}})).toBe(1);
       expect(await beautyPrisma.beautyAppointment.count({where:{storeId:STORE,technicianId:`tech-amy-${STORE}`,startsAt:at(date,"13:00"),status:"RESERVED"}})).toBe(0);
       expect(await prisma.storeAiTrialLog.count()).toBe(0);
+      if (!comparisonRealModel) {
+        const before = await inspect();
+        const transport = vi.fn<typeof fetch>()
+          .mockImplementationOnce(call("get_beauty_available_times", {date,serviceName:"深層保濕臉部",technicianName:null,addOnNames:null,firstTrial:false}, "t"))
+          .mockImplementationOnce(final("上次服務的 Amy 在 13:00 有空，11:00 沒有。", ["tool-beauty-times"]));
+        expect(await send("U-beauty",row.messages.at(-1)!,transport)).toBe("REPLIED");
+        const [times] = outputs(transport);
+        expect(times.technician).toBe("不指定");
+        expect(times.lastService.technician).toBe("Amy");
+        expect(times.lastService.availableTimes).toContain("13:00");
+        expect(times.lastService.availableTimes).not.toContain("11:00");
+        expect(await inspect()).toMatchObject({appointments:before.appointments,notices:before.notices});
+      }
     },
     say:async text=>{const before=replies.length;const outcome=await send("U-beauty",text,realModelTransport);
       return {outcome:String(outcome),text:replies.slice(before).join("")};},

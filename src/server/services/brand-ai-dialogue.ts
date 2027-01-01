@@ -152,7 +152,7 @@ export function parseBrandDialogue(
   if (choice.action === "privacy_refusal") {
     if (choice.answer !== "" || choice.sourceIds.length) throw Error("INVALID_SOURCES");
     return {
-      text: "為了保護隱私，我無法提供他人的個人資料。如果你想聯絡門市，請使用該門市公開的聯絡方式。",
+      text: "為了保護隱私，我無法提供他人的個人資料或未授權的門市紀錄。請透過門市公開的聯絡方式洽管理者，由各店確認身分並授予所需角色權限後，再登入查閱獲准的資料。",
       sourceIds: [] as string[],
       profile: prior,
     };
@@ -336,7 +336,7 @@ export function parseBrandDialogue(
     return "分店串接費";
   }).join("");
   if (
-    cited.some((s) => s.id.startsWith("plan-") || s.id === "multi-store-estimates") &&
+    cited.some((s) => s.id.startsWith("plan-") || s.id === "trial-application" || s.id === "multi-store-estimates") &&
     // Only a sentence that actually quotes a monthly amount needs the term;
     // "月繳沒有年繳贈送" next to an annual price is not a monthly quote.
     priceClaims.split(/[。！？\n]/u).some((sentence) =>

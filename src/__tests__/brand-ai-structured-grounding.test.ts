@@ -133,3 +133,27 @@ describe("plan entitlements stay bound to the public choice group", () => {
     expect(parse("基本版的現金抽屜與資料匯出免費二選一。", ["plan-BASIC"])).toBeTruthy();
   });
 });
+
+describe("public knowledge covers the next step without privileged access", () => {
+  it("keeps first use, returning members and verification boundaries together", () => {
+    const sources = brandKnowledge("那如果不想讓客人另外下載東西，也不想每次都問電話，有什麼做法？", now).sources;
+    const login = sources.find(s => s.id === "faq-0-0")!;
+    expect(login.text).toMatch(/免下載.*首次.*已綁定.*同一 LINE.*免重填電話.*驗證/);
+  });
+  it("ties trial activation to the current starting fee and mandatory term", () => {
+    const question = "我收到朋友傳來的展示照片，寫純免費。可以直接照這個價錢開通嗎？";
+    const sources = brandKnowledge(question, now).sources;
+    const offer = sources.find(s => s.id === "trial-application")!;
+    expect(offer.text).toMatch(/免費體驗 30 天[\s\S]*正常使用[\s\S]*不會扣款[\s\S]*NT\$1480 起.*12 個月/);
+    const parse = (answer: string) => parseBrandDialogue({action:"answer",answer,sourceIds:[offer.id],profile},sources,emptyBrandProfile,question);
+    expect(parse("免費體驗 30 天，正式月繳每期 NT$1,480 起，最低承諾 12 個月。")).toBeTruthy();
+    expect(() => parse("正式月繳每期 NT$1,480 起。")).toThrow("MISSING_SUBSCRIPTION_TERM");
+    expect(() => parse("正式月繳每期 NT$999 起，最低承諾 12 個月。")).toThrow("UNAPPROVED_PRICE");
+  });
+  it("refuses private data, gives an authorization path and never relays the model payload", () => {
+    const refusal = {action:"privacy_refusal",answer:"",sourceIds:[],profile};
+    const result = parseBrandDialogue(refusal, [], emptyBrandProfile, "合作店還沒授權，可以查會員和收款嗎？");
+    expect(result).toMatchObject({text:expect.stringMatching(/無法提供.*管理者.*角色權限/),profile:emptyBrandProfile,sourceIds:[]});
+    expect(() => parseBrandDialogue({...refusal,answer:"會員清單"}, [], emptyBrandProfile)).toThrow("INVALID_SOURCES");
+  });
+});

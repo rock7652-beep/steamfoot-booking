@@ -245,10 +245,19 @@ export function storeAiBeautyCustomerTools(input: { storeId: string; settings: P
         const actor: BeautyActor = { storeId, userId: customer.userId, customerId: customer.customerId };
         try {
           // Member mode: the member portal's own slot calculation. The request key only names this read; nothing is created.
-          const { slots } = await beautySlotsForActor("member", { requestKey: randomUUID(), policyRevision: policy.revision, date, time: "00:00",
-            people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId: tech?.id ?? null, cardId, isTrial: trial, addOnIds: addOns.ids, notes: "" }] }, actor);
+          const timesFor = (specifiedTechnicianId: string | null) => beautySlotsForActor("member", { requestKey: randomUUID(), policyRevision: policy.revision, date, time: "00:00",
+            people: [{ serviceId: service.id, serviceRevision: service.revision, specifiedTechnicianId, cardId, isTrial: trial, addOnIds: addOns.ids, notes: "" }] }, actor);
+          const { slots } = await timesFor(tech?.id ?? null);
+          // Previous service is a fact, not a preference or permission to specify anyone on a booking.
+          const last = !tech && !trial && settings.capabilities.own_bookings ? await beauty.beautyAppointment.findFirst({
+            where: { storeId, customerId: customer.customerId, serviceId: service.id, status: "COMPLETED", startsAt: { lt: new Date(now()) } },
+            orderBy: [{ startsAt: "desc" }, { id: "desc" }], select: { technicianId: true },
+          }) : null;
+          const previous = last && techs.find(t => t.id === last.technicianId && t.serviceIds.includes(service.id));
+          const lastService = previous ? { technician: previous.name,
+            availableTimes: (await timesFor(previous.id)).slots } : undefined;
           return { text: JSON.stringify({ date, weekday: weekday(date), service: service.name, ...(trial ? { firstTrial: true } : {}), technician: tech?.name ?? "不指定",
-            ...(addOns.names.length ? { addOns: addOns.names } : {}), availableTimes: slots,
+            ...(addOns.names.length ? { addOns: addOns.names } : {}), availableTimes: slots, lastService,
             ...(slots.length ? {} : { note: "當日沒有可預約時間（可能公休、已滿、已過提前預約時間或超出可預約天數）" }) }) };
         } catch (error) {
           if (error instanceof AppError) return { text: JSON.stringify({ error: "NOT_AVAILABLE", reason: error.message }) };

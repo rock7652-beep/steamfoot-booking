@@ -7,9 +7,10 @@ import { computeDaySlots } from "./day-slot-availability";
 
 // A model-supplied date alone is not a reason to read capacity. Only the
 // current customer turn (including unanswered fragments) supplies the scope.
+const slotTerms = ["時段", "名額", "空位", "空檔", "有位", "有空"];
 function hasAvailabilityScope(turn: string) {
   const text = turn.normalize("NFKC");
-  return ["時段", "名額", "空位", "空檔", "有位", "有空", "幾點", "何時", "哪天", "什麼時候", "預約", "訂位", "改期", "加人"]
+  return [...slotTerms, "幾點", "何時", "哪天", "什麼時候", "預約", "訂位", "改期", "加人"]
     .some(unit => text.includes(unit)) || storeAiClockTimes(text).size > 0 ||
     text.split("\n").some(part => {
       const day = part.trim();
@@ -25,11 +26,15 @@ export const STORE_AI_AVAILABILITY_DAYS = 62;
  * Every tool is bound to the server-resolved storeId; model arguments never
  * choose the tenant. These are read-only and return no personal data.
  */
-export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, customerTurn?: string): AiDialogueTool[] {
+export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, customerTurn?: string, previousQuestion = ""): AiDialogueTool[] {
   const tools: AiDialogueTool[] = [];
   if (settings.capabilities.availability) {
     tools.push({
       name: "get_available_slots",
+      // A follow-up about capacity needs a fresh read, not the previous reply's snapshot.
+      firstRead: !!customerTurn && slotTerms.some(term => customerTurn.includes(term)) &&
+        storeAiClockTimes(previousQuestion).size > 0 &&
+        Array.from(previousQuestion).some((_, i) => isAnalysisDate(previousQuestion.slice(i, i + 10))),
       disabled: customerTurn !== undefined && !hasAvailabilityScope(customerTurn),
       description: "查詢某天（台灣日期）可預約時段，已計入加開、公休與截止，勿從每週營業時間推測。seatsLeft 是扣除所有既有預約（含顧客自己的預約）後還能再加的位數，原時段加人只比較新增人數。",
       parameters: {

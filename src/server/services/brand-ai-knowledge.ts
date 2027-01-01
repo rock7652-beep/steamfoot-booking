@@ -127,9 +127,10 @@ export function brandKnowledge(query: string, now = Date.now(), context?: {quest
     source("brand", "蒸管家", "/pricing", BRAND_AI_FAQ[0].answer),
     source(
       "trial-application",
-      "申請免費體驗的流程",
+      "免費體驗與轉正式收費",
       "/apply",
       BRAND_AI_FAQ[2].answer +
+        `\n正式使用另計，月繳每期 NT$${Math.min(...PUBLIC_PRICING_PLANS.map(p => p.monthly))} 起，最低承諾 12 個月。` +
         "\n這是公開申請後續流程，不代表聊天已轉接或已安排聯繫。",
     ),
     source(

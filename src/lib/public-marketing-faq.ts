@@ -9,7 +9,7 @@ export const PUBLIC_MARKETING_FAQ: { label: string; questions: Question[] }[] =
         {
           question: "顧客需要另外下載 App 嗎？",
           answers: [
-            "不用另外下載蒸管家 App。顧客可從店家 LINE 的顧客入口選擇服務與時間；首次使用仍須完成必要授權與資料填寫。",
+            "免下載 App。從店家 LINE 顧客入口預約，首次須授權填資料。已綁定的會員用同一 LINE 可直接登入，通常免重填電話；身分有疑義仍須驗證。",
           ],
         },
         {

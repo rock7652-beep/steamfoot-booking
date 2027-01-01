@@ -1199,6 +1199,22 @@ registerComparisonStore(["music","fitness"], enabled, async row => {
         expect(await coursePrisma.courseBooking.count({where:{storeId:STORE,sessionId:full.id,status:"RESERVED"}})).toBe(1);
       }
       expect(await prisma.storeAiTrialLog.count()).toBe(0);
+      if (!comparisonRealModel && row.module !== "music") {
+        const before = await inspect();
+        const transport = vi.fn<typeof fetch>()
+          .mockImplementationOnce(call("get_my_course_bookings", {fromDate:null,cursor:null}, "h"))
+          .mockImplementationOnce(call("get_my_course_balance", {}, "b"))
+          .mockImplementationOnce(call("get_course_schedule", {date:tomorrow()}, "s"))
+          .mockImplementationOnce(final("原班已滿，另一天 17:00 還有 4 位。", ["tool-course-schedule"]));
+        expect(await send("U-course",row.messages.at(-1)!,transport)).toBe("REPLIED");
+        const [history,balance,schedule] = outputs(transport);
+        expect(history.recentCancellations).toEqual([{className:"肌力循環",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY"),time:"19:00"}]);
+        expect(history.bookings).toHaveLength(1);
+        expect(balance.cards).toContainEqual(expect.objectContaining({plan:"肌力循環補課 1 堂",available:1,expiryDate:addTaiwanDuration(toLocalDateStr(),7,"DAY")}));
+        expect(schedule.classes).toContainEqual(expect.objectContaining({time:"19:00",seatsLeft:0}));
+        expect(schedule.alternatives).toEqual([{date,time:"17:00",name:"肌力循環",seatsLeft:4,selfBookable:true}]);
+        expect(await inspect()).toMatchObject({bookings:before.bookings,cards:before.cards,notices:before.notices});
+      }
     },
     say:async text=>{const previous=replies.length; const delivery=await send("U-course",text,realModelTransport);
       return {outcome:String(delivery),text:replies.slice(previous).join("")};},
