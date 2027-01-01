@@ -120,3 +120,21 @@ it("rejects an out-of-range source even on one line", async () => {
   const search = openAiPublicLocationSearch("test",reserve,async () => response(a,[source(a,1,urlA)]));
   expect((await search(address,["停車場"])).status).not.toBe("found");
 });
+
+it.each([0, 4, 9])("preserves a requested fact at line %i within an oversized shared-source answer", async position => {
+  const fee = "合成甲停車場公布費率為每半小時20元。";
+  const lines = Array.from({length:10}, (_, i) =>
+    (i === position ? fee : "合成周邊公告第"+i+"項。").padEnd(i === 9 ? 113 : 122, "例"));
+  const text = lines.join("\n");
+  const url = "https://example.org/" + "x".repeat(104);
+  const annotations = lines.map(line => source(line, text.indexOf(line), url));
+  const search = openAiPublicLocationSearch("test",reserve,async () => response(text,annotations));
+  const result = await search(address,["停車場","收費","費率"]);
+  const reply = publicLocationReply(result)!;
+  expect(text).toHaveLength(1220);
+  expect(result).toMatchObject({status:"found",partial:true});
+  expect(reply.length).toBeLessThanOrEqual(1200);
+  expect(reply.split(url)).toHaveLength(2);
+  expect(reply).toContain(fee);
+  expect(readPublicLocationResult(JSON.stringify(result))).toEqual(result);
+});

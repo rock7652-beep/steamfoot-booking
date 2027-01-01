@@ -267,7 +267,7 @@ function independentBlocks(part: TextPart): FoundLocation[] {
   }
   return blocks;
 }
-function partialPublicLocation(parts: TextPart[], forcePartial = true): FoundLocation | null {
+function partialPublicLocation(parts: TextPart[], terms: readonly PublicSearchTerm[], forcePartial = true): FoundLocation | null {
   const candidates = parts.flatMap(independentBlocks);
   const retained: FoundLocation[] = [];
   const build = (blocks: FoundLocation[], partial: boolean): FoundLocation => ({
@@ -276,14 +276,19 @@ function partialPublicLocation(parts: TextPart[], forcePartial = true): FoundLoc
     citations: uniqueCitations(blocks.flatMap(b => b.citations)),
     ...(blocks.length > 1 ? {blocks: blocks.map(({summary, citations}) => ({summary, citations}))} : {}),
   });
-  for (const block of candidates) {
+  // Only when space runs out, retain whole cited facts matching more of the
+  // requested descriptors. This does not infer intent or verify a claim.
+  const overflow = candidates.length > 1 && !publicLocationReply(build(candidates, true));
+  const coverage = (block: FoundLocation) => terms.filter(t => block.summary.includes(t)).length;
+  const order = overflow ? [...candidates].sort((a, b) => coverage(b) - coverage(a)) : candidates;
+  for (const block of order) {
     if (publicLocationReply(build([...retained, block], true))) retained.push(block);
   }
   if (!retained.length) return null;
   const originalLines = parts.reduce((n, p) => n + p.text.split("\n").filter(l => l.trim()).length, 0);
-  return build(retained, forcePartial || retained.length !== originalLines);
+  return build(overflow ? candidates.filter(b => retained.includes(b)) : retained, forcePartial || retained.length !== originalLines);
 }
-function parseCompletedSearch(data: unknown, httpStatus: number): SearchParse {
+function parseCompletedSearch(data: unknown, httpStatus: number, terms: readonly PublicSearchTerm[]): SearchParse {
   let usage = unknownUsage();
   const fail = (code: SearchFailureCode, status: "unavailable" | "not_found" = "unavailable",
     detail: Omit<SearchFailure, "code" | "httpStatus"> = {}): SearchParse =>
@@ -310,7 +315,7 @@ function parseCompletedSearch(data: unknown, httpStatus: number): SearchParse {
   if (!parts.length || parts.some(p => !p.success)) return fail("invalid_message");
   const texts = parts.flatMap(p => p.success ? [p.data] : []);
   if (capped) {
-    const result = partialPublicLocation(texts);
+    const result = partialPublicLocation(texts, terms);
     return result
       ? { usage, result, failure: { code: "response_not_completed", httpStatus, ...failureFields } }
       : fail("response_not_completed", "unavailable", failureFields);
@@ -328,7 +333,7 @@ function parseCompletedSearch(data: unknown, httpStatus: number): SearchParse {
   // If the full result is not deliverable, retain independently cited pieces only.
   // Never drop a source while keeping the claim it supported.
   const split = texts.length > 1 || texts.some(t => t.text.trim().includes("\n"));
-  const result = issue || split ? partialPublicLocation(texts, !!issue) : full;
+  const result = issue || split ? partialPublicLocation(texts, terms, !!issue) : full;
   if (!result) return issue === "result_budget" ? fail(issue, "unavailable", {
     summaryChars: summary.length, citationCount: allCitations.length, replyChars: formatPublicLocation(full).length,
   }) : fail(issue ?? "ambiguous_citation", "not_found");
@@ -375,7 +380,7 @@ export function openAiPublicLocationSearch(apiKey: string, reserve: PublicSearch
       } else if (data === undefined) {
         failure = { code: "invalid_json", httpStatus };
       } else {
-        ({ usage, result, failure } = parseCompletedSearch(data, httpStatus));
+        ({ usage, result, failure } = parseCompletedSearch(data, httpStatus, publicTerms.data));
       }
     } catch {
       // No raw errors here: provider/transport error messages may include request or response content.
