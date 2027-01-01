@@ -1,55 +1,67 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, useTransition, type ReactNode } from "react";
-import { unstable_rethrow } from "next/navigation";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { requestCourseDraftLeave } from "@/components/admin/use-course-draft-guard";
-import type { ActionResult } from "@/types";
+import { openStoreView, requestStoreView } from "@/lib/store-view-switch-client";
 
-type PendingStore = { name: string; uncertain: boolean };
-type SwitchStore = (name: string, action: () => Promise<ActionResult<never>>) => boolean;
+/** After this the user gets a way out. Late confirmed results are still applied. */
+const CONFIRM_TIMEOUT_MS = 15_000;
+type PendingStore = { name: string; uncertain: boolean; destination?: string };
+type SwitchStore = (name: string, storeId: string, pathname: string) => boolean;
 const Context = createContext<{ pending: boolean; switchStore: SwitchStore } | null>(null);
 
 /** Lives inside the server's account/store/permission-keyed OperationScope.
  * Only a confirmed new server scope unlocks a successful switch. Never relabel
- * the old store's data or reuse its permissions while the redirect is loading.
+ * the old store's data or reuse its permissions while the new store is loading.
+ * The request and the page load both bypass the client router: background work of
+ * the old page (history.replaceState, slow actions) discards or delays its results.
  */
 export function StoreViewTransitionProvider({ children }: { children?: ReactNode }) {
   const [pending, setPending] = useState<PendingStore | null>(null);
   const locked = useRef(false);
   const mounted = useRef(true);
-  const [, startTransition] = useTransition();
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => {
     mounted.current = true;
-    return () => { mounted.current = false; };
+    return () => { mounted.current = false; clearTimeout(timer.current); };
   }, []);
 
-  const switchStore: SwitchStore = (name, action) => {
+  async function confirm(name: string, storeId: string, pathname: string) {
+    try {
+      const result = await requestStoreView(storeId, pathname);
+      if (!mounted.current) return;
+      if (!result.success) {
+        // The server returns a failure only before changing the cookie.
+        clearTimeout(timer.current);
+        locked.current = false;
+        setPending(null);
+        toast.error(result.error ?? "切換店舖失敗，已保留原店舖");
+        return;
+      }
+      // Success is not permission to reveal the old scope: stay locked until the
+      // new document replaces this page. Keep an already shown way out visible.
+      const { destination } = result.data;
+      setPending(current => ({ name, uncertain: !!current?.uncertain, destination }));
+      openStoreView(destination);
+    } catch {
+      if (!mounted.current) return;
+      // A lost response may follow a committed cookie update. Do not restore
+      // writable UI until a fresh server render confirms the current scope.
+      clearTimeout(timer.current);
+      setPending({ name, uncertain: true });
+    }
+  }
+
+  const switchStore: SwitchStore = (name, storeId, pathname) => {
     // The shared synchronous lock also covers two selectors/banner clicks in
     // the same tick, before React can disable or hide either control.
     if (locked.current || !requestCourseDraftLeave()) return false;
     locked.current = true;
     setPending({ name, uncertain: false });
-    startTransition(async () => {
-      try {
-        const result = await action();
-        if (!mounted.current) return;
-        if (result?.success === false) {
-          // This action returns a failure only before changing the cookie.
-          locked.current = false;
-          setPending(null);
-          toast.error(result.error ?? "切換店舖失敗，已保留原店舖");
-        }
-        // A redirect/empty response is not permission to reveal the old scope.
-      } catch (error) {
-        // Server Action redirects are framework control flow, not failures.
-        unstable_rethrow(error);
-        if (!mounted.current) return;
-        // A lost response may follow a committed cookie update. Do not restore
-        // writable UI until a fresh server render confirms the current scope.
-        setPending({ name, uncertain: true });
-      }
-    });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setPending(current => current && { ...current, uncertain: true }), CONFIRM_TIMEOUT_MS);
+    void confirm(name, storeId, pathname);
     return true;
   };
 
@@ -87,10 +99,10 @@ function StoreSwitchProgress({ pending }: { pending: PendingStore }) {
       <div role={pending.uncertain ? "alert" : "status"} aria-live="polite">
         <h2 id="store-switch-title" className="text-lg font-semibold">{pending.uncertain ? "尚未確認切換結果" : `正在切換至「${pending.name}」`}</h2>
         <p className="mt-2 text-sm leading-6 text-earth-600">{pending.uncertain
-          ? "連線中斷，請重新載入確認目前店舖後再操作。"
+          ? "等待較久或連線中斷，請重新載入確認目前店舖後再操作。"
           : "正在確認店舖權限並載入資料，請稍候。"}</p>
       </div>
-      {pending.uncertain ? <button type="button" onClick={() => window.location.reload()}
+      {pending.uncertain ? <button type="button" onClick={() => pending.destination ? openStoreView(pending.destination) : window.location.reload()}
         className="min-h-11 self-start rounded-lg bg-primary-700 px-4 py-2 text-sm font-medium text-white">重新載入確認</button>
         : <div aria-hidden="true" className="space-y-3 motion-safe:animate-pulse">
           <div className="h-3 w-2/3 rounded bg-earth-200" /><div className="h-24 rounded-lg bg-earth-100" />
