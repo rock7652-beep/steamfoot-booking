@@ -137,6 +137,13 @@ describe("plan entitlements stay bound to the public choice group", () => {
     for (const plain of ["想要課程候補可比較專業版。", "專業版內含現金抽屜和資料匯出。", "你最需要解決的是課程候補還是健康追蹤？"])
       expect(parse(plain, ids)?.text).toBe(plain);
   });
+  it("adds the official price when a trial answer mentions paid use without an amount", () => {
+    const price = "正式使用另計，月繳每期 NT$1480 起，最低承諾 12 個月。";
+    const draft = "「純免費」展示照片不能當作正式價格。蒸管家可先免費體驗 30 天，送出申請不扣款；正式使用則另計費。";
+    expect(parse(draft, ["trial-application", "trial"])?.text).toBe(`${draft}\n\n${price}`);
+    for (const plain of [`可先免費體驗 30 天。${price}`, "試用到期後後台改為唯讀，資料保留 30 天。"])
+      expect(parse(plain, ["trial-application", "trial"])?.text).toBe(plain);
+  });
   it("keeps the trial conditions in the same source as the monthly price", () => {
     const text = plans.find((s) => s.id === "subscription")!.text;
     expect(text).toContain("正式使用按方案收費");

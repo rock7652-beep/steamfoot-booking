@@ -6,7 +6,7 @@ import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
 import type { StoreAiSession } from "./store-ai-operation";
-import { storeAiCourseBookingTools, type OwnCourseBooking } from "./store-ai-course-booking-tools";
+import { courseCardScopes, storeAiCourseBookingTools, type OwnCourseBooking } from "./store-ai-course-booking-tools";
 import { courseMemberBookingAccess, courseMemberOpenSessionWhere, readSportsSessionRules } from "@/server/queries/course-member-reads";
 import { getCourseActiveCards } from "@/server/queries/course-balance-summary";
 import { getCourseCards } from "@/server/queries/course-members";
@@ -389,18 +389,19 @@ export function storeAiCourseCustomerTools(input: { storeId: string; settings: P
   if (settings.capabilities.own_entitlements) {
     tools.push({
       name: "get_my_course_balance",
-      description: "查詢本人有效的課程方案：剩餘堂數或點數、保留給接下來課程的數量、可用數量與使用期限。",
+      description: "查詢本人有效的課程方案：剩餘堂數或點數、保留給接下來課程的數量、可用數量、適用課程與使用期限。",
       parameters: { type: "object", additionalProperties: false, properties: {}, required: [] },
       sourceId: "tool-my-course-balance",
       kind: "query",
       run: async () => {
         const music = await isMusicStore(storeId, database);
         const cards = await getCourseActiveCards(storeId, customer.customerId, music);
+        const usableFor = await courseCardScopes(storeId, cards, course);
         return { text: JSON.stringify({ cards: cards.slice(0, 10).map((c) => {
           // A music card not yet activated stores a placeholder expiry; its validity starts with the first lesson
           // (same rule as the member's phone summary, course-phone-summary.ts publicCard).
           const activationDays = c.expiryKind !== "NO_EXPIRY" && c.musicValidityDays && !c.musicActivatedAt && !c.openingImported ? c.musicValidityDays : null;
-          return { plan: c.name, unit: c.unit === "SESSION" ? "堂" : "點", remaining: c.remaining, heldForUpcomingClasses: c.held, available: c.available,
+          return { plan: c.name, unit: c.unit === "SESSION" ? "堂" : "點", remaining: c.remaining, heldForUpcomingClasses: c.held, available: c.available, usableFor: usableFor(c),
             expiryDate: activationDays ? `首堂上課起算 ${activationDays} 天` : c.expiryKind === "NO_EXPIRY" || !c.expiresAt ? "無期限" : toLocalDateStr(new Date(c.expiresAt)) };
         }) }) };
       },

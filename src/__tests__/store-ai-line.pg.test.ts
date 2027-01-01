@@ -3587,6 +3587,24 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
           await preview(3, 0, false);
         }
       }
+      if (row.id === "S19" && !realModelRequested) {
+        // The held reschedule is not offered, so nothing is attempted; a real new time brings the tools back.
+        const offeredFor = async (text: string) => {
+          const transport = vi.fn<typeof fetch>()
+            .mockImplementationOnce(call("get_my_bookings", {}, "b"))
+            .mockImplementation(final("目前仍是 14:00，沒有改成功。", ["tool-my-bookings"]));
+          expect(await handleStoreAiLineText({storeId:STORE,lineUserId,text,replyToken:"rt",webhookEventId:`held-${++event}`,
+            sourceType:"user",env,transport,reply:reply as never,notify:notify as never,loading:loading as never})).toBe("REPLIED");
+          return new Set(transport.mock.calls.flatMap(c => (JSON.parse(String(c[1]?.body)).tools ?? []).map((t: {name:string}) => t.name)));
+        };
+        const before = await inspect();
+        const held = await offeredFor(row.messages.at(-1)!);
+        expect(held.has("get_my_bookings")).toBe(true);
+        for (const name of ["reschedule_booking","move_some_people","request_booking_change"]) expect(held.has(name)).toBe(false);
+        expect(await inspect()).toMatchObject({bookings:before.bookings,requests:[],notices:before.notices});
+        await prisma.storeAiConversation.updateMany({where:{storeId:STORE},data:{state:{recent,session:{turn:0},turns:1}}});
+        expect((await offeredFor("改到 17:00 可以嗎？")).has("reschedule_booking")).toBe(true);
+      }
       if (["S04","S12"].includes(row.id)) expect(await prisma.imageAnnouncementSet.count({where:{storeId:STORE}})).toBe(1);
       if (recent.length) expect(await prisma.storeAiConversation.count({where:{storeId:STORE}})).toBe(1);
       expect(await prisma.customer.findUniqueOrThrow({where:{id:"cust-a"},select:{lineUserId:true}})).toEqual({lineUserId:"U-linked"});

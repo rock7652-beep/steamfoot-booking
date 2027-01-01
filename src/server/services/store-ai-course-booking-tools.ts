@@ -12,6 +12,20 @@ import type { AiDialogueTool } from "./brand-ai-provider";
 import type { StoreAiCustomer } from "./store-ai-customer-tools";
 import { storeAiConfirmation, storeAiRequestUuid, type StoreAiSession } from "./store-ai-operation";
 
+type CardScope = { templateIds: string[]; termSessionIds: string[] };
+/** What each card was set up for, by class name, so "can I use it for this class" is answered from the record. */
+export async function courseCardScopes(storeId: string, cards: CardScope[], course: typeof coursePrisma = coursePrisma) {
+  const ids = [...new Set(cards.flatMap((c) => c.templateIds))];
+  const rows = ids.length ? await course.courseTemplate.findMany({ where: { storeId, id: { in: ids } }, select: { id: true, name: true } }) : [];
+  const names = new Map(rows.map((t) => [t.id, t.name]));
+  return (card: CardScope) => {
+    if (card.termSessionIds.length) return "僅限期課指定課次";
+    if (!card.templateIds.length) return "不限課程";
+    const found = [...new Set(card.templateIds.flatMap((id) => names.get(id) ?? []))];
+    return found.length ? found.slice(0, 12) : "適用課程需由門市確認";
+  };
+}
+
 // Server-issued ids (e.g. music makeup cards 「music-leave-card:…」); bounded like the member actions' own validation.
 const ID = /^[^\s]{1,100}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -119,8 +133,9 @@ export function storeAiCourseBookingTools(input: {
         const cards = (await getCourseActiveCards(storeId, customer.customerId, await music())).filter((c) => c.available > 0);
         const card = typeof planId === "string" ? cards.find((c) => c.id === planId) : cards.length === 1 ? cards[0] : undefined;
         if (!cards.length) return { text: JSON.stringify({ executed: false, error: "INSUFFICIENT_ENTITLEMENT", ...facts, reason: "沒有可使用的有效方案，需先購買方案或聯繫門市" }) };
+        const usableFor = card ? null : await courseCardScopes(storeId, cards, course);
         if (!card) return { text: JSON.stringify({ executed: false, error: "PLAN_CHOICE_NEEDED", ...facts, reason: "請顧客選擇要使用的方案",
-          plans: cards.slice(0, 6).map((c) => ({ planId: c.id, plan: c.name, available: c.available, unit: c.unit === "SESSION" ? "堂" : "點" })) }) };
+          plans: cards.slice(0, 6).map((c) => ({ planId: c.id, plan: c.name, available: c.available, unit: c.unit === "SESSION" ? "堂" : "點", usableFor: usableFor?.(c) })) }) };
         // Same cost the reservation stores (music: a lesson card is 1 lesson, points follow the class price; Codex).
         const debit = await leaveDebit(target.template.classType, card.unit, card.unit === "SESSION" ? 1 : target.pointCost);
         const free = !debit && undoable(rule, target.startsAt);

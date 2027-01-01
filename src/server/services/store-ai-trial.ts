@@ -70,7 +70,8 @@ import { RESIDENT_LONG_KNOWLEDGE_BYTES, splitStoreKnowledge } from "./store-ai-k
 import { openAiPublicLocationSearch, publicSearchChargeMicros, publicSearchEnabled, publicSearchMicrosOf, publicSearchUsageOf,
   PUBLIC_SEARCH_RESERVE_MICROS, publicKnowledgeReviewUrls, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL, storePublicLookupTools, type PublicLocationSearcher, type PublicSearchAdmission, type PublicSearchUsage } from "./store-ai-public-lookup";
 import { storeAiBookingTools } from "./store-ai-booking-tools";
-import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice } from "./store-ai-reschedule-choice";
+import { guardStoreAiCourseRelay } from "./store-ai-course-relay";
+import { activeStoreAiRescheduleChoice, guardStoreAiRescheduleChoice, offeredWithoutHeldReschedule } from "./store-ai-reschedule-choice";
 import { storeAiCustomerTools, type StoreAiCustomer, type StoreAiSession } from "./store-ai-customer-tools";
 
 /** Identity state, written once: a store member recognised by their bound LINE notification who has no member
@@ -361,7 +362,9 @@ export async function runStoreAiTrial(input: {
   ];
   // With the member's habits in context, a booking time the member never said is confirmed with them first (M2).
   const previousReply = recent.at(-1)?.speaker === "assistant" ? recent.at(-1)!.text : "";
-  const tools = offered.map((tool) => {
+  const usable = verified && aiModule === "steamfoot" ? offeredWithoutHeldReschedule(offered, message, previousReply)
+    : verified && course ? guardStoreAiCourseRelay(offered) : offered;
+  const tools = usable.map((tool) => {
     const guarded = verified && aiModule === "steamfoot" ? guardStoreAiRescheduleChoice(tool, verified.session, message, previousReply) : tool;
     return habits ? storeAiHabitBookingGuard(guarded, { previousReply,
       customerTexts: [...recent.filter((turn) => turn.speaker === "user").map((turn) => turn.text), message] }) : guarded;

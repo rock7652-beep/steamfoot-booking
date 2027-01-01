@@ -14,7 +14,7 @@ const needIds = [
     group.features.map((feature) => feature.id),
   ),
 ] as [string, ...string[]];
-import { installmentTotal, multiStoreEstimateRows, type BrandKnowledge } from "./brand-ai-knowledge";
+import { PAID_USE_LINE, installmentTotal, multiStoreEstimateRows, type BrandKnowledge } from "./brand-ai-knowledge";
 const BRAND_PROFILE_SOURCE_MEMORY = 6;
 export const brandProfileSchema = z
   .object({
@@ -477,6 +477,9 @@ export function parseBrandDialogue(
       !about.some((sentence) => PICK_ONE_WORDS.some((word) => sentence.includes(word)))
       ? [`${plan.name}的${pickOne(group)}。`] : [];
   });
+  // An answer about the free trial that mentions paid use but no amount leaves the fee question open.
+  if (cited.some((s) => s.id === "trial" || s.id === "trial-application") && text.includes("正式使用") && !amounts(text).length)
+    rules.push(PAID_USE_LINE);
   if (rules.length) text = [text, ...rules].join("\n\n");
   if (text.length > AI_CUSTOMER_REPLY_CHARS) throw Error("UNSUPPORTED_CLAIM");
   const next = choice.profile;

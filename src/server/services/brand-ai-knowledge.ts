@@ -93,6 +93,9 @@ export function multiStoreEstimates(): string {
   return lines.join("\n");
 }
 
+/** What paid use costs, in one wording for the trial source and for an answer that mentions it without a price. */
+export const PAID_USE_LINE = `正式使用另計，月繳每期 NT$${Math.min(...PUBLIC_PRICING_PLANS.map(p => p.monthly))} 起，最低承諾 12 個月。`;
+
 /** Explicit public allowlist, never a filesystem/doc crawler or tenant query. */
 export function brandKnowledge(query: string, now = Date.now(), context?: {question: string; profile: BrandProfile}) {
   const offer = getPublicPricingOffer(now),
@@ -130,7 +133,7 @@ export function brandKnowledge(query: string, now = Date.now(), context?: {quest
       "免費體驗與轉正式收費",
       "/apply",
       BRAND_AI_FAQ[2].answer +
-        `\n正式使用另計，月繳每期 NT$${Math.min(...PUBLIC_PRICING_PLANS.map(p => p.monthly))} 起，最低承諾 12 個月。` +
+        "\n" + PAID_USE_LINE +
         "\n這是公開申請後續流程，不代表聊天已轉接或已安排聯繫。",
     ),
     source(

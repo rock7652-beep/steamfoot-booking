@@ -196,7 +196,7 @@ it.skipIf(!enabled)("a member verified by the store's own LINE login reads only 
   expect(bookings.bookings).toEqual([{ bookingId: expect.stringMatching(/^b-/), date: tomorrow(), weekday: expect.any(String), time: "09:00", endTime: "10:00", className: "晨間瑜伽", coach: "林教練", room: "A 教室" }]);
   expect(bookings.changeRules).toMatchObject({ selfLeave: "門市未開放自行請假，請假由門市處理", selfReschedule: "門市未開放自行改期，改期由門市處理" });
   expect(bookings.changeRules.ai).toContain("轉達門市處理");
-  expect(balance.cards).toEqual([{ plan: "團課 12 堂", unit: "堂", remaining: 7, heldForUpcomingClasses: 1, available: 6, expiryDate: addTaiwanDuration(toLocalDateStr(), 60, "DAY") }]);
+  expect(balance.cards).toEqual([{ plan: "團課 12 堂", unit: "堂", remaining: 7, heldForUpcomingClasses: 1, available: 6, usableFor: "不限課程", expiryDate: addTaiwanDuration(toLocalDateStr(), 60, "DAY") }]);
   expect(await coursePrisma.courseBooking.findMany({ orderBy: { id: "asc" } })).toEqual(before);
   expect(await turnLog()).toMatchObject({ outcome: "ANSWER", verifiedCustomer: true, failures: [] });
   expect(replies).toEqual(["您明天 09:00 有晨間瑜伽，團課 12 堂可用 6 堂。"]);
@@ -1236,7 +1236,7 @@ registerComparisonStore(["music","fitness"], enabled, async row => {
         const [history,balance,schedule] = outputs(transport);
         expect(history.recentCancellations).toEqual([{className:"肌力循環",date:addTaiwanDuration(toLocalDateStr(),-1,"DAY"),time:"19:00"}]);
         expect(history.bookings).toHaveLength(1);
-        expect(balance.cards).toContainEqual(expect.objectContaining({plan:"肌力循環補課 1 堂",available:1,expiryDate:addTaiwanDuration(toLocalDateStr(),7,"DAY")}));
+        expect(balance.cards).toContainEqual(expect.objectContaining({plan:"肌力循環補課 1 堂",available:1,usableFor:[expect.any(String)],expiryDate:addTaiwanDuration(toLocalDateStr(),7,"DAY")}));
         expect(schedule.classes).toContainEqual(expect.objectContaining({time:"19:00",seatsLeft:0}));
         expect(schedule.alternatives).toEqual([{date,time:"17:00",name:"肌力循環",seatsLeft:4,selfBookable:true}]);
         expect(await inspect()).toMatchObject({bookings:before.bookings,cards:before.cards,notices:before.notices});
