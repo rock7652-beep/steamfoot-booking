@@ -60,7 +60,10 @@ it('adds beauty defaults without recalculating historical appointments',async()=
  }finally{await db.close();}
 });
 
-it('updates only inherited trial snapshots from today while preserving historical months',async()=>{
+it('updates only inherited trial snapshots from today while preserving historical months',async({onTestFinished})=>{
+ // The only future fixture is 2027-01-01, so "today" must stay before it.
+ vi.useFakeTimers({toFake:['Date'],now:new Date('2026-12-15T04:00:00Z')});
+ onTestFinished(()=>{vi.useRealTimers();});
  const db=new PGlite();
  try{
   await db.exec(`
