@@ -6,7 +6,7 @@ import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_
 import type { AiDialogueDomain, AiDialogueTool } from "./brand-ai-provider";
 import type { BrandKnowledge } from "./brand-ai-knowledge";
 import { parseStoreAiToolResult, storeAiToolFact } from "./store-ai-tool-facts";
-import { publicLocationAppendix, publicLocationReply, readPublicLocationResult, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL } from "./store-ai-public-lookup";
+import { publicLocationAppendix, publicLocationReply, readPublicLocationResult, SPECIFIC_PUBLIC_PLACE_UNVERIFIED, STORE_PUBLIC_LOOKUP_SOURCE, STORE_PUBLIC_LOOKUP_TOOL } from "./store-ai-public-lookup";
 import { CUSTOMER_IMAGE_SOURCE_ID } from "./store-ai-customer-image";
 import { STORE_AI_MEMORY_SOURCE_ID, STORE_AI_MEMORY_TOOL_SOURCE_ID } from "./store-ai-customer-memory";
 import { claimsBacked, claimTotals, doneClaimsParameter, EXECUTED_RECORD_LABEL, executedRecordsIn, executedTotalsIn, onDay, parseOperations, recordEvidence, totalsBacked, type Evidence, type OperationIntent } from "./store-customer-request-operations";
@@ -523,7 +523,8 @@ export function parseStoreDialogue(
   if (claimsMemorySaved(text) && !toolResults.some(s => s.title === "remember_preference" && s.receipt?.saved === true)) throw Error("OPERATION_CLAIM");
   if (MEMORY_DELETED_CLAIM.test(text) && !toolResults.some(s => s.title === "forget_memory" && s.receipt?.deleted === true)) throw Error("OPERATION_CLAIM");
   // Render the separately sourced information with its clickable citations; it is not a store-policy receipt.
-  const publicText = publicResult && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? publicLocationAppendix(publicResult, text) : null;
+  const publicText = publicResult && cited.includes(STORE_PUBLIC_LOOKUP_SOURCE) ? publicLocationAppendix(publicResult, text)
+    : publicResult?.status === "found" && publicResult.specificPlaceUnverified ? SPECIFIC_PUBLIC_PLACE_UNVERIFIED : null;
   const reply = publicText ? `${text}\n\n${publicText}` : text;
   if (reply.length > AI_CUSTOMER_REPLY_CHARS) {
     // For a standalone public lookup, the complete sourced receipt is more useful than
@@ -604,6 +605,7 @@ export function storeDialogueDomain(
           const sourceRefs = new Map(location.citations.map(({url}, index) => [url, index + 1]));
           return { ...out, text: JSON.stringify({ status: "found",
             ...(location.partial ? { partial: true } : {}),
+            ...(location.specificPlaceUnverified ? { specificPlaceUnverified: true } : {}),
             sourcesAttachedBySystem: true,
             externalEvidence: (location.blocks ?? [location]).map(({summary, citations}) => ({
               ...(!hasMutationTools ? {summary} : {}), sourceRefs: citations.map(({url}) => sourceRefs.get(url)),

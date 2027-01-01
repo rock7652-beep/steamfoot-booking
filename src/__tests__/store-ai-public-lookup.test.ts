@@ -40,6 +40,7 @@ describe("public location lookup is a separate read-only, tenant-bound capabilit
     const invalid = [
       { terms: ["停車場"], address: otherAddress },
       { terms: ["停車場"], query: "顧客甲的資料" },
+      { terms: ["停車場"], scope: "顧客甲的資料" },
       { terms: ["停車場", "合成人名王小明"] },
       { terms: ["公車", "0912345678"] },
       { terms: ["公車", "０００９１２３４５６７８"] },
@@ -453,7 +454,7 @@ it("offers only public search with no alternate note-reading path", async () => 
   const search = vi.fn(async () => result);
   const [tool] = storePublicLookupTools(address, search);
 
-  expect(tool.parameters).toMatchObject({required: ["terms"], additionalProperties: false});
+  expect(tool.parameters).toMatchObject({required: ["terms", "scope"], additionalProperties: false});
   expect(JSON.parse((await tool.run({terms: ["停車場"], source: "store_first"})).text)).toEqual({status: "unavailable"});
   expect(search).not.toHaveBeenCalled();
   expect(JSON.parse((await tool.run({terms: ["大眾運輸"]})).text)).toEqual(result);
@@ -480,11 +481,17 @@ it("keeps external text out of model context when a mutation tool is available",
   const { domain } = storeDialogueDomain({version: "fixture", sources: [store]}, defaultAiButlerSettings(),
     "測試店", [...storePublicLookupTools(address, async () => result), mutation], "LINE");
   const tool = domain.tools![0];
-  const output = await tool.run({terms: ["停車場"]});
+  const output = await tool.run({terms: ["停車場"], scope: "specific_place"});
 
   expect(JSON.parse(output.text).externalEvidence).toEqual([{sourceRefs: [1]}]);
+  expect(JSON.parse(output.text).specificPlaceUnverified).toBe(true);
   expect(output.text).not.toContain(result.summary);
   expect(mutation.run).not.toHaveBeenCalled();
+  const evidence = {id: tool.sourceId, title: tool.name, url: "", text: output.text};
+  const parsed = domain.parse(reply("店長先前說的地點，店內資料沒有費率。", [store.id]), [store, evidence], {} as never, "指定地點的費率");
+  expect(parsed).toMatchObject({text: expect.stringContaining("這次公開查詢未能核實指定地點。")});
+  const withSources = domain.parse(reply("以下是其他公開資訊。"), [store, evidence], {} as never, "指定地點的費率");
+  expect(withSources).toMatchObject({text: expect.stringContaining("指定地點未核實，以下為周邊資料：")});
 });
 
 it("retains a validated standalone search receipt when repeated model prose would exceed delivery limits", () => {

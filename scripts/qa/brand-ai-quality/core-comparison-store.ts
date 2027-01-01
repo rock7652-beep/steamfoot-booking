@@ -16,7 +16,7 @@ const routes: Record<string, [Module, "LINE" | "MSGR", boolean]> = {
   S16: ["fitness", "LINE", true], S17: ["beauty", "LINE", true], S18: ["steamfoot", "MSGR", false],
   S19: ["steamfoot", "LINE", true], S20: ["steamfoot", "LINE", false],
 };
-export const PUBLIC_PARKING_QUESTION = "請問附近可停車嗎？可以提供收費停車場的名稱跟公開資料來源嗎？";
+export const PUBLIC_PARKING_QUESTION = "請問附近有哪些收費停車場？可以提供名稱、公布的費率跟公開資料來源嗎？";
 
 export function comparisonStoreCases(manifest: {cases: ManifestCase[]}, corpus: ExistingCase[]): StoreComparisonCase[] {
   const rows = manifest.cases.filter(x => x.domain === "store");

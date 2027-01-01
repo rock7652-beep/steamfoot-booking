@@ -25,6 +25,19 @@ it("does not borrow a citation for another unsourced line", async () => {
   expect(result).toMatchObject({status:"found",partial:true,summary:a});
   expect(publicLocationReply(result)).not.toContain(b);
 });
+it("keeps multiple requested facts when repeating their shared source would exceed the delivery budget", async () => {
+  const longUrl = "https://example.org/official/" + "a".repeat(650);
+  const access = "合成公園圖書館有輪椅坡道。";
+  const hours = "合成公園圖書館週末開放至下午五點。";
+  const result = await openAiPublicLocationSearch("test", reserve, async () => response(
+    access + "\n" + hours, [source(access, 0, longUrl), source(hours, access.length + 1, longUrl)],
+  ))(address, ["圖書館", "無障礙", "營業時間", "假日"]);
+  const reply = publicLocationReply(result);
+  expect(result).not.toHaveProperty("partial");
+  expect(reply).toContain(access + " [1]\n" + hours + " [1]");
+  expect(reply?.split(longUrl)).toHaveLength(2);
+  expect(readPublicLocationResult(JSON.stringify(result))).toEqual(result);
+});
 it("does not assign cross-line citations to either place", async () => {
   const result = await openAiPublicLocationSearch("test", reserve, async () => response(a+"\n"+b,[source(a+"\n"+b,0,urlA)]))(address,["停車場"]);
   expect(result.status).not.toBe("found");
@@ -78,7 +91,8 @@ it("sends a generic search instruction and sends a composable public descriptor"
   const held = vi.fn(reserve);
   const search = openAiPublicLocationSearch("test", held, transport);
   const [tool] = storePublicLookupTools(address, search);
-  await tool.run({ terms: ["大眾運輸"] });
+  const result = readPublicLocationResult((await tool.run({ terms: ["大眾運輸"], scope: "specific_place" })).text);
+  expect(result).toMatchObject({status: "found", specificPlaceUnverified: true});
   expect(held).toHaveBeenCalledTimes(1);
   const input = JSON.parse(String(transport.mock.calls[0][1]?.body)).input;
   expect(input[0].content).not.toMatch(/免費場|車位|費率|場站/u);

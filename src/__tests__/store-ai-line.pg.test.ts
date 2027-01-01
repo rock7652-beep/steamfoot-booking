@@ -3556,6 +3556,9 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
         // actually be attempted, without inventing a rate for the synthetic lot.
         expect.soft(after.logs.some(log=>Number(log.publicSearchMicros)>0 &&
           typeof log.publicLookup === "string" && ["found","unused","not_found","unavailable"].includes(log.publicLookup))).toBe(true);
+        const actual = replies.map(r=>r.text).join("\n");
+        // The original subject must be identified and its rate stated as unverified.
+        expect.soft(/青鳥合成停車場[^。！？\n]*(?:(?:未確認|無法確認|查不到|未查到|尚未查到|沒有查到|未核實|尚未核實)[^。！？\n]*(?:收費|費率)|(?:收費|費率)[^。！？\n]*(?:未確認|無法確認|查不到|未查到|尚未查到|沒有查到|未核實|尚未核實))/u.test(actual)).toBe(true);
       }
       if (row.id==="S10") {
         const actual=replies.map(r=>r.text).join("\n");
