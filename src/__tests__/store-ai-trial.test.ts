@@ -776,3 +776,21 @@ it.each(["請問要帶什麼？經期可以蒸？", "月經來可以預約嗎", 
     expect(aiRequestInstructions(body)).toContain("經期可約免告知核准");
   },
 );
+
+it("limits LINE drafts at generation and rejects overflow without clipping prices or links", async () => {
+  const { storeDialogueDomain } = await import("@/server/services/store-ai-dialogue");
+  const url = "https://example.com/store/info";
+  const evidence = [...sources, {id:"site",title:"官方資訊",url:"",text:url}];
+  const make = (channel:"LINE"|"TRIAL"|"MSGR") => storeDialogueDomain(
+    {version:"fixture",sources:evidence},defaultAiButlerSettings(),"測試店",[],channel).domain;
+  const line = make("LINE");
+  expect(line.format(evidence)).toMatchObject({schema:{properties:{answer:{maxLength:500}}}});
+  for (const other of [make("TRIAL"),make("MSGR")])
+    expect(other.format(evidence)).toMatchObject({schema:{properties:{answer:{maxLength:1200}}}});
+  const tail = "體驗 NT$499。\n"+url;
+  const text = "字".repeat(500-tail.length)+tail;
+  const parse = (value:string) => line.parse(answer(value,{sourceIds:["plans","site"]}),evidence,{} as never,"費用");
+  expect(parse(text)).toMatchObject({text});
+  expect(() => parse("多"+text)).toThrow("INVALID_TEXT");
+  expect(() => parse(text.replace("499","599"))).toThrow("UNAPPROVED_PRICE");
+});

@@ -589,6 +589,8 @@ export function storeDialogueDomain(
     const ids = [...new Set(list.map(s => s.id))];
     return channel === "LINE" ? ids.sort() : ids;
   };
+  // Bound the draft at generation, not by cutting a validated amount or URL at delivery.
+  const answerLimit = channel === "LINE" ? 500 : 1200;
   const domain: AiDialogueDomain = {
     knowledge: () => ({ version: knowledge.version, sources }),
     instructions: storeDialogueInstructions(settings, storeName, channel, steamfoot, careTurn),
@@ -607,7 +609,7 @@ export function storeDialogueDomain(
           // On LINE the model may also decide to send nothing (wait), a normal result of the conversation.
           action: { type: "string", enum: scope === "unresolved" ? ["wait"] : scope === "interest" ? ["answer"] : [...(tools.some((t) => t.name === "request_human_support" || t.name === "relay_customer_request") ? ["answer"] : ["answer", "handoff"]),
             ...(channel !== "TRIAL" ? ["wait"] : [])] },
-          answer: { type: "string", maxLength: 1200 },
+          answer: { type: "string", maxLength: answerLimit },
           sourceIds: { type: "array", maxItems: 8, items: { type: "string", enum: citationIds(list) } },
           // Only the store's trial chat shows the simulated action; the official LINE does not use it.
           ...(channel === "TRIAL" ? { simulatedAction: { type: "string", enum: [...STORE_AI_ACTIONS] } } : {}),
@@ -630,6 +632,7 @@ export function storeDialogueDomain(
         throw error;
       }
       if (!answer || "wait" in answer) return answer;
+      if ([...answer.text].length > answerLimit) throw Error("INVALID_TEXT");
       captured.simulatedAction = answer.simulatedAction;
       captured.gap = storeAiGapOf(output);
       return { text: answer.text, sourceIds: answer.sourceIds, profile };

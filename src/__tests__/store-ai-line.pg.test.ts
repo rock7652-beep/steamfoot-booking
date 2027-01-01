@@ -3254,3 +3254,83 @@ if (enabled && realModelRequested && process.env.STEAMFOOT_ADMISSION_EVAL === "1
     }
   }
 }, 240_000);
+
+it.skipIf(!enabled).each(["answer","write","wait"])("LINE timing: correction during a pending %s", async mode => {
+  await ownershipStore();
+  const clock = () => performance.now();
+  const timing: Record<string, number> = {};
+  const sent: string[] = [];
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const transport = vi.fn<typeof fetch>(async (_url, opts) => {
+    const id = aiRequestData(opts?.body).question.includes("明天") ? "new" : "old";
+    timing[id+"Model"] = clock();
+    if (id === "old") await blocked;
+    timing[id+"Done"] = clock();
+    if (id === "old" && mode === "write") return Response.json({status:"completed",usage:{input_tokens:3000,output_tokens:20},
+      output:[{type:"function_call",name:"relay_customer_request",call_id:"late",arguments:JSON.stringify({
+        category:"OTHER",summary:"今天可以到店嗎",preferredDate:null,people:null,updatesRequestId:null})}]});
+    if (id === "old" && mode === "wait") return Response.json({status:"completed",usage:{input_tokens:3000,output_tokens:20},
+      output:[{type:"message",content:[{type:"output_text",text:JSON.stringify({action:"wait",answer:"",sourceIds:[],gap:""})}]}]});
+    return message(id === "old" ? "今天請先預約。" : "明天請先預約。");
+  });
+  const inbound = (id: string, text: string) => {
+    timing[id+"Start"] = clock();
+    return handleStoreAiLineText({storeId:STORE,lineUserId:CUSTOMER,text,replyToken:id,webhookEventId:id,
+      collectText:true,sourceType:"user",env,transport,loading:loading as never,notify:notify as never,
+      reply: (async (_store:string, token:string) => {
+        sent.push(token); timing[token+"Send"] = clock(); return {success:true};
+      }) as never, channel:{channelAccountId:"dest",messageId:id,occurredAt:new Date()}});
+  };
+  const old = inbound("old","今天可以到店嗎？");
+  try {
+    await vi.waitFor(()=>expect(timing.oldModel).toBeDefined(),{timeout:8000});
+    const correction = inbound("new","更正，我想問明天。");
+    await vi.waitFor(()=>expect(timing.newSend).toBeDefined(),{timeout:8000});
+    expect(await correction).toBe("REPLIED");
+  } finally { release(); await old; }
+  const phases = ["old","new"].map(id => ({
+    collectAndPrepareMs: Math.round(timing[id+"Model"] - timing[id+"Start"]),
+    modelMs: Math.round(timing[id+"Done"] - timing[id+"Model"]),
+    afterModelMs: timing[id+"Send"] ? Math.round(timing[id+"Send"] - timing[id+"Done"]) : null,
+    totalMs: timing[id+"Send"] ? Math.round(timing[id+"Send"] - timing[id+"Start"]) : null,
+  }));
+  console.info("LINE_BATCH_TIMING", JSON.stringify({phases, staleReply:sent.includes("old")}));
+  expect(transport).toHaveBeenCalledTimes(2);
+  expect(sent).toEqual(["new"]);
+  expect(await old).toBe("COALESCED");
+  expect(aiRequestData(transport.mock.calls[1][1]?.body).question).toBe("今天可以到店嗎？\n更正，我想問明天。");
+  expect(await prisma.storeCustomerRequest.count({where:{storeId:STORE}})).toBe(0);
+  expect(notify).not.toHaveBeenCalled();
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const saved = await prisma.storeAiConversation.findUniqueOrThrow({where:{scopeKey:storeAiScopeKey(STORE,CUSTOMER)}});
+  expect(saved.state).toMatchObject({turns:1,recent:[{speaker:"user",text:"今天可以到店嗎？\n更正，我想問明天。"},{speaker:"assistant",text:"明天請先預約。"}]});
+  const logs = await prisma.storeAiTrialLog.findMany({where:{storeId:STORE},orderBy:{createdAt:"asc"}});
+  expect(logs).toMatchObject([{outcome:"HELD",diagnostics:{superseded:true,delivered:false}},{outcome:"ANSWER",diagnostics:{delivered:true}}]);
+}, 25000);
+
+it.skipIf(!enabled)("LINE collection never replays a recorded request or overwrites a newer answer with its receipt", async () => {
+  await ownershipStore();
+  const inbound = (id:string, text:string, transport:typeof fetch) =>
+    handleStoreAiLineText({storeId:STORE,lineUserId:CUSTOMER,text,replyToken:id,webhookEventId:id,
+      collectText:true,sourceType:"user",env,transport,loading:loading as never,reply:reply as never,notify:notify as never,
+      channel:{channelAccountId:"dest",messageId:id,occurredAt:new Date()}});
+  const fresh = vi.fn<typeof fetch>(async () => message("您好。"));
+  const work = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({
+    status:"completed",usage:{input_tokens:3000,output_tokens:20},
+    output:[{type:"function_call",name:"relay_customer_request",call_id:"relay",arguments:JSON.stringify({
+      category:"OTHER",summary:"想改時間",preferredDate:null,people:null,updatesRequestId:null})}],
+  })).mockImplementationOnce(async () => {
+    await inbound("follow-up","你好",fresh);
+    return message("已記錄並轉給門市確認",["tool-customer-request"]);
+  });
+  expect(await inbound("work","我想改時間",work)).toBe("REPLIED");
+  expect(work).toHaveBeenCalledTimes(2);
+  expect(fresh).toHaveBeenCalledTimes(1);
+  expect(aiRequestData(fresh.mock.calls[0][1]?.body).question).toBe("你好");
+  expect(await prisma.storeCustomerRequest.count({where:{storeId:STORE}})).toBe(1);
+  expect(replies.map(r=>r.text)).toEqual(["您好。","已記錄並轉給門市確認"]);
+  const { storeAiScopeKey } = await import("@/server/services/store-ai-line");
+  const row = await prisma.storeAiConversation.findUniqueOrThrow({where:{scopeKey:storeAiScopeKey(STORE,CUSTOMER)}});
+  expect(row.state).toMatchObject({recent:[{speaker:"user",text:"你好"},{speaker:"assistant",text:"您好。"}]});
+}, 25000);

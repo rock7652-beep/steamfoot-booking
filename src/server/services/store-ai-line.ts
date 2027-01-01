@@ -23,7 +23,7 @@ import type { StoreAiSession } from "./store-ai-customer-tools";
 import { notifyStoreManagerOnLine } from "./store-manager-line-notifications";
 import { HUMAN_SUPPORT_COMPLETION_ACTION_KEY, lockStoreAiConversation, openHumanSupportFromStoreAi } from "./human-support-handoff";
 import { latestStoreAiTakeover } from "./ai-conversation-ownership";
-import { collectStoreAiLineText } from "./store-ai-line-text-batch";
+import { claimLineText, collectStoreAiLineText, currentLineText } from "./store-ai-line-text-batch";
 import { readManualReplies } from "./store-ai-manual-reply-state";
 import { readStoreAiLineQuote, rememberStoreAiLineQuote } from "./store-ai-line-quotes";
 import { isSteamfootCareTurn, STEAMFOOT_CARE_HANDOFF_QUESTION, steamfootCareCanShare } from "./store-ai-care-consent";
@@ -167,7 +167,7 @@ export type StoreAiLineOutcome = "NOT_SERVING" | "HUMAN_HANDOFF" | "DUPLICATE" |
   | "FAILED_BEFORE_ANSWER" | "ERROR";
 
 /** How far this turn got: whether the model was asked (a tool may have run) and whether a reply was attempted. */
-type StoreAiLineProgress = { answering: boolean; replying: boolean };
+type StoreAiLineProgress = { answering: boolean; replying: boolean; release?: () => Promise<unknown> };
 
 /**
  * Store official LINE text that no existing feature handled. Returns NOT_SERVING
@@ -210,6 +210,8 @@ export async function handleStoreAiLineText(input: StoreAiLineTextInput): Promis
   } catch {
     console.error(JSON.stringify({ event: "store_ai_line_failed", storeId: input.storeId, answering: progress.answering, replying: progress.replying }));
     return progress.replying ? "REPLY_FAILED" : progress.answering ? "ERROR" : "FAILED_BEFORE_ANSWER";
+  } finally {
+    await progress.release?.().catch(() => undefined);
   }
 }
 
@@ -304,8 +306,27 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     if (ownHandoff) return ownHandoffCases !== null && ownHandoffCases === await openSupportCaseState(storeId, lineUserId, db);
     return !(await isHeld(db));
   };
-  const sendIfOwned = async (answer: string) => {
+  let pendingKey: string | undefined;
+  let superseded = false;
+  // A write claims the turn permanently. Even an uncertain write must not be replayed.
+  const claim = async (tx: Prisma.TransactionClient) => {
+    if (superseded) return false;
+    if (!pendingKey) return true;
+    const won = await claimLineText(tx, pendingKey, webhookEventId);
+    superseded = !won;
+    return won;
+  };
+  const detach = () => { pendingKey = undefined; progress.release = undefined; };
+  const beforeOperation = async () => {
+    if (superseded || !await canContinue(database)) return false;
+    if (!pendingKey) return true;
+    if (!await database.$transaction(tx => claim(tx))) return false;
+    detach();
+    return true;
+  };
+  const sendIfOwned = async (answer: string | null) => {
     const send = async () => {
+      if (answer === null) return { success: true, sentMessageIds: [] as string[] };
       progress.replying = true;
       const result = await reply(storeId, replyToken, [{ type: "text", text: answer }], { format: "native-text" });
       if (result.success) for (const messageId of result.sentMessageIds ?? []) {
@@ -314,10 +335,10 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       }
       return result;
     };
-    if (!senderIdHash) return send();
+    if (!senderIdHash && !pendingKey) return send();
     const dispatch = await database.$transaction(async (tx) => {
-      await lockStoreAiConversation(tx, storeId, senderIdHash);
-      if (!(await canContinue(tx))) return null;
+      if (senderIdHash) await lockStoreAiConversation(tx, storeId, senderIdHash);
+      if (!(await claim(tx)) || !(await canContinue(tx))) return null;
       // Start the LINE request under the same lock as the takeover. Release the database connection
       // before waiting for LINE's response. Once dispatched, LINE does not offer a retraction here.
       return { pending: send() };
@@ -325,6 +346,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       if (progress.replying) throw error;
       return null;
     });
+    if (dispatch || superseded) detach();
     return dispatch ? dispatch.pending : null;
   };
   if (input.collectText && channel && !input.image && !menuTap && !channel.quotedMessageId && !input.pendingQuestion) {
@@ -333,7 +355,11 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       eventId: webhookEventId, text, occurredAt: channel.occurredAt.getTime(),
     });
     if (combined === null) return "COALESCED";
-    text = combined;
+    pendingKey = batchKey;
+    progress.release = () => database.$transaction(tx => claimLineText(tx,batchKey,webhookEventId));
+    text = combined.pop()!;
+    for (const prior of combined) state.recent.push({speaker:"user", text:prior});
+    state.recent = state.recent.slice(-MAX_TURNS);
     if (!(await canContinue(database))) {
       await keepWithHuman();
       return "HUMAN_HANDOFF";
@@ -536,7 +562,8 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       // model was working stops it; on any error the write does not run (fail closed).
       // After this turn's own handover the case it opened does not stop it, but a person acting on the case since then
       // (我來回覆, a back-office change) still does (Codex P2).
-      beforeOperation: () => canContinue(database),
+      beforeOperation,
+      beforeModelRequest: async () => !superseded && (!pendingKey || currentLineText(database,pendingKey,webhookEventId)),
       storeId, module: aiModule, actorUserId: customer?.userId ?? "line-customer", message: text, recent: state.recent, env,
     activityStaffContext: checkActivity && (unanswered.length > 0 || !state.recent.length) && !channel?.quotedMessageId &&
       !managerReplies?.length && !deliveredReplies.length && !image,
@@ -560,6 +587,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
       // Image limit (per customer or store, per Taiwan day): no read, but the customer is asked to write instead.
       console.info(JSON.stringify({ event: "store_ai_image_limited", storeId, scope: error.message.split(":")[1] }));
       if (!await sendIfOwned(STORE_AI_LIMIT_REPLIES.image)) {
+        if (superseded) return "COALESCED";
         await keepWithHuman();
         return "HUMAN_HANDOFF";
       }
@@ -572,6 +600,7 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
         ? { event: "store_ai_customer_limited", storeId, resumeInMinutes: customerMinutes }
         : { event: "store_ai_store_limited", storeId, reason: error.message }));
       if (!await sendIfOwned(customerMinutes !== null ? STORE_AI_LIMIT_REPLIES.customer(customerMinutes) : STORE_AI_LIMIT_REPLIES.store)) {
+        if (superseded) return "COALESCED";
         await keepWithHuman();
         return "HUMAN_HANDOFF";
       }
@@ -588,13 +617,14 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
   // Needs this turn's work or the store's earlier work fulfilled close now (the store does not close them again).
   if (openRequests.length || result.workDone) await closeFulfilled();
   // Cancel even a report of completed work. The store record remains authoritative for the person taking over.
-  const sent = waited ? { success: true } : await sendIfOwned(lineText(result.text));
+  const sent = waited && !pendingKey ? { success: true } : await sendIfOwned(waited ? null : lineText(result.text));
   if (!sent) {
     await database.storeAiTrialLog.update({
       where: { id: result.logId },
       data: { outcome: "HELD", diagnostics: { ...(await database.storeAiTrialLog.findUnique({ where: { id: result.logId }, select: { diagnostics: true } }))?.diagnostics as object,
-        heldBeforeSend: true, ...(result.workDone ? { takenOverAfterWork: true } : {}), verifiedCustomer: Boolean(customer), ...careDiagnostics } },
+        ...(superseded ? { superseded: true, delivered: false } : { heldBeforeSend: true }), ...(result.workDone ? { takenOverAfterWork: true } : {}), verifiedCustomer: Boolean(customer), ...careDiagnostics } },
     }).catch(() => undefined);
+    if (superseded) return "COALESCED";
     await keepWithHuman();
     return "HUMAN_HANDOFF";
   }
@@ -628,16 +658,15 @@ async function runStoreAiLineText(input: StoreAiLineTextInput, progress: StoreAi
     const expiresAt = new Date(Date.now() + Math.max(STATE_TTL_MS, next.held?.length ? next.held[next.held.length - 1].at + HELD_RETENTION_MS - Date.now() : 0));
     // The reply is already sent: a failed save only drops this turn's context, never the outcome (no second reply).
     try {
-      if (!live) {
-        await database.storeAiConversation.upsert({
-          where: { scopeKey },
-          create: { scopeKey, storeId, state: next, expiresAt },
-          update: { state: next, expiresAt, revision: { increment: 1 } },
+      if (!row) {
+        // A late operation receipt must not replace history already created by the next turn.
+        await database.storeAiConversation.createMany({
+          data: [{ scopeKey, storeId, state: next, expiresAt }], skipDuplicates: true,
         });
       } else {
         // Lost update (two messages at once) only drops context, never store work.
         await database.storeAiConversation.updateMany({
-          where: { scopeKey, revision: live.revision },
+          where: { scopeKey, revision: row.revision },
           data: { state: next, expiresAt, revision: { increment: 1 } },
         });
       }

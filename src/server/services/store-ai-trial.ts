@@ -177,6 +177,8 @@ export async function runStoreAiTrial(input: {
   channelTools?: AiDialogueTool[];
   /** Re-checked right before each write tool runs (AI Core beforeOperation); false = a person owns the conversation now. */
   beforeOperation?: () => Promise<boolean>;
+  /** Stop superseded LINE turns before another model request, including repair. */
+  beforeModelRequest?: () => Promise<boolean>;
   /** Server-built context for this customer (e.g. their needs the store has not handled yet). */
   contextSources?: { id: string; title: string; text: string }[];
   /** Called once this turn is claimed (not a duplicate, within limits), before knowledge, tools and the model. */
@@ -344,7 +346,7 @@ export async function runStoreAiTrial(input: {
   domain.promptCache = { key: storeAiPromptCacheKey(storeId), stableTtl: storeAiStableCacheTtl(recentTurns) };
   input.onAnswering?.();
   const answer = await selectBrandAiAnswer(
-    question, { ...env, BRAND_AI_VERSION: "2" }, transport, async () => true, emptyBrandProfile,
+    question, { ...env, BRAND_AI_VERSION: "2" }, transport, input.beforeModelRequest ?? (async () => true), emptyBrandProfile,
     recent.length ? { recentConversation: recent } : undefined, domain,
   );
   const latencyMs = Date.now() - started;
