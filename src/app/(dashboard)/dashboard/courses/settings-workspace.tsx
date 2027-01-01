@@ -19,7 +19,7 @@ import { courseDisplayText } from "@/lib/course-display-text";
 import { FeatureEntry, useFeaturePresentation } from "@/components/feature-presentation";
 import { FEATURES } from "@/lib/feature-flags";
 import { CustomerLabelsSettings } from "@/components/customer-labels";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type ContextType } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode, type ContextType } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { DashboardLink } from "@/components/dashboard-link";
 import { RightSheet } from "@/components/admin/right-sheet";
@@ -157,7 +157,8 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
     : panel === "ai" ? props.canAiButler && aiState !== "HIDDEN"
     : true;
   const [status, setStatus] = useState<Record<string, { dirty: boolean; pending: boolean }>>({});
-  const [leaveHref, setLeaveHref] = useState<string | null>(null);
+  const [leaveBlocked, setLeaveBlocked] = useState(false);
+  const [nextRow, setNextRow] = useState<string | null>(null);
   const [expandedRow, setExpandedRow] = useState<string | null>(null);
   function closeSavedRow(id: string, syncWarning: boolean) {
     // Keep warnings visible, and never close another row opened in the meantime.
@@ -170,10 +171,13 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
     confirmed.confirm({id:row.section,values:row});
     closeSavedRow(row.section === "booking" ? "booking-cutoff" : row.section === "payment" ? "payment-bank" : row.section === "personnel" ? "personnel" : "store", syncWarning);
   };
-  const allowLeave = useRef(false);
   const hasDirty = Object.values(status).some(value => value.dirty);
   const sectionDirty = (section: string) => Object.entries(status).some(([key, state]) => (key === section || key.startsWith(section + ":")) && state.dirty);
   const pending = Object.values(status).some(value => value.pending);
+  // The leave notice only describes a save in flight.
+  if (!pending && leaveBlocked) setLeaveBlocked(false);
+  // Open the row requested during a save; a failed save keeps its own row and error open.
+  if (!pending && nextRow) { setNextRow(null); if (!expandedRow) setExpandedRow(nextRow); }
   const onStatus = useCallback((section: CourseSettingsSectionInput["section"], dirty: boolean, saving: boolean) => {
     setStatus(previous => previous[section]?.dirty === dirty && previous[section]?.pending === saving ? previous : { ...previous, [section]: { dirty, pending: saving } });
   }, []);
@@ -194,15 +198,15 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
       if (!/^https?:$/.test(url.protocol)) return;
       if (url.origin === window.location.origin && url.pathname === pathname && ((props.moduleContent||props.source) ? url.searchParams.get("tab") === "設定" : url.searchParams.get("view") === "settings")) return;
       if (link.closest("[data-course-settings-panel]") && courseSettingsPanelHref(url.pathname.replace(/^\/s\/[^/]+\/admin(?=\/dashboard)|^\/hq(?=\/dashboard)/, "") + url.search).includes("view=settings")) return;
-      event.preventDefault(); event.stopPropagation(); if(!pending||props.source?.confirmDiscard!==false)setLeaveHref(url.href);
+      event.preventDefault(); event.stopPropagation(); if(!pending||props.source?.confirmDiscard!==false)setLeaveBlocked(true);
     }
-    function unload(event: BeforeUnloadEvent) { if (pending && !allowLeave.current) { event.preventDefault(); event.returnValue = ""; } }
+    function unload(event: BeforeUnloadEvent) { if (pending) { event.preventDefault(); event.returnValue = ""; } }
     document.addEventListener("click", intercept, true);
     window.addEventListener("beforeunload", unload);
     return () => { document.removeEventListener("click", intercept, true); window.removeEventListener("beforeunload", unload); };
   }, [hasDirty, pending, pathname, props.moduleContent,props.source]);
   function openRow(id: string) {
-    if (pending) return;
+    if (pending) { setNextRow(id); return; }
     setExpandedRow(id);
   }
   function select(section: CourseSettingsSection) {
@@ -278,7 +282,7 @@ export function CourseSettingsWorkspace(sourceProps: CourseSettingsWorkspaceProp
         {props.source?.subscription??<><Row title="店家系統方案" summary={[props.planLabel, props.subscriptionSummary].filter(Boolean).join("・")} />
         {props.usageMetrics && <Row title="目前用量" summary={props.usageMetrics.map(metric => `${metric.label} ${metric.current.toLocaleString("zh-TW")} / ${metric.limit === null ? "不限" : metric.limit.toLocaleString("zh-TW")}`).join("・")} />}</>}
        </>}{props.subscriptionReferral && <MySubscriptionReferralCode key={props.subscriptionReferral.storeId} inline initialCode={props.subscriptionReferral.code} expectedStoreId={props.subscriptionReferral.storeId} canCreate={props.subscriptionReferral.canCreate} createAction={createMySubscriptionReferralCode} unavailable={props.subscriptionReferral.available?undefined:props.subscriptionReferral.readError?"暫時無法讀取推薦碼，請重新整理重試":"推薦活動尚未開通"} />}</section>
-    {leaveHref && <RightSheet presentation="centered" open compact width={480} onClose={() => setLeaveHref(null)} labelledById="course-settings-leave-title"><header className="p-4"><h2 id="course-settings-leave-title" className="font-semibold">{pending ? "設定仍在儲存" : "尚有未儲存的修改"}</h2></header><div className="p-4"><p>{pending ? "請等儲存完成後再離開。" : "離開將捨棄尚未儲存內容；切換左側設定分類則會保留。"}</p><div className="mt-4 flex flex-wrap gap-3"><button type="button" className="min-h-11 rounded border px-4" onClick={() => setLeaveHref(null)}>繼續編輯</button>{!pending && <button type="button" className="min-h-11 rounded bg-primary-700 px-4 text-white" onClick={() => { allowLeave.current = true; window.location.assign(leaveHref); }}>捨棄修改並離開</button>}</div></div></RightSheet>}
+    {leaveBlocked && <RightSheet presentation="centered" open compact width={480} onClose={() => setLeaveBlocked(false)} labelledById="course-settings-leave-title"><header className="p-4"><h2 id="course-settings-leave-title" className="font-semibold">設定仍在儲存</h2></header><div className="p-4"><p>儲存完成後，這則提示會自動關閉，再離開即可。</p><div className="mt-4"><button type="button" className="min-h-11 rounded border px-4" onClick={() => setLeaveBlocked(false)}>知道了</button></div></div></RightSheet>}
     {!props.moduleContent && !props.source && isCourseSettingsPanel(panel) && featurePanelAllowed && <CourseSettingsPanel panel={panel}>{props.panelContent}</CourseSettingsPanel>}
   </SettingsWorkspaceFrame></SettingsPanelContext.Provider></SettingsHrefContext.Provider>;
 }
