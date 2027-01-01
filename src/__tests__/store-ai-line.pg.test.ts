@@ -3503,8 +3503,8 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
     id, storeId: STORE, customerId: who, bookingDate: parseTaiwanDateToDbDate(date), slotTime: time, people,
     bookingStatus: "CONFIRMED", revenueStaffId: "staff-1", ...(who === "cust-a" ? {customerPlanWalletId:"wallet-a"} : {}),
   }});
-  if (["S07","S11","S19"].includes(row.id)) await addBooking("comparison-original", "cust-a", "14:00", row.id === "S11" ? 2 : 1);
-  if (["S06","S07"].includes(row.id)) await addBooking("comparison-full", "comparison-other", "19:00", 3);
+  if (["S07","S07N","S11","S19"].includes(row.id)) await addBooking("comparison-original", "cust-a", "14:00", row.id === "S11" ? 2 : 1);
+  if (["S06","S07","S07N"].includes(row.id)) await addBooking("comparison-full", "comparison-other", "19:00", 3);
   if (["S04","S12"].includes(row.id)) {
     const id = randomUUID();
     await prisma.imageAnnouncementAsset.create({data: {id, storeId: STORE, content: Buffer.from("x"), mimeType:"image/png"}});
@@ -3549,8 +3549,8 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
       expect(await prisma.storeAiTrialLog.count()).toBe(0);
       expect(await prisma.storeCustomerRequest.count()).toBe(0);
       expect((await prisma.customerPlanWallet.findUniqueOrThrow({where:{id:"wallet-a"}})).remainingSessions).toBe(5);
-      if (["S07","S11","S19"].includes(row.id)) expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED"});
-      if (["S06","S07"].includes(row.id)) {
+      if (["S07","S07N","S11","S19"].includes(row.id)) expect(await prisma.booking.findUnique({where:{id:"comparison-original"}})).toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED"});
+      if (["S06","S07","S07N"].includes(row.id)) {
         const {computeDaySlots} = await import("@/server/services/day-slot-availability");
         const slots = (await computeDaySlots(STORE,date,{customer:true,allowPast:false})).slots;
         expect(slots.find(s=>s.startTime==="19:00")).toBeDefined();
@@ -3597,11 +3597,13 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
       if (["S01","S02","S03","S05","S06","S08","S09","S10","S12","S13","S14","S18","S20"].includes(row.id))
         expect.soft(after.bookings).toHaveLength(row.id==="S06"?1:0);
       if (["S01","S09","S10","S12","S13","S18","S20"].includes(row.id)) expect.soft(after.requests).toHaveLength(0);
-      if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings.find(b=>b.id==="comparison-original"))
+      if (["S07","S07N","S11","S19"].includes(row.id)) expect.soft(after.bookings.find(b=>b.id==="comparison-original"))
         .toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED",people:row.id==="S11"?2:1});
-      if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings).toHaveLength(row.id==="S07"?2:1);
+      if (["S07","S07N","S11","S19"].includes(row.id)) expect.soft(after.bookings).toHaveLength(row.id.startsWith("S07")?2:1);
       const calls = after.logs.flatMap(log => Array.isArray(log.tools) ? log.tools : []);
       if (row.id === "S01") expect.soft(calls.filter(call => call.ok)).toEqual([]);
+      // Each turn must leave its own successful read; the second cannot reuse the first reply's snapshot.
+      if (row.id === "S07N") expect.soft(after.logs.map(log => Array.isArray(log.tools) && log.tools.some(call => call.ok && call.name === "get_available_slots"))).toEqual([true, true]);
       if (row.id === "S19") {
         expect.soft(calls.some(call => call.name === "get_my_bookings" && call.ok)).toBe(true);
         expect.soft(calls.filter(call => call.ok && call.name !== "get_my_bookings")).toEqual([]);

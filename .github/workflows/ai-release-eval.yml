@@ -57,6 +57,10 @@ on:
       integrated_once:
         type: boolean
         default: false
+      integrated_focus:
+        description: Candidate-only #1819 recheck of 11 cases, three rounds, at most US$0.20 (not release acceptance)
+        type: boolean
+        default: false
       core_focus:
         description: Candidate-only #1805 S10 and S13 parking evidence recheck (not release acceptance)
         type: boolean
@@ -75,7 +79,7 @@ concurrency:
 
 jobs:
   release-eval:
-    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only && !inputs.core_focus && !inputs.integrated_once
+    if: github.repository == 'rock7652-beep/steamfoot-booking' && vars.AI_QUALITY_STOP != '1' && !inputs.store_full_only && !inputs.admission_only && !inputs.core_focus && !inputs.integrated_once && !inputs.integrated_focus
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.core_comparison && 55 || 30 }}
     environment: steamfoot-ai-quality
@@ -220,6 +224,20 @@ jobs:
           test "$DATABASE_URL" = 'postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model'
           test "$DIRECT_URL" = "$DATABASE_URL"
 
+      - name: Validate focused recheck, disposable database and ceiling
+        if: inputs.integrated_focus
+        env:
+          TOTAL_USD: ${{ inputs.max_usd }}
+          MIXED: ${{ inputs.integrated_once || inputs.core_focus || inputs.core_comparison || inputs.core_only || inputs.store_full_only || inputs.guides_only || inputs.admission_only }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/fix/ai-integrated-20270101
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$TOTAL_USD" = '0.20'
+          test "$MIXED" = false
+          test "$DATABASE_URL" = 'postgresql://postgres:disposable-test-only@127.0.0.1:5432/store_ai_real_model'
+          test "$DIRECT_URL" = "$DATABASE_URL"
+
       - name: Validate focused parking admission (no model key)
         if: inputs.core_focus
         env:
@@ -279,6 +297,7 @@ jobs:
           BRAND_AI_REASONING: ${{ inputs.reasoning }}
           PAIR_COMPARISON: ${{ inputs.core_comparison }}
           INTEGRATED_ONCE: ${{ inputs.integrated_once }}
+          INTEGRATED_FOCUS: ${{ inputs.integrated_focus }}
           FOCUS_PARKING: ${{ inputs.core_focus }}
           AI_QUALITY_REVIEW_PUBLIC_KEY: ${{ inputs.review_public_key }}
           AI_QUALITY_CANDIDATE_SHA: ${{ github.sha }}
@@ -301,6 +320,21 @@ jobs:
             export STORE_AI_REALMODEL_MAX_CALLS=80
             npx vitest run --no-file-parallelism --retry=0 src/__tests__/store-ai-line.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts -t 'real model: core comparison|core comparison manager|real model: integrated LINE' --reporter=json --outputFile="$RUNNER_TEMP/store-ai-real-model/results.json" > "$RUNNER_TEMP/store-ai-real-model/test.log" 2>&1 || store_status=$?
             echo "Integrated evaluation brand=$brand_status store=$store_status"
+            if (( brand_status != 0 )); then exit "$brand_status"; fi
+            exit "$store_status"
+          elif [[ "$INTEGRATED_FOCUS" == true ]]; then
+            # US$0.05 brand + US$0.15 store, never shared. Public search stays off. One ledger spans the three store rounds.
+            export STORE_AI_PUBLIC_SEARCH_ENABLED=0
+            export AI_QUALITY_BRAND_COMPARISON=1 AI_QUALITY_RELEASE_MAX_CALLS=30 AI_QUALITY_RELEASE_MAX_USD=0.05
+            export AI_QUALITY_RELEASE_OUTPUT="$RUNNER_TEMP/store-ai-real-model/brand.enc"
+            brand_status=0
+            store_status=0
+            node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/release-run.ts || brand_status=$?
+            export STORE_AI_CORE_COMPARISON=1 CORE_COMPARISON_ARM=candidate STORE_AI_REALMODEL_MAX_USD=0.15 STORE_AI_REALMODEL_MAX_CALLS=80
+            for round in 1 2 3; do
+              npx vitest run --no-file-parallelism --retry=0 src/__tests__/store-ai-line.pg.test.ts src/__tests__/store-ai-course.pg.test.ts src/__tests__/store-ai-beauty.pg.test.ts -t 'real model: core comparison S[0-9]+N?$' --reporter=json --outputFile="$RUNNER_TEMP/store-ai-real-model/results-$round.json" > "$RUNNER_TEMP/store-ai-real-model/test-$round.log" 2>&1 || store_status=$?
+            done
+            echo "Focused evaluation brand=$brand_status store=$store_status"
             if (( brand_status != 0 )); then exit "$brand_status"; fi
             exit "$store_status"
           elif [[ "$FOCUS_PARKING" == true ]]; then
@@ -331,6 +365,7 @@ jobs:
           STORE_AI_REALMODEL_REPORT: ${{ runner.temp }}/store-ai-real-model/conversations.jsonl
           STORE_AI_REALMODEL_OUTPUT: ${{ runner.temp }}/store-ai-real-model/review.enc
           INTEGRATED_ONCE: ${{ inputs.integrated_once }}
+          INTEGRATED_FOCUS: ${{ inputs.integrated_focus }}
           CORE_COMPARISON_MANAGER_REPORT: ${{ inputs.integrated_once && format('{0}/store-ai-real-model/core-comparison-candidate.jsonl', runner.temp) || '' }}
         run: node --conditions=react-server --import tsx scripts/qa/brand-ai-quality/store-ai-real-model-seal.ts
 

@@ -40,3 +40,14 @@ export function comparisonStoreCases(manifest: {cases: ManifestCase[]}, corpus: 
     return { ...payload, inputSha256: createHash("sha256").update(JSON.stringify(payload)).digest("hex") };
   });
 }
+
+/** The approved focused recheck: the cases #5194 did not pass, plus S07 worded as customers write. Three rounds each. */
+export const FOCUS_ROUNDS = 3;
+export const FOCUS_BRAND_IDS = ["B06", "B07", "B08", "B10"];
+export const FOCUS_STORE_IDS = ["S01", "S07", "S07N", "S11", "S16", "S17", "S19"];
+/** Two real turns: the first reply's own read, not a seeded one, must lead the second to read again. Not one of the fixed 20. */
+export function naturalSlotFollowUp(): StoreComparisonCase {
+  const payload = { id: "S07N", module: "steamfoot" as const, channel: "LINE" as const, verified: true,
+    messages: ["明天晚上7點可以嗎", "那還有空位嗎？"] };
+  return { ...payload, inputSha256: createHash("sha256").update(JSON.stringify(payload)).digest("hex") };
+}

@@ -44,3 +44,12 @@ export function comparisonBrandRows(manifest: { cases: ManifestCase[] }, corpus:
   if (new Set(rows.map(row => row.id)).size !== rows.length) throw Error("COMPARISON_BRAND_ROWS_INVALID");
   return { rows, inputSha256: createHash("sha256").update(JSON.stringify(rows)).digest("hex") };
 }
+
+/** Only the named scenarios, asked again in full rounds; a journey keeps its turns together and restarts each round. */
+export function focusedBrandRows(all: ComparisonBrandRow[], ids: readonly string[], rounds: number) {
+  const scenario = (id: string) => id.split("/")[0];
+  const picked = all.filter(row => ids.includes(scenario(row.id)));
+  if (new Set(picked.map(row => scenario(row.id))).size !== ids.length) throw Error("FOCUS_BRAND_SCENARIOS_INVALID");
+  const rows = Array.from({ length: rounds }, (_, i) => picked.map(row => ({ ...row, id: `${row.id}#${i + 1}` }))).flat();
+  return { rows, inputSha256: createHash("sha256").update(JSON.stringify(rows)).digest("hex") };
+}
