@@ -338,11 +338,13 @@ export async function runStoreAiTrial(input: {
   const publicSearch = input.publicLocationSearch ?? (searchEnabled && env.OPENAI_API_KEY?.trim()
     ? openAiPublicLocationSearch(env.OPENAI_API_KEY, storePublicSearchAdmission(database, storeId, logId, env, today), transport)
     : undefined);
+  const question = prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message;
+  const currentTurn = [...recent.slice(recent.findLastIndex(t => t.speaker === "assistant") + 1).map(t => t.text), question].join("\n");
   const offered = [
     ...onDemand.tools,
     ...storePublicLookupTools(built.publicAddress, publicSearch),
     // 美業 has no customer-independent lookup tool: its availability needs the verified member (P4-1).
-    ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings)),
+    ...(course ? [...storeAiCourseTools(storeId, settings, { database }), ...storeAiCourseCatalogTool(storeId, settings, { database })] : beauty ? [] : storeAiTools(storeId, settings, currentTurn)),
     ...(verified ? (course ? storeAiCourseCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : beauty ? (await import("./store-ai-beauty-tools")).storeAiBeautyCustomerTools({ storeId, settings, customer: verified.customer, database, session: verified.session, storeSlug: verified.storeSlug })
       : storeAiCustomerTools({ storeId, storeSlug: verified.storeSlug, settings, customer: verified.customer,
@@ -375,7 +377,6 @@ export async function runStoreAiTrial(input: {
     ...turnContext.filter((s) => !backgroundIds.has(s.id)).map((s) => ({ ...s, url: "", turnSpecific: true as const }))];
   const steamfoot = aiModule === "steamfoot";
   const careTurn = steamfoot && channel === "LINE" && isSteamfootCareTurn(message, previousReply);
-  const question = prepared?.message?.trim().slice(0, STORE_AI_TRIAL_MESSAGE_MAX) || message;
   const pendingOperation = verified?.session.pendingBooking || verified?.session.pending;
   const scope = channel === "TRIAL" || careTurn || pendingOperation || recent.at(-1)?.speaker === "user" ? "normal"
     : countReplyScope(question, previousReply, turnContext, Boolean(choosingSlot));

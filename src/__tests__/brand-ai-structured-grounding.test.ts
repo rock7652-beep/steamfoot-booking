@@ -115,3 +115,20 @@ describe("existing repair budget and synthetic paired transport", () => {
     expect(fake).toHaveBeenCalledTimes(2);
   });
 });
+
+describe("plan entitlements stay bound to the public choice group", () => {
+  const plans = brandKnowledge("請比較基本版和專業版", now).sources;
+  const parse = (answer: string, sourceIds = ["plan-GROWTH"]) =>
+    parseBrandDialogue({action: "answer", answer, sourceIds, profile}, plans, emptyBrandProfile);
+  it("rejects the unqualified recommendation in a multi-plan answer even without prices", () => {
+    expect(() => parse("如果目前主要需求是手機預約與顧客資料管理，可先從基本版評估；若也需要課程候補、分析或健康追蹤，專業版包含課程候補，相關加購項目則可依需求再比較。",
+      ["plan-BASIC", "plan-GROWTH"])).toThrow("UNSUPPORTED_CLAIM");
+    expect(() => parse("基本版內含資料匯出。", ["plan-BASIC"])).toThrow("UNSUPPORTED_CLAIM");
+    expect(() => parse("專業版適合回訪。月結管理也免費。")).toThrow("UNSUPPORTED_CLAIM");
+  });
+  it("allows the actual choices and ordinary included benefits", () => {
+    expect(parse("專業版的健康追蹤、月結管理、課程候補免費任選 1 項。")).toBeTruthy();
+    expect(parse("專業版內含現金抽屜和資料匯出。")).toBeTruthy();
+    expect(parse("基本版的現金抽屜與資料匯出免費二選一。", ["plan-BASIC"])).toBeTruthy();
+  });
+});

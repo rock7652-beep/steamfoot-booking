@@ -2,7 +2,7 @@ import "server-only";
 import { z } from "zod";
 import { AI_CUSTOMER_REPLY_CHARS, AI_CUSTOMER_SERVICE_INSTRUCTIONS, AI_CUSTOMER_SERVICE_WAIT } from "./ai-customer-service-framework";
 import { ALLIANCE_BRANCH_CONNECTION_TIERS } from "@/lib/alliance-subscription";
-import { PUBLIC_PRICING_PLANS } from "@/lib/public-pricing-offer";
+import { PLAN_PICK_ONE, PUBLIC_PRICING_PLANS } from "@/lib/public-pricing-offer";
 import { PUBLIC_ADDON_GROUPS } from "@/lib/public-marketing-copy";
 const needIds = [
   "booking",
@@ -233,7 +233,22 @@ export function parseBrandDialogue(
     s.normalize("NFKC").replace(/\s/gu, "").toLowerCase();
   if (/(?:www\.|http:\/\/)/i.test(text.replaceAll("https://www.", "")))
     throw Error("INVALID_TEXT");
+  // Money alone cannot establish an entitlement. Bind the choice to the plan
+  // making the claim, even when the answer compares multiple plans.
+  const plans = PUBLIC_PRICING_PLANS.filter(p => cited.some(s => s.id === `plan-${p.id}`));
+  let subject = plans.length === 1 ? plans[0] : undefined;
   for (const sentence of factText.split(/[。！？\n]/u)) {
+    const clause = normalizeClaim(sentence);
+    const named = PUBLIC_PRICING_PLANS.filter(p => clause.includes(p.name));
+    if (named.length) subject = named.length === 1 ? named[0] : undefined;
+    for (const plan of named.length ? named : subject ? [subject] : []) {
+      if (!(plan.id in PLAN_PICK_ONE)) continue;
+      const group = PLAN_PICK_ONE[plan.id as keyof typeof PLAN_PICK_ONE];
+      if (!group.some(item => clause.includes(item))) continue;
+      if (!["含", "包括", "免費", "附贈"].some(term => clause.includes(term))) continue;
+      if (!plans.includes(plan) || !["選1", "選一", "擇一"].some(term => clause.includes(term)))
+        throw Error("UNSUPPORTED_CLAIM");
+    }
     if (
       /退款|退費|鑑賞期|猶豫期/u.test(sentence) &&
       /\d/u.test(sentence) &&

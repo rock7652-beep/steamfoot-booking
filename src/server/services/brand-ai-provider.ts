@@ -141,6 +141,8 @@ export type AiDialogueTool = {
    * e.g. booking changes need a booking id that only the booking lookup returns. Never widens permissions.
    */
   requires?: string;
+  /** Turn-specific restriction. Keep the cached schema, never execute a disabled tool. */
+  disabled?: boolean;
   /** Longest result passed to the model (characters); longer results are cut with an explicit marker. Default 8,000. */
   maxResultChars?: number;
   /**
@@ -354,7 +356,7 @@ export async function selectBrandAiAnswer(
   // Tool state is shared by both answer attempts so a repair reuses gathered facts.
   // Tools offered per request: a tool with `requires` appears once that tool has run successfully this turn.
   const ranOk = new Set<string>();
-  const offeredTools = () => (domain.tools ?? []).filter((t) => !t.requires || ranOk.has(t.requires));
+  const offeredTools = () => (domain.tools ?? []).filter((t) => !t.disabled && (!t.requires || ranOk.has(t.requires)));
   let offered = offeredTools();
   // Every tool of the domain is described in every request of the turn, so the request prefix stays the same and the
   // prompt cache is reused; which of them may be called now is restricted with allowed_tools (OpenAI prompt caching
@@ -622,6 +624,7 @@ export async function selectBrandAiAnswer(
               const tool = offered.find((t) => t.name === call.name);
               let outputText: string;
               let ok = false;
+              const check: Pick<NonNullable<BrandAiDiagnostics["tools"]>[number], "confirm" | "effect"> = {};
               // An operation that started and then threw or timed out may have committed (Codex P2).
               let runningOperation = false;
               const reuseKey = `${String(call.name)}\0${String(call.arguments ?? "{}")}`;
@@ -670,8 +673,13 @@ export async function selectBrandAiAnswer(
                 // The ownership check may have consumed the remaining turn. Never start a late write.
                 if (controller.signal.aborted || performance.now() >= deadline) throw Error("DEADLINE");
                 enter("tool");
+                const args = JSON.parse(call.arguments ?? "{}");
+                if (isOperation && typeof args?.confirm === "boolean") {
+                  check.confirm = args.confirm;
+                  check.effect = "unknown";
+                }
                 runningOperation = isOperation;
-                outputText = (await Promise.race([tool.run(JSON.parse(call.arguments ?? "{}"), { signal: controller.signal, remainingMs: () => deadline - performance.now() }), expired])).text;
+                outputText = (await Promise.race([tool.run(args, { signal: controller.signal, remainingMs: () => deadline - performance.now() }), expired])).text;
                 enter("validation");
                 runningOperation = false;
                 if (tool.finalReference) toolsClosed = true;
@@ -683,6 +691,14 @@ export async function selectBrandAiAnswer(
                   try { summary = tool.summarize(outputText); } catch { summary = null; }
                 }
                 const fact = typeof summary === "string" ? { text: summary } : summary;
+                if (check.confirm !== undefined && !fact?.uncertain) {
+                  try {
+                    const receipt = JSON.parse(outputText);
+                    if (receipt.executed === true) check.effect = "executed";
+                    else if (receipt.managerNotified === true || receipt.requestRecorded === true) check.effect = "notified";
+                    else if (receipt.executed === false) check.effect = receipt.preview === true ? "preview" : "blocked";
+                  } catch { /* An unreadable response must remain unknown. */ }
+                }
                 // Earlier lookups become stale only when the operation reports a completed change; a refusal, preview
                 // or notice changes nothing, so the facts already retrieved stay (Codex P2). An operation that cannot
                 // tell (no summary, or a plain line without `done`) is treated as a change (fail-safe).
@@ -710,7 +726,7 @@ export async function selectBrandAiAnswer(
                 }
                 if (controller.signal.aborted || performance.now() >= deadline) {
                   timing.deadlineAt ??= phase;
-                  (diagnostics.tools ??= []).push({ name: tool?.name.slice(0, 40) ?? "", ok: false });
+                  (diagnostics.tools ??= []).push({ name: tool?.name.slice(0, 40) ?? "", ok: false, ...check });
                   fail(attempt, "transport", "DEADLINE");
                   break attemptLoop;
                 }
@@ -721,7 +737,7 @@ export async function selectBrandAiAnswer(
                   : runningOperation ? { error: "TOOL_FAILED", outcomeUnknown: true, note: "執行中發生錯誤，無法確認是否已完成；請顧客先查看結果再決定是否重試" }
                     : { error: "TOOL_FAILED" });
               }
-              (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok });
+              (diagnostics.tools ??= []).push({ name: String(call.name ?? "").slice(0, 40), ok, ...check });
               toolItems.push(
                 { type: "function_call", call_id: call.call_id, name: call.name, arguments: call.arguments },
                 { type: "function_call_output", call_id: call.call_id, output: limitToolResult(outputText, tool?.maxResultChars ?? 8000) },

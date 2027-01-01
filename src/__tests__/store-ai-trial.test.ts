@@ -893,3 +893,23 @@ it("limits LINE drafts at generation and rejects overflow without clipping price
   expect(() => parse("多"+text)).toThrow("INVALID_TEXT");
   expect(() => parse(text.replace("499","599"))).toThrow("UNAPPROVED_PRICE");
 });
+
+it("does not execute an unsolicited capacity call even with a model-generated valid date", async () => {
+  const { toLocalDateStr } = await import("@/lib/date-utils");
+  const transport = reply(answer("請立即打 119。", {sourceIds:["store"]}))
+    .mockResolvedValueOnce(toolCall("get_available_slots", {date:toLocalDateStr()}));
+  const {db} = fakeDb();
+  const result = await runStoreAiTrial({storeId:"s1", actorUserId:"u1", database:db, env, transport,
+    message:"肩膀痠、頭重，突然單側無力、走路不穩，可以蒸足嗎？",
+    recent:[{speaker:"user",text:"明天有位嗎？"},{speaker:"assistant",text:"明天還有空位。"}]});
+  expect(aiCallableTools(String(transport.mock.calls[0][1]?.body))).not.toContain("get_available_slots");
+  expect(slots).not.toHaveBeenCalled();
+  expect(result.outcome).toBe("ANSWER");
+});
+
+it("retains a date in unanswered customer fragments without borrowing one from a prior answer", async () => {
+  const transport = reply(answer("請問幾位？", {sourceIds:["store"]}));
+  await runStoreAiTrial({storeId:"s1", actorUserId:"u1", database:fakeDb().db, env, transport,
+    message:"我們兩人一起。", recent:[{speaker:"user",text:"明天"}]});
+  expect(aiCallableTools(String(transport.mock.calls[0][1]?.body))).toContain("get_available_slots");
+});

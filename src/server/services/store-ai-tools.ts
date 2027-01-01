@@ -2,7 +2,18 @@ import "server-only";
 import { addTaiwanDuration, isAnalysisDate, parseTaiwanDateToDbDate, toLocalDateStr } from "@/lib/date-utils";
 import type { AiButlerSettings } from "@/lib/ai-butler-settings";
 import type { AiDialogueTool } from "./brand-ai-provider";
+import { storeAiClockTimes } from "./store-ai-customer-habits";
 import { computeDaySlots } from "./day-slot-availability";
+
+// A model-supplied date alone is not a reason to read capacity. Only the
+// current customer turn (including unanswered fragments) supplies the scope.
+function hasAvailabilityScope(turn: string) {
+  const text = turn.normalize("NFKC");
+  return storeAiClockTimes(text).size > 0 ||
+    ["時段", "名額", "空位", "有位", "有空", "幾點", "何時", "哪天", "什麼時候",
+      "今天", "今日", "明天", "明日", "後天", "週", "星期", "禮拜", "早上", "上午", "下午", "晚上"]
+      .some(unit => text.includes(unit)) || /\d{1,2}(?:月|\/|-)\d{1,2}/u.test(text);
+}
 
 const WEEKDAYS = ["日", "一", "二", "三", "四", "五", "六"];
 export const STORE_AI_AVAILABILITY_DAYS = 62;
@@ -12,11 +23,12 @@ export const STORE_AI_AVAILABILITY_DAYS = 62;
  * Every tool is bound to the server-resolved storeId; model arguments never
  * choose the tenant. These are read-only and return no personal data.
  */
-export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">): AiDialogueTool[] {
+export function storeAiTools(storeId: string, settings: Pick<AiButlerSettings, "capabilities">, customerTurn?: string): AiDialogueTool[] {
   const tools: AiDialogueTool[] = [];
   if (settings.capabilities.availability) {
     tools.push({
       name: "get_available_slots",
+      disabled: customerTurn !== undefined && !hasAvailabilityScope(customerTurn),
       description: "查詢某天（台灣日期）可預約時段，已計入加開、公休與截止，勿從每週營業時間推測。seatsLeft 是扣除所有既有預約（含顧客自己的預約）後還能再加的位數，原時段加人只比較新增人數。",
       parameters: {
         type: "object",

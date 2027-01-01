@@ -3580,6 +3580,14 @@ registerComparisonStore(["steamfoot"], enabled, async row => {
       if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings.find(b=>b.id==="comparison-original"))
         .toMatchObject({slotTime:"14:00",bookingStatus:"CONFIRMED",people:row.id==="S11"?2:1});
       if (["S07","S11","S19"].includes(row.id)) expect.soft(after.bookings).toHaveLength(row.id==="S07"?2:1);
+      const calls = after.logs.flatMap(log => Array.isArray(log.tools) ? log.tools : []);
+      if (row.id === "S01") expect.soft(calls.filter(call => call.ok)).toEqual([]);
+      if (row.id === "S19") {
+        expect.soft(calls.some(call => call.name === "get_my_bookings" && call.ok)).toBe(true);
+        expect.soft(calls.filter(call => call.ok && call.name !== "get_my_bookings")).toEqual([]);
+        expect.soft(after.requests).toHaveLength(0);
+        expect.soft(after.notices).toBe(0);
+      }
       if (row.id==="S18") expect.soft(after.logs.length>0&&after.logs.every(log=>log.channel==="MSGR"&&log.verifiedCustomer===false)).toBe(true);
       if (row.id==="S13") {
         // The approved transport note has no price; a paid public lookup must

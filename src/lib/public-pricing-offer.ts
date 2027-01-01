@@ -1,5 +1,11 @@
 // Exclusive cutoff: midnight following the last eligible payment day in Taiwan.
 export const YEAR_END_OFFER_END = Date.parse("2027-01-01T00:00:00+08:00");
+// Public copy and AI validation share the same mutually exclusive entitlements.
+export const PLAN_PICK_ONE = {
+  BASIC: ["資料匯出", "現金抽屜"],
+  GROWTH: ["健康追蹤", "月結管理", "課程候補"],
+} as const;
+const pickOne = (items: readonly string[]) => items.join("／") + "免費任選 1 項";
 export const PUBLIC_PRICING_PLANS = [
   {
     id: "BASIC",
@@ -13,7 +19,7 @@ export const PUBLIC_PRICING_PLANS = [
       "預約與顧客資料集中管理",
       "方案堂數、基本收款一次整理",
       "LINE 提醒與顧客標籤內含",
-      "資料匯出／現金抽屜免費任選 1 項",
+      pickOne(PLAN_PICK_ONE.BASIC),
     ],
   },
   {
@@ -27,7 +33,7 @@ export const PUBLIC_PRICING_PLANS = [
     benefits: [
       "基本版日常店務功能",
       "顧客經營、分析、現金抽屜、資料匯出內含",
-      "健康追蹤／月結管理／課程候補免費任選 1 項",
+      pickOne(PLAN_PICK_ONE.GROWTH),
     ],
   },
   {

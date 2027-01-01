@@ -1,3 +1,4 @@
+import { storeAiClockTimes } from "./store-ai-customer-habits";
 import type { AiDialogueTool } from "./brand-ai-provider";
 import { STORE_AI_CONFIRM_TTL_MS, type StoreAiSession } from "./store-ai-operation";
 
@@ -11,6 +12,10 @@ export function activeStoreAiRescheduleChoice(session: StoreAiSession) {
   return pending && Date.now() - pending.at <= STORE_AI_CONFIRM_TTL_MS ? pending : undefined;
 }
 
+function explicitChange(text: string, confirm: boolean) {
+  return !/不要|別改|不改|不用改/.test(text) && (!confirm || !/或是|或者|有空|有位|有名額|[?？]/.test(text));
+}
+
 function customerSelectedSlot(message: string, args: Record<string, unknown>) {
   // Require a single explicit date and 24-hour time after alternatives were offered.
   // An affirmative reply, a list of times, or times quoted by the model do not select a slot.
@@ -19,13 +24,14 @@ function customerSelectedSlot(message: string, args: Record<string, unknown>) {
   const times = [...text.matchAll(/\b(?:[01]\d|2[0-3]):[0-5]\d\b/g)];
   return dates.length === 1 && times.length === 1 && dates[0][0] === args.date && times[0][0] === args.time
     && (text.trim() === `${args.date} ${args.time}` || /(?:改到|改成|改至|我選|就選)\s*$/.test(text.slice(0, dates[0].index)))
-    && !/不要|別改|不改|不用改|或是|或者|有空|有位|有名額|[?？]/.test(text);
+    && explicitChange(text, true);
 }
 
 /** After a slot refusal, accept an alternative only from the latest customer message. */
 export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: StoreAiSession, message: string, previousReply = ""): AiDialogueTool {
   if (!GUARDED_TOOLS.has(tool.name)) return tool;
   const reschedule = RESCHEDULE_TOOLS.has(tool.name);
+  const times = reschedule ? storeAiClockTimes(message.normalize("NFKC")) : undefined;
   return { ...tool, run: async (raw) => {
     const args = (raw ?? {}) as Record<string, unknown>;
     const pending = activeStoreAiRescheduleChoice(session);
@@ -39,10 +45,17 @@ export function guardStoreAiRescheduleChoice(tool: AiDialogueTool, session: Stor
       && (/改期|改到|改至|時段|\d{1,2}[:：]\d{2}/.test(String(args.summary ?? ""))
         || (Array.isArray(args.operations) && args.operations.some((op) => op?.intent === "RESCHEDULE")));
     const preview = session.pendingBooking;
-    const selectedPreview = preview && pending && preview.at >= pending.at && preview.turn < session.turn
+    const selectedPreview = preview && (!pending || preview.at >= pending.at) && preview.turn < session.turn
+      && Date.now() - preview.at <= STORE_AI_CONFIRM_TTL_MS
       && preview.bookingId === args.bookingId && preview.date === args.date && preview.time === args.time
       && (tool.name === "reschedule_booking" ? preview.kind === "RESCHEDULE" : preview.kind === "PEOPLE")
       && assent;
+    // A historical time or a model's confirm=true cannot authorize a fresh write.
+    // A status check must not even create a new pending confirmation.
+    if (reschedule && !sameBooking && !selectedPreview && (typeof args.time !== "string" ||
+        !times?.has(args.time) || !explicitChange(message, args.confirm === true))) {
+      return { text: JSON.stringify({ executed: false, bookingChanged: false, error: "REVIEW_REQUIRED" }) };
+    }
     const vagueHandoff = pending && assent && (tool.name === "relay_customer_request" || tool.name === "request_human_support");
     if ((unselectedChoices && !selectedPreview) || rescheduleRelay || vagueHandoff
       || (sameBooking && (!reschedule || !(selectedPreview || customerSelectedSlot(message, args))))) {
